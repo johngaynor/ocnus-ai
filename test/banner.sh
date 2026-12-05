@@ -247,16 +247,16 @@ piped_or_too_narrow_shows_no_banner() {
 # Every other command prints, in a terminal that could show the whole banner,
 # exactly what it prints piped, its own first line first, with no escape
 # code, and exits as it does piped. The usage an unknown command gets is one
-# of them, and that command still exits 2.
+# of them, and that command still exits 2. status is not: there it shows its
+# work under the banner (test/progress.sh).
 other_commands_show_no_banner() {
   local args first code got
   stub_sleep
   stub_core
   "$E" install >/dev/null || fail "install exited non-zero"
   "$E" space new demo >/dev/null || fail "space new exited non-zero"
-  for args in status 'update --no-pull' 'space ls' nonsense; do
+  for args in 'update --no-pull' 'space ls' nonsense; do
     case $args in
-      status) first="Repo:  $REPO" ;;
       update*) first=$(install_first) ;;
       space*) first=demo ;;
       *) first=$HELP_FIRST ;;

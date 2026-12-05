@@ -119,7 +119,29 @@ alone, six lines, in colour unless `NO_COLOR` is set or `TERM` is `dumb`.
 Piped or sent to a file, or in a terminal narrower than 44 columns, both
 print what they print without it, so `ocnus help | less` reads as it
 always has. No other command shows either, nor does the usage an unknown
-command gets.
+command gets, but for the picture below.
+
+In a terminal one row taller, at least 79 columns wide and 25 rows tall,
+whose `TERM` is not `dumb`, with `NO_COLOR` unset, `ocnus install` and
+`ocnus status` show their work under the banner instead. The banner moves
+at the top, a bar under it fills as each part of the work finishes, and under
+the bar one line says what is being done now, such as "Checking the Linear
+key", which asks Linear and takes longest. install's parts are linking, the
+settings file, the dev profiles and `PATH` on a clone, the launchd
+agent, and refreshing Herdr once it has been opened; status's are its
+checks. For install the banner moves for about three seconds, as above, and
+longer only while a part is still running; for status, for as long as it
+checks. Then the banner rests, and below it status prints its report, as it
+does in any other terminal, and install the lines that are left for you to
+see to, such as a link skipped because a file is in the way or a folder
+missing from `PATH`, then its closing "Done" line. The lines that only say
+what install did, such as each link it made, are not printed there. If
+something fails, the picture stops where it is, and below it comes
+everything the command printed, the error with it, as it would have
+printed it without the picture. Ctrl-C stops `ocnus` there too. However it
+ends, the cursor shows again and the prompt comes back below it all. In any
+other terminal, or piped, both print what they always have: install with
+the banner as above, and status its report alone.
 
 Neither `install` nor `update` needs the Herdr app open, or even opened
 before. The mods and layouts go in Herdr's folder, `~/.config/herdr-app`,
