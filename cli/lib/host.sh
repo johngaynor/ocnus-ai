@@ -19,14 +19,16 @@
 # under a terminal labelled with a space, apart from everything else on the
 # host, which is one number each, and the recorder's own CPU apart from both.
 # A process outside those terminals is never written down, not even its pid.
+# `host report` sums those numbers up for a period, as totals, averages and
+# peaks, and how long each state lasted, and judges none of them.
 #
 # With each reading go the shares of those terminals, one each: the CPU and
 # memory of every process under it, the commands its agent started included,
 # so that no process counts toward two, and the shares add up to the agents'
 # totals. A share names its terminal's work by the card its labels give, the
 # phase its tab gives, and the step that card is in, from the hand-off store,
-# which the recorder only ever reads. `host report` ranks the steps and
-# phases by them.
+# which the recorder only ever reads. `host report` sums them up by step and
+# by phase, never card by card.
 #
 # Each reading also counts the agents open as working or waiting, and each
 # share says which its agent was. An agent is working while it takes its
@@ -41,7 +43,7 @@
 # memory it held at once. A test run is named by its card and repo alone.
 # Its command is kept only as a fingerprint, a number the same for the same
 # command and from which its text cannot be read back, and nothing else of
-# its command line is kept. `host report` ranks the test runs too.
+# its command line is kept. `host report` sums the test runs up by repo.
 #
 # With each reading go the shares of the test runs going then, too, each
 # worked out as a terminal's is, from the processes under the run's job,
@@ -1209,13 +1211,14 @@ host_day() {
   [ "$ok" = 1 ] && [ -n "$DAY_START" ] && [ -n "$DAY_END" ]
 }
 
-# How the CPU, memory and disk were, over a period: how much of the time it
-# was recorded, and how much of that each was at its limit. Time with no
-# reading is shown as missing, never as idle. Then come the steps, phases
-# and test runs that used the most (host_ranks_sql), and it ends with where
-# the steps' time went (host_split_sql).
+# How the host worked over a period, in its numbers alone: how much of the
+# period was recorded, in all and on each day, with time with no reading
+# shown as missing, never as idle (host_report_sql). Then the host's numbers
+# summed up (host_numbers_sql), the work summed up by step, by phase and by
+# repo (host_work_sql), and it ends with where the steps' time went, by step
+# (host_split_sql). It ranks nothing, and names no card.
 host_report() {
-  local period=${1:-7d} now start end n first last row works splits
+  local period=${1:-7d} now start end n first last row have
   # A card's readings, as JSON, are a form of their own.
   for n in "$@"; do
     case $n in --card | --json) host_card "$@"; return ;; esac
@@ -1259,40 +1262,57 @@ host_report() {
     say "Recording is on, and takes a reading every $HOST_EVERY seconds while an ocnus agent is open."
     return 0
   fi
-  # A store the recorder has not opened since the cores, the shares, the
-  # test runs and the splits came has none of them: one digit each, 1 for
-  # what it has. The report only reads the store, so it never adds them, and
-  # leaves out what is missing.
-  row=$(store "$HOST_DB" "select (select count(*) from pragma_table_info('readings') where name = 'cores')
-    || (select count(*) from sqlite_master where type = 'table' and name = 'shares')
-    || (select count(*) from sqlite_master where type = 'table' and name = 'test_runs')
-    || (select count(*) from sqlite_master where type = 'table' and name = 'splits');") || row=
-  works=0 splits=0
-  case $row in ?1??) works=1 ;; esac
-  case $row in ?1?1) splits=1 ;; esac
-  case $row in 111?) row=1 ;; *) row=0 ;; esac
-  store "$HOST_DB" "$(host_report_sql "$start" "$end" "$period" "$row")" ||
-    die "could not read $HOST_DB"
-  if [ "$row" = 1 ]; then
-    store "$HOST_DB" "$(host_ranks_sql "$start" "$end")" || die "could not read $HOST_DB"
-  else
-    say ''
-    say 'No step, phase or test run was recorded in this period.'
-  fi
-  store "$HOST_DB" "$(host_split_sql "$start" "$end" "$works" "$splits")" || die "could not read $HOST_DB"
+  # A store the recorder has not opened since a table or a column came has
+  # none of it, and the report only reads the store, so it never adds them.
+  # A column the store lacks is read as null, so that its number is not
+  # read, and a table it lacks as one with no rows (host_select).
+  have=$(host_columns) || have=' '
+  store "$HOST_DB" "$(host_report_sql "$start" "$end" "$period")" || die "could not read $HOST_DB"
+  store "$HOST_DB" "$(host_numbers_sql "$start" "$end" "$have")" || die "could not read $HOST_DB"
+  store "$HOST_DB" "$(host_work_sql "$start" "$end" "$have")" || die "could not read $HOST_DB"
+  store "$HOST_DB" "$(host_split_sql "$start" "$end" "$have")" || die "could not read $HOST_DB"
 }
 
-# The report's query, for the period from $1 to $2, named $3. A reading
-# covers the secs before its at, so each one counts for the part of that
-# which falls in the period, and in each day. With $4 as 1, the store has
-# test runs and the readings their cores, and what watching the test runs
-# that started in the period used counts as recording's own CPU, as a share
-# of the cores the readings counted over the recorded time.
+# The tables and the columns the readings' store has, each column as its
+# table and its name, like readings.cores, between spaces, from one query.
+host_columns() {
+  store "$HOST_DB" "select ' ' || coalesce(group_concat(m.name || '.' || p.name, ' '), '') || ' '
+    from sqlite_master m join pragma_table_info(m.name) p where m.type = 'table';"
+}
+
+# SQL that selects the columns $3 onward of the table $2, from a store whose
+# tables and columns $1 lists, as host_columns gives them: a column the
+# store lacks as null, and no row at all when it lacks the table.
+host_select() {
+  local have=$1 table=$2 c cols=''
+  shift 2
+  for c in "$@"; do
+    case $have in *" $table.$c "*) cols="$cols, $c" ;; *) cols="$cols, null as $c" ;; esac
+  done
+  case $have in
+    *" $table."*) printf 'select %s from %s' "${cols#, }" "$table" ;;
+    *) printf 'select %s where 0' "${cols#, }" ;;
+  esac
+}
+
+# SQL for the place of the value of the column $1 among the names $2 onward,
+# from 1 in their order; a value that is none of them comes after them all.
+host_order() {
+  local col=$1 name sql='' n=0
+  shift
+  for name in "$@"; do
+    n=$((n + 1))
+    sql="$sql when '$name' then $n"
+  done
+  printf 'case %s%s else %s end' "$col" "$sql" $((n + 1))
+}
+
+# The top of the report, for the period from $1 to $2, named $3: how much of
+# it was recorded and how much is missing, then the same for each day. A
+# reading covers the secs before its at, so each one counts for the part of
+# that which falls in the period, and in each day.
 host_report_sql() {
-  local s=$1 e=$2 name=$3 watch=0
-  [ "${4:-0}" != 1 ] ||
-    watch="coalesce(100.0 * (select sum(watch_secs) from test_runs where started >= $s and started < $e)
-      / (select nullif(max(cores), 0) from readings where at > $s and at < $e + $HOST_GAP and at - secs < $e), 0)"
+  local s=$1 e=$2 name=$3
   cat <<EOF
 with recursive
   days(day, ds, de) as (
@@ -1304,168 +1324,299 @@ with recursive
       cast(strftime('%s', date(day, '+1 day'), 'utc') as integer),
       min($e, cast(strftime('%s', date(day, '+2 days'), 'utc') as integer))
     from days where de < $e),
-  parts(day, len, d, cpu_busy, mem_pressure, disk_free_pct, cpu_self) as (
-    select days.day, days.de - days.ds,
-      max(0, min(at, days.de) - max(at - secs, days.ds)), cpu_busy, mem_pressure, disk_free_pct, cpu_self
+  parts(day, len, d) as (
+    select days.day, days.de - days.ds, max(0, min(at, days.de) - max(at - secs, days.ds))
     from days left join readings on at > days.ds and at < days.de + $HOST_GAP and at - secs < days.de),
-  byday(day, len, rec, cpu, mem, disk, self_time, self_d) as (
-    select day, len, cast(coalesce(sum(d), 0) as integer),
-      cast(coalesce(sum(case when cpu_busy >= 90 then d end), 0) as integer),
-      cast(coalesce(sum(case when mem_pressure >= 2 then d end), 0) as integer),
-      cast(coalesce(sum(case when disk_free_pct < 10 then d end), 0) as integer),
-      coalesce(sum(cpu_self * d), 0), coalesce(sum(case when cpu_self is not null then d end), 0)
-    from parts group by day),
-  total(len, rec, cpu, mem, disk, self) as (
-    select $e - $s, sum(rec), sum(cpu), sum(mem), sum(disk),
-      case when sum(self_d) > 0 then (sum(self_time) + $watch) / sum(self_d) end
-    from byday),
-  shown(len, rec, missing, cpu, mem, disk, self) as (
-    select len, rec, max(0, len - rec), cpu, mem, disk, self from total),
+  byday(day, len, rec) as (
+    select day, len, cast(coalesce(sum(d), 0) as integer) from parts group by day),
+  total(len, rec) as (
+    select $e - $s, sum(rec) from byday),
+  shown(len, rec, missing) as (
+    select len, rec, max(0, len - rec) from total),
   lines(n, k, line) as (
     select 1, '', 'The host from ' || strftime('%Y-%m-%d %H:%M', $s, 'unixepoch', 'localtime') || ' to '
       || strftime('%Y-%m-%d %H:%M', $e, 'unixepoch', 'localtime') || ' ($name)' from shown
     union all select 2, '', '  recorded   ' || $(sql_took rec) || ' of ' || $(sql_took len) from shown
     union all select 3, '', '  missing    ' || $(sql_took missing) || ', shown as missing, not idle: no reading was taken then' from shown
-    union all select 4, '', '  CPU        at its limit ' || $(sql_took cpu) || ', ' || printf('%.1f%%', 100.0 * cpu / rec)
-      || ' of the recorded time (at least 90% busy across all cores)' from shown
-    union all select 5, '', '  memory     at its limit ' || $(sql_took mem) || ', ' || printf('%.1f%%', 100.0 * mem / rec)
-      || ' of the recorded time (memory pressure at warning or critical)' from shown
-    union all select 6, '', '  disk       at its limit ' || $(sql_took disk) || ', ' || printf('%.1f%%', 100.0 * disk / rec)
-      || ' of the recorded time (under 10% free on the disk holding the home folder)' from shown
-    union all select 7, '', '  recording  ' || case when self is null then 'its own use of the CPU was not read'
-      else 'used ' || printf('%.2f%%', self) || ' of the CPU, all cores together, on average' end from shown
-    union all select 8, '', '' union all select 9, '', 'By day:'
-    union all select 10, day, '  ' || day || '  recorded ' || $(sql_took rec) || ', missing ' || $(sql_took "max(0, len - rec)")
-        || case when rec > 0 then '; at its limit: CPU ' || printf('%.1f%%', 100.0 * cpu / rec)
-          || ', memory ' || printf('%.1f%%', 100.0 * mem / rec) || ', disk ' || printf('%.1f%%', 100.0 * disk / rec)
-          else '' end
+    union all select 4, '', '' union all select 5, '', 'By day:'
+    union all select 6, day, '  ' || day || '  recorded ' || $(sql_took rec) || ', missing ' || $(sql_took "max(0, len - rec)")
       from byday)
 select line from lines order by n, k;
 EOF
 }
 
-# The steps and the phases that used the most CPU time, and that held the
-# most memory at once, from $1 to $2: ten of each, each one card's own. Each
-# counts what its shares say for the part of their reading in the period,
-# as the report counts a reading: its CPU time is its share of all cores
-# times that part times the cores, its memory the most its shares held in one
-# reading, and its time those parts together.
+# The numbers a reading holds of the host, in the order the report gives
+# them: CPU, memory, disk, network, and power and heat.
+HOST_NUMBERS='cpu_busy cpu_system cpu_agents cpu_rest cpu_self cpu_p cpu_e
+  mem_pressure mem_used_mb mem_agents_mb mem_rest_mb compressed_mb swap_used_mb swap_ins swap_outs
+  disk_read_kb disk_write_kb disk_free_pct
+  net_in_kb net_out_kb net_wifi net_resent_pct wifi_rssi wifi_noise
+  on_battery low_power thermal'
+
+# The host's numbers from $1 to $2, under five headings: CPU, memory, disk,
+# network, and power and heat. They are read from r, the readings in the
+# period, each with d, the part of its secs in the period, as the report
+# counts a reading. Each number is summed up as what it is:
+#   a level    its average, each reading weighed by its d, over the readings
+#              that hold it, and its highest in one reading, or its lowest
+#              for the disk's free space and the Wi-Fi's signal (host_level)
+#   an amount  its total: the recorder writes what it grew by in each
+#              reading, and one on the period's edge counts in proportion to
+#              its d, as host_split_sql counts a split (host_amount)
+#   a state    how long each value lasted, and how long it was not read when
+#              that is more than nothing (host_state)
+# A number no reading in the period holds says not read in place of its
+# figures, as SQLite's printf would print a null as 0, and sql_took of a
+# null is null. $3 lists the store's tables and columns, as host_columns
+# gives them, and a column the store lacks is read as null, so that its
+# number says not read too. Every line is worked out in one pass over the
+# readings, into one array, which gives them in its order.
 #
-# Then the ten test runs that started in the period and used the most CPU
-# time, and the ten that held the most memory at once, each named by its
-# card, its repo and when it started, with how long it ran. A run the
-# recorder cut short says so, and has as its CPU what the recorder counted
-# of it: with none counted, it is only ranked by its memory. One still going
-# says that in place of its time. With no step, phase or test run in the
-# period, it says so in place of the lists.
-host_ranks_sql() {
-  local s=$1 e=$2 name ran
-  name="'  ' || printf('%-32s', card || ' ' || repo || ' ' || strftime('%Y-%m-%d %H:%M', started, 'unixepoch', 'localtime'))"
-  ran="case when ended is null then ', still going'
-    else ', ran ' || $(sql_took "cast(round(secs) as integer)") || case when cut = 1 then ', cut short' else '' end end"
+# Recording's average adds what watching the test runs that started in the
+# period used, as a share of the cores the readings counted, over the time
+# its own CPU was read. No reading holds that, so its most in one reading
+# is the recorder's own.
+host_numbers_sql() {
+  local s=$1 e=$2 have=$3 c cols='' watch=''
+  for c in $HOST_NUMBERS; do
+    case $have in *" readings.$c "*) cols="$cols, $c" ;; *) cols="$cols, null as $c" ;; esac
+  done
+  case $have in
+    *' readings.cores '*)
+      case $have in
+        *' test_runs.watch_secs '*)
+          watch="coalesce(100.0 * (select sum(watch_secs) from test_runs where started >= $s and started < $e)
+            / (select nullif(max(cores), 0) from readings where at > $s and at < $e + $HOST_GAP and at - secs < $e), 0)"
+          ;;
+      esac
+      ;;
+  esac
   cat <<EOF
 with
-  runs(card, repo, started, ended, secs, cpu, mem, cut) as (
-    select card, repo, started, ended, secs, cpu_secs, mem_mb, cut from test_runs where started >= $s and started < $e),
-  parts(at, d, cores) as (
-    select at, max(0, min(at, $e) - max(at - secs, $s)), cores from readings
-    where at > $s and at < $e + $HOST_GAP and at - secs < $e),
-  owned(kind, card, what, at, d, cpu, mem) as (
-    select 'step', s.card, s.step, p.at, p.d, s.cpu * p.d * p.cores / 100.0, s.mem_mb
-      from parts p join shares s on s.at = p.at where s.card is not null and s.step is not null
-    union all
-    select 'phase', s.card, s.phase, p.at, p.d, s.cpu * p.d * p.cores / 100.0, s.mem_mb
-      from parts p join shares s on s.at = p.at where s.card is not null and s.phase is not null),
-  once(kind, card, what, d, cpu, mem) as (
-    select kind, card, what, max(d), sum(cpu), sum(mem) from owned group by kind, card, what, at),
-  totals(kind, card, what, ran, cpu, mem) as (
-    select kind, card, what, sum(d), cast(round(sum(cpu)) as integer), max(mem) from once group by kind, card, what),
-  ranked(n, k, line) as (
-    select case kind when 'step' then 1 else 3 end, row_number() over (partition by kind order by cpu desc, card, what),
-      '  ' || printf('%-24s', card || ' ' || what || ' ' || kind) || ' CPU time ' || $(sql_took cpu) || ', ran ' || $(sql_took ran)
-      from totals where cpu is not null
-    union all
-    select case kind when 'step' then 2 else 4 end, row_number() over (partition by kind order by mem desc, card, what),
-      '  ' || printf('%-24s', card || ' ' || what || ' ' || kind) || ' memory ' || mem || ' MB, ran ' || $(sql_took ran)
-      from totals where mem is not null
-    union all
-    select 5, row_number() over (order by cpu desc, started, card, repo),
-      $name || ' CPU time ' || $(sql_took "cast(round(cpu) as integer)") || $ran
-      from runs where cpu is not null
-    union all
-    select 6, row_number() over (order by mem desc, started, card, repo),
-      $name || ' memory ' || mem || ' MB' || $ran
-      from runs where mem is not null),
-  heads(n, head) as (values (1, 'Steps that used the most CPU time:'), (2, 'Steps that held the most memory at once:'),
-    (3, 'Phases that used the most CPU time:'), (4, 'Phases that held the most memory at once:'),
-    (5, 'Test runs that used the most CPU time:'), (6, 'Test runs that held the most memory at once:')),
-  found(yes) as (select exists (select 1 from totals) or exists (select 1 from runs)),
-  lines(n, k, line) as (
-    select 0, 0, ''
-    union all select 0, 1, 'No step, phase or test run was recorded in this period.' from found where not yes
-    union all select n, 0, head from heads, found where yes
-    union all select n, 1, '  none recorded' from heads h, found
-      where yes and not exists (select 1 from ranked r where r.n = h.n)
-    union all select n, k, line from ranked where k <= 10)
-select line from lines order by n, k;
+  r as (
+    select max(0, min(at, $e) - max(at - secs, $s)) as d, secs$cols from readings
+    where at > $s and at < $e + $HOST_GAP and at - secs < $e and secs > 0),
+  numbers(lines) as (
+    select json_array(
+      '', 'CPU, as a share of all cores'' time:',
+      $(host_level busy cpu_busy '%.1f%%'),
+      $(host_level system cpu_system '%.1f%%'),
+      $(host_level 'the agents' cpu_agents '%.1f%%'),
+      $(host_level 'the rest' cpu_rest '%.1f%%'),
+      $(host_level recording cpu_self '%.2f%%' '' most "$watch"),
+      $(host_level 'performance cores' cpu_p '%.1f%%' 'busy on average'),
+      $(host_level 'efficiency cores' cpu_e '%.1f%%' 'busy on average'),
+      '', 'Memory:',
+      $(host_state pressure mem_pressure 'not read' normal '< 2' warning 'between 2 and 3' critical '>= 4'),
+      $(host_level used mem_used_mb '%.0f MB'),
+      $(host_level 'the agents' mem_agents_mb '%.0f MB'),
+      $(host_level 'the rest' mem_rest_mb '%.0f MB'),
+      $(host_level compressed compressed_mb '%.0f MB'),
+      $(host_level 'swap used' swap_used_mb '%.0f MB'),
+      $(host_amount 'swapped in' swap_ins '%.0f pages'),
+      $(host_amount 'swapped out' swap_outs '%.0f pages'),
+      '', 'Disk:',
+      $(host_amount read disk_read_kb '%.1f MB' 1024),
+      $(host_amount written disk_write_kb '%.1f MB' 1024),
+      $(host_level free disk_free_pct '%.1f%%' '' lowest),
+      '', 'Network:',
+      $(host_amount received net_in_kb '%.1f MB' 1024),
+      $(host_amount sent net_out_kb '%.1f MB' 1024),
+      $(host_state interface net_wifi 'offline or not read' Wi-Fi '= 1' another '= 0'),
+      $(host_level 'sent again' net_resent_pct '%.1f%%' 'of TCP bytes on average'),
+      $(host_level 'Wi-Fi signal' wifi_rssi '%.0f dBm' '' lowest),
+      $(host_level 'Wi-Fi noise' wifi_noise '%.0f dBm'),
+      '', 'Power and heat:',
+      $(host_state power on_battery 'not read' 'on battery' '= 1' 'on power' '= 0'),
+      $(host_state 'Low Power Mode' low_power 'not read' on '= 1' off '= 0'),
+      $(host_state 'thermal state' thermal 'not read' nominal '= 0' fair '= 1' serious '= 2' critical '= 3'))
+    from r)
+select value from numbers, json_each(numbers.lines) order by key;
 EOF
 }
 
-# Where the steps' time went from $1 to $2, from the shares when $3 is 1 and
-# the splits when $4 is 1: first the agents' time in all on the host,
-# waiting on the model and the rest, over the splits, then the same for the
-# 10 steps open longest with a split, each one card's own, longest first.
-# Each split counts for the part of its reading in the period, as the report
-# counts a reading: its seconds on the host and on the model in that
-# proportion, and the rest is that part less the two. Each line says how
-# long it was open, and its three parts, to the second, which add up to
-# that. Then how many steps were open in the period with no split. With no
-# split, it says no step was split, and why.
+# SQL for a line of the host's numbers on a level, over the readings r: the
+# label $1, then the average of the column $2, with the words $4 after it,
+# or "on average", and its highest in one reading, or its lowest with $5 as
+# lowest. $3 is the printf format of each figure. $6, when given, is added
+# to the readings' sum before it is divided by their seconds.
+host_level() {
+  local peak="max($2)" most='at most'
+  [ "${5:-}" != lowest ] || peak="min($2)" most='at the lowest'
+  printf '%s' "'  ' || printf('%-19s', '$1') || case when count($2) = 0 then 'not read'
+      else printf('$3', (sum(1.0 * $2 * d)${6:+ + $6}) / sum(case when $2 is not null then d end))
+        || ' ${4:-on average}, ' || printf('$3', $peak) || ' $most' end"
+}
+
+# SQL for a line of the host's numbers on an amount, over the readings r:
+# the label $1, then the total of the column $2, divided by $4 when it is
+# given, in the printf format $3. Each reading counts what it grew by for
+# its d in proportion to its secs.
+host_amount() {
+  printf '%s' "'  ' || printf('%-19s', '$1') || case when count($2) = 0 then 'not read'
+      else printf('$3', sum(1.0 * $2 * d / secs)${4:+ / $4}) end"
+}
+
+# SQL for a line of the host's numbers on a state, over the readings r: the
+# label $1, then how long the column $2 held each value, $4 onward, each a
+# name and the SQL that tests the column for it, like normal '< 2'. Then,
+# when it is more than nothing, how long it held none of them, which $3
+# names.
+host_state() {
+  local label=$1 col=$2 none=$3 shown='' left='sum(d)' v
+  shift 3
+  while [ "$#" -ge 2 ]; do
+    v="sum(case when $col $2 then d else 0 end)"
+    [ -z "$shown" ] || shown="$shown || ', ' || "
+    shown="$shown'$1 ' || $(sql_took "$v")"
+    left="$left - $v"
+    shift 2
+  done
+  printf '%s' "'  ' || printf('%-19s', '$label') || case when count($col) = 0 then 'not read'
+      else $shown || case when $left > 0 then ', $none ' || $(sql_took "($left)") else '' end end"
+}
+
+# The work from $1 to $2, summed up by kind, never card by card: each step,
+# each phase, and each repo's test runs. $3 lists the store's tables and
+# columns, as host_columns gives them: a column the store lacks is read as
+# null, and a table it lacks as one with no rows (host_select).
+#
+# A step or a phase counts each card's shares while its agent was open, for
+# the part of their reading in the period, as the report counts a reading,
+# and once a reading however many of the card's tabs were in it: so a
+# step's time in all is the time its agents were open, which where the
+# steps' time went splits. A card's CPU time in it is its shares' share of
+# all cores, over that part, on the reading's cores, and its memory the most
+# its shares held in one reading. Its line gives how many cards were in it,
+# their time in all, on average and at the longest, their CPU time added up,
+# and the most memory one of them held.
+#
+# A repo's line counts its test runs that started in the period: how many,
+# the time in all, on average and at the longest of those that ended, their
+# CPU time added up, and the most memory one held. When any were cut short,
+# ended by the recorder as their process had gone, or are still going, it
+# ends with how many of each.
+#
+# The order is fixed, never by size: the steps from define to pr, write-up
+# before build, the repos by name. A list with none says none recorded, and
+# with no step, phase or test run at all, it says so in place of the lists.
+# A figure no row holds says not read, as SQLite's printf would print a null
+# as 0, and sql_took of a null is null.
+host_work_sql() {
+  local s=$1 e=$2 have=$3 line
+  line="'  ' || printf('%-18s ', name) || many || noun || ', '
+      || case when ran is null then 'time not read'
+        else $(sql_took ran) || ' in all, ' || $(sql_took mean) || ' on average, ' || $(sql_took longest) || ' at the longest' end
+      || '; CPU time ' || case when cpu is null then 'not read' else $(sql_took cpu) end
+      || '; memory ' || case when mem is null then 'not read' else mem || ' MB at most' end || tail"
+  cat <<EOF
+with
+  r(at, secs, cores) as ($(host_select "$have" readings at secs cores)),
+  parts(at, d, cores) as (
+    select at, max(0, min(at, $e) - max(at - secs, $s)), cores from r
+    where at > $s and at < $e + $HOST_GAP and at - secs < $e),
+  sh(at, card, phase, step, open, cpu, mem) as ($(host_select "$have" shares at card phase step open cpu mem_mb)),
+  owned(kind, card, what, at, d, cpu, mem) as (
+    select 'step', s.card, s.step, p.at, p.d, s.cpu * p.d * p.cores / 100.0, s.mem
+      from parts p join sh s on s.at = p.at where s.open = 1 and s.card is not null and s.step is not null
+    union all
+    select 'phase', s.card, s.phase, p.at, p.d, s.cpu * p.d * p.cores / 100.0, s.mem
+      from parts p join sh s on s.at = p.at where s.open = 1 and s.card is not null and s.phase is not null),
+  once(kind, card, what, d, cpu, mem) as (
+    select kind, card, what, max(d), sum(cpu), sum(mem) from owned group by kind, card, what, at),
+  totals(kind, card, what, ran, cpu, mem) as (
+    select kind, card, what, sum(d), sum(cpu), max(mem) from once group by kind, card, what),
+  t(repo, started, ended, secs, cpu, mem, cut) as ($(host_select "$have" test_runs repo started ended secs cpu_secs mem_mb cut)),
+  runs(repo, many, ran, mean, longest, cpu, mem, cut, going) as (
+    select repo, count(*), sum(took), avg(took), max(took), sum(cpu), max(mem),
+      sum(case when cut = 1 then 1 else 0 end), sum(case when ended is null then 1 else 0 end)
+    from (select repo, case when ended is not null then secs end as took, ended, cpu, mem, cut from t
+      where started >= $s and started < $e)
+    group by repo),
+  sums(n, o, name, many, noun, ran, mean, longest, cpu, mem, tail) as (
+    select case kind when 'step' then 1 else 2 end,
+      case kind when 'step' then $(host_order what $HOST_WRITE_UP_STEPS $HOST_BUILD_STEPS) else $(host_order what write-up build) end,
+      what, count(*), case when count(*) = 1 then ' card' else ' cards' end,
+      sum(ran), avg(ran), max(ran), sum(cpu), max(mem), ''
+    from totals group by kind, what
+    union all
+    select 3, 1, repo, many, case when many = 1 then ' run' else ' runs' end, ran, mean, longest, cpu, mem,
+      case when cut > 0 then '; ' || cut || ' cut short' else '' end
+        || case when going > 0 then case when cut > 0 then ', ' else '; ' end || going || ' still going' else '' end
+    from runs),
+  shown(n, o, name, line) as (
+    select n, o, name, $line from (
+      select n, o, name, many, noun, cast(round(ran) as integer) as ran, cast(round(mean) as integer) as mean,
+        cast(round(longest) as integer) as longest, cast(round(cpu) as integer) as cpu,
+        cast(round(mem) as integer) as mem, tail
+      from sums)),
+  heads(n, head) as (values (1, 'Steps:'), (2, 'Phases:'), (3, 'Test runs:')),
+  found(yes) as (select exists (select 1 from sums)),
+  lines(n, o, name, line) as (
+    select 0, 0, '', ''
+    union all select 0, 1, '', 'No step, phase or test run was recorded in this period.' from found where not yes
+    union all select n, 0, '', head from heads, found where yes
+    union all select n, 1, '', '  none recorded' from heads h, found
+      where yes and not exists (select 1 from sums s where s.n = h.n)
+    union all select n, o, name, line from shown)
+select line from lines order by n, o, name;
+EOF
+}
+
+# Where the steps' time went from $1 to $2, from the splits: first the
+# agents' time in all on the host, waiting on the model and the rest, then
+# the same for each step, every card's splits in it added up, in the order
+# the steps go, from define to pr. Each split counts for the part of its
+# reading in the period, as the report counts a reading: its seconds on the
+# host and on the model in that proportion, and the rest is that part less
+# the two. Each line says how long it was open, and its three parts, to the
+# second, which add up to that. Then how many steps were open in the period
+# with no split, each card's step counted once. With no split, it says no
+# step was split, and why. $3 lists the store's tables and columns, as
+# host_columns gives them: a store with no table of shares or of splits is
+# read as one with none of them (host_select).
 HOST_NO_SPLIT="an agent's time is split only when it starts in Claude Code while recording is on"
 host_split_sql() {
-  local s=$1 e=$2 shares splits line why
+  local s=$1 e=$2 have=$3 line why
   why=$(sql_str "$HOST_NO_SPLIT")
-  shares='select at, card, step, open from shares'
-  [ "${3:-0}" = 1 ] || shares='select null, null, null, null where 0'
-  splits='select at, card, step, host_secs, model_secs from splits'
-  [ "${4:-0}" = 1 ] || splits='select null, null, null, null, null where 0'
-  line="'  ' || printf('%-24s', name) || ' open ' || $(sql_took d) || ': on the host ' || $(sql_took h)
+  line="'  ' || printf('%-18s ', name) || 'open ' || $(sql_took d) || ': on the host ' || $(sql_took h)
     || ', waiting on the model ' || $(sql_took m) || ', the rest ' || $(sql_took r)"
   cat <<EOF
 with
   parts(at, secs, d) as (
     select at, secs, max(0, min(at, $e) - max(at - secs, $s)) from readings
     where at > $s and at < $e + $HOST_GAP and at - secs < $e and secs > 0),
-  sh(at, card, step, open) as ($shares),
-  x(at, card, step, host, model) as ($splits),
+  sh(at, card, step, open) as ($(host_select "$have" shares at card step open)),
+  x(at, card, step, host, model) as ($(host_select "$have" splits at card step host_secs model_secs)),
   sp(card, step, d, host, model) as (
     select x.card, x.step, p.d, 1.0 * x.host * p.d / p.secs, 1.0 * x.model * p.d / p.secs
     from parts p join x on x.at = p.at),
   steps(card, step, d, host, model) as (
     select card, step, sum(d), sum(host), sum(model) from sp
     where card is not null and step is not null group by card, step),
-  shown(k, name, d, host, model) as (
-    select 0, 'all agents', d, host, model from (select count(*) n, sum(d) d, sum(host) host, sum(model) model from sp) where n > 0
+  shown(k, o, name, d, host, model) as (
+    select 0, 0, 'all agents', d, host, model from (select count(*) n, sum(d) d, sum(host) host, sum(model) model from sp) where n > 0
     union all
-    select row_number() over (order by d desc, card, step), card || ' ' || step || ' step', d, host, model from steps),
-  timed(k, name, d, h, m, r) as (
-    select k, name, d, cast(round(host) as integer),
+    select 1, $(host_order step $HOST_WRITE_UP_STEPS $HOST_BUILD_STEPS), step, sum(d), sum(host), sum(model)
+    from steps group by step),
+  timed(k, o, name, d, h, m, r) as (
+    select k, o, name, d, cast(round(host) as integer),
       cast(round(host + model) as integer) - cast(round(host) as integer),
       max(0, d - cast(round(host + model) as integer))
-    from shown where k <= 10),
+    from shown),
   unsplit(n) as (
     select count(*) from (
       select distinct sh.card, sh.step from parts p join sh on sh.at = p.at
         where sh.open = 1 and sh.card is not null and sh.step is not null
       except select card, step from steps)),
-  lines(k, line) as (
-    select -2, '' union all select -1, 'Where the steps'' time went:'
-    union all select k, $line from timed
-    union all select 11, '  ' || n || case when n = 1 then ' step' else ' steps' end
+  lines(k, o, name, line) as (
+    select -2, 0, '', '' union all select -1, 0, '', 'Where the steps'' time went:'
+    union all select k, o, name, $line from timed
+    union all select 2, 0, '', '  ' || n || case when n = 1 then ' step' else ' steps' end
         || ' had no split, as ' || $why from unsplit
       where n > 0 and exists (select 1 from sp)
-    union all select 0, '  no step was split, as ' || $why where not exists (select 1 from sp))
-select line from lines order by k;
+    union all select 0, 0, '', '  no step was split, as ' || $why where not exists (select 1 from sp))
+select line from lines order by k, o, name;
 EOF
 }
 
