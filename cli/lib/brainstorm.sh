@@ -79,8 +79,9 @@ BRAINSTORM_TAB=Brainstorm
 # The tools of claude's own that change files, which a chat has not got.
 BRAINSTORM_NO_TOOLS=Edit,Write,NotebookEdit
 BRAINSTORM_USAGE='usage: ocnus brainstorm <space> [--new | --close <chat>] [--json]'
-# The seconds --close gives an idle chat to exit once it has sent it /exit,
-# checking every second, before it kills it.
+# The seconds --close gives an idle chat to exit from when it starts sending
+# it /exit, however long hc holds the send back, checking every second,
+# before it kills it.
 BRAINSTORM_EXIT_WAIT=5
 # What goes between the values on a line that brainstorm_find or
 # brainstorm_rows prints: the unit separator, which no value can hold, and
@@ -514,19 +515,33 @@ brainstorm_new() {
 
 # --- ending a chat ------------------------------------------------------------
 
+# Send the chat in terminal $1 /exit, as hc_cmd would, but as hc itself and
+# not a shell that runs it, so that $! names the hc that waits, and stopping
+# that stops the send. It takes this shell's place (exec), so it is only for
+# the background: brainstorm_send_exit <terminal> &
+brainstorm_send_exit() {
+  without_claude_session
+  if command -v hc >/dev/null 2>&1; then exec hc send "$1" /exit; fi
+  exec "$BIN_DIR/hc" send "$1" /exit
+}
+
 # End the space's chat with this ID at once and for good, then forget it.
 # It is marked as being closed first, so that no run lists or records it
 # again while it ends. An idle chat is sent /exit, which puts its session
-# away as Claude Code exits, and is killed only when it still runs
-# BRAINSTORM_EXIT_WAIT seconds later. A busy chat, or one that reports no
-# status, is killed. It leaves the chat's name in BRAINSTORM_CLOSED. It
-# refuses a chat that is not the space's, changing nothing, and when the
-# chat will not end, it marks it as not being closed again, so that it is
-# listed again, and says why.
+# away as Claude Code exits, and is killed when it still runs
+# BRAINSTORM_EXIT_WAIT seconds later, or at once when the send fails. hc
+# holds a send back while the human has a draft in the chat's input, as long
+# as a minute after their last key, so the send runs in the background, and
+# a send still held back once the chat has ended, or hc has been asked to
+# kill it, is stopped, so that it never types into the chat. A busy chat, or
+# one that reports no status, is killed. It leaves the chat's name in
+# BRAINSTORM_CLOSED. It refuses a chat that is not the space's, changing
+# nothing, and when the chat will not end, it marks it as not being closed
+# again, so that it is listed again, and says why.
 #   brainstorm_close <space> <ID>
 BRAINSTORM_CLOSED=''
 brainstorm_close() {
-  local name=$1 id=$2 rows rid number closing session found='' t why n=0
+  local name=$1 id=$2 rows rid number closing session found='' t why='' n=0 sender='' sent ended=0
   rows=$(brainstorm_rows "$name") || die "could not read the record of the Brainstorm chats in $STORE."
   while IFS=$BRAINSTORM_SEP read -r rid number closing session; do
     if [ "$rid" = "$id" ]; then
@@ -545,20 +560,29 @@ brainstorm_close() {
   if [ -n "$t" ]; then
     case $(terminal_doing "$t") in
       idle | done)
-        if hc_cmd send "$t" /exit >/dev/null 2>&1; then
-          while ! brainstorm_ended "$id" "$t" && [ "$n" -lt "$BRAINSTORM_EXIT_WAIT" ]; do
-            sleep 1
-            n=$((n + 1))
-          done
-        fi ;;
+        brainstorm_send_exit "$t" >/dev/null 2>&1 &
+        sender=$!
+        while ! brainstorm_ended "$id" "$t" && [ "$n" -lt "$BRAINSTORM_EXIT_WAIT" ]; do
+          if [ -n "$sender" ] && ! kill -0 "$sender" 2>/dev/null; then
+            sent=0
+            wait "$sender" || sent=$?
+            sender=''
+            [ "$sent" = 0 ] || break
+          fi
+          sleep 1
+          n=$((n + 1))
+        done ;;
     esac
-    if ! brainstorm_ended "$id" "$t"; then
-      if why=$(hc_cmd kill "$t" 2>&1 >/dev/null); then why=''; fi
-      if ! brainstorm_ended "$id" "$t"; then
-        brainstorm_closing "$name" "$id" 0 || true
-        [ -z "$why" ] || why=$(json_value message "$why")
-        die "could not end $BRAINSTORM_CLOSED of '$name', in terminal $t${why:+: $why}. It is listed again."
-      fi
+    if brainstorm_ended "$id" "$t"; then ended=1; fi
+    if [ "$ended" = 0 ] && why=$(hc_cmd kill "$t" 2>&1 >/dev/null); then why=''; fi
+    # Bash says a job it killed was terminated on stderr: not this one.
+    if [ -n "$sender" ]; then
+      { kill "$sender" || true; wait "$sender" || true; } 2>/dev/null
+    fi
+    if [ "$ended" = 0 ] && ! brainstorm_ended "$id" "$t"; then
+      brainstorm_closing "$name" "$id" 0 || true
+      [ -z "$why" ] || why=$(json_value message "$why")
+      die "could not end $BRAINSTORM_CLOSED of '$name', in terminal $t${why:+: $why}. It is listed again."
     fi
   fi
   brainstorm_drop "$name" "$id" ||

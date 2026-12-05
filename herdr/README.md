@@ -1739,6 +1739,7 @@ ocnus linear new <space> [--team <team>] [--json] <title>   # the description on
   A click on a tab shows its chat at once, with its conversation as you left it, and what you type goes to the chat that shows.
   `+` runs `ocnus brainstorm <space> --new`, which starts another chat beside the ones running and lists them all, the new one last, and the new chat shows.
   × runs `ocnus brainstorm <space> --close <chat>`, with the chat's ID, which ends that chat at once and for good: one that waits for you is sent `/exit`, and killed only when it still runs 5 seconds later, and one that is busy is killed.
+  A draft you have not sent does not hold × up: hc holds `/exit` back while the chat's input has one, as long as a minute after your last key, and the chat is killed once its 5 seconds are up, draft and all.
   Its tab goes at once, and when it was the chat that showed, the tab beside it shows, to its right or else to its left, as it does for a chat that has ended another way, by `/exit` or with its Herdr tab closed.
   Closing the last chat starts a new `Chat 1` in its place within seconds.
   The mod keeps which chat shows in each space while Herdr runs, so coming back to a space shows the chat that showed there.

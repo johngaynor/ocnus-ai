@@ -26,8 +26,9 @@ chat_demo() {
 # sets, in the terminal's `hc get` file and on its line of hc-ls.json, and
 # the end of a terminal that `hc kill` ends, or that is sent /exit while
 # $TMP/hc-ignores-exit-<t> is not there. A terminal that has ended is
-# finished in its `hc get` file and exited in hc-ls.json. A case that puts
-# a stand-in of its own in front moves this one to $TMP/hc-core.
+# finished in its `hc get` file and exited in hc-ls.json. Once a send to
+# terminal <t> has worked, it makes $TMP/hc-sent-<t>. A case that puts a
+# stand-in of its own in front moves this one to $TMP/hc-core.
 chat_core() {
   stub_core
   mv "$TMP/bin/hc" "$TMP/hc-stub"
@@ -54,7 +55,9 @@ case ${1:-} in
         --arg k "${kv%%=*}" --arg v "${kv#*=}"
     done ;;
   kill) ends ;;
-  send) [ "${3:-}" != /exit ] || [ -e "$T/hc-ignores-exit-$t" ] || ends ;;
+  send)
+    [ "${3:-}" != /exit ] || [ -e "$T/hc-ignores-exit-$t" ] || ends
+    : > "$T/hc-sent-$t" ;;
 esac
 exit 0
 EOF
@@ -92,6 +95,23 @@ chats() {
 chat_doing() {
   jq -c --arg s "$2" '.status = {app: "claude-code", state: $s}' "$TMP/hc-get-$1.json" > "$TMP/hc-get-$1.next"
   mv "$TMP/hc-get-$1.next" "$TMP/hc-get-$1.json"
+}
+
+# A stand-in for `sleep` that logs the seconds it was given, as stub_sleep's
+# does, then waits until there is a file $TMP/$1, for five seconds at most.
+# --close sends a chat /exit in the background, and a second is long enough
+# for that send to get as far as making the file, such as chat_core's
+# hc-sent-<t>.
+sleep_until() {
+  { printf '#!/usr/bin/env bash\nT=%q\nF=%q\n' "$TMP" "$TMP/$1"; cat <<'EOF'; } > "$TMP/bin/sleep"
+echo "$*" >> "$T/sleep-calls.log"
+n=0
+while [ ! -e "$F" ] && [ "$n" -lt 100 ]; do
+  PATH=/usr/bin:/bin sleep 0.05
+  n=$((n + 1))
+done
+EOF
+  chmod +x "$TMP/bin/sleep"
 }
 
 # The record of the chats of space $1 (demo when left out), a line each, in
@@ -565,6 +585,7 @@ brainstorm_close_ends_a_chat_for_good() {
   ! hc_calls | grep -Eq '^(label|keep) t5( |$)' || fail "changed a chat being closed: $(hc_calls)"
   sqlite3 "$HOME/.config/ocnus/ocnus.db" "update brainstorm set closing = 0 where id = 'chB';"
   # Idle: /exit, and no kill.
+  sleep_until hc-sent-t4
   out=$("$E" brainstorm demo --close chA --json 2>"$TMP/err") || fail "brainstorm --close exited non-zero: $(cat "$TMP/err")"
   hc_calls | grep -qx 'send t4 /exit' || fail "did not send the idle chat /exit: $(hc_calls)"
   ! hc_calls | grep -q '^kill t4' || fail "killed an idle chat that exited: $(hc_calls)"
@@ -573,6 +594,8 @@ brainstorm_close_ends_a_chat_for_good() {
   [ "$(listed "$(chat_json demo)")" = '[["chB","t5","Chat 2"],["chC","t6","Chat 3"]]' ] ||
     fail "a later run listed the chat it closed: $(chat_json demo)"
   # Busy: killed, with no /exit.
+  stub_sleep
+  rm -f "$TMP/sleep-calls.log"
   out=$("$E" brainstorm demo --close chB --json 2>"$TMP/err") || fail "brainstorm --close exited non-zero: $(cat "$TMP/err")"
   hc_calls | grep -qx 'kill t5' || fail "did not kill the busy chat: $(hc_calls)"
   ! hc_calls | grep -q '^send t5' || fail "sent the busy chat something: $(hc_calls)"
@@ -597,6 +620,7 @@ EOF
   # starts in its place.
   touch "$TMP/hc-ignores-exit-t6"
   rm -f "$TMP/hc-calls.log" "$TMP/sleep-calls.log"
+  sleep_until hc-sent-t6
   out=$("$E" brainstorm demo --close chC --json 2>"$TMP/err") || fail "brainstorm --close exited non-zero: $(cat "$TMP/err")"
   hc_calls | grep -qx 'send t6 /exit' && hc_calls | grep -qx 'kill t6' ||
     fail "did not kill the chat still running after /exit: $(hc_calls)"
@@ -604,6 +628,47 @@ EOF
   [ "$(hc_runs)" = 1 ] || fail "did not start a chat once the last was closed: $(hc_calls)"
   [ "$(listed "$out" | jq -c 'map(.[1:])')" = '[["t9","Chat 1"]]' ] || fail "did not answer with the new Chat 1: $out"
   [ "$(chat_rows other)" = 'chO|1|0|' ] || fail "changed other's record: $(chat_rows other)"
+}
+
+# hc holds a send back while the human has a draft in the chat's input, as
+# long as a minute after their last key. --close still ends an idle chat
+# with a draft 5 seconds after it starts sending it /exit, by killing it,
+# and stops the send hc holds back, so that it never types /exit after the
+# draft.
+brainstorm_close_ends_a_chat_with_a_draft() {
+  chat_demo
+  chats t4:demo:live:chA t5:demo:live:chB
+  chat_doing t4 idle
+  chat_json demo >/dev/null
+  # A send waits for the draft to be sent, which it never is, for a minute
+  # at most, then types.
+  mv "$TMP/bin/hc" "$TMP/hc-core"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/hc"
+if [ "$1" = send ]; then
+  printf '%s\n' "$*" >> "$T/hc-calls.log"
+  printf '%s\n' "$$" > "$T/send-held"
+  n=0
+  while [ ! -e "$T/draft-sent" ] && [ "$n" -lt 1200 ]; do
+    PATH=/usr/bin:/bin sleep 0.05
+    n=$((n + 1))
+  done
+  : > "$T/send-typed"
+fi
+exec "$T/hc-core" "$@"
+EOF
+  chmod +x "$TMP/bin/hc"
+  sleep_until send-held
+  rm -f "$TMP/hc-calls.log"
+  local out
+  out=$("$E" brainstorm demo --close chA --json 2>"$TMP/err") || fail "brainstorm --close exited non-zero: $(cat "$TMP/err")"
+  hc_calls | grep -qx 'send t4 /exit' || fail "did not send the idle chat /exit: $(hc_calls)"
+  hc_calls | grep -qx 'kill t4' || fail "did not kill the chat whose /exit was held back: $(hc_calls)"
+  [ "$(sleeps)" = '1 1 1 1 1' ] || fail "did not give the chat 5 seconds to exit: $(sleeps)"
+  [ ! -e "$TMP/send-typed" ] || fail "waited for the send held back"
+  ! kill -0 "$(cat "$TMP/send-held")" 2>/dev/null || fail "left the send held back running"
+  [ ! -s "$TMP/err" ] || fail "said something on stderr: $(cat "$TMP/err")"
+  [ "$(listed "$out")" = '[["chB","t5","Chat 2"]]' ] || fail "did not answer with the chat left: $out"
+  [ "$(chat_rows | cut -d '|' -f 1 | tr '\n' ' ')" = 'chB ' ] || fail "did not forget the chat it closed: $(chat_rows)"
 }
 
 # A chat that has ended, by /exit or with its Herdr tab closed, is no
@@ -874,7 +939,7 @@ EOF
 # `herdr-app check` draws two chats, and a layout with no block for the chat
 # gets the header line alone.
 brainstorm_mod_asks_ocnus_and_shows_the_chat() {
-  local f=$ROOT/herdr/mods/brainstorm/main.js code runner rest runs want row
+  local f=$ROOT/herdr/mods/brainstorm/main.js code runner rest runs want row look pick body spawn
   [ -f "$f" ] || { fail "there is no herdr/mods/brainstorm/main.js"; return; }
   grep -qF '"brainstorm", space, "--json"]' "$f" || fail "main.js does not run brainstorm <space> --json"
   grep -qF '["brainstorm", space, "--new", "--json"]' "$f" || fail "main.js does not run brainstorm <space> --new --json"
@@ -935,22 +1000,22 @@ brainstorm_mod_asks_ocnus_and_shows_the_chat() {
   jq -e '.place == "none" and .title == "Brainstorm"' "$ROOT/herdr/mods/brainstorm/mod.json" >/dev/null 2>&1 ||
     fail "herdr/mods/brainstorm/mod.json is not titled Brainstorm and placed by the layouts alone"
   # A look asks again at once when one of the chats' terminals is gone.
-  printf '%s\n' "$code" | awk '/^  look\(cx\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' |
-    grep -qxF '    const gone = this.chats.some((c) => this.seen.has(c.terminal) && !herdrSees(c.terminal));' ||
+  look=$(awk '/^  look\(cx\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' <<< "$code")
+  grep -qxF '    const gone = this.chats.some((c) => this.seen.has(c.terminal) && !herdrSees(c.terminal));' <<< "$look" ||
     fail "main.js does not ask again when one of the chats' terminals is gone"
   # The row of tabs: a strip that scrolls across, of a tab for each chat, each
   # with its name cut short and an × that is not a click on its tab, the one
   # showing marked as opened.js marks its tab, then + after the strip.
   grep -qxF 'const TABS_PX = 36;' "$f" || fail "main.js does not draw its row of tabs 36 pixels high"
-  row=$(printf '%s\n' "$code" | awk '/^  tabs\(t, chats, on, adds\) \{/{ on = 1 } on { print } on && /^  }/{ exit }')
+  row=$(awk '/^  tabs\(t, chats, on, adds\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' <<< "$code")
   for want in '.border_b(2).border_color(c.id === on ? t.foreground : CLEAR)' \
       '.cursor_pointer().on_click((_e, cx) => this.pick(c.id, cx))' '.child(div().max_w(NAME_PX).truncate().child(c.name))' \
       'cx.stop_propagation();' 'this.close(c.id, cx);' '.child("×"));' \
       '.child(h_flex().id("brainstorm-tabs").flex_1().min_w(0).h_full().gap(18).items_center()' \
       '.overflow_x_scroll().children(chats.map(tab)))' '.on_click((_e, cx) => this.add(cx)).child("+")));'; do
-    printf '%s\n' "$row" | grep -qF -- "$want" || fail "the row of tabs in main.js does not have '$want'"
+    grep -qF -- "$want" <<< "$row" || fail "the row of tabs in main.js does not have '$want'"
   done
-  printf '%s\n' "$row" | awk '/overflow_x_scroll\(\)/{ strip = NR } /child\("\+"\)/{ plus = NR } END { exit !(strip && plus > strip) }' ||
+  awk '/overflow_x_scroll\(\)/{ strip = NR } /child\("\+"\)/{ plus = NR } END { exit !(strip && plus > strip) }' <<< "$row" ||
     fail "main.js does not draw + after the strip of tabs"
   # Which chat shows: after +, the new one; once it has ended, the tab beside
   # it, to its right or else to its left; or else the first. A click on a
@@ -959,23 +1024,24 @@ brainstorm_mod_asks_ocnus_and_shows_the_chat() {
       '      id = (before.slice(at + 1).find(listed) ?? before.slice(0, at).reverse().find(listed))?.id ?? null;' \
       '    id ??= list[0]?.id ?? null;' '    const list = chats.filter((c) => !this.closed.has(c.id));' \
       '      if (n < this.acted) return;' '    if (n === this.acted && space === this.space) {'; do
-    printf '%s\n' "$code" | grep -qxF -- "$want" || fail "main.js does not have the line '$want'"
+    grep -qxF -- "$want" <<< "$code" || fail "main.js does not have the line '$want'"
   done
-  printf '%s\n' "$code" | awk '/^  pick\(id, cx\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' | tr -d ' \n' |
-    grep -qF 'this.picked.set(space,id);this.take(space,this.chats);this.sync();cx.notify();' ||
+  pick=$(awk '/^  pick\(id, cx\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' <<< "$code" | tr -d ' \n')
+  grep -qF 'this.picked.set(space,id);this.take(space,this.chats);this.sync();cx.notify();' <<< "$pick" ||
     fail "a click on a tab in main.js does not show its chat at once"
   # + and × run ocnus in the background, and + is not run again while it runs.
   for want in add close; do
-    printf '%s\n' "$code" | awk -v m="$want" '$0 ~ "^  " m "\\((id, )?cx\\) \\{" { on = 1 } on { print } on && /^  }/{ exit }' |
-      grep -A1 -F 'cx.spawn(async (cx) => {' | grep -qF 'await this.act(["brainstorm", space,' ||
+    body=$(awk -v m="$want" '$0 ~ "^  " m "\\((id, )?cx\\) \\{" { on = 1 } on { print } on && /^  }/{ exit }' <<< "$code")
+    spawn=$(grep -A1 -F 'cx.spawn(async (cx) => {' <<< "$body")
+    grep -qF 'await this.act(["brainstorm", space,' <<< "$spawn" ||
       fail "$want() in main.js does not run ocnus in the background"
   done
-  printf '%s\n' "$code" | grep -qxF '    if (!space || this.adding) return;' || fail "main.js runs + again while it runs"
+  grep -qxF '    if (!space || this.adding) return;' <<< "$code" || fail "main.js runs + again while it runs"
   # `herdr-app check` draws two chats, and with no block for the chat, the
   # header line is alone.
   [ "$(awk '/^const SAMPLE = /{ on = 1 } on && /\{ id: "ch[0-9]+", terminal: "t[0-9]+", name: "Chat [0-9]+" \}/{ n++ } on && /;$/{ exit } END { print n + 0 }' "$f")" = 2 ] ||
     fail "the sample herdr-app check draws does not hold two chats"
-  printf '%s\n' "$code" | grep -qxF '    if (!find(layout(), CHAT)) return block;' ||
+  grep -qxF '    if (!find(layout(), CHAT)) return block;' <<< "$code" ||
     fail "main.js does not draw its header alone on a layout with no block for the chat"
 }
 
@@ -985,8 +1051,8 @@ CASES="brainstorm_starts_a_chat_in_a_space_with_none brainstorm_starts_the_chat_
   brainstorm_turns_off_the_keep_herdr_turns_on brainstorm_keeps_each_spaces_chat_apart
   brainstorm_never_starts_a_second_chat brainstorm_lists_each_chat_of_the_space
   brainstorm_numbers_each_chat brainstorm_new_starts_another_chat
-  brainstorm_close_ends_a_chat_for_good brainstorm_forgets_a_chat_that_ended
-  brainstorm_tells_the_chat_its_space
+  brainstorm_close_ends_a_chat_for_good brainstorm_close_ends_a_chat_with_a_draft
+  brainstorm_forgets_a_chat_that_ended brainstorm_tells_the_chat_its_space
   brainstorm_runs_on_the_account_billing_names brainstorm_gives_another_harness_no_flags
   brainstorm_prompt_says_what_the_chat_is brainstorm_labels_the_chat_as_no_agent
   task_log_reads_the_same_with_a_chat_running brainstorm_says_why_it_cannot_start
