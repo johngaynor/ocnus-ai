@@ -77,10 +77,13 @@ Usage:
                                        code: the files each edited, its test runs and their totals,
                                        its commands, its commits, and what it asked and was told
                                        (--step for one step alone, --json for programs)
-  ocnus brainstorm <space> [--json]    find the space's Brainstorm chat, a Claude chat outside the
-                                       card flow that the vibe layout shows, or start it in
-                                       herdr-core when none is running, and say which terminal it
-                                       is (--json for programs)
+  ocnus brainstorm <space> [--new | --close <chat>] [--json]
+                                       find the space's Brainstorm chats, Claude chats outside the
+                                       card flow that the vibe layout shows as tabs, or start one
+                                       in herdr-core when none is running, and say which terminal
+                                       each is, in the order of their tabs; --new starts another,
+                                       and --close ends one at once, by the ID --json gives it
+                                       (--json for programs)
   ocnus linear key                    save your Linear API key, so ocnus can read and write Linear cards
                                        (it says when the key can read cards but not change them)
   ocnus linear read <card> [--json]    print a card whole: its head, with the cards that block it
