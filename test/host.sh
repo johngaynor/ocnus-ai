@@ -2103,16 +2103,20 @@ report_judges_nothing() {
 # the limit, no slowdown, no stretch, no network as a cause and no verdict,
 # and of no step, phase or test run that used the most, held the most or
 # was open longest. The case's copy of the repo has no READMEs, so they are
-# read where the tests are.
+# read where the tests are. The part of herdr/README.md on the opened agent
+# is read for every word but stretch: it describes a card's Trace, whose
+# stretches, in the glossary's sense, are no stretches of the report's.
 nothing_speaks_of_a_limit_or_a_verdict() {
-  local f name found
+  local f name found words
+  words='at its limit|at their limit|was the limit|verdict|upgrade|slower|may be the cause|cannot tell yet|used the most|held the most|open longest'
   "$E" help > "$TMP/help" 2>&1 || fail "ocnus help exited non-zero: $(cat "$TMP/help")"
   for f in "$TMP/help" "$ROOT/README.md" "$ROOT/herdr/README.md"; do
     name=${f#"$ROOT"/}
     [ "$f" != "$TMP/help" ] || name='ocnus help'
     [ -s "$f" ] || { fail "there is no $name"; continue; }
-    found=$(grep -n -i -E 'at its limit|at their limit|was the limit|verdict|upgrade|slower|stretch|may be the cause|cannot tell yet|used the most|held the most|open longest' "$f") ||
-      true
+    found=$(awk -v all="$words|stretch" -v trace="$words" '
+      /^(#|##|###) / { part = $0 }
+      tolower($0) ~ (part == "### The opened agent" ? trace : all) { print NR ":" $0 }' "$f")
     [ -z "$found" ] || fail "$name still speaks of what the report no longer says: $found"
   done
 }

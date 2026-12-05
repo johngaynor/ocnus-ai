@@ -1,0 +1,276 @@
+// The opened agent: one card of the ocnus space that is showing, drawn by the
+// Needs you mod in the right column of the vibe layout in place of its list,
+// while Herdr's shared value ocnus.open names the card. The card list's click
+// on a running card sets it, and so do an entry's "Brief me & open →" and
+// Something else.
+//
+// Its header has the card's ID and title, its word in its mark's colour, a
+// link to each of its pull requests and the eight steps. Under it are the
+// card's brief, then two tabs: Conversation, the agent's own terminal, and
+// Trace, the card's latest run on one timeline (trace.js).
+//
+// What it draws arrives from the ocnus command, which main.js runs: the card's
+// JSON from `ocnus task log <space> <card> --json`, with where the card
+// stands, its word and mark as the card list shows them, its pull requests,
+// the terminal Herdr shows its agent in and its Trace; and its brief from
+// `ocnus task brief <space> <card> --json`. It holds no rules about steps,
+// agents or hand-offs, runs no command, and shows a question only through the
+// entry the list draws for it (entry() in main.js), whose buttons and rows do
+// what they do in the list.
+//
+// Conversation is not a copy of the terminal: it is the terminal itself, in a
+// Herdr window with no frame, whose layout is one block with the agent's
+// terminal in it, laid over the part of Conversation left empty for it, the
+// slot. Herdr gives such a window what the opened agent needs: it does not
+// take the keyboard when it opens, Esc goes to its terminal once the keyboard
+// is there, and it closes itself when its terminal ends.
+import { div } from "gpui-kit";
+import { v_flex, h_flex } from "gpui-base";
+import { openOverlay, closeOverlay, settings, shared } from "herdr";
+import { trace } from "./trace.js";
+
+// The lines the opened agent shows in place of what it has none of.
+export const NO_PR = "No PR yet";
+export const MAKING = "Making a brief…";
+export const ENDED = "Session ended: the card merged and ocnus's watch finished its task.";
+export const NO_AGENT = "No agent is running for this card.";
+const READING = "Reading…";
+const OPENING = "Opening the agent's terminal…";
+// The word a card whose merge is recorded has (task log's word).
+const MERGED = "Merged";
+
+// A word's colour, by its mark, as the card list colours it.
+const marks = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2, working: t.ansi4 });
+
+// A pull request by its repo and number, as acme/api#7.
+export function pullName(url) {
+  const m = url.match(/^https?:\/\/[^/]+\/(.+?)\/pull\/(\d+)/);
+  return m ? `${m[1]}#${m[2]}` : url;
+}
+
+// The card of the entry after the open card's, in the order Needs you lists
+// them, going round from the last to the first: the first entry's when the
+// open card has none. Null when no other card is listed.
+export function nextCard(questions, card) {
+  const cards = [];
+  for (const q of questions) {
+    const c = String(q.card ?? "");
+    if (c && !cards.includes(c)) cards.push(c);
+  }
+  const at = cards.indexOf(card);
+  if (cards.length === 0 || (cards.length === 1 && at === 0)) return null;
+  return at < 0 ? cards[0] : cards[(at + 1) % cards.length];
+}
+
+// How long ago a time ocnus gives in UTC was: just now, then in whole
+// minutes, hours or days.
+function ago(at) {
+  const ms = Date.parse(String(at ?? ""));
+  if (!Number.isFinite(ms)) return "";
+  const s = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return `${Math.floor(s / 86400)}d ago`;
+}
+
+const has = (v) => typeof v === "string" && v.trim() !== "";
+
+// The opened agent, from what main.js read of the open card, `o`:
+//   space, card, title   the card, and the title the list had for it
+//   log, error           its JSON from task log, null before the first read,
+//                        and what task log said when it could not read it
+//   brief, why, making   its brief or why there is none, and whether one is
+//                        being made now
+//   entries              its questions, as the list draws them
+//   next                 the card Next needing you opens, or null
+//   tab, chosen          the tab showing, and the step chosen in the Trace
+//   measure              whether to measure the slot for the terminal's
+//                        window: not in the sample `herdr-app check` draws
+export function opened(view, o, t) {
+  const body = o.tab === "trace"
+    ? v_flex().id("opened-trace").flex_1().min_h(0).px(20).py(14).overflow_y_scrollbar().mode("always")
+      .child(trace(view, o, t))
+    : conversation(view, o, t);
+  return v_flex().size_full().min_h(0)
+    .child(header(view, o, t))
+    .child(briefOf(view, o, t))
+    .child(tabs(view, o, t))
+    .child(body);
+}
+
+// "← Needs you", which goes back, as Esc does; the card's ID and title and
+// its word; its pull requests; and the eight steps by name, told apart by
+// their state.
+function header(view, o, t) {
+  const log = o.log;
+  const color = marks(t)[log?.mark] ?? t.muted;
+  const pulls = Array.isArray(log?.pulls) ? log.pulls.filter((u) => typeof u === "string") : [];
+  const steps = Array.isArray(log?.trace?.steps) ? log.trace.steps : [];
+  return v_flex().flex_none().px(20).pt(10).pb(12).gap(10).border_b(1).border_color(t.border)
+    .child(h_flex().gap(8).items_center()
+      .child(link("opened-back", "← Needs you", t.muted, (_e, cx) => view.back(cx)))
+      .child(div().flex_none().text_size(10.5).text_color(t.dim).child("Esc")))
+    .child(h_flex().gap(8).items_center()
+      .child(div().flex_none().text_size(11.5).text_color(t.dim).child(o.card))
+      .child(div().id("opened-title").flex_1().min_w(0).truncate().text_size(14).font_semibold()
+        .tooltip(o.title ?? "").child(o.title ?? ""))
+      .when(has(log?.word), (el) => el.child(div().flex_none().text_size(11.5).font_semibold().text_color(color)
+        .child(log.word))))
+    .child(h_flex().flex_wrap().gap(10).items_center()
+      .children(pulls.length
+        ? pulls.map((url, i) => pullLink(`opened-pull-${i}`, url, t))
+        : [div().text_size(12).text_color(t.dim).child(NO_PR)]))
+    .when(steps.length > 0, (el) => el.child(h_flex().gap(4).children(steps.map((s) => step(s, color, t)))));
+}
+
+// A pull request's link, named as an entry's Open PR button names it. It
+// opens the pull request in the browser and runs no command.
+function pullLink(id, url, t) {
+  return link(id, `${pullName(url)} ↗`, t.foreground, (_e, cx) => {
+    try {
+      cx.open_url(url);
+    } catch {
+      // Not a link the system opens.
+    }
+  });
+}
+
+// One of the eight steps, by its state as task log gives it: the step the
+// card is at in its word's colour, the steps done in grey, and the steps to
+// come, and those its log has nothing for, dim.
+function step(s, color, t) {
+  const looks = {
+    now: [t.foreground, color],
+    done: [t.muted, t.muted],
+    "not logged": [t.dim, t.border],
+  };
+  const [text, bar] = looks[s.state] ?? [t.dim, t.raised];
+  return v_flex().flex_1().min_w(0).gap(4)
+    .child(div().h(3).w_full().rounded(2).bg(bar))
+    .child(div().truncate().text_size(10.5).text_color(text).child(String(s.step ?? "")));
+}
+
+// The brief: Task, So far and Now, with how long ago it was made, and
+// Refresh, which makes a new one. While one is being made it says so, and
+// with none it says why in a line.
+function briefOf(view, o, t) {
+  const b = o.brief;
+  let note = "";
+  if (o.making) note = MAKING;
+  else if (b) note = `from a copy of the session · the agent keeps going · made ${ago(b.at)}`;
+  const parts = [["Task", b?.task], ["So far", b?.so_far], ["Now", b?.now]];
+  return v_flex().flex_none().px(20).py(12).gap(6).border_b(1).border_color(t.border)
+    .child(h_flex().gap(8).items_center()
+      .child(div().flex_none().text_size(11).font_semibold().text_color(t.muted).child("Brief"))
+      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(note))
+      .child(link("opened-refresh", "Refresh", o.making ? t.dim : t.muted,
+        (_e, cx) => { if (!o.making) view.refreshBrief(cx); })))
+    .when(Boolean(b) && !o.making, (el) => el.children(parts.map(([label, text]) =>
+      div().text_size(12.5).whitespace_normal().text_color(t.foreground).child(`${label}: ${text ?? ""}`))))
+    .when(!b && !o.making && has(o.why), (el) => el.child(div().text_size(12).whitespace_normal()
+      .text_color(t.dim).child(o.why)));
+}
+
+// Conversation and Trace, Conversation first, and "Next needing you →",
+// which cannot be pressed with no other card listed.
+function tabs(view, o, t) {
+  const tab = (id, label, on, name) => div().id(id).flex_none().py(10).text_size(12.5).font_medium()
+    .text_color(on ? t.foreground : t.muted).border_b(2).border_color(on ? t.foreground : t.background)
+    .cursor_pointer().on_click((_e, cx) => view.show(name, cx)).child(label);
+  return h_flex().flex_none().px(20).gap(18).items_center().border_b(1).border_color(t.border)
+    .child(tab("opened-tab-conversation", "Conversation", o.tab !== "trace", "conversation"))
+    .child(tab("opened-tab-trace", "Trace", o.tab === "trace", "trace"))
+    .child(div().flex_1())
+    .child(o.next
+      ? link("opened-next", "Next needing you →", t.foreground, (_e, cx) => view.openNext(o.next, cx))
+      : div().flex_none().text_size(12).text_color(t.dim).opacity(0.6).child("Next needing you →"));
+}
+
+// The card's entries, while it asks, then the slot that the terminal's
+// window goes over. The slot reaches the right and bottom edges of the
+// block, and so of the app window. With no terminal it holds a line.
+function conversation(view, o, t) {
+  const log = o.log;
+  const terminal = has(log?.terminal) ? log.terminal : null;
+  let line = OPENING;
+  if (!log) line = o.error ?? READING;
+  else if (terminal === null) line = log.word === MERGED ? ENDED : NO_AGENT;
+  return v_flex().flex_1().min_h(0)
+    .when(o.entries.length > 0, (el) => el.child(v_flex().id("opened-entries").flex_none().max_h(320)
+      .px(20).py(12).gap(10).overflow_y_scrollbar().border_b(1).border_color(t.border).children(o.entries)))
+    .child(v_flex().id("opened-slot").flex_1().min_h(0).w_full().px(20).py(14)
+      .when(o.measure, (el) => el.on_size_change((size, cx) => view.slotSized(size, cx)))
+      .child(div().text_size(12.5).text_color(t.dim).whitespace_normal().child(line)));
+}
+
+function link(id, label, color, action) {
+  return div().id(id).flex_none().text_size(12).text_color(color).cursor_pointer()
+    .hover((s) => s.opacity(0.8)).on_click(action).child(label);
+}
+
+// --- the terminal's window ----------------------------------------------------
+
+// Where the terminal's window goes: over the slot, which ends at the right
+// and bottom edges of the app window, as the vibe layout's right column does.
+// Its place is in window px, the app window's size less the slot's, and its
+// size in the px a mod writes, the slot's over the zoom. Null for no window:
+// no slot measured in the layout showing, or no terminal to show. Undefined
+// when the app window's size cannot be read now, which changes nothing.
+function spot(view) {
+  const slot = view.slot;
+  const terminal = view.terminal();
+  if (!slot || !terminal || slot.layout !== shared("layout")) return null;
+  let size;
+  try {
+    size = window.viewport_size();
+  } catch {
+    return undefined;
+  }
+  const zoom = Number(settings().zoom) || 1;
+  return {
+    terminal,
+    x: Math.max(0, Math.round(size.width - slot.width)),
+    y: Math.max(0, Math.round(size.height - slot.height)),
+    width: Math.round((slot.width / zoom) * 100) / 100,
+    height: Math.round((slot.height / zoom) * 100) / 100,
+  };
+}
+
+// Opens the terminal's window where it goes, or opens it again when its
+// place, its size or its terminal has changed, and closes it when there is
+// no window to show. Its layout is the terminal's block alone.
+export function place(view) {
+  const want = spot(view);
+  if (want === undefined) return;
+  const key = want ? JSON.stringify(want) : null;
+  if (key === view.windowKey) return;
+  shut(view);
+  if (!want) return;
+  try {
+    view.windowId = openOverlay({
+      kind: "window",
+      frame: "none",
+      at: { x: want.x, y: want.y },
+      width: want.width,
+      height: want.height,
+      layout: { type: "block", content: { terminal: want.terminal } },
+    });
+    view.windowKey = key;
+  } catch {
+    // Herdr would not open it: the slot's line shows instead.
+  }
+}
+
+// Closes the terminal's window, when one is open.
+export function shut(view) {
+  if (view.windowId !== null) {
+    try {
+      closeOverlay(view.windowId);
+    } catch {
+      // Closed already, as when its terminal ended.
+    }
+  }
+  view.windowId = null;
+  view.windowKey = null;
+}

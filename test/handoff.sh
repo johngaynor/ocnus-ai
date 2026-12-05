@@ -1892,8 +1892,9 @@ planning() {
 # left out, since that counts on while a case runs. In the list the card's
 # total follows the time.
 untimed() { sed -E 's/ for [0-9][0-9dhms ]*(, |$)/ for (time)\1/'; }
-# The JSON in $out with the agent left out, sorted.
-no_agent() { printf '%s' "$out" | jq -cS 'del(.agent)'; }
+# The JSON in $out with the agent left out, sorted, and the times of its
+# Trace, which count on to now while the card's step is under way.
+no_agent() { printf '%s' "$out" | jq -cS "del(.agent) | $TRACE_UNTIMED"; }
 
 # When hc says the card's agent is blocked, the log says so in place of where
 # the card stands, naming what it is waiting on, and the card's own log ends
@@ -2818,13 +2819,15 @@ log_says_which_cost_each_is() {
     "the review row's cost" '.steps[5].cost'
   j_holds '.spent.cost == {usd: 1.84, spent: 0.5, kind: "both", text: "≈$1.84 at API prices, $0.50 of it spent on the API key"}' \
     "the card's cost" .spent.cost
-  before=$out
+  # Less the times of its Trace, whose step under way counts on to now.
+  before=$(printf '%s' "$out" | jq -c "$TRACE_UNTIMED")
   out=$("$E" task log demo ABC-122) || fail "task log exited non-zero"
   log_has '^    tokens: 2k in \(66% from cache\), 100 out, ≈\$1\.09 at API prices$'
   log_has '^    tokens: 1k in \(99% from cache\), 100 out, \$0\.40 spent on the API key$'
   log_has '^    in all: .*, ≈\$1\.84 at API prices, \$0\.50 of it spent on the API key$'
   "$E" billing api >/dev/null || fail "billing api exited non-zero"
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero with billing on api"
+  out=$(printf '%s' "$out" | jq -c "$TRACE_UNTIMED")
   [ "$out" = "$before" ] || fail "switching billing changed what the card's log gives: $before became $out"
   # A card whose agents all ran on a key: a step that used nothing says spend too.
   put_for ABC-123 2026-01-01T09:00:00Z start done build
@@ -3743,6 +3746,513 @@ card_list_mod_asks_ocnus() {
   done
 }
 
+# --- the opened agent: a card's own JSON ------------------------------------
+#
+# The opened agent on vibe draws what `task log <space> <card> --json` gives
+# of the card it shows: in its header, where the card stands, its word and
+# mark, as the card list shows them, and its pull requests; in Conversation,
+# its agent's terminal; and in Trace, its latest run.
+
+# The time $1 seconds before BASE, the moment a case took with date +%s, in
+# UTC as the store keeps times. sqlite3 words it, since date's options differ
+# between macOS and Linux.
+ago() { sqlite3 :memory: "select strftime('%Y-%m-%dT%H:%M:%SZ', $BASE - $1, 'unixepoch');"; }
+# Put a row for ABC-122 of demo straight into the store, at a set time, with
+# what its block says, each of its summary, flags, question, options and
+# answer given as name=value. No value holds a quote.
+#   put_row <time> <step> <status> <next> [<name>=<value>]...
+put_row() {
+  local at=$1 step=$2 status=$3 next=$4 summary='' flags='' question='' options='' answer='' kv
+  shift 4
+  for kv in "$@"; do
+    case $kv in
+      summary=*) summary=${kv#*=} ;;
+      flags=*) flags=${kv#*=} ;;
+      question=*) question=${kv#*=} ;;
+      options=*) options=${kv#*=} ;;
+      answer=*) answer=${kv#*=} ;;
+      *) fail "put_row cannot set $kv" ;;
+    esac
+  done
+  q "insert into handoffs (at, space, card, step, status, next, summary, flags, question, options, answer)
+     values ('$at', 'demo', 'ABC-122', '$step', '$status', nullif('$next', ''), nullif('$summary', ''),
+       nullif('$flags', ''), nullif('$question', ''), nullif('$options', ''), nullif('$answer', ''));"
+}
+# Fail unless ABC-122's own JSON gives the stand, word and mark that the list's
+# JSON gives the card, read now from demo's store, and unless they are $2, as
+# a JSON list. $1 says what the case is. The card's JSON is left in $out.
+shown_as_listed() {
+  local listed own
+  out=$("$E" task log demo --json) || { fail "$1: task log --json exited non-zero: $out"; return; }
+  listed=$(j "$CARD | [.stand, .word, .mark] | tojson")
+  out=$("$E" task log demo ABC-122 --json) || { fail "$1: task log --json for the card exited non-zero: $out"; return; }
+  own=$(j '[.stand, .word, .mark] | tojson')
+  [ "$own" = "$listed" ] || fail "$1: the card's own JSON gives $own, and the list's $listed"
+  [ "$own" = "$2" ] || fail "$1: the card's stand, word and mark are $own, not $2"
+}
+
+# The header of an opened agent shows the card as its row in the card list
+# shows it: the card's own JSON gives the stand, word and mark that the list's
+# gives it, from the same store and the same Herdr, with its step under way,
+# a question, a failed step and an agent that stopped. Its Trace names the
+# eight steps in order, which the header draws. Before this change the card's
+# JSON had none of them.
+log_gives_a_card_as_the_list_shows_it() {
+  planning
+  stub_hc_status
+  herdr_tabs ABC-122:t1
+  hc_term t1 working;  shown_as_listed 'its step under way' '["plan","Working","working"]'
+  j_is '[.trace.steps[].step] | join(" ")' 'define plan breakdown start refresh build review pr'
+  asks_at 2026-01-01T10:02:00Z plan 'show them | hide them'
+  hc_term t1 idle;     shown_as_listed 'a question' '["plan","Asking","needs-human"]'
+  put 2026-01-01T10:03:00Z plan failed
+  shown_as_listed 'its step failed' '["plan","Stuck","stuck"]'
+  put 2026-01-01T10:04:00Z plan done breakdown
+  shown_as_listed 'its agent stopped' '["breakdown","Stuck","stuck"]'
+  hc_term t1 blocked permission
+  shown_as_listed 'its agent on a permission prompt' '["breakdown","Permission","needs-human"]'
+  j_is '[.trace.steps[].step] | join(" ")' 'define plan breakdown start refresh build review pr'
+}
+
+# Fail unless ABC-122's pull requests, as its own JSON gives them, are $2, as
+# a JSON list. $1 says what the case is.
+pulls_are() {
+  out=$("$E" task log demo ABC-122 --json) || { fail "$1: task log --json exited non-zero: $out"; return; }
+  [ "$(j '.pulls | tojson')" = "$2" ] || fail "$1: the card's pulls are $(j '.pulls | tojson'), not $2"
+}
+
+# The header links the card's pull requests: the links in the text of the pr
+# step's hand-offs in the card's latest run, each once, the first seen first.
+# None before the pr step, whatever another step's text names; one, then two
+# when the pr step asks again naming both, and the same once the merge is
+# recorded. A run before the latest names none of its own. With no jq, the
+# card's JSON gives none. Before this change it had no pulls.
+log_gives_a_cards_pull_requests() {
+  demo; make_store
+  q 'delete from handoffs'
+  local one="[\"$API7\"]" two="[\"$API7\",\"https://github.com/acme/web/pull/3\"]"
+  put_row 2025-12-01T09:00:00Z new done define
+  put_row 2025-12-01T10:00:00Z pr needs-human '' question="Merge https://github.com/acme/old/pull/1." options="$MERGE"
+  put_row 2026-01-01T10:00:00Z new done define
+  put_row 2026-01-01T11:00:00Z start done build
+  put_row 2026-01-01T11:20:00Z build done review summary="Built it, as in https://github.com/acme/api/pull/5."
+  put_row 2026-01-01T11:25:00Z review done pr summary='Every item is met.'
+  pulls_are 'before the pr step' '[]'
+  put_row 2026-01-01T11:26:30Z pr needs-human '' summary='Opened one pull request.' \
+    question="Merge $API7. The watch records the merge." options="$MERGE"
+  pulls_are 'the pr step asking to merge one' "$one"
+  put_row 2026-01-01T11:30:00Z pr answered '' answer='a change you want made'
+  put_row 2026-01-01T11:40:00Z pr needs-human '' summary="Pushed the change to $API7 and opened another." \
+    question="Merge $API7 and https://github.com/acme/web/pull/3. The watch records the merge." options="$MERGE"
+  pulls_are 'the pr step asking again, naming both' "$two"
+  put_row 2026-01-01T12:00:00Z pr answered '' answer='merged on GitHub, seen by the watch'
+  put_row 2026-01-01T12:00:00Z pr done merged \
+    summary="Merged on GitHub: $API7, https://github.com/acme/web/pull/3. Recorded by the watch."
+  pulls_are 'the merge recorded' "$two"
+  hide_cmd jq
+  out=$("$E" task log demo ABC-122 --json)
+  export PATH=$TMP/bin:/usr/bin:/bin
+  [ "$(j '.pulls | tojson')" = '[]' ] || fail "with no jq, the card's pulls are $(j '.pulls | tojson')"
+  [ "$(j '.trace.steps | length')" = 8 ] || fail "with no jq, the card has no Trace: $out"
+}
+
+# Fail unless ABC-122's terminal, as its own JSON gives it, is $2, null for
+# none. $1 says what the case is.
+terminal_is() {
+  out=$("$E" task log demo ABC-122 --json) || { fail "$1: task log --json exited non-zero: $out"; return; }
+  [ "$(j .terminal)" = "$2" ] || fail "$1: the card's terminal is '$(j .terminal)', not '$2'"
+}
+
+# Conversation is the terminal of the card's agent, from the tab the log
+# looks for it in: the write-up tab until `task start` records its start,
+# then the task's, whether the write-up tab is still open or not, and none
+# with neither open. In that tab, the terminal that reports a status, the
+# most urgent of them, or else the first live one; none when hc cannot answer
+# for any, or each has finished. Before this change the card's JSON had no
+# terminal.
+log_gives_the_terminal_of_a_cards_agent() {
+  planning
+  stub_hc_status
+  herdr_tabs ABC-9:t5;            terminal_is 'no tab of its own open' null
+  herdr_tabs ABC-122:t1
+  hc_term t1 working;             terminal_is 'the write-up tab, its agent working' t1
+  herdr_tabs ABC-122:t1,t2
+  hc_term t1 none '' shell
+  hc_term t2 blocked permission;  terminal_is 'a second terminal of the tab on a prompt' t2
+  hc_term t1 idle;                terminal_is 'the more urgent of two that report' t2
+  hc_term t2 none;                terminal_is 'one reporting, beside one that reports nothing' t1
+  hc_term t1 none '' shell;       terminal_is 'none reporting: the first live one' t1
+  jq -c '.state = "finished"' "$TMP/hc-get-t1.json" > "$TMP/finished.json"
+  mv "$TMP/finished.json" "$TMP/hc-get-t1.json"
+  terminal_is 'none reporting, the first finished: the first live one' t2
+  herdr_tabs ABC-122:t7;          terminal_is 'a terminal hc cannot answer for' null
+  herdr_tabs ABC-122:t1
+  hc_term t1 idle
+  put 2026-01-01T10:02:34Z plan done breakdown
+  put 2026-01-01T10:05:00Z breakdown done start
+  terminal_is 'approved, the write-up tab open' t1
+  put 2026-01-01T11:00:00Z start done build
+  terminal_is "the work started, the task's tab not open yet" null
+  herdr_tabs ABC-122:t1 abc-122-fix-it:t3
+  hc_term t3 working;             terminal_is "the task's tab, the write-up tab open beside it" t3
+  herdr_tabs abc-122-fix-it:t3;   terminal_is "the task's tab alone" t3
+  herdr_tabs ABC-122:t1;          terminal_is 'the write-up tab alone, once the work has started' null
+  herdr_tabs ABC-9:t5;            terminal_is 'neither tab open' null
+}
+
+# The Trace of the card's latest run, as `task log` times it. In this run:
+#   new, then define done                     work 60s
+#   plan asks a question, and is done with no
+#     answer recorded                         work 120s, then both 420s
+#   no breakdown row, then task start         no time
+#   refresh                                   work 120s
+#   build, review sends it back, build again  work 1080s, 300s and 600s
+#   review asks, is answered, is done         work 60s, wait 600s, work 60s
+#   pr under way, or asking                   to now
+# Each stretch is at the seconds of those before it, so the stretches lie end
+# to end from 0, and the time between plan and the start takes no room. Each
+# time the card was in a step is a pass of its own, and start's pass has no
+# time. Before this change the card's JSON had no trace.
+log_traces_a_cards_latest_run() {
+  demo; make_store
+  q 'delete from handoffs'
+  BASE=$(date +%s)
+  local open
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  j_is .trace null; j_is '.pulls | tojson' '[]'; j_is .stand null; j_is .terminal null
+  put "$(ago 20000)" new done define
+  put "$(ago 19940)" define done plan
+  put "$(ago 10000)" new done define
+  put "$(ago 9940)" define done plan
+  put "$(ago 9820)" plan needs-human
+  put "$(ago 9400)" plan done breakdown
+  put "$(ago 6000)" start done refresh
+  put "$(ago 5880)" refresh done build
+  put "$(ago 4800)" build done review
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  [ "$(trace_lines)" = 'define done 60 0 [work:60@0]
+plan done 540 0 [work:120@60,both:420@180]
+breakdown not logged 0 0 -
+start done 0 0 []
+refresh done 120 0 [work:120@600]
+build done 1080 0 [work:1080@720]
+review now now 0 [work:now@1800]
+pr not reached 0 0 -' ] || fail "the trace with review under way is wrong: $(trace_lines)"
+  put "$(ago 4500)" review done build
+  put "$(ago 3900)" build done review
+  put "$(ago 3840)" review needs-human
+  put "$(ago 3240)" review answered '' approve
+  put "$(ago 3180)" review done pr
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  [ "$(trace_lines)" = 'define done 60 0 [work:60@0]
+plan done 540 0 [work:120@60,both:420@180]
+breakdown not logged 0 0 -
+start done 0 0 []
+refresh done 120 0 [work:120@600]
+build done 1680 0 [work:1080@720] [work:600@2100]
+review done 1020 600 [work:300@1800] [work:60@2700,wait:600@2760,work:60@3360]
+pr now now 0 [work:now@3420]' ] || fail "the trace with pr under way is wrong: $(trace_lines)"
+  j_is .trace.run 2; j_is .trace.waited 600; j_is .trace.waited_for '10m 00s'; j_is .trace.open true
+  j_is '.trace.steps[5].took' '28m 00s'; j_is '.trace.steps[6].waited_for' '10m 00s'
+  # The step under way runs to now, and the run's time is the stretches'.
+  open=$(j '.trace.steps[7].passes[0].stretches[0].seconds')
+  [ "$open" -ge 3180 ] && [ "$open" -le 3240 ] || fail "pr has been under way for $open seconds, not about 3180"
+  j_is '.trace.seconds' $((3420 + open)); j_is '.trace.steps[7].seconds' "$open"
+  j_is '[.trace.steps[].passes[].stretches[]] | sort_by(.offset) | . as $s
+    | .[0].offset == 0 and ([range(1; length) | $s[.].offset == $s[. - 1].offset + $s[. - 1].seconds] | all)' true
+  j_is '[.trace.steps[].passes[] | select(.open) | .open] | length' 1
+  # A pass runs from the hand-off before its first to its last, and start's
+  # from its row to its row, at the offset where it falls.
+  j_is '.trace.steps[1].passes[0].start' "$(ago 9940)"; j_is '.trace.steps[1].passes[0].end' "$(ago 9400)"
+  j_is '.trace.steps[1].passes[0].took' '9m 00s'
+  j '.trace.steps[1].passes[0].clock' | grep -Eq '^[0-9]{2}:[0-9]{2}$' ||
+    fail "plan's pass has the clock '$(j '.trace.steps[1].passes[0].clock')'"
+  j_is '.trace.steps[3].passes[0] | [.start, .end, .seconds, .offset, .open] | tojson' \
+    "[\"$(ago 6000)\",\"$(ago 6000)\",0,600,false]"
+  # A question still waiting is a wait to now, open, in its step's pass.
+  put "$(ago 125)" pr needs-human
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  [ "$(trace_lines | tail -n 1)" = 'pr now now now [work:3055@3420,wait:now@6475]' ] ||
+    fail "the trace with a question waiting is wrong: $(trace_lines | tail -n 1)"
+  open=$(j '.trace.steps[7].passes[0].stretches[1].seconds')
+  [ "$open" -ge 125 ] && [ "$open" -le 185 ] || fail "pr's question has waited $open seconds, not about 125"
+  j_is .trace.waited $((600 + open)); j_is .trace.open true; j_is '.trace.steps[7].passes[0].open' true
+  # Merged: nothing is going on, and the card has gone past every step.
+  put "$(ago 60)" pr answered '' 'merged on GitHub, seen by the watch'
+  put "$(ago 60)" pr done merged
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  j_is '[.trace.steps[].state] | join(",")' 'done,done,not logged,done,done,done,done,done'
+  j_is .trace.open false; j_is '[.trace.steps[].passes[].stretches[] | select(.open)] | length' 0
+  j_is .trace.seconds $((3420 + 3055 + 65)); j_is .trace.waited 665; j_is .trace.waited_for '11m 05s'
+}
+# The Trace in $out, a line for each of the eight steps: its name, its state,
+# its seconds and waits, now for a step with an open pass, and each of its
+# passes in brackets, with its stretches as kind:seconds@offset, now for the
+# seconds of the open one, or - for a step with none.
+trace_lines() {
+  j '.trace.steps[] | (any(.passes[]; .open)) as $open
+    | "\(.step) \(.state) \(if $open then "now" else .seconds end) \(if $open and .waited > 0 then "now" else .waited end) "
+      + (if (.passes | length) == 0 then "-" else
+          [.passes[] | "[" + ([.stretches[] | "\(.kind):\(if .open then "now" else .seconds end)@\(.offset)"] | join(",")) + "]"]
+          | join(" ") end)'
+}
+
+# Clicking a step of the Trace shows what each time the card was in it
+# recorded: each pass holds its own hand-offs, as the card's steps give them,
+# with their times, summaries, flags, questions, options and answers. A step
+# is marked as flagged only when one of its hand-offs has flags.
+log_traces_what_each_step_recorded() {
+  demo; make_store
+  q 'delete from handoffs'
+  BASE=$(date +%s)
+  put_row "$(ago 900)" new done define
+  put_row "$(ago 840)" define done plan summary='Wrote the Specification.'
+  put_row "$(ago 780)" plan needs-human '' summary='Two ways to store the prices.' \
+    question='Store them in USD?' options='yes | no'
+  put_row "$(ago 720)" plan answered '' answer=yes
+  put_row "$(ago 660)" plan done breakdown summary='Planned it.' flags='The importer has no tests yet.'
+  put_row "$(ago 600)" breakdown needs-human '' summary='One piece.' question='Approve ABC-122?' options="$APPROVE"
+  put_row "$(ago 540)" breakdown answered '' answer='change plan'
+  put_row "$(ago 480)" plan done breakdown summary='Planned it again.'
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  j_is '.trace.steps[1].passes | length' 2
+  j_is '.trace.steps[1].passes[0].handoffs | map(.status) | join(" ")' 'needs-human answered done'
+  j_is '.trace.steps[1].passes[0].handoffs[0] | [.question, .options, .summary] | join(" / ")' \
+    'Store them in USD? / yes | no / Two ways to store the prices.'
+  j_is '.trace.steps[1].passes[0].handoffs[1].answer' yes
+  j_is '.trace.steps[1].passes[0].handoffs[2] | [.summary, .flags] | join(" / ")' \
+    'Planned it. / The importer has no tests yet.'
+  j_is '.trace.steps[1].passes[1].handoffs | map(.summary) | join(" ")' 'Planned it again.'
+  j_is '.trace.steps[2].passes[0].handoffs | map(.answer // .question) | join(" / ")' 'Approve ABC-122? / change plan'
+  j_is '.trace.steps[2].passes[0].handoffs[0].options' "$APPROVE"
+  j_is '.trace.steps[0].passes[0].handoffs[0] | [.at, (.clock | length)] | tojson' "[\"$(ago 840)\",5]"
+  j_is '[.trace.steps[] | .flags] | tojson' '[false,true,false,false,false,false,false,false]'
+  # The hand-offs are the card's steps, as its JSON gives them, but for new.
+  j_is '([.trace.steps[].passes[].handoffs[]] | sort_by(.at)) == ([.steps[] | select(.step != "new")] | sort_by(.at))' true
+}
+
+# The question ocnus's watch asks about a card a canceled card holds is a
+# start question: in start's pass, a wait on the human that runs to now while
+# it waits. The human's answer ends the wait, and no agent takes it, so
+# nothing is under way after it: the card stands on start, with nothing
+# open, until it starts. Without this, the answer opened work on start that
+# ran to now.
+log_traces_the_watchs_question_at_start() {
+  demo; make_store
+  q 'delete from handoffs'
+  BASE=$(date +%s)
+  put_row "$(ago 3000)" new done define
+  put_row "$(ago 2940)" define done plan
+  put_row "$(ago 2820)" plan done breakdown
+  put_row "$(ago 2760)" breakdown done start
+  put_row "$(ago 600)" start needs-human '' question='What should happen to ABC-122?' \
+    options='remove the relation in Linear, then start ABC-122 | cancel ABC-122 in Linear'
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  [ "$(trace_lines | sed -n 4p)" = 'start now now now [wait:now@240]' ] ||
+    fail "the watch's question waiting is not a wait on start that runs to now: $(trace_lines)"
+  j_is .trace.open true
+  put_row "$(ago 540)" start answered '' answer='cancel ABC-122 in Linear'
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  [ "$(trace_lines | sed -n '4,5p')" = 'start now 60 60 [wait:60@240]
+refresh not reached 0 0 -' ] || fail "the answer to the watch's question left something under way: $(trace_lines)"
+  j_is .trace.open false; j_is .trace.waited 60; j_is .trace.seconds 300
+  put_row "$(ago 480)" start done refresh
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  [ "$(trace_lines | sed -n '4,5p')" = 'start done 60 60 [wait:60@240]
+refresh now now 0 [work:now@300]' ] || fail "the card's start after the question is wrong: $(trace_lines)"
+  j_is '.trace.steps[3].passes[0].handoffs | map(.status) | join(" ")' 'needs-human answered done'
+}
+
+# An opened card stays open when its agent goes. Once its merge is recorded,
+# it is Merged, stands on no step and has no terminal, though its tab is still
+# open, and its Trace holds every step it recorded. Its start named build,
+# as before the refresh step, so refresh is not logged. With the task's tab
+# closed in the middle of build, it has no terminal, and its word is the
+# list's.
+log_keeps_a_card_whose_agent_has_gone() {
+  pr_waits
+  q "update handoffs set options = '$MERGE' where card = 'ABC-122' and step = 'pr' and status = 'needs-human';"
+  merges_alive 10
+  merges_file demo ABC-122 10 open
+  pr_tab idle
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  j_is '[.stand, .word, .terminal] | tojson' '["pr","Merge?","t1"]'
+  put 2026-01-01T12:00:00Z pr answered '' 'merged on GitHub, seen by the watch'
+  put 2026-01-01T12:00:00Z pr done merged
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  j_is '[.stand, .word, .mark, .terminal] | tojson' '[null,"Merged",null,null]'
+  j_is '[.trace.steps[] | "\(.step):\(.state)"] | join(" ")' \
+    'define:not logged plan:not logged breakdown:not logged start:done refresh:not logged build:done review:done pr:done'
+  j_is '[.trace.steps[].passes[].handoffs[]] | length' 6
+  shows_are 'merged, in the list' ABC-122 'null false null null null'
+  q "delete from handoffs where card = 'ABC-122' and step in ('pr', 'review');"
+  put 2026-01-01T11:21:00Z review done build
+  pr_tab closed
+  shown_as_listed "build under way, the task's tab closed" '["build","Stuck","stuck"]'
+  j_is .terminal null; j_is '.trace.steps[5].state' now
+}
+
+# A top-level function of a mod's code in $1, from its line, which starts
+# with $2, to the line that closes it.
+mod_function() { printf '%s\n' "$1" | awk -v m="$2" 'index($0, m) == 1 { on = 1 } on { print } on && /^}$/ { exit }'; }
+
+# The opened agent is drawn by the Needs you mod, from opened.js and trace.js,
+# and holds no rules of its own, since no test can run a mod's code. Neither
+# file runs a command, sets a shared value or reads a terminal's text: they
+# draw what main.js read of the open card. Its pull requests are links that
+# open the browser, with No PR yet before there are any. Its conversation is
+# one window, with no frame, whose layout is the agent's terminal block
+# alone, opened again when its place, its size or its terminal changes, with
+# a line in its place for a merged card and for one with no agent running. A
+# question shows only as its entry in the list does, drawn by the list's
+# function, which answers it. Trace's bars are never under 3px wide, and it
+# shows what task log said when it could not read the log. The brief comes
+# from task brief, with --refresh only from Refresh, and the opened agent
+# says when one is being made and why there is none. The mod may take the
+# keyboard; Escape on its root, and "← Needs you", clear ocnus.open; and Next
+# opens the card of the entry after the open card's in the list's order,
+# going round from the last to the first.
+opened_agent_asks_ocnus() {
+  local dir=$ROOT/herdr/mods/needs-you main opened trace both body want
+  for want in main.js opened.js trace.js mod.json; do
+    [ -f "$dir/$want" ] || { fail "there is no herdr/mods/needs-you/$want"; return; }
+  done
+  jq -e '.focusable == true' "$dir/mod.json" >/dev/null 2>&1 ||
+    fail "the Needs you mod cannot take the keyboard: $(cat "$dir/mod.json")"
+  # The code of each file, without comments, and main.js's without its sample.
+  main=$(awk '/^const SAMPLE = /{ skip = 1 } !skip && !/^ *\/\//{ print } skip && /^};/{ skip = 0 }' "$dir/main.js")
+  opened=$(grep -v '^ *//' "$dir/opened.js")
+  trace=$(grep -v '^ *//' "$dir/trace.js")
+  both="$opened
+$trace"
+  for want in 'exec(' '.ocnus(' 'hc(' 'run(' 'setShared(' 'terminalRows(' '.answer(' '"task"' 'readTextFile' \
+    '"answered"' '"done"' '"merged"' '"start"' '"blocked"' '.sort(' '.reverse('; do
+    case $both in *"$want"*) fail "opened.js or trace.js has $want: they draw what ocnus gives, and run nothing" ;; esac
+  done
+  # needs-human is named once, as a mark's colour, as the card list names it.
+  [ "$(printf '%s\n' "$both" | grep -c '"needs-human"')" = 1 ] &&
+    printf '%s\n' "$opened" | grep -qF 'const marks = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2, working: t.ansi4 });' ||
+    fail "opened.js or trace.js names needs-human other than as a mark's colour"
+  grep -qF 'const colors = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2, working: t.ansi4 });' \
+    "$ROOT/herdr/mods/card-list/main.js" || fail "the card list colours its marks other than as the opened agent does"
+  case $main in *terminalRows*|*'"read"'*) fail "main.js reads a terminal's text" ;; esac
+
+  # Its pull requests: a link each, opened in the browser.
+  body=$(mod_function "$opened" 'function pullLink(')
+  for want in 'pullName(url)' 'cx.open_url(url)'; do
+    case $body in *"$want"*) ;; *) fail "a pull request's link does not have: $want" ;; esac
+  done
+  for want in 'export const NO_PR = "No PR yet";' 'pulls.map((url, i) => pullLink(' ': [div().text_size(12).text_color(t.dim).child(NO_PR)]'; do
+    case $opened in *"$want"*) ;; *) fail "opened.js does not have: $want" ;; esac
+  done
+
+  # The terminal's window: the one overlay, a window with no frame, whose
+  # layout is the terminal block alone, opened again on any change.
+  [ "$(printf '%s\n' "$main$both" | grep -c 'openOverlay(')" = 1 ] || fail "the mod opens other than one overlay"
+  body=$(mod_function "$opened" 'export function place(')
+  for want in 'const key = want ? JSON.stringify(want) : null;' 'if (key === view.windowKey) return;' 'shut(view);' \
+    'kind: "window",' 'frame: "none",' 'layout: { type: "block", content: { terminal: want.terminal } },'; do
+    case $body in *"$want"*) ;; *) fail "place() does not have: $want" ;; esac
+  done
+  body=$(mod_function "$opened" 'function spot(')
+  for want in 'const terminal = view.terminal();' 'window.viewport_size()' 'settings().zoom' 'terminal,'; do
+    case $body in *"$want"*) ;; *) fail "spot() does not have: $want" ;; esac
+  done
+  case $(mod_method "$main" 'terminal(') in *'const t = this.log?.terminal;'*) ;;
+    *) fail "the terminal's window does not show the terminal task log gives" ;; esac
+  for want in "export const ENDED = \"Session ended: the card merged and ocnus's watch finished its task.\";" \
+    'export const NO_AGENT = "No agent is running for this card.";' 'line = log.word === MERGED ? ENDED : NO_AGENT;'; do
+    case $opened in *"$want"*) ;; *) fail "opened.js does not have: $want" ;; esac
+  done
+
+  # A question shows as the list draws it, by entry(), which answers it.
+  [ "$(printf '%s\n' "$main" | grep -c 't, true)')" = 2 ] ||
+    fail "the opened agent does not draw the open card's questions with entry(), as the list does"
+  case $opened in *'.children(o.entries)'*) ;; *) fail "opened.js does not draw the entries main.js gives it" ;; esac
+
+  # Trace: bars never under 3px, and what task log said in place of rows.
+  for want in 'const LEAST_PX = 3;' '.min_w(LEAST_PX)' 'if (o.error) return line(o.error, t.blocked);' \
+    'x.kind === "wait" ? t.ansi3 : t.muted'; do
+    case $trace in *"$want"*) ;; *) fail "trace.js does not have: $want" ;; esac
+  done
+
+  # The brief, from task brief, with --refresh only from Refresh.
+  body=$(mod_method "$main" 'readBrief(')
+  for want in '["task", "brief", open.space, open.card, "--json", "--refresh"]' \
+    '["task", "brief", open.space, open.card, "--json"]' '{ timeout: BRIEF_TIMEOUT_MS }'; do
+    case $body in *"$want"*) ;; *) fail "readBrief() does not have: $want" ;; esac
+  done
+  [ "$(printf '%s\n' "$main" | grep -c -- '--refresh')" = 1 ] || fail "main.js asks for --refresh outside readBrief()"
+  [ "$(printf '%s\n' "$main" | grep -c 'this.readBrief(open, true, cx)')" = 1 ] &&
+    case $(mod_method "$main" 'refreshBrief(') in *'this.readBrief(open, true, cx)'*) true ;; *) false ;; esac ||
+    fail "a new brief is asked for other than from Refresh"
+  case $(mod_method "$main" 'lookOpen(') in *'this.readBrief(open, false, cx)'*) ;;
+    *) fail "the brief is not asked for when a card is opened" ;; esac
+  grep -qE '^const BRIEF_TIMEOUT_MS = 180000;' "$dir/main.js" || fail "task brief does not have 3 minutes"
+  # Nor does the mod send anything to a terminal itself: it has no run(), the
+  # command with which a mod sends a key or a paste to one. Only task answer,
+  # from answer(), sends to one.
+  body=$(sed -n 's/^import { \(.*\) } from "herdr";$/\1/p' "$dir/main.js")
+  [ -n "$body" ] || fail "main.js does not import from herdr on one line"
+  case ", $body," in *', run,'*) fail "main.js can send keys to a terminal: it imports run from herdr" ;; esac
+  for want in 'export const MAKING = "Making a brief…";' '(_e, cx) => { if (!o.making) view.refreshBrief(cx); }' \
+    '.child(o.why)'; do
+    case $opened in *"$want"*) ;; *) fail "opened.js does not have: $want" ;; esac
+  done
+
+  # Back, Esc and Next.
+  body=$(mod_method "$main" 'root(')
+  for want in '.track_focus(this.handle)' 'e.key !== "escape"' 'this.back(cx);' '.on_mouse_down("left", () => this.handle.focus())'; do
+    case $body in *"$want"*) ;; *) fail "the mod's root does not have: $want" ;; esac
+  done
+  case $(mod_method "$main" 'back(') in *'setShared(OPEN, null);'*) ;; *) fail "back() does not clear ocnus.open" ;; esac
+  case $opened in *'link("opened-back", "← Needs you", t.muted, (_e, cx) => view.back(cx))'*) ;;
+    *) fail "← Needs you does not go back" ;; esac
+  case $main in *'next: nextCard(listed, open.card),'*) ;; *) fail "Next does not follow the list's order" ;; esac
+  body=$(mod_function "$opened" 'export function nextCard(')
+  [ "$body" = 'export function nextCard(questions, card) {
+  const cards = [];
+  for (const q of questions) {
+    const c = String(q.card ?? "");
+    if (c && !cards.includes(c)) cards.push(c);
+  }
+  const at = cards.indexOf(card);
+  if (cards.length === 0 || (cards.length === 1 && at === 0)) return null;
+  return at < 0 ? cards[0] : cards[(at + 1) % cards.length];
+}' ] || fail "nextCard() does not take the entry after the open card's, round to the first: $body"
+}
+
+# The opened agent's part of herdr/README.md says how to open an agent, what
+# its header, brief, Conversation and Trace show, what Esc does, and what
+# shows for a step the card has not reached or its log has nothing for. It
+# names every key of the Trace, as the card's JSON gives them, read from the
+# JSON itself, and Hand-offs names the keys the card's JSON gives beside it.
+herdr_readme_says_what_the_opened_agent_shows() {
+  local part handoffs want keys
+  part=$(awk '/^### The opened agent$/{ on = 1; next } on && /^##/{ exit } on' "$ROOT/herdr/README.md")
+  handoffs=$(awk '/^### Hand-offs$/{ on = 1; next } on && /^##/{ exit } on' "$ROOT/herdr/README.md")
+  for want in stand word mark terminal pulls trace Merged; do
+    case $handoffs in *"\`$want\`"*) ;; *) fail "Hand-offs in herdr/README.md does not name \`$want\`" ;; esac
+  done
+  [ -n "$part" ] || { fail "herdr/README.md has no part called The opened agent"; return; }
+  for want in 'Brief me & open →' 'ocnus.open' 'header' 'Brief' 'Refresh' 'Conversation' 'Trace' 'Esc' \
+    '← Needs you' 'Next needing you →' 'not reached' 'not logged' 'No PR yet' 'Making a brief…' \
+    'No agent is running for this card.' "Session ended: the card merged and ocnus's watch finished its task."; do
+    case $part in *"$want"*) ;; *) fail "The opened agent in herdr/README.md does not say: $want" ;; esac
+  done
+  demo; make_store
+  q 'delete from handoffs'
+  put 2026-01-01T10:00:00Z new done define
+  put 2026-01-01T10:00:50Z define done plan
+  out=$("$E" task log demo ABC-122 --json) || { fail "task log --json exited non-zero: $out"; return; }
+  keys=$(j '[.trace | keys[]] + [.trace.steps[] | keys[]] + [.trace.steps[].passes[] | keys[]]
+    + [.trace.steps[].passes[].stretches[] | keys[]] | unique | .[]')
+  [ -n "$keys" ] || { fail "could not read the keys of the Trace: $out"; return; }
+  for want in $keys; do
+    case $part in *"\`$want\`"*) ;; *) fail "The opened agent in herdr/README.md does not name the key \`$want\`" ;; esac
+  done
+}
+
 CASES="handoff_records_a_done_step handoff_prints_the_block_in_the_usual_order
   handoff_records_a_question handoff_records_a_failure handoff_refuses_a_missing_line
   handoff_refuses_what_it_does_not_know handoff_refuses_a_line_that_does_not_belong
@@ -3814,4 +4324,9 @@ CASES="handoff_records_a_done_step handoff_prints_the_block_in_the_usual_order
   log_gives_the_step_each_card_stands_on log_says_which_cards_are_running
   log_gives_each_card_its_word log_words_pull_requests_that_wait_on_the_human
   log_gives_no_word_to_a_card_that_is_not_running card_list_mod_asks_ocnus
+  log_gives_a_card_as_the_list_shows_it log_gives_a_cards_pull_requests
+  log_gives_the_terminal_of_a_cards_agent log_traces_a_cards_latest_run
+  log_traces_what_each_step_recorded log_traces_the_watchs_question_at_start
+  log_keeps_a_card_whose_agent_has_gone herdr_readme_says_what_the_opened_agent_shows
+  opened_agent_asks_ocnus
   $COST_CASES"

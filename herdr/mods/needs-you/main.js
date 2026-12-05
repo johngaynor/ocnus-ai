@@ -17,10 +17,24 @@
 // requests, which opens it in the browser and answers nothing. An agent's own
 // list of options is a stack of numbered rows, the last of them Something
 // else, which answers nothing either: it sets Herdr's shared value ocnus.open
-// to the card, and the opened agent shows the card it names.
+// to the card, and the opened agent shows the card it names. So does each
+// entry's "Brief me & open →".
+//
+// While ocnus.open names a card of the space that is showing, as the card
+// list's click on a running card sets it, this mod draws that card's opened
+// agent in place of the list (opened.js): its header, its brief, its
+// conversation, which is the agent's own terminal, and its Trace (trace.js).
+// For it, this reads `ocnus task log <space> <card> --json` every 6 seconds
+// and at once when Herdr's tabs change, and `ocnus task brief <space> <card>
+// --json` when the card is opened, and with --refresh only when the human
+// asks for a new one. A question of the open card shows in its conversation
+// as its entry does in the list, drawn by the same function, entry(). Esc,
+// out of the agent's terminal, and "← Needs you" go back to the list, by
+// clearing ocnus.open.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, spaces, panes, terminals, theme, window, checking, appHome, setShared } from "herdr";
+import { exec, spaces, panes, terminals, theme, window, checking, appHome, shared, setShared, nextCommand } from "herdr";
+import { opened, place, shut, nextCard, pullName } from "./opened.js";
 
 // How often to see whether another space is showing, or Herdr's tabs in it
 // have changed. A change in them is read at once, so a question shows within
@@ -37,6 +51,14 @@ const LIST_TIMEOUT_MS = 30000; // task ls waits up to 20s on Linear
 // task answer waits up to 30s for an agent to end its turn and 15s for it to
 // start on the answer, and a merge asks GitHub.
 const ANSWER_TIMEOUT_MS = 120000;
+// The shared value that names the card whose agent is open, as {space, card}.
+const OPEN = "ocnus.open";
+const LOG_MS = 6000; // how often to read the open card's log again
+// A read of the open card's log is due at the sixth look after the last one
+// began, as the questions' is at the fourth.
+const LOG_DUE_MS = LOG_MS - LOOK_MS / 2;
+// A new brief is a model call, which takes a while.
+const BRIEF_TIMEOUT_MS = 180000;
 // How this mod's own link into the repo that ships it ends.
 const LINKED_AT = "/herdr/mods/needs-you";
 const SPINNER = "mods/workspace-chrome/spinner.svg";
@@ -45,6 +67,9 @@ const SPINNER = "mods/workspace-chrome/spinner.svg";
 const NOT_A_SPACE = "This space is not an ocnus space.";
 const OLD_CLI = "This ocnus cannot list the questions. Run: ocnus update";
 const NOTHING = "Nothing needs you.";
+// What the opened agent says with an ocnus from before it.
+const OLD_LOG = "This ocnus cannot open an agent. Run: ocnus update";
+const OLD_BRIEF = "This ocnus cannot make a brief. Run: ocnus update";
 
 // The word each kind of question shows with.
 const WORDS = new Map([["permission", "Permission"], ["approval", "Approve?"], ["choice", "Asking"], ["merge", "Merge?"]]);
@@ -66,7 +91,11 @@ const SOMETHING_ELSE = "Something else";
 // given out of order, with the merge first; a permission prompt with two
 // options and one with three; a merge with two pull requests; a choice whose
 // own last option is Something else; one being sent, one sent and one
-// refused; and a card with no title. It draws each line under them too.
+// refused; and a card with no title. It draws each line under them too, and
+// under them the opened agent: ABC-4, asking at plan after a wait of hours on
+// its approval, on Conversation with its brief and on Trace with a brief
+// being made; and ABC-9, merged, with no brief, on Conversation and then on
+// Trace with its log no longer read.
 const SAMPLE = {
   space: "demo",
   questions: [
@@ -105,12 +134,103 @@ const SAMPLE = {
     "ABC-6": "Retry a failed Linear sync",
     "ABC-7": "Space colours in the sidebar",
     "ABC-8": "Push the release notes",
+    "ABC-9": "Approve means start",
   },
   answers: {
     "demo/ABC-6/46": { state: "sending", label: "keep both exports" },
     "demo/ABC-7/47": { state: "sent", label: "Approve" },
     "demo/ABC-8/p0c1d2e3f": { state: "failed", label: "Yes",
       said: "ABC-8's permission prompt p0c1d2e3f no longer waits: its terminal, t8, is no longer at a prompt, so it was answered in the tab. Nothing was sent." },
+  },
+  opened: [
+    { card: "ABC-4", log: "asking", tab: "conversation", brief: "made" },
+    { card: "ABC-4", log: "asking", tab: "trace", making: true },
+    { card: "ABC-9", log: "merged", tab: "conversation", why: "There is no session of ABC-9's agents to brief." },
+    { card: "ABC-9", log: "merged", tab: "trace", why: "There is no session of ABC-9's agents to brief.",
+      error: "could not read the hand-offs in /Users/me/.config/ocnus/handoffs.db. It may not be ocnus's store." },
+  ],
+  briefs: {
+    made: { space: "demo", card: "ABC-4", phase: "write-up", at: "2026-01-01T12:50:00Z", kept: false,
+      task: "ABC-4: the importer stores the coaches' prices, which arrive in three currencies.",
+      so_far: "Specified and planned. At breakdown you asked for another plan, and plan ran again.",
+      now: "Asking you how the importer should store prices in USD, GBP and EUR.", why: null },
+  },
+  logs: {
+    asking: { stand: "plan", word: "Asking", mark: "needs-human", terminal: "t4", pulls: [],
+      trace: { run: 2, seconds: 14259, took: "3h 57m", waited: 12900, waited_for: "3h 35m", open: true, steps: [
+        { step: "define", state: "done", seconds: 50, took: "50s", waited: 0, waited_for: "0s", flags: false, passes: [
+          { start: "2026-01-01T09:00:00Z", end: "2026-01-01T09:00:50Z", clock: "09:00", seconds: 50, took: "50s",
+            waited: 0, waited_for: "0s", offset: 0, open: false,
+            stretches: [{ kind: "work", seconds: 50, offset: 0, open: false }],
+            handoffs: [{ clock: "09:00", label: "define done",
+              summary: "Wrote the Specification: why, three Done when items and what is out of scope." }] }] },
+        { step: "plan", state: "now", seconds: 3404, took: "56m 44s", waited: 2100, waited_for: "35m 00s", flags: true, passes: [
+          { start: "2026-01-01T09:00:50Z", end: "2026-01-01T09:02:34Z", clock: "09:00", seconds: 104, took: "1m 44s",
+            waited: 0, waited_for: "0s", offset: 50, open: false,
+            stretches: [{ kind: "work", seconds: 104, offset: 50, open: false }],
+            handoffs: [{ clock: "09:02", label: "plan done", summary: "Planned it: the importer, one table and its tests.",
+              flags: "The importer has no tests yet, so the plan adds its first." }] },
+          { start: "2026-01-01T12:02:39Z", end: "2026-01-01T12:57:39Z", clock: "12:02", seconds: 3300, took: "55m 00s",
+            waited: 2100, waited_for: "35m 00s", offset: 10959, open: true,
+            stretches: [{ kind: "work", seconds: 1200, offset: 10959, open: false },
+              { kind: "wait", seconds: 2100, offset: 12159, open: true }],
+            handoffs: [{ clock: "12:22", label: "plan asked a question",
+              question: "Prices arrive in USD, GBP and EUR. How should the importer store them?",
+              options: "store each price in its own currency | convert each to USD as it comes in | something else" }] }] },
+        { step: "breakdown", state: "done", seconds: 10805, took: "3h 00m", waited: 10800, waited_for: "3h 00m", flags: false, passes: [
+          { start: "2026-01-01T09:02:34Z", end: "2026-01-01T12:02:39Z", clock: "09:02", seconds: 10805, took: "3h 00m",
+            waited: 10800, waited_for: "3h 00m", offset: 154, open: false,
+            stretches: [{ kind: "work", seconds: 5, offset: 154, open: false },
+              { kind: "wait", seconds: 10800, offset: 159, open: false }],
+            handoffs: [{ clock: "09:02", label: "breakdown asked a question", summary: "One piece.",
+              question: "Approve ABC-4 as specified, planned and broken down, and start its build phase?",
+              options: "approve | change breakdown | change plan | change specification" },
+              { clock: "12:02", label: "answered", answer: "change plan" }] }] },
+        { step: "start", state: "not reached", seconds: 0, took: "0s", waited: 0, waited_for: "0s", flags: false, passes: [] },
+        { step: "refresh", state: "not reached", seconds: 0, took: "0s", waited: 0, waited_for: "0s", flags: false, passes: [] },
+        { step: "build", state: "not reached", seconds: 0, took: "0s", waited: 0, waited_for: "0s", flags: false, passes: [] },
+        { step: "review", state: "not reached", seconds: 0, took: "0s", waited: 0, waited_for: "0s", flags: false, passes: [] },
+        { step: "pr", state: "not reached", seconds: 0, took: "0s", waited: 0, waited_for: "0s", flags: false, passes: [] },
+      ] } },
+    merged: { stand: null, word: "Merged", mark: null, terminal: null, pulls: ["https://github.com/acme/web/pull/12"],
+      trace: { run: 1, seconds: 1428, took: "23m 48s", waited: 62, waited_for: "1m 02s", open: false, steps: [
+        { step: "define", state: "not logged", seconds: 0, took: "0s", waited: 0, waited_for: "0s", flags: false, passes: [] },
+        { step: "plan", state: "not logged", seconds: 0, took: "0s", waited: 0, waited_for: "0s", flags: false, passes: [] },
+        { step: "breakdown", state: "not logged", seconds: 0, took: "0s", waited: 0, waited_for: "0s", flags: false, passes: [] },
+        { step: "start", state: "done", seconds: 0, took: "0s", waited: 0, waited_for: "0s", flags: false, passes: [
+          { start: "2026-01-01T21:47:00Z", end: "2026-01-01T21:47:00Z", clock: "21:47", seconds: 0, took: "0s",
+            waited: 0, waited_for: "0s", offset: 0, open: false, stretches: [],
+            handoffs: [{ clock: "21:47", label: "start done" }] }] },
+        { step: "refresh", state: "done", seconds: 90, took: "1m 30s", waited: 0, waited_for: "0s", flags: false, passes: [
+          { start: "2026-01-01T21:47:00Z", end: "2026-01-01T21:48:30Z", clock: "21:47", seconds: 90, took: "1m 30s",
+            waited: 0, waited_for: "0s", offset: 0, open: false,
+            stretches: [{ kind: "work", seconds: 90, offset: 0, open: false }],
+            handoffs: [{ clock: "21:48", label: "refresh done",
+              summary: "The Plan was written at 21:12. Nothing has merged into main since, so the Plan stands." }] }] },
+        { step: "build", state: "done", seconds: 1145, took: "19m 05s", waited: 0, waited_for: "0s", flags: true, passes: [
+          { start: "2026-01-01T21:48:30Z", end: "2026-01-01T22:07:35Z", clock: "21:48", seconds: 1145, took: "19m 05s",
+            waited: 0, waited_for: "0s", offset: 90, open: false,
+            stretches: [{ kind: "work", seconds: 1145, offset: 90, open: false }],
+            handoffs: [{ clock: "22:07", label: "build done", summary: "Built in one commit; all 887 test cases pass.",
+              flags: "The card query was tried only against the stand-in curl." }] }] },
+        { step: "review", state: "done", seconds: 85, took: "1m 25s", waited: 0, waited_for: "0s", flags: false, passes: [
+          { start: "2026-01-01T22:07:35Z", end: "2026-01-01T22:09:00Z", clock: "22:07", seconds: 85, took: "1m 25s",
+            waited: 0, waited_for: "0s", offset: 1235, open: false,
+            stretches: [{ kind: "work", seconds: 85, offset: 1235, open: false }],
+            handoffs: [{ clock: "22:09", label: "review done", summary: "Both Done when items are met, and the tests pass." }] }] },
+        { step: "pr", state: "done", seconds: 108, took: "1m 48s", waited: 62, waited_for: "1m 02s", flags: false, passes: [
+          { start: "2026-01-01T22:09:00Z", end: "2026-01-01T22:10:48Z", clock: "22:09", seconds: 108, took: "1m 48s",
+            waited: 62, waited_for: "1m 02s", offset: 1320, open: false,
+            stretches: [{ kind: "work", seconds: 46, offset: 1320, open: false },
+              { kind: "wait", seconds: 62, offset: 1366, open: false },
+              { kind: "work", seconds: 0, offset: 1428, open: false }],
+            handoffs: [{ clock: "22:09", label: "pr asked a question",
+              summary: "Opened PR #12 into main and moved ABC-9 to In Review.",
+              question: "Merge https://github.com/acme/web/pull/12.", options: "merged | a change you want made | stop here" },
+              { clock: "22:10", label: "answered", answer: "merged on GitHub, seen by the watch" },
+              { clock: "22:10", label: "pr done",
+                summary: "Merged on GitHub: https://github.com/acme/web/pull/12. Recorded by ocnus's watch." }] }] },
+      ] } },
   },
 };
 
@@ -181,12 +301,6 @@ function waited(seconds) {
   return `${Math.floor(s / 86400)}d`;
 }
 
-// A pull request by its repo and number, as acme/api#7.
-function pullName(url) {
-  const m = url.match(/^https?:\/\/[^/]+\/(.+?)\/pull\/(\d+)/);
-  return m ? `${m[1]}#${m[2]}` : url;
-}
-
 // A question's options, as ocnus gives them.
 const optionsOf = (q) => (Array.isArray(q.options) ? q.options.filter((o) => typeof o === "string") : []);
 
@@ -230,8 +344,46 @@ export default class NeedsYou extends View {
     // failed with what ocnus said. Kept until ocnus no longer lists the
     // question.
     this.answers = new Map();
+    // The opened agent: the card that what follows was read for, as
+    // space/card, or null with none open.
+    this.openKey = null;
+    this.openTitle = null; // the title the list had for it, kept while it is open
+    this.log = null; // its JSON from task log, read last
+    this.logError = null; // what task log said when it could not read it
+    this.logBusy = false;
+    this.logFor = null; // the card the last read of a log was for
+    this.logAt = 0; // when that read began
+    this.logSeen = null; // what Herdr showed of the space's tabs then
+    this.brief = null; // its brief from task brief
+    this.briefWhy = null; // why there is none
+    this.briefBusy = false;
+    this.briefFor = null; // the card the last brief was asked for
+    this.tab = "conversation"; // or "trace"
+    this.chosen = null; // the step chosen in the Trace, or null for the latest
+    // Conversation's slot as last laid out, in window px, with the layout it
+    // was laid out in, and the terminal's window over it (opened.js).
+    this.slot = null;
+    this.windowId = null;
+    this.windowKey = null;
+    // The keyboard: the mod takes it when a card is opened and on a click in
+    // it, and Esc then goes back to the list.
+    this.handle = cx.focus_handle();
     if (checking()) return;
     cx.timer.every(LOOK_MS, (cx) => this.look(cx));
+    // pane.go gives this copy the keyboard with "focus" ("focusable" in
+    // mod.json).
+    cx.spawn(async (cx) => {
+      for (;;) {
+        let command;
+        try {
+          command = await nextCommand();
+        } catch {
+          return;
+        }
+        if (command === "focus") this.handle.focus();
+        cx.notify();
+      }
+    });
     this.look(cx);
   }
 
@@ -262,6 +414,7 @@ export default class NeedsYou extends View {
   look(cx) {
     if (window()?.visible === false) return;
     this.lookTitles(cx);
+    this.lookOpen(cx);
     if (this.busy) return;
     const folder = shownFolder();
     const key = folder ?? "";
@@ -360,6 +513,202 @@ export default class NeedsYou extends View {
     }
   }
 
+  // The card that Herdr's shared value ocnus.open names, as {space, card},
+  // while it is a card of the ocnus space that is showing; null otherwise, so
+  // a card of another space is closed.
+  openCard() {
+    const o = shared(OPEN);
+    if (!o || typeof o !== "object" || typeof o.card !== "string" || o.card === "") return null;
+    if (!this.space || o.space !== this.space || (shownFolder() ?? "") !== this.key) return null;
+    return { space: o.space, card: o.card };
+  }
+
+  // For the open card, at each look: when another card opens, forget what
+  // was read of the last one, ask for the new one's brief and take the
+  // keyboard, so that Esc goes back until the human clicks in its terminal.
+  // Then read its log when a read is due, and put the terminal's window
+  // where it goes, or close it.
+  lookOpen(cx) {
+    const open = this.openCard();
+    const key = open ? `${open.space}/${open.card}` : null;
+    if (key !== this.openKey) {
+      this.openKey = key;
+      this.openTitle = null;
+      this.log = null;
+      this.logError = null;
+      this.brief = null;
+      this.briefWhy = null;
+      this.briefFor = null;
+      this.tab = "conversation";
+      this.chosen = null;
+      if (open) {
+        try {
+          this.handle.focus();
+        } catch {
+          // Not now: a click in the mod takes it.
+        }
+      }
+      cx.notify();
+    }
+    if (open) {
+      const title = this.titlesFor === open.space ? this.titles.get(open.card.toUpperCase()) : undefined;
+      if (title !== undefined && title !== this.openTitle) {
+        this.openTitle = title;
+        cx.notify();
+      }
+      if (!this.briefBusy && this.briefFor !== key) this.readBrief(open, false, cx);
+      this.readLog(open, cx);
+    }
+    place(this);
+  }
+
+  // Reads the open card's log with `task log`, at once when the card is
+  // opened, 6 seconds after the last read began, and at once when Herdr's
+  // tabs in the space change, as they do when its agent asks or goes on. A
+  // read that fails keeps the log read last, and says why.
+  readLog(open, cx) {
+    if (this.logBusy) return;
+    const key = `${open.space}/${open.card}`;
+    const seen = herdrSees(shownFolder());
+    if (this.logFor === key && seen === this.logSeen && Date.now() - this.logAt < LOG_DUE_MS) return;
+    this.logBusy = true;
+    this.logFor = key;
+    const started = Date.now();
+    cx.spawn(async (cx) => {
+      let log = null;
+      let error = null;
+      try {
+        const r = await this.ocnus(["task", "log", open.space, open.card, "--json"], { fallback: true });
+        const got = r.code === 0 ? parse(r.stdout) : null;
+        if (got && typeof got === "object" && "trace" in got) log = got;
+        else error = r.code === 0 ? OLD_LOG : said(r) || "ocnus task log failed";
+      } catch (e) {
+        error = `Could not run ocnus: ${e?.message ?? e}`;
+      }
+      this.logBusy = false;
+      this.logAt = started;
+      this.logSeen = seen;
+      // What was read for a card no longer open is dropped.
+      if (this.openKey !== key) return;
+      const was = JSON.stringify([this.log, this.logError]);
+      if (log) this.log = log;
+      this.logError = error;
+      if (JSON.stringify([this.log, this.logError]) !== was) cx.notify();
+    });
+  }
+
+  // Reads the open card's brief with `task brief`: when the card is opened,
+  // and with --refresh only from Refresh. A new brief is a model call made on
+  // a copy of the agent's session, so the agent keeps going, and the rest of
+  // the opened agent can be used while it is made. With none, it says why.
+  readBrief(open, refresh, cx) {
+    if (this.briefBusy) return;
+    const key = `${open.space}/${open.card}`;
+    this.briefBusy = true;
+    this.briefFor = key;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      let brief = null;
+      let why = null;
+      try {
+        const r = await this.ocnus(refresh
+          ? ["task", "brief", open.space, open.card, "--json", "--refresh"]
+          : ["task", "brief", open.space, open.card, "--json"], { timeout: BRIEF_TIMEOUT_MS });
+        const got = parse(r.stdout);
+        if (r.code === 0 && got && typeof got === "object" && typeof got.task === "string") brief = got;
+        else if (typeof got?.why === "string" && got.why !== "") why = got.why;
+        else why = said(r).startsWith("usage:") ? OLD_BRIEF : said(r) || "ocnus task brief failed";
+      } catch (e) {
+        why = `Could not run ocnus: ${e?.message ?? e}`;
+      }
+      this.briefBusy = false;
+      if (this.openKey === key) {
+        this.brief = brief;
+        this.briefWhy = why;
+      }
+      cx.notify();
+    });
+  }
+
+  // Refresh: a new brief of the open card.
+  refreshBrief(cx) {
+    const open = this.openCard();
+    if (open && this.openKey === `${open.space}/${open.card}`) this.readBrief(open, true, cx);
+  }
+
+  // The terminal of the open card's agent, while Conversation shows it.
+  terminal() {
+    const open = this.openCard();
+    if (!open || this.tab === "trace" || this.openKey !== `${open.space}/${open.card}`) return null;
+    const t = this.log?.terminal;
+    return typeof t === "string" && t !== "" ? t : null;
+  }
+
+  // Conversation's slot has been laid out: its size, in window px, and the
+  // layout it was laid out in. The terminal's window goes over it.
+  slotSized(size, _cx) {
+    this.slot = { width: size.width, height: size.height, layout: shared("layout") };
+    place(this);
+  }
+
+  // Back to Needs you, as "← Needs you" and Esc go: clears ocnus.open.
+  back(cx) {
+    setShared(OPEN, null);
+    shut(this);
+    cx.notify();
+  }
+
+  // Next needing you: opens the card of the entry after the open card's.
+  openNext(card, cx) {
+    if (!this.space || !card) return;
+    setShared(OPEN, { space: this.space, card });
+    shut(this);
+    cx.notify();
+  }
+
+  // Conversation or Trace. The terminal's window shows on Conversation alone.
+  show(tab, cx) {
+    this.tab = tab === "trace" ? "trace" : "conversation";
+    place(this);
+    cx.notify();
+  }
+
+  // A step clicked in the Trace, whose detail shows under the rows.
+  choose(step, cx) {
+    this.chosen = step;
+    cx.notify();
+  }
+
+  // When Herdr closes this copy, the terminal's window goes with it.
+  close() {
+    shut(this);
+  }
+
+  // What the opened agent draws of the open card (opened.js): what was read
+  // of it, nothing until the first read for it, and its questions as the
+  // list draws them, by the same function.
+  openedOf(open, questions, titles, answers, t) {
+    const mine = this.openKey === `${open.space}/${open.card}`;
+    const listed = ordered(questions);
+    return {
+      space: open.space,
+      card: open.card,
+      title: mine && this.openTitle !== null ? this.openTitle : titles.get(open.card.toUpperCase()) ?? null,
+      log: mine ? this.log : null,
+      error: mine ? this.logError : null,
+      brief: mine ? this.brief : null,
+      why: mine ? this.briefWhy : null,
+      making: mine && this.briefBusy && this.briefFor === this.openKey,
+      entries: listed.filter((q) => String(q.card ?? "").toUpperCase() === open.card.toUpperCase())
+        .map((q) => this.entry(open.space, q, titles.get(String(q.card ?? "").toUpperCase()) ?? null,
+          answers.get(keyOf(open.space, q)) ?? null, t, true)),
+      next: nextCard(listed, open.card),
+      tab: mine ? this.tab : "conversation",
+      chosen: mine ? this.chosen : null,
+      measure: true,
+    };
+  }
+
   // A redraw of a mod redraws the whole window, so only when what it draws
   // has changed. How long a question has waited is drawn in whole minutes.
   redraw(cx) {
@@ -404,9 +753,9 @@ export default class NeedsYou extends View {
   // Something else: opens the card's agent on its conversation, where the
   // human answers in their own words, by setting Herdr's shared value
   // ocnus.open to the card, which the opened agent shows. It answers nothing
-  // and runs no command, and with no opened agent installed nothing reads it.
+  // and runs no command. "Brief me & open →" calls it too.
   open(space, q) {
-    setShared("ocnus.open", { space, card: q.card });
+    setShared(OPEN, { space, card: q.card });
   }
 
   render() {
@@ -418,31 +767,78 @@ export default class NeedsYou extends View {
     const questions = sample ? SAMPLE.questions : fresh && !this.error ? this.questions : null;
     const titles = sample ? new Map(Object.entries(SAMPLE.titles)) : this.titlesFor === space ? this.titles : new Map();
     const answers = sample ? new Map(Object.entries(SAMPLE.answers)) : this.answers;
+    // The opened agent, in place of the list, while a card of the space
+    // showing is open.
+    const open = sample ? null : this.openCard();
+    if (open) return this.root(t, opened(this, this.openedOf(open, questions ?? [], titles, answers, t), t));
     const entries = () => ordered(questions).map((q) => this.entry(space, q,
       titles.get(String(q.card ?? "").toUpperCase()) ?? null, answers.get(keyOf(space, q)) ?? null, t));
     // The one line that stands in place of the questions.
     const line = (text, color) => div().py(4).text_size(12.5).text_color(color).whitespace_normal().child(text);
     let items;
-    if (sample) items = [...entries(), line(NOT_A_SPACE, t.dim), line(OLD_CLI, t.blocked), line(NOTHING, t.dim)];
-    else if (!fresh) items = [line("Reading…", t.dim)];
+    if (sample) {
+      items = [...entries(), line(NOT_A_SPACE, t.dim), line(OLD_CLI, t.blocked), line(NOTHING, t.dim),
+        ...this.samples(titles, answers, t)];
+    } else if (!fresh) items = [line("Reading…", t.dim)];
     else if (this.error) items = [line(this.error, t.blocked)];
     else if (!space) items = [line(NOT_A_SPACE, t.dim)];
     else if (!questions?.length) items = [line(NOTHING, t.dim)];
     else items = entries();
     const heading = space && Array.isArray(questions) ? `Needs you · ${questions.length}` : "Needs you";
-    return v_flex().size_full().min_h(0).bg(t.background).text_size(13).text_color(t.foreground)
+    return this.root(t, v_flex().size_full().min_h(0)
       .child(h_flex().h(46).flex_none().px(20).items_center().border_b(1).border_color(t.border)
         .child(div().text_size(14).font_semibold().text_color(questions?.length ? t.blocked : t.muted).child(heading)))
       .child(v_flex().id("needs-you-list").flex_1().min_h(0).px(20).py(16).gap(12)
-        .overflow_y_scrollbar().mode("always").children(items));
+        .overflow_y_scrollbar().mode("always").children(items)));
+  }
+
+  // The mod's root, round the list or the opened agent. It takes the
+  // keyboard on a click, and Esc there goes back from an opened agent to the
+  // list. Esc in the agent's terminal goes to the agent: the terminal's
+  // window has the keyboard then, not this.
+  root(t, body) {
+    return v_flex().id("needs-you").size_full().min_h(0).bg(t.background).text_size(13).text_color(t.foreground)
+      .track_focus(this.handle)
+      .on_key_down((e, cx) => {
+        if (e.key !== "escape" || !this.openCard()) return;
+        cx.stop_propagation();
+        this.back(cx);
+      })
+      .on_mouse_down("left", () => this.handle.focus())
+      .child(body);
+  }
+
+  // The sample's opened agents, which `herdr-app check` draws under the
+  // list, each in a box of its own as the right column would hold it.
+  samples(titles, answers, t) {
+    const listed = ordered(SAMPLE.questions);
+    return SAMPLE.opened.map((s, i) => div().id(`sample-opened-${i}`).flex_none().h(680).rounded(10)
+      .border_1().border_color(t.border).child(opened(this, {
+        space: SAMPLE.space,
+        card: s.card,
+        title: titles.get(s.card) ?? null,
+        log: SAMPLE.logs[s.log] ?? null,
+        error: s.error ?? null,
+        brief: s.brief ? SAMPLE.briefs[s.brief] : null,
+        why: s.why ?? null,
+        making: s.making === true,
+        entries: listed.filter((q) => q.card === s.card).map((q) => this.entry(SAMPLE.space, q,
+          titles.get(q.card) ?? null, answers.get(keyOf(SAMPLE.space, q)) ?? null, t, true)),
+        next: nextCard(listed, s.card),
+        tab: s.tab,
+        chosen: s.chosen ?? null,
+        measure: false,
+      }, t)));
   }
 
   // A question: its card's ID and title, the step its agent is at, how long
   // it has waited and its kind's word, then its text and any summary, then
-  // its buttons or rows, or what became of a click on them. `title` is null
-  // for a card `task ls` did not list. `st` is what became of a click, or
-  // null.
-  entry(space, q, title, st, t) {
+  // its buttons or rows, or what became of a click on them, and "Brief me &
+  // open →", which opens the card's agent. `title` is null for a card `task
+  // ls` did not list. `st` is what became of a click, or null. The list and
+  // the opened agent both draw a question with this, the opened agent with
+  // `inOpened`, which leaves out the link to itself.
+  entry(space, q, title, st, t, inOpened = false) {
     const color = q.kind === "merge" ? t.done : t.blocked;
     const taken = st?.state === "sending" || st?.state === "sent";
     const when = [q.step, waited(q.seconds)].filter(Boolean).join(" · ");
@@ -461,7 +857,15 @@ export default class NeedsYou extends View {
       .when(st?.state === "failed", (el) => el.child(div().text_size(12).text_color(t.blocked).whitespace_normal()
         .child(st.said)))
       .when(!taken, (el) => el.child(HAS_BUTTONS.has(q.kind) ? this.buttons(space, q, t) : this.rows(space, q, t)))
-      .when(taken, (el) => el.child(this.status(st, t)));
+      .when(taken, (el) => el.child(this.status(st, t)))
+      .when(!inOpened, (el) => el.child(this.openLink(space, q, t)));
+  }
+
+  // "Brief me & open →": opens the card's agent, as Something else does, by
+  // setting ocnus.open. It answers nothing and runs no command.
+  openLink(space, q, t) {
+    return h_flex().justify_end().child(div().id(`ask-${q.id}-open`).flex_none().text_size(12).text_color(t.muted)
+      .cursor_pointer().hover((s) => s.opacity(0.8)).on_click(() => this.open(space, q)).child("Brief me & open →"));
   }
 
   // A permission prompt's, an approval's or a merge's options as buttons in a

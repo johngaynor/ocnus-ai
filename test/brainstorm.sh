@@ -298,10 +298,12 @@ brainstorm_labels_the_chat_as_no_agent() {
 }
 
 # A hand-off, and the log of the space and of its card, which must exit zero,
-# each with how long it has stood where it is taken out, as it ticks on.
+# each with how long it has stood where it is taken out, as it ticks on, and
+# the times of the card's Trace, whose step under way runs to now.
 log_view() {
   "$E" task log demo --json | jq -cS 'walk(if type == "object" then del(.for, .seconds, .waiting, .since) else . end)'
-  "$E" task log demo ABC-122 --json | jq -cS 'walk(if type == "object" then del(.for, .seconds, .waiting, .since) else . end)'
+  "$E" task log demo ABC-122 --json |
+    jq -cS 'walk(if type == "object" then del(.for, .seconds, .waiting, .since) else . end)'" | $TRACE_UNTIMED"
   "$E" task log demo | sed -E 's/ for [0-9][0-9dhms ]*(, |$)/ for (time)\1/'
   "$E" task log demo ABC-122 | sed -E 's/ for [0-9][0-9dhms ]*(, |$)/ for (time)\1/'
 }

@@ -525,6 +525,18 @@ counts_sql() {
       from steps)" "$steps"
 }
 
+# SQL for the table latest: each card's latest row, the one with nothing
+# after it, with since, how many seconds ago it was recorded, and stand, the
+# step the card stands on (stand_sql). The list and a card's own JSON both
+# read where a card stands, and what the card list shows of it (cards_sql),
+# from it.
+latest_sql() {
+  printf "latest as (
+      select *, max(cast(strftime('%%s', 'now') - strftime('%%s', at) as integer), 0) as since,
+        %s as stand
+      from shown where after is null)" "$(stand_sql)"
+}
+
 # The counts of a space with no card on any step, as the list's JSON gives
 # them, for a machine with no store yet: every step with 0 and no marks. A
 # step's text is its count, and start's how many cards are held.
@@ -608,12 +620,7 @@ cards_sql() {
 #   log_cards <space> <json: 1 or 0> <view>
 log_cards() {
   local name=$1 json=$2 list
-  # Each card's latest row is the one with nothing after it, with the step
-  # the card stands on.
-  list="$3, latest as (
-      select *, max(cast(strftime('%s', 'now') - strftime('%s', at) as integer), 0) as since,
-        $(stand_sql) as stand
-      from shown where after is null), $AGENTS_SQL"
+  list="$3, $(latest_sql), $AGENTS_SQL"
   if [ "$json" = 1 ]; then
     if [ ! -e "$STORE" ]; then
       printf '{"space":"%s","cards":[],"counts":%s}\n' "$(json_str "$name")" "$(counts_none)"
@@ -701,7 +708,7 @@ task_log() {
 
   if [ "$json" = 1 ]; then
     if [ ! -e "$STORE" ]; then
-      printf '{"space":"%s","card":"%s","state":null,"waiting":null,"run":null,"agent":null,"steps":[],"current":null,"spent":null,"sessions":[]}\n' \
+      printf '{"space":"%s","card":"%s","state":null,"waiting":null,"run":null,"agent":null,"stand":null,"word":null,"mark":null,"terminal":null,"steps":[],"current":null,"spent":null,"sessions":[],"trace":null,"pulls":[]}\n' \
         "$(json_str "$name")" "$(json_str "$card")"
       return
     fi
@@ -718,29 +725,52 @@ task_log() {
         from main.sessions where space = $(sql_str "$name") and card = $(sql_str "$card") and session is not null
         order by id))"
     # SQLite builds the JSON, so no value is escaped by hand. A store that
-    # cannot be read is an error, not an empty history.
-    log_read "$name" "$view, $AGENTS_SQL" "
+    # cannot be read is an error, not an empty history. Each hand-off's
+    # entry, as steps gives it, is worked out once, as the table entries,
+    # after what the agents used (cost_view), which it reads, and the Trace
+    # gives the same entries (trace.sh). Where the card stands, and its word
+    # and mark, are what the card list shows of it, from the same SQL as the
+    # list's (latest_sql, cards_sql), but for the word of a card whose merge
+    # is recorded, which is Merged. Its terminal is the one Herdr shows its
+    # agent in (card_seen, in agents.sh), and none once it has merged.
+    local out
+    out=$(log_read "$name" "$view, $(latest_sql), $AGENTS_SQL, $(cards_sql)" ",
+      entries as (
+        select shown.id as id, json_object('run', run, 'at', at, 'clock', strftime('%H:%M', at, 'localtime'),
+          'step', shown.step, 'status', status, 'next', next, 'kind', kind, 'label', label,
+          'took', took, 'short', shown.short, 'seconds', seconds, 'waiting', nullif(waiting, ''),
+          'summary', summary, 'flags', flags, 'approved', approved,
+          'question', question, 'options', options,
+          'answer', answer, 'reason', reason,
+          'tokens', json(t.tokens), 'cost', json(t.cost)) as entry
+        from shown join told t on t.part = 0 and t.id = shown.id),
+      $(trace_sql)
       select json_object('space', $(sql_str "$name"), 'card', $(sql_str "$card"),
         'state', (select state from shown order by id desc limit 1),
         'waiting', (select nullif(waiting, '') from shown order by id desc limit 1),
         'run', (select max(run) from shown),
         'agent', json((select agent from agents limit 1)),
-        'steps', (select json_group_array(json(entry)) from (
-          select json_object('run', run, 'at', at, 'clock', strftime('%H:%M', at, 'localtime'),
-            'step', shown.step, 'status', status, 'next', next, 'kind', kind, 'label', label,
-            'took', took, 'short', shown.short, 'seconds', seconds, 'waiting', nullif(waiting, ''),
-            'summary', summary, 'flags', flags, 'approved', approved,
-            'question', question, 'options', options,
-            'answer', answer, 'reason', reason,
-            'tokens', json(t.tokens), 'cost', json(t.cost)) as entry
-          from shown join told t on t.part = 0 and t.id = shown.id order by shown.id)),
+        'stand', (select stand from latest),
+        'word', (select case when l.status = 'done' and l.next = 'merged' then 'Merged' else s.word end
+          from latest l left join shows s using (card)),
+        'mark', (select mark from shows),
+        'terminal', (select a.terminal from latest l join agents a using (card) where l.stand is not null),
+        'steps', (select json_group_array(json(entry)) from (select entry from entries order by id)),
         'current', json((select json_object('step', step, 'tokens', json(tokens), 'cost', json(cost))
           from told where part = 1)),
         'spent', json((select case when recorded then json_object('tokens', json(tokens), 'cost', json(cost),
             'partial', json(case when missing > 0 then 'true' else 'false' end)) end
           from told where part = 2)),
-        'sessions', $sessions);" ||
+        'sessions', $sessions,
+        'trace', json($(trace_json)),
+        'pulls', json_array());") ||
       die "could not read the hand-offs in $STORE. It may not be ocnus's store."
+    # The links of the run's pull requests are read with jq, as hc's answers
+    # are (agents.sh): with no jq, there are none.
+    if command -v jq >/dev/null 2>&1 && printf '%s\n' "$out" | jq -c "$TRACE_PULLS" 2>/dev/null; then
+      return 0
+    fi
+    printf '%s\n' "$out"
     return
   fi
 
