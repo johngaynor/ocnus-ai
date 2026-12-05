@@ -825,6 +825,7 @@ ocnus task answer <space> <card> <question> <answer>
   | `words` | Whether it can be answered in your own words: false for a permission prompt |
   | `running` | Whether the card's agent is running, in its tab: false with the tab closed, or its own shell alone in it |
   | `pulls` | For a merge only: the links of its open pull requests, one in conflict among them, as ocnus's watch last saw them (`~/.config/ocnus/merges/<space>/<card>.pulls`), or before its first pass the links in the question's own text |
+  | `used` | For a merge only: what its card's agents have used in all, from `~/.config/ocnus/cost.db`, as `{"tokens", "cost", "partial", "text"}`, where `tokens`, `cost` and `partial` are the card's total as `task log <space> --json` gives it and `text` is that total in words as `task log <space>` gives it, such as `1.2M tokens, ≈$3.10 at API prices` or `60.0M tokens, ≈$24.75 at API prices, not the whole card`, or null when ocnus has no figures for the card, when they add up to no tokens, or when they cannot be read |
   | `tool` | For a permission prompt only: the tool's name |
 
   It reads the store, those files and Herdr, and changes nothing, so a
@@ -1728,8 +1729,9 @@ ocnus brainstorm <space> [--json]
 ocnus linear new <space> [--team <team>] [--json] <title>   # the description on stdin
 ```
 
-- **It starts by itself.** The `brainstorm` mod draws the place's header,
-  `Brainstorm`, then the space and `Claude · not in the card flow`. For the
+- **It starts by itself.**
+  The `brainstorm` mod draws the place's header, `Brainstorm`, then, while the chat shows under it, the space and `Claude · not in the card flow`.
+  For the
   space that is showing, it runs `ocnus brainstorm <space> --json`, which
   finds the space's chat in herdr-core, or starts it there when none is
   running, and says which terminal it is, as
@@ -1739,18 +1741,25 @@ ocnus linear new <space> [--team <team>] [--json] <title>   # the description on
   time the space is shown, with no command or click, and again within
   seconds once it has ended, such as when you `/exit` it or the machine
   restarts.
-- **One chat for each space, and it stays.** The chat is the harness, run
-  straight in herdr-core, in the space's folder and in no tab, named
-  `brainstorm-<space>`, so that `hc attach brainstorm-<space>` shows it in
-  a terminal too, and labelled `ocnus.brainstorm=<space>`. herdr-core lets
+- **One chat for each space, and it stays.**
+  The chat is the harness, run in herdr-core, in the space's folder, named `brainstorm-<space>`, so that `hc attach brainstorm-<space>` shows it in a terminal too, and labelled `ocnus.brainstorm=<space>`.
+  herdr-core lets
   one live terminal hold a name, so two runs at once start one chat between
   them, and the second says which one it is. The chat keeps running while you
   show another space, switch to another layout or close the Herdr app, so
   coming back shows its conversation as you left it. It runs in your login
   shell, which hands over to it, and without `--keep`, so its terminal ends
-  when it does, and a live terminal with its label is always the chat. A
+  when it does, and a live terminal with its label is always the chat.
+  Herdr turns core keep on for a terminal it takes into a tab, which would bring a bare shell back under the chat's label after a restart, so `ocnus brainstorm` turns it off again each time it finds the chat.
+  A
   chat that has ended is gone with its conversation, and the one started in
   its place is new.
+- **It runs in a tab of the space, named Brainstorm.**
+  Herdr's agent block shows only a terminal the app shows in a tab, so the chat's terminal has Herdr's own labels, `herdr.space` and `herdr.tab`, which make the app show a terminal it did not start as a tab of that space, as it shows an agent started while the app was closed.
+  The tab is new, in the open Herdr space whose folder is the space's, or, with none open, in the one the space's terminals are in already, or else in a new one.
+  The label `ocnus.tab=Brainstorm` has the `names` mod name the tab Brainstorm.
+  A chat that runs in no tab, as one started before the chat had a tab, is moved into one with its conversation: each time `ocnus brainstorm` finds it so, it gives it the labels of a new Brainstorm tab.
+  On `default` and `showcase`, Herdr's tab bar shows it as one tab, Brainstorm, and closing that tab ends the chat, which `vibe` starts again the next time it shows the space.
 - **Herdr's agent block shows it.** Under the header, `vibe` has the block
   `brainstorm-chat`, `{ "agent": "focused" }`, the one kind of block that
   shows a terminal picked while the app runs. The mod has it show the chat
@@ -1789,13 +1798,10 @@ ocnus linear new <space> [--team <team>] [--json] <title>   # the description on
   and tries no other way. A card it made is like any card nobody has
   started: `task ls` lists it under Backlog, and the Cards panel shows it
   with Start the next time it reads the cards.
-- **It is no task and no agent.** It has no card, records no hand-off and
-  no start, and its terminal has none of the labels an agent's has:
-  `ocnus.space`, `ocnus.card`, `ocnus.tab`, `herdr.space` or `herdr.tab`.
-  Everything that lists or counts agents asks herdr-core for a space's
-  terminals by `ocnus.space`, or reads the space's tabs, so `task log`,
-  Steps, the Step counts section, the Cards panel and `ocnus host` read the
-  same with it running, and the recorder does not count it. Starting it
+- **It is no task and no agent.**
+  It has no card, records no hand-off and no start, and its terminal has neither of the labels that make an agent's: `ocnus.space` and `ocnus.card`.
+  Everything that lists or counts agents asks herdr-core for a space's terminals by `ocnus.space`, or finds a card's tab among the space's tabs by the card's ID, which Brainstorm never is, so `task log`, the card list, Needs you, Steps, the Step counts section, the Cards panel and `ocnus host` read the same with it running, and the recorder does not count it.
+  Starting it
   wakes neither the recorder nor ocnus's watch on the merges.
 - **It runs on your own model and effort**, with no phase profile: the
   model, effort, tools and MCP servers Claude Code has for you. It follows
@@ -1807,7 +1813,10 @@ ocnus linear new <space> [--team <team>] [--json] <title>   # the description on
 - **When there is no chat, the header says why**, in place of the space's
   line: `This space is not an ocnus space.`, or what `ocnus brainstorm`
   said, such as that herdr-core is not running or that the harness is not on
-  your PATH. The rest of the layout works as before.
+  your PATH.
+  The header shows the space's line only while the block shows the chat.
+  Until then it says `Opening the chat…`, and once 6 seconds have passed without the chat, why, naming the chat's terminal and `hc attach <terminal>`, which shows it: that Herdr has not put the chat in a tab of this space, or that Herdr's agent block does not show it.
+  The rest of the layout works as before.
 - **A worktree's copy of ocnus refuses both commands**: `brainstorm` starts
   a chat, and `linear new` makes a card.
 

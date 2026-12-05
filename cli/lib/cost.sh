@@ -362,7 +362,12 @@ sql_dollars() {
 #     on an API key, and kind says which cost it is: api-prices, what the
 #     work would cost at API prices, not money paid; spend, on a key; or
 #     both. What used nothing says what its card's sessions say.
-# line is the two texts, as the plain log gives them.
+# line is the two texts, as the plain log gives them. total_text is the
+# card's total in words, on its row of part 2 alone, as the list of cards
+# gives it (log_cards, in handoff.sh), and a merge in `task asks --json`
+# (asks_used, in asks.sh): short and the cost's text, as 1.2M tokens, ≈$3.10
+# at API prices, and when missing is above 0, a last ", not the whole card".
+# It is null when nothing of the card is recorded.
 cost_view() {
   local space on=$2
   space=$(sql_str "$1")
@@ -448,7 +453,9 @@ cost_view() {
         case when recorded then json_object('usd', cost / 1000000.0, 'spent', api / 1000000.0,
           'kind', kind, 'text', cost_text) end as cost,
         $(sql_tokens total) as short, cost_text,
-        case when recorded then tokens_text || ', ' || cost_text else 'not recorded' end as line
+        case when recorded then tokens_text || ', ' || cost_text else 'not recorded' end as line,
+        case when part = 2 and recorded then $(sql_tokens total) || ' tokens, ' || cost_text
+          || case when missing > 0 then ', not the whole card' else '' end end as total_text
       from worded)"
 }
 

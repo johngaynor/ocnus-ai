@@ -807,7 +807,9 @@ On the `vibe` layout, Needs you does both with a click. It lists what
 and keeps up on its own. A permission prompt, an approval and a merge have
 their options as buttons, such as Yes and No, Approve, or Merge and Ask for
 changes, and a merge an Open button for each pull request, which opens it in
-your browser. An agent's own options are numbered rows. A click runs
+your browser.
+A merge also says what its card cost, in tokens and in dollars, as `task log` gives the card's total, and says nothing of it when ocnus has no figures for the card.
+An agent's own options are numbered rows. A click runs
 `task answer` with that option, then shows `✓ Sent`, or what ocnus said
 when it refused, with the buttons back. The last row, Something else,
 answers nothing: it opens the agent, for you to answer in your own words.
@@ -1414,7 +1416,9 @@ idea made into a card. On the `vibe` layout it is under the card list, and you
 type to it there. It starts by itself the first time the space is shown, and
 again once it has ended, such as when you `/exit` it: the `brainstorm` mod runs
 `ocnus brainstorm <space> --json`, which finds the space's chat in
-herdr-core, or starts it there when none is running. It keeps running while you
+herdr-core, or starts it there when none is running.
+It runs in a tab of the space named Brainstorm, which Herdr's tab bar shows on `default`.
+It keeps running while you
 show another space, switch layouts or close the Herdr app, so each space keeps
 its one chat and its conversation. It knows the space's repos, which it reads
 and never changes, and its Linear teams, and it runs on your own model and

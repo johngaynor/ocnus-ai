@@ -12,6 +12,13 @@
 // command. The one thing it orders is the merges, which it moves after the
 // rest. The cards' titles come from `ocnus task ls <space> --json`.
 //
+// A merge also says what its card cost. `task asks` gives the merge, in
+// used, its card's total as `ocnus task log <space>` words it, such as 1.2M
+// tokens, ≈$3.10 at API prices, and this draws that text as it is, after
+// `This card used`. A merge whose card ocnus has no figures for has no such
+// text, and shows no line: the labels, and whether there is a cost at all,
+// are ocnus's to say.
+//
 // A permission prompt, an approval and a merge show their options as buttons
 // in a row, and a merge has an Open PR button for each of its open pull
 // requests, which opens it in the browser and answers nothing. An agent's own
@@ -89,13 +96,15 @@ const SOMETHING_ELSE = "Something else";
 // draw one line of text and none of the questions. It is given these to draw
 // instead, so a mistake in an entry fails the check: a question of each kind,
 // given out of order, with the merge first; a permission prompt with two
-// options and one with three; a merge with two pull requests; a choice whose
-// own last option is Something else; one being sent, one sent and one
-// refused; and a card with no title. It draws each line under them too, and
-// under them the opened agent: ABC-4, asking at plan after a wait of hours on
-// its approval, on Conversation with its brief and on Trace with a brief
-// being made; and ABC-9, merged, with no brief, on Conversation and then on
-// Trace with its log no longer read.
+// options and one with three; a merge with two pull requests and what its
+// card cost, and a merge whose card has no figures; a choice whose own last
+// option is Something else; one being sent, one sent and one refused; and a
+// card with no title. It draws each line under them too, and under them the
+// opened agent: ABC-4, asking at plan after a wait of hours on its approval,
+// on Conversation with its brief and on Trace with a brief being made; ABC-9,
+// merged, with no brief, on Conversation and then on Trace with its log no
+// longer read; and ABC-1, waiting on its merge, on Conversation, where its
+// entry says what the card cost.
 const SAMPLE = {
   space: "demo",
   questions: [
@@ -103,7 +112,11 @@ const SAMPLE = {
       text: "Merge https://github.com/acme/api/pull/7 and https://github.com/acme/web/pull/3. ocnus's watch sees the merge on GitHub and records it; tell me here if you want a change instead.",
       summary: "Opened both pull requests and moved ABC-1 to In Review.",
       options: ["merge", "a change you want made", "stop here"],
-      pulls: ["https://github.com/acme/api/pull/7", "https://github.com/acme/web/pull/3"] },
+      pulls: ["https://github.com/acme/api/pull/7", "https://github.com/acme/web/pull/3"],
+      used: { tokens: { total: 1201010, input: 10, output: 1000, cache_read: 1200000, cache_write: 0, cache_share: 1,
+          short: "1.2M", text: "1.2M in (100% from cache), 1k out" },
+        cost: { usd: 3.1, spent: 0, kind: "api-prices", text: "≈$3.10 at API prices" }, partial: false,
+        text: "1.2M tokens, ≈$3.10 at API prices" } },
     { id: "pa1b2c3d4", card: "ABC-2", kind: "permission", step: "review", seconds: 30,
       text: "Allow Bash to run: npm test -- orders", summary: null, options: ["allow", "refuse", "allow from now on"] },
     { id: "43", card: "ABC-3", kind: "approval", step: "breakdown", seconds: 200,
@@ -125,6 +138,11 @@ const SAMPLE = {
       options: ["approve", "change breakdown", "change plan", "change specification"] },
     { id: "p0c1d2e3f", card: "ABC-8", kind: "permission", step: "build", seconds: 15,
       text: "Allow Bash to run: git push", summary: null, options: ["allow", "refuse"] },
+    { id: "50", card: "ABC-10", kind: "merge", step: "pr", seconds: 1500,
+      text: "Merge https://github.com/acme/web/pull/9. ocnus's watch sees the merge on GitHub and records it; tell me here if you want a change instead.",
+      summary: "Opened the pull request and moved ABC-10 to In Review.",
+      options: ["merge", "a change you want made", "stop here"],
+      pulls: ["https://github.com/acme/web/pull/9"], used: null },
   ],
   titles: {
     "ABC-1": "Export orders as CSV",
@@ -135,6 +153,7 @@ const SAMPLE = {
     "ABC-7": "Space colours in the sidebar",
     "ABC-8": "Push the release notes",
     "ABC-9": "Approve means start",
+    "ABC-10": "Archive merged cards",
   },
   answers: {
     "demo/ABC-6/46": { state: "sending", label: "keep both exports" },
@@ -148,12 +167,17 @@ const SAMPLE = {
     { card: "ABC-9", log: "merged", tab: "conversation", why: "There is no session of ABC-9's agents to brief." },
     { card: "ABC-9", log: "merged", tab: "trace", why: "There is no session of ABC-9's agents to brief.",
       error: "could not read the hand-offs in /Users/me/.config/ocnus/handoffs.db. It may not be ocnus's store." },
+    { card: "ABC-1", log: "merging", tab: "conversation", brief: "merging" },
   ],
   briefs: {
     made: { space: "demo", card: "ABC-4", phase: "write-up", at: "2026-01-01T12:50:00Z", kept: false,
       task: "ABC-4: the importer stores the coaches' prices, which arrive in three currencies.",
       so_far: "Specified and planned. At breakdown you asked for another plan, and plan ran again.",
       now: "Asking you how the importer should store prices in USD, GBP and EUR.", why: null },
+    merging: { space: "demo", card: "ABC-1", phase: "build", at: "2026-01-01T22:10:00Z", kept: false,
+      task: "ABC-1: a manager downloads the orders on screen as CSV, from the API and a button in the web app.",
+      so_far: "Built, reviewed and put up as two pull requests, which passed every check.",
+      now: "Waiting on you to merge acme/api#7 and acme/web#3.", why: null },
   },
   logs: {
     asking: { stand: "plan", word: "Asking", mark: "needs-human", terminal: "t4", pulls: [],
@@ -230,6 +254,18 @@ const SAMPLE = {
               { clock: "22:10", label: "answered", answer: "merged on GitHub, seen by the watch" },
               { clock: "22:10", label: "pr done",
                 summary: "Merged on GitHub: https://github.com/acme/web/pull/12. Recorded by ocnus's watch." }] }] },
+      ] } },
+    merging: { stand: "pr", word: "Merge?", mark: "ready", terminal: "t1",
+      pulls: ["https://github.com/acme/api/pull/7", "https://github.com/acme/web/pull/3"],
+      trace: { run: 1, seconds: 9150, took: "2h 32m", waited: 7300, waited_for: "2h 01m", open: true, steps: [
+        { step: "define", state: "done", seconds: 60, took: "1m 00s", waited: 0, waited_for: "0s", flags: false, passes: [] },
+        { step: "plan", state: "done", seconds: 300, took: "5m 00s", waited: 0, waited_for: "0s", flags: false, passes: [] },
+        { step: "breakdown", state: "done", seconds: 30, took: "30s", waited: 0, waited_for: "0s", flags: false, passes: [] },
+        { step: "start", state: "done", seconds: 0, took: "0s", waited: 0, waited_for: "0s", flags: false, passes: [] },
+        { step: "refresh", state: "done", seconds: 60, took: "1m 00s", waited: 0, waited_for: "0s", flags: false, passes: [] },
+        { step: "build", state: "done", seconds: 1200, took: "20m 00s", waited: 0, waited_for: "0s", flags: false, passes: [] },
+        { step: "review", state: "done", seconds: 120, took: "2m 00s", waited: 0, waited_for: "0s", flags: false, passes: [] },
+        { step: "pr", state: "now", seconds: 7380, took: "2h 03m", waited: 7300, waited_for: "2h 01m", flags: false, passes: [] },
       ] } },
   },
 };
@@ -714,7 +750,7 @@ export default class NeedsYou extends View {
   redraw(cx) {
     const titles = this.titlesFor === this.space ? this.titles : new Map();
     const drawn = JSON.stringify([this.key, this.space, this.error, (this.questions ?? []).map((q) =>
-      [q.id, q.card, q.kind, q.step, waited(q.seconds), q.text, q.summary, q.options, q.pulls,
+      [q.id, q.card, q.kind, q.step, waited(q.seconds), q.text, q.summary, q.options, q.pulls, q.used?.text ?? null,
         titles.get(String(q.card ?? "").toUpperCase()) ?? null])]);
     if (drawn !== this.drawn) {
       this.drawn = drawn;
@@ -832,16 +868,20 @@ export default class NeedsYou extends View {
   }
 
   // A question: its card's ID and title, the step its agent is at, how long
-  // it has waited and its kind's word, then its text and any summary, then
-  // its buttons or rows, or what became of a click on them, and "Brief me &
-  // open →", which opens the card's agent. `title` is null for a card `task
-  // ls` did not list. `st` is what became of a click, or null. The list and
-  // the opened agent both draw a question with this, the opened agent with
-  // `inOpened`, which leaves out the link to itself.
+  // it has waited and its kind's word, then its text and any summary, and
+  // for a merge what its card cost, then its buttons or rows, or what became
+  // of a click on them, and "Brief me & open →", which opens the card's
+  // agent. `title` is null for a card `task ls` did not list. `st` is what
+  // became of a click, or null. The list and the opened agent both draw a
+  // question with this, the opened agent with `inOpened`, which leaves out
+  // the link to itself.
   entry(space, q, title, st, t, inOpened = false) {
     const color = q.kind === "merge" ? t.done : t.blocked;
     const taken = st?.state === "sending" || st?.state === "sent";
     const when = [q.step, waited(q.seconds)].filter(Boolean).join(" · ");
+    // What a merge's card cost, in ocnus's words, or nothing: only a merge
+    // has used, and its text only while ocnus has the card's figures.
+    const used = typeof q.used?.text === "string" ? q.used.text : "";
     return v_flex().id(`ask-${q.id}`).flex_none().gap(10).px(14).py(12).rounded(10)
       .bg(t.surface).border_1().border_color(color + "55")
       .child(h_flex().gap(8).items_center()
@@ -854,6 +894,8 @@ export default class NeedsYou extends View {
       .child(div().whitespace_normal().child(String(q.text ?? "")))
       .when(Boolean(q.summary), (el) => el.child(div().text_size(12).text_color(t.muted).whitespace_normal()
         .child(String(q.summary))))
+      .when(used !== "", (el) => el.child(div().text_size(12).text_color(t.muted).whitespace_normal()
+        .child(`This card used ${used}.`)))
       .when(st?.state === "failed", (el) => el.child(div().text_size(12).text_color(t.blocked).whitespace_normal()
         .child(st.said)))
       .when(!taken, (el) => el.child(HAS_BUTTONS.has(q.kind) ? this.buttons(space, q, t) : this.rows(space, q, t)))

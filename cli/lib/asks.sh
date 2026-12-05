@@ -12,7 +12,9 @@
 #   merge       sdlc-pr's wait for the human to merge the card's pull
 #               requests: a needs-human hand-off whose step is pr and whose
 #               first option is merged. It is listed with merge in that
-#               option's place, and with the links of its open pull requests
+#               option's place, and with the links of its open pull
+#               requests. --json gives it what its card's agents have used
+#               in all too, as `task log` gives the card's total (asks_used)
 #   choice      any other needs-human hand-off: the agent's own list of
 #               options
 #   permission  Claude Code asking to allow a tool
@@ -321,6 +323,26 @@ ask_pulls() {
   done
 }
 
+# What the agents of a card that waits on its merge have used in all, as one
+# JSON object, {tokens, cost, partial, text}: the card's row of the table told
+# (cost_view, in cost.sh), read on the card's own view of the log as `task
+# log` reads it (log_read, in handoff.sh), so that the two never disagree.
+# tokens, cost and partial are what `task log <space> --json` gives the card,
+# and text is its total in words, as the list of cards gives it (total_text).
+# It prints null when nothing of the card is recorded, when what is recorded
+# adds up to no tokens, and when it cannot be read: a merge with no figures
+# shows no cost, never a 0, and a cost that cannot be read never stops the
+# list.
+#   asks_used <space> <card>
+asks_used() {
+  local out
+  out=$(log_read "$1" "$(log_view "$1" "$2")" "
+    select json_object('tokens', json(tokens), 'cost', json(cost),
+      'partial', json(case when missing > 0 then 'true' else 'false' end), 'text', total_text)
+    from told where part = 2 and card = $(sql_str "$2") and recorded and total > 0 limit 1;") || out=''
+  printf '%s\n' "${out:-null}"
+}
+
 # The step each card of a space stands on, as one JSON object by card, for
 # the permission prompts: the step that comes next when the card's latest
 # hand-off is done, and that hand-off's own step otherwise, as the Step
@@ -346,16 +368,18 @@ asks_stands() {
 # the time it was asked in seconds since 1970, and its terminal and pid for
 # a permission prompt. Each has its step: the step of its hand-off, or for a
 # permission prompt the step its card stands on (asks_stands), null for a
-# card with no hand-off. It reads the store, the watch's files, the hooks'
-# files and hc, and changes nothing. The space's tabs are read only when an
-# agent's hand-off waits, and a hand-off's agent counts as not running when
-# its tab is closed or holds its own shell alone, as it is with no tab to
-# look in. The watch's question has no agent, and counts as running: `task
-# answer` records its answer.
+# card with no hand-off. A merge has its open pull requests (ask_pulls), and
+# what its card's agents have used in all (asks_used), which is read for a
+# merge alone. It reads the store, the cost file, the watch's files, the
+# hooks' files and hc, and changes nothing. The space's tabs are read only
+# when an agent's hand-off waits, and a hand-off's agent counts as not
+# running when its tab is closed or holds its own shell alone, as it is with
+# no tab to look in. The watch's question has no agent, and counts as
+# running: `task answer` records its answer.
 #   asks_collect <space> <the space's folder>
 asks_collect() {
   local space=$1 dir=$2 sep=$'\x1f' rows='' tabs=0 now
-  local id card step at asked seconds text options summary running pulls
+  local id card step at asked seconds text options summary running pulls used
   if [ -e "$STORE" ]; then
     rows=$(store -separator "$sep" "$STORE" "select id, card, step, at,
         coalesce(cast(strftime('%s', at) as integer), 0),
@@ -375,17 +399,23 @@ asks_collect() {
       case $AGENT_SEEN in closed | none) running=false ;; esac
     fi
     ask_kind "$step" "$options"
-    pulls=''
-    [ "$ASK_KIND" != merge ] || pulls=$(ask_pulls "$space" "$card" "$text")
+    pulls='' used=null
+    if [ "$ASK_KIND" = merge ]; then
+      pulls=$(ask_pulls "$space" "$card" "$text")
+      used=$(asks_used "$space" "$card")
+    fi
+    # used is taken as text and read here, so that what is not one JSON
+    # object is null and never stops the list.
     jq -cn --arg id "$id" --arg card "$card" --arg kind "$ASK_KIND" --arg step "$step" --arg text "$text" \
       --arg options "$options" --arg at "$at" --argjson asked "$asked" --argjson seconds "$seconds" \
-      --arg summary "$summary" --argjson running "$running" --arg pulls "$pulls" '
+      --arg summary "$summary" --argjson running "$running" --arg pulls "$pulls" --arg used "$used" '
       {id: $id, card: $card, kind: $kind, text: $text,
        options: ($options | split(" | ") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != ""))
          | if $kind == "merge" and length > 0 then .[0] = "merge" else . end),
        at: $at, seconds: $seconds, summary: (if $summary == "" then null else $summary end),
        words: true, running: $running}
-      + (if $kind == "merge" then {pulls: ($pulls | split("\n") | map(select(. != "")))} else {} end)
+      + (if $kind == "merge" then {pulls: ($pulls | split("\n") | map(select(. != ""))),
+          used: ($used | try fromjson catch null | if type == "object" then . else null end)} else {} end)
       + {asked: $asked, step: $step}' ||
       die "could not put $card's question together with jq."
   done <<< "$rows"
@@ -418,7 +448,8 @@ ASK_PUBLIC='del(.asked, .terminal, .pid)'
 # List the questions that wait on the human in a space, oldest first: each
 # with its card, its kind, its id, when it was asked, its text, any summary,
 # its options, and for a merge its open pull requests. One whose agent is not
-# running says so. With --json, the same as one line of JSON, for programs.
+# running says so. With --json, the same as one line of JSON, for programs,
+# and for a merge what its card's agents have used in all too.
 task_asks() {
   local json=0 a
   local args=()
