@@ -191,14 +191,18 @@ claude starts with the ocnus-write-up profile (see below).
 With a Linear key saved, it first checks that Linear has the card, and stops
 on a mistyped ID; when Linear cannot be asked, it starts the card anyway.
 A card Linear says is typed research asks a question instead of a change.
-Its agent, in the same tab, answers the question with the sdlc-research
-skill: it reads the space's repos and the web, writes the Question, the
-Findings and the Notes on the card, changes nothing else and runs no code.
+Its agent, in a tab of the same name, answers the question with the
+sdlc-research skill: it reads the space's repos and the web, runs code such
+as tests in the card's task, and writes the Question, the Findings and the
+Notes on the card, changing nothing else.
+`task new` makes that task first, as `task start` makes one, but with each
+repo's worktree at its default branch and on no branch, and the tab starts
+there. It stops when the card has a task already.
 claude starts with the ocnus-research profile, on the write-up's model and
 effort.
 It asks you once whether to close the card or look further.
-Once you close it, the card moves to Done in Linear and its tab closes:
-`task log` shows its end as closed.
+Once you close it, the card moves to Done in Linear, its task is thrown away
+and its tab closes: `task log` shows its end as closed.
 `task start` takes the card's ID too, once the card is written up. It asks
 Linear for the card and names the branch from it, <type>/<card-id>-<short-name>
 (https://conventionalbranch.org): the type is the card's label in the Type

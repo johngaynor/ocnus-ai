@@ -4,7 +4,8 @@ Once a card's build phase has started, its write-up session has nothing left to 
 Nor has it once `task start` has held the card for a card that blocks it: all there is to know of a held card is in Linear, its status and its blockers, and the watch opens a new build tab once it starts the card.
 One command ends the session and closes its tab.
 `task start` runs it itself, so you run it only for a write-up session it left open.
-A research card's session, in the same tab, has nothing left to do once you have closed the card, so `task handoff` runs the same command the same way once it has recorded the card's end, and the command calls it the research session (see [Research cards](research-cards.md)).
+A research card's session, in a tab of the same name, has nothing left to do once you have closed the card, so `task handoff` runs the same command the same way once it has recorded the card's end, and the command calls it the research session (see [Research cards](research-cards.md)).
+For a research card that has ended, the command also throws away the task `task new` made for it, once the research agent has exited and before it closes the tab, or at once when no tab of the card's is open.
 
 ```sh
 ocnus task close <space> <card>
@@ -37,4 +38,4 @@ ocnus task close <space> <card>
 - **It refuses to run in the write-up tab itself** (`$HC_TERMINAL_ID` is one of its terminals), where it would wait on its own turn.
   It changes nothing then.
 - **It needs `jq` and `hc`**, and stops before it changes anything without either, or when neither herdr-core nor the app can list the space's tabs.
-  It changes no file on the machine.
+  It changes no file on the machine, but for the task of a research card that has ended, which it throws away.

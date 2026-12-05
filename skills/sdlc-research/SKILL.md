@@ -1,19 +1,19 @@
 ---
 name: sdlc-research
-description: Answer the question a Linear card typed research asks, by reading the space's repos and searching the web, then writing on the card the Question, what would count as an answer, the Findings and the Notes they rest on, and asking the human once whether to close the card or look further. Use this when `ocnus task new` starts a research card, and whenever asked to research, investigate or answer a research card, even if the request only says "research ABC-123". It runs no code, changes nothing in the space, commits and pushes nothing, and opens no pull request.
+description: Answer the question a Linear card typed research asks, by reading the space's repos, running code such as tests in the worktrees of the card's task, and searching the web, then writing on the card the Question, what would count as an answer, the Findings and the Notes they rest on, and asking the human once whether to close the card or look further. Use this when `ocnus task new` starts a research card, and whenever asked to research, investigate or answer a research card, even if the request only says "research ABC-123". It runs code only in the card's task, which is thrown away once the card is closed, changes none of the space's own checkouts, commits and pushes nothing, and opens no pull request.
 ---
 
 # Research a card
 
-A research card asks a question instead of asking for a change: how something works, why something happens, or which way to go. The research step is its one step, and it takes the write-up phase's place. There is no define, plan or breakdown, no build phase and no pull request. The step reads the space's repos and the web, writes what it found on the card, and asks the human once whether that answers their question. Once they close the card, it is Done in Linear and its tab closes.
+A research card asks a question instead of asking for a change: how something works, why something happens, or which way to go. The research step is its one step, and it takes the write-up phase's place. There is no define, plan or breakdown, no build phase and no pull request. The step reads the space's repos and the web, runs code where reading would not settle it, in a task `ocnus task new` made for the card, writes what it found on the card, and asks the human once whether that answers their question. Once they close the card, it is Done in Linear, its task is thrown away and its tab closes.
 
 The human reads the card, not the session. So everything they need goes on the card: the question as you took it, what would count as an answer, the answer, and the material it rests on. Write it so that someone who never saw this session can check each claim from the card alone.
 
 ## What this step never does
 
-- **Run no code.** Read files with Read, and look through them with commands that only read, such as `ls`, `git grep`, `git log` and `git show`. Don't run the space's tests, scripts, builds or apps, and install nothing. When only running something would answer the question, say so in the Findings, with what you would run and why, and don't run it.
-- **Change nothing in the space.** Your profile has no Edit or Write tool: write no file, in the space's checkouts or anywhere else, and run no command that writes, such as `git fetch`, `git pull`, `git checkout`, `git stash` or a redirect into a file. Read each repo as it is checked out.
-- **Commit nothing. Push nothing and open no pull request.** Make no branch, worktree or task, and don't run `ocnus task start`.
+- **Run code only in the card's task.** `ocnus task new` made it for this card, from each repo's latest default branch: a worktree of each of the space's repos, detached there, so that it is on no branch. Run tests, scripts and builds in those worktrees, and install what they need into the worktree, the way the repo's docs say, such as its dependencies. Never run code in a repo's own checkout, the folder the space's links lead to, and install nothing on the machine itself, such as with `brew` or a global `npm install`.
+- **Change nothing in the space but the task.** Your profile has no Edit or Write tool: edit no file yourself, and change no repo's own checkout. What your runs write, such as a test's output or a build, stays in the task's worktrees, and goes with them when the task is thrown away. Run no git command that changes a repo rather than the worktree it runs in, such as `git fetch`, `git pull` or `git stash`, and leave each worktree on no branch, so that the task is thrown away whole.
+- **Commit nothing. Push nothing and open no pull request.** Make no branch, worktree or task of your own, and don't run `ocnus task start`.
 - **Change nothing in Linear but this card's three sections**, written with the commands below. Make no card, and leave the card's description and type, and every other card, as they are.
 
 ## Before you start
@@ -22,7 +22,7 @@ The human reads the card, not the session. So everything they need goes on the c
 2. Read the card with `ocnus linear read <card ID>`: its title, description, labels and comments, and any Question, Findings and Notes already on it.
 3. If the card is not typed `research`, this skill is not for it. Change nothing, and hand off as `failed`, saying so: `ocnus task new` writes up a card of any other type.
 4. If the card has a Question already, an earlier session began on it. Read its Findings and Notes too: go on from them, and write each section again in its place, with `--replace`, as section 5 shows.
-5. Read the space's `SPACE.md`, or its `PROJECT.md` on a machine set up before (the space's `CLAUDE.md` links to whichever it has), to know the space's repos and what each one owns. Each repo is a folder of the space that you can read.
+5. Read the space's `SPACE.md`, or its `PROJECT.md` on a machine set up before (the space's `CLAUDE.md` links to whichever it has), to know the space's repos and what each one owns. Read and run each repo in its worktree in the card's task, the folder you start in: with one repo it is that repo's worktree, and with several, it holds a worktree of each, named after the repo.
 
 ## 1. Write the Question
 
@@ -45,12 +45,13 @@ The card's original description is left as it is, at the top. The command puts e
 Look for the answer where it is most likely to be, and keep the material as you go:
 
 - **The space's repos.** Their code, docs, tests and history: find files with `ls` and `git grep`, read them with Read, and see how they came to be with `git log` and `git show`.
+- **Running code.** When reading would not settle it, run what would, in the task's worktrees: a test, a script or a build, such as a test that fails to show a bug. Install what it needs first, as the first rule says, and keep each command and what it printed for the Notes.
 - **The web.** Search with WebSearch, and read what it finds with WebFetch. Prefer the primary source, such as a library's or a tool's own docs, its source code, a standard or a changelog, to a post about it, and note when each was written, since what it says may have changed since.
 - **Linear.** A related card, read with `ocnus linear read <card ID>`.
 
 For each thing you rely on, keep where it is, as a path and line, a command and what it printed, or a link, and what it says there. That is the Notes.
 
-Stop when you can answer, or when what is left to try would not change the answer. A question that reading and searching can't answer gets no answer: the Findings say so, with what you tried, and what would answer it, such as running something.
+Stop when you can answer, or when what is left to try would not change the answer. A question that reading, searching and running code in the task can't answer gets no answer: the Findings say so, with what you tried, and what would answer it.
 
 ## 3. Write the Findings
 
@@ -119,7 +120,7 @@ summary: <the answer in a sentence, and how many rounds it took>
 EOF
 ```
 
-`merged` is where a card ends. A research card merged nothing, so `ocnus task log` shows its end as closed. Recording it moves the card to Done in Linear, its team's first completed status, and puts this session away once your turn ends: the agent ends and its tab closes. So say what you have to say in the same turn, ask nothing after it, and run nothing more. When ocnus says the card could not be moved, tell the human, with why: the card stays where it is until they move it.
+`merged` is where a card ends. A research card merged nothing, so `ocnus task log` shows its end as closed. Recording it moves the card to Done in Linear, its team's first completed status, and puts this session away once your turn ends: the agent ends, the card's task is thrown away, with whatever your runs left in it, and its tab closes. So say what you have to say in the same turn, ask nothing after it, and run nothing more. When ocnus says the card could not be moved, tell the human, with why: the card stays where it is until they move it.
 
 ## The handoff block
 
@@ -171,7 +172,7 @@ EOF
 | `ocnus linear section` refuses the Findings for a line that starts a heading | Make it a `###` heading, and write the Findings again |
 | The collapsed section shows as plain `>>>` text | Leave the content as it is and tell the human. Don't keep reformatting it |
 | A page can't be fetched, or a search finds nothing | Try another source, and put what failed in the Notes |
-| Only running something would answer the question | Don't run it. Say in the Findings what you would run and why, and ask the human as section 5 says |
+| A run needs what its repo's docs don't say how to install, or what you may not install or start, such as a tool on the machine itself or a database | Don't install or start it. Say in the Findings what you would run, what it needs and why, and ask the human as section 5 says |
 | `ocnus task handoff` refuses the `done` block | A research card's `done` block takes `next: merged` alone: fix what it names and run it again |
 
 If something fails that isn't on this list, stop and tell the human what happened. Don't work around it.

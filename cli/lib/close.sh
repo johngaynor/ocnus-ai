@@ -11,10 +11,13 @@
 # tab's own shell to come back, then closes the tab, as `task finish` closes a
 # task's.
 #
-# A research card's agent, in the same tab, has nothing left to do once the
-# human has closed the card: `task handoff` starts `task close` for it the
-# same way once it has recorded the card's end, research done with merged
-# next (handoff.sh), and `task close` calls it the research session.
+# A research card's agent, in a tab of the same name, has nothing left to do
+# once the human has closed the card: `task handoff` starts `task close` for
+# it the same way once it has recorded the card's end, research done with
+# merged next (handoff.sh), and `task close` calls it the research session.
+# Once its agent has exited, and before its tab closes, `task close` throws
+# away the task `task new` made for it to run code in (throw_task_away, in
+# finish.sh), or at once when no tab of the card's is open.
 #
 # The clean exit is what puts the session away in the Claude app too. With
 # Remote Control on, Claude Code archives its session in the app's list as it
@@ -123,15 +126,29 @@ close_kind() {
   if [ "$next" = research ]; then printf 'research\n'; else printf 'write-up\n'; fi
 }
 
+# Whether a research card has ended: its latest hand-off is research done,
+# with merged next, which the agent records once the human has closed the
+# card, and after which nothing more is recorded of it (store_handoff).
+# Without the store, it has not.
+#   research_ended <space> <card ID, in upper case>
+research_ended() {
+  have_sqlite && [ -f "$STORE" ] || return 1
+  [ "$(store "$STORE" "select coalesce((select step = 'research' and status = 'done' and next = 'merged'
+    from handoffs where space = $(sql_str "$1") and card = $(sql_str "$2") order by id desc limit 1), 0);" 2>/dev/null)" = 1 ]
+}
+
 # Put a card's write-up session away, once its build phase has started, or a
 # research card's session, once it has ended: end the agent in each terminal
 # of the tab named after the card, as end_agent does, then close the tab.
 # `task start` runs it detached, so it waits for the turn of the agent that
 # ran `task start`, and `task handoff` does the same at a research card's
 # end. It refuses to run in one of the tab's own terminals, which would wait
-# on its own turn.
+# on its own turn. A research card that has ended has its task thrown away
+# once no agent runs in the tab, before the tab closes, or at once when no
+# tab is open. When the task cannot be thrown away, the tab still closes, and
+# this fails, saying why.
 task_close() {
-  local name=${1:-} card=${2:-} dir sep=$'\x1f' tab terms='' found=0 t rc left=0 kind
+  local name=${1:-} card=${2:-} dir sep=$'\x1f' tab terms='' found=0 t rc left=0 kind ended=0 thrown=0
   dir=$(space_dir "$name")
   [ -n "$card" ] ||
     die "which card? Usage: ocnus task close $name <card>, like: ocnus task close $name ABC-122"
@@ -139,6 +156,7 @@ task_close() {
   [ "$#" -le 2 ] || die "usage: ocnus task close <space> <card>"
   card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
   kind=$(close_kind "$name" "$card")
+  if research_ended "$name" "$card"; then ended=1; fi
   command -v jq >/dev/null 2>&1 ||
     die "jq is not installed, so $card's $kind tab could not be found. Nothing was changed."
   have_hc || die "Herdr's hc is not installed, so $card's $kind tab could not be found. Nothing was changed."
@@ -152,6 +170,7 @@ task_close() {
   done <<< "$AGENT_TABS"
   if [ "$found" = 0 ]; then
     say "Nothing to put away: no $kind tab named $card is open in the space for '$name'"
+    [ "$ended" = 0 ] || throw_task_away "$dir" "$card" || die "$THROW_LEFT"
     return 0
   fi
   for t in $terms; do
@@ -172,6 +191,8 @@ task_close() {
   done
   [ "$left" = 0 ] ||
     die "left $card's $kind tab open, since what runs there has not ended. Close the tab $card yourself once it has."
+  # No agent runs in the tab now, so nothing works in the task any more.
+  [ "$ended" = 0 ] || throw_task_away "$dir" "$card" || thrown=1
   # The app's tab first, then whatever herdr-core still has labelled for it,
   # which covers a tab the app shows under another name.
   if herdr_running; then
@@ -181,7 +202,12 @@ task_close() {
     end_task_terminals "$name" "$card"
   fi
   say "Put away $card's $kind session"
+  [ "$thrown" = 0 ] || die "$THROW_LEFT"
 }
+
+# What `task close` says when a research card's task was not thrown away
+# whole, after throw_task_away has said why.
+THROW_LEFT='the task was left as said above. Look at what is there, then remove it yourself (see herdr/guide/research-cards.md).'
 
 # Start `task close` for a card's write-up session, from `task start` once the
 # build tab is open, or once it has held the card, or for a research card's
