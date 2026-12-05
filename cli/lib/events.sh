@@ -406,7 +406,9 @@ task_events() {
 # run; and steps, each with its number n, its run, the step, the seconds it
 # started and ended, s and e, and whether it is open. With no store it has
 # none. The steps are worked out as host_card works them out, from the same
-# view, so that a step here is the step there.
+# view, so that a step here is the step there: the start step is no step,
+# so neither is the question ocnus's watch asks about a card it could not
+# start, nor the human's answer to it.
 #   events_base <space> <card>
 events_base() {
   local now
@@ -426,9 +428,10 @@ events_base() {
         sum(first) over (order by id rows between unbounded preceding and current row)
       from flagged),
     spans(g, first_id, last_id) as (
-      select g, min(id), max(id) from grouped where kind != 'start' group by g),
+      select g, min(id), max(id) from grouped where kind != 'start' and step != 'start' group by g),
     latest(run, step, t, under) as (
-      select run, step, t, case when status in ('answered', 'needs-human') then step
+      select run, step, t, case when step = 'start' and status <> 'done' then null
+        when status in ('answered', 'needs-human') then step
         when status = 'done' and coalesce(next, '') not in ('', 'start', 'setup', 'merged') then next end
       from grouped where after is null),
     ended(o, run, step, s, e, open) as (
