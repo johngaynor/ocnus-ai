@@ -122,10 +122,9 @@ Usage:
   ocnus host on                        record it every 10 seconds while an agent is open
   ocnus host off                       stop recording, and delete every reading
   ocnus host report [<period>]         the host's CPU, memory, disk, network, and power and heat,
-                                       summed up, the steps, phases and test runs that used the
-                                       most CPU and memory, and where the steps' time went: <n>d
-                                       or <n>h back from now (7d when none is given), a day
-                                       YYYY-MM-DD, or <day>..<day>
+                                       and the work by step, phase and repo, summed up, and where
+                                       the steps' time went: <n>d or <n>h back from now (7d when
+                                       none is given), a day YYYY-MM-DD, or <day>..<day>
   ocnus host report --card <space> <card> --json
                                        what the host recorded while each of a card's steps ran, as
                                        one line of JSON for programs: each step's start and end,
@@ -392,9 +391,13 @@ reading by its seconds in the period. One of the levels is how much of the
 CPU recording used, its average with watching the test runs included. A
 number that no reading in the period holds, as on a Mac without it or in
 readings from before it was recorded, is shown as not read, never as 0.
-Then it lists the 10 steps and the 10 phases, each one card's own, that
-used the most CPU time, and that held the most memory at once, then the 10
-test runs that did.
+Then it sums up the work by kind, never card by card, and ranks none of
+it: for each step from define to pr, and each phase, how many cards were in
+it, how long their agents were open in all, on average and at the longest,
+the CPU time they used and the most memory one held at once; and for each
+repo's test runs, how many there were, how long they took in all, on
+average and at the longest, the CPU time they used, the most memory one
+held, and how many were cut short or are still going.
 
 While the host is recorded, `task new` and `task build` also start claude
 with hooks that mark when its agent starts and stops, is given a prompt,
@@ -404,8 +407,9 @@ or did. From them each reading splits each agent's time into time on the
 host, while its tools run, waiting on the model, and the rest, such as
 waiting on you. Then `host report` says where the steps' time went: the
 agents' time in all on the host, waiting on the model and the rest, the
-same for the 10 steps open longest, and how many steps had no split, as an
-agent started in another harness or while recording was off has none.
+same for each step, every card's in it together, and how many steps had no
+split, as an agent started in another harness or while recording was off
+has none.
 
 Each wait on the model is kept too, as its start and end alone, for 90
 days.
