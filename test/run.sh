@@ -4,6 +4,8 @@
 #   test/run.sh            everything
 #   test/run.sh task       only test/task.sh
 #   npm test -- space      the same, through npm
+# Each area is a file in test/, which the run finds as it starts, so a new
+# area needs no change here.
 #
 # Cases run side by side, each in a process of its own. A case that fails is
 # shown with all it printed, in the order the cases are listed, and a case
@@ -62,7 +64,16 @@
 set -uo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-AREAS="install space task skills handoff linear runner release guard after-merge profile host usage memory asks banner progress test-runs brief events brainstorm"
+# The areas, in the order of their names: the files here but this one and
+# helpers.sh, each named as its file is without .sh, as test/task.sh is the
+# task area.
+AREAS=
+for area in "$HERE"/*.sh; do
+  area=${area##*/}
+  area=${area%.sh}
+  case $area in run | helpers) ;; *) AREAS="$AREAS${AREAS:+ }$area" ;; esac
+done
+unset area
 # shellcheck source=/dev/null
 . "$HERE/helpers.sh"
 
