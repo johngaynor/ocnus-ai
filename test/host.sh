@@ -891,7 +891,7 @@ recorder_adds_the_new_columns_to_an_older_store() {
   schema=$(sqlite3 -init /dev/null "$(host_db)" .schema 2>&1)
   out=$("$E" host report 1h 2>&1) || fail "host report exited non-zero on an older store: $out"
   has_line "$out" '  recorded   10s of 1h 00m'
-  has_line "$out" 'No step, phase or test run was recorded in this period.'
+  has_line "$out" "$(work_line build '1 card, 10s in all, 10s on average, 10s at the longest; CPU time not read; memory 100 MB at most')"
   [ "$(sqlite3 -init /dev/null "$(host_db)" .schema 2>&1)" = "$schema" ] ||
     fail "the report changed the store: $(diff <(printf '%s\n' "$schema") <(sqlite3 -init /dev/null "$(host_db)" .schema 2>&1))"
   record
@@ -1492,7 +1492,7 @@ report_sums_up_the_hosts_numbers() {
     number_line 'thermal state' 'nominal 30s, fair 0s, serious 10s, critical 5s')
   [ "$(numbers_of "$out")" = "$want" ] ||
     fail "wrong numbers: $(diff <(printf '%s\n' "$want") <(numbers_of "$out"))"
-  # They come after the days, a blank line before them, and before the lists.
+  # They come after the days, a blank line before them, and before the work.
   case $out in
     *'By day:'*'  2026-11-29  recorded 45s, missing 59m 15s'$'\n\n'"CPU, as a share of all cores' time:"*'No step, phase or test run'*) ;;
     *) fail "the numbers are not between the days and the lists: $out" ;;
@@ -1692,9 +1692,19 @@ report_says_what_recording_cost() {
 # changes nothing in it. Nor does it change one whose readings have none of
 # the columns added since the first, from before the network and the power
 # and heat were recorded: those say not read, and the rest is summed up. The
-# next test run adds the columns.
+# next test run adds the columns. Nor one from before the readings counted
+# the cores, and before the test runs and the splits, which has no table of
+# either: the steps' and the phases' CPU time is not read, no test run was
+# recorded, and no step was split.
 report_reads_an_older_store() {
   report_demo
+  local out schema label want
+  local older='create table readings (at integer not null, secs integer not null, agents integer not null,
+      cpu_busy real, cpu_system real, cpu_p real, cpu_e real, cpu_self real, cpu_agents real, cpu_rest real,
+      mem_pressure integer, mem_used_mb integer, mem_agents_mb integer, mem_rest_mb integer,
+      swap_used_mb integer, swap_ins integer, swap_outs integer, compressed_mb integer,
+      disk_read_kb integer, disk_write_kb integer, disk_free_pct real);
+    create index readings_at on readings (at);'
   host_sql "drop table test_runs;
     create table test_runs (id integer primary key, card text not null, repo text not null,
       started integer not null, ended integer, secs real, cpu_secs real,
@@ -1702,20 +1712,13 @@ report_reads_an_older_store() {
     insert into test_runs (card, repo, started, ended, secs, cpu_secs, mem_mb, pid)
       values ('ABC-1', 'api', $((NOW - 300)), $((NOW - 288)), 12, 4, 300, 99999);" >/dev/null
   reading $((NOW - 100)) 10 50 1 50
-  local out schema label
   schema=$(sqlite3 -init /dev/null "$(host_db)" .schema 2>&1)
   out=$(report 1h)
   has_line "$out" '  recorded   10s of 1h 00m'
-  has_line "$out" "$(run_cpu_line 'ABC-1 api 2026-11-29 11:55' 4s 12s)"
+  has_line "$out" "$(work_line api '1 run, 12s in all, 12s on average, 12s at the longest; CPU time 4s; memory 300 MB at most')"
   [ "$(sqlite3 -init /dev/null "$(host_db)" .schema 2>&1)" = "$schema" ] ||
     fail "the report changed the store: $(diff <(printf '%s\n' "$schema") <(sqlite3 -init /dev/null "$(host_db)" .schema 2>&1))"
-  host_sql "drop table readings;
-    create table readings (at integer not null, secs integer not null, agents integer not null,
-      cpu_busy real, cpu_system real, cpu_p real, cpu_e real, cpu_self real, cpu_agents real, cpu_rest real,
-      mem_pressure integer, mem_used_mb integer, mem_agents_mb integer, mem_rest_mb integer,
-      swap_used_mb integer, swap_ins integer, swap_outs integer, compressed_mb integer,
-      disk_read_kb integer, disk_write_kb integer, disk_free_pct real);
-    create index readings_at on readings (at);" >/dev/null
+  host_sql "drop table readings; $older" >/dev/null
   reading $((NOW - 100)) 10 50 1 50
   schema=$(sqlite3 -init /dev/null "$(host_db)" .schema 2>&1)
   out=$(report 1h)
@@ -1735,9 +1738,32 @@ report_reads_an_older_store() {
     fail "did not add the fingerprint: $(test_runs)"
   [ "$(host_sql "select count(*) from pragma_table_info('readings') where name in ('net_in_kb', 'thermal');")" = 2 ] ||
     fail "did not add the readings' columns: $(sqlite3 -init /dev/null "$(host_db)" .schema 2>&1)"
+  host_sql "drop table readings; drop table test_runs; drop table run_shares; drop table splits; drop table model_waits;
+    $older" >/dev/null
+  # run_repo took the stand-in date away, for the test run: now is NOW again.
+  printf '#!/usr/bin/env bash\n[ "$*" != +%%s ] || { echo %s; exit 0; }\nexec /bin/date "$@"\n' "$NOW" > "$TMP/bin/date"
+  chmod +x "$TMP/bin/date"
+  reading $((NOW - 100)) 10 50 1 50
+  share_in $((NOW - 100)) ABC-1 build build 20 500
+  schema=$(sqlite3 -init /dev/null "$(host_db)" .schema 2>&1)
+  out=$(report 1h)
+  want=$(
+    echo 'Steps:'
+    work_line build '1 card, 10s in all, 10s on average, 10s at the longest; CPU time not read; memory 500 MB at most'
+    echo 'Phases:'
+    work_line build '1 card, 10s in all, 10s on average, 10s at the longest; CPU time not read; memory 500 MB at most'
+    echo 'Test runs:'
+    echo '  none recorded')
+  [ "$(report_from "$out" 'Steps:')" = "$want" ] ||
+    fail "wrong work from a store with no cores or test runs: $(diff <(printf '%s\n' "$want") <(report_from "$out" 'Steps:'))"
+  want=$(echo "$SPLIT_HEAD"; echo "  no step was split, as $NO_SPLIT")
+  [ "$(report_from "$out" "$SPLIT_HEAD")" = "$want" ] ||
+    fail "did not say no step was split in a store with no splits: $(report_from "$out" "$SPLIT_HEAD")"
+  [ "$(sqlite3 -init /dev/null "$(host_db)" .schema 2>&1)" = "$schema" ] ||
+    fail "the report changed the store with no test runs: $(diff <(printf '%s\n' "$schema") <(sqlite3 -init /dev/null "$(host_db)" .schema 2>&1))"
 }
 
-# --- the steps and phases that used the most ------------------------------
+# --- the work, by step, phase and repo --------------------------------------
 
 # A reading at $1 covering the 10 seconds before it, on a Mac of 4 cores,
 # with one agent, whose share is the card $2, the phase $3 and the step $4,
@@ -1748,102 +1774,115 @@ share_at() {
     insert into shares (at, card, phase, step, open, cpu, mem_mb)
       values ($1, nullif('$2', ''), nullif('$3', ''), nullif('$4', ''), 1, $5, $6);" >/dev/null
 }
-# A line of the report's lists: a step or phase, $1, with its CPU time, $2,
-# or the most memory it held at once, in MB, and how long it ran, $3, or a
-# minute.
-cpu_line() { printf '  %-24s CPU time %s, ran %s\n' "$1" "$2" "${3:-1m 00s}"; }
-mem_line() { printf '  %-24s memory %s MB, ran %s\n' "$1" "$2" "${3:-1m 00s}"; }
+# A line of the work summed up: a step, a phase or a repo, $1, and its
+# figures, $2.
+work_line() { printf '  %-18s %s\n' "$1" "$2"; }
 # The report $1's lines from the heading $2 to the blank line that ends its
 # part, or to the end.
 report_from() { printf '%s\n' "$1" | sed -n "/^$2\$/,/^\$/{/^\$/!p;}"; }
-# A line of the report's lists of test runs: a run, $1, as its card, repo
-# and start, with its CPU time, $2, or the most memory it held at once, in
-# MB, and how long it ran, $3.
-run_cpu_line() { printf '  %-32s CPU time %s, ran %s\n' "$1" "$2" "$3"; }
-run_mem_line() { printf '  %-32s memory %s MB, ran %s\n' "$1" "$2" "$3"; }
 # A number of seconds under an hour, as the report words it: 50s, 1m 04s.
 took() { if [ "$1" -lt 60 ]; then echo "${1}s"; else printf '%dm %02ds\n' $(($1 / 60)) $(($1 % 60)); fi; }
 
-# 12 steps, across 6 cards and both phases, each with six readings, a minute
-# of them. Step i used 5i% of the 4 cores, 12i seconds of CPU time over its
-# minute, and held 100 * (13 - i) MB at most in one reading, 50 less in the
-# rest. ABC-6's build phase holds two steps, so it ran for 2 minutes, and its
-# CPU time is theirs together.
-report_ranks_steps_and_phases() {
+# 12 steps, across 6 cards and both phases. Step i has i readings of 10
+# seconds, so it was open for 10i seconds; it used 5i% of the 4 cores, 2i
+# seconds of CPU time a reading, and held 100 * (13 - i) MB in its first
+# reading, 50 less in the rest. ABC-6's build phase holds two steps, build
+# and review, so it was open for 110 + 120 seconds. In the first reading of
+# its review step, a second tab of ABC-6 is in that step too: the reading
+# counts once, and their CPU and memory add up. A reading whose agents were
+# not open, a shell alone in each tab, counts for nothing, ABC-7's pr step
+# included. Each step and phase is summed up, never card by card, in the
+# order the steps go, which is not the order of their size: plan has 5
+# cards of 10 to 90 seconds, CPU time 2 * (1 + 9 + 25 + 49 + 81) seconds;
+# build 6 cards of 20 to 110 seconds, 410 in all; review ABC-6 alone.
+report_sums_up_steps_and_phases_by_kind() {
   report_demo
-  local i j card phase step out want
+  local i j card phase step at out want
   for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
     card=ABC-$(((i + 1) / 2)) phase=write-up step=plan
     [ $((i % 2)) = 1 ] || phase=build step=build
     [ "$i" -lt 11 ] || { card=ABC-6 phase=build step=build; }
     [ "$i" != 12 ] || step=review
-    for j in 0 1 2 3 4 5; do
-      share_at $((NOW - 3600 + 60 * i + 10 * j)) "$card" "$phase" "$step" $((5 * i)) $((100 * (13 - i) - (j > 0 ? 50 : 0)))
+    for j in $(seq 0 $((i - 1))); do
+      share_at $((NOW - 3600 + 120 * i + 10 * j)) "$card" "$phase" "$step" $((5 * i)) $((100 * (13 - i) - (j > 0 ? 50 : 0)))
     done
   done
+  share_in $((NOW - 3600 + 120 * 12)) ABC-6 build review 5 100
+  at=$((NOW - 600))
+  share_at "$at" ABC-7 build pr 90 9000
+  share_in "$at" ABC-1 write-up plan 90 9000
+  host_sql "update shares set open = 0 where at = $at;" >/dev/null
   out=$(report 1h)
   want=$(
-    echo 'Steps that used the most CPU time:'
-    cpu_line 'ABC-6 review step' '2m 24s'; cpu_line 'ABC-6 build step' '2m 12s'; cpu_line 'ABC-5 build step' '2m 00s'
-    cpu_line 'ABC-5 plan step' '1m 48s'; cpu_line 'ABC-4 build step' '1m 36s'; cpu_line 'ABC-4 plan step' '1m 24s'
-    cpu_line 'ABC-3 build step' '1m 12s'; cpu_line 'ABC-3 plan step' '1m 00s'; cpu_line 'ABC-2 build step' 48s; cpu_line 'ABC-2 plan step' 36s
-    echo 'Steps that held the most memory at once:'
-    mem_line 'ABC-1 plan step' 1200; mem_line 'ABC-1 build step' 1100; mem_line 'ABC-2 plan step' 1000; mem_line 'ABC-2 build step' 900
-    mem_line 'ABC-3 plan step' 800; mem_line 'ABC-3 build step' 700; mem_line 'ABC-4 plan step' 600; mem_line 'ABC-4 build step' 500
-    mem_line 'ABC-5 plan step' 400; mem_line 'ABC-5 build step' 300
-    echo 'Phases that used the most CPU time:'
-    cpu_line 'ABC-6 build phase' '4m 36s' '2m 00s'; cpu_line 'ABC-5 build phase' '2m 00s'; cpu_line 'ABC-5 write-up phase' '1m 48s'
-    cpu_line 'ABC-4 build phase' '1m 36s'; cpu_line 'ABC-4 write-up phase' '1m 24s'; cpu_line 'ABC-3 build phase' '1m 12s'
-    cpu_line 'ABC-3 write-up phase' '1m 00s'; cpu_line 'ABC-2 build phase' 48s; cpu_line 'ABC-2 write-up phase' 36s; cpu_line 'ABC-1 build phase' 24s
-    echo 'Phases that held the most memory at once:'
-    mem_line 'ABC-1 write-up phase' 1200; mem_line 'ABC-1 build phase' 1100; mem_line 'ABC-2 write-up phase' 1000; mem_line 'ABC-2 build phase' 900
-    mem_line 'ABC-3 write-up phase' 800; mem_line 'ABC-3 build phase' 700; mem_line 'ABC-4 write-up phase' 600; mem_line 'ABC-4 build phase' 500
-    mem_line 'ABC-5 write-up phase' 400; mem_line 'ABC-5 build phase' 300
-    echo 'Test runs that used the most CPU time:'; echo '  none recorded'
-    echo 'Test runs that held the most memory at once:'; echo '  none recorded')
-  [ "$(report_from "$out" 'Steps that used the most CPU time:')" = "$want" ] ||
-    fail "wrong steps and phases: $(diff <(printf '%s\n' "$want") <(report_from "$out" 'Steps that used the most CPU time:'))"
-  # They come after the days.
-  case $out in *'By day:'*'2026-11-29  recorded 12m 00s'*'Steps that used the most CPU time:'*) ;;
-    *) fail "the steps and phases are not after the days: $out" ;; esac
+    echo 'Steps:'
+    work_line plan '5 cards, 4m 10s in all, 50s on average, 1m 30s at the longest; CPU time 5m 30s; memory 1200 MB at most'
+    work_line build '6 cards, 6m 50s in all, 1m 08s on average, 1m 50s at the longest; CPU time 11m 22s; memory 1100 MB at most'
+    work_line review '1 card, 2m 00s in all, 2m 00s on average, 2m 00s at the longest; CPU time 4m 50s; memory 200 MB at most'
+    echo 'Phases:'
+    work_line write-up '5 cards, 4m 10s in all, 50s on average, 1m 30s at the longest; CPU time 5m 30s; memory 1200 MB at most'
+    work_line build '6 cards, 8m 50s in all, 1m 28s on average, 3m 50s at the longest; CPU time 16m 12s; memory 1100 MB at most'
+    echo 'Test runs:'
+    echo '  none recorded')
+  [ "$(report_from "$out" 'Steps:')" = "$want" ] ||
+    fail "wrong steps and phases: $(diff <(printf '%s\n' "$want") <(report_from "$out" 'Steps:'))"
+  # They come after the host's numbers, a blank line before them.
+  case $out in *'By day:'*'2026-11-29  recorded 13m 10s'*'  thermal state'*$'\n\nSteps:\n'*) ;;
+    *) fail "the steps and phases are not after the host's numbers: $out" ;; esac
   case $out in *'No step, phase or test run'*) fail "said there was no step, phase or test run: $out" ;; esac
+  case $out in *ABC-*) fail "named a card: $(printf '%s\n' "$out" | grep -F ABC-)" ;; esac
 }
 
 # Readings with no share, a share that names no work, and a step and a test
-# run outside the period: no step, phase or test run was recorded in it.
+# run outside the period: no step, phase or test run was recorded in it. In
+# a period that holds them, each kind has its line, and with the test run
+# alone, the steps and the phases say none was recorded.
 report_says_when_no_work_was_recorded() {
   report_demo
   reading $((NOW - 100)) 10 50 1 50
   share_at $((NOW - 90)) '' '' '' 20 500
   share_at $((NOW - 7200)) ABC-1 build build 20 500
   host_test_run ABC-1 api $((NOW - 7100)) 12 4 300
-  local out
+  local out want
   out=$(report 1h)
   has_line "$out" '  recorded   20s of 1h 00m'
   has_line "$out" 'No step, phase or test run was recorded in this period.'
-  case $out in *'Steps that'* | *'Phases that'* | *'Test runs that'*) fail "listed steps, phases or test runs: $out" ;; esac
+  case $out in *'Steps:'* | *'Phases:'* | *'Test runs:'*) fail "listed steps, phases or test runs: $out" ;; esac
   out=$(report 3h)
-  has_line "$out" "$(cpu_line 'ABC-1 build step' 8s 10s)"
-  has_line "$out" "$(run_cpu_line 'ABC-1 api 2026-11-29 10:01' 4s 12s)"
+  want=$(
+    echo 'Steps:'
+    work_line build '1 card, 10s in all, 10s on average, 10s at the longest; CPU time 8s; memory 500 MB at most'
+    echo 'Phases:'
+    work_line build '1 card, 10s in all, 10s on average, 10s at the longest; CPU time 8s; memory 500 MB at most'
+    echo 'Test runs:'
+    work_line api '1 run, 12s in all, 12s on average, 12s at the longest; CPU time 4s; memory 300 MB at most')
+  [ "$(report_from "$out" 'Steps:')" = "$want" ] ||
+    fail "wrong steps, phases and test runs: $(diff <(printf '%s\n' "$want") <(report_from "$out" 'Steps:'))"
   # With test runs alone, the steps and phases say none was recorded.
   host_sql 'delete from shares;' >/dev/null
   out=$(report 3h)
-  has_line "$out" "$(run_cpu_line 'ABC-1 api 2026-11-29 10:01' 4s 12s)"
-  [ "$(report_from "$out" 'Steps that used the most CPU time:' | sed -n 2p)" = '  none recorded' ] ||
-    fail "did not say no step was recorded: $out"
+  want=$(
+    echo 'Steps:'; echo '  none recorded'
+    echo 'Phases:'; echo '  none recorded'
+    echo 'Test runs:'
+    work_line api '1 run, 12s in all, 12s on average, 12s at the longest; CPU time 4s; memory 300 MB at most')
+  [ "$(report_from "$out" 'Steps:')" = "$want" ] ||
+    fail "did not say no step or phase was recorded: $(diff <(printf '%s\n' "$want") <(report_from "$out" 'Steps:'))"
   case $out in *'No step, phase or test run'*) fail "said nothing was recorded: $out" ;; esac
 }
 
 # 12 test runs, of 3 cards and 2 repos, each started a minute after the one
 # before. Run i ran 10i seconds, used 5i seconds of CPU and held
-# 100 * (13 - i) MB at most. The two that started before the period, or
-# after it, are not listed. Each is named by its card, its repo and when it
-# started, with how long it ran. One the recorder cut short has no CPU, and
-# says so.
-report_ranks_test_runs() {
+# 100 * (13 - i) MB at most: api's are the odd ones, web's the even ones.
+# The two that started before the period, or after it, are left out. Of
+# api's, one more was cut short by the recorder, after 100 seconds, with no
+# CPU counted, and one more is still going, with no time and no CPU yet:
+# api's 8 runs have the time of the 7 that ended, 460 seconds, and their
+# CPU time, 5 * (1 + 3 + 5 + 7 + 9 + 11) seconds. Each repo's runs are summed
+# up, never run by run, and the repos come by name, not by size.
+report_sums_up_test_runs_by_repo() {
   report_demo
   reading $((NOW - 100)) 10 50 1 50
-  local i card repo start want out
+  local i card repo want out
   for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
     card=ABC-$(((i + 3) / 4)) repo=api
     [ $((i % 2)) = 1 ] || repo=web
@@ -1852,36 +1891,28 @@ report_ranks_test_runs() {
   host_test_run ABC-9 api $((NOW - 3700)) 10 9999 9999
   host_test_run ABC-9 api $((NOW + 100)) 10 9999 9999
   host_sql "insert into test_runs (card, repo, started, ended, secs, mem_mb, pid, cut)
-    values ('ABC-4', 'api', $((NOW - 1800)), $((NOW - 1700)), 100, 50, 4242, 1);" >/dev/null
+      values ('ABC-4', 'api', $((NOW - 1800)), $((NOW - 1700)), 100, 50, 4242, 1);
+    insert into test_runs (card, repo, started, mem_mb, pid) values ('ABC-4', 'api', $((NOW - 600)), 400, 4343);" >/dev/null
   out=$(report 1h)
   want=$(
-    echo 'Test runs that used the most CPU time:'
-    for i in 12 11 10 9 8 7 6 5 4 3; do
-      card=ABC-$(((i + 3) / 4)) repo=api; [ $((i % 2)) = 1 ] || repo=web
-      start=$(printf '2026-11-29 11:%02d' "$i")
-      run_cpu_line "$card $repo $start" "$(took $((5 * i)))" "$(took $((10 * i)))"
-    done
-    echo 'Test runs that held the most memory at once:'
-    for i in 1 2 3 4 5 6 7 8 9 10; do
-      card=ABC-$(((i + 3) / 4)) repo=api; [ $((i % 2)) = 1 ] || repo=web
-      start=$(printf '2026-11-29 11:%02d' "$i")
-      run_mem_line "$card $repo $start" $((100 * (13 - i))) "$(took $((10 * i)))"
-    done)
-  [ "$(report_from "$out" 'Test runs that used the most CPU time:')" = "$want" ] ||
-    fail "wrong test runs: $(diff <(printf '%s\n' "$want") <(report_from "$out" 'Test runs that used the most CPU time:'))"
-  # They come after the steps and phases.
-  case $out in *'Phases that held the most memory at once:'*'Test runs that used the most CPU time:'*) ;;
-    *) fail "the test runs are not after the phases: $out" ;; esac
-  case $out in *9999*) fail "listed a test run outside the period: $out" ;; esac
-  # 11 runs held more than the cut one's 50 MB, so it is not in the ten, and
-  # it has no CPU to rank: in a period of its own, it is listed, as cut.
-  out=$(report 2026-11-29)
-  case $out in *"ABC-4 api 2026-11-29 11:30"*) fail "ranked the cut run among the first ten: $out" ;; esac
-  host_sql "delete from test_runs where cut = 0;" >/dev/null
+    echo 'Steps:'; echo '  none recorded'
+    echo 'Phases:'; echo '  none recorded'
+    echo 'Test runs:'
+    work_line api '8 runs, 7m 40s in all, 1m 06s on average, 1m 50s at the longest; CPU time 3m 00s; memory 1200 MB at most; 1 cut short, 1 still going'
+    work_line web '6 runs, 7m 00s in all, 1m 10s on average, 2m 00s at the longest; CPU time 3m 30s; memory 1100 MB at most')
+  [ "$(report_from "$out" 'Steps:')" = "$want" ] ||
+    fail "wrong test runs: $(diff <(printf '%s\n' "$want") <(report_from "$out" 'Steps:'))"
+  case $out in *9999*) fail "counted a test run outside the period: $out" ;; esac
+  case $out in *ABC-*) fail "named a card: $(printf '%s\n' "$out" | grep -F ABC-)" ;; esac
+  # With the cut run and the one still going alone, the time is the cut
+  # one's, and no CPU was read. With the one still going alone, no time was
+  # either.
+  host_sql 'delete from test_runs where cut = 0 and ended is not null;' >/dev/null
   out=$(report 1h)
-  has_line "$out" "$(run_mem_line 'ABC-4 api 2026-11-29 11:30' 50 '1m 40s'), cut short"
-  [ "$(report_from "$out" 'Test runs that used the most CPU time:' | sed -n 2p)" = '  none recorded' ] ||
-    fail "ranked the cut run by its CPU: $out"
+  has_line "$out" "$(work_line api '2 runs, 1m 40s in all, 1m 40s on average, 1m 40s at the longest; CPU time not read; memory 400 MB at most; 1 cut short, 1 still going')"
+  host_sql 'delete from test_runs where cut = 1;' >/dev/null
+  out=$(report 1h)
+  has_line "$out" "$(work_line api '1 run, time not read; CPU time not read; memory 400 MB at most; 1 still going')"
 }
 
 # --- where the steps' time went ---------------------------------------------
@@ -1894,7 +1925,7 @@ NO_SPLIT="an agent's time is split only when it starts in Claude Code while reco
 # seconds it was open, $2, and of them on the host, $3, waiting on the
 # model, $4, and the rest, $5.
 split_line() {
-  printf '  %-24s open %s: on the host %s, waiting on the model %s, the rest %s\n' \
+  printf '  %-18s open %s: on the host %s, waiting on the model %s, the rest %s\n' \
     "$1" "$(took "$2")" "$(took "$3")" "$(took "$4")" "$(took "$5")"
 }
 
@@ -1903,37 +1934,40 @@ split_line() {
 # model and 2.25 for the rest. ABC-1's one reading starts 6 seconds before
 # the hour, so 4 of its seconds count, and that part of its split. ABC-13's
 # write-up agent is on no step of its phase, and counts in the agents'
-# totals alone. The 10 steps open longest are listed, longest first, each
-# with its three parts, to the second, which add up to the time it was
-# open. ABC-12's review step has no split, and is counted.
+# totals alone. Each step adds up every card's splits in it, and comes in
+# the order the steps go, not by size: plan's 6 cards were open for 4 + 300
+# seconds, build's 5 for 350. Its three parts, to the second, add up to the
+# time it was open, which is its time in all where the steps are summed up.
+# ABC-12's review step has no split, and is counted.
 report_splits_where_the_steps_time_went() {
   report_demo
-  local i j phase step want out h hm
+  local i j phase step want out
   split_at $((NOW - 3600 + 4)) ABC-1 write-up plan 3.25 4.5
   for i in 2 3 4 5 6 7 8 9 10 11; do
     phase=write-up step=plan
-    [ $((i % 2)) = 1 ] || phase=build step=build
+    [ $((i % 2)) = 0 ] || phase=build step=build
     for j in $(seq 1 "$i"); do split_at $((NOW - 3600 + 300 * (i - 1) + 10 * j)) "ABC-$i" "$phase" "$step" 3.25 4.5; done
   done
   split_at $((NOW - 120)) ABC-13 write-up '' 1 2
   share_at $((NOW - 60)) ABC-12 build review 5 100
   out=$(report 1h)
   # In all, 664 seconds: on the host 213.55, waiting on the model 296.3.
+  # plan: 304 seconds, on the host 1.3 + 97.5, waiting on the model 1.8 + 135.
+  # build: 350 seconds, on the host 113.75, waiting on the model 157.5.
   want=$(
     echo "$SPLIT_HEAD"
     split_line 'all agents' 664 214 296 154
-    for i in 11 10 9 8 7 6 5 4 3 2; do
-      step=plan
-      [ $((i % 2)) = 1 ] || step=build
-      h=$(((325 * i + 50) / 100)) hm=$(((775 * i + 50) / 100))
-      split_line "ABC-$i $step step" $((10 * i)) "$h" $((hm - h)) $((10 * i - hm))
-    done
+    split_line plan 304 99 137 68
+    split_line build 350 114 157 79
     echo "  1 step had no split, as $NO_SPLIT")
   [ "$(report_from "$out" "$SPLIT_HEAD")" = "$want" ] ||
     fail "wrong split of the steps' time: $(diff <(printf '%s\n' "$want") <(report_from "$out" "$SPLIT_HEAD"))"
-  # It comes after the lists.
-  case $out in *'Test runs that held the most memory at once:'*"$SPLIT_HEAD"*) ;;
-    *) fail "the split is not after the lists: $out" ;; esac
+  has_line "$out" "$(work_line plan '6 cards, 5m 04s in all, 51s on average, 1m 40s at the longest; CPU time 1m 01s; memory 100 MB at most')"
+  has_line "$out" "$(work_line build '5 cards, 5m 50s in all, 1m 10s on average, 1m 50s at the longest; CPU time 1m 10s; memory 100 MB at most')"
+  # It comes after the work.
+  case $out in *'Test runs:'*"$SPLIT_HEAD"*) ;;
+    *) fail "the split is not after the work: $out" ;; esac
+  case $out in *ABC-*) fail "named a card: $(printf '%s\n' "$out" | grep -F ABC-)" ;; esac
 }
 
 # Steps with no split, as of agents started in another harness, a split
@@ -1952,13 +1986,13 @@ report_says_when_no_step_was_split() {
     fail "did not say no step was split: $(report_from "$out" "$SPLIT_HEAD")"
   case $out in *'all agents'*) fail "gave the agents' totals: $out" ;; esac
   out=$(report 3h)
-  has_line "$out" "$(split_line 'ABC-1 build step' 10 2 3 5)"
+  has_line "$out" "$(split_line build 10 2 3 5)"
   has_line "$out" "  1 step had no split, as $NO_SPLIT"
   host_sql 'drop table splits;' >/dev/null
   out=$(report 3h)
   [ "$(report_from "$out" "$SPLIT_HEAD")" = "$want" ] ||
     fail "did not say no step was split with a store made before the splits: $(report_from "$out" "$SPLIT_HEAD")"
-  has_line "$out" "$(cpu_line 'ABC-1 build step' 10s 20s)"
+  has_line "$out" "$(work_line build '1 card, 20s in all, 20s on average, 20s at the longest; CPU time 10s; memory 500 MB at most')"
 }
 
 # --- what the report leaves to its reader -----------------------------------
@@ -1974,8 +2008,9 @@ report_says_when_no_step_was_split() {
 # and three took 5, over twice the median, in readings with the CPU at 50%.
 # The report says nothing of any of it: no time at its limit, no agents
 # working at once, no number from which the host was the limit, no slowdown,
-# no stretches, no network line and no verdict. It ends with where the
-# steps' time went.
+# no stretches, no network line and no verdict. Nor does it rank anything or
+# name a card: no step, phase or test run that used the most or held the
+# most, and none of the ten cards. It ends with where the steps' time went.
 report_judges_nothing() {
   report_demo
   local i word out
@@ -1994,7 +2029,8 @@ report_judges_nothing() {
   out=$(report 3h)
   has_line "$out" '  recorded   1h 42m of 3h 00m'
   for word in 'at its limit' 'at their limit' 'Agents working at once' 'the limit from' 'not the limit' \
-      slower faster 'cannot tell yet' 'Longest stretches' 'The network may be the cause' Verdict; do
+      slower faster 'cannot tell yet' 'Longest stretches' 'The network may be the cause' Verdict \
+      'used the most' 'held the most' ABC-; do
     case $out in *"$word"*) fail "the report still says '$word': $(printf '%s\n' "$out" | grep -F -- "$word")" ;; esac
   done
   has_line "$out" "$SPLIT_HEAD"
@@ -2004,9 +2040,10 @@ report_judges_nothing() {
 
 # Nothing describes what the report no longer says: `ocnus help` and the
 # READMEs speak of no time at its limit, no number from which the host was
-# the limit, no slowdown, no stretch, no network as a cause and no verdict.
-# The case's copy of the repo has no READMEs, so they are read where the
-# tests are.
+# the limit, no slowdown, no stretch, no network as a cause and no verdict,
+# and of no step, phase or test run that used the most, held the most or
+# was open longest. The case's copy of the repo has no READMEs, so they are
+# read where the tests are.
 nothing_speaks_of_a_limit_or_a_verdict() {
   local f name found
   "$E" help > "$TMP/help" 2>&1 || fail "ocnus help exited non-zero: $(cat "$TMP/help")"
@@ -2014,7 +2051,7 @@ nothing_speaks_of_a_limit_or_a_verdict() {
     name=${f#"$ROOT"/}
     [ "$f" != "$TMP/help" ] || name='ocnus help'
     [ -s "$f" ] || { fail "there is no $name"; continue; }
-    found=$(grep -n -i -E 'at its limit|at their limit|was the limit|verdict|upgrade|slower|stretch|may be the cause|cannot tell yet' "$f") ||
+    found=$(grep -n -i -E 'at its limit|at their limit|was the limit|verdict|upgrade|slower|stretch|may be the cause|cannot tell yet|used the most|held the most|open longest' "$f") ||
       true
     [ -z "$found" ] || fail "$name still speaks of what the report no longer says: $found"
   done
@@ -2605,7 +2642,7 @@ report_takes_each_kind_of_period report_refuses_a_period_it_cannot_read
 report_shows_time_with_no_readings_as_missing report_with_no_readings_says_so report_when_recording_is_off_says_so
 report_sums_up_the_hosts_numbers report_says_how_long_each_state_lasted report_shows_a_number_not_read_as_not_read
 report_says_what_recording_cost report_reads_an_older_store
-report_ranks_steps_and_phases report_says_when_no_work_was_recorded report_ranks_test_runs
+report_sums_up_steps_and_phases_by_kind report_says_when_no_work_was_recorded report_sums_up_test_runs_by_repo
 report_splits_where_the_steps_time_went report_says_when_no_step_was_split
 report_judges_nothing nothing_speaks_of_a_limit_or_a_verdict
 card_report_gives_each_steps_readings card_report_gives_the_step_under_way_so_far card_report_gives_a_step_whose_question_waits
