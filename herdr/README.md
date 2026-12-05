@@ -996,6 +996,7 @@ ocnus task answer <space> <card> <question> <answer>
   | `words` | Whether it can be answered in your own words: false for a permission prompt |
   | `running` | Whether the card's agent is running, in its tab: false with the tab closed, or its own shell alone in it |
   | `pulls` | For a merge only: the links of its open pull requests, one in conflict among them, as ocnus's watch last saw them (`~/.config/ocnus/merges/<space>/<card>.pulls`), or before its first pass the links in the question's own text |
+  | `used` | For a merge only: what its card's agents have used in all, from `~/.config/ocnus/cost.db`, as `{"tokens", "cost", "partial", "text"}`, where `tokens`, `cost` and `partial` are the card's total as `task log <space> --json` gives it and `text` is that total in words as `task log <space>` gives it, such as `1.2M tokens, ≈$3.10 at API prices` or `60.0M tokens, ≈$24.75 at API prices, not the whole card`, or null when ocnus has no figures for the card, when they add up to no tokens, or when they cannot be read |
   | `tool` | For a permission prompt only: the tool's name |
 
   It reads the store, those files and Herdr, and changes nothing, so a
@@ -1433,7 +1434,13 @@ in the agent's tab. An agent with no question waiting is not in it.
   or days, such as `6m`, `2h` or `3d`, and its kind: Permission, Approve? or
   Asking in the theme's `blocked` colour, and Merge? in its `done` colour.
   Under them come the question's text and, when the agent recorded one with
-  it, its summary. The titles come from `task ls <space> --json`, so a card
+  it, its summary.
+  A merge then says what its card cost, in a line above its buttons in the summary's size and colour: `This card used`, then the card's total as `task log <space>` words it, which `task asks` gives the merge in `used`, such as `1.2M tokens, ≈$3.10 at API prices`.
+  The dollars are labelled by the account each of the card's agents ran on, whatever `ocnus billing` says when the merge shows: `≈$3.10 at API prices` for work on the Claude subscription, `$3.10 spent on the API key` for work on an Anthropic API key, and `≈$3.10 at API prices, $0.40 of it spent on the API key` for a card with some of each.
+  When ocnus has figures for only some of the card's steps, the total ends with `not the whole card`, as in `task log`, such as `60.0M tokens, ≈$24.75 at API prices, not the whole card`.
+  A merge whose card ocnus has no figures for, or whose figures cannot be read, has no such line, so it never shows a 0.
+  The cost is read with the questions, so it keeps up as they do.
+  The titles come from `task ls <space> --json`, so a card
   `task ls` does not list, as when no Linear key is saved, shows its ID
   alone. A read of the titles that fails leaves the ones the space's last
   read gave.
@@ -1508,7 +1515,9 @@ in the agent's tab. An agent with no question waiting is not in it.
 - **It works nothing out itself.** The space comes from `space ls --json`,
   the questions from `task asks <space> --json`, the titles from
   `task ls <space> --json`, and what an answer does from `task answer`, so
-  Needs you and the commands always agree. It runs the `ocnus` on your
+  Needs you and the commands always agree.
+  A merge's cost is the `used` that `task asks` gives it, drawn as it is: its labels, `not the whole card` and whether there is a cost at all are ocnus's to say.
+  It runs the `ocnus` on your
   `PATH`, or the copy it is linked from when Herdr cannot start that, as the
   other panels do.
 

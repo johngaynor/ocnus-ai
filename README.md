@@ -810,7 +810,9 @@ On the `vibe` layout, Needs you does both with a click. It lists what
 and keeps up on its own. A permission prompt, an approval and a merge have
 their options as buttons, such as Yes and No, Approve, or Merge and Ask for
 changes, and a merge an Open button for each pull request, which opens it in
-your browser. An agent's own options are numbered rows. A click runs
+your browser.
+A merge also says what its card cost, in tokens and in dollars, as `task log` gives the card's total, and says nothing of it when ocnus has no figures for the card.
+An agent's own options are numbered rows. A click runs
 `task answer` with that option, then shows `✓ Sent`, or what ocnus said
 when it refused, with the buttons back. The last row, Something else,
 answers nothing: it opens the agent, for you to answer in your own words.
