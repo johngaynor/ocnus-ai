@@ -138,6 +138,18 @@
           "type": "row",
           "children": [
             {
+              "id": "card-list",
+              "type": "block",
+              "content": {
+                "mod": "card-list"
+              },
+              "size": {
+                "px": 540
+              },
+              "min": 280,
+              "max": 900
+            },
+            {
               "id": "main",
               "type": "block",
               "content": {
