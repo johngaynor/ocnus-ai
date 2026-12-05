@@ -9,7 +9,7 @@ machine running from a clone gets whatever `git pull` brings.
 Run the tests with `npm test`, or one area with `npm test -- task` (the areas
 are the files in `test/`: `install`, `space`, `task`, `skills`, `handoff`,
 `linear`, `runner`, `release`, `guard`, `after-merge`, `profile`, `host`,
-`usage`, `memory`, `asks`, `banner`, `test-runs`, `brief`, `events`).
+`usage`, `memory`, `asks`, `banner`, `progress`, `test-runs`, `brief`, `events`).
 A run shows only the cases that fail, each with all it printed, and its last
 line says how many cases passed and how many failed, so one run tells you
 everything: keep its output, in a file if it is long, rather than run it
@@ -20,12 +20,13 @@ the `host` tests the real `git`, `perl` and `shasum` too, the `linear`,
 `skills`, `profile` and `test-runs` tests the real `jq`, the `release` tests
 the real `git` and `jq`, the `guard` and `brief` tests all three, the
 `after-merge` tests the real `git`, the `runner` tests the real `perl` and
-`jq`, and the `banner` tests the real `script`, `stty`, `perl` and `jq`; they
-have to be in `/usr/bin` or `/bin`. The `memory` tests, and the `test-runs`
-cases that run the Test runs section's `fit.js`, use the real `node`, which they
+`jq`, the `banner` tests the real `script`, `stty`, `perl` and `jq`, and the
+`progress` tests those four and the real `ps` and `sqlite3`; they have to be
+in `/usr/bin` or `/bin`. The `memory` tests, and the `test-runs` cases that
+run the Test runs section's `fit.js`, use the real `node`, which they
 find on the `PATH` the run starts with, wherever it is, and they fail,
-saying so, when there is none. The `banner` cases run ocnus in a terminal,
-which `in_terminal` in `test/helpers.sh` makes with `script`.
+saying so, when there is none. The `banner` and `progress` cases run ocnus
+in a terminal, which `in_terminal` in `test/helpers.sh` makes with `script`.
 No test reaches Linear: a
 stand-in `curl` answers from canned files. Cases run side by side, each in a
 process of its own, so a case must not depend on another case or on anything

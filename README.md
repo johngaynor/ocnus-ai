@@ -103,8 +103,10 @@ what to put in a layout of your own. `vibe` is three columns for steering
 every agent without reading code, with no files, diffs or split terminals,
 and the dropdown again, to come back to `default`. Its middle column starts
 with the card list, the cards that are running and every open card of the
-space that is showing. The `layouts/vibe.json` row in
-[herdr/README.md](herdr/README.md#whats-here) says what each column holds.
+space that is showing, and its right column is Needs you, every question
+that waits on you in the space, each answered with a click. The
+`layouts/vibe.json` row in [herdr/README.md](herdr/README.md#whats-here)
+says what each column holds.
 
 In a terminal, `ocnus install` and `ocnus help`, which `ocnus` with no
 command is too, open with a banner: OCNUS in block letters beside Ocnus on
@@ -118,7 +120,29 @@ alone, six lines, in colour unless `NO_COLOR` is set or `TERM` is `dumb`.
 Piped or sent to a file, or in a terminal narrower than 44 columns, both
 print what they print without it, so `ocnus help | less` reads as it
 always has. No other command shows either, nor does the usage an unknown
-command gets.
+command gets, but for the picture below.
+
+In a terminal one row taller, at least 79 columns wide and 25 rows tall,
+whose `TERM` is not `dumb`, with `NO_COLOR` unset, `ocnus install` and
+`ocnus status` show their work under the banner instead. The banner moves
+at the top, a bar under it fills as each part of the work finishes, and under
+the bar one line says what is being done now, such as "Checking the Linear
+key", which asks Linear and takes longest. install's parts are linking, the
+settings file, the dev profiles and `PATH` on a clone, the launchd
+agent, and refreshing Herdr once it has been opened; status's are its
+checks. For install the banner moves for about three seconds, as above, and
+longer only while a part is still running; for status, for as long as it
+checks. Then the banner rests, and below it status prints its report, as it
+does in any other terminal, and install the lines that are left for you to
+see to, such as a link skipped because a file is in the way or a folder
+missing from `PATH`, then its closing "Done" line. The lines that only say
+what install did, such as each link it made, are not printed there. If
+something fails, the picture stops where it is, and below it comes
+everything the command printed, the error with it, as it would have
+printed it without the picture. Ctrl-C stops `ocnus` there too. However it
+ends, the cursor shows again and the prompt comes back below it all. In any
+other terminal, or piped, both print what they always have: install with
+the banner as above, and status its report alone.
 
 Neither `install` nor `update` needs the Herdr app open, or even opened
 before. The mods and layouts go in Herdr's folder, `~/.config/herdr-app`,
@@ -707,7 +731,9 @@ The first three are a card's latest hand-off, while that is `needs-human`,
 and the id is its number in the store. A permission prompt's id starts with
 `p`. `--json` prints the same as one line, for a program:
 `{"space": …, "questions": […]}`, the list empty when none waits. Each
-question has its `id`, `card`, `kind`, `text`, `options` (a list), `at` (when
+question has its `id`, `card`, `kind`, `step` (the step its agent is at:
+its hand-off's, or for a permission prompt the step its card stands on, or
+`null` for a card with no hand-off), `text`, `options` (a list), `at` (when
 it was asked, in UTC), `seconds` (how long ago), `summary` (or `null`),
 `words` (whether it can be answered in your own words) and `running`
 (whether its agent is running, to take an answer). A merge also has `pulls`,
@@ -763,6 +789,18 @@ merged.
 Only you answer. Run from inside the session of an agent ocnus started,
 `task answer` sends nothing and merges nothing, and says so; `task asks`
 lists there as anywhere.
+
+On the `vibe` layout, Needs you does both with a click. It lists what
+`task asks` lists for the space that is showing, the merges after the rest,
+and keeps up on its own. A permission prompt, an approval and a merge have
+their options as buttons, such as Yes and No, Approve, or Merge and Ask for
+changes, and a merge an Open button for each pull request, which opens it in
+your browser. An agent's own options are numbered rows. A click runs
+`task answer` with that option, then shows `✓ Sent`, or what ocnus said
+when it refused, with the buttons back. The last row, Something else,
+answers nothing: it opens the agent, for you to answer in your own words,
+once the opened agent (LAB-239) is there to show it. See
+[herdr/README.md](herdr/README.md#needs-you).
 
 A permission prompt is seen through a Claude Code hook, which `task new` and
 `task build` give every `claude` they start: `ocnus task hold <space>
