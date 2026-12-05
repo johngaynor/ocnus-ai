@@ -158,15 +158,20 @@ took_text() {
 #              status, the most urgent, blocked first, then error, working,
 #              done and idle
 # AGENT_KIND is the kind of a blocked one, and AGENT_MS when the status last
-# changed, in milliseconds, or empty. It sets these rather than printing them,
-# which would take a subshell, and starts no program when no tab is open.
-# `task log` reads it for each card (card_agent), and ocnus's watch on
-# the merges for each card whose pull requests have merged (merges.sh).
+# changed, in milliseconds, or empty. AGENT_TERMINAL is the address of the
+# terminal Herdr shows the agent in: the one it took the status from, or,
+# when none of the tab's terminals reports one, its first live terminal, and
+# empty when no tab is open or none of them is live. So it is the write-up
+# phase's tab's until `task start` records its start, then the task's.
+# It sets these rather than printing them, which would take a subshell, and
+# starts no program when no tab is open. `task log` reads it for each card
+# (card_agent), and ocnus's watch on the merges for each card whose pull
+# requests have merged (merges.sh).
 #   card_seen <card> <the card in lower case> <step>
-AGENT_SEEN=closed AGENT_KIND='' AGENT_MS='' AGENT_TAB=''
+AGENT_SEEN=closed AGENT_KIND='' AGENT_MS='' AGENT_TAB='' AGENT_TERMINAL=''
 card_seen() {
   local card=$1 low=$2 step=$3
-  AGENT_SEEN=closed AGENT_KIND='' AGENT_MS='' AGENT_TAB=''
+  AGENT_SEEN=closed AGENT_KIND='' AGENT_MS='' AGENT_TAB='' AGENT_TERMINAL=''
 
   # The write-up phase's tab until the work starts, then the task's, named
   # after its folder: the card in lower case, alone or before a dash.
@@ -185,12 +190,13 @@ card_seen() {
   [ "${#tabs[@]}" -gt 0 ] || return 0
 
   # The most urgent of the tabs' terminals: what it says, the kind of a
-  # blocked one, when its status changed, and the tab it is in.
-  local seen kind='' ms='' tab=${tabs[0]} i=0 t out wrapped='' failed=0
+  # blocked one, when its status changed, the tab it is in and its address;
+  # or, with none reporting a status, the address of the first live one.
+  local seen kind='' ms='' tab=${tabs[0]} i=0 t out wrapped='' failed=0 term=''
   while [ "$i" -lt "${#tabs[@]}" ]; do
     for t in ${termlists[$i]}; do
       if out=$(hc_cmd get "$t" --json 2>/dev/null) && [ -n "$out" ]; then
-        wrapped="$wrapped{\"tab\":$i,\"hc\":$out}"$'\n'
+        wrapped="$wrapped{\"tab\":$i,\"t\":\"$(json_str "$t")\",\"hc\":$out}"$'\n'
       else
         failed=1
       fi
@@ -199,7 +205,8 @@ card_seen() {
   done
   seen=$(printf '%s' "$wrapped" | jq -rs '
     {blocked: 0, error: 1, working: 2, done: 3, idle: 4} as $rank
-    | [.[] | .tab as $tab | .hc
+    | [.[] | .tab as $tab | .t as $address | .hc
+      | ((.state // "live") == "live") as $live
       | (.status | if type == "object" then .state else null end) as $s
       | if .state == "finished" then {w: "none"}
         elif .status == null then
@@ -207,15 +214,17 @@ card_seen() {
            then {w: "unknown"} else {w: "none"} end)
         elif ($s | type) == "string" and ($rank | has($s))
         then {w: $s, r: $rank[$s], kind: .status.kind, ms: .status_ms, tab: $tab}
-        else {w: "unknown"} end] as $t
+        else {w: "unknown"} end
+      | . + {address: $address, live: $live}] as $t
     | ([$t[] | select(.r != null)] | sort_by(.r) | first)
-      // (if any($t[]; .w == "unknown") then {w: "unknown"} else {w: "none"} end)
-    | [.w, (.kind // "" | tostring), (.ms // "" | tostring), (.tab // "" | tostring)]
+      // ((if any($t[]; .w == "unknown") then {w: "unknown"} else {w: "none"} end)
+        + {address: ([$t[] | select(.live) | .address] | first)})
+    | [.w, (.kind // "" | tostring), (.ms // "" | tostring), (.tab // "" | tostring), (.address // "" | tostring)]
     | join("\u001f")' 2>/dev/null) || seen=unknown
-  IFS=$sep read -r seen kind ms i <<< "$seen"
+  IFS=$sep read -r seen kind ms i term <<< "$seen"
   case $i in '' | *[!0-9]*) ;; *) [ "$i" -ge "${#tabs[@]}" ] || tab=${tabs[$i]} ;; esac
   [ "$seen" != none ] || [ "$failed" = 0 ] || seen=unknown
-  AGENT_SEEN=${seen:-unknown} AGENT_KIND=$kind AGENT_MS=$ms AGENT_TAB=$tab
+  AGENT_SEEN=${seen:-unknown} AGENT_KIND=$kind AGENT_MS=$ms AGENT_TAB=$tab AGENT_TERMINAL=$term
 }
 
 # Work out a card's agent from its latest hand-off, as AGENT_JSON: null when
@@ -238,14 +247,14 @@ card_seen() {
 # AGENT_READY is 1 for a card ready to merge: its pull requests wait on the
 # human, it has no agent state, and ocnus's watch says they are ready
 # (merges_seen). It is 0 for any other card, and AGENT_JSON is null with it.
-# AGENT_SEEN is left as card_seen saw the card's tab, and is closed when it
-# did not look, whatever AGENT_JSON is.
+# AGENT_SEEN and AGENT_TERMINAL are left as card_seen saw the card's tab, and
+# are closed and empty when it did not look, whatever AGENT_JSON is.
 #   card_agent <card> <the card in lower case> <step> <status> <next>
 #              <seconds since the hand-off> <space>
 AGENT_JSON=null AGENT_LABEL='' AGENT_FOR='' AGENT_READY=0
 card_agent() {
   local card=$1 low=$2 step=$3 status=$4 next=$5 since=$6 space=$7
-  AGENT_JSON=null AGENT_LABEL='' AGENT_FOR='' AGENT_READY=0 AGENT_SEEN=closed
+  AGENT_JSON=null AGENT_LABEL='' AGENT_FOR='' AGENT_READY=0 AGENT_SEEN=closed AGENT_TERMINAL=''
   # Its pull requests wait on the human.
   local waits=0
   [ "$step $status" != 'pr needs-human' ] || waits=1
@@ -337,24 +346,26 @@ card_agent() {
 }
 
 # Work out the agent of every card in a view of the log, as AGENTS_SQL: the
-# SQL for the table agents (card, agent, ready, seen) that the log's query
-# joins, with each card whose agent has something to say and its JSON, with
-# ready 0; each card ready to merge, which has no agent state: its agent is
-# null and its ready 1, for the list's counts (counts_sql in handoff.sh); and
-# each other card whose tab is open, with its agent null and its ready 0.
-# seen is what card_seen saw in the card's tab, closed when it is not open,
-# for whether the card is running (cards_sql in handoff.sh). A card with no
-# row has no agent state, and its tab is closed.
+# SQL for the table agents (card, agent, ready, seen, terminal) that the
+# log's query joins, with each card whose agent has something to say and its
+# JSON, with ready 0; each card ready to merge, which has no agent state: its
+# agent is null and its ready 1, for the list's counts (counts_sql in
+# handoff.sh); and each other card whose tab is open, with its agent null and
+# its ready 0. seen is what card_seen saw in the card's tab, closed when it is
+# not open, for whether the card is running (cards_sql in handoff.sh), and
+# terminal the address of the terminal it saw the agent in, or null, for a
+# card's own JSON. A card with no row has no agent state, and its tab is
+# closed.
 # The space's tabs are read here, once. AGENT_NOW is the last agent's label
 # and how long it has been so, as the list shows them, for the `now:` line
 # of the log of one card. Nothing is worked out without jq, which reads hc's
 # answers, as ocnus's watch on the merges needs it to run.
 #   agents_table <view> <space> <the space's folder>
-AGENTS_SQL='agents (card, agent, ready, seen) as (select null, null, null, null where 0)'
+AGENTS_SQL='agents (card, agent, ready, seen, terminal) as (select null, null, null, null, null where 0)'
 AGENT_NOW=''
 agents_table() {
-  local view=$1 name=$2 dir=$3 rows sep=$'\x1f' card low step status next since values='' only=''
-  AGENTS_SQL='agents (card, agent, ready, seen) as (select null, null, null, null where 0)' AGENT_NOW=''
+  local view=$1 name=$2 dir=$3 rows sep=$'\x1f' card low step status next since values='' only='' term
+  AGENTS_SQL='agents (card, agent, ready, seen, terminal) as (select null, null, null, null, null where 0)' AGENT_NOW=''
   [ -n "$view" ] || return 0
   command -v jq >/dev/null 2>&1 || return 0
   agents_read "$name" "$dir"
@@ -367,13 +378,15 @@ agents_table() {
   while IFS=$sep read -r card low step status next since; do
     [ -n "$card" ] || continue
     card_agent "$card" "$low" "$step" "$status" "$next" "$since" "$name" ||
-      AGENT_JSON=null AGENT_READY=0 AGENT_SEEN=closed
+      AGENT_JSON=null AGENT_READY=0 AGENT_SEEN=closed AGENT_TERMINAL=''
+    term=null
+    [ -z "$AGENT_TERMINAL" ] || term=$(sql_str "$AGENT_TERMINAL")
     if [ "$AGENT_JSON" != null ]; then
-      values="$values${values:+, }($(sql_str "$card"), $(sql_str "$AGENT_JSON"), 0, $(sql_str "$AGENT_SEEN"))"
+      values="$values${values:+, }($(sql_str "$card"), $(sql_str "$AGENT_JSON"), 0, $(sql_str "$AGENT_SEEN"), $term)"
       AGENT_NOW="$AGENT_LABEL, for $AGENT_FOR"
     elif [ "$AGENT_READY" = 1 ] || [ "$AGENT_SEEN" != closed ]; then
-      values="$values${values:+, }($(sql_str "$card"), null, $AGENT_READY, $(sql_str "$AGENT_SEEN"))"
+      values="$values${values:+, }($(sql_str "$card"), null, $AGENT_READY, $(sql_str "$AGENT_SEEN"), $term)"
     fi
   done <<< "$rows"
-  [ -z "$values" ] || AGENTS_SQL="agents (card, agent, ready, seen) as (values $values)"
+  [ -z "$values" ] || AGENTS_SQL="agents (card, agent, ready, seen, terminal) as (values $values)"
 }

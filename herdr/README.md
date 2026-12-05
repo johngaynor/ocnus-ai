@@ -16,12 +16,12 @@ layouts (whole-window arrangements of mods).
 | `mods/card-list/` | The card list, at the top of the `vibe` layout's middle column, and in a column of its own beside the terminals on `showcase`: the cards of the space that is showing, in two views. Agents lists the cards running now, the ones that need you first; Linear lists every open card under its parent card, with Start for a card not approved yet. A click on a running card opens its agent on the right. See [The card list](#the-card-list). |
 | `mods/steps/` | The steps of the card whose tab is selected: what each did, how long it took, and how long it waited on you. With no card's tab selected, the space's cards and where each stands. |
 | `mods/step-counts/` | The Step counts section, right above Usage and about as small: the seven steps, each with a dot for every card of the space that is showing that stands on it, coloured by how the card's agent is doing, and how many there are. See [The Step counts section](#the-step-counts-section). |
-| `mods/needs-you/` | Needs you, the right column of `vibe`: the questions that wait on you in the space that is showing, most urgent first, each answered with a click, with nothing typed in the agent's tab. See [Needs you](#needs-you). |
+| `mods/needs-you/` | Needs you, the right column of `vibe`: the questions that wait on you in the space that is showing, most urgent first, each answered with a click, with nothing typed in the agent's tab. It turns into the opened agent while one is open: the card's header, a brief of its agent, its live conversation and its Trace, in `opened.js` and `trace.js`. See [Needs you](#needs-you) and [The opened agent](#the-opened-agent). |
 | `mods/agent-settings/` | The settings button, a cog at the right end of the tab bar, and the popup it opens: the model and effort of each phase profile and dev profile, then the breakdown approval, archiving, the tests setting and billing, each of which a click changes. See [The settings button](#the-settings-button). |
 | `mods/names/` | Draws nothing but a note saying what it does, and that only where a layout asks for it, as `showcase` does. It gives the spaces and tabs the app takes in from herdr-core, for agents started while the app was closed, the names ocnus gave them. See [Writing the card up](#writing-the-card-up). |
 | `layouts/default.json` | Herdr's own layout with ocnus's panels: the Ocnus spaces panel, the `ocnus-spaces` mod, in place of Herdr's own list of spaces; the layout dropdown, the Cards and Steps panels, the Step counts section, the Usage section, the Memory mod and the CPU mod in the sidebar, with the Step counts right above Usage, Usage above Memory and CPU, and Memory right above CPU; and the settings button beside the tabs. Herdr's Agents section, its `agents` mod, is not on it. The tab bar is a row of Herdr's `tabs`, `agent-settings` and `names`, in a block 1px wide, since a mod runs only while a layout places it. |
 | `layouts/showcase.json` | For seeing each mod working before you choose what to put in a layout of your own: it places every mod ocnus ships, each in a block of its own that shows as soon as the layout opens, and each is the mod itself, on this machine's own data, as on `default`. It is `default` with four changes: the card list, which `default` does not have, is a column of its own left of the terminals, 540px wide; Needs you, which `default` does not have either, is a column of its own right of them, 368px wide; the Usage section, the Memory mod and the CPU mod leave the sidebar for a row along the bottom, under the terminals; and `names` sits at the end of that row, where it draws a note saying that it draws nothing, and what it does. `npm test` fails, naming the mod, when a mod in `mods/` is not on it, so a card that adds a mod adds it here too. |
-| `layouts/vibe.json` | Three columns side by side, each the window's full height, for steering every agent without reading code. The left one is the sidebar, 268px wide as `default`'s is: Herdr's brand, the layout dropdown, the Ocnus spaces panel and, at its bottom, the Step counts section, the Usage section, the Memory mod and the CPU mod, stacked in that order with nothing between them. The middle one is the card list, the `card-list` mod, which fills its place there (see [The card list](#the-card-list)), above the place for Brainstorm (LAB-240), and the right one is Needs you, the `needs-you` mod (see [Needs you](#needs-you)), which turns into the opened agent (LAB-239). The place for Brainstorm is still empty: it is a column with nothing in it, which its card swaps for the mod's block, so the layout names no mod that is not installed. It shows no files, diffs or split terminals: it has no Files panel, no Changes panel, no tab bar and no block for a tab's terminals, shown or hidden, so code is only in the pull requests. It has no settings button and no footer either: the settings button is on `default`, and Herdr's Settings still opens by its key. The `names` mod is beside the brand, in a block 1px wide. `layouts/vibe.svg`, beside it, is its picture in Herdr's Settings: `ocnus install` and `ocnus update` link it, and `ocnus status` lists it, as they do a layout. |
+| `layouts/vibe.json` | Three columns side by side, each the window's full height, for steering every agent without reading code. The left one is the sidebar, 268px wide as `default`'s is: Herdr's brand, the layout dropdown, the Ocnus spaces panel and, at its bottom, the Step counts section, the Usage section, the Memory mod and the CPU mod, stacked in that order with nothing between them. The middle one is the card list, the `card-list` mod, which fills its place there (see [The card list](#the-card-list)), above the place for Brainstorm (LAB-240), and the right one is Needs you, the `needs-you` mod (see [Needs you](#needs-you)), which turns into the opened agent while one is open (see [The opened agent](#the-opened-agent)). The place for Brainstorm is still empty: it is a column with nothing in it, which its card swaps for the mod's block, so the layout names no mod that is not installed. It shows no files, diffs or split terminals: it has no Files panel, no Changes panel, no tab bar and no block for a tab's terminals, shown or hidden, so code is only in the pull requests. It has no settings button and no footer either: the settings button is on `default`, and Herdr's Settings still opens by its key. The `names` mod is beside the brand, in a block 1px wide. `layouts/vibe.svg`, beside it, is its picture in Herdr's Settings: `ocnus install` and `ocnus update` link it, and `ocnus status` lists it, as they do a layout. |
 | `spaces/template/` | The starting `SPACE.md` for every new space. |
 
 The skills are in [../skills/](../skills/), outside this folder. They are
@@ -699,10 +699,9 @@ agent with a click, without looking for a tab or opening Linear.
 - **A click on a running card's row opens its agent**, in either view, a
   parent's row too: it sets Herdr's shared value `ocnus.open` to
   `{"space": "<space>", "card": "<card>"}`, which every mod can read. The
-  opened agent (LAB-239) shows that card on the right side of `vibe`, and
-  the row is marked for as long as the value names it. A row of a card that
-  is not running has no click. Before the opened agent is installed, a
-  click marks the row and does nothing more.
+  opened agent shows that card on the right side of `vibe` (see
+  [The opened agent](#the-opened-agent)), and the row is marked for as long
+  as the value names it. A row of a card that is not running has no click.
 - **It updates on its own** while Herdr's window is visible, with no click
   or restart. It looks at Herdr's tabs in the space every 2 seconds, and
   reads `task log` again as soon as a tab opens, closes or is renamed, or
@@ -1225,6 +1224,21 @@ ocnus task answer <space> <card> <question> <answer>
   | `mark` | The word's colour, as the marks of `counts` name them: `stuck` for Stuck, `ready` for a Merge? that is ready to merge, `working` for Working, and `needs-human` for the rest; `null` with no word |
   | `need` | The word's place in the order of need: 0 for Stuck, 1 for Permission, Approve? and Asking, 2 for Merge? and 3 for Working; `null` with no word |
 
+  A card's own view, `task log <space> <card> --json`, gives its `stand`,
+  `word` and `mark` too, from the same reading as the list's, so that the
+  opened agent's header and the card's row in the card list agree, but for
+  the `word` of a card whose merge is recorded, which is `Merged`, with no
+  `mark`. Beside them it gives the card's `terminal`, the address of the
+  terminal Herdr shows its agent in: of the tab its agent is looked for in,
+  the terminal its state was read from, or the first live one when none
+  reports a state, and `null` with no such tab open, or once the card has
+  merged. It gives its `pulls`, the links of the pull requests named in the
+  text of its latest run's pr hand-offs, each once, the first named first:
+  `[]` before the pr step, and with no `jq`. And it gives its `trace`, the
+  Trace of its latest run, for the opened agent (see
+  [The opened agent](#the-opened-agent)), `null` for a card with no
+  hand-off. With no store, `pulls` is `[]` and the rest are `null`.
+
   None of it is stored: it is read from Herdr and those
   files each time, and no row or step's time changes with it. With `jq`
   missing, every card shows as before. With `hc` missing, or with neither
@@ -1416,11 +1430,12 @@ in the agent's tab. An agent with no question waiting is not in it.
   order, each with its number and the option as the agent wrote it, on as
   many lines as it needs. The last row is Something else. A click on it
   answers nothing and runs no command: it sets Herdr's shared value
-  `ocnus.open` to `{space, card}`, which the opened agent (LAB-239) reads to
-  open that agent on its conversation, where you answer in your own words.
-  Until the opened agent is installed, nothing reads it. When the agent's
-  own last option is Something else, in any case, it shows once, as that
-  row.
+  `ocnus.open` to `{space, card}`, which opens that agent on its
+  conversation, where you answer in your own words (see
+  [The opened agent](#the-opened-agent)). When the agent's own last option
+  is Something else, in any case, it shows once, as that row.
+- **Each question has `Brief me & open →`** under it, which opens its
+  agent as Something else does, and answers nothing.
 - **A click on any other button or row answers its question,** with
   `ocnus task answer <space> <card> <question> <option>`. From the click,
   the question shows the choice beside a spinner in place of its buttons or
@@ -1462,6 +1477,142 @@ in the agent's tab. An agent with no question waiting is not in it.
   Needs you and the commands always agree. It runs the `ocnus` on your
   `PATH`, or the copy it is linked from when Herdr cannot start that, as the
   other panels do.
+
+### The opened agent
+
+On `vibe`, opening an agent shows it in the right column in place of Needs
+you: where its card stands, a brief of its agent, its live conversation and
+a Trace of its steps, so that you can catch up on it and answer it without
+finding its tab or reading code. It is a second view of the `needs-you`
+mod, so `vibe.json` holds nothing more for it.
+
+- **Open an agent** with a click on a running card in the card list, with
+  `Brief me & open →` under a question in Needs you, or with Something else
+  on an agent's own list of options. Each sets Herdr's shared value
+  `ocnus.open` to `{space, card}`, and the opened agent shows the card it
+  names while it is a card of the space that is showing. A click on another
+  running card opens that one in its place. While another space shows,
+  Needs you shows that space's questions.
+- **The header** has `← Needs you`, the card's ID and title, its status as
+  its row in the card list shows it, a link to each of its pull requests,
+  named by its repo and number, such as `acme/api#7 ↗`, which opens it in
+  your browser, or `No PR yet` before it has one, and the seven steps by
+  name, in order: define, plan, breakdown, start, build, review and pr. The
+  step the card is at, as `ocnus task log` has it, is bright, with a bar in
+  its status's colour, the steps done are grey, and the steps to come, and
+  any its log has nothing for, are dim. The title is the one the card list
+  has from `task ls`, kept while the card is open.
+- **The brief** is under the header: Task, So far and Now, as `task brief
+  <space> <card> --json` gives them (see [Hand-offs](#hand-offs)), with how
+  long ago it was made. It is asked for when the card is opened, which gives
+  the brief ocnus keeps when the card has no hand-off since it was made, and
+  makes a new one otherwise. Refresh makes a new one. A new brief is a model
+  call on a copy of the agent's session, so an agent at work keeps going,
+  and a question it waits on stays unanswered. While one is being made the
+  brief says `Making a brief…`, and the rest of the opened agent can be
+  used. When none can be made, it says why in a line, as `task brief` says
+  it, and Conversation and Trace work as they do with one.
+- **Conversation** is the tab it opens on. While the agent asks, its
+  question shows first, as its entry in Needs you shows it, with the same
+  buttons or rows, which do what they do there and show what was sent. Under
+  it is the agent's own terminal, live, not a copy of it: a Herdr window with
+  no frame, holding the terminal that `task log` gives as the card's
+  `terminal`, laid over the rest of the column, to the window's right and
+  bottom edges. What the agent prints shows as it does in its tab, and what
+  you type there goes to the agent. When the card's work starts and the
+  build phase's agent takes over from the write-up phase's, the new agent's
+  terminal shows, with no need to open the card again. With no terminal a
+  line takes its place, once the card has merged:
+
+  `Session ended: the card merged and ocnus's watch finished its task.`
+
+  and otherwise:
+
+  `No agent is running for this card.`
+
+  The card stays open when its agent goes.
+- **Trace** shows the card's latest run on one timeline, a row for each of
+  the seven steps, with the times `ocnus task log <space> <card>` gives.
+  Over the rows are the run's total time and how long it waited on you. Each
+  row has a bar for each stretch of the step's time: grey while the agent
+  worked, and amber while it waited on you, each at its place in the run and
+  as long as its time beside the others, and never under 3px wide, so a step
+  of seconds still shows beside a wait of hours. A step the card went
+  through more than once has bars for each time. Each row says how long the
+  step took and how long of it was waiting, with `now` on the step still
+  going on, whose bar reaches now, as does a question still waiting, in
+  amber. A step with flags has `⚑` on its row. A step the card has not
+  reached says `not reached`, and a step it went past with nothing in its
+  log says `not logged`. When the log cannot be read, Trace says why where
+  the rows would be.
+- **A click on a step** shows what it recorded, under the rows: each time
+  the card was in it, then each of its hand-offs, with when it happened, its
+  summary, its flags, and any question it asked, with its options and your
+  answer. Before any click, the latest step shows.
+- **Esc** goes back to Needs you, as `← Needs you` does, but while the
+  keyboard is in the agent's terminal, where Esc goes to the agent as it
+  does in its tab. Right after an agent is opened the column has the
+  keyboard, so Esc goes back until you click in the terminal; a click
+  anywhere else in the column gives the keyboard back to it.
+- **`Next needing you →`** opens the agent of the next question in Needs
+  you, in the order it lists them, going round from the last to the first.
+  With no other agent needing you it is dim, and cannot be pressed.
+- **It keeps up on its own** while Herdr's window is visible. It reads
+  `task log <space> <card> --json` every 6 seconds and at once when Herdr's
+  tabs in the space change, as they do when the agent asks or goes on, so a
+  hand-off, or a change in what the agent is doing, shows in its header and
+  its Trace within 10 seconds. Nothing is read while the window is hidden.
+
+The Trace is `trace` in what `task log <space> <card> --json` prints, worked
+out by ocnus from the hand-offs `task log` reads, so the opened agent draws
+it and holds no rules. It is `null` for a card with no hand-off, and
+otherwise:
+
+| Key | What it is |
+|---|---|
+| `run` | The card's latest run, as each of the card's `steps` has it: its rows since its latest `new` |
+| `seconds`, `took` | The run's time, in seconds and as `task log` words a time: the sum of its stretches |
+| `waited`, `waited_for` | How much of that was waiting on you, the same two ways |
+| `open` | `true` while a stretch is still going on |
+| `steps` | The seven steps in order, each as below |
+
+Each of `steps`:
+
+| Key | What it is |
+|---|---|
+| `step` | Its name. A row of `setup`, start's old name, is start's |
+| `state` | The first of these that holds: `now` for the step the card stands on (`stand`), `done` for a step with a hand-off in the run, `not logged` for a step the card went past with none, and `not reached` for one it has not come to. A merged card stands on no step |
+| `seconds`, `took`, `waited`, `waited_for` | Its time and how much of it was waiting, the sums of its passes' |
+| `flags` | `true` when one of its hand-offs has flags |
+| `passes` | Each time the card was in the step, oldest first, as below |
+
+A pass is one time the card was in a step: its hand-offs of that step in a
+row, as `host report --card` counts a step. The step under way has a pass
+from the hand-off before it, before it hands off itself. `start` has a pass
+with no time, since its row has none, and `new` is no step, so it has none.
+Each of `passes`:
+
+| Key | What it is |
+|---|---|
+| `start`, `end` | When it began, the hand-off before its first, and when it ended, its last, or now for one still going on, in UTC as `task log --json` gives times |
+| `clock` | When it began, as a hand-off's `clock` is |
+| `seconds`, `took`, `waited`, `waited_for` | Its time and how much of it was waiting |
+| `offset` | Where it begins on the timeline: the seconds of the run's stretches before it |
+| `open` | `true` while it is still going on |
+| `stretches` | Its time, as below |
+| `handoffs` | Its hand-offs, oldest first, each as `task log --json` gives it in the card's `steps` |
+
+A stretch is the time of one hand-off, of one kind. Stretches lie end to
+end, each at its `offset`, so a time `task log` does not count, such as the
+time between the approval and `task start`, takes no room. Each of
+`stretches`:
+
+| Key | What it is |
+|---|---|
+| `kind` | `work` for a step's own time, from the hand-off before; `wait` for an answer's, from the question to your answer; and `both` for a time `task log` says includes waiting on you, as when an answer was not recorded |
+| `seconds` | Its time |
+| `offset` | Where it begins: the seconds of the run's stretches before it |
+| `open` | `true` for the one still going on, which runs to now: a `wait` while a question waits on you, and `work` on the step under way |
 
 ### The Step counts section
 

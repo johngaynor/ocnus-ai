@@ -176,6 +176,19 @@ EOF
   chmod +x "$TMP/bin/just"
 }
 
+# A jq filter for a card's JSON, as `task log <space> <card> --json` gives it,
+# that leaves out every time of its Trace, and of the hand-offs in it: while
+# something is going on, its open stretch counts on to now, and so does the
+# wait of a question still waiting. A case that reads the JSON twice
+# compares what is left.
+# shellcheck disable=SC2034
+TRACE_UNTIMED='.trace |= (if . == null then . else
+  del(.seconds, .took, .waited, .waited_for)
+  | .steps |= map(del(.seconds, .took, .waited, .waited_for)
+    | .passes |= map(del(.seconds, .took, .waited, .waited_for, .end)
+      | .stretches |= map(del(.seconds))
+      | .handoffs |= map(del(.took, .short, .seconds, .waiting)))) end)'
+
 # Every call made to the stand-in `hc`, one line each: `stub hc` and the
 # stand-ins below all log them here.
 hc_calls() { cat "$TMP/hc-calls.log" 2>/dev/null; }

@@ -253,7 +253,7 @@ task_brief_changes_nothing_but_the_kept_brief() {
   local rows sessions log transcript status head asked
   rows=$(brief_q 'select * from handoffs order by id')
   sessions=$(brief_q 'select * from sessions order by id')
-  log=$("$E" task log demo ABC-122 --json | jq -cS 'del(.waiting, .agent.for, .agent.seconds) | .steps |= map(del(.took, .short, .seconds, .waiting))')
+  log=$("$E" task log demo ABC-122 --json | jq -cS 'del(.waiting, .agent.for, .agent.seconds) | .steps |= map(del(.took, .short, .seconds, .waiting)) | '"$TRACE_UNTIMED")
   transcript=$(cksum < "$BUILD_FILE")
   status=$(git -C "$WT" status --porcelain)
   head=$(git -C "$WT" rev-parse HEAD)
@@ -275,7 +275,7 @@ task_brief_changes_nothing_but_the_kept_brief() {
   [ -z "$(changes_sent)" ] || fail "Linear was asked to change a card: $(changes_sent)"
   [ "$(brief_q 'select * from handoffs order by id')" = "$rows" ] || fail "the hand-offs changed: $(brief_q 'select * from handoffs')"
   [ "$(brief_q 'select * from sessions order by id')" = "$sessions" ] || fail "a session was recorded: $(brief_q 'select * from sessions')"
-  [ "$("$E" task log demo ABC-122 --json | jq -cS 'del(.waiting, .agent.for, .agent.seconds) | .steps |= map(del(.took, .short, .seconds, .waiting))')" = "$log" ] ||
+  [ "$("$E" task log demo ABC-122 --json | jq -cS 'del(.waiting, .agent.for, .agent.seconds) | .steps |= map(del(.took, .short, .seconds, .waiting)) | '"$TRACE_UNTIMED")" = "$log" ] ||
     fail "task log reads otherwise after the brief"
   [ "$(cksum < "$BUILD_FILE")" = "$transcript" ] || fail "the session's transcript changed"
   [ "$(git -C "$WT" status --porcelain)" = "$status" ] || fail "the worktree changed: $(git -C "$WT" status --porcelain)"

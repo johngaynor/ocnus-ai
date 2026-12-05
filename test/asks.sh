@@ -1256,6 +1256,15 @@ needs_you_rest() {
 # not while the window is hidden. It has a line for each thing that stands in
 # place of the list, and its sample, which `herdr-app check` draws, has a
 # question of each kind and each state of a click.
+#
+# While Herdr's shared value ocnus.open names a card of the space showing, it
+# draws that card's opened agent in place of the list, and each entry has
+# "Brief me & open →", which sets ocnus.open as Something else does. One
+# function, entry(), draws a question in the list and in the opened agent.
+# For the open card it reads `task log <space> <card> --json`, and only
+# there, every 6 seconds and at once when Herdr's tabs change, from the look
+# that stops while the window is hidden. Escape on its root goes back. Its
+# sample has an opened agent too.
 needs_you_mod_asks_ocnus() {
   local dir=$ROOT/herdr/mods/needs-you f sample body runner rest runs want allow refuse always change cards titled
   f=$dir/main.js
@@ -1281,9 +1290,29 @@ needs_you_mod_asks_ocnus() {
   grep -qE '^const TITLES_MS = 60000;' "$f" || fail "main.js does not read the titles every minute"
   # Which questions wait, and what became of an answer, are ocnus's to say.
   for want in ocnus.db readTextFile writeTextFile watchFolder 'asks/' '"needs-human"' '"answered"' '"merged"' \
-    '"task", "log"' '"task", "hold"' 'hc(' '.sort(' '.reverse(' '.toSorted(' '.toReversed('; do
+    '"task", "hold"' 'hc(' '.sort(' '.reverse(' '.toSorted(' '.toReversed('; do
     case $NEEDS_YOU_CODE in *"$want"*) fail "main.js names $want outside its sample: that is ocnus's to say" ;; esac
   done
+  # The log is read for the open card alone, never for the questions.
+  case $(needs_you_rest 'readLog(') in *'"task", "log"'*) fail "main.js reads the log outside readLog()" ;; esac
+  body=$(needs_you_method 'readLog(')
+  for want in '["task", "log", open.space, open.card, "--json"]' 'herdrSees(' 'seen === this.logSeen' \
+    'Date.now() - this.logAt < LOG_DUE_MS' 'if (this.openKey !== key) return;'; do
+    case $body in *"$want"*) ;; *) fail "readLog() does not have: $want" ;; esac
+  done
+  grep -qE '^const LOG_MS = 6000;' "$f" && grep -qE '^const LOG_DUE_MS = LOG_MS - LOOK_MS / 2;' "$f" ||
+    fail "main.js does not read the open card's log every 6 seconds"
+  case $(needs_you_method 'lookOpen(') in *'this.readLog(open, cx);'*) ;; *) fail "lookOpen() does not read the log" ;; esac
+  # The opened agent is drawn while ocnus.open names a card of the space
+  # showing, in place of the list.
+  case $(needs_you_method 'openCard(') in *'const o = shared(OPEN);'*'o.space !== this.space'*) ;;
+    *) fail "openCard() does not read ocnus.open for a card of the space showing" ;; esac
+  case $(needs_you_method 'render(') in *'const open = sample ? null : this.openCard();'*'if (open) return this.root(t, opened(this, this.openedOf(open, '*) ;;
+    *) fail "render() does not draw the opened agent in place of the list" ;; esac
+  grep -qE '^const OPEN = "ocnus.open";' "$f" || fail "main.js does not name ocnus.open"
+  case $(needs_you_method 'root(') in *'.track_focus(this.handle)'*'e.key !== "escape"'*'this.back(cx);'*) ;;
+    *) fail "Escape on the mod's root does not go back" ;; esac
+  case $NEEDS_YOU_CODE in *'this.handle = cx.focus_handle();'*) ;; *) fail "main.js has no focus handle" ;; esac
   # Most urgent first: the entries are drawn from ordered(), which is the
   # questions that are not merges, in ocnus's order, oldest first, then the
   # merges, in the same order.
@@ -1315,7 +1344,7 @@ needs_you_mod_asks_ocnus() {
     case $body in *"$want"*) fail "Open PR does more than open the pull request: $want" ;; esac
   done
   body=$(needs_you_method 'open(')
-  case $body in *'setShared("ocnus.open", { space, card: q.card })'*) ;;
+  case $body in *'setShared(OPEN, { space, card: q.card })'*) ;;
     *) fail "Something else does not set ocnus.open to the card: $body" ;; esac
   for want in 'this.ocnus(' 'exec(' 'this.answer('; do
     case $body in *"$want"*) fail "Something else does more than open the agent: $want" ;; esac
@@ -1347,9 +1376,19 @@ needs_you_mod_asks_ocnus() {
   body=$(needs_you_method 'entry(')
   for want in 'const taken = st?.state === "sending" || st?.state === "sent";' 'st?.state === "failed"' '.child(st.said)' \
     '.when(!taken, (el) => el.child(HAS_BUTTONS.has(q.kind) ? this.buttons(space, q, t) : this.rows(space, q, t)))' \
-    '.when(taken, (el) => el.child(this.status(st, t)))'; do
+    '.when(taken, (el) => el.child(this.status(st, t)))' '.when(!inOpened, (el) => el.child(this.openLink(space, q, t)))'; do
     case $body in *"$want"*) ;; *) fail "entry() does not have: $want" ;; esac
   done
+  # Brief me & open: sets ocnus.open, as Something else does, and nothing else.
+  body=$(needs_you_method 'openLink(')
+  case $body in *'.on_click(() => this.open(space, q))'*'"Brief me & open →"'*) ;;
+    *) fail "an entry has no Brief me & open → that opens the card's agent: $body" ;; esac
+  for want in 'this.ocnus(' 'exec(' 'this.answer('; do
+    case $body in *"$want"*) fail "Brief me & open → does more than open the agent: $want" ;; esac
+  done
+  # One function draws an entry, in the list and in the opened agent.
+  [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -c 'this\.entry(')" = 3 ] ||
+    fail "main.js draws a question other than by entry(): $(printf '%s\n' "$NEEDS_YOU_CODE" | grep 'this\.entry(')"
   case $(needs_you_method 'status(') in *'`✓ Sent: ${st.label}`'*) ;; *) fail "status() does not show ✓ Sent and the choice" ;; esac
   [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -c '✓ Sent')" = 1 ] || fail "main.js shows ✓ Sent outside status()"
 
@@ -1360,7 +1399,7 @@ needs_you_mod_asks_ocnus() {
     fail "look() does not stop first while the window is hidden: $body"
   # A read is due 4 seconds after the last one began, not after it ended.
   for want in 'herdrSees(' 'seen !== this.seen' 'Date.now() - this.readAt >= DUE_MS' 'this.again ||' \
-    'const started = Date.now();' 'this.readAt = started;'; do
+    'const started = Date.now();' 'this.readAt = started;' 'this.lookOpen(cx);'; do
     case $body in *"$want"*) ;; *) fail "look() does not have: $want" ;; esac
   done
   # It runs a command only in ocnus(): ocnus, and readlink to find the copy
@@ -1378,7 +1417,8 @@ needs_you_mod_asks_ocnus() {
   sample=$(awk '/^const SAMPLE = /{ on = 1 } on { print } on && /^};/{ exit }' "$f")
   for want in 'kind: "permission"' 'kind: "approval"' 'kind: "choice"' 'kind: "merge"' \
     'options: ["allow", "refuse"]' 'options: ["allow", "refuse", "allow from now on"]' '"something else"]' \
-    'state: "sending"' 'state: "sent"' 'state: "failed"'; do
+    'state: "sending"' 'state: "sent"' 'state: "failed"' 'opened: [' 'tab: "conversation"' 'tab: "trace"' \
+    'word: "Merged"' 'making: true' 'error: "'; do
     case $sample in *"$want"*) ;; *) fail "main.js's sample does not have: $want" ;; esac
   done
   [ "$(printf '%s\n' "$sample" | grep -o 'kind: "[a-z]*"' | head -n 1)" = 'kind: "merge"' ] ||

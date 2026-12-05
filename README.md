@@ -103,9 +103,10 @@ every agent without reading code, with no files, diffs or split terminals,
 and the dropdown again, to come back to `default`. Its middle column starts
 with the card list, the cards that are running and every open card of the
 space that is showing, and its right column is Needs you, every question
-that waits on you in the space, each answered with a click. The
-`layouts/vibe.json` row in [herdr/README.md](herdr/README.md#whats-here)
-says what each column holds.
+that waits on you in the space, each answered with a click, which turns into
+the opened agent when you open one: its brief, its live conversation and a
+Trace of its steps. The `layouts/vibe.json` row in
+[herdr/README.md](herdr/README.md#whats-here) says what each column holds.
 
 In a terminal, `ocnus install` and `ocnus help`, which `ocnus` with no
 command is too, open with a banner: OCNUS in block letters beside Ocnus on
@@ -794,9 +795,21 @@ changes, and a merge an Open button for each pull request, which opens it in
 your browser. An agent's own options are numbered rows. A click runs
 `task answer` with that option, then shows `✓ Sent`, or what ocnus said
 when it refused, with the buttons back. The last row, Something else,
-answers nothing: it opens the agent, for you to answer in your own words,
-once the opened agent (LAB-239) is there to show it. See
-[herdr/README.md](herdr/README.md#needs-you).
+answers nothing: it opens the agent, for you to answer in your own words.
+See [herdr/README.md](herdr/README.md#needs-you).
+
+Opening an agent, with a click on a running card in the card list, or with
+`Brief me & open →` on its question in Needs you, shows it in the right
+column in place of Needs you. Its header has the card, its status, the
+seven steps and its pull requests. Under it are a brief of the agent, from
+`task brief`, which leaves the agent at work, and two tabs. Conversation is
+the agent's own terminal, live, where what you type goes to the agent, with
+its question's buttons above it while it asks. Trace shows the card's latest
+run on one timeline, a row for each step, grey while the agent worked and
+amber while it waited on you, from what `task log <space> <card> --json`
+gives, and a click on a step shows its summary, its flags and each question
+with your answer. Esc, out of the terminal, goes back to Needs you. See
+[herdr/README.md](herdr/README.md#the-opened-agent).
 
 A permission prompt is seen through a Claude Code hook, which `task new` and
 `task build` give every `claude` they start: `ocnus task hold <space>

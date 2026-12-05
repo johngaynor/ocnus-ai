@@ -306,9 +306,10 @@ task events demo ABC-122 --json'
 
 # Run every read, and print what each printed and how it exited. How long a
 # card has stood where it is, how old the usage reading is, how long ago a
-# question was asked, and the end of the step under way in a card's events,
-# count on from now, so they are left out. In the list of cards the card's
-# total follows the time.
+# question was asked, the end of the step under way in a card's events, and
+# the times of a card's Trace, whose stretch under way runs to now, count on
+# from now, so they are left out. In the list of cards the card's total
+# follows the time.
 all_reads() {
   local r code
   while IFS= read -r r; do
@@ -322,7 +323,9 @@ all_reads() {
       -e 's/(asked [0-9TZ:-]+, )[0-9][0-9dhms ]* ago/\1(time) ago/' \
       -e 's/("at":"[^"]*","seconds":)[0-9]+(,"summary")/\1(time)\2/g' \
       -e 's/"waiting":"waiting on the human for [^"]*"/"waiting":(time)/g' \
-      -e 's/("end":")[^"]*(","open":true)/\1(time)\2/g'
+      -e 's/("end":")[^"]*(","open":true)/\1(time)\2/g' \
+      -e 's/"seconds":[0-9]+,"took":"[^"]*"/"seconds":(time)/g' -e 's/"waited":[0-9]+,"waited_for":"[^"]*"/"waited":(time)/g' \
+      -e 's/("end":")[^"]*(","clock")/\1(time)\2/g' -e 's/("kind":"(work|wait|both)","seconds":)[0-9]+/\1(time)/g'
 }
 
 # They print what the usual copy prints, and leave the machine exactly as it
