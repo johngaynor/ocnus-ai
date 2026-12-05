@@ -177,6 +177,34 @@ runner_runs_every_area_by_default() {
   [ "$out" = "${want}0 passed, $n failed" ] || fail "wrong output when all fail: $out"
 }
 
+# An area is a file in test/, which the runner finds as it starts, so a new
+# area needs no change to run.sh: named, its cases run, and with none named,
+# they run with every other area's. run.sh and helpers.sh are not areas, nor
+# is a file that does not end in .sh.
+runner_finds_a_new_area_by_its_file() {
+  fake_suite
+  local area n=0 name
+  echo 'in_new() { fail ran; }; CASES=in_new' > "$R/test/new.sh"
+  run_suite new
+  [ "$code" = 1 ] || fail "exited $code, not 1, with the new area named: $out"
+  [ "$out" = "FAIL: in_new: ran
+0 passed, 1 failed" ] || fail "did not run the new area's case when it was named: $out"
+  for area in $AREAS; do
+    echo "in_$area() { :; }; CASES=in_$area" > "$R/test/$area.sh"
+    n=$((n + 1))
+  done
+  echo 'in_notes() { :; }; CASES=in_notes' > "$R/test/notes.md"
+  run_suite
+  [ "$code" = 1 ] || fail "exited $code, not 1, with no area named: $out"
+  [ "$out" = "FAIL: in_new: ran
+$n passed, 1 failed" ] || fail "did not run the new area's case with every other area's: $out"
+  for name in helpers notes; do
+    run_suite "$name"
+    [ "$code" = 2 ] || fail "took '$name' for an area (exit $code): $out"
+    case $out in *"no test area called '$name'"*) ;; *) fail "did not say '$name' is no area: $out" ;; esac
+  done
+}
+
 # The slow case is listed first and finishes last. The quick one passes, so
 # it is only counted.
 runner_reports_cases_in_the_order_listed() {
@@ -787,7 +815,8 @@ runner_times_are_in_the_instructions_for_agents() {
   [ -s "$ROOT/test/TIMES.md" ] || fail "test/TIMES.md is not there"
 }
 
-CASES="runner_runs_every_area_by_default runner_reports_cases_in_the_order_listed
+CASES="runner_runs_every_area_by_default runner_finds_a_new_area_by_its_file
+  runner_reports_cases_in_the_order_listed
   runner_counts_failures_and_exits_non_zero runner_hides_what_a_passing_case_prints
   runner_counts_a_fail_in_a_subshell runner_says_where_it_was_stopped
   runner_runs_only_the_areas_named
