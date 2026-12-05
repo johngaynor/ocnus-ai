@@ -1415,6 +1415,153 @@ linear_block() {
   done
 }
 
+# --- making a card: linear new ----------------------------------------------
+#
+# The Brainstorm chat (brainstorm.sh) makes each card the human asks it for
+# with `linear new`, so that a card is made the same way on every run, with
+# the saved key: in the space's team, in its Backlog, where `task ls` lists
+# it, and the card list shows it with Start, like any card nobody has started.
+
+# The question for linear new: the team, by its key, with Linear's own id for
+# it and its statuses.
+NEW_TEAM_QUERY='query($team: String!) {
+  teams(filter: {key: {eq: $team}}) { nodes { id key states(first: 250) { nodes { id name type position } } } }
+}'
+# The change that makes the card. Its answer gives back what Linear made, to
+# be read back.
+NEW_CARD='mutation($input: IssueCreateInput!) {
+  issueCreate(input: $input) { success issue { id identifier title url state { id name } } }
+}'
+# From the answer to NEW_TEAM_QUERY, on stdin, where the card goes, as
+# {"state": "ok", team, status, name}: the team's id, and the id and name of
+# its status of the backlog kind that comes first in the team's order. Or
+# {"state": <why not>}: Linear has no such team, or it has no status of that
+# kind. An answer with a team in it that is not in this form did not come
+# from Linear.
+NEW_PLACE='
+  def text: if type == "string" then . else error("unreadable") end;
+  if (.teams.nodes | type) != "array" then error("no list of teams")
+  elif (.teams.nodes | length) == 0 then {state: "noteam"}
+  else .teams.nodes[0]
+    | (.id | text) as $team
+    | (if (.states.nodes | type) == "array" then .states.nodes else error("unreadable") end
+       | map(select(.type? == "backlog")) | sort_by((.position | numbers) // 1000000) | first) as $status
+    | if $status == null then {state: "nobacklog"}
+      else {state: "ok", team: $team, status: ($status.id | text), name: ($status.name | text)} end
+  end'
+LINEAR_NEW_USAGE='usage: ocnus linear new <space> [--team <team>] [--json] <title>, with the card'"'"'s description on stdin'
+
+# Make a card in a space's Linear team, in its Backlog: the status of the
+# backlog kind that comes first in the team's order. The team is the space's
+# one team, or the one --team names, which has to be one of the space's. The
+# title is the one argument after the space that is not an option, and the
+# description is on stdin. What Linear made is read back: the card, with the
+# title asked for, in that status. It prints the card's ID, title, status and
+# link, or with --json one line for programs:
+#   {"id":"ABC-130","title":"…","status":"Backlog","url":"https://linear.app/…"}
+# It makes nothing, and says why, for a space with no team, one with several
+# when none is named, a team that is not the space's, no title or no
+# description, and a team with no status of the backlog kind, besides what
+# linear_saved_key and linear_ask stop for. When it fails it prints nothing on
+# stdout.
+#   ocnus linear new <space> [--team <team>] [--json] <title>
+linear_new() {
+  local name=${1:-} team='' json=0 title='' titled=0 dir keys key list body vars data place made check
+  local -a teams=()
+  [ "$#" -ge 1 ] || die "$LINEAR_NEW_USAGE"
+  shift
+  while [ "$#" -gt 0 ]; do
+    case $1 in
+      --team)
+        [ "$#" -ge 2 ] || die "$LINEAR_NEW_USAGE"
+        team=$2
+        shift
+        ;;
+      --json) json=1 ;;
+      # A title that starts with a dash comes after --.
+      --)
+        [ "$#" -le 2 ] && [ "$titled" = 0 ] || die "give the title as one argument, in quotes. $LINEAR_NEW_USAGE"
+        title=${2:-} titled=1
+        shift "$#"
+        continue
+        ;;
+      -*) die "unknown option for linear new: $1. $LINEAR_NEW_USAGE" ;;
+      *)
+        [ "$titled" = 0 ] || die "give the title as one argument, in quotes. $LINEAR_NEW_USAGE"
+        title=$1 titled=1
+        ;;
+    esac
+    shift
+  done
+  dir=$(space_dir "$name")
+  # The title is one line: spaces at either end, and any line break in it, go.
+  title=$(printf '%s' "$title" | tr '\r\n\t' '   ')
+  title=${title#"${title%%[![:space:]]*}"}
+  title=${title%"${title##*[![:space:]]}"}
+  [ -n "$title" ] ||
+    die "the card has no title. Give it as one argument, in quotes, like: ocnus linear new $name 'Export orders as CSV' <<'EOF'. Nothing was made."
+  [ ! -t 0 ] ||
+    die "give the card's description on stdin, like: ocnus linear new $name '$title' <<'EOF'. Nothing was made."
+  # jq reads the description, so it is checked for before it is.
+  linear_tools
+  # Blank lines at either end are dropped.
+  body=$(jq -Rs 'sub("\\A\\s+"; "") | sub("\\s+\\z"; "")') || die "could not read the card's description. Nothing was made."
+  [ "$body" != '""' ] ||
+    die "the card has no description. Give one on stdin: what is wanted, and why. Nothing was made."
+  # Read first, so that a bad line in the teams file stops it with its own
+  # message, not one saying there is no team.
+  keys=$(space_teams "$dir") || exit 1
+  while IFS= read -r key; do [ -z "$key" ] || teams+=("$key"); done <<< "$keys"
+  [ "${#teams[@]}" -gt 0 ] ||
+    die "space '$name' has no Linear team, so the card has nowhere to go and was not made. Set it with: ocnus space team $name <team key>, like: ocnus space team $name ABC"
+  list=$(printf '%s, ' "${teams[@]}")
+  list=${list%, }
+  if [ -n "$team" ]; then
+    [[ $team =~ $TEAM_RE ]] ||
+      die "'$team' is not a Linear team key. A team's key is what its cards' IDs start with: ABC for ABC-122. Nothing was made."
+    team=$(printf '%s' "$team" | tr '[:lower:]' '[:upper:]')
+    in_list "$team" "${teams[*]}" ||
+      die "$team is not one of the teams of space '$name' ($list), so the card was not made. Name one of them with --team, or see the space's teams with: ocnus space team $name"
+  elif [ "${#teams[@]}" -gt 1 ]; then
+    die "space '$name' has several Linear teams ($list), so say which one the card goes in, with --team <team>. Nothing was made."
+  else
+    team=${teams[0]}
+  fi
+  key=$(linear_saved_key) || exit 1
+  data=$(linear_ask "$key" "$NEW_TEAM_QUERY" "$(jq -cn --arg team "$team" '{team: $team}')") || exit 1
+  # Judged by what jq prints: some versions exit zero on an empty answer.
+  place=$(printf '%s' "$data" | jq -c "$NEW_PLACE" 2>/dev/null) || place=
+  case $(printf '%s' "$place" | jq -r '.state' 2>/dev/null) in
+    ok) ;;
+    noteam) die "Linear has no team with the key $team that the saved key can see, so the card was not made. See the space's teams with: ocnus space team $name" ;;
+    nobacklog) die "team $team has no Backlog in Linear, no status of the backlog kind, so the card was not made. Turn its Backlog on in Linear, under the team's settings, then run this again." ;;
+    *) die "Linear's answer was not one ocnus can read. Something between this machine and Linear may be answering for it. Nothing was made." ;;
+  esac
+  vars=$(printf '%s' "$place" | jq -c --arg title "$title" --argjson body "$body" \
+    '{input: {teamId: .team, stateId: .status, title: $title, description: $body}}')
+  made=$(linear_ask "$key" "$NEW_CARD" "$vars") || exit 1
+  # What Linear made: a card with the title asked for, in that status.
+  check=$(printf '%s' "$made" | jq -c --arg title "$title" --arg status "$(printf '%s' "$place" | jq -r '.status')" \
+    --arg name "$(printf '%s' "$place" | jq -r '.name')" '
+    .issueCreate.issue as $made
+    | if ($made | type) != "object" or ($made.identifier | type) != "string" or ($made.url | type) != "string"
+      then {state: "unreadable"}
+      elif $made.title != $title then {state: "title", id: $made.identifier}
+      elif $made.state.id? != $status then {state: "status", id: $made.identifier, now: ($made.state.name? // "no status" | tostring)}
+      else {state: "ok", id: $made.identifier, title: $made.title, status: $name, url: $made.url} end' 2>/dev/null) || check=
+  case $(printf '%s' "$check" | jq -r '.state' 2>/dev/null) in
+    ok) ;;
+    title) die "Linear made $(printf '%s' "$check" | jq -r "$PLAIN_DEF"' .id | plain'), but its answer shows it with another title than '$title'. Look at it in Linear." ;;
+    status) die "Linear made $(printf '%s' "$check" | jq -r "$PLAIN_DEF"' .id | plain'), but its answer shows it in $(printf '%s' "$check" | jq -r "$PLAIN_DEF"' .now | plain'), not in $(printf '%s' "$place" | jq -r "$PLAIN_DEF"' .name | plain'). Look at it in Linear." ;;
+    *) die "Linear's answer did not show the card made. Look in team $team's Backlog in Linear before you run this again, or the card may be made twice." ;;
+  esac
+  if [ "$json" = 1 ]; then
+    printf '%s\n' "$check" | jq -c '{id, title, status, url}'
+  else
+    printf '%s' "$check" | jq -r "$PLAIN_DEF"' "Made \(.id | plain) in \(.status | plain): \(.title | plain)", (.url | plain)'
+  fi
+}
+
 # --- the cards that wait to start -------------------------------------------
 #
 # The chain (chain.sh) starts a card once every card that blocks it is done.
@@ -1941,9 +2088,10 @@ cmd_linear() {
     section) shift; linear_section "$@" ;;
     slices) shift; linear_slices "$@" ;;
     block) shift; linear_block "$@" ;;
+    new) shift; linear_new "$@" ;;
     move) shift; linear_move_cmd "$@" ;;
     read) shift; linear_read "$@" ;;
     archive) shift; linear_archive_cmd "$@" ;;
-    *) die "usage: ocnus linear key, or: ocnus linear read <card> [--json], or: ocnus linear type <card> <feat|fix|chore>, or: ocnus linear section <card> <Specification|Plan|Breakdown|Review> [--replace], or: ocnus linear slices <card>, or: ocnus linear block <card> <blocker>..., or: ocnus linear move <card> <approved|started|review|done>, or: ocnus linear archive [on|off|--json] (see: ocnus help)" ;;
+    *) die "usage: ocnus linear key, or: ocnus linear read <card> [--json], or: ocnus linear type <card> <feat|fix|chore>, or: ocnus linear section <card> <Specification|Plan|Breakdown|Review> [--replace], or: ocnus linear slices <card>, or: ocnus linear block <card> <blocker>..., or: ocnus linear new <space> [--team <team>] [--json] <title>, or: ocnus linear move <card> <approved|started|review|done>, or: ocnus linear archive [on|off|--json] (see: ocnus help)" ;;
   esac
 }

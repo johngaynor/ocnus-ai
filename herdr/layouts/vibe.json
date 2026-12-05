@@ -121,7 +121,29 @@
         {
           "id": "brainstorm",
           "type": "column",
-          "children": []
+          "children": [
+            {
+              "id": "brainstorm-head",
+              "type": "block",
+              "size": {
+                "px": 44
+              },
+              "content": {
+                "mod": "brainstorm"
+              }
+            },
+            {
+              "id": "brainstorm-chat",
+              "type": "block",
+              "content": {
+                "agent": "focused"
+              },
+              "size": {
+                "weight": 1
+              },
+              "hidden": true
+            }
+          ]
         }
       ],
       "size": {

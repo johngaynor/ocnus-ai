@@ -87,6 +87,16 @@
           }
         },
         {
+          "id": "brainstorm",
+          "type": "block",
+          "size": {
+            "px": 44
+          },
+          "content": {
+            "mod": "brainstorm"
+          }
+        },
+        {
           "id": "sidebar-footer",
           "type": "block",
           "content": {

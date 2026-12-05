@@ -20,8 +20,10 @@
 # agent's status line: it ages while no agent works, says how old it is, and
 # a window whose reset has passed since is shown as reset, not as a number.
 # An agent on an API key hands over no windows, so it leaves the reading as
-# it was. Claude Code sessions the human starts are not read: their settings
-# are their own.
+# it was. The Brainstorm chat (brainstorm.sh) gets a statusLine too, which
+# runs `ocnus usage record` with no words after it: it saves the windows
+# alone, since the chat has no card. Claude Code sessions the human starts
+# are not read: their settings are their own.
 
 # The last reading: {"read_at": <seconds>, "five_hour": {"used": <0 to 100>,
 # "resets_at": <seconds>} | null, "seven_day": the same | null}.
@@ -33,9 +35,10 @@ USAGE_STALE=600
 # ocnus usage [--json | record [<space> <card> <phase> <account>]]: say
 # how much of the usage limits is used, as a person reads it or, with --json,
 # as one line for programs, or, with record, save the reading in the status
-# line JSON on stdin. Only the agents' statusLine runs record, with the four
+# line JSON on stdin. Only the agents' statusLine runs record with the four
 # words its agent was started with, so that what the session used is recorded
-# as that card's too. record alone saves the limits only.
+# as that card's too. record alone saves the limits only, as the Brainstorm
+# chat's statusLine runs it.
 cmd_usage() {
   case $# in
     0) usage_show plain ;;
@@ -189,16 +192,21 @@ usage_show() {
          else ", on \(.week.cards) \(if .week.cards == 1 then "card" else "cards" end), \(.week.merged) of them merged" end)' <<< "$spend"
 }
 
-# The statusLine claude is given, on either account (profile_args, in
+# The statusLine claude is given, on either account (account_args, in
 # task.sh), as one line of JSON: a command that runs this copy of ocnus,
 # told where ocnus's folder is, as billing_helper is, to save the reading
-# it is handed and record what its session used as its card's. After `usage
-# record` come the agent's space, card and phase and the account it runs on,
-# which billing is on now. Each word is quoted for the shell claude runs it
-# in, and none needs jq. There is no refreshInterval: a timer would save an
-# idle agent's old limits as a new reading.
-#   usage_status_line <space> <card> <phase>
+# it is handed and record what an agent's session used as its card's. After
+# `usage record` come the agent's space, card and phase and the account it
+# runs on, which billing is on now. Given none, as for the Brainstorm chat
+# (brainstorm.sh), which has no card, it has nothing after `usage record`, so
+# it saves the reading alone and records nothing in the cost file. Each word
+# is quoted for the shell claude runs it in, and none needs jq. There is no
+# refreshInterval: a timer would save an idle agent's old limits as a new
+# reading.
+#   usage_status_line [<space> <card> <phase>]
 usage_status_line() {
+  local words=''
+  [ "$#" = 0 ] || words=" $(sh_quote "$1") $(sh_quote "$2") $(sh_quote "$3") $(sh_quote "$SET_BILLING")"
   printf '{"type":"command","command":"%s"}' \
-    "$(json_str "OCNUS_HOME=$(sh_quote "$ENT_HOME") $(sh_quote "$REPO/cli/ocnus") usage record $(sh_quote "$1") $(sh_quote "$2") $(sh_quote "$3") $(sh_quote "$SET_BILLING")")"
+    "$(json_str "OCNUS_HOME=$(sh_quote "$ENT_HOME") $(sh_quote "$REPO/cli/ocnus") usage record$words")"
 }
