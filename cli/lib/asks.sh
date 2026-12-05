@@ -577,11 +577,12 @@ answer_waits() {
 
 # The first terminal of the card's tab whose turn has ended, as hc says: the
 # write-up phase's tab, named after the card, until the work starts, then the
-# task's, as card_seen picks it.
+# task's, as card_seen picks it. A research card's agent is in the write-up
+# phase's tab throughout.
 #   answer_terminal <card> <the card in lower case> <step>
 answer_terminal() {
   local card=$1 low=$2 step=$3 sep=$'\x1f' name terms t writeup=0
-  case $step in new | define | plan | breakdown) writeup=1 ;; esac
+  case $step in new | define | plan | breakdown | research) writeup=1 ;; esac
   while IFS=$sep read -r name terms; do
     [ -n "$name" ] || continue
     if [ "$writeup" = 1 ]; then

@@ -38,6 +38,7 @@ A pull request closed without merging finishes nothing either: the agent asks yo
 When it cannot push or open a pull request, such as when `gh` is not signed in or a repo has no remote, it hands off `failed` with the reason.
 `merged` is where a card ends: it is only ever next, and `task handoff` refuses it in the `step:` line, which names the step a hand-off is for.
 It does the same with `start`, since only `task start` records that step.
+A research card has one step of its own, `research`, which hands on to `merged` once you close the card, and `task log` tells that end as closed (see [Research cards](../research-cards.md)).
 The agent records each hand-off itself, with the block on stdin:
 
 ```sh

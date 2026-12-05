@@ -1,7 +1,8 @@
 # Agent settings
 
-Each of the four profiles, the two phase profiles and the two dev profiles, runs on a model and an effort of its own, kept in `~/.config/ocnus/settings.json` (`OCNUS_HOME` picks another `~/.config/ocnus`).
+Each of the four profiles you can set, `write-up`, `build` and the two dev profiles, runs on a model and an effort of its own, kept in `~/.config/ocnus/settings.json` (`OCNUS_HOME` picks another `~/.config/ocnus`).
 It is not Herdr's `settings.json`, nor Claude Code's.
+The research phase profile, `ocnus-research`, has none of its own: it runs on the `write-up` profile's.
 
 ```sh
 ocnus profile ls [--json]
@@ -10,7 +11,7 @@ ocnus profile set <profile> <model|effort> <value>
 
 | Profile | Kind | What starts on it | How the values reach it |
 |---|---|---|---|
-| `write-up` | phase profile | the agent `task new` starts, for the write-up phase | `--model=` and `--effort=` on its `claude` command |
+| `write-up` | phase profile | the agent `task new` starts, for the write-up phase, or with `ocnus-research` for a research card | `--model=` and `--effort=` on its `claude` command |
 | `build` | phase profile | the agent `task build` starts, for the build phase | the same |
 | `reviewer` | dev profile | the `ocnus-reviewer` subagent, for work on ocnus itself | written into its file in `~/.claude/agents` |
 | `verifier` | dev profile | the `ocnus-verifier` subagent, the same | the same |

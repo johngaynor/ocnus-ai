@@ -53,6 +53,7 @@ layouts (whole-window arrangements of mods).
 - [Hand-offs: what each step used](guide/hand-offs/usage-per-step.md)
 - [Hand-offs: your answers and `task answer`](guide/hand-offs/task-answer.md)
 - [Putting the write-up away](guide/putting-the-write-up-away.md)
+- [Research cards](guide/research-cards.md)
 - [Seeing a space's cards](guide/seeing-a-spaces-cards.md)
 - [Starting the work](guide/starting-the-work/overview.md)
 - [Starting the work: holding a blocked card](guide/starting-the-work/holding-a-blocked-card.md)
