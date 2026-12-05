@@ -96,9 +96,13 @@ which is above Memory and CPU, the Layout dropdown and the settings button.
 Herdr's own Agents section is not on it. Herdr starts on
 its own layout, which has no Layout dropdown, so the first switch is
 `ctrl-shift-l`, pressed until `default` shows. The Layout dropdown lists
-`vibe` too: three columns for steering every agent without reading code,
-with no files, diffs or split terminals, and the dropdown again, to come
-back to `default`. The `layouts/vibe.json` row in
+`showcase` and `vibe` too. `showcase` places every mod ocnus ships, each in
+a block of its own, so that you can see each one working before you choose
+what to put in a layout of your own. `vibe` is three columns for steering
+every agent without reading code, with no files, diffs or split terminals,
+and the dropdown again, to come back to `default`. Its middle column starts
+with the card list, the cards that are running and every open card of the
+space that is showing. The `layouts/vibe.json` row in
 [herdr/README.md](herdr/README.md#whats-here) says what each column holds.
 
 In a terminal, `ocnus install` and `ocnus help`, which `ocnus` with no
@@ -422,9 +426,9 @@ than making a second one.
 
 In Herdr, the `+` at the top of the Ocnus spaces panel does the same
 without a terminal: choose a repo's folder, name the space in the New space
-dialog, and it opens. The panel is the `ocnus-spaces` mod, on both of
-ocnus's layouts, `default` and `vibe`; Herdr's own list of spaces is its
-`spaces` mod.
+dialog, and it opens. The panel is the `ocnus-spaces` mod, on all three of
+ocnus's layouts, `default`, `showcase` and `vibe`; Herdr's own list of
+spaces is its `spaces` mod.
 
 Your spaces live in `~/.config/ocnus/spaces`, outside this repo, so
 they are never published and survive updates.
@@ -654,6 +658,19 @@ not yet started. The section draws what `task log <space> --json` counts,
 and updates on its own. See
 [herdr/README.md](herdr/README.md#the-step-counts-section).
 
+On the `vibe` layout, the card list, at the top of the middle column, shows
+the cards of the space that is showing in two views. Agents lists the cards
+that are running, those whose tab ocnus opened is open with their phase
+still going on, the ones that need you first: Stuck, then Permission,
+Approve? and Asking, then Merge?, then Working. Each row has the card's
+parent, a bar for its seven steps, its status, how long it has been so and
+the tokens its agents have used. Linear lists every open card under its
+parent card, with Start for a card not approved yet, Held and what it waits
+on for one that is held, and the rest as `task log` has them. A click on a
+running card opens its agent on the right. It draws what `task ls` and
+`task log` give, and updates on its own. See
+[herdr/README.md](herdr/README.md#the-card-list).
+
 `task asks` lists every question that waits on you in a space, oldest first,
 so that you, or a board, can see what each agent is asking without opening
 its tab:
@@ -819,6 +836,53 @@ agent was started on it, or only before ocnus recorded sessions, when its
 agent runs in another harness, and when Claude Code no longer keeps the
 session's transcript. The command then says why and exits non-zero, as it
 does when Claude Code could not make the brief. See
+[herdr/README.md](herdr/README.md#hand-offs).
+
+To follow how a card's steps went without reading code or scrolling a
+terminal, list what its agents did:
+
+```sh
+ocnus task events my-space ABC-122
+```
+
+It lists each step the card has been in, as `task log` times it, with what
+its agent did in it, oldest first: a line an event, with its time, its kind
+and one line of text. `--step` lists one step alone, such as
+`--step review`, each time the card was in it, and `--json` gives the same
+as one line for programs. Each kind's line says this much:
+
+- An **edit** names the files the agent edited and how many, from the
+  folder it works in. Edits made one after another, with no other event
+  between them, are one event, which names each file once.
+- A **test run**, a command that runs `ocnus tests run`, says how many cases
+  passed and how many failed. When its output went to a file, or it ran in
+  the background, they are read from the first command after it that read
+  the file and printed them. While it is still going, or when its totals
+  cannot be read, it has no totals, never 0.
+- A **commit** gives its short hash and its subject, as git printed them.
+- A **command**, any other command the agent ran, says what it was for, as
+  the agent described it when it ran it, or the program it ran when it gave
+  no description.
+- A **question** is what the agent asked you in a `needs-human` hand-off.
+- An **answer** is what you said to the agent in its tab. ocnus's first
+  message to it, ocnus's watch waking it, and asking it for a brief are not
+  answers.
+
+The list never gives a file's contents or a diff, whether it would come
+from an edit, from a command's own text or from what a command printed: of
+what a command printed, it gives only a test run's totals and a commit's
+hash and subject. Nor does it list the files an agent read, its calls to
+Linear or Claude Code's permission prompts.
+
+It reads the transcripts Claude Code keeps of the sessions `task new` and
+`task build` record, so while an agent works, its step lists what it has
+done so far, and once the card has merged and its task is finished, the list
+is still given, for as long as Claude Code keeps the transcripts. A step
+says `not recorded` when its agent's session was not recorded, as for a card
+from before ocnus recorded sessions or an agent in another harness, or when
+Claude Code no longer keeps the transcript. It never shows such a step as
+one in which the agent did nothing: a step in which it did nothing that is
+listed says `nothing to list`. See
 [herdr/README.md](herdr/README.md#hand-offs).
 
 `task start` starts the work, once you have approved the card. It takes the
@@ -1278,7 +1342,10 @@ that together they still run one case per processor, or, after
 `ocnus tests queue`, go one at a time, each waiting its turn (see above).
 `OCNUS_TEST_JOBS=<n> npm test` runs n at a time however many other runs
 are going, though it still waits its turn when they go one at a time, and
-`OCNUS_TEST_JOBS=1 npm test` runs the cases one at a time. Once
+`OCNUS_TEST_JOBS=1 npm test` runs the cases one at a time.
+`OCNUS_TEST_TIMES=<file> npm test` also writes a line to the file for each
+case, with its wall, user and sys times, whether it passed, its area and its
+name; [test/TIMES.md](test/TIMES.md) says where a whole run's time goes. Once
 a pull request merges, `scripts/after-merge <name>`, run from the clone,
 removes the Claude Code worktree under `.claude/worktrees/` that the work was
 done in, deletes its branch and updates the clone; see
@@ -1291,9 +1358,9 @@ Its `./cli/ocnus` runs only the commands that read: `help`, `status`,
 with `--json`), `tests` and `tests ls` (each alone or with `--json`),
 `approval` (alone or with `--json`), `billing` (alone or with `--json`),
 `chain` (alone or with `--json`), `usage` (alone or with `--json`),
-`task ls`, `task log`, `task asks`, `host` and `host report`.
-Any other command stops before it does anything, says that it is a
-worktree's copy, and gives the command that runs it for real:
+`task ls`, `task log`, `task asks`, `task events`, `host` and
+`host report`. Any other command stops before it does anything, says that
+it is a worktree's copy, and gives the command that runs it for real:
 `OCNUS_LIVE=1 ./cli/ocnus …`, for that one run. The installed `ocnus` is never stopped, whatever folder
 it is run from, so an agent in the worktree records its hand-offs with it.
 
@@ -1305,7 +1372,7 @@ read afterwards. It is off until you turn it on, and works on macOS only.
 
 ```sh
 ocnus host on                 # turn recording on
-ocnus host report [<period>]  # how often CPU, memory and disk were at their limit, what used the most, and where the steps' time went
+ocnus host report [<period>]  # the host's numbers summed up, what used the most, and where the steps' time went
 ocnus host report --card <space> <card> --json  # what the host recorded while each of a card's steps ran, as JSON for programs
 ocnus host off                # turn it off, and delete every reading
 ocnus host                    # whether recording is on, and what it has
@@ -1372,12 +1439,19 @@ waits on the model are kept for 90 days, in `~/.config/ocnus/host`, and
 recording uses well under 1% of the CPU.
 
 `host report` takes the last 7 days, `<n>d` or `<n>h` back from now, a day
-such as `2026-11-29`, or `2026-11-01..2026-11-29`. For each of CPU, memory
-and disk it says how much of the recorded time it was at its limit: the CPU
-at least 90% busy across all cores, memory pressure at warning or critical,
-or under 10% of the home folder's disk free. Time with no reading, such as
-when no agent was open, is shown as missing, never as idle. It also says how
-much of the CPU recording used, watching the test runs included. Then it lists the
+such as `2026-11-29`, or `2026-11-01..2026-11-29`. It says how much of the
+period was recorded, in all and on each day. Time with no reading, such as
+when no agent was open, is shown as missing, never as idle. Then it sums up
+each number the readings hold of the host, under CPU, memory, disk, network,
+and power and heat, and judges none of them: a total for an amount, such as
+the bytes read from the disk; an average and the most in one reading for a
+level, such as how busy the CPU was, or the least for the disk's free space
+and the Wi-Fi's signal; and how long each state lasted, such as each level
+of memory pressure. An average weighs each reading by its seconds in the
+period. One of the levels is how much of the CPU recording used, its
+average with watching the test runs included. A number that no reading in
+the period holds, as on a Mac without it or in readings from before it was
+recorded, is shown as not read, never as 0. Then it lists the
 10 steps and the 10 phases that used the most CPU time in the period, and
 the 10 of each that held the most memory at once, each one card's own, such
 as LAB-150's build step, with how long it ran. Then come the 10 test runs

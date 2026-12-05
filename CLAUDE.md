@@ -9,13 +9,13 @@ machine running from a clone gets whatever `git pull` brings.
 Run the tests with `npm test`, or one area with `npm test -- task` (the areas
 are the files in `test/`: `install`, `space`, `task`, `skills`, `handoff`,
 `linear`, `runner`, `release`, `guard`, `after-merge`, `profile`, `host`,
-`usage`, `memory`, `asks`, `banner`, `test-runs`, `brief`).
+`usage`, `memory`, `asks`, `banner`, `test-runs`, `brief`, `events`).
 A run shows only the cases that fail, each with all it printed, and its last
 line says how many cases passed and how many failed, so one run tells you
 everything: keep its output, in a file if it is long, rather than run it
 again.
-The `handoff`, `host`, `install`, `task` and `usage` tests use the real
-`sqlite3` and `jq`, the `asks` tests those two and the real `git` and `ps`,
+The `handoff`, `host`, `install`, `task`, `usage` and `events` tests use
+the real `sqlite3` and `jq`, the `asks` tests those two and the real `git` and `ps`,
 the `host` tests the real `git`, `perl` and `shasum` too, the `linear`,
 `skills`, `profile` and `test-runs` tests the real `jq`, the `release` tests
 the real `git` and `jq`, the `guard` and `brief` tests all three, the
@@ -39,6 +39,18 @@ another is going waits its turn, saying so, then has every processor, and a
 run with `OCNUS_TEST_JOBS` set waits too. The setting is `"tests"` in
 `settings.json`, which `test/run.sh` reads with `jq` as it starts.
 
+To see where a run's time goes, ask it for each case's times with
+`OCNUS_TEST_TIMES=<file> npm test`. The run empties the file as it starts,
+or refuses a file it cannot write, with exit 2, before any case runs. Then it
+writes a line for each case as it counts it, in the order listed:
+`<wall> <user> <sys> <passed|failed> <area> <case>`, the times in seconds,
+as bash's `time` gives them for the case alone, from when it has its slot to
+its end, and `-` for a time its worker left none of. It prints what it prints
+without the setting, and no case sees it.
+[test/TIMES.md](test/TIMES.md) says where a whole run's time went, how each
+of its numbers was taken, so that it can be taken again after a change, and
+what would make a run finish sooner.
+
 The `justfile` at the root has the `setup` recipe ocnus asks every repo
 for. It installs nothing today, since the tests need nothing installed in the
 checkout; anything a new worktree comes to need goes there. Its
@@ -52,7 +64,11 @@ pattern the recipe does not print.
 The CLI is `cli/ocnus`, which sets the paths and sources the files in
 `cli/lib/`. A new file in `cli/lib/` must be added to the list in
 `cli/ocnus`; a new test case must be added to `CASES` in its test file; a
-new test area must be added to `AREAS` in `test/run.sh`.
+new test area must be added to `AREAS` in `test/run.sh`. A new mod in
+`herdr/mods/` must be given a block of its own in
+`herdr/layouts/showcase.json`, the layout that places every mod ocnus
+links: `showcase_places_every_mod` in `test/install.sh` fails, naming the
+mod, until it is.
 
 ## Words
 
@@ -80,7 +96,7 @@ being built. Which copy to run for what:
   or with `--json`, `approval` alone or with `--json`, `billing` alone or
   with `--json`, `chain` alone or with `--json`, `usage` alone or with
   `--json`, `task ls`, `task log`, `task asks <space>` alone or with
-  `--json`, `host` and `host report`. Any other
+  `--json`, `task events`, `host` and `host report`. Any other
   command stops before it does anything and says so, and the hand-off store
   is opened read-only.
 - **A test case to try a command that changes the machine.** Each case has a
