@@ -670,8 +670,23 @@ terminal at least 44 columns wide gets the OCNUS letters alone, six lines,
 in colour unless NO_COLOR is set or TERM is dumb. Piped or sent to a file,
 or in a terminal narrower than 44 columns, both print what they print
 without it, with no banner and no letters. No other command shows either,
-nor does the usage an unknown command gets. NO_COLOR and TERM are read from
-the environment alone: the env file sets neither.
+nor does the usage an unknown command gets, but for the picture below.
+NO_COLOR and TERM are read from the environment alone: the env file sets
+neither.
+
+In a terminal one row taller, at least 79 columns wide and 25 rows tall,
+whose TERM is not dumb, with NO_COLOR unset, `install` and `status` show
+their work under the banner instead: the banner moves at the top, a bar
+under it fills as each part of the work finishes, and under the bar one
+line says what is being done now, such as "Checking the Linear key".
+install's banner moves for about three seconds, and longer only while a
+part is still running. Then the banner rests, and below it status prints
+its report, and install the lines that are left for you to see to, such as
+a link skipped or a folder missing from PATH, then its closing line. If
+something fails, the picture stops where it is, and below it comes
+everything the command printed, the error with it. Ctrl-C stops ocnus there
+too. However it ends, the cursor shows again below it all. In any other
+terminal, or piped, both print what they always have.
 
 The copy of ocnus in a git worktree of the ocnus repo, run as
 ./cli/ocnus, is a change being built. It runs only the commands that
@@ -836,7 +851,7 @@ TEMPLATE_MARK='<!-- ocnus:template -->'
 
 # Sourced, so every file shares the settings above and each other's functions.
 LIB=$REPO/cli/lib
-for part in common guard banner links recipes trust settings space linear archive tests approval billing chain usage cost task brainstorm finish close agents github merges handoff asks sessions brief host events commands; do
+for part in common guard banner progress links recipes trust settings space linear archive tests approval billing chain usage cost task brainstorm finish close agents github merges handoff asks sessions brief host events commands; do
   [ -f "$LIB/$part.sh" ] ||
     { printf 'ocnus: %s is missing; reinstall ocnus\n' "$LIB/$part.sh" >&2; exit 1; }
   # shellcheck source=/dev/null
@@ -846,10 +861,12 @@ done
 # A worktree's copy runs only the commands that read, unless asked (guard.sh).
 guard_worktree "$@"
 
-# install and help open with the banner, in a terminal that can show it
-# (banner.sh). The usage an unknown command gets does not.
+# help opens with the banner, in a terminal that can show it (banner.sh),
+# and so does install, from progress_begin, where the picture it shows while
+# it works cannot show (progress.sh). The usage an unknown command gets
+# does not.
 case ${1:-help} in
-  install) shift; banner; cmd_install "$@" ;;
+  install) shift; cmd_install "$@" ;;
   update) shift; cmd_update "$@" ;;
   status) shift; cmd_status "$@" ;;
   space) shift; cmd_space "$@" ;;

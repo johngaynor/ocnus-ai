@@ -276,7 +276,7 @@ settings_init() {
     say "  made     $SETTINGS (every profile on $DEFAULT_MODEL at $DEFAULT_EFFORT effort)"
   else
     rm -f "$tmp"
-    say "  note     could not make $SETTINGS, so every profile runs on $DEFAULT_MODEL at $DEFAULT_EFFORT effort"
+    note "  note     could not make $SETTINGS, so every profile runs on $DEFAULT_MODEL at $DEFAULT_EFFORT effort"
   fi
 }
 
@@ -437,7 +437,7 @@ write_review_profiles() {
   is_clone || return 0
   [ -d "$REVIEW_SOURCES" ] || [ -d "$AGENTS_HOME" ] || return 0
   if ! settings_load; then
-    say "  skipped  the review subagents: $SETTINGS_WHY"
+    note "  skipped  the review subagents: $SETTINGS_WHY"
     return 0
   fi
   for src in "$REVIEW_SOURCES"/*.md; do
@@ -456,10 +456,10 @@ write_review_profiles() {
           say "  wrote    $(label "$dst") ($model, $effort effort)"
         else
           rm -f "$tmp"
-          say "  skipped  $(label "$dst") (it could not be written)"
+          note "  skipped  $(label "$dst") (it could not be written)"
         fi
         ;;
-      skipped) say "  skipped  $(label "$dst") (a file of your own is there; move it aside to use ocnus's)" ;;
+      skipped) note "  skipped  $(label "$dst") (a file of your own is there; move it aside to use ocnus's)" ;;
     esac
   done
   [ -z "$only" ] || return 0
