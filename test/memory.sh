@@ -200,19 +200,22 @@ memory_mod_reads_macos_alone() {
 
 # --- the docs ---------------------------------------------------------------
 
-# herdr/README.md's table has a row for the mod, which says which processes
-# count as claude and that it is for macOS only, and its row for the default
-# layout names the mod. README.md's sentence on Linux names it with the CPU
-# mod. A sentence may wrap onto the next line, so README.md is read as one.
+# herdr/README.md's What's here has a row for the mod, which links to its
+# docs file, and that file says which processes count as claude and that it
+# is for macOS only. The default layout's docs file names the mod. README.md's
+# sentence on Linux names it with the CPU mod. A sentence may wrap onto the
+# next line, so README.md is read as one, and so is each docs file.
 readmes_describe_the_memory_mod() {
-  local row
-  row=$(grep -F '| `mods/memory/` |' "$ROOT/herdr/README.md") || row=
-  [ -n "$row" ] || fail "herdr/README.md's table has no row for mods/memory/"
-  case $row in *'every process whose command is `claude`'*) ;;
-    *) fail "the row for mods/memory/ does not say which processes count as claude: $row" ;; esac
-  case $row in *'macOS only'*) ;; *) fail "the row for mods/memory/ does not say it is for macOS only: $row" ;; esac
-  row=$(grep -F '| `layouts/default.json` |' "$ROOT/herdr/README.md") || row=
-  case $row in *'the Memory mod'*) ;; *) fail "herdr/README.md's row for layouts/default.json does not name the Memory mod: $row" ;; esac
+  local f=$ROOT/herdr/guide/mods/memory.md text
+  grep -qF '| [`mods/memory/`](guide/mods/memory.md) |' "$ROOT/herdr/README.md" ||
+    fail "herdr/README.md's What's here has no row for mods/memory/ that links to its docs file"
+  [ -f "$f" ] || { fail "there is no herdr/guide/mods/memory.md"; return; }
+  text=$(tr '\n' ' ' < "$f")
+  case $text in *'every process whose command is `claude`'*) ;;
+    *) fail "herdr/guide/mods/memory.md does not say which processes count as claude" ;; esac
+  case $text in *'macOS only'*) ;; *) fail "herdr/guide/mods/memory.md does not say it is for macOS only" ;; esac
+  text=$(tr '\n' ' ' < "$ROOT/herdr/guide/layouts/default.md")
+  case $text in *'the Memory mod'*) ;; *) fail "herdr/guide/layouts/default.md does not name the Memory mod" ;; esac
   grep -qE 'On +Linux, .{0,200}the Memory mod' <<< "$(tr '\n' ' ' < "$ROOT/README.md")" ||
     fail "README.md's sentence on Linux does not name the Memory mod"
 }

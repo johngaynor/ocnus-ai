@@ -107,8 +107,8 @@ with the card list, the cards that are running and every open card of the
 space that is showing, and its right column is Needs you, every question
 that waits on you in the space, each answered with a click, which turns into
 the opened agent when you open one: its brief, its live conversation and a
-Trace of its steps. The `layouts/vibe.json` row in
-[herdr/README.md](herdr/README.md#whats-here) says what each column holds.
+Trace of its steps.
+The `vibe` layout's file, [herdr/guide/layouts/vibe.md](herdr/guide/layouts/vibe.md), says what each column holds.
 
 In a terminal, `ocnus install` and `ocnus help`, which `ocnus` with no
 command is too, open with a banner: OCNUS in block letters beside Ocnus on
@@ -232,12 +232,8 @@ file as it was. `task new` and `task build` start `claude` with `--model=` and
 settings; only `CLAUDE_CODE_EFFORT_LEVEL` beats the effort. A profile or value
 the file leaves out is Opus at `xhigh`. A file that is not valid settings
 stops `task new` and `task build` before an agent starts, saying what in it is
-wrong, and `ocnus status` says so too. The file is read with `jq`. In
-Herdr, the settings button, a cog at the right end of the tab bar, shows and
-changes the same values, and below them archiving, the tests setting, the
-breakdown approval, billing and the chain, which follow here, each with a
-click; see
-[herdr/README.md](herdr/README.md#the-settings-button).
+wrong, and `ocnus status` says so too. The file is read with `jq`.
+In Herdr, the settings button, a cog at the right end of the tab bar, shows and changes the same values, and below them archiving, the tests setting, the breakdown approval, billing and the chain, which follow here, each with a click; see [herdr/guide/mods/agent-settings.md](herdr/guide/mods/agent-settings.md#the-settings-button).
 
 The same file says whether a merged card is archived in Linear, as
 `"archive": true` or `false`. It is off until you turn it on: with no
@@ -415,7 +411,8 @@ as fresh as the last turn of an agent on the subscription. Older than ten
 minutes, it says how old it is, and a limit whose reset has passed since
 shows no number. With no reading, or one that cannot be read, the section
 shows one line saying so. Claude Code sessions you start yourself are not
-read. See [herdr/README.md](herdr/README.md#the-usage-section).
+read.
+See [herdr/guide/mods/usage.md](herdr/guide/mods/usage.md#the-usage-section).
 
 With billing on `api`, `ocnus usage` also says what the agents ocnus
 started on an Anthropic API key have spent: today, from midnight, with the
@@ -685,8 +682,8 @@ them passed; and red when `task log` says its agent is stuck or has stopped,
 or that a pull request of the card's is closed, in conflict or unwatched.
 `start` has no dots: it says how many approved cards are held, their work
 not yet started. The section draws what `task log <space> --json` counts,
-and updates on its own. See
-[herdr/README.md](herdr/README.md#the-step-counts-section).
+and updates on its own.
+See [herdr/guide/mods/step-counts.md](herdr/guide/mods/step-counts.md#the-step-counts-section).
 
 On the `vibe` layout, the card list, at the top of the middle column, shows
 the cards of the space that is showing in two views. Agents lists the cards
@@ -698,8 +695,8 @@ the tokens its agents have used. Linear lists every open card under its
 parent card, with Start for a card not approved yet, Held and what it waits
 on for one that is held, and the rest as `task log` has them. A click on a
 running card opens its agent on the right. It draws what `task ls` and
-`task log` give, and updates on its own. See
-[herdr/README.md](herdr/README.md#the-card-list).
+`task log` give, and updates on its own.
+See [herdr/guide/mods/card-list.md](herdr/guide/mods/card-list.md#the-card-list).
 
 `task asks` lists every question that waits on you in a space, oldest first,
 so that you, or a board, can see what each agent is asking without opening
@@ -816,7 +813,7 @@ An agent's own options are numbered rows. A click runs
 `task answer` with that option, then shows `✓ Sent`, or what ocnus said
 when it refused, with the buttons back. The last row, Something else,
 answers nothing: it opens the agent, for you to answer in your own words.
-See [herdr/README.md](herdr/README.md#needs-you).
+See [herdr/guide/mods/needs-you.md](herdr/guide/mods/needs-you.md#needs-you).
 
 Opening an agent, with a click on a running card in the card list, or with
 `Brief me & open →` on its question in Needs you, shows it in the right
@@ -828,8 +825,8 @@ its question's buttons above it while it asks. Trace shows the card's latest
 run on one timeline, a row for each step, grey while the agent worked and
 amber while it waited on you, from what `task log <space> <card> --json`
 gives, and a click on a step shows its summary, its flags and each question
-with your answer. Esc, out of the terminal, goes back to Needs you. See
-[herdr/README.md](herdr/README.md#the-opened-agent).
+with your answer. Esc, out of the terminal, goes back to Needs you.
+See [herdr/guide/mods/needs-you.md](herdr/guide/mods/needs-you.md#the-opened-agent).
 
 A permission prompt is seen through a Claude Code hook, which `task new` and
 `task build` give every `claude` they start: `ocnus task hold <space>

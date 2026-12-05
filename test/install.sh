@@ -352,37 +352,41 @@ install_says_to_pick_default() {
     *) fail "install's last line with Herdr running does not say to pick default, with ctrl-shift-l from Herdr's own layout: $last" ;; esac
 }
 
-# The READMEs describe ocnus's layouts, default, showcase and vibe: nothing
+# The docs describe ocnus's layouts, default, showcase and vibe: nothing
 # says ocnus has one layout, and nothing names the test layout, which is gone.
-# Their set-up steps send the human to default. herdr/README.md's table of
-# what is here has a row for the showcase that says it places every mod, and
-# a row for vibe that names what its columns hold: the Ocnus spaces panel, and
-# the places for the card list, Brainstorm and Needs you. A phrase may wrap
-# onto the next line, so each file is read as one.
+# The READMEs' set-up steps send the human to default. herdr/README.md's What's
+# here has a row for each layout, which links to its docs file: the
+# showcase's says it places every mod, and vibe's names what its columns
+# hold: the Ocnus spaces panel, and the places for the card list, Brainstorm
+# and Needs you. A phrase may wrap onto the next line, so each file is read
+# as one.
 readmes_name_the_layouts() {
-  local f row want
+  local f row want text
   : >"$TMP/wrong-layouts"
-  for f in "$ROOT/README.md" "$ROOT/herdr/README.md"; do
-    tr '\n' ' ' <"$f" |
+  for f in $(docs_files); do
+    tr '\n' ' ' <"$ROOT/$f" |
       grep -o -i -E '.{0,30}(test\.json|`test` +layout|a +layout +\(a +whole-window|the +layout +we +own|its +own +mods +and +layout([^s]|$)).{0,30}' |
-      sed "s#^#${f#"$ROOT"/}: #" >>"$TMP/wrong-layouts"
+      sed "s#^#$f: #" >>"$TMP/wrong-layouts"
   done
   [ ! -s "$TMP/wrong-layouts" ] ||
     fail "these passages name the test layout, or say ocnus has one layout:"$'\n'"$(cat "$TMP/wrong-layouts")"
-  row=$(grep -F '| `layouts/showcase.json` |' "$ROOT/herdr/README.md") || row=
-  [ -n "$row" ] || fail "herdr/README.md's table has no row for layouts/showcase.json"
-  case $row in '' | *'every mod'*) ;; *) fail "herdr/README.md's row for layouts/showcase.json does not say it places every mod: $row" ;; esac
+  grep -qF '| [`layouts/showcase.json`](guide/layouts/showcase.md) |' "$ROOT/herdr/README.md" ||
+    fail "herdr/README.md's What's here has no row for layouts/showcase.json that links to its docs file"
+  text=$(tr '\n' ' ' <"$ROOT/herdr/guide/layouts/showcase.md")
+  case $text in *'every mod'*) ;; *) fail "herdr/guide/layouts/showcase.md does not say it places every mod" ;; esac
   # No pipe: grep -q stops at its match, and under pipefail the cut pipe fails the case.
   grep -qF '`default`' <<<"$(awk '/^## / { on = ($0 == "## Set up a clean machine") } on' "$ROOT/herdr/README.md")" ||
     fail "herdr/README.md's Set up a clean machine does not name the default layout"
   grep -qF '`default`' <<<"$(awk '/^## / { on = ($0 == "## Setting up a machine") } on' "$ROOT/README.md")" ||
     fail "README.md's Setting up a machine does not name the default layout"
   # A row of a table is one line.
-  row=$(awk '/^## / { on = ($0 == "## What'"'"'s here") } on' "$ROOT/herdr/README.md" | grep -F '| `layouts/vibe.json` |')
+  row=$(awk '/^## / { on = ($0 == "## What'"'"'s here") } on' "$ROOT/herdr/README.md" |
+    grep -F '| [`layouts/vibe.json`](guide/layouts/vibe.md) |')
   [ "$(printf '%s' "$row" | grep -c '')" = 1 ] ||
-    { fail "herdr/README.md's What's here does not have one row for layouts/vibe.json: $row"; return; }
+    { fail "herdr/README.md's What's here does not have one row for layouts/vibe.json that links to its docs file: $row"; return; }
+  text=$(tr '\n' ' ' <"$ROOT/herdr/guide/layouts/vibe.md")
   for want in 'Ocnus spaces panel' 'card list' 'Brainstorm' 'Needs you'; do
-    case $row in *"$want"*) ;; *) fail "herdr/README.md's row for layouts/vibe.json does not name $want: $row" ;; esac
+    case $text in *"$want"*) ;; *) fail "herdr/guide/layouts/vibe.md does not name $want" ;; esac
   done
 }
 
