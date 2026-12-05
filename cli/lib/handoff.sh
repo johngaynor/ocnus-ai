@@ -677,9 +677,7 @@ log_cards() {
     found=$(log_read "$name" "$list" "
       select latest.card, coalesce(json_extract(agent, '\$.label'), state),
         coalesce(json_extract(agent, '\$.for'), $(sql_took since)),
-        case when t.recorded then t.short || ' tokens, ' || t.cost_text
-          || case when t.missing > 0 then ', not the whole card' else '' end
-          else 'tokens not recorded' end
+        coalesce(t.total_text, 'tokens not recorded')
       from latest left join agents using (card) join told t on t.part = 2 and t.card = latest.card
       order by at desc, latest.id desc;" -separator "$sep") ||
       die "could not read the hand-offs in $STORE. It may not be ocnus's store."

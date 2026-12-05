@@ -24,7 +24,7 @@ It shows the cards of the space that is showing in two views, so that you can te
 - **A row shows** the card's ID, its title and, under it, which sub-issue of which parent card it is, as `2/4 of LAB-30` and that card's title, or `no parent card`.
   Then a bar of eight boxes, one for each step, define, plan, breakdown, start, refresh, build, review and pr: the box of the step the card stands on, as `task log` has it, is in the colour of its status, the boxes before it are done, and the bar's tooltip names the step.
   A research card stands on `research`, its one step, which has no box, so its eight boxes are all still to come, and its tooltip says `research`.
-  Then its status, and how long it has been so, as `ocnus task log <space>` gives it, over the tokens the card's agents have used so far over all its steps, as `640k tok` or `1.2M tok` (see [Hand-offs](../../README.md#hand-offs)).
+  Then its status, and how long it has been so, as `ocnus task log <space>` gives it, over the tokens the card's agents have used so far over all its steps, as `640k tok` or `1.2M tok` (see [Hand-offs](../hand-offs/task-log.md)).
   A card with no figures shows the time alone, never 0.
 - **A status is the first of these that holds**, in its colour:
 
@@ -33,7 +33,7 @@ It shows the cards of the space that is showing in two views, so that you can te
   | Stuck | Red | `task log` says its agent is stuck or has stopped: it hit an error, stopped without handing off or is not running, or a pull request of the card's is closed, in conflict or unwatched |
   | Permission | Amber | Its agent waits on a permission prompt in its tab |
   | Approve? | Amber | `sdlc-breakdown` asks you to approve the card |
-  | Asking | Amber | It waits on you for anything else: a question its step asked, its agent asking in its tab or waiting for a sign-in, or the question ocnus's watch asks about a card a canceled card holds (see [The chain](../../README.md#the-chain)) |
+  | Asking | Amber | It waits on you for anything else: a question its step asked, its agent asking in its tab or waiting for a sign-in, or the question ocnus's watch asks about a card a canceled card holds (see [The chain](../the-chain.md)) |
   | Merge? | Green or amber | Its pull requests wait on you to merge them: green once the card is ready to merge, as its dot in the Step counts section is, and amber until then |
   | Working | Blue | It is running, and none of those holds: its step is under way |
 
@@ -48,13 +48,13 @@ It shows the cards of the space that is showing in two views, so that you can te
   A running card's row shows what its row in Agents shows, but for the line about its parent.
   Any other row is the first of these that fits:
   - **Not started**, with an empty bar and a Start button, for a card not approved yet: in Backlog, or another status before its team's first not-started one (a status of type `triage` or `backlog`).
-  - **Held**, with its bar on start and each card it waits on, as `waits on LAB-9`, for a card `task ls` says is held (see [Starting the work](../../README.md#starting-the-work)).
+  - **Held**, with its bar on start and each card it waits on, as `waits on LAB-9`, for a card `task ls` says is held (see [Starting the work](../starting-the-work/holding-a-blocked-card.md)).
   - **Its bar and status as `task log` has them**, such as Stuck when its agent has stopped or Merge? when its pull requests wait on you, or, when no status holds, its status in Linear, such as Todo, in grey.
     A card that is not running is never Working.
 - **Start runs `ocnus task new <space> <card>`**, as Start does in the Cards panel: one card starts at a time, the button reads Starting… until the command is done, and if it fails, a notification shows what it said.
   Once the card's tab is open, its row is a running one.
 - **A row with no button is not one to start here**: a card that is approved or further on never has Start, and a parent's row has none.
-  Starting again a card whose agent has stopped is for its tab, or for `task build --continue` (see [Starting the work](../../README.md#starting-the-work)).
+  Starting again a card whose agent has stopped is for its tab, or for `task build --continue` (see [Starting the work](../starting-the-work/the-tab-and-agent.md)).
 - **A click on a running card's row opens its agent**, in either view, a parent's row too: it sets Herdr's shared value `ocnus.open` to `{"space": "<space>", "card": "<card>"}`, which every mod can read.
   The opened agent shows that card on the right side of `vibe` (see [The opened agent](needs-you.md#the-opened-agent)), and the row is marked for as long as the value names it.
   A row of a card that is not running has no click.
@@ -64,5 +64,5 @@ It shows the cards of the space that is showing in two views, so that you can te
 - **One line stands in place of the rows** when the space that is showing is not an ocnus space, when the `ocnus` on the machine is too old to say which cards are running, when `task log` fails, in which case it is what `ocnus` said, with no card running, in Agents, and with no open card, in Linear.
   When the cards cannot be read from Linear, Linear says why in the words of `task ls`, such as no Linear key saved or Linear out of reach, and Agents still lists the running cards, each with its ID, its bar, its status and its time.
 - **It works nothing out itself.**
-  The space comes from `ocnus space ls --json`, the cards, with their parents, places and blockers, from `ocnus task ls <space> --json`, and where each card stands, whether it is running, its status, its colour and its place in the order of need, with its time and its tokens, from `ocnus task log <space> --json` (see [Hand-offs](../../README.md#hand-offs)), joined by card ID.
+  The space comes from `ocnus space ls --json`, the cards, with their parents, places and blockers, from `ocnus task ls <space> --json`, and where each card stands, whether it is running, its status, its colour and its place in the order of need, with its time and its tokens, from `ocnus task log <space> --json` (see [Hand-offs](../hand-offs/stuck-agents.md)), joined by card ID.
   When `ocnus` is not on Herdr's `PATH`, it runs the copy the mod is linked from.

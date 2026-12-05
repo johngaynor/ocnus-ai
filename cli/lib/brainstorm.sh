@@ -8,14 +8,22 @@
 # and has that block show the terminal (herdr/mods/brainstorm). So the chat
 # starts the first time the space is shown, and again once it has ended.
 #
-# The chat is no task and no agent. Its terminal has one label of ocnus's,
-# ocnus.brainstorm=<space>, and none of those an agent's has: ocnus.space,
-# ocnus.card and ocnus.tab, or Herdr's own herdr.space and herdr.tab.
-# Everything that lists or counts agents asks herdr-core for ocnus.space, or
-# reads the space's tabs (agents.sh, host.sh, finish.sh), so none of it sees
-# the chat, and the Herdr app shows it in no tab. It has no card, records no
-# hand-off and no start, and wakes neither the recorder nor ocnus's watch on
-# the merges.
+# The chat runs in a tab of the space, named Brainstorm, since Herdr's agent
+# block shows only a terminal the Herdr app shows. Its terminal has Herdr's
+# own labels, herdr.space and herdr.tab, which make the app show a terminal it
+# did not start as a tab of that space, as an agent started with the app
+# closed is shown (open_agent_tab, in task.sh), and ocnus.tab=Brainstorm,
+# which has the names mod name the tab. The space is the open Herdr space
+# whose folder is the space's, or else the one space_herdr_id picks, and the
+# tab is new.
+#
+# The chat is no task and no agent. Of ocnus's labels it has
+# ocnus.brainstorm=<space> and ocnus.tab, and not ocnus.space or ocnus.card,
+# which an agent's has. Everything that lists or counts agents asks
+# herdr-core for ocnus.space (agents.sh, host.sh, finish.sh), or finds a
+# card's tab among the space's by the card's ID, which Brainstorm never is,
+# so none of it sees the chat. It has no card, records no hand-off and no
+# start, and wakes neither the recorder nor ocnus's watch on the merges.
 #
 # It is the harness alone, in the space's folder, with no profile and no
 # first message: claude on the human's own model, effort, tools and MCP
@@ -26,13 +34,19 @@
 # It runs in the human's login shell, which takes its place (exec), so the
 # terminal ends when the chat does. It has no --keep either, so a restart
 # brings no bare shell back under the chat's label: a live terminal with the
-# label is always the chat. A chat that has ended is gone with its
-# conversation, and the one started in its place is new.
+# label is always the chat. Herdr turns core keep on for a terminal it takes
+# into a tab, so each time the chat is found, keep is turned off again, and a
+# chat that runs in no tab, as one started before the chat had a tab, is
+# moved into one, keeping its conversation (brainstorm_settle). A chat that
+# has ended is gone with its conversation, and the one started in its place
+# is new.
 
 # What the chat is told. {space}, {repos} and {teams} are filled in.
 BRAINSTORM_PROMPT=$REPO/prompts/brainstorm.md
 # The label of the chat's terminal, with the space's name as its value.
 BRAINSTORM_LABEL=ocnus.brainstorm
+# The name of the chat's tab, which its ocnus.tab label gives it.
+BRAINSTORM_TAB=Brainstorm
 # The tools of claude's own that change files, which the chat has not got.
 BRAINSTORM_NO_TOOLS=Edit,Write,NotebookEdit
 BRAINSTORM_USAGE='usage: ocnus brainstorm <space> [--json]'
@@ -62,6 +76,51 @@ brainstorm_find() {
   out=$(hc_cmd ls --json --label "$BRAINSTORM_LABEL=$1" 2>/dev/null) || return 1
   printf '%s' "$out" |
     jq -r 'first(.terminals[]? | select((.state // "live") == "live") | .address | strings) // empty' 2>/dev/null
+}
+
+# Print the id of the Herdr space the chat's tab goes in, for its herdr.space
+# label. While the app is open, it is the open space on this computer whose
+# folder is the space's, as agents_read finds the space's tabs. Otherwise, or
+# with no such space open, it is the one an agent started with the app closed
+# goes in (space_herdr_id, in task.sh): where the space's terminals are, or a
+# new one.
+#   brainstorm_herdr_space <space> <its folder>
+brainstorm_herdr_space() {
+  local name=$1 dir=$2 id=''
+  if herdr_running; then
+    id=$(herdr_app ls 2>/dev/null | jq -r --arg dir "$dir" '
+      first(.spaces[]? | select(.folder == $dir and (.machine // null) == null) | .id | strings) // empty' 2>/dev/null) ||
+      id=''
+  fi
+  if [ -n "$id" ]; then
+    printf '%s\n' "$id"
+    return 0
+  fi
+  space_herdr_id "$name" "$dir"
+}
+
+# Put a chat that was found in a tab of the space, and keep it from coming
+# back as a bare shell after a restart. A chat with no herdr.space label, as
+# one started before the chat had a tab, gets the labels of a new Brainstorm
+# tab, which the app then shows it in, with its conversation. A chat whose
+# keep is on, as Herdr turns it on when it takes the terminal into a tab, has
+# it turned off. When hc cannot say what the chat's labels are, or will not
+# change them, nothing else is changed, and the chat is still the chat.
+#   brainstorm_settle <space> <its folder> <terminal>
+brainstorm_settle() {
+  local name=$1 dir=$2 chat=$3 got space tab
+  got=$(hc_cmd get "$chat" --json 2>/dev/null) || return 0
+  # Two words: whether it has a herdr.space label, and whether keep is on.
+  got=$(printf '%s' "$got" |
+    jq -r '"\((.labels | objects | .["herdr.space"] | strings | length > 0) // false) \(.keep == true)"' 2>/dev/null) ||
+    return 0
+  case $got in 'true '* | 'false '*) ;; *) return 0 ;; esac
+  if [ "${got% *}" = false ]; then
+    space=$(brainstorm_herdr_space "$name" "$dir" 2>/dev/null) && tab=$(new_herdr_id tb 2>/dev/null) &&
+      hc_cmd label "$chat" "herdr.space=$space" "herdr.tab=$tab" "ocnus.tab=$BRAINSTORM_TAB" >/dev/null 2>&1 ||
+      return 0
+  fi
+  [ "${got#* }" != true ] || hc_cmd keep "$chat" --off >/dev/null 2>&1 || true
 }
 
 # What the chat is told: prompts/brainstorm.md, with the space's name, its
@@ -124,9 +183,9 @@ brainstorm_say() {
   if [ "$json" = 1 ]; then
     printf '{"space":"%s","terminal":"%s","started":%s}\n' "$(json_str "$name")" "$(json_str "$chat")" "$started"
   elif [ "$started" = true ]; then
-    say "Started the Brainstorm chat of '$name' in herdr-core, in terminal $chat. The vibe layout shows it; to see it here: hc attach $chat"
+    say "Started the Brainstorm chat of '$name' in the space's $BRAINSTORM_TAB tab, in terminal $chat. The vibe layout shows it; to see it here: hc attach $chat"
   else
-    say "The Brainstorm chat of '$name' is running in herdr-core, in terminal $chat. The vibe layout shows it; to see it here: hc attach $chat"
+    say "The Brainstorm chat of '$name' is running in the space's $BRAINSTORM_TAB tab, in terminal $chat. The vibe layout shows it; to see it here: hc attach $chat"
   fi
 }
 
@@ -137,7 +196,7 @@ brainstorm_say() {
 # says why in one line, on stderr, and exits non-zero.
 #   ocnus brainstorm <space> [--json]
 cmd_brainstorm() {
-  local name=${1:-} json=0 dir chat out why shell
+  local name=${1:-} json=0 dir chat out why shell space tab
   local -a run=()
   [ "$#" -ge 1 ] && [ "$#" -le 2 ] || die "$BRAINSTORM_USAGE"
   case ${2:-} in
@@ -154,6 +213,7 @@ cmd_brainstorm() {
   chat=$(brainstorm_find "$name") ||
     die "could not ask herdr-core for the Brainstorm chat of '$name'. Check it with: hc server status, then run this again."
   if [ -n "$chat" ]; then
+    brainstorm_settle "$name" "$dir" "$chat"
     brainstorm_say "$name" "$chat" false "$json"
     return
   fi
@@ -171,8 +231,13 @@ cmd_brainstorm() {
     sync_links "$dir"
     trust_space "$name"
   fi
+  # A tab of the space, new, named Brainstorm. Each of these says why on its
+  # own when it fails.
+  space=$(brainstorm_herdr_space "$name" "$dir") || exit 1
+  tab=$(new_herdr_id tb) || exit 1
   shell=${SHELL:-/bin/sh}
-  run=(run --bg --json --no-parent --name "$(brainstorm_name "$name")" --cwd "$dir" --label "$BRAINSTORM_LABEL=$name")
+  run=(run --bg --json --no-parent --name "$(brainstorm_name "$name")" --cwd "$dir" --label "$BRAINSTORM_LABEL=$name"
+    --label "herdr.space=$space" --label "herdr.tab=$tab" --label "ocnus.tab=$BRAINSTORM_TAB")
   # shellcheck disable=SC2016
   if ! out=$(hc_cmd "${run[@]}" -- "$shell" -lic 'exec "$@"' "$shell" ${AGENT_ENV[@]+"${AGENT_ENV[@]}"} \
       "$HARNESS" ${BRAINSTORM_ARGS[@]+"${BRAINSTORM_ARGS[@]}"} 2>&1); then
@@ -180,6 +245,7 @@ cmd_brainstorm() {
     # since it was looked for has it: it is looked for again.
     chat=$(brainstorm_find "$name") || chat=''
     if [ -n "$chat" ]; then
+      brainstorm_settle "$name" "$dir" "$chat"
       brainstorm_say "$name" "$chat" false "$json"
       return
     fi

@@ -62,13 +62,10 @@ agent alone (see [Tasks](#tasks)).
   harness each agent runs in, unless `OCNUS_HARNESS` names another.
 - Node, with npm, to install ocnus and to update it; see
   [Setting up a machine](#setting-up-a-machine).
-- A Linear API key with Write permission, saved with `ocnus linear key`;
-  see [herdr/README.md](herdr/README.md#seeing-a-spaces-cards).
+- A Linear API key with Write permission, saved with `ocnus linear key`; see [herdr/guide/seeing-a-spaces-cards.md](herdr/guide/seeing-a-spaces-cards.md).
 - `git`, `jq`, `curl`, `sqlite3`, which macOS ships, and `gh`, signed in with
-  `gh auth login`. `curl` and `jq` reach Linear, `jq` also reads the settings
-  file, `sqlite3` records the hand-offs (see
-  [herdr/README.md](herdr/README.md#hand-offs)), and `gh` opens and watches
-  the pull requests (see [Tasks](#tasks)).
+  `gh auth login`.
+  `curl` and `jq` reach Linear, `jq` also reads the settings file, `sqlite3` records the hand-offs (see [herdr/guide/hand-offs/store-and-panels.md](herdr/guide/hand-offs/store-and-panels.md)), and `gh` opens and watches the pull requests (see [Tasks](#tasks)).
 
 **What is still off.** `task start` runs no repo's `setup` recipe unless
 `OCNUS_SETUP=1` is set, while the local environment each task gets is
@@ -509,7 +506,7 @@ skills fall back to the agent's own Linear tools.
 checks the same before it saves a key: it saves one that cannot change cards,
 then says so. Either way, the fix is a key with Write permission, saved with
 `ocnus linear key`.
-See [herdr/README.md](herdr/README.md#seeing-a-spaces-cards) for the details.
+See [herdr/guide/seeing-a-spaces-cards.md](herdr/guide/seeing-a-spaces-cards.md) for the details.
 
 `task new` writes the card up. It opens a tab in the space, in Herdr, and
 starts an agent there for the write-up phase, with the `ocnus-write-up`
@@ -529,7 +526,8 @@ after the card, in a space named after the space. Closing or quitting the app
 stops no agent, and opening it again shows them again. When herdr-core is not
 running, `task new` starts it, without the variables of a Claude Code session
 it was run from, so that a `claude` in its terminals still saves its
-transcript. See [herdr/README.md](herdr/README.md#writing-the-card-up).
+transcript.
+See [herdr/guide/writing-the-card-up/the-tab-and-its-terminal.md](herdr/guide/writing-the-card-up/the-tab-and-its-terminal.md).
 
 A research card, one typed `research` in Linear, asks a question instead of asking for a change, such as how something works or which way to go.
 `task new` starts a research agent for it, in the write-up agent's place: it runs the `sdlc-research` skill, with the `ocnus-research` phase profile on the `write-up` profile's model and effort.
@@ -539,7 +537,7 @@ Then it asks you once whether to close the card or look further, and asks again 
 Once you close it, the card moves to Done in Linear and its tab closes, and `task log` shows its end as closed.
 A research card has no branch or task, so `task start` refuses one.
 `task new` tells a research card by its type in Linear, so it needs a Linear key saved and Linear in reach: without them it starts the write-up agent, which stops on the card and says to start it again with `task new`.
-See [herdr/README.md](herdr/README.md#writing-the-card-up).
+See [herdr/guide/research-cards.md](herdr/guide/research-cards.md).
 
 Before it asks you to approve, breakdown looks for the cards this one waits
 on: every other card that the card, or one of its slices, needs merged
@@ -658,8 +656,8 @@ agent needs you or is not getting on with its step: waiting in its tab on a
 permission prompt, a question or a sign-in, hit an error, stopped without
 handing off, or not running. That shows in place of where the card stands,
 and as the last line of the card's own log. It is read from herdr-core each
-time and never stored, so it shows with the Herdr app closed too. See
-[herdr/README.md](herdr/README.md#hand-offs).
+time and never stored, so it shows with the Herdr app closed too.
+See [herdr/guide/hand-offs/stuck-agents.md](herdr/guide/hand-offs/stuck-agents.md).
 
 A card that ocnus's watch asked you about, because a canceled card holds it
 (see the chain, below), has no agent: its question shows in place of where it
@@ -817,7 +815,9 @@ On the `vibe` layout, Needs you does both with a click. It lists what
 and keeps up on its own. A permission prompt, an approval and a merge have
 their options as buttons, such as Yes and No, Approve, or Merge and Ask for
 changes, and a merge an Open button for each pull request, which opens it in
-your browser. An agent's own options are numbered rows. A click runs
+your browser.
+A merge also says what its card cost, in tokens and in dollars, as `task log` gives the card's total, and says nothing of it when ocnus has no figures for the card.
+An agent's own options are numbered rows. A click runs
 `task answer` with that option, then shows `✓ Sent`, or what ocnus said
 when it refused, with the buttons back. The last row, Something else,
 answers nothing: it opens the agent, for you to answer in your own words.
@@ -898,8 +898,8 @@ A card gets no brief when no session of its agent is recorded, as when no
 agent was started on it, or only before ocnus recorded sessions, when its
 agent runs in another harness, and when Claude Code no longer keeps the
 session's transcript. The command then says why and exits non-zero, as it
-does when Claude Code could not make the brief. See
-[herdr/README.md](herdr/README.md#hand-offs).
+does when Claude Code could not make the brief.
+See [herdr/guide/hand-offs/task-brief.md](herdr/guide/hand-offs/task-brief.md).
 
 To follow how a card's steps went without reading code or scrolling a
 terminal, list what its agents did:
@@ -945,8 +945,8 @@ says `not recorded` when its agent's session was not recorded, as for a card
 from before ocnus recorded sessions or an agent in another harness, or when
 Claude Code no longer keeps the transcript. It never shows such a step as
 one in which the agent did nothing: a step in which it did nothing that is
-listed says `nothing to list`. See
-[herdr/README.md](herdr/README.md#hand-offs).
+listed says `nothing to list`.
+See [herdr/guide/hand-offs/task-events.md](herdr/guide/hand-offs/task-events.md).
 
 `task start` starts the work, once you have approved the card. It takes the
 card too, makes a branch and a git worktree of it in every repo of the
@@ -963,8 +963,8 @@ start` starts the tab's terminal in herdr-core itself, in the folder the tab
 would start in, and says how to attach to it, and opening Herdr later shows it
 as a tab named after the task. When herdr-core is not running,
 `task start` starts it; when Herdr is not installed, or herdr-core does not
-start, it stops before it makes anything. See
-[herdr/README.md](herdr/README.md#starting-the-work).
+start, it stops before it makes anything.
+See [herdr/guide/starting-the-work/the-tab-and-agent.md](herdr/guide/starting-the-work/the-tab-and-agent.md).
 
 `task start` holds a card while a card that blocks it, or the card it was
 sliced from, is not done yet in Linear. It makes no branch, worktree or tab,
@@ -1000,8 +1000,8 @@ stays open. Only the card's own write-up tab is closed: the build tab, other
 cards' write-up tabs and the terminal `task start` ran in stay open, and a
 card with no write-up tab open starts as before. When Linear cannot be
 asked, as with no key saved, `task start` cannot know a sub-issue's parent,
-so the parent's write-up session stays open then. See
-[herdr/README.md](herdr/README.md#putting-the-write-up-away).
+so the parent's write-up session stays open then.
+See [herdr/guide/putting-the-write-up-away.md](herdr/guide/putting-the-write-up-away.md).
 
 Name targets after the card to take only what the task needs: a repo, or
 groups inside a repo (`app:athlete`, or `app:athlete,coach` for several).
@@ -1415,8 +1415,8 @@ recipe does not say its setup makes again. It names each one, and the watch
 leaves the task as it is, with all it named under the merge in `task log`.
 A pull request closed without merging leaves the task too. Run the command
 yourself for a task ocnus's watch left, once you have kept what it
-named. See
-[herdr/README.md](herdr/README.md#finishing-a-task).
+named.
+See [herdr/guide/finishing-a-task.md](herdr/guide/finishing-a-task.md).
 
 **The Brainstorm chat.** Each space has a Claude chat of its own, outside the
 card flow, where you think out loud, ask about the space's code, and have an
@@ -1424,7 +1424,9 @@ idea made into a card. On the `vibe` layout it is under the card list, and you
 type to it there. It starts by itself the first time the space is shown, and
 again once it has ended, such as when you `/exit` it: the `brainstorm` mod runs
 `ocnus brainstorm <space> --json`, which finds the space's chat in
-herdr-core, or starts it there when none is running. It keeps running while you
+herdr-core, or starts it there when none is running.
+It runs in a tab of the space named Brainstorm, which Herdr's tab bar shows on `default`.
+It keeps running while you
 show another space, switch layouts or close the Herdr app, so each space keeps
 its one chat and its conversation. It knows the space's repos, which it reads
 and never changes, and its Linear teams, and it runs on your own model and

@@ -476,9 +476,10 @@ answer: build again'
   [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | [.card, .kind, .step]] | sort')" = \
     '[["ABC-1","approval","breakdown"],["ABC-2","choice","plan"],["ABC-3","merge","pr"],["ABC-4","permission","review"],["ABC-5","permission","review"],["ABC-6","permission","start"],["ABC-7","permission",null]]' ] ||
     fail "wrong steps: $(printf '%s' "$ASKS" | jq -c '[.questions[] | [.card, .kind, .step]]')"
-  # Only the step is new: what only task answer reads is still left out.
+  # Only the step is new, and a merge's used: what only task answer reads is
+  # still left out.
   [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | select(.kind != "permission") | keys] | add | unique')" = \
-    '["at","card","id","kind","options","pulls","running","seconds","step","summary","text","words"]' ] ||
+    '["at","card","id","kind","options","pulls","running","seconds","step","summary","text","used","words"]' ] ||
     fail "a hand-off's question has other fields than the list's: $ASKS"
   out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero: $out"
   printf '%s\n' "$out" | grep -Eq '^ABC-4  permission  p[0-9a-f]{8}  asked [0-9T:Z-]+, [0-9]+s ago$' ||
@@ -486,6 +487,191 @@ answer: build again'
   ! printf '%s\n' "$out" | grep -Eq 'step|review' || fail "the plain list shows the step: $out"
   # shellcheck disable=SC2086
   hold_stop $pids
+}
+
+# --- what a merge's card cost -------------------------------------------------
+
+# A row of the card $1 in demo, put in at the time $2, in UTC as a hand-off's
+# is: its step $3 done, with $4 next, as its agent records it, or as `task
+# start` does with start. Each case records a question first, which makes the
+# store.
+#   done_row <card> <time> <step> <next>
+done_row() {
+  store_q "insert into handoffs (at, space, card, step, status, next)
+    values ('$2', 'demo', '$1', '$3', 'done', '$4');" >/dev/null
+}
+# The card $1 waits on its merge from the time $2, as sdlc-pr asks for it.
+merge_at() {
+  hand "$1" "$(skill_block sdlc-pr merged "$API_PR")"
+  store_q "update handoffs set at = '$2' where id = $(row_id "$1");" >/dev/null
+}
+# The card $1's build phase on the first of January: `task start` at $2, and
+# its build agent's session, s and the card's number, on the account $3,
+# first read five seconds later, before any turn. The case says what its
+# turns used.
+#   build_from <card> <time> <account>
+build_from() {
+  done_row "$1" "$2" start build
+  reading "$1" build "$3" "s${1#*-}" 0
+  first_read "s${1#*-}" "${2%:*}:05Z"
+}
+# A model turn of the card $1's build agent at the time $2, which used $3
+# input, $4 output, $5 cache read and $6 cache write tokens, read on the
+# account $7 with the session's cost so far $8 dollars.
+#   turn_of <card> <time> <input> <output> <cache read> <cache write> <account> <cost so far>
+turn_of() {
+  turn_line "$(transcript "s${1#*-}")" "msg_${1#*-}_${2//[^0-9]/}" "$2" "$3" "$4" "$5" "$6"
+  reading "$1" build "$7" "s${1#*-}" "$8"
+}
+# What the card $1's merge used in all, in ASKS, as jq -c prints it, and its
+# text alone.
+used_of() { ask_of "$1" .used; }
+used_text() { printf '%s' "$ASKS" | jq -r --arg c "$1" '.questions[] | select(.card == $c) | .used.text // empty'; }
+# Fail unless the merge of each card named gives what `task log demo` gives
+# its card: tokens, cost and partial as the list's JSON has them, and text as
+# its line words them, after how long the card has stood where it is. $1 says
+# what the case is.
+#   used_as_task_log <what> <card>...
+used_as_task_log() {
+  local what=$1 card log list line
+  shift
+  log=$("$E" task log demo --json 2>&1) || fail "$what: task log --json exited non-zero: $log"
+  list=$("$E" task log demo 2>&1) || fail "$what: task log exited non-zero: $list"
+  for card in "$@"; do
+    [ "$(ask_of "$card" '.used | [.tokens, .cost, .partial]')" = \
+      "$(printf '%s' "$log" | jq -c --arg c "$card" '.cards[] | select(.card == $c) | [.tokens, .cost, .partial]')" ] ||
+      fail "$what: $card's merge does not give its card's total as task log --json does: $(used_of "$card") against $log"
+    line=$(printf '%s\n' "$list" | grep "^$card ")
+    [ -n "$(used_text "$card")" ] && [[ $line =~ \ for\ [0-9]+[smhd](\ [0-9]+[smhd])?,\ (.*)$ ]] &&
+      [ "${BASH_REMATCH[2]}" = "$(used_text "$card")" ] ||
+      fail "$what: $card's merge does not word its card's total as task log does: '$(used_text "$card")' against '$line'"
+  done
+}
+
+# A merge gives what its card's agents have used in all, as used: the card's
+# total as `task log demo` gives it, tokens, cost and partial as its JSON has
+# them and text as its line words them, such as 1.2M tokens, ≈$3.10 at API
+# prices. It grows with the card's total, as the agent goes on while the
+# merge waits. Only a merge has it: the approval and the choice listed with
+# it have none, and the plain list is as it was. Before this change no
+# question gave a cost.
+asks_gives_a_merge_its_cards_cost() {
+  asks_demo
+  approval_waits
+  choice_waits
+  build_from ABC-3 2026-01-01T10:00:00Z subscription
+  turn_of ABC-3 2026-01-01T10:20:00Z 10 1000 1200000 0 subscription 3.10
+  done_row ABC-3 2026-01-01T10:40:00Z build review
+  done_row ABC-3 2026-01-01T10:50:00Z review pr
+  merge_at ABC-3 2026-01-01T11:00:00Z
+  asks_json
+  [ "$(ask_of ABC-3 '.used | [keys, .tokens.total, .tokens.short, .cost.usd, .cost.kind, .partial, .text]')" = \
+    '[["cost","partial","text","tokens"],1201010,"1.2M",3.1,"api-prices",false,"1.2M tokens, ≈$3.10 at API prices"]' ] ||
+    fail "the merge does not give its card's 1.2M tokens and \$3.10 at API prices: $(used_of ABC-3)"
+  used_as_task_log 'a merge' ABC-3
+  [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | [.card, .kind, has("used")]]')" = \
+    '[["ABC-3","merge",true],["ABC-1","approval",false],["ABC-2","choice",false]]' ] ||
+    fail "a question but the merge gives a cost, or the merge gives none: $ASKS"
+  local out
+  out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero: $out"
+  case $out in *tokens* | *'API prices'* | *'This card used'*) fail "the plain list gives the merge's cost: $out" ;; esac
+  printf '%s\n' "$out" | grep -qxF '    options: merge | a change you want made | stop here' || fail "the plain list's merge changed: $out"
+  # The agent goes on while the merge waits: its turns count on the step the
+  # card is in, and the merge's cost grows with the card's total.
+  turn_of ABC-3 2026-01-01T11:05:00Z 0 2000 98000 0 subscription 3.60
+  asks_json
+  [ "$(ask_of ABC-3 '.used | [.tokens.total, .cost.usd, .partial, .text]')" = '[1301010,3.6,false,"1.3M tokens, ≈$3.60 at API prices"]' ] ||
+    fail "the merge's cost did not grow with its card's total: $(used_of ABC-3)"
+  used_as_task_log 'a merge whose agent went on' ABC-3
+}
+
+# A merge's cost is labelled as `task log` labels its card's, by the account
+# each of its agents ran on: what the work would cost at API prices, for
+# work on the subscription; spend, on an API key; or both, with the part
+# spent on the key. A card with a step that has no figures, here a define
+# row with no write-up session, says its cost is not the whole card's. Each
+# is its card's line in `task log demo`, and `ocnus billing api` changes
+# none of them.
+asks_labels_a_merges_cost_as_task_log_does() {
+  asks_demo
+  approval_waits
+  # ABC-3 on the subscription, ABC-4 on a key.
+  build_from ABC-3 2026-01-01T10:00:00Z subscription
+  turn_of ABC-3 2026-01-01T10:20:00Z 10 1000 1200000 0 subscription 3.10
+  done_row ABC-3 2026-01-01T10:50:00Z review pr
+  merge_at ABC-3 2026-01-01T11:00:00Z
+  build_from ABC-4 2026-01-01T09:00:00Z api
+  turn_of ABC-4 2026-01-01T09:10:00Z 100 900 0 1000 api 0.05
+  done_row ABC-4 2026-01-01T09:30:00Z review pr
+  merge_at ABC-4 2026-01-01T09:40:00Z
+  # ABC-5's build agent on a key, then on the subscription, as a session
+  # continued on the other account.
+  build_from ABC-5 2026-01-01T08:00:00Z api
+  turn_of ABC-5 2026-01-01T08:10:00Z 10 100 1000 0 api 0.40
+  done_row ABC-5 2026-01-01T08:20:00Z build review
+  turn_of ABC-5 2026-01-01T08:30:00Z 10 100 1000 0 subscription 0.75
+  done_row ABC-5 2026-01-01T08:40:00Z review pr
+  merge_at ABC-5 2026-01-01T08:50:00Z
+  # ABC-6's define step ran before any session was recorded.
+  done_row ABC-6 2026-01-01T07:00:00Z define plan
+  build_from ABC-6 2026-01-01T07:20:00Z subscription
+  turn_of ABC-6 2026-01-01T07:30:00Z 0 40000 59960000 0 subscription 24.75
+  done_row ABC-6 2026-01-01T07:50:00Z review pr
+  merge_at ABC-6 2026-01-01T08:00:00Z
+  local want='ABC-3 false 1.2M tokens, ≈$3.10 at API prices
+ABC-4 false 2k tokens, $0.05 spent on the API key
+ABC-5 false 2k tokens, ≈$0.75 at API prices, $0.40 of it spent on the API key
+ABC-6 true 60.0M tokens, ≈$24.75 at API prices, not the whole card' before
+  asks_json
+  [ "$(printf '%s' "$ASKS" | jq -r '.questions[] | select(.kind == "merge") | "\(.card) \(.used.partial) \(.used.text)"' | LC_ALL=C sort)" = "$want" ] ||
+    fail "the merges' costs are not labelled by account, or not marked as part of the card: $(printf '%s' "$ASKS" | jq -c '[.questions[] | [.card, .used]]')"
+  [ "$(ask_of ABC-5 '.used.cost | [.usd, .spent, .kind]')" = '[0.75,0.4,"both"]' ] ||
+    fail "ABC-5's cost is not both, with the part spent on the key: $(used_of ABC-5)"
+  [ "$(ask_of ABC-1 'has("used")')" = false ] || fail "the approval gives a cost: $(ask_of ABC-1 .)"
+  used_as_task_log 'each account' ABC-3 ABC-4 ABC-5 ABC-6
+  before=$(printf '%s' "$ASKS" | jq -c '[.questions[] | [.card, .used]]')
+  "$E" billing api >/dev/null 2>&1 || fail "billing api exited non-zero"
+  asks_json
+  [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | [.card, .used]]')" = "$before" ] ||
+    fail "switching billing changed a merge's cost: $before became $(printf '%s' "$ASKS" | jq -c '[.questions[] | [.card, .used]]')"
+  used_as_task_log 'billing on api' ABC-3 ABC-4 ABC-5 ABC-6
+}
+
+# A merge whose card ocnus has no figures for gives used null, never a 0:
+# one whose card's agents ran before any session was recorded, one whose
+# agent's session recorded no tokens, and every merge, one with figures
+# among them, when the cost file is not a database or is gone. Each time
+# `task asks` exits zero and lists every question, with the rest of what it
+# gives as before.
+asks_gives_no_cost_without_figures() {
+  asks_demo
+  approval_waits
+  choice_waits
+  done_row ABC-3 2026-01-01T10:00:00Z start build
+  done_row ABC-3 2026-01-01T10:40:00Z build review
+  merge_at ABC-3 2026-01-01T11:00:00Z
+  build_from ABC-4 2026-01-01T09:00:00Z subscription
+  reading ABC-4 build subscription s4 0
+  merge_at ABC-4 2026-01-01T09:40:00Z
+  build_from ABC-5 2026-01-01T08:00:00Z subscription
+  turn_of ABC-5 2026-01-01T08:10:00Z 10 100 1000 0 subscription 0.10
+  merge_at ABC-5 2026-01-01T08:50:00Z
+  local all what
+  asks_json
+  all=$(printf '%s' "$ASKS" | jq -c '[.questions[] | del(.used, .seconds)]')
+  [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | select(.kind == "merge") | [.card, .used.text // .used]]')" = \
+    '[["ABC-5","1k tokens, ≈$0.10 at API prices"],["ABC-4",null],["ABC-3",null]]' ] ||
+    fail "a merge whose card has no figures, or none but 0, gives a cost: $ASKS"
+  used_as_task_log 'a merge with figures' ABC-5
+  printf 'not a database\n' > "$(cost_file)"
+  for what in 'a cost file that is not a database' 'no cost file'; do
+    [ "$what" != 'no cost file' ] || rm -f "$(cost_file)"
+    asks_json
+    [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | select(.kind == "merge") | [.card, .used]]')" = \
+      '[["ABC-5",null],["ABC-4",null],["ABC-3",null]]' ] || fail "with $what, a merge gives a cost: $ASKS"
+    [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | del(.used, .seconds)]')" = "$all" ] ||
+      fail "with $what, the list is not as it was: $all became $(printf '%s' "$ASKS" | jq -c '[.questions[] | del(.used, .seconds)]')"
+  done
 }
 
 # The hook decides nothing, says nothing and exits zero for the prompts only
@@ -1530,8 +1716,79 @@ needs_you_mod_asks_ocnus() {
   [ -n "$(LC_ALL=C comm -23 <(printf '%s\n' "$cards") <(printf '%s\n' "$titled"))" ] || fail "the sample has no card without a title"
 }
 
+# Needs you draws a merge's cost as `task asks` gives it, in entry(), the one
+# function that draws a question in the list and in the opened agent: a line
+# `This card used <used.text>.` under the question's text and summary and
+# above its buttons, in the summary's size and colour, and no line for a
+# question whose used has no text, as when it is null or missing. opened.js
+# draws no cost of its own, so Conversation shows the entry's line. redraw()
+# compares used's text, so a change in the cost redraws, and the cost comes
+# with the questions, so main.js runs no command it did not run before. The
+# mod words nothing of the cost itself: its labels, not the whole card, and
+# when there is none are ocnus's to say. Its sample, which `herdr-app check`
+# draws, has a merge with a cost, ABC-1, which it also opens on
+# Conversation, and one with none, ABC-10.
+needs_you_shows_a_merges_cost() {
+  local dir=$ROOT/herdr/mods/needs-you f body sample want style at_summary at_used at_buttons other log
+  f=$dir/main.js
+  [ -f "$f" ] || { fail "there is no herdr/mods/needs-you/main.js"; return; }
+  # Its code, without comments or the sample `herdr-app check` draws.
+  NEEDS_YOU_CODE=$(awk '/^const SAMPLE = /{ skip = 1 } !skip && !/^ *\/\//{ print } skip && /^};/{ skip = 0 }' "$f")
+  body=$(needs_you_method 'entry(')
+  [ -n "$body" ] || { fail "main.js has no entry()"; return; }
+  for want in 'const used = typeof q.used?.text === "string" ? q.used.text : "";' \
+    '.when(used !== "", (el) => el.child(' '.child(`This card used ${used}.`)'; do
+    case $body in *"$want"*) ;; *) fail "entry() does not have: $want" ;; esac
+  done
+  # In the summary's size and colour.
+  style=$(printf '%s\n' "$body" | sed -n 's/.*\.when(Boolean(q\.summary), (el) => el\.child(\(div()[^ ]*\)$/\1/p')
+  [ -n "$style" ] || fail "could not find how entry() draws the summary: $body"
+  case $body in *".when(used !== \"\", (el) => el.child($style"*) ;;
+    *) fail "entry() does not draw the cost in the summary's size and colour, $style: $body" ;; esac
+  # After the text and the summary, and above the buttons.
+  at_summary=$(printf '%s\n' "$body" | grep -n 'String(q\.summary)' | cut -d: -f1 | head -n 1)
+  at_used=$(printf '%s\n' "$body" | grep -n 'This card used ' | cut -d: -f1 | head -n 1)
+  at_buttons=$(printf '%s\n' "$body" | grep -n 'this\.buttons(space, q, t)' | cut -d: -f1 | head -n 1)
+  [ -n "$at_summary" ] && [ -n "$at_used" ] && [ -n "$at_buttons" ] &&
+    [ "$at_summary" -lt "$at_used" ] && [ "$at_used" -lt "$at_buttons" ] ||
+    fail "entry() does not draw the cost after the summary and above the buttons: $body"
+  # entry() alone draws it, and the opened agent draws none of its own.
+  [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -c 'This card used')" = 1 ] ||
+    fail "main.js draws a cost outside entry(): $(printf '%s\n' "$NEEDS_YOU_CODE" | grep 'This card used')"
+  for other in opened.js trace.js; do
+    ! grep -qE 'This card used|\.used([^A-Za-z_]|$)' "$dir/$other" ||
+      fail "$other draws a cost of its own: $(grep -nE 'This card used|\.used([^A-Za-z_]|$)' "$dir/$other")"
+  done
+  # The labels, a total that is not the whole card's and a card with no cost
+  # are ocnus's words, and so are the tokens and dollars.
+  for want in 'API prices' 'API key' 'not the whole card' 'partial' 'tokens' '.cost' 'usd' '"spend"' '"both"'; do
+    case $NEEDS_YOU_CODE in *"$want"*) fail "main.js names $want outside its sample: that is ocnus's to say" ;; esac
+  done
+  # A change in the cost redraws.
+  case $(needs_you_method 'redraw(') in *'q.used?.text'*) ;; *) fail "redraw() does not compare the merge's cost" ;; esac
+  # The cost comes with the questions, from task asks: main.js runs what it ran before.
+  [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -oE 'this\.ocnus\((\[[^]]*\]|refresh)' | LC_ALL=C sort)" = \
+    "$(printf '%s\n' 'this.ocnus(["space", "ls", "--json"]' 'this.ocnus(["task", "answer", space, q.card, q.id, option]' \
+      'this.ocnus(["task", "asks", space, "--json"]' 'this.ocnus(["task", "log", open.space, open.card, "--json"]' \
+      'this.ocnus(["task", "ls", space, "--json"]' 'this.ocnus(refresh' | LC_ALL=C sort)" ] ||
+    fail "main.js runs a command it did not run before: $(printf '%s\n' "$NEEDS_YOU_CODE" | grep -oE 'this\.ocnus\((\[[^]]*\]|refresh)')"
+
+  # The sample: ABC-1's merge has a cost, as the card's own example words it,
+  # ABC-10's has none, and ABC-1 opens on Conversation, with a log of its own.
+  sample=$(awk '/^const SAMPLE = /{ on = 1 } on { print } on && /^};/{ exit }' "$f")
+  [ "$(printf '%s\n' "$sample" | awk '/\{ id: "/ { match($0, /card: "[A-Z]+-[0-9]+"/); card = substr($0, RSTART + 7, RLENGTH - 8) }
+      /used: / { u = $0; sub(/.*used: /, "", u); split(u, w, /[ ,}]/); print card, w[1] }')" = 'ABC-1 {
+ABC-10 null' ] || fail "the sample's merges are not ABC-1 with a cost and ABC-10 with none: $sample"
+  printf '%s\n' "$sample" | grep -qF 'text: "1.2M tokens, ≈$3.10 at API prices"' || fail "the sample's cost is not the card's example"
+  log=$(printf '%s\n' "$sample" | sed -n 's/^    { card: "ABC-1", log: "\([a-z]*\)", tab: "conversation".*/\1/p' | head -n 1)
+  [ -n "$log" ] || fail "the sample does not open ABC-1 on Conversation"
+  [ -z "$log" ] || printf '%s\n' "$sample" | grep -qE "^    $log: \\{ stand: \"pr\", word: \"Merge\\?\"" ||
+    fail "the sample has no log of its own for ABC-1, waiting on its merge: $log"
+}
+
 CASES="asks_says_when_none_waits asks_checks_its_arguments asks_lists_each_question
   asks_lists_a_permission_prompt asks_says_what_each_tool_would_do asks_gives_each_question_its_step
+  asks_gives_a_merge_its_cards_cost asks_labels_a_merges_cost_as_task_log_does asks_gives_no_cost_without_figures
   hold_leaves_other_prompts_alone hold_removes_what_a_killed_hook_left answer_checks_its_arguments
   answer_sends_an_option_to_the_agent answer_sends_a_research_cards_answer_to_its_tab answer_waits_for_an_agent_ending_its_turn
   answer_decides_a_permission_prompt answer_takes_the_humans_own_words
@@ -1539,4 +1796,4 @@ CASES="asks_says_when_none_waits asks_checks_its_arguments asks_lists_each_quest
   answer_merge_needs_gh answer_refuses_a_question_that_no_longer_waits answer_is_not_sent_twice
   answer_needs_a_running_agent answer_refuses_a_prompt_that_no_longer_waits answer_refuses_inside_an_agents_session
   asks_lists_the_open_pull_requests_the_watch_saw agents_start_with_the_permission_hook needs_you_mod_asks_ocnus
-  answer_records_an_answer_to_the_watchs_question"
+  needs_you_shows_a_merges_cost answer_records_an_answer_to_the_watchs_question"

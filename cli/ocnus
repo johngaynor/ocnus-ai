@@ -354,6 +354,9 @@ with options of its own, or the one ocnus's watch asks about a card a
 canceled card holds (see `chain` below); or a permission, a Claude Code
 prompt to allow a tool, naming the tool and what it would do. One whose
 agent is not running says so. With --json it prints the same as one line, for programs.
+In it, each merge also has used: what its card's agents have used in all, in
+tokens and dollars, as task log gives the card's total, or null when ocnus
+has no figures for the card.
 `task answer` answers one, named by its card and its id, with no one typing
 in the agent's tab: with one of its options, or for any kind but a
 permission prompt with your own words, which the agent gets as if you had

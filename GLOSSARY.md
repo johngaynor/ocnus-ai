@@ -233,15 +233,15 @@ message, and, when the harness is `claude`, a phase profile. The agent runs
 one phase of a card. Not the program it runs in, which is the harness. A
 launchd agent, macOS's name for a program launchd runs for the user, is not
 one either: the one `ocnus install` writes only wakes ocnus's watch
-on the merges, and the docs always call it a launchd agent. Nor is the
-Brainstorm chat, which has no card, no tab and no first message.
+on the merges, and the docs always call it a launchd agent.
+Nor is the Brainstorm chat, which has no card and no first message.
 
 ## Brainstorm chat
 
 A space's own Claude chat, outside the card flow, where the human thinks out
-loud, asks about the space's code and has ideas made into cards. It is the
-harness, run in herdr-core in the space's folder and in no tab, with no first
-message, told by `prompts/brainstorm.md` what it is. Each space has one:
+loud, asks about the space's code and has ideas made into cards.
+It is the harness, run in herdr-core in the space's folder and in a tab of the space named Brainstorm, with no first message, told by `prompts/brainstorm.md` what it is.
+Each space has one:
 `ocnus brainstorm` finds it, or starts it when none is running, and the
 `vibe` layout shows it under the card list. It is neither an agent nor a
 task: it runs no phase, records no hand-off, and makes a card only when the

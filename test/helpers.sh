@@ -237,7 +237,8 @@ EOF
 #                    there: what hc shows once the agent has exited, or once
 #                    its turn has ended. A send fails, as hc refusing it,
 #                    while $TMP/hc-send-fails exists.
-#   label, kill      by doing nothing
+#   label, keep, kill
+#                    by doing nothing
 # and fails as hc does for anything else. The environment each call sees goes
 # in hc-env.log (see in_claude_session).
 stub_core() {
@@ -302,7 +303,7 @@ case $1 in
     fi
     [ ! -f "$T/hc-get-${2:-}.after-$1.json" ] || mv "$T/hc-get-$2.after-$1.json" "$T/hc-get-$2.json"
     exit 0 ;;
-  label | kill) exit 0 ;;
+  label | keep | kill) exit 0 ;;
 esac
 echo '{"error":{"kind":"not_found","message":"no such terminal"}}' >&2
 exit 3

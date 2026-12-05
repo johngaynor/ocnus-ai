@@ -174,7 +174,10 @@ default_layout_places_ocnus_panels() {
 # mod beside it, which draws nothing and runs only while a layout places it,
 # the Layout dropdown, which is how the human goes back to default, the Ocnus
 # spaces panel, and at the bottom the step-counts section, the Usage section,
-# the Memory mod and the CPU mod, each the size default gives it. The middle
+# the Memory mod, the CPU mod and the Test runs section, each the block
+# default gives it, with its px. The Ocnus spaces panel alone has a weight,
+# with its min of 90, and every other child of the sidebar a px, so the panel
+# alone gives up the room the Test runs section grows into. The middle
 # one holds the card list, a shown block of the card-list mod in the place
 # card-list, with no size of its own, then Brainstorm: the brainstorm mod's
 # header, 44px, over the block that shows the space's chat, Herdr's agent
@@ -185,7 +188,7 @@ default_layout_places_ocnus_panels() {
 # terminals, shown or hidden. Its picture for Herdr's Settings is the .svg
 # beside it.
 vibe_layout_places_ocnus_mods() {
-  local layout=$ROOT/herdr/layouts/vibe.json default=$ROOT/herdr/layouts/default.json mod size
+  local layout=$ROOT/herdr/layouts/vibe.json default=$ROOT/herdr/layouts/default.json mod block
   [ -f "$layout" ] || { fail "there is no herdr/layouts/vibe.json"; return; }
   jq -e 'type == "object"' "$layout" >/dev/null 2>&1 || { fail "herdr/layouts/vibe.json is not a JSON object"; return; }
   jq -e '
@@ -197,22 +200,30 @@ vibe_layout_places_ocnus_mods() {
     .children[0] | .size == {px: 268} and has("gap") == false and has("padding") == false and has("divider") == false' \
     "$layout" >/dev/null ||
     fail "vibe.json's sidebar is not 268px wide with no gap, padding or divider: $(jq -c '.children[0] | del(.children)' "$layout")"
-  [ "$(jq -c '[.children[0].children[-4:][] | .id]' "$layout")" = '["step-counts","usage","memory","cpu"]' ] ||
-    fail "vibe.json's sidebar does not end with step-counts, usage, memory and cpu: $(jq -c '[.children[0].children[]?.id]' "$layout")"
-  for mod in step-counts usage memory cpu; do
-    size=$(jq -c --arg id "$mod" '[.. | objects | select(.id? == $id)][0].size' "$default")
-    jq -e --arg mod "$mod" --argjson size "$size" '
-      [.children[0].children[-4:][] | select(.id == $mod)][0]
+  [ "$(jq -c '[.children[0].children[-5:][] | .id]' "$layout")" = '["step-counts","usage","memory","cpu","test-runs"]' ] ||
+    fail "vibe.json's sidebar does not end with step-counts, usage, memory, cpu and test-runs: $(jq -c '[.children[0].children[]?.id]' "$layout")"
+  for mod in step-counts usage memory cpu test-runs; do
+    block=$(jq -c --arg id "$mod" '[.. | objects | select(.id? == $id)][0]' "$default")
+    jq -e --arg mod "$mod" --argjson block "$block" '
+      [.children[0].children[-5:][] | select(.id == $mod)][0]
       | .type == "block" and .content.mod == $mod and (.hidden | not)
-        and $size != null and ($size | has("px")) and .size == $size' \
+        and $block != null and .content == $block.content
+        and ($block.size | has("px")) and .size == $block.size' \
       "$layout" >/dev/null ||
-      fail "vibe.json's $mod is not a shown block of the $mod mod with the px size default.json gives its own, $size: $(jq -c --arg mod "$mod" '[.. | objects | select(.id? == $mod)][0]' "$layout")"
+      fail "vibe.json's $mod is not a shown block of the $mod mod with the content and px size of default.json's own, $block: $(jq -c --arg mod "$mod" '[.. | objects | select(.id? == $mod)][0]' "$layout")"
   done
   jq -e '
-    .children[0].children[-5]
+    .children[0].children[-6]
     | .id == "ocnus-spaces" and .type == "block" and .content.mod == "ocnus-spaces" and (.hidden | not)' \
     "$layout" >/dev/null ||
     fail "vibe.json's sidebar does not have the Ocnus spaces panel, shown, right above step-counts: $(jq -c '[.children[0].children[]?.id]' "$layout")"
+  jq -e '
+    .children[0].children
+    | [.[] | select(.size.weight != null) | .id] == ["ocnus-spaces"]
+      and all(.[]; .id == "ocnus-spaces" or (.size.px | type) == "number")
+      and ([.[] | select(.id == "ocnus-spaces")][0].min == 90)' \
+    "$layout" >/dev/null ||
+    fail "vibe.json's sidebar does not give every child a px but ocnus-spaces, which alone has a weight, with its min of 90: $(jq -c '[.children[0].children[]? | [.id, .size, .min]]' "$layout")"
   # Placed once in the whole layout, in a block that shows: neither it nor
   # anything it is in is hidden.
   for mod in ocnus-spaces layout-switch names; do

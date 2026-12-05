@@ -1,8 +1,9 @@
 # Tests for how the docs are written: one sentence per line, and the lists
 # that cards add to sorted, one item per line, so that two cards that each
 # change a doc merge into each other; a docs file of its own for each Herdr
-# mod and layout; and links that lead to what they name. Sourced by
-# test/run.sh.
+# mod and layout, and for each part of Herdr's task docs, each linked from
+# herdr/README.md's index; and links and pointers that lead to what they
+# name. Sourced by test/run.sh.
 
 # The docs written one sentence per line, from the repo's root, a line each,
 # beside every file under guide/ and herdr/guide/ that docs_files lists. A
@@ -15,18 +16,42 @@ CLAUDE.md
 TOOLS_LIST='use the real tools listed after each area'
 COMMANDS_LIST='so it runs only the commands that read:'
 WHATS_HERE="## What's here"
+TASKS_GROUP='## Tasks'
 
 # sorted_lists: the lists that cards add to, a line each: the doc it is in,
-# from the repo's root, a tab, then text that the line before the list
-# holds. Each has one item per line, sorted by the first code span on its
-# line: a table's items are its rows, under its head. A card that makes
-# another such list adds it here.
+# from the repo's root, a tab, text that the line before the list holds, a
+# tab, then what its items sort by: code, the first code span on an item's
+# line, or title, the text of its first link, in lower case and without
+# backticks, as the groups of herdr/README.md's index sort the guide files
+# by their titles. Each has one item per line, sorted: a table's items are
+# its rows, under its head. A card that makes another such list adds it
+# here.
 sorted_lists() {
-  printf '%s\t%s\n' \
-    CLAUDE.md "$TOOLS_LIST" \
-    CLAUDE.md "$COMMANDS_LIST" \
-    herdr/README.md "$WHATS_HERE"
+  printf '%s\t%s\t%s\n' \
+    CLAUDE.md "$TOOLS_LIST" code \
+    CLAUDE.md "$COMMANDS_LIST" code \
+    herdr/README.md "$WHATS_HERE" code \
+    herdr/README.md "$TASKS_GROUP" title
 }
+
+# The awk function sortkey(s): what the item s sorts by, as the awk
+# variable by says, code or title, as sorted_lists names them. Empty when
+# the item has no code span, or no link.
+SORTKEY='
+    function sortkey(s,   a, b) {
+      if (by == "title") {
+        a = index(s, "[")
+        if (!a) return ""
+        s = substr(s, a + 1)
+        b = index(s, "](")
+        if (!b) return ""
+        s = substr(s, 1, b - 1)
+        gsub(/`/, "", s)
+        return tolower(s)
+      }
+      if (!match(s, /`[^`]*`/)) return ""
+      return substr(s, RSTART + 1, RLENGTH - 2)
+    }'
 
 # sentence_problems <file> <name>: a line for each line of the Markdown file
 # that holds the end of one sentence and the start of another, and for each
@@ -74,16 +99,17 @@ sentence_problems() {
   ' "$1"
 }
 
-# list_problems <file> <name> <text>: a line for each thing wrong with the
-# list just after the first line of the file that holds <text>: a line in
-# it that is not an item of its own, an item with no code span to sort it
-# by, and an item whose code span sorts before the one above it, byte by
-# byte. Each says the file by <name> and the line's number. Blank lines may
-# come before the list, which ends at the next blank line. A list that is a
-# table has its rows for items, under its head and the line below that. With
-# no such line or no list after it, it says so.
+# list_problems <file> <name> <text> [<by>]: a line for each thing wrong
+# with the list just after the first line of the file that holds <text>: a
+# line in it that is not an item of its own, an item with nothing to sort it
+# by, and an item that sorts before the one above it, byte by byte, by what
+# <by> says, code or title, as sorted_lists names them, code when not given.
+# Each says the file by <name> and the line's number. Blank lines may come
+# before the list, which ends at the next blank line. A list that is a table
+# has its rows for items, under its head and the line below that. With no
+# such line or no list after it, it says so.
 list_problems() {
-  LC_ALL=C awk -v doc="$2" -v text="$3" '
+  LC_ALL=C awk -v doc="$2" -v text="$3" -v by="${4:-code}" "$SORTKEY"'
     function report(n, what, line) { printf "%s:%d: %s: %s\n", doc, n, what, line }
     state == 0 { if (index($0, text)) state = 1; next }
     state == 3 { next }
@@ -100,8 +126,8 @@ list_problems() {
         report(NR, "not an item of its own, as each item is one line", $0)
         next
       }
-      if (!match($0, /`[^`]*`/)) { report(NR, "no code span to sort the item by", $0); next }
-      key = substr($0, RSTART + 1, RLENGTH - 2)
+      key = sortkey($0)
+      if (key == "") { report(NR, "no " (by == "title" ? "link" : "code span") " to sort the item by", $0); next }
       if (items && key < above) report(NR, "sorts before the item above it, `" above "`", $0)
       above = key
       items++
@@ -113,14 +139,14 @@ list_problems() {
   ' "$1"
 }
 
-# add_sorted <file> <text> <item>: add the item to the list just after the
-# first line of the file that holds <text>, at its sorted place, as a card
-# does: before the first item whose code span sorts after the item's, or
-# after the last. In a table, the item is a whole row, and goes under the
-# table's head.
+# add_sorted <file> <text> <item> [<by>]: add the item to the list just
+# after the first line of the file that holds <text>, at its sorted place,
+# as a card does: before the first item that sorts after it, by what <by>
+# says, as for list_problems, or after the last. In a table, the item is a
+# whole row, and goes under the table's head.
 add_sorted() {
-  LC_ALL=C awk -v text="$2" -v item="$3" '
-    BEGIN { match(item, /`[^`]*`/); key = substr(item, RSTART + 1, RLENGTH - 2) }
+  LC_ALL=C awk -v text="$2" -v item="$3" -v by="${4:-code}" "$SORTKEY"'
+    BEGIN { key = sortkey(item) }
     state == 0 { print; if (index($0, text)) state = 1; next }
     state == 3 { print; next }
     state == 1 && /^[ \t]*$/ { print; next }
@@ -133,8 +159,7 @@ add_sorted() {
     head { head--; print; next }
     /^[ \t]*$/ { print indent mark item; print; state = 3; next }
     {
-      match($0, /`[^`]*`/)
-      if (substr($0, RSTART + 1, RLENGTH - 2) > key) { print indent mark item; state = 3 }
+      if (sortkey($0) > key) { print indent mark item; state = 3 }
       print
     }
     END { if (state == 2) print indent mark item }
@@ -218,6 +243,74 @@ $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$got"))"
     printf '%s\n' "$rows" | awk -F'|' 'NF != 4 || $3 !~ /[.?!] *$/ { print "a row that is not a link and one sentence: " $0 }')
   [ -z "$problems" ] || fail "What's here's rows are not one sentence each:
 $problems"
+}
+
+# list_items <file> <text>: the items of the list just after the first line
+# of the file that holds <text>, a line each, as list_problems reads them: a
+# table's are its rows, under its head and the line below that.
+list_items() {
+  LC_ALL=C awk -v text="$2" '
+    state == 0 { if (index($0, text)) state = 1; next }
+    state == 3 { next }
+    /^[ \t]*$/ { if (state == 2) state = 3; next }
+    state == 1 { state = 2; if ($0 ~ /^[ \t]*\|/) head = 2 }
+    head { head--; next }
+    { print }
+  ' "$1"
+}
+
+# The awk program that prints the text of each heading of the Markdown files
+# it reads, outside code blocks, without its #s, a line each; and
+# headings_of <file>..., which runs it.
+HEADINGS='
+    FNR == 1 { code = 0 }
+    /^[ \t]*(```|~~~)/ { code = !code; next }
+    !code && /^#+[ \t]/ { sub(/^#+[ \t]+/, ""); sub(/[ \t]+$/, ""); print }'
+headings_of() { awk "$HEADINGS" "$@"; }
+
+# Each file under herdr/guide is linked once from herdr/README.md's index,
+# from one of its groups, the lists sorted_lists names in it: by the first
+# link of a row of What's here, or of a line of the Tasks group. A line of
+# the Tasks group is a link to its file over the file's title, the text of
+# its # heading, and nothing else. No heading of herdr/README.md but those
+# of the groups is a heading of a file under herdr/guide, so none of the
+# sections those files hold is left in herdr/README.md.
+readme_index_links_every_guide_file() {
+  local h=$ROOT/herdr doc text by group line path title want got twice groups= left
+  : > "$TMP/linked"
+  while IFS=$'\t' read -r doc text by; do
+    [ "$doc" = herdr/README.md ] || continue
+    group=${text#\#* }
+    case $text in '#'*) groups="$groups$group"$'\n' ;; esac
+    list_items "$h/README.md" "$text" > "$TMP/items"
+    [ -s "$TMP/items" ] || { fail "herdr/README.md has no list after the line that holds '$text'"; continue; }
+    while IFS= read -r line; do
+      path=${line#*']('}
+      [ "$path" != "$line" ] || { fail "a line of herdr/README.md's index links to nothing: $line"; continue; }
+      path=${path%%')'*}
+      case $path in guide/*) printf '%s\n' "${path%%#*}" >> "$TMP/linked" ;; esac
+      [ "$by" = title ] || continue
+      title=${line#'- ['}
+      title=${title%%']('*}
+      [ "$line" = "- [$title]($path)" ] || { fail "a line of the $group group is not a link over a title, and nothing else: $line"; continue; }
+      [ -f "$h/$path" ] || { fail "a line of the $group group links to no file: $line"; continue; }
+      [ "$(sed -n 1p "$h/$path")" = "# $title" ] ||
+        fail "a line of the $group group does not link over its file's title, which is '$(sed -n 1p "$h/$path")': $line"
+    done < "$TMP/items"
+  done <<EOF
+$(sorted_lists)
+EOF
+  want=$(cd "$h" && find guide -type f -name '*.md' | LC_ALL=C sort)
+  got=$(LC_ALL=C sort -u "$TMP/linked")
+  [ "$got" = "$want" ] || fail "herdr/README.md's index does not link each file under herdr/guide, and no other (< is a file not linked, > a link to no file):
+$(diff <(printf '%s\n' "$want") <(printf '%s\n' "$got"))"
+  twice=$(LC_ALL=C sort "$TMP/linked" | uniq -d)
+  [ -z "$twice" ] || fail "herdr/README.md's index links these files more than once: $twice"
+  find "$h/guide" -type f -name '*.md' -exec awk "$HEADINGS" {} + | LC_ALL=C sort -u > "$TMP/guide-heads"
+  headings_of "$h/README.md" | grep -vxF -- "$(printf '%s' "$groups")" | LC_ALL=C sort -u > "$TMP/readme-heads"
+  left=$(LC_ALL=C comm -12 "$TMP/readme-heads" "$TMP/guide-heads")
+  [ -z "$left" ] || fail "herdr/README.md still has these headings of sections that files under herdr/guide hold:
+$left"
 }
 
 # link_problems <doc>...: for each relative link in the Markdown files,
@@ -330,11 +423,59 @@ EOF
 $problems"
 }
 
+# Where outside the docs a plain-text pointer to them may be: what the CLI
+# prints, the skills, the prompts, the profiles, the scripts and the
+# justfile, from the repo's root.
+POINTER_PLACES='cli skills prompts agents .claude scripts justfile'
+
+# Each plain-text pointer to the docs in POINTER_PLACES leads to what it
+# names: "<heading>" in README.md or herdr/README.md, its quotes escaped or
+# not, names a heading that README has, and a path to a Markdown file under
+# guide/ or herdr/guide/ names a file that is there. One named in cli/ is in
+# the package npm installs, under an entry of package.json's files, since
+# what the CLI prints goes to every machine. The message task finish prints
+# when it removes nothing is one of them.
+pointers_into_a_readme_name_its_headings() {
+  local pointer file line match heading readme path entry shipped
+  (cd "$ROOT" && grep -rnoE '\\?"[^"\\]+\\?" in (herdr/)?README\.md' $POINTER_PLACES) > "$TMP/to-readmes"
+  while IFS= read -r pointer; do
+    file=${pointer%%:*}
+    line=${pointer#*:}
+    match=${line#*:}
+    line=${line%%:*}
+    heading=${match#*'"'}
+    heading=${heading%%'"'*}
+    heading=${heading%'\'}
+    readme=${match##* in }
+    headings_of "$ROOT/$readme" | grep -qxF -- "$heading" ||
+      fail "$file:$line points to \"$heading\" in $readme, which has no such heading"
+  done < "$TMP/to-readmes"
+  (cd "$ROOT" && grep -rnoE '(herdr/)?guide/[A-Za-z0-9._/-]+\.md' $POINTER_PLACES) > "$TMP/to-guides"
+  while IFS= read -r pointer; do
+    file=${pointer%%:*}
+    line=${pointer#*:}
+    path=${line#*:}
+    line=${line%%:*}
+    [ -f "$ROOT/$path" ] || { fail "$file:$line points to $path, which is not there"; continue; }
+    case $file in cli/*) ;; *) continue ;; esac
+    shipped=
+    for entry in $(jq -r '.files[]' "$ROOT/package.json"); do
+      case $entry in
+        */) case $path in "$entry"*) shipped=1 ;; esac ;;
+        *) [ "$path" != "$entry" ] || shipped=1 ;;
+      esac
+    done
+    [ -n "$shipped" ] || fail "$file:$line points to $path, which the package npm installs leaves out"
+  done < "$TMP/to-guides"
+  grep -qF 'herdr/guide/finishing-a-task.md' "$ROOT/cli/lib/finish.sh" ||
+    fail "the message task finish prints when it removes nothing does not point to herdr/guide/finishing-a-task.md"
+}
+
 # Each list that cards add to is one item per line, sorted.
 lists_cards_add_to_are_sorted() {
-  local doc text problems
-  while IFS=$'\t' read -r doc text; do
-    problems=$(list_problems "$ROOT/$doc" "$doc" "$text")
+  local doc text by problems
+  while IFS=$'\t' read -r doc text by; do
+    problems=$(list_problems "$ROOT/$doc" "$doc" "$text" "$by")
     [ -z "$problems" ] || fail "a list that cards add to is not one item per line, sorted:
 $problems"
   done <<EOF
@@ -349,6 +490,10 @@ cards_git() { git -C "$CARDS" -c user.name=t -c user.email=t@t "$@"; }
 # path, then one sentence.
 mod_row() { printf '| [`mods/%s/`](guide/mods/%s.md) | A mod a card adds. |' "$1" "$1"; }
 
+# The link the index's Tasks group gives the feature $1, as its line after
+# the list's "- ": a link to its docs file over its title.
+feature_link() { printf '[The `%s` feature](guide/%s.md)' "$1" "$1"; }
+
 # add_a_card <branch> <area> <tool>: on a branch of its own off main, do
 # what a card that adds a test area does: add the area's file, with one case
 # that passes, its line in CLAUDE.md's list of the real tools each area
@@ -356,6 +501,9 @@ mod_row() { printf '| [`mods/%s/`](guide/mods/%s.md) | A mod a card adds. |' "$1
 # of those a worktree's copy may run, each at its sorted place. Then do what
 # a card that adds a mod of the area's name does for its docs: add its docs
 # file in herdr/guide/mods, and its row in What's here at its sorted place.
+# Then do what a card that adds a feature of that name to the task docs
+# does: add its docs file in herdr/guide, and its line in the index's Tasks
+# group at its sorted place, by its title.
 add_a_card() {
   cards_git checkout -q -b "$1" main
   printf '%s() { :; }\nCASES=%s\n' "in_$2" "in_$2" > "$CARDS/test/$2.sh"
@@ -364,14 +512,18 @@ add_a_card() {
   mkdir -p "$CARDS/herdr/guide/mods"
   printf '# The `%s` mod\n\nA mod a card adds.\n' "$2" > "$CARDS/herdr/guide/mods/$2.md"
   add_sorted "$CARDS/herdr/README.md" "$WHATS_HERE" "$(mod_row "$2")"
+  printf '# The `%s` feature\n\nA feature a card adds.\n' "$2" > "$CARDS/herdr/guide/$2.md"
+  add_sorted "$CARDS/herdr/README.md" "$TASKS_GROUP" "$(feature_link "$2")" title
   cards_git add -A
-  cards_git commit -q -m "add the $2 area and mod"
+  cards_git commit -q -m "add the $2 area, mod and feature"
 }
 
-# Two cards that each add a test area, a command a worktree's copy may run
-# and a mod's docs merge into each other with no conflict, when their items
-# sort apart: one card's sort first in each list, and the other's last.
-# Neither changes test/run.sh, and the merged one finds and runs both areas.
+# Two cards that each add a test area, a command a worktree's copy may run,
+# a mod's docs and a feature's docs merge into each other with no conflict,
+# when their items sort apart: one card's sort first in each list, and the
+# other's last, but in the Tasks group, where one card's line sorts just
+# before The chain's and the other's just after it. Neither changes
+# test/run.sh, and the merged one finds and runs both areas.
 two_cards_adding_merge_clean() {
   local tree out problems M=$TMP/merged d
   CARDS=$TMP/cards
@@ -386,11 +538,13 @@ two_cards_adding_merge_clean() {
   add_a_card last zzz jq
   [ "$(cards_git diff --name-only main first)" = "CLAUDE.md
 herdr/README.md
+herdr/guide/aaa.md
 herdr/guide/mods/aaa.md
 test/aaa.sh" ] || fail "the first card changed other files: $(cards_git diff --name-only main first)"
   [ "$(cards_git diff --name-only main last)" = "CLAUDE.md
 herdr/README.md
 herdr/guide/mods/zzz.md
+herdr/guide/zzz.md
 test/zzz.sh" ] || fail "the last card changed other files: $(cards_git diff --name-only main last)"
   tree=$(cards_git merge-tree --write-tree first last 2>&1) || { fail "the two cards conflict: $tree"; return; }
   cards_git archive "$tree" | tar -x -C "$M" || { fail "could not write out the merge"; return; }
@@ -400,9 +554,12 @@ test/zzz.sh" ] || fail "the last card changed other files: $(cards_git diff --na
   for d in aaa zzz; do
     grep -qxF -- "$(mod_row "$d")" "$M/herdr/README.md" || fail "the merged What's here has no row for mods/$d/"
     [ -f "$M/herdr/guide/mods/$d.md" ] || fail "the merge has no herdr/guide/mods/$d.md"
+    grep -qxF -- "- $(feature_link "$d")" "$M/herdr/README.md" || fail "the merged Tasks group has no line for the $d feature"
+    [ -f "$M/herdr/guide/$d.md" ] || fail "the merge has no herdr/guide/$d.md"
   done
   problems=$(list_problems "$M/CLAUDE.md" CLAUDE.md "$TOOLS_LIST"; list_problems "$M/CLAUDE.md" CLAUDE.md "$COMMANDS_LIST"
-    list_problems "$M/herdr/README.md" herdr/README.md "$WHATS_HERE")
+    list_problems "$M/herdr/README.md" herdr/README.md "$WHATS_HERE"
+    list_problems "$M/herdr/README.md" herdr/README.md "$TASKS_GROUP" title)
   [ -z "$problems" ] || fail "the merged lists are not sorted, one item per line:
 $problems"
   # The merged runner's cases copy these from beside it, as fake_suite's do.
@@ -413,8 +570,12 @@ $problems"
 
 # CLAUDE.md's Docs section gives the rule: one sentence per line, one
 # sentence per table cell, an item at its sorted place in a list that other
-# cards add to, What's here among them, and how to find the tests that read
-# a doc, the ones that call docs_files among them. Beside the rule for a new
+# cards add to, What's here and the Tasks group among them, and how to find
+# the tests that read a doc, the ones that call docs_files among them. It
+# says that a new feature's docs in herdr go in a file of their own under
+# herdr/guide, with a line in a group of herdr/README.md's index at its
+# sorted place, a group's lines sorting by title, which
+# readme_index_links_every_guide_file checks. Beside the rule for a new
 # mod's block in the showcase, it says that the mod gets a docs file of its
 # own in herdr/guide/mods, and a row in What's here at its sorted place.
 claude_md_gives_the_docs_rule() {
@@ -422,7 +583,9 @@ claude_md_gives_the_docs_rule() {
   section=$(awk '/^## / { on = ($0 == "## Docs") } on' "$ROOT/CLAUDE.md")
   [ -n "$section" ] || { fail "CLAUDE.md has no Docs section"; return; }
   for want in 'one sentence per line' 'one sentence per table cell' 'its sorted place' \
-    "What's here in \`herdr/README.md\`" "search \`test/\` for the file's path" '`docs_files`'; do
+    "What's here in \`herdr/README.md\`" 'Tasks group' "search \`test/\` for the file's path" '`docs_files`' \
+    "A new feature's docs in herdr" '`herdr/guide/`' "\`herdr/README.md\`'s index" 'sort by title' \
+    '`readme_index_links_every_guide_file`'; do
     case $section in *"$want"*) ;; *) fail "CLAUDE.md's Docs section does not say '$want'" ;; esac
   done
   line=$(grep -A 1 -F 'showcase_places_every_mod' "$ROOT/CLAUDE.md" | sed -n 2p)
@@ -432,5 +595,5 @@ claude_md_gives_the_docs_rule() {
 }
 
 CASES="docs_have_one_sentence_per_line every_mod_and_layout_has_its_file
-  docs_links_resolve lists_cards_add_to_are_sorted
-  two_cards_adding_merge_clean claude_md_gives_the_docs_rule"
+  readme_index_links_every_guide_file docs_links_resolve pointers_into_a_readme_name_its_headings
+  lists_cards_add_to_are_sorted two_cards_adding_merge_clean claude_md_gives_the_docs_rule"

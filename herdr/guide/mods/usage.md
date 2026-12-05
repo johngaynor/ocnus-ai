@@ -15,7 +15,7 @@ ocnus usage [--json]
   A bar changes colour from 75% used, and again from 90%.
 - **The reading comes from the agents ocnus starts.**
   Claude Code hands a status line command the subscription's limits each time it updates the status line, which it does as the agent works.
-  On either account, `task new` and `task build` start `claude` with a `statusLine` in `--settings=` that runs `ocnus usage record <space> <card> <phase> <account>`, which saves the two limits, and when it read them, to `~/.config/ocnus/usage.json`, and adds what the session has used to `~/.config/ocnus/cost.db`, as that card's, for `task log` (see [Hand-offs](../../README.md#hand-offs)).
+  On either account, `task new` and `task build` start `claude` with a `statusLine` in `--settings=` that runs `ocnus usage record <space> <card> <phase> <account>`, which saves the two limits, and when it read them, to `~/.config/ocnus/usage.json`, and adds what the session has used to `~/.config/ocnus/cost.db`, as that card's, for `task log` (see [Hand-offs](../hand-offs/usage-per-step.md)).
   The account is what billing is on as the agent starts.
   It prints nothing, so the agents' status line is blank, and it takes the place of a status line of your own in those agents alone.
   A status line with no limits in it, as before an agent's first answer or on an API key, leaves the last reading as it was.
