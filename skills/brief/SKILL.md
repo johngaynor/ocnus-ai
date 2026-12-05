@@ -63,7 +63,7 @@ A brief never stops a run. Once it is given, go on as you were:
 
 ## At a needs-human stop
 
-Every `needs-human` stop in the six step skills, the `sdlc-*` ones, opens with a brief, as their section "The handoff block" says. It has the same three parts, and **Now:** is the question you are asking. It goes above the hand-off block in your message, and is in the session only: the hand-off you record holds what it always has.
+Every `needs-human` stop in the seven step skills, the `sdlc-*` ones, opens with a brief, as their section "The handoff block" says. It has the same three parts, and **Now:** is the question you are asking. It goes above the hand-off block in your message, and is in the session only: the hand-off you record holds what it always has.
 
 ```
 - **Task:** ABC-122, a Download CSV button on the orders page, in the Linear project Shop.

@@ -48,6 +48,7 @@ const SAMPLE = {
     { step: "plan", count: 0, marks: [], text: "0" },
     { step: "breakdown", count: 1, marks: ["needs-human"], text: "1" },
     { step: "start", count: 2, marks: [], text: "2 held" },
+    { step: "refresh", count: 1, marks: ["working"], text: "1" },
     { step: "build", count: 12, text: "12",
       marks: ["stuck", "needs-human", "needs-human", "working", "working", "working", "working", "working",
         "working", "working", "working", "working"] },
@@ -273,7 +274,7 @@ export default class StepCounts extends View {
     else if (this.error) body = [line(this.error, t.blocked)];
     else if (!this.space) body = [line(NOT_OCNUS, t.dim)];
     else body = [rows()];
-    // A line height of its own, so that the four rows of the left column fit
+    // A line height of its own, so that the four rows of each column fit
     // the 72px the layout gives the section, whatever the default is.
     return block().px(14).py(6).justify_center().line_height(1.25).overflow_hidden().text_size(11)
       .children(body);

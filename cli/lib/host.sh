@@ -165,7 +165,7 @@ create table if not exists model_waits (
 create index if not exists model_waits_ended on model_waits (ended);'
 # The steps of each phase, as a share names them.
 HOST_WRITE_UP_STEPS='define plan breakdown'
-HOST_BUILD_STEPS='build review pr'
+HOST_BUILD_STEPS='refresh build review pr'
 # The columns added since, each as its table and its name, with its type, one
 # a line. host_table gives them to a store made before them, as to a new one.
 HOST_ADDED='readings.net_in_kb integer
@@ -556,7 +556,7 @@ host_agents() {
 # HOST_TERMS_NOW holds them, by its process: its card and phase, and the step
 # that card is in. That is what its latest hand-off in its space says: the
 # step it names as next when it is done, as a `new` row names define and a
-# `start` row build, and its own step otherwise. A step that is not one
+# `start` row refresh, and its own step otherwise. A step that is not one
 # of the terminal's phase's is left empty, as for a write-up tab still open
 # once `task start` has started the build phase. One sqlite3 reads every
 # card's step, on the readings, with the hand-off store attached read-only,

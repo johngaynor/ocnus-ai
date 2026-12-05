@@ -17,7 +17,7 @@ as step, phase and harness, are in [GLOSSARY.md](GLOSSARY.md).
 ## Status
 
 ocnus takes a Linear card from its title to a merged pull request today.
-Six skills do the work, one for each step an agent runs, and a seventh,
+Seven skills do the work, one for each step an agent runs, and an eighth,
 `brief`, catches you up on a session:
 
 | Skill | What it does |
@@ -25,6 +25,7 @@ Six skills do the work, one for each step an agent runs, and a seventh,
 | `sdlc-define` | The define step: sets a card's type and writes its Specification |
 | `sdlc-plan` | The plan step: reads the card and the code, and writes the Plan |
 | `sdlc-breakdown` | The breakdown step: decides whether the card is one piece or several slices, then asks you to approve it, unless you have turned that approval off, and once it is approved records in Linear the other cards it waits on, and the cards in Todo that wait on it |
+| `sdlc-refresh` | The refresh step, the first of the build phase: checks an approved card's Plan against what has merged since it was written, first what the cards that blocked it changed, then everything else merged into its repos' default branches. It rewrites the Plan when only the Plan is out of date, and asks you when a Done when item would have to change. It changes no code |
 | `sdlc-build` | The build step: builds an approved card in its task, making the change the Plan describes, running the tests and committing, pushing nothing |
 | `sdlc-review` | The review step: checks the build step's work against the card's Done when, writes what it found on the card as its Review, and sends what is not met back to the build step |
 | `sdlc-pr` | The pr step: pushes a reviewed card's branch, opens its pull requests, moves the card to In Review and waits while you merge them, running no watch of its own: ocnus's watch records the merge and finishes the task. It never merges |
@@ -674,7 +675,7 @@ before.
 
 On the `default` layout, the Step counts section, right above Usage in the
 sidebar, shows where every card of the space that is showing stands, at a
-glance: the seven steps, from `define` to `pr`, each with a dot for every
+glance: the eight steps, from `define` to `pr`, each with a dot for every
 card that stands on it, and how many there are. A dot is amber when its card
 needs you, waiting on you or with its agent blocked on a prompt in its tab;
 blue while its agent is working; green, at `pr`, once the card is ready to
@@ -691,7 +692,7 @@ the cards of the space that is showing in two views. Agents lists the cards
 that are running, those whose tab ocnus opened is open with their phase
 still going on, the ones that need you first: Stuck, then Permission,
 Approve? and Asking, then Merge?, then Working. Each row has the card's
-parent, a bar for its seven steps, its status, how long it has been so and
+parent, a bar for its eight steps, its status, how long it has been so and
 the tokens its agents have used. Linear lists every open card under its
 parent card, with Start for a card not approved yet, Held and what it waits
 on for one that is held, and the rest as `task log` has them. A click on a
@@ -1044,33 +1045,52 @@ ocnus task build my-space ABC-122
 `task build` starts the agent for the build phase in the harness, `claude`
 unless `OCNUS_HARNESS` names another, with the `ocnus-build` phase
 profile on the `build` profile's model and effort, and a first message that
-has it build the card with the `sdlc-build` skill, check that work with the
-`sdlc-review` skill, and then put it up as a pull request with the `sdlc-pr`
-skill. If the agent stops, run the same command again in the tab. It runs only
-in the card's own task folder. With `--continue <message>` after the card, it
-continues the card's build session instead, with that message, on the same
-profile, model and effort, which a bare `claude --continue` would not give
-it. That is the session of the build agent `task build` started last, by the
-ID it gave `claude`, or `claude`'s last session in the task when none is
-recorded, as for an agent started before ocnus recorded sessions. ocnus's
-watch runs it to wake an agent that has exited (see below). Another harness
-refuses `--continue`. When a phase profile is not linked, `task new`
-and `task build` stop before they start anything, and say to run
-`ocnus update`. Both start the agent on the account `ocnus billing`
-sets, the subscription unless it is `api`; on `api` with no Anthropic key
-saved they stop before they start anything, and say to run
+has it check the card's Plan against what has merged since it was written
+with the `sdlc-refresh` skill, build the card with the `sdlc-build` skill,
+check that work with the `sdlc-review` skill, and then put it up as a pull
+request with the `sdlc-pr` skill. If the agent stops, run the same command
+again in the tab. It runs only in the card's own task folder. With
+`--continue <message>` after the card, it continues the card's build session
+instead, with that message, on the same profile, model and effort, which a
+bare `claude --continue` would not give it. That is the session of the build
+agent `task build` started last, by the ID it gave `claude`, or `claude`'s
+last session in the task when none is recorded, as for an agent started before
+ocnus recorded sessions. ocnus's watch runs it to wake an agent that has
+exited (see below). Another harness refuses `--continue`. When a phase profile
+is not linked, `task new` and `task build` stop before they start anything,
+and say to run `ocnus update`. Both start the agent on the account
+`ocnus billing` sets, the subscription unless it is `api`; on `api` with no
+Anthropic key saved they stop before they start anything, and say to run
 `ocnus billing key`. Another harness, named by `OCNUS_HARNESS`, starts as it
 always has, with no profile, model or effort. When the task has one repo and
 Claude Code has not trusted that repo yet, `task start` says so: Claude Code
 asks once in the tab, and not again for that repo. `task log` shows when the
 work was started and, under it, each note `task start` printed that still
-needs you, such as that one or a card it could not move in Linear, whoever
-ran it.
+needs you, such as that one or a card it could not move in Linear, whoever ran
+it.
 
 See [herdr/README.md](herdr/README.md#tasks) for the details.
 
-The build step reads the card's Plan, makes the change in the task's
-worktrees, runs the tests and commits on the task's branch. Since setup is
+The refresh step comes first. The Plan was written when the card was written
+up, which can be long before its task starts: a card that other cards block
+waits until they have merged, and ocnus's watch starts it then. By then they,
+and other cards merged beside them, may have changed what the Plan describes,
+such as a file it names or a helper it reuses. `sdlc-refresh` finds when the
+Plan was written, in `task log`, or in the log of the card a slice was cut
+from, and reads what has merged into each repo's default branch since: all
+of what each card that blocked it changed first, then everything else, by
+the files it touched. When nothing that merged touches the Plan, it hands
+off `done` with `build` next straight away. When only the Plan is out of
+date, it rewrites the Plan on the card, in the same form, changing only what
+the merges made wrong, and hands off `done`, with `flags` that start
+`Rewrote the Plan:` and say what changed and which merge made it change.
+When a Done when item would have to change, it changes nothing on the card
+and asks you, since the Specification is yours. It changes no code, pushes
+nothing and opens no pull request.
+
+Then the build step reads the card's Plan, as the refresh step left it,
+makes the change in the task's worktrees, runs the tests and commits on the
+task's branch. Since setup is
 off, it first installs into each worktree what the tests need, the way that
 repo's own docs say. It installs only: it starts no app, server or database,
 and asks you when the tests need one running. It runs the whole test suite
@@ -1100,10 +1120,12 @@ commits ahead of its default branch, and no other, it pushes the task's
 branch, never forced, and opens a pull request into the default branch, by the
 repo's own rules and pull request template. Each one links the card and says,
 for each Done when item, how the review step showed it and what is left to
-you. Once every one is open, it moves the card in Linear to In Review, the
-team's last started status, with `ocnus linear move <card> review`; in a
-team with one started status the card stays in it. When the card cannot be
-moved, it says so, and why, and goes on.
+you. When the refresh step rewrote the Plan, each one says so, and what
+changed in it, under **Plan refreshed:**, so that you never review the code
+against a Plan you have not seen. Once every one is open, it moves the card in
+Linear to In Review, the team's last started status, with
+`ocnus linear move <card> review`; in a team with one started status the card
+stays in it. When the card cannot be moved, it says so, and why, and goes on.
 
 Then it asks you to merge them, as `needs-human` with their links, and
 waits, running no watch of its own. Merge each one on GitHub yourself, or
@@ -1363,7 +1385,8 @@ named. See
 [herdr/README.md](herdr/README.md#finishing-a-task).
 
 Each skill also runs on its own in any Claude Code session, as
-`/sdlc-build ABC-122`, `/sdlc-review ABC-122` or `/sdlc-pr ABC-122`.
+`/sdlc-refresh ABC-122`, `/sdlc-build ABC-122`, `/sdlc-review ABC-122` or
+`/sdlc-pr ABC-122`.
 
 To work on ocnus itself, clone the repo and run `cli/ocnus install`
 from the clone instead. A clone also writes the dev profiles, the

@@ -1,11 +1,11 @@
 ---
 name: sdlc-build
-description: Build an approved Linear card in the task that `ocnus task start` made for it, by reading the card's Plan, making the change in the task's worktree, installing what its tests need and running them, and committing on the task's branch, then recording how the build step ended. Use this once a card is approved and its task started, whenever asked to build, implement or code a card in that task, even if the request only says "build ABC-123". It pushes nothing and opens no pull request.
+description: Build an approved Linear card in the task that `ocnus task start` made for it, by reading the card's Plan, making the change in the task's worktree, installing what its tests need and running them, and committing on the task's branch, then recording how the build step ended. Use this once a card is approved and its task started, after sdlc-refresh has checked its Plan against what has merged, whenever asked to build, implement or code a card in that task, even if the request only says "build ABC-123". It pushes nothing and opens no pull request.
 ---
 
 # Build a card
 
-The build step comes after the human has approved the card. Define said what is wanted, plan said how it will be built, and breakdown cut it into pieces the human approved. The build step makes the change that the Plan describes, in the task's worktree, and shows that each Done when item is true.
+The build step comes after the human has approved the card, and after the refresh step, the first step of the build phase. Define said what is wanted, plan said how it will be built, and breakdown cut it into pieces the human approved. The refresh step then checked the Plan against what has merged since it was written, and brought it up to date. The build step makes the change that the Plan describes, as it is on the card now, in the task's worktree, and shows that each Done when item is true.
 
 The human is not watching while it runs. They read the commits and the hand-off afterwards, so the commits have to match the Plan, and the hand-off has to say plainly how the build step ended and what it could not show.
 
