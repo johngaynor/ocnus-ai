@@ -72,6 +72,11 @@ Usage:
                                        its task, what has happened so far and what it is doing now
                                        (a model call; the last brief is kept until the card's next
                                        hand-off, and --refresh makes a new one)
+  ocnus task events <space> <card> [--step <step>] [--json]
+                                       list what the card's agents did, step by step, without the
+                                       code: the files each edited, its test runs and their totals,
+                                       its commands, its commits, and what it asked and was told
+                                       (--step for one step alone, --json for programs)
   ocnus linear key                    save your Linear API key, so ocnus can read and write Linear cards
                                        (it says when the key can read cards but not change them)
   ocnus linear read <card> [--json]    print a card whole: its head, with the cards that block it
@@ -354,6 +359,24 @@ agent runs in another harness, and one whose transcript Claude Code no
 longer keeps get no brief: it says why, and exits non-zero, as it does when
 Claude Code could not make the brief. --json gives the brief, or why there
 is none, as one line for programs.
+`task events` lists what the card's agents did, oldest first, under each
+step the card has been in, as `task log` times its steps: each event with
+its time, its kind and one line of text. An edit names the files the agent
+edited, edits made one after another being one event; a test run says how
+many cases passed and how many failed, or has no totals while it is still
+going or when they cannot be read, never 0; a commit gives its short hash
+and its subject; a command, any other command the agent ran, says what it
+was for, as the agent described it; a question is what the agent asked you
+in a needs-human hand-off, and an answer what you said to it. It never gives
+a file's contents or a diff, and of what a command printed only a test run's
+totals and a commit's hash and subject. --step lists one step alone, each
+time the card was in it. It reads the transcripts Claude Code keeps of the
+sessions `task new` and `task build` record, so it lists what an agent has
+done so far while it works, and still lists a card that has merged. A step
+whose agent's session was not recorded, as for a card from before sessions
+were, or whose transcript Claude Code no longer keeps, says not recorded,
+never that the agent did nothing. --json gives the same as one line, for
+programs.
 
 `host on` turns on a record of how hard this machine, the host, works while
 ocnus's agents are open, and `host off` turns it off and deletes every
@@ -644,10 +667,10 @@ read: help, status, space ls, space team <name> with no teams,
 profile ls, linear archive alone or with --json, tests and tests ls, each
 alone or with --json, approval alone or with --json, billing alone or with
 --json, chain alone or with --json, usage alone or with --json, task ls,
-task log and task asks. task log and usage read cost.db as they read the
-hand-off store, without changing either, and usage record, which writes the
-usage reading and cost.db, is refused. Every other command stops before it
-does anything, says why, and leaves this machine as it was.
+task log, task asks and task events. task log and usage read cost.db as
+they read the hand-off store, without changing either, and usage record,
+which writes the usage reading and cost.db, is refused. Every other command
+stops before it does anything, says why, and leaves this machine as it was.
 OCNUS_LIVE=1, set for that one run, runs it for real. The installed
 ocnus is never stopped, whatever folder it is run from.
 EOF
@@ -801,7 +824,7 @@ TEMPLATE_MARK='<!-- ocnus:template -->'
 
 # Sourced, so every file shares the settings above and each other's functions.
 LIB=$REPO/cli/lib
-for part in common guard banner links recipes trust settings space linear archive tests approval billing chain usage cost task finish close agents github merges handoff asks sessions brief host commands; do
+for part in common guard banner links recipes trust settings space linear archive tests approval billing chain usage cost task finish close agents github merges handoff asks sessions brief host events commands; do
   [ -f "$LIB/$part.sh" ] ||
     { printf 'ocnus: %s is missing; reinstall ocnus\n' "$LIB/$part.sh" >&2; exit 1; }
   # shellcheck source=/dev/null
