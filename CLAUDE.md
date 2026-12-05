@@ -135,6 +135,7 @@ The `ocnus-reviewer` grades what it finds; the `ocnus-verifier` tries to refute 
 
 The phase profiles in `agents/`, `write-up` and `build`, are a different thing: the ones `task new` and `task build` start `claude` with, which `ocnus install` links into `~/.claude/agents`.
 Each starts with `--model=` and `--effort=` from the same settings file, for the write-up phase and for the build phase.
+A third, `ocnus-research`, is the one `task new` starts for a research card, which asks a question instead of a change: it runs on the write-up phase's model and effort, and has no Edit or Write tool.
 
 ## Herdr's docs
 

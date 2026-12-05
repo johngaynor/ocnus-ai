@@ -4,6 +4,7 @@ Once a card's build phase has started, its write-up session has nothing left to 
 Nor has it once `task start` has held the card for a card that blocks it: all there is to know of a held card is in Linear, its status and its blockers, and the watch opens a new build tab once it starts the card.
 One command ends the session and closes its tab.
 `task start` runs it itself, so you run it only for a write-up session it left open.
+A research card's session, in the same tab, has nothing left to do once you have closed the card, so `task handoff` runs the same command the same way once it has recorded the card's end, and the command calls it the research session (see [Research cards](research-cards.md)).
 
 ```sh
 ocnus task close <space> <card>

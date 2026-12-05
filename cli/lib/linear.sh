@@ -841,8 +841,12 @@ linear_read() {
 # is done. The slices and the blockers are the only things created; nothing
 # else in Linear is changed, and nothing is removed.
 
-# The types a card can have. Each is the start of the card's branch name.
-CARD_TYPES='feat fix chore'
+# The types a card can have. Each of the branch types is the start of the
+# card's branch name. A research card asks a question instead, which its
+# agent answers on the card, so research names no branch: `task start`
+# refuses one, and `task new` starts its agent (task.sh).
+BRANCH_TYPES='feat fix chore'
+CARD_TYPES="$BRANCH_TYPES research"
 
 # Change a card: its fields as Linear's IssueUpdateInput names them, in $2 as
 # JSON. Linear's answer gives back what is asked for in $3.
@@ -872,14 +876,14 @@ TYPE_QUERY='query($team: String!, $number: Float!, $type: String!, $group: Strin
 # Set a card's type: its one label in the Type group. The label is the card's
 # team's, or the workspace's when the team has none. Any other label of the
 # group comes off; the card's other labels are never sent, so they stay.
-#   ocnus linear type <card> <feat|fix|chore>
+#   ocnus linear type <card> <feat|fix|chore|research>
 linear_type() {
   local card=${1:-} type=${2:-} key vars data plan add remove was saved lost
-  [ "$#" -eq 2 ] || die "usage: ocnus linear type <card> <feat|fix|chore>, like: ocnus linear type ABC-122 feat"
+  [ "$#" -eq 2 ] || die "usage: ocnus linear type <card> <$(printf '%s' "$CARD_TYPES" | tr ' ' '|')>, like: ocnus linear type ABC-122 feat"
   [[ $card =~ $CARD_RE ]] || die "'$card' is not a card ID like ABC-122."
   card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
   in_list "$type" "$CARD_TYPES" ||
-    die "'$type' is not a card type. A card's type is one of: $CARD_TYPES (see https://conventionalbranch.org)."
+    die "'$type' is not a card type. A card's type is one of: $CARD_TYPES (each but research starts the card's branch name, see https://conventionalbranch.org)."
   linear_tools
   key=$(linear_saved_key) || exit 1
   vars=$(jq -cn --arg team "${card%-*}" --arg number "${card##*-}" --arg type "$type" --arg group "$TYPE_GROUP" \
@@ -936,8 +940,11 @@ linear_type() {
 # Specification, Plan and Review are folded away; the human reads the
 # Breakdown to approve the card, so it is left open. The Review, which
 # sdlc-review writes, comes last: an open Breakdown ends at the next fold,
-# which is the Review's heading.
-CARD_SECTIONS='Specification Plan Breakdown Review'
+# which is the Review's heading. A research card has its own three, which
+# sdlc-research writes in this order: the Question and the Notes folded
+# away, and the Findings left open, since the human reads them to close the
+# card. The open Findings end at the Notes' fold.
+CARD_SECTIONS='Specification Plan Breakdown Review Question Findings Notes'
 
 # The question for linear section: the card and its description.
 SECTION_QUERY='query($team: String!, $number: Float!) {
@@ -1026,7 +1033,7 @@ SECTION_BODY_CHECK=$SECTION_FORMS'
 # the heading and the folding are added here. The whole description is sent
 # back, then what Linear saved is read: the text above the section must be as
 # it was, and the section there once.
-#   ocnus linear section <card> <Specification|Plan|Breakdown|Review> [--replace]
+#   ocnus linear section <card> <Specification|Plan|Breakdown|Review|Question|Findings|Notes> [--replace]
 linear_section() {
   local card=${1:-} name=${2:-} replace=false open=false body key vars data id placed new before check
   [ "$#" -ge 2 ] && [ "$#" -le 3 ] ||
@@ -1040,7 +1047,7 @@ linear_section() {
   card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
   in_list "$name" "$CARD_SECTIONS" ||
     die "'$name' is not a section ocnus writes. The sections are: $CARD_SECTIONS."
-  [ "$name" != Breakdown ] || open=true
+  case $name in Breakdown | Findings) open=true ;; esac
   [ ! -t 0 ] || die "give the section's body on stdin, like: ocnus linear section $card $name <<'EOF'"
   # jq reads the body, so it is checked for before the body is.
   linear_tools
@@ -1252,8 +1259,8 @@ linear_slices() {
     none) die "Linear has no card $card that the saved key can see. Check the ID, then run this again." ;;
     sub) die "$card is itself a sub-issue, of $(printf '%s' "$plan" | jq -r "$PLAIN_DEF"' .parent | plain'), and slices go one level deep. Nothing was made." ;;
     more) die "$card has more than $READ_SUBS sub-issues, more than ocnus reads, so it cannot tell which slices are there already. Nothing was made." ;;
-    notype) die "$card has no type, and its slices take the card's. Set it with: ocnus linear type $card <$(printf '%s' "$CARD_TYPES" | tr ' ' '|')>, then run this again. Nothing was made." ;;
-    types) die "$card has more than one type ($(printf '%s' "$plan" | jq -r "$PLAIN_DEF"' .types | plain')), and its slices take the card's. Set the one with: ocnus linear type $card <$(printf '%s' "$CARD_TYPES" | tr ' ' '|')>, then run this again. Nothing was made." ;;
+    notype) die "$card has no type, and its slices take the card's. Set it with: ocnus linear type $card <$(printf '%s' "$BRANCH_TYPES" | tr ' ' '|')>, then run this again. Nothing was made." ;;
+    types) die "$card has more than one type ($(printf '%s' "$plan" | jq -r "$PLAIN_DEF"' .types | plain')), and its slices take the card's. Set the one with: ocnus linear type $card <$(printf '%s' "$BRANCH_TYPES" | tr ' ' '|')>, then run this again. Nothing was made." ;;
     twice) die "$card has two sub-issues titled '$(printf '%s' "$plan" | jq -r "$PLAIN_DEF"' .name | plain')', $(printf '%s' "$plan" | jq -r "$PLAIN_DEF"' .ids | plain'), so ocnus cannot tell which is the slice. Make it one in Linear, then run this again. Nothing was made." ;;
     *) die "Linear's answer was not one ocnus can read. Something between this machine and Linear may be answering for it." ;;
   esac
@@ -2110,6 +2117,6 @@ cmd_linear() {
     move) shift; linear_move_cmd "$@" ;;
     read) shift; linear_read "$@" ;;
     archive) shift; linear_archive_cmd "$@" ;;
-    *) die "usage: ocnus linear key, or: ocnus linear read <card> [--json], or: ocnus linear type <card> <feat|fix|chore>, or: ocnus linear section <card> <Specification|Plan|Breakdown|Review> [--replace], or: ocnus linear slices <card>, or: ocnus linear block <card> <blocker>..., or: ocnus linear new <space> [--team <team>] [--json] <title>, or: ocnus linear move <card> <approved|started|review|done>, or: ocnus linear archive [on|off|--json] (see: ocnus help)" ;;
+    *) die "usage: ocnus linear key, or: ocnus linear read <card> [--json], or: ocnus linear type <card> <feat|fix|chore|research>, or: ocnus linear section <card> <Specification|Plan|Breakdown|Review|Question|Findings|Notes> [--replace], or: ocnus linear slices <card>, or: ocnus linear block <card> <blocker>..., or: ocnus linear new <space> [--team <team>] [--json] <title>, or: ocnus linear move <card> <approved|started|review|done>, or: ocnus linear archive [on|off|--json] (see: ocnus help)" ;;
   esac
 }

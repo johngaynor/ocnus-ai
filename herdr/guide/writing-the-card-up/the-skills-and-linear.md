@@ -8,8 +8,8 @@
   | Command | What it does |
   |---|---|
   | `ocnus linear read <card> [--json]` | Prints the card whole: its ID and title, then its status, labels and parent, a line for each card that blocks it, `Blocked by: <ID>  <status>  <title>`, and for each card it blocks, `Blocks: <ID>  <status>  <title>`, done or not, then its Linear project (each when it has one) and URL, the description with its sections as written, each comment with who wrote it and when, oldest first, and each sub-issue with its ID, status and title, oldest first, in the order they were made, which is the order `linear slices` makes a card's slices in. |
-  | `ocnus linear type <card> <feat\|fix\|chore>` | Sets the card's type: its one label in the `Type` label group, the team's or else the workspace's. |
-  | `ocnus linear section <card> <Specification\|Plan\|Breakdown\|Review> [--replace]` | Adds the section, its body on stdin, below the description. |
+  | `ocnus linear type <card> <feat\|fix\|chore\|research>` | Sets the card's type: its one label in the `Type` label group, the team's or else the workspace's. |
+  | `ocnus linear section <card> <Specification\|Plan\|Breakdown\|Review\|Question\|Findings\|Notes> [--replace]` | Adds the section, its body on stdin, below the description. |
   | `ocnus linear slices <card>` | Makes the card's slices, given on stdin, as its sub-issues, in order: for each slice a line `<n>. <name>`, and its description indented below it. |
   | `ocnus linear block <card> <blocker>...` | Records in Linear that each blocker given blocks the card: a relation of the kind blocks, from the blocker to the card, as `linear slices` makes between slices. |
   | `ocnus linear move <card> <approved\|started\|review\|done>` | Moves the card forward to its team's first not-started status (Todo in Lab, Ready for Dev in PHY), its first started status (In Progress), its last started one (In Review), or its first completed one (Done), picked by its kind and its place in the team's order, not by its name. |
@@ -22,10 +22,12 @@
     A card with more than 100 comments, 50 sub-issues, 100 labels, or 50 relations to other cards or from them, is not printed, since what was read would pass for the whole: the command says so and exits non-zero.
     When it fails it prints nothing on stdout.
     It needs only Read permission.
-  - `ocnus linear type <card> <feat|fix|chore>`: Any other type comes off; the card's other labels are never touched.
+  - `ocnus linear type <card> <feat|fix|chore|research>`: Any other type comes off; the card's other labels are never touched.
     A missing label is refused, never made.
-  - `ocnus linear section <card> <Specification|Plan|Breakdown|Review> [--replace]`: Specification, Plan and Review are folded away, in the form Linear keeps them in, `+++ ## <name>` … `+++` (one written as `>>>` is read the same); the Breakdown is left open, because you read it to approve the card.
+    Each type but `research` starts the card's branch name: a research card asks a question, which its agent answers on the card, so it has no branch (see [Research cards](../research-cards.md)).
+  - `ocnus linear section <card> <Specification|Plan|Breakdown|Review|Question|Findings|Notes> [--replace]`: Specification, Plan and Review are folded away, in the form Linear keeps them in, `+++ ## <name>` … `+++` (one written as `>>>` is read the same); the Breakdown is left open, because you read it to approve the card.
     The Review, which the review step writes, comes after the Breakdown, and each later round puts its own in the last one's place with `--replace`.
+    A research card has three of its own, which the research step writes in this order: the Question and the Notes folded away, and the Findings left open, because you read them to close the card, so a `#` or `##` heading is refused in them as in the Breakdown.
     A section of that name already there is refused, unless `--replace` puts the new one in its place; `--replace` with none there is refused too.
     A body is refused when a line in it would end the section early or start a second one: a fold line, and in the Breakdown a `#` or `##` heading.
     A line inside a fenced code block is never taken for a section.

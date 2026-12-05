@@ -15,8 +15,9 @@ Define says what and why. How it will be built belongs to plan, and whether it i
 
 1. Get the card. If you weren't given a card ID, ask for one.
 2. Read the card with `ocnus linear read <card ID>`: title, description, labels and comments.
-3. If the card already has a Specification section, don't write a second one. If the human has asked for it to be revised, revise it in place, with `--replace` (see section 4). Otherwise tell the human and ask whether they want it revised, and if they don't, hand off as `done` without changing it.
-4. Read the space's `SPACE.md`, or its `PROJECT.md` on a machine set up before (the space's `CLAUDE.md` links to whichever it has), and look at only enough of the product, docs and code to use the right names and to know what exists today. Stop there. Working out the approach is plan's job, and doing it now tends to leak files and design into the Specification.
+3. If the card is typed `research`, it asks a question instead of a change, and this skill does not define it: do as the row for it in If something goes wrong says.
+4. If the card already has a Specification section, don't write a second one. If the human has asked for it to be revised, revise it in place, with `--replace` (see section 4). Otherwise tell the human and ask whether they want it revised, and if they don't, hand off as `done` without changing it.
+5. Read the space's `SPACE.md`, or its `PROJECT.md` on a machine set up before (the space's `CLAUDE.md` links to whichever it has), and look at only enough of the product, docs and code to use the right names and to know what exists today. Stop there. Working out the approach is plan's job, and doing it now tends to leak files and design into the Specification.
 
 ## 1. Set the type
 
@@ -171,6 +172,7 @@ EOF
 | The collapsed section shows as plain `>>>` text | Leave the content as it is and tell the human. Don't keep reformatting it |
 | `ocnus linear type` says the label it needs doesn't exist | Don't create it. Finish the Specification, and tell the human which label is missing |
 | The card carries more than one type label | `ocnus linear type` leaves only the one you give it |
+| The card is typed `research` | Change nothing, its type included, and hand off as `failed`. A research card asks a question, which the `sdlc-research` skill answers, and `ocnus task new` starts that skill's own agent in place of this one once it can read the card's type in Linear. Say in `reason` to close this tab and start the card again with `ocnus task new`, with a Linear key saved (`ocnus linear key`) and Linear in reach |
 
 If something fails that isn't on this list, stop and tell the human what happened. Don't work around it.
 

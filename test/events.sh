@@ -198,7 +198,7 @@ task_events_refuses_what_it_cannot_make_sense_of() {
   events_refused '*which card?*' events demo --json
   events_refused "*'ABC' is not a card ID*" events demo ABC --json
   events_refused "*is not a card ID*" events demo "ABC-122' or '1' = '1" --json
-  events_refused "*'start' is not a step an agent runs*define plan breakdown refresh build review pr*" events demo ABC-122 --step start --json
+  events_refused "*'start' is not a step an agent runs*define plan breakdown research refresh build review pr*" events demo ABC-122 --step start --json
   events_refused "*'merged' is not a step an agent runs*" events demo ABC-122 --step merged
   events_refused "*'Build' is not a step an agent runs*" events demo ABC-122 --step Build --json
   events_refused "*'' is not a step an agent runs*" events demo ABC-122 --step '' --json

@@ -32,8 +32,8 @@ project.
 
 ## Step
 
-One of the nine stages a card goes through, in this order: define, plan,
-breakdown, start, refresh, build, review, pr and merged. Each step but start
+One of the stages a card goes through: define, plan, breakdown, start, refresh, build, review, pr and merged, in this order, or research and then merged for a research card.
+Each step but start
 and merged is the skill of its name, such as `sdlc-define`. Start is the
 `ocnus task start` command, which the write-up agent runs once the card is
 approved, and the chain for a card that was held. A held card that a
@@ -41,6 +41,8 @@ canceled card blocks has two more start rows: the question ocnus's watch
 asks the human about it, `start` `needs-human`, and the human's answer,
 `start` `answered`, which `task answer` records. Merged is where a card
 ends: it is only ever named as the next step.
+A research card, one typed `research`, asks a question instead of asking for a change, and its one step, research, answers the question on the card.
+Its research step names merged next once the human closes the card, which moves the card to Done in Linear, and `task log` shows that end as closed, since nothing merged.
 
 A hand-off names its step on its `step:` line, as in `step: define`.
 
@@ -52,6 +54,7 @@ The steps one agent runs. There are two:
   `task new` starts. It ends when the card is approved: by the human, or,
   with the breakdown approval off, by the setting, on a card breakdown has
   no doubt about.
+  For a research card, it is the research step alone, run by the agent `task new` starts for it in the write-up agent's place, and it ends when the human closes the card.
 - **The build phase**: refresh, build, review and pr, run by the agent
   `task build` starts. It ends when the pull requests have merged.
 
@@ -142,6 +145,7 @@ under way. A running card's agent
 may still be stuck, as when it has exited in a tab that is open. The card
 list's Agents view lists the running cards, and `task log <space> --json`
 says which they are.
+A research card's tab is its write-up tab, and the card is running while that tab is open, until the human closes the card.
 
 ## Brief
 
@@ -216,6 +220,10 @@ and `task asks` does not list it: a question it asks mid-step with Claude
 Code's own list of options, a plan to approve, or a sign-in. `task log`
 says that such an agent is waiting in its tab.
 
+**The Question**, with a capital Q, is something else: the section the research step writes on a research card, saying what the card asks and what would count as an answer.
+The research step writes two more after it: the Findings, which open with the answer, and the Notes, the material the Findings rest on.
+The research step's own question, whether the Findings answer the card so that it can be closed, is a choice.
+
 ## Phase profile and dev profile
 
 A profile is a Claude Code agent definition: a file that gives a session its
@@ -224,12 +232,12 @@ tools. There are two kinds:
 - **The phase profiles**, `write-up` and `build`, in `agents/`. `claude` starts
   with `ocnus-write-up` for the write-up phase and with `ocnus-build`
   for the build phase.
+  For a research card, `task new` starts `claude` with a third, `ocnus-research`, on the `write-up` profile's model and effort, since it has none of its own.
 - **The dev profiles**, `reviewer` and `verifier`, in `.claude/profiles/`. They
   are the `ocnus-reviewer` and `ocnus-verifier` subagents, for work on
   ocnus itself.
 
-Each of the four runs on the model and effort `ocnus profile set` gives
-it.
+`ocnus profile set` gives each of the four it names, `write-up`, `build`, `reviewer` and `verifier`, the model and effort it runs on, and `ocnus-research` runs on the `write-up` profile's.
 
 ## Agent
 

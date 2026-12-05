@@ -16,10 +16,11 @@
     The rows and `current` add up to `spent`, in tokens and in millionths of a dollar.
     Each of the list's `cards` has `tokens`, `cost` and `partial`, that same total, from one query for the space.
   - **Which rows are recorded.**
-    A row's figures are recorded when a session of its phase had its first reading in the row's run and no later than the row: the build phase's for `refresh`, `build`, `review` and `pr` rows, the write-up phase's for `define`, `plan` and `breakdown` rows.
+    A row's figures are recorded when a session of its phase had its first reading in the row's run and no later than the row: the build phase's for `refresh`, `build`, `review` and `pr` rows, the write-up phase's for `define`, `plan`, `breakdown` and `research` rows.
     A `new` or `start` row goes by the row after it.
     So a step whose agent ran before this version shows as not recorded, never as 0.
     The write-up agent's turns after `task start` has recorded its row count on that row, and the build phase's agent's turns after its merge is recorded count on the merge's row.
+    A research card's agent's turns after its end is recorded count on the end's row the same way.
   - **The figures stay.**
     They are sums, by session, by the hand-off each turn came after, by day and by account, so they are still given once the card has merged, its task is finished and Claude Code no longer keeps the session's transcript.
     `task log` attaches the file read-only, in a worktree's copy too, and without it every row is not recorded.

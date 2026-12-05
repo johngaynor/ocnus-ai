@@ -1283,7 +1283,7 @@ honors_herdr_app_home() {
 
 install_links_skills() {
   "$E" install >/dev/null || fail "install exited non-zero"
-  for s in sdlc-define sdlc-plan sdlc-breakdown sdlc-refresh sdlc-build sdlc-review sdlc-pr brief; do
+  for s in sdlc-define sdlc-plan sdlc-breakdown sdlc-refresh sdlc-build sdlc-review sdlc-pr sdlc-research brief; do
     is_link_to "$SK/$s" "$REPO/skills/$s" || fail "$s not linked"
     [ -f "$SK/$s/SKILL.md" ] || fail "$s has no SKILL.md through the link"
   done
@@ -1348,7 +1348,7 @@ honors_claude_config_dir() {
 
 install_links_the_profiles() {
   "$E" install >/dev/null || fail "install exited non-zero"
-  for a in ocnus-write-up.md ocnus-build.md; do
+  for a in ocnus-write-up.md ocnus-build.md ocnus-research.md; do
     is_link_to "$AG/$a" "$REPO/agents/$a" || fail "$a not linked into $AG"
     [ -f "$AG/$a" ] || fail "$a cannot be read through the link"
   done
@@ -1505,7 +1505,7 @@ a_persons_reviewer_file_is_left_alone() {
   out=$("$E" install) || fail "install exited non-zero: $out"
   "$E" update --no-pull >/dev/null || fail "update exited non-zero"
   "$E" profile set reviewer effort low >/dev/null || fail "profile set exited non-zero"
-  [ "$(machine_snapshot | grep '/\.claude/agents/' | grep -v 'ocnus-build\|ocnus-write-up')" = "$before" ] ||
+  [ "$(machine_snapshot | grep '/\.claude/agents/' | grep -v 'ocnus-build\|ocnus-research\|ocnus-write-up')" = "$before" ] ||
     fail "a person's file was changed: $(machine_snapshot | grep '/\.claude/agents/')"
   case $out in *"skipped  agents/ocnus-reviewer.md (a file of your own is there"*) ;; *) fail "did not say the reviewer was skipped: $out" ;; esac
   case $out in *"skipped  agents/ocnus-verifier.md (a file of your own is there"*) ;; *) fail "did not say the verifier was skipped: $out" ;; esac

@@ -98,6 +98,10 @@ It is a second view of the `needs-you` mod, so `vibe.json` holds nothing more fo
 
   `Session ended: the card merged and ocnus's watch finished its task.`
 
+  once a research card has been closed, which ends it with nothing merged:
+
+  `Session ended: the research card was closed, and ocnus put its tab away.`
+
   and otherwise:
 
   `No agent is running for this card.`
