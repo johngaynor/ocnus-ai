@@ -1336,7 +1336,7 @@ read afterwards. It is off until you turn it on, and works on macOS only.
 
 ```sh
 ocnus host on                 # turn recording on
-ocnus host report [<period>]  # the host's numbers summed up, what used the most, and where the steps' time went
+ocnus host report [<period>]  # the host's numbers and the work summed up, and where the steps' time went
 ocnus host report --card <space> <card> --json  # what the host recorded while each of a card's steps ran, as JSON for programs
 ocnus host off                # turn it off, and delete every reading
 ocnus host                    # whether recording is on, and what it has
@@ -1415,16 +1415,21 @@ of memory pressure. An average weighs each reading by its seconds in the
 period. One of the levels is how much of the CPU recording used, its
 average with watching the test runs included. A number that no reading in
 the period holds, as on a Mac without it or in readings from before it was
-recorded, is shown as not read, never as 0. Then it lists the
-10 steps and the 10 phases that used the most CPU time in the period, and
-the 10 of each that held the most memory at once, each one card's own, such
-as LAB-150's build step, with how long it ran. Then come the 10 test runs
-that used the most CPU time, and the 10 that held the most memory at once,
-each named by its card, its repo and when it started, with how long it ran.
-Then it says where the steps' time went: the agents' time in all on the
-host, waiting on the model and the rest, then the same for the 10 steps open
-longest, each one card's own, such as LAB-152's build step, and how many
-steps had no split.
+recorded, is shown as not read, never as 0. Then it sums up the work in
+the period by kind, never card by card, and ranks none of it. For each
+step, in their order from `define` to `pr`, and each phase, `write-up` then
+`build`: how many cards were in it, how long their agents were open in all,
+on average and at the longest, the CPU time they used, and the most memory
+one card held at once. A tab that holds its shell alone counts for none of
+it. For each repo's test runs that started in the period, the repos in the
+order of their names: how many there were, how long those that ended took
+in all, on average and at the longest, the CPU time they used, the most
+memory one held, and how many were cut short or are still going. A figure
+that was not read, such as the CPU time in readings from before the cores
+were counted, is shown as not read, and a list with none says
+`none recorded`. Then it says where the steps' time went: the agents' time
+in all on the host, waiting on the model and the rest, then the same for
+each step, every card's in it together, and how many steps had no split.
 
 `ocnus host report --card <space> <card> --json` gives a program what
 the host recorded while each of a card's steps ran, as one line of JSON, so

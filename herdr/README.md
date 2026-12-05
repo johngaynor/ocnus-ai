@@ -2400,7 +2400,7 @@ turn it on, and works on macOS only.
 ocnus host                    # whether recording is on, and what it has
 ocnus host on                 # turn recording on
 ocnus host off                # turn it off, and delete every reading
-ocnus host report [<period>]  # the host's numbers summed up, what used the most, and where the steps' time went
+ocnus host report [<period>]  # the host's numbers and the work summed up, and where the steps' time went
 ocnus host report --card <space> <card> --json  # what the host recorded while each of a card's steps ran, as JSON for programs
 ocnus tests run <command>     # run a test command, and record the test run
 ```
@@ -2764,21 +2764,30 @@ of it, summed up as what it is, and none is judged:
   has no Wi-Fi signal, or readings from before the network and the power and
   heat were recorded. It is never shown as 0.
 
-Then come the steps, the phases and the test runs that used the most:
+Then comes the work, summed up by kind, never card by card. None of it is
+ranked, and no card is named:
 
-- **The 10 steps and the 10 phases that used the most CPU time** in the
-  period, and **the 10 of each that held the most memory at once**. Each is
-  one card's own, such as LAB-150's build step or its write-up phase. A
-  step's CPU time is its shares' CPU, as a share of all cores, over the part
-  of each reading in the period, on that reading's cores, and a phase's is
-  its steps' together. Its memory is the most its shares held in one
-  reading. Beside each is how long it ran: the recorded time it was in.
-- **The 10 test runs that used the most CPU time**, of those that started in
-  the period, and **the 10 that held the most memory at once**, each named by
-  its card, its repo and when it started, with how long it ran. A run the
-  recorder cut short says so, and is ranked by the CPU the recorder counted
-  of it, or by its memory alone when it counted none; one still going says
-  that in place of its time.
+- **Each step and each phase** in the period, under `Steps:` and
+  `Phases:`, the steps in their order from `define` to `pr` and the phases
+  `write-up` then `build`, each with how many cards were in it, how long
+  their agents were open in all, on average and at the longest, the CPU time
+  they used, and the most memory one card held at once. A card counts for
+  its shares while its agent was open, for the part of each reading in the
+  period, once a reading however many of its tabs were in the step, and a
+  tab that holds its shell alone counts for nothing. Its CPU time is its
+  shares' CPU, as a share of all cores, over that part, on that reading's
+  cores, and its memory is the most its shares held in one reading. So a
+  step's time in all is how long its agents were open, as where the steps'
+  time went counts it.
+- **Each repo's test runs**, under `Test runs:`, of those that started in
+  the period, the repos in the order of their names: how many there were,
+  how long those that ended took in all, on average and at the longest, the
+  CPU time they used, and the most memory one held. When any were cut short
+  by the recorder, as their process had gone, or are still going, the line
+  ends with how many of each.
+- **Not read** stands in place of a figure nothing in the period holds,
+  such as the CPU time in readings from before the cores were counted, or
+  the time of a repo whose runs are all still going.
 - **With no step, phase or test run in the period**, as when no agent was
   tied to a card, the report says so in place of the lists. With some, a
   list that has none says `none recorded`.
@@ -2789,12 +2798,12 @@ Then comes where the steps' time went:
   rest, from the splits in the period, each reading's split counted for the
   part of the reading in the period, as the report counts a reading. With
   it is how long they were open, which the three add up to.
-- **The 10 steps open longest**, each one card's own, such as LAB-152's
-  build step, with the same: how long its agents were open with a split,
+- **Each step**, in their order from `define` to `pr`, with the same, every
+  card's splits in it added up: how long its agents were open with a split,
   and its three parts, each to the second.
-- **How many steps had no split**: steps open in the period with no split,
-  as of an agent started in another harness or while recording was off.
-  With no split in the period, or a store made before the splits, the
+- **How many steps had no split**: each card's step open in the period with
+  no split, as of an agent started in another harness or while recording was
+  off. With no split in the period, or a store made before the splits, the
   report says no step was split.
 
 ```
@@ -2843,30 +2852,21 @@ Power and heat:
   Low Power Mode     on 0s, off 9h 41m
   thermal state      nominal 9h 12m, fair 25m 00s, serious 4m 00s, critical 0s
 
-Steps that used the most CPU time:
-  LAB-150 build step       CPU time 1h 12m, ran 2h 40m
-  LAB-149 review step      CPU time 22m 05s, ran 51m 10s
-Steps that held the most memory at once:
-  LAB-150 build step       memory 3412 MB, ran 2h 40m
-  LAB-149 review step      memory 1890 MB, ran 51m 10s
-Phases that used the most CPU time:
-  LAB-150 build phase      CPU time 1h 31m, ran 3h 48m
-  LAB-151 write-up phase   CPU time 9m 40s, ran 1h 05m
-Phases that held the most memory at once:
-  LAB-150 build phase      memory 3412 MB, ran 3h 48m
-  LAB-151 write-up phase   memory 1204 MB, ran 1h 05m
-Test runs that used the most CPU time:
-  LAB-150 ocnus 2026-11-29 14:02 CPU time 6m 10s, ran 2m 05s
-  LAB-149 ocnus 2026-11-28 10:41 CPU time 5m 58s, ran 2m 01s
-Test runs that held the most memory at once:
-  LAB-150 ocnus 2026-11-29 14:02 memory 1830 MB, ran 2m 05s
-  LAB-149 ocnus 2026-11-28 10:41 memory 1795 MB, ran 2m 01s
+Steps:
+  plan               2 cards, 1h 05m in all, 32m 30s on average, 41m 10s at the longest; CPU time 9m 40s; memory 1204 MB at most
+  build              3 cards, 5h 12m in all, 1h 44m on average, 2h 40m at the longest; CPU time 2h 03m; memory 3412 MB at most
+  review             2 cards, 1h 22m in all, 41m 00s on average, 51m 10s at the longest; CPU time 31m 20s; memory 1890 MB at most
+Phases:
+  write-up           2 cards, 1h 05m in all, 32m 30s on average, 41m 10s at the longest; CPU time 9m 40s; memory 1204 MB at most
+  build              3 cards, 6h 34m in all, 2h 11m on average, 3h 31m at the longest; CPU time 2h 34m; memory 3412 MB at most
+Test runs:
+  ocnus              14 runs, 28m 10s in all, 2m 01s on average, 2m 05s at the longest; CPU time 1h 24m; memory 1830 MB at most
 
 Where the steps' time went:
-  all agents               open 3h 31m: on the host 1h 02m, waiting on the model 1h 49m, the rest 40m 00s
-  LAB-150 build step       open 2h 40m: on the host 51m 20s, waiting on the model 1h 22m, the rest 26m 40s
-  LAB-149 review step      open 51m 10s: on the host 10m 40s, waiting on the model 27m 00s, the rest 13m 30s
-  1 step had no split, as an agent's time is split only when it starts in Claude Code while recording is on
+  all agents         open 6h 34m: on the host 1h 31m, waiting on the model 3h 58m, the rest 1h 05m
+  build              open 5h 12m: on the host 1h 20m, waiting on the model 3h 02m, the rest 50m 00s
+  review             open 1h 22m: on the host 11m 00s, waiting on the model 56m 00s, the rest 15m 00s
+  2 steps had no split, as an agent's time is split only when it starts in Claude Code while recording is on
 ```
 
 `ocnus host report --card <space> <card> --json` gives what the host
