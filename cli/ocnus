@@ -29,7 +29,8 @@ Usage:
                                        set the model or the effort of one profile: write-up,
                                        build, reviewer or verifier
   ocnus task ls <space> [--json]       list the open cards of the space's Linear teams, by status
-  ocnus task new <space> <card>        write a card up: an agent defines, plans and breaks it down
+  ocnus task new <space> <card>        write a card up: an agent defines, plans and breaks it down,
+                                       or for a research card answers its question on the card
   ocnus task start <space> <card> [--type <type> --title <title>] [<repo>[:<group>[,<group>...]] ...]
                                        start the work: a worktree per repo, opened as a tab
                                        where the agent builds the card
@@ -86,9 +87,9 @@ Usage:
   ocnus linear read <card> [--json]    print a card whole: its head, with the cards that block it
                                        and that it blocks, description, comments and sub-issues
                                        (--json for programs)
-  ocnus linear type <card> <feat|fix|chore>
+  ocnus linear type <card> <feat|fix|chore|research>
                                        set a card's type, its label in the Type group
-  ocnus linear section <card> <Specification|Plan|Breakdown|Review> [--replace]
+  ocnus linear section <card> <Specification|Plan|Breakdown|Review|Question|Findings|Notes> [--replace]
                                        add a section to a card, its body on stdin
   ocnus linear slices <card>           make a card's slices as its sub-issues, each with the card's
                                        type and blocked by the one before; the slices on stdin,
@@ -189,13 +190,23 @@ once it is opened. herdr-core is started when it is not running.
 claude starts with the ocnus-write-up profile (see below).
 With a Linear key saved, it first checks that Linear has the card, and stops
 on a mistyped ID; when Linear cannot be asked, it starts the card anyway.
+A card Linear says is typed research asks a question instead of a change.
+Its agent, in the same tab, answers the question with the sdlc-research
+skill: it reads the space's repos and the web, writes the Question, the
+Findings and the Notes on the card, changes nothing else and runs no code.
+claude starts with the ocnus-research profile, on the write-up's model and
+effort.
+It asks you once whether to close the card or look further.
+Once you close it, the card moves to Done in Linear and its tab closes:
+`task log` shows its end as closed.
 `task start` takes the card's ID too, once the card is written up. It asks
 Linear for the card and names the branch from it, <type>/<card-id>-<short-name>
 (https://conventionalbranch.org): the type is the card's label in the Type
 group, and the short name is the first four words of its title, leaving out
 a, an and the, like feat/abc-122-export-orders-as-csv. It stops before it
 makes anything when Linear has no such card, the card has no type, no key is
-saved, or Linear cannot be asked. It also holds a card, making nothing and
+saved, or Linear cannot be asked. A research card has no branch: it stops
+on one, and says to start it with `task new`. It also holds a card, making nothing and
 leaving it in Todo, while a card that blocks it, or the card it was sliced
 from, is not done yet: it names each such card, and ocnus's watch starts
 the card once they are done (see `chain` below). Without a key Linear accepts, give the
@@ -524,6 +535,9 @@ A profile is a Claude Code agent definition: the tools a session has,
 whatever your own sessions have. claude starts with one, ocnus-write-up
 for `task new` and ocnus-build for `task build`, and with Linear's MCP
 server alone (agents/linear-mcp.json), not the servers of your own sessions.
+For a research card, `task new` starts it with ocnus-research, which has no
+Edit or Write tool, and searches and reads the web, on the write-up's model
+and effort.
 Claude Code asks once to sign in to Linear as linear-server on a machine
 where it is not signed in under that name. When the profile is not linked,
 both stop before starting anything; run `ocnus update`. Another harness
@@ -533,7 +547,7 @@ Each profile runs on the model and effort that ~/.config/ocnus/settings.json
 names for it. `install` and `update` make the file when it is missing, with
 every profile on opus at xhigh effort, and never change one that is there.
 `profile ls` shows them, and `profile set` changes one: write-up is the agent
-`task new` starts, build the one `task build` starts, and reviewer and
+`task new` starts, a research card's among them, build the one `task build` starts, and reviewer and
 verifier the ocnus-reviewer and ocnus-verifier subagents, for work on
 ocnus itself. A model is one of claude's aliases (fable, opus, sonnet,
 haiku) or a full model name like claude-opus-5-5, and an effort is low,

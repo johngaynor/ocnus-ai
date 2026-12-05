@@ -84,7 +84,7 @@ Per-machine things stay out of the repo: the Herdr account, `settings.json`,
    ```
 
    It links every mod and layout into Herdr, every skill into
-   `~/.claude/skills` and both phase profiles into `~/.claude/agents`, and
+   `~/.claude/skills` and the three phase profiles into `~/.claude/agents`, and
    refreshes Herdr if the app is open. It also makes
    `~/.config/ocnus/settings.json`, the model and effort each of the four
    profiles runs on, with every profile on Opus at `xhigh` effort (see
@@ -524,12 +524,23 @@ ocnus task new <space> <card>
   into `~/.claude/agents` stops it before anything is opened. Run
   `ocnus update` to link them. So does a settings file that is not valid
   settings, for `claude`, saying what in it is wrong.
+  For a research card, the skill and the phase profile it checks are `sdlc-research` and the research one, once Linear has said the card's type.
 - **With a Linear key saved, it checks that Linear has the card**, so a
   mistyped ID stops it before an agent starts. It looks the card up by its
   team's key and number, so it does not check that the card is one of the
   space's teams. Only a definite no stops it: with no key saved, Linear is
   not asked, and when Linear cannot be asked (the network, a rejected key, no
   `curl` or `jq`), the card starts as before, with a note saying why.
+- **A research card gets a research agent.**
+  A card Linear says is typed `research` asks a question instead of a change, so the agent `task new` starts for it, in the same tab and in the write-up agent's place, answers the question on the card.
+  `claude` starts with the research phase profile, [../agents/ocnus-research.md](../agents/ocnus-research.md), on the `write-up` profile's model and effort, and its first message is [prompts/task-research.md](../prompts/task-research.md), which names the `sdlc-research` skill alone.
+  The profile has `Bash`, `Read`, `WebSearch` and `WebFetch`, and no `Edit` or `Write`: the agent reads the space's repos and the web, runs no code, commits and pushes nothing, and changes nothing in Linear but the card's three sections.
+  It writes the Question, what the card asks and what would count as an answer, then the Findings, which open with the answer, or say that none was found and what was tried, and the Notes, the material the Findings rest on.
+  Then it asks you once whether to close the card or look further: each round of looking further puts the sections it changed in their places, with `--replace`, and asks again.
+  Once you close it, the agent records `research` `done` with `next: merged`, which moves the card to Done in Linear and puts its session away once its turn ends, so that its tab closes (see [Hand-offs](#hand-offs)).
+  `task log` shows that end as closed, and the card's word as `Closed`.
+  A research card has no branch, so `task start` refuses one, saying to start it with `task new`.
+  With no key saved, or with Linear out of reach, `task new` cannot tell a research card from another, and starts the write-up agent, whose `sdlc-define` stops on a card typed `research` with `failed`, saying to start it again with `task new` once Linear can be asked.
 - **The skills read and write the card through ocnus.** The agent reads
   the card with one ocnus command, and sets the type, writes each section,
   makes a sliced card's sub-issues and records the cards that block a card
@@ -542,8 +553,8 @@ ocnus task new <space> <card>
   | Command | What it does |
   |---|---|
   | `ocnus linear read <card> [--json]` | Prints the card whole: its ID and title, then its status, labels and parent, a line for each card that blocks it, `Blocked by: <ID>  <status>  <title>`, and for each card it blocks, `Blocks: <ID>  <status>  <title>`, done or not, then its Linear project (each when it has one) and URL, the description with its sections as written, each comment with who wrote it and when, oldest first, and each sub-issue with its ID, status and title, oldest first, in the order they were made, which is the order `linear slices` makes a card's slices in. A comment an app made is the app's. Control characters become spaces, as in `task ls`, but the description and the comments keep their line breaks. `--json` prints the same as one line for programs such as a mod, with the text as Linear gave it: `{"id", "title", "url", "status": {"name", "type"}, "type", "labels", "parent": {"id", "title"}, "blockedBy": [{"id", "title", "status": {"name", "type"}}], "blocks": [{"id", "title", "status": {"name", "type"}}], "project": {"name"}, "description", "comments": [{"author", "createdAt", "body"}], "subIssues": [{"id", "title", "status": {"name", "type"}}]}`. `type` is the card's label in the `Type` group, `labels` the names of all its labels, and `type`, `parent` and the Linear project are `null` when the card has none. `blockedBy` and `blocks` come from the card's relations of the kind blocks alone, so a card only related to another is in neither. A card with more than 100 comments, 50 sub-issues, 100 labels, or 50 relations to other cards or from them, is not printed, since what was read would pass for the whole: the command says so and exits non-zero. When it fails it prints nothing on stdout. It needs only Read permission. |
-  | `ocnus linear type <card> <feat\|fix\|chore>` | Sets the card's type: its one label in the `Type` label group, the team's or else the workspace's. Any other type comes off; the card's other labels are never touched. A missing label is refused, never made. |
-  | `ocnus linear section <card> <Specification\|Plan\|Breakdown\|Review> [--replace]` | Adds the section, its body on stdin, below the description. Specification, Plan and Review are folded away, in the form Linear keeps them in, `+++ ## <name>` … `+++` (one written as `>>>` is read the same); the Breakdown is left open, because you read it to approve the card. The Review, which the review step writes, comes after the Breakdown, and each later round puts its own in the last one's place with `--replace`. A section of that name already there is refused, unless `--replace` puts the new one in its place; `--replace` with none there is refused too. A body is refused when a line in it would end the section early or start a second one: a fold line, and in the Breakdown a `#` or `##` heading. A line inside a fenced code block is never taken for a section. |
+  | `ocnus linear type <card> <feat\|fix\|chore\|research>` | Sets the card's type: its one label in the `Type` label group, the team's or else the workspace's. Any other type comes off; the card's other labels are never touched. A missing label is refused, never made. Each type but `research` starts the card's branch name: a research card asks a question, which its agent answers on the card, so it has no branch. |
+  | `ocnus linear section <card> <Specification\|Plan\|Breakdown\|Review\|Question\|Findings\|Notes> [--replace]` | Adds the section, its body on stdin, below the description. Specification, Plan and Review are folded away, in the form Linear keeps them in, `+++ ## <name>` … `+++` (one written as `>>>` is read the same); the Breakdown is left open, because you read it to approve the card. The Review, which the review step writes, comes after the Breakdown, and each later round puts its own in the last one's place with `--replace`. A research card has three of its own, which the research step writes in this order: the Question and the Notes folded away, and the Findings left open, because you read them to close the card, so a `#` or `##` heading is refused in them as in the Breakdown. A section of that name already there is refused, unless `--replace` puts the new one in its place; `--replace` with none there is refused too. A body is refused when a line in it would end the section early or start a second one: a fold line, and in the Breakdown a `#` or `##` heading. A line inside a fenced code block is never taken for a section. |
   | `ocnus linear slices <card>` | Makes the card's slices, given on stdin, as its sub-issues, in order: for each slice a line `<n>. <name>`, and its description indented below it. Each is made in the card's team, with the name as its title, the description, and the card's type, its one label in the `Type` group; each but the first is marked as blocked by the slice before it. It prints a line for each slice, `Slice <n> of <total>: <ID> <name>`, saying whether it was made or was there already. A slice is there already when the card has a sub-issue with its name as its title, exactly: it is left as it is, and only its blocker is added when it lacks one. So a run that stopped partway, which says what it made and why it stopped, is finished by running it again with the same slices, and no slice is made twice. Any other sub-issue of the card is named, and left alone. It makes nothing when the slices are fewer than two, numbered out of order, of one name twice or without a description, or when the card has no type or more than one, is itself a sub-issue, has more than 50 sub-issues, or has two sub-issues of one slice's name. |
   | `ocnus linear block <card> <blocker>...` | Records in Linear that each blocker given blocks the card: a relation of the kind blocks, from the blocker to the card, as `linear slices` makes between slices. Every card is read first, so an ID Linear does not have records nothing. A blocker the card has already is skipped, one given twice is recorded once, and nothing is ever removed. It prints a line for each blocker, `<card> is now blocked by <blocker>` or `<card> is blocked by <blocker> already`. A run that stopped partway says what it recorded and why it stopped, and is finished by running it again with the same cards. It records nothing when a card ID is not one, or when a blocker is the card itself. `sdlc-breakdown` runs it once the card is approved, for the cards a card or its slices depend on, and for a card in Todo that needs this one first. |
   | `ocnus linear move <card> <approved\|started\|review\|done>` | Moves the card forward to its team's first not-started status (Todo in Lab, Ready for Dev in PHY), its first started status (In Progress), its last started one (In Review), or its first completed one (Done), picked by its kind and its place in the team's order, not by its name. `approved` moves each of the card's sub-issues after it the same way, by its own team's statuses, and is the move your approval makes. For a slice, `started` and `done` move the card it was sliced from after it the same way: `started` as `task start` does, and `done` as the merge does, only once the slice is closed and every other sub-issue of that card is closed too, done, canceled or a duplicate. While any is open the parent stays where it is, and the command names the open ones, as `ABC-100 stays in In Progress: 2 of its 3 slices are still open (ABC-123, ABC-124)`, and exits zero. A parent with more than 50 sub-issues is not moved, since one it did not read may be open, and neither is the parent of a slice that was not moved. In a team with one started status, `review` is that status. A card already there, further on, done or canceled stays where it is, and the command says so and exits zero. A move that cannot be made, such as with Linear out of reach or a key without Write permission, exits non-zero, saying which card was not moved and why; the other cards still move. |
@@ -662,6 +673,12 @@ next: plan
 summary: Set the type to fix. The Specification has six Done when items.
 EOF
 ```
+
+A research card has one step of its own, research, in the write-up phase's place (see [Writing the card up](#writing-the-card-up)).
+It hands off as `research`: `needs-human` with its one question, whether to close the card or look further, and `done` with `merged` next once you close the card, the one next step a research hand-off that is `done` takes.
+Recording that end moves the card to its team's first completed status (Done), as a merge does, then puts the research session away as `task start` puts a write-up session away: `task close`, started detached in herdr-core, ends the agent once its turn does and closes its tab (see [Putting the write-up away](#putting-the-write-up-away)).
+Nothing merged, so `task log` shows that end as `research  done, then closed`, the card as closed, and its `word` as `Closed`.
+A research card's end is recorded once: a hand-off for it after that is refused, since there is nothing more to record.
 
 ```sh
 ocnus task log <space> [<card>]
@@ -979,15 +996,15 @@ ocnus task answer <space> <card> <question> <answer>
     tokens and in millionths of a dollar. Each of the list's `cards` has
     `tokens`, `cost` and `partial`, that same total, from one query for the
     space.
-  - **Which rows are recorded.** A row's figures are recorded when a session
-    of its phase had its first reading in the row's run and no later than
-    the row: the build phase's for `refresh`, `build`, `review` and `pr`
-    rows, the write-up phase's for `define`, `plan` and `breakdown` rows. A
+  - **Which rows are recorded.**
+    A row's figures are recorded when a session of its phase had its first reading in the row's run and no later than the row: the build phase's for `refresh`, `build`, `review` and `pr` rows, the write-up phase's for `define`, `plan`, `breakdown` and `research` rows.
+    A
     `new` or `start` row goes by the row after it. So a step whose agent ran
     before this version shows as not recorded, never as 0. The write-up
     agent's turns after `task start` has recorded its row count on that row,
     and the build phase's agent's turns after its merge is recorded count on
     the merge's row.
+    A research card's agent's turns after its end is recorded count on the end's row the same way.
   - **The figures stay.** They are sums, by session, by the hand-off each
     turn came after, by day and by account, so they are still given once
     the card has merged, its task is finished and Claude Code no longer
@@ -1065,8 +1082,8 @@ ocnus task answer <space> <card> <question> <answer>
 
   | Key | What it is |
   |---|---|
-  | `stand` | The step the card stands on, as the counts place it, so the card's row and its dot are on the same step: the step that comes next after one that is done, or the step that asked, was answered or failed. `null` once its pull requests have merged |
-  | `running` | `true` while a tab ocnus opened for the card is open for the phase going on: the tab its agent is looked for in, until the card has merged. At `start`, the card is approved, and it is running only while its write-up agent is working, blocked or has hit an error. `false` with no tab to look in |
+  | `stand` | The step the card stands on, as the counts place it, so the card's row and its dot are on the same step: the step that comes next after one that is done, or the step that asked, was answered or failed. `null` once its pull requests have merged, or once a research card is closed. A research card stands on `research`, which is none of the eight steps, so it is in no count |
+  | `running` | `true` while a tab ocnus opened for the card is open for the phase going on: the tab its agent is looked for in, until the card has merged. A research card's is its write-up tab, until the card is closed. At `start`, the card is approved, and it is running only while its write-up agent is working, blocked or has hit an error. `false` with no tab to look in |
   | `word` | Its status in the card list, the first of these that holds: `Stuck` (any agent state but `blocked` and `asked`, or a step that failed), `Permission` (`blocked` on a permission prompt), `Approve?` (breakdown's question for the approval), `Asking` (`blocked` otherwise, or any other question but the wait for the merge, the watch's among them), `Merge?` (the pr step's wait for the merge) and `Working` (the card is running). `null` when none holds. The approval and the merge are told as `task asks` tells them |
   | `mark` | The word's colour, as the marks of `counts` name them: `stuck` for Stuck, `ready` for a Merge? that is ready to merge, `working` for Working, and `needs-human` for the rest; `null` with no word |
   | `need` | The word's place in the order of need: 0 for Stuck, 1 for Permission, Approve? and Asking, 2 for Merge? and 3 for Working; `null` with no word |
@@ -1075,7 +1092,9 @@ ocnus task answer <space> <card> <question> <answer>
   `word` and `mark` too, from the same reading as the list's, so that the
   opened agent's header and the card's row in the card list agree, but for
   the `word` of a card whose merge is recorded, which is `Merged`, with no
-  `mark`. Beside them it gives the card's `terminal`, the address of the
+  `mark`.
+  A research card whose end is recorded has `Closed` for its `word` in the same way, since nothing merged.
+  Beside them it gives the card's `terminal`, the address of the
   terminal Herdr shows its agent in: of the tab its agent is looked for in,
   the terminal its state was read from, or the first live one when none
   reports a state, and `null` with no such tab open, or once the card has
@@ -1459,6 +1478,7 @@ it: all there is to know of a held card is in Linear, its status and its
 blockers, and the watch opens a new build tab once it starts the card. One
 command ends the session and closes its tab. `task start` runs it itself, so
 you run it only for a write-up session it left open.
+A research card's session, in the same tab, has nothing left to do once you have closed the card, so `task handoff` runs the same command the same way once it has recorded the card's end, and the command calls it the research session.
 
 ```sh
 ocnus task close <space> <card>
@@ -1813,10 +1833,9 @@ ocnus linear new <space> [--team <team>] [--json] <title>   # the description on
 
 ## Agent settings
 
-Each of the four profiles, the two phase profiles and the two dev profiles,
-runs on a model and an effort of its own, kept in
-`~/.config/ocnus/settings.json` (`OCNUS_HOME` picks another
-`~/.config/ocnus`). It is not Herdr's `settings.json`, nor Claude Code's.
+Each of the four profiles you can set, `write-up`, `build` and the two dev profiles, runs on a model and an effort of its own, kept in `~/.config/ocnus/settings.json` (`OCNUS_HOME` picks another `~/.config/ocnus`).
+It is not Herdr's `settings.json`, nor Claude Code's.
+The research phase profile, `ocnus-research`, has none of its own: it runs on the `write-up` profile's.
 
 ```sh
 ocnus profile ls [--json]
@@ -1825,7 +1844,7 @@ ocnus profile set <profile> <model|effort> <value>
 
 | Profile | Kind | What starts on it | How the values reach it |
 |---|---|---|---|
-| `write-up` | phase profile | the agent `task new` starts, for the write-up phase | `--model=` and `--effort=` on its `claude` command |
+| `write-up` | phase profile | the agent `task new` starts, for the write-up phase, or with `ocnus-research` for a research card | `--model=` and `--effort=` on its `claude` command |
 | `build` | phase profile | the agent `task build` starts, for the build phase | the same |
 | `reviewer` | dev profile | the `ocnus-reviewer` subagent, for work on ocnus itself | written into its file in `~/.claude/agents` |
 | `verifier` | dev profile | the `ocnus-verifier` subagent, the same | the same |

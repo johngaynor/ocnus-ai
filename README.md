@@ -87,10 +87,9 @@ ocnus install
 ```
 
 `ocnus install` links this repo into the tools on a machine, and
-`ocnus update` keeps it current. That covers the Herdr setup, the skills,
-and the two phase profiles in [agents/](agents/), which it links into
-`~/.claude/agents`; see [herdr/README.md](herdr/README.md) for the full
-walkthrough. `install` ends by telling you to switch Herdr to the `default`
+`ocnus update` keeps it current.
+That covers the Herdr setup, the skills, and the three phase profiles in [agents/](agents/), which it links into `~/.claude/agents`; see [herdr/README.md](herdr/README.md) for the full walkthrough.
+`install` ends by telling you to switch Herdr to the `default`
 layout, which holds ocnus's panels: the Ocnus spaces panel, the Cards
 and Steps panels, the Step counts section right above the Usage section,
 which is above Memory and CPU, the Test runs section right under CPU, the
@@ -205,10 +204,11 @@ so the agent runs on the Claude subscription you signed in to with `/login`,
 not on the API, unless you switch every agent to an Anthropic API key you
 save for ocnus, with `ocnus billing api` (see below). See
 [herdr/README.md](herdr/README.md#ocnuss-variables).
+For a research card, `task new` starts the agent with a third phase profile, `ocnus-research`, which has no `Edit` or `Write` tool and can search and read the web (see [Tasks](#tasks)).
 
-Each of the four profiles, the two phase profiles and the two dev profiles,
-runs on the model and effort you pick for it, kept in
-`~/.config/ocnus/settings.json`. `ocnus install` makes the file, with
+Each of the four profiles you can set, `write-up`, `build` and the two dev profiles, runs on the model and effort you pick for it, kept in `~/.config/ocnus/settings.json`.
+The research phase profile, `ocnus-research`, has none of its own: it runs on the `write-up` profile's.
+`ocnus install` makes the file, with
 every profile on Opus at `xhigh` effort, and neither `install` nor `update`
 changes it once it is there:
 
@@ -220,7 +220,7 @@ ocnus profile set write-up model sonnet
 
 | Profile | Kind | Runs |
 |---|---|---|
-| `write-up` | phase profile | the agent `task new` starts, for the write-up phase |
+| `write-up` | phase profile | the agent `task new` starts, for the write-up phase, or with `ocnus-research` for a research card |
 | `build` | phase profile | the agent `task build` starts, for the build phase |
 | `reviewer`, `verifier` | dev profiles | the `ocnus-reviewer` and `ocnus-verifier` subagents, for work on ocnus itself |
 
@@ -530,6 +530,16 @@ stops no agent, and opening it again shows them again. When herdr-core is not
 running, `task new` starts it, without the variables of a Claude Code session
 it was run from, so that a `claude` in its terminals still saves its
 transcript. See [herdr/README.md](herdr/README.md#writing-the-card-up).
+
+A research card, one typed `research` in Linear, asks a question instead of asking for a change, such as how something works or which way to go.
+`task new` starts a research agent for it, in the write-up agent's place: it runs the `sdlc-research` skill, with the `ocnus-research` phase profile on the `write-up` profile's model and effort.
+The agent reads the space's repos and searches the web, and writes on the card the Question, what would count as an answer, the Findings, which open with the answer, and the Notes they rest on.
+It runs no code, changes nothing in the space, commits and pushes nothing, and opens no pull request.
+Then it asks you once whether to close the card or look further, and asks again after each round of looking further.
+Once you close it, the card moves to Done in Linear and its tab closes, and `task log` shows its end as closed.
+A research card has no branch or task, so `task start` refuses one.
+`task new` tells a research card by its type in Linear, so it needs a Linear key saved and Linear in reach: without them it starts the write-up agent, which stops on the card and says to start it again with `task new`.
+See [herdr/README.md](herdr/README.md#writing-the-card-up).
 
 Before it asks you to approve, breakdown looks for the cards this one waits
 on: every other card that the card, or one of its slices, needs merged

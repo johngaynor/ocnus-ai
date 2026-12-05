@@ -136,10 +136,11 @@ COST_TURNS='def n: if type == "number" and . >= 0 then floor else 0 end;
 # its top, and counts each message's usage once (COST_TURNS). A turn follows
 # the card's latest hand-off whose time is earlier than its own, read from
 # the hand-off store, attached read-only. The row that ends its agent's phase
-# is left out: a write-up agent's turn follows only a new, define, plan or
-# breakdown row, and a build agent's never the merge, done with merged next.
-# So what an agent says after `task start`, or after its merge is recorded,
-# counts on that row. The cost added is the total less the one last seen, put
+# is left out: a write-up agent's turn follows only a new, define, plan,
+# breakdown or research row, but never a research card's end, done with
+# merged next, and a build agent's never the merge, done with merged next.
+# So what an agent says after `task start`, or after its merge or its
+# research card's end is recorded, counts on the row before. The cost added is the total less the one last seen, put
 # with the newest turn read, or with the latest hand-off when none was read.
 # A total below the last seen is a session whose count began again, and is
 # added whole.
@@ -263,7 +264,9 @@ cost_record() {
     attach=$(cost_attach "$STORE" h)
     hand=h.handoffs
   fi
-  if [ "$phase" = write-up ]; then allowed="x.step in ('new', 'define', 'plan', 'breakdown')"
+  if [ "$phase" = write-up ]; then
+    allowed="(x.step in ('new', 'define', 'plan', 'breakdown')
+      or (x.step = 'research' and not (x.status = 'done' and coalesce(x.next, '') = 'merged')))"
   else allowed="not (x.status = 'done' and coalesce(x.next, '') = 'merged')"
   fi
   follows="coalesce((select x.id from $hand x where x.space = $(sql_str "$space") and x.card = $(sql_str "$card")
@@ -341,9 +344,9 @@ sql_dollars() {
 #           missing is how many of those are not recorded.
 #
 # A row's figures are recorded when a session of its phase, build for the
-# refresh, build, review and pr rows and write-up for the define, plan and
-# breakdown rows, had its first reading in the row's run and no later than
-# the row. A
+# refresh, build, review and pr rows and write-up for the define, plan,
+# breakdown and research rows, had its first reading in the row's run and no
+# later than the row. A
 # new or start row goes by the row after it, so by the write-up's session and
 # the build's, and the step the card is in by any session of its phase in
 # the run. The question ocnus's watch asks about a card it could not start,
@@ -388,7 +391,7 @@ cost_view() {
       from shown),
     phased as (
       select *,
-        case when step in ('new', 'define', 'plan', 'breakdown') or (step = 'start' and status <> 'done')
+        case when step in ('new', 'define', 'plan', 'breakdown', 'research') or (step = 'start' and status <> 'done')
             then 'write-up'
           when step in ('start', 'refresh', 'build', 'review', 'pr') then 'build' end as phase,
         case when step = 'new' or (step = 'start' and status = 'done') then next_at else at end as until,
@@ -460,7 +463,8 @@ cost_view() {
 # time, by the day each reading was saved on. top is the card that has spent
 # the most today, null with nothing spent today. from is Monday's date, cards
 # how many cards the week's spend is for, and merged how many of those have
-# merged: their latest hand-off is done with merged next. Work done on the
+# merged: their latest hand-off is done with merged next, from any step but
+# research, since a research card that has ended merged nothing. Work done on the
 # subscription is in none of it. With no cost file nothing was spent. It
 # fails, and prints nothing, when sqlite3 is not installed or the cost file
 # cannot be read.
@@ -469,7 +473,7 @@ cost_spend() {
   local attach='' spent sessions hand
   spent='(select null as session, null as day, null as account, null as cost where 0)'
   sessions='(select null as id, null as space, null as card where 0)'
-  hand='(select null as id, null as space, null as card, null as status, null as next where 0)'
+  hand='(select null as id, null as space, null as card, null as step, null as status, null as next where 0)'
   if [ -f "$COST_DB" ]; then
     attach=$(cost_attach "$COST_DB" c)
     spent=c.spent sessions=c.sessions
@@ -501,6 +505,6 @@ cost_spend() {
         'text', $(sql_dollars '(select coalesce(sum(cost), 0) from by_week)'),
         'from', (select monday from days), 'cards', (select count(*) from by_week),
         'merged', (select count(*) from by_week w where coalesce((
-          select x.status = 'done' and coalesce(x.next, '') = 'merged' from $hand x
+          select x.status = 'done' and coalesce(x.next, '') = 'merged' and x.step <> 'research' from $hand x
           where x.space = w.space and x.card = w.card order by x.id desc limit 1), 0))));"
 }

@@ -629,6 +629,33 @@ answer: keep main'"'"'s'
   [ "$(hc_sends | tail -n 1)" = 't2 stop here' ] || fail "the option was not sent: $(hc_sends)"
 }
 
+# A research card's question, which sdlc-research asks once the Findings are
+# on the card, is a choice, as `task asks` lists it. Its agent works in the
+# tab `task new` named after the card, as a write-up agent does, so its
+# answer is typed there, and never into a task's tab named after the card in
+# lower case.
+answer_sends_a_research_cards_answer_to_its_tab() {
+  asks_demo
+  hand ABC-1 "$(skill_block sdlc-research 'close it' ABC-1)"
+  core_terminals ABC-1:t1 abc-1-x:t2
+  hc_term t1 done
+  hc_term t2 idle
+  local r
+  r=$(row_id ABC-1)
+  asks_json
+  [ "$(ask_of ABC-1 '[.id, .kind, .options, .words, .running]')" = "[\"$r\",\"choice\",[\"close it\",\"look further\"],true,true]" ] ||
+    fail "the research card's question is not a choice its agent waits on: $(ask_of ABC-1 .)"
+  case $(ask_of ABC-1 .text) in
+    '"Do the Findings on ABC-1 answer your question'*) ;;
+    *) fail "the question is not sdlc-research's: $(ask_of ABC-1 .text)" ;;
+  esac
+  hc_after t1 send working
+  answer demo ABC-1 "$r" 'close it'
+  [ "$CODE" = 0 ] || fail "answering the research card's question exited $CODE: $OUT"
+  [ "$(hc_sends)" = 't1 close it' ] || fail "the answer was not sent once to t1, in the tab named after the card: $(hc_calls)"
+  case $OUT in *"ABC-1's agent, in t1, took the answer: close it"*) ;; *) fail "did not say the agent took it: $OUT" ;; esac
+}
+
 # An agent still ending its turn, as one that has just recorded its question,
 # is waited for: the answer goes to it once its turn has ended. One still at
 # work after half a minute gets nothing, and the command says so.
@@ -1506,7 +1533,7 @@ needs_you_mod_asks_ocnus() {
 CASES="asks_says_when_none_waits asks_checks_its_arguments asks_lists_each_question
   asks_lists_a_permission_prompt asks_says_what_each_tool_would_do asks_gives_each_question_its_step
   hold_leaves_other_prompts_alone hold_removes_what_a_killed_hook_left answer_checks_its_arguments
-  answer_sends_an_option_to_the_agent answer_waits_for_an_agent_ending_its_turn
+  answer_sends_an_option_to_the_agent answer_sends_a_research_cards_answer_to_its_tab answer_waits_for_an_agent_ending_its_turn
   answer_decides_a_permission_prompt answer_takes_the_humans_own_words
   answer_merges_the_pull_requests answer_merges_only_the_open_ones answer_merges_nothing_github_would_not
   answer_merge_needs_gh answer_refuses_a_question_that_no_longer_waits answer_is_not_sent_twice
