@@ -1417,7 +1417,9 @@ idea made into a card. On the `vibe` layout it is under the card list, and you
 type to it there. It starts by itself the first time the space is shown, and
 again once it has ended, such as when you `/exit` it: the `brainstorm` mod runs
 `ocnus brainstorm <space> --json`, which finds the space's chat in
-herdr-core, or starts it there when none is running. It keeps running while you
+herdr-core, or starts it there when none is running.
+It runs in a tab of the space named Brainstorm, which Herdr's tab bar shows on `default`.
+It keeps running while you
 show another space, switch layouts or close the Herdr app, so each space keeps
 its one chat and its conversation. It knows the space's repos, which it reads
 and never changes, and its Linear teams, and it runs on your own model and
