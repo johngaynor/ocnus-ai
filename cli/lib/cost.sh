@@ -341,8 +341,9 @@ sql_dollars() {
 #           missing is how many of those are not recorded.
 #
 # A row's figures are recorded when a session of its phase, build for the
-# build, review and pr rows and write-up for the define, plan and breakdown
-# rows, had its first reading in the row's run and no later than the row. A
+# refresh, build, review and pr rows and write-up for the define, plan and
+# breakdown rows, had its first reading in the row's run and no later than
+# the row. A
 # new or start row goes by the row after it, so by the write-up's session and
 # the build's, and the step the card is in by any session of its phase in
 # the run. The question ocnus's watch asks about a card it could not start,
@@ -389,7 +390,7 @@ cost_view() {
       select *,
         case when step in ('new', 'define', 'plan', 'breakdown') or (step = 'start' and status <> 'done')
             then 'write-up'
-          when step in ('start', 'build', 'review', 'pr') then 'build' end as phase,
+          when step in ('start', 'refresh', 'build', 'review', 'pr') then 'build' end as phase,
         case when step = 'new' or (step = 'start' and status = 'done') then next_at else at end as until,
         case when status = 'done' and next is not null then next else step end as stands
       from spans),
@@ -405,7 +406,7 @@ cost_view() {
       union all
       select p.card, p.id, 1, p.stands,
         exists (select 1 from sess s where s.card = p.card and s.first_at >= p.run_at
-          and s.phase = case when p.stands in ('build', 'review', 'pr') then 'build' else 'write-up' end),
+          and s.phase = case when p.stands in ('refresh', 'build', 'review', 'pr') then 'build' else 'write-up' end),
         coalesce(u.input, 0), coalesce(u.output, 0), coalesce(u.cache_read, 0), coalesce(u.cache_write, 0),
         coalesce(u.cost, 0), coalesce(u.api, 0), coalesce(u.on_api, 0), coalesce(u.on_sub, 0)
       from phased p left join used u on u.card = p.card and u.handoff = p.id

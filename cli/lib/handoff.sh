@@ -23,11 +23,15 @@ HANDOFF_KEYS='step status next summary flags approved question options answer re
 # start (record_start). Breakdown hands on to it once the human approves the
 # card, or the setting does, but it is only ever what comes next in a block, since it is a command
 # that records its own row, not a skill: the write-up agent runs it, or the
-# chain does once it has held a card for a card that blocks it (chain.sh). A review that finds the work done hands on to pr, the step that pushes
-# the task's branch, opens its pull requests and waits for the human to merge
-# them. merged is where a card ends: pr hands on to it once every pull request
-# has merged. It too is only ever what comes next, since nothing runs after it.
-HANDOFF_STEPS='define plan breakdown start build review pr merged'
+# chain does once it has held a card for a card that blocks it (chain.sh).
+# refresh is the first step of the build phase, which start's row names as
+# next: it checks the card's Plan against what has merged since the Plan was
+# written, and hands on to build. A review step that finds the work done
+# hands on to pr, the step that pushes the task's branch, opens its pull
+# requests and waits for the human to merge them. merged is where a card
+# ends: pr hands on to it once every pull request has merged. It too is only
+# ever what comes next, since nothing runs after it.
+HANDOFF_STEPS='define plan breakdown start refresh build review pr merged'
 # A block is a summary. A line longer than this is not one, and a very long
 # line is slow to check and too big to hand to sqlite3 as an argument.
 HANDOFF_LINE_MAX=2000
@@ -124,15 +128,17 @@ plain_note() { printf '%s' "${1//[[:cntrl:]]/ }"; }
 
 # Note that work on a card has begun, so the first step's length can be read
 # from the store. `task new` records a `new` row, which starts a run of the
-# card, with define next. `task start` records a `start` row, with build next:
-# it starts no run, so the write-up and the build are one run of the card. Its
-# flags are the notes it printed that still need the human, so that `task log`
-# shows them under the row; with none, it has no flags.
+# card, with define, the first step of the write-up phase, next. `task start`
+# records a `start` row, with refresh, the first step of the build phase,
+# next: it starts no run, so the write-up phase and the build phase are one
+# run of the card. Its flags are the notes it printed that still need the
+# human, so that `task log` shows them under the row; with none, it has no
+# flags.
 # Neither command is ever failed by it: it only says when it could not record.
 #   record_start <space> <card> [start [<flags>]]
 record_start() {
   local step=new next=define
-  [ "${3:-}" != start ] || step=start next=build
+  [ "${3:-}" != start ] || step=start next=refresh
   if ! have_sqlite; then
     say "  note      $SQLITE is not installed, so hand-offs are not recorded"
     return 0
@@ -331,7 +337,8 @@ merge_linear() {
 # row with nothing after it is still waiting, measured to now. A `new` row
 # starts a run, so it has no time, however long ago the run before it ended.
 # A `start` row, from `task start`, shows as a `new` row does but starts no
-# run: the time before it was the human's, and the build is timed from it.
+# run: the time before it was the human's, and the build phase's first step,
+# refresh, is timed from it.
 # A card whose row is done with merged next stands at merged: its pull
 # requests have merged, and nothing comes after.
 #
@@ -448,9 +455,10 @@ log_read() {
 }
 
 # The steps a card can stand on, in the order a card goes through them: the
-# seven that the Step counts section in Herdr lists. merged is not one of
-# them: a card whose pull requests have merged stands on no step.
-COUNT_STEPS='define plan breakdown start build review pr'
+# eight that the Step counts section in Herdr lists, and the card list draws
+# a box for. merged is not one of them: a card whose pull requests have
+# merged stands on no step.
+COUNT_STEPS='define plan breakdown start refresh build review pr'
 
 # SQL for the step a card stands on, from the columns of its latest hand-off:
 # the step that comes next when that hand-off is done, with setup, start's
@@ -607,7 +615,7 @@ cards_sql() {
 # card's total as tokens and cost, each null when nothing is recorded, and
 # partial, true when a step of the card is not recorded; what the card list
 # in Herdr shows of it, its stand, running, word, mark and need (cards_sql);
-# and then counts: the seven steps in order, each with how many cards stand
+# and then counts: the eight steps in order, each with how many cards stand
 # on it, a mark for each card and its text (counts_sql).
 #   log_cards <space> <json: 1 or 0> <view>
 log_cards() {

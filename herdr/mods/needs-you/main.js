@@ -187,6 +187,7 @@ const SAMPLE = {
               options: "approve | change breakdown | change plan | change specification" },
               { clock: "12:02", label: "answered", answer: "change plan" }] }] },
         { step: "start", state: "not reached", seconds: 0, took: "0s", waited: 0, waited_for: "0s", flags: false, passes: [] },
+        { step: "refresh", state: "not reached", seconds: 0, took: "0s", waited: 0, waited_for: "0s", flags: false, passes: [] },
         { step: "build", state: "not reached", seconds: 0, took: "0s", waited: 0, waited_for: "0s", flags: false, passes: [] },
         { step: "review", state: "not reached", seconds: 0, took: "0s", waited: 0, waited_for: "0s", flags: false, passes: [] },
         { step: "pr", state: "not reached", seconds: 0, took: "0s", waited: 0, waited_for: "0s", flags: false, passes: [] },
@@ -200,10 +201,16 @@ const SAMPLE = {
           { start: "2026-01-01T21:47:00Z", end: "2026-01-01T21:47:00Z", clock: "21:47", seconds: 0, took: "0s",
             waited: 0, waited_for: "0s", offset: 0, open: false, stretches: [],
             handoffs: [{ clock: "21:47", label: "start done" }] }] },
-        { step: "build", state: "done", seconds: 1235, took: "20m 35s", waited: 0, waited_for: "0s", flags: true, passes: [
-          { start: "2026-01-01T21:47:00Z", end: "2026-01-01T22:07:35Z", clock: "21:47", seconds: 1235, took: "20m 35s",
+        { step: "refresh", state: "done", seconds: 90, took: "1m 30s", waited: 0, waited_for: "0s", flags: false, passes: [
+          { start: "2026-01-01T21:47:00Z", end: "2026-01-01T21:48:30Z", clock: "21:47", seconds: 90, took: "1m 30s",
             waited: 0, waited_for: "0s", offset: 0, open: false,
-            stretches: [{ kind: "work", seconds: 1235, offset: 0, open: false }],
+            stretches: [{ kind: "work", seconds: 90, offset: 0, open: false }],
+            handoffs: [{ clock: "21:48", label: "refresh done",
+              summary: "The Plan was written at 21:12. Nothing has merged into main since, so the Plan stands." }] }] },
+        { step: "build", state: "done", seconds: 1145, took: "19m 05s", waited: 0, waited_for: "0s", flags: true, passes: [
+          { start: "2026-01-01T21:48:30Z", end: "2026-01-01T22:07:35Z", clock: "21:48", seconds: 1145, took: "19m 05s",
+            waited: 0, waited_for: "0s", offset: 90, open: false,
+            stretches: [{ kind: "work", seconds: 1145, offset: 90, open: false }],
             handoffs: [{ clock: "22:07", label: "build done", summary: "Built in one commit; all 887 test cases pass.",
               flags: "The card query was tried only against the stand-in curl." }] }] },
         { step: "review", state: "done", seconds: 85, took: "1m 25s", waited: 0, waited_for: "0s", flags: false, passes: [

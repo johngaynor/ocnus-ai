@@ -106,7 +106,7 @@ brief_started() {
   printf 'id,total\n' > "$WT/export.csv"
   git -C "$WT" add export.csv
   git -C "$WT" -c user.name=t -c user.email=t@t commit -q -m 'feat: export the orders as CSV'
-  brief_q "insert into handoffs (at, space, card, step, status, next) values ('', 'demo', 'ABC-122', 'start', 'done', 'build');
+  brief_q "insert into handoffs (at, space, card, step, status, next) values ('', 'demo', 'ABC-122', 'start', 'done', 'refresh');
     update handoffs set at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-10 minutes') where card = 'ABC-122';" >/dev/null
 }
 
@@ -193,7 +193,7 @@ task_brief_gives_the_agents_brief() {
     fail "the prompt does not start with the brief skill and ocnus task brief: $(head -n 1 "$TMP/brief-prompt")"
   local part
   part=$(prompt_part 'ocnus task log demo ABC-122')
-  printf '%s\n' "$part" | grep -Eq '  new +done, then define$' && printf '%s\n' "$part" | grep -Eq '  start +done, then build$' ||
+  printf '%s\n' "$part" | grep -Eq '  new +done, then define$' && printf '%s\n' "$part" | grep -Eq '  start +done, then refresh$' ||
     fail "the prompt does not hold the card's log: $part"
   part=$(prompt_part 'ocnus linear read ABC-122')
   case $part in

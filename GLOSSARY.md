@@ -32,9 +32,9 @@ project.
 
 ## Step
 
-One of the eight stages a card goes through, in this order: define, plan,
-breakdown, start, build, review, pr and merged. Each step but start and merged
-is the skill of its name, such as `sdlc-define`. Start is the
+One of the nine stages a card goes through, in this order: define, plan,
+breakdown, start, refresh, build, review, pr and merged. Each step but start
+and merged is the skill of its name, such as `sdlc-define`. Start is the
 `ocnus task start` command, which the write-up agent runs once the card is
 approved, and the chain for a card that was held. A held card that a
 canceled card blocks has two more start rows: the question ocnus's watch
@@ -52,8 +52,8 @@ The steps one agent runs. There are two:
   `task new` starts. It ends when the card is approved: by the human, or,
   with the breakdown approval off, by the setting, on a card breakdown has
   no doubt about.
-- **The build phase**: build, review and pr, run by the agent `task build`
-  starts. It ends when the pull requests have merged.
+- **The build phase**: refresh, build, review and pr, run by the agent
+  `task build` starts. It ends when the pull requests have merged.
 
 Start and merged are in no phase.
 
@@ -61,9 +61,21 @@ Start and merged are in no phase.
 
 Build is never a noun on its own. **The build step** is the one the
 `sdlc-build` skill runs: it makes the change the Plan describes and commits it.
-**The build phase** is the build step, the review step and the pr step
-together. A **merge build** is something else: the npm prerelease each push to
-`main` publishes under the tag `next`.
+**The build phase** is the refresh step, the build step, the review step and
+the pr step together. A **merge build** is something else: the npm
+prerelease each push to `main` publishes under the tag `next`.
+
+## Refresh step
+
+**The refresh step** is the first step of the build phase, the one the
+`sdlc-refresh` skill runs, before the build step: it checks the card's Plan
+against what has merged into its repos' default branches since the Plan was
+written, first what the cards that blocked it changed. It rewrites the Plan
+on the card when only the Plan is out of date, and asks the human when a
+Done when item would have to change. It changes no code. Refresh is never a
+noun on its own: refreshing Herdr, which `ocnus update` does, a new brief,
+which `task brief --refresh` makes, and a panel's refresh button are other
+things.
 
 ## Review step, the Review and a GitHub review
 
@@ -148,7 +160,7 @@ one.
 
 A card's latest run on one timeline, step by step, as `task log <space>
 <card> --json` gives it in `trace`, and as the opened agent draws it, a row
-for each of the seven steps. Its time is laid out in stretches, and each step
+for each of the eight steps. Its time is laid out in stretches, and each step
 has its passes:
 
 - **A pass** is one time the card was in a step: its hand-offs of that step

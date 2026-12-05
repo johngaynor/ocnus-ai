@@ -25,9 +25,11 @@ CARD_SKILLS='sdlc-define sdlc-plan sdlc-breakdown'
 # The agent's first message. {card} and {space} are filled in.
 CARD_PROMPT=$REPO/prompts/task-new.md
 # The skills the agent builds a card with, in the order it uses them: the
-# build, then the review, which sends what it finds not met back to the build,
-# then the pull request, which waits for the human to merge it.
-BUILD_SKILLS='sdlc-build sdlc-review sdlc-pr'
+# refresh step, which checks the card's Plan against what has merged since it
+# was written, then the build step, then the review step, which sends what it
+# finds not met back to the build step, then the pr step, which waits for the
+# human to merge the pull requests.
+BUILD_SKILLS='sdlc-refresh sdlc-build sdlc-review sdlc-pr'
 # The build agent's first message. {card} and {space} are filled in.
 BUILD_PROMPT=$REPO/prompts/task-build.md
 # The harness a task's agent runs in: one word, a command on PATH. claude
@@ -868,9 +870,9 @@ task_start() {
 
 # Start the build agent on a card, in its task: the task's tab runs this, as
 # the command `task start` gives it, after setup when setup runs. The first
-# message has the agent build the card, review the build and open its pull
-# request. Run it again in the tab to start a new agent when the first one
-# has stopped.
+# message has the agent check the card's Plan against what has merged since
+# it was written, build the card, review it and open its pull request. Run
+# it again in the tab to start a new agent when the first one has stopped.
 #
 # With --continue and a message, it continues the card's build session
 # instead, with that message: ocnus's watch on the merges types

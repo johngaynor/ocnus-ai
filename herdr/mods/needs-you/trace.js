@@ -1,5 +1,5 @@
 // Trace: the open card's latest run on one timeline, a row for each of the
-// seven steps, as `ocnus task log <space> <card> --json` gives it in trace
+// eight steps, as `ocnus task log <space> <card> --json` gives it in trace
 // (cli/lib/trace.sh). Each row has a bar for each stretch of the step's time,
 // grey while the agent worked and amber while it waited on the human, at the
 // stretch's offset in the run and as long as its time beside the others, and

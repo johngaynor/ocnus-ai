@@ -730,7 +730,7 @@ task_start_keeps_its_notes_in_the_log() {
     case $out in *"note      $want"$'\n'*) ;; *) fail "task start did not say: $want: $out" ;; esac
   done
   out=$("$E" task log demo ABC-1) || fail "task log exited non-zero: $out"
-  printf '%s\n' "$out" | sed -n 2p | grep -Eq '  start      done, then build$' ||
+  printf '%s\n' "$out" | sed -n 2p | grep -Eq '  start      done, then refresh$' ||
     fail "the log does not show the start: $out"
   [ "$(printf '%s\n' "$out" | sed -n 3p)" = "    flags: $trust; $moved" ] ||
     fail "the log does not show task start's notes under its row: $out"
@@ -1346,7 +1346,7 @@ task_start_starts_in_herdr_core() {
   # The log is read whole before grep: grep -q stops at the start row, and the
   # notes under it would then find the pipe closed.
   out=$("$E" task log demo ABC-122 2>&1) || fail "task log exited non-zero: $out"
-  printf '%s\n' "$out" | grep -q 'start      done, then build' || fail "the start was not recorded: $out"
+  printf '%s\n' "$out" | grep -q 'start      done, then refresh' || fail "the start was not recorded: $out"
 }
 
 # With several repos the terminal is in the task folder, as the app's tab is,
@@ -2494,10 +2494,10 @@ task_start_follows_breakdown_by_one_name() {
   out=$("$E" task log demo ABC-1) || fail "task log exited non-zero"
   printf '%s\n' "$out" | grep -Eq '  breakdown  done, then start( |$)' ||
     fail "the log does not show breakdown done, then start: $out"
-  printf '%s\n' "$out" | grep -Eq '  start      done, then build$' ||
-    fail "the log does not show start done, then build: $out"
+  printf '%s\n' "$out" | grep -Eq '  start      done, then refresh$' ||
+    fail "the log does not show start done, then refresh: $out"
   [ "$(printf '%s\n' "$out" | grep -Eo '(breakdown|start) +done, then [a-z]+' | tr -s ' ' | tr '\n' '|')" = \
-    'breakdown done, then start|start done, then build|' ] || fail "not breakdown, then start, in that order: $out"
+    'breakdown done, then start|start done, then refresh|' ] || fail "not breakdown, then start, in that order: $out"
 }
 
 # A store that cannot be written never stops the task.
@@ -2577,7 +2577,7 @@ task_build_starts_the_agent() {
   [ "$(agent_arg 6)" = "$(usage_settings demo ABC-1 build subscription)" ] || fail "the sixth argument is not the settings: $(agent_arg 6)"
   msg=$(cat "$TMP/agent-message")
   [ "$(agent_arg 7)" = "$msg" ] || fail "the first message is not the last argument"
-  for want in "Linear card ABC-1" "ocnus space \`demo\`" sdlc-build sdlc-review sdlc-pr "ocnus task handoff demo ABC-1"; do
+  for want in "Linear card ABC-1" "ocnus space \`demo\`" sdlc-refresh sdlc-build sdlc-review sdlc-pr "ocnus task handoff demo ABC-1"; do
     case $msg in *"$want"*) ;; *) fail "the first message does not mention '$want': $msg" ;; esac
   done
   case $msg in *"{card}"* | *"{space}"*) fail "a placeholder was left in the first message: $msg" ;; esac
@@ -2678,6 +2678,10 @@ task_build_needs_a_harness() {
 
 task_build_needs_the_skills_linked() {
   build_demo
+  rm "$SK/sdlc-refresh"
+  (cd "$WT" && "$E" task build demo ABC-1) >/dev/null 2>"$TMP/err" && fail "started the agent without sdlc-refresh"
+  grep -q sdlc-refresh "$TMP/err" && grep -q 'ocnus update' "$TMP/err" || fail "did not say sdlc-refresh is missing: $(cat "$TMP/err")"
+  ln -s "$REPO/skills/sdlc-refresh" "$SK/sdlc-refresh"
   rm "$SK/sdlc-review"
   (cd "$WT" && "$E" task build demo ABC-1) >/dev/null 2>"$TMP/err" && fail "started the agent without sdlc-review"
   grep -q sdlc-review "$TMP/err" && grep -q 'ocnus update' "$TMP/err" || fail "did not say sdlc-review is missing: $(cat "$TMP/err")"
@@ -5335,7 +5339,7 @@ task_merges_question_waits_until_the_card_starts() {
   ready_answers "${STARTS[@]}"
   out=$("$E" task start demo ABC-12 2>&1) || fail "task start exited non-zero once the relation was removed: $out"
   chain_started ABC-12 abc-12-held-card 'the card the human started'
-  [ "$(rows_of ABC-12)" = 'start needs-human '$'\n''start done build' ] || fail "the question and the start are not ABC-12's rows: $(rows_of ABC-12)"
+  [ "$(rows_of ABC-12)" = 'start needs-human '$'\n''start done refresh' ] || fail "the question and the start are not ABC-12's rows: $(rows_of ABC-12)"
   out=$("$E" task log demo 2>&1) || fail "task log exited non-zero: $out"
   printf '%s\n' "$out" | grep -Eq '^ABC-12 +started +for ' || fail "task log does not show ABC-12 started: $out"
   out=$("$E" task log demo --json 2>&1) || fail "task log --json exited non-zero: $out"
@@ -5346,7 +5350,7 @@ task_merges_question_waits_until_the_card_starts() {
     fail "task asks still lists the question about ABC-12: $out"
   out=$("$E" task log demo ABC-12 2>&1) || fail "task log for ABC-12 exited non-zero: $out"
   case $out in
-    *'  start      needs-human'*'question: '*'  start      done, then build'*) ;;
+    *'  start      needs-human'*'question: '*'  start      done, then refresh'*) ;;
     *) fail "the card's log does not keep the question before the start: $out" ;;
   esac
 }

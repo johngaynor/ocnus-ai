@@ -221,14 +221,20 @@ Targets after the card narrow the task: `app` takes only that repo, and
 Join several groups with a comma: `app:athlete,coach`.
 `task build` starts the agent in the folder it is run in, which has to be the
 card's task, with the ocnus-build profile when it is claude (see below),
-and with the first message in prompts/task-build.md: build the card
-with the sdlc-build skill, review the build with the sdlc-review skill, then
-put it up as a pull request with the sdlc-pr skill.
+and with the first message in prompts/task-build.md: check the card's Plan
+against what has merged since it was written with the sdlc-refresh skill,
+build the card with the sdlc-build skill, review it with the sdlc-review
+skill, then put it up as a pull request with the sdlc-pr skill.
 Run it again in the tab if the agent stops. With `--continue <message>` it
 continues the card's build session instead, with that message, on the same
 profile, model and effort: the session of the build agent it started last,
 by the ID it gave claude, or claude's last session in the task when it has
-none recorded; another harness refuses it. The build step makes the change
+none recorded; another harness refuses it. The refresh step comes first: it
+reads what has merged into each repo's default branch since the Plan was
+written, first what the cards that blocked it changed, rewrites the Plan on
+the card when only the Plan is out of date, and asks you when a Done when
+item would have to change. It changes no code, and when it rewrote the Plan,
+each pull request says what changed. The build step makes the change
 the card's Plan describes, runs the tests and commits on the task's branch.
 It first installs what the tests need, the way the repo's docs say, and
 starts no app, server or database. The review step runs the tests, unless
@@ -285,8 +291,8 @@ the key needs Write permission. A move that cannot be made never stops the
 step: the approval, `task start` and the merge say so in a note naming each
 card not moved, and sdlc-pr in its hand-off. `linear move` alone exits
 non-zero then, saying why.
-Each skill also runs alone in an agent: `/sdlc-build ABC-122`,
-`/sdlc-review ABC-122`, `/sdlc-pr ABC-122`.
+Each skill also runs alone in an agent: `/sdlc-refresh ABC-122`,
+`/sdlc-build ABC-122`, `/sdlc-review ABC-122`, `/sdlc-pr ABC-122`.
 Once `task start` has opened the build tab, it puts the card's write-up
 session away, and for a sub-issue the session of the card it was sliced
 from: it starts `task close` for it in herdr-core, detached, with no tab.

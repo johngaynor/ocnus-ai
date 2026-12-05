@@ -514,6 +514,29 @@ recorder_leaves_out_a_step_outside_the_agents_phase() {
   [ "$(shares_add_up)" = 1 ] || fail "the shares do not add up to the agents' totals: $(agents_row)"
 }
 
+# The refresh step is the first step of the build phase: a build tab whose
+# card task start has just started, with refresh next, is on it, and so is
+# one whose refresh step asks the human. ABC-3's write-up tab, still open
+# beside its build tab, is on no step of its phase.
+recorder_counts_refresh_as_a_step_of_the_build_phase() {
+  host_demo; recording_on
+  handoff_row ABC-1 start done refresh
+  handoff_row ABC-2 start done refresh
+  handoff_row ABC-2 refresh needs-human
+  handoff_row ABC-3 start done refresh
+  local n
+  for n in 1 2; do
+    work_sample "$n" $((1800000000 + 10 * (n - 1)))
+    host_terminal "$n" t1 ABC-1 abc-1-export '77 1 4096' '500 77 409600'
+    host_terminal "$n" t2 ABC-2 abc-2-fix '88 1 4096' '800 88 409600'
+    host_terminal "$n" t3 ABC-3 ABC-3 '99 1 4096' '900 99 409600'
+  done
+  host_no_agent 3
+  record
+  [ "$(shares_of | cut -d'|' -f1-4 | tr '\n' ' ')" = 'ABC-1|build|refresh|1 ABC-2|build|refresh|1 ABC-3|write-up|-|1 ' ] ||
+    fail "did not count refresh as a step of the build phase alone: $(shares_of | tr '\n' ' ')"
+}
+
 # A card label that is not a card ID, as ocnus gives none, ties the
 # agent to no card, so to no phase or step; its share is kept, so that the
 # shares still add up. A lower-case one is a card's, in its usual form.
@@ -2668,7 +2691,8 @@ recorder_keeps_the_agents_apart recorder_counts_a_new_process_under_an_agent rec
 recorder_stops_counting_a_process_launchd_takes_over recorder_counts_a_tab_that_starts_again_once
 recorder_leaves_the_agents_cpu_out_when_osascript_fails recorder_keeps_the_rest_at_zero_or_more
 recorder_ties_each_agent_to_its_card_phase_and_step recorder_counts_what_an_agent_ran_as_its_own
-recorder_leaves_out_a_step_outside_the_agents_phase recorder_leaves_out_a_label_that_is_not_a_card
+recorder_leaves_out_a_step_outside_the_agents_phase recorder_counts_refresh_as_a_step_of_the_build_phase
+recorder_leaves_out_a_label_that_is_not_a_card
 recorder_counts_the_agents_working_and_waiting recorder_counts_an_agent_with_no_status_as_waiting recorder_asks_hc_no_more_than_before
 recorder_names_the_test_runs_going recorder_counts_the_rest_of_a_run_that_ended
 recorder_splits_each_agents_time recorder_counts_tools_run_side_by_side_once recorder_counts_a_permission_wait_as_the_rest
