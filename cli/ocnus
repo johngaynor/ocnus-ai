@@ -72,6 +72,10 @@ Usage:
                                        its task, what has happened so far and what it is doing now
                                        (a model call; the last brief is kept until the card's next
                                        hand-off, and --refresh makes a new one)
+  ocnus brainstorm <space> [--json]    find the space's Brainstorm chat, a Claude chat outside the
+                                       card flow that the vibe layout shows, or start it in
+                                       herdr-core when none is running, and say which terminal it
+                                       is (--json for programs)
   ocnus linear key                    save your Linear API key, so ocnus can read and write Linear cards
                                        (it says when the key can read cards but not change them)
   ocnus linear read <card> [--json]    print a card whole: its head, with the cards that block it
@@ -87,6 +91,10 @@ Usage:
   ocnus linear block <card> <blocker>...
                                        record in Linear that each blocker blocks the card, skipping
                                        one it has already; it removes none
+  ocnus linear new <space> [--team <team>] [--json] <title>
+                                       make a card in the space's Linear team, in its Backlog, with
+                                       the title and the description on stdin; in a space with
+                                       several teams, --team names the card's (--json for programs)
   ocnus linear move <card> <approved|started|review|done>
                                        move a card forward in Linear: to its team's first
                                        not-started status (Todo) with its sub-issues, its first
@@ -795,7 +803,7 @@ TEMPLATE_MARK='<!-- ocnus:template -->'
 
 # Sourced, so every file shares the settings above and each other's functions.
 LIB=$REPO/cli/lib
-for part in common guard banner links recipes trust settings space linear archive tests approval billing chain usage cost task finish close agents github merges handoff asks sessions brief host commands; do
+for part in common guard banner links recipes trust settings space linear archive tests approval billing chain usage cost task brainstorm finish close agents github merges handoff asks sessions brief host commands; do
   [ -f "$LIB/$part.sh" ] ||
     { printf 'ocnus: %s is missing; reinstall ocnus\n' "$LIB/$part.sh" >&2; exit 1; }
   # shellcheck source=/dev/null
@@ -821,6 +829,7 @@ case ${1:-help} in
   chain) shift; cmd_chain "$@" ;;
   usage) shift; cmd_usage "$@" ;;
   host) shift; cmd_host "$@" ;;
+  brainstorm) shift; cmd_brainstorm "$@" ;;
   help | -h | --help) banner; usage ;;
   *) usage >&2; exit 2 ;;
 esac

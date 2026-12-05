@@ -9,13 +9,13 @@ machine running from a clone gets whatever `git pull` brings.
 Run the tests with `npm test`, or one area with `npm test -- task` (the areas
 are the files in `test/`: `install`, `space`, `task`, `skills`, `handoff`,
 `linear`, `runner`, `release`, `guard`, `after-merge`, `profile`, `host`,
-`usage`, `memory`, `asks`, `banner`, `test-runs`, `brief`).
+`usage`, `memory`, `asks`, `banner`, `test-runs`, `brief`, `brainstorm`).
 A run shows only the cases that fail, each with all it printed, and its last
 line says how many cases passed and how many failed, so one run tells you
 everything: keep its output, in a file if it is long, rather than run it
 again.
-The `handoff`, `host`, `install`, `task` and `usage` tests use the real
-`sqlite3` and `jq`, the `asks` tests those two and the real `git` and `ps`,
+The `handoff`, `host`, `install`, `task`, `usage` and `brainstorm` tests use
+the real `sqlite3` and `jq`, the `asks` tests those two and the real `git` and `ps`,
 the `host` tests the real `git`, `perl` and `shasum` too, the `linear`,
 `skills`, `profile` and `test-runs` tests the real `jq`, the `release` tests
 the real `git` and `jq`, the `guard` and `brief` tests all three, the
