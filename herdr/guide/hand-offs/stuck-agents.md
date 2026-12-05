@@ -1,0 +1,66 @@
+# Hand-offs: stuck and stopped agents
+
+- **`task log` says when a card's agent is stuck or has stopped,** with the Herdr app open or closed.
+  A card's agent is the one running its current phase.
+  That is the write-up phase, in the tab named after the card, until the work starts, then the build phase, in the task's tab, named after its folder.
+  The card's latest hand-off says which, and the tab is found by its name in the space.
+  The space's tabs are read from herdr-core, which runs each tab's terminal whether or not the app is open: each terminal that `task new` or `task start` opened is labelled with the space and its tab.
+  While the app is open, its tabs in the space are read too, so a tab opened before ocnus labelled its terminals is still found.
+  For each terminal in the tab, `hc` says what the agent last reported.
+  When the tab has several, the most urgent counts.
+  What `task log` says:
+
+  | When | It shows |
+  |---|---|
+  | The agent is blocked, on any card | agent waiting on a permission prompt, agent asking a question in its tab, agent waiting for a sign-in, or agent waiting on you in its tab when hc does not say which |
+  | The agent hit an error, on any card | agent hit an error |
+  | A step is under way, and the agent's turn has ended without a hand-off | agent stopped without handing off |
+  | A step is under way, and the tab is closed, or its shell is back in the foreground: the agent has exited or never started | agent not running |
+  | The pull requests wait on you, ocnus's watch saw one closed without merging, and no agent is running to wake: the tab is closed, or its shell is back in the foreground | `acme/api#7 closed without merging, no agent running`, naming each one closed |
+  | The same, with one in conflict with its default branch | `acme/api#7 in conflict, no agent running`, naming each one in conflict |
+  | The pull requests wait on you, and nothing can watch them: ocnus's watch is not running, or it cannot ask GitHub | `nothing watching its pull requests:` and why: `herdr-core not running`, `Herdr's hc not installed`, `ocnus's watch not running`, or what `gh` said, such as that it needs signing in |
+  | ocnus's watch asked you what to do about a card a canceled card holds, so that it cannot start (see [The chain](../the-chain.md)): the latest hand-off is `start` `needs-human`, which only the watch records | `waiting on the human:` and the question, whatever the tab shows, and with Herdr's tabs read or not |
+
+  A step is under way when the latest hand-off is an answer, but for an answer to the watch's question, which no agent takes, or `done` with a step an agent runs next.
+  A card waiting on you, failed, approved and not yet started, or merged has none, so it shows as before unless its agent is blocked or hit an error.
+  The exception is a card whose pull requests wait on you, its latest hand-off the `pr` step's question: then it shows what can see them, as the last three rows say.
+  That holds with the agent idle in its tab too, except for a pull request closed or in conflict, which ocnus's watch wakes an idle agent for.
+  While ocnus's watch is watching and no pull request is closed or in conflict, it shows as before.
+  `task log` learns what ocnus's watch saw from the files each pass leaves: `~/.config/ocnus/merges/.alive`, the time its latest pass began, and `~/.config/ocnus/merges/<space>/<card>`, the time and what it saw of the card's pull requests: `closed` or `conflict` with each such pull request's URL, `failed` and why GitHub could not be asked, `ready` once every one of them is open and ready to merge, `open` while one is open and that does not hold, `merged`, or `none`.
+  For `task asks`, a pass also keeps each pull request it saw, a line each, its state then its link, in `~/.config/ocnus/merges/<space>/<card>.pulls`, which goes with the others once the card no longer waits.
+  Beside them, a pass whose call to GitHub failed leaves `~/.config/ocnus/merges/.gh`, for `ocnus status`: the time, `sign-in` when `gh` needs signing in or else `failed`, and `gh`'s words.
+  The next pass whose call works, or that asks GitHub nothing, removes it, and it goes with the others once no card waits.
+  `~/.config/ocnus/merges/.ready`, the time the watch's last catch-up began, stays.
+  A watch that has not begun a pass in the last 3 minutes is not running, and what it saw longer ago than that is not counted.
+  For 15 seconds after `task new` or `task start` records its start the agent is still starting, so it is not yet called stopped or not running.
+  A program in the tab that reports nothing, or a terminal hc cannot answer for, says nothing either way.
+  The plain list shows it in place of where the card stands, with how long it has been so, counted from when the agent's status last changed, or else from the latest hand-off, and for the pull requests always from the latest hand-off.
+  A card's own log ends with `now:` and the same.
+  `--json` gives each card an `agent`: null, or its `state` (`blocked`, `error`, `stopped`, `not running`, `closed`, `conflict`, `unwatched` or `asked`, the watch's question), its `kind` (`permission`, `question`, `auth` or null), its `tab` (null when closed, and for `asked`, which has no agent), its `label`, `for`, `seconds` and `pulls`: the URLs of the pull requests its label names, an empty list for any state but `closed` and `conflict`.
+  The card's own `state`, `for` and `seconds` keep their meaning.
+  With no card, `--json` gives `counts` too, beside `cards`: the eight steps in order, each with its `step`, its `count`, how many cards stand on it, its `marks`, one for each of those cards (`stuck`, `needs-human`, `ready` or `working`, most urgent first, and none at `start`), and its `text`, the count as the Step counts section shows it, such as `2 held` at `start` (see [The Step counts section](../mods/step-counts.md#the-step-counts-section)).
+  Each of its `cards` has what the card list shows of it too (see [The card list](../mods/card-list.md#the-card-list)):
+
+  | Key | What it is |
+  |---|---|
+  | `stand` | The step the card stands on, as the counts place it, so the card's row and its dot are on the same step: the step that comes next after one that is done, or the step that asked, was answered or failed |
+  | `running` | `true` while a tab ocnus opened for the card is open for the phase going on: the tab its agent is looked for in, until the card has merged |
+  | `word` | Its status in the card list, the first of these that holds: `Stuck` (any agent state but `blocked` and `asked`, or a step that failed), `Permission` (`blocked` on a permission prompt), `Approve?` (breakdown's question for the approval), `Asking` (`blocked` otherwise, or any other question but the wait for the merge, the watch's among them), `Merge?` (the pr step's wait for the merge) and `Working` (the card is running) |
+  | `mark` | The word's colour, as the marks of `counts` name them: `stuck` for Stuck, `ready` for a Merge? that is ready to merge, `working` for Working, and `needs-human` for the rest; `null` with no word |
+  | `need` | The word's place in the order of need: 0 for Stuck, 1 for Permission, Approve? and Asking, 2 for Merge? and 3 for Working; `null` with no word |
+
+  - `stand`: `null` once its pull requests have merged.
+  - `running`: At `start`, the card is approved, and it is running only while its write-up agent is working, blocked or has hit an error.
+    `false` with no tab to look in.
+  - `word`: `null` when none holds.
+    The approval and the merge are told as `task asks` tells them.
+
+  A card's own view, `task log <space> <card> --json`, gives its `stand`, `word` and `mark` too, from the same reading as the list's, so that the opened agent's header and the card's row in the card list agree, but for the `word` of a card whose merge is recorded, which is `Merged`, with no `mark`.
+  Beside them it gives the card's `terminal`, the address of the terminal Herdr shows its agent in: of the tab its agent is looked for in, the terminal its state was read from, or the first live one when none reports a state, and `null` with no such tab open, or once the card has merged.
+  It gives its `pulls`, the links of the pull requests named in the text of its latest run's pr hand-offs, each once, the first named first: `[]` before the pr step, and with no `jq`.
+  And it gives its `trace`, the Trace of its latest run, for the opened agent (see [The opened agent](../mods/needs-you.md#the-opened-agent)), `null` for a card with no hand-off.
+  With no store, `pulls` is `[]` and the rest are `null`.
+
+  None of it is stored: it is read from Herdr and those files each time, and no row or step's time changes with it.
+  With `jq` missing, every card shows as before.
+  With `hc` missing, or with neither herdr-core able to list its terminals nor the app open and able to list its tabs, every card shows as before but one whose pull requests wait on you, for which no agent is running then, and one the watch asked you about, which shows its question as ever.

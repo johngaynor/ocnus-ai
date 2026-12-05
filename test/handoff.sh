@@ -4227,14 +4227,15 @@ $trace"
 # brief, Conversation and Trace show, what Esc does, and what shows for a
 # step the card has not reached or its log has nothing for. It names every
 # key of the Trace, as the card's JSON gives them, read from the JSON
-# itself, and Hand-offs, in herdr/README.md, names the keys the card's JSON
+# itself, and Hand-offs, in its file on stuck and stopped agents,
+# herdr/guide/hand-offs/stuck-agents.md, names the keys the card's JSON
 # gives beside it.
 herdr_readme_says_what_the_opened_agent_shows() {
   local doc=herdr/guide/mods/needs-you.md part handoffs want keys
   part=$(awk '/^## The opened agent$/{ on = 1; next } on && /^##/{ exit } on' "$ROOT/$doc")
-  handoffs=$(awk '/^### Hand-offs$/{ on = 1; next } on && /^##/{ exit } on' "$ROOT/herdr/README.md")
+  handoffs=$(cat "$ROOT/herdr/guide/hand-offs/stuck-agents.md")
   for want in stand word mark terminal pulls trace Merged; do
-    case $handoffs in *"\`$want\`"*) ;; *) fail "Hand-offs in herdr/README.md does not name \`$want\`" ;; esac
+    case $handoffs in *"\`$want\`"*) ;; *) fail "herdr/guide/hand-offs/stuck-agents.md does not name \`$want\`" ;; esac
   done
   [ -n "$part" ] || { fail "$doc has no part called The opened agent"; return; }
   for want in 'Brief me & open →' 'ocnus.open' 'header' 'Brief' 'Refresh' 'Conversation' 'Trace' 'Esc' \

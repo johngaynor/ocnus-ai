@@ -1,0 +1,40 @@
+# Hand-offs: `task asks`
+
+- **`task asks` lists the questions that wait on you,** oldest first, for a space: what a board needs to show each one as buttons.
+  A question has one of four kinds:
+
+  | Kind | What it is | Its options |
+  |---|---|---|
+  | `approval` | A `needs-human` hand-off of the breakdown step whose first option starts with `approve`: `sdlc-breakdown` asking you to approve the card | The skill's: `approve`, `change breakdown`, `change plan`, `change specification` |
+  | `merge` | A `needs-human` hand-off of the pr step whose first option is `merged`: `sdlc-pr` waiting for you to merge the card's pull requests | `merge`, in that option's place, then the skill's: `a change you want made`, `stop here` |
+  | `choice` | Any other `needs-human` hand-off: the agent's own list | The ones the agent recorded |
+  | `permission` | Claude Code asking to allow a tool, in the tab of an agent `task new` or `task build` started | `allow`, `refuse` and, when the prompt came with suggestions for it, `allow from now on` |
+
+  The first three are a card's latest hand-off, for as long as that is `needs-human`, read from the store as `task log` reads it, and the question's id is that row's number.
+  So an answer the agent records, or a newer question, makes the id stale.
+  A permission prompt's id is `p` and eight hex digits.
+  Each line of the list has the card, the kind, the id and when it was asked, then, indented, the text, a `summary:` when the agent recorded one, `pull requests:` for a merge, and `options:`, separated by ` | `.
+  A question whose agent is not running ends its line with `agent not running`.
+  With none waiting it says so.
+  `--json` prints one line, `{"space": "<space>", "questions": [...]}`, the list empty when none waits, each question with:
+
+  | Field | What it holds |
+  |---|---|
+  | `id` | The question's id, a string: what `task answer` takes |
+  | `card`, `kind`, `text` | The card, one of the four kinds, and what is asked |
+  | `step` | The step the question's agent is at |
+  | `options` | The options, a list of strings |
+  | `at`, `seconds` | When it was asked, in UTC, and how many seconds ago |
+  | `summary` | The summary the agent recorded with the question, or null |
+  | `words` | Whether it can be answered in your own words: false for a permission prompt |
+  | `running` | Whether the card's agent is running, in its tab: false with the tab closed, or its own shell alone in it |
+  | `pulls` | For a merge only: the links of its open pull requests, one in conflict among them, as ocnus's watch last saw them (`~/.config/ocnus/merges/<space>/<card>.pulls`), or before its first pass the links in the question's own text |
+  | `tool` | For a permission prompt only: the tool's name |
+
+  - `card`, `kind`, `text`: A permission prompt's text names the tool and what it would do, such as `Allow Bash to run: npm test` or `Allow Edit on the file: /repo/app.ts`.
+  - `step`: For an approval, a choice or a merge, the step of its hand-off.
+    For a permission prompt, the step its card stands on, as the Step counts section places a card: the step that comes next when the card's latest hand-off is `done`, and that hand-off's own step otherwise, as after an answer.
+    null for a card with no hand-off.
+
+  It reads the store, those files and Herdr, and changes nothing, so a worktree's copy of ocnus runs it.
+  It needs `sqlite3` and `jq`.
