@@ -763,8 +763,9 @@ the_panels_run_space() {
 # --- the words --------------------------------------------------------------
 
 # A group of repos is a space wherever ocnus speaks of one: in its help,
-# its two READMEs, the skills, the prompts, the phase profiles and the
-# template. Project is left for a Linear project. There is no `ocnus
+# its docs, the two READMEs and the files docs_files lists beside them, the
+# skills, the prompts, the phase profiles and the template. Project is left
+# for a Linear project. There is no `ocnus
 # project` command to name, no projects mod and no --json key called project
 # but the one `linear read --json` gives a card's Linear project in,
 # "project": {"name"}, which is let through as it is written there.
@@ -780,9 +781,10 @@ words_say_space() {
   "$E" help >"$TMP/help" || fail "help exited non-zero"
   : >"$TMP/left"
   : >"$TMP/old"
-  for f in "$TMP/help" "$ROOT/README.md" "$ROOT/herdr/README.md" "$ROOT/GLOSSARY.md" \
+  for f in "$TMP/help" $(docs_files) "$ROOT/GLOSSARY.md" \
       "$ROOT"/skills/*/SKILL.md "$ROOT"/prompts/*.md "$ROOT"/agents/*.md \
       "$ROOT/herdr/spaces/template/SPACE.md"; do
+    case $f in /*) ;; *) f=$ROOT/$f ;; esac
     [ -f "$f" ] || { fail "there is no $f"; continue; }
     name=${f#"$ROOT"/}
     [ "$f" != "$TMP/help" ] || name='ocnus help'

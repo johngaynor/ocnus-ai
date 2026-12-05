@@ -2099,17 +2099,18 @@ report_judges_nothing() {
 }
 
 # Nothing describes what the report no longer says: `ocnus help` and the
-# READMEs speak of no time at its limit, no number from which the host was
-# the limit, no slowdown, no stretch, no network as a cause and no verdict,
-# and of no step, phase or test run that used the most, held the most or
-# was open longest. The case's copy of the repo has no READMEs, so they are
-# read where the tests are.
+# docs, the READMEs and the files docs_files lists beside them, speak of no
+# time at its limit, no number from which the host was the limit, no
+# slowdown, no stretch, no network as a cause and no verdict, and of no
+# step, phase or test run that used the most, held the most or was open
+# longest. The case's copy of the repo has no docs, so they are read where
+# the tests are.
 nothing_speaks_of_a_limit_or_a_verdict() {
   local f name found
   "$E" help > "$TMP/help" 2>&1 || fail "ocnus help exited non-zero: $(cat "$TMP/help")"
-  for f in "$TMP/help" "$ROOT/README.md" "$ROOT/herdr/README.md"; do
-    name=${f#"$ROOT"/}
-    [ "$f" != "$TMP/help" ] || name='ocnus help'
+  for name in 'ocnus help' $(docs_files); do
+    f=$ROOT/$name
+    [ "$name" != 'ocnus help' ] || f=$TMP/help
     [ -s "$f" ] || { fail "there is no $name"; continue; }
     found=$(grep -n -i -E 'at its limit|at their limit|was the limit|verdict|upgrade|slower|stretch|may be the cause|cannot tell yet|used the most|held the most|open longest' "$f") ||
       true
