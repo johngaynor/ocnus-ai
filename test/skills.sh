@@ -1241,6 +1241,151 @@ pr_asks_only_when_a_conflict_cannot_be_settled() {
   esac
 }
 
+# The part of sdlc-pr's section 4 that brings the task's branch up to date
+# before its first push: from its lead in bold to the paragraph that says
+# what to do back from the review step.
+pr_before_the_first_push_part() {
+  pr_section 4 | awk '/^\*\*Before the first push, bring the branch up to date\.\*\*/ { on = 1 }
+    /^\*\*Back from the review step\.\*\*/ { exit } on'
+}
+
+# Before it first pushes a task's branch, the pr step takes in what other
+# cards merged since the task started, so that each pull request opens with
+# no conflict. In each worktree with commits whose branch GitHub does not
+# have yet, it fetches, and when the default branch has commits the branch
+# lacks, merges them in, never by a rebase, as section 8's items 1 to 4 say:
+# they settle each conflict, keeping both sides, run the whole suite on the
+# merge and commit it. Nothing is pushed while a test fails, but for one the
+# human let stand. A branch that holds everything already gets no merge
+# commit and no second test run. All of it comes before the first push. The
+# wait's summary names each merge and the tree its tests passed on, and a
+# pull request opened after a merge with conflicts says, under Brought up to
+# date:, which files conflicted and what the fix changed.
+pr_brings_the_branch_up_to_date_before_the_first_push() {
+  local section part want merge push item
+  section=$(pr_section 4)
+  [ -n "$section" ] || { fail "sdlc-pr has no section 4"; return; }
+  part=$(pr_before_the_first_push_part)
+  [ -n "$part" ] || { fail "sdlc-pr's section 4 has no part that brings the branch up to date before the first push"; return; }
+  for want in 'whose branch GitHub does not have yet' 'git ls-remote origin refs/heads/<branch>' \
+      'git fetch origin' 'git log --oneline HEAD..origin/<default branch>' \
+      'Make no merge commit and run no tests' 'git merge origin/<default branch>' 'never a rebase' \
+      "section 8's items 1 to 4" 'whole suite' '`ocnus tests run`' \
+      'Push nothing while a test fails, other than one the human let stand.'; do
+    case $part in
+      *"$want"*) ;;
+      *) fail "sdlc-pr's part that brings the branch up to date before the first push does not say: $want" ;;
+    esac
+  done
+  case $part in
+    *'git rebase'* | *'git push'*) fail "sdlc-pr's part that brings the branch up to date before the first push rebases or pushes" ;;
+  esac
+  # Section 8's item 2, which the part follows, keeps both sides of a conflict.
+  pr_up_to_date_section | grep -E '^2\. ' |
+    grep -qF "keeping both what the card's work does and what the default branch has done since" ||
+    fail "sdlc-pr's section 8, item 2, does not keep both what the card's work does and what the default branch has done since"
+  # The merge comes before the first push.
+  merge=$(printf '%s\n' "$section" | grep -nF 'git merge origin/<default branch>' | head -n1 | cut -d: -f1)
+  push=$(printf '%s\n' "$section" | grep -nF 'git push -u origin <branch>' | head -n1 | cut -d: -f1)
+  if [ -z "$merge" ] || [ -z "$push" ]; then
+    fail "sdlc-pr's section 4 does not both merge with git merge origin/<default branch> and push with git push -u origin <branch>"
+  elif [ "$merge" -ge "$push" ]; then
+    fail "sdlc-pr's section 4 pushes before it brings the branch up to date"
+  fi
+  # The wait names each merge made before the push, and the tree its tests
+  # passed on.
+  pr_wait_section | grep -A5 -F "ocnus task handoff <space> <card ID> <<'EOF'" | grep -E '^summary: ' |
+    grep -F 'each merge of the default branch made before the push' | grep -qF 'the tree its tests passed on' ||
+    fail "sdlc-pr's hand-off that waits does not name each merge made before the push and the tree its tests passed on"
+  # The description of a pull request opened after a merge with conflicts.
+  item=$(printf '%s\n' "$section" | grep -E '^3\. Write the description')
+  [ -n "$item" ] || { fail "sdlc-pr's section 4 has no item 3 that writes the description"; return; }
+  for want in 'with conflicts before the first push' '**Brought up to date:**' 'files that conflicted' \
+      'what the fix changed' 'ocnus task log <space> <card ID>'; do
+    case $item in
+      *"$want"*) ;;
+      *) fail "sdlc-pr's section 4, item 3, does not say, for a merge with conflicts before the first push: $want" ;;
+    esac
+  done
+}
+
+# Before the first push, only a merge with conflicts goes to the review step:
+# the part hands off done with review next, naming the merge, and pushes
+# nothing in any repo, while a merge git made itself goes on to the push.
+# Back from the review step, a branch GitHub does not have yet goes through
+# the push list as on a first pass, and one it has is section 8's, as before.
+# A conflict the part cannot settle is a needs-human question naming the
+# repo and the files in conflict, with nothing pushed in any repo until the
+# human answers, and a row in the table. sdlc-review says it follows such a
+# merge too, and the task-build prompt that review may come next from
+# sdlc-pr, before the first push.
+pr_sends_only_a_merge_with_conflicts_to_review() {
+  local skill=$REPO/skills/sdlc-pr/SKILL.md section part clean back want row opening
+  section=$(pr_section 4)
+  part=$(pr_before_the_first_push_part)
+  [ -n "$part" ] || { fail "sdlc-pr's section 4 has no part that brings the branch up to date before the first push"; return; }
+  # A merge with conflicts: done with review next, pushing nothing.
+  printf '%s\n' "$part" | grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" |
+    grep -A1 -x 'status: done' | grep -qx 'next: review' ||
+    fail "sdlc-pr's part before the first push does not hand a merge with conflicts off done with review next"
+  printf '%s\n' "$part" | grep -A4 -F "ocnus task handoff <space> <card ID> <<'EOF'" | grep -E '^summary: ' |
+    grep -F 'files that conflicted' | grep -F 'what the fix changed' | grep -qF 'the tree the tests passed on' ||
+    fail "sdlc-pr's done hand-off for a merge before the first push does not name the files that conflicted, what the fix changed and the tree the tests passed on"
+  case $part in
+    *'**A merge had conflicts.** Push nothing yet, in any repo'*) ;;
+    *) fail "sdlc-pr's part before the first push does not push nothing, in any repo, after a merge with conflicts" ;;
+  esac
+  # A merge with none goes on to the push, without the review step.
+  clean=$(printf '%s\n' "$part" | grep -F '**No merge had conflicts.**')
+  case $clean in
+    *'without the review step'*) ;;
+    *) fail "sdlc-pr's part before the first push does not send a merge with no conflict on to the push without the review step: $clean" ;;
+  esac
+  # A conflict it cannot settle.
+  printf '%s\n' "$part" | grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" |
+    grep -qx 'status: needs-human' ||
+    fail "sdlc-pr's part before the first push does not show its needs-human hand-off"
+  printf '%s\n' "$part" | grep -A4 -F "ocnus task handoff <space> <card ID> <<'EOF'" | grep -E '^question: ' |
+    grep -F '<the repo>' | grep -qF '<the files in conflict>' ||
+    fail "sdlc-pr's question about a conflict before the first push does not name the repo and the files in conflict"
+  for want in 'Ask the human only when' 'cannot be made to pass' 'what a Done when item says' \
+      'Until they answer, commit and push nothing, in any repo.' 'record the answer first' '`failed`'; do
+    case $part in
+      *"$want"*) ;;
+      *) fail "sdlc-pr's question about a conflict before the first push does not say: $want" ;;
+    esac
+  done
+  row=$(grep -E '^\| The task'"'"'s branch is in conflict with its default branch before the first push' "$skill")
+  case $row in
+    '') fail "sdlc-pr's 'If something goes wrong' has no row for a conflict before the first push that it cannot settle" ;;
+    *'`needs-human`'*'files in conflict'*'push nothing, in any repo'*) ;;
+    *) fail "sdlc-pr's row for a conflict before the first push does not ask as needs-human, with the files, pushing nothing in any repo: $row" ;;
+  esac
+  # Back from the review step, by whether GitHub has the branch.
+  back=$(printf '%s\n' "$section" | awk '/^\*\*Back from the review step\.\*\*/ { on = 1 }
+    on && /^For each worktree with commits, and no other:/ { exit } on')
+  [ -n "$back" ] || fail "sdlc-pr's section 4 does not say what to do back from the review step"
+  for want in 'GitHub does not have yet' 'as on a first pass' 'section 8' \
+      'origin/<branch>..HEAD' 'push nothing in that worktree'; do
+    case $back in
+      *"$want"*) ;;
+      *) fail "sdlc-pr's section 4, back from the review step, does not say: $want" ;;
+    esac
+  done
+  case $section in *'**Back from section 8.**'*) fail "sdlc-pr's section 4 still comes back from section 8 alone" ;; esac
+  # The review step says it follows such a merge, and the prompt that review
+  # may come next from sdlc-pr, before the first push.
+  opening=$(awk '/^# / { on = 1; next } on && NF { said = 1; print; next } on && said { exit }' \
+    "$REPO/skills/sdlc-review/SKILL.md")
+  case $opening in
+    *'before the first push'*) ;;
+    *) fail "sdlc-review's opening paragraph does not say it follows sdlc-pr's merge before the first push: $opening" ;;
+  esac
+  grep -F '`review` is the sdlc-review skill' "$REPO/prompts/task-build.md" | grep -F 'from sdlc-pr' |
+    grep -qF 'before the first push' ||
+    fail "the task-build prompt does not say review may come next from sdlc-pr, before the first push"
+}
+
 # What can stop the push is checked before anything is pushed, and a check
 # that fails is a failed hand-off with the reason, not a push that half works.
 # No push in the skill is ever forced: the first one, a change asked for in
@@ -1631,6 +1776,7 @@ CASES="skills_share_one_handoff_block handoff_block_names_every_status
   pr_moves_the_card_to_review_once_every_pull_request_is_open pr_goes_on_when_the_card_cannot_be_moved
   pr_leaves_the_merge_to_ocnus_watch pr_says_what_finish_would_lose
   pr_brings_a_conflicting_branch_up_to_date pr_asks_only_when_a_conflict_cannot_be_settled
+  pr_brings_the_branch_up_to_date_before_the_first_push pr_sends_only_a_merge_with_conflicts_to_review
   the_answer_is_recorded_first
   handoffs_are_recorded_with_the_command
   each_skill_hands_off_as_itself

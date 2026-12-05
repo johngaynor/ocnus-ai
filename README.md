@@ -1096,14 +1096,28 @@ unless every item in it is met or left to you. Before it pushes anything, it
 checks that `gh` is signed in and that each repo the work changed has an
 `origin` GitHub knows; when one is not, it hands off `failed` with the reason
 and what to run, and pushes nothing. Then, in each repo whose branch has
-commits ahead of its default branch, and no other, it pushes the task's
-branch, never forced, and opens a pull request into the default branch, by the
-repo's own rules and pull request template. Each one links the card and says,
-for each Done when item, how the review step showed it and what is left to
-you. Once every one is open, it moves the card in Linear to In Review, the
-team's last started status, with `ocnus linear move <card> review`; in a
-team with one started status the card stays in it. When the card cannot be
-moved, it says so, and why, and goes on.
+commits ahead of its default branch, and no other, it brings the task's branch
+up to date before GitHub has it, so that each pull request opens with no
+conflict. When the default branch has commits the task's branch lacks, it
+merges them in, never by a rebase, settles each conflict, keeping both what
+the card's work does and what the default branch has done since, and runs
+the whole test suite on the merge, pushing nothing while a test fails; a
+branch that holds everything already gets no merge and no second test run.
+After a merge with conflicts, it pushes nothing yet: it hands off `done` with
+`review` next, and the review step checks each Done when item again with the
+merge before it hands back to `pr`. After a merge with none, it goes straight
+on. It asks you, as `needs-human` naming the repo, the branch and the files in
+conflict, only when it cannot get the tests to pass or when a resolution would
+change what a Done when item says, and pushes nothing in any repo until you
+answer. Then it pushes the task's branch, never forced, and opens a pull
+request into the default branch, by the repo's own rules and pull request
+template. Each one links the card and says, for each Done when item, how the
+review step showed it and what is left to you, and, after a merge with
+conflicts, which files conflicted and what the fix changed. Once every one is
+open, it moves the card in Linear to In Review, the team's last started
+status, with `ocnus linear move <card> review`; in a team with one started
+status the card stays in it. When the card cannot be moved, it says so, and
+why, and goes on.
 
 Then it asks you to merge them, as `needs-human` with their links, and
 waits, running no watch of its own. Merge each one on GitHub yourself, or
@@ -1143,12 +1157,12 @@ nothing itself, records no merge and runs no `task finish`. When one is
 closed without merging, ocnus's watch wakes the agent, which asks you
 whether to stop. No agent merges a pull request.
 
-When the default branch moves on and a pull request comes to conflict with it,
-ocnus's watch wakes the agent, which brings it up to date without asking
-you. It merges the default
-branch into the task's branch, never by a rebase, fixes what the repo's tests
-then find and commits the merge, and the review step checks each Done when
-item again and revises the card's Review. Then it pushes, never forced, adds a
+When the default branch moves on after a pull request has opened, and the pull
+request comes to conflict with it, ocnus's watch wakes the agent, which brings
+it up to date without asking you. It merges the default branch into the
+task's branch, never by a rebase, fixes what the repo's tests then find and
+commits the merge, and the review step checks each Done when item again and
+revises the card's Review. Then it pushes, never forced, adds a
 line under **Brought up to date:** to the pull request's description, saying
 which files conflicted and what the fix changed, and waits for you again. A
 pull request with no conflict gets no push. It asks you, as `needs-human`

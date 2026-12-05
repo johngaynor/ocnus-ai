@@ -227,7 +227,12 @@ starts no app, server or database. The review step runs the tests, unless
 it ran in the same session as the build step and saw them pass on exactly
 what it reviews, checks each Done when item against the card's Plan and
 writes what it found on the card as a Review. Neither pushes anything. What is not met goes back to sdlc-build.
-When all is met, sdlc-pr pushes the task's branch and opens a pull request
+When all is met, sdlc-pr first merges the default branch into the task's
+branch, never by a rebase, when it has moved on since the task started, so
+that each pull request opens with no conflict. It settles any conflict,
+asking you only when it cannot, and runs the tests on the merge; after a
+merge with conflicts, the review step checks the work again before anything
+is pushed. Then sdlc-pr pushes the task's branch and opens a pull request
 into the default branch of each repo the work changed, saying how the review
 step showed each Done when item. You merge it. Meanwhile the agent waits,
 and runs no watch of its own: ocnus's watch is the only one. It records
