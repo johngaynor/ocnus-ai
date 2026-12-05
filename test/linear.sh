@@ -1065,21 +1065,19 @@ task_ls_json_asks_for_blockers_50_cards_at_a_time() {
     fail "a card is without the blocker that was read for it"
 }
 
-# herdr/README.md says what --json gives for each card: its bullet under
-# Seeing a space's cards names every key a card has in the document pinned
-# above, the keys of its parent and of a blocker too. The case's copy of the
-# repo has no READMEs, so it is read where the tests are.
+# Seeing a space's cards, in its file herdr/guide/seeing-a-spaces-cards.md,
+# says what --json gives for each card: its bullet names every key a card
+# has in the document pinned above, the keys of its parent and of a blocker
+# too. The case's copy of the repo has no docs, so it is read where the
+# tests are.
 task_ls_readme_names_every_key_of_a_card() {
   local bullet key
-  bullet=$(awk -v section="### Seeing a space's cards" '
-    /^#+ / { here = ($0 == section) }
-    here && /^- \*\*/ { on = ($0 ~ /^- \*\*`--json` prints the list/) }
-    here && on' "$ROOT/herdr/README.md")
-  [ -n "$bullet" ] || { fail "herdr/README.md has no --json bullet under Seeing a space's cards"; return; }
+  bullet=$(awk '/^- \*\*/ { on = ($0 ~ /^- \*\*`--json` prints the list/) } on' "$ROOT/herdr/guide/seeing-a-spaces-cards.md")
+  [ -n "$bullet" ] || { fail "herdr/guide/seeing-a-spaces-cards.md has no --json bullet"; return; }
   for key in $(printf '%s' "$SLICED_WANT" | jq -r '[.statuses[].cards[] | paths | .[] | strings] | unique | .[]'); do
     case $bullet in
       *"\`$key\`"*) ;;
-      *) fail "the --json bullet in herdr/README.md does not name the key \`$key\` that a card has" ;;
+      *) fail "the --json bullet in herdr/guide/seeing-a-spaces-cards.md does not name the key \`$key\` that a card has" ;;
     esac
   done
   # The keys this checks for are the ones a card has: all fourteen of them.
@@ -1655,7 +1653,7 @@ linear_section_accepts_linears_rewriting_of_the_section() {
 
 linear_section_refuses_what_is_not_a_section() {
   saved_key; stub_linear
-  printf '%s\n' body | "$E" linear section ABC-122 Notes >/dev/null 2>&1 && fail "accepted the section 'Notes'"
+  printf '%s\n' body | "$E" linear section ABC-122 Summary >/dev/null 2>&1 && fail "accepted the section 'Summary'"
   printf '' | "$E" linear section ABC-122 Plan >/dev/null 2>&1 && fail "accepted an empty section"
   printf '%s\n' 'one' '>>>' 'two' | "$E" linear section ABC-122 Plan >/dev/null 2>&1 &&
     fail "accepted a body with a >>> line, which would end the section early"
@@ -1977,6 +1975,118 @@ linear_section_review_with_a_key_without_write_says_so() {
     *) fail "did not say Linear answered with an error: $out" ;;
   esac
 }
+
+# --- a research card's type and sections ------------------------------------
+
+# A research card's type is research: its label in the Type group, set as the
+# others are, any other type taken off and the card's other labels kept.
+linear_type_sets_research() {
+  saved_key; stub_linear
+  linear_answers '{"data":{"issues":{"nodes":[{"id":"uuid-122","identifier":"ABC-122","labels":{"nodes":['"$BUG_LABEL,$FIX_LABEL"']}}]},"issueLabels":{"nodes":[{"id":"abc-research","name":"research","team":{"key":"ABC"}}]}}}' \
+    "$(type_saved '{"name":"Bug","parent":null},{"name":"research","parent":{"name":"Type"}}')"
+  out=$("$E" linear type abc-122 research) || fail "linear type exited non-zero: $out"
+  case $out in *ABC-122*research*fix*) ;; *) fail "did not say the type and the one it replaced: $out" ;; esac
+  [ "$(sent_body 1 | jq -r '.variables.type + " " + .variables.group')" = 'research Type' ] ||
+    fail "did not ask for a research label in the Type group: $(sent_body 1)"
+  got=$(sent_body 2 | jq -c '.variables | {id, add: .input.addedLabelIds, remove: .input.removedLabelIds}' 2>&1)
+  [ "$got" = '{"id":"uuid-122","add":["abc-research"],"remove":["abc-fix"]}' ] || fail "sent: $got"
+}
+
+# A team with no research label is told to make it: the labels the Type
+# group needs are named, research among them, and nothing is made.
+linear_type_names_research_among_the_labels_to_make() {
+  saved_key; stub_linear
+  linear_answers '{"data":{"issues":{"nodes":[{"id":"uuid-122","identifier":"ABC-122","labels":{"nodes":[]}}]},"issueLabels":{"nodes":[]}}}'
+  out=$("$E" linear type ABC-122 research 2>&1) && fail "exited zero with no research label"
+  case $out in *"no label 'research'"*'(feat fix chore research)'*) ;; *) fail "did not name the labels to make, research among them: $out" ;; esac
+  [ "$(curl_count)" = 1 ] || fail "changed the card anyway: $(curl_calls)"
+}
+
+QUESTION_BODY='**Question:** How does the shop export orders?
+
+**An answer would:** name the code that writes the file.'
+FINDINGS_BODY='**Answer:** The export job writes a CSV of the orders on screen.'
+NOTES_BODY='- `shop/api/export.py:12`: the job that writes the file.'
+
+# A research card's sections go below its description, which is left as it
+# was, in the order they are written: the Question folded, the Findings left
+# open, as the human reads them to close the card, and the Notes folded.
+linear_section_writes_a_research_cards_sections() {
+  saved_key; stub_linear
+  local question findings notes
+  question="$ORIGINAL
+
++++ ## Question
+$QUESTION_BODY
++++"
+  findings="$question
+
+## Findings
+$FINDINGS_BODY"
+  notes="$findings
+
++++ ## Notes
+$NOTES_BODY
++++"
+  linear_answers "$(section_read "$(printf '%s' "$ORIGINAL" | jq -Rs .)")" "$(section_saved "$question")" \
+    "$(section_read "$(printf '%s' "$question" | jq -Rs .)")" "$(section_saved "$findings")" \
+    "$(section_read "$(printf '%s' "$findings" | jq -Rs .)")" "$(section_saved "$notes")"
+  out=$(printf '%s\n' "$QUESTION_BODY" | "$E" linear section ABC-122 Question) || fail "writing the Question exited non-zero: $out"
+  case $out in *Question*ABC-122*) ;; *) fail "did not say it added the Question: $out" ;; esac
+  [ "$(sent_body 2 | jq -r '.variables.input.description')" = "$question" ] ||
+    fail "sent for the Question: $(sent_body 2 | jq -r '.variables.input.description')"
+  out=$(printf '%s\n' "$FINDINGS_BODY" | "$E" linear section ABC-122 Findings) || fail "writing the Findings exited non-zero: $out"
+  [ "$(sent_body 4 | jq -r '.variables.input.description')" = "$findings" ] ||
+    fail "sent for the Findings: $(sent_body 4 | jq -r '.variables.input.description')"
+  out=$(printf '%s\n' "$NOTES_BODY" | "$E" linear section ABC-122 Notes) || fail "writing the Notes exited non-zero: $out"
+  [ "$(sent_body 6 | jq -r '.variables.input.description')" = "$notes" ] ||
+    fail "sent for the Notes: $(sent_body 6 | jq -r '.variables.input.description')"
+}
+
+# Looking further writes each section again in its place, with --replace:
+# the open Findings end at the Notes' fold, which stays as it was.
+linear_section_replaces_a_research_cards_findings() {
+  saved_key; stub_linear
+  local before want
+  before="$ORIGINAL
+
++++ ## Question
+$QUESTION_BODY
++++
+
+## Findings
+**Answer:** None found yet.
+
++++ ## Notes
+$NOTES_BODY
++++"
+  want="$ORIGINAL
+
++++ ## Question
+$QUESTION_BODY
++++
+
+## Findings
+$FINDINGS_BODY
+
++++ ## Notes
+$NOTES_BODY
++++"
+  linear_answers "$(section_read "$(printf '%s' "$before" | jq -Rs .)")" "$(section_saved "$want")"
+  out=$(printf '%s\n' "$FINDINGS_BODY" | "$E" linear section ABC-122 Findings --replace) ||
+    fail "linear section --replace exited non-zero: $out"
+  [ "$(sent_body 2 | jq -r '.variables.input.description')" = "$want" ] ||
+    fail "sent the description: $(sent_body 2 | jq -r '.variables.input.description')"
+  # An open section ends at a heading, so the Findings may hold none.
+  fresh_answers "$(section_read "$(printf '%s' "$before" | jq -Rs .)")"
+  out=$(printf '## Answer\nNone.\n' | "$E" linear section ABC-122 Findings --replace 2>&1) &&
+    fail "took Findings with a heading of their own"
+  case $out in *'###'*) ;; *) fail "did not say to make the heading a ### one: $out" ;; esac
+  [ "$(curl_count)" = 0 ] || fail "asked Linear about a body it refuses: $(curl_calls)"
+}
+
+RESEARCH_SECTION_CASES="linear_type_sets_research linear_type_names_research_among_the_labels_to_make
+  linear_section_writes_a_research_cards_sections linear_section_replaces_a_research_cards_findings"
 
 # The team's label wins over the workspace's, whichever Linear lists first.
 linear_type_prefers_the_teams_label_to_the_workspaces() {
@@ -3773,7 +3883,7 @@ env_file_that_is_not_a_file_says_so() {
   case $out in *"$(env_file) is not a file"*) ;; *) fail "did not say the env file is not a file: $out" ;; esac
 }
 
-CASES="$CARD_LOOKUP_CASES $WRITE_CASES $SLICE_CASES $BLOCK_CASES $NEW_CASES $WAITING_CASES $READ_CASES $MOVE_CASES $STATUS_KEY_CASES $KEY_WRITE_CASES
+CASES="$CARD_LOOKUP_CASES $WRITE_CASES $RESEARCH_SECTION_CASES $SLICE_CASES $BLOCK_CASES $NEW_CASES $WAITING_CASES $READ_CASES $MOVE_CASES $STATUS_KEY_CASES $KEY_WRITE_CASES
   linear_key_saves_the_key linear_key_keeps_the_env_file_private linear_key_closes_an_env_file_others_could_read
   linear_key_says_whose_key_it_is linear_key_never_shows_the_key linear_key_gives_curl_the_key_on_stdin
   linear_key_replaces_the_old_key_and_keeps_the_other_lines linear_key_says_when_an_exported_key_is_used_instead

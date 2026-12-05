@@ -182,9 +182,11 @@ card_seen() {
   AGENT_SEEN=closed AGENT_KIND='' AGENT_MS='' AGENT_TAB='' AGENT_TERMINAL=''
 
   # The write-up phase's tab until the work starts, then the task's, named
-  # after its folder: the card in lower case, alone or before a dash.
+  # after its folder: the card in lower case, alone or before a dash. A
+  # research card's one step, research, is in the write-up phase's place,
+  # and its agent in that tab.
   local writeup=0 sep=$'\x1f' name terms tabs=() termlists=()
-  case $step in new | define | plan | breakdown) writeup=1 ;; esac
+  case $step in new | define | plan | breakdown | research) writeup=1 ;; esac
   while IFS=$sep read -r name terms; do
     [ -n "$name" ] || continue
     if [ "$writeup" = 1 ]; then

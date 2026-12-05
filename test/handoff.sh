@@ -93,10 +93,10 @@ summary: Done.' "'step:'"
 }
 
 # A step it does not know, as its step or as what comes next, is refused
-# with the list of the nine steps there are.
+# with the list of the ten steps there are.
 handoff_refuses_what_it_does_not_know() {
   demo
-  local steps='The steps are: define plan breakdown start refresh build review pr merged.'
+  local steps='The steps are: define plan breakdown research start refresh build review pr merged.'
   refused 'step: define
 status: finished
 next: plan
@@ -507,6 +507,19 @@ status: failed
 reason: Not merged.' 'merged'
 }
 
+# research is a research card's one step, and its done hand-off ends the
+# card, so it names merged next: any other step is refused, saying so.
+handoff_refuses_research_done_but_for_merged() {
+  demo
+  local next
+  for next in define plan breakdown start refresh build review pr research; do
+    refused "step: research
+status: done
+next: $next
+summary: Answered the question." "'next: merged'"
+  done
+}
+
 # The line that names the step was called phase. A block that still has one,
 # from an agent that started before the rename, is refused with what to write
 # instead, even when it has a step: line too.
@@ -557,6 +570,44 @@ handoff_moves_no_closed_card_on_the_merge() {
   [ "$(curl_count)" = 1 ] || fail "asked Linear $(curl_count) times, not 1: $(curl_calls)"
   [ -z "$(changes_sent)" ] || fail "asked Linear to change the card: $(changes_sent)"
   grep -qF 'ABC-122 stays in Canceled, which is closed' "$TMP/err" || fail "did not say why the card stays: $(cat "$TMP/err")"
+}
+
+# A research card's end, once the human has closed it, as sdlc-research
+# records it.
+RESEARCH_END='step: research
+status: done
+next: merged
+summary: The export job writes the CSV, from the orders on screen.'
+
+# Recording a research card's end moves it to Done, as a merge does, and
+# starts task close for its session, detached in herdr-core, so that its
+# agent ends once its turn does and its tab closes, with nothing for the
+# human to run. The block is printed as it is, on stdout, and what happened
+# to the card goes to stderr. Nothing more is recorded for the card after.
+handoff_closes_a_research_card() {
+  demo; stub_core
+  local run want
+  linear_for_moves "$(move_answer ABC-122 'In Progress')" "$(moved_answer Done)"
+  out=$(hand "$RESEARCH_END" 2>"$TMP/err") || fail "task handoff exited non-zero: $(cat "$TMP/err")"
+  [ "$out" = "$RESEARCH_END" ] || fail "did not print the block back as it is: $out"
+  case $(changes_sent) in
+    *'"id":"id-ABC-122"'*'"stateId":"s-done"'*) ;;
+    *) fail "did not move the card to Done: $(changes_sent)" ;;
+  esac
+  grep -qxF 'ABC-122 moved to Done in Linear (it was In Progress)' "$TMP/err" || fail "did not say the card moved: $(cat "$TMP/err")"
+  run=$(grep -F '"ocnus-close-abc-122"' "$TMP/hc-runs.jsonl" 2>/dev/null)
+  [ -n "$run" ] || { fail "did not start task close for ABC-122: $(cat "$TMP/hc-runs.jsonl" 2>&1)"; return; }
+  want=$(jq -cn --arg e "$REPO/cli/ocnus" '[$e, "task", "close", "demo", "ABC-122"]')
+  [ "$(jq -c '.[(index("--") + 1):]' <<< "$run")" = "$want" ] || fail "did not start task close demo ABC-122: $run"
+  jq -e --arg dir "$P/demo" '.[:index("--")] as $o
+    | ($o | index("--bg")) and ($o | index("--no-parent")) and ($o | index("--rm"))
+      and $o[($o | index("--cwd")) + 1] == $dir and ($o | index("--label") | not) and ($o | index("--keep") | not)' \
+    <<< "$run" >/dev/null || fail "task close was not started detached, in the space's folder, with no labels: $run"
+  grep -qF "research  ABC-122's research session is put away once its agent's turn ends" "$TMP/err" ||
+    fail "did not say the research session is put away: $(cat "$TMP/err")"
+  out=$(hand "$RESEARCH_END" 2>&1) && fail "recorded the end twice: $out"
+  case $out in *'ABC-122 is closed already'*) ;; *) fail "did not say the card is closed already: $out" ;; esac
+  [ "$(rows)" = 1 ] || fail "expected one row, got $(rows)"
 }
 
 # Of the pull request's hand-offs, only the merge moves the card. A pull
@@ -2931,9 +2982,57 @@ log_gives_the_watchs_question_the_write_ups_figures() {
   case $out in *'not the whole card'* | *'not recorded'*) fail "says something is not recorded, though every row is: $out" ;; esac
 }
 
+# A research card's rows go by its research agent's session, which is
+# recorded as a write-up session, so each row has its figures from the cost
+# file: the turns before its question on the question's row, and those after
+# the human's answer on its end. What the agent says once it has recorded
+# the end counts on the end too, since its turn follows the answer, as the
+# write-up agent's after `task start` counts on the row before it. The log
+# shows the end as closed: as the end's row says it, as where the card
+# stands, in its JSON, and in the space's list, and as the card's word,
+# Closed. The card stands on no step then, and its agent's turn is over.
+log_gives_a_research_cards_figures_and_its_end_as_closed() {
+  demo; make_store
+  local r
+  r=$(transcript s1)
+  put 2026-01-01T10:00:00Z new done research
+  reading ABC-122 write-up subscription s1 0
+  first_read s1 2026-01-01T10:00:05Z
+  turn_line "$r" msg_r1 2026-01-01T10:05:00Z 10 100 1000 0
+  reading ABC-122 write-up subscription s1 0.10
+  put 2026-01-01T10:10:00Z research needs-human
+  put 2026-01-01T10:20:00Z research answered '' 'close it'
+  turn_line "$r" msg_r2 2026-01-01T10:21:00Z 20 200 2000 0
+  reading ABC-122 write-up subscription s1 0.25
+  put 2026-01-01T10:22:00Z research done merged
+  turn_line "$r" msg_r3 2026-01-01T10:22:30Z 30 300 3000 0
+  reading ABC-122 write-up subscription s1 0.40
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero"
+  j_holds '[.steps[] | .step + " " + .status] == ["new done", "research needs-human", "research answered", "research done"]' \
+    "the rows are not the four put in" '[.steps[] | .step + " " + .status]'
+  j_holds '[.steps[].tokens.total] == [0, 1110, 0, 5550] and [.steps[].cost.usd * 1000000 | round] == [0, 100000, 0, 300000]' \
+    "the research rows do not have the research agent's turns" '[.steps[] | [.tokens.total, .cost.usd]]'
+  j_holds '.current == null and .spent.partial == false and .spent.tokens.total == 6660
+    and (.spent.cost.usd * 1000000 | round) == 400000' \
+    "the card's figures are not whole" '[.current, .spent]'
+  j_holds '.state == "closed" and .word == "Closed" and .stand == null and .mark == null' \
+    "the card is not shown as closed" '{state, word, stand, mark}'
+  out=$("$E" task log demo ABC-122) || fail "task log exited non-zero"
+  log_has '^2026-01-01T10:00:00Z  new +done, then research$'
+  log_has '^2026-01-01T10:22:00Z  research +done, then closed +2m 00s$'
+  log_has '^    in all: 6k in \(99% from cache\), 600 out, ≈\$0\.40 at API prices$'
+  case $out in *merged*) fail "the log says merged for a research card: $out" ;; esac
+  out=$("$E" task log demo --json) || fail "task log --json with no card exited non-zero"
+  j_holds '[.cards[] | select(.card == "ABC-122") | [.state, .stand, .word]] == [["closed", null, null]]' \
+    "the list's JSON does not show the card as closed" .cards
+  out=$("$E" task log demo) || fail "task log with no card exited non-zero"
+  log_has '^ABC-122 +closed +for [0-9]+d [0-9]{2}h, 7k tokens, ≈\$0\.40 at API prices$'
+}
+
 COST_CASES="log_gives_what_a_cards_agents_used log_gives_each_steps_figures
   log_gives_the_figures_as_the_agent_works_and_keeps_them log_says_which_cost_each_is
-  log_says_when_figures_are_not_recorded log_gives_the_watchs_question_the_write_ups_figures"
+  log_says_when_figures_are_not_recorded log_gives_the_watchs_question_the_write_ups_figures
+  log_gives_a_research_cards_figures_and_its_end_as_closed"
 
 # --- how many cards are at each step, for the Step counts section -----------
 
@@ -4161,7 +4260,9 @@ $trace"
   case $(mod_method "$main" 'terminal(') in *'const t = this.log?.terminal;'*) ;;
     *) fail "the terminal's window does not show the terminal task log gives" ;; esac
   for want in "export const ENDED = \"Session ended: the card merged and ocnus's watch finished its task.\";" \
-    'export const NO_AGENT = "No agent is running for this card.";' 'line = log.word === MERGED ? ENDED : NO_AGENT;'; do
+    'export const CLOSED_ENDED = "Session ended: the research card was closed, and ocnus put its tab away.";' \
+    'export const NO_AGENT = "No agent is running for this card.";' \
+    'line = log.word === MERGED ? ENDED : log.word === CLOSED ? CLOSED_ENDED : NO_AGENT;'; do
     case $opened in *"$want"*) ;; *) fail "opened.js does not have: $want" ;; esac
   done
 
@@ -4227,19 +4328,21 @@ $trace"
 # brief, Conversation and Trace show, what Esc does, and what shows for a
 # step the card has not reached or its log has nothing for. It names every
 # key of the Trace, as the card's JSON gives them, read from the JSON
-# itself, and Hand-offs, in herdr/README.md, names the keys the card's JSON
+# itself, and Hand-offs, in its file on stuck and stopped agents,
+# herdr/guide/hand-offs/stuck-agents.md, names the keys the card's JSON
 # gives beside it.
 herdr_readme_says_what_the_opened_agent_shows() {
   local doc=herdr/guide/mods/needs-you.md part handoffs want keys
   part=$(awk '/^## The opened agent$/{ on = 1; next } on && /^##/{ exit } on' "$ROOT/$doc")
-  handoffs=$(awk '/^### Hand-offs$/{ on = 1; next } on && /^##/{ exit } on' "$ROOT/herdr/README.md")
-  for want in stand word mark terminal pulls trace Merged; do
-    case $handoffs in *"\`$want\`"*) ;; *) fail "Hand-offs in herdr/README.md does not name \`$want\`" ;; esac
+  handoffs=$(cat "$ROOT/herdr/guide/hand-offs/stuck-agents.md")
+  for want in stand word mark terminal pulls trace Merged Closed; do
+    case $handoffs in *"\`$want\`"*) ;; *) fail "herdr/guide/hand-offs/stuck-agents.md does not name \`$want\`" ;; esac
   done
   [ -n "$part" ] || { fail "$doc has no part called The opened agent"; return; }
   for want in 'Brief me & open →' 'ocnus.open' 'header' 'Brief' 'Refresh' 'Conversation' 'Trace' 'Esc' \
     '← Needs you' 'Next needing you →' 'not reached' 'not logged' 'No PR yet' 'Making a brief…' \
-    'No agent is running for this card.' "Session ended: the card merged and ocnus's watch finished its task."; do
+    'No agent is running for this card.' "Session ended: the card merged and ocnus's watch finished its task." \
+    'Session ended: the research card was closed, and ocnus put its tab away.'; do
     case $part in *"$want"*) ;; *) fail "The opened agent in $doc does not say: $want" ;; esac
   done
   demo; make_store
@@ -4271,9 +4374,9 @@ CASES="handoff_records_a_done_step handoff_prints_the_block_in_the_usual_order
   handoff_refuses_a_placeholder_left_in handoff_refuses_a_very_long_line
   handoff_refuses_a_space_in_the_wrong_case handoff_records_an_answer
   handoff_checks_an_answer handoff_records_the_build_review_and_pr_steps
-  handoff_refuses_merged_as_a_step
+  handoff_refuses_merged_as_a_step handoff_refuses_research_done_but_for_merged
   handoff_refuses_a_phase_line
-  handoff_moves_the_card_to_done_on_the_merge handoff_moves_no_closed_card_on_the_merge
+  handoff_moves_the_card_to_done_on_the_merge handoff_moves_no_closed_card_on_the_merge handoff_closes_a_research_card
   handoff_moves_the_card_only_on_the_merge handoff_records_the_merge_when_linear_refuses_the_move
   handoff_records_the_merge_with_no_key_saved
   handoff_refuses_a_block_once_the_merge_is_recorded handoff_refuses_only_the_merged_card

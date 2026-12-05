@@ -14,7 +14,7 @@ The tests of the areas below use the real tools listed after each area, which ha
 - `banner`: `jq`, `perl`, `script` and `stty`
 - `brainstorm`: `jq` and `sqlite3`
 - `brief`: `git`, `jq` and `sqlite3`
-- `docs`: `git`
+- `docs`: `git` and `jq`
 - `events`: `jq` and `sqlite3`
 - `guard`: `git`, `jq` and `sqlite3`
 - `handoff`: `jq` and `sqlite3`
@@ -69,9 +69,13 @@ Write docs one sentence per line, so that a change to a sentence changes its lin
 A line break inside a paragraph shows as a space, so a doc reads as it did.
 A list item's first sentence starts the item, and each sentence after it goes on a line of its own, indented as the item's text is.
 A table keeps each row on one line, with one sentence per table cell.
-A list that other cards add to, such as the real tools each test area uses, the commands a worktree's copy may run or the rows of What's here in `herdr/README.md`, has one item per line, sorted, and a new item goes at its sorted place, never appended at the end.
+A list that other cards add to, such as the real tools each test area uses, the commands a worktree's copy may run, the rows of What's here in `herdr/README.md` or the lines of its Tasks group, has one item per line, sorted, and a new item goes at its sorted place, never appended at the end.
 Git merges two cards' items into such a list when an unchanged line sits between them, and conflicts when they sort into the same place.
 A doc not yet written one sentence per line, such as a README, keeps its lines until a card moves its text into one that is: put each sentence you add or change there on a line of its own, and leave the lines around it as they are.
+A new feature's docs in herdr go in a file of their own under `herdr/guide/`, not in `herdr/README.md`, and the file opens with its title as a `#` heading.
+A line in a group of `herdr/README.md`'s index links to the file over that title, at its sorted place: the Tasks group for a feature of tasks.
+The Tasks group's lines sort by title, in lower case and without backticks, and What's here's rows by the path in their first code span.
+`readme_index_links_every_guide_file` in `test/docs.sh` fails until each file under `herdr/guide/` has its line in the index, and while `herdr/README.md` keeps a heading of one of them.
 `test/docs.sh` checks the docs written one sentence per line and the lists that cards add to, and a card that writes another such doc or makes another such list adds it there.
 To find the tests a docs change needs, search `test/` for the file's path and its name, as in `git grep -l CLAUDE.md test/`, and run those areas.
 A change to a README or to a file under `guide/` or `herdr/guide/` needs the areas that call `docs_files` too, which lists those files for the checks that read them all, as `git grep -l docs_files test/` finds.
@@ -128,6 +132,7 @@ The `ocnus-reviewer` grades what it finds; the `ocnus-verifier` tries to refute 
 
 The phase profiles in `agents/`, `write-up` and `build`, are a different thing: the ones `task new` and `task build` start `claude` with, which `ocnus install` links into `~/.claude/agents`.
 Each starts with `--model=` and `--effort=` from the same settings file, for the write-up phase and for the build phase.
+A third, `ocnus-research`, is the one `task new` starts for a research card, which asks a question instead of a change: it runs on the write-up phase's model and effort, and has no Edit or Write tool.
 
 ## Herdr's docs
 

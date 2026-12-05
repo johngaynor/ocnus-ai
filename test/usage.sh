@@ -556,8 +556,37 @@ usage_gives_the_spend_on_the_api_key() {
   case $out in *'Spent on the API key'*) fail "usage gives a spend on the subscription: $out" ;; esac
 }
 
+# A research card that has ended, its research done with merged next,
+# counts among the week's cards but not as merged: it merged nothing. Its
+# session is a write-up session, as `task new` records it.
+usage_counts_no_research_card_as_merged() {
+  noon_zone
+  local today view out
+  today=$(utc_date $(($(date +%s) - ZONE_OFF * 3600)) %Y-%m-%d)
+  "$E" billing api >/dev/null || fail "billing api exited non-zero"
+  spend_research() {
+    session_json "$1" "$(transcript "$1")" 0 | "$E" usage record demo "$2" write-up api || fail "usage record exited non-zero"
+    session_json "$1" "$(transcript "$1")" "$3" | "$E" usage record demo "$2" write-up api || fail "usage record exited non-zero"
+    cost_q "update spent set day = '$today' where session = '$1';" >/dev/null
+  }
+  spend_research a ABC-1 1.00
+  spend_research b ABC-2 0.50
+  "$E" space new demo >/dev/null
+  printf 'step: define\nstatus: done\nnext: plan\nsummary: Made the store.\n' | "$E" task handoff demo ABC-9 >/dev/null ||
+    fail "could not make the hand-off store"
+  handoffs_q "insert into handoffs (at, space, card, step, status, next) values
+    ('2026-01-01T10:00:00Z', 'demo', 'ABC-1', 'pr', 'done', 'merged'),
+    ('2026-01-01T10:00:00Z', 'demo', 'ABC-2', 'new', 'done', 'research'),
+    ('2026-01-01T10:10:00Z', 'demo', 'ABC-2', 'research', 'done', 'merged');" >/dev/null
+  view=$(usage_json)
+  jq -e '.spend.week | .cards == 2 and .merged == 1 and .usd == 1.5' <<< "$view" >/dev/null ||
+    fail "the closed research card counts as merged, or not among the week's cards: $(jq -c .spend.week <<< "$view")"
+  out=$("$E" usage 2>&1) || fail "usage exited non-zero: $out"
+  case $out in *'on 2 cards, 1 of them merged'*) ;; *) fail "usage does not count 1 of 2 cards merged: $out" ;; esac
+}
+
 COST_CASES="usage_record_counts_a_session_from_its_first_reading usage_record_counts_each_turn_once
-  usage_record_never_stops_an_agent usage_gives_the_spend_on_the_api_key"
+  usage_record_never_stops_an_agent usage_gives_the_spend_on_the_api_key usage_counts_no_research_card_as_merged"
 
 CASES="usage_record_saves_both_limits usage_record_replaces_the_last_reading
   usage_record_keeps_the_reading_without_limits usage_record_writes_a_whole_file

@@ -4,8 +4,9 @@
 # The skills for the steps of a card's lifecycle, each named sdlc-<step>: the
 # three that write it up, then the one that checks its Plan against what has
 # merged since, the one that builds it, the one that reviews the build and the
-# one that opens its pull request and waits for the merge.
-CARD_SKILL_NAMES='sdlc-define sdlc-plan sdlc-breakdown sdlc-refresh sdlc-build sdlc-review sdlc-pr'
+# one that opens its pull request and waits for the merge; and the one step of
+# a research card, which answers its question in the write-up phase's place.
+CARD_SKILL_NAMES='sdlc-define sdlc-plan sdlc-breakdown sdlc-refresh sdlc-build sdlc-review sdlc-pr sdlc-research'
 
 # Print a skill's "The handoff block" section: its heading and everything up
 # to the next second-level heading.
@@ -620,7 +621,7 @@ each_skill_writes_its_section_with_the_command() {
 no_skill_writes_a_section_itself() {
   local s sections
   for s in $CARD_SKILL_NAMES; do
-    sections='Specification|Plan|Breakdown'
+    sections='Specification|Plan|Breakdown|Question|Findings|Notes'
     [ "$s" != sdlc-review ] || sections="$sections|Review"
     ! grep -qE "^((>>>|\\+\\+\\+) )?## ($sections)\$" "$REPO/skills/$s/SKILL.md" ||
       fail "$s still shows a section written with its heading: $(grep -nE "^((>>>|\\+\\+\\+) )?## ($sections)\$" "$REPO/skills/$s/SKILL.md")"
@@ -708,7 +709,7 @@ no_skill_names_the_linear_tools_but_for_the_fallback() {
   done
 }
 
-# Every card skill and both of the factory's profiles read the card through
+# Every card skill and each of the factory's profiles read the card through
 # ocnus, and none says to read it with the Linear tools, which are for
 # when ocnus cannot. Lines are joined, so a sentence a line break splits
 # is still found.
@@ -1556,9 +1557,9 @@ pr_says_when_the_plan_was_refreshed() {
 # lines, then the agent's instructions. The reviewer and the verifier are for
 # work on ocnus itself, in the repo's own .claude/profiles/, which a clone
 # writes into Claude Code's agents folder with their model and effort. The
-# write-up and the build ship in agents/.
+# write-up, the build and the research ship in agents/.
 REVIEW_PROFILES="$ROOT/.claude/profiles/ocnus-reviewer.md $ROOT/.claude/profiles/ocnus-verifier.md"
-factory_profiles() { printf '%s\n' "$REPO/agents/ocnus-write-up.md" "$REPO/agents/ocnus-build.md"; }
+factory_profiles() { printf '%s\n' "$REPO/agents/ocnus-write-up.md" "$REPO/agents/ocnus-build.md" "$REPO/agents/ocnus-research.md"; }
 
 # Print the value of one key in a profile's frontmatter, or nothing.
 profile_field() {
@@ -1633,7 +1634,7 @@ build_profile_has_only_its_tools() {
   profile_tools_are "$f" 'Bash, Read, Edit, Write, Skill, mcp__linear-server__get_issue, mcp__linear-server__list_comments, mcp__linear-server__save_issue'
 }
 
-# The write-up and the build say Opus, though --model= beats it: the settings
+# The write-up, the build and the research say Opus, though --model= beats it: the settings
 # file picks each profile's model and effort (settings.sh). No source sets an
 # effort, and the reviewer's and verifier's set no model either, since
 # ocnus writes both into the file it makes of each.
@@ -1660,6 +1661,118 @@ no_skill_or_profile_names_a_person() {
     ! grep -qw 'John' "$f" || fail "${f#"$REPO"/} names John; say 'the human'"
   done
 }
+
+# --- research ---------------------------------------------------------------
+
+# The research skill's text.
+research_skill() { cat "$REPO/skills/sdlc-research/SKILL.md" 2>/dev/null; }
+
+# The research profile has only the tools a research card's agent uses: it
+# reads the space's repos and the web, and writes on the card alone, so it
+# has no Edit or Write. Its Linear tools are the write-up profile's.
+research_profile_has_only_its_tools() {
+  local f=$REPO/agents/ocnus-research.md
+  [ -f "$f" ] || { fail "there is no agents/ocnus-research.md"; return; }
+  [ "$(profile_field "$f" name)" = ocnus-research ] || fail "the research profile is not named ocnus-research"
+  [ -n "$(profile_field "$f" description)" ] || fail "the research profile has no description, so it cannot be listed"
+  profile_tools_are "$f" 'Bash, Read, Skill, WebSearch, WebFetch, mcp__linear-server__get_issue, mcp__linear-server__list_comments, mcp__linear-server__list_issues, mcp__linear-server__save_issue'
+}
+
+# The research agent's first message names the card, the space and
+# sdlc-research, and none of the other steps' skills, and drives the step by
+# its hand-offs as the write-up's does: it waits on needs-human, records the
+# human's answer, stops at failed, and ends at done with merged next. It
+# starts no task.
+task_research_prompt_drives_the_research() {
+  local prompt=$REPO/prompts/task-research.md want s
+  [ -f "$prompt" ] || { fail "there is no prompts/task-research.md"; return; }
+  for want in 'Linear card {card}' '`{space}`' 'the sdlc-research skill' 'ocnus task handoff {space} {card}' \
+      '`done`' '`needs-human`' '`failed`' 'record my answer' 'next: merged' \
+      "Don't hand a step to a subagent"; do
+    grep -qF -- "$want" "$prompt" || fail "the task-research prompt does not say: $want"
+  done
+  for s in $CARD_SKILL_NAMES; do
+    [ "$s" = sdlc-research ] || ! grep -qF "$s" "$prompt" || fail "the task-research prompt names $s"
+  done
+  ! grep -qF 'ocnus task start' "$prompt" || fail "the task-research prompt starts a task"
+}
+
+# The research step reads and searches alone: it runs no code, changes
+# nothing in the space, commits nothing, pushes nothing and opens no pull
+# request. Its profile has no Edit or Write tool, and it says so.
+research_changes_nothing_but_the_card() {
+  local text want
+  text=$(research_skill)
+  [ -n "$text" ] || { fail "there is no skills/sdlc-research/SKILL.md"; return; }
+  for want in 'Run no code' 'Change nothing in the space' 'no Edit or Write tool' 'Commit nothing' \
+      'Push nothing and open no pull request' 'WebSearch' 'WebFetch' 'ocnus linear read <card ID>'; do
+    case $text in *"$want"*) ;; *) fail "sdlc-research does not say: $want" ;; esac
+  done
+}
+
+# It writes each of its three sections with the command, below the card's
+# description: the Question, with what would count as an answer, the
+# Findings, which open with the answer or say that none was found and what
+# was tried, and the Notes, the raw material the Findings rest on.
+research_writes_its_sections_with_the_command() {
+  local text section want
+  text=$(research_skill)
+  [ -n "$text" ] || { fail "there is no skills/sdlc-research/SKILL.md"; return; }
+  for section in Question Findings Notes; do
+    case $text in
+      *"ocnus linear section <card ID> $section <<'EOF'"*) ;;
+      *) fail "sdlc-research does not show the command that writes the $section" ;;
+    esac
+  done
+  for want in '**An answer would:**' 'open with the answer' '**Answer:**' 'no answer was found' 'what you tried' \
+      'raw material' 'left as it is'; do
+    case $text in *"$want"*) ;; *) fail "sdlc-research does not say: $want" ;; esac
+  done
+}
+
+# It always stops once, with a question task asks lists: whether to close
+# the card or look further. Looking further writes each section again in its
+# place, with --replace, and asks again.
+research_always_asks_once() {
+  local text want
+  text=$(research_skill)
+  [ -n "$text" ] || { fail "there is no skills/sdlc-research/SKILL.md"; return; }
+  case $text in
+    *"ocnus task handoff <space> <card ID> <<'EOF'"$'\n'"step: research"$'\n'"status: needs-human"$'\n'*) ;;
+    *) fail "sdlc-research does not show the needs-human block it stops with" ;;
+  esac
+  for want in 'Always stop once' 'options: close it | look further' 'ask again' \
+      "ocnus linear section <card ID> Findings --replace <<'EOF'"; do
+    case $text in *"$want"*) ;; *) fail "sdlc-research does not say: $want" ;; esac
+  done
+}
+
+# Once the human closes the card, the step hands off done with merged next,
+# where a card ends, which moves the card to Done and puts its session away.
+research_closes_the_card_with_merged_next() {
+  local text
+  text=$(research_skill)
+  [ -n "$text" ] || { fail "there is no skills/sdlc-research/SKILL.md"; return; }
+  case $text in
+    *"ocnus task handoff <space> <card ID> <<'EOF'"$'\n'"step: research"$'\n'"status: done"$'\n'"next: merged"$'\n'*) ;;
+    *) fail "sdlc-research does not show the done block with next: merged" ;;
+  esac
+  case $text in *'Done in Linear'*'tab closes'*) ;; *) fail "sdlc-research does not say the card goes to Done and its tab closes" ;; esac
+}
+
+# The write-up's first skill stops on a card typed research, which task new
+# writes up only when it could not read the card's type in Linear.
+define_stops_on_a_research_card() {
+  local row
+  row=$(grep -E '^\| The card is typed `research`' "$REPO/skills/sdlc-define/SKILL.md")
+  [ -n "$row" ] || { fail "sdlc-define has no row for a card typed research"; return; }
+  case $row in *'`failed`'*) ;; *) fail "sdlc-define does not stop with failed on a research card: $row" ;; esac
+  case $row in *'ocnus task new'*) ;; *) fail "sdlc-define does not say to start a research card with task new: $row" ;; esac
+}
+
+RESEARCH_CASES="research_profile_has_only_its_tools task_research_prompt_drives_the_research
+  research_changes_nothing_but_the_card research_writes_its_sections_with_the_command
+  research_always_asks_once research_closes_the_card_with_merged_next define_stops_on_a_research_card"
 
 # --- the brief --------------------------------------------------------------
 
@@ -1710,7 +1823,7 @@ brief_records_nothing() {
 # same question again.
 brief_is_never_an_answer() {
   local brief=$REPO/skills/brief/SKILL.md prompt want
-  for prompt in "$REPO/prompts/task-new.md" "$REPO/prompts/task-build.md"; do
+  for prompt in "$REPO/prompts/task-new.md" "$REPO/prompts/task-build.md" "$REPO/prompts/task-research.md"; do
     for want in 'If I say "brief" or `/brief` while you wait, it is not my answer' \
         'give the brief' 'record nothing' 'ask the same question again'; do
       grep -qF -- "$want" "$prompt" || fail "${prompt#"$REPO"/} does not say: $want"
@@ -1731,7 +1844,7 @@ brief_never_stops_a_run() {
 
 # Every needs-human stop opens with a brief, above the block, with the
 # question as what is happening now. It is said once, in the handoff block
-# section all seven step skills share, which points to the brief skill for its
+# section all eight step skills share, which points to the brief skill for its
 # shape, and the brief skill says the same from its side.
 a_needs_human_stop_opens_with_a_brief() {
   local brief=$REPO/skills/brief/SKILL.md want
@@ -1842,7 +1955,7 @@ brief_in_a_copy_says_a_merged_card_has_merged() {
   esac
 }
 
-CASES="skills_share_one_handoff_block handoff_block_names_every_status
+CASES="$RESEARCH_CASES skills_share_one_handoff_block handoff_block_names_every_status
   each_skill_writes_its_section_with_the_command no_skill_writes_a_section_itself
   each_skill_revises_its_section_with_replace each_skill_falls_back_without_a_key
   each_skill_reads_the_card_through_ocnus no_skill_names_the_linear_tools_but_for_the_fallback

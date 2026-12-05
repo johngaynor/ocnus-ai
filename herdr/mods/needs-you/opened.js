@@ -33,11 +33,14 @@ import { trace } from "./trace.js";
 export const NO_PR = "No PR yet";
 export const MAKING = "Making a brief…";
 export const ENDED = "Session ended: the card merged and ocnus's watch finished its task.";
+export const CLOSED_ENDED = "Session ended: the research card was closed, and ocnus put its tab away.";
 export const NO_AGENT = "No agent is running for this card.";
 const READING = "Reading…";
 const OPENING = "Opening the agent's terminal…";
-// The word a card whose merge is recorded has (task log's word).
+// The word a card whose merge is recorded has, and a research card's once it
+// is closed (task log's word).
 const MERGED = "Merged";
+const CLOSED = "Closed";
 
 // A word's colour, by its mark, as the card list colours it.
 const marks = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2, working: t.ansi4 });
@@ -195,7 +198,7 @@ function conversation(view, o, t) {
   const terminal = has(log?.terminal) ? log.terminal : null;
   let line = OPENING;
   if (!log) line = o.error ?? READING;
-  else if (terminal === null) line = log.word === MERGED ? ENDED : NO_AGENT;
+  else if (terminal === null) line = log.word === MERGED ? ENDED : log.word === CLOSED ? CLOSED_ENDED : NO_AGENT;
   return v_flex().flex_1().min_h(0)
     .when(o.entries.length > 0, (el) => el.child(v_flex().id("opened-entries").flex_none().max_h(320)
       .px(20).py(12).gap(10).overflow_y_scrollbar().border_b(1).border_color(t.border).children(o.entries)))

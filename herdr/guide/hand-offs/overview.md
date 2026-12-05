@@ -1,0 +1,69 @@
+# Hand-offs
+
+Each step of the write-up phase ends by handing off: which step it was, how it ended (`done`, `needs-human` or `failed`) and what comes next.
+Breakdown, the last of them, hands off `done` with `start` next once you approve the card, or once the setting does, with the breakdown approval off (see [Hand-offs: the setting's approvals](setting-approvals.md)): the next step is `ocnus task start`, which the agent runs as soon as the card is approved.
+Recording that hand-off moves the card in Linear to its team's first not-started status (Todo in Lab, Ready for Dev in PHY), and each of its sub-issues with it, by its own team's statuses.
+What happened to each card is said on stderr; when one cannot be moved, the hand-off is still recorded, the note names each card that was not moved and why, and the agent tells you.
+Each card that was not moved is added to the hand-off's flags too, after any the agent gave, so `task log` shows it under the breakdown row, as `flags:`; an approval that moves every card adds nothing.
+The build phase hands off too.
+Its first step is the refresh step, which the `sdlc-refresh` skill runs in a started task: it hands off as `refresh`, `done` with `build` next, once the Plan is checked against what has merged since it was written.
+When it rewrote the Plan, its flags start with `Rewrote the Plan:` and say what changed, and each pull request repeats them.
+When a Done when item would have to change, it asks you instead, as `needs-human`, and changes nothing on the card until you answer.
+The build step after it, which the `sdlc-build` skill runs, hands off as `build`, `done` only when the tests pass, with `review` next.
+So does the review step after it, which the `sdlc-review` skill runs: it hands off as `review`, `done` with `pr` next when every Done when item is met, or with `build` next, naming each item that is not.
+Once it has sent the work back, it asks you instead, as `needs-human`, whether to build again.
+So does the pr step after that, which the `sdlc-pr` skill runs: it hands off as `pr`.
+Before it first pushes the task's branch, it merges the default branch in, never by a rebase, when that has moved on since the task started, settles any conflict and runs the tests on the merge, so that each pull request opens with no conflict.
+After a merge with conflicts it pushes nothing yet, and hands off `done` with `review` next: the review step checks the merge and hands back to `pr`, and the pull request's description names the files that conflicted and what the fix changed.
+It asks you, as `needs-human` naming the repo, the branch and the files in conflict, only when the tests cannot be made to pass or a resolution would change what a Done when item says, and pushes nothing in any repo until you answer.
+Once every pull request for the card is open, it moves the card in Linear to its team's last started status (In Review) with `ocnus linear move <card> review`; in a team with one started status the card stays in it.
+When the card cannot be moved, it still goes on, and says so, and why, in its hand-offs.
+With the pull requests open it waits as `needs-human`, with their links, while you merge them, and runs no watch of its own, so you don't have to tell it they have merged.
+A change you ask for in the tab instead goes on the task's branch and into the same pull requests, and it waits as `needs-human` again.
+Telling it they have merged has it record your answer and wait as `needs-human` again, saying that ocnus's watch records the merge within a minute; it records no merge itself.
+Once GitHub says every pull request for the card has merged, ocnus's watch on the merges (see [Hand-offs: ocnus's watch on the merges](merge-watch.md)) records that as your answer, `answered`, so the log shows how long the pull requests waited on you, and then `done` with `merged` next.
+Recording that hand-off moves the card in Linear to its team's first completed status (Done), whatever recorded it.
+A card that is done or canceled already stays as it is.
+For a slice, it then moves the card it was sliced from to Done too, once every one of that card's sub-issues is closed; while any is open, that card stays where it is and the note names the open ones.
+With archiving on (see [Archiving merged cards](../../README.md#archiving-merged-cards)), it then archives the card in Linear, and every other done, canceled or duplicate card of the space's teams, a sliced card with its slices once all of them are closed; a card that is not archived is a note naming it and why, and the hand-off is recorded either way.
+When a pull request is closed without merging, ocnus's watch wakes the agent, which records that as the answer and asks you whether to stop, and the card is not moved.
+When one is in conflict with its default branch, ocnus's watch wakes the agent, which records that the same way and brings it up to date without asking you: it merges the default branch in, never by a rebase, fixes what the tests find, commits the merge and hands off `done` with `review` next.
+The review step checks each Done when item again, with the merge, and hands back to `pr`, which pushes only the branch that moved, never forced, adds a **Brought up to date:** line to its pull request's description, with the files that conflicted and what the fix changed, and waits as `needs-human` again.
+It asks you about a conflict, as `needs-human` naming the pull request and the files in conflict, only when the tests cannot be made to pass or the fix would change what a Done when item says, and pushes nothing until you answer.
+What happened to the card is said on stderr, so the block printed is the one recorded; when the card cannot be moved, the hand-off is still recorded, and the note says why.
+Right after the merge, ocnus's watch finishes the task with `ocnus task finish` (see [Finishing a task](../finishing-a-task.md)): its worktrees, its branch in each repo and its folder go, and then its tab closes.
+When that would lose work, it removes nothing, and the watch leaves the task as it is, with everything it named on the merge's flags.
+Then the watch starts the cards the merged card was blocking that are ready (see [The chain](../the-chain.md)).
+A pull request closed without merging finishes nothing either: the agent asks you whether to stop.
+When it cannot push or open a pull request, such as when `gh` is not signed in or a repo has no remote, it hands off `failed` with the reason.
+`merged` is where a card ends: it is only ever next, and `task handoff` refuses it in the `step:` line, which names the step a hand-off is for.
+It does the same with `start`, since only `task start` records that step.
+A research card has one step of its own, `research`, which hands on to `merged` once you close the card, and `task log` tells that end as closed (see [Research cards](../research-cards.md)).
+The agent records each hand-off itself, with the block on stdin:
+
+```sh
+ocnus task handoff <space> <card> <<'EOF'
+step: define
+status: done
+next: plan
+summary: Set the type to fix. The Specification has six Done when items.
+EOF
+```
+
+```sh
+ocnus task log <space> [<card>]
+```
+
+You see what waits on you, and answer it, with two more:
+
+```sh
+ocnus task asks <space> [--json]
+ocnus task answer <space> <card> <question> <answer>
+```
+
+- **The command holds the rules.**
+  It refuses a block with a missing line, an unknown status or step, a line that doesn't belong to that status, or a value that runs onto a second line, and says what to fix.
+  A block from an agent that started before the step's line was called `step:` is refused once, with `step:` to write in its place.
+  Run it with no block to see the rules.
+- **It is a command because wording wasn't enough.**
+  An agent going from one skill straight into the next writes nothing in between, but it does run commands.

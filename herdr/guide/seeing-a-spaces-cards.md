@@ -1,0 +1,84 @@
+# Seeing a space's cards
+
+```sh
+ocnus task ls <space> [--json]
+```
+
+- **It lists the open cards of the space's Linear teams**, under their statuses, in the order Linear shows the statuses.
+  Open means not done, not cancelled and not a duplicate, so a card In Progress or In Review is listed.
+  Each card is its ID and its title, and under each status the card changed last comes first.
+  A status with no cards is listed with a count of 0.
+- **It asks Linear itself, with no agent running.**
+  That needs two things, each set once:
+
+  | Set once | With | What it is |
+  |---|---|---|
+  | Your Linear API key | `ocnus linear key` | Make the key in Linear, under Settings, Account, Security & access, Personal API keys. |
+  | The space's teams | `ocnus space team <space> <team>...` | A team's key is what its cards' IDs start with: `ABC` for `ABC-122`. |
+
+  - Your Linear API key: Read permission is enough to list cards and to read one with `ocnus linear read`; the card skills' writes need Write too (see [Writing the card up](writing-the-card-up/the-skills-and-linear.md)), and so do the card's moves (see [Starting the work](starting-the-work/moving-the-card.md)).
+    The command asks for it without showing it, checks it with Linear, and saves it.
+    It also checks whether the key can change cards, as `ocnus status` does: a key that cannot is still saved, and a note after it says so, and that a key with Write permission fixes it.
+    A note says too when that could not be checked.
+  - The space's teams: A space can name several teams, and several spaces can name the same team.
+    With no team given, the command prints the ones that are set.
+
+- **The key is one of ocnus's variables, `LINEAR_API_KEY`.**
+  `linear key` writes it as a line of ocnus's env file, `~/.config/ocnus/.env`, which only you can read.
+  A key you export in your shell works too, and wins over the file.
+  See [ocnus's variables](../README.md#ocnuss-variables).
+- **The key is never shown.**
+  It is handed to `curl` on its stdin, never as an argument, and no message prints it.
+  To take it off the machine, delete its line from the env file.
+- **`ocnus status` checks the key** each time it runs, by asking Linear whose it is.
+  It says when the key works, when none is saved, when Linear rejects it, and when it could not be checked.
+  For a key that works, it also checks whether the key can change cards, with a change that changes nothing.
+  A rejected key and a key that cannot change cards make it exit non-zero.
+  See [Keeping a machine up to date](../README.md#keeping-a-machine-up-to-date).
+- **When it cannot list, it says which thing is wrong:** no key saved, a key Linear rejects, Linear out of reach, something between this machine and Linear answering for it (a proxy's or a firewall's page), a space with no team, a `teams` file it cannot read, a line of that file that is not a team key, or a team key Linear does not have.
+- **The `teams` file can be edited by hand.**
+  Keys may be in lower case, a `#` starts a comment, and blank lines and white space are skipped.
+  A line that is still not a team key is named in the message.
+- **A list it cannot fetch whole is not printed.**
+  If Linear says it has more cards but not where they start, the command fails rather than list part of them.
+  A card that comes on two pages is listed once, and a card in a status Linear did not name up front is listed under that status.
+- **In the plain list, control characters in titles become spaces**, so a title cannot start what looks like another card or send escape sequences to your terminal.
+  `--json` keeps the text as Linear gave it.
+- **Your `~/.curlrc` is not read**, so a line there such as `--fail` cannot change what ocnus reads back.
+  A proxy set in the environment, such as `HTTPS_PROXY`, is still used.
+- **`--json` prints the list as one line for programs**: the space, under the key `space`, its teams, and each status with its `name`, its `type` (`triage`, `backlog`, `unstarted` or `started`) and its `cards`.
+  Each card has an `id`, a `title` and a `url`, and then where it stands, which the plain list does not show:
+
+  | Key | What it is |
+  |---|---|
+  | `parent` | The card it is a sub-issue of, as `{"id", "title", "subIssues", "done"}`, or `null` for a card with none. |
+  | `place` | Where the card comes among its parent's sub-issues, from 1, in the order they were made. |
+  | `blockedBy` | The cards that block it, each with its `id`, its `title` and its `status`, which is the `name` and the `type` of the status it is in: `[{"id", "title", "status": {"name", "type"}}]`, the form `linear read --json` gives them in. |
+  | `held` | `true` when the card is in a not-started status, such as Todo, and a card that blocks it, or that blocks its parent, is not done. |
+  | `waitsOn` | For a card that is held, the blockers that are not done, its own and then its parent's, each once, in the form of `blockedBy`. |
+  | `blockersCut` | `true` when the card may have blockers that were not read, so that `blockedBy` and `waitsOn` may not be all of them and `held` goes by the ones that were read. |
+
+  - `parent`: The parent is named whatever its status and its team: one that is done or canceled, or in a team the space does not list, is not in the list itself, and is still named here.
+    `subIssues` is how many sub-issues the parent has, and `done` is how many of them are done.
+    Every sub-issue counts towards `subIssues`, whatever its status and its team, a canceled one too.
+    Only one in a completed status counts towards `done`, which is where a card is once its pull requests have merged.
+  - `place`: That is the order `ocnus linear read` lists a card's sub-issues in, so the place agrees with the `slice N of M` a brief gives.
+    It is `null` for a card with no parent, and for one that Linear's answer about the sub-issues no longer has, as when its parent changed while the list was read.
+    With the parent's counts, a card can be shown as `place`/`subIssues`, and its parent as `done`/`subIssues` merged.
+  - `blockedBy`: A blocker is listed done or not, and whatever team it is in.
+    A card that is only related to it is not a blocker.
+    A card nothing blocks has an empty list.
+  - `held`: That is when `task start` holds a card (see [Starting the work](starting-the-work/holding-a-blocked-card.md)): a blocker that is canceled holds it, and one that is done does not.
+    A card in any other status is never held, whatever blocks it.
+  - `waitsOn`: Empty for a card that is not held.
+  - `blockersCut`: That is so when Linear has more than 20 relations from other cards to the card, or to the parent of a card in a not-started status, or when Linear's answer left the card or that parent out.
+
+  To say this, `--json` asks Linear up to two more questions after the list, each only when the list has something to ask about.
+  The first is for the sub-issues of every parent the cards name, all in one question.
+  It is read page by page to the last sub-issue, so a place or a count never stops short.
+  The second is for the blockers of the cards that another card is related to, and of the parents of the cards in a not-started status, 50 cards at a time.
+  When either fails, or cannot be read to its end, the command fails rather than print a list without it.
+  When it fails it prints nothing on stdout.
+- **Two teams' cards share a group when their statuses have the same name and the same type**, such as a Backlog of type `backlog` in each.
+  A status only one team has is a group of its own, and so is one whose name another team gives to a status of another type.
+- **It needs `curl` and `jq`**, and says which is missing.
