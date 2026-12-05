@@ -1,7 +1,8 @@
 # The `needs-you` mod
 
 Needs you, the right column of `vibe`: the questions that wait on you in the space that is showing, most urgent first, each answered with a click, with nothing typed in the agent's tab.
-See [Needs you](#needs-you).
+It turns into the opened agent while one is open: the card's header, a brief of its agent, its live conversation and its Trace, in `opened.js` and `trace.js`.
+See [Needs you](#needs-you) and [The opened agent](#the-opened-agent).
 
 ## Needs you
 
@@ -31,9 +32,9 @@ An agent with no question waiting is not in it.
   A merge's `stop here` has no button: give it in the agent's tab.
 - **An agent's own list of options is a stack of rows**, in the agent's order, each with its number and the option as the agent wrote it, on as many lines as it needs.
   The last row is Something else.
-  A click on it answers nothing and runs no command: it sets Herdr's shared value `ocnus.open` to `{space, card}`, which the opened agent (LAB-239) reads to open that agent on its conversation, where you answer in your own words.
-  Until the opened agent is installed, nothing reads it.
+  A click on it answers nothing and runs no command: it sets Herdr's shared value `ocnus.open` to `{space, card}`, which opens that agent on its conversation, where you answer in your own words (see [The opened agent](#the-opened-agent)).
   When the agent's own last option is Something else, in any case, it shows once, as that row.
+- **Each question has `Brief me & open →`** under it, which opens its agent as Something else does, and answers nothing.
 - **A click on any other button or row answers its question,** with `ocnus task answer <space> <card> <question> <option>`.
   From the click, the question shows the choice beside a spinner in place of its buttons or rows, and takes no second answer.
   Once the command exits zero, which is once ocnus says the agent, the prompt's hook or GitHub took the answer, it shows `✓ Sent:` and the choice until ocnus no longer lists the question.
@@ -63,3 +64,104 @@ An agent with no question waiting is not in it.
 - **It works nothing out itself.**
   The space comes from `space ls --json`, the questions from `task asks <space> --json`, the titles from `task ls <space> --json`, and what an answer does from `task answer`, so Needs you and the commands always agree.
   It runs the `ocnus` on your `PATH`, or the copy it is linked from when Herdr cannot start that, as the other panels do.
+
+## The opened agent
+
+On `vibe`, opening an agent shows it in the right column in place of Needs you: where its card stands, a brief of its agent, its live conversation and a Trace of its steps, so that you can catch up on it and answer it without finding its tab or reading code.
+It is a second view of the `needs-you` mod, so `vibe.json` holds nothing more for it.
+
+- **Open an agent** with a click on a running card in the card list, with `Brief me & open →` under a question in Needs you, or with Something else on an agent's own list of options.
+  Each sets Herdr's shared value `ocnus.open` to `{space, card}`, and the opened agent shows the card it names while it is a card of the space that is showing.
+  A click on another running card opens that one in its place.
+  While another space shows, Needs you shows that space's questions.
+- **The header** has `← Needs you`, the card's ID and title, its status as its row in the card list shows it, a link to each of its pull requests, named by its repo and number, such as `acme/api#7 ↗`, which opens it in your browser, or `No PR yet` before it has one, and the eight steps by name, in order: define, plan, breakdown, start, refresh, build, review and pr.
+  The step the card is at, as `ocnus task log` has it, is bright, with a bar in its status's colour, the steps done are grey, and the steps to come, and any its log has nothing for, are dim.
+  The title is the one the card list has from `task ls`, kept while the card is open.
+- **The brief** is under the header: Task, So far and Now, as `task brief <space> <card> --json` gives them (see [Hand-offs](../../README.md#hand-offs)), with how long ago it was made.
+  It is asked for when the card is opened, which gives the brief ocnus keeps when the card has no hand-off since it was made, and makes a new one otherwise.
+  Refresh makes a new one.
+  A new brief is a model call on a copy of the agent's session, so an agent at work keeps going, and a question it waits on stays unanswered.
+  While one is being made the brief says `Making a brief…`, and the rest of the opened agent can be used.
+  When none can be made, it says why in a line, as `task brief` says it, and Conversation and Trace work as they do with one.
+- **Conversation** is the tab it opens on.
+  While the agent asks, its question shows first, as its entry in Needs you shows it, with the same buttons or rows, which do what they do there and show what was sent.
+  Under it is the agent's own terminal, live, not a copy of it: a Herdr window with no frame, holding the terminal that `task log` gives as the card's `terminal`, laid over the rest of the column, to the window's right and bottom edges.
+  What the agent prints shows as it does in its tab, and what you type there goes to the agent.
+  When the card's work starts and the build phase's agent takes over from the write-up phase's, the new agent's terminal shows, with no need to open the card again.
+  With no terminal a line takes its place, once the card has merged:
+
+  `Session ended: the card merged and ocnus's watch finished its task.`
+
+  and otherwise:
+
+  `No agent is running for this card.`
+
+  The card stays open when its agent goes.
+- **Trace** shows the card's latest run on one timeline, a row for each of the eight steps, with the times `ocnus task log <space> <card>` gives.
+  Over the rows are the run's total time and how long it waited on you.
+  Each row has a bar for each stretch of the step's time: grey while the agent worked, and amber while it waited on you, each at its place in the run and as long as its time beside the others, and never under 3px wide, so a step of seconds still shows beside a wait of hours.
+  A step the card went through more than once has bars for each time.
+  Each row says how long the step took and how long of it was waiting, with `now` on the step still going on, whose bar reaches now, as does a question still waiting, in amber.
+  A step with flags has `⚑` on its row.
+  A step the card has not reached says `not reached`, and a step it went past with nothing in its log says `not logged`, as the refresh step does on a card whose task started before there was one.
+  When the log cannot be read, Trace says why where the rows would be.
+- **A click on a step** shows what it recorded, under the rows: each time the card was in it, then each of its hand-offs, with when it happened, its summary, its flags, and any question it asked, with its options and your answer.
+  Before any click, the latest step shows.
+- **Esc** goes back to Needs you, as `← Needs you` does, but while the keyboard is in the agent's terminal, where Esc goes to the agent as it does in its tab.
+  Right after an agent is opened the column has the keyboard, so Esc goes back until you click in the terminal; a click anywhere else in the column gives the keyboard back to it.
+- **`Next needing you →`** opens the agent of the next question in Needs you, in the order it lists them, going round from the last to the first.
+  With no other agent needing you it is dim, and cannot be pressed.
+- **It keeps up on its own** while Herdr's window is visible.
+  It reads `task log <space> <card> --json` every 6 seconds and at once when Herdr's tabs in the space change, as they do when the agent asks or goes on, so a hand-off, or a change in what the agent is doing, shows in its header and its Trace within 10 seconds.
+  Nothing is read while the window is hidden.
+
+The Trace is `trace` in what `task log <space> <card> --json` prints, worked out by ocnus from the hand-offs `task log` reads, so the opened agent draws it and holds no rules.
+It is `null` for a card with no hand-off, and otherwise:
+
+| Key | What it is |
+|---|---|
+| `run` | The card's latest run, as each of the card's `steps` has it: its rows since its latest `new` |
+| `seconds`, `took` | The run's time, in seconds and as `task log` words a time: the sum of its stretches |
+| `waited`, `waited_for` | How much of that was waiting on you, the same two ways |
+| `open` | `true` while a stretch is still going on |
+| `steps` | The eight steps in order, each as below |
+
+Each of `steps`:
+
+| Key | What it is |
+|---|---|
+| `step` | Its name |
+| `state` | The first of these that holds: `now` for the step the card stands on (`stand`), `done` for a step with a hand-off in the run, `not logged` for a step the card went past with none, and `not reached` for one it has not come to |
+| `seconds`, `took`, `waited`, `waited_for` | Its time and how much of it was waiting, the sums of its passes' |
+| `flags` | `true` when one of its hand-offs has flags |
+| `passes` | Each time the card was in the step, oldest first, as below |
+
+A row of `setup`, start's old name, is start's.
+A merged card stands on no step.
+
+A pass is one time the card was in a step: its hand-offs of that step in a row, as `host report --card` counts a step.
+The step under way has a pass from the hand-off before it, before it hands off itself.
+`start` has a pass with no time, since its row has none, but for the wait on you when ocnus's watch asks about a card it could not start (see [The chain](../../README.md#the-chain)): the question waits in `start`'s pass, and your answer ends the wait with nothing under way after it.
+`new` is no step, so it has none.
+Each of `passes`:
+
+| Key | What it is |
+|---|---|
+| `start`, `end` | When it began, the hand-off before its first, and when it ended, its last, or now for one still going on, in UTC as `task log --json` gives times |
+| `clock` | When it began, as a hand-off's `clock` is |
+| `seconds`, `took`, `waited`, `waited_for` | Its time and how much of it was waiting |
+| `offset` | Where it begins on the timeline: the seconds of the run's stretches before it |
+| `open` | `true` while it is still going on |
+| `stretches` | Its time, as below |
+| `handoffs` | Its hand-offs, oldest first, each as `task log --json` gives it in the card's `steps` |
+
+A stretch is the time of one hand-off, of one kind.
+Stretches lie end to end, each at its `offset`, so a time `task log` does not count, such as the time between the approval and `task start`, takes no room.
+Each of `stretches`:
+
+| Key | What it is |
+|---|---|
+| `kind` | `work` for a step's own time, from the hand-off before; `wait` for an answer's, from the question to your answer; and `both` for a time `task log` says includes waiting on you, as when an answer was not recorded |
+| `seconds` | Its time |
+| `offset` | Where it begins: the seconds of the run's stretches before it |
+| `open` | `true` for the one still going on, which runs to now: a `wait` while a question waits on you, and `work` on the step under way |

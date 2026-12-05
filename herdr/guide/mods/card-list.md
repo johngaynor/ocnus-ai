@@ -55,9 +55,8 @@ It shows the cards of the space that is showing in two views, so that you can te
 - **A row with no button is not one to start here**: a card that is approved or further on never has Start, and a parent's row has none.
   Starting again a card whose agent has stopped is for its tab, or for `task build --continue` (see [Starting the work](../../README.md#starting-the-work)).
 - **A click on a running card's row opens its agent**, in either view, a parent's row too: it sets Herdr's shared value `ocnus.open` to `{"space": "<space>", "card": "<card>"}`, which every mod can read.
-  The opened agent (LAB-239) shows that card on the right side of `vibe`, and the row is marked for as long as the value names it.
+  The opened agent shows that card on the right side of `vibe` (see [The opened agent](needs-you.md#the-opened-agent)), and the row is marked for as long as the value names it.
   A row of a card that is not running has no click.
-  Before the opened agent is installed, a click marks the row and does nothing more.
 - **It updates on its own** while Herdr's window is visible, with no click or restart.
   It looks at Herdr's tabs in the space every 2 seconds, and reads `task log` again as soon as a tab opens, closes or is renamed, or one of its terminals reports another status, and every 6 seconds: an agent's change of state shows within 5 seconds, and a card's move to another step within 10, as in the Step counts section.
   It reads the cards of `task ls` again about once a minute, so a change in Linear, such as a new card, a merge or a blocker that is done, shows within about a minute, and at once when another space is shown.

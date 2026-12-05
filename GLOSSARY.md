@@ -145,6 +145,40 @@ card until the card's next hand-off. A brief is never a hand-off and never
 an answer to a question, and it never stops a run. The `brief` skill is not
 a step, so it is the one skill not named `sdlc-…`.
 
+## Opened agent
+
+One card's agent shown in the right column of the `vibe` layout, in place of
+Needs you, while Herdr's shared value `ocnus.open` names the card: the card
+list's click on a running card sets it, and so do Brief me & open and
+Something else on a question. It has a header with where the card stands, a
+brief of the card's agent, Conversation, which is the agent's own terminal,
+live, and the card's Trace. It is a view of the `needs-you` mod, not a mod of
+its own, and an agent, not a card, is what is opened: the card names which
+one.
+
+## Trace
+
+A card's latest run on one timeline, step by step, as `task log <space>
+<card> --json` gives it in `trace`, and as the opened agent draws it, a row
+for each of the eight steps. Its time is laid out in stretches, and each step
+has its passes:
+
+- **A pass** is one time the card was in a step: its hand-offs of that step
+  in a row, as `host report --card` and `task events` count a step. A step
+  the card went through more than once, as the build step is when the review
+  step sends the card back to it, has a pass for each time. `start` has a
+  pass with no time, but for the wait on the human when ocnus's watch asks
+  about a card it could not start, and `new` is no step, so it has none.
+- **A stretch** is the time of one hand-off of a pass, of one kind: `work`,
+  the agent's own time, `wait`, the time from a question to the human's
+  answer, or `both`, a time `task log` says includes waiting on the human.
+  The one still going on runs to now. Stretches lie end to end, so a time the
+  log does not count, as between the approval and `task start`, takes no
+  room on the timeline.
+
+A Trace is not the Review, nor the trace of an error or a program: it is only
+this timeline.
+
 ## Question
 
 Something an agent, or ocnus's watch, waits on the human for, which

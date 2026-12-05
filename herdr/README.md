@@ -18,7 +18,7 @@ layouts (whole-window arrangements of mods).
 | [`mods/layout-switch/`](guide/mods/layout-switch.md) | A dropdown that shows the current layout and switches to another. |
 | [`mods/memory/`](guide/mods/memory.md) | Live memory use with a scrolling history, like the CPU mod's. |
 | [`mods/names/`](guide/mods/names.md) | Gives the spaces and tabs the app takes in from herdr-core, for agents started while the app was closed, the names ocnus gave them. |
-| [`mods/needs-you/`](guide/mods/needs-you.md) | Needs you: the questions that wait on you in the space that is showing, most urgent first, each answered with a click. |
+| [`mods/needs-you/`](guide/mods/needs-you.md) | Needs you: the questions that wait on you in the space that is showing, most urgent first, each answered with a click; it turns into the opened agent while one is open. |
 | [`mods/ocnus-spaces/`](guide/mods/ocnus-spaces.md) | The Ocnus spaces panel: every space in your config, open or not. |
 | [`mods/step-counts/`](guide/mods/step-counts.md) | The Step counts section: each step, with a dot for every card of the space that is showing that stands on it, coloured by how the card's agent is doing. |
 | [`mods/steps/`](guide/mods/steps.md) | The steps of the card whose tab is selected: what each did, how long it took, and how long it waited on you. |
@@ -1070,6 +1070,20 @@ ocnus task answer <space> <card> <question> <answer>
   | `word` | Its status in the card list, the first of these that holds: `Stuck` (any agent state but `blocked` and `asked`, or a step that failed), `Permission` (`blocked` on a permission prompt), `Approve?` (breakdown's question for the approval), `Asking` (`blocked` otherwise, or any other question but the wait for the merge, the watch's among them), `Merge?` (the pr step's wait for the merge) and `Working` (the card is running). `null` when none holds. The approval and the merge are told as `task asks` tells them |
   | `mark` | The word's colour, as the marks of `counts` name them: `stuck` for Stuck, `ready` for a Merge? that is ready to merge, `working` for Working, and `needs-human` for the rest; `null` with no word |
   | `need` | The word's place in the order of need: 0 for Stuck, 1 for Permission, Approve? and Asking, 2 for Merge? and 3 for Working; `null` with no word |
+
+  A card's own view, `task log <space> <card> --json`, gives its `stand`,
+  `word` and `mark` too, from the same reading as the list's, so that the
+  opened agent's header and the card's row in the card list agree, but for
+  the `word` of a card whose merge is recorded, which is `Merged`, with no
+  `mark`. Beside them it gives the card's `terminal`, the address of the
+  terminal Herdr shows its agent in: of the tab its agent is looked for in,
+  the terminal its state was read from, or the first live one when none
+  reports a state, and `null` with no such tab open, or once the card has
+  merged. It gives its `pulls`, the links of the pull requests named in the
+  text of its latest run's pr hand-offs, each once, the first named first:
+  `[]` before the pr step, and with no `jq`.
+  And it gives its `trace`, the Trace of its latest run, for the opened agent (see [The opened agent](guide/mods/needs-you.md#the-opened-agent)), `null` for a card with no hand-off.
+  With no store, `pulls` is `[]` and the rest are `null`.
 
   None of it is stored: it is read from Herdr and those
   files each time, and no row or step's time changes with it. With `jq`

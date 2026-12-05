@@ -874,7 +874,7 @@ TEMPLATE_MARK='<!-- ocnus:template -->'
 
 # Sourced, so every file shares the settings above and each other's functions.
 LIB=$REPO/cli/lib
-for part in common guard banner progress links recipes trust settings space linear archive tests approval billing chain usage cost task brainstorm finish close agents github merges handoff asks sessions brief host events commands; do
+for part in common guard banner progress links recipes trust settings space linear archive tests approval billing chain usage cost task brainstorm finish close agents github merges handoff trace asks sessions brief host events commands; do
   [ -f "$LIB/$part.sh" ] ||
     { printf 'ocnus: %s is missing; reinstall ocnus\n' "$LIB/$part.sh" >&2; exit 1; }
   # shellcheck source=/dev/null
