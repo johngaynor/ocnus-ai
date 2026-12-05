@@ -1,11 +1,11 @@
 ---
 name: sdlc-pr
-description: Put a reviewed Linear card up as pull requests, by pushing the task's branch in each repo the work changed, opening a pull request into that repo's default branch that names the card and says how the review step showed each Done when item, moving the card to In Review once they are all open, waiting for the human to merge them, which ocnus's watch sees on GitHub and records before it finishes the task, making in the same pull requests any change they ask for in the tab, and bringing one that comes to conflict with its default branch up to date when ocnus's watch wakes it. Use this once sdlc-review has handed off done with pr next, whenever asked to push, open the pull request for, or put up a reviewed card in its task, even if the request only says "pr ABC-123". It never merges a pull request.
+description: Put a reviewed Linear card up as pull requests, by merging the default branch into the task's branch before its first push and settling any conflict, so that each pull request opens clean, pushing the task's branch in each repo the work changed, opening a pull request into that repo's default branch that names the card and says how the review step showed each Done when item, moving the card to In Review once they are all open, waiting for the human to merge them, which ocnus's watch sees on GitHub and records before it finishes the task, making in the same pull requests any change they ask for in the tab, and bringing one that comes to conflict with its default branch up to date when ocnus's watch wakes it. Use this once sdlc-review has handed off done with pr next, whenever asked to push, open the pull request for, or put up a reviewed card in its task, even if the request only says "pr ABC-123". It never merges a pull request.
 ---
 
 # Open the pull request
 
-Pull request is the step after the review step. The build step made the change the Plan describes and committed it on the task's branch, and the review step checked that work against the card's Done when and wrote what it found on the card as its Review. This step pushes the branch, opens a pull request in each repo the work changed, moves the card to In Review once they are all open, waits while the human merges them, makes in the same pull requests any change they ask for in the tab while they wait, and brings a pull request up to date when it comes to conflict with its default branch. It runs no watch of its own. ocnus's watch on the merges sees what happens to the pull requests on GitHub: it wakes this session for a conflict or a pull request closed without merging, and once they have all merged it records the merge, without the human having to say so, and finishes the task, which removes its worktrees and closes its tab.
+Pull request is the step after the review step. The build step made the change the Plan describes and committed it on the task's branch, and the review step checked that work against the card's Done when and wrote what it found on the card as its Review. Before it first pushes the branch, this step merges the default branch into it, so that each pull request opens with no conflict, and has the review step check a merge that had conflicts. Then it pushes the branch, opens a pull request in each repo the work changed, moves the card to In Review once they are all open, waits while the human merges them, makes in the same pull requests any change they ask for in the tab while they wait, and brings a pull request up to date when it comes to conflict with its default branch. It runs no watch of its own. ocnus's watch on the merges sees what happens to the pull requests on GitHub: it wakes this session for a conflict or a pull request closed without merging, and once they have all merged it records the merge, without the human having to say so, and finishes the task, which removes its worktrees and closes its tab.
 
 The human reads the pull request, not this session. So each pull request has to name the card and say, for each Done when item, how the review step showed that it is met and what is left to the human to check.
 
@@ -47,13 +47,53 @@ Read the guidance in each worktree with commits: its `CLAUDE.md`, `AGENTS.md`, `
 
 ## 4. Push the branch and open the pull request
 
-**Back from section 8.** When this step runs again after section 8 brought a pull request up to date and the review step passed the work again, the pull requests are open already: `ocnus task log <space> <card ID>` shows the last `pr` hand-off as `done`, with `review` next. Push only a branch that moved. In each worktree with commits, run `git fetch origin`, then `git log --oneline origin/<branch>..HEAD`: when it shows nothing, GitHub has every commit already, so push nothing in that worktree and leave its pull request as it is, open or merged. A branch that moved goes through the list below, but its pull request keeps the title and the description it has, **Changes asked for:** lines and all. Read the description with `gh pr view <url> --json body`, add a line at its end under **Brought up to date:**, putting that heading in the first time, and give it to `gh pr edit` in item 5. The line says what the hand-off of section 8 said in its summary: the merge commit, the files that conflicted and what the fix changed.
+**Before the first push, bring the branch up to date.** The task's branch was cut from the default branch when the task started, and other cards may have merged into the default branch since. Take in what they changed before GitHub has the branch, so that each pull request opens with no conflict with its default branch. Do it in each worktree with commits whose branch GitHub does not have yet: `git ls-remote origin refs/heads/<branch>` prints nothing for it. That is every one of them before the first push, and each one still not pushed when this step runs again, until it is. A branch GitHub has already is left as it is here, even when its pull request is in conflict: ocnus's watch sees that, and section 8 brings it up to date.
+
+Take the default branch by a merge, never a rebase, as section 8 does. In each of those worktrees, on the task's branch, run `git fetch origin`, then `git log --oneline HEAD..origin/<default branch>`, with the default branch section 2 found:
+
+- **It shows nothing.** The task's branch holds everything on the default branch already. Make no merge commit and run no tests: the worktree goes on to the list below as it is.
+- **It lists commits.** Merge them in with `git merge origin/<default branch>`, as section 8's items 1 to 4 say: they resolve each file in conflict, keeping both what the card's work does and what the default branch has done since, run the whole suite on the merge through `ocnus tests run`, noting the tree it tests, and commit the merge. Push nothing while a test fails, other than one the human let stand. Note, for the hand-offs and the pull request, the merge commit, the files that conflicted and what the fix changed, and the tree the tests passed on.
+
+Ask the human only when you cannot settle a conflict, for the reasons section 8 gives: when the tests cannot be made to pass, or when a resolution would change what a Done when item says. Then leave the merge in the worktree as it is, and hand off as `needs-human`, naming the repo, the task's branch and the files in conflict:
+
+```
+ocnus task handoff <space> <card ID> <<'EOF'
+step: pr
+status: needs-human
+summary: <why it cannot be settled: the tests that fail and what you tried, or the Done when item a resolution would change, and how>
+question: <the task's branch> in <the repo> is in conflict with <the default branch> in <the files in conflict>. <the resolution you recommend>?
+options: <your recommendation> | <another resolution> | stop here
+EOF
+```
+
+Until they answer, commit and push nothing, in any repo. When they answer, record the answer first, as the handoff block section says, then settle the conflict the way they say, from section 8's item 2, and go on with the merges as above. If they say to stop, hand off as `failed`, with the repo, the branch and the files in conflict in `reason`, and leave the merge in the worktree as it is, for them.
+
+Once each of those worktrees is up to date:
+
+- **No merge had conflicts.** Each merge was one git made itself, with no file in conflict, or none was needed. Go on to the list below without the review step: the tests have passed on each merge, and the review step does not run again.
+- **A merge had conflicts.** Push nothing yet, in any repo: the review step checks the merge before anything is pushed, as it checks a merge section 8 makes. Record the hand-off:
+
+```
+ocnus task handoff <space> <card ID> <<'EOF'
+step: pr
+status: done
+next: review
+summary: <each merge made before the first push: its repo, the merge commit, the files that conflicted and what the fix changed, and the tree the tests passed on>
+EOF
+```
+
+The step that follows is the `sdlc-review` skill. It checks each Done when item again, now with the merge commit, revises the card's Review, and hands back to this step with `pr` next. This step then runs again from the top, as **Back from the review step** says below.
+
+**Back from the review step.** This step runs again once the review step has passed the work again after a merge this step made: one with conflicts before the first push, as above, or one that brought a pull request up to date, as section 8 says. `ocnus task log <space> <card ID>` then shows the last `pr` hand-off as `done`, with `review` next. Take each worktree with commits by whether GitHub has its branch:
+
+- **A branch GitHub does not have yet** has no pull request. The part above, **Before the first push**, has run for it again, and merged the default branch in once more if it moved on during the review step. Then the branch goes through the list below as on a first pass, and its pull request opens with a **Brought up to date:** line for each merge with conflicts, as item 3 says.
+- **A branch GitHub has** is section 8's, and its pull request is open already. Push only a branch that moved. Run `git fetch origin`, then `git log --oneline origin/<branch>..HEAD`: when it shows nothing, GitHub has every commit already, so push nothing in that worktree and leave its pull request as it is, open or merged. A branch that moved goes through the list below, but its pull request keeps the title and the description it has, **Changes asked for:** lines and all. Read the description with `gh pr view <url> --json body`, add a line at its end under **Brought up to date:**, putting that heading in the first time, and give it to `gh pr edit` in item 5. The line says what the hand-off of section 8 said in its summary: the merge commit, the files that conflicted and what the fix changed.
 
 For each worktree with commits, and no other:
 
 1. Push the task's branch: `git push -u origin <branch>`. It is never forced: no `--force` and no `--force-with-lease`. If the push is refused, for example because the branch on GitHub has commits this one doesn't, don't force it, pull or rebase. Hand off as `failed`, with what git said, and name any repo already pushed.
 2. Write the title by the repo's rules. Where it has none, write it as the build step's commits are written, such as `feat: export orders as CSV`.
-3. Write the description, by the repo's template where it has one. It links the card, with its ID and its Linear URL. It lists each Done when item, in the card's words, with how the review step showed it, taken from the Review. An item for the human says what is left to the human: what to run, and what they should see. When the card has pull requests in several repos, each one links the others.
+3. Write the description, by the repo's template where it has one. It links the card, with its ID and its Linear URL. It lists each Done when item, in the card's words, with how the review step showed it, taken from the Review. An item for the human says what is left to the human: what to run, and what they should see. When the card has pull requests in several repos, each one links the others. When this step merged the default branch into the branch with conflicts before the first push, the description ends with a line under **Brought up to date:** for each such merge in that repo. The line says what this step's `done` hand-off for the merge said in its summary, which `ocnus task log <space> <card ID>` shows: the merge commit, the files that conflicted and what the fix changed.
 4. Write the description to a file, and give it with `--body-file`. On the command line, the shell would run what is between backticks in it.
 5. Run `gh pr list --head <branch> --state open --json number,url`. If the branch already has an open pull request, update it with `gh pr edit <number> --title <title> --body-file <file>` rather than opening another. Otherwise open one into the default branch: `gh pr create --base <default branch> --head <branch> --title <title> --body-file <file>`. If it fails, hand off as `failed`, with what `gh` said and which branches are already pushed.
 6. With several repos, open them all first, then edit each description to link the others.
@@ -77,7 +117,7 @@ With every pull request open, hand off as `needs-human` with their links:
 ocnus task handoff <space> <card ID> <<'EOF'
 step: pr
 status: needs-human
-summary: <the pull requests opened, one for each repo the work changed, what is left to the human in them, and why the card was not moved to In Review, if it was not>
+summary: <the pull requests opened, one for each repo the work changed, each merge of the default branch made before the push and the tree its tests passed on, what is left to the human in them, and why the card was not moved to In Review, if it was not>
 question: Merge <the link of each pull request>. ocnus's watch sees the merge on GitHub and records it; tell me here if you want a change instead.
 options: merged | a change you want made | stop here
 EOF
@@ -249,6 +289,7 @@ EOF
 | `ocnus linear move` exits non-zero | The card was not moved. Say so, and why, in the summary of the hand-off that waits, and go on to wait for the merge. Don't move it with the Linear tools |
 | The human says it has merged | Record their answer, then hand off `needs-human` again, saying that ocnus's watch records the merge within a minute. Check nothing on GitHub, record no merge and run no `task finish` |
 | A pull request was closed without merging | Ask the human whether to stop. Don't reopen it or open another, and run no `task finish`: the task stays |
+| The task's branch is in conflict with its default branch before the first push, and the tests cannot be made to pass or a resolution would change what a Done when item says | Hand off as `needs-human`, naming the repo, the task's branch and the files in conflict, as section 4 says. Commit and push nothing, in any repo, until the human answers. Never rebase, and never force a push to get past it |
 | A pull request is in conflict, and the tests cannot be made to pass or a resolution would change what a Done when item says | Hand off as `needs-human`, naming the pull request and the files in conflict, as section 8 says. Commit and push nothing until the human answers. Never rebase, and never force a push to get past it |
 | A message from `ocnus-merges` in the tab says a pull request is in conflict or was closed | Record it first, as the answer: `in conflict on GitHub, seen by ocnus's watch, <its link>`, or `closed on GitHub, seen by ocnus's watch, <its link>`. Then bring it up to date as section 8 says, or ask the human whether to stop. Start no watch |
 | `ocnus task handoff` refuses a block, saying that the card's merge is recorded already | ocnus's watch recorded the merge. Record nothing more for the card, and run no `task finish`: tell the human so, and that `ocnus task log` shows under the merge anything that kept it from finishing the task |
