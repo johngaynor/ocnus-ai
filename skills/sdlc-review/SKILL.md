@@ -5,7 +5,7 @@ description: Review a built Linear card in its task before anything is pushed, b
 
 # Review a card
 
-The review step comes after the build step. The build step made the change the Plan describes and committed it on the task's branch. The review step checks that work against the card's Done when before anyone else sees it, and sends what falls short back to the build step. It also comes after the `sdlc-pr` skill when that step has merged the default branch into the task's branch, to bring a pull request in conflict up to date: the merge is checked before it is pushed.
+The review step comes after the build step. The build step made the change the Plan describes and committed it on the task's branch. The review step checks that work against the card's Done when before anyone else sees it, and sends what falls short back to the build step. It also comes after the `sdlc-pr` skill when that step has merged the default branch into the task's branch: after a merge with conflicts before the first push, or to bring a pull request in conflict up to date. Either way, the merge is checked before it is pushed.
 
 The human is not watching while it runs. They read the card's Review and the hand-off afterwards, so the Review has to say of each Done when item whether it is met and how that was shown, and the hand-off has to say plainly how the review step ended.
 

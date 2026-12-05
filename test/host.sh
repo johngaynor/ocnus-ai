@@ -201,6 +201,43 @@ recorder_exits_with_no_agent_open() {
   [ -z "$(sleeps)" ] || fail "slept: $(sleeps)"
 }
 
+# The Brainstorm chat of demo, live in sample $1 beside the terminals the
+# sample has already: herdr-core lists t7, labelled as `ocnus brainstorm`
+# labels the chat, with no label of an agent's, and `hc get` gives it its
+# shell, 88, under which claude, 900, runs, on the sample's ps.
+host_chat() {
+  local list
+  mkdir -p "$TMP/host/$1"
+  list=$(cat "$TMP/host/$1/hc-ls.json" 2>/dev/null) || list='{"terminals":[]}'
+  printf '%s' "$list" | jq -c '.terminals += [{address: "t7", agent: "claude", state: "live",
+    labels: {"ocnus.brainstorm": "demo"}}]' > "$TMP/host/$1/hc-ls.json"
+  printf '%s\n' '{"address":"t7","pid":88,"state":"live","labels":{"ocnus.brainstorm":"demo"}}' > "$TMP/hc-get-t7.json"
+  printf '%5s %5s %6s\n' 88 1 4096 900 88 204800 >> "$TMP/host/$1/ps"
+  [ "$1" != 1 ] || cp "$TMP/host/1/hc-ls.json" "$TMP/hc-ls.json"
+}
+
+# The chat is no agent: with only the chat live, the recorder exits as with
+# no agent open, and with an agent open too, it counts one, and never asks
+# about the chat's terminal.
+recorder_leaves_the_brainstorm_chat_out() {
+  host_demo; recording_on
+  mac_sample 1 1800000000; host_no_agent 1; host_chat 1
+  record
+  [ "$(host_rows)" = 0 ] || fail "took a reading with only the chat live: $(host_rows)"
+  [ -z "$(sleeps)" ] || fail "slept with only the chat live: $(sleeps)"
+  # The samples begin again.
+  rm -f "$TMP/sleep-calls.log" "$TMP/hc-ls.json"
+  rm -rf "$TMP/host"/[0-9]*
+  echo 1 > "$TMP/host/n"
+  : > "$TMP/hc-calls.log"
+  mac_sample 1 1800000000; mac_sample 2 1800000010; host_no_agent 3
+  host_chat 1; host_chat 2; host_chat 3
+  record
+  [ "$(host_sql 'select agents from readings;')" = 1 ] ||
+    fail "did not count one agent beside the chat: $(host_sql 'select * from readings;')"
+  ! hc_calls | grep -q 't7' || fail "asked about the chat's terminal: $(hc_calls)"
+}
+
 recorder_counts_a_tab_with_only_its_shell_as_closed() {
   host_demo; recording_on
   mac_sample 1 1800000000; mac_sample 2 1800000010
@@ -2643,7 +2680,8 @@ CASES="host_on_makes_the_store_and_wakes_the_recorder host_off_stops_the_recorde
 host_on_when_on host_off_when_off host_on_refuses_another_os host_says_whether_recording_is_on
 host_on_leaves_nothing_to_start_with_the_machine
 recorder_reads_every_10_seconds_while_an_agent_is_open recorder_reads_the_host recorder_reads_a_mac_without_core_types
-recorder_keeps_a_reading_when_a_tool_fails recorder_exits_with_no_agent_open recorder_counts_a_tab_with_only_its_shell_as_closed
+recorder_keeps_a_reading_when_a_tool_fails recorder_exits_with_no_agent_open recorder_leaves_the_brainstorm_chat_out
+recorder_counts_a_tab_with_only_its_shell_as_closed
 recorder_stops_when_the_folder_goes recorder_stops_on_a_hangup recorder_starts_again_after_the_host_slept
 recorder_keeps_the_agents_apart recorder_counts_a_new_process_under_an_agent recorder_counts_an_exited_process_once
 recorder_stops_counting_a_process_launchd_takes_over recorder_counts_a_tab_that_starts_again_once

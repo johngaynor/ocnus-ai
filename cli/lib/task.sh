@@ -65,34 +65,9 @@ PROFILE_MCP=$REPO/agents/linear-mcp.json
 # anyway; the rest needs no jq, so an agent starts on a machine that has
 # none.
 #
-# On either account, the object also gives claude a statusLine: the command
-# Claude Code hands a JSON to each time it updates the status line, `ocnus
-# usage record` with the agent's space, card, phase and account after it
-# (usage_status_line, in usage.sh). It saves the subscription's usage limits
-# for the Usage section, adds what the session has used to the cost file, as
-# that card's (cost.sh), and prints nothing. It overrides a statusLine of the
-# human's own, for ocnus's agents alone.
-#
-# It also leaves in AGENT_ENV the words claude is started after, which run it
-# without ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN, so that the agent runs
-# on the Claude subscription signed in to with /login: in Claude Code's order
-# of sign-ins either variable comes first, and puts claude on the API. They
-# can be exported in the terminal `task build` runs in, or by the human's
-# shell profile, which the login shell around `task new`'s argv reads before
-# it runs the argv. So env drops them as claude starts: unsetting them in
-# ocnus's own shell would not reach `task new`'s agent.
-# CLAUDE_CODE_OAUTH_TOKEN is a subscription token and is left as it is.
-# Another harness gets no words, and starts as it always has.
-#
-# With billing on api (billing.sh), the agent runs on the Anthropic API key
-# the human saved instead: the object also holds an apiKeyHelper, the
-# command claude runs to get the key, which comes before the /login sign-in
-# in Claude Code's order. The key itself is in no argument and in no
-# environment, and env's words still drop the exported variables, which
-# would come before the helper. With no key saved it stops, before an agent
-# is started. An agent on the API has no usage limits to read, and its
-# statusLine records what its session used all the same, as spend. The
-# profile's model and effort hold either way.
+# The object also puts the session on the account billing names, and gives it
+# the statusLine that goes with it (account_args, below). The profile's model
+# and effort hold either way.
 #   $1 the profile   $2 its name in the settings file
 #   $3 the space     $4 the card   $5 the phase, write-up or build
 PROFILE_ARGS=() AGENT_ENV=()
@@ -105,12 +80,8 @@ profile_args() {
   settings_check
   PROFILE_ARGS=("--agent=$profile" --strict-mcp-config "--mcp-config=$PROFILE_MCP"
     "--model=$(profile_model "$settings")" "--effort=$(profile_effort "$settings")")
-  AGENT_ENV=(env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN)
-  more="{\"statusLine\":$(usage_status_line "$3" "$4" "$5")}"
-  if [ "$SET_BILLING" = api ]; then
-    [ -n "$SAVED_ANTHROPIC_KEY" ] || die "$BILLING_NO_KEY"
-    more="{\"apiKeyHelper\":\"$(json_str "$(billing_helper)")\",${more#\{}"
-  fi
+  account_args "$(usage_status_line "$3" "$4" "$5")"
+  more=$ACCOUNT_SETTINGS
   ask=$(ask_hooks "$3" "$4") || ask=''
   hooks=$(host_hooks "$3" "$4" "$5") || hooks=''
   if [ -n "$hooks" ] && both=$(jq -c --argjson ask "${ask:-null}" --argjson more "$more" '
@@ -124,6 +95,49 @@ profile_args() {
     hooks=$more
   fi
   PROFILE_ARGS+=("--settings=$hooks")
+}
+
+# Put a claude session on the account billing names (billing.sh): every agent
+# `task new` and `task build` start, and the Brainstorm chat (brainstorm.sh).
+# The settings file has been read by now. It leaves in ACCOUNT_SETTINGS the
+# part of claude's --settings= object that does it, as one object, and in
+# AGENT_ENV the words claude is started after.
+#
+# On either account, the object gives claude a statusLine: the command
+# Claude Code hands a JSON to each time it updates the status line, `ocnus
+# usage record`, which $1 is, as usage_status_line gives it (usage.sh). It
+# saves the subscription's usage limits for the Usage section, and for an
+# agent adds what the session has used to the cost file, as its card's
+# (cost.sh). It prints nothing, and overrides a statusLine of the human's
+# own, for these sessions alone.
+#
+# AGENT_ENV's words run claude without ANTHROPIC_API_KEY and
+# ANTHROPIC_AUTH_TOKEN, so that the session runs on the Claude subscription
+# signed in to with /login: in Claude Code's order of sign-ins either
+# variable comes first, and puts claude on the API. They can be exported in
+# the terminal `task build` runs in, or by the human's shell profile, which
+# the login shell around an argv herdr-core runs reads before it runs the
+# argv. So env drops them as claude starts: unsetting them in ocnus's own
+# shell would not reach `task new`'s agent.
+# CLAUDE_CODE_OAUTH_TOKEN is a subscription token and is left as it is.
+#
+# With billing on api, the session runs on the Anthropic API key the human
+# saved instead: the object also holds an apiKeyHelper, the command claude
+# runs to get the key, which comes before the /login sign-in in Claude Code's
+# order. The key itself is in no argument and in no environment, and env's
+# words still drop the exported variables, which would come before the
+# helper. With no key saved it stops, before anything is started. A session
+# on the API has no usage limits to read, and an agent's statusLine records
+# what its session used all the same, as spend.
+#   account_args <the statusLine, as usage_status_line gives it>
+ACCOUNT_SETTINGS=''
+account_args() {
+  AGENT_ENV=(env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN)
+  ACCOUNT_SETTINGS="{\"statusLine\":$1}"
+  if [ "$SET_BILLING" = api ]; then
+    [ -n "$SAVED_ANTHROPIC_KEY" ] || die "$BILLING_NO_KEY"
+    ACCOUNT_SETTINGS="{\"apiKeyHelper\":\"$(json_str "$(billing_helper)")\",${ACCOUNT_SETTINGS#\{}"
+  fi
 }
 
 # Stop if Linear has no such card, before an agent is started on it: a
