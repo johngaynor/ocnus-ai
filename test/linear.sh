@@ -935,6 +935,40 @@ task_ls_json_gives_a_sliced_card_whole() {
     fail "asked Linear $(curl_count) times, not three: the list, the sub-issues and the blockers: $(curl_calls)"
 }
 
+# With stacking on, a slice whose slice below has handed off from its
+# review step to its pull request in the space is not held, as task start
+# would start it, though the slice below still blocks it in Linear: blockedBy
+# names the slice below, and waitsOn does not. That hand-off in another
+# space, or stacking off, leaves it held.
+task_ls_json_frees_a_slice_that_would_start_stacked() {
+  local reviewed='step: review
+status: done
+next: pr
+summary: Every Done when item is met.'
+  listed_demo
+  "$E" space new other >/dev/null
+  "$E" stack on >/dev/null || fail "could not turn stacking on"
+  printf '%s\n' "$reviewed" | "$E" task handoff other ABC-12 >/dev/null || fail "could not record the hand-off in other"
+  sliced_card_answers
+  out=$("$E" task ls demo --json) || fail "task ls --json exited non-zero"
+  [ "$(held_in "$out" ABC-13)" = '{"held":true,"waitsOn":["ABC-12"]}' ] ||
+    fail "with the slice below past its review step in another space, it says: $(held_in "$out" ABC-13)"
+  printf '%s\n' "$reviewed" | "$E" task handoff demo ABC-12 >/dev/null || fail "could not record the hand-off in demo"
+  rm -f "$TMP/linear/count"
+  sliced_card_answers
+  out=$("$E" task ls demo --json) || fail "task ls --json exited non-zero"
+  [ "$(held_in "$out" ABC-13)" = '{"held":false,"waitsOn":[]}' ] ||
+    fail "with stacking on, the slice above says: $(held_in "$out" ABC-13)"
+  [ "$(card_in "$out" ABC-13 '[.blockedBy[].id]')" = '["ABC-12"]' ] ||
+    fail "the slice below is no longer named among its blockers: $(card_in "$out" ABC-13)"
+  "$E" stack off >/dev/null || fail "could not turn stacking off"
+  rm -f "$TMP/linear/count"
+  sliced_card_answers
+  out=$("$E" task ls demo --json) || fail "task ls --json exited non-zero"
+  [ "$(held_in "$out" ABC-13)" = '{"held":true,"waitsOn":["ABC-12"]}' ] ||
+    fail "with stacking off, the slice above says: $(held_in "$out" ABC-13)"
+}
+
 # The plain list is as it was, for cards with parents and blockers too: it
 # says nothing of them, and asks Linear for the list alone.
 task_ls_plain_asks_for_the_list_alone() {
@@ -3361,8 +3395,9 @@ blocks_pass() {
 # cards that card was blocking, by the card's team and number, as a card is
 # looked up: each one's status, its description, which holds its sections,
 # the cards that block it and those that block the card it was sliced from,
-# and its sub-issues, and the same for the cards its own parent blocks. The
-# key goes to curl on stdin, and the question changes nothing.
+# each with the card it was sliced from, and its sub-issues, and the same for
+# the cards its own parent blocks. The key goes to curl on stdin, and the
+# question changes nothing.
 linear_blocks_asks_for_the_cards_a_card_blocks() {
   blocks_demo "$(blocks_answer ABC-1 Done)"
   blocks_pass
@@ -3374,7 +3409,7 @@ linear_blocks_asks_for_the_cards_a_card_blocks() {
   for want in 'issues(first: 1, filter: {team: {key: {eq: $team}}, number: {eq: $number}})' \
     'nodes { identifier state { name type }' 'relations(first: 10) {' 'nodes { type relatedIssue {' \
     'identifier description state { name type }' 'inverseRelations(first: 20) {' \
-    'nodes { type issue { identifier state { name type } } } pageInfo { hasNextPage } }' \
+    'nodes { type issue { identifier state { name type } parent { identifier } } } pageInfo { hasNextPage } }' \
     'children(first: 20) {' 'nodes { identifier createdAt description state { name type } } pageInfo { hasNextPage } }' \
     'parent { identifier state { name type }'; do
     case $asked in *"$want"*) ;; *) fail "the question does not hold '$want': $asked" ;; esac
@@ -3812,6 +3847,7 @@ CASES="$CARD_LOOKUP_CASES $WRITE_CASES $SLICE_CASES $BLOCK_CASES $NEW_CASES $WAI
   task_ls_json_gives_no_place_among_sub_issues_that_lack_the_card
   task_ls_json_lists_the_cards_that_block_each_card task_ls_json_says_which_cards_are_held
   task_ls_json_holds_the_card_task_start_holds task_ls_json_gives_a_sliced_card_whole
+  task_ls_json_frees_a_slice_that_would_start_stacked
   task_ls_plain_asks_for_the_list_alone task_ls_json_says_when_a_cards_blockers_may_not_be_all
   task_ls_json_fails_when_linear_has_more_sub_issues_and_no_cursor
   task_ls_json_prints_nothing_when_a_later_question_fails task_ls_json_asks_for_blockers_50_cards_at_a_time

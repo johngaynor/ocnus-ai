@@ -311,8 +311,8 @@ LIST_ASK='
 # subs for a page of sub-issues and blockers for an answer about blockers)
 # into the list: every open status, in Linear's order, with its cards. Teams
 # often share a status name; a status of one name and kind is one group,
-# whichever teams have it. $space, $teams, $types and $detail are given by
-# the caller.
+# whichever teams have it. $space, $teams, $types, $detail and $past are
+# given by the caller.
 #   - Under each status the card changed last comes first. Cards changed at
 #     the same moment keep the order Linear gave them in.
 #   - Should a card come on two pages, the first copy is kept.
@@ -333,8 +333,13 @@ LIST_ASK='
 #     them, and none for a card no card is related to.
 #   - held is whether `task start` would hold it, by the test card_branch
 #     applies (task.sh): it is in a not-started status, and a card that
-#     blocks it or its parent is not done. waitsOn is those cards, its own
-#     blockers and then its parent's, each once, and none when it is not held.
+#     blocks it or its parent is not done. With stacking on, its slice below
+#     holds it no more once its review step has handed on to pr: the one of
+#     its own blockers not done yet that is among its parent's sub-issues and
+#     in $past, the cards past their review step in the space (stack.sh),
+#     when there is one such alone. waitsOn is the cards that hold it, its
+#     own blockers and then its parent's, each once, and none when it is not
+#     held.
 #   - blockersCut is true when blockers may be missing from that: the card
 #     has more relations than were read, or its parent has, when the parent's
 #     can hold it, or Linear's answer left one of the two out.
@@ -378,7 +383,10 @@ LIST_SHAPE='
       | (if $parent == null then [] else $subs[$parent.key] // [] end) as $among
       | (if ((.inverseRelations.nodes? // []) | length) > 0 then read(.id) else none end) as $own
       | (if $parent != null and .state.type == "unstarted" then read($parent.key) else none end) as $above
-      | (reduce ($own.by[], $above.by[] | select(.status.type != "completed")) as $by ([];
+      | ([$own.by[] | select(.status.type != "completed")
+          | select(.id as $b | any($among[]; .id == $b) and any($past[]; . == $b))]
+         | if length == 1 then .[0].id else null end) as $below
+      | (reduce ($own.by[], $above.by[] | select(.status.type != "completed" and .id != $below)) as $by ([];
            if any(.[]; .id == $by.id) then . else . + [$by] end)) as $open
       | (.state.type == "unstarted" and ($open | length) > 0) as $held
       | {parent: (if $parent == null then null
@@ -462,7 +470,7 @@ linear_pages() {
 # its end, nothing is printed, as for the list itself.
 #   linear_open_cards <space> <true, for the detail, or false> <team key>...
 linear_open_cards() {
-  local space=$1 detail=$2 key teams pages ask count at=0 vars data list missing
+  local space=$1 detail=$2 key teams pages ask count at=0 vars data list missing past
   shift 2
   linear_tools
   key=$(linear_saved_key) || exit 1
@@ -488,9 +496,12 @@ linear_open_cards() {
       at=$((at + LIST_BLOCKED))
     done
   fi
+  # The cards of the space past their review step, which with stacking on
+  # no more hold the slices above them.
+  past=$(stack_past | jq -c --arg space "$space" '.[$space] // []' 2>/dev/null) || past='[]'
   list=$(printf '%s\n' "$pages" |
     jq -cs --arg space "$space" --argjson teams "$teams" --argjson types "$OPEN_TYPES" --argjson detail "$detail" \
-      "$LIST_SHAPE" 2>/dev/null) ||
+      --argjson past "${past:-[]}" "$LIST_SHAPE" 2>/dev/null) ||
     die "Linear's answer was not one ocnus can read."
   missing=$(printf '%s' "$list" | jq -r '.missing | join(", ")')
   [ -z "$missing" ] ||
@@ -503,9 +514,11 @@ linear_open_cards() {
 # blockers that were not read, which CARD_SHAPE says.
 CARD_RELATIONS=50
 # A card's relations of every kind that name it as the related card. Those of
-# the kind "blocks" name a card that blocks it, its blocker, as their issue.
+# the kind "blocks" name a card that blocks it, its blocker, as their issue,
+# with the card that blocker was sliced from, which says whether it is the
+# slice below a slice (stack.sh).
 CARD_BLOCKERS_READ='inverseRelations(first: '$CARD_RELATIONS') {
-        nodes { type issue { identifier state { name type } } } pageInfo { hasNextPage } }'
+        nodes { type issue { identifier state { name type } parent { identifier } } } pageInfo { hasNextPage } }'
 # Find a card by its team's key and its number, as Linear keeps them: ABC-122
 # is team ABC, number 122. Its title, its status, its labels, the card it was
 # sliced from, its parent, and the cards that block either of them, come with
@@ -525,9 +538,9 @@ TYPE_GROUP=Type
 # is null when the card has no label in the Type group ($group), parent, the
 # parent's ID, when it has no parent, and status, the name of its status,
 # when the answer has none. blockers are the cards that block it and those
-# that block its parent, each as {id, status, type, of}: its ID, the name and
-# kind of its status (completed for a card that is done), and the ID of the
-# card it blocks. blockersCut is true when the card or its parent has more
+# that block its parent, each as {id, status, type, of, parent}: its ID, the
+# name and kind of its status (completed for a card that is done), the ID of
+# the card it blocks, and the ID of the card it was sliced from, or null. blockersCut is true when the card or its parent has more
 # relations than were read, so that blockers may not be all of them. An
 # answer with no list of cards in it is not Linear saying it has none, so it
 # is an error.
@@ -535,7 +548,8 @@ CARD_SHAPE='
   def blockers: (.identifier? | strings) as $of
     | [.inverseRelations.nodes[]? | select(.type? == "blocks") | .issue
        | select(.identifier? | strings)
-       | {id: .identifier, status: ((.state.name? | strings) // ""), type: ((.state.type? | strings) // ""), of: $of}];
+       | {id: .identifier, status: ((.state.name? | strings) // ""), type: ((.state.type? | strings) // ""), of: $of,
+          parent: ((.parent.identifier? | strings) // null)}];
   def cut: .inverseRelations.pageInfo.hasNextPage? == true;
   if (.issues.nodes | type) != "array" then error("no list of cards")
   elif (.issues.nodes | length) == 0 then "none"
@@ -550,7 +564,8 @@ CARD_SHAPE='
 
 # Print one card as one line of JSON, or stop and say why:
 #   {"id":"ABC-122","title":"Export orders as CSV","type":"feat","parent":"ABC-100","status":"Todo",
-#    "blockers":[{"id":"ABC-121","status":"In Progress","type":"started","of":"ABC-122"}],"blockersCut":false}
+#    "blockers":[{"id":"ABC-121","status":"In Progress","type":"started","of":"ABC-122","parent":"ABC-100"}],
+#    "blockersCut":false}
 # type is null when the card has no label in the Type group, parent when it
 # has no parent, and status when Linear did not say it. blockers are the
 # cards that block it or its parent, done or not (CARD_SHAPE).
@@ -1589,10 +1604,10 @@ WAITING_PAGE=20
 # started. A card in Backlog is not approved, and is never asked for.
 WAITING_TYPES='["unstarted"]'
 
-# A card's relations of every kind that name it as the related card
-# (CARD_BLOCKERS_READ).
+# A card's relations of every kind that name it as the related card, each
+# with the card its blocker was sliced from (CARD_BLOCKERS_READ).
 CHAIN_BLOCKERS_READ='inverseRelations(first: '$CHAIN_BLOCKERS') {
-            nodes { type issue { identifier state { name type } } } pageInfo { hasNextPage } }'
+            nodes { type issue { identifier state { name type } parent { identifier } } } pageInfo { hasNextPage } }'
 # A card that waits, as both questions read it: its status, its description,
 # which holds its sections, the cards that block it and those that block the
 # card it was sliced from, and its sub-issues, each with its status, its
@@ -1639,7 +1654,7 @@ WAITING_QUERY='query($teams: [String!], $types: [String!], $first: Int, $after: 
 # each (SECTION_FORMS), which a line inside a fenced code block never is.
 # parent is the ID of the card it was sliced from, or null. blockers are the
 # cards that block it, and those that block its parent, each as CARD_SHAPE
-# has it: {id, status, type, of}, done or not. cut is true when it or its
+# has it: {id, status, type, of, parent}, done or not. cut is true when it or its
 # parent has more relations than were read. subs are its sub-issues, in the
 # order they were made, which is the order `linear slices` makes a card's
 # slices in, each as {id, status, type, spec, plan}, and subsCut is true when
@@ -1656,7 +1671,8 @@ CHAIN_DEFS=$PLAIN_DEF'
     | {spec: ($text | has_section("Specification"; "false")), plan: ($text | has_section("Plan"; "false"))};
   def blockers: .identifier as $of
     | [.inverseRelations.nodes[]? | select(.type? == "blocks") | .issue | select(.identifier? | is_id)
-       | {id: .identifier} + status + {of: $of}];
+       | {id: .identifier} + status
+         + {of: $of, parent: (if (.parent.identifier? | is_id) then .parent.identifier else null end)}];
   def cut: .inverseRelations.pageInfo.hasNextPage? == true;
   def above: if (.parent | type) == "object" and (.parent.identifier? | is_id) then .parent else null end;
   def waiting: above as $above
@@ -1704,7 +1720,7 @@ WAITING_SHAPE=$CHAIN_DEFS'
 # and say why:
 #   {"card":"ABC-122","cut":false,"cards":[{"id":"ABC-123","status":"Todo","type":"unstarted",
 #     "spec":true,"plan":true,"parent":"ABC-100",
-#     "blockers":[{"id":"ABC-122","status":"Done","type":"completed","of":"ABC-123"}],"cut":false,
+#     "blockers":[{"id":"ABC-122","status":"Done","type":"completed","of":"ABC-123","parent":"ABC-100"}],"cut":false,
 #     "subs":[],"subsCut":false}]}
 # It asks Linear once.
 #   linear_blocks <card ID, in upper case>

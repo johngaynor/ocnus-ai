@@ -230,7 +230,7 @@ settings; only `CLAUDE_CODE_EFFORT_LEVEL` beats the effort. A profile or value
 the file leaves out is Opus at `xhigh`. A file that is not valid settings
 stops `task new` and `task build` before an agent starts, saying what in it is
 wrong, and `ocnus status` says so too. The file is read with `jq`.
-In Herdr, the settings button, a cog at the right end of the tab bar, shows and changes the same values, and below them archiving, the tests setting, the breakdown approval, billing and the chain, which follow here, each with a click; see [herdr/guide/mods/agent-settings.md](herdr/guide/mods/agent-settings.md#the-settings-button).
+In Herdr, the settings button, a cog at the right end of the tab bar, shows and changes the same values, and below them archiving, the tests setting, the breakdown approval, billing, the chain and stacking, which follow here, each with a click; see [herdr/guide/mods/agent-settings.md](herdr/guide/mods/agent-settings.md#the-settings-button).
 
 The same file says whether a merged card is archived in Linear, as
 `"archive": true` or `false`. It is off until you turn it on: with no
@@ -387,6 +387,21 @@ the rest of the file as it is, and anything else is refused, with the file
 left as it was; a `"chain"` that is not `true` or `false` makes the file not
 valid settings. In Herdr, the settings button shows it as Start blocked
 cards, and switches it with a click.
+
+The file also says whether stacking is on, as `"stack": true` or `false`: whether a slice starts on the slice below it before that slice has merged.
+It is off until you turn it on: with no `"stack"` in the file, or no file, and `install` and `update` never write one.
+
+```sh
+ocnus stack        # say whether it is on (--json for programs)
+ocnus stack on     # start a slice once the slice below has passed its review step
+ocnus stack off    # have a slice wait for the slice below to merge again
+```
+
+With it off, a slice waits for the slice below it to merge, as a card waits for every card that blocks it.
+With it on, ocnus's watch starts a slice once the slice below has passed its review step, on that slice's branch, and moves its pull request into the default branch once the one below has merged; see [Tasks](#tasks).
+`--json` prints it as one line, such as `{"file":"…/settings.json","stack":false}`.
+`on` and `off` leave the rest of the file as it is, and anything else is refused, with the file left as it was; a `"stack"` that is not `true` or `false` makes the file not valid settings.
+In Herdr, the settings button shows it as Stack slices, and switches it with a click.
 
 On the subscription, the Usage section, above Memory and CPU in the `default`
 layout's sidebar, shows how much of your Claude subscription's five-hour and
@@ -1378,6 +1393,31 @@ a merge or at its half-hourly look. `task ready` still starts the ready cards
 when you run it. See [Setting up a machine](#setting-up-a-machine) for the
 setting.
 
+**Stacking slices.** With stacking on, a slice does not wait for the slice below it to merge.
+The slice below is the slice before it under the same parent, which blocks it, since `ocnus linear slices` has each slice blocked by the one before it.
+Once the slice below's review step hands off with `next: pr`, recording the hand-off wakes the watch, which asks Linear for the cards that slice blocks, and starts the slice above with `task start`, as the chain starts a card, whether the chain is on or off.
+The slice below no longer holds it then, but every other card that blocks it still has to be done first, and a card under another parent never stacks: it waits for the cards that block it to be done, with stacking on or off.
+`task start` cuts the slice's branch from the slice below's branch, as the slice below's task has it, in each repo that task has a worktree of, and from the default branch in any other, and records the stack:
+
+```sh
+ocnus task stack my-space ABC-102      # the slice below, and each repo's base and commit (--json for programs)
+ocnus task restack my-space ABC-102    # rebase each stacked branch onto the newest commit of its base
+```
+
+The slice's refresh step checks its Plan against the slice below's branch, and its pull request goes into that branch, not as a draft, so that it shows only the slice's own commits.
+`task restack` brings its branches up to date by a rebase, never a merge: the slice's own commits go on top of the newest commit of its base, the slice below's branch on GitHub, or the default branch once the slice below has merged.
+It pushes a branch GitHub has with `--force-with-lease`, against the commit this machine last saw there, so GitHub refuses the push when the branch has moved there since: the only push ocnus ever forces.
+A rebase that conflicts stops there, under way, for the slice's agent to settle, and once it has, `task restack` again pushes the branch and records where it sits.
+A change pushed to the slice below's branch reaches the slice above at its next `task restack`, which its pr step runs before it pushes, or once the slice below merges.
+
+Once the pull request below has merged and the watch has recorded its merge, the watch rebases each stacked branch above it onto the default branch, pushes it with lease, and moves its pull request into the default branch with `gh pr edit --base`, at that pass or the next.
+So a stack of any height merges from the bottom up, without your moving or updating a pull request.
+The watch never does so while the slice's agent is at work, or in a worktree with changes not committed: it waits for a later pass.
+A rebase that conflicts there, or a push GitHub refuses, leaves the worktree as it was, and wakes the agent once, to bring it up to date with `task restack`.
+A pull request merged into the slice below's branch is not the slice's merge: the watch records a slice as merged, moves it to Done and finishes its task only once its work is in the default branch.
+`ocnus stack off` turns stacking off: a slice already started on the slice below's branch stays there, and `task restack` still brings it up to date.
+See [Setting up a machine](#setting-up-a-machine) for the setting.
+
 To have something changed instead of merging, say what in the tab, or with
 `task answer` in your own words. The agent
 makes the change on the task's branch, with its test, runs the whole test
@@ -1473,13 +1513,8 @@ done in, deletes its branch and updates the clone; see
 
 A git worktree of the repo, such as the one `task start` makes for one of
 ocnus's own cards, holds a copy of the CLI that is a change being built.
-Its `./cli/ocnus` runs only the commands that read: `help`, `status`,
-`space ls`, `space team <name>`, `profile ls`, `linear archive` (alone or
-with `--json`), `tests` and `tests ls` (each alone or with `--json`),
-`approval` (alone or with `--json`), `billing` (alone or with `--json`),
-`chain` (alone or with `--json`), `usage` (alone or with `--json`),
-`task ls`, `task log`, `task asks`, `task events`, `host` and
-`host report`. Any other command stops before it does anything, says that
+Its `./cli/ocnus` runs only the commands that read: `help`, `status`, `space ls`, `space team <name>`, `profile ls`, `linear archive` (alone or with `--json`), `tests` and `tests ls` (each alone or with `--json`), `approval` (alone or with `--json`), `billing` (alone or with `--json`), `chain` (alone or with `--json`), `stack` (alone or with `--json`), `usage` (alone or with `--json`), `task ls`, `task log`, `task asks`, `task events`, `task stack` (alone or with `--json`), `host` and `host report`.
+Any other command stops before it does anything, says that
 it is a worktree's copy, and gives the command that runs it for real:
 `OCNUS_LIVE=1 ./cli/ocnus …`, for that one run. The installed `ocnus` is never stopped, whatever folder
 it is run from, so an agent in the worktree records its hand-offs with it.

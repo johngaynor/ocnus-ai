@@ -1550,6 +1550,103 @@ pr_says_when_the_plan_was_refreshed() {
   done
 }
 
+# --- a stacked slice --------------------------------------------------------
+
+# With stacking on, a slice starts on the slice below's branch before that
+# slice has merged, so the refresh step checks the Plan against that branch,
+# in place of what has merged: `task stack` names each repo's base and the
+# commit it sits on, and the refresh step reads all the slice below changed,
+# against the default branch, what else reached its branch since the Plan's
+# time, and the code at that commit.
+refresh_reads_the_slice_below_for_a_stacked_slice() {
+  local skill=$REPO/skills/sdlc-refresh/SKILL.md section want
+  section=$(awk '/^## / { if (on) exit } /^## 2\. / { on = 1 } on' "$skill")
+  [ -n "$section" ] || { fail "sdlc-refresh has no section 2"; return; }
+  for want in '**A stacked slice.**' 'ocnus task stack <space> <card ID>' 'whose base is not the default branch' \
+      'read that branch in place of what has merged' 'git diff origin/<branch>...<the commit>' \
+      "git log --first-parent --since=<the Plan's time> --format='%h %cI %s' --name-only <the commit>" \
+      'git show <the commit>:<path>' 'When `ocnus task stack` fails'; do
+    case $section in *"$want"*) ;; *) fail "sdlc-refresh's section 2 does not say, for a stacked slice: $want" ;; esac
+  done
+  case $(profile_field "$skill" description) in
+    *"for a slice stacked on the slice below, what that slice's branch holds"*) ;;
+    *) fail "sdlc-refresh's description does not say it reads the slice below's branch for a stacked slice" ;;
+  esac
+}
+
+# A stacked slice's pull request goes into the slice below's branch, as `task
+# stack` names it, and is never a draft. sdlc-pr runs `task stack`, then `task
+# restack`, before anything else; it finds the work against the commit `task
+# stack` names, opens each pull request with gh pr create --base <that base>,
+# and brings it up to date with `task restack`, never a merge, also when
+# woken for a conflict, or for a pull request ocnus's watch could not move
+# into the default branch, which it records first as the answer. The message
+# it takes up is the one stack.sh sends.
+pr_opens_a_stacked_slice_into_its_base() {
+  local skill=$REPO/skills/sdlc-pr/SKILL.md section first want
+  section=$(pr_section 9)
+  [ -n "$section" ] || { fail "sdlc-pr has no section 9 for a stacked slice"; return; }
+  case $section in '## 9. A stacked slice'*) ;; *) fail "sdlc-pr's section 9 is not A stacked slice" ;; esac
+  first=$(awk '/^## / { if (on) exit; on = 1 } on' "$skill")
+  case $first in
+    *'8. Run `ocnus task stack <space> <card ID>`.'*'run `ocnus task restack <space> <card ID>` now'*) ;;
+    *) fail "sdlc-pr does not run task stack, then task restack, before it pushes anything" ;;
+  esac
+  for want in 'gh pr create --base <the base task stack names> --head <branch> --title <title> --body-file <file>' \
+      'never as a draft' 'never with `--draft`' 'git log --oneline <the commit task stack names>..HEAD' \
+      "in place of section 8's merge" 'never a merge' 'GIT_EDITOR=true git rebase --continue' '`ocnus tests run`' \
+      'hand off as `done` with `review` next' '**Brought up to date:**'; do
+    case $section in *"$want"*) ;; *) fail "sdlc-pr's section 9 does not say: $want" ;; esac
+  done
+  ! grep -qE -- 'gh pr create[^`]*--draft' "$skill" || fail "sdlc-pr opens a pull request as a draft"
+  case $(pr_section 4) in
+    *"A stacked repo's goes into its base instead, never as a draft, as section 9 says."*'or into its base for a stacked repo'*) ;;
+    *) fail "sdlc-pr's section 4 does not open a stacked repo's pull request into its base and check it there" ;;
+  esac
+  case $(pr_before_the_first_push_part) in
+    *'A stacked repo is left out too'*) ;;
+    *) fail "sdlc-pr merges the default branch into a stacked repo before its first push" ;;
+  esac
+  case $(pr_up_to_date_section) in
+    *'bring its pull request up to date as section 9 says, by `ocnus task restack`, and never by a merge'*) ;;
+    *) fail "sdlc-pr's section 8 does not send a stacked repo to section 9" ;;
+  esac
+  case $(pr_wait_section) in
+    *"\`could not be moved into its default branch, seen by ocnus's watch, <its link>\`"*'- **A stacked pull request that could not be moved into its default branch.** Bring it up to date with `ocnus task restack`'*) ;;
+    *) fail "sdlc-pr's wait does not record and take up a pull request ocnus's watch could not move" ;;
+  esac
+  grep -qE '^\| A message from `ocnus-merges` says a stacked pull request could not be moved' "$skill" ||
+    fail "sdlc-pr's 'If something goes wrong' has no row for a pull request ocnus's watch could not move"
+  grep -qF 'msg="ocnus-merges: $url could not be moved into its default branch once the pull request below it merged: ' "$REPO/cli/lib/stack.sh" ||
+    fail "ocnus's watch does not send the message sdlc-pr takes up for a pull request it could not move"
+}
+
+# The one forced push is `task restack`'s, of a stacked slice's own branch,
+# with lease. sdlc-pr shows no forced git push, says never to force one
+# yourself, and each of its lines that names --force names `task restack`,
+# or says never. Every push it has the agent make is never forced: the
+# first, in section 4, and a change asked for, in section 6.
+pr_keeps_every_other_push_never_forced() {
+  local skill=$REPO/skills/sdlc-pr/SKILL.md line
+  ! grep -qE -- 'git push[^`]*(--force|-f( |`)|[+])' "$skill" || fail "sdlc-pr shows a forced push: $(grep -E -- 'git push[^`]*(--force|-f( |`)|[+])' "$skill")"
+  while IFS= read -r line; do
+    case $line in
+      *'task restack'* | *[Nn]ever*) ;;
+      *) fail "sdlc-pr names a forced push without task restack or never: $line" ;;
+    esac
+  done < <(grep -F -- '--force' "$skill")
+  grep -qF "Push the task's branch and nothing else, and never forced. The one forced push is \`ocnus task restack\`'s, of a stacked slice's own branch once it is rebased, with lease, as section 9 says: never force a push yourself." "$skill" ||
+    fail "sdlc-pr does not say the one forced push is task restack's, and never to force one yourself"
+  case $(pr_section 9) in
+    *'It is the only push ever forced. Never force a push yourself'*'push every other branch never forced'*) ;;
+    *) fail "sdlc-pr's section 9 does not keep every other push never forced" ;;
+  esac
+  pr_section 4 | grep -E "^1\. Push the task's branch" | grep -qF 'never forced' ||
+    fail "sdlc-pr's first push is not never forced"
+  pr_section 6 | grep -E '^4\. ' | grep -F 'git push' | grep -qF 'never forced' ||
+    fail "sdlc-pr's push of a change asked for is not never forced"
+}
+
 # --- agent profiles ---------------------------------------------------------
 
 # A profile is a Claude Code agent definition: frontmatter between two ---
@@ -1867,6 +1964,8 @@ CASES="skills_share_one_handoff_block handoff_block_names_every_status
   pr_brings_the_branch_up_to_date_before_the_first_push pr_sends_only_a_merge_with_conflicts_to_review
   refresh_reads_what_merged_since_the_plan refresh_goes_on_or_rewrites_the_plan
   refresh_asks_when_a_done_when_item_would_change pr_says_when_the_plan_was_refreshed
+  refresh_reads_the_slice_below_for_a_stacked_slice pr_opens_a_stacked_slice_into_its_base
+  pr_keeps_every_other_push_never_forced
   the_answer_is_recorded_first
   handoffs_are_recorded_with_the_command
   each_skill_hands_off_as_itself
