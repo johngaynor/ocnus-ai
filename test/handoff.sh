@@ -93,10 +93,10 @@ summary: Done.' "'step:'"
 }
 
 # A step it does not know, as its step or as what comes next, is refused
-# with the list of the steps there are.
+# with the list of the nine steps there are.
 handoff_refuses_what_it_does_not_know() {
   demo
-  local steps='The steps are: define plan breakdown start build review pr merged.'
+  local steps='The steps are: define plan breakdown start refresh build review pr merged.'
   refused 'step: define
 status: finished
 next: plan
@@ -2656,6 +2656,84 @@ log_gives_each_steps_figures() {
     "the write-up agent's turn after the start row is not on that row" '[.steps[6].tokens, .steps[7].tokens.total, .current.tokens.total]'
 }
 
+# The refresh step is a step of its own, the first of the build phase.
+# `task handoff` takes it as a step, done, asking and answered, and as what
+# comes next. `task log` shows its row between the start row, which names it
+# next, and the build step's, plain and with --json, with its own time and
+# what its agent used: the turns of the build session, recorded as the build
+# phase's. While it is under way the card is in it, with what it has used so
+# far, also for a card whose write-up was not recorded.
+log_shows_the_refresh_step_as_its_own() {
+  demo
+  local block b
+  for block in 'step: refresh
+status: done
+next: build
+summary: Nothing merged since the Plan was written touches it.' 'step: refresh
+status: needs-human
+question: Item 2 would have to change. Drop it?
+options: drop it | build it as the card is | stop here' 'step: refresh
+status: answered
+answer: drop it' 'step: plan
+status: done
+next: refresh
+summary: Planned.'; do
+    hand "$block" >/dev/null || fail "task handoff refused: $block"
+  done
+  [ "$(q "select group_concat(step || ' ' || status || ' ' || coalesce(next, '-'), '|') from handoffs")" = \
+    'refresh done build|refresh needs-human -|refresh answered -|plan done refresh' ] ||
+    fail "the refresh step's hand-offs were not recorded as they were given: $(q 'select * from handoffs')"
+  q 'delete from handoffs'
+  # A card from its write-up to its build step, put in at set times, with the
+  # write-up session s1 and the build session s2.
+  put 2026-01-01T10:00:00Z new done define
+  reading ABC-122 write-up subscription s1 0
+  first_read s1 2026-01-01T10:00:05Z
+  put 2026-01-01T10:05:00Z define done plan
+  put 2026-01-01T10:10:00Z plan done breakdown
+  put 2026-01-01T10:20:00Z breakdown done start
+  put 2026-01-01T10:21:00Z start done refresh
+  reading ABC-122 build subscription s2 0
+  first_read s2 2026-01-01T10:21:05Z
+  b=$(transcript s2)
+  turn_line "$b" msg_r1 2026-01-01T10:23:00Z 10 100 1000 0
+  reading ABC-122 build subscription s2 0.10
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero"
+  j_holds '.current.step == "refresh" and .current.tokens.total == 1110 and .current.cost.usd == 0.1' \
+    "the card is not in the refresh step while it is under way, with what it has used" .current
+  put 2026-01-01T10:24:00Z refresh done build
+  turn_line "$b" msg_b1 2026-01-01T10:30:00Z 20 200 2000 0
+  reading ABC-122 build subscription s2 0.30
+  put 2026-01-01T10:40:00Z build done review
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero"
+  j_holds '[.steps[] | .step + " " + .status + " " + (.next // "-")] == ["new done define", "define done plan",
+    "plan done breakdown", "breakdown done start", "start done refresh", "refresh done build", "build done review"]' \
+    "the refresh row is not between the start row and the build step's" '[.steps[] | .step + " " + .status + " " + (.next // "-")]'
+  j_holds '.steps[5] | .kind == "step" and .label == "refresh done" and .seconds == 180 and .took == "3m 00s"' \
+    "the refresh row is not a step of its own, with its own time" '.steps[5]'
+  j_holds '.steps[5].tokens.total == 1110 and .steps[5].cost.usd == 0.1 and .steps[6].tokens.total == 2220
+    and .steps[6].cost.usd == 0.2 and .spent.partial == false' \
+    "the refresh row's figures are not those of the build session's turns before it" '[.steps[5], .steps[6], .spent]'
+  out=$("$E" task log demo ABC-122) || fail "task log exited non-zero"
+  [ "$(printf '%s\n' "$out" | grep -Eo '^[0-9TZ:-]+  [a-z]+ +done, then [a-z]+' | awk '{ print $2 }' | tr '\n' ' ')" = \
+    'new define plan breakdown start refresh build ' ] ||
+    fail "the log's rows are not in order, with refresh between start and build: $out"
+  log_has '  start +done, then refresh$'
+  log_has '  refresh +done, then build +3m 00s$'
+  log_has '  build +done, then review +16m 00s$'
+  case $out in *'not recorded'* | *'not the whole card'*) fail "says something is not recorded, though every step is: $out" ;; esac
+  # A card whose write-up was not recorded, in its refresh step: what its
+  # build agent has used so far is the build phase's, and so recorded.
+  put_for ABC-123 2026-01-01T09:00:00Z start done refresh
+  reading ABC-123 build subscription s3 0
+  first_read s3 2026-01-01T09:00:05Z
+  turn_line "$(transcript s3)" msg_c1 2026-01-01T09:10:00Z 100 900 0 1000
+  reading ABC-123 build subscription s3 0.05
+  out=$("$E" task log demo ABC-123 --json) || fail "task log --json for ABC-123 exited non-zero"
+  j_holds '.current.step == "refresh" and .current.tokens.total == 2000 and .spent.partial == false' \
+    "what the build agent of a card in its refresh step has used is not recorded" '[.current, .spent]'
+}
+
 # The figures do not wait for a step to end: a turn with no hand-off after it
 # shows at once, in the step the card is in and in the card's total. They are
 # still given once the merge is recorded, when no step is under way and what
@@ -2865,6 +2943,7 @@ NO_COUNTS='define 0 [] 0
 plan 0 [] 0
 breakdown 0 [] 0
 start 0 [] 0 held
+refresh 0 [] 0
 build 0 [] 0
 review 0 [] 0
 pr 0 [] 0'
@@ -2872,7 +2951,7 @@ pr 0 [] 0'
 # the steps $2 and no other with a card on it: each as `<step> <count>
 # [<marks>]`, the marks with a comma between, with `; ` between two steps, in
 # the order of the steps, or nothing when no step has a card. The counts must
-# also name the seven steps in order, each with its count as its text, and
+# also name the eight steps in order, each with its count as its text, and
 # start with how many are held. $1 says what the case is.
 counts_are() {
   local what=$1 got
@@ -2881,13 +2960,13 @@ counts_are() {
     jq -r '[.counts[]? | select(.count > 0) | "\(.step) \(.count) [\(.marks | join(","))]"] | join("; ")')
   [ "$got" = "$2" ] || fail "$what: the counts are '$got', not '$2'"
   got=$(printf '%s' "$out" | jq -r '[.counts[]? | .step] | join(" ")')
-  [ "$got" = 'define plan breakdown start build review pr' ] || fail "$what: the counts name the steps '$got'"
+  [ "$got" = 'define plan breakdown start refresh build review pr' ] || fail "$what: the counts name the steps '$got'"
   printf '%s' "$out" | jq -e '[.counts[]? | .text == (if .step == "start" then "\(.count) held" else "\(.count)" end)] | all' >/dev/null ||
     fail "$what: a step's text is not its count: $(counts)"
 }
 
 # The list's JSON counts the cards at each step, for the Step counts section:
-# counts names the seven steps in order, each with how many cards are on it,
+# counts names the eight steps in order, each with how many cards are on it,
 # a mark for each card and its text. With no store, with only another space's
 # cards and with only merged ones, every step has 0 and no marks. A card
 # stands on the step that comes next after one that is done, or on the step
@@ -2900,7 +2979,7 @@ log_counts_the_cards_at_each_step() {
   demo
   out=$("$E" task log demo --json) || fail "task log --json exited non-zero with no store"
   [ "$(counts)" = "$NO_COUNTS" ] || fail "with no store, the counts are: $(counts)"
-  j_is '.counts | length' 7; j_is '.cards | length' 0
+  j_is '.counts | length' 8; j_is '.cards | length' 0
   "$E" space new other >/dev/null
   printf '%s\n' "$DONE_BLOCK" | "$E" task handoff other ABC-1 >/dev/null
   out=$("$E" task log demo --json) || fail "task log --json exited non-zero"
@@ -2919,7 +2998,10 @@ log_counts_the_cards_at_each_step() {
   put 2026-01-01T10:06:00Z breakdown needs-human;   counts_are 'a question at breakdown' 'breakdown 1 [needs-human]'
   put 2026-01-01T10:07:00Z breakdown answered '' approve
   put 2026-01-01T10:08:00Z breakdown done start;    counts_are 'approved' 'start 1 []'
-  put 2026-01-01T10:09:00Z start done build;        counts_are 'the work started' 'build 1 [working]'
+  put 2026-01-01T10:08:30Z start done refresh;      counts_are 'the work started' 'refresh 1 [working]'
+  put 2026-01-01T10:08:40Z refresh needs-human;     counts_are 'a question at refresh' 'refresh 1 [needs-human]'
+  put 2026-01-01T10:08:50Z refresh answered '' yes
+  put 2026-01-01T10:09:00Z refresh done build;      counts_are 'refresh done' 'build 1 [working]'
   put 2026-01-01T10:10:00Z build done review;       counts_are 'build done' 'review 1 [working]'
   put 2026-01-01T10:11:00Z review done build;       counts_are 'sent back to build' 'build 1 [working]'
   put 2026-01-01T10:12:00Z build needs-human;       counts_are 'a question at build' 'build 1 [needs-human]'
@@ -3105,7 +3187,8 @@ log_counts_mark_a_card_ready_to_merge() {
 # breakdown done with start next, or setup, its old name, is counted there,
 # with the text "1 held", whatever its write-up tab is doing: closed, open
 # with its agent's turn over, or blocked on a prompt. Once `task start`
-# records its start, the card is on build.
+# records its start, the card is on refresh, the first step of the build
+# phase.
 log_counts_the_cards_held_at_start() {
   demo; make_store
   q 'delete from handoffs'
@@ -3125,8 +3208,8 @@ log_counts_the_cards_held_at_start() {
   j_is '.counts[] | select(.step == "start") | .text' '2 held'
   herdr_tabs abc-122-fix-it:t2
   hc_term t2 working
-  put 2026-01-01T11:00:00Z start done build
-  counts_are 'once task start has recorded its start' 'start 1 []; build 1 [working]'
+  put 2026-01-01T11:00:00Z start done refresh
+  counts_are 'once task start has recorded its start' 'start 1 []; refresh 1 [working]'
   j_is '.counts[] | select(.step == "start") | .text' '1 held'
 }
 
@@ -3206,12 +3289,12 @@ log_shows_the_watchs_question_about_a_held_card() {
   # The card starts.
   herdr_tabs abc-122-fix-it:t2
   hc_term t2 working
-  put 2026-01-01T12:00:00Z start done build
+  put 2026-01-01T12:00:00Z start done refresh
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json for the card exited non-zero once started"
   j_is '.steps[3].kind' start; j_is '.steps[3].label' started; j_is '.steps[3].seconds' null
   j_is .state started
-  counts_are 'the card started' 'build 1 [working]'
-  shows_are 'the card started' ABC-122 'build true Working working 3'
+  counts_are 'the card started' 'refresh 1 [working]'
+  shows_are 'the card started' ABC-122 'refresh true Working working 3'
 }
 
 # --- what the card list shows of each card ----------------------------------
@@ -3291,7 +3374,10 @@ log_gives_the_step_each_card_stands_on() {
   put 2026-01-01T10:06:00Z breakdown needs-human;  stands_on 'a question at breakdown' breakdown
   put 2026-01-01T10:07:00Z breakdown answered '' approve
   put 2026-01-01T10:08:00Z breakdown done start;   stands_on 'approved' start
-  put 2026-01-01T10:09:00Z start done build;       stands_on 'the work started' build
+  put 2026-01-01T10:08:30Z start done refresh;     stands_on 'the work started' refresh
+  put 2026-01-01T10:08:40Z refresh needs-human;    stands_on 'a question at refresh' refresh
+  put 2026-01-01T10:08:50Z refresh answered '' yes
+  put 2026-01-01T10:09:00Z refresh done build;     stands_on 'refresh done' build
   put 2026-01-01T10:10:00Z build done review;      stands_on 'build done' review
   put 2026-01-01T10:11:00Z review done build;      stands_on 'sent back to build' build
   put 2026-01-01T10:12:00Z build done review
@@ -3660,6 +3746,7 @@ card_list_mod_asks_ocnus() {
 CASES="handoff_records_a_done_step handoff_prints_the_block_in_the_usual_order
   handoff_records_a_question handoff_records_a_failure handoff_refuses_a_missing_line
   handoff_refuses_what_it_does_not_know handoff_refuses_a_line_that_does_not_belong
+  log_shows_the_refresh_step_as_its_own
   handoff_refuses_a_value_on_two_lines handoff_refuses_a_repeated_or_empty_line
   handoff_refuses_an_empty_block handoff_refuses_unknown_space_and_bad_card
   handoff_keeps_awkward_text handoff_takes_a_lowercase_card handoff_honors_ocnus_home

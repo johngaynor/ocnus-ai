@@ -17,7 +17,7 @@ layouts (whole-window arrangements of mods).
 | `mods/card-list/` | The card list, at the top of the `vibe` layout's middle column, and in a column of its own beside the terminals on `showcase`: the cards of the space that is showing, in two views. Agents lists the cards running now, the ones that need you first; Linear lists every open card under its parent card, with Start for a card not approved yet. A click on a running card opens its agent on the right. See [The card list](#the-card-list). |
 | `mods/steps/` | The steps of the card whose tab is selected: what each did, how long it took, and how long it waited on you. With no card's tab selected, the space's cards and where each stands. |
 | `mods/brainstorm/` | The header of the Brainstorm place on `vibe`, which has Herdr's agent block under it show the space's Brainstorm chat: a Claude chat of the space's own, outside the card flow, which `ocnus brainstorm` finds or starts. On a layout with no block for the chat, the header alone, with a line saying the chat shows on `vibe`. See [The Brainstorm chat](#the-brainstorm-chat). |
-| `mods/step-counts/` | The Step counts section, right above Usage and about as small: the seven steps, each with a dot for every card of the space that is showing that stands on it, coloured by how the card's agent is doing, and how many there are. See [The Step counts section](#the-step-counts-section). |
+| `mods/step-counts/` | The Step counts section, right above Usage and about as small: the eight steps, each with a dot for every card of the space that is showing that stands on it, coloured by how the card's agent is doing, and how many there are. See [The Step counts section](#the-step-counts-section). |
 | `mods/needs-you/` | Needs you, the right column of `vibe`: the questions that wait on you in the space that is showing, most urgent first, each answered with a click, with nothing typed in the agent's tab. See [Needs you](#needs-you). |
 | `mods/agent-settings/` | The settings button, a cog at the right end of the tab bar, and the popup it opens: the model and effort of each phase profile and dev profile, then the breakdown approval, archiving, the tests setting and billing, each of which a click changes. See [The settings button](#the-settings-button). |
 | `mods/names/` | Draws nothing but a note saying what it does, and that only where a layout asks for it, as `showcase` does. It gives the spaces and tabs the app takes in from herdr-core, for agents started while the app was closed, the names ocnus gave them. See [Writing the card up](#writing-the-card-up). |
@@ -651,12 +651,12 @@ agent with a click, without looking for a tab or opening Linear.
   changes.
 - **A row shows** the card's ID, its title and, under it, which sub-issue of
   which parent card it is, as `2/4 of LAB-30` and that card's title, or
-  `no parent card`. Then a bar of seven boxes, one for each step, define,
-  plan, breakdown, start, build, review and pr: the box of the step the card
-  stands on, as `task log` has it, is in the colour of its status, the boxes
-  before it are done, and the bar's tooltip names the step. Then its status,
-  and how long it has been so, as `ocnus task log <space>` gives it, over
-  the tokens the card's agents have used so far over all its steps, as
+  `no parent card`. Then a bar of eight boxes, one for each step, define,
+  plan, breakdown, start, refresh, build, review and pr: the box of the step
+  the card stands on, as `task log` has it, is in the colour of its status,
+  the boxes before it are done, and the bar's tooltip names the step. Then its
+  status, and how long it has been so, as `ocnus task log <space>` gives it,
+  over the tokens the card's agents have used so far over all its steps, as
   `640k tok` or `1.2M tok` (see [Hand-offs](#hand-offs)). A card with no
   figures shows the time alone, never 0.
 - **A status is the first of these that holds**, in its colour:
@@ -747,9 +747,15 @@ be moved, the hand-off is still recorded, the note names each card that was
 not moved and why, and the agent tells you. Each card that was not moved is
 added to the hand-off's flags too, after any the agent gave, so `task log`
 shows it under the breakdown row, as `flags:`; an approval that moves every
-card adds nothing. The build phase hands off too. The
-build step, which the `sdlc-build` skill runs in a started task, hands off as
-`build`, `done` only when the tests pass, with `review` next. So does the
+card adds nothing. The build phase hands off too. Its first step is the
+refresh step, which the `sdlc-refresh` skill runs in a started task: it hands
+off as `refresh`, `done` with `build` next, once the Plan is checked against
+what has merged since it was written. When it rewrote the Plan, its flags
+start with `Rewrote the Plan:` and say what changed, and each pull request
+repeats them. When a Done when item would have to change, it asks you instead,
+as `needs-human`, and changes nothing on the card until you answer. The build
+step after it, which the `sdlc-build` skill runs, hands off as `build`, `done`
+only when the tests pass, with `review` next. So does the
 review step after it, which the `sdlc-review` skill runs: it hands off as
 `review`, `done` with `pr` next when every Done when item is met, or with
 `build` next, naming each item that is not. Once it has sent the work back, it
@@ -850,10 +856,12 @@ ocnus task answer <space> <card> <question> <answer>
   commands.
 - **`task new` records the start,** so the time each step took can be read
   from the hand-offs alone.
-- **`task start` records a start too,** as `start` in the log, with `build`
-  next, so the build phase's first step is timed from it and not from your
-  approval. It is the step breakdown named, so the log reads
-  `breakdown  done, then start` and then `start  done, then build`. A
+- **`task start` records a start too,** as `start` in the log, with
+  `refresh`, the build phase's first step, next, so that step is timed from
+  it and not from your approval. It is the step breakdown named, so the log
+  reads `breakdown  done, then start` and then `start  done, then refresh`.
+  A start recorded before the refresh step was added names `build` instead,
+  and reads as it always did. A
   hand-off recorded before the step was called `start` keeps the name it was
   recorded with, `setup`. Like the start of the write-up phase it shows as
   started, with no time, but it begins no new run: the Steps panel shows the
@@ -1146,13 +1154,13 @@ ocnus task answer <space> <card> <question> <answer>
     space.
   - **Which rows are recorded.** A row's figures are recorded when a session
     of its phase had its first reading in the row's run and no later than
-    the row: the build phase's for `build`, `review` and `pr` rows, the
-    write-up phase's for `define`, `plan` and `breakdown` rows. A `new` or
-    `start` row goes by the row after it. So a step whose agent ran before
-    this version shows as not recorded, never as 0. The write-up agent's
-    turns after `task start` has recorded its row count on that row, and the
-    build phase's agent's turns after its merge is recorded count on the
-    merge's row.
+    the row: the build phase's for `refresh`, `build`, `review` and `pr`
+    rows, the write-up phase's for `define`, `plan` and `breakdown` rows. A
+    `new` or `start` row goes by the row after it. So a step whose agent ran
+    before this version shows as not recorded, never as 0. The write-up
+    agent's turns after `task start` has recorded its row count on that row,
+    and the build phase's agent's turns after its merge is recorded count on
+    the merge's row.
   - **The figures stay.** They are sums, by session, by the hand-off each
     turn came after, by day and by account, so they are still given once
     the card has merged, its task is finished and Claude Code no longer
@@ -1225,7 +1233,7 @@ ocnus task answer <space> <card> <question> <answer>
   pull requests its label names, an empty list for any state but `closed`
   and `conflict`. The card's own `state`, `for` and `seconds` keep
   their meaning. With no card, `--json` gives `counts` too, beside `cards`:
-  the seven steps in order, each with its `step`, its `count`, how many
+  the eight steps in order, each with its `step`, its `count`, how many
   cards stand on it, its `marks`, one for each of those cards (`stuck`,
   `needs-human`, `ready` or `working`, most urgent first, and none at
   `start`), and its `text`, the count as the Step counts section shows it,
@@ -1324,7 +1332,7 @@ ocnus task answer <space> <card> <question> <answer>
   in a row, from the hand-off before the first to the last, the step under
   way running to now; `new` and `start` have none. An entry of a write-up
   session, a line of its transcript, goes in define, plan or breakdown, and
-  one of a build session in build, review or pr, of the run the session
+  one of a build session in refresh, build, review or pr, of the run the session
   started in: the first of those steps that ends at or after the entry's
   second, else the last. So the command that records a hand-off is in the
   step it ends, and the write-up agent's `task start` is under breakdown. A
@@ -1359,9 +1367,9 @@ ocnus task answer <space> <card> <question> <answer>
   null; a commit has `hash` and `subject`. A card with no hand-offs has
   `"steps": []` and exits 0, as `task log --json` does. A space that does
   not exist, a card that is not a card ID, a `--step` that is not define,
-  plan, breakdown, build, review or pr, and an option it does not know are
-  refused on stderr, with exit 1 and nothing on stdout. A worktree's copy of
-  ocnus runs it, since it only reads.
+  plan, breakdown, refresh, build, review or pr, and an option it does not
+  know are refused on stderr, with exit 1 and nothing on stdout. A worktree's
+  copy of ocnus runs it, since it only reads.
 - **They are kept in `~/.config/ocnus/ocnus.db`,** a SQLite file
   beside your spaces, on this machine only, each one with its space. It
   needs `sqlite3`, which macOS ships; `OCNUS_SQLITE` picks another
@@ -1497,10 +1505,10 @@ how many cards are at each step in the space that is showing, and how each
 card's agent is doing, so you can see where the work stands, and what needs
 you, without opening a tab.
 
-- **Seven rows, one for each step**, in two columns: `define`, `plan`,
-  `breakdown` and `start`, then `build`, `review` and `pr`. A row has a dot
-  for each card that stands on its step, and how many there are: `0`, with
-  no dots, when there are none.
+- **Eight rows, one for each step**, in two columns: `define`, `plan`,
+  `breakdown` and `start`, then `refresh`, `build`, `review` and `pr`. A row
+  has a dot for each card that stands on its step, and how many there are:
+  `0`, with no dots, when there are none.
 - **A card stands where `ocnus task log <space>` has it**: on the step
   that comes next after one that is done, or on the step that is asking
   while it waits on you; and so on the step that was answered, or that
@@ -2887,7 +2895,7 @@ ocnus tests run <command>     # run a test command, and record the test run
   | `at` | The `at` of its reading |
   | `card` | The card the agent works on, as `LAB-150`; empty when its terminal's label is not a card ID |
   | `phase` | `write-up` or `build`; empty with no card |
-  | `step` | `define`, `plan` or `breakdown` in the write-up phase, `build`, `review` or `pr` in the build phase; empty when the card is in none of its phase's steps |
+  | `step` | `define`, `plan` or `breakdown` in the write-up phase, `refresh`, `build`, `review` or `pr` in the build phase; empty when the card is in none of its phase's steps |
   | `open` | 1 when its agent was open, 0 when its tab held its shell alone |
   | `working` | 1 when its agent was working, 0 when it was waiting or not open; empty in a share from before they were told apart |
   | `cpu` | The share of all cores' time its processes used, as `cpu_agents` counts it |
@@ -3214,7 +3222,7 @@ Each of a step's `points`:
 - **The step the card is in now** runs to now and is `open`, with its
   readings so far. It is the step whose question waits on you or was just
   answered, or the step the latest hand-off names as next, when an agent
-  runs it: `task new` names define, and `task start` the build step. A card
+  runs it: `task new` names define, and `task start` the refresh step. A card
   that is approved and not yet started, one whose step failed, and one
   whose pull requests have merged are in no step, so none of their steps is
   open.

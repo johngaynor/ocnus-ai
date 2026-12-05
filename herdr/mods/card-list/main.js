@@ -66,7 +66,7 @@ const colors = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2,
 // give a card being started, a held card, an approved card in grey, a
 // running parent, a parent with no agent that is not in the list, and cards
 // with no parent.
-const SAMPLE_STEPS = ["define", "plan", "breakdown", "start", "build", "review", "pr"];
+const SAMPLE_STEPS = ["define", "plan", "breakdown", "start", "refresh", "build", "review", "pr"];
 const SAMPLE_LOG = {
   steps: SAMPLE_STEPS,
   cards: [
@@ -541,10 +541,11 @@ export default class CardList extends View {
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(VIEWS[view]));
   }
 
-  // The seven boxes of a card's steps: those before the step it stands on as
-  // done, that step's in the colour of the card's mark, or in grey with
-  // none, and the rest empty, with the step's name in the tooltip. A card
-  // that stands on no step has empty boxes and no tooltip.
+  // The boxes of a card's steps, one for each step the log names, eight in
+  // all: those before the step it stands on as done, that step's in the
+  // colour of the card's mark, or in grey with none, and the rest empty, with
+  // the step's name in the tooltip. A card that stands on no step has empty
+  // boxes and no tooltip.
   bar(key, r, t) {
     const now = colors(t)[r.box] ?? t.muted;
     return h_flex().id(`${key}-steps`).flex_none().gap(3).items_center()

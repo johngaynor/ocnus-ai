@@ -2,9 +2,10 @@
 # No agent runs here: these only read the text. Sourced by test/run.sh.
 
 # The skills for the steps of a card's lifecycle, each named sdlc-<step>: the
-# three that write it up, then the one that builds it, the one that reviews
-# the build and the one that opens its pull request and waits for the merge.
-CARD_SKILL_NAMES='sdlc-define sdlc-plan sdlc-breakdown sdlc-build sdlc-review sdlc-pr'
+# three that write it up, then the one that checks its Plan against what has
+# merged since, the one that builds it, the one that reviews the build and the
+# one that opens its pull request and waits for the merge.
+CARD_SKILL_NAMES='sdlc-define sdlc-plan sdlc-breakdown sdlc-refresh sdlc-build sdlc-review sdlc-pr'
 
 # Print a skill's "The handoff block" section: its heading and everything up
 # to the next second-level heading.
@@ -345,12 +346,12 @@ breakdown_records_blockers_across_parents() {
   case $row in *'record the blockers'*) ;; *) fail "sdlc-breakdown does not record the blockers with the Linear tools when ocnus cannot: $row" ;; esac
 }
 
-# The build's agent starts from prompts/task-build.md, which drives build,
-# review and the pull request as task-new.md drives the write-up, and ends the
-# run when the pull request has merged.
+# The build's agent starts from prompts/task-build.md, which drives the
+# refresh step, build, review and the pull request as task-new.md drives the
+# write-up, and ends the run when the pull request has merged.
 task_build_prompt_drives_build_and_review() {
   local prompt=$REPO/prompts/task-build.md want
-  for want in 'Start with the sdlc-build skill' '`review` is the sdlc-review skill' \
+  for want in 'Start with the sdlc-refresh skill' '`review` is the sdlc-review skill' \
       '`build` is the sdlc-build skill' '`pr` is the sdlc-pr skill' 'next: merged' \
       '`done`' '`needs-human`' '`failed`' \
       '{card}' '{space}' 'ocnus task handoff {space} {card}' 'record my answer'; do
@@ -1462,6 +1463,92 @@ pr_goes_on_when_the_card_cannot_be_moved() {
     fail "sdlc-pr's hand-off that waits does not say a card that was not moved goes in its summary"
 }
 
+# --- the refresh step -------------------------------------------------------
+
+# Each hand-off sdlc-refresh shows for its own step, one to a line: the lines
+# of the block after the command, each followed by "|".
+refresh_blocks() {
+  awk '/^ocnus task handoff <space> <card ID> <<.EOF.$/ { on = 1; b = ""; next }
+    on && /^EOF$/ { if (b ~ /^step: refresh\|/) print b; on = 0; next }
+    on { b = b $0 "|" }' "$REPO/skills/sdlc-refresh/SKILL.md"
+}
+
+# A card's Plan is written long before the card starts, so the refresh step
+# checks it against what has merged since, looking hardest at the cards that
+# blocked it: their merged pull requests, which the merge row in each one's
+# log names, or else the merges on the default branch that name it. The Plan
+# was written at the card's plan hand-off, its parent's for a slice, or else
+# at the card's approval. Everything else merged into each default branch
+# since then is read too, not the blockers' pull requests alone, since cards
+# built side by side merge there as well.
+refresh_reads_what_merged_since_the_plan() {
+  local skill=$REPO/skills/sdlc-refresh/SKILL.md want
+  [ -f "$skill" ] || { fail "there is no skills/sdlc-refresh/SKILL.md"; return; }
+  for want in '`Blocked by:`' 'ocnus task log <space> <blocker ID>' '`Merged on GitHub: <each pull request>.`' \
+      "git log --first-parent -i -E --grep='<blocker ID>([^0-9]|\$)'" 'gh pr diff <pull request>' \
+      'last `plan` hand-off that is `done`' 'ocnus task log <space> <parent ID>' \
+      'the `breakdown` hand-off that is `done` with `next: start`' \
+      '**Everything else merged since.**' "git log --first-parent --since=<the Plan's time>"; do
+    grep -qF -- "$want" "$skill" || fail "sdlc-refresh does not say: $want"
+  done
+}
+
+# When nothing that has merged touches the Plan, the refresh step hands off
+# done with build next, as it does straight away when nothing has merged at
+# all. When only the Plan is touched, it rewrites the Plan on the card with
+# --replace first, and its done hand-off says so in flags, for sdlc-pr.
+# Either way the build step goes on, and the task-build prompt starts with
+# the refresh step.
+refresh_goes_on_or_rewrites_the_plan() {
+  local skill=$REPO/skills/sdlc-refresh/SKILL.md prompt=$REPO/prompts/task-build.md done
+  [ -f "$skill" ] || { fail "there is no skills/sdlc-refresh/SKILL.md"; return; }
+  done=$(refresh_blocks | grep -E '^step: refresh\|status: done\|') || true
+  printf '%s\n' "$done" | grep -vF 'Rewrote the Plan:' | grep -qF '|next: build|' ||
+    fail "sdlc-refresh shows no done hand-off with next: build for when nothing touches the Plan: $done"
+  printf '%s\n' "$done" | grep -F '|next: build|' | grep -qF '|flags: Rewrote the Plan: ' ||
+    fail "sdlc-refresh shows no done hand-off with next: build that says it rewrote the Plan: $done"
+  ! printf '%s\n' "$done" | grep -qvF '|next: build|' ||
+    fail "a done hand-off of sdlc-refresh hands on to another step than build: $done"
+  grep -qF "ocnus linear section <card ID> Plan --replace <<'EOF'" "$skill" ||
+    fail "sdlc-refresh does not show the command that rewrites the Plan"
+  grep -qF 'hand off as `done` straight away' "$skill" ||
+    fail "sdlc-refresh does not go on straight away when nothing has merged since the Plan was written"
+  grep -qF 'Start with the sdlc-refresh skill' "$prompt" || fail "the task-build prompt does not start with sdlc-refresh"
+  ! grep -qF 'Start with the sdlc-build skill' "$prompt" || fail "the task-build prompt still starts with sdlc-build"
+  grep -qF '`build` is the sdlc-build skill, which comes after the sdlc-refresh skill' "$prompt" ||
+    fail "the task-build prompt does not say that the build step comes after the refresh step"
+}
+
+# When what has merged means a Done when item would have to change, the
+# refresh step asks the human, and changes nothing on the card until they
+# answer: the Specification is theirs.
+refresh_asks_when_a_done_when_item_would_change() {
+  local skill=$REPO/skills/sdlc-refresh/SKILL.md asks want
+  [ -f "$skill" ] || { fail "there is no skills/sdlc-refresh/SKILL.md"; return; }
+  asks=$(refresh_blocks | grep -E '^step: refresh\|status: needs-human\|') || true
+  case $asks in
+    *'|question: '*'would have to change'*'|options: '*) ;;
+    *) fail "sdlc-refresh shows no needs-human hand-off that asks about a Done when item that would have to change: $asks" ;;
+  esac
+  for want in 'a Done when item would have to change' 'change nothing on the card until they answer' \
+      'The Specification is the human'"'"'s'; do
+    grep -qF -- "$want" "$skill" || fail "sdlc-refresh does not say: $want"
+  done
+}
+
+# When the refresh step rewrote the Plan, each pull request says so, and what
+# changed in it, from the flags of the refresh step's done hand-off, so that
+# the human does not review the code against a Plan they never saw.
+pr_says_when_the_plan_was_refreshed() {
+  local section want
+  section=$(awk '/^## / { if (on) exit } /^## [0-9]+\. Push the branch/ { on = 1 } on' "$REPO/skills/sdlc-pr/SKILL.md")
+  [ -n "$section" ] || { fail "sdlc-pr has no section that pushes the branch and opens the pull request"; return; }
+  for want in 'ocnus task log <space> <card ID>' '`refresh` hand-off' '`Rewrote the Plan:`' \
+      '**Plan refreshed:**' 'a Plan they never saw'; do
+    case $section in *"$want"*) ;; *) fail "sdlc-pr's description of the pull request does not say: $want" ;; esac
+  done
+}
+
 # --- agent profiles ---------------------------------------------------------
 
 # A profile is a Claude Code agent definition: frontmatter between two ---
@@ -1643,7 +1730,7 @@ brief_never_stops_a_run() {
 
 # Every needs-human stop opens with a brief, above the block, with the
 # question as what is happening now. It is said once, in the handoff block
-# section all six step skills share, which points to the brief skill for its
+# section all seven step skills share, which points to the brief skill for its
 # shape, and the brief skill says the same from its side.
 a_needs_human_stop_opens_with_a_brief() {
   local brief=$REPO/skills/brief/SKILL.md want
@@ -1777,6 +1864,8 @@ CASES="skills_share_one_handoff_block handoff_block_names_every_status
   pr_leaves_the_merge_to_ocnus_watch pr_says_what_finish_would_lose
   pr_brings_a_conflicting_branch_up_to_date pr_asks_only_when_a_conflict_cannot_be_settled
   pr_brings_the_branch_up_to_date_before_the_first_push pr_sends_only_a_merge_with_conflicts_to_review
+  refresh_reads_what_merged_since_the_plan refresh_goes_on_or_rewrites_the_plan
+  refresh_asks_when_a_done_when_item_would_change pr_says_when_the_plan_was_refreshed
   the_answer_is_recorded_first
   handoffs_are_recorded_with_the_command
   each_skill_hands_off_as_itself
