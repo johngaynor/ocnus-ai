@@ -23,7 +23,7 @@ On the `default` layout, the Step counts section sits in the sidebar right above
 
   A card whose step failed is red too.
 
-  The first of these that holds gives the colour: an agent blocked on a prompt is amber, whatever else holds; any other state `task log` gives the agent (see [Hand-offs](../../README.md#hand-offs)), or a step that failed, is red; a card waiting on you is green when it is ready to merge and amber otherwise; and anything else is blue.
+  The first of these that holds gives the colour: an agent blocked on a prompt is amber, whatever else holds; any other state `task log` gives the agent (see [Hand-offs](../hand-offs/stuck-agents.md)), or a step that failed, is red; a card waiting on you is green when it is ready to merge and amber otherwise; and anything else is blue.
   A row's dots come most urgent first: red, amber, green, then blue.
 - **Green takes the place of amber at `pr`.**
   A card whose pull requests wait on you to merge them is amber until they are ready, and green once they are.
@@ -34,7 +34,7 @@ On the `default` layout, the Step counts section sits in the sidebar right above
   It stays amber, too, when GitHub will not say what a pull request's checks came to, as when `gh`'s token may not read them.
 - **`start` has no dots**, since no agent runs that step.
   Its row says how many cards are held there, as `2 held`: approved, with their work not yet started.
-  `task start` has recorded no start for them, as while a card that blocks one is not done yet (see [Starting the work](../../README.md#starting-the-work)).
+  `task start` has recorded no start for them, as while a card that blocks one is not done yet (see [Starting the work](../starting-the-work/holding-a-blocked-card.md)).
   Once it records the start, the card is on `build`.
 - **A row with more dots than fit** shows the ones that fit and `+N` for the rest.
   Its count still says how many there are in all.

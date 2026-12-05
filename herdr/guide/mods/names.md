@@ -2,4 +2,4 @@
 
 Draws nothing but a note saying what it does, and that only where a layout asks for it, as `showcase` does.
 It gives the spaces and tabs the app takes in from herdr-core, for agents started while the app was closed, the names ocnus gave them.
-See [Writing the card up](../../README.md#writing-the-card-up).
+See [Writing the card up](../writing-the-card-up/the-tab-and-its-terminal.md).

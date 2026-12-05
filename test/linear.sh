@@ -1065,21 +1065,19 @@ task_ls_json_asks_for_blockers_50_cards_at_a_time() {
     fail "a card is without the blocker that was read for it"
 }
 
-# herdr/README.md says what --json gives for each card: its bullet under
-# Seeing a space's cards names every key a card has in the document pinned
-# above, the keys of its parent and of a blocker too. The case's copy of the
-# repo has no READMEs, so it is read where the tests are.
+# Seeing a space's cards, in its file herdr/guide/seeing-a-spaces-cards.md,
+# says what --json gives for each card: its bullet names every key a card
+# has in the document pinned above, the keys of its parent and of a blocker
+# too. The case's copy of the repo has no docs, so it is read where the
+# tests are.
 task_ls_readme_names_every_key_of_a_card() {
   local bullet key
-  bullet=$(awk -v section="### Seeing a space's cards" '
-    /^#+ / { here = ($0 == section) }
-    here && /^- \*\*/ { on = ($0 ~ /^- \*\*`--json` prints the list/) }
-    here && on' "$ROOT/herdr/README.md")
-  [ -n "$bullet" ] || { fail "herdr/README.md has no --json bullet under Seeing a space's cards"; return; }
+  bullet=$(awk '/^- \*\*/ { on = ($0 ~ /^- \*\*`--json` prints the list/) } on' "$ROOT/herdr/guide/seeing-a-spaces-cards.md")
+  [ -n "$bullet" ] || { fail "herdr/guide/seeing-a-spaces-cards.md has no --json bullet"; return; }
   for key in $(printf '%s' "$SLICED_WANT" | jq -r '[.statuses[].cards[] | paths | .[] | strings] | unique | .[]'); do
     case $bullet in
       *"\`$key\`"*) ;;
-      *) fail "the --json bullet in herdr/README.md does not name the key \`$key\` that a card has" ;;
+      *) fail "the --json bullet in herdr/guide/seeing-a-spaces-cards.md does not name the key \`$key\` that a card has" ;;
     esac
   done
   # The keys this checks for are the ones a card has: all fourteen of them.

@@ -832,9 +832,9 @@ EOF
 
 # `ocnus help` lists the command, README.md's Tasks section says what each
 # kind's line holds, what the list never holds and when a step is not
-# recorded, the bullet for the command in herdr/README.md's Hand-offs section
-# names every key of the JSON, read from the JSON itself, and the glossary
-# says what an event is. The case's copy of the repo has no READMEs, so they
+# recorded, the bullet for the command in Hand-offs, in its file
+# herdr/guide/hand-offs/task-events.md, names every key of the JSON, read
+# from the JSON itself, and the glossary says what an event is. The case's copy of the repo has no READMEs, so they
 # are read where the tests are.
 task_events_is_in_the_docs() {
   local help tasks bullet glossary key kind
@@ -853,13 +853,11 @@ task_events_is_in_the_docs() {
   ev_demo
   one_of_each
   events_ok ABC-122 --json
-  bullet=$(awk '/^#+ / { here = ($0 == "### Hand-offs") }
-    here && /^- \*\*/ { on = ($0 ~ /^- \*\*`task events`/) }
-    here && on' "$ROOT/herdr/README.md")
-  [ -n "$bullet" ] || { fail "herdr/README.md's Hand-offs section has no bullet for task events"; return; }
+  bullet=$(awk '/^- \*\*/ { on = ($0 ~ /^- \*\*`task events`/) } on' "$ROOT/herdr/guide/hand-offs/task-events.md")
+  [ -n "$bullet" ] || { fail "herdr/guide/hand-offs/task-events.md has no bullet for task events"; return; }
   case $bullet in *'ocnus task events <space> <card> [--step <step>] [--json]'*) ;; *) fail "the bullet does not give the command" ;; esac
   for key in $(ej '[paths | .[-1] | strings] | unique | .[]' | tr -d '"'); do
-    case $bullet in *"\`$key\`"*) ;; *) fail "the task events bullet in herdr/README.md does not name the key \`$key\`" ;; esac
+    case $bullet in *"\`$key\`"*) ;; *) fail "the task events bullet in herdr/guide/hand-offs/task-events.md does not name the key \`$key\`" ;; esac
   done
   for key in files count passed failed running hash subject; do
     case $(ej "[paths | .[-1] | strings] | index(\"$key\") != null") in true) ;; *) fail "the JSON has no key $key: $out" ;; esac
