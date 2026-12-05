@@ -4222,23 +4222,25 @@ $trace"
 }' ] || fail "nextCard() does not take the entry after the open card's, round to the first: $body"
 }
 
-# The opened agent's part of herdr/README.md says how to open an agent, what
-# its header, brief, Conversation and Trace show, what Esc does, and what
-# shows for a step the card has not reached or its log has nothing for. It
-# names every key of the Trace, as the card's JSON gives them, read from the
-# JSON itself, and Hand-offs names the keys the card's JSON gives beside it.
+# The opened agent's part of the needs-you mod's docs file,
+# herdr/guide/mods/needs-you.md, says how to open an agent, what its header,
+# brief, Conversation and Trace show, what Esc does, and what shows for a
+# step the card has not reached or its log has nothing for. It names every
+# key of the Trace, as the card's JSON gives them, read from the JSON
+# itself, and Hand-offs, in herdr/README.md, names the keys the card's JSON
+# gives beside it.
 herdr_readme_says_what_the_opened_agent_shows() {
-  local part handoffs want keys
-  part=$(awk '/^### The opened agent$/{ on = 1; next } on && /^##/{ exit } on' "$ROOT/herdr/README.md")
+  local doc=herdr/guide/mods/needs-you.md part handoffs want keys
+  part=$(awk '/^## The opened agent$/{ on = 1; next } on && /^##/{ exit } on' "$ROOT/$doc")
   handoffs=$(awk '/^### Hand-offs$/{ on = 1; next } on && /^##/{ exit } on' "$ROOT/herdr/README.md")
   for want in stand word mark terminal pulls trace Merged; do
     case $handoffs in *"\`$want\`"*) ;; *) fail "Hand-offs in herdr/README.md does not name \`$want\`" ;; esac
   done
-  [ -n "$part" ] || { fail "herdr/README.md has no part called The opened agent"; return; }
+  [ -n "$part" ] || { fail "$doc has no part called The opened agent"; return; }
   for want in 'Brief me & open →' 'ocnus.open' 'header' 'Brief' 'Refresh' 'Conversation' 'Trace' 'Esc' \
     '← Needs you' 'Next needing you →' 'not reached' 'not logged' 'No PR yet' 'Making a brief…' \
     'No agent is running for this card.' "Session ended: the card merged and ocnus's watch finished its task."; do
-    case $part in *"$want"*) ;; *) fail "The opened agent in herdr/README.md does not say: $want" ;; esac
+    case $part in *"$want"*) ;; *) fail "The opened agent in $doc does not say: $want" ;; esac
   done
   demo; make_store
   q 'delete from handoffs'
@@ -4249,7 +4251,7 @@ herdr_readme_says_what_the_opened_agent_shows() {
     + [.trace.steps[].passes[].stretches[] | keys[]] | unique | .[]')
   [ -n "$keys" ] || { fail "could not read the keys of the Trace: $out"; return; }
   for want in $keys; do
-    case $part in *"\`$want\`"*) ;; *) fail "The opened agent in herdr/README.md does not name the key \`$want\`" ;; esac
+    case $part in *"\`$want\`"*) ;; *) fail "The opened agent in $doc does not name the key \`$want\`" ;; esac
   done
 }
 

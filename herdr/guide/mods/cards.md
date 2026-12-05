@@ -1,0 +1,32 @@
+# The `cards` mod
+
+The open Linear cards of the space that is showing, under their statuses.
+Start writes a card up with `task new`; Open shows the tab of a card already started.
+
+## The Cards panel
+
+On the `default` layout, the Cards panel under the Ocnus spaces panel shows the open cards of the space that is showing, each with a button that writes the card up.
+Each card is under its status in Linear, which shows where its work is: your approval moves a card and its sub-issues to Todo, `task start` moves it to In Progress, opening its pull requests moves it to In Review, and recording its merge moves it to Done, which takes it off the list (see [Starting the work](../../README.md#starting-the-work)).
+A sliced card follows its slices: to In Progress when the first starts, and to Done once the last has merged.
+
+- **It shows what `task ls` lists**: the same statuses in the same order, each with its count, and the cards under them.
+  A click on a status closes its group, and another opens it again.
+  Which groups are closed is kept between starts of Herdr.
+- **Start runs `ocnus task new <space> <card>`**, so the card's tab opens in the space with the agent running.
+  One card starts at a time.
+  The button reads Starting… until the command is done, and if the command fails, a notification shows what it said.
+- **A card whose tab is open reads Open**, and a click shows that tab rather than starting the card a second time.
+  A tab is the card's when it is named after the card's ID, as `task new` names it.
+- **A card whose agent is stuck or has stopped has a mark**, a `!` before its button, with what `task log` says about the agent in its tooltip, such as agent waiting on a permission prompt (see [Hand-offs](../../README.md#hand-offs)).
+  So does a card whose pull requests wait on you while one is closed or in conflict with no agent running to wake, or while nothing is watching them, with what `task log` says, such as `acme/api#7 in conflict, no agent running`.
+  So does a card ocnus's watch asked you about, because a canceled card holds it (see [The chain](../../README.md#the-chain)), with the question in its tooltip, until the card starts or you answer it.
+  The panel reads `ocnus task log <space> --json` after each read of the cards, every 6 seconds, and as soon as Herdr's tabs in the space change, so a change shows within 5 seconds while the window is visible.
+  When `task log` cannot say, no card is marked.
+- **When the cards cannot be listed, the panel shows why**, in the words of `task ls`: no Linear key saved, a space with no team, Linear out of reach.
+  A Herdr space that is not one of ocnus's spaces says so.
+- **It reads the cards again** when another space is shown, about once a minute while the window is visible, and when the refresh button above the list is clicked.
+- **It works nothing out itself.**
+  The space comes from `ocnus space ls --json`, the cards from `ocnus task ls <space> --json` and each card's agent from `ocnus task log <space> --json`, so the panel and the commands always agree.
+  It needs what `task ls` needs: the Linear key and the space's teams.
+- **On the sidebar's narrow rail**, each card shows as its number, and a click does what its button would.
+  The number of a card whose agent is stuck or has stopped is in the mark's colour, and its tooltip says what `task log` says.
