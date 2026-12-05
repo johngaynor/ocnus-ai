@@ -10,18 +10,20 @@ layouts (whole-window arrangements of mods).
 | `mods/cpu/` | Live CPU usage with a scrolling history. macOS only (reads `/usr/bin/top`). |
 | `mods/memory/` | Live memory use with a scrolling history, like the CPU mod's: memory used out of the Mac's total, in GB, as Activity Monitor's Memory Used counts it. Each reading is a bar as high as the share of the Mac's memory in use, coloured by macOS's memory pressure: green for normal, yellow for warning, red for critical. Under the figure, `claude` is the resident memory of every process whose command is `claude`: ocnus's agents, while their harness is `claude`, and any Claude Code session you opened yourself, but not what they run, such as a test run, which counts in memory used alone. So it is not the recorder's `mem_agents_mb`, which counts every process under a terminal labelled with one of your spaces (see [Recording the host](#recording-the-host)). `swap` is the swap in use. It reads macOS itself, so it shows the same whether recording is on or off. macOS only (reads `sysctl`, `vm_stat` and `ps`). |
 | `mods/usage/` | The Usage section, above Memory and CPU, and as small: how much of your Claude subscription's five-hour and weekly usage limits is used, as a percentage and a bar each, and when each resets, as the agents ocnus starts last read them. See [The Usage section](#the-usage-section). |
+| `mods/test-runs/` | The Test runs section, right under CPU: the runs of ocnus's own tests going on this machine, a row each with its card or folder, how it is going, how long ago it started and the processors it holds, and whether `ocnus tests` has them share the processors or queue. It is one line with no run going, a row taller for each run going, and never takes room another section of the sidebar needs. See [The Test runs section](#the-test-runs-section). |
 | `mods/layout-switch/` | A dropdown that shows the current layout and switches to another. |
 | `mods/ocnus-spaces/` | The Ocnus spaces panel: every space in your config, open or not. Click one to show it; `+` makes a new one. It is not `spaces`, which is Herdr's own list of the spaces it has open. |
 | `mods/cards/` | The open Linear cards of the space that is showing, under their statuses. Start writes a card up with `task new`; Open shows the tab of a card already started. |
 | `mods/card-list/` | The card list, at the top of the `vibe` layout's middle column, and in a column of its own beside the terminals on `showcase`: the cards of the space that is showing, in two views. Agents lists the cards running now, the ones that need you first; Linear lists every open card under its parent card, with Start for a card not approved yet. A click on a running card opens its agent on the right. See [The card list](#the-card-list). |
 | `mods/steps/` | The steps of the card whose tab is selected: what each did, how long it took, and how long it waited on you. With no card's tab selected, the space's cards and where each stands. |
+| `mods/brainstorm/` | The header of the Brainstorm place on `vibe`, which has Herdr's agent block under it show the space's Brainstorm chat: a Claude chat of the space's own, outside the card flow, which `ocnus brainstorm` finds or starts. On a layout with no block for the chat, the header alone, with a line saying the chat shows on `vibe`. See [The Brainstorm chat](#the-brainstorm-chat). |
 | `mods/step-counts/` | The Step counts section, right above Usage and about as small: the seven steps, each with a dot for every card of the space that is showing that stands on it, coloured by how the card's agent is doing, and how many there are. See [The Step counts section](#the-step-counts-section). |
 | `mods/needs-you/` | Needs you, the right column of `vibe`: the questions that wait on you in the space that is showing, most urgent first, each answered with a click, with nothing typed in the agent's tab. It turns into the opened agent while one is open: the card's header, a brief of its agent, its live conversation and its Trace, in `opened.js` and `trace.js`. See [Needs you](#needs-you) and [The opened agent](#the-opened-agent). |
 | `mods/agent-settings/` | The settings button, a cog at the right end of the tab bar, and the popup it opens: the model and effort of each phase profile and dev profile, then the breakdown approval, archiving, the tests setting and billing, each of which a click changes. See [The settings button](#the-settings-button). |
 | `mods/names/` | Draws nothing but a note saying what it does, and that only where a layout asks for it, as `showcase` does. It gives the spaces and tabs the app takes in from herdr-core, for agents started while the app was closed, the names ocnus gave them. See [Writing the card up](#writing-the-card-up). |
-| `layouts/default.json` | Herdr's own layout with ocnus's panels: the Ocnus spaces panel, the `ocnus-spaces` mod, in place of Herdr's own list of spaces; the layout dropdown, the Cards and Steps panels, the Step counts section, the Usage section, the Memory mod and the CPU mod in the sidebar, with the Step counts right above Usage, Usage above Memory and CPU, and Memory right above CPU; and the settings button beside the tabs. Herdr's Agents section, its `agents` mod, is not on it. The tab bar is a row of Herdr's `tabs`, `agent-settings` and `names`, in a block 1px wide, since a mod runs only while a layout places it. |
-| `layouts/showcase.json` | For seeing each mod working before you choose what to put in a layout of your own: it places every mod ocnus ships, each in a block of its own that shows as soon as the layout opens, and each is the mod itself, on this machine's own data, as on `default`. It is `default` with four changes: the card list, which `default` does not have, is a column of its own left of the terminals, 540px wide; Needs you, which `default` does not have either, is a column of its own right of them, 368px wide; the Usage section, the Memory mod and the CPU mod leave the sidebar for a row along the bottom, under the terminals; and `names` sits at the end of that row, where it draws a note saying that it draws nothing, and what it does. `npm test` fails, naming the mod, when a mod in `mods/` is not on it, so a card that adds a mod adds it here too. |
-| `layouts/vibe.json` | Three columns side by side, each the window's full height, for steering every agent without reading code. The left one is the sidebar, 268px wide as `default`'s is: Herdr's brand, the layout dropdown, the Ocnus spaces panel and, at its bottom, the Step counts section, the Usage section, the Memory mod and the CPU mod, stacked in that order with nothing between them. The middle one is the card list, the `card-list` mod, which fills its place there (see [The card list](#the-card-list)), above the place for Brainstorm (LAB-240), and the right one is Needs you, the `needs-you` mod (see [Needs you](#needs-you)), which turns into the opened agent while one is open (see [The opened agent](#the-opened-agent)). The place for Brainstorm is still empty: it is a column with nothing in it, which its card swaps for the mod's block, so the layout names no mod that is not installed. It shows no files, diffs or split terminals: it has no Files panel, no Changes panel, no tab bar and no block for a tab's terminals, shown or hidden, so code is only in the pull requests. It has no settings button and no footer either: the settings button is on `default`, and Herdr's Settings still opens by its key. The `names` mod is beside the brand, in a block 1px wide. `layouts/vibe.svg`, beside it, is its picture in Herdr's Settings: `ocnus install` and `ocnus update` link it, and `ocnus status` lists it, as they do a layout. |
+| `layouts/default.json` | Herdr's own layout with ocnus's panels: the Ocnus spaces panel, the `ocnus-spaces` mod, in place of Herdr's own list of spaces; the layout dropdown, the Cards and Steps panels, the Step counts section, the Usage section, the Memory mod, the CPU mod and the Test runs section in the sidebar, with the Step counts right above Usage, Usage above Memory and CPU, Memory right above CPU, and the Test runs section right under CPU; and the settings button beside the tabs. Herdr's Agents section, its `agents` mod, is not on it. The tab bar is a row of Herdr's `tabs`, `agent-settings` and `names`, in a block 1px wide, since a mod runs only while a layout places it. |
+| `layouts/showcase.json` | For seeing each mod working before you choose what to put in a layout of your own: it places every mod ocnus ships, each in a block of its own that shows as soon as the layout opens, and each is the mod itself, on this machine's own data, as on `default`. It is `default` with five changes: the card list, which `default` does not have, is a column of its own left of the terminals, 540px wide; Needs you, which `default` does not have either, is a column of its own right of them, 368px wide; the Usage section, the Memory mod and the CPU mod leave the sidebar for a row along the bottom, under the terminals, which leaves the Test runs section right under the Step counts; `names` sits at the end of that row, where it draws a note saying that it draws nothing, and what it does; and the `brainstorm` mod's header is at the foot of the sidebar, above Herdr's footer. The showcase has no block for the Brainstorm chat, so the header's line says the chat shows on `vibe`, and no chat is started there. `npm test` fails, naming the mod, when a mod in `mods/` is not on it, so a card that adds a mod adds it here too. |
+| `layouts/vibe.json` | Three columns side by side, each the window's full height, for steering every agent without reading code. The left one is the sidebar, 268px wide as `default`'s is: Herdr's brand, the layout dropdown, the Ocnus spaces panel and, at its bottom, the Step counts section, the Usage section, the Memory mod and the CPU mod, stacked in that order with nothing between them. The middle one is the card list, the `card-list` mod, which fills its place there (see [The card list](#the-card-list)), above Brainstorm, and the right one is Needs you, the `needs-you` mod (see [Needs you](#needs-you)), which turns into the opened agent while one is open (see [The opened agent](#the-opened-agent)). Brainstorm is the `brainstorm` mod's header, 44px, over `brainstorm-chat`, Herdr's agent block, `{ "agent": "focused" }`, which is hidden until the mod has it show the space's chat (see [The Brainstorm chat](#the-brainstorm-chat)). It shows no files, diffs or split terminals: it has no Files panel, no Changes panel, no tab bar and no block for a tab's terminals, shown or hidden, so code is only in the pull requests. It has no settings button and no footer either: the settings button is on `default`, and Herdr's Settings still opens by its key. The `names` mod is beside the brand, in a block 1px wide. `layouts/vibe.svg`, beside it, is its picture in Herdr's Settings: `ocnus install` and `ocnus update` link it, and `ocnus status` lists it, as they do a layout. |
 | `spaces/template/` | The starting `SPACE.md` for every new space. |
 
 The skills are in [../skills/](../skills/), outside this folder. They are
@@ -183,7 +185,7 @@ opened, and links them with the app open or closed once it has.
   | It says | When | Its exit code |
   |---|---|---|
   | `writes`, that the key can change cards | Linear said there is no such card. | not changed |
-  | `problem`, that the key can read cards but not change them | Linear refused the change for want of Write permission. `task ls`, the Cards panel and `linear read` work, but `linear type`, `linear section`, `linear slices`, `linear block` and `linear move` fail, and the card skills fall back to the agent's own Linear tools. Make a key with Write permission in Linear and save it with `ocnus linear key`. | non-zero |
+  | `problem`, that the key can read cards but not change them | Linear refused the change for want of Write permission. `task ls`, the Cards panel and `linear read` work, but `linear type`, `linear section`, `linear slices`, `linear block`, `linear move` and `linear new` fail, and the card skills fall back to the agent's own Linear tools. Make a key with Write permission in Linear and save it with `ocnus linear key`. | non-zero |
   | `note`, that this was not checked, and why | Linear went out of reach, something between this machine and Linear answered for it, or Linear's answer said neither. It does not say the key cannot change cards. | not changed |
 
   The key itself is never shown.
@@ -594,7 +596,10 @@ has merged.
   does a card whose pull requests wait on you while one is closed or in
   conflict with no agent running to wake, or while nothing is watching
   them, with what `task log` says, such as
-  `acme/api#7 in conflict, no agent running`. The
+  `acme/api#7 in conflict, no agent running`. So does a card ocnus's
+  watch asked you about, because a canceled card holds it (see
+  [The chain](#the-chain)), with the question in its tooltip, until the card
+  starts or you answer it. The
   panel reads `ocnus task log <space> --json` after each read of the
   cards, every 6 seconds, and as soon as Herdr's tabs in the space change,
   so a change shows within 5 seconds while the window is visible. When
@@ -661,7 +666,7 @@ agent with a click, without looking for a tab or opening Linear.
   | Stuck | Red | `task log` says its agent is stuck or has stopped: it hit an error, stopped without handing off or is not running, or a pull request of the card's is closed, in conflict or unwatched. A card whose step failed is Stuck too |
   | Permission | Amber | Its agent waits on a permission prompt in its tab |
   | Approve? | Amber | `sdlc-breakdown` asks you to approve the card |
-  | Asking | Amber | It waits on you for anything else: a question its step asked, or its agent asking in its tab or waiting for a sign-in |
+  | Asking | Amber | It waits on you for anything else: a question its step asked, its agent asking in its tab or waiting for a sign-in, or the question ocnus's watch asks about a card a canceled card holds (see [The chain](#the-chain)) |
   | Merge? | Green or amber | Its pull requests wait on you to merge them: green once the card is ready to merge, as its dot in the Step counts section is, and amber until then |
   | Working | Blue | It is running, and none of those holds: its step is under way |
 
@@ -748,10 +753,19 @@ review step after it, which the `sdlc-review` skill runs: it hands off as
 `review`, `done` with `pr` next when every Done when item is met, or with
 `build` next, naming each item that is not. Once it has sent the work back, it
 asks you instead, as `needs-human`, whether to build again. So does the pr
-step after that, which the `sdlc-pr` skill runs: it hands off as `pr`. Once
-every pull request for the card is open, it moves the card in Linear to its
-team's last started status (In Review) with
-`ocnus linear move <card> review`; in a team with one started status the
+step after that, which the `sdlc-pr` skill runs: it hands off as `pr`. Before
+it first pushes the task's branch, it merges the default branch in, never by
+a rebase, when that has moved on since the task started, settles any conflict
+and runs the tests on the merge, so that each pull request opens with no
+conflict. After a merge with conflicts it pushes nothing yet, and hands off
+`done` with `review` next: the review step checks the merge and hands back to
+`pr`, and the pull request's description names the files that conflicted and
+what the fix changed. It asks you, as `needs-human` naming the repo, the
+branch and the files in conflict, only when the tests cannot be made to pass
+or a resolution would change what a Done when item says, and pushes nothing
+in any repo until you answer. Once every pull request for the card is open,
+it moves the card in Linear to its team's last started status (In Review)
+with `ocnus linear move <card> review`; in a team with one started status the
 card stays in it. When the card cannot be moved, it still goes on, and says
 so, and why, in its hand-offs. With the pull requests open it waits as
 `needs-human`, with their links, while you merge them, and runs no watch of
@@ -1165,9 +1179,11 @@ ocnus task answer <space> <card> <question> <answer>
   | The pull requests wait on you, ocnus's watch saw one closed without merging, and no agent is running to wake: the tab is closed, or its shell is back in the foreground | `acme/api#7 closed without merging, no agent running`, naming each one closed |
   | The same, with one in conflict with its default branch | `acme/api#7 in conflict, no agent running`, naming each one in conflict |
   | The pull requests wait on you, and nothing can watch them: ocnus's watch is not running, or it cannot ask GitHub | `nothing watching its pull requests:` and why: `herdr-core not running`, `Herdr's hc not installed`, `ocnus's watch not running`, or what `gh` said, such as that it needs signing in |
+  | ocnus's watch asked you what to do about a card a canceled card holds, so that it cannot start (see [The chain](#the-chain)): the latest hand-off is `start` `needs-human`, which only the watch records | `waiting on the human:` and the question, whatever the tab shows, and with Herdr's tabs read or not |
 
-  A step is under way when the latest hand-off is an answer, or `done` with
-  a step an agent runs next. A card waiting on you, failed, approved and not
+  A step is under way when the latest hand-off is an answer, but for an
+  answer to the watch's question, which no agent takes, or `done` with a
+  step an agent runs next. A card waiting on you, failed, approved and not
   yet started, or merged has none, so it shows as before unless its agent is
   blocked or hit an error. The exception is a card whose pull requests wait
   on you, its latest hand-off the `pr` step's question: then it shows what
@@ -1201,9 +1217,10 @@ ocnus task answer <space> <card> <question> <answer>
   latest hand-off, and for the pull requests always from the latest
   hand-off. A card's own log ends with `now:` and the same.
   `--json` gives each card an `agent`: null, or its `state` (`blocked`,
-  `error`, `stopped`, `not running`, `closed`, `conflict` or `unwatched`),
-  its `kind` (`permission`, `question`, `auth` or null), its `tab` (null
-  when closed), its `label`, `for`, `seconds` and `pulls`: the URLs of the
+  `error`, `stopped`, `not running`, `closed`, `conflict`, `unwatched` or
+  `asked`, the watch's question), its `kind` (`permission`, `question`,
+  `auth` or null), its `tab` (null when closed, and for `asked`, which has
+  no agent), its `label`, `for`, `seconds` and `pulls`: the URLs of the
   pull requests its label names, an empty list for any state but `closed`
   and `conflict`. The card's own `state`, `for` and `seconds` keep
   their meaning. With no card, `--json` gives `counts` too, beside `cards`:
@@ -1220,7 +1237,7 @@ ocnus task answer <space> <card> <question> <answer>
   |---|---|
   | `stand` | The step the card stands on, as the counts place it, so the card's row and its dot are on the same step: the step that comes next after one that is done, or the step that asked, was answered or failed. `null` once its pull requests have merged |
   | `running` | `true` while a tab ocnus opened for the card is open for the phase going on: the tab its agent is looked for in, until the card has merged. At `start`, the card is approved, and it is running only while its write-up agent is working, blocked or has hit an error. `false` with no tab to look in |
-  | `word` | Its status in the card list, the first of these that holds: `Stuck` (any agent state but `blocked`, or a step that failed), `Permission` (`blocked` on a permission prompt), `Approve?` (breakdown's question for the approval), `Asking` (`blocked` otherwise, or any other question but the wait for the merge), `Merge?` (the pr step's wait for the merge) and `Working` (the card is running). `null` when none holds. The approval and the merge are told as `task asks` tells them |
+  | `word` | Its status in the card list, the first of these that holds: `Stuck` (any agent state but `blocked` and `asked`, or a step that failed), `Permission` (`blocked` on a permission prompt), `Approve?` (breakdown's question for the approval), `Asking` (`blocked` otherwise, or any other question but the wait for the merge, the watch's among them), `Merge?` (the pr step's wait for the merge) and `Working` (the card is running). `null` when none holds. The approval and the merge are told as `task asks` tells them |
   | `mark` | The word's colour, as the marks of `counts` name them: `stuck` for Stuck, `ready` for a Merge? that is ready to merge, `working` for Working, and `needs-human` for the rest; `null` with no word |
   | `need` | The word's place in the order of need: 0 for Stuck, 1 for Permission, Approve? and Asking, 2 for Merge? and 3 for Working; `null` with no word |
 
@@ -1244,7 +1261,8 @@ ocnus task answer <space> <card> <question> <answer>
   missing, every card shows as before. With `hc` missing, or with neither
   herdr-core able to list its terminals nor the app open and able to list
   its tabs, every card shows as before but one whose pull requests wait on
-  you, for which no agent is running then.
+  you, for which no agent is running then, and one the watch asked you
+  about, which shows its question as ever.
 - **It records each agent's Claude Code session.** `task new` and
   `task build` choose the ID of the session they start `claude` in, give it
   as `--session-id=<ID>`, the last flag before the first message, and record
@@ -1444,6 +1462,14 @@ in the agent's tab. An agent with no question waiting is not in it.
   it shows `✓ Sent:` and the choice until ocnus no longer lists the
   question. Each question has its own state, so one being sent holds no
   other. The questions are read again as soon as an answer has ended.
+- **The question ocnus's watch asks about a card a canceled card holds**
+  (see [The chain](#the-chain)) shows as Asking, at `start`, with the
+  watch's two options as rows. It has no agent: a click on one has
+  `task answer` record it as your answer, which ends the card's wait, and
+  shows `✓ Sent:` once that is recorded. What it says, such as removing the
+  relation in Linear and starting the card, is yours to do. Its Something
+  else has no agent to open: give your own words with
+  `ocnus task answer <space> <card> <question> <answer>` instead.
 - **When ocnus refuses the answer or cannot deliver it,** the question shows
   what `task answer` said, with its buttons or rows back under it, and
   nothing reads as sent, so a question that still waits can be answered
@@ -1589,8 +1615,11 @@ Each of `steps`:
 A pass is one time the card was in a step: its hand-offs of that step in a
 row, as `host report --card` counts a step. The step under way has a pass
 from the hand-off before it, before it hands off itself. `start` has a pass
-with no time, since its row has none, and `new` is no step, so it has none.
-Each of `passes`:
+with no time, since its row has none, but for the wait on you when ocnus's
+watch asks about a card it could not start (see [The chain](#the-chain)):
+the question waits in `start`'s pass, and your answer ends the wait with
+nothing under way after it. `new` is no step, so it has none. Each of
+`passes`:
 
 | Key | What it is |
 |---|---|
@@ -2096,7 +2125,7 @@ ocnus task ready <space>
   and each card left, with why, goes on the merge's flags, in Linear's order:
 
   ```
-  flags: ABC-123 was started; ABC-131 was started, the first open slice of ABC-130; ABC-124 was not started: ABC-121, in In Review, still blocks it; ABC-125 was not started: it has no Plan
+  flags: ABC-123 was started; ABC-131 was started, the first open slice of ABC-130; ABC-124 was not started: ABC-121, in In Review, still blocks it (a comment on it in Linear says so); ABC-125 was not started: it has no Plan
   ```
 
   A card that is started, done or canceled already does not wait, so it is
@@ -2111,6 +2140,41 @@ ocnus task ready <space>
   has more than 10 relations of its own, the flags say that some cards were
   not looked at, and when Linear cannot be asked, that none were looked for.
   None of this stops the merge from being recorded.
+- **At a merge, it tells you about a card another card still holds**, on
+  the card in Linear, with one comment each. A card that a card not done
+  yet blocks, itself or the card it was sliced from, gets a comment naming
+  each such card, which says the watch starts it once they are done:
+
+  ```
+  ABC-1 has merged, but ocnus's watch did not start ABC-124: ABC-121, in In Review, still blocks it. ocnus's watch starts ABC-124 once every card that blocks it is done.
+  ```
+
+  A card that a canceled card blocks can never start by itself, since a
+  canceled card is never done, so the comment asks you what to do. It names
+  the canceled card and how to go on: remove the relation in Linear, then
+  start the card, through its first open slice when it was sliced, or cancel
+  it. Each card not done yet that blocks it too is named.
+
+  ```
+  ABC-1 has merged, but ocnus's watch did not start ABC-126: ABC-122, which blocks ABC-126, was canceled, so ABC-126 cannot start while that relation stays. What should happen to ABC-126? Remove the relation in Linear, then start ABC-126 with: `ocnus task start my-space ABC-126`. Or cancel ABC-126.
+  ```
+
+  The watch also records that question as a hand-off of the card's, `start`
+  `needs-human`, with the comment's question and two options, so that it is
+  not only a comment: `task log` and `task asks` show the card waiting on
+  you, and so do the Steps and Cards panels, which mark it, with the
+  question in the tooltip (see [Hand-offs](#hand-offs)). Only the watch
+  records a `start` that is not `done`; `task handoff` refuses one. The
+  wait ends when the card starts, since `task start` records its start, or
+  when you answer it with `ocnus task answer <space> <card> <question>
+  <answer>`, which records your answer as `start` `answered`, sends it to no
+  agent, and leaves what it says for you to do. A later merge that frees the
+  card in part again comments again, and does not record the question twice.
+  Nothing removes a relation: ocnus has no way to. The merge's flags end each
+  such card's line with what came of it: `(a comment on it in Linear says
+  so)`, `(a comment on it in Linear asks you what to do, and task log shows
+  it waiting on you)`, or why the comment was not made, as when the key
+  cannot write. Each comment is one question to Linear more.
 - **The catch-up starts what a merge missed.** A start is missed when `task
   start` stopped, Linear could not be asked, the chain was off, or the last
   blocker was closed with no merge to see, such as by hand in Linear.
@@ -2132,10 +2196,107 @@ ocnus task ready <space>
   space, so it leaves a card whose team more than one space lists. What it
   found is in its terminal, which `hc attach ocnus-merges` shows while it
   runs, and is recorded nowhere: a card that starts records its own start.
+  The catch-up comments on no card and asks you nothing, so that a card
+  that waits is not told the same every half hour: only a merge does.
 - **With no Linear key saved, the watch looks for no card**, at a merge or at
   the catch-up, and says nothing of it.
 - **A worktree's copy of ocnus refuses `task ready`**, since it starts
   cards.
+
+## The Brainstorm chat
+
+Each space has a Brainstorm chat: a Claude chat of its own, outside the card
+flow, where you think out loud, ask about the space's code, and have an idea
+made into a Linear card. On the `vibe` layout it is in the Brainstorm place,
+under the card list, and you type to it and read its answers there.
+
+```sh
+ocnus brainstorm <space> [--json]
+ocnus linear new <space> [--team <team>] [--json] <title>   # the description on stdin
+```
+
+- **It starts by itself.** The `brainstorm` mod draws the place's header,
+  `Brainstorm`, then the space and `Claude · not in the card flow`. For the
+  space that is showing, it runs `ocnus brainstorm <space> --json`, which
+  finds the space's chat in herdr-core, or starts it there when none is
+  running, and says which terminal it is, as
+  `{"space":"demo","terminal":"t9","started":true}`. The mod asks again
+  when another space is shown, every 6 seconds after, and at once when Herdr
+  no longer lists the chat's terminal live. So the chat starts the first
+  time the space is shown, with no command or click, and again within
+  seconds once it has ended, such as when you `/exit` it or the machine
+  restarts.
+- **One chat for each space, and it stays.** The chat is the harness, run
+  straight in herdr-core, in the space's folder and in no tab, named
+  `brainstorm-<space>`, so that `hc attach brainstorm-<space>` shows it in
+  a terminal too, and labelled `ocnus.brainstorm=<space>`. herdr-core lets
+  one live terminal hold a name, so two runs at once start one chat between
+  them, and the second says which one it is. The chat keeps running while you
+  show another space, switch to another layout or close the Herdr app, so
+  coming back shows its conversation as you left it. It runs in your login
+  shell, which hands over to it, and without `--keep`, so its terminal ends
+  when it does, and a live terminal with its label is always the chat. A
+  chat that has ended is gone with its conversation, and the one started in
+  its place is new.
+- **Herdr's agent block shows it.** Under the header, `vibe` has the block
+  `brainstorm-chat`, `{ "agent": "focused" }`, the one kind of block that
+  shows a terminal picked while the app runs. The mod has it show the chat
+  with `agent.focus`, shows the block once it shows the chat, and hides it
+  whenever it would show anything else, such as while another space's chat
+  is being found, so the place never shows a card's agent. The block
+  starts hidden, in `vibe.json`. On a layout with no `brainstorm-chat`
+  block, such as `showcase`, the mod draws its header alone, with a line
+  saying the chat shows on the `vibe` layout, and runs neither
+  `ocnus brainstorm` nor any Herdr command.
+- **What it is told.** It starts with no first message, and with
+  `prompts/brainstorm.md` added to its system prompt
+  (`--append-system-prompt=`), with the space's name, its repos and their
+  paths, and its teams filled in. That says it is the space's Brainstorm
+  chat, where you think out loud; that it reads the repos and never changes
+  them, since they are the copies every task's worktree is made from; that
+  it is not a card's agent, so it has no card, records no hand-off and runs
+  no `sdlc-` skill; how it makes a card; and that `ocnus space ls` and
+  `ocnus space team <space>` give the repos and teams as they are now. It
+  may read each of the space's repos that is on this machine (`--add-dir=`),
+  and has none of Claude Code's tools that change files
+  (`--disallowedTools=Edit,Write,NotebookEdit`).
+- **It makes a card only when you ask for one**, with `ocnus linear new`:
+  the title is one argument, and the description, of what is wanted and why,
+  is on stdin. The card goes in the space's team, or, in a space with
+  several, in the one you name, which the chat passes with `--team`, and in
+  its Backlog: the status of the backlog kind that comes first in the team's
+  order. The command needs a Linear key with Write permission, saved with
+  `ocnus linear key`. It reads back what Linear made, then prints the card's
+  ID, status, title and link, or with `--json` one line,
+  `{"id":"ABC-130","title":"…","status":"Backlog","url":"…"}`, and the chat
+  gives you the ID and the link. It makes nothing, and says why, for a space
+  with no team, one with several and none named, a team that is not the
+  space's, no title or no description, a team with no status of the backlog
+  kind, no key, or Linear out of reach. The chat then tells you what it said,
+  and tries no other way. A card it made is like any card nobody has
+  started: `task ls` lists it under Backlog, and the Cards panel shows it
+  with Start the next time it reads the cards.
+- **It is no task and no agent.** It has no card, records no hand-off and
+  no start, and its terminal has none of the labels an agent's has:
+  `ocnus.space`, `ocnus.card`, `ocnus.tab`, `herdr.space` or `herdr.tab`.
+  Everything that lists or counts agents asks herdr-core for a space's
+  terminals by `ocnus.space`, or reads the space's tabs, so `task log`,
+  Steps, the Step counts section, the Cards panel and `ocnus host` read the
+  same with it running, and the recorder does not count it. Starting it
+  wakes neither the recorder nor ocnus's watch on the merges.
+- **It runs on your own model and effort**, with no phase profile: the
+  model, effort, tools and MCP servers Claude Code has for you. It follows
+  the billing setting, as the agents do (see [Billing](#billing)), and its
+  status line saves the usage limits for the Usage section, as an agent's
+  does, but adds nothing to the cost file, since it has no card. Another
+  harness, set with `OCNUS_HARNESS`, is started as it is, with none of these
+  flags.
+- **When there is no chat, the header says why**, in place of the space's
+  line: `This space is not an ocnus space.`, or what `ocnus brainstorm`
+  said, such as that herdr-core is not running or that the harness is not on
+  your PATH. The rest of the layout works as before.
+- **A worktree's copy of ocnus refuses both commands**: `brainstorm` starts
+  a chat, and `linear new` makes a card.
 
 ## Agent settings
 
@@ -2373,7 +2534,8 @@ ocnus tests ls [--json]
   `card` is null outside a task, `state` is `share`, `wait`, `jobs` or
   `turn`, and `doing` gives its words, `mark` is `"old mode"` or null, and
   `tip` says what the mark means, `age` is how long ago the run started, as
-  text, and `holds` is its `slots` out of `cpus`, such as `"5/10"`.
+  text, and `holds` is its `slots` out of `cpus`, such as `"5/10"`. The
+  Test runs section draws it (see [The Test runs section](#the-test-runs-section)).
 - **In Herdr, the settings button shows it and switches it** between share
   and queue with a click, through these commands (see
   [The settings button](#the-settings-button)).
@@ -2386,6 +2548,54 @@ ocnus tests ls [--json]
   The build phase's skills run every test command through it. A run of
   `npm test` through it shares the processors, or waits its turn, as it
   does run alone.
+
+### The Test runs section
+
+On the `default` layout, the Test runs section sits in the sidebar right
+under CPU, with the same line above it as the Usage and CPU sections: the
+runs of ocnus's own tests going on this machine, and whether `ocnus tests`
+has them share the processors or queue. So you can see why the CPU looks as
+it does, and why a run still shares after a switch to queue, without leaving
+Herdr.
+
+- **Its first line is `Test runs`, with `share` or `queue` at its right**:
+  which way `ocnus tests` is set (see
+  [Test runs one at a time](#test-runs-one-at-a-time)). With no run going,
+  that one line is all it is, and says `No test runs going`.
+- **A row for each run going**, in the order the runs started, which is the
+  order the waiting ones get their turns. A row shows the run's card, such
+  as `LAB-241`, when it was started in a task's folder, and its folder's
+  name otherwise; how it is going, `sharing`, `waiting`, `its turn` or
+  `OCNUS_TEST_JOBS`, with `old mode` after it in yellow for a run started
+  before a switch that still goes the way it started; how long ago it
+  started, its wait for a turn included, such as `13m 02s`; and the
+  processors it holds out of the machine's, such as `5/10`. Over a marked
+  row, the tooltip says what the mark means.
+- **It is as tall as what it shows**, with no click: one line with no run
+  going, a row taller for each run going, and smaller again as runs end. It
+  resizes its own block, and Herdr keeps that size as a click of the
+  layout's, in `~/.config/herdr-app/layouts/.state/`, never in
+  `default.json`.
+- **It never takes room another section needs.** It grows only into what
+  the window has left once every other section of the sidebar has its size
+  and each list its least height. When that is short of a row for every run,
+  the rows that fit show, the first ones in that order, and a last line,
+  `+N more`, says how many more runs there are; with room for one line
+  alone, that line says it. A window made taller or shorter shows more rows
+  or fewer from the next read.
+- **It reads every 2 seconds** while the window can be seen, with
+  `ocnus tests ls --json`, and works nothing out itself: each run's name,
+  how it is going, its mark and what the mark means, how long ago it started
+  and the processors it holds come from the command. So a run that starts,
+  ends or gets its turn, and a switch of the setting, show within a few
+  seconds. When `ocnus` is not on Herdr's `PATH`, it runs the copy the mod
+  is linked from.
+- **When it cannot read the runs or the setting**, its one line says why,
+  as `ocnus tests ls` does, and an `ocnus` from before `tests ls` says to
+  run `ocnus update`. The rest of the sidebar works as before.
+- **On the sidebar's rail** it shows only how many runs are going.
+- **It only shows.** The settings button, `ocnus tests share` and
+  `ocnus tests queue` switch the setting.
 
 ### The breakdown approval
 
@@ -2583,7 +2793,9 @@ ocnus usage [--json]
   status line with no limits in it, as before an agent's first answer or
   on an API key, leaves the last reading as it was. It sets no
   `refreshInterval`: a timer would save an idle agent's old limits as a new
-  reading.
+  reading. The Brainstorm chat's status line runs `ocnus usage record` with
+  nothing after it, which saves the limits alone, since the chat has no card
+  (see [The Brainstorm chat](#the-brainstorm-chat)).
 - **What a session used is counted from its transcript.** Each time, `usage
   record` reads the whole lines Claude Code has added to the session's
   transcript since the last time, and to its subagents' transcripts, and

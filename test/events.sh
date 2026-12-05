@@ -284,6 +284,49 @@ EOF
   tx_reply "$B" 11:20:30 'Merged.'
 }
 
+# The question ocnus's watch asks about a card it could not start, as a
+# canceled card holds it (chain.sh), and the human's answer to it, are no
+# step's, as `host report` has them: with both between the approval and the
+# start, the card has the same steps as without them, and the write-up
+# agent's `task start`, which `task start` held, is under breakdown still.
+# Before this change they made a step of start, under way while the
+# question waited.
+task_events_gives_the_watchs_question_no_step() {
+  ev_demo
+  written_up_and_built
+  sqlite3 -init /dev/null "$HOME/.config/ocnus/ocnus.db" "delete from handoffs where card = 'ABC-122';" ||
+    fail "could not take ABC-122's hand-offs out"
+  ev_handoffs ABC-122 <<'EOF'
+11:00:00 new done define
+11:01:00 define done plan
+11:03:00 plan done breakdown
+11:04:00 breakdown needs-human
+11:05:00 breakdown answered
+11:05:10 breakdown done start
+11:05:30 start needs-human
+11:05:45 start answered
+11:06:00 start done build
+11:10:00 build done review
+11:12:00 review done build
+11:15:00 build done review
+11:17:00 review done pr
+11:18:00 pr needs-human
+11:20:00 pr done merged
+EOF
+  events_ok ABC-122 --json
+  ej_is '[.steps[] | [.run, .step, .start, .end, .open, .recorded]]' '[[1,"define","2026-11-29T11:00:00Z","2026-11-29T11:01:00Z",false,true],[1,"plan","2026-11-29T11:01:00Z","2026-11-29T11:03:00Z",false,true],[1,"breakdown","2026-11-29T11:03:00Z","2026-11-29T11:05:10Z",false,true],[1,"build","2026-11-29T11:06:00Z","2026-11-29T11:10:00Z",false,true],[1,"review","2026-11-29T11:10:00Z","2026-11-29T11:12:00Z",false,true],[1,"build","2026-11-29T11:12:00Z","2026-11-29T11:15:00Z",false,true],[1,"review","2026-11-29T11:15:00Z","2026-11-29T11:17:00Z",false,true],[1,"pr","2026-11-29T11:17:00Z","2026-11-29T11:20:00Z",false,true]]'
+  events_are 2 '["question","Asked you: One piece. Approve it?"]
+["answer","You said: approve"]
+["command","Record the approval"]
+["command","Record breakdown'"'"'s hand-off"]
+["command","Start the build"]'
+  # While the question waits, no step is under way.
+  sqlite3 -init /dev/null "$HOME/.config/ocnus/ocnus.db" "delete from handoffs where card = 'ABC-122' and at > '$(tx_second 11:05:30)';" ||
+    fail "could not take ABC-122's later hand-offs out"
+  events_ok ABC-122 --json
+  ej_is '[.steps[] | [.step, .open]]' '[["define",false],["plan",false],["breakdown",false]]'
+}
+
 # Each event is under the step it happened in, each time the card was in a
 # step, timed as `task log` times it: the command that records a hand-off
 # is in the step it ends, the write-up agent's `task start` is under
@@ -824,7 +867,8 @@ task_events_is_in_the_docs() {
 }
 
 CASES="task_events_lists_what_the_agents_did task_events_refuses_what_it_cannot_make_sense_of
-  task_events_puts_each_event_under_its_step task_events_joins_edits_one_after_another
+  task_events_puts_each_event_under_its_step task_events_gives_the_watchs_question_no_step
+  task_events_joins_edits_one_after_another
   task_events_gives_each_test_runs_totals task_events_gives_each_commits_hash_and_subject
   task_events_says_what_each_command_was_for task_events_lists_questions_and_answers
   task_events_never_gives_code task_events_lists_what_the_agent_has_done_so_far

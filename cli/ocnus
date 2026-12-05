@@ -77,6 +77,10 @@ Usage:
                                        code: the files each edited, its test runs and their totals,
                                        its commands, its commits, and what it asked and was told
                                        (--step for one step alone, --json for programs)
+  ocnus brainstorm <space> [--json]    find the space's Brainstorm chat, a Claude chat outside the
+                                       card flow that the vibe layout shows, or start it in
+                                       herdr-core when none is running, and say which terminal it
+                                       is (--json for programs)
   ocnus linear key                    save your Linear API key, so ocnus can read and write Linear cards
                                        (it says when the key can read cards but not change them)
   ocnus linear read <card> [--json]    print a card whole: its head, with the cards that block it
@@ -92,6 +96,10 @@ Usage:
   ocnus linear block <card> <blocker>...
                                        record in Linear that each blocker blocks the card, skipping
                                        one it has already; it removes none
+  ocnus linear new <space> [--team <team>] [--json] <title>
+                                       make a card in the space's Linear team, in its Backlog, with
+                                       the title and the description on stdin; in a space with
+                                       several teams, --team names the card's (--json for programs)
   ocnus linear move <card> <approved|started|review|done>
                                        move a card forward in Linear: to its team's first
                                        not-started status (Todo) with its sub-issues, its first
@@ -227,7 +235,12 @@ starts no app, server or database. The review step runs the tests, unless
 it ran in the same session as the build step and saw them pass on exactly
 what it reviews, checks each Done when item against the card's Plan and
 writes what it found on the card as a Review. Neither pushes anything. What is not met goes back to sdlc-build.
-When all is met, sdlc-pr pushes the task's branch and opens a pull request
+When all is met, sdlc-pr first merges the default branch into the task's
+branch, never by a rebase, when it has moved on since the task started, so
+that each pull request opens with no conflict. It settles any conflict,
+asking you only when it cannot, and runs the tests on the merge; after a
+merge with conflicts, the review step checks the work again before anything
+is pushed. Then sdlc-pr pushes the task's branch and opens a pull request
 into the default branch of each repo the work changed, saying how the review
 step showed each Done when item. You merge it. Meanwhile the agent waits,
 and runs no watch of its own: ocnus's watch is the only one. It records
@@ -320,9 +333,10 @@ with its card, its kind, its id, when it was asked, its text and its
 options. A question is an approval, which sdlc-breakdown asks for; a merge,
 sdlc-pr's wait for you to merge the card's pull requests, listed with the
 links of those still open; a choice, any other question an agent handed off
-with options of its own; or a permission, a Claude Code prompt to allow a
-tool, naming the tool and what it would do. One whose agent is not running
-says so. With --json it prints the same as one line, for programs.
+with options of its own, or the one ocnus's watch asks about a card a
+canceled card holds (see `chain` below); or a permission, a Claude Code
+prompt to allow a tool, naming the tool and what it would do. One whose
+agent is not running says so. With --json it prints the same as one line, for programs.
 `task answer` answers one, named by its card and its id, with no one typing
 in the agent's tab: with one of its options, or for any kind but a
 permission prompt with your own words, which the agent gets as if you had
@@ -335,8 +349,11 @@ no auto-merge is turned on, and it names the pull request and why. An answer
 is for that one question: when it was answered already, in the tab or by an
 earlier answer, when its agent has asked another since, or when its agent is
 not running, nothing is sent and it says why; a merge alone needs no agent
-running. It exits zero only once the agent has taken the answer or the pull
-requests have merged. Only you answer: run from inside the session of an
+running. Nor does the watch's question: the answer to it is sent to no
+agent, but recorded as the card's start answered, which ends its wait, and
+what it says is yours to do. It exits zero only once the agent has taken
+the answer, the pull requests have merged, or the answer to the watch's
+question is recorded. Only you answer: run from inside the session of an
 agent ocnus started, it sends nothing and merges nothing. A permission
 prompt is seen through a hook that `task new` and `task build` give every
 claude they start, `task hold`, which Claude Code runs beside the prompt.
@@ -612,13 +629,21 @@ is done; a canceled blocker still holds it. A ready card that was sliced
 starts through its first sub-issue that is not started, done or canceled.
 Each starts from its repos' default branches as they are after the merge.
 The merge's flags, which `task log` shows, name each card started and each
-card not started, with why. `task ready <space>` starts every ready card
+card not started, with why. At a merge, the watch also comments in Linear
+on each card it freed in part that another card still holds. One that a
+card not done yet blocks is told it starts once that card is done. One that
+a canceled card blocks can never start by itself, so the comment asks you
+what to do: remove the relation in Linear, then start it with `task start`,
+or cancel it. The watch records that question as the card's start
+needs-human too, so `task log`, `task asks` and the Cards panel show the
+card waiting on you until it starts or you answer with `task answer`.
+Nothing removes a relation. `task ready <space>` starts every ready card
 of the space's teams, whatever freed it: a blocker closed by hand in
 Linear, a start that stopped, a merge recorded while Linear could not be
 asked or the chain was off. It asks Linear for the cards that wait, 20 to a
-question, and says what became of each. The watch runs it for every space
-once its last run is half an hour old, starting none whose team more than
-one space lists. With the chain off, the watch starts no card, at a merge or
+question, and says what became of each, commenting on none. The watch
+runs it for every space once its last run is half an hour old, starting
+none whose team more than one space lists. With the chain off, the watch starts no card, at a merge or
 each half hour, and `task ready` still starts them when you run it. With no
 Linear key saved, the watch looks for none.
 
@@ -843,7 +868,7 @@ TEMPLATE_MARK='<!-- ocnus:template -->'
 
 # Sourced, so every file shares the settings above and each other's functions.
 LIB=$REPO/cli/lib
-for part in common guard banner progress links recipes trust settings space linear archive tests approval billing chain usage cost task finish close agents github merges handoff trace asks sessions brief host events commands; do
+for part in common guard banner progress links recipes trust settings space linear archive tests approval billing chain usage cost task brainstorm finish close agents github merges handoff trace asks sessions brief host events commands; do
   [ -f "$LIB/$part.sh" ] ||
     { printf 'ocnus: %s is missing; reinstall ocnus\n' "$LIB/$part.sh" >&2; exit 1; }
   # shellcheck source=/dev/null
@@ -871,6 +896,7 @@ case ${1:-help} in
   chain) shift; cmd_chain "$@" ;;
   usage) shift; cmd_usage "$@" ;;
   host) shift; cmd_host "$@" ;;
+  brainstorm) shift; cmd_brainstorm "$@" ;;
   help | -h | --help) banner; usage ;;
   *) usage >&2; exit 2 ;;
 esac

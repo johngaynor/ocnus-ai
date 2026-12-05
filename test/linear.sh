@@ -2983,14 +2983,201 @@ BLOCK_CASES="linear_block_records_each_blocker_the_card_lacks linear_block_check
   linear_block_refuses_a_card_linear_does_not_have linear_block_says_what_it_recorded_when_linear_goes_partway
   linear_block_with_a_key_without_write_says_so"
 
+# --- making a card: linear new ----------------------------------------------
+
+# A card the Brainstorm chat makes, its title and its description.
+NEW_TITLE='Export orders as CSV'
+NEW_BODY='Staff can download the orders they see as a CSV file.
+
+They work on them in a spreadsheet.'
+
+# A team's statuses, out of order as Linear may give them: two of the backlog
+# kind, Icebox after Backlog in the team's order, and others.
+NEW_STATES='[
+  {"id":"s-todo","name":"Todo","type":"unstarted","position":2},
+  {"id":"s-icebox","name":"Icebox","type":"backlog","position":1},
+  {"id":"s-backlog","name":"Backlog","type":"backlog","position":0},
+  {"id":"s-triage","name":"Triage","type":"triage","position":-1},
+  {"id":"s-done","name":"Done","type":"completed","position":5}]'
+# Linear's answer to the team question: team $1, with the id team-<key in
+# lower case>, and its statuses, as a JSON list, NEW_STATES when $2 is left
+# out.
+new_team() {
+  jq -cn --arg key "$1" --argjson states "${2:-$NEW_STATES}" '
+    {data: {teams: {nodes: [{id: ("team-" + ($key | ascii_downcase)), key: $key, states: {nodes: $states}}]}}}'
+}
+# Linear's answer to making the card: ABC-$1, titled $2, in the status
+# whose id is $3 and name $4 (Backlog when they are left out).
+new_made() {
+  jq -cn --arg n "$1" --arg title "$2" --arg sid "${3:-s-backlog}" --arg sname "${4:-Backlog}" '
+    {data: {issueCreate: {success: true, issue: {id: ("uuid-" + $n), identifier: ("ABC-" + $n), title: $title,
+      url: ("https://linear.app/x/issue/ABC-" + $n + "/export-orders-as-csv"), state: {id: $sid, name: $sname}}}}}'
+}
+# Every issueCreate sent, one line each: the card's input.
+new_inputs() {
+  local n=1 count
+  count=$(curl_count)
+  while [ "$n" -le "$count" ]; do
+    sent_body "$n" | jq -c 'select(.query | contains("issueCreate")) | .variables.input'
+    n=$((n + 1))
+  done
+}
+# Fail unless the last run sent no issueCreate. $1 says which run it was.
+made_nothing() { [ -z "$(new_inputs)" ] || fail "made a card ($1): $(new_inputs)"; }
+
+# The card is made in the team's Backlog, the status of the backlog kind
+# that comes first in the team's order: the team's id, that status's id, the
+# title and the description, as given, with the blank lines at either end
+# dropped. Its ID, title, status and link are printed.
+linear_new_makes_a_card_in_the_teams_backlog() {
+  listed_demo
+  linear_answers "$(new_team ABC)" "$(new_made 130 "$NEW_TITLE")"
+  out=$(printf '\n%s\n\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" 2>"$TMP/err") ||
+    fail "linear new exited non-zero: $(cat "$TMP/err")"
+  [ "$(curl_count)" = 2 ] || fail "asked Linear $(curl_count) times, not twice: $(curl_calls)"
+  [ "$(sent_body 1 | jq -c '.variables')" = '{"team":"ABC"}' ] || fail "did not ask for the team by its key: $(sent_body 1)"
+  [ "$(new_inputs)" = "$(jq -cn --arg title "$NEW_TITLE" --arg body "$NEW_BODY" \
+    '{teamId: "team-abc", stateId: "s-backlog", title: $title, description: $body}')" ] ||
+    fail "did not make the card in the team's Backlog with its title and description: $(new_inputs)"
+  [ "$out" = "Made ABC-130 in Backlog: $NEW_TITLE
+https://linear.app/x/issue/ABC-130/export-orders-as-csv" ] || fail "did not say what it made: $out"
+}
+
+# With --json it prints one line a program can read, with the card's ID,
+# title, status and link, and nothing else.
+linear_new_json_is_one_line_a_program_can_read() {
+  listed_demo
+  linear_answers "$(new_team ABC)" "$(new_made 130 "$NEW_TITLE")"
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --json "$NEW_TITLE" 2>"$TMP/err") ||
+    fail "linear new --json exited non-zero: $(cat "$TMP/err")"
+  [ "$out" = "{\"id\":\"ABC-130\",\"title\":\"$NEW_TITLE\",\"status\":\"Backlog\",\"url\":\"https://linear.app/x/issue/ABC-130/export-orders-as-csv\"}" ] ||
+    fail "the JSON is: $out"
+  [ ! -s "$TMP/err" ] || fail "said something on stderr: $(cat "$TMP/err")"
+  # The title may come before --json, and one that starts with a dash after --.
+  fresh_answers "$(new_team ABC)" "$(new_made 131 '-v is gone')"
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --json -- '-v is gone') || fail "a title after -- was refused: $out"
+  [ "$(jq -r .id <<< "$out")" = ABC-131 ] || fail "did not make the card titled after --: $out"
+}
+
+# In a space with several teams, the card goes in the one --team names, in
+# any case, and with none named it makes nothing and names the teams.
+linear_new_wants_the_team_named_in_a_space_with_several() {
+  listed_demo ABC XYZ
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" 2>&1) && fail "made a card with no team named: $out"
+  case $out in *'several Linear teams (ABC, XYZ)'*'--team'*) ;; *) fail "did not say to name one of the teams: $out" ;; esac
+  [ "$(curl_count)" = 0 ] || fail "asked Linear with no team named: $(curl_calls)"
+  linear_answers "$(new_team XYZ)" "$(new_made 7 "$NEW_TITLE")"
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --team xyz "$NEW_TITLE" 2>&1) || fail "linear new --team xyz exited non-zero: $out"
+  [ "$(sent_body 1 | jq -c '.variables')" = '{"team":"XYZ"}' ] || fail "did not ask for team XYZ: $(sent_body 1)"
+  [ "$(new_inputs | jq -r .teamId)" = team-xyz ] || fail "did not make the card in team XYZ: $(new_inputs)"
+}
+
+# A team that is not one of the space's is refused, before Linear is asked.
+linear_new_refuses_a_team_that_is_not_the_spaces() {
+  listed_demo ABC XYZ
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --team QQQ "$NEW_TITLE" 2>&1) && fail "made a card in another team: $out"
+  case $out in *'QQQ is not one of the teams of space '"'demo'"' (ABC, XYZ)'*) ;; *) fail "did not say the team is not the space's: $out" ;; esac
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --team 'A B' "$NEW_TITLE" 2>&1) && fail "took a team key with a space: $out"
+  case $out in *'is not a Linear team key'*) ;; *) fail "did not say it is not a team key: $out" ;; esac
+  [ "$(curl_count)" = 0 ] || fail "asked Linear: $(curl_calls)"
+}
+
+# A space with no team says how to set one, and asks Linear nothing. So does
+# a team Linear does not have, or one with no status of the backlog kind,
+# once Linear says so, and nothing is made.
+linear_new_without_a_team_says_how_to_set_it() {
+  listed_demo; rm "$P/demo/teams"
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" 2>&1) && fail "made a card in a space with no team: $out"
+  case $out in *"ocnus space team demo "*) ;; *) fail "did not say how to set the team: $out" ;; esac
+  [ "$(curl_count)" = 0 ] || fail "asked Linear with no team: $(curl_calls)"
+  "$E" space team demo ABC >/dev/null
+  linear_answers '{"data":{"teams":{"nodes":[]}}}'
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" 2>&1) && fail "made a card in a team Linear does not have: $out"
+  case $out in *'Linear has no team with the key ABC'*) ;; *) fail "did not say Linear has no such team: $out" ;; esac
+  made_nothing "no such team"
+  fresh_answers "$(new_team ABC '[{"id":"s-todo","name":"Todo","type":"unstarted","position":0}]')"
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" 2>&1) && fail "made a card in a team with no Backlog: $out"
+  case $out in *'team ABC has no Backlog'*) ;; *) fail "did not say the team has no Backlog: $out" ;; esac
+  made_nothing "no Backlog"
+}
+
+# Linear out of reach, at the first question or at the second, says so, and
+# never prints the key. What Linear made is read back: a card it says is in
+# another status, or with another title, or an answer with no card, is said,
+# with what to look at.
+linear_new_when_linear_is_out_of_reach_says_so() {
+  listed_demo; echo 6 > "$TMP/linear/exit"
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --json "$NEW_TITLE" 2>"$TMP/err") && fail "exited zero with Linear out of reach"
+  [ -z "$out" ] || fail "printed on stdout: $out"
+  case $(cat "$TMP/err") in *reach*) ;; *) fail "did not say Linear could not be reached: $(cat "$TMP/err")" ;; esac
+  case $(cat "$TMP/err") in *"$KEY"*) fail "printed the key: $(cat "$TMP/err")" ;; esac
+  rm "$TMP/linear/exit"
+  fresh_answers "$(new_team ABC)"
+  linear_gone_from 2
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" 2>&1) && fail "exited zero with Linear gone before the card was made"
+  case $out in *reach*) ;; *) fail "did not say Linear could not be reached: $out" ;; esac
+  rm "$TMP/linear/exit-from"
+  fresh_answers "$(new_team ABC)" "$(new_made 130 "$NEW_TITLE" s-todo Todo)"
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" 2>&1) && fail "exited zero with the card in another status"
+  case $out in *'Linear made ABC-130, but its answer shows it in Todo, not in Backlog'*) ;; *) fail "did not say the card is in another status: $out" ;; esac
+  fresh_answers "$(new_team ABC)" "$(new_made 130 'Another title')"
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" 2>&1) && fail "exited zero with the card under another title"
+  case $out in *'Linear made ABC-130, but its answer shows it with another title'*) ;; *) fail "did not say the title is another: $out" ;; esac
+  fresh_answers "$(new_team ABC)" '{"data":{"issueCreate":{"success":false,"issue":null}}}'
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" 2>&1) && fail "exited zero with no card in the answer"
+  case $out in *"did not show the card made"*"Backlog"*) ;; *) fail "did not say the answer shows no card: $out" ;; esac
+  fresh_answers "$(new_team ABC)" "$NO_WRITE"
+  linear_status_at 2 400
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" 2>&1) && fail "exited zero when Linear refused the card"
+  case $out in *'Linear answered with an error: Invalid scope: `write` required'*) ;; *) fail "did not say what Linear said: $out" ;; esac
+}
+
+# With no key saved it says how to save one, and asks Linear nothing.
+linear_new_without_a_key_says_how_to_save_one() {
+  listed_demo; rm "$(env_file)"
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" 2>&1) && fail "exited zero with no key saved"
+  case $out in *"ocnus linear key"*) ;; *) fail "did not say how to save a key: $out" ;; esac
+  [ "$(curl_count)" = 0 ] || fail "asked Linear with no key: $(curl_calls)"
+}
+
+# A title, as one argument with something in it, and a description on
+# stdin, with something in it, are wanted before Linear is asked, and so is
+# a space that is there.
+linear_new_wants_a_title_and_a_description() {
+  listed_demo
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo 2>&1) && fail "made a card with no title: $out"
+  case $out in *'the card has no title'*) ;; *) fail "did not say the card has no title: $out" ;; esac
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo '  ' 2>&1) && fail "made a card with a blank title: $out"
+  case $out in *'the card has no title'*) ;; *) fail "did not say the card has no title: $out" ;; esac
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo Export orders 2>&1) && fail "took a title of two arguments: $out"
+  case $out in *'as one argument'*) ;; *) fail "did not say to give the title as one argument: $out" ;; esac
+  out=$(printf '\n  \n' | "$E" linear new demo "$NEW_TITLE" 2>&1) && fail "made a card with no description: $out"
+  case $out in *'the card has no description'*) ;; *) fail "did not say the card has no description: $out" ;; esac
+  out=$("$E" linear new demo "$NEW_TITLE" < /dev/null 2>&1) && fail "made a card with an empty stdin: $out"
+  case $out in *'the card has no description'*) ;; *) fail "did not say the card has no description: $out" ;; esac
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new nope "$NEW_TITLE" 2>&1) && fail "made a card for a space that is not there: $out"
+  case $out in *"no space called 'nope'"*) ;; *) fail "did not say there is no such space: $out" ;; esac
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --nope "$NEW_TITLE" 2>&1) && fail "took an unknown option: $out"
+  case $out in *'unknown option for linear new: --nope'*) ;; *) fail "did not say the option is unknown: $out" ;; esac
+  out=$("$E" linear new 2>&1) && fail "linear new with nothing after it exited zero: $out"
+  case $out in *'usage: ocnus linear new'*) ;; *) fail "did not give the usage: $out" ;; esac
+  [ "$(curl_count)" = 0 ] || fail "asked Linear: $(curl_calls)"
+}
+
+NEW_CASES="linear_new_makes_a_card_in_the_teams_backlog linear_new_json_is_one_line_a_program_can_read
+  linear_new_wants_the_team_named_in_a_space_with_several linear_new_refuses_a_team_that_is_not_the_spaces
+  linear_new_without_a_team_says_how_to_set_it linear_new_when_linear_is_out_of_reach_says_so
+  linear_new_without_a_key_says_how_to_save_one linear_new_wants_a_title_and_a_description"
+
 # --- the cards a merged card was blocking: what the chain reads -------------
 
 # The space demo, whose team is ABC, with ABC-1's task on the repo api, which
 # is on GitHub as acme/api, its pull request merged there, and its agent's
 # hand-off that asks the human to merge it. So a pass of ocnus's watch
 # records the merge, moves ABC-1 to Done, which Linear answers, then asks
-# Linear for the cards ABC-1 was blocking, which Linear answers with $1. The
-# watch's catch-up has just run, so the pass asks Linear nothing else.
+# Linear for the cards ABC-1 was blocking, which Linear answers with $1, and
+# each question after that with the answers after it, in order. The watch's
+# catch-up has just run, so the pass asks Linear nothing else.
 blocks_demo() {
   local api=$HOME/Dev/api
   "$E" space new demo >/dev/null
@@ -3012,7 +3199,7 @@ blocks_demo() {
   gh_answers api "$(pr_answer MERGED https://github.com/acme/api/pull/7 600)"
   rm -rf "$TMP/linear" "$TMP/curl-calls.log" "$TMP/curl-stdin.log"
   stub_linear
-  linear_answers "$(move_answer ABC-1 'In Review')" "$(moved_answer Done)" "$1"
+  linear_answers "$(move_answer ABC-1 'In Review')" "$(moved_answer Done)" "$@"
   ready_ran 0
 }
 # One pass of the watch, which records ABC-1's merge. What it said is in
@@ -3079,15 +3266,56 @@ linear_blocks_reads_each_card_as_linear_has_it() {
     jq -c '.data.issues.nodes[0].relations.nodes as $n
       | .data.issues.nodes[0].relations.nodes += [$n[1], {type: "blocks", relatedIssue: null},
           ($n[1] | .relatedIssue.identifier = "not a card"), ($n[1] | .relatedIssue.identifier = 7),
-          ($n[2] | .type = "duplicate" | .relatedIssue.identifier = "ABC-8")]')"
+          ($n[2] | .type = "duplicate" | .relatedIssue.identifier = "ABC-8")]')" \
+    "$(comment_answer ABC-5)" "$(comment_answer ABC-7)"
   blocks_pass
   flags=$BLOCKS_FLAGS
-  [ "$flags" = "ABC-5 was not started: ABC-2, in In Progress, still blocks it; ABC-6 was not started: it has no Specification and no Plan; ABC-7 was not started: ABC-3, in Todo, still blocks ABC-200, the card it was sliced from; ABC-30 was not started: its first open slice, ABC-32, is in Backlog, so it is not approved yet; ABC-50 was not started: it is in Backlog, so it is not approved yet" ] ||
+  [ "$flags" = "ABC-5 was not started: ABC-2, in In Progress, still blocks it (a comment on it in Linear says so); ABC-6 was not started: it has no Specification and no Plan; ABC-7 was not started: ABC-3, in Todo, still blocks ABC-200, the card it was sliced from (a comment on it in Linear says so); ABC-30 was not started: its first open slice, ABC-32, is in Backlog, so it is not approved yet; ABC-50 was not started: it is in Backlog, so it is not approved yet" ] ||
     fail "did not read each card as Linear has it: $flags"
-  [ "$(curl_count)" = 3 ] || fail "asked Linear $(curl_count) times, not 3: $(curl_calls)"
+  [ "$(curl_count)" = 5 ] || fail "asked Linear $(curl_count) times, not 5: once for the cards, and a comment on each of two: $(curl_calls)"
 }
 
-WAITING_CASES="linear_blocks_asks_for_the_cards_a_card_blocks linear_blocks_reads_each_card_as_linear_has_it"
+# The watch's comment on a card it could not start is one question to Linear
+# for each card: commentCreate, with the card's ID and the comment's text,
+# and the key on curl's stdin, never in its arguments. Only that question is
+# sent, so nothing else in Linear changes. It reads back that Linear made
+# the comment, on that card: an answer that says it did not, shows the
+# comment on another card, or shows none, is a comment not made, said on the
+# merge's flags with why, and so is an error of Linear's. The merge stays
+# recorded, and the next card is still told.
+linear_comment_makes_a_comment_and_reads_it_back() {
+  local open='{"ABC-1":"Done","ABC-2":"In Progress"}' want n card sent
+  blocks_demo "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-5 Todo "$open"), $(waiting_card ABC-6 Todo "$open"),
+    $(waiting_card ABC-7 Todo "$open"), $(waiting_card ABC-8 Todo "$open"), $(waiting_card ABC-9 Todo "$open")]")" \
+    "$(comment_answer ABC-5)" '{"data":{"commentCreate":{"success":false,"comment":null}}}' \
+    "$(comment_answer ABC-1)" '{"data":{"commentCreate":{"success":true,"comment":null}}}' "$NO_WRITE"
+  linear_status_at 8 400
+  blocks_pass
+  [ "$(curl_count)" = 8 ] ||
+    fail "asked Linear $(curl_count) times, not 8: two for ABC-1's move, one for the cards it blocks, and a comment on each of five: $(curl_calls)"
+  want='mutation($input: CommentCreateInput!) {
+  commentCreate(input: $input) { success comment { id body issue { identifier } } }
+}'
+  n=3
+  for card in ABC-5 ABC-6 ABC-7 ABC-8 ABC-9; do
+    n=$((n + 1))
+    sent=$(sent_body "$n")
+    [ "$(printf '%s' "$sent" | jq -r .query)" = "$want" ] || fail "question $n did not ask Linear to make a comment: $sent"
+    [ "$(printf '%s' "$sent" | jq -c .variables)" = "$(jq -cn --arg card "$card" \
+        --arg body "ABC-1 has merged, but ocnus's watch did not start $card: ABC-2, in In Progress, still blocks it. ocnus's watch starts $card once every card that blocks it is done." \
+        '{input: {issueId: $card, body: $body}}')" ] || fail "question $n did not send $card's comment: $sent"
+  done
+  [ "$(key_given_to_curl)" = "$KEY" ] || fail "curl was not given the key on stdin"
+  case $(curl_calls) in *"$KEY"*) fail "passed the key to curl as an argument" ;; esac
+  [ "$(curl_calls | grep -c commentCreate)" = 5 ] || fail "did not ask Linear for five comments: $(curl_calls)"
+  [ "$(curl_calls | grep mutation | grep -Evc 'issueUpdate|commentCreate')" = 0 ] ||
+    fail "asked Linear to change something besides ABC-1's move and the five comments: $(curl_calls)"
+  [ "$BLOCKS_FLAGS" = "ABC-5 was not started: ABC-2, in In Progress, still blocks it (a comment on it in Linear says so); ABC-6 was not started: ABC-2, in In Progress, still blocks it (the comment on it in Linear was not made: Linear's answer did not show the comment made on ABC-6); ABC-7 was not started: ABC-2, in In Progress, still blocks it (the comment on it in Linear was not made: Linear's answer did not show the comment made on ABC-7); ABC-8 was not started: ABC-2, in In Progress, still blocks it (the comment on it in Linear was not made: Linear's answer did not show the comment made on ABC-8); ABC-9 was not started: ABC-2, in In Progress, still blocks it (the comment on it in Linear was not made: Linear answered with an error: Invalid scope: \`write\` required)" ] ||
+    fail "the merge's flags do not say which comments were made: $BLOCKS_FLAGS"
+}
+
+WAITING_CASES="linear_blocks_asks_for_the_cards_a_card_blocks linear_blocks_reads_each_card_as_linear_has_it
+  linear_comment_makes_a_comment_and_reads_it_back"
 
 # --- status and the key -----------------------------------------------------
 
@@ -3400,7 +3628,7 @@ env_file_that_is_not_a_file_says_so() {
   case $out in *"$(env_file) is not a file"*) ;; *) fail "did not say the env file is not a file: $out" ;; esac
 }
 
-CASES="$CARD_LOOKUP_CASES $WRITE_CASES $SLICE_CASES $BLOCK_CASES $WAITING_CASES $READ_CASES $MOVE_CASES $STATUS_KEY_CASES $KEY_WRITE_CASES
+CASES="$CARD_LOOKUP_CASES $WRITE_CASES $SLICE_CASES $BLOCK_CASES $NEW_CASES $WAITING_CASES $READ_CASES $MOVE_CASES $STATUS_KEY_CASES $KEY_WRITE_CASES
   linear_key_saves_the_key linear_key_keeps_the_env_file_private linear_key_closes_an_env_file_others_could_read
   linear_key_says_whose_key_it_is linear_key_never_shows_the_key linear_key_gives_curl_the_key_on_stdin
   linear_key_replaces_the_old_key_and_keeps_the_other_lines linear_key_says_when_an_exported_key_is_used_instead

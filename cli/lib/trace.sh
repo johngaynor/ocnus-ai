@@ -18,7 +18,10 @@
 # Then, when something is still going on, one more stretch, open, from the
 # latest hand-off to now: a wait while a question waits on the human, or
 # work on the step under way, the step that was answered or the one that
-# comes next after one that is done, as agents.sh tells a step under way.
+# comes next after one that is done, as agents.sh tells a step under way. An
+# answer to the question ocnus's watch asks about a card it could not start
+# (chain.sh), start answered, is no agent's to take, so nothing is under way
+# after it.
 # Stretches lie end to end, each at its offset, the seconds of those before
 # it, so a time the log does not count, such as the time between the
 # approval and `task start`, takes no room.
@@ -27,8 +30,10 @@
 # row, as `host report --card` and `task events` count a step, from the
 # hand-off before the first to the last, with its stretches. The step under
 # way, when it has no hand-off yet, has a pass of its open stretch alone.
-# `start` has a pass with no time, since its row has none, and `new` has no
-# pass: it is no step. A row of `setup`, start's old name, is start's.
+# `start` has a pass with no time, since its row has none, but for the wait
+# on the human that ends with the answer to the watch's question, which the
+# log times as it times any answer. `new` has no pass: it is no step. A row
+# of `setup`, start's old name, is start's.
 #
 # Each of the seven steps has its passes, its time and its wait, the sums of
 # its passes', and whether any of its hand-offs has flags. Its state is the
@@ -77,7 +82,7 @@ trace_sql() {
           else (select max(g) from tr_grouped) + 1 end as g,
         id + 0.5 as o, t, max(cast(strftime('%%s', 'now') as integer) - t, 0) as seconds
       from tr_grouped
-      where after is null and (status in ('needs-human', 'answered')
+      where after is null and (status = 'needs-human' or (status = 'answered' and step <> 'start')
         or (status = 'done' and coalesce(next, '') not in ('', 'start', 'setup', 'merged')))),
     tr_placed as (
       select *, coalesce(sum(seconds) over (order by o rows between unbounded preceding and 1 preceding), 0) as place

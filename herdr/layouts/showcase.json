@@ -77,6 +77,26 @@
           }
         },
         {
+          "id": "test-runs",
+          "type": "block",
+          "size": {
+            "px": 27
+          },
+          "content": {
+            "mod": "test-runs"
+          }
+        },
+        {
+          "id": "brainstorm",
+          "type": "block",
+          "size": {
+            "px": 44
+          },
+          "content": {
+            "mod": "brainstorm"
+          }
+        },
+        {
           "id": "sidebar-footer",
           "type": "block",
           "content": {

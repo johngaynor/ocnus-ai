@@ -92,7 +92,8 @@ and the two phase profiles in [agents/](agents/), which it links into
 walkthrough. `install` ends by telling you to switch Herdr to the `default`
 layout, which holds ocnus's panels: the Ocnus spaces panel, the Cards
 and Steps panels, the Step counts section right above the Usage section,
-which is above Memory and CPU, the Layout dropdown and the settings button.
+which is above Memory and CPU, the Test runs section right under CPU, the
+Layout dropdown and the settings button.
 Herdr's own Agents section is not on it. Herdr starts on
 its own layout, which has no Layout dropdown, so the first switch is
 `ctrl-shift-l`, pressed until `default` shows. The Layout dropdown lists
@@ -297,7 +298,10 @@ turn, having its turn or running with `OCNUS_TEST_JOBS`, how long ago it
 started, and how many processors it holds, such as `5/10`. A run that
 started before a switch and still goes the way it started, sharing though the
 runs now queue, or waiting though they now share, is marked `old mode`. With
-no run going it says so in one line.
+no run going it says so in one line. In Herdr, the Test runs section, right
+under CPU in the `default` layout's sidebar, shows the same, reading
+`ocnus tests ls --json` every 2 seconds: one line with no run going, and a
+row taller for each run going, as far as the window has room.
 
 The file also says whether breakdown, the last step of the write-up phase,
 asks you to approve each card, as `"approval": {"breakdown": true}` or
@@ -501,8 +505,8 @@ For a key that works, it also checks whether the key can change cards, by
 asking Linear to change a card that cannot exist, which changes nothing. A
 key with Read permission alone lists cards, so `task ls` and the Cards panel
 work with it, but `linear type`, `linear section`, `linear slices`,
-`linear block` and `linear move` fail with it, and the card skills fall
-back to the agent's own Linear tools.
+`linear block`, `linear move` and `linear new` fail with it, and the card
+skills fall back to the agent's own Linear tools.
 `status` lists such a key as a problem too, and exits non-zero. `linear key`
 checks the same before it saves a key: it saves one that cannot change cards,
 then says so. Either way, the fix is a key with Write permission, saved with
@@ -649,6 +653,12 @@ and as the last line of the card's own log. It is read from herdr-core each
 time and never stored, so it shows with the Herdr app closed too. See
 [herdr/README.md](herdr/README.md#hand-offs).
 
+A card that ocnus's watch asked you about, because a canceled card holds it
+(see the chain, below), has no agent: its question shows in place of where it
+stands, as `waiting on the human:` and the question, in the list, in the
+card's own log and in the Steps and Cards panels, until the card starts or
+you answer it.
+
 While a card's pull requests wait on you to merge them, `task log` also
 says when what should happen for them cannot. When one is closed without merging, or in conflict with
 its default branch, and the card has no agent running to wake, since its
@@ -721,7 +731,7 @@ kinds:
 |---|---|---|
 | `approval` | sdlc-breakdown, for your approval of the card | the skill's own: `approve`, or the section to change |
 | `merge` | sdlc-pr, waiting for you to merge the card's pull requests. It comes with the links of those still open, as ocnus's watch last saw them, or as the question names them before its first pass | `merge`, a change you want made, or to stop |
-| `choice` | any other question an agent handed off as `needs-human`, such as which way to settle a conflict | the agent's own list |
+| `choice` | any other question an agent handed off as `needs-human`, such as which way to settle a conflict, or the one ocnus's watch asks about a card a canceled card holds (see the chain, below) | the agent's own list, or the watch's |
 | `permission` | Claude Code, before it runs a tool. The text names the tool and what it would do: the command, the file or the address | `allow`, `refuse` and, where the prompt offers it, `allow from now on` |
 
 The first three are a card's latest hand-off, while that is `needs-human`,
@@ -733,7 +743,8 @@ its hand-off's, or for a permission prompt the step its card stands on, or
 `null` for a card with no hand-off), `text`, `options` (a list), `at` (when
 it was asked, in UTC), `seconds` (how long ago), `summary` (or `null`),
 `words` (whether it can be answered in your own words) and `running`
-(whether its agent is running, to take an answer). A merge also has `pulls`,
+(whether its agent is running, to take an answer; always `true` for the
+watch's question, which needs none). A merge also has `pulls`,
 the links of its open pull requests, and a permission prompt `tool`, the
 tool's name.
 
@@ -769,6 +780,11 @@ ocnus task answer my-space ABC-77 38 merge
   `gh`, signed in. In a repo whose method is a squash or a rebase, the watch
   records the merge and leaves the task for you to finish, as when you merge
   that way on GitHub (see `task finish`, below).
+- **The watch's question** about a card it could not start has no agent to
+  take an answer: the card has no task yet. Your answer, one of its options
+  or your own words, is recorded as the card's `start` `answered`, which
+  ends its wait in `task log`, and nothing is sent. What it says, such as
+  removing a relation in Linear and starting the card, is yours to do.
 
 An answer is for one question, the one the list showed. When that question
 no longer waits, because it was answered in the tab or by an earlier answer,
@@ -777,11 +793,12 @@ command says why and exits non-zero. The same goes for a question whose
 agent is not running, with its tab closed or its own shell in the
 foreground, which the list marks with `agent not running`: an answer goes
 to a running agent, so start it again in its tab first. A merge answered
-with `merge` needs no agent. An agent still ending its turn is waited for,
-for half a minute. The command exits zero only once the agent has taken the
-answer, which is once Herdr shows it working again, once the hook of a
-permission prompt has taken the option, or once the pull requests have
-merged.
+with `merge` needs no agent, and nor does the watch's question. An agent
+still ending its turn is waited for, for half a minute. The command exits
+zero only once the agent has taken the answer, which is once Herdr shows it
+working again, once the hook of a permission prompt has taken the option,
+once the pull requests have merged, or, for the watch's question, once the
+answer is recorded.
 
 Only you answer. Run from inside the session of an agent ocnus started,
 `task answer` sends nothing and merges nothing, and says so; `task asks`
@@ -1092,14 +1109,28 @@ unless every item in it is met or left to you. Before it pushes anything, it
 checks that `gh` is signed in and that each repo the work changed has an
 `origin` GitHub knows; when one is not, it hands off `failed` with the reason
 and what to run, and pushes nothing. Then, in each repo whose branch has
-commits ahead of its default branch, and no other, it pushes the task's
-branch, never forced, and opens a pull request into the default branch, by the
-repo's own rules and pull request template. Each one links the card and says,
-for each Done when item, how the review step showed it and what is left to
-you. Once every one is open, it moves the card in Linear to In Review, the
-team's last started status, with `ocnus linear move <card> review`; in a
-team with one started status the card stays in it. When the card cannot be
-moved, it says so, and why, and goes on.
+commits ahead of its default branch, and no other, it brings the task's branch
+up to date before GitHub has it, so that each pull request opens with no
+conflict. When the default branch has commits the task's branch lacks, it
+merges them in, never by a rebase, settles each conflict, keeping both what
+the card's work does and what the default branch has done since, and runs
+the whole test suite on the merge, pushing nothing while a test fails; a
+branch that holds everything already gets no merge and no second test run.
+After a merge with conflicts, it pushes nothing yet: it hands off `done` with
+`review` next, and the review step checks each Done when item again with the
+merge before it hands back to `pr`. After a merge with none, it goes straight
+on. It asks you, as `needs-human` naming the repo, the branch and the files in
+conflict, only when it cannot get the tests to pass or when a resolution would
+change what a Done when item says, and pushes nothing in any repo until you
+answer. Then it pushes the task's branch, never forced, and opens a pull
+request into the default branch, by the repo's own rules and pull request
+template. Each one links the card and says, for each Done when item, how the
+review step showed it and what is left to you, and, after a merge with
+conflicts, which files conflicted and what the fix changed. Once every one is
+open, it moves the card in Linear to In Review, the team's last started
+status, with `ocnus linear move <card> review`; in a team with one started
+status the card stays in it. When the card cannot be moved, it says so, and
+why, and goes on.
 
 Then it asks you to merge them, as `needs-human` with their links, and
 waits, running no watch of its own. Merge each one on GitHub yourself, or
@@ -1139,12 +1170,12 @@ nothing itself, records no merge and runs no `task finish`. When one is
 closed without merging, ocnus's watch wakes the agent, which asks you
 whether to stop. No agent merges a pull request.
 
-When the default branch moves on and a pull request comes to conflict with it,
-ocnus's watch wakes the agent, which brings it up to date without asking
-you. It merges the default
-branch into the task's branch, never by a rebase, fixes what the repo's tests
-then find and commits the merge, and the review step checks each Done when
-item again and revises the card's Review. Then it pushes, never forced, adds a
+When the default branch moves on after a pull request has opened, and the pull
+request comes to conflict with it, ocnus's watch wakes the agent, which brings
+it up to date without asking you. It merges the default branch into the
+task's branch, never by a rebase, fixes what the repo's tests then find and
+commits the merge, and the review step checks each Done when item again and
+revises the card's Review. Then it pushes, never forced, adds a
 line under **Brought up to date:** to the pull request's description, saying
 which files conflicted and what the fix changed, and waits for you again. A
 pull request with no conflict gets no push. It asks you, as `needs-human`
@@ -1267,7 +1298,7 @@ them under the merge:
 ```
 2026-03-02T10:14:09Z  pr         done, then merged      0s
     summary: Merged on GitHub: https://github.com/acme/api/pull/7. Recorded by ocnus's watch.
-    flags: ABC-123 was started; ABC-124 was not started: ABC-121, in In Review, still blocks it; ABC-125 was not started: it has no Plan
+    flags: ABC-123 was started; ABC-124 was not started: ABC-121, in In Review, still blocks it (a comment on it in Linear says so); ABC-125 was not started: it has no Plan
 ```
 
 A card it leaves because it cannot be sure of it is named too: one whose
@@ -1276,6 +1307,29 @@ in Linear than it reads, one that has a task on this machine already, and one
 `task start` stopped on, with what `task start` said. When Linear cannot be
 asked, the flags say that the cards were not looked for. With no Linear key
 saved, it looks for none and says nothing.
+
+At a merge, it also tells you, on the card in Linear, about each card the
+merge freed in part that another card still holds:
+
+- **A card that a card not done yet still blocks**, itself or the card it
+  was sliced from, gets a comment that names each of them, and says the
+  watch starts it once they are done. Nothing is needed from you.
+- **A card that a canceled card blocks** can never start by itself, since a
+  canceled card is never done. The comment names the canceled card, and asks
+  you what should happen: remove the relation in Linear, then start the card
+  with `ocnus task start`, through its first open slice when it was
+  sliced, or cancel it. Nothing removes a relation for you. The watch also
+  records the question as the card's hand-off, `start` `needs-human`, so
+  that `task log`, `task asks` and the Steps and Cards panels show the card
+  waiting on you, with the question. It waits until the card starts, which
+  records its start, or until you answer it with `task answer`. A later
+  merge that frees it in part again comments again, and does not record the
+  question twice.
+
+The merge's flags say which, as for ABC-124 above, and say so when Linear
+did not make a comment, with why. The merge stays recorded either way. The
+catch-up below comments on nothing and records nothing, so that a card that
+waits is not told the same every half hour.
 
 A start can be missed at the merge: `task start` stopped, Linear could not be
 asked, the chain was off, or the last blocker was closed some other way, such
@@ -1334,6 +1388,35 @@ A pull request closed without merging leaves the task too. Run the command
 yourself for a task ocnus's watch left, once you have kept what it
 named. See
 [herdr/README.md](herdr/README.md#finishing-a-task).
+
+**The Brainstorm chat.** Each space has a Claude chat of its own, outside the
+card flow, where you think out loud, ask about the space's code, and have an
+idea made into a card. On the `vibe` layout it is under the card list, and you
+type to it there. It starts by itself the first time the space is shown, and
+again once it has ended, such as when you `/exit` it: the `brainstorm` mod runs
+`ocnus brainstorm <space> --json`, which finds the space's chat in
+herdr-core, or starts it there when none is running. It keeps running while you
+show another space, switch layouts or close the Herdr app, so each space keeps
+its one chat and its conversation. It knows the space's repos, which it reads
+and never changes, and its Linear teams, and it runs on your own model and
+effort, on the account `billing` names. It is no task and no agent: it has no
+card and records no hand-off, and `task log`, Steps, the Step counts section
+and `ocnus host` read the same with it running. When you ask it for a card,
+it makes one with `ocnus linear new`, in the space's team, or the one you name
+in a space with several, and in its Backlog, and tells you the card's ID and
+link:
+
+```sh
+ocnus linear new my-space 'Export orders as CSV' <<'EOF'
+Staff can download the orders they see as a CSV file.
+EOF
+```
+
+The title is one argument and the description is on stdin; `--team <team>`
+names the team, and `--json` prints one line for programs. The card is then
+like any card nobody has started: `task ls` lists it under Backlog, and the
+Cards panel shows it with Start. See
+[herdr/README.md](herdr/README.md#the-brainstorm-chat).
 
 Each skill also runs on its own in any Claude Code session, as
 `/sdlc-build ABC-122`, `/sdlc-review ABC-122` or `/sdlc-pr ABC-122`.

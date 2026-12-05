@@ -109,6 +109,8 @@ guard_refuses_linear_changes() {
 2. Staff can edit a note
    A staff member can change a note they wrote."
   refused linear block ABC-122 ABC-121
+  refused linear new demo 'Export orders as CSV' <<< "Staff can download the orders they see."
+  refused linear new demo --json --team ABC 'Export orders as CSV' <<< "Staff can download the orders they see."
   refused linear move ABC-122 review
   refused linear move ABC-122 started
   refused linear move ABC-122 done
@@ -210,6 +212,20 @@ billing_is_refused_in_a_worktree() {
   refused billing key < "$TMP/key"
   refused billing key --print
   refused billing nonsense
+}
+
+# Finding a space's Brainstorm chat starts it when none is running, and
+# links the space's repos and trusts its folder first, so `brainstorm` is
+# refused, with --json or without, and for a space whose chat runs too.
+guard_refuses_brainstorm() {
+  guard_machine
+  refused brainstorm demo
+  refused brainstorm demo --json
+  stub_core
+  printf '%s\n' '{"terminals":[{"address":"t7","state":"live","labels":{"ocnus.brainstorm":"demo"}}]}' > "$TMP/hc-ls.json"
+  rm -f "$TMP/hc-calls.log"
+  refused brainstorm demo --json
+  refused brainstorm nope
 }
 
 # Saving a usage reading changes the usage file, and with its agent's words
@@ -666,7 +682,7 @@ guard_quotes_the_command_it_gives() {
 CASES="guard_refuses_install_and_update guard_refuses_space_changes
 guard_refuses_profile_changes guard_refuses_linear_changes guard_refuses_task_changes
 tests_is_refused_in_a_worktree approval_is_refused_in_a_worktree billing_is_refused_in_a_worktree
-chain_is_refused_in_a_worktree usage_record_is_refused_in_a_worktree
+chain_is_refused_in_a_worktree usage_record_is_refused_in_a_worktree guard_refuses_brainstorm
 guard_refuses_a_command_it_does_not_know
 guard_lets_host_report_run guard_lets_a_cards_host_report_run guard_refuses_host_on
 guard_knows_a_worktree_git_made
