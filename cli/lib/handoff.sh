@@ -367,6 +367,11 @@ sql_took() {
 # space, as the table `shown`. Each card's rows are worked out on their own.
 # prev is the id of the row before each row, which the row's figures are
 # read by (cost_view, in cost.sh), and after the id of the row after it.
+# A start row, of `task new` or `task start`, is no step's work, so it has no
+# time and reads as started. The question ocnus's watch asks about a card it
+# could not start (chain.sh), start needs-human, is no work either, so it has
+# no time, and reads as a question; the human's answer to it is timed as the
+# wait on them it ends.
 # A store made before the approved line has no column for it until a
 # hand-off is recorded in it, and the log never adds one, since it reads a
 # store it cannot write too: its rows are read with approved null.
@@ -385,18 +390,18 @@ log_view() {
       window w as (partition by card order by id)),
     timed as (
       select *,
-        case when step in ('new', 'start') or prev_at is null then null
+        case when step = 'new' or (step = 'start' and status <> 'answered') or prev_at is null then null
           else max(cast(strftime('%%s', at) - strftime('%%s', prev_at) as integer), 0) end as seconds,
         case when after is null and status = 'needs-human'
           then max(cast(strftime('%%s', 'now') - strftime('%%s', at) as integer), 0) end as open_seconds
       from base),
     labeled as (
       select *,
-        case when step in ('new', 'start') then 'start'
+        case when step = 'new' or (step = 'start' and status = 'done') then 'start'
           when status = 'answered' and before = 'needs-human' then 'wait'
           else 'step' end as kind,
         status || case when next is null then '' else ', then ' || next end as what,
-        case when step in ('new', 'start') then 'started'
+        case when step = 'new' or (step = 'start' and status = 'done') then 'started'
           when status = 'done' then step || ' done'
           when status = 'needs-human' then step || ' asked a question'
           when status = 'answered' then 'answered'
@@ -413,7 +418,7 @@ log_view() {
     shown as (
       select *,
         case when status = 'needs-human' then 'waiting on the human'
-          when step in ('new', 'start') then 'started'
+          when step = 'new' or (step = 'start' and status = 'done') then 'started'
           when status = 'done' and next = 'merged' then 'merged'
           else label || substr(what, length(status) + 1) end as state
       from labeled)" \
@@ -542,12 +547,14 @@ counts_none() {
 # word is the card's status in the list, the first of these that holds, with
 # its mark, the colour the counts give it, and its need, its place in the
 # order of need, from 0, the most urgent:
-#   Stuck       stuck        0  its agent has any state but blocked, as the
-#                               log says it, or its step failed
+#   Stuck       stuck        0  its agent has any state but blocked or asked,
+#                               as the log says it, or its step failed
 #   Permission  needs-human  1  its agent is blocked on a permission prompt
 #   Approve?    needs-human  1  breakdown asks the human to approve the card
 #   Asking      needs-human  1  its agent is blocked otherwise, or it asks
-#                               any other question but for the merge
+#                               any other question but for the merge, as
+#                               ocnus's watch asks about a card a canceled
+#                               card holds (asked, in agents.sh)
 #   Merge?      needs-human  2  its pull requests wait on the human to merge
 #               or ready           them: ready once ocnus's watch says they
 #                               are ready (the agents table's ready)
@@ -565,7 +572,7 @@ cards_sql() {
           when 'Asking' then 1 when 'Merge?' then 2 when 'Working' then 3 end as need
       from (
         select *,
-          case when (doing is not null and doing <> 'blocked') or status = 'failed' then 'Stuck'
+          case when (doing is not null and doing not in ('blocked', 'asked')) or status = 'failed' then 'Stuck'
             when doing = 'blocked' and prompt = 'permission' then 'Permission'
             when asked = 'approval' then 'Approve?'
             when doing = 'blocked' or asked = 'choice' then 'Asking'
