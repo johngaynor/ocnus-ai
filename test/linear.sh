@@ -1269,6 +1269,120 @@ sent_body() {
   curl_calls | sed -n "${1}p" | sed 's/.*--data-binary \(.*\) --write-out .*/\1/'
 }
 
+# What a question costs, by the rule Linear caps one question by: 0.1 for
+# each field, 1 for each object, and a list's contents once for each item its
+# first: asks for, or 50 times when it gives none, however few it holds, the
+# sum rounded up. The question is a body as sent_body prints it, on stdin. A
+# list is a field whose selection holds nodes or edges, as each of Linear's
+# lists does, and a first: that names a variable takes its value from the
+# body's variables. It counts in tenths, and fails, saying why, on what it
+# cannot read, rather than guess.
+#   sent_body 1 | question_cost
+question_cost() {
+  jq -r '([(.variables // {}) | to_entries[] | select(.value | type == "number") | "\(.key)=\(.value)"] | join(" ")), .query' |
+    awk '
+      # The name that starts at p, which ends where "at" says.
+      function name_from(p,   q) {
+        q = p
+        while (q <= len && substr(text, q, 1) ~ /[_0-9A-Za-z]/) q++
+        at = q
+        return substr(text, p, q - p)
+      }
+      # Where the next thing after p starts: GraphQL reads commas as spaces.
+      function skip_space(p) {
+        while (p <= len && substr(text, p, 1) ~ /[ \t\r\n,]/) p++
+        return p
+      }
+      function bad(why) { printf "question_cost: %s\n", why > "/dev/stderr"; exit 1 }
+      # The arguments of a field, from just after its ( to just after its ),
+      # which it returns. A first: among them, not inside one of their
+      # values, gives the page size, or names a variable that does. One that
+      # names a variable the body has no number for gives none, as Linear
+      # takes it.
+      function arguments(p,   level, c, q, v) {
+        level = 0
+        while (p <= len) {
+          c = substr(text, p, 1)
+          if (c == "\"") {
+            p++
+            while (p <= len && (c = substr(text, p, 1)) != "\"") p += (c == "\\" ? 2 : 1)
+            p++
+          } else if (c == "(" || c == "[" || c == "{") { level++; p++ }
+          else if (c == ")" && level == 0) return p + 1
+          else if (c == ")" || c == "]" || c == "}") { level--; p++ }
+          else if (c == "$") { name_from(p + 1); p = at }
+          else if (c ~ /[_A-Za-z]/) {
+            v = name_from(p)
+            p = skip_space(at)
+            if (level == 0 && v == "first" && substr(text, p, 1) == ":") {
+              p = skip_space(p + 1)
+              c = substr(text, p, 1)
+              if (c ~ /[0-9]/) {
+                q = p
+                while (q <= len && substr(text, q, 1) ~ /[0-9]/) q++
+                first = substr(text, p, q - p) + 0
+                p = q
+              } else if (c == "$") {
+                v = name_from(p + 1)
+                p = at
+                first = (v in given) ? given[v] : -1
+              } else bad("a first: that gives no number: " substr(text, p))
+            }
+          } else p++
+        }
+        bad("arguments with no ) after them")
+      }
+      NR == 1 {
+        n = split($0, pairs, " ")
+        for (k = 1; k <= n; k++) { e = index(pairs[k], "="); given[substr(pairs[k], 1, e - 1)] = substr(pairs[k], e + 1) + 0 }
+        next
+      }
+      { text = text $0 "\n" }
+      # depth is that of the selection being read: -1 before the selection of
+      # the question itself, which the operation, its name and its variables
+      # come before, and -2 after it. field is the last field read, until it
+      # is known whether a selection of its own comes after it.
+      END {
+        len = length(text); depth = -1; field = ""; i = 1
+        while (i <= len) {
+          c = substr(text, i, 1)
+          if (c ~ /[ \t\r\n,]/) { i++; continue }
+          if (c == "#") { while (i <= len && substr(text, i, 1) != "\n") i++; continue }
+          if (depth == -2) bad("more after the question: " substr(text, i))
+          if (c ~ /[_A-Za-z]/) {
+            name = name_from(i)
+            i = skip_space(at)
+            if (depth == -1) continue
+            # An alias, which names the field after it.
+            if (substr(text, i, 1) == ":") { i++; continue }
+            if (field != "") sum[depth] += 1
+            field = name; first = -1
+            if (name == "nodes" || name == "edges") list[depth] = 1
+          } else if (c == "(") i = arguments(i + 1)
+          else if (c == "{") {
+            if (depth == -1) depth = 0
+            else if (field == "") bad("a selection with no field before it: " substr(text, i))
+            else { depth++; pages[depth] = first; field = "" }
+            sum[depth] = 0; list[depth] = 0
+            i++
+          } else if (c == "}") {
+            if (depth == -1) bad("a } before any {")
+            if (field != "") { sum[depth] += 1; field = "" }
+            if (depth == 0) { total = sum[0]; depth = -2 }
+            else {
+              times = 1
+              if (list[depth]) times = (pages[depth] < 0) ? 50 : pages[depth]
+              depth--
+              sum[depth] += 10 + times * sum[depth + 1]
+            }
+            i++
+          } else bad("what it cannot read: " substr(text, i))
+        }
+        if (depth != -2) bad("a question that does not end")
+        print int((total + 9) / 10)
+      }'
+}
+
 # Card ABC-122 with the labels given as JSON objects, and the Type labels
 # Linear has for that name: team ABC's, another team's, and one for the whole
 # workspace when $2 says so.
@@ -3059,6 +3173,33 @@ linear_new_json_is_one_line_a_program_can_read() {
   [ "$(jq -r .id <<< "$out")" = ABC-131 ] || fail "did not make the card titled after --: $out"
 }
 
+# Linear refuses a question that would cost more than 10,000 by its rule
+# (question_cost), saying "Query too complex", however little it would have
+# answered with, so each question linear new asks is within that. The team,
+# asked for with no page size, counted as 50 teams, each with 250 statuses.
+# The rule is checked first on a question whose cost is worked out here: 50
+# teams, each with 3 statuses of two fields, cost 1 + 50 * (1 + 0.1 + (1 +
+# 3 * (1 + 0.2))), which is 286.
+linear_new_keeps_each_question_within_linears_cap() {
+  local rule='{ teams { nodes { id states(first: 3) { nodes { id name } } } } }' n=1 cost count
+  cost=$(jq -cn --arg q "$rule" '{query: $q}' | question_cost 2>&1)
+  [ "$cost" = 286 ] || fail "question_cost counts $cost for 50 teams of 3 statuses, not 286: $rule"
+  listed_demo
+  linear_answers "$(new_team ABC)" "$(new_made 130 "$NEW_TITLE")"
+  printf '%s\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" >/dev/null 2>"$TMP/err" ||
+    fail "linear new exited non-zero: $(cat "$TMP/err")"
+  count=$(curl_count)
+  [ "$count" -gt 0 ] || fail "asked Linear nothing"
+  while [ "$n" -le "$count" ]; do
+    if ! cost=$(sent_body "$n" | question_cost 2>&1); then
+      fail "could not count the cost of question $n: $cost"
+    elif [ "$cost" -gt 10000 ]; then
+      fail "question $n would cost $cost, over Linear's cap of 10,000: $(sent_body "$n" | jq -r .query)"
+    fi
+    n=$((n + 1))
+  done
+}
+
 # In a space with several teams, the card goes in the one --team names, in
 # any case, and with none named it makes nothing and names the teams.
 linear_new_wants_the_team_named_in_a_space_with_several() {
@@ -3165,6 +3306,7 @@ linear_new_wants_a_title_and_a_description() {
 }
 
 NEW_CASES="linear_new_makes_a_card_in_the_teams_backlog linear_new_json_is_one_line_a_program_can_read
+  linear_new_keeps_each_question_within_linears_cap
   linear_new_wants_the_team_named_in_a_space_with_several linear_new_refuses_a_team_that_is_not_the_spaces
   linear_new_without_a_team_says_how_to_set_it linear_new_when_linear_is_out_of_reach_says_so
   linear_new_without_a_key_says_how_to_save_one linear_new_wants_a_title_and_a_description"
