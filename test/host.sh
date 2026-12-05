@@ -203,15 +203,18 @@ recorder_exits_with_no_agent_open() {
 
 # The Brainstorm chat of demo, live in sample $1 beside the terminals the
 # sample has already: herdr-core lists t7, labelled as `ocnus brainstorm`
-# labels the chat, with no label of an agent's, and `hc get` gives it its
+# labels the chat, in its Brainstorm tab of demo's Herdr space, with neither
+# ocnus.space nor ocnus.card, which an agent's has, and `hc get` gives it its
 # shell, 88, under which claude, 900, runs, on the sample's ps.
 host_chat() {
   local list
   mkdir -p "$TMP/host/$1"
   list=$(cat "$TMP/host/$1/hc-ls.json" 2>/dev/null) || list='{"terminals":[]}'
   printf '%s' "$list" | jq -c '.terminals += [{address: "t7", agent: "claude", state: "live",
-    labels: {"ocnus.brainstorm": "demo"}}]' > "$TMP/host/$1/hc-ls.json"
-  printf '%s\n' '{"address":"t7","pid":88,"state":"live","labels":{"ocnus.brainstorm":"demo"}}' > "$TMP/hc-get-t7.json"
+    labels: {"ocnus.brainstorm": "demo", "ocnus.tab": "Brainstorm", "herdr.space": "sp-demo", "herdr.tab": "tb-Brainstorm"}}]' \
+    > "$TMP/host/$1/hc-ls.json"
+  printf '%s\n' '{"address":"t7","pid":88,"state":"live","labels":{"ocnus.brainstorm":"demo","ocnus.tab":"Brainstorm","herdr.space":"sp-demo","herdr.tab":"tb-Brainstorm"}}' \
+    > "$TMP/hc-get-t7.json"
   printf '%5s %5s %6s\n' 88 1 4096 900 88 204800 >> "$TMP/host/$1/ps"
   [ "$1" != 1 ] || cp "$TMP/host/1/hc-ls.json" "$TMP/hc-ls.json"
 }

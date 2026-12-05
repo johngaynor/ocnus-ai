@@ -97,6 +97,16 @@
           "content": {
             "mod": "cpu"
           }
+        },
+        {
+          "id": "test-runs",
+          "type": "block",
+          "size": {
+            "px": 27
+          },
+          "content": {
+            "mod": "test-runs"
+          }
         }
       ],
       "size": {
