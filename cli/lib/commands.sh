@@ -10,39 +10,59 @@ link_line() {
   fi
 }
 
+# install's steps, each named on the line under the bar while it runs, in a
+# terminal that shows the picture (progress.sh): linking, the settings file
+# and the launchd agent on every machine, the dev profiles and PATH on a
+# clone only, and refreshing Herdr once Herdr has been opened. What says
+# that something was skipped, is waiting, could not be done or is left for
+# the human to do is a note, which install prints below the picture once
+# the bar is full.
 cmd_install() {
+  local steps=3
+  if is_clone; then steps=$((steps + 2)); fi
+  if herdr_opened; then steps=$((steps + 1)); fi
+  progress_begin install "$steps"
   require_herdr
   CHANGED=0 SKIPPED=0
+  if herdr_opened; then progress_next "Linking the mods, layouts, skills and agent profiles"
+  else progress_next "Linking the skills and agent profiles"
+  fi
   link_line
   link_all
-  herdr_opened || say "  waiting  $HERDR_WAITS"
+  herdr_opened || note "  waiting  $HERDR_WAITS"
+  progress_next "Checking the settings file"
   settings_init
+  if is_clone; then progress_next "Writing the dev profiles"; fi
   write_review_profiles
 
   # npm already put the command on PATH; a clone has to do it itself.
   if is_clone; then
+    progress_next "Putting ocnus on your PATH"
     say "Putting ocnus on your PATH"
     mkdir -p "$BIN_DIR"
     local me=$REPO/cli/ocnus dst=$BIN_DIR/ocnus
     case $(state_of "$me" "$dst") in
       linked) say "  already at $dst" ;;
       missing) ln -s "$me" "$dst"; say "  linked   $dst" ;;
-      *) say "  skipped  $dst (something else is already there)" ;;
+      *) note "  skipped  $dst (something else is already there)" ;;
     esac
     case ":$PATH:" in
       *":$BIN_DIR:"*) ;;
-      *) say "  note: $BIN_DIR is not on your PATH; add it to run 'ocnus' from anywhere" ;;
+      *) note "  note: $BIN_DIR is not on your PATH; add it to run 'ocnus' from anywhere" ;;
     esac
   fi
   # What brings ocnus's watch on the merges back after a restart.
+  progress_next "Loading the launchd agent"
   merges_launchd
 
   # Before Herdr's first run there is no app to refresh, and nothing linked
   # for it to read.
   if herdr_opened; then
+    progress_next "Refreshing Herdr"
     say "Refreshing Herdr"
     refresh_herdr
   fi
+  progress_end
   say "Done. Switch Herdr to the default layout: pick it from the Layout dropdown, or press ctrl-shift-l until it shows, as you must from Herdr's own layout, which has no dropdown."
 }
 
@@ -94,7 +114,15 @@ cmd_update() {
   merges_wake
 }
 
+# status's checks, each a step of the picture's (progress.sh): herdr-core,
+# the links, the settings file, the dev profiles on a clone only, the
+# spaces, the watch on the merges, the Linear key, which asks Linear and is
+# the slowest, and billing. Under the picture, status prints its report once
+# the bar is full, as it prints it without the picture.
 cmd_status() {
+  local steps=7
+  if is_clone; then steps=8; fi
+  progress_begin status "$steps"
   say "Repo:  $REPO"
   say "Herdr: $APP_HOME"
   say "Skills: $SKILLS_HOME"
@@ -105,6 +133,7 @@ cmd_status() {
   # task start start it. herdr-app and hc both come with Herdr, so either one
   # missing is Herdr not installed. It is asked once, and what it answered
   # goes to the watch on the merges below.
+  progress_next "Checking herdr-core"
   if ! { have_herdr && have_hc; }; then
     printf '  %-10s %s\n' problem "Herdr is not installed. Install it: $HERDR_INSTALL"
     herdr_problems=1
@@ -115,6 +144,7 @@ cmd_status() {
     core=down
     printf '  %-10s %s\n' herdr-core "not running; ocnus starts it when a task needs it"
   fi
+  progress_next "Checking the links"
   # Before Herdr's first run the mods and layouts wait for its folder, which
   # is in order.
   if ! herdr_opened; then
@@ -127,6 +157,7 @@ cmd_status() {
     [ "$s" = linked ] || problems=$((problems + 1))
     printf '  %-10s %s\n' "$s" "$(label "$dst")"
   done < <(wanted)
+  progress_next "Checking the settings file"
   # The settings file, which stops task new and task build when it is not
   # valid settings. Without it read, a review subagent ocnus wrote cannot
   # be compared with what it would write now.
@@ -136,6 +167,7 @@ cmd_status() {
   fi
   # The review subagents a clone writes, rather than links (settings.sh).
   if is_clone; then
+    progress_next "Checking the dev profiles"
     for src in "$REVIEW_SOURCES"/*.md; do
       [ -f "$src" ] || continue
       is_profile "$(review_profile_of "$src")" || continue
@@ -147,6 +179,7 @@ cmd_status() {
   fi
   [ "$problems" = 0 ] || say "$problems not linked or not up to date. Run: ocnus update"
   herdr_opened || say "Herdr has not been opened yet, so the mods and layouts wait. Open it once, then run: ocnus update"
+  progress_next "Checking the spaces"
   say "Spaces: $SPACES"
   local space_problems=0
   check_spaces || space_problems=$?
@@ -157,10 +190,12 @@ cmd_status() {
   if ! have_sqlite && [ -n "$(ls -d "$SPACES"/*/ 2>/dev/null)" ]; then
     say "  note       $SQLITE is not installed, so hand-offs are not recorded."
   fi
+  progress_next "Checking the watch on the merges"
   # ocnus's watch on the merges, and the launchd agent that brings it
   # back after a restart (merges.sh). It only reads: it starts neither.
   local merges_problems=0
   merges_status "$core" || merges_problems=$?
+  progress_next "Checking the Linear key"
   # The Linear key, asked of Linear itself. A key Linear rejects, one that is
   # no key at all, and one that works but cannot change cards are problems.
   # With none saved the rest of ocnus still works, and a key that could
@@ -189,6 +224,7 @@ cmd_status() {
     *) key_out=$(first_sentence "$key_out")
        printf '  %-10s %s\n' note "the key was not checked${key_out:+: $key_out}" ;;
   esac
+  progress_next "Checking billing"
   # Which account the agents run on (billing.sh), and whether an Anthropic
   # API key is saved, never the key itself. On api with none saved, task new
   # and task build stop before an agent starts, so that is a problem. From a
@@ -210,6 +246,9 @@ cmd_status() {
       printf '  %-10s %s\n' key "no Anthropic API key is saved, and the subscription needs none"
     fi
   fi
+  # The bar is full, and the report is printed below the picture: the
+  # lines that close it are printed after it, as without the picture.
+  progress_end
   if [ "$problems" -gt 0 ] || [ "$herdr_problems" -gt 0 ] || [ "$space_problems" -gt 0 ] ||
     [ "$merges_problems" -gt 0 ] || [ "$settings_problems" -gt 0 ] || [ "$key_problems" -gt 0 ] ||
     [ "$billing_problems" -gt 0 ]; then

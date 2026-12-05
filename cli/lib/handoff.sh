@@ -459,7 +459,8 @@ COUNT_STEPS='define plan breakdown start build review pr'
 # stands on no step, and this is null for it. The counts and the card list
 # both place a card by it, as the column stand of the table latest
 # (log_cards), so a card's dot in the Step counts section and its row in the
-# card list are on the same step.
+# card list are on the same step. `task asks` gives a permission prompt
+# the step its card stands on by it too (asks_stands, in asks.sh).
 stand_sql() {
   printf '%s' "case when status = 'done'
       then case next when 'setup' then 'start' when 'merged' then null else next end

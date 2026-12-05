@@ -84,8 +84,8 @@ link_all() {
     case $(state_of "$src" "$dst") in
       linked) ;;
       missing) ln -s "$src" "$dst"; say "  linked   $(label "$dst")"; added=$((added + 1)) ;;
-      elsewhere) say "  skipped  $(label "$dst") (already a link to $(readlink "$dst"))"; skipped=$((skipped + 1)) ;;
-      blocked) say "  skipped  $(label "$dst") (a real file is in the way; move it aside to use ours)"; skipped=$((skipped + 1)) ;;
+      elsewhere) note "  skipped  $(label "$dst") (already a link to $(readlink "$dst"))"; skipped=$((skipped + 1)) ;;
+      blocked) note "  skipped  $(label "$dst") (a real file is in the way; move it aside to use ours)"; skipped=$((skipped + 1)) ;;
     esac
   done < <(wanted)
   [ "$added" -gt 0 ] || say "  nothing new to link"
@@ -124,7 +124,7 @@ refresh_herdr() {
   local current
   current=$(herdr_app status 2>/dev/null | sed -n 's/.*"layout": *"\([^"]*\)".*/\1/p' | head -n 1) || true
   if [ -z "$current" ]; then
-    say "  the Herdr app is not open; it picks everything up when it starts"
+    note "  the Herdr app is not open; it picks everything up when it starts"
     return 0
   fi
   local other=main
@@ -133,6 +133,6 @@ refresh_herdr() {
   if herdr_app do layout.switch "{\"name\":\"$current\"}" >/dev/null 2>&1; then
     say "  refreshed Herdr (layout: $current)"
   else
-    say "  could not switch Herdr back to '$current'; pick it from the Layout dropdown or press ctrl-shift-l"
+    note "  could not switch Herdr back to '$current'; pick it from the Layout dropdown or press ctrl-shift-l"
   fi
 }

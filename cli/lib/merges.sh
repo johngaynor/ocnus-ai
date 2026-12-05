@@ -260,7 +260,7 @@ merges_launchd() {
   fi
   say "Loading the launchd agent that wakes ocnus's watch on the merges after a restart"
   command -v launchctl >/dev/null 2>&1 || {
-    say "  skipped  launchctl is not on this machine, so ocnus's watch on the merges does not come back after a restart on its own"
+    note "  skipped  launchctl is not on this machine, so ocnus's watch on the merges does not come back after a restart on its own"
     return 0
   }
   uid=$(id -u) && service=gui/$uid/$MERGES_LABEL
@@ -277,7 +277,7 @@ merges_launchd() {
     tmp=$MERGES_PLIST.ocnus.$$
     if ! { mkdir -p "${MERGES_PLIST%/*}" && printf '%s\n' "$text" > "$tmp" && mv -f "$tmp" "$MERGES_PLIST"; } 2>/dev/null; then
       rm -f "$tmp" 2>/dev/null || true
-      say "  problem  could not write $MERGES_PLIST, so ocnus's watch on the merges does not come back after a restart on its own"
+      note "  problem  could not write $MERGES_PLIST, so ocnus's watch on the merges does not come back after a restart on its own"
       return 0
     fi
     [ "$loaded" = 0 ] || launchctl bootout "$service" >/dev/null 2>&1 || true
@@ -289,7 +289,7 @@ merges_launchd() {
   else
     why=$(printf '%s' "$why" | tr -s '\n' ' ')
     why=${why% }
-    say "  problem  launchctl could not load $MERGES_PLIST${why:+ ($why)}, so ocnus's watch on the merges does not come back after a restart on its own. Run: ocnus update"
+    note "  problem  launchctl could not load $MERGES_PLIST${why:+ ($why)}, so ocnus's watch on the merges does not come back after a restart on its own. Run: ocnus update"
   fi
 }
 
