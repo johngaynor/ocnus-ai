@@ -3036,6 +3036,9 @@ linear_new_makes_a_card_in_the_teams_backlog() {
     fail "linear new exited non-zero: $(cat "$TMP/err")"
   [ "$(curl_count)" = 2 ] || fail "asked Linear $(curl_count) times, not twice: $(curl_calls)"
   [ "$(sent_body 1 | jq -c '.variables')" = '{"team":"ABC"}' ] || fail "did not ask for the team by its key: $(sent_body 1)"
+  # Linear refuses the question as too complex unless it asks for one team.
+  sent_body 1 | jq -r .query | grep -q 'teams(first: 1,' ||
+    fail "did not ask for one team, which Linear refuses as too complex: $(sent_body 1 | jq -r .query)"
   [ "$(new_inputs)" = "$(jq -cn --arg title "$NEW_TITLE" --arg body "$NEW_BODY" \
     '{teamId: "team-abc", stateId: "s-backlog", title: $title, description: $body}')" ] ||
     fail "did not make the card in the team's Backlog with its title and description: $(new_inputs)"

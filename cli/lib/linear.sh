@@ -1423,9 +1423,11 @@ linear_block() {
 # it, and the card list shows it with Start, like any card nobody has started.
 
 # The question for linear new: the team, by its key, with Linear's own id for
-# it and its statuses.
+# it and its statuses. A key names one team, so it asks for one: Linear
+# costs a question before it answers it, and without first it counts a page
+# of 50 teams, each with its 250 statuses, and refuses it as too complex.
 NEW_TEAM_QUERY='query($team: String!) {
-  teams(filter: {key: {eq: $team}}) { nodes { id key states(first: 250) { nodes { id name type position } } } }
+  teams(first: 1, filter: {key: {eq: $team}}) { nodes { id key states(first: 250) { nodes { id name type position } } } }
 }'
 # The change that makes the card. Its answer gives back what Linear made, to
 # be read back.
