@@ -192,6 +192,27 @@ a test case, one of the cases a run runs, and not an entry in the
 `test-runs` pool, through which the runs of ocnus's own tests share the
 processors.
 
+## Event
+
+One thing a card's agent did, as `ocnus task events` lists it under the
+step it did it in, from the transcript Claude Code keeps of the agent's
+session: its time, its kind and one line of text, never a file's contents
+or a diff. Its kind is one of six:
+
+- **edit**: the agent edited files, with Claude Code's `Edit` or `Write`.
+  Edits made one after another are one event, which names each file once.
+- **test run**: the agent ran a test run through `ocnus tests run`, with
+  how many cases passed and how many failed when they can be read.
+- **commit**: the agent made a commit, with its short hash and its subject.
+- **command**: any other command the agent ran, with what it was for.
+- **question**: what the agent asked the human in a `needs-human`
+  hand-off.
+- **answer**: what the human said to the agent in its tab.
+
+A step whose agent's session ocnus did not record, or whose transcript
+Claude Code no longer keeps, is not recorded: it has no events, which is
+not the same as a step in which the agent did nothing.
+
 ## Cost at API prices and spend
 
 What a card's agents cost, as Claude Code reports it for each session,

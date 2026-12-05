@@ -300,12 +300,15 @@ task log demo --json
 task log demo ABC-122
 task log demo ABC-122 --json
 task asks demo
-task asks demo --json'
+task asks demo --json
+task events demo ABC-122
+task events demo ABC-122 --json'
 
 # Run every read, and print what each printed and how it exited. How long a
-# card has stood where it is, how old the usage reading is, and how long ago
-# a question was asked, count on from now, so they are left out. In the list
-# of cards the card's total follows the time.
+# card has stood where it is, how old the usage reading is, how long ago a
+# question was asked, and the end of the step under way in a card's events,
+# count on from now, so they are left out. In the list of cards the card's
+# total follows the time.
 all_reads() {
   local r code
   while IFS= read -r r; do
@@ -318,7 +321,8 @@ all_reads() {
       -e 's/read [0-9][0-9dhms ]* ago/read (time) ago/' -e 's/"age":"[^"]*"/"age":(time)/' \
       -e 's/(asked [0-9TZ:-]+, )[0-9][0-9dhms ]* ago/\1(time) ago/' \
       -e 's/("at":"[^"]*","seconds":)[0-9]+(,"summary")/\1(time)\2/g' \
-      -e 's/"waiting":"waiting on the human for [^"]*"/"waiting":(time)/g'
+      -e 's/"waiting":"waiting on the human for [^"]*"/"waiting":(time)/g' \
+      -e 's/("end":")[^"]*(","open":true)/\1(time)\2/g'
 }
 
 # They print what the usual copy prints, and leave the machine exactly as it
