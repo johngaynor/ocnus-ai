@@ -364,6 +364,15 @@ test_runs_code() {
   for f in "$@"; do grep -v '^ *//' "$TEST_RUNS_MOD/$f"; done
 }
 
+# What every child of the sidebar but the test-runs block needs at least, in
+# the layout on stdin, worked out apart from fit.js: each one's px, else its
+# min, as the Ocnus spaces panel's on vibe, else its lists' min, as default's
+# column of lists.
+sidebar_least() {
+  jq '[.. | objects | select(.id? == "sidebar")][0].children
+    | map(select(.content.mod? != "test-runs") | .size.px // .min // ([.children[]?.min] | add)) | add'
+}
+
 # The section sits in the default layout's sidebar directly under CPU: in
 # the one block of the layout that names the mod, the sidebar's own child
 # right after CPU's, and shown. Its px is one line, as fit.js sizes the block
@@ -404,14 +413,16 @@ test_runs_section_sits_under_cpu() {
 # are, and the block is never less than one line. A block that is not a
 # column's child, or a window whose height is not known, gets no px, and
 # every row. The showcase places the block in its sidebar, so it grows there
-# too.
+# too. So does vibe, last in its sidebar, under CPU, where the one other
+# child with no px is the Ocnus spaces panel, which needs its min: in a
+# short window the rows that fit show there as on default, and the panel
+# keeps its min.
 test_runs_section_fits_the_window() {
   local layout others out want
   layout=$(cat "$ROOT/herdr/layouts/default.json")
   # What every other child of the sidebar needs at least, from the layout:
   # each block's px, and the column of lists at its lists' min.
-  others=$(jq '[.. | objects | select(.id? == "sidebar")][0].children
-    | map(select(.content.mod? != "test-runs") | .size.px // ([.children[]?.min] | add)) | add' <<< "$layout")
+  others=$(sidebar_least <<< "$layout")
   out=$(FIT_OTHERS=$others fit_js "$layout" '
     const others = Number(process.env.FIT_OTHERS);
     const show = (s) => JSON.stringify([s.rows, s.more, s.px]);
@@ -452,6 +463,24 @@ $want"
     console.log(at?.parent?.id, at?.parent?.type, room(at, 1000) !== null);') || { fail "$out"; return; }
   [ "$out" = 'sidebar column true' ] ||
     fail "showcase.json does not place the test-runs mod as a child of its sidebar, so that it can grow: $out"
+  # vibe places it last in its sidebar, where what the others need at least
+  # is each block's px and the Ocnus spaces panel's min. With six runs in a
+  # window 84px taller than that, it shows as on default, two rows and a
+  # line for the four more, and the panel keeps its min.
+  layout=$(cat "$ROOT/herdr/layouts/vibe.json")
+  others=$(sidebar_least <<< "$layout")
+  out=$(FIT_OTHERS=$others fit_js "$layout" '
+    const others = Number(process.env.FIT_OTHERS);
+    const at = find(layout, (n) => n.content?.mod === "test-runs");
+    const tall = others + 400;
+    const short = others + 84;
+    const six = fit(6, room(at, short));
+    console.log(at?.parent?.id, at?.parent?.type, room(at, tall) === tall - others, room(at, short),
+      JSON.stringify([six.rows, six.more, six.px]), below(six), others + six.px <= short);') ||
+    { fail "$out"; return; }
+  want='sidebar column true 84 [2,4,74] true true'
+  [ "$out" = "$want" ] ||
+    fail "fit.js did not size the block on vibe as it should, with every other child of the sidebar needing $others px. It gave: $out, and not: $want"
   for want in 'const MOD = "test-runs";' 'find(layout(), (n) => n.content?.mod === MOD)' \
     'fit(count, room(at, this.tall))' 'run("layout.resize", { id: at.node.id, px })' 'runs.slice(0, shown.rows)' \
     'globalThis.window.viewport_size().height / (Number(settings().zoom) || 1)'; do
@@ -506,21 +535,23 @@ $(test_runs_code fit.js)"
 
 # herdr/README.md's What's here has a row for the mod, which links to its
 # docs file. That file points to The Test runs section, which it holds, and
-# which says what a row shows and when the block grows, and the default
-# layout's docs file names the section right under CPU. README.md's sentence
-# on the default layout, under Setting up a machine, names the section right
-# under CPU too. A sentence may wrap onto the next line, so each is read as
-# one.
+# which says what a row shows and when the block grows, and the docs files of
+# the default and vibe layouts name the section right under CPU. README.md's
+# sentence on the default layout, under Setting up a machine, names the
+# section right under CPU too. A sentence may wrap onto the next line, so
+# each is read as one.
 readmes_describe_the_test_runs_section() {
-  local f=$ROOT/herdr/guide/mods/test-runs.md part text want
+  local f=$ROOT/herdr/guide/mods/test-runs.md part text want layout
   grep -qF '| [`mods/test-runs/`](guide/mods/test-runs.md) |' "$ROOT/herdr/README.md" ||
     fail "herdr/README.md's What's here has no row for mods/test-runs/ that links to its docs file"
   [ -f "$f" ] || { fail "there is no herdr/guide/mods/test-runs.md"; return; }
   grep -qF '[The Test runs section](#the-test-runs-section)' "$f" ||
     fail "herdr/guide/mods/test-runs.md does not point to The Test runs section"
-  text=$(tr '\n' ' ' < "$ROOT/herdr/guide/layouts/default.md")
-  case $text in *'the Test runs section right under CPU'*) ;;
-    *) fail "herdr/guide/layouts/default.md does not name the Test runs section right under CPU" ;; esac
+  for layout in default vibe; do
+    text=$(tr '\n' ' ' < "$ROOT/herdr/guide/layouts/$layout.md")
+    case $text in *'the Test runs section right under CPU'*) ;;
+      *) fail "herdr/guide/layouts/$layout.md does not name the Test runs section right under CPU" ;; esac
+  done
   part=$(awk '/^#+ / { on = ($0 == "## The Test runs section") } on' "$f")
   [ -n "$part" ] || { fail "herdr/guide/mods/test-runs.md has no The Test runs section"; return; }
   text=$(printf '%s' "$part" | tr '\n' ' ')
