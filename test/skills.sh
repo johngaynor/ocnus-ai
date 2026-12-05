@@ -109,12 +109,13 @@ approval_starts_the_build() {
 }
 
 # Nothing offers to start a card later any more: no skill, prompt, the help
-# in cli/ocnus or a README. A card is held by task start, not by the human.
-# The case's copy of the repo has no READMEs, so they are read where the
-# tests are.
+# in cli/ocnus or a doc, a README or a file docs_files lists beside them. A
+# card is held by task start, not by the human. The case's copy of the repo
+# has no docs, so they are read where the tests are.
 nothing_offers_to_start_later() {
   local f found
-  for f in "$REPO"/skills/*/SKILL.md "$REPO"/prompts/*.md "$REPO/cli/ocnus" "$ROOT/README.md" "$ROOT/herdr/README.md"; do
+  for f in "$REPO"/skills/*/SKILL.md "$REPO"/prompts/*.md "$REPO/cli/ocnus" $(docs_files); do
+    case $f in /*) ;; *) f=$ROOT/$f ;; esac
     [ -f "$f" ] || { fail "there is no $f"; continue; }
     found=$(grep -n -i -E 'start(ing)? (it |the build phase |the card )?later|(hold|held) (it |the build phase )?(back )?for later|approve and start' "$f") || true
     [ -z "$found" ] || fail "$f still offers to start a card later: $found"

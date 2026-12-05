@@ -2099,24 +2099,26 @@ report_judges_nothing() {
 }
 
 # Nothing describes what the report no longer says: `ocnus help` and the
-# READMEs speak of no time at its limit, no number from which the host was
-# the limit, no slowdown, no stretch, no network as a cause and no verdict,
-# and of no step, phase or test run that used the most, held the most or
-# was open longest. The case's copy of the repo has no READMEs, so they are
-# read where the tests are. The part of herdr/README.md on the opened agent
-# is read for every word but stretch: it describes a card's Trace, whose
-# stretches, in the glossary's sense, are no stretches of the report's.
+# docs, the READMEs and the files docs_files lists beside them, speak of no
+# time at its limit, no number from which the host was the limit, no
+# slowdown, no stretch, no network as a cause and no verdict, and of no
+# step, phase or test run that used the most, held the most or was open
+# longest. The case's copy of the repo has no docs, so they are read where
+# the tests are. The part on the opened agent, under its heading in the
+# needs-you mod's docs file, is read for every word but stretch: it
+# describes a card's Trace, whose stretches, in the glossary's sense, are no
+# stretches of the report's.
 nothing_speaks_of_a_limit_or_a_verdict() {
   local f name found words
   words='at its limit|at their limit|was the limit|verdict|upgrade|slower|may be the cause|cannot tell yet|used the most|held the most|open longest'
   "$E" help > "$TMP/help" 2>&1 || fail "ocnus help exited non-zero: $(cat "$TMP/help")"
-  for f in "$TMP/help" "$ROOT/README.md" "$ROOT/herdr/README.md"; do
-    name=${f#"$ROOT"/}
-    [ "$f" != "$TMP/help" ] || name='ocnus help'
+  for name in 'ocnus help' $(docs_files); do
+    f=$ROOT/$name
+    [ "$name" != 'ocnus help' ] || f=$TMP/help
     [ -s "$f" ] || { fail "there is no $name"; continue; }
     found=$(awk -v all="$words|stretch" -v trace="$words" '
-      /^(#|##|###) / { part = $0 }
-      tolower($0) ~ (part == "### The opened agent" ? trace : all) { print NR ":" $0 }' "$f")
+      /^(#|##|###) / { part = $0; sub(/^#+ /, "", part) }
+      tolower($0) ~ (part == "The opened agent" ? trace : all) { print NR ":" $0 }' "$f")
     [ -z "$found" ] || fail "$name still speaks of what the report no longer says: $found"
   done
 }

@@ -504,26 +504,29 @@ $(test_runs_code fit.js)"
   done
 }
 
-# herdr/README.md's table has a row for the mod, its row for the default
-# layout names the section right under CPU, and The Test runs section says
-# what a row shows and when the block grows. README.md's sentence on the
-# default layout, under Setting up a machine, names the section right under
-# CPU too. A sentence may wrap onto the next line, so each is read as one.
+# herdr/README.md's What's here has a row for the mod, which links to its
+# docs file. That file points to The Test runs section, which it holds, and
+# which says what a row shows and when the block grows, and the default
+# layout's docs file names the section right under CPU. README.md's sentence
+# on the default layout, under Setting up a machine, names the section right
+# under CPU too. A sentence may wrap onto the next line, so each is read as
+# one.
 readmes_describe_the_test_runs_section() {
-  local row part text want
-  row=$(grep -F '| `mods/test-runs/` |' "$ROOT/herdr/README.md") || row=
-  [ -n "$row" ] || fail "herdr/README.md's table has no row for mods/test-runs/"
-  case $row in *'[The Test runs section](#the-test-runs-section)'*) ;;
-    *) fail "herdr/README.md's row for mods/test-runs/ does not point to The Test runs section: $row" ;; esac
-  row=$(grep -F '| `layouts/default.json` |' "$ROOT/herdr/README.md") || row=
-  case $row in *'the Test runs section right under CPU'*) ;;
-    *) fail "herdr/README.md's row for layouts/default.json does not name the Test runs section right under CPU: $row" ;; esac
-  part=$(awk '/^#+ / { on = ($0 == "### The Test runs section") } on' "$ROOT/herdr/README.md")
-  [ -n "$part" ] || { fail "herdr/README.md has no The Test runs section"; return; }
+  local f=$ROOT/herdr/guide/mods/test-runs.md part text want
+  grep -qF '| [`mods/test-runs/`](guide/mods/test-runs.md) |' "$ROOT/herdr/README.md" ||
+    fail "herdr/README.md's What's here has no row for mods/test-runs/ that links to its docs file"
+  [ -f "$f" ] || { fail "there is no herdr/guide/mods/test-runs.md"; return; }
+  grep -qF '[The Test runs section](#the-test-runs-section)' "$f" ||
+    fail "herdr/guide/mods/test-runs.md does not point to The Test runs section"
+  text=$(tr '\n' ' ' < "$ROOT/herdr/guide/layouts/default.md")
+  case $text in *'the Test runs section right under CPU'*) ;;
+    *) fail "herdr/guide/layouts/default.md does not name the Test runs section right under CPU" ;; esac
+  part=$(awk '/^#+ / { on = ($0 == "## The Test runs section") } on' "$f")
+  [ -n "$part" ] || { fail "herdr/guide/mods/test-runs.md has no The Test runs section"; return; }
   text=$(printf '%s' "$part" | tr '\n' ' ')
   for want in 'ocnus tests ls --json' 'every 2 seconds' '+N more' 'how long ago it started' \
     'the processors it holds' '`old mode`' 'No test runs going' 'a row taller'; do
-    case $text in *"$want"*) ;; *) fail "herdr/README.md's The Test runs section does not say: $want" ;; esac
+    case $text in *"$want"*) ;; *) fail "herdr/guide/mods/test-runs.md's The Test runs section does not say: $want" ;; esac
   done
   text=$(awk '/^## / { on = ($0 == "## Setting up a machine") } on' "$ROOT/README.md" | tr '\n' ' ')
   grep -qE 'the Test runs section +right +under +CPU' <<< "$text" ||

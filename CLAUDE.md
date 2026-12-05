@@ -54,6 +54,8 @@ They are the patterns of `herdr/.gitignore`, seen from the repo's root, and a ca
 The CLI is `cli/ocnus`, which sets the paths and sources the files in `cli/lib/`.
 A new file in `cli/lib/` must be added to the list in `cli/ocnus`; a new test case must be added to `CASES` in its test file; a new test area is a new file in `test/`, which `test/run.sh` finds by itself.
 A new mod in `herdr/mods/` must be given a block of its own in `herdr/layouts/showcase.json`, the layout that places every mod ocnus links: `showcase_places_every_mod` in `test/install.sh` fails, naming the mod, until it is.
+A new mod also gets a docs file of its own, `herdr/guide/mods/<mod>.md`, and a row in What's here in `herdr/README.md` at its sorted place: a link to that file over the mod's path, then one sentence on what the mod is.
+A new layout gets `herdr/guide/layouts/<layout>.md` and its row the same way, and `every_mod_and_layout_has_its_file` in `test/docs.sh` fails, naming the mod or layout, until it has both.
 
 ## Words
 
@@ -67,11 +69,12 @@ Write docs one sentence per line, so that a change to a sentence changes its lin
 A line break inside a paragraph shows as a space, so a doc reads as it did.
 A list item's first sentence starts the item, and each sentence after it goes on a line of its own, indented as the item's text is.
 A table keeps each row on one line, with one sentence per table cell.
-A list that other cards add to, such as the real tools each test area uses or the commands a worktree's copy may run, has one item per line, sorted, and a new item goes at its sorted place, never appended at the end.
+A list that other cards add to, such as the real tools each test area uses, the commands a worktree's copy may run or the rows of What's here in `herdr/README.md`, has one item per line, sorted, and a new item goes at its sorted place, never appended at the end.
 Git merges two cards' items into such a list when an unchanged line sits between them, and conflicts when they sort into the same place.
 A doc not yet written one sentence per line, such as a README, keeps its lines until a card moves its text into one that is: put each sentence you add or change there on a line of its own, and leave the lines around it as they are.
 `test/docs.sh` checks the docs written one sentence per line and the lists that cards add to, and a card that writes another such doc or makes another such list adds it there.
 To find the tests a docs change needs, search `test/` for the file's path and its name, as in `git grep -l CLAUDE.md test/`, and run those areas.
+A change to a README or to a file under `guide/` or `herdr/guide/` needs the areas that call `docs_files` too, which lists those files for the checks that read them all, as `git grep -l docs_files test/` finds.
 
 ## Working in a worktree
 
