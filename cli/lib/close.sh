@@ -1,5 +1,5 @@
-# Putting a card's write-up session away once its build phase has started.
-# Sourced by cli/ocnus.
+# Putting a card's write-up session away once its build phase has started,
+# and a research card's session once it has ended. Sourced by cli/ocnus.
 
 # Once `task start` has opened a card's build tab, the write-up agent, in the
 # tab `task new` named after the card, has nothing left to do. Nor has it
@@ -10,6 +10,11 @@
 # that turn to end, ends the agent's Claude session with /exit, waits for the
 # tab's own shell to come back, then closes the tab, as `task finish` closes a
 # task's.
+#
+# A research card's agent, in the same tab, has nothing left to do once the
+# human has closed the card: `task handoff` starts `task close` for it the
+# same way once it has recorded the card's end, research done with merged
+# next (handoff.sh), and `task close` calls it the research session.
 #
 # The clean exit is what puts the session away in the Claude app too. With
 # Remote Control on, Claude Code archives its session in the app's list as it
@@ -104,52 +109,69 @@ end_agent() {
   done
 }
 
-# Put a card's write-up session away, once its build phase has started: end
-# the agent in each terminal of the tab named after the card, as end_agent
-# does, then close the tab. `task start` runs it detached, so it waits for the
-# turn of the agent that ran `task start`. It refuses to run in one of the
-# tab's own terminals, which would wait on its own turn.
+# Which session of a card `task close` puts away, as one word: research for a
+# research card, whose latest start, the new row `task new` recorded, names
+# research next, and write-up for any other card, or when the store cannot
+# be read.
+#   close_kind <space> <card ID, in upper case>
+close_kind() {
+  local next=''
+  if have_sqlite && [ -f "$STORE" ]; then
+    next=$(store "$STORE" "select next from handoffs where space = $(sql_str "$1") and card = $(sql_str "$2")
+      and step = 'new' order by id desc limit 1;") || next=''
+  fi
+  if [ "$next" = research ]; then printf 'research\n'; else printf 'write-up\n'; fi
+}
+
+# Put a card's write-up session away, once its build phase has started, or a
+# research card's session, once it has ended: end the agent in each terminal
+# of the tab named after the card, as end_agent does, then close the tab.
+# `task start` runs it detached, so it waits for the turn of the agent that
+# ran `task start`, and `task handoff` does the same at a research card's
+# end. It refuses to run in one of the tab's own terminals, which would wait
+# on its own turn.
 task_close() {
-  local name=${1:-} card=${2:-} dir sep=$'\x1f' tab terms='' found=0 t rc left=0
+  local name=${1:-} card=${2:-} dir sep=$'\x1f' tab terms='' found=0 t rc left=0 kind
   dir=$(space_dir "$name")
   [ -n "$card" ] ||
     die "which card? Usage: ocnus task close $name <card>, like: ocnus task close $name ABC-122"
   [[ $card =~ $CARD_RE ]] || die "'$card' is not a card ID like ABC-122."
   [ "$#" -le 2 ] || die "usage: ocnus task close <space> <card>"
   card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
+  kind=$(close_kind "$name" "$card")
   command -v jq >/dev/null 2>&1 ||
-    die "jq is not installed, so $card's write-up tab could not be found. Nothing was changed."
-  have_hc || die "Herdr's hc is not installed, so $card's write-up tab could not be found. Nothing was changed."
+    die "jq is not installed, so $card's $kind tab could not be found. Nothing was changed."
+  have_hc || die "Herdr's hc is not installed, so $card's $kind tab could not be found. Nothing was changed."
 
   agents_read "$name" "$dir"
   [ "$AGENTS_ON" = 1 ] ||
-    die "neither herdr-core nor the Herdr app could list the tabs of the space for '$name', so $card's write-up tab could not be found. Nothing was changed."
+    die "neither herdr-core nor the Herdr app could list the tabs of the space for '$name', so $card's $kind tab could not be found. Nothing was changed."
   while IFS=$sep read -r tab t; do
     [ "$tab" = "$card" ] || continue
     found=1 terms=$t
   done <<< "$AGENT_TABS"
   if [ "$found" = 0 ]; then
-    say "Nothing to put away: no write-up tab named $card is open in the space for '$name'"
+    say "Nothing to put away: no $kind tab named $card is open in the space for '$name'"
     return 0
   fi
   for t in $terms; do
     [ "$t" != "${HC_TERMINAL_ID:-}" ] ||
-      die "this runs in $card's write-up tab, in $t, so it would wait on its own turn. Run it in another terminal. Nothing was changed."
+      die "this runs in $card's $kind tab, in $t, so it would wait on its own turn. Run it in another terminal. Nothing was changed."
   done
   # Before any agent is ended: a tab that cannot be closed is left whole.
   for t in $terms; do
     [ "$(terminal_doing "$t")" != unknown ] ||
-      die "$t, in $card's write-up tab, runs a program that reports no status, or hc cannot answer for it, so the tab is left open. Close the tab $card yourself once it is done with. Nothing was changed."
+      die "$t, in $card's $kind tab, runs a program that reports no status, or hc cannot answer for it, so the tab is left open. Close the tab $card yourself once it is done with. Nothing was changed."
   done
 
-  say "Putting away $card's write-up session in the space for '$name'"
+  say "Putting away $card's $kind session in the space for '$name'"
   for t in $terms; do
     rc=0
     end_agent "$t" || rc=$?
     [ "$rc" = 0 ] || left=1
   done
   [ "$left" = 0 ] ||
-    die "left $card's write-up tab open, since what runs there has not ended. Close the tab $card yourself once it has."
+    die "left $card's $kind tab open, since what runs there has not ended. Close the tab $card yourself once it has."
   # The app's tab first, then whatever herdr-core still has labelled for it,
   # which covers a tab the app shows under another name.
   if herdr_running; then
@@ -158,34 +180,37 @@ task_close() {
   else
     end_task_terminals "$name" "$card"
   fi
-  say "Put away $card's write-up session"
+  say "Put away $card's $kind session"
 }
 
 # Start `task close` for a card's write-up session, from `task start` once the
-# build tab is open, or once it has held the card: detached in herdr-core, so that it outlives the turn of
-# the agent that ran `task start`, and in the space's folder, which stays. Its
+# build tab is open, or once it has held the card, or for a research card's
+# session, from `task handoff` once it has recorded the card's end, which
+# gives research as $4: detached in herdr-core, so that it outlives the turn of
+# the agent that ran the command, and in the space's folder, which stays. Its
 # terminal has none of ocnus's or Herdr's labels, so the Herdr app does
 # not show it and `host` does not count it as an agent; no parent, so it goes
 # on when the tab that started it closes; no --keep, so nothing brings it back
 # after a restart; and --rm, so it is gone once it has ended. hc lets one live
 # terminal hold a name, so a second `task start` for the card finds one
 # already waiting.
-#   start_close <space> <card> <the space's folder>
+#   start_close <space> <card> <the space's folder> [research]
 start_close() {
-  local name=$1 card=$2 dir=$3 low out state
+  local name=$1 card=$2 dir=$3 kind=${4:-write-up} low out state tag
   low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
+  tag=$(printf '%-8s' "$kind")
   if out=$(hc_cmd run --bg --no-parent --rm --name "ocnus-close-$low" --cwd "$dir" \
       -- "$REPO/cli/ocnus" task close "$name" "$card" </dev/null 2>&1); then
-    say "  write-up  $card's write-up session is put away once its agent's turn ends"
+    say "  $tag  $card's $kind session is put away once its agent's turn ends"
     return 0
   fi
   state=$(hc_cmd get "ocnus-close-$low" --json 2>/dev/null) || state=
   case $state in
     *'"state":"live"'* | *'"state": "live"'*)
-      say "  write-up  $card's write-up session is already waiting to be put away"
+      say "  $tag  $card's $kind session is already waiting to be put away"
       return 0
       ;;
   esac
   out=$(printf '%s' "$out" | tr -s '\n' ' ')
-  say "  note      $card's write-up session stays open: herdr-core could not start what puts it away${out:+ (${out% })}. Close its tab yourself once its agent's turn has ended."
+  say "  note      $card's $kind session stays open: herdr-core could not start what puts it away${out:+ (${out% })}. Close its tab yourself once its agent's turn has ended."
 }

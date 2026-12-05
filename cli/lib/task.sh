@@ -24,6 +24,11 @@ CARD_RE='^[A-Za-z][A-Za-z0-9]*-[0-9]+$'
 CARD_SKILLS='sdlc-define sdlc-plan sdlc-breakdown'
 # The agent's first message. {card} and {space} are filled in.
 CARD_PROMPT=$REPO/prompts/task-new.md
+# A card typed research asks a question, not for a change. `task new` starts
+# the research agent for it in the write-up agent's place, with the one skill
+# that answers the question, and this first message, filled in the same way.
+RESEARCH_SKILLS='sdlc-research'
+RESEARCH_PROMPT=$REPO/prompts/task-research.md
 # The skills the agent builds a card with, in the order it uses them: the
 # refresh step, which checks the card's Plan against what has merged since it
 # was written, then the build step, then the review step, which sends what it
@@ -40,9 +45,11 @@ HARNESS=${OCNUS_HARNESS:-claude}
 # tools its steps use. The write-up's is for `task new`, the build's for
 # `task build`, whose one session also reviews the build. Each runs on the
 # model and effort the settings file names for it, under the name after it
-# (settings.sh).
+# (settings.sh). The research's is for `task new` too, for a research card,
+# and runs on the write-up's model and effort, CARD_SETTINGS.
 CARD_PROFILE=ocnus-write-up CARD_SETTINGS=write-up
 BUILD_PROFILE=ocnus-build BUILD_SETTINGS=build
+RESEARCH_PROFILE=ocnus-research
 # The MCP servers a profile's session has, and no others: Linear's own, under
 # the name the profiles' tools are given with.
 PROFILE_MCP=$REPO/agents/linear-mcp.json
@@ -143,18 +150,26 @@ account_args() {
 # Stop if Linear has no such card, before an agent is started on it: a
 # mistyped ID is caught now, not by the agent after it has looked for the card.
 # Only a definite no stops it. With no key saved, Linear is not asked; when it
-# cannot be asked, the card starts as before, with a note saying why.
+# cannot be asked, the card starts as before, with a note saying why, which
+# it leaves in CARD_NOTE for `task new` to say once nothing else can stop it.
+# It leaves the card's type in Linear in CARD_TYPE, which picks the agent
+# `task new` starts: nothing when the card has none, or Linear was not asked.
+CARD_TYPE='' CARD_NOTE=''
 check_card() {
-  local card=$1 why rc=0
-  why=$(linear_card_known "$card" 2>&1 >/dev/null) || rc=$?
+  local card=$1 out rc=0
+  CARD_TYPE='' CARD_NOTE=''
+  # Only 0 prints anything on stdout, and only 3 on stderr, so the two
+  # together are the card on 0 and why on 3.
+  out=$(linear_card_known "$card" 2>&1) || rc=$?
   case $rc in
-    0 | 2) ;;
+    0) CARD_TYPE=$(printf '%s' "${out##*$'\n'}" | jq -r '.type // empty' 2>/dev/null) || CARD_TYPE='' ;;
+    2) ;;
     1) die "Linear has no card $card that the saved key can see. Check the ID, then run this again." ;;
     # Only the first sentence of why: the rest of linear_ask's message is
     # advice for a command that stops, such as to run it again, which here
     # would start a second agent on the card.
-    *) why=$(first_sentence "$why")
-       say "  note      could not check $card with Linear${why:+: $why}. Starting it anyway." ;;
+    *) out=$(first_sentence "$out")
+       CARD_NOTE="  note      could not check $card with Linear${out:+: $out}. Starting it anyway." ;;
   esac
 }
 
@@ -290,8 +305,15 @@ open_agent_tab() {
 # herdr-core itself while it is not (open_agent_tab).
 # It makes no branch, worktree or task folder; `task start` does that once the
 # card has a type.
+#
+# A card Linear says is typed research gets the research agent instead, in
+# the same tab, with the research profile on the write-up's model and effort:
+# it answers the card's question on the card, and its one step, research,
+# takes the write-up phase's place, so its session is recorded as a write-up
+# session. A card of any other type, or with none, or whose type Linear did
+# not give, is written up; sdlc-define stops on one that is typed research.
 task_new() {
-  local name=${1:-} card=${2:-} dir skill prompt
+  local name=${1:-} card=${2:-} dir skill prompt skills=$CARD_SKILLS first=$CARD_PROMPT profile=$CARD_PROFILE kind=''
   dir=$(space_dir "$name")
   [ -n "$card" ] ||
     die "which card? Usage: ocnus task new $name <card>, like: ocnus task new $name ABC-122"
@@ -303,17 +325,23 @@ task_new() {
   core_ready
   command -v "$HARNESS" >/dev/null 2>&1 ||
     die "'$HARNESS' is not on your PATH, so there is no harness to start the agent in. Install it, or set OCNUS_HARNESS to the one you use."
-  for skill in $CARD_SKILLS; do
+  # The card's type picks the agent, so Linear is asked before the skills and
+  # the profile of the agent are checked.
+  check_card "$card"
+  if [ "$CARD_TYPE" = research ]; then
+    skills=$RESEARCH_SKILLS first=$RESEARCH_PROMPT profile=$RESEARCH_PROFILE kind=research
+  fi
+  for skill in $skills; do
     [ -f "$SKILLS_HOME/$skill/SKILL.md" ] ||
       die "the $skill skill is not in $SKILLS_HOME, so the agent could not use it. Run: ocnus update"
   done
-  profile_args "$CARD_PROFILE" "$CARD_SETTINGS" "$name" "$card" write-up
+  profile_args "$profile" "$CARD_SETTINGS" "$name" "$card" write-up
   # claude is told the ID of its session, so that ocnus knows which
   # conversation is this card's write-up agent's (sessions.sh).
   session_new
-  [ -f "$CARD_PROMPT" ] || die "the agent's first message is missing from $CARD_PROMPT"
-  prompt=$(sed -e "s/{card}/$card/g" -e "s/{space}/$name/g" "$CARD_PROMPT")
-  check_card "$card"
+  [ -f "$first" ] || die "the agent's first message is missing from $first"
+  prompt=$(sed -e "s/{card}/$card/g" -e "s/{space}/$name/g" "$first")
+  [ -z "$CARD_NOTE" ] || say "$CARD_NOTE"
 
   sync_links "$dir"
   # `space new` does this too. Here it covers a space made before it did,
@@ -325,7 +353,7 @@ task_new() {
   # agent's first message.
   open_agent_tab "$name" "$dir" "$dir" "$card" "$card" "$prompt" ${AGENT_ENV[@]+"${AGENT_ENV[@]}"} \
     "$HARNESS" ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"} ${SESSION_ARGS[@]+"${SESSION_ARGS[@]}"} || die "$AGENT_ERROR"
-  record_start "$name" "$card"
+  record_start "$name" "$card" ${kind:+"$kind"}
   session_record "$name" "$card" write-up "$HARNESS" "$SESSION"
   # An agent is open now, so recording, when it is on, starts (host.sh), and
   # ocnus's watch on the merges, while a card waits on one or its catch-up
@@ -338,7 +366,11 @@ task_new() {
     say "Started $card in herdr-core${AGENT_TERMINAL:+, in terminal $AGENT_TERMINAL}, since the Herdr app is not open. Opening Herdr shows it as a tab."
     [ -z "$AGENT_TERMINAL" ] || say "  attach    to see it here: hc attach $AGENT_TERMINAL"
   fi
-  say "The agent writes the card up, then asks you to approve it."
+  if [ "$kind" = research ]; then
+    say "The agent answers the card's question on the card, then asks you whether to close it."
+  else
+    say "The agent writes the card up, then asks you to approve it."
+  fi
 }
 
 # `task start` makes a folder in a space's tasks/ folder, named after its
@@ -422,6 +454,7 @@ card_branch() {
     type=$(printf '%s' "$found" | jq -r '.type // empty')
     [ -n "$type" ] ||
       die "$card has no type in Linear, so its branch cannot be named. Write the card up first: ocnus task new $name $card"
+    [ "$type" != research ] || no_research_task "$name" "$card"
     title=$(printf '%s' "$found" | jq -r '.title')
     # Only a card ID: it is looked for among the space's tabs.
     parent=$(printf '%s' "$found" | jq -r '.parent // empty')
@@ -454,6 +487,14 @@ card_branch() {
   valid_branch "$branch" ||
     die "$card's type in Linear is '$type', which is not a branch type, so its branch cannot be named. Set its type to feat, fix or chore (see https://conventionalbranch.org)."
   BRANCH=$branch
+}
+
+# A research card has no branch, worktree or task: its agent answers its
+# question on the card, in the tab `task new` opens. So `task start` stops on
+# one, before anything is made, and says how to start it.
+#   no_research_task <space> <card ID, in upper case>
+no_research_task() {
+  die "$2 is a research card, which has no branch or task: its agent answers its question on the card. Start it with: ocnus task new $1 $2"
 }
 
 has_origin() { git -C "$1" remote get-url origin >/dev/null 2>&1; }
@@ -717,6 +758,7 @@ task_start() {
   done
   [ "$typed" = "$titled" ] ||
     die "give --type and --title together, or neither to have Linear name the branch. Usage: $usage"
+  [ "$given_type" != research ] || no_research_task "$name" "$card"
   # The check Linear's type gets, on the card's own branch.
   [ "$typed" = 0 ] || valid_branch "$given_type/$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')" ||
     die "'$given_type' is not a branch type, so the branch cannot be named. Give --type feat, fix or chore (see https://conventionalbranch.org)."

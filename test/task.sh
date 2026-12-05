@@ -1838,6 +1838,101 @@ task_new_starts_anyway_with_a_key_linear_rejects() {
   case $out in *"$KEY"*) fail "printed the key: $out" ;; esac
 }
 
+# --- tasks: a research card -------------------------------------------------
+
+# The first message task new gives the research agent for the card $1.
+research_message() { sed -e "s/{card}/$1/g" -e "s/{space}/demo/g" "$REPO/prompts/task-research.md"; }
+# The card $1's log, read whole.
+log_of() { "$E" task log demo "$1" 2>&1; }
+
+# A card typed research gets the research agent in place of the write-up
+# agent: in the tab named after the card, in the space's folder, with the
+# research profile on the write-up profile's model and effort, never the
+# build's, and the research first message, which names sdlc-research and
+# none of the other steps' skills. Its session is a write-up session, and
+# its log starts with research next.
+task_new_starts_a_research_agent() {
+  card_demo; linear_has_card ABC-1 'How are orders exported' research
+  local mcp="--mcp-config=$REPO/agents/linear-mcp.json" call task skill
+  "$E" profile set write-up model sonnet >/dev/null && "$E" profile set write-up effort high >/dev/null &&
+    "$E" profile set build model haiku >/dev/null && "$E" profile set build effort low >/dev/null ||
+    fail "could not set the profiles"
+  "$E" task new demo ABC-1 >"$TMP/out" 2>&1 || fail "task new exited non-zero: $(cat "$TMP/out")"
+  [ "$(tab_calls)" = 1 ] || fail "expected one tab, got $(tab_calls)"
+  call=$(last_call | sed 's/^do tab\.new //')
+  [ "$(jq -r '.name + " " + .folder' <<< "$call")" = "ABC-1 $P/demo" ] ||
+    fail "the tab is not ABC-1 in the space's folder: $call"
+  [ "$(tab_argv)" = "[\"env\",\"-u\",\"ANTHROPIC_API_KEY\",\"-u\",\"ANTHROPIC_AUTH_TOKEN\",\"claude\",\"--agent=ocnus-research\",\"--strict-mcp-config\",\"$mcp\",\"--model=sonnet\",\"--effort=high\",$(usage_settings_json demo ABC-1 write-up subscription)]" ] ||
+    fail "the research agent did not start with its profile on the write-up's sonnet at high: $(tab_argv)"
+  [ "$(sessions_of ABC-1)" = "write-up claude $(cat "$TMP/tab-session")" ] ||
+    fail "the agent's session is not recorded as a write-up session: $(sessions_of ABC-1)"
+  task=$(jq -r '.task' <<< "$call")
+  [ "$task" = "$(research_message ABC-1)" ] || fail "the first message is not the research one: $task"
+  case $task in *'Linear card ABC-1 '*sdlc-research*) ;; *) fail "the first message does not name the card and sdlc-research: $task" ;; esac
+  for skill in sdlc-define sdlc-plan sdlc-breakdown sdlc-refresh sdlc-build sdlc-review sdlc-pr; do
+    case $task in *"$skill"*) fail "the first message names $skill: $task" ;; esac
+  done
+  grep -Eq '  new +done, then research$' <<< "$(log_of ABC-1)" ||
+    fail "the log does not start with research next: $(log_of ABC-1)"
+  case $(cat "$TMP/out") in
+    *'writes the card up'*) fail "said the card is written up: $(cat "$TMP/out")" ;;
+    *'Started ABC-1 '*'asks you'*) ;;
+    *) fail "did not say the card started and that its agent asks: $(cat "$TMP/out")" ;;
+  esac
+}
+
+# A card of any other type, or with no type, is written up as before, with a
+# key saved and Linear asked.
+task_new_writes_up_a_card_of_another_type() {
+  card_demo; linear_has_card ABC-1 'Export orders as CSV' feat
+  "$E" task new demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
+  case $(tab_argv) in *'"--agent=ocnus-write-up"'*) ;; *) fail "a feat card did not get the write-up agent: $(tab_argv)" ;; esac
+  [ "$(last_call | sed 's/^do tab\.new //' | jq -r '.task')" = "$(first_message ABC-1)" ] ||
+    fail "a feat card was not given the write-up's first message: $(last_call)"
+  start_logged ABC-1 || fail "the feat card's log does not start with define next: $(log_of ABC-1)"
+  linear_answers "$(card_answer ABC-2 'Export orders as CSV')"
+  "$E" task new demo ABC-2 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero for a card with no type: $(cat "$TMP/err")"
+  case $(tab_argv) in *'"--agent=ocnus-write-up"'*) ;; *) fail "a card with no type did not get the write-up agent: $(tab_argv)" ;; esac
+  start_logged ABC-2 || fail "the card with no type's log does not start with define next: $(log_of ABC-2)"
+  [ "$(curl_count)" = 2 ] || fail "asked Linear $(curl_count) times for two cards"
+}
+
+# A research card starts only with the research skill and profile linked, and
+# says so, as a write-up does for its own.
+task_new_needs_the_research_skill_and_profile_linked() {
+  card_demo; linear_has_card ABC-1 X research
+  rm "$AG/ocnus-research.md"
+  "$E" task new demo ABC-1 >/dev/null 2>"$TMP/err" && fail "started a research card with no research profile linked"
+  grep -q ocnus-research "$TMP/err" && grep -q 'ocnus update' "$TMP/err" ||
+    fail "did not say the research profile is missing: $(cat "$TMP/err")"
+  "$E" install >/dev/null
+  rm "$SK/sdlc-research"
+  "$E" task new demo ABC-1 >/dev/null 2>"$TMP/err" && fail "started a research card with no research skill linked"
+  grep -q sdlc-research "$TMP/err" && grep -q 'ocnus update' "$TMP/err" ||
+    fail "did not say the research skill is missing: $(cat "$TMP/err")"
+  [ "$(tab_calls)" = 0 ] || fail "opened a tab"
+  start_logged ABC-1 && fail "recorded a write-up's start"
+  grep -Eq '  new +done' <<< "$(log_of ABC-1)" && fail "recorded a start: $(log_of ABC-1)"
+  return 0
+}
+
+# A research card has no branch: its agent answers its question on the card.
+# So task start refuses it, whether Linear or --type says research, makes
+# nothing, and says to start it with task new.
+task_start_refuses_a_research_card() {
+  task_demo api
+  linear_answers "$(card_answer ABC-1 X research)"
+  start_refused 'ABC-1 is a research card' ABC-1
+  start_refused 'ocnus task new demo ABC-1' ABC-1
+  start_refused 'ocnus task new demo ABC-1' ABC-1 --type research --title X
+  unset LINEAR_API_KEY
+  start_refused 'ocnus task new demo ABC-1' ABC-1 --type research --title X
+  [ -z "$(git -C "$API" branch --list 'research/*')" ] || fail "made a branch: $(git -C "$API" branch --list)"
+}
+
+RESEARCH_CASES="task_new_starts_a_research_agent task_new_writes_up_a_card_of_another_type
+  task_new_needs_the_research_skill_and_profile_linked task_start_refuses_a_research_card"
+
 # --- tasks: the profile's model and effort ----------------------------------
 
 # The argv of the last tab task new opened, as one line of JSON. The session
@@ -5943,7 +6038,7 @@ FINISH_CASES="task_finish_removes_the_task task_finish_removes_a_task_of_two_rep
   task_finish_refuses_a_locked_or_moved_worktree task_finish_refusal_changes_nothing
   task_finish_from_its_own_tab task_finish_kills_the_terminals_with_the_app_closed task_finish_with_no_task"
 
-CASES="$MERGES_CASES $WAKE_CASES $SEEN_CASES $FINISH_CASES $CLOSE_CASES $TARGET_CASES $SETUP_CASES $BUILD_CASES $SESSION_CASES $CORE_START_CASES $HOST_WAKE_CASES $CARD_CASES $CARD_START_CASES $CARD_MOVE_CASES $GIVEN_CASES $HELD_CASES $PROFILE_CASES $BILLING_CASES $USAGE_LINE_CASES
+CASES="$MERGES_CASES $WAKE_CASES $SEEN_CASES $FINISH_CASES $CLOSE_CASES $TARGET_CASES $SETUP_CASES $BUILD_CASES $SESSION_CASES $CORE_START_CASES $HOST_WAKE_CASES $CARD_CASES $CARD_START_CASES $CARD_MOVE_CASES $GIVEN_CASES $HELD_CASES $PROFILE_CASES $BILLING_CASES $USAGE_LINE_CASES $RESEARCH_CASES
   task_start_refuses_a_repo_with_no_commits task_start_undoes_an_interrupted_run
   task_start_keeps_the_task_when_the_space_fails task_start_branch_has_no_upstream
   task_start_over_a_folder_deleted_by_hand task_start_leaves_other_worktrees_alone

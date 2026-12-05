@@ -84,7 +84,7 @@ Per-machine things stay out of the repo: the Herdr account, `settings.json`,
    ```
 
    It links every mod and layout into Herdr, every skill into
-   `~/.claude/skills` and both phase profiles into `~/.claude/agents`, and
+   `~/.claude/skills` and the three phase profiles into `~/.claude/agents`, and
    refreshes Herdr if the app is open. It also makes
    `~/.config/ocnus/settings.json`, the model and effort each of the four
    profiles runs on, with every profile on Opus at `xhigh` effort (see
@@ -280,6 +280,7 @@ that name, and its `CLAUDE.md` and `AGENTS.md` link to it.
 - [Hand-offs: what each step used](guide/hand-offs/usage-per-step.md)
 - [Hand-offs: your answers and `task answer`](guide/hand-offs/task-answer.md)
 - [Putting the write-up away](guide/putting-the-write-up-away.md)
+- [Research cards](guide/research-cards.md)
 - [Seeing a space's cards](guide/seeing-a-spaces-cards.md)
 - [Starting the work](guide/starting-the-work/overview.md)
 - [Starting the work: holding a blocked card](guide/starting-the-work/holding-a-blocked-card.md)
@@ -402,10 +403,9 @@ ocnus linear new <space> [--team <team>] [--json] <title>   # the description on
 
 ## Agent settings
 
-Each of the four profiles, the two phase profiles and the two dev profiles,
-runs on a model and an effort of its own, kept in
-`~/.config/ocnus/settings.json` (`OCNUS_HOME` picks another
-`~/.config/ocnus`). It is not Herdr's `settings.json`, nor Claude Code's.
+Each of the four profiles you can set, `write-up`, `build` and the two dev profiles, runs on a model and an effort of its own, kept in `~/.config/ocnus/settings.json` (`OCNUS_HOME` picks another `~/.config/ocnus`).
+It is not Herdr's `settings.json`, nor Claude Code's.
+The research phase profile, `ocnus-research`, has none of its own: it runs on the `write-up` profile's.
 
 ```sh
 ocnus profile ls [--json]
@@ -414,7 +414,7 @@ ocnus profile set <profile> <model|effort> <value>
 
 | Profile | Kind | What starts on it | How the values reach it |
 |---|---|---|---|
-| `write-up` | phase profile | the agent `task new` starts, for the write-up phase | `--model=` and `--effort=` on its `claude` command |
+| `write-up` | phase profile | the agent `task new` starts, for the write-up phase, or with `ocnus-research` for a research card | `--model=` and `--effort=` on its `claude` command |
 | `build` | phase profile | the agent `task build` starts, for the build phase | the same |
 | `reviewer` | dev profile | the `ocnus-reviewer` subagent, for work on ocnus itself | written into its file in `~/.claude/agents` |
 | `verifier` | dev profile | the `ocnus-verifier` subagent, the same | the same |

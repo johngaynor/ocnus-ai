@@ -49,13 +49,16 @@
   | `mark` | The word's colour, as the marks of `counts` name them: `stuck` for Stuck, `ready` for a Merge? that is ready to merge, `working` for Working, and `needs-human` for the rest; `null` with no word |
   | `need` | The word's place in the order of need: 0 for Stuck, 1 for Permission, Approve? and Asking, 2 for Merge? and 3 for Working; `null` with no word |
 
-  - `stand`: `null` once its pull requests have merged.
+  - `stand`: `null` once its pull requests have merged, or once a research card is closed.
+    A research card stands on `research`, which is none of the eight steps, so it is in no count.
   - `running`: At `start`, the card is approved, and it is running only while its write-up agent is working, blocked or has hit an error.
     `false` with no tab to look in.
+    A research card is running while its write-up tab is open, until the card is closed.
   - `word`: `null` when none holds.
     The approval and the merge are told as `task asks` tells them.
 
   A card's own view, `task log <space> <card> --json`, gives its `stand`, `word` and `mark` too, from the same reading as the list's, so that the opened agent's header and the card's row in the card list agree, but for the `word` of a card whose merge is recorded, which is `Merged`, with no `mark`.
+  A research card whose end is recorded has `Closed` for its `word` in the same way, since nothing merged.
   Beside them it gives the card's `terminal`, the address of the terminal Herdr shows its agent in: of the tab its agent is looked for in, the terminal its state was read from, or the first live one when none reports a state, and `null` with no such tab open, or once the card has merged.
   It gives its `pulls`, the links of the pull requests named in the text of its latest run's pr hand-offs, each once, the first named first: `[]` before the pr step, and with no `jq`.
   And it gives its `trace`, the Trace of its latest run, for the opened agent (see [The opened agent](../mods/needs-you.md#the-opened-agent)), `null` for a card with no hand-off.
