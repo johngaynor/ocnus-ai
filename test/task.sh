@@ -1761,7 +1761,7 @@ case_task_new_prefers_an_exported_harness_to_the_env_file() {
 # --- task new checks the card with Linear -----------------------------------
 
 # What Linear answers when it has the card. NO_CARD, for when it has none, is
-# in helpers.sh.
+# in helpers/linear.sh.
 HAS_CARD=$(card_answer ABC-122 'Export orders as CSV' feat)
 
 # A mistyped card ID stops it before anything is opened, so no agent is left

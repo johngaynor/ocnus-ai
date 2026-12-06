@@ -5,7 +5,7 @@ A machine installed through npm gets changes only from a release: `ocnus update`
 Every push to `main` is published too, as a merge build under the npm tag `next`, which such a machine gets only when asked.
 A machine running from a clone gets whatever `git pull` brings.
 
-Run the tests with `npm test`, or one area with `npm test -- task` (the areas are the files in `test/` but `run.sh` and `helpers.sh`, named without `.sh`).
+Run the tests with `npm test`, or one area with `npm test -- task` (the areas are the files in `test/` but `run.sh`, named without `.sh`).
 A run shows only the cases that fail, each with all it printed, and its last line says how many cases passed and how many failed, so one run tells you everything: keep its output, in a file if it is long, rather than run it again.
 The tests of the areas below use the real tools listed after each area, which have to be in `/usr/bin` or `/bin`:
 
@@ -33,7 +33,7 @@ The tests of the areas below use the real tools listed after each area, which ha
 - `usage`: `jq` and `sqlite3`
 
 The `memory` tests, the `ocnus-banner` case that runs the Ocnus banner's `pick.js`, the `space` case that runs the Ocnus spaces panel's `show.js`, and the `test-runs` cases that run the Test runs section's `fit.js`, use the real `node`, which they find on the `PATH` the run starts with, wherever it is, and they fail, saying so, when there is none.
-The `banner` and `progress` cases run ocnus in a terminal, which `in_terminal` in `test/helpers.sh` makes with `script`.
+The `banner` and `progress` cases run ocnus in a terminal, which `in_terminal` in `test/helpers/terminal.sh` makes with `script`.
 No test reaches Linear: a stand-in `curl` answers from canned files.
 Cases run side by side, each in a process of its own, so a case must not depend on another case or on anything outside its own throwaway folder.
 Test runs going at the same time on one machine share its processors, through `test-runs` in ocnus's folder: together they run one case per processor, and a run alone runs one per processor.
@@ -58,6 +58,7 @@ None of those files may run code as it loads that needs another of them loaded f
 A test case is a function in its area's file whose name starts with `case_`, which `test/run.sh` finds by its name, so a new case needs no line but its own.
 Any other function in an area's file is a helper, and a run refuses to start, naming it, while nothing in `test/` uses it.
 A new test area is a new file in `test/`, which `test/run.sh` finds by itself.
+The helpers every case has are in `test/helpers/`, a file for each concern, which `test/run.sh` sources for every case, so a new file there needs no change to it, and none of them is an area.
 A new mod in `herdr/mods/` must be given a block of its own in `herdr/layouts/showcase.json`, the layout that places every mod ocnus links: `case_showcase_places_every_mod` in `test/install.sh` fails, naming the mod, until it is.
 A new mod also gets a docs file of its own, `herdr/guide/mods/<mod>.md`, and a row in What's here in `herdr/README.md` at its sorted place: a link to that file over the mod's path, then one sentence on what the mod is.
 A new layout gets `herdr/guide/layouts/<layout>.md` and its row the same way, and `case_every_mod_and_layout_has_its_file` in `test/docs.sh` fails, naming the mod or layout, until it has both.

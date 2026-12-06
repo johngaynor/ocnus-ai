@@ -3117,11 +3117,11 @@ case_log_shows_a_watched_pull_request_as_today() {
 # --- what a card's agents used ----------------------------------------------
 
 # Each agent's status line runs `usage record` with its card's words
-# (reading, in helpers.sh), which adds what the session's transcript says the
-# model turns used to the cost file, and `task log` reads it back beside each
-# row. The cases put the hand-offs in at set times on the first of January,
-# write each turn into a transcript at a time between them (turn_line), and
-# say when each session was first read (first_read).
+# (reading, in helpers/agents.sh), which adds what the session's transcript
+# says the model turns used to the cost file, and `task log` reads it back
+# beside each row. The cases put the hand-offs in at set times on the first
+# of January, write each turn into a transcript at a time between them
+# (turn_line), and say when each session was first read (first_read).
 
 # The JSON in $out must pass the jq test $1, or the case fails with $2 and
 # the part of the JSON at the jq path $3.
