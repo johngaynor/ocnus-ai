@@ -1,15 +1,16 @@
 # The `agent-settings` mod
 
-The settings button, a cog at the right end of the tab bar, and the popup it opens: the model and effort of each phase profile and dev profile, then the breakdown approval, the chain, archiving, the tests setting, billing and stacking, each of which a click changes.
+The settings button, a cog at the right end of the tab bar, or of the banner strip on `vibe`, and the popup it opens: the model and effort of each phase profile and dev profile, then the breakdown approval, the chain, archiving, the tests setting, billing and stacking, each of which a click changes.
 See [The settings button](#the-settings-button).
 
 ## The settings button
 
 On the `default` layout, the tab bar is a row: Herdr's tabs, which take the room and drag the window as before, then the settings button at the right end.
+On `vibe`, which has no tab bar, the same button is at the right end of the banner strip, at the top of the right column, beside the Ocnus banner (see [The `ocnus-banner` mod](ocnus-banner.md)), and opens the same popup.
 
 - **The button is a cog.**
   Hover it to see that it opens ocnus's settings; a screen reader says the same.
-- **A click opens a popup** with a row for each of the four profiles: its name, its model and its effort.
+- **A click opens a popup** with a row for each of the five profiles: its name, its model and its effort.
   Hover a name to see what starts on it.
 - **A click on a model or an effort lists the choices**: claude's aliases, and the profile's own model when it is a full name, or the five efforts.
   Picking one runs `ocnus profile set`, then reads the profiles again, so the popup shows what the file now holds and `ocnus profile ls` agrees.

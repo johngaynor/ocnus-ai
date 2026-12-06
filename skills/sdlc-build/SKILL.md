@@ -108,6 +108,8 @@ EOF
 
 Put your own words in place of each hint in angle brackets, and leave the `flags` line out when there is nothing to flag. Hand off as `done` only when the tests pass. When they can't be made to pass, or something is missing, hand off as `failed`, with what is wrong and what you tried in `reason`, and leave the work as it is for the human.
 
+When the card's team has mapped the build step's move, built, with `ocnus linear moves`, recording the `done` hand-off moves the card in Linear to the status the map names, or leaves it where it is at `leave`, and says so after the block. ocnus does that itself, so there is nothing for you to do: don't move the card some other way. A card it could not move is added to the hand-off's flags, which `ocnus task log` shows.
+
 In a later round, say in `summary` what was done for each item the Review found not met. The step that follows is the review step, which the `sdlc-review` skill runs: it checks the work against the card's Done when, and sends what is not met back here as a later round.
 
 ## The handoff block

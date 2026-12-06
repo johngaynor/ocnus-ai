@@ -8,8 +8,7 @@ Both start `claude` without `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN`, even
 See [herdr/guide/ocnuss-variables.md](../../herdr/guide/ocnuss-variables.md).
 For a research card, `task new` starts the agent with a third phase profile, `ocnus-research`, which has no `Edit` or `Write` tool and can search and read the web (see [Tasks: research cards](../tasks/research-cards.md)).
 
-Each of the four profiles you can set, `write-up`, `build` and the two dev profiles, runs on the model and effort you pick for it, kept in `~/.config/ocnus/settings.json`.
-The research phase profile, `ocnus-research`, has none of its own: it runs on the `write-up` profile's.
+Each of the five profiles you can set, `write-up`, `build`, `research` and the two dev profiles, runs on the model and effort you pick for it, kept in `~/.config/ocnus/settings.json`.
 `ocnus install` makes the file, with every profile on Opus at `xhigh` effort, and neither `install` nor `update` changes it once it is there:
 
 ```sh
@@ -20,8 +19,9 @@ ocnus profile set write-up model sonnet
 
 | Profile | Kind | Runs |
 |---|---|---|
-| `write-up` | phase profile | the agent `task new` starts, for the write-up phase, or with `ocnus-research` for a research card |
+| `write-up` | phase profile | the agent `task new` starts, for the write-up phase |
 | `build` | phase profile | the agent `task build` starts, for the build phase |
+| `research` | phase profile | the agent `task new` starts with `ocnus-research`, for a research card |
 | `reviewer`, `verifier` | dev profiles | the `ocnus-reviewer` and `ocnus-verifier` subagents, for work on ocnus itself |
 
 A model is one of claude's aliases (`fable`, `opus`, `sonnet`, `haiku`) or a full model name like `claude-opus-5-5`, and an effort is `low`, `medium`, `high`, `xhigh` or `max`.
@@ -30,4 +30,4 @@ A model is one of claude's aliases (`fable`, `opus`, `sonnet`, `haiku`) or a ful
 A profile or value the file leaves out is Opus at `xhigh`.
 A file that is not valid settings stops `task new` and `task build` before an agent starts, saying what in it is wrong, and `ocnus status` says so too.
 The file is read with `jq`.
-In Herdr, the settings button, a cog at the right end of the tab bar, shows and changes the same values, and below them [archiving](archiving.md), [the tests setting](test-runs.md), [the breakdown approval](breakdown-approval.md), [billing](billing.md), [the chain](chain.md) and [stacking](stacking.md), each with a click; see [herdr/guide/mods/agent-settings.md](../../herdr/guide/mods/agent-settings.md#the-settings-button).
+In Herdr, the settings button, a cog at the right end of the tab bar, or of the banner strip on `vibe`, shows and changes the same values, and below them [archiving](archiving.md), [the tests setting](test-runs.md), [the breakdown approval](breakdown-approval.md), [billing](billing.md), [the chain](chain.md) and [stacking](stacking.md), each with a click; see [herdr/guide/mods/agent-settings.md](../../herdr/guide/mods/agent-settings.md#the-settings-button).

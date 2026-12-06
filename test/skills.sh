@@ -16,7 +16,7 @@ handoff_section() {
     "$REPO/skills/$1/SKILL.md"
 }
 
-skills_share_one_handoff_block() {
+case_skills_share_one_handoff_block() {
   local first s
   first=$(handoff_section sdlc-define)
   [ -n "$first" ] || fail "sdlc-define has no 'The handoff block' section"
@@ -26,7 +26,7 @@ skills_share_one_handoff_block() {
   done
 }
 
-handoff_block_names_every_status() {
+case_handoff_block_names_every_status() {
   local section status
   section=$(handoff_section sdlc-define)
   for status in done needs-human answered failed; do
@@ -37,7 +37,7 @@ handoff_block_names_every_status() {
   done
 }
 
-each_skill_hands_off_as_itself() {
+case_each_skill_hands_off_as_itself() {
   local s
   for s in $CARD_SKILL_NAMES; do
     grep -A1 -F "ocnus task handoff <space> <card ID> <<'EOF'" "$REPO/skills/$s/SKILL.md" |
@@ -48,7 +48,7 @@ each_skill_hands_off_as_itself() {
 
 # task start takes the card, and names the branch from it. The command that
 # starts the work after approval is the card's, not a branch put together.
-task_new_prompt_gives_task_start_the_card() {
+case_task_new_prompt_gives_task_start_the_card() {
   local prompt=$REPO/prompts/task-new.md
   grep -qF 'ocnus task start {space} {card}' "$prompt" ||
     fail "the task-new prompt does not give: ocnus task start {space} {card}"
@@ -56,7 +56,7 @@ task_new_prompt_gives_task_start_the_card() {
     fail "the task-new prompt still has the agent put a branch together"
 }
 
-task_new_prompt_follows_the_block() {
+case_task_new_prompt_follows_the_block() {
   local prompt=$REPO/prompts/task-new.md want
   for want in '`done`' '`needs-human`' '`failed`' 'next: start' '{card}' '{space}'; do
     grep -qF -- "$want" "$prompt" || fail "the task-new prompt does not mention $want"
@@ -65,7 +65,7 @@ task_new_prompt_follows_the_block() {
 
 # The step after breakdown is `ocnus task start`, and it has one name:
 # start, the word its own row in the log uses. Breakdown hands on to it.
-breakdown_hands_on_to_start() {
+case_breakdown_hands_on_to_start() {
   local skill=$REPO/skills/sdlc-breakdown/SKILL.md
   grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" "$skill" | grep -qx 'next: start' ||
     fail "sdlc-breakdown does not show its done hand-off with next: start"
@@ -77,7 +77,7 @@ breakdown_hands_on_to_start() {
 # setting. A card that a card not done yet blocks is held by task start, and
 # the skill says what to tell the human then: that ocnus's watch starts it
 # once those cards are done, and what to run when the chain is off.
-approval_starts_the_build() {
+case_approval_starts_the_build() {
   local skill=$REPO/skills/sdlc-breakdown/SKILL.md prompt=$REPO/prompts/task-new.md section want
   grep -qxF 'question: Approve <card ID> as specified, planned and broken down, and start its build phase?' "$skill" ||
     fail "the approval's question does not ask to approve the card and start its build phase"
@@ -116,7 +116,7 @@ approval_starts_the_build() {
 # has no docs, so they are read where the tests are. Approve and start, the
 # quick step's first answer, starts the card at once: it offered a later
 # start only beside approve, start later, which the first pattern finds.
-nothing_offers_to_start_later() {
+case_nothing_offers_to_start_later() {
   local f found
   for f in "$REPO"/skills/*/SKILL.md "$REPO"/prompts/*.md "$REPO/cli/ocnus" $(docs_files); do
     case $f in /*) ;; *) f=$ROOT/$f ;; esac
@@ -130,7 +130,7 @@ nothing_offers_to_start_later() {
 # not-started status. The hand-off is recorded either way, so when the command
 # notes that a card was not moved, sdlc-breakdown tells the human which, and
 # why, in its message, rather than recording the hand-off again.
-breakdown_tells_the_human_when_the_approval_did_not_move_a_card() {
+case_breakdown_tells_the_human_when_the_approval_did_not_move_a_card() {
   local skill=$REPO/skills/sdlc-breakdown/SKILL.md section
   section=$(awk '/^## / { if (on) exit } /^## Hand off$/ { on = 1 } on' "$skill")
   [ -n "$section" ] || { fail "sdlc-breakdown has no Hand off section"; return; }
@@ -152,7 +152,7 @@ breakdown_tells_the_human_when_the_approval_did_not_move_a_card() {
 # title, so the command sdlc-breakdown runs or gives the human carries them,
 # quoted so that it runs as pasted whatever the title holds. The approval's
 # note is what says the key is missing or was rejected.
-breakdown_gives_the_type_and_title_without_a_key() {
+case_breakdown_gives_the_type_and_title_without_a_key() {
   local skill=$REPO/skills/sdlc-breakdown/SKILL.md prompt=$REPO/prompts/task-new.md section want
   section=$(sed -n '/^### Start the build phase/,/^## /p' "$skill")
   [ -n "$section" ] || { fail "sdlc-breakdown has no Start the build phase section"; return; }
@@ -174,7 +174,7 @@ breakdown_gives_the_type_and_title_without_a_key() {
 # turn that ran it. When task start holds the card, it puts the session
 # away too, since the watch opens the build tab once it starts the card. When
 # it stops for any other reason, the session stays open.
-breakdown_says_when_the_write_up_session_is_put_away() {
+case_breakdown_says_when_the_write_up_session_is_put_away() {
   local skill=$REPO/skills/sdlc-breakdown/SKILL.md section want
   section=$(sed -n '/^### Start the build phase/,/^## /p' "$skill")
   [ -n "$section" ] || { fail "sdlc-breakdown has no Start the build phase section"; return; }
@@ -214,7 +214,7 @@ section_says() {
 # when it gets to the approval. With it on, which is what nothing set gives,
 # or when the setting cannot be read, it asks the human the approval's
 # question and waits, as it always has.
-breakdown_asks_while_the_approval_is_on() {
+case_breakdown_asks_while_the_approval_is_on() {
   local section
   section=$(breakdown_section '### Ask the human to approve')
   section_says 'Ask the human to approve' "$section" \
@@ -233,7 +233,7 @@ breakdown_asks_while_the_approval_is_on() {
 # sliced card, hands off done with next: start, saying the setting approved
 # it, and runs task start as for the human's approval. The prompt says
 # so, and fills nothing in for the setting, which is read at the approval.
-breakdown_approves_by_the_setting_when_it_is_off() {
+case_breakdown_approves_by_the_setting_when_it_is_off() {
   local prompt=$REPO/prompts/task-new.md placeholders want
   section_says 'Ask the human to approve' "$(breakdown_section '### Ask the human to approve')" \
     'Read it when you get to the approval, not before' \
@@ -260,7 +260,7 @@ breakdown_approves_by_the_setting_when_it_is_off() {
 # When the setting approved the card, breakdown's done block says so in an
 # `approved: setting` line, which `task log` shows under the row. The command
 # refuses it while the approval is on, and then the skill asks the human.
-breakdown_hands_off_the_settings_approval() {
+case_breakdown_hands_off_the_settings_approval() {
   local section
   section=$(breakdown_section '## Hand off')
   section_says 'Hand off' "$section" \
@@ -279,7 +279,7 @@ breakdown_hands_off_the_settings_approval() {
 # With it off, breakdown still asks, and waits, when it has a doubt to raise:
 # each doubt the skill says to raise when it asks. The questions define and
 # plan ask are theirs, and the setting is not theirs to read.
-breakdown_still_asks_a_doubt_with_the_approval_off() {
+case_breakdown_still_asks_a_doubt_with_the_approval_off() {
   local skill=$REPO/skills/sdlc-breakdown/SKILL.md want s
   section_says 'Ask the human to approve' "$(breakdown_section '### Ask the human to approve')" \
     '**`"breakdown": false`, and you have a doubt to raise**: ask the human, as below, and put the doubt in the summary.' \
@@ -308,7 +308,7 @@ breakdown_still_asks_a_doubt_with_the_approval_off() {
 # the summary the human approves from names it. A blocker that cannot be
 # recorded has a row in If something goes wrong, with the Linear tools as the
 # fallback, as for the other writes.
-breakdown_records_blockers_across_parents() {
+case_breakdown_records_blockers_across_parents() {
   local skill=$REPO/skills/sdlc-breakdown/SKILL.md before order row
   section_says 'Find the cards it depends on' "$(breakdown_section '### Find the cards it depends on')" \
     'ocnus task ls <space> --json' 'Its description, Specification and Plan' \
@@ -354,7 +354,7 @@ breakdown_records_blockers_across_parents() {
 # The build's agent starts from prompts/task-build.md, which drives the
 # refresh step, build, review and the pull request as task-new.md drives the
 # write-up, and ends the run when the pull request has merged.
-task_build_prompt_drives_build_and_review() {
+case_task_build_prompt_drives_build_and_review() {
   local prompt=$REPO/prompts/task-build.md want
   for want in 'Start with the sdlc-refresh skill' '`review` is the sdlc-review skill' \
       '`build` is the sdlc-build skill' '`pr` is the sdlc-pr skill' 'next: merged' \
@@ -367,7 +367,7 @@ task_build_prompt_drives_build_and_review() {
 # When the human asks for a change at approval, breakdown sends the agent to
 # sdlc-define or sdlc-plan. That skill's `done` block names its own next step,
 # which is wrong there: the agent has to come back to breakdown.
-a_routed_change_returns_to_breakdown() {
+case_a_routed_change_returns_to_breakdown() {
   case $(handoff_section sdlc-define) in
     *"go back to that step"*) ;;
     *) fail "the handoff block section does not send a revising skill back to the step that called it" ;;
@@ -381,7 +381,7 @@ a_routed_change_returns_to_breakdown() {
 # On the first real card the agent ran define and plan with no block between
 # them: the skills asked for one "every time you stop", and under task new it
 # does not stop between skills. The block marks the step ending, stop or not.
-a_done_block_is_written_before_the_next_step() {
+case_a_done_block_is_written_before_the_next_step() {
   case $(handoff_section sdlc-define) in
     *"even when you go straight on to another step"*) ;;
     *) fail "the handoff block section does not ask for a block when the agent carries straight on" ;;
@@ -392,7 +392,7 @@ a_done_block_is_written_before_the_next_step() {
 
 # Two real runs showed that an agent chaining skills writes no block between
 # them, whatever the wording. So the hand-off is a command it runs.
-handoffs_are_recorded_with_the_command() {
+case_handoffs_are_recorded_with_the_command() {
   local s
   case $(handoff_section sdlc-define) in
     *"ocnus task handoff <space> <card ID> <<'EOF'"*) ;;
@@ -410,7 +410,7 @@ handoffs_are_recorded_with_the_command() {
 
 # Waiting on the human can only be told from work if the agent says when the
 # answer came.
-the_answer_is_recorded_first() {
+case_the_answer_is_recorded_first() {
   case $(handoff_section sdlc-define) in
     *'record it before anything else'*'status: answered'*) ;;
     *) fail "the handoff block section does not say to record the answer first" ;;
@@ -422,14 +422,14 @@ the_answer_is_recorded_first() {
 # The build commits on the task's branch and stops there. Review, pushing and
 # the pull request come after it, so the human sees the work before anyone
 # else does.
-build_pushes_nothing() {
+case_build_pushes_nothing() {
   local skill=$REPO/skills/sdlc-build/SKILL.md
   grep -qF 'Push nothing and open no pull request' "$skill" ||
     fail "sdlc-build does not say to push nothing and open no pull request"
 }
 
 # A build is done only when the tests pass, and review comes after it.
-build_is_done_only_when_the_tests_pass() {
+case_build_is_done_only_when_the_tests_pass() {
   local skill=$REPO/skills/sdlc-build/SKILL.md
   grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" "$skill" | grep -qx 'next: review' ||
     fail "sdlc-build does not show its done hand-off with next: review"
@@ -441,7 +441,7 @@ build_is_done_only_when_the_tests_pass() {
 # the tests need, the way the repo's own docs say, before it first runs them,
 # which is in section 2, for the Plan's first test. It installs only, and
 # starts nothing that would outlive the build.
-build_installs_what_the_tests_need_first() {
+case_build_installs_what_the_tests_need_first() {
   local skill=$REPO/skills/sdlc-build/SKILL.md install first_run
   install=$(grep -niF "install what the tests need the way the repo's docs say" "$skill" | head -n1 | cut -d: -f1)
   first_run=$(grep -n '^## 2\. ' "$skill" | head -n1 | cut -d: -f1)
@@ -465,7 +465,7 @@ build_section() {
 # The whole suite first runs once the change is done, not before anything has
 # changed: a run then shows nothing a run at the end does not. The build step
 # runs it once and keeps what it prints, rather than running it again.
-build_runs_the_whole_suite_once_its_change_is_done() {
+case_build_runs_the_whole_suite_once_its_change_is_done() {
   local skill=$REPO/skills/sdlc-build/SKILL.md first third before
   first=$(build_section 1)
   third=$(build_section 3)
@@ -493,7 +493,7 @@ build_runs_the_whole_suite_once_its_change_is_done() {
 # the card's: the build step's runs as it builds, its whole run and the check
 # on the default branch, the review step's run, and the pr step's run after a
 # change asked for in the tab and after a conflict merge.
-build_phase_runs_its_tests_through_ocnus() {
+case_build_phase_runs_its_tests_through_ocnus() {
   local section want
   section=$(build_section 2)
   for want in 'Run every test command through `ocnus tests run`, whole suite or part, as in `ocnus tests run npm test -- orders`.' \
@@ -520,7 +520,7 @@ build_phase_runs_its_tests_through_ocnus() {
 # the commit the task started from, in a worktree of its own, so the task's
 # work is never put at risk. One that fails there too is not the card's to
 # fix: the human says whether to build on top of it.
-build_checks_a_failing_test_on_the_default_branch() {
+case_build_checks_a_failing_test_on_the_default_branch() {
   local skill=$REPO/skills/sdlc-build/SKILL.md third want
   third=$(build_section 3)
   for want in 'Make a folder for it with `mktemp -d`, and note the folder it prints.' \
@@ -555,7 +555,7 @@ build_checks_a_failing_test_on_the_default_branch() {
 # The build step commits and hands off naming it, the review step sends
 # nothing back for it, and the pr step opens the pull request with it in the
 # description.
-a_test_the_human_let_stand_does_not_stop_the_work() {
+case_a_test_the_human_let_stand_does_not_stop_the_work() {
   local build review pr want
   build=$(build_section 3)
   review=$(awk '/^## / { if (on) exit } /^## 2\. Run the tests/ { on = 1 } on' "$REPO/skills/sdlc-review/SKILL.md")
@@ -581,7 +581,7 @@ a_test_the_human_let_stand_does_not_stop_the_work() {
 
 # A card with no Plan is not built. The skill says so in its first section,
 # before any step that changes a file.
-build_stops_on_a_card_with_no_plan() {
+case_build_stops_on_a_card_with_no_plan() {
   local first
   first=$(awk '/^## / { if (on) exit; on = 1 } on' "$REPO/skills/sdlc-build/SKILL.md")
   case $first in
@@ -596,7 +596,7 @@ build_stops_on_a_card_with_no_plan() {
 
 # The card skills write to Linear through ocnus: each shows the command
 # for its own section, and define and breakdown the one for the type.
-each_skill_writes_its_section_with_the_command() {
+case_each_skill_writes_its_section_with_the_command() {
   local s section
   for s in sdlc-define sdlc-plan sdlc-breakdown; do
     case $s in
@@ -621,7 +621,7 @@ each_skill_writes_its_section_with_the_command() {
 # section written with its heading, in any form, would have it written twice.
 # The Review is sdlc-review's to write: sdlc-pr shows one as it reads it on
 # the card, heading and all.
-no_skill_writes_a_section_itself() {
+case_no_skill_writes_a_section_itself() {
   local s sections
   for s in $CARD_SKILL_NAMES; do
     sections='Specification|Plan|Breakdown|Question|Findings|Notes'
@@ -632,7 +632,7 @@ no_skill_writes_a_section_itself() {
 }
 
 # Each skill revises its section in place, never by writing a second one.
-each_skill_revises_its_section_with_replace() {
+case_each_skill_revises_its_section_with_replace() {
   local s section
   for s in sdlc-define sdlc-plan sdlc-breakdown; do
     case $s in
@@ -651,7 +651,7 @@ each_skill_revises_its_section_with_replace() {
 # With no key saved, or a key Linear rejects, each skill still reads the card,
 # and the write-up's skills still write, through the agent's Linear tools, and
 # say so. The row names the words `linear read` says then (test/linear.sh).
-each_skill_falls_back_without_a_key() {
+case_each_skill_falls_back_without_a_key() {
   local s row
   for s in $CARD_SKILL_NAMES; do
     row=$(grep -E '^\| `ocnus linear( read)?` says no Linear key is saved' "$REPO/skills/$s/SKILL.md")
@@ -688,7 +688,7 @@ each_skill_falls_back_without_a_key() {
 # "If something goes wrong" table names them, and in a phase profile only the
 # sentence that says what else they are for. A profile's lines are joined, so
 # a sentence a line break splits is still found.
-no_skill_names_the_linear_tools_but_for_the_fallback() {
+case_no_skill_names_the_linear_tools_but_for_the_fallback() {
   local s f found text
   for s in $CARD_SKILL_NAMES; do
     f=$REPO/skills/$s/SKILL.md
@@ -716,7 +716,7 @@ no_skill_names_the_linear_tools_but_for_the_fallback() {
 # ocnus, and none says to read it with the Linear tools, which are for
 # when ocnus cannot. Lines are joined, so a sentence a line break splits
 # is still found.
-each_skill_reads_the_card_through_ocnus() {
+case_each_skill_reads_the_card_through_ocnus() {
   local s f text
   for s in $CARD_SKILL_NAMES; do
     f=$REPO/skills/$s/SKILL.md
@@ -736,7 +736,7 @@ each_skill_reads_the_card_through_ocnus() {
 
 # When the review sends the work back, build takes it as a later round: only
 # what the Review names, on top of the commits already there.
-build_takes_a_later_round_from_the_review() {
+case_build_takes_a_later_round_from_the_review() {
   local skill=$REPO/skills/sdlc-build/SKILL.md
   grep -qF 'later round' "$skill" || fail "sdlc-build does not say how it takes a later round"
   grep -qF 'on top of the commits already there' "$skill" ||
@@ -748,7 +748,7 @@ build_takes_a_later_round_from_the_review() {
 # The review checks the build before anything is pushed. It changes no code:
 # what falls short goes back to build, and pushing and the pull request come
 # after it.
-review_pushes_nothing() {
+case_review_pushes_nothing() {
   local skill=$REPO/skills/sdlc-review/SKILL.md
   grep -qF 'Push nothing and open no pull request' "$skill" ||
     fail "sdlc-review does not say to push nothing and open no pull request"
@@ -760,7 +760,7 @@ review_pushes_nothing() {
 # after a conflict merge, in any session. The hand-off names the tree the run
 # passed on, and the review step compares it with the tree of HEAD, so a file
 # changed after the run, by a fix or a commit hook, means it runs again.
-review_runs_the_suite_unless_the_tree_passed() {
+case_review_runs_the_suite_unless_the_tree_passed() {
   local second want
   second=$(awk '/^## / { if (on) exit } /^## 2\. Run the tests/ { on = 1 } on' "$REPO/skills/sdlc-review/SKILL.md")
   [ -n "$second" ] || { fail "sdlc-review has no section 2 that runs the tests"; return; }
@@ -787,7 +787,7 @@ review_runs_the_suite_unless_the_tree_passed() {
 # The build step names the tree its last whole run passed on, so the review
 # step can use that run, and a change to docs alone runs only the tests that
 # read the files it changes. A skill or a prompt is not docs.
-build_names_the_tree_and_runs_less_for_docs_alone() {
+case_build_names_the_tree_and_runs_less_for_docs_alone() {
   local third want
   third=$(build_section 3)
   for want in '`git add -A && git write-tree`' "say in the hand-off's \`summary\` which tree it passed on" \
@@ -810,7 +810,7 @@ build_names_the_tree_and_runs_less_for_docs_alone() {
 # A review that finds every Done when item met hands on to the pull request.
 # One that finds an item not met, or the tests failing, sends the work back to
 # build.
-review_sends_what_is_not_met_back_to_build() {
+case_review_sends_what_is_not_met_back_to_build() {
   local skill=$REPO/skills/sdlc-review/SKILL.md next
   for next in pr build; do
     grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" "$skill" | grep -qx "next: $next" ||
@@ -821,7 +821,7 @@ review_sends_what_is_not_met_back_to_build() {
 # The build step and the review step must not send the work back and forth
 # with no one watching. After one send-back, the review step asks the human
 # instead.
-review_asks_the_human_after_one_send_back() {
+case_review_asks_the_human_after_one_send_back() {
   local skill=$REPO/skills/sdlc-review/SKILL.md
   grep -qF 'already shows a hand-off from the review step with `next: build`' "$skill" ||
     fail "sdlc-review does not look in the log for a hand-off from the review step that sent the work back"
@@ -833,7 +833,7 @@ review_asks_the_human_after_one_send_back() {
 
 # What the review found goes on the card, so the build it sends back to, and
 # the pull request after it, can read it from a fresh session.
-review_writes_what_it_found_on_the_card() {
+case_review_writes_what_it_found_on_the_card() {
   local skill=$REPO/skills/sdlc-review/SKILL.md
   grep -qF "ocnus linear section <card ID> Review <<'EOF'" "$skill" ||
     fail "sdlc-review does not show the command that writes its Review"
@@ -846,7 +846,7 @@ review_writes_what_it_found_on_the_card() {
 # The pull request goes up only for work the review passed, from the Review
 # the review wrote on the card. The skill says so in its first section,
 # before any step that pushes.
-pr_opens_nothing_unless_the_review_met_every_item() {
+case_pr_opens_nothing_unless_the_review_met_every_item() {
   local first
   first=$(awk '/^## / { if (on) exit; on = 1 } on' "$REPO/skills/sdlc-pr/SKILL.md")
   case $first in
@@ -865,7 +865,7 @@ pr_opens_nothing_unless_the_review_met_every_item() {
 
 # Only the repos the work changed get a pull request: the worktrees whose
 # branch has commits the default branch does not.
-pr_pushes_only_the_worktrees_with_commits() {
+case_pr_pushes_only_the_worktrees_with_commits() {
   local skill=$REPO/skills/sdlc-pr/SKILL.md
   grep -qF 'commits ahead of the default branch' "$skill" ||
     fail "sdlc-pr does not find the worktrees with commits ahead of the default branch"
@@ -875,7 +875,7 @@ pr_pushes_only_the_worktrees_with_commits() {
 
 # A pull request follows the repo's own rules, and says, for each Done when
 # item, how the review step showed it.
-pr_follows_the_repos_rules_for_pull_requests() {
+case_pr_follows_the_repos_rules_for_pull_requests() {
   local skill=$REPO/skills/sdlc-pr/SKILL.md want
   for want in 'CLAUDE.md' 'CONTRIBUTING' '.github/pull_request_template.md' \
       'links the card' 'each Done when item' 'how the review step showed it' 'left to the human'; do
@@ -899,7 +899,7 @@ pr_wait_section() {
 # the merge within a minute, and does nothing more: it checks nothing on
 # GitHub, records no merge and runs no `task finish`. Nothing in the skill
 # names `task watch`, which is gone.
-pr_waits_without_a_watch_of_its_own() {
+case_pr_waits_without_a_watch_of_its_own() {
   local skill=$REPO/skills/sdlc-pr/SKILL.md wait merged
   wait=$(pr_wait_section)
   [ -n "$wait" ] || { fail "sdlc-pr has no section that waits for the merge"; return; }
@@ -936,7 +936,7 @@ pr_waits_without_a_watch_of_its_own() {
 # When ocnus's watch wakes the agent for a pull request closed without
 # merging, the agent records that, then asks the human whether to stop. Such
 # a card never reaches section 7, so the task stays: it runs no `task finish`.
-pr_asks_when_a_pull_request_is_closed() {
+case_pr_asks_when_a_pull_request_is_closed() {
   local wait closed
   wait=$(pr_wait_section)
   case $wait in
@@ -964,7 +964,7 @@ pr_asks_when_a_pull_request_is_closed() {
 # refuses the agent's blocks. The agent knows that refusal: the merge is
 # recorded, so it records nothing more and runs no `task finish`, both in
 # section 7 and in its table of what goes wrong.
-pr_knows_a_merge_ocnus_recorded() {
+case_pr_knows_a_merge_ocnus_recorded() {
   local section row
   case $(pr_wait_section) in
     *'`ocnus task merges`'*) ;;
@@ -994,7 +994,7 @@ pr_knows_a_merge_ocnus_recorded() {
 # date as section 8 says, or asks the human whether to stop for a closed one.
 # So say its wait and its table of what goes wrong, and the message is the
 # one ocnus's watch sends, which starts no watch either.
-pr_takes_a_wake_from_ocnus_watch() {
+case_pr_takes_a_wake_from_ocnus_watch() {
   local skill=$REPO/skills/sdlc-pr/SKILL.md wait wake want row
   wait=$(pr_wait_section)
   for want in '`ocnus-merges:`' 'ocnus task build <space> <card ID> --continue' \
@@ -1030,7 +1030,7 @@ pr_takes_a_wake_from_ocnus_watch() {
 }
 
 # The human merges. No agent does, by hand or by auto-merge.
-no_agent_merges_a_pull_request() {
+case_no_agent_merges_a_pull_request() {
   local skill=$REPO/skills/sdlc-pr/SKILL.md line
   grep -qF 'Never run `gh pr merge`' "$skill" || fail "sdlc-pr does not say never to run gh pr merge"
   grep -qF 'auto-merge' "$skill" || fail "sdlc-pr does not say never to turn on auto-merge"
@@ -1044,8 +1044,8 @@ no_agent_merges_a_pull_request() {
 # change instead. It goes into the same pull request: made on the task's
 # branch with its test, committed, pushed, added to the description, and then
 # the agent waits again. That no push is forced is checked for the whole skill
-# in pr_checks_it_can_push_before_pushing.
-pr_makes_a_change_asked_for_in_the_tab() {
+# in case_pr_checks_it_can_push_before_pushing.
+case_pr_makes_a_change_asked_for_in_the_tab() {
   local skill=$REPO/skills/sdlc-pr/SKILL.md section want
   # The wait names a change as one of its answers.
   grep -A5 -F "ocnus task handoff <space> <card ID> <<'EOF'" "$skill" |
@@ -1082,7 +1082,7 @@ pr_section() {
 # records, and the task-build prompt leaves both to the watch too. Before
 # this change, the agent recorded the merge its own watch saw, then ran
 # `task finish` as its last command.
-pr_leaves_the_merge_to_ocnus_watch() {
+case_pr_leaves_the_merge_to_ocnus_watch() {
   local skill=$REPO/skills/sdlc-pr/SKILL.md section prompt=$REPO/prompts/task-build.md
   section=$(pr_section 7)
   [ -n "$section" ] || { fail "sdlc-pr has no section 7"; return; }
@@ -1125,7 +1125,7 @@ pr_leaves_the_merge_to_ocnus_watch() {
 # names it, and ocnus's watch leaves the task, with all it named on the
 # merge's flags. The agent records no other hand-off for it, and changes
 # nothing more: what to keep is the human's call.
-pr_says_what_finish_would_lose() {
+case_pr_says_what_finish_would_lose() {
   local section want
   section=$(pr_section 7)
   for want in 'removes nothing' 'everything it named'; do
@@ -1163,7 +1163,7 @@ pr_up_to_date_section() {
 # request is open already: it pushes only a branch that moved, keeps the
 # description's added lines, adds one under Brought up to date:, and waits
 # again.
-pr_brings_a_conflicting_branch_up_to_date() {
+case_pr_brings_a_conflicting_branch_up_to_date() {
   local skill=$REPO/skills/sdlc-pr/SKILL.md wait ended section open want
   wait=$(pr_wait_section)
   ended=$(printf '%s\n' "$wait" | awk '/^- \*\*A pull request in conflict/ { on = 1; print; next } on && (/^- \*\*/ || /^$/) { exit } on')
@@ -1219,7 +1219,7 @@ pr_brings_a_conflicting_branch_up_to_date() {
 # the tests cannot be made to pass, or a resolution would change what a Done
 # when item says. It names the pull request and the files in conflict, and
 # commits and pushes nothing until they answer.
-pr_asks_only_when_a_conflict_cannot_be_settled() {
+case_pr_asks_only_when_a_conflict_cannot_be_settled() {
   local skill=$REPO/skills/sdlc-pr/SKILL.md section want row
   section=$(pr_up_to_date_section)
   [ -n "$section" ] || { fail "sdlc-pr has no section that brings a pull request up to date"; return; }
@@ -1267,7 +1267,7 @@ pr_before_the_first_push_part() {
 # wait's summary names each merge and the tree its tests passed on, and a
 # pull request opened after a merge with conflicts says, under Brought up to
 # date:, which files conflicted and what the fix changed.
-pr_brings_the_branch_up_to_date_before_the_first_push() {
+case_pr_brings_the_branch_up_to_date_before_the_first_push() {
   local section part want merge push item
   section=$(pr_section 4)
   [ -n "$section" ] || { fail "sdlc-pr has no section 4"; return; }
@@ -1325,7 +1325,7 @@ pr_brings_the_branch_up_to_date_before_the_first_push() {
 # human answers, and a row in the table. sdlc-review says it follows such a
 # merge too, and the task-build prompt that review may come next from
 # sdlc-pr, before the first push.
-pr_sends_only_a_merge_with_conflicts_to_review() {
+case_pr_sends_only_a_merge_with_conflicts_to_review() {
   local skill=$REPO/skills/sdlc-pr/SKILL.md section part clean back want row opening
   section=$(pr_section 4)
   part=$(pr_before_the_first_push_part)
@@ -1396,7 +1396,7 @@ pr_sends_only_a_merge_with_conflicts_to_review() {
 # that fails is a failed hand-off with the reason, not a push that half works.
 # No push in the skill is ever forced: the first one, a change asked for in
 # the tab, or a branch brought up to date.
-pr_checks_it_can_push_before_pushing() {
+case_pr_checks_it_can_push_before_pushing() {
   local skill=$REPO/skills/sdlc-pr/SKILL.md auth remote push
   auth=$(grep -nF 'gh auth status' "$skill" | head -n1 | cut -d: -f1)
   remote=$(grep -nF 'gh repo view' "$skill" | head -n1 | cut -d: -f1)
@@ -1424,7 +1424,7 @@ pr_checks_it_can_push_before_pushing() {
 # the card to In Review with one run of linear move: after the read-back, and
 # after the steps it takes for each repo, so a card with pull requests in
 # several repos does not move before the last one is open.
-pr_moves_the_card_to_review_once_every_pull_request_is_open() {
+case_pr_moves_the_card_to_review_once_every_pull_request_is_open() {
   local skill=$REPO/skills/sdlc-pr/SKILL.md section readback last_step move
   section=$(awk '/^## / { if (on) exit } /^## [0-9]+\. Push the branch/ { on = 1 } on' "$skill")
   [ -n "$section" ] || { fail "sdlc-pr has no section that pushes the branch and opens the pull requests"; return; }
@@ -1449,7 +1449,7 @@ pr_moves_the_card_to_review_once_every_pull_request_is_open() {
 # moved, and why, in the summary of the hand-off that waits, and goes on to
 # wait for the merge. The hand-off that ends the card is ocnus's watch's,
 # so the agent has no done hand-off of its own to flag it in.
-pr_goes_on_when_the_card_cannot_be_moved() {
+case_pr_goes_on_when_the_card_cannot_be_moved() {
   local skill=$REPO/skills/sdlc-pr/SKILL.md section row
   section=$(awk '/^## / { if (on) exit } /^## [0-9]+\. Push the branch/ { on = 1 } on' "$skill")
   case $section in
@@ -1487,7 +1487,7 @@ refresh_blocks() {
 # written the Plan, or else at the card's approval. Everything else merged
 # into each default branch since then is read too, not the blockers' pull
 # requests alone, since cards built side by side merge there as well.
-refresh_reads_what_merged_since_the_plan() {
+case_refresh_reads_what_merged_since_the_plan() {
   local skill=$REPO/skills/sdlc-refresh/SKILL.md want
   [ -f "$skill" ] || { fail "there is no skills/sdlc-refresh/SKILL.md"; return; }
   for want in '`Blocked by:`' 'ocnus task log <space> <blocker ID>' '`Merged on GitHub: <each pull request>.`' \
@@ -1506,7 +1506,7 @@ refresh_reads_what_merged_since_the_plan() {
 # --replace first, and its done hand-off says so in flags, for sdlc-pr.
 # Either way the build step goes on, and the task-build prompt starts with
 # the refresh step.
-refresh_goes_on_or_rewrites_the_plan() {
+case_refresh_goes_on_or_rewrites_the_plan() {
   local skill=$REPO/skills/sdlc-refresh/SKILL.md prompt=$REPO/prompts/task-build.md done
   [ -f "$skill" ] || { fail "there is no skills/sdlc-refresh/SKILL.md"; return; }
   done=$(refresh_blocks | grep -E '^step: refresh\|status: done\|') || true
@@ -1529,7 +1529,7 @@ refresh_goes_on_or_rewrites_the_plan() {
 # When what has merged means a Done when item would have to change, the
 # refresh step asks the human, and changes nothing on the card until they
 # answer: the Specification is theirs.
-refresh_asks_when_a_done_when_item_would_change() {
+case_refresh_asks_when_a_done_when_item_would_change() {
   local skill=$REPO/skills/sdlc-refresh/SKILL.md asks want
   [ -f "$skill" ] || { fail "there is no skills/sdlc-refresh/SKILL.md"; return; }
   asks=$(refresh_blocks | grep -E '^step: refresh\|status: needs-human\|') || true
@@ -1546,7 +1546,7 @@ refresh_asks_when_a_done_when_item_would_change() {
 # When the refresh step rewrote the Plan, each pull request says so, and what
 # changed in it, from the flags of the refresh step's done hand-off, so that
 # the human does not review the code against a Plan they never saw.
-pr_says_when_the_plan_was_refreshed() {
+case_pr_says_when_the_plan_was_refreshed() {
   local section want
   section=$(awk '/^## / { if (on) exit } /^## [0-9]+\. Push the branch/ { on = 1 } on' "$REPO/skills/sdlc-pr/SKILL.md")
   [ -n "$section" ] || { fail "sdlc-pr has no section that pushes the branch and opens the pull request"; return; }
@@ -1564,7 +1564,7 @@ pr_says_when_the_plan_was_refreshed() {
 # commit it sits on, and the refresh step reads all the slice below changed,
 # against the default branch, what else reached its branch since the Plan's
 # time, and the code at that commit.
-refresh_reads_the_slice_below_for_a_stacked_slice() {
+case_refresh_reads_the_slice_below_for_a_stacked_slice() {
   local skill=$REPO/skills/sdlc-refresh/SKILL.md section want
   section=$(awk '/^## / { if (on) exit } /^## 2\. / { on = 1 } on' "$skill")
   [ -n "$section" ] || { fail "sdlc-refresh has no section 2"; return; }
@@ -1588,7 +1588,7 @@ refresh_reads_the_slice_below_for_a_stacked_slice() {
 # woken for a conflict, or for a pull request ocnus's watch could not move
 # into the default branch, which it records first as the answer. The message
 # it takes up is the one stack.sh sends.
-pr_opens_a_stacked_slice_into_its_base() {
+case_pr_opens_a_stacked_slice_into_its_base() {
   local skill=$REPO/skills/sdlc-pr/SKILL.md section first want
   section=$(pr_section 9)
   [ -n "$section" ] || { fail "sdlc-pr has no section 9 for a stacked slice"; return; }
@@ -1632,7 +1632,7 @@ pr_opens_a_stacked_slice_into_its_base() {
 # yourself, and each of its lines that names --force names `task restack`,
 # or says never. Every push it has the agent make is never forced: the
 # first, in section 4, and a change asked for, in section 6.
-pr_keeps_every_other_push_never_forced() {
+case_pr_keeps_every_other_push_never_forced() {
   local skill=$REPO/skills/sdlc-pr/SKILL.md line
   ! grep -qE -- 'git push[^`]*(--force|-f( |`)|[+])' "$skill" || fail "sdlc-pr shows a forced push: $(grep -E -- 'git push[^`]*(--force|-f( |`)|[+])' "$skill")"
   while IFS= read -r line; do
@@ -1661,7 +1661,7 @@ pr_keeps_every_other_push_never_forced() {
 # asking the human when a resolution would change a Done when item, and takes
 # up ocnus's watch's wake for a change below that conflicts, recording what
 # it saw first, as the answer.
-build_and_review_begin_with_task_restack() {
+case_build_and_review_begin_with_task_restack() {
   local s first want
   for s in sdlc-build sdlc-review; do
     first=$(awk '/^## / { if (on) exit; on = 1 } on' "$REPO/skills/$s/SKILL.md")
@@ -1681,7 +1681,7 @@ build_and_review_begin_with_task_restack() {
 # 8 would, as when a resolution would change what a Done when item says. Its
 # 'If something goes wrong' has the row, and the watch sends the message the
 # skills take up.
-pr_takes_a_change_below_that_conflicts() {
+case_pr_takes_a_change_below_that_conflicts() {
   local wait want
   wait=$(pr_wait_section)
   for want in "\`a change below conflicts, seen by ocnus's watch, <the slice below>\`" \
@@ -1708,7 +1708,7 @@ pr_takes_a_change_below_that_conflicts() {
 # stacked slice, and when the watch wakes it for one it could not bring up
 # to date, which it records first, as the answer. The message it takes up is
 # the one stack.sh sends.
-pr_brings_the_bottom_of_a_stack_on_github_up_to_date() {
+case_pr_brings_the_bottom_of_a_stack_on_github_up_to_date() {
   local skill=$REPO/skills/sdlc-pr/SKILL.md first section want
   first=$(awk '/^## / { if (on) exit; on = 1 } on' "$skill")
   case $first in
@@ -1755,7 +1755,7 @@ closed_below_item() { closed_below_part | grep -F -- "- **$1:**" || true; }
 # ask the human whether to rebuild the slice or to cancel it. The message is
 # the one the stack pass sends, for the slice right above the closed one and
 # for one further up, and it points at the prompt.
-build_prompt_asks_when_a_slice_below_was_closed() {
+case_build_prompt_asks_when_a_slice_below_was_closed() {
   local part want sent stack=$REPO/cli/lib/stack.sh
   part=$(closed_below_part)
   [ -n "$part" ] || { fail "the task-build prompt says nothing of a pull request below closed without merging"; return; }
@@ -1784,7 +1784,7 @@ build_prompt_asks_when_a_slice_below_was_closed() {
 # since its Plan was written for work built on the closed slice's, and on
 # through the build step and the review step to the pr step. The agent of a
 # slice further up runs nothing: its slice stays on the slice below it.
-build_prompt_rebuilds_then_goes_back_to_the_refresh_step() {
+case_build_prompt_rebuilds_then_goes_back_to_the_refresh_step() {
   local right further want
   right=$(closed_below_item 'Rebuild, when the closed slice is the one right below {card}')
   [ -n "$right" ] || { fail "the task-build prompt does not say how the slice right above a closed one is rebuilt"; return; }
@@ -1817,7 +1817,7 @@ build_prompt_rebuilds_then_goes_back_to_the_refresh_step() {
 # ends the run as failed, with why. No other prompt and no skill has an agent
 # close a pull request, and wherever --delete-branch is named, it is to say
 # never.
-build_prompt_cancels_keeping_the_branch() {
+case_build_prompt_cancels_keeping_the_branch() {
   local cancel want f line
   cancel=$(closed_below_item Cancel)
   [ -n "$cancel" ] || { fail "the task-build prompt does not say how a slice is cancelled"; return; }
@@ -1873,7 +1873,7 @@ profile_tools_are() {
 # Skill and ToolSearch, so a session starts without the skill listing and the
 # deferred tool list, and Agent, so it starts no subagents of its own. The
 # ocnus- names keep them from standing in for a person's own reviewer.
-review_profiles_are_named_with_only_their_tools() {
+case_review_profiles_are_named_with_only_their_tools() {
   local f name
   for f in $REVIEW_PROFILES; do
     [ -f "$f" ] || { fail "there is no ${f#"$ROOT"/}"; continue; }
@@ -1889,7 +1889,7 @@ review_profiles_are_named_with_only_their_tools() {
 # prompt can leave them out. They send the reviewer to the docs through both
 # READMEs' indexes, to the files under `guide/` and under `herdr/guide/`: the
 # first is looked for with its backticks, since `herdr/guide/` holds guide/.
-review_profiles_carry_the_review_rules() {
+case_review_profiles_carry_the_review_rules() {
   local f want
   for f in $REVIEW_PROFILES; do
     for want in '~/.config/ocnus/.env' LINEAR_API_KEY api.linear.app herdr-app 'mktemp -d' \
@@ -1907,7 +1907,7 @@ review_profiles_carry_the_review_rules() {
 
 # The write-up profile has only the tools a write-up uses, and the Linear
 # server its session is given is the only one it has.
-write_up_profile_has_only_its_tools() {
+case_write_up_profile_has_only_its_tools() {
   local f=$REPO/agents/ocnus-write-up.md mcp=$REPO/agents/linear-mcp.json
   [ -f "$f" ] || { fail "there is no agents/ocnus-write-up.md"; return; }
   [ "$(profile_field "$f" name)" = ocnus-write-up ] || fail "the write-up profile is not named ocnus-write-up"
@@ -1919,7 +1919,7 @@ write_up_profile_has_only_its_tools() {
 }
 
 # The build profile has only the tools a build and a review use.
-build_profile_has_only_its_tools() {
+case_build_profile_has_only_its_tools() {
   local f=$REPO/agents/ocnus-build.md
   [ -f "$f" ] || { fail "there is no agents/ocnus-build.md"; return; }
   [ "$(profile_field "$f" name)" = ocnus-build ] || fail "the build profile is not named ocnus-build"
@@ -1930,7 +1930,7 @@ build_profile_has_only_its_tools() {
 # file picks each profile's model and effort (settings.sh). No source sets an
 # effort, and the reviewer's and verifier's set no model either, since
 # ocnus writes both into the file it makes of each.
-every_profile_runs_on_opus() {
+case_every_profile_runs_on_opus() {
   local f
   for f in $(factory_profiles); do
     [ -f "$f" ] || { fail "there is no $f"; continue; }
@@ -1947,7 +1947,7 @@ every_profile_runs_on_opus() {
 
 # The card skills and the factory's profiles ship to everyone who installs
 # ocnus, so they name no one. They say "the human".
-no_skill_or_profile_names_a_person() {
+case_no_skill_or_profile_names_a_person() {
   local s f
   for f in $(for s in $CARD_SKILL_NAMES; do printf '%s\n' "$REPO/skills/$s/SKILL.md"; done) $(factory_profiles); do
     ! grep -qw 'John' "$f" || fail "${f#"$REPO"/} names John; say 'the human'"
@@ -1962,7 +1962,7 @@ research_skill() { cat "$REPO/skills/sdlc-research/SKILL.md" 2>/dev/null; }
 # The research profile has only the tools a research card's agent uses: it
 # reads the space's repos and the web, and writes on the card alone, so it
 # has no Edit or Write. Its Linear tools are the write-up profile's.
-research_profile_has_only_its_tools() {
+case_research_profile_has_only_its_tools() {
   local f=$REPO/agents/ocnus-research.md
   [ -f "$f" ] || { fail "there is no agents/ocnus-research.md"; return; }
   [ "$(profile_field "$f" name)" = ocnus-research ] || fail "the research profile is not named ocnus-research"
@@ -1975,7 +1975,7 @@ research_profile_has_only_its_tools() {
 # its hand-offs as the write-up's does: it waits on needs-human, records the
 # human's answer, stops at failed, and ends at done with merged next. It
 # starts no task.
-task_research_prompt_drives_the_research() {
+case_task_research_prompt_drives_the_research() {
   local prompt=$REPO/prompts/task-research.md want s
   [ -f "$prompt" ] || { fail "there is no prompts/task-research.md"; return; }
   for want in 'Linear card {card}' '`{space}`' 'the sdlc-research skill' 'ocnus task handoff {space} {card}' \
@@ -1995,7 +1995,7 @@ task_research_prompt_drives_the_research() {
 # nothing, pushes nothing and opens no pull request. Its profile has no Edit
 # or Write tool, and says the same. Lines are joined, so a sentence a line
 # break splits is still found.
-research_runs_code_only_in_its_task() {
+case_research_runs_code_only_in_its_task() {
   local text profile want
   text=$(research_skill | tr '\n' ' ')
   [ -n "$text" ] || { fail "there is no skills/sdlc-research/SKILL.md"; return; }
@@ -2021,7 +2021,7 @@ research_runs_code_only_in_its_task() {
 # description: the Question, with what would count as an answer, the
 # Findings, which open with the answer or say that none was found and what
 # was tried, and the Notes, the raw material the Findings rest on.
-research_writes_its_sections_with_the_command() {
+case_research_writes_its_sections_with_the_command() {
   local text section want
   text=$(research_skill)
   [ -n "$text" ] || { fail "there is no skills/sdlc-research/SKILL.md"; return; }
@@ -2041,7 +2041,7 @@ research_writes_its_sections_with_the_command() {
 # heading of their own, each numbered, with a title and what to change and
 # why, enough to write the card up from, or say that they propose none, and
 # why.
-research_proposes_cards_in_its_findings() {
+case_research_proposes_cards_in_its_findings() {
   local text want
   text=$(research_skill)
   [ -n "$text" ] || { fail "there is no skills/sdlc-research/SKILL.md"; return; }
@@ -2057,7 +2057,7 @@ research_proposes_cards_in_its_findings() {
 # with none proposed, whether to close the card or look further. Looking
 # further writes each section again in its place, with --replace, and asks
 # again.
-research_always_asks_once() {
+case_research_always_asks_once() {
   local text want
   text=$(research_skill)
   [ -n "$text" ] || { fail "there is no skills/sdlc-research/SKILL.md"; return; }
@@ -2079,7 +2079,7 @@ research_always_asks_once() {
 # Findings again, naming each card made by its ID, and saying of the rest
 # that they were not made. A card made but not related is never made again.
 # Its profile says it makes the cards the human approves too.
-research_makes_only_the_approved_cards() {
+case_research_makes_only_the_approved_cards() {
   local text want row profile
   text=$(research_skill)
   [ -n "$text" ] || { fail "there is no skills/sdlc-research/SKILL.md"; return; }
@@ -2102,7 +2102,7 @@ research_makes_only_the_approved_cards() {
 
 # Once the human closes the card, the step hands off done with merged next,
 # where a card ends, which moves the card to Done and puts its session away.
-research_closes_the_card_with_merged_next() {
+case_research_closes_the_card_with_merged_next() {
   local text
   text=$(research_skill)
   [ -n "$text" ] || { fail "there is no skills/sdlc-research/SKILL.md"; return; }
@@ -2115,18 +2115,13 @@ research_closes_the_card_with_merged_next() {
 
 # The write-up's first skill stops on a card typed research, which task new
 # writes up only when it could not read the card's type in Linear.
-define_stops_on_a_research_card() {
+case_define_stops_on_a_research_card() {
   local row
   row=$(grep -E '^\| The card is typed `research`' "$REPO/skills/sdlc-define/SKILL.md")
   [ -n "$row" ] || { fail "sdlc-define has no row for a card typed research"; return; }
   case $row in *'`failed`'*) ;; *) fail "sdlc-define does not stop with failed on a research card: $row" ;; esac
   case $row in *'ocnus task new'*) ;; *) fail "sdlc-define does not say to start a research card with task new: $row" ;; esac
 }
-
-RESEARCH_CASES="research_profile_has_only_its_tools task_research_prompt_drives_the_research
-  research_runs_code_only_in_its_task research_writes_its_sections_with_the_command
-  research_proposes_cards_in_its_findings research_always_asks_once research_makes_only_the_approved_cards
-  research_closes_the_card_with_merged_next define_stops_on_a_research_card"
 
 # --- a quick card -----------------------------------------------------------
 
@@ -2163,7 +2158,7 @@ quick_sections() {
 # with it, below the description, as define and plan write theirs: one line
 # of Why, one or two Done when items and no Out of scope, then one Changes
 # line and one Tests line, in its template and in its example alike.
-quick_writes_short_sections_for_a_card_that_passes_the_five_tests() {
+case_quick_writes_short_sections_for_a_card_that_passes_the_five_tests() {
   local text want sections line
   text=$(quick_skill)
   [ -n "$text" ] || { fail "there is no skills/sdlc-quick/SKILL.md"; return; }
@@ -2193,7 +2188,7 @@ quick_writes_short_sections_for_a_card_that_passes_the_five_tests() {
 # and records no blocker, so it runs neither command that does. No setting
 # approves a quick card, so it never reads the breakdown approval and never
 # writes the line that says the setting approved one.
-quick_writes_no_breakdown_and_takes_no_settings_approval() {
+case_quick_writes_no_breakdown_and_takes_no_settings_approval() {
   local text want
   text=$(quick_skill)
   [ -n "$text" ] || { fail "there is no skills/sdlc-quick/SKILL.md"; return; }
@@ -2208,7 +2203,7 @@ quick_writes_no_breakdown_and_takes_no_settings_approval() {
 # A card that fails a quick test gets the full write-up: the step hands off
 # done with define next, naming the first test it fails and why, and goes on
 # with sdlc-define in the same session.
-quick_hands_a_card_that_fails_a_test_on_to_define() {
+case_quick_hands_a_card_that_fails_a_test_on_to_define() {
   local text want
   text=$(quick_skill)
   [ -n "$text" ] || { fail "there is no skills/sdlc-quick/SKILL.md"; return; }
@@ -2226,7 +2221,7 @@ quick_hands_a_card_that_fails_a_test_on_to_define() {
 # options line is the only one it shows but the shared block's. Approve and
 # start hands on to start, the full write-up to define, and a change rewrites
 # a section in its place, applies the tests again and asks again.
-quick_asks_the_human_once_with_three_answers() {
+case_quick_asks_the_human_once_with_three_answers() {
   local text row want
   text=$(quick_skill)
   [ -n "$text" ] || { fail "there is no skills/sdlc-quick/SKILL.md"; return; }
@@ -2258,7 +2253,7 @@ quick_asks_the_human_once_with_three_answers() {
 # The full write-up that follows the quick step replaces the short sections
 # it wrote, without asking: define the Specification and plan the Plan, each
 # with --replace.
-define_and_plan_replace_the_quick_sections() {
+case_define_and_plan_replace_the_quick_sections() {
   local skill text
   for skill in sdlc-define sdlc-plan; do
     text=$(tr '\n' ' ' < "$REPO/skills/$skill/SKILL.md")
@@ -2274,7 +2269,7 @@ define_and_plan_replace_the_quick_sections() {
 # write-up's does. Approved, the agent runs task start; taken to the full
 # write-up, it goes on with sdlc-define. It names none of the build phase's
 # skills, and says no setting approves a quick card.
-task_quick_prompt_drives_the_quick_path() {
+case_task_quick_prompt_drives_the_quick_path() {
   local prompt=$REPO/prompts/task-quick.md want s
   [ -f "$prompt" ] || { fail "there is no prompts/task-quick.md"; return; }
   for want in 'Linear card {card} on the quick path' '`{space}`' 'Start with the sdlc-quick skill' \
@@ -2291,17 +2286,12 @@ task_quick_prompt_drives_the_quick_path() {
   done
 }
 
-QUICK_CASES="quick_writes_short_sections_for_a_card_that_passes_the_five_tests
-  quick_writes_no_breakdown_and_takes_no_settings_approval quick_hands_a_card_that_fails_a_test_on_to_define
-  quick_asks_the_human_once_with_three_answers define_and_plan_replace_the_quick_sections
-  task_quick_prompt_drives_the_quick_path"
-
 # --- the brief --------------------------------------------------------------
 
 # The brief skill is no step, so it is not named sdlc-… and is not in
 # CARD_SKILL_NAMES. The human gets one by saying "brief" or /brief, in any
 # Claude Code session: three parts, in no more than five lines.
-brief_gives_three_parts_in_five_lines() {
+case_brief_gives_three_parts_in_five_lines() {
   local brief=$REPO/skills/brief/SKILL.md want description
   [ -f "$brief" ] || { fail "there is no skills/brief/SKILL.md"; return; }
   [ "$(profile_field "$brief" name)" = brief ] || fail "skills/brief/SKILL.md is not named brief"
@@ -2317,7 +2307,7 @@ brief_gives_three_parts_in_five_lines() {
 # In a session ocnus started for a card, the brief reads the card, its
 # log and its branch's commits again, since they hold what a long session's
 # memory may not. Anywhere else it starts from the session's first request.
-brief_reads_the_card_in_an_ocnus_session() {
+case_brief_reads_the_card_in_an_ocnus_session() {
   local brief=$REPO/skills/brief/SKILL.md want
   [ -f "$brief" ] || { fail "there is no skills/brief/SKILL.md"; return; }
   for want in 'ocnus linear read <card>' 'ocnus task log <space> <card>' \
@@ -2330,7 +2320,7 @@ brief_reads_the_card_in_an_ocnus_session() {
 # A brief is no hand-off. It records nothing, so task log and the Steps panel
 # read after it as they did before, and a card waiting on the human still
 # shows it. The skill says so, and shows no hand-off to run.
-brief_records_nothing() {
+case_brief_records_nothing() {
   local brief=$REPO/skills/brief/SKILL.md
   [ -f "$brief" ] || { fail "there is no skills/brief/SKILL.md"; return; }
   grep -qF 'A brief records nothing' "$brief" || fail "the brief skill does not say a brief records nothing"
@@ -2343,7 +2333,7 @@ brief_records_nothing() {
 # "brief" said while the agent waits on a needs-human question is no answer,
 # in either phase: the agent gives the brief, records nothing, and asks the
 # same question again.
-brief_is_never_an_answer() {
+case_brief_is_never_an_answer() {
   local brief=$REPO/skills/brief/SKILL.md prompt want
   for prompt in "$REPO/prompts/task-new.md" "$REPO/prompts/task-build.md" "$REPO/prompts/task-research.md" \
       "$REPO/prompts/task-quick.md"; do
@@ -2358,7 +2348,7 @@ brief_is_never_an_answer() {
 }
 
 # A brief said in the middle of a step does not end it.
-brief_never_stops_a_run() {
+case_brief_never_stops_a_run() {
   local brief=$REPO/skills/brief/SKILL.md
   [ -f "$brief" ] || { fail "there is no skills/brief/SKILL.md"; return; }
   grep -qF 'A brief never stops a run' "$brief" || fail "the brief skill does not say a brief never stops a run"
@@ -2369,7 +2359,7 @@ brief_never_stops_a_run() {
 # question as what is happening now. It is said once, in the handoff block
 # section all eight step skills share, which points to the brief skill for its
 # shape, and the brief skill says the same from its side.
-a_needs_human_stop_opens_with_a_brief() {
+case_a_needs_human_stop_opens_with_a_brief() {
   local brief=$REPO/skills/brief/SKILL.md want
   for want in 'open your message with a brief' 'the `brief` skill' 'The brief goes above the block' \
       'the question as what is happening now'; do
@@ -2388,7 +2378,7 @@ a_needs_human_stop_opens_with_a_brief() {
 # names what has shipped under the parent, and for a card with slices of its
 # own, which of those have, saying so when none has. A Done slice is named by
 # its ID and number, not its title, so that many of them still fit.
-brief_places_a_slice_among_its_parents_slices() {
+case_brief_places_a_slice_among_its_parents_slices() {
   local brief=$REPO/skills/brief/SKILL.md section want sentence
   [ -f "$brief" ] || { fail "there is no skills/brief/SKILL.md"; return; }
   section=$(awk '/^### In a session ocnus started for a card$/ { on = 1; next } on && /^##/ { exit } on' "$brief")
@@ -2413,7 +2403,7 @@ brief_places_a_slice_among_its_parents_slices() {
 
 # Every example brief in the skill, a slice's among them, has its three parts
 # in no more than five lines.
-brief_examples_fit_in_five_lines() {
+case_brief_examples_fit_in_five_lines() {
   local brief=$REPO/skills/brief/SKILL.md examples
   [ -f "$brief" ] || { fail "there is no skills/brief/SKILL.md"; return; }
   # Each fenced block, as one line: how many lines it has, a tab, its text.
@@ -2449,7 +2439,7 @@ copy_section() {
 # nothing, taking each part from what ocnus gave it. Now is where the
 # conversation ends: a tool call with no result is still running or waits on
 # a permission prompt, and the log's now: line is what ocnus sees.
-brief_in_a_copy_gives_the_brief_alone() {
+case_brief_in_a_copy_gives_the_brief_alone() {
   local section want
   section=$(copy_section)
   [ -n "$section" ] || { fail "the brief skill has no section for a copy made by \`ocnus task brief\`"; return; }
@@ -2468,7 +2458,7 @@ brief_in_a_copy_gives_the_brief_alone() {
 # A merged card, whose task is finished, still gets a brief from a copy of
 # its build session. Its log ends with the merge, and the skill has the copy
 # say on Now that the card has merged.
-brief_in_a_copy_says_a_merged_card_has_merged() {
+case_brief_in_a_copy_says_a_merged_card_has_merged() {
   local section
   section=$(copy_section)
   [ -n "$section" ] || { fail "the brief skill has no section for a copy made by \`ocnus task brief\`"; return; }
@@ -2477,55 +2467,3 @@ brief_in_a_copy_says_a_merged_card_has_merged() {
     *) fail "the brief skill's section for a copy does not say what Now says of a merged card: $section" ;;
   esac
 }
-
-CASES="$RESEARCH_CASES $QUICK_CASES skills_share_one_handoff_block handoff_block_names_every_status
-  each_skill_writes_its_section_with_the_command no_skill_writes_a_section_itself
-  each_skill_revises_its_section_with_replace each_skill_falls_back_without_a_key
-  each_skill_reads_the_card_through_ocnus no_skill_names_the_linear_tools_but_for_the_fallback
-  build_pushes_nothing build_is_done_only_when_the_tests_pass
-  build_stops_on_a_card_with_no_plan build_installs_what_the_tests_need_first
-  build_runs_the_whole_suite_once_its_change_is_done build_checks_a_failing_test_on_the_default_branch
-  build_phase_runs_its_tests_through_ocnus
-  a_test_the_human_let_stand_does_not_stop_the_work
-  build_takes_a_later_round_from_the_review
-  review_pushes_nothing review_runs_the_suite_unless_the_tree_passed build_names_the_tree_and_runs_less_for_docs_alone
-  review_sends_what_is_not_met_back_to_build
-  review_asks_the_human_after_one_send_back review_writes_what_it_found_on_the_card
-  pr_opens_nothing_unless_the_review_met_every_item pr_pushes_only_the_worktrees_with_commits
-  pr_follows_the_repos_rules_for_pull_requests
-  no_agent_merges_a_pull_request pr_checks_it_can_push_before_pushing
-  pr_makes_a_change_asked_for_in_the_tab
-  pr_waits_without_a_watch_of_its_own pr_asks_when_a_pull_request_is_closed
-  pr_knows_a_merge_ocnus_recorded pr_takes_a_wake_from_ocnus_watch
-  pr_moves_the_card_to_review_once_every_pull_request_is_open pr_goes_on_when_the_card_cannot_be_moved
-  pr_leaves_the_merge_to_ocnus_watch pr_says_what_finish_would_lose
-  pr_brings_a_conflicting_branch_up_to_date pr_asks_only_when_a_conflict_cannot_be_settled
-  pr_brings_the_branch_up_to_date_before_the_first_push pr_sends_only_a_merge_with_conflicts_to_review
-  refresh_reads_what_merged_since_the_plan refresh_goes_on_or_rewrites_the_plan
-  refresh_asks_when_a_done_when_item_would_change pr_says_when_the_plan_was_refreshed
-  refresh_reads_the_slice_below_for_a_stacked_slice pr_opens_a_stacked_slice_into_its_base
-  pr_keeps_every_other_push_never_forced build_and_review_begin_with_task_restack
-  pr_takes_a_change_below_that_conflicts pr_brings_the_bottom_of_a_stack_on_github_up_to_date
-  build_prompt_asks_when_a_slice_below_was_closed build_prompt_rebuilds_then_goes_back_to_the_refresh_step
-  build_prompt_cancels_keeping_the_branch
-  the_answer_is_recorded_first
-  handoffs_are_recorded_with_the_command
-  each_skill_hands_off_as_itself
-  review_profiles_are_named_with_only_their_tools
-  review_profiles_carry_the_review_rules write_up_profile_has_only_its_tools
-  build_profile_has_only_its_tools every_profile_runs_on_opus
-  no_skill_or_profile_names_a_person a_routed_change_returns_to_breakdown
-  approval_starts_the_build nothing_offers_to_start_later
-  a_done_block_is_written_before_the_next_step
-  task_new_prompt_follows_the_block task_new_prompt_gives_task_start_the_card
-  task_build_prompt_drives_build_and_review breakdown_hands_on_to_start
-  breakdown_tells_the_human_when_the_approval_did_not_move_a_card breakdown_gives_the_type_and_title_without_a_key
-  breakdown_says_when_the_write_up_session_is_put_away
-  breakdown_asks_while_the_approval_is_on breakdown_approves_by_the_setting_when_it_is_off
-  breakdown_still_asks_a_doubt_with_the_approval_off breakdown_hands_off_the_settings_approval
-  breakdown_records_blockers_across_parents
-  brief_gives_three_parts_in_five_lines brief_reads_the_card_in_an_ocnus_session
-  brief_records_nothing brief_is_never_an_answer brief_never_stops_a_run
-  a_needs_human_stop_opens_with_a_brief
-  brief_places_a_slice_among_its_parents_slices brief_examples_fit_in_five_lines
-  brief_in_a_copy_gives_the_brief_alone brief_in_a_copy_says_a_merged_card_has_merged"

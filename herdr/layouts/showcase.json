@@ -232,15 +232,35 @@
               "hidden": true
             },
             {
-              "id": "needs-you",
-              "type": "block",
-              "content": {
-                "mod": "needs-you"
-              },
+              "id": "right",
+              "type": "column",
+              "children": [
+                {
+                  "id": "ocnus-banner",
+                  "type": "block",
+                  "content": {
+                    "mod": "ocnus-banner"
+                  },
+                  "size": {
+                    "px": 121
+                  }
+                },
+                {
+                  "id": "needs-you",
+                  "type": "block",
+                  "content": {
+                    "mod": "needs-you"
+                  },
+                  "size": {
+                    "weight": 1
+                  }
+                }
+              ],
               "size": {
                 "px": 368
               },
-              "min": 280
+              "min": 280,
+              "resizable": false
             }
           ],
           "padding": 8,
