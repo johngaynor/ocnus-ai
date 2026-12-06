@@ -16,8 +16,12 @@ SQLITE=${OCNUS_SQLITE:-sqlite3}
 # breakdown's done block with start next alone, as `approved: setting`, when
 # the setting approved the card with the breakdown approval off (approval.sh),
 # so that the log can tell it from the human's approval, which is their
-# answered row.
-HANDOFF_KEYS='step status next summary flags approved question options answer reason'
+# answered row. closed is on the end of a card the human closed before it
+# was built, done with merged next at one of CLOSED_STEPS, as `closed: done`
+# when they said the card is done or `closed: canceled` when they said to
+# cancel it: the card moves to Done, as with no closed line, or to Canceled
+# (task_handoff).
+HANDOFF_KEYS='step status next summary flags approved closed question options answer reason'
 # The steps a block can name as its step or as what comes next. start is the
 # step after breakdown: `ocnus task start`, which records its own row as
 # start (record_start). Breakdown hands on to it once the human approves the
@@ -78,7 +82,10 @@ start and merged are only ever next: \`ocnus task start\` records start,
 and merged is where a card ends. research done needs next: merged, since a
 research card ends once it is closed. define, plan or breakdown done names
 next: merged once the human closes the card as done, which ends it there
-too, as closed. quick done needs next: start, right
+too, as closed. Such an end, or research's, takes closed: done, which moves
+the card to Done, as with no closed line, or closed: canceled, when the human
+said to cancel the card, which moves it to Canceled, never to Done; no other
+block takes the line. quick done needs next: start, right
 after the human's answer approved the card, recorded as quick answered, or
 next: define, for the full write-up. build done takes next: define for a
 quick card alone, whose change outgrew its short Plan and which the human
@@ -109,25 +116,36 @@ sql_str() {
   printf "'%s'" "$(printf '%s' "$1" | LC_ALL=C sed "s/'/''/g")"
 }
 
-# Whether the store's table has the approved column. A store made before the
-# approved line has none, until a hand-off is recorded in it.
-store_has_approved() {
-  [ "$(store "$STORE" "select count(*) from pragma_table_info('handoffs') where name = 'approved';")" = 1 ]
+# The lines that came after the store was first made, each with a column of
+# its own: a store made before a line has no column for it until a hand-off
+# is recorded in it.
+STORE_ADDED='approved closed'
+
+# Which of STORE_ADDED the store's table has, on one line, in one call.
+store_added() {
+  local in='' column
+  for column in $STORE_ADDED; do in="$in${in:+, }'$column'"; done
+  store "$STORE" "select group_concat(name, ' ') from pragma_table_info('handoffs') where name in ($in);"
 }
 
 # Make the store if this is its first use, and give a store made before the
-# approved line its column. Two hand-offs at once may both find it missing:
-# when adding it fails, it is there all the same if the other added it.
+# approved line, or the closed line, the column for it. Two hand-offs at
+# once may both find one missing: when adding it fails, it is there all the
+# same if the other added it.
 store_ready() {
+  local column have
   mkdir -p "$ENT_HOME"
   store "$STORE" 'create table if not exists handoffs (
     id integer primary key, at text not null, space text not null,
     card text not null, step text not null, status text not null,
     next text, summary text, flags text, question text, options text,
-    answer text, reason text, approved text);' || return 1
-  store_has_approved ||
-    store "$STORE" 'alter table handoffs add column approved text;' ||
-    store_has_approved
+    answer text, reason text, approved text, closed text);' || return 1
+  have=$(store_added) || have=''
+  for column in $STORE_ADDED; do
+    case " $have " in *" $column "*) continue ;; esac
+    store "$STORE" "alter table handoffs add column $column text;" && continue
+    case " $(store_added) " in *" $column "*) ;; *) return 1 ;; esac
+  done
 }
 
 # Record one hand-off, timed now in UTC, and print the new row's id, read in
@@ -137,7 +155,7 @@ store_ready() {
 # prints merged in place of an id. The check is in the insert itself, so
 # nothing can record between them. `task new` and `task start` record their
 # rows without it: `task new` starts a new run of the card.
-#   store_handoff [--unless-merged] <space> <card> <step> <status> <next> <summary> <flags> <question> <options> <answer> <reason> <approved>
+#   store_handoff [--unless-merged] <space> <card> <step> <status> <next> <summary> <flags> <question> <options> <answer> <reason> <approved> <closed>
 store_handoff() {
   local at values='' v guard=1
   if [ "$1" = --unless-merged ]; then
@@ -148,7 +166,7 @@ store_handoff() {
   at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   for v in "$at" "$@"; do values="$values${values:+, }$(sql_str "$v")"; done
   store "$STORE" "insert into handoffs
-    (at, space, card, step, status, next, summary, flags, question, options, answer, reason, approved)
+    (at, space, card, step, status, next, summary, flags, question, options, answer, reason, approved, closed)
     select $values where $guard;
     select case when changes() = 1 then last_insert_rowid() else 'merged' end;"
 }
@@ -181,7 +199,7 @@ record_start() {
     say "  note      $SQLITE is not installed, so hand-offs are not recorded"
     return 0
   fi
-  { store_ready && store_handoff "$1" "$2" "$step" done "$next" '' "$(plain_note "${4:-}")" '' '' '' '' '' >/dev/null; } ||
+  { store_ready && store_handoff "$1" "$2" "$step" done "$next" '' "$(plain_note "${4:-}")" '' '' '' '' '' '' >/dev/null; } ||
     say "  note      could not record the start in $STORE"
 }
 
@@ -226,7 +244,7 @@ task_handoff() {
   [ "$#" -le 2 ] || die "$HANDOFF_USAGE"
   [ ! -t 0 ] || die "$HANDOFF_USAGE"
 
-  local step='' status='' next='' summary='' flags='' approved='' question='' options='' answer='' reason=''
+  local step='' status='' next='' summary='' flags='' approved='' closed='' question='' options='' answer='' reason=''
   local line key value n=0 seen=' '
   local re='^[[:space:]]*([a-z]+):[[:space:]]*(.*)$' blank='^[[:space:]]*$' hint='^<.*>$'
   while IFS= read -r line || [ -n "$line" ]; do
@@ -299,6 +317,16 @@ task_handoff() {
     [ "$SET_APPROVAL_BREAKDOWN" = false ] ||
       die "the breakdown approval is on, so the setting cannot approve the card: the human approves the card then. Ask them, with the 'approved:' line out. Nothing was recorded."
   fi
+  # How the human closed a card before it was built: done or canceled. Only
+  # the block that ends such a card says so, done with merged next at one of
+  # CLOSED_STEPS; pr's merge never does, since its card is done once it has
+  # merged.
+  if [ -n "$closed" ]; then
+    [ "$status $next" = 'done merged' ] && in_list "$step" "$CLOSED_STEPS" ||
+      die "'closed:' goes only on the done block with next: merged of define, plan, breakdown or research, which ends a card the human closed before it was built: closed: done when they said the card is done, or closed: canceled when they said to cancel it. Take the line out. Nothing was recorded."
+    [ "$closed" = done ] || [ "$closed" = canceled ] ||
+      die "'closed:' can only be 'done' or 'canceled': done when the human said the card is done, which moves it to Done, or canceled when they said to cancel it, which moves it to Canceled. Nothing was recorded."
+  fi
 
   have_sqlite ||
     die "$SQLITE is not installed, so the hand-off was not recorded. Write the block in your message instead."
@@ -322,7 +350,7 @@ task_handoff() {
       die "build hands on to define only for a quick card, whose change outgrew its short Plan and which the human had written up fully. $card was not approved on the quick path (see: ocnus task log $name $card), so its build step hands on to review: write 'next: review' once the work is done, or ask the human. Nothing was recorded."
   fi
   local id
-  { store_ready && id=$(store_handoff --unless-merged "$name" "$card" "$step" "$status" "$next" "$summary" "$flags" "$question" "$options" "$answer" "$reason" "$approved"); } ||
+  { store_ready && id=$(store_handoff --unless-merged "$name" "$card" "$step" "$status" "$next" "$summary" "$flags" "$question" "$options" "$answer" "$reason" "$approved" "$closed"); } ||
     die "the hand-off was not recorded: could not write to $STORE. Write the block in your message instead."
   # Once every pull request for the card has merged and that is recorded, by
   # ocnus's watch on the merges (merges.sh) or by a hand-off, the card's
@@ -374,21 +402,24 @@ task_handoff() {
   #   - The human has closed the card before it was built: a research
   #     card's end, research done with merged next, or define, plan or
   #     breakdown done with merged next, once the human said the card is
-  #     done (CLOSED_STEPS). It moves the card to Done the same way, whatever
-  #     its team's map says for merged, since nothing merged, keeps each card
-  #     that was not moved on the row's flags, as the approval does
-  #     (handoff_move), and archives what is closed. Nothing merged, so
-  #     there is no task to finish: its session, which recorded the end, is
-  #     put away once its turn ends, as `task start` puts a write-up session
-  #     away, in the tab named after the card (start_close and task_close,
-  #     in close.sh). A research card's task is thrown away before its tab
-  #     closes; a card closed during its write-up has none.
+  #     done or said to cancel it (CLOSED_STEPS). It moves the card to Done
+  #     the same way, whatever its team's map says for merged, since nothing
+  #     merged, or, with closed: canceled, to its team's first canceled
+  #     status, and never to Done then, not even when that move fails. It
+  #     keeps each card that was not moved on the row's flags, as the
+  #     approval does (handoff_move), and archives what is closed. Nothing
+  #     merged, so there is no task to finish: its session, which recorded
+  #     the end, is put away once its turn ends, as `task start` puts a
+  #     write-up session away, in the tab named after the card (start_close
+  #     and task_close, in close.sh). A research card's task is thrown away
+  #     before its tab closes; a card closed during its write-up has none.
   if [ "$status" = done ] && [ "$next" = start ] && { [ "$step" = breakdown ] || [ "$step" = quick ]; }; then
     handoff_move "$card" approved "$id"
   elif [ "$status" = done ] && [ "$next" = merged ] && in_list "$step" "$CLOSED_STEPS"; then
-    local session=write-up
+    local session=write-up to=completed
     [ "$step" != research ] || session=research
-    handoff_move "$card" completed "$id"
+    [ "$closed" != canceled ] || to=canceled
+    handoff_move "$card" "$to" "$id"
     linear_archive_note "$name" "$card" >&2 || true
     start_close "$name" "$card" "$(cd -P "$SPACES/$name" && pwd)" "$session" >&2
   elif [ "$status" = done ] && [ "$next" = merged ]; then
@@ -416,7 +447,7 @@ task_handoff() {
 # does, saying on stderr what happened to each card, and add each card that
 # was not moved to the row's flags, after any the agent gave, so that
 # `task log` shows it under the row once the tab that said so has gone.
-#   handoff_move <card ID, in upper case> <written-up|approved|built|reviewed|completed> <the row's id>
+#   handoff_move <card ID, in upper case> <written-up|approved|built|reviewed|completed|canceled> <the row's id>
 handoff_move() {
   local card=$1 to=$2 id=$3 moves line kept=''
   moves=$(linear_move_note "$card" "$to") || true
@@ -469,7 +500,7 @@ merge_whole() {
   if have_sqlite && store_ready; then
     id=$(store_handoff --unless-merged "$space" "$card" merged done merged \
       "$slice, the last of $card's slices that was open, has merged, so $card counts as merged. Recorded by ocnus." \
-      '' '' '' '' '' '') || id=''
+      '' '' '' '' '' '' '') || id=''
   fi
   case $id in
     merged) ;;
@@ -541,17 +572,21 @@ sql_took() {
 # could not start (chain.sh), start needs-human, is no work either, so it has
 # no time, and reads as a question; the human's answer to it is timed as the
 # wait on them it ends.
-# A store made before the approved line has no column for it until a
-# hand-off is recorded in it, and the log never adds one, since it reads a
-# store it cannot write too: its rows are read with approved null.
+# A store made before the approved line, or the closed line, has no column
+# for it until a hand-off is recorded in it, and the log never adds one,
+# since it reads a store it cannot write too: its rows are read with that
+# line null.
 #   log_view <space> <card, or empty for all>
 log_view() {
-  local cards='' approved='null as approved'
+  local cards='' added='' column have
   [ -z "$2" ] || cards="and card = $(sql_str "$2")"
-  ! store_has_approved || approved=approved
+  have=$(store_added) || have=''
+  for column in $STORE_ADDED; do
+    case " $have " in *" $column "*) added="$added, $column" ;; *) added="$added, null as $column" ;; esac
+  done
   printf "with base as (
       select id, at, card, step, status, next, summary, flags, question, options,
-        answer, reason, %s,
+        answer, reason%s,
         lag(at) over w as prev_at, lag(status) over w as before, lead(id) over w as after,
         lag(id) over w as prev,
         sum(case when step = 'new' then 1 else 0 end) over w as run
@@ -596,7 +631,7 @@ log_view() {
           when status = 'done' and next = 'merged' then 'merged'
           else label || substr(what, length(status) + 1) end as state
       from labeled)" \
-    "$approved" "$(sql_str "$1")" "$cards" \
+    "$added" "$(sql_str "$1")" "$cards" \
     "$(sql_took seconds)" "$(sql_took seconds)" "$(sql_took seconds)" "$(sql_took seconds)" \
     "$(sql_took open_seconds)"
 }
@@ -977,7 +1012,7 @@ task_log() {
         select shown.id as id, json_object('run', run, 'at', at, 'clock', strftime('%H:%M', at, 'localtime'),
           'step', shown.step, 'status', status, 'next', next, 'kind', kind, 'label', label,
           'took', took, 'short', shown.short, 'seconds', seconds, 'waiting', nullif(waiting, ''),
-          'summary', summary, 'flags', flags, 'approved', approved,
+          'summary', summary, 'flags', flags, 'approved', approved, 'closed', closed,
           'question', question, 'options', options,
           'answer', answer, 'reason', reason,
           'tokens', json(t.tokens), 'cost', json(t.cost)) as entry
@@ -1016,7 +1051,7 @@ task_log() {
   # The unit separator: no value can hold it, and unlike a tab it does not let
   # `read` run two empty fields together.
   local sep=$'\x1f' count=0 key
-  local at step what took summary flags approved question options answer reason waiting
+  local at step what took summary flags approved closed question options answer reason waiting
   # What the agents used: tokens is each row's line, sofar that of the step
   # the card is in, with the step, and inall the card's. sofar is empty once
   # the card has merged, and inall when nothing is recorded for the card.
@@ -1024,7 +1059,7 @@ task_log() {
   if [ -e "$STORE" ]; then
     found=$(log_read "$name" "$view" "
       select shown.at, shown.step, what, took, coalesce(summary, ''), coalesce(flags, ''),
-        coalesce(approved, ''), coalesce(question, ''), coalesce(options, ''),
+        coalesce(approved, ''), coalesce(closed, ''), coalesce(question, ''), coalesce(options, ''),
         coalesce(answer, ''), coalesce(reason, ''), waiting, t.line,
         coalesce((select 'so far in ' || step || ': ' || line from told where part = 1), ''),
         coalesce((select case when recorded then line || case when missing = 0 then ''
@@ -1034,7 +1069,7 @@ task_log() {
       from shown join told t on t.part = 0 and t.id = shown.id order by shown.id;" -separator "$sep") ||
       die "could not read the hand-offs in $STORE. It may not be ocnus's store."
   fi
-  while IFS=$sep read -r at step what took summary flags approved question options answer reason waiting tokens sofar inall; do
+  while IFS=$sep read -r at step what took summary flags approved closed question options answer reason waiting tokens sofar inall; do
     [ -n "$at" ] || continue
     so_far=$sofar in_all=$inall
     [ "$count" -gt 0 ] || say "$card in '$name'"
@@ -1045,7 +1080,7 @@ task_log() {
     # The setting's approval, so that it is not taken for the human's.
     [ "$approved" != setting ] ||
       approved='by the setting (ocnus approval --breakdown off), not the human'
-    for key in summary flags approved question options answer reason; do
+    for key in summary flags approved closed question options answer reason; do
       [ -z "${!key}" ] || printf '    %s: %s\n' "$key" "${!key}"
     done
     # With nothing recorded for the card, that is said once, below.

@@ -33,10 +33,10 @@
 # finish.sh), or at once when no tab of the card's is open.
 #
 # Nor has a write-up agent once the human has closed its card as done at
-# define, plan or breakdown, as when other cards have built what it asks:
-# `task handoff` starts `task close --write-up` for it the same way once it
-# has recorded that end, done with merged next (CLOSED_STEPS, in
-# handoff.sh). Those are write-up steps, so the session is the write-up
+# define, plan or breakdown, as when other cards have built what it asks, or
+# told it to cancel the card: `task handoff` starts `task close --write-up`
+# for it the same way once it has recorded that end, done with merged next
+# (CLOSED_STEPS, in handoff.sh), whatever its closed line says. Those are write-up steps, so the session is the write-up
 # session, in the tab named after the card, and no task is thrown away: a
 # card closed during its write-up has none.
 #

@@ -180,17 +180,20 @@
                 "mod": "ocnus-banner"
               },
               "size": {
-                "weight": 1
+                "px": 190
               }
             },
             {
               "id": "agent-settings",
               "type": "block",
               "content": {
-                "mod": "agent-settings"
+                "mod": "agent-settings",
+                "props": {
+                  "strip": true
+                }
               },
               "size": {
-                "px": 76
+                "weight": 1
               }
             }
           ],

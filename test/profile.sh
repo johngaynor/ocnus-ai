@@ -1538,3 +1538,178 @@ case_agent_settings_button_is_a_cog() {
     fail "mod.json is not titled Ocnus settings: $(cat "$dir/mod.json" 2>&1)"
   grep -qF '"Ocnus settings"' "$dir/main.js" || fail "the popup's header does not read Ocnus settings"
 }
+
+# --- the strip on vibe ------------------------------------------------------
+
+# The settings mod's strip, vibe's banner strip right of the Ocnus banner,
+# which shows a row for each profile where it has room. Which face it shows
+# is worked out in fit.js, which imports nothing, so node runs it here. What
+# main.js draws is read from its source, since only Herdr can run it.
+AGENT_SETTINGS=$ROOT/herdr/mods/agent-settings
+
+# node, which runs fit.js: the binary of the one on the PATH the run starts
+# with, as test/memory.sh finds it, since setup narrows the PATH to /usr/bin
+# and /bin. Empty when there is no node.
+NODE=$(node -p 'process.execPath' 2>/dev/null) || NODE=
+
+# strip_fit_js <checks>: what node prints for the checks, which are
+# JavaScript run after the settings mod's fit.js as one module, so they call
+# what it exports by name. vibe.json is in them as layout. Fails, saying why,
+# when there is no node or no fit.js.
+strip_fit_js() {
+  [ -n "$NODE" ] ||
+    { echo "there is no node on the PATH the tests started with, and it takes one to run fit.js"; return 1; }
+  [ -f "$AGENT_SETTINGS/fit.js" ] || { echo "there is no herdr/mods/agent-settings/fit.js"; return 1; }
+  {
+    cat "$AGENT_SETTINGS/fit.js"
+    printf '\n%s\n%s\n' 'const layout = JSON.parse(process.env.FIT_LAYOUT);' "$1"
+  } | FIT_LAYOUT=$(cat "$ROOT/herdr/layouts/vibe.json") "$NODE" --input-type=module 2>&1
+}
+
+# The function $2 of the mod's main.js, from its first line, which reads $1,
+# to the line that closes it, without the lines that are comments.
+settings_function() {
+  awk -v head="$1" 'index($0, head) == 1 { on = 1 } on && !/^ *\/\// { print } on && /^  }$/ { exit }' "$AGENT_SETTINGS/main.js"
+}
+
+# The strip shows the rows and the cog where it has room for them, and the
+# cog alone where it has not: medium from the least width medium needs, and
+# narrow below it, so that a column dragged wider or narrower steps up or
+# down there, and only there. What medium needs is the sum of what the strip
+# draws: the line after the banner and 8px after it, each row's name, model
+# and effort, 62, 112 and 70px with 6px between, 8px, the cog's 44px and the
+# 10px after it, 327px. With vibe's 190px banner, the right column shows the
+# rows from 517px. Narrow needs the cog and the room after it. A width not
+# known yet is narrow. The five rows, 20px with 2px between, are 108px,
+# which fits the strip's 121px less the line under it.
+case_agent_settings_strip_fits_its_width() {
+  local out want
+  out=$(strip_fit_js '
+    const s = STRIP;
+    console.log(JSON.stringify(s));
+    const sum = s.line + s.margin + s.name + s.gap + s.model + s.gap + s.effort + s.margin + s.cog + s.end;
+    console.log(need("medium"), need("medium") === sum, need("narrow"), need("narrow") === s.cog + s.end, need("wide"));
+    console.log(face(need("medium")), face(need("medium") - 0.5), face(need("narrow")), face(0), face(null), face(undefined), face(NaN), face(5000));
+    let last = 0, steps = [];
+    for (let w = 0; w <= 1200; w += 0.5) {
+      const at = FACES.indexOf(face(w));
+      if (at < last) steps.push(`down at ${w}`);
+      if (at > last) steps.push(`${face(w)} at ${w}`);
+      last = at;
+    }
+    console.log(steps.join(" "));
+    const nodes = (n) => [n, ...(n.children ?? []).flatMap(nodes)];
+    const banner = nodes(layout).find((n) => n.id === "ocnus-banner");
+    console.log(tall(5), tall(5) <= 121 - 1, tall(1), tall(0), banner.size.px + need("medium"));') ||
+    { fail "$out"; return; }
+  want='{"line":1,"margin":8,"row":20,"rowGap":2,"name":62,"model":112,"effort":70,"gap":6,"cog":44,"end":10}
+327 true 54 true Infinity
+medium narrow narrow narrow narrow narrow narrow medium
+medium at 327
+108 true 20 0 517'
+  [ "$out" = "$want" ] || fail "fit.js does not pick the strip's face as it should (< is wanted, > is what it gave):
+$(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
+  ! grep -qE '^import |require\(|process\.' <<<"$(grep -v '^ *//' "$AGENT_SETTINGS/fit.js")" ||
+    fail "fit.js imports something, or reads the process it runs in, so node cannot run it as Herdr does"
+}
+
+# vibe gives the mod props { strip: true }, and the strip draws the face
+# fit.js gives for its width, which it measures on its root: Herdr gives it
+# in window px, which the zoom turns into the layout's. On medium, the cog
+# opens the popup with the settings alone, which has no profile rows and is
+# shorter; on narrow, as on default, it opens the whole popup, at its whole
+# height. The popup's header has no hint of a profile's columns over the
+# settings alone.
+case_agent_settings_strip_picks_its_face() {
+  local f=$AGENT_SETTINGS/main.js part want from
+  [ -f "$f" ] || { fail "there is no herdr/mods/agent-settings/main.js"; return; }
+  from=$(grep -v '^ *//' "$f" | sed -n 's/^import .* from "\(.*\)";$/\1/p' | LC_ALL=C sort | tr '\n' ' ')
+  [ "$from" = './fit.js gpui-base gpui-kit herdr ' ] ||
+    fail "main.js imports from something other than Herdr's modules and fit.js: $from"
+  part=$(settings_function '  render() {')
+  case $part in *'if (given.menu) return this.menu(this, "menu");'*'if (given.strip) return this.strip({ list: this.list, error: this.unlisted }, face(this.width), "strip");'*'return this.bar();'*) ;;
+    *) fail "render() does not draw the popup for props.menu, the strip at the face its width gives for props.strip, and the tab bar's button otherwise: $part" ;; esac
+  part=$(settings_function '  strip(s, shown, key) {')
+  [ -n "$part" ] || { fail "main.js has no strip(s, shown, key)"; return; }
+  for want in '.on_size_change((size, cx) => {' 'const width = size.width / (Number(settings().zoom) || 1);' \
+    'if (face(width) !== was) cx.notify();' '.child(this.button());' '.bg(t.chrome).border_b(1).border_color(t.border)'; do
+    case $part in *"$want"*) ;; *) fail "strip() does not have: $want" ;; esac
+  done
+  part=$(settings_function '  popup() {')
+  case $part in *'if (props()?.strip && face(this.width) === "medium") {'*'height: SETTINGS_HEIGHT, props: { menu: true, only: "settings" } };'*'height: HEIGHT, props: { menu: true } };'*) ;;
+    *) fail "popup() does not open the settings alone on a medium strip, and the whole popup at HEIGHT otherwise: $part" ;; esac
+  grep -qF '.on_click(() => openOverlay(this.popup()))' <<<"$(settings_function '  button() {')" ||
+    fail "the cog does not open the popup popup() gives"
+  grep -qF 'const SETTINGS_HEIGHT = (1 + SETTINGS.length) * ROW + SETTINGS.length * 1 + ERROR_LINE + 2 * 4;' "$f" ||
+    fail "the popup with the settings alone is not as tall as its header and its rows"
+  part=$(settings_function '  menu(s, key) {')
+  case $part in *'const alone = s.only === "settings";'*'if (!alone) {'*'items.push(this.row(p, s.busy, key, t));'*'}'*'this.settingRow('*) ;;
+    *) fail "menu() does not leave the profile rows out of the settings alone: $part" ;; esac
+  case $part in *'picked || alone ? "" : "model · effort"'*) ;; *) fail "menu()'s header hints at a profile's columns over the settings alone" ;; esac
+  grep -qF 'this.only = given.menu && given.only === "settings" ? "settings" : null;' "$f" ||
+    fail "init() does not take only from the popup's props"
+}
+
+# The strip has a row for each profile ocnus lists, in its order, and names
+# none itself: 20px tall with 2px between them, the name, which says on
+# hover what starts on it, as in the popup, then the model and the effort.
+# A click on either opens the popup at the pointer with its choices, which
+# the popup reads with `profile ls --json` and sets with `profile set`, as it
+# does from its own rows. A pick closes it, and a refusal shows in it, in
+# ocnus's words, with the choices still there. Each change, from any copy,
+# adds one to a shared value, and the strip reads again when it sees a new
+# one, and every 30 seconds while the window can be seen, so it and `ocnus
+# profile ls` agree. When ocnus cannot read the profiles, what it said is in
+# place of the rows, on one line.
+case_agent_settings_strip_rows_set_a_profile() {
+  local f=$AGENT_SETTINGS/main.js part want
+  [ -f "$f" ] || { fail "there is no herdr/mods/agent-settings/main.js"; return; }
+  part=$(settings_function '  strip(s, shown, key) {')
+  for want in 'const profiles = s.list?.profiles ?? [];' \
+    'v_flex().w(ROWS).flex_none().gap(STRIP.rowGap).children(profiles.map((p) => this.stripRow(p, key, t)))' \
+    '.truncate().text_color(t.blocked).tooltip(s.error).child(line);' 'const line = s.error.split("\n").join(" ");'; do
+    case $part in *"$want"*) ;; *) fail "strip() does not have: $want" ;; esac
+  done
+  part=$(settings_function '  stripRow(p, key, t) {')
+  [ -n "$part" ] || { fail "main.js has no stripRow(p, key, t)"; return; }
+  for want in '.h(STRIP.row).flex_none().gap(STRIP.gap)' '.w(STRIP.name)' '.tooltip(p.for ? `Runs ${p.for}` : p.name)' \
+    'this.box(p, "model", STRIP.model, STRIP.row, false, key, t, () => this.pick(p, "model"))' \
+    'this.box(p, "effort", STRIP.effort, STRIP.row, false, key, t, () => this.pick(p, "effort"))'; do
+    case $part in *"$want"*) ;; *) fail "stripRow() does not have: $want" ;; esac
+  done
+  grep -qF '.tooltip(p.for ? `Runs ${p.for}` : p.name)' <<<"$(settings_function '  row(p, busy, key, t) {')" ||
+    fail "the popup's row no longer has the hover text the strip's row repeats"
+  part=$(settings_function '  pick(p, field) {')
+  case $part in *'mod: "agent-settings", kind: "popup"'*'props: { menu: true, picking: { profile: p.name, field } },'*) ;;
+    *) fail "pick() does not open the popup with the choices for the value clicked: $part" ;; esac
+  case $part in *'at:'*) fail "pick() opens the popup somewhere other than at the pointer: $part" ;; esac
+  part=$(settings_function '  set(profile, field, value, cx) {')
+  for want in 'if (!this.picker) this.picking = null;' 'if (this.picker && !this.busy) closeOverlay(this.overlay);' \
+    'if (!failed) this.changed();' 'if (!failed && this.picker) {' 'closeOverlay(this.overlay);' 'this.error = failed ?? unread;'; do
+    case $part in *"$want"*) ;; *) fail "set() does not have: $want" ;; esac
+  done
+  grep -qF 'if (!failed) this.changed();' <<<"$(settings_function '  toggle(setting, to, cx) {')" ||
+    fail "toggle() does not tell the other copies of a change"
+  grep -qF '.when(Boolean(picked) && !s.picker, ' <<<"$(settings_function '  menu(s, key) {')" ||
+    fail "the popup the strip opens for one value has a way back to a list it does not show"
+  for want in 'const STAMP = "agent-settings";' 'const LOOK_MS = 1000;' 'const READ_MS = 30000;' \
+    'setShared(STAMP, (Number(shared(STAMP)) || 0) + 1);' 'cx.timer.every(LOOK_MS, (cx) => this.look(cx));' \
+    'if (this.busy || window()?.visible === false) return;' \
+    'if (stamp === this.seen && Date.now() - this.readAt < READ_MS) return;' \
+    'this.unlisted = profiles.error ?? null;' \
+    'this.picker = Boolean(pick?.profile);'; do
+    grep -qF -- "$want" "$f" || fail "main.js does not have: $want"
+  done
+}
+
+# The strip and its rows take every colour from Herdr's theme, by name, so
+# they read in a light theme and a dark one: no colour is written out.
+case_agent_settings_strip_takes_theme_colours() {
+  local part head bad
+  for head in '  strip(s, shown, key) {' '  stripRow(p, key, t) {' '  box(p, field, width, height, busy, key, t, open) {' '  button() {'; do
+    part=$(settings_function "$head")
+    [ -n "$part" ] || { fail "main.js has no ${head#  }"; continue; }
+    bad=$(grep -oE "#[0-9a-fA-F]{3,8}\\b|rgba?\\(|hsla?\\(|0x[0-9a-fA-F]+|\\.(bg|text_color|border_color)\\([^t][^)]*\\)" <<<"$part")
+    [ -z "$bad" ] || fail "${head#  } writes out a colour, not one of the theme's: $bad"
+  done
+}
