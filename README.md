@@ -8,11 +8,9 @@
 
 # ocnus
 
-A software factory: agent skills, and the Herdr setup to run them, that take a
-Linear card from its title to a merged pull request. The `ocnus` CLI is
-the orchestrator in it: it opens a tab for each agent, starts it, records how
-each step ended and moves the card in Linear. The words these docs use, such
-as step, phase and harness, are in [GLOSSARY.md](GLOSSARY.md).
+A software factory: agent skills, and the Herdr setup to run them, that take a Linear card from its title to a merged pull request.
+The `ocnus` CLI is the orchestrator in it: it opens a tab for each agent, starts it, records how each step ended and moves the card in Linear.
+The words these docs use, such as step, phase and harness, are in [GLOSSARY.md](GLOSSARY.md).
 
 ## Status
 
