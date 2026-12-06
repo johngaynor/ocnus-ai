@@ -7,4 +7,5 @@ It names each chat's Herdr tab the same, which Herdr's tab bar shows, and Herdr 
 A click on a tab has the agent block show its chat.
 The chat that shows is the one `ocnus brainstorm` says, so it is the same when Herdr is opened again or the machine restarts.
 On a layout with no block for the chat, the header alone, with a line saying the chat shows on `vibe`.
+While the Dashboard shows, the header says `Dashboard` where it says a space's name, and the row has the Dashboard's own chats, which `ocnus brainstorm --dashboard` finds or starts, and which are no space's (see [The Dashboard's chats](../the-brainstorm-chat.md#the-dashboards-chats)).
 See [The Brainstorm chat](../the-brainstorm-chat.md).

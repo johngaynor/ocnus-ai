@@ -34,6 +34,7 @@ Project means only a Linear project.
 A Herdr space of its own where ocnus's panels show every space at once, each space's part under its name.
 Its folder is `~/.config/ocnus/dashboard`, beside the spaces folder, so it is no space, and no `task` command names it.
 `ocnus dashboard` shows it, and so does the Dashboard button above the Ocnus spaces panel's heading.
+It has Brainstorm chats of its own, which `ocnus brainstorm --dashboard` names in a space's place.
 
 ## Step
 
@@ -269,14 +270,15 @@ Nor is the Brainstorm chat, which has no card and no first message.
 
 ## Brainstorm chat
 
-A space's own Claude chat, outside the card flow, where the human thinks out
-loud, asks about the space's code and has ideas made into cards.
+A Claude chat of a space's own, or of the Dashboard's, outside the card flow, where the human thinks out loud, asks about the code and has ideas made into cards.
 It is the harness, run in herdr-core in the space's folder and in a tab of the space named as the chat is, with no first message, told by `prompts/brainstorm.md` what it is.
 Each space has one or more, each its own conversation, named `brainstorm: new` until it has been written to, then `brainstorm:` and what it is about: `ocnus brainstorm` finds them, or starts one when none is running, and the `vibe` layout shows them under the card list, as a row of tabs.
 It is neither an agent nor a
 task: it runs no phase, records no hand-off, and makes a card only when the
 human asks for one, with `ocnus linear new`.
-It starts a card only when the human tells it to, with `ocnus task new`, and never by itself.
+A space's chat starts a card only when the human tells it to, with `ocnus task new`, and never by itself, and a Dashboard chat starts none.
+The Dashboard's chats are no space's: `ocnus brainstorm --dashboard` finds or starts them, in the Dashboard's folder and in a tab of its Herdr space, and the `vibe` layout shows them while the Dashboard shows.
+Each knows every space's repos and teams, and asks which space a card belongs to before it makes one.
 
 ## Harness
 

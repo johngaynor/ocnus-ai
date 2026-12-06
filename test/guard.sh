@@ -242,7 +242,9 @@ case_billing_is_refused_in_a_worktree() {
 # links the space's repos and trusts its folder first, and records the chats
 # it finds, so `brainstorm` is refused, with --json or without, and for a
 # space whose chat runs too. So are --new, which starts another chat,
-# --close, which ends one, and --show, which records which one shows.
+# --close, which ends one, and --show, which records which one shows. So is
+# each of them with --dashboard in the space's place, for the Dashboard's
+# chats, which makes the Dashboard's folder and trusts it.
 case_guard_refuses_brainstorm() {
   guard_machine
   refused brainstorm demo
@@ -258,6 +260,13 @@ case_guard_refuses_brainstorm() {
   refused brainstorm demo --close chA
   refused brainstorm demo --show chA --json
   refused brainstorm nope
+  # The Dashboard's chats, which --dashboard starts, records and ends as
+  # demo's are.
+  refused brainstorm --dashboard
+  refused brainstorm --dashboard --json
+  refused brainstorm --dashboard --new --json
+  refused brainstorm --dashboard --close chA
+  refused brainstorm --dashboard --show chA --json
 }
 
 # Saving a usage reading changes the usage file, and with its agent's words

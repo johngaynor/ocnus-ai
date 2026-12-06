@@ -11,6 +11,19 @@
 # (herdr/mods/brainstorm). So a chat starts the first time the space is
 # shown, and again once the last one has ended.
 #
+# The Dashboard (dashboard.sh) has chats of its own, which are no space's.
+# `ocnus brainstorm --dashboard` does for them all it does for a space's,
+# with the key BRAINSTORM_DASHBOARD where a space's name goes and the
+# Dashboard's folder where a space's folder goes: wherever a function here
+# takes a space, it takes that key too. No space can have the key, so the
+# record's rows, the label ocnus.brainstorm and the names in herdr-core keep
+# the Dashboard's chats apart from every space's, and a space's command
+# never lists them. Each runs in a tab of the Dashboard's Herdr space, in
+# its folder: on vibe Herdr keeps showing the space of the terminal its agent
+# block shows, so a chat in any other space's tab would leave the Dashboard.
+# Each is told prompts/brainstorm-dashboard.md, with every space's repos and
+# teams, and may read every repo of every space that is on this machine.
+#
 # Each chat runs in a tab of the space, since Herdr's agent block shows
 # only a terminal the Herdr app shows. Its terminal has Herdr's own labels,
 # herdr.space and herdr.tab, which make the app show a terminal it did not
@@ -83,7 +96,7 @@
 # servers, less the tools that change files, and on the account billing
 # names, as the agents are (account_args, in task.sh), with a session ID of
 # its own. What it is told is prompts/brainstorm.md, added to its system
-# prompt.
+# prompt, or for the Dashboard's, prompts/brainstorm-dashboard.md.
 #
 # It runs in the human's login shell, which takes its place (exec), so the
 # terminal ends when the chat does. It has no --keep either, so a restart
@@ -97,7 +110,14 @@
 
 # What each chat is told. {space}, {repos} and {teams} are filled in.
 BRAINSTORM_PROMPT=$REPO/prompts/brainstorm.md
-# The label of each chat's terminal, with the space's name as its value.
+# What each of the Dashboard's chats is told. {spaces} is filled in.
+BRAINSTORM_DASHBOARD_PROMPT=$REPO/prompts/brainstorm-dashboard.md
+# The key the Dashboard's chats go by where a space's go by the space's
+# name. No space can be called it, since a space's name has no underscore
+# (valid_name, in space.sh).
+BRAINSTORM_DASHBOARD=_dashboard
+# The label of each chat's terminal, with the space's name as its value, or
+# the Dashboard's key.
 BRAINSTORM_LABEL=ocnus.brainstorm
 # The label that ties a chat's terminal to its row, with the chat's ID as its
 # value.
@@ -110,7 +130,7 @@ BRAINSTORM_NEW='brainstorm: new'
 BRAINSTORM_UNTITLED='Claude Code'
 # The tools of claude's own that change files, which a chat has not got.
 BRAINSTORM_NO_TOOLS=Edit,Write,NotebookEdit
-BRAINSTORM_USAGE='usage: ocnus brainstorm <space> [--new | --close <chat> | --show <chat>] [--json]'
+BRAINSTORM_USAGE='usage: ocnus brainstorm <space> [--new | --close <chat> | --show <chat>] [--json], or: ocnus brainstorm --dashboard [--new | --close <chat> | --show <chat>] [--json]'
 # The seconds --close gives an idle chat to exit from when it starts sending
 # it /exit, however long hc holds the send back, checking every second,
 # before it kills it.
@@ -151,6 +171,24 @@ brainstorm_name() {
   fi
   sum=$(printf '%s' "$1" | cksum | cut -d ' ' -f 1)
   printf 'brainstorm-%s-%s%s\n' "${1:0:$((20 - ${#sum} - ${#suffix}))}" "$sum" "$suffix"
+}
+
+# Whose chats they are, in the words that say so: 'demo' for a space's, in
+# quotes, or the Dashboard.
+#   brainstorm_of <space>
+brainstorm_of() {
+  if [ "$1" = "$BRAINSTORM_DASHBOARD" ]; then printf 'the Dashboard\n'; else printf "'%s'\n" "$1"; fi
+}
+
+# The command that lists them: ocnus brainstorm demo, or ocnus brainstorm
+# --dashboard.
+#   brainstorm_cmd <space>
+brainstorm_cmd() {
+  if [ "$1" = "$BRAINSTORM_DASHBOARD" ]; then
+    printf 'ocnus brainstorm --dashboard\n'
+  else
+    printf 'ocnus brainstorm %s\n' "$1"
+  fi
 }
 
 # --- the record ---------------------------------------------------------------
@@ -286,8 +324,8 @@ brainstorm_show() {
   space=$(sql_str "$1") id=$(sql_str "$2")
   n=$(store "$STORE" "update brainstorm set shown = (select coalesce(max(shown), 0) + 1 from brainstorm where space = $space)
     where space = $space and id = $id; select changes();") ||
-    die "could not record which Brainstorm chat of '$1' shows in $STORE."
-  [ "$n" = 1 ] || die "'$2' is not a Brainstorm chat of '$1'. Its chats are listed by: ocnus brainstorm $1"
+    die "could not record which Brainstorm chat of $(brainstorm_of "$1") shows in $STORE."
+  [ "$n" = 1 ] || die "'$2' is not a Brainstorm chat of $(brainstorm_of "$1"). Its chats are listed by: $(brainstorm_cmd "$1")"
 }
 
 # Print the boot of the machine: what stays the same while it runs, and is
@@ -471,7 +509,7 @@ brainstorm_sync() {
   # herdr-core answered.
   rows=$(brainstorm_rows "$name") || die "could not read the record of the Brainstorm chats in $STORE."
   found=$(brainstorm_find "$name") ||
-    die "could not ask herdr-core for the Brainstorm chats of '$name'. Check it with: hc server status, then run this again."
+    die "could not ask herdr-core for the Brainstorm chats of $(brainstorm_of "$name"). Check it with: hc server status, then run this again."
   brainstorm_take_rows "$rows"
   # On a descriptor of its own, so that nothing the loop runs reads the list.
   while IFS=$BRAINSTORM_SEP read -r t state id intab keep title <&3; do
@@ -565,7 +603,7 @@ brainstorm_sync() {
       t=$(brainstorm_terminal "$id") || t=''
       [ -n "$t" ] || continue
     else
-      die "could not start Chat ${r_num[$k]} of '$name' again in herdr-core${BRAINSTORM_WHY:+: $BRAINSTORM_WHY}"
+      die "could not start Chat ${r_num[$k]} of $(brainstorm_of "$name") again in herdr-core${BRAINSTORM_WHY:+: $BRAINSTORM_WHY}"
     fi
     BRAINSTORM_LIVE=$((BRAINSTORM_LIVE + 1))
     r_boot[$k]=$BRAINSTORM_BOOT
@@ -601,7 +639,7 @@ brainstorm_sync() {
   fi
   if [ -n "$sql" ]; then
     store "$STORE" "begin immediate;$sql commit;" ||
-      die "could not record the Brainstorm chats of '$name' in $STORE."
+      die "could not record the Brainstorm chats of $(brainstorm_of "$name") in $STORE."
   fi
   # Each row not being closed, in order, with its live terminal and its
   # title, or with a terminal hc cannot say more of, which may be its.
@@ -675,7 +713,9 @@ brainstorm_sync() {
 # the links to its repos and is trusted, which a chat meets the moment it
 # starts. Neither of those stops for what it notes, such as a repo that is
 # not on this machine, which the chat's prompt names anyway, so with --json
-# their notes are not said.
+# their notes are not said. The Dashboard's folder has no repos of its own,
+# so nothing is linked there: it is made, as `ocnus dashboard` makes it, when
+# it is not there yet, and trusted, since ocnus made it.
 #   brainstorm_prepare <space> <its folder> <1 for --json>
 BRAINSTORM_PREPARED=0
 brainstorm_prepare() {
@@ -684,7 +724,11 @@ brainstorm_prepare() {
   command -v "$HARNESS" >/dev/null 2>&1 ||
     die "'$HARNESS' is not on your PATH, so there is no harness to start the Brainstorm chat in. Install it, or set OCNUS_HARNESS to the one you use."
   brainstorm_args "$name" "$dir"
-  if [ "$json" = 1 ]; then
+  if [ "$name" = "$BRAINSTORM_DASHBOARD" ]; then
+    mkdir -p "$dir" 2>/dev/null ||
+      die "could not make the Dashboard's folder, $dir, so the Brainstorm chat was not started. Check its parent folder, then run this again."
+    if [ "$json" = 1 ]; then trust_folder "$dir" >/dev/null 2>&1; else trust_folder "$dir"; fi
+  elif [ "$json" = 1 ]; then
     (sync_links "$dir" && trust_space "$name") >/dev/null 2>&1 ||
       die "could not link the repos of space '$name' in $dir/links, so the Brainstorm chat was not started. Check that folder, then run this again."
   else
@@ -740,15 +784,15 @@ brainstorm_start() {
   chat=$(json_value address "$out")
   [ -n "$chat" ] || chat=$(brainstorm_terminal "$id") || chat=''
   [ -n "$chat" ] ||
-    die "herdr-core started Chat $n of '$name', but did not say which terminal it is in. Run this again to find it."
+    die "herdr-core started Chat $n of $(brainstorm_of "$name"), but did not say which terminal it is in. Run this again to find it."
   BRAINSTORM_TERM=$chat
   if [ -n "$resume" ]; then
     number=$(brainstorm_record "$name" "$id" "$n" "$SESSION") && [ -n "$number" ] ||
-      die "started Chat $n of '$name' again in terminal $chat, but could not record it in $STORE. Run this again to record it."
+      die "started Chat $n of $(brainstorm_of "$name") again in terminal $chat, but could not record it in $STORE. Run this again to record it."
     return 0
   fi
   number=$(brainstorm_record "$name" "$id" "$n" "$SESSION" show) && [ -n "$number" ] ||
-    die "started Chat $n of '$name' in terminal $chat, but could not record it in $STORE. Run this again to record it."
+    die "started Chat $n of $(brainstorm_of "$name") in terminal $chat, but could not record it in $STORE. Run this again to record it."
   BS_IDS+=("$id")
   BS_TERMS+=("$chat")
   BS_NUMS+=("$number")
@@ -778,7 +822,7 @@ brainstorm_new() {
     brainstorm_sync "$name" "$dir" "$json"
     if [ "$how" = plain ] && [ "$BRAINSTORM_LIVE" -gt 0 ]; then return 0; fi
     [ "$BRAINSTORM_HELD" = 1 ] && [ "$tries" -lt 3 ] ||
-      die "could not start the Brainstorm chat of '$name' in herdr-core${BRAINSTORM_WHY:+: $BRAINSTORM_WHY}"
+      die "could not start the Brainstorm chat of $(brainstorm_of "$name") in herdr-core${BRAINSTORM_WHY:+: $BRAINSTORM_WHY}"
   done
 }
 
@@ -821,12 +865,12 @@ brainstorm_close() {
     fi
   done <<< "$rows"
   [ -n "$found" ] ||
-    die "'$id' is not a Brainstorm chat of '$name'. Its chats are listed by: ocnus brainstorm $name"
+    die "'$id' is not a Brainstorm chat of $(brainstorm_of "$name"). Its chats are listed by: $(brainstorm_cmd "$name")"
   BRAINSTORM_CLOSED="Chat $found"
-  brainstorm_closing "$name" "$id" 1 || die "could not mark $BRAINSTORM_CLOSED of '$name' as being closed in $STORE."
+  brainstorm_closing "$name" "$id" 1 || die "could not mark $BRAINSTORM_CLOSED of $(brainstorm_of "$name") as being closed in $STORE."
   if ! t=$(brainstorm_terminal "$id"); then
     brainstorm_closing "$name" "$id" 0 || true
-    die "could not ask herdr-core for $BRAINSTORM_CLOSED of '$name'. Check it with: hc server status, then run this again."
+    die "could not ask herdr-core for $BRAINSTORM_CLOSED of $(brainstorm_of "$name"). Check it with: hc server status, then run this again."
   fi
   if [ -n "$t" ]; then
     case $(terminal_doing "$t") in
@@ -853,61 +897,129 @@ brainstorm_close() {
     if [ "$ended" = 0 ] && ! brainstorm_ended "$id" "$t"; then
       brainstorm_closing "$name" "$id" 0 || true
       [ -z "$why" ] || why=$(json_value message "$why")
-      die "could not end $BRAINSTORM_CLOSED of '$name', in terminal $t${why:+: $why}. It is listed again."
+      die "could not end $BRAINSTORM_CLOSED of $(brainstorm_of "$name"), in terminal $t${why:+: $why}. It is listed again."
     fi
   fi
   brainstorm_drop "$name" "$id" ||
-    die "ended $BRAINSTORM_CLOSED of '$name', but could not forget it in $STORE. Run this again to forget it."
+    die "ended $BRAINSTORM_CLOSED of $(brainstorm_of "$name"), but could not forget it in $STORE. Run this again to forget it."
 }
 
 # --- what each chat is told ---------------------------------------------------
 
-# What the chat is told: prompts/brainstorm.md, with the space's name, its
-# repos, each with its path, and its teams filled in. A repo the repos file
-# names that is not on this machine is named as such.
-#   brainstorm_prompt <space> <its folder>
-brainstorm_prompt() {
-  local name=$1 dir=$2 repo repos='' teams
+# The space's repos, for what a chat is told, a line each: the name of the
+# repo's folder and its path, naming one the repos file names that is not on
+# this machine as such; or, with none, how to add one.
+#   brainstorm_repos <space> <its folder>
+brainstorm_repos() {
+  local repo repos=''
   while IFS= read -r repo; do
     repos+="- ${repo##*/}: $repo"
     is_repo "$repo" || repos+=' (not on this machine)'
     repos+=$'\n'
-  done < <(space_repos "$dir")
-  [ -n "$repos" ] || repos="none yet. Add one with: ocnus space add $name <path>"
-  teams=$(space_teams "$dir") || exit 1
+  done < <(space_repos "$2")
+  [ -n "$repos" ] || repos="none yet. Add one with: ocnus space add $1 <path>"
+  printf '%s\n' "${repos%$'\n'}"
+}
+
+# The space's teams, for what a chat is told: their keys, with a comma
+# between, or, with none, that no card can be made in it until one is set,
+# and how, with the words given for the space. Dies, saying why, when its
+# teams file cannot be read (space_teams).
+#   brainstorm_teams <space> <its folder> <the words for the space: this space, or it>
+brainstorm_teams() {
+  local teams
+  teams=$(space_teams "$2") || exit 1
   if [ -n "$teams" ]; then
-    teams=${teams//$'\n'/, }
+    printf '%s\n' "${teams//$'\n'/, }"
   else
-    teams="none yet, so no card can be made in this space until one is set, with: ocnus space team $name <team key>"
+    printf 'none yet, so no card can be made in %s until one is set, with: ocnus space team %s <team key>\n' "$3" "$1"
   fi
+}
+
+# Every space, for what each of the Dashboard's chats is told, in the order
+# `space ls` lists them, with a blank line between: its name, its repos
+# (brainstorm_repos) and its teams (brainstorm_teams). A space whose teams
+# file cannot be read is named all the same, with why its teams are not
+# known, so that it keeps no other space from the chat. With no space, how
+# to make one.
+brainstorm_spaces() {
+  local name dir repos teams out=''
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    dir=$(cd -P "$SPACES/$name" 2>/dev/null && pwd) || continue
+    repos=$(brainstorm_repos "$name" "$dir")
+    case $repos in '- '*) repos=$'\n'$repos ;; *) repos=" $repos" ;; esac
+    if ! teams=$(brainstorm_teams "$name" "$dir" it 2>&1); then
+      teams="not known, so no card can be made in it until its teams file is put right: ${teams#ocnus: }"
+    fi
+    case $teams in *.) ;; *) teams+=. ;; esac
+    out+="${out:+$'\n\n'}The space \`$name\`."$'\n'"Its repos:$repos"$'\n'"Its Linear teams: $teams"
+  done < <(space_names)
+  [ -n "$out" ] || out='none yet. Make one with: ocnus space new <name>'
+  printf '%s\n' "$out"
+}
+
+# What the chat is told: prompts/brainstorm.md, with the space's name, its
+# repos, each with its path, and its teams filled in. A repo the repos file
+# names that is not on this machine is named as such. What each of the
+# Dashboard's chats is told is prompts/brainstorm-dashboard.md, with every
+# space filled in (brainstorm_spaces).
+#   brainstorm_prompt <space> <its folder>
+brainstorm_prompt() {
+  local name=$1 dir=$2 repos teams spaces
+  if [ "$name" = "$BRAINSTORM_DASHBOARD" ]; then
+    spaces=$(brainstorm_spaces) || exit 1
+    jq -Rrs --arg spaces "$spaces" 'gsub("\\{spaces\\}"; $spaces)' "$BRAINSTORM_DASHBOARD_PROMPT" ||
+      die "could not read what the Dashboard's Brainstorm chat is told, in $BRAINSTORM_DASHBOARD_PROMPT"
+    return
+  fi
+  repos=$(brainstorm_repos "$name" "$dir")
+  teams=$(brainstorm_teams "$name" "$dir" 'this space') || exit 1
   # One pass, so that nothing filled in is read for a mark again.
-  jq -Rrs --arg space "$name" --arg repos "${repos%$'\n'}" --arg teams "$teams" '
+  jq -Rrs --arg space "$name" --arg repos "$repos" --arg teams "$teams" '
     {space: $space, repos: $repos, teams: $teams} as $fill
     | gsub("\\{(?<k>space|repos|teams)\\}"; $fill[.k])' "$BRAINSTORM_PROMPT" ||
     die "could not read what the Brainstorm chat is told, in $BRAINSTORM_PROMPT"
 }
 
+# The paths of the repos a chat may read: the space's, or, for the
+# Dashboard's, every space's, in the order `space ls` lists the spaces, each
+# path once, since two spaces may share a repo.
+#   brainstorm_repo_paths <space> <its folder>
+brainstorm_repo_paths() {
+  local name
+  if [ "$1" != "$BRAINSTORM_DASHBOARD" ]; then
+    space_repos "$2"
+    return
+  fi
+  while IFS= read -r name; do
+    [ -z "$name" ] || space_repos "$SPACES/$name"
+  done < <(space_names) | awk '!seen[$0]++'
+}
+
 # The flags the chat's harness starts with, in BRAINSTORM_ARGS, and env's
 # words before it, in AGENT_ENV: claude is told what the chat is, may read
-# each of the space's repos that is on this machine, has none of its tools
-# that change files, and runs on the account billing names. Its statusLine
-# saves the usage limits as an agent's does, and records no cost, since it
-# has no card. Each flag holds its value after an =, as profile_args has
-# them, since --add-dir and --disallowedTools take several values. Another
-# harness gets no flags and no words, and the settings file is not read.
+# each of the space's repos that is on this machine, or for the Dashboard's,
+# each repo of every space, has none of its tools that change files, and runs
+# on the account billing names. Its statusLine saves the usage limits as an
+# agent's does, and records no cost, since it has no card. Each flag holds
+# its value after an =, as profile_args has them, since --add-dir and
+# --disallowedTools take several values. Another harness gets no flags and no
+# words, and the settings file is not read.
 #   brainstorm_args <space> <its folder>
 BRAINSTORM_ARGS=()
 brainstorm_args() {
-  local name=$1 dir=$2 repo prompt
+  local name=$1 dir=$2 repo prompt file=$BRAINSTORM_PROMPT
   BRAINSTORM_ARGS=() AGENT_ENV=()
   [ "${HARNESS##*/}" = claude ] || return 0
   settings_check
-  [ -f "$BRAINSTORM_PROMPT" ] || die "what the Brainstorm chat is told is missing from $BRAINSTORM_PROMPT"
+  [ "$name" != "$BRAINSTORM_DASHBOARD" ] || file=$BRAINSTORM_DASHBOARD_PROMPT
+  [ -f "$file" ] || die "what the Brainstorm chat is told is missing from $file"
   prompt=$(brainstorm_prompt "$name" "$dir") || exit 1
   BRAINSTORM_ARGS=("--append-system-prompt=$prompt")
   while IFS= read -r repo; do
     if is_repo "$repo"; then BRAINSTORM_ARGS+=("--add-dir=$repo"); fi
-  done < <(space_repos "$dir")
+  done < <(brainstorm_repo_paths "$name" "$dir")
   BRAINSTORM_ARGS+=("--disallowedTools=$BRAINSTORM_NO_TOOLS")
   account_args "$(usage_status_line)"
   BRAINSTORM_ARGS+=("--settings=$ACCOUNT_SETTINGS")
@@ -946,13 +1058,14 @@ brainstorm_chat_name() {
 # by its name (brainstorm_chat_name), and which one shows: as one line of
 # JSON with --json, for the brainstorm mod, as
 #   {"space":"demo","showing":"ch…","chats":[{"id":"ch…","terminal":"t9","name":"brainstorm: new"}]}
-# with showing null when no chat is listed, or as a line for each chat, with
+# with showing null when no chat is listed, and for the Dashboard's chats
+# "dashboard":true in place of the space; or as a line for each chat, with
 # its name and terminal, and how to see it, after a line saying what --close
 # ended, and then a line naming the one that shows, with its terminal, since
 # several chats may have one name, brainstorm: new.
 #   brainstorm_say <space> <1 for --json>
 brainstorm_say() {
-  local name=$1 json=$2 i=0 out='' word shows='' chat
+  local name=$1 json=$2 i=0 out='' word shows='' chat whose where='the space'
   if [ "$json" = 1 ]; then
     while [ "$i" -lt "${#BS_IDS[@]}" ]; do
       chat=$(brainstorm_chat_name "${BS_TITLES[$i]}" "${BS_SAVED[$i]}")
@@ -962,15 +1075,18 @@ brainstorm_say() {
     done
     shows=null
     [ -z "$BS_SHOWING" ] || shows="\"$(json_str "$BS_SHOWING")\""
-    printf '{"space":"%s","showing":%s,"chats":[%s]}\n' "$(json_str "$name")" "$shows" "$out"
+    whose="\"space\":\"$(json_str "$name")\""
+    [ "$name" != "$BRAINSTORM_DASHBOARD" ] || whose='"dashboard":true'
+    printf '{%s,"showing":%s,"chats":[%s]}\n' "$whose" "$shows" "$out"
     return
   fi
-  [ -z "$BRAINSTORM_CLOSED" ] || say "Closed $BRAINSTORM_CLOSED of '$name'."
+  [ -z "$BRAINSTORM_CLOSED" ] || say "Closed $BRAINSTORM_CLOSED of $(brainstorm_of "$name")."
   if [ "${#BS_IDS[@]}" = 0 ]; then
-    say "No Brainstorm chat of '$name' can be listed now: herdr-core runs one that is being closed, or that it cannot say more of. Run this again in a few seconds."
+    say "No Brainstorm chat of $(brainstorm_of "$name") can be listed now: herdr-core runs one that is being closed, or that it cannot say more of. Run this again in a few seconds."
     return
   fi
-  say "The Brainstorm chats of '$name', each in a tab of the space named after it, which the vibe layout shows as tabs:"
+  [ "$name" != "$BRAINSTORM_DASHBOARD" ] || where='the Dashboard'
+  say "The Brainstorm chats of $(brainstorm_of "$name"), each in a tab of $where named after it, which the vibe layout shows as tabs:"
   while [ "$i" -lt "${#BS_IDS[@]}" ]; do
     word=''
     case " ${BS_NEW[*]-} " in *" ${BS_IDS[$i]} "*) word='Started ' ;; esac
@@ -989,14 +1105,27 @@ brainstorm_say() {
 # terminal each is, and which one shows. --new starts another, --close ends
 # one, and --show has one show. Run again while a chat runs, it starts
 # nothing, but for a chat the machine's restart ended, which it starts again.
-# With --json it prints only that line on stdout, so that a program never
-# reads words as JSON, and says nothing on the way. When it cannot do what it
-# was asked it says why in one line, on stderr, and exits non-zero.
+# With --dashboard in the space's place, it does the same for the
+# Dashboard's chats, in the Dashboard's folder (dashboard_dir, in
+# dashboard.sh). With --json it prints only that line on stdout, so that a
+# program never reads words as JSON, and says nothing on the way. When it
+# cannot do what it was asked it says why in one line, on stderr, and exits
+# non-zero.
 #   ocnus brainstorm <space> [--new | --close <chat> | --show <chat>] [--json]
+#   ocnus brainstorm --dashboard [--new | --close <chat> | --show <chat>] [--json]
 cmd_brainstorm() {
-  local name=${1:-} json=0 action='' chat='' dir
+  local name=${1:-} json=0 action='' chat='' dir whose="The space's" dashboard=0
   [ "$#" -ge 1 ] || die "$BRAINSTORM_USAGE"
   shift
+  # Only --dashboard names the Dashboard's chats: its key given as a space's
+  # name is no space, which space_dir says.
+  if [ "$name" = --dashboard ]; then
+    name=$BRAINSTORM_DASHBOARD
+    dashboard=1
+    whose="The Dashboard's"
+  elif [ "$name" = "$BRAINSTORM_DASHBOARD" ]; then
+    space_dir "$name" >/dev/null
+  fi
   while [ "$#" -gt 0 ]; do
     case $1 in
       --json) json=1 ;;
@@ -1005,15 +1134,16 @@ cmd_brainstorm() {
         action=${1#--}
         if [ "$action" != new ]; then
           [ "$#" -ge 2 ] && [ -n "$2" ] && [ "${2#--}" = "$2" ] ||
-            die "which chat? $BRAINSTORM_USAGE. The space's chats, each with its ID, are listed by: ocnus brainstorm $name --json"
+            die "which chat? $BRAINSTORM_USAGE. $whose chats, each with its ID, are listed by: $(brainstorm_cmd "$name") --json"
           chat=$2
           shift
         fi ;;
+      --dashboard) die "brainstorm takes one space, or --dashboard in its place. $BRAINSTORM_USAGE" ;;
       *) die "unknown option for brainstorm: $1. $BRAINSTORM_USAGE" ;;
     esac
     shift
   done
-  dir=$(space_dir "$name")
+  if [ "$dashboard" = 1 ]; then dir=$(dashboard_dir); else dir=$(space_dir "$name"); fi
   command -v jq >/dev/null 2>&1 ||
     die "jq is not installed, and ocnus reads herdr-core's list of terminals with it to find the Brainstorm chats. Install it, then run this again."
   have_sqlite ||

@@ -1,10 +1,11 @@
 # Tests for the Brainstorm chats: `ocnus brainstorm`, which keeps a record of
-# a space's chats, finds them in herdr-core, starts one there and ends one
-# (cli/lib/brainstorm.sh), what each chat is told (prompts/brainstorm.md),
-# the brainstorm mod that shows them as tabs on the vibe layout
-# (herdr/mods/brainstorm), and what the docs say of a chat starting a card.
-# chat_core stands in for hc, and no case starts a real claude. Sourced by
-# test/run.sh.
+# a space's chats, or with --dashboard of the Dashboard's, finds them in
+# herdr-core, starts one there and ends one (cli/lib/brainstorm.sh), what
+# each chat is told (prompts/brainstorm.md, and for the Dashboard's
+# prompts/brainstorm-dashboard.md), the brainstorm mod that shows them as
+# tabs on the vibe layout (herdr/mods/brainstorm), and what the docs say of
+# a chat starting a card. chat_core stands in for hc, and no case starts a
+# real claude. Sourced by test/run.sh.
 
 # The space demo, with two repos on this machine and one that is not, and
 # the Linear team ABC, on a machine set up by install, with the harness,
@@ -493,6 +494,115 @@ case_brainstorm_keeps_each_spaces_chat_apart() {
     case $out in brainstorm-a-space-*) ;; *) fail "'$out' does not start with the space's name" ;; esac
   done
   [ "$a" != "$b" ] || fail "two spaces got the same name: $a"
+}
+
+# The Herdr app is open, with demo's Herdr space and the Dashboard's, named
+# Dashboard as `ocnus dashboard` names it, in the Dashboard's folder, which
+# need not have been made, each with no tab.
+dashboard_open() {
+  jq -n --arg dash "$HOME/.config/ocnus/dashboard" --arg demo "$P/demo" '{recent: [], spaces: [
+      {id: "sp-demo", name: "demo", folder: $demo, tabs: []},
+      {id: "sp-dash", name: "Dashboard", folder: $dash, tabs: []}]}' > "$TMP/herdr-ls.json"
+  herdr_as running
+}
+
+# The Dashboard has chats of its own, which `brainstorm --dashboard` finds
+# and starts as `brainstorm <space>` does a space's: one when none runs,
+# chat 1, named brainstorm-_dashboard in herdr-core and labelled
+# ocnus.brainstorm=_dashboard, a key no space can have, in the Dashboard's
+# folder, which it makes, and in a new tab, named brainstorm: new, of the
+# open Herdr space at that folder, and with neither ocnus.space nor
+# ocnus.card; and none when one runs. --new starts another, and --close ends
+# one. Its answer has "dashboard":true in place of a space, and its words say
+# whose chats they are.
+case_brainstorm_dashboard_has_chats_of_its_own() {
+  chat_demo
+  dashboard_open
+  local dash=$HOME/.config/ocnus/dashboard out first second label
+  [ ! -e "$dash" ] || fail "the Dashboard's folder is there before anything made it"
+  out=$(chat_json --dashboard)
+  [ "$(jq -c '[.dashboard, has("space"), (.chats | length)]' <<< "$out" 2>&1)" = '[true,false,1]' ] ||
+    fail "did not answer with one chat of the Dashboard's: $out"
+  first=$(jq -r '.chats[0].id' <<< "$out")
+  printf '%s\n' "$first" | grep -Eqx 'ch[0-9a-f]{32}' || fail "the chat's ID is not a new one: $out"
+  [ "$(jq -r .showing <<< "$out")" = "$first" ] || fail "the chat it started does not show: $out"
+  [ "$(hc_runs)" = 1 ] || fail "expected one hc run, got $(hc_runs): $(hc_calls)"
+  [ -d "$dash" ] || fail "did not make the Dashboard's folder"
+  [ "$(run_opt --cwd)" = "$dash" ] || fail "the chat is not in the Dashboard's folder: $(hc_run_opts)"
+  [ "$(run_opt --name)" = brainstorm-_dashboard ] || fail "the chat is not named brainstorm-_dashboard: $(hc_run_opts)"
+  [ "$(hc_run_label ocnus.brainstorm)" = _dashboard ] || fail "the chat is not labelled as the Dashboard's: $(hc_run_opts)"
+  [ "$(hc_run_label ocnus.brainstorm.chat)" = "$first" ] || fail "the chat's terminal is not labelled with its ID: $(hc_run_opts)"
+  [ "$(hc_run_label herdr.space)" = sp-dash ] || fail "the chat is not in a tab of the Dashboard's Herdr space: $(hc_run_opts)"
+  [ "$(hc_run_label ocnus.tab)" = 'brainstorm: new' ] && hc_run_label herdr.tab | grep -Eqx 'tb[0-9a-f]{32}' ||
+    fail "the chat is not in a new tab named brainstorm: new: $(hc_run_opts)"
+  for label in ocnus.space ocnus.card; do
+    [ -z "$(hc_run_label "$label")" ] || fail "the chat has the label $label: $(hc_run_opts)"
+  done
+  [ "$(chat_rows _dashboard | cut -d '|' -f 1-3)" = "$first|1|0" ] || fail "did not record the chat as the Dashboard's: $(chat_rows _dashboard)"
+  # A chat runs: none is started.
+  chats "t9:_dashboard:live:$first"
+  out=$(chat_json --dashboard)
+  [ "$(listed "$out" | jq -c 'map(.[1:])')" = '[["t9","brainstorm: new"]]' ] || fail "did not find the chat that runs: $out"
+  [ "$(hc_runs)" = 1 ] || fail "started a second chat while one runs: $(hc_calls)"
+  # --new starts another, which shows.
+  out=$("$E" brainstorm --dashboard --new --json 2>"$TMP/err") || fail "brainstorm --dashboard --new exited non-zero: $(cat "$TMP/err")"
+  [ "$(hc_runs)" = 2 ] || fail "--new did not start one chat: $(hc_calls)"
+  [ "$(run_opt --name)" = brainstorm-_dashboard-2 ] || fail "the new chat is not named brainstorm-_dashboard-2: $(hc_run_opts)"
+  second=$(jq -r '.chats[1].id' <<< "$out")
+  [ "$(jq -c '[.dashboard, [.chats[].id] == ["'"$first"'", "'"$second"'"], .showing == "'"$second"'"]' <<< "$out" 2>&1)" = '[true,true,true]' ] ||
+    fail "did not list the new chat last, showing, beside the one running: $out"
+  # --close ends one, for good.
+  chats "t9:_dashboard:live:$first" "t10:_dashboard:live:$second"
+  out=$("$E" brainstorm --dashboard --close "$second" --json 2>"$TMP/err") ||
+    fail "brainstorm --dashboard --close exited non-zero: $(cat "$TMP/err")"
+  hc_calls | grep -qx 'kill t10' || fail "did not end the chat it closed: $(hc_calls)"
+  [ "$(listed "$out" | jq -c 'map(.[:2])')" = "[[\"$first\",\"t9\"]]" ] || fail "did not answer with the chat left: $out"
+  [ "$(chat_rows _dashboard | cut -d '|' -f 1)" = "$first" ] || fail "did not forget the chat it closed: $(chat_rows _dashboard)"
+  # The words.
+  out=$("$E" brainstorm --dashboard 2>&1) || fail "brainstorm --dashboard exited non-zero: $out"
+  case $out in "The Brainstorm chats of the Dashboard, each in a tab of the Dashboard named after it, which the vibe layout shows as tabs:"*'brainstorm: new, in terminal t9'*'The one that shows: brainstorm: new, in terminal t9.') ;;
+    *) fail "did not say which chats are the Dashboard's: $out" ;; esac
+}
+
+# The Dashboard's chats are no space's, and a space's are not the Dashboard's:
+# `brainstorm demo` lists none of the Dashboard's and `brainstorm --dashboard`
+# none of demo's, nor starts one when only the other's runs, and neither
+# closes or shows the other's. Each space's own chats are as they were left,
+# with the same one showing, however the Dashboard's change. --dashboard
+# takes the place of the space, and no space is called by the Dashboard's
+# key.
+case_brainstorm_keeps_the_dashboards_chats_apart() {
+  chat_demo
+  local out
+  chats t4:demo:live:chA t5:demo:live:chB t6:_dashboard:live:chD
+  out=$(chat_json demo)
+  [ "$(listed "$out" | jq -c 'map(.[:2])')" = '[["chA","t4"],["chB","t5"]]' ] || fail "brainstorm demo listed another's chat: $out"
+  "$E" brainstorm demo --show chB --json >/dev/null 2>"$TMP/err" || fail "brainstorm demo --show exited non-zero: $(cat "$TMP/err")"
+  out=$(chat_json --dashboard)
+  [ "$out" = '{"dashboard":true,"showing":"chD","chats":[{"id":"chD","terminal":"t6","name":"brainstorm: new"}]}' ] ||
+    fail "brainstorm --dashboard did not list its own chat alone: $out"
+  [ "$(hc_runs)" = 0 ] || fail "started a chat where one runs: $(hc_calls)"
+  "$E" brainstorm --dashboard --new --json >/dev/null 2>"$TMP/err" || fail "brainstorm --dashboard --new exited non-zero: $(cat "$TMP/err")"
+  [ "$(chat_rows | cut -d '|' -f 1 | tr '\n' ' ')" = 'chA chB ' ] || fail "the Dashboard's chats changed demo's record: $(chat_rows)"
+  [ "$(showing demo)" = chB ] || fail "demo's chat that shows is not the one left showing: $(showing demo)"
+  # Neither closes nor shows the other's.
+  rm -f "$TMP/hc-calls.log" "$TMP/hc-run.json"
+  "$E" brainstorm --dashboard --close chA --json >"$TMP/out" 2>"$TMP/err" && fail "the Dashboard closed demo's chat"
+  said_why "'chA' is not a Brainstorm chat of the Dashboard. Its chats are listed by: ocnus brainstorm --dashboard" "--close of demo's chat"
+  "$E" brainstorm --dashboard --show chA --json >"$TMP/out" 2>"$TMP/err" && fail "the Dashboard showed demo's chat"
+  said_why "'chA' is not a Brainstorm chat of the Dashboard" "--show of demo's chat"
+  "$E" brainstorm demo --close chD --json >"$TMP/out" 2>"$TMP/err" && fail "demo closed the Dashboard's chat"
+  said_why "'chD' is not a Brainstorm chat of 'demo'. Its chats are listed by: ocnus brainstorm demo" "--close of the Dashboard's chat"
+  ! hc_calls | grep -Eq '^(kill|send) ' || fail "ended a chat it was refused: $(hc_calls)"
+  # The Dashboard's key is no space, and --dashboard is not a space beside one.
+  "$E" brainstorm _dashboard --json >"$TMP/out" 2>"$TMP/err" && fail "took the Dashboard's key for a space"
+  said_why "no space called '_dashboard'" "the Dashboard's key as a space"
+  "$E" brainstorm demo --dashboard --json >"$TMP/out" 2>"$TMP/err" && fail "took a space and --dashboard at once"
+  said_why "brainstorm takes one space, or --dashboard in its place" "a space and --dashboard"
+  "$E" brainstorm --dashboard --close --json >"$TMP/out" 2>"$TMP/err" && fail "brainstorm --dashboard --close took no chat"
+  said_why "The Dashboard's chats, each with its ID, are listed by: ocnus brainstorm --dashboard --json" "--close with no chat"
+  "$E" brainstorm >"$TMP/out" 2>"$TMP/err" && fail "brainstorm with no space exited zero"
+  said_why "or: ocnus brainstorm --dashboard [--new | --close <chat> | --show <chat>] [--json]" "no space given"
 }
 
 # hc lets one live terminal hold a name. When it refuses chat 1's, a run
@@ -1025,6 +1135,60 @@ case_brainstorm_tells_the_chat_its_space() {
   [ "$(hc_run_argv)" = "$want" ] || fail "the chat's command is not as wanted: $(hc_run_argv)"
 }
 
+# Each of the Dashboard's chats is told what it is and, for every space, in
+# the order `space ls` lists them, its name, its repos with their paths,
+# naming one that is not on this machine, and its teams, or that it has none
+# yet: a space whose teams file cannot be read is named all the same, saying
+# why, and keeps no other space from the chat. It may read each repo of every
+# space that is on this machine, once, though two spaces share one, has none
+# of claude's tools that change files, and runs on the account billing
+# names. It starts in the Dashboard's folder, which is trusted, since ocnus
+# made it.
+case_brainstorm_tells_the_dashboards_chat_every_space() {
+  chat_demo
+  claude_state
+  "$E" space team demo ABC XYZ >/dev/null || fail "space team exited non-zero"
+  mkdir -p "$HOME/Dev/ops/.git"
+  "$E" space new other "$HOME/Dev/ops" "$HOME/Dev/api" >/dev/null 2>&1 || fail "space new other exited non-zero"
+  "$E" space team other OPS >/dev/null || fail "space team exited non-zero"
+  "$E" space new bare >/dev/null 2>&1 || fail "space new bare exited non-zero"
+  "$E" space new broken >/dev/null 2>&1 || fail "space new broken exited non-zero"
+  printf '%s\n' 'not a key!' > "$P/broken/teams"
+  SHELL=/bin/zsh "$E" brainstorm --dashboard --json >/dev/null 2>"$TMP/err" || fail "brainstorm --dashboard exited non-zero: $(cat "$TMP/err")"
+  local dash=$HOME/.config/ocnus/dashboard prompt want at last=-1
+  prompt=$(chat_prompt)
+  [ -n "$prompt" ] || { fail "claude was given no --append-system-prompt=: $(hc_run_argv)"; return; }
+  for want in "You are the Dashboard's Brainstorm chat" \
+      "The space \`bare\`."$'\n'"Its repos: none yet. Add one with: ocnus space add bare <path>"$'\n'"Its Linear teams: none yet, so no card can be made in it until one is set, with: ocnus space team bare <team key>." \
+      "The space \`broken\`."$'\n'"Its repos: none yet. Add one with: ocnus space add broken <path>"$'\n'"Its Linear teams: not known, so no card can be made in it until its teams file is put right: line 1 of $P/broken/teams is 'not a key!', which is not a Linear team key." \
+      "The space \`demo\`."$'\n'"Its repos:"$'\n'"- api: $HOME/Dev/api"$'\n'"- web: $HOME/Dev/web"$'\n'"- gone: $HOME/Dev/gone (not on this machine)"$'\n'"Its Linear teams: ABC, XYZ." \
+      "The space \`other\`."$'\n'"Its repos:"$'\n'"- ops: $HOME/Dev/ops"$'\n'"- api: $HOME/Dev/api"$'\n'"Its Linear teams: OPS." \
+      'ocnus space team <space>'; do
+    case $prompt in *"$want"*) ;; *) fail "the prompt does not have '$want': $prompt" ;; esac
+  done
+  # The spaces in the order space ls lists them.
+  for want in bare broken demo other; do
+    at=$(awk -v w="The space \`$want\`." 'index($0, w) == 1 { print NR; exit }' <<< "$prompt")
+    [ -n "$at" ] && [ "$at" -gt "$last" ] || fail "the prompt does not name $want after the spaces before it: $prompt"
+    last=${at:-$last}
+  done
+  case $prompt in *'{spaces}'* | *'{space}'* | *'{repos}'* | *'{teams}'*) fail "the prompt has a mark not filled in: $prompt" ;; esac
+  [ "$(run_opt --cwd)" = "$dash" ] || fail "the chat is not in the Dashboard's folder: $(hc_run_opts)"
+  jq -e --arg d "$dash" '.projects[$d].hasTrustDialogAccepted == true' "$HOME/.claude.json" >/dev/null 2>&1 ||
+    fail "the Dashboard's folder was not trusted: $(cat "$HOME/.claude.json")"
+  want=$(jq -cn --arg prompt "--append-system-prompt=$prompt" --arg api "--add-dir=$HOME/Dev/api" \
+    --arg web "--add-dir=$HOME/Dev/web" --arg ops "--add-dir=$HOME/Dev/ops" \
+    --arg set "--settings={\"statusLine\":{\"type\":\"command\",\"command\":\"$(CHAT_LINE | sed 's/"/\\"/g')\"}}" '
+    ["/bin/zsh", "-lic", "exec \"$@\"", "/bin/zsh", "env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN",
+     "claude", $prompt, $api, $web, $ops, "--disallowedTools=Edit,Write,NotebookEdit", $set]')
+  [ "$(hc_run_argv)" = "$want" ] || fail "the chat's command is not as wanted: $(hc_run_argv)"
+  # With no space, it says how to make one.
+  rm -rf "$P"/* "$TMP/hc-run.json"
+  "$E" brainstorm --dashboard --new --json >/dev/null 2>"$TMP/err" || fail "brainstorm --dashboard exited non-zero with no space: $(cat "$TMP/err")"
+  case $(chat_prompt) in *$'\n\n''none yet. Make one with: ocnus space new <name>'$'\n\n'*) ;;
+    *) fail "with no space, the prompt does not say how to make one: $(chat_prompt)" ;; esac
+}
+
 # The chat's statusLine saves the usage limits, as an agent's does, and
 # records nothing in the cost file, since it has no card. With billing on
 # api, it runs on the saved key, through an apiKeyHelper, and the key is in
@@ -1107,6 +1271,35 @@ case_brainstorm_prompt_says_what_the_chat_is() {
   done
   case $text in *'The human starts the work on a card from the card list'*)
     fail "prompts/brainstorm.md still says the human starts the work on a card from the card list" ;; esac
+}
+
+# The Dashboard's prompt says what its chat is, no one space's, with every
+# space filled in, what it may and may not do, and how it makes a card: only
+# when the human asks for one, in the space it belongs to, which it asks the
+# human for when they have not said, before it runs `ocnus linear new` for
+# that space, with --team in a space with several teams, and then tells the
+# human the card's ID and link; when the command fails, it tells them what it
+# said, and tries no other way. It starts no card: it names no `task new`,
+# and none of the marks a space's prompt has.
+case_brainstorm_dashboards_prompt_says_what_the_chat_is() {
+  local f=$ROOT/prompts/brainstorm-dashboard.md text want first
+  [ -f "$f" ] || { fail "there is no prompts/brainstorm-dashboard.md"; return; }
+  text=$(cat "$f")
+  for want in "You are the Dashboard's Brainstorm chat" "You are no one space's chat" '{spaces}' 'Never change them' \
+      "You are not a card's agent" 'You have no card' 'you record no hand-off with `ocnus task handoff`' \
+      'you run no `sdlc-` skill' 'you never run `ocnus task start` or any step of the build phase' 'You start no card' \
+      'Make a card only when the human asks for one' 'First settle which space it belongs to' \
+      'When they have not said, ask them which space' 'never pick a space yourself' \
+      'Then run `ocnus linear new` for that space' 'ocnus linear new <space>' '--team <key>' 'the team the human names' \
+      'tell the human the card'"'"'s ID and link' 'When the command fails, tell the human what it said' \
+      'try no other way to make the card' '`ocnus space ls` and `ocnus space team <space>`'; do
+    case $text in *"$want"*) ;; *) fail "prompts/brainstorm-dashboard.md does not say '$want'" ;; esac
+  done
+  # Which space comes before the command that makes the card.
+  first=${text%%'Then run `ocnus linear new`'*}
+  case $first in *'ask them which space'*) ;; *) fail "prompts/brainstorm-dashboard.md does not ask which space before it makes the card" ;; esac
+  case $text in *'task new'*) fail "prompts/brainstorm-dashboard.md names task new, but the Dashboard's chat starts no card" ;; esac
+  case $text in *'{space}'* | *'{repos}'* | *'{teams}'*) fail "prompts/brainstorm-dashboard.md has a mark of a space's prompt" ;; esac
 }
 
 # The docs say that the chat starts a card: each of the two guide pages, that
@@ -1215,6 +1408,60 @@ case_task_log_reads_the_same_with_a_chat_running() {
   ! hc_calls | grep -Eq 'get t[78]' || fail "task log asked about a chat's terminal: $(hc_calls)"
 }
 
+# What the Dashboard's panels read of every space at once, which must exit
+# zero: `task log --all` and `task asks --all`, each as JSON and as words,
+# with how long each card has stood where it is, or each question has
+# waited, taken out, as it ticks on.
+all_view() {
+  "$E" task log --all --json | jq -cS 'walk(if type == "object" then del(.for, .seconds, .waiting, .since) else . end)'
+  "$E" task asks --all --json | jq -cS 'walk(if type == "object" then del(.seconds) else . end)'
+  "$E" task log --all | sed -E 's/ for [0-9][0-9dhms ]*(, |$)/ for (time)\1/'
+  "$E" task asks --all | sed -E 's/, [0-9][0-9dhms ]* ago/, (time) ago/'
+}
+
+# With two of the Dashboard's chats running, every space at once reads as it
+# does without them, with the app closed and with it open: herdr-core lists
+# them under no space's label, and the app lists their tabs in the
+# Dashboard's Herdr space, which is no space's, each named as its chat is,
+# even when the topic names a card. So they are in no list of cards, agents
+# or questions.
+case_every_space_reads_the_same_with_a_dashboard_chat_running() {
+  chat_demo
+  "$E" space new other >/dev/null 2>&1 || fail "space new other exited non-zero"
+  printf 'step: define\nstatus: done\nnext: plan\nsummary: Wrote the Specification.\n' |
+    "$E" task handoff demo ABC-122 >/dev/null || fail "could not record a hand-off"
+  printf 'step: plan\nstatus: needs-human\nquestion: Which export format?\noptions: CSV | JSON\n' |
+    "$E" task handoff demo ABC-123 >/dev/null || fail "could not record a question"
+  local without with t
+  without=$(all_view) || fail "the --all forms exited non-zero"
+  for t in ABC-122 'Which export format?'; do
+    case $without in *"$t"*) ;; *) fail "every space at once does not have '$t' to begin with: $without" ;; esac
+  done
+  chats t7:_dashboard:live:chA t8:_dashboard:live:chB
+  for t in t7 t8; do
+    jq -cn --arg t "$t" --arg id "$([ "$t" = t7 ] && echo chA || echo chB)" \
+      '{address: $t, pid: 4300, state: "live", keep: false,
+        labels: {"ocnus.brainstorm": "_dashboard", "ocnus.brainstorm.chat": $id, "ocnus.tab": "brainstorm: new",
+          "herdr.space": "sp-dash", "herdr.tab": ("tb-" + $t)},
+        foreground: {pid: 4301, name: "2.1.332"}, status: {app: "claude-code", state: "blocked", kind: "question"},
+        status_ms: null, reported: true}' > "$TMP/hc-get-$t.json"
+  done
+  with=$(all_view) || fail "the --all forms exited non-zero with the chats running"
+  [ "$with" = "$without" ] || fail "every space read otherwise with the chats running: $(diff <(printf '%s\n' "$without") <(printf '%s\n' "$with"))"
+  # The app shows the Dashboard, whose two tabs are the chats': one has no
+  # topic yet, and the other's names a card.
+  herdr_tabs
+  jq --arg dash "$HOME/.config/ocnus/dashboard" '.spaces += [{id: "sp-dash", name: "Dashboard", folder: $dash, tabs: [
+      {id: "tb-t7", name: "brainstorm: new", terminals: [{terminal: "t7", status: "blocked"}]},
+      {id: "tb-t8", name: "brainstorm: ABC-123 export format", terminals: [{terminal: "t8", status: "blocked"}]}]}]' \
+    "$TMP/herdr-ls.json" > "$TMP/herdr-ls.next"
+  mv "$TMP/herdr-ls.next" "$TMP/herdr-ls.json"
+  herdr_as running
+  with=$(all_view) || fail "the --all forms exited non-zero with the app open"
+  [ "$with" = "$without" ] || fail "every space read otherwise with the app open: $(diff <(printf '%s\n' "$without") <(printf '%s\n' "$with"))"
+  ! hc_calls | grep -Eq 'get t[78]' || fail "an --all form asked about a chat's terminal: $(hc_calls)"
+}
+
 # --- when there is no chat --------------------------------------------------
 
 # Fail unless the last run exited non-zero, printed nothing on stdout, said
@@ -1300,6 +1547,14 @@ EOF
 # `herdr-app check` draws two chats, brainstorm: card naming and brainstorm:
 # new, and a layout with no block for the chat gets the header line alone.
 #
+# While the Dashboard shows, the place has its own chats: the mod keeps the
+# folder `space ls --json` gives under dashboard, takes the shown folder for
+# the Dashboard's when it is that one, keeps which chat shows under the
+# Dashboard's key, DASHBOARD, which no space's name can be, and runs every
+# `ocnus brainstorm` through whose(), which gives --dashboard for it, so
+# with --new, --close and --show too. The header names it Dashboard, where
+# it names a space.
+#
 # Each chat's Herdr tab, which Herdr's tab bar shows, and Herdr mobile under
 # the space's name, is named as the chat is: sync() renames, through ask(),
 # the tab of each chat of the space that shows, the one its terminal's
@@ -1310,12 +1565,15 @@ EOF
 case_brainstorm_mod_asks_ocnus_and_shows_the_chat() {
   local f=$ROOT/herdr/mods/brainstorm/main.js code runner rest runs want row look draw pick body spawn sync sample
   [ -f "$f" ] || { fail "there is no herdr/mods/brainstorm/main.js"; return; }
-  grep -qF '"brainstorm", space, "--json"]' "$f" || fail "main.js does not run brainstorm <space> --json"
-  grep -qF '["brainstorm", space, "--new", "--json"]' "$f" || fail "main.js does not run brainstorm <space> --new --json"
-  grep -qF '["brainstorm", space, "--close", id, "--json"]' "$f" ||
+  grep -qF '["brainstorm", whose(space), "--json"]' "$f" || fail "main.js does not run brainstorm <space> --json"
+  grep -qF '["brainstorm", whose(space), "--new", "--json"]' "$f" || fail "main.js does not run brainstorm <space> --new --json"
+  grep -qF '["brainstorm", whose(space), "--close", id, "--json"]' "$f" ||
     fail "main.js does not run brainstorm <space> --close <chat> --json"
-  grep -qF '["brainstorm", space, "--show", id, "--json"]' "$f" ||
+  grep -qF '["brainstorm", whose(space), "--show", id, "--json"]' "$f" ||
     fail "main.js does not run brainstorm <space> --show <chat> --json"
+  grep -qxF 'const DASHBOARD = "Dashboard";' "$f" || fail "main.js does not name the Dashboard's key Dashboard"
+  grep -qxF 'const whose = (space) => (space === DASHBOARD ? "--dashboard" : space);' "$f" ||
+    fail "main.js does not run brainstorm --dashboard for the Dashboard's chats"
   grep -qF 'const CHAT = "brainstorm-chat";' "$f" || fail "main.js does not name the brainstorm-chat block"
   grep -qF 'this.ask("agent.focus", { terminal: chat })' "$f" || fail "main.js does not show the chat with agent.focus"
   grep -qF 'this.ask("layout.show", { id: CHAT })' "$f" || fail "main.js does not show the block"
@@ -1334,6 +1592,14 @@ case_brainstorm_mod_asks_ocnus_and_shows_the_chat() {
     fail "main.js does not say when the agent block does not show the chat"
   # Its code, without comments or the sample `herdr-app check` draws.
   code=$(awk '/^const SAMPLE = /{ skip = 1 } !skip && !/^ *\/\//{ print } skip && /;$/{ skip = 0 }' "$f")
+  # Each run of brainstorm says whose chats through whose(), and the Dashboard
+  # shows when the shown folder is the one space ls gave under dashboard.
+  ! grep -F '"brainstorm", space' <<< "$code" || fail "main.js runs brainstorm for a space without whose()"
+  grep -qxF '            this.dashboard = typeof got.dashboard?.folder === "string" ? got.dashboard.folder : null;' <<< "$code" ||
+    fail "main.js does not keep the Dashboard's folder from space ls --json"
+  grep -A2 -xF '        space = folder !== null && folder === this.dashboard' <<< "$code" | tr -d '\n' | tr -s ' ' |
+    grep -qxF ' space = folder !== null && folder === this.dashboard ? DASHBOARD : (this.listed ?? []).find((s) => s.folder === folder)?.name ?? null;' ||
+    fail "main.js does not take the Dashboard's folder for the Dashboard's chats, and any other for its space's"
   # The space's line is drawn in one place, while the agent block shows the
   # chat; until then the chat is opening, and once REREAD_MS has passed, a
   # pane holding the chat tells which reason is drawn.
@@ -1428,7 +1694,7 @@ case_brainstorm_mod_asks_ocnus_and_shows_the_chat() {
   for want in add close pick; do
     body=$(awk -v m="$want" '$0 ~ "^  " m "\\((id, )?cx\\) \\{" { on = 1 } on { print } on && /^  }/{ exit }' <<< "$code")
     spawn=$(grep -A1 -F 'cx.spawn(async (cx) => {' <<< "$body")
-    grep -qF 'await this.act(["brainstorm", space,' <<< "$spawn" ||
+    grep -qF 'await this.act(["brainstorm", whose(space),' <<< "$spawn" ||
       fail "$want() in main.js does not run ocnus in the background"
   done
   grep -qxF '    if (!space || this.adding) return;' <<< "$code" || fail "main.js runs + again while it runs"

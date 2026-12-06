@@ -56,6 +56,9 @@ In the card list and Needs you, only a click that opens a card's agent leaves th
   A click on an option answers the question in its own space and shows `✓ Sent:` as it does there.
   `Brief me & open →` and Something else show the card's space with its agent opened.
   The heading counts every space's questions.
+- **Brainstorm**, on `vibe`, has the Dashboard's own Brainstorm chats in its row of tabs, which are no space's, with `+` and × as in a space, from `ocnus brainstorm --dashboard --json` (see [The Dashboard's chats](the-brainstorm-chat.md#the-dashboards-chats)).
+  Each knows every space's repos and teams, and asks which space a card belongs to before it makes one.
+  A click on a space shows that space's own chats again, as you left them.
 
 ## Opening an agent from it
 

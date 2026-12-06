@@ -17,6 +17,15 @@
 // another chat, × with --close and the chat's ID, which ends that chat for
 // good, and a click on a tab with --show and its chat's ID.
 //
+// While the Dashboard shows, a Herdr space of its own whose folder `ocnus
+// space ls --json` gives under the key dashboard, the place has the
+// Dashboard's own chats, which are no space's: the mod runs `ocnus
+// brainstorm --dashboard` where it runs `ocnus brainstorm <space>`, with
+// --new, --close and --show too, keeps which chat shows under a key of the
+// Dashboard's own, DASHBOARD, and its header names the Dashboard where it
+// names a space. Each of those chats runs in a tab of the Dashboard's Herdr
+// space, so the block showing one keeps the Dashboard shown.
+//
 // It keeps each chat's Herdr tab named as the chat is, which Herdr's tab bar
 // shows, and Herdr mobile under the space's name, so that the chats are told
 // apart from the cards' agents there too: a tab whose name is not its chat's,
@@ -69,6 +78,13 @@ const CLEAR = "#00000000";
 // What the header says of a space's chat, after the space's name.
 const ABOUT = "Claude · not in the card flow";
 const NOT_OURS = "This space is not an ocnus space.";
+// What this.space is while the Dashboard shows, which is the key its chats
+// go by here and what the header names them by. No space can be called it,
+// since a space's name is in lower case.
+const DASHBOARD = "Dashboard";
+// The argument of `ocnus brainstorm` that says whose chats to act on: the
+// space's name, or --dashboard for the Dashboard's.
+const whose = (space) => (space === DASHBOARD ? "--dashboard" : space);
 const ELSEWHERE = "The chat shows on the vibe layout.";
 const LOADING = "Loading…";
 // What the header says while the block does not show the chat it was given:
@@ -161,11 +177,12 @@ export default class Brainstorm extends View {
   init(_props, cx) {
     this.cmd = "ocnus"; // the one on PATH, until that cannot start
     this.listed = null; // the spaces ocnus listed last
+    this.dashboard = null; // the Dashboard's folder, as ocnus listed it last
     this.listedAt = 0;
     this.folder = undefined; // the folder the chats on hand were asked for
-    this.space = null; // the ocnus space that folder is, or null
+    this.space = null; // the ocnus space that folder is, DASHBOARD for the Dashboard's, or null
     this.chats = []; // its chats, in the order of their tabs, less those closed here
-    this.picked = new Map(); // for each space, the ID of the chat that shows here
+    this.picked = new Map(); // for each space, and the Dashboard, the ID of the chat that shows here
     this.closed = new Set(); // the IDs of the chats closed here, never drawn again
     this.chat = null; // the terminal of the chat that shows
     this.seen = new Set(); // the chats' terminals Herdr has listed live
@@ -364,7 +381,7 @@ export default class Brainstorm extends View {
     this.sync();
     cx.notify();
     cx.spawn(async (cx) => {
-      const [chats, error, showing] = await this.act(["brainstorm", space, "--show", id, "--json"], "ocnus brainstorm --show");
+      const [chats, error, showing] = await this.act(["brainstorm", whose(space), "--show", id, "--json"], "ocnus brainstorm --show");
       this.done(cx, n, space, chats, error, this.chats, showing);
     });
   }
@@ -379,7 +396,7 @@ export default class Brainstorm extends View {
     const n = this.click(true);
     cx.notify();
     cx.spawn(async (cx) => {
-      const [chats, error, showing] = await this.act(["brainstorm", space, "--new", "--json"], "ocnus brainstorm --new");
+      const [chats, error, showing] = await this.act(["brainstorm", whose(space), "--new", "--json"], "ocnus brainstorm --new");
       this.adding = false;
       this.done(cx, n, space, chats, error, before, showing);
     });
@@ -398,7 +415,7 @@ export default class Brainstorm extends View {
     this.sync();
     cx.notify();
     cx.spawn(async (cx) => {
-      const [chats, error, showing] = await this.act(["brainstorm", space, "--close", id, "--json"], "ocnus brainstorm --close");
+      const [chats, error, showing] = await this.act(["brainstorm", whose(space), "--close", id, "--json"], "ocnus brainstorm --close");
       if (!chats) this.closed.delete(id);
       this.done(cx, n, space, chats, error, before, showing);
     });
@@ -445,11 +462,13 @@ export default class Brainstorm extends View {
   // Ask for the chats of the space that is showing, when another space is
   // shown, every REREAD_MS after, and at once when Herdr no longer lists one
   // of them as live, so that a chat that has ended is no longer drawn, and
-  // one is started again once none is left. Nothing is run on a layout
-  // without the block, until ocnus has answered each click, or while nobody
-  // can see the window. An answer asked for before a + or × is not taken: it
-  // would draw a closed chat again, or leave out a new one. Nor is which chat
-  // one asked for before a click says shows: it would undo the click.
+  // one is started again once none is left. While the Dashboard shows, they
+  // are the Dashboard's own: the shown folder is the one ocnus listed under
+  // dashboard. Nothing is run on a layout without the block, until ocnus has
+  // answered each click, or while nobody can see the window. An answer asked
+  // for before a + or × is not taken: it would draw a closed chat again, or
+  // leave out a new one. Nor is which chat one asked for before a click says
+  // shows: it would undo the click.
   look(cx) {
     if (!find(layout(), CHAT)) return;
     this.sync();
@@ -469,17 +488,21 @@ export default class Brainstorm extends View {
       try {
         if (!this.listed || Date.now() - this.listedAt > SPACES_MS) {
           const r = await this.ocnus(["space", "ls", "--json"]);
-          const list = r.code === 0 ? parse(r.stdout)?.spaces : null;
+          const got = r.code === 0 ? parse(r.stdout) : null;
+          const list = got?.spaces;
           if (Array.isArray(list)) {
             this.listed = list;
+            this.dashboard = typeof got.dashboard?.folder === "string" ? got.dashboard.folder : null;
             this.listedAt = Date.now();
           } else {
             error = r.code === 0 ? OLD_CLI : failure(r, "ocnus space ls");
           }
         }
-        space = (this.listed ?? []).find((s) => s.folder === folder)?.name ?? null;
+        space = folder !== null && folder === this.dashboard
+          ? DASHBOARD
+          : (this.listed ?? []).find((s) => s.folder === folder)?.name ?? null;
         if (!error && space) {
-          const r = await this.ocnus(["brainstorm", space, "--json"]);
+          const r = await this.ocnus(["brainstorm", whose(space), "--json"]);
           const got = r.code === 0 ? parse(r.stdout) : null;
           chats = chatsOf(got);
           showing = showingOf(got);
