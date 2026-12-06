@@ -217,3 +217,16 @@ Each of `slices`:
 | `id`, `title` | The slice's ID and title, as Linear has them |
 | `status` | Its status in Linear, as its `name` and its `type`, such as `In Progress` and `started` |
 | `current` | `true` on the card's own row, and `false` on every other |
+
+## On the Dashboard
+
+While the Dashboard shows, Needs you has the questions that wait on you in every space, each space's under a line with its name, each drawn as that space's own Needs you draws it (see [The Dashboard](../the-dashboard.md)).
+
+- **Its reads are every space's**: `ocnus task asks --all --json` for the questions and `ocnus task ls --all --json` for the cards' titles, as often as it reads one space's.
+  A question shows within 5 seconds of ocnus listing it, and goes within 5 seconds of ocnus no longer listing it, and it reads again at once when a tab changes in any space.
+- **Each space's questions come in the order its own list has them**, the merges after the rest, and a space with none is left out.
+  When none waits in any space, one line says so, and a space whose questions could not be listed says why under its name.
+- **A click on an option answers the question in its own space**, with `ocnus task answer <space> <card> <question> <option>`, and shows `✓ Sent:` as it does there, with the Dashboard still showing.
+- **An entry has neither `Brief me & open →` nor Something else**, and no agent opens on the Dashboard.
+- **The heading counts every space's questions.**
+- **It tells the Dashboard by its folder**, the one `ocnus space ls --json` gives under the key `dashboard`, as it tells a space by the space's folder.

@@ -859,10 +859,12 @@ case_project_is_not_a_command() {
 # spaces panel opens and makes one with `space open` and `space new`. None of
 # them runs `ocnus project`, which is no command, or reads a key called
 # project or projects. On the Dashboard, which the Ocnus spaces, Cards and
-# Steps panels tell by the folder under the key dashboard, the Cards panel
-# reads every space's cards with `task ls --all` and their agents with `task
-# log --all`, and the Steps panel every space's list with `task log --all`,
-# where a card picked keeps its space, for `task log <space> <card>`.
+# Steps panels, the card list and Needs you tell by the folder under the key
+# dashboard, the Cards panel reads every space's cards with `task ls --all`
+# and their agents with `task log --all`, and starts a card with `task new
+# --no-focus`, so that Herdr keeps showing the Dashboard, and the Steps
+# panel every space's list with `task log --all`, where a card picked keeps
+# its space, for `task log <space> <card>`.
 case_the_panels_run_space() {
   local mod f want
   for mod in ocnus-spaces cards steps card-list needs-you; do
@@ -877,13 +879,14 @@ case_the_panels_run_space() {
   for want in '["space", "open", s.name]' '["space", "open", name]' '["space", "new", name, ...this.repos]'; do
     grep -qF -- "$want" "$f" || fail "the ocnus-spaces mod does not run $want"
   done
-  for mod in ocnus-spaces cards steps; do
+  for mod in ocnus-spaces cards steps card-list needs-you; do
     grep -qF '.dashboard?.folder' "$ROOT/herdr/mods/$mod/main.js" ||
       fail "the $mod mod does not read the key dashboard of space ls --json"
   done
   f=$ROOT/herdr/mods/cards/main.js
   for want in '["task", "ls", "--all", "--json"]' '["task", "log", "--all", "--json"]' \
-    'got.dashboard?.folder === folder' 'this.start(space, card, cx)' 'cardTabs(f)'; do
+    'got.dashboard?.folder === folder' 'this.start(space, card, cx)' 'cardTabs(f)' \
+    'const stay = this.lists.get(shownFolder())?.dashboard ? ["--no-focus"] : [];' '["task", "new", space, card.id, ...stay]'; do
     grep -qF -- "$want" "$f" || fail "the cards mod does not have: $want"
   done
   f=$ROOT/herdr/mods/steps/main.js
@@ -893,9 +896,10 @@ case_the_panels_run_space() {
   done
 }
 
-# The Dashboard button: on a layout with no card list, the Ocnus spaces
-# panel draws a button that says Dashboard above its heading, as wide as the
-# panel, or a D on the sidebar's rail. It is marked by the folder that `space
+# The Dashboard button: on every layout, the Ocnus spaces panel draws a
+# button that says Dashboard above its heading, as wide as the panel, or a D
+# on the sidebar's rail, whenever ocnus gives the Dashboard's folder: whether
+# the layout has a card list or not. It is marked by the folder that `space
 # ls --json` gives under the key dashboard alone, so while the Dashboard shows
 # no space's row is marked. A click shows the Herdr space at that folder, or
 # runs `ocnus dashboard` when Herdr has none, as a click on a space does with
@@ -907,10 +911,13 @@ case_ocnus_spaces_mod_has_the_dashboard_button() {
   [ -f "$f" ] || { fail "there is no herdr/mods/ocnus-spaces/main.js"; return; }
   list=$(awk '/^  list\(\) \{/{ on = 1 } on { print } on && /^  }$/{ exit }' "$f")
   [ -n "$list" ] || { fail "main.js has no list()"; return; }
-  for want in '!places(layout(), "card-list")' 'local.find((h) => h.folder === dashboard)' \
+  for want in 'const button = Boolean(dashboard);' 'local.find((h) => h.folder === dashboard)' \
     'this.dashboardCell(board, t)' 'this.dashboardButton(board, opening, t)'; do
     case $list in *"$want"*) ;; *) fail "list() does not have: $want" ;; esac
   done
+  # On every layout: nothing in the file asks which mods the layout places.
+  ! grep -nE 'places\(|"card-list"|"needs-you"' "$f" >"$TMP/layout-asked" ||
+    fail "main.js draws the button by what the layout places: $(cat "$TMP/layout-asked")"
   # Above the heading: the button comes before the heading's words.
   before=${list%%'"Ocnus spaces"'*}
   [ "$before" != "$list" ] || fail "list() has no heading that says Ocnus spaces"
@@ -936,6 +943,45 @@ case_ocnus_spaces_mod_has_the_dashboard_button() {
     awk -v m="  $want(" 'index($0, m) == 1 { on = 1 } on { print } on && /^  }$/{ exit }' "$f" |
       grep -qF 'const on = Boolean(open?.active);' || fail "$want() is not marked by the Dashboard's own space"
   done
+}
+
+# On vibe and showcase, the Dashboard is shown as a space is: show.js gives
+# the same commands for the Herdr space at the Dashboard's folder as for any
+# space. On vibe with the Brainstorm block shown, layout.hide for that block
+# and then space.select with the Dashboard's id, so that the selection holds;
+# with the block hidden, and on showcase, which has no such block,
+# space.select alone. Once `ocnus dashboard` has made it, opened() finds it
+# by its folder and gives the same, and none once Herdr shows it. From the
+# Dashboard, a space is shown the same way: the Dashboard is no exception.
+case_spaces_panel_shows_the_dashboard_on_vibe_and_showcase() {
+  local out want
+  out=$(show_js '
+    const block = (node) =>
+      node?.id === "brainstorm-chat" ? node : (node?.children ?? []).map(block).find(Boolean) ?? null;
+    const copy = (value) => JSON.parse(JSON.stringify(value));
+    const say = (what, list) => console.log(what, JSON.stringify(list));
+    const shown = copy(layouts.vibe);
+    block(shown).hidden = false;
+    const dir = "/home/.config/ocnus/dashboard";
+    const ocnus = { id: "s1", folder: "/spaces/ocnus", machine: null, active: true };
+    const board = { id: "sd", folder: dir, machine: null, active: false };
+    say("vibe, the block shown:", commands(shown, board));
+    say("vibe, the block hidden:", commands(layouts.vibe, board));
+    say("showcase:", commands(layouts.showcase, board));
+    say("opened, vibe:", opened(shown, [ocnus, board], dir));
+    say("opened, showcase:", opened(layouts.showcase, [ocnus, board], dir));
+    say("opened, showing:", opened(shown, [{ ...ocnus, active: false }, { ...board, active: true }], dir));
+    say("from the Dashboard, vibe:", commands(shown, { ...ocnus, active: false }));') ||
+    { fail "$out"; return; }
+  want='vibe, the block shown: [["layout.hide",{"id":"brainstorm-chat"}],["space.select",{"id":"sd"}]]
+vibe, the block hidden: [["space.select",{"id":"sd"}]]
+showcase: [["space.select",{"id":"sd"}]]
+opened, vibe: [["layout.hide",{"id":"brainstorm-chat"}],["space.select",{"id":"sd"}]]
+opened, showcase: [["space.select",{"id":"sd"}]]
+opened, showing: []
+from the Dashboard, vibe: [["layout.hide",{"id":"brainstorm-chat"}],["space.select",{"id":"s1"}]]'
+  [ "$out" = "$want" ] || fail "show.js does not show the Dashboard as it shows a space (< is wanted, > is what it gave):
+$(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
 }
 
 # A space whose cards cannot be listed is that space's part of the Cards

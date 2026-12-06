@@ -256,33 +256,44 @@ json_value() {
 #
 # While the app answers, the app opens the tab, as it always has: show_space
 # selects or makes the space, tab.new opens the tab there, and hc puts
-# ocnus's labels on the terminal tab.new names. While it does not,
-# herdr-core starts the terminal itself, with ocnus's labels and Herdr's
-# own two, herdr.space and herdr.tab, which make the app show it as a tab of
-# that space once it is opened (see Herdr's AGENTS.md). Its command is the
+# ocnus's labels on the terminal tab.new names. With AGENT_FOCUS 0, as
+# `task new --no-focus` sets it, Herdr keeps showing what it shows: the
+# space is found, or made with focus false (herdr_space_behind, in
+# space.sh), and tab.new opens the tab in it, named by its id, with focus
+# false too. While the app does not answer, herdr-core starts the terminal
+# itself, with ocnus's labels and Herdr's own two, herdr.space and
+# herdr.tab, which make the app show it as a tab of that space once it is
+# opened (see Herdr's AGENTS.md). Its command is the
 # wrapper Herdr's tab.new puts around an argv, as `hc get` shows for a tab the
 # app opened: the login shell runs the argv, then takes its place, so that the
 # tab is left with a shell when the agent ends. --no-parent keeps the agent
 # running when the terminal that started it ends, since hc otherwise ends a
 # terminal with the one it was started from.
-AGENT_TERMINAL='' AGENT_IN_APP=0 AGENT_ERROR=''
+AGENT_TERMINAL='' AGENT_IN_APP=0 AGENT_ERROR='' AGENT_FOCUS=1
 open_agent_tab() {
-  local name=$1 dir=$2 folder=$3 tab=$4 card=$5 message=$6 out arg argv='' task='' shell space_id tab_id label
+  local name=$1 dir=$2 folder=$3 tab=$4 card=$5 message=$6 out arg argv='' task='' behind='' shell space_id tab_id label
   local run=()
   shift 6
   AGENT_TERMINAL='' AGENT_IN_APP=0 AGENT_ERROR=''
   agent_labels "$name" "$card" "$tab"
   if herdr_running; then
-    if ! (show_space "$name" "$dir"); then
+    if [ "$AGENT_FOCUS" = 0 ]; then
+      if ! herdr_space_behind "$name" "$dir"; then
+        AGENT_ERROR="could not find or make the space for '$name' in Herdr, so no agent was started."
+        return 1
+      fi
+      behind=",\"space\":\"$(json_str "$HERDR_SPACE")\",\"focus\":false"
+    elif ! (show_space "$name" "$dir"); then
       AGENT_ERROR="could not show the space for '$name', so no agent was started."
       return 1
     fi
-    # No `space` argument: the tab goes in the selected space, which
-    # show_space has just selected or made. The first message is tab.new's
-    # task, which Herdr puts at the end of the argv; with none there is no task.
+    # No `space` argument but with AGENT_FOCUS 0: the tab goes in the
+    # selected space, which show_space has just selected or made. The first
+    # message is tab.new's task, which Herdr puts at the end of the argv; with
+    # none there is no task.
     for arg in "$@"; do argv=${argv:+$argv,}"\"$(json_str "$arg")\""; done
     [ -z "$message" ] || task=",\"task\":\"$(json_str "$message")\""
-    if ! out=$(herdr_app do tab.new "{\"name\":\"$(json_str "$tab")\",\"folder\":\"$(json_str "$folder")\",\"argv\":[$argv]$task}" 2>/dev/null); then
+    if ! out=$(herdr_app do tab.new "{\"name\":\"$(json_str "$tab")\",\"folder\":\"$(json_str "$folder")\",\"argv\":[$argv]$task$behind}" 2>/dev/null); then
       AGENT_ERROR="could not open a tab for $card. Is Herdr open?"
       return 1
     fi
@@ -350,7 +361,12 @@ open_agent_tab() {
 # this, to end. Before anything is opened, the task is checked: one that
 # cannot be thrown away, as when its branch was pushed, stops this, saying
 # why, with nothing changed (discard_task, in finish.sh).
-TASK_NEW_USAGE='ocnus task new <space> <card> [--quick]'
+#
+# With --no-focus, the card's tab opens without Herdr showing it, nor the
+# space it is in, and Herdr keeps showing what it shows (open_agent_tab):
+# the card list and the Cards panel start a card so while the Dashboard
+# shows, so that it stays.
+TASK_NEW_USAGE='ocnus task new <space> <card> [--quick] [--no-focus]'
 task_new() {
   local name=${1:-} card='' quick=0 dir skill prompt skills=$CARD_SKILLS first=$CARD_PROMPT profile=$CARD_PROFILE kind=''
   local settings=$CARD_SETTINGS folder repos=() repo task tdir='' f low back=0 why
@@ -359,6 +375,7 @@ task_new() {
   while [ "$#" -gt 0 ]; do
     case $1 in
       --quick) quick=1 ;;
+      --no-focus) AGENT_FOCUS=0 ;;
       -*) die "unknown option for task new: $1. Usage: $TASK_NEW_USAGE" ;;
       *) [ -z "$card" ] || die "task new takes one card. Usage: $TASK_NEW_USAGE"
          card=$1 ;;
@@ -366,7 +383,7 @@ task_new() {
     shift
   done
   [ -n "$card" ] ||
-    die "which card? Usage: ocnus task new $name <card> [--quick], like: ocnus task new $name ABC-122"
+    die "which card? Usage: ocnus task new $name <card> [--quick] [--no-focus], like: ocnus task new $name ABC-122"
   [[ $card =~ $CARD_RE ]] ||
     die "'$card' is not a card ID like ABC-122. Give the card's ID: once it is written up, ocnus task start $name <card> names its branch."
   card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
@@ -1290,6 +1307,6 @@ cmd_task() {
     events) shift; task_events "$@" ;;
     stack) shift; task_stack "$@" ;;
     restack) shift; task_restack "$@" ;;
-    *) die "usage: ocnus task ls <space> [--json], or: ocnus task ls --all [--json], or: ocnus task new <space> <card> [--quick], or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card> [--task], or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json], or: ocnus task asks <space> [--json], or: ocnus task asks --all [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json], or: ocnus task stack <space> <card> [--json], or: ocnus task restack <space> <card> (see: ocnus help)" ;;
+    *) die "usage: ocnus task ls <space> [--json], or: ocnus task ls --all [--json], or: ocnus task new <space> <card> [--quick] [--no-focus], or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card> [--task], or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json], or: ocnus task asks <space> [--json], or: ocnus task asks --all [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json], or: ocnus task stack <space> <card> [--json], or: ocnus task restack <space> <card> (see: ocnus help)" ;;
   esac
 }

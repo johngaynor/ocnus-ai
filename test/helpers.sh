@@ -58,7 +58,8 @@ setup() {
   mkdir -p "$APP/mods" "$APP/layouts" "$TMP/bin"
   # Stub herdr-app: logs calls, and the environment each one sees in
   # herdr-env.log (see in_claude_session), reports the "test" layout as
-  # shown, and names the terminal of a tab it is asked to make. While
+  # shown, and names the terminal of a tab it is asked to make, and the id
+  # of a space, spnew. While
   # $TMP/herdr-closed exists it answers as the app does with its window
   # closed: status shows no layout, and ls and do fail.
   cat > "$TMP/bin/herdr-app" <<EOF
@@ -73,6 +74,7 @@ fi
 [ "\$1" = status ] && echo '  "layout": "test",'
 [ "\$1" = ls ] && [ -f "$TMP/herdr-ls.json" ] && cat "$TMP/herdr-ls.json"
 [ "\$2" = tab.new ] && echo '  "terminal": "t9"'
+[ "\$2" = space.new ] && echo '  "space": "spnew",'
 exit 0
 EOF
   chmod +x "$TMP/bin/herdr-app"
