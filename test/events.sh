@@ -198,7 +198,7 @@ case_task_events_refuses_what_it_cannot_make_sense_of() {
   events_refused '*which card?*' events demo --json
   events_refused "*'ABC' is not a card ID*" events demo ABC --json
   events_refused "*is not a card ID*" events demo "ABC-122' or '1' = '1" --json
-  events_refused "*'start' is not a step an agent runs*define plan breakdown research refresh build review pr*" events demo ABC-122 --step start --json
+  events_refused "*'start' is not a step an agent runs*define plan breakdown research quick refresh build review pr*" events demo ABC-122 --step start --json
   events_refused "*'merged' is not a step an agent runs*" events demo ABC-122 --step merged
   events_refused "*'Build' is not a step an agent runs*" events demo ABC-122 --step Build --json
   events_refused "*'' is not a step an agent runs*" events demo ABC-122 --step '' --json
@@ -395,6 +395,43 @@ EOF
   [ "$out" = '{"space":"demo","card":"ABC-7","steps":[]}' ] || fail "for a step the card has not been in: $out"
   events_ok ABC-7 --step pr
   [ "$out" = "ABC-7 in 'demo' has not been in pr." ] || fail "for a step the card has not been in, in words: $out"
+}
+
+# A quick card's quick step is a step of the write-up phase, as define, plan
+# and breakdown are: its write-up session's events go under it, the question,
+# the human's answer and the write-up agent's `task start` among them, and
+# --step quick lists it alone.
+case_task_events_lists_a_quick_cards_quick_step() {
+  ev_demo
+  ev_handoffs ABC-122 <<'EOF'
+11:00:00 new done quick
+11:02:00 quick needs-human
+11:03:00 quick answered
+11:03:10 quick done start
+11:04:00 start done refresh
+EOF
+  session_at ABC-122 write-up "$W" 11:00:00
+  tx_new "$W" "$SPACE_DIR" 10:59:59 'Write up Linear card ABC-122 on the quick path.'
+  tx_bash "$W" 1 11:00:30 'ocnus linear read ABC-122' 'Read the card'
+  tx_out "$W" 1 11:00:31 'ABC-122  Say No orders yet on the empty orders page'
+  tx_bash "$W" 2 11:02:00 "$(handoff_cmd quick needs-human 'question: Approve ABC-122 on the quick path, and start its build phase?' \
+    'options: approve and start | take the full write-up instead | change something')" 'Ask for the approval'
+  tx_out "$W" 2 11:02:01 'step: quick'
+  tx_say "$W" 11:02:50 'approve and start'
+  tx_bash "$W" 3 11:03:00 "$(handoff_cmd quick answered 'answer: approve and start')" 'Record the approval'
+  tx_out "$W" 3 11:03:01 'step: quick'
+  tx_bash "$W" 4 11:03:10 "$(handoff_cmd quick done 'next: start' 'summary: Approved.')" "Record the quick step's hand-off"
+  tx_out "$W" 4 11:03:11 'step: quick'
+  tx_bash "$W" 5 11:03:20 'ocnus task start demo ABC-122' 'Start the build phase'
+  tx_out "$W" 5 11:04:05 "Opened task 'abc-122-say-no-orders-yet-on'"
+  events_ok ABC-122 --step quick --json
+  ej_is '[.steps[] | [.run, .step, .start, .end, .open, .recorded]]' '[[1,"quick","2026-11-29T11:00:00Z","2026-11-29T11:03:10Z",false,true]]'
+  events_are 0 '["command","Read the card"]
+["question","Asked you: Approve ABC-122 on the quick path, and start its build phase?"]
+["answer","You said: approve and start"]
+["command","Record the approval"]
+["command","Record the quick step'"'"'s hand-off"]
+["command","Start the build phase"]'
 }
 
 # --- each kind's line -------------------------------------------------------

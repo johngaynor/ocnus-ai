@@ -844,6 +844,37 @@ case_answer_sends_a_research_cards_answer_to_its_tab() {
   case $OUT in *"ABC-1's agent, in t1, took the answer: make 1 and 3"*) ;; *) fail "did not say the agent took it: $OUT" ;; esac
 }
 
+# A quick card's question, which sdlc-quick asks once its short sections are
+# on the card, is an approval, as `task asks` lists it, with its three
+# options, and the card list shows its card as waiting on one. Its agent
+# works in the tab `task new` named after the card, so its answer is typed
+# there, and never into a task's tab named after the card in lower case.
+case_answer_sends_a_quick_cards_approval_to_its_tab() {
+  asks_demo
+  hand ABC-1 "$(skill_block sdlc-quick approve ABC-1)"
+  core_terminals ABC-1:t1 abc-1-x:t2
+  hc_term t1 done
+  hc_term t2 idle
+  local a out
+  a=$(row_id ABC-1)
+  asks_json
+  [ "$(ask_of ABC-1 '[.id, .kind, .text, .options, .words, .running]')" = \
+    "[\"$a\",\"approval\",\"Approve ABC-1 on the quick path, and start its build phase?\",[\"approve and start\",\"take the full write-up instead\",\"change something\"],true,true]" ] ||
+    fail "the quick card's question is not an approval its agent waits on: $(ask_of ABC-1 .)"
+  out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero: $out"
+  printf '%s\n' "$out" | grep -Eq "^ABC-1  approval  $a  asked " || fail "no line for the approval: $out"
+  printf '%s\n' "$out" | grep -qxF '    options: approve and start | take the full write-up instead | change something' ||
+    fail "the approval's options are not listed: $out"
+  out=$("$E" task log demo --json 2>&1) || fail "task log --json exited non-zero: $out"
+  [ "$(printf '%s' "$out" | jq -c '[.cards[] | select(.card == "ABC-1") | [.stand, .word]]')" = '[["quick","Approve?"]]' ] ||
+    fail "the card list does not show the card waiting on its approval: $out"
+  hc_after t1 send working
+  answer demo ABC-1 "$a" 'approve and start'
+  [ "$CODE" = 0 ] || fail "answering the quick card's approval exited $CODE: $OUT"
+  [ "$(hc_sends)" = 't1 approve and start' ] || fail "the answer was not sent once to t1, in the tab named after the card: $(hc_calls)"
+  case $OUT in *"ABC-1's agent, in t1, took the answer: approve and start"*) ;; *) fail "did not say the agent took it: $OUT" ;; esac
+}
+
 # An agent still ending its turn, as one that has just recorded its question,
 # is waited for: the answer goes to it once its turn has ended. One still at
 # work after half a minute gets nothing, and the command says so.
@@ -1026,6 +1057,77 @@ case_answer_merges_only_the_open_ones() {
   [ "$(gh_merges)" = 'PR_web_8 REBASE ccc333' ] || fail "did not merge the open one alone, by rebase: $(gh_calls)"
   [ "$(gh_count)" = 2 ] || fail "expected one call that asks and one merge: $(gh_calls)"
   case $OUT in *"merged   $WEB_PR by rebase"*) ;; *) fail "did not say what it merged, and how: $OUT" ;; esac
+}
+
+# Record that the pull request $2 of the repo $1 of ABC-3 is in a stack on
+# GitHub, as the stack pass does once it has linked it there.
+in_github_stack() {
+  store_q "create table if not exists github_stacks (
+      space text not null, card text not null, repo text not null,
+      url text not null, stack integer not null, at text not null,
+      primary key (space, card, repo));
+    insert into github_stacks (space, card, repo, url, stack, at)
+      values ('demo', 'ABC-3', '$1', '$2', 1, '2026-01-01T00:00:00Z');" >/dev/null
+}
+
+# A pull request in a stack on GitHub is merged with GitHub's asynchronous
+# merge, which GitHub asks for to merge one, at the commit it saw and by its
+# repo's method: the answer waits, asking what came of it, until GitHub says
+# it merged, and then merges the next as it does any. The watch is woken
+# once, and no call names auto-merge.
+case_answer_merges_a_pull_request_in_a_stack_on_github() {
+  asks_demo
+  merge_task api web
+  merge_waits
+  local m wakes
+  m=$(row_id ABC-3)
+  in_github_stack api "$API_PR"
+  gh_answers api "$(pr_merge_state "$(pr_answer OPEN "$API_PR" 600)" CLEAN aaa111)"
+  gh_answers web "$(pr_merge_state "$(pr_answer OPEN "$WEB_PR" 600)" CLEAN bbb222)"
+  gh_method api SQUASH
+  gh_merge_async api 2 merged
+  wakes=$(watch_wakes)
+  answer demo ABC-3 "$m" merge
+  [ "$CODE" = 0 ] || fail "answering the merge exited $CODE: $OUT"
+  [ "$(gh_calls)" = "graphql mergeable acme/api:feat/abc-3-x acme/web:feat/abc-3-x
+rest PUT repos/acme/api/pulls/7/merge-async {\"sha\":\"aaa111\",\"merge_method\":\"squash\",\"merge_action\":\"default\"}
+rest GET repos/acme/api/pulls/7/merge-async/uuid-api-7
+rest GET repos/acme/api/pulls/7/merge-async/uuid-api-7
+rest GET repos/acme/api/pulls/7/merge-async/uuid-api-7
+graphql merge PR_web_8 MERGE bbb222" ] ||
+    fail "did not merge the pull request in a stack with the asynchronous merge, waiting till it merged, then the other: $(gh_calls)"
+  case $OUT in
+    *"merged   $API_PR by squash, with each open pull request below it in its stack on GitHub"*"merged   $WEB_PR with a merge commit"*) ;;
+    *) fail "did not say what it merged, and how: $OUT" ;;
+  esac
+  [ "$(watch_wakes)" = $((wakes + 1)) ] || fail "the watch was not woken once: $(watch_wakes) wakes, from $wakes"
+  ! grep -qi 'automerge\|auto_merge' "$TMP/gh-queries.log" "$TMP/gh-calls.log" || fail "a call names auto-merge"
+  [ "$(card_rows ABC-3)" = 'pr needs-human ' ] || fail "task answer recorded a row: $(card_rows ABC-3)"
+}
+
+# When GitHub's asynchronous merge of a pull request in a stack fails, or
+# puts it in a merge queue, so that it has not merged, the answer stops
+# there, saying why, with nothing after it merged, and the watch not woken.
+case_answer_stops_at_a_merge_in_a_stack_that_does_not_merge() {
+  asks_demo
+  merge_task api web
+  merge_waits
+  local m wakes
+  m=$(row_id ABC-3)
+  in_github_stack api "$API_PR"
+  gh_answers api "$(pr_merge_state "$(pr_answer OPEN "$API_PR" 600)" CLEAN aaa111)"
+  gh_answers web "$(pr_merge_state "$(pr_answer OPEN "$WEB_PR" 600)" CLEAN bbb222)"
+  wakes=$(watch_wakes)
+  gh_merge_async api 1 failed 'Merge conflict between base and head'
+  answer demo ABC-3 "$m" merge
+  refused_with "a failed merge" "GitHub did not merge $API_PR: Merge conflict between base and head. Nothing was forced, and no auto-merge was turned on."
+  [ -z "$(gh_merges)" ] || fail "merged another after a merge that failed: $(gh_merges)"
+  rm -rf "$TMP/gh-async" "$TMP/gh-calls.log"
+  gh_merge_async api 1 enqueued
+  answer demo ABC-3 "$m" merge
+  refused_with "a merge put in a queue" "GitHub did not merge $API_PR: GitHub took the merge, but put the pull request in the merge queue, so it has not merged yet."
+  [ -z "$(gh_merges)" ] || fail "merged another after a merge put in a queue: $(gh_merges)"
+  [ "$(watch_wakes)" = "$wakes" ] || fail "woke the watch for a merge that did not merge"
 }
 
 # When GitHub would not merge one of the card's pull requests as it stands,

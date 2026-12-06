@@ -21,10 +21,23 @@ It never does so while the slice's agent is at work, or in a worktree with chang
 A change below wakes the slice's agent only when the rebase conflicts with the slice's work: the watch leaves the worktree as it was and wakes the agent once, to settle it with `task restack`, and the agent asks you when settling it would change a Done when item.
 When the slice's own branch has moved on GitHub since this machine last saw it, GitHub refuses the push, and the watch leaves the branch as it was, there and here.
 
-Once the pull request below has merged and the watch has recorded its merge, the watch rebases each stacked branch above it onto the default branch, pushes it with lease, and moves its pull request into the default branch with `gh pr edit --base`, at that pass or the next.
+Once the pull request below has merged and the watch has recorded its merge, the watch rebases each stacked branch above it onto the default branch, pushes it with lease, and moves its pull request into the default branch with `gh pr edit --base`, at that pass or the next, but for one in a stack on GitHub, as below.
 So a stack of any height merges from the bottom up, without your moving or updating a pull request.
 The watch never does so while the slice's agent is at work, or in a worktree with changes not committed: it waits for a later pass.
 A rebase that conflicts there, or a push GitHub refuses, leaves the worktree as it was, and wakes the agent once, to bring it up to date with `task restack`.
 A pull request merged into the slice below's branch is not the slice's merge: the watch records a slice as merged, moves it to Done and finishes its task only once its work is in the default branch.
+
+Where the repo lets GitHub stack pull requests, the watch puts each stacked slice's pull request in a stack on GitHub with the pull request below it, at the first pass that sees both open: a new stack of the two, when the one below goes into the default branch, or on top of the stack of the one below.
+`task stack` says so of each slice in the stack, and of the slice at the bottom, whose branch sits on the default branch.
+Where GitHub refuses, as where stacks are not turned on for the repo, the watch says why, notes it and asks no more, and the pull request goes into the slice below's branch as it is, to be moved as above.
+Once the pull request below merges, GitHub itself rebases the branch above onto the default branch, pushes it and moves its pull request there.
+Once it has recorded the merge below, the watch takes the branch as GitHub pushed it into the slice's worktree, with anything of the slice's own that GitHub's lacks on top, and records it on the default branch, with no rebase, push or move of its own; till GitHub has moved it, the watch waits.
+Merging a pull request higher in a stack on GitHub merges each open one below it too, from the bottom, whether you merge on GitHub or answer `merge` with `task answer`, which merges one in a stack with GitHub's asynchronous merge and waits for it to merge.
+The watch's next pass records the merge of each card it brought in, moves each to Done and finishes each task.
+Before it finishes one, it moves the worktree to the head GitHub merged when GitHub rewrote the branch after the worktree last took it, and the worktree holds nothing of its own beyond it.
+A stack on GitHub merges only while each branch in it sits on the newest commit of the one below, so once the default branch moves ahead, the watch rebases the bottom slice's branch onto it and pushes it with lease, then each slice above onto that, in the same pass.
+It never does so while the slice's agent is at work, or in a worktree with changes not committed.
+When it cannot, as for a rebase that conflicts or a push GitHub refuses, it wakes the bottom slice's agent once, to bring it up to date with `task restack`, which does the same.
+
 `ocnus stack off` turns stacking off: a slice already started on the slice below's branch stays there, and `task restack` still brings it up to date.
 See [Setting up a machine: stacking](../setting-up/stacking.md) for the setting.

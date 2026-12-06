@@ -6,9 +6,10 @@
 # turn. Or Claude Code stops it at a permission prompt, before a tool runs.
 # `task asks` lists both for a space, and `task answer` answers one. A
 # question has one of four kinds:
-#   approval    sdlc-breakdown asking to approve the card: a needs-human
-#               hand-off whose step is breakdown and whose first option
-#               starts with approve
+#   approval    sdlc-breakdown asking to approve the card, or sdlc-quick
+#               asking to approve a quick card: a needs-human hand-off whose
+#               step is breakdown or quick and whose first option starts
+#               with approve
 #   merge       sdlc-pr's wait for the human to merge the card's pull
 #               requests: a needs-human hand-off whose step is pr and whose
 #               first option is merged. It is listed with merge in that
@@ -275,8 +276,8 @@ task_hold() {
 # --- the list ---------------------------------------------------------------
 
 # The kind of a needs-human hand-off, as ASK_KIND, from its step and its
-# options: the option lines sdlc-breakdown and sdlc-pr record are pinned in
-# test/skills.sh.
+# options: the option lines sdlc-breakdown, sdlc-quick and sdlc-pr record
+# are pinned in test/skills.sh.
 #   ask_kind <step> <options>
 ASK_KIND=choice
 ask_kind() {
@@ -286,7 +287,7 @@ ask_kind() {
   ASK_KIND=choice
   case $step in
     pr) [ "$first" != merged ] || ASK_KIND=merge ;;
-    breakdown) case $first in approve*) ASK_KIND=approval ;; esac ;;
+    breakdown | quick) case $first in approve*) ASK_KIND=approval ;; esac ;;
   esac
 }
 
@@ -299,7 +300,7 @@ ask_kind() {
 ask_kind_sql() {
   local first="trim(substr($2, 1, instr($2 || ' | ', ' | ') - 1))"
   printf "case when %s = 'pr' and %s = 'merged' then 'merge'
-    when %s = 'breakdown' and %s glob 'approve*' then 'approval' else 'choice' end" \
+    when %s in ('breakdown', 'quick') and %s glob 'approve*' then 'approval' else 'choice' end" \
     "$1" "$first" "$1" "$first"
 }
 
@@ -578,11 +579,11 @@ answer_waits() {
 # The first terminal of the card's tab whose turn has ended, as hc says: the
 # write-up phase's tab, named after the card, until the work starts, then the
 # task's, as card_seen picks it. A research card's agent is in the write-up
-# phase's tab throughout.
+# phase's tab throughout, and so is a quick card's until the work starts.
 #   answer_terminal <card> <the card in lower case> <step>
 answer_terminal() {
   local card=$1 low=$2 step=$3 sep=$'\x1f' name terms t writeup=0
-  case $step in new | define | plan | breakdown | research) writeup=1 ;; esac
+  case $step in new | define | plan | breakdown | research | quick) writeup=1 ;; esac
   while IFS=$sep read -r name terms; do
     [ -n "$name" ] || continue
     if [ "$writeup" = 1 ]; then
@@ -673,9 +674,14 @@ merge_how() {
 # pass, is each merged, by the method GitHub's merge button would use for the
 # human in its repo and at the commit that call saw (github_merge). One
 # closed without merging, in conflict, blocked, behind, a draft, or not
-# worked out yet stops it with none merged, naming it and why. Then the
-# watch is woken to record the merge. It merges whatever the agent is doing,
-# running or not: the merge is the human's own.
+# worked out yet stops it with none merged, naming it and why. One in a
+# stack on GitHub (stack_linked, in stack.sh) is merged with GitHub's
+# asynchronous merge instead, which GitHub asks for to merge a stacked pull
+# request, and which merges every open one below it in the stack with it,
+# waiting for GitHub to say it merged (github_merge_async). Then the
+# watch is woken to record the merge, of each card the merge brought in. It
+# merges whatever the agent is doing, running or not: the merge is the
+# human's own.
 #   answer_merge <space> <the space's folder> <card>
 answer_merge() {
   local name=$1 dir=$2 card=$3 tdir sep=$'\x1f' j
@@ -696,7 +702,7 @@ answer_merge() {
   # What GitHub said of each worktree's branch: the open pull requests it
   # would merge as they stand, and what stands in the way of any other.
   local key state rest status method pull oid url why merged=0 problems=''
-  local ids=() methods=() oids=() urls=()
+  local ids=() methods=() oids=() urls=() repos=()
   while read -r key state rest; do
     why='' url=$rest
     case $state in
@@ -706,7 +712,9 @@ answer_merge() {
       open)
         read -r status method pull oid url <<< "$rest"
         case $status in
-          CLEAN | HAS_HOOKS | UNSTABLE) ids+=("$pull") methods+=("$method") oids+=("$oid") urls+=("$url") ;;
+          CLEAN | HAS_HOOKS | UNSTABLE)
+            ids+=("$pull") methods+=("$method") oids+=("$oid") urls+=("$url") repos+=("${TASK_WTS[key]##*/}")
+            ;;
           DIRTY) why='it is in conflict with its base branch' ;;
           BLOCKED) why='GitHub blocks its merge, as with a required check not passed or a required review missing' ;;
           BEHIND) why='it is behind its base branch, and its repo wants it up to date first' ;;
@@ -732,12 +740,20 @@ None was merged, nothing was forced and no auto-merge was turned on."
     die "$card's pull requests have merged already, so nothing was merged. ocnus's watch records the merge within a minute."
   fi
 
-  local done_urls=''
+  local done_urls='' link
   for ((j = 0; j < ${#ids[@]}; j++)); do
-    if ! github_merge "$scratch" "${ids[j]}" "${methods[j]}" "${oids[j]}"; then
-      die "GitHub did not merge ${urls[j]}: $GITHUB_MERGE_WHY${done_urls:+. Merged before it:$done_urls}. Nothing was forced, and no auto-merge was turned on."
+    link=$(stack_linked "$name" "$card" "${repos[j]}" 2>/dev/null) || link=''
+    if [ -n "$link" ]; then
+      if ! github_merge_async "$scratch" "${urls[j]}" "${methods[j]}" "${oids[j]}"; then
+        die "GitHub did not merge ${urls[j]}: $GITHUB_MERGE_WHY${done_urls:+. Merged before it:$done_urls}. Nothing was forced, and no auto-merge was turned on."
+      fi
+      say "merged   ${urls[j]} $(merge_how "${methods[j]}"), with each open pull request below it in its stack on GitHub"
+    else
+      if ! github_merge "$scratch" "${ids[j]}" "${methods[j]}" "${oids[j]}"; then
+        die "GitHub did not merge ${urls[j]}: $GITHUB_MERGE_WHY${done_urls:+. Merged before it:$done_urls}. Nothing was forced, and no auto-merge was turned on."
+      fi
+      say "merged   ${urls[j]} $(merge_how "${methods[j]}")"
     fi
-    say "merged   ${urls[j]} $(merge_how "${methods[j]}")"
     done_urls="$done_urls ${urls[j]}"
   done
   merges_wake

@@ -1,14 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 92">
   <rect width="144" height="92" rx="8" fill="black"/>
   <rect width="144" height="92" rx="8" fill="white" opacity=".11"/>
-  <!-- the middle and right columns, beside the sidebar: the middle one is split in two -->
-  <path fill="white" opacity=".18" d="M34 0h102a8 8 0 0 1 8 8v76a8 8 0 0 1-8 8H34z"/>
-  <path fill="none" stroke="black" opacity=".45" d="M84 0v92M34 46h50"/>
+  <!-- the middle column, split in two, and the right one under the banner strip, which is the sidebar's colour -->
+  <path fill="white" opacity=".18" d="M34 0h50v12h60v72a8 8 0 0 1-8 8H34z"/>
+  <path fill="none" stroke="black" opacity=".45" d="M84 0v92M34 46h50M84 12h60"/>
   <!-- the right column: a card for each question -->
   <g fill="white" opacity=".11">
-    <rect x="89" y="16" width="49" height="20" rx="3"/>
-    <rect x="89" y="40" width="49" height="20" rx="3"/>
-    <rect x="89" y="64" width="49" height="20" rx="3"/>
+    <rect x="89" y="25" width="49" height="18" rx="3"/>
+    <rect x="89" y="46" width="49" height="18" rx="3"/>
+    <rect x="89" y="67" width="49" height="18" rx="3"/>
   </g>
   <g fill="white" opacity=".5">
     <!-- the sidebar: the brand, the spaces, then what the five bands at its bottom read -->
@@ -22,8 +22,11 @@
     <!-- the middle column: the card list's switch, and Brainstorm's heading -->
     <rect x="40" y="7" width="16" height="4" rx="1.5"/>
     <path d="M40 53h20v2H40z"/>
+    <!-- the banner strip: the banner's OCNUS, and its rope -->
+    <path d="M86 2h9.5v2.5H86z"/>
+    <path d="M93 10.6l6-4.6.6.8-6 4.6z"/>
     <!-- the right column: its heading, and each card's title and first button -->
-    <path d="M90 8h22v2H90zM93 20h26v2H93zM93 29h10v3H93zM93 44h22v2H93zM93 53h10v3H93zM93 68h28v2H93zM93 77h10v3H93z"/>
+    <path d="M90 18h22v2H90zM93 29h26v2H93zM93 37h10v3H93zM93 50h22v2H93zM93 58h10v3H93zM93 71h28v2H93zM93 79h10v3H93z"/>
   </g>
   <g fill="white" opacity=".28">
     <!-- the sidebar: the Layout dropdown, and the five bands with their bars; the
@@ -37,7 +40,16 @@
     <!-- the middle column: the cards, then Brainstorm's lines and its input -->
     <path d="M40 17h36v2H40zM40 23h30v2H40zM40 29h38v2H40zM40 35h26v2H40zM40 61h34v2H40zM40 67h28v2H40zM40 73h36v2H40z"/>
     <rect x="39.5" y="80.5" width="39" height="6" rx="2" fill="none" stroke="white"/>
+    <!-- the banner strip: the banner's donkey at its left and Ocnus at its right, then the cog's ▾ -->
+    <path d="M86 6.5h7v2.5h-7zM86.5 9h1v2h-1zM91.5 9h1v2h-1z"/>
+    <path d="M98 1.5h3v3h-3zM97 4.5h5v6h-5z"/>
+    <path d="M139.5 5.25h2.5l-1.25 1.5z"/>
     <!-- the right column: each card's question and second button -->
-    <path d="M93 24h38v2H93zM105 29h10v3h-10zM93 48h34v2H93zM105 53h10v3h-10zM93 72h36v2H93zM105 77h10v3h-10z"/>
+    <path d="M93 33h38v2H93zM105 37h10v3h-10zM93 54h34v2H93zM105 58h10v3h-10zM93 75h36v2H93zM105 79h10v3h-10z"/>
+  </g>
+  <!-- the banner strip: the settings button's cog, at its right -->
+  <g transform="translate(133.6 3.6) scale(.2)" fill="none" stroke="white" stroke-width="3" opacity=".5">
+    <path d="M9.61 5.42 L9.75 2.26 A10 10 0 0 1 14.25 2.26 L14.39 5.42 A7 7 0 0 1 16.50 6.64 L19.31 5.18 A10 10 0 0 1 21.56 9.08 L18.89 10.78 A7 7 0 0 1 18.89 13.22 L21.56 14.92 A10 10 0 0 1 19.31 18.82 L16.50 17.36 A7 7 0 0 1 14.39 18.58 L14.25 21.74 A10 10 0 0 1 9.75 21.74 L9.61 18.58 A7 7 0 0 1 7.50 17.36 L4.69 18.82 A10 10 0 0 1 2.44 14.92 L5.11 13.22 A7 7 0 0 1 5.11 10.78 L2.44 9.08 A10 10 0 0 1 4.69 5.18 L7.50 6.64 A7 7 0 0 1 9.61 5.42 Z"/>
+    <circle cx="12" cy="12" r="3"/>
   </g>
 </svg>

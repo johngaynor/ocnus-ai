@@ -347,7 +347,10 @@ exit 1
 # --- what the package leaves out --------------------------------------------
 
 # The banner README.md opens with is two GIFs in assets/, which GitHub and
-# npmjs.com show from the repo, so no install needs them. The package holds
+# npmjs.com show from the repo, so no install needs them there. The Ocnus
+# banner mod's copies of them, which Herdr draws on vibe's banner strip, ship
+# in herdr/ with the mod (case_banner_mod_holds_the_readme_banners in
+# test/ocnus-banner.sh). The package holds
 # what "files" in package.json names, so no entry there may be assets/, be
 # under it, or match everything, as `*` and `.` do. With no "files" at all the
 # package would hold every file in the repo. An entry that fails is shown as

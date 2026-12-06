@@ -25,6 +25,7 @@ Anything merged since the Plan was written may have changed what it describes. F
 
 - The card's last `plan` hand-off that is `done`: the plan step wrote the Plan then, or revised it when the human asked.
 - A slice has no `plan` hand-off of its own, since breakdown cut its Plan from the Plan of the card it was sliced from. For a card with a `Parent:` line, take that card's last `plan` hand-off that is `done`, from `ocnus task log <space> <parent ID>`.
+- A quick card, approved in the quick step, has no `plan` hand-off: take its first `quick` hand-off, the question the quick step asked once it had written the Plan. A question asked again after a change may have left the Plan as it was, so the first is the safe side.
 - When there is no `plan` hand-off, take the `breakdown` hand-off that is `done` with `next: start`, which recorded the card's approval: from the card's log, or from the parent's for a slice.
 
 Then look in the card's log for a `refresh` hand-off that is `done` after that time, as when the build phase was started again. The Plan was checked against everything merged until then, so take the time of the last such hand-off instead.

@@ -165,8 +165,10 @@ create table if not exists model_waits (
 create index if not exists model_waits_ended on model_waits (ended);'
 # The steps of each phase, as a share names them. research, a research card's
 # one step, takes the write-up phase's place, and its session is a write-up
-# session.
-HOST_WRITE_UP_STEPS='define plan breakdown research'
+# session, as is quick, the step of a card started with --quick, whose
+# session goes on with define, plan and breakdown when the card falls back to
+# the full write-up.
+HOST_WRITE_UP_STEPS='define plan breakdown research quick'
 HOST_BUILD_STEPS='refresh build review pr'
 # The columns added since, each as its table and its name, with its type, one
 # a line. host_table gives them to a store made before them, as to a new one.

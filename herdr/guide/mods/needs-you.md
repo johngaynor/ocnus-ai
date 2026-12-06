@@ -1,12 +1,12 @@
 # The `needs-you` mod
 
-Needs you, the right column of `vibe`: the questions that wait on you in the space that is showing, most urgent first, each answered with a click, with nothing typed in the agent's tab.
+Needs you, under the banner strip in the right column of `vibe`: the questions that wait on you in the space that is showing, most urgent first, each answered with a click, with nothing typed in the agent's tab.
 It turns into the opened agent while one is open: the card's header, a brief of its agent, its live conversation and its Trace, in `opened.js` and `trace.js`.
 See [Needs you](#needs-you) and [The opened agent](#the-opened-agent).
 
 ## Needs you
 
-On the `vibe` layout, the right column is Needs you: the questions that wait on you in the space that is showing, as `task asks` lists them (see [Hand-offs](../hand-offs/task-asks.md)), each answered with a click and with nothing typed in the agent's tab.
+On the `vibe` layout, the right column is Needs you, under the banner strip: the questions that wait on you in the space that is showing, as `task asks` lists them (see [Hand-offs](../hand-offs/task-asks.md)), each answered with a click and with nothing typed in the agent's tab.
 An agent with no question waiting is not in it.
 
 - **It lists what `task asks <space> --json` lists, most urgent first:** permission prompts, approvals and the agents' own lists of options, then merges, and within each of those two groups the question that has waited longest first.
@@ -91,6 +91,7 @@ It is a second view of the `needs-you` mod, so `vibe.json` holds nothing more fo
   When none can be made, it says why in a line, as `task brief` says it, and Conversation and Trace work as they do with one.
 - **Conversation** is the tab it opens on.
   While the agent asks, its question shows first, as its entry in Needs you shows it, with the same buttons or rows, which do what they do there and show what was sent.
+  The questions show in a box as tall as they are, up to 320 px, which, when they are taller, scrolls with the wheel and shows a scrollbar.
   Under it is the agent's own terminal, live, not a copy of it: a Herdr window with no frame, holding the terminal that `task log` gives as the card's `terminal`, laid over the rest of the column, to the window's right and bottom edges.
   What the agent prints shows as it does in its tab, and what you type there goes to the agent.
   When the card's work starts and the build phase's agent takes over from the write-up phase's, the new agent's terminal shows, with no need to open the card again.
