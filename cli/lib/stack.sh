@@ -18,7 +18,9 @@
 # default branch in a repo the slice below has no worktree in. It records the
 # stack in the stacks table, beside the hand-offs: the slice, the slice below,
 # and for each repo the branch its branch sits on, its base, and the commit
-# it sits on (stack_record). `task stack` reads it.
+# it sits on (stack_record). `task stack` reads it, and the list's JSON of
+# `task log` gives each card the slice below it from it (stack_below_sql),
+# which the card list in Herdr draws the card under.
 #
 # Recording the slice below's review hand-off wakes ocnus's watch
 # (handoff.sh), which runs while a stacked start is due (stack_due), and
@@ -323,6 +325,24 @@ stack_rows() {
   stack_has_table || return 0
   store -separator $'\x1f' "$STORE" "select repo, below, base, sha, at, coalesce(onto, ''), coalesce(lease, '')
     from stacks where space = $(sql_str "$1") and card = $(sql_str "$2") order by repo;"
+}
+
+# SQL for the slice below of a card of a space, which the list's JSON of
+# `task log` gives each card as its below (log_cards, in handoff.sh), so that
+# the card list in Herdr can draw a card under the card it is built on: the
+# below of the card's rows that name one, as `task stack` says it, else null,
+# for a card that is not stacked and for the bottom slice of a stack on
+# GitHub, whose rows name none. It is plain null when the store has no stacks
+# table, since the log never makes a table: it reads a store it cannot write
+# too. The table is named with its schema, main, as the log names the
+# sessions table, beside the cost file it attaches.
+#   stack_below_sql <space> <the SQL for the card>
+stack_below_sql() {
+  if stack_has_table; then
+    printf "(select nullif(max(below), '') from main.stacks where space = %s and card = %s)" "$(sql_str "$1")" "$2"
+  else
+    printf 'null'
+  fi
 }
 
 # Note that the rebase of one repo of a stacked slice stopped at a conflict,

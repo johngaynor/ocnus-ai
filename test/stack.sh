@@ -1,7 +1,8 @@
 # Tests for stacking slices (cli/lib/stack.sh): a slice that starts on the
 # slice below's branch once that slice has passed its review step, `task
-# stack`, `task restack`, and ocnus's watch moving a stacked slice's pull
-# request into the default branch once the one below has merged. They run on
+# stack`, `task restack`, the slice below that `task log` gives each card,
+# and ocnus's watch moving a stacked slice's pull request into the default
+# branch once the one below has merged. They run on
 # a real git repo whose origin, a bare repo, stands in for GitHub, with
 # stand-ins for gh, Linear, Herdr and herdr-core. Sourced by test/run.sh.
 
@@ -916,6 +917,48 @@ stack_keeps_the_watch_running_while_a_stack_is_open() {
   [ -z "$(sleeps)" ] || fail "the watch slept with no card waiting and no stack open: $(sleeps)"
 }
 
+# --- the slice below, in the log --------------------------------------------
+
+# What demo's list gives each of the three slices as the card it is built
+# on, from `task log demo --json`: one line of JSON, the slices in order,
+# like {"ABC-101":null,"ABC-102":"ABC-101","ABC-103":"ABC-102"}. A card whose
+# JSON has no below is left out.
+log_belows() {
+  "$E" task log demo --json | jq -cS '[.cards[] | select(has("below")) | {(.card): .below}] | add' 2>&1
+}
+
+# `task log <space> --json` gives each card its below: the slice below it, as
+# `task stack` names it, for a card stacked on another, and null for a card
+# built on none, so that the card list can draw a stacked slice under the
+# slice below. It is kept once the slice below has merged and the slice has
+# moved onto the default branch, though the slice below is running no more:
+# the card list then notes it on the slice's own row.
+log_names_the_slice_below() {
+  three_slices_demo
+  local out card
+  out=$(log_belows)
+  [ "$out" = '{"ABC-101":null,"ABC-102":"ABC-101","ABC-103":"ABC-102"}' ] ||
+    fail "task log --json does not give each slice the slice below it, and none to the first: $out"
+  for card in ABC-101 ABC-102 ABC-103; do
+    [ "$(printf '%s' "$out" | jq -c --arg c "$card" '.[$c]')" = "$("$E" task stack demo "$card" --json | jq -c .below)" ] ||
+      fail "task log --json gives $card another slice below than task stack does: $out, and $("$E" task stack demo "$card" --json)"
+  done
+  # The first merges: the second moves onto main, and is still built on it.
+  merge_on_origin "$API" "$B1"
+  gh_now "$(pr_of "$B1" "$PR1" MERGED)" "$(pr_of "$B2" "$PR2" OPEN "$B1")"
+  ANSWERS=()
+  merge_answers ABC-101
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(merged_rows ABC-101)" = 1 ] || fail "did not record the merge below: $MERGES_OUT"
+  [ "$("$E" task stack demo ABC-102 --json | jq -r '.repos[0].base')" = main ] || fail "the second slice did not move onto main: $MERGES_OUT"
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero once the slice below merged: $out"
+  [ "$(printf '%s' "$out" | jq -c '[.cards[] | select(.card == "ABC-102") | .below, .running]')" = '["ABC-101",true]' ] ||
+    fail "once the slice below merged, the running slice above no longer has it as its below: $out"
+  [ "$(printf '%s' "$out" | jq -c '[.cards[] | select(.card == "ABC-101") | .below, .running, .state]')" = '[null,false,"merged"]' ] ||
+    fail "the merged slice below is not a card built on none that is running no more: $out"
+}
+
 # --- a stack on GitHub ------------------------------------------------------
 
 # Where GitHub lets the repo stack pull requests, a stacked slice's pull
@@ -946,6 +989,10 @@ stack_links_the_pull_requests_into_a_stack_on_github() {
     "ABC-101's pull request is at the bottom of a stack on GitHub"*$'\n'"  api        main at "*", in a stack on GitHub") ;;
     *) fail "task stack does not say the first slice is at the bottom of a stack on GitHub: $("$E" task stack demo ABC-101)" ;;
   esac
+  # The slice at the bottom has a row in the stacks table that names no slice
+  # below, so the log gives it none, as it does a card with no row.
+  [ "$(log_belows)" = '{"ABC-101":null,"ABC-102":"ABC-101","ABC-103":"ABC-102"}' ] ||
+    fail "task log --json does not give the slice at the bottom of a stack on GitHub a null below: $(log_belows)"
   # The third slice's pull request opens: it goes on top of the stack.
   git -C "$W3" push -q -u origin "$B3"
   linear_next "$(blocks_answer ABC-103 'In Progress')"
@@ -1344,7 +1391,7 @@ CASES="stack_off_holds_the_slice_above stack_starts_the_slice_above_on_the_slice
   stack_never_pushes_over_a_moved_branch stack_pushes_with_lease
   stack_moves_a_change_below_into_every_slice_above stack_leaves_a_change_below_to_a_working_agent
   stack_wakes_an_agent_once_for_a_change_below_that_conflicts stack_moves_a_change_below_only_with_lease
-  stack_keeps_the_watch_running_while_a_stack_is_open
+  stack_keeps_the_watch_running_while_a_stack_is_open log_names_the_slice_below
   stack_links_the_pull_requests_into_a_stack_on_github stack_leaves_a_plain_pull_request_where_github_refuses_a_stack
   stack_records_a_stack_made_on_github
   stack_takes_what_github_pushed_once_the_one_below_merges stack_waits_for_github_to_move_the_one_above

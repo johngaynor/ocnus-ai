@@ -3786,6 +3786,11 @@ log_gives_the_step_each_card_stands_on() {
 # requests have merged. It is not running with that tab closed, at start once
 # its write-up agent's turn is over, once it has merged, and when Herdr's
 # tabs cannot be read. Before this change the list had no running.
+#
+# The list gives each card its below too, the slice below a stacked slice
+# (test/stack.sh). This store has no stacks table, which only a stacked start
+# makes: the card is built on no other, so its below is null, and reading the
+# log makes no table.
 log_says_which_cards_are_running() {
   planning
   herdr_tabs ABC-122:t1
@@ -3793,6 +3798,8 @@ log_says_which_cards_are_running() {
   is_running 'no hc' false
   stub_hc_status
   is_running 'its write-up tab open, its agent working' true
+  j_is "$CARD | [has(\"below\"), .below] | tojson" '[true,null]'
+  [ "$(q "select count(*) from sqlite_master where name = 'stacks'")" = 0 ] || fail "reading the log made a stacks table"
   herdr_as stopped;   is_running 'Herdr not running, and herdr-core unable to list its terminals' false
   herdr_as running 1; is_running 'herdr-app ls failing' false
   herdr_as running
@@ -4100,6 +4107,103 @@ step_counts_mod_asks_ocnus() {
 # which starts with two spaces and $2, to the line that closes it.
 mod_method() { printf '%s\n' "$1" | awk -v m="  $2" 'index($0, m) == 1 { on = 1 } on { print } on && /^  }$/ { exit }'; }
 
+# The card list. The order of Agents' rows, and how far in each starts, is
+# worked out in order.js, which imports nothing, so node runs it here. What
+# main.js runs and draws is read from its source, since only Herdr can run
+# it.
+CARD_LIST=$ROOT/herdr/mods/card-list
+
+# node, which runs order.js: the binary of the one on the PATH the run starts
+# with, as test/ocnus-banner.sh finds it, since setup narrows the PATH to
+# /usr/bin and /bin. Empty when there is no node.
+NODE=$(node -p 'process.execPath' 2>/dev/null) || NODE=
+
+# order_js <checks>: what node prints for the checks, which are JavaScript run
+# after order.js as one module, so they call what it exports by name. Fails,
+# saying why, when there is no node or no order.js.
+order_js() {
+  [ -n "$NODE" ] ||
+    { echo "there is no node on the PATH the tests started with, and it takes one to run order.js"; return 1; }
+  [ -f "$CARD_LIST/order.js" ] || { echo "there is no herdr/mods/card-list/order.js"; return 1; }
+  { cat "$CARD_LIST/order.js"; printf '\n%s\n' "$1"; } | "$NODE" --input-type=module 2>&1
+}
+
+# Agents draws a card that is built on another running card, as a stacked
+# slice is on the slice below, under that card's row, a level further in for
+# each card its row is drawn under. order.js gives the running cards in the
+# order of their rows, each with its depth, from the below that `task log
+# --json` gives each card:
+#   - A card whose below names a running card comes right after it, a level
+#     deeper, whichever of the two the order of need, or of their IDs, would
+#     put first, and a chain of three is at depths 0, 1 and 2 in the order
+#     its cards are built. IDs match whatever their case.
+#   - A stack is one group, where the first of its cards would be in the
+#     order of need: before an Asking card while its top card is Stuck, and
+#     after it once that card is Working, with the card the others are built
+#     on first each time. Two cards built on the same card come in the order
+#     of their IDs, each followed by the cards built on it. With no below, the
+#     rows come as before: by need, then by ID, read as a number.
+#   - A card built on one that is not running, or that the log does not have,
+#     is at depth 0, with that card's ID as its on, for the note on its row.
+#     A card built on none, and one drawn under the card it is built on, have
+#     none.
+#   - Every running card has one row, and no other card has one, also when
+#     cards name each other in a ring: the one of them with the lowest ID is
+#     then at depth 0, and keeps its on. The cards it is given are left as
+#     they were.
+card_list_keeps_a_stack_together() {
+  local out want
+  out=$(order_js '
+    const card = (card, need, below = null, running = true) => ({ card, need, below, running });
+    const plain = (card, need) => ({ card, need, running: true });
+    const show = (cards) => agentOrder(cards)
+      .map((r) => r.c.card + "@" + r.depth + (r.on === null ? "" : "(on " + r.on + ")")).join(" ");
+    console.log("two:", [
+      [card("ABC-2", 3, "ABC-1"), card("ABC-1", 3)],
+      [card("ABC-2", 0, "ABC-1"), card("ABC-1", 3)],
+      [card("ABC-1", 3, "ABC-2"), card("ABC-2", 0)],
+      [card("ABC-1", 0, "ABC-2"), card("ABC-2", 3)],
+      [card("ABC-2", 3, "abc-1"), card("ABC-1", 3)],
+    ].map(show).join(" | "));
+    console.log("three:", show([card("ABC-103", 1, "ABC-102"), card("ABC-101", 3), card("ABC-102", 0, "ABC-101")]));
+    const asking = card("ABC-5", 1);
+    console.log("group:", [
+      [asking, card("ABC-11", 3), card("ABC-12", 0, "ABC-11")],
+      [asking, card("ABC-11", 3), card("ABC-12", 3, "ABC-11")],
+      [asking, card("ABC-9", 3), card("ABC-11", 2, "ABC-9"), card("ABC-10", 3, "ABC-9"), card("ABC-12", 3, "ABC-10")],
+    ].map(show).join(" | "));
+    console.log("as before:", show([plain("ABC-17", 3), plain("ABC-9", 3), plain("ABC-12", 0), plain("ABC-30", null),
+      plain("ABC-14", 1), plain("ABD-2", 3)]));
+    console.log("on:", [
+      [card("ABC-2", 3, "ABC-1"), card("ABC-1", 2, null, false)],
+      [card("ABC-2", 3, "ABC-1")],
+      [card("ABC-103", 3, "ABC-102"), card("ABC-102", 0, "ABC-101", false), card("ABC-101", 3)],
+    ].map(show).join(" | "), JSON.stringify(agentOrder([card("ABC-1", 3), card("ABC-2", 3, "ABC-1"), plain("ABC-3", 3)])
+      .map((r) => r.on)));
+    const ring = [card("ABC-2", 0, "ABC-1"), card("ABC-1", 3, "ABC-2"), card("ABC-3", 3, "ABC-1"),
+      card("ABC-4", 1, "ABC-9", false), card("ABC-9", 3), card("ABC-13", 0, null, "yes"), { card: 5, running: true }, null];
+    const kept = JSON.stringify(ring);
+    const rows = agentOrder(ring).map((r) => r.c.card);
+    console.log("ring:", [
+      ring,
+      [card("ABC-7", 3, "ABC-7")],
+      [card("ABC-3", 3, "ABC-2"), card("ABC-2", 3, "ABC-1"), card("ABC-1", 3, "ABC-3"), card("ABC-4", 0, "ABC-3")],
+    ].map(show).join(" | "));
+    console.log("each once:", rows.length, new Set(rows).size, [...rows].sort(idOrder).join(" "), JSON.stringify(ring) === kept,
+      JSON.stringify(agentOrder([])), JSON.stringify(agentOrder(undefined)));') || { fail "$out"; return; }
+  want='two: ABC-1@0 ABC-2@1 | ABC-1@0 ABC-2@1 | ABC-2@0 ABC-1@1 | ABC-2@0 ABC-1@1 | ABC-1@0 ABC-2@1
+three: ABC-101@0 ABC-102@1 ABC-103@2
+group: ABC-11@0 ABC-12@1 ABC-5@0 | ABC-5@0 ABC-11@0 ABC-12@1 | ABC-5@0 ABC-9@0 ABC-10@1 ABC-12@2 ABC-11@1
+as before: ABC-12@0 ABC-14@0 ABC-9@0 ABC-17@0 ABD-2@0 ABC-30@0
+on: ABC-2@0(on ABC-1) | ABC-2@0(on ABC-1) | ABC-101@0 ABC-103@0(on ABC-102) [null,null,null]
+ring: ABC-1@0(on ABC-2) ABC-2@1 ABC-3@1 ABC-9@0 | ABC-7@0(on ABC-7) | ABC-1@0(on ABC-3) ABC-2@1 ABC-3@2 ABC-4@3
+each once: 4 4 ABC-1 ABC-2 ABC-3 ABC-9 true [] []'
+  [ "$out" = "$want" ] || fail "order.js did not order the rows of Agents as it should. It gave:
+$out
+and not:
+$want"
+}
+
 # The card list draws what `ocnus task ls <space> --json` and `ocnus task
 # log <space> --json` give for the space that is showing, joined by card ID,
 # and holds no rules of its own: outside the sample `herdr-app check` draws,
@@ -4107,7 +4211,13 @@ mod_method() { printf '%s\n' "$1" | awk -v m="  $2" 'index($0, m) == 1 { on = 1 
 # no agent state and no word, and reads no file. It runs ocnus, or the copy
 # it is linked from, and nothing else. It starts on Agents, its rows in a
 # scroll area; Agents lists the running cards in the order of need, then by
-# ID; it looks every 2 seconds, reads the log again every 6 and at once when
+# ID, a card built on another running card under it, as order.js gives them
+# (card_list_keeps_a_stack_together): main.js makes a row for each card
+# order.js gives, so the toggle still counts every running card, starts a
+# row further in by its depth alone, and notes the card it is built on, as
+# `on ABC-9`, from the row's on alone. Only order.js reads a card's below,
+# and it imports nothing; the mod runs no stack command for it. The card
+# list looks every 2 seconds, reads the log again every 6 and at once when
 # Herdr's tabs in the space have changed, the cards every 60 and for another
 # space, and nothing while the window is hidden. Only a running card's row
 # has a click, which sets the shared value ocnus.open, and the selected row
@@ -4123,10 +4233,12 @@ mod_method() { printf '%s\n' "$1" | awk -v m="  $2" 'index($0, m) == 1 { on = 1 
 # for a space that is not an ocnus space, an ocnus too old, no card running
 # and no open card, and when task ls fails, Linear shows what it said and
 # Agents still draws. Each mark has the colour the Step counts section gives
-# it. The sample holds every word and mark, and the rows the README names.
+# it. The sample holds every word and mark, the rows the README names, a
+# stack of three and a card built on one that is not running.
 card_list_mod_asks_ocnus() {
-  local f=$ROOT/herdr/mods/card-list/main.js code sample part runner rest runs want
+  local f=$CARD_LIST/main.js code sample part runner rest runs want order from
   [ -f "$f" ] || { fail "there is no herdr/mods/card-list/main.js"; return; }
+  [ -f "$CARD_LIST/order.js" ] || { fail "there is no herdr/mods/card-list/order.js"; return; }
   jq -e '.place == "none" and .title == "Card list"' "$ROOT/herdr/mods/card-list/mod.json" >/dev/null 2>&1 ||
     fail "herdr/mods/card-list/mod.json is not titled Card list and placed by the layouts alone"
   for want in '["space", "ls", "--json"]' '["task", "ls", space, "--json"]' '["task", "log", space, "--json"]' \
@@ -4156,11 +4268,45 @@ card_list_mod_asks_ocnus() {
   case $(mod_method "$code" 'init(') in *'this.view = "agents";'*) ;; *) fail "init() does not start on Agents" ;; esac
   grep -qF 'v_flex().id("card-list-rows").flex_1().min_h(0).px(10).pb(10).overflow_y_scrollbar()' "$f" ||
     fail "main.js does not put the rows in a scroll area"
-  # Agents: the running cards, in the order of need, then by ID.
+  # Agents: the running cards, in the order of need, then by ID, as order.js
+  # gives them, which alone reads the card each is built on, and imports
+  # nothing. main.js makes a row for each card it gives, and drops none.
+  order=$(grep -v '^ *//' "$CARD_LIST/order.js")
+  part=$(printf '%s\n' "$order" | awk '/^export function agentOrder\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  for want in 'c?.running === true' '.sort((a, b) => (a.need ?? 9) - (b.need ?? 9) || idOrder(a.card, b.card))' \
+    'c.below'; do
+    case $part in *"$want"*) ;; *) fail "order.js's agentOrder() does not have: $want" ;; esac
+  done
+  ! grep -qE '^import |require\(|process\.' <<< "$order" ||
+    fail "order.js imports something, or reads the process it runs in, so node cannot run it as Herdr does"
+  from=$(grep -v '^ *//' "$f" | sed -n 's/^import .* from "\(.*\)";$/\1/p' | LC_ALL=C sort | tr '\n' ' ')
+  [ "$from" = './order.js gpui-base gpui-kit herdr ' ] ||
+    fail "main.js imports from something other than Herdr's modules and order.js: $from"
+  case $code in *below*) fail "main.js reads a card's below itself, which is order.js's to read: $(printf '%s\n' "$code" | grep -F below)" ;; esac
+  case "$code$order" in *'"stack"'*) fail "the card list runs a stack command: the card each is built on is task log's to give" ;; esac
   part=$(printf '%s\n' "$code" | awk '/^function agentRows\(/{ on = 1 } on { print } on && /^}$/{ exit }')
-  for want in 'c?.running === true' '.sort((a, b) => (a.need ?? 9) - (b.need ?? 9) || idOrder(a.card, b.card))'; do
+  for want in 'return agentOrder(log.cards).map(({ c, depth, on }) => ({' \
+    '...runningRow(c, listed.get(c.card.toUpperCase()) ?? null, log.steps, true),' 'depth, on }));'; do
     case $part in *"$want"*) ;; *) fail "agentRows() does not have: $want" ;; esac
   done
+  case $part in *'.filter('* | *'.slice('*) fail "agentRows() drops a card that order.js gives: $part" ;; esac
+  case $(printf '%s\n' "$code" | awk '/^function shape\(/{ on = 1 } on { print } on && /^}$/{ exit }') in
+    *'counts.agents = rows.length;'*) ;;
+    *) fail "shape() does not count every row of Agents on the toggle" ;;
+  esac
+  # A row starts further in by its depth alone, and the line under its title
+  # starts with the card it is built on, from its on alone.
+  grep -qE '^const STACK_PX = 20;' "$f" || fail "main.js does not start a row 20px further in for each level of its depth"
+  part=$(mod_method "$code" 'row(r, key, space, open, starting, wide, t)')
+  for want in '.when(r.depth > 0, (el) => el.pl(10 + STACK_PX * r.depth))' \
+    'const under = [r.on ? `on ${r.on}` : null, r.parent].filter(Boolean).join(" · ");' \
+    '.when(under !== "", (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(under)))'; do
+    case $part in *"$want"*) ;; *) fail "row() does not have: $want" ;; esac
+  done
+  [ "$(printf '%s\n' "$code" | grep -cF '.pl(')" = 1 ] && [ "$(printf '%s\n' "$code" | grep -cF 'STACK_PX')" = 2 ] ||
+    fail "main.js starts a row further in other than by its depth: $(printf '%s\n' "$code" | grep -F -e '.pl(' -e STACK_PX)"
+  [ "$(printf '%s\n' "$code" | grep -cF '`on ${')" = 1 ] ||
+    fail "main.js notes the card a row's card is built on other than from the row's on: $(printf '%s\n' "$code" | grep -F '`on ${')"
   # When it reads, and that it reads nothing while the window is hidden.
   part=$(mod_method "$code" 'look(cx)')
   for want in 'window()?.visible === false' 'shownFolder() !== this.folder' 'Date.now() - this.cardsAt >= every' \
@@ -4244,6 +4390,15 @@ card_list_mod_asks_ocnus() {
     '"needs-human"' '"ready"' 'running: false' 'held: true' 'tokens: null' 'tokens: { total: 0' \
     'const SAMPLE_STARTING = ' 'type: "backlog"' 'type: "unstarted"' 'SAMPLE_OTHER' 'SAMPLE_LINES' \
     'close: true, closing: false' 'close: true, closing: true'; do
+    case $sample in *"$want"*) ;; *) fail "main.js's sample does not have: $want" ;; esac
+  done
+  # A stack of three running cards, ABC-17 on ABC-12 on ABC-9, and ABC-15,
+  # built on ABC-19, which is not running.
+  for want in '{ card: "ABC-9", stand: "pr", running: true, ' \
+    '{ card: "ABC-12", stand: "build", running: true, below: "ABC-9", ' \
+    '{ card: "ABC-17", stand: "build", running: true, below: "ABC-12", ' \
+    '{ card: "ABC-15", stand: "review", running: true, below: "ABC-19", ' \
+    '{ card: "ABC-19", stand: "pr", running: false, '; do
     case $sample in *"$want"*) ;; *) fail "main.js's sample does not have: $want" ;; esac
   done
 }
@@ -4867,7 +5022,7 @@ CASES="handoff_records_a_done_step handoff_prints_the_block_in_the_usual_order
   log_gives_the_step_each_card_stands_on log_says_which_cards_are_running
   log_gives_each_card_its_word log_words_pull_requests_that_wait_on_the_human
   log_gives_no_word_to_a_card_that_is_not_running log_says_which_cards_can_be_closed
-  log_says_which_cards_are_closing card_list_mod_asks_ocnus
+  log_says_which_cards_are_closing card_list_keeps_a_stack_together card_list_mod_asks_ocnus
   log_gives_a_card_as_the_list_shows_it log_gives_a_cards_pull_requests
   log_gives_the_terminal_of_a_cards_agent log_traces_a_cards_latest_run
   log_traces_what_each_step_recorded log_traces_the_watchs_question_at_start
