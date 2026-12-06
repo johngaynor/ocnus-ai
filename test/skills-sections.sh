@@ -63,7 +63,8 @@ case_each_skill_revises_its_section_with_replace() {
 
 # With no key saved, or a key Linear rejects, each skill still reads the card,
 # and the write-up's skills still write, through the agent's Linear tools, and
-# say so. The row names the words `linear read` says then (test/linear.sh).
+# say so. The row names the words `linear read` says then
+# (test/linear-read.sh).
 case_each_skill_falls_back_without_a_key() {
   local s row
   for s in $CARD_SKILL_NAMES; do
@@ -79,7 +80,7 @@ case_each_skill_falls_back_without_a_key() {
       fail "$s does not write with the Linear tools when no Linear key is saved"
   done
   # So does the review step, its Review, and when Linear refuses the write
-  # too, as it does a key without Write permission (test/linear.sh).
+  # too, as it does a key without Write permission (test/linear-write.sh).
   row=$(grep -E '^\| `ocnus linear` says no Linear key is saved' "$REPO/skills/sdlc-review/SKILL.md")
   case $row in
     *'write the Review'*'Linear tools'* | *'Linear tools'*'write the Review'*) ;;

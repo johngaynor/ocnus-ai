@@ -28,7 +28,15 @@ The tests of the areas below use the real tools listed after each area, which ha
 - `handoff-view`: `jq` and `sqlite3`
 - `host`: `git`, `jq`, `perl`, `shasum` and `sqlite3`
 - `install`: `jq` and `sqlite3`
-- `linear`: `jq`
+- `linear-block`: `git`, `jq` and `sqlite3`
+- `linear-cards`: `git`, `jq` and `sqlite3`
+- `linear-edit`: `jq`
+- `linear-key`: `git` and `jq`
+- `linear-move`: `jq`
+- `linear-new`: `jq`
+- `linear-read`: `git`, `jq` and `sqlite3`
+- `linear-slices`: `jq`
+- `linear-write`: `jq`
 - `ocnus-banner`: `jq`
 - `profile`: `jq`
 - `progress`: `jq`, `perl`, `ps`, `script`, `sqlite3` and `stty`
