@@ -147,6 +147,7 @@ Where the repo lets GitHub stack pull requests, ocnus's watch puts that pull req
 The **bottom slice** of a stack on GitHub is the slice whose pull request there goes into the default branch: it is not stacked, but its branch is brought up to date with the default branch by a rebase, as a stack on GitHub merges only while each branch in it sits on the newest commit of the one below.
 Its **base**, in each repo, is the branch its branch sits on, which `ocnus task stack` names: the slice below's branch, or the default branch once the slice has moved there.
 `ocnus task restack` brings a stacked slice, or the bottom slice of a stack on GitHub, up to date by a rebase onto its base, and pushes it with lease, the only push ocnus ever forces.
+`ocnus task restack --onto-default` **rebuilds** a stacked slice on its default branch, without the work of the slice below it, once that slice's pull request was closed without merging and the human answered rebuild: a slice rebuilt so is stacked no more, and its pull request goes into the default branch, in no stack on GitHub.
 `ocnus stack` says whether stacking is on, and the settings button calls it Stack slices.
 A card under another parent never stacks, with stacking on or off.
 

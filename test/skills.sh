@@ -1770,6 +1770,110 @@ case_pr_brings_the_bottom_of_a_stack_on_github_up_to_date() {
     fail "ocnus's watch does not send the message sdlc-pr takes up for the bottom of a stack on GitHub"
 }
 
+# --- a pull request below closed without merging ----------------------------
+
+# What the task-build prompt says of a pull request below closed without
+# merging: its paragraph, and the list of what to do for each answer.
+closed_below_part() {
+  awk '/^Do every step yourself/ { on = 0 }
+    /the pull request of a slice below it was closed without merging/ { on = 1 } on' "$REPO/prompts/task-build.md"
+}
+# One item of that list, by the words in bold it starts with.
+closed_below_item() { closed_below_part | grep -F -- "- **$1:**" || true; }
+
+# ocnus's watch tells the agent of a stacked slice when the pull request of
+# a slice below it was closed without merging, in whatever step the agent
+# is. The task-build prompt says what that message is, that it is not the
+# human's answer, and what to do then: record what the watch saw, stop, and
+# ask the human whether to rebuild the slice or to cancel it. The message is
+# the one the stack pass sends, for the slice right above the closed one and
+# for one further up, and it points at the prompt.
+case_build_prompt_asks_when_a_slice_below_was_closed() {
+  local part want sent stack=$REPO/cli/lib/stack.sh
+  part=$(closed_below_part)
+  [ -n "$part" ] || { fail "the task-build prompt says nothing of a pull request below closed without merging"; return; }
+  for want in 'When {card} is stacked on a slice below it' 'in whatever step you are' '`ocnus-merges:`' \
+      'It is not my answer' 'as a hand-off of the step you are in' '`status: answered`' \
+      "\`answer: closed below, seen by ocnus's watch, <its link>\`" 'Then stop where you are, changing nothing more' \
+      'ask me, as `needs-human` in that step' "whether to rebuild {card} without the closed slice's work or to cancel it" \
+      'When I answer, record my answer, then do as I said'; do
+    case $part in *"$want"*) ;; *) fail "the task-build prompt does not say: $want" ;; esac
+  done
+  [ "$(printf '%s\n' "$part" | grep -c -- '^- \*\*')" = 3 ] ||
+    fail "the task-build prompt does not say what to do for each of three answers: $(printf '%s\n' "$part" | grep -- '^- \*\*' | cut -c1-80)"
+  sent=$(grep -F 'msg="ocnus-merges: $target, the pull request of $nearunder, ' "$stack") || sent=''
+  [ "$(printf '%s\n' "$sent" | grep -c 'was closed without merging\. Stop where you are and ask the human whether to rebuild \$card')" = 2 ] ||
+    fail "the stack pass does not send a stop-and-ask message for the slice right above and for one further up: $sent"
+  [ "$(printf '%s\n' "$sent" | grep -c "or to cancel it, as this session's first message says\\.\"\$")" = 2 ] ||
+    fail "the stack pass's message does not point at the session's first message, the task-build prompt: $sent"
+  printf '%s\n' "$sent" | grep -qF 'the slice below $card' || fail "no message is for the slice right above the closed one: $sent"
+  printf '%s\n' "$sent" | grep -qF 'a slice further below $card' || fail "no message is for a slice further up: $sent"
+}
+
+# When the human answers rebuild, the agent of the slice right above the
+# closed one runs task restack --onto-default, and no rebase or push of its
+# own. A rebase that conflicts is settled as sdlc-pr's section 9 says, then
+# task restack takes it up. Then the agent goes back to the refresh step,
+# since its Plan was written for work built on the closed slice's, and on
+# through the build step and the review step to the pr step. The agent of a
+# slice further up runs nothing: its slice stays on the slice below it.
+case_build_prompt_rebuilds_then_goes_back_to_the_refresh_step() {
+  local right further want
+  right=$(closed_below_item 'Rebuild, when the closed slice is the one right below {card}')
+  [ -n "$right" ] || { fail "the task-build prompt does not say how the slice right above a closed one is rebuilt"; return; }
+  for want in 'run `ocnus task restack {space} {card} --onto-default`' "off its stack on GitHub" \
+      "onto the default branch, without the closed slice's" 'with lease' 'moves its pull request into the default branch' \
+      'stacked no more' 'Never rebase or push the branch yourself' 'section 9 of the sdlc-pr skill' \
+      'then run `ocnus task restack {space} {card}`' 'hand off as `failed`' \
+      'Then go back to the refresh step: start again with the sdlc-refresh skill' \
+      'through the build step and the review step to the pr step'; do
+    case $right in *"$want"*) ;; *) fail "the task-build prompt's rebuild does not say: $want" ;; esac
+  done
+  case $(pr_section 9) in
+    *'GIT_EDITOR=true git rebase --continue'*) ;;
+    *) fail "sdlc-pr's section 9 does not say how a rebase that conflicts is settled, as the task-build prompt has it" ;;
+  esac
+  grep -qF -- '--onto-default) mode=rebuild ;;' "$REPO/cli/lib/stack.sh" ||
+    fail "task restack does not take --onto-default, which the task-build prompt runs"
+  further=$(closed_below_item 'Rebuild, when the closed slice is further below')
+  [ -n "$further" ] || { fail "the task-build prompt does not say what a slice further up does on rebuild"; return; }
+  for want in 'run nothing' '{card} stays on the slice below it' 'once that slice is rebuilt' \
+      "holds the closed slice's work no more" 'Go on where you were' 'ask the same question again'; do
+    case $further in *"$want"*) ;; *) fail "the task-build prompt's rebuild of a slice further up does not say: $want" ;; esac
+  done
+  case $further in *'ocnus task restack'*) fail "the task-build prompt has a slice further up run task restack: $further" ;; esac
+}
+
+# When the human answers cancel, the agent closes each pull request the card
+# has open with gh pr close, never with --delete-branch, so that its branch
+# is kept, moves the card to Canceled with linear move, keeps the task, and
+# ends the run as failed, with why. No other prompt and no skill has an agent
+# close a pull request, and wherever --delete-branch is named, it is to say
+# never.
+case_build_prompt_cancels_keeping_the_branch() {
+  local cancel want f line
+  cancel=$(closed_below_item Cancel)
+  [ -n "$cancel" ] || { fail "the task-build prompt does not say how a slice is cancelled"; return; }
+  for want in 'close each pull request {card} has open with `gh pr close <its link>`' 'never with `--delete-branch`' \
+      'so that its branch is kept' 'only because I said to cancel' 'run `ocnus linear move {card} canceled`' \
+      'moves the card to Canceled in Linear' 'Keep the task as it is, and run no `ocnus task finish`' \
+      'hand off as `failed`' 'reason: cancelled, as the human said'; do
+    case $cancel in *"$want"*) ;; *) fail "the task-build prompt's cancel does not say: $want" ;; esac
+  done
+  for f in "$REPO"/skills/*/SKILL.md "$REPO"/prompts/*.md; do
+    while IFS= read -r line; do
+      case $line in *[Nn]ever*) ;; *) fail "${f#"$REPO"/} names --delete-branch without saying never: $line" ;; esac
+    done < <(grep -F -- '--delete-branch' "$f")
+    [ "$f" = "$REPO/prompts/task-build.md" ] || ! grep -qF 'gh pr close' "$f" ||
+      fail "${f#"$REPO"/} has an agent close a pull request: $(grep -nF 'gh pr close' "$f")"
+  done
+  [ "$(grep -cF 'gh pr close' "$REPO/prompts/task-build.md")" = 1 ] ||
+    fail "the task-build prompt closes a pull request in more places than its cancel"
+  # linear move takes the word the prompt gives it.
+  grep -qxF "MOVE_WORDS='approved started review done canceled'" "$REPO/cli/lib/linear.sh" ||
+    fail "linear move does not take canceled, which the task-build prompt runs"
+}
+
 # --- agent profiles ---------------------------------------------------------
 
 # A profile is a Claude Code agent definition: frontmatter between two ---
