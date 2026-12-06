@@ -1203,7 +1203,7 @@ curl_count() { curl_calls | grep -c '' || true; }
 # $TMP/gh/<repo>/N.json, or the last answer there is, and a repo with no
 # answers gets []. An answer is a list of pull requests (pr_answer). It
 # answers `gh api graphql`, as `task merges` calls it, and `gh pr edit
-# --base`, below, and nothing else: each repository() of the query, by the
+# --base` and `gh pr close`, below, and nothing else: each repository() of the query, by the
 # owner, name and branch passed for it with -f, from the answers of the repo
 # of that name: its pull requests on
 # that branch, or on any branch when they name none (pr_on), newest first and
@@ -1232,8 +1232,12 @@ curl_count() { curl_calls | grep -c '' || true; }
 # the branch given, as the stack pass does once the one below has merged: it
 # is logged as it is, and from then on every answer of its repo gives it that
 # baseRefName. With $TMP/gh/<repo>/edit.err, it fails, saying what that file
-# says. Any other command is logged as it is, and fails, but for `gh api`
-# with GitHub's REST API, below.
+# says. `gh pr close <URL>` closes the pull request of that URL without
+# merging it, as the human does on GitHub, or an agent they had cancel a
+# slice: it is logged as it is, and from then on every answer of its repo
+# gives it as CLOSED. Its branch is left alone, and with anything more, as
+# --delete-branch, it is not answered. Any other command is logged as it is,
+# and fails, but for `gh api` with GitHub's REST API, below.
 #
 # `gh api` with a path, a --method, the headers and, for a body, --input -
 # is GitHub's REST API, which the stack pass and `task answer` call for
@@ -1253,7 +1257,11 @@ curl_count() { curl_calls | grep -c '' || true; }
 # makes one of the pull requests given, bottom first, and POST
 # repos/<owner>/<repo>/stacks/<number>/add puts those given on top of one,
 # each checked as GitHub checks it: every pull request open and in no stack
-# yet, and each going into the branch of the one below it. While
+# yet, and each going into the branch of the one below it. POST
+# repos/<owner>/<repo>/stacks/<number>/unstack takes every pull request that
+# has not merged off the stack, open or closed, as GitHub does: with one that
+# has merged left in it, it answers the stack as it is then, and with none
+# left the stack is gone, and it answers 204, with nothing. While
 # $TMP/gh-stacks/<repo>.busy is there, the next one is refused with 409, as
 # while another request changes the stack, and the file goes.
 #
@@ -1330,6 +1338,21 @@ if [ "${1:-} ${2:-}" = 'pr edit' ] && [ "$#" = 5 ] && [ "$4" = --base ]; then
   exit 0
 fi
 
+# gh pr close <URL>: the pull request is closed without merging, and its
+# branch is kept.
+if [ "${1:-} ${2:-}" = 'pr close' ] && [ "$#" = 3 ]; then
+  printf '%s\n' "$*" >> "$TMP/gh-calls.log"
+  url=$3
+  repo=${url%/pull/*} repo=${repo##*/}
+  d=$TMP/gh/$repo
+  for f in "$d"/*.json; do
+    [ -f "$f" ] || continue
+    jq -c --arg u "$url" 'map(if .url == $u and .state == "OPEN" then .state = "CLOSED" else . end)' "$f" > "$f.new" &&
+      mv "$f.new" "$f"
+  done
+  exit 0
+fi
+
 # gh api <path>, with --method, -H and --input -: GitHub's REST API.
 if [ "${1:-}" = api ] && [ "${2:-}" != graphql ]; then
   shift
@@ -1391,6 +1414,7 @@ if [ "${1:-}" = api ] && [ "${2:-}" != graphql ]; then
     jq -cn --argjson prs "$prs" --argjson all "$all" --arg default "$default" --arg repo "$repo" "$@"
   }
   re_pull='^pulls/([0-9]+)$' re_list='^pulls[?](.*)$' re_stack='^stacks(/([0-9]+)/add)?$'
+  re_unstack='^stacks/([0-9]+)/unstack$'
   re_async='^pulls/([0-9]+)/merge-async$' re_result='^pulls/([0-9]+)/merge-async/([^/]+)$'
   if [ "$method" = GET ] && [[ $rest =~ $re_pull ]]; then
     out=$(jqr --argjson n "${BASH_REMATCH[1]}" "$rest_pr pr(\$n) | if . == null then empty else rest end")
@@ -1448,6 +1472,27 @@ if [ "${1:-}" = api ] && [ "${2:-}" != graphql ]; then
     printf '%s\n' "$all" > "$stacks"
     jqr --argjson s "$s" "$rest_pr"'
       first($all[] | select(.number == $s)) as $st
+      | {id: (1000 + $s), number: $s, node_id: "S_\($s)", base: {ref: $st.base}, open: true,
+         pull_requests: [$st.pulls[] | pr(.) | rest | {number, html_url, state, merged_at, draft, head, base}]}'
+    exit 0
+  fi
+  if [ "$method" = POST ] && [[ $rest =~ $re_unstack ]]; then
+    s=${BASH_REMATCH[1]}
+    [ -f "$stacks" ] || rest_error 422 'Stacked pull requests are not enabled for this repository'
+    if [ -f "$TMP/gh-stacks/$repo.busy" ]; then
+      rm -f "$TMP/gh-stacks/$repo.busy"
+      rest_error 409 'The stack is being modified by another request'
+    fi
+    [ -n "$(jqr --argjson s "$s" 'first($all[] | select(.number == $s)) // empty')" ] || rest_error 404 'Not Found'
+    # Only a pull request that has merged stays, and a stack with none is gone.
+    all=$(jqr --argjson s "$s" "$rest_pr"'
+      [$all[] | if .number != $s then .
+        else .pulls |= map(select(. as $n | pr($n) != null and pr($n).state == "MERGED")) end
+        | select((.pulls | length) > 0)]')
+    printf '%s\n' "$all" > "$stacks"
+    jqr --argjson s "$s" "$rest_pr"'
+      first($all[] | select(.number == $s)) // empty
+      | . as $st
       | {id: (1000 + $s), number: $s, node_id: "S_\($s)", base: {ref: $st.base}, open: true,
          pull_requests: [$st.pulls[] | pr(.) | rest | {number, html_url, state, merged_at, draft, head, base}]}'
     exit 0

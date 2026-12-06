@@ -1316,6 +1316,314 @@ stack_restacks_the_bottom_slice() {
   [ "$(on_origin "$API" "$B1")" = "$(head_of "$W1")" ] || fail "did not push the bottom slice"
 }
 
+# --- a pull request below closed without merging ----------------------------
+
+# The human closes the pull request $1 on GitHub without merging it, as an
+# agent they had cancel a slice does too: its branch stays. The stand-in's
+# own call is not left in gh-calls.log, as it is not ocnus's.
+closes() {
+  local log=$TMP/gh-calls.log n=0
+  [ ! -f "$log" ] || n=$(grep -c '' "$log")
+  "$TMP/bin/gh" pr close "$1" || fail "the stand-in could not close $1"
+  head -n "$n" "$log" > "$log.new" && mv "$log.new" "$log"
+}
+
+# Closing a slice's pull request without merging keeps its branch, on GitHub
+# and in its task, and at the watch's next pass the agent of each slice above
+# it is told to stop and ask the human whether to rebuild its slice or to
+# cancel it: the slice right above the closed one, which waits on its merge,
+# and the one above that, in its build step, which is told that the closed
+# slice is further below it. Each is told once: the pass after it sends
+# nothing. No branch is rebased or pushed, and no pull request moved, before
+# the human answers.
+stack_asks_each_slice_above_a_closed_pull_request() {
+  three_slices_demo
+  local kept heads want2 want3
+  kept=$(on_origin "$API" "$B1")
+  heads="$(head_of "$W1") $(head_of "$W2") $(head_of "$W3") $(on_origin "$API" "$B2")"
+  closes "$PR1"
+  merges_pass
+  [ "$(on_origin "$API" "$B1")" = "$kept" ] || fail "the closed slice's branch is not on GitHub as it was: $MERGES_OUT"
+  [ "$(branch_of "$W1" 2>&1)" = "$B1" ] || fail "the closed slice's task does not have its branch: $(ls "$T")"
+  want2="send t1 ocnus-merges: $PR1, the pull request of ABC-101, the slice below ABC-102, was closed without merging. Stop where you are and ask the human whether to rebuild ABC-102 on the default branch, without ABC-101's work, or to cancel it, as this session's first message says."
+  want3="send t2 ocnus-merges: $PR1, the pull request of ABC-101, a slice further below ABC-103, was closed without merging. Stop where you are and ask the human whether to rebuild ABC-103 without ABC-101's work, or to cancel it, as this session's first message says."
+  [ "$(sends)" = "$want2"$'\n'"$want3" ] || fail "did not tell each slice above to stop and ask, once: $(sends) $MERGES_OUT"
+  case $MERGES_OUT in
+    *"ABC-102 in 'demo': $PR1, the pull request of ABC-101 below it, was closed without merging, so its agent is told in t1"*"ABC-103 in 'demo': $PR1, the pull request of ABC-101 below it, was closed without merging, so its agent is told in t2"*) ;;
+    *) fail "the watch did not say whom it told: $MERGES_OUT" ;;
+  esac
+  grep -qxF "$PR1" "$HOME/.config/ocnus/merges/demo/ABC-102.closed" 2>/dev/null ||
+    fail "did not note under merges/ that ABC-102's agent was told: $(ls "$HOME/.config/ocnus/merges/demo" 2>&1)"
+  linear_next
+  merges_pass
+  [ "$(sends)" = "$want2"$'\n'"$want3" ] || fail "the pass after it told an agent again: $(sends)"
+  [ "$(head_of "$W1") $(head_of "$W2") $(head_of "$W3") $(on_origin "$API" "$B2")" = "$heads" ] ||
+    fail "moved a branch before the human answered: $MERGES_OUT"
+  [ -z "$(retargets)" ] || fail "moved a pull request before the human answered: $(retargets)"
+  [ "$(on_origin "$API" "$B1")" = "$kept" ] || fail "the closed slice's branch did not stay on GitHub: $MERGES_OUT"
+}
+
+# While the agent of the slice above is at work, the pass sends it nothing,
+# saying why, and tells it at a pass after its turn has ended, once.
+stack_asks_a_slice_above_once_its_agent_is_not_at_work() {
+  two_waiting_demo
+  agent_is working
+  closes "$PR1"
+  merges_pass
+  [ -z "$(sends)" ] || fail "sent an agent at work something: $(sends)"
+  case $MERGES_OUT in
+    *"ABC-102 in 'demo': $PR1, the pull request of ABC-101 below it, was closed without merging, but its agent is at work, so it is told at a later pass"*) ;;
+    *) fail "the watch did not say it leaves it for a later pass: $MERGES_OUT" ;;
+  esac
+  [ ! -e "$HOME/.config/ocnus/merges/demo/ABC-102.closed" ] || fail "noted an agent it did not tell"
+  linear_next
+  merges_pass
+  [ -z "$(sends)" ] || fail "the next pass sent the agent at work something: $(sends)"
+  agent_is idle
+  linear_next
+  merges_pass
+  [ "$(sends)" = "send t1 ocnus-merges: $PR1, the pull request of ABC-101, the slice below ABC-102, was closed without merging. Stop where you are and ask the human whether to rebuild ABC-102 on the default branch, without ABC-101's work, or to cancel it, as this session's first message says." ] ||
+    fail "did not tell the agent once its turn had ended: $(sends) $MERGES_OUT"
+  linear_next
+  merges_pass
+  [ "$(sends | grep -c '')" = 1 ] || fail "told the agent again: $(sends)"
+}
+
+# A slice the human cancels has its pull request closed too, and its agent's
+# last hand-off is failed, so it waits on no merge. The watch still sees its
+# pull request closed, and tells the slice above it again, now as the one
+# right above a closed pull request, once. A pull request that is open again
+# is forgotten, so that closing it again tells the agent again.
+stack_asks_again_above_a_slice_that_is_cancelled() {
+  three_slices_demo
+  local want
+  closes "$PR1"
+  merges_pass
+  [ "$(sends | grep -c '')" = 2 ] || fail "did not tell both slices above the closed one: $(sends)"
+  closes "$PR2"
+  hand ABC-102 'step: pr' 'status: answered' 'answer: cancel'
+  hand ABC-102 'step: pr' 'status: failed' "reason: Cancelled, as the human said: $PR1 was closed without merging."
+  linear_next
+  merges_pass
+  want="send t2 ocnus-merges: $PR2, the pull request of ABC-102, the slice below ABC-103, was closed without merging. Stop where you are and ask the human whether to rebuild ABC-103 on the default branch, without ABC-102's work, or to cancel it, as this session's first message says."
+  [ "$(sends | grep -c '')" = 3 ] && [ "$(sends | tail -n 1)" = "$want" ] ||
+    fail "did not tell the slice above the cancelled one again, as the one right above it: $(sends) $MERGES_OUT"
+  linear_next
+  merges_pass
+  [ "$(sends | grep -c '')" = 3 ] || fail "told the slice above the cancelled one more than once: $(sends)"
+  # Open again, then closed again.
+  gh_now "$(pr_of "$B1" "$PR1" CLOSED)" "$(pr_of "$B2" "$PR2" OPEN "$B1")"
+  linear_next
+  merges_pass
+  [ "$(sends | grep -c '')" = 3 ] || fail "told an agent of a pull request that is open again: $(sends)"
+  closes "$PR2"
+  linear_next
+  merges_pass
+  [ "$(sends | grep -c '')" = 4 ] && [ "$(sends | tail -n 1)" = "$want" ] ||
+    fail "did not tell the agent of a pull request closed again: $(sends) $MERGES_OUT"
+}
+
+# The human answers rebuild for the slice right above the closed one, and its
+# agent runs `task restack --onto-default`. Where its pull request is in a
+# stack on GitHub, it is taken off the stack first, which GitHub would not do
+# while another request changes the stack: nothing is changed then. Else the
+# slice's own commits go onto the default branch, without the closed slice's;
+# its own branch is pushed, with lease, and no other; its pull request is
+# moved into the default branch; and its stack record is gone, from both
+# tables, with the closed slice's place at the bottom of the stack that is no
+# more. The pass after it tells no one anything.
+stack_rebuilds_a_slice_on_the_default_branch() {
+  github_stack_demo
+  local out main kept before
+  closes "$PR1"
+  linear_next
+  merges_pass
+  [ "$(sends | grep -c 'the slice below ABC-102, was closed without merging')" = 1 ] || fail "did not tell the slice above: $(sends)"
+  kept=$(on_origin "$API" "$B1") main=$(on_origin "$API" main) before="$(head_of "$W2") $(on_origin "$API" "$B2")"
+  : > "$TMP/gh-stacks/api.busy"
+  out=$("$E" task restack demo ABC-102 --onto-default 2>&1) && fail "exited zero though GitHub would not take it off its stack: $out"
+  case $out in
+    *"$PR2 could not be taken off its stack on GitHub: The stack is being modified by another request"*) ;;
+    *) fail "did not say GitHub would not take it off its stack: $out" ;;
+  esac
+  [ "$(head_of "$W2") $(on_origin "$API" "$B2")" = "$before" ] || fail "changed the branch though GitHub kept it in its stack"
+  [ "$(gh_stacks api)" = '1 7 8' ] || fail "the stack on GitHub is not as it was: $(gh_stacks api)"
+  [ "$("$E" task stack demo ABC-102 --json | jq -c '[.below, .repos[0].base, .repos[0].stack]')" = "[\"ABC-101\",\"$B1\",1]" ] ||
+    fail "changed the stack record though nothing was rebuilt: $("$E" task stack demo ABC-102 --json)"
+  rm -f "$TMP/gh-calls.log"
+  out=$("$E" task restack demo ABC-102 --onto-default 2>&1) || fail "task restack --onto-default exited non-zero: $out"
+  case $out in
+    *"ABC-102 is rebuilt on its default branch, without ABC-101's work, and is stacked no more:"*"api: on main at $(printf '%s' "$main" | cut -c1-12), rebased and pushed, and its pull request moved into main"*) ;;
+    *) fail "did not say it rebuilt the slice on main: $out" ;;
+  esac
+  git -C "$W2" fetch -q origin
+  [ "$(own_commits "$W2" origin/main)" = 'change two.txt' ] ||
+    fail "the rebuilt slice holds other commits than its own on main: $(own_commits "$W2" origin/main)"
+  [ ! -e "$W2/one.txt" ] || fail "the rebuilt slice still holds the closed slice's work"
+  [ "$(on_origin "$API" "$B2")" = "$(head_of "$W2")" ] || fail "did not push the rebuilt branch: $out"
+  [ "$(on_origin "$API" "$B1")" = "$kept" ] || fail "the closed slice's branch is not on GitHub as it was"
+  [ "$(on_origin "$API" main)" = "$main" ] || fail "pushed the default branch"
+  [ "$(gh_calls | grep -v '^graphql ')" = "rest GET repos/acme/api/pulls/8
+rest POST repos/acme/api/stacks/1/unstack
+pr edit $PR2 --base main" ] || fail "did not take the pull request off its stack, then move it into main: $(gh_calls)"
+  [ -z "$(gh_stacks api)" ] || fail "GitHub still has the stack: $(gh_stacks api)"
+  [ "$("$E" task stack demo ABC-102 --json)" = '{"space":"demo","card":"ABC-102","below":null,"repos":[]}' ] ||
+    fail "task stack still says the rebuilt slice is stacked: $("$E" task stack demo ABC-102 --json)"
+  case $("$E" task stack demo ABC-102) in "ABC-102 is not stacked"*) ;; *) fail "task stack does not say the rebuilt slice is not stacked: $("$E" task stack demo ABC-102)" ;; esac
+  [ "$(store_q "select count(*) from stacks where card = 'ABC-102'")" = 0 ] || fail "kept the slice's rows in stacks: $(store_q 'select * from stacks')"
+  [ "$(store_q 'select count(*) from github_stacks')" = 0 ] || fail "kept a link GitHub no longer has: $(store_q 'select card, url, stack from github_stacks')"
+  [ "$("$E" task stack demo ABC-101 --json)" = '{"space":"demo","card":"ABC-101","below":null,"repos":[]}' ] ||
+    fail "the closed slice is still said to be at the bottom of a stack on GitHub: $("$E" task stack demo ABC-101 --json)"
+  [ ! -e "$HOME/.config/ocnus/merges/demo/ABC-102.closed" ] || fail "kept the note of the pull request it was told of"
+  rm -f "$TMP/gh-calls.log"
+  linear_next
+  merges_pass
+  [ "$(sends | grep -c '')" = 1 ] || fail "the pass after the rebuild told an agent something: $(sends)"
+  [ -z "$(gh_calls | grep -v '^graphql ')" ] || fail "the pass after the rebuild changed something on GitHub: $(gh_calls)"
+  [ "$(on_origin "$API" "$B2")" = "$(head_of "$W2")" ] || fail "the pass after the rebuild moved the branch: $MERGES_OUT"
+}
+
+# Rebuilding a slice in a stack on GitHub of three takes every pull request
+# that has not merged off it, as GitHub's unstack does, so ocnus forgets the
+# link of each. The slice above the rebuilt one stays stacked on it: at the
+# watch's next pass it follows the rebuilt branch, as any change below, so it
+# loses the closed slice's work too, and its pull request goes into a new
+# stack on GitHub with the rebuilt slice's, which is at the bottom of it now.
+stack_keeps_the_slice_above_a_rebuilt_slice_on_it() {
+  three_in_a_github_stack
+  local out
+  closes "$PR1"
+  linear_next
+  merges_pass
+  [ "$(sends | grep -c '')" = 2 ] || fail "did not tell both slices above the closed one: $(sends)"
+  out=$("$E" task restack demo ABC-102 --onto-default 2>&1) || fail "task restack --onto-default exited non-zero: $out"
+  [ -z "$(gh_stacks api)" ] || fail "GitHub still has the stack: $(gh_stacks api)"
+  [ "$(store_q 'select count(*) from github_stacks')" = 0 ] ||
+    fail "kept a link of a stack GitHub no longer has: $(store_q 'select card, url, stack from github_stacks')"
+  [ "$("$E" task stack demo ABC-103 --json | jq -c '[.below, .repos[0].base]')" = "[\"ABC-102\",\"$B2\"]" ] ||
+    fail "the slice above is not stacked on the rebuilt slice any more: $("$E" task stack demo ABC-103 --json)"
+  [ -e "$W3/one.txt" ] || fail "the slice above lost the closed slice's work before the watch's pass"
+  rm -f "$TMP/gh-calls.log"
+  linear_next
+  merges_pass
+  git -C "$W3" merge-base --is-ancestor "$(head_of "$W2")" HEAD || fail "the slice above is not on the rebuilt branch: $MERGES_OUT"
+  [ "$(own_commits "$W3" "$(head_of "$W2")")" = 'change three.txt' ] ||
+    fail "the slice above holds other commits than its own on the rebuilt slice: $(own_commits "$W3" "$(head_of "$W2")")"
+  [ ! -e "$W3/one.txt" ] || fail "the slice above still holds the closed slice's work: $MERGES_OUT"
+  [ "$(on_origin "$API" "$B3")" = "$(head_of "$W3")" ] || fail "did not push the slice above's branch: $MERGES_OUT"
+  [ "$(gh_stacks api)" = '1 8 9' ] || fail "did not stack again what is still stacked: '$(gh_stacks api)' $MERGES_OUT"
+  [ -z "$(retargets)" ] || fail "moved the pull request of the slice above, which stays on the rebuilt slice: $(retargets)"
+  case $("$E" task stack demo ABC-102) in
+    "ABC-102's pull request is at the bottom of a stack on GitHub"*) ;;
+    *) fail "task stack does not say the rebuilt slice is at the bottom of the new stack: $("$E" task stack demo ABC-102)" ;;
+  esac
+  [ "$(sends | grep -c '')" = 2 ] || fail "told an agent again: $(sends)"
+}
+
+# The rebuild's push is of the slice's own branch, with lease, against the
+# commit this machine last saw on GitHub: when the branch has moved there
+# since, GitHub refuses it, the commit pushed from elsewhere stays, the
+# branch is put back where it was, here, and its pull request is not moved.
+# Once the worktree holds what GitHub has, the same command rebuilds it, with
+# that commit on top.
+stack_rebuilds_only_with_lease() {
+  two_waiting_demo
+  local out head pushed kept
+  closes "$PR1"
+  commit_on_origin "$API" "$B2" elsewhere.txt 'pushed from elsewhere'
+  head=$(head_of "$W2") pushed=$(on_origin "$API" "$B2") kept="$(on_origin "$API" "$B1") $(on_origin "$API" main)"
+  out=$("$E" task restack demo ABC-102 --onto-default 2>&1) && fail "exited zero when GitHub refused the push: $out"
+  case $out in
+    *"GitHub refused the push of api's $B2, since it has moved there since this machine last saw it at $(printf '%s' "$head" | cut -c1-12)"*) ;;
+    *) fail "did not say GitHub refused the push: $out" ;;
+  esac
+  [ "$(on_origin "$API" "$B2")" = "$pushed" ] || fail "pushed over the commit pushed from elsewhere"
+  [ "$(head_of "$W2")" = "$head" ] || fail "did not put the branch back where it was"
+  [ -z "$(git -C "$W2" status --porcelain)" ] || fail "left the worktree changed"
+  [ "$(on_origin "$API" "$B1") $(on_origin "$API" main)" = "$kept" ] || fail "pushed another branch than the slice's own"
+  [ -z "$(retargets)" ] || fail "moved the pull request though its branch was not pushed: $(retargets)"
+  git -C "$W2" merge -q --ff-only "origin/$B2" || fail "could not take the commit pushed from elsewhere"
+  out=$("$E" task restack demo ABC-102 --onto-default 2>&1) || fail "exited non-zero once the worktree held what GitHub has: $out"
+  [ "$(own_commits "$W2" origin/main)" = 'change elsewhere.txt
+change two.txt' ] || fail "the rebuilt slice does not hold its own commits alone: $(own_commits "$W2" origin/main)"
+  [ "$(on_origin "$API" "$B2")" = "$(head_of "$W2")" ] || fail "did not push the rebuilt branch: $out"
+  [ "$(on_origin "$API" "$B1") $(on_origin "$API" main)" = "$kept" ] || fail "the rebuild pushed another branch than the slice's own"
+  [ "$(retargets)" = "pr edit $PR2 --base main" ] || fail "did not move the pull request into main: $(retargets)"
+}
+
+# A rebuild whose rebase conflicts, as when the slice changed a file the
+# closed slice made, stops there, under way, for the agent to settle, with
+# nothing pushed and no pull request moved. The watch's passes leave it to
+# the agent, and tell it nothing more. Once it is settled, `task restack`,
+# with or without --onto-default, pushes the branch with lease, moves its
+# pull request into the default branch and drops the stack record.
+stack_leaves_a_rebuild_that_conflicts_to_settle() {
+  two_waiting_demo
+  local out pushed told
+  commit_in "$W2" one.txt 'what the slice above made of it'
+  git -C "$W2" push -q origin "$B2"
+  closes "$PR1"
+  merges_pass
+  told=$(sends | grep -c '')
+  pushed=$(on_origin "$API" "$B2")
+  out=$("$E" task restack demo ABC-102 --onto-default 2>&1) && fail "task restack --onto-default exited zero at a conflict: $out"
+  case $out in
+    *"rebasing api's $B2 onto main stopped at a conflict in one.txt, and is left under way in $W2 for you to settle"*"then run ocnus task restack demo ABC-102 again"*) ;;
+    *) fail "did not say the rebase is left to settle: $out" ;;
+  esac
+  rebasing "$W2" || fail "did not leave the rebase under way"
+  [ "$(on_origin "$API" "$B2")" = "$pushed" ] || fail "pushed the branch at a conflict"
+  [ -z "$(retargets)" ] || fail "moved the pull request at a conflict: $(retargets)"
+  out=$("$E" task restack demo ABC-102 --onto-default 2>&1) && fail "exited zero with the rebase still under way: $out"
+  case $out in *"the rebase of api's branch onto "*" is still under way in $W2"*) ;; *) fail "did not say the rebase is still under way: $out" ;; esac
+  linear_next
+  merges_pass
+  rebasing "$W2" || fail "a pass touched the rebase left to settle: $MERGES_OUT"
+  [ "$(sends | grep -c '')" = "$told" ] || fail "a pass told the agent something while it settles the rebuild: $(sends)"
+  printf 'kept by the slice above\n' > "$W2/one.txt"
+  git -C "$W2" add one.txt
+  GIT_EDITOR=true git -C "$W2" rebase --continue >/dev/null 2>&1 || fail "could not settle the rebase"
+  out=$("$E" task restack demo ABC-102 2>&1) || fail "task restack exited non-zero once the rebuild was settled: $out"
+  case $out in
+    *"ABC-102 is rebuilt on its default branch, without ABC-101's work, and is stacked no more:"*"api: on main at "*", rebased and pushed, and its pull request moved into main"*) ;;
+    *) fail "task restack did not finish the rebuild once it was settled: $out" ;;
+  esac
+  [ "$(on_origin "$API" "$B2")" = "$(head_of "$W2")" ] || fail "did not push the settled branch"
+  [ "$(own_commits "$W2" origin/main)" = 'change one.txt
+change two.txt' ] || fail "the rebuilt slice does not hold its own commits alone: $(own_commits "$W2" origin/main)"
+  [ "$(cat "$W2/one.txt")" = 'kept by the slice above' ] || fail "the rebuilt slice does not hold what the agent settled"
+  [ "$(retargets)" = "pr edit $PR2 --base main" ] || fail "did not move the pull request into main: $(retargets)"
+  [ "$(store_q "select count(*) from stacks where card = 'ABC-102'")" = 0 ] || fail "kept the stack record: $(store_q 'select * from stacks')"
+}
+
+# Only a slice stacked on a slice below is rebuilt: the bottom slice of a
+# stack on GitHub sits on its default branch already, a slice whose slice
+# below has merged goes onto the default branch with that slice's work, as
+# any does, and a card that is not stacked has nothing below it. Each is
+# refused, with nothing changed, as is an option it does not know.
+stack_rebuilds_only_a_slice_on_a_slice_below() {
+  github_stack_demo
+  local out before
+  before="$(head_of "$W1") $(head_of "$W2") $(gh_stacks api)"
+  out=$("$E" task restack demo ABC-101 --onto-default 2>&1) && fail "rebuilt the bottom slice of a stack on GitHub: $out"
+  case $out in *"ABC-101 is not stacked on a slice below"*) ;; *) fail "did not say the bottom slice has no slice below: $out" ;; esac
+  out=$("$E" task restack demo ABC-102 --onto-main 2>&1) && fail "took an option it does not know: $out"
+  case $out in *"unknown option for task restack: --onto-main"*) ;; *) fail "did not name the option it does not know: $out" ;; esac
+  out=$("$E" task restack demo ABC-102 --onto-default more 2>&1) && fail "took an argument too many: $out"
+  out=$("$E" task restack demo ABC-110 --onto-default 2>&1) && fail "rebuilt a card that is not stacked: $out"
+  case $out in *"ABC-110 is not stacked in 'demo'"*) ;; *) fail "did not say the card is not stacked: $out" ;; esac
+  store_q "insert into handoffs (at, space, card, step, status, next, summary)
+    values (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'demo', 'ABC-101', 'pr', 'done', 'merged', 'Merged.');" >/dev/null
+  out=$("$E" task restack demo ABC-102 --onto-default 2>&1) && fail "rebuilt a slice whose slice below has merged: $out"
+  case $out in
+    *"ABC-101 has merged, so ABC-102 is not rebuilt without its work"*"ocnus task restack demo ABC-102"*) ;;
+    *) fail "did not say the slice below has merged: $out" ;;
+  esac
+  [ "$(head_of "$W1") $(head_of "$W2") $(gh_stacks api)" = "$before" ] || fail "changed something for a rebuild it refused"
+  [ "$("$E" task stack demo ABC-102 --json | jq -c '[.below, .repos[0].base, .repos[0].stack]')" = "[\"ABC-101\",\"$B1\",1]" ] ||
+    fail "changed the stack record for a rebuild it refused: $("$E" task stack demo ABC-102 --json)"
+}
+
 # In ocnus's own code, --force is only ever given to git with lease, to push
 # a stacked slice's own branch, once, in stack.sh, beside two worktree
 # remove --force: task.sh's, which it had before it, for a half-made task,
@@ -1352,4 +1660,9 @@ CASES="stack_off_holds_the_slice_above stack_starts_the_slice_above_on_the_slice
   stack_records_each_slice_a_merge_in_ocnus_brings_in
   stack_brings_a_stack_on_github_up_to_date_with_main stack_rebases_the_bottom_slice_only_with_lease
   stack_leaves_the_bottom_slice_to_a_working_agent stack_restacks_the_bottom_slice
+  stack_asks_each_slice_above_a_closed_pull_request stack_asks_a_slice_above_once_its_agent_is_not_at_work
+  stack_asks_again_above_a_slice_that_is_cancelled
+  stack_rebuilds_a_slice_on_the_default_branch stack_keeps_the_slice_above_a_rebuilt_slice_on_it
+  stack_rebuilds_only_with_lease stack_leaves_a_rebuild_that_conflicts_to_settle
+  stack_rebuilds_only_a_slice_on_a_slice_below
   stack_forces_only_with_lease"

@@ -1885,7 +1885,11 @@ linear_comment() {
 # and its place in the team's order, never by its name, which each team
 # chooses. A card only moves forward, so a person who has moved it further on
 # by hand is never undone, and a card that is done, canceled or a duplicate
-# is never moved at all.
+# is never moved at all. `linear move <card> canceled` is the one move that
+# does not go forward: it takes a card that is still open to its team's first
+# canceled status, as the build phase's agent does once the human has it
+# cancel a slice built on a pull request closed without merging
+# (prompts/task-build.md).
 
 # The kinds of status a card moves through, in order. A card in a completed
 # status, or one of any other kind, is closed.
@@ -1931,12 +1935,14 @@ APPROVED_QUERY='query($team: String!, $number: Float!) {
 # for approved, each of its sub-issues, or for started and completed, its
 # parent, if it has one, marked parent: true; or "none" when Linear has no
 # such card. $card is the card's ID, $to is where to move to, approved,
-# started, review or completed, and $order is MOVE_ORDER. The target is the
-# status of that kind that comes first in the card's team's order (approved is
-# the first unstarted one); for review it is the started status that comes
-# last, which in a team with one started status is that one. A card moves only
-# when the target is further along: a later kind, or a later place within the
-# same kind. For completed, a parent that would move stays instead while any
+# started, review, completed or canceled, and $order is MOVE_ORDER. The target
+# is the status of that kind that comes first in the card's team's order
+# (approved is the first unstarted one); for review it is the started status
+# that comes last, which in a team with one started status is that one. A card
+# moves only when the target is further along: a later kind, or a later place
+# within the same kind; but to canceled, which is no place in that order, a
+# card moves from any status it is open in, and only the card itself. For
+# completed, a parent that would move stays instead while any
 # of its sub-issues other than the card is open, with a plan of "open" naming
 # them and how many it has in all; and one with more sub-issues than were
 # read is "unread", since one of the rest may be open. An answer with a card
@@ -1956,7 +1962,7 @@ MOVE_PLAN='
       | if $target == null then {state: "notarget"}
         elif $now.id == $target.id then {state: "there", now: $now.name}
         elif $order[$now.type] == null or $now.type == "completed" then {state: "closed", now: $now.name}
-        elif $order[$target.type] > $order[$now.type]
+        elif $to == "canceled" or $order[$target.type] > $order[$now.type]
           or ($target.type == $now.type and ($target | place) > ($now | place))
           then {state: "move", id: .id, to: $target.id, name: $target.name, was: $now.name}
         else {state: "past", now: $now.name, name: $target.name}
@@ -1990,7 +1996,7 @@ MOVE_PLAN='
 # Ask Linear what to do with a card and, for approved, its sub-issues, or for
 # started and completed, its parent, and print the list MOVE_PLAN makes, as
 # one line of JSON; or stop and say why.
-#   move_plans <card ID, in upper case> <approved|started|review|completed>
+#   move_plans <card ID, in upper case> <approved|started|review|completed|canceled>
 move_plans() {
   local card=$1 to=$2 query=$MOVE_QUERY key vars data plans
   case $to in
@@ -2016,7 +2022,7 @@ move_plans() {
 # card has to be in the status asked for. It says where the card is now, or
 # stops and says why it was not moved. A parent whose other slices are open
 # stays where it is, which is not a failure.
-#   move_by_plan <card ID> <its plan, as JSON> <approved|started|review|completed>
+#   move_by_plan <card ID> <its plan, as JSON> <approved|started|review|completed|canceled>
 move_by_plan() {
   local card=$1 plan=$2 kind key data saved
   case $3 in
@@ -2061,8 +2067,10 @@ NOT_MOVED_RE='^([A-Z][A-Z0-9]*-[0-9]+) was not moved in Linear(: (.*))?$'
 # leaves its parent untried, and only once every other sub-issue of the
 # parent is closed too. It says one line for each card: where it is now, or
 # "<card> was not moved in Linear: <why>". It returns 1 when a card was not
-# moved; when Linear cannot be asked, that is the card itself.
-#   linear_move <card ID, in upper case> <approved|started|review|completed>
+# moved; when Linear cannot be asked, that is the card itself. For canceled
+# the card alone is moved, to its team's first canceled status, from any
+# status it is open in.
+#   linear_move <card ID, in upper case> <approved|started|review|completed|canceled>
 linear_move() {
   local card=$1 to=$2 plans each out id role plan failed=0 card_failed=0
   if ! plans=$(move_plans "$card" "$to" 2>&1); then
@@ -2123,9 +2131,9 @@ linear_move_note() {
 }
 
 # The places `linear move` takes a card to, in the order a card goes through
-# them. done is the first completed status, which linear_move calls
-# completed.
-MOVE_WORDS='approved started review done'
+# them, then canceled, where one stops instead. done is the first completed
+# status, which linear_move calls completed.
+MOVE_WORDS='approved started review done canceled'
 
 # Move a card forward in Linear, by the rules of linear_move: approved is its
 # team's first not-started status (Todo in Lab, Ready for Dev in PHY), and
@@ -2137,8 +2145,10 @@ MOVE_WORDS='approved started review done'
 # `task handoff`, so a move that cannot be made stops it, saying which card
 # was not moved, and why. A card that is there already, further on or closed
 # stays where it is, and so does a parent with slices still open, and that is
-# not a failure.
-#   ocnus linear move <card> <approved|started|review|done>
+# not a failure. canceled is its team's first canceled status (Canceled in
+# Lab): the card alone moves there, from any status it is open in, and one
+# that is done, canceled or a duplicate already stays where it is.
+#   ocnus linear move <card> <approved|started|review|done|canceled>
 linear_move_cmd() {
   local card=${1:-} word=${2:-} to out line
   [ "$#" -eq 2 ] ||
@@ -2174,6 +2184,6 @@ cmd_linear() {
     move) shift; linear_move_cmd "$@" ;;
     read) shift; linear_read "$@" ;;
     archive) shift; linear_archive_cmd "$@" ;;
-    *) die "usage: ocnus linear key, or: ocnus linear read <card> [--json], or: ocnus linear type <card> <feat|fix|chore|research>, or: ocnus linear section <card> <Specification|Plan|Breakdown|Review|Question|Findings|Notes> [--replace], or: ocnus linear slices <card>, or: ocnus linear block <card> <blocker>..., or: ocnus linear new <space> [--team <team>] [--related <card>] [--json] <title>, or: ocnus linear move <card> <approved|started|review|done>, or: ocnus linear archive [on|off|--json] (see: ocnus help)" ;;
+    *) die "usage: ocnus linear key, or: ocnus linear read <card> [--json], or: ocnus linear type <card> <feat|fix|chore|research>, or: ocnus linear section <card> <Specification|Plan|Breakdown|Review|Question|Findings|Notes> [--replace], or: ocnus linear slices <card>, or: ocnus linear block <card> <blocker>..., or: ocnus linear new <space> [--team <team>] [--related <card>] [--json] <title>, or: ocnus linear move <card> <approved|started|review|done|canceled>, or: ocnus linear archive [on|off|--json] (see: ocnus help)" ;;
   esac
 }

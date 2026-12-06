@@ -2817,6 +2817,50 @@ linear_move_refuses_what_is_not_a_move() {
   [ "$(curl_count)" = 0 ] || fail "asked Linear about a move that is not one: $(curl_calls)"
 }
 
+# canceled is where a card stops, not a place it goes through: its team's
+# first canceled status by place, Canceled in Lab and never Duplicate, from
+# whatever status it is in while it is open. It moves the card alone: the
+# card it was sliced from is not asked for, and stays where it is. A card
+# that is there already stays, and so does one that is done or a duplicate,
+# as a closed card is never moved. A team with no canceled status has nowhere
+# to move it, and the command fails, saying so.
+linear_move_cancels_a_card() {
+  saved_key; stub_linear
+  linear_answers "$(move_answer ABC-122 'In Review')" "$(moved_answer Canceled)" \
+    "$(move_answer ABC-123 'In Progress')" "$(moved_answer Canceled)" \
+    "$(move_answer ABC-124 Todo)" "$(moved_answer Canceled)" \
+    "$(move_answer ABC-125 Canceled)" "$(move_answer ABC-126 Done)" "$(move_answer ABC-127 Duplicate)" \
+    "$(move_answer ABC-128 Doing "$ONE_STARTED")"
+  out=$("$E" linear move abc-122 canceled 2>&1) || fail "linear move canceled exited non-zero: $out"
+  [ "$out" = 'ABC-122 moved to Canceled in Linear (it was In Review)' ] || fail "did not say the card moved to Canceled: $out"
+  [ "$(curl_count)" = 2 ] || fail "asked Linear $(curl_count) times, not 2: $(curl_calls)"
+  case $(changes_sent) in
+    *'"id":"id-ABC-122"'*'"stateId":"s-canceled"'*) ;;
+    *) fail "did not move the card to Canceled, the first canceled status by place: $(changes_sent)" ;;
+  esac
+  case $(curl_calls | head -n 1) in
+    *parent*) fail "asked Linear for the card it was sliced from, which a cancel leaves where it is: $(curl_calls | head -n 1)" ;;
+  esac
+  out=$("$E" linear move ABC-123 canceled 2>&1) || fail "linear move canceled exited non-zero from In Progress: $out"
+  [ "$out" = 'ABC-123 moved to Canceled in Linear (it was In Progress)' ] || fail "did not cancel a card in In Progress: $out"
+  out=$("$E" linear move ABC-124 canceled 2>&1) || fail "linear move canceled exited non-zero from Todo: $out"
+  [ "$out" = 'ABC-124 moved to Canceled in Linear (it was Todo)' ] || fail "did not cancel a card in Todo: $out"
+  [ "$(changes_sent | grep -c 's-canceled')" = 3 ] || fail "did not move each open card to Canceled: $(changes_sent)"
+  out=$("$E" linear move ABC-125 canceled 2>&1) || fail "exited non-zero for a card canceled already: $out"
+  [ "$out" = 'ABC-125 is in Canceled already' ] || fail "did not say the card is canceled already: $out"
+  out=$("$E" linear move ABC-126 canceled 2>&1) || fail "exited non-zero for a card that is done: $out"
+  case $out in *"ABC-126 stays in Done, which is closed"*) ;; *) fail "did not leave a card that is done: $out" ;; esac
+  out=$("$E" linear move ABC-127 canceled 2>&1) || fail "exited non-zero for a duplicate: $out"
+  case $out in *"ABC-127 stays in Duplicate, which is closed"*) ;; *) fail "did not leave a duplicate: $out" ;; esac
+  [ "$(changes_sent | grep -c '')" = 3 ] || fail "asked Linear to change a card that is closed: $(changes_sent)"
+  out=$("$E" linear move ABC-128 canceled 2>&1) && fail "exited zero in a team with no canceled status: $out"
+  case $out in
+    *'ABC-128 was not moved in Linear: team ABC has no canceled status in Linear.'*) ;;
+    *) fail "did not say the team has no canceled status: $out" ;;
+  esac
+  [ "$(changes_sent | grep -c '')" = 3 ] || fail "asked Linear to change a card with nowhere to go: $(changes_sent)"
+}
+
 MOVE_CASES="linear_move_moves_a_card_to_review linear_move_moves_a_card_to_review_in_a_team_of_other_names
   linear_move_takes_the_last_started_status_by_place
   linear_move_leaves_a_card_in_a_teams_only_started_status linear_move_takes_started_and_done
@@ -2824,6 +2868,7 @@ MOVE_CASES="linear_move_moves_a_card_to_review linear_move_moves_a_card_to_revie
   linear_move_fails_when_a_slice_cannot_be_moved
   linear_move_never_moves_a_closed_card linear_move_fails_when_linear_is_out_of_reach
   linear_move_fails_when_linear_refuses_the_change linear_move_refuses_what_is_not_a_move
+  linear_move_cancels_a_card
   linear_move_moves_a_slices_parent_to_started linear_move_moves_a_parent_to_done_once_its_slices_are_closed
   linear_move_leaves_a_parent_with_open_slices linear_move_moves_no_parent_back
   linear_move_leaves_the_parent_of_a_slice_it_could_not_move

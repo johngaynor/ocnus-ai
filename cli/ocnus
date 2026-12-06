@@ -85,14 +85,21 @@ Usage:
                                        and for each repo the base its branch sits on and the commit,
                                        and whether its pull request is in a stack on GitHub
                                        (--json for programs)
-  ocnus task restack <space> <card>    bring a stacked slice's branches up to date: rebase each onto
+  ocnus task restack <space> <card> [--onto-default]
+                                       bring a stacked slice's branches up to date: rebase each onto
                                        the newest commit of its base, push a branch GitHub has with
                                        --force-with-lease, and move its pull request into the
                                        default branch once the slice below has merged, or take its
                                        branch as GitHub rebased it there, in a stack on GitHub; the
                                        bottom slice of a stack on GitHub is rebased onto its
                                        default branch. A rebase that conflicts stops there, for
-                                       you to settle; run it again once it is, to push and record it
+                                       you to settle; run it again once it is, to push and record it.
+                                       With --onto-default, rebuild the slice on its default branch
+                                       instead, without the work of the slice below it, whose pull
+                                       request was closed without merging: take its pull request
+                                       off its stack on GitHub, rebase its own commits onto the
+                                       default branch, push a branch GitHub has, with lease, move
+                                       its pull request there, and drop its stack record
   ocnus brainstorm <space> [--new | --close <chat>] [--json]
                                        find the space's Brainstorm chats, Claude chats outside the
                                        card flow that the vibe layout shows as tabs, or start one
@@ -121,10 +128,12 @@ Usage:
                                        several teams, --team names the card's, and --related
                                        records it as related to the card named, which Linear
                                        has to have before anything is made (--json for programs)
-  ocnus linear move <card> <approved|started|review|done>
+  ocnus linear move <card> <approved|started|review|done|canceled>
                                        move a card forward in Linear: to its team's first
                                        not-started status (Todo) with its sub-issues, its first
-                                       started status, its last started one (In Review), or Done
+                                       started status, its last started one (In Review), or Done;
+                                       or cancel one that is still open, to its first canceled
+                                       status (Canceled)
   ocnus linear archive [on|off|--json] say whether a merged card is archived in Linear, or turn
                                        that on or off (--json for programs)
   ocnus tests [share|queue|--json]     say whether the runs of ocnus's own tests on this
@@ -346,7 +355,11 @@ card only moves forward, one that is done or canceled is never moved, and
 the key needs Write permission. A move that cannot be made never stops the
 step: the approval, `task start` and the merge say so in a note naming each
 card not moved, and sdlc-pr in its hand-off. `linear move` alone exits
-non-zero then, saying why.
+non-zero then, saying why. `linear move <card> canceled` is the one move
+that does not go forward: it takes a card that is still open, and that card
+alone, to its team's first canceled status (Canceled), as the build agent
+does when you have it cancel a slice built on a pull request closed without
+merging (see `stack` below).
 Each skill also runs alone in an agent: `/sdlc-refresh ABC-122`,
 `/sdlc-build ABC-122`, `/sdlc-review ABC-122`, `/sdlc-pr ABC-122`.
 Once `task start` has opened the build tab, it puts the card's write-up
@@ -750,8 +763,20 @@ and brings each slice above onto it, as GitHub merges a stack only while
 each branch sits on the newest commit of the one below. Where GitHub
 refuses a stack, the pull request goes into the slice below's branch as it
 is. A pull request merged into the slice below's branch counts as merged
-only once its head is in the default branch. With it off, a slice waits for
-the slice below to merge.
+only once its head is in the default branch. A pull request closed without
+merging keeps its branch, and the watch tells the agent of each slice above
+it, once and while it is not at work, to stop and ask you whether to rebuild
+its slice or to cancel it. When you say rebuild, the agent of the slice
+right above the closed one runs `task restack --onto-default`, which takes
+its pull request off its stack on GitHub, rebases its own commits onto the
+default branch, without the closed slice's, pushes its branch with lease,
+moves its pull request into the default branch and drops its stack record,
+so that it is stacked no more; then the agent goes back to the refresh
+step. A slice further up stays on the slice below it, and follows it once
+it is rebuilt. When you say cancel, the agent closes the slice's pull
+request, keeping its branch, and moves the card to Canceled with `linear
+move <card> canceled`; its task stays. With it off, a slice waits for the
+slice below to merge.
 
 `usage` says how much of your Claude subscription's five-hour and weekly
 usage limits is used, and when each resets. On either account, claude
