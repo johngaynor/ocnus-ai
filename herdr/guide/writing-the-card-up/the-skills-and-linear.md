@@ -12,7 +12,7 @@
   | `ocnus linear section <card> <Specification\|Plan\|Breakdown\|Review\|Question\|Findings\|Notes> [--replace]` | Adds the section, its body on stdin, below the description. |
   | `ocnus linear slices <card>` | Makes the card's slices, given on stdin, as its sub-issues, in order: for each slice a line `<n>. <name>`, and its description indented below it. |
   | `ocnus linear block <card> <blocker>...` | Records in Linear that each blocker given blocks the card: a relation of the kind blocks, from the blocker to the card, as `linear slices` makes between slices. |
-  | `ocnus linear move <card> <approved\|started\|review\|done>` | Moves the card forward to its team's first not-started status (Todo in Lab, Ready for Dev in PHY), its first started status (In Progress), its last started one (In Review), or its first completed one (Done), picked by its kind and its place in the team's order, not by its name. |
+  | `ocnus linear move <card> <approved\|started\|review\|done\|canceled>` | Moves the card forward to its team's first not-started status (Todo in Lab, Ready for Dev in PHY), its first started status (In Progress), its last started one (In Review), or its first completed one (Done), or cancels a card that is still open, to its first canceled status (Canceled), each picked by its kind and its place in the team's order, not by its name. |
 
   - `ocnus linear read <card> [--json]`: A comment an app made is the app's.
     Control characters become spaces, as in `task ls`, but the description and the comments keep their line breaks.
@@ -44,7 +44,7 @@
     A run that stopped partway says what it recorded and why it stopped, and is finished by running it again with the same cards.
     It records nothing when a card ID is not one, or when a blocker is the card itself.
     `sdlc-breakdown` runs it once the card is approved, for the cards a card or its slices depend on, and for a card in Todo that needs this one first.
-  - `ocnus linear move <card> <approved|started|review|done>`: `approved` moves each of the card's sub-issues after it the same way, by its own team's statuses, and is the move your approval makes.
+  - `ocnus linear move <card> <approved|started|review|done|canceled>`: `approved` moves each of the card's sub-issues after it the same way, by its own team's statuses, and is the move your approval makes.
     For a slice, `started` and `done` move the card it was sliced from after it the same way: `started` as `task start` does, and `done` as the merge does, only once the slice is closed and every other sub-issue of that card is closed too, done, canceled or a duplicate.
     For a card it was sliced from of a team with a map, a sub-issue whose merge ocnus has recorded counts as closed, wherever the map has put it, but `done` records no merge itself, as recording a merge does.
     While any is open the parent stays where it is, and the command names the open ones, as `ABC-100 stays in In Progress: 2 of its 3 slices are still open (ABC-123, ABC-124)`, and exits zero.
@@ -53,6 +53,7 @@
     When a card's team maps the move, which is approved for `approved`, started for `started`, prs-open for `review` and merged for `done`, the card goes to the status the map names instead, or stays where it is at `leave`, and a name the team no longer has moves nothing and exits non-zero, saying which name it could not find (see [Setting up a machine: team moves](../../../guide/setting-up/team-moves.md)).
     Each card goes by its own team's map, a sub-issue that `approved` moves and the parent that `started` and `done` move too.
     A card already there, further on, done or canceled stays where it is, and the command says so and exits zero.
+    `canceled` is the one move that does not go forward: it takes a card that is still open, whatever status it is in, and that card alone, to its team's first canceled status, as the build agent does when you have it cancel a slice built on a pull request closed without merging (see [Tasks: stacking slices](../../../guide/tasks/stacking-slices.md)).
     A move that cannot be made, such as with Linear out of reach or a key without Write permission, exits non-zero, saying which card was not moved and why; the other cards still move.
 
   The five that write read back what Linear saved before they say they are done: one type, the one asked for; the section there once, and the text above it as it was; each slice made a sub-issue of the card, with the slice's name and the card's type, and each blocker added; each blocker `linear block` records, from the blocker to the card; the card in the status it was moved to.

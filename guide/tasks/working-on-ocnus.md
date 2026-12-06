@@ -18,7 +18,7 @@ Its `./cli/ocnus` runs only the commands that read:
 - `billing` alone or with `--json`
 - `chain` alone or with `--json`
 - `help`
-- `host`
+- `host` alone or with `--json`
 - `host report`
 - `linear archive` alone or with `--json`
 - `linear moves <team>`

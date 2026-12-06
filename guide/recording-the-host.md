@@ -2,6 +2,7 @@
 
 ocnus can record how hard the host, the machine it runs on, works while its agents are open, so that whether the machine holds the work back can be read afterwards.
 It is off until you turn it on, and works on macOS only.
+In Herdr, the settings button's Host recording row turns it on and off too, and its hint says that turning it off deletes every reading.
 
 ```sh
 ocnus host on                 # turn recording on
@@ -9,6 +10,7 @@ ocnus host report [<period>]  # the host's numbers and the work summed up, and w
 ocnus host report --card <space> <card> --json  # what the host recorded while each of a card's steps ran, as JSON for programs
 ocnus host off                # turn it off, and delete every reading
 ocnus host                    # whether recording is on, and what it has
+ocnus host --json             # whether recording is on, as {"host":"on"} or {"host":"off"} for programs
 ocnus tests run <command>     # run a test command, and record the test run
 ```
 
