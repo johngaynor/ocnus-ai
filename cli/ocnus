@@ -152,14 +152,14 @@ Usage:
   ocnus linear move <card> <approved|started|review|done>
                                        move a card forward in Linear: to its team's first
                                        not-started status (Todo) with its sub-issues, its first
-                                       started status, its last started one (In Review), or Done
+                                       started status, its last started one (In Review), or
+                                       Done, or where the team's map puts it
   ocnus linear archive [on|off|--json] say whether a merged card is archived in Linear, or turn
                                        that on or off (--json for programs)
   ocnus linear moves <team> [<move> <status|leave|--clear>]
                                        say where a team's cards go in Linear at each of ocnus's
-                                       moves, or set written-up, approved, started, built,
-                                       reviewed or prs-open to one of the team's statuses, by
-                                       its name, or to leave, or clear it
+                                       moves, or set one to one of the team's statuses, by its
+                                       name, or to leave, or clear it
   ocnus tests [share|queue|--json]     say whether the runs of ocnus's own tests on this
                                        machine share its processors or go one at a time, or set it
                                        (--json for programs)
@@ -404,27 +404,33 @@ the key needs Write permission. A move that cannot be made never stops the
 step: the approval, `task start` and the merge say so in a note naming each
 card not moved, and sdlc-pr in its hand-off. `linear move` alone exits
 non-zero then, saying why.
-A team can choose where its cards go at the first three of those points,
-its moves called approved, started and prs-open, and at three where ocnus's
+A team can choose where its cards go at each of those points, its moves
+called approved, started, prs-open and merged, and at three where ocnus's
 own rule moves no card: written-up, once the write-up phase asks you to
 approve the card, built, once the build step hands off done, and reviewed,
 once the review step hands off done. `linear moves <team>` shows where the
 team's cards go at each move, `linear moves <team> <move> <status|leave>`
-maps one of those six to a status of the team's, by its name, which Linear
+maps one of those seven to a status of the team's, by its name, which Linear
 has to have, or to leave, which keeps its cards where they are, and --clear
 in place of the status puts it back to ocnus's own rule. Each card goes by
 its own team's map: a sub-issue the approval moves, and the card a slice was
-sliced from at the slice's start, go by theirs. A mapped move still only
-moves a card forward and never moves a closed one. A name the team no longer
-has moves nothing, and says which name it could not find: the hand-off that
-asks for your approval, the approval's, and the built and reviewed hand-offs
-keep it in their flags, which `task log` shows, and `task start` in its own.
+sliced from at the slice's start and its merge, go by theirs. A research
+card's close merged nothing, so it goes to Done whatever the map says. A
+mapped move still only moves a card forward and never moves a closed one. A
+name the team no longer has moves nothing, and says which name it could not
+find: the hand-off that asks for your approval, the approval's, and the
+built and reviewed hand-offs keep it in their flags, which `task log` shows,
+`task start` in its own, and ocnus's watch in the merge's.
 For a card of a team with a map, a team that maps any move, ocnus tells that
 the card is approved, and that it has started, from the hand-offs it
 recorded on this machine, not from the card's status, which the map may have
 set: the chain (see `chain` below) starts such a card only once its approval
 is recorded, wherever the map has put it, and `task ls --json` says with
-"waits" whether a card is approved and not started.
+"waits" whether a card is approved and not started. Such a card that blocks
+another is done once ocnus has recorded its merge, wherever the map has put
+it, such as Ready to Deploy, and a sliced card once the merge of its last
+open slice is recorded, which records its own: `task start`, the chain and
+`task ls --json` hold no card for it after that.
 Each skill also runs alone in an agent: `/sdlc-refresh ABC-122`,
 `/sdlc-build ABC-122`, `/sdlc-review ABC-122`, `/sdlc-pr ABC-122`.
 Once `task start` has opened the build tab, it puts the card's write-up
@@ -807,9 +813,10 @@ and a Plan, and every card that blocks it, or the card it was sliced from,
 is done; a canceled blocker still holds it. In a team with a map (see
 `linear moves` above), the first of those goes by what ocnus recorded, in
 place of the card's status: your approval of the card, or of the card it was
-sliced from, is recorded, and the card's start is not. A ready card that was
-sliced starts through its first sub-issue that is not started, done or
-canceled.
+sliced from, is recorded, and the card's start is not; and a blocker of such
+a team is done once its merge is recorded too, wherever the map has put it.
+A ready card that was sliced starts through its first sub-issue that is not
+started, done or canceled.
 Each starts from its repos' default branches as they are after the merge.
 The merge's flags, which `task log` shows, name each card started and each
 card not started, with why. At a merge, the watch also comments in Linear

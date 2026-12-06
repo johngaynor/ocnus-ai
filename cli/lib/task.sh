@@ -546,7 +546,11 @@ task_slug() {
 # Linear was not asked, and in CARD_STATUS the name of the card's status in
 # Linear, or nothing. CARD_OPEN is the cards that block it or its parent and
 # are not done yet, as a JSON list of {id, status, of} (CARD_SHAPE), or
-# nothing when every one is done or Linear was not asked. With stacking on,
+# nothing when every one is done or Linear was not asked. Done is in a
+# completed status, or for a card of a team with a map, its merge recorded
+# in any space too, wherever its map has put it (moves_records, in
+# moves.sh); when a map or the store cannot be read, a blocker goes by its
+# status alone, so that it still holds the card. With stacking on,
 # the slice below, once its review step has handed on to pr, is not among
 # them, but in STACK_BELOW (stack_below, in stack.sh), which is empty
 # otherwise. It runs in the main shell, not in $( ), so that it can leave
@@ -562,7 +566,7 @@ task_slug() {
 # the blockers were not checked.
 BRANCH='' BRANCH_NOTES=() CARD_PARENT='' CARD_STATUS='' CARD_OPEN=''
 card_branch() {
-  local name=$1 card=$2 given_type=${3:-} given_title=${4:-} found out rc=0 type title branch parent
+  local name=$1 card=$2 given_type=${3:-} given_title=${4:-} found out rc=0 type title branch parent records
   BRANCH='' BRANCH_NOTES=() CARD_PARENT='' CARD_STATUS='' CARD_OPEN='' STACK_BELOW=''
   if [ -z "$given_type" ]; then
     [ -n "${LINEAR_API_KEY:-}" ] ||
@@ -596,8 +600,12 @@ card_branch() {
     # Linear's text, made plain, as task ls makes it, for task start to say.
     CARD_STATUS=$(printf '%s' "$found" | jq -r "$PLAIN_DEF"' .status // empty | plain')
     # A blocker not done yet holds the card. One that is done holds nothing.
+    records=$(moves_records 2>/dev/null) || records='{"teams":[],"spaces":{}}'
     CARD_OPEN=$(printf '%s' "$found" |
-      jq -c "$PLAIN_DEF"' [.blockers[]? | select(.type != "completed")
+      jq -c --argjson records "$records" "$PLAIN_DEF"'
+        def landed: (((.id | strings) // "") | ascii_upcase) as $id | ($id | sub("-[0-9]+$"; "")) as $team
+          | any($records.teams[]; . == $team) and any($records.spaces[]?.merged[]?; . == $id);
+        [.blockers[]? | select(.type != "completed" and (landed | not))
         | {id: (.id | plain), status: (.status | plain), of: (.of | plain)}] | select(length > 0)')
     # With stacking on, the slice below holds it no more once its review
     # step has handed on to pr.
