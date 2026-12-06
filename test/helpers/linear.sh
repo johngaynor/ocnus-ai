@@ -50,6 +50,42 @@ EOF
   chmod +x "$TMP/bin/curl"
 }
 
+# A stand-in for `curl` that answers by the Linear teams a question asks
+# about, for reads made at once, such as `task ls --all`'s, which
+# stub_linear's answers by the number of the call cannot serve. It logs each
+# call as stub_linear does, reads the teams from the request it is given,
+# the variables' teams of --data-binary's body, and answers with
+# $TMP/linear/team-<the teams, a comma between>.json (linear_team_answers),
+# or for teams it has no answer for, with none of them in Linear's teams,
+# then a line holding the HTTP status, 200. While $TMP/linear/wait holds a
+# number of seconds, it waits that long before it answers, with the real
+# sleep (linear_waits).
+stub_linear_by_team() {
+  mkdir -p "$TMP/linear"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/curl"
+printf '%s\n' "$*" >> "$T/curl-calls.log"
+cat >> "$T/curl-stdin.log"
+body=''
+while [ "$#" -gt 0 ]; do
+  [ "$1" != --data-binary ] || body=${2:-}
+  shift
+done
+teams=$(printf '%s' "$body" | jq -r '.variables.teams // [] | join(",")' 2>/dev/null)
+[ ! -f "$T/linear/wait" ] || /bin/sleep "$(cat "$T/linear/wait")"
+cat "$T/linear/team-$teams.json" 2>/dev/null ||
+  printf '%s' '{"data":{"teams":{"nodes":[]},"workflowStates":{"nodes":[]},"issues":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}'
+printf '\n200'
+EOF
+  chmod +x "$TMP/bin/curl"
+}
+
+# What the stand-in that answers by team answers a question about the teams
+# $1, a comma between, such as ABC or ABC,XYZ: $2.
+linear_team_answers() { printf '%s\n' "$2" > "$TMP/linear/team-$1.json"; }
+
+# Linear slow to answer: $1 seconds before each of the stand-in's answers.
+linear_waits() { echo "$1" > "$TMP/linear/wait"; }
+
 # What Linear answers next: one argument for each call, in order.
 linear_answers() {
   local n=0 answer

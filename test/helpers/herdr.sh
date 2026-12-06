@@ -127,6 +127,14 @@ EOF
   chmod +x "$TMP/bin/hc"
 }
 
+# herdr-core slow to answer: the stand-in for hc that is in place, whichever
+# it is, waits $1 seconds, with the real sleep, before each answer.
+hc_waits() {
+  mv "$TMP/bin/hc" "$TMP/bin/hc-quick"
+  printf '#!/usr/bin/env bash\n/bin/sleep %s\nexec %q "$@"\n' "$1" "$TMP/bin/hc-quick" > "$TMP/bin/hc"
+  chmod +x "$TMP/bin/hc"
+}
+
 # The arguments of the last `hc run` after its --: the command it runs. The
 # session ID an agent's claude is given, as --session-id=<ID>, is new at each
 # start, so it is set aside: the ID alone goes in $TMP/hc-session, which is

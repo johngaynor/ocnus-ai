@@ -2,7 +2,7 @@
 # repo layout, a throwaway HOME, and a stub herdr-app, so nothing real is
 # touched. Sourced by test/run.sh, as every file in test/helpers/ is, for
 # every case: each holds the helpers of one concern, and this one what every
-# case starts from and how it is run.
+# case starts from, how it is run, and how a case times a command.
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 failures=0
@@ -142,3 +142,11 @@ run_case() {
 }
 
 is_link_to() { [ -L "$1" ] && [ "$(readlink "$1")" = "$2" ]; }
+
+# The seconds since 1970, to the millisecond or so, as jq gives them, and
+# the seconds since such a time: for a case that times a command.
+now() { jq -n now; }
+seconds_since() { jq -n --argjson start "$1" 'now - $start'; }
+
+# Whether the seconds $1 are less than twice the seconds $2.
+under_twice() { jq -en --argjson a "$1" --argjson b "$2" '$a < 2 * $b' >/dev/null; }

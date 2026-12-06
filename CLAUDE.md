@@ -32,7 +32,7 @@ The tests of the areas below use the real tools listed after each area, which ha
 - `test-runs`: `jq`
 - `usage`: `jq` and `sqlite3`
 
-The `memory` tests, the `ocnus-banner` case that runs the Ocnus banner's `pick.js`, and the `test-runs` cases that run the Test runs section's `fit.js`, use the real `node`, which they find on the `PATH` the run starts with, wherever it is, and they fail, saying so, when there is none.
+The `memory` tests, the `ocnus-banner` case that runs the Ocnus banner's `pick.js`, the `space` case that runs the Ocnus spaces panel's `show.js`, and the `test-runs` cases that run the Test runs section's `fit.js`, use the real `node`, which they find on the `PATH` the run starts with, wherever it is, and they fail, saying so, when there is none.
 The `banner` and `progress` cases run ocnus in a terminal, which `in_terminal` in `test/helpers/terminal.sh` makes with `script`.
 No test reaches Linear: a stand-in `curl` answers from canned files.
 Cases run side by side, each in a process of its own, so a case must not depend on another case or on anything outside its own throwaway folder.
@@ -111,7 +111,7 @@ Which copy to run for what:
   - `space team <name>` with no teams
   - `stack` alone or with `--json`
   - `status`
-  - `task asks <space>` alone or with `--json`
+  - `task asks <space>` or `task asks --all`, alone or with `--json`
   - `task events`
   - `task log`
   - `task ls`

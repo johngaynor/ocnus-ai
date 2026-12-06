@@ -760,6 +760,190 @@ case_the_panels_run_space() {
   done
 }
 
+# --- the Ocnus spaces panel shows a space -----------------------------------
+
+# A click in the Ocnus spaces panel shows a space with Herdr's commands. Which
+# ones, and in which order, is worked out in show.js, which imports nothing,
+# so node runs it here on the repo's own layouts. What main.js runs is read
+# from its source, since only Herdr can run it.
+OCNUS_SPACES=$ROOT/herdr/mods/ocnus-spaces
+
+# node, which runs show.js: the binary of the one on the PATH the run starts
+# with, as test/memory.sh finds it, since setup narrows the PATH to /usr/bin
+# and /bin. Empty when there is no node.
+NODE=$(node -p 'process.execPath' 2>/dev/null) || NODE=
+
+# show_js <checks>: what node prints for the checks, which are JavaScript run
+# after show.js as one module, so they call what it exports by name. layouts
+# holds each layout in herdr/layouts, as it is in its file, by its name:
+# layouts.vibe is vibe.json. Fails, saying why, when there is no node or no
+# show.js.
+show_js() {
+  local f name all= sep=
+  [ -n "$NODE" ] ||
+    { echo "there is no node on the PATH the tests started with, and it takes one to run show.js"; return 1; }
+  [ -f "$OCNUS_SPACES/show.js" ] || { echo "there is no herdr/mods/ocnus-spaces/show.js"; return 1; }
+  for f in "$ROOT"/herdr/layouts/*.json; do
+    name=${f##*/}
+    all="$all$sep\"${name%.json}\":$(cat "$f")"
+    sep=,
+  done
+  {
+    cat "$OCNUS_SPACES/show.js"
+    printf '\n%s\n%s\n' 'const layouts = JSON.parse(process.env.SHOW_LAYOUTS);' "$1"
+  } | SHOW_LAYOUTS="{$all}" "$NODE" --input-type=module 2>&1
+}
+
+# On vibe, Herdr's agent block, brainstorm-chat, shows a Brainstorm chat of
+# the space that is showing, and while it shows, Herdr keeps the space of the
+# terminal that has the keyboard, the chat's, as the one that shows: a
+# space.select alone holds for one frame. So for a space that is not showing,
+# show.js gives layout.hide for that block and then space.select with the
+# space's id, in that order, whether Herdr gives the shown block's hidden as
+# false or not at all. With the block hidden, as vibe.json has it until the
+# brainstorm mod shows it, and for the space that is showing, it gives
+# space.select alone, which is what the click ran before. It gives that on
+# default and showcase too, which have no such block, and with no layout:
+# Herdr refuses, with a toast, to hide a block the layout does not have.
+#
+# For a space the click had to open, it gives the same commands once Herdr
+# has the space and does not show it, found by its folder among the spaces on
+# this computer: none when Herdr shows it, has none with that folder, or has
+# one only on another machine. It changes neither the layout nor the spaces
+# it is given.
+case_spaces_panel_hides_the_chat_block_before_it_selects() {
+  local out want
+  out=$(show_js '
+    const block = (node) =>
+      node?.id === "brainstorm-chat" ? node : (node?.children ?? []).map(block).find(Boolean) ?? null;
+    const copy = (value) => JSON.parse(JSON.stringify(value));
+    const say = (what, list) => console.log(what, JSON.stringify(list));
+    // vibe once the brainstorm mod has shown the block, as layout() gives it.
+    const shown = copy(layouts.vibe);
+    block(shown).hidden = false;
+    const bare = copy(layouts.vibe);
+    delete block(bare).hidden;
+    const ocnus = { id: "s1", folder: "/spaces/ocnus", machine: null, active: true };
+    const physiq = { id: "s2", folder: "/spaces/physiq", machine: null, active: false };
+    const spaces = [
+      { id: "vps/s9", folder: "/spaces/physiq", machine: "vps", active: false },
+      ocnus,
+      physiq,
+      { id: "vps/s3", folder: "/spaces/away", machine: "vps", active: false },
+    ];
+    const before = JSON.stringify([shown, bare, layouts, spaces]);
+    console.log(CHAT, block(layouts.vibe)?.content?.agent, block(layouts.vibe)?.hidden,
+      block(layouts.default), block(layouts.showcase));
+    say("vibe, the block shown:", commands(shown, physiq));
+    say("vibe, the block shown, with no hidden:", commands(bare, physiq));
+    say("vibe, the block hidden:", commands(layouts.vibe, physiq));
+    say("vibe, the space that is showing:", commands(shown, ocnus));
+    say("default:", commands(layouts.default, physiq));
+    say("showcase:", commands(layouts.showcase, physiq));
+    say("no layout:", commands(null, physiq));
+    say("opened, not showing:", opened(shown, spaces, "/spaces/physiq"));
+    say("opened, the block hidden:", opened(layouts.vibe, spaces, "/spaces/physiq"));
+    say("opened, default:", opened(layouts.default, spaces, "/spaces/physiq"));
+    say("opened, showing:", opened(shown, spaces, "/spaces/ocnus"));
+    say("opened, not open:", opened(shown, spaces, "/spaces/nowhere"));
+    say("opened, on another machine:", opened(shown, spaces, "/spaces/away"));
+    say("opened, no spaces:", opened(shown, [], "/spaces/physiq"));
+    console.log("unchanged:", JSON.stringify([shown, bare, layouts, spaces]) === before);') ||
+    { fail "$out"; return; }
+  want='brainstorm-chat focused true null null
+vibe, the block shown: [["layout.hide",{"id":"brainstorm-chat"}],["space.select",{"id":"s2"}]]
+vibe, the block shown, with no hidden: [["layout.hide",{"id":"brainstorm-chat"}],["space.select",{"id":"s2"}]]
+vibe, the block hidden: [["space.select",{"id":"s2"}]]
+vibe, the space that is showing: [["space.select",{"id":"s1"}]]
+default: [["space.select",{"id":"s2"}]]
+showcase: [["space.select",{"id":"s2"}]]
+no layout: [["space.select",{"id":"s2"}]]
+opened, not showing: [["layout.hide",{"id":"brainstorm-chat"}],["space.select",{"id":"s2"}]]
+opened, the block hidden: [["space.select",{"id":"s2"}]]
+opened, default: [["space.select",{"id":"s2"}]]
+opened, showing: []
+opened, not open: []
+opened, on another machine: []
+opened, no spaces: []
+unchanged: true'
+  [ "$out" = "$want" ] || fail "show.js does not give the commands it should (< is wanted, > is what it gave):
+$(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
+}
+
+# main.js selects no space itself: it runs the commands show.js gives. A
+# click on a space Herdr has open runs commands(layout(), open). A click on
+# one it has not runs `space open`, and once that has answered with no error,
+# opened(layout(), spaces(), s.folder), after DRAWN_MS: Herdr puts the first
+# space back when it draws its next frame, which can come after the command
+# has answered, and the panel has to see which space Herdr shows then. Each
+# list is run by show(), with run, in the order given and with nothing
+# awaited between two commands, so that Herdr draws no frame between them and
+# the brainstorm mod cannot show the block again before the space is
+# selected. Nothing else in the file runs a Herdr command but the dialog's
+# word to the list, and the file names no command that selects a space, a
+# tab, a pane or an agent.
+#
+# show.js imports nothing and reads nothing of the process it runs in, which
+# is what lets node run it as Herdr does. It, the brainstorm mod and vibe.json
+# name the block by the same id, so the block the panel hides is the one that
+# mod shows again. The card list, Needs you and the Step counts section each
+# take the space that is showing from Herdr's spaces(), the one active, so
+# they follow once the selection holds.
+case_spaces_panel_shows_a_space_with_show_js() {
+  local f=$OCNUS_SPACES/main.js code shower pick runs from mod
+  [ -f "$f" ] || { fail "there is no herdr/mods/ocnus-spaces/main.js"; return; }
+  [ -f "$OCNUS_SPACES/show.js" ] || { fail "there is no herdr/mods/ocnus-spaces/show.js"; return; }
+  # Its code, without the lines that are comments.
+  code=$(grep -v '^ *//' "$f")
+  grep -qxF 'import { commands, opened } from "./show.js";' <<<"$code" ||
+    fail "main.js does not import commands and opened from show.js"
+  from=$(sed -n -E 's/^(import .*|\}) from "(.*)";$/\2/p' <<<"$code" | LC_ALL=C sort | tr '\n' ' ')
+  [ "$from" = './show.js gpui-base gpui-kit herdr ' ] ||
+    fail "main.js imports from something other than Herdr's modules and show.js: $from"
+  ! grep -qE '^import |require\(|process\.' <<<"$(grep -v '^ *//' "$OCNUS_SPACES/show.js")" ||
+    fail "show.js imports something, or reads the process it runs in, so node cannot run it as Herdr does"
+  # show() runs a list in order, and awaits nothing.
+  shower=$(awk '/^  show\(list\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' <<<"$code")
+  [ "$(tr -d ' \n' <<<"$shower")" = 'show(list){for(const[name,args]oflist)run(name,args);}' ] ||
+    fail "show() in main.js does not run each command of a list in order, and nothing else: $shower"
+  # A click: the commands for a space that is open, and for one that is not,
+  # those for the space once `space open` has answered with no error.
+  pick=$(awk '/^  pick\(s, open, cx\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' <<<"$code")
+  [ -n "$pick" ] || { fail "main.js has no pick(s, open, cx)"; return; }
+  grep -qxF '      this.show(commands(layout(), open));' <<<"$pick" ||
+    fail "pick() does not run the commands show.js gives for a space that is open: $pick"
+  awk '
+    /await this\.ocnus\(\["space", "open", s\.name\]\)/ { answered = NR }
+    /^      if \(failed !== null\) notify\(/ { if (answered) said = NR }
+    /^      else cx\.timer\.after\(DRAWN_MS, \(\) => this\.show\(opened\(layout\(\), spaces\(\), s\.folder\)\)\);$/ {
+      if (said && NR == said + 1) shown = 1
+    }
+    END { exit !shown }' <<<"$pick" ||
+    fail "pick() does not run the commands show.js gives for the space it opened, DRAWN_MS after \`space open\` has answered with no error: $pick"
+  grep -qxE 'const DRAWN_MS = [1-9][0-9]{2};' <<<"$code" ||
+    fail "main.js does not wait a tenth of a second or more, and less than a second, for Herdr to draw: $(grep -F 'DRAWN_MS =' <<<"$code")"
+  # Herdr's commands are run by show() alone, but for the dialog's word to
+  # the list, and none that selects is named here: those are show.js's.
+  runs=$(grep -n 'run(' <<<"$code" | grep -vF 'run(name, args)' | grep -vF 'run("ocnus-spaces.refresh")' || true)
+  [ -z "$runs" ] || fail "main.js runs a Herdr command outside show(): $runs"
+  runs=$(grep -nE '"(space\.(select|next|prev)|tab\.(select|next|prev)|pane\.(focus|go)|agent\.(focus|select|next|prev)|layout\.(hide|show|toggle))"' <<<"$code" || true)
+  [ -z "$runs" ] || fail "main.js names a command that selects a space or hides a block, which is show.js's to give: $runs"
+  # The block is one block: show.js's, the brainstorm mod's and vibe.json's.
+  code=$(grep -v '^ *//' "$OCNUS_SPACES/show.js")
+  grep -qxF 'export const CHAT = "brainstorm-chat";' <<<"$code" || fail "show.js does not name the brainstorm-chat block"
+  grep -qF '["layout.hide", { id: CHAT }]' <<<"$code" || fail "show.js does not hide the block it names"
+  grep -qxF 'const CHAT = "brainstorm-chat";' "$ROOT/herdr/mods/brainstorm/main.js" ||
+    fail "the brainstorm mod does not name the brainstorm-chat block, which show.js hides"
+  jq -e '[.. | objects | select(.id? == "brainstorm-chat")] | length == 1 and .[0].content == {agent: "focused"}' \
+    "$ROOT/herdr/layouts/vibe.json" >/dev/null 2>&1 ||
+    fail "vibe.json does not have one block brainstorm-chat, Herdr's agent block: $(jq -c '[.. | objects | select(.id? == "brainstorm-chat")]' "$ROOT/herdr/layouts/vibe.json" 2>&1)"
+  # What follows the space that is showing takes it from Herdr.
+  for mod in card-list needs-you step-counts; do
+    grep -qE 'spaces\(\)\.find\(\(s\) => s\.active( && !s\.machine)?\)' "$ROOT/herdr/mods/$mod/main.js" ||
+      fail "the $mod mod does not take the space that is showing from Herdr's spaces(), the one active"
+  done
+}
+
 # --- the words --------------------------------------------------------------
 
 # A group of repos is a space wherever ocnus speaks of one: in its help,

@@ -703,3 +703,16 @@ case_claude_md_gives_the_docs_rule() {
     case $line in *"$want"*) ;; *) fail "CLAUDE.md does not say beside the showcase's rule that a new mod gets its docs file and its row, '$want': $line" ;; esac
   done
 }
+
+# The guide says how to list every space at once, in its file
+# guide/tasks/every-space-at-once.md: it names each of the three `--all`
+# forms, of task ls, task log and task asks, and `ocnus help` lists them.
+case_every_space_at_once_is_in_the_docs() {
+  local doc=guide/tasks/every-space-at-once.md text help form
+  text=$(cat "$ROOT/$doc" 2>/dev/null) || { fail "there is no $doc"; return; }
+  help=$("$E" help) || fail "help exited non-zero"
+  for form in 'task ls' 'task log' 'task asks'; do
+    case $text in *"ocnus $form --all"*) ;; *) fail "$doc does not name ocnus $form --all" ;; esac
+    case $help in *"ocnus $form --all [--json]"*) ;; *) fail "ocnus help does not list ocnus $form --all [--json]" ;; esac
+  done
+}
