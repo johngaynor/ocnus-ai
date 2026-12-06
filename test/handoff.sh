@@ -2192,6 +2192,97 @@ case_log_list_with_nothing_recorded() {
   [ "$(j -S .)" = "$(printf '%s' "$none" | jq -S .)" ] || fail "no store gives $none, an empty one gives $out"
 }
 
+# --- every space's cards at once --------------------------------------------
+
+# A space's part of the JSON in $out, $1, with the space each card names
+# left out, and with how long each card has stood where it is, which counts
+# on while a case runs.
+#   all_part <space>
+all_part() {
+  printf '%s' "$out" | jq -c --arg s "$1" '.spaces[] | select(.space == $s)
+    | .cards |= map(del(.space, .for, .seconds, .waiting))'
+}
+
+# `task log --all` lists each space's cards that have hand-offs as `task log
+# <space>` lists them, each card's line starting with its space, in the order
+# `space ls` lists the spaces, and leaves out a space with none. With --json,
+# each space's part is what `task log <space> --json` prints, with the space
+# put first in each card, and a space with none is there too. With no
+# hand-offs in any space it says so in one line, and with no space, as
+# `space ls` does.
+case_log_all_lists_every_space() {
+  out=$("$E" task log --all) || fail "task log --all exited non-zero with no space"
+  [ "$out" = 'No spaces yet. Make one with: ocnus space new <name>' ] || fail "with no space, it said: $out"
+  out=$("$E" task log --all --json) || fail "task log --all --json exited non-zero with no space"
+  [ "$out" = '{"spaces":[]}' ] || fail "with no space, the JSON is: $out"
+  demo
+  "$E" space new quiet >/dev/null
+  out=$("$E" task log --all) || fail "task log --all exited non-zero with nothing recorded"
+  [ "$out" = 'No hand-offs recorded in any space.' ] || fail "with nothing recorded, it said: $out"
+  # demo's ABC-1, ABC-2 and ABC-3, and other's ABC-9.
+  three_cards
+  local text want space one
+  text=$("$E" task log --all) || fail "task log --all exited non-zero"
+  want="$("$E" task log demo | sed -E 's/^ABC-/demo  ABC-/')
+
+$("$E" task log other | sed -E 's/^ABC-/other  ABC-/')"
+  [ "$(printf '%s\n' "$text" | untimed)" = "$(printf '%s\n' "$want" | untimed)" ] ||
+    fail "did not list each space with hand-offs as task log lists it: $text"
+  out=$text
+  log_has '^demo  ABC-3 +waiting on the human +for 2m [0-5][0-9]s, tokens not recorded$'
+  log_has '^other  ABC-9 +define done, then plan +for '
+  case $text in *quiet*) fail "listed quiet, which has no hand-offs: $text" ;; esac
+
+  out=$("$E" task log --all --json) || fail "task log --all --json exited non-zero"
+  [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 1 ] || fail "not one line: $out"
+  j_is '[.spaces[].space] | join(" ")' 'demo other quiet'
+  for space in demo other quiet; do
+    one=$("$E" task log "$space" --json | jq -c '.cards |= map(del(.for, .seconds, .waiting))') ||
+      fail "task log $space --json exited non-zero"
+    [ "$(all_part "$space")" = "$one" ] || fail "$space's part is not what task log $space --json prints: $(all_part "$space")"
+  done
+  j_is '[.spaces[] | .space as $s | .cards[] | [.space == $s, keys_unsorted[0]]] | unique | tojson' '[[true,"space"]]'
+  j_is '[.spaces[] | .space as $s | .cards[] | "\($s) \(.card)"] | join(", ")' 'demo ABC-3, demo ABC-2, demo ABC-1, other ABC-9'
+
+  # --all takes the space's place, with no card, and --json alone after it.
+  out=$("$E" task log --all ABC-1 2>&1) && fail "task log --all took a card"
+  case $out in *'usage: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json]'*) ;; *) fail "no usage for --all with a card: $out" ;; esac
+  "$E" task log --all demo >/dev/null 2>&1 && fail "task log --all took a space"
+  "$E" task log --all --yaml >/dev/null 2>&1 && fail "task log --all took --yaml"
+  "$E" task log demo ABC-1 --all >/dev/null 2>&1 && fail "task log took --all with a space and a card"
+}
+
+# The spaces are read at once, with what herdr-core says of each card's
+# agent, so that every space's cards take about as long as one space's, as
+# the Dashboard's panels need to keep their times: with three spaces, and
+# herdr-core taking a second over each answer, `task log --all` ends, with
+# --json or without, in less than twice the time `task log` takes for one.
+case_log_all_reads_the_spaces_at_once() {
+  local name start one all form
+  for name in alpha beta gamma; do
+    "$E" space new "$name" >/dev/null
+    printf '%s\n' "$DONE_BLOCK" | "$E" task handoff "$name" ABC-1 >/dev/null || fail "could not record a hand-off in $name"
+  done
+  stub_core
+  hc_waits 1
+  start=$(now)
+  "$E" task log alpha >/dev/null || fail "task log alpha exited non-zero"
+  one=$(seconds_since "$start")
+  grep -qx 'ls --json --label ocnus.space=alpha' "$TMP/hc-calls.log" 2>/dev/null ||
+    fail "task log did not ask herdr-core about alpha's terminals: $(hc_calls)"
+  for form in --all '--all --json'; do
+    start=$(now)
+    # shellcheck disable=SC2086
+    out=$("$E" task log $form) || fail "task log $form exited non-zero"
+    all=$(seconds_since "$start")
+    case $form in
+      --all) [ "$(printf '%s\n' "$out" | grep -c '^Cards in ')" = 3 ] || fail "did not list the three spaces: $out" ;;
+      *) [ "$(printf '%s' "$out" | jq '[.spaces[] | select(.cards | length == 1)] | length')" = 3 ] || fail "did not list the three spaces: $out" ;;
+    esac
+    under_twice "$all" "$one" || fail "task log $form took ${all}s, and task log for one space ${one}s"
+  done
+}
+
 # --- the agent on a card's step, as Herdr sees it ---------------------------
 
 # What the label for an agent blocked with the kind $1 reads.

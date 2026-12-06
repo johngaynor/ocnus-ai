@@ -510,7 +510,7 @@ log_view() {
     "$(sql_took open_seconds)"
 }
 
-LOG_USAGE='usage: ocnus task log <space> [<card>] [--json]'
+LOG_USAGE='usage: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json]'
 
 # Run one select on the log's view with what the agents used beside it, as
 # the table told (cost_view, in cost.sh), and print its answer. The cost file
@@ -708,9 +708,11 @@ cards_sql() {
 # its row has Close and a close waits for it, close and closing (cards_sql);
 # and then counts: the eight steps in order, each with how many cards stand
 # on it, a mark for each card and its text (counts_sql).
-#   log_cards <space> <json: 1 or 0> <view>
+# With all 1, as `task log --all` lists the space: each card's line starts
+# with the space's name, and with no card it prints nothing.
+#   log_cards <space> <json: 1 or 0> <view> [<all: 1 or 0>]
 log_cards() {
-  local name=$1 json=$2 list
+  local name=$1 json=$2 all=${4:-0} list
   list="$3, $(latest_sql), $AGENTS_SQL"
   if [ "$json" = 1 ]; then
     if [ ! -e "$STORE" ]; then
@@ -750,13 +752,53 @@ log_cards() {
       order by at desc, latest.id desc;" -separator "$sep") ||
       die "could not read the hand-offs in $STORE. It may not be ocnus's store."
   fi
+  local lead=''
+  [ "$all" = 0 ] || lead="$name  "
   while IFS=$sep read -r card state for total; do
     [ -n "$card" ] || continue
     [ "$count" -gt 0 ] || say "Cards in '$name' with hand-offs, newest first"
     count=$((count + 1))
-    printf '%-10s %-28s for %s, %s\n' "$card" "$state" "$for" "$total"
+    printf '%s%-10s %-28s for %s, %s\n' "$lead" "$card" "$state" "$for" "$total"
   done <<< "$found"
-  [ "$count" -gt 0 ] || say "No hand-offs recorded in '$name'."
+  [ "$count" -gt 0 ] || [ "$all" = 1 ] || say "No hand-offs recorded in '$name'."
+}
+
+# The space's cards that have hand-offs, as `task log <space>` lists them,
+# with --json or without, with what Herdr says each card's agent is doing
+# beside them (agents_table). With all 1, as `task log --all` lists the
+# space (log_cards).
+#   log_space <space> <json: 1 or 0> <all: 1 or 0>
+log_space() {
+  local name=$1 view=''
+  [ ! -e "$STORE" ] || view=$(log_view "$name" '')
+  agents_table "$view" "$name" "$(cd -P "$SPACES/$name" && pwd)"
+  log_cards "$name" "$2" "$view" "$3"
+}
+
+# `task log --all`: every space's cards that have hand-offs at once, each
+# space in a subshell of its own (each_space), in the order `space ls` lists
+# the spaces. The plain list leaves out a space with none, and says so in one
+# line when no space has any. With --json, one line, {"spaces":[…]}: each
+# space's part is what `task log <space> --json` prints, with "space" put
+# first in each card, or {"space","error"} for a space that could not be
+# read. It exits 0 once it has been through every space.
+#   log_all <json: 1 or 0>
+log_all() {
+  local json=$1
+  have_sqlite || die "$SQLITE is not installed, so no hand-offs have been recorded on this machine."
+  [ "$json" = 0 ] || command -v jq >/dev/null 2>&1 ||
+    die "jq is not installed, so the spaces' lists cannot be put together. Install it."
+  if [ -z "$(space_names)" ]; then
+    if [ "$json" = 1 ]; then printf '{"spaces":[]}\n'; else say "$NO_SPACES"; fi
+    return 0
+  fi
+  each_space log_space "$json" 1
+  if [ "$json" = 1 ]; then
+    each_json '.cards |= map({space: $space} + .)'
+    return 0
+  fi
+  each_plain 'Could not read the hand-offs in'
+  [ "$EACH_LISTED" -gt 0 ] || each_none 'No hand-offs recorded'
 }
 
 # List a card's hand-offs, oldest first, with how long each step took and
@@ -770,17 +812,26 @@ log_cards() {
 # current's added, null when none is recorded, with partial true when a row
 # or current is not recorded; and sessions lists its agents' Claude Code
 # sessions.
+#
+# With --all in the space's place, it lists every space's cards at once
+# (log_all), and takes no card.
 task_log() {
-  local json=0 a
+  local json=0 all=0 a
   local args=()
   for a in "$@"; do
     case $a in
       --json) json=1 ;;
+      --all) all=1 ;;
       -*) die "$LOG_USAGE" ;;
       *) args+=("$a") ;;
     esac
   done
   set -- ${args[@]+"${args[@]}"}
+  if [ "$all" = 1 ]; then
+    [ "$#" = 0 ] || die "$LOG_USAGE"
+    log_all "$json"
+    return
+  fi
   local name=${1:-} card=${2:-}
   [ -n "$name" ] || die "$LOG_USAGE"
   space_named "$name" || die "there is no ocnus space called '$name'. See: ocnus space ls"
@@ -788,14 +839,14 @@ task_log() {
   [ -z "$card" ] || card=$(handoff_card "$name" "$card" log) || exit 1
   have_sqlite || die "$SQLITE is not installed, so no hand-offs have been recorded on this machine."
 
+  if [ -z "$card" ]; then
+    log_space "$name" "$json" 0
+    return
+  fi
   local view='' found=''
   [ ! -e "$STORE" ] || view=$(log_view "$name" "$card")
   # What each card's agent is doing, from Herdr, as the table agents.
   agents_table "$view" "$name" "$(cd -P "$SPACES/$name" && pwd)"
-  if [ -z "$card" ]; then
-    log_cards "$name" "$json" "$view"
-    return
-  fi
 
   if [ "$json" = 1 ]; then
     if [ ! -e "$STORE" ]; then

@@ -1171,16 +1171,32 @@ task_build() {
 # place among the parent's sub-issues, the cards that block it, and whether
 # it is held. That costs up to two more questions to Linear, and the plain
 # list shows none of it, so the plain list asks for the list alone.
+#
+# With --all in the space's place, it lists every space at once (ls_all).
+TASK_LS_USAGE='usage: ocnus task ls <space> [--json], or: ocnus task ls --all [--json]'
 task_ls() {
-  local name=${1:-} json=0 detail=false dir team keys list
-  local -a teams=()
+  local name=${1:-} json=0 dir
+  [ "$name" != --all ] || { shift; ls_all "$@"; return; }
   dir=$(space_dir "$name")
   case ${2:-} in
-    --json) json=1 detail=true ;;
+    --json) json=1 ;;
     '') ;;
     *) die "unknown option for task ls: $2" ;;
   esac
-  [ "$#" -le 2 ] || die "usage: ocnus task ls <space> [--json]"
+  [ "$#" -le 2 ] || die "$TASK_LS_USAGE"
+  ls_space "$name" "$json" 0
+}
+
+# The open cards of a space, as `task ls <space>` lists them, with --json or
+# without, or stop, as die does, saying why. With all 1, as `task ls --all`
+# lists the space: under a line that names it, and each card's line starting
+# with the space's name.
+#   ls_space <space> <json: 1 or 0> <all: 1 or 0>
+ls_space() {
+  local name=$1 json=$2 all=$3 detail=false dir team keys list
+  local -a teams=()
+  dir=$(space_dir "$name")
+  [ "$json" = 0 ] || detail=true
   # Read first, so that a bad line in the teams file stops it with its own
   # message, not one saying there is no team.
   keys=$(space_teams "$dir") || exit 1
@@ -1192,14 +1208,44 @@ task_ls() {
     printf '%s\n' "$list"
     return
   fi
+  [ "$all" = 0 ] || say "Open cards in '$name'"
   # Titles and status names are anyone's text. In the list, a newline would
   # start what looks like another card, and an escape sequence would reach the
   # terminal, so every control character becomes a space (PLAIN_DEF, in
   # linear.sh, which `linear read` uses too). --json above keeps the text as
   # it is.
   printf '%s' "$list" |
-    jq -r "$PLAIN_DEF"'
-      .statuses[] | "\(.name | plain) (\(.cards | length))", (.cards[] | "  \(.id | plain)  \(.title | plain)")'
+    jq -r --arg space "$([ "$all" = 0 ] || printf '%s  ' "$name")" "$PLAIN_DEF"'
+      .statuses[] | "\(.name | plain) (\(.cards | length))", (.cards[] | "  \($space | plain)\(.id | plain)  \(.title | plain)")'
+}
+
+# `task ls --all`: every space's open cards at once, each space in a subshell
+# of its own (each_space), in the order `space ls` lists the spaces. A space
+# that cannot be listed, such as one with no team, is named with what `task
+# ls <space>` says for it, and the rest are listed. With --json, one line,
+# {"spaces":[…]}: each space's part is what `task ls <space> --json` prints,
+# with "space" put first in each card, or {"space","error"}. It exits 0 once
+# it has been through every space.
+#   ls_all [--json]
+ls_all() {
+  local json=0
+  case ${1:-} in
+    --json) json=1 ;;
+    '') ;;
+    *) die "$TASK_LS_USAGE" ;;
+  esac
+  [ "$#" -le 1 ] || die "$TASK_LS_USAGE"
+  command -v jq >/dev/null 2>&1 || die "jq is not installed, and ocnus needs it to ask Linear anything. Install it, then run this again."
+  if [ -z "$(space_names)" ]; then
+    if [ "$json" = 1 ]; then printf '{"spaces":[]}\n'; else say "$NO_SPACES"; fi
+    return 0
+  fi
+  each_space ls_space "$json" 1
+  if [ "$json" = 1 ]; then
+    each_json '.statuses[].cards |= map({space: $space} + .)'
+    return 0
+  fi
+  each_plain 'Could not list the cards in'
 }
 
 cmd_task() {
@@ -1223,6 +1269,6 @@ cmd_task() {
     events) shift; task_events "$@" ;;
     stack) shift; task_stack "$@" ;;
     restack) shift; task_restack "$@" ;;
-    *) die "usage: ocnus task ls <space> [--json], or: ocnus task new <space> <card> [--quick], or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card>, or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task asks <space> [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json], or: ocnus task stack <space> <card> [--json], or: ocnus task restack <space> <card> (see: ocnus help)" ;;
+    *) die "usage: ocnus task ls <space> [--json], or: ocnus task ls --all [--json], or: ocnus task new <space> <card> [--quick], or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card>, or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json], or: ocnus task asks <space> [--json], or: ocnus task asks --all [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json], or: ocnus task stack <space> <card> [--json], or: ocnus task restack <space> <card> (see: ocnus help)" ;;
   esac
 }

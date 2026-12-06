@@ -11,6 +11,8 @@ ocnus task ls my-space
 With `--json`, for programs, the list also says which cards are held and which cards each of them waits on: a card is held while it is in a not-started status, such as Todo, and a card that blocks it, or its parent, is not done, which is when `task start` holds it.
 Each card names its parent there too, with its place among the parent's sub-issues and how many of them are done.
 
+With `--all` in the space's place, `ocnus task ls --all` lists every space's open cards at once, each card with its space, and names a space it cannot list, such as one with no team, with what `task ls` says for it alone (see [Tasks: every space at once](every-space-at-once.md)).
+
 It asks Linear itself, with no agent running.
 `ocnus status` checks the saved key with Linear each time it runs: it says whose the key is when it works, notes when no key is saved or when the key could not be checked, and lists a key Linear rejects as a problem, which makes `status` exit non-zero.
 For a key that works, it also checks whether the key can change cards, by asking Linear to change a card that cannot exist, which changes nothing.
