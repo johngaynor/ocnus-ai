@@ -71,7 +71,8 @@ case_guard_refuses_install_and_update() {
   refused update --no-pull
 }
 
-# Making a space, adding a repo to one, opening one and setting its teams.
+# Making a space, adding a repo to one, opening one and setting its teams,
+# and showing the Dashboard, which makes its folder and its Herdr space.
 case_guard_refuses_space_changes() {
   guard_machine
   refused space new other
@@ -79,6 +80,7 @@ case_guard_refuses_space_changes() {
   refused space add demo "$HOME/Dev/web"
   refused space open demo
   refused space team demo XYZ
+  refused dashboard
 }
 
 # Setting a profile changes the settings file, and the reviewer's file in

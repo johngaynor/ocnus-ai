@@ -716,3 +716,22 @@ case_every_space_at_once_is_in_the_docs() {
     case $help in *"ocnus $form --all [--json]"*) ;; *) fail "ocnus help does not list ocnus $form --all [--json]" ;; esac
   done
 }
+
+# The guide says what the Dashboard is, in its file
+# herdr/guide/the-dashboard.md: how to show it, with the Dashboard button or
+# `ocnus dashboard`, and what each of the sidebar's panels shows on it, the
+# Cards panel, the Steps panel and the Step counts section. `ocnus help`
+# lists `ocnus dashboard`, and the glossary says what the Dashboard is.
+case_the_dashboard_is_in_the_docs() {
+  local doc=herdr/guide/the-dashboard.md text help want glossary
+  text=$(cat "$ROOT/$doc" 2>/dev/null) || { fail "there is no $doc"; return; }
+  for want in 'a button that says Dashboard' 'ocnus dashboard' \
+    '**The Cards panel**' '**The Steps panel**' '**The Step counts section**'; do
+    case $text in *"$want"*) ;; *) fail "$doc does not name: $want" ;; esac
+  done
+  help=$("$E" help) || fail "help exited non-zero"
+  case $help in *'  ocnus dashboard  '*) ;; *) fail "ocnus help does not list ocnus dashboard" ;; esac
+  glossary=$(awk '/^## / { on = ($0 == "## Dashboard") } on' "$ROOT/GLOSSARY.md")
+  [ -n "$glossary" ] || { fail "the glossary has no Dashboard"; return; }
+  case $glossary in *'ocnus dashboard'*) ;; *) fail "the glossary's Dashboard does not name ocnus dashboard: $glossary" ;; esac
+}

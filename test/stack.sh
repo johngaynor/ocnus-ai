@@ -1317,20 +1317,21 @@ case_stack_restacks_the_bottom_slice() {
 }
 
 # In ocnus's own code, --force is only ever given to git with lease, to push
-# a stacked slice's own branch, once, in stack.sh, beside two worktree
+# a stacked slice's own branch, once, in stack.sh, beside three worktree
 # remove --force: task.sh's, which it had before it, for a half-made task,
-# and finish.sh's, which throws a research card's task away. No push names
-# a + refspec or -f.
+# and finish.sh's two, which throw a research card's task away, and the task
+# of a quick card that its build step handed back for the full write-up. No
+# push names a + refspec or -f.
 case_stack_forces_only_with_lease() {
   local hits
   hits=$(cd "$ROOT" && grep -n -- '--force' cli/lib/*.sh | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#')
-  [ "$(printf '%s\n' "$hits" | grep -c '')" = 3 ] || fail "--force is in more or fewer places than three: $hits"
+  [ "$(printf '%s\n' "$hits" | grep -c '')" = 4 ] || fail "--force is in more or fewer places than four: $hits"
   printf '%s\n' "$hits" | grep -q '^cli/lib/stack\.sh:[0-9]*:.*git -C "\$wt" push -q --force-with-lease="\$branch:\$lease" origin "\$branch"' ||
     fail "stack.sh does not push with lease, against the commit it last saw: $hits"
   printf '%s\n' "$hits" | grep -q '^cli/lib/task\.sh:[0-9]*:.*git -C "\$repo" worktree remove --force ' ||
     fail "task.sh's worktree remove --force is not one of the others: $hits"
-  printf '%s\n' "$hits" | grep -q '^cli/lib/finish\.sh:[0-9]*:.*git -C "\$repo" worktree remove --force ' ||
-    fail "finish.sh's worktree remove --force, which throws a research card's task away, is not one of the others: $hits"
+  [ "$(printf '%s\n' "$hits" | grep -c '^cli/lib/finish\.sh:[0-9]*:.*git -C "\$repo" worktree remove --force ')" = 2 ] ||
+    fail "finish.sh's two worktree remove --force, which throw away a research card's task and the task of a quick card handed back, are not two of the others: $hits"
   hits=$(cd "$ROOT" && grep -nE 'git( -C [^ ]+)? push' cli/lib/*.sh | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#')
   printf '%s\n' "$hits" | grep -E -- ' -f( |$)|origin \+|\+refs/' && fail "a push is forced without lease: $hits"
   return 0

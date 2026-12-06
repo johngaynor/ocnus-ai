@@ -12,6 +12,14 @@
 // that command says in its tooltip.
 //
 // A click on a status opens or closes its group.
+//
+// While the Dashboard shows, a Herdr space of its own whose folder `ocnus
+// space ls --json` gives under the key dashboard, the panel has every space:
+// what `ocnus task ls --all --json` lists, each space's part under a line
+// with its name, drawn with the code that draws one space, and each card's
+// agent from `ocnus task log --all --json`. A space whose cards cannot be
+// listed says why in its own part, and the rest show. Start starts a card in
+// its own space, and Open shows the card's tab there.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, spaces, panes, terminals, run, notify, theme, layout, window, checking, appHome } from "herdr";
@@ -30,44 +38,58 @@ const RAIL_CELL = 32;
 // How this mod's own link into the repo that ships it ends.
 const LINKED_AT = "/herdr/mods/cards";
 const NOT_A_SPACE = "The shown space is not an ocnus space.";
+const DASHBOARD = "Dashboard";
+const NO_SPACES = "No ocnus spaces yet. Make one with the + in the Ocnus spaces panel.";
 const OLD_CLI = "This ocnus cannot list a space's cards. Run: ocnus update";
 const CHEVRON = "mods/workspace-chrome/chevron";
 const SPINNER = "mods/workspace-chrome/spinner.svg";
 
 // `herdr-app check` draws the mod once, with no space showing, which would
-// draw one line of text and none of the rows. It is given these to draw
-// instead: an open group, a closed one, an empty one, a card being started,
-// a card whose tab is open, whose agent is waiting on a permission prompt,
-// and three whose pull requests wait on the human with their tabs closed:
-// one closed without merging, one in conflict, and one that nothing is
-// watching.
+// draw one line of text and none of the rows. It is given the Dashboard to
+// draw instead, with three spaces. The first has an open group, a closed
+// one, an empty one, a card being started, a card whose tab is open, whose
+// agent is waiting on a permission prompt, and three whose pull requests wait
+// on the human with their tabs closed: one closed without merging, one in
+// conflict, and one that nothing is watching. The second has a card of its
+// own, and the third's cards cannot be listed.
 const SAMPLE = {
-  space: "sample",
-  statuses: [
-    { name: "Triage", type: "triage", cards: [] },
-    { name: "Backlog", type: "backlog", cards: [
-      { id: "ABC-1", title: "A card", url: "" },
-      { id: "ABC-2", title: "A card being started", url: "" },
-    ] },
-    { name: "Todo", type: "unstarted", cards: [{ id: "ABC-3", title: "A card in a closed group", url: "" }] },
-    { name: "In Progress", type: "started", cards: [{ id: "ABC-4", title: "A card with its tab open", url: "" }] },
-    { name: "In Review", type: "started", cards: [
-      { id: "ABC-5", title: "A card whose pull request was closed", url: "" },
-      { id: "ABC-6", title: "A card whose pull request is in conflict", url: "" },
-      { id: "ABC-7", title: "A card whose pull requests nothing is watching", url: "" },
-    ] },
-  ],
+  dashboard: true,
+  parts: [{
+    space: "sample",
+    folder: "/sample/sample",
+    statuses: [
+      { name: "Triage", type: "triage", cards: [] },
+      { name: "Backlog", type: "backlog", cards: [
+        { id: "ABC-1", title: "A card", url: "" },
+        { id: "ABC-2", title: "A card being started", url: "" },
+      ] },
+      { name: "Todo", type: "unstarted", cards: [{ id: "ABC-3", title: "A card in a closed group", url: "" }] },
+      { name: "In Progress", type: "started", cards: [{ id: "ABC-4", title: "A card with its tab open", url: "" }] },
+      { name: "In Review", type: "started", cards: [
+        { id: "ABC-5", title: "A card whose pull request was closed", url: "" },
+        { id: "ABC-6", title: "A card whose pull request is in conflict", url: "" },
+        { id: "ABC-7", title: "A card whose pull requests nothing is watching", url: "" },
+      ] },
+    ],
+  }, {
+    space: "other",
+    folder: "/sample/other",
+    statuses: [{ name: "Todo", type: "unstarted", cards: [{ id: "XYZ-1", title: "A card in another space", url: "" }] }],
+  }, {
+    space: "notes",
+    error: "space 'notes' has no Linear team, so there are no cards to list. Set it with: ocnus space team notes <team key>, like: ocnus space team notes ABC",
+  }],
 };
-const SAMPLE_STARTING = "ABC-2";
+const SAMPLE_STARTING = "sample/ABC-2";
 const SAMPLE_CLOSED = new Set(["sample/Todo"]);
-const SAMPLE_TABS = new Map([["ABC-4", { space: { id: "s", active: true }, tab: { id: "t", active: true } }]]);
+const SAMPLE_TABS = new Map([["/sample/sample", new Map([["ABC-4", { space: { id: "s", active: false }, tab: { id: "t", active: true } }]])]]);
 const SAMPLE_AGENTS = new Map([
-  ["ABC-4", { state: "blocked", kind: "permission", tab: "ABC-4", label: "agent waiting on a permission prompt", for: "1m 10s", seconds: 70, pulls: [] }],
-  ["ABC-5", { state: "closed", kind: null, tab: null, label: "acme/api#7 closed without merging, no agent running", for: "3h 10m", seconds: 11400,
+  ["sample/ABC-4", { state: "blocked", kind: "permission", tab: "ABC-4", label: "agent waiting on a permission prompt", for: "1m 10s", seconds: 70, pulls: [] }],
+  ["sample/ABC-5", { state: "closed", kind: null, tab: null, label: "acme/api#7 closed without merging, no agent running", for: "3h 10m", seconds: 11400,
     pulls: ["https://github.com/acme/api/pull/7"] }],
-  ["ABC-6", { state: "conflict", kind: null, tab: null, label: "acme/api#8, acme/web#3 in conflict, no agent running", for: "1d 02h", seconds: 93600,
+  ["sample/ABC-6", { state: "conflict", kind: null, tab: null, label: "acme/api#8, acme/web#3 in conflict, no agent running", for: "1d 02h", seconds: 93600,
     pulls: ["https://github.com/acme/api/pull/8", "https://github.com/acme/web/pull/3"] }],
-  ["ABC-7", { state: "unwatched", kind: null, tab: null, label: "nothing watching its pull requests: ocnus's watch not running", for: "40m 05s", seconds: 2405, pulls: [] }],
+  ["sample/ABC-7", { state: "unwatched", kind: null, tab: null, label: "nothing watching its pull requests: ocnus's watch not running", for: "40m 05s", seconds: 2405, pulls: [] }],
 ]);
 
 function find(node, id) {
@@ -105,18 +127,18 @@ function shownFolder() {
   return space && !space.machine ? space.folder : null;
 }
 
-// What Herdr shows of the tabs in the spaces whose folder is `folder`, on
-// this computer: each tab's id and name, and each of its terminals' status
-// and app. `task log` works out each card's agent from these, so a change in
-// them is read at once. A pane's status has no word for hc's error, so each
-// terminal's own word, from terminals(), is in it too.
-function herdrSees(folder) {
-  if (folder === null) return "";
+// What Herdr shows of the tabs in the spaces whose folder is one of
+// `folders`, on this computer: each tab's id and name, and each of its
+// terminals' status and app. `task log` works out each card's agent from
+// these, so a change in them is read at once. A pane's status has no word for
+// hc's error, so each terminal's own word, from terminals(), is in it too.
+function herdrSees(folders) {
+  if (folders.length === 0) return "";
   const word = new Map(terminals().map((t) => [t.address, t.status ?? null]));
   const tabs = new Set();
   const seen = [];
   for (const space of spaces()) {
-    if (space.machine || space.folder !== folder) continue;
+    if (space.machine || !folders.includes(space.folder)) continue;
     for (const tab of space.tabs) {
       tabs.add(tab.id);
       seen.push([tab.id, tab.name]);
@@ -143,6 +165,13 @@ function cardTabs(folder) {
   return tabs;
 }
 
+// The parts of what a read got: each space's, on the Dashboard, or the one
+// space's. Each is { space, folder, statuses } or { space, error }.
+const partsOf = (got) => (got?.parts ? got.parts : got?.statuses ? [got] : []);
+
+// The folders of the spaces whose cards a read got.
+const foldersOf = (got) => partsOf(got).filter((p) => p.statuses && p.folder).map((p) => p.folder);
+
 // Which groups are closed: "<space>/<status>", kept between starts.
 function loadClosed() {
   try {
@@ -158,15 +187,17 @@ export default class Cards extends View {
     this.cmd = "ocnus"; // the one on PATH, until that cannot start
     this.closed = loadClosed();
     // What the last listing said for each shown folder: { space, folder,
-    // statuses } or { error }. A space shown again draws its last answer
-    // while it is read again.
+    // statuses } or { error }, or for the Dashboard's, { dashboard, parts },
+    // a part for each space. A space shown again draws its last answer while
+    // it is read again.
     this.lists = new Map();
     this.key = undefined; // the folder the last listing was read for
     this.readAt = 0;
     this.busy = false;
-    this.starting = null; // the card whose `task new` is running
+    this.starting = null; // the card whose `task new` is running, as "<space>/<card>"
     // What `task log` says about each card's agent, for each shown folder:
-    // a Map of card ID to its agent, for each card that has something to say.
+    // a Map of "<space>/<card ID>" to its agent, for each card that has
+    // something to say.
     this.agents = new Map();
     this.agentsSeen = null; // the folder, and what Herdr showed of it, when it was read
     this.agentsAt = 0;
@@ -226,19 +257,20 @@ export default class Cards extends View {
   }
 
   // Read what each card's agent is doing again when Herdr's tabs in the
-  // shown space have changed, when it is 6 seconds old, and after the cards
-  // are read. There is nothing to read until the space's cards are listed.
+  // shown space have changed, or on the Dashboard in any space's, when it is
+  // 6 seconds old, and after the cards are read. There is nothing to read
+  // until the cards are listed.
   lookAgents(cx) {
     if (this.agentsBusy) return;
     const folder = shownFolder();
     const got = this.lists.get(folder);
-    if (!got?.statuses) return;
-    const seen = JSON.stringify([folder, herdrSees(folder)]);
+    if (!got?.statuses && !got?.parts) return;
+    const seen = JSON.stringify([folder, herdrSees(foldersOf(got))]);
     if (!this.agentsAgain && seen === this.agentsSeen && Date.now() - this.agentsAt < AGENTS_MS) return;
     this.agentsBusy = true;
     this.agentsAgain = false;
     cx.spawn(async (cx) => {
-      const agents = await this.readAgents(got.space);
+      const agents = await this.readAgents(got.parts ? null : got.space);
       this.agents.set(folder, agents);
       this.agentsSeen = seen;
       this.agentsAt = Date.now();
@@ -254,16 +286,21 @@ export default class Cards extends View {
     });
   }
 
-  // What `task log` says about each card's agent in the space, by card ID:
-  // only the cards that have something to say. When it cannot say, no card
-  // is marked.
+  // What `task log` says about each card's agent in the space, or with
+  // null, in every space, for the Dashboard, by "<space>/<card ID>": only the
+  // cards that have something to say. When it cannot say, no card is marked,
+  // and on the Dashboard, no card of a space it cannot say for.
   async readAgents(space) {
     const agents = new Map();
     try {
-      const r = await this.ocnus(["task", "log", space, "--json"], { fallback: true });
-      const cards = r.code === 0 ? parse(r.stdout)?.cards : null;
-      for (const c of Array.isArray(cards) ? cards : []) {
-        if (c?.agent && typeof c.card === "string") agents.set(c.card.toUpperCase(), c.agent);
+      const all = space === null;
+      const r = await this.ocnus(all ? ["task", "log", "--all", "--json"] : ["task", "log", space, "--json"], { fallback: true });
+      const got = r.code === 0 ? parse(r.stdout) : null;
+      const parts = all ? got?.spaces : [{ space, cards: got?.cards }];
+      for (const p of Array.isArray(parts) ? parts : []) {
+        for (const c of Array.isArray(p?.cards) ? p.cards : []) {
+          if (c?.agent && typeof c.card === "string") agents.set(`${p.space}/${c.card.toUpperCase()}`, c.agent);
+        }
       }
     } catch {
       // Nothing to mark.
@@ -271,13 +308,16 @@ export default class Cards extends View {
     return agents;
   }
 
-  // The ocnus space whose folder is `folder`, and its open cards.
+  // The ocnus space whose folder is `folder`, and its open cards, or every
+  // space's when `folder` is the Dashboard's.
   async read(folder) {
     if (folder === null) return { space: null };
     try {
       const r = await this.ocnus(["space", "ls", "--json"], { fallback: true });
-      const listed = r.code === 0 ? parse(r.stdout)?.spaces : null;
+      const got = r.code === 0 ? parse(r.stdout) : null;
+      const listed = got?.spaces;
       if (!Array.isArray(listed)) return { error: r.code === 0 ? OLD_CLI : failure(r, "ocnus space ls") };
+      if (got.dashboard?.folder === folder) return await this.readAll(listed);
       const space = listed.find((s) => s.folder === folder);
       if (!space) return { space: null };
       const c = await this.ocnus(["task", "ls", space.name, "--json"], { timeout: LIST_TIMEOUT_MS });
@@ -289,10 +329,24 @@ export default class Cards extends View {
     }
   }
 
-  // Runs `task new` for a card, one at a time.
+  // Every space's open cards, for the Dashboard: a part for each space, as
+  // `task ls --all --json` lists them, with the space's folder, which its
+  // cards' tabs are found by. `listed`: the spaces `space ls` listed.
+  async readAll(listed) {
+    const c = await this.ocnus(["task", "ls", "--all", "--json"], { timeout: LIST_TIMEOUT_MS });
+    const all = c.code === 0 ? parse(c.stdout)?.spaces : null;
+    if (!Array.isArray(all)) return { dashboard: true, error: c.code === 0 ? OLD_CLI : failure(c, "ocnus task ls --all") };
+    const folders = new Map(listed.map((s) => [s.name, s.folder]));
+    const parts = all.map((p) => Array.isArray(p?.statuses)
+      ? { space: p.space, folder: folders.get(p.space) ?? null, statuses: p.statuses }
+      : { space: p?.space ?? "", error: p?.error || "ocnus task ls failed" });
+    return { dashboard: true, parts };
+  }
+
+  // Runs `task new` for a card, in its own space, one at a time.
   start(space, card, cx) {
     if (this.starting) return;
-    this.starting = card.id;
+    this.starting = `${space}/${card.id}`;
     cx.notify();
     cx.spawn(async (cx) => {
       let failed = null;
@@ -330,7 +384,7 @@ export default class Cards extends View {
   // A status's header row: its name and how many cards it has.
   header(space, s, i, closed, t) {
     const n = (s.cards ?? []).length;
-    return h_flex().id(`status-${i}`).h(26).flex_none().mt(i ? 4 : 0).px(8).gap(7).items_center().rounded(7)
+    return h_flex().id(`status-${space}-${i}`).h(26).flex_none().mt(i ? 4 : 0).px(8).gap(7).items_center().rounded(7)
       .text_size(11).text_color(t.dim).cursor_pointer().hover((el) => el.bg(t.hover))
       .on_click((_e, cx) => this.toggle(`${space}/${s.name}`, cx))
       .child(div().flex_1().min_w(0).truncate().child(s.name))
@@ -344,11 +398,11 @@ export default class Cards extends View {
   // says about its agent, or null.
   row(space, card, open, starting, agent, t) {
     const on = Boolean(open?.space.active && open.tab.active);
-    const mine = starting === card.id;
+    const mine = starting === `${space}/${card.id}`;
     const waiting = Boolean(starting) && !mine && !open; // another card is starting
     const label = open ? "Open" : mine ? "Starting…" : "Start";
     const tip = open ? `Show the tab of ${card.id}` : `Start ${card.id}: open its tab with the agent running`;
-    const button = h_flex().id(`card-go-${card.id}`).h(22).flex_none().px(8).gap(5).items_center().rounded(6)
+    const button = h_flex().id(`card-go-${space}-${card.id}`).h(22).flex_none().px(8).gap(5).items_center().rounded(6)
       .border_1().border_color(t.input).bg(t.raised).text_size(11.5).text_color(t.foreground)
       .when(mine, (el) => el.text_color(t.muted)
         .child(svg(SPINNER).size(10).flex_none().text_color(t.working).spin(900)))
@@ -356,20 +410,20 @@ export default class Cards extends View {
       .when(!mine && !waiting, (el) => el.cursor_pointer().tooltip(tip).hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => this.act(space, card, open, cx)))
       .child(label);
-    return h_flex().id(`card-${card.id}`).h(ROW).flex_none().px(8).gap(8).items_center().rounded(8)
+    return h_flex().id(`card-${space}-${card.id}`).h(ROW).flex_none().px(8).gap(8).items_center().rounded(8)
       .when(on, (el) => el.bg(t.selected))
       .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
       .child(div().flex_none().text_size(11.5).text_color(t.dim).child(card.id))
-      .child(div().id(`card-title-${card.id}`).flex_1().min_w(0).truncate().tooltip(card.title ?? "")
+      .child(div().id(`card-title-${space}-${card.id}`).flex_1().min_w(0).truncate().tooltip(card.title ?? "")
         .text_color(open ? t.foreground : t.muted).child(card.title ?? ""))
-      .when(Boolean(agent), (el) => el.child(this.mark(card, agent, t)))
+      .when(Boolean(agent), (el) => el.child(this.mark(space, card, agent, t)))
       .child(button);
   }
 
   // What `task log` says a card's agent is doing, when it is stuck or has
   // stopped: a mark, with its words in the tooltip.
-  mark(card, agent, t) {
-    return div().id(`card-agent-${card.id}`).size(14).flex_none().rounded(4).bg(t.blocked + "26")
+  mark(space, card, agent, t) {
+    return div().id(`card-agent-${space}-${card.id}`).size(14).flex_none().rounded(4).bg(t.blocked + "26")
       .flex().items_center().justify_center().text_size(10.5).font_bold().text_color(t.blocked)
       .tooltip(agent.label ?? "").child("!");
   }
@@ -379,11 +433,11 @@ export default class Cards extends View {
   // tooltip. A click does what its button would.
   compact(space, card, open, starting, agent, t) {
     const on = Boolean(open?.space.active && open.tab.active);
-    const mine = starting === card.id;
+    const mine = starting === `${space}/${card.id}`;
     const said = agent ? `${agent.label ?? ""}\n` : "";
     const tip = `${card.id}: ${card.title ?? ""}\n${said}${open ? "Click to show its tab" : mine ? "Starting…" : "Click to start it"}`;
     return h_flex().flex_none().justify_center().child(
-      h_flex().id(`card-${card.id}`).w(RAIL_CELL).h(26).rounded(6).items_center().justify_center()
+      h_flex().id(`card-${space}-${card.id}`).w(RAIL_CELL).h(26).rounded(6).items_center().justify_center()
         .text_size(11).tooltip(tip)
         .when(on, (el) => el.bg(t.selected))
         .when(!on, (el) => el.hover((s) => s.bg(t.hover)))
@@ -393,18 +447,59 @@ export default class Cards extends View {
           : div().text_color(agent ? t.blocked : open ? t.foreground : t.dim).child(card.id.split("-").pop())));
   }
 
+  // A space's part of the list, into `items`: its statuses, each with its
+  // cards, or for a space whose cards could not be listed, why, which is in
+  // its part alone. On the Dashboard, `named` puts a line with the space's
+  // name above it. The one space shown is drawn with this too.
+  part(items, p, named, at, t) {
+    const { collapsed, closed, starting, tabs, agents, note } = at;
+    if (named) {
+      items.push(collapsed
+        ? h_flex().flex_none().pt(6).justify_center().child(div().id(`space-${p.space}`).w(RAIL_CELL)
+          .text_size(10.5).text_color(t.dim).text_center().tooltip(p.space).child((p.space[0] ?? "?").toUpperCase()))
+        : div().flex_none().px(8).pt(items.length ? 12 : 2).pb(4).text_size(11.5).font_medium()
+          .text_color(t.muted).truncate().child(p.space));
+    }
+    if (p.error) {
+      // On the rail there is no room for the words: a mark, with them in its tooltip.
+      items.push(collapsed
+        ? h_flex().flex_none().justify_center().child(div().id(`cards-error-${p.space}`).w(RAIL_CELL).h(26)
+          .flex().items_center().justify_center().text_color(t.blocked).tooltip(p.error).child("!"))
+        : note(p.error, t.blocked));
+      return;
+    }
+    const open = tabs(p.folder);
+    p.statuses.forEach((s, i) => {
+      const shut = closed.has(`${p.space}/${s.name}`);
+      if (!collapsed) items.push(this.header(p.space, s, i, shut, t));
+      if (shut) return;
+      for (const card of s.cards ?? []) {
+        const tab = open.get(card.id.toUpperCase()) ?? null;
+        const agent = agents.get(`${p.space}/${card.id.toUpperCase()}`) ?? null;
+        items.push(collapsed
+          ? this.compact(p.space, card, tab, starting, agent, t)
+          : this.row(p.space, card, tab, starting, agent, t));
+      }
+    });
+  }
+
   render() {
     const t = theme();
     const collapsed = narrow();
     const sample = checking();
     const folder = sample ? "sample" : shownFolder();
     const got = sample ? SAMPLE : this.lists.get(folder) ?? null;
-    const closed = sample ? SAMPLE_CLOSED : this.closed;
-    const starting = sample ? SAMPLE_STARTING : this.starting;
-    const tabs = sample ? SAMPLE_TABS : got?.statuses ? cardTabs(got.folder) : new Map();
-    const agents = sample ? SAMPLE_AGENTS : this.agents.get(folder) ?? new Map();
     const note = (text, color) =>
       div().px(8).py(6).text_size(12).text_color(color).whitespace_normal().child(text);
+    const at = {
+      collapsed,
+      closed: sample ? SAMPLE_CLOSED : this.closed,
+      starting: sample ? SAMPLE_STARTING : this.starting,
+      // The tabs `task new` opened for the cards of the space in a folder.
+      tabs: (f) => (sample ? SAMPLE_TABS.get(f) ?? new Map() : f ? cardTabs(f) : new Map()),
+      agents: sample ? SAMPLE_AGENTS : this.agents.get(folder) ?? new Map(),
+      note,
+    };
     const items = [];
     if (!got) {
       if (!collapsed) items.push(note(folder === null ? NOT_A_SPACE : "Loading…", t.dim));
@@ -414,21 +509,13 @@ export default class Cards extends View {
         ? h_flex().flex_none().justify_center().child(div().id("cards-error").w(RAIL_CELL).h(26)
           .flex().items_center().justify_center().text_color(t.blocked).tooltip(got.error).child("!"))
         : note(got.error, t.blocked));
+    } else if (got.parts) {
+      if (got.parts.length === 0 && !collapsed) items.push(note(NO_SPACES, t.dim));
+      for (const p of got.parts) this.part(items, p, true, at, t);
     } else if (!got.space) {
       if (!collapsed) items.push(note(NOT_A_SPACE, t.dim));
     } else {
-      got.statuses.forEach((s, i) => {
-        const shut = closed.has(`${got.space}/${s.name}`);
-        if (!collapsed) items.push(this.header(got.space, s, i, shut, t));
-        if (shut) return;
-        for (const card of s.cards ?? []) {
-          const open = tabs.get(card.id.toUpperCase()) ?? null;
-          const agent = agents.get(card.id.toUpperCase()) ?? null;
-          items.push(collapsed
-            ? this.compact(got.space, card, open, starting, agent, t)
-            : this.row(got.space, card, open, starting, agent, t));
-        }
-      });
+      this.part(items, got, false, at, t);
     }
     const spin = !sample && this.busy;
     return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
@@ -436,7 +523,7 @@ export default class Cards extends View {
         .text_size(11.5).text_color(t.dim)
         .when(collapsed, (el) => el.pl(0).pr(0).justify_center())
         .when(!collapsed, (el) => el.child(div().flex_none().child("Cards"))
-          .child(div().flex_1().min_w(0).truncate().text_right().child(got?.space ?? "")))
+          .child(div().flex_1().min_w(0).truncate().text_right().child(got?.dashboard ? DASHBOARD : got?.space ?? "")))
         .child(div().id("cards-refresh").size(26).flex_none().flex().items_center().justify_center()
           .rounded(6).tooltip("Read the cards again")
           .hover((s) => s.bg(t.hover).text_color(t.foreground))
