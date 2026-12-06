@@ -4421,13 +4421,43 @@ $trace"
 }' ] || fail "nextCard() does not take the entry after the open card's, round to the first: $body"
 }
 
+# On Conversation, the open card's questions show in a box as tall as they
+# are, up to 320 px, which scrolls the rest with the wheel, and shows a bar
+# while there is more to see. overflow_y_scrollbar() wraps the element it is
+# called on, so a cap there never reached the layout, and the box cut a long
+# question off with nothing to scroll. So the box is drawn as Herdr's own
+# mods draw a capped list: a plain overflow_y_scroll() area, capped at
+# 320 px, round a column of the entries that keeps their height, in a box
+# with the bar laid over it. The slot under the box still takes the rest of
+# the tab, and is measured for the terminal's window, which follows it.
+opened_questions_box_scrolls() {
+  local file=$ROOT/herdr/mods/needs-you/opened.js body want
+  # conversation()'s code on one line, without comments, each call of a
+  # chain straight after the one before it.
+  body=$(mod_function "$(grep -v '^ *//' "$file")" 'function conversation(' | sed 's/^ *//' | tr -d '\n')
+  [ -n "$body" ] || { fail "opened.js has no conversation()"; return; }
+  case $body in *overflow_y_scrollbar*)
+    fail "conversation() calls overflow_y_scrollbar(), which wraps its element, so a cap there scrolls nothing" ;;
+  esac
+  for want in '.when(o.entries.length > 0, (el) => el.child(div().relative().flex_none()' \
+    '.child(v_flex().id("opened-entries").max_h(320).overflow_y_scroll().child(v_flex().flex_none()' \
+    '.children(o.entries))).child(Scrollbar.vertical("opened-entries").mode("always").absolute().inset_0())))' \
+    '.child(v_flex().id("opened-slot").flex_1().min_h(0)' \
+    '.when(o.measure, (el) => el.on_size_change((size, cx) => view.slotSized(size, cx)))'; do
+    case $body in *"$want"*) ;; *) fail "conversation() does not have: $want" ;; esac
+  done
+  grep -qE '^import [{] ([^}]*, )?Scrollbar(, [^}]*)? [}] from "gpui-base";$' "$file" ||
+    fail "opened.js does not import Scrollbar from gpui-base"
+}
+
 # The opened agent's part of the needs-you mod's docs file,
 # herdr/guide/mods/needs-you.md, says how to open an agent, what its header,
-# brief, Conversation and Trace show, what Esc does, and what shows for a
-# step the card has not reached or its log has nothing for. It names linear
-# place, which the slices under the brief come from. It names every
-# key of the Trace, as the card's JSON gives them, read from the JSON
-# itself, and Hand-offs, in its file on stuck and stopped agents,
+# brief, Conversation and Trace show, how tall Conversation's questions get
+# before they scroll, what Esc does, and what shows for a step the card has
+# not reached or its log has nothing for. It names linear place, which the
+# slices under the brief come from. It names every key of the Trace, as the
+# card's JSON gives them, read from the JSON itself, and Hand-offs, in its
+# file on stuck and stopped agents,
 # herdr/guide/hand-offs/stuck-agents.md, names the keys the card's JSON
 # gives beside it.
 herdr_readme_says_what_the_opened_agent_shows() {
@@ -4439,7 +4469,7 @@ herdr_readme_says_what_the_opened_agent_shows() {
   done
   [ -n "$part" ] || { fail "$doc has no part called The opened agent"; return; }
   for want in 'Brief me & open →' 'ocnus.open' 'header' 'Brief' 'Refresh' 'Conversation' 'Trace' 'Esc' \
-    '← Needs you' 'Next needing you →' 'not reached' 'not logged' 'No PR yet' 'Making a brief…' 'linear place' \
+    '← Needs you' 'Next needing you →' 'not reached' 'not logged' 'No PR yet' 'Making a brief…' 'linear place' '320 px' \
     'No agent is running for this card.' "Session ended: the card merged and ocnus's watch finished its task." \
     'Session ended: the research card was closed, and ocnus put its tab away.'; do
     case $part in *"$want"*) ;; *) fail "The opened agent in $doc does not say: $want" ;; esac
@@ -4533,5 +4563,5 @@ CASES="handoff_records_a_done_step handoff_prints_the_block_in_the_usual_order
   log_gives_the_terminal_of_a_cards_agent log_traces_a_cards_latest_run
   log_traces_what_each_step_recorded log_traces_the_watchs_question_at_start
   log_keeps_a_card_whose_agent_has_gone herdr_readme_says_what_the_opened_agent_shows
-  opened_agent_asks_ocnus
+  opened_agent_asks_ocnus opened_questions_box_scrolls
   $COST_CASES"
