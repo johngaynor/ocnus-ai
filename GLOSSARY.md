@@ -241,7 +241,7 @@ Nor is the Brainstorm chat, which has no card and no first message.
 A space's own Claude chat, outside the card flow, where the human thinks out
 loud, asks about the space's code and has ideas made into cards.
 It is the harness, run in herdr-core in the space's folder and in a tab of the space named Brainstorm, with no first message, told by `prompts/brainstorm.md` what it is.
-Each space has one or more, each its own conversation, named `Chat 1`, `Chat 2` and so on: `ocnus brainstorm` finds them, or starts one when none is running, and the `vibe` layout shows them under the card list, as a row of tabs.
+Each space has one or more, each its own conversation, named `Chat 1`, `Chat 2` and so on until it has been written to, then after what it is about: `ocnus brainstorm` finds them, or starts one when none is running, and the `vibe` layout shows them under the card list, as a row of tabs.
 It is neither an agent nor a
 task: it runs no phase, records no hand-off, and makes a card only when the
 human asks for one, with `ocnus linear new`.
