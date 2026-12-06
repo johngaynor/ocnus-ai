@@ -98,6 +98,54 @@ EOF
   case $(last_call) in "do tab.new "*) ;; *) fail "the tab was not opened last: $(last_call)" ;; esac
 }
 
+# With --no-focus, as the card list and the Cards panel run it while the
+# Dashboard shows, Herdr keeps showing what it shows: nothing is selected,
+# and the card's tab opens in the space's own Herdr space, named by its id,
+# with focus false, as it opens without the option but for those two. When
+# Herdr has no space open for the space, one is made with focus false too,
+# and the tab goes in the one made. The option goes anywhere after the
+# space, with --quick too.
+case_task_new_no_focus_keeps_the_shown_space() {
+  card_demo
+  cat > "$TMP/herdr-ls.json" <<EOF
+{
+  "spaces": [
+    {
+      "id": "spcmine",
+      "name": "demo",
+      "folder": "$P/demo",
+      "tabs": []
+    }
+  ],
+  "recent": []
+}
+EOF
+  local call shown
+  out=$("$E" task new demo ABC-122 --no-focus 2>&1) || fail "task new --no-focus exited non-zero: $out"
+  ! grep -q 'space\.\(select\|new\)' "$TMP/herdr-calls.log" ||
+    fail "selected or made a space with --no-focus: $(cat "$TMP/herdr-calls.log")"
+  call=$(last_call)
+  case $call in "do tab.new "*) ;; *) fail "the tab was not opened last: $call" ;; esac
+  shown=$(printf '%s' "${call#do tab.new }" | jq -c '[.name, .space, .focus, .folder, .argv[5]]' 2>&1)
+  [ "$shown" = "[\"ABC-122\",\"spcmine\",false,\"$P/demo\",\"claude\"]" ] ||
+    fail "did not open the tab in the space's Herdr space with focus false: $call"
+  [ "$(hc_calls | grep '^label ')" = 'label t9 ocnus.space=demo ocnus.card=ABC-122 ocnus.tab=ABC-122' ] ||
+    fail "did not label the tab's terminal: $(hc_calls)"
+  case $out in *"Started ABC-122 in the space for 'demo'"*) ;; *) fail "did not say it started the card: $out" ;; esac
+
+  rm "$TMP/herdr-ls.json"
+  : > "$TMP/herdr-calls.log"
+  out=$("$E" task new demo --no-focus ABC-123 --quick 2>&1) || fail "task new --no-focus --quick exited non-zero: $out"
+  grep -qxF "do space.new {\"name\":\"demo\",\"folder\":\"$P/demo\",\"focus\":false}" "$TMP/herdr-calls.log" ||
+    fail "did not make the space's Herdr space with focus false: $(cat "$TMP/herdr-calls.log")"
+  ! grep -q 'space\.select' "$TMP/herdr-calls.log" || fail "selected a space: $(cat "$TMP/herdr-calls.log")"
+  call=$(last_call)
+  case $call in "do tab.new "*) ;; *) fail "the tab was not opened last: $call" ;; esac
+  shown=$(printf '%s' "${call#do tab.new }" | jq -c '[.name, .space, .focus]' 2>&1)
+  [ "$shown" = '["ABC-123","spnew",false]' ] || fail "did not open the tab in the space it made, with focus false: $call"
+  case $call in *sdlc-quick*) ;; *) fail "--quick was lost beside --no-focus: $call" ;; esac
+}
+
 # Nothing is started for any of these. The last is a branch, which is what
 # `task start` takes, so the message points there.
 case_task_new_refuses_a_bad_card() {

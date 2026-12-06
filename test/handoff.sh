@@ -4539,12 +4539,23 @@ mod_method() { printf '%s\n' "$1" | awk -v m="  $2" 'index($0, m) == 1 { on = 1 
 # and no open card, and when task ls fails, Linear shows what it said and
 # Agents still draws. Each mark has the colour the Step counts section gives
 # it. The sample holds every word and mark, and the rows the README names.
+# While the Dashboard shows, which it tells by the folder `space ls --json`
+# gives under the key dashboard, it reads `task ls --all --json` and `task
+# log --all --json`, on the same timers, and at once when Herdr's tabs in
+# any space have changed. It runs shape() for each space, with that space's
+# own part, so that a space's error is its Linear line alone, and draws each
+# space's rows under its name with the space's own name for Start and Close,
+# and with no click that sets ocnus.open. Start runs task new with
+# --no-focus there, so that Herdr keeps showing the Dashboard. The toggle's
+# counts are the sums. Its sample, which `herdr-app check` draws, has the
+# Dashboard with two spaces and one whose cards could not be listed.
 case_card_list_mod_asks_ocnus() {
   local f=$ROOT/herdr/mods/card-list/main.js code sample part runner rest runs want
   [ -f "$f" ] || { fail "there is no herdr/mods/card-list/main.js"; return; }
   jq -e '.place == "none" and .title == "Card list"' "$ROOT/herdr/mods/card-list/mod.json" >/dev/null 2>&1 ||
     fail "herdr/mods/card-list/mod.json is not titled Card list and placed by the layouts alone"
   for want in '["space", "ls", "--json"]' '["task", "ls", space, "--json"]' '["task", "log", space, "--json"]' \
+    '["task", "ls", "--all", "--json"]' '["task", "log", "--all", "--json"]' 'got.dashboard?.folder === folder' \
     'const LINKED_AT = "/herdr/mods/card-list";' '${appHome()}/mods/card-list' 'cx.timer.every(LOOK_MS, ' \
     'const OPEN = "ocnus.open";' 'const HELD_AT = "start";' 'const NOT_STARTED = new Set(["triage", "backlog"]);' \
     'stuck: t.ansi1' '"needs-human": t.ansi3' 'ready: t.ansi2' 'working: t.ansi4' \
@@ -4583,21 +4594,35 @@ case_card_list_mod_asks_ocnus() {
     case $part in *"$want"*) ;; *) fail "look() does not have: $want" ;; esac
   done
   part=$(mod_method "$code" 'lookLog(cx)')
-  for want in 'herdrSees(folder)' 'seen === this.seen' 'Date.now() - this.logAt < LOG_MS'; do
+  for want in 'herdrSees(found.dashboard ? found.dashboard.map((s) => s.folder) : [folder])' 'seen === this.seen' \
+    'Date.now() - this.logAt < LOG_MS' 'const space = found.dashboard ? null : found.space;' \
+    'if (log.parts) for (const p of log.parts) this.closeEnded(p.space, p, at, cx);'; do
     case $part in *"$want"*) ;; *) fail "lookLog() does not have: $want" ;; esac
   done
-  # Only a running card's row has a click, and it opens the card's agent.
+  part=$(mod_method "$code" 'readCards(cx)')
+  case $part in *'found.dashboard ? await this.readList(null)'*) ;; *) fail "readCards() does not read every space's cards on the Dashboard" ;; esac
+  # Only a running card's row has a click, and it opens the card's agent,
+  # but on the Dashboard, where no row has one.
   [ "$(printf '%s\n' "$code" | grep -cF 'on_click(() => setShared(OPEN, { space, card: r.id }))')" = 2 ] ||
     fail "main.js does not open a card from its row and its parent's row alone"
-  [ -z "$(printf '%s\n' "$code" | grep -F 'setShared(' | grep -vF '.when(r.opens, (el) => el.on_click(() => setShared(OPEN, { space, card: r.id })))')" ] ||
+  [ -z "$(printf '%s\n' "$code" | grep -F 'setShared(' | grep -vF '.when(opens, (el) => el.on_click(() => setShared(OPEN, { space, card: r.id })))')" ] ||
     fail "main.js sets ocnus.open other than from a running card's row: $(printf '%s\n' "$code" | grep -F 'setShared(')"
+  [ "$(printf '%s\n' "$code" | grep -cxF '    const opens = clicks && r.opens;')" = 2 ] ||
+    fail "a row and a parent's row do not open their agent only where clicks is true"
+  part=$(mod_method "$code" 'parts(v, view, starting, t)')
+  case $part in *'this.items(p.rows, view, p.space, null, starting, false, t)'*'this.line(p, t)'*) ;;
+    *) fail "parts() does not draw each space's rows with its space and no click, or its one line: $part" ;;
+  esac
+  [ "$(printf '%s\n' "$code" | grep -F 'this.items(' | grep -cvF ', true, t)')" = 1 ] ||
+    fail "main.js draws rows with no click other than in parts(), on the Dashboard: $(printf '%s\n' "$code" | grep -F 'this.items(')"
   [ "$(printf '%s\n' "$code" | grep -cE 'opens: (true|running|false)')" = 3 ] ||
     fail "a row opens other than when its card is running: $(printf '%s\n' "$code" | grep -F 'opens:')"
   grep -qF 'const opened = shared(OPEN);' "$f" || fail "main.js does not draw the selected row from shared(\"ocnus.open\")"
   # Start: task new in start() alone, one card at a time, and only for a
   # card of a status not approved yet.
   part=$(mod_method "$code" 'start(space, id, cx)')
-  for want in 'if (this.starting) return;' '["task", "new", space, id]' 'notify({' 'this.starting = null;'; do
+  for want in 'if (this.starting) return;' 'this.starting = cardKey(space, id);' \
+    'const stay = this.onDashboard() ? ["--no-focus"] : [];' '["task", "new", space, id, ...stay]' 'notify({' 'this.starting = null;'; do
     case $part in *"$want"*) ;; *) fail "start() does not have: $want" ;; esac
   done
   [ "$(printf '%s\n' "$code" | grep -cF '"new"')" = 1 ] || fail "main.js runs task new other than in start()"
@@ -4633,7 +4658,7 @@ case_card_list_mod_asks_ocnus() {
   # Closing…, with no click, while the command runs, until a read of the
   # log after it shows how it ended, or while a close waits.
   part=$(mod_method "$code" 'closeButton(')
-  for want in 'const busy = this.closing === r.id || r.closing || this.closes.has(closeKey(space, r.id));' '"Closing…"' \
+  for want in 'const busy = this.closing === cardKey(space, r.id) || r.closing || this.closes.has(cardKey(space, r.id));' '"Closing…"' \
     '.when(!busy && !waiting, (el) => el.cursor_pointer()' 'cx.stop_propagation();'; do
     case $part in *"$want"*) ;; *) fail "closeButton() does not have: $want" ;; esac
   done
@@ -4645,6 +4670,20 @@ case_card_list_mod_asks_ocnus() {
   for want in 'else if (got.error) linear = line(got.error, true);' 'const rows = agentRows(log, listed);'; do
     case $part in *"$want"*) ;; *) fail "shape() does not have: $want" ;; esac
   done
+  # On the Dashboard: shape() for each space, with its own part of each
+  # read, a space that task ls --all could not list keeping what it said,
+  # and the counts summed.
+  part=$(printf '%s\n' "$code" | awk '/^function board\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  for want in 'listed.map((s) => ({ space: s.name, ...shape(s.folder, { space: s.name }, mine(got, s.name), mine(log, s.name)) }))' \
+    'known.reduce((a, b) => a + b, 0)' '{ parts: each.map((s) => ({ space: s.space, ...s.linear })) }'; do
+    case $part in *"$want"*) ;; *) fail "board() does not have: $want" ;; esac
+  done
+  grep -qF ': { space: String(p?.space ?? ""), error: p?.error || "ocnus task ls failed" }' "$f" ||
+    fail "readList() does not keep what task ls --all says for a space it could not list"
+  part=$(mod_method "$code" 'shown()')
+  case $part in *'if (mine && this.found?.dashboard) return board(this.found.dashboard, this.got, log);'*) ;;
+    *) fail "shown() does not draw the Dashboard with board()" ;;
+  esac
   # It runs a command only in ocnus(): ocnus, and readlink to find the copy
   # it is linked from, and nothing else.
   runner=$(printf '%s\n' "$code" | awk '/^  async ocnus\(args/{ on = 1 } on { print } on && /^  }/{ exit }')
@@ -4658,8 +4697,12 @@ case_card_list_mod_asks_ocnus() {
   for want in '"Working"' '"Stuck"' '"Permission"' '"Approve?"' '"Asking"' '"Merge?"' '"working"' '"stuck"' \
     '"needs-human"' '"ready"' 'running: false' 'held: true' 'tokens: null' 'tokens: { total: 0' \
     'const SAMPLE_STARTING = ' 'type: "backlog"' 'type: "unstarted"' 'SAMPLE_OTHER' 'SAMPLE_LINES' \
-    'close: true, closing: false' 'close: true, closing: true'; do
+    'close: true, closing: false' 'close: true, closing: true' 'const SAMPLE_BOARD = ' \
+    '{ space: "shop", statuses: [' '{ space: "site", statuses: [' "{ space: \"notes\", error: \"space 'notes' has no Linear team"; do
     case $sample in *"$want"*) ;; *) fail "main.js's sample does not have: $want" ;; esac
+  done
+  for want in '...this.parts(b.agents, "agents", SAMPLE_STARTING, t),' '...this.parts(b.linear, "linear", SAMPLE_STARTING, t),'; do
+    grep -qF -- "$want" "$f" || fail "the check does not draw the Dashboard's sample: $want"
   done
 }
 

@@ -32,10 +32,11 @@ Usage:
                                        build, research, reviewer or verifier
   ocnus task ls <space> [--json]       list the open cards of the space's Linear teams, by status
   ocnus task ls --all [--json]         the same for every space at once, each card with its space
-  ocnus task new <space> <card> [--quick]
+  ocnus task new <space> <card> [--quick] [--no-focus]
                                        write a card up: an agent defines, plans and breaks it down,
                                        or for a research card answers its question on the card
-                                       (--quick: write a small card up in one short step instead)
+                                       (--quick: write a small card up in one short step instead;
+                                       --no-focus: open its tab without Herdr showing it)
   ocnus task start <space> <card> [--type <type> --title <title>] [<repo>[:<group>[,<group>...]] ...]
                                        start the work: a worktree per repo, opened as a tab
                                        where the agent builds the card
@@ -203,12 +204,14 @@ spaces. `space new` also marks the space's folder as trusted in Claude
 Code's own file (~/.claude.json), so an agent started there is not stopped
 by the trust question. It needs jq; without it Claude Code asks once.
 
-The Dashboard is a Herdr space of its own, where the sidebar's panels show
-every space at once: the Cards panel, the Steps panel and the Step counts
-section have each space's part under its name, from `task ls --all` and
-`task log --all`. `dashboard` shows it, making its Herdr space when none is
-open, and so does the Dashboard button above the Ocnus spaces panel's
-heading, on the default layout. Its folder is ~/.config/ocnus/dashboard,
+The Dashboard is a Herdr space of its own, where ocnus's panels show every
+space at once: the Cards panel, the Steps panel, the Step counts section,
+the card list and Needs you have each space's part under its name, from
+`task ls --all`, `task log --all` and `task asks --all`. `dashboard` shows
+it, making its Herdr space when none is open, and so does the Dashboard
+button above the Ocnus spaces panel's heading, on every layout. A card
+started there opens its tab with `task new --no-focus`, so the Dashboard
+stays. Its folder is ~/.config/ocnus/dashboard,
 beside the spaces folder, so it is no space. As with `space open`, the
 Herdr app has to be open, and as with `space new`, the folder is marked as
 trusted in Claude Code's own file.
@@ -260,6 +263,9 @@ instead, or change something. Approving runs task start, and no setting
 approves a quick card: the agent waits for you, with the breakdown approval
 off too. A card that fails a quick test, or that you want in full, gets the
 full write-up in the same tab. --quick is refused on a research card.
+With --no-focus, the card's tab opens in the space's Herdr space without
+Herdr showing it, or the space, which is made so when Herdr has none open:
+Herdr keeps showing what it shows, as the Dashboard's Start needs.
 Without --quick, sdlc-define offers the quick path itself: a card that looks
 small enough by those tests goes on to sdlc-quick in place of being defined,
 and you are asked that one question, with the breakdown approval off too. A
