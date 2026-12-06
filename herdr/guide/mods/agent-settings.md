@@ -1,7 +1,7 @@
 # The `agent-settings` mod
 
 The settings button, a cog at the right end of the tab bar, or of the banner strip on `vibe`, and the popup it opens: the model and effort of each phase profile and dev profile, then the breakdown approval, the chain, archiving, the tests setting, billing, stacking and host recording, each of which a click changes.
-On `vibe`, where it has room, the banner strip shows the profiles too, each a click from a change.
+On `vibe`, where it has room, the banner strip shows the profiles too, and where it has more, a chip for each setting, each a click from a change.
 See [The settings button](#the-settings-button) and [The strip on `vibe`](#the-strip-on-vibe).
 
 ## The settings button
@@ -9,6 +9,7 @@ See [The settings button](#the-settings-button) and [The strip on `vibe`](#the-s
 On the `default` layout, the tab bar is a row: Herdr's tabs, which take the room and drag the window as before, then the settings button at the right end.
 On `vibe`, which has no tab bar, the same button is at the right end of the banner strip, at the top of the right column, right of the Ocnus banner (see [The `ocnus-banner` mod](ocnus-banner.md)).
 Where the strip has room for the profiles, it opens the popup with the seven settings alone, and otherwise the same popup (see [The strip on `vibe`](#the-strip-on-vibe)).
+Where it has room for the chips too, the strip has no cog, since every setting is in it.
 
 - **The button is a cog.**
   Hover it to see that it opens ocnus's settings; a screen reader says the same.
@@ -48,10 +49,18 @@ On `vibe`, the mod is the banner strip right of the Ocnus banner: the layout giv
   Picking one runs `ocnus profile set` and closes the popup, and the strip reads the profiles again, so the row and `ocnus profile ls` agree.
   What ocnus refuses shows in that popup, in its words, with the choices still there to pick another.
 - **There, the cog opens the popup with the seven settings alone**, since the profiles are in the strip.
-- **Where the right column is narrower, the strip shows the banner and the cog**, and the cog opens the whole popup.
-  Resizing the window or dragging the columns switches between the two as it goes, and nothing in the strip clips or overlaps.
+- **Where the right column is 754px wide or more, the strip shows a chip for each of the seven settings after the rows, and no cog**, since every value the popup holds is in the strip.
+  That is the banner's 190px and the strip's 564px: the rows as above, a second line, the chips, and 10px at the right end.
+  The chips are 88px wide and 30px tall, with 4px between two of them, in 3 columns and 3 rows: Approval, Chain and Archiving, then Tests, Billing and Stacking, then Host, which is host recording.
+  Each shows its setting's short name and the value it is set to, with `sub` and `API` for billing's, and hover shows what the setting does, as in the popup.
+- **A click on a chip sets its setting to its other value**, with the same command as the popup, then reads every setting again, so the chip and the command agree.
+  Host's hover says that turning it off deletes every reading, and, as in the popup, one click on it while it is on turns it off, with nothing to confirm.
+  What ocnus refuses shows in a notification, in its words, since the strip has no room for the popup's line of error.
+  A setting ocnus could not read shows "—", dimmed, and cannot be clicked.
+- **Where the right column is narrower than 517px, the strip shows the banner and the cog**, and the cog opens the whole popup.
+  Resizing the window or dragging the columns switches between the three as it goes, and nothing in the strip clips or overlaps.
   Which one shows is worked out in `fit.js`, from the strip's width and the widths it draws, which the tests run with node.
 - **The strip shows what ocnus says now.**
-  It reads the profiles with `ocnus profile ls --json` when it starts, again within a second of a change made from any of the mod's popups, and every 30 seconds while the window can be seen, so a change made with `ocnus profile set` shows within that.
+  It reads the profiles with `ocnus profile ls --json`, and the settings with their commands, when it starts, again within a second of a change made from any of the mod's popups, and every 30 seconds while the window can be seen, so a change made with `ocnus profile set` or a setting's command shows within that.
   When ocnus cannot read them, what it said shows on one line in place of the rows, and whole on hover.
 - **Its colours are the theme's**, so it reads in a light theme and a dark one.

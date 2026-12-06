@@ -1581,15 +1581,16 @@ settings_function() {
 # 10px after it, 327px. With vibe's 190px banner, the right column shows the
 # rows from 517px. Narrow needs the cog and the room after it. A width not
 # known yet is narrow. The five rows, 20px with 2px between, are 108px,
-# which fits the strip's 121px less the line under it.
+# which fits the strip's 121px less the line under it. Wide, the chips'
+# face, comes after medium, from the width the case after this one checks.
 case_agent_settings_strip_fits_its_width() {
   local out want
   out=$(strip_fit_js '
     const s = STRIP;
     console.log(JSON.stringify(s));
     const sum = s.line + s.margin + s.name + s.gap + s.model + s.gap + s.effort + s.margin + s.cog + s.end;
-    console.log(need("medium"), need("medium") === sum, need("narrow"), need("narrow") === s.cog + s.end, need("wide"));
-    console.log(face(need("medium")), face(need("medium") - 0.5), face(need("narrow")), face(0), face(null), face(undefined), face(NaN), face(5000));
+    console.log(need("medium"), need("medium") === sum, need("narrow"), need("narrow") === s.cog + s.end, need("bigger"));
+    console.log(face(need("medium")), face(need("medium") - 0.5), face(need("narrow")), face(0), face(null), face(undefined), face(NaN), face(need("wide") - 0.5));
     let last = 0, steps = [];
     for (let w = 0; w <= 1200; w += 0.5) {
       const at = FACES.indexOf(face(w));
@@ -1602,15 +1603,49 @@ case_agent_settings_strip_fits_its_width() {
     const banner = nodes(layout).find((n) => n.id === "ocnus-banner");
     console.log(tall(5), tall(5) <= 121 - 1, tall(1), tall(0), banner.size.px + need("medium"));') ||
     { fail "$out"; return; }
-  want='{"line":1,"margin":8,"row":20,"rowGap":2,"name":62,"model":112,"effort":70,"gap":6,"cog":44,"end":10}
+  want='{"line":1,"margin":8,"row":20,"rowGap":2,"name":62,"model":112,"effort":70,"gap":6,"cog":44,"end":10,"chip":88,"chipRow":30,"chipGap":4,"columns":3,"chipRows":3}
 327 true 54 true Infinity
 medium narrow narrow narrow narrow narrow narrow medium
-medium at 327
+medium at 327 wide at 564
 108 true 20 0 517'
   [ "$out" = "$want" ] || fail "fit.js does not pick the strip's face as it should (< is wanted, > is what it gave):
 $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
   ! grep -qE '^import |require\(|process\.' <<<"$(grep -v '^ *//' "$AGENT_SETTINGS/fit.js")" ||
     fail "fit.js imports something, or reads the process it runs in, so node cannot run it as Herdr does"
+}
+
+# Where the strip has room for the rows and the chips, it shows both, and no
+# cog: wide, from the least width wide needs, which is the sum of what it
+# draws: medium's line, rows and room around them, a second line with 8px
+# after it, the grid of chips, and the 10px at the right end, 564px. The grid
+# is 3 columns of 88px chips with 4px between, 272px, and 3 rows of 30px
+# with 4px between, 98px, which fits the strip's 121px less the line under
+# it. Its 9 places hold a chip for each of the settings main.js lists, seven
+# today. With vibe's 190px banner, the right column shows the chips from
+# 754px, which is about the 750px LAB-313 asks for.
+case_agent_settings_strip_wide_fits_its_width() {
+  local count out want
+  count=$(awk '/^const SETTINGS = \[/{ on = 1; next } on && /^\];/{ exit } on && /^    key: "/{ n++ } END { print n + 0 }' "$AGENT_SETTINGS/main.js")
+  out=$(strip_fit_js "
+    const s = STRIP, count = $count;
+    const grid = s.columns * s.chip + (s.columns - 1) * s.chipGap;
+    const high = s.chipRows * s.chipRow + (s.chipRows - 1) * s.chipGap;
+    const sum = s.line + s.margin + ROWS + s.margin + s.line + s.margin + grid + s.end;
+    console.log(GRID, GRID === grid, GRID_TALL, GRID_TALL === high, GRID_TALL <= 121 - 1);
+    console.log(need('wide'), need('wide') === sum, need('wide') > need('medium'));
+    console.log(face(need('wide')), face(need('wide') - 0.5), face(need('wide') + 1000));
+    console.log(count, s.columns * s.chipRows >= count, s.columns * (s.chipRows - 1) < count);
+    const nodes = (n) => [n, ...(n.children ?? []).flatMap(nodes)];
+    const banner = nodes(layout).find((n) => n.id === 'ocnus-banner');
+    console.log(banner.size.px + need('wide'));") ||
+    { fail "$out"; return; }
+  want='272 true 98 true true
+564 true true
+wide medium wide
+7 true true
+754'
+  [ "$out" = "$want" ] || fail "fit.js does not fit the chips as it should (< is wanted, > is what it gave):
+$(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
 }
 
 # vibe gives the mod props { strip: true }, and the strip draws the face
@@ -1627,12 +1662,12 @@ case_agent_settings_strip_picks_its_face() {
   [ "$from" = './fit.js gpui-base gpui-kit herdr ' ] ||
     fail "main.js imports from something other than Herdr's modules and fit.js: $from"
   part=$(settings_function '  render() {')
-  case $part in *'if (given.menu) return this.menu(this, "menu");'*'if (given.strip) return this.strip({ list: this.list, error: this.unlisted }, face(this.width), "strip");'*'return this.bar();'*) ;;
+  case $part in *'if (given.menu) return this.menu(this, "menu");'*'if (given.strip) return this.strip({ list: this.list, values: this.values, busy: this.changing, error: this.unlisted }, face(this.width), "strip");'*'return this.bar();'*) ;;
     *) fail "render() does not draw the popup for props.menu, the strip at the face its width gives for props.strip, and the tab bar's button otherwise: $part" ;; esac
   part=$(settings_function '  strip(s, shown, key) {')
   [ -n "$part" ] || { fail "main.js has no strip(s, shown, key)"; return; }
   for want in '.on_size_change((size, cx) => {' 'const width = size.width / (Number(settings().zoom) || 1);' \
-    'if (face(width) !== was) cx.notify();' '.child(this.button());' '.bg(t.chrome).border_b(1).border_color(t.border)'; do
+    'if (face(width) !== was) cx.notify();' '.when(!wide, (el) => el.child(this.button()));' '.bg(t.chrome).border_b(1).border_color(t.border)'; do
     case $part in *"$want"*) ;; *) fail "strip() does not have: $want" ;; esac
   done
   part=$(settings_function '  popup() {')
@@ -1702,11 +1737,92 @@ case_agent_settings_strip_rows_set_a_profile() {
   done
 }
 
-# The strip and its rows take every colour from Herdr's theme, by name, so
-# they read in a light theme and a dark one: no colour is written out.
+# On wide, the strip has a chip for each setting, in SETTINGS' order, in
+# rows of three: Approval, Chain, Archiving, Tests, Billing, Stacking and
+# Host, each with its short name, and no cog after them, since every
+# setting is in the strip. A chip shows the value its setting is set to, in
+# a label of five letters at most, the short one where its label is longer,
+# and says what it does on hover, with the setting's hint, as the popup's
+# row does. A click calls toggle() with its other value, which runs its
+# command and reads everything again, so the chip shows what ocnus says.
+case_agent_settings_strip_chips_flip_a_setting() {
+  local f=$AGENT_SETTINGS/main.js names long part want
+  [ -f "$f" ] || { fail "there is no herdr/mods/agent-settings/main.js"; return; }
+  names=$(awk '/^const SETTINGS = \[/{ on = 1; next } on && /^\];/{ exit } on && /^    chip: "/{ sub(/^    chip: "/, ""); sub(/",$/, ""); print }' "$f" | tr '\n' ' ')
+  [ "$names" = 'Approval Chain Archiving Tests Billing Stacking Host ' ] ||
+    fail "SETTINGS' entries do not have the chip names Approval, Chain, Archiving, Tests, Billing, Stacking and Host, in that order: $names"
+  long=$(awk '/^const SETTINGS = \[/{ on = 1; next } on && /^\];/{ exit }
+    on && /^      \{ is: / {
+      shown = $0
+      if (shown ~ /short: "/) { sub(/.*short: "/, "", shown) } else { sub(/.*label: "/, "", shown) }
+      sub(/".*/, "", shown)
+      if (length(shown) > 5) print shown
+    }' "$f")
+  [ -z "$long" ] || fail "a value a chip shows is longer than five letters: $long"
+  for want in '{ is: "subscription", label: "subscription", short: "sub",' '{ is: "api", label: "API key", short: "API",'; do
+    grep -qF -- "$want" "$f" || fail "SETTINGS does not have: $want"
+  done
+  part=$(settings_function '  chip(setting, current, busy, key, t) {')
+  [ -n "$part" ] || { fail "main.js has no chip(setting, current, busy, key, t)"; return; }
+  for want in '.w(STRIP.chip).h(STRIP.chipRow).flex_none()' '.tooltip(setting.hint)' \
+    'const now = setting.values.find((v) => v.is === current);' \
+    'const other = setting.values.find((v) => v.is !== current);' \
+    '.on_click((_e, cx) => this.toggle(setting, other, cx))' '.child(setting.chip)' 'now.short ?? now.label'; do
+    case $part in *"$want"*) ;; *) fail "chip() does not have: $want" ;; esac
+  done
+  part=$(settings_function '  grid(s, key, t) {')
+  [ -n "$part" ] || { fail "main.js has no grid(s, key, t)"; return; }
+  for want in 'SETTINGS.map((setting) => this.chip(setting, s.values?.[setting.key], s.busy, key, t))' \
+    '.w(GRID).h(GRID_TALL).flex_none().gap(STRIP.chipGap)' 'chips.slice(i * STRIP.columns, (i + 1) * STRIP.columns)'; do
+    case $part in *"$want"*) ;; *) fail "grid() does not have: $want" ;; esac
+  done
+  part=$(settings_function '  strip(s, shown, key) {')
+  for want in 'const wide = shown === "wide";' '.when(medium || wide, (el) => el' \
+    '.child(div().w(STRIP.line).h(GRID_TALL).flex_none().bg(t.border))' '.child(this.grid(s, key, t)))' \
+    '.when(!wide, (el) => el.child(this.button()));'; do
+    case $part in *"$want"*) ;; *) fail "strip() does not have: $want" ;; esac
+  done
+  [ "$(grep -c 'this.button()' <<<"$part")" = 1 ] || fail "strip() draws the cog other than on a face that is not wide: $part"
+  part=$(settings_function '  toggle(setting, to, cx) {')
+  for want in 'this.changing = true;' 'this.changing = false;'; do
+    case $part in *"$want"*) ;; *) fail "toggle() does not have: $want" ;; esac
+  done
+}
+
+# What ocnus refuses from a chip shows in its words, in a notification,
+# since the strip has no room for the popup's line of error: toggle() posts
+# what failure() made of it, or that ocnus could not run, on the strip. A
+# setting ocnus could not read shows "—", dimmed, with no click, and a
+# check draws it so, on a wide strip with the tests setting unread.
+case_agent_settings_strip_chip_says_a_refusal() {
+  local f=$AGENT_SETTINGS/main.js part want
+  [ -f "$f" ] || { fail "there is no herdr/mods/agent-settings/main.js"; return; }
+  part=$(settings_function '  toggle(setting, to, cx) {')
+  for want in 'if (r.code !== 0) failed = failure(r, `ocnus ${to.set.join(" ")}`);' \
+    'if (failed && props()?.strip) notify({ title: "Ocnus settings", body: failed, level: "error" });'; do
+    case $part in *"$want"*) ;; *) fail "toggle() does not have: $want" ;; esac
+  done
+  grep -qE '^import \{[^}]*\bnotify\b[^}]*\} from "herdr";$' "$f" || fail "main.js does not import notify from herdr"
+  part=$(settings_function '  chip(setting, current, busy, key, t) {')
+  for want in 'const known = Boolean(now);' '.when(busy || !known, (el) => el.opacity(0.5))' \
+    '.when(known && !busy, (el) => el.cursor_pointer()' 'known ? now.short ?? now.label : "—"'; do
+    case $part in *"$want"*) ;; *) fail "chip() does not have: $want" ;; esac
+  done
+  [ "$(grep -c 'on_click' <<<"$part")" = 1 ] || fail "chip() has a click outside the one it has when its value is known: $part"
+  part=$(settings_function '  render() {')
+  for want in 'strip({ list: SAMPLE, values: SAMPLE.values, busy: false, error: null }, "wide", "strip-wide")' \
+    'strip({ list: SAMPLE, values: some, busy: false, error: null }, "wide", "strip-unread")'; do
+    case $part in *"$want"*) ;; *) fail "render() does not draw for a check: $want" ;; esac
+  done
+}
+
+# The strip, its rows and its chips take every colour from Herdr's theme, by
+# name, so they read in a light theme and a dark one: no colour is written
+# out.
 case_agent_settings_strip_takes_theme_colours() {
   local part head bad
-  for head in '  strip(s, shown, key) {' '  stripRow(p, key, t) {' '  box(p, field, width, height, busy, key, t, open) {' '  button() {'; do
+  for head in '  strip(s, shown, key) {' '  stripRow(p, key, t) {' '  box(p, field, width, height, busy, key, t, open) {' '  button() {' \
+    '  grid(s, key, t) {' '  chip(setting, current, busy, key, t) {'; do
     part=$(settings_function "$head")
     [ -n "$part" ] || { fail "main.js has no ${head#  }"; continue; }
     bad=$(grep -oE "#[0-9a-fA-F]{3,8}\\b|rgba?\\(|hsla?\\(|0x[0-9a-fA-F]+|\\.(bg|text_color|border_color)\\([^t][^)]*\\)" <<<"$part")

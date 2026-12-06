@@ -5,10 +5,11 @@
 // bar, the mod is the strip: the rest of the banner strip, at the top of the
 // right column, right of the Ocnus banner. Where it has room, the strip
 // shows a row for each profile, its model and effort a click away, and the
-// cog at its right end opens the popup with the settings alone. Where it
-// has not, it shows the cog alone, which opens the whole popup. Which of the
-// two it shows is worked out in fit.js, from the strip's width, which the
-// tests run with node.
+// cog at its right end opens the popup with the settings alone. Where it has
+// more, it shows the rows and a chip for each setting, each a click from its
+// other value, and no cog. Where it has less, it shows the cog alone, which
+// opens the whole popup. Which of the three it shows is worked out in
+// fit.js, from the strip's width, which the tests run with node.
 //
 // The popup shows the model and effort each of ocnus's agent profiles
 // runs on, then the breakdown approval, whether the watch starts blocked
@@ -29,8 +30,8 @@
 // one made with the command soon after.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, theme, props, openOverlay, closeOverlay, checking, appHome, settings, shared, setShared, window } from "herdr";
-import { STRIP, ROWS, tall, need, face } from "./fit.js";
+import { exec, theme, props, openOverlay, closeOverlay, checking, appHome, settings, shared, setShared, window, notify } from "herdr";
+import { STRIP, ROWS, GRID, GRID_TALL, tall, need, face } from "./fit.js";
 
 const TIMEOUT_MS = 10000;
 // How often the strip looks for a new STAMP, which costs no command, and
@@ -63,11 +64,14 @@ const OLD_CLI = "This ocnus cannot show its settings in Herdr. Run: ocnus update
 // The settings below the profiles. Each is read with its command's --json,
 // and value() takes what it is set to from that JSON. A setting has two
 // values, and a click on the one not set runs its command, given timeout
-// milliseconds when the setting has one, and TIMEOUT_MS when not.
+// milliseconds when the setting has one, and TIMEOUT_MS when not. On a wide
+// strip, each is a chip, named chip, which shows the value it is set to:
+// its short label where it has one, and its label where it has not.
 const SETTINGS = [
   {
     key: "approval",
     name: "Breakdown approval",
+    chip: "Approval",
     hint: "Whether breakdown asks you to approve each card. Off, it approves a card it has no doubt about and starts its build phase",
     read: ["approval", "--json"],
     value: (got) => got?.approval?.breakdown,
@@ -79,6 +83,7 @@ const SETTINGS = [
   {
     key: "chain",
     name: "Start blocked cards",
+    chip: "Chain",
     hint: "Whether ocnus's watch starts each card once the cards that block it are done. Off, a card task start held waits in Todo until you start it",
     read: ["chain", "--json"],
     value: (got) => got?.chain,
@@ -90,6 +95,7 @@ const SETTINGS = [
   {
     key: "archive",
     name: "Archiving",
+    chip: "Archiving",
     hint: "Whether recording a card's merge archives it in Linear, and every other closed card of the space's teams",
     read: ["linear", "archive", "--json"],
     value: (got) => got?.archive,
@@ -101,6 +107,7 @@ const SETTINGS = [
   {
     key: "tests",
     name: "Test runs",
+    chip: "Tests",
     hint: "Whether the runs of ocnus's own tests on this machine share its processors, or go one at a time",
     read: ["tests", "--json"],
     value: (got) => got?.tests,
@@ -112,17 +119,19 @@ const SETTINGS = [
   {
     key: "billing",
     name: "Billing",
+    chip: "Billing",
     hint: "Which account the agents task new and task build start run on: your Claude subscription, or the Anthropic API key saved with ocnus billing key",
     read: ["billing", "--json"],
     value: (got) => got?.billing,
     values: [
-      { is: "subscription", label: "subscription", set: ["billing", "subscription"] },
-      { is: "api", label: "API key", set: ["billing", "api"] },
+      { is: "subscription", label: "subscription", short: "sub", set: ["billing", "subscription"] },
+      { is: "api", label: "API key", short: "API", set: ["billing", "api"] },
     ],
   },
   {
     key: "stack",
     name: "Stack slices",
+    chip: "Stacking",
     hint: "Whether a slice starts once the slice below it has passed its review step, on that slice's branch. Off, a slice waits for the slice below it to merge",
     read: ["stack", "--json"],
     value: (got) => got?.stack,
@@ -134,6 +143,7 @@ const SETTINGS = [
   {
     key: "host",
     name: "Host recording",
+    chip: "Host",
     hint: "Whether ocnus records how hard this machine works, and each test run, while its agents are open, for ocnus host report. Turning it off deletes every reading",
     read: ["host", "--json"],
     value: (got) => got?.host,
@@ -204,6 +214,7 @@ export default class AgentSettings extends View {
     this.error = null; // what went wrong last, in ocnus's words
     this.unlisted = null; // what the last read of the profiles said, when it failed
     this.busy = false; // a read or a change is running
+    this.changing = false; // a change of a setting is running, which the strip's chips dim for
     this.drawn = null; // what was read, as last drawn, to redraw only on a change
     // A popup the strip opened for one of a profile's values, as
     // { profile, field }: it shows that value's choices alone, and closes
@@ -348,10 +359,13 @@ export default class AgentSettings extends View {
 
   // Sets a setting to one of its values with its command, given the
   // setting's own timeout when it has one, then reads everything again, as
-  // set() does, so what is shown is what ocnus now says.
+  // set() does, so what is shown is what ocnus now says. What ocnus refuses
+  // from the strip's chips shows in a notification, in its words, since the
+  // strip has no room for the popup's line of error.
   toggle(setting, to, cx) {
     if (this.busy || this.values[setting.key] === undefined || this.values[setting.key] === to.is) return;
     this.busy = true;
+    this.changing = true;
     cx.notify();
     cx.spawn(async (cx) => {
       let failed = null;
@@ -362,9 +376,11 @@ export default class AgentSettings extends View {
         failed = `Could not run ocnus: ${e?.message ?? e}`;
       }
       if (!failed) this.changed();
+      if (failed && props()?.strip) notify({ title: "Ocnus settings", body: failed, level: "error" });
       const unread = await this.read();
       this.error = failed ?? unread;
       this.busy = false;
+      this.changing = false;
       this.drawn = null;
       this.redraw(cx);
     });
@@ -373,8 +389,9 @@ export default class AgentSettings extends View {
   render() {
     if (checking()) {
       // Every face, so that a check draws each of them once: the tab bar's
-      // button; the strip with the profiles, with the cog alone, and with
-      // what ocnus said when it could not read them; the popup, with a
+      // button; the strip with the profiles and the chips, with a setting
+      // unread, with the profiles, with the cog alone, and with what ocnus
+      // said when it could not read them; the popup, with a
       // refusal, with a profile's choices and a read going on, with the
       // tests setting unread, with the settings alone, and as the strip
       // opens it for one value.
@@ -383,6 +400,8 @@ export default class AgentSettings extends View {
       const popup = (s, key) => div().w(WIDTH).h(HEIGHT).flex_none().child(this.menu(s, key));
       return v_flex().size_full()
         .child(div().h(42).child(this.bar()))
+        .child(strip({ list: SAMPLE, values: SAMPLE.values, busy: false, error: null }, "wide", "strip-wide"))
+        .child(strip({ list: SAMPLE, values: some, busy: false, error: null }, "wide", "strip-unread"))
         .child(strip({ list: SAMPLE, error: null }, "medium", "strip"))
         .child(strip({ list: SAMPLE, error: null }, "narrow", "strip-narrow"))
         .child(strip({ list: null, error: "A sample of what ocnus says when it cannot read the profiles." }, "medium", "strip-error"))
@@ -395,7 +414,7 @@ export default class AgentSettings extends View {
     }
     const given = props() ?? {};
     if (given.menu) return this.menu(this, "menu");
-    if (given.strip) return this.strip({ list: this.list, error: this.unlisted }, face(this.width), "strip");
+    if (given.strip) return this.strip({ list: this.list, values: this.values, busy: this.changing, error: this.unlisted }, face(this.width), "strip");
     return this.bar();
   }
 
@@ -424,7 +443,8 @@ export default class AgentSettings extends View {
   }
 
   // The popup the cog opens: every row, or on a strip that shows the
-  // profiles, the settings alone, since the profiles are in the strip.
+  // profiles, the settings alone, since the profiles are in the strip. A
+  // strip that shows the chips too has no cog.
   popup() {
     if (props()?.strip && face(this.width) === "medium") {
       return { mod: "agent-settings", kind: "popup", width: WIDTH, height: SETTINGS_HEIGHT, props: { menu: true, only: "settings" } };
@@ -435,17 +455,21 @@ export default class AgentSettings extends View {
   // The banner strip's face, on vibe: the rest of the strip, right of the
   // Ocnus banner, on the same chrome with the same line under it, so that the
   // strip reads as one bar. Medium is a line after the banner, a row for each
-  // profile and the cog at the right end; narrow is the cog alone. The
-  // strip's width, which picks the face, is measured here: Herdr gives it in
-  // window px, which the zoom turns into the layout's.
-  //   s      what to draw: { list, error }, where error is what ocnus said
-  //          when it could not read the profiles
+  // profile and the cog at the right end; wide is medium's line and rows,
+  // then a second line and a chip for each setting, and no cog; narrow is the
+  // cog alone. The strip's width, which picks the face, is measured here:
+  // Herdr gives it in window px, which the zoom turns into the layout's.
+  //   s      what to draw: { list, values, busy, error }, where values is
+  //          what each setting is set to, by its key, busy is true while a
+  //          change of one is running, and error is what ocnus said when it
+  //          could not read the profiles
   //   shown  the face, as fit.js's face() gives it
   //   key    what the ids in it start with
   strip(s, shown, key) {
     const t = theme();
     const profiles = s.list?.profiles ?? [];
     const medium = shown === "medium";
+    const wide = shown === "wide";
     // In place of the rows: what ocnus said, on one line, whole on hover, or
     // that the first read is going on.
     let rows = v_flex().w(ROWS).flex_none().gap(STRIP.rowGap).children(profiles.map((p) => this.stripRow(p, key, t)));
@@ -463,13 +487,48 @@ export default class AgentSettings extends View {
         this.width = width;
         if (face(width) !== was) cx.notify();
       })
-      .when(medium, (el) => el
+      .when(medium || wide, (el) => el
         .child(div().w(STRIP.line).h(tall(Math.max(1, profiles.length))).flex_none().bg(t.border))
         .child(div().w(STRIP.margin).flex_none())
         .child(rows)
         .child(div().w(STRIP.margin).flex_none()))
+      .when(wide, (el) => el
+        .child(div().w(STRIP.line).h(GRID_TALL).flex_none().bg(t.border))
+        .child(div().w(STRIP.margin).flex_none())
+        .child(this.grid(s, key, t)))
       .child(div().flex_1())
-      .child(this.button());
+      .when(!wide, (el) => el.child(this.button()));
+  }
+
+  // The chips, on a wide strip: one for each setting, in SETTINGS' order,
+  // in rows of STRIP.columns.
+  grid(s, key, t) {
+    const chips = SETTINGS.map((setting) => this.chip(setting, s.values?.[setting.key], s.busy, key, t));
+    const rows = Math.ceil(chips.length / STRIP.columns);
+    return v_flex().w(GRID).h(GRID_TALL).flex_none().gap(STRIP.chipGap)
+      .children(Array.from({ length: rows }, (_, i) => h_flex().flex_none().gap(STRIP.chipGap)
+        .children(chips.slice(i * STRIP.columns, (i + 1) * STRIP.columns))));
+  }
+
+  // A setting's chip: its short name, then the value it is set to, marked as
+  // the popup marks it, and what the setting does on hover, as in the popup.
+  // A click sets it to its other value. With no value, when ocnus could not
+  // read it, it shows "—", dimmed, and cannot be clicked; while a change is
+  // going on, none can.
+  chip(setting, current, busy, key, t) {
+    const now = setting.values.find((v) => v.is === current);
+    const other = setting.values.find((v) => v.is !== current);
+    const known = Boolean(now);
+    return h_flex().id(`${key}-chip-${setting.key}`).w(STRIP.chip).h(STRIP.chipRow).flex_none().px(5).gap(4)
+      .items_center().rounded(5).border_1().border_color(t.input).bg(t.raised).text_size(11)
+      .tooltip(setting.hint)
+      .when(busy || !known, (el) => el.opacity(0.5))
+      .when(known && !busy, (el) => el.cursor_pointer().hover((h) => h.bg(t.hover))
+        .on_click((_e, cx) => this.toggle(setting, other, cx)))
+      .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(setting.chip))
+      .child(div().flex_none().px(3).rounded(3).text_color(t.foreground)
+        .when(known, (el) => el.bg(t.selected))
+        .child(known ? now.short ?? now.label : "—"));
   }
 
   // A profile's row in the strip: its name, with what starts on it on
