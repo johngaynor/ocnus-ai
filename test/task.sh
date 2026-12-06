@@ -1872,15 +1872,16 @@ checkout_state() {
 # A card typed research gets the research agent in place of the write-up
 # agent: in the tab named after the card, in the card's task, in the
 # worktree of the space's one repo, with the research profile on the
-# write-up profile's model and effort, never the build's, and the research
-# first message, which names sdlc-research and none of the other steps'
-# skills. Its session is a write-up session, and its log starts with
-# research next. Claude Code asks once to trust the repo, as in any task of
-# one repo.
+# research profile's model and effort, set with `profile set research`,
+# never the write-up's or the build's, and the research first message, which
+# names sdlc-research and none of the other steps' skills. Its session is a
+# write-up session, and its log starts with research next. Claude Code asks
+# once to trust the repo, as in any task of one repo.
 task_new_starts_a_research_agent() {
   research_demo api
   local mcp="--mcp-config=$REPO/agents/linear-mcp.json" call task skill
-  "$E" profile set write-up model sonnet >/dev/null && "$E" profile set write-up effort high >/dev/null &&
+  "$E" profile set research model sonnet >/dev/null && "$E" profile set research effort high >/dev/null &&
+    "$E" profile set write-up model fable >/dev/null && "$E" profile set write-up effort medium >/dev/null &&
     "$E" profile set build model haiku >/dev/null && "$E" profile set build effort low >/dev/null ||
     fail "could not set the profiles"
   "$E" task new demo ABC-1 >"$TMP/out" 2>&1 || fail "task new exited non-zero: $(cat "$TMP/out")"
@@ -1889,7 +1890,7 @@ task_new_starts_a_research_agent() {
   [ "$(jq -r '.name + " " + .folder' <<< "$call")" = "ABC-1 $RT/api" ] ||
     fail "the tab is not ABC-1 in the worktree of api in the card's task: $call"
   [ "$(tab_argv)" = "[\"env\",\"-u\",\"ANTHROPIC_API_KEY\",\"-u\",\"ANTHROPIC_AUTH_TOKEN\",\"claude\",\"--agent=ocnus-research\",\"--strict-mcp-config\",\"$mcp\",\"--model=sonnet\",\"--effort=high\",$(usage_settings_json demo ABC-1 write-up subscription)]" ] ||
-    fail "the research agent did not start with its profile on the write-up's sonnet at high: $(tab_argv)"
+    fail "the research agent did not start with its profile on the research profile's sonnet at high: $(tab_argv)"
   [ "$(sessions_of ABC-1)" = "write-up claude $(cat "$TMP/tab-session")" ] ||
     fail "the agent's session is not recorded as a write-up session: $(sessions_of ABC-1)"
   task=$(jq -r '.task' <<< "$call")

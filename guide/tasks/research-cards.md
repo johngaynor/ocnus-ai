@@ -1,7 +1,7 @@
 # Tasks: research cards
 
 A research card, one typed `research` in Linear, asks a question instead of asking for a change, such as how something works or which way to go.
-`task new` starts a research agent for it, in the write-up agent's place: it runs the `sdlc-research` skill, with the `ocnus-research` phase profile on the `write-up` profile's model and effort.
+`task new` starts a research agent for it, in the write-up agent's place: it runs the `sdlc-research` skill, with the `ocnus-research` phase profile on the `research` profile's model and effort (see [Setting up a machine: the profiles](../setting-up/profiles.md)).
 The agent reads the space's repos and searches the web, and writes on the card the Question, what would count as an answer, the Findings, which open with the answer, and the Notes they rest on.
 The Findings end with the cards it proposes to build from what it found, numbered, each with a title, what to change and why.
 It works in a task of its own, which `task new` makes first, as `task start` makes one, but with each repo's worktree at its default branch and on no branch, and its tab starts there.

@@ -27,7 +27,7 @@ Usage:
                                        (--json for programs)
   ocnus profile set <profile> <model|effort> <value>
                                        set the model or the effort of one profile: write-up,
-                                       build, reviewer or verifier
+                                       build, research, reviewer or verifier
   ocnus task ls <space> [--json]       list the open cards of the space's Linear teams, by status
   ocnus task new <space> <card> [--quick]
                                        write a card up: an agent defines, plans and breaks it down,
@@ -239,8 +239,8 @@ found, each with a title, what to change and why.
 `task new` makes that task first, as `task start` makes one, but with each
 repo's worktree at its default branch and on no branch, and the tab starts
 there. It stops when the card has a task already.
-claude starts with the ocnus-research profile, on the write-up's model and
-effort.
+claude starts with the ocnus-research profile, on the research profile's
+model and effort.
 It asks you once which of those cards to make, all, some, by number, or
 none, or whether to look further; when the Findings propose none, it asks
 whether to close the card or look further.
@@ -610,8 +610,8 @@ whatever your own sessions have. claude starts with one, ocnus-write-up
 for `task new` and ocnus-build for `task build`, and with Linear's MCP
 server alone (agents/linear-mcp.json), not the servers of your own sessions.
 For a research card, `task new` starts it with ocnus-research, which has no
-Edit or Write tool, and searches and reads the web, on the write-up's model
-and effort.
+Edit or Write tool, and searches and reads the web, on the research
+profile's model and effort.
 Claude Code asks once to sign in to Linear as linear-server on a machine
 where it is not signed in under that name. When the profile is not linked,
 both stop before starting anything; run `ocnus update`. Another harness
@@ -621,7 +621,8 @@ Each profile runs on the model and effort that ~/.config/ocnus/settings.json
 names for it. `install` and `update` make the file when it is missing, with
 every profile on opus at xhigh effort, and never change one that is there.
 `profile ls` shows them, and `profile set` changes one: write-up is the agent
-`task new` starts, a research card's among them, build the one `task build` starts, and reviewer and
+`task new` starts, research the one it starts for a research card, build
+the one `task build` starts, and reviewer and
 verifier the ocnus-reviewer and ocnus-verifier subagents, for work on
 ocnus itself. A model is one of claude's aliases (fable, opus, sonnet,
 haiku) or a full model name like claude-opus-5-5, and an effort is low,

@@ -55,10 +55,10 @@ HARNESS=${OCNUS_HARNESS:-claude}
 # `task build`, whose one session also reviews the build. Each runs on the
 # model and effort the settings file names for it, under the name after it
 # (settings.sh). The research's is for `task new` too, for a research card,
-# and runs on the write-up's model and effort, CARD_SETTINGS.
+# and runs on a model and effort of its own in the same way.
 CARD_PROFILE=ocnus-write-up CARD_SETTINGS=write-up
 BUILD_PROFILE=ocnus-build BUILD_SETTINGS=build
-RESEARCH_PROFILE=ocnus-research
+RESEARCH_PROFILE=ocnus-research RESEARCH_SETTINGS=research
 # The MCP servers a profile's session has, and no others: Linear's own, under
 # the name the profiles' tools are given with.
 PROFILE_MCP=$REPO/agents/linear-mcp.json
@@ -319,8 +319,8 @@ open_agent_tab() {
 # card has a type.
 #
 # A card Linear says is typed research gets the research agent instead, in
-# a tab of the same name, with the research profile on the write-up's model
-# and effort: it answers the card's question on the card, and its one step,
+# a tab of the same name, with the research profile on its own model and
+# effort: it answers the card's question on the card, and its one step,
 # research, takes the write-up phase's place, so its session is recorded as
 # a write-up session. A card of any other type, or with none, or whose type
 # Linear did not give, is written up; sdlc-define stops on one that is typed
@@ -343,7 +343,7 @@ open_agent_tab() {
 TASK_NEW_USAGE='ocnus task new <space> <card> [--quick]'
 task_new() {
   local name=${1:-} card='' quick=0 dir skill prompt skills=$CARD_SKILLS first=$CARD_PROMPT profile=$CARD_PROFILE kind=''
-  local folder repos=() repo task tdir='' f low
+  local settings=$CARD_SETTINGS folder repos=() repo task tdir='' f low
   dir=$(space_dir "$name")
   [ "$#" -eq 0 ] || shift
   while [ "$#" -gt 0 ]; do
@@ -371,7 +371,7 @@ task_new() {
   if [ "$CARD_TYPE" = research ]; then
     [ "$quick" = 0 ] ||
       die "$card is a research card, which asks a question and has no write-up, so it takes no quick path. Start it with: ocnus task new $name $card. Nothing was changed."
-    skills=$RESEARCH_SKILLS first=$RESEARCH_PROMPT profile=$RESEARCH_PROFILE kind=research
+    skills=$RESEARCH_SKILLS first=$RESEARCH_PROMPT profile=$RESEARCH_PROFILE settings=$RESEARCH_SETTINGS kind=research
   elif [ "$quick" = 1 ]; then
     skills=$QUICK_SKILLS first=$QUICK_PROMPT kind=quick
   fi
@@ -379,7 +379,7 @@ task_new() {
     [ -f "$SKILLS_HOME/$skill/SKILL.md" ] ||
       die "the $skill skill is not in $SKILLS_HOME, so the agent could not use it. Run: ocnus update"
   done
-  profile_args "$profile" "$CARD_SETTINGS" "$name" "$card" write-up
+  profile_args "$profile" "$settings" "$name" "$card" write-up
   # claude is told the ID of its session, so that ocnus knows which
   # conversation is this card's write-up agent's (sessions.sh).
   session_new
