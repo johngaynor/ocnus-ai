@@ -136,7 +136,7 @@
               "id": "brainstorm-head",
               "type": "block",
               "size": {
-                "px": 44
+                "px": 80
               },
               "content": {
                 "mod": "brainstorm"

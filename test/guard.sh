@@ -228,17 +228,23 @@ billing_is_refused_in_a_worktree() {
   refused billing nonsense
 }
 
-# Finding a space's Brainstorm chat starts it when none is running, and
-# links the space's repos and trusts its folder first, so `brainstorm` is
-# refused, with --json or without, and for a space whose chat runs too.
+# Finding a space's Brainstorm chats starts one when none is running, and
+# links the space's repos and trusts its folder first, and records the chats
+# it finds, so `brainstorm` is refused, with --json or without, and for a
+# space whose chat runs too. So are --new, which starts another chat, and
+# --close, which ends one.
 guard_refuses_brainstorm() {
   guard_machine
   refused brainstorm demo
   refused brainstorm demo --json
+  refused brainstorm demo --new
+  refused brainstorm demo --close chA --json
   stub_core
-  printf '%s\n' '{"terminals":[{"address":"t7","state":"live","labels":{"ocnus.brainstorm":"demo"}}]}' > "$TMP/hc-ls.json"
+  printf '%s\n' '{"terminals":[{"address":"t7","state":"live","labels":{"ocnus.brainstorm":"demo","ocnus.brainstorm.chat":"chA"}}]}' > "$TMP/hc-ls.json"
   rm -f "$TMP/hc-calls.log"
   refused brainstorm demo --json
+  refused brainstorm demo --new --json
+  refused brainstorm demo --close chA
   refused brainstorm nope
 }
 
