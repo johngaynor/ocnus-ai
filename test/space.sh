@@ -199,7 +199,7 @@ case_space_new_leaves_broken_claude_state() {
 
 # jq 1.6, which Debian 12 and Ubuntu 22.04 ship, exits zero for an empty file
 # even when it is asked to judge its answer. The stand-in (old_jq, in
-# helpers.sh) does the same.
+# helpers/tools.sh) does the same.
 case_space_new_is_not_fooled_by_an_old_jq() {
   local out
   old_jq

@@ -620,7 +620,7 @@ case_two_cards_adding_merge_clean() {
   cp "$ROOT/herdr/README.md" "$CARDS/herdr/README.md"
   cp "$ROOT/$C" "$CARDS/$C"
   cp "$ROOT/$W" "$CARDS/$W"
-  cp "$ROOT/test/run.sh" "$ROOT/test/helpers.sh" "$CARDS/test/"
+  cp -R "$ROOT/test/run.sh" "$ROOT/test/helpers" "$CARDS/test/"
   cards_git add -A
   cards_git commit -q -m 'the docs and the runner'
   add_a_card first aaa git

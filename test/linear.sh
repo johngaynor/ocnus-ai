@@ -1,6 +1,6 @@
 # Tests for what ocnus asks of Linear. Sourced by test/run.sh. No case
 # reaches Linear: a stand-in curl answers from canned files (stub_linear, in
-# helpers.sh).
+# helpers/linear.sh).
 
 # What Linear answers when asked who a key belongs to.
 VIEWER='{"data":{"viewer":{"id":"u-1","name":"Ada Lovelace"}}}'
@@ -243,7 +243,7 @@ case_linear_key_writes_nothing_into_a_folder_where_the_env_file_should_be() {
 }
 
 # jq 1.6 exits zero for -e when it is given no JSON at all (old_jq, in
-# helpers.sh). What jq prints decides, so an answer that names nobody is
+# helpers/tools.sh). What jq prints decides, so an answer that names nobody is
 # still not Linear's word on the key, an empty one included.
 case_linear_key_refuses_an_answer_that_names_no_user_with_an_old_jq() {
   stub_linear; old_jq

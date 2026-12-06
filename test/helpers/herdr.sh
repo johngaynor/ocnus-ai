@@ -1,0 +1,252 @@
+# Stand-ins for herdr-app and for herdr-core's hc, what they were asked, and
+# what they answer with: the tabs Herdr has open and the terminals herdr-core
+# runs. Sourced by test/run.sh.
+
+# The last thing asked of Herdr.
+last_call() { tail -n 1 "$TMP/herdr-calls.log"; }
+
+# Every call made to the stand-in `hc`, one line each: `stub hc` and the
+# stand-ins below all log them here.
+hc_calls() { cat "$TMP/hc-calls.log" 2>/dev/null; }
+
+# A stand-in for `hc` that knows what each terminal is doing, for tests of
+# what `task log` says about a card's agent. It logs each call's arguments on
+# one line, answers `hc get <t> --json` with $TMP/hc-get-<t>.json, and fails
+# as hc does for any other terminal, or any other command. The environment
+# each call sees goes in hc-env.log, as stub_core's does.
+stub_hc_status() {
+  cat > "$TMP/bin/hc" <<EOF
+#!/usr/bin/env bash
+echo "\$*" >> "$TMP/hc-calls.log"
+{ printf '@@ %s\n' "\${*:1:2}"; env; } >> "$TMP/hc-env.log"
+if [ "\$1" = get ] && [ "\${3:-}" = --json ] && [ -f "$TMP/hc-get-\$2.json" ]; then
+  cat "$TMP/hc-get-\$2.json"
+  exit 0
+fi
+echo '{"error":{"kind":"not_found","message":"no such terminal"}}' >&2
+exit 3
+EOF
+  chmod +x "$TMP/bin/hc"
+}
+
+# A stand-in for herdr-core's `hc`, for tests of the agents ocnus starts
+# and labels in it. It logs each call's arguments on one line of
+# hc-calls.log, and answers:
+#   server status    with the core, or fails while $TMP/core-stopped exists
+#   server start     by removing $TMP/core-stopped, or fails and leaves it
+#                    while $TMP/core-wont-start exists
+#   run              with the new terminal's address, t9. Its arguments go in
+#                    $TMP/hc-run.json as a JSON list, one string each, since
+#                    the first message they end with has several lines, and
+#                    the same list goes on a line of $TMP/hc-runs.jsonl, which
+#                    keeps every run. A run with --name <name> fails instead,
+#                    running nothing and writing neither, while
+#                    $TMP/hc-live-<name> exists: as hc refuses a name that a
+#                    live terminal holds.
+#   ls --json        with $TMP/hc-ls.json, or no terminals, keeping those whose
+#                    "labels" have every --label given. As the real one does,
+#                    it shows no labels: `get` does.
+#   get <t> --json   with $TMP/hc-get-<t>.json, as stub_hc_status does
+#   send <t> <text>, wait <t>
+#                    by moving $TMP/hc-get-<t>.after-send.json, or
+#                    .after-wait.json, over $TMP/hc-get-<t>.json when it is
+#                    there: what hc shows once the agent has exited, or once
+#                    its turn has ended. A send fails, as hc refusing it,
+#                    while $TMP/hc-send-fails exists.
+#   label, keep, kill
+#                    by doing nothing
+# and fails as hc does for anything else. The environment each call sees goes
+# in hc-env.log (see in_claude_session).
+stub_core() {
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/hc"
+printf '%s\n' "$*" >> "$T/hc-calls.log"
+{ printf '@@ %s\n' "${*:1:2}"; env; } >> "$T/hc-env.log"
+case $1 in
+  server)
+    case ${2:-} in
+      status)
+        if [ -e "$T/core-stopped" ]; then
+          echo '{"error":{"kind":"unavailable","message":"herdr-core is not running"}}' >&2
+          exit 1
+        fi
+        echo '{"core":{"name":"test"},"live":0,"version":"0.1.22"}'
+        exit 0 ;;
+      start)
+        if [ -e "$T/core-wont-start" ]; then
+          echo 'herdr-core did not start: address already in use' >&2
+          exit 1
+        fi
+        rm -f "$T/core-stopped"
+        exit 0 ;;
+    esac ;;
+  run)
+    shift
+    prev=''
+    for a in "$@"; do
+      [ "$a" != -- ] || break
+      if [ "$prev" = --name ] && [ -e "$T/hc-live-$a" ]; then
+        printf '{"error":{"kind":"conflict","message":"a live terminal is called %s already"}}\n' "$a" >&2
+        exit 1
+      fi
+      prev=$a
+    done
+    # Through NULs, not jq's --args, which would take --bg for its own.
+    printf '%s\0' "$@" | jq -Rsc 'split("\u0000") | .[:-1]' > "$T/hc-run.json"
+    cat "$T/hc-run.json" >> "$T/hc-runs.jsonl"
+    echo '{"address":"t9","state":"live"}'
+    exit 0 ;;
+  ls)
+    out=$(cat "$T/hc-ls.json" 2>/dev/null) || out='{"terminals":[]}'
+    while [ "$#" -gt 0 ]; do
+      if [ "$1" = --label ]; then
+        out=$(printf '%s' "$out" | jq -c --arg k "${2%%=*}" --arg v "${2#*=}" \
+          '.terminals |= map(select((.labels // {})[$k] == $v))')
+        shift
+      fi
+      shift
+    done
+    printf '%s' "$out" | jq -c 'del(.terminals[].labels)'
+    exit 0 ;;
+  get)
+    if [ "${3:-}" = --json ] && [ -f "$T/hc-get-$2.json" ]; then
+      cat "$T/hc-get-$2.json"
+      exit 0
+    fi ;;
+  send | wait)
+    if [ "$1" = send ] && [ -e "$T/hc-send-fails" ]; then
+      echo '{"error":{"kind":"busy","message":"the terminal did not take the text"}}' >&2
+      exit 1
+    fi
+    [ ! -f "$T/hc-get-${2:-}.after-$1.json" ] || mv "$T/hc-get-$2.after-$1.json" "$T/hc-get-$2.json"
+    exit 0 ;;
+  label | keep | kill) exit 0 ;;
+esac
+echo '{"error":{"kind":"not_found","message":"no such terminal"}}' >&2
+exit 3
+EOF
+  chmod +x "$TMP/bin/hc"
+}
+
+# The arguments of the last `hc run` after its --: the command it runs. The
+# session ID an agent's claude is given, as --session-id=<ID>, is new at each
+# start, so it is set aside: the ID alone goes in $TMP/hc-session, which is
+# empty when the command had none, and the arguments are printed without it.
+hc_run_argv() {
+  jq -r '.[(index("--") + 1):][] | select(startswith("--session-id=")) | ltrimstr("--session-id=")' \
+    "$TMP/hc-run.json" > "$TMP/hc-session" 2>/dev/null
+  jq -c '.[(index("--") + 1):] | map(select(startswith("--session-id=") | not))' "$TMP/hc-run.json" 2>&1
+}
+# Its arguments before the --: its options.
+hc_run_opts() { jq -c '.[:index("--")]' "$TMP/hc-run.json" 2>&1; }
+# The value of the label $1 that the last `hc run` gave, or nothing.
+hc_run_label() {
+  jq -r --arg k "$1" '. as $a | [range(0; index("--")) | select($a[.] == "--label") | $a[. + 1]]
+    | map(select(startswith($k + "="))) | (.[0] // "") | ltrimstr($k + "=")' "$TMP/hc-run.json" 2>/dev/null
+}
+
+# The tabs Herdr has open in demo's space, which the stub herdr-app prints for
+# `herdr-app ls`: one argument per tab, its name and its terminals, as
+# ABC-122:t1 or abc-122-fix-it:t2,t3 (ABC-122: for a tab with none). Another
+# space, for another folder, has tabs of the same names, whose terminal tx
+# hc knows nothing about, so a card's agent is looked for in its own space
+# alone.
+herdr_tabs() {
+  local dir spec tabs='[]'
+  dir=$(cd -P "$P/demo" && pwd)
+  for spec in "$@"; do
+    tabs=$(jq -c --arg name "${spec%%:*}" --arg terms "${spec#*:}" \
+      '. + [{id: ("tb-" + $name), name: $name, active: false, settled: false,
+        terminals: [$terms | splits(",") | select(. != "") | {terminal: ., status: null}]}]' <<< "$tabs")
+  done
+  jq -n --arg dir "$dir" --arg other "$TMP/elsewhere" --argjson tabs "$tabs" \
+    '{recent: [], spaces: [
+      {id: "sp-other", name: "other", folder: $other, tabs: [
+        {id: "tb-x1", name: "ABC-122", terminals: [{terminal: "tx", status: "blocked"}]},
+        {id: "tb-x2", name: "abc-122-fix-it", terminals: [{terminal: "tx", status: "blocked"}]}]},
+      {id: "sp-demo", name: "demo", folder: $dir, tabs: $tabs}]}' > "$TMP/herdr-ls.json"
+}
+
+# The terminals herdr-core runs, which stub_core prints for `hc ls --json`,
+# labelled as `task new` and `task start` label an agent's terminal: one
+# argument per tab of demo's space, its name and its terminals, as
+# ABC-122:t1 or abc-122-fix-it:t2,t3, each labelled with the space, the card
+# and the tab. Another space has a terminal, ty, labelled with a tab named
+# ABC-122, whose agent hc says is blocked, so a card's agent is looked for
+# among its own space's terminals alone. hc_term, run after this, gives each
+# terminal's `hc get` the same labels.
+core_terminals() {
+  local spec terms='[]'
+  for spec in "$@"; do
+    terms=$(jq -c --arg name "${spec%%:*}" --arg terms "${spec#*:}" '
+      (($name | ascii_upcase | capture("^(?<c>[A-Z]+-[0-9]+)") | .c) // $name) as $card
+      | . + [$terms | splits(",") | select(. != "")
+        | {address: ., agent: "claude-code", state: "live",
+           labels: {"ocnus.space": "demo", "ocnus.card": $card, "ocnus.tab": $name}}]' <<< "$terms")
+  done
+  jq -n --argjson terms "$terms" '{terminals: ($terms + [{address: "ty", agent: "claude-code", state: "live",
+    labels: {"ocnus.space": "other", "ocnus.card": "ABC-122", "ocnus.tab": "ABC-122"}}])}' > "$TMP/hc-ls.json"
+  printf '%s\n' '{"address":"ty","pid":4300,"state":"live","labels":{"ocnus.space":"other","ocnus.card":"ABC-122","ocnus.tab":"ABC-122"},"foreground":{"pid":4301,"name":"2.1.332"},"status":{"app":"claude-code","state":"blocked","kind":"permission"},"status_ms":null,"reported":true}' \
+    > "$TMP/hc-get-ty.json"
+}
+
+# What hc says about the terminal $1: its status $2 (blocked, error, working,
+# done or idle, or none for one that has reported none), the kind $3 a
+# blocked one gives (permission, question or auth, or nothing), and $4 what
+# is in its foreground: agent, a program other than its shell (the default),
+# or shell, its own shell, as when the agent has exited or never started. A
+# status changed 125 seconds ago. Its labels are the ones core_terminals
+# gave it, or none.
+hc_term() {
+  local t=$1 state=$2 kind=${3:-} fg=${4:-agent} status=null ms=null fgpid=4201 labels='{}'
+  [ "$fg" = agent ] || fgpid=4200
+  if [ "$state" != none ]; then
+    status=$(jq -cn --arg s "$state" --arg k "$kind" \
+      '{app: "claude-code", state: $s} + (if $k == "" then {} else {kind: $k} end)')
+    ms=$(( ($(date +%s) - 125) * 1000 ))
+  fi
+  [ ! -f "$TMP/hc-ls.json" ] ||
+    labels=$(jq -c --arg t "$t" 'first(.terminals[]? | select(.address == $t) | .labels) // {}' "$TMP/hc-ls.json")
+  printf '{"address":"%s","pid":4200,"state":"live","argv":["/bin/zsh","-l"],"labels":%s,"foreground":{"pid":%s,"name":"2.1.332"},"status":%s,"status_ms":%s,"reported":%s}\n' \
+    "$t" "$labels" "$fgpid" "$status" "$ms" "$([ "$state" = none ] && echo false || echo true)" > "$TMP/hc-get-$t.json"
+}
+
+# herdr-core runs a `task close` for the card $1 that waits for its agent's
+# turn to end, as start_close starts it: a live terminal named
+# ocnus-close-<the card in lower case>, with no labels, which `hc ls --json`
+# lists with its name, `hc get` answers for by that name, and whose name hc
+# refuses to another run (stub_core). Run it after core_terminals, which
+# writes the list afresh. close_ends takes it away again, as once it has
+# ended.
+close_waits() {
+  local name
+  name=ocnus-close-$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+  [ -f "$TMP/hc-ls.json" ] || echo '{"terminals":[]}' > "$TMP/hc-ls.json"
+  jq -c --arg n "$name" '.terminals += [{address: ("c-" + $n), name: $n, agent: null, state: "live"}]' \
+    "$TMP/hc-ls.json" > "$TMP/hc-ls.next" && mv "$TMP/hc-ls.next" "$TMP/hc-ls.json"
+  printf '{"address":"c-%s","name":"%s","pid":4800,"state":"live","labels":{},"status":null}\n' "$name" "$name" \
+    > "$TMP/hc-get-$name.json"
+  : > "$TMP/hc-live-$name"
+}
+close_ends() {
+  local name
+  name=ocnus-close-$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+  jq -c --arg n "$name" '.terminals |= map(select(.name != $n))' "$TMP/hc-ls.json" > "$TMP/hc-ls.next" &&
+    mv "$TMP/hc-ls.next" "$TMP/hc-ls.json"
+  rm -f "$TMP/hc-get-$name.json" "$TMP/hc-live-$name"
+}
+
+# A stand-in for herdr-app that logs its calls, and the environment each one
+# sees in herdr-env.log, says Herdr is running only when $1 is running, and
+# answers `ls` with the tabs herdr_tabs wrote, exiting with $2 (0 when left
+# out).
+herdr_as() {
+  cat > "$TMP/bin/herdr-app" <<EOF
+#!/usr/bin/env bash
+echo "\$*" >> "$TMP/herdr-calls.log"
+{ printf '@@ %s\n' "\${*:1:2}"; env; } >> "$TMP/herdr-env.log"
+if [ "\$1" = status ] && [ "$1" = running ]; then echo '  "layout": "test",'; fi
+if [ "\$1" = ls ]; then cat "$TMP/herdr-ls.json"; exit ${2:-0}; fi
+exit 0
+EOF
+  chmod +x "$TMP/bin/herdr-app"
+}
