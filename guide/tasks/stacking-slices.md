@@ -9,6 +9,7 @@ The slice below no longer holds it then, but every other card that blocks it sti
 ```sh
 ocnus task stack my-space ABC-102      # the slice below, and each repo's base and commit (--json for programs)
 ocnus task restack my-space ABC-102    # rebase each stacked branch onto the newest commit of its base
+ocnus task restack my-space ABC-102 --onto-default   # rebuild the slice on its default branch, without the slice below's work
 ```
 
 The slice's refresh step checks its Plan against the slice below's branch, and its pull request goes into that branch, not as a draft, so that it shows only the slice's own commits.
@@ -38,6 +39,19 @@ Before it finishes one, it moves the worktree to the head GitHub merged when Git
 A stack on GitHub merges only while each branch in it sits on the newest commit of the one below, so once the default branch moves ahead, the watch rebases the bottom slice's branch onto it and pushes it with lease, then each slice above onto that, in the same pass.
 It never does so while the slice's agent is at work, or in a worktree with changes not committed.
 When it cannot, as for a rebase that conflicts or a push GitHub refuses, it wakes the bottom slice's agent once, to bring it up to date with `task restack`, which does the same.
+
+Closing a slice's pull request without merging it keeps its branch, on GitHub and in its task: ocnus deletes neither.
+At each pass, the watch's one call to GitHub also asks about the branch below each slice whose stack is open, and the branches below that one, so it sees the closed pull request whatever the closed slice's own agent is doing.
+It then tells the agent of each slice above the closed one, once for that pull request and only while the agent is not at work, to stop where it is, in whatever step, and ask you whether to rebuild its slice or to cancel it.
+Nothing of the slice is rebased, pushed or moved before you answer.
+When you answer rebuild for the slice right above the closed one, its agent runs `ocnus task restack <space> <card> --onto-default`, which rebuilds the slice on its default branch without the closed slice's work.
+It takes the slice's pull request off its stack on GitHub, where it is in one, rebases the slice's own commits onto the default branch, pushes a branch GitHub has with the same `--force-with-lease`, to the slice's own branch alone, moves its pull request into the default branch with `gh pr edit --base`, and drops its stack record, so that `task stack` says the slice is not stacked.
+GitHub takes every pull request that has not merged off a stack at once, so the others leave that stack too, and the watch puts those still stacked in a new stack at a later pass.
+A rebase that conflicts stops there, under way, for the agent to settle, and `task restack` then takes it up, pushes the branch and moves its pull request.
+The agent then goes back to the refresh step, since the slice's Plan was written for work built on the closed slice's.
+When you answer rebuild for a slice further up, it stays on the slice below it, and the watch brings it onto that slice's rebuilt branch, as it does any change pushed below, so that it loses the closed slice's work then.
+When you answer cancel, the agent closes the slice's pull request with `gh pr close`, keeping its branch, moves the card to Canceled in Linear with `ocnus linear move <card> canceled`, and ends its run, and the slice's task stays.
+The cancelled slice's pull request is closed then, so the watch asks the slice above it in turn.
 
 `ocnus stack off` turns stacking off: a slice already started on the slice below's branch stays there, and `task restack` still brings it up to date.
 See [Setting up a machine: stacking](../setting-up/stacking.md) for the setting.

@@ -44,8 +44,16 @@
 # The stack pass links a stacked slice's pull request into a stack with the
 # one below it (stack.sh), and `task answer` merges one in a stack with
 # GitHub's asynchronous merge, which GitHub asks for to merge a stacked pull
-# request (github_merge_async). Nothing else here changes anything on GitHub,
-# and nothing turns on auto-merge.
+# request (github_merge_async). `task restack --onto-default`, which rebuilds
+# a slice without the work of a slice below whose pull request was closed
+# without merging, first has GitHub take the slice's pull request off its
+# stack (github_unstack). Nothing else here changes anything on GitHub, and
+# nothing turns on auto-merge.
+#
+# The same call says what became of the pull request below each stacked
+# slice: the stack pass adds the branch each one sits on to the branches of
+# the cards that wait (stack_asks, in stack.sh), and wakes the agent of each
+# slice above one closed without merging.
 
 # The most worktrees one call asks about. More are asked about in calls of
 # this many, so the common case stays one call.
@@ -285,6 +293,18 @@ github_pull() {
   GITHUB_PULL_REPO=repos/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}
   GITHUB_PULL=$GITHUB_PULL_REPO/pulls/$GITHUB_PULL_NUMBER
 }
+
+# Take the pull requests that have not merged off a stack on GitHub, with
+# its REST API (github_rest): GitHub has no call that takes one alone off.
+# Each keeps the branch it goes into, and is linked to the others no more.
+# One GitHub cannot take off, as one queued to merge, stays, with those that
+# have merged: then GitHub's answer, in the file given, is the stack as it is
+# left, with its pull_requests. With none left the stack is gone, and the
+# answer is empty. It fails as github_rest does, with the status in
+# GITHUB_REST_CODE and why in GITHUB_REST_WHY: 404 for a stack GitHub does not
+# have, 409 while another request changes it, 422 when it can take none off.
+#   github_unstack <a file for GitHub's answer> <repos/<owner>/<repo>> <the stack's number>
+github_unstack() { github_rest "$1" POST "$2/stacks/$3/unstack"; }
 
 # Ask GitHub what the merge of each branch's newest pull request needs, in
 # one call, as github_pulls asks for each one's state: the same lines on
