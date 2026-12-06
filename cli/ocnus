@@ -29,8 +29,10 @@ Usage:
                                        set the model or the effort of one profile: write-up,
                                        build, reviewer or verifier
   ocnus task ls <space> [--json]       list the open cards of the space's Linear teams, by status
-  ocnus task new <space> <card>        write a card up: an agent defines, plans and breaks it down,
+  ocnus task new <space> <card> [--quick]
+                                       write a card up: an agent defines, plans and breaks it down,
                                        or for a research card answers its question on the card
+                                       (--quick: write a small card up in one short step instead)
   ocnus task start <space> <card> [--type <type> --title <title>] [<repo>[:<group>[,<group>...]] ...]
                                        start the work: a worktree per repo, opened as a tab
                                        where the agent builds the card
@@ -207,6 +209,15 @@ once it is opened. herdr-core is started when it is not running.
 claude starts with the ocnus-write-up profile (see below).
 With a Linear key saved, it first checks that Linear has the card, and stops
 on a mistyped ID; when Linear cannot be asked, it starts the card anyway.
+With --quick, the agent takes the quick path for a small card instead, with
+the sdlc-quick skill: a change in one repo, with no new command, setting or
+schema, at most two Done when items, that one sentence says and the tests
+there are, or one new case, cover. It writes a short Specification and Plan
+and asks you one question: approve and start, take the full write-up
+instead, or change something. Approving runs task start, and no setting
+approves a quick card: the agent waits for you, with the breakdown approval
+off too. A card that fails a quick test, or that you want in full, gets the
+full write-up in the same tab. --quick is refused on a research card.
 A card Linear says is typed research asks a question instead of a change.
 Its agent, in a tab of the same name, answers the question with the
 sdlc-research skill: it reads the space's repos and the web, runs code such
@@ -368,7 +379,8 @@ programs: the Steps panel in Herdr draws it. Run
 `ocnus task handoff <space> <card>` with no block to see the rules.
 `task asks` lists what waits on you in a space, oldest first: each question
 with its card, its kind, its id, when it was asked, its text and its
-options. A question is an approval, which sdlc-breakdown asks for; a merge,
+options. A question is an approval, which sdlc-breakdown asks for, or
+sdlc-quick for a quick card; a merge,
 sdlc-pr's wait for you to merge the card's pull requests, listed with the
 links of those still open; a choice, any other question an agent handed off
 with options of its own, or the one ocnus's watch asks about a card a

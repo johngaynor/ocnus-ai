@@ -6,9 +6,10 @@
 # turn. Or Claude Code stops it at a permission prompt, before a tool runs.
 # `task asks` lists both for a space, and `task answer` answers one. A
 # question has one of four kinds:
-#   approval    sdlc-breakdown asking to approve the card: a needs-human
-#               hand-off whose step is breakdown and whose first option
-#               starts with approve
+#   approval    sdlc-breakdown asking to approve the card, or sdlc-quick
+#               asking to approve a quick card: a needs-human hand-off whose
+#               step is breakdown or quick and whose first option starts
+#               with approve
 #   merge       sdlc-pr's wait for the human to merge the card's pull
 #               requests: a needs-human hand-off whose step is pr and whose
 #               first option is merged. It is listed with merge in that
@@ -275,8 +276,8 @@ task_hold() {
 # --- the list ---------------------------------------------------------------
 
 # The kind of a needs-human hand-off, as ASK_KIND, from its step and its
-# options: the option lines sdlc-breakdown and sdlc-pr record are pinned in
-# test/skills.sh.
+# options: the option lines sdlc-breakdown, sdlc-quick and sdlc-pr record
+# are pinned in test/skills.sh.
 #   ask_kind <step> <options>
 ASK_KIND=choice
 ask_kind() {
@@ -286,7 +287,7 @@ ask_kind() {
   ASK_KIND=choice
   case $step in
     pr) [ "$first" != merged ] || ASK_KIND=merge ;;
-    breakdown) case $first in approve*) ASK_KIND=approval ;; esac ;;
+    breakdown | quick) case $first in approve*) ASK_KIND=approval ;; esac ;;
   esac
 }
 
@@ -299,7 +300,7 @@ ask_kind() {
 ask_kind_sql() {
   local first="trim(substr($2, 1, instr($2 || ' | ', ' | ') - 1))"
   printf "case when %s = 'pr' and %s = 'merged' then 'merge'
-    when %s = 'breakdown' and %s glob 'approve*' then 'approval' else 'choice' end" \
+    when %s in ('breakdown', 'quick') and %s glob 'approve*' then 'approval' else 'choice' end" \
     "$1" "$first" "$1" "$first"
 }
 
@@ -578,11 +579,11 @@ answer_waits() {
 # The first terminal of the card's tab whose turn has ended, as hc says: the
 # write-up phase's tab, named after the card, until the work starts, then the
 # task's, as card_seen picks it. A research card's agent is in the write-up
-# phase's tab throughout.
+# phase's tab throughout, and so is a quick card's until the work starts.
 #   answer_terminal <card> <the card in lower case> <step>
 answer_terminal() {
   local card=$1 low=$2 step=$3 sep=$'\x1f' name terms t writeup=0
-  case $step in new | define | plan | breakdown | research) writeup=1 ;; esac
+  case $step in new | define | plan | breakdown | research | quick) writeup=1 ;; esac
   while IFS=$sep read -r name terms; do
     [ -n "$name" ] || continue
     if [ "$writeup" = 1 ]; then

@@ -137,8 +137,9 @@ COST_TURNS='def n: if type == "number" and . >= 0 then floor else 0 end;
 # the card's latest hand-off whose time is earlier than its own, read from
 # the hand-off store, attached read-only. The row that ends its agent's phase
 # is left out: a write-up agent's turn follows only a new, define, plan,
-# breakdown or research row, but never a research card's end, done with
-# merged next, and a build agent's never the merge, done with merged next.
+# breakdown, research or quick row, but never a research card's end, done
+# with merged next, and a build agent's never the merge, done with merged
+# next.
 # So what an agent says after `task start`, or after its merge or its
 # research card's end is recorded, counts on the row before. The cost added is the total less the one last seen, put
 # with the newest turn read, or with the latest hand-off when none was read.
@@ -265,7 +266,7 @@ cost_record() {
     hand=h.handoffs
   fi
   if [ "$phase" = write-up ]; then
-    allowed="(x.step in ('new', 'define', 'plan', 'breakdown')
+    allowed="(x.step in ('new', 'define', 'plan', 'breakdown', 'quick')
       or (x.step = 'research' and not (x.status = 'done' and coalesce(x.next, '') = 'merged')))"
   else allowed="not (x.status = 'done' and coalesce(x.next, '') = 'merged')"
   fi
@@ -345,8 +346,8 @@ sql_dollars() {
 #
 # A row's figures are recorded when a session of its phase, build for the
 # refresh, build, review and pr rows and write-up for the define, plan,
-# breakdown and research rows, had its first reading in the row's run and no
-# later than the row. A
+# breakdown, research and quick rows, had its first reading in the row's run
+# and no later than the row. A
 # new or start row goes by the row after it, so by the write-up's session and
 # the build's, and the step the card is in by any session of its phase in
 # the run. The question ocnus's watch asks about a card it could not start,
@@ -396,7 +397,7 @@ cost_view() {
       from shown),
     phased as (
       select *,
-        case when step in ('new', 'define', 'plan', 'breakdown', 'research') or (step = 'start' and status <> 'done')
+        case when step in ('new', 'define', 'plan', 'breakdown', 'research', 'quick') or (step = 'start' and status <> 'done')
             then 'write-up'
           when step in ('start', 'refresh', 'build', 'review', 'pr') then 'build' end as phase,
         case when step = 'new' or (step = 'start' and status = 'done') then next_at else at end as until,

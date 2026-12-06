@@ -41,6 +41,7 @@ as step, phase and harness, are in [GLOSSARY.md](GLOSSARY.md).
 - [Tasks](guide/tasks/overview.md)
 - [Tasks: ocnus's watch on the merges](guide/tasks/merge-watch.md)
 - [Tasks: permission prompts](guide/tasks/permission-prompts.md)
+- [Tasks: quick cards](guide/tasks/quick-cards.md)
 - [Tasks: research cards](guide/tasks/research-cards.md)
 - [Tasks: stacking slices](guide/tasks/stacking-slices.md)
 - [Tasks: targets and branches](guide/tasks/targets-and-branches.md)

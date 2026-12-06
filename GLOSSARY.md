@@ -43,6 +43,8 @@ asks the human about it, `start` `needs-human`, and the human's answer,
 ends: it is only ever named as the next step.
 A research card, one typed `research`, asks a question instead of asking for a change, and its one step, research, answers the question on the card.
 Its research step names merged next once the human closes the card, which moves the card to Done in Linear, and `task log` shows that end as closed, since nothing merged.
+A quick card, one started with `task new --quick`, goes through quick in the place of define, plan and breakdown, then start and the steps after it.
+Its quick step writes a short Specification and Plan and names start next once the human approves the card, or names define next when the card gets the full write-up instead.
 
 A hand-off names its step on its `step:` line, as in `step: define`.
 
@@ -55,6 +57,7 @@ The steps one agent runs. There are two:
   with the breakdown approval off, by the setting, on a card breakdown has
   no doubt about.
   For a research card, it is the research step alone, run by the agent `task new` starts for it in the write-up agent's place, and it ends when the human closes the card.
+  For a quick card, it is the quick step, run by the write-up agent, and it ends when the human approves the card, which no setting does, unless the card gets the full write-up, which goes on with define, plan and breakdown in the same session.
 - **The build phase**: refresh, build, review and pr, run by the agent
   `task build` starts. It ends when the pull requests have merged.
 
@@ -202,7 +205,7 @@ Something an agent, or ocnus's watch, waits on the human for, which
 `ocnus task asks` lists and `ocnus task answer` answers. A question has an id, a text, options,
 and one of four kinds:
 
-- **An approval**: `sdlc-breakdown` asking the human to approve the card.
+- **An approval**: `sdlc-breakdown` asking the human to approve the card, or `sdlc-quick` asking them to approve a quick card, which no setting approves.
 - **A merge**: `sdlc-pr` waiting for the human to merge the card's pull
   requests.
 - **A choice**: any other question an agent asks with a `needs-human`
