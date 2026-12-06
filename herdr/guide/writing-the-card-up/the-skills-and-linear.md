@@ -7,7 +7,7 @@
 
   | Command | What it does |
   |---|---|
-  | `ocnus linear read <card> [--json]` | Prints the card whole: its ID and title, then its status, labels and parent, a line for each card that blocks it, `Blocked by: <ID>  <status>  <title>`, and for each card it blocks, `Blocks: <ID>  <status>  <title>`, done or not, then its Linear project (each when it has one) and URL, the description with its sections as written, each comment with who wrote it and when, oldest first, and each sub-issue with its ID, status and title, oldest first, in the order they were made, which is the order `linear slices` makes a card's slices in. |
+  | `ocnus linear read <card> [--json]` | Prints the card whole: its ID and title, then its status, labels and parent, a line for each card that blocks it, `Blocked by: <ID>  <status>  <title>`, for each card it blocks, `Blocks: <ID>  <status>  <title>`, and for each card it is related to, `Related: <ID>  <status>  <title>`, done or not, then its Linear project (each when it has one) and URL, the description with its sections as written, each comment with who wrote it and when, oldest first, and each sub-issue with its ID, status and title, oldest first, in the order they were made, which is the order `linear slices` makes a card's slices in. |
   | `ocnus linear type <card> <feat\|fix\|chore\|research>` | Sets the card's type: its one label in the `Type` label group, the team's or else the workspace's. |
   | `ocnus linear section <card> <Specification\|Plan\|Breakdown\|Review\|Question\|Findings\|Notes> [--replace]` | Adds the section, its body on stdin, below the description. |
   | `ocnus linear slices <card>` | Makes the card's slices, given on stdin, as its sub-issues, in order: for each slice a line `<n>. <name>`, and its description indented below it. |
@@ -16,9 +16,10 @@
 
   - `ocnus linear read <card> [--json]`: A comment an app made is the app's.
     Control characters become spaces, as in `task ls`, but the description and the comments keep their line breaks.
-    `--json` prints the same as one line for programs such as a mod, with the text as Linear gave it: `{"id", "title", "url", "status": {"name", "type"}, "type", "labels", "parent": {"id", "title"}, "blockedBy": [{"id", "title", "status": {"name", "type"}}], "blocks": [{"id", "title", "status": {"name", "type"}}], "project": {"name"}, "description", "comments": [{"author", "createdAt", "body"}], "subIssues": [{"id", "title", "status": {"name", "type"}}]}`.
+    `--json` prints the same as one line for programs such as a mod, with the text as Linear gave it: `{"id", "title", "url", "status": {"name", "type"}, "type", "labels", "parent": {"id", "title"}, "blockedBy": [{"id", "title", "status": {"name", "type"}}], "blocks": [{"id", "title", "status": {"name", "type"}}], "related": [{"id", "title", "status": {"name", "type"}}], "project": {"name"}, "description", "comments": [{"author", "createdAt", "body"}], "subIssues": [{"id", "title", "status": {"name", "type"}}]}`.
     `type` is the card's label in the `Type` group, `labels` the names of all its labels, and `type`, `parent` and the Linear project are `null` when the card has none.
     `blockedBy` and `blocks` come from the card's relations of the kind blocks alone, so a card only related to another is in neither.
+    `related` comes from its relations of the kind related, either way, each card once: those the card names first, then those that name it.
     A card with more than 100 comments, 50 sub-issues, 100 labels, or 50 relations to other cards or from them, is not printed, since what was read would pass for the whole: the command says so and exits non-zero.
     When it fails it prints nothing on stdout.
     It needs only Read permission.
@@ -27,7 +28,7 @@
     Each type but `research` starts the card's branch name: a research card asks a question, which its agent answers on the card, so it has no branch (see [Research cards](../research-cards.md)).
   - `ocnus linear section <card> <Specification|Plan|Breakdown|Review|Question|Findings|Notes> [--replace]`: Specification, Plan and Review are folded away, in the form Linear keeps them in, `+++ ## <name>` … `+++` (one written as `>>>` is read the same); the Breakdown is left open, because you read it to approve the card.
     The Review, which the review step writes, comes after the Breakdown, and each later round puts its own in the last one's place with `--replace`.
-    A research card has three of its own, which the research step writes in this order: the Question and the Notes folded away, and the Findings left open, because you read them to close the card, so a `#` or `##` heading is refused in them as in the Breakdown.
+    A research card has three of its own, which the research step writes in this order: the Question and the Notes folded away, and the Findings left open, because you read them to choose the cards to make and to close the card, so a `#` or `##` heading is refused in them as in the Breakdown.
     A section of that name already there is refused, unless `--replace` puts the new one in its place; `--replace` with none there is refused too.
     A body is refused when a line in it would end the section early or start a second one: a fold line, and in the Breakdown a `#` or `##` heading.
     A line inside a fenced code block is never taken for a section.
