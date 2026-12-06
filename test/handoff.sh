@@ -4357,21 +4357,35 @@ $trace"
   for want in 'slices: mine ? this.slices : null,' 'slicesWhy: mine ? this.slicesWhy : null,'; do
     case $body in *"$want"*) ;; *) fail "openedOf() does not have: $want" ;; esac
   done
-  # opened.js draws each list's line and a row for each slice as ocnus gives
-  # them, the open card's row bright and marked →, or what linear place said
-  # in their place, and nothing for a card with no lists. They are the last
-  # of the brief's block, outside its conditions on a brief being made and on
-  # there being one, so they show either way.
+  # opened.js draws what linear place said alone, in the lists' place, or
+  # else each list's line as ocnus gives it and a row for each slice, and
+  # nothing more, so nothing for a card with no lists; and a row draws the
+  # slice's ID, its status and its title, the open card's bright and marked
+  # →. Each function is compared whole, as nextCard() is, since a check of
+  # its pieces passes on one that puts the line in a tooltip alone, leaves
+  # out rows or draws more. They are the last of the brief's block, outside
+  # its conditions on a brief being made and on there being one, so they
+  # show either way.
   body=$(mod_function "$opened" 'function slicesOf(')
-  for want in 'if (has(o.slicesWhy)) return [div().text_size(12).whitespace_normal().text_color(t.dim).child(o.slicesWhy)];' \
-    'const lists = Array.isArray(o.slices?.lists) ? o.slices.lists : [];' 'String(list?.line ?? "")' 'sliceRow('; do
-    case $body in *"$want"*) ;; *) fail "slicesOf() does not have: $want" ;; esac
-  done
+  [ "$body" = 'function slicesOf(o, t) {
+  if (has(o.slicesWhy)) return [div().text_size(12).whitespace_normal().text_color(t.dim).child(o.slicesWhy)];
+  const lists = Array.isArray(o.slices?.lists) ? o.slices.lists : [];
+  return lists.map((list, i) => v_flex().pt(4).gap(2)
+    .child(div().text_size(12.5).font_medium().whitespace_normal().text_color(t.foreground)
+      .child(String(list?.line ?? "")))
+    .children((Array.isArray(list?.slices) ? list.slices : [])
+      .map((s, j) => sliceRow(`opened-slice-${i}-${j}`, s, t))));
+}' ] || fail "slicesOf() does not draw what linear place said alone, or else each list's line as given, a row for each slice and nothing more: $body"
   body=$(mod_function "$opened" 'function sliceRow(')
-  for want in 'const on = s?.current === true;' 'on ? "→" : ""' 'String(s?.id ?? "")' 'String(s?.status?.name ?? "")' \
-    'String(s?.title ?? "")' 'on ? t.foreground : t.muted'; do
-    case $body in *"$want"*) ;; *) fail "sliceRow() does not have: $want" ;; esac
-  done
+  [ "$body" = 'function sliceRow(id, s, t) {
+  const on = s?.current === true;
+  return h_flex().gap(8).items_center().text_size(12)
+    .child(div().w(12).flex_none().text_color(t.foreground).child(on ? "→" : ""))
+    .child(div().flex_none().text_color(on ? t.foreground : t.dim).child(String(s?.id ?? "")))
+    .child(div().flex_none().text_color(on ? t.foreground : t.muted).child(String(s?.status?.name ?? "")))
+    .child(div().id(id).flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted)
+      .tooltip(String(s?.title ?? "")).child(String(s?.title ?? "")));
+}' ] || fail "sliceRow() does not draw the slice's ID, status and title, the open card's bright and marked →: $body"
   case $(mod_function "$opened" 'function briefOf(') in *$'\n''    .children(slicesOf(o, t));'$'\n''}') ;;
     *) fail "briefOf() does not end with the slices, outside its conditions on the brief" ;; esac
   # The sample, which herdr-app check draws: ABC-4's slices under its brief
