@@ -1466,6 +1466,29 @@ case_agent_settings_host_row_waits_for_host_off() {
   case $toggle in *'this.ocnus(to.set, setting.timeout)'*) ;; *) fail "toggle() does not hand the setting's timeout to ocnus(): $toggle" ;; esac
 }
 
+# The host row marks what `host --json` says: its value() reads the one key
+# that JSON has, and the value whose `is` is what it prints, off and then
+# on, is the one labelled so and set with the command of that name. So the
+# row shows off before `host on`, on after it, and off after `host off`.
+case_agent_settings_host_row_marks_what_host_json_says() {
+  local entry out key state
+  entry=$(setting_entry host)
+  [ -n "$entry" ] || { fail "main.js's SETTINGS has no host entry"; return; }
+  rm -rf "$(host_dir)"
+  for state in off on; do
+    [ "$state" = off ] || mkdir -p "$(host_dir)"
+    out=$("$E" host --json 2>&1) || { fail "host --json exited non-zero: $out"; return; }
+    key=$(printf '%s' "$out" | jq -r 'keys | join(" ")' 2>&1)
+    [ "$key" = host ] || { fail "host --json has keys '$key', not host alone: $out"; return; }
+    case $entry in *"value: (got) => got?.$key,"*) ;; *) fail "the host entry's value() does not read .$key from host --json: $entry" ;; esac
+    [ "$(printf '%s' "$out" | jq -r '.host')" = "$state" ] || fail "host --json did not say $state: $out"
+    case $entry in
+      *"{ is: \"$state\", label: \"$state\", set: [\"host\", \"$state\"] },"*) ;;
+      *) fail "the host entry has no value whose is is \"$state\", what host --json says, labelled $state and set with host $state: $entry" ;;
+    esac
+  done
+}
+
 # The host row's name says, on hover, that turning recording off deletes
 # every reading, since `host off` deletes the host folder.
 case_agent_settings_host_row_warns_off_deletes_every_reading() {
