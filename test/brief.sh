@@ -166,7 +166,7 @@ bj() { printf '%s' "$out" | jq -r "$1" 2>&1; }
 # and when it was made. The prompt claude is given starts with the brief skill
 # and `ocnus task brief`, and holds what the skill would read: the card's log,
 # the card and its parent from Linear, and the commits on the task's branch.
-task_brief_gives_the_agents_brief() {
+case_task_brief_gives_the_agents_brief() {
   brief_demo
   run_brief
   [ "$code" = 0 ] || { fail "task brief exited $code: $err"; return; }
@@ -214,7 +214,7 @@ task_brief_gives_the_agents_brief() {
 
 # A card's ID is taken in any case, and a brief needs a space and a card.
 # Nothing else is taken, and claude is not run for what is refused.
-task_brief_takes_a_space_and_a_card() {
+case_task_brief_takes_a_space_and_a_card() {
   brief_demo
   local args
   BRIEF_CARD=abc-122 run_brief
@@ -248,7 +248,7 @@ task_brief_takes_a_space_and_a_card() {
 # asked only what task log asks it; Linear is sent no change; no hand-off is
 # recorded, and task log reads the same but for its times; and the
 # transcript, the worktree and its branch are as they were.
-task_brief_changes_nothing_but_the_kept_brief() {
+case_task_brief_changes_nothing_but_the_kept_brief() {
   brief_demo
   local rows sessions log transcript status head asked
   rows=$(brief_q 'select * from handoffs order by id')
@@ -292,7 +292,7 @@ task_brief_changes_nothing_but_the_kept_brief() {
 # permission prompt, stopped without handing off, or with its tab closed. The
 # prompt's log is the log task log prints then, which ends with what Herdr
 # sees of the agent.
-task_brief_is_of_the_newest_agent() {
+case_task_brief_is_of_the_newest_agent() {
   brief_machine
   linear_has_the_cards
   brief_written_up
@@ -349,7 +349,7 @@ task_brief_is_of_the_newest_agent() {
 # of the prompt's log is the merge, as the brief skill says: only what the
 # agents used comes under it, on indented lines. The prompt says there is no
 # task folder for the commits.
-task_brief_gives_a_merged_cards_brief() {
+case_task_brief_gives_a_merged_cards_brief() {
   brief_demo
   brief_q "insert into handoffs (at, space, card, step, status, question, options) values
       (strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-3 minutes'), 'demo', 'ABC-122', 'pr', 'needs-human', 'Merge them.', 'merged | stop');
@@ -375,7 +375,7 @@ task_brief_gives_a_merged_cards_brief() {
 # On the subscription, claude starts with neither Anthropic variable, though
 # both are exported where ocnus runs, and with no --settings=, on haiku at
 # low effort, in the space's folder.
-task_brief_runs_on_the_subscription() {
+case_task_brief_runs_on_the_subscription() {
   brief_demo
   export ANTHROPIC_API_KEY=$BRIEF_EXPORTED_KEY ANTHROPIC_AUTH_TOKEN=made-up-token
   run_brief
@@ -391,7 +391,7 @@ task_brief_runs_on_the_subscription() {
 # Run from inside a Claude Code session, as when the human asks an agent for
 # another card's brief, claude starts without that session's variables, but
 # with CLAUDE_CONFIG_DIR, where the skills are and its transcripts are kept.
-task_brief_leaves_a_claude_sessions_variables_out() {
+case_task_brief_leaves_a_claude_sessions_variables_out() {
   in_claude_session
   brief_demo
   run_brief
@@ -406,7 +406,7 @@ task_brief_leaves_a_claude_sessions_variables_out() {
 # With billing on api, claude starts with an apiKeyHelper that prints the
 # saved key, and the key is in no argument, no variable and no prompt. With
 # no key saved, it stops before claude is run, and says how to save one.
-task_brief_runs_on_the_api_key() {
+case_task_brief_runs_on_the_api_key() {
   brief_demo
   printf '%s\n' "$BRIEF_SAVED_KEY" | "$E" billing key >/dev/null || fail "could not save an Anthropic key"
   "$E" billing api >/dev/null || fail "billing api exited non-zero"
@@ -434,7 +434,7 @@ task_brief_runs_on_the_api_key() {
 # The brief is made on haiku at low effort, or on the model OCNUS_BRIEF_MODEL
 # names, exported or in the env file. One that is not a model stops it
 # before claude is run.
-task_brief_runs_on_the_model_asked_for() {
+case_task_brief_runs_on_the_model_asked_for() {
   brief_demo
   OCNUS_BRIEF_MODEL=sonnet run_brief
   [ "$code" = 0 ] || fail "task brief exited $code with OCNUS_BRIEF_MODEL=sonnet: $err"
@@ -453,7 +453,7 @@ task_brief_runs_on_the_model_asked_for() {
 # command gives the kept one, saying when it was made, with no model call.
 # Once another hand-off is recorded, with --refresh, and once the build agent
 # is started again, it makes a new one.
-task_brief_keeps_the_last_brief() {
+case_task_brief_keeps_the_last_brief() {
   brief_demo
   run_brief --json
   [ "$code" = 0 ] || { fail "task brief exited $code: $err"; return; }
@@ -490,7 +490,7 @@ task_brief_keeps_the_last_brief() {
 # running claude: for a card no agent was started on, one whose agent was
 # started in another harness, and one whose transcript Claude Code no longer
 # keeps.
-task_brief_says_why_there_is_none() {
+case_task_brief_says_why_there_is_none() {
   brief_demo
   stub codex
   OCNUS_HARNESS=codex "$E" task new demo ABC-7 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero for codex: $(cat "$TMP/err")"
@@ -520,7 +520,7 @@ task_brief_says_why_there_is_none() {
 # When claude exits non-zero, answers with an error, or answers with no brief,
 # as where /brief is not expanded, the command says so, with what Claude Code
 # said, and exits 1. No brief is kept, so the next call runs claude again.
-task_brief_says_when_claude_could_not_make_it() {
+case_task_brief_says_when_claude_could_not_make_it() {
   brief_demo
   echo 1 > "$TMP/brief-exit"
   printf 'No conversation found with session ID: %s\n' "$BUILD" > "$TMP/brief-stderr"
@@ -554,7 +554,7 @@ task_brief_says_when_claude_could_not_make_it() {
 
 # A card with a kept brief whose transcript Claude Code has since dropped
 # still gets the kept one, until its next hand-off.
-task_brief_keeps_a_brief_whose_transcript_has_gone() {
+case_task_brief_keeps_a_brief_whose_transcript_has_gone() {
   brief_demo
   run_brief
   [ "$code" = 0 ] || { fail "task brief exited $code: $err"; return; }
@@ -577,7 +577,7 @@ task_brief_keeps_a_brief_whose_transcript_has_gone() {
 # model call, when the kept one is given again, and --refresh. Hand-offs names each key of task brief's JSON, read from the JSON
 # itself, in its file herdr/guide/hand-offs/task-brief.md. The glossary's Brief covers a brief made this way, and no longer
 # says a brief is in the session only.
-task_brief_is_in_the_docs() {
+case_task_brief_is_in_the_docs() {
   local help tasks key glossary doc=guide/tasks/task-brief.md
   help=$("$E" help) || fail "help exited non-zero"
   case $help in *'ocnus task brief <space> <card> [--json] [--refresh]'*) ;; *) fail "ocnus help does not list task brief" ;; esac
@@ -596,11 +596,3 @@ task_brief_is_in_the_docs() {
   case $glossary in *'ocnus task brief'*) ;; *) fail "the glossary's Brief does not name ocnus task brief: $glossary" ;; esac
   case $glossary in *'in the session only'*) fail "the glossary's Brief still says a brief is in the session only" ;; esac
 }
-
-CASES="task_brief_gives_the_agents_brief task_brief_takes_a_space_and_a_card
-  task_brief_changes_nothing_but_the_kept_brief task_brief_is_of_the_newest_agent
-  task_brief_gives_a_merged_cards_brief task_brief_runs_on_the_subscription
-  task_brief_leaves_a_claude_sessions_variables_out task_brief_runs_on_the_api_key
-  task_brief_runs_on_the_model_asked_for task_brief_keeps_the_last_brief
-  task_brief_says_why_there_is_none task_brief_says_when_claude_could_not_make_it
-  task_brief_keeps_a_brief_whose_transcript_has_gone task_brief_is_in_the_docs"

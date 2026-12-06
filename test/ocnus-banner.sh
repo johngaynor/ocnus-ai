@@ -49,7 +49,7 @@ gif_size() {
 # pick.js cannot read, or none, gets the dark banner. Each banner is a path
 # image() takes, from Herdr's own folder, where the mod's folder is linked as
 # mods/ocnus-banner, so it names a GIF in that folder.
-banner_mod_picks_the_gif_for_the_theme() {
+case_banner_mod_picks_the_gif_for_the_theme() {
   local out want path
   out=$(pick_js '
     const name = (gif) => (gif === LIGHT ? "light" : gif === DARK ? "dark" : JSON.stringify(gif));
@@ -99,7 +99,7 @@ $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
 # plays a GIF on its own, so the mod starts no timer and runs nothing: any
 # motion is Herdr playing the GIF. A check by `herdr-app check` draws both
 # banners.
-banner_mod_draws_the_banner_it_picks() {
+case_banner_mod_draws_the_banner_it_picks() {
   local f=$OCNUS_BANNER/main.js code render want gif size px from
   [ -f "$f" ] || { fail "there is no herdr/mods/ocnus-banner/main.js"; return; }
   [ -f "$OCNUS_BANNER/pick.js" ] || { fail "there is no herdr/mods/ocnus-banner/pick.js"; return; }
@@ -144,9 +144,9 @@ banner_mod_draws_the_banner_it_picks() {
 # the same as assets/'s, so the banner in Herdr is README.md's. The folder is
 # linked into Herdr's own folder, where image() reads, as every mod's folder
 # is, and the npm package ships herdr/ whole, though it leaves assets/ out
-# (package_leaves_out_the_banner in test/release.sh), so a machine installed
+# (case_package_leaves_out_the_banner in test/release.sh), so a machine installed
 # through npm has them too.
-banner_mod_holds_the_readme_banners() {
+case_banner_mod_holds_the_readme_banners() {
   local gif
   for gif in banner-dark.gif banner-light.gif; do
     [ -f "$OCNUS_BANNER/$gif" ] || { fail "there is no herdr/mods/ocnus-banner/$gif"; continue; }
@@ -166,7 +166,7 @@ banner_mod_holds_the_readme_banners() {
 # does, and that its GIFs are copies of assets/'s, which a test keeps the
 # same. A sentence may wrap onto the next line, so each docs file is read as
 # one.
-readmes_describe_the_banner_mod() {
+case_readmes_describe_the_banner_mod() {
   local f=$ROOT/herdr/guide/mods/ocnus-banner.md text want
   grep -qF '| [`mods/ocnus-banner/`](guide/mods/ocnus-banner.md) |' "$ROOT/herdr/README.md" ||
     fail "herdr/README.md's What's here has no row for mods/ocnus-banner/ that links to its docs file"
@@ -177,6 +177,3 @@ readmes_describe_the_banner_mod() {
     case $text in *"$want"*) ;; *) fail "herdr/guide/mods/ocnus-banner.md does not say: $want" ;; esac
   done
 }
-
-CASES="banner_mod_picks_the_gif_for_the_theme banner_mod_draws_the_banner_it_picks
-  banner_mod_holds_the_readme_banners readmes_describe_the_banner_mod"

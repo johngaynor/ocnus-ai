@@ -17,4 +17,15 @@ When `task start` holds the card, it puts the write-up session away too, since a
 When `task start` stops, before it has made the task or without opening its tab, the write-up session stays open.
 Only the card's own write-up tab is closed: the build tab, other cards' write-up tabs and the terminal `task start` ran in stay open, and a card with no write-up tab open starts as before.
 When Linear cannot be asked, as with no key saved, `task start` cannot know a sub-issue's parent, so the parent's write-up session stays open then.
+
+The card list's Close runs it with `--detach`, for a card in its write-up phase, or a research card, that is Stuck or whose agent's turn has ended (see [Tasks: the card list](card-list.md)):
+
+```sh
+ocnus task close my-space ABC-122 --detach
+```
+
+It makes the same checks, then puts the session away at once when no agent in the tab is working, blocked or has hit an error, so that what goes wrong comes back to the card list.
+Otherwise it starts `task close` in herdr-core, as `task start` does, and returns, and herdr-core waits for the turn to end, however long it takes.
+When it cannot put the session away, as when a program in the tab reports no status, or herdr-core cannot start the wait, it says why on its error output and exits non-zero, and the tab stays open.
+A research card's task stays as it was, unless the card has ended.
 See [herdr/guide/putting-the-write-up-away.md](../../herdr/guide/putting-the-write-up-away.md).

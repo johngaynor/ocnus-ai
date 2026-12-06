@@ -54,7 +54,7 @@ zone_date() {
 # zero and saves both limits, which `usage --json` then gives back with when
 # each resets, as a person reads it, the reading's age, and no note. Plain
 # `usage` says the same in words.
-usage_record_saves_both_limits() {
+case_usage_record_saves_both_limits() {
   local now out view f5 f7
   now=$(date +%s)
   f5=$((now + 2 * 3600)) f7=$((now + 3 * 86400))
@@ -83,7 +83,7 @@ usage_record_saves_both_limits() {
 }
 
 # A second reading takes the place of the first, whole.
-usage_record_replaces_the_last_reading() {
+case_usage_record_replaces_the_last_reading() {
   local now
   now=$(date +%s)
   status_json 10 $((now + 3600)) 20 $((now + 86400)) | "$E" usage record || fail "the first usage record exited non-zero"
@@ -98,7 +98,7 @@ usage_record_replaces_the_last_reading() {
 # key, with no rate_limits; one with none of the two windows in them; one
 # whose windows are not numbers; something that is not JSON; and nothing.
 # A JSON with one window saves that one, and the other as none.
-usage_record_keeps_the_reading_without_limits() {
+case_usage_record_keeps_the_reading_without_limits() {
   local now before input out
   now=$(date +%s)
   status_json 30 $((now + 3600)) 40 $((now + 86400)) | "$E" usage record || fail "usage record exited non-zero"
@@ -128,7 +128,7 @@ EOF
 }
 
 # Agents writing at once leave one whole reading, and nothing beside it.
-usage_record_writes_a_whole_file() {
+case_usage_record_writes_a_whole_file() {
   local now n
   now=$(date +%s)
   for n in 1 2 3 4 5 6 7 8 9 10; do
@@ -145,7 +145,7 @@ usage_record_writes_a_whole_file() {
 # instead, and `usage` says so, and where a reading comes from. With a file
 # that cannot be read as a reading, it says that instead. Either way it
 # exits zero, so that the Usage section shows the line, not an error.
-usage_with_no_reading_says_so() {
+case_usage_with_no_reading_says_so() {
   local view out body
   view=$(usage_json)
   jq -e --arg file "$(usage_file)" '. == {file: $file, read_at: null, age: null, stale: false,
@@ -176,7 +176,7 @@ EOF
 # A limit whose reset has passed since the reading is shown as reset: no
 # number, and when it reset. When both have, there are no numbers to show,
 # and the note says why.
-usage_shows_a_reset_limit_as_reset() {
+case_usage_shows_a_reset_limit_as_reset() {
   local now view out
   now=$(date +%s)
   put_reading 60 33 $((now - 120)) 12 $((now + 86400))
@@ -207,7 +207,7 @@ usage_shows_a_reset_limit_as_reset() {
 }
 
 # A reading says how old it is, and is stale once older than ten minutes.
-usage_says_how_old_the_reading_is() {
+case_usage_says_how_old_the_reading_is() {
   local now ago want view
   now=$(date +%s)
   while read -r ago want; do
@@ -230,7 +230,7 @@ EOF
 # When each limit resets, in the machine's own time: the clock alone on the
 # same day, the weekday with it within six days, and the date with it further
 # away, with no :00 on the hour, as Claude Code's own /usage says it.
-usage_says_when_each_limit_resets() {
+case_usage_says_when_each_limit_resets() {
   noon_zone
   local t5 t7 view
   while read -r t5 t7; do
@@ -247,7 +247,7 @@ $((86400 + 30 * 60)) $((2 * 86400 + 9 * 3600))
 $((10 * 86400 + 21 * 3600 + 5 * 60)) $((-9 * 86400 + 8 * 3600))
 EOF
 }
-# What usage_says_when_each_limit_resets wants for the time $1, worked out
+# What case_usage_says_when_each_limit_resets wants for the time $1, worked out
 # apart from jq: the clock alone on the zone's day of now, the weekday with
 # it within six days of now, and the date with it further away.
 when_label() {
@@ -266,7 +266,7 @@ when_label() {
   fi
 }
 
-usage_refuses_anything_else() {
+case_usage_refuses_anything_else() {
   local args out
   for args in "nonsense" "--json --json" "record now" "--JSON" "record demo ABC-1 build" "show demo ABC-1 build api"; do
     # shellcheck disable=SC2086
@@ -279,7 +279,7 @@ usage_refuses_anything_else() {
 
 # Without jq, `usage` stops and says so. `usage record`, an agent's status
 # line command, still exits zero and prints nothing, and saves nothing.
-usage_needs_jq() {
+case_usage_needs_jq() {
   local now out json
   now=$(date +%s)
   json=$(status_json 1 $((now + 60)) 2 $((now + 120)))
@@ -295,7 +295,7 @@ usage_needs_jq() {
 
 # With billing on the API, the agents read no limits, and `usage` says why
 # its reading does not change.
-usage_says_billing_is_on_the_api() {
+case_usage_says_billing_is_on_the_api() {
   "$E" billing api >/dev/null || fail "billing api exited non-zero"
   local out
   out=$("$E" usage 2>&1) || fail "usage exited non-zero: $out"
@@ -308,7 +308,7 @@ usage_says_billing_is_on_the_api() {
 # The Usage section draws what `ocnus usage --json` gives, every 30
 # seconds, and nothing it works out itself: it runs ocnus, or the copy it
 # is linked from, and nothing else, and reads no file.
-usage_mod_asks_ocnus() {
+case_usage_mod_asks_ocnus() {
   local f=$ROOT/herdr/mods/usage/main.js code runner rest runs want
   [ -f "$f" ] || { fail "there is no herdr/mods/usage/main.js"; return; }
   grep -qF '["usage", "--json"]' "$f" || fail "main.js does not run usage --json"
@@ -348,7 +348,7 @@ spent_is() { [ "$(spent_of "$1")" = "$2" ] || fail "$3: the session $1 has '$(sp
 # once: a turn already there is not, nor a later part of its last message,
 # and a turn written since is. A total below the last seen is a session
 # whose count began again, and is added whole.
-usage_record_counts_a_session_from_its_first_reading() {
+case_usage_record_counts_a_session_from_its_first_reading() {
   local t
   t=$(transcript s1)
   turn_line "$t" msg_old1 2026-01-01T10:00:00Z 1 10 100 50
@@ -385,7 +385,7 @@ usage_record_counts_a_session_from_its_first_reading() {
 # reading began before another reading of its session was saved, as when
 # Claude Code runs two at once: it adds nothing, and the next goes on from
 # the bytes saved.
-usage_record_counts_each_turn_once() {
+case_usage_record_counts_each_turn_once() {
   local t sqlite
   t=$(transcript s1)
   reading ABC-1 build subscription s1 0
@@ -440,7 +440,7 @@ EOF
 # phase and an account, with no session in the JSON, with a cost file that
 # cannot be written, and with no sqlite3. It records the session only in the
 # first of those.
-usage_record_never_stops_an_agent() {
+case_usage_record_never_stops_an_agent() {
   local now json out words n=10
   now=$(date +%s)
   # Hand `usage record` a status line JSON with the limits $n% used and the
@@ -487,7 +487,7 @@ dollars() { printf '$%d.%02d' $(($1 / 100)) $(($1 % 100)); }
 # today, and beside the week's how many cards it is for and how many of
 # those have merged. A session on the subscription is in none of it, and on
 # the subscription there is no spend at all.
-usage_gives_the_spend_on_the_api_key() {
+case_usage_gives_the_spend_on_the_api_key() {
   noon_zone
   local now t wd back today yesterday monday sunday view out
   now=$(date +%s)
@@ -559,7 +559,7 @@ usage_gives_the_spend_on_the_api_key() {
 # A research card that has ended, its research done with merged next,
 # counts among the week's cards but not as merged: it merged nothing. Its
 # session is a write-up session, as `task new` records it.
-usage_counts_no_research_card_as_merged() {
+case_usage_counts_no_research_card_as_merged() {
   noon_zone
   local today view out
   today=$(utc_date $(($(date +%s) - ZONE_OFF * 3600)) %Y-%m-%d)
@@ -584,13 +584,3 @@ usage_counts_no_research_card_as_merged() {
   out=$("$E" usage 2>&1) || fail "usage exited non-zero: $out"
   case $out in *'on 2 cards, 1 of them merged'*) ;; *) fail "usage does not count 1 of 2 cards merged: $out" ;; esac
 }
-
-COST_CASES="usage_record_counts_a_session_from_its_first_reading usage_record_counts_each_turn_once
-  usage_record_never_stops_an_agent usage_gives_the_spend_on_the_api_key usage_counts_no_research_card_as_merged"
-
-CASES="usage_record_saves_both_limits usage_record_replaces_the_last_reading
-  usage_record_keeps_the_reading_without_limits usage_record_writes_a_whole_file
-  usage_with_no_reading_says_so usage_shows_a_reset_limit_as_reset usage_says_how_old_the_reading_is
-  usage_says_when_each_limit_resets usage_refuses_anything_else usage_needs_jq
-  usage_says_billing_is_on_the_api usage_mod_asks_ocnus
-  $COST_CASES"
