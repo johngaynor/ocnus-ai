@@ -4155,13 +4155,15 @@ closes_are() {
 # The same, for ABC-122's close alone, with no close waiting for it.
 can_close() { closes_are "$1" "false $2"; }
 
-# The card list offers Close on the row of a card in its write-up phase or
-# research while it is running, when the card is Stuck, or its agent's turn
-# has ended: its agent idle or done, or none running in its tab. A row that
-# is not Stuck has none while its agent works or is blocked on a prompt in
-# its tab, or while a program there reports nothing; nor has a card in its
-# build phase, Stuck or not, nor a card that is not running. Before this
-# change the list had no close.
+# The card list offers Close on the row of a card while it is running, in its
+# write-up phase, for research or in its build phase, when the card is Stuck,
+# or its agent's turn has ended: its agent idle or done, or none running in
+# its tab, as while its pull requests wait on the human to merge them. A row
+# that is not Stuck has none while its agent works or is blocked on a prompt
+# in its tab, or while a program there reports nothing; nor has a card that
+# is not running. A card at its quick step is in its write-up phase. Before
+# this change a card in its build phase had no Close, Stuck or not, and nor
+# had a card at its quick step.
 case_log_says_which_cards_can_be_closed() {
   planning
   stub_hc_status
@@ -4187,37 +4189,95 @@ case_log_says_which_cards_can_be_closed() {
   hc_term t1 idle;               can_close "approved, its write-up agent's turn over, so not running" false
   put 2026-01-01T11:00:00Z start done build
   herdr_tabs abc-122-fix-it:t2
-  hc_term t2 idle;               can_close 'its build phase, Stuck' false
+  hc_term t2 working;            can_close 'its build phase, its agent working' false
+  hc_term t2 blocked permission; can_close 'its build phase, its agent on a permission prompt' false
+  hc_term t2 none;               can_close 'its build phase, a program that reports nothing' false
+  hc_term t2 idle;               can_close 'its build phase, Stuck, its agent stopped without handing off' true
+  j_is "$CARD | .word" Stuck
+  hc_term t2 none '' shell;      can_close 'its build phase, Stuck, no agent running in its tab' true
+  # Once its task's tab is closed, as Close leaves it, the card is not
+  # running, so its row leaves Agents, though its write-up tab is open.
+  herdr_tabs ABC-122:t1;         can_close "its build phase, its task's tab closed, so not running" false
+  j_is "$CARD | .running" false
+  herdr_tabs abc-122-fix-it:t2
+  hc_term t2 working
   put 2026-01-01T11:20:00Z build failed
-  can_close 'its build phase, its step failed' false
+  can_close 'its build phase, its step failed' true
+  j_is "$CARD | .word" Stuck
   q 'delete from handoffs'
   put 2026-01-01T10:00:00Z new done research
   herdr_tabs ABC-122:t1
   hc_term t1 working;            can_close 'research under way' false
   put 2026-01-01T10:30:00Z research failed
   hc_term t1 idle;               can_close 'research failed' true
+  # A quick card's quick step is its write-up phase, in the tab named after
+  # the card.
+  q 'delete from handoffs'
+  put 2026-01-01T10:00:00Z new done quick
+  hc_term t1 working;            can_close 'its quick step under way' false
+  asks_at 2026-01-01T10:10:00Z quick 'approve and start | take the full write-up instead | change something'
+  hc_term t1 idle;               can_close 'its quick step, Approve?, its agent idle' true
+  j_is "$CARD | .word" 'Approve?'
+  hc_term t1 working;            can_close 'its quick step, Approve?, its agent working' false
   j_is '[.cards[] | (.close | type), (.closing | type)] | unique | join(" ")' boolean
+  # Its pull requests wait on the human to merge them, and ocnus's watch is
+  # watching them: its word is Merge?, and its build agent's turn has ended.
+  q 'delete from handoffs'
+  put 2026-01-01T11:00:00Z start done refresh
+  put 2026-01-01T11:25:00Z review done pr
+  asks_at 2026-01-01T11:26:30Z pr "$MERGE"
+  stub_core
+  core_terminals abc-122-fix-it:t2
+  herdr_tabs abc-122-fix-it:t2
+  merges_alive 10
+  merges_file demo ABC-122 10 open
+  hc_term t2 done;               can_close 'Merge?, its build agent done' true
+  j_is "$CARD | .word" 'Merge?'
+  hc_term t2 idle;               can_close 'Merge?, its build agent idle' true
+  hc_term t2 working;            can_close 'Merge?, its build agent working' false
+  hc_term t2 blocked question;   can_close 'its pull requests waiting, its build agent asking in its tab' false
 }
 
 # A close that waits in herdr-core for the agent's turn to end, as the card
 # list's Close starts it, is a live terminal named ocnus-close-<the card in
-# lower case>. While it is live the card's closing is true, and its close
-# too, so that its row keeps its button, which reads Closing…, though the
-# agent works. Another card's close is not the card's, and once its own has
-# ended the card's closing is false again. Without hc no close is seen.
-# Before this change the list had no closing.
+# lower case>, for a card in its write-up phase or research, or
+# ocnus-close-build-<the card in lower case>, for a card in its build phase.
+# While it is live the card's closing is true, and its close too, so that its
+# row keeps its button, which reads Closing…, though the agent works. Another
+# card's close is not the card's, nor is the close of the phase the card is
+# not in: the close of its build session while it is written up, or the close
+# of its write-up session, which `task start` starts, once its build phase
+# has started. Once its own has ended the card's closing is false again.
+# Without hc no close is seen. Before this change the close of a card's
+# write-up session marked it in its build phase too, and the close of its
+# build session never did.
 case_log_says_which_cards_are_closing() {
   planning
   stub_core
   core_terminals ABC-122:t1
   hc_term t1 working
   closes_are 'no close waiting, its agent working' 'false false'
-  close_waits ABC-12;   closes_are "another card's close waiting" 'false false'
-  close_waits ABC-122;  closes_are 'its close waiting, its agent working' 'true true'
-  hc_term t1 idle;      closes_are 'its close waiting, its turn over' 'true true'
-  close_ends ABC-122;   closes_are 'its close ended, its agent idle' 'false true'
-  hc_term t1 working;   closes_are 'its close ended, its agent working' 'false false'
-  close_waits ABC-122
+  close_waits ABC-12;        closes_are "another card's close waiting" 'false false'
+  close_waits ABC-122 build; closes_are 'the close of its build session waiting, in its write-up phase' 'false false'
+  close_ends ABC-122 build
+  close_waits ABC-122;       closes_are 'its close waiting, its agent working' 'true true'
+  hc_term t1 idle;           closes_are 'its close waiting, its turn over' 'true true'
+  close_ends ABC-122;        closes_are 'its close ended, its agent idle' 'false true'
+  hc_term t1 working;        closes_are 'its close ended, its agent working' 'false false'
+  # Its build phase has started: its agent works in its task's tab, and the
+  # close `task start` started for its write-up session still waits.
+  put 2026-01-01T10:04:00Z plan done breakdown
+  put 2026-01-01T10:05:00Z breakdown done start
+  put 2026-01-01T11:00:00Z start done refresh
+  core_terminals ABC-122:t1 abc-122-fix-it:t2
+  hc_term t1 working; hc_term t2 working
+  close_waits ABC-12 build
+  close_waits ABC-122;       closes_are 'the close of its write-up session waiting, in its build phase' 'false false'
+  close_waits ABC-122 build; closes_are 'its close waiting, its build agent working' 'true true'
+  hc_term t2 idle;           closes_are "its close waiting, its build agent's turn over" 'true true'
+  close_ends ABC-122 build;  closes_are 'its close ended, its build agent idle' 'false true'
+  hc_term t2 working;        closes_are 'its close ended, its build agent working' 'false false'
+  close_waits ABC-122 build
   rm -f "$TMP/bin/hc"
   closes_are 'its close waiting, no hc' 'false false'
 }

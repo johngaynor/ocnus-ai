@@ -679,9 +679,10 @@ counts_none() {
 #
 # close is 1 when the card list offers Close on the card's row, which puts
 # its agent's session away (`task close --detach`, in close.sh): the card is
-# running in its write-up phase or for research, its agent looked for in the
-# tab named after the card (card_seen, in agents.sh), and it is Stuck, or its
-# agent's turn has ended there, idle or done, or no agent runs there, or a
+# running, in its write-up phase, for research or in its build phase, its
+# agent looked for in the tab its step says (card_seen, in agents.sh), and it
+# is Stuck, or its agent's turn has ended there, idle or done, as while its
+# pull requests wait on the human to merge them, or no agent runs there, or a
 # close already waits for it. closing is 1 while such a close waits in
 # herdr-core for the agent's turn to end (the agents table's closing), when
 # the card list's Close reads Closing….
@@ -693,8 +694,7 @@ cards_sql() {
           else 'needs-human' end as mark,
         case word when 'Stuck' then 0 when 'Permission' then 1 when 'Approve?' then 1
           when 'Asking' then 1 when 'Merge?' then 2 when 'Working' then 3 end as need,
-        coalesce(running and step in ('new', 'define', 'plan', 'breakdown', 'research')
-          and (word = 'Stuck' or seen in ('idle', 'done', 'none') or closing), 0) as close,
+        coalesce(running and (word = 'Stuck' or seen in ('idle', 'done', 'none') or closing), 0) as close,
         closing
       from (
         select *,
@@ -705,7 +705,7 @@ cards_sql() {
             when asked = 'merge' then 'Merge?'
             when running then 'Working' end as word
         from (
-          select latest.card as card, latest.step as step, stand, status, coalesce(ready, 0) as ready,
+          select latest.card as card, stand, status, coalesce(ready, 0) as ready,
             json_extract(agent, '\$.state') as doing, json_extract(agent, '\$.kind') as prompt,
             case when status = 'needs-human' then %s end as asked,
             coalesce(seen, 'closed') as seen, coalesce(closing, 0) <> 0 as closing,
