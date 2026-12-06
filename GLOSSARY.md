@@ -29,6 +29,12 @@ space, the word Herdr uses for it too, and each of its cards' tabs is there.
 The `ocnus space` commands make, open and list them, and the first argument of every `task` command names one, but for `task ls`, `task log` and `task asks`, where `--all` can stand in its place for every space at once.
 Project means only a Linear project.
 
+## Dashboard
+
+A Herdr space of its own where the sidebar's panels show every space at once, each space's part under its name.
+Its folder is `~/.config/ocnus/dashboard`, beside the spaces folder, so it is no space, and no `task` command names it.
+`ocnus dashboard` shows it, and so does the Dashboard button above the Ocnus spaces panel's heading.
+
 ## Step
 
 One of the stages a card goes through: define, plan, breakdown, start, refresh, build, review, pr and merged, in this order, or research and then merged for a research card.

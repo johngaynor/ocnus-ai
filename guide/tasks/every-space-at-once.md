@@ -37,6 +37,8 @@ With no space yet, each says so, as `space ls` does.
 
 The spaces are read at once, so the whole takes about as long as the slowest space, not the spaces' times added up.
 
+In Herdr, the Dashboard shows the same: on it, the Cards panel, the Steps panel and the Step counts section have every space, each under its name, from `task ls --all` and `task log --all` (see [The Dashboard](../../herdr/guide/the-dashboard.md)).
+
 ## A space that cannot be read
 
 A space that cannot be read does not stop the others: they are listed, and that space is named with what the command says for it alone, such as a space with no Linear team, or one whose team Linear does not have, for `task ls --all`:

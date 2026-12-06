@@ -161,19 +161,25 @@ space_of_terminals() {
       | .id | strings)' 2>/dev/null
 }
 
+# Print the id of the open Herdr space whose folder is the one given, or
+# nothing when none is open there. `herdr-app ls` prints indented JSON; a
+# Herdr space's own "id" and "folder" are indented six columns. Closed ones
+# are listed after "recent" in the same shape, so it stops there.
+#   herdr_space_at <folder> <what herdr-app ls printed>
+herdr_space_at() {
+  printf '%s\n' "$2" | awk -v want="$1" '
+    /^  "recent"/       { exit }
+    /^      "id": /     { id = $2; gsub(/[",]/, "", id) }
+    /^      "folder": / { f = $0; sub(/^ *"folder": "/, "", f); sub(/",?$/, "", f)
+                          if (f == want) { print id; exit } }' || true
+}
+
 # Show a space in Herdr, making Herdr's space for it if it is not open.
 show_space() {
   local name=$1 dir=$2 listed id
   listed=$(herdr_app ls 2>/dev/null) || true
-  # Find an open Herdr space whose folder is this space's. `herdr-app ls`
-  # prints indented JSON; a Herdr space's own "id" and "folder" are indented
-  # six columns. Closed ones are listed after "recent" in the same shape, so
-  # stop there.
-  id=$(printf '%s\n' "$listed" | awk -v want="$dir" '
-    /^  "recent"/       { exit }
-    /^      "id": /     { id = $2; gsub(/[",]/, "", id) }
-    /^      "folder": / { f = $0; sub(/^ *"folder": "/, "", f); sub(/",?$/, "", f)
-                          if (f == want) { print id; exit } }') || true
+  # An open Herdr space whose folder is this space's.
+  id=$(herdr_space_at "$dir" "$listed")
   # Else the one holding the space's agents, which the app took in from
   # herdr-core, so that the space does not get a second one.
   [ -n "$id" ] || id=$(space_of_terminals "$name" "$listed") || id=''
@@ -201,8 +207,11 @@ space_open() {
 }
 
 # The same list for programs: one line of JSON, under the key spaces, each
-# space with its folder (as space_dir prints it) and its repos. The
-# ocnus-spaces, cards and steps mods read this.
+# space with its folder (as space_dir prints it) and its repos, then under
+# the key dashboard, the Dashboard's folder (dashboard_dir, in dashboard.sh),
+# which each panel tells the Dashboard by. The folder is given whether or not
+# it has been made, so the list still changes nothing. The ocnus-spaces,
+# cards and steps mods read this.
 space_ls_json() {
   local d repo sep='' rsep
   printf '{"spaces":['
@@ -219,7 +228,7 @@ space_ls_json() {
     printf ']}'
     sep=,
   done
-  printf ']}\n'
+  printf '],"dashboard":{"folder":"%s"}}\n' "$(json_str "$(dashboard_dir)")"
 }
 
 NO_SPACES='No spaces yet. Make one with: ocnus space new <name>'

@@ -64,6 +64,7 @@ Shared setup for the [Herdr](https://herdr.dev) desktop app: mods (panels) and l
 - [Starting the work: the tab and the agent](guide/starting-the-work/the-tab-and-agent.md)
 - [Tasks](guide/tasks.md)
 - [The chain](guide/the-chain.md)
+- [The Dashboard](guide/the-dashboard.md)
 - [Writing the card up](guide/writing-the-card-up/overview.md)
 - [Writing the card up: the approval](guide/writing-the-card-up/the-approval.md)
 - [Writing the card up: the checks](guide/writing-the-card-up/the-checks.md)

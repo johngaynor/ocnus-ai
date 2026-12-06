@@ -9,6 +9,12 @@
 // card stands, what its mark is and what a step's text says all arrive from
 // the command. What is its own is the drawing: a dot of its colour for each
 // mark, as many dots as fit in the row, and "+N" for the rest.
+//
+// While the Dashboard shows, a Herdr space of its own whose folder `ocnus
+// space ls --json` gives under the key dashboard, it reads `ocnus task log
+// --all --json` and draws each space's name over its eight steps, or over
+// what was said for a space that could not be read. The layouts give the
+// section 72px, which holds one space, so there it scrolls.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, spaces, panes, terminals, theme, layout, window, checking, appHome, settings } from "herdr";
@@ -38,23 +44,41 @@ const colors = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2,
 
 // `herdr-app check` draws the mod once, with nothing read, which would show
 // one line of text and none of the rows. It is given these to draw, so a
-// mistake in a row fails the check: every mark, a row with more dots than
-// fit, a row with none, and a count of cards that are held. It draws a line
-// under them too, as one stands in place of the rows.
+// mistake in a row fails the check: the Dashboard, with two spaces and one
+// that could not be read, holding every mark, a row with more dots than fit,
+// a row with none, and a count of cards that are held. It draws a line under
+// them too, as one stands in place of the rows.
 const SAMPLE = {
-  space: "demo",
-  counts: [
-    { step: "define", count: 1, marks: ["working"], text: "1" },
-    { step: "plan", count: 0, marks: [], text: "0" },
-    { step: "breakdown", count: 1, marks: ["needs-human"], text: "1" },
-    { step: "start", count: 2, marks: [], text: "2 held" },
-    { step: "refresh", count: 1, marks: ["working"], text: "1" },
-    { step: "build", count: 12, text: "12",
-      marks: ["stuck", "needs-human", "needs-human", "working", "working", "working", "working", "working",
-        "working", "working", "working", "working"] },
-    { step: "review", count: 2, marks: ["needs-human", "working"], text: "2" },
-    { step: "pr", count: 3, marks: ["stuck", "needs-human", "ready"], text: "3" },
-  ],
+  spaces: [{
+    space: "demo",
+    counts: [
+      { step: "define", count: 1, marks: ["working"], text: "1" },
+      { step: "plan", count: 0, marks: [], text: "0" },
+      { step: "breakdown", count: 1, marks: ["needs-human"], text: "1" },
+      { step: "start", count: 2, marks: [], text: "2 held" },
+      { step: "refresh", count: 1, marks: ["working"], text: "1" },
+      { step: "build", count: 12, text: "12",
+        marks: ["stuck", "needs-human", "needs-human", "working", "working", "working", "working", "working",
+          "working", "working", "working", "working"] },
+      { step: "review", count: 2, marks: ["needs-human", "working"], text: "2" },
+      { step: "pr", count: 3, marks: ["stuck", "needs-human", "ready"], text: "3" },
+    ],
+  }, {
+    space: "other",
+    counts: [
+      { step: "define", count: 0, marks: [], text: "0" },
+      { step: "plan", count: 1, marks: ["working"], text: "1" },
+      { step: "breakdown", count: 0, marks: [], text: "0" },
+      { step: "start", count: 0, marks: [], text: "0" },
+      { step: "refresh", count: 0, marks: [], text: "0" },
+      { step: "build", count: 0, marks: [], text: "0" },
+      { step: "review", count: 0, marks: [], text: "0" },
+      { step: "pr", count: 0, marks: [], text: "0" },
+    ],
+  }, {
+    space: "notes",
+    error: "could not read the hand-offs in the store. It may not be ocnus's store.",
+  }],
 };
 
 function find(node, id) {
@@ -77,18 +101,25 @@ function parse(text) {
   }
 }
 
-// What Herdr shows of the tabs in the spaces whose folder is `folder`, on
-// this computer: each tab's id and name, and each of its terminals' status
-// and app. `task log` works out each card's mark from these, so a change in
-// them is read at once. A pane's status has no word for hc's error, so each
-// terminal's own word, from terminals(), is in it too.
-function herdrSees(folder) {
-  if (folder === null) return "";
+// The Dashboard's folder from what `space ls --json` printed, or null from
+// an ocnus that has no Dashboard.
+function dashboardOf(text) {
+  const folder = parse(text)?.dashboard?.folder;
+  return typeof folder === "string" ? folder : null;
+}
+
+// What Herdr shows of the tabs in the spaces whose folder is one of
+// `folders`, on this computer: each tab's id and name, and each of its
+// terminals' status and app. `task log` works out each card's mark from
+// these, so a change in them is read at once. A pane's status has no word for
+// hc's error, so each terminal's own word, from terminals(), is in it too.
+function herdrSees(folders) {
+  if (folders.length === 0) return "";
   const word = new Map(terminals().map((t) => [t.address, t.status ?? null]));
   const tabs = new Set();
   const seen = [];
   for (const space of spaces()) {
-    if (space.machine || space.folder !== folder) continue;
+    if (space.machine || !folders.includes(space.folder)) continue;
     for (const tab of space.tabs) {
       tabs.add(tab.id);
       seen.push([tab.id, tab.name]);
@@ -105,6 +136,7 @@ const said = (r) => (r.stderr || r.stdout).trim().replace(/^ocnus: /, "");
 
 const OLD_CLI = "This ocnus is too old for the step counts. Run: ocnus update";
 const NOT_OCNUS = "This space is not an ocnus space.";
+const NO_SPACES = "No ocnus spaces yet.";
 // An ocnus from before --json answers with its usage line, not JSON, and
 // one from before the list of cards asks which card.
 const failure = (r, what) => {
@@ -132,10 +164,13 @@ export default class StepCounts extends View {
   init(_props, cx) {
     this.cmd = "ocnus"; // the one on PATH, until that cannot start
     this.listed = null; // the spaces ocnus listed last
+    this.dashboard = null; // the Dashboard's folder, as ocnus listed it last
     this.listedAt = 0;
     this.key = null; // the folder that the counts on hand were read for
     this.space = null; // the ocnus space the shown Herdr space is, or null
     this.counts = null; // the counts read last
+    // On the Dashboard, each space's: { space, counts } or { space, error }.
+    this.parts = null;
     this.error = null;
     this.busy = false;
     this.readAt = 0;
@@ -172,8 +207,10 @@ export default class StepCounts extends View {
     if (this.busy || window()?.visible === false || narrow()) return;
     const folder = selected();
     const key = folder ?? "";
-    const seen = herdrSees(folder);
-    const stale = this.space || this.error
+    // On the Dashboard, every space's tabs.
+    const dash = folder !== null && folder === this.dashboard;
+    const seen = herdrSees(dash ? (this.listed ?? []).map((s) => s.folder) : [folder].filter(Boolean));
+    const stale = this.space || this.parts || this.error
       ? Date.now() - this.readAt >= REREAD_MS || seen !== this.seen
       : Date.now() - this.readAt >= SPACES_MS;
     if (key === this.key && !stale) return;
@@ -181,6 +218,7 @@ export default class StepCounts extends View {
     cx.spawn(async (cx) => {
       let space = null;
       let counts = null;
+      let parts = null;
       let error = null;
       try {
         if (!this.listed || Date.now() - this.listedAt >= SPACES_MS) {
@@ -188,13 +226,22 @@ export default class StepCounts extends View {
           const list = r.code === 0 ? parse(r.stdout)?.spaces : null;
           if (Array.isArray(list)) {
             this.listed = list;
+            this.dashboard = dashboardOf(r.stdout);
             this.listedAt = Date.now();
           } else {
             error = r.code === 0 ? OLD_CLI : failure(r, "ocnus space ls");
           }
         }
         space = (this.listed ?? []).find((s) => s.folder === folder)?.name ?? null;
-        if (!error && space) {
+        if (!error && folder !== null && folder === this.dashboard) {
+          const r = await this.ocnus(["task", "log", "--all", "--json"]);
+          const got = r.code === 0 ? parse(r.stdout) : null;
+          if (Array.isArray(got?.spaces)) {
+            parts = got.spaces.map((p) => (Array.isArray(p?.counts)
+              ? { space: p.space, counts: p.counts }
+              : { space: p?.space ?? "", error: p?.error || "ocnus task log failed" }));
+          } else error = r.code === 0 ? OLD_CLI : failure(r, "ocnus task log --all");
+        } else if (!error && space) {
           const r = await this.ocnus(["task", "log", space, "--json"]);
           const got = r.code === 0 ? parse(r.stdout) : null;
           // An ocnus from before the counts gives the list without them.
@@ -207,13 +254,14 @@ export default class StepCounts extends View {
       this.key = key;
       this.space = space;
       this.counts = counts;
+      this.parts = parts;
       this.error = error;
       this.readAt = Date.now();
       this.seen = seen;
       this.busy = false;
       // A redraw of a mod redraws the whole window, so only when what it
       // shows has changed.
-      const drawn = JSON.stringify([key, space, counts, error]);
+      const drawn = JSON.stringify([key, space, counts, parts, error]);
       if (drawn !== this.drawn) {
         this.drawn = drawn;
         cx.notify();
@@ -226,15 +274,17 @@ export default class StepCounts extends View {
 
   // One step, on one line: its name, a dot for each of its cards, as many as
   // fit, with "+N" for the rest, and its text at the right. `i` is its place
-  // among the steps, and `name` the px its column gives a name.
-  row(c, i, t, name) {
+  // among the steps, `name` the px its column gives a name, and `at` the
+  // place of its space on the Dashboard, or "" for the one space shown.
+  // Every space's row at a place has the same room.
+  row(c, i, t, name, at = "") {
     const marks = Array.isArray(c.marks) ? c.marks : [];
     const color = colors(t);
     const shown = fit(marks.length, this.room[i] ?? ROOM);
     const rest = marks.length - shown;
     return h_flex().flex_none().gap(6).items_center()
       .child(div().flex_none().min_w(name).text_color(t.muted).child(String(c.step ?? "")))
-      .child(h_flex().id(`dots-${i}`).flex_1().min_w(0).gap(DOT_GAP).items_center().overflow_hidden()
+      .child(h_flex().id(`dots-${at}${i}`).flex_1().min_w(0).gap(DOT_GAP).items_center().overflow_hidden()
         // The room the dots have, measured. The size is in window px.
         .on_size_change((size, cx) => {
           const room = size.width / (Number(settings().zoom) || 1);
@@ -255,25 +305,33 @@ export default class StepCounts extends View {
     // The sidebar's rail has room for the line alone.
     if (narrow()) return block();
     const sample = checking();
-    const counts = (sample ? SAMPLE.counts : this.counts) ?? [];
     // A column of rows, with the room for a name that its longest one needs.
-    const column = (from, to) => {
+    const column = (counts, from, to, at) => {
       const rows = counts.slice(from, to);
       const name = Math.ceil(Math.max(0, ...rows.map((c) => String(c.step ?? "").length)) * NAME_CH);
       return v_flex().flex_1().min_w(0).overflow_hidden()
-        .children(rows.map((c, i) => this.row(c, from + i, t, name)));
+        .children(rows.map((c, i) => this.row(c, from + i, t, name, at)));
     };
-    const rows = () => h_flex().flex_none().gap(COLUMN_GAP).items_start()
-      .child(column(0, LEFT))
-      .child(column(LEFT, counts.length));
+    const rows = (counts, at = "") => h_flex().flex_none().gap(COLUMN_GAP).items_start()
+      .child(column(counts ?? [], 0, LEFT, at))
+      .child(column(counts ?? [], LEFT, (counts ?? []).length, at));
     // The one line that stands in place of the rows.
     const line = (text, color) => div().flex_none().text_color(color).whitespace_normal().child(text);
+    // On the Dashboard, each space's name over its rows, or over what was
+    // said for it, in a list that scrolls.
+    const everySpace = (parts) => v_flex().id("step-counts-spaces").size_full().min_h(0).gap(6)
+      .overflow_y_scroll()
+      .when(parts.length === 0, (el) => el.justify_center().child(line(NO_SPACES, t.dim)))
+      .children(parts.map((p, n) => v_flex().flex_none()
+        .child(div().flex_none().font_medium().text_color(t.muted).truncate().child(String(p.space ?? "")))
+        .child(p.error ? line(p.error, t.blocked) : rows(p.counts, `${n}-`))));
     let body;
-    if (sample) body = [rows(), line(NOT_OCNUS, t.dim)];
+    if (sample) body = [everySpace(SAMPLE.spaces), line(NOT_OCNUS, t.dim)];
     else if ((selected() ?? "") !== this.key) body = [line("Reading…", t.dim)];
     else if (this.error) body = [line(this.error, t.blocked)];
+    else if (this.parts) body = [everySpace(this.parts)];
     else if (!this.space) body = [line(NOT_OCNUS, t.dim)];
-    else body = [rows()];
+    else body = [rows(this.counts)];
     // A line height of its own, so that the four rows of each column fit
     // the 72px the layout gives the section, whatever the default is.
     return block().px(14).py(6).justify_center().line_height(1.25).overflow_hidden().text_size(11)
