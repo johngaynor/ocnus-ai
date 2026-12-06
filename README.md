@@ -1416,21 +1416,15 @@ yourself for a task ocnus's watch left, once you have kept what it
 named.
 See [herdr/guide/finishing-a-task.md](herdr/guide/finishing-a-task.md).
 
-**The Brainstorm chat.** Each space has a Claude chat of its own, outside the
-card flow, where you think out loud, ask about the space's code, and have an
-idea made into a card. On the `vibe` layout it is under the card list, and you
-type to it there. It starts by itself the first time the space is shown, and
-again once it has ended, such as when you `/exit` it: the `brainstorm` mod runs
-`ocnus brainstorm <space> --json`, which finds the space's chat in
-herdr-core, or starts it there when none is running.
-It runs in a tab of the space named Brainstorm, which Herdr's tab bar shows on `default`.
-It keeps running while you
-show another space, switch layouts or close the Herdr app, so each space keeps
-its one chat and its conversation. It knows the space's repos, which it reads
-and never changes, and its Linear teams, and it runs on your own model and
-effort, on the account `billing` names. It is no task and no agent: it has no
-card and records no hand-off, and `task log`, Steps, the Step counts section
-and `ocnus host` read the same with it running. When you ask it for a card,
+**The Brainstorm chat.**
+Each space has one or more Claude chats of its own, outside the card flow, each its own conversation, where you think out loud, ask about the space's code, and have an idea made into a card.
+On the `vibe` layout they are under the card list, as a row of tabs named `Chat 1`, `Chat 2` and so on, and you type to the one that shows: a click on a tab shows its chat, `+` starts another, and × ends one for good.
+A chat starts by itself the first time the space is shown, and again once the last one has ended, such as when you `/exit` it: the `brainstorm` mod runs `ocnus brainstorm <space> --json`, which finds the space's chats in herdr-core, or starts one there when none is running.
+Each runs in a tab of the space named Brainstorm, which Herdr's tab bar shows on `default`.
+The chats keep running while you show another space, switch layouts or close the Herdr app, so each space keeps its chats and their conversations.
+Each knows the space's repos, which it reads and never changes, and its Linear teams, and runs on your own model and effort, on the account `billing` names.
+A chat is no task and no agent: it has no card and records no hand-off, and `task log`, Steps, the Step counts section and `ocnus host` read the same with chats running.
+When you ask it for a card,
 it makes one with `ocnus linear new`, in the space's team, or the one you name
 in a space with several, and in its Backlog, and tells you the card's ID and
 link:

@@ -201,33 +201,39 @@ recorder_exits_with_no_agent_open() {
   [ -z "$(sleeps)" ] || fail "slept: $(sleeps)"
 }
 
-# The Brainstorm chat of demo, live in sample $1 beside the terminals the
-# sample has already: herdr-core lists t7, labelled as `ocnus brainstorm`
-# labels the chat, in its Brainstorm tab of demo's Herdr space, with neither
-# ocnus.space nor ocnus.card, which an agent's has, and `hc get` gives it its
-# shell, 88, under which claude, 900, runs, on the sample's ps.
+# Two Brainstorm chats of demo, live in sample $1 beside the terminals the
+# sample has already: herdr-core lists t7 and t8, labelled as `ocnus
+# brainstorm` labels its chats, each with its chat ID, in a Brainstorm tab of
+# its own in demo's Herdr space, with neither ocnus.space nor ocnus.card,
+# which an agent's has, and `hc get` gives each its shell, 88 and 89, under
+# which claude, 900 and 901, runs, on the sample's ps.
 host_chat() {
-  local list
+  local list t pid
   mkdir -p "$TMP/host/$1"
   list=$(cat "$TMP/host/$1/hc-ls.json" 2>/dev/null) || list='{"terminals":[]}'
-  printf '%s' "$list" | jq -c '.terminals += [{address: "t7", agent: "claude", state: "live",
-    labels: {"ocnus.brainstorm": "demo", "ocnus.tab": "Brainstorm", "herdr.space": "sp-demo", "herdr.tab": "tb-Brainstorm"}}]' \
-    > "$TMP/host/$1/hc-ls.json"
-  printf '%s\n' '{"address":"t7","pid":88,"state":"live","labels":{"ocnus.brainstorm":"demo","ocnus.tab":"Brainstorm","herdr.space":"sp-demo","herdr.tab":"tb-Brainstorm"}}' \
-    > "$TMP/hc-get-t7.json"
-  printf '%5s %5s %6s\n' 88 1 4096 900 88 204800 >> "$TMP/host/$1/ps"
+  for t in t7 t8; do
+    pid=$([ "$t" = t7 ] && echo 88 || echo 89)
+    list=$(printf '%s' "$list" | jq -c --arg t "$t" '.terminals += [{address: $t, agent: "claude", state: "live",
+      labels: {"ocnus.brainstorm": "demo", "ocnus.brainstorm.chat": ("ch-" + $t), "ocnus.tab": "Brainstorm",
+        "herdr.space": "sp-demo", "herdr.tab": ("tb-Brainstorm-" + $t)}}]')
+    jq -cn --arg t "$t" --argjson pid "$pid" '{address: $t, pid: $pid, state: "live",
+      labels: {"ocnus.brainstorm": "demo", "ocnus.brainstorm.chat": ("ch-" + $t), "ocnus.tab": "Brainstorm",
+        "herdr.space": "sp-demo", "herdr.tab": ("tb-Brainstorm-" + $t)}}' > "$TMP/hc-get-$t.json"
+  done
+  printf '%s\n' "$list" > "$TMP/host/$1/hc-ls.json"
+  printf '%5s %5s %6s\n' 88 1 4096 900 88 204800 89 1 4096 901 89 204800 >> "$TMP/host/$1/ps"
   [ "$1" != 1 ] || cp "$TMP/host/1/hc-ls.json" "$TMP/hc-ls.json"
 }
 
-# The chat is no agent: with only the chat live, the recorder exits as with
-# no agent open, and with an agent open too, it counts one, and never asks
-# about the chat's terminal.
+# The chats are no agents: with only the chats live, the recorder exits as
+# with no agent open, and with an agent open too, it counts one, and never
+# asks about a chat's terminal.
 recorder_leaves_the_brainstorm_chat_out() {
   host_demo; recording_on
   mac_sample 1 1800000000; host_no_agent 1; host_chat 1
   record
-  [ "$(host_rows)" = 0 ] || fail "took a reading with only the chat live: $(host_rows)"
-  [ -z "$(sleeps)" ] || fail "slept with only the chat live: $(sleeps)"
+  [ "$(host_rows)" = 0 ] || fail "took a reading with only the chats live: $(host_rows)"
+  [ -z "$(sleeps)" ] || fail "slept with only the chats live: $(sleeps)"
   # The samples begin again.
   rm -f "$TMP/sleep-calls.log" "$TMP/hc-ls.json"
   rm -rf "$TMP/host"/[0-9]*
@@ -237,8 +243,8 @@ recorder_leaves_the_brainstorm_chat_out() {
   host_chat 1; host_chat 2; host_chat 3
   record
   [ "$(host_sql 'select agents from readings;')" = 1 ] ||
-    fail "did not count one agent beside the chat: $(host_sql 'select * from readings;')"
-  ! hc_calls | grep -q 't7' || fail "asked about the chat's terminal: $(hc_calls)"
+    fail "did not count one agent beside the chats: $(host_sql 'select * from readings;')"
+  ! hc_calls | grep -Eq 't[78]' || fail "asked about a chat's terminal: $(hc_calls)"
 }
 
 recorder_counts_a_tab_with_only_its_shell_as_closed() {

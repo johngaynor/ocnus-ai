@@ -1,8 +1,9 @@
-# Tests for the Brainstorm chat: `ocnus brainstorm`, which finds a space's
-# chat in herdr-core or starts it there (cli/lib/brainstorm.sh), what the
-# chat is told (prompts/brainstorm.md), and the brainstorm mod that shows it
-# on the vibe layout (herdr/mods/brainstorm). stub_core stands in for hc, and
-# no case starts a real claude. Sourced by test/run.sh.
+# Tests for the Brainstorm chats: `ocnus brainstorm`, which keeps a record of
+# a space's chats, finds them in herdr-core, starts one there and ends one
+# (cli/lib/brainstorm.sh), what each chat is told (prompts/brainstorm.md),
+# and the brainstorm mod that shows them as tabs on the vibe layout
+# (herdr/mods/brainstorm). chat_core stands in for hc, and no case starts a
+# real claude. Sourced by test/run.sh.
 
 # The space demo, with two repos on this machine and one that is not, and
 # the Linear team ABC, on a machine set up by install, with the harness and
@@ -15,26 +16,115 @@ chat_demo() {
   printf '%s\n' '~/Dev/gone' >> "$P/demo/repos"
   "$E" space team demo ABC >/dev/null || fail "space team exited non-zero"
   stub claude
-  stub_core
+  chat_core
   herdr_as closed
   rm -f "$TMP/hc-calls.log" "$TMP/herdr-calls.log" "$TMP/hc-env.log" "$TMP/herdr-env.log"
+}
+
+# stub_core's hc, moved to $TMP/hc-stub, behind one that keeps what
+# herdr-core keeps once a call has worked: the labels `hc label <t> k=v...`
+# sets, in the terminal's `hc get` file and on its line of hc-ls.json, and
+# the end of a terminal that `hc kill` ends, or that is sent /exit while
+# $TMP/hc-ignores-exit-<t> is not there. A terminal that has ended is
+# finished in its `hc get` file and exited in hc-ls.json. Once a send to
+# terminal <t> has worked, it makes $TMP/hc-sent-<t>. A case that puts a
+# stand-in of its own in front moves this one to $TMP/hc-core.
+chat_core() {
+  stub_core
+  mv "$TMP/bin/hc" "$TMP/hc-stub"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/hc"
+"$T/hc-stub" "$@" || exit
+t=${2:-}
+# Run the jq program $2 on the JSON file $1, when it is there, with $t the
+# terminal and the rest jq's arguments, and keep what it prints.
+edit() {
+  local f=$1 program=$2
+  shift 2
+  [ ! -f "$f" ] || { jq -c --arg t "$t" "$@" "$program" "$f" > "$f.next" && mv "$f.next" "$f"; }
+}
+ends() {
+  edit "$T/hc-get-$t.json" '.state = "finished"'
+  edit "$T/hc-ls.json" '.terminals |= map(if .address == $t then .state = "exited" else . end)'
+}
+case ${1:-} in
+  label)
+    shift 2
+    for kv in "$@"; do
+      edit "$T/hc-get-$t.json" '.labels[$k] = $v' --arg k "${kv%%=*}" --arg v "${kv#*=}"
+      edit "$T/hc-ls.json" '.terminals |= map(if .address == $t then .labels[$k] = $v else . end)' \
+        --arg k "${kv%%=*}" --arg v "${kv#*=}"
+    done ;;
+  kill) ends ;;
+  send)
+    [ "${3:-}" != /exit ] || [ -e "$T/hc-ignores-exit-$t" ] || ends
+    : > "$T/hc-sent-$t" ;;
+esac
+exit 0
+EOF
+  chmod +x "$TMP/bin/hc"
 }
 
 # How many terminals herdr-core was asked to start.
 hc_runs() { hc_calls | grep -c '^run ' || true; }
 
 # The terminals herdr-core lists, one argument each, as
-# <address>:<space>:<state>: a terminal labelled as the Brainstorm chat of
-# that space, live or not. With none, it lists no terminals.
+# <address>:<space>:<state>[:<chat ID>]: a terminal labelled as a Brainstorm
+# chat of that space, live or not, with the chat label of the chat it is
+# when an ID is given, as `ocnus brainstorm` labels each chat it starts.
+# `hc get` gives each one those labels and the labels of its Brainstorm tab,
+# in demo's Herdr space, with its keep off and no status. With none, it
+# lists no terminals.
 chats() {
-  local spec t space state terms='[]'
+  local spec t space state id labels terms='[]'
   for spec in "$@"; do
-    IFS=: read -r t space state <<< "$spec"
-    terms=$(jq -c --arg t "$t" --arg space "$space" --arg state "$state" \
-      '. + [{address: $t, agent: "claude-code", state: $state, labels: {"ocnus.brainstorm": $space}}]' <<< "$terms")
+    IFS=: read -r t space state id <<< "$spec"
+    labels=$(jq -cn --arg space "$space" --arg id "$id" \
+      '{"ocnus.brainstorm": $space} + (if $id == "" then {} else {"ocnus.brainstorm.chat": $id} end)')
+    terms=$(jq -c --arg t "$t" --arg state "$state" --argjson labels "$labels" \
+      '. + [{address: $t, agent: "claude-code", state: $state, labels: $labels}]' <<< "$terms")
+    jq -cn --arg t "$t" --arg state "$state" --argjson labels "$labels" \
+      '{address: $t, pid: 4300, state: (if $state == "live" then "live" else "finished" end), keep: false,
+        labels: ($labels + {"ocnus.tab": "Brainstorm", "herdr.space": "sp-demo", "herdr.tab": ("tb-" + $t)})}' \
+      > "$TMP/hc-get-$t.json"
   done
   jq -n --argjson terms "$terms" '{terminals: $terms}' > "$TMP/hc-ls.json"
 }
+
+# What hc says the chat in terminal $1 is doing: $2, one of working,
+# blocked, error, idle or done, as Claude Code reports it.
+chat_doing() {
+  jq -c --arg s "$2" '.status = {app: "claude-code", state: $s}' "$TMP/hc-get-$1.json" > "$TMP/hc-get-$1.next"
+  mv "$TMP/hc-get-$1.next" "$TMP/hc-get-$1.json"
+}
+
+# A stand-in for `sleep` that logs the seconds it was given, as stub_sleep's
+# does, then waits until there is a file $TMP/$1, for five seconds at most.
+# --close sends a chat /exit in the background, and a second is long enough
+# for that send to get as far as making the file, such as chat_core's
+# hc-sent-<t>.
+sleep_until() {
+  { printf '#!/usr/bin/env bash\nT=%q\nF=%q\n' "$TMP" "$TMP/$1"; cat <<'EOF'; } > "$TMP/bin/sleep"
+echo "$*" >> "$T/sleep-calls.log"
+n=0
+while [ ! -e "$F" ] && [ "$n" -lt 100 ]; do
+  PATH=/usr/bin:/bin sleep 0.05
+  n=$((n + 1))
+done
+EOF
+  chmod +x "$TMP/bin/sleep"
+}
+
+# The record of the chats of space $1 (demo when left out), a line each, in
+# the order of their tabs: ID, number, whether it is being closed, and its
+# Claude session ID, with a | between.
+chat_rows() {
+  sqlite3 "$HOME/.config/ocnus/ocnus.db" \
+    "select id, number, closing, coalesce(session, '') from brainstorm where space = '${1:-demo}' order by rowid;" 2>&1
+}
+
+# The chats an answer of `brainstorm --json` lists, in order, on one line,
+# each as its ID, terminal and name: [["chA","t4","Chat 1"]].
+listed() { jq -c '[.chats[]? | [.id, .terminal, .name]]' <<< "$1" 2>&1; }
 
 # `brainstorm <space> --json`, which must exit zero, and print one line.
 chat_json() {
@@ -63,25 +153,29 @@ CHAT_LINE() { printf "OCNUS_HOME='%s' '%s' usage record" "$HOME/.config/ocnus" "
 
 # --- starting the chat ------------------------------------------------------
 
-# A space with no chat running gets one: herdr-core is asked for the chat
-# first, then runs one terminal, in the space's folder, with the chat's name
-# and label and the labels of its tab, in a new Herdr space here, as no
-# agent is in one, in the background, as no terminal's child, and with no
-# --keep, so the terminal ends with the chat. It has neither ocnus.space nor
-# ocnus.card. It runs the harness in the human's login shell, which exec
-# hands it over to. The command says which terminal it is, as one line of
-# JSON with --json, or as a line to read.
+# A space with no chat running gets one, Chat 1: herdr-core is asked for the
+# space's chats first, then runs one terminal, in the space's folder, with
+# the chat's name and label, its chat label with a new ID, and the labels of
+# its tab, in a new Herdr space here, as no agent is in one, in the
+# background, as no terminal's child, and with no --keep, so the terminal
+# ends with the chat. It has neither ocnus.space nor ocnus.card. It runs the
+# harness in the human's login shell, which exec hands it over to, with a
+# Claude session ID of its own, which is recorded with the chat. The command
+# lists the chat, as one line of JSON with --json, or as lines to read.
 brainstorm_starts_a_chat_in_a_space_with_none() {
   chat_demo
-  local out want got
+  local out want got id
   out=$(SHELL=/bin/zsh "$E" brainstorm demo --json 2>"$TMP/err") || fail "brainstorm exited non-zero: $(cat "$TMP/err")"
-  [ "$out" = '{"space":"demo","terminal":"t9","started":true}' ] || fail "did not say it started the chat in t9: $out"
+  id=$(jq -r '.chats[0].id' <<< "$out" 2>&1)
+  printf '%s\n' "$id" | grep -Eqx 'ch[0-9a-f]{32}' &&
+    [ "$out" = "{\"space\":\"demo\",\"chats\":[{\"id\":\"$id\",\"terminal\":\"t9\",\"name\":\"Chat 1\"}]}" ] ||
+    fail "did not say it started Chat 1 in t9, with a new ID: $out"
   [ "$(hc_runs)" = 1 ] || fail "expected one hc run, got $(hc_runs): $(hc_calls)"
   [ "$(hc_calls | grep -v '^server ' | head -n 1)" = 'ls --json --label ocnus.brainstorm=demo' ] ||
-    fail "did not look for the space's chat before it started one: $(hc_calls)"
-  want=$(jq -cn --arg dir "$P/demo" \
+    fail "did not look for the space's chats before it started one: $(hc_calls)"
+  want=$(jq -cn --arg dir "$P/demo" --arg chat "ocnus.brainstorm.chat=$id" \
     '["--bg", "--json", "--no-parent", "--name", "brainstorm-demo", "--cwd", $dir, "--label", "ocnus.brainstorm=demo",
-      "--label", "herdr.space=<new id>", "--label", "herdr.tab=<new id>", "--label", "ocnus.tab=Brainstorm"]')
+      "--label", $chat, "--label", "herdr.space=<new id>", "--label", "herdr.tab=<new id>", "--label", "ocnus.tab=Brainstorm"]')
   # The ids are new at each start.
   got=$(hc_run_opts | jq -c 'map(sub("^herdr\\.space=sp[0-9a-f]{32}$"; "herdr.space=<new id>")
     | sub("^herdr\\.tab=tb[0-9a-f]{32}$"; "herdr.tab=<new id>"))')
@@ -90,10 +184,13 @@ brainstorm_starts_a_chat_in_a_space_with_none() {
   # shellcheck disable=SC2016
   jq -e '.[:4] == ["/bin/zsh", "-lic", "exec \"$@\"", "/bin/zsh"] and index("claude") != null' \
     <<< "$(hc_run_argv)" >/dev/null || fail "does not run the harness in the login shell, by exec: $(hc_run_argv)"
+  grep -Eqx '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}' "$TMP/hc-session" ||
+    fail "claude was not given a session ID of its own: $(jq -c . "$TMP/hc-run.json")"
+  [ "$(chat_rows)" = "$id|1|0|$(cat "$TMP/hc-session")" ] || fail "did not record Chat 1 with its session: $(chat_rows)"
   [ -z "$(cat "$TMP/claude-calls.log" 2>/dev/null)" ] || fail "ran claude itself, not in herdr-core"
   out=$("$E" brainstorm demo 2>&1) || fail "brainstorm exited non-zero: $out"
-  case $out in *"Started the Brainstorm chat of 'demo' in the space's Brainstorm tab"*'terminal t9'*'hc attach t9'*) ;;
-    *) fail "did not say it started the chat, where, and how to see it: $out" ;; esac
+  case $out in *"Brainstorm chats of 'demo', each in a Brainstorm tab"*'Started Chat 1, in terminal t9'*'hc attach t9'*) ;;
+    *) fail "did not say it started Chat 1, where, and how to see it: $out" ;; esac
 }
 
 # The chat runs in a tab of the space, named Brainstorm, so that the Herdr
@@ -109,7 +206,7 @@ brainstorm_starts_the_chat_in_a_tab_of_the_space() {
   chat_demo
   local out tab
   out=$(chat_json demo)
-  [ "$out" = '{"space":"demo","terminal":"t9","started":true}' ] || fail "did not start the chat: $out"
+  [ "$(listed "$out" | jq -c 'map(.[1:])')" = '[["t9","Chat 1"]]' ] || fail "did not start the chat: $out"
   [ "$(hc_run_label ocnus.tab)" = Brainstorm ] || fail "the chat's tab is not named Brainstorm: $(hc_run_opts)"
   hc_run_label herdr.space | grep -Eqx 'sp[0-9a-f]{32}' ||
     fail "the chat is not in a new Herdr space, with no agent in one: $(hc_run_opts)"
@@ -146,41 +243,46 @@ brainstorm_starts_the_chat_in_a_tab_of_the_space() {
 }
 
 # Once the chat has ended, such as when the human exits it, herdr-core
-# lists no live terminal with its label, and a new one is started. A chat
-# hc lists as ended, as with --all, is not the chat either.
+# lists no live terminal with its label, and a new one is started, with a
+# new ID. A chat hc lists as ended, as with --all, is not the chat either.
 brainstorm_starts_one_again_after_the_chat_ended() {
   chat_demo
-  local out
+  local out id
   out=$(chat_json demo)
-  [ "$(jq -r .started <<< "$out")" = true ] || fail "did not start the first chat: $out"
-  chats t9:demo:live
+  id=$(jq -r '.chats[0].id' <<< "$out")
+  [ "$(listed "$out" | jq -c 'map(.[1:])')" = '[["t9","Chat 1"]]' ] && [ "$(hc_runs)" = 1 ] ||
+    fail "did not start the first chat: $out"
+  chats "t9:demo:live:$id"
   out=$(chat_json demo)
-  [ "$out" = '{"space":"demo","terminal":"t9","started":false}' ] || fail "did not find the chat running: $out"
+  [ "$(listed "$out")" = "[[\"$id\",\"t9\",\"Chat 1\"]]" ] || fail "did not find the chat running: $out"
   [ "$(hc_runs)" = 1 ] || fail "started a chat with one running: $(hc_calls)"
-  chats t9:demo:exited
+  chats "t9:demo:exited:$id"
   out=$(chat_json demo)
-  [ "$out" = '{"space":"demo","terminal":"t9","started":true}' ] || fail "did not start a chat in place of the ended one: $out"
+  [ "$(listed "$out" | jq -c 'map(.[1:])')" = '[["t9","Chat 1"]]' ] && [ "$(jq -r '.chats[0].id' <<< "$out")" != "$id" ] ||
+    fail "did not start a new chat in place of the ended one: $out"
   [ "$(hc_runs)" = 2 ] || fail "expected a second hc run, got $(hc_runs): $(hc_calls)"
   rm "$TMP/hc-ls.json"
   out=$(chat_json demo)
-  [ "$(jq -r .started <<< "$out")" = true ] || fail "did not start a chat once herdr-core listed none: $out"
+  [ "$(listed "$out" | jq -c 'map(.[1:])')" = '[["t9","Chat 1"]]' ] || fail "did not start a chat once herdr-core listed none: $out"
   [ "$(hc_runs)" = 3 ] || fail "expected a third hc run, got $(hc_runs): $(hc_calls)"
 }
 
-# --- one chat for each space ------------------------------------------------
+# --- finding the chats that run ---------------------------------------------
 
 # A chat that runs is found, and nothing is started.
 brainstorm_finds_the_chat_that_is_running() {
   chat_demo
-  chats t4:demo:live
+  chats t4:demo:live:chA
   local out
   out=$(chat_json demo)
-  [ "$out" = '{"space":"demo","terminal":"t4","started":false}' ] || fail "did not give the chat that runs: $out"
+  [ "$out" = '{"space":"demo","chats":[{"id":"chA","terminal":"t4","name":"Chat 1"}]}' ] ||
+    fail "did not give the chat that runs: $out"
   [ "$(chat_json demo)" = "$out" ] || fail "a second call gave another answer"
   [ "$(hc_runs)" = 0 ] || fail "started a chat with one running: $(hc_calls)"
   out=$("$E" brainstorm demo 2>&1) || fail "brainstorm exited non-zero: $out"
-  case $out in *"Brainstorm chat of 'demo' is running in the space's Brainstorm tab"*'terminal t4'*'hc attach t4'*) ;;
+  case $out in *"Brainstorm chats of 'demo'"*'  Chat 1, in terminal t4'*'hc attach t4'*) ;;
     *) fail "did not say the chat runs, where, and how to see it: $out" ;; esac
+  case $out in *Started*) fail "said it started the chat that runs: $out" ;; esac
   [ "$(hc_runs)" = 0 ] || fail "started a chat with one running: $(hc_calls)"
 }
 
@@ -190,39 +292,45 @@ chat_get() {
   printf '{"address":"t4","pid":4300,"state":"live","keep":%s,"labels":%s}\n' "$2" "$1" > "$TMP/hc-get-t4.json"
 }
 # The labels of a chat in its Brainstorm tab, in demo's Herdr space.
-CHAT_IN_TAB='{"ocnus.brainstorm":"demo","ocnus.tab":"Brainstorm","herdr.space":"sp-demo","herdr.tab":"tb-Brainstorm"}'
+CHAT_IN_TAB='{"ocnus.brainstorm":"demo","ocnus.brainstorm.chat":"chA","ocnus.tab":"Brainstorm","herdr.space":"sp-demo","herdr.tab":"tb-Brainstorm"}'
 
 # A chat that runs in no tab, as one an ocnus from before the chat had a tab
 # started, is moved into one, which keeps its conversation: herdr-core gives
 # it the labels of a new Brainstorm tab, in the open space of demo's folder,
-# and nothing is started. A chat in a tab already keeps its labels. When hc
-# cannot say what the chat's labels are, or will not set them, the chat is
-# left as it is, and is still given as the chat.
+# and nothing is started. One with no chat label, as an ocnus from before
+# several chats started, is given one with a new ID, in the same hc label,
+# and recorded with no session. Found again, in its tab and with its ID,
+# it keeps its labels and its number. When hc cannot say what the chat's
+# labels are, it is left as it is, and is still given as the chat. When hc
+# will not set them, it is listed this once, and not recorded.
 brainstorm_moves_a_chat_in_no_tab_into_one() {
   chat_demo
   chats t4:demo:live
   chat_get '{"ocnus.brainstorm":"demo"}' false
   herdr_tabs ABC-122:t1
   herdr_as running
-  local out
+  local out id
   out=$(chat_json demo)
-  [ "$out" = '{"space":"demo","terminal":"t4","started":false}' ] || fail "did not give the chat that runs: $out"
+  id=$(jq -r '.chats[0].id' <<< "$out")
+  printf '%s\n' "$id" | grep -Eqx 'ch[0-9a-f]{32}' && [ "$(listed "$out")" = "[[\"$id\",\"t4\",\"Chat 1\"]]" ] ||
+    fail "did not give the chat that runs, with a new ID: $out"
   [ "$(hc_calls | grep -c '^label ')" = 1 ] || fail "expected one hc label, got: $(hc_calls)"
-  hc_calls | grep -Eqx 'label t4 herdr\.space=sp-demo herdr\.tab=tb[0-9a-f]{32} ocnus\.tab=Brainstorm' ||
-    fail "did not move the chat into a Brainstorm tab of demo's open space: $(hc_calls)"
+  hc_calls | grep -qx "label t4 herdr\.space=sp-demo herdr\.tab=tb[0-9a-f]\{32\} ocnus\.tab=Brainstorm ocnus\.brainstorm\.chat=$id" ||
+    fail "did not move the chat into a Brainstorm tab of demo's open space, with its new ID: $(hc_calls)"
+  [ "$(chat_rows)" = "$id|1|0|" ] || fail "did not record the chat with its new ID and no session: $(chat_rows)"
   ! hc_calls | grep -q '^keep ' || fail "changed the keep of a chat that had it off: $(hc_calls)"
   [ "$(hc_runs)" = 0 ] || fail "started a chat with one running: $(hc_calls)"
-  # In a tab already.
-  chat_get "$CHAT_IN_TAB" false
+  # Found again, in its tab and with its ID: what hc label gave it.
   rm -f "$TMP/hc-calls.log"
   out=$(chat_json demo)
-  [ "$out" = '{"space":"demo","terminal":"t4","started":false}' ] || fail "did not give the chat in its tab: $out"
+  [ "$(listed "$out")" = "[[\"$id\",\"t4\",\"Chat 1\"]]" ] || fail "did not give the chat in its tab as it was: $out"
   ! hc_calls | grep -Eq '^(label|keep|run) ' || fail "changed a chat in its tab: $(hc_calls)"
   # hc cannot say what the chat is.
   rm -f "$TMP/hc-get-t4.json" "$TMP/hc-calls.log"
   out=$(chat_json demo)
-  [ "$out" = '{"space":"demo","terminal":"t4","started":false}' ] || fail "did not give the chat hc cannot say: $out"
+  [ "$(listed "$out")" = "[[\"$id\",\"t4\",\"Chat 1\"]]" ] || fail "did not give the chat hc cannot say: $out"
   ! hc_calls | grep -Eq '^(label|keep|run) ' || fail "changed a chat hc cannot say: $(hc_calls)"
+  [ "$(chat_rows)" = "$id|1|0|" ] || fail "forgot the chat hc cannot say: $(chat_rows)"
   # hc will not label it, nor turn its keep off.
   chat_get '{"ocnus.brainstorm":"demo"}' true
   mv "$TMP/bin/hc" "$TMP/hc-core"
@@ -237,8 +345,9 @@ EOF
   chmod +x "$TMP/bin/hc"
   rm -f "$TMP/hc-calls.log"
   out=$("$E" brainstorm demo --json 2>"$TMP/err") || fail "brainstorm exited non-zero when hc would not label the chat"
-  [ "$out" = '{"space":"demo","terminal":"t4","started":false}' ] || fail "did not give the chat hc would not label: $out"
+  [ "$(listed "$out" | jq -c 'map(.[1:])')" = '[["t4","Chat 1"]]' ] || fail "did not give the chat hc would not label: $out"
   [ ! -s "$TMP/err" ] || fail "said something on stderr: $(cat "$TMP/err")"
+  [ -z "$(chat_rows)" ] || fail "recorded a chat hc would not label: $(chat_rows)"
   ! hc_calls | grep -q '^keep ' || fail "went on to its keep once hc would not label the chat: $(hc_calls)"
   [ "$(hc_runs)" = 0 ] || fail "started a chat with one running: $(hc_calls)"
 }
@@ -250,11 +359,11 @@ EOF
 # whose keep hc will not turn off is still given as the chat.
 brainstorm_turns_off_the_keep_herdr_turns_on() {
   chat_demo
-  chats t4:demo:live
+  chats t4:demo:live:chA
   chat_get "$CHAT_IN_TAB" true
   local out
   out=$(chat_json demo)
-  [ "$out" = '{"space":"demo","terminal":"t4","started":false}' ] || fail "did not give the chat that runs: $out"
+  [ "$(listed "$out")" = '[["chA","t4","Chat 1"]]' ] || fail "did not give the chat that runs: $out"
   [ "$(hc_calls | grep -c '^keep ')" = 1 ] && hc_calls | grep -qx 'keep t4 --off' ||
     fail "did not turn the chat's keep off: $(hc_calls)"
   ! hc_calls | grep -q '^label ' || fail "labelled a chat in its tab: $(hc_calls)"
@@ -277,7 +386,7 @@ exec "$T/hc-core" "$@"
 EOF
   chmod +x "$TMP/bin/hc"
   out=$("$E" brainstorm demo --json 2>"$TMP/err") || fail "brainstorm exited non-zero when hc would not turn the keep off"
-  [ "$out" = '{"space":"demo","terminal":"t4","started":false}' ] || fail "did not give the chat: $out"
+  [ "$(listed "$out")" = '[["chA","t4","Chat 1"]]' ] || fail "did not give the chat: $out"
   [ ! -s "$TMP/err" ] || fail "said something on stderr: $(cat "$TMP/err")"
   [ "$(hc_runs)" = 0 ] || fail "started a chat with one running: $(hc_calls)"
 }
@@ -288,14 +397,14 @@ EOF
 brainstorm_keeps_each_spaces_chat_apart() {
   chat_demo
   "$E" space new other >/dev/null || fail "space new other exited non-zero"
-  chats t5:other:live
+  chats t5:other:live:chO
   local out a b
   out=$(chat_json demo)
-  [ "$out" = '{"space":"demo","terminal":"t9","started":true}' ] || fail "took another space's chat for demo's: $out"
+  [ "$(listed "$out" | jq -c 'map(.[1:])')" = '[["t9","Chat 1"]]' ] || fail "took another space's chat for demo's: $out"
   [ "$(run_opt --name)" = brainstorm-demo ] || fail "the chat is not named for demo: $(hc_run_opts)"
   [ "$(hc_run_label ocnus.brainstorm)" = demo ] || fail "the chat is not labelled as demo's: $(hc_run_opts)"
   out=$(chat_json other)
-  [ "$out" = '{"space":"other","terminal":"t5","started":false}' ] || fail "did not find other's chat: $out"
+  [ "$out" = '{"space":"other","chats":[{"id":"chO","terminal":"t5","name":"Chat 1"}]}' ] || fail "did not find other's chat: $out"
   [ "$(hc_runs)" = 1 ] || fail "started a chat for other, which has one: $(hc_calls)"
   "$E" space new a-space-with-a-very-long-name-one >/dev/null || fail "space new exited non-zero"
   "$E" space new a-space-with-a-very-long-name-two >/dev/null || fail "space new exited non-zero"
@@ -310,10 +419,11 @@ brainstorm_keeps_each_spaces_chat_apart() {
   [ "$a" != "$b" ] || fail "two spaces got the same name: $a"
 }
 
-# hc lets one live terminal hold a name. When it refuses the chat's, a run
+# hc lets one live terminal hold a name. When it refuses Chat 1's, a run
 # started the chat since this one looked for it, and that chat is given: no
 # second chat is started. As any chat that is found, it is moved into a tab
-# when it is in none, as one an ocnus from before the chat had a tab started.
+# when it is in none, as one an ocnus from before the chat had a tab started,
+# and given a chat label when it has none.
 brainstorm_never_starts_a_second_chat() {
   chat_demo
   # The stand-in hc, put behind one that has the other run's chat listed
@@ -331,12 +441,258 @@ EOF
     > "$TMP/hc-get-t7.json"
   local out
   out=$(chat_json demo)
-  [ "$out" = '{"space":"demo","terminal":"t7","started":false}' ] || fail "did not give the chat that holds the name: $out"
+  [ "$(listed "$out" | jq -c 'map(.[1:])')" = '[["t7","Chat 1"]]' ] || fail "did not give the chat that holds the name: $out"
   [ ! -e "$TMP/hc-run.json" ] || fail "herdr-core started a terminal: $(cat "$TMP/hc-run.json")"
   [ "$(hc_calls | grep -c '^ls --json --label ocnus.brainstorm=demo$')" = 2 ] ||
     fail "did not look for the chat again once refused: $(hc_calls)"
-  hc_calls | grep -Eqx 'label t7 herdr\.space=sp[0-9a-f]{32} herdr\.tab=tb[0-9a-f]{32} ocnus\.tab=Brainstorm' ||
-    fail "did not move the chat it was refused for into a tab: $(hc_calls)"
+  hc_calls | grep -Eqx 'label t7 herdr\.space=sp[0-9a-f]{32} herdr\.tab=tb[0-9a-f]{32} ocnus\.tab=Brainstorm ocnus\.brainstorm\.chat=ch[0-9a-f]{32}' ||
+    fail "did not move the chat it was refused for into a tab, with a chat label: $(hc_calls)"
+}
+
+# --- several chats ----------------------------------------------------------
+
+# Each chat of the space is listed, in the order the chats started, which is
+# the order of their tabs, with its ID, its terminal and its name: Chat and
+# its number. A live terminal with a chat label and no row is recorded from
+# its label, in the order herdr-core lists it, so the first two are Chat 1
+# and Chat 2. Another space's chat is not listed. A second run gives the
+# same answer, whatever order herdr-core lists them in, and starts nothing.
+# The words list each chat with its name and terminal, and how to see it.
+brainstorm_lists_each_chat_of_the_space() {
+  chat_demo
+  "$E" space new other >/dev/null || fail "space new other exited non-zero"
+  chats t4:demo:live:chA t5:demo:live:chB t6:other:live:chO
+  local out want='{"space":"demo","chats":[{"id":"chA","terminal":"t4","name":"Chat 1"},{"id":"chB","terminal":"t5","name":"Chat 2"}]}'
+  out=$(chat_json demo)
+  [ "$out" = "$want" ] || fail "did not list demo's two chats, in order: $out"
+  [ "$(chat_rows)" = 'chA|1|0|
+chB|2|0|' ] || fail "did not record the two chats, in order, with no session: $(chat_rows)"
+  chats t5:demo:live:chB t6:other:live:chO t4:demo:live:chA
+  [ "$(chat_json demo)" = "$want" ] || fail "a second call gave another answer: $(chat_json demo)"
+  [ "$(hc_runs)" = 0 ] || fail "started a chat with two running: $(hc_calls)"
+  out=$("$E" brainstorm demo 2>&1) || fail "brainstorm exited non-zero: $out"
+  case $out in *"Brainstorm chats of 'demo'"*'Chat 1'*'terminal t4'*'hc attach t4'*'Chat 2'*'terminal t5'*'hc attach t5'*) ;;
+    *) fail "did not list each chat with its name and terminal, and how to see it: $out" ;; esac
+  case $out in *t6*) fail "listed another space's chat: $out" ;; esac
+}
+
+# A chat is named Chat and the lowest number no other open chat of the space
+# has, so the chat started beside Chat 1 and Chat 3 is Chat 2, and its
+# terminal is named brainstorm-<space>-2, as Chat 1's is brainstorm-<space>.
+# A long space's names are cut to the 32 characters hc takes, its second
+# chat's as its first's, and stay its own.
+brainstorm_numbers_each_chat() {
+  chat_demo
+  chats t4:demo:live:chA t5:demo:live:chB t6:demo:live:chC
+  chat_json demo >/dev/null
+  chats t4:demo:live:chA t6:demo:live:chC
+  local out first second long=a-space-with-a-very-long-name-one
+  out=$(chat_json demo)
+  [ "$(listed "$out")" = '[["chA","t4","Chat 1"],["chC","t6","Chat 3"]]' ] ||
+    fail "did not keep each chat's number once Chat 2 ended: $out"
+  out=$("$E" brainstorm demo --new --json 2>"$TMP/err") || fail "brainstorm --new exited non-zero: $(cat "$TMP/err")"
+  [ "$(listed "$out" | jq -c 'map(.[1:])')" = '[["t4","Chat 1"],["t6","Chat 3"],["t9","Chat 2"]]' ] ||
+    fail "the chat started beside Chat 1 and Chat 3 is not Chat 2, listed last: $out"
+  [ "$(run_opt --name)" = brainstorm-demo-2 ] || fail "Chat 2 is not named brainstorm-demo-2: $(hc_run_opts)"
+  "$E" space new "$long" >/dev/null || fail "space new exited non-zero"
+  out=$(chat_json "$long")
+  first=$(run_opt --name)
+  chats "t7:$long:live:$(jq -r '.chats[0].id' <<< "$out")"
+  out=$("$E" brainstorm "$long" --new --json 2>"$TMP/err") || fail "brainstorm --new exited non-zero: $(cat "$TMP/err")"
+  [ "$(jq -r '.chats[-1].name' <<< "$out")" = 'Chat 2' ] || fail "the long space's second chat is not Chat 2: $out"
+  second=$(run_opt --name)
+  for out in "$first" "$second"; do
+    printf '%s' "$out" | grep -Eqx '[a-z0-9_-]{1,32}' || fail "'$out' is not a name hc takes"
+    case $out in brainstorm-a-space-*) ;; *) fail "'$out' does not start with the space's name" ;; esac
+  done
+  [ "$first" != "$second" ] || fail "the long space's two chats got the same name: $first"
+  case $second in *-2) ;; *) fail "the long space's second chat's name does not end with its number: $second" ;; esac
+}
+
+# --new starts another chat beside the ones running: one hc run, with the
+# name for its number, its own chat label and Claude session ID, in a new
+# Brainstorm tab of the space. The chats running are left as they are, and
+# the new chat is listed last and recorded with its session. With no chat
+# running, it starts the one chat, not two. The words say which chat it
+# started.
+brainstorm_new_starts_another_chat() {
+  chat_demo
+  chats t4:demo:live:chA
+  local out id session
+  out=$("$E" brainstorm demo --new --json 2>"$TMP/err") || fail "brainstorm --new exited non-zero: $(cat "$TMP/err")"
+  [ "$(hc_runs)" = 1 ] || fail "expected one hc run, got $(hc_runs): $(hc_calls)"
+  [ "$(listed "$out" | jq -c 'map(.[1:])')" = '[["t4","Chat 1"],["t9","Chat 2"]]' ] ||
+    fail "did not list the new chat last, beside the one running: $out"
+  [ "$(jq -r '.chats[0].id' <<< "$out")" = chA ] || fail "the chat running is not listed as it was: $out"
+  id=$(jq -r '.chats[1].id' <<< "$out")
+  printf '%s\n' "$id" | grep -Eqx 'ch[0-9a-f]{32}' || fail "the new chat's ID is not a new one: $id"
+  [ "$(hc_run_label ocnus.brainstorm.chat)" = "$id" ] || fail "the new chat's terminal is not labelled with its ID: $(hc_run_opts)"
+  [ "$(hc_run_label ocnus.brainstorm)" = demo ] || fail "the new chat is not labelled as demo's: $(hc_run_opts)"
+  [ "$(run_opt --name)" = brainstorm-demo-2 ] || fail "the new chat is not named brainstorm-demo-2: $(hc_run_opts)"
+  [ "$(hc_run_label ocnus.tab)" = Brainstorm ] && hc_run_label herdr.tab | grep -Eqx 'tb[0-9a-f]{32}' ||
+    fail "the new chat is not in a new Brainstorm tab: $(hc_run_opts)"
+  hc_run_argv >/dev/null
+  session=$(cat "$TMP/hc-session")
+  printf '%s\n' "$session" | grep -Eqx '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}' ||
+    fail "claude was not given a session ID of its own: $(jq -c . "$TMP/hc-run.json")"
+  [ "$(chat_rows)" = "chA|1|0|
+$id|2|0|$session" ] || fail "did not record the new chat with its session: $(chat_rows)"
+  ! hc_calls | grep -Eq '^(label|keep|kill|send) t4( |$)' || fail "changed the chat that runs: $(hc_calls)"
+  # The words.
+  chats t4:demo:live:chA "t9:demo:live:$id"
+  out=$("$E" brainstorm demo --new 2>&1) || fail "brainstorm --new exited non-zero: $out"
+  case $out in *'Started Chat 3'*'terminal t9'*'hc attach t9'*) ;;
+    *) fail "did not say which chat it started, where, and how to see it: $out" ;; esac
+  # No chat running.
+  rm -f "$TMP/hc-ls.json" "$TMP/hc-calls.log"
+  out=$("$E" brainstorm demo --new --json 2>"$TMP/err") || fail "brainstorm --new exited non-zero: $(cat "$TMP/err")"
+  [ "$(hc_runs)" = 1 ] || fail "started $(hc_runs) chats in a space with none, not one: $(hc_calls)"
+  [ "$(listed "$out" | jq -c 'map(.[1:])')" = '[["t9","Chat 1"]]' ] || fail "did not start Chat 1 alone: $out"
+}
+
+# --close ends a chat at once and for good, and forgets it: an idle chat is
+# sent /exit, and killed only when it is still running 5 seconds later, a
+# busy one is killed. It answers with the chats left, and once the last is
+# closed, with the new Chat 1 it starts in its place. While a chat is being
+# closed, no run lists it or records it again. A chat that is not the
+# space's is refused, and nothing is changed; so is a chat that will not
+# end, which is listed again.
+brainstorm_close_ends_a_chat_for_good() {
+  chat_demo
+  stub_sleep
+  "$E" space new other >/dev/null || fail "space new other exited non-zero"
+  chats t4:demo:live:chA t5:demo:live:chB t6:demo:live:chC t7:other:live:chO
+  chat_doing t4 idle
+  chat_doing t5 working
+  chat_doing t6 done
+  chat_json demo >/dev/null
+  chat_json other >/dev/null
+  local out
+  rm -f "$TMP/hc-calls.log"
+  # Not the space's: refused, and nothing changes.
+  for out in chO chX; do
+    "$E" brainstorm demo --close "$out" --json >"$TMP/out" 2>"$TMP/err" && fail "closed $out, which is not demo's chat"
+    [ ! -s "$TMP/out" ] && [ "$(grep -c '' "$TMP/err")" = 1 ] && grep -qF "$out" "$TMP/err" ||
+      fail "did not say in one line that $out is not demo's chat: $(cat "$TMP/out" "$TMP/err")"
+  done
+  ! hc_calls | grep -Eq '^(label|keep|kill|send|run) ' || fail "changed something for a chat that is not demo's: $(hc_calls)"
+  [ "$(chat_rows other)" = 'chO|1|0|' ] || fail "changed other's record: $(chat_rows other)"
+  # While a chat is being closed, a run neither lists it nor records it again.
+  sqlite3 "$HOME/.config/ocnus/ocnus.db" "update brainstorm set closing = 1 where id = 'chB';"
+  [ "$(listed "$(chat_json demo)")" = '[["chA","t4","Chat 1"],["chC","t6","Chat 3"]]' ] ||
+    fail "listed a chat being closed: $(chat_json demo)"
+  [ "$(chat_rows | grep -c chB)" = 1 ] || fail "recorded a chat being closed again: $(chat_rows)"
+  ! hc_calls | grep -Eq '^(label|keep) t5( |$)' || fail "changed a chat being closed: $(hc_calls)"
+  sqlite3 "$HOME/.config/ocnus/ocnus.db" "update brainstorm set closing = 0 where id = 'chB';"
+  # Idle: /exit, and no kill.
+  sleep_until hc-sent-t4
+  out=$("$E" brainstorm demo --close chA --json 2>"$TMP/err") || fail "brainstorm --close exited non-zero: $(cat "$TMP/err")"
+  hc_calls | grep -qx 'send t4 /exit' || fail "did not send the idle chat /exit: $(hc_calls)"
+  ! hc_calls | grep -q '^kill t4' || fail "killed an idle chat that exited: $(hc_calls)"
+  [ "$(listed "$out")" = '[["chB","t5","Chat 2"],["chC","t6","Chat 3"]]' ] || fail "did not answer with the chats left: $out"
+  [ "$(chat_rows | cut -d '|' -f 1 | tr '\n' ' ')" = 'chB chC ' ] || fail "did not forget the chat it closed: $(chat_rows)"
+  [ "$(listed "$(chat_json demo)")" = '[["chB","t5","Chat 2"],["chC","t6","Chat 3"]]' ] ||
+    fail "a later run listed the chat it closed: $(chat_json demo)"
+  # Busy: killed, with no /exit.
+  stub_sleep
+  rm -f "$TMP/sleep-calls.log"
+  out=$("$E" brainstorm demo --close chB --json 2>"$TMP/err") || fail "brainstorm --close exited non-zero: $(cat "$TMP/err")"
+  hc_calls | grep -qx 'kill t5' || fail "did not kill the busy chat: $(hc_calls)"
+  ! hc_calls | grep -q '^send t5' || fail "sent the busy chat something: $(hc_calls)"
+  [ -z "$(sleeps)" ] || fail "waited for a chat it killed: $(sleeps)"
+  # One that will not end is listed again, and the command says why.
+  mv "$TMP/bin/hc" "$TMP/hc-core"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/hc"
+if [ "$1" = kill ] || [ "$1" = send ]; then
+  printf '%s\n' "$*" >> "$T/hc-calls.log"
+  echo '{"error":{"kind":"busy","message":"the terminal would not end"}}' >&2
+  exit 1
+fi
+exec "$T/hc-core" "$@"
+EOF
+  chmod +x "$TMP/bin/hc"
+  "$E" brainstorm demo --close chC --json >"$TMP/out" 2>"$TMP/err" && fail "said it closed a chat that would not end"
+  [ ! -s "$TMP/out" ] && [ "$(grep -c '' "$TMP/err")" = 1 ] && grep -qF 'would not end' "$TMP/err" ||
+    fail "did not say in one line why the chat is not closed: $(cat "$TMP/out" "$TMP/err")"
+  [ "$(chat_rows)" = 'chC|3|0|' ] || fail "the chat that would not end is not listed again: $(chat_rows)"
+  mv "$TMP/hc-core" "$TMP/bin/hc"
+  # Still running 5 seconds after /exit: killed. It was the last, so Chat 1
+  # starts in its place.
+  touch "$TMP/hc-ignores-exit-t6"
+  rm -f "$TMP/hc-calls.log" "$TMP/sleep-calls.log"
+  sleep_until hc-sent-t6
+  out=$("$E" brainstorm demo --close chC --json 2>"$TMP/err") || fail "brainstorm --close exited non-zero: $(cat "$TMP/err")"
+  hc_calls | grep -qx 'send t6 /exit' && hc_calls | grep -qx 'kill t6' ||
+    fail "did not kill the chat still running after /exit: $(hc_calls)"
+  [ "$(sleeps)" = '1 1 1 1 1' ] || fail "did not give the chat 5 seconds to exit: $(sleeps)"
+  [ "$(hc_runs)" = 1 ] || fail "did not start a chat once the last was closed: $(hc_calls)"
+  [ "$(listed "$out" | jq -c 'map(.[1:])')" = '[["t9","Chat 1"]]' ] || fail "did not answer with the new Chat 1: $out"
+  [ "$(chat_rows other)" = 'chO|1|0|' ] || fail "changed other's record: $(chat_rows other)"
+}
+
+# hc holds a send back while the human has a draft in the chat's input, as
+# long as a minute after their last key. --close still ends an idle chat
+# with a draft 5 seconds after it starts sending it /exit, by killing it,
+# and stops the send hc holds back, so that it never types /exit after the
+# draft.
+brainstorm_close_ends_a_chat_with_a_draft() {
+  chat_demo
+  chats t4:demo:live:chA t5:demo:live:chB
+  chat_doing t4 idle
+  chat_json demo >/dev/null
+  # A send waits for the draft to be sent, which it never is, for a minute
+  # at most, then types.
+  mv "$TMP/bin/hc" "$TMP/hc-core"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/hc"
+if [ "$1" = send ]; then
+  printf '%s\n' "$*" >> "$T/hc-calls.log"
+  printf '%s\n' "$$" > "$T/send-held"
+  n=0
+  while [ ! -e "$T/draft-sent" ] && [ "$n" -lt 1200 ]; do
+    PATH=/usr/bin:/bin sleep 0.05
+    n=$((n + 1))
+  done
+  : > "$T/send-typed"
+fi
+exec "$T/hc-core" "$@"
+EOF
+  chmod +x "$TMP/bin/hc"
+  sleep_until send-held
+  rm -f "$TMP/hc-calls.log"
+  local out
+  out=$("$E" brainstorm demo --close chA --json 2>"$TMP/err") || fail "brainstorm --close exited non-zero: $(cat "$TMP/err")"
+  hc_calls | grep -qx 'send t4 /exit' || fail "did not send the idle chat /exit: $(hc_calls)"
+  hc_calls | grep -qx 'kill t4' || fail "did not kill the chat whose /exit was held back: $(hc_calls)"
+  [ "$(sleeps)" = '1 1 1 1 1' ] || fail "did not give the chat 5 seconds to exit: $(sleeps)"
+  [ ! -e "$TMP/send-typed" ] || fail "waited for the send held back"
+  ! kill -0 "$(cat "$TMP/send-held")" 2>/dev/null || fail "left the send held back running"
+  [ ! -s "$TMP/err" ] || fail "said something on stderr: $(cat "$TMP/err")"
+  [ "$(listed "$out")" = '[["chB","t5","Chat 2"]]' ] || fail "did not answer with the chat left: $out"
+  [ "$(chat_rows | cut -d '|' -f 1 | tr '\n' ' ')" = 'chB ' ] || fail "did not forget the chat it closed: $(chat_rows)"
+}
+
+# A chat that has ended, by /exit or with its Herdr tab closed, is no
+# longer listed live by herdr-core: a run forgets it, and lists the chats
+# left, each with its number. While herdr-core cannot say which chat a live
+# terminal of the space is, no chat is forgotten: the chat that terminal may
+# be is listed with it.
+brainstorm_forgets_a_chat_that_ended() {
+  chat_demo
+  chats t4:demo:live:chA t5:demo:live:chB
+  chat_json demo >/dev/null
+  chats t4:demo:exited:chA t5:demo:live:chB
+  local out
+  out=$(chat_json demo)
+  [ "$(listed "$out")" = '[["chB","t5","Chat 2"]]' ] || fail "did not forget the chat that ended: $out"
+  [ "$(chat_rows)" = 'chB|2|0|' ] || fail "kept the record of the chat that ended: $(chat_rows)"
+  [ "$(hc_runs)" = 0 ] || fail "started a chat with one running: $(hc_calls)"
+  # A live terminal hc cannot say more of.
+  chats t6:demo:live:chB
+  rm "$TMP/hc-get-t6.json"
+  out=$(chat_json demo)
+  [ "$(chat_rows)" = 'chB|2|0|' ] || fail "forgot a chat while hc could not say what a live terminal is: $(chat_rows)"
+  [ "$(listed "$out")" = '[["chB","t6","Chat 2"]]' ] || fail "did not list the chat the terminal may be: $out"
+  [ "$(hc_runs)" = 0 ] || fail "started a chat beside a live terminal hc could not say more of: $(hc_calls)"
 }
 
 # --- what the chat is told --------------------------------------------------
@@ -436,26 +792,33 @@ brainstorm_prompt_says_what_the_chat_is() {
 
 # --- not a task, not an agent -----------------------------------------------
 
-# The chat's terminal has ocnus's label for the chat and the labels of its
-# tab, Brainstorm, and neither of the two that make an agent's: ocnus.space,
-# which everything that lists or counts agents asks herdr-core for, and
-# ocnus.card. Starting it records no hand-off, no start and no merge watch:
-# one terminal is run, the chat's.
+# Each chat's terminal has ocnus's two labels for the chat, the space's and
+# its own ID, and the labels of its tab, Brainstorm, and neither of the two
+# that make an agent's: ocnus.space, which everything that lists or counts
+# agents asks herdr-core for, and ocnus.card. Starting two records no
+# hand-off, no start and no merge watch: two terminals are run, the chats'.
 brainstorm_labels_the_chat_as_no_agent() {
   chat_demo
-  chat_json demo >/dev/null
-  local label
-  [ "$(hc_run_label ocnus.brainstorm)" = demo ] || fail "the chat has no ocnus.brainstorm label: $(hc_run_opts)"
-  [ "$(hc_run_label ocnus.tab)" = Brainstorm ] || fail "the chat's tab is not named Brainstorm: $(hc_run_opts)"
-  for label in herdr.space herdr.tab; do
-    [ -n "$(hc_run_label "$label")" ] || fail "the chat has no $label label: $(hc_run_opts)"
+  local label run out
+  out=$(chat_json demo)
+  chats "t9:demo:live:$(jq -r '.chats[0].id' <<< "$out")"
+  "$E" brainstorm demo --new --json >/dev/null 2>"$TMP/err" || fail "brainstorm --new exited non-zero: $(cat "$TMP/err")"
+  [ "$(grep -c '' "$TMP/hc-runs.jsonl")" = 2 ] || fail "did not start two chats: $(hc_calls)"
+  for run in 1 2; do
+    sed -n "${run}p" "$TMP/hc-runs.jsonl" > "$TMP/hc-run.json"
+    [ "$(hc_run_label ocnus.brainstorm)" = demo ] || fail "chat $run has no ocnus.brainstorm label: $(hc_run_opts)"
+    hc_run_label ocnus.brainstorm.chat | grep -Eqx 'ch[0-9a-f]{32}' || fail "chat $run has no chat label: $(hc_run_opts)"
+    [ "$(hc_run_label ocnus.tab)" = Brainstorm ] || fail "chat $run's tab is not named Brainstorm: $(hc_run_opts)"
+    for label in herdr.space herdr.tab; do
+      [ -n "$(hc_run_label "$label")" ] || fail "chat $run has no $label label: $(hc_run_opts)"
+    done
+    for label in ocnus.space ocnus.card; do
+      [ -z "$(hc_run_label "$label")" ] || fail "chat $run has the label $label: $(hc_run_opts)"
+    done
+    [ "$(jq '[.[:index("--")][] | select(. == "--label")] | length' "$TMP/hc-run.json")" = 5 ] ||
+      fail "chat $run has labels besides its own and its tab's: $(hc_run_opts)"
   done
-  for label in ocnus.space ocnus.card; do
-    [ -z "$(hc_run_label "$label")" ] || fail "the chat has the label $label: $(hc_run_opts)"
-  done
-  [ "$(jq '[.[:index("--")][] | select(. == "--label")] | length' "$TMP/hc-run.json")" = 4 ] ||
-    fail "the chat has labels besides its own and its tab's: $(hc_run_opts)"
-  [ "$(hc_runs)" = 1 ] || fail "ran something besides the chat: $(hc_calls)"
+  [ "$(hc_runs)" = 2 ] || fail "ran something besides the two chats: $(hc_calls)"
   [ ! -e "$HOME/.config/ocnus/ocnus.db" ] ||
     [ "$(sqlite3 "$HOME/.config/ocnus/ocnus.db" 'select count(*) from handoffs;' 2>&1)" = 0 ] ||
     fail "recorded a hand-off: $(sqlite3 "$HOME/.config/ocnus/ocnus.db" 'select * from handoffs;' 2>&1)"
@@ -473,26 +836,32 @@ log_view() {
   "$E" task log demo ABC-122 | sed -E 's/ for [0-9][0-9dhms ]*(, |$)/ for (time)\1/'
 }
 
-# With the chat running, the log of the space and of each card reads as it
-# does without it, with the app closed and with it open: herdr-core lists it
-# under no space's label, and the app lists its tab, Brainstorm, which is no
-# card's.
+# With two chats running, the log of the space and of each card reads as it
+# does without them, with the app closed and with it open: herdr-core lists
+# them under no space's label, and the app lists their tabs, each named
+# Brainstorm, which is no card's.
 task_log_reads_the_same_with_a_chat_running() {
   chat_demo
   printf 'step: define\nstatus: done\nnext: plan\nsummary: Wrote the Specification.\n' |
     "$E" task handoff demo ABC-122 >/dev/null || fail "could not record a hand-off"
-  local without with
+  local without with t
   without=$(log_view) || fail "task log exited non-zero"
-  chats t7:demo:live
-  printf '%s\n' '{"address":"t7","pid":4300,"state":"live","keep":false,"labels":{"ocnus.brainstorm":"demo","ocnus.tab":"Brainstorm","herdr.space":"sp-demo","herdr.tab":"tb-Brainstorm"},"foreground":{"pid":4301,"name":"2.1.332"},"status":{"app":"claude-code","state":"working"},"status_ms":null,"reported":true}' \
-    > "$TMP/hc-get-t7.json"
-  with=$(log_view) || fail "task log exited non-zero with the chat running"
-  [ "$with" = "$without" ] || fail "the log changed with the chat running: $(diff <(printf '%s\n' "$without") <(printf '%s\n' "$with"))"
-  herdr_tabs Brainstorm:t7
+  chats t7:demo:live:chA t8:demo:live:chB
+  for t in t7 t8; do
+    jq -cn --arg t "$t" --arg id "$([ "$t" = t7 ] && echo chA || echo chB)" \
+      '{address: $t, pid: 4300, state: "live", keep: false,
+        labels: {"ocnus.brainstorm": "demo", "ocnus.brainstorm.chat": $id, "ocnus.tab": "Brainstorm",
+          "herdr.space": "sp-demo", "herdr.tab": ("tb-Brainstorm-" + $t)},
+        foreground: {pid: 4301, name: "2.1.332"}, status: {app: "claude-code", state: "working"},
+        status_ms: null, reported: true}' > "$TMP/hc-get-$t.json"
+  done
+  with=$(log_view) || fail "task log exited non-zero with the chats running"
+  [ "$with" = "$without" ] || fail "the log changed with the chats running: $(diff <(printf '%s\n' "$without") <(printf '%s\n' "$with"))"
+  herdr_tabs Brainstorm:t7 Brainstorm:t8
   herdr_as running
   with=$(log_view) || fail "task log exited non-zero with the app open"
   [ "$with" = "$without" ] || fail "the log changed with the app open: $(diff <(printf '%s\n' "$without") <(printf '%s\n' "$with"))"
-  ! hc_calls | grep -q 'get t7' || fail "task log asked about the chat's terminal: $(hc_calls)"
+  ! hc_calls | grep -Eq 'get t[78]' || fail "task log asked about a chat's terminal: $(hc_calls)"
 }
 
 # --- when there is no chat --------------------------------------------------
@@ -535,28 +904,47 @@ EOF
   "$E" brainstorm demo --json >"$TMP/out" 2>"$TMP/err" && fail "said it started a chat herdr-core did not run"
   said_why "could not start the shell" "herdr-core would not run it"
   "$E" brainstorm >"$TMP/out" 2>"$TMP/err" && fail "brainstorm with no space exited zero"
-  said_why "usage: ocnus brainstorm <space> [--json]" "no space given"
+  said_why "usage: ocnus brainstorm <space> [--new | --close <chat>] [--json]" "no space given"
   "$E" brainstorm demo --jsn >"$TMP/out" 2>"$TMP/err" && fail "brainstorm took an unknown option"
   said_why "unknown option" "an unknown option"
+  "$E" brainstorm demo --close --json >"$TMP/out" 2>"$TMP/err" && fail "brainstorm --close took no chat"
+  said_why "which chat?" "--close with no chat"
+  "$E" brainstorm demo --new --close chA --json >"$TMP/out" 2>"$TMP/err" && fail "brainstorm took --new and --close at once"
+  said_why "one of --new and --close at a time" "--new and --close at once"
 }
 
 # --- the mod ----------------------------------------------------------------
 
-# The mod asks `ocnus brainstorm <space> --json` for the chat, has the agent
-# block show it with agent.focus, and shows and hides the brainstorm-chat
-# block. It looks for that block in the layout before it runs anything, and
-# runs no command of the machine's but ocnus, from ocnus(). Why there is no
-# chat is drawn in the header: a space that is not ocnus's, or the
-# command's words, through failure. The header draws the space's line only
-# while the agent block shows the chat. Until then it says the chat is
+# The mod asks `ocnus brainstorm <space> --json` for the chats, has the agent
+# block show the one picked with agent.focus, and shows and hides the
+# brainstorm-chat block. It looks for that block in the layout before it runs
+# anything, and runs no command of the machine's but ocnus, from ocnus(). Why
+# there is no chat is drawn in the header: a space that is not ocnus's, or
+# the command's words, through failure. The header draws the space's line
+# only while the agent block shows the chat. Until then it says the chat is
 # opening, and once 6 seconds have passed without it, why, naming the
 # terminal and how to see it: Herdr has put it in no tab, as no pane holds
 # it, or its agent block does not show it. Each look redraws the header
-# when its line has changed, as it does then with no change of Herdr's.
+# when its line has changed, as it does then with no change of Herdr's, and
+# asks again at once when one of the chats' terminals is no longer live.
+#
+# Under the header line, the chats are a row of tabs 36 pixels high, the
+# block 80 on vibe: a strip that scrolls across, of a tab for each chat, its
+# name cut short and an ×, the one showing marked as the opened agent's
+# Conversation tab is, then +. A click on a tab shows its chat at once; + and
+# × run --new and --close <chat> through ocnus(), in the background. The
+# chat that shows is the new one after +, the tab beside it, to its right or
+# else to its left, once it has ended, and otherwise the first. An answer
+# asked for before + or × is not taken, and a closed tab is not drawn again.
+# `herdr-app check` draws two chats, and a layout with no block for the chat
+# gets the header line alone.
 brainstorm_mod_asks_ocnus_and_shows_the_chat() {
-  local f=$ROOT/herdr/mods/brainstorm/main.js code runner rest runs
+  local f=$ROOT/herdr/mods/brainstorm/main.js code runner rest runs want row look pick body spawn
   [ -f "$f" ] || { fail "there is no herdr/mods/brainstorm/main.js"; return; }
   grep -qF '"brainstorm", space, "--json"]' "$f" || fail "main.js does not run brainstorm <space> --json"
+  grep -qF '["brainstorm", space, "--new", "--json"]' "$f" || fail "main.js does not run brainstorm <space> --new --json"
+  grep -qF '["brainstorm", space, "--close", id, "--json"]' "$f" ||
+    fail "main.js does not run brainstorm <space> --close <chat> --json"
   grep -qF 'const CHAT = "brainstorm-chat";' "$f" || fail "main.js does not name the brainstorm-chat block"
   grep -qF 'this.ask("agent.focus", { terminal: chat })' "$f" || fail "main.js does not show the chat with agent.focus"
   grep -qF 'this.ask("layout.show", { id: CHAT })' "$f" || fail "main.js does not show the block"
@@ -611,13 +999,60 @@ brainstorm_mod_asks_ocnus_and_shows_the_chat() {
     END { exit (bad || n != 2) }' || fail "look() and sync() do not look for the block before they run anything"
   jq -e '.place == "none" and .title == "Brainstorm"' "$ROOT/herdr/mods/brainstorm/mod.json" >/dev/null 2>&1 ||
     fail "herdr/mods/brainstorm/mod.json is not titled Brainstorm and placed by the layouts alone"
+  # A look asks again at once when one of the chats' terminals is gone.
+  look=$(awk '/^  look\(cx\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' <<< "$code")
+  grep -qxF '    const gone = this.chats.some((c) => this.seen.has(c.terminal) && !herdrSees(c.terminal));' <<< "$look" ||
+    fail "main.js does not ask again when one of the chats' terminals is gone"
+  # The row of tabs: a strip that scrolls across, of a tab for each chat, each
+  # with its name cut short and an × that is not a click on its tab, the one
+  # showing marked as opened.js marks its tab, then + after the strip.
+  grep -qxF 'const TABS_PX = 36;' "$f" || fail "main.js does not draw its row of tabs 36 pixels high"
+  row=$(awk '/^  tabs\(t, chats, on, adds\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' <<< "$code")
+  for want in '.border_b(2).border_color(c.id === on ? t.foreground : CLEAR)' \
+      '.cursor_pointer().on_click((_e, cx) => this.pick(c.id, cx))' '.child(div().max_w(NAME_PX).truncate().child(c.name))' \
+      'cx.stop_propagation();' 'this.close(c.id, cx);' '.child("×"));' \
+      '.child(h_flex().id("brainstorm-tabs").flex_1().min_w(0).h_full().gap(18).items_center()' \
+      '.overflow_x_scroll().children(chats.map(tab)))' '.on_click((_e, cx) => this.add(cx)).child("+")));'; do
+    grep -qF -- "$want" <<< "$row" || fail "the row of tabs in main.js does not have '$want'"
+  done
+  awk '/overflow_x_scroll\(\)/{ strip = NR } /child\("\+"\)/{ plus = NR } END { exit !(strip && plus > strip) }' <<< "$row" ||
+    fail "main.js does not draw + after the strip of tabs"
+  # Which chat shows: after +, the new one; once it has ended, the tab beside
+  # it, to its right or else to its left; or else the first. A click on a
+  # tab shows its chat at once.
+  for want in '      if (chats && chats.length > 0 && n === this.clicked) this.picked.set(space, chats[chats.length - 1].id);' \
+      '      id = (before.slice(at + 1).find(listed) ?? before.slice(0, at).reverse().find(listed))?.id ?? null;' \
+      '    id ??= list[0]?.id ?? null;' '    const list = chats.filter((c) => !this.closed.has(c.id));' \
+      '      if (n < this.acted) return;' '    if (n === this.acted && space === this.space) {'; do
+    grep -qxF -- "$want" <<< "$code" || fail "main.js does not have the line '$want'"
+  done
+  pick=$(awk '/^  pick\(id, cx\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' <<< "$code" | tr -d ' \n')
+  grep -qF 'this.picked.set(space,id);this.take(space,this.chats);this.sync();cx.notify();' <<< "$pick" ||
+    fail "a click on a tab in main.js does not show its chat at once"
+  # + and × run ocnus in the background, and + is not run again while it runs.
+  for want in add close; do
+    body=$(awk -v m="$want" '$0 ~ "^  " m "\\((id, )?cx\\) \\{" { on = 1 } on { print } on && /^  }/{ exit }' <<< "$code")
+    spawn=$(grep -A1 -F 'cx.spawn(async (cx) => {' <<< "$body")
+    grep -qF 'await this.act(["brainstorm", space,' <<< "$spawn" ||
+      fail "$want() in main.js does not run ocnus in the background"
+  done
+  grep -qxF '    if (!space || this.adding) return;' <<< "$code" || fail "main.js runs + again while it runs"
+  # `herdr-app check` draws two chats, and with no block for the chat, the
+  # header line is alone.
+  [ "$(awk '/^const SAMPLE = /{ on = 1 } on && /\{ id: "ch[0-9]+", terminal: "t[0-9]+", name: "Chat [0-9]+" \}/{ n++ } on && /;$/{ exit } END { print n + 0 }' "$f")" = 2 ] ||
+    fail "the sample herdr-app check draws does not hold two chats"
+  grep -qxF '    if (!find(layout(), CHAT)) return block;' <<< "$code" ||
+    fail "main.js does not draw its header alone on a layout with no block for the chat"
 }
 
 CASES="brainstorm_starts_a_chat_in_a_space_with_none brainstorm_starts_the_chat_in_a_tab_of_the_space
   brainstorm_starts_one_again_after_the_chat_ended
   brainstorm_finds_the_chat_that_is_running brainstorm_moves_a_chat_in_no_tab_into_one
   brainstorm_turns_off_the_keep_herdr_turns_on brainstorm_keeps_each_spaces_chat_apart
-  brainstorm_never_starts_a_second_chat brainstorm_tells_the_chat_its_space
+  brainstorm_never_starts_a_second_chat brainstorm_lists_each_chat_of_the_space
+  brainstorm_numbers_each_chat brainstorm_new_starts_another_chat
+  brainstorm_close_ends_a_chat_for_good brainstorm_close_ends_a_chat_with_a_draft
+  brainstorm_forgets_a_chat_that_ended brainstorm_tells_the_chat_its_space
   brainstorm_runs_on_the_account_billing_names brainstorm_gives_another_harness_no_flags
   brainstorm_prompt_says_what_the_chat_is brainstorm_labels_the_chat_as_no_agent
   task_log_reads_the_same_with_a_chat_running brainstorm_says_why_it_cannot_start
