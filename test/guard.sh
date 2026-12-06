@@ -118,6 +118,14 @@ guard_refuses_linear_changes() {
   refused linear archive off
   refused linear archive on --json
   refused linear archive nonsense
+  # A team's map is read in a worktree too; setting a move, or clearing one,
+  # changes the settings file, so it is refused, and so is the command with
+  # no team.
+  refused linear moves ABC prs-open 'Code Review'
+  refused linear moves ABC prs-open leave
+  refused linear moves ABC prs-open --clear
+  refused linear moves ABC prs-open
+  refused linear moves
 }
 
 # Starting a card, starting its task, putting its write-up session away,
@@ -317,6 +325,7 @@ profile ls
 profile ls --json
 linear archive
 linear archive --json
+linear moves ABC
 tests
 tests --json
 tests ls
@@ -398,6 +407,9 @@ options: CSV | JSON' || fail "could not record a question to start from"
     fail "a worktree's copy read otherwise: $(diff <(printf '%s\n' "$usual") <(printf '%s\n' "$worktree"))"
   case $usual in *'ABC-2  Second card'*'build done, then review'*'Built the export.'*) ;; *) fail "the reads did not show the cards and the hand-off: $usual" ;; esac
   case $usual in *'$ ocnus linear archive'$'\n''Archiving is off'*'"archive":false'*) ;; *) fail "linear archive did not say archiving is off: $usual" ;; esac
+  case $usual in *'$ ocnus linear moves ABC'$'\n'"Where team ABC's cards go in Linear at each move:"*'[exit 0]'*) ;;
+    *) fail "linear moves did not show team ABC's moves: $usual" ;;
+  esac
   case $usual in *'build     opus     high'*'"name":"build","model":"opus","effort":"high"'*) ;; *) fail "profile ls did not show the build at high: $usual" ;; esac
   case $usual in *'$ ocnus tests'$'\n''Test runs share the processors'*'"tests":"share"'*) ;; *) fail "tests did not say the test runs share: $usual" ;; esac
   case $usual in *'$ ocnus tests ls'$'\n''No test runs going. Test runs share'*'"note":"No test runs going","runs":[]'*) ;; *) fail "tests ls did not say no test run is going: $usual" ;; esac

@@ -1338,6 +1338,110 @@ summary: Approved as one piece.' >/dev/null 2>&1 || fail "task handoff refused b
     fail "wrong row: $(q 'select * from handoffs')"
 }
 
+# --- the card moves when built and reviewed, by its team's map --------------
+
+BUILT_BLOCK='step: build
+status: done
+next: review
+summary: Built the export.'
+REVIEWED_BLOCK='step: review
+status: done
+next: pr
+summary: Every Done when item is met.'
+
+# With built and reviewed mapped, the build step's done hand-off moves the
+# card to the status the map names for built, and the review step's to the
+# one for reviewed, each by its name. The block is printed as it is, on
+# stdout, what happened to the card goes to stderr, and a card that moved
+# adds nothing to the row's flags.
+handoff_moves_the_card_when_built_and_reviewed_by_its_teams_map() {
+  demo
+  team_map ABC built 'Code Review' reviewed QA
+  linear_for_moves "$(move_answer ABC-122 'In Progress' "$LONG_STATUSES")" "$(moved_answer 'Code Review' "$LONG_STATUSES")" \
+    "$(move_answer ABC-122 'Code Review' "$LONG_STATUSES")" "$(moved_answer QA "$LONG_STATUSES")"
+  out=$(hand "$BUILT_BLOCK" 2>"$TMP/err") || fail "task handoff exited non-zero for the build step: $(cat "$TMP/err")"
+  [ "$out" = "$BUILT_BLOCK" ] || fail "did not print the build step's block back as it is: $out"
+  [ "$(cat "$TMP/err")" = 'ABC-122 moved to Code Review in Linear (it was In Progress)' ] ||
+    fail "did not say the card moved to Code Review: $(cat "$TMP/err")"
+  out=$(hand "$REVIEWED_BLOCK" 2>"$TMP/err") || fail "task handoff exited non-zero for the review step: $(cat "$TMP/err")"
+  [ "$out" = "$REVIEWED_BLOCK" ] || fail "did not print the review step's block back as it is: $out"
+  [ "$(cat "$TMP/err")" = 'ABC-122 moved to QA in Linear (it was Code Review)' ] ||
+    fail "did not say the card moved to QA: $(cat "$TMP/err")"
+  [ "$(rows)" = 2 ] || fail "expected two rows, got $(rows)"
+  [ "$(curl_count)" = 4 ] || fail "asked Linear $(curl_count) times, not 4: $(curl_calls)"
+  case $(changes_sent | tr '\n' ' ') in
+    *'"id":"id-ABC-122"'*'"stateId":"l-review"'*'"id":"id-ABC-122"'*'"stateId":"l-qa"'*) ;;
+    *) fail "did not move the card to Code Review, then QA: $(changes_sent)" ;;
+  esac
+  [ "$(q 'select count(*) from handoffs where flags is null')" = 2 ] || fail "kept flags for a card that moved: $(q 'select flags from handoffs')"
+}
+
+# A name the team no longer has moves nothing: the card stays where it is,
+# the hand-off is still recorded, and the note naming the name is kept on
+# the row's flags, after any the agent gave, so task log shows it once the
+# tab that said so has gone.
+handoff_keeps_a_name_the_team_lacks_in_the_log() {
+  demo
+  team_map ABC built QA
+  linear_for_moves "$(move_answer ABC-122 'In Progress')" "$(moved_answer 'In Review')"
+  local block="$BUILT_BLOCK
+flags: The export is slow on big orders." no='ABC-122 was not moved in Linear: team ABC has no status named QA, which its map names for built'
+  out=$(hand "$block" 2>"$TMP/err") || fail "task handoff exited non-zero: $(cat "$TMP/err")"
+  [ "$out" = "$block" ] || fail "did not print the block back as it is: $out"
+  [ "$(rows)" = 1 ] || fail "expected one row, got $(rows)"
+  [ "$(cat "$TMP/err")" = "$no" ] || fail "did not say which name the team lacks: $(cat "$TMP/err")"
+  [ -z "$(changes_sent)" ] || fail "asked Linear to change the card: $(changes_sent)"
+  [ "$(q 'select flags from handoffs')" = "The export is slow on big orders.; $no" ] ||
+    fail "did not keep the note on the row's flags: $(q 'select flags from handoffs')"
+  out=$("$E" task log demo ABC-122) || fail "task log exited non-zero: $out"
+  case $out in *"    flags: The export is slow on big orders.; $no"*) ;; *) fail "the log does not show the note: $out" ;; esac
+}
+
+# A team with no map, a map for another team or for another move, a move
+# mapped to leave, and a review step that sends the work back, move no card
+# at the build step's or the review step's hand-off, and ask Linear nothing,
+# as before. So does a settings file that names no "teams", though it is not
+# JSON and the machine has no jq to read it with. Nothing is said, but that
+# the card stays where it is at leave, and nothing is kept on the rows'
+# flags.
+handoff_moves_nothing_when_built_and_reviewed_are_not_mapped() {
+  demo
+  linear_for_moves "$(move_answer ABC-122 'In Progress')" "$(moved_answer 'In Review')"
+  local block
+  for block in "$BUILT_BLOCK" "$REVIEWED_BLOCK"; do
+    hand "$block" >/dev/null 2>"$TMP/err" || fail "task handoff refused the block with no map: $block: $(cat "$TMP/err")"
+    [ ! -s "$TMP/err" ] || fail "said something on stderr with no map, for: $block: $(cat "$TMP/err")"
+  done
+  mkdir -p "$HOME/.config/ocnus"
+  printf '{"archive": \n' > "$HOME/.config/ocnus/settings.json"
+  hide_cmd jq
+  for block in "$BUILT_BLOCK" "$REVIEWED_BLOCK"; do
+    hand "$block" >/dev/null 2>"$TMP/err" || fail "task handoff refused the block with no jq: $block: $(cat "$TMP/err")"
+    [ ! -s "$TMP/err" ] || fail "said something on stderr with no \"teams\" and no jq, for: $block: $(cat "$TMP/err")"
+  done
+  export PATH=$TMP/bin:/usr/bin:/bin
+  rm -f "$HOME/.config/ocnus/settings.json"
+  team_map XYZ built QA reviewed QA
+  team_map ABC prs-open QA
+  for block in "$BUILT_BLOCK" "$REVIEWED_BLOCK"; do
+    hand "$block" >/dev/null 2>"$TMP/err" || fail "task handoff refused the block with another map: $block: $(cat "$TMP/err")"
+    [ ! -s "$TMP/err" ] || fail "said something on stderr with another map, for: $block: $(cat "$TMP/err")"
+  done
+  team_map ABC reviewed QA
+  hand 'step: review
+status: done
+next: build
+summary: The CSV has no header row.' >/dev/null 2>"$TMP/err" || fail "task handoff refused the review that sends the work back: $(cat "$TMP/err")"
+  [ ! -s "$TMP/err" ] || fail "said something on stderr for the review that sends the work back: $(cat "$TMP/err")"
+  team_map ABC built leave
+  hand "$BUILT_BLOCK" >/dev/null 2>"$TMP/err" || fail "task handoff refused the block with built on leave: $(cat "$TMP/err")"
+  [ "$(cat "$TMP/err")" = "ABC-122 stays where it is: team ABC's map leaves it there at built" ] ||
+    fail "did not say the card stays where it is at leave: $(cat "$TMP/err")"
+  [ "$(rows)" = 8 ] || fail "expected eight rows, got $(rows)"
+  [ "$(curl_count)" = 0 ] || fail "asked Linear: $(curl_calls)"
+  [ "$(q 'select count(*) from handoffs where flags is null')" = 8 ] || fail "kept flags: $(q 'select flags from handoffs')"
+}
+
 # --- an approval by the setting ---------------------------------------------
 
 # Breakdown's approval when the setting gave it, with the breakdown approval
@@ -4724,6 +4828,8 @@ CASES="handoff_records_a_done_step handoff_prints_the_block_in_the_usual_order
   handoff_archives_a_family_only_one_level_deep handoff_archives_no_family_when_the_key_cannot_write
   handoff_archives_a_family_until_linear_is_out_of_reach
   handoff_archives_closed_families_until_linear_is_out_of_reach
+  handoff_moves_the_card_when_built_and_reviewed_by_its_teams_map handoff_keeps_a_name_the_team_lacks_in_the_log
+  handoff_moves_nothing_when_built_and_reviewed_are_not_mapped
   handoff_moves_the_card_to_todo_on_approval handoff_moves_a_triage_card_to_ready_for_dev_on_approval
   handoff_moves_the_card_and_its_slices_on_approval handoff_moves_no_slice_back_on_approval
   handoff_records_the_approval_when_linear_is_out_of_reach

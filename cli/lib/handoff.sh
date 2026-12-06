@@ -307,7 +307,7 @@ task_handoff() {
   for key in $HANDOFF_KEYS; do
     [ -z "${!key}" ] || printf '%s: %s\n' "$key" "${!key}"
   done
-  # The card moves in Linear at two hand-offs. The hand-off is recorded by
+  # The card moves in Linear at four hand-offs. The hand-off is recorded by
   # now, so a card that cannot be moved is a note, never a failure. It goes to
   # stderr, so that stdout is the block as it was recorded.
   #   - The human has approved the card, and its sub-issues exist when it was
@@ -315,8 +315,15 @@ task_handoff() {
   #     its sub-issues, moves to its team's first not-started status. Each
   #     card that was not moved is added to the row's flags too, after any the
   #     agent gave, so that `task log` shows it under the row once the tab
-  #     that said so has gone. sdlc-quick's approval of a quick card, quick
-  #     done with start next, moves it the same way: it has no sub-issues.
+  #     that said so has gone (handoff_move). sdlc-quick's approval of a
+  #     quick card, quick done with start next, moves it the same way: it has
+  #     no sub-issues.
+  #   - The build step has handed off done, or the review step has handed on
+  #     to pr: built and reviewed. Only a team's map moves a card then
+  #     (moves.sh), so the card moves only when its team maps the move, and
+  #     Linear is asked nothing when it does not. A card that was not moved,
+  #     such as for a name its team no longer has, is kept on the row's flags
+  #     as the approval's are.
   #   - Every pull request for the card has merged, so its work is finished.
   #     Whatever records the merge, ocnus's watch on the merges or a
   #     hand-off, moves the card to Done, and a slice's parent once its
@@ -328,21 +335,14 @@ task_handoff() {
   #     and its task is thrown away before its tab closes (start_close and
   #     task_close, in close.sh).
   if [ "$status" = done ] && [ "$next" = start ] && { [ "$step" = breakdown ] || [ "$step" = quick ]; }; then
-    local moves kept=''
-    moves=$(linear_move_note "$card" approved) || true
-    [ -z "$moves" ] || printf '%s\n' "$moves" >&2
-    while IFS= read -r line; do
-      [[ $line =~ $NOT_MOVED_RE ]] || continue
-      kept=${kept:+$kept; }$(plain_note "$line")
-    done <<< "$moves"
-    # The id is this row's, from sqlite3 itself; anything else is not used.
-    case $id in '' | *[!0-9]*) kept='' ;; esac
-    [ -z "$kept" ] ||
-      store "$STORE" "update handoffs set flags = coalesce(flags || '; ', '') || $(sql_str "$kept") where id = $id;" ||
-      printf 'could not add to the hand-off which cards were not moved, so task log does not show them\n' >&2
+    handoff_move "$card" approved "$id"
   elif [ "$status" = done ] && [ "$next" = merged ]; then
     merge_linear "$name" "$card" >&2
     [ "$step" != research ] || start_close "$name" "$card" "$(cd -P "$SPACES/$name" && pwd)" research >&2
+  elif [ "$step $status $next" = 'build done review' ]; then
+    ! moves_mapped "$card" built || handoff_move "$card" built "$id"
+  elif [ "$step $status $next" = 'review done pr' ]; then
+    ! moves_mapped "$card" reviewed || handoff_move "$card" reviewed "$id"
   fi
   # The pull requests wait on the human now, so ocnus's watch on the
   # merges runs, to record their merge, or to wake the agent for one closed
@@ -353,6 +353,26 @@ task_handoff() {
   elif [ "$step $status $next" = 'review done pr' ] && settings_load 2>/dev/null && [ "$SET_STACK" = true ]; then
     merges_wake
   fi
+}
+
+# Move the card in Linear as a hand-off is recorded, as linear_move_note
+# does, saying on stderr what happened to each card, and add each card that
+# was not moved to the row's flags, after any the agent gave, so that
+# `task log` shows it under the row once the tab that said so has gone.
+#   handoff_move <card ID, in upper case> <approved|built|reviewed> <the row's id>
+handoff_move() {
+  local card=$1 to=$2 id=$3 moves line kept=''
+  moves=$(linear_move_note "$card" "$to") || true
+  [ -z "$moves" ] || printf '%s\n' "$moves" >&2
+  while IFS= read -r line; do
+    [[ $line =~ $NOT_MOVED_RE ]] || continue
+    kept=${kept:+$kept; }$(plain_note "$line")
+  done <<< "$moves"
+  # The id is this row's, from sqlite3 itself; anything else is not used.
+  case $id in '' | *[!0-9]*) kept='' ;; esac
+  [ -z "$kept" ] ||
+    store "$STORE" "update handoffs set flags = coalesce(flags || '; ', '') || $(sql_str "$kept") where id = $id;" ||
+    printf 'could not add to the hand-off which cards were not moved, so task log does not show them\n' >&2
 }
 
 # Once every pull request for a card has merged and that is recorded, by
