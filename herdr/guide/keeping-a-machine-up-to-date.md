@@ -67,7 +67,7 @@ As `install` does, it leaves the mods and layouts waiting before Herdr has been 
   | `problem`, that the key can read cards but not change them | Linear refused the change for want of Write permission. | non-zero |
   | `note`, that this was not checked, and why | Linear went out of reach, something between this machine and Linear answered for it, or Linear's answer said neither. | not changed |
 
-  - `problem`, that the key can read cards but not change them: `task ls`, the Cards panel and `linear read` work, but `linear type`, `linear section`, `linear slices`, `linear block`, `linear move` and `linear new` fail, and the card skills fall back to the agent's own Linear tools.
+  - `problem`, that the key can read cards but not change them: `task ls`, the Cards panel and `linear read` work, but `linear type`, `linear section`, `linear slices`, `linear block`, `linear move`, `linear new` and `linear edit` fail, and the card skills fall back to the agent's own Linear tools.
     Make a key with Write permission in Linear and save it with `ocnus linear key`.
   - `note`, that this was not checked, and why: It does not say the key cannot change cards.
 

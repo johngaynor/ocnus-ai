@@ -1,6 +1,6 @@
 # Tasks: the Brainstorm chat
 
-Each space has one or more Claude chats of its own, outside the card flow, each its own conversation, where you think out loud, ask about the space's code, have an idea made into a card, and have a card started.
+Each space has one or more Claude chats of its own, outside the card flow, each its own conversation, where you think out loud, ask about the space's code, have an idea made into a card, have a card not yet written up changed, and have a card started.
 On the `vibe` layout they are under the card list, as a row of tabs, and you type to the one that shows: a click on a tab shows its chat, `+` starts another, and × ends one for good.
 Each tab is named `brainstorm: new` until you have written to its chat, then `brainstorm:` and what the chat is about, such as `brainstorm: card naming`.
 A chat starts by itself the first time the space is shown, and again once the last one has ended, such as when you `/exit` it: the `brainstorm` mod runs `ocnus brainstorm <space> --json`, which finds the space's chats in herdr-core, or starts one there when none is running.
@@ -22,6 +22,10 @@ When you asked only for a card, the chat starts nothing, and the card is like an
 The chat starts a card only when you tell it to, the one it has just made, as in "make it and start it", or one you name by its ID, as in "start ABC-122".
 It runs `ocnus task new <space> <card>` for that, as Start in the card list does, with `--quick` when you ask for the quick path (see [Tasks: `task new`](task-new.md) and [Tasks: quick cards](quick-cards.md)).
 It tells you what the command printed, never starts a card by itself, and tries no other way when the command fails.
+The chat changes a card only when you ask it to, and only a card you name, never one on its own: its title, its description or both, with `ocnus linear edit <card>`, `--title` with the new title as one argument and `--description` with the new description on stdin.
+It changes nothing on a card that has left Backlog or has a Specification, since such a card belongs to its own agent and the write-up steps, and suggests you tell that card's agent instead.
+It tells you the card's ID, its link and what changed, and tries no other way when the command fails.
+Run by hand, `ocnus linear edit` changes any card it is given, whatever its status, and leaves the rest of the card as it was.
 
 The Dashboard has Brainstorm chats of its own, which are no space's: while it shows on `vibe`, the Brainstorm place has them in its row of tabs, with `+` and × as in a space, and the mod runs `ocnus brainstorm --dashboard --json` for them:
 
@@ -32,6 +36,7 @@ ocnus brainstorm --dashboard [--new | --close <chat> | --show <chat>] [--json]
 They run in the Dashboard's folder, `~/.config/ocnus/dashboard`, in a tab of its Herdr space, and `ocnus brainstorm <space>` lists none of them, nor `ocnus brainstorm --dashboard` any space's, so each space keeps its own chats as you left them.
 Each knows every space's repos, with their paths, which it reads and never changes, and every space's Linear teams.
 When you ask it for a card, it asks you which space the card belongs to, unless you have said, then makes it there with `ocnus linear new <space>`, with `--team` in a space with several teams, and tells you the card's ID and link.
+When you ask it to change a card, it does as a space's chat does, with `ocnus linear edit <card>`, which needs no space.
 It starts no card: what this page says of a chat starting one is a space's chat's alone, and you start a card from the card list.
 Like a space's chats, they are in no list of cards, agents or questions: `task log --all` and `task asks --all` read the same with them running.
 See [herdr/guide/the-brainstorm-chat.md](../../herdr/guide/the-brainstorm-chat.md).
