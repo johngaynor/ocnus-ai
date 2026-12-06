@@ -126,9 +126,11 @@ a relation. The catch-up comments on nothing and asks nothing.
 Slices of one card built one on another, each started before the slice under it has merged.
 **The slice below** a slice is the slice before it under the same parent, which blocks it, as `ocnus linear slices` has each slice blocked by the one before it.
 With **stacking** on, the `"stack"` setting, the slice below stops holding a slice once its review step has handed off with `next: pr`, and ocnus's watch starts the slice then, so the chain and the catch-up count it as ready once every other card that blocks it is done.
-A **stacked slice** is one that started so: its task's branch was cut from the slice below's branch, its pull request goes into that branch, and ocnus's watch moves it into the default branch once the one below has merged.
+A **stacked slice** is one that started so: its task's branch was cut from the slice below's branch, and its pull request goes into that branch, which moves into the default branch once the one below has merged.
+Where the repo lets GitHub stack pull requests, ocnus's watch puts that pull request in a **stack on GitHub** with the slice below's, and GitHub moves it into the default branch; elsewhere ocnus's watch moves it.
+The **bottom slice** of a stack on GitHub is the slice whose pull request there goes into the default branch: it is not stacked, but its branch is brought up to date with the default branch by a rebase, as a stack on GitHub merges only while each branch in it sits on the newest commit of the one below.
 Its **base**, in each repo, is the branch its branch sits on, which `ocnus task stack` names: the slice below's branch, or the default branch once the slice has moved there.
-`ocnus task restack` brings a stacked slice up to date by a rebase onto its base, and pushes it with lease, the only push ocnus ever forces.
+`ocnus task restack` brings a stacked slice, or the bottom slice of a stack on GitHub, up to date by a rebase onto its base, and pushes it with lease, the only push ocnus ever forces.
 `ocnus stack` says whether stacking is on, and the settings button calls it Stack slices.
 A card under another parent never stacks, with stacking on or off.
 
@@ -253,8 +255,8 @@ Nor is the Brainstorm chat, which has no card and no first message.
 
 A space's own Claude chat, outside the card flow, where the human thinks out
 loud, asks about the space's code and has ideas made into cards.
-It is the harness, run in herdr-core in the space's folder and in a tab of the space named Brainstorm, with no first message, told by `prompts/brainstorm.md` what it is.
-Each space has one or more, each its own conversation, named `Chat 1`, `Chat 2` and so on until it has been written to, then after what it is about: `ocnus brainstorm` finds them, or starts one when none is running, and the `vibe` layout shows them under the card list, as a row of tabs.
+It is the harness, run in herdr-core in the space's folder and in a tab of the space named as the chat is, with no first message, told by `prompts/brainstorm.md` what it is.
+Each space has one or more, each its own conversation, named `brainstorm: new` until it has been written to, then `brainstorm:` and what it is about: `ocnus brainstorm` finds them, or starts one when none is running, and the `vibe` layout shows them under the card list, as a row of tabs.
 It is neither an agent nor a
 task: it runs no phase, records no hand-off, and makes a card only when the
 human asks for one, with `ocnus linear new`.

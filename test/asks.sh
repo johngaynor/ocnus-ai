@@ -1028,6 +1028,77 @@ answer_merges_only_the_open_ones() {
   case $OUT in *"merged   $WEB_PR by rebase"*) ;; *) fail "did not say what it merged, and how: $OUT" ;; esac
 }
 
+# Record that the pull request $2 of the repo $1 of ABC-3 is in a stack on
+# GitHub, as the stack pass does once it has linked it there.
+in_github_stack() {
+  store_q "create table if not exists github_stacks (
+      space text not null, card text not null, repo text not null,
+      url text not null, stack integer not null, at text not null,
+      primary key (space, card, repo));
+    insert into github_stacks (space, card, repo, url, stack, at)
+      values ('demo', 'ABC-3', '$1', '$2', 1, '2026-01-01T00:00:00Z');" >/dev/null
+}
+
+# A pull request in a stack on GitHub is merged with GitHub's asynchronous
+# merge, which GitHub asks for to merge one, at the commit it saw and by its
+# repo's method: the answer waits, asking what came of it, until GitHub says
+# it merged, and then merges the next as it does any. The watch is woken
+# once, and no call names auto-merge.
+answer_merges_a_pull_request_in_a_stack_on_github() {
+  asks_demo
+  merge_task api web
+  merge_waits
+  local m wakes
+  m=$(row_id ABC-3)
+  in_github_stack api "$API_PR"
+  gh_answers api "$(pr_merge_state "$(pr_answer OPEN "$API_PR" 600)" CLEAN aaa111)"
+  gh_answers web "$(pr_merge_state "$(pr_answer OPEN "$WEB_PR" 600)" CLEAN bbb222)"
+  gh_method api SQUASH
+  gh_merge_async api 2 merged
+  wakes=$(watch_wakes)
+  answer demo ABC-3 "$m" merge
+  [ "$CODE" = 0 ] || fail "answering the merge exited $CODE: $OUT"
+  [ "$(gh_calls)" = "graphql mergeable acme/api:feat/abc-3-x acme/web:feat/abc-3-x
+rest PUT repos/acme/api/pulls/7/merge-async {\"sha\":\"aaa111\",\"merge_method\":\"squash\",\"merge_action\":\"default\"}
+rest GET repos/acme/api/pulls/7/merge-async/uuid-api-7
+rest GET repos/acme/api/pulls/7/merge-async/uuid-api-7
+rest GET repos/acme/api/pulls/7/merge-async/uuid-api-7
+graphql merge PR_web_8 MERGE bbb222" ] ||
+    fail "did not merge the pull request in a stack with the asynchronous merge, waiting till it merged, then the other: $(gh_calls)"
+  case $OUT in
+    *"merged   $API_PR by squash, with each open pull request below it in its stack on GitHub"*"merged   $WEB_PR with a merge commit"*) ;;
+    *) fail "did not say what it merged, and how: $OUT" ;;
+  esac
+  [ "$(watch_wakes)" = $((wakes + 1)) ] || fail "the watch was not woken once: $(watch_wakes) wakes, from $wakes"
+  ! grep -qi 'automerge\|auto_merge' "$TMP/gh-queries.log" "$TMP/gh-calls.log" || fail "a call names auto-merge"
+  [ "$(card_rows ABC-3)" = 'pr needs-human ' ] || fail "task answer recorded a row: $(card_rows ABC-3)"
+}
+
+# When GitHub's asynchronous merge of a pull request in a stack fails, or
+# puts it in a merge queue, so that it has not merged, the answer stops
+# there, saying why, with nothing after it merged, and the watch not woken.
+answer_stops_at_a_merge_in_a_stack_that_does_not_merge() {
+  asks_demo
+  merge_task api web
+  merge_waits
+  local m wakes
+  m=$(row_id ABC-3)
+  in_github_stack api "$API_PR"
+  gh_answers api "$(pr_merge_state "$(pr_answer OPEN "$API_PR" 600)" CLEAN aaa111)"
+  gh_answers web "$(pr_merge_state "$(pr_answer OPEN "$WEB_PR" 600)" CLEAN bbb222)"
+  wakes=$(watch_wakes)
+  gh_merge_async api 1 failed 'Merge conflict between base and head'
+  answer demo ABC-3 "$m" merge
+  refused_with "a failed merge" "GitHub did not merge $API_PR: Merge conflict between base and head. Nothing was forced, and no auto-merge was turned on."
+  [ -z "$(gh_merges)" ] || fail "merged another after a merge that failed: $(gh_merges)"
+  rm -rf "$TMP/gh-async" "$TMP/gh-calls.log"
+  gh_merge_async api 1 enqueued
+  answer demo ABC-3 "$m" merge
+  refused_with "a merge put in a queue" "GitHub did not merge $API_PR: GitHub took the merge, but put the pull request in the merge queue, so it has not merged yet."
+  [ -z "$(gh_merges)" ] || fail "merged another after a merge put in a queue: $(gh_merges)"
+  [ "$(watch_wakes)" = "$wakes" ] || fail "woke the watch for a merge that did not merge"
+}
+
 # When GitHub would not merge one of the card's pull requests as it stands,
 # in conflict, blocked by a required check, behind, a draft, closed, or not
 # worked out yet, none is merged: the command names that pull request and
@@ -1795,6 +1866,7 @@ CASES="asks_says_when_none_waits asks_checks_its_arguments asks_lists_each_quest
   answer_sends_an_option_to_the_agent answer_sends_a_research_cards_answer_to_its_tab answer_waits_for_an_agent_ending_its_turn
   answer_decides_a_permission_prompt answer_takes_the_humans_own_words
   answer_merges_the_pull_requests answer_merges_only_the_open_ones answer_merges_nothing_github_would_not
+  answer_merges_a_pull_request_in_a_stack_on_github answer_stops_at_a_merge_in_a_stack_that_does_not_merge
   answer_merge_needs_gh answer_refuses_a_question_that_no_longer_waits answer_is_not_sent_twice
   answer_needs_a_running_agent answer_refuses_a_prompt_that_no_longer_waits answer_refuses_inside_an_agents_session
   asks_lists_the_open_pull_requests_the_watch_saw agents_start_with_the_permission_hook needs_you_mod_asks_ocnus

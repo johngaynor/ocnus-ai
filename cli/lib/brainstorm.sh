@@ -11,15 +11,16 @@
 # (herdr/mods/brainstorm). So a chat starts the first time the space is
 # shown, and again once the last one has ended.
 #
-# Each chat runs in a tab of the space, named Brainstorm, since Herdr's
-# agent block shows only a terminal the Herdr app shows. Its terminal has
-# Herdr's own labels, herdr.space and herdr.tab, which make the app show a
-# terminal it did not start as a tab of that space, as an agent started
-# with the app closed is shown (open_agent_tab, in task.sh), and
-# ocnus.tab=Brainstorm, which has the names mod name the tab. The space is
-# the open Herdr space whose folder is the space's, or else the one
+# Each chat runs in a tab of the space, since Herdr's agent block shows
+# only a terminal the Herdr app shows. Its terminal has Herdr's own labels,
+# herdr.space and herdr.tab, which make the app show a terminal it did not
+# start as a tab of that space, as an agent started with the app closed is
+# shown (open_agent_tab, in task.sh), and ocnus.tab=brainstorm: new, which
+# has the names mod name the tab as a new chat is named. The space is the
+# open Herdr space whose folder is the space's, or else the one
 # space_herdr_id picks, and the tab is new, so each chat has a tab of its
-# own.
+# own. The brainstorm mod then keeps each chat's tab named as the chat is,
+# which Herdr's tab bar shows, and Herdr mobile under the space's name.
 #
 # The record. ocnus keeps a row for each open chat in the brainstorm table
 # of the hand-off store (handoff.sh): the chat's ID, its space, its number,
@@ -29,19 +30,20 @@
 # are in the order the chats started, which is the order of their tabs. Each
 # chat's terminal has the label ocnus.brainstorm.chat=<ID>, which ties it to
 # its row. A chat's number is the lowest no other open chat of the space
-# has, and its terminal is named brainstorm-<space> for Chat 1, as the one
+# has, and its terminal is named brainstorm-<space> for chat 1, as the one
 # chat's was, and brainstorm-<space>-<n> after that, so hc still refuses to
 # start one chat twice.
 #
-# A chat is named after what it is about once it has been written to:
-# Claude Code titles its terminal Claude Code, then after the chat's topic,
-# and brainstorm_find reads that title, which hc get gives. Until then, and
+# A chat's name starts with brainstorm:, which no card's agent's tab does,
+# and once the chat has been written to, what it is about follows: Claude
+# Code titles its terminal Claude Code, then after the chat's topic, and
+# brainstorm_find reads that title, which hc get gives. Until then, and
 # always for a chat another harness runs, whose title may be anything, it is
-# named Chat and its number (brainstorm_chat_name). Each run reads the titles
-# again, so a chat takes its topic's name at the first run after Claude Code
-# gives it one, and records that title on its row: while its terminal's
-# title gives it no name, as after a restart until Claude Code titles it
-# again, the chat is named by the title it recorded.
+# named brainstorm: new (brainstorm_chat_name). The name holds no number.
+# Each run reads the titles again, so a chat takes its topic's name at the
+# first run after Claude Code gives it one, and records that title on its
+# row: while its terminal's title gives it no name, as after a restart until
+# Claude Code titles it again, the chat is named by the title it recorded.
 #
 # A terminal is started before its row is written, and a live terminal with
 # a chat label but no row is recorded from its label. So a row with no live
@@ -100,8 +102,9 @@ BRAINSTORM_LABEL=ocnus.brainstorm
 # The label that ties a chat's terminal to its row, with the chat's ID as its
 # value.
 BRAINSTORM_CHAT_LABEL=ocnus.brainstorm.chat
-# The name of each chat's tab, which its ocnus.tab label gives it.
-BRAINSTORM_TAB=Brainstorm
+# The name of a chat that has no topic yet, and the ocnus.tab label each
+# chat's terminal is given, so that the names mod names a new chat's tab so.
+BRAINSTORM_NEW='brainstorm: new'
 # The title Claude Code gives a chat's terminal until the chat has a topic,
 # which is no name for it.
 BRAINSTORM_UNTITLED='Claude Code'
@@ -397,19 +400,19 @@ brainstorm_herdr_space() {
 
 # Put a chat that was found in a tab of the space, tie it to its row, and
 # keep it from coming back as a bare shell after a restart. A chat in no tab,
-# as one started before the chat had a tab, gets the labels of a new
-# Brainstorm tab, which the app then shows it in, with its conversation. A
-# chat given an ID gets it as its chat label, in the same hc label. A chat
-# whose keep is on, as Herdr turns it on when it takes the terminal into a
-# tab, has it turned off. When hc will not set the labels, nothing else is
-# changed, and it fails.
+# as one started before the chat had a tab, gets the labels of a new tab,
+# named brainstorm: new, which the app then shows it in, with its
+# conversation. A chat given an ID gets it as its chat label, in the same hc
+# label. A chat whose keep is on, as Herdr turns it on when it takes the
+# terminal into a tab, has it turned off. When hc will not set the labels,
+# nothing else is changed, and it fails.
 #   brainstorm_settle <space> <its folder> <terminal> <in a tab: true|false> <keep on: true|false> [<chat ID>]
 brainstorm_settle() {
   local name=$1 dir=$2 chat=$3 intab=$4 keep=$5 id=${6:-} space tab
   local -a labels=()
   if [ "$intab" != true ]; then
     space=$(brainstorm_herdr_space "$name" "$dir" 2>/dev/null) && tab=$(new_herdr_id tb 2>/dev/null) || return 1
-    labels=("herdr.space=$space" "herdr.tab=$tab" "ocnus.tab=$BRAINSTORM_TAB")
+    labels=("herdr.space=$space" "herdr.tab=$tab" "ocnus.tab=$BRAINSTORM_NEW")
   fi
   [ -z "$id" ] || labels+=("$BRAINSTORM_CHAT_LABEL=$id")
   if [ "${#labels[@]}" -gt 0 ]; then
@@ -691,18 +694,18 @@ brainstorm_prepare() {
   BRAINSTORM_PREPARED=1
 }
 
-# Start the space's chat number n in herdr-core, in a new Brainstorm tab of
-# the space, with a new ID as its chat label and, for claude, a new session
-# ID; record it as the chat that shows, and list it last in BS_*, with no
-# title, since nobody has written to it yet. Given the ID and session of a
-# chat the machine's restart ended, it starts that chat again instead, with
-# its ID as its chat label and --resume= in place of --session-id=, which
-# carries its conversation on, keeping its row, in which brainstorm_sync
-# lists it. Either way it leaves the chat's terminal in BRAINSTORM_TERM. It
-# runs in the background, as no terminal's child, with no --keep, in the
-# human's login shell, which exec hands it over to. When hc will not run it,
-# it fails, leaving what hc said in BRAINSTORM_WHY, and in BRAINSTORM_HELD 1
-# when hc said a live terminal holds the chat's name.
+# Start the space's chat number n in herdr-core, in a new tab of the space,
+# named brainstorm: new, with a new ID as its chat label and, for claude, a
+# new session ID; record it as the chat that shows, and list it last in
+# BS_*, with no title, since nobody has written to it yet. Given the ID and
+# session of a chat the machine's restart ended, it starts that chat again
+# instead, with its ID as its chat label and --resume= in place of
+# --session-id=, which carries its conversation on, keeping its row, in
+# which brainstorm_sync lists it. Either way it leaves the chat's terminal in
+# BRAINSTORM_TERM. It runs in the background, as no terminal's child, with no
+# --keep, in the human's login shell, which exec hands it over to. When hc
+# will not run it, it fails, leaving what hc said in BRAINSTORM_WHY, and in
+# BRAINSTORM_HELD 1 when hc said a live terminal holds the chat's name.
 #   brainstorm_start <space> <its folder> <n> [<ID> <session to resume>]
 BRAINSTORM_WHY='' BRAINSTORM_HELD=0 BRAINSTORM_TERM=''
 brainstorm_start() {
@@ -716,14 +719,14 @@ brainstorm_start() {
     id=$(new_herdr_id ch) || exit 1
     session_new
   fi
-  # A tab of the space, new, named Brainstorm. Each of these says why on its
-  # own when it fails.
+  # A tab of the space, new, named as a new chat is. Each of these says why
+  # on its own when it fails.
   space=$(brainstorm_herdr_space "$name" "$dir") || exit 1
   tab=$(new_herdr_id tb) || exit 1
   shell=${SHELL:-/bin/sh}
   run=(run --bg --json --no-parent --name "$(brainstorm_name "$name" "$n")" --cwd "$dir"
     --label "$BRAINSTORM_LABEL=$name" --label "$BRAINSTORM_CHAT_LABEL=$id"
-    --label "herdr.space=$space" --label "herdr.tab=$tab" --label "ocnus.tab=$BRAINSTORM_TAB")
+    --label "herdr.space=$space" --label "herdr.tab=$tab" --label "ocnus.tab=$BRAINSTORM_NEW")
   # shellcheck disable=SC2016
   if ! out=$(hc_cmd "${run[@]}" -- "$shell" -lic 'exec "$@"' "$shell" ${AGENT_ENV[@]+"${AGENT_ENV[@]}"} \
       "$HARNESS" ${BRAINSTORM_ARGS[@]+"${BRAINSTORM_ARGS[@]}"} ${SESSION_ARGS[@]+"${SESSION_ARGS[@]}"} 2>&1); then
@@ -920,37 +923,39 @@ brainstorm_topic() {
   [ "${HARNESS##*/}" = claude ] && [ -n "$1" ] && [ "$1" != "$BRAINSTORM_UNTITLED" ]
 }
 
-# Print a chat's name: once it has been written to, what it is about, the
-# title Claude Code gives its terminal (brainstorm_topic). While the title
-# gives it no name, as Claude Code titles a chat it has just started again
-# Claude Code, or hc cannot say more of its terminal, it is the topic's title
-# its row recorded, and until it has one, Chat and its number. A chat another
-# harness runs is always Chat and its number, since its title may be
-# anything, such as a folder.
-#   brainstorm_chat_name <n> <title> [<the title its row recorded>]
+# Print a chat's name, which starts with brainstorm:, as no card's agent's
+# tab does: once it has been written to, brainstorm: and what it is about,
+# the title Claude Code gives its terminal (brainstorm_topic). While the
+# title gives it no name, as Claude Code titles a chat it has just started
+# again Claude Code, or hc cannot say more of its terminal, it is
+# brainstorm: and the topic's title its row recorded, and until it has one,
+# brainstorm: new. A chat another harness runs is always brainstorm: new,
+# since its title may be anything, such as a folder.
+#   brainstorm_chat_name <title> [<the title its row recorded>]
 brainstorm_chat_name() {
-  if brainstorm_topic "$2"; then
-    printf '%s\n' "$2"
-  elif brainstorm_topic "${3:-}"; then
-    printf '%s\n' "$3"
+  if brainstorm_topic "$1"; then
+    printf 'brainstorm: %s\n' "$1"
+  elif brainstorm_topic "${2:-}"; then
+    printf 'brainstorm: %s\n' "$2"
   else
-    printf 'Chat %s\n' "$1"
+    printf '%s\n' "$BRAINSTORM_NEW"
   fi
 }
 
 # Say which chats the space has, from BS_*, in the order of their tabs, each
 # by its name (brainstorm_chat_name), and which one shows: as one line of
 # JSON with --json, for the brainstorm mod, as
-#   {"space":"demo","showing":"ch…","chats":[{"id":"ch…","terminal":"t9","name":"Chat 1"}]}
+#   {"space":"demo","showing":"ch…","chats":[{"id":"ch…","terminal":"t9","name":"brainstorm: new"}]}
 # with showing null when no chat is listed, or as a line for each chat, with
 # its name and terminal, and how to see it, after a line saying what --close
-# ended, and then a line naming the one that shows.
+# ended, and then a line naming the one that shows, with its terminal, since
+# several chats may have one name, brainstorm: new.
 #   brainstorm_say <space> <1 for --json>
 brainstorm_say() {
   local name=$1 json=$2 i=0 out='' word shows='' chat
   if [ "$json" = 1 ]; then
     while [ "$i" -lt "${#BS_IDS[@]}" ]; do
-      chat=$(brainstorm_chat_name "${BS_NUMS[$i]}" "${BS_TITLES[$i]}" "${BS_SAVED[$i]}")
+      chat=$(brainstorm_chat_name "${BS_TITLES[$i]}" "${BS_SAVED[$i]}")
       out="$out${out:+,}{\"id\":\"$(json_str "${BS_IDS[$i]}")\",\"terminal\":\"$(json_str "${BS_TERMS[$i]}")\""
       out="$out,\"name\":\"$(json_str "$chat")\"}"
       i=$((i + 1))
@@ -965,14 +970,14 @@ brainstorm_say() {
     say "No Brainstorm chat of '$name' can be listed now: herdr-core runs one that is being closed, or that it cannot say more of. Run this again in a few seconds."
     return
   fi
-  say "The Brainstorm chats of '$name', each in a $BRAINSTORM_TAB tab of the space, which the vibe layout shows as tabs:"
+  say "The Brainstorm chats of '$name', each in a tab of the space named after it, which the vibe layout shows as tabs:"
   while [ "$i" -lt "${#BS_IDS[@]}" ]; do
     word=''
     case " ${BS_NEW[*]-} " in *" ${BS_IDS[$i]} "*) word='Started ' ;; esac
     case " ${BS_BACK[*]-} " in *" ${BS_IDS[$i]} "*) word='Brought back ' ;; esac
-    chat=$(brainstorm_chat_name "${BS_NUMS[$i]}" "${BS_TITLES[$i]}" "${BS_SAVED[$i]}")
+    chat=$(brainstorm_chat_name "${BS_TITLES[$i]}" "${BS_SAVED[$i]}")
     say "  $word$chat, in terminal ${BS_TERMS[$i]}. To see it here: hc attach ${BS_TERMS[$i]}"
-    [ "${BS_IDS[$i]}" != "$BS_SHOWING" ] || shows=$chat
+    [ "${BS_IDS[$i]}" != "$BS_SHOWING" ] || shows="$chat, in terminal ${BS_TERMS[$i]}"
     i=$((i + 1))
   done
   [ -z "$shows" ] || say "The one that shows: $shows."

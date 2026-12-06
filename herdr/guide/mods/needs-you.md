@@ -91,6 +91,7 @@ It is a second view of the `needs-you` mod, so `vibe.json` holds nothing more fo
   When none can be made, it says why in a line, as `task brief` says it, and Conversation and Trace work as they do with one.
 - **Conversation** is the tab it opens on.
   While the agent asks, its question shows first, as its entry in Needs you shows it, with the same buttons or rows, which do what they do there and show what was sent.
+  The questions show in a box as tall as they are, up to 320 px, which, when they are taller, scrolls with the wheel and shows a scrollbar.
   Under it is the agent's own terminal, live, not a copy of it: a Herdr window with no frame, holding the terminal that `task log` gives as the card's `terminal`, laid over the rest of the column, to the window's right and bottom edges.
   What the agent prints shows as it does in its tab, and what you type there goes to the agent.
   When the card's work starts and the build phase's agent takes over from the write-up phase's, the new agent's terminal shows, with no need to open the card again.

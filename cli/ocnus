@@ -80,14 +80,17 @@ Usage:
                                        (--step for one step alone, --json for programs)
   ocnus task stack <space> <card> [--json]
                                        say what a stacked slice's task sits on: the slice below,
-                                       and for each repo the base its branch sits on and the commit
+                                       and for each repo the base its branch sits on and the commit,
+                                       and whether its pull request is in a stack on GitHub
                                        (--json for programs)
   ocnus task restack <space> <card>    bring a stacked slice's branches up to date: rebase each onto
                                        the newest commit of its base, push a branch GitHub has with
                                        --force-with-lease, and move its pull request into the
-                                       default branch once the slice below has merged. A rebase
-                                       that conflicts stops there, for you to settle; run it again
-                                       once it is, to push and record it
+                                       default branch once the slice below has merged, or take its
+                                       branch as GitHub rebased it there, in a stack on GitHub; the
+                                       bottom slice of a stack on GitHub is rebased onto its
+                                       default branch. A rebase that conflicts stops there, for
+                                       you to settle; run it again once it is, to push and record it
   ocnus brainstorm <space> [--new | --close <chat> | --show <chat>] [--json]
                                        find the space's Brainstorm chats, Claude chats outside the
                                        card flow that the vibe layout shows as tabs, or start one
@@ -724,10 +727,21 @@ leaves the worktree as it was, and only once. Once the slice below's merge is
 recorded, the watch does the same for each stacked slice that waits on its
 merge, while its agent is not at work, and moves its pull request into the
 default branch with `gh pr edit --base`; a rebase that conflicts, or a push
-GitHub refuses, leaves it as it was and wakes the agent once. A pull
-request merged into the slice below's branch counts as merged only once its
-head is in the default branch. With it off, a slice waits for the slice
-below to merge.
+GitHub refuses, leaves it as it was and wakes the agent once. Where the repo
+lets GitHub stack pull requests, the watch puts each stacked slice's pull
+request in a stack on GitHub with the one below it, with GitHub's REST API,
+and GitHub moves it into the default branch, rebased, once the one below has
+merged: the watch takes the branch as GitHub pushed it, and records it
+there, with no push or `gh pr edit` of its own. Merging a pull request
+higher in such a stack merges each one below it too, and the watch records
+each card it brought in. Once the default branch moves ahead, the watch
+rebases the bottom slice of a stack on GitHub onto it, pushes it with lease,
+and brings each slice above onto it, as GitHub merges a stack only while
+each branch sits on the newest commit of the one below. Where GitHub
+refuses a stack, the pull request goes into the slice below's branch as it
+is. A pull request merged into the slice below's branch counts as merged
+only once its head is in the default branch. With it off, a slice waits for
+the slice below to merge.
 
 `usage` says how much of your Claude subscription's five-hour and weekly
 usage limits is used, and when each resets. On either account, claude

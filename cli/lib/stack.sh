@@ -62,6 +62,32 @@
 # has a commit of that the worktree has not, or a push GitHub refuses, leaves
 # it as it was and wakes no agent, as it is no conflict with the card's work.
 #
+# Where the repo lets GitHub stack pull requests, a stacked slice's pull
+# request is in a stack on GitHub with the one below it, which GitHub's REST
+# API makes (github_rest, in github.sh): while the slice below has not
+# merged, the stack pass links each open pull request of a stacked card with
+# the one below it, in a new stack of the two when that goes into the default
+# branch, or on top of the stack that one is in (stack_link). The
+# github_stacks table, beside the stacks table, holds each pull request
+# linked, of the slice and of the slice below, with its stack's number, and
+# the slice at the bottom, whose pull request goes into the default branch,
+# gets a row of its own in the stacks table, on the default branch with no
+# slice below. Where GitHub refuses, as where stacks are not turned on for the
+# repo, a note under merges/ says why (stack_unstacked), and the pull request
+# goes into the slice below's branch as with no stack on GitHub. Once the pull
+# request below merges, GitHub rebases the branch of the one above onto the
+# default branch and moves its pull request there itself: the stack pass, and
+# `task restack`, take the branch as GitHub pushed it, and record it on the
+# default branch, with no rebase, push or `gh pr edit` of their own. A stack
+# on GitHub merges only while each branch in it sits on the newest commit of
+# the one below, so once the default branch moves ahead, the stack pass
+# brings the bottom slice up to date with it by a rebase, pushed with lease,
+# as a stacked slice is brought onto its base (stack_move), and each slice
+# above follows at the end of the same pass (stack_follow). A merge of a pull
+# request higher in the stack merges each one below it too: the watch records
+# each card it brought in, and its task is finished once its worktree is in
+# line with the head GitHub merged (stack_finish).
+#
 # Stacking is off unless the settings file says "stack": true (settings.sh),
 # which `ocnus stack on` writes. Off, none of it runs: a slice waits for the
 # slice below to merge, and the watch starts and moves nothing for a stack.
@@ -102,7 +128,7 @@ stack_show() {
   if [ "$1" = json ]; then
     printf '{"file":"%s","stack":%s}\n' "$(json_str "$SETTINGS")" "$SET_STACK"
   elif [ "$SET_STACK" = true ]; then
-    say "Stacking is on: a slice starts once the slice below it has passed its review step, on a branch cut from that slice's branch, without waiting for its merge. Its pull request goes into the slice below's branch, and ocnus's watch moves it into the default branch once the one below has merged."
+    say "Stacking is on: a slice starts once the slice below it has passed its review step, on a branch cut from that slice's branch, without waiting for its merge. Its pull request goes into the slice below's branch, in a stack on GitHub with the one below where the repo lets it, and moves into the default branch once the one below has merged."
     say "Turn it off with: ocnus stack off"
   else
     say "Stacking is off: a slice waits for the slice below it to merge, as a card waits for every card that blocks it."
@@ -128,7 +154,7 @@ stack_set() {
   [ "$ok" = 1 ] || die "could not change $SETTINGS, so it is as it was."
   settings_check
   if [ "$want" = true ]; then
-    say "Stacking is on now. Once a slice's review step hands on to its pull request, ocnus's watch starts the slice above it, on a branch cut from the slice's branch, and moves its pull request into the default branch once the one below has merged."
+    say "Stacking is on now. Once a slice's review step hands on to its pull request, ocnus's watch starts the slice above it, on a branch cut from the slice's branch, puts its pull request in a stack on GitHub with the one below where the repo lets it, and has it moved into the default branch once the one below has merged."
   else
     say "Stacking is off now. A slice waits for the slice below it to merge. A slice already started on the slice below's branch stays there: bring it up to date with: ocnus task restack <space> <card>"
   fi
@@ -206,22 +232,85 @@ stack_has_table() {
     [ "$(store "$STORE" "select count(*) from sqlite_master where type = 'table' and name = 'stacks';")" = 1 ]
 }
 
+# Make the github_stacks table on its first use, beside the stacks table: a
+# row is one repo of a card whose pull request is in a stack on GitHub, as
+# the stack pass linked it or found it there (stack_link): the pull
+# request's URL, and the number GitHub gives the stack.
+stack_links_table() {
+  store_ready &&
+    store "$STORE" 'create table if not exists github_stacks (
+      space text not null, card text not null, repo text not null,
+      url text not null, stack integer not null, at text not null,
+      primary key (space, card, repo));'
+}
+
+# Whether the store has the github_stacks table, which only a link makes.
+stack_has_links() {
+  have_sqlite && [ -e "$STORE" ] &&
+    [ "$(store "$STORE" "select count(*) from sqlite_master where type = 'table' and name = 'github_stacks';")" = 1 ]
+}
+
 # Forget the stack of a card, as `task start` does before it records a new
-# one, so that a card started again is stacked only as it starts then.
+# one, so that a card started again is stacked only as it starts then, and
+# its pull requests are in no stack on GitHub that ocnus knows of.
 #   stack_forget <space> <card>
 stack_forget() {
-  stack_has_table || return 0
-  store "$STORE" "delete from stacks where space = $(sql_str "$1") and card = $(sql_str "$2");"
+  if stack_has_table; then
+    store "$STORE" "delete from stacks where space = $(sql_str "$1") and card = $(sql_str "$2");" || return 1
+  fi
+  if stack_has_links; then
+    store "$STORE" "delete from github_stacks where space = $(sql_str "$1") and card = $(sql_str "$2");" || return 1
+  fi
+  return 0
+}
+
+# Record that the pull request of one repo of a card is in a stack on
+# GitHub, the stack of the number given, timed now in UTC.
+#   stack_link_record <space> <card> <repo> <the pull request's URL> <the stack's number>
+stack_link_record() {
+  local re='^[0-9]+$'
+  [[ $5 =~ $re ]] || return 1
+  have_sqlite && stack_links_table &&
+    store "$STORE" "insert or replace into github_stacks (space, card, repo, url, stack, at)
+      values ($(sql_str "$1"), $(sql_str "$2"), $(sql_str "$3"), $(sql_str "$4"), $5,
+        $(sql_str "$(date -u +%Y-%m-%dT%H:%M:%SZ)"));"
+}
+
+# The repos of a card whose pull requests are in a stack on GitHub, a line
+# each, by name: the repo, the pull request's URL and the stack's number,
+# separated by the unit separator. Nothing for a card with none.
+#   stack_links <space> <card>
+stack_links() {
+  stack_has_links || return 0
+  store -separator $'\x1f' "$STORE" "select repo, url, stack from github_stacks
+    where space = $(sql_str "$1") and card = $(sql_str "$2") order by repo;"
+}
+
+# The number of the stack on GitHub that a repo's pull request is in, from
+# a card's lines of stack_links, or nothing.
+#   stack_link_of <the card's lines of stack_links> <repo>
+stack_link_of() { printf '%s\n' "$1" | awk -F $'\x1f' -v r="$2" '$1 == r { print $3; exit }'; }
+
+# The URL of the pull request of a card's repo, while it is in a stack on
+# GitHub, else nothing.
+#   stack_linked <space> <card> <repo>
+stack_linked() {
+  stack_has_links || return 0
+  store "$STORE" "select url from github_stacks where space = $(sql_str "$1") and card = $(sql_str "$2")
+    and repo = $(sql_str "$3");"
 }
 
 # Record where one repo's branch of a stacked slice sits, timed now in UTC,
 # in place of what was recorded for it before, a rebase left to settle
-# included.
-#   stack_record <space> <card> <the slice below> <repo> <base> <commit>
+# included. The bottom slice of a stack on GitHub has no slice below: its
+# below is empty.
+#   stack_record <space> <card> <the slice below, or nothing> <repo> <base> <commit>
 stack_record() {
+  local below="''"
+  [ -z "$3" ] || below=$(sql_str "$3")
   have_sqlite && stack_table &&
     store "$STORE" "insert or replace into stacks (space, card, repo, below, base, sha, at)
-      values ($(sql_str "$1"), $(sql_str "$2"), $(sql_str "$4"), $(sql_str "$3"), $(sql_str "$5"),
+      values ($(sql_str "$1"), $(sql_str "$2"), $(sql_str "$4"), $below, $(sql_str "$5"),
         $(sql_str "$6"), $(sql_str "$(date -u +%Y-%m-%dT%H:%M:%SZ)"));"
 }
 
@@ -257,13 +346,16 @@ stack_default() {
 
 # ocnus task stack <space> <card> [--json]: what the stack of a card's task
 # is, from the stacks table: the slice below, and for each repo the base its
-# branch sits on and the commit. A card that is not stacked says so, and its
-# JSON has no slice below and no repos:
+# branch sits on and the commit. A repo whose pull request is in a stack on
+# GitHub says so, and has its stack's number in its JSON. The slice at the
+# bottom of a stack on GitHub has no slice below, its base is the default
+# branch, and its JSON's below is null. A card that is not stacked says so,
+# and its JSON has no slice below and no repos:
 #   {"space":"demo","card":"ABC-102","below":"ABC-101",
-#    "repos":[{"repo":"api","base":"feat/abc-101-first-slice","commit":"<sha>"}]}
+#    "repos":[{"repo":"api","base":"feat/abc-101-first-slice","commit":"<sha>","stack":3}]}
 # It reads, and changes nothing.
 task_stack() {
-  local name=${1:-} card=${2:-} json=0 rows sep=$'\x1f' repo below base sha at items='' under=''
+  local name=${1:-} card=${2:-} json=0 rows sep=$'\x1f' repo below base sha at items='' under='' links stack
   local usage='usage: ocnus task stack <space> <card> [--json]'
   [ "$#" -ge 2 ] && [ "$#" -le 3 ] || die "$usage"
   case ${3:-} in
@@ -276,25 +368,32 @@ task_stack() {
   card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
   have_sqlite || die "$SQLITE is not installed, so no stack is recorded on this machine."
   rows=$(stack_rows "$name" "$card") || die "could not read the stacks in $STORE. It may not be ocnus's store."
+  links=$(stack_links "$name" "$card") || die "could not read the stacks on GitHub in $STORE. It may not be ocnus's store."
   # The slice below, kept apart: read empties its variables at the end.
   while IFS=$sep read -r repo below base sha at _; do
     [ -n "$repo" ] || continue
     under=$below
-    items="$items${items:+,}{\"repo\":\"$(json_str "$repo")\",\"base\":\"$(json_str "$base")\",\"commit\":\"$(json_str "$sha")\"}"
+    stack=$(stack_link_of "$links" "$repo")
+    items="$items${items:+,}{\"repo\":\"$(json_str "$repo")\",\"base\":\"$(json_str "$base")\",\"commit\":\"$(json_str "$sha")\"${stack:+,\"stack\":$stack}}"
   done <<< "$rows"
   if [ "$json" = 1 ]; then
     printf '{"space":"%s","card":"%s","below":%s,"repos":[%s]}\n' "$(json_str "$name")" "$card" \
-      "$(if [ -n "$items" ]; then printf '"%s"' "$(json_str "$under")"; else printf null; fi)" "$items"
+      "$(if [ -n "$items" ] && [ -n "$under" ]; then printf '"%s"' "$(json_str "$under")"; else printf null; fi)" "$items"
     return 0
   fi
   if [ -z "$items" ]; then
     say "$card is not stacked: each repo's branch was cut from its default branch, so its pull requests go into the default branch."
     return 0
   fi
-  say "$card is stacked on $under. Each repo's branch sits on its base, and its pull request goes into it:"
+  if [ -n "$under" ]; then
+    say "$card is stacked on $under. Each repo's branch sits on its base, and its pull request goes into it:"
+  else
+    say "$card's pull request is at the bottom of a stack on GitHub: its branch sits on its default branch, and is brought up to date with it by a rebase, as a stack on GitHub merges only once each branch in it sits on the newest commit of the one below:"
+  fi
   while IFS=$sep read -r repo below base sha at _; do
     [ -n "$repo" ] || continue
-    printf '  %-10s %s at %s\n' "$repo" "$base" "${sha:0:12}"
+    stack=$(stack_link_of "$links" "$repo")
+    printf '  %-10s %s at %s%s\n' "$repo" "$base" "${sha:0:12}" "${stack:+, in a stack on GitHub}"
   done <<< "$rows"
 }
 
@@ -326,12 +425,15 @@ stack_pulls() {
 # it at this base before, held for a rebase left to settle, which the stack
 # pass leaves to whoever ran `task restack`, and empty for anything else.
 # STACK_REPO is the repo it stopped at, and STACK_TIP the commit it would
-# have put it on.
-STACK_SAID=() STACK_WHY='' STACK_HOW='' STACK_REPO='' STACK_TIP=''
+# have put it on. STACK_WAIT lists each repo whose pull request is in a stack
+# on GitHub that it left for GitHub to move into the default branch.
+STACK_SAID=() STACK_WHY='' STACK_HOW='' STACK_REPO='' STACK_TIP='' STACK_WAIT=()
 # Whether the last stack_move took the card in hand: the slice below has
 # merged, a repo is still on its branch, and an agent may be in the task's
 # tab, so that the stack pass moves its pull requests into the default
 # branch, or wakes its agent to, and the pass leaves them be: 1 when it did.
+# So it is for the bottom slice of a stack on GitHub that it brings up to
+# date with the default branch, or would.
 STACK_TOOK=0
 
 # Bring a stacked card's branches up to date by a rebase onto the newest
@@ -339,17 +441,32 @@ STACK_TOOK=0
 # worktree is checked first: none may have changes not committed, or be off
 # its branch. A repo whose base is its default branch is left as it is: it
 # is not stacked, or not any more, and its pull request is brought up to
-# date by merging the default branch in, as any is. For each other repo:
-# fetch; take the newest commit of its base, which is the default branch
-# once the merge of the slice below is recorded; leave the repo as it is
-# when GitHub has a commit of the branch that the branch does not hold, since
-# a push would lose it; rebase the commits after the recorded one onto the
-# base, unless the branch holds it already; push a rebased branch that GitHub
-# has, with --force-with-lease against the commit this machine last saw
-# there; move its pull request into the default branch when the base moves
-# there; and record the base and the commit. It stops at the first repo it
-# cannot bring up to date, with STACK_WHY saying why, and returns 1; a repo
-# it brought up to date before stays so.
+# date by merging the default branch in, as any is; but for one whose pull
+# request is in a stack on GitHub, as the bottom slice of one is, which is
+# rebased onto the default branch, as one stacked on the slice below is onto
+# its branch. For each other repo: fetch; take the newest commit of its base,
+# which is the default branch once the merge of the slice below is
+# recorded; leave the repo as it is when GitHub has a commit of the branch
+# that the branch does not hold, since a push would lose it; rebase the
+# commits after the recorded one onto the base, unless the branch holds it
+# already; push a rebased branch that GitHub has, with --force-with-lease
+# against the commit this machine last saw there; move its pull request into
+# the default branch when the base moves there; and record the base and the
+# commit. It stops at the first repo it cannot bring up to date, with
+# STACK_WHY saying why, and returns 1; a repo it brought up to date before
+# stays so.
+#
+# A repo whose pull request is in a stack on GitHub differs in three ways.
+# GitHub rewrites its branch itself, as its rebase of the stack does once a
+# pull request below it merges: a branch GitHub has that neither holds the
+# worktree's nor is held by it is taken, with what the worktree holds that
+# GitHub's does not rebased onto it, and git drops the commits GitHub has
+# already, before anything else. Once the slice below has merged, GitHub
+# moves its pull request into the default branch, rebased there: it is left
+# for GitHub, in STACK_WAIT, until it has, as GitHub's branch or its pull
+# request's base says, and then recorded on the default branch, with no
+# rebase and no push of its own. And its pull request is never moved with
+# `gh pr edit`.
 #
 # A rebase that conflicts is left under way for whoever ran `task restack`
 # (command), noted in the stacks table (stack_hold); in the stack pass
@@ -366,7 +483,8 @@ STACK_TOOK=0
 stack_restack() {
   local name=$1 dir=$2 card=$3 mode=$4 pulls=${5:-} rows tdir sep=$'\x1f' repo below base sha at onto held branch line under=''
   local wt default newbase tipref tip lease old files merged=0 rebased settled err state url scratch='' list=()
-  STACK_SAID=() STACK_WHY='' STACK_HOW='' STACK_REPO='' STACK_TIP=''
+  local link remote from followed mainsha
+  STACK_SAID=() STACK_WHY='' STACK_HOW='' STACK_REPO='' STACK_TIP='' STACK_WAIT=()
   rows=$(stack_rows "$name" "$card") || rows=''
   if [ -z "$rows" ]; then
     STACK_WHY="$card is not stacked in '$name': its branches were cut from their default branches, so there is nothing to restack. Its pull requests go into the default branch, and are brought up to date by merging it in."
@@ -413,7 +531,8 @@ stack_restack() {
     wt=$tdir/$repo
     STACK_REPO=$repo STACK_TIP=''
     default=$(stack_default "$wt")
-    if [ "$base" = "$default" ]; then
+    link=$(stack_linked "$name" "$card" "$repo" 2>/dev/null) || link=''
+    if [ "$base" = "$default" ] && [ -z "$link" ]; then
       [ "$mode" = watch ] ||
         STACK_SAID+=("$repo: on $default, its default branch, so left as it is: its pull request is brought up to date by merging $default in")
       continue
@@ -443,6 +562,69 @@ stack_restack() {
     fi
     newbase=$base
     [ "$merged" = 0 ] || newbase=$default
+    old=$(git -C "$wt" rev-parse HEAD)
+    # A branch in a stack on GitHub that GitHub rewrote, as its rebase of the
+    # stack does: what the worktree holds that GitHub's does not goes on top
+    # of GitHub's, and the commits GitHub has already are dropped. Its own
+    # commits are those after the commit it sits on: the one recorded, or
+    # where it meets the default branch, for one on it.
+    followed=0
+    remote=$(git -C "$wt" rev-parse -q --verify "refs/remotes/origin/$branch^{commit}" 2>/dev/null) || remote=''
+    if [ -n "$link" ] && [ "$settled" = 0 ] && [ -n "$remote" ] &&
+      ! git -C "$wt" merge-base --is-ancestor "$remote" HEAD 2>/dev/null &&
+      ! git -C "$wt" merge-base --is-ancestor HEAD "$remote" 2>/dev/null; then
+      from=$sha
+      if [ "$base" = "$default" ]; then
+        from=$(git -C "$wt" merge-base HEAD "refs/remotes/origin/$default" 2>/dev/null) || from=''
+      fi
+      if [ -z "$from" ] || ! git -C "$wt" merge-base --is-ancestor "$from" HEAD 2>/dev/null; then
+        STACK_WHY="GitHub has rewritten $repo's $branch, as its rebase of a stack does, but the worktree's branch no longer holds the commit it was recorded on, ${sha:0:12}, so its own commits cannot be told apart, and it was left as it was."
+        return 1
+      fi
+      STACK_TIP=$remote
+      if [ "$mode" = watch ] && stack_tried "$name" "$card" "$repo" "$remote"; then
+        STACK_HOW=tried
+        return 2
+      fi
+      if ! err=$(git -C "$wt" rebase -q --onto "$remote" "$from" 2>&1); then
+        files=$(git -C "$wt" diff --name-only --diff-filter=U 2>/dev/null | tr '\n' ' ')
+        if [ -n "$files" ] && [ "$mode" = command ] && stack_hold "$name" "$card" "$repo" "$remote" "$remote"; then
+          STACK_HOW=conflict
+          STACK_WHY="taking $repo's $branch as GitHub rewrote it, as its rebase of a stack does, with what the worktree holds that GitHub's does not on top, stopped at a conflict in ${files% }, and is left under way in $wt for you to settle: resolve each file, git add it and run GIT_EDITOR=true git rebase --continue until git says it is done, then run ocnus task restack $name $card again. To leave the branch as it was instead: git rebase --abort"
+          return 1
+        fi
+        git -C "$wt" rebase --abort >/dev/null 2>&1 || true
+        [ "$(git -C "$wt" rev-parse HEAD 2>/dev/null)" = "$old" ] || git -C "$wt" reset -q --hard "$old" 2>/dev/null || true
+        if [ -n "$files" ]; then
+          STACK_HOW=conflict
+          STACK_WHY="taking $repo's $branch as GitHub rewrote it, as its rebase of a stack does, with what the worktree holds that GitHub's does not on top, conflicts in ${files% }, so it was left as it was."
+        else
+          STACK_WHY="could not take $repo's $branch as GitHub rewrote it, so it was left as it was: $(printf '%s' "$err" | sed -n '/[^[:space:]]/{p;q;}')"
+        fi
+        return 1
+      fi
+      followed=1 lease=$remote
+    fi
+    # Once the slice below has merged, GitHub moves a pull request in a stack
+    # into the default branch itself, rebased there: it is recorded there once
+    # GitHub has, and left for GitHub till then.
+    if [ -n "$link" ] && [ "$base" != "$default" ] && [ "$merged" = 1 ]; then
+      if [ "$followed" = 0 ] && [ "$settled" = 0 ] && ! stack_pull_into "$link" "$default"; then
+        STACK_WAIT+=("$repo")
+        [ "$mode" = watch ] ||
+          STACK_SAID+=("$repo: its pull request is in a stack on GitHub, which moves it into $default, rebased there, once the one below has merged, and has not yet")
+        continue
+      fi
+      mainsha=$(git -C "$wt" merge-base HEAD "refs/remotes/origin/$default" 2>/dev/null) || mainsha=''
+      if [ -z "$mainsha" ] || ! stack_record "$name" "$card" "$below" "$repo" "$default" "$mainsha"; then
+        STACK_WHY="GitHub moved $repo's pull request into $default, but that could not be recorded in $STORE."
+        return 1
+      fi
+      line="$repo: on $default at ${mainsha:0:12}, where GitHub moved its pull request in its stack"
+      [ "$followed" = 0 ] || line="$line, taken as GitHub rebased it"
+      STACK_SAID+=("$line")
+      continue
+    fi
     if [ "$newbase" = "$default" ]; then
       tipref=$default
       ! resolves "$wt" "refs/remotes/origin/$default" || tipref=refs/remotes/origin/$default
@@ -463,7 +645,6 @@ stack_restack() {
       STACK_HOW=tried
       return 2
     fi
-    old=$(git -C "$wt" rev-parse HEAD)
     # A settled rebase no longer holds what GitHub had when it began: the
     # lease noted then guards its push instead.
     if [ -n "$lease" ] && { [ "$settled" = 0 ] || [ -z "$held" ]; } &&
@@ -474,11 +655,20 @@ stack_restack() {
     fi
     rebased=$settled
     if ! git -C "$wt" merge-base --is-ancestor "$tip" HEAD 2>/dev/null; then
-      if ! git -C "$wt" merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then
+      # Its own commits: those after the commit recorded, or for one on the
+      # default branch, after where it meets it.
+      from=$sha
+      if [ "$base" = "$default" ]; then
+        from=$(git -C "$wt" merge-base HEAD "$tip" 2>/dev/null) || from=''
+        if [ -z "$from" ]; then
+          STACK_WHY="$repo's $branch has no commit in common with $default, so it was left as it was."
+          return 1
+        fi
+      elif ! git -C "$wt" merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then
         STACK_WHY="$repo's $branch no longer holds the commit it was recorded on, ${sha:0:12}, so its own commits cannot be told from $below's, and it was left as it was."
         return 1
       fi
-      if ! err=$(git -C "$wt" rebase -q --onto "$tip" "$sha" 2>&1); then
+      if ! err=$(git -C "$wt" rebase -q --onto "$tip" "$from" 2>&1); then
         files=$(git -C "$wt" diff --name-only --diff-filter=U 2>/dev/null | tr '\n' ' ')
         if [ -n "$files" ] && [ "$mode" = command ] && stack_hold "$name" "$card" "$repo" "$tip" "$lease"; then
           STACK_HOW=conflict
@@ -513,9 +703,10 @@ stack_restack() {
       esac
       return 1
     fi
-    # A pull request moved onto the default branch moves there on GitHub too.
+    # A pull request moved onto the default branch moves there on GitHub too,
+    # but for one in a stack on GitHub, which GitHub moves.
     url=''
-    if [ "$newbase" != "$base" ] && [ -n "$lease" ]; then
+    if [ "$newbase" != "$base" ] && [ -n "$lease" ] && [ -z "$link" ]; then
       if [ -z "$pulls" ]; then
         scratch=$(mktemp -d) || { STACK_WHY="could not make a folder for GitHub's answers."; return 1; }
         pulls=$scratch/pulls
@@ -539,7 +730,7 @@ stack_restack() {
         *) url='' ;;
       esac
     fi
-    if [ "$rebased" = 0 ] && [ "$newbase" = "$base" ] && [ "$tip" = "$sha" ]; then
+    if [ "$rebased" = 0 ] && [ "$followed" = 0 ] && [ "$newbase" = "$base" ] && [ "$tip" = "$sha" ]; then
       [ "$mode" = watch ] || STACK_SAID+=("$repo: on $base at ${tip:0:12} already")
       continue
     fi
@@ -549,6 +740,7 @@ stack_restack() {
       return 1
     fi
     line="$repo: on $newbase at ${tip:0:12}"
+    [ "$followed" = 0 ] || line="$line, taken as GitHub rewrote it"
     [ "$rebased" = 0 ] || line="$line, rebased"
     [ "$rebased" = 0 ] || [ -z "$lease" ] || line="$line and pushed"
     [ -z "$url" ] || line="$line, and its pull request moved into $newbase"
@@ -556,6 +748,20 @@ stack_restack() {
   done
   [ -z "$scratch" ] || rm -rf "$scratch"
   return 0
+}
+
+# Whether GitHub has the pull request of the URL given going into the branch
+# given, as its REST API says (github_rest).
+#   stack_pull_into <the pull request's URL> <branch>
+stack_pull_into() {
+  local f ok=1
+  github_pull "$1" || return 1
+  f=$(mktemp) || return 1
+  if github_rest "$f" GET "$GITHUB_PULL" && [ "$(jq -r '.base.ref // empty | strings' "$f" 2>/dev/null)" = "$2" ]; then
+    ok=0
+  fi
+  rm -f "$f"
+  return "$ok"
 }
 
 # ocnus task restack <space> <card>: bring a stacked card's branches up to
@@ -754,40 +960,43 @@ stack_starts() {
 # request (agent_wake), and the repo is tried again only once its base has a
 # new commit. A card with a rebase left to settle is left to whoever ran
 # `task restack`. A card still on the branch of a slice below that has not
-# merged is taken too, though nothing is moved: a conflict GitHub shows for
-# its pull request comes of a change pushed below, which stack_follow brings
-# in, or wakes its agent for, so that the pass sends no wake of its own for
-# it. With stacking off it does nothing.
+# merged is taken too, though nothing is moved: its open pull requests are
+# linked into a stack on GitHub with the ones below them (stack_link), and a
+# conflict GitHub shows for its pull request comes of a change pushed below,
+# which stack_follow brings in, or wakes its agent for, so that the pass
+# sends no wake of its own for it.
+#
+# A pull request in a stack on GitHub is moved into the default branch by
+# GitHub once the one below has merged: the pass takes its branch as GitHub
+# rebased it, and records it on the default branch once GitHub has moved it,
+# with neither a rebase nor a push of its own. Till then the card is not
+# taken, so that a conflict GitHub shows wakes its agent as any does. The
+# bottom slice of a stack on GitHub is taken when the default branch has
+# moved ahead of it: GitHub merges a stack only while each branch in it
+# sits on the newest commit of the one below, so it is rebased onto the
+# default branch and pushed with lease, as above, and stack_follow brings
+# each slice above it onto it at the end of the same pass. With stacking off
+# it does nothing.
 #   stack_move <space> <the space's folder> <card> <the card's lines of github_pulls>
 stack_move() {
   local name=$1 dir=$2 card=$3 lines=$4 rows tdir sep=$'\x1f' repo below base sha at stacked=0 low under=
-  local j=0 key state rest file rc=0 said url msg tries
+  local j=0 key state rest file rc=0 said url msg tries links bottom=0 behind=0 wt default tip why r
   STACK_TOOK=0
   settings_load 2>/dev/null && [ "$SET_STACK" = true ] || return 0
   rows=$(stack_rows "$name" "$card") || return 0
   [ -n "$rows" ] || return 0
   tdir=$(task_folder "$dir" "$card" 2>/dev/null) || return 0
+  links=$(stack_links "$name" "$card" 2>/dev/null) || links=''
   while IFS=$sep read -r repo below base sha at _; do
     [ -n "$repo" ] && [ -e "$tdir/$repo/.git" ] || continue
     under=$below
-    [ "$base" = "$(stack_default "$tdir/$repo")" ] || stacked=1
+    if [ "$base" != "$(stack_default "$tdir/$repo")" ]; then
+      stacked=1
+    elif [ -n "$(stack_link_of "$links" "$repo")" ]; then
+      bottom=1
+    fi
   done <<< "$rows"
-  [ "$stacked" = 1 ] || return 0
-  if ! chain_merged "$name" "$under"; then
-    STACK_TOOK=1
-    return 0
-  fi
-  [ "$AGENTS_ON" = 1 ] || return 0
-  STACK_TOOK=1
-  low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
-  card_seen "$card" "$low" pr
-  case $AGENT_SEEN in
-    closed | none | idle | done) ;;
-    *)
-      say "$card in '$name': $under has merged, but its agent is at work, so its pull requests move into the default branch at a later pass"
-      return 0
-      ;;
-  esac
+  [ "$stacked" = 1 ] || [ "$bottom" = 1 ] || return 0
   # Each worktree's pull request, as this pass saw it: the card's lines of
   # github_pulls are in the order of its worktrees.
   task_worktrees "$dir" "$tdir" "$card" || return 0
@@ -797,13 +1006,65 @@ stack_move() {
     printf '%s %s %s\n' "${TASK_WTS[j]##*/}" "$state" "$rest" >> "$file"
     j=$((j + 1))
   done < "$lines"
+  if [ "$stacked" = 1 ] && ! chain_merged "$name" "$under"; then
+    STACK_TOOK=1
+    stack_link "$name" "$dir" "$card" "$tdir" "$rows" "$file"
+    rm -f "$file"
+    return 0
+  fi
+  # The bottom slice of a stack on GitHub is taken only once the default
+  # branch has a commit that a repo's branch does not hold. Only the default
+  # branch is fetched, so that what this machine last saw of the slice's own
+  # branch on GitHub is still the lease its push is made with.
+  why="$under has merged"
+  if [ "$stacked" = 0 ]; then
+    while IFS=$sep read -r repo below base sha at _; do
+      [ -n "$repo" ] || continue
+      wt=$tdir/$repo
+      [ -e "$wt/.git" ] && [ -n "$(stack_link_of "$links" "$repo")" ] || continue
+      default=$(stack_default "$wt")
+      ! has_origin "$wt" || git -C "$wt" fetch -q origin "$default" </dev/null 2>/dev/null || true
+      tip=$(git -C "$wt" rev-parse -q --verify "refs/remotes/origin/$default^{commit}" 2>/dev/null) || continue
+      git -C "$wt" merge-base --is-ancestor "$tip" HEAD 2>/dev/null || behind=1
+    done <<< "$rows"
+    if [ "$behind" = 0 ]; then
+      rm -f "$file"
+      return 0
+    fi
+    why='its default branch has moved ahead'
+  fi
+  [ "$AGENTS_ON" = 1 ] || { rm -f "$file"; return 0; }
+  STACK_TOOK=1
+  low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
+  card_seen "$card" "$low" pr
+  case $AGENT_SEEN in
+    closed | none | idle | done) ;;
+    *)
+      if [ "$stacked" = 1 ]; then
+        say "$card in '$name': $under has merged, but its agent is at work, so its pull requests move into the default branch at a later pass"
+      else
+        say "$card in '$name': its default branch has moved ahead, but its agent is at work, so its stack on GitHub is brought up to date with it at a later pass"
+      fi
+      rm -f "$file"
+      return 0
+      ;;
+  esac
   stack_restack "$name" "$dir" "$card" watch "$file" || rc=$?
   url=$(awk -v r="$STACK_REPO" '$1 == r && ($2 == "open" || $2 == "ready" || $2 == "conflict") { print $3; exit }' "$file")
   rm -f "$file"
-  for said in ${STACK_SAID[@]+"${STACK_SAID[@]}"}; do say "$card in '$name': $under has merged, so $said"; done
+  for said in ${STACK_SAID[@]+"${STACK_SAID[@]}"}; do say "$card in '$name': $why, so $said"; done
+  for r in ${STACK_WAIT[@]+"${STACK_WAIT[@]}"}; do
+    say "$card in '$name': $under has merged, and $r's pull request is in a stack on GitHub, which moves it into the default branch, rebased there, as it has not yet"
+  done
   tries=$(stack_tries "$name" "$card")
   case $rc in
-    0) rm -f "$tries"; return 0 ;;
+    0)
+      rm -f "$tries"
+      # A card that waits on GitHub alone is not the pass's: a conflict
+      # GitHub shows for it wakes its agent as any does.
+      [ "${#STACK_SAID[@]}" -gt 0 ] || [ "${#STACK_WAIT[@]}" = 0 ] || STACK_TOOK=0
+      return 0
+      ;;
     2) return 0 ;;
   esac
   case $STACK_HOW in
@@ -816,11 +1077,193 @@ stack_move() {
   # at this commit, so that the next pass leaves it for the agent.
   say "$card in '$name': $STACK_WHY"
   if ! stack_woke "$tries" "$STACK_REPO" && [ -n "$url" ]; then
-    msg="ocnus-merges: $url could not be moved into its default branch once the pull request below it merged: $STACK_WHY Bring it up to date with ocnus task restack $name $card, as sdlc-pr says."
+    if [ "$stacked" = 1 ]; then
+      msg="ocnus-merges: $url could not be moved into its default branch once the pull request below it merged: $STACK_WHY Bring it up to date with ocnus task restack $name $card, as sdlc-pr says."
+    else
+      msg="ocnus-merges: $url is at the bottom of a stack on GitHub, which merges only once it is up to date with its default branch, and that has moved ahead, but it could not be brought up to date: $STACK_WHY Bring it up to date with ocnus task restack $name $card, as sdlc-pr says."
+    fi
     agent_wake "$name" "$card" "$low" "$msg" || return 0
     say "$card in '$name': $url could not be moved, so its agent is $WAKE_HOW"
   fi
   stack_try_note "$tries" "$STACK_REPO" "$STACK_TIP" "$card" || true
+}
+
+# The note the stack pass keeps of each repo of a card whose pull request it
+# did not link into a stack on GitHub for good, a line each: the repo, then
+# why, as GitHub said it. The pull request stays into the slice below's
+# branch, as with stacks off, and the pass asks GitHub about it no more.
+stack_unstacked() { printf '%s/merges/%s/%s.unstacked' "$ENT_HOME" "$1" "$2"; }
+
+# Whether a note of the stack pass has a line for the repo.
+#   stack_noted <the note> <repo>
+stack_noted() { awk -v r="$2" '$1 == r { found = 1 } END { exit !found }' "$1" 2>/dev/null; }
+
+# Note in a card's .unstacked note that a repo's pull request was not linked
+# into a stack on GitHub, and why, and say so. It fails, saying so, when the
+# note cannot be written.
+#   stack_unstack <space> <card> <repo> <the pull request's URL> <why> <the branch it goes into>
+stack_unstack() {
+  local note
+  note=$(stack_unstacked "$1" "$2")
+  say "$2 in '$1': $4 was not put in a stack on GitHub: $5. It goes into $6 as it is."
+  mkdir -p "${note%/*}" && printf '%s %s\n' "$3" "$5" >> "$note" && return 0
+  say "could not note in $note that $2's $3 is in no stack on GitHub, so GitHub is asked again at the next pass"
+  return 1
+}
+
+# The stack pass's link of a stacked card's open pull requests into a stack
+# on GitHub, with the pull request below each, while the slice below has not
+# merged (stack_move): for each repo still on the slice below's branch whose
+# pull request the pass saw open, that is not linked yet, nor noted as one
+# that GitHub would not link (stack_unstacked). It asks GitHub's REST API
+# (github_rest) for the pull request, and for the newest of the branch it goes
+# into, the one below. One in a stack already, as one made on GitHub, is only
+# recorded. Else it goes on top of the stack of the one below, with
+# stacks/<number>/add, when that is in one, or in a new stack with it, when
+# that goes into the default branch itself. Then both are recorded
+# (stack_link_record), and the one below, once it is at the bottom of a
+# stack, gets a row of its own in the stacks table, on the default branch, so
+# that it is brought up to date with it (stack_move). A pull request below
+# that is not in a stack waits for it to be linked first, at its own card's
+# turn, unless it was noted as one GitHub would not link: then this one is
+# noted too. When GitHub refuses, with 404 or 422, as where stacks are not
+# turned on for the repo, or the pull request below was closed, it is noted
+# with why, and its pull request stays as it is, into the slice below's
+# branch. A call that fails, or a stack that another change holds, is made
+# again at the next pass. What came of each is said.
+#   stack_link <space> <the space's folder> <card> <the task's folder> <the card's stack_rows> <the pull requests, a line each: the repo, its state, its URL>
+stack_link() {
+  local name=$1 dir=$2 card=$3 tdir=$4 rows=$5 file=$6 sep=$'\x1f' repo below base sha at wt default
+  local note state url scratch n stack bn burl bstate bmerged bbase bstack path body
+  note=$(stack_unstacked "$name" "$card")
+  scratch=$(mktemp -d) || return 0
+  while IFS=$sep read -r repo below base sha at _; do
+    [ -n "$repo" ] || continue
+    wt=$tdir/$repo
+    [ -e "$wt/.git" ] || continue
+    default=$(stack_default "$wt")
+    [ "$base" != "$default" ] || continue
+    [ -z "$(stack_linked "$name" "$card" "$repo" 2>/dev/null)" ] || continue
+    ! stack_noted "$note" "$repo" || continue
+    state='' url=''
+    read -r state url < <(awk -v r="$repo" '$1 == r { $1 = ""; sub(/^ /, ""); print; exit }' "$file") || true
+    case $state in open | ready | conflict) ;; *) continue ;; esac
+    github_pull "$url" || continue
+    n=$GITHUB_PULL_NUMBER
+    if ! github_rest "$scratch/own" GET "$GITHUB_PULL" ||
+      ! github_rest "$scratch/below" GET "$GITHUB_PULL_REPO/pulls?head=$GITHUB_PULL_OWNER:$base&state=all&per_page=1"; then
+      say "$card in '$name': GitHub could not be asked whether $url is in a stack: $GITHUB_REST_WHY. Trying again at the next pass."
+      continue
+    fi
+    stack=$(jq -r '.stack.number // empty' "$scratch/own" 2>/dev/null) || stack=''
+    bn='' burl='' bstate='' bmerged='' bbase='' bstack=''
+    read -r bn burl bstate bmerged bbase bstack < <(jq -r '.[0] // empty
+        | [.number, .html_url, .state, (.merged_at // "-"), .base.ref, (.stack.number // "-")]
+        | map(tostring) | join(" ")' "$scratch/below" 2>/dev/null) || true
+    # In a stack already: recorded, with the one below when it is in the
+    # same stack.
+    if [ -n "$stack" ]; then
+      stack_link_record "$name" "$card" "$repo" "$url" "$stack" || continue
+      [ "$bstack" != "$stack" ] || stack_link_below "$name" "$dir" "$below" "$repo" "$burl" "$stack" "$bbase"
+      say "$card in '$name': $url is in a stack on GitHub"
+      continue
+    fi
+    case $bstate in
+      '') continue ;;
+      closed)
+        # One merged into the default branch is recorded at its own turn.
+        if [ "$bmerged" = - ]; then
+          stack_unstack "$name" "$card" "$repo" "$url" "the pull request below it, $burl, was closed without merging" "$base" || true
+        elif [ "$bbase" != "$default" ]; then
+          stack_unstack "$name" "$card" "$repo" "$url" "the pull request below it, $burl, has merged into $bbase" "$base" || true
+        fi
+        continue
+        ;;
+    esac
+    if [ "$bstack" != - ]; then
+      path=$GITHUB_PULL_REPO/stacks/$bstack/add body="{\"pull_requests\":[$n]}"
+    elif [ "$bbase" = "$default" ]; then
+      path=$GITHUB_PULL_REPO/stacks body="{\"pull_requests\":[$bn,$n]}"
+    elif stack_noted "$(stack_unstacked "$name" "$below")" "$repo"; then
+      stack_unstack "$name" "$card" "$repo" "$url" "the pull request below it, $burl, is in no stack on GitHub" "$base" || true
+      continue
+    else
+      continue
+    fi
+    if ! github_rest "$scratch/stack" POST "$path" "$body"; then
+      case $GITHUB_REST_CODE in
+        404 | 422) stack_unstack "$name" "$card" "$repo" "$url" "GitHub would not stack it on $burl: $GITHUB_REST_WHY" "$base" || true ;;
+        *) say "$card in '$name': $url could not be put in a stack on GitHub yet: $GITHUB_REST_WHY. Trying again at the next pass." ;;
+      esac
+      continue
+    fi
+    stack=$(jq -r '.number // empty' "$scratch/stack" 2>/dev/null) || stack=''
+    [ -n "$stack" ] || stack=$bstack
+    if ! stack_link_record "$name" "$card" "$repo" "$url" "$stack"; then
+      say "$card in '$name': $url is in a stack on GitHub now, but that could not be recorded in $STORE"
+      continue
+    fi
+    stack_link_below "$name" "$dir" "$below" "$repo" "$burl" "$stack" "$bbase"
+    say "$card in '$name': $url is in a stack on GitHub now, on $burl"
+  done <<< "$rows"
+  rm -rf "$scratch"
+}
+
+# Record the pull request below one that stack_link put in a stack on GitHub,
+# of the slice below, in the same stack. When it goes into the default
+# branch, so that it is at the bottom of the stack, and its task here has no
+# row in the stacks table for the repo, it gets one: on the default branch,
+# at the commit where its branch meets it, with no slice below.
+#   stack_link_below <space> <the space's folder> <the slice below> <repo> <its pull request's URL> <the stack's number> <the branch it goes into>
+stack_link_below() {
+  local name=$1 dir=$2 below=$3 repo=$4 url=$5 stack=$6 into=$7 bdir bwt default mb
+  [ -n "$url" ] && [ -n "$below" ] || return 0
+  stack_link_record "$name" "$below" "$repo" "$url" "$stack" || return 0
+  bdir=$(task_folder "$dir" "$below" 2>/dev/null) || return 0
+  bwt=$bdir/$repo
+  [ -e "$bwt/.git" ] || return 0
+  default=$(stack_default "$bwt")
+  [ "$into" = "$default" ] || return 0
+  [ -z "$(stack_rows "$name" "$below" 2>/dev/null | awk -F $'\x1f' -v r="$repo" '$1 == r')" ] || return 0
+  mb=$(git -C "$bwt" merge-base HEAD "refs/remotes/origin/$default" 2>/dev/null) || return 0
+  stack_record "$name" "$below" '' "$repo" "$default" "$mb" ||
+    say "$below in '$name': could not record in $STORE that its $repo is at the bottom of a stack on GitHub, so it is not brought up to date with $default"
+}
+
+# Bring each worktree of a card whose pull request is in a stack on GitHub
+# in line with the head of that pull request, as GitHub merged it, before the
+# card's task is finished (merge_finish, in merges.sh): GitHub's own rebase of
+# the stack may have rewritten its branch after the worktree last took it,
+# and `task finish` removes only a worktree whose commits are all in the
+# default branch. The head is fetched from GitHub's ref for the pull request,
+# or else from its branch. A worktree is moved to it only when it has no
+# changes, and holds no commit of its own that GitHub's head lacks, as git
+# cherry tells by what each commit changes: so nothing is lost. Else it is
+# left, and `task finish` says what is in the way. What it moved is said.
+#   stack_finish <space> <card>
+stack_finish() {
+  local name=$1 card=$2 dir tdir links sep=$'\x1f' repo url stack wt branch head default from
+  links=$(stack_links "$name" "$card" 2>/dev/null) || return 0
+  [ -n "$links" ] && [ -d "$SPACES/$name" ] || return 0
+  dir=$(cd -P "$SPACES/$name" && pwd) || return 0
+  tdir=$(task_folder "$dir" "$card" 2>/dev/null) || return 0
+  while IFS=$sep read -r repo url stack; do
+    [ -n "$repo" ] || continue
+    wt=$tdir/$repo
+    [ -e "$wt/.git" ] && github_pull "$url" || continue
+    [ -z "$(git -C "$wt" status --porcelain --untracked-files=no 2>/dev/null)" ] || continue
+    branch=$(git -C "$wt" symbolic-ref -q --short HEAD 2>/dev/null) || continue
+    git -C "$wt" fetch -q origin "refs/pull/$GITHUB_PULL_NUMBER/head" </dev/null 2>/dev/null ||
+      git -C "$wt" fetch -q origin "$branch" </dev/null 2>/dev/null || continue
+    head=$(git -C "$wt" rev-parse -q --verify 'FETCH_HEAD^{commit}' 2>/dev/null) || continue
+    [ "$head" != "$(git -C "$wt" rev-parse HEAD 2>/dev/null)" ] || continue
+    ! git -C "$wt" merge-base --is-ancestor "$head" HEAD 2>/dev/null || continue
+    default=$(stack_default "$wt")
+    from=$(git -C "$wt" merge-base HEAD "refs/remotes/origin/$default" 2>/dev/null) || continue
+    [ -z "$(git -C "$wt" cherry "$head" HEAD "$from" 2>/dev/null | grep '^+' || true)" ] || continue
+    git -C "$wt" reset -q --hard "$head" 2>/dev/null || continue
+    say "  stack     $repo's worktree was moved to ${head:0:12}, the head of $url as GitHub merged it"
+  done <<< "$links"
 }
 
 # The stack pass's follow, at the end of each pass: each card whose stack is
@@ -919,18 +1362,19 @@ stack_follow() {
 }
 
 # Remove the notes of the stack pass that are of no more use: a card's
-# .above note once its merge is recorded, and its .restack note once it
-# neither waits on its merge nor has its stack open (stack_cards). While
-# the open stacks cannot be read, every .restack note stays.
+# .above note once its merge is recorded, and its .restack and .unstacked
+# notes once it neither waits on its merge nor has its stack open
+# (stack_cards). While the open stacks cannot be read, every .restack and
+# .unstacked note stays.
 #   stack_tidy <the cards that wait, as merges_waiting prints them>
 stack_tidy() {
   local waiting=$1 f space card sep=$'\x1f' open='' got=0
-  for f in "$ENT_HOME"/merges/*/*.above "$ENT_HOME"/merges/*/*.restack; do
+  for f in "$ENT_HOME"/merges/*/*.above "$ENT_HOME"/merges/*/*.restack "$ENT_HOME"/merges/*/*.unstacked; do
     [ -f "$f" ] || continue
     card=${f##*/} card=${card%.*}
     space=${f%/*} space=${space##*/}
     case $f in
-      *.restack)
+      *.restack | *.unstacked)
         if [ "$got" = 0 ]; then
           open=$(stack_cards 2>/dev/null) && got=1 || got=2
         fi
