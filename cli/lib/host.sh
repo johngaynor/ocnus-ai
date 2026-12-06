@@ -3,7 +3,9 @@
 #
 # Recording is off until the human turns it on with `host on`, and it is on
 # while the host folder is there. `host off` stops the recorder and deletes
-# the folder, every reading with it. While it is on, the recorder is one
+# the folder, every reading with it. `host --json` says which as one line
+# for programs, such as the settings button, which turns it on and off with
+# `host on` and `host off`. While it is on, the recorder is one
 # terminal in herdr-core, named ocnus-host, running `ocnus host
 # record`. `task new`, `task start` and `task build` wake it (host_wake), so
 # it starts with the first agent. It takes a reading every 10 seconds while
@@ -214,7 +216,7 @@ host_table() {
   [ -z "$sql" ] || store "$HOST_DB" "begin; ${sql}commit;"
 }
 
-HOST_USAGE='usage: ocnus host [on|off|report [<period>]|report --card <space> <card> --json] (see: ocnus help)'
+HOST_USAGE='usage: ocnus host [--json|on|off|report [<period>]|report --card <space> <card> --json] (see: ocnus help)'
 HOST_PERIODS='a period is <n>d or <n>h back from now, like 7d or 12h; a day, like 2026-11-29; or two days and every day between, like 2026-11-01..2026-11-29'
 
 # --- on and off -------------------------------------------------------------
@@ -242,6 +244,14 @@ host_show() {
   esac
   say "  report    ocnus host report [<period>]"
   say "  off       ocnus host off, which deletes every reading"
+}
+
+# Say whether recording is on as one line of JSON for programs, such as the
+# settings button: {"host":"on"} while the host folder is there, as
+# host_show tells it, and {"host":"off"} while it is not. It reads nothing
+# else, so it says the same with no sqlite3, jq or hc.
+host_json() {
+  if [ -d "$HOST_DIR" ]; then say '{"host":"on"}'; else say '{"host":"off"}'; fi
 }
 
 host_on() {
@@ -1792,6 +1802,7 @@ host_card() {
 cmd_host() {
   case ${1:-} in
     '') [ "$#" -le 1 ] || die "$HOST_USAGE"; host_show ;;
+    --json) [ "$#" -eq 1 ] || die "$HOST_USAGE"; host_json ;;
     on) shift; host_on "$@" ;;
     off) shift; host_off "$@" ;;
     report) shift; host_report "$@" ;;

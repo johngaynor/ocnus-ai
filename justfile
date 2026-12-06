@@ -10,8 +10,8 @@ setup:
 # `herdr-app check`, run after each mod edit, writes these into each mod folder
 # it checks, and writes them again for each Herdr version. They are the
 # patterns of herdr/.gitignore, from the repo's root, and must stay the same:
-# a test in test/task.sh fails when one there is missing here. The quotes keep
-# sh from expanding the `*` against the mod folders.
+# a test in test/task-finish.sh fails when one there is missing here. The
+# quotes keep sh from expanding the `*` against the mod folders.
 made-by-setup:
     @echo "herdr/mods/*/jsconfig.json"
     @echo "herdr/mods/*/*.d.ts"

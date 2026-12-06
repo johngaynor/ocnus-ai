@@ -2142,6 +2142,12 @@ linear_comment() {
 # above hold for the status a team names too. A card that ends with nothing
 # merged, such as a research card once it is closed, goes to its team's
 # first completed status whatever its map says (completed, in linear_move).
+#
+# `linear move <card> canceled` is the one move that does not go forward, and
+# no team's map changes it: it takes a card that is still open to its team's
+# first canceled status, as the build phase's agent does once the human has
+# it cancel a slice built on a pull request closed without merging
+# (prompts/task-build.md).
 
 # The kinds of status a card moves through, in order. A card in a completed
 # status, or one of any other kind, is closed.
@@ -2185,31 +2191,32 @@ APPROVED_QUERY='query($team: String!, $number: Float!) {
 # From the answer to MOVE_QUERY, PARENT_QUERY or APPROVED_QUERY, on stdin,
 # what to do with each card: a list of {card, plan}, the card first and then,
 # for approved, each of its sub-issues, or for started, merged and completed,
-# its parent, if it has one, marked parent: true; or "none" when Linear has
-# no such card. $card is the card's ID, $to is where to move to, written-up,
-# approved, started, built, reviewed, review, merged or completed, $order is
-# MOVE_ORDER, and $map holds what each team's map says for this move, by the
-# team's key, like {"ACME": "QA", "XYZ": "leave"}: a status's name, leave,
-# or, for a team whose map cannot be read, {"why": <why>} (move_map). A card
-# goes by its own team's entry, the team its ID starts with. One whose team
-# names a status moves to that team's status of that name, or else to its
-# one status of that name in any case; one whose team has neither is
-# "missing". One whose team says leave has the plan "leave", and one whose
-# team's map cannot be read "badmap", with why: neither is moved. Any other
-# card's target is the status of the move's kind that comes first in the
-# card's team's order (approved is the first unstarted one, and merged, a
-# pull request's merge, the first completed one, as completed is, where a
-# card that merged nothing goes); for review it is the started status that
-# comes last, which in a team with one started status is that one.
-# written-up, built and reviewed have no kind: a card moves at them only by
-# its team's map, and linear_move asks for no plan without one. A card moves
-# only when the target is further along: a later kind, or a later place
-# within the same kind. For merged and completed, a parent that would move
-# stays instead while any of its sub-issues other than the card is open,
-# with a plan of "open" naming them and how many it has in all; and one with
-# more sub-issues than were read is "unread", since one of the rest may be
-# open. An answer with a card in it that cannot be read did not come from
-# Linear, so none is moved.
+# its parent, if it has one, marked parent: true; or "none" when Linear has no
+# such card. $card is the card's ID, $to is where to move to, written-up,
+# approved, started, built, reviewed, review, merged, completed or canceled,
+# $order is MOVE_ORDER, and $map holds what each team's map says for this
+# move, by the team's key, like {"ACME": "QA", "XYZ": "leave"}: a status's
+# name, leave, or, for a team whose map cannot be read, {"why": <why>}
+# (move_map). A card goes by its own team's entry, the team its ID starts
+# with. One whose team names a status moves to that team's status of that
+# name, or else to its one status of that name in any case; one whose team has
+# neither is "missing". One whose team says leave has the plan "leave", and
+# one whose team's map cannot be read "badmap", with why: neither is moved.
+# Any other card's target is the status of the move's kind that comes first in
+# the card's team's order (approved is the first unstarted one, and merged, a
+# pull request's merge, the first completed one, as completed is, where a card
+# that merged nothing goes); for review it is the started status that comes
+# last, which in a team with one started status is that one. written-up, built
+# and reviewed have no kind: a card moves at them only by its team's map, and
+# linear_move asks for no plan without one. A card moves only when the target
+# is further along: a later kind, or a later place within the same kind; but
+# to canceled, which is no place in that order and which no team maps, a card
+# moves from any status it is open in, and only the card itself. For merged
+# and completed, a parent that would move stays instead while any of its
+# sub-issues other than the card is open, with a plan of "open" naming them
+# and how many it has in all; and one with more sub-issues than were read is
+# "unread", since one of the rest may be open. An answer with a card in it
+# that cannot be read did not come from Linear, so none is moved.
 #
 # At merged, $landed is what the store holds of the merges, for a parent of
 # a team with a map: {teams, merged}, the teams with a map and every card
@@ -2245,7 +2252,7 @@ MOVE_PLAN='
         elif $target == null then {state: "notarget"}
         elif $now.id == $target.id then {state: "there", now: $now.name}
         elif $order[$now.type] == null or $now.type == "completed" then {state: "closed", now: $now.name}
-        elif $order[$target.type] > $order[$now.type]
+        elif $to == "canceled" or $order[$target.type] > $order[$now.type]
           or ($target.type == $now.type and ($target | place) > ($now | place))
           then {state: "move", id: .id, to: $target.id, name: $target.name, was: $now.name}
         else {state: "past", now: $now.name, name: $target.name}
@@ -2320,7 +2327,7 @@ move_map() {
 # them (move_map), unless the settings file holds no map at all. At merged,
 # so is what the store holds of the merges, MOVE_PLAN's $landed
 # (moves_landed, in moves.sh).
-#   move_plans <card ID, in upper case> <written-up|approved|started|built|reviewed|review|merged|completed> [<the map, as JSON>]
+#   move_plans <card ID, in upper case> <written-up|approved|started|built|reviewed|review|merged|completed|canceled> [<the map, as JSON>]
 move_plans() {
   local card=$1 to=$2 map=${3:-'{}'} query=$MOVE_QUERY key vars data plans move landed='{"teams":[],"merged":[]}'
   case $to in
@@ -2355,7 +2362,7 @@ move_plans() {
 # team's map leaves it where it is. A card whose team's map names a status
 # the team does not have is not moved, and that is one, as is a card whose
 # team's map cannot be read.
-#   move_by_plan <card ID> <its plan, as JSON> <written-up|approved|started|built|reviewed|review|completed>
+#   move_by_plan <card ID> <its plan, as JSON> <written-up|approved|started|built|reviewed|review|completed|canceled>
 move_by_plan() {
   local card=$1 plan=$2 kind key data saved
   case $3 in
@@ -2404,7 +2411,9 @@ NOT_MOVED_RE='^([A-Z][A-Z0-9]*-[0-9]+) was not moved in Linear(: (.*))?$'
 # other sub-issue of the parent is closed too. It says one line for each
 # card: where it is now, or "<card> was not moved in Linear: <why>". It
 # returns 1 when a card was not moved; when Linear cannot be asked, that is
-# the card itself.
+# the card itself. For canceled the card alone is moved, to its team's first
+# canceled status, from any status it is open in, and no team's map changes
+# it.
 #
 # merged is a pull request's merge, and completed the end of a card that
 # merged nothing, such as a research card's close: both go to the team's
@@ -2426,7 +2435,7 @@ NOT_MOVED_RE='^([A-Z][A-Z0-9]*-[0-9]+) was not moved in Linear(: (.*))?$'
 # (MOVE_PLAN): at merged, given the space the merge was recorded in, the
 # sliced card's own merge is recorded there too, whatever became of the
 # moves (merge_whole, in handoff.sh), with a line that says so.
-#   linear_move <card ID, in upper case> <written-up|approved|started|built|reviewed|review|merged|completed> [<space>]
+#   linear_move <card ID, in upper case> <written-up|approved|started|built|reviewed|review|merged|completed|canceled> [<space>]
 linear_move() {
   local card=$1 to=$2 space=${3:-} plans each out id role plan failed=0 card_failed=0 move entry map='{}'
   move=$(move_of "$to")
@@ -2512,9 +2521,10 @@ linear_move_note() {
 }
 
 # The places `linear move` takes a card to, in the order a card goes through
-# them. done is the first completed status, where the merge of a pull
-# request takes a card, which linear_move calls merged.
-MOVE_WORDS='approved started review done'
+# them, then canceled, where one stops instead. done is the first completed
+# status, where the merge of a pull request takes a card, which linear_move
+# calls merged.
+MOVE_WORDS='approved started review done canceled'
 
 # Move a card forward in Linear, by the rules of linear_move: approved is its
 # team's first not-started status (Todo in Lab, Ready for Dev in PHY), and
@@ -2532,7 +2542,11 @@ MOVE_WORDS='approved started review done'
 # (moves.sh): a name its team no longer has stops it too, and leave is not a
 # failure. No space is named, so the merge of a sliced card's last open
 # slice is not recorded here (linear_move).
-#   ocnus linear move <card> <approved|started|review|done>
+# failure. canceled is its team's first canceled status (Canceled in Lab),
+# which no map changes: the card alone moves there, from any status it is
+# open in, and one that is done, canceled or a duplicate already stays where
+# it is.
+#   ocnus linear move <card> <approved|started|review|done|canceled>
 linear_move_cmd() {
   local card=${1:-} word=${2:-} to out line
   [ "$#" -eq 2 ] ||
@@ -2570,6 +2584,6 @@ cmd_linear() {
     place) shift; linear_place "$@" ;;
     archive) shift; linear_archive_cmd "$@" ;;
     moves) shift; linear_moves_cmd "$@" ;;
-    *) die "usage: ocnus linear key, or: ocnus linear read <card> [--json], or: ocnus linear place <card> [--json], or: ocnus linear type <card> <feat|fix|chore|research>, or: ocnus linear section <card> <Specification|Plan|Breakdown|Review|Question|Findings|Notes> [--replace], or: ocnus linear slices <card>, or: ocnus linear block <card> <blocker>..., or: ocnus linear new <space> [--team <team>] [--related <card>] [--json] <title>, or: ocnus linear move <card> <approved|started|review|done>, or: ocnus linear archive [on|off|--json], or: ocnus linear moves <team> [<move> <status|leave|--clear>] (see: ocnus help)" ;;
+    *) die "usage: ocnus linear key, or: ocnus linear read <card> [--json], or: ocnus linear place <card> [--json], or: ocnus linear type <card> <feat|fix|chore|research>, or: ocnus linear section <card> <Specification|Plan|Breakdown|Review|Question|Findings|Notes> [--replace], or: ocnus linear slices <card>, or: ocnus linear block <card> <blocker>..., or: ocnus linear new <space> [--team <team>] [--related <card>] [--json] <title>, or: ocnus linear move <card> <approved|started|review|done|canceled>, or: ocnus linear archive [on|off|--json], or: ocnus linear moves <team> [<move> <status|leave|--clear>] (see: ocnus help)" ;;
   esac
 }

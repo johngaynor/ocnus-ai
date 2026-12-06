@@ -5,7 +5,7 @@
 // bar, the mod is the strip: the rest of the banner strip, at the top of the
 // right column, right of the Ocnus banner. Where it has room, the strip
 // shows a row for each profile, its model and effort a click away, and the
-// cog at its right end opens the popup with the six settings alone. Where it
+// cog at its right end opens the popup with the settings alone. Where it
 // has not, it shows the cog alone, which opens the whole popup. Which of the
 // two it shows is worked out in fit.js, from the strip's width, which the
 // tests run with node.
@@ -13,14 +13,14 @@
 // The popup shows the model and effort each of ocnus's agent profiles
 // runs on, then the breakdown approval, whether the watch starts blocked
 // cards, archiving, how the test runs use the processors, which account
-// the agents run on and whether a slice starts on the slice below's pull
-// request. What the profiles are,
+// the agents run on, whether a slice starts on the slice below's pull
+// request and whether the host is recorded. What the profiles are,
 // what each is set to, and which models and efforts there are to choose
 // from, are the ocnus command's to say: `ocnus profile ls --json`. A
 // change is made with `ocnus profile set <profile> <model|effort>
-// <value>`, which refuses a value it does not take. Each of the other six is
-// read with its own command's --json and set with that command, as SETTINGS
-// lists. This mod draws what ocnus answers and holds no rules of its
+// <value>`, which refuses a value it does not take. Each of the other seven
+// is read with its own command's --json and set with that command, as
+// SETTINGS lists. This mod draws what ocnus answers and holds no rules of its
 // own: it reads no file, so it and the command cannot disagree.
 //
 // Each change, made from any copy, adds one to the shared value STAMP. The
@@ -44,10 +44,10 @@ const DIVIDER = 9; // the line between the profiles and the settings, with its m
 const ERROR_LINE = 36; // one line of what ocnus said, with its margin and padding
 const WIDTH = 330;
 // Tall enough to show the header, the five profiles, the divider and the
-// six settings without scrolling, with one line of error below them: twelve
-// rows, the 1px gap between each two of the body's thirteen children, and the
-// popup's padding, 4px at the top and at the bottom.
-const HEIGHT = 12 * ROW + DIVIDER + 12 * 1 + ERROR_LINE + 2 * 4;
+// seven settings without scrolling, with one line of error below them:
+// thirteen rows, the 1px gap between each two of the body's fourteen
+// children, and the popup's padding, 4px at the top and at the bottom.
+const HEIGHT = 13 * ROW + DIVIDER + 13 * 1 + ERROR_LINE + 2 * 4;
 // The popup with the choices for one of a profile's values, as a click on
 // its box in the strip opens it: the header and a row for each choice, the
 // gaps, one line of error and the padding. It is narrower, as its rows are.
@@ -62,7 +62,8 @@ const OLD_CLI = "This ocnus cannot show its settings in Herdr. Run: ocnus update
 
 // The settings below the profiles. Each is read with its command's --json,
 // and value() takes what it is set to from that JSON. A setting has two
-// values, and a click on the one not set runs its command.
+// values, and a click on the one not set runs its command, given timeout
+// milliseconds when the setting has one, and TIMEOUT_MS when not.
 const SETTINGS = [
   {
     key: "approval",
@@ -130,6 +131,19 @@ const SETTINGS = [
       { is: false, label: "off", set: ["stack", "off"] },
     ],
   },
+  {
+    key: "host",
+    name: "Host recording",
+    hint: "Whether ocnus records how hard this machine works, and each test run, while its agents are open, for ocnus host report. Turning it off deletes every reading",
+    read: ["host", "--json"],
+    value: (got) => got?.host,
+    values: [
+      { is: "on", label: "on", set: ["host", "on"] },
+      { is: "off", label: "off", set: ["host", "off"] },
+    ],
+    // host off waits up to 10 seconds for a running recorder to stop.
+    timeout: 30000,
+  },
 ];
 
 // The popup with the settings alone, as the cog opens it on a strip that
@@ -151,7 +165,7 @@ const SAMPLE = {
   ],
   models: ["fable", "opus", "sonnet", "haiku"],
   efforts: ["low", "medium", "high", "xhigh", "max"],
-  values: { approval: true, chain: true, archive: false, tests: "share", billing: "subscription", stack: false },
+  values: { approval: true, chain: true, archive: false, tests: "share", billing: "subscription", stack: false, host: "off" },
 };
 
 function parse(text) {
@@ -213,22 +227,22 @@ export default class AgentSettings extends View {
     this.refresh(cx);
   }
 
-  // Runs the ocnus command. One that cannot start is tried again as the
-  // copy this mod is linked from: Herdr may have been started without the
-  // user's PATH, so the first run never happened. The reads run side by side,
-  // so each goes by the command it tried, not by this.cmd, which another may
-  // have changed since.
-  async ocnus(args) {
+  // Runs the ocnus command, stopping it after timeout milliseconds. One that
+  // cannot start is tried again as the copy this mod is linked from: Herdr
+  // may have been started without the user's PATH, so the first run never
+  // happened. The reads run side by side, so each goes by the command it
+  // tried, not by this.cmd, which another may have changed since.
+  async ocnus(args, timeout = TIMEOUT_MS) {
     const tried = this.cmd;
     try {
-      return await exec(tried, args, { timeout: TIMEOUT_MS });
+      return await exec(tried, args, { timeout });
     } catch (e) {
       if (tried !== "ocnus") throw e;
       const link = await exec("readlink", [`${appHome()}/mods/agent-settings`]);
       const at = link.stdout.trim();
       if (link.code !== 0 || !at.endsWith(LINKED_AT)) throw e;
       this.cmd = `${at.slice(0, -LINKED_AT.length)}/cli/ocnus`;
-      return exec(this.cmd, args, { timeout: TIMEOUT_MS });
+      return exec(this.cmd, args, { timeout });
     }
   }
 
@@ -332,9 +346,9 @@ export default class AgentSettings extends View {
     });
   }
 
-  // Sets a setting to one of its values with its command, then reads
-  // everything again, as set() does, so what is shown is what the file now
-  // holds.
+  // Sets a setting to one of its values with its command, given the
+  // setting's own timeout when it has one, then reads everything again, as
+  // set() does, so what is shown is what ocnus now says.
   toggle(setting, to, cx) {
     if (this.busy || this.values[setting.key] === undefined || this.values[setting.key] === to.is) return;
     this.busy = true;
@@ -342,7 +356,7 @@ export default class AgentSettings extends View {
     cx.spawn(async (cx) => {
       let failed = null;
       try {
-        const r = await this.ocnus(to.set);
+        const r = await this.ocnus(to.set, setting.timeout);
         if (r.code !== 0) failed = failure(r, `ocnus ${to.set.join(" ")}`);
       } catch (e) {
         failed = `Could not run ocnus: ${e?.message ?? e}`;

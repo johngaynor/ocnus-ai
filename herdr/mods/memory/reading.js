@@ -20,26 +20,48 @@ function pages(vmStat, name) {
   return m ? Number(m[1]) : null;
 }
 
-// The reading that the three tools' output gives:
-//   sysctl   what sysctl prints for hw.memsize, vm.swapusage and
-//            kern.memorystatus_vm_pressure_level, each after its name
-//   vmStat   what vm_stat prints
-//   ps       what `ps -axc -o rss=,comm=` prints: each process's resident
-//            memory in KB, then its command's name
+// Each line of a text that starts with a pid, as [pid, the rest]: the pid as
+// it is written, then the rest of the line. ps writes each process's pid,
+// then its command's name, which can hold spaces, and main.js's perl read
+// writes a pid, then its footprint in bytes.
+const byPid = (text) =>
+  text.split("\n").map((line) => line.match(/^\s*(\d+)\s+(.*?)\s*$/)).filter(Boolean).map((m) => [m[1], m[2]]);
+
+// The pids of the processes whose command is exactly claude, as ps writes
+// them, from what `ps -axc -o pid=,comm=` prints. ps names an agent claude
+// where top names it by its version, such as 2.1.337, which is why the
+// agents are found here and their footprints matched to them by pid.
+export const claudePids = (ps = "") =>
+  byPid(ps).filter(([, command]) => command === "claude").map(([pid]) => pid);
+
+// The reading that the four tools' output gives:
+//   sysctl       what sysctl prints for hw.memsize, vm.swapusage and
+//                kern.memorystatus_vm_pressure_level, each after its name
+//   vmStat       what vm_stat prints
+//   ps           what `ps -axc -o pid=,comm=` prints: each process's pid,
+//                then its command's name
+//   footprints   what main.js's perl read prints for the claude pids:
+//                `<pid> <bytes>`, each one's physical footprint, for each
+//                pid it could read
 // It is { total, used, pressure, swap, claude }: bytes, but for the
 // pressure, which is "normal", "warning" or "critical".
 //
 // Memory used is counted as Activity Monitor's Memory Used counts it, which
 // is how the host's recorder counts mem_used_mb (cli/lib/host.sh): the
 // anonymous pages less the purgeable ones, plus the wired ones and those the
-// compressor occupies. claude is the resident memory of every process whose
-// command is exactly claude, and 0 when ps lists none.
+// compressor occupies. claude is the sum of the physical footprints of every
+// process whose command is exactly claude, which is what Activity Monitor's
+// Memory column shows for each: what it holds in RAM, and what macOS has
+// compressed or swapped out of it too, so that it does not shrink as memory
+// pressure rises. It is 0 when ps lists no claude process, and null when ps
+// listed nothing or no claude pid's footprint could be read. A pid with no
+// footprint, as one that ended between ps and perl, adds nothing.
 //
 // Without the Mac's total or memory used there is nothing to draw, so the
 // reading is { reason } instead: one short line that says which tool gave
 // none. Any other value that cannot be read is null, and the rest of the
 // reading is kept.
-export function reading(sysctl = "", vmStat = "", ps = "") {
+export function reading(sysctl = "", vmStat = "", ps = "", footprints = "") {
   const total = Number(sysctl.match(/^hw\.memsize:\s*(\d+)\s*$/m)?.[1] ?? 0);
   if (!(total > 0)) return { reason: "no reading from sysctl" };
 
@@ -51,14 +73,17 @@ export function reading(sysctl = "", vmStat = "", ps = "") {
   const level = sysctl.match(/^kern\.memorystatus_vm_pressure_level:\s*(\d+)\s*$/m)?.[1];
   const swap = sysctl.match(/^vm\.swapusage:.*\bused = (\d+(?:\.\d+)?)([KMG])/m);
 
-  // ps lists every process, so one that lists none did not run.
-  let listed = 0;
+  // ps lists every process, so one that lists none did not run. With claude
+  // processes listed and no footprint read for any of them, what they hold
+  // is not known either.
+  const listed = byPid(ps).length > 0;
+  const pids = new Set(claudePids(ps));
+  let read = 0;
   let held = 0;
-  for (const line of ps.split("\n")) {
-    const m = line.match(/^\s*(\d+)\s+(.*?)\s*$/);
-    if (!m) continue;
-    listed += 1;
-    if (m[2] === "claude") held += Number(m[1]) * 1024;
+  for (const [pid, bytes] of byPid(footprints)) {
+    if (!pids.has(pid) || !/^\d+$/.test(bytes)) continue;
+    read += 1;
+    held += Number(bytes);
   }
 
   return {
@@ -66,7 +91,7 @@ export function reading(sysctl = "", vmStat = "", ps = "") {
     used: (anonymous - purgeable + wired + compressor) * page,
     pressure: PRESSURE[level] ?? null,
     swap: swap ? Math.round(Number(swap[1]) * UNIT[swap[2]]) : null,
-    claude: listed ? held : null,
+    claude: !listed || (pids.size > 0 && read === 0) ? null : held,
   };
 }
 
