@@ -1744,6 +1744,48 @@ answer: change the Done when item' >/dev/null && hand "$QUICK_ASK" >/dev/null ||
   [ "$(q "select count(*) from handoffs where approved is not null")" = 0 ] || fail "recorded an approved line"
 }
 
+# sdlc-define hands a card that looks quick on to the quick step, before it
+# sets the card's type: define done with quick next is recorded as any done
+# block is, and the card then stands on quick, in its own JSON and in the
+# list's, counted on none of the eight steps, and its log says define is
+# done, then quick. Handing on approves nothing: with the breakdown approval
+# off too, quick hands on to start only after the quick step's question and
+# the human's answer, as for a card started with --quick, and the card stands
+# on quick until then, waiting on an approval once the quick step has asked.
+case_handoff_takes_define_on_to_quick() {
+  demo
+  approval_off
+  local block='step: define
+status: done
+next: quick
+summary: ABC-122 looks quick: one line in web, nothing new, one Done when item, one new test case. It goes on to the quick path.'
+  out=$(hand "$block" 2>&1) || fail "task handoff refused define done with next: quick: $out"
+  [ "$out" = "$block" ] || fail "did not print the block back as it is: $out"
+  [ "$(q "select step || ' ' || status || ' ' || next from handoffs")" = 'define done quick' ] ||
+    fail "wrong row: $(q 'select step, status, next from handoffs')"
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  j_is .stand quick
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero: $out"
+  j_is "$CARD | .stand" quick
+  j_is '[.counts[] | select(.count > 0) | .step] | join(" ")' ''
+  out=$("$E" task log demo ABC-122) || fail "task log exited non-zero: $out"
+  log_has '^[0-9T:Z-]+  define +done, then quick'
+  out=$("$E" task log demo) || fail "task log exited non-zero: $out"
+  log_has '^ABC-122 +define done, then quick +for '
+  out=$(hand "$QUICK_APPROVE" 2>&1) && fail "took a quick approval right after define handed the card on: $out"
+  case $out in *'only the human approves a quick card'*) ;; *) fail "did not say the human approves a quick card: $out" ;; esac
+  [ "$(rows)" = 1 ] || fail "recorded a refused approval: $(rows) rows, not 1"
+  hand "$QUICK_ASK" >/dev/null || fail "task handoff refused the quick question after define's hand-off"
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero: $out"
+  j_is "$CARD | .stand" quick
+  j_is "$CARD | .word" 'Approve?'
+  hand "$QUICK_ANSWER" >/dev/null && hand "$QUICK_APPROVE" >/dev/null 2>&1 ||
+    fail "task handoff refused the approval right after the human's answer"
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero: $out"
+  j_is "$CARD | .stand" start
+  [ "$(q "select count(*) from handoffs where approved is not null")" = 0 ] || fail "recorded an approved line"
+}
+
 # Put a row for a card of demo straight into the store at a set time. The
 # store has to exist first, so each case that uses this records one row for
 # another card.
