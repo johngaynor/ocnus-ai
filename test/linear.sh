@@ -2310,7 +2310,7 @@ linear_read_json_is_one_line_a_program_can_read() {
     id: "ABC-122", title: "Export orders\nas CSV",
     url: "https://linear.app/x/issue/ABC-122/export-orders-as-csv",
     status: {name: "In Progress", type: "started"}, type: "feat", labels: ["feat", "urgent"],
-    parent: {id: "ABC-100", title: "Orders"}, blockedBy: [], blocks: [], project: {name: "Shop"},
+    parent: {id: "ABC-100", title: "Orders"}, blockedBy: [], blocks: [], related: [], project: {name: "Shop"},
     description: $description,
     comments: [
       {author: "GitHub", createdAt: "2024-03-01T09:30:00.000Z", body: "Opened a pull request.\n\nhttps://github.com/x/y/pull/1"},
@@ -2366,8 +2366,9 @@ linear_read_lists_sub_issues_in_the_order_they_were_made() {
 
 # Card ABC-122's relations to other cards: blocked by ABC-121, in progress,
 # and XYZ-7, of another team and done, and blocking ABC-130, in Todo. A
-# relation of another kind each way, related and duplicate, blocks nothing.
-# XYZ-7's title has a newline in it.
+# relation of another kind each way, related and duplicate, blocks nothing:
+# ABC-999 is related to it, and ABC-131 a duplicate. XYZ-7's title has a
+# newline in it.
 READ_BLOCKS='.inverseRelations.nodes = [
     {type: "blocks", issue: {identifier: "ABC-121", title: "Ship the order list", state: {name: "In Progress", type: "started"}}},
     {type: "related", issue: {identifier: "ABC-999", title: "Something near", state: {name: "Todo", type: "unstarted"}}},
@@ -2379,9 +2380,10 @@ READ_BLOCKS='.inverseRelations.nodes = [
 # The cards that block the card, and those it blocks, each with its status,
 # in the card's head below its parent: one line for each card, done or not,
 # with its ID, status and title, as a sub-issue's line has them. Only a
-# relation of the kind blocks counts. --json has them as blockedBy and
-# blocks, each card as a sub-issue is there. Linear is asked for both kinds
-# of relation, with each card's status.
+# relation of the kind blocks counts: the card related to it has a line of
+# its own after them. --json has them as blockedBy and blocks, each card as
+# a sub-issue is there. Linear is asked for both kinds of relation, with
+# each card's status.
 linear_read_shows_the_cards_that_block_it_and_that_it_blocks() {
   saved_key; stub_linear
   linear_answers "$(read_answer "$READ_BLOCKS")" "$(read_answer "$READ_BLOCKS")"
@@ -2393,6 +2395,7 @@ Parent: ABC-100  Orders
 Blocked by: ABC-121  In Progress  Ship the order list
 Blocked by: XYZ-7  Done  Sign in
 Blocks: ABC-130  Todo  Notes on orders
+Related: ABC-999  Todo  Something near
 Project: Shop
 URL:    https://linear.app/x/issue/ABC-122/export-orders-as-csv'
   [ "$(printf '%s\n' "$out" | sed -n '1,/^URL:/p')" = "$want" ] || fail "printed: $out"
@@ -2410,7 +2413,8 @@ URL:    https://linear.app/x/issue/ABC-122/export-orders-as-csv'
 }
 
 # A card with relations of other kinds alone, and none of the kind blocks,
-# has no line for either, and empty lists in --json.
+# has no line for either, and empty lists in --json. The card related to it
+# is on a Related line alone, and a duplicate is on none.
 linear_read_shows_no_blockers_for_a_card_with_none() {
   local none
   saved_key; stub_linear
@@ -2418,10 +2422,57 @@ linear_read_shows_no_blockers_for_a_card_with_none() {
     | .relations.nodes = [{type: "duplicate", relatedIssue: {identifier: "ABC-131", title: "Order notes", state: {name: "Backlog", type: "backlog"}}}]'
   linear_answers "$(read_answer "$none")" "$(read_answer "$none")"
   out=$("$E" linear read ABC-122) || fail "linear read exited non-zero: $out"
-  case $out in *'Blocked by'* | *'Blocks:'* | *ABC-999* | *ABC-131*) fail "printed a relation that blocks nothing: $out" ;; esac
+  case $out in *'Blocked by'* | *'Blocks:'* | *ABC-131*) fail "printed a relation that blocks nothing as a blocker: $out" ;; esac
+  [ "$(printf '%s\n' "$out" | grep -F ABC-999)" = 'Related: ABC-999  Todo  Something near' ] ||
+    fail "the related card is not on a Related line alone: $out"
   out=$("$E" linear read ABC-122 --json) || fail "linear read --json exited non-zero: $out"
   [ "$(printf '%s' "$out" | jq -c '[.blockedBy, .blocks]')" = '[[],[]]' ] ||
     fail "the JSON's blockers are: $(printf '%s' "$out" | jq -c '{blockedBy, blocks}')"
+}
+
+# Card ABC-122's relations of the kind related, either way: to ABC-140, in
+# Backlog, and from ABC-141, done, whose title has a newline in it, and from
+# ABC-140 again, as Linear may keep one each way. Beside them it blocks
+# ABC-130, ABC-121 blocks it, and ABC-131 is a duplicate of it.
+READ_RELATED='.relations.nodes = [
+    {type: "related", relatedIssue: {identifier: "ABC-140", title: "Export orders as PDF", state: {name: "Backlog", type: "backlog"}}},
+    {type: "blocks", relatedIssue: {identifier: "ABC-130", title: "Notes on orders", state: {name: "Todo", type: "unstarted"}}},
+    {type: "duplicate", relatedIssue: {identifier: "ABC-131", title: "Order notes", state: {name: "Backlog", type: "backlog"}}}]
+  | .inverseRelations.nodes = [
+    {type: "related", issue: {identifier: "ABC-141", title: "Find\nslow orders", state: {name: "Done", type: "completed"}}},
+    {type: "related", issue: {identifier: "ABC-140", title: "Export orders as PDF", state: {name: "Backlog", type: "backlog"}}},
+    {type: "blocks", issue: {identifier: "ABC-121", title: "Ship the order list", state: {name: "In Progress", type: "started"}}}]'
+
+# The cards related to the card, either way, done or not, are in its head
+# below the cards it blocks, one line each, once, with its ID, status and
+# title, as a blocker's line has them: those it names first, then those
+# that name it, in the order Linear lists them. --json has them as related,
+# each card as a blocker is there, and none of them among the blockers. A
+# related card that is not in that form is not one ocnus prints.
+linear_read_shows_the_cards_it_is_related_to() {
+  saved_key; stub_linear
+  linear_answers "$(read_answer "$READ_RELATED")" "$(read_answer "$READ_RELATED")"
+  out=$("$E" linear read ABC-122) || fail "linear read exited non-zero: $out"
+  want='ABC-122  Export orders as CSV
+Status: In Progress
+Labels: feat, urgent
+Parent: ABC-100  Orders
+Blocked by: ABC-121  In Progress  Ship the order list
+Blocks: ABC-130  Todo  Notes on orders
+Related: ABC-140  Backlog  Export orders as PDF
+Related: ABC-141  Done  Find slow orders
+Project: Shop
+URL:    https://linear.app/x/issue/ABC-122/export-orders-as-csv'
+  [ "$(printf '%s\n' "$out" | sed -n '1,/^URL:/p')" = "$want" ] || fail "printed: $out"
+  out=$("$E" linear read ABC-122 --json) || fail "linear read --json exited non-zero: $out"
+  [ "$(printf '%s' "$out" | jq -c '.related')" = '[{"id":"ABC-140","title":"Export orders as PDF","status":{"name":"Backlog","type":"backlog"}},{"id":"ABC-141","title":"Find\nslow orders","status":{"name":"Done","type":"completed"}}]' ] ||
+    fail "the JSON's related cards are: $(printf '%s' "$out" | jq -c '.related')"
+  [ "$(printf '%s' "$out" | jq -c '[.blockedBy[].id, .blocks[].id]')" = '["ABC-121","ABC-130"]' ] ||
+    fail "a related card is among the blockers: $(printf '%s' "$out" | jq -c '{blockedBy, blocks}')"
+  fresh_answers "$(read_answer "$READ_RELATED | .inverseRelations.nodes[0].issue.state = null")"
+  out=$("$E" linear read ABC-122 2>"$TMP/err") && fail "exited zero with a related card it cannot read"
+  [ -z "$out" ] || fail "printed with a related card it cannot read: $out"
+  grep -q 'not one ocnus can read' "$TMP/err" || fail "did not say the answer cannot be read: $(cat "$TMP/err")"
 }
 
 # A card with more relations than were read could have a blocker among the
@@ -2474,6 +2525,7 @@ READ_CASES="linear_read_prints_the_card_laid_out linear_read_says_what_a_card_ha
   linear_read_json_is_one_line_a_program_can_read linear_read_json_gives_null_for_what_a_card_has_none_of
   linear_read_lists_sub_issues_in_the_order_they_were_made
   linear_read_shows_the_cards_that_block_it_and_that_it_blocks linear_read_shows_no_blockers_for_a_card_with_none
+  linear_read_shows_the_cards_it_is_related_to
   linear_read_says_when_linear_has_more_relations_than_it_read linear_read_refuses_a_blocker_it_cannot_read
   linear_read_without_a_key_says_how_to_save_one linear_read_with_a_rejected_key_says_so"
 
@@ -3452,8 +3504,120 @@ linear_new_wants_a_title_and_a_description() {
   [ "$(curl_count)" = 0 ] || fail "asked Linear: $(curl_calls)"
 }
 
+# Linear's answer to recording the card made, ABC-$1, as related to the card
+# $2, like ABC-1: a relation of the kind related, from the one to the other,
+# each by the id block_read and new_made give it.
+related_made() {
+  jq -cn --arg from "uuid-$1" --arg to "uuid-$2" '
+    {data: {issueRelationCreate: {success: true, issueRelation: {type: "related",
+      issue: {id: $from}, relatedIssue: {id: $to}}}}}'
+}
+
+# With --related, the card given is read first, by its team and number.
+# Then the card is made as it is without --related, then recorded as related
+# to the card given: a relation of the kind related, from the new card to
+# it, read back from Linear's answer. The card's ID, title, status and link
+# are printed, then the relation, and --json gives the card it is related
+# to after the rest. Each question is within Linear's cap (question_cost).
+linear_new_relates_the_card_to_the_card_given() {
+  local n=1 cost
+  listed_demo
+  linear_answers "$(block_read ABC-1)" "$(new_team ABC)" "$(new_made 130 "$NEW_TITLE")" "$(related_made 130 ABC-1)"
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --related abc-1 "$NEW_TITLE" 2>"$TMP/err") ||
+    fail "linear new --related exited non-zero: $(cat "$TMP/err")"
+  [ "$(curl_count)" = 4 ] || fail "asked Linear $(curl_count) times, not 4: $(curl_calls)"
+  [ "$(sent_body 1 | jq -c '.variables')" = '{"team":"ABC","number":1}' ] ||
+    fail "did not read the card given first, by its team and number: $(sent_body 1)"
+  [ "$(sent_body 2 | jq -c '.variables')" = '{"team":"ABC"}' ] || fail "did not ask for the team next: $(sent_body 2)"
+  [ "$(new_inputs)" = "$(jq -cn --arg title "$NEW_TITLE" --arg body "$NEW_BODY" \
+    '{teamId: "team-abc", stateId: "s-backlog", title: $title, description: $body}')" ] ||
+    fail "did not make the card in the team's Backlog as it does without --related: $(new_inputs)"
+  [ "$(sent_inputs issueRelationCreate)" = '{"issueId":"uuid-130","relatedIssueId":"uuid-ABC-1","type":"related"}' ] ||
+    fail "did not record the card as related to ABC-1: $(sent_inputs issueRelationCreate)"
+  [ "$out" = "Made ABC-130 in Backlog: $NEW_TITLE
+https://linear.app/x/issue/ABC-130/export-orders-as-csv
+ABC-130 is now related to ABC-1" ] || fail "did not say what it made and what it is related to: $out"
+  while [ "$n" -le 4 ]; do
+    if ! cost=$(sent_body "$n" | question_cost 2>&1); then
+      fail "could not count the cost of question $n: $cost"
+    elif [ "$cost" -gt 10000 ]; then
+      fail "question $n would cost $cost, over Linear's cap of 10,000: $(sent_body "$n" | jq -r .query)"
+    fi
+    n=$((n + 1))
+  done
+  fresh_answers "$(block_read ABC-1)" "$(new_team ABC)" "$(new_made 130 "$NEW_TITLE")" "$(related_made 130 ABC-1)"
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --json --related ABC-1 "$NEW_TITLE" 2>"$TMP/err") ||
+    fail "linear new --json --related exited non-zero: $(cat "$TMP/err")"
+  [ "$out" = "{\"id\":\"ABC-130\",\"title\":\"$NEW_TITLE\",\"status\":\"Backlog\",\"url\":\"https://linear.app/x/issue/ABC-130/export-orders-as-csv\",\"related\":\"ABC-1\"}" ] ||
+    fail "the JSON is: $out"
+  [ ! -s "$TMP/err" ] || fail "said something on stderr: $(cat "$TMP/err")"
+}
+
+# A card given with --related that Linear does not have stops the command
+# after that one question, so nothing is made. One that is not a card ID, or
+# none after --related, is refused before Linear is asked.
+linear_new_refuses_a_related_card_it_cannot_find() {
+  listed_demo
+  linear_answers "$NO_CARD"
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --related ABC-999 "$NEW_TITLE" 2>&1) &&
+    fail "made a card related to one Linear does not have: $out"
+  case $out in
+    *'Linear has no card ABC-999'*'Nothing was made'*) ;;
+    *) fail "did not say Linear has no such card, and that nothing was made: $out" ;;
+  esac
+  [ "$(curl_count)" = 1 ] || fail "asked Linear $(curl_count) times, not once: $(curl_calls)"
+  made_nothing "a related card Linear does not have"
+  fresh_answers
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --related ABC "$NEW_TITLE" 2>&1) && fail "took the related card 'ABC': $out"
+  case $out in *"'ABC' is not a card ID"*'Nothing was made'*) ;; *) fail "did not say 'ABC' is not a card ID: $out" ;; esac
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" --related 2>&1) && fail "took --related with no card after it: $out"
+  case $out in *'usage: ocnus linear new'*'--related <card>'*) ;; *) fail "did not give the usage: $out" ;; esac
+  [ "$(curl_count)" = 0 ] || fail "asked Linear before refusing: $(curl_calls)"
+}
+
+# Once the card is made, a relation Linear's answer does not show, as one of
+# another kind, from another card or none at all, or Linear gone before it,
+# leaves the card made but not related. The command says so, with the
+# card's ID and link and that running it again would make the card twice,
+# prints nothing on stdout and exits non-zero. So it does when Linear made
+# the card otherwise than asked, which it relates to nothing.
+linear_new_says_when_the_card_is_made_but_not_related() {
+  local answer
+  listed_demo
+  for answer in "$(block_made 130 ABC-1)" "$(related_made 131 ABC-1)" \
+      '{"data":{"issueRelationCreate":{"success":true,"issueRelation":null}}}'; do
+    fresh_answers "$(block_read ABC-1)" "$(new_team ABC)" "$(new_made 130 "$NEW_TITLE")" "$answer"
+    out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --json --related ABC-1 "$NEW_TITLE" 2>"$TMP/err") &&
+      fail "exited zero when Linear's answer was: $answer"
+    [ -z "$out" ] || fail "printed on stdout with the card not related: $out"
+    case $(cat "$TMP/err") in
+      *'Made ABC-130 in Backlog'*'not'*'related to ABC-1'*'https://linear.app/x/issue/ABC-130/export-orders-as-csv'*'twice'*) ;;
+      *) fail "did not say the card was made but not related, with its link: $(cat "$TMP/err")" ;;
+    esac
+  done
+  fresh_answers "$(block_read ABC-1)" "$(new_team ABC)" "$(new_made 130 "$NEW_TITLE")"
+  linear_gone_from 4
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --related ABC-1 "$NEW_TITLE" 2>&1) &&
+    fail "exited zero with Linear gone before the relation"
+  case $out in
+    *'Made ABC-130 in Backlog, but could not record it as related to ABC-1: could not reach Linear'*'twice'*) ;;
+    *) fail "did not say the card was made, and why it is not related: $out" ;;
+  esac
+  rm "$TMP/linear/exit-from"
+  fresh_answers "$(block_read ABC-1)" "$(new_team ABC)" "$(new_made 130 "$NEW_TITLE" s-todo Todo)"
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --related ABC-1 "$NEW_TITLE" 2>&1) &&
+    fail "exited zero with the card in another status"
+  case $out in
+    *'Linear made ABC-130, but its answer shows it in Todo'*'not related to ABC-1'*'twice'*) ;;
+    *) fail "did not say the card is in another status, and not related: $out" ;;
+  esac
+  [ -z "$(sent_inputs issueRelationCreate)" ] || fail "related a card Linear made otherwise than asked: $(sent_inputs issueRelationCreate)"
+}
+
 NEW_CASES="linear_new_makes_a_card_in_the_teams_backlog linear_new_json_is_one_line_a_program_can_read
   linear_new_keeps_each_question_within_linears_cap
+  linear_new_relates_the_card_to_the_card_given linear_new_refuses_a_related_card_it_cannot_find
+  linear_new_says_when_the_card_is_made_but_not_related
   linear_new_wants_the_team_named_in_a_space_with_several linear_new_refuses_a_team_that_is_not_the_spaces
   linear_new_without_a_team_says_how_to_set_it linear_new_when_linear_is_out_of_reach_says_so
   linear_new_without_a_key_says_how_to_save_one linear_new_wants_a_title_and_a_description"
