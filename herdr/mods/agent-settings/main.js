@@ -1,6 +1,8 @@
 // Ocnus's settings: a cog at the right end of the tab bar, and the popup
 // it opens, which shows them and changes them. One mod, two faces: the popup
-// is the same mod again, with props { menu: true }.
+// is the same mod again, with props { menu: true }. On vibe, which has no
+// tab bar, the button is at the right end of the banner strip instead, at
+// the top of the right column, beside the Ocnus banner.
 //
 // The popup shows the model and effort each of ocnus's agent profiles
 // runs on, then the breakdown approval, whether the watch starts blocked
@@ -279,7 +281,10 @@ export default class AgentSettings extends View {
   }
 
   // The button, at the right end of the tab bar, drawn as the tab bar is: a
-  // cog, which takes the colour of the text around it.
+  // cog, which takes the colour of the text around it. On vibe's banner
+  // strip, which is taller, it is drawn the same, the cog in the middle of
+  // the strip's height, and the Ocnus banner beside it draws itself on the
+  // same chrome, with the same line under it.
   button() {
     const t = theme();
     return h_flex().size_full().px(10).items_center().justify_end().bg(t.chrome).border_b(1).border_color(t.border)

@@ -2175,6 +2175,87 @@ RESEARCH_CASES="task_new_starts_a_research_agent task_new_writes_up_a_card_of_an
   task_new_throws_the_research_task_away_when_the_tab_fails task_close_throws_a_research_task_away
   task_close_throws_an_ended_task_away_with_no_tab task_close_keeps_a_research_task_on_a_branch"
 
+# --- tasks: a quick card ----------------------------------------------------
+
+# The first message task new --quick gives the write-up agent for the card $1.
+quick_message() { sed -e "s/{card}/$1/g" -e "s/{space}/demo/g" "$REPO/prompts/task-quick.md"; }
+
+# task new --quick starts the write-up agent as task new does: in the tab
+# named after the card, in the space's folder, with the write-up profile on
+# the write-up's model and effort, as a write-up session. Only its first
+# message differs: the quick path's, which names sdlc-quick before any other
+# skill. Its log starts with quick next, and it says the agent writes the
+# card up on the quick path. --quick may come before the card too, and a
+# card whose type Linear was not asked for takes it as well.
+task_new_takes_the_quick_path() {
+  card_demo
+  linear_has_card ABC-1 'Say No orders yet on the empty orders page' fix
+  local mcp="--mcp-config=$REPO/agents/linear-mcp.json" call task first
+  "$E" task new demo ABC-1 --quick >"$TMP/out" 2>&1 || fail "task new --quick exited non-zero: $(cat "$TMP/out")"
+  [ "$(tab_calls)" = 1 ] || fail "expected one tab, got $(tab_calls)"
+  call=$(last_call | sed 's/^do tab\.new //')
+  [ "$(jq -r '.name + " " + .folder' <<< "$call")" = "ABC-1 $P/demo" ] ||
+    fail "the tab is not ABC-1 in the space's folder: $call"
+  [ "$(tab_argv)" = "[\"env\",\"-u\",\"ANTHROPIC_API_KEY\",\"-u\",\"ANTHROPIC_AUTH_TOKEN\",\"claude\",\"--agent=ocnus-write-up\",\"--strict-mcp-config\",\"$mcp\",\"--model=opus\",\"--effort=xhigh\",$(usage_settings_json demo ABC-1 write-up subscription)]" ] ||
+    fail "the quick path did not start the write-up agent as task new does: $(tab_argv)"
+  [ "$(sessions_of ABC-1)" = "write-up claude $(cat "$TMP/tab-session")" ] ||
+    fail "the agent's session is not recorded as a write-up session: $(sessions_of ABC-1)"
+  task=$(jq -r '.task' <<< "$call")
+  [ "$task" = "$(quick_message ABC-1)" ] || fail "the first message is not the quick path's: $task"
+  first=$(grep -o 'sdlc-[a-z]*' <<< "$task" | head -n 1)
+  [ "$first" = sdlc-quick ] || fail "the first message names $first first, not sdlc-quick: $task"
+  case $task in *'Linear card ABC-1 '*'ocnus task start demo ABC-1'*) ;; *) fail "the first message does not name the card and its task start: $task" ;; esac
+  grep -Eq '  new +done, then quick$' <<< "$(log_of ABC-1)" || fail "the log does not start with quick next: $(log_of ABC-1)"
+  case $(cat "$TMP/out") in
+    *'Started ABC-1 '*'The agent writes the card up on the quick path, then asks you to approve it.'*) ;;
+    *) fail "did not say the agent writes the card up on the quick path: $(cat "$TMP/out")" ;;
+  esac
+  unset LINEAR_API_KEY
+  : > "$TMP/herdr-calls.log"
+  "$E" task new demo --quick ABC-2 >/dev/null 2>"$TMP/err" || fail "task new --quick before the card exited non-zero: $(cat "$TMP/err")"
+  [ "$(last_call | sed 's/^do tab\.new //' | jq -r '.task')" = "$(quick_message ABC-2)" ] ||
+    fail "--quick before the card did not give the quick path's first message: $(last_call)"
+  grep -Eq '  new +done, then quick$' <<< "$(log_of ABC-2)" || fail "ABC-2's log does not start with quick next: $(log_of ABC-2)"
+}
+
+# A research card has no write-up, so it takes no quick path: task new
+# --quick stops before anything is made, says why and what to run, and opens
+# no tab, makes no task and records no start. An option task new does not
+# know, or a second card, is refused before Linear is asked.
+task_new_refuses_the_quick_path_for_a_research_card() {
+  research_demo api
+  local out
+  out=$("$E" task new demo ABC-1 --quick 2>&1) && fail "took the quick path for a research card: $out"
+  case $out in *'ABC-1 is a research card'*'Start it with: ocnus task new demo ABC-1.'*) ;; *) fail "did not say why, and what to run: $out" ;; esac
+  [ "$(tab_calls)" = 0 ] || fail "opened a tab"
+  [ ! -e "$RT" ] || fail "made the research card's task: $(ls -A "$RT" 2>&1)"
+  [ "$(worktrees_of "$API")" = 1 ] || fail "made a worktree: $(git -C "$API" worktree list)"
+  ! grep -Eq '  new +done' <<< "$(log_of ABC-1)" || fail "recorded a start: $(log_of ABC-1)"
+  out=$("$E" task new demo ABC-1 --quik 2>&1) && fail "took an option it does not know: $out"
+  case $out in *'unknown option for task new: --quik'*'ocnus task new <space> <card> [--quick]'*) ;; *) fail "did not name the option and the usage: $out" ;; esac
+  out=$("$E" task new demo ABC-1 ABC-2 2>&1) && fail "took two cards: $out"
+  case $out in *'task new takes one card'*) ;; *) fail "did not say it takes one card: $out" ;; esac
+  [ "$(tab_calls)" = 0 ] || fail "opened a tab"
+  [ "$(curl_count)" = 1 ] || fail "asked Linear $(curl_count) times, not once: $(curl_calls)"
+}
+
+# task new --quick starts only with sdlc-quick linked, and says what to run,
+# as a write-up does for its skills; a plain task new does not need it.
+task_new_needs_the_quick_skill_linked() {
+  card_demo
+  rm "$SK/sdlc-quick"
+  "$E" task new demo ABC-122 --quick >/dev/null 2>"$TMP/err" && fail "took the quick path with no sdlc-quick linked"
+  grep -q sdlc-quick "$TMP/err" && grep -q 'ocnus update' "$TMP/err" ||
+    fail "did not say the quick skill is missing: $(cat "$TMP/err")"
+  [ "$(tab_calls)" = 0 ] || fail "opened a tab"
+  ! grep -Eq '  new +done' <<< "$(log_of ABC-122)" || fail "recorded a start: $(log_of ABC-122)"
+  "$E" task new demo ABC-122 >/dev/null 2>"$TMP/err" || fail "a plain task new needs sdlc-quick: $(cat "$TMP/err")"
+  start_logged ABC-122 || fail "a plain task new does not start with define next: $(log_of ABC-122)"
+}
+
+QUICK_CASES="task_new_takes_the_quick_path task_new_refuses_the_quick_path_for_a_research_card
+  task_new_needs_the_quick_skill_linked"
+
 # --- tasks: the profile's model and effort ----------------------------------
 
 # The argv of the last tab task new opened, as one line of JSON. The session
@@ -4074,6 +4155,95 @@ task_close_ends_nothing_while_the_agent_runs() {
   close_term t1 program
   out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 2>&1) && fail "task close exited zero with a program in the tab: $out"
   ! grep -Eq '^(send |kill |app do )' "$TMP/hc-calls.log" || fail "ended a program that reports no status: $(close_order)"
+  # With --detach, as the card list's Close runs it, it says why on its
+  # error output, in its own words, for the card list to show, and neither
+  # ends nor waits for anything, here or in herdr-core.
+  : > "$TMP/hc-calls.log"
+  local err
+  err=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1 >/dev/null) &&
+    fail "task close --detach exited zero with a program in the tab: $err"
+  case $err in
+    "ocnus: t1, in ABC-122's write-up tab, runs a program that reports no status"*'Nothing was changed.') ;;
+    *) fail "task close --detach did not say why on its error output: $err" ;;
+  esac
+  ! grep -Eq '^(send |wait |kill |keys |interrupt |run |app do )' "$TMP/hc-calls.log" ||
+    fail "asked something of a terminal or tab, or started something: $(hc_calls)"
+}
+
+# With --detach, as the card list's Close runs it, an agent whose turn has
+# ended is put away at once, in the same run: /exit, then its shell, then
+# the tab named after the card closes, with nothing started in herdr-core,
+# so that what goes wrong comes back to the card list. Nothing else changes:
+# only ABC-122's write-up is touched, Linear is asked nothing, the store's
+# rows are as they were, and a research card that has not ended keeps its
+# task.
+task_close_detach_puts_an_ended_turn_away_at_once() {
+  research_demo api
+  "$E" task new demo ABC-1 >/dev/null 2>&1 || fail "task new exited non-zero for a research card"
+  [ -f "$RT/api/.git" ] || { fail "task new made no task: $(ls -A "$T" 2>&1)"; return; }
+  printf 'step: plan\nstatus: failed\nreason: the human closed the card\n' | "$E" task handoff demo ABC-122 >/dev/null ||
+    fail "could not record a hand-off for ABC-122"
+  stub_sleep
+  # The tabs write_up_tabs opens, and ABC-1's, t4, whose agent is idle.
+  core_terminals ABC-122:t1 ABC-2:t2 abc-122-x:t3 ABC-1:t4
+  herdr_tabs ABC-122:t1 ABC-2:t2 abc-122-x:t3 ABC-1:t4
+  close_term t1 idle; close_term t2 done; close_term t3 working; close_term t4 idle
+  close_term t1 shell after-send; close_term t4 shell after-send
+  app_in_hc_log
+  local rows out
+  rows=$(store_q 'select * from handoffs order by id')
+  : > "$TMP/hc-calls.log"; rm -f "$TMP/curl-calls.log"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) || fail "task close --detach exited non-zero: $out"
+  [ "$(close_order)" = 'get t1 --json
+send t1 /exit
+get t1 --json
+app do tab.close {"id":"tb-ABC-122"}
+kill t1' ] || fail "did not send /exit at once, wait for the shell, then close the tab: $(close_order)"
+  ! grep -Eq '^(wait|run) ' "$TMP/hc-calls.log" || fail "waited, or started something in herdr-core: $(hc_calls)"
+  ! grep -Eq '^(wait|send|kill) t4' "$TMP/hc-calls.log" || fail "asked something of ABC-1's tab: $(hc_calls)"
+  close_left_the_rest
+  case $out in *"/exit"*"closing ABC-122"*"Put away ABC-122's write-up session") ;; *) fail "did not say what it did: $out" ;; esac
+  [ "$(curl_count)" = 0 ] || fail "asked Linear something: $(curl_calls)"
+  [ "$(store_q 'select * from handoffs order by id')" = "$rows" ] || fail "the store's rows changed: $(store_q 'select * from handoffs')"
+  # A research card that has not ended keeps its task.
+  : > "$TMP/hc-calls.log"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --detach 2>&1) || fail "task close --detach exited non-zero for a research card: $out"
+  grep -qxF 'app do tab.close {"id":"tb-ABC-1"}' "$TMP/hc-calls.log" || fail "did not close the research card's tab: $(hc_calls)"
+  [ -f "$RT/api/.git" ] || fail "threw away the task of a research card that has not ended: $out"
+  [ "$(curl_count)" = 0 ] || fail "asked Linear something for the research card: $(curl_calls)"
+}
+
+# With --detach, an agent whose turn goes on is never ended, nor waited for
+# in the run: herdr-core is given the wait, as `task start` gives it, in one
+# hc run named ocnus-close-abc-122 that runs `task close demo ABC-122`,
+# detached, with no labels, and the run exits 0 having sent nothing and
+# ended nothing. A second press, while that close waits, says so and starts
+# nothing more. When herdr-core cannot start it, the run fails, saying why,
+# and the tab stays.
+task_close_detach_hands_a_turn_that_goes_on_to_herdr_core() {
+  close_demo working
+  local out run
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) || fail "task close --detach exited non-zero: $out"
+  [ "$(grep -c '' "$TMP/hc-runs.jsonl" 2>/dev/null)" = 1 ] || { fail "did not start one thing in herdr-core: $(cat "$TMP/hc-runs.jsonl" 2>&1)"; return; }
+  run=$(close_run ABC-122)
+  [ -n "$run" ] || { fail "did not start task close for ABC-122: $(cat "$TMP/hc-runs.jsonl")"; return; }
+  close_started "$run" ABC-122
+  ! grep -Eq '^(send|wait|kill|keys|interrupt) |^app do ' "$TMP/hc-calls.log" || fail "ended or waited for something: $(hc_calls)"
+  case $out in *"ABC-122's write-up session is put away once its agent's turn ends"*) ;; *) fail "did not say herdr-core waits for the turn: $out" ;; esac
+  # A second press, while that close waits.
+  close_waits ABC-122
+  : > "$TMP/hc-calls.log"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) || fail "a second task close --detach exited non-zero: $out"
+  case $out in *"ABC-122's write-up session is already waiting to be put away"*) ;; *) fail "did not say a close is already waiting: $out" ;; esac
+  [ "$(grep -c '' "$TMP/hc-runs.jsonl")" = 1 ] || fail "started something more: $(cat "$TMP/hc-runs.jsonl")"
+  ! grep -Eq '^(send|wait|kill) |^app do ' "$TMP/hc-calls.log" || fail "ended or waited for something at the second press: $(hc_calls)"
+  # herdr-core cannot start it.
+  close_ends ABC-122
+  : > "$TMP/hc-live-ocnus-close-abc-122"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1 >/dev/null) &&
+    fail "task close --detach exited zero when herdr-core could not start the close: $out"
+  case $out in "ocnus: ABC-122's write-up session stays open: herdr-core could not start what puts it away"*) ;; *) fail "did not say why on its error output: $out" ;; esac
+  ! grep -Eq '^(send|wait|kill) |^app do ' "$TMP/hc-calls.log" || fail "ended or waited for something when herdr-core could not start the close: $(hc_calls)"
 }
 
 # Run in the write-up tab itself, it would wait on its own turn: it refuses,
@@ -4097,7 +4267,8 @@ CLOSE_CASES="task_start_puts_the_write_up_away task_start_later_puts_the_write_u
   task_start_puts_the_parents_write_up_away task_start_that_holds_puts_the_write_up_away
   task_start_that_stops_leaves_the_write_up_open
   task_close_waits_for_the_turn_then_exits task_close_ends_the_terminals_with_the_app_closed
-  task_close_ends_nothing_while_the_agent_runs task_close_refuses_its_own_tab"
+  task_close_ends_nothing_while_the_agent_runs task_close_refuses_its_own_tab
+  task_close_detach_puts_an_ended_turn_away_at_once task_close_detach_hands_a_turn_that_goes_on_to_herdr_core"
 
 # --- tasks: watching the pull requests --------------------------------------
 
@@ -6280,7 +6451,7 @@ FINISH_CASES="task_finish_removes_the_task task_finish_removes_a_task_of_two_rep
   task_finish_refuses_a_locked_or_moved_worktree task_finish_refusal_changes_nothing
   task_finish_from_its_own_tab task_finish_kills_the_terminals_with_the_app_closed task_finish_with_no_task"
 
-CASES="$MERGES_CASES $WAKE_CASES $SEEN_CASES $FINISH_CASES $CLOSE_CASES $TARGET_CASES $SETUP_CASES $BUILD_CASES $SESSION_CASES $CORE_START_CASES $HOST_WAKE_CASES $CARD_CASES $CARD_START_CASES $CARD_MOVE_CASES $GIVEN_CASES $HELD_CASES $PROFILE_CASES $BILLING_CASES $USAGE_LINE_CASES $RESEARCH_CASES
+CASES="$MERGES_CASES $WAKE_CASES $SEEN_CASES $FINISH_CASES $CLOSE_CASES $TARGET_CASES $SETUP_CASES $BUILD_CASES $SESSION_CASES $CORE_START_CASES $HOST_WAKE_CASES $CARD_CASES $CARD_START_CASES $CARD_MOVE_CASES $GIVEN_CASES $HELD_CASES $PROFILE_CASES $BILLING_CASES $USAGE_LINE_CASES $RESEARCH_CASES $QUICK_CASES
   task_start_refuses_a_repo_with_no_commits task_start_undoes_an_interrupted_run
   task_start_keeps_the_task_when_the_space_fails task_start_branch_has_no_upstream
   task_start_over_a_folder_deleted_by_hand task_start_leaves_other_worktrees_alone

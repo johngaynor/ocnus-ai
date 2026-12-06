@@ -21,6 +21,7 @@ The tests of the areas below use the real tools listed after each area, which ha
 - `host`: `git`, `jq`, `perl`, `shasum` and `sqlite3`
 - `install`: `jq` and `sqlite3`
 - `linear`: `jq`
+- `ocnus-banner`: `jq`
 - `profile`: `jq`
 - `progress`: `jq`, `perl`, `ps`, `script`, `sqlite3` and `stty`
 - `release`: `git` and `jq`
@@ -31,7 +32,7 @@ The tests of the areas below use the real tools listed after each area, which ha
 - `test-runs`: `jq`
 - `usage`: `jq` and `sqlite3`
 
-The `memory` tests, and the `test-runs` cases that run the Test runs section's `fit.js`, use the real `node`, which they find on the `PATH` the run starts with, wherever it is, and they fail, saying so, when there is none.
+The `memory` tests, the `ocnus-banner` case that runs the Ocnus banner's `pick.js`, and the `test-runs` cases that run the Test runs section's `fit.js`, use the real `node`, which they find on the `PATH` the run starts with, wherever it is, and they fail, saying so, when there is none.
 The `banner` and `progress` cases run ocnus in a terminal, which `in_terminal` in `test/helpers.sh` makes with `script`.
 No test reaches Linear: a stand-in `curl` answers from canned files.
 Cases run side by side, each in a process of its own, so a case must not depend on another case or on anything outside its own throwaway folder.
@@ -100,6 +101,7 @@ Which copy to run for what:
   - `host`
   - `host report`
   - `linear archive` alone or with `--json`
+  - `linear moves <team>`
   - `profile ls`
   - `space ls`
   - `space team <name>` with no teams

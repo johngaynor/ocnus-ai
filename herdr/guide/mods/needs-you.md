@@ -1,12 +1,12 @@
 # The `needs-you` mod
 
-Needs you, the right column of `vibe`: the questions that wait on you in the space that is showing, most urgent first, each answered with a click, with nothing typed in the agent's tab.
+Needs you, under the banner strip in the right column of `vibe`: the questions that wait on you in the space that is showing, most urgent first, each answered with a click, with nothing typed in the agent's tab.
 It turns into the opened agent while one is open: the card's header, a brief of its agent, its live conversation and its Trace, in `opened.js` and `trace.js`.
 See [Needs you](#needs-you) and [The opened agent](#the-opened-agent).
 
 ## Needs you
 
-On the `vibe` layout, the right column is Needs you: the questions that wait on you in the space that is showing, as `task asks` lists them (see [Hand-offs](../hand-offs/task-asks.md)), each answered with a click and with nothing typed in the agent's tab.
+On the `vibe` layout, the right column is Needs you, under the banner strip: the questions that wait on you in the space that is showing, as `task asks` lists them (see [Hand-offs](../hand-offs/task-asks.md)), each answered with a click and with nothing typed in the agent's tab.
 An agent with no question waiting is not in it.
 
 - **It lists what `task asks <space> --json` lists, most urgent first:** permission prompts, approvals and the agents' own lists of options, then merges, and within each of those two groups the question that has waited longest first.

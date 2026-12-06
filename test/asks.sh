@@ -844,6 +844,37 @@ answer_sends_a_research_cards_answer_to_its_tab() {
   case $OUT in *"ABC-1's agent, in t1, took the answer: make 1 and 3"*) ;; *) fail "did not say the agent took it: $OUT" ;; esac
 }
 
+# A quick card's question, which sdlc-quick asks once its short sections are
+# on the card, is an approval, as `task asks` lists it, with its three
+# options, and the card list shows its card as waiting on one. Its agent
+# works in the tab `task new` named after the card, so its answer is typed
+# there, and never into a task's tab named after the card in lower case.
+answer_sends_a_quick_cards_approval_to_its_tab() {
+  asks_demo
+  hand ABC-1 "$(skill_block sdlc-quick approve ABC-1)"
+  core_terminals ABC-1:t1 abc-1-x:t2
+  hc_term t1 done
+  hc_term t2 idle
+  local a out
+  a=$(row_id ABC-1)
+  asks_json
+  [ "$(ask_of ABC-1 '[.id, .kind, .text, .options, .words, .running]')" = \
+    "[\"$a\",\"approval\",\"Approve ABC-1 on the quick path, and start its build phase?\",[\"approve and start\",\"take the full write-up instead\",\"change something\"],true,true]" ] ||
+    fail "the quick card's question is not an approval its agent waits on: $(ask_of ABC-1 .)"
+  out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero: $out"
+  printf '%s\n' "$out" | grep -Eq "^ABC-1  approval  $a  asked " || fail "no line for the approval: $out"
+  printf '%s\n' "$out" | grep -qxF '    options: approve and start | take the full write-up instead | change something' ||
+    fail "the approval's options are not listed: $out"
+  out=$("$E" task log demo --json 2>&1) || fail "task log --json exited non-zero: $out"
+  [ "$(printf '%s' "$out" | jq -c '[.cards[] | select(.card == "ABC-1") | [.stand, .word]]')" = '[["quick","Approve?"]]' ] ||
+    fail "the card list does not show the card waiting on its approval: $out"
+  hc_after t1 send working
+  answer demo ABC-1 "$a" 'approve and start'
+  [ "$CODE" = 0 ] || fail "answering the quick card's approval exited $CODE: $OUT"
+  [ "$(hc_sends)" = 't1 approve and start' ] || fail "the answer was not sent once to t1, in the tab named after the card: $(hc_calls)"
+  case $OUT in *"ABC-1's agent, in t1, took the answer: approve and start"*) ;; *) fail "did not say the agent took it: $OUT" ;; esac
+}
+
 # An agent still ending its turn, as one that has just recorded its question,
 # is waited for: the answer goes to it once its turn has ended. One still at
 # work after half a minute gets nothing, and the command says so.
@@ -1865,7 +1896,8 @@ CASES="asks_says_when_none_waits asks_checks_its_arguments asks_lists_each_quest
   asks_lists_a_permission_prompt asks_says_what_each_tool_would_do asks_gives_each_question_its_step
   asks_gives_a_merge_its_cards_cost asks_labels_a_merges_cost_as_task_log_does asks_gives_no_cost_without_figures
   hold_leaves_other_prompts_alone hold_removes_what_a_killed_hook_left answer_checks_its_arguments
-  answer_sends_an_option_to_the_agent answer_sends_a_research_cards_answer_to_its_tab answer_waits_for_an_agent_ending_its_turn
+  answer_sends_an_option_to_the_agent answer_sends_a_research_cards_answer_to_its_tab
+  answer_sends_a_quick_cards_approval_to_its_tab answer_waits_for_an_agent_ending_its_turn
   answer_decides_a_permission_prompt answer_takes_the_humans_own_words
   answer_merges_the_pull_requests answer_merges_only_the_open_ones answer_merges_nothing_github_would_not
   answer_merges_a_pull_request_in_a_stack_on_github answer_stops_at_a_merge_in_a_stack_that_does_not_merge

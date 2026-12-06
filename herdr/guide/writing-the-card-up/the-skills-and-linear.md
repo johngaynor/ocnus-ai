@@ -49,6 +49,7 @@
     While any is open the parent stays where it is, and the command names the open ones, as `ABC-100 stays in In Progress: 2 of its 3 slices are still open (ABC-123, ABC-124)`, and exits zero.
     A parent with more than 50 sub-issues is not moved, since one it did not read may be open, and neither is the parent of a slice that was not moved.
     In a team with one started status, `review` is that status.
+    When the card's team maps prs-open, `review` goes to the status the map names instead, or leaves the card where it is at `leave`, and a name the team no longer has moves nothing and exits non-zero, saying which name it could not find (see [Setting up a machine: team moves](../../../guide/setting-up/team-moves.md)).
     A card already there, further on, done or canceled stays where it is, and the command says so and exits zero.
     A move that cannot be made, such as with Linear out of reach or a key without Write permission, exits non-zero, saying which card was not moved and why; the other cards still move.
 

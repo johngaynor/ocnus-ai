@@ -8,6 +8,9 @@ The agent runs the phase's three skills on the card and then asks you to approve
 ocnus task new my-space ABC-122
 ```
 
+With `--quick`, the agent writes a small card up in one short step, the quick step, in place of the three skills, and then always asks you to approve it, whatever the breakdown approval says (see [Tasks: quick cards](quick-cards.md)).
+A card that fails a quick test, or that you want in full, gets the full write-up in the same tab.
+
 The Herdr app does not have to be open.
 The agent runs in a herdr-core terminal either way: with the app open, the app opens its tab, as it always has; with the app closed, `task new` starts the terminal in herdr-core itself and says how to attach to it, and opening Herdr later shows it as a tab named after the card, in a space named after the space.
 Closing or quitting the app stops no agent, and opening it again shows them again.

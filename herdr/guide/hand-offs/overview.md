@@ -12,11 +12,14 @@ When a Done when item would have to change, it asks you instead, as `needs-human
 The build step after it, which the `sdlc-build` skill runs, hands off as `build`, `done` only when the tests pass, with `review` next.
 So does the review step after it, which the `sdlc-review` skill runs: it hands off as `review`, `done` with `pr` next when every Done when item is met, or with `build` next, naming each item that is not.
 Once it has sent the work back, it asks you instead, as `needs-human`, whether to build again.
+When the card's team maps the move of either, built for the build step's `done` and reviewed for the review step's `done` with `pr` next, recording that hand-off moves the card to the status the map names, or leaves it where it is at `leave`, and says so on stderr; with no map, it moves no card and asks Linear nothing (see [Setting up a machine: team moves](../../../guide/setting-up/team-moves.md)).
+A card that was not moved, such as for a name its team no longer has, is added to the hand-off's flags, as at the approval.
 So does the pr step after that, which the `sdlc-pr` skill runs: it hands off as `pr`.
 Before it first pushes the task's branch, it merges the default branch in, never by a rebase, when that has moved on since the task started, settles any conflict and runs the tests on the merge, so that each pull request opens with no conflict.
 After a merge with conflicts it pushes nothing yet, and hands off `done` with `review` next: the review step checks the merge and hands back to `pr`, and the pull request's description names the files that conflicted and what the fix changed.
 It asks you, as `needs-human` naming the repo, the branch and the files in conflict, only when the tests cannot be made to pass or a resolution would change what a Done when item says, and pushes nothing in any repo until you answer.
 Once every pull request for the card is open, it moves the card in Linear to its team's last started status (In Review) with `ocnus linear move <card> review`; in a team with one started status the card stays in it.
+When the card's team maps that move, prs-open, the card goes to the status the map names instead, or stays where it is at `leave`.
 When the card cannot be moved, it still goes on, and says so, and why, in its hand-offs.
 With the pull requests open it waits as `needs-human`, with their links, while you merge them, and runs no watch of its own, so you don't have to tell it they have merged.
 A change you ask for in the tab instead goes on the task's branch and into the same pull requests, and it waits as `needs-human` again.
