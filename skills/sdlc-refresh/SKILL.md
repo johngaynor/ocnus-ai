@@ -1,11 +1,11 @@
 ---
 name: sdlc-refresh
-description: Check an approved Linear card's Plan against what has merged since the Plan was written, before the build step follows it, by reading what the cards that blocked it changed and everything else merged into its repos' default branches since, then rewriting the Plan on the card when only the Plan is out of date, or asking the human when a Done when item would have to change. Use this as the first step of the build phase, in the task that `ocnus task start` made for the card, and whenever asked to refresh a card's Plan or check it against what has merged, even if the request only says "refresh ABC-123". It changes no code, pushes nothing, and changes nothing on the card but the Plan unless the human says how a Done when item should change.
+description: Check an approved Linear card's Plan against what has merged since the Plan was written, before the build step follows it, by reading what the cards that blocked it changed and everything else merged into its repos' default branches since, or for a slice stacked on the slice below, what that slice's branch holds, then rewriting the Plan on the card when only the Plan is out of date, or asking the human when a Done when item would have to change. Use this as the first step of the build phase, in the task that `ocnus task start` made for the card, and whenever asked to refresh a card's Plan or check it against what has merged, even if the request only says "refresh ABC-123". It changes no code, pushes nothing, and changes nothing on the card but the Plan unless the human says how a Done when item should change.
 ---
 
 # Refresh the Plan
 
-The refresh step is the first step of the build phase, before the build step. The plan step wrote the card's Plan when the card was written up, and the human approved it with the rest of the card at breakdown. That can be long before the card starts: a card that other cards block waits until they have merged, and ocnus's watch starts it then. By now the cards that blocked it, and others merged beside them, may have changed what the Plan describes, such as a file it names, a helper it reuses or a list it adds to. The refresh step reads what has merged since the Plan was written and brings the Plan up to date, so that the build step does not follow a Plan that is out of date.
+The refresh step is the first step of the build phase, before the build step. The plan step wrote the card's Plan when the card was written up, and the human approved it with the rest of the card at breakdown. That can be long before the card starts: a card that other cards block waits until they have merged, and ocnus's watch starts it then. With stacking on, a slice starts sooner, once the slice below it has passed its review step, on that slice's branch, and the refresh step reads that branch, as section 2 says. By now the cards that blocked it, and others merged beside them, may have changed what the Plan describes, such as a file it names, a helper it reuses or a list it adds to. The refresh step reads what has merged since the Plan was written and brings the Plan up to date, so that the build step does not follow a Plan that is out of date.
 
 The human is not watching while it runs. They read the hand-off afterwards, and when the Plan changed, each pull request says so and what changed, so that they never review the code against a Plan they have not seen.
 
@@ -34,6 +34,14 @@ That time is the Plan's time. When neither log has any of these hand-offs, as fo
 ## 2. Read what has merged since
 
 In each worktree, run `git fetch origin`, so that its default branch is as it is on GitHub now. `git symbolic-ref --short refs/remotes/origin/HEAD` names that branch, as `origin/<branch>`. A worktree with no `origin`, or whose fetch fails, is read as it is: say so in `flags`.
+
+**A stacked slice.** With stacking on, a slice starts once the slice below it, the slice before it under the same parent, has passed its review step, without waiting for its merge. Its branch was cut from the slice below's branch, so the Plan is checked against that branch, not against what has merged into the default branch, which has none of the slice below's work yet. Run `ocnus task stack <space> <card ID>`: it says whether the card is stacked, and names each repo's base, the branch its branch was cut from, and the commit it sits on. In each repo whose base is not the default branch, read that branch in place of what has merged, with the commit in place of `origin/<branch>`:
+
+1. All that the slice below changed, and any slice under it, though its pull request has not merged: `git diff origin/<branch>...<the commit>` shows it, against the default branch. Read it as closely as a blocker's merged pull request.
+2. Everything else that reached the slice below's branch since the Plan's time, such as a merge of the default branch into it: `git log --first-parent --since=<the Plan's time> --format='%h %cI %s' --name-only <the commit>`, read as **Everything else merged since** says below.
+3. In section 3, the code as it is at that commit, which `git show <the commit>:<path>` prints.
+
+A repo whose base is the default branch, and every other card that blocks the slice, which has merged, are read as below. When `ocnus task stack` fails, read every repo as for a card that is not stacked, and say in `flags` that the slice below's branch was not read.
 
 **What the blockers changed.** Read these first, and most closely: the card waited for these cards because its work builds on theirs. They are the cards on the card's `Blocked by:` lines and, for a slice, those on its parent's, which `ocnus linear read <parent ID>` gives, since they held every slice. For each one:
 
@@ -185,6 +193,7 @@ EOF
 | `ocnus linear` says it could not reach Linear | Run it once more. Writing the same Plan again leaves the card as it was |
 | `ocnus linear section` says the text above the section changed | Put it back from what you read at the start of this run, with the Linear tools, and tell the human |
 | The collapsed section shows as plain `>>>` text | Leave the content as it is and tell the human. Don't keep reformatting it |
+| `ocnus task stack` fails | Read every repo as for a card that is not stacked, and say in `flags` that the slice below's branch was not read |
 | `ocnus task log` can't read the hand-offs | Find each blocker's merges with `git log`, as section 2 says, and read those alone. Say in `flags` that the rest of what has merged was not read |
 | A blocker's pull requests can't be found, in its log or on any default branch | Say so in `flags`, naming the blocker, and go on with what you could read |
 | `gh` is missing or not signed in, so it can't show a pull request's changes | Read the change with `git show` on the commit that merged it instead. Name in `flags` each pull request you could not read either way |

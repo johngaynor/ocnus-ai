@@ -234,6 +234,37 @@ task_new_records_the_start() {
     fail "no starting row: $(q 'select * from handoffs')"
 }
 
+# The calls that started ocnus's watch on the merges, from every `hc run`
+# made, a line each.
+merges_runs() { grep -F '"ocnus-merges"' "$TMP/hc-runs.jsonl" 2>/dev/null || true; }
+
+# With stacking on, a review step that hands on to the pull request wakes
+# ocnus's watch, so that its pass starts the slice above on this slice. With
+# stacking off it wakes nothing, nor does a review step that sends the work
+# back to the build step, and the hand-off is recorded either way. The watch
+# runs only while a stacked start is due, so it needs a Linear key, and gh,
+# as it does for the merges.
+handoff_wakes_the_watch_at_review_only_with_stacking_on() {
+  local back='step: review
+status: done
+next: build
+summary: One item is not met.' onward='step: review
+status: done
+next: pr
+summary: Every Done when item is met.'
+  started_demo
+  stub_gh
+  export LINEAR_API_KEY=$KEY
+  hand "$onward" >/dev/null || fail "could not record the review step with stacking off"
+  [ -z "$(merges_runs)" ] || fail "with stacking off, the review step woke the watch: $(merges_runs)"
+  "$E" stack on >/dev/null || fail "could not turn stacking on"
+  hand "$back" >/dev/null || fail "could not record the review step that sends the work back"
+  [ -z "$(merges_runs)" ] || fail "a review step that sends the work back woke the watch: $(merges_runs)"
+  hand "$onward" >/dev/null || fail "could not record the review step with stacking on"
+  [ "$(merges_runs | grep -c '')" = 1 ] || fail "with stacking on, the review step did not wake the watch once: $(merges_runs)"
+  [ "$(q "select count(*) from handoffs where step = 'review'")" = 3 ] || fail "did not record the three review steps: $(rows)"
+}
+
 task_new_starts_without_sqlite() {
   started_demo
   export OCNUS_SQLITE=no-such-sqlite3
@@ -4366,6 +4397,7 @@ CASES="handoff_records_a_done_step handoff_prints_the_block_in_the_usual_order
   handoff_refuses_an_empty_block handoff_refuses_unknown_space_and_bad_card
   handoff_keeps_awkward_text handoff_takes_a_lowercase_card handoff_honors_ocnus_home
   handoff_without_sqlite_says_so task_new_records_the_start task_new_starts_without_sqlite
+  handoff_wakes_the_watch_at_review_only_with_stacking_on
   status_notes_missing_sqlite log_lists_a_cards_handoffs_in_order
   log_says_when_nothing_is_recorded log_fails_when_the_store_cannot_be_read
   handoff_says_when_it_cannot_write task_new_starts_when_the_store_cannot_be_written

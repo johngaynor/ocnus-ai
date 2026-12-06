@@ -18,7 +18,11 @@
 # commit statuses, is SUCCESS, or null, as for a pull request with no
 # checks. It is open while a check is pending, and once one has failed. A
 # review that the repo's rules ask for is not a check, so ready does not say
-# that GitHub would let it merge. Asking GitHub sits here alone, so that
+# that GitHub would let it merge. A pull request merged into another branch
+# than its repo's default branch, as a stacked slice's may be merged into the
+# slice below's branch (stack.sh), is below, not merged, until the commit at
+# its head is in the default branch (github_landed): its work has not reached
+# the default branch before then. Asking GitHub sits here alone, so that
 # another host, such as GitLab, can sit beside it later.
 #
 # `gh search prs` asks across repos too, but it cannot say whether an open
@@ -29,8 +33,10 @@
 # what the merge of each needs (github_mergeable): whether GitHub would merge
 # it as it stands, the commit at its head, and the method GitHub's merge
 # button would use for the human in its repo. Then one mutation merges each
-# (github_merge), by that method and only at that commit. Nothing else here
-# changes anything on GitHub, and nothing turns on auto-merge.
+# (github_merge), by that method and only at that commit. The stack pass moves
+# a stacked slice's pull request into its default branch once the slice below
+# has merged (github_retarget). Nothing else here changes anything on GitHub,
+# and nothing turns on auto-merge.
 
 # The most worktrees one call asks about. More are asked about in calls of
 # this many, so the common case stays one call.
@@ -62,7 +68,9 @@ github_repo() {
 
 # GitHub's answer to github_ask's call, read as one line for each branch it
 # asked about, p0 to p<$n - 1>, in order: merged, ready, open, closed or
-# conflict, then the pull request's URL; none when the branch has none; or
+# conflict, then the pull request's URL; below, the commit at its head, the
+# repo's default branch and the URL, for one merged into another branch;
+# none when the branch has none; or
 # failed and GitHub's words when it answered that repo with an error, such
 # as one it cannot find. A closed pull request is closed, whatever GitHub
 # says of its conflicts, and an open one is ready only when it can be merged
@@ -88,6 +96,9 @@ GITHUB_READ='input
     elif $repo == null then "failed \(([$errors[] | .message] | first) // "GitHub gave no answer for it")"
     else ($repo.pullRequests.nodes // [])[0] as $pr
       | if $pr == null then "none"
+        elif $pr.state == "MERGED" and ($merge | not) and ($pr.baseRefName | type) == "string"
+          and ($repo.defaultBranchRef.name | type) == "string" and $pr.baseRefName != $repo.defaultBranchRef.name
+          then "below \($pr.headRefOid // "-") \($repo.defaultBranchRef.name) \($pr.url)"
         elif $pr.state == "MERGED" then "merged \($pr.url)"
         elif $pr.state == "CLOSED" then "closed \($pr.url)"
         elif $merge then
@@ -111,11 +122,12 @@ GITHUB_CALL_WHY=''
 # or in calls of GITHUB_BATCH when more are given. Each line on stdin is a
 # key, which holds no space, the worktree, and its branch, with the unit
 # separator between them. It prints a line for each, in the same order:
-#   <key> merged|ready|open|closed|conflict <the pull request's URL>
+#   <key> merged|ready|open|closed|conflict|below <the pull request's URL>
 #   <key> none                       the branch has no pull request
 #   <key> failed <the worktree's folder>: <why>
-# ready is an open pull request that can be merged and whose checks passed
-# (GITHUB_READ). A call that fails as a whole, such as with GitHub out of
+# ready is an open pull request that can be merged and whose checks passed,
+# and below one merged into another branch than the default branch, whose
+# head is not in it yet (GITHUB_READ). A call that fails as a whole, such as with GitHub out of
 # reach, fails every line it asked about, with gh's words, which
 # GITHUB_CALL_WHY keeps.
 # GITHUB_SIGN_IN is 1 then when gh needs signing in: it exits 4 when it has
@@ -160,7 +172,7 @@ github_pulls() {
 #   github_ask <a folder for gh's answers> <true|false> <ask>...
 github_ask() {
   local scratch=$1 merge=$2 sep=$'\x1f' ask i owner name branch n=0 at=() args=() vars='' body='' code=0 why answer line
-  local fields='nodes { url state mergeable statusCheckRollup { state } } }'
+  local fields='nodes { url state mergeable baseRefName headRefOid statusCheckRollup { state } } } defaultBranchRef { name }'
   [ "$merge" != true ] || fields='nodes { id url state mergeStateStatus headRefOid } } viewerDefaultMergeMethod'
   shift 2
   for ask in "$@"; do
@@ -183,6 +195,7 @@ github_ask() {
       i=${at[n]}
       case $line in
         'failed '*) lines[i]="failed ${wts[i]##*/}: ${line#failed }" ;;
+        'below '*) lines[i]=$(github_landed "${wts[i]}" ${line#below }) ;;
         *) lines[i]=$line ;;
       esac
       n=$((n + 1))
@@ -194,6 +207,22 @@ github_ask() {
   if [ "$code" = 4 ] || grep -qF 'HTTP 401' "$scratch/err" 2>/dev/null; then GITHUB_SIGN_IN=1; fi
   [ -n "$GITHUB_CALL_WHY" ] || GITHUB_CALL_WHY=${why:-gh failed}
   for i in "${at[@]}"; do lines[i]="failed ${wts[i]##*/}: ${why:-gh failed}"; done
+}
+
+# A pull request merged into another branch than the default branch, as
+# GITHUB_READ says below of it: merged, with its URL, once the commit at its
+# head is in the default branch, as GitHub has it once fetched, else below.
+# Its work has reached the default branch then, as when the pull request it
+# was merged into has merged there too.
+#   github_landed <worktree> <head commit> <default branch> <URL>
+github_landed() {
+  local wt=$1 head=$2 default=$3 url=$4
+  git -C "$wt" fetch -q origin "$default" 2>/dev/null || true
+  if [ "$head" != - ] && git -C "$wt" merge-base --is-ancestor "$head" "refs/remotes/origin/$default" 2>/dev/null; then
+    printf 'merged %s\n' "$url"
+  else
+    printf 'below %s\n' "$url"
+  fi
 }
 
 # Ask GitHub what the merge of each branch's newest pull request needs, in
@@ -238,5 +267,20 @@ github_merge() {
     why="GitHub took the merge, but the pull request is still $state, as in a repo that merges through a queue"
   why=${why//[[:cntrl:]]/ }
   GITHUB_MERGE_WHY=${why:-gh failed}
+  return 1
+}
+
+# Move a pull request into another base branch, as `gh pr edit --base` does:
+# the stack pass moves a stacked slice's into its default branch once the
+# slice below has merged (stack.sh). It fails with gh's words in
+# GITHUB_RETARGET_WHY.
+#   github_retarget <the pull request's URL> <the base branch>
+GITHUB_RETARGET_WHY=''
+github_retarget() {
+  local out
+  GITHUB_RETARGET_WHY=''
+  out=$(gh pr edit "$1" --base "$2" 2>&1 >/dev/null) && return 0
+  out=$(printf '%s' "$out" | sed -n '/[^[:space:]]/{p;q;}')
+  GITHUB_RETARGET_WHY=${out:-gh failed}
   return 1
 }
