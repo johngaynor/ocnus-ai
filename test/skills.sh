@@ -1601,7 +1601,7 @@ review_profiles_carry_the_review_rules() {
   local f want
   for f in $REVIEW_PROFILES; do
     for want in '~/.config/ocnus/.env' LINEAR_API_KEY api.linear.app herdr-app 'mktemp -d' \
-        OCNUS_HOME '~/Dev/ocnus' 'bash 3.2' subagents CLAUDE.md README.md herdr/README.md; do
+        OCNUS_HOME '~/Dev/ocnus' 'bash 3.2' subagents CLAUDE.md README.md herdr/README.md herdr/guide/; do
       grep -qF -- "$want" "$f" || fail "${f##*/} does not mention $want"
     done
   done
