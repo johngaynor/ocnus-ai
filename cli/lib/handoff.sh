@@ -832,8 +832,10 @@ cards_sql() {
 # partial, true when a step of the card is not recorded; what the card list
 # in Herdr shows of it, its stand, running, word, mark and need, and whether
 # its row has Close and a close waits for it, close and closing (cards_sql);
-# and then counts: the eight steps in order, each with how many cards stand
-# on it, a mark for each card and its text (counts_sql).
+# the card it is built on, below, the slice below a stacked slice and null
+# for any other card (stack_below_sql, in stack.sh), which the card list
+# draws its row under; and then counts: the eight steps in order, each with
+# how many cards stand on it, a mark for each card and its text (counts_sql).
 # With all 1, as `task log --all` lists the space: each card's line starts
 # with the space's name, and with no card it prints nothing.
 #   log_cards <space> <json: 1 or 0> <view> [<all: 1 or 0>]
@@ -855,6 +857,7 @@ log_cards() {
             'partial', json(case when t.missing > 0 then 'true' else 'false' end),
             'stand', s.stand, 'running', json(case when s.running then 'true' else 'false' end),
             'word', s.word, 'mark', s.mark, 'need', s.need,
+            'below', $(stack_below_sql "$name" latest.card),
             'close', json(case when s.close then 'true' else 'false' end),
             'closing', json(case when s.closing then 'true' else 'false' end)) as c
           from latest left join agents using (card) join told t on t.part = 2 and t.card = latest.card

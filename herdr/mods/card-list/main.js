@@ -1,7 +1,9 @@
 // The card list: the cards of the ocnus space that is showing in Herdr, in
 // the middle column of the vibe layout, in two views. Agents lists the cards
-// that are running, the ones that need the human first. Linear lists every
-// open card of the space's teams under its parent card.
+// that are running, the ones that need the human first, with a card that is
+// built on another running card, as a stacked slice is on the slice below
+// it, under that card's row and further in. Linear lists every open card of
+// the space's teams under its parent card.
 //
 // Which ocnus space a Herdr space is, which cards are open and how each one
 // stands are the ocnus command's to say. `ocnus space ls --json` names the
@@ -9,11 +11,13 @@
 // its title, its status in Linear, its parent, its place among the parent's
 // sub-issues and whether it is held. `ocnus task log <space> --json` gives
 // each card with hand-offs the step it stands on, whether it is running, its
-// word, the word's mark, its need, how long it has been so and what its
-// agents have used in all, and the steps in order, with its counts. This mod
-// joins the two by card ID and draws them. It holds no rules about steps,
-// agents or hand-offs: which cards are running, each one's word and colour
-// and the order of need all arrive from the command.
+// word, the word's mark, its need, the card it is built on, how long it has
+// been so and what its agents have used in all, and the steps in order, with
+// its counts. This mod joins the two by card ID and draws them. It holds no
+// rules about steps, agents or hand-offs: which cards are running, each
+// one's word and colour, the order of need and the card each is built on
+// all arrive from the command. order.js puts the rows of Agents in order
+// from them, a stack together, and says how far in each row starts.
 //
 // A click on a running card's row sets Herdr's shared value `ocnus.open` to
 // that card, which the opened agent shows on the right of the layout, and the
@@ -41,6 +45,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, spaces, panes, terminals, notify, theme, window, checking, appHome, shared, setShared, run, layout } from "herdr";
+import { idOrder, agentOrder } from "./order.js";
 import { commands, opened } from "./show.js";
 
 // How often to see whether another space is showing, or Herdr's tabs in it
@@ -77,6 +82,9 @@ const NOT_STARTED = new Set(["triage", "backlog"]);
 // Where a held card stands: approved, with its work not started, as
 // `task start` holds it.
 const HELD_AT = "start";
+// How much further in a row of Agents starts for each level of its depth,
+// as order.js gives it: a level for each card its row is drawn under.
+const STACK_PX = 20;
 const VIEWS = { agents: "running now · needs you first", linear: "every open card · by parent" };
 
 // The colour of each mark, as the Step counts section colours its dots: red
@@ -90,7 +98,9 @@ const colors = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2,
 // rows, so that a mistake in any of them fails the check. The log gives
 // every word and mark, its cards out of the order of need, a running card
 // that the cards do not list, a row with tokens and rows without, a row that
-// can be closed and one whose close waits. The cards
+// can be closed and one whose close waits, a stack of three running cards,
+// ABC-17 built on ABC-12 and that on ABC-9, and ABC-15, built on a card that
+// is not running. The cards
 // give a card being started, a held card, an approved card in grey, a
 // running parent, a parent with no agent that is not in the list, and cards
 // with no parent.
@@ -98,14 +108,15 @@ const SAMPLE_STEPS = ["define", "plan", "breakdown", "start", "refresh", "build"
 const SAMPLE_LOG = {
   steps: SAMPLE_STEPS,
   cards: [
-    { card: "ABC-12", stand: "build", running: true, word: "Working", mark: "working", need: 3, for: "14m 02s",
-      agent: null, tokens: { total: 1800000, short: "1.8M" } },
-    { card: "ABC-17", stand: "build", running: true, word: "Stuck", mark: "stuck", need: 0, for: "1h 02m",
+    { card: "ABC-12", stand: "build", running: true, below: "ABC-9", word: "Working", mark: "working", need: 3,
+      for: "14m 02s", agent: null, tokens: { total: 1800000, short: "1.8M" } },
+    { card: "ABC-17", stand: "build", running: true, below: "ABC-12", word: "Stuck", mark: "stuck", need: 0, for: "1h 02m",
       agent: { state: "stopped", label: "agent stopped without handing off", for: "12m 30s" }, tokens: { total: 900000, short: "900k" } },
     { card: "ABC-9", stand: "pr", running: true, word: "Merge?", mark: "ready", need: 2, for: "1h 10m",
       agent: null, tokens: { total: 1200000, short: "1.2M" } },
-    { card: "ABC-15", stand: "review", running: true, word: "Permission", mark: "needs-human", need: 1, for: "20m 00s",
-      agent: { state: "blocked", kind: "permission", label: "agent waiting on a permission prompt", for: "1m 10s" }, tokens: null },
+    { card: "ABC-15", stand: "review", running: true, below: "ABC-19", word: "Permission", mark: "needs-human", need: 1,
+      for: "20m 00s", agent: { state: "blocked", kind: "permission", label: "agent waiting on a permission prompt", for: "1m 10s" },
+      tokens: null },
     { card: "ABC-22", stand: "breakdown", running: true, word: "Approve?", mark: "needs-human", need: 1, for: "3m 05s",
       agent: null, tokens: { total: 640000, short: "640k" } },
     { card: "ABC-14", stand: "plan", running: true, word: "Asking", mark: "needs-human", need: 1, for: "6m 40s",
@@ -251,20 +262,6 @@ function runAll(list) {
   for (const [name, args] of list) run(name, args);
 }
 
-// A card ID's team key and number.
-function idParts(id) {
-  const text = String(id ?? "").toUpperCase();
-  const m = text.match(/^(.*)-([0-9]+)$/);
-  return m ? [m[1], Number(m[2])] : [text, 0];
-}
-// Card IDs in order: by team key, then by number, read as a number, so that
-// ABC-9 comes before ABC-17.
-function idOrder(a, b) {
-  const [ka, na] = idParts(a);
-  const [kb, nb] = idParts(b);
-  return ka < kb ? -1 : ka > kb ? 1 : na - nb;
-}
-
 // What its agents have used, as "640k tok", from the figures `task log`
 // gives the card: nothing for a card with none, never 0.
 function tokens(c) {
@@ -315,16 +312,19 @@ function linearRow(k, c, steps, place) {
 }
 
 // The cards that are running, as the log says, in the order of need, and
-// then by ID, so that a row moves only when its word changes. A card that
-// `task ls` does not list, as every card when it failed, has no title and no
-// line about its parent. A row here, and only here, has Close when the log
-// says its card can be closed, which reads Closing… while the log says a
-// close waits for it.
+// then by ID, so that a row moves only when its word changes, with a card
+// that is built on another running card under it, as order.js gives them:
+// every running card has a row, so the toggle counts them all. A row's depth
+// is how many levels in it starts, and its on the ID of the card its card is
+// built on when that card has no row to draw it under, as one that has
+// merged or is not running, else null. A card that `task ls` does not list,
+// as every card when it failed, has no title and no line about its parent.
+// A row here, and only here, has Close when the log says its card can be
+// closed, which reads Closing… while the log says a close waits for it.
 function agentRows(log, listed) {
-  return log.cards.filter((c) => c?.running === true && typeof c.card === "string")
-    .sort((a, b) => (a.need ?? 9) - (b.need ?? 9) || idOrder(a.card, b.card))
-    .map((c) => ({ ...runningRow(c, listed.get(c.card.toUpperCase()) ?? null, log.steps, true),
-      close: c.close === true, closing: c.closing === true }));
+  return agentOrder(log.cards).map(({ c, depth, on }) => ({
+    ...runningRow(c, listed.get(c.card.toUpperCase()) ?? null, log.steps, true),
+    close: c.close === true, closing: c.closing === true, depth, on }));
 }
 
 // The cards `task ls` listed, each under its parent's row: the parents by ID,
@@ -846,15 +846,21 @@ export default class CardList extends View {
   }
 
   // A card's row: its place under its parent in Linear, its ID, its title
-  // and, in Agents, the line about its parent, its steps, its word, Close
-  // when its card can be closed, and at the end its time and tokens, Start,
-  // or what it waits on, which `wide` makes room for in Linear. Only a
-  // running card's row has a click, which opens its agent (openAgent), and
-  // it is drawn selected while its agent is the one open.
+  // and, in Agents, the line under it, its steps, its word, Close when its
+  // card can be closed, and at the end its time and tokens, Start, or what
+  // it waits on, which `wide` makes room for in Linear. In Agents, the row
+  // of a card drawn under the card it is built on starts further in, by its
+  // depth, and is in all else the row it would be alone. The line under the
+  // title starts with the card it is built on when its row is not under that
+  // card's, as `on ABC-9`, before the line about its parent. Only a running
+  // card's row has a click, which opens its agent (openAgent), and it is
+  // drawn selected while its agent is the one open.
   row(r, key, space, open, starting, wide, t) {
     const word = colors(t)[r.tone] ?? t.dim;
     const end = v_flex().w(wide ? 96 : 60).flex_none().items_end().justify_center().text_size(11.5).text_color(t.dim);
+    const under = [r.on ? `on ${r.on}` : null, r.parent].filter(Boolean).join(" · ");
     return h_flex().id(key).flex_none().min_h(36).px(10).py(4).gap(10).items_center().rounded(8)
+      .when(r.depth > 0, (el) => el.pl(10 + STACK_PX * r.depth))
       .when(r.opens && open, (el) => el.bg(t.selected))
       .when(r.opens && !open, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
       .when(r.opens, (el) => el.on_click((_e, cx) => this.openAgent(space, r.id, cx)))
@@ -862,7 +868,7 @@ export default class CardList extends View {
       .child(div().w(58).flex_none().truncate().text_size(11.5).text_color(t.dim).child(r.id))
       .child(v_flex().flex_1().min_w(0)
         .child(div().truncate().text_color(r.opens ? t.foreground : t.muted).child(r.title))
-        .when(r.parent !== null, (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(r.parent))))
+        .when(under !== "", (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(under))))
       .child(this.bar(key, r, t))
       .child(div().w(84).flex_none().truncate().text_size(12).text_color(word)
         .when(Boolean(r.tone), (el) => el.font_semibold()).child(r.word))

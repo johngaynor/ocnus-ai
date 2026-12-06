@@ -2,6 +2,7 @@
 
 The card list, at the top of the `vibe` layout's middle column, and in a column of its own beside the terminals on `showcase`: the cards of the space that is showing, in two views.
 Agents lists the cards running now, the ones that need you first; Linear lists every open card under its parent card, with Start for a card not approved yet.
+In Agents, a card built on another running card, as a stacked slice is on the slice below, is drawn under it.
 A row in Agents has Close once the card's session has nothing left to do, in its write-up phase, for research or in its build phase.
 A click on a running card opens its agent on the right.
 See [The card list](#the-card-list).
@@ -22,6 +23,17 @@ It shows the cards of the space that is showing in two views, so that you can te
   A card you start with `task new` is running as soon as its write-up tab is open.
 - **Its rows come in order of need**: Stuck first, then Permission, Approve? and Asking together, then Merge?, then Working.
   Rows of the same need come in the order of their IDs, by number, so a row moves only when its status changes.
+- **A card built on another is drawn under it.**
+  With stacking on, a slice starts on the slice below's branch before that slice has merged (see [Stacking slices](../../../guide/tasks/stacking-slices.md)), so what happens to the slice below, such as a conflict, a change you ask for or its merge, reaches the slice built on it.
+  A running card that is built on another running card has its row directly under that card's row, with its ID and title starting further right, as the Linear view draws a sub-issue under its parent card.
+  The card it is built on is the slice below that `ocnus task stack` names for it.
+  A longer stack nests a level further for each card: with LAB-297, LAB-298 and LAB-299 all running, each built on the one before, LAB-298 is under LAB-297, and LAB-299 is under LAB-298 and further right than it.
+  A stack is placed as one group, where its most urgent card would be placed alone in the order of need.
+  In the group, the card the others are built on comes first and each card built on it follows, whatever their statuses, so a change of status never moves a card away from the card it is built on.
+  When the card it is built on is not in Agents, because it has merged or is not running, the card on top is a row of its own, not further right, and the line under its title starts with a note naming that card, as `on LAB-297`.
+  The note stays once that card has merged, for as long as the card on top is running, since `task stack` goes on naming the slice below it.
+  A card built on no other has no note, and a card in no stack is placed by its own need and ID.
+  A row under another shows all that any row of Agents shows, opens its card's agent with a click and keeps its Close, and the toggle still counts every running card.
 - **A row shows** the card's ID, its title and, under it, which sub-issue of which parent card it is, as `2/4 of LAB-30` and that card's title, or `no parent card`.
   Then a bar of eight boxes, one for each step, define, plan, breakdown, start, refresh, build, review and pr: the box of the step the card stands on, as `task log` has it, is in the colour of its status, the boxes before it are done, and the bar's tooltip names the step.
   A research card stands on `research`, its one step, which has no box, so its eight boxes are all still to come, and its tooltip says `research`.
@@ -77,6 +89,7 @@ It shows the cards of the space that is showing in two views, so that you can te
   When the cards cannot be read from Linear, Linear says why in the words of `task ls`, such as no Linear key saved or Linear out of reach, and Agents still lists the running cards, each with its ID, its bar, its status and its time.
 - **It works nothing out itself.**
   The space comes from `ocnus space ls --json`, the cards, with their parents, places and blockers, from `ocnus task ls <space> --json`, and where each card stands, whether it is running, its status, its colour and its place in the order of need, with its time and its tokens, from `ocnus task log <space> --json` (see [Hand-offs](../hand-offs/stuck-agents.md)), joined by card ID.
+  The card each card is built on comes from `task log` too, as its `below`: the card list draws a stack, and the note on a card whose slice below is not in Agents, from that alone, and runs no other command for it.
   Whether a row has Close, and whether a close waits for its card, come from `task log` too, which reads them from herdr-core each time, as it reads the tabs.
   When `ocnus` is not on Herdr's `PATH`, it runs the copy the mod is linked from.
 
