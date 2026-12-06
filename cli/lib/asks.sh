@@ -673,9 +673,14 @@ merge_how() {
 # pass, is each merged, by the method GitHub's merge button would use for the
 # human in its repo and at the commit that call saw (github_merge). One
 # closed without merging, in conflict, blocked, behind, a draft, or not
-# worked out yet stops it with none merged, naming it and why. Then the
-# watch is woken to record the merge. It merges whatever the agent is doing,
-# running or not: the merge is the human's own.
+# worked out yet stops it with none merged, naming it and why. One in a
+# stack on GitHub (stack_linked, in stack.sh) is merged with GitHub's
+# asynchronous merge instead, which GitHub asks for to merge a stacked pull
+# request, and which merges every open one below it in the stack with it,
+# waiting for GitHub to say it merged (github_merge_async). Then the
+# watch is woken to record the merge, of each card the merge brought in. It
+# merges whatever the agent is doing, running or not: the merge is the
+# human's own.
 #   answer_merge <space> <the space's folder> <card>
 answer_merge() {
   local name=$1 dir=$2 card=$3 tdir sep=$'\x1f' j
@@ -696,7 +701,7 @@ answer_merge() {
   # What GitHub said of each worktree's branch: the open pull requests it
   # would merge as they stand, and what stands in the way of any other.
   local key state rest status method pull oid url why merged=0 problems=''
-  local ids=() methods=() oids=() urls=()
+  local ids=() methods=() oids=() urls=() repos=()
   while read -r key state rest; do
     why='' url=$rest
     case $state in
@@ -706,7 +711,9 @@ answer_merge() {
       open)
         read -r status method pull oid url <<< "$rest"
         case $status in
-          CLEAN | HAS_HOOKS | UNSTABLE) ids+=("$pull") methods+=("$method") oids+=("$oid") urls+=("$url") ;;
+          CLEAN | HAS_HOOKS | UNSTABLE)
+            ids+=("$pull") methods+=("$method") oids+=("$oid") urls+=("$url") repos+=("${TASK_WTS[key]##*/}")
+            ;;
           DIRTY) why='it is in conflict with its base branch' ;;
           BLOCKED) why='GitHub blocks its merge, as with a required check not passed or a required review missing' ;;
           BEHIND) why='it is behind its base branch, and its repo wants it up to date first' ;;
@@ -732,12 +739,20 @@ None was merged, nothing was forced and no auto-merge was turned on."
     die "$card's pull requests have merged already, so nothing was merged. ocnus's watch records the merge within a minute."
   fi
 
-  local done_urls=''
+  local done_urls='' link
   for ((j = 0; j < ${#ids[@]}; j++)); do
-    if ! github_merge "$scratch" "${ids[j]}" "${methods[j]}" "${oids[j]}"; then
-      die "GitHub did not merge ${urls[j]}: $GITHUB_MERGE_WHY${done_urls:+. Merged before it:$done_urls}. Nothing was forced, and no auto-merge was turned on."
+    link=$(stack_linked "$name" "$card" "${repos[j]}" 2>/dev/null) || link=''
+    if [ -n "$link" ]; then
+      if ! github_merge_async "$scratch" "${urls[j]}" "${methods[j]}" "${oids[j]}"; then
+        die "GitHub did not merge ${urls[j]}: $GITHUB_MERGE_WHY${done_urls:+. Merged before it:$done_urls}. Nothing was forced, and no auto-merge was turned on."
+      fi
+      say "merged   ${urls[j]} $(merge_how "${methods[j]}"), with each open pull request below it in its stack on GitHub"
+    else
+      if ! github_merge "$scratch" "${ids[j]}" "${methods[j]}" "${oids[j]}"; then
+        die "GitHub did not merge ${urls[j]}: $GITHUB_MERGE_WHY${done_urls:+. Merged before it:$done_urls}. Nothing was forced, and no auto-merge was turned on."
+      fi
+      say "merged   ${urls[j]} $(merge_how "${methods[j]}")"
     fi
-    say "merged   ${urls[j]} $(merge_how "${methods[j]}")"
     done_urls="$done_urls ${urls[j]}"
   done
   merges_wake

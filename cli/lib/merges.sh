@@ -59,9 +59,14 @@
 # while one is due (stack_due). In each card's turn, a stacked card whose
 # slice below has merged is the stack pass's (stack_move): it moves its pull
 # requests onto the default branch, or wakes its agent to, and they are
-# looked at again at the next pass. A conflict GitHub shows for a stacked card
-# still on the slice below's branch is the stack pass's too, so its turn wakes
-# no agent for it. After the cards' turns, the stack pass brings each stacked
+# looked at again at the next pass; one in a stack on GitHub, GitHub moves,
+# and the stack pass takes its branch as GitHub rebased it. A conflict GitHub
+# shows for a stacked card still on the slice below's branch is the stack
+# pass's too, so its turn wakes no agent for it, and the stack pass links its
+# open pull requests into a stack on GitHub with the ones below them, where
+# the repo lets it (stack_link). So is the bottom slice of a stack on GitHub
+# once the default branch has moved ahead of it: the stack pass brings it up
+# to date with the default branch by a rebase. After the cards' turns, the stack pass brings each stacked
 # slice onto a change pushed to the slice below's branch (stack_follow), and
 # the watch runs while a stack is open (stack_open), whether or not a card
 # waits on its merge. A pull request merged into another branch
@@ -318,7 +323,9 @@ merges_launchd() {
 # agent idle in it is ended first, as `task close` ends one: /exit, then up to
 # CLOSE_EXIT_WAIT seconds for its shell, and never killed (end_agent, with
 # nowait, so that a turn started since the pass looked is not waited on).
-# Once no agent runs there, task_finish removes the task's worktrees, branch
+# Once no agent runs there, a worktree whose pull request is in a stack on
+# GitHub is brought in line with its head as GitHub merged it (stack_finish,
+# in stack.sh), and task_finish removes the task's worktrees, branch
 # and folder, then closes the tab, or with the app closed ends its terminals
 # in herdr-core. It runs in a subshell, since it changes folder and stops
 # with exit, and with -e, as when it is run as a command; what it says is
@@ -350,6 +357,7 @@ merge_finish() {
       done
       ;;
   esac
+  stack_finish "$space" "$card"
   out=$(set -e; task_finish "$space" "$card" 2>&1) || rc=$?
   [ -z "$out" ] || printf '%s\n' "$out"
   [ "$rc" != 0 ] || return 0
@@ -875,7 +883,9 @@ merges_pulls() {
 # default branch, or wakes its agent to, and the card is left for the next
 # pass, but for a pull request closed. So is a conflict of a stacked card
 # still on the slice below's branch: it comes of a change pushed below, which
-# the stack pass brings in, or wakes its agent for (stack_follow). A card
+# the stack pass brings in, or wakes its agent for (stack_follow). So is the
+# bottom slice of a stack on GitHub behind its default branch, which the
+# stack pass brings up to date with it, or wakes its agent to. A card
 # with no lines of github_pulls is one that GitHub was not asked about, as
 # one with no task on this machine. MERGES_SAW is what it saw, for the
 # card's file.
