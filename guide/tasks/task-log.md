@@ -34,6 +34,7 @@ At the end it says what the step the card is in has used so far, and what the ca
   Each model turn of the Claude Code sessions the card's agents ran in, the turns of the subagents they started included, each counted once.
   A step's figures are those of the turns after the row before it, up to its own row.
   The write-up agent's last words, after `task start` has recorded its row, count on that row, and the build phase's agent's words after its merge is recorded count on the merge's row.
+  The words of the agent of a card you closed before it was built, after it has recorded the card's end, count on the end's row the same way.
 - **The tokens.**
   `in` is all that went into the model: new input, and what was read from the prompt cache and written to it.
   The share in brackets is the cache share: how much of what went in was read from the cache.
@@ -56,7 +57,7 @@ At the end it says what the step the card is in has used so far, and what the ca
 - **What is not in it.**
   Claude Code sessions you start yourself, and, for a card that was sliced, its slices' figures: each slice has its own.
 
-Leave the card out to see every card in the space that has hand-offs, newest first, with where each stands, such as waiting on you, or merged, and what it has used in all, or `tokens not recorded`.
+Leave the card out to see every card in the space that has hand-offs, newest first, with where each stands, such as waiting on you, merged, or closed, for a card you closed before it was built, and what it has used in all, or `tokens not recorded`.
 `--json` gives every card's total in one call:
 
 ```sh

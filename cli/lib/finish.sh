@@ -343,11 +343,11 @@ discard_task() {
 
 # Close a tab of a space: the one of that name, in the space, while the Herdr
 # app answers; otherwise its terminals in herdr-core (end_task_terminals).
-# `task finish` closes a task's tab with it, and `task close` a card's
-# write-up tab (close.sh). It is the last thing `task finish` does, because
-# run in that tab, closing it ends the command. No `confirmed`, so Herdr asks
-# first when it is the space's last tab, since closing that one closes the
-# space.
+# `task finish` closes a task's tab with it, and `task close` the tab of the
+# session it puts away (close.sh). It is the last thing `task finish` does,
+# because run in that tab, closing it ends the command. No `confirmed`, so
+# Herdr asks first when it is the space's last tab, since closing that one
+# closes the space.
 #   $1 the space   $2 its folder   $3 the tab's name
 close_task_tab() {
   local name=$1 dir=$2 tab=$3 id

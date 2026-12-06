@@ -49,10 +49,10 @@
   | `mark` | The word's colour, as the marks of `counts` name them: `stuck` for Stuck, `ready` for a Merge? that is ready to merge, `working` for Working, and `needs-human` for the rest; `null` with no word |
   | `need` | The word's place in the order of need: 0 for Stuck, 1 for Permission, Approve? and Asking, 2 for Merge? and 3 for Working; `null` with no word |
   | `below` | The ID of the card it is built on, the slice below a stacked slice, as `ocnus task stack` names it, which Agents draws the card's row under while both are running (see [Stacking slices](../../../guide/tasks/stacking-slices.md)); `null` for a card built on no other |
-  | `close` | `true` when the card's row in Agents has Close: the card is running in its write-up phase or for research, its latest hand-off's step `new`, `define`, `plan`, `breakdown` or `research`, and it is Stuck, or its agent's turn has ended there (`idle` or `done`, or no agent running in the tab), or `closing` is `true` |
-  | `closing` | `true` while a `task close` that ocnus started in herdr-core waits for the card's agent's turn to end: a live terminal named `ocnus-close-<card>`, with the card in lower case (see [Putting the write-up away](../putting-the-write-up-away.md)) |
+  | `close` | `true` when the card's row in Agents has Close: the card is running, in its write-up phase, for research or in its build phase, and it is Stuck, or its agent's turn has ended in the tab it is looked for in (`idle` or `done`, or no agent running in the tab), or `closing` is `true` |
+  | `closing` | `true` while a `task close` that ocnus started in herdr-core waits for the card's agent's turn to end: a live terminal named `ocnus-close-<card>` for a card in its write-up phase or for research, or `ocnus-close-build-<card>` for a card in its build phase, with the card in lower case (see [Putting the write-up away](../putting-the-write-up-away.md)) |
 
-  - `stand`: `null` once its pull requests have merged, or once a research card is closed.
+  - `stand`: `null` once its pull requests have merged, or once you have closed the card before it was built, a research card or one closed during its write-up (see [Hand-offs: cards closed before they are built](closed-cards.md)).
     A research card stands on `research`, which is none of the eight steps, so it is in no count.
   - `running`: At `start`, the card is approved, and it is running only while its write-up agent is working, blocked or has hit an error.
     `false` with no tab to look in.
@@ -61,11 +61,13 @@
     The approval and the merge are told as `task asks` tells them.
   - `below`: `null` for a card that is not stacked, and for the bottom slice of a stack on GitHub.
     It stays once the slice below has merged, as `task stack` goes on naming that slice.
-  - `close`: `false` for a card in its build phase, Stuck or not, which has no Close yet.
+  - `close`: The rule is the same in every phase, so a card in its build phase has it when it is Stuck, and while its pull requests wait on you to merge them, once its agent's turn has ended.
+    `false` for a card that is not running, as once its tab has closed.
   - `closing`: Read with one `hc ls --json` each time, since that terminal has no labels; `false` with no tab to look in.
+    The close `task start` starts for a card's write-up session is not the card's once its build phase has started, so it does not make `closing` `true` then.
 
   A card's own view, `task log <space> <card> --json`, gives its `stand`, `word` and `mark` too, from the same reading as the list's, so that the opened agent's header and the card's row in the card list agree, but for the `word` of a card whose merge is recorded, which is `Merged`, with no `mark`.
-  A research card whose end is recorded has `Closed` for its `word` in the same way, since nothing merged.
+  A card you closed before it was built, a research card or one closed during its write-up, has `Closed` for its `word` in the same way once its end is recorded, since nothing merged.
   Beside them it gives the card's `terminal`, the address of the terminal Herdr shows its agent in: of the tab its agent is looked for in, the terminal its state was read from, or the first live one when none reports a state, and `null` with no such tab open, or once the card has merged.
   It gives its `pulls`, the links of the pull requests named in the text of its latest run's pr hand-offs, each once, the first named first: `[]` before the pr step, and with no `jq`.
   And it gives its `trace`, the Trace of its latest run, for the opened agent (see [The opened agent](../mods/needs-you.md#the-opened-agent)), `null` for a card with no hand-off.

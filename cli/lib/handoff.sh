@@ -34,8 +34,10 @@ HANDOFF_KEYS='step status next summary flags approved question options answer re
 # research is the one step of a card typed research, which `task new` starts
 # in the write-up phase's place (record_start): it answers the card's
 # question on the card, and once the human closes the card it hands on to
-# merged, where the card ends, with nothing merged. The log says closed for
-# that end (log_view).
+# merged, where the card ends, with nothing merged. So do define, plan and
+# breakdown, when the human says the card is done before it is built, as
+# when other cards have built what it asks. The log says closed for such an
+# end (log_view), where it says merged for pr's.
 # quick is the step of a card started with `task new --quick`, in the
 # write-up phase's place too (record_start): it writes a short Specification
 # and Plan and asks the human to approve the card, and hands on to start once
@@ -48,6 +50,13 @@ HANDOFF_KEYS='step status next summary flags approved question options answer re
 # card written up in full, so its task is thrown away and a new write-up
 # session starts at define (`task new`, in task.sh, and close.sh).
 HANDOFF_STEPS='define plan breakdown research quick start refresh build review pr merged'
+# The steps whose done hand-off with merged next ends the card with nothing
+# merged, once the human has closed it: the write-up phase's, when the human
+# says the card is done, and a research card's. The card is closed then, not
+# merged, and its session is put away (task_handoff). CLOSED_STEPS_SQL is the
+# same list for SQL's in.
+CLOSED_STEPS='define plan breakdown research'
+CLOSED_STEPS_SQL="'define', 'plan', 'breakdown', 'research'"
 # A block is a summary. A line longer than this is not one, and a very long
 # line is slow to check and too big to hand to sqlite3 as an argument.
 HANDOFF_LINE_MAX=2000
@@ -67,7 +76,9 @@ human replied to a needs-human hand-off) or failed (needs reason). step and
 next are one of: $HANDOFF_STEPS.
 start and merged are only ever next: \`ocnus task start\` records start,
 and merged is where a card ends. research done needs next: merged, since a
-research card ends once it is closed. quick done needs next: start, right
+research card ends once it is closed. define, plan or breakdown done names
+next: merged once the human closes the card as done, which ends it there
+too, as closed. quick done needs next: start, right
 after the human's answer approved the card, recorded as quick answered, or
 next: define, for the full write-up. build done takes next: define for a
 quick card alone, whose change outgrew its short Plan and which the human
@@ -317,14 +328,22 @@ task_handoff() {
   # ocnus's watch on the merges (merges.sh) or by a hand-off, the card's
   # run is over: a second record of the merge, or anything after it, would
   # make the log say it twice.
-  [ "$id" != merged ] || [ "$step" != research ] ||
-    die "$card is closed already, so this hand-off was not recorded. Its research has ended, and task log shows $card as closed, so there is nothing more to record for it."
-  [ "$id" != merged ] ||
+  # A card the human closed before it was built has nothing merged: it is
+  # told by the step that ended it, or by this block's when the store cannot
+  # say.
+  if [ "$id" = merged ]; then
+    local ended
+    ended=$(store "$STORE" "select step from handoffs where space = $(sql_str "$name") and card = $(sql_str "$card")
+      order by id desc limit 1;") || ended=''
+    [ -n "$ended" ] || ended=$step
+    ! in_list "$ended" "$CLOSED_STEPS" ||
+      die "$card is closed already, so this hand-off was not recorded. Its run ended at $ended once the human closed it, and task log shows $card as closed, so there is nothing more to record for it."
     die "$card's merge is recorded already, so this hand-off was not recorded. Every pull request for $card has merged, and task log shows $card as merged, so there is nothing more to record for it."
+  fi
   for key in $HANDOFF_KEYS; do
     [ -z "${!key}" ] || printf '%s: %s\n' "$key" "${!key}"
   done
-  # The card moves in Linear at four hand-offs. The hand-off is recorded by
+  # The card moves in Linear at five hand-offs. The hand-off is recorded by
   # now, so a card that cannot be moved is a note, never a failure. It goes to
   # stderr, so that stdout is the block as it was recorded.
   #   - The human has approved the card, and its sub-issues exist when it was
@@ -345,17 +364,27 @@ task_handoff() {
   #     Whatever records the merge, ocnus's watch on the merges or a
   #     hand-off, moves the card to Done, and a slice's parent once its
   #     slices are closed, and archives what is closed (merge_linear).
-  #     A research card's end, research done with merged next, moves it the
-  #     same way. Its task, on no branch, merged nothing, so there is no
-  #     task to finish: its session, which recorded the end, is put away
-  #     once its turn ends, as `task start` puts a write-up session away,
-  #     and its task is thrown away before its tab closes (start_close and
-  #     task_close, in close.sh).
+  #   - The human has closed the card before it was built: a research
+  #     card's end, research done with merged next, or define, plan or
+  #     breakdown done with merged next, once the human said the card is
+  #     done (CLOSED_STEPS). It moves the card to Done the same way, keeps
+  #     each card that was not moved on the row's flags, as the approval
+  #     does (handoff_move), and archives what is closed. Nothing merged, so
+  #     there is no task to finish: its session, which recorded the end, is
+  #     put away once its turn ends, as `task start` puts a write-up session
+  #     away, in the tab named after the card (start_close and task_close,
+  #     in close.sh). A research card's task is thrown away before its tab
+  #     closes; a card closed during its write-up has none.
   if [ "$status" = done ] && [ "$next" = start ] && { [ "$step" = breakdown ] || [ "$step" = quick ]; }; then
     handoff_move "$card" approved "$id"
+  elif [ "$status" = done ] && [ "$next" = merged ] && in_list "$step" "$CLOSED_STEPS"; then
+    local session=write-up
+    [ "$step" != research ] || session=research
+    handoff_move "$card" completed "$id"
+    linear_archive_note "$name" "$card" >&2 || true
+    start_close "$name" "$card" "$(cd -P "$SPACES/$name" && pwd)" "$session" >&2
   elif [ "$status" = done ] && [ "$next" = merged ]; then
     merge_linear "$name" "$card" >&2
-    [ "$step" != research ] || start_close "$name" "$card" "$(cd -P "$SPACES/$name" && pwd)" research >&2
   elif [ "$step $status $next" = 'build done review' ]; then
     ! moves_mapped "$card" built || handoff_move "$card" built "$id"
   elif [ "$step $status $next" = 'review done pr' ]; then
@@ -376,7 +405,7 @@ task_handoff() {
 # does, saying on stderr what happened to each card, and add each card that
 # was not moved to the row's flags, after any the agent gave, so that
 # `task log` shows it under the row once the tab that said so has gone.
-#   handoff_move <card ID, in upper case> <approved|built|reviewed> <the row's id>
+#   handoff_move <card ID, in upper case> <approved|built|reviewed|completed> <the row's id>
 handoff_move() {
   local card=$1 to=$2 id=$3 moves line kept=''
   moves=$(linear_move_note "$card" "$to") || true
@@ -428,9 +457,10 @@ merge_linear() {
 # run: the time before it was the human's, and the build phase's first step,
 # refresh, is timed from it.
 # A card whose row is done with merged next stands at merged: its pull
-# requests have merged, and nothing comes after. A research card's end is
-# the same row from research, with nothing merged, so it is told as closed:
-# in what, in state, and as the card's word in its own JSON, Closed.
+# requests have merged, and nothing comes after. A card the human closed
+# before it was built ends with the same row from research, define, plan or
+# breakdown (CLOSED_STEPS), with nothing merged, so it is told as closed: in
+# what, in state, and as the card's word in its own JSON, Closed.
 #
 # What Herdr says about each card's agent (agents.sh) is read for each run of
 # the log and never stored: it is joined onto the view, as the table agents,
@@ -498,7 +528,7 @@ log_view() {
           when status = 'answered' and before = 'needs-human' then 'wait'
           else 'step' end as kind,
         status || case when next is null then ''
-          when step = 'research' and status = 'done' and next = 'merged' then ', then closed'
+          when step in ($CLOSED_STEPS_SQL) and status = 'done' and next = 'merged' then ', then closed'
           else ', then ' || next end as what,
         case when step = 'new' or (step = 'start' and status = 'done') then 'started'
           when status = 'done' then step || ' done'
@@ -518,7 +548,7 @@ log_view() {
       select *,
         case when status = 'needs-human' then 'waiting on the human'
           when step = 'new' or (step = 'start' and status = 'done') then 'started'
-          when step = 'research' and status = 'done' and next = 'merged' then 'closed'
+          when step in ($CLOSED_STEPS_SQL) and status = 'done' and next = 'merged' then 'closed'
           when status = 'done' and next = 'merged' then 'merged'
           else label || substr(what, length(status) + 1) end as state
       from labeled)" \
@@ -679,9 +709,10 @@ counts_none() {
 #
 # close is 1 when the card list offers Close on the card's row, which puts
 # its agent's session away (`task close --detach`, in close.sh): the card is
-# running in its write-up phase or for research, its agent looked for in the
-# tab named after the card (card_seen, in agents.sh), and it is Stuck, or its
-# agent's turn has ended there, idle or done, or no agent runs there, or a
+# running, in its write-up phase, for research or in its build phase, its
+# agent looked for in the tab its step says (card_seen, in agents.sh), and it
+# is Stuck, or its agent's turn has ended there, idle or done, as while its
+# pull requests wait on the human to merge them, or no agent runs there, or a
 # close already waits for it. closing is 1 while such a close waits in
 # herdr-core for the agent's turn to end (the agents table's closing), when
 # the card list's Close reads Closing….
@@ -693,8 +724,7 @@ cards_sql() {
           else 'needs-human' end as mark,
         case word when 'Stuck' then 0 when 'Permission' then 1 when 'Approve?' then 1
           when 'Asking' then 1 when 'Merge?' then 2 when 'Working' then 3 end as need,
-        coalesce(running and step in ('new', 'define', 'plan', 'breakdown', 'research')
-          and (word = 'Stuck' or seen in ('idle', 'done', 'none') or closing), 0) as close,
+        coalesce(running and (word = 'Stuck' or seen in ('idle', 'done', 'none') or closing), 0) as close,
         closing
       from (
         select *,
@@ -705,7 +735,7 @@ cards_sql() {
             when asked = 'merge' then 'Merge?'
             when running then 'Working' end as word
         from (
-          select latest.card as card, latest.step as step, stand, status, coalesce(ready, 0) as ready,
+          select latest.card as card, stand, status, coalesce(ready, 0) as ready,
             json_extract(agent, '\$.state') as doing, json_extract(agent, '\$.kind') as prompt,
             case when status = 'needs-human' then %s end as asked,
             coalesce(seen, 'closed') as seen, coalesce(closing, 0) <> 0 as closing,
@@ -893,7 +923,8 @@ task_log() {
     # gives the same entries (trace.sh). Where the card stands, and its word
     # and mark, are what the card list shows of it, from the same SQL as the
     # list's (latest_sql, cards_sql), but for the word of a card whose merge
-    # is recorded, which is Merged, or Closed for a research card's end. Its
+    # is recorded, which is Merged, or Closed for the end of a card the human
+    # closed before it was built (CLOSED_STEPS). Its
     # terminal is the one Herdr shows its agent in (card_seen, in agents.sh),
     # and none once it has merged.
     local out
@@ -915,7 +946,7 @@ task_log() {
         'agent', json((select agent from agents limit 1)),
         'stand', (select stand from latest),
         'word', (select case when l.status = 'done' and l.next = 'merged'
-            then case when l.step = 'research' then 'Closed' else 'Merged' end else s.word end
+            then case when l.step in ($CLOSED_STEPS_SQL) then 'Closed' else 'Merged' end else s.word end
           from latest l left join shows s using (card)),
         'mark', (select mark from shows),
         'terminal', (select a.terminal from latest l join agents a using (card) where l.stand is not null),
