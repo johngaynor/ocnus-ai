@@ -1232,7 +1232,41 @@ curl_count() { curl_calls | grep -c '' || true; }
 # the branch given, as the stack pass does once the one below has merged: it
 # is logged as it is, and from then on every answer of its repo gives it that
 # baseRefName. With $TMP/gh/<repo>/edit.err, it fails, saying what that file
-# says. Any other command is logged as it is, and fails.
+# says. Any other command is logged as it is, and fails, but for `gh api`
+# with GitHub's REST API, below.
+#
+# `gh api` with a path, a --method, the headers and, for a body, --input -
+# is GitHub's REST API, which the stack pass and `task answer` call for
+# stacks on GitHub. It is logged as: rest <method> <path>, then the body, if
+# any. Without the header X-GitHub-Api-Version: 2026-03-10, the one that has
+# stacks, it fails as an endpoint GitHub does not know. It answers from the
+# repo's latest answer, as a pull request's REST object: GET
+# repos/<owner>/<repo>/pulls/<number>, and GET repos/<owner>/<repo>/pulls
+# with head=<owner>:<branch>, state and per_page, newest first. Each has its
+# number, html_url, state, open or closed, merged_at, base and head; and its
+# stack, while it is in one, with the stack's number, size, position, from 1
+# at the bottom, and base. The stacks are the stand-in's own, in
+# $TMP/gh-stacks/<repo>.json, which only a repo whose case turns stacks on
+# has (gh_stacks_on): a list of {number, base, pulls}, the pull requests by
+# number, bottom first. For another repo, a stack call is refused with 422,
+# as GitHub refuses one where stacks are off. POST repos/<owner>/<repo>/stacks
+# makes one of the pull requests given, bottom first, and POST
+# repos/<owner>/<repo>/stacks/<number>/add puts those given on top of one,
+# each checked as GitHub checks it: every pull request open and in no stack
+# yet, and each going into the branch of the one below it. While
+# $TMP/gh-stacks/<repo>.busy is there, the next one is refused with 409, as
+# while another request changes the stack, and the file goes.
+#
+# PUT repos/<owner>/<repo>/pulls/<number>/merge-async is GitHub's
+# asynchronous merge, with the sha, merge_method and merge_action given: it
+# answers 202, pending, with a uuid, or 400 for a pull request that is not
+# open; and GET .../merge-async/<uuid> answers what came of it. That is
+# pending for the first looks that $TMP/gh-stacks/<repo>.async says, 1 when
+# it says none, then what its second word says: merged, the default, which
+# marks the pull request MERGED in every answer of its repo, and every open
+# one below it in its stack too; enqueued, which leaves it open, as a merge
+# queue does; or failed, with the words after it (gh_merge_async). A head
+# commit that is not the one given fails it, as a push since does.
 #
 # A query that asks for mergeStateStatus is the one `task answer` makes
 # before it merges. It is answered the same way, and logged as graphql
@@ -1296,9 +1330,177 @@ if [ "${1:-} ${2:-}" = 'pr edit' ] && [ "$#" = 5 ] && [ "$4" = --base ]; then
   exit 0
 fi
 
+# gh api <path>, with --method, -H and --input -: GitHub's REST API.
+if [ "${1:-}" = api ] && [ "${2:-}" != graphql ]; then
+  shift
+  method=GET path='' input='' version='' body=''
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --method | -X) method=$2; shift 2 ;;
+      -H | --header)
+        case $2 in 'X-GitHub-Api-Version: '*) version=${2#*: } ;; esac
+        shift 2
+        ;;
+      --input) input=$2; shift 2 ;;
+      -*) echo "gh stand-in: cannot read $1" >&2; exit 2 ;;
+      *) path=$1; shift ;;
+    esac
+  done
+  [ "$input" != - ] || body=$(cat)
+  printf 'rest %s %s%s\n' "$method" "$path" "${body:+ $body}" >> "$TMP/gh-calls.log"
+  # Fail as gh does when GitHub answers with an error: GitHub's answer, then
+  # its message and the status on stderr, and exit 1.
+  rest_error() {
+    jq -cn --arg m "$2" --arg s "$1" '{message: $m, status: $s}'
+    printf 'gh: %s (HTTP %s)\n' "$2" "$1" >&2
+    exit 1
+  }
+  [ "$version" = 2026-03-10 ] || rest_error 404 'Not Found'
+  re='^repos/([^/]+)/([^/?]+)/(.*)$'
+  [[ $path =~ $re ]] || rest_error 404 'Not Found'
+  owner=${BASH_REMATCH[1]} repo=${BASH_REMATCH[2]} rest=${BASH_REMATCH[3]}
+  d=$TMP/gh/$repo stacks=$TMP/gh-stacks/$repo.json
+  default=$(cat "$d/default" 2>/dev/null || echo main)
+  prs=$(answer_at "$repo" "$(cat "$d/count" 2>/dev/null || echo 1)")
+  all='[]'
+  [ ! -f "$stacks" ] || all=$(cat "$stacks")
+  # A pull request of the answer as GitHub's REST API gives it.
+  rest_pr='def rest:
+    (.url | capture("/pull/(?<n>[0-9]+)$").n | tonumber) as $n
+    | ([$all[] | select(any(.pulls[]; . == $n))] | first) as $s
+    | {number: $n, html_url: .url, state: (if .state == "OPEN" then "open" else "closed" end),
+       merged_at: (if .state == "MERGED" then (.createdAt // "2026-01-01T00:00:00Z") else null end),
+       draft: false, base: {ref: (.baseRefName // $default)},
+       head: {ref: (.headRefName // ""), sha: (.headRefOid // "head-of-PR_\($repo)_\($n)")}}
+      + (if $s == null then {} else
+          {stack: {id: (1000 + $s.number), number: $s.number, size: ($s.pulls | length),
+            position: (($s.pulls | index($n)) + 1), base: {ref: $s.base, sha: "-"}}} end);
+    def pr($n): first($prs[] | select(.url | endswith("/pull/\($n)"))) // null;'
+  # Mark the pull requests numbered in the JSON list given MERGED, in every
+  # answer of the repo.
+  merged() {
+    local f
+    for f in "$d"/*.json; do
+      [ -f "$f" ] || continue
+      jq -c --argjson ns "$1" 'map(. as $pr
+          | if any($ns[]; . as $n | $pr.url | endswith("/pull/\($n)")) then .state = "MERGED" else . end)' \
+        "$f" > "$f.new" && mv "$f.new" "$f"
+    done
+  }
+  jqr() {
+    jq -cn --argjson prs "$prs" --argjson all "$all" --arg default "$default" --arg repo "$repo" "$@"
+  }
+  re_pull='^pulls/([0-9]+)$' re_list='^pulls[?](.*)$' re_stack='^stacks(/([0-9]+)/add)?$'
+  re_async='^pulls/([0-9]+)/merge-async$' re_result='^pulls/([0-9]+)/merge-async/([^/]+)$'
+  if [ "$method" = GET ] && [[ $rest =~ $re_pull ]]; then
+    out=$(jqr --argjson n "${BASH_REMATCH[1]}" "$rest_pr pr(\$n) | if . == null then empty else rest end")
+    [ -n "$out" ] || rest_error 404 'Not Found'
+    printf '%s\n' "$out"
+    exit 0
+  fi
+  if [ "$method" = GET ] && [[ $rest =~ $re_list ]]; then
+    head='' state=open per=30
+    IFS='&' read -r -a params <<< "${BASH_REMATCH[1]}"
+    for p in "${params[@]}"; do
+      case $p in
+        head=*) head=${p#head=} ;;
+        state=*) state=${p#state=} ;;
+        per_page=*) per=${p#per_page=} ;;
+      esac
+    done
+    jqr --arg b "${head#*:}" --arg state "$state" --argjson per "$per" "$rest_pr"'
+      [$prs[] | select(($b == "" or (.headRefName // $b) == $b)
+          and ($state == "all" or ($state == "open") == (.state == "OPEN")))]
+      | sort_by(.createdAt) | reverse | .[:$per] | map(rest)'
+    exit 0
+  fi
+  if [ "$method" = POST ] && [[ $rest =~ $re_stack ]]; then
+    s=${BASH_REMATCH[2]:-null} top=null
+    [ -f "$stacks" ] || rest_error 422 'Stacked pull requests are not enabled for this repository'
+    if [ -f "$TMP/gh-stacks/$repo.busy" ]; then
+      rm -f "$TMP/gh-stacks/$repo.busy"
+      rest_error 409 'The stack is being modified by another request'
+    fi
+    ns=$(printf '%s' "$body" | jq -c '.pull_requests // empty' 2>/dev/null) || ns=''
+    [ -n "$ns" ] || rest_error 422 'Validation Failed'
+    if [ "$s" != null ]; then
+      top=$(jqr --argjson s "$s" 'first($all[] | select(.number == $s) | .pulls[-1]) // empty')
+      [ -n "$top" ] || rest_error 404 'Not Found'
+    fi
+    # Why GitHub would refuse it, or nothing.
+    why=$(jqr --argjson ns "$ns" --argjson top "$top" "$rest_pr"'
+      ([if $top == null then empty else $top end] + $ns) as $chain
+      | if ($top == null and ($ns | length) < 2) then "Validation Failed: a stack needs two pull requests or more"
+        elif any($ns[]; pr(.) == null) then "Validation Failed: a pull request does not exist"
+        elif any($ns[]; pr(.).state != "OPEN") then "Validation Failed: a pull request is not open"
+        elif any($ns[]; . as $n | any($all[]; any(.pulls[]; . == $n))) then "Validation Failed: a pull request is in a stack already"
+        elif any(range(1; $chain | length); (pr($chain[.]) | rest | .base.ref) != (pr($chain[. - 1]) | rest | .head.ref))
+          then "Validation Failed: each pull request must go into the branch of the one below it"
+        else empty end')
+    [ -z "$why" ] || rest_error 422 "$why"
+    if [ "$s" = null ]; then
+      all=$(jqr --argjson ns "$ns" "$rest_pr"'
+        $all + [{number: (([$all[].number] | max // 0) + 1), base: (pr($ns[0]) | rest | .base.ref), pulls: $ns}]')
+      s=$(printf '%s' "$all" | jq '.[-1].number')
+    else
+      all=$(jqr --argjson ns "$ns" --argjson s "$s" '$all | map(if .number == $s then .pulls += $ns else . end)')
+    fi
+    printf '%s\n' "$all" > "$stacks"
+    jqr --argjson s "$s" "$rest_pr"'
+      first($all[] | select(.number == $s)) as $st
+      | {id: (1000 + $s), number: $s, node_id: "S_\($s)", base: {ref: $st.base}, open: true,
+         pull_requests: [$st.pulls[] | pr(.) | rest | {number, html_url, state, merged_at, draft, head, base}]}'
+    exit 0
+  fi
+  if [ "$method" = PUT ] && [[ $rest =~ $re_async ]]; then
+    n=${BASH_REMATCH[1]}
+    pr=$(jqr --argjson n "$n" "$rest_pr pr(\$n) | if . == null then empty else rest end")
+    [ -n "$pr" ] || rest_error 404 'Not Found'
+    [ "$(printf '%s' "$pr" | jq -r .state)" = open ] || rest_error 400 'Pull request is not mergeable: it is closed'
+    b=${body:-'{}'}
+    sha=$(printf '%s' "$b" | jq -r '.sha // empty')
+    mkdir -p "$TMP/gh-async"
+    uuid=uuid-$repo-$n
+    printf '%s %s %s %s\n' "$repo" "$n" "${sha:--}" "$(printf '%s' "$pr" | jq -r .head.sha)" > "$TMP/gh-async/$uuid"
+    jq -cn --arg u "$uuid" --arg sha "$sha" --argjson b "$b" \
+      '{status: "pending", details: {message: "The merge was requested", uuid: $u,
+        merge_method: ($b.merge_method // "default"), merge_action: ($b.merge_action // "default"), expected_head_sha: $sha}}'
+    exit 0
+  fi
+  if [ "$method" = GET ] && [[ $rest =~ $re_result ]]; then
+    uuid=${BASH_REMATCH[2]}
+    [ -f "$TMP/gh-async/$uuid" ] || rest_error 404 'Not Found'
+    read -r _ n sha head < "$TMP/gh-async/$uuid"
+    looks=1 result=merged words=''
+    [ ! -f "$TMP/gh-stacks/$repo.async" ] || read -r looks result words < "$TMP/gh-stacks/$repo.async"
+    seen=$(( $(cat "$TMP/gh-async/$uuid.looks" 2>/dev/null || echo 0) + 1 ))
+    echo "$seen" > "$TMP/gh-async/$uuid.looks"
+    if [ "$seen" -le "${looks:-1}" ]; then
+      jq -cn --arg u "$uuid" '{status: "pending", details: {message: "The merge is under way", uuid: $u}}'
+      exit 0
+    fi
+    if [ "$sha" != - ] && [ "$sha" != "$head" ]; then
+      result=failed words='Head branch was modified. Review and try the merge again.'
+    fi
+    case ${result:-merged} in
+      merged)
+        # It, and every open pull request below it in its stack.
+        merged "$(jqr --argjson n "$n" "$rest_pr"'
+          (first($all[] | select(any(.pulls[]; . == $n)) | .pulls) // [$n]) as $pulls
+          | [$pulls[:($pulls | index($n)) + 1][] | select(pr(.) != null and pr(.).state == "OPEN")]')"
+        jq -cn --arg n "$n" '{status: "merged", details: {message: "The pull request was merged", sha: ("merge-of-" + $n)}}'
+        ;;
+      enqueued) jq -cn '{status: "enqueued", details: {message: "The pull request was added to the merge queue"}}' ;;
+      *) jq -cn --arg m "$words" '{status: "failed", details: {message: $m}}' ;;
+    esac
+    exit 0
+  fi
+  rest_error 404 'Not Found'
+fi
+
 if [ "${1:-} ${2:-}" != 'api graphql' ]; then
   printf '%s\n' "$*" >> "$TMP/gh-calls.log"
-  echo "gh stand-in: answers only gh api graphql, not: $*" >&2
+  echo "gh stand-in: answers only gh api graphql and GitHub's REST API, not: $*" >&2
   exit 2
 fi
 
@@ -1477,7 +1679,10 @@ gh_no_repo_at() { mkdir -p "$TMP/gh/$1"; : > "$TMP/gh/$1/$2.missing"; }
 
 # Forget every call to gh and to sleep, and every answer given so far, for a
 # second pass in the same case.
-gh_reset() { rm -rf "$TMP/gh" "$TMP/gh-calls.log" "$TMP/gh-queries.log" "$TMP/sleep-calls.log"; mkdir -p "$TMP/gh"; }
+gh_reset() {
+  rm -rf "$TMP/gh" "$TMP/gh-stacks" "$TMP/gh-async" "$TMP/gh-calls.log" "$TMP/gh-queries.log" "$TMP/sleep-calls.log"
+  mkdir -p "$TMP/gh"
+}
 
 # GitHub's answer for one pull request: state $1 (OPEN, MERGED or
 # CLOSED), URL $2, opened $3 seconds ago, whether it can be merged, $4
@@ -1537,6 +1742,68 @@ gh_merges() { gh_calls | sed -n 's/^graphql merge //p'; }
 # Every call made to gh, one line each, and how many there were.
 gh_calls() { cat "$TMP/gh-calls.log" 2>/dev/null; }
 gh_count() { gh_calls | grep -c '' || true; }
+# The calls made to GitHub's REST API, a line each: the method, the path,
+# then the body, if any.
+gh_rest() { gh_calls | sed -n 's/^rest //p'; }
+
+# GitHub stacks pull requests in the repo $1, as where stacks are turned on
+# for it: the stand-in answers its stack calls, and it has no stack yet.
+# Without it, the stand-in refuses them, as GitHub does where stacks are off.
+gh_stacks_on() { mkdir -p "$TMP/gh-stacks"; [ -e "$TMP/gh-stacks/$1.json" ] || echo '[]' > "$TMP/gh-stacks/$1.json"; }
+# The stacks GitHub has in the repo $1, a line each: its number, then the
+# numbers of its pull requests, bottom first.
+gh_stacks() { jq -r '.[] | "\(.number) \(.pulls | map(tostring) | join(" "))"' "$TMP/gh-stacks/$1.json" 2>/dev/null || true; }
+# A stack GitHub has in the repo $1 already, of the pull requests numbered
+# after it, bottom first, into the branch $2: as one made on GitHub.
+#   gh_stack_made <repo> <base branch> <number>...
+gh_stack_made() {
+  local repo=$1 base=$2
+  shift 2
+  gh_stacks_on "$repo"
+  jq -c --arg base "$base" --argjson ns "$(printf '%s\n' "$@" | jq -cs .)" \
+    '. + [{number: (([.[].number] | max // 0) + 1), base: $base, pulls: $ns}]' "$TMP/gh-stacks/$repo.json" \
+    > "$TMP/gh-stacks/$repo.json.new" && mv "$TMP/gh-stacks/$repo.json.new" "$TMP/gh-stacks/$repo.json"
+}
+# What GitHub's asynchronous merge of a pull request in the repo $1 comes to:
+# pending at its first $2 looks, then merged, enqueued, or failed with the
+# words $4.
+#   gh_merge_async <repo> <looks> <merged|enqueued|failed> [<words>]
+gh_merge_async() { mkdir -p "$TMP/gh-stacks"; printf '%s %s %s\n' "$2" "$3" "${4:-}" > "$TMP/gh-stacks/$1.async"; }
+# GitHub merges the pull request numbered $2 of the repo $1, as the human's
+# click on its merge button does: with its asynchronous merge, which merges
+# every open pull request below it in its stack with it, each keeping the
+# base it had. The calls it makes of the stand-in are not left in
+# gh-calls.log, as they are not ocnus's. It fails unless GitHub says merged.
+#   gh_merges_on_github <repo> <number>
+gh_merges_on_github() {
+  local log=$TMP/gh-calls.log n=0 status=pending looks=0
+  [ ! -f "$log" ] || n=$(grep -c '' "$log")
+  printf '{}' | "$TMP/bin/gh" api --method PUT -H 'X-GitHub-Api-Version: 2026-03-10' \
+    "repos/acme/$1/pulls/$2/merge-async" --input - >/dev/null || return 1
+  while [ "$status" = pending ] && [ "$looks" -lt 10 ]; do
+    looks=$((looks + 1))
+    status=$("$TMP/bin/gh" api --method GET -H 'X-GitHub-Api-Version: 2026-03-10' \
+      "repos/acme/$1/pulls/$2/merge-async/uuid-$1-$2" | jq -r .status) || return 1
+  done
+  head -n "$n" "$log" > "$log.new" && mv "$log.new" "$log"
+  [ "$status" = merged ]
+}
+# GitHub's own rebase of a branch, as it makes once a pull request below one
+# in a stack merges: on the origin of the repo $1, the commits of the branch
+# $2 after the commit $4 go onto the branch $3, and the branch is pushed with
+# force.
+#   gh_rebases <repo> <branch> <onto> <the commit it sat on>
+gh_rebases() {
+  local d=$TMP/gh-rebase
+  rm -rf "$d"
+  git clone -q "$(git -C "$1" remote get-url origin)" "$d"
+  git -C "$d" checkout -q "$2"
+  git -C "$d" rebase -q --onto "origin/$3" "$4" >/dev/null 2>&1 || {
+    git -C "$d" rebase --abort >/dev/null 2>&1
+    return 1
+  }
+  git -C "$d" push -q --force origin "$2"
+}
 
 # A stand-in for `sleep` that returns at once, logging the seconds it was
 # given, one call to a line.

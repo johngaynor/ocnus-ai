@@ -43,6 +43,8 @@ asks the human about it, `start` `needs-human`, and the human's answer,
 ends: it is only ever named as the next step.
 A research card, one typed `research`, asks a question instead of asking for a change, and its one step, research, answers the question on the card.
 Its research step names merged next once the human closes the card, which moves the card to Done in Linear, and `task log` shows that end as closed, since nothing merged.
+A quick card, one started with `task new --quick`, goes through quick in the place of define, plan and breakdown, then start and the steps after it.
+Its quick step writes a short Specification and Plan and names start next once the human approves the card, or names define next when the card gets the full write-up instead.
 
 A hand-off names its step on its `step:` line, as in `step: define`.
 
@@ -55,6 +57,7 @@ The steps one agent runs. There are two:
   with the breakdown approval off, by the setting, on a card breakdown has
   no doubt about.
   For a research card, it is the research step alone, run by the agent `task new` starts for it in the write-up agent's place, and it ends when the human closes the card.
+  For a quick card, it is the quick step, run by the write-up agent, and it ends when the human approves the card, which no setting does, unless the card gets the full write-up, which goes on with define, plan and breakdown in the same session.
 - **The build phase**: refresh, build, review and pr, run by the agent
   `task build` starts. It ends when the pull requests have merged.
 
@@ -126,9 +129,11 @@ a relation. The catch-up comments on nothing and asks nothing.
 Slices of one card built one on another, each started before the slice under it has merged.
 **The slice below** a slice is the slice before it under the same parent, which blocks it, as `ocnus linear slices` has each slice blocked by the one before it.
 With **stacking** on, the `"stack"` setting, the slice below stops holding a slice once its review step has handed off with `next: pr`, and ocnus's watch starts the slice then, so the chain and the catch-up count it as ready once every other card that blocks it is done.
-A **stacked slice** is one that started so: its task's branch was cut from the slice below's branch, its pull request goes into that branch, and ocnus's watch moves it into the default branch once the one below has merged.
+A **stacked slice** is one that started so: its task's branch was cut from the slice below's branch, and its pull request goes into that branch, which moves into the default branch once the one below has merged.
+Where the repo lets GitHub stack pull requests, ocnus's watch puts that pull request in a **stack on GitHub** with the slice below's, and GitHub moves it into the default branch; elsewhere ocnus's watch moves it.
+The **bottom slice** of a stack on GitHub is the slice whose pull request there goes into the default branch: it is not stacked, but its branch is brought up to date with the default branch by a rebase, as a stack on GitHub merges only while each branch in it sits on the newest commit of the one below.
 Its **base**, in each repo, is the branch its branch sits on, which `ocnus task stack` names: the slice below's branch, or the default branch once the slice has moved there.
-`ocnus task restack` brings a stacked slice up to date by a rebase onto its base, and pushes it with lease, the only push ocnus ever forces.
+`ocnus task restack` brings a stacked slice, or the bottom slice of a stack on GitHub, up to date by a rebase onto its base, and pushes it with lease, the only push ocnus ever forces.
 `ocnus stack` says whether stacking is on, and the settings button calls it Stack slices.
 A card under another parent never stacks, with stacking on or off.
 
@@ -202,7 +207,7 @@ Something an agent, or ocnus's watch, waits on the human for, which
 `ocnus task asks` lists and `ocnus task answer` answers. A question has an id, a text, options,
 and one of four kinds:
 
-- **An approval**: `sdlc-breakdown` asking the human to approve the card.
+- **An approval**: `sdlc-breakdown` asking the human to approve the card, or `sdlc-quick` asking them to approve a quick card, which no setting approves.
 - **A merge**: `sdlc-pr` waiting for the human to merge the card's pull
   requests.
 - **A choice**: any other question an agent asks with a `needs-human`
@@ -253,8 +258,8 @@ Nor is the Brainstorm chat, which has no card and no first message.
 
 A space's own Claude chat, outside the card flow, where the human thinks out
 loud, asks about the space's code and has ideas made into cards.
-It is the harness, run in herdr-core in the space's folder and in a tab of the space named Brainstorm, with no first message, told by `prompts/brainstorm.md` what it is.
-Each space has one or more, each its own conversation, named `Chat 1`, `Chat 2` and so on until it has been written to, then after what it is about: `ocnus brainstorm` finds them, or starts one when none is running, and the `vibe` layout shows them under the card list, as a row of tabs.
+It is the harness, run in herdr-core in the space's folder and in a tab of the space named as the chat is, with no first message, told by `prompts/brainstorm.md` what it is.
+Each space has one or more, each its own conversation, named `brainstorm: new` until it has been written to, then `brainstorm:` and what it is about: `ocnus brainstorm` finds them, or starts one when none is running, and the `vibe` layout shows them under the card list, as a row of tabs.
 It is neither an agent nor a
 task: it runs no phase, records no hand-off, and makes a card only when the
 human asks for one, with `ocnus linear new`.

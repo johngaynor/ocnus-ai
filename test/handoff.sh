@@ -93,10 +93,10 @@ summary: Done.' "'step:'"
 }
 
 # A step it does not know, as its step or as what comes next, is refused
-# with the list of the ten steps there are.
+# with the list of the eleven steps there are.
 handoff_refuses_what_it_does_not_know() {
   demo
-  local steps='The steps are: define plan breakdown research start refresh build review pr merged.'
+  local steps='The steps are: define plan breakdown research quick start refresh build review pr merged.'
   refused 'step: define
 status: finished
 next: plan
@@ -1539,6 +1539,105 @@ status: done
 next: start
 summary: Approved as one piece.
 approved: human' 'the human approves the card'
+}
+
+# --- a quick card's hand-offs -----------------------------------------------
+
+# The quick step's question, as sdlc-quick asks it, the human's answer, and
+# the approval sdlc-quick records once it has their answer.
+QUICK_ASK='step: quick
+status: needs-human
+summary: fix, the empty orders page says No orders yet.
+question: Approve ABC-122 on the quick path, and start its build phase?
+options: approve and start | take the full write-up instead | change something'
+QUICK_ANSWER='step: quick
+status: answered
+answer: approve and start'
+QUICK_APPROVE='step: quick
+status: done
+next: start
+summary: Approved by the human on the quick path. fix, the empty orders page says No orders yet.'
+# A quick card that goes on to the full write-up.
+QUICK_FULL='step: quick
+status: done
+next: define
+summary: ABC-122 fails the quick test one repo: it changes api and web. It gets the full write-up.'
+
+# quick hands on to start, once the human has approved the card, or to define,
+# for the full write-up: both are recorded. Any other step that can come next
+# is refused, saying what to write, and nothing is recorded.
+handoff_takes_quick_on_to_start_or_define() {
+  demo
+  local next
+  for next in plan breakdown research quick refresh build review pr merged; do
+    refused "step: quick
+status: done
+next: $next
+summary: Wrote the card up." "write 'next: start' or 'next: define', not 'next: $next'"
+  done
+  out=$(hand "$QUICK_FULL" 2>&1) || fail "task handoff refused quick done with next: define: $out"
+  [ "$out" = "$QUICK_FULL" ] || fail "did not print the block back as it is: $out"
+  hand "$QUICK_ASK" >/dev/null && hand "$QUICK_ANSWER" >/dev/null || fail "task handoff refused the quick question or its answer"
+  out=$(hand "$QUICK_APPROVE" 2>"$TMP/err") || fail "task handoff refused quick done with next: start after the human's answer: $(cat "$TMP/err")"
+  [ "$out" = "$QUICK_APPROVE" ] || fail "did not print the block back as it is: $out"
+  [ "$(q "select step || ' ' || status || ' ' || coalesce(next, '-') from handoffs order by id")" = 'quick done define
+quick needs-human -
+quick answered -
+quick done start' ] || fail "wrong rows: $(q 'select step, status, next from handoffs order by id')"
+}
+
+# Recording the human's approval of a quick card moves it to its team's first
+# not-started status, Todo in Lab, as breakdown's approval does: the block is
+# printed as it is, on stdout, and what happened to the card goes to stderr.
+# The question and the answer before it ask Linear nothing.
+handoff_moves_a_quick_card_to_todo_on_its_approval() {
+  demo
+  linear_for_moves "$(move_answer ABC-122 Backlog)" "$(moved_answer Todo)"
+  hand "$QUICK_ASK" >/dev/null 2>"$TMP/err" && hand "$QUICK_ANSWER" >/dev/null 2>>"$TMP/err" ||
+    fail "task handoff refused the quick question or its answer: $(cat "$TMP/err")"
+  [ ! -s "$TMP/err" ] && [ "$(curl_count)" = 0 ] || fail "the question or the answer asked Linear something: $(curl_calls) $(cat "$TMP/err")"
+  out=$(hand "$QUICK_APPROVE" 2>"$TMP/err") || fail "task handoff exited non-zero: $(cat "$TMP/err")"
+  [ "$out" = "$QUICK_APPROVE" ] || fail "did not print the block back as it is: $out"
+  [ "$(rows)" = 3 ] || fail "expected three rows, got $(rows)"
+  [ "$(curl_count)" = 2 ] || fail "asked Linear $(curl_count) times, not 2: $(curl_calls)"
+  case $(changes_sent) in
+    *'"id":"id-ABC-122"'*'"stateId":"s-todo"'*) ;;
+    *) fail "did not move the card to Todo: $(changes_sent)" ;;
+  esac
+  [ "$(cat "$TMP/err")" = 'ABC-122 moved to Todo in Linear (it was Backlog)' ] ||
+    fail "did not say the card moved: $(cat "$TMP/err")"
+}
+
+# No setting approves a quick card. With the breakdown approval off, quick
+# hands on to start only right after the human's answer to its question: with
+# no row before it, after the question alone, and after a question asked again
+# once the human asked for a change, the approval is refused, saying the human
+# approves a quick card, with nothing recorded and Linear asked nothing. An
+# approved: setting line on a quick block is refused too.
+handoff_refuses_a_quick_approval_without_the_humans_answer() {
+  demo
+  approval_off
+  linear_for_moves "$(move_answer ABC-122 Backlog)" "$(moved_answer Todo)"
+  local block n
+  refused "$QUICK_APPROVE" 'only the human approves a quick card'
+  for block in "$QUICK_APPROVE
+approved: setting" "$QUICK_FULL
+approved: setting"; do
+    refused "$block" "'approved:' goes only on breakdown's done block with next: start"
+  done
+  hand "$QUICK_ASK" >/dev/null || fail "task handoff refused the quick question"
+  out=$(hand "$QUICK_APPROVE" 2>&1) && fail "took a quick approval with its question unanswered: $out"
+  case $out in *'only the human approves a quick card'*'No setting approves a quick card'*) ;; *) fail "did not say the human approves a quick card: $out" ;; esac
+  hand 'step: quick
+status: answered
+answer: change the Done when item' >/dev/null && hand "$QUICK_ASK" >/dev/null || fail "task handoff refused the change or the question asked again"
+  n=$(rows)
+  out=$(hand "$QUICK_APPROVE" 2>&1) && fail "took a quick approval after a question asked again and not answered: $out"
+  [ "$(rows)" = "$n" ] || fail "recorded a refused approval: $(rows) rows, not $n"
+  [ "$(curl_count)" = 0 ] || fail "asked Linear: $(curl_calls)"
+  hand "$QUICK_ANSWER" >/dev/null && hand "$QUICK_APPROVE" >/dev/null 2>&1 ||
+    fail "task handoff refused the approval right after the human's answer"
+  [ "$(q "select count(*) from handoffs where approved is not null")" = 0 ] || fail "recorded an approved line"
 }
 
 # Put a row for a card of demo straight into the store at a set time. The
@@ -3060,10 +3159,59 @@ log_gives_a_research_cards_figures_and_its_end_as_closed() {
   log_has '^ABC-122 +closed +for [0-9]+d [0-9]{2}h, 7k tokens, ≈\$0\.40 at API prices$'
 }
 
+# A quick card's rows go by its write-up agent's session, as a write-up's
+# rows do, so each has its figures from the cost file: the turns before its
+# question on the question's row, and those after the human's answer on the
+# approval. What the agent says once the approval is recorded, as it runs
+# task start, is the step the card is in, start, as after breakdown's
+# approval. task log lists the quick question with its options, the human's
+# answer and quick done, then start, and no line saying the setting approved
+# the card: the human did, with their answer.
+log_gives_a_quick_cards_figures_and_the_humans_approval() {
+  demo; make_store
+  local w
+  w=$(transcript s1)
+  put 2026-01-01T10:00:00Z new done quick
+  reading ABC-122 write-up subscription s1 0
+  first_read s1 2026-01-01T10:00:05Z
+  turn_line "$w" msg_q1 2026-01-01T10:05:00Z 10 100 1000 0
+  reading ABC-122 write-up subscription s1 0.10
+  q "insert into handoffs (at, space, card, step, status, summary, question, options)
+    values ('2026-01-01T10:10:00Z', 'demo', 'ABC-122', 'quick', 'needs-human', 'fix, one line.',
+      'Approve ABC-122 on the quick path, and start its build phase?',
+      'approve and start | take the full write-up instead | change something');"
+  put 2026-01-01T10:20:00Z quick answered '' 'approve and start'
+  turn_line "$w" msg_q2 2026-01-01T10:21:00Z 20 200 2000 0
+  reading ABC-122 write-up subscription s1 0.25
+  put 2026-01-01T10:22:00Z quick done start
+  turn_line "$w" msg_q3 2026-01-01T10:22:30Z 30 300 3000 0
+  reading ABC-122 write-up subscription s1 0.40
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero"
+  j_holds '[.steps[] | .step + " " + .status] == ["new done", "quick needs-human", "quick answered", "quick done"]' \
+    "the rows are not the four put in" '[.steps[] | .step + " " + .status]'
+  j_holds '[.steps[].tokens.total] == [0, 1110, 0, 2220] and [.steps[].cost.usd * 1000000 | round] == [0, 100000, 0, 150000]' \
+    "the quick rows do not have the write-up agent's turns" '[.steps[] | [.tokens.total, .cost.usd]]'
+  j_holds '.current.step == "start" and .current.tokens.total == 3330' \
+    "the turns after the approval are not the step the card is in" .current
+  j_holds '.spent.partial == false and .spent.tokens.total == 6660 and (.spent.cost.usd * 1000000 | round) == 400000' \
+    "the card's figures are not whole" .spent
+  j_holds '[.steps[].approved] == [null, null, null, null]' "a row says the setting approved the card" '[.steps[].approved]'
+  out=$("$E" task log demo ABC-122) || fail "task log exited non-zero"
+  log_has '^2026-01-01T10:00:00Z  new +done, then quick$'
+  log_has '^2026-01-01T10:10:00Z  quick +needs-human +10m 00s$'
+  log_has '^    question: Approve ABC-122 on the quick path, and start its build phase\?$'
+  log_has '^    options: approve and start \| take the full write-up instead \| change something$'
+  log_has '^2026-01-01T10:20:00Z  quick +answered +waited 10m 00s$'
+  log_has '^    answer: approve and start$'
+  log_has '^2026-01-01T10:22:00Z  quick +done, then start +2m 00s$'
+  log_has '^    so far in start: 3k in \(99% from cache\), 300 out'
+  case $out in *'approved:'* | *'not recorded'* | *'not the whole card'*) fail "the log shows the setting's approval, or figures not recorded: $out" ;; esac
+}
+
 COST_CASES="log_gives_what_a_cards_agents_used log_gives_each_steps_figures
   log_gives_the_figures_as_the_agent_works_and_keeps_them log_says_which_cost_each_is
   log_says_when_figures_are_not_recorded log_gives_the_watchs_question_the_write_ups_figures
-  log_gives_a_research_cards_figures_and_its_end_as_closed"
+  log_gives_a_research_cards_figures_and_its_end_as_closed log_gives_a_quick_cards_figures_and_the_humans_approval"
 
 # --- how many cards are at each step, for the Step counts section -----------
 
@@ -4354,12 +4502,42 @@ $trace"
 }' ] || fail "nextCard() does not take the entry after the open card's, round to the first: $body"
 }
 
+# On Conversation, the open card's questions show in a box as tall as they
+# are, up to 320 px, which scrolls the rest with the wheel, and shows a bar
+# while there is more to see. overflow_y_scrollbar() wraps the element it is
+# called on, so a cap there never reached the layout, and the box cut a long
+# question off with nothing to scroll. So the box is drawn as Herdr's own
+# mods draw a capped list: a plain overflow_y_scroll() area, capped at
+# 320 px, round a column of the entries that keeps their height, in a box
+# with the bar laid over it. The slot under the box still takes the rest of
+# the tab, and is measured for the terminal's window, which follows it.
+opened_questions_box_scrolls() {
+  local file=$ROOT/herdr/mods/needs-you/opened.js body want
+  # conversation()'s code on one line, without comments, each call of a
+  # chain straight after the one before it.
+  body=$(mod_function "$(grep -v '^ *//' "$file")" 'function conversation(' | sed 's/^ *//' | tr -d '\n')
+  [ -n "$body" ] || { fail "opened.js has no conversation()"; return; }
+  case $body in *overflow_y_scrollbar*)
+    fail "conversation() calls overflow_y_scrollbar(), which wraps its element, so a cap there scrolls nothing" ;;
+  esac
+  for want in '.when(o.entries.length > 0, (el) => el.child(div().relative().flex_none()' \
+    '.child(v_flex().id("opened-entries").max_h(320).overflow_y_scroll().child(v_flex().flex_none()' \
+    '.children(o.entries))).child(Scrollbar.vertical("opened-entries").mode("always").absolute().inset_0())))' \
+    '.child(v_flex().id("opened-slot").flex_1().min_h(0)' \
+    '.when(o.measure, (el) => el.on_size_change((size, cx) => view.slotSized(size, cx)))'; do
+    case $body in *"$want"*) ;; *) fail "conversation() does not have: $want" ;; esac
+  done
+  grep -qE '^import [{] ([^}]*, )?Scrollbar(, [^}]*)? [}] from "gpui-base";$' "$file" ||
+    fail "opened.js does not import Scrollbar from gpui-base"
+}
+
 # The opened agent's part of the needs-you mod's docs file,
 # herdr/guide/mods/needs-you.md, says how to open an agent, what its header,
-# brief, Conversation and Trace show, what Esc does, and what shows for a
-# step the card has not reached or its log has nothing for. It names every
-# key of the Trace, as the card's JSON gives them, read from the JSON
-# itself, and Hand-offs, in its file on stuck and stopped agents,
+# brief, Conversation and Trace show, how tall Conversation's questions get
+# before they scroll, what Esc does, and what shows for a step the card has
+# not reached or its log has nothing for. It names every key of the Trace,
+# as the card's JSON gives them, read from the JSON itself, and Hand-offs,
+# in its file on stuck and stopped agents,
 # herdr/guide/hand-offs/stuck-agents.md, names the keys the card's JSON
 # gives beside it.
 herdr_readme_says_what_the_opened_agent_shows() {
@@ -4371,7 +4549,7 @@ herdr_readme_says_what_the_opened_agent_shows() {
   done
   [ -n "$part" ] || { fail "$doc has no part called The opened agent"; return; }
   for want in 'Brief me & open →' 'ocnus.open' 'header' 'Brief' 'Refresh' 'Conversation' 'Trace' 'Esc' \
-    '← Needs you' 'Next needing you →' 'not reached' 'not logged' 'No PR yet' 'Making a brief…' \
+    '← Needs you' 'Next needing you →' 'not reached' 'not logged' 'No PR yet' 'Making a brief…' '320 px' \
     'No agent is running for this card.' "Session ended: the card merged and ocnus's watch finished its task." \
     'Session ended: the research card was closed, and ocnus put its tab away.'; do
     case $part in *"$want"*) ;; *) fail "The opened agent in $doc does not say: $want" ;; esac
@@ -4436,6 +4614,8 @@ CASES="handoff_records_a_done_step handoff_prints_the_block_in_the_usual_order
   log_reads_a_store_from_before_the_approved_line
   handoff_refuses_the_settings_approval_while_the_approval_is_on
   handoff_refuses_the_approved_line_anywhere_else
+  handoff_takes_quick_on_to_start_or_define handoff_moves_a_quick_card_to_todo_on_its_approval
+  handoff_refuses_a_quick_approval_without_the_humans_answer
   hand_offs_at_once_are_all_recorded log_reads_a_store_it_cannot_write
   log_shows_how_long_each_step_took log_shows_how_long_each_review_took
   log_shows_a_pull_request_through_to_its_merge
@@ -4465,5 +4645,5 @@ CASES="handoff_records_a_done_step handoff_prints_the_block_in_the_usual_order
   log_gives_the_terminal_of_a_cards_agent log_traces_a_cards_latest_run
   log_traces_what_each_step_recorded log_traces_the_watchs_question_at_start
   log_keeps_a_card_whose_agent_has_gone herdr_readme_says_what_the_opened_agent_shows
-  opened_agent_asks_ocnus
+  opened_agent_asks_ocnus opened_questions_box_scrolls
   $COST_CASES"

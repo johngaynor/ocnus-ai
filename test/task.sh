@@ -2176,6 +2176,87 @@ RESEARCH_CASES="task_new_starts_a_research_agent task_new_writes_up_a_card_of_an
   task_new_throws_the_research_task_away_when_the_tab_fails task_close_throws_a_research_task_away
   task_close_throws_an_ended_task_away_with_no_tab task_close_keeps_a_research_task_on_a_branch"
 
+# --- tasks: a quick card ----------------------------------------------------
+
+# The first message task new --quick gives the write-up agent for the card $1.
+quick_message() { sed -e "s/{card}/$1/g" -e "s/{space}/demo/g" "$REPO/prompts/task-quick.md"; }
+
+# task new --quick starts the write-up agent as task new does: in the tab
+# named after the card, in the space's folder, with the write-up profile on
+# the write-up's model and effort, as a write-up session. Only its first
+# message differs: the quick path's, which names sdlc-quick before any other
+# skill. Its log starts with quick next, and it says the agent writes the
+# card up on the quick path. --quick may come before the card too, and a
+# card whose type Linear was not asked for takes it as well.
+task_new_takes_the_quick_path() {
+  card_demo
+  linear_has_card ABC-1 'Say No orders yet on the empty orders page' fix
+  local mcp="--mcp-config=$REPO/agents/linear-mcp.json" call task first
+  "$E" task new demo ABC-1 --quick >"$TMP/out" 2>&1 || fail "task new --quick exited non-zero: $(cat "$TMP/out")"
+  [ "$(tab_calls)" = 1 ] || fail "expected one tab, got $(tab_calls)"
+  call=$(last_call | sed 's/^do tab\.new //')
+  [ "$(jq -r '.name + " " + .folder' <<< "$call")" = "ABC-1 $P/demo" ] ||
+    fail "the tab is not ABC-1 in the space's folder: $call"
+  [ "$(tab_argv)" = "[\"env\",\"-u\",\"ANTHROPIC_API_KEY\",\"-u\",\"ANTHROPIC_AUTH_TOKEN\",\"claude\",\"--agent=ocnus-write-up\",\"--strict-mcp-config\",\"$mcp\",\"--model=opus\",\"--effort=xhigh\",$(usage_settings_json demo ABC-1 write-up subscription)]" ] ||
+    fail "the quick path did not start the write-up agent as task new does: $(tab_argv)"
+  [ "$(sessions_of ABC-1)" = "write-up claude $(cat "$TMP/tab-session")" ] ||
+    fail "the agent's session is not recorded as a write-up session: $(sessions_of ABC-1)"
+  task=$(jq -r '.task' <<< "$call")
+  [ "$task" = "$(quick_message ABC-1)" ] || fail "the first message is not the quick path's: $task"
+  first=$(grep -o 'sdlc-[a-z]*' <<< "$task" | head -n 1)
+  [ "$first" = sdlc-quick ] || fail "the first message names $first first, not sdlc-quick: $task"
+  case $task in *'Linear card ABC-1 '*'ocnus task start demo ABC-1'*) ;; *) fail "the first message does not name the card and its task start: $task" ;; esac
+  grep -Eq '  new +done, then quick$' <<< "$(log_of ABC-1)" || fail "the log does not start with quick next: $(log_of ABC-1)"
+  case $(cat "$TMP/out") in
+    *'Started ABC-1 '*'The agent writes the card up on the quick path, then asks you to approve it.'*) ;;
+    *) fail "did not say the agent writes the card up on the quick path: $(cat "$TMP/out")" ;;
+  esac
+  unset LINEAR_API_KEY
+  : > "$TMP/herdr-calls.log"
+  "$E" task new demo --quick ABC-2 >/dev/null 2>"$TMP/err" || fail "task new --quick before the card exited non-zero: $(cat "$TMP/err")"
+  [ "$(last_call | sed 's/^do tab\.new //' | jq -r '.task')" = "$(quick_message ABC-2)" ] ||
+    fail "--quick before the card did not give the quick path's first message: $(last_call)"
+  grep -Eq '  new +done, then quick$' <<< "$(log_of ABC-2)" || fail "ABC-2's log does not start with quick next: $(log_of ABC-2)"
+}
+
+# A research card has no write-up, so it takes no quick path: task new
+# --quick stops before anything is made, says why and what to run, and opens
+# no tab, makes no task and records no start. An option task new does not
+# know, or a second card, is refused before Linear is asked.
+task_new_refuses_the_quick_path_for_a_research_card() {
+  research_demo api
+  local out
+  out=$("$E" task new demo ABC-1 --quick 2>&1) && fail "took the quick path for a research card: $out"
+  case $out in *'ABC-1 is a research card'*'Start it with: ocnus task new demo ABC-1.'*) ;; *) fail "did not say why, and what to run: $out" ;; esac
+  [ "$(tab_calls)" = 0 ] || fail "opened a tab"
+  [ ! -e "$RT" ] || fail "made the research card's task: $(ls -A "$RT" 2>&1)"
+  [ "$(worktrees_of "$API")" = 1 ] || fail "made a worktree: $(git -C "$API" worktree list)"
+  ! grep -Eq '  new +done' <<< "$(log_of ABC-1)" || fail "recorded a start: $(log_of ABC-1)"
+  out=$("$E" task new demo ABC-1 --quik 2>&1) && fail "took an option it does not know: $out"
+  case $out in *'unknown option for task new: --quik'*'ocnus task new <space> <card> [--quick]'*) ;; *) fail "did not name the option and the usage: $out" ;; esac
+  out=$("$E" task new demo ABC-1 ABC-2 2>&1) && fail "took two cards: $out"
+  case $out in *'task new takes one card'*) ;; *) fail "did not say it takes one card: $out" ;; esac
+  [ "$(tab_calls)" = 0 ] || fail "opened a tab"
+  [ "$(curl_count)" = 1 ] || fail "asked Linear $(curl_count) times, not once: $(curl_calls)"
+}
+
+# task new --quick starts only with sdlc-quick linked, and says what to run,
+# as a write-up does for its skills; a plain task new does not need it.
+task_new_needs_the_quick_skill_linked() {
+  card_demo
+  rm "$SK/sdlc-quick"
+  "$E" task new demo ABC-122 --quick >/dev/null 2>"$TMP/err" && fail "took the quick path with no sdlc-quick linked"
+  grep -q sdlc-quick "$TMP/err" && grep -q 'ocnus update' "$TMP/err" ||
+    fail "did not say the quick skill is missing: $(cat "$TMP/err")"
+  [ "$(tab_calls)" = 0 ] || fail "opened a tab"
+  ! grep -Eq '  new +done' <<< "$(log_of ABC-122)" || fail "recorded a start: $(log_of ABC-122)"
+  "$E" task new demo ABC-122 >/dev/null 2>"$TMP/err" || fail "a plain task new needs sdlc-quick: $(cat "$TMP/err")"
+  start_logged ABC-122 || fail "a plain task new does not start with define next: $(log_of ABC-122)"
+}
+
+QUICK_CASES="task_new_takes_the_quick_path task_new_refuses_the_quick_path_for_a_research_card
+  task_new_needs_the_quick_skill_linked"
+
 # --- tasks: the profile's model and effort ----------------------------------
 
 # The argv of the last tab task new opened, as one line of JSON. The session
@@ -6281,7 +6362,7 @@ FINISH_CASES="task_finish_removes_the_task task_finish_removes_a_task_of_two_rep
   task_finish_refuses_a_locked_or_moved_worktree task_finish_refusal_changes_nothing
   task_finish_from_its_own_tab task_finish_kills_the_terminals_with_the_app_closed task_finish_with_no_task"
 
-CASES="$MERGES_CASES $WAKE_CASES $SEEN_CASES $FINISH_CASES $CLOSE_CASES $TARGET_CASES $SETUP_CASES $BUILD_CASES $SESSION_CASES $CORE_START_CASES $HOST_WAKE_CASES $CARD_CASES $CARD_START_CASES $CARD_MOVE_CASES $GIVEN_CASES $HELD_CASES $PROFILE_CASES $BILLING_CASES $USAGE_LINE_CASES $RESEARCH_CASES
+CASES="$MERGES_CASES $WAKE_CASES $SEEN_CASES $FINISH_CASES $CLOSE_CASES $TARGET_CASES $SETUP_CASES $BUILD_CASES $SESSION_CASES $CORE_START_CASES $HOST_WAKE_CASES $CARD_CASES $CARD_START_CASES $CARD_MOVE_CASES $GIVEN_CASES $HELD_CASES $PROFILE_CASES $BILLING_CASES $USAGE_LINE_CASES $RESEARCH_CASES $QUICK_CASES
   task_start_refuses_a_repo_with_no_commits task_start_undoes_an_interrupted_run
   task_start_keeps_the_task_when_the_space_fails task_start_branch_has_no_upstream
   task_start_over_a_folder_deleted_by_hand task_start_leaves_other_worktrees_alone

@@ -8,13 +8,20 @@
 // Which terminals are the space's chats, in the order of their tabs, and the
 // name of each, is worked out by `ocnus brainstorm <space> --json`, which
 // finds them in herdr-core, or starts one there when none is running, each in
-// a tab of the space named Brainstorm: the agent block shows only a terminal
-// the app shows in a tab. This mod runs it for the space that is showing, and
+// a tab of its own in the space: the agent block shows only a terminal the
+// app shows in a tab. This mod runs it for the space that is showing, and
 // draws the chats as a row of tabs under its header line, each with its name
-// and an ×, then +. A chat's name is Chat and its number until it has been
-// written to, then what it is about, which an ask brings, so the header
-// redraws when a name changes. + runs it with --new, which starts another
-// chat, and × with --close and the chat's ID, which ends that chat for good.
+// and an ×, then +. A chat's name is brainstorm: new until it has been
+// written to, then brainstorm: and what it is about, which an ask brings, so
+// the header redraws when a name changes. + runs it with --new, which starts
+// another chat, and × with --close and the chat's ID, which ends that chat
+// for good.
+//
+// It keeps each chat's Herdr tab named as the chat is, which Herdr's tab bar
+// shows, and Herdr mobile under the space's name, so that the chats are told
+// apart from the cards' agents there too: a tab whose name is not its chat's,
+// as when the chat has just taken its topic or someone has named the tab by
+// hand, is renamed with tab.rename.
 //
 // Which chat shows is kept here, for each space, while Herdr runs: the first
 // tab, until another is clicked; after +, the new chat; and once the chat
@@ -69,12 +76,13 @@ const NO_TAB = (t) => `Herdr has not put the chat, ${t}, in a tab of this space.
 const NOT_SHOWN = (t) => `Herdr's agent block does not show the chat, ${t}. To see it: hc attach ${t}`;
 
 // `herdr-app check` draws the mod once, with nothing read. It is given this,
-// a space's two chats, to draw, the first showing.
+// a space's two chats, one with a topic and one with none yet, to draw, the
+// first showing.
 const SAMPLE = {
   space: "demo",
   chats: [
-    { id: "ch1", terminal: "t1", name: "Chat 1" },
-    { id: "ch2", terminal: "t2", name: "Chat 2" },
+    { id: "ch1", terminal: "t1", name: "brainstorm: card naming" },
+    { id: "ch2", terminal: "t2", name: "brainstorm: new" },
   ],
 };
 
@@ -123,6 +131,19 @@ function selected() {
 // Whether herdr-core runs the terminal, live.
 function herdrSees(terminal) {
   return terminals().some((t) => t.address === terminal && (t.state ?? "live") === "live");
+}
+
+// The Herdr tab on this computer that the terminal is in: the one its
+// herdr.tab label names, as the names mod finds it, or null.
+function tabOf(terminal) {
+  const id = terminals().find((t) => t.address === terminal)?.labels?.["herdr.tab"];
+  if (!id) return null;
+  for (const space of spaces()) {
+    if (space.machine) continue;
+    const tab = space.tabs.find((t) => t.id === id);
+    if (tab) return tab;
+  }
+  return null;
 }
 
 export default class Brainstorm extends View {
@@ -197,6 +218,12 @@ export default class Brainstorm extends View {
   // header, it notes since when the block has not shown the chat given: since
   // the chat was given, or since the block came back with the layout. For
   // look(), it notes each of the chats' terminals Herdr lists live.
+  //
+  // It names each chat's Herdr tab as the chat is, whenever they differ, so
+  // the tab takes the chat's topic at the ask that brings it, and a name given
+  // by hand is put back. A tab that holds two chats is named after the first,
+  // so that the two never rename it in turn: each rename writes the layout
+  // every Herdr client shares.
   sync() {
     const block = find(layout(), CHAT);
     if (!block) {
@@ -204,7 +231,14 @@ export default class Brainstorm extends View {
       return;
     }
     const here = this.folder === selected();
-    for (const c of here ? this.chats : []) if (herdrSees(c.terminal)) this.seen.add(c.terminal);
+    const named = new Set();
+    for (const c of here ? this.chats : []) {
+      if (herdrSees(c.terminal)) this.seen.add(c.terminal);
+      const tab = tabOf(c.terminal);
+      if (!tab || named.has(tab.id)) continue;
+      named.add(tab.id);
+      if (tab.name !== c.name) this.ask("tab.rename", { id: tab.id, name: c.name });
+    }
     const given = here ? this.chat : null;
     let chat = given;
     if (chat && !herdrSees(chat)) chat = null;
