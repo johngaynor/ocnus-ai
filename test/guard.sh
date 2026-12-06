@@ -223,6 +223,19 @@ case_stack_is_refused_in_a_worktree() {
   refused stack nonsense
 }
 
+# Setting the update channel changes the settings file, so `channel release`
+# and `channel next` are refused, and so is anything else after it. Only
+# `channel` alone, or with --json, reads.
+case_channel_is_refused_in_a_worktree() {
+  guard_machine
+  refused channel release
+  refused channel next
+  refused channel next --json
+  refused channel --json release
+  refused channel --json --json
+  refused channel nonsense
+}
+
 # Setting the billing changes the settings file, and saving a key the env
 # file, so `billing api`, `billing subscription` and `billing key` are
 # refused, and so is anything else after it. `billing key --print` changes
@@ -352,6 +365,8 @@ billing
 billing --json
 chain
 chain --json
+channel
+channel --json
 stack
 stack --json
 usage
@@ -447,6 +462,7 @@ options: CSV | JSON' || fail "could not record a question to start from"
   case $usual in *'$ ocnus approval'$'\n''The breakdown approval is on'*'"approval":{"breakdown":true}'*) ;; *) fail "approval did not say the breakdown approval is on: $usual" ;; esac
   case $usual in *'$ ocnus billing'$'\n''Billing is on the subscription'*'"billing":"subscription","key":false'*) ;; *) fail "billing did not say it is on the subscription: $usual" ;; esac
   case $usual in *'$ ocnus chain'$'\n''The chain is on'*'"chain":true'*) ;; *) fail "chain did not say the chain is on: $usual" ;; esac
+  case $usual in *'$ ocnus channel'$'\n''The channel is release'*'"channel":"release"'*) ;; *) fail "channel did not say the channel is release: $usual" ;; esac
   case $usual in *'$ ocnus stack'$'\n''Stacking is off'*'"stack":false'*) ;; *) fail "stack did not say stacking is off: $usual" ;; esac
   case $usual in *'$ ocnus task stack demo ABC-122'$'\n''ABC-122 is not stacked'*'"card":"ABC-122","below":null,"repos":[]'*) ;;
     *) fail "task stack did not say ABC-122 is not stacked: $usual" ;;

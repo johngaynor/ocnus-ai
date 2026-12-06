@@ -13,7 +13,11 @@ ocnus: set up and maintain this machine from the ocnus repo
 
 Usage:
   ocnus install            first-time setup: link everything into the tools on this machine
-  ocnus update [--no-pull] get the latest ocnus, link anything new, drop stale links, refresh Herdr
+  ocnus update [--next] [--no-pull]
+                                       get the latest ocnus, link anything new, drop stale links,
+                                       refresh Herdr: on an npm install, what the channel says
+                                       (--next: the latest merge build, for this run only, without
+                                       changing the channel), and on a clone, a git pull
   ocnus status             show whether herdr-core is running and what is linked and what is
                            not, check your spaces and your Linear key: whose it is, and
                            whether it can change cards, and say which account the agents
@@ -195,6 +199,9 @@ Usage:
   ocnus stack [on|off|--json]          say whether a slice starts on the slice below's pull request
                                        once that slice has passed its review step, rather than
                                        waiting for its merge, or turn that on or off (--json for
+                                       programs)
+  ocnus channel [release|next|--json]  say whether ocnus update installs the latest release or the
+                                       latest merge build on an npm install, or set it (--json for
                                        programs)
   ocnus usage [--json]                 say how much of your Claude subscription's five-hour and
                                        weekly usage limits is used, and when each resets, as the
@@ -746,8 +753,8 @@ is opus at xhigh. A file that is not valid settings stops `task new` and
 `task build` before an agent starts, saying what in it is wrong, and
 `status` says so too. The file is read with jq. The settings button, a cog at
 the right end of Herdr's tab bar, shows and changes them with these commands,
-and the "archive", "tests", "approval", "billing", "chain" and "stack"
-settings below with their own.
+and the "archive", "tests", "approval", "billing", "chain", "stack" and
+"channel" settings below with their own.
 The file also holds "archive", true or false: `linear archive on` and
 `linear archive off` set it, leaving the profiles as they are, and
 `linear archive` says whether it is on. It is off with no "archive", and
@@ -905,6 +912,21 @@ it is rebuilt. When you say cancel, the agent closes the slice's pull
 request, keeping its branch, and moves the card to Canceled with `linear
 move <card> canceled`; its task stays. With it off, a slice waits for the
 slice below to merge.
+The file holds "channel" too, release or next: what `update` installs on a
+machine installed through npm. `channel release` and `channel next` set it,
+leaving the rest of the file as it is, and `channel` says which is set. It
+is release with no "channel", and `install` and `update` never write one.
+On release, `update` installs @johngaynor/ocnus@latest, the latest release,
+which only a release moves, by its tag, so that it goes back to it from a
+newer merge build. On next, it installs @johngaynor/ocnus@next, the merge
+build every push to main publishes. `update --next` installs the latest
+merge build for that one run, and leaves the channel as it was.
+OCNUS_NPM_SPEC, when set, is what `update` installs, whatever the channel
+or --next, for trying a package such as a version or a tarball. A settings
+file that is not valid settings stops an npm `update` before npm runs,
+unless OCNUS_NPM_SPEC or --next names what to install. A clone updates with
+git pull, so there the channel has no effect, and `channel` says so, as
+`update --next` does.
 The file holds "teams" too: each team's map of the moves above, by the
 team's key, as `linear moves` sets it, like {"ABC": {"moves": {"prs-open":
 "Code Review"}}}. `install` and `update` never write it, and the settings
@@ -975,8 +997,9 @@ read: help, status, space ls, space team <name> with no teams,
 profile ls, linear archive alone or with --json, linear moves <team>,
 tests and tests ls, each
 alone or with --json, approval alone or with --json, billing alone or with
---json, chain alone or with --json, stack alone or with --json, usage alone
-or with --json, task ls, task log, task asks, task events and task stack.
+--json, chain alone or with --json, channel alone or with --json, stack
+alone or with --json, usage alone or with --json, task ls, task log, task
+asks, task events and task stack.
 task log and usage read cost.db as they read the hand-off store, without
 changing either, and usage record, which writes the usage reading and
 cost.db, is refused. Every other command
@@ -1110,8 +1133,10 @@ AGENTS_HOME=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/agents
 CLAUDE_STATE=${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json
 BIN_DIR=$HOME/.local/bin
 HERDR_INSTALL='curl -fsSL https://releases.herdr.dev/app/install.sh | sh'
-# What `update` reinstalls when ocnus came from npm rather than a git clone.
-NPM_SPEC=${OCNUS_NPM_SPEC:-@johngaynor/ocnus}
+# The package `update` reinstalls when ocnus came from npm rather than a git
+# clone, at the tag the channel names, or what OCNUS_NPM_SPEC names in its
+# place (channel.sh).
+NPM_PACKAGE=@johngaynor/ocnus
 
 # The spaces, and the doc each one has: what the space is and what belongs
 # in each repo. A machine set up before spaces were made in spaces/ keeps
@@ -1165,6 +1190,7 @@ case ${1:-help} in
   billing) shift; cmd_billing "$@" ;;
   chain) shift; cmd_chain "$@" ;;
   stack) shift; cmd_stack "$@" ;;
+  channel) shift; cmd_channel "$@" ;;
   usage) shift; cmd_usage "$@" ;;
   host) shift; cmd_host "$@" ;;
   brainstorm) shift; cmd_brainstorm "$@" ;;

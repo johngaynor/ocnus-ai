@@ -1372,6 +1372,177 @@ case_stack_needs_jq() {
   refuses_stack 'jq is not installed' on
 }
 
+# --- the update channel -----------------------------------------------------
+
+# Whether `ocnus channel` and its --json form both say the channel is $1
+# (release or next), the JSON naming the settings file and nothing else.
+channel_says() {
+  local want=$1 out
+  out=$("$E" channel 2>&1) || { fail "channel exited non-zero: $out"; return; }
+  case $out in "The channel is $want:"*) ;; *) fail "channel did not say the channel is $want: $out" ;; esac
+  out=$("$E" channel --json 2>&1) || { fail "channel --json exited non-zero: $out"; return; }
+  [ "$(printf '%s\n' "$out" | grep -c '')" = 1 ] || fail "channel --json is not one line: $out"
+  printf '%s' "$out" | jq -e --arg f "$(settings)" --arg v "$want" '.file == $f and .channel == $v and length == 2' >/dev/null ||
+    fail "channel --json does not say $want for $(settings): $out"
+}
+
+# Run `channel` with the arguments given, which it must refuse with a message
+# holding $1, leaving the settings file byte for byte as it was.
+refuses_channel() {
+  local want=$1 before out
+  shift
+  before=$(cksum < "$(settings)")
+  if out=$("$E" channel "$@" 2>&1); then fail "channel $* exited zero: $out"; fi
+  case $out in *"$want"*) ;; *) fail "channel $* did not say $want: $out" ;; esac
+  [ "$(cksum < "$(settings)")" = "$before" ] || fail "channel $* changed the file: $(cat "$(settings)")"
+}
+
+# The channel is release with no file, and with the file install makes,
+# which has no "channel" in it; update adds none either. Before this change
+# there was no channel, and `ocnus channel` printed the help.
+case_channel_is_release_by_default() {
+  channel_says release
+  [ ! -e "$(settings)" ] || fail "channel made the file"
+  "$E" install >/dev/null
+  channel_says release
+  jq -e 'has("channel") | not' "$(settings)" >/dev/null || fail "install wrote \"channel\": $(cat "$(settings)")"
+  "$E" update --no-pull >/dev/null || fail "update exited non-zero"
+  channel_says release
+  jq -e 'has("channel") | not' "$(settings)" >/dev/null || fail "update wrote \"channel\": $(cat "$(settings)")"
+  case $("$E" help 2>&1) in
+    *'ocnus channel [release|next|--json]'*) ;;
+    *) fail "the help does not name ocnus channel" ;;
+  esac
+}
+
+# next and release set "channel" in the file, and say what update installs
+# now, and every other setting stays as it was.
+case_channel_next_and_release_keep_the_rest() {
+  "$E" install >/dev/null
+  "$E" profile set build effort high >/dev/null || fail "could not set the build's effort to start from"
+  "$E" linear archive on >/dev/null || fail "could not turn archiving on to start from"
+  "$E" tests queue >/dev/null || fail "could not have the test runs queue to start from"
+  "$E" approval --breakdown off >/dev/null || fail "could not turn the breakdown approval off to start from"
+  "$E" chain off >/dev/null || fail "could not turn the chain off to start from"
+  "$E" stack on >/dev/null || fail "could not turn stacking on to start from"
+  "$E" billing api >/dev/null || fail "could not set billing to api to start from"
+  local before
+  before=$(jq -c '{profiles, archive, tests, approval, chain, stack, billing}' "$(settings)")
+  out=$("$E" channel next) || fail "channel next exited non-zero: $out"
+  case $out in "The channel is next now. The next ocnus update installs the latest merge build, @johngaynor/ocnus@next."*) ;; *) fail "channel next did not say the channel is next: $out" ;; esac
+  [ "$(jq -c '.channel' "$(settings)")" = '"next"' ] || fail "the file does not hold \"channel\": \"next\": $(cat "$(settings)")"
+  [ "$(jq -c '{profiles, archive, tests, approval, chain, stack, billing}' "$(settings)")" = "$before" ] || fail "channel next changed the rest: $(cat "$(settings)")"
+  channel_says next
+  case $("$E" channel) in *'Go back to the latest release with: ocnus channel release'*) ;; *) fail "channel, on next, does not say how to go back: $("$E" channel)" ;; esac
+  out=$("$E" channel release) || fail "channel release exited non-zero: $out"
+  case $out in "The channel is release now. The next ocnus update installs the latest release, @johngaynor/ocnus@latest"*) ;; *) fail "channel release did not say the channel is release: $out" ;; esac
+  [ "$(jq -c '.channel' "$(settings)")" = '"release"' ] || fail "the file does not hold \"channel\": \"release\": $(cat "$(settings)")"
+  [ "$(jq -c '{profiles, archive, tests, approval, chain, stack, billing}' "$(settings)")" = "$before" ] || fail "channel release changed the rest: $(cat "$(settings)")"
+  channel_says release
+  case $("$E" channel) in *'Switch to the latest merge build with: ocnus channel next'*'once, without changing the channel: ocnus update --next'*) ;;
+    *) fail "channel, on release, does not say how to switch, or how to take one merge build: $("$E" channel)" ;; esac
+  "$E" profile ls >/dev/null || fail "profile ls exited non-zero after the changes"
+  archive_says on
+  tests_says queue
+  approval_says off
+  chain_says off
+  stack_says on
+  billing_says api
+}
+
+# With no file yet, setting it makes one, with every profile on the
+# defaults.
+case_channel_next_makes_a_missing_file() {
+  "$E" channel next >/dev/null || fail "channel next exited non-zero with no file"
+  [ "$(jq -c '.channel' "$(settings)" 2>&1)" = '"next"' ] || fail "the file made does not hold \"channel\": \"next\": $(cat "$(settings)" 2>&1)"
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+    fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
+  channel_says next
+}
+
+# Anything but release, next or --json, or nothing, is refused, naming what
+# it takes, and the file is left as it was.
+case_channel_refuses_anything_else() {
+  "$E" install >/dev/null
+  local takes='release or next' v
+  for v in Next NEXT Release latest beta stable on off true '' --next --release json --JSON 'next release'; do refuses_channel "$takes" "$v"; done
+  refuses_channel 'usage: ocnus channel' next release
+  refuses_channel 'usage: ocnus channel' next --json
+  refuses_channel 'usage: ocnus channel' --json next
+  refuses_channel 'usage: ocnus channel' --json --json
+  refuses_channel 'usage: ocnus channel' release extra
+  "$E" channel next >/dev/null
+  refuses_channel "$takes" yes
+  [ "$(jq -c '.channel' "$(settings)")" = '"next"' ] || fail "a refusal undid the setting: $(cat "$(settings)")"
+}
+
+# A "channel" that is not release or next makes the file not valid
+# settings: channel, channel --json and status say so, and nothing mends it
+# on top.
+case_channel_says_a_broken_value() {
+  stub_core
+  "$E" install >/dev/null
+  local body want plain
+  while IFS='|' read -r body want; do
+    settings_file "$body"
+    if out=$("$E" channel 2>&1); then fail "channel exited zero with the file '$body': $out"; continue; fi
+    case $out in *"$(settings) is not valid settings: $want"*) ;; *) fail "the file '$body' did not give '$want': $out" ;; esac
+    plain=$out
+    if out=$("$E" channel --json 2>&1); then fail "channel --json exited zero with the file '$body': $out"; fi
+    [ "$out" = "$plain" ] || fail "channel --json did not refuse the file '$body' as channel does: $out"
+    if out=$("$E" status 2>&1); then fail "status exited zero with the file '$body'"; fi
+    case $out in *"problem    $(settings) is not valid settings: $want"*) ;; *) fail "status did not report '$want': $out" ;; esac
+    refuses_channel "$want" next
+  done <<'EOF'
+{"channel":"Next"}|its "channel" is "Next", which is not release or next
+{"channel":"latest","profiles":{}}|its "channel" is "latest", which is not release or next
+{"channel":true}|its "channel" is true, which is not release or next
+{"channel":null}|its "channel" is null, which is not release or next
+{"channel":{"tag":"next"}}|its "channel" is {"tag":"next"}, which is not release or next
+EOF
+  settings_file '{"channel":"next","stack":true,"chain":false,"archive":true,"tests":"queue","profiles":{"build":{"effort":"high"}}}'
+  "$E" status >/dev/null || fail "status reported a file with \"channel\": \"next\""
+  "$E" profile ls >/dev/null || fail "profile ls refused a file with \"channel\": \"next\""
+  archive_says on
+  tests_says queue
+  chain_says off
+  stack_says on
+  channel_says next
+}
+
+case_channel_needs_jq() {
+  "$E" install >/dev/null
+  hide_cmd jq
+  out=$("$E" channel 2>&1) && fail "channel exited zero without jq: $out"
+  case $out in *"jq is not installed"*) ;; *) fail "did not say jq is missing: $out" ;; esac
+  out=$("$E" channel --json 2>&1) && fail "channel --json exited zero without jq: $out"
+  case $out in *"jq is not installed"*) ;; *) fail "--json did not say jq is missing: $out" ;; esac
+  refuses_channel 'jq is not installed' next
+}
+
+# A clone updates with git pull, so the channel has no effect there:
+# channel, and channel next and release, still show and set it, and say so.
+# An npm install, which has no .git, says nothing of a clone. --json says the
+# same either way.
+case_channel_on_a_clone_says_it_has_no_effect() {
+  local clone='a clone of ocnus, which ocnus update pulls with git, so the channel has no effect here' args
+  "$E" install >/dev/null
+  for args in '' next release; do
+    # shellcheck disable=SC2086
+    out=$("$E" channel $args 2>&1) || fail "channel $args exited non-zero on a clone: $out"
+    case $out in *"$clone"*) ;; *) fail "channel $args did not say it has no effect on a clone: $out" ;; esac
+  done
+  out=$("$E" channel --json 2>&1)
+  case $out in *clone*) fail "channel --json spoke of a clone: $out" ;; esac
+  rmdir "$REPO/.git"
+  for args in '' next release; do
+    # shellcheck disable=SC2086
+    out=$("$E" channel $args 2>&1) || fail "channel $args exited non-zero on an npm install: $out"
+    case $out in *clone*) fail "channel $args spoke of a clone on an npm install: $out" ;; esac
+  done
+  channel_says release
+}
+
 # --- in Herdr ---------------------------------------------------------------
 
 # The default layout puts the settings button at the right end of the tab
@@ -1396,8 +1567,9 @@ case_layouts_place_agent_settings() {
 
 # The mod holds no rules: it reads what ocnus lists, choices included,
 # and the breakdown approval, the chain, archiving, the tests setting, billing,
-# stacking and host recording, each with its own --json, and changes a value
-# with ocnus. It reads no file: the settings file is ocnus's to read and write.
+# stacking, host recording and the update channel, each with its own --json,
+# and changes a value with ocnus. It reads no file: the settings file is
+# ocnus's to read and write.
 case_agent_settings_mod_asks_ocnus() {
   local f=$ROOT/herdr/mods/agent-settings/main.js want
   [ -f "$f" ] || { fail "there is no herdr/mods/agent-settings/main.js"; return; }
@@ -1409,7 +1581,8 @@ case_agent_settings_mod_asks_ocnus() {
     '["billing", "--json"]' '["billing", "api"]' '["billing", "subscription"]' \
     '["chain", "--json"]' '["chain", "on"]' '["chain", "off"]' \
     '["stack", "--json"]' '["stack", "on"]' '["stack", "off"]' \
-    '["host", "--json"]' '["host", "on"]' '["host", "off"]'; do
+    '["host", "--json"]' '["host", "on"]' '["host", "off"]' \
+    '["channel", "--json"]' '["channel", "release"]' '["channel", "next"]'; do
     grep -qF -- "$want" "$f" || fail "main.js does not use $want"
   done
   # Its code, without comments or the sample `herdr-app check` draws.
@@ -1487,6 +1660,37 @@ case_agent_settings_host_row_marks_what_host_json_says() {
       *) fail "the host entry has no value whose is is \"$state\", what host --json says, labelled $state and set with host $state: $entry" ;;
     esac
   done
+}
+
+# The channel row marks what `channel --json` says: its value() reads the
+# channel from that JSON, and the value whose `is` is what it prints, release
+# with no file and then next, is the one labelled so and set with the command
+# of that name. A click on a value runs that command, and `ocnus channel` then
+# says the same as the row marks: release, next once it is set, and release
+# again. The row is named Update channel, its chip Channel.
+case_agent_settings_channel_row_marks_what_channel_json_says() {
+  local entry out state line
+  entry=$(setting_entry channel)
+  [ -n "$entry" ] || { fail "main.js's SETTINGS has no channel entry"; return; }
+  case $entry in *'name: "Update channel",'*'chip: "Channel",'*) ;; *) fail "the channel entry is not named Update channel, with the chip Channel: $entry" ;; esac
+  case $entry in *'read: ["channel", "--json"],'*'value: (got) => got?.channel,'*) ;;
+    *) fail "the channel entry does not read .channel from channel --json: $entry" ;; esac
+  for state in release next release; do
+    if [ -e "$(settings)" ]; then
+      "$E" channel "$state" >/dev/null || { fail "channel $state exited non-zero"; return; }
+    fi
+    out=$("$E" channel --json 2>&1) || { fail "channel --json exited non-zero: $out"; return; }
+    [ "$(printf '%s' "$out" | jq -r '.channel')" = "$state" ] || fail "channel --json did not say $state: $out"
+    case $("$E" channel 2>&1) in "The channel is $state:"*) ;; *) fail "channel did not say $state, as the row marks: $("$E" channel 2>&1)" ;; esac
+    line=$(printf '%s\n' "$entry" | grep -F "{ is: \"$state\", label: \"$state\",")
+    case $line in *"set: [\"channel\", \"$state\"] },") ;;
+      *) fail "the channel entry has no value whose is is \"$state\", what channel --json says, labelled $state and set with channel $state: $entry" ;; esac
+    # The first pass reads the default, with no file; the next ones set it.
+    [ -e "$(settings)" ] || "$E" install >/dev/null
+  done
+  # The last setting in the popup, and the last chip on the strip.
+  [ "$(awk '/^const SETTINGS = \[/{ on = 1; next } on && /^\];/{ exit } on && /^    key: "/{ k = $0 } END { print k }' "$ROOT/herdr/mods/agent-settings/main.js")" = '    key: "channel",' ] ||
+    fail "the channel is not the last entry of SETTINGS"
 }
 
 # The host row's name says, on hover, that turning recording off deletes
@@ -1620,7 +1824,7 @@ $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
 # after it, the grid of chips, and the 10px at the right end, 564px. The grid
 # is 3 columns of 88px chips with 4px between, 272px, and 3 rows of 30px
 # with 4px between, 98px, which fits the strip's 121px less the line under
-# it. Its 9 places hold a chip for each of the settings main.js lists, seven
+# it. Its 9 places hold a chip for each of the settings main.js lists, eight
 # today. With vibe's 190px banner, the right column shows the chips from
 # 754px, which is about the 750px LAB-313 asks for.
 case_agent_settings_strip_wide_fits_its_width() {
@@ -1642,7 +1846,7 @@ case_agent_settings_strip_wide_fits_its_width() {
   want='272 true 98 true true
 564 true true
 wide medium wide
-7 true true
+8 true true
 754'
   [ "$out" = "$want" ] || fail "fit.js does not fit the chips as it should (< is wanted, > is what it gave):
 $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
@@ -1738,8 +1942,8 @@ case_agent_settings_strip_rows_set_a_profile() {
 }
 
 # On wide, the strip has a chip for each setting, in SETTINGS' order, in
-# rows of three: Approval, Chain, Archiving, Tests, Billing, Stacking and
-# Host, each with its short name, and no cog after them, since every
+# rows of three: Approval, Chain, Archiving, Tests, Billing, Stacking, Host
+# and Channel, each with its short name, and no cog after them, since every
 # setting is in the strip. A chip shows the value its setting is set to, in
 # a label of five letters at most, the short one where its label is longer,
 # and says what it does on hover, with the setting's hint, as the popup's
@@ -1749,8 +1953,8 @@ case_agent_settings_strip_chips_flip_a_setting() {
   local f=$AGENT_SETTINGS/main.js names long part want
   [ -f "$f" ] || { fail "there is no herdr/mods/agent-settings/main.js"; return; }
   names=$(awk '/^const SETTINGS = \[/{ on = 1; next } on && /^\];/{ exit } on && /^    chip: "/{ sub(/^    chip: "/, ""); sub(/",$/, ""); print }' "$f" | tr '\n' ' ')
-  [ "$names" = 'Approval Chain Archiving Tests Billing Stacking Host ' ] ||
-    fail "SETTINGS' entries do not have the chip names Approval, Chain, Archiving, Tests, Billing, Stacking and Host, in that order: $names"
+  [ "$names" = 'Approval Chain Archiving Tests Billing Stacking Host Channel ' ] ||
+    fail "SETTINGS' entries do not have the chip names Approval, Chain, Archiving, Tests, Billing, Stacking, Host and Channel, in that order: $names"
   long=$(awk '/^const SETTINGS = \[/{ on = 1; next } on && /^\];/{ exit }
     on && /^      \{ is: / {
       shown = $0
@@ -1759,7 +1963,8 @@ case_agent_settings_strip_chips_flip_a_setting() {
       if (length(shown) > 5) print shown
     }' "$f")
   [ -z "$long" ] || fail "a value a chip shows is longer than five letters: $long"
-  for want in '{ is: "subscription", label: "subscription", short: "sub",' '{ is: "api", label: "API key", short: "API",'; do
+  for want in '{ is: "subscription", label: "subscription", short: "sub",' '{ is: "api", label: "API key", short: "API",' \
+    '{ is: "release", label: "release", short: "rel",' '{ is: "next", label: "next", set:'; do
     grep -qF -- "$want" "$f" || fail "SETTINGS does not have: $want"
   done
   part=$(settings_function '  chip(setting, current, busy, key, t) {')

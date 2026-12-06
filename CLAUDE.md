@@ -1,8 +1,8 @@
 # ocnus
 
 Published to npm as `@johngaynor/ocnus`.
-A machine installed through npm gets changes only from a release: `ocnus update` installs npm's `latest`, and only a release moves it.
-Every push to `main` is published too, as a merge build under the npm tag `next`, which such a machine gets only when asked.
+A machine installed through npm gets what `ocnus update` installs, which its update channel decides: on `release`, the default, npm's `latest`, which only a release moves.
+Every push to `main` is published too, as a merge build under the npm tag `next`, which such a machine gets once its channel is `next`, set with `ocnus channel next`, or for one run with `ocnus update --next`.
 A machine running from a clone gets whatever `git pull` brings.
 
 Run the tests with `npm test`, or one area with `npm test -- task-start` (the areas are the files in `test/` but `run.sh`, named without `.sh`).
@@ -122,6 +122,7 @@ Which copy to run for what:
   - `approval` alone or with `--json`
   - `billing` alone or with `--json`
   - `chain` alone or with `--json`
+  - `channel` alone or with `--json`
   - `help`
   - `host` alone or with `--json`
   - `host report`
@@ -198,7 +199,7 @@ It is not for the task worktrees that `ocnus task start` makes.
 Parallel PRs would conflict on that line, and a merge is not a release.
 
 **Cut a release only when the user asks for one.**
-A release reaches every machine installed through npm the next time it runs `ocnus update`.
+A release reaches every machine installed through npm on the `release` channel the next time it runs `ocnus update`.
 
 ### Picking the level
 
@@ -245,18 +246,21 @@ Its number is `X.Y.(Z+1)-next.N`: `X.Y.Z` is the version in `package.json`, and 
 `.github/scripts/merge-build-version.sh` works it out in the workflow, and nothing is committed.
 The commit `npm version` makes is a push too, so a release also publishes `X.Y.(Z+1)-next.0`.
 
-`ocnus update` never installs a merge build.
-To try one on a machine that was installed through npm:
+`ocnus update` installs a merge build only on a machine whose update channel is `next`, or when asked for one run (see [Setting up a machine: the update channel](guide/setting-up/channel.md)).
+To stay on merge builds on a machine that was installed through npm:
 
 ```sh
-OCNUS_NPM_SPEC=@johngaynor/ocnus@next ocnus update
+ocnus channel next
+ocnus update
 ```
 
-A plain `ocnus update` puts that machine back on the latest release.
+To try one once, without changing the channel, run `ocnus update --next`.
+`ocnus channel release`, then `ocnus update`, puts that machine back on the latest release, even from a newer merge build.
+`OCNUS_NPM_SPEC`, when set, still decides what `update` installs, whatever the channel, for trying a package such as a version or a tarball.
 `npm view @johngaynor/ocnus dist-tags` shows where `latest` and `next` point, and `npm view @johngaynor/ocnus@<version> gitHead` names the commit a version was made from.
 
 In `publish.yml`, the merge build's `npm publish` must keep `--tag next`.
-Without a tag npm refuses it, since a prerelease needs one; under `latest` it would reach every machine installed through npm.
+Without a tag npm refuses it, since a prerelease needs one; under `latest` it would reach every machine installed through npm on the `release` channel.
 `test/release.sh` pins the workflow's lines that decide what is published, when and under which tag, so an edit to them fails the tests until the tests change too.
 The tests run in a job of their own, which cannot sign in to npm, and the publish job waits for it.
 
