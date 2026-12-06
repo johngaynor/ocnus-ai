@@ -233,11 +233,11 @@ case_runner_finds_a_new_case_by_its_name() {
     echo "case_in_$area() { :; }" > "$R/test/$area.sh"
     n=$((n + 1))
   done
-  cat >> "$R/test/task.sh" <<'EOF'
+  cat >> "$R/test/task-start.sh" <<'EOF'
 noted() { echo "noted $1"; }
 case_added() { noted it; fail "it ran"; }
 EOF
-  run_suite task
+  run_suite task-start
   [ "$code" = 1 ] || fail "exited $code, not 1, with its area named: $out"
   [ "$out" = "noted it
 FAIL: case_added: it ran
@@ -355,9 +355,9 @@ case_runner_refuses_an_unknown_area() {
 case_runner_refuses_an_area_with_no_cases() {
   fake_suite
   echo 'case_a() { :; }' > "$R/test/install.sh"
-  run_suite install task
+  run_suite install task-start
   [ "$code" = 1 ] || fail "exited $code, not 1: $out"
-  case $out in *"test/task.sh has no cases: no function's name starts with case_"*) ;; *) fail "did not say which area is empty: $out" ;; esac
+  case $out in *"test/task-start.sh has no cases: no function's name starts with case_"*) ;; *) fail "did not say which area is empty: $out" ;; esac
   case $out in *passed*) fail "ran cases and counted them: $out" ;; esac
 }
 
