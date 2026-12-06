@@ -120,6 +120,10 @@ Usage:
                                        its conversation; --new starts another, --close ends one at
                                        once, and --show has one show, each by the ID --json gives
                                        it (--json for programs)
+  ocnus brainstorm --dashboard [--new | --close <chat> | --show <chat>] [--json]
+                                       the same for the Dashboard's own Brainstorm chats, which are
+                                       no space's: each knows every space's repos and teams, and
+                                       asks which space a card belongs to before it makes one
   ocnus linear key                    save your Linear API key, so ocnus can read and write Linear cards
                                        (it says when the key can read cards but not change them)
   ocnus linear read <card> [--json]    print a card whole: its head, with the cards that block it,
@@ -215,7 +219,9 @@ started there opens its tab with `task new --no-focus`, so the Dashboard
 stays. Its folder is ~/.config/ocnus/dashboard,
 beside the spaces folder, so it is no space. As with `space open`, the
 Herdr app has to be open, and as with `space new`, the folder is marked as
-trusted in Claude Code's own file.
+trusted in Claude Code's own file. On vibe, Brainstorm shows the
+Dashboard's own chats while it shows, which `brainstorm --dashboard` finds
+or starts in that folder.
 
 A task is one piece of work in a space, usually a Linear card.
 `task ls` lists the cards `task new` can be given: every card of the
