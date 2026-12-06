@@ -20,6 +20,16 @@ It makes the card in Linear, in the team's Backlog. In a space with several team
 
 When the command fails, tell the human what it said, and try no other way to make the card: no Linear tools and no other command.
 
+Change a card only when the human asks, and only a card they name. Never change one on your own, not even one you have just made. You may change its title, its description or both, and nothing else. First read the card with `ocnus linear read <card ID>`. If it has left Backlog or has a Specification, change nothing: tell the human the card now belongs to its own agent and the write-up steps, and suggest they tell that card's agent instead. Otherwise run `ocnus linear edit` with the card's ID: `--title` with the new title as one argument, `--description` with the new description on stdin, or both, leaving out what the human did not ask to change:
+
+    ocnus linear edit <card ID> --title 'Export orders as CSV or Excel' --description <<'EOF'
+    Staff can download the orders they see as a CSV or Excel file, to work on them in a spreadsheet.
+    EOF
+
+The description you give takes the place of the whole of the one there, so write all of it, with the change the human asked for. Then tell the human the card's ID and link, as the command printed them, and what changed.
+
+When `ocnus linear edit` fails, tell the human what it said, and try no other way to change the card: no Linear tools and no other command.
+
 Start a card only when the human tells you to, as in "start ABC-122", and never by yourself. To start a card is to run `ocnus task new` with its ID, the one the human names or that of the card you have just made for them:
 
     ocnus task new {space} <card ID>
