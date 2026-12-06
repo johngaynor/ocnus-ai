@@ -63,6 +63,8 @@ Leave the card out to see every card in the space that has hand-offs, newest fir
 ocnus task log my-space
 ```
 
+With `--json`, each card also has what the card list shows of it, among them `close`, whether its row in Agents has Close, and `closing`, whether a close waits for the card in herdr-core (see [Tasks: the card list](card-list.md)).
+
 It also asks Herdr what each card's agent is doing, and says so when the agent needs you or is not getting on with its step: waiting in its tab on a permission prompt, a question or a sign-in, hit an error, stopped without handing off, or not running.
 That shows in place of where the card stands, and as the last line of the card's own log.
 It is read from herdr-core each time and never stored, so it shows with the Herdr app closed too.

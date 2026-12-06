@@ -26,6 +26,16 @@
 # closed only once every agent in it has exited. The transcript is not
 # touched, so the session can still be opened with `claude --resume`.
 #
+# The human puts such a session away themselves with Close, on the card's row
+# in the card list's Agents view, once the card is stuck or its agent's turn
+# has ended (the list's close, cards_sql in handoff.sh). Close runs
+# `task close --detach`, since Herdr gives a mod's command 10 minutes at most
+# and a turn can last longer. It makes the same checks, then puts the session
+# away at once when no agent's turn goes on, so that what goes wrong comes
+# back to the card list in ocnus's words, or else starts `task close`
+# detached, as `task start` does, and returns. While that waits, the list
+# says the card is closing (agents_table, in agents.sh).
+#
 # Only the tab named after the card, in the space, is put away. Each of its
 # terminals counts by what hc says it is doing (agents.sh reads it the same
 # way):
@@ -70,7 +80,8 @@ terminal_doing() {
 # is not known, and 1 when the agent did not exit. With nowait, an agent
 # whose turn goes on is not waited for: it returns 1 at once, and the agent
 # is left running. ocnus's watch on the merges passes it (merges.sh), so
-# that a pass never waits on a turn; `task close` passes nothing.
+# that a pass never waits on a turn, and so does `task close --detach`, which
+# leaves such a turn to herdr-core; `task close` alone passes nothing.
 #   end_agent <terminal> [nowait]
 end_agent() {
   local t=$1 nowait=${2:-} doing said=0 n=0
@@ -147,13 +158,27 @@ research_ended() {
 # once no agent runs in the tab, before the tab closes, or at once when no
 # tab is open. When the task cannot be thrown away, the tab still closes, and
 # this fails, saying why.
+# With --detach, as the card list's Close runs it, it waits for nothing:
+# after the same checks, it starts itself detached (start_close) when an
+# agent in the tab is working, blocked or has hit an error, and returns,
+# failing only when herdr-core cannot start it; otherwise it ends each agent
+# at once (end_agent with nowait), failing when one has begun a turn since.
 task_close() {
-  local name=${1:-} card=${2:-} dir sep=$'\x1f' tab terms='' found=0 t rc left=0 kind ended=0 thrown=0
+  local detach=0 a args=()
+  for a in "$@"; do
+    case $a in
+      --detach) detach=1 ;;
+      -*) die "$CLOSE_USAGE" ;;
+      *) args+=("$a") ;;
+    esac
+  done
+  set -- ${args[@]+"${args[@]}"}
+  local name=${1:-} card=${2:-} dir sep=$'\x1f' tab terms='' found=0 t rc left=0 kind ended=0 thrown=0 busy=0 nowait=''
   dir=$(space_dir "$name")
   [ -n "$card" ] ||
     die "which card? Usage: ocnus task close $name <card>, like: ocnus task close $name ABC-122"
   [[ $card =~ $CARD_RE ]] || die "'$card' is not a card ID like ABC-122."
-  [ "$#" -le 2 ] || die "usage: ocnus task close <space> <card>"
+  [ "$#" -le 2 ] || die "$CLOSE_USAGE"
   card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
   kind=$(close_kind "$name" "$card")
   if research_ended "$name" "$card"; then ended=1; fi
@@ -179,14 +204,27 @@ task_close() {
   done
   # Before any agent is ended: a tab that cannot be closed is left whole.
   for t in $terms; do
-    [ "$(terminal_doing "$t")" != unknown ] ||
-      die "$t, in $card's $kind tab, runs a program that reports no status, or hc cannot answer for it, so the tab is left open. Close the tab $card yourself once it is done with. Nothing was changed."
+    case $(terminal_doing "$t") in
+      unknown)
+        die "$t, in $card's $kind tab, runs a program that reports no status, or hc cannot answer for it, so the tab is left open. Close the tab $card yourself once it is done with. Nothing was changed."
+        ;;
+      working | blocked | error) busy=1 ;;
+    esac
   done
 
   say "Putting away $card's $kind session in the space for '$name'"
+  # With --detach, a turn that goes on is waited for in herdr-core, by a
+  # `task close` of its own, and an agent is never waited for here.
+  if [ "$detach" = 1 ]; then
+    if [ "$busy" = 1 ]; then
+      start_close "$name" "$card" "$dir" "$kind" detach
+      return 0
+    fi
+    nowait=nowait
+  fi
   for t in $terms; do
     rc=0
-    end_agent "$t" || rc=$?
+    end_agent "$t" "$nowait" || rc=$?
     [ "$rc" = 0 ] || left=1
   done
   [ "$left" = 0 ] ||
@@ -209,6 +247,8 @@ task_close() {
 # whole, after throw_task_away has said why.
 THROW_LEFT='the task was left as said above. Look at what is there, then remove it yourself (see herdr/guide/research-cards.md).'
 
+CLOSE_USAGE='usage: ocnus task close <space> <card> [--detach]'
+
 # Start `task close` for a card's write-up session, from `task start` once the
 # build tab is open, or once it has held the card, or for a research card's
 # session, from `task handoff` once it has recorded the card's end, which
@@ -219,10 +259,12 @@ THROW_LEFT='the task was left as said above. Look at what is there, then remove 
 # on when the tab that started it closes; no --keep, so nothing brings it back
 # after a restart; and --rm, so it is gone once it has ended. hc lets one live
 # terminal hold a name, so a second `task start` for the card finds one
-# already waiting.
-#   start_close <space> <card> <the space's folder> [research]
+# already waiting. `task close --detach` starts it too, for a turn that goes
+# on, and gives detach as $5: when herdr-core cannot start it, that fails,
+# saying why, where the others go on with a note.
+#   start_close <space> <card> <the space's folder> [research | write-up] [detach]
 start_close() {
-  local name=$1 card=$2 dir=$3 kind=${4:-write-up} low out state tag
+  local name=$1 card=$2 dir=$3 kind=${4:-write-up} detach=${5:-} low out state tag why
   low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
   tag=$(printf '%-8s' "$kind")
   if out=$(hc_cmd run --bg --no-parent --rm --name "ocnus-close-$low" --cwd "$dir" \
@@ -238,5 +280,7 @@ start_close() {
       ;;
   esac
   out=$(printf '%s' "$out" | tr -s '\n' ' ')
-  say "  note      $card's $kind session stays open: herdr-core could not start what puts it away${out:+ (${out% })}. Close its tab yourself once its agent's turn has ended."
+  why="$card's $kind session stays open: herdr-core could not start what puts it away${out:+ (${out% })}. Close its tab yourself once its agent's turn has ended."
+  [ "$detach" != detach ] || die "$why"
+  say "  note      $why"
 }

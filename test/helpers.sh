@@ -394,6 +394,31 @@ hc_term() {
     "$t" "$labels" "$fgpid" "$status" "$ms" "$([ "$state" = none ] && echo false || echo true)" > "$TMP/hc-get-$t.json"
 }
 
+# herdr-core runs a `task close` for the card $1 that waits for its agent's
+# turn to end, as start_close starts it: a live terminal named
+# ocnus-close-<the card in lower case>, with no labels, which `hc ls --json`
+# lists with its name, `hc get` answers for by that name, and whose name hc
+# refuses to another run (stub_core). Run it after core_terminals, which
+# writes the list afresh. close_ends takes it away again, as once it has
+# ended.
+close_waits() {
+  local name
+  name=ocnus-close-$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+  [ -f "$TMP/hc-ls.json" ] || echo '{"terminals":[]}' > "$TMP/hc-ls.json"
+  jq -c --arg n "$name" '.terminals += [{address: ("c-" + $n), name: $n, agent: null, state: "live"}]' \
+    "$TMP/hc-ls.json" > "$TMP/hc-ls.next" && mv "$TMP/hc-ls.next" "$TMP/hc-ls.json"
+  printf '{"address":"c-%s","name":"%s","pid":4800,"state":"live","labels":{},"status":null}\n' "$name" "$name" \
+    > "$TMP/hc-get-$name.json"
+  : > "$TMP/hc-live-$name"
+}
+close_ends() {
+  local name
+  name=ocnus-close-$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+  jq -c --arg n "$name" '.terminals |= map(select(.name != $n))' "$TMP/hc-ls.json" > "$TMP/hc-ls.next" &&
+    mv "$TMP/hc-ls.next" "$TMP/hc-ls.json"
+  rm -f "$TMP/hc-get-$name.json" "$TMP/hc-live-$name"
+}
+
 # A stand-in for herdr-app that logs its calls, and the environment each one
 # sees in herdr-env.log, says Herdr is running only when $1 is running, and
 # answers `ls` with the tabs herdr_tabs wrote, exiting with $2 (0 when left

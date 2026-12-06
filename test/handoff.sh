@@ -2009,8 +2009,9 @@ log_shows_a_blocked_agent() {
     j_is .agent.state blocked; j_is .agent.kind "${kind:-null}"; j_is .agent.label "$label"
     j_is .state 'define done, then plan'
     # Only the card's own tab, in its space, is asked about, besides
-    # herdr-core's list of the space's terminals.
-    [ -z "$(hc_calls | grep -v '^get t1 --json$' | grep -vxF 'ls --json --label ocnus.space=demo')" ] ||
+    # herdr-core's lists of the space's terminals and of every terminal, by
+    # name, for a `task close` that waits.
+    [ -z "$(hc_calls | grep -v '^get t1 --json$' | grep -vxF 'ls --json --label ocnus.space=demo' | grep -vxF 'ls --json')" ] ||
       fail "asked hc about another terminal: $(hc_calls)"
   done
 }
@@ -2081,7 +2082,7 @@ log_looks_at_the_tab_of_the_step_under_way() {
   log_has '^ABC-122 +agent stopped without handing off +for 2m [0-5][0-9]s, tokens not recorded$'
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero"
   j_is .agent.state stopped; j_is .agent.tab abc-122-fix-it
-  [ -z "$(hc_calls | grep -v '^get t2 --json$' | grep -vxF 'ls --json --label ocnus.space=demo')" ] ||
+  [ -z "$(hc_calls | grep -v '^get t2 --json$' | grep -vxF 'ls --json --label ocnus.space=demo' | grep -vxF 'ls --json')" ] ||
     fail "asked hc about a terminal other than the task's: $(hc_calls)"
   # The task's tab is not taken for another card's whose ID it starts with.
   put_for ABC-12 2026-01-01T11:00:00Z start done build
@@ -3709,6 +3710,84 @@ log_gives_no_word_to_a_card_that_is_not_running() {
   shows_are 'its pull requests waiting, no hc' ABC-6 'pr false Stuck stuck 0'
 }
 
+# Read demo's list again, into $out, and fail unless ABC-122's closing and
+# close are $2, a space between. $1 says what the case is.
+closes_are() {
+  out=$("$E" task log demo --json) || { fail "$1: task log --json exited non-zero: $out"; return; }
+  local got
+  got=$(j "$CARD | \"\(.closing) \(.close)\"")
+  [ "$got" = "$2" ] || fail "$1: ABC-122's closing and close are '$got', not '$2'"
+}
+# The same, for ABC-122's close alone, with no close waiting for it.
+can_close() { closes_are "$1" "false $2"; }
+
+# The card list offers Close on the row of a card in its write-up phase or
+# research while it is running, when the card is Stuck, or its agent's turn
+# has ended: its agent idle or done, or none running in its tab. A row that
+# is not Stuck has none while its agent works or is blocked on a prompt in
+# its tab, or while a program there reports nothing; nor has a card in its
+# build phase, Stuck or not, nor a card that is not running. Before this
+# change the list had no close.
+log_says_which_cards_can_be_closed() {
+  planning
+  stub_hc_status
+  herdr_tabs ABC-122:t1
+  hc_term t1 working;            can_close 'Working' false
+  hc_term t1 blocked permission; can_close 'Permission' false
+  hc_term t1 blocked question;   can_close 'Asking in its tab' false
+  hc_term t1 none;               can_close 'a program that reports nothing' false
+  hc_term t1 idle;               can_close 'Stuck, its agent stopped without handing off' true
+  hc_term t1 error;              can_close 'Stuck, its agent hit an error' true
+  hc_term t1 none '' shell;      can_close 'Stuck, no agent running in its tab' true
+  herdr_tabs 1:t5;               can_close 'its tab closed, so not running' false
+  herdr_tabs ABC-122:t1
+  asks_at 2026-01-01T10:02:00Z plan 'show them | hide them'
+  hc_term t1 idle;               can_close 'Asking, its agent idle' true
+  hc_term t1 working;            can_close 'Asking, its agent working' false
+  asks_at 2026-01-01T10:03:00Z breakdown "$APPROVE"
+  hc_term t1 done;               can_close 'Approve?, its agent done' true
+  hc_term t1 blocked permission; can_close 'Approve?, its agent on a permission prompt' false
+  put 2026-01-01T10:04:00Z breakdown answered '' approve
+  put 2026-01-01T10:05:00Z breakdown done start
+  hc_term t1 error;              can_close 'approved, its write-up agent hit an error' true
+  hc_term t1 idle;               can_close "approved, its write-up agent's turn over, so not running" false
+  put 2026-01-01T11:00:00Z start done build
+  herdr_tabs abc-122-fix-it:t2
+  hc_term t2 idle;               can_close 'its build phase, Stuck' false
+  put 2026-01-01T11:20:00Z build failed
+  can_close 'its build phase, its step failed' false
+  q 'delete from handoffs'
+  put 2026-01-01T10:00:00Z new done research
+  herdr_tabs ABC-122:t1
+  hc_term t1 working;            can_close 'research under way' false
+  put 2026-01-01T10:30:00Z research failed
+  hc_term t1 idle;               can_close 'research failed' true
+  j_is '[.cards[] | (.close | type), (.closing | type)] | unique | join(" ")' boolean
+}
+
+# A close that waits in herdr-core for the agent's turn to end, as the card
+# list's Close starts it, is a live terminal named ocnus-close-<the card in
+# lower case>. While it is live the card's closing is true, and its close
+# too, so that its row keeps its button, which reads Closing…, though the
+# agent works. Another card's close is not the card's, and once its own has
+# ended the card's closing is false again. Without hc no close is seen.
+# Before this change the list had no closing.
+log_says_which_cards_are_closing() {
+  planning
+  stub_core
+  core_terminals ABC-122:t1
+  hc_term t1 working
+  closes_are 'no close waiting, its agent working' 'false false'
+  close_waits ABC-12;   closes_are "another card's close waiting" 'false false'
+  close_waits ABC-122;  closes_are 'its close waiting, its agent working' 'true true'
+  hc_term t1 idle;      closes_are 'its close waiting, its turn over' 'true true'
+  close_ends ABC-122;   closes_are 'its close ended, its agent idle' 'false true'
+  hc_term t1 working;   closes_are 'its close ended, its agent working' 'false false'
+  close_waits ABC-122
+  rm -f "$TMP/bin/hc"
+  closes_are 'its close waiting, no hc' 'false false'
+}
+
 # The Step counts section draws the counts that `ocnus task log <space>
 # --json` gives, for the space that is showing, and holds no rules of its
 # own: it names no step, no status and no agent state outside the sample
@@ -3782,7 +3861,13 @@ mod_method() { printf '%s\n' "$1" | awk -v m="  $2" 'index($0, m) == 1 { on = 1 
 # has a click, which sets the shared value ocnus.open, and the selected row
 # is the one that value names. It runs task new only in start(), one card at
 # a time, saying Starting… and with a notification when it fails, and offers
-# Start only for a card of a status of type triage or backlog. It has a line
+# Start only for a card of a status of type triage or backlog. It offers
+# Close only on a row of Agents whose card the log says can be closed, runs
+# task close --detach only in closeCard(), one card at a time, with a
+# notification in ocnus's words when it fails, and once more when a close
+# that waited in herdr-core has ended with the card still to close; the
+# button reads Closing…, with no click, while the command runs or while the
+# log says a close waits for the card. It has a line
 # for a space that is not an ocnus space, an ocnus too old, no card running
 # and no open card, and when task ls fails, Linear shows what it said and
 # Agents still draws. Each mark has the colour the Step counts section gives
@@ -3854,6 +3939,40 @@ card_list_mod_asks_ocnus() {
     fail "main.js offers Start for a card other than one whose status is of type triage or backlog"
   part=$(mod_method "$code" 'startButton(')
   case $part in *'"Starting…"'*) ;; *) fail "startButton() does not say Starting…" ;; esac
+  # Close: on a row of Agents alone, drawn only from the log's close, and
+  # task close --detach in closeCard() alone, one card at a time, with a
+  # notification in ocnus's words when it fails, and once more when a close
+  # that waited in herdr-core has ended with the card still to close.
+  part=$(printf '%s\n' "$code" | awk '/^function agentRows\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  case $part in *'close: c.close === true, closing: c.closing === true'*) ;; *) fail "agentRows() does not take close and closing from the log" ;; esac
+  [ "$(printf '%s\n' "$code" | grep -cF 'c.close === true')" = 1 ] ||
+    fail "main.js offers Close other than from the log's close on a row of Agents: $(printf '%s\n' "$code" | grep -F 'c.close')"
+  [ "$(printf '%s\n' "$code" | grep -cF 'this.closeButton(')" = 1 ] &&
+    printf '%s\n' "$code" | grep -F 'this.closeButton(' | grep -qF '.when(r.close, ' ||
+    fail "main.js draws Close other than on a row whose close is true: $(printf '%s\n' "$code" | grep -F 'closeButton(')"
+  part=$(mod_method "$code" 'closeCard(space, id, cx')
+  for want in 'if (this.closing) return;' '["task", "close", space, id, "--detach"]' 'notify({' 'said(r)' \
+    'this.closing = null;' 'this.logAgain = true;'; do
+    case $part in *"$want"*) ;; *) fail "closeCard() does not have: $want" ;; esac
+  done
+  [ "$(printf '%s\n' "$code" | grep -cF '"close"')" = 1 ] && [ "$(printf '%s\n' "$code" | grep -cF '"--detach"')" = 1 ] ||
+    fail "main.js runs task close other than in closeCard(): $(printf '%s\n' "$code" | grep -F '"close"')"
+  [ "$(printf '%s\n' "$code" | grep -cF 'this.closeCard(')" = 2 ] ||
+    fail "main.js runs closeCard() other than from Close and once more after a close that waited: $(printf '%s\n' "$code" | grep -F 'closeCard(')"
+  part=$(mod_method "$code" 'closeEnded(')
+  for want in 'c?.closing === true' 'c?.close === true' 'this.closeCard(space, id, cx, true)'; do
+    case $part in *"$want"*) ;; *) fail "closeEnded() does not have: $want" ;; esac
+  done
+  # Closing…, with no click, while the command runs, until a read of the
+  # log after it shows how it ended, or while a close waits.
+  part=$(mod_method "$code" 'closeButton(')
+  for want in 'const busy = this.closing === r.id || r.closing || this.closes.has(closeKey(space, r.id));' '"Closing…"' \
+    '.when(!busy && !waiting, (el) => el.cursor_pointer()' 'cx.stop_propagation();'; do
+    case $part in *"$want"*) ;; *) fail "closeButton() does not have: $want" ;; esac
+  done
+  [ "$(printf '%s\n' "$part" | grep -cF 'on_click(')" = 1 ] &&
+    printf '%s\n' "$part" | grep -F 'on_click(' | grep -qF '.when(!busy && !waiting, ' ||
+    fail "closeButton() has a click other than when no close runs or waits: $(printf '%s\n' "$part" | grep -F 'on_click(')"
   # When task ls fails, Linear shows what it said, and Agents still draws.
   part=$(printf '%s\n' "$code" | awk '/^function shape\(/{ on = 1 } on { print } on && /^}$/{ exit }')
   for want in 'else if (got.error) linear = line(got.error, true);' 'const rows = agentRows(log, listed);'; do
@@ -3871,7 +3990,8 @@ card_list_mod_asks_ocnus() {
   sample=$(awk '/^const (SAMPLE[A-Z_]*|sampleCard) = /{ on = 1 } on { print } on && /;$/{ on = 0 }' "$f")
   for want in '"Working"' '"Stuck"' '"Permission"' '"Approve?"' '"Asking"' '"Merge?"' '"working"' '"stuck"' \
     '"needs-human"' '"ready"' 'running: false' 'held: true' 'tokens: null' 'tokens: { total: 0' \
-    'const SAMPLE_STARTING = ' 'type: "backlog"' 'type: "unstarted"' 'SAMPLE_OTHER' 'SAMPLE_LINES'; do
+    'const SAMPLE_STARTING = ' 'type: "backlog"' 'type: "unstarted"' 'SAMPLE_OTHER' 'SAMPLE_LINES' \
+    'close: true, closing: false' 'close: true, closing: true'; do
     case $sample in *"$want"*) ;; *) fail "main.js's sample does not have: $want" ;; esac
   done
 }
@@ -4460,7 +4580,8 @@ CASES="handoff_records_a_done_step handoff_prints_the_block_in_the_usual_order
   step_counts_mod_asks_ocnus
   log_gives_the_step_each_card_stands_on log_says_which_cards_are_running
   log_gives_each_card_its_word log_words_pull_requests_that_wait_on_the_human
-  log_gives_no_word_to_a_card_that_is_not_running card_list_mod_asks_ocnus
+  log_gives_no_word_to_a_card_that_is_not_running log_says_which_cards_can_be_closed
+  log_says_which_cards_are_closing card_list_mod_asks_ocnus
   log_gives_a_card_as_the_list_shows_it log_gives_a_cards_pull_requests
   log_gives_the_terminal_of_a_cards_agent log_traces_a_cards_latest_run
   log_traces_what_each_step_recorded log_traces_the_watchs_question_at_start

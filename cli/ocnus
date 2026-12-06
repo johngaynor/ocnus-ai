@@ -41,9 +41,12 @@ Usage:
   ocnus task build <space> <card> [--continue <message>]
                                        start the agent that builds the card, in its task's tab
                                        (--continue: continue the agent's session there, with the message)
-  ocnus task close <space> <card>      put away the card's write-up session once its agent's turn
+  ocnus task close <space> <card> [--detach]
+                                       put away the card's write-up session once its agent's turn
                                        ends: end its Claude session with /exit, then close its tab
-                                       (task start runs it once the build tab is open)
+                                       (task start runs it once the build tab is open; --detach, as
+                                       the card list's Close runs it: at once when the turn has
+                                       ended, else leave the wait to herdr-core)
   ocnus task finish <space> <card>     end a task whose work has merged: remove its worktrees,
                                        its branch in each repo and its folder, and close its tab
   ocnus task merges [--once | --wake]  ocnus's watch on the merges: record the merge of each card
@@ -347,6 +350,13 @@ holds the card puts the write-up session away too: the card waits in Linear,
 and the watch opens its build tab once it starts it. A task start that stops
 leaves the write-up session open until task start is run again and opens the
 build tab. Run in the write-up tab itself, task close refuses.
+The card list's Close, on the row in Agents of a card in its write-up phase
+or research that is stuck, or whose agent's turn has ended, runs
+`task close --detach`: it makes the same checks, then puts the session away
+at once when no agent's turn goes on, and otherwise starts `task close` in
+herdr-core, as task start does, and returns. What stops it, such as a
+program in the tab that reports no status, it says on its error output for
+the card list to show, and it leaves the tab open.
 `task finish` ends a task once its work has merged: it removes the task's
 worktrees, deletes its branch in each repo, deletes its folder and closes its
 tab, or with the Herdr app closed ends the tab's terminals in herdr-core. It

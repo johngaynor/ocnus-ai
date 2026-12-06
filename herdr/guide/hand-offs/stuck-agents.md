@@ -48,6 +48,8 @@
   | `word` | Its status in the card list, the first of these that holds: `Stuck` (any agent state but `blocked` and `asked`, or a step that failed), `Permission` (`blocked` on a permission prompt), `Approve?` (breakdown's question for the approval), `Asking` (`blocked` otherwise, or any other question but the wait for the merge, the watch's among them), `Merge?` (the pr step's wait for the merge) and `Working` (the card is running) |
   | `mark` | The word's colour, as the marks of `counts` name them: `stuck` for Stuck, `ready` for a Merge? that is ready to merge, `working` for Working, and `needs-human` for the rest; `null` with no word |
   | `need` | The word's place in the order of need: 0 for Stuck, 1 for Permission, Approve? and Asking, 2 for Merge? and 3 for Working; `null` with no word |
+  | `close` | `true` when the card's row in Agents has Close: the card is running in its write-up phase or for research, its latest hand-off's step `new`, `define`, `plan`, `breakdown` or `research`, and it is Stuck, or its agent's turn has ended there (`idle` or `done`, or no agent running in the tab), or `closing` is `true` |
+  | `closing` | `true` while a `task close` that ocnus started in herdr-core waits for the card's agent's turn to end: a live terminal named `ocnus-close-<card>`, with the card in lower case (see [Putting the write-up away](../putting-the-write-up-away.md)) |
 
   - `stand`: `null` once its pull requests have merged, or once a research card is closed.
     A research card stands on `research`, which is none of the eight steps, so it is in no count.
@@ -56,6 +58,8 @@
     A research card is running while its write-up tab is open, until the card is closed.
   - `word`: `null` when none holds.
     The approval and the merge are told as `task asks` tells them.
+  - `close`: `false` for a card in its build phase, Stuck or not, which has no Close yet.
+  - `closing`: Read with one `hc ls --json` each time, since that terminal has no labels; `false` with no tab to look in.
 
   A card's own view, `task log <space> <card> --json`, gives its `stand`, `word` and `mark` too, from the same reading as the list's, so that the opened agent's header and the card's row in the card list agree, but for the `word` of a card whose merge is recorded, which is `Merged`, with no `mark`.
   A research card whose end is recorded has `Closed` for its `word` in the same way, since nothing merged.
