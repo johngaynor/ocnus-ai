@@ -1,9 +1,13 @@
 // A dropdown that shows the current layout and switches to another.
 // One mod, two faces: the button a layout places, and the popup list it opens
 // (the same mod again, with props { menu: true }).
+// The list leaves out Herdr's stock win98, as shown.js says, which the tests
+// run with node. The button still names it when it is the current layout, and
+// the menu still switches away from it.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { layouts, shared, run, theme, props, openOverlay, closeOverlay } from "herdr";
+import { shown } from "./shown.js";
 
 const ROW = 28;
 
@@ -22,7 +26,7 @@ export default class LayoutSwitch extends View {
         .on_click(() =>
           openOverlay({
             mod: "layout-switch", kind: "popup", width: 220,
-            height: layouts().length * ROW + 10, props: { menu: true },
+            height: shown(layouts()).length * ROW + 10, props: { menu: true },
           }))
         .child(div().flex_none().text_color(t.muted).child("Layout"))
         .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(String(current)))
@@ -37,7 +41,7 @@ export default class LayoutSwitch extends View {
       if (name !== current) run("layout.switch", { name });
     };
     return v_flex().size_full().p(4).bg(t.popover).text_size(12).children(
-      layouts().map((name) =>
+      shown(layouts()).map((name) =>
         h_flex().id(`layout-${name}`).h(ROW).px(8).gap(8).items_center().rounded(4)
           .hover((s) => s.bg(t.hover))
           .on_click(() => pick(name))
