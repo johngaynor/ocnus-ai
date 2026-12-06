@@ -21,6 +21,7 @@ Its `./cli/ocnus` runs only the commands that read:
 - `host`
 - `host report`
 - `linear archive` alone or with `--json`
+- `linear moves <team>`
 - `profile ls`
 - `space ls`
 - `space team <name>`

@@ -197,7 +197,7 @@ linear_afresh() { rm -f "$TMP/linear/count"; }
 # cursor hidden, the still banner whole and an empty bar. While status asks
 # Linear about the key, which is held here, the bar shows 6 of its 8 steps
 # and the line says so; while install loads the launchd agent, 4 of its 6.
-status_and_install_show_the_picture() {
+case_status_and_install_show_the_picture() {
   picture_case
   stub_sleep_briefly
   machine_in_order
@@ -217,7 +217,7 @@ status_and_install_show_the_picture() {
 # While a step outlasts the banner's loop, the banner goes round it: with
 # Linear held for 80 of the drawing process's pauses, the frames are the
 # loop's 73 in order, then its second frame on, as picture_events reads them.
-the_banner_goes_round_its_loop() {
+case_the_banner_goes_round_its_loop() {
   local n
   picture_case
   stub_sleep_briefly
@@ -237,7 +237,7 @@ the_banner_goes_round_its_loop() {
 # while it asks Linear about the key, and install 4, at 2 while it loads the
 # launchd agent. The package npm publishes holds the picture: its files cover
 # cli/lib/, where progress.sh is.
-an_npm_install_shows_the_picture_too() {
+case_an_npm_install_shows_the_picture_too() {
   picture_case
   stub_sleep_briefly
   rmdir "$REPO/.git"
@@ -267,7 +267,7 @@ an_npm_install_shows_the_picture_too() {
 # banner drawn again at once, with no frame after the full bar, and the
 # cursor shown, and below the picture exactly what status prints piped. It
 # exits as it does piped: 0 with everything in order, 1 with a problem.
-status_fills_the_bar_then_prints_its_report() {
+case_status_fills_the_bar_then_prints_its_report() {
   local code got
   picture_case
   stub_sleep_briefly
@@ -308,7 +308,7 @@ status_fills_the_bar_then_prints_its_report() {
 # pauses of about three seconds in all, and the bar is full, with the line
 # empty, before the second frame. Below the picture come the notes, here the
 # one that the case's PATH has no ~/.local/bin, and the closing line.
-install_plays_the_banner_once_while_it_works() {
+case_install_plays_the_banner_once_while_it_works() {
   local want='' i=1 n ms
   picture_case
   stub_sleep_waits_for_the_end
@@ -337,7 +337,7 @@ install_plays_the_banner_once_while_it_works() {
 # launchctl held for 40 pauses, the frames go on past the play's 28. Held
 # there, the bar is at 4 of install's 6 steps, and before Herdr's first run,
 # with no Herdr to refresh, at 4 of 5.
-install_goes_round_the_loop_while_a_step_runs() {
+case_install_goes_round_the_loop_while_a_step_runs() {
   local n
   picture_case
   stub_sleep_briefly
@@ -364,7 +364,7 @@ install_goes_round_the_loop_while_a_step_runs() {
 # skill link skipped for a real file in its way, the case's PATH without
 # ~/.local/bin, and no launchctl. No line that only says what install did,
 # no heading, and no "nothing new to link".
-install_prints_its_notes_below_the_picture() {
+case_install_prints_its_notes_below_the_picture() {
   local note
   picture_case
   stub_sleep_briefly
@@ -399,7 +399,7 @@ install_prints_its_notes_below_the_picture() {
 # comes exactly what install prints piped, stdout and stderr together, the
 # error with it. It exits as it does piped. Before that, the terminal was sent
 # nothing but the banner, its frames, the bar and the line.
-a_step_that_fails_stops_the_picture() {
+case_a_step_that_fails_stops_the_picture() {
   local code got
   picture_case
   stub_sleep_briefly
@@ -426,7 +426,7 @@ a_step_that_fails_stops_the_picture() {
 # here, the picture stops there, the colour is put back, the cursor goes below
 # the line and is shown, and below it comes what install had printed. No
 # process is left, nor the picture's folder, and the cursor shows.
-ctrl_c_stops_install_and_leaves_the_terminal_usable() {
+case_ctrl_c_stops_install_and_leaves_the_terminal_usable() {
   local code
   picture_case
   stub_sleep_holds_once_held launchctl
@@ -447,7 +447,7 @@ ctrl_c_stops_install_and_leaves_the_terminal_usable() {
 }
 
 # The same for status, typed while it asks Linear about the key.
-ctrl_c_stops_status_and_leaves_the_terminal_usable() {
+case_ctrl_c_stops_status_and_leaves_the_terminal_usable() {
   local code
   picture_case
   machine_in_order
@@ -476,7 +476,7 @@ ctrl_c_stops_status_and_leaves_the_terminal_usable() {
 # it prints piped: the banner moving once at 79 by 24, the letters at 78
 # by 40, the still banner with no colour with NO_COLOR, and the letters with
 # no colour in a dumb terminal. No picture's folder is made.
-a_terminal_that_cannot_show_it_gets_no_picture() {
+case_a_terminal_that_cannot_show_it_gets_no_picture() {
   local run size code got
   picture_case
   stub_sleep
@@ -524,9 +524,3 @@ dumb 100 40
 RUNS
   [ -z "$(ls -A "$TMPDIR")" ] || fail "a terminal that cannot show the picture had its folder made: $(ls -A "$TMPDIR")"
 }
-
-CASES="status_and_install_show_the_picture the_banner_goes_round_its_loop an_npm_install_shows_the_picture_too
-status_fills_the_bar_then_prints_its_report install_plays_the_banner_once_while_it_works
-install_goes_round_the_loop_while_a_step_runs install_prints_its_notes_below_the_picture
-a_step_that_fails_stops_the_picture ctrl_c_stops_install_and_leaves_the_terminal_usable
-ctrl_c_stops_status_and_leaves_the_terminal_usable a_terminal_that_cannot_show_it_gets_no_picture"

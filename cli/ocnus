@@ -27,7 +27,7 @@ Usage:
                                        (--json for programs)
   ocnus profile set <profile> <model|effort> <value>
                                        set the model or the effort of one profile: write-up,
-                                       build, reviewer or verifier
+                                       build, research, reviewer or verifier
   ocnus task ls <space> [--json]       list the open cards of the space's Linear teams, by status
   ocnus task new <space> <card> [--quick]
                                        write a card up: an agent defines, plans and breaks it down,
@@ -100,18 +100,24 @@ Usage:
                                        bottom slice of a stack on GitHub is rebased onto its
                                        default branch. A rebase that conflicts stops there, for
                                        you to settle; run it again once it is, to push and record it
-  ocnus brainstorm <space> [--new | --close <chat>] [--json]
+  ocnus brainstorm <space> [--new | --close <chat> | --show <chat>] [--json]
                                        find the space's Brainstorm chats, Claude chats outside the
                                        card flow that the vibe layout shows as tabs, or start one
                                        in herdr-core when none is running, and say which terminal
-                                       each is, in the order of their tabs; --new starts another,
-                                       and --close ends one at once, by the ID --json gives it
-                                       (--json for programs)
+                                       each is, in the order of their tabs, and which one shows;
+                                       after a restart of the machine, it starts each again with
+                                       its conversation; --new starts another, --close ends one at
+                                       once, and --show has one show, each by the ID --json gives
+                                       it (--json for programs)
   ocnus linear key                    save your Linear API key, so ocnus can read and write Linear cards
                                        (it says when the key can read cards but not change them)
   ocnus linear read <card> [--json]    print a card whole: its head, with the cards that block it,
                                        that it blocks and that it is related to, description,
                                        comments and sub-issues (--json for programs)
+  ocnus linear place <card> [--json]   say where a card sits among slices: for a slice, its place
+                                       and its parent, with every slice of the parent, and for a
+                                       card with slices of its own, those, each with its status, in
+                                       the order they were made (--json for programs)
   ocnus linear type <card> <feat|fix|chore|research>
                                        set a card's type, its label in the Type group
   ocnus linear section <card> <Specification|Plan|Breakdown|Review|Question|Findings|Notes> [--replace]
@@ -134,6 +140,10 @@ Usage:
                                        started status, its last started one (In Review), or Done
   ocnus linear archive [on|off|--json] say whether a merged card is archived in Linear, or turn
                                        that on or off (--json for programs)
+  ocnus linear moves <team> [<move> <status|leave|--clear>]
+                                       say where a team's cards go in Linear at each of ocnus's
+                                       moves, or set built, reviewed or prs-open to one of the
+                                       team's statuses, by its name, or to leave, or clear it
   ocnus tests [share|queue|--json]     say whether the runs of ocnus's own tests on this
                                        machine share its processors or go one at a time, or set it
                                        (--json for programs)
@@ -239,8 +249,8 @@ found, each with a title, what to change and why.
 `task new` makes that task first, as `task start` makes one, but with each
 repo's worktree at its default branch and on no branch, and the tab starts
 there. It stops when the card has a task already.
-claude starts with the ocnus-research profile, on the write-up's model and
-effort.
+claude starts with the ocnus-research profile, on the research profile's
+model and effort.
 It asks you once which of those cards to make, all, some, by number, or
 none, or whether to look further; when the Findings propose none, it asks
 whether to close the card or look further.
@@ -354,6 +364,17 @@ the key needs Write permission. A move that cannot be made never stops the
 step: the approval, `task start` and the merge say so in a note naming each
 card not moved, and sdlc-pr in its hand-off. `linear move` alone exits
 non-zero then, saying why.
+A team can choose where its cards go at the third of those points, its move
+called prs-open, and at two where ocnus's own rule moves no card: built, once
+the build step hands off done, and reviewed, once the review step hands off
+done. `linear moves <team>` shows where the team's cards go at each move,
+`linear moves <team> <move> <status|leave>` maps one of those three to a
+status of the team's, by its name, which Linear has to have, or to leave,
+which keeps its cards where they are, and --clear in place of the status
+puts it back to ocnus's own rule. A mapped move still only moves a card
+forward and never moves a closed one. A name the team no longer has moves
+nothing, and says which name it could not find: the built and reviewed
+hand-offs keep it in their flags, which `task log` shows.
 Each skill also runs alone in an agent: `/sdlc-refresh ABC-122`,
 `/sdlc-build ABC-122`, `/sdlc-review ABC-122`, `/sdlc-pr ABC-122`.
 Once `task start` has opened the build tab, it puts the card's write-up
@@ -607,8 +628,8 @@ whatever your own sessions have. claude starts with one, ocnus-write-up
 for `task new` and ocnus-build for `task build`, and with Linear's MCP
 server alone (agents/linear-mcp.json), not the servers of your own sessions.
 For a research card, `task new` starts it with ocnus-research, which has no
-Edit or Write tool, and searches and reads the web, on the write-up's model
-and effort.
+Edit or Write tool, and searches and reads the web, on the research
+profile's model and effort.
 Claude Code asks once to sign in to Linear as linear-server on a machine
 where it is not signed in under that name. When the profile is not linked,
 both stop before starting anything; run `ocnus update`. Another harness
@@ -618,7 +639,8 @@ Each profile runs on the model and effort that ~/.config/ocnus/settings.json
 names for it. `install` and `update` make the file when it is missing, with
 every profile on opus at xhigh effort, and never change one that is there.
 `profile ls` shows them, and `profile set` changes one: write-up is the agent
-`task new` starts, a research card's among them, build the one `task build` starts, and reviewer and
+`task new` starts, research the one it starts for a research card, build
+the one `task build` starts, and reviewer and
 verifier the ocnus-reviewer and ocnus-verifier subagents, for work on
 ocnus itself. A model is one of claude's aliases (fable, opus, sonnet,
 haiku) or a full model name like claude-opus-5-5, and an effort is low,
@@ -774,6 +796,11 @@ refuses a stack, the pull request goes into the slice below's branch as it
 is. A pull request merged into the slice below's branch counts as merged
 only once its head is in the default branch. With it off, a slice waits for
 the slice below to merge.
+The file holds "teams" too: each team's map of the moves above, by the
+team's key, as `linear moves` sets it, like {"ABC": {"moves": {"prs-open":
+"Code Review"}}}. `install` and `update` never write it, and the settings
+button does not show it. A move reads "teams" alone, so a bad value
+elsewhere in the file never stops it.
 
 `usage` says how much of your Claude subscription's five-hour and weekly
 usage limits is used, and when each resets. On either account, claude
@@ -836,7 +863,8 @@ terminal, or piped, both print what they always have.
 The copy of ocnus in a git worktree of the ocnus repo, run as
 ./cli/ocnus, is a change being built. It runs only the commands that
 read: help, status, space ls, space team <name> with no teams,
-profile ls, linear archive alone or with --json, tests and tests ls, each
+profile ls, linear archive alone or with --json, linear moves <team>,
+tests and tests ls, each
 alone or with --json, approval alone or with --json, billing alone or with
 --json, chain alone or with --json, stack alone or with --json, usage alone
 or with --json, task ls, task log, task asks, task events and task stack.
@@ -996,12 +1024,16 @@ TEMPLATE_MARK='<!-- ocnus:template -->'
 # --- the rest of the CLI ----------------------------------------------------
 
 # Sourced, so every file shares the settings above and each other's functions.
+# Every file in cli/lib/ is loaded, with no list, so a new one needs no change
+# here, and none runs code as it loads that needs another loaded first
+# (case_each_lib_loads_alone in test/install.sh). A folder with none, as when
+# ocnus was installed in part, matches nothing.
 LIB=$REPO/cli/lib
-for part in common guard banner progress links recipes trust settings space linear archive tests approval billing chain stack usage cost task brainstorm finish close agents github merges handoff trace asks sessions brief host events commands; do
-  [ -f "$LIB/$part.sh" ] ||
-    { printf 'ocnus: %s is missing; reinstall ocnus\n' "$LIB/$part.sh" >&2; exit 1; }
+for part in "$LIB"/*.sh; do
+  [ -f "$part" ] ||
+    { printf 'ocnus: %s is missing or empty; reinstall ocnus\n' "$LIB" >&2; exit 1; }
   # shellcheck source=/dev/null
-  . "$LIB/$part.sh"
+  . "$part"
 done
 
 # A worktree's copy runs only the commands that read, unless asked (guard.sh).

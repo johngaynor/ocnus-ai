@@ -1,18 +1,21 @@
 # The model and effort each agent profile runs on, whether a merged card is
 # archived, how the runs of ocnus's own tests use the processors,
 # whether breakdown asks the human to approve a card, which account the
-# agents run on, whether the watch starts the cards a merge frees, and
-# whether a slice starts on the slice below's pull request, kept in ocnus's
-# settings file. Sourced by cli/ocnus.
+# agents run on, whether the watch starts the cards a merge frees,
+# whether a slice starts on the slice below's pull request, and where each
+# team's cards go in Linear at ocnus's moves, kept in ocnus's settings
+# file. Sourced by cli/ocnus.
 
 # The file is $SETTINGS, ~/.config/ocnus/settings.json, beside the
 # spaces. It is JSON, not lines of the env file: the settings button in
 # Herdr, the agent-settings mod, reads and changes it through `ocnus
 # profile`, `approval`, `linear archive`, `tests`, `billing`, `chain` and
-# `stack`, and the env file holds the keys.
+# `stack`, and the env file holds the keys. `linear moves` changes each
+# team's map, which the settings button does not show.
 #   {"profiles": {"write-up": {"model": "opus", "effort": "xhigh"}, ...},
 #    "archive": true, "tests": "queue", "approval": {"breakdown": false},
-#    "billing": "api", "chain": false, "stack": true}
+#    "billing": "api", "chain": false, "stack": true,
+#    "teams": {"ACME": {"moves": {"prs-open": "Code Review"}}}}
 # `install` and `update` make it when it is missing, and never change one
 # that is there. A profile or a value the file leaves out is the default.
 # "archive" is true or false, and off when the file leaves it out; neither
@@ -33,20 +36,26 @@
 # the human sets it with `ocnus chain off` (chain.sh). "stack" is true or
 # false, and off when the file leaves it out; neither writes it, so a slice
 # starts on the slice below's pull request only once the human turns it on
-# with `ocnus stack on` (stack.sh). Any other value makes the file not valid
-# settings.
+# with `ocnus stack on` (stack.sh). "teams" maps each team's key to the
+# moves it maps, each to a status's name or to leave, and no team maps any
+# when the file leaves it out; neither writes it, so a team's cards move by
+# ocnus's own rule until the human maps a move with `ocnus linear moves`
+# (moves.sh). Any other value makes the file not valid settings.
 #
 # Each profile's values reach claude in their own way:
-#   write-up, build     `task new` and `task build` start claude with
-#                       --model= and --effort=, which beat the profile's own
-#                       model and the human's own Claude Code settings
+#   write-up, build,    `task new` and `task build` start claude with
+#   research            --model= and --effort=, which beat the profile's own
+#                       model and the human's own Claude Code settings:
+#                       `task new` starts a research card's agent on
+#                       research's, and any other card's on write-up's
 #   reviewer, verifier  written into the frontmatter of the ocnus-reviewer
 #                       and ocnus-verifier subagents in $AGENTS_HOME, on a
 #                       clone: a subagent runs on the model and effort its own
 #                       file names (write_review_profiles below)
 
-# The profiles, in the order they are listed.
-PROFILES='write-up build reviewer verifier'
+# The profiles, in the order they are listed: the phase profiles, then the
+# dev profiles.
+PROFILES='write-up build research reviewer verifier'
 DEFAULT_MODEL=opus
 DEFAULT_EFFORT=xhigh
 # claude's aliases for a model, each the latest of its kind.
@@ -56,7 +65,7 @@ MODEL_ALIASES='fable opus sonnet haiku'
 MODEL_RE='^claude-[abcdefghijklmnopqrstuvwxyz0123456789.-]+(\[1m\])?$'
 EFFORTS='low medium high xhigh max'
 # What each of them takes, for the messages that refuse a value.
-TAKES_PROFILE='write-up, build, reviewer or verifier'
+TAKES_PROFILE='write-up, build, research, reviewer or verifier'
 TAKES_MODEL='an alias (fable, opus, sonnet or haiku) or a full model name, like claude-opus-5-5'
 TAKES_EFFORT='low, medium, high, xhigh or max'
 
@@ -89,6 +98,7 @@ profile_for() {
   case $1 in
     write-up) say "task new" ;;
     build) say "task build" ;;
+    research) say "task new, for a research card" ;;
     reviewer) say "the ocnus-reviewer subagent" ;;
     verifier) say "the ocnus-verifier subagent" ;;
   esac
@@ -117,14 +127,17 @@ SETTINGS_WHY='' SETTINGS_LOADED=0
 # an object, a line @approval, the approval's name and its value, each as
 # JSON, comes next for each approval it names. A line starting with ! says
 # what is wrong with the file as a whole, an "approval" that is not an object
-# among them. -s reads every value in the file, so that an empty file, or one
-# with two values, is caught.
+# among them, or a "teams" that is not each team's map, which teams_why in
+# TEAMS_DEF (moves.sh) tells, and settings_load puts before this. -s reads
+# every value in the file, so that an empty file, or one with two values, is
+# caught.
 SETTINGS_JQ='
   if length == 0 then "!it is empty"
   elif length > 1 then "!it holds more than one JSON value"
   else .[0] |
     if type != "object" then "!it is not a JSON object"
     else
+      (if has("teams") then (.teams | teams_why | if . == null then empty else "!" + . end) else empty end),
       (if has("archive") then "@archive\t" + (.archive | tojson) else empty end),
       (if has("tests") then "@tests\t" + (.tests | tojson) else empty end),
       (if has("billing") then "@billing\t" + (.billing | tojson) else empty end),
@@ -178,7 +191,7 @@ settings_load() {
     SETTINGS_WHY="jq is not installed, so $SETTINGS, which holds each profile's model and effort, cannot be read. Install it, then run this again."
     return 1
   fi
-  if ! out=$(jq -rs "$SETTINGS_JQ" "$SETTINGS" 2>&1); then
+  if ! out=$(jq -rs "$TEAMS_DEF$SETTINGS_JQ" "$SETTINGS" 2>&1); then
     why="it is not JSON ($(printf '%s' "$out" | head -n 1 | sed 's/^jq: //'))"
   else
     while IFS=$'\t' read -r name kind model effort; do
@@ -363,8 +376,9 @@ profile_set() {
   settings_check
   say "The $p profile's $field is $value now."
   case $p in
-    write-up) say "The next ocnus task new starts with it." ;;
+    write-up) say "The next ocnus task new for a card to write up starts with it." ;;
     build) say "The next ocnus task build starts with it." ;;
+    research) say "The next ocnus task new for a research card starts with it." ;;
     *) if is_clone; then write_review_profiles "$p"
        else say "Only a clone of ocnus has the review subagents, so nothing else was changed."
        fi ;;

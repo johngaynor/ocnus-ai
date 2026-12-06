@@ -30,7 +30,7 @@ outside_host() { machine_snapshot | grep -v ' \./\.config/ocnus/host' || true; }
 
 # --- on and off -------------------------------------------------------------
 
-host_on_makes_the_store_and_wakes_the_recorder() {
+case_host_on_makes_the_store_and_wakes_the_recorder() {
   host_demo
   local out
   out=$("$E" host on 2>&1) || fail "host on exited non-zero: $out"
@@ -41,7 +41,7 @@ host_on_makes_the_store_and_wakes_the_recorder() {
   case $out in *"Recording is on"*"ocnus host off"*) ;; *) fail "did not say recording is on, and how to turn it off: $out" ;; esac
 }
 
-host_off_stops_the_recorder_and_deletes_every_reading() {
+case_host_off_stops_the_recorder_and_deletes_every_reading() {
   host_demo; recording_on
   "$E" task handoff demo ABC-1 <<< "$BLOCK" >/dev/null || fail "could not record a hand-off to start from"
   host_sql "insert into readings (at, secs, agents) values (1800000000, 10, 1);
@@ -69,7 +69,7 @@ host_off_stops_the_recorder_and_deletes_every_reading() {
   case $out in *'Built the export.'*) ;; *) fail "deleted a hand-off: $out" ;; esac
 }
 
-host_on_when_on() {
+case_host_on_when_on() {
   host_demo; recording_on
   host_sql "insert into readings (at, secs, agents) values (1800000000, 10, 1);" >/dev/null
   local out
@@ -78,7 +78,7 @@ host_on_when_on() {
   [ "$(host_rows)" = 1 ] || fail "turning it on again lost readings: $(host_rows)"
 }
 
-host_off_when_off() {
+case_host_off_when_off() {
   host_demo
   local out
   out=$("$E" host off 2>&1) || fail "host off exited non-zero when off: $out"
@@ -86,7 +86,7 @@ host_off_when_off() {
   [ -z "$(hc_calls)" ] || fail "asked herdr-core something: $(hc_calls)"
 }
 
-host_on_refuses_another_os() {
+case_host_on_refuses_another_os() {
   host_demo
   echo Linux > "$TMP/host/uname"
   local before out code=0
@@ -98,7 +98,7 @@ host_on_refuses_another_os() {
   [ -z "$(hc_calls)" ] || fail "asked herdr-core something: $(hc_calls)"
 }
 
-host_says_whether_recording_is_on() {
+case_host_says_whether_recording_is_on() {
   host_demo
   local out
   out=$("$E" host 2>&1) || fail "host exited non-zero: $out"
@@ -112,7 +112,7 @@ host_says_whether_recording_is_on() {
   case $out in *"readings  2, from 2027-01-15 08:00 to 2027-01-15 08:00"*"recorder  running"*) ;; *) fail "did not say what it has: $out" ;; esac
 }
 
-host_on_leaves_nothing_to_start_with_the_machine() {
+case_host_on_leaves_nothing_to_start_with_the_machine() {
   host_demo
   stub launchctl; stub crontab
   local before
@@ -128,7 +128,7 @@ host_on_leaves_nothing_to_start_with_the_machine() {
 
 # --- the recorder -----------------------------------------------------------
 
-recorder_reads_every_10_seconds_while_an_agent_is_open() {
+case_recorder_reads_every_10_seconds_while_an_agent_is_open() {
   host_demo; recording_on
   local n base=1800000000
   for n in 1 2 3 4; do mac_sample "$n" $((base + 10 * (n - 1))); done
@@ -142,7 +142,7 @@ recorder_reads_every_10_seconds_while_an_agent_is_open() {
 
 # Two samples of a Mac with an E core and a P core, whose every counter is
 # known, give every column of the reading.
-recorder_reads_the_host() {
+case_recorder_reads_the_host() {
   host_demo; recording_on
   printf '%s\n' "$IOREG_TREE" > "$TMP/host/ioreg-tree"
   host_agent 1; host_agent 2; host_no_agent 3
@@ -174,7 +174,7 @@ recorder_reads_the_host() {
     fail "cpu_self is not a share of the cores: $(host_row cpu_self)"
 }
 
-recorder_reads_a_mac_without_core_types() {
+case_recorder_reads_a_mac_without_core_types() {
   host_demo; recording_on
   mac_sample 1 1800000000; mac_sample 2 1800000010; host_no_agent 3
   rm -f "$TMP/host/ioreg-tree"
@@ -184,7 +184,7 @@ recorder_reads_a_mac_without_core_types() {
 }
 
 # A tool that fails leaves its own values out of the reading, and only them.
-recorder_keeps_a_reading_when_a_tool_fails() {
+case_recorder_keeps_a_reading_when_a_tool_fails() {
   host_demo; recording_on
   mac_sample 1 1800000000; mac_sample 2 1800000010; host_no_agent 3
   rm -f "$TMP/host/2/df"
@@ -193,7 +193,7 @@ recorder_keeps_a_reading_when_a_tool_fails() {
     fail "lost more than the disk's free space: $(host_sql 'select * from readings;')"
 }
 
-recorder_exits_with_no_agent_open() {
+case_recorder_exits_with_no_agent_open() {
   host_demo; recording_on
   mac_sample 1 1800000000; host_no_agent 1
   record
@@ -228,7 +228,7 @@ host_chat() {
 # The chats are no agents: with only the chats live, the recorder exits as
 # with no agent open, and with an agent open too, it counts one, and never
 # asks about a chat's terminal.
-recorder_leaves_the_brainstorm_chat_out() {
+case_recorder_leaves_the_brainstorm_chat_out() {
   host_demo; recording_on
   mac_sample 1 1800000000; host_no_agent 1; host_chat 1
   record
@@ -247,7 +247,7 @@ recorder_leaves_the_brainstorm_chat_out() {
   ! hc_calls | grep -Eq 't[78]' || fail "asked about a chat's terminal: $(hc_calls)"
 }
 
-recorder_counts_a_tab_with_only_its_shell_as_closed() {
+case_recorder_counts_a_tab_with_only_its_shell_as_closed() {
   host_demo; recording_on
   mac_sample 1 1800000000; mac_sample 2 1800000010
   host_agent 1 closed
@@ -256,7 +256,7 @@ recorder_counts_a_tab_with_only_its_shell_as_closed() {
   [ -z "$(sleeps)" ] || fail "slept: $(sleeps)"
 }
 
-recorder_stops_when_the_folder_goes() {
+case_recorder_stops_when_the_folder_goes() {
   host_demo; recording_on
   local n
   for n in 1 2 3; do mac_sample "$n" $((1800000000 + 10 * (n - 1))); done
@@ -266,7 +266,7 @@ recorder_stops_when_the_folder_goes() {
   [ ! -e "$(host_dir)" ] || fail "made the host folder again: $(ls -A "$(host_dir)")"
 }
 
-recorder_stops_on_a_hangup() {
+case_recorder_stops_on_a_hangup() {
   host_demo; recording_on
   local n
   for n in 1 2 3 4; do mac_sample "$n" $((1800000000 + 10 * (n - 1))); done
@@ -276,7 +276,7 @@ recorder_stops_on_a_hangup() {
   [ "$(host_rows)" = 1 ] || fail "expected 1 reading, got $(host_rows)"
 }
 
-recorder_starts_again_after_the_host_slept() {
+case_recorder_starts_again_after_the_host_slept() {
   host_demo; recording_on
   mac_sample 1 1800000000; mac_sample 2 1800003600; mac_sample 3 1800003610; host_no_agent 4
   record
@@ -303,7 +303,7 @@ agents_row() { host_sql 'select cpu_agents, cpu_rest, mem_agents_mb, mem_rest_mb
 # The agent's shell, its harness and a test run under the harness are
 # ocnus's. launchd, the terminals' server and Slack are not, so they
 # count only in the rest, and the recorder's own CPU is in neither.
-recorder_keeps_the_agents_apart() {
+case_recorder_keeps_the_agents_apart() {
   local ps=$'    1     0  20480\n   60     1  30720\n   77    60   4096\n  500    77 409600\n  600   500 110592\n123456     1 921600'
   agents_demo "$ps" "$ps"
   agent_times 1 77 1.000 500 10.000 600 1.000
@@ -323,7 +323,7 @@ recorder_keeps_the_agents_apart() {
     fail "cpu_rest is not cpu_busy less cpu_agents and cpu_self: $(host_sql 'select cpu_busy, cpu_agents, cpu_self, cpu_rest from readings;')"
 }
 
-recorder_counts_a_new_process_under_an_agent() {
+case_recorder_counts_a_new_process_under_an_agent() {
   agents_demo $'    1     0  20480\n   77     1   4096\n  500    77 409600' \
     $'    1     0  20480\n   77     1   4096\n  500    77 409600\n  700   500 102400'
   agent_times 1 77 1.000 500 10.000
@@ -338,7 +338,7 @@ recorder_counts_a_new_process_under_an_agent() {
 # exit. 601 used 0.5 seconds more, and 600 waited for it; 600 used 0.5 more,
 # and the harness, 500, waited for 600. So the harness's time holds their
 # 4 seconds, 3 of them counted before, and its own 0.5.
-recorder_counts_an_exited_process_once() {
+case_recorder_counts_an_exited_process_once() {
   agents_demo $'    1     0  20480\n   77     1   4096\n  500    77 409600\n  600   500 10240\n  601   600 10240' \
     $'    1     0  20480\n   77     1   4096\n  500    77 409600'
   agent_times 1 77 1.000 500 10.000 600 2.000 601 1.000
@@ -352,7 +352,7 @@ recorder_counts_an_exited_process_once() {
 # 610 used 0.5 seconds more, which the harness waited for and holds, with
 # its own 0.2. 700 is no longer under the agent's terminal, so it counts in
 # the rest from then on.
-recorder_stops_counting_a_process_launchd_takes_over() {
+case_recorder_stops_counting_a_process_launchd_takes_over() {
   agents_demo $'    1     0  20480\n   77     1   4096\n  500    77 409600\n  610   500 10240\n  700   610 102400' \
     $'    1     0  20480\n   77     1   4096\n  500    77 409600\n  700     1 102400'
   agent_times 1 77 1.000 500 10.000 610 1.000 700 3.000
@@ -365,7 +365,7 @@ recorder_stops_counting_a_process_launchd_takes_over() {
 
 # A second tab, t2, holds only its shell, 88, whose time holds an agent that
 # ran in it before. In sample 2 it starts an agent again, 800.
-recorder_counts_a_tab_that_starts_again_once() {
+case_recorder_counts_a_tab_that_starts_again_once() {
   agents_demo $'    1     0  20480\n   77     1   4096\n  500    77 409600\n   88     1   4096' \
     $'    1     0  20480\n   77     1   4096\n  500    77 409600\n   88     1   4096\n  800    88 102400'
   local n
@@ -388,7 +388,7 @@ recorder_counts_a_tab_that_starts_again_once() {
 # osascript fails in sample 2, so neither that reading nor the next, which
 # has no times to start from, can say what the agents used: each process
 # would otherwise count all the time it has ever used.
-recorder_leaves_the_agents_cpu_out_when_osascript_fails() {
+case_recorder_leaves_the_agents_cpu_out_when_osascript_fails() {
   local ps=$'    1     0  20480\n   77     1   4096\n  500    77 409600'
   agents_demo "$ps" "$ps"
   mac_sample 3 1800000020; host_tool 3 ps "$ps"; host_no_agent 4
@@ -400,7 +400,7 @@ recorder_leaves_the_agents_cpu_out_when_osascript_fails() {
     fail "worked out the agents' CPU without the times: $(host_sql 'select at, cpu_agents, mem_agents_mb from readings;')"
 }
 
-recorder_keeps_the_rest_at_zero_or_more() {
+case_recorder_keeps_the_rest_at_zero_or_more() {
   local ps=$'    1     0  20480\n   77     1   4096\n  500    77 3067904'
   agents_demo "$ps" "$ps"
   agent_times 1 77 1.000 500 10.000
@@ -451,7 +451,7 @@ shares_add_up() {
 # after its task, whose card task start has just started. Each has a tree of
 # processes of its own: the shell, the harness and, for the build agent, a
 # test run.
-recorder_ties_each_agent_to_its_card_phase_and_step() {
+case_recorder_ties_each_agent_to_its_card_phase_and_step() {
   host_demo; recording_on
   handoff_row ABC-1 new done define
   handoff_row ABC-1 define done plan
@@ -479,7 +479,7 @@ recorder_ties_each_agent_to_its_card_phase_and_step() {
 # exit, and the harness waited for them; a new process, 900, starts. Their
 # time counts in ABC-2's share, and in no other: the harness's 4.5 seconds
 # hold their 3 counted before, and the new one's 1 second is all its own.
-recorder_counts_what_an_agent_ran_as_its_own() {
+case_recorder_counts_what_an_agent_ran_as_its_own() {
   host_demo; recording_on
   handoff_row ABC-1 define done plan
   handoff_row ABC-2 start done build
@@ -502,7 +502,7 @@ recorder_counts_what_an_agent_ran_as_its_own() {
 # phase. ABC-3's pull requests have merged, which is in no phase, and ABC-4
 # has no hand-off. A tab that holds its shell alone has a share too, with
 # open 0, so that the shares still add up.
-recorder_leaves_out_a_step_outside_the_agents_phase() {
+case_recorder_leaves_out_a_step_outside_the_agents_phase() {
   host_demo; recording_on
   handoff_row ABC-1 define done plan
   handoff_row ABC-1 start done build
@@ -527,7 +527,7 @@ recorder_leaves_out_a_step_outside_the_agents_phase() {
 # card task start has just started, with refresh next, is on it, and so is
 # one whose refresh step asks the human. ABC-3's write-up tab, still open
 # beside its build tab, is on no step of its phase.
-recorder_counts_refresh_as_a_step_of_the_build_phase() {
+case_recorder_counts_refresh_as_a_step_of_the_build_phase() {
   host_demo; recording_on
   handoff_row ABC-1 start done refresh
   handoff_row ABC-2 start done refresh
@@ -549,7 +549,7 @@ recorder_counts_refresh_as_a_step_of_the_build_phase() {
 # A card label that is not a card ID, as ocnus gives none, ties the
 # agent to no card, so to no phase or step; its share is kept, so that the
 # shares still add up. A lower-case one is a card's, in its usual form.
-recorder_leaves_out_a_label_that_is_not_a_card() {
+case_recorder_leaves_out_a_label_that_is_not_a_card() {
   host_demo; recording_on
   handoff_row ABC-5 define done plan
   local n
@@ -582,7 +582,7 @@ working_shares() {
 # t3's waits on the human in its tab, and t4's tab holds its shell alone,
 # though hc still says it is working. Three agents are open: one working and
 # two waiting. t4's is neither, and its share is not working.
-recorder_counts_the_agents_working_and_waiting() {
+case_recorder_counts_the_agents_working_and_waiting() {
   host_demo; recording_on
   local n
   for n in 1 2; do
@@ -601,7 +601,7 @@ recorder_counts_the_agents_working_and_waiting() {
 # An open agent that reports no status, as one that has not started its
 # first turn, waits, and so does one that hit an error, or whose turn is
 # done. The count follows each sample's statuses: t2 works in the second.
-recorder_counts_an_agent_with_no_status_as_waiting() {
+case_recorder_counts_an_agent_with_no_status_as_waiting() {
   host_demo; recording_on
   local n
   for n in 1 2 3; do
@@ -625,7 +625,7 @@ recorder_counts_an_agent_with_no_status_as_waiting() {
 # of the space a sample, the last with none open, and one get of each
 # terminal, the first time it is listed. Over two readings, with three
 # terminals, two of them working.
-recorder_asks_hc_no_more_than_before() {
+case_recorder_asks_hc_no_more_than_before() {
   host_demo; recording_on
   local n want
   for n in 1 2 3; do
@@ -662,7 +662,7 @@ going_run() {
 # 800, and a child, 811. Its share is their CPU and memory, and the agent's
 # share holds it too. Run 2's process, 4343, is under no terminal, so it has
 # no share, and osascript is never asked about it.
-recorder_names_the_test_runs_going() {
+case_recorder_names_the_test_runs_going() {
   host_demo; recording_on
   handoff_row ABC-2 start done build
   going_run 1799999995 810
@@ -698,7 +698,7 @@ recorder_names_the_test_runs_going() {
 # under no terminal, so it has no share, before its end or after. The third
 # reading gives none of them anything, though each ended in the seconds the
 # recorder looks back over.
-recorder_counts_the_rest_of_a_run_that_ended() {
+case_recorder_counts_the_rest_of_a_run_that_ended() {
   host_demo; recording_on
   handoff_row ABC-2 start done build
   going_run 1799999995 810
@@ -763,7 +763,7 @@ split_samples() {
 # and waiting on the model, and with the rest they add up to the reading's.
 # ABC-1's write-up agent has no marks, as one started in another harness,
 # so it has no split.
-recorder_splits_each_agents_time() {
+case_recorder_splits_each_agents_time() {
   host_demo; recording_on
   split_samples 4
   host_marks ABC-2 build start 1799999990.000 prompt 1799999991.500 pre 1800000002.251 post 1800000007.125 \
@@ -780,7 +780,7 @@ recorder_splits_each_agents_time() {
 # reading: on the host 5 seconds, not 7. A mark after a tool's end with no
 # tool running, as when a tool's end is marked twice, leaves the count of
 # tools at 0, so the next tool, from 7 to 7.5, is on the host.
-recorder_counts_tools_run_side_by_side_once() {
+case_recorder_counts_tools_run_side_by_side_once() {
   host_demo; recording_on
   split_samples 2
   host_marks ABC-2 build prompt 1799999999.000 pre 1800000001.000 pre 1800000002.000 post 1800000004.000 \
@@ -792,7 +792,7 @@ recorder_counts_tools_run_side_by_side_once() {
 
 # A tool that asks for permission at 2 seconds runs once it is given, and
 # ends at 6: from the ask to its end is the rest, as the human is asked.
-recorder_counts_a_permission_wait_as_the_rest() {
+case_recorder_counts_a_permission_wait_as_the_rest() {
   host_demo; recording_on
   split_samples 2
   host_marks ABC-2 build prompt 1799999999.000 pre 1800000001.000 ask 1800000002.000 post 1800000006.000 \
@@ -806,7 +806,7 @@ recorder_counts_a_permission_wait_as_the_rest() {
 # is continued: from its start it is the rest until its prompt, and its
 # tools are counted from none. ABC-3's tab holds its shell alone, so it has
 # no split, though it has marks.
-recorder_starts_a_continued_session_from_the_rest() {
+case_recorder_starts_a_continued_session_from_the_rest() {
   host_demo; recording_on
   split_samples 2
   handoff_row ABC-3 start done build
@@ -836,7 +836,7 @@ waits_of() {
 # reading. Three waits are written, each once, by the reading it ends in,
 # with its card, phase and step. ABC-1's write-up agent has no marks, and no
 # waits.
-recorder_records_each_wait_on_the_model() {
+case_recorder_records_each_wait_on_the_model() {
   host_demo; recording_on
   split_samples 4
   host_marks ABC-2 build start 1799999980.000 prompt 1799999981.000 pre 1799999985.000 \
@@ -867,7 +867,7 @@ net_row() {
 # lists, Slack sent 400000 bytes, 20000 of them again; curl's count went
 # down, as its connections closed, so its 10000 now are all new; 777 is new,
 # and its name has dots in it; and 888 has exited, so counts no more.
-recorder_reads_the_network_and_power() {
+case_recorder_reads_the_network_and_power() {
   host_demo; recording_on
   mac_sample 1 1800000000; mac_sample 2 1800000010; host_no_agent 3
   host_tool 1 netstat "$(netstat_out en0 12 10485760 2097152)"
@@ -889,7 +889,7 @@ recorder_reads_the_network_and_power() {
 # A wired host's interface in use, en5, is not the Wi-Fi one, en0, though
 # Wi-Fi is joined too, so the reading holds no signal. Its link's line has no
 # address, so netstat's counts are read from the end of the line.
-recorder_reads_a_wired_host() {
+case_recorder_reads_a_wired_host() {
   host_demo; recording_on
   local n
   for n in 1 2; do
@@ -906,7 +906,7 @@ recorder_reads_a_wired_host() {
 
 # With no interface in use, every network column is empty, and netstat and
 # nettop are not run. Power and heat are still read.
-recorder_reads_an_offline_host() {
+case_recorder_reads_an_offline_host() {
   host_demo; recording_on
   mac_sample 1 1800000000; mac_sample 2 1800000010; host_no_agent 3
   host_tool 1 scutil "$(nwi_out)"; host_tool 2 scutil "$(nwi_out)"
@@ -917,7 +917,7 @@ recorder_reads_an_offline_host() {
   ! grep -Eq '^(netstat|nettop) ' "$TMP/host-calls.log" || fail "asked for the network's counts: $(cat "$TMP/host-calls.log")"
 }
 
-recorder_reads_the_host_on_battery_in_low_power_mode_and_hot() {
+case_recorder_reads_the_host_on_battery_in_low_power_mode_and_hot() {
   host_demo; recording_on
   mac_sample 1 1800000000; mac_sample 2 1800000010; host_no_agent 3
   host_tool 2 pmset "$(pmset_out Battery)"
@@ -939,7 +939,7 @@ share_in() {
 # A store made before readings held the network, power and heat, before
 # test runs, and before the agents working were counted, gains their columns
 # and table when the recorder starts, and keeps its readings and shares.
-recorder_adds_the_new_columns_to_an_older_store() {
+case_recorder_adds_the_new_columns_to_an_older_store() {
   host_demo; recording_on
   host_sql 'drop table readings;
     drop table test_runs;
@@ -980,7 +980,7 @@ recorder_adds_the_new_columns_to_an_older_store() {
 # Every value is a number but the card, phase and step of a share, a split
 # and a wait on the model, and a test run's card and repo, which hold only
 # the values ocnus gives them.
-history_names_work_only_by_card_phase_step_and_repo() {
+case_history_names_work_only_by_card_phase_step_and_repo() {
   host_demo; recording_on
   mac_sample 1 1800000000; mac_sample 2 1800000010; host_no_agent 3
   # Tools that print names, a command line and a secret beside the numbers,
@@ -1078,7 +1078,7 @@ history_names_work_only_by_card_phase_step_and_repo() {
 # print goes into the agent's context, and exits 0 whatever happens, since a
 # hook that exits 2 stops the tool. A mark it does not know is not written,
 # and once the folder has gone, as after `host off`, it writes nothing.
-host_mark_reads_nothing_of_the_tool_call() {
+case_host_mark_reads_nothing_of_the_tool_call() {
   local dir=$HOME/.config/ocnus/host/marks/demo f out code=0 before after
   f=$dir/ABC-1.build
   mkdir -p "$dir"
@@ -1106,7 +1106,7 @@ host_mark_reads_nothing_of_the_tool_call() {
 
 # CoreWLAN can say which network the Wi-Fi has joined, but the recorder
 # never asks it.
-recorder_never_asks_for_the_network_name() {
+case_recorder_never_asks_for_the_network_name() {
   local jxa
   jxa=$(sed -n "/^HOST_JXA='/,/^}'/p" "$REPO/cli/lib/host.sh")
   case $jxa in *CWWiFiClient*) ;; *) fail "found no JXA that reads the Wi-Fi in cli/lib/host.sh: $jxa" ;; esac
@@ -1116,7 +1116,7 @@ recorder_never_asks_for_the_network_name() {
 # With an agent tied to its card's step, which the recorder reads from the
 # hand-off store, a test run going under it, and the marks of its time: the
 # store is read, and never written to.
-recorder_runs_no_admin_or_network_command() {
+case_recorder_runs_no_admin_or_network_command() {
   host_demo; recording_on
   handoff_row ABC-2 start done build
   going_run 1799999995 810
@@ -1142,7 +1142,7 @@ recorder_runs_no_admin_or_network_command() {
     fail "wrote outside the host folder: $(diff <(printf '%s\n' "$before") <(outside_host))"
 }
 
-recorder_drops_readings_older_than_90_days() {
+case_recorder_drops_readings_older_than_90_days() {
   host_demo; recording_on
   local now=1800000000
   host_sql "insert into readings (at, secs, agents) values ($((now - 91 * 86400)), 10, 1), ($((now - 89 * 86400)), 10, 1);
@@ -1216,7 +1216,7 @@ EOF
 # The rows of test_runs, a line each in order of id.
 test_runs() { host_sql 'select * from test_runs order by id;'; }
 
-tests_run_records_a_test_run() {
+case_tests_run_records_a_test_run() {
   run_demo
   stub_time 12.34 3.00 1.00 209715200
   local out code=0 before after row
@@ -1248,7 +1248,7 @@ tests_run_records_a_test_run() {
 # cannot be read back from it. The same command gets the same one, from the
 # task's worktree and from the repo's own checkout. One argument changed, or
 # the same words split into other arguments, gets another.
-tests_run_keeps_a_fingerprint_of_its_command() {
+case_tests_run_keeps_a_fingerprint_of_its_command() {
   run_demo
   stub_time 1.00 0.50 0.10 1048576
   local want
@@ -1270,7 +1270,7 @@ tests_run_keeps_a_fingerprint_of_its_command() {
 
 # A run that starts and ends between two readings, with no recorder going,
 # is there too, with the peak time saw as its memory.
-tests_run_records_a_run_between_two_readings() {
+case_tests_run_records_a_run_between_two_readings() {
   run_demo
   stub_time 0.40 0.10 0.05 209715200
   (cd "$WT" && "$E" tests run "$TMP/suite" 0 </dev/null >/dev/null) || fail "tests run exited non-zero"
@@ -1282,7 +1282,7 @@ tests_run_records_a_run_between_two_readings() {
 # time's peak is the largest process's. The run's processes held more than
 # that at once: the job, 100 MB, and two workers under it, 300 MB each, as
 # ps prints them while it runs. The most it saw is kept.
-tests_run_keeps_the_most_memory_it_saw() {
+case_tests_run_keeps_the_most_memory_it_saw() {
   run_demo
   stub_time 1.00 0.50 0.10 209715200
   touch "$TMP/time-waits"
@@ -1301,7 +1301,7 @@ STUB
 }
 
 # A TERM to `tests run` goes on to the command, and the row is finished.
-tests_run_finishes_its_row_when_stopped() {
+case_tests_run_finishes_its_row_when_stopped() {
   run_demo
   stub_time 2.00 0.50 0.10 1048576
   cat > "$TMP/suite" <<EOF
@@ -1323,7 +1323,7 @@ EOF
     fail "did not finish the row: $(test_runs)"
 }
 
-tests_run_runs_the_command_alone_while_recording_is_off() {
+case_tests_run_runs_the_command_alone_while_recording_is_off() {
   run_demo
   "$E" host off >/dev/null 2>&1 || fail "host off exited non-zero"
   stub_time 1.00 0.50 0.10 1048576
@@ -1356,7 +1356,7 @@ run_outside() {
 # With no card, a card or space ocnus would not give, or a folder that is
 # not in one of the space's repos, the command runs as it is, and nothing is
 # recorded. The env file cannot name the card and space either.
-tests_run_records_nothing_outside_a_task() {
+case_tests_run_records_nothing_outside_a_task() {
   run_demo
   stub_time 1.00 0.50 0.10 1048576
   mkdir -p "$TMP/elsewhere"
@@ -1380,7 +1380,7 @@ tests_run_records_nothing_outside_a_task() {
 # and it has gone by the third sample. db's, 4242, was never seen, so the
 # recorder counted none of it, and it has no CPU. web's, 620, whose process
 # is still there, is left going.
-recorder_ends_a_run_whose_process_went() {
+case_recorder_ends_a_run_whose_process_went() {
   host_demo; recording_on
   local ps=$'    1     0  20480\n   77     1   4096\n  500    77 409600\n  610   500 10240\n  620   500 10240'
   mac_sample 1 1800000000; mac_sample 2 1800000010; mac_sample 3 1800000020; host_no_agent 4
@@ -1401,7 +1401,7 @@ recorder_ends_a_run_whose_process_went() {
 
 # What a test run never runs: no admin command, and nothing that reaches
 # another machine. It writes nothing outside the host folder.
-tests_run_runs_no_admin_or_network_command() {
+case_tests_run_runs_no_admin_or_network_command() {
   run_demo
   stub_time 1.00 0.50 0.10 1048576
   local before tool
@@ -1488,7 +1488,7 @@ number_line() { printf '  %-19s%s\n' "$1" "$2"; }
 # or the lowest for the disk's free space and the Wi-Fi's signal. Each total
 # adds what each reading grew by, the first's half of it, so 20480, 10240 and
 # 51200 KB read are 70.0 MB. Each state says how long each value lasted.
-report_sums_up_the_hosts_numbers() {
+case_report_sums_up_the_hosts_numbers() {
   report_demo
   # Each reading's numbers, a line for each heading, in NUMBERS' order:
   #   CPU: busy, system, the agents, the rest, recording, performance, efficiency
@@ -1573,7 +1573,7 @@ report_sums_up_the_hosts_numbers() {
 # is recorded. Each state's line says how long each value lasted, and how
 # long it was not read, offline for the interface, when that is more than
 # nothing. So each adds up to the time recorded.
-report_says_how_long_each_state_lasted() {
+case_report_says_how_long_each_state_lasted() {
   report_demo
   local at line got out
   reading_with $((NOW - 3596)) 10 mem_pressure=1 net_wifi=1 on_battery=0 low_power=0 thermal=0
@@ -1602,7 +1602,7 @@ report_says_how_long_each_state_lasted() {
 # in the period holds says not read, never 0, and one some hold is summed up
 # over those: 8000 and 4000 MB used, over 10 and 30 seconds, average 5000 MB,
 # where counting the third as 0 would give 4000. A 0 that was read is 0.
-report_shows_a_number_not_read_as_not_read() {
+case_report_shows_a_number_not_read_as_not_read() {
   report_demo
   local out
   numbers_at $((NOW - 300)) 10 \
@@ -1638,7 +1638,7 @@ report_shows_a_number_not_read_as_not_read() {
   has_line "$out" "$(number_line 'swap used' '0 MB on average, 0 MB at most')"
 }
 
-report_takes_each_kind_of_period() {
+case_report_takes_each_kind_of_period() {
   report_demo
   reading $((NOW - 1800)) 10 50 1 50
   reading $((NOW - 86400)) 10 50 1 50
@@ -1676,7 +1676,7 @@ report_takes_each_kind_of_period() {
   has_line "$out" '  recorded   10s of 7h 00m'
 }
 
-report_refuses_a_period_it_cannot_read() {
+case_report_refuses_a_period_it_cannot_read() {
   report_demo
   reading $((NOW - 100)) 10 50 1 50
   local p out code before
@@ -1696,7 +1696,7 @@ report_refuses_a_period_it_cannot_read() {
   [ "$(machine_snapshot)" = "$before" ] || fail "a refused report changed the machine"
 }
 
-report_shows_time_with_no_readings_as_missing() {
+case_report_shows_time_with_no_readings_as_missing() {
   report_demo
   # Two hours of readings on 2026-11-28, from 09:00 to 11:00.
   host_sql "with recursive r(at) as (select $((NOW - 86400 - 3 * 3600 + 10))
@@ -1714,7 +1714,7 @@ report_shows_time_with_no_readings_as_missing() {
   has_line "$out" '  2026-11-29  recorded 0s, missing 12h 00m'
 }
 
-report_with_no_readings_says_so() {
+case_report_with_no_readings_says_so() {
   report_demo
   reading $((NOW - 30 * 86400)) 10 50 1 50
   local out
@@ -1723,7 +1723,7 @@ report_with_no_readings_says_so() {
   case $out in *"Recording is on"*) ;; *) fail "did not say recording is on: $out" ;; esac
 }
 
-report_when_recording_is_off_says_so() {
+case_report_when_recording_is_off_says_so() {
   export TZ=UTC
   host_demo
   host_tool 1 date "$NOW"
@@ -1736,7 +1736,7 @@ report_when_recording_is_off_says_so() {
 # Recording's own CPU: 0.2% over 10 seconds and 0.4% over 30, so 0.35% on
 # average over the 40 seconds it was read, and 0.40% at most in one reading.
 # The third reading has none, so it counts in neither.
-report_says_what_recording_cost() {
+case_report_says_what_recording_cost() {
   report_demo
   reading $((NOW - 100)) 10 50 1 50 0.2
   reading $((NOW - 70)) 30 50 1 50 0.4
@@ -1765,7 +1765,7 @@ report_says_what_recording_cost() {
 # the cores, and before the test runs and the splits, which has no table of
 # either: the steps' and the phases' CPU time is not read, no test run was
 # recorded, and no step was split.
-report_reads_an_older_store() {
+case_report_reads_an_older_store() {
   report_demo
   local out schema label want
   local older='create table readings (at integer not null, secs integer not null, agents integer not null,
@@ -1864,7 +1864,7 @@ took() { if [ "$1" -lt 60 ]; then echo "${1}s"; else printf '%dm %02ds\n' $(($1 
 # order the steps go, which is not the order of their size: plan has 5
 # cards of 10 to 90 seconds, CPU time 2 * (1 + 9 + 25 + 49 + 81) seconds;
 # build 6 cards of 20 to 110 seconds, 410 in all; review ABC-6 alone.
-report_sums_up_steps_and_phases_by_kind() {
+case_report_sums_up_steps_and_phases_by_kind() {
   report_demo
   local i j card phase step at out want
   for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
@@ -1905,7 +1905,7 @@ report_sums_up_steps_and_phases_by_kind() {
 # run outside the period: no step, phase or test run was recorded in it. In
 # a period that holds them, each kind has its line, and with the test run
 # alone, the steps and the phases say none was recorded.
-report_says_when_no_work_was_recorded() {
+case_report_says_when_no_work_was_recorded() {
   report_demo
   reading $((NOW - 100)) 10 50 1 50
   share_at $((NOW - 90)) '' '' '' 20 500
@@ -1948,7 +1948,7 @@ report_says_when_no_work_was_recorded() {
 # api's 8 runs have the time of the 7 that ended, 460 seconds, and their
 # CPU time, 5 * (1 + 3 + 5 + 7 + 9 + 11) seconds. Each repo's runs are summed
 # up, never run by run, and the repos come by name, not by size.
-report_sums_up_test_runs_by_repo() {
+case_report_sums_up_test_runs_by_repo() {
   report_demo
   reading $((NOW - 100)) 10 50 1 50
   local i card repo want out
@@ -2008,7 +2008,7 @@ split_line() {
 # seconds, build's 5 for 350. Its three parts, to the second, add up to the
 # time it was open, which is its time in all where the steps are summed up.
 # ABC-12's review step has no split, and is counted.
-report_splits_where_the_steps_time_went() {
+case_report_splits_where_the_steps_time_went() {
   report_demo
   local i j phase step want out
   split_at $((NOW - 3600 + 4)) ABC-1 write-up plan 3.25 4.5
@@ -2042,7 +2042,7 @@ report_splits_where_the_steps_time_went() {
 # Steps with no split, as of agents started in another harness, a split
 # outside the period, and a reading with no share: no step was split in the
 # period. A store made before the splits has none, and says the same.
-report_says_when_no_step_was_split() {
+case_report_says_when_no_step_was_split() {
   report_demo
   reading $((NOW - 100)) 10 50 1 50
   share_at $((NOW - 90)) ABC-1 build build 20 500
@@ -2080,7 +2080,7 @@ report_says_when_no_step_was_split() {
 # no stretches, no network line and no verdict. Nor does it rank anything or
 # name a card: no step, phase or test run that used the most or held the
 # most, and none of the ten cards. It ends with where the steps' time went.
-report_judges_nothing() {
+case_report_judges_nothing() {
   report_demo
   local i word out
   for i in 1 2 3 4 5 6 7 8 9 10; do split_at $((NOW - 9600 + 600 * i)) "ABC-$i" build build 420 60 600; done
@@ -2117,7 +2117,7 @@ report_judges_nothing() {
 # needs-you mod's docs file, is read for every word but stretch: it
 # describes a card's Trace, whose stretches, in the glossary's sense, are no
 # stretches of the report's.
-nothing_speaks_of_a_limit_or_a_verdict() {
+case_nothing_speaks_of_a_limit_or_a_verdict() {
   local f name found words
   words='at its limit|at their limit|was the limit|verdict|upgrade|slower|may be the cause|cannot tell yet|used the most|held the most|open longest'
   "$E" help > "$TMP/help" 2>&1 || fail "ocnus help exited non-zero: $(cat "$TMP/help")"
@@ -2223,7 +2223,7 @@ steps_are() {
 # the approval and `task start` is no step's. A reading counts for the part
 # of it in the step, and its figures are the whole host's: not those of the
 # agents, nor of the card's share.
-card_report_gives_each_steps_readings() {
+case_card_report_gives_each_steps_readings() {
   report_demo
   card_handoffs
   # A reading every 10 seconds from BEGAN, for 16 minutes and 50 seconds.
@@ -2289,7 +2289,7 @@ card_report_gives_each_steps_readings() {
 # is in none. Nor is a card that ocnus's watch asked the human about, as a
 # canceled card holds it, or whose answer to that the human gave: no agent
 # runs the start step.
-card_report_gives_the_step_under_way_so_far() {
+case_card_report_gives_the_step_under_way_so_far() {
   report_demo
   # A reading every 10 seconds for the 5 minutes from BEGAN.
   readings_in_a_row $((BEGAN + 10)) 30
@@ -2337,7 +2337,7 @@ card_report_gives_the_step_under_way_so_far() {
 # A step whose question still waits runs to now and is open, and so does one
 # whose question was answered, until its next hand-off: the time it waited
 # on the human is the step's.
-card_report_gives_a_step_whose_question_waits() {
+case_card_report_gives_a_step_whose_question_waits() {
   report_demo
   readings_in_a_row $((BEGAN + 10)) 30
   local out define='[1,"define","2026-11-29T11:00:00Z","2026-11-29T11:01:00Z",60,false,6,60]'
@@ -2361,7 +2361,7 @@ card_report_gives_a_step_whose_question_waits() {
 # A card whose pull requests have merged, and whose task is finished, its
 # folder gone, still gives its steps and their readings: they come from the
 # hand-offs and the readings alone.
-card_report_outlives_the_task() {
+case_card_report_outlives_the_task() {
   report_demo
   card_handoffs
   readings_in_a_row $((BEGAN + 10)) 101
@@ -2386,7 +2386,7 @@ odd_points() {
 # A step of 2 hours and 30 minutes with a reading every 10 seconds, 900 of
 # them, comes back as 60 points, each standing for 150 seconds of it and its
 # 15 readings: their average CPU and memory, and the worst memory pressure.
-card_report_thins_a_long_step_to_60_points() {
+case_card_report_thins_a_long_step_to_60_points() {
   report_demo
   handoff_at $((NOW - 9600)) ABC-4 new done define
   handoff_at $((NOW - 600)) ABC-4 define done plan
@@ -2424,7 +2424,7 @@ card_report_thins_a_long_step_to_60_points() {
 # A step with 60 readings comes back reading by reading, however long it
 # ran, and one with 61 as 60 points: a reading that two parts share
 # counts toward each for its seconds in it.
-card_report_gives_60_readings_one_by_one() {
+case_card_report_gives_60_readings_one_by_one() {
   report_demo
   handoff_at "$BEGAN" ABC-5 new done define
   handoff_at $((BEGAN + 1200)) ABC-5 define done plan
@@ -2453,7 +2453,7 @@ card_report_gives_60_readings_one_by_one() {
 # in a step given reading by reading, in one that is thinned, where a
 # part with no reading gives no point and one recorded for some of its seconds says for
 # how many of its seconds, and in a step with no reading at all.
-card_report_gives_no_figures_for_missing_time() {
+case_card_report_gives_no_figures_for_missing_time() {
   report_demo
   handoff_at $((NOW - 7200)) ABC-6 new done define
   handoff_at $((NOW - 6600)) ABC-6 define done plan
@@ -2492,7 +2492,7 @@ card_report_gives_no_figures_for_missing_time() {
 # With recording off, the JSON says so, and still lists the card's steps,
 # each with no readings. So it does with recording on and the readings gone.
 # Neither makes the host folder or the readings.
-card_report_says_when_recording_is_off() {
+case_card_report_says_when_recording_is_off() {
   export TZ=UTC
   host_demo
   host_tool 1 date "$NOW"
@@ -2521,7 +2521,7 @@ card_report_says_when_recording_is_off() {
 # A card with no hand-offs has no steps: with no store, which it does not
 # make, and with a store that holds other cards' alone. A reader finds the
 # same keys either way, as from `task log --json`.
-card_report_with_no_handoffs_has_no_steps() {
+case_card_report_with_no_handoffs_has_no_steps() {
   export TZ=UTC
   host_demo
   host_tool 1 date "$NOW"
@@ -2543,7 +2543,7 @@ card_report_with_no_handoffs_has_no_steps() {
 # The card form only reads. After it has given a merged card's steps, and a
 # step under way that it thins, nothing on the machine has changed, the
 # hand-offs and the readings included, and herdr-core was asked nothing.
-card_report_changes_nothing() {
+case_card_report_changes_nothing() {
   report_demo
   card_handoffs
   # ABC-4's define step is under way, 2 hours and 40 minutes long, with
@@ -2583,7 +2583,7 @@ card_refused() {
 # A request the card form cannot make sense of is refused, with exit 1, a
 # message on stderr that says what was wrong, and nothing on stdout, so that
 # a program never reads words as JSON. Nothing on the machine changes.
-card_report_refuses_what_it_cannot_read() {
+case_card_report_refuses_what_it_cannot_read() {
   report_demo
   card_handoffs
   readings_in_a_row $((BEGAN + 10)) 30
@@ -2663,7 +2663,7 @@ doc_keys() {
 # names every key the JSON has there, and no other: the keys are read from
 # the JSON itself, so one added later is found missing. The case's copy of
 # the repo has no docs, so they are read where the tests run from.
-card_report_is_in_the_help_and_the_readmes() {
+case_card_report_is_in_the_help_and_the_readmes() {
   report_demo
   card_handoffs
   readings_in_a_row $((BEGAN + 10)) 101
@@ -2694,39 +2694,3 @@ card_report_is_in_the_help_and_the_readmes() {
       fail "$g/card-report.md's table $level of the card form's keys names '$got', and the JSON has '$want'"
   done
 }
-
-CASES="host_on_makes_the_store_and_wakes_the_recorder host_off_stops_the_recorder_and_deletes_every_reading
-host_on_when_on host_off_when_off host_on_refuses_another_os host_says_whether_recording_is_on
-host_on_leaves_nothing_to_start_with_the_machine
-recorder_reads_every_10_seconds_while_an_agent_is_open recorder_reads_the_host recorder_reads_a_mac_without_core_types
-recorder_keeps_a_reading_when_a_tool_fails recorder_exits_with_no_agent_open recorder_leaves_the_brainstorm_chat_out
-recorder_counts_a_tab_with_only_its_shell_as_closed
-recorder_stops_when_the_folder_goes recorder_stops_on_a_hangup recorder_starts_again_after_the_host_slept
-recorder_keeps_the_agents_apart recorder_counts_a_new_process_under_an_agent recorder_counts_an_exited_process_once
-recorder_stops_counting_a_process_launchd_takes_over recorder_counts_a_tab_that_starts_again_once
-recorder_leaves_the_agents_cpu_out_when_osascript_fails recorder_keeps_the_rest_at_zero_or_more
-recorder_ties_each_agent_to_its_card_phase_and_step recorder_counts_what_an_agent_ran_as_its_own
-recorder_leaves_out_a_step_outside_the_agents_phase recorder_counts_refresh_as_a_step_of_the_build_phase
-recorder_leaves_out_a_label_that_is_not_a_card
-recorder_counts_the_agents_working_and_waiting recorder_counts_an_agent_with_no_status_as_waiting recorder_asks_hc_no_more_than_before
-recorder_names_the_test_runs_going recorder_counts_the_rest_of_a_run_that_ended
-recorder_splits_each_agents_time recorder_counts_tools_run_side_by_side_once recorder_counts_a_permission_wait_as_the_rest
-recorder_starts_a_continued_session_from_the_rest recorder_records_each_wait_on_the_model
-recorder_reads_the_network_and_power recorder_reads_a_wired_host recorder_reads_an_offline_host
-recorder_reads_the_host_on_battery_in_low_power_mode_and_hot recorder_adds_the_new_columns_to_an_older_store
-history_names_work_only_by_card_phase_step_and_repo host_mark_reads_nothing_of_the_tool_call
-recorder_never_asks_for_the_network_name recorder_runs_no_admin_or_network_command recorder_drops_readings_older_than_90_days
-tests_run_records_a_test_run tests_run_records_a_run_between_two_readings tests_run_keeps_the_most_memory_it_saw
-tests_run_finishes_its_row_when_stopped tests_run_runs_the_command_alone_while_recording_is_off tests_run_records_nothing_outside_a_task
-recorder_ends_a_run_whose_process_went tests_run_runs_no_admin_or_network_command tests_run_keeps_a_fingerprint_of_its_command
-report_takes_each_kind_of_period report_refuses_a_period_it_cannot_read
-report_shows_time_with_no_readings_as_missing report_with_no_readings_says_so report_when_recording_is_off_says_so
-report_sums_up_the_hosts_numbers report_says_how_long_each_state_lasted report_shows_a_number_not_read_as_not_read
-report_says_what_recording_cost report_reads_an_older_store
-report_sums_up_steps_and_phases_by_kind report_says_when_no_work_was_recorded report_sums_up_test_runs_by_repo
-report_splits_where_the_steps_time_went report_says_when_no_step_was_split
-report_judges_nothing nothing_speaks_of_a_limit_or_a_verdict
-card_report_gives_each_steps_readings card_report_gives_the_step_under_way_so_far card_report_gives_a_step_whose_question_waits
-card_report_outlives_the_task card_report_thins_a_long_step_to_60_points card_report_gives_60_readings_one_by_one
-card_report_gives_no_figures_for_missing_time card_report_says_when_recording_is_off card_report_with_no_handoffs_has_no_steps
-card_report_changes_nothing card_report_refuses_what_it_cannot_read card_report_is_in_the_help_and_the_readmes"

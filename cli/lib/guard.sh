@@ -45,7 +45,10 @@ is_worktree_copy() {
 # `profile ls` reads the settings file; `profile set` changes it,
 # and the review subagents in Claude Code's agents folder. `linear archive`
 # alone, or with --json, reads whether archiving is on; with on or off it
-# changes the settings file. `tests` alone, or with --json, reads how the
+# changes the settings file. `linear moves <team>` reads the team's map
+# from it, and asks Linear nothing; with a move and a status's name, leave
+# or --clear after the team, it changes the file.
+# `tests` alone, or with --json, reads how the
 # test runs use the processors; with share or queue it changes the settings
 # file too. `tests ls`, alone or with --json, reads the test runs going from
 # the pool test/run.sh keeps, and removes nothing from it, not even an entry
@@ -93,10 +96,16 @@ is_read() {
       esac
       ;;
     linear)
-      [ "${2:-}" = archive ] || return 1
-      case $# in
-        2) return 0 ;;
-        3) [ "$3" = --json ] ;;
+      case ${2:-} in
+        archive)
+          case $# in
+            2) return 0 ;;
+            3) [ "$3" = --json ] ;;
+            *) return 1 ;;
+          esac
+          ;;
+        # With the team alone after it: anything more, or no team, is refused.
+        moves) [ "$#" -eq 3 ] ;;
         *) return 1 ;;
       esac
       ;;
@@ -159,7 +168,7 @@ guard_worktree() {
   [ "${OCNUS_LIVE:-}" != 1 ] || return 0
   GUARDED=1
   ! is_read "$@" || return 0
-  die "this is the copy of ocnus in the worktree $REPO. It runs only the commands that read (help, status, space ls, space team <name>, profile ls, linear archive, tests, tests ls, approval, billing, chain, stack, usage, task ls, task log, task asks, task events, task stack, host and host report), so \`$(shell_words "$@")\` was not run: it could change this machine's Herdr, spaces and tasks, hand-offs, host readings, Linear key or cards, or Claude Code's skills, agents and trust file.
+  die "this is the copy of ocnus in the worktree $REPO. It runs only the commands that read (help, status, space ls, space team <name>, profile ls, linear archive, linear moves <team>, tests, tests ls, approval, billing, chain, stack, usage, task ls, task log, task asks, task events, task stack, host and host report), so \`$(shell_words "$@")\` was not run: it could change this machine's Herdr, spaces and tasks, hand-offs, host readings, Linear key or cards, or Claude Code's skills, agents and trust file.
   - For the card's own steps, such as recording a hand-off, run plain \`ocnus\`: the copy this machine runs, not this one.
   - To try a command that changes the machine, write a test case for it, in test/.
   - To run it on this machine for real, only when that is wanted:
