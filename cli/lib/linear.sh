@@ -2010,7 +2010,10 @@ linear_comment() {
 # and its place in the team's order, never by its name, which each team
 # chooses. A card only moves forward, so a person who has moved it further on
 # by hand is never undone, and a card that is done, canceled or a duplicate
-# is never moved at all.
+# is never moved at all. The one move that is not forward is canceled, the
+# end of a card the human said to cancel before it was built (task_handoff,
+# in handoff.sh): it takes a card that is not closed yet to its team's first
+# canceled status, from wherever it is.
 #
 # A team can choose another status at some of those moves, and at two more
 # that move no card by ocnus's own rule, by its name, or to leave its cards
@@ -2062,23 +2065,24 @@ APPROVED_QUERY='query($team: String!, $number: Float!) {
 # for approved, each of its sub-issues, or for started and completed, its
 # parent, if it has one, marked parent: true; or "none" when Linear has no
 # such card. $card is the card's ID, $to is where to move to, approved,
-# started, built, reviewed, review or completed, $order is MOVE_ORDER, and
-# $map holds the status each team names for this move, by the team's key,
-# like {"ACME": "QA"}. A card whose team $map names, by the team its ID
-# starts with, moves to that team's status of that name, or else to its one
-# status of that name in any case; one whose team has neither is "missing".
-# Any other card's target is the status of the move's kind that comes first
-# in the card's team's order (approved is the first unstarted one); for
-# review it is the started status that comes last, which in a team with one
-# started status is that one. built and reviewed have no kind: a card moves
-# at them only by its team's map, and linear_move asks for no plan without
-# one. A card moves only when the target is further along: a later kind, or
-# a later place within the same kind. For completed, a parent that would
-# move stays instead while any of its sub-issues other than the card is
-# open, with a plan of "open" naming them and how many it has in all; and
-# one with more sub-issues than were read is "unread", since one of the
-# rest may be open. An answer with a card in it that cannot be read did not
-# come from Linear, so none is moved.
+# started, built, reviewed, review, completed or canceled, $order is
+# MOVE_ORDER, and $map holds the status each team names for this move, by the
+# team's key, like {"ACME": "QA"}. A card whose team $map names, by the team
+# its ID starts with, moves to that team's status of that name, or else to its
+# one status of that name in any case; one whose team has neither is
+# "missing". Any other card's target is the status of the move's kind that
+# comes first in the card's team's order (approved is the first unstarted
+# one); for review it is the started status that comes last, which in a team
+# with one started status is that one. built and reviewed have no kind: a
+# card moves at them only by its team's map, and linear_move asks for no plan
+# without one. A card moves only when the target is further along: a later
+# kind, or a later place within the same kind; but to canceled, which is no
+# place in that order, any card that is not closed moves. For completed, a
+# parent that would move stays instead while any of its sub-issues other than
+# the card is open, with a plan of "open" naming them and how many it has in
+# all; and one with more sub-issues than were read is "unread", since one of
+# the rest may be open. An answer with a card in it that cannot be read did
+# not come from Linear, so none is moved.
 MOVE_PLAN='
   def place: (.position | numbers) // 1000000;
   def card_id: if (.identifier | type) != "string" or (.identifier | test("^[A-Za-z][A-Za-z0-9]*-[0-9]+$") | not)
@@ -2103,7 +2107,7 @@ MOVE_PLAN='
         elif $target == null then {state: "notarget"}
         elif $now.id == $target.id then {state: "there", now: $now.name}
         elif $order[$now.type] == null or $now.type == "completed" then {state: "closed", now: $now.name}
-        elif $order[$target.type] > $order[$now.type]
+        elif $to == "canceled" or $order[$target.type] > $order[$now.type]
           or ($target.type == $now.type and ($target | place) > ($now | place))
           then {state: "move", id: .id, to: $target.id, name: $target.name, was: $now.name}
         else {state: "past", now: $now.name, name: $target.name}
@@ -2138,7 +2142,7 @@ MOVE_PLAN='
 # started and completed, its parent, and print the list MOVE_PLAN makes, as
 # one line of JSON; or stop and say why. The map is MOVE_PLAN's $map: the
 # status each team names for this move, by the team's key, or none.
-#   move_plans <card ID, in upper case> <approved|started|built|reviewed|review|completed> [<the map, as JSON>]
+#   move_plans <card ID, in upper case> <approved|started|built|reviewed|review|completed|canceled> [<the map, as JSON>]
 move_plans() {
   local card=$1 to=$2 map=${3:-'{}'} query=$MOVE_QUERY key vars data plans
   case $to in
@@ -2165,7 +2169,7 @@ move_plans() {
 # stops and says why it was not moved. A parent whose other slices are open
 # stays where it is, which is not a failure. A card whose team's map names a
 # status the team does not have is not moved, and that is one.
-#   move_by_plan <card ID> <its plan, as JSON> <approved|started|built|reviewed|review|completed>
+#   move_by_plan <card ID> <its plan, as JSON> <approved|started|built|reviewed|review|completed|canceled>
 move_by_plan() {
   local card=$1 plan=$2 kind key data saved
   case $3 in
@@ -2211,7 +2215,9 @@ NOT_MOVED_RE='^([A-Z][A-Z0-9]*-[0-9]+) was not moved in Linear(: (.*))?$'
 # leaves its parent untried, and only once every other sub-issue of the
 # parent is closed too. It says one line for each card: where it is now, or
 # "<card> was not moved in Linear: <why>". It returns 1 when a card was not
-# moved; when Linear cannot be asked, that is the card itself.
+# moved; when Linear cannot be asked, that is the card itself. For canceled
+# the card alone is moved, to its team's first canceled status, from any
+# status that is not closed.
 #
 # At a move a team can map, built, reviewed or review, which is prs-open, the
 # card goes by its own team's map first (moves.sh). leave keeps it where it
@@ -2219,7 +2225,7 @@ NOT_MOVED_RE='^([A-Z][A-Z0-9]*-[0-9]+) was not moved in Linear(: (.*))?$'
 # own rule: both say so, and ask Linear nothing. A status's name is the
 # card's target, which MOVE_PLAN finds by that name. A map that cannot be
 # read moves nothing, and says why.
-#   linear_move <card ID, in upper case> <approved|started|built|reviewed|review|completed>
+#   linear_move <card ID, in upper case> <approved|started|built|reviewed|review|completed|canceled>
 linear_move() {
   local card=$1 to=$2 plans each out id role plan failed=0 card_failed=0 move entry map='{}'
   move=$(move_of "$to")
@@ -2284,7 +2290,7 @@ first_sentence() {
 # then and must not be undone by Linear: it never stops. It prints what
 # linear_move said, one line for each card, with only the first sentence of
 # why a card was not moved, and returns 1 when a card was not moved.
-#   linear_move_note <card ID, in upper case> <approved|started|built|reviewed|completed>
+#   linear_move_note <card ID, in upper case> <approved|started|built|reviewed|completed|canceled>
 linear_move_note() {
   local out line rc=0
   out=$(linear_move "$1" "$2" 2>&1) || rc=1

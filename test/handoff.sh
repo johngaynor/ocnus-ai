@@ -751,6 +751,138 @@ flags: LAB-280 built what it asks."
   [ "$(rows)" = 2 ] || fail "expected two rows, got $(rows)"
 }
 
+# The end of a card the human has told the agent to cancel, as sdlc-define,
+# sdlc-plan, sdlc-breakdown and sdlc-research record it: done with merged
+# next, from the step $1 they were at, and closed: canceled, in the order
+# task handoff prints a block back.
+canceled_end() {
+  printf 'step: %s\nstatus: done\nnext: merged\nsummary: The human canceled the card: it is not wanted any more.\nclosed: canceled\n' "$1"
+}
+
+# Recording the end of a card the human has told the agent to cancel, at
+# define, plan, breakdown or research, moves it to its team's first status
+# of type canceled, Canceled, from whatever status it is in, and never to
+# Done, and says so on stderr, with the block printed as it is on stdout. It
+# puts the session away as for a card closed as done: task close
+# --write-up after a write-up step, and task close alone after research,
+# detached in herdr-core. task log shows the end as closed, with closed:
+# canceled under its row, and --json gives the step's closed and the word
+# Closed. closed: done moves the card to Done, as no closed line does. The
+# line is refused anywhere else, with nothing recorded: on pr's merge,
+# without next: merged, on any other step or status, and with a value other
+# than done or canceled. Before this change no block could cancel a card,
+# and closed: was refused as a line a block does not have.
+case_handoff_cancels_a_written_up_card() {
+  demo; stub_core
+  local i step card low run want pin session block
+  local steps=(define plan breakdown research) cards=(ABC-121 ABC-122 ABC-123 ABC-124)
+  local was=(Backlog 'In Progress' Todo 'In Progress')
+  for block in "$(canceled_end pr)" \
+      "$(printf 'step: plan\nstatus: done\nnext: breakdown\nsummary: Planned.\nclosed: canceled')" \
+      "$(printf 'step: build\nstatus: done\nnext: review\nsummary: Built.\nclosed: canceled')" \
+      "$(printf 'step: quick\nstatus: done\nnext: define\nsummary: The full write-up.\nclosed: done')" \
+      "$(printf 'step: plan\nstatus: needs-human\nquestion: Cancel it?\noptions: cancel it | keep it\nclosed: canceled')" \
+      "$(printf 'step: research\nstatus: failed\nreason: Stopped.\nclosed: canceled')"; do
+    refused "$block" "'closed:' goes only on"
+  done
+  refused "$(canceled_end plan | sed 's/^closed: canceled$/closed: abandoned/')" "'closed:' can only be 'done' or 'canceled'"
+  refused "$(canceled_end plan | sed 's/^closed: canceled$/closed: Canceled/')" "'closed:' can only be 'done' or 'canceled'"
+  linear_for_moves "$(move_answer ABC-121 Backlog)" "$(moved_answer Canceled)" \
+    "$(move_answer ABC-122 'In Progress')" "$(moved_answer Canceled)" \
+    "$(move_answer ABC-123 Todo)" "$(moved_answer Canceled)" \
+    "$(move_answer ABC-124 'In Progress')" "$(moved_answer Canceled)" \
+    "$(move_answer ABC-125 Backlog)" "$(moved_answer Done)"
+  for i in 0 1 2 3; do
+    step=${steps[$i]} card=${cards[$i]}
+    low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
+    pin=--write-up session=write-up
+    [ "$step" != research ] || pin='' session=research
+    : > "$TMP/err"
+    out=$(canceled_end "$step" | "$E" task handoff demo "$card" 2>"$TMP/err") ||
+      { fail "task handoff exited non-zero at $step: $(cat "$TMP/err")"; continue; }
+    [ "$out" = "$(canceled_end "$step")" ] || fail "did not print the block back as it is at $step: $out"
+    changes_sent | grep -F "\"id\":\"id-$card\"" | grep -qF '"stateId":"s-canceled"' ||
+      fail "did not move $card to Canceled at $step: $(changes_sent)"
+    grep -qxF "$card moved to Canceled in Linear (it was ${was[$i]})" "$TMP/err" ||
+      fail "did not say $card moved to Canceled at $step: $(cat "$TMP/err")"
+    [ "$(q "select closed from handoffs where card = '$card'")" = canceled ] ||
+      fail "did not keep the closed line at $step: $(q "select * from handoffs where card = '$card'")"
+    run=$(grep -F "\"ocnus-close-$low\"" "$TMP/hc-runs.jsonl" 2>/dev/null)
+    [ -n "$run" ] || { fail "did not start task close for $card at $step: $(cat "$TMP/hc-runs.jsonl" 2>&1)"; continue; }
+    want=$(jq -cn --arg e "$REPO/cli/ocnus" --arg c "$card" --arg pin "$pin" \
+      '[$e, "task", "close", "demo", $c] + (if $pin == "" then [] else [$pin] end)')
+    [ "$(jq -c '.[(index("--") + 1):]' <<< "$run")" = "$want" ] ||
+      fail "did not start task close demo $card $pin at $step: $run"
+    grep -qF "$session  $card's $session session is put away once its agent's turn ends" "$TMP/err" ||
+      fail "did not say $card's $session session is put away at $step: $(cat "$TMP/err")"
+    out=$("$E" task log demo "$card" --json) || { fail "task log --json exited non-zero at $step"; continue; }
+    j_holds '.state == "closed" and .word == "Closed" and .stand == null
+        and .steps[-1].closed == "canceled" and ([.steps[] | has("closed")] | all)' \
+      "$card is not shown as closed, and canceled, at $step" '{state, word, stand, steps: [.steps[] | .closed]}'
+    out=$("$E" task log demo "$card") || { fail "task log exited non-zero at $step"; continue; }
+    log_has "^[0-9T:Z-]+  $step +done, then closed"
+    printf '%s\n' "$out" | grep -qxF '    closed: canceled' ||
+      fail "the log does not show closed: canceled under the end at $step: $out"
+    case $out in *merged*) fail "the log says merged for $card, canceled at $step: $out" ;; esac
+  done
+  ! changes_sent | grep -qF '"stateId":"s-done"' || fail "moved a canceled card to Done: $(changes_sent)"
+  # closed: done is the end slice 3 records without the line.
+  block="$(closed_end plan)
+closed: done"
+  out=$(printf '%s\n' "$block" | "$E" task handoff demo ABC-125 2>"$TMP/err") ||
+    fail "task handoff exited non-zero for closed: done: $(cat "$TMP/err")"
+  [ "$out" = "$block" ] || fail "did not print the closed: done block back as it is: $out"
+  changes_sent | grep -F '"id":"id-ABC-125"' | grep -qF '"stateId":"s-done"' ||
+    fail "closed: done did not move ABC-125 to Done: $(changes_sent)"
+  [ "$(q "select closed from handoffs where card = 'ABC-125'")" = done ] ||
+    fail "did not keep closed: done: $(q "select * from handoffs where card = 'ABC-125'")"
+  [ "$(rows)" = 5 ] || fail "expected five rows, got $(rows)"
+}
+
+# A cancel ocnus cannot make is recorded all the same, and the card is never
+# moved to Done in its place. With a key that cannot write, the end's row
+# keeps why in its flags, after any the agent gave, task log shows it under
+# the row, with closed: canceled after it, the command exits zero and the
+# session is still put away. A research card whose team has no status of
+# type canceled is not moved either, and its row says so. Linear is never
+# asked to move either card anywhere else.
+case_handoff_keeps_why_a_canceled_card_was_not_moved() {
+  demo; stub_core
+  local no='was not moved in Linear: Linear answered with an error: Invalid scope: `write` required' block kept
+  local none='was not moved in Linear: team ABC has no canceled status in Linear'
+  linear_for_moves "$(move_answer ABC-122 Backlog)" "$NO_WRITE" "$(move_answer ABC-123 Waiting "$OTHER_STATUSES")"
+  linear_status_at 2 400
+  block='step: plan
+status: done
+next: merged
+summary: The human canceled the card.
+flags: LAB-280 does it another way.
+closed: canceled'
+  out=$(hand "$block" 2>"$TMP/err") || fail "task handoff exited non-zero: $(cat "$TMP/err")"
+  [ "$out" = "$block" ] || fail "did not print the block back as it is: $out"
+  grep -qxF "ABC-122 $no" "$TMP/err" || fail "did not say why the card was not moved: $(cat "$TMP/err")"
+  grep -qF "write-up  ABC-122's write-up session is put away once its agent's turn ends" "$TMP/err" ||
+    fail "did not put the session away for a card it could not cancel: $(cat "$TMP/err")"
+  kept="LAB-280 does it another way.; ABC-122 $no"
+  [ "$(q "select flags || '|' || closed from handoffs where card = 'ABC-122'")" = "$kept|canceled" ] ||
+    fail "did not keep the card not moved, and the closed line: $(q "select * from handoffs where card = 'ABC-122'")"
+  out=$("$E" task log demo ABC-122) || fail "task log exited non-zero: $out"
+  printf '%s\n' "$out" | sed -n 2p | grep -Eq '^[0-9T:Z-]+  plan +done, then closed$' || fail "the log does not show the end as closed: $out"
+  [ "$(printf '%s\n' "$out" | sed -n 4,5p)" = "    flags: $kept
+    closed: canceled" ] || fail "the log does not show the card not moved, then closed: canceled, under the end: $out"
+  # A research card's cancel, in a team with no canceled status.
+  out=$(canceled_end research | "$E" task handoff demo ABC-123 2>"$TMP/err") ||
+    fail "task handoff exited non-zero for a research cancel: $(cat "$TMP/err")"
+  [ "$out" = "$(canceled_end research)" ] || fail "did not print the research cancel back as it is: $out"
+  grep -qxF "ABC-123 $none" "$TMP/err" || fail "did not say why the research card was not moved: $(cat "$TMP/err")"
+  [ "$(q "select flags from handoffs where card = 'ABC-123'")" = "ABC-123 $none" ] ||
+    fail "did not keep the research card not moved: $(q "select flags from handoffs where card = 'ABC-123'")"
+  [ "$(curl_count)" = 3 ] || fail "asked Linear $(curl_count) times, not 3: $(curl_calls)"
+  [ "$(changes_sent | grep -c '' || true)" = 1 ] && changes_sent | grep -qF '"stateId":"s-canceled"' ||
+    fail "asked Linear for a change other than ABC-122's cancel: $(changes_sent)"
+  [ "$(rows)" = 2 ] || fail "expected two rows, got $(rows)"
+}
+
 # Of the pull request's hand-offs, only the merge moves the card. A pull
 # request closed without merging hands off failed, or asks the human, and
 # Linear is asked nothing; so does a review or a define that is done. (The

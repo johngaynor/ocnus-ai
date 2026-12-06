@@ -35,9 +35,11 @@ ocnus task new <space> <card>
   Then the agent writes the Findings again, naming each card made by its ID, and each one you did not approve as not made.
   A card made but not related is never made again: the agent relates the two with the Linear tools, or names both in its hand-off's `flags`, for you to relate in Linear.
   Each card made waits in Backlog for the normal write-up, which `task new` starts: the agent writes none up and starts none.
-- **The card ends once the cards you approve are made, or when you approve none.**
+- **The card ends once the cards you approve are made, or when you approve none, or when you tell the agent to cancel it.**
+  For a cancel the agent makes no card.
   The agent records `research` `done` with `merged` next, the one next step a research hand-off that is `done` takes.
-  Recording it moves the card to its team's first completed status (Done), as a merge does, then puts the research session away as `task start` puts a write-up session away: `task close`, started detached in herdr-core, ends the agent once its turn does, throws the card's task away and closes its tab (see [Putting the write-up away](putting-the-write-up-away.md)).
+  Recording it moves the card to its team's first completed status (Done), as a merge does, or for a cancel, whose block carries `closed: canceled`, to its team's first canceled status, never to Done (see [Hand-offs: cards closed before they are built](hand-offs/closed-cards.md)).
+  Then it puts the research session away as `task start` puts a write-up session away: `task close`, started detached in herdr-core, ends the agent once its turn does, throws the card's task away and closes its tab (see [Putting the write-up away](putting-the-write-up-away.md)).
   Nothing merged, so `task log` shows that end as `research  done, then closed`, the card as closed, and its `word` as `Closed`, and `ocnus usage` does not count the card among the week's merged ones.
   A hand-off for the card after that is refused, since there is nothing more to record.
 - **`task close` throws the task away whole**, once no agent runs in the card's tab, before it closes the tab, or at once when no tab of the card's is open.
