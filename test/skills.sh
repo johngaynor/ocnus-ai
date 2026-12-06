@@ -1693,12 +1693,14 @@ review_profiles_are_named_with_only_their_tools() {
 }
 
 # The rules that every review prompt used to repeat are in the profiles, so a
-# prompt can leave them out.
+# prompt can leave them out. They send the reviewer to the docs through both
+# READMEs' indexes, to the files under `guide/` and under `herdr/guide/`: the
+# first is looked for with its backticks, since `herdr/guide/` holds guide/.
 review_profiles_carry_the_review_rules() {
   local f want
   for f in $REVIEW_PROFILES; do
     for want in '~/.config/ocnus/.env' LINEAR_API_KEY api.linear.app herdr-app 'mktemp -d' \
-        OCNUS_HOME '~/Dev/ocnus' 'bash 3.2' subagents CLAUDE.md README.md herdr/README.md herdr/guide/; do
+        OCNUS_HOME '~/Dev/ocnus' 'bash 3.2' subagents CLAUDE.md README.md herdr/README.md herdr/guide/ '`guide/`'; do
       grep -qF -- "$want" "$f" || fail "${f##*/} does not mention $want"
     done
   done

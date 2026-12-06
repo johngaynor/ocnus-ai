@@ -247,8 +247,8 @@ tests_ls_marks_a_run_from_before_the_switch() {
 }
 
 # herdr/guide/test-runs-one-at-a-time.md names `ocnus tests ls` and says
-# what old mode means, and README.md names it with the other `ocnus tests`
-# commands. The case's copy of the repo has no docs, so they are read where
+# what old mode means, and guide/setting-up/test-runs.md names it with the
+# other `ocnus tests` commands. The case's copy of the repo has no docs, so they are read where
 # the tests are.
 readmes_describe_tests_ls() {
   local f=herdr/guide/test-runs-one-at-a-time.md part
@@ -257,7 +257,8 @@ readmes_describe_tests_ls() {
   case $part in *'ocnus tests ls'*) ;; *) fail "$f does not name ocnus tests ls" ;; esac
   grep -qE '`old mode`.{0,200}started before the switch' <<< "$(printf '%s' "$part" | tr '\n' ' ')" ||
     fail "$f does not say that old mode marks a run started before the switch"
-  grep -qE '^ocnus tests ls +#' "$ROOT/README.md" || fail "README.md's block of ocnus tests commands does not name ocnus tests ls"
+  grep -qE '^ocnus tests ls +#' "$ROOT/guide/setting-up/test-runs.md" ||
+    fail "guide/setting-up/test-runs.md's block of ocnus tests commands does not name ocnus tests ls"
 }
 
 # --- no run, and what it cannot read ----------------------------------------
@@ -536,8 +537,8 @@ $(test_runs_code fit.js)"
 # herdr/README.md's What's here has a row for the mod, which links to its
 # docs file. That file points to The Test runs section, which it holds, and
 # which says what a row shows and when the block grows, and the docs files of
-# the default and vibe layouts name the section right under CPU. README.md's
-# sentence on the default layout, under Setting up a machine, names the
+# the default and vibe layouts name the section right under CPU. The
+# sentence on the default layout in guide/setting-up/install.md names the
 # section right under CPU too. A sentence may wrap onto the next line, so
 # each is read as one.
 readmes_describe_the_test_runs_section() {
@@ -559,9 +560,9 @@ readmes_describe_the_test_runs_section() {
     'the processors it holds' '`old mode`' 'No test runs going' 'a row taller'; do
     case $text in *"$want"*) ;; *) fail "herdr/guide/mods/test-runs.md's The Test runs section does not say: $want" ;; esac
   done
-  text=$(awk '/^## / { on = ($0 == "## Setting up a machine") } on' "$ROOT/README.md" | tr '\n' ' ')
+  text=$(tr '\n' ' ' < "$ROOT/guide/setting-up/install.md")
   grep -qE 'the Test runs section +right +under +CPU' <<< "$text" ||
-    fail "README.md's Setting up a machine does not name the Test runs section right under CPU"
+    fail "guide/setting-up/install.md does not name the Test runs section right under CPU"
 }
 
 CASES="tests_ls_lists_the_runs_going tests_ls_says_how_each_run_is_going

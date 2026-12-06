@@ -3,6 +3,8 @@
 # change a doc merge into each other; a docs file of its own for each Herdr
 # mod and layout, and for each part of Herdr's other docs, each linked from
 # herdr/README.md's index, which is all that file holds but the paragraph
+# that opens it; the same for each part of README.md, under guide/, linked
+# from its index, which is all it holds but its banner and the paragraph
 # that opens it; and links and pointers that lead to what they name. Sourced
 # by test/run.sh.
 
@@ -23,19 +25,31 @@ BRAINSTORM_GROUP='## The Brainstorm chat'
 SETTINGS_GROUP='## Agent settings'
 HOST_GROUP='## Recording the host'
 CHANGING_THINGS_LIST='runs only the commands that read:'
+STATUS_GROUP='## Status'
+SETTING_UP_A_MACHINE_GROUP='## Setting up a machine'
+SPACES_GROUP='## Spaces'
+RELEASING_GROUP='## Releasing'
+WORKING_ON_OCNUS_LIST='runs only the commands that read:'
+WORKING_ON_OCNUS=guide/tasks/working-on-ocnus.md
 
 # sorted_lists: the lists that cards add to, a line each: the doc it is in,
 # from the repo's root, a tab, text that the line before the list holds, a
 # tab, then what its items sort by: code, the first code span on an item's
 # line, or title, the text of its first link, in lower case and without
-# backticks, as the groups of herdr/README.md's index sort the guide files
-# by their titles. Each has one item per line, sorted: a table's items are
-# its rows, under its head. A card that makes another such list adds it
-# here.
+# backticks, as the groups of each README's index sort the guide files by
+# their titles. Each has one item per line, sorted: a table's items are its
+# rows, under its head. A card that makes another such list adds it here.
 sorted_lists() {
   printf '%s\t%s\t%s\n' \
     CLAUDE.md "$TOOLS_LIST" code \
     CLAUDE.md "$COMMANDS_LIST" code \
+    README.md "$STATUS_GROUP" title \
+    README.md "$SETTING_UP_A_MACHINE_GROUP" title \
+    README.md "$SPACES_GROUP" title \
+    README.md "$TASKS_GROUP" title \
+    README.md "$HOST_GROUP" title \
+    README.md "$RELEASING_GROUP" title \
+    "$WORKING_ON_OCNUS" "$WORKING_ON_OCNUS_LIST" code \
     herdr/README.md "$WHATS_HERE" code \
     herdr/README.md "$SETTING_UP_GROUP" title \
     herdr/README.md "$TASKS_GROUP" title \
@@ -279,81 +293,96 @@ HEADINGS='
     !code && /^#+[ \t]/ { sub(/^#+[ \t]+/, ""); sub(/[ \t]+$/, ""); print }'
 headings_of() { awk "$HEADINGS" "$@"; }
 
-# Each file under herdr/guide is linked once from herdr/README.md's index,
-# from one of its groups, the lists sorted_lists names in it: by the first
-# link of a row of What's here, or of a line of another group, such as the
-# Tasks group. A line of those groups is a link to its file over the file's
-# title, the text of its # heading, and nothing else. No heading of
-# herdr/README.md but those of the groups is a heading of a file under
-# herdr/guide, so none of the sections those files hold is left in
-# herdr/README.md.
+# Each README's index links each file under the guide folder beside it once:
+# README.md's each file under guide/, and herdr/README.md's each file under
+# herdr/guide. A file is linked from one of the README's groups, the lists
+# sorted_lists names in it: by the first link of a row of What's here, or of
+# a line of another group, such as the Tasks group. A line of those groups
+# is a link to its file over the file's title, the text of its # heading,
+# and nothing else. No heading of a README but those of its groups is a
+# heading of a file under its guide folder, so none of the sections those
+# files hold is left in the README.
 readme_index_links_every_guide_file() {
-  local h=$ROOT/herdr doc text by group line path title want got twice groups= left
-  : > "$TMP/linked"
-  while IFS=$'\t' read -r doc text by; do
-    [ "$doc" = herdr/README.md ] || continue
-    group=${text#\#* }
-    case $text in '#'*) groups="$groups$group"$'\n' ;; esac
-    list_items "$h/README.md" "$text" > "$TMP/items"
-    [ -s "$TMP/items" ] || { fail "herdr/README.md has no list after the line that holds '$text'"; continue; }
-    while IFS= read -r line; do
-      path=${line#*']('}
-      [ "$path" != "$line" ] || { fail "a line of herdr/README.md's index links to nothing: $line"; continue; }
-      path=${path%%')'*}
-      case $path in guide/*) printf '%s\n' "${path%%#*}" >> "$TMP/linked" ;; esac
-      [ "$by" = title ] || continue
-      title=${line#'- ['}
-      title=${title%%']('*}
-      [ "$line" = "- [$title]($path)" ] || { fail "a line of the $group group is not a link over a title, and nothing else: $line"; continue; }
-      [ -f "$h/$path" ] || { fail "a line of the $group group links to no file: $line"; continue; }
-      [ "$(sed -n 1p "$h/$path")" = "# $title" ] ||
-        fail "a line of the $group group does not link over its file's title, which is '$(sed -n 1p "$h/$path")': $line"
-    done < "$TMP/items"
-  done <<EOF
+  local readme guide h doc text by group line path title want got twice groups left
+  for readme in README.md herdr/README.md; do
+    guide=${readme%README.md}guide
+    h=$ROOT/${readme%README.md}
+    h=${h%/}
+    groups=
+    : > "$TMP/linked"
+    while IFS=$'\t' read -r doc text by; do
+      [ "$doc" = "$readme" ] || continue
+      group=${text#\#* }
+      case $text in '#'*) groups="$groups$group"$'\n' ;; esac
+      list_items "$h/README.md" "$text" > "$TMP/items"
+      [ -s "$TMP/items" ] || { fail "$readme has no list after the line that holds '$text'"; continue; }
+      while IFS= read -r line; do
+        path=${line#*']('}
+        [ "$path" != "$line" ] || { fail "a line of $readme's index links to nothing: $line"; continue; }
+        path=${path%%')'*}
+        case $path in guide/*) printf '%s\n' "${path%%#*}" >> "$TMP/linked" ;; esac
+        [ "$by" = title ] || continue
+        title=${line#'- ['}
+        title=${title%%']('*}
+        [ "$line" = "- [$title]($path)" ] || { fail "a line of $readme's $group group is not a link over a title, and nothing else: $line"; continue; }
+        [ -f "$h/$path" ] || { fail "a line of $readme's $group group links to no file: $line"; continue; }
+        [ "$(sed -n 1p "$h/$path")" = "# $title" ] ||
+          fail "a line of $readme's $group group does not link over its file's title, which is '$(sed -n 1p "$h/$path")': $line"
+      done < "$TMP/items"
+    done <<EOF
 $(sorted_lists)
 EOF
-  want=$(cd "$h" && find guide -type f -name '*.md' | LC_ALL=C sort)
-  got=$(LC_ALL=C sort -u "$TMP/linked")
-  [ "$got" = "$want" ] || fail "herdr/README.md's index does not link each file under herdr/guide, and no other (< is a file not linked, > a link to no file):
+    want=$(cd "$h" && find guide -type f -name '*.md' | LC_ALL=C sort)
+    got=$(LC_ALL=C sort -u "$TMP/linked")
+    [ "$got" = "$want" ] || fail "$readme's index does not link each file under $guide, and no other (< is a file not linked, > a link to no file):
 $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$got"))"
-  twice=$(LC_ALL=C sort "$TMP/linked" | uniq -d)
-  [ -z "$twice" ] || fail "herdr/README.md's index links these files more than once: $twice"
-  find "$h/guide" -type f -name '*.md' -exec awk "$HEADINGS" {} + | LC_ALL=C sort -u > "$TMP/guide-heads"
-  headings_of "$h/README.md" | grep -vxF -- "$(printf '%s' "$groups")" | LC_ALL=C sort -u > "$TMP/readme-heads"
-  left=$(LC_ALL=C comm -12 "$TMP/readme-heads" "$TMP/guide-heads")
-  [ -z "$left" ] || fail "herdr/README.md still has these headings of sections that files under herdr/guide hold:
+    twice=$(LC_ALL=C sort "$TMP/linked" | uniq -d)
+    [ -z "$twice" ] || fail "$readme's index links these files more than once: $twice"
+    find "$h/guide" -type f -name '*.md' -exec awk "$HEADINGS" {} + | LC_ALL=C sort -u > "$TMP/guide-heads"
+    headings_of "$h/README.md" | grep -vxF -- "$(printf '%s' "$groups")" | LC_ALL=C sort -u > "$TMP/readme-heads"
+    left=$(LC_ALL=C comm -12 "$TMP/readme-heads" "$TMP/guide-heads")
+    [ -z "$left" ] || fail "$readme still has these headings of sections that files under $guide hold:
 $left"
+  done
 }
 
-# herdr/README.md holds its # title, the paragraph that opens it, and its
-# index, and nothing else: after the paragraph, each line that is not blank
-# is the heading of one of the groups sorted_lists names in it, or a row or
-# a link of that group's list. So each part of Herdr's docs is in a file of
-# its own under herdr/guide, which the index links.
+# Each README holds its # title, the paragraph that opens it, and its index,
+# and nothing else: after the paragraph, each line that is not blank is the
+# heading of one of the groups sorted_lists names in it, or a row or a link
+# of that group's list. Above its title, README.md has its banner, the HTML
+# that readme_opens_with_the_banner in test/install.sh checks, and
+# herdr/README.md has nothing. So each part of the docs is in a file of its
+# own, under guide/ or herdr/guide, which its README's index links.
 readme_is_an_opening_and_an_index() {
-  local problems
-  sorted_lists | awk -F'\t' '$1 == "herdr/README.md" { print $2 }' > "$TMP/groups"
-  [ -s "$TMP/groups" ] || { fail "sorted_lists names no group of herdr/README.md"; return; }
-  problems=$(awk '
-    FNR == NR { group[$0] = 1; next }
-    FNR == 1 { if ($0 !~ /^# [^ \t]/) print FNR ": not a # title: " $0; next }
-    # The paragraph: from the first line that is not blank to the next blank one.
-    !part && /^[ \t]*$/ { next }
-    !part { part = 1 }
-    part == 1 && /^[ \t]*$/ { part = 2; next }
-    part == 1 { if ($0 ~ /^[ \t]*([#|]|[-*+][ \t])/) print FNR ": not a line of the paragraph that opens it: " $0; next }
-    /^[ \t]*$/ { next }
-    /^#/ {
-      ingroup = ($0 in group)
-      if (!ingroup) print FNR ": a heading that is not one of the index'"'"'s groups: " $0
-      next
-    }
-    ingroup && /^(\||- \[)/ { next }
-    { print FNR ": not a line of one of the index'"'"'s groups: " $0 }
-    END { if (!part) print "no paragraph opens it" }
-  ' "$TMP/groups" "$ROOT/herdr/README.md")
-  [ -z "$problems" ] || fail "herdr/README.md holds more than its title, the paragraph that opens it and its index:
+  local readme banner problems
+  for readme in README.md herdr/README.md; do
+    banner=
+    [ "$readme" != README.md ] || banner=1
+    sorted_lists | awk -F'\t' -v doc="$readme" '$1 == doc { print $2 }' > "$TMP/groups"
+    [ -s "$TMP/groups" ] || { fail "sorted_lists names no group of $readme"; continue; }
+    problems=$(awk -v banner="$banner" '
+      FNR == NR { group[$0] = 1; next }
+      # The banner: the lines of HTML above the title, and the blank ones.
+      !title && banner && (/^[ \t]*</ || /^[ \t]*$/) { next }
+      !title { title = 1; if ($0 !~ /^# [^ \t]/) print FNR ": not a # title: " $0; next }
+      # The paragraph: from the first line that is not blank to the next blank one.
+      !part && /^[ \t]*$/ { next }
+      !part { part = 1 }
+      part == 1 && /^[ \t]*$/ { part = 2; next }
+      part == 1 { if ($0 ~ /^[ \t]*([#|]|[-*+][ \t])/) print FNR ": not a line of the paragraph that opens it: " $0; next }
+      /^[ \t]*$/ { next }
+      /^#/ {
+        ingroup = ($0 in group)
+        if (!ingroup) print FNR ": a heading that is not one of the index'"'"'s groups: " $0
+        next
+      }
+      ingroup && /^(\||- \[)/ { next }
+      { print FNR ": not a line of one of the index'"'"'s groups: " $0 }
+      END { if (!title) print "no # title"; else if (!part) print "no paragraph opens it" }
+    ' "$TMP/groups" "$ROOT/$readme")
+    [ -z "$problems" ] || fail "$readme holds more than its title, the paragraph that opens it and its index:
 $problems"
+  done
 }
 
 # link_problems <doc>...: for each relative link in the Markdown files,
@@ -537,28 +566,36 @@ mod_row() { printf '| [`mods/%s/`](guide/mods/%s.md) | A mod a card adds. |' "$1
 # the list's "- ": a link to its docs file over its title.
 feature_link() { printf '[The `%s` feature](guide/%s.md)' "$1" "$1"; }
 
+# The same in README.md's Tasks group, for the feature $1's docs file in
+# guide/tasks, whose title names the group as the others there do.
+readme_feature_link() { printf '[Tasks: the `%s` feature](guide/tasks/%s.md)' "$1" "$1"; }
+
 # add_a_card <branch> <area> <tool>: on a branch of its own off main, do
 # what a card that adds a test area does: add the area's file, with one case
 # that passes, its line in CLAUDE.md's list of the real tools each area
 # uses, saying it uses <tool>, and a command of the area's name to the lists
-# of those a worktree's copy may run, in CLAUDE.md and in Changing things,
-# each at its sorted place. Then do what a card that adds a mod of the
-# area's name does for its docs: add its docs file in herdr/guide/mods, and
-# its row in What's here at its sorted place. Then do what a card that adds
-# a feature of that name to the task docs does: add its docs file in
-# herdr/guide, and its line in the index's Tasks group at its sorted place,
-# by its title.
+# of those a worktree's copy may run, in CLAUDE.md, in Changing things and in
+# the task docs' part on working on ocnus itself, each at its sorted place.
+# Then do what a card that adds a mod of the area's name does for its docs:
+# add its docs file in herdr/guide/mods, and its row in What's here at its
+# sorted place. Then do what a card that adds a feature of that name to the
+# task docs does: add its docs file in herdr/guide, and its line in the
+# index's Tasks group at its sorted place, by its title, and the same in
+# guide/tasks and README.md's Tasks group.
 add_a_card() {
   cards_git checkout -q -b "$1" main
   printf '%s() { :; }\nCASES=%s\n' "in_$2" "in_$2" > "$CARDS/test/$2.sh"
   add_sorted "$CARDS/CLAUDE.md" "$TOOLS_LIST" "\`$2\`: \`$3\`"
   add_sorted "$CARDS/CLAUDE.md" "$COMMANDS_LIST" "\`$2\`"
   add_sorted "$CARDS/herdr/guide/changing-things.md" "$CHANGING_THINGS_LIST" "\`$2\`"
+  add_sorted "$CARDS/$WORKING_ON_OCNUS" "$WORKING_ON_OCNUS_LIST" "\`$2\`"
   mkdir -p "$CARDS/herdr/guide/mods"
   printf '# The `%s` mod\n\nA mod a card adds.\n' "$2" > "$CARDS/herdr/guide/mods/$2.md"
   add_sorted "$CARDS/herdr/README.md" "$WHATS_HERE" "$(mod_row "$2")"
   printf '# The `%s` feature\n\nA feature a card adds.\n' "$2" > "$CARDS/herdr/guide/$2.md"
   add_sorted "$CARDS/herdr/README.md" "$TASKS_GROUP" "$(feature_link "$2")" title
+  printf '# Tasks: the `%s` feature\n\nA feature a card adds.\n' "$2" > "$CARDS/guide/tasks/$2.md"
+  add_sorted "$CARDS/README.md" "$TASKS_GROUP" "$(readme_feature_link "$2")" title
   cards_git add -A
   cards_git commit -q -m "add the $2 area, mod and feature"
 }
@@ -566,29 +603,39 @@ add_a_card() {
 # Two cards that each add a test area, a command a worktree's copy may run,
 # a mod's docs and a feature's docs merge into each other with no conflict,
 # when their items sort apart: one card's sort first in each list, and the
-# other's last, but in the Tasks group, where one card's line sorts just
-# before The chain's and the other's just after it. Neither changes
-# test/run.sh, and the merged one finds and runs both areas.
+# other's last, but in the Tasks groups. In herdr/README.md's, one card's
+# line sorts just before The chain's and the other's just after it, and in
+# README.md's, one card's just after `task start`'s and the other's just
+# after the Step counts section's. Neither changes test/run.sh, and the
+# merged one finds and runs both areas.
 two_cards_adding_merge_clean() {
-  local tree out problems M=$TMP/merged C=herdr/guide/changing-things.md d
+  local tree out problems M=$TMP/merged C=herdr/guide/changing-things.md W=$WORKING_ON_OCNUS d
   CARDS=$TMP/cards
   git init -q -b main "$CARDS"
-  mkdir -p "$CARDS/test" "$CARDS/herdr/guide" "$M"
+  mkdir -p "$CARDS/test" "$CARDS/herdr/guide" "$CARDS/guide/tasks" "$M"
   cp "$ROOT/CLAUDE.md" "$CARDS/CLAUDE.md"
+  cp "$ROOT/README.md" "$CARDS/README.md"
   cp "$ROOT/herdr/README.md" "$CARDS/herdr/README.md"
   cp "$ROOT/$C" "$CARDS/$C"
+  cp "$ROOT/$W" "$CARDS/$W"
   cp "$ROOT/test/run.sh" "$ROOT/test/helpers.sh" "$CARDS/test/"
   cards_git add -A
   cards_git commit -q -m 'the docs and the runner'
   add_a_card first aaa git
   add_a_card last zzz jq
   [ "$(cards_git diff --name-only main first)" = "CLAUDE.md
+README.md
+guide/tasks/aaa.md
+guide/tasks/working-on-ocnus.md
 herdr/README.md
 herdr/guide/aaa.md
 herdr/guide/changing-things.md
 herdr/guide/mods/aaa.md
 test/aaa.sh" ] || fail "the first card changed other files: $(cards_git diff --name-only main first)"
   [ "$(cards_git diff --name-only main last)" = "CLAUDE.md
+README.md
+guide/tasks/working-on-ocnus.md
+guide/tasks/zzz.md
 herdr/README.md
 herdr/guide/changing-things.md
 herdr/guide/mods/zzz.md
@@ -602,16 +649,23 @@ test/zzz.sh" ] || fail "the last card changed other files: $(cards_git diff --na
   for d in '  - `aaa`' '  - `zzz`'; do
     grep -qxF -- "$d" "$M/$C" || fail "the merged $C has no line '$d'"
   done
+  for d in '- `aaa`' '- `zzz`'; do
+    grep -qxF -- "$d" "$M/$W" || fail "the merged $W has no line '$d'"
+  done
   for d in aaa zzz; do
     grep -qxF -- "$(mod_row "$d")" "$M/herdr/README.md" || fail "the merged What's here has no row for mods/$d/"
     [ -f "$M/herdr/guide/mods/$d.md" ] || fail "the merge has no herdr/guide/mods/$d.md"
     grep -qxF -- "- $(feature_link "$d")" "$M/herdr/README.md" || fail "the merged Tasks group has no line for the $d feature"
     [ -f "$M/herdr/guide/$d.md" ] || fail "the merge has no herdr/guide/$d.md"
+    grep -qxF -- "- $(readme_feature_link "$d")" "$M/README.md" || fail "the merged README.md's Tasks group has no line for the $d feature"
+    [ -f "$M/guide/tasks/$d.md" ] || fail "the merge has no guide/tasks/$d.md"
   done
   problems=$(list_problems "$M/CLAUDE.md" CLAUDE.md "$TOOLS_LIST"; list_problems "$M/CLAUDE.md" CLAUDE.md "$COMMANDS_LIST"
     list_problems "$M/herdr/README.md" herdr/README.md "$WHATS_HERE"
     list_problems "$M/herdr/README.md" herdr/README.md "$TASKS_GROUP" title
-    list_problems "$M/$C" "$C" "$CHANGING_THINGS_LIST")
+    list_problems "$M/$C" "$C" "$CHANGING_THINGS_LIST"
+    list_problems "$M/README.md" README.md "$TASKS_GROUP" title
+    list_problems "$M/$W" "$W" "$WORKING_ON_OCNUS_LIST")
   [ -z "$problems" ] || fail "the merged lists are not sorted, one item per line:
 $problems"
   # The merged runner's cases copy these from beside it, as fake_suite's do.
@@ -624,9 +678,10 @@ $problems"
 # sentence per table cell, an item at its sorted place in a list that other
 # cards add to, What's here and the Tasks group among them, and how to find
 # the tests that read a doc, the ones that call docs_files among them. It
-# says that a new feature's docs in herdr go in a file of their own under
-# herdr/guide, with a line in a group of herdr/README.md's index at its
-# sorted place, a group's lines sorting by title, which
+# says that a new feature's docs go in a file of their own, in guide/ or in
+# herdr/guide, with a line in a group of its README's index at its sorted
+# place, and which group is for what in README.md's index and in
+# herdr/README.md's, a group's lines sorting by title, which
 # readme_index_links_every_guide_file checks. Beside the rule for a new
 # mod's block in the showcase, it says that the mod gets a docs file of its
 # own in herdr/guide/mods, and a row in What's here at its sorted place.
@@ -636,7 +691,8 @@ claude_md_gives_the_docs_rule() {
   [ -n "$section" ] || { fail "CLAUDE.md has no Docs section"; return; }
   for want in 'one sentence per line' 'one sentence per table cell' 'its sorted place' \
     "What's here in \`herdr/README.md\`" 'Tasks group' "search \`test/\` for the file's path" '`docs_files`' \
-    "A new feature's docs in herdr" '`herdr/guide/`' "\`herdr/README.md\`'s index" 'sort by title' \
+    "A new feature's docs go in a file of their own" '`guide/`' '`herdr/guide/`' "its README's index" \
+    "\`README.md\`'s index" "\`herdr/README.md\`'s index" 'sort by title' \
     '`readme_index_links_every_guide_file`'; do
     case $section in *"$want"*) ;; *) fail "CLAUDE.md's Docs section does not say '$want'" ;; esac
   done
