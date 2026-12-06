@@ -3,7 +3,7 @@
 # the sessions ocnus records as it starts them (cli/lib/sessions.sh). The
 # cases run the real CLI with the real sqlite3 and jq, with hand-offs put in
 # the store at set times and transcripts written as Claude Code 2.1.337
-# writes them, by the tx_ helpers in test/helpers.sh. Sourced by
+# writes them, by the tx_ helpers in test/helpers/agents.sh. Sourced by
 # test/run.sh.
 
 # The sessions of ABC-122's agents: the write-up agent's and the build
