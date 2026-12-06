@@ -1482,10 +1482,11 @@ refresh_blocks() {
 # checks it against what has merged since, looking hardest at the cards that
 # blocked it: their merged pull requests, which the merge row in each one's
 # log names, or else the merges on the default branch that name it. The Plan
-# was written at the card's plan hand-off, its parent's for a slice, or else
-# at the card's approval. Everything else merged into each default branch
-# since then is read too, not the blockers' pull requests alone, since cards
-# built side by side merge there as well.
+# was written at the card's plan hand-off, its parent's for a slice, a quick
+# card's first quick hand-off, the question its quick step asked once it had
+# written the Plan, or else at the card's approval. Everything else merged
+# into each default branch since then is read too, not the blockers' pull
+# requests alone, since cards built side by side merge there as well.
 refresh_reads_what_merged_since_the_plan() {
   local skill=$REPO/skills/sdlc-refresh/SKILL.md want
   [ -f "$skill" ] || { fail "there is no skills/sdlc-refresh/SKILL.md"; return; }
@@ -1493,6 +1494,7 @@ refresh_reads_what_merged_since_the_plan() {
       "git log --first-parent -i -E --grep='<blocker ID>([^0-9]|\$)'" 'gh pr diff <pull request>' \
       'last `plan` hand-off that is `done`' 'ocnus task log <space> <parent ID>' \
       'the `breakdown` hand-off that is `done` with `next: start`' \
+      'A quick card, approved in the quick step, has no `plan` hand-off: take its first `quick` hand-off' \
       '**Everything else merged since.**' "git log --first-parent --since=<the Plan's time>"; do
     grep -qF -- "$want" "$skill" || fail "sdlc-refresh does not say: $want"
   done
