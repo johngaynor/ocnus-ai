@@ -130,7 +130,9 @@ launchctl_calls() { cat "$TMP/launchctl-calls.log" 2>/dev/null; }
 # prints nothing of its own here.
 run_case() {
   case_name=$1 case_failed=0
-  # A name in CASES with no function behind it would otherwise pass.
+  # The run lists each case by the function it found, but the file can change
+  # before the case runs, and a name with no function behind it would
+  # otherwise pass.
   declare -F "$1" >/dev/null || { fail "there is no test case with this name"; return; }
   setup
   "$1"

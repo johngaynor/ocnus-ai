@@ -16,7 +16,7 @@ next: plan
 summary: Set the type to fix.
 flags: Not reproduced.'
 
-handoff_records_a_done_step() {
+case_handoff_records_a_done_step() {
   demo
   out=$(hand "$DONE_BLOCK") || fail "task handoff exited non-zero"
   [ "$out" = "$DONE_BLOCK" ] || fail "did not print the block back: $out"
@@ -29,7 +29,7 @@ handoff_records_a_done_step() {
   [ -z "$(q 'select question || options || reason from handoffs')" ] || fail "fields that were not given are not empty"
 }
 
-handoff_prints_the_block_in_the_usual_order() {
+case_handoff_prints_the_block_in_the_usual_order() {
   demo
   out=$(hand 'flags: Not reproduced.
 summary: Set the type to fix.
@@ -40,7 +40,7 @@ step: define') || fail "task handoff exited non-zero"
   [ "$out" = "$DONE_BLOCK" ] || fail "did not put the lines in the usual order: $out"
 }
 
-handoff_records_a_question() {
+case_handoff_records_a_question() {
   demo
   block='step: breakdown
 status: needs-human
@@ -54,7 +54,7 @@ options: approve | change breakdown | change plan | change specification'
     fail "wrong row: $got"
 }
 
-handoff_records_a_failure() {
+case_handoff_records_a_failure() {
   demo
   hand 'step: plan
 status: failed
@@ -71,7 +71,7 @@ refused() {
   [ "$(rows)" = 0 ] || [ -z "$(rows)" ] || fail "recorded a refused hand-off: $1"
 }
 
-handoff_refuses_a_missing_line() {
+case_handoff_refuses_a_missing_line() {
   demo
   refused 'step: define
 status: done
@@ -94,7 +94,7 @@ summary: Done.' "'step:'"
 
 # A step it does not know, as its step or as what comes next, is refused
 # with the list of the ten steps there are.
-handoff_refuses_what_it_does_not_know() {
+case_handoff_refuses_what_it_does_not_know() {
   demo
   local steps='The steps are: define plan breakdown research start refresh build review pr merged.'
   refused 'step: define
@@ -116,7 +116,7 @@ summary: Done.
 note: Something else.' 'note'
 }
 
-handoff_refuses_a_line_that_does_not_belong() {
+case_handoff_refuses_a_line_that_does_not_belong() {
   demo
   refused 'step: define
 status: done
@@ -134,7 +134,7 @@ options: all | admins
 flags: None.' 'flags'
 }
 
-handoff_refuses_a_value_on_two_lines() {
+case_handoff_refuses_a_value_on_two_lines() {
   demo
   refused 'step: define
 status: done
@@ -143,7 +143,7 @@ summary: Set the type to fix
 and wrote the Specification.' 'one line'
 }
 
-handoff_refuses_a_repeated_or_empty_line() {
+case_handoff_refuses_a_repeated_or_empty_line() {
   demo
   refused 'step: define
 status: done
@@ -157,14 +157,14 @@ summary: Done.
 flags:' 'flags'
 }
 
-handoff_refuses_an_empty_block() {
+case_handoff_refuses_an_empty_block() {
   demo
   if out=$("$E" task handoff demo ABC-122 </dev/null 2>&1); then fail "accepted no block at all"; fi
   case $out in *'step:'*) ;; *) fail "does not show what a block looks like: $out" ;; esac
   case $out in *'phase'*) fail "the usage still names a phase: $out" ;; esac
 }
 
-handoff_refuses_unknown_space_and_bad_card() {
+case_handoff_refuses_unknown_space_and_bad_card() {
   demo
   if out=$(printf '%s\n' "$DONE_BLOCK" | "$E" task handoff nope ABC-122 2>&1); then fail "accepted an unknown space"; fi
   case $out in *"no ocnus space called 'nope'"*'not recorded'*) ;; *) fail "unhelpful message: $out" ;; esac
@@ -177,7 +177,7 @@ handoff_refuses_unknown_space_and_bad_card() {
 
 # An agent's text is full of quotes, backticks and dollars. None of it may be
 # run by a shell or read as SQL: it comes back exactly as it went in.
-handoff_keeps_awkward_text() {
+case_handoff_keeps_awkward_text() {
   demo
   IFS= read -r text <<'EOF'
 It's "done"; ran `ls` and $HOME, then '); drop table handoffs; -- 100% \n .shell true
@@ -192,13 +192,13 @@ summary: $text"
   [ "$(rows)" = 1 ] || fail "the table is gone or has extra rows: $(rows)"
 }
 
-handoff_takes_a_lowercase_card() {
+case_handoff_takes_a_lowercase_card() {
   demo
   printf '%s\n' "$DONE_BLOCK" | "$E" task handoff demo abc-122 >/dev/null || fail "task handoff exited non-zero"
   [ "$(q 'select card from handoffs')" = ABC-122 ] || fail "did not record the card's usual form"
 }
 
-handoff_honors_ocnus_home() {
+case_handoff_honors_ocnus_home() {
   export OCNUS_HOME=$TMP/elsewhere
   demo
   hand "$DONE_BLOCK" >/dev/null || fail "task handoff exited non-zero"
@@ -206,7 +206,7 @@ handoff_honors_ocnus_home() {
   [ ! -e "$HOME/.config/ocnus/ocnus.db" ] || fail "made a store in the default folder too"
 }
 
-handoff_without_sqlite_says_so() {
+case_handoff_without_sqlite_says_so() {
   demo
   export OCNUS_SQLITE=no-such-sqlite3
   if out=$(hand "$DONE_BLOCK" 2>&1); then fail "claimed to record without sqlite3"; fi
@@ -227,7 +227,7 @@ started_demo() {
   : > "$TMP/herdr-calls.log"
 }
 
-task_new_records_the_start() {
+case_task_new_records_the_start() {
   started_demo
   "$E" task new demo abc-122 >/dev/null || fail "task new exited non-zero"
   [ "$(q "select card || '|' || step || '|' || status || '|' || next from handoffs")" = 'ABC-122|new|done|define' ] ||
@@ -244,7 +244,7 @@ merges_runs() { grep -F '"ocnus-merges"' "$TMP/hc-runs.jsonl" 2>/dev/null || tru
 # back to the build step, and the hand-off is recorded either way. The watch
 # runs only while a stacked start is due, so it needs a Linear key, and gh,
 # as it does for the merges.
-handoff_wakes_the_watch_at_review_only_with_stacking_on() {
+case_handoff_wakes_the_watch_at_review_only_with_stacking_on() {
   local back='step: review
 status: done
 next: build
@@ -265,7 +265,7 @@ summary: Every Done when item is met.'
   [ "$(q "select count(*) from handoffs where step = 'review'")" = 3 ] || fail "did not record the three review steps: $(rows)"
 }
 
-task_new_starts_without_sqlite() {
+case_task_new_starts_without_sqlite() {
   started_demo
   export OCNUS_SQLITE=no-such-sqlite3
   out=$("$E" task new demo ABC-122) || fail "task new exited non-zero without sqlite3"
@@ -273,7 +273,7 @@ task_new_starts_without_sqlite() {
   case $out in *sqlite3*) ;; *) fail "did not say hand-offs are not recorded: $out" ;; esac
 }
 
-status_notes_missing_sqlite() {
+case_status_notes_missing_sqlite() {
   "$E" install >/dev/null
   demo
   # Fill the doc in, so the space itself is not a problem.
@@ -285,7 +285,7 @@ status_notes_missing_sqlite() {
   case $out in *'sqlite3 is not installed'*) ;; *) fail "no note about sqlite3: $out" ;; esac
 }
 
-log_lists_a_cards_handoffs_in_order() {
+case_log_lists_a_cards_handoffs_in_order() {
   demo
   hand "$DONE_BLOCK" >/dev/null
   hand 'step: plan
@@ -317,7 +317,7 @@ options: yes | write a new one' >/dev/null
 # A store that cannot be read is an error, not an empty history: for a
 # card's log and the space's list, plain or as JSON. And `task log` says what
 # it takes when given what it does not.
-log_fails_when_the_store_cannot_be_read() {
+case_log_fails_when_the_store_cannot_be_read() {
   demo
   mkdir -p "$HOME/.config/ocnus"
   echo 'not a database' > "$HOME/.config/ocnus/ocnus.db"
@@ -336,14 +336,14 @@ log_fails_when_the_store_cannot_be_read() {
   case $out in *'[<card>]'*) ;; *) fail "the usage does not say the card can be left out: $out" ;; esac
 }
 
-handoff_says_when_it_cannot_write() {
+case_handoff_says_when_it_cannot_write() {
   demo
   mkdir -p "$HOME/.config/ocnus/ocnus.db"
   if out=$(hand "$DONE_BLOCK" 2>&1); then fail "claimed to record into a folder"; fi
   case $out in *'not recorded'*) ;; *) fail "does not say the hand-off was not recorded: $out" ;; esac
 }
 
-task_new_starts_when_the_store_cannot_be_written() {
+case_task_new_starts_when_the_store_cannot_be_written() {
   started_demo
   mkdir -p "$HOME/.config/ocnus/ocnus.db"
   out=$("$E" task new demo ABC-122) || fail "task new exited non-zero with a store it cannot write"
@@ -351,7 +351,7 @@ task_new_starts_when_the_store_cannot_be_written() {
   case $out in *'could not record'*) ;; *) fail "did not say the start was not recorded: $out" ;; esac
 }
 
-handoff_refuses_two_steps_in_one_value() {
+case_handoff_refuses_two_steps_in_one_value() {
   demo
   refused 'step: define plan
 status: done
@@ -363,7 +363,7 @@ next: plan breakdown
 summary: Done.' 'plan breakdown'
 }
 
-handoff_refuses_a_control_character() {
+case_handoff_refuses_a_control_character() {
   demo
   refused "step: define
 status: done
@@ -371,7 +371,7 @@ next: plan
 summary: A tab$(printf '\t')in the middle." 'control character'
 }
 
-handoff_takes_crlf_lines() {
+case_handoff_takes_crlf_lines() {
   demo
   printf 'step: define\r\nstatus: done\r\nnext: plan\r\nsummary: From a Windows editor.\r\n' |
     "$E" task handoff demo ABC-122 >/dev/null || fail "refused a block with CRLF line ends"
@@ -379,7 +379,7 @@ handoff_takes_crlf_lines() {
     fail "kept the carriage returns: $(q 'select hex(summary) from handoffs')"
 }
 
-handoff_takes_indented_lines() {
+case_handoff_takes_indented_lines() {
   demo
   out=$(hand '  step: define
   status: done
@@ -391,7 +391,7 @@ handoff_takes_indented_lines() {
 
 # The skills show each line with a hint in angle brackets. One left in is not
 # a hand-off.
-handoff_refuses_a_placeholder_left_in() {
+case_handoff_refuses_a_placeholder_left_in() {
   demo
   refused 'step: define
 status: done
@@ -399,7 +399,7 @@ next: plan
 summary: <one to three sentences on what you did>' 'placeholder'
 }
 
-handoff_refuses_a_very_long_line() {
+case_handoff_refuses_a_very_long_line() {
   demo
   long=$(printf 'x%.0s' $(seq 1 5000))
   refused "step: define
@@ -410,14 +410,14 @@ summary: $long" 'characters'
 
 # On a Mac the folder demo also answers to Demo. A hand-off under the wrong
 # name would never show in the log.
-handoff_refuses_a_space_in_the_wrong_case() {
+case_handoff_refuses_a_space_in_the_wrong_case() {
   demo
   if out=$(printf '%s\n' "$DONE_BLOCK" | "$E" task handoff Demo ABC-122 2>&1); then fail "accepted Demo for demo"; fi
   case $out in *'not recorded'*) ;; *) fail "unhelpful message: $out" ;; esac
   [ ! -e "$(STORE)" ] || [ "$(rows)" = 0 ] || fail "recorded a hand-off under the wrong name"
 }
 
-log_says_when_nothing_is_recorded() {
+case_log_says_when_nothing_is_recorded() {
   demo
   out=$("$E" task log demo ABC-122) || fail "task log exited non-zero with nothing recorded"
   case $out in *'No hand-offs'*) ;; *) fail "does not say there are none: $out" ;; esac
@@ -428,7 +428,7 @@ log_says_when_nothing_is_recorded() {
 
 # --- answers and times ------------------------------------------------------
 
-handoff_records_an_answer() {
+case_handoff_records_an_answer() {
   demo
   block='step: breakdown
 status: answered
@@ -439,7 +439,7 @@ answer: change specification: the athlete app only'
     fail "wrong row: $(q 'select * from handoffs')"
 }
 
-handoff_checks_an_answer() {
+case_handoff_checks_an_answer() {
   demo
   refused 'step: breakdown
 status: answered' "'answer:'"
@@ -473,9 +473,9 @@ step_logged() {
 # done. The review hands off as review: when every Done when item is met,
 # the pull request is next; when one is not, the build is. The pull request
 # hands off as pr, and waits on the human to merge it. Its merge, with merged
-# next, is in handoff_moves_the_card_to_done_on_the_merge and
-# log_shows_a_pull_request_through_to_its_merge.
-handoff_records_the_build_review_and_pr_steps() {
+# next, is in case_handoff_moves_the_card_to_done_on_the_merge and
+# case_log_shows_a_pull_request_through_to_its_merge.
+case_handoff_records_the_build_review_and_pr_steps() {
   demo
   step_logged ABC-1 'step: build
 status: done
@@ -527,7 +527,7 @@ reason: gh is not signed in, so nothing was pushed. Run: gh auth login' \
 
 # merged is where a card ends. A step can hand on to it, but nothing hands
 # off as it.
-handoff_refuses_merged_as_a_step() {
+case_handoff_refuses_merged_as_a_step() {
   demo
   refused 'step: merged
 status: done
@@ -540,7 +540,7 @@ reason: Not merged.' 'merged'
 
 # research is a research card's one step, and its done hand-off ends the
 # card, so it names merged next: any other step is refused, saying so.
-handoff_refuses_research_done_but_for_merged() {
+case_handoff_refuses_research_done_but_for_merged() {
   demo
   local next
   for next in define plan breakdown start refresh build review pr research; do
@@ -554,7 +554,7 @@ summary: Answered the question." "'next: merged'"
 # The line that names the step was called phase. A block that still has one,
 # from an agent that started before the rename, is refused with what to write
 # instead, even when it has a step: line too.
-handoff_refuses_a_phase_line() {
+case_handoff_refuses_a_phase_line() {
   demo
   refused 'phase: define
 status: done
@@ -578,7 +578,7 @@ summary: https://github.com/acme/shop/pull/7 has merged into main.'
 # It is recorded with no answer from the human before it, as a watch on the
 # pull requests would record it. The block is printed as it is, on stdout,
 # and what happened to the card goes to stderr.
-handoff_moves_the_card_to_done_on_the_merge() {
+case_handoff_moves_the_card_to_done_on_the_merge() {
   demo
   linear_for_moves "$(move_answer ABC-122 'In Review')" "$(moved_answer Done)"
   out=$(hand "$MERGE_BLOCK" 2>"$TMP/err") || fail "task handoff exited non-zero: $(cat "$TMP/err")"
@@ -593,7 +593,7 @@ handoff_moves_the_card_to_done_on_the_merge() {
 }
 
 # A card that is closed is never moved: not to Done, and never back.
-handoff_moves_no_closed_card_on_the_merge() {
+case_handoff_moves_no_closed_card_on_the_merge() {
   demo
   linear_for_moves "$(move_answer ABC-122 Canceled)"
   out=$(hand "$MERGE_BLOCK" 2>"$TMP/err") || fail "task handoff exited non-zero: $(cat "$TMP/err")"
@@ -615,7 +615,7 @@ summary: The export job writes the CSV, from the orders on screen.'
 # agent ends once its turn does and its tab closes, with nothing for the
 # human to run. The block is printed as it is, on stdout, and what happened
 # to the card goes to stderr. Nothing more is recorded for the card after.
-handoff_closes_a_research_card() {
+case_handoff_closes_a_research_card() {
   demo; stub_core
   local run want
   linear_for_moves "$(move_answer ABC-122 'In Progress')" "$(moved_answer Done)"
@@ -645,7 +645,7 @@ handoff_closes_a_research_card() {
 # request closed without merging hands off failed, or asks the human, and
 # Linear is asked nothing; so does a review or a define that is done. (The
 # approval moves the card too: see below.)
-handoff_moves_the_card_only_on_the_merge() {
+case_handoff_moves_the_card_only_on_the_merge() {
   demo
   linear_for_moves "$(move_answer ABC-122 'In Review')" "$(moved_answer Done)"
   local block
@@ -669,7 +669,7 @@ summary: Every Done when item is met.' "$DONE_BLOCK"; do
 
 # A card that cannot be moved never costs the hand-off: it is recorded and
 # printed, the command exits zero, and stderr says why the card was not moved.
-handoff_records_the_merge_when_linear_refuses_the_move() {
+case_handoff_records_the_merge_when_linear_refuses_the_move() {
   demo
   linear_for_moves "$(move_answer ABC-122 'In Review')" "$NO_WRITE"
   linear_status_at 2 400
@@ -681,7 +681,7 @@ handoff_records_the_merge_when_linear_refuses_the_move() {
 }
 
 # With no key saved there is no Linear to ask, which is a note too.
-handoff_records_the_merge_with_no_key_saved() {
+case_handoff_records_the_merge_with_no_key_saved() {
   demo
   stub_linear
   out=$(hand "$MERGE_BLOCK" 2>"$TMP/err") || fail "task handoff exited non-zero: $(cat "$TMP/err")"
@@ -704,7 +704,7 @@ merges_of() { q "select count(*) from handoffs where space = 'demo' and card = '
 # run is over: a second answer, a second merge, or any other block for it is
 # refused, saying the merge is recorded already, and the store keeps one
 # merge. Linear is asked nothing more.
-handoff_refuses_a_block_once_the_merge_is_recorded() {
+case_handoff_refuses_a_block_once_the_merge_is_recorded() {
   demo
   stub_linear
   local block out
@@ -729,7 +729,7 @@ options: merged | stop here'; do
 # Only the card's own latest row counts: another card's merge, or the same
 # card's in another space, refuses nothing, and once `task new` starts the
 # card again its blocks are recorded.
-handoff_refuses_only_the_merged_card() {
+case_handoff_refuses_only_the_merged_card() {
   demo
   "$E" space new other >/dev/null
   stub_linear
@@ -749,7 +749,7 @@ handoff_refuses_only_the_merged_card() {
 # The merge of a slice moves the card it was sliced from to Done too, after
 # the slice, once every one of its other sub-issues is closed: done, canceled
 # or a duplicate.
-handoff_moves_a_slices_parent_to_done_on_the_merge() {
+case_handoff_moves_a_slices_parent_to_done_on_the_merge() {
   demo
   linear_for_moves "$(move_answer ABC-122 'In Review' '' '' ABC-100 'In Progress' \
       '{"ABC-123":"Done","ABC-122":"In Review","ABC-124":"Canceled","ABC-125":"Duplicate"}')" \
@@ -766,7 +766,7 @@ ABC-100 moved to Done in Linear (it was In Progress)' ] || fail "did not say bot
 
 # While any other sub-issue is open, the parent stays where it is, and the
 # note counts and names the open ones.
-handoff_leaves_a_parent_with_open_slices_on_the_merge() {
+case_handoff_leaves_a_parent_with_open_slices_on_the_merge() {
   demo
   linear_for_moves "$(move_answer ABC-122 'In Review' '' '' ABC-100 'In Progress' \
       '{"ABC-122":"In Review","ABC-123":"In Progress","ABC-124":"Todo"}')" "$(moved_answer Done)"
@@ -779,7 +779,7 @@ handoff_leaves_a_parent_with_open_slices_on_the_merge() {
 
 # A parent that cannot be moved never costs the hand-off either: here Linear
 # goes out of reach once the slice has moved.
-handoff_records_the_merge_when_the_parent_cannot_be_moved() {
+case_handoff_records_the_merge_when_the_parent_cannot_be_moved() {
   demo
   linear_for_moves "$(move_answer ABC-122 'In Review' '' '' ABC-100 'In Progress' '{"ABC-122":"In Review"}')" \
     "$(moved_answer Done)"
@@ -821,7 +821,7 @@ said() { grep -qxF -- "$1" "$TMP/err" || fail "did not say '$1': $(cat "$TMP/err
 archived_ids() { archives_sent | sed -n 's/.*"variables":{"id":"\([^"]*\)"}.*/\1/p' | tr '\n' ' ' | sed 's/ $//'; }
 
 # With archiving off, the merge asks Linear for the move alone, as before.
-handoff_archives_nothing_with_archiving_off() {
+case_handoff_archives_nothing_with_archiving_off() {
   archive_demo
   archiving false
   linear_for_archive
@@ -834,7 +834,7 @@ handoff_archives_nothing_with_archiving_off() {
 
 # With archiving on, the merged card is archived once the move has put it in
 # Done: archived, not deleted, so no trash is asked for.
-handoff_archives_the_merged_card() {
+case_handoff_archives_the_merged_card() {
   archive_demo
   linear_for_archive "$(archive_card_answer ABC-122 Done)" "$ARCHIVED" "$(closed_page '[]')"
   merge_recorded
@@ -850,7 +850,7 @@ Archived 0 other closed cards of ABC in Linear' ] || fail "did not say what was 
 
 # Every other card of the space's teams that is done, canceled or a
 # duplicate is archived too, from every page Linear has, one call each.
-handoff_archives_the_teams_other_closed_cards() {
+case_handoff_archives_the_teams_other_closed_cards() {
   archive_demo ABC XYZ
   linear_for_archive "$(archive_card_answer ABC-122 Done)" "$ARCHIVED" \
     "$(closed_page "[$(closed_card ABC-1 Done),$(closed_card ABC-2 Canceled),$(closed_card XYZ-3 Duplicate)]" cursor-1)" \
@@ -872,7 +872,7 @@ handoff_archives_the_teams_other_closed_cards() {
 
 # A merged card the move left open is not archived, and the other closed
 # cards still are.
-handoff_archives_no_merged_card_left_open() {
+case_handoff_archives_no_merged_card_left_open() {
   archive_demo
   linear_for_moves "$(move_answer ABC-122 'In Review')" "$NO_WRITE" "$(archive_card_answer ABC-122 'In Review')" \
     "$(closed_page "[$(closed_card ABC-1 Done)]")" "$ARCHIVED"
@@ -884,7 +884,7 @@ handoff_archives_no_merged_card_left_open() {
 }
 
 # With no key saved there is no Linear to ask, which is a note.
-handoff_archives_nothing_with_no_key_saved() {
+case_handoff_archives_nothing_with_no_key_saved() {
   archive_demo
   stub_linear
   merge_recorded
@@ -895,7 +895,7 @@ handoff_archives_nothing_with_no_key_saved() {
 
 # A key that cannot write is refused at the first archive, and archiving
 # stops there: the others would be refused the same way.
-handoff_archives_nothing_when_the_key_cannot_write() {
+case_handoff_archives_nothing_when_the_key_cannot_write() {
   archive_demo
   linear_for_archive "$(archive_card_answer ABC-122 Done)" "$NO_WRITE"
   linear_status_at 4 400
@@ -907,7 +907,7 @@ handoff_archives_nothing_when_the_key_cannot_write() {
 
 # Linear going out of reach part way through stops archiving at the card it
 # was on, and says how many were archived.
-handoff_archives_until_linear_is_out_of_reach() {
+case_handoff_archives_until_linear_is_out_of_reach() {
   archive_demo
   linear_for_archive "$(archive_card_answer ABC-122 Done)" "$ARCHIVED" \
     "$(closed_page "[$(closed_card ABC-1 Done),$(closed_card ABC-2 Done),$(closed_card ABC-3 Done)]")" "$ARCHIVED"
@@ -921,7 +921,7 @@ handoff_archives_until_linear_is_out_of_reach() {
 
 # Linear out of reach while the closed cards are listed archives none of
 # them, and says so.
-handoff_archives_none_when_the_list_cannot_be_had() {
+case_handoff_archives_none_when_the_list_cannot_be_had() {
   archive_demo
   linear_for_archive "$(archive_card_answer ABC-122 Done)" "$ARCHIVED" \
     "$(closed_page "[$(closed_card ABC-1 Done)]" cursor-1)"
@@ -932,7 +932,7 @@ handoff_archives_none_when_the_list_cannot_be_had() {
 }
 
 # A space with no Linear team has no other cards to archive.
-handoff_archives_only_the_card_with_no_team() {
+case_handoff_archives_only_the_card_with_no_team() {
   demo
   archiving true
   linear_for_archive "$(archive_card_answer ABC-122 Done)" "$ARCHIVED"
@@ -944,7 +944,7 @@ handoff_archives_only_the_card_with_no_team() {
 
 # Linear lists so many closed cards a time. Past that many pages, the cards
 # listed are archived, and the rest wait for the next merge.
-handoff_archives_what_linear_lists_at_most() {
+case_handoff_archives_what_linear_lists_at_most() {
   archive_demo
   local answers=() i
   for i in $(seq 1 50); do answers+=("$(closed_page "[$(closed_card ABC-1 Done)]" "cursor-$i")"); done
@@ -958,7 +958,7 @@ handoff_archives_what_linear_lists_at_most() {
 # A page with a card on it that cannot be read did not come from Linear, so
 # no card on it is archived. A status's name is anyone's text: a line break
 # in it is a space in the note.
-handoff_archives_nothing_from_an_unreadable_answer() {
+case_handoff_archives_nothing_from_an_unreadable_answer() {
   archive_demo
   linear_for_archive \
     '{"data":{"issues":{"nodes":[{"id":"id-ABC-122","identifier":"ABC-122","state":{"name":"In\nReview","type":"started"},"parent":null,"children":{"nodes":[]}}]}}}' \
@@ -971,7 +971,7 @@ handoff_archives_nothing_from_an_unreadable_answer() {
 }
 
 # Settings that cannot be read archive nothing, and say why.
-handoff_archives_nothing_when_the_settings_are_broken() {
+case_handoff_archives_nothing_when_the_settings_are_broken() {
   archive_demo
   printf '{"archive": "yes"}\n' > "$HOME/.config/ocnus/settings.json"
   linear_for_archive
@@ -998,7 +998,7 @@ families_asked() { curl_calls | grep -cF 'state { name type } children(first: 1)
 
 # The merge that closes a slice's parent archives the whole family, once all
 # of it is closed: each slice in Linear's order, and then the parent.
-handoff_archives_a_closed_parent_with_its_slices() {
+case_handoff_archives_a_closed_parent_with_its_slices() {
   archive_demo
   linear_for_last_slice "$(archive_card_answer ABC-122 Done ABC-100 Done)" "$(closed_family)" \
     "$ARCHIVED" "$ARCHIVED" "$ARCHIVED" "$ARCHIVED" "$(closed_page '[]')"
@@ -1019,7 +1019,7 @@ Archived 0 other closed cards of ABC in Linear' ] || fail "did not say what was 
 
 # With archiving off, the same merge moves the slice and its parent, and
 # archives none of them.
-handoff_archives_no_family_with_archiving_off() {
+case_handoff_archives_no_family_with_archiving_off() {
   archive_demo
   archiving false
   linear_for_last_slice
@@ -1032,7 +1032,7 @@ handoff_archives_no_family_with_archiving_off() {
 # asked about the family: the note says the parent is open. A closed slice of
 # the same family on the page of closed cards is left out of the rest, since
 # the merged card has said why already.
-handoff_archives_no_slice_whose_parent_is_open() {
+case_handoff_archives_no_slice_whose_parent_is_open() {
   archive_demo
   linear_for_moves "$(move_answer ABC-122 'In Review' '' '' ABC-100 'In Progress' \
       '{"ABC-122":"In Review","ABC-123":"In Progress","ABC-124":"Canceled"}')" "$(moved_answer Done)" \
@@ -1053,7 +1053,7 @@ Archived 1 other closed card of ABC in Linear' ] || fail "did not say why each c
 # about the family once, whichever of them the page lists first. A closed
 # parent with a sub-issue open, and a closed slice of an open parent, are left
 # as they are, each with a note saying why.
-handoff_archives_closed_families_in_the_sweep() {
+case_handoff_archives_closed_families_in_the_sweep() {
   archive_demo
   linear_for_archive "$(archive_card_answer ABC-122 Done)" "$ARCHIVED" \
     "$(closed_page "[$(closed_card ABC-8 Done ABC-7 Done),$(closed_card ABC-7 Done '' '' '["ABC-8","ABC-9"]'),$(closed_card ABC-20 Done '' '' '["ABC-21"]'),$(closed_card ABC-9 Canceled ABC-7 Done),$(closed_card ABC-31 Done ABC-30 'In Progress'),$(closed_card ABC-10 Done)]")" \
@@ -1079,7 +1079,7 @@ Archived 4 other closed cards of ABC in Linear' ] || fail "did not say what happ
 # deep, all of which Linear has listed: a slice with sub-issues of its own, a
 # parent with more sub-issues than ocnus reads, and a parent that is a
 # sub-issue itself each leave the family as it is.
-handoff_archives_a_family_only_one_level_deep() {
+case_handoff_archives_a_family_only_one_level_deep() {
   archive_demo
   linear_for_archive "$(archive_card_answer ABC-122 Done)" "$ARCHIVED" \
     "$(closed_page "[$(closed_card ABC-7 Done '' '' '["ABC-8"]'),$(closed_card ABC-20 Done '' '' '["ABC-21"]'),$(closed_card ABC-41 Done ABC-40 Done)]")" \
@@ -1098,7 +1098,7 @@ handoff_archives_a_family_only_one_level_deep() {
 # A key that cannot write is refused at the family's first archive. The
 # hand-off is recorded all the same, the note names the slice and why, and
 # Linear is asked nothing more.
-handoff_archives_no_family_when_the_key_cannot_write() {
+case_handoff_archives_no_family_when_the_key_cannot_write() {
   archive_demo
   linear_for_last_slice "$(archive_card_answer ABC-122 Done ABC-100 Done)" "$(closed_family)" "$NO_WRITE"
   linear_status_at 6 400
@@ -1111,7 +1111,7 @@ handoff_archives_no_family_when_the_key_cannot_write() {
 # Linear going out of reach part way through a family stops archiving at the
 # slice it was on: the slices before it are archived, and nothing after it is
 # asked for.
-handoff_archives_a_family_until_linear_is_out_of_reach() {
+case_handoff_archives_a_family_until_linear_is_out_of_reach() {
   archive_demo
   linear_for_last_slice "$(archive_card_answer ABC-122 Done ABC-100 Done)" "$(closed_family)" "$ARCHIVED"
   linear_gone_from 7
@@ -1125,7 +1125,7 @@ handoff_archives_a_family_until_linear_is_out_of_reach() {
 
 # In the rest of the space's closed cards too, Linear out of reach when it is
 # asked about a family stops archiving there, naming the family's parent.
-handoff_archives_closed_families_until_linear_is_out_of_reach() {
+case_handoff_archives_closed_families_until_linear_is_out_of_reach() {
   archive_demo
   linear_for_archive "$(archive_card_answer ABC-122 Done)" "$ARCHIVED" \
     "$(closed_page "[$(closed_card ABC-1 Done),$(closed_card ABC-8 Done ABC-7 Done),$(closed_card ABC-10 Done)]")" "$ARCHIVED"
@@ -1148,7 +1148,7 @@ summary: Approved as one piece.'
 # status, Todo in Lab. The question asks for the card's sub-issues too. The
 # block is printed as it is, on stdout, and what happened to the card goes to
 # stderr.
-handoff_moves_the_card_to_todo_on_approval() {
+case_handoff_moves_the_card_to_todo_on_approval() {
   demo
   linear_for_moves "$(move_answer ABC-122 Backlog)" "$(moved_answer Todo)"
   out=$(hand "$APPROVE_BLOCK" 2>"$TMP/err") || fail "task handoff exited non-zero: $(cat "$TMP/err")"
@@ -1166,7 +1166,7 @@ handoff_moves_the_card_to_todo_on_approval() {
 
 # In a team like PHY's, a card starts in Triage, and its first not-started
 # status by place is Ready for Dev, whatever order Linear lists them in.
-handoff_moves_a_triage_card_to_ready_for_dev_on_approval() {
+case_handoff_moves_a_triage_card_to_ready_for_dev_on_approval() {
   demo
   linear_for_moves "$(move_answer ABC-122 Triage "$PHY_STATUSES")" "$(moved_answer 'Ready for Dev' "$PHY_STATUSES")"
   out=$(hand "$APPROVE_BLOCK" 2>"$TMP/err") || fail "task handoff exited non-zero: $(cat "$TMP/err")"
@@ -1181,7 +1181,7 @@ handoff_moves_a_triage_card_to_ready_for_dev_on_approval() {
 
 # A sliced card's sub-issues move after it, each to its own team's first
 # not-started status, and each change is read back.
-handoff_moves_the_card_and_its_slices_on_approval() {
+case_handoff_moves_the_card_and_its_slices_on_approval() {
   demo
   linear_for_moves "$(move_answer ABC-122 Backlog '' "[$(move_card ABC-123 Backlog),$(move_card PHY-8 Backlog "$PHY_STATUSES")]")" \
     "$(moved_answer Todo)" "$(moved_answer Todo)" "$(moved_answer 'Ready for Dev' "$PHY_STATUSES")"
@@ -1200,7 +1200,7 @@ PHY-8 moved to Ready for Dev in Linear (it was Backlog)' ] || fail "did not say 
 # The rules of a move hold for each card on its own: one already there, one
 # further along and one that is closed stay where they are, and the others
 # still move.
-handoff_moves_no_slice_back_on_approval() {
+case_handoff_moves_no_slice_back_on_approval() {
   demo
   linear_for_moves "$(move_answer ABC-122 Todo '' "[$(move_card ABC-123 Backlog),$(move_card ABC-124 'In Progress'),$(move_card ABC-125 Canceled)]")" \
     "$(moved_answer Todo)"
@@ -1221,7 +1221,7 @@ ABC-125 stays in Canceled, which is closed: a card that is done or canceled is n
 
 # A card that cannot be moved never costs the approval: it is recorded and
 # printed, the command exits zero, and stderr says why the card was not moved.
-handoff_records_the_approval_when_linear_is_out_of_reach() {
+case_handoff_records_the_approval_when_linear_is_out_of_reach() {
   demo
   linear_for_moves
   echo 6 > "$TMP/linear/exit"
@@ -1234,7 +1234,7 @@ handoff_records_the_approval_when_linear_is_out_of_reach() {
 
 # When Linear refuses the changes, the note names each card that was not
 # moved, and why.
-handoff_records_the_approval_when_linear_refuses_the_moves() {
+case_handoff_records_the_approval_when_linear_refuses_the_moves() {
   demo
   linear_for_moves "$(move_answer ABC-122 Backlog '' "[$(move_card ABC-123 Backlog)]")" "$NO_WRITE" "$NO_WRITE"
   linear_status_at 2 400; linear_status_at 3 400
@@ -1251,7 +1251,7 @@ ABC-123 was not moved in Linear: Linear answered with an error: Invalid scope: `
 # the agent gave, so task log shows it once the tab that said so has gone. A
 # card that moved is not, the block printed is still the one given, and an
 # approval that moves every card keeps no flags.
-handoff_keeps_the_cards_not_moved_in_the_log() {
+case_handoff_keeps_the_cards_not_moved_in_the_log() {
   demo
   linear_for_moves "$(move_answer ABC-122 Backlog '' "[$(move_card ABC-123 Backlog),$(move_card ABC-124 Backlog)]")" \
     "$NO_WRITE" "$(moved_answer Todo)" "$NO_WRITE" "$(move_answer ABC-122 Backlog)" "$(moved_answer Todo)"
@@ -1281,7 +1281,7 @@ ABC-124 $no" ] || fail "did not say what happened to each card: $(cat "$TMP/err"
 
 # Only the approval moves the card: asking for it, the human's answer and a
 # breakdown that fails ask Linear nothing.
-handoff_moves_the_card_only_on_approval() {
+case_handoff_moves_the_card_only_on_approval() {
   demo
   linear_for_moves "$(move_answer ABC-122 Backlog)" "$(moved_answer Todo)"
   local block
@@ -1303,7 +1303,7 @@ reason: Could not create the sub-issues.'; do
 # Recording the approval puts no write-up session away, for a card of one
 # piece or a sliced one: `task start` does, once the build tab is open. So it
 # asks neither herdr-core nor the app anything.
-handoff_approval_puts_nothing_away() {
+case_handoff_approval_puts_nothing_away() {
   demo
   stub_core
   : > "$TMP/herdr-calls.log"
@@ -1321,7 +1321,7 @@ summary: Approved, and sliced into ABC-123 and ABC-124; ABC-123 is first.'; do
 
 # The step after breakdown is called start, as the row `ocnus task start`
 # records is. Breakdown hands on to it, but only that command records it.
-handoff_takes_start_only_as_next() {
+case_handoff_takes_start_only_as_next() {
   demo
   refused 'step: start
 status: done
@@ -1370,7 +1370,7 @@ summary: Appended the Plan.' >/dev/null || fail "task handoff refused plan's blo
 # it. task log shows it as the one breakdown row, with a line under it saying
 # so, and --json carries it on that step. It moves the card and its slices as
 # the human's approval does.
-handoff_records_the_settings_approval() {
+case_handoff_records_the_settings_approval() {
   demo
   approval_off
   linear_for_moves "$(move_answer ABC-122 Backlog '' "[$(move_card ABC-123 Backlog),$(move_card PHY-8 Backlog "$PHY_STATUSES")]")" \
@@ -1410,7 +1410,7 @@ $SETTING_LINE
 # The setting counts as it is when breakdown hands off, not when the card was
 # started: turned off after define and plan were recorded, it approves the
 # card. Before it was turned off, the same block was refused.
-handoff_takes_the_settings_approval_once_it_is_turned_off() {
+case_handoff_takes_the_settings_approval_once_it_is_turned_off() {
   demo
   write_up_rows
   if out=$(hand "$SETTING_BLOCK" 2>&1); then fail "took the setting's approval while the approval is on"; fi
@@ -1428,7 +1428,7 @@ handoff_takes_the_settings_approval_once_it_is_turned_off() {
 # reads it, the same when it cannot write to it, as a worktree's copy opens
 # it, and changes nothing. The next block recorded adds the column, and the
 # log shows the rows from before and after.
-log_reads_a_store_from_before_the_approved_line() {
+case_log_reads_a_store_from_before_the_approved_line() {
   demo
   sqlite3 -init /dev/null "$(STORE)" 'create table handoffs (
     id integer primary key, at text not null, space text not null,
@@ -1476,7 +1476,7 @@ log_reads_a_store_from_before_the_approved_line() {
 # no settings file, with the approval on and with a file that is not valid
 # settings, the block is refused, saying the human approves the card, and
 # nothing is recorded.
-handoff_refuses_the_settings_approval_while_the_approval_is_on() {
+case_handoff_refuses_the_settings_approval_while_the_approval_is_on() {
   demo
   local settings=$HOME/.config/ocnus/settings.json
   rm -f "$settings"
@@ -1500,7 +1500,7 @@ handoff_refuses_the_settings_approval_while_the_approval_is_on() {
 # card, and only as `approved: setting`. Anywhere else the line is refused,
 # with the approval off, saying the human approves the card, and nothing is
 # recorded.
-handoff_refuses_the_approved_line_anywhere_else() {
+case_handoff_refuses_the_approved_line_anywhere_else() {
   demo
   approval_off
   local block
@@ -1569,7 +1569,7 @@ log_has() { printf '%s\n' "$out" | grep -Eq -- "$1" || fail "the log has no line
 
 # Two tasks can hand off at the same moment. Each hand-off must be recorded,
 # and what the store held before them kept.
-hand_offs_at_once_are_all_recorded() {
+case_hand_offs_at_once_are_all_recorded() {
   demo; make_store
   local i
   for i in 1 2 3 4 5 6; do
@@ -1587,7 +1587,7 @@ hand_offs_at_once_are_all_recorded() {
 # Reading never changes the store, and one that cannot be written is still
 # read: the card's log, its JSON and the space's JSON all show what it holds,
 # and the file is the same afterwards.
-log_reads_a_store_it_cannot_write() {
+case_log_reads_a_store_it_cannot_write() {
   demo; make_store
   put 2026-01-01T10:00:00Z define done plan
   chmod 444 "$(STORE)"
@@ -1605,7 +1605,7 @@ log_reads_a_store_it_cannot_write() {
   chmod 644 "$(STORE)"
 }
 
-log_shows_how_long_each_step_took() {
+case_log_shows_how_long_each_step_took() {
   demo; make_store; seven_rows
   out=$("$E" task log demo ABC-122) || fail "task log exited non-zero"
   log_has 'new +done, then define$'
@@ -1622,7 +1622,7 @@ log_shows_how_long_each_step_took() {
 
 # Each review has its own time, after the build before it, and so does the
 # wait on the human once the work has been sent back.
-log_shows_how_long_each_review_took() {
+case_log_shows_how_long_each_review_took() {
   demo; make_store
   put 2026-01-01T10:00:00Z build done review
   put 2026-01-01T10:03:20Z review failed
@@ -1647,7 +1647,7 @@ log_shows_how_long_each_review_took() {
 # time it waits for the human to merge it is a wait, counted in no step, and
 # so is the wait after a "merged" that came too soon. Once it has merged, the
 # card stands at merged, in its own view, in the list and in their JSON.
-log_shows_a_pull_request_through_to_its_merge() {
+case_log_shows_a_pull_request_through_to_its_merge() {
   demo; make_store
   put 2026-01-01T10:00:00Z start done build
   put 2026-01-01T10:20:00Z build done review
@@ -1677,7 +1677,7 @@ log_shows_a_pull_request_through_to_its_merge() {
 
 # Rows from before answers were recorded: the step after a question cannot be
 # told from the wait before it, and the log says so.
-log_marks_a_step_that_includes_waiting() {
+case_log_marks_a_step_that_includes_waiting() {
   demo; make_store
   put 2026-01-01T10:02:39Z breakdown needs-human
   put 2026-01-01T10:10:03Z define done plan
@@ -1690,7 +1690,7 @@ log_marks_a_step_that_includes_waiting() {
 
 # A question asked 125 seconds ago is still waiting, in the log and in its
 # JSON.
-log_shows_a_question_still_waiting() {
+case_log_shows_a_question_still_waiting() {
   demo; make_store
   put 2026-01-01T10:00:00Z plan done breakdown
   q "insert into handoffs (at, space, card, step, status, question, options)
@@ -1710,7 +1710,7 @@ j() { printf '%s' "$out" | jq -r "$1"; }
 # The value at jq path $1 must be $2.
 j_is() { [ "$(j "$1")" = "$2" ] || fail "$1 is '$(j "$1")', not '$2'"; }
 
-log_json_is_the_same_view_on_one_line() {
+case_log_json_is_the_same_view_on_one_line() {
   demo; make_store; seven_rows
   out=$("$E" task log demo abc-122 --json) || fail "task log --json exited non-zero"
   [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 1 ] || fail "not one line: $out"
@@ -1738,7 +1738,7 @@ log_json_is_the_same_view_on_one_line() {
   done
 }
 
-log_json_with_nothing_recorded() {
+case_log_json_with_nothing_recorded() {
   demo
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero with no store"
   none=$out
@@ -1762,7 +1762,7 @@ log_json_with_nothing_recorded() {
 # ID, the one claude was given, its phase and when it started. A card with
 # none has an empty list, in a store that has other cards' too. An agent
 # started in another harness has no session ID, so it is not listed.
-log_json_lists_the_cards_sessions() {
+case_log_json_lists_the_cards_sessions() {
   started_demo
   local wt=$P/demo/tasks/abc-122-x/api writeup builds re='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
   mkdir -p "$wt"
@@ -1796,7 +1796,7 @@ log_json_lists_the_cards_sessions() {
   j_is '[.cards[] | has("sessions")] | any' false
 }
 
-log_json_keeps_awkward_text() {
+case_log_json_keeps_awkward_text() {
   demo
   IFS= read -r text <<'EOF'
 It's "done" \ back\\slash, a `tick`, $HOME, <b>, café 日本語 and a 100% {brace}
@@ -1811,7 +1811,7 @@ summary: $text" >/dev/null || fail "task handoff exited non-zero"
 
 # A card can be written up more than once. The row that starts a run has no
 # step before it, so it shows no time, however long ago the run before ended.
-a_start_row_shows_no_time() {
+case_a_start_row_shows_no_time() {
   demo; make_store
   put 2026-01-01T10:00:00Z new done define
   put 2026-01-01T10:00:50Z define done plan
@@ -1832,7 +1832,7 @@ a_start_row_shows_no_time() {
 # `task start` records a start row. It shows as started, with no time, as a
 # write-up's start does, but it begins no new run: the write-up's steps stay
 # in the run beside the build's, and the build is timed from it.
-a_task_start_row_keeps_the_run() {
+case_a_task_start_row_keeps_the_run() {
   demo; make_store
   put 2026-01-01T10:00:00Z new done define
   put 2026-01-01T10:00:50Z define done plan
@@ -1856,7 +1856,7 @@ a_task_start_row_keeps_the_run() {
 
 # A hand-off recorded before the step after breakdown was called start keeps
 # the name it was recorded with, and the log still reads a store that holds one.
-an_old_setup_row_is_kept() {
+case_an_old_setup_row_is_kept() {
   demo; make_store
   put 2026-01-01T10:02:34Z plan done breakdown
   put 2026-01-01T10:05:00Z breakdown done setup
@@ -1892,7 +1892,7 @@ three_cards() {
      values (strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-125 seconds'), 'demo', 'ABC-3', 'define', 'needs-human', 'Approve?', 'approve | change');"
 }
 
-log_lists_the_spaces_cards_newest_first() {
+case_log_lists_the_spaces_cards_newest_first() {
   demo; three_cards
   out=$("$E" task log demo) || fail "task log with no card exited non-zero"
   [ "$(printf '%s\n' "$out" | grep -Eo 'ABC-[0-9]+' | tr '\n' ' ')" = 'ABC-3 ABC-2 ABC-1 ' ] ||
@@ -1931,7 +1931,7 @@ log_lists_the_spaces_cards_newest_first() {
   done
 }
 
-log_list_with_nothing_recorded() {
+case_log_list_with_nothing_recorded() {
   demo
   out=$("$E" task log demo) || fail "task log with no card exited non-zero with no store"
   case $out in *"No hand-offs recorded in 'demo'."*) ;; *) fail "does not say there are none: $out" ;; esac
@@ -1982,7 +1982,7 @@ no_agent() { printf '%s' "$out" | jq -cS "del(.agent) | $TRACE_UNTIMED"; }
 # the card stands, naming what it is waiting on, and the card's own log ends
 # with it. The card's own state keeps its meaning, so a reader can tell the
 # two apart.
-log_shows_a_blocked_agent() {
+case_log_shows_a_blocked_agent() {
   planning
   stub_hc_status
   herdr_tabs ABC-122:t1 1:t5
@@ -2017,7 +2017,7 @@ log_shows_a_blocked_agent() {
 
 # An agent that hit an error shows too, and both show for a card waiting on
 # the human, whose log ends with it after the wait.
-log_shows_an_agent_that_hit_an_error() {
+case_log_shows_an_agent_that_hit_an_error() {
   planning
   stub_hc_status
   herdr_tabs ABC-122:t1
@@ -2042,7 +2042,7 @@ log_shows_an_agent_that_hit_an_error() {
 
 # While a step is under way, an agent whose turn has ended without a hand-off
 # has stopped: hc says done, or idle once someone has looked.
-log_shows_an_agent_that_stopped() {
+case_log_shows_an_agent_that_stopped() {
   planning
   stub_hc_status
   herdr_tabs ABC-122:t1
@@ -2068,7 +2068,7 @@ log_shows_an_agent_that_stopped() {
 
 # Once the work has started, the card's agent is the build phase's, in the
 # tab named after the task's folder. The write-up phase's tab is not looked at.
-log_looks_at_the_tab_of_the_step_under_way() {
+case_log_looks_at_the_tab_of_the_step_under_way() {
   demo; make_store
   put 2026-01-01T10:02:34Z plan done breakdown
   put 2026-01-01T10:05:00Z breakdown done start
@@ -2098,7 +2098,7 @@ log_looks_at_the_tab_of_the_step_under_way() {
 
 # While a step is under way, an agent whose tab is closed, has exited or never
 # started is not running, for as long as the hand-off before it.
-log_shows_an_agent_that_is_not_running() {
+case_log_shows_an_agent_that_is_not_running() {
   planning
   stub_hc_status
   herdr_tabs 1:t5
@@ -2139,7 +2139,7 @@ log_shows_an_agent_that_is_not_running() {
 
 # For 15 seconds after `task new` or `task start` records its start, the
 # agent is still starting, so no tab or no status yet says nothing.
-log_gives_a_starting_agent_time() {
+case_log_gives_a_starting_agent_time() {
   demo; make_store
   stub_hc_status
   herdr_tabs 1:t5
@@ -2161,7 +2161,7 @@ log_gives_a_starting_agent_time() {
 # A card with no step under way (waiting on the human, failed, approved and
 # not yet started, or merged) shows as it does today, whatever its tab is
 # doing, unless its agent is blocked or hit an error.
-log_shows_a_card_with_no_step_under_way_as_today() {
+case_log_shows_a_card_with_no_step_under_way_as_today() {
   demo; make_store
   q 'delete from handoffs'
   put_for ABC-1 2026-01-01T10:00:00Z define needs-human
@@ -2197,7 +2197,7 @@ log_shows_a_card_with_no_step_under_way_as_today() {
 # space's tabs, every card shows as it does today, and hc is asked about no
 # terminal. With Herdr not running, or unable to list its tabs, the agent is
 # read from herdr-core.
-log_without_herdr_shows_as_today() {
+case_log_without_herdr_shows_as_today() {
   planning
   local today json
   today=$("$E" task log demo | untimed) || fail "task log exited non-zero"
@@ -2282,11 +2282,11 @@ closed_has() { printf '%s\n' "$closed" | grep -Eq -- "$1" || fail "with the app 
 # log says what it says with the app open, in the list of the space's cards
 # and for the card, and a terminal labelled for another space changes
 # nothing.
-log_reads_agents_from_herdr_core() {
+case_log_reads_agents_from_herdr_core() {
   planning
   stub_core
   local kind label state open closed
-  # Blocked, as in log_shows_a_blocked_agent.
+  # Blocked, as in case_log_shows_a_blocked_agent.
   core_terminals ABC-122:t1 1:t5
   for kind in permission question auth ''; do
     hc_term t1 blocked "$kind"
@@ -2302,7 +2302,7 @@ log_reads_agents_from_herdr_core() {
   hc_calls | grep -qx 'ls --json --label ocnus.space=demo' ||
     fail "never asked herdr-core for the space's terminals: $(hc_calls)"
   ! hc_calls | grep -Eq '(^| )ty( |$)' || fail "asked hc about another space's terminal: $(hc_calls)"
-  # Stopped, or working, as in log_shows_an_agent_that_stopped.
+  # Stopped, or working, as in case_log_shows_an_agent_that_stopped.
   core_terminals ABC-122:t1
   for state in done idle; do
     hc_term t1 "$state"
@@ -2319,7 +2319,7 @@ log_reads_agents_from_herdr_core() {
   hc_term t1 done
   open_then_closed ABC-122:t1
   j_is .agent.state stopped
-  # Not running, as in log_shows_an_agent_that_is_not_running: no terminal
+  # Not running, as in case_log_shows_an_agent_that_is_not_running: no terminal
   # in the card's tab, then its own shell in the foreground with no status.
   core_terminals 1:t5
   open_then_closed 1:t5
@@ -2354,7 +2354,7 @@ log_reads_agents_from_herdr_core() {
 # agent in a tab whose terminals have no labels, as one opened before
 # ocnus labelled them, is still seen. An unlabelled terminal in the same
 # tab as a labelled one counts too, and a terminal both list counts once.
-log_reads_an_unlabelled_tab_while_the_app_is_open() {
+case_log_reads_an_unlabelled_tab_while_the_app_is_open() {
   planning
   stub_core
   herdr_tabs ABC-122:t1
@@ -2388,7 +2388,7 @@ log_reads_an_unlabelled_tab_while_the_app_is_open() {
 
 # What Herdr says is read for each run and never stored: the store's rows,
 # and how long each step took, are the same with it as without it.
-log_stores_none_of_the_agent_state() {
+case_log_stores_none_of_the_agent_state() {
   planning
   put 2026-01-01T10:02:00Z plan needs-human
   put 2026-01-01T10:04:00Z plan answered '' approve
@@ -2484,7 +2484,7 @@ pr_as_today() {
 # request and says that no agent is running, and the JSON gives its URL. An
 # agent idle in the tab is the watch's to wake, so it shows as today. Before
 # this change, each showed only that the card waits on the human.
-log_names_a_pull_request_with_no_agent_to_wake() {
+case_log_names_a_pull_request_with_no_agent_to_wake() {
   pr_waits
   merges_alive 10
   local tab tb
@@ -2516,7 +2516,7 @@ log_names_a_pull_request_with_no_agent_to_wake() {
 # herdr-core is not running, or hc is not installed. That holds with the
 # task's tab closed, and with the agent idle in it. Before this change, each
 # showed only that the card waits on the human.
-log_says_when_nothing_watches_the_pull_requests() {
+case_log_says_when_nothing_watches_the_pull_requests() {
   pr_waits
   local tab what
   for tab in closed idle; do
@@ -2547,7 +2547,7 @@ log_says_when_nothing_watches_the_pull_requests() {
 # started before this change may, changes nothing: what ocnus's watch
 # saw is said. So does a card that waits on the human at another step, and,
 # with no jq, a card nothing watches.
-log_shows_a_watched_pull_request_as_today() {
+case_log_shows_a_watched_pull_request_as_today() {
   pr_waits
   merges_alive 10
   local what
@@ -2626,7 +2626,7 @@ written_up() {
 # the card's JSON and in words. A message written as three lines is one turn,
 # and the turns of a subagent the agent started are counted. One call gives
 # the totals of every card of the space.
-log_gives_what_a_cards_agents_used() {
+case_log_gives_what_a_cards_agents_used() {
   written_up
   local t
   t=$(transcript s1)
@@ -2670,7 +2670,7 @@ log_gives_what_a_cards_agents_used() {
 # does when the write-up agent said nothing more once the card was approved.
 # A turn of the write-up agent after `task start` recorded its row counts on
 # that row, not on the build.
-log_gives_each_steps_figures() {
+case_log_gives_each_steps_figures() {
   written_up
   local w b i
   w=$(transcript s1) b=$(transcript s2)
@@ -2746,7 +2746,7 @@ log_gives_each_steps_figures() {
 # what its agent used: the turns of the build session, recorded as the build
 # phase's. While it is under way the card is in it, with what it has used so
 # far, also for a card whose write-up was not recorded.
-log_shows_the_refresh_step_as_its_own() {
+case_log_shows_the_refresh_step_as_its_own() {
   demo
   local block b
   for block in 'step: refresh
@@ -2822,7 +2822,7 @@ summary: Planned.'; do
 # still given once the merge is recorded, when no step is under way and what
 # the agent said after it is on the merge's row, and once Claude Code no
 # longer keeps the transcripts.
-log_gives_the_figures_as_the_agent_works_and_keeps_them() {
+case_log_gives_the_figures_as_the_agent_works_and_keeps_them() {
   demo; make_store
   put 2026-01-01T10:00:00Z start done build
   reading ABC-122 build subscription s2 0
@@ -2872,7 +2872,7 @@ log_gives_the_figures_as_the_agent_works_and_keeps_them() {
 # has both, and so has a step whose session was continued on the other
 # account. A step that used nothing says what its card's other steps say,
 # and at API prices when they say both. `ocnus billing` changes none of it.
-log_says_which_cost_each_is() {
+case_log_says_which_cost_each_is() {
   written_up
   turn_line "$(transcript s1)" msg_w1 2026-01-01T10:01:00Z 10 100 1000 500
   reading ABC-122 write-up subscription s1 1.09
@@ -2948,7 +2948,7 @@ nothing_recorded() {
 # whose agents ran before any session was recorded, with or without a cost
 # file, and the write-up rows of a card whose build agent's session alone
 # was recorded, whose total says it is not the whole card's.
-log_says_when_figures_are_not_recorded() {
+case_log_says_when_figures_are_not_recorded() {
   demo; make_store
   put 2026-01-01T10:00:00Z new done define
   put 2026-01-01T10:05:00Z define done plan
@@ -2986,7 +2986,7 @@ log_says_when_figures_are_not_recorded() {
 # with no agent of their own. What the write-up agent said after the approval shows
 # on the question's row, as it would on a start row, and every row of the
 # card, and the step it is in, is recorded: the card's figures are whole.
-log_gives_the_watchs_question_the_write_ups_figures() {
+case_log_gives_the_watchs_question_the_write_ups_figures() {
   written_up
   local w
   w=$(transcript s1)
@@ -3022,7 +3022,7 @@ log_gives_the_watchs_question_the_write_ups_figures() {
 # shows the end as closed: as the end's row says it, as where the card
 # stands, in its JSON, and in the space's list, and as the card's word,
 # Closed. The card stands on no step then, and its agent's turn is over.
-log_gives_a_research_cards_figures_and_its_end_as_closed() {
+case_log_gives_a_research_cards_figures_and_its_end_as_closed() {
   demo; make_store
   local r
   r=$(transcript s1)
@@ -3059,11 +3059,6 @@ log_gives_a_research_cards_figures_and_its_end_as_closed() {
   out=$("$E" task log demo) || fail "task log with no card exited non-zero"
   log_has '^ABC-122 +closed +for [0-9]+d [0-9]{2}h, 7k tokens, ≈\$0\.40 at API prices$'
 }
-
-COST_CASES="log_gives_what_a_cards_agents_used log_gives_each_steps_figures
-  log_gives_the_figures_as_the_agent_works_and_keeps_them log_says_which_cost_each_is
-  log_says_when_figures_are_not_recorded log_gives_the_watchs_question_the_write_ups_figures
-  log_gives_a_research_cards_figures_and_its_end_as_closed"
 
 # --- how many cards are at each step, for the Step counts section -----------
 
@@ -3108,7 +3103,7 @@ counts_are() {
 # pull requests have merged. With no Herdr to ask, a step under way is marked
 # working, a question needs-human and a failure stuck, and so are pull
 # requests nothing can watch. Before this change the list had no counts.
-log_counts_the_cards_at_each_step() {
+case_log_counts_the_cards_at_each_step() {
   demo
   out=$("$E" task log demo --json) || fail "task log --json exited non-zero with no store"
   [ "$(counts)" = "$NO_COUNTS" ] || fail "with no store, the counts are: $(counts)"
@@ -3161,7 +3156,7 @@ log_counts_the_cards_at_each_step() {
 # so that the section can show the dots that fit and "+N" for the rest beside
 # the whole count. A card on another step, a merged one and another space's
 # are not among them.
-log_counts_every_card_on_a_step() {
+case_log_counts_every_card_on_a_step() {
   demo; make_store
   q 'delete from handoffs'
   "$E" space new other >/dev/null
@@ -3190,7 +3185,7 @@ log_counts_every_card_on_a_step() {
 # an error. A step that failed is stuck, unless its agent waits on a prompt.
 # The marks of a step come most urgent first, whatever order its cards came
 # in: stuck, then needs-human, then working.
-log_counts_mark_each_card_by_its_agent() {
+case_log_counts_mark_each_card_by_its_agent() {
   planning
   stub_hc_status
   herdr_tabs ABC-122:t1
@@ -3237,7 +3232,7 @@ log_counts_mark_each_card_by_its_agent() {
 # them, as the log says it: stuck when one is closed without merging or in
 # conflict with no agent running to wake, and when nothing is watching them;
 # needs-human while ocnus's watch watches them and they are open.
-log_counts_mark_a_card_by_its_pull_requests() {
+case_log_counts_mark_a_card_by_its_pull_requests() {
   pr_waits
   q "delete from handoffs where card = 'ABC-1'"
   merges_alive 10
@@ -3267,7 +3262,7 @@ log_counts_mark_a_card_by_its_pull_requests() {
 # in the tab changes nothing. A ready card has no agent state: the list, the
 # card's own log and their JSON show it as waiting on the human, as before.
 # Of several cards at pr, ready comes after needs-human and before working.
-log_counts_mark_a_card_ready_to_merge() {
+case_log_counts_mark_a_card_ready_to_merge() {
   pr_waits
   q "delete from handoffs where card = 'ABC-1'"
   merges_alive 10
@@ -3322,7 +3317,7 @@ log_counts_mark_a_card_ready_to_merge() {
 # with its agent's turn over, or blocked on a prompt. Once `task start`
 # records its start, the card is on refresh, the first step of the build
 # phase.
-log_counts_the_cards_held_at_start() {
+case_log_counts_the_cards_held_at_start() {
   demo; make_store
   q 'delete from handoffs'
   put 2026-01-01T10:02:34Z plan done breakdown
@@ -3366,7 +3361,7 @@ watch_question() {
 # as the wait it ends, and no agent is looked for to take it, though the
 # write-up tab is open, its agent's turn over: no step is under way. Once
 # the card starts, it shows as started, its start timing nothing.
-log_shows_the_watchs_question_about_a_held_card() {
+case_log_shows_the_watchs_question_about_a_held_card() {
   demo; make_store
   q 'delete from handoffs'
   local question='ABC-4, which blocks ABC-122, was canceled, so ABC-122 cannot start while that relation stays. What should happen to ABC-122?'
@@ -3495,7 +3490,7 @@ MERGE='merged | a change you want made | stop here'
 # or failed. Once its pull requests have merged it stands on none, and its
 # stand is null. It is counted on that step, its for is as it was, and the
 # plain list says nothing of it. Before this change the list had no stand.
-log_gives_the_step_each_card_stands_on() {
+case_log_gives_the_step_each_card_stands_on() {
   demo; make_store
   q 'delete from handoffs'
   put 2026-01-01T10:00:00Z new done define;        stands_on 'started' define
@@ -3533,7 +3528,7 @@ log_gives_the_step_each_card_stands_on() {
 # requests have merged. It is not running with that tab closed, at start once
 # its write-up agent's turn is over, once it has merged, and when Herdr's
 # tabs cannot be read. Before this change the list had no running.
-log_says_which_cards_are_running() {
+case_log_says_which_cards_are_running() {
   planning
   herdr_tabs ABC-122:t1
   hc_term t1 working
@@ -3596,7 +3591,7 @@ log_says_which_cards_are_running() {
 #                               another question
 #   Working     working      3  it is running
 # Before this change the list had none of them.
-log_gives_each_card_its_word() {
+case_log_gives_each_card_its_word() {
   planning
   stub_hc_status
   herdr_tabs ABC-122:t1
@@ -3645,7 +3640,7 @@ log_gives_each_card_its_word() {
 # merging or in conflict with no agent running, or nothing watching them,
 # is Stuck, an agent blocked is Permission or Asking, and one that hit an
 # error is Stuck. Another question at pr is Asking.
-log_words_pull_requests_that_wait_on_the_human() {
+case_log_words_pull_requests_that_wait_on_the_human() {
   pr_waits
   q "update handoffs set options = '$MERGE' where card = 'ABC-122' and step = 'pr' and status = 'needs-human';"
   merges_alive 10
@@ -3679,7 +3674,7 @@ log_words_pull_requests_that_wait_on_the_human() {
 # closed, a card whose agent is not running is still Stuck, and one whose
 # pull requests wait on the human still Merge?. Every card has the five
 # keys, with no Linear key saved, as none is in a case.
-log_gives_no_word_to_a_card_that_is_not_running() {
+case_log_gives_no_word_to_a_card_that_is_not_running() {
   demo; make_store
   q 'delete from handoffs'
   put_for ABC-1 2026-01-01T10:05:00Z breakdown done start
@@ -3720,7 +3715,7 @@ log_gives_no_word_to_a_card_that_is_not_running() {
 # and blue for working. In place of the rows it has a line for a space that
 # is not an ocnus space, and one for an ocnus too old to give the counts. The
 # sample holds every mark, a row with more dots than fit, and a held count.
-step_counts_mod_asks_ocnus() {
+case_step_counts_mod_asks_ocnus() {
   local f=$ROOT/herdr/mods/step-counts/main.js code sample look runner rest runs want
   [ -f "$f" ] || { fail "there is no herdr/mods/step-counts/main.js"; return; }
   for want in '["task", "log", space, "--json"]' '["space", "ls", "--json"]' \
@@ -3787,7 +3782,7 @@ mod_method() { printf '%s\n' "$1" | awk -v m="  $2" 'index($0, m) == 1 { on = 1 
 # and no open card, and when task ls fails, Linear shows what it said and
 # Agents still draws. Each mark has the colour the Step counts section gives
 # it. The sample holds every word and mark, and the rows the README names.
-card_list_mod_asks_ocnus() {
+case_card_list_mod_asks_ocnus() {
   local f=$ROOT/herdr/mods/card-list/main.js code sample part runner rest runs want
   [ -f "$f" ] || { fail "there is no herdr/mods/card-list/main.js"; return; }
   jq -e '.place == "none" and .title == "Card list"' "$ROOT/herdr/mods/card-list/mod.json" >/dev/null 2>&1 ||
@@ -3927,7 +3922,7 @@ shown_as_listed() {
 # a question, a failed step and an agent that stopped. Its Trace names the
 # eight steps in order, which the header draws. Before this change the card's
 # JSON had none of them.
-log_gives_a_card_as_the_list_shows_it() {
+case_log_gives_a_card_as_the_list_shows_it() {
   planning
   stub_hc_status
   herdr_tabs ABC-122:t1
@@ -3957,7 +3952,7 @@ pulls_are() {
 # when the pr step asks again naming both, and the same once the merge is
 # recorded. A run before the latest names none of its own. With no jq, the
 # card's JSON gives none. Before this change it had no pulls.
-log_gives_a_cards_pull_requests() {
+case_log_gives_a_cards_pull_requests() {
   demo; make_store
   q 'delete from handoffs'
   local one="[\"$API7\"]" two="[\"$API7\",\"https://github.com/acme/web/pull/3\"]"
@@ -4000,7 +3995,7 @@ terminal_is() {
 # most urgent of them, or else the first live one; none when hc cannot answer
 # for any, or each has finished. Before this change the card's JSON had no
 # terminal.
-log_gives_the_terminal_of_a_cards_agent() {
+case_log_gives_the_terminal_of_a_cards_agent() {
   planning
   stub_hc_status
   herdr_tabs ABC-9:t5;            terminal_is 'no tab of its own open' null
@@ -4043,7 +4038,7 @@ log_gives_the_terminal_of_a_cards_agent() {
 # to end from 0, and the time between plan and the start takes no room. Each
 # time the card was in a step is a pass of its own, and start's pass has no
 # time. Before this change the card's JSON had no trace.
-log_traces_a_cards_latest_run() {
+case_log_traces_a_cards_latest_run() {
   demo; make_store
   q 'delete from handoffs'
   BASE=$(date +%s)
@@ -4131,7 +4126,7 @@ trace_lines() {
 # recorded: each pass holds its own hand-offs, as the card's steps give them,
 # with their times, summaries, flags, questions, options and answers. A step
 # is marked as flagged only when one of its hand-offs has flags.
-log_traces_what_each_step_recorded() {
+case_log_traces_what_each_step_recorded() {
   demo; make_store
   q 'delete from handoffs'
   BASE=$(date +%s)
@@ -4167,7 +4162,7 @@ log_traces_what_each_step_recorded() {
 # nothing is under way after it: the card stands on start, with nothing
 # open, until it starts. Without this, the answer opened work on start that
 # ran to now.
-log_traces_the_watchs_question_at_start() {
+case_log_traces_the_watchs_question_at_start() {
   demo; make_store
   q 'delete from handoffs'
   BASE=$(date +%s)
@@ -4199,7 +4194,7 @@ refresh now now 0 [work:now@300]' ] || fail "the card's start after the question
 # as before the refresh step, so refresh is not logged. With the task's tab
 # closed in the middle of build, it has no terminal, and its word is the
 # list's.
-log_keeps_a_card_whose_agent_has_gone() {
+case_log_keeps_a_card_whose_agent_has_gone() {
   pr_waits
   q "update handoffs set options = '$MERGE' where card = 'ABC-122' and step = 'pr' and status = 'needs-human';"
   merges_alive 10
@@ -4242,7 +4237,7 @@ mod_function() { printf '%s\n' "$1" | awk -v m="$2" 'index($0, m) == 1 { on = 1 
 # keyboard; Escape on its root, and "← Needs you", clear ocnus.open; and Next
 # opens the card of the entry after the open card's in the list's order,
 # going round from the last to the first.
-opened_agent_asks_ocnus() {
+case_opened_agent_asks_ocnus() {
   local dir=$ROOT/herdr/mods/needs-you main opened trace both body want
   for want in main.js opened.js trace.js mod.json; do
     [ -f "$dir/$want" ] || { fail "there is no herdr/mods/needs-you/$want"; return; }
@@ -4362,7 +4357,7 @@ $trace"
 # itself, and Hand-offs, in its file on stuck and stopped agents,
 # herdr/guide/hand-offs/stuck-agents.md, names the keys the card's JSON
 # gives beside it.
-herdr_readme_says_what_the_opened_agent_shows() {
+case_herdr_readme_says_what_the_opened_agent_shows() {
   local doc=herdr/guide/mods/needs-you.md part handoffs want keys
   part=$(awk '/^## The opened agent$/{ on = 1; next } on && /^##/{ exit } on' "$ROOT/$doc")
   handoffs=$(cat "$ROOT/herdr/guide/hand-offs/stuck-agents.md")
@@ -4388,82 +4383,3 @@ herdr_readme_says_what_the_opened_agent_shows() {
     case $part in *"\`$want\`"*) ;; *) fail "The opened agent in $doc does not name the key \`$want\`" ;; esac
   done
 }
-
-CASES="handoff_records_a_done_step handoff_prints_the_block_in_the_usual_order
-  handoff_records_a_question handoff_records_a_failure handoff_refuses_a_missing_line
-  handoff_refuses_what_it_does_not_know handoff_refuses_a_line_that_does_not_belong
-  log_shows_the_refresh_step_as_its_own
-  handoff_refuses_a_value_on_two_lines handoff_refuses_a_repeated_or_empty_line
-  handoff_refuses_an_empty_block handoff_refuses_unknown_space_and_bad_card
-  handoff_keeps_awkward_text handoff_takes_a_lowercase_card handoff_honors_ocnus_home
-  handoff_without_sqlite_says_so task_new_records_the_start task_new_starts_without_sqlite
-  handoff_wakes_the_watch_at_review_only_with_stacking_on
-  status_notes_missing_sqlite log_lists_a_cards_handoffs_in_order
-  log_says_when_nothing_is_recorded log_fails_when_the_store_cannot_be_read
-  handoff_says_when_it_cannot_write task_new_starts_when_the_store_cannot_be_written
-  handoff_refuses_two_steps_in_one_value handoff_refuses_a_control_character
-  handoff_takes_crlf_lines handoff_takes_indented_lines
-  handoff_refuses_a_placeholder_left_in handoff_refuses_a_very_long_line
-  handoff_refuses_a_space_in_the_wrong_case handoff_records_an_answer
-  handoff_checks_an_answer handoff_records_the_build_review_and_pr_steps
-  handoff_refuses_merged_as_a_step handoff_refuses_research_done_but_for_merged
-  handoff_refuses_a_phase_line
-  handoff_moves_the_card_to_done_on_the_merge handoff_moves_no_closed_card_on_the_merge handoff_closes_a_research_card
-  handoff_moves_the_card_only_on_the_merge handoff_records_the_merge_when_linear_refuses_the_move
-  handoff_records_the_merge_with_no_key_saved
-  handoff_refuses_a_block_once_the_merge_is_recorded handoff_refuses_only_the_merged_card
-  handoff_moves_a_slices_parent_to_done_on_the_merge handoff_leaves_a_parent_with_open_slices_on_the_merge
-  handoff_records_the_merge_when_the_parent_cannot_be_moved
-  handoff_archives_nothing_with_archiving_off handoff_archives_the_merged_card
-  handoff_archives_the_teams_other_closed_cards handoff_archives_no_merged_card_left_open
-  handoff_archives_nothing_with_no_key_saved
-  handoff_archives_nothing_when_the_key_cannot_write handoff_archives_until_linear_is_out_of_reach
-  handoff_archives_none_when_the_list_cannot_be_had handoff_archives_only_the_card_with_no_team
-  handoff_archives_what_linear_lists_at_most handoff_archives_nothing_from_an_unreadable_answer
-  handoff_archives_nothing_when_the_settings_are_broken
-  handoff_archives_a_closed_parent_with_its_slices handoff_archives_no_family_with_archiving_off
-  handoff_archives_no_slice_whose_parent_is_open handoff_archives_closed_families_in_the_sweep
-  handoff_archives_a_family_only_one_level_deep handoff_archives_no_family_when_the_key_cannot_write
-  handoff_archives_a_family_until_linear_is_out_of_reach
-  handoff_archives_closed_families_until_linear_is_out_of_reach
-  handoff_moves_the_card_to_todo_on_approval handoff_moves_a_triage_card_to_ready_for_dev_on_approval
-  handoff_moves_the_card_and_its_slices_on_approval handoff_moves_no_slice_back_on_approval
-  handoff_records_the_approval_when_linear_is_out_of_reach
-  handoff_records_the_approval_when_linear_refuses_the_moves handoff_moves_the_card_only_on_approval
-  handoff_keeps_the_cards_not_moved_in_the_log handoff_approval_puts_nothing_away
-  handoff_takes_start_only_as_next an_old_setup_row_is_kept
-  handoff_records_the_settings_approval handoff_takes_the_settings_approval_once_it_is_turned_off
-  log_reads_a_store_from_before_the_approved_line
-  handoff_refuses_the_settings_approval_while_the_approval_is_on
-  handoff_refuses_the_approved_line_anywhere_else
-  hand_offs_at_once_are_all_recorded log_reads_a_store_it_cannot_write
-  log_shows_how_long_each_step_took log_shows_how_long_each_review_took
-  log_shows_a_pull_request_through_to_its_merge
-  log_marks_a_step_that_includes_waiting
-  log_shows_a_question_still_waiting
-  log_json_is_the_same_view_on_one_line log_json_with_nothing_recorded log_json_lists_the_cards_sessions
-  log_json_keeps_awkward_text
-  a_start_row_shows_no_time a_task_start_row_keeps_the_run
-  log_lists_the_spaces_cards_newest_first log_list_with_nothing_recorded
-  log_shows_a_blocked_agent log_shows_an_agent_that_hit_an_error
-  log_shows_an_agent_that_stopped log_looks_at_the_tab_of_the_step_under_way
-  log_shows_an_agent_that_is_not_running log_gives_a_starting_agent_time
-  log_shows_a_card_with_no_step_under_way_as_today log_without_herdr_shows_as_today
-  log_reads_agents_from_herdr_core log_reads_an_unlabelled_tab_while_the_app_is_open
-  log_stores_none_of_the_agent_state
-  log_names_a_pull_request_with_no_agent_to_wake log_says_when_nothing_watches_the_pull_requests
-  log_shows_a_watched_pull_request_as_today
-  log_counts_the_cards_at_each_step log_counts_every_card_on_a_step
-  log_counts_mark_each_card_by_its_agent log_counts_mark_a_card_by_its_pull_requests
-  log_counts_mark_a_card_ready_to_merge log_counts_the_cards_held_at_start
-  log_shows_the_watchs_question_about_a_held_card
-  step_counts_mod_asks_ocnus
-  log_gives_the_step_each_card_stands_on log_says_which_cards_are_running
-  log_gives_each_card_its_word log_words_pull_requests_that_wait_on_the_human
-  log_gives_no_word_to_a_card_that_is_not_running card_list_mod_asks_ocnus
-  log_gives_a_card_as_the_list_shows_it log_gives_a_cards_pull_requests
-  log_gives_the_terminal_of_a_cards_agent log_traces_a_cards_latest_run
-  log_traces_what_each_step_recorded log_traces_the_watchs_question_at_start
-  log_keeps_a_card_whose_agent_has_gone herdr_readme_says_what_the_opened_agent_shows
-  opened_agent_asks_ocnus
-  $COST_CASES"

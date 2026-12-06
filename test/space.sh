@@ -3,7 +3,7 @@
 # A folder that looks like a clone, under the throwaway HOME.
 make_repo() { mkdir -p "$1/.git"; }
 
-space_new_creates_from_template() {
+case_space_new_creates_from_template() {
   "$E" space new demo >/dev/null || fail "new exited non-zero"
   grep -q '^# demo$' "$P/demo/SPACE.md" || fail "name not put in the doc title"
   grep -qF '<!-- ocnus:template -->' "$P/demo/SPACE.md" || fail "template marker missing"
@@ -18,7 +18,7 @@ space_new_creates_from_template() {
 # A machine set up before spaces were made in spaces/ keeps its spaces in
 # projects/, each with a PROJECT.md, for as long as it has no spaces/. Every
 # command works there as before, space new included, and nothing is moved.
-an_older_machine_keeps_projects() {
+case_an_older_machine_keeps_projects() {
   local old=$HOME/.config/ocnus/projects before after out
   mkdir -p "$old/demo/links"
   printf '# demo\n' > "$old/demo/PROJECT.md"
@@ -49,14 +49,14 @@ an_older_machine_keeps_projects() {
   [ "$after" = "$before" ] || fail "the space in projects/ changed:"$'\n'"$before"$'\n'"---"$'\n'"$after"
 }
 
-space_new_refuses_existing() {
+case_space_new_refuses_existing() {
   "$E" space new demo >/dev/null
   echo mine > "$P/demo/SPACE.md"
   "$E" space new demo >/dev/null 2>&1 && fail "second new exited zero"
   [ "$(cat "$P/demo/SPACE.md")" = mine ] || fail "existing space was overwritten"
 }
 
-space_new_refuses_bad_name() {
+case_space_new_refuses_bad_name() {
   for n in Bad_Name ../up "two words" ""; do
     "$E" space new "$n" >/dev/null 2>&1 && fail "accepted the name '$n'"
   done
@@ -64,7 +64,7 @@ space_new_refuses_bad_name() {
 }
 
 # What the Ocnus spaces panel runs: the space and its repos in one command.
-space_new_takes_repos() {
+case_space_new_takes_repos() {
   make_repo "$HOME/code/api"; make_repo "$HOME/my code/web app"; make_repo "$TMP/elsewhere/tools"
   out=$(cd "$HOME/code" && "$E" space new demo api "$HOME/my code/web app" "$TMP/elsewhere/tools") ||
     fail "new with repos exited non-zero"
@@ -79,7 +79,7 @@ space_new_takes_repos() {
 }
 
 # A dialog that failed must leave nothing to clean up before the next try.
-space_new_makes_nothing_when_a_repo_is_bad() {
+case_space_new_makes_nothing_when_a_repo_is_bad() {
   make_repo "$HOME/code/api"; make_repo "$HOME/other/api"; mkdir -p "$HOME/code/plain"
   out=$("$E" space new demo "$HOME/code/api" "$HOME/code/plain" 2>&1) && fail "took a folder that is not a repo"
   case $out in *"code/plain is not a git repo"*) ;; *) fail "did not say which folder: $out" ;; esac
@@ -94,7 +94,7 @@ space_new_makes_nothing_when_a_repo_is_bad() {
 
 # --- space new: the folder is trusted by Claude Code ------------------------
 
-space_new_trusts_its_folder() {
+case_space_new_trusts_its_folder() {
   claude_state '{"numStartups":3,"cost":0.1234,"at":1764259200123,"name":"café","projects":{"/other":{"allowedTools":["x"],"hasTrustDialogAccepted":false}}}'
   local out
   out=$("$E" space new demo) || fail "new exited non-zero"
@@ -107,7 +107,7 @@ space_new_trusts_its_folder() {
   no_trust_litter
 }
 
-space_new_without_claude_state_writes_none() {
+case_space_new_without_claude_state_writes_none() {
   local out
   out=$("$E" space new demo) || fail "new exited non-zero"
   [ -f "$P/demo/SPACE.md" ] || fail "the space was not made"
@@ -116,7 +116,7 @@ space_new_without_claude_state_writes_none() {
   no_trust_litter
 }
 
-space_new_without_jq_leaves_claude_state() {
+case_space_new_without_jq_leaves_claude_state() {
   claude_state
   cp "$HOME/.claude.json" "$TMP/before"
   hide_cmd jq
@@ -134,7 +134,7 @@ space_new_without_jq_leaves_claude_state() {
 
 # An rm that cannot remove the temp file, as when the state file is immutable
 # and so is every copy of it.
-space_new_survives_a_temp_file_it_cannot_remove() {
+case_space_new_survives_a_temp_file_it_cannot_remove() {
   claude_state
   cat > "$TMP/bin/rm" <<'EOF'
 #!/usr/bin/env bash
@@ -153,7 +153,7 @@ EOF
 }
 
 # A sleep that fails, as one that does not take a fraction of a second would.
-space_new_survives_a_sleep_that_fails() {
+case_space_new_survives_a_sleep_that_fails() {
   claude_state
   mkdir "$HOME/.claude.json.lock"
   stub sleep 1
@@ -164,7 +164,7 @@ space_new_survives_a_sleep_that_fails() {
 
 # Reading through a link is harmless, so a linked file that already trusts the
 # folder is nothing to speak of.
-space_new_is_quiet_when_a_linked_claude_state_trusts_it() {
+case_space_new_is_quiet_when_a_linked_claude_state_trusts_it() {
   printf '{"projects":{"%s":{"hasTrustDialogAccepted":true}}}\n' "$P/demo" > "$TMP/real.json"
   ln -s "$TMP/real.json" "$HOME/.claude.json"
   local out
@@ -180,7 +180,7 @@ space_new_is_quiet_when_a_linked_claude_state_trusts_it() {
 
 # Not JSON, empty (jq prints nothing for it and exits zero), JSON that is not
 # the object Claude Code keeps, and two values where there should be one.
-space_new_leaves_broken_claude_state() {
+case_space_new_leaves_broken_claude_state() {
   local name text out
   for name in a b c d e; do
     case $name in
@@ -200,7 +200,7 @@ space_new_leaves_broken_claude_state() {
 # jq 1.6, which Debian 12 and Ubuntu 22.04 ship, exits zero for an empty file
 # even when it is asked to judge its answer. The stand-in (old_jq, in
 # helpers.sh) does the same.
-space_new_is_not_fooled_by_an_old_jq() {
+case_space_new_is_not_fooled_by_an_old_jq() {
   local out
   old_jq
   : > "$HOME/.claude.json"
@@ -213,7 +213,7 @@ space_new_is_not_fooled_by_an_old_jq() {
   no_trust_litter
 }
 
-space_new_leaves_linked_claude_state() {
+case_space_new_leaves_linked_claude_state() {
   echo '{}' > "$TMP/real.json"
   ln -s "$TMP/real.json" "$HOME/.claude.json"
   local out
@@ -225,7 +225,7 @@ space_new_leaves_linked_claude_state() {
 }
 
 # Claude Code holds a lock, a folder beside the file, while it writes.
-space_new_leaves_claude_state_in_use() {
+case_space_new_leaves_claude_state_in_use() {
   claude_state
   cp "$HOME/.claude.json" "$TMP/before"
   mkdir "$HOME/.claude.json.lock"
@@ -239,7 +239,7 @@ space_new_leaves_claude_state_in_use() {
   [ ! -e "$1" ] || fail "left a temp file behind: $1"
 }
 
-space_new_trust_honors_claude_config_dir() {
+case_space_new_trust_honors_claude_config_dir() {
   export CLAUDE_CONFIG_DIR=$TMP/cc
   mkdir "$CLAUDE_CONFIG_DIR"
   echo '{}' > "$CLAUDE_CONFIG_DIR/.claude.json"
@@ -250,7 +250,7 @@ space_new_trust_honors_claude_config_dir() {
   no_trust_litter "$CLAUDE_CONFIG_DIR"
 }
 
-space_new_trusts_a_path_with_quotes() {
+case_space_new_trusts_a_path_with_quotes() {
   claude_state
   export OCNUS_HOME="$TMP/it's a \"home\""
   "$E" space new demo >/dev/null || fail "new exited non-zero"
@@ -259,7 +259,7 @@ space_new_trusts_a_path_with_quotes() {
 }
 
 # Claude Code looks a folder up by its real path, and /tmp on macOS is a link.
-space_new_trusts_the_real_path() {
+case_space_new_trusts_the_real_path() {
   claude_state
   mkdir "$TMP/real"
   ln -s "$TMP/real" "$TMP/link"
@@ -270,7 +270,7 @@ space_new_trusts_the_real_path() {
   no_trust_litter
 }
 
-space_ls_lists() {
+case_space_ls_lists() {
   out=$("$E" space ls) || fail "ls exited non-zero with no spaces"
   case $out in *"No spaces yet"*) ;; *) fail "no hint when empty: $out" ;; esac
   make_repo "$HOME/code/api"
@@ -281,7 +281,7 @@ space_ls_lists() {
 
 # What the Ocnus spaces panel reads: one line of JSON, each space with
 # its folder, under the key spaces.
-space_ls_json_lists() {
+case_space_ls_json_lists() {
   out=$("$E" space ls --json) || fail "ls --json exited non-zero with no spaces"
   [ "$out" = '{"spaces":[]}' ] || fail "empty listing is: $out"
   make_repo "$HOME/code/api"; make_repo "$HOME/code/we\"b"; make_repo "$HOME/code/back\\slash"
@@ -299,7 +299,7 @@ space_ls_json_lists() {
 
 # The Ocnus spaces panel asks for this list every 15 seconds, so names
 # and paths that need no escaping must not each start helper programs.
-space_ls_json_starts_no_helpers_for_plain_paths() {
+case_space_ls_json_starts_no_helpers_for_plain_paths() {
   make_repo "$HOME/code/api"
   "$E" space new demo >/dev/null; "$E" space add demo "$HOME/code/api" >/dev/null
   printf '#!/bin/sh\necho x >> "%s"\nexec /usr/bin/awk "$@"\n' "$TMP/awk-calls.log" > "$TMP/bin/awk"
@@ -310,7 +310,7 @@ space_ls_json_starts_no_helpers_for_plain_paths() {
     fail "started a helper $(grep -c x "$TMP/awk-calls.log") times for strings that need no escaping"
 }
 
-space_add_links_repo() {
+case_space_add_links_repo() {
   make_repo "$HOME/code/api"
   "$E" space new demo >/dev/null
   "$E" space add demo "$HOME/code/api" >/dev/null || fail "add exited non-zero"
@@ -318,7 +318,7 @@ space_add_links_repo() {
   is_link_to "$P/demo/links/api" "$HOME/code/api" || fail "repo not linked"
 }
 
-space_add_refuses_non_repo() {
+case_space_add_refuses_non_repo() {
   mkdir -p "$HOME/code/plain"
   "$E" space new demo >/dev/null
   "$E" space add demo "$HOME/code/plain" >/dev/null 2>&1 && fail "added a folder that is not a repo"
@@ -326,7 +326,7 @@ space_add_refuses_non_repo() {
   [ ! -s "$P/demo/repos" ] || fail "repos file was written"
 }
 
-space_add_refuses_duplicates() {
+case_space_add_refuses_duplicates() {
   make_repo "$HOME/code/api"; make_repo "$HOME/other/api"
   "$E" space new demo >/dev/null
   "$E" space add demo "$HOME/code/api" >/dev/null
@@ -335,14 +335,14 @@ space_add_refuses_duplicates() {
   [ "$(wc -l < "$P/demo/repos" | tr -d ' ')" = 1 ] || fail "repos file has extra lines"
 }
 
-space_add_unknown_space() {
+case_space_add_unknown_space() {
   make_repo "$HOME/code/api"
   out=$("$E" space add nope "$HOME/code/api" 2>&1) && fail "add to an unknown space exited zero"
   case $out in *"ocnus space new nope"*) ;; *) fail "no hint to make it: $out" ;; esac
   [ ! -e "$P/nope" ] || fail "created the space"
 }
 
-a_repo_can_be_in_two_spaces() {
+case_a_repo_can_be_in_two_spaces() {
   make_repo "$HOME/code/api"
   "$E" space new one >/dev/null; "$E" space new two >/dev/null
   "$E" space add one "$HOME/code/api" >/dev/null || fail "first add failed"
@@ -350,7 +350,7 @@ a_repo_can_be_in_two_spaces() {
   is_link_to "$P/one/links/api" "$HOME/code/api" && is_link_to "$P/two/links/api" "$HOME/code/api" || fail "not linked in both"
 }
 
-stale_link_removed_real_file_kept() {
+case_stale_link_removed_real_file_kept() {
   make_repo "$HOME/code/api"; make_repo "$HOME/code/web"
   "$E" space new demo >/dev/null
   "$E" space add demo "$HOME/code/api" >/dev/null
@@ -366,7 +366,7 @@ stale_link_removed_real_file_kept() {
   case $out in *"a real file is in the way"*) ;; *) fail "no warning about the real folder" ;; esac
 }
 
-space_open_makes_space() {
+case_space_open_makes_space() {
   stub_core
   make_repo "$HOME/code/api"
   "$E" space new demo >/dev/null; "$E" space add demo "$HOME/code/api" >/dev/null
@@ -374,7 +374,7 @@ space_open_makes_space() {
   grep -qF "do space.new {\"name\":\"demo\",\"folder\":\"$P/demo\"}" "$TMP/herdr-calls.log" || fail "did not make the space: $(cat "$TMP/herdr-calls.log")"
 }
 
-space_open_selects_existing() {
+case_space_open_selects_existing() {
   stub_core
   "$E" space new demo >/dev/null
   cat > "$TMP/herdr-ls.json" <<EOF
@@ -412,7 +412,7 @@ EOF
 }
 
 # A closed space is still listed under "recent"; it must not be mistaken for an open one.
-space_open_ignores_closed_spaces() {
+case_space_open_ignores_closed_spaces() {
   stub_core
   "$E" space new demo >/dev/null
   cat > "$TMP/herdr-ls.json" <<EOF
@@ -443,7 +443,7 @@ EOF
 # not the space's. space open finds that space by the terminal herdr-core
 # labels with the space, and shows it rather than making a second one. A
 # space holding another ocnus space's terminal is passed over.
-space_open_finds_the_space_by_its_terminals() {
+case_space_open_finds_the_space_by_its_terminals() {
   stub_core
   "$E" space new demo >/dev/null
   jq -n --arg wt "$P/demo/tasks/abc-122-fix-it/api" --arg else "$HOME/somewhere/else" '{
@@ -470,7 +470,7 @@ space_open_finds_the_space_by_its_terminals() {
 # With the app closed there is no window to show a space in, so space open
 # says to open Herdr and changes nothing: no link is made again, and Herdr is
 # asked nothing but whether it is open.
-space_open_needs_the_app() {
+case_space_open_needs_the_app() {
   stub_core
   make_repo "$HOME/code/api"
   "$E" space new demo >/dev/null; "$E" space add demo "$HOME/code/api" >/dev/null
@@ -486,7 +486,7 @@ space_open_needs_the_app() {
   [ ! -L "$P/demo/links/api" ] || fail "made the repo's link again"
 }
 
-space_open_warns_missing_repo() {
+case_space_open_warns_missing_repo() {
   stub_core
   make_repo "$HOME/code/api"
   "$E" space new demo >/dev/null; "$E" space add demo "$HOME/code/api" >/dev/null
@@ -495,13 +495,13 @@ space_open_warns_missing_repo() {
   case $out in *"missing or is not a git repo"*) ;; *) fail "no warning: $out" ;; esac
 }
 
-space_open_unknown_space() {
+case_space_open_unknown_space() {
   stub_core
   "$E" space open nope >/dev/null 2>&1 && fail "open of an unknown space exited zero"
   [ ! -e "$TMP/herdr-calls.log" ] || fail "called Herdr for an unknown space"
 }
 
-status_reports_space_problems() {
+case_status_reports_space_problems() {
   stub_core
   "$E" install >/dev/null
   make_repo "$HOME/code/api"
@@ -515,7 +515,7 @@ status_reports_space_problems() {
   case $out in *"code/api is missing"*) ;; *) fail "did not report the missing repo: $out" ;; esac
 }
 
-honors_ocnus_home() {
+case_honors_ocnus_home() {
   export OCNUS_HOME=$TMP/custom-ent
   "$E" space new demo >/dev/null || fail "new exited non-zero"
   [ -f "$OCNUS_HOME/spaces/demo/SPACE.md" ] || fail "did not use OCNUS_HOME"
@@ -538,21 +538,21 @@ status_demo() {
   done
 }
 
-status_notes_a_repo_without_a_justfile() {
+case_status_notes_a_repo_without_a_justfile() {
   stub_just; status_demo api
   out=$("$E" status) || fail "status exited non-zero for a note"
   case $out in *"note       demo: api has no justfile, so tasks start without setup"*) ;; *) fail "no note: $out" ;; esac
   case $out in *"ok         demo"*) ;; *) fail "the space is no longer ok: $out" ;; esac
 }
 
-status_notes_a_justfile_without_setup() {
+case_status_notes_a_justfile_without_setup() {
   stub_just; status_demo api
   printf 'setup-db:\n\techo\npresetup:\n\techo\n' > "$HOME/Dev/api/justfile"
   out=$("$E" status) || fail "status exited non-zero for a note"
   case $out in *"note       demo: api's justfile has no setup recipe"*) ;; *) fail "no note: $out" ;; esac
 }
 
-status_is_quiet_when_setup_exists() {
+case_status_is_quiet_when_setup_exists() {
   stub_just; status_demo api web
   printf 'setup:\n\techo\n' > "$HOME/Dev/api/justfile"
   printf 'build:\n\techo\nsetup: build\n\techo\n' > "$HOME/Dev/web/Justfile"
@@ -563,28 +563,28 @@ status_is_quiet_when_setup_exists() {
 
 # ocnus's own repo provides what it asks of others: its justfile, copied
 # into a repo of the space, gets no note.
-status_is_quiet_for_ocnus_own_justfile() {
+case_status_is_quiet_for_ocnus_own_justfile() {
   stub_just; status_demo ocnus
   cp "$ROOT/justfile" "$HOME/Dev/ocnus/justfile" || fail "ocnus has no justfile at its root"
   out=$("$E" status) || fail "status exited non-zero"
   case ${out%%Linear key:*} in *note*) fail "a note for ocnus's own justfile: $out" ;; esac
 }
 
-status_ignores_a_parent_justfile() {
+case_status_ignores_a_parent_justfile() {
   stub_just; status_demo api
   printf 'setup:\n\techo\n' > "$HOME/Dev/justfile"
   out=$("$E" status) || fail "status exited non-zero"
   case $out in *"api has no justfile"*) ;; *) fail "used a justfile from the folder above: $out" ;; esac
 }
 
-status_notes_an_unreadable_justfile() {
+case_status_notes_an_unreadable_justfile() {
   stub_just; status_demo api
   printf 'BROKEN\nsetup:\n\techo\n' > "$HOME/Dev/api/justfile"
   out=$("$E" status) || fail "status exited non-zero for a note"
   case $out in *"note       demo: api's justfile could not be read by just"*) ;; *) fail "no note: $out" ;; esac
 }
 
-status_says_once_when_just_is_missing() {
+case_status_says_once_when_just_is_missing() {
   status_demo api web
   out=$("$E" status) || fail "status exited non-zero without just"
   [ "$(printf '%s\n' "$out" | grep -c 'just is not installed')" = 1 ] || fail "did not say once that just is missing: $out"
@@ -592,7 +592,7 @@ status_says_once_when_just_is_missing() {
 }
 
 # A stray file in the spaces folder is not a space.
-status_is_quiet_about_just_without_spaces() {
+case_status_is_quiet_about_just_without_spaces() {
   stub_core
   "$E" install >/dev/null
   mkdir -p "$P"; : > "$P/.DS_Store"
@@ -602,7 +602,7 @@ status_is_quiet_about_just_without_spaces() {
 
 # --- a space's Linear team --------------------------------------------------
 
-space_team_replaces_the_team() {
+case_space_team_replaces_the_team() {
   "$E" space new demo >/dev/null
   "$E" space team demo PHY >/dev/null
   "$E" space team demo LAB >/dev/null || fail "the second team exited non-zero"
@@ -612,28 +612,28 @@ space_team_replaces_the_team() {
 # A space's cards can be spread over several Linear teams, and a team can be
 # named by several spaces. Linear writes a team's key in upper case, however
 # it is typed here.
-space_team_takes_several_teams() {
+case_space_team_takes_several_teams() {
   "$E" space new demo >/dev/null
   "$E" space team demo PHY lab >/dev/null || fail "team exited non-zero"
   [ "$(cat "$P/demo/teams" 2>&1)" = "$(printf 'PHY\nLAB')" ] ||
     fail "the teams file holds: $(cat "$P/demo/teams" 2>&1)"
 }
 
-space_team_prints_every_team() {
+case_space_team_prints_every_team() {
   "$E" space new demo >/dev/null
   "$E" space team demo PHY LAB >/dev/null
   out=$("$E" space team demo) || fail "printing the teams exited non-zero"
   [ "$out" = "$(printf 'PHY\nLAB')" ] || fail "printed: $out"
 }
 
-space_team_lists_a_team_once() {
+case_space_team_lists_a_team_once() {
   "$E" space new demo >/dev/null
   "$E" space team demo PHY phy >/dev/null || fail "team exited non-zero"
   [ "$(cat "$P/demo/teams" 2>&1)" = PHY ] || fail "the teams file holds: $(cat "$P/demo/teams" 2>&1)"
 }
 
 # One bad key must not leave the space with only some of its teams.
-space_team_keeps_the_old_teams_when_a_key_is_bad() {
+case_space_team_keeps_the_old_teams_when_a_key_is_bad() {
   "$E" space new demo >/dev/null
   "$E" space team demo PHY >/dev/null
   "$E" space team demo LAB "A B" >/dev/null 2>&1 && fail "accepted a bad key among good ones"
@@ -643,7 +643,7 @@ space_team_keeps_the_old_teams_when_a_key_is_bad() {
 # The file is the human's to edit: lower case, spaces, blank lines and
 # comments are all read as they mean, and a team named twice is one team.
 # `space team` and `task ls` read it with one parser, and both are run on it.
-space_team_reads_a_hand_edited_file() {
+case_space_team_reads_a_hand_edited_file() {
   "$E" space new demo >/dev/null
   printf '%s\n' '  # our teams' 'abc # ours  ' '' 'ABC' 'lab' > "$P/demo/teams"
   out=$("$E" space team demo) || fail "printing the teams exited non-zero"
@@ -659,7 +659,7 @@ space_team_reads_a_hand_edited_file() {
 
 # The mark some editors put at the start of a file is not part of the first
 # key, in a UTF-8 locale or not.
-space_team_reads_a_teams_file_that_starts_with_a_bom() {
+case_space_team_reads_a_teams_file_that_starts_with_a_bom() {
   "$E" space new demo >/dev/null
   printf '\357\273\277ABC\nlab\n' > "$P/demo/teams"
   for locale in C C.UTF-8; do
@@ -671,7 +671,7 @@ space_team_reads_a_teams_file_that_starts_with_a_bom() {
 
 # A teams file ocnus cannot read stops it in a sentence. It is not taken
 # for a space with no team.
-space_team_says_when_the_teams_file_cannot_be_read() {
+case_space_team_says_when_the_teams_file_cannot_be_read() {
   "$E" space new demo >/dev/null
   "$E" space team demo PHY >/dev/null
   chmod 000 "$P/demo/teams"
@@ -684,13 +684,13 @@ space_team_says_when_the_teams_file_cannot_be_read() {
   case $out in *"line "[0-9]*) fail "gave bash's own message: $out" ;; esac
 }
 
-space_team_without_one_says_how_to_set_it() {
+case_space_team_without_one_says_how_to_set_it() {
   "$E" space new demo >/dev/null
   out=$("$E" space team demo 2>&1) && fail "exited zero for a space with no team"
   case $out in *"ocnus space team demo "*) ;; *) fail "did not say how to set it: $out" ;; esac
 }
 
-space_team_refuses_what_is_not_a_team_key() {
+case_space_team_refuses_what_is_not_a_team_key() {
   "$E" space new demo >/dev/null
   for k in "A B" 12 AB-1 'A"B' 'A/B'; do
     "$E" space team demo "$k" >/dev/null 2>&1 && fail "accepted the team key '$k'"
@@ -698,7 +698,7 @@ space_team_refuses_what_is_not_a_team_key() {
   [ ! -e "$P/demo/teams" ] || fail "wrote a team file: $(cat "$P/demo/teams")"
 }
 
-space_team_unknown_space() {
+case_space_team_unknown_space() {
   "$E" space team nope PHY >/dev/null 2>&1 && fail "set a team on a space that does not exist"
   [ ! -e "$P/nope" ] || fail "made the space"
 }
@@ -706,7 +706,7 @@ space_team_unknown_space() {
 # --- the help ---------------------------------------------------------------
 
 # It lists the five space commands, and none under the old name.
-help_lists_space_commands() {
+case_help_lists_space_commands() {
   local out sub
   out=$("$E" help) || fail "help exited non-zero"
   # No pipe: grep -q stops at its match, and under pipefail the cut pipe fails the case.
@@ -722,7 +722,7 @@ help_lists_space_commands() {
 # There is no `ocnus project` command: a machine starts with spaces. Each
 # of the space commands, under that word, is refused as a word ocnus does
 # not know is, with the usage on stderr and exit 2, and makes nothing.
-project_is_not_a_command() {
+case_project_is_not_a_command() {
   local before sub code
   make_repo "$HOME/code/api"
   "$E" space new demo >/dev/null || fail "space new exited non-zero"
@@ -744,7 +744,7 @@ project_is_not_a_command() {
 # spaces panel opens and makes one with `space open` and `space new`. None of
 # them runs `ocnus project`, which is no command, or reads a key called
 # project or projects.
-the_panels_run_space() {
+case_the_panels_run_space() {
   local mod f want
   for mod in ocnus-spaces cards steps card-list needs-you; do
     f=$ROOT/herdr/mods/$mod/main.js
@@ -776,7 +776,7 @@ the_panels_run_space() {
 # A space's folder is in spaces/ and its doc is SPACE.md, and the docs, the
 # glossary too, say so. The old names, the projects/ folder and PROJECT.md,
 # are named only on a line that says what a machine set up before keeps.
-words_say_space() {
+case_words_say_space() {
   local f name n
   "$E" help >"$TMP/help" || fail "help exited non-zero"
   : >"$TMP/left"
@@ -811,29 +811,3 @@ words_say_space() {
   done
   grep -qF 'SPACE.md' "$ROOT/GLOSSARY.md" || fail "GLOSSARY.md does not name SPACE.md"
 }
-
-CASES="status_is_quiet_about_just_without_spaces status_notes_a_repo_without_a_justfile status_notes_a_justfile_without_setup
-  status_is_quiet_when_setup_exists status_is_quiet_for_ocnus_own_justfile
-  status_ignores_a_parent_justfile status_notes_an_unreadable_justfile
-  status_says_once_when_just_is_missing
-  space_new_creates_from_template an_older_machine_keeps_projects space_new_refuses_existing space_new_refuses_bad_name
-  space_new_takes_repos space_new_makes_nothing_when_a_repo_is_bad
-  space_new_trusts_its_folder space_new_without_claude_state_writes_none
-  space_new_without_jq_leaves_claude_state space_new_leaves_broken_claude_state
-  space_new_survives_a_temp_file_it_cannot_remove space_new_survives_a_sleep_that_fails
-  space_new_is_quiet_when_a_linked_claude_state_trusts_it space_new_is_not_fooled_by_an_old_jq
-  space_new_leaves_linked_claude_state space_new_leaves_claude_state_in_use
-  space_new_trust_honors_claude_config_dir space_new_trusts_a_path_with_quotes
-  space_new_trusts_the_real_path
-  space_ls_lists space_ls_json_lists space_ls_json_starts_no_helpers_for_plain_paths
-  space_add_links_repo space_add_refuses_non_repo space_add_refuses_duplicates
-  space_add_unknown_space a_repo_can_be_in_two_spaces stale_link_removed_real_file_kept
-  space_open_makes_space space_open_selects_existing space_open_ignores_closed_spaces
-  space_open_finds_the_space_by_its_terminals space_open_needs_the_app space_open_warns_missing_repo
-  space_open_unknown_space status_reports_space_problems honors_ocnus_home
-  space_team_replaces_the_team space_team_without_one_says_how_to_set_it
-  space_team_takes_several_teams space_team_prints_every_team space_team_lists_a_team_once
-  space_team_keeps_the_old_teams_when_a_key_is_bad space_team_reads_a_hand_edited_file
-  space_team_reads_a_teams_file_that_starts_with_a_bom space_team_says_when_the_teams_file_cannot_be_read
-  space_team_refuses_what_is_not_a_team_key space_team_unknown_space
-  help_lists_space_commands project_is_not_a_command the_panels_run_space words_say_space"

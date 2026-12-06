@@ -192,7 +192,7 @@ stacked_demo() {
 # held, as before: task start makes nothing for it, and names the slice
 # below as a card that blocks it. The hand-off wakes no watch, and a pass of
 # the watch asks Linear nothing.
-stack_off_holds_the_slice_above() {
+case_stack_off_holds_the_slice_above() {
   stack_demo off
   local out
   start_slice ABC-101 'First slice'
@@ -227,7 +227,7 @@ stack_off_holds_the_slice_above() {
 # are pending. The slice above's branch is cut from the slice below's, as its
 # worktree has it. `task stack` names the slice below, and each repo's base
 # and commit. The pass after it asks Linear nothing.
-stack_starts_the_slice_above_on_the_slice_below() {
+case_stack_starts_the_slice_above_on_the_slice_below() {
   stack_demo
   local out want
   start_slice ABC-101 'First slice'
@@ -275,7 +275,7 @@ stack_starts_the_slice_above_on_the_slice_below() {
 # that was not sliced from anything: task start holds them, naming the card
 # that holds each and not the slice below, and the watch's pass leaves them,
 # saying why.
-stack_leaves_what_another_card_holds() {
+case_stack_leaves_what_another_card_holds() {
   stack_demo
   local out
   start_slice ABC-101 'First slice'
@@ -323,7 +323,7 @@ stack_leaves_what_another_card_holds() {
 # alone. `task restack`, before its first push, puts them on the slice
 # below's newest commit on GitHub, by a rebase: still its own alone, and
 # nothing is pushed, since GitHub does not have the branch yet.
-stack_keeps_the_slices_own_commits() {
+case_stack_keeps_the_slices_own_commits() {
   stacked_demo
   local out
   commit_in "$W2" two.txt
@@ -366,7 +366,7 @@ below_merges_demo() {
 # its branch with lease, and moves its pull request into the default branch
 # with gh pr edit --base. Nothing is recorded of the slice above until its
 # own pull request merges, into the default branch, at a later pass.
-stack_moves_the_pull_request_once_the_one_below_merges() {
+case_stack_moves_the_pull_request_once_the_one_below_merges() {
   below_merges_demo
   local before
   before=$(on_origin "$API" "$B2")
@@ -410,7 +410,7 @@ stack_moves_the_pull_request_once_the_one_below_merges() {
 # Three slices stacked one on another merge one at a time from the bottom:
 # each pull request goes into the default branch once the one below it has
 # merged, and not before.
-stack_merges_three_slices_from_the_bottom() {
+case_stack_merges_three_slices_from_the_bottom() {
   stacked_demo
   commit_in "$W2" two.txt
   git -C "$W2" push -q -u origin "$B2"
@@ -469,7 +469,7 @@ stack_merges_three_slices_from_the_bottom() {
 # finished. Once the pull request below merges into the default branch with
 # it, the commit at its head is in the default branch, and the next pass
 # records the merges of both.
-stack_records_a_merge_only_in_the_default_branch() {
+case_stack_records_a_merge_only_in_the_default_branch() {
   stacked_demo
   commit_in "$W2" two.txt
   git -C "$W2" push -q -u origin "$B2"
@@ -507,7 +507,7 @@ agent_is() {
 # While the agent works in the slice's worktree, the pass leaves it as it
 # is, its HEAD, its files and its branch on GitHub, and moves nothing; it
 # moves the pull request at a pass after the agent's turn has ended.
-stack_waits_for_a_working_agent() {
+case_stack_waits_for_a_working_agent() {
   below_merges_demo
   agent_is working
   local head files before
@@ -545,7 +545,7 @@ rebasing() {
 # rebase left under way for it to settle, which the passes leave alone; once
 # it is settled, `task restack` again pushes the branch with lease and moves
 # its pull request into main.
-stack_leaves_a_conflict_to_the_agent() {
+case_stack_leaves_a_conflict_to_the_agent() {
   below_merges_demo
   commit_on_origin "$API" main two.txt 'not what the slice wrote'
   agent_is idle
@@ -613,7 +613,7 @@ stack_leaves_a_conflict_to_the_agent() {
 # branch moved on GitHub while it was settled, GitHub refuses the push, and
 # the commit pushed from elsewhere stays, even once this machine has fetched
 # it.
-stack_settles_with_the_lease_it_began_with() {
+case_stack_settles_with_the_lease_it_began_with() {
   stacked_demo
   local out pushed settled
   commit_in "$W2" two.txt
@@ -641,7 +641,7 @@ stack_settles_with_the_lease_it_began_with() {
 # fetched it already, finishing the task below, so it does not push at all;
 # had it not, GitHub would refuse the push with lease, as the next case has
 # it.
-stack_never_pushes_over_a_moved_branch() {
+case_stack_never_pushes_over_a_moved_branch() {
   below_merges_demo
   commit_on_origin "$API" "$B2" elsewhere.txt 'pushed from elsewhere'
   agent_is idle
@@ -667,7 +667,7 @@ stack_never_pushes_over_a_moved_branch() {
 # machine last saw on GitHub: when the branch has moved there since, GitHub
 # refuses it, the commit pushed from elsewhere stays, and the branch is put
 # back where it was. `task restack` stops, saying so.
-stack_pushes_with_lease() {
+case_stack_pushes_with_lease() {
   stacked_demo
   local out head pushed
   commit_in "$W2" two.txt
@@ -747,7 +747,7 @@ three_slices_demo() {
 # branch GitHub has is pushed, with lease. No agent is sent anything, since
 # nothing conflicts, no pull request is moved, and the pass after it finds
 # nothing more to move.
-stack_moves_a_change_below_into_every_slice_above() {
+case_stack_moves_a_change_below_into_every_slice_above() {
   three_slices_demo
   local fix w heads
   commit_in "$W1" fix.txt
@@ -790,7 +790,7 @@ stack_moves_a_change_below_into_every_slice_above() {
 # the worktree as it is, its HEAD and its files, saying why, as does the
 # slice above it; the agent takes the change in its own turn, with `task
 # restack`, which the sdlc skills begin with for a stacked task.
-stack_leaves_a_change_below_to_a_working_agent() {
+case_stack_leaves_a_change_below_to_a_working_agent() {
   three_slices_demo
   agents_are working idle
   local head2 head3 files pushed fix out
@@ -824,7 +824,7 @@ stack_leaves_a_change_below_to_a_working_agent() {
 # no more: the watch's check of the pull request sends nothing of its own.
 # The passes leave the rebase `task restack` began to the agent, and once it
 # is settled, a later change below that conflicts wakes it again.
-stack_wakes_an_agent_once_for_a_change_below_that_conflicts() {
+case_stack_wakes_an_agent_once_for_a_change_below_that_conflicts() {
   two_waiting_demo
   local head pushed want out
   commit_in "$W1" two.txt 'not what the slice above wrote'
@@ -867,7 +867,7 @@ stack_wakes_an_agent_once_for_a_change_below_that_conflicts() {
 # GitHub: when the branch has moved there since, GitHub refuses it, the
 # commit pushed from elsewhere stays, and the worktree is put back as it was.
 # That is no conflict with the slice's work, so its agent is sent nothing.
-stack_moves_a_change_below_only_with_lease() {
+case_stack_moves_a_change_below_only_with_lease() {
   two_waiting_demo
   local head pushed
   commit_on_origin "$API" "$B2" elsewhere.txt 'pushed from elsewhere'
@@ -895,7 +895,7 @@ stack_moves_a_change_below_only_with_lease() {
 # starts it, and a pass sleeps a minute and runs again rather than ending.
 # Once the slice below has merged, nothing is open, and with no card
 # waiting a wake starts nothing and a pass ends.
-stack_keeps_the_watch_running_while_a_stack_is_open() {
+case_stack_keeps_the_watch_running_while_a_stack_is_open() {
   stacked_demo
   local out
   hand ABC-101 'step: pr' 'status: answered' 'answer: a change to the first slice'
@@ -921,7 +921,7 @@ stack_keeps_the_watch_running_while_a_stack_is_open() {
 # remove --force: task.sh's, which it had before it, for a half-made task,
 # and finish.sh's, which throws a research card's task away. No push names
 # a + refspec or -f.
-stack_forces_only_with_lease() {
+case_stack_forces_only_with_lease() {
   local hits
   hits=$(cd "$ROOT" && grep -n -- '--force' cli/lib/*.sh | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#')
   [ "$(printf '%s\n' "$hits" | grep -c '')" = 3 ] || fail "--force is in more or fewer places than three: $hits"
@@ -935,14 +935,3 @@ stack_forces_only_with_lease() {
   printf '%s\n' "$hits" | grep -E -- ' -f( |$)|origin \+|\+refs/' && fail "a push is forced without lease: $hits"
   return 0
 }
-
-CASES="stack_off_holds_the_slice_above stack_starts_the_slice_above_on_the_slice_below
-  stack_leaves_what_another_card_holds stack_keeps_the_slices_own_commits
-  stack_moves_the_pull_request_once_the_one_below_merges stack_merges_three_slices_from_the_bottom
-  stack_records_a_merge_only_in_the_default_branch stack_waits_for_a_working_agent
-  stack_leaves_a_conflict_to_the_agent stack_settles_with_the_lease_it_began_with
-  stack_never_pushes_over_a_moved_branch stack_pushes_with_lease
-  stack_moves_a_change_below_into_every_slice_above stack_leaves_a_change_below_to_a_working_agent
-  stack_wakes_an_agent_once_for_a_change_below_that_conflicts stack_moves_a_change_below_only_with_lease
-  stack_keeps_the_watch_running_while_a_stack_is_open
-  stack_forces_only_with_lease"

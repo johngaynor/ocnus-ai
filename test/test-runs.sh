@@ -107,7 +107,7 @@ EOF
 # too, since a run's folder is its real path. A run whose process has gone,
 # and an entry whose name does not parse, have no line, and the pool is left
 # as it was.
-tests_ls_lists_the_runs_going() {
+case_tests_ls_lists_the_runs_going() {
   local a b c d g first second want before out
   going "$P/demo/tasks/lab-241-some-title/ocnus"; a=$GOING
   going "$P/demo/tasks/lab-7"; b=$GOING
@@ -154,7 +154,7 @@ tests_ls_lists_the_runs_going() {
 # while its worker answers, a slot of a run that is not going counts for none,
 # and a run with OCNUS_TEST_JOBS set can hold more than there are. With
 # getconf failing there are 4, as run.sh counts them.
-tests_ls_says_how_each_run_is_going() {
+case_tests_ls_says_how_each_run_is_going() {
   local a b c d w g n out
   "$E" tests queue >/dev/null || fail "ocnus tests queue exited non-zero"
   going "$TMP/runs/one"; a=$GOING
@@ -198,7 +198,7 @@ tests_ls_says_how_each_run_is_going() {
 # started before the switch; a wait entry is not marked. With share, a wait
 # entry started before the switch, and the rest are not marked. A jobs entry
 # with no run going ahead of it is not marked with queue either.
-tests_ls_marks_a_run_from_before_the_switch() {
+case_tests_ls_marks_a_run_from_before_the_switch() {
   local a b c d g out
   going "$TMP/runs/one"; a=$GOING
   going "$TMP/runs/two"; b=$GOING
@@ -250,7 +250,7 @@ tests_ls_marks_a_run_from_before_the_switch() {
 # what old mode means, and guide/setting-up/test-runs.md names it with the
 # other `ocnus tests` commands. The case's copy of the repo has no docs, so they are read where
 # the tests are.
-readmes_describe_tests_ls() {
+case_readmes_describe_tests_ls() {
   local f=herdr/guide/test-runs-one-at-a-time.md part
   part=$(cat "$ROOT/$f" 2>/dev/null)
   [ -n "$part" ] || { fail "there is no $f"; return; }
@@ -295,7 +295,7 @@ stops_with() {
 # cannot read the settings or the pool, or there is no jq, it stops with one
 # line that says why, the same with --json, and the settings as `tests`
 # refuses them.
-tests_ls_with_no_runs_says_so() {
+case_tests_ls_with_no_runs_says_so() {
   local g before want
   stub ps
   stub lsof
@@ -380,7 +380,7 @@ sidebar_least() {
 # with no run going, so it starts as small as it can be. Its mod.json leaves
 # placing it to the layouts, and titles it Test runs. Its root draws the line
 # above it that the Usage section's does, as CPU's does.
-test_runs_section_sits_under_cpu() {
+case_test_runs_section_sits_under_cpu() {
   local layout=$ROOT/herdr/layouts/default.json one want
   one=$(fit_js '{}' 'console.log(fit(0, 1000).px);') || { fail "$one"; return; }
   jq -e --argjson one "$one" '
@@ -418,7 +418,7 @@ test_runs_section_sits_under_cpu() {
 # child with no px is the Ocnus spaces panel, which needs its min: in a
 # short window the rows that fit show there as on default, and the panel
 # keeps its min.
-test_runs_section_fits_the_window() {
+case_test_runs_section_fits_the_window() {
   local layout others out want
   layout=$(cat "$ROOT/herdr/layouts/default.json")
   # What every other child of the sidebar needs at least, from the layout:
@@ -497,7 +497,7 @@ $want"
 # read the runs or the setting, the section shows what it said on its one
 # line, and an ocnus from before `tests ls`, which answers with its usage or
 # its help, as one too old for the section.
-test_runs_mod_asks_ocnus() {
+case_test_runs_mod_asks_ocnus() {
   local f=$TEST_RUNS_MOD/main.js code runner rest runs want from
   [ -f "$f" ] || { fail "there is no herdr/mods/test-runs/main.js"; return; }
   [ -f "$TEST_RUNS_MOD/fit.js" ] || { fail "there is no herdr/mods/test-runs/fit.js"; return; }
@@ -541,7 +541,7 @@ $(test_runs_code fit.js)"
 # sentence on the default layout in guide/setting-up/install.md names the
 # section right under CPU too. A sentence may wrap onto the next line, so
 # each is read as one.
-readmes_describe_the_test_runs_section() {
+case_readmes_describe_the_test_runs_section() {
   local f=$ROOT/herdr/guide/mods/test-runs.md part text want layout
   grep -qF '| [`mods/test-runs/`](guide/mods/test-runs.md) |' "$ROOT/herdr/README.md" ||
     fail "herdr/README.md's What's here has no row for mods/test-runs/ that links to its docs file"
@@ -564,9 +564,3 @@ readmes_describe_the_test_runs_section() {
   grep -qE 'the Test runs section +right +under +CPU' <<< "$text" ||
     fail "guide/setting-up/install.md does not name the Test runs section right under CPU"
 }
-
-CASES="tests_ls_lists_the_runs_going tests_ls_says_how_each_run_is_going
-  tests_ls_marks_a_run_from_before_the_switch readmes_describe_tests_ls
-  tests_ls_with_no_runs_says_so test_runs_section_sits_under_cpu
-  test_runs_section_fits_the_window test_runs_mod_asks_ocnus
-  readmes_describe_the_test_runs_section"

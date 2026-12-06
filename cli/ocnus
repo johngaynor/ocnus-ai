@@ -948,12 +948,16 @@ TEMPLATE_MARK='<!-- ocnus:template -->'
 # --- the rest of the CLI ----------------------------------------------------
 
 # Sourced, so every file shares the settings above and each other's functions.
+# Every file in cli/lib/ is loaded, with no list, so a new one needs no change
+# here, and none runs code as it loads that needs another loaded first
+# (case_each_lib_loads_alone in test/install.sh). A folder with none, as when
+# ocnus was installed in part, matches nothing.
 LIB=$REPO/cli/lib
-for part in common guard banner progress links recipes trust settings space linear archive tests approval billing chain stack usage cost task brainstorm finish close agents github merges handoff trace asks sessions brief host events commands; do
-  [ -f "$LIB/$part.sh" ] ||
-    { printf 'ocnus: %s is missing; reinstall ocnus\n' "$LIB/$part.sh" >&2; exit 1; }
+for part in "$LIB"/*.sh; do
+  [ -f "$part" ] ||
+    { printf 'ocnus: %s is missing or empty; reinstall ocnus\n' "$LIB" >&2; exit 1; }
   # shellcheck source=/dev/null
-  . "$LIB/$part.sh"
+  . "$part"
 done
 
 # A worktree's copy runs only the commands that read, unless asked (guard.sh).
