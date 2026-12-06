@@ -1,9 +1,10 @@
 # Tests for the Brainstorm chats: `ocnus brainstorm`, which keeps a record of
 # a space's chats, finds them in herdr-core, starts one there and ends one
 # (cli/lib/brainstorm.sh), what each chat is told (prompts/brainstorm.md),
-# and the brainstorm mod that shows them as tabs on the vibe layout
-# (herdr/mods/brainstorm). chat_core stands in for hc, and no case starts a
-# real claude. Sourced by test/run.sh.
+# the brainstorm mod that shows them as tabs on the vibe layout
+# (herdr/mods/brainstorm), and what the docs say of a chat starting a card.
+# chat_core stands in for hc, and no case starts a real claude. Sourced by
+# test/run.sh.
 
 # The space demo, with two repos on this machine and one that is not, and
 # the Linear team ABC, on a machine set up by install, with the harness,
@@ -1012,7 +1013,7 @@ case_brainstorm_tells_the_chat_its_space() {
   [ -n "$prompt" ] || { fail "claude was given no --append-system-prompt=: $(hc_run_argv)"; return; }
   for want in "Brainstorm chat of the ocnus space \`demo\`" "- api: $HOME/Dev/api" "- web: $HOME/Dev/web" \
       "- gone: $HOME/Dev/gone (not on this machine)" "The space's Linear teams: ABC, XYZ." \
-      "ocnus linear new demo 'Export orders as CSV'" "ocnus space team demo"; do
+      "ocnus linear new demo 'Export orders as CSV'" "ocnus task new demo" "ocnus space team demo"; do
     case $prompt in *"$want"*) ;; *) fail "the prompt does not have '$want': $prompt" ;; esac
   done
   case $prompt in *'{space}'* | *'{repos}'* | *'{teams}'*) fail "the prompt has a mark not filled in: $prompt" ;; esac
@@ -1074,8 +1075,17 @@ case_brainstorm_gives_another_harness_no_flags() {
     fail "another harness was given flags: $(hc_run_argv)"
 }
 
-# The prompt says what the chat is, what it may and may not do, and how it
-# makes a card.
+# The prompt says what the chat is, what it may and may not do, how it makes
+# a card, and how it starts one: only when the human tells it to, and never
+# by itself, with `ocnus task new` for its space, and --quick only when
+# asked; straight after making the card when the human asked for both, and
+# not at all when they asked only for a card. It tells the human what the
+# command printed, and tries no other way when it fails. It never runs
+# `ocnus task start` or a step of the build phase, and it does not say that
+# the human starts the work on a card from the card list, as it did before
+# the chat could start one. Each part of the rule on starting a card is
+# wanted in words the rule on making one does not hold, and the other way
+# round, so that neither rule passes for the other.
 case_brainstorm_prompt_says_what_the_chat_is() {
   local f=$ROOT/prompts/brainstorm.md text want
   [ -f "$f" ] || { fail "there is no prompts/brainstorm.md"; return; }
@@ -1083,11 +1093,43 @@ case_brainstorm_prompt_says_what_the_chat_is() {
   for want in 'Brainstorm chat of the ocnus space `{space}`' 'thinks out loud' '{repos}' 'Never change them' \
       'The space'"'"'s Linear teams: {teams}' "You are not a card's agent" 'You have no card' \
       'you record no hand-off with `ocnus task handoff`' 'you run no `sdlc-` skill' \
+      'you never run `ocnus task start` or any step of the build phase' \
       'Make a card only when the human asks for one' 'ocnus linear new {space}' '--team <key>' \
       'the team the human names' 'tell the human the card'"'"'s ID and link' \
-      'When the command fails, tell the human what it said' 'try no other way' \
+      'When the command fails, tell the human what it said' 'try no other way to make the card' \
+      'Start a card only when the human tells you to' 'never by yourself' 'ocnus task new {space}' \
+      'Add `--quick` only when the human asks for the quick path' \
+      'run `ocnus task new` straight after `ocnus linear new`, with the ID that command printed' \
+      'When they asked only for a card, start nothing' 'tell the human what `ocnus task new` printed' \
+      'When `ocnus task new` fails, tell the human what it said' 'try no other way to start the card' \
       '`ocnus space ls` and `ocnus space team {space}`'; do
     case $text in *"$want"*) ;; *) fail "prompts/brainstorm.md does not say '$want'" ;; esac
+  done
+  case $text in *'The human starts the work on a card from the card list'*)
+    fail "prompts/brainstorm.md still says the human starts the work on a card from the card list" ;; esac
+}
+
+# The docs say that the chat starts a card: each of the two guide pages, that
+# it does so only when you tell it to, with `ocnus task new`, and with
+# --quick when you ask for the quick path, and the glossary's Brainstorm chat
+# entry, that it does so only when the human tells it to, with
+# `ocnus task new`. The case's copy of the repo has no docs, so they are read
+# where the tests are, each as one line, since a phrase may wrap onto the
+# next.
+case_brainstorm_docs_say_the_chat_starts_a_card() {
+  local doc text want glossary
+  for doc in guide/tasks/the-brainstorm-chat.md herdr/guide/the-brainstorm-chat.md; do
+    [ -f "$ROOT/$doc" ] || { fail "there is no $doc"; continue; }
+    text=$(tr '\n' ' ' < "$ROOT/$doc")
+    for want in 'starts a card only when you tell it to' '`ocnus task new <space> <card>`' \
+        '`--quick` when you ask for the quick path'; do
+      case $text in *"$want"*) ;; *) fail "$doc does not say '$want'" ;; esac
+    done
+  done
+  glossary=$(awk '/^## / { on = ($0 == "## Brainstorm chat") } on' "$ROOT/GLOSSARY.md" | tr '\n' ' ')
+  [ -n "$glossary" ] || { fail "the glossary has no Brainstorm chat entry"; return; }
+  for want in 'starts a card only when the human tells it to' '`ocnus task new`'; do
+    case $glossary in *"$want"*) ;; *) fail "the glossary's Brainstorm chat does not say '$want': $glossary" ;; esac
   done
 }
 
