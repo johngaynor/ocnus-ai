@@ -23,6 +23,7 @@ ABC-77  merge  38  asked 2026-12-04T10:53:40Z, 18s ago, agent not running
 Each line names the card, the question's kind, its id, and when it was asked.
 Under it come the question's text, any summary the agent recorded, and its options.
 With none waiting it says so.
+With `--all` in the space's place, `ocnus task asks --all` lists the questions that wait on you in every space at once, each with its space, and leaves out a space where none waits (see [Tasks: every space at once](every-space-at-once.md)).
 A question has one of four kinds:
 
 | Kind | What is asking | Its options |

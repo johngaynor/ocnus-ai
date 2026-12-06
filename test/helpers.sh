@@ -313,6 +313,22 @@ EOF
   chmod +x "$TMP/bin/hc"
 }
 
+# herdr-core slow to answer: the stand-in for hc that is in place, whichever
+# it is, waits $1 seconds, with the real sleep, before each answer.
+hc_waits() {
+  mv "$TMP/bin/hc" "$TMP/bin/hc-quick"
+  printf '#!/usr/bin/env bash\n/bin/sleep %s\nexec %q "$@"\n' "$1" "$TMP/bin/hc-quick" > "$TMP/bin/hc"
+  chmod +x "$TMP/bin/hc"
+}
+
+# The seconds since 1970, to the millisecond or so, as jq gives them, and
+# the seconds since such a time: for a case that times a command.
+now() { jq -n now; }
+seconds_since() { jq -n --argjson start "$1" 'now - $start'; }
+
+# Whether the seconds $1 are less than twice the seconds $2.
+under_twice() { jq -en --argjson a "$1" --argjson b "$2" '$a < 2 * $b' >/dev/null; }
+
 # The arguments of the last `hc run` after its --: the command it runs. The
 # session ID an agent's claude is given, as --session-id=<ID>, is new at each
 # start, so it is set aside: the ID alone goes in $TMP/hc-session, which is
@@ -938,6 +954,42 @@ printf '\n%s' "\$status"
 EOF
   chmod +x "$TMP/bin/curl"
 }
+
+# A stand-in for `curl` that answers by the Linear teams a question asks
+# about, for reads made at once, such as `task ls --all`'s, which
+# stub_linear's answers by the number of the call cannot serve. It logs each
+# call as stub_linear does, reads the teams from the request it is given,
+# the variables' teams of --data-binary's body, and answers with
+# $TMP/linear/team-<the teams, a comma between>.json (linear_team_answers),
+# or for teams it has no answer for, with none of them in Linear's teams,
+# then a line holding the HTTP status, 200. While $TMP/linear/wait holds a
+# number of seconds, it waits that long before it answers, with the real
+# sleep (linear_waits).
+stub_linear_by_team() {
+  mkdir -p "$TMP/linear"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/curl"
+printf '%s\n' "$*" >> "$T/curl-calls.log"
+cat >> "$T/curl-stdin.log"
+body=''
+while [ "$#" -gt 0 ]; do
+  [ "$1" != --data-binary ] || body=${2:-}
+  shift
+done
+teams=$(printf '%s' "$body" | jq -r '.variables.teams // [] | join(",")' 2>/dev/null)
+[ ! -f "$T/linear/wait" ] || /bin/sleep "$(cat "$T/linear/wait")"
+cat "$T/linear/team-$teams.json" 2>/dev/null ||
+  printf '%s' '{"data":{"teams":{"nodes":[]},"workflowStates":{"nodes":[]},"issues":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}'
+printf '\n200'
+EOF
+  chmod +x "$TMP/bin/curl"
+}
+
+# What the stand-in that answers by team answers a question about the teams
+# $1, a comma between, such as ABC or ABC,XYZ: $2.
+linear_team_answers() { printf '%s\n' "$2" > "$TMP/linear/team-$1.json"; }
+
+# Linear slow to answer: $1 seconds before each of the stand-in's answers.
+linear_waits() { echo "$1" > "$TMP/linear/wait"; }
 
 # What Linear answers next: one argument for each call, in order.
 linear_answers() {

@@ -28,4 +28,18 @@ It makes the same checks, then puts the session away at once when no agent in th
 Otherwise it starts `task close` in herdr-core, as `task start` does, and returns, and herdr-core waits for the turn to end, however long it takes.
 When it cannot put the session away, as when a program in the tab reports no status, or herdr-core cannot start the wait, it says why on its error output and exits non-zero, and the tab stays open.
 A research card's task stays as it was, unless the card has ended.
+
+With `--task`, it throws away the task of a quick card whose build step handed it back for the full write-up, and puts its build session away (see [Tasks: quick cards](quick-cards.md)):
+
+```sh
+ocnus task close my-space ABC-122 --task
+```
+
+`task new` starts it so, detached, once it has opened the write-up tab of a card whose latest hand-off is `build` `done, then define`.
+It waits for the build agent's turn to end, which is the turn in which it ran `task new`, and ends the agent's Claude session with `/exit`.
+Then it removes each of the task's worktrees, deletes the task's branch in each repo and removes the task's folder, and closes the task's tab, the one named after that folder.
+It throws away work that is not committed and commits that are not merged, since you chose the full write-up, whose approval starts a new task.
+It checks first, before it ends the agent, and changes nothing when a worktree of the task is locked, is not on the task's branch, or is on a branch that has an upstream or is on origin, which may be a pull request's: it says why and exits non-zero, and the task and its tab stay.
+It is refused for a card whose build step has not handed it back, since such a card's task holds the work its pull requests come from.
+It is refused with `--detach` too, since it waits for the build agent's turn.
 See [herdr/guide/putting-the-write-up-away.md](../../herdr/guide/putting-the-write-up-away.md).
