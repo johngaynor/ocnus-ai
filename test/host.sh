@@ -2648,7 +2648,8 @@ doc_keys() {
     grep -o '`[a-z_]*`' | tr -d '`' | LC_ALL=C sort | tr '\n' ' '
 }
 
-# `ocnus help`, README.md's section on recording the host, and the opening
+# `ocnus help`, guide/recording-the-host.md, the file README.md's index gives
+# for recording the host, and the opening
 # of herdr's docs on it and their file on the card form, give the form that
 # asks for a card's readings, and so does the usage a wrong `host` command
 # gets. Their file on a worktree names it. The file on the card form has a
@@ -2666,9 +2667,8 @@ card_report_is_in_the_help_and_the_readmes() {
   grep -qF -- "$form" "$TMP/help" || fail "ocnus help does not give the form: $form"
   out=$("$E" host nonsense 2>&1) && fail "host nonsense exited zero"
   case $out in *'report --card <space> <card> --json'*) ;; *) fail "the usage of host does not name the form: $out" ;; esac
-  awk '/^## / { on = ($0 == "## Recording the host") } on' "$ROOT/README.md" > "$TMP/section"
-  [ -s "$TMP/section" ] || fail "README.md has no section called Recording the host"
-  grep -qF -- "$form" "$TMP/section" || fail "README.md's Recording the host does not give the form: $form"
+  cp "$ROOT/guide/recording-the-host.md" "$TMP/section" 2>/dev/null || fail "there is no guide/recording-the-host.md"
+  grep -qF -- "$form" "$TMP/section" || fail "guide/recording-the-host.md does not give the form: $form"
   for f in "$g/overview.md" "$g/card-report.md"; do
     [ -f "$ROOT/$f" ] || { fail "there is no $f"; continue; }
     grep -qF -- "$form" "$ROOT/$f" || fail "$f does not give the form: $form"

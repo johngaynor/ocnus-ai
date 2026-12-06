@@ -11,6 +11,7 @@
     "cli/ocnus",
     "cli/host-mark",
     "cli/lib/",
+    "guide/",
     "herdr/",
     "prompts/",
     "skills/"

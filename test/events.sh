@@ -830,24 +830,24 @@ EOF
 
 # --- the docs ---------------------------------------------------------------
 
-# `ocnus help` lists the command, README.md's Tasks section says what each
-# kind's line holds, what the list never holds and when a step is not
-# recorded, the bullet for the command in Hand-offs, in its file
+# `ocnus help` lists the command, the task docs, in their file
+# guide/tasks/task-events.md, say what each kind's line holds, what the list
+# never holds and when a step is not recorded, the bullet for the command in Hand-offs, in its file
 # herdr/guide/hand-offs/task-events.md, names every key of the JSON, read
-# from the JSON itself, and the glossary says what an event is. The case's copy of the repo has no READMEs, so they
+# from the JSON itself, and the glossary says what an event is. The case's copy of the repo has no docs, so they
 # are read where the tests are.
 task_events_is_in_the_docs() {
   local help tasks bullet glossary key kind
   help=$("$E" help) || fail "help exited non-zero"
   case $help in *'ocnus task events <space> <card> [--step <step>] [--json]'*) ;; *) fail "ocnus help does not list task events" ;; esac
-  tasks=$(awk '/^## / { on = ($0 == "## Tasks") } on' "$ROOT/README.md")
+  tasks=$(cat "$ROOT/guide/tasks/task-events.md" 2>/dev/null) || fail "there is no guide/tasks/task-events.md"
   for key in 'ocnus task events my-space ABC-122' '`not recorded`' 'never gives' '`--step`'; do
-    case $tasks in *"$key"*) ;; *) fail "README.md's Tasks section does not say: $key" ;; esac
+    case $tasks in *"$key"*) ;; *) fail "guide/tasks/task-events.md does not say: $key" ;; esac
   done
   glossary=$(awk '/^## / { on = ($0 == "## Event") } on' "$ROOT/GLOSSARY.md")
   [ -n "$glossary" ] || fail "the glossary has no Event"
   for kind in edit 'test run' command commit question answer; do
-    case $tasks in *"**$kind**"*) ;; *) fail "README.md's Tasks section does not say what the kind $kind holds" ;; esac
+    case $tasks in *"**$kind**"*) ;; *) fail "guide/tasks/task-events.md does not say what the kind $kind holds" ;; esac
     case $glossary in *"**$kind**"*) ;; *) fail "the glossary's Event does not name the kind $kind" ;; esac
   done
   ev_demo

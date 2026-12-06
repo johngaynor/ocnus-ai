@@ -1,0 +1,33 @@
+# Setting up a machine: the profiles
+
+A phase profile is a Claude Code agent definition: the tools a session has.
+When the harness is `claude`, `task new` starts the agent with `ocnus-write-up`, for the write-up phase, and `task build` with `ocnus-build`, for the build phase, so each agent has only the tools its steps use, whatever your own sessions have.
+Each also gets Linear's MCP server alone, from [agents/linear-mcp.json](../../agents/linear-mcp.json), not the servers of your own sessions.
+Claude Code asks once to sign in to Linear as `linear-server` on a machine where it is not signed in under that name.
+Both start `claude` without `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN`, even when your shell profile or the terminal you run them from exports them, so the agent runs on the Claude subscription you signed in to with `/login`, not on the API, unless you switch every agent to an Anthropic API key you save for ocnus, with `ocnus billing api` (see [Setting up a machine: billing](billing.md)).
+See [herdr/guide/ocnuss-variables.md](../../herdr/guide/ocnuss-variables.md).
+For a research card, `task new` starts the agent with a third phase profile, `ocnus-research`, which has no `Edit` or `Write` tool and can search and read the web (see [Tasks: research cards](../tasks/research-cards.md)).
+
+Each of the four profiles you can set, `write-up`, `build` and the two dev profiles, runs on the model and effort you pick for it, kept in `~/.config/ocnus/settings.json`.
+The research phase profile, `ocnus-research`, has none of its own: it runs on the `write-up` profile's.
+`ocnus install` makes the file, with every profile on Opus at `xhigh` effort, and neither `install` nor `update` changes it once it is there:
+
+```sh
+ocnus profile ls                     # each profile's model and effort
+ocnus profile set build effort high  # change one
+ocnus profile set write-up model sonnet
+```
+
+| Profile | Kind | Runs |
+|---|---|---|
+| `write-up` | phase profile | the agent `task new` starts, for the write-up phase, or with `ocnus-research` for a research card |
+| `build` | phase profile | the agent `task build` starts, for the build phase |
+| `reviewer`, `verifier` | dev profiles | the `ocnus-reviewer` and `ocnus-verifier` subagents, for work on ocnus itself |
+
+A model is one of claude's aliases (`fable`, `opus`, `sonnet`, `haiku`) or a full model name like `claude-opus-5-5`, and an effort is `low`, `medium`, `high`, `xhigh` or `max`.
+`profile set` refuses anything else and leaves the file as it was.
+`task new` and `task build` start `claude` with `--model=` and `--effort=`, which beat the phase profile's own model and your own Claude Code settings; only `CLAUDE_CODE_EFFORT_LEVEL` beats the effort.
+A profile or value the file leaves out is Opus at `xhigh`.
+A file that is not valid settings stops `task new` and `task build` before an agent starts, saying what in it is wrong, and `ocnus status` says so too.
+The file is read with `jq`.
+In Herdr, the settings button, a cog at the right end of the tab bar, shows and changes the same values, and below them [archiving](archiving.md), [the tests setting](test-runs.md), [the breakdown approval](breakdown-approval.md), [billing](billing.md) and [the chain](chain.md), each with a click; see [herdr/guide/mods/agent-settings.md](../../herdr/guide/mods/agent-settings.md#the-settings-button).

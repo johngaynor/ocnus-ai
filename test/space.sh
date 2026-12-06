@@ -803,7 +803,7 @@ words_say_space() {
   done
   [ ! -s "$TMP/left" ] || fail "these lines say project for a space:"$'\n'"$(cat "$TMP/left")"
   [ ! -s "$TMP/old" ] || fail "these lines name projects/ or PROJECT.md for no machine set up before:"$'\n'"$(cat "$TMP/old")"
-  for f in "$TMP/help" "$ROOT/README.md" "$ROOT/herdr/guide/spaces.md"; do
+  for f in "$TMP/help" "$ROOT/guide/spaces.md" "$ROOT/herdr/guide/spaces.md"; do
     name=${f#"$ROOT"/}
     [ "$f" != "$TMP/help" ] || name='ocnus help'
     grep -qF 'SPACE.md' "$f" || fail "$name does not name SPACE.md"
