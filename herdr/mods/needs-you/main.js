@@ -49,12 +49,18 @@
 // from `ocnus task ls --all --json`. A space with none is left out, and one
 // whose questions could not be listed says why under its name. The heading
 // counts them all. An answer goes to the question's own space, and the
-// Dashboard stays. An entry there has neither "Brief me & open →" nor
-// Something else, and no card is opened.
+// Dashboard stays. An entry there has "Brief me & open →" and Something else
+// too, which set ocnus.open as they do in a space, and then show the card's
+// own space, where the opened agent shows it, as a click on that space in
+// the Ocnus spaces panel does: with the commands show.js gives, a copy of
+// that panel's own, for the Herdr space at its folder, or once `ocnus space
+// open` has opened it when Herdr has none. No other click leaves the
+// Dashboard.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, spaces, panes, terminals, theme, window, checking, appHome, shared, setShared, nextCommand } from "herdr";
+import { exec, spaces, panes, terminals, theme, window, checking, appHome, shared, setShared, nextCommand, run, layout, notify } from "herdr";
 import { opened, place, shut, nextCard, pullName } from "./opened.js";
+import { commands, opened as spaceOpened } from "./show.js";
 
 // How often to see whether another space is showing, or Herdr's tabs in it
 // have changed. A change in them is read at once, so a question shows within
@@ -71,6 +77,10 @@ const LIST_TIMEOUT_MS = 30000; // task ls waits up to 20s on Linear
 // task answer waits up to 30s for an agent to end its turn and 15s for it to
 // start on the answer, and a merge asks GitHub.
 const ANSWER_TIMEOUT_MS = 120000;
+// How long after `space open` has answered a click on the Dashboard looks,
+// among Herdr's spaces, for the space it opened, to show it: a few frames,
+// as the Ocnus spaces panel waits for the same reason (see show.js).
+const DRAWN_MS = 100;
 // The shared value that names the card whose agent is open, as {space, card}.
 const OPEN = "ocnus.open";
 const LOG_MS = 6000; // how often to read the open card's log again
@@ -387,6 +397,13 @@ function herdrSees(folders) {
   return JSON.stringify(seen);
 }
 
+// Runs Herdr's commands, each [name, args], in the order given, as the Ocnus
+// spaces panel's show() does. Nothing is awaited between two, so Herdr draws
+// no frame between them (see show.js).
+function runAll(list) {
+  for (const [name, args] of list) run(name, args);
+}
+
 // Most urgent first: the questions in ocnus's order, oldest first, with the
 // merges moved after the rest. Nothing else is put out of ocnus's order.
 const ordered = (questions) => [
@@ -456,6 +473,7 @@ export default class NeedsYou extends View {
     // failed with what ocnus said. Kept until ocnus no longer lists the
     // question.
     this.answers = new Map();
+    this.opening = null; // the space whose `space open` is running, from a click on the Dashboard
     // The opened agent: the card that what follows was read for, as
     // space/card, or null with none open.
     this.openKey = null;
@@ -952,10 +970,49 @@ export default class NeedsYou extends View {
 
   // Something else: opens the card's agent on its conversation, where the
   // human answers in their own words, by setting Herdr's shared value
-  // ocnus.open to the card, which the opened agent shows. It answers nothing
-  // and runs no command. "Brief me & open →" calls it too.
-  open(space, q) {
+  // ocnus.open to the card, which the opened agent shows. It answers
+  // nothing. "Brief me & open →" calls it too. On the Dashboard it then
+  // shows the card's own space, since the opened agent shows a card only of
+  // the space that is showing.
+  open(space, q, cx) {
+    const dashboard = this.onDashboard();
     setShared(OPEN, { space, card: q.card });
+    if (dashboard) this.showSpace(space, cx);
+  }
+
+  // Whether the Dashboard shows, as the shown folder was last read.
+  onDashboard() {
+    const folder = shownFolder();
+    return folder !== null && folder === this.key && folder === this.dashboard;
+  }
+
+  // Shows the ocnus space `name`, from the Dashboard, as a click on it in the
+  // Ocnus spaces panel does (pick() there): with the commands show.js gives
+  // for the Herdr space at its folder, or, when Herdr has none, once `ocnus
+  // space open` has opened it with no error, with those spaceOpened() gives,
+  // after DRAWN_MS. One space opens at a time. When it cannot be opened, a
+  // notification shows what ocnus said, and the Dashboard stays.
+  showSpace(name, cx) {
+    const folder = (this.listed ?? []).find((s) => s.name === name)?.folder ?? null;
+    const open = folder === null ? null : spaces().find((s) => !s.machine && s.folder === folder);
+    if (open) {
+      runAll(commands(layout(), open));
+      return;
+    }
+    if (this.opening) return;
+    this.opening = name;
+    cx.spawn(async (cx) => {
+      let failed = null;
+      try {
+        const r = await this.ocnus(["space", "open", name]);
+        if (r.code !== 0) failed = said(r) || "ocnus space open failed";
+      } catch (e) {
+        failed = `Could not run ocnus: ${e?.message ?? e}`;
+      }
+      if (failed !== null) notify({ title: `Could not open ${name}`, body: failed, level: "error" });
+      else cx.timer.after(DRAWN_MS, () => runAll(spaceOpened(layout(), spaces(), folder)));
+      this.opening = null;
+    });
   }
 
   render() {
@@ -1001,9 +1058,9 @@ export default class NeedsYou extends View {
   // ordered() gives them, under a line with the space's name, or what `task
   // asks --all` said for a space whose questions it could not list. A space
   // with none is left out, and when none waits anywhere, one line says so.
-  // An entry here opens no agent: it has neither "Brief me & open →" nor
-  // Something else, until opening an agent from the Dashboard shows it in its
-  // own space. `titlesOf` gives a space's titles, by card ID.
+  // An entry here is drawn as in the question's own space, and its "Brief me
+  // & open →" and Something else show that space (open). `titlesOf` gives a
+  // space's titles, by card ID.
   boardItems(board, titlesOf, answers, line, t) {
     const items = [];
     for (const p of board) {
@@ -1017,7 +1074,7 @@ export default class NeedsYou extends View {
       const titles = titlesOf(p.space);
       for (const q of ordered(p.questions)) {
         items.push(this.entry(p.space, q, titles.get(String(q.card ?? "").toUpperCase()) ?? null,
-          answers.get(keyOf(p.space, q)) ?? null, t, false, false));
+          answers.get(keyOf(p.space, q)) ?? null, t));
       }
     }
     return items.length ? items : [line(NOTHING, t.dim)];
@@ -1071,9 +1128,8 @@ export default class NeedsYou extends View {
   // agent. `title` is null for a card `task ls` did not list. `st` is what
   // became of a click, or null. The list and the opened agent both draw a
   // question with this, the opened agent with `inOpened`, which leaves out
-  // the link to itself. With `opens` false, as on the Dashboard, it has no
-  // way to open the agent: neither that link nor Something else.
-  entry(space, q, title, st, t, inOpened = false, opens = true) {
+  // the link to itself.
+  entry(space, q, title, st, t, inOpened = false) {
     const color = q.kind === "merge" ? t.done : t.blocked;
     const taken = st?.state === "sending" || st?.state === "sent";
     const when = [q.step, waited(q.seconds)].filter(Boolean).join(" · ");
@@ -1096,16 +1152,17 @@ export default class NeedsYou extends View {
         .child(`This card used ${used}.`)))
       .when(st?.state === "failed", (el) => el.child(div().text_size(12).text_color(t.blocked).whitespace_normal()
         .child(st.said)))
-      .when(!taken, (el) => el.child(HAS_BUTTONS.has(q.kind) ? this.buttons(space, q, t) : this.rows(space, q, t, opens)))
+      .when(!taken, (el) => el.child(HAS_BUTTONS.has(q.kind) ? this.buttons(space, q, t) : this.rows(space, q, t)))
       .when(taken, (el) => el.child(this.status(st, t)))
-      .when(opens && !inOpened, (el) => el.child(this.openLink(space, q, t)));
+      .when(!inOpened, (el) => el.child(this.openLink(space, q, t)));
   }
 
   // "Brief me & open →": opens the card's agent, as Something else does, by
-  // setting ocnus.open. It answers nothing and runs no command.
+  // setting ocnus.open, and on the Dashboard shows its space (open). It
+  // answers nothing.
   openLink(space, q, t) {
     return h_flex().justify_end().child(div().id(`ask-${q.id}-open`).flex_none().text_size(12).text_color(t.muted)
-      .cursor_pointer().hover((s) => s.opacity(0.8)).on_click(() => this.open(space, q)).child("Brief me & open →"));
+      .cursor_pointer().hover((s) => s.opacity(0.8)).on_click((_e, cx) => this.open(space, q, cx)).child("Brief me & open →"));
   }
 
   // A permission prompt's, an approval's or a merge's options as buttons in a
@@ -1139,14 +1196,13 @@ export default class NeedsYou extends View {
 
   // An agent's own options as a stack of rows, in its order, each with its
   // number and the option as the agent wrote it, on as many lines as it
-  // needs; then Something else, numbered after them, which opens the agent,
-  // but where `opens` is false, as on the Dashboard.
-  rows(space, q, t, opens = true) {
+  // needs; then Something else, numbered after them, which opens the agent.
+  rows(space, q, t) {
     const options = ownOptions(q);
     return v_flex().gap(6)
       .children(options.map((o, i) => this.row(`ask-${q.id}-${i}`, i + 1, o, t,
         (_e, cx) => this.answer(space, q, o, o, cx))))
-      .when(opens, (el) => el.child(this.row(`ask-${q.id}-else`, options.length + 1, SOMETHING_ELSE, t, () => this.open(space, q))));
+      .child(this.row(`ask-${q.id}-else`, options.length + 1, SOMETHING_ELSE, t, (_e, cx) => this.open(space, q, cx)));
   }
 
   row(id, n, text, t, action) {

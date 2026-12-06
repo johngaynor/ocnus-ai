@@ -227,6 +227,8 @@ While the Dashboard shows, Needs you has the questions that wait on you in every
 - **Each space's questions come in the order its own list has them**, the merges after the rest, and a space with none is left out.
   When none waits in any space, one line says so, and a space whose questions could not be listed says why under its name.
 - **A click on an option answers the question in its own space**, with `ocnus task answer <space> <card> <question> <option>`, and shows `✓ Sent:` as it does there, with the Dashboard still showing.
-- **An entry has neither `Brief me & open →` nor Something else**, and no agent opens on the Dashboard.
+- **`Brief me & open →` and Something else show the card's space**, with its agent opened, as they open it there (see [Opening an agent from it](../the-dashboard.md#opening-an-agent-from-it)).
+  Each sets the card as the one whose agent is open, then shows its space as a click on that space in the Ocnus spaces panel does, with `ocnus space open` first for a space that is not open in Herdr.
+  No other click leaves the Dashboard, and the opened agent never shows on the Dashboard itself.
 - **The heading counts every space's questions.**
 - **It tells the Dashboard by its folder**, the one `ocnus space ls --json` gives under the key `dashboard`, as it tells a space by the space's folder.
