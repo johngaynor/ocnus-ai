@@ -572,18 +572,18 @@ task_brief_keeps_a_brief_whose_transcript_has_gone() {
 
 # --- the docs ---------------------------------------------------------------
 
-# The help and README say how to get an agent's brief from outside its tab,
-# that a new one is a model call, when the kept one is given again, and
-# --refresh. Hand-offs names each key of task brief's JSON, read from the JSON
+# The help, and the task docs in their file guide/tasks/task-brief.md, say
+# how to get an agent's brief from outside its tab, that a new one is a
+# model call, when the kept one is given again, and --refresh. Hand-offs names each key of task brief's JSON, read from the JSON
 # itself, in its file herdr/guide/hand-offs/task-brief.md. The glossary's Brief covers a brief made this way, and no longer
 # says a brief is in the session only.
 task_brief_is_in_the_docs() {
-  local help tasks key glossary
+  local help tasks key glossary doc=guide/tasks/task-brief.md
   help=$("$E" help) || fail "help exited non-zero"
   case $help in *'ocnus task brief <space> <card> [--json] [--refresh]'*) ;; *) fail "ocnus help does not list task brief" ;; esac
-  tasks=$(awk '/^## / { on = ($0 == "## Tasks") } on' "$ROOT/README.md")
+  tasks=$(cat "$ROOT/$doc" 2>/dev/null) || fail "there is no $doc"
   for key in 'ocnus task brief my-space ABC-122' 'A new brief is a model call' 'gives the kept one' '`--refresh`'; do
-    case $tasks in *"$key"*) ;; *) fail "README.md's Tasks section does not say: $key" ;; esac
+    case $tasks in *"$key"*) ;; *) fail "$doc does not say: $key" ;; esac
   done
   brief_demo
   run_brief --json

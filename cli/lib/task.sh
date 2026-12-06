@@ -154,15 +154,18 @@ account_args() {
 # it leaves in CARD_NOTE for `task new` to say once nothing else can stop it.
 # It leaves the card's type in Linear in CARD_TYPE, which picks the agent
 # `task new` starts: nothing when the card has none, or Linear was not asked.
-CARD_TYPE='' CARD_NOTE=''
+# Its title in Linear goes in CARD_TITLE, which names a research card's task.
+CARD_TYPE='' CARD_TITLE='' CARD_NOTE=''
 check_card() {
   local card=$1 out rc=0
-  CARD_TYPE='' CARD_NOTE=''
+  CARD_TYPE='' CARD_TITLE='' CARD_NOTE=''
   # Only 0 prints anything on stdout, and only 3 on stderr, so the two
   # together are the card on 0 and why on 3.
   out=$(linear_card_known "$card" 2>&1) || rc=$?
   case $rc in
-    0) CARD_TYPE=$(printf '%s' "${out##*$'\n'}" | jq -r '.type // empty' 2>/dev/null) || CARD_TYPE='' ;;
+    0) out=${out##*$'\n'}
+       CARD_TYPE=$(printf '%s' "$out" | jq -r '.type // empty' 2>/dev/null) || CARD_TYPE=''
+       CARD_TITLE=$(printf '%s' "$out" | jq -r '.title // empty' 2>/dev/null) || CARD_TITLE='' ;;
     2) ;;
     1) die "Linear has no card $card that the saved key can see. Check the ID, then run this again." ;;
     # Only the first sentence of why: the rest of linear_ask's message is
@@ -307,13 +310,25 @@ open_agent_tab() {
 # card has a type.
 #
 # A card Linear says is typed research gets the research agent instead, in
-# the same tab, with the research profile on the write-up's model and effort:
-# it answers the card's question on the card, and its one step, research,
-# takes the write-up phase's place, so its session is recorded as a write-up
-# session. A card of any other type, or with none, or whose type Linear did
-# not give, is written up; sdlc-define stops on one that is typed research.
+# a tab of the same name, with the research profile on the write-up's model
+# and effort: it answers the card's question on the card, and its one step,
+# research, takes the write-up phase's place, so its session is recorded as
+# a write-up session. A card of any other type, or with none, or whose type
+# Linear did not give, is written up; sdlc-define stops on one that is typed
+# research.
+#
+# A research card's agent works in a task of its own, which this makes as
+# `task start` makes one, from each repo's latest default branch, but with
+# each worktree detached there, so that no branch is made: the agent can run
+# code, such as tests that fail, and leave each repo's own checkout as it
+# was. Its tab starts in the task, in the worktree when the space has one
+# repo. A card has one task, so a research card that has one still, where its
+# agent works or was left, is refused before anything is made. Once the card
+# ends, `task close` throws the task away (close.sh), and when no tab can be
+# opened for it, it is removed at once.
 task_new() {
   local name=${1:-} card=${2:-} dir skill prompt skills=$CARD_SKILLS first=$CARD_PROMPT profile=$CARD_PROFILE kind=''
+  local folder repos=() repo task tdir='' f low
   dir=$(space_dir "$name")
   [ -n "$card" ] ||
     die "which card? Usage: ocnus task new $name <card>, like: ocnus task new $name ABC-122"
@@ -342,17 +357,52 @@ task_new() {
   [ -f "$first" ] || die "the agent's first message is missing from $first"
   prompt=$(sed -e "s/{card}/$card/g" -e "s/{space}/$name/g" "$first")
   [ -z "$CARD_NOTE" ] || say "$CARD_NOTE"
+  # A research card's task is checked, and its repos fetched, before
+  # anything is made. Its name is the one a branch of the card would end in,
+  # and any folder of the card's in the space's tasks is its task, as
+  # task_folder (finish.sh) finds one.
+  if [ "$kind" = research ]; then
+    low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
+    for f in "$dir/tasks/$low" "$dir/tasks/$low-"*; do
+      [ -e "$f" ] || [ -L "$f" ] || continue
+      die "$card has a task already, at $f, so no second agent was started. Its agent works there, or stopped before the card was closed and left it: go on in its tab, $card, or throw the task away and run this again (see herdr/guide/research-cards.md). Nothing was changed."
+    done
+    while IFS= read -r repo; do repos+=("$repo"); done < <(space_repos "$dir")
+    for repo in ${repos[@]+"${repos[@]}"}; do
+      is_repo "$repo" || die "$repo is missing or is not a git repo (see: ocnus status)"
+    done
+    task=$(task_slug "$card" "$CARD_TITLE")
+    tdir=$dir/tasks/$task
+    task_bases '' ${repos[@]+"${repos[@]}"}
+  fi
 
   sync_links "$dir"
   # `space new` does this too. Here it covers a space made before it did,
   # or on a day Claude Code's file could not be written. It comes before the
   # tab, because the agent meets the trust question the moment it starts.
+  # A research card's task is inside the space's folder, so it is covered
+  # too, but for a worktree, which takes the trust of its repo's checkout.
   trust_space "$name"
-  # The tab is named after the card, in the space's folder. The argv is env's
-  # words, the harness and its profile's flags, the session's flag, then the
-  # agent's first message.
-  open_agent_tab "$name" "$dir" "$dir" "$card" "$card" "$prompt" ${AGENT_ENV[@]+"${AGENT_ENV[@]}"} \
-    "$HARNESS" ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"} ${SESSION_ARGS[@]+"${SESSION_ARGS[@]}"} || die "$AGENT_ERROR"
+  # The tab starts in the space's folder, or in a research card's task: in
+  # the worktree with one repo, where git and the repo's own docs work as
+  # usual, and in the task folder above them otherwise. Until the tab is
+  # open, a failure removes the task (task_make).
+  folder=$dir
+  if [ "$kind" = research ]; then
+    say "Making task '$task' for $card in $tdir, on no branch: it is thrown away once the card is closed"
+    task_make "$tdir" '' ${repos[@]+"${repos[@]}"}
+    folder=$tdir
+    [ "${#repos[@]}" -ne 1 ] || folder=$tdir/${repos[0]##*/}
+  fi
+  # The tab is named after the card. The argv is env's words, the harness
+  # and its profile's flags, the session's flag, then the agent's first
+  # message.
+  open_agent_tab "$name" "$dir" "$folder" "$card" "$card" "$prompt" ${AGENT_ENV[@]+"${AGENT_ENV[@]}"} \
+    "$HARNESS" ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"} ${SESSION_ARGS[@]+"${SESSION_ARGS[@]}"} ||
+    die "$AGENT_ERROR${tdir:+ The task made for it was removed.}"
+  UNDO_DIR=''
+  trap - EXIT INT TERM
+  [ "$kind" != research ] || [ "${#repos[@]}" -ne 1 ] || repo_trust_note "${repos[0]}"
   record_start "$name" "$card" ${kind:+"$kind"}
   session_record "$name" "$card" write-up "$HARNESS" "$SESSION"
   # An agent is open now, so recording, when it is on, starts (host.sh), and
@@ -376,6 +426,9 @@ task_new() {
 # `task start` makes a folder in a space's tasks/ folder, named after its
 # branch's description, holding one git worktree per repo of the space:
 #   tasks/abc-122-short-title/api   a worktree of api on feat/abc-122-short-title
+# `task new` makes one the same way for a research card, named as a branch
+# of the card would be, with each worktree detached at its repo's default
+# branch, on no branch.
 
 # Branch names follow Conventional Branch 1.1.0 (https://conventionalbranch.org):
 # <type>/<description>. Trunk names (main, master, develop) have no type, so
@@ -406,6 +459,18 @@ short_name() {
   printf '%s' "$short"
 }
 
+# A card's task's name: its ID in lower case, then the short name of its
+# title, as in abc-122-export-orders-as-csv, or its ID alone for a title with
+# no plain words. A card's branch is its type, a slash, then this, so the
+# name of a task `task start` makes is its branch's without the type; a
+# research card's task, which `task new` makes, has no branch.
+#   task_slug <card ID> <title>
+task_slug() {
+  local short
+  short=$(printf '%s' "$2" | short_name)
+  printf '%s%s\n' "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" "${short:+-$short}"
+}
+
 # Name the branch a card's task is on, <type>/<card ID>-<short name>: like
 # feat/abc-122-export-orders-as-csv. It leaves the branch in BRANCH, in
 # BRANCH_NOTES what `task start` says about where the type and title came
@@ -430,7 +495,7 @@ short_name() {
 # the blockers were not checked.
 BRANCH='' BRANCH_NOTES=() CARD_PARENT='' CARD_STATUS='' CARD_OPEN=''
 card_branch() {
-  local name=$1 card=$2 given_type=${3:-} given_title=${4:-} found out rc=0 type title short branch parent
+  local name=$1 card=$2 given_type=${3:-} given_title=${4:-} found out rc=0 type title branch parent
   BRANCH='' BRANCH_NOTES=() CARD_PARENT='' CARD_STATUS='' CARD_OPEN='' STACK_BELOW=''
   if [ -z "$given_type" ]; then
     [ -n "${LINEAR_API_KEY:-}" ] ||
@@ -487,19 +552,19 @@ card_branch() {
     # The reason is in the note above: Linear was not asked.
     BRANCH_NOTES+=("$card's blockers were not checked, since Linear was not asked: it starts whether or not a card that blocks it is done")
   fi
-  short=$(printf '%s' "$title" | short_name)
-  branch=$type/$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')${short:+-$short}
+  branch=$type/$(task_slug "$card" "$title")
   valid_branch "$branch" ||
     die "$card's type in Linear is '$type', which is not a branch type, so its branch cannot be named. Set its type to feat, fix or chore (see https://conventionalbranch.org)."
   BRANCH=$branch
 }
 
-# A research card has no branch, worktree or task: its agent answers its
-# question on the card, in the tab `task new` opens. So `task start` stops on
-# one, before anything is made, and says how to start it.
+# A research card has no branch: `task new` makes its task, a worktree of
+# each repo on no branch, where its agent answers its question on the card.
+# So `task start` stops on one, before anything is made, and says how to
+# start it.
 #   no_research_task <space> <card ID, in upper case>
 no_research_task() {
-  die "$2 is a research card, which has no branch or task: its agent answers its question on the card. Start it with: ocnus task new $1 $2"
+  die "$2 is a research card, which has no branch: task new makes its task, on no branch, where its agent answers its question on the card. Start it with: ocnus task new $1 $2"
 }
 
 has_origin() { git -C "$1" remote get-url origin >/dev/null 2>&1; }
@@ -521,25 +586,95 @@ base_ref() {
   git -C "$repo" rev-parse --abbrev-ref HEAD
 }
 
+# Fetch each repo of a task, then find the ref each one's worktree starts
+# from (base_ref), into TASK_BASES, in the order of the repos, or stop before
+# anything is made. The fetch comes first, so that the task starts from the
+# latest default branch, and so that the check on a branch sees what is on
+# the remote: with a branch given, it stops when a repo has it already, here
+# or on its remote. A research card's task has none.
+#   task_bases <branch, or ''> <repo>...
+TASK_BASES=()
+task_bases() {
+  local branch=$1 repo base what=branch
+  shift
+  [ -n "$branch" ] || what=worktree
+  TASK_BASES=()
+  for repo in "$@"; do
+    has_origin "$repo" || continue
+    git -C "$repo" fetch -q origin 2>/dev/null ||
+      say "  warning: could not fetch ${repo##*/}; starting from what is local"
+  done
+  for repo in "$@"; do
+    if [ -n "$branch" ] && { resolves "$repo" "refs/heads/$branch" || resolves "$repo" "refs/remotes/origin/$branch"; }; then
+      die "branch '$branch' already exists in ${repo##*/}"
+    fi
+    base=$(base_ref "$repo" 2>/dev/null) && resolves "$repo" "$base" ||
+      die "${repo##*/} has no commit to start a $what from"
+    TASK_BASES+=("$base")
+  done
+}
+
 # What the current `task start` is in the middle of making, so that it can be
 # removed if the run fails or is interrupted. Empty when nothing is half-made.
 UNDO_DIR='' UNDO_BRANCH=''
 MADE=()   # the repos a worktree has been started in
 
 # Remove a half-made task. The task folder and the branch did not exist before
-# the run (task_start checks both), so this never removes someone's work.
+# the run (task_start and task_new check both), so this never removes
+# someone's work. A research card's task has no branch to delete.
 task_undo() {
   local tdir=$UNDO_DIR branch=$UNDO_BRANCH repo
   [ -n "$tdir" ] || return 0
   UNDO_DIR=''
   for repo in ${MADE[@]+"${MADE[@]}"}; do
     git -C "$repo" worktree remove --force "$tdir/${repo##*/}" >/dev/null 2>&1 || true
-    git -C "$repo" branch -q -D "$branch" >/dev/null 2>&1 || true
+    [ -z "$branch" ] || git -C "$repo" branch -q -D "$branch" >/dev/null 2>&1 || true
   done
   rm -f "$tdir/CLAUDE.md" "$tdir/AGENTS.md"
   rmdir "$tdir" 2>/dev/null || true
   rmdir "${tdir%/*}" 2>/dev/null || true
   [ ! -e "$tdir" ] || printf 'ocnus: could not remove everything in %s\n' "$tdir" >&2
+}
+
+# Make a task's folder, holding a worktree of each repo, from its ref in
+# TASK_BASES: the one task_bases found, or for a slice stacked on the slice
+# below, that slice's branch (task_start). With several repos, or none, it
+# links to the space's doc, since the tab starts in the folder then. Each
+# worktree is on the branch given, new from that ref, or with none, detached
+# at it, as a research card's task is. From here until the caller turns it
+# off, with UNDO_DIR='' and `trap - EXIT INT TERM`, any failure or
+# interruption removes what was made (task_undo).
+#   task_make <the task's folder> <branch, or ''> <repo>...
+task_make() {
+  local tdir=$1 branch=$2 repo base i=0
+  shift 2
+  MADE=() UNDO_DIR=$tdir UNDO_BRANCH=$branch
+  trap task_undo EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  mkdir -p "$tdir"
+  for repo in "$@"; do
+    base=${TASK_BASES[$i]}; i=$((i + 1))
+    # Recorded before the attempt: a failed `worktree add` can leave its branch.
+    MADE+=("$repo")
+    # --no-track: the branch is new work, not a copy of the default branch, so
+    # a plain push or pull must not go to or from it.
+    # -f: reuse a path git still has registered for a folder deleted by hand.
+    if [ -n "$branch" ]; then
+      git -C "$repo" worktree add -q -f --no-track -b "$branch" "$tdir/${repo##*/}" "$base" ||
+        die "could not make a worktree in ${repo##*/}; the task was not made"
+    else
+      git -C "$repo" worktree add -q -f --detach "$tdir/${repo##*/}" "$base" ||
+        die "could not make a worktree in ${repo##*/}; the task was not made"
+    fi
+    say "  worktree  ${repo##*/} (from $base)"
+  done
+  # With several repos, or none, the session starts in the task folder, so
+  # the space's doc is linked there for an agent to read.
+  if [ "$#" -ne 1 ]; then
+    ln -s "../../$SPACE_DOC" "$tdir/CLAUDE.md"
+    ln -s "../../$SPACE_DOC" "$tdir/AGENTS.md"
+  fi
 }
 
 # The commands that get a new task ready to work in, for the line its tab
@@ -772,7 +907,7 @@ task_start() {
   core_ready
 
   # Check everything before making anything.
-  local all=() repos=() bases=() repo base i tdir
+  local all=() repos=() repo i tdir
   while IFS= read -r repo; do all+=("$repo"); done < <(space_repos "$dir")
   [ "${#all[@]}" -gt 0 ] ||
     die "space '$name' has no repos. Add one with: ocnus space add $name <path>"
@@ -815,36 +950,29 @@ task_start() {
   task=$(task_name "$branch")
   tdir=$dir/tasks/$task
   [ ! -e "$tdir" ] || die "task '$task' already exists at $tdir"
-  # Fetch first, so that the branch check below sees what is on the remote
-  # and the task starts from the latest default branch.
-  for repo in "${repos[@]}"; do
-    has_origin "$repo" || continue
-    git -C "$repo" fetch -q origin 2>/dev/null ||
-      say "  warning: could not fetch ${repo##*/}; starting from what is local"
-  done
+  task_bases "$branch" "${repos[@]}"
   # A slice stacked on the slice below starts from the slice below's branch,
-  # as its task's worktree has it, in each repo that has one (stack.sh).
-  local below_dir='' below_wt below_branch stack_bases=() stack_shas=()
+  # as its task's worktree has it, in each repo that has one (stack.sh), in
+  # place of the default branch task_bases found.
+  local below_dir='' below_wt below_branch base stack_bases=() stack_shas=()
   if [ -n "$STACK_BELOW" ]; then
     below_dir=$(task_folder "$dir" "$STACK_BELOW" 2>/dev/null) || below_dir=''
   fi
+  i=0
   for repo in "${repos[@]}"; do
-    if resolves "$repo" "refs/heads/$branch" || resolves "$repo" "refs/remotes/origin/$branch"; then
-      die "branch '$branch' already exists in ${repo##*/}"
-    fi
-    base=$(base_ref "$repo" 2>/dev/null) && resolves "$repo" "$base" ||
-      die "${repo##*/} has no commit to start a branch from"
+    base=${TASK_BASES[$i]}
     below_wt=$below_dir/${repo##*/}
     if [ -n "$below_dir" ] && [ -f "$below_wt/.git" ]; then
       below_branch=$(git -C "$below_wt" symbolic-ref -q --short HEAD 2>/dev/null) && resolves "$repo" "refs/heads/$below_branch" ||
         die "$STACK_BELOW's worktree of ${repo##*/}, $below_wt, is not on a branch, as while a rebase or a merge is under way there, so $card cannot start on it. Run this again once it is."
       base=$below_branch
+      TASK_BASES[$i]=$base
       stack_bases+=("$below_branch")
     else
       stack_bases+=("${base#origin/}")
     fi
     stack_shas+=("$(git -C "$repo" rev-parse "$base^{commit}")")
-    bases+=("$base")
+    i=$((i + 1))
   done
   sync_links "$dir"
 
@@ -853,31 +981,8 @@ task_start() {
     say "  stacked   on $STACK_BELOW, which has passed its review step: each repo's branch starts from $STACK_BELOW's branch, where it has one"
   START_NOTES=()
   for note in ${BRANCH_NOTES[@]+"${BRANCH_NOTES[@]}"}; do start_note "$note"; done
-  # From here until the worktrees and links are all made, any failure or
-  # interruption removes what was made.
-  MADE=() UNDO_DIR=$tdir UNDO_BRANCH=$branch
-  trap task_undo EXIT
-  trap 'exit 130' INT
-  trap 'exit 143' TERM
-  mkdir -p "$tdir"
-  i=0
-  for repo in "${repos[@]}"; do
-    base=${bases[$i]}; i=$((i + 1))
-    # Recorded before the attempt: a failed `worktree add` can leave its branch.
-    MADE+=("$repo")
-    # --no-track: the branch is new work, not a copy of the default branch, so
-    # a plain push or pull must not go to or from it.
-    # -f: reuse a path git still has registered for a folder deleted by hand.
-    git -C "$repo" worktree add -q -f --no-track -b "$branch" "$tdir/${repo##*/}" "$base" ||
-      die "could not make a worktree in ${repo##*/}; the task was not made"
-    say "  worktree  ${repo##*/} (from $base)"
-  done
-  # With several repos the session starts in the task folder, so the space's
-  # doc is linked there for an agent to read.
-  if [ "${#repos[@]}" -gt 1 ]; then
-    ln -s "../../$SPACE_DOC" "$tdir/CLAUDE.md"
-    ln -s "../../$SPACE_DOC" "$tdir/AGENTS.md"
-  fi
+  # Once the worktrees and links are all made, the task is there to keep.
+  task_make "$tdir" "$branch" "${repos[@]}"
   UNDO_DIR=''
   trap - EXIT INT TERM
   # Where each repo's branch sits, for `task stack` and `task restack`, and

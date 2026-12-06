@@ -1739,12 +1739,14 @@ review_profiles_are_named_with_only_their_tools() {
 }
 
 # The rules that every review prompt used to repeat are in the profiles, so a
-# prompt can leave them out.
+# prompt can leave them out. They send the reviewer to the docs through both
+# READMEs' indexes, to the files under `guide/` and under `herdr/guide/`: the
+# first is looked for with its backticks, since `herdr/guide/` holds guide/.
 review_profiles_carry_the_review_rules() {
   local f want
   for f in $REVIEW_PROFILES; do
     for want in '~/.config/ocnus/.env' LINEAR_API_KEY api.linear.app herdr-app 'mktemp -d' \
-        OCNUS_HOME '~/Dev/ocnus' 'bash 3.2' subagents CLAUDE.md README.md herdr/README.md herdr/guide/; do
+        OCNUS_HOME '~/Dev/ocnus' 'bash 3.2' subagents CLAUDE.md README.md herdr/README.md herdr/guide/ '`guide/`'; do
       grep -qF -- "$want" "$f" || fail "${f##*/} does not mention $want"
     done
   done
@@ -1840,17 +1842,32 @@ task_research_prompt_drives_the_research() {
   ! grep -qF 'ocnus task start' "$prompt" || fail "the task-research prompt starts a task"
 }
 
-# The research step reads and searches alone: it runs no code, changes
-# nothing in the space, commits nothing, pushes nothing and opens no pull
-# request. Its profile has no Edit or Write tool, and it says so.
-research_changes_nothing_but_the_card() {
-  local text want
-  text=$(research_skill)
+# The research step reads and searches, and runs code only in the
+# worktrees of the card's task, never in a repo's own checkout. It changes
+# nothing else in the space, leaves each worktree on no branch, commits
+# nothing, pushes nothing and opens no pull request. Its profile has no Edit
+# or Write tool, and says the same. Lines are joined, so a sentence a line
+# break splits is still found.
+research_runs_code_only_in_its_task() {
+  local text profile want
+  text=$(research_skill | tr '\n' ' ')
   [ -n "$text" ] || { fail "there is no skills/sdlc-research/SKILL.md"; return; }
-  for want in 'Run no code' 'Change nothing in the space' 'no Edit or Write tool' 'Commit nothing' \
-      'Push nothing and open no pull request' 'WebSearch' 'WebFetch' 'ocnus linear read <card ID>'; do
+  for want in "Run code only in the card's task" 'a worktree of each of the space'"'"'s repos, detached there' \
+      "Never run code in a repo's own checkout" 'the way the repo'"'"'s docs say' \
+      'Change nothing in the space but the task' 'leave each worktree on no branch' 'no Edit or Write tool' \
+      'Commit nothing' 'Push nothing and open no pull request' 'WebSearch' 'WebFetch' 'ocnus linear read <card ID>'; do
     case $text in *"$want"*) ;; *) fail "sdlc-research does not say: $want" ;; esac
   done
+  case $(printf '%s' "$text" | tr '[:upper:]' '[:lower:]') in
+    *'run no code'* | *'runs no code'*) fail "sdlc-research still says it runs no code" ;;
+  esac
+  profile=$(tr '\n' ' ' < "$REPO/agents/ocnus-research.md")
+  for want in "only in the worktrees of the card's task, never in a repo's own checkout" 'no Edit or Write tool'; do
+    case $profile in *"$want"*) ;; *) fail "the research profile does not say: $want" ;; esac
+  done
+  case $(printf '%s' "$profile" | tr '[:upper:]' '[:lower:]') in
+    *'run no code'*) fail "the research profile still says it runs no code" ;;
+  esac
 }
 
 # It writes each of its three sections with the command, below the card's
@@ -1914,7 +1931,7 @@ define_stops_on_a_research_card() {
 }
 
 RESEARCH_CASES="research_profile_has_only_its_tools task_research_prompt_drives_the_research
-  research_changes_nothing_but_the_card research_writes_its_sections_with_the_command
+  research_runs_code_only_in_its_task research_writes_its_sections_with_the_command
   research_always_asks_once research_closes_the_card_with_merged_next define_stops_on_a_research_card"
 
 # --- the brief --------------------------------------------------------------
