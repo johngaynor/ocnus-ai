@@ -4605,10 +4605,13 @@ mod_function() { printf '%s\n' "$1" | awk -v m="$2" 'index($0, m) == 1 { on = 1 
 # function, which answers it. Trace's bars are never under 3px wide, and it
 # shows what task log said when it could not read the log. The brief comes
 # from task brief, with --refresh only from Refresh, and the opened agent
-# says when one is being made and why there is none. The mod may take the
-# keyboard; Escape on its root, and "← Needs you", clear ocnus.open; and Next
-# opens the card of the entry after the open card's in the list's order,
-# going round from the last to the first.
+# says when one is being made and why there is none. Under it, where the
+# card sits among slices comes from linear place, read on its own when the
+# card is opened and again on Refresh, and shows as ocnus gives it whether
+# or not there is a brief, or what linear place said in its place when it
+# failed. The mod may take the keyboard; Escape on its root, and "← Needs
+# you", clear ocnus.open; and Next opens the card of the entry after the
+# open card's in the list's order, going round from the last to the first.
 case_opened_agent_asks_ocnus() {
   local dir=$ROOT/herdr/mods/needs-you main opened trace both body want
   for want in main.js opened.js trace.js mod.json; do
@@ -4699,6 +4702,70 @@ $trace"
     case $opened in *"$want"*) ;; *) fail "opened.js does not have: $want" ;; esac
   done
 
+  # Where the card sits among slices, from linear place, which asks Linear,
+  # not the model: read on its own when a card is opened, never from
+  # readBrief(), so it never waits on a brief, and again on Refresh. What
+  # linear place said when it failed is kept as slicesWhy, and what an
+  # ocnus from before it says, its usage line, is put in words of the mod's.
+  body=$(mod_method "$main" 'readSlices(')
+  for want in 'this.ocnus(["linear", "place", open.card, "--json"], { fallback: true, timeout: LIST_TIMEOUT_MS })' \
+    'Array.isArray(got.lists)' 'said(r).startsWith("usage:") ? OLD_SLICES : said(r)' \
+    'if (this.openKey === key) {' 'this.slices = slices;' 'this.slicesWhy = why;'; do
+    case $body in *"$want"*) ;; *) fail "readSlices() does not have: $want" ;; esac
+  done
+  [ "$(printf '%s\n' "$main" | grep -c '"linear", "place"')" = 1 ] || fail "main.js runs linear place outside readSlices()"
+  grep -qF 'const OLD_SLICES = "This ocnus cannot list the slices. Run: ocnus update";' "$dir/main.js" ||
+    fail "main.js does not say what an ocnus from before linear place cannot do"
+  case $(mod_method "$main" 'lookOpen(') in *'if (!this.slicesBusy && this.slicesFor !== key) this.readSlices(open, cx);'*) ;;
+    *) fail "the slices are not read on their own when a card is opened" ;; esac
+  case $(mod_method "$main" 'readBrief(') in *lices*) fail "readBrief() reads the slices, so they would wait on the brief" ;; esac
+  case $(mod_method "$main" 'refreshBrief(') in *'this.readSlices(open, cx);'*) ;; *) fail "Refresh does not read the slices again" ;; esac
+  body=$(mod_method "$main" 'openedOf(')
+  for want in 'slices: mine ? this.slices : null,' 'slicesWhy: mine ? this.slicesWhy : null,'; do
+    case $body in *"$want"*) ;; *) fail "openedOf() does not have: $want" ;; esac
+  done
+  # opened.js draws what linear place said alone, in the lists' place, or
+  # else each list's line as ocnus gives it and a row for each slice, and
+  # nothing more, so nothing for a card with no lists; and a row draws the
+  # slice's ID, its status and its title, the open card's bright and marked
+  # →. Each function is compared whole, as nextCard() is, since a check of
+  # its pieces passes on one that puts the line in a tooltip alone, leaves
+  # out rows or draws more. They are the last of the brief's block, outside
+  # its conditions on a brief being made and on there being one, so they
+  # show either way.
+  body=$(mod_function "$opened" 'function slicesOf(')
+  [ "$body" = 'function slicesOf(o, t) {
+  if (has(o.slicesWhy)) return [div().text_size(12).whitespace_normal().text_color(t.dim).child(o.slicesWhy)];
+  const lists = Array.isArray(o.slices?.lists) ? o.slices.lists : [];
+  return lists.map((list, i) => v_flex().pt(4).gap(2)
+    .child(div().text_size(12.5).font_medium().whitespace_normal().text_color(t.foreground)
+      .child(String(list?.line ?? "")))
+    .children((Array.isArray(list?.slices) ? list.slices : [])
+      .map((s, j) => sliceRow(`opened-slice-${i}-${j}`, s, t))));
+}' ] || fail "slicesOf() does not draw what linear place said alone, or else each list's line as given, a row for each slice and nothing more: $body"
+  body=$(mod_function "$opened" 'function sliceRow(')
+  [ "$body" = 'function sliceRow(id, s, t) {
+  const on = s?.current === true;
+  return h_flex().gap(8).items_center().text_size(12)
+    .child(div().w(12).flex_none().text_color(t.foreground).child(on ? "→" : ""))
+    .child(div().flex_none().text_color(on ? t.foreground : t.dim).child(String(s?.id ?? "")))
+    .child(div().flex_none().text_color(on ? t.foreground : t.muted).child(String(s?.status?.name ?? "")))
+    .child(div().id(id).flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted)
+      .tooltip(String(s?.title ?? "")).child(String(s?.title ?? "")));
+}' ] || fail "sliceRow() does not draw the slice's ID, status and title, the open card's bright and marked →: $body"
+  case $(mod_function "$opened" 'function briefOf(') in *$'\n''    .children(slicesOf(o, t));'$'\n''}') ;;
+    *) fail "briefOf() does not end with the slices, outside its conditions on the brief" ;; esac
+  # The sample, which herdr-app check draws: ABC-4's slices under its brief
+  # and under a brief being made, ABC-1's own slices, and for ABC-9, with no
+  # brief, why its slices could not be read.
+  body=$(awk '/^const SAMPLE = /{ on = 1 } on { print } on && /^};/{ exit }' "$dir/main.js")
+  for want in '{ card: "ABC-4", log: "asking", tab: "conversation", brief: "made", slices: "slice" }' \
+    '{ card: "ABC-4", log: "asking", tab: "trace", making: true, slices: "slice" }' \
+    '{ card: "ABC-1", log: "merging", tab: "conversation", brief: "merging", slices: "own" }' 'slicesWhy: "' \
+    'slices: s.slices ? SAMPLE.places[s.slices] : null,' 'slicesWhy: s.slicesWhy ?? null,'; do
+    case $body$'\n'$(mod_method "$main" 'samples(') in *"$want"*) ;; *) fail "the sample does not have: $want" ;; esac
+  done
+
   # Back, Esc and Next.
   body=$(mod_method "$main" 'root(')
   for want in '.track_focus(this.handle)' 'e.key !== "escape"' 'this.back(cx);' '.on_mouse_down("left", () => this.handle.focus())'; do
@@ -4754,9 +4821,10 @@ case_opened_questions_box_scrolls() {
 # herdr/guide/mods/needs-you.md, says how to open an agent, what its header,
 # brief, Conversation and Trace show, how tall Conversation's questions get
 # before they scroll, what Esc does, and what shows for a step the card has
-# not reached or its log has nothing for. It names every key of the Trace,
-# as the card's JSON gives them, read from the JSON itself, and Hand-offs,
-# in its file on stuck and stopped agents,
+# not reached or its log has nothing for. It names linear place, which the
+# slices under the brief come from. It names every key of the Trace, as the
+# card's JSON gives them, read from the JSON itself, and Hand-offs, in its
+# file on stuck and stopped agents,
 # herdr/guide/hand-offs/stuck-agents.md, names the keys the card's JSON
 # gives beside it.
 case_herdr_readme_says_what_the_opened_agent_shows() {
@@ -4768,7 +4836,7 @@ case_herdr_readme_says_what_the_opened_agent_shows() {
   done
   [ -n "$part" ] || { fail "$doc has no part called The opened agent"; return; }
   for want in 'Brief me & open →' 'ocnus.open' 'header' 'Brief' 'Refresh' 'Conversation' 'Trace' 'Esc' \
-    '← Needs you' 'Next needing you →' 'not reached' 'not logged' 'No PR yet' 'Making a brief…' '320 px' \
+    '← Needs you' 'Next needing you →' 'not reached' 'not logged' 'No PR yet' 'Making a brief…' 'linear place' '320 px' \
     'No agent is running for this card.' "Session ended: the card merged and ocnus's watch finished its task." \
     'Session ended: the research card was closed, and ocnus put its tab away.'; do
     case $part in *"$want"*) ;; *) fail "The opened agent in $doc does not say: $want" ;; esac

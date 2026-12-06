@@ -110,6 +110,10 @@ Usage:
   ocnus linear read <card> [--json]    print a card whole: its head, with the cards that block it,
                                        that it blocks and that it is related to, description,
                                        comments and sub-issues (--json for programs)
+  ocnus linear place <card> [--json]   say where a card sits among slices: for a slice, its place
+                                       and its parent, with every slice of the parent, and for a
+                                       card with slices of its own, those, each with its status, in
+                                       the order they were made (--json for programs)
   ocnus linear type <card> <feat|fix|chore|research>
                                        set a card's type, its label in the Type group
   ocnus linear section <card> <Specification|Plan|Breakdown|Review|Question|Findings|Notes> [--replace]
