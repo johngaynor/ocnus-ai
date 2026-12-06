@@ -302,6 +302,34 @@ case_breakdown_still_asks_a_doubt_with_the_approval_off() {
     fail "sdlc-define mentions the breakdown approval elsewhere than where it hands a card on to the quick step: $(grep -n -i 'breakdown approval' "$define")"
 }
 
+# Breakdown's search for the cards already approved and not started goes by
+# what `task ls --json` says with "waits": true. In a team with no map those
+# are still the cards in a not-started status. In a team that maps a move,
+# the status does not tell, so the skill takes every card that has it, in
+# whatever status its team's map has put it, and no card that lacks it: an
+# approved card its map left in Backlog is found, and a card its map put in
+# a not-started status before its approval is not. The moves follow the map
+# too: the ask moves the card when its team maps written-up, and the
+# approval moves each card by its own team's map.
+case_breakdown_finds_the_approved_cards_by_what_task_ls_says_waits() {
+  local skill=$REPO/skills/sdlc-breakdown/SKILL.md section
+  section_says 'Find the cards it depends on' "$(breakdown_section '### Find the cards it depends on')" \
+    'They are the cards `ocnus task ls <space> --json` gives `"waits": true`' \
+    'In a team with no map, those are the cards in a not-started status' \
+    'In a team that maps a move with `ocnus linear moves`, a card'"'"'s status does not tell' \
+    'says that ocnus recorded the card'"'"'s approval and not its start' \
+    'take every card that has it, in whatever status it is listed, and no card that lacks it' \
+    'A card in Backlog is not approved yet, unless it has `"waits": true`'
+  section_says 'Ask the human to approve' "$(breakdown_section '### Ask the human to approve')" \
+    'When the card'"'"'s team maps the written-up move with `ocnus linear moves`, recording this ask moves the card' \
+    'The ask is recorded either way'
+  section=$(awk '/^## / { if (on) exit } /^## Hand off$/ { on = 1 } on' "$skill")
+  case $section in
+    *'A card whose team maps the approved move with `ocnus linear moves` goes to the status its team'"'"'s map names instead'*'each card goes by its own team'"'"'s map'*) ;;
+    *) fail "sdlc-breakdown's Hand off does not say that the approval's move follows each card's own team's map" ;;
+  esac
+}
+
 # Breakdown finds every other card that the card, or one of its slices,
 # depends on, a slice of another card too, from the card and from the open
 # cards of the space's teams, and names them in the Breakdown under the slice

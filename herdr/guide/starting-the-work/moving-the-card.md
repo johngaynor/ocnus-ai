@@ -9,4 +9,4 @@
   Move it by hand then.
   For a slice, the card it was sliced from moves the same way, after it, on a `card` line of its own, and one that cannot be moved is a note too.
   Once every pull request is open, `sdlc-pr` moves it to In Review, and once every one has merged, recording the merge moves it to Done (see [Hand-offs](../hand-offs/overview.md)).
-  A team can choose where its cards go instead once every pull request is open, and once the build step or the review step hands off done, where ocnus's own rule leaves them, with its map (see [Setting up a machine: team moves](../../../guide/setting-up/team-moves.md)).
+  A team can choose where its cards go instead, with its map: once `task start` has opened the tab, when the card and, for a slice, the card it was sliced from each go by its own team's map, once every pull request is open, and once the build step or the review step hands off done, where ocnus's own rule leaves them (see [Setting up a machine: team moves](../../../guide/setting-up/team-moves.md)).

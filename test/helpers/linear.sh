@@ -188,6 +188,18 @@ LONG_STATUSES='[{"id":"l-review","name":"Code Review","type":"started","position
   {"id":"l-backlog","name":"Backlog","type":"backlog","position":1},
   {"id":"l-done","name":"Done","type":"completed","position":7},
   {"id":"l-canceled","name":"Canceled","type":"canceled","position":8}]'
+# A team whose cards wait for the human's approval in a status of their own,
+# Needs Approval, which is its first not-started status by place, before
+# Ready for Dev, its second, listed out of their order. So ocnus's own rule
+# would put an approved card in Needs Approval, and a card written up and not
+# approved yet is in a not-started status.
+GATED_STATUSES='[{"id":"g-ready","name":"Ready for Dev","type":"unstarted","position":3},
+  {"id":"g-approval","name":"Needs Approval","type":"unstarted","position":2},
+  {"id":"g-backlog","name":"Backlog","type":"backlog","position":1},
+  {"id":"g-review","name":"In Review","type":"started","position":5},
+  {"id":"g-progress","name":"In Progress","type":"started","position":4},
+  {"id":"g-done","name":"Done","type":"completed","position":6},
+  {"id":"g-canceled","name":"Canceled","type":"canceled","position":7}]'
 
 # A card as a move's answer lists it: the card $1, in its team's status
 # named $2, with the team's statuses ($3 as JSON, or Lab's).
@@ -343,6 +355,48 @@ ready_ran() {
   mkdir -p "$HOME/.config/ocnus/merges"
   printf '%s\n' "$(($(date +%s) - $1))" > "$HOME/.config/ocnus/merges/.ready"
 }
+
+# --- what the store holds of a card -----------------------------------------
+#
+# For a card of a team with a map, ocnus tells that it is approved, and that
+# it has started, from the hand-offs it recorded (moves_records in moves.sh).
+# These put such a hand-off straight into the store, so that Linear is asked
+# nothing and no card is moved, as recording one with `task handoff` or
+# starting the card with `task start` would.
+
+# One statement against the hand-off store of the case, and its answer.
+records_q() { sqlite3 -init /dev/null -batch "$HOME/.config/ocnus/ocnus.db" "$1" 2>&1; }
+# Make the store, as ocnus makes it, when the case has none yet: a hand-off
+# of a card of no team, in the space $1, is recorded and taken out again, so
+# that the store has the table and no row of it.
+records_store() {
+  local out
+  [ ! -f "$HOME/.config/ocnus/ocnus.db" ] || return 0
+  out=$(printf 'step: define\nstatus: done\nnext: plan\nsummary: Made the store.\n' |
+    "$E" task handoff "$1" ZZZ-0 2>&1) || fail "could not make the hand-off store in '$1': $out"
+  records_q "delete from handoffs where card = 'ZZZ-0';" >/dev/null
+}
+# Put the row given into the store: the card $1, in the space $2, with its
+# step, its status and what comes next.
+records_row() {
+  local out
+  records_store "$2"
+  out=$(records_q "insert into handoffs (at, space, card, step, status, next)
+    values (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), '$2', '$1', '$3', '$4', '$5');") && [ -z "$out" ] ||
+    fail "could not put the $3 row of $1 in the store of '$2': $out"
+}
+# The card $1's approval is recorded in the space $2, demo when left out, as
+# breakdown's done hand-off with start next records it.
+#   approval_recorded <card> [<space>]
+approval_recorded() { records_row "$1" "${2:-demo}" breakdown done start; }
+# `task start` has recorded the card $1's start in the space $2, demo when
+# left out.
+#   start_recorded <card> [<space>]
+start_recorded() { records_row "$1" "${2:-demo}" start done refresh; }
+# `task new` has begun another run of the card $1 in the space $2, demo when
+# left out: what was recorded of it before belongs to the run before.
+#   run_begun <card> [<space>]
+run_begun() { records_row "$1" "${2:-demo}" new done define; }
 
 # --- archiving --------------------------------------------------------------
 
