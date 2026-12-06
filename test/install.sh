@@ -180,8 +180,9 @@ default_layout_places_ocnus_panels() {
 # alone gives up the room the Test runs section grows into. The middle
 # one holds the card list, a shown block of the card-list mod in the place
 # card-list, with no size of its own, then Brainstorm: the brainstorm mod's
-# header, 44px, over the block that shows the space's chat, Herdr's agent
-# block, hidden until the mod shows it. The right one is Needs you alone, a
+# header, 80px, its line over the row of the space's chats, over the block
+# that shows the chat picked, Herdr's agent block, hidden until the mod
+# shows it. The right one is Needs you alone, a
 # block of the needs-you mod. So vibe names no mod that is not here, which
 # Herdr would count as missing. It has no Files panel, no Changes panel, no
 # tab bar and no block for a tab's
@@ -246,10 +247,10 @@ vibe_layout_places_ocnus_mods() {
         and (.hidden | not) and (has("size") | not))
       and ([.children[1].children[1] | [.id, .type, (.hidden | not)]] == [["brainstorm", "column", true]])
       and .children[1].children[1].children == [
-        {id: "brainstorm-head", type: "block", size: {px: 44}, content: {mod: "brainstorm"}},
+        {id: "brainstorm-head", type: "block", size: {px: 80}, content: {mod: "brainstorm"}},
         {id: "brainstorm-chat", type: "block", content: {agent: "focused"}, size: {weight: 1}, hidden: true}]' \
     "$layout" >/dev/null ||
-    fail "vibe.json's middle is not a shown block of the card-list mod, card-list, with no size, then the column brainstorm, with the brainstorm mod's 44px header over a hidden agent block, brainstorm-chat: $(jq -c '.children[1].children' "$layout")"
+    fail "vibe.json's middle is not a shown block of the card-list mod, card-list, with no size, then the column brainstorm, with the brainstorm mod's 80px header over a hidden agent block, brainstorm-chat: $(jq -c '.children[1].children' "$layout")"
   jq -e '.place == "none" and .title == "Card list"' "$ROOT/herdr/mods/card-list/mod.json" >/dev/null 2>&1 ||
     fail "herdr/mods/card-list/mod.json is not titled Card list and placed by the layouts alone: $(cat "$ROOT/herdr/mods/card-list/mod.json" 2>&1)"
   jq -e '.place == "none" and .title == "Brainstorm"' "$ROOT/herdr/mods/brainstorm/mod.json" >/dev/null 2>&1 ||

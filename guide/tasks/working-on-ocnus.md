@@ -24,11 +24,13 @@ Its `./cli/ocnus` runs only the commands that read:
 - `profile ls`
 - `space ls`
 - `space team <name>`
+- `stack` alone or with `--json`
 - `status`
 - `task asks`
 - `task events`
 - `task log`
 - `task ls`
+- `task stack` alone or with `--json`
 - `tests` alone or with `--json`
 - `tests ls` alone or with `--json`
 - `usage` alone or with `--json`

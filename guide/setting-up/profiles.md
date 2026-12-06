@@ -30,4 +30,4 @@ A model is one of claude's aliases (`fable`, `opus`, `sonnet`, `haiku`) or a ful
 A profile or value the file leaves out is Opus at `xhigh`.
 A file that is not valid settings stops `task new` and `task build` before an agent starts, saying what in it is wrong, and `ocnus status` says so too.
 The file is read with `jq`.
-In Herdr, the settings button, a cog at the right end of the tab bar, shows and changes the same values, and below them [archiving](archiving.md), [the tests setting](test-runs.md), [the breakdown approval](breakdown-approval.md), [billing](billing.md) and [the chain](chain.md), each with a click; see [herdr/guide/mods/agent-settings.md](../../herdr/guide/mods/agent-settings.md#the-settings-button).
+In Herdr, the settings button, a cog at the right end of the tab bar, shows and changes the same values, and below them [archiving](archiving.md), [the tests setting](test-runs.md), [the breakdown approval](breakdown-approval.md), [billing](billing.md), [the chain](chain.md) and [stacking](stacking.md), each with a click; see [herdr/guide/mods/agent-settings.md](../../herdr/guide/mods/agent-settings.md#the-settings-button).

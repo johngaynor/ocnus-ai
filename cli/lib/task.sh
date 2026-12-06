@@ -414,9 +414,11 @@ short_name() {
 # Linear was not asked, and in CARD_STATUS the name of the card's status in
 # Linear, or nothing. CARD_OPEN is the cards that block it or its parent and
 # are not done yet, as a JSON list of {id, status, of} (CARD_SHAPE), or
-# nothing when every one is done or Linear was not asked. It runs in the main
-# shell, not in $( ), so that it can leave them, and every stop is before
-# anything is made.
+# nothing when every one is done or Linear was not asked. With stacking on,
+# the slice below, once its review step has handed on to pr, is not among
+# them, but in STACK_BELOW (stack_below, in stack.sh), which is empty
+# otherwise. It runs in the main shell, not in $( ), so that it can leave
+# them, and every stop is before anything is made.
 #   card_branch <space> <card ID, in upper case> [<type> <title>]
 #
 # Without a type and title, it asks Linear, and stops when Linear cannot be
@@ -429,7 +431,7 @@ short_name() {
 BRANCH='' BRANCH_NOTES=() CARD_PARENT='' CARD_STATUS='' CARD_OPEN=''
 card_branch() {
   local name=$1 card=$2 given_type=${3:-} given_title=${4:-} found out rc=0 type title short branch parent
-  BRANCH='' BRANCH_NOTES=() CARD_PARENT='' CARD_STATUS='' CARD_OPEN=''
+  BRANCH='' BRANCH_NOTES=() CARD_PARENT='' CARD_STATUS='' CARD_OPEN='' STACK_BELOW=''
   if [ -z "$given_type" ]; then
     [ -n "${LINEAR_API_KEY:-}" ] ||
       die "no Linear key is saved, so ocnus cannot read $card's type and title in Linear. Save a key with ocnus linear key (make one in $KEY_PLACE), or give the type and title: ocnus task start $name $card --type <type> --title '<title>'"
@@ -465,6 +467,9 @@ card_branch() {
     CARD_OPEN=$(printf '%s' "$found" |
       jq -c "$PLAIN_DEF"' [.blockers[]? | select(.type != "completed")
         | {id: (.id | plain), status: (.status | plain), of: (.of | plain)}] | select(length > 0)')
+    # With stacking on, the slice below holds it no more once its review
+    # step has handed on to pr.
+    stack_below "$name" "$found"
     if [ "$(printf '%s' "$found" | jq -r '.blockersCut')" = true ]; then
       BRANCH_NOTES+=("$card or the card it was sliced from has more relations in Linear than ocnus reads, so a card that blocks it may not have been checked")
     fi
@@ -817,17 +822,35 @@ task_start() {
     git -C "$repo" fetch -q origin 2>/dev/null ||
       say "  warning: could not fetch ${repo##*/}; starting from what is local"
   done
+  # A slice stacked on the slice below starts from the slice below's branch,
+  # as its task's worktree has it, in each repo that has one (stack.sh).
+  local below_dir='' below_wt below_branch stack_bases=() stack_shas=()
+  if [ -n "$STACK_BELOW" ]; then
+    below_dir=$(task_folder "$dir" "$STACK_BELOW" 2>/dev/null) || below_dir=''
+  fi
   for repo in "${repos[@]}"; do
     if resolves "$repo" "refs/heads/$branch" || resolves "$repo" "refs/remotes/origin/$branch"; then
       die "branch '$branch' already exists in ${repo##*/}"
     fi
     base=$(base_ref "$repo" 2>/dev/null) && resolves "$repo" "$base" ||
       die "${repo##*/} has no commit to start a branch from"
+    below_wt=$below_dir/${repo##*/}
+    if [ -n "$below_dir" ] && [ -f "$below_wt/.git" ]; then
+      below_branch=$(git -C "$below_wt" symbolic-ref -q --short HEAD 2>/dev/null) && resolves "$repo" "refs/heads/$below_branch" ||
+        die "$STACK_BELOW's worktree of ${repo##*/}, $below_wt, is not on a branch, as while a rebase or a merge is under way there, so $card cannot start on it. Run this again once it is."
+      base=$below_branch
+      stack_bases+=("$below_branch")
+    else
+      stack_bases+=("${base#origin/}")
+    fi
+    stack_shas+=("$(git -C "$repo" rev-parse "$base^{commit}")")
     bases+=("$base")
   done
   sync_links "$dir"
 
   say "Making task '$task' for $card on branch $branch, in $tdir"
+  [ -z "$STACK_BELOW" ] ||
+    say "  stacked   on $STACK_BELOW, which has passed its review step: each repo's branch starts from $STACK_BELOW's branch, where it has one"
   START_NOTES=()
   for note in ${BRANCH_NOTES[@]+"${BRANCH_NOTES[@]}"}; do start_note "$note"; done
   # From here until the worktrees and links are all made, any failure or
@@ -857,6 +880,20 @@ task_start() {
   fi
   UNDO_DIR=''
   trap - EXIT INT TERM
+  # Where each repo's branch sits, for `task stack` and `task restack`, and
+  # nothing for a card that is not stacked, whatever it was before.
+  stack_forget "$name" "$card" ||
+    start_note "the stack $card was started on before could not be forgotten, so ocnus task stack may still show it"
+  if [ -n "$STACK_BELOW" ]; then
+    i=0
+    for repo in "${repos[@]}"; do
+      stack_record "$name" "$card" "$STACK_BELOW" "${repo##*/}" "${stack_bases[$i]}" "${stack_shas[$i]}" || {
+        start_note "the stack on $STACK_BELOW could not be recorded, so ocnus task stack does not show it, and ocnus task restack cannot bring it up to date"
+        break
+      }
+      i=$((i + 1))
+    done
+  fi
 
   # One repo: the tab starts in its worktree, where git and the repo's own
   # docs work as usual. Several: it starts in the task folder above them.
@@ -1050,6 +1087,8 @@ cmd_task() {
     hold) shift; task_hold "$@" || true ;;
     brief) shift; task_brief "$@" ;;
     events) shift; task_events "$@" ;;
-    *) die "usage: ocnus task ls <space> [--json], or: ocnus task new <space> <card>, or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card>, or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task asks <space> [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json] (see: ocnus help)" ;;
+    stack) shift; task_stack "$@" ;;
+    restack) shift; task_restack "$@" ;;
+    *) die "usage: ocnus task ls <space> [--json], or: ocnus task new <space> <card>, or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card>, or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task asks <space> [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json], or: ocnus task stack <space> <card> [--json], or: ocnus task restack <space> <card> (see: ocnus help)" ;;
   esac
 }

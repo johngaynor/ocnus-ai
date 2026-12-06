@@ -4,12 +4,13 @@
 //
 // The popup shows the model and effort each of ocnus's agent profiles
 // runs on, then the breakdown approval, whether the watch starts blocked
-// cards, archiving, how the test runs use the processors and which account
-// the agents run on. What the profiles are,
+// cards, archiving, how the test runs use the processors, which account
+// the agents run on and whether a slice starts on the slice below's pull
+// request. What the profiles are,
 // what each is set to, and which models and efforts there are to choose
 // from, are the ocnus command's to say: `ocnus profile ls --json`. A
 // change is made with `ocnus profile set <profile> <model|effort>
-// <value>`, which refuses a value it does not take. Each of the other five is
+// <value>`, which refuses a value it does not take. Each of the other six is
 // read with its own command's --json and set with that command, as SETTINGS
 // lists. This mod draws what ocnus answers and holds no rules of its
 // own: it reads no file, so it and the command cannot disagree.
@@ -23,10 +24,10 @@ const DIVIDER = 9; // the line between the profiles and the settings, with its m
 const ERROR_LINE = 36; // one line of what ocnus said, with its margin and padding
 const WIDTH = 330;
 // Tall enough to show the header, the four profiles, the divider and the
-// five settings without scrolling, with one line of error below them: ten
-// rows, the 1px gap between each two of the body's eleven children, and the
+// six settings without scrolling, with one line of error below them: eleven
+// rows, the 1px gap between each two of the body's twelve children, and the
 // popup's padding, 4px at the top and at the bottom.
-const HEIGHT = 10 * ROW + DIVIDER + 10 * 1 + ERROR_LINE + 2 * 4;
+const HEIGHT = 11 * ROW + DIVIDER + 11 * 1 + ERROR_LINE + 2 * 4;
 // The width of a setting's two values, which share it evenly: wide enough
 // for "subscription".
 const SWITCH = 168;
@@ -93,6 +94,17 @@ const SETTINGS = [
       { is: "api", label: "API key", set: ["billing", "api"] },
     ],
   },
+  {
+    key: "stack",
+    name: "Stack slices",
+    hint: "Whether a slice starts once the slice below it has passed its review step, on that slice's branch. Off, a slice waits for the slice below it to merge",
+    read: ["stack", "--json"],
+    value: (got) => got?.stack,
+    values: [
+      { is: true, label: "on", set: ["stack", "on"] },
+      { is: false, label: "off", set: ["stack", "off"] },
+    ],
+  },
 ];
 
 // `herdr-app check` draws the mod once, with no ocnus to ask. It draws
@@ -107,7 +119,7 @@ const SAMPLE = {
   ],
   models: ["fable", "opus", "sonnet", "haiku"],
   efforts: ["low", "medium", "high", "xhigh", "max"],
-  values: { approval: true, chain: true, archive: false, tests: "share", billing: "subscription" },
+  values: { approval: true, chain: true, archive: false, tests: "share", billing: "subscription", stack: false },
 };
 
 function parse(text) {

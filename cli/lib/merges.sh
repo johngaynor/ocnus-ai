@@ -51,11 +51,21 @@
 #
 # Then it runs the chain (merge_chain, in chain.sh): it starts each card the
 # merged card was blocking that is ready, and adds each card started, and
-# each one left with why, to the merged row's flags. A pass also runs the
-# chain's catch-up, `task ready` for every space that has a Linear team, once
-# the last one is READY_EVERY seconds old, half an hour, whether or not a
-# card waits on its merge (ready_due, ready_pass): it starts the ready cards
-# that no merge started.
+# each one left with why, to the merged row's flags.
+#
+# With stacking on (stack.sh), a pass also runs the stack pass. Before the
+# cards that wait, it starts the slice above each card past its review step
+# that it has not asked Linear about yet (stack_starts), and the watch runs
+# while one is due (stack_due). In each card's turn, a stacked card whose
+# slice below has merged is the stack pass's (stack_move): it moves its pull
+# requests onto the default branch, or wakes its agent to, and they are
+# looked at again at the next pass. A pull request merged into another branch
+# than its default branch counts as merged only once its head is in the
+# default branch (GITHUB_READ, in github.sh). A pass also runs the chain's
+# catch-up, `task ready` for every space that has a Linear team, once the
+# last one is READY_EVERY seconds old, half an hour, whether or not a card
+# waits on its merge (ready_due, ready_pass): it starts the ready cards that
+# no merge started.
 #
 # A merge is recorded once. The watch's two rows go in one transaction, and
 # only while the card's latest row is still pr needs-human, so an answer the
@@ -69,7 +79,8 @@
 # `ocnus update`. It exits once no card waits, having run a catch-up that
 # was due. --once makes one pass.
 #
-# `task handoff` wakes it once it has recorded a pr needs-human, and `task
+# `task handoff` wakes it once it has recorded a pr needs-human, or with
+# stacking on a review done with next: pr, and `task
 # new`, `task start` and `task build` wake it next to the host recorder, as
 # `ocnus update` does, for the cards that were waiting before (merges_wake).
 # The launchd agent that install and update write wakes it every minute too,
@@ -146,8 +157,9 @@ task_worktrees() {
   }
 }
 
-# Start ocnus's watch on the merges while a card waits on its merge, or
-# once its catch-up is due (ready_due), unless it runs already. Nothing waits
+# Start ocnus's watch on the merges while a card waits on its merge, once
+# its catch-up is due (ready_due), or while a stacked start is due
+# (stack_due, in stack.sh), unless it runs already. Nothing waits
 # on it: it starts in the background,
 # and a wake that fails, as a second one does since the name is taken, is
 # ignored. It never starts herdr-core: with herdr-core not running, nothing is
@@ -156,7 +168,7 @@ task_worktrees() {
 # OCNUS_HOME, so that it reads the same store.
 merges_wake() {
   have_hc && have_sqlite || return 0
-  [ -n "$(merges_waiting 2>/dev/null)" ] || ready_due || return 0
+  [ -n "$(merges_waiting 2>/dev/null)" ] || ready_due || stack_due || return 0
   hc_cmd server status --json >/dev/null 2>&1 || return 0
   local env=(PATH="$PATH")
   [ -z "${OCNUS_HOME:-}" ] || env+=(OCNUS_HOME="$OCNUS_HOME")
@@ -516,7 +528,9 @@ ready_pass() {
 # GitHub could not be asked about one; else ready when every pull request of
 # the card is open and ready to merge, as GitHub said of each (GITHUB_READ),
 # or open while one is open and that does not hold, as when another has
-# merged; else merged once all have, or none when the card has none. It is
+# merged, or one is merged into another branch whose head is not in the
+# default branch yet; else merged once all have, or none when the card has
+# none. It is
 # none too for a card the pass did not check, as one whose task is not on
 # this machine.
 #   merges_saw <the check's lines>
@@ -532,8 +546,9 @@ merges_saw() {
   if [ -n "$closed" ]; then MERGES_SAW="closed $closed"
   elif [ -n "$conflict" ]; then MERGES_SAW="conflict $conflict"
   elif [ "$CHECK_FAILED" -gt 0 ]; then MERGES_SAW="failed $(plain_note "$CHECK_WHY")"
-  elif [ "$CHECK_OPEN" -gt 0 ] && [ "$CHECK_READY" = "$CHECK_OPEN" ] && [ "$CHECK_MERGED" = 0 ]; then MERGES_SAW=ready
-  elif [ "$CHECK_OPEN" -gt 0 ]; then MERGES_SAW=open
+  elif [ "$CHECK_OPEN" -gt 0 ] && [ "$CHECK_READY" = "$CHECK_OPEN" ] && [ "$CHECK_MERGED" = 0 ] &&
+    [ "$CHECK_BELOW" = 0 ]; then MERGES_SAW=ready
+  elif [ "$CHECK_OPEN" -gt 0 ] || [ "$CHECK_BELOW" -gt 0 ]; then MERGES_SAW=open
   elif [ "$CHECK_MERGED" -gt 0 ]; then MERGES_SAW=merged
   else MERGES_SAW=none
   fi
@@ -747,14 +762,8 @@ wake_terminal() {
 # closed one comes first: while one is closed, the human is asked about it
 # before any conflict. It wakes the agent for the first one it has not woken
 # it for already (.woke) and that the agent has not seen itself (agent_saw),
-# by what card_seen finds in the task's tab:
-#   idle or done  its turn has ended: the message is sent to it, as if typed
-#   none          the agent has exited, and the tab's own shell is in the
-#                 foreground: it is started again there with `task build
-#                 --continue` and the message. The shell is in the task's
-#                 folder, where `task build` runs.
-#   anything else busy, not known, or the tab closed: nothing this pass
-# A wake is noted in the .woke file only once hc has taken it, so that a send
+# by what card_seen finds in the task's tab (agent_wake): an agent busy, not
+# known or with its tab closed is not woken this pass. A wake is noted in the .woke file only once hc has taken it, so that a send
 # hc refuses is made again at the next pass. It records and pushes nothing.
 #   merge_wake_agent <space> <card ID, in upper case> <the check's lines> <the card's .woke file>
 merge_wake_agent() {
@@ -770,37 +779,57 @@ merge_wake_agent() {
   [ -n "$target" ] && [ "$AGENTS_ON" = 1 ] || return 0
   low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
   card_seen "$card" "$low" pr
-  case $AGENT_SEEN in
-    idle | done) t=$(wake_terminal "$low" idle done) || return 0 ;;
-    none) t=$(wake_terminal "$low" none) || return 0 ;;
-    *) return 0 ;;
-  esac
   if [ "$want" = closed ]; then
     msg="ocnus-merges: $target was closed without merging. Ask the human whether to stop, as sdlc-pr says."
   else
     msg="ocnus-merges: $target is in conflict with its default branch. Bring it up to date, as sdlc-pr says."
   fi
-  text=$msg how="told in $t"
-  [ "$AGENT_SEEN" != none ] || {
-    text="ocnus task build $space $card --continue $(sh_quote "$msg")"
-    how="started again in $t with claude --continue"
-  }
-  if ! hc_cmd send "$t" "$text" >/dev/null 2>&1; then
-    say "$card in '$space': could not wake its agent in $t for $target; trying again at the next pass"
-    return 0
-  fi
+  agent_wake "$space" "$card" "$low" "$msg" || return 0
   mkdir -p "${woke%/*}" && printf '%s %s\n' "$want" "$target" >> "$woke" ||
     say "could not note in $woke that $card's agent was woken for $target"
   case $want in
-    closed) say "$card in '$space': $target was closed without merging, so its agent is $how" ;;
-    *) say "$card in '$space': $target is in conflict, so its agent is $how" ;;
+    closed) say "$card in '$space': $target was closed without merging, so its agent is $WAKE_HOW" ;;
+    *) say "$card in '$space': $target is in conflict, so its agent is $WAKE_HOW" ;;
   esac
+}
+
+# Wake a card's agent with a message, by what card_seen last found in the
+# task's tab:
+#   idle or done  its turn has ended: the message is sent to it, as if typed
+#   none          the agent has exited, and the tab's own shell is in the
+#                 foreground: it is started again there with `task build
+#                 --continue` and the message. The shell is in the task's
+#                 folder, where `task build` runs.
+#   anything else busy, not known, or the tab closed: it is not woken
+# It fails when the agent was not woken, saying so when hc refused the send,
+# and says how it was in WAKE_HOW when it was.
+#   agent_wake <space> <card ID, in upper case> <the card in lower case> <message>
+WAKE_HOW=''
+agent_wake() {
+  local space=$1 card=$2 low=$3 msg=$4 t text
+  WAKE_HOW=''
+  case $AGENT_SEEN in
+    idle | done) t=$(wake_terminal "$low" idle done) || return 1 ;;
+    none) t=$(wake_terminal "$low" none) || return 1 ;;
+    *) return 1 ;;
+  esac
+  text=$msg WAKE_HOW="told in $t"
+  [ "$AGENT_SEEN" != none ] || {
+    text="ocnus task build $space $card --continue $(sh_quote "$msg")"
+    WAKE_HOW="started again in $t with claude --continue"
+  }
+  hc_cmd send "$t" "$text" >/dev/null 2>&1 && return 0
+  say "$card in '$space': could not wake its agent in $t; trying again at the next pass"
+  WAKE_HOW=''
+  return 1
 }
 
 # What GitHub said of a card's pull requests, from the card's lines of
 # github_pulls: a line for each pull request, merged, open, closed or
 # conflict, then its URL, and the CHECK_* counts. An open one that GitHub
-# called ready is open here too, and is counted in CHECK_READY as well. A
+# called ready is open here too, and is counted in CHECK_READY as well. One
+# merged into another branch whose head is not in the default branch yet is
+# below, counted in CHECK_BELOW, and waits as an open one does. A
 # branch with no pull request is skipped, since the work
 # did not change that repo. One that GitHub could not be asked about is
 # counted in CHECK_FAILED, with the first why in CHECK_WHY, and said on
@@ -809,10 +838,11 @@ merge_wake_agent() {
 merges_pulls() {
   local key state rest
   CHECK_OPEN=0 CHECK_CLOSED=0 CHECK_MERGED=0 CHECK_CONFLICT=0 CHECK_FAILED=0
-  CHECK_READY=0 CHECK_SIGN_IN=0 CHECK_WHY=''
+  CHECK_READY=0 CHECK_BELOW=0 CHECK_SIGN_IN=0 CHECK_WHY=''
   while read -r key state rest; do
     case $state in
       merged) CHECK_MERGED=$((CHECK_MERGED + 1)); say "merged $rest" ;;
+      below) CHECK_BELOW=$((CHECK_BELOW + 1)); say "below $rest" ;;
       closed) CHECK_CLOSED=$((CHECK_CLOSED + 1)); say "closed $rest" ;;
       conflict) CHECK_CONFLICT=$((CHECK_CONFLICT + 1)); say "conflict $rest" ;;
       open) CHECK_OPEN=$((CHECK_OPEN + 1)); say "open $rest" ;;
@@ -831,12 +861,15 @@ merges_pulls() {
 # One card's turn in a pass, once GitHub has been asked about every card:
 # record its merge when every pull request has merged and its agent is not
 # busy, wake its agent when one is closed or in conflict, or leave it for a
-# later pass. A card with no lines of github_pulls is one that GitHub was not
-# asked about, as one with no task on this machine. MERGES_SAW is what it
-# saw, for the card's file.
-#   merges_check <space> <card> <the card's lines of github_pulls> <a folder for its check>
+# later pass. A stacked card whose slice below has merged is the stack
+# pass's (stack_move, in stack.sh): it moves its pull requests onto the
+# default branch, or wakes its agent to, and the card is left for the next
+# pass, but for a pull request closed. A card with no lines of github_pulls
+# is one that GitHub was not asked about, as one with no task on this
+# machine. MERGES_SAW is what it saw, for the card's file.
+#   merges_check <space> <card> <the card's lines of github_pulls> <a folder for its check> <the space's folder>
 merges_check() {
-  local space=$1 card=$2 pulls=$3 scratch=$4 low state url urls='' woke
+  local space=$1 card=$2 pulls=$3 scratch=$4 dir=$5 low state url urls='' woke
   MERGES_SAW=none
   woke=$(woke_file "$space" "$card")
   [ -s "$pulls" ] || return 0
@@ -845,12 +878,19 @@ merges_check() {
   # The pull requests seen, for `task asks`.
   [ ! -s "$scratch/check" ] || merges_write "$space/$card.pulls" "$(cat "$scratch/check")"
   woke_keep "$woke" "$scratch/check"
+  # A stacked card whose slice below has merged is the stack pass's: it moves
+  # its pull requests into the default branch, or wakes its agent to, so a
+  # conflict that comes of the old base wakes it no more than once.
+  if [ "$CHECK_OPEN" -gt 0 ] || [ "$CHECK_CONFLICT" -gt 0 ]; then
+    stack_move "$space" "$dir" "$card" "$pulls"
+    [ "$STACK_TOOK" = 0 ] || [ "$CHECK_CLOSED" -gt 0 ] || return 0
+  fi
   if [ "$CHECK_CLOSED" -gt 0 ] || [ "$CHECK_CONFLICT" -gt 0 ]; then
     merge_wake_agent "$space" "$card" "$scratch/check" "$woke"
     return 0
   fi
   [ "$CHECK_OPEN" = 0 ] && [ "$CHECK_CLOSED" = 0 ] && [ "$CHECK_CONFLICT" = 0 ] &&
-    [ "$CHECK_FAILED" = 0 ] && [ "$CHECK_MERGED" -gt 0 ] || return 0
+    [ "$CHECK_FAILED" = 0 ] && [ "$CHECK_BELOW" = 0 ] && [ "$CHECK_MERGED" -gt 0 ] || return 0
   # Who is in the task's tab, read once the pull requests have merged.
   [ "$AGENTS_ON" = 1 ] || return 0
   low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
@@ -869,7 +909,8 @@ merges_check() {
 # its terminal. A pass asks GitHub about the pull requests of every card that
 # waits on its merge, in one call (github_pulls), then checks each card in
 # turn; then it sleeps a minute and runs itself again, until no card waits.
-# Before that, a pass runs the chain's catch-up when one is due (ready_pass).
+# Before that, a pass runs the chain's catch-up when one is due (ready_pass),
+# then the stack pass's starts (stack_starts, in stack.sh).
 # With --wake it only wakes the watch, as the launchd agent has it do every
 # minute (merges_wake), and says nothing.
 task_merges() {
@@ -890,8 +931,11 @@ task_merges() {
   local waiting
   waiting=$(merges_waiting) || die "could not read the hand-offs in $STORE. It may not be ocnus's store."
   merges_tidy "$waiting"
+  stack_tidy "$waiting"
   # The catch-up, when one is due, whether or not a card waits on its merge.
   ! ready_due || ready_pass
+  # The slices that start on a slice past its review step, with stacking on.
+  ! stack_due || stack_starts
   [ -n "$waiting" ] || return 0
   merges_write .alive "$(date +%s)"
 
@@ -941,7 +985,7 @@ task_merges() {
     # The space's tabs, read once for its cards.
     [ "$space" = "$last" ] || { last=$space; agents_read "$space" "$dir"; }
     grep "^$i " "$scratch/pulls" > "$scratch/card" || true
-    merges_check "$space" "$card" "$scratch/card" "$scratch" || true
+    merges_check "$space" "$card" "$scratch/card" "$scratch" "$dir" || true
     merges_write "$space/$card" "$(date +%s) $MERGES_SAW"
   done
   rm -rf "$scratch"

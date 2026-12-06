@@ -946,7 +946,9 @@ NO_CARD='{"data":{"issues":{"nodes":[]}}}'
 # Linear's answer when asked for one card, with the cards that block it: the
 # card $1, titled $2, of the type $3, in Lab's status named $4, and blocked
 # by the cards $5, given with their statuses, as JSON in Linear's order, like
-# {"ABC-121":"In Progress","ABC-120":"Done"}. $6 is the card it was sliced
+# {"ABC-121":"In Progress","ABC-120":"Done"}, or each with the card it was
+# sliced from too, like {"ABC-121":{"status":"In Progress","parent":"ABC-100"}}:
+# a blocker given its status alone has no parent. $6 is the card it was sliced
 # from, or none when empty, blocked by the cards $7, given the same way. $8,
 # when it is cut, says Linear has more of the card's relations than it sent.
 # Each card is also related to ABC-999, which is not done, as a card that
@@ -957,7 +959,9 @@ blocked_card_answer() {
     --arg parent "${6:-}" --argjson above "${7:-$none}" --arg cut "${8:-}" --argjson states "$LAB_STATUSES" '
     def status($name): $states[] | select(.name == $name) | {name, type};
     def relations($by; $more): {nodes: ([{type: "related", issue: {identifier: "ABC-999", state: status("Todo")}}]
-        + [$by | to_entries[] | {type: "blocks", issue: {identifier: .key, state: status(.value)}}]),
+        + [$by | to_entries[] | (.value | if type == "object" then . else {status: .} end) as $v
+           | {type: "blocks", issue: ({identifier: .key, state: status($v.status)}
+               + (if $v.parent == null then {} else {parent: {identifier: $v.parent}} end))}]),
       pageInfo: {hasNextPage: $more}};
     {data: {issues: {nodes: [{identifier: $card, title: $title, state: {name: $now},
       labels: {nodes: [{name: $type, parent: {name: "Type"}}]},
@@ -1059,8 +1063,9 @@ relations_changed() { curl_calls | grep -E 'issueRelation(Delete|Update)' || tru
 
 # A card that waits to start, as the chain's questions list it: the card $1,
 # in Lab's status named $2, blocked by the cards $3, given with their
-# statuses, as JSON in Linear's order, like {"ABC-1":"Done"}, or by none when
-# empty. $4 says which sections its description has: both, when left out,
+# statuses, as JSON in Linear's order, like {"ABC-1":"Done"}, or each with the
+# card it was sliced from too, as blocked_card_answer takes them, or by none
+# when empty. $4 says which sections its description has: both, when left out,
 # spec or plan for that one alone, none, shown for both in the form Linear's
 # own tools write, with \r at the end of each line, or fenced for both inside
 # a code block alone, which are the card's text and no sections. $5 is the
@@ -1085,7 +1090,9 @@ waiting_card() {
       elif $s == "fenced" then "```\n+++ ## Specification\n+++\n+++ ## Plan\n+++\n```"
       else "" end) + "\n\n## Breakdown\n\nOne piece.";
     def relations($by; $more): {nodes: ([{type: "related", issue: {identifier: "ABC-999", state: status("Todo")}}]
-        + [$by | to_entries[] | {type: "blocks", issue: {identifier: .key, state: status(.value)}}]),
+        + [$by | to_entries[] | (.value | if type == "object" then . else {status: .} end) as $v
+           | {type: "blocks", issue: ({identifier: .key, state: status($v.status)}
+               + (if $v.parent == null then {} else {parent: {identifier: $v.parent}} end))}]),
       pageInfo: {hasNextPage: $more}};
     {identifier: $card, description: text($sections), state: status($now),
      inverseRelations: relations($blockers; $cut == "cut"),
@@ -1195,9 +1202,10 @@ curl_count() { curl_calls | grep -c '' || true; }
 # answer per call that names the repo: the repo's Nth call gets
 # $TMP/gh/<repo>/N.json, or the last answer there is, and a repo with no
 # answers gets []. An answer is a list of pull requests (pr_answer). It
-# answers `gh api graphql`, as `task merges` calls it, and nothing else:
-# each repository() of the query, by the owner, name and branch passed for
-# it with -f, from the answers of the repo of that name: its pull requests on
+# answers `gh api graphql`, as `task merges` calls it, and `gh pr edit
+# --base`, below, and nothing else: each repository() of the query, by the
+# owner, name and branch passed for it with -f, from the answers of the repo
+# of that name: its pull requests on
 # that branch, or on any branch when they name none (pr_on), newest first and
 # as many as the query asks for. Each has its url, its state and its
 # mergeable, and, only when the query asks for statusCheckRollup { state },
@@ -1205,8 +1213,12 @@ curl_count() { curl_calls | grep -c '' || true; }
 # for a pull request with no checks, or one still PENDING when the answer has
 # none. A pull request whose answer has a checksError gets null for them, and
 # the whole answer an error at its statusCheckRollup with those words, after
-# which gh exits 1, as it does when its token may not read the checks. A
-# call counts once for each repo it names,
+# which gh exits 1, as it does when its token may not read the checks. When
+# the query asks for baseRefName, each has its baseRefName, the answer's own
+# (pr_base), else the repo's default branch, and its headRefOid, the
+# answer's own, else head-of-PR_<repo>_<number>; and when it asks for
+# defaultBranchRef { name }, the repo has it: what $TMP/gh/<repo>/default
+# says, or main. A call counts once for each repo it names,
 # however many times. With $TMP/gh/<repo>/N.missing, GitHub cannot find the
 # repo at its Nth call: its part of the answer is null, with an error, and gh
 # exits 1 once it has printed the answer, as it does.
@@ -1214,8 +1226,13 @@ curl_count() { curl_calls | grep -c '' || true; }
 # does when it cannot reach GitHub, saying what $TMP/gh/<repo>/N.err says, or
 # that it could not connect, and the whole call fails. Each call goes on a
 # line of gh-calls.log: graphql, then <owner>/<name>:<branch> for each
-# repository() of the query, in its order. Any other command is logged as it
-# is, and fails.
+# repository() of the query, in its order.
+#
+# `gh pr edit <URL> --base <branch>` moves the pull request of that URL into
+# the branch given, as the stack pass does once the one below has merged: it
+# is logged as it is, and from then on every answer of its repo gives it that
+# baseRefName. With $TMP/gh/<repo>/edit.err, it fails, saying what that file
+# says. Any other command is logged as it is, and fails.
 #
 # A query that asks for mergeStateStatus is the one `task answer` makes
 # before it merges. It is answered the same way, and logged as graphql
@@ -1262,6 +1279,22 @@ answer_at() {
   while [ ! -f "$d/$n.json" ] && [ "$n" -gt 1 ]; do n=$((n - 1)); done
   if [ -f "$d/$n.json" ]; then cat "$d/$n.json"; else echo '[]'; fi
 }
+
+# gh pr edit <URL> --base <branch>: the pull request goes into that branch.
+if [ "${1:-} ${2:-}" = 'pr edit' ] && [ "$#" = 5 ] && [ "$4" = --base ]; then
+  printf '%s\n' "$*" >> "$TMP/gh-calls.log"
+  url=$3 base=$5
+  repo=${url%/pull/*} repo=${repo##*/}
+  d=$TMP/gh/$repo
+  if [ -f "$d/edit.err" ]; then cat "$d/edit.err" >&2; exit 1; fi
+  for f in "$d"/*.json; do
+    [ -f "$f" ] || continue
+    jq -c --arg u "$url" --arg b "$base" 'map(if .url == $u then .baseRefName = $b else . end)' "$f" > "$f.new" &&
+      mv "$f.new" "$f"
+  done
+  printf '%s\n' "$url"
+  exit 0
+fi
 
 if [ "${1:-} ${2:-}" != 'api graphql' ]; then
   printf '%s\n' "$*" >> "$TMP/gh-calls.log"
@@ -1328,6 +1361,11 @@ re='orderBy: \{field: CREATED_AT, direction: (ASC|DESC)\}'
 rollup=false
 re='statusCheckRollup \{ state \}'
 [[ $query =~ $re ]] && rollup=true
+# Whether it asks for each pull request's base and head, and for the repo's
+# default branch, as ocnus's watch does.
+bases=false defaults=false
+case $query in *baseRefName*) bases=true ;; esac
+case $query in *'defaultBranchRef { name }'*) defaults=true ;; esac
 re='([A-Za-z0-9_]+): repository\(owner: \$([A-Za-z0-9_]+), name: \$([A-Za-z0-9_]+)\) \{ pullRequests\(headRefName: \$([A-Za-z0-9_]+)'
 aliases=() owners=() names=() branches=() rest=$query
 while [[ $rest =~ $re ]]; do
@@ -1356,15 +1394,21 @@ for ((i = 0; i < ${#aliases[@]}; i++)); do
     continue
   fi
   method=$(cat "$TMP/gh/${names[i]}/method" 2>/dev/null || echo MERGE)
+  default=$(cat "$TMP/gh/${names[i]}/default" 2>/dev/null || echo main)
   entries+=("$(answer_at "${names[i]}" "$n" |
     jq -c --arg a "${aliases[i]}" --arg b "${branches[i]}" --arg order "$order" --argjson first "$first" \
       --argjson mergeable "$mergeable" --arg method "$method" --argjson rollup "$rollup" \
+      --argjson bases "$bases" --argjson defaults "$defaults" --arg default "$default" \
       '(map(select((.headRefName // $b) == $b))
         | (if $order == "" then . else sort_by(.createdAt) | (if $order == "DESC" then reverse else . end) end)
         | (if $first == null then . else .[:$first] end)) as $prs
       | {alias: $a, data: ({pullRequests: {nodes: ($prs
           | map(if $mergeable == 0 then
                 {url, state, mergeable: (.mergeable // "MERGEABLE")}
+                + (if $bases | not then {} else
+                    {baseRefName: (.baseRefName // $default),
+                     headRefOid: (.headRefOid // ("head-of-PR_" + (.url | capture("/(?<r>[^/]+)/pull/(?<n>[0-9]+)$")
+                       | "\(.r)_\(.n)")))} end)
                 + (if $rollup | not then {}
                    elif has("checksError") then {statusCheckRollup: null}
                    elif has("statusCheckRollup") then {statusCheckRollup}
@@ -1374,7 +1418,8 @@ for ((i = 0; i < ${#aliases[@]}; i++)); do
                    mergeStateStatus: (.mergeStateStatus // (if .mergeable == "CONFLICTING" then "DIRTY" else "CLEAN" end)),
                    headRefOid: (.headRefOid // ("head-of-" + $id))}
               end))}}
-          + (if $mergeable == 0 then {} else {viewerDefaultMergeMethod: $method} end))}
+          + (if $mergeable == 0 then {} else {viewerDefaultMergeMethod: $method} end)
+          + (if $defaults then {defaultBranchRef: {name: $default}} else {} end))}
         + (if $rollup | not then {} else
             ([$prs | to_entries[] | select(.value | has("checksError"))
               | {type: "FORBIDDEN", path: [$a, "pullRequests", "nodes", .key, "statusCheckRollup"],
@@ -1457,6 +1502,14 @@ pr_answer() {
 pr_on() { printf '%s' "$2" | jq -c --arg b "$1" 'map(. + {headRefName: $b})'; }
 # The answers given, as pr_answer and pr_on make them, as one answer.
 pr_all() { printf '%s\n' "$@" | jq -cs 'add'; }
+# The answer $2, as pr_answer makes it, into the base branch $1, and with the
+# commit $3 at its head when one is given, as GitHub says of a pull request
+# into another branch than the default branch.
+#   pr_base <base branch> <answer> [<head commit>]
+pr_base() {
+  printf '%s' "$2" | jq -c --arg b "$1" --arg o "${3:-}" \
+    'map(. + {baseRefName: $b} + (if $o == "" then {} else {headRefOid: $o} end))'
+}
 
 # The answer $1, as pr_answer makes it, with what GitHub says of merging it:
 # its mergeStateStatus $2, such as CLEAN, UNSTABLE, DIRTY or BLOCKED, and its
