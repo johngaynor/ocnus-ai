@@ -3,6 +3,13 @@
 // command, which owns where spaces live and what counts as one. Click a space
 // to show it; one that is not open in Herdr is opened by the command.
 //
+// A space is shown with the commands show.js gives, which hide the Brainstorm
+// block before they select the space on a layout where that block shows, for
+// the reason show.js gives. Each list is run with run, in the order given,
+// with nothing awaited between two commands, so that Herdr draws no frame
+// between them. A space the click had to open is shown the same way, once
+// the command has answered and Herdr has drawn the frame after it.
+//
 // The mod is ocnus-spaces, since spaces is Herdr's own list, a mod Herdr
 // ships. One mod, two faces: the list a layout places, and the New space
 // dialog (the same mod again, with props { create: true }). The + above the
@@ -14,9 +21,18 @@ import {
   exec, spaces, run, notify, theme, layout, window, checking, appHome, home, props,
   pickFolder, openOverlay, closeOverlay, nextCommand,
 } from "herdr";
+import { commands, opened } from "./show.js";
 
 const REFRESH_MS = 15000; // spaces change rarely; the open marks are live anyway
 const TIMEOUT_MS = 10000;
+// How long after `space open` has answered the panel looks, among Herdr's
+// spaces, for the one it opened, to show it. Herdr shows the space it makes
+// at once, and on a layout whose Brainstorm block shows a chat, it has the
+// first space back when it draws its next frame (see show.js). The command
+// can answer before that frame is drawn, while Herdr still gives the new
+// space as the one showing. So the panel looks a few frames later, when the
+// space Herdr gives as showing is the one that stays.
+const DRAWN_MS = 100;
 const ROW = 30;
 const RAIL_CELL = 32;
 // How this mod's own link into the repo that ships it ends.
@@ -152,11 +168,17 @@ export default class OcnusSpaces extends View {
     });
   }
 
+  // Run Herdr's commands, each [name, args], in the order given. Nothing is
+  // awaited between two, so Herdr draws no frame between them (see show.js).
+  show(list) {
+    for (const [name, args] of list) run(name, args);
+  }
+
   // `s`: a space ocnus listed. `open`: the space Herdr has open for it,
   // or null.
   pick(s, open, cx) {
     if (open) {
-      run("space.select", { id: open.id });
+      this.show(commands(layout(), open));
       return;
     }
     // One at a time: a second open would not see the first one's space yet.
@@ -172,6 +194,7 @@ export default class OcnusSpaces extends View {
         failed = String(e?.message ?? e);
       }
       if (failed !== null) notify({ title: `Could not open ${s.name}`, body: failed, level: "error" });
+      else cx.timer.after(DRAWN_MS, () => this.show(opened(layout(), spaces(), s.folder)));
       this.opening = null;
       this.refresh(cx);
       cx.notify();
