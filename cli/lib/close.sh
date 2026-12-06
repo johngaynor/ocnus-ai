@@ -32,6 +32,16 @@
 # away the task `task new` made for it to run code in (throw_task_away, in
 # finish.sh), or at once when no tab of the card's is open.
 #
+# A quick card's build agent, in its task's tab, has nothing left to do once
+# its build step has handed the card back for the full write-up, build done
+# with define next: the change outgrew the card's short Plan, and the human
+# had the card written up fully. `task new`, which the build agent then runs
+# to open the write-up tab, starts `task close --task` for the card the same
+# way (task.sh). It waits for the build agent's turn to end, ends its session
+# with /exit, throws the card's task away, with its worktrees, its branch and
+# its folder (discard_task, in finish.sh), then closes the task's tab. The
+# approval at the end of the full write-up starts a new task.
+#
 # The clean exit is what puts the session away in the Claude app too. With
 # Remote Control on, Claude Code archives its session in the app's list as it
 # exits, when it tears its bridge down. `hc kill` hangs up and then
@@ -175,6 +185,130 @@ research_ended() {
     from handoffs where space = $(sql_str "$1") and card = $(sql_str "$2") order by id desc limit 1), 0);" 2>/dev/null)" = 1 ]
 }
 
+# Whether a card's build step has handed it back for the full write-up: the
+# latest of its build phase's rows, start, refresh, build, review or pr, is
+# build done, with define next, which `task handoff` records only for a
+# quick card (handoff.sh). The rows of the full write-up that follows, new
+# among them, leave it so, and the start of the task its approval makes ends
+# it. With latest, the card's latest row of all has to be that one, as when
+# `task new` is run right after it. Without the store, it has not.
+#   handed_back <space> <card ID, in upper case> [latest]
+handed_back() {
+  local steps="and step in ('start', 'refresh', 'build', 'review', 'pr')"
+  have_sqlite && [ -f "$STORE" ] || return 1
+  [ "${3:-}" != latest ] || steps=''
+  [ "$(store "$STORE" "select coalesce((select step = 'build' and status = 'done' and next = 'define'
+    from handoffs where space = $(sql_str "$1") and card = $(sql_str "$2") $steps order by id desc limit 1), 0);" 2>/dev/null)" = 1 ]
+}
+
+# What `task close --task` says when a card's task was not thrown away
+# whole, after discard_task has said why.
+DISCARD_LEFT='the task was left as said above. Look at what is there, then finish that work another way or remove the task yourself (see herdr/guide/finishing-a-task.md).'
+
+# `task close --task`: put away the build session of a quick card that its
+# build step handed back for the full write-up, and throw its task away. It
+# is only for such a card (handed_back): any other card's task holds work
+# its pull requests are to come from, so it is refused, with nothing changed.
+# The task's tab is the one named after the task's folder, as `task start`
+# named it. Before any agent is ended, it checks that the task can be thrown
+# away (discard_task, with --check), that it does not run in the tab itself,
+# where it would wait on its own turn, and that no program in the tab
+# reports no status: any of these leaves the task and the tab as they were.
+# Then it ends the agent in each terminal of the tab, as end_agent does,
+# waiting for its turn to end, throws the task away, and closes the tab.
+# With no tab of the task's open, the task is thrown away at once, and a
+# card with no task has nothing to throw away. When the task cannot be
+# thrown away after all, as when its branch was pushed during the wait, the
+# tab still closes, and this fails, saying why.
+#   close_task <space> <card ID, in upper case> <the space's folder>
+close_task() {
+  local name=$1 card=$2 dir=$3 sep=$'\x1f' tdir task tab terms='' found=0 t rc left=0 thrown=0
+  handed_back "$name" "$card" ||
+    die "$card's build step has not handed it back for the full write-up, so its task is not thrown away. --task is for a quick card whose latest build hand-off is done with define next (see: ocnus task log $name $card). Nothing was changed."
+  command -v jq >/dev/null 2>&1 ||
+    die "jq is not installed, so the tab of $card's task could not be found. Nothing was changed."
+  have_hc || die "Herdr's hc is not installed, so the tab of $card's task could not be found. Nothing was changed."
+  # None, or more than one, which discard_task names.
+  if ! tdir=$(task_folder "$dir" "$card" 2>/dev/null); then
+    discard_task --check "$dir" "$card" ||
+      die "remove the ones that are not its task by hand, then run this again. Nothing was changed."
+    say "Nothing to throw away: $card has no task on this machine"
+    return 0
+  fi
+  task=${tdir##*/}
+  discard_task --check "$dir" "$card" || die "$DISCARD_LEFT Nothing was changed."
+
+  agents_read "$name" "$dir"
+  [ "$AGENTS_ON" = 1 ] ||
+    die "neither herdr-core nor the Herdr app could list the tabs of the space for '$name', so the tab of $card's task could not be found. Nothing was changed."
+  while IFS=$sep read -r tab t; do
+    [ "$tab" = "$task" ] || continue
+    found=1 terms=$t
+  done <<< "$AGENT_TABS"
+  if [ "$found" = 0 ]; then
+    say "Nothing to put away: no tab named $task is open in the space for '$name'"
+    discard_task "$dir" "$card" || die "$DISCARD_LEFT"
+    say "Threw away $card's task"
+    return 0
+  fi
+  for t in $terms; do
+    [ "$t" != "${HC_TERMINAL_ID:-}" ] ||
+      die "this runs in the tab of $card's task, in $t, so it would wait on its own turn. Run it in another terminal. Nothing was changed."
+  done
+  # Before any agent is ended: a tab that cannot be closed is left whole.
+  for t in $terms; do
+    [ "$(terminal_doing "$t")" != unknown ] ||
+      die "$t, in the tab of $card's task, runs a program that reports no status, or hc cannot answer for it, so the task and its tab are left as they are. Nothing was changed."
+  done
+
+  say "Putting away $card's build session in the space for '$name'"
+  for t in $terms; do
+    rc=0
+    end_agent "$t" || rc=$?
+    [ "$rc" = 0 ] || left=1
+  done
+  [ "$left" = 0 ] ||
+    die "left $card's task and its tab $task as they are, since what runs there has not ended. Once it has, run this again: ocnus task close $name $card --task"
+  # No agent runs in the tab now, so nothing works in the task any more.
+  discard_task "$dir" "$card" || thrown=1
+  # The app's tab first, then whatever herdr-core still has labelled for it.
+  if herdr_running; then
+    close_task_tab "$name" "$dir" "$task"
+    end_task_terminals "$name" "$task" quiet
+  else
+    end_task_terminals "$name" "$task"
+  fi
+  [ "$thrown" = 0 ] || die "$DISCARD_LEFT"
+  say "Threw away $card's task"
+}
+
+# Start `task close --task` for a quick card that its build step handed back
+# for the full write-up, from `task new` once it has opened the card's
+# write-up tab (task.sh), which gives start_close task as $4: detached in
+# herdr-core as start_close starts `task close`, so that it outlives the
+# turn of the build agent that ran `task new`, but under a name of its own,
+# $4 here, so that it never meets the put-away of a write-up session of the
+# same card. When herdr-core cannot start it, the task stays, with its tab,
+# and it says what to run.
+#   start_close_task <space> <card> <the space's folder> <the terminal's name>
+start_close_task() {
+  local name=$1 card=$2 dir=$3 term=$4 out state
+  if out=$(hc_cmd run --bg --no-parent --rm --name "$term" --cwd "$dir" \
+      -- "$REPO/cli/ocnus" task close "$name" "$card" --task </dev/null 2>&1); then
+    say "  task      $card's task is thrown away once its build agent's turn ends"
+    return 0
+  fi
+  state=$(hc_cmd get "$term" --json 2>/dev/null) || state=
+  case $state in
+    *'"state":"live"'* | *'"state": "live"'*)
+      say "  task      $card's task is already waiting to be thrown away"
+      return 0
+      ;;
+  esac
+  out=$(printf '%s' "$out" | tr -s '\n' ' ')
+  say "  note      $card's task stays, with its tab: herdr-core could not start what throws it away${out:+ (${out% })}. Once its build agent's turn has ended, run: ocnus task close $name $card --task"
+}
+
 # Put a card's session away: end the agent in each terminal of its tab, as
 # end_agent does, then close the tab. The session is the one of the phase the
 # card is in, as its latest hand-off says (close_kind): its write-up session,
@@ -188,18 +322,25 @@ research_ended() {
 # which would wait on its own turn. A research card that has ended has its
 # task thrown away once no agent runs in the tab, before the tab closes, or
 # at once when no tab is open. When the task cannot be thrown away, the tab
-# still closes, and this fails, saying why. No other task is thrown away: a
-# build session's task stays whole, with its folder, worktrees and branch.
+# still closes, and this fails, saying why. Without --task, no other task is
+# thrown away: a build session's task stays whole, with its folder, worktrees
+# and branch.
 # With --detach, as the card list's Close runs it, it waits for nothing:
 # after the same checks, it starts itself detached (start_close) when an
 # agent in the tab is working, blocked or has hit an error, and returns,
 # failing only when herdr-core cannot start it; otherwise it ends each agent
 # at once (end_agent with nowait), failing when one has begun a turn since.
+# With --task, it puts away the build session of a quick card that its build
+# step handed back for the full write-up, and throws the card's task away
+# (close_task). That one waits for the build agent's turn, so the two are
+# never given together, and it picks the session itself, the one in the
+# task's tab, so it is never given with --write-up either.
 task_close() {
-  local detach=0 pin='' a args=()
+  local detach=0 task=0 pin='' a args=()
   for a in "$@"; do
     case $a in
       --detach) detach=1 ;;
+      --task) task=1 ;;
       --write-up) pin=write-up ;;
       -*) die "$CLOSE_USAGE" ;;
       *) args+=("$a") ;;
@@ -208,16 +349,21 @@ task_close() {
   set -- ${args[@]+"${args[@]}"}
   local name=${1:-} card=${2:-} dir low sep=$'\x1f' tab list t i n rc kind ended=0 thrown=0 busy=0 left=0 nowait='' named
   local tabs=() terms=() intab=()
+  [ "$task" = 0 ] || { [ "$detach" = 0 ] && [ -z "$pin" ]; } || die "$CLOSE_USAGE"
   dir=$(space_dir "$name")
   [ -n "$card" ] ||
     die "which card? Usage: ocnus task close $name <card>, like: ocnus task close $name ABC-122"
   [[ $card =~ $CARD_RE ]] || die "'$card' is not a card ID like ABC-122."
   [ "$#" -le 2 ] || die "$CLOSE_USAGE"
   card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
+  if [ "$task" = 1 ]; then
+    close_task "$name" "$card" "$dir"
+    return 0
+  fi
   low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
   kind=$(close_kind "$name" "$card" "$pin")
-  # Only a research card's task is thrown away, and a card in its build
-  # phase is none.
+  # Without --task, only a research card's task is thrown away, and a card
+  # in its build phase is none.
   if [ "$kind" != build ] && research_ended "$name" "$card"; then ended=1; fi
   command -v jq >/dev/null 2>&1 ||
     die "jq is not installed, so $card's $kind tab could not be found. Nothing was changed."
@@ -321,7 +467,7 @@ task_close() {
 # whole, after throw_task_away has said why.
 THROW_LEFT='the task was left as said above. Look at what is there, then remove it yourself (see herdr/guide/research-cards.md).'
 
-CLOSE_USAGE='usage: ocnus task close <space> <card> [--write-up] [--detach]'
+CLOSE_USAGE='usage: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task'
 
 # Start `task close` for a card's write-up session, from `task start` once the
 # build tab is open, or once it has held the card, or for a research card's
@@ -349,6 +495,7 @@ CLOSE_USAGE='usage: ocnus task close <space> <card> [--write-up] [--detach]'
 start_close() {
   local name=$1 card=$2 dir=$3 kind=${4:-write-up} detach=${5:-} low run out state tag why pin=()
   low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
+  [ "$kind" != task ] || { start_close_task "$name" "$card" "$dir" "ocnus-close-task-$low"; return 0; }
   run=ocnus-close-$low
   case $kind in
     build) run=ocnus-close-build-$low ;;

@@ -37,5 +37,8 @@
     For a permission prompt, the step its card stands on, as the Step counts section places a card: the step that comes next when the card's latest hand-off is `done`, and that hand-off's own step otherwise, as after an answer.
     null for a card with no hand-off.
 
+  `task asks --all` lists the questions that wait in every space at once, each question's line starting with its space's name, and leaves out a space where none waits.
+  With `--json` it prints one line, `{"spaces": [...]}`: each space's part is what `task asks <space> --json` prints, with `"space"` put first in each question, or `{"space", "error"}` for a space whose questions could not be listed (see [Tasks: every space at once](../../../guide/tasks/every-space-at-once.md)).
+
   It reads the store, those files and Herdr, and changes nothing, so a worktree's copy of ocnus runs it.
   It needs `sqlite3` and `jq`.

@@ -2219,6 +2219,248 @@ case_task_new_needs_the_quick_skill_linked() {
   start_logged ABC-122 || fail "a plain task new does not start with define next: $(log_of ABC-122)"
 }
 
+# --- tasks: a quick card its build step hands back --------------------------
+
+# Hand the block $1 off for ABC-1 in demo, as its agent does.
+hand_abc1() { printf '%s\n' "$1" | "$E" task handoff demo ABC-1 >/dev/null 2>&1; }
+
+# The space demo as card_demo sets it up, with a real repo for each name
+# given, and the quick card ABC-1, titled X and typed feat: the human
+# approved it on the quick path, and task start made its task, BT, with a
+# worktree of each repo on feat/abc-1-x. Nothing has been asked of Herdr or
+# of herdr-core since.
+quick_task_demo() {
+  local r
+  card_demo
+  for r in "$@"; do
+    make_git_repo "$HOME/Dev/$r"
+    "$E" space add demo "$HOME/Dev/$r" >/dev/null
+  done
+  API=$HOME/Dev/api WEB=$HOME/Dev/web T=$P/demo/tasks BT=$P/demo/tasks/abc-1-x
+  linear_has_card ABC-1 X feat
+  hand_abc1 'step: quick
+status: needs-human
+question: Approve ABC-1 on the quick path, and start its build phase?
+options: approve and start | take the full write-up instead | change something' &&
+    hand_abc1 'step: quick
+status: answered
+answer: approve and start' &&
+    hand_abc1 'step: quick
+status: done
+next: start
+summary: Approved by the human on the quick path.' || fail "could not record the quick card's approval"
+  "$E" task start demo ABC-1 >/dev/null 2>&1 || fail "task start exited non-zero"
+  [ -f "$BT/api/.git" ] || fail "task start made no task for the quick card: $(ls -A "$T" 2>&1)"
+  : > "$TMP/herdr-calls.log"; : > "$TMP/hc-calls.log"; rm -f "$TMP/hc-runs.jsonl"
+}
+
+# ABC-1's build step hands it back for the full write-up, as sdlc-build
+# records it once the human has said to write the card up fully.
+build_hands_back() {
+  hand_abc1 'step: build
+status: done
+next: define
+summary: ABC-1 needs more than its quick Plan says: a second file. The human chose the full write-up, so this task is thrown away with what was built in it.' ||
+    fail "task handoff refused build done with define next for a quick card"
+}
+
+# The hc run that started `task close --task` for the card $1, as a JSON
+# list, or nothing.
+discard_run() { grep -F "\"ocnus-close-task-$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')\"" "$TMP/hc-runs.jsonl" 2>/dev/null; }
+
+# On a card whose latest hand-off is build done with define next, task new
+# opens the card's write-up tab as it does for any card, named after the
+# card, in the space's folder, with the write-up's first message, never the
+# quick path's, and records its start, with define next. Then it starts
+# `task close --task` for the card, detached, under a name of its own and
+# with no labels, and says the task is thrown away once the build agent's
+# turn ends. It removes nothing itself, and asks no agent anything: the
+# task, with a commit that is not merged and a file that is not committed,
+# is still there. A card whose build step has not handed it back gets no
+# such thing started.
+case_task_new_writes_up_in_full_a_card_its_build_step_handed_back() {
+  quick_task_demo api
+  local out call run want
+  "$E" task new demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero for a card being built: $(cat "$TMP/err")"
+  [ -z "$(discard_run ABC-1)" ] || fail "started task close --task for a card its build step has not handed back: $(cat "$TMP/hc-runs.jsonl")"
+  : > "$TMP/herdr-calls.log"; : > "$TMP/hc-calls.log"; rm -f "$TMP/hc-runs.jsonl"
+  commit_in "$BT/api" f.txt 'feat: half of it'
+  echo mine > "$BT/api/untracked.txt"
+  build_hands_back
+  out=$("$E" task new demo ABC-1 2>"$TMP/err") || fail "task new exited non-zero: $(cat "$TMP/err")"
+  [ "$(tab_calls)" = 1 ] || fail "expected one tab, got $(tab_calls)"
+  call=$(grep '^do tab\.new ' "$TMP/herdr-calls.log" | sed 's/^do tab\.new //')
+  [ "$(jq -r '.name + " " + .folder' <<< "$call")" = "ABC-1 $P/demo" ] ||
+    fail "the tab is not ABC-1 in the space's folder: $call"
+  [ "$(jq -r '.task' <<< "$call")" = "$(first_message ABC-1)" ] ||
+    fail "the first message is not the write-up's, as task new without --quick gives it: $call"
+  case $(tab_argv) in *'"--agent=ocnus-write-up"'*) ;; *) fail "did not start the write-up agent: $(tab_argv)" ;; esac
+  [ "$(log_of ABC-1 | grep -E '^[0-9]{4}-[0-9T:-]+Z  ' | tail -n 2 | sed -E 's/^[^ ]+  ([a-z]+) +(done, then [a-z]+).*/\1 \2/')" = 'build done, then define
+new done, then define' ] || fail "the log does not end with build done, then define, and the new write-up's start: $(log_of ABC-1)"
+  run=$(discard_run ABC-1)
+  [ -n "$run" ] || { fail "did not start task close --task for ABC-1: $(cat "$TMP/hc-runs.jsonl" 2>&1)"; return; }
+  want=$(jq -cn --arg e "$REPO/cli/ocnus" '[$e, "task", "close", "demo", "ABC-1", "--task"]')
+  [ "$(jq -c '.[(index("--") + 1):]' <<< "$run")" = "$want" ] || fail "did not start task close demo ABC-1 --task: $run"
+  jq -e '.[:index("--")] as $o
+    | ($o | index("--bg")) and ($o | index("--no-parent")) and ($o | index("--rm"))
+      and $o[($o | index("--name")) + 1] == "ocnus-close-task-abc-1" and ($o | index("--label") | not) and ($o | index("--keep") | not)' \
+    <<< "$run" >/dev/null || fail "task close --task was not started detached, under a name of its own and with no labels: $run"
+  [ "$(grep -c '' "$TMP/hc-runs.jsonl")" = 1 ] || fail "started more than task close --task: $(cat "$TMP/hc-runs.jsonl")"
+  [ -z "$(close_run ABC-1)" ] || fail "started the put-away of a write-up session too: $(cat "$TMP/hc-runs.jsonl")"
+  case $out in
+    *"Started ABC-1 "*"  task      ABC-1's task is thrown away once its build agent's turn ends"*'The agent writes the card up, then asks you to approve it.'*) ;;
+    *) fail "did not say the card started, and that its task is thrown away once the build agent's turn ends: $out" ;;
+  esac
+  ! grep -Eq '^(send|wait|kill) ' "$TMP/hc-calls.log" || fail "task new itself asked an agent something: $(hc_calls)"
+  [ -f "$BT/api/f.txt" ] && [ -f "$BT/api/untracked.txt" ] && has_branch "$API" feat/abc-1-x ||
+    fail "task new itself removed part of the task: $(ls -A "$BT/api" 2>&1)"
+}
+
+# `task close --task` waits for the build agent's turn to end, in the tab
+# named after the task, ends its session with /exit and waits for its shell,
+# then throws the card's task away before it closes that tab: each worktree,
+# though it holds a commit that is not merged and files that are not
+# committed, the task's branch in each repo, and the folder. Nothing of it
+# was pushed, each repo's own checkout stays on its branch, and nothing is
+# asked of the card's new write-up tab or of another card's. With the task
+# gone, a second run has nothing to throw away, and the approval at the end
+# of the full write-up starts a new task, which --task then refuses to throw
+# away.
+case_task_close_throws_away_the_task_of_a_card_handed_back() {
+  quick_task_demo api web
+  local out
+  commit_in "$BT/api" f.txt 'feat: half of it'
+  echo changed > "$BT/api/f.txt"
+  echo mine > "$BT/web/untracked.txt"
+  build_hands_back
+  "$E" task new demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
+  stub_sleep
+  core_terminals abc-1-x:t1 ABC-1:t2 ABC-2:t3
+  herdr_tabs abc-1-x:t1 ABC-1:t2 ABC-2:t3
+  close_term t1 working; close_term t1 done after-wait; close_term t1 shell after-send
+  close_term t2 working; close_term t3 done
+  app_in_hc_log
+  : > "$TMP/hc-calls.log"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --task 2>&1) || fail "task close --task exited non-zero: $out"
+  [ "$(close_order)" = 'get t1 --json
+wait t1
+get t1 --json
+send t1 /exit
+get t1 --json
+app do tab.close {"id":"tb-abc-1-x"}
+kill t1' ] || fail "did not wait for the turn, send /exit, wait for the shell, then close the task's tab: $(close_order)"
+  case $out in
+    *'/exit'*"Throwing away ABC-1's task, tasks/abc-1-x"*'worktree  api removed'*'branch    feat/abc-1-x deleted in api'*'worktree  web removed'*'branch    feat/abc-1-x deleted in web'*'folder    tasks/abc-1-x removed'*'closing abc-1-x'*"Threw away ABC-1's task") ;;
+    *) fail "did not end the agent, then throw the task away, then close its tab: $out" ;;
+  esac
+  [ ! -e "$BT" ] || fail "left the task: $(ls -A "$BT" 2>&1)"
+  [ "$(worktrees_of "$API")" = 1 ] && [ "$(worktrees_of "$WEB")" = 1 ] ||
+    fail "left a worktree: $(git -C "$API" worktree list; git -C "$WEB" worktree list)"
+  [ -z "$(git -C "$API" worktree prune --dry-run -v 2>&1)" ] || fail "left git a record of a worktree: $(git -C "$API" worktree prune --dry-run -v 2>&1)"
+  has_branch "$API" feat/abc-1-x && fail "left the task's branch in api"
+  has_branch "$WEB" feat/abc-1-x && fail "left the task's branch in web"
+  [ "$(branch_of "$API")" = main ] && [ "$(branch_of "$WEB")" = main ] || fail "a repo's own checkout moved"
+  [ "$(git -C "$API.origin.git" for-each-ref --format='%(refname)')" = refs/heads/main ] &&
+    [ "$(git -C "$WEB.origin.git" for-each-ref --format='%(refname)')" = refs/heads/main ] ||
+    fail "something was pushed: $(git -C "$API.origin.git" for-each-ref; git -C "$WEB.origin.git" for-each-ref)"
+  ! grep -Eq '^(wait|send|kill) t[23]' "$TMP/hc-calls.log" || fail "asked something of the write-up tab, or of another card's: $(hc_calls)"
+  ! grep '^app do ' "$TMP/hc-calls.log" | grep -vqxF 'app do tab.close {"id":"tb-abc-1-x"}' ||
+    fail "asked the app to do more than close the task's tab: $(grep '^app do ' "$TMP/hc-calls.log")"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --task 2>&1) || fail "task close --task exited non-zero with the task gone: $out"
+  case $out in *'Nothing to throw away: ABC-1 has no task on this machine'*) ;; *) fail "did not say there is nothing to throw away: $out" ;; esac
+  # The approval at the end of the full write-up starts a new task, on a
+  # branch of the same name, with none of what the old one held, and that
+  # one is not thrown away: the card's build phase has started again.
+  core_terminals ABC-1:t2; herdr_tabs ABC-1:t2; close_term t2 done
+  hand_abc1 'step: breakdown
+status: done
+next: start
+summary: Approved as one piece.' || fail "could not record the approval of the full write-up"
+  "$E" task start demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task start exited non-zero once the old task was thrown away: $(cat "$TMP/err")"
+  [ -f "$BT/api/.git" ] && [ -f "$BT/web/.git" ] && [ ! -e "$BT/api/f.txt" ] && [ ! -e "$BT/web/untracked.txt" ] ||
+    { fail "the approval did not start a new task, with none of the old one's work: $(ls -A "$BT" "$BT/api" 2>&1)"; return; }
+  [ "$(branch_of "$BT/api")" = feat/abc-1-x ] || fail "the new task is on $(branch_of "$BT/api"), not on feat/abc-1-x"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --task 2>&1) && fail "threw away the new task: $out"
+  case $out in *'has not handed it back for the full write-up'*'Nothing was changed.'*) ;; *) fail "did not refuse to throw the new task away: $out" ;; esac
+  [ -f "$BT/api/.git" ] && has_branch "$API" feat/abc-1-x || fail "removed part of the new task"
+}
+
+# A task whose branch was pushed is kept: its work may be a pull request's.
+# With an upstream in one repo, and the branch on origin without one in
+# another, task new stops before it opens a tab, naming both, records no
+# start and starts nothing, and `task close --task` says the same and fails
+# before it ends the agent, so that the task, its branches and its tab are
+# all as they were.
+case_task_close_keeps_a_task_whose_branch_was_pushed() {
+  quick_task_demo api web
+  local out before
+  commit_in "$BT/api" f.txt 'feat: half of it'
+  git -C "$BT/api" push -q -u origin feat/abc-1-x 2>/dev/null || fail "could not push api's branch with an upstream"
+  git -C "$BT/web" push -q origin feat/abc-1-x 2>/dev/null || fail "could not push web's branch"
+  build_hands_back
+  before=$(machine_snapshot)
+  out=$("$E" task new demo ABC-1 2>&1) && fail "task new exited zero for a card whose task cannot be thrown away: $out"
+  case $out in
+    *"ABC-1's task, tasks/abc-1-x, was not thrown away"*'api: its branch feat/abc-1-x has an upstream, so it was pushed'*'web: its branch feat/abc-1-x is on origin, so it was pushed'*'no write-up tab was opened'*'Nothing was changed.'*) ;;
+    *) fail "did not say why the task cannot be thrown away, naming both repos, and that no tab was opened: $out" ;;
+  esac
+  [ "$(tab_calls)" = 0 ] || fail "opened a tab"
+  [ ! -s "$TMP/hc-runs.jsonl" ] || fail "started something in herdr-core: $(cat "$TMP/hc-runs.jsonl")"
+  [ "$(machine_snapshot)" = "$before" ] || fail "task new changed the machine"
+  ! grep -Eq '  new +done' <<< "$(log_of ABC-1)" || fail "recorded a start: $(log_of ABC-1)"
+  stub_sleep
+  core_terminals abc-1-x:t1; herdr_tabs abc-1-x:t1; close_term t1 done; close_term t1 shell after-send
+  app_in_hc_log
+  : > "$TMP/hc-calls.log"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --task 2>&1) && fail "task close --task exited zero with the task kept: $out"
+  case $out in
+    *"ABC-1's task, tasks/abc-1-x, was not thrown away"*'api: its branch feat/abc-1-x has an upstream, so it was pushed'*'web: its branch feat/abc-1-x is on origin, so it was pushed'*'Nothing was changed.'*) ;;
+    *) fail "task close --task did not say why it kept the task: $out" ;;
+  esac
+  ! grep -Eq '^(wait|send|kill) |^app do ' "$TMP/hc-calls.log" || fail "ended the agent or closed the tab of a task it kept: $(close_order)"
+  [ -f "$BT/api/f.txt" ] && [ -f "$BT/web/.git" ] || fail "removed part of the task: $(ls -A "$BT" 2>&1)"
+  [ "$(worktrees_of "$API")" = 2 ] && [ "$(worktrees_of "$WEB")" = 2 ] || fail "removed a worktree"
+  has_branch "$API" feat/abc-1-x && has_branch "$WEB" feat/abc-1-x || fail "deleted a branch"
+  [ "$(machine_snapshot)" = "$before" ] || fail "task close --task changed the machine"
+}
+
+# --task is only for a card its build step handed back. For a quick card
+# still being built, whose task holds the work its pull request is to come
+# from, it is refused, saying so, and nothing changes: no agent is asked
+# anything, and the task stays. Run in the task's own tab, it would wait on
+# its own turn, so it refuses there too. It takes no option it does not
+# know, and with --task neither --detach, which waits for nothing, nor
+# --write-up, which keeps it to the tab named after the card.
+case_task_close_throws_away_only_a_task_handed_back() {
+  quick_task_demo api
+  local out before
+  commit_in "$BT/api" f.txt 'feat: all of it'
+  stub_sleep
+  core_terminals abc-1-x:t1; herdr_tabs abc-1-x:t1; close_term t1 done; close_term t1 shell after-send
+  app_in_hc_log
+  : > "$TMP/hc-calls.log"
+  before=$(machine_snapshot)
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --task 2>&1) && fail "threw away the task of a card being built: $out"
+  case $out in
+    *"ABC-1's build step has not handed it back for the full write-up, so its task is not thrown away"*'Nothing was changed.'*) ;;
+    *) fail "did not say --task is for a card its build step handed back: $out" ;;
+  esac
+  [ "$(machine_snapshot)" = "$before" ] || fail "changed a file on the machine for a card being built"
+  build_hands_back
+  before=$(machine_snapshot)
+  out=$(HC_TERMINAL_ID=t1 "$E" task close demo ABC-1 --task 2>&1) && fail "task close --task exited zero in the task's own tab: $out"
+  case $out in *"the tab of ABC-1's task"*'wait on its own turn'*) ;; *) fail "did not say why it refuses in the task's tab: $out" ;; esac
+  out=$("$E" task close demo ABC-1 --tsk 2>&1) && fail "took an option it does not know: $out"
+  case $out in *'usage: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task'*) ;; *) fail "did not give the usage: $out" ;; esac
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --task --detach 2>&1) && fail "took --task with --detach: $out"
+  case $out in *'usage: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task'*) ;; *) fail "did not give the usage for --task with --detach: $out" ;; esac
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --task --write-up 2>&1) && fail "took --task with --write-up: $out"
+  case $out in *'usage: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task'*) ;; *) fail "did not give the usage for --task with --write-up: $out" ;; esac
+  ! grep -Eq '^(wait|send|kill) |^app do ' "$TMP/hc-calls.log" || fail "did something: $(close_order)"
+  [ "$(machine_snapshot)" = "$before" ] || fail "changed a file on the machine"
+  [ -f "$BT/api/f.txt" ] && has_branch "$API" feat/abc-1-x || fail "removed part of the task"
+}
+
 # --- tasks: the profile's model and effort ----------------------------------
 
 # The argv of the last tab task new opened, as one line of JSON. The session
@@ -4323,9 +4565,10 @@ kill t1' ] || fail "did not send /exit to the write-up agent, wait for its shell
     *"Putting away ABC-122's write-up session"*"closing ABC-122"*"Put away ABC-122's write-up session") ;;
     *) fail "did not say it put the write-up session away: $out" ;;
   esac
-  # An option it does not know is refused with its usage, which names both.
+  # An option it does not know is refused with its usage, which names both,
+  # and --task in a form of its own.
   out=$("$E" task close demo ABC-122 --build 2>&1) && fail "task close took an option it does not know: $out"
-  case $out in *'usage: ocnus task close <space> <card> [--write-up] [--detach]'*) ;; *) fail "did not give its usage: $out" ;; esac
+  case $out in *'usage: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task'*) ;; *) fail "did not give its usage: $out" ;; esac
 }
 
 # `task close` picks the session by the card's latest hand-off, as `task log`

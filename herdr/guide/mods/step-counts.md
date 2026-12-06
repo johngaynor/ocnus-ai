@@ -58,3 +58,5 @@ On the `default` layout, the Step counts section sits in the sidebar right above
   A mark is `stuck`, which shows red, `needs-human`, amber, `ready`, green, or `working`, blue.
 - **It needs `jq` to say how an agent is doing.**
   Without it, `task log` reads no agent and no pull request, so a card is amber when it waits on you, red when its step failed, and blue otherwise.
+- **On the Dashboard, it has every space**, from `ocnus task log --all --json`: each space's name over its eight steps, with their dots and counts, or over what `task log` said for a space it could not read (see [The Dashboard](../the-dashboard.md)).
+  The layouts give the section room for one space, so there it scrolls.

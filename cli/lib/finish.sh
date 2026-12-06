@@ -248,6 +248,99 @@ throw_task_away() {
   say "  folder    ${tdir#"$dir"/} removed"
 }
 
+# Throw away the task of a quick card whose build step handed it back for
+# the full write-up (`task close --task`, in close.sh): remove each of its
+# worktrees with --force, delete the task's branch in each repo with -D, then
+# remove the folder, with the links to the space's doc and anything else left
+# there. The card's task is found as task_folder finds it, and a card with
+# none has nothing to throw away.
+#
+# Like throw_task_away, and unlike `task finish`, it throws away work that is
+# not merged, committed or not, since the human chose to: they had the card
+# written up in full, and its approval starts a new task. But nothing of it
+# may have left this machine, so it checks each worktree before it removes
+# anything, and removes nothing when one is not an unpushed worktree on the
+# task's branch: one git cannot read, locked, on no branch or on another
+# one, or whose branch has an upstream or is on origin as this clone last saw
+# it, refs/remotes/origin/<branch>, and so may be a pull request's. Then it
+# says why, and fails, leaving the task as it was. With --check, it only
+# checks: `task new` runs it so before it opens the write-up tab (task.sh).
+#   discard_task [--check] <the space's folder> <card ID, in upper case>
+discard_task() {
+  local check=0
+  [ "${1:-}" != --check ] || { check=1; shift; }
+  local dir=$1 card=$2 low f tdir task record branch repo problems='' wts=() repos=() branches=() i=0 found=()
+  low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
+  for f in "$dir/tasks/$low" "$dir/tasks/$low-"*; do
+    [ ! -d "$f" ] || [ -L "$f" ] || found+=("$f")
+  done
+  case ${#found[@]} in
+    0) return 0 ;;
+    1) tdir=${found[0]} ;;
+    *) say "$card's task was not thrown away: $card has more than one task folder in $dir/tasks: ${found[*]##*/}."
+       return 1 ;;
+  esac
+  task=${tdir##*/}
+  for f in "$tdir"/* "$tdir"/.[!.]* "$tdir"/..?*; do
+    [ -f "$f/.git" ] && [ ! -L "$f" ] || continue
+    if ! repo=$(worktree_repo "$f"); then
+      problems=$problems"  ${f##*/}: git cannot read it as a worktree"$'\n'
+      continue
+    fi
+    record=$(worktree_record "$repo" "$(cd -P "$f" && pwd)")
+    branch=$(printf '%s\n' "$record" | sed -n 's|^branch refs/heads/||p')
+    if [ -z "$record" ]; then
+      problems=$problems"  ${f##*/}: ${repo##*/} has no record of it as a worktree"$'\n'
+    elif printf '%s\n' "$record" | grep -q '^locked\( \|$\)'; then
+      problems=$problems"  ${f##*/}: it is locked, so something may still be working in it"$'\n'
+    elif [ -z "$branch" ]; then
+      problems=$problems"  ${f##*/}: it is not on a branch, so it is not on the task's branch"$'\n'
+    elif ! valid_branch "$branch" || [ "$(task_name "$branch")" != "$task" ]; then
+      problems=$problems"  ${f##*/}: it is on the branch $branch, not on the task's branch"$'\n'
+    elif [ -n "$(git -C "$repo" config --get "branch.$branch.remote" 2>/dev/null)" ] ||
+        [ -n "$(git -C "$repo" config --get "branch.$branch.merge" 2>/dev/null)" ]; then
+      problems=$problems"  ${f##*/}: its branch $branch has an upstream, so it was pushed"$'\n'
+    elif git -C "$repo" show-ref --verify --quiet "refs/remotes/origin/$branch" 2>/dev/null; then
+      problems=$problems"  ${f##*/}: its branch $branch is on origin, so it was pushed"$'\n'
+    fi
+    wts+=("$f") repos+=("$repo") branches+=("$branch")
+  done
+  if [ -n "$problems" ]; then
+    printf "%s's task, %s, was not thrown away, since a worktree in it is not an unpushed worktree on the task's branch:\n%s" \
+      "$card" "${tdir#"$dir"/}" "$problems"
+    return 1
+  fi
+  [ "$check" = 0 ] || return 0
+
+  # The command may be running in a worktree it is about to remove.
+  cd "$dir"
+  say "Throwing away $card's task, ${tdir#"$dir"/}"
+  for f in ${wts[@]+"${wts[@]}"}; do
+    repo=${repos[$i]} branch=${branches[$i]}
+    i=$((i + 1))
+    if ! git -C "$repo" worktree remove --force "$f"; then
+      say "  worktree  ${f##*/} could not be removed (git says why above), so it and the rest of the task were left."
+      return 1
+    fi
+    say "  worktree  ${f##*/} removed"
+    # -D, since the branch's commits are in no other branch: the human chose
+    # to throw them away, and the checks above found nothing of it pushed.
+    if ! git -C "$repo" branch -q -D "$branch"; then
+      say "  branch    $branch could not be deleted in ${f##*/} (git says why above), so it and the rest of the task were left."
+      return 1
+    fi
+    say "  branch    $branch deleted in ${f##*/}"
+  done
+  # Every worktree is removed by now, so what is left is the links and what
+  # was left beside the worktrees.
+  rm -rf "$tdir" 2>/dev/null || true
+  if [ -e "$tdir" ]; then
+    say "  folder    ${tdir#"$dir"/} could not be removed whole."
+    return 1
+  fi
+  say "  folder    ${tdir#"$dir"/} removed"
+}
+
 # Close a tab of a space: the one of that name, in the space, while the Herdr
 # app answers; otherwise its terminals in herdr-core (end_task_terminals).
 # `task finish` closes a task's tab with it, and `task close` the tab of the

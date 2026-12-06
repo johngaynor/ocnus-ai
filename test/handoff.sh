@@ -1744,6 +1744,102 @@ answer: change the Done when item' >/dev/null && hand "$QUICK_ASK" >/dev/null ||
   [ "$(q "select count(*) from handoffs where approved is not null")" = 0 ] || fail "recorded an approved line"
 }
 
+# sdlc-define hands a card that looks quick on to the quick step, before it
+# sets the card's type: define done with quick next is recorded as any done
+# block is, and the card then stands on quick, in its own JSON and in the
+# list's, counted on none of the eight steps, and its log says define is
+# done, then quick. Handing on approves nothing: with the breakdown approval
+# off too, quick hands on to start only after the quick step's question and
+# the human's answer, as for a card started with --quick, and the card stands
+# on quick until then, waiting on an approval once the quick step has asked.
+case_handoff_takes_define_on_to_quick() {
+  demo
+  approval_off
+  local block='step: define
+status: done
+next: quick
+summary: ABC-122 looks quick: one line in web, nothing new, one Done when item, one new test case. It goes on to the quick path.'
+  out=$(hand "$block" 2>&1) || fail "task handoff refused define done with next: quick: $out"
+  [ "$out" = "$block" ] || fail "did not print the block back as it is: $out"
+  [ "$(q "select step || ' ' || status || ' ' || next from handoffs")" = 'define done quick' ] ||
+    fail "wrong row: $(q 'select step, status, next from handoffs')"
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  j_is .stand quick
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero: $out"
+  j_is "$CARD | .stand" quick
+  j_is '[.counts[] | select(.count > 0) | .step] | join(" ")' ''
+  out=$("$E" task log demo ABC-122) || fail "task log exited non-zero: $out"
+  log_has '^[0-9T:Z-]+  define +done, then quick'
+  out=$("$E" task log demo) || fail "task log exited non-zero: $out"
+  log_has '^ABC-122 +define done, then quick +for '
+  out=$(hand "$QUICK_APPROVE" 2>&1) && fail "took a quick approval right after define handed the card on: $out"
+  case $out in *'only the human approves a quick card'*) ;; *) fail "did not say the human approves a quick card: $out" ;; esac
+  [ "$(rows)" = 1 ] || fail "recorded a refused approval: $(rows) rows, not 1"
+  hand "$QUICK_ASK" >/dev/null || fail "task handoff refused the quick question after define's hand-off"
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero: $out"
+  j_is "$CARD | .stand" quick
+  j_is "$CARD | .word" 'Approve?'
+  hand "$QUICK_ANSWER" >/dev/null && hand "$QUICK_APPROVE" >/dev/null 2>&1 ||
+    fail "task handoff refused the approval right after the human's answer"
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero: $out"
+  j_is "$CARD | .stand" start
+  [ "$(q "select count(*) from handoffs where approved is not null")" = 0 ] || fail "recorded an approved line"
+}
+
+# The hand-off sdlc-build records on a quick card whose change outgrew its
+# Plan, once the human has answered that the card is to be written up fully.
+BUILD_BACK='step: build
+status: done
+next: define
+summary: ABC-122 needs more than its quick Plan says: a second file and a test of its own. The human chose the full write-up, so nothing was built past the Plan.'
+# Breakdown's approval of a card, by the human.
+BREAKDOWN_APPROVE='step: breakdown
+status: done
+next: start
+summary: Approved as one piece.'
+
+# Build hands on to define only for a quick card: one whose latest done row
+# with start next, its approval, is the quick step's. For a card with no row,
+# and for one breakdown approved, build done with define next is refused,
+# saying so, and nothing is recorded. For a quick card it is recorded as any
+# done block is, and the card then stands on define, as its log says. Once
+# the full write-up that follows has had breakdown approve the card, it is no
+# quick card any more, so its build step cannot hand it back again.
+case_handoff_takes_build_on_to_define_for_a_quick_card_alone() {
+  demo
+  local n
+  refused "$BUILD_BACK" 'build hands on to define only for a quick card'
+  hand "$BREAKDOWN_APPROVE" >/dev/null 2>&1 || fail "task handoff refused breakdown's approval"
+  put 2026-01-01T10:00:00Z start done refresh
+  n=$(rows)
+  out=$(hand "$BUILD_BACK" 2>&1) && fail "took build done with define next for a card breakdown approved: $out"
+  case $out in
+    *'build hands on to define only for a quick card'*'Nothing was recorded'*) ;;
+    *) fail "did not say build hands on to define only for a quick card: $out" ;;
+  esac
+  [ "$(rows)" = "$n" ] || fail "recorded a refused hand-off: $(rows) rows, not $n"
+  hand "$QUICK_ASK" >/dev/null && hand "$QUICK_ANSWER" >/dev/null && hand "$QUICK_APPROVE" >/dev/null 2>&1 ||
+    fail "task handoff refused the quick question, its answer or the approval"
+  put 2026-01-01T11:00:00Z start done refresh
+  hand 'step: refresh
+status: done
+next: build
+summary: Nothing has merged since the Plan was written.' >/dev/null || fail "task handoff refused refresh done"
+  out=$(hand "$BUILD_BACK" 2>"$TMP/err") || fail "task handoff refused build done with define next for a quick card: $(cat "$TMP/err")"
+  [ "$out" = "$BUILD_BACK" ] || fail "did not print the block back as it is: $out"
+  [ "$(q "select step || ' ' || status || ' ' || next from handoffs order by id desc limit 1")" = 'build done define' ] ||
+    fail "wrong last row: $(q 'select step, status, next from handoffs order by id desc limit 1')"
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  j_is .stand define
+  out=$("$E" task log demo ABC-122) || fail "task log exited non-zero: $out"
+  log_has '^[0-9T:Z-]+  build +done, then define'
+  hand "$BREAKDOWN_APPROVE" >/dev/null 2>&1 || fail "task handoff refused breakdown's approval of the full write-up"
+  put 2026-01-01T12:00:00Z start done refresh
+  n=$(rows)
+  out=$(hand "$BUILD_BACK" 2>&1) && fail "took build done with define next for a card breakdown approved since: $out"
+  [ "$(rows)" = "$n" ] || fail "recorded a refused hand-off: $(rows) rows, not $n"
+}
+
 # Put a row for a card of demo straight into the store at a set time. The
 # store has to exist first, so each case that uses this records one row for
 # another card.
@@ -2148,6 +2244,97 @@ case_log_list_with_nothing_recorded() {
   case $out in *"No hand-offs recorded in 'demo'."*) ;; *) fail "does not say there are none: $out" ;; esac
   out=$("$E" task log demo --json)
   [ "$(j -S .)" = "$(printf '%s' "$none" | jq -S .)" ] || fail "no store gives $none, an empty one gives $out"
+}
+
+# --- every space's cards at once --------------------------------------------
+
+# A space's part of the JSON in $out, $1, with the space each card names
+# left out, and with how long each card has stood where it is, which counts
+# on while a case runs.
+#   all_part <space>
+all_part() {
+  printf '%s' "$out" | jq -c --arg s "$1" '.spaces[] | select(.space == $s)
+    | .cards |= map(del(.space, .for, .seconds, .waiting))'
+}
+
+# `task log --all` lists each space's cards that have hand-offs as `task log
+# <space>` lists them, each card's line starting with its space, in the order
+# `space ls` lists the spaces, and leaves out a space with none. With --json,
+# each space's part is what `task log <space> --json` prints, with the space
+# put first in each card, and a space with none is there too. With no
+# hand-offs in any space it says so in one line, and with no space, as
+# `space ls` does.
+case_log_all_lists_every_space() {
+  out=$("$E" task log --all) || fail "task log --all exited non-zero with no space"
+  [ "$out" = 'No spaces yet. Make one with: ocnus space new <name>' ] || fail "with no space, it said: $out"
+  out=$("$E" task log --all --json) || fail "task log --all --json exited non-zero with no space"
+  [ "$out" = '{"spaces":[]}' ] || fail "with no space, the JSON is: $out"
+  demo
+  "$E" space new quiet >/dev/null
+  out=$("$E" task log --all) || fail "task log --all exited non-zero with nothing recorded"
+  [ "$out" = 'No hand-offs recorded in any space.' ] || fail "with nothing recorded, it said: $out"
+  # demo's ABC-1, ABC-2 and ABC-3, and other's ABC-9.
+  three_cards
+  local text want space one
+  text=$("$E" task log --all) || fail "task log --all exited non-zero"
+  want="$("$E" task log demo | sed -E 's/^ABC-/demo  ABC-/')
+
+$("$E" task log other | sed -E 's/^ABC-/other  ABC-/')"
+  [ "$(printf '%s\n' "$text" | untimed)" = "$(printf '%s\n' "$want" | untimed)" ] ||
+    fail "did not list each space with hand-offs as task log lists it: $text"
+  out=$text
+  log_has '^demo  ABC-3 +waiting on the human +for 2m [0-5][0-9]s, tokens not recorded$'
+  log_has '^other  ABC-9 +define done, then plan +for '
+  case $text in *quiet*) fail "listed quiet, which has no hand-offs: $text" ;; esac
+
+  out=$("$E" task log --all --json) || fail "task log --all --json exited non-zero"
+  [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 1 ] || fail "not one line: $out"
+  j_is '[.spaces[].space] | join(" ")' 'demo other quiet'
+  for space in demo other quiet; do
+    one=$("$E" task log "$space" --json | jq -c '.cards |= map(del(.for, .seconds, .waiting))') ||
+      fail "task log $space --json exited non-zero"
+    [ "$(all_part "$space")" = "$one" ] || fail "$space's part is not what task log $space --json prints: $(all_part "$space")"
+  done
+  j_is '[.spaces[] | .space as $s | .cards[] | [.space == $s, keys_unsorted[0]]] | unique | tojson' '[[true,"space"]]'
+  j_is '[.spaces[] | .space as $s | .cards[] | "\($s) \(.card)"] | join(", ")' 'demo ABC-3, demo ABC-2, demo ABC-1, other ABC-9'
+
+  # --all takes the space's place, with no card, and --json alone after it.
+  out=$("$E" task log --all ABC-1 2>&1) && fail "task log --all took a card"
+  case $out in *'usage: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json]'*) ;; *) fail "no usage for --all with a card: $out" ;; esac
+  "$E" task log --all demo >/dev/null 2>&1 && fail "task log --all took a space"
+  "$E" task log --all --yaml >/dev/null 2>&1 && fail "task log --all took --yaml"
+  "$E" task log demo ABC-1 --all >/dev/null 2>&1 && fail "task log took --all with a space and a card"
+}
+
+# The spaces are read at once, with what herdr-core says of each card's
+# agent, so that every space's cards take about as long as one space's, as
+# the Dashboard's panels need to keep their times: with three spaces, and
+# herdr-core taking a second over each answer, `task log --all` ends, with
+# --json or without, in less than twice the time `task log` takes for one.
+case_log_all_reads_the_spaces_at_once() {
+  local name start one all form
+  for name in alpha beta gamma; do
+    "$E" space new "$name" >/dev/null
+    printf '%s\n' "$DONE_BLOCK" | "$E" task handoff "$name" ABC-1 >/dev/null || fail "could not record a hand-off in $name"
+  done
+  stub_core
+  hc_waits 1
+  start=$(now)
+  "$E" task log alpha >/dev/null || fail "task log alpha exited non-zero"
+  one=$(seconds_since "$start")
+  grep -qx 'ls --json --label ocnus.space=alpha' "$TMP/hc-calls.log" 2>/dev/null ||
+    fail "task log did not ask herdr-core about alpha's terminals: $(hc_calls)"
+  for form in --all '--all --json'; do
+    start=$(now)
+    # shellcheck disable=SC2086
+    out=$("$E" task log $form) || fail "task log $form exited non-zero"
+    all=$(seconds_since "$start")
+    case $form in
+      --all) [ "$(printf '%s\n' "$out" | grep -c '^Cards in ')" = 3 ] || fail "did not list the three spaces: $out" ;;
+      *) [ "$(printf '%s' "$out" | jq '[.spaces[] | select(.cards | length == 1)] | length')" = 3 ] || fail "did not list the three spaces: $out" ;;
+    esac
+    under_twice "$all" "$one" || fail "task log $form took ${all}s, and task log for one space ${one}s"
+  done
 }
 
 # --- the agent on a card's step, as Herdr sees it ---------------------------
@@ -4106,10 +4293,17 @@ case_log_says_which_cards_are_closing() {
 # and blue for working. In place of the rows it has a line for a space that
 # is not an ocnus space, and one for an ocnus too old to give the counts. The
 # sample holds every mark, a row with more dots than fit, and a held count.
+# While the Dashboard shows, which it tells by the folder `space ls --json`
+# gives under the key dashboard, it reads every space's counts from `task log
+# --all --json`, and draws each space's name over its rows, in a list that
+# scrolls; its sample is the Dashboard, with two spaces and one that could
+# not be read.
 case_step_counts_mod_asks_ocnus() {
   local f=$ROOT/herdr/mods/step-counts/main.js code sample look runner rest runs want
   [ -f "$f" ] || { fail "there is no herdr/mods/step-counts/main.js"; return; }
   for want in '["task", "log", space, "--json"]' '["space", "ls", "--json"]' \
+    '["task", "log", "--all", "--json"]' 'this.dashboard = dashboardOf(r.stdout)' 'folder === this.dashboard' \
+    '.overflow_y_scroll()' \
     'const LINKED_AT = "/herdr/mods/step-counts";' '${appHome()}/mods/step-counts' \
     'cx.timer.every(LOOK_MS, ' '"This space is not an ocnus space."' \
     'const OLD_CLI = "This ocnus is too old for the step counts. Run: ocnus update";' \
@@ -4143,7 +4337,8 @@ case_step_counts_mod_asks_ocnus() {
   [ -z "$runs" ] || fail "ocnus() runs something other than ocnus: $runs"
   # The sample: every mark, a row of twelve, and a held count.
   sample=$(awk '/^const SAMPLE = /{ on = 1 } on { print } on && /^};/{ exit }' "$f")
-  for want in '"stuck"' '"needs-human"' '"ready"' '"working"' 'count: 12' 'held"'; do
+  for want in '"stuck"' '"needs-human"' '"ready"' '"working"' 'count: 12' 'held"' \
+    'space: "demo"' 'space: "other"' 'error: "'; do
     case $sample in *"$want"*) ;; *) fail "main.js's sample does not have: $want" ;; esac
   done
   for want in define plan breakdown start build review pr; do
