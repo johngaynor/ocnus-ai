@@ -25,7 +25,7 @@
 // take the keyboard when it opens, Esc goes to its terminal once the keyboard
 // is there, and it closes itself when its terminal ends.
 import { div } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex, h_flex, Scrollbar } from "gpui-base";
 import { openOverlay, closeOverlay, settings, shared } from "herdr";
 import { trace } from "./trace.js";
 
@@ -191,8 +191,15 @@ function tabs(view, o, t) {
 }
 
 // The card's entries, while it asks, then the slot that the terminal's
-// window goes over. The slot reaches the right and bottom edges of the
-// block, and so of the app window. With no terminal it holds a line.
+// window goes over. The entries show in a box as tall as they are, up to
+// 320 px, which scrolls the rest, with a bar laid over it that shows while
+// there is more to see. As Herdr's own mods draw a capped list, the box
+// holds a plain scroll area, round a column that keeps the entries' height:
+// overflow_y_scrollbar() wraps the element it is called on, so a cap there
+// never reaches the layout, and a long question was cut off with nothing to
+// scroll. The slot reaches the right and bottom edges of the block, and so
+// of the app window, and takes what the box leaves, so the terminal's
+// window follows the box. With no terminal it holds a line.
 function conversation(view, o, t) {
   const log = o.log;
   const terminal = has(log?.terminal) ? log.terminal : null;
@@ -200,8 +207,10 @@ function conversation(view, o, t) {
   if (!log) line = o.error ?? READING;
   else if (terminal === null) line = log.word === MERGED ? ENDED : log.word === CLOSED ? CLOSED_ENDED : NO_AGENT;
   return v_flex().flex_1().min_h(0)
-    .when(o.entries.length > 0, (el) => el.child(v_flex().id("opened-entries").flex_none().max_h(320)
-      .px(20).py(12).gap(10).overflow_y_scrollbar().border_b(1).border_color(t.border).children(o.entries)))
+    .when(o.entries.length > 0, (el) => el.child(div().relative().flex_none().border_b(1).border_color(t.border)
+      .child(v_flex().id("opened-entries").max_h(320).overflow_y_scroll()
+        .child(v_flex().flex_none().px(20).py(12).gap(10).children(o.entries)))
+      .child(Scrollbar.vertical("opened-entries").mode("always").absolute().inset_0())))
     .child(v_flex().id("opened-slot").flex_1().min_h(0).w_full().px(20).py(14)
       .when(o.measure, (el) => el.on_size_change((size, cx) => view.slotSized(size, cx)))
       .child(div().text_size(12.5).text_color(t.dim).whitespace_normal().child(line)));
