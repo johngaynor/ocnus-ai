@@ -102,7 +102,7 @@ Which copy to run for what:
   - `billing` alone or with `--json`
   - `chain` alone or with `--json`
   - `help`
-  - `host`
+  - `host` alone or with `--json`
   - `host report`
   - `linear archive` alone or with `--json`
   - `linear moves <team>`

@@ -1395,9 +1395,9 @@ case_layouts_place_agent_settings() {
 }
 
 # The mod holds no rules: it reads what ocnus lists, choices included,
-# and the breakdown approval, the chain, archiving, the tests setting, billing
-# and stacking, each with its own --json, and changes a value with ocnus. It reads no file: the
-# settings file is ocnus's to read and write.
+# and the breakdown approval, the chain, archiving, the tests setting, billing,
+# stacking and host recording, each with its own --json, and changes a value
+# with ocnus. It reads no file: the settings file is ocnus's to read and write.
 case_agent_settings_mod_asks_ocnus() {
   local f=$ROOT/herdr/mods/agent-settings/main.js want
   [ -f "$f" ] || { fail "there is no herdr/mods/agent-settings/main.js"; return; }
@@ -1408,7 +1408,8 @@ case_agent_settings_mod_asks_ocnus() {
     '["tests", "share"]' '["tests", "queue"]' \
     '["billing", "--json"]' '["billing", "api"]' '["billing", "subscription"]' \
     '["chain", "--json"]' '["chain", "on"]' '["chain", "off"]' \
-    '["stack", "--json"]' '["stack", "on"]' '["stack", "off"]'; do
+    '["stack", "--json"]' '["stack", "on"]' '["stack", "off"]' \
+    '["host", "--json"]' '["host", "on"]' '["host", "off"]'; do
     grep -qF -- "$want" "$f" || fail "main.js does not use $want"
   done
   # Its code, without comments or the sample `herdr-app check` draws.
@@ -1420,12 +1421,76 @@ case_agent_settings_mod_asks_ocnus() {
   # It runs a command only in ocnus(): ocnus, and readlink to find
   # the copy it is linked from, and nothing else.
   local runner rest runs
-  runner=$(printf '%s\n' "$code" | awk '/^  async ocnus\(args\) \{/{ on = 1 } on { print } on && /^  }/{ exit }')
+  runner=$(printf '%s\n' "$code" | awk '/^  async ocnus\(args[,)]/{ on = 1 } on { print } on && /^  }/{ exit }')
   [ -n "$runner" ] || { fail "main.js has no ocnus(args)"; return; }
-  rest=$(printf '%s\n' "$code" | awk '/^  async ocnus\(args\) \{/{ on = 1 } !on { print } on && /^  }/{ on = 0 }')
+  rest=$(printf '%s\n' "$code" | awk '/^  async ocnus\(args[,)]/{ on = 1 } !on { print } on && /^  }/{ on = 0 }')
   case $rest in *'exec('*) fail "main.js runs a command outside ocnus(): $(printf '%s\n' "$rest" | grep -F 'exec(')" ;; esac
   runs=$(printf '%s\n' "$runner" | grep -o 'exec([^,]*' | grep -vx 'exec(tried' | grep -vx 'exec(this\.cmd' | grep -vx 'exec("readlink"')
   [ -z "$runs" ] || fail "ocnus() runs something other than ocnus: $runs"
+}
+
+# The entry of SETTINGS in the agent settings mod whose key is $1, from its
+# key to the line that closes it.
+setting_entry() {
+  awk -v key="$1" '
+    /^const SETTINGS = \[/ { in_settings = 1; next }
+    in_settings && /^\];/ { exit }
+    in_settings && $0 ~ "^    key: \"" key "\"," { on = 1 }
+    on { print }
+    on && /^  },?$/ { exit }' "$ROOT/herdr/mods/agent-settings/main.js"
+}
+
+# `host off` waits for a running recorder to stop for longer than the mod
+# gives a command by default, so the host row carries a timeout of its own,
+# longer than that wait, and toggle() hands it to ocnus(), which runs the
+# command with it. The wait is read from host_off in cli/lib/host.sh: its
+# number of tries times the sleep between them.
+case_agent_settings_host_row_waits_for_host_off() {
+  local f=$ROOT/herdr/mods/agent-settings/main.js entry off tries pause wait timeout runner toggle
+  [ -f "$f" ] || { fail "there is no herdr/mods/agent-settings/main.js"; return; }
+  entry=$(setting_entry host)
+  [ -n "$entry" ] || { fail "main.js's SETTINGS has no host entry"; return; }
+  off=$(awk '/^host_off\(\) \{/{ on = 1 } on { print } on && /^}/{ exit }' "$ROOT/cli/lib/host.sh")
+  tries=$(printf '%s\n' "$off" | sed -n 's/.*"$tries" -le \([0-9][0-9]*\).*/\1/p')
+  pause=$(printf '%s\n' "$off" | sed -n 's/^ *sleep \([0-9.][0-9.]*\)$/\1/p')
+  [ -n "$tries" ] && [ -n "$pause" ] || { fail "could not read how long host off waits for the recorder: $off"; return; }
+  wait=$(awk -v n="$tries" -v s="$pause" 'BEGIN { printf "%d", n * s * 1000 }')
+  timeout=$(printf '%s\n' "$entry" | sed -n 's/^ *timeout: \([0-9][0-9]*\),$/\1/p')
+  [ -n "$timeout" ] || { fail "the host entry carries no timeout: $entry"; return; }
+  [ "$timeout" -gt "$wait" ] || fail "the host entry's timeout, ${timeout}ms, is not longer than host off's wait, ${wait}ms"
+  runner=$(awk '/^  async ocnus\(args[,)]/{ on = 1 } on { print } on && /^  }/{ exit }' "$f")
+  case $runner in "  async ocnus(args, timeout = TIMEOUT_MS) {"*) ;; *) fail "ocnus() takes no timeout, with TIMEOUT_MS when none is given: $runner" ;; esac
+  [ "$(printf '%s\n' "$runner" | grep -c 'exec(tried, args, { timeout })\|exec(this\.cmd, args, { timeout })')" = 2 ] ||
+    fail "ocnus() does not run ocnus with the timeout it was given: $runner"
+  toggle=$(awk '/^  toggle\(setting, to, cx\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' "$f")
+  case $toggle in *'this.ocnus(to.set, setting.timeout)'*) ;; *) fail "toggle() does not hand the setting's timeout to ocnus(): $toggle" ;; esac
+}
+
+# The host row's name says, on hover, that turning recording off deletes
+# every reading, since `host off` deletes the host folder.
+case_agent_settings_host_row_warns_off_deletes_every_reading() {
+  local entry hint
+  entry=$(setting_entry host)
+  [ -n "$entry" ] || { fail "main.js's SETTINGS has no host entry"; return; }
+  hint=$(printf '%s\n' "$entry" | sed -n 's/^ *hint: "\(.*\)",$/\1/p')
+  [ -n "$hint" ] || { fail "the host entry has no hint: $entry"; return; }
+  case $hint in *[Tt]urning\ it\ off\ deletes\ every\ reading*) ;; *) fail "the host entry's hint does not say turning it off deletes every reading: $hint" ;; esac
+  case $entry in *'name: "Host recording",'*) ;; *) fail "the host entry is not named Host recording: $entry" ;; esac
+}
+
+# The popup is tall enough for every row without scrolling: HEIGHT counts
+# the header, a row for each profile in SAMPLE and one for each entry of
+# SETTINGS, and a 1px gap between each two of the body's children, which are
+# those rows but the header, the divider and the line of error.
+case_agent_settings_popup_fits_every_row() {
+  local f=$ROOT/herdr/mods/agent-settings/main.js profiles settings rows want
+  [ -f "$f" ] || { fail "there is no herdr/mods/agent-settings/main.js"; return; }
+  profiles=$(awk '/^const SAMPLE = /{ on = 1 } on && /^  profiles: \[/{ p = 1; next } p && /^  \],/{ exit } p && /^    \{ name: "/{ n++ } END { print n + 0 }' "$f")
+  settings=$(awk '/^const SETTINGS = \[/{ on = 1; next } on && /^\];/{ exit } on && /^    key: "/{ n++ } END { print n + 0 }' "$f")
+  [ "$profiles" -gt 0 ] && [ "$settings" -gt 0 ] || { fail "could not count SAMPLE's profiles ($profiles) or SETTINGS ($settings)"; return; }
+  rows=$((1 + profiles + settings))
+  want="const HEIGHT = $rows * ROW + DIVIDER + $rows * 1 + ERROR_LINE + 2 * 4;"
+  grep -qxF -- "$want" "$f" || fail "HEIGHT does not count $rows rows, $profiles profiles and $settings settings with the header, and their gaps: want '$want', have '$(grep '^const HEIGHT' "$f")'"
 }
 
 # The button is a cog, not the word "Agents": an SVG of the mod's own, with
