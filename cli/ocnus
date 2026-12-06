@@ -197,7 +197,8 @@ Usage:
                                        weekly usage limits is used, and when each resets, as the
                                        agents ocnus starts last read it, and with billing on api
                                        what they spent today and this week (--json for programs)
-  ocnus host                           say whether how hard this machine works is recorded
+  ocnus host [--json]                  say whether how hard this machine works is recorded
+                                       (--json for programs)
   ocnus host on                        record it every 10 seconds while an agent is open
   ocnus host off                       stop recording, and delete every reading
   ocnus host report [<period>]         the host's CPU, memory, disk, network, and power and heat,
@@ -590,7 +591,9 @@ programs.
 
 `host on` turns on a record of how hard this machine, the host, works while
 ocnus's agents are open, and `host off` turns it off and deletes every
-reading. It is off until turned on, and works on macOS only. While it is on,
+reading. It is off until turned on, and works on macOS only. `host --json`
+says which as one line for programs, and the settings button switches it
+with `host on` and `host off`. While it is on,
 `task new`, `task start` and `task build` start the recorder, a terminal in
 herdr-core called ocnus-host, which `hc attach ocnus-host` shows. It
 takes a reading every 10 seconds while an agent is open, and stops once none

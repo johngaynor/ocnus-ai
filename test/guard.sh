@@ -550,9 +550,9 @@ case_guard_opens_the_store_read_only() {
   ! grep -qx rw "$TMP/sqlite3-calls.log" || fail "a worktree's copy opened the store to write: $(cat "$TMP/sqlite3-calls.log")"
 }
 
-# Whether the host is recorded, and the report on its readings, are read in a
-# worktree as the usual copy reads them, and the readings are left as they
-# were.
+# Whether the host is recorded, plain and with --json, and the report on its
+# readings, are read in a worktree as the usual copy reads them, and the
+# readings are left as they were.
 case_guard_lets_host_report_run() {
   guard_machine
   # Now is the same for both copies, so that their reports are too.
@@ -564,13 +564,14 @@ case_guard_lets_host_report_run() {
     insert into readings values (1795953540, 10, 1, 95, 1, 50, 0.3);" ||
     fail "could not make readings to start from"
   local usual worktree before
-  usual=$("$E" host 2>&1; "$E" host report 2>&1; "$E" host report 1h 2>&1)
+  usual=$("$E" host 2>&1; "$E" host --json 2>&1; "$E" host report 2>&1; "$E" host report 1h 2>&1)
   as_worktree
   before=$(machine_snapshot)
-  worktree=$("$E" host 2>&1; "$E" host report 2>&1; "$E" host report 1h 2>&1) || fail "a worktree's host report exited non-zero: $worktree"
+  worktree=$("$E" host 2>&1 && "$E" host --json 2>&1 && "$E" host report 2>&1 && "$E" host report 1h 2>&1) ||
+    fail "a worktree's host reads exited non-zero: $worktree"
   [ "$(machine_snapshot)" = "$before" ] || fail "the host's reads changed the machine: $(diff <(printf '%s\n' "$before") <(machine_snapshot))"
   [ "$worktree" = "$usual" ] || fail "a worktree's copy read otherwise: $(diff <(printf '%s\n' "$usual") <(printf '%s\n' "$worktree"))"
-  case $usual in "Recording is on"*'  recorded   10s of 7d 00h'*'  recorded   10s of 1h 00m'*) ;; *) fail "the reads did not show the reading: $usual" ;; esac
+  case $usual in "Recording is on"*'{"host":"on"}'*'  recorded   10s of 7d 00h'*'  recorded   10s of 1h 00m'*) ;; *) fail "the reads did not show the reading: $usual" ;; esac
 }
 
 # A card's readings, step by step, are read in a worktree as the usual copy
@@ -636,6 +637,8 @@ case_guard_refuses_host_on() {
   guard_machine
   refused host on
   refused host off
+  refused host --json on
+  refused host on --json
   refused host record
   refused host report 7d 1h
   refused host nonsense

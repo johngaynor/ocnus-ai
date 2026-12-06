@@ -112,6 +112,36 @@ case_host_says_whether_recording_is_on() {
   case $out in *"readings  2, from 2027-01-15 08:00 to 2027-01-15 08:00"*"recorder  running"*) ;; *) fail "did not say what it has: $out" ;; esac
 }
 
+# `host --json` says whether recording is on as one line for programs, such
+# as the settings button: off before `host on`, on after it, and off again
+# after `host off`. A `host on` that fails, as on Linux, leaves it off. Any
+# word after --json is refused with the usage.
+case_host_json_says_whether_recording_is_on() {
+  host_demo
+  local out code=0
+  out=$("$E" host --json 2>&1) || fail "host --json exited non-zero: $out"
+  [ "$out" = '{"host":"off"}' ] || fail "did not say off, as one line: $out"
+  echo Linux > "$TMP/host/uname"
+  out=$("$E" host on 2>&1) || code=$?
+  [ "$code" = 1 ] || fail "host on exited $code on Linux, not 1: $out"
+  case $out in *"macOS only"*Linux*) ;; *) fail "host on did not say why: $out" ;; esac
+  out=$("$E" host --json 2>&1) || fail "host --json exited non-zero: $out"
+  [ "$out" = '{"host":"off"}' ] || fail "did not say off after a host on that failed: $out"
+  rm -f "$TMP/host/uname"
+  recording_on
+  out=$("$E" host --json 2>&1) || fail "host --json exited non-zero: $out"
+  [ "$out" = '{"host":"on"}' ] || fail "did not say on, as one line: $out"
+  [ -z "$(hc_calls)" ] || fail "host --json asked herdr-core something: $(hc_calls)"
+  "$E" host off >/dev/null 2>"$TMP/err" || fail "host off exited non-zero: $(cat "$TMP/err")"
+  out=$("$E" host --json 2>&1) || fail "host --json exited non-zero: $out"
+  [ "$out" = '{"host":"off"}' ] || fail "did not say off after host off: $out"
+  code=0
+  out=$("$E" host --json on 2>&1) || code=$?
+  [ "$code" = 1 ] || fail "host --json on exited $code, not 1: $out"
+  case $out in *'usage: ocnus host [--json|'*) ;; *) fail "host --json on was not refused with the usage: $out" ;; esac
+  [ ! -e "$(host_dir)" ] || fail "host --json on turned recording on"
+}
+
 case_host_on_leaves_nothing_to_start_with_the_machine() {
   host_demo
   stub launchctl; stub crontab
