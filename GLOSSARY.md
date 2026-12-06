@@ -263,6 +263,7 @@ Each space has one or more, each its own conversation, named `brainstorm: new` u
 It is neither an agent nor a
 task: it runs no phase, records no hand-off, and makes a card only when the
 human asks for one, with `ocnus linear new`.
+It starts a card only when the human tells it to, with `ocnus task new`, and never by itself.
 
 ## Harness
 
