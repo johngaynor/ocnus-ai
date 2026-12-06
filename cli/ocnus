@@ -160,6 +160,9 @@ Usage:
                                        several teams, --team names the card's, and --related
                                        records it as related to the card named, which Linear
                                        has to have before anything is made (--json for programs)
+  ocnus linear edit <card> [--title <title>] [--description]
+                                       change a card's title, its description, on stdin, or both,
+                                       whatever its status, and leave the rest of the card as it is
   ocnus linear move <card> <approved|started|review|done|canceled>
                                        move a card forward in Linear: to its team's first
                                        not-started status (Todo) with its sub-issues, its first
