@@ -1,11 +1,13 @@
 # The `ocnus-banner` mod
 
 The Ocnus banner: the banner `README.md` opens with, OCNUS in block letters beside Ocnus on his rock, plaiting a rope that his donkey eats as fast as he makes it.
-On the `vibe` layout it is at the left of the banner strip, the row 121px tall at the top of the right column, with the settings button at the strip's right (see [The settings button](agent-settings.md#the-settings-button)) and Needs you under it.
+On the `vibe` layout it is at the left of the banner strip, the row 121px tall at the top of the right column, in a block 190px wide, with the settings mod's strip right of it, the settings button at its right end (see [The strip on `vibe`](agent-settings.md#the-strip-on-vibe)), and Needs you under it.
 The `showcase` layout places it above Needs you, in the column right of the terminals.
 
-- **It is 120px tall**, the strip's height less the line under it, and as wide as the banner's own shape makes that, about 200px, so it keeps its shape and shows whole.
-  It sits flush left, on the theme's chrome, with the line of the theme's border under it, as the settings button draws itself, so the strip reads as one bar.
+- **It is 104px tall, with 8px around it**, which is the strip's height less the line under it, and as wide as the banner's own shape makes that, about 174px, so it keeps its shape and shows whole.
+  On `vibe`, its block is that width and 8px on each side, rounded up: 190px.
+  It sits at the left, on the theme's chrome, with the line of the theme's border under it, as the settings mod's strip draws itself, so the strip reads as one bar.
+  The `showcase` layout's block for it is 121px tall too, so it shows the same there.
 - **A dark theme gets the dark banner, and a light theme the light one.**
   The light one shows when the terminals' background, as `theme()` gives it, is light: its relative luminance, as WCAG works it out, is over 0.5.
   Any other background, or one that cannot be read, gets the dark one.

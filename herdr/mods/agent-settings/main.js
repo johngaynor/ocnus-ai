@@ -1,8 +1,14 @@
 // Ocnus's settings: a cog at the right end of the tab bar, and the popup
-// it opens, which shows them and changes them. One mod, two faces: the popup
-// is the same mod again, with props { menu: true }. On vibe, which has no
-// tab bar, the button is at the right end of the banner strip instead, at
-// the top of the right column, beside the Ocnus banner.
+// it opens, which shows them and changes them. One mod, three faces: the
+// popup is the same mod again, with props { menu: true }, and the strip is
+// the same mod again, with props { strip: true }. On vibe, which has no tab
+// bar, the mod is the strip: the rest of the banner strip, at the top of the
+// right column, right of the Ocnus banner. Where it has room, the strip
+// shows a row for each profile, its model and effort a click away, and the
+// cog at its right end opens the popup with the six settings alone. Where it
+// has not, it shows the cog alone, which opens the whole popup. Which of the
+// two it shows is worked out in fit.js, from the strip's width, which the
+// tests run with node.
 //
 // The popup shows the model and effort each of ocnus's agent profiles
 // runs on, then the breakdown approval, whether the watch starts blocked
@@ -16,11 +22,23 @@
 // read with its own command's --json and set with that command, as SETTINGS
 // lists. This mod draws what ocnus answers and holds no rules of its
 // own: it reads no file, so it and the command cannot disagree.
+//
+// Each change, made from any copy, adds one to the shared value STAMP. The
+// strip reads again when it sees a new one, and every 30 seconds while the
+// window can be seen, so it shows a change made from a popup at once, and
+// one made with the command soon after.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, theme, props, openOverlay, closeOverlay, checking, appHome } from "herdr";
+import { exec, theme, props, openOverlay, closeOverlay, checking, appHome, settings, shared, setShared, window } from "herdr";
+import { STRIP, ROWS, tall, need, face } from "./fit.js";
 
 const TIMEOUT_MS = 10000;
+// How often the strip looks for a new STAMP, which costs no command, and
+// how often it reads again with no new one.
+const LOOK_MS = 1000;
+const READ_MS = 30000;
+// The shared value each change adds one to.
+const STAMP = "agent-settings";
 const ROW = 28;
 const DIVIDER = 9; // the line between the profiles and the settings, with its margins
 const ERROR_LINE = 36; // one line of what ocnus said, with its margin and padding
@@ -30,6 +48,11 @@ const WIDTH = 330;
 // rows, the 1px gap between each two of the body's thirteen children, and the
 // popup's padding, 4px at the top and at the bottom.
 const HEIGHT = 12 * ROW + DIVIDER + 12 * 1 + ERROR_LINE + 2 * 4;
+// The popup with the choices for one of a profile's values, as a click on
+// its box in the strip opens it: the header and a row for each choice, the
+// gaps, one line of error and the padding. It is narrower, as its rows are.
+const PICK_WIDTH = 200;
+const pickHeight = (count) => (1 + count) * ROW + count * 1 + ERROR_LINE + 2 * 4;
 // The width of a setting's two values, which share it evenly: wide enough
 // for "subscription".
 const SWITCH = 168;
@@ -109,6 +132,12 @@ const SETTINGS = [
   },
 ];
 
+// The popup with the settings alone, as the cog opens it on a strip that
+// shows the profiles: the header and a row for each setting, the 1px gap
+// between each two of the body's children, one line of error and the
+// popup's padding.
+const SETTINGS_HEIGHT = (1 + SETTINGS.length) * ROW + SETTINGS.length * 1 + ERROR_LINE + 2 * 4;
+
 // `herdr-app check` draws the mod once, with no ocnus to ask. It draws
 // the button, the popup's list, its choices and the settings from these
 // instead.
@@ -154,13 +183,33 @@ function choices(list, profile, field) {
 
 export default class AgentSettings extends View {
   init(_props, cx) {
+    const given = props() ?? {};
     this.cmd = "ocnus"; // the one on PATH, until that cannot start
     this.list = null; // what `profile ls --json` answered
     this.values = {}; // what each setting is set to, by its key; none when its read failed
     this.error = null; // what went wrong last, in ocnus's words
-    this.picking = null; // { profile, field } whose choices are shown
+    this.unlisted = null; // what the last read of the profiles said, when it failed
     this.busy = false; // a read or a change is running
-    if (checking() || !props()?.menu) return;
+    this.drawn = null; // what was read, as last drawn, to redraw only on a change
+    // A popup the strip opened for one of a profile's values, as
+    // { profile, field }: it shows that value's choices alone, and closes
+    // once one is picked.
+    const pick = given.menu && given.picking;
+    this.picker = Boolean(pick?.profile);
+    this.picking = this.picker ? { profile: String(pick.profile), field: pick.field === "effort" ? "effort" : "model" } : null; // { profile, field } whose choices are shown
+    this.only = given.menu && given.only === "settings" ? "settings" : null; // the popup the cog opens on a strip that shows the profiles
+    this.overlay = given.overlay ?? null; // the popup this copy is, to close
+    this.width = null; // the strip's width in the layout's px, as last laid out
+    this.seen = null; // the STAMP the strip last read at
+    this.readAt = 0; // when the strip's last read started
+    if (checking()) return;
+    if (given.menu) {
+      this.refresh(cx);
+      return;
+    }
+    if (!given.strip) return;
+    this.seen = shared(STAMP) ?? null;
+    cx.timer.every(LOOK_MS, (cx) => this.look(cx));
     this.refresh(cx);
   }
 
@@ -187,13 +236,14 @@ export default class AgentSettings extends View {
   // each answered; a setting whose read failed has no value until the next
   // read. Returns what went wrong, each message once, or null.
   async read() {
-    const [profiles, ...settings] = await Promise.all([
+    const [profiles, ...reads] = await Promise.all([
       this.ask(["profile", "ls", "--json"], (got) => (Array.isArray(got?.profiles) ? got : undefined)),
       ...SETTINGS.map((setting) => this.ask(setting.read, setting.value)),
     ]);
     if (profiles.got !== undefined) this.list = profiles.got;
-    SETTINGS.forEach((setting, i) => { this.values[setting.key] = settings[i].got; });
-    const errors = [...new Set([profiles, ...settings].map((a) => a.error).filter(Boolean))];
+    this.unlisted = profiles.error ?? null;
+    SETTINGS.forEach((setting, i) => { this.values[setting.key] = reads[i].got; });
+    const errors = [...new Set([profiles, ...reads].map((a) => a.error).filter(Boolean))];
     return errors.length ? errors.join("\n") : null;
   }
 
@@ -213,19 +263,49 @@ export default class AgentSettings extends View {
   refresh(cx) {
     if (this.busy) return;
     this.busy = true;
+    this.readAt = Date.now();
     cx.spawn(async (cx) => {
       this.error = await this.read();
       this.busy = false;
-      cx.notify();
+      this.redraw(cx);
     });
   }
 
+  // Draws again, unless what was read is what was drawn last: a redraw of a
+  // mod redraws the whole window, and the strip reads every 30 seconds.
+  redraw(cx) {
+    const drawn = JSON.stringify([this.list, this.values, this.error, this.unlisted]);
+    if (drawn === this.drawn) return;
+    this.drawn = drawn;
+    cx.notify();
+  }
+
+  // The strip's look, every LOOK_MS: it reads again when a change was made
+  // since its last read, from any copy, or when READ_MS has gone by, unless
+  // a read is running or nobody can see the window.
+  look(cx) {
+    if (this.busy || window()?.visible === false) return;
+    const stamp = shared(STAMP) ?? null;
+    if (stamp === this.seen && Date.now() - this.readAt < READ_MS) return;
+    this.seen = stamp;
+    this.refresh(cx);
+  }
+
+  // A change was made: every copy that reads, the strip among them, sees a
+  // new STAMP and reads again.
+  changed() {
+    setShared(STAMP, (Number(shared(STAMP)) || 0) + 1);
+  }
+
   // Sets one value with ocnus, then reads the profiles and the settings
-  // again, so what is shown is what the file now holds.
+  // again, so what is shown is what the file now holds. A popup the strip
+  // opened for the value closes instead, once the value is set, or at once
+  // when it is set to it already, and the strip reads it.
   set(profile, field, value, cx) {
-    this.picking = null;
+    if (!this.picker) this.picking = null;
     if (this.busy || profile[field] === value) {
-      cx.notify();
+      if (this.picker && !this.busy) closeOverlay(this.overlay);
+      else cx.notify();
       return;
     }
     this.busy = true;
@@ -238,10 +318,17 @@ export default class AgentSettings extends View {
       } catch (e) {
         failed = `Could not run ocnus: ${e?.message ?? e}`;
       }
+      if (!failed) this.changed();
+      if (!failed && this.picker) {
+        this.busy = false;
+        closeOverlay(this.overlay);
+        return;
+      }
       const unread = await this.read();
       this.error = failed ?? unread;
       this.busy = false;
-      cx.notify();
+      this.drawn = null;
+      this.redraw(cx);
     });
   }
 
@@ -260,63 +347,158 @@ export default class AgentSettings extends View {
       } catch (e) {
         failed = `Could not run ocnus: ${e?.message ?? e}`;
       }
+      if (!failed) this.changed();
       const unread = await this.read();
       this.error = failed ?? unread;
       this.busy = false;
-      cx.notify();
+      this.drawn = null;
+      this.redraw(cx);
     });
   }
 
   render() {
     if (checking()) {
-      // Every face, so that a check draws each of them once.
-      // The last is a read going on, with the tests setting unread.
+      // Every face, so that a check draws each of them once: the tab bar's
+      // button; the strip with the profiles, with the cog alone, and with
+      // what ocnus said when it could not read them; the popup, with a
+      // refusal, with a profile's choices and a read going on, with the
+      // tests setting unread, with the settings alone, and as the strip
+      // opens it for one value.
       const { tests: _unread, ...some } = SAMPLE.values;
-      return v_flex().size_full().child(div().h(42).child(this.button()))
-        .child(this.menu({ list: SAMPLE, values: SAMPLE.values, error: "A sample of what ocnus says when it refuses.\nAnd a second thing it said.", picking: null, busy: false }, "rows"))
-        .child(this.menu({ list: SAMPLE, values: SAMPLE.values, error: null, picking: { profile: "reviewer", field: "model" }, busy: true }, "pick"))
-        .child(this.menu({ list: SAMPLE, values: some, error: null, picking: null, busy: true }, "busy"));
+      const strip = (s, shown, key) => div().w(need(shown) + 40).h(121).flex_none().child(this.strip(s, shown, key));
+      const popup = (s, key) => div().w(WIDTH).h(HEIGHT).flex_none().child(this.menu(s, key));
+      return v_flex().size_full()
+        .child(div().h(42).child(this.bar()))
+        .child(strip({ list: SAMPLE, error: null }, "medium", "strip"))
+        .child(strip({ list: SAMPLE, error: null }, "narrow", "strip-narrow"))
+        .child(strip({ list: null, error: "A sample of what ocnus says when it cannot read the profiles." }, "medium", "strip-error"))
+        .child(strip({ list: null, error: null }, "medium", "strip-reading"))
+        .child(popup({ list: SAMPLE, values: SAMPLE.values, error: "A sample of what ocnus says when it refuses.\nAnd a second thing it said.", picking: null, busy: false }, "rows"))
+        .child(popup({ list: SAMPLE, values: SAMPLE.values, error: null, picking: { profile: "reviewer", field: "model" }, busy: true }, "pick"))
+        .child(popup({ list: SAMPLE, values: some, error: null, picking: null, busy: true }, "busy"))
+        .child(popup({ list: SAMPLE, values: SAMPLE.values, error: null, picking: null, busy: false, only: "settings" }, "settings"))
+        .child(popup({ list: SAMPLE, values: SAMPLE.values, error: "A sample of a refusal.", picking: { profile: "build", field: "effort" }, busy: false, picker: true }, "picker"));
     }
-    if (!props()?.menu) return this.button();
-    return this.menu(this, "menu");
+    const given = props() ?? {};
+    if (given.menu) return this.menu(this, "menu");
+    if (given.strip) return this.strip({ list: this.list, error: this.unlisted }, face(this.width), "strip");
+    return this.bar();
+  }
+
+  // The tab bar's end, on default: the button at its right, drawn as the tab
+  // bar is.
+  bar() {
+    const t = theme();
+    return h_flex().size_full().px(10).items_center().justify_end().bg(t.chrome).border_b(1).border_color(t.border)
+      .child(this.button());
   }
 
   // The button, at the right end of the tab bar, drawn as the tab bar is: a
   // cog, which takes the colour of the text around it. On vibe's banner
-  // strip, which is taller, it is drawn the same, the cog in the middle of
-  // the strip's height, and the Ocnus banner beside it draws itself on the
-  // same chrome, with the same line under it.
+  // strip it is drawn the same, at the strip's right end, in the middle of
+  // its height, at the width fit.js counts it.
   button() {
     const t = theme();
-    return h_flex().size_full().px(10).items_center().justify_end().bg(t.chrome).border_b(1).border_color(t.border)
-      .child(h_flex().id("agent-settings").h(26).px(8).gap(6).flex_none().items_center().rounded(6)
-        .text_size(12).text_color(t.muted).tooltip("Open ocnus's settings")
-        .accessibility_label("Open ocnus's settings")
-        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .on_click(() => openOverlay({
-          mod: "agent-settings", kind: "popup", width: WIDTH, height: HEIGHT, props: { menu: true },
-        }))
-        .child(svg("mods/agent-settings/cog.svg").size(14).flex_none())
-        .child(div().text_color(t.dim).child("▾")));
+    return h_flex().id("agent-settings").h(26).px(8).gap(6).flex_none().items_center().rounded(6)
+      .when(Boolean(props()?.strip), (el) => el.w(STRIP.cog).justify_center())
+      .text_size(12).text_color(t.muted).tooltip("Open ocnus's settings")
+      .accessibility_label("Open ocnus's settings")
+      .hover((s) => s.bg(t.hover).text_color(t.foreground))
+      .on_click(() => openOverlay(this.popup()))
+      .child(svg("mods/agent-settings/cog.svg").size(14).flex_none())
+      .child(div().text_color(t.dim).child("▾"));
   }
 
-  // The popup: a row for each profile, then one for each setting, or the
+  // The popup the cog opens: every row, or on a strip that shows the
+  // profiles, the settings alone, since the profiles are in the strip.
+  popup() {
+    if (props()?.strip && face(this.width) === "medium") {
+      return { mod: "agent-settings", kind: "popup", width: WIDTH, height: SETTINGS_HEIGHT, props: { menu: true, only: "settings" } };
+    }
+    return { mod: "agent-settings", kind: "popup", width: WIDTH, height: HEIGHT, props: { menu: true } };
+  }
+
+  // The banner strip's face, on vibe: the rest of the strip, right of the
+  // Ocnus banner, on the same chrome with the same line under it, so that the
+  // strip reads as one bar. Medium is a line after the banner, a row for each
+  // profile and the cog at the right end; narrow is the cog alone. The
+  // strip's width, which picks the face, is measured here: Herdr gives it in
+  // window px, which the zoom turns into the layout's.
+  //   s      what to draw: { list, error }, where error is what ocnus said
+  //          when it could not read the profiles
+  //   shown  the face, as fit.js's face() gives it
+  //   key    what the ids in it start with
+  strip(s, shown, key) {
+    const t = theme();
+    const profiles = s.list?.profiles ?? [];
+    const medium = shown === "medium";
+    // In place of the rows: what ocnus said, on one line, whole on hover, or
+    // that the first read is going on.
+    let rows = v_flex().w(ROWS).flex_none().gap(STRIP.rowGap).children(profiles.map((p) => this.stripRow(p, key, t)));
+    if (s.error) {
+      const line = s.error.split("\n").join(" ");
+      rows = div().id(`${key}-error`).w(ROWS).flex_none().truncate().text_color(t.blocked).tooltip(s.error).child(line);
+    } else if (!s.list) {
+      rows = div().w(ROWS).flex_none().truncate().text_color(t.dim).child("Reading…");
+    }
+    return h_flex().id(`${key}-root`).size_full().pr(STRIP.end).items_center().overflow_hidden()
+      .text_size(12).bg(t.chrome).border_b(1).border_color(t.border)
+      .on_size_change((size, cx) => {
+        const width = size.width / (Number(settings().zoom) || 1);
+        const was = face(this.width);
+        this.width = width;
+        if (face(width) !== was) cx.notify();
+      })
+      .when(medium, (el) => el
+        .child(div().w(STRIP.line).h(tall(Math.max(1, profiles.length))).flex_none().bg(t.border))
+        .child(div().w(STRIP.margin).flex_none())
+        .child(rows)
+        .child(div().w(STRIP.margin).flex_none()))
+      .child(div().flex_1())
+      .child(this.button());
+  }
+
+  // A profile's row in the strip: its name, with what starts on it on
+  // hover, then its model and its effort, each a box that opens the popup
+  // with its choices.
+  stripRow(p, key, t) {
+    return h_flex().id(`${key}-${p.name}`).h(STRIP.row).flex_none().gap(STRIP.gap).items_center()
+      .child(div().id(`${key}-${p.name}-name`).w(STRIP.name).flex_none().truncate().text_color(t.foreground)
+        .tooltip(p.for ? `Runs ${p.for}` : p.name).child(p.name))
+      .child(this.box(p, "model", STRIP.model, STRIP.row, false, key, t, () => this.pick(p, "model")))
+      .child(this.box(p, "effort", STRIP.effort, STRIP.row, false, key, t, () => this.pick(p, "effort")));
+  }
+
+  // Opens the popup at the pointer, which is on the box clicked, with the
   // choices for one of a profile's values.
-  //   s     what to draw: { list, values, error, picking, busy }
+  pick(p, field) {
+    const count = choices(this.list ?? {}, p, field).length;
+    openOverlay({
+      mod: "agent-settings", kind: "popup", width: PICK_WIDTH, height: pickHeight(count),
+      props: { menu: true, picking: { profile: p.name, field } },
+    });
+  }
+
+  // The popup: a row for each profile, then one for each setting, the
+  // settings alone, or the choices for one of a profile's values.
+  //   s     what to draw: { list, values, error, picking, busy, only, picker },
+  //         where only is "settings" for the settings alone, and picker is
+  //         true when the strip opened it for one value
   //   key   what the ids in it start with
   menu(s, key) {
     const t = theme();
     const profiles = s.list?.profiles ?? [];
     const picked = s.picking && profiles.find((p) => p.name === s.picking.profile);
+    const alone = s.only === "settings";
     const title = picked ? `${picked.name}: ${s.picking.field}` : "Ocnus settings";
     const header = h_flex().h(ROW).flex_none().px(8).gap(8).items_center()
-      .when(Boolean(picked), (el) => el.child(div().id(`${key}-back`).flex_none().px(4).rounded(4)
+      .when(Boolean(picked) && !s.picker, (el) => el.child(div().id(`${key}-back`).flex_none().px(4).rounded(4)
         .text_color(t.muted).cursor_pointer().hover((h) => h.bg(t.hover).text_color(t.foreground))
         .on_click((_e, cx) => { this.picking = null; cx.notify(); })
         .child("‹")))
       .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).font_medium().child(title))
       .child(div().flex_none().text_size(11).text_color(t.dim)
-        .child(s.busy ? "Saving…" : picked ? "" : "model · effort"));
+        .child(s.busy ? "Saving…" : picked || alone ? "" : "model · effort"));
     const items = [];
     if (picked) {
       const current = picked[s.picking.field];
@@ -330,9 +512,13 @@ export default class AgentSettings extends View {
       }
     } else if (!s.list && !s.error) {
       items.push(div().px(8).py(6).text_color(t.dim).child("Loading…"));
+    } else if (s.picker) {
+      // Opened for one value, which ocnus could not list: what it said, below.
     } else {
-      for (const p of profiles) items.push(this.row(p, s.busy, key, t));
-      items.push(div().h(1).flex_none().mx(8).my(4).bg(t.border));
+      if (!alone) {
+        for (const p of profiles) items.push(this.row(p, s.busy, key, t));
+        items.push(div().h(1).flex_none().mx(8).my(4).bg(t.border));
+      }
       for (const setting of SETTINGS) items.push(this.settingRow(setting, s.values?.[setting.key], s.busy, key, t));
     }
     if (s.error) {
@@ -347,18 +533,24 @@ export default class AgentSettings extends View {
   // A profile's row: its name, and its model and effort, each a button that
   // shows the choices for it.
   row(p, busy, key, t) {
-    const value = (field, width) => h_flex().id(`${key}-${p.name}-${field}`).w(width).h(22).flex_none().px(7)
-      .items_center().rounded(5).border_1().border_color(t.input).bg(t.raised).text_color(t.foreground)
-      .when(busy, (el) => el.opacity(0.5))
-      .when(!busy, (el) => el.cursor_pointer().hover((h) => h.bg(t.hover))
-        .on_click((_e, cx) => { this.picking = { profile: p.name, field }; cx.notify(); }))
-      .child(div().flex_1().min_w(0).truncate().child(p[field]))
-      .child(div().flex_none().text_color(t.dim).child("▾"));
+    const open = (field) => (_e, cx) => { this.picking = { profile: p.name, field }; cx.notify(); };
     return h_flex().id(`${key}-${p.name}`).h(ROW).flex_none().px(8).gap(6).items_center()
       .child(div().id(`${key}-${p.name}-name`).flex_1().min_w(0).truncate().text_color(t.foreground)
         .tooltip(p.for ? `Runs ${p.for}` : p.name).child(p.name))
-      .child(value("model", 128))
-      .child(value("effort", 74));
+      .child(this.box(p, "model", 128, 22, busy, key, t, open("model")))
+      .child(this.box(p, "effort", 74, 22, busy, key, t, open("effort")));
+  }
+
+  // The box of one of a profile's values, in the popup or in the strip: the
+  // value, then a ▾, which a click opens the choices of, unless a change is
+  // going on.
+  box(p, field, width, height, busy, key, t, open) {
+    return h_flex().id(`${key}-${p.name}-${field}`).w(width).h(height).flex_none().px(7)
+      .items_center().rounded(5).border_1().border_color(t.input).bg(t.raised).text_color(t.foreground)
+      .when(busy, (el) => el.opacity(0.5))
+      .when(!busy, (el) => el.cursor_pointer().hover((h) => h.bg(t.hover)).on_click(open))
+      .child(div().flex_1().min_w(0).truncate().child(p[field]))
+      .child(div().flex_none().text_color(t.dim).child("▾"));
   }
 
   // A setting's row: its name, which says what it does on hover, and its two

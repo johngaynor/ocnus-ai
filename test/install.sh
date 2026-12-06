@@ -228,12 +228,13 @@ case_default_layout_places_ocnus_panels() {
 # that shows the chat picked, Herdr's agent block, hidden until the mod
 # shows it. The right one starts with the banner strip, a row of 121px whose
 # boundaries do not move, nor does the one under it: the ocnus-banner mod's
-# block, which takes the room, then the settings button, the agent-settings
-# block that default has in its tab bar, with the same content, 76px wide.
-# Under the strip is Needs you, a block of the needs-you mod, which turns into
-# the opened agent while one is open, so the strip stays above it; the
-# column holds nothing else. So vibe names no mod that is not here, which
-# Herdr would count as missing. It has no Files panel, no Changes panel, no
+# block, 190px wide, the banner's width and 8px on each side, rounded up,
+# then the settings mod's strip, the agent-settings block that default has in
+# its tab bar, with the same content but for props { strip: true }, which
+# takes the rest. Under the strip is Needs you, a block of the needs-you
+# mod, which turns into the opened agent while one is open, so the strip
+# stays above it; the column holds nothing else. So vibe names no mod that
+# is not here, which Herdr would count as missing. It has no Files panel, no Changes panel, no
 # tab bar and no block for a tab's
 # terminals, shown or hidden. Its picture for Herdr's Settings is the .svg
 # beside it.
@@ -308,17 +309,18 @@ case_vibe_layout_places_ocnus_mods() {
     .children[2] | .resizable == false and (.children | length == 2)
       and (.children[0] | .id == "banner-strip" and .type == "row" and .size == {px: 121} and .resizable == false
         and (.hidden | not) and ([.children[] | [.id, .type, .content, .size, (.hidden | not)]] == [
-          ["ocnus-banner", "block", {mod: "ocnus-banner"}, {weight: 1}, true],
-          ["agent-settings", "block", {mod: "agent-settings"}, {px: 76}, true]]))
+          ["ocnus-banner", "block", {mod: "ocnus-banner"}, {px: 190}, true],
+          ["agent-settings", "block", {mod: "agent-settings", props: {strip: true}}, {weight: 1}, true]]))
       and (.children[1] | .id == "needs-you" and .type == "block" and .content == {mod: "needs-you"}
         and .size == {weight: 1} and (.hidden | not))' \
     "$layout" >/dev/null ||
-    fail "vibe.json's right is not a column whose boundaries do not move, of the row banner-strip, 121px and its boundaries fixed too, of the ocnus-banner block, weight 1, then the agent-settings block, 76px, over needs-you, a shown block of the needs-you mod, weight 1: $(jq -c '.children[2]' "$layout")"
-  # The settings button is default's: the same mod, with the same content.
+    fail "vibe.json's right is not a column whose boundaries do not move, of the row banner-strip, 121px and its boundaries fixed too, of the ocnus-banner block, 190px, then the agent-settings block, with props { strip: true }, weight 1, over needs-you, a shown block of the needs-you mod, weight 1: $(jq -c '.children[2]' "$layout")"
+  # The settings button is default's: the same mod, with the same content,
+  # but for the prop that makes it the strip.
   block=$(jq -c '[.. | objects | select(.content.mod? == "agent-settings")][0].content' "$default")
   [ "$block" = '{"mod":"agent-settings"}' ] &&
-    [ "$(jq -c '[.. | objects | select(.content.mod? == "agent-settings")] | map(.content)' "$layout")" = "[$block]" ] ||
-    fail "vibe.json does not place the settings button once, with the content default.json gives it, $block: $(jq -c '[.. | objects | select(.content.mod? == "agent-settings")]' "$layout")"
+    [ "$(jq -c '[.. | objects | select(.content.mod? == "agent-settings")] | map(.content | del(.props.strip) | if .props == {} then del(.props) else . end)' "$layout")" = "[$block]" ] ||
+    fail "vibe.json does not place the settings button once, with the content default.json gives it, $block, but for props { strip: true }: $(jq -c '[.. | objects | select(.content.mod? == "agent-settings")]' "$layout")"
   jq -e '.place == "none" and .title == "Ocnus banner"' "$ROOT/herdr/mods/ocnus-banner/mod.json" >/dev/null 2>&1 ||
     fail "herdr/mods/ocnus-banner/mod.json is not titled Ocnus banner and placed by the layouts alone: $(cat "$ROOT/herdr/mods/ocnus-banner/mod.json" 2>&1)"
   jq -e '.place == "none" and .title == "Needs you"' "$ROOT/herdr/mods/needs-you/mod.json" >/dev/null 2>&1 ||
