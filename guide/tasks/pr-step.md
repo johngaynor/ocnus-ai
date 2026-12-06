@@ -1,0 +1,44 @@
+# Tasks: the pr step
+
+Then the pr step.
+`sdlc-pr` reads the Review on the card and opens nothing unless every item in it is met or left to you.
+Before it pushes anything, it checks that `gh` is signed in and that each repo the work changed has an `origin` GitHub knows; when one is not, it hands off `failed` with the reason and what to run, and pushes nothing.
+Then, in each repo whose branch has commits ahead of its default branch, and no other, it brings the task's branch up to date before GitHub has it, so that each pull request opens with no conflict.
+When the default branch has commits the task's branch lacks, it merges them in, never by a rebase, settles each conflict, keeping both what the card's work does and what the default branch has done since, and runs the whole test suite on the merge, pushing nothing while a test fails; a branch that holds everything already gets no merge and no second test run.
+After a merge with conflicts, it pushes nothing yet: it hands off `done` with `review` next, and the review step checks each Done when item again with the merge before it hands back to `pr`.
+After a merge with none, it goes straight on.
+It asks you, as `needs-human` naming the repo, the branch and the files in conflict, only when it cannot get the tests to pass or when a resolution would change what a Done when item says, and pushes nothing in any repo until you answer.
+Then it pushes the task's branch, never forced, and opens a pull request into the default branch, by the repo's own rules and pull request template.
+Each one links the card and says, for each Done when item, how the review step showed it and what is left to you, and, after a merge with conflicts, which files conflicted and what the fix changed.
+When the refresh step rewrote the Plan, each one says so, and what changed in it, under **Plan refreshed:**, so that you never review the code against a Plan you have not seen.
+Once every one is open, it moves the card in Linear to In Review, the team's last started status, with `ocnus linear move <card> review`; in a team with one started status the card stays in it.
+When the card cannot be moved, it says so, and why, and goes on.
+
+Then it asks you to merge them, as `needs-human` with their links, and waits, running no watch of its own.
+Merge each one on GitHub yourself, or have `ocnus task answer <space> <card> <question> merge` merge them (see [Tasks: `task answer`](task-answer.md)); you don't have to tell the agent.
+ocnus's watch on the merges (see [Tasks: ocnus's watch on the merges](merge-watch.md)) asks GitHub every minute, however long the pull requests have been open, whatever the agent is doing, so a merge is seen within a minute or so.
+Once every one has merged, it records the merge, as your answer, so `task log` shows how long the pull requests waited on you, then `done` with `merged` next, which ends the card, and finishes the task: `task log` shows the card as merged, and recording it moves the card to Done in Linear, as your approval moved it to Todo, `task start` moved it to In Progress and opening the pull requests moved it to In Review.
+A sliced card follows its slices: the first slice's `task start` moves it to In Progress, and a slice's merge moves it to Done once every one of its sub-issues is closed (done, canceled or a duplicate).
+While any is still open it stays where it is, and the note says so, such as `ABC-100 stays in In Progress: 2 of its 3 slices are still open (ABC-123, ABC-124)`.
+It is checked only when a slice's merge is recorded, so one whose last open slice is canceled or closed by hand stays for you to move.
+Each move picks the team's own status of that kind, goes only forward, never touches a card that is done or canceled, and needs your Linear key to have Write permission.
+A move that cannot be made is a note saying why, and the step goes on.
+With archiving on (`ocnus linear archive on`, see [Setting up a machine: archiving](../setting-up/archiving.md)), recording the merge then archives the card in Linear, and every other done, canceled or duplicate card of the space's teams.
+A slice or a sliced card is archived with its family once all of it is closed, so the merge that closes a parent archives it with all its slices, and a family with a card still open stays as it is.
+A card that is not archived never stops the merge either: the note names it and says why, such as no key saved, a key that cannot write, Linear out of reach, a card that is not closed, or a parent with slices still open.
+The first call Linear refuses or cannot answer ends the archiving, and the next merge goes on with it.
+Telling the agent in the tab that they have merged has it record your answer and ask again, saying that ocnus's watch records the merge within a minute; it checks nothing itself, records no merge and runs no `task finish`.
+When one is closed without merging, ocnus's watch wakes the agent, which asks you whether to stop.
+No agent merges a pull request.
+
+When the default branch moves on after a pull request has opened, and the pull request comes to conflict with it, ocnus's watch wakes the agent, which brings it up to date without asking you.
+It merges the default branch into the task's branch, never by a rebase, fixes what the repo's tests then find and commits the merge, and the review step checks each Done when item again and revises the card's Review.
+Then it pushes, never forced, adds a line under **Brought up to date:** to the pull request's description, saying which files conflicted and what the fix changed, and waits for you again.
+A pull request with no conflict gets no push.
+It asks you, as `needs-human` naming the pull request and the files in conflict, only when it cannot get the tests to pass or when the fix would change what a Done when item says, and pushes nothing until you answer.
+
+To have something changed instead of merging, say what in the tab, or with `task answer` in your own words.
+The agent makes the change on the task's branch, with its test, runs the whole test suite, then commits and pushes it, never forced, so the pull request shows it, and adds it to the pull request's description.
+Then it asks you again, and `task log` shows another `pr` `needs-human` after your answer.
+A change that would alter what you approved on the card, such as a Done when item or a new dependency, it asks you about before it makes it.
+It takes changes only from what you say in the tab, not from GitHub review comments or CI.

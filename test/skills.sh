@@ -1648,6 +1648,52 @@ pr_keeps_every_other_push_never_forced() {
     fail "sdlc-pr's push of a change asked for is not never forced"
 }
 
+# A stacked task's build step and review step begin with `task restack`, as
+# the pr step does, so that an agent at work when a change below reached the
+# slice below's branch takes it in its own turn, where ocnus's watch left it.
+# Neither pushes: once GitHub has the task's branch, the pr step brings it up
+# to date. Each settles a rebase that conflicts as sdlc-pr's section 9 says,
+# asking the human when a resolution would change a Done when item, and takes
+# up ocnus's watch's wake for a change below that conflicts, recording what
+# it saw first, as the answer.
+build_and_review_begin_with_task_restack() {
+  local s first want
+  for s in sdlc-build sdlc-review; do
+    first=$(awk '/^## / { if (on) exit; on = 1 } on' "$REPO/skills/$s/SKILL.md")
+    for want in '8. Run `ocnus task stack <space> <card ID>`.' 'run `ocnus task restack <space> <card ID>`' \
+        "unless GitHub has the task's branch already" 'as section 9 of the `sdlc-pr` skill says' \
+        'when a resolution would change what a Done when item says' 'starts with `ocnus-merges:`' \
+        "\`a change below conflicts, seen by ocnus's watch, <the slice below>\`"; do
+      case $first in *"$want"*) ;; *) fail "$s's first section does not say: $want" ;; esac
+    done
+  done
+}
+
+# ocnus's watch brings a change below into a stacked slice by itself, and
+# wakes its agent only for one that conflicts with the card's work. sdlc-pr
+# records that wake first, as the answer, then brings the slice up to date
+# with `task restack`, as section 9 says, asking the human only when section
+# 8 would, as when a resolution would change what a Done when item says. Its
+# 'If something goes wrong' has the row, and the watch sends the message the
+# skills take up.
+pr_takes_a_change_below_that_conflicts() {
+  local wait want
+  wait=$(pr_wait_section)
+  for want in "\`a change below conflicts, seen by ocnus's watch, <the slice below>\`" \
+      '- **A change below that conflicts.** Bring it up to date with `ocnus task restack`, as section 9 says' \
+      'Ask the human only when section 8 would' 'when a resolution would change what a Done when item says'; do
+    case $wait in *"$want"*) ;; *) fail "sdlc-pr's wait does not say: $want" ;; esac
+  done
+  case $(pr_section 9) in
+    *'**A change below reaches it by itself.**'*'wakes you only for one that conflicts with the card'"'"'s work'*) ;;
+    *) fail "sdlc-pr's section 9 does not say a change below reaches the slice by itself" ;;
+  esac
+  grep -qE '^\| A message from `ocnus-merges` says a change below conflicts' "$REPO/skills/sdlc-pr/SKILL.md" ||
+    fail "sdlc-pr's 'If something goes wrong' has no row for a change below that conflicts"
+  grep -qF 'as the sdlc skills say for a change below that conflicts."' "$REPO/cli/lib/stack.sh" ||
+    fail "ocnus's watch does not send the message the skills take up for a change below that conflicts"
+}
+
 # --- agent profiles ---------------------------------------------------------
 
 # A profile is a Claude Code agent definition: frontmatter between two ---
@@ -1693,12 +1739,14 @@ review_profiles_are_named_with_only_their_tools() {
 }
 
 # The rules that every review prompt used to repeat are in the profiles, so a
-# prompt can leave them out.
+# prompt can leave them out. They send the reviewer to the docs through both
+# READMEs' indexes, to the files under `guide/` and under `herdr/guide/`: the
+# first is looked for with its backticks, since `herdr/guide/` holds guide/.
 review_profiles_carry_the_review_rules() {
   local f want
   for f in $REVIEW_PROFILES; do
     for want in '~/.config/ocnus/.env' LINEAR_API_KEY api.linear.app herdr-app 'mktemp -d' \
-        OCNUS_HOME '~/Dev/ocnus' 'bash 3.2' subagents CLAUDE.md README.md herdr/README.md herdr/guide/; do
+        OCNUS_HOME '~/Dev/ocnus' 'bash 3.2' subagents CLAUDE.md README.md herdr/README.md herdr/guide/ '`guide/`'; do
       grep -qF -- "$want" "$f" || fail "${f##*/} does not mention $want"
     done
   done
@@ -2140,7 +2188,8 @@ CASES="$RESEARCH_CASES skills_share_one_handoff_block handoff_block_names_every_
   refresh_reads_what_merged_since_the_plan refresh_goes_on_or_rewrites_the_plan
   refresh_asks_when_a_done_when_item_would_change pr_says_when_the_plan_was_refreshed
   refresh_reads_the_slice_below_for_a_stacked_slice pr_opens_a_stacked_slice_into_its_base
-  pr_keeps_every_other_push_never_forced
+  pr_keeps_every_other_push_never_forced build_and_review_begin_with_task_restack
+  pr_takes_a_change_below_that_conflicts
   the_answer_is_recorded_first
   handoffs_are_recorded_with_the_command
   each_skill_hands_off_as_itself

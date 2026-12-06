@@ -1,0 +1,77 @@
+# Tasks: `task log`
+
+As it goes, the agent records how each step ended.
+`task log` lists that for a card, oldest first, with how long each step took and how long a question waited for your answer.
+It also shows what still needs you from `task start` and from your approval, such as a repo Claude Code will ask about trusting or a card that was not moved in Linear, as `flags:` under that row, so it is there once the tab that printed it has gone:
+
+```sh
+ocnus task log my-space ABC-122
+```
+
+A card the setting approved, with the breakdown approval off, has no question or answer for the approval, since no one was asked.
+Its breakdown row has a line under it that says the setting approved it:
+
+```
+2026-11-30T10:41:53Z  breakdown  done, then start       2m 10s
+    summary: Approved by the setting, with the breakdown approval off, to start now. One piece.
+    approved: by the setting (ocnus approval --breakdown off), not the human
+```
+
+Under each row, `task log` also says what the card's agents used in the step that row ended.
+At the end it says what the step the card is in has used so far, and what the card has used in all:
+
+```
+2026-11-30T10:30:11Z  plan       done, then breakdown   12m 04s
+    tokens: 410k in (93% from cache), 21k out, ≈$1.42 at API prices
+...
+2026-11-30T11:52:40Z  build      done, then review      38m 15s
+    tokens: 2.1M in (95% from cache), 64k out, ≈$4.80 at API prices
+    so far in review: 320k in (97% from cache), 9k out, ≈$0.41 at API prices
+    in all: 3.2M in (94% from cache), 120k out, ≈$7.95 at API prices
+```
+
+- **What is counted.**
+  Each model turn of the Claude Code sessions the card's agents ran in, the turns of the subagents they started included, each counted once.
+  A step's figures are those of the turns after the row before it, up to its own row.
+  The write-up agent's last words, after `task start` has recorded its row, count on that row, and the build phase's agent's words after its merge is recorded count on the merge's row.
+- **The tokens.**
+  `in` is all that went into the model: new input, and what was read from the prompt cache and written to it.
+  The share in brackets is the cache share: how much of what went in was read from the cache.
+  `out` is what the model wrote.
+  `--json` gives each of the four, input, output, cache read and cache write, and their total.
+- **The cost.**
+  It is the cost Claude Code reports for each agent's session, which it works out at API prices.
+  On the Claude subscription that is not money paid, and it says so: `≈$1.42 at API prices`.
+  On an Anthropic API key, with billing on `api`, it is money spent: `$1.42 spent on the API key`.
+  A step or a card with some of each says both: `≈$1.42 at API prices, $0.40 of it spent on the API key`.
+  Which it is goes by the account the agent ran on, whatever `ocnus billing` says when you read it.
+- **Not recorded.**
+  The figures come from the agents' status line, so a step whose agent ran before this version, or whose figures could not be recorded, such as with no `sqlite3`, says `not recorded`, never 0.
+  A card with none says `tokens: not recorded for this card` once.
+  A total that leaves a step out says `not the whole card` and how many steps are not recorded.
+  A step that used nothing, such as a `start` row after which the write-up agent said nothing more, says 0.
+- **When they move.**
+  Each time an agent's status line updates, which Claude Code does as the agent works, so the step under way shows what it has used so far.
+  They are kept in `~/.config/ocnus/cost.db`, which `task log` only reads, so they stay once the card has merged, its task is finished and Claude Code no longer keeps the session's transcript.
+- **What is not in it.**
+  Claude Code sessions you start yourself, and, for a card that was sliced, its slices' figures: each slice has its own.
+
+Leave the card out to see every card in the space that has hand-offs, newest first, with where each stands, such as waiting on you, or merged, and what it has used in all, or `tokens not recorded`.
+`--json` gives every card's total in one call:
+
+```sh
+ocnus task log my-space
+```
+
+It also asks Herdr what each card's agent is doing, and says so when the agent needs you or is not getting on with its step: waiting in its tab on a permission prompt, a question or a sign-in, hit an error, stopped without handing off, or not running.
+That shows in place of where the card stands, and as the last line of the card's own log.
+It is read from herdr-core each time and never stored, so it shows with the Herdr app closed too.
+See [herdr/guide/hand-offs/stuck-agents.md](../../herdr/guide/hand-offs/stuck-agents.md).
+
+A card that ocnus's watch asked you about, because a canceled card holds it (see [Tasks: the chain](the-chain.md)), has no agent: its question shows in place of where it stands, as `waiting on the human:` and the question, in the list, in the card's own log and in the Steps and Cards panels, until the card starts or you answer it.
+
+While a card's pull requests wait on you to merge them, `task log` also says when what should happen for them cannot.
+When one is closed without merging, or in conflict with its default branch, and the card has no agent running to wake, since its tab is closed or its shell is back in the foreground, it names the pull request and says so: `acme/api#7 in conflict, no agent running`.
+When nothing can watch them, because herdr-core is not running, Herdr's `hc` is not installed, ocnus's watch is not running, or `gh` cannot ask GitHub, such as when it is signed out, it says `nothing watching its pull requests:` and why.
+That shows in the list, in the card's own log and in the Steps and Cards panels, which draw what `task log` says.
+While ocnus's watch (see [Tasks: ocnus's watch on the merges](merge-watch.md)) is watching and no pull request is closed or in conflict, the card shows as waiting on you, as before.

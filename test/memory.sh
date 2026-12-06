@@ -202,9 +202,9 @@ memory_mod_reads_macos_alone() {
 
 # herdr/README.md's What's here has a row for the mod, which links to its
 # docs file, and that file says which processes count as claude and that it
-# is for macOS only. The default layout's docs file names the mod. README.md's
-# sentence on Linux names it with the CPU mod. A sentence may wrap onto the
-# next line, so README.md is read as one, and so is each docs file.
+# is for macOS only. The default layout's docs file names the mod. The
+# sentence on Linux in guide/what-is-still-off.md names it with the CPU mod.
+# A sentence may wrap onto the next line, so each docs file is read as one.
 readmes_describe_the_memory_mod() {
   local f=$ROOT/herdr/guide/mods/memory.md text
   grep -qF '| [`mods/memory/`](guide/mods/memory.md) |' "$ROOT/herdr/README.md" ||
@@ -216,8 +216,8 @@ readmes_describe_the_memory_mod() {
   case $text in *'macOS only'*) ;; *) fail "herdr/guide/mods/memory.md does not say it is for macOS only" ;; esac
   text=$(tr '\n' ' ' < "$ROOT/herdr/guide/layouts/default.md")
   case $text in *'the Memory mod'*) ;; *) fail "herdr/guide/layouts/default.md does not name the Memory mod" ;; esac
-  grep -qE 'On +Linux, .{0,200}the Memory mod' <<< "$(tr '\n' ' ' < "$ROOT/README.md")" ||
-    fail "README.md's sentence on Linux does not name the Memory mod"
+  grep -qE 'On +Linux, .{0,200}the Memory mod' <<< "$(tr '\n' ' ' < "$ROOT/guide/what-is-still-off.md")" ||
+    fail "guide/what-is-still-off.md's sentence on Linux does not name the Memory mod"
 }
 
 CASES="memory_used_is_what_the_recorder_records memory_bar_is_the_share_in_use_coloured_by_pressure
