@@ -4544,11 +4544,23 @@ mod_method() { printf '%s\n' "$1" | awk -v m="  $2" 'index($0, m) == 1 { on = 1 
 # log --all --json`, on the same timers, and at once when Herdr's tabs in
 # any space have changed. It runs shape() for each space, with that space's
 # own part, so that a space's error is its Linear line alone, and draws each
-# space's rows under its name with the space's own name for Start and Close,
-# and with no click that sets ocnus.open. Start runs task new with
+# space's rows under its name with the space's own name for Start, Close and
+# the click, and with no row drawn selected. Start runs task new with
 # --no-focus there, so that Herdr keeps showing the Dashboard. The toggle's
 # counts are the sums. Its sample, which `herdr-app check` draws, has the
 # Dashboard with two spaces and one whose cards could not be listed.
+#
+# A click on a running card's row, or on a running parent's, runs
+# openAgent(), which sets ocnus.open first and then, only while the
+# Dashboard shows, shows the card's space as the Ocnus spaces panel's pick()
+# shows a space: the commands show.js gives for the Herdr space at the
+# space's folder, or, when Herdr has none, `ocnus space open` and, once it
+# has answered with no error, those opened() gives, after DRAWN_MS, with a
+# notification in ocnus's words when it fails. The mod imports both from its
+# own copy of show.js. It runs Herdr's commands in runAll() alone, each
+# list in order with nothing awaited between two, and names no command that
+# selects a space or hides a block: those are show.js's. Nothing else sets
+# ocnus.open or shows a space, so Start and Close stay on the Dashboard.
 case_card_list_mod_asks_ocnus() {
   local f=$ROOT/herdr/mods/card-list/main.js code sample part runner rest runs want
   [ -f "$f" ] || { fail "there is no herdr/mods/card-list/main.js"; return; }
@@ -4601,23 +4613,34 @@ case_card_list_mod_asks_ocnus() {
   done
   part=$(mod_method "$code" 'readCards(cx)')
   case $part in *'found.dashboard ? await this.readList(null)'*) ;; *) fail "readCards() does not read every space's cards on the Dashboard" ;; esac
-  # Only a running card's row has a click, and it opens the card's agent,
-  # but on the Dashboard, where no row has one.
-  [ "$(printf '%s\n' "$code" | grep -cF 'on_click(() => setShared(OPEN, { space, card: r.id }))')" = 2 ] ||
-    fail "main.js does not open a card from its row and its parent's row alone"
-  [ -z "$(printf '%s\n' "$code" | grep -F 'setShared(' | grep -vF '.when(opens, (el) => el.on_click(() => setShared(OPEN, { space, card: r.id })))')" ] ||
-    fail "main.js sets ocnus.open other than from a running card's row: $(printf '%s\n' "$code" | grep -F 'setShared(')"
-  [ "$(printf '%s\n' "$code" | grep -cxF '    const opens = clicks && r.opens;')" = 2 ] ||
-    fail "a row and a parent's row do not open their agent only where clicks is true"
+  # Only a running card's row has a click, and it opens the card's agent, on
+  # the Dashboard too.
+  [ "$(printf '%s\n' "$code" | grep -cxF '      .when(r.opens, (el) => el.on_click((_e, cx) => this.openAgent(space, r.id, cx)))')" = 2 ] &&
+    [ "$(printf '%s\n' "$code" | grep -cF 'this.openAgent(')" = 2 ] ||
+    fail "main.js does not open a card from its row and its parent's row alone: $(printf '%s\n' "$code" | grep -F 'openAgent(')"
   part=$(mod_method "$code" 'parts(v, view, starting, t)')
-  case $part in *'this.items(p.rows, view, p.space, null, starting, false, t)'*'this.line(p, t)'*) ;;
-    *) fail "parts() does not draw each space's rows with its space and no click, or its one line: $part" ;;
+  case $part in *'this.items(p.rows, view, p.space, null, starting, t)'*'this.line(p, t)'*) ;;
+    *) fail "parts() does not draw each space's rows with its space and none selected, or its one line: $part" ;;
   esac
-  [ "$(printf '%s\n' "$code" | grep -F 'this.items(' | grep -cvF ', true, t)')" = 1 ] ||
-    fail "main.js draws rows with no click other than in parts(), on the Dashboard: $(printf '%s\n' "$code" | grep -F 'this.items(')"
   [ "$(printf '%s\n' "$code" | grep -cE 'opens: (true|running|false)')" = 3 ] ||
     fail "a row opens other than when its card is running: $(printf '%s\n' "$code" | grep -F 'opens:')"
   grep -qF 'const opened = shared(OPEN);' "$f" || fail "main.js does not draw the selected row from shared(\"ocnus.open\")"
+  # openAgent() sets ocnus.open, and then shows the card's space while the
+  # Dashboard shows, and nothing else sets it or shows a space.
+  part=$(mod_method "$code" 'openAgent(space, id, cx)')
+  [ "$(tr -d ' \n' <<<"$part")" = 'openAgent(space,id,cx){constdashboard=this.onDashboard();setShared(OPEN,{space,card:id});if(dashboard)this.showSpace(space,cx);}' ] ||
+    fail "openAgent() does not set ocnus.open and then, on the Dashboard alone, show the card's space: $part"
+  [ "$(printf '%s\n' "$code" | grep -cF 'setShared(')" = 1 ] ||
+    fail "main.js sets ocnus.open other than in openAgent(): $(printf '%s\n' "$code" | grep -F 'setShared(')"
+  [ "$(printf '%s\n' "$code" | grep -cF 'this.showSpace(')" = 1 ] ||
+    fail "main.js shows a space other than from openAgent(): $(printf '%s\n' "$code" | grep -F 'showSpace(')"
+  dashboard_shows_a_space card-list opened
+  # The space's folder is the one `space ls --json` gave for it on the
+  # Dashboard.
+  case $(mod_method "$code" 'showSpace(name, cx)') in
+    *'const folder = this.found?.dashboard?.find((s) => s.name === name)?.folder ?? null;'*) ;;
+    *) fail "showSpace() does not take the space's folder from what space ls gave on the Dashboard" ;;
+  esac
   # Start: task new in start() alone, one card at a time, and only for a
   # card of a status not approved yet.
   part=$(mod_method "$code" 'start(space, id, cx)')
@@ -4703,6 +4726,21 @@ case_card_list_mod_asks_ocnus() {
   done
   for want in '...this.parts(b.agents, "agents", SAMPLE_STARTING, t),' '...this.parts(b.linear, "linear", SAMPLE_STARTING, t),'; do
     grep -qF -- "$want" "$f" || fail "the check does not draw the Dashboard's sample: $want"
+  done
+}
+
+# The card list and Needs you show a card's space from the Dashboard with
+# the commands show.js gives, as the Ocnus spaces panel shows a space. A mod
+# imports only from its own folder, so each has its own copy of show.js,
+# which is the same file as the panel's, so that the cases in test/space.sh
+# that run the panel's with node hold for each copy too.
+case_show_js_is_the_same_in_each_mod() {
+  local from=$ROOT/herdr/mods/ocnus-spaces/show.js mod
+  [ -f "$from" ] || { fail "there is no herdr/mods/ocnus-spaces/show.js"; return; }
+  for mod in card-list needs-you; do
+    [ -f "$ROOT/herdr/mods/$mod/show.js" ] || { fail "there is no herdr/mods/$mod/show.js"; continue; }
+    diff "$from" "$ROOT/herdr/mods/$mod/show.js" >"$TMP/show-$mod.diff" ||
+      fail "herdr/mods/$mod/show.js is not the same as herdr/mods/ocnus-spaces/show.js (< is the panel's): $(cat "$TMP/show-$mod.diff")"
   done
 }
 
@@ -5154,12 +5192,17 @@ $trace"
   case $(mod_method "$main" 'lookOpen(') in *'this.readBrief(open, false, cx)'*) ;;
     *) fail "the brief is not asked for when a card is opened" ;; esac
   grep -qE '^const BRIEF_TIMEOUT_MS = 180000;' "$dir/main.js" || fail "task brief does not have 3 minutes"
-  # Nor does the mod send anything to a terminal itself: it has no run(), the
-  # command with which a mod sends a key or a paste to one. Only task answer,
-  # from answer(), sends to one.
+  # Nor does the mod send anything to a terminal itself. run() is the
+  # command with which a mod sends a key or a paste to one, and the mod runs
+  # it only in runAll(), with the lists show.js gives, which show a space
+  # from the Dashboard (dashboard_shows_a_space, which test/asks.sh runs on
+  # the mod). Only task answer, from answer(), sends to a terminal.
   body=$(sed -n 's/^import { \(.*\) } from "herdr";$/\1/p' "$dir/main.js")
   [ -n "$body" ] || fail "main.js does not import from herdr on one line"
-  case ", $body," in *', run,'*) fail "main.js can send keys to a terminal: it imports run from herdr" ;; esac
+  body=$(printf '%s\n' "$main" | grep -n 'run(' | grep -vxE '[0-9]+:  for \(const \[name, args\] of list\) run\(name, args\);' || true)
+  [ -z "$body" ] || fail "main.js can send keys to a terminal: it runs a Herdr command outside runAll(): $body"
+  body=$(printf '%s\n' "$main" | grep -o 'runAll([A-Za-z]*(' | grep -vxF 'runAll(commands(' | grep -vxF 'runAll(spaceOpened(' || true)
+  [ -z "$body" ] || fail "main.js can send keys to a terminal: it runs a list show.js did not give: $body"
   for want in 'export const MAKING = "Making a brief…";' '(_e, cx) => { if (!o.making) view.refreshBrief(cx); }' \
     '.child(o.why)'; do
     case $opened in *"$want"*) ;; *) fail "opened.js does not have: $want" ;; esac

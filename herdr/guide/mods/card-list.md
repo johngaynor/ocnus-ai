@@ -92,5 +92,8 @@ While the Dashboard shows, the card list has every space's cards, each space's u
 - **The toggle's counts are every space's added up**.
 - **Start and Close act in the card's own space**, and the Dashboard stays.
   Start runs `ocnus task new <space> <card> --no-focus`, which opens the card's tab in its space without Herdr showing it.
-- **A row has no click that opens its agent** on the Dashboard, nor is any row marked as the open one.
+- **A click on a running card's row shows the card's space**, with its agent opened, as the same click opens it there (see [Opening an agent from it](../the-dashboard.md#opening-an-agent-from-it)).
+  It sets the card as the one whose agent is open, then shows its space as a click on that space in the Ocnus spaces panel does, with `ocnus space open` first for a space that is not open in Herdr.
+  So does a click on the row of a parent card that is running.
+  No row is marked as the open one on the Dashboard, and no other click leaves it.
 - **It tells the Dashboard by its folder**, the one `ocnus space ls --json` gives under the key `dashboard`, as it tells a space by the space's folder.

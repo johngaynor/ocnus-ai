@@ -31,11 +31,17 @@
 // and Linear has every space, with why its cards could not be listed for a
 // space that `task ls` could not list. The toggle's counts are the sums.
 // Start and Close act in the card's own space, and Start runs `task new`
-// with --no-focus, so that Herdr keeps showing the Dashboard. A row there
-// has no click that opens its agent.
+// with --no-focus, so that Herdr keeps showing the Dashboard. A click on a
+// running card's row there sets `ocnus.open` too, and then shows the card's
+// own space, where the opened agent shows it, as a click on that space in
+// the Ocnus spaces panel does: with the commands show.js gives, a copy of
+// that panel's own, for the Herdr space at its folder, or once `ocnus space
+// open` has opened it when Herdr has none. No other click leaves the
+// Dashboard, and no row there is drawn selected.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, spaces, panes, terminals, notify, theme, window, checking, appHome, shared, setShared } from "herdr";
+import { exec, spaces, panes, terminals, notify, theme, window, checking, appHome, shared, setShared, run, layout } from "herdr";
+import { commands, opened } from "./show.js";
 
 // How often to see whether another space is showing, or Herdr's tabs in it
 // have changed. A change in them is read at once, so an agent's change of
@@ -49,6 +55,10 @@ const START_TIMEOUT_MS = 60000;
 // task close --detach puts a session away at once, or leaves the wait to
 // herdr-core, and gives each agent it ends 30 seconds to exit.
 const CLOSE_TIMEOUT_MS = 120000;
+// How long after `space open` has answered a click on the Dashboard looks,
+// among Herdr's spaces, for the space it opened, to show it: a few frames,
+// as the Ocnus spaces panel waits for the same reason (see show.js).
+const DRAWN_MS = 100;
 // How this mod's own link into the repo that ships it ends.
 const LINKED_AT = "/herdr/mods/card-list";
 // The shared value that names the card whose agent is open on the right of
@@ -232,6 +242,13 @@ function herdrSees(folders) {
     if (p.terminal && tabs.has(p.tab)) seen.push([p.tab, p.terminal, p.status, p.app, word.get(p.terminal) ?? null]);
   }
   return JSON.stringify(seen);
+}
+
+// Runs Herdr's commands, each [name, args], in the order given, as the Ocnus
+// spaces panel's show() does. Nothing is awaited between two, so Herdr draws
+// no frame between them (see show.js).
+function runAll(list) {
+  for (const [name, args] of list) run(name, args);
 }
 
 // A card ID's team key and number.
@@ -448,6 +465,7 @@ export default class CardList extends View {
     this.seen = null;
     this.starting = null; // the card whose `task new` is running, by its key (cardKey)
     this.closing = null; // the card whose `task close` is running, by its key
+    this.opening = null; // the space whose `space open` is running, from a click on the Dashboard
     // Each close that `task close` did, by space and card (cardKey): { id,
     // at, again }, with when it was done and whether it was the run once
     // more, until a read of the log after it shows how it ended (closeEnded).
@@ -713,6 +731,45 @@ export default class CardList extends View {
     if (gone) cx.notify();
   }
 
+  // A click on a running card's row: sets Herdr's shared value ocnus.open to
+  // the card, which the opened agent shows on the right of the layout. On the
+  // Dashboard it then shows the card's own space, since the opened agent
+  // shows a card only of the space that is showing.
+  openAgent(space, id, cx) {
+    const dashboard = this.onDashboard();
+    setShared(OPEN, { space, card: id });
+    if (dashboard) this.showSpace(space, cx);
+  }
+
+  // Shows the ocnus space `name`, from the Dashboard, as a click on it in the
+  // Ocnus spaces panel does (pick() there): with the commands show.js gives
+  // for the Herdr space at its folder, or, when Herdr has none, once `ocnus
+  // space open` has opened it with no error, with those opened() gives,
+  // after DRAWN_MS. One space opens at a time. When it cannot be opened, a
+  // notification shows what ocnus said, and the Dashboard stays.
+  showSpace(name, cx) {
+    const folder = this.found?.dashboard?.find((s) => s.name === name)?.folder ?? null;
+    const open = folder === null ? null : spaces().find((s) => !s.machine && s.folder === folder);
+    if (open) {
+      runAll(commands(layout(), open));
+      return;
+    }
+    if (this.opening) return;
+    this.opening = name;
+    cx.spawn(async (cx) => {
+      let failed = null;
+      try {
+        const r = await this.ocnus(["space", "open", name]);
+        if (r.code !== 0) failed = said(r) || "ocnus space open failed";
+      } catch (e) {
+        failed = `Could not run ocnus: ${e?.message ?? e}`;
+      }
+      if (failed !== null) notify({ title: `Could not open ${name}`, body: failed, level: "error" });
+      else cx.timer.after(DRAWN_MS, () => runAll(opened(layout(), spaces(), folder)));
+      this.opening = null;
+    });
+  }
+
   // Show the view `name`, agents or linear.
   pick(name, cx) {
     if (this.view === name) return;
@@ -792,17 +849,15 @@ export default class CardList extends View {
   // and, in Agents, the line about its parent, its steps, its word, Close
   // when its card can be closed, and at the end its time and tokens, Start,
   // or what it waits on, which `wide` makes room for in Linear. Only a
-  // running card's row has a click, which opens its agent, and it is drawn
-  // selected while its agent is the one open, but where `clicks` is false,
-  // on the Dashboard.
-  row(r, key, space, open, starting, wide, clicks, t) {
+  // running card's row has a click, which opens its agent (openAgent), and
+  // it is drawn selected while its agent is the one open.
+  row(r, key, space, open, starting, wide, t) {
     const word = colors(t)[r.tone] ?? t.dim;
     const end = v_flex().w(wide ? 96 : 60).flex_none().items_end().justify_center().text_size(11.5).text_color(t.dim);
-    const opens = clicks && r.opens;
     return h_flex().id(key).flex_none().min_h(36).px(10).py(4).gap(10).items_center().rounded(8)
-      .when(opens && open, (el) => el.bg(t.selected))
-      .when(opens && !open, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
-      .when(opens, (el) => el.on_click(() => setShared(OPEN, { space, card: r.id })))
+      .when(r.opens && open, (el) => el.bg(t.selected))
+      .when(r.opens && !open, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
+      .when(r.opens, (el) => el.on_click((_e, cx) => this.openAgent(space, r.id, cx)))
       .when(r.place !== undefined, (el) => el.child(div().w(30).flex_none().text_size(11).text_color(t.muted).child(r.place)))
       .child(div().w(58).flex_none().truncate().text_size(11.5).text_color(t.dim).child(r.id))
       .child(v_flex().flex_1().min_w(0)
@@ -822,15 +877,14 @@ export default class CardList extends View {
 
   // A parent card's row: its ID, its title, its word when it is running or
   // "no agent", and how many of its sub-issues have merged. It has no steps
-  // and no Start. When it is running, a click opens its agent, but where
-  // `clicks` is false, on the Dashboard.
-  head(r, key, space, open, clicks, t) {
+  // and no Start. When it is running, a click opens its agent, as a card's
+  // row does.
+  head(r, key, space, open, t) {
     const word = colors(t)[r.tone] ?? t.dim;
-    const opens = clicks && r.opens;
     return h_flex().id(key).flex_none().min_h(32).mt(6).px(10).gap(10).items_center().rounded(8)
-      .when(opens && open, (el) => el.bg(t.selected))
-      .when(opens && !open, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
-      .when(opens, (el) => el.on_click(() => setShared(OPEN, { space, card: r.id })))
+      .when(r.opens && open, (el) => el.bg(t.selected))
+      .when(r.opens && !open, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
+      .when(r.opens, (el) => el.on_click((_e, cx) => this.openAgent(space, r.id, cx)))
       .child(div().w(58).flex_none().truncate().text_size(11.5).text_color(t.dim).child(r.id))
       .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.foreground).child(r.title))
       .child(h_flex().flex_none().gap(6).items_center().text_size(11.5)
@@ -839,25 +893,25 @@ export default class CardList extends View {
   }
 
   // A view's rows, of the space `space`. `view` and the space make each
-  // row's id its own, `opened` is the card whose agent is open, `starting`
-  // the card being started, and `clicks` whether a running card's row opens
-  // its agent, which it does not on the Dashboard.
-  items(rows, view, space, opened, starting, clicks, t) {
+  // row's id its own, `opened` is the card whose agent is open, and
+  // `starting` the card being started.
+  items(rows, view, space, opened, starting, t) {
     const open = (id) => opened?.space === space && opened?.card === id;
     return rows.map((r) => {
       if (r.loose) return div().flex_none().px(10).pt(14).pb(4).text_size(11.5).text_color(t.dim).child("No parent card");
-      if (r.head) return this.head(r, `${view}-head-${space}-${r.id}`, space, open(r.id), clicks, t);
-      return this.row(r, `${view}-${space}-${r.id}`, space, open(r.id), starting, view === "linear", clicks, t);
+      if (r.head) return this.head(r, `${view}-head-${space}-${r.id}`, space, open(r.id), t);
+      return this.row(r, `${view}-${space}-${r.id}`, space, open(r.id), starting, view === "linear", t);
     });
   }
 
   // A view on the Dashboard: each space's rows, or its one line, under a
   // line with the space's name, as the space's own list draws them, but that
-  // no row opens its agent. `view` is agents or linear.
+  // no row is drawn selected. A click on a running card's row shows its
+  // space (openAgent). `view` is agents or linear.
   parts(v, view, starting, t) {
     return v.parts.flatMap((p, i) => [
       div().flex_none().px(10).pt(i ? 16 : 6).pb(2).text_size(12).font_semibold().text_color(t.muted).truncate().child(p.space),
-      ...(p.rows ? this.items(p.rows, view, p.space, null, starting, false, t) : [this.line(p, t)]),
+      ...(p.rows ? this.items(p.rows, view, p.space, null, starting, t) : [this.line(p, t)]),
     ]);
   }
 
@@ -879,8 +933,8 @@ export default class CardList extends View {
         .child(this.header("agents", s.counts, t))
         .child(this.header("linear", s.counts, t))
         .child(rows([
-          ...this.items(s.agents.rows, "agents", "sample", SAMPLE_OPEN, SAMPLE_STARTING, true, t),
-          ...this.items(s.linear.rows, "linear", "sample", SAMPLE_OPEN, SAMPLE_STARTING, true, t),
+          ...this.items(s.agents.rows, "agents", "sample", SAMPLE_OPEN, SAMPLE_STARTING, t),
+          ...this.items(s.linear.rows, "linear", "sample", SAMPLE_OPEN, SAMPLE_STARTING, t),
           ...SAMPLE_LINES.map((v) => this.line(v, t)),
           ...this.parts(b.agents, "agents", SAMPLE_STARTING, t),
           ...this.parts(b.linear, "linear", SAMPLE_STARTING, t),
@@ -892,7 +946,7 @@ export default class CardList extends View {
     return box()
       .child(this.header(this.view, s.counts, t))
       .child(rows(v.rows
-        ? this.items(v.rows, this.view, s.space, opened && typeof opened === "object" ? opened : null, this.starting, true, t)
+        ? this.items(v.rows, this.view, s.space, opened && typeof opened === "object" ? opened : null, this.starting, t)
         : v.parts ? this.parts(v, this.view, this.starting, t) : [this.line(v, t)]));
   }
 }

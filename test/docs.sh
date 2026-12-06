@@ -738,3 +738,25 @@ case_the_dashboard_is_in_the_docs() {
   [ -n "$glossary" ] || { fail "the glossary has no Dashboard"; return; }
   case $glossary in *'ocnus dashboard'*) ;; *) fail "the glossary's Dashboard does not name ocnus dashboard: $glossary" ;; esac
 }
+
+# The guide says which clicks leave the Dashboard for a card's own space, in
+# the section Opening an agent from it of herdr/guide/the-dashboard.md: a
+# click on a running card's row in the card list, and `Brief me & open →`
+# and Something else in Needs you, with a space not open in Herdr opened
+# first by `ocnus space open`; and that every other click in those two
+# stays on the Dashboard, an answer, Start and Close among them. The card
+# list's and Needs you's own files say so too, and link to that section.
+case_the_dashboard_says_which_clicks_leave_it() {
+  local doc=herdr/guide/the-dashboard.md section want mod
+  section=$(awk '/^## / { on = ($0 == "## Opening an agent from it") } on' "$ROOT/$doc" 2>/dev/null)
+  [ -n "$section" ] || { fail "$doc has no section Opening an agent from it"; return; }
+  for want in "**A click on a running card's row in the card list**" '**`Brief me & open →`**' '**Something else**' \
+    'ocnus space open' 'Every other click in the card list and Needs you stays on the Dashboard' \
+    'an option that answers a question, Start, Close'; do
+    case $section in *"$want"*) ;; *) fail "$doc's Opening an agent from it does not name: $want" ;; esac
+  done
+  for mod in card-list needs-you; do
+    grep -qF '](../the-dashboard.md#opening-an-agent-from-it)' "$ROOT/herdr/guide/mods/$mod.md" ||
+      fail "herdr/guide/mods/$mod.md does not link to Opening an agent from it in $doc"
+  done
+}
