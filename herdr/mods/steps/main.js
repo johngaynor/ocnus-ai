@@ -13,6 +13,12 @@
 // request of the card's has no agent to wake or nothing is watching them,
 // that shows in place of where the card stands in the list, and on a line
 // after its steps.
+//
+// While the Dashboard shows, a Herdr space of its own whose folder `ocnus
+// space ls --json` gives under the key dashboard, the list has every space's
+// cards, from `ocnus task log --all --json`, each space's under a line with
+// its name. A card picked from it keeps its space, whose `task log <space>
+// <card> --json` gives its steps.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, spaces, panes, terminals, theme, layout, window, checking, appHome } from "herdr";
@@ -31,20 +37,29 @@ const CARD = /^[A-Za-z][A-Za-z0-9]*-[0-9]+$/;
 
 // `herdr-app check` draws the mod once, with no card selected, which would
 // show one line of text and none of the rows. It is given these to draw, all
-// of them open, so a mistake in a row fails the check: a list of cards and a
-// card's steps, with the way back from one to the other. Their agents are
-// one blocked, one whose pull requests nothing is watching, and one whose
-// pull request is in conflict with no agent running.
+// of them open, so a mistake in a row fails the check: the Dashboard's list
+// of cards, of two spaces and one that could not be read, and a card's
+// steps, with the way back from one to the other. Their agents are one
+// blocked, one whose pull requests nothing is watching, and one whose pull
+// request is in conflict with no agent running.
 const SAMPLE_CARDS = {
-  space: "demo",
-  cards: [
-    { card: "ABC-4", state: "waiting on the human", waiting: "waiting on the human for 1h 20m", for: "1h 20m",
-      agent: { state: "unwatched", kind: null, tab: null, label: "nothing watching its pull requests: herdr-core not running", for: "1h 20m", seconds: 4800, pulls: [] } },
-    { card: "ABC-3", state: "waiting on the human", waiting: "waiting on the human for 2m 05s", for: "2m 05s" },
-    { card: "ABC-2", state: "build done, then review", waiting: null, for: "12m 30s",
-      agent: { state: "blocked", kind: "permission", tab: "abc-2-a-card", label: "agent waiting on a permission prompt", for: "1m 10s", seconds: 70, pulls: [] } },
-    { card: "ABC-1", state: "plan done, then breakdown", waiting: null, for: "3d 04h" },
-  ],
+  spaces: [{
+    space: "demo",
+    cards: [
+      { card: "ABC-4", state: "waiting on the human", waiting: "waiting on the human for 1h 20m", for: "1h 20m",
+        agent: { state: "unwatched", kind: null, tab: null, label: "nothing watching its pull requests: herdr-core not running", for: "1h 20m", seconds: 4800, pulls: [] } },
+      { card: "ABC-3", state: "waiting on the human", waiting: "waiting on the human for 2m 05s", for: "2m 05s" },
+      { card: "ABC-2", state: "build done, then review", waiting: null, for: "12m 30s",
+        agent: { state: "blocked", kind: "permission", tab: "abc-2-a-card", label: "agent waiting on a permission prompt", for: "1m 10s", seconds: 70, pulls: [] } },
+      { card: "ABC-1", state: "plan done, then breakdown", waiting: null, for: "3d 04h" },
+    ],
+  }, {
+    space: "other",
+    cards: [{ card: "XYZ-1", state: "define done, then plan", waiting: null, for: "5m 10s" }],
+  }, {
+    space: "notes",
+    error: "could not read the hand-offs in the store. It may not be ocnus's store.",
+  }],
 };
 const SAMPLE = {
   run: 1,
@@ -81,18 +96,25 @@ function parse(text) {
   }
 }
 
-// What Herdr shows of the tabs in the spaces whose folder is `folder`, on
-// this computer: each tab's id and name, and each of its terminals' status
-// and app. `task log` works out each card's agent from these, so a change in
-// them is read at once. A pane's status has no word for hc's error, so each
-// terminal's own word, from terminals(), is in it too.
-function herdrSees(folder) {
-  if (folder === null) return "";
+// The Dashboard's folder from what `space ls --json` printed, or null from
+// an ocnus that has no Dashboard.
+function dashboardOf(text) {
+  const folder = parse(text)?.dashboard?.folder;
+  return typeof folder === "string" ? folder : null;
+}
+
+// What Herdr shows of the tabs in the spaces whose folder is one of
+// `folders`, on this computer: each tab's id and name, and each of its
+// terminals' status and app. `task log` works out each card's agent from
+// these, so a change in them is read at once. A pane's status has no word for
+// hc's error, so each terminal's own word, from terminals(), is in it too.
+function herdrSees(folders) {
+  if (folders.length === 0) return "";
   const word = new Map(terminals().map((t) => [t.address, t.status ?? null]));
   const tabs = new Set();
   const seen = [];
   for (const space of spaces()) {
-    if (space.machine || space.folder !== folder) continue;
+    if (space.machine || !folders.includes(space.folder)) continue;
     for (const tab of space.tabs) {
       tabs.add(tab.id);
       seen.push([tab.id, tab.name]);
@@ -108,6 +130,7 @@ function herdrSees(folder) {
 // and only the times drawn from them count.
 function drawnOf(view) {
   if (!view) return view;
+  if (Array.isArray(view.spaces)) return { ...view, spaces: view.spaces.map((p) => (Array.isArray(p?.cards) ? drawnOf(p) : p)) };
   const agent = (a) => (a ? { ...a, seconds: null } : a);
   if (Array.isArray(view.cards)) return { ...view, cards: view.cards.map(({ seconds, ...c }) => ({ ...c, agent: agent(c.agent) })) };
   return { ...view, agent: agent(view.agent) };
@@ -117,6 +140,7 @@ function drawnOf(view) {
 const said = (r) => (r.stderr || r.stdout).trim().replace(/^ocnus: /, "");
 
 const OLD_CLI = "This ocnus is too old for the Steps panel. Run: ocnus update";
+const DASHBOARD = "Dashboard";
 // An ocnus from before --json answers with its usage line, not JSON, and
 // one from before the list of cards asks which card.
 const failure = (r, what) => {
@@ -137,11 +161,14 @@ export default class Steps extends View {
   init(_props, cx) {
     this.cmd = "ocnus"; // the one on PATH, until that cannot start
     this.listed = null; // the spaces ocnus listed last
+    this.dashboard = null; // the Dashboard's folder, as ocnus listed it last
     this.listedAt = 0;
     this.key = null; // what the view on hand was read for
     this.space = null; // the ocnus space the shown Herdr space is, or null
-    this.picked = null; // a card chosen from the list, and the tab it was chosen in
-    this.view = null; // a card's steps, or the list of cards
+    this.dash = false; // whether the shown Herdr space is the Dashboard
+    // A card chosen from the list, its space, and the tab it was chosen in.
+    this.picked = null;
+    this.view = null; // a card's steps, or the list of cards, or every space's lists
     this.error = null;
     this.busy = false;
     this.readAt = 0;
@@ -172,17 +199,23 @@ export default class Steps extends View {
   // What the panel shows: the card of the selected tab; else the card chosen
   // from the list; else the list. A card chosen from the list is let go as
   // soon as another tab is seen selected, so coming back to that tab shows
-  // the list. The panel is drawn again whenever a tab is selected.
+  // the list. The panel is drawn again whenever a tab is selected. On the
+  // Dashboard, no tab is a card's, and a card chosen from the list keeps its
+  // space, which is in what is shown.
   shown() {
     const now = selected();
-    if (this.picked && (now.card || this.picked.tab !== now.tab)) this.picked = null;
-    const card = now.card ?? this.picked?.card ?? null;
-    return { folder: now.folder, card, picked: Boolean(this.picked), key: `${now.folder ?? ""}\n${card ?? ""}` };
+    const dash = now.folder !== null && now.folder === this.dashboard;
+    const tabCard = dash ? null : now.card;
+    if (this.picked && (tabCard || this.picked.tab !== now.tab)) this.picked = null;
+    const card = tabCard ?? this.picked?.card ?? null;
+    const space = tabCard ? null : this.picked?.space ?? null;
+    return { folder: now.folder, card, space, picked: Boolean(this.picked), key: `${now.folder ?? ""}\n${space ?? ""}\n${card ?? ""}` };
   }
 
-  // Show a card chosen from the list, or the list again with null.
-  pick(card, cx) {
-    this.picked = card ? { card, tab: selected().tab } : null;
+  // Show a card chosen from the list, with its space, or the list again with
+  // null.
+  pick(card, space, cx) {
+    this.picked = card ? { card, space, tab: selected().tab } : null;
     this.open = null;
     cx.notify();
     this.look(cx);
@@ -195,12 +228,15 @@ export default class Steps extends View {
   look(cx) {
     if (this.busy || window()?.visible === false || narrow()) return;
     const now = this.shown();
-    const seen = herdrSees(now.folder);
-    const stale = Boolean(this.space) && (Date.now() - this.readAt >= REREAD_MS || seen !== this.seen);
+    // On the Dashboard, every space's tabs.
+    const folders = this.dash && now.folder === this.dashboard ? (this.listed ?? []).map((s) => s.folder) : [now.folder].filter(Boolean);
+    const seen = herdrSees(folders);
+    const stale = (Boolean(this.space) || this.dash) && (Date.now() - this.readAt >= REREAD_MS || seen !== this.seen);
     if (now.key === this.key && !stale) return;
     this.busy = true;
     cx.spawn(async (cx) => {
       let space = null;
+      let dash = false;
       let view = null;
       let error = null;
       try {
@@ -209,13 +245,26 @@ export default class Steps extends View {
           const list = r.code === 0 ? parse(r.stdout)?.spaces : null;
           if (Array.isArray(list)) {
             this.listed = list;
+            this.dashboard = dashboardOf(r.stdout);
             this.listedAt = Date.now();
           } else {
             error = r.code === 0 ? OLD_CLI : failure(r, "ocnus space ls");
           }
         }
+        dash = now.folder !== null && now.folder === this.dashboard;
         space = (this.listed ?? []).find((s) => s.folder === now.folder)?.name ?? null;
-        if (!error && space) {
+        if (!error && dash && now.card && now.space) {
+          // A card chosen from the Dashboard's list, in its own space.
+          const r = await this.ocnus(["task", "log", now.space, now.card, "--json"]);
+          const got = r.code === 0 ? parse(r.stdout) : null;
+          if (got && Array.isArray(got.steps)) view = got;
+          else error = r.code === 0 ? OLD_CLI : failure(r, "ocnus task log");
+        } else if (!error && dash) {
+          const r = await this.ocnus(["task", "log", "--all", "--json"]);
+          const got = r.code === 0 ? parse(r.stdout) : null;
+          if (got && Array.isArray(got.spaces)) view = got;
+          else error = r.code === 0 ? OLD_CLI : failure(r, "ocnus task log --all");
+        } else if (!error && space) {
           const card = now.card ? [now.card] : [];
           const r = await this.ocnus(["task", "log", space, ...card, "--json"]);
           const got = r.code === 0 ? parse(r.stdout) : null;
@@ -227,6 +276,7 @@ export default class Steps extends View {
       }
       this.key = now.key;
       this.space = space;
+      this.dash = dash;
       this.view = view;
       this.error = error;
       this.readAt = Date.now();
@@ -234,7 +284,7 @@ export default class Steps extends View {
       this.busy = false;
       // A redraw of a mod redraws the whole window, so only when what it
       // shows has changed.
-      const drawn = JSON.stringify([now.key, space, drawnOf(view), error]);
+      const drawn = JSON.stringify([now.key, space, dash, drawnOf(view), error]);
       if (drawn !== this.drawn) {
         this.drawn = drawn;
         cx.notify();
@@ -248,13 +298,14 @@ export default class Steps extends View {
   // One card of the list: its ID and how long it has stood where it is,
   // then where that is. When its agent is stuck or has stopped, that is shown
   // in their place. A card waiting on the human stands out, and so does one
-  // whose agent is stuck. A click shows its steps.
-  card(c, i, t) {
+  // whose agent is stuck. A click shows its steps. `space`: the card's space,
+  // on the Dashboard, or null.
+  card(c, i, t, space = null) {
     const agent = c.agent ?? null;
     const out = Boolean(c.waiting || agent);
-    return v_flex().id(`card-${i}`).flex_none().px(8).py(4).gap(1).rounded(8)
+    return v_flex().id(space ? `card-${space}-${i}` : `card-${i}`).flex_none().px(8).py(4).gap(1).rounded(8)
       .hover((el) => el.bg(t.hover))
-      .on_click((_e, cx) => this.pick(c.card, cx))
+      .on_click((_e, cx) => this.pick(c.card, space, cx))
       .child(h_flex().gap(8).items_center()
         .child(div().flex_1().min_w(0).truncate().text_color(t.foreground).child(c.card ?? ""))
         .child(div().flex_none().text_size(11.5).text_color(out ? t.blocked : t.dim)
@@ -276,7 +327,7 @@ export default class Steps extends View {
   back(t) {
     return div().id("back").flex_none().px(8).py(4).rounded(8).text_size(11.5).text_color(t.dim)
       .hover((el) => el.bg(t.hover))
-      .on_click((_e, cx) => this.pick(null, cx))
+      .on_click((_e, cx) => this.pick(null, null, cx))
       .child("‹ All cards");
   }
 
@@ -323,6 +374,19 @@ export default class Steps extends View {
     // The latest run only: a card written up twice keeps both in its log.
     const steps = (view?.steps ?? []).filter((s) => s.run === view.run);
     const cards = list?.cards ?? [];
+    // On the Dashboard, each space's cards under a line with its name, and a
+    // space that could not be read with why. A space with no cards is left
+    // out, as `task log --all` leaves it out.
+    const everySpace = () => {
+      const parts = (list?.spaces ?? []).filter((p) => p.error || (p.cards ?? []).length > 0);
+      if (parts.length === 0) items.push(note("No hand-offs recorded in any space yet.", t.dim));
+      for (const p of parts) {
+        items.push(div().flex_none().px(8).pt(items.length ? 12 : 2).pb(2).text_size(11.5).font_medium()
+          .text_color(t.muted).truncate().child(p.space ?? ""));
+        if (p.error) items.push(note(p.error, t.blocked));
+        else p.cards.forEach((c, i) => items.push(this.card(c, i, t, p.space)));
+      }
+    };
     const rows = () => {
       // Where the card stands, as the view words it.
       if (view.state) items.push(note(view.state, view.waiting ? t.blocked : t.dim));
@@ -333,11 +397,12 @@ export default class Steps extends View {
     // loads or when it could not be read.
     if (sample || now.picked) items.push(this.back(t));
     if (sample) {
-      cards.forEach((c, i) => items.push(this.card(c, i, t)));
+      everySpace();
       rows();
     } else if (!read) items.push(note("Loading…", t.dim));
     else if (this.error) items.push(note(this.error, t.blocked));
-    else if (!this.space) items.push(note("This space is not an ocnus space.", t.dim));
+    else if (this.dash && !now.card) everySpace();
+    else if (!this.space && !this.dash) items.push(note("This space is not an ocnus space.", t.dim));
     else if (now.card) {
       if (steps.length === 0) items.push(note(`No hand-offs recorded for ${now.card} yet.`, t.dim));
       else rows();
@@ -347,7 +412,7 @@ export default class Steps extends View {
       .child(h_flex().h(31).flex_none().pl(16).pr(14).items_center().justify_between()
         .text_size(11.5).text_color(t.dim)
         .child("Steps")
-        .child(div().child(now.card ?? (read ? this.space : null) ?? "")))
+        .child(div().child(now.card ?? (read ? (this.dash ? DASHBOARD : this.space) : null) ?? "")))
       .child(v_flex().id("step-list").flex_1().min_h(0).px(8).pb(14)
         .overflow_y_scrollbar().mode("always").children(items));
   }

@@ -23,6 +23,8 @@ Usage:
   ocnus space open <name>               show the space in Herdr
   ocnus space ls [--json]               list spaces and their repos (--json for programs)
   ocnus space team <name> [<team>...]   set the Linear teams whose cards are the space's, or print them
+  ocnus dashboard                      show the Dashboard in Herdr: a space of its own, where the
+                                       sidebar's panels show every space at once
   ocnus profile ls [--json]             show the model and effort each agent profile runs on
                                        (--json for programs)
   ocnus profile set <profile> <model|effort> <value>
@@ -194,6 +196,16 @@ each repo is for, and opens in Herdr as one space. A repo can be in several
 spaces. `space new` also marks the space's folder as trusted in Claude
 Code's own file (~/.claude.json), so an agent started there is not stopped
 by the trust question. It needs jq; without it Claude Code asks once.
+
+The Dashboard is a Herdr space of its own, where the sidebar's panels show
+every space at once: the Cards panel, the Steps panel and the Step counts
+section have each space's part under its name, from `task ls --all` and
+`task log --all`. `dashboard` shows it, making its Herdr space when none is
+open, and so does the Dashboard button above the Ocnus spaces panel's
+heading, on the default layout. Its folder is ~/.config/ocnus/dashboard,
+beside the spaces folder, so it is no space. As with `space open`, the
+Herdr app has to be open, and as with `space new`, the folder is marked as
+trusted in Claude Code's own file.
 
 A task is one piece of work in a space, usually a Linear card.
 `task ls` lists the cards `task new` can be given: every card of the
@@ -1073,6 +1085,7 @@ case ${1:-help} in
   usage) shift; cmd_usage "$@" ;;
   host) shift; cmd_host "$@" ;;
   brainstorm) shift; cmd_brainstorm "$@" ;;
+  dashboard) shift; cmd_dashboard "$@" ;;
   help | -h | --help) banner; usage ;;
   *) usage >&2; exit 2 ;;
 esac

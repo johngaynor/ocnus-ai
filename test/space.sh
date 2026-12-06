@@ -280,10 +280,12 @@ case_space_ls_lists() {
 }
 
 # What the Ocnus spaces panel reads: one line of JSON, each space with
-# its folder, under the key spaces.
+# its folder, under the key spaces, and after them the Dashboard's folder,
+# under the key dashboard, which is there before the folder is made.
 case_space_ls_json_lists() {
   out=$("$E" space ls --json) || fail "ls --json exited non-zero with no spaces"
-  [ "$out" = '{"spaces":[]}' ] || fail "empty listing is: $out"
+  dash=$(printf ',"dashboard":{"folder":"%s/.config/ocnus/dashboard"}' "$HOME")
+  [ "$out" = "{\"spaces\":[]$dash}" ] || fail "empty listing is: $out"
   make_repo "$HOME/code/api"; make_repo "$HOME/code/we\"b"; make_repo "$HOME/code/back\\slash"
   "$E" space new demo >/dev/null
   "$E" space add demo "$HOME/code/api" >/dev/null
@@ -292,7 +294,7 @@ case_space_ls_json_lists() {
   "$E" space new alpha >/dev/null
   rm "$P/alpha/repos"
   out=$("$E" space ls --json) || fail "ls --json exited non-zero"
-  want=$(printf '{"spaces":[{"name":"alpha","folder":"%s/alpha","repos":[]},{"name":"demo","folder":"%s/demo","repos":["%s/code/api","%s/code/we\\"b","%s/code/back\\\\slash"]}]}' "$P" "$P" "$HOME" "$HOME" "$HOME")
+  want=$(printf '{"spaces":[{"name":"alpha","folder":"%s/alpha","repos":[]},{"name":"demo","folder":"%s/demo","repos":["%s/code/api","%s/code/we\\"b","%s/code/back\\\\slash"]}]%s}' "$P" "$P" "$HOME" "$HOME" "$HOME" "$dash")
   [ "$out" = "$want" ] || fail "listing is: $out"
   "$E" space ls --bogus >/dev/null 2>&1 && fail "accepted an unknown option"
 }
@@ -305,7 +307,7 @@ case_space_ls_json_starts_no_helpers_for_plain_paths() {
   printf '#!/bin/sh\necho x >> "%s"\nexec /usr/bin/awk "$@"\n' "$TMP/awk-calls.log" > "$TMP/bin/awk"
   chmod +x "$TMP/bin/awk"
   out=$("$E" space ls --json) || fail "ls --json exited non-zero"
-  [ "$out" = "{\"spaces\":[{\"name\":\"demo\",\"folder\":\"$P/demo\",\"repos\":[\"$HOME/code/api\"]}]}" ] || fail "listing is: $out"
+  [ "$out" = "{\"spaces\":[{\"name\":\"demo\",\"folder\":\"$P/demo\",\"repos\":[\"$HOME/code/api\"]}],\"dashboard\":{\"folder\":\"$HOME/.config/ocnus/dashboard\"}}" ] || fail "listing is: $out"
   [ ! -e "$TMP/awk-calls.log" ] ||
     fail "started a helper $(grep -c x "$TMP/awk-calls.log") times for strings that need no escaping"
 }
@@ -499,6 +501,119 @@ case_space_open_unknown_space() {
   stub_core
   "$E" space open nope >/dev/null 2>&1 && fail "open of an unknown space exited zero"
   [ ! -e "$TMP/herdr-calls.log" ] || fail "called Herdr for an unknown space"
+}
+
+# --- the Dashboard ----------------------------------------------------------
+
+# `ocnus dashboard` shows the Dashboard: a Herdr space of its own, named
+# Dashboard, in a folder ocnus makes beside the spaces folder and tells
+# Claude Code to trust. With no Herdr space at that folder, it makes one. The
+# folder is no space: `space ls` does not list it, and `space ls --json`
+# gives it under a key of its own, dashboard. The command takes nothing
+# after it.
+case_dashboard_makes_its_space() {
+  stub_core
+  claude_state
+  "$E" space new demo >/dev/null
+  local dir=$HOME/.config/ocnus/dashboard
+  out=$("$E" dashboard 2>&1) || fail "dashboard exited non-zero: $out"
+  [ -d "$dir" ] || fail "did not make $dir"
+  grep -qF "do space.new {\"name\":\"Dashboard\",\"folder\":\"$dir\"}" "$TMP/herdr-calls.log" ||
+    fail "did not make the Dashboard's space: $(cat "$TMP/herdr-calls.log")"
+  ! grep -q 'space.select' "$TMP/herdr-calls.log" || fail "selected a space when none was open at the Dashboard's folder"
+  is_trusted "$dir" || fail "did not mark $dir as trusted: $(cat "$HOME/.claude.json")"
+  no_trust_litter
+  case $out in *"Opened the Dashboard in $dir"*) ;; *) fail "did not say it opened the Dashboard: $out" ;; esac
+  out=$("$E" space ls --json) || fail "space ls --json exited non-zero"
+  [ "$(printf '%s' "$out" | jq -r '.dashboard.folder')" = "$dir" ] ||
+    fail "space ls --json does not give the Dashboard's folder: $out"
+  [ "$(printf '%s' "$out" | jq -c '[.spaces[].name]')" = '["demo"]' ] || fail "space ls --json lists the Dashboard as a space: $out"
+  out=$("$E" space ls) || fail "space ls exited non-zero"
+  case $out in *dashboard*) fail "space ls lists the Dashboard's folder: $out" ;; esac
+  rm -f "$TMP/herdr-calls.log"
+  out=$("$E" dashboard demo 2>&1) && fail "dashboard took a space after it"
+  case $out in *'usage: ocnus dashboard'*) ;; *) fail "no usage for dashboard with a space after it: $out" ;; esac
+  [ ! -e "$TMP/herdr-calls.log" ] || fail "called Herdr before refusing what it was given: $(cat "$TMP/herdr-calls.log")"
+}
+
+# With a Herdr space open at the Dashboard's folder, `ocnus dashboard` shows
+# that one, whatever it is called now, and makes no second one. A space at
+# another folder is not the Dashboard, even one called Dashboard, and nor is
+# a closed one, listed under "recent".
+case_dashboard_selects_its_open_space() {
+  stub_core
+  local dir=$HOME/.config/ocnus/dashboard
+  mkdir -p "$dir"
+  cat > "$TMP/herdr-ls.json" <<EOF
+{
+  "spaces": [
+    {
+      "id": "spcother",
+      "name": "Dashboard",
+      "folder": "$HOME/somewhere/else",
+      "tabs": []
+    },
+    {
+      "id": "spcdash",
+      "name": "renamed",
+      "folder": "$dir",
+      "tabs": [
+        {
+          "id": "tb1",
+          "name": "1"
+        }
+      ]
+    }
+  ],
+  "recent": []
+}
+EOF
+  out=$("$E" dashboard 2>&1) || fail "dashboard exited non-zero: $out"
+  grep -qF 'do space.select {"id":"spcdash"}' "$TMP/herdr-calls.log" ||
+    fail "did not select the Dashboard's open space: $(cat "$TMP/herdr-calls.log")"
+  ! grep -q 'space.new' "$TMP/herdr-calls.log" || fail "made a second space"
+  case $out in *"Showing the Dashboard"*) ;; *) fail "did not say it showed the Dashboard: $out" ;; esac
+  rm -f "$TMP/herdr-calls.log"
+  jq -n --arg dir "$dir" '{spaces: [], recent: [{name: "Dashboard", folder: $dir}]}' > "$TMP/herdr-ls.json"
+  "$E" dashboard >/dev/null 2>&1 || fail "dashboard exited non-zero with the Dashboard closed"
+  ! grep -q 'space.select' "$TMP/herdr-calls.log" || fail "selected a closed space"
+  grep -q 'space.new' "$TMP/herdr-calls.log" || fail "did not make the Dashboard's space again once it was closed"
+}
+
+# With the app closed there is no window to show the Dashboard in, so
+# `ocnus dashboard` says to open Herdr and changes nothing: it makes no
+# folder, leaves Claude Code's file as it is, and asks Herdr nothing but
+# whether it is open.
+case_dashboard_needs_the_app() {
+  stub_core
+  claude_state
+  touch "$TMP/herdr-closed"
+  out=$("$E" dashboard 2>&1); code=$?
+  [ "$code" = 1 ] || fail "dashboard exited $code with the app closed, not 1: $out"
+  case $out in *"Herdr app is not open"*"Open Herdr, then run this again"*) ;; *) fail "did not say to open Herdr: $out" ;; esac
+  ! grep -q '^do ' "$TMP/herdr-calls.log" 2>/dev/null || fail "asked Herdr to do something: $(cat "$TMP/herdr-calls.log")"
+  [ ! -e "$HOME/.config/ocnus/dashboard" ] || fail "made the Dashboard's folder"
+  [ "$(cat "$HOME/.claude.json")" = '{}' ] || fail "changed Claude Code's file: $(cat "$HOME/.claude.json")"
+}
+
+# The panels tell the Dashboard by the folder of the space Herdr shows, so
+# Herdr is given the folder's real path, and `space ls --json` gives that
+# path before the folder is made as after, though the ocnus folder is
+# reached through a link.
+case_dashboard_folder_is_its_real_path() {
+  stub_core
+  mkdir -p "$TMP/real"
+  ln -s "$TMP/real" "$TMP/linked"
+  export OCNUS_HOME=$TMP/linked
+  out=$("$E" space ls --json) || fail "space ls --json exited non-zero"
+  [ "$(printf '%s' "$out" | jq -r '.dashboard.folder')" = "$TMP/real/dashboard" ] ||
+    fail "before the folder is made, space ls --json gives: $out"
+  "$E" dashboard >/dev/null || fail "dashboard exited non-zero"
+  grep -qF "do space.new {\"name\":\"Dashboard\",\"folder\":\"$TMP/real/dashboard\"}" "$TMP/herdr-calls.log" ||
+    fail "did not give Herdr the folder's real path: $(cat "$TMP/herdr-calls.log")"
+  out=$("$E" space ls --json) || fail "space ls --json exited non-zero"
+  [ "$(printf '%s' "$out" | jq -r '.dashboard.folder')" = "$TMP/real/dashboard" ] ||
+    fail "once the folder is made, space ls --json gives: $out"
 }
 
 case_status_reports_space_problems() {
@@ -743,7 +858,11 @@ case_project_is_not_a_command() {
 # their spaces from `space ls --json`, under its key spaces, and the Ocnus
 # spaces panel opens and makes one with `space open` and `space new`. None of
 # them runs `ocnus project`, which is no command, or reads a key called
-# project or projects.
+# project or projects. On the Dashboard, which the Ocnus spaces, Cards and
+# Steps panels tell by the folder under the key dashboard, the Cards panel
+# reads every space's cards with `task ls --all` and their agents with `task
+# log --all`, and the Steps panel every space's list with `task log --all`,
+# where a card picked keeps its space, for `task log <space> <card>`.
 case_the_panels_run_space() {
   local mod f want
   for mod in ocnus-spaces cards steps card-list needs-you; do
@@ -758,6 +877,89 @@ case_the_panels_run_space() {
   for want in '["space", "open", s.name]' '["space", "open", name]' '["space", "new", name, ...this.repos]'; do
     grep -qF -- "$want" "$f" || fail "the ocnus-spaces mod does not run $want"
   done
+  for mod in ocnus-spaces cards steps; do
+    grep -qF '.dashboard?.folder' "$ROOT/herdr/mods/$mod/main.js" ||
+      fail "the $mod mod does not read the key dashboard of space ls --json"
+  done
+  f=$ROOT/herdr/mods/cards/main.js
+  for want in '["task", "ls", "--all", "--json"]' '["task", "log", "--all", "--json"]' \
+    'got.dashboard?.folder === folder' 'this.start(space, card, cx)' 'cardTabs(f)'; do
+    grep -qF -- "$want" "$f" || fail "the cards mod does not have: $want"
+  done
+  f=$ROOT/herdr/mods/steps/main.js
+  for want in '["task", "log", "--all", "--json"]' '["task", "log", now.space, now.card, "--json"]' \
+    'this.pick(c.card, space, cx)' '{ card, space, tab: selected().tab }'; do
+    grep -qF -- "$want" "$f" || fail "the steps mod does not have: $want"
+  done
+}
+
+# The Dashboard button: on a layout with no card list, the Ocnus spaces
+# panel draws a button that says Dashboard above its heading, as wide as the
+# panel, or a D on the sidebar's rail. It is marked by the folder that `space
+# ls --json` gives under the key dashboard alone, so while the Dashboard shows
+# no space's row is marked. A click shows the Herdr space at that folder, or
+# runs `ocnus dashboard` when Herdr has none, as a click on a space does with
+# `space open`: either way with the commands show.js gives, as pick() shows a
+# space, the Dashboard's once the command has answered with no error, after
+# DRAWN_MS. Its sample, which `herdr-app check` draws, has the button.
+case_ocnus_spaces_mod_has_the_dashboard_button() {
+  local f=$ROOT/herdr/mods/ocnus-spaces/main.js list want before shower
+  [ -f "$f" ] || { fail "there is no herdr/mods/ocnus-spaces/main.js"; return; }
+  list=$(awk '/^  list\(\) \{/{ on = 1 } on { print } on && /^  }$/{ exit }' "$f")
+  [ -n "$list" ] || { fail "main.js has no list()"; return; }
+  for want in '!places(layout(), "card-list")' 'local.find((h) => h.folder === dashboard)' \
+    'this.dashboardCell(board, t)' 'this.dashboardButton(board, opening, t)'; do
+    case $list in *"$want"*) ;; *) fail "list() does not have: $want" ;; esac
+  done
+  # Above the heading: the button comes before the heading's words.
+  before=${list%%'"Ocnus spaces"'*}
+  [ "$before" != "$list" ] || fail "list() has no heading that says Ocnus spaces"
+  case $before in *'this.dashboardButton('*) ;; *) fail "list() does not draw the Dashboard button above the heading" ;; esac
+  for want in 'const DASHBOARD = "Dashboard";' 'child(DASHBOARD)' '.child("D")' \
+    'this.dashboard = dashboardOf(r.stdout)' 'const SAMPLE_DASHBOARD = '; do
+    grep -qF -- "$want" "$f" || fail "main.js does not have: $want"
+  done
+  shower=$(awk '/^  showDashboard\(open, cx\) \{/{ on = 1 } on { print } on && /^  }$/{ exit }' "$f")
+  [ -n "$shower" ] || { fail "main.js has no showDashboard(open, cx)"; return; }
+  grep -qxF '      this.show(commands(layout(), open));' <<<"$shower" ||
+    fail "showDashboard() does not run the commands show.js gives for the Dashboard when it is open: $shower"
+  awk '
+    /await this\.ocnus\(\["dashboard"\]\)/ { answered = NR }
+    /^      if \(failed !== null\) notify\(/ { if (answered) said = NR }
+    /^      else cx\.timer\.after\(DRAWN_MS, \(\) => this\.show\(opened\(layout\(\), spaces\(\), this\.dashboard\)\)\);$/ {
+      if (said && NR == said + 1) shown = 1
+    }
+    END { exit !shown }' <<<"$shower" ||
+    fail "showDashboard() does not run ocnus dashboard, then the commands show.js gives for the Dashboard DRAWN_MS after it has answered with no error: $shower"
+  # Marked by the space at the Dashboard's folder alone.
+  for want in dashboardButton dashboardCell; do
+    awk -v m="  $want(" 'index($0, m) == 1 { on = 1 } on { print } on && /^  }$/{ exit }' "$f" |
+      grep -qF 'const on = Boolean(open?.active);' || fail "$want() is not marked by the Dashboard's own space"
+  done
+}
+
+# A space whose cards cannot be listed is that space's part of the Cards
+# panel alone: the part says why, in the words `task ls --all` gives for it,
+# and the loop over the parts goes on to the next. The one space shown is a
+# part too, drawn with the same code. Its sample holds such a space, so
+# `herdr-app check` draws it.
+case_cards_mod_draws_a_space_it_cannot_list_alone() {
+  local f=$ROOT/herdr/mods/cards/main.js part render sample
+  [ -f "$f" ] || { fail "there is no herdr/mods/cards/main.js"; return; }
+  part=$(awk '/^  part\(items, p, named, at, t\) \{/{ on = 1 } on { print } on && /^  }$/{ exit }' "$f")
+  [ -n "$part" ] || { fail "main.js has no part(items, p, named, at, t)"; return; }
+  case $part in *'if (p.error) {'*'note(p.error, t.blocked)'*'return;'*'p.statuses.forEach('*) ;;
+    *) fail "part() does not draw a space's error as its part alone, before its statuses: $part" ;;
+  esac
+  render=$(awk '/^  render\(\) \{/{ on = 1 } on { print } on && /^  }$/{ exit }' "$f")
+  for want in 'for (const p of got.parts) this.part(items, p, true, at, t);' 'this.part(items, got, false, at, t);'; do
+    case $render in *"$want"*) ;; *) fail "render() does not have: $want" ;; esac
+  done
+  grep -qF ': { space: p?.space ?? "", error: p?.error || ' "$f" ||
+    fail "readAll() does not keep what task ls --all says for a space it could not list"
+  sample=$(awk '/^const SAMPLE = /{ on = 1 } on { print } on && /^};/{ exit }' "$f")
+  [ "$(printf '%s\n' "$sample" | grep -c '^    statuses: ')" = 2 ] || fail "the sample does not have two spaces' cards: $sample"
+  case $sample in *"error: \"space 'notes' has no Linear team"*) ;; *) fail "the sample has no space whose cards cannot be listed: $sample" ;; esac
 }
 
 # --- the Ocnus spaces panel shows a space -----------------------------------

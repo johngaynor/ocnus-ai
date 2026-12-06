@@ -15,6 +15,11 @@
 // dialog (the same mod again, with props { create: true }). The + above the
 // list asks for a repo's folder with the system's picker, then opens the
 // dialog on it. The dialog makes the space with the command too.
+//
+// Above the heading, the Dashboard button shows the Dashboard, a Herdr space
+// of its own whose folder the listing gives, where the sidebar's panels show
+// every space at once. It is drawn only on a layout with no card list, since
+// the card list and Needs you do not cover the Dashboard yet.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import {
@@ -38,19 +43,24 @@ const RAIL_CELL = 32;
 // How this mod's own link into the repo that ships it ends.
 const LINKED_AT = "/herdr/mods/ocnus-spaces";
 const EMPTY = "No ocnus spaces yet. Make one with the + above.";
+const DASHBOARD = "Dashboard";
 const OLD_CLI = "This ocnus is too old for the Ocnus spaces panel. Run: ocnus update";
 
 // `herdr-app check` draws the mod once, with nothing listed and no space open,
 // which would draw one line of text and none of the rows. It is given these
-// to draw instead: a space open in Herdr and shown, one being opened, and one
-// that is not open.
+// to draw instead: the Dashboard button, with the Dashboard shown, a space
+// open in Herdr, one being opened, and one that is not open.
 const SAMPLE = [
   { name: "sample", folder: "/sample/sample", repos: ["/sample/api", "/sample/web"] },
   { name: "opening", folder: "/sample/opening", repos: ["/sample/api"] },
   { name: "closed", folder: "/sample/closed", repos: [] },
 ];
+const SAMPLE_DASHBOARD = "/sample/dashboard";
 const SAMPLE_OPENING = "opening";
-const SAMPLE_OPEN = [{ id: "s", folder: "/sample/sample", active: true }];
+const SAMPLE_OPEN = [
+  { id: "s", folder: "/sample/sample", active: false },
+  { id: "d", folder: SAMPLE_DASHBOARD, active: true },
+];
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -64,6 +74,13 @@ function find(node, id) {
 // The sidebar's rail goes by its width, as in Herdr's own lists.
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 
+// Whether the layout places the mod `mod` in a block, anywhere in it.
+function places(node, mod) {
+  if (!node || typeof node !== "object") return false;
+  if (node.mod === mod) return true;
+  return Object.values(node).some((child) => places(child, mod));
+}
+
 // The listing, or null when the output is not the JSON this mod reads: an
 // older ocnus prints the plain list whatever the option, or lists the
 // spaces under another key.
@@ -71,6 +88,17 @@ function parse(text) {
   try {
     const list = JSON.parse(text).spaces;
     return Array.isArray(list) ? list : null;
+  } catch {
+    return null;
+  }
+}
+
+// The Dashboard's folder from the listing, or null from an ocnus that has
+// no Dashboard.
+function dashboardOf(text) {
+  try {
+    const folder = JSON.parse(text).dashboard?.folder;
+    return typeof folder === "string" ? folder : null;
   } catch {
     return null;
   }
@@ -90,6 +118,7 @@ const suggest = (text) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace
 export default class OcnusSpaces extends View {
   init(_props, cx) {
     this.listed = null; // the spaces ocnus lists, null until it first answers
+    this.dashboard = null; // the Dashboard's folder, as ocnus lists it
     this.error = null;
     this.busy = false;
     this.opening = null; // the space a click is opening in Herdr
@@ -158,7 +187,10 @@ export default class OcnusSpaces extends View {
       try {
         const r = await this.ocnus(["space", "ls", "--json"], { fallback: true });
         const list = r.code === 0 ? parse(r.stdout) : null;
-        if (list) this.listed = list;
+        if (list) {
+          this.listed = list;
+          this.dashboard = dashboardOf(r.stdout);
+        }
         this.error = list ? null : r.code === 0 ? OLD_CLI : said(r) || "ocnus space ls failed";
       } catch (e) {
         this.error = `Could not run ocnus: ${e?.message ?? e}`;
@@ -201,6 +233,33 @@ export default class OcnusSpaces extends View {
     });
   }
 
+  // The Dashboard button. `open`: the space Herdr has open at the
+  // Dashboard's folder, or null, for `ocnus dashboard` to make, as pick()
+  // has `space open` make a space's. Either way the Dashboard is shown as
+  // pick() shows a space, with the commands show.js gives.
+  showDashboard(open, cx) {
+    if (open) {
+      this.show(commands(layout(), open));
+      return;
+    }
+    if (this.opening) return;
+    this.opening = DASHBOARD;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      let failed = null;
+      try {
+        const r = await this.ocnus(["dashboard"]);
+        if (r.code !== 0) failed = said(r);
+      } catch (e) {
+        failed = String(e?.message ?? e);
+      }
+      if (failed !== null) notify({ title: "Could not show the Dashboard", body: failed, level: "error" });
+      else cx.timer.after(DRAWN_MS, () => this.show(opened(layout(), spaces(), this.dashboard)));
+      this.opening = null;
+      cx.notify();
+    });
+  }
+
   // The + above the list: choose the first repo, then name the space.
   create(cx) {
     if (this.picking) return;
@@ -239,6 +298,34 @@ export default class OcnusSpaces extends View {
       .child(div().flex_none().text_size(11.5).text_color(t.dim).child(tail));
   }
 
+  // The Dashboard button, above the heading and as wide as the panel: marked
+  // while Herdr shows the space at the Dashboard's folder, and no space's row
+  // is then. `open`: that space, or null.
+  dashboardButton(open, opening, t) {
+    const on = Boolean(open?.active);
+    return div().flex_none().px(8).pt(8).child(
+      h_flex().id("dashboard").h(ROW).px(10).gap(9).items_center().rounded(8)
+        .border_1().border_color(on ? t.selected : t.input)
+        .when(on, (el) => el.bg(t.selected).text_color(t.foreground))
+        .when(!on, (el) => el.bg(t.raised).text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground)))
+        .tooltip("Every space's cards, steps and counts at once")
+        .on_click((_e, cx) => this.showDashboard(open, cx))
+        .child(div().flex_1().min_w(0).truncate().font_medium().child(DASHBOARD))
+        .when(opening === DASHBOARD, (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child("Opening…"))));
+  }
+
+  // On the sidebar's rail: the Dashboard's D, above the heading.
+  dashboardCell(open, t) {
+    const on = Boolean(open?.active);
+    return h_flex().flex_none().pt(6).justify_center().child(
+      h_flex().id("dashboard").w(RAIL_CELL).h(26).rounded(6).items_center().justify_center()
+        .tooltip(DASHBOARD)
+        .when(on, (el) => el.bg(t.selected))
+        .when(!on, (el) => el.hover((st) => st.bg(t.hover)))
+        .on_click((_e, cx) => this.showDashboard(open, cx))
+        .child(div().font_medium().text_color(on ? t.foreground : t.dim).child("D")));
+  }
+
   // On the sidebar's rail: the space's first letter.
   compact(s, open, t) {
     const on = Boolean(open?.active);
@@ -263,6 +350,10 @@ export default class OcnusSpaces extends View {
     const opening = sample ? SAMPLE_OPENING : this.opening;
     // A space is open when Herdr has a space on this computer with its folder.
     const local = sample ? SAMPLE_OPEN : spaces().filter((h) => !h.machine);
+    // The Dashboard, by its folder alone, on a layout with no card list.
+    const dashboard = sample ? SAMPLE_DASHBOARD : this.dashboard;
+    const button = Boolean(dashboard) && (sample || !places(layout(), "card-list"));
+    const board = button ? local.find((h) => h.folder === dashboard) ?? null : null;
     const note = (text, color) => div().px(8).py(6).text_size(12).text_color(color).child(text);
     const items = [];
     if (!collapsed && !sample) {
@@ -275,6 +366,7 @@ export default class OcnusSpaces extends View {
       items.push(collapsed ? this.compact(s, open, t) : this.row(s, open, opening, t));
     }
     return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
+      .when(button, (el) => el.child(collapsed ? this.dashboardCell(board, t) : this.dashboardButton(board, opening, t)))
       .child(h_flex().h(31).flex_none().pl(16).pr(10).items_center().justify_between()
         .text_size(11.5).text_color(t.dim)
         .when(collapsed, (el) => el.pl(0).pr(0).justify_center())

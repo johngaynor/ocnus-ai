@@ -4233,10 +4233,17 @@ case_log_says_which_cards_are_closing() {
 # and blue for working. In place of the rows it has a line for a space that
 # is not an ocnus space, and one for an ocnus too old to give the counts. The
 # sample holds every mark, a row with more dots than fit, and a held count.
+# While the Dashboard shows, which it tells by the folder `space ls --json`
+# gives under the key dashboard, it reads every space's counts from `task log
+# --all --json`, and draws each space's name over its rows, in a list that
+# scrolls; its sample is the Dashboard, with two spaces and one that could
+# not be read.
 case_step_counts_mod_asks_ocnus() {
   local f=$ROOT/herdr/mods/step-counts/main.js code sample look runner rest runs want
   [ -f "$f" ] || { fail "there is no herdr/mods/step-counts/main.js"; return; }
   for want in '["task", "log", space, "--json"]' '["space", "ls", "--json"]' \
+    '["task", "log", "--all", "--json"]' 'this.dashboard = dashboardOf(r.stdout)' 'folder === this.dashboard' \
+    '.overflow_y_scroll()' \
     'const LINKED_AT = "/herdr/mods/step-counts";' '${appHome()}/mods/step-counts' \
     'cx.timer.every(LOOK_MS, ' '"This space is not an ocnus space."' \
     'const OLD_CLI = "This ocnus is too old for the step counts. Run: ocnus update";' \
@@ -4270,7 +4277,8 @@ case_step_counts_mod_asks_ocnus() {
   [ -z "$runs" ] || fail "ocnus() runs something other than ocnus: $runs"
   # The sample: every mark, a row of twelve, and a held count.
   sample=$(awk '/^const SAMPLE = /{ on = 1 } on { print } on && /^};/{ exit }' "$f")
-  for want in '"stuck"' '"needs-human"' '"ready"' '"working"' 'count: 12' 'held"'; do
+  for want in '"stuck"' '"needs-human"' '"ready"' '"working"' 'count: 12' 'held"' \
+    'space: "demo"' 'space: "other"' 'error: "'; do
     case $sample in *"$want"*) ;; *) fail "main.js's sample does not have: $want" ;; esac
   done
   for want in define plan breakdown start build review pr; do
