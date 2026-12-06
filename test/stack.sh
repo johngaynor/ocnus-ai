@@ -688,6 +688,234 @@ stack_pushes_with_lease() {
     fail "recorded the branch on the slice below's newest commit, though it was put back"
 }
 
+# --- a change below ---------------------------------------------------------
+
+# The agents of ABC-102 and ABC-103 in their tasks' tabs, in t1 and t2, with
+# the statuses $1 and $2 as hc_term takes them.
+agents_are() {
+  core_terminals abc-102-second-slice:t1 abc-103-third-slice:t2
+  hc_term t1 "$1"
+  hc_term t2 "$2"
+}
+
+# ABC-102, stacked on ABC-101, with a commit of its own, past its review
+# step, its branch pushed and its pull request open into ABC-101's branch,
+# waiting on its merge as ABC-101's does, and its agent in its task's tab,
+# its turn over. Linear has the answer to the stack pass's question about
+# ABC-102, which blocks nothing.
+two_waiting_demo() {
+  stacked_demo
+  commit_in "$W2" two.txt
+  git -C "$W2" push -q -u origin "$B2"
+  reviewed ABC-102
+  pr_waits ABC-102 "$PR2"
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_of "$B2" "$PR2" OPEN "$B1")"
+  agent_is idle
+  ANSWERS=()
+  above_answer ABC-102
+  linear_next "${ANSWERS[@]}"
+}
+
+# Three slices, each stacked on the one before it: ABC-102 as
+# two_waiting_demo has it, and ABC-103 on it, with a commit of its own, in its
+# build step, its branch not pushed yet. The agents of ABC-102 and ABC-103
+# are in their tasks' tabs, their turns over.
+three_slices_demo() {
+  stacked_demo
+  commit_in "$W2" two.txt
+  git -C "$W2" push -q -u origin "$B2"
+  ANSWERS=()
+  above_answer ABC-102 "[$(waiting_card ABC-103 Todo "$(slice_below ABC-102)" both ABC-100)]"
+  start_answers ABC-103 'Third slice' "$(slice_below ABC-102)"
+  linear_next "${ANSWERS[@]}"
+  reviewed ABC-102
+  pr_waits ABC-102 "$PR2"
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_of "$B2" "$PR2" OPEN "$B1")"
+  merges_pass
+  [ "$(head_of "$W3" 2>&1)" = "$(head_of "$W2")" ] || fail "the third slice did not start on the second: $MERGES_OUT"
+  commit_in "$W3" three.txt
+  hand ABC-103 'step: refresh' 'status: done' 'next: build' 'summary: The Plan needs no change.'
+  agents_are idle done
+  linear_next
+}
+
+# A change pushed to a slice's branch after the slices above it started,
+# as one the human asked for in its tab, reaches every slice above it at the
+# watch's next pass, whatever step each is in, with no one running anything:
+# each is rebased onto the newest commit of the slice below it, the slice
+# below first, so that each holds its own commits alone on top of it, and a
+# branch GitHub has is pushed, with lease. No agent is sent anything, since
+# nothing conflicts, no pull request is moved, and the pass after it finds
+# nothing more to move.
+stack_moves_a_change_below_into_every_slice_above() {
+  three_slices_demo
+  local fix w heads
+  commit_in "$W1" fix.txt
+  git -C "$W1" push -q origin "$B1"
+  fix=$(head_of "$W1")
+  merges_pass
+  git -C "$W2" merge-base --is-ancestor "$fix" HEAD || fail "the second slice does not hold the change below: $MERGES_OUT"
+  [ "$(own_commits "$W2" "$B1")" = 'change two.txt' ] ||
+    fail "the second slice holds other commits than its own on the first: $(own_commits "$W2" "$B1")"
+  [ "$(on_origin "$API" "$B2")" = "$(head_of "$W2")" ] || fail "did not push the second slice's rebased branch: $MERGES_OUT"
+  git -C "$W3" merge-base --is-ancestor "$(head_of "$W2")" HEAD ||
+    fail "the third slice is not on the second slice's rebased branch: $MERGES_OUT"
+  [ "$(own_commits "$W3" "$B2")" = 'change three.txt' ] ||
+    fail "the third slice holds other commits than its own on the second: $(own_commits "$W3" "$B2")"
+  [ -z "$(on_origin "$API" "$B3")" ] || fail "pushed the third slice's branch, which GitHub did not have"
+  for w in "$W2" "$W3"; do
+    [ -z "$(git -C "$w" status --porcelain)" ] || fail "left $w changed: $(git -C "$w" status --porcelain)"
+  done
+  case $MERGES_OUT in
+    *"ABC-102 in 'demo': ABC-101's branch has moved, so api: on $B1 at $(printf '%s' "$fix" | cut -c1-12), rebased and pushed"*) ;;
+    *) fail "the watch did not say it moved the second slice: $MERGES_OUT" ;;
+  esac
+  case $MERGES_OUT in
+    *"ABC-103 in 'demo': ABC-102's branch has moved, so api: on $B2 at $(head_of "$W2" | cut -c1-12), rebased"*) ;;
+    *) fail "the watch did not say it moved the third slice: $MERGES_OUT" ;;
+  esac
+  [ "$("$E" task stack demo ABC-102 --json | jq -r '.repos[0].commit')" = "$fix" ] ||
+    fail "task stack does not name the commit the second slice sits on now"
+  [ "$("$E" task stack demo ABC-103 --json | jq -r '.repos[0].commit')" = "$(head_of "$W2")" ] ||
+    fail "task stack does not name the commit the third slice sits on now"
+  [ -z "$(sends)" ] || fail "sent an agent something for a change below with no conflict: $(sends)"
+  [ -z "$(retargets)" ] || fail "moved a pull request: $(retargets)"
+  [ "$(merged_rows ABC-101)" = 0 ] && [ "$(merged_rows ABC-102)" = 0 ] || fail "recorded a merge: $MERGES_OUT"
+  heads="$(head_of "$W2") $(head_of "$W3") $(on_origin "$API" "$B2")"
+  merges_pass
+  [ "$(head_of "$W2") $(head_of "$W3") $(on_origin "$API" "$B2")" = "$heads" ] || fail "the pass after it moved a slice again: $MERGES_OUT"
+}
+
+# While a slice's agent is at work in its worktree, a change below leaves
+# the worktree as it is, its HEAD and its files, saying why, as does the
+# slice above it; the agent takes the change in its own turn, with `task
+# restack`, which the sdlc skills begin with for a stacked task.
+stack_leaves_a_change_below_to_a_working_agent() {
+  three_slices_demo
+  agents_are working idle
+  local head2 head3 files pushed fix out
+  printf 'not yet\n' > "$W2/scratch.txt"
+  head2=$(head_of "$W2") head3=$(head_of "$W3") files=$(ls -a "$W2") pushed=$(on_origin "$API" "$B2")
+  commit_on_origin "$API" "$B1" fix.txt 'from a suggestion on GitHub'
+  fix=$(on_origin "$API" "$B1")
+  merges_pass
+  [ "$(head_of "$W2")" = "$head2" ] || fail "changed the worktree's HEAD while its agent works: $MERGES_OUT"
+  [ "$(ls -a "$W2")" = "$files" ] || fail "changed the worktree's files while its agent works"
+  [ "$(cat "$W2/scratch.txt")" = 'not yet' ] || fail "changed a file the agent was writing"
+  [ "$(on_origin "$API" "$B2")" = "$pushed" ] || fail "pushed the branch while its agent works"
+  [ "$(head_of "$W3")" = "$head3" ] || fail "moved the slice above one that did not move: $MERGES_OUT"
+  case $MERGES_OUT in
+    *"ABC-102 in 'demo': ABC-101's branch has moved, but its agent is at work"*) ;;
+    *) fail "the watch did not say it leaves the change to the agent at work: $MERGES_OUT" ;;
+  esac
+  [ -z "$(sends)" ] || fail "sent the agent at work something: $(sends)"
+  rm -f "$W2/scratch.txt"
+  out=$("$E" task restack demo ABC-102 2>&1) || fail "task restack exited non-zero: $out"
+  git -C "$W2" merge-base --is-ancestor "$fix" HEAD || fail "task restack did not take the change below: $out"
+  [ "$(own_commits "$W2" "$fix")" = 'change two.txt' ] ||
+    fail "after task restack, the slice holds other commits than its own: $(own_commits "$W2" "$fix")"
+  [ "$(on_origin "$API" "$B2")" = "$(head_of "$W2")" ] || fail "task restack did not push the branch with lease: $out"
+}
+
+# A change below that conflicts with a slice's work leaves the worktree as
+# it was, with no rebase under way, and its branch on GitHub too, and wakes
+# its agent once, telling it why and to bring it up to date with `task
+# restack`, as the sdlc skills say. The conflict GitHub then shows wakes it
+# no more: the watch's check of the pull request sends nothing of its own.
+# The passes leave the rebase `task restack` began to the agent, and once it
+# is settled, a later change below that conflicts wakes it again.
+stack_wakes_an_agent_once_for_a_change_below_that_conflicts() {
+  two_waiting_demo
+  local head pushed want out
+  commit_in "$W1" two.txt 'not what the slice above wrote'
+  git -C "$W1" push -q origin "$B1"
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_on "$B2" "$(pr_base "$B1" "$(pr_answer OPEN "$PR2" 600 CONFLICTING)")")"
+  head=$(head_of "$W2") pushed=$(on_origin "$API" "$B2")
+  merges_pass
+  [ "$(head_of "$W2")" = "$head" ] || fail "left the worktree on another commit: $MERGES_OUT"
+  [ -z "$(git -C "$W2" status --porcelain)" ] || fail "left the worktree changed: $(git -C "$W2" status --porcelain)"
+  ! rebasing "$W2" || fail "left a rebase under way"
+  [ "$(on_origin "$API" "$B2")" = "$pushed" ] || fail "pushed the branch"
+  want="send t1 ocnus-merges: a change pushed to the branch of ABC-101, the slice below ABC-102, conflicts with ABC-102's work: rebasing api's $B2 onto $B1 conflicts in two.txt, so it was left as it was. Bring it up to date with ocnus task restack demo ABC-102, as the sdlc skills say for a change below that conflicts."
+  [ "$(sends)" = "$want" ] || fail "did not wake the agent once, telling it why: $(sends)"
+  linear_next
+  merges_pass
+  [ "$(sends)" = "$want" ] || fail "the next pass woke the agent again: $(sends)"
+  [ "$(head_of "$W2")" = "$head" ] || fail "the next pass changed the worktree"
+
+  # The agent's restack stops at the conflict, which the passes leave to it.
+  out=$("$E" task restack demo ABC-102 2>&1) && fail "task restack exited zero at a conflict: $out"
+  rebasing "$W2" || fail "task restack did not leave the rebase under way: $out"
+  merges_pass
+  rebasing "$W2" || fail "a pass touched the rebase left to settle: $MERGES_OUT"
+  [ "$(sends)" = "$want" ] || fail "woke the agent while it settles the conflict: $(sends)"
+  printf 'both\n' > "$W2/two.txt"
+  git -C "$W2" add two.txt
+  GIT_EDITOR=true git -C "$W2" rebase --continue >/dev/null 2>&1 || fail "could not settle the rebase"
+  out=$("$E" task restack demo ABC-102 2>&1) || fail "task restack exited non-zero once the rebase was settled: $out"
+  [ "$(on_origin "$API" "$B2")" = "$(head_of "$W2")" ] || fail "task restack did not push the settled branch: $out"
+
+  # A later change below that conflicts is a new conflict.
+  commit_in "$W1" two.txt 'changed again below'
+  git -C "$W1" push -q origin "$B1"
+  merges_pass
+  [ "$(sends | grep -c '')" = 2 ] || fail "did not wake the agent for a later conflict: $(sends)"
+}
+
+# The watch's push of a slice it rebased onto a change below is with lease,
+# against the commit this machine last saw of the slice's own branch on
+# GitHub: when the branch has moved there since, GitHub refuses it, the
+# commit pushed from elsewhere stays, and the worktree is put back as it was.
+# That is no conflict with the slice's work, so its agent is sent nothing.
+stack_moves_a_change_below_only_with_lease() {
+  two_waiting_demo
+  local head pushed
+  commit_on_origin "$API" "$B2" elsewhere.txt 'pushed from elsewhere'
+  pushed=$(on_origin "$API" "$B2")
+  commit_on_origin "$API" "$B1" fix.txt 'from a suggestion on GitHub'
+  head=$(head_of "$W2")
+  merges_pass
+  [ "$(on_origin "$API" "$B2")" = "$pushed" ] || fail "pushed over the commit pushed from elsewhere: $MERGES_OUT"
+  [ "$(head_of "$W2")" = "$head" ] || fail "did not put the branch back where it was: $MERGES_OUT"
+  [ -z "$(git -C "$W2" status --porcelain)" ] || fail "left the worktree changed"
+  ! rebasing "$W2" || fail "left a rebase under way"
+  case $MERGES_OUT in
+    *"ABC-102 in 'demo': ABC-101's branch has moved, but GitHub refused the push of api's $B2, since it has moved there since this machine last saw it"*) ;;
+    *) fail "the watch did not say GitHub refused its push: $MERGES_OUT" ;;
+  esac
+  [ -z "$(sends)" ] || fail "woke the agent for a branch that moved on GitHub, which is no conflict: $(sends)"
+  linear_next
+  merges_pass
+  [ "$(on_origin "$API" "$B2")" = "$pushed" ] || fail "the next pass pushed over the commit pushed from elsewhere: $MERGES_OUT"
+  [ "$(head_of "$W2")" = "$head" ] || fail "the next pass changed the worktree: $MERGES_OUT"
+}
+
+# The watch runs while a stack is open, though no card waits on its merge,
+# as while the slice below makes a change asked for in its tab: a wake
+# starts it, and a pass sleeps a minute and runs again rather than ending.
+# Once the slice below has merged, nothing is open, and with no card
+# waiting a wake starts nothing and a pass ends.
+stack_keeps_the_watch_running_while_a_stack_is_open() {
+  stacked_demo
+  local out
+  hand ABC-101 'step: pr' 'status: answered' 'answer: a change to the first slice'
+  linear_next
+  rm -f "$TMP/hc-runs.jsonl"
+  out=$("$E" task merges --wake 2>&1) || fail "the wake exited non-zero: $out"
+  [ "$(merges_runs | grep -c '')" = 1 ] || fail "the wake did not start the watch for an open stack: $(merges_runs)"
+  stub_sleep_ends_at 1
+  out=$(HC_TERMINAL_ID=t9 "$E" task merges 2>&1) || fail "the watch exited non-zero: $out"
+  [ "$(sleeps)" = 60 ] || fail "the watch ended after its pass, with a stack open: slept '$(sleeps)': $out"
+  [ -e "$HOME/.config/ocnus/merges/.alive" ] || fail "the pass left no .alive for status"
+  store_q "insert into handoffs (at, space, card, step, status, next, summary)
+    values (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'demo', 'ABC-101', 'pr', 'done', 'merged', 'Merged.');" >/dev/null
+  rm -f "$TMP/hc-runs.jsonl" "$TMP/sleep-calls.log"
+  out=$("$E" task merges --wake 2>&1) || fail "the wake exited non-zero once the slice below merged: $out"
+  [ -z "$(merges_runs)" ] || fail "the wake started the watch with no stack open: $(merges_runs)"
+  out=$(HC_TERMINAL_ID=t9 "$E" task merges 2>&1) || fail "the watch exited non-zero once the slice below merged: $out"
+  [ -z "$(sleeps)" ] || fail "the watch slept with no card waiting and no stack open: $(sleeps)"
+}
+
 # In ocnus's own code, --force is only ever given to git with lease, to push
 # a stacked slice's own branch, once, in stack.sh, beside the worktree
 # remove --force that task.sh had before it. No push names a + refspec or
@@ -711,4 +939,7 @@ CASES="stack_off_holds_the_slice_above stack_starts_the_slice_above_on_the_slice
   stack_records_a_merge_only_in_the_default_branch stack_waits_for_a_working_agent
   stack_leaves_a_conflict_to_the_agent stack_settles_with_the_lease_it_began_with
   stack_never_pushes_over_a_moved_branch stack_pushes_with_lease
+  stack_moves_a_change_below_into_every_slice_above stack_leaves_a_change_below_to_a_working_agent
+  stack_wakes_an_agent_once_for_a_change_below_that_conflicts stack_moves_a_change_below_only_with_lease
+  stack_keeps_the_watch_running_while_a_stack_is_open
   stack_forces_only_with_lease"
