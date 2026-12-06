@@ -2,9 +2,11 @@
 
 Each space has one or more Brainstorm chats: Claude chats of its own, each its own conversation, outside the card flow, where you think out loud, ask about the space's code, have an idea made into a Linear card, and have a card started.
 On the `vibe` layout they are in the Brainstorm place, under the card list, as a row of tabs, and you type to the one that shows and read its answers there.
+The Dashboard has Brainstorm chats of its own, which are no space's: each knows every space, and makes a card in the space you say (see [The Dashboard's chats](#the-dashboards-chats)).
 
 ```sh
 ocnus brainstorm <space> [--new | --close <chat> | --show <chat>] [--json]
+ocnus brainstorm --dashboard [--new | --close <chat> | --show <chat>] [--json]
 ocnus linear new <space> [--team <team>] [--json] <title>   # the description on stdin
 ```
 
@@ -95,3 +97,34 @@ ocnus linear new <space> [--team <team>] [--json] <title>   # the description on
   Until then it says `Opening the chat…`, and once 6 seconds have passed without the chat, why, naming the chat's terminal and `hc attach <terminal>`, which shows it: that Herdr has not put the chat in a tab of this space, or that Herdr's agent block does not show it.
   The rest of the layout works as before.
 - **A worktree's copy of ocnus refuses both commands**: `brainstorm` starts a chat and records the chats it finds, with `--new` or `--close` starts or ends one, and with `--show` records which one shows, and `linear new` makes a card.
+  It refuses `brainstorm --dashboard` too, with each of those.
+
+## The Dashboard's chats
+
+While the Dashboard shows on `vibe`, the Brainstorm place has the Dashboard's own chats in its row of tabs, and the header says `Dashboard` where it says a space's name (see [The Dashboard](the-dashboard.md)).
+They work as a space's do: one starts by itself when none is running, a click on a tab shows its chat, `+` starts another, and × ends one for good.
+
+- **The mod runs `ocnus brainstorm --dashboard`.**
+  It tells that the Dashboard shows as the other panels do, by the folder of the space Herdr shows, which `ocnus space ls --json` gives under `dashboard`.
+  Then it runs `ocnus brainstorm --dashboard --json` where it runs `ocnus brainstorm <space> --json`, and `--new`, `--close <chat>` and `--show <chat>` after `--dashboard` as after a space.
+  The answer has `"dashboard":true` in place of the space, as `{"dashboard":true,"showing":"ch…","chats":[{"id":"ch…","terminal":"t9","name":"brainstorm: new"}]}`.
+- **They are no space's.**
+  `ocnus brainstorm` keeps them under the key `_dashboard`, which no space can have, since a space's name has no underscore: in its record, in their label `ocnus.brainstorm=_dashboard`, and in their names in herdr-core, `brainstorm-_dashboard` for chat 1 and `brainstorm-_dashboard-<n>` after it.
+  So `ocnus brainstorm <space>` lists none of them, no space's row of tabs shows one, and `ocnus brainstorm --dashboard` lists none of a space's.
+  Each space keeps its own chats, with the one that showed there, so a click on a space shows its chats as you left them.
+  `--close` and `--show` refuse a chat that is not the Dashboard's, as they refuse one that is not the space's.
+- **Each runs in a tab of the Dashboard's Herdr space**, in the Dashboard's folder, `~/.config/ocnus/dashboard`, which `ocnus brainstorm --dashboard` makes when it is not there yet and marks as trusted in Claude Code's own file, as `ocnus dashboard` does.
+  On `vibe` Herdr keeps showing the space of the terminal its agent block shows, so a chat in any other space's tab would leave the Dashboard.
+  Like a space's chats, they keep running while another space shows, and come back after a restart of the machine.
+- **What each is told.**
+  It starts with `prompts/brainstorm-dashboard.md` added to its system prompt, with every space filled in, in the order `ocnus space ls` lists them: its name, its repos with their paths, naming one that is not on this machine, and its Linear teams, or that it has none yet.
+  A space whose teams file cannot be read is named all the same, with why, so it keeps no other space from the chat.
+  That says it is the Dashboard's Brainstorm chat, no one space's; that it reads the repos and never changes them; that it is not a card's agent; how it makes a card; and that `ocnus space ls` and `ocnus space team <space>` give the spaces as they are now.
+  It may read each repo of every space that is on this machine (`--add-dir=`), once, though two spaces share it, and has none of Claude Code's tools that change files (`--disallowedTools=Edit,Write,NotebookEdit`).
+- **It makes a card only when you ask for one**, in the space it belongs to.
+  When you have not said which space, it asks you, naming the one it thinks fits, and never picks one itself.
+  Then it runs `ocnus linear new <space>` for that space, with `--team` in a space with several teams, and tells you the card's ID and link.
+  When the command fails, it tells you what it said, and tries no other way: no Linear tools, no other space and no other command.
+- **It starts no card.**
+  What this page says of a chat starting a card is a space's chat's alone: the Dashboard's chat never runs `ocnus task new`, and you start a card from the card list, which the Dashboard shows for every space.
+- **It is no task and no agent**, as a space's chat is: its terminal has neither `ocnus.space` nor `ocnus.card`, so `ocnus task log --all` and `ocnus task asks --all`, which the Dashboard's panels read, read the same with it running, and it is in no list of cards, agents or questions.

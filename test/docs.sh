@@ -760,3 +760,32 @@ case_the_dashboard_says_which_clicks_leave_it() {
       fail "herdr/guide/mods/$mod.md does not link to Opening an agent from it in $doc"
   done
 }
+
+# The guide says what the Dashboard's Brainstorm chats are and how to list
+# them: each of the two Brainstorm chat pages names `ocnus brainstorm
+# --dashboard` and says a Dashboard chat starts no card, the Dashboard's own
+# file and the brainstorm mod's say Brainstorm has the Dashboard's own chats
+# there, and `ocnus help` lists the form. The glossary's Brainstorm chat
+# entry covers the Dashboard's chats, and its sentence on starting a card
+# says a Dashboard chat starts none.
+case_the_dashboards_brainstorm_chat_is_in_the_docs() {
+  local doc text glossary want
+  for doc in herdr/guide/the-brainstorm-chat.md guide/tasks/the-brainstorm-chat.md; do
+    text=$(tr '\n' ' ' < "$ROOT/$doc" 2>/dev/null) || { fail "there is no $doc"; continue; }
+    for want in 'ocnus brainstorm --dashboard' 'It starts no card' "a space's chat's alone"; do
+      case $text in *"$want"*) ;; *) fail "$doc does not say: $want" ;; esac
+    done
+  done
+  grep -qF '**Brainstorm**, on `vibe`, has the Dashboard'"'"'s own Brainstorm chats' "$ROOT/herdr/guide/the-dashboard.md" ||
+    fail "herdr/guide/the-dashboard.md does not say what Brainstorm shows on the Dashboard"
+  grep -qF "the row has the Dashboard's own chats, which \`ocnus brainstorm --dashboard\` finds or starts" \
+    "$ROOT/herdr/guide/mods/brainstorm.md" || fail "herdr/guide/mods/brainstorm.md does not say what it shows on the Dashboard"
+  case $("$E" help) in *'  ocnus brainstorm --dashboard [--new | --close <chat> | --show <chat>] [--json]'*) ;;
+    *) fail "ocnus help does not list ocnus brainstorm --dashboard" ;; esac
+  glossary=$(awk '/^## / { on = ($0 == "## Brainstorm chat") } on' "$ROOT/GLOSSARY.md" | tr '\n' ' ')
+  [ -n "$glossary" ] || { fail "the glossary has no Brainstorm chat entry"; return; }
+  for want in "or of the Dashboard's" "The Dashboard's chats are no space's" 'ocnus brainstorm --dashboard' \
+      'a Dashboard chat starts none'; do
+    case $glossary in *"$want"*) ;; *) fail "the glossary's Brainstorm chat does not say '$want': $glossary" ;; esac
+  done
+}
