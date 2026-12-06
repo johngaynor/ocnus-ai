@@ -901,6 +901,130 @@ case_handoff_records_the_merge_when_the_parent_cannot_be_moved() {
     fail "did not say why the parent was not moved: $(cat "$TMP/err")"
 }
 
+# --- the merge, by the team's map -------------------------------------------
+
+# With merged mapped, recording the merge moves the card to the status the
+# map names, by its name, though it is not a completed status: Ready to
+# Deploy, on ABC's longer board. The block is printed as it is, on stdout,
+# what happened to the card goes to stderr, and a card that moved adds
+# nothing to the row's flags.
+case_handoff_moves_the_card_on_the_merge_by_its_teams_map() {
+  demo
+  team_map ABC merged 'Ready to Deploy'
+  linear_for_moves "$(move_answer ABC-122 'Code Review' "$LONG_STATUSES")" "$(moved_answer 'Ready to Deploy' "$LONG_STATUSES")"
+  out=$(hand "$MERGE_BLOCK" 2>"$TMP/err") || fail "task handoff exited non-zero: $(cat "$TMP/err")"
+  [ "$out" = "$MERGE_BLOCK" ] || fail "did not print the block back as it is: $out"
+  [ "$(curl_count)" = 2 ] || fail "asked Linear $(curl_count) times, not 2: $(curl_calls)"
+  case $(changes_sent) in
+    *'"id":"id-ABC-122"'*'"stateId":"l-deploy"'*) ;;
+    *) fail "did not move the card to Ready to Deploy: $(changes_sent)" ;;
+  esac
+  [ "$(cat "$TMP/err")" = 'ABC-122 moved to Ready to Deploy in Linear (it was Code Review)' ] ||
+    fail "did not say the card moved to Ready to Deploy: $(cat "$TMP/err")"
+  [ -z "$(q "select flags from handoffs where card = 'ABC-122'")" ] || fail "kept flags: $(q 'select flags from handoffs')"
+}
+
+# With merged on leave, the card stays where it is at its merge, and the
+# hand-off says so. Linear is still asked about the card, since a slice's
+# merge takes the card it was sliced from too, which goes by its own team's
+# map, but nothing is changed.
+case_handoff_leaves_the_card_on_the_merge_at_leave() {
+  demo
+  team_map ABC merged leave
+  linear_for_moves "$(move_answer ABC-122 'Code Review' "$LONG_STATUSES")"
+  out=$(hand "$MERGE_BLOCK" 2>"$TMP/err") || fail "task handoff exited non-zero: $(cat "$TMP/err")"
+  [ "$out" = "$MERGE_BLOCK" ] || fail "did not print the block back as it is: $out"
+  [ "$(curl_count)" = 1 ] || fail "asked Linear $(curl_count) times, not 1: $(curl_calls)"
+  [ -z "$(changes_sent)" ] || fail "asked Linear to change the card: $(changes_sent)"
+  [ "$(cat "$TMP/err")" = "ABC-122 stays where it is: team ABC's map leaves it there at merged" ] ||
+    fail "did not say the card stays where it is: $(cat "$TMP/err")"
+  [ -z "$(q "select flags from handoffs where card = 'ABC-122'")" ] || fail "kept flags: $(q 'select flags from handoffs')"
+}
+
+# A research card's close merged nothing, so it goes to its team's first
+# completed status, Done, whatever the team maps merged to: a status's name
+# or leave.
+case_handoff_closes_a_research_card_to_done_whatever_the_map_says() {
+  demo; stub_core
+  local to
+  for to in 'Ready to Deploy' leave; do
+    rm -rf "$HOME/.config/ocnus/ocnus.db" "$TMP/linear" "$TMP/curl-calls.log"
+    team_map ABC merged "$to"
+    linear_for_moves "$(move_answer ABC-122 'In Progress' "$LONG_STATUSES")" "$(moved_answer Done "$LONG_STATUSES")"
+    out=$(hand "$RESEARCH_END" 2>"$TMP/err") || fail "task handoff exited non-zero with merged on $to: $(cat "$TMP/err")"
+    case $(changes_sent) in
+      *'"id":"id-ABC-122"'*'"stateId":"l-done"'*) ;;
+      *) fail "did not move the research card to Done with merged on $to: $(changes_sent)" ;;
+    esac
+    grep -qxF 'ABC-122 moved to Done in Linear (it was In Progress)' "$TMP/err" ||
+      fail "did not say the research card moved to Done with merged on $to: $(cat "$TMP/err")"
+  done
+}
+
+# A sliced card of a team with a map counts as merged once its last open
+# slice has: with ABC mapping merged to Ready to Deploy, the merge of
+# ABC-122, whose sibling ABC-123 has merged already and waits in Ready to
+# Deploy, and whose sibling ABC-124 was canceled, moves ABC-122, then
+# ABC-100, the card they were sliced from, to Ready to Deploy, though
+# ABC-123 is not closed in Linear. ABC-100's own merge is recorded then,
+# naming ABC-122, and task log shows ABC-100 as merged, its row with no
+# time of its own.
+case_handoff_records_a_sliced_cards_merge_once_its_last_slice_merges() {
+  demo
+  team_map ABC merged 'Ready to Deploy'
+  merged_in_store ABC-123
+  linear_for_moves "$(move_answer ABC-122 'Code Review' "$LONG_STATUSES" '' ABC-100 'In Progress' \
+      '{"ABC-123":"Ready to Deploy","ABC-122":"Code Review","ABC-124":"Canceled"}')" \
+    "$(moved_answer 'Ready to Deploy' "$LONG_STATUSES")" "$(moved_answer 'Ready to Deploy' "$LONG_STATUSES")"
+  out=$(hand "$MERGE_BLOCK" 2>"$TMP/err") || fail "task handoff exited non-zero: $(cat "$TMP/err")"
+  [ "$out" = "$MERGE_BLOCK" ] || fail "did not print the block back as it is: $out"
+  [ "$(curl_count)" = 3 ] || fail "asked Linear $(curl_count) times, not 3: $(curl_calls)"
+  case $(changes_sent | tr '\n' ' ') in
+    *'"id":"id-ABC-122"'*'"stateId":"l-deploy"'*'"id":"id-ABC-100"'*'"stateId":"l-deploy"'*) ;;
+    *) fail "did not move the slice, then its parent, to Ready to Deploy: $(changes_sent)" ;;
+  esac
+  [ "$(cat "$TMP/err")" = "ABC-122 moved to Ready to Deploy in Linear (it was Code Review)
+ABC-100 moved to Ready to Deploy in Linear (it was In Progress)
+ABC-100's merge is recorded in 'demo': none of its slices is open" ] || fail "did not say both moved and the merge is recorded: $(cat "$TMP/err")"
+  [ "$(q "select step || ' ' || status || ' ' || next from handoffs where card = 'ABC-100'")" = 'merged done merged' ] ||
+    fail "did not record ABC-100's merge once: $(q "select * from handoffs where card = 'ABC-100'")"
+  case $(q "select summary from handoffs where card = 'ABC-100'") in
+    *ABC-122*) ;;
+    *) fail "ABC-100's merge does not name its last slice: $(q "select summary from handoffs where card = 'ABC-100'")" ;;
+  esac
+  out=$("$E" task log demo 2>&1)
+  printf '%s\n' "$out" | grep -Eq '^ABC-100 +merged +for ' || fail "the log does not show ABC-100 as merged: $out"
+  out=$("$E" task log demo ABC-100 2>&1)
+  printf '%s\n' "$out" | grep -Eq '^[0-9TZ:-]+  merged +its last slice merged$' ||
+    fail "ABC-100's log does not show its merge, with no time of its own: $out"
+  [ "$(jq -r '.state' <<< "$("$E" task log demo ABC-100 --json)")" = merged ] ||
+    fail "ABC-100's JSON does not stand at merged: $("$E" task log demo ABC-100 --json)"
+}
+
+# While a slice that is not closed in Linear has no merge recorded, it is
+# still open: ABC-100 stays where it is, naming ABC-123, and no merge of its
+# own is recorded. A parent of a team with no map goes by the statuses of
+# its slices alone, as before: with XYZ mapped and ABC not, ABC-123's
+# recorded merge leaves it open in Ready to Deploy.
+case_handoff_records_no_merge_of_a_sliced_card_with_a_slice_open() {
+  demo
+  local map
+  for map in ABC XYZ; do
+    rm -rf "$HOME/.config/ocnus/ocnus.db" "$HOME/.config/ocnus/settings.json" "$TMP/linear" "$TMP/curl-calls.log"
+    team_map "$map" merged 'Ready to Deploy'
+    [ "$map" = ABC ] || merged_in_store ABC-123
+    linear_for_moves "$(move_answer ABC-122 'Code Review' "$LONG_STATUSES" '' ABC-100 'In Progress' \
+        '{"ABC-123":"Ready to Deploy","ABC-122":"Code Review"}')" \
+      "$(moved_answer "$([ "$map" = ABC ] && echo 'Ready to Deploy' || echo Done)" "$LONG_STATUSES")"
+    out=$(hand "$MERGE_BLOCK" 2>"$TMP/err") || fail "task handoff exited non-zero with $map mapped: $(cat "$TMP/err")"
+    ! changes_sent | grep -qF 'id-ABC-100' || fail "moved the parent of an open slice with $map mapped: $(changes_sent)"
+    grep -qxF 'ABC-100 stays in In Progress: 1 of its 2 slices is still open (ABC-123)' "$TMP/err" ||
+      fail "did not say which slice is open with $map mapped: $(cat "$TMP/err")"
+    [ "$(q "select count(*) from handoffs where card = 'ABC-100'")" = 0 ] ||
+      fail "recorded something of ABC-100 with $map mapped: $(q "select * from handoffs where card = 'ABC-100'")"
+  done
+}
+
 # --- closed cards are archived on the merge, when archiving is on -----------
 
 # The settings file, with "archive" set to $1 (true or false).

@@ -354,8 +354,12 @@ sql_dollars() {
 # and the human's answer to it, come between the write-up phase and the
 # build phase, with no agent of their own: what the write-up agent said after
 # the approval is on them, as on a start row, so they go by the write-up's
-# session. What is not recorded has null in tokens and cost, never 0, and
-# adds nothing to its card's total.
+# session. So does the merge ocnus records of a sliced card once its last
+# open slice has merged, whose step is merged (merge_whole, in handoff.sh):
+# its slices did the build phase's work, each as a card of its own, so what
+# is on it is what the card's own write-up agent said after the approval.
+# What is not recorded has null in tokens and cost, never 0, and adds
+# nothing to its card's total.
 #
 # tokens and cost are JSON, as `task log --json` gives them:
 #   {"total", "input", "output", "cache_read", "cache_write", "cache_share",
@@ -397,7 +401,8 @@ cost_view() {
       from shown),
     phased as (
       select *,
-        case when step in ('new', 'define', 'plan', 'breakdown', 'research', 'quick') or (step = 'start' and status <> 'done')
+        case when step in ('new', 'define', 'plan', 'breakdown', 'research', 'quick', 'merged')
+            or (step = 'start' and status <> 'done')
             then 'write-up'
           when step in ('start', 'refresh', 'build', 'review', 'pr') then 'build' end as phase,
         case when step = 'new' or (step = 'start' and status = 'done') then next_at else at end as until,

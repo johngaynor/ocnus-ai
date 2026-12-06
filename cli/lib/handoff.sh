@@ -368,14 +368,16 @@ task_handoff() {
   #     as the approval's are.
   #   - Every pull request for the card has merged, so its work is finished.
   #     Whatever records the merge, ocnus's watch on the merges or a
-  #     hand-off, moves the card to Done, and a slice's parent once its
-  #     slices are closed, and archives what is closed (merge_linear).
+  #     hand-off, moves the card to Done, or where its team's map puts it at
+  #     merged, and a slice's parent once its slices are closed, and
+  #     archives what is closed (merge_linear).
   #   - The human has closed the card before it was built: a research
   #     card's end, research done with merged next, or define, plan or
   #     breakdown done with merged next, once the human said the card is
-  #     done (CLOSED_STEPS). It moves the card to Done the same way, keeps
-  #     each card that was not moved on the row's flags, as the approval
-  #     does (handoff_move), and archives what is closed. Nothing merged, so
+  #     done (CLOSED_STEPS). It moves the card to Done the same way, whatever
+  #     its team's map says for merged, since nothing merged, keeps each card
+  #     that was not moved on the row's flags, as the approval does
+  #     (handoff_move), and archives what is closed. Nothing merged, so
   #     there is no task to finish: its session, which recorded the end, is
   #     put away once its turn ends, as `task start` puts a write-up session
   #     away, in the tab named after the card (start_close and task_close,
@@ -432,21 +434,48 @@ handoff_move() {
 
 # Once every pull request for a card has merged and that is recorded, by
 # ocnus's watch on the merges or by a hand-off, its work is
-# finished: move the card to its team's first completed status, and for a
-# slice, the card it was sliced from too, once every one of that card's
-# sub-issues is closed; while any is open, the note names them. Then, with
-# archiving on, archive the card, and every other closed card of the space's
-# teams (archive.sh); with it off, Linear is asked nothing more. A card with
-# a parent or sub-issues is archived with its family, the parent and its
-# slices, once all of them are closed. The moves come first, so the merge of
-# a parent's last open slice finds the family closed, and archives all of it.
-# It says one line for each thing done or not done. A card that cannot be
-# moved or archived is a note, never a failure, since the merge is recorded
-# by now.
+# finished: move the card to its team's first completed status, or where its
+# team's map puts it at merged, and for a slice, the card it was sliced from
+# too, by its own team's map, once every one of that card's sub-issues is
+# closed; while any is open, the note names them. For a sliced card of a
+# team with a map, a slice whose merge is recorded counts as closed, and once
+# none is open the sliced card's own merge is recorded in the space too
+# (linear_move). A card the human closed merged nothing, so it is moved by
+# completed instead (handoff_move, in task_handoff), to the first completed
+# status, whatever the map says. Then, with archiving on, archive the card, and every other closed card of
+# the space's teams (archive.sh); with it off, Linear is asked nothing more.
+# A card with a parent or sub-issues is archived with its family, the parent
+# and its slices, once all of them are closed. The moves come first, so the
+# merge of a parent's last open slice finds the family closed, and archives
+# all of it. It says one line for each thing done or not done. A card that
+# cannot be moved or archived is a note, never a failure, since the merge is
+# recorded by now.
 #   merge_linear <space> <card ID, in upper case>
 merge_linear() {
-  linear_move_note "$2" completed || true
+  linear_move_note "$2" merged "$1" || true
   linear_archive_note "$1" "$2" || true
+}
+
+# Record the merge of a sliced card of a team with a map once the merge of
+# its last open slice is recorded, in the space that merge was recorded in:
+# a row of the card's own, whose step is merged, done with merged next, as a
+# merge is, and naming that slice. No step recorded it and no time went into
+# it, so the log gives it none (log_view). Nothing is recorded when the
+# card's merge is its latest row already. It says what became of it, and
+# never stops: the slice's merge is recorded by now.
+#   merge_whole <space> <the sliced card> <its slice whose merge was recorded>
+merge_whole() {
+  local space=$1 card=$2 slice=$3 id=''
+  if have_sqlite && store_ready; then
+    id=$(store_handoff --unless-merged "$space" "$card" merged done merged \
+      "$slice, the last of $card's slices that was open, has merged, so $card counts as merged. Recorded by ocnus." \
+      '' '' '' '' '' '') || id=''
+  fi
+  case $id in
+    merged) ;;
+    '' | *[!0-9]*) say "$card's merge could not be recorded in '$space', though none of its slices is open" ;;
+    *) say "$card's merge is recorded in '$space': none of its slices is open" ;;
+  esac
 }
 
 # --- the log ----------------------------------------------------------------
@@ -469,7 +498,11 @@ merge_linear() {
 # requests have merged, and nothing comes after. A card the human closed
 # before it was built ends with the same row from research, define, plan or
 # breakdown (CLOSED_STEPS), with nothing merged, so it is told as closed: in
-# what, in state, and as the card's word in its own JSON, Closed.
+# what, in state, and as the card's word in its own JSON, Closed. A sliced
+# card of a team with a map has a merge of its own once its last open slice
+# has merged, a row whose step is merged (merge_whole): ocnus recorded it,
+# no step, so like a start row it has no time, and it reads as merged, its
+# what saying its last slice merged.
 #
 # What Herdr says about each card's agent (agents.sh) is read for each run of
 # the log and never stored: it is joined onto the view, as the table agents,
@@ -526,7 +559,7 @@ log_view() {
       window w as (partition by card order by id)),
     timed as (
       select *,
-        case when step = 'new' or (step = 'start' and status <> 'answered') or prev_at is null then null
+        case when step in ('new', 'merged') or (step = 'start' and status <> 'answered') or prev_at is null then null
           else max(cast(strftime('%%s', at) - strftime('%%s', prev_at) as integer), 0) end as seconds,
         case when after is null and status = 'needs-human'
           then max(cast(strftime('%%s', 'now') - strftime('%%s', at) as integer), 0) end as open_seconds
@@ -536,10 +569,12 @@ log_view() {
         case when step = 'new' or (step = 'start' and status = 'done') then 'start'
           when status = 'answered' and before = 'needs-human' then 'wait'
           else 'step' end as kind,
-        status || case when next is null then ''
-          when step in ($CLOSED_STEPS_SQL) and status = 'done' and next = 'merged' then ', then closed'
-          else ', then ' || next end as what,
+        case when step = 'merged' then 'its last slice merged'
+          else status || case when next is null then ''
+            when step in ($CLOSED_STEPS_SQL) and status = 'done' and next = 'merged' then ', then closed'
+            else ', then ' || next end end as what,
         case when step = 'new' or (step = 'start' and status = 'done') then 'started'
+          when step = 'merged' then 'merged'
           when status = 'done' then step || ' done'
           when status = 'needs-human' then step || ' asked a question'
           when status = 'answered' then 'answered'

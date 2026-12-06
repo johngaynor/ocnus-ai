@@ -557,3 +557,36 @@ case_task_start_says_the_blockers_were_not_checked() {
     *) fail "did not say the blockers were not checked with Linear out of reach: $out" ;;
   esac
 }
+
+# A card of a team with a map that blocks another is done once its merge is
+# recorded, wherever the map has put it: with ABC mapping merged to Ready to
+# Deploy, task start holds ABC-122 while ABC-121, in Ready to Deploy, has no
+# merge recorded, and holds it no more once it has. A merge recorded of a
+# card of a team with no map frees nothing on its own: XYZ-7, in In Review,
+# holds ABC-122 whatever the store holds of it.
+case_task_start_holds_a_card_until_its_mapped_blockers_merge_is_recorded() {
+  task_demo api
+  team_map ABC merged 'Ready to Deploy'
+  local both='{"ABC-121":"Ready to Deploy","XYZ-7":"In Review"}'
+  linear_answers "$(blocked_card_answer ABC-122 'Insert task here' feat Todo "$both")" \
+    "$(blocked_card_answer ABC-122 'Insert task here' feat Todo "$both")" \
+    "$(blocked_card_answer ABC-122 'Insert task here' feat Todo '{"ABC-121":"Ready to Deploy"}')" \
+    "$(move_answer ABC-122 Todo)" "$(moved_answer 'In Progress')"
+  out=$("$E" task start demo ABC-122 2>&1) && fail "task start exited zero with no merge recorded: $out"
+  case $out in
+    *"  blocker   ABC-121, in Ready to Deploy, blocks ABC-122"$'\n'"  blocker   XYZ-7, in In Review, blocks ABC-122"$'\n'*) ;;
+    *) fail "did not hold ABC-122 for both of its blockers: $out" ;;
+  esac
+  made_nothing ABC-122
+  merged_in_store ABC-121
+  merged_in_store XYZ-7
+  : > "$TMP/curl-calls.log"
+  out=$("$E" task start demo ABC-122 2>&1) && fail "task start exited zero while XYZ-7 holds the card: $out"
+  case $out in *"  blocker   XYZ-7, in In Review, blocks ABC-122"*) ;; *) fail "did not hold ABC-122 for XYZ-7: $out" ;; esac
+  case $out in *"ABC-121, in"*) fail "held ABC-122 for ABC-121, whose merge is recorded: $out" ;; esac
+  made_nothing ABC-122
+  out=$("$E" task start demo ABC-122 2>&1) || fail "task start exited non-zero once ABC-121's merge is recorded: $out"
+  [ "$(branch_of "$T/abc-122-insert-task-here/api" 2>&1)" = feat/abc-122-insert-task-here ] ||
+    fail "no task on feat/abc-122-insert-task-here: $(ls "$T" 2>&1)"
+  case $out in *held* | *blocker*) fail "spoke of blockers: $out" ;; esac
+}

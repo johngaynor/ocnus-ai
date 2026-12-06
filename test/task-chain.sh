@@ -569,6 +569,80 @@ case_task_merges_goes_by_the_status_in_a_team_with_no_map() {
     fail "the merge's flags do not go by the status for a team with no map: $(merged_flags)"
 }
 
+# With ABC mapping merged to Ready to Deploy, ABC-1's merge moves it there,
+# not to Done, and frees the cards it blocks all the same, since its merge
+# is recorded: the watch starts ABC-5, whose approval is recorded, and task
+# start holds nothing for ABC-1, in Ready to Deploy. ABC-6 is blocked by
+# ABC-7 too, in Ready to Deploy with no merge recorded, which still holds it:
+# the merge's flags say so, and a comment on ABC-6 in Linear.
+case_task_merges_starts_the_cards_a_mapped_merge_frees() {
+  local deploy='{"ABC-1":"Ready to Deploy"}'
+  merges_demo api
+  "$E" space team demo ABC >/dev/null || fail "could not set demo's team"
+  team_map ABC merged 'Ready to Deploy'
+  approval_recorded ABC-5
+  approval_recorded ABC-6
+  STARTS=()
+  start_answers ABC-5 'Next slice' "$deploy"
+  ready_ran 0
+  gh_answers api "$(pr_answer MERGED "$API_PR" 600)"
+  linear_answers "$(move_answer ABC-1 'Code Review' "$LONG_STATUSES")" "$(moved_answer 'Ready to Deploy' "$LONG_STATUSES")" \
+    "$(blocks_answer ABC-1 'Ready to Deploy' "[$(waiting_card ABC-5 Todo "$deploy"),
+      $(waiting_card ABC-6 Todo '{"ABC-1":"Ready to Deploy","ABC-7":"Ready to Deploy"}')]")" \
+    "${STARTS[@]}" "$(comment_answer ABC-6)"
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "exited $MERGES_CODE: $MERGES_OUT"
+  [ "$(abc1_rows | grep -c '^pr done merged$')" = 1 ] || fail "the merge is not recorded once: $(abc1_rows) $MERGES_OUT"
+  case $(changes_sent) in
+    *'"id":"id-ABC-1"'*'"stateId":"l-deploy"'*) ;;
+    *) fail "did not move ABC-1 to Ready to Deploy: $(changes_sent)" ;;
+  esac
+  chain_started ABC-5 abc-5-next-slice 'a card whose blocker merged into Ready to Deploy'
+  chain_left ABC-6 'a card a blocker with no merge recorded still holds'
+  [ "$(merged_flags)" = 'ABC-5 was started; ABC-6 was not started: ABC-7, in Ready to Deploy, still blocks it (a comment on it in Linear says so)' ] ||
+    fail "the merge's flags do not say what became of each card: $(merged_flags)"
+  [ "$(curl_count)" = 7 ] ||
+    fail "asked Linear $(curl_count) times, not 7: two for the move, one for the cards ABC-1 blocks, three for the start and one for the comment: $(curl_calls)"
+}
+
+# With ABC mapping merged to Ready to Deploy, the merge of ABC-1, the last
+# open slice of ABC-40, its other slice ABC-2 merged and waiting in Ready to
+# Deploy, moves ABC-1 and then ABC-40 to Ready to Deploy, and records
+# ABC-40's merge, so that task log shows it as merged. That frees ABC-50,
+# which ABC-40 blocks, though ABC-40 is not closed in Linear: the watch
+# starts it, and task start holds nothing for ABC-40.
+case_task_merges_starts_what_a_sliced_card_blocks_once_its_last_slice_merges() {
+  local above='{"ABC-40":"Ready to Deploy"}'
+  merges_demo api
+  "$E" space team demo ABC >/dev/null || fail "could not set demo's team"
+  team_map ABC merged 'Ready to Deploy'
+  merged_in_store ABC-2
+  approval_recorded ABC-50
+  STARTS=()
+  start_answers ABC-50 'After the parts' "$above"
+  ready_ran 0
+  gh_answers api "$(pr_answer MERGED "$API_PR" 600)"
+  linear_answers "$(move_answer ABC-1 'Code Review' "$LONG_STATUSES" '' ABC-40 'In Progress' \
+      '{"ABC-2":"Ready to Deploy","ABC-1":"Code Review"}')" \
+    "$(moved_answer 'Ready to Deploy' "$LONG_STATUSES")" "$(moved_answer 'Ready to Deploy' "$LONG_STATUSES")" \
+    "$(blocks_answer ABC-1 'Ready to Deploy' '[]' ABC-40 'Ready to Deploy' "[$(waiting_card ABC-50 Todo "$above")]")" \
+    "${STARTS[@]}"
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "exited $MERGES_CODE: $MERGES_OUT"
+  [ "$(abc1_rows | grep -c '^pr done merged$')" = 1 ] || fail "the merge is not recorded once: $(abc1_rows) $MERGES_OUT"
+  case $(changes_sent | tr '\n' ' ') in
+    *'"id":"id-ABC-1"'*'"stateId":"l-deploy"'*'"id":"id-ABC-40"'*'"stateId":"l-deploy"'*) ;;
+    *) fail "did not move ABC-1, then ABC-40, to Ready to Deploy: $(changes_sent)" ;;
+  esac
+  [ "$(rows_of ABC-40)" = 'merged done merged' ] || fail "did not record ABC-40's merge once: $(rows_of ABC-40)"
+  out=$("$E" task log demo 2>&1)
+  printf '%s\n' "$out" | grep -Eq '^ABC-40 +merged +for ' || fail "the log does not show ABC-40 as merged: $out"
+  chain_started ABC-50 abc-50-after-parts 'a card a sliced card blocks'
+  [ "$(merged_flags)" = 'ABC-50 was started' ] || fail "the merge's flags do not say ABC-50 was started: $(merged_flags)"
+  [ "$(curl_count)" = 7 ] ||
+    fail "asked Linear $(curl_count) times, not 7: three for the moves, one for the cards ABC-1 blocks and three for the start: $(curl_calls)"
+}
+
 # --- tasks: the catch-up, task ready ----------------------------------------
 
 # The space demo, whose team is ABC, on the repo api, with herdr-core running
