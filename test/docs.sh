@@ -10,9 +10,11 @@
 
 # The docs written one sentence per line, from the repo's root, a line each,
 # beside every file under guide/ and herdr/guide/ that docs_files lists. A
-# card that writes another doc so, such as a README, adds it here.
+# card that writes another doc so, such as GLOSSARY.md, adds it here.
 ONE_SENTENCE_PER_LINE='
 CLAUDE.md
+README.md
+herdr/README.md
 '
 
 # Text that the line before each list cards add to holds, which finds it.
