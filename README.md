@@ -54,10 +54,7 @@ agent alone (see [Tasks](#tasks)).
 
 - [Herdr](https://herdr.dev), with the `herdr-app` and `hc` commands its
   install brings, and `~/.local/bin`, where it puts them, on your `PATH`.
-  Its app has to be opened once, and signed in, before
-  ocnus's panels can be linked into it, but not before
-  `ocnus install`; see
-  [herdr/README.md](herdr/README.md#set-up-a-clean-machine).
+  Its app has to be opened once, and signed in, before ocnus's panels can be linked into it, but not before `ocnus install`; see [herdr/guide/set-up-a-clean-machine.md](herdr/guide/set-up-a-clean-machine.md).
 - [Claude Code](https://claude.com/claude-code), as the `claude` command: the
   harness each agent runs in, unless `OCNUS_HARNESS` names another.
 - Node, with npm, to install ocnus and to update it; see
@@ -69,9 +66,9 @@ agent alone (see [Tasks](#tasks)).
 
 **What is still off.** `task start` runs no repo's `setup` recipe unless
 `OCNUS_SETUP=1` is set, while the local environment each task gets is
-worked out. Until then the build step itself installs into each worktree what
-the tests need, and [`just`](https://just.systems) matters only once setup is
-on; see [what a repo provides](herdr/README.md#what-a-repo-provides). On
+worked out.
+Until then the build step itself installs into each worktree what the tests need, and [`just`](https://just.systems) matters only once setup is on; see [what a repo provides](herdr/guide/what-a-repo-provides.md).
+On
 Linux, the CPU mod in the `default` layout shows an error where its reading
 would be, since it reads macOS's `/usr/bin/top`, and so does the Memory mod
 above it, which reads macOS's `sysctl`, `vm_stat` and `ps`.
@@ -85,7 +82,7 @@ ocnus install
 
 `ocnus install` links this repo into the tools on a machine, and
 `ocnus update` keeps it current.
-That covers the Herdr setup, the skills, and the three phase profiles in [agents/](agents/), which it links into `~/.claude/agents`; see [herdr/README.md](herdr/README.md) for the full walkthrough.
+That covers the Herdr setup, the skills, and the three phase profiles in [agents/](agents/), which it links into `~/.claude/agents`; see [herdr/guide/set-up-a-clean-machine.md](herdr/guide/set-up-a-clean-machine.md) for the full walkthrough.
 `install` ends by telling you to switch Herdr to the `default`
 layout, which holds ocnus's panels: the Ocnus spaces panel, the Cards
 and Steps panels, the Step counts section right above the Usage section,
@@ -168,8 +165,8 @@ only when an `ocnus` command wakes it.
 terminal, is running. Not running is in order, since `task new` and
 `task start` start it; Herdr not installed is a problem, which makes `status`
 exit non-zero. The app being closed is in order, and so is Herdr never
-opened: the mods and layouts are then listed as `waiting`. See
-[herdr/README.md](herdr/README.md#keeping-a-machine-up-to-date).
+opened: the mods and layouts are then listed as `waiting`.
+See [herdr/guide/keeping-a-machine-up-to-date.md](herdr/guide/keeping-a-machine-up-to-date.md).
 
 Under `Watch on the merges:`, `status` also shows ocnus's watch on the
 merges (see [Tasks](#tasks)), from what it leaves, and never starts it. The
@@ -199,8 +196,8 @@ Both start `claude` without `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN`,
 even when your shell profile or the terminal you run them from exports them,
 so the agent runs on the Claude subscription you signed in to with `/login`,
 not on the API, unless you switch every agent to an Anthropic API key you
-save for ocnus, with `ocnus billing api` (see below). See
-[herdr/README.md](herdr/README.md#ocnuss-variables).
+save for ocnus, with `ocnus billing api` (see below).
+See [herdr/guide/ocnuss-variables.md](herdr/guide/ocnuss-variables.md).
 For a research card, `task new` starts the agent with a third phase profile, `ocnus-research`, which has no `Edit` or `Write` tool and can search and read the web (see [Tasks](#tasks)).
 
 Each of the four profiles you can set, `write-up`, `build` and the two dev profiles, runs on the model and effort you pick for it, kept in `~/.config/ocnus/settings.json`.
@@ -473,8 +470,8 @@ Your spaces live in `~/.config/ocnus/spaces`, outside this repo, so
 they are never published and survive updates.
 A machine set up before keeps `~/.config/ocnus/projects` and `PROJECT.md`:
 while it has no `spaces` folder, ocnus finds its spaces where they are,
-makes a new one there too and moves nothing. See
-[herdr/README.md](herdr/README.md#spaces) for how a space is laid out.
+makes a new one there too and moves nothing.
+See [herdr/guide/spaces.md](herdr/guide/spaces.md) for how a space is laid out.
 
 `space new` also marks the space's folder as trusted in Claude Code's own
 file, `~/.claude.json`, so an agent started there is not stopped by the "do
@@ -1067,7 +1064,8 @@ or only one of the two, stops it as well.
 Setup is off for now, while the local environment each task gets is worked
 out. With `OCNUS_SETUP=1`, a repo that has a `justfile` with a `setup`
 recipe gets `just setup` run in the task's tab, so the checkout is ready to
-work in. See [what a repo provides](herdr/README.md#what-a-repo-provides).
+work in.
+See [what a repo provides](herdr/guide/what-a-repo-provides.md).
 
 Then the task's tab runs this as its command, after `just setup` when setup
 runs, so the agent starts once the checkout is ready, and nothing is typed
@@ -1486,8 +1484,8 @@ EOF
 The title is one argument and the description is on stdin; `--team <team>`
 names the team, and `--json` prints one line for programs. The card is then
 like any card nobody has started: `task ls` lists it under Backlog, and the
-Cards panel shows it with Start. See
-[herdr/README.md](herdr/README.md#the-brainstorm-chat).
+Cards panel shows it with Start.
+See [herdr/guide/the-brainstorm-chat.md](herdr/guide/the-brainstorm-chat.md).
 
 Each skill also runs on its own in any Claude Code session, as
 `/sdlc-refresh ABC-122`, `/sdlc-build ABC-122`, `/sdlc-review ABC-122` or
@@ -1657,8 +1655,7 @@ period beside `--card` or a card that is not a card ID, is refused with a
 message on stderr, exit 1 and nothing on stdout, so a program never reads
 words as JSON.
 
-See [herdr/README.md](herdr/README.md#recording-the-host) for what a
-reading holds, and for every key of a card's JSON.
+See [herdr/guide/recording-the-host/readings.md](herdr/guide/recording-the-host/readings.md) for what a reading holds, and [herdr/guide/recording-the-host/card-report.md](herdr/guide/recording-the-host/card-report.md) for every key of a card's JSON.
 
 ## Releasing
 

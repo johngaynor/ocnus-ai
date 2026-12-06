@@ -14,9 +14,11 @@ change nothing in the change itself.
 
 ## Before you start
 
-Read the repo's `CLAUDE.md`, `README.md` and `herdr/README.md`. They hold the
-rules a change has to keep, such as the lists a new file or test case must be
-added to. Read them in the worktree you check, not in the live checkout.
+Read the repo's `CLAUDE.md`, and the docs on what the change touches, found
+from `README.md` and from the index in `herdr/README.md`, which links each file
+under `herdr/guide/`. They hold the rules a change has to keep, such as the
+lists a new file or test case must be added to. Read them in the worktree you
+check, not in the live checkout.
 
 ## Rules
 

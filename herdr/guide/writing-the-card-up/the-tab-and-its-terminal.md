@@ -23,7 +23,7 @@
   `hc ls --label ocnus.space=<space>` lists a space's agents.
   When the app opens the tab and its terminal cannot be labelled, a note says so, and the agent runs as it is.
 - **herdr-core is started when it is not running**, with `hc server start`, and `task new` says so and goes on.
-  It starts without the variables of a Claude Code session that `task new` was run from (see [ocnus's variables](../../README.md#ocnuss-variables)).
+  It starts without the variables of a Claude Code session that `task new` was run from (see [ocnus's variables](../ocnuss-variables.md)).
   When Herdr is not installed, which is `herdr-app` or `hc` not found, it stops with Herdr's install line.
   When herdr-core does not start, it stops with what `hc` said, and says to run `hc server start`.
   Either way it stops before anything is opened.

@@ -26,7 +26,7 @@ ocnus task ls <space> [--json]
 - **The key is one of ocnus's variables, `LINEAR_API_KEY`.**
   `linear key` writes it as a line of ocnus's env file, `~/.config/ocnus/.env`, which only you can read.
   A key you export in your shell works too, and wins over the file.
-  See [ocnus's variables](../README.md#ocnuss-variables).
+  See [ocnus's variables](ocnuss-variables.md).
 - **The key is never shown.**
   It is handed to `curl` on its stdin, never as an argument, and no message prints it.
   To take it off the machine, delete its line from the env file.
@@ -34,7 +34,7 @@ ocnus task ls <space> [--json]
   It says when the key works, when none is saved, when Linear rejects it, and when it could not be checked.
   For a key that works, it also checks whether the key can change cards, with a change that changes nothing.
   A rejected key and a key that cannot change cards make it exit non-zero.
-  See [Keeping a machine up to date](../README.md#keeping-a-machine-up-to-date).
+  See [Keeping a machine up to date](keeping-a-machine-up-to-date.md).
 - **When it cannot list, it says which thing is wrong:** no key saved, a key Linear rejects, Linear out of reach, something between this machine and Linear answering for it (a proxy's or a firewall's page), a space with no team, a `teams` file it cannot read, a line of that file that is not a team key, or a team key Linear does not have.
 - **The `teams` file can be edited by hand.**
   Keys may be in lower case, a `#` starts a comment, and blank lines and white space are skipped.

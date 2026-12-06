@@ -11,7 +11,7 @@
   | `app:athlete billing` | two repos: `app` for `athlete`, and all of `billing` |
 
   A repo that is not named gets no worktree and no setup; read it through the space's `links/`.
-  A group is the repo's own word for a part of itself (see [What a repo provides](../../README.md#what-a-repo-provides)): lowercase letters, digits and dashes.
+  A group is the repo's own word for a part of itself (see [What a repo provides](../what-a-repo-provides.md)): lowercase letters, digits and dashes.
   ocnus passes it on and does not check that the repo knows it.
   A repo whose folder name has a colon in it cannot be named as a target.
 
