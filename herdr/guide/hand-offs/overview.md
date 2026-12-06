@@ -45,6 +45,7 @@ When it cannot push or open a pull request, such as when `gh` is not signed in o
 It does the same with `start`, since only `task start` records that step.
 A research card has one step of its own, `research`, which hands on to `merged` once you close the card, and `task log` tells that end as closed (see [Research cards](../research-cards.md)).
 So do define, plan and breakdown once you tell the write-up agent that the card is done, as when other cards have built what it asks: the card moves to Done, `task log` tells that end as closed too, and its session is put away by itself (see [Hand-offs: cards closed before they are built](closed-cards.md)).
+When you tell the write-up agent or a research card's agent to cancel the card instead, the end carries `closed: canceled`, and the card moves to Canceled, never to Done.
 The agent records each hand-off itself, with the block on stdin:
 
 ```sh

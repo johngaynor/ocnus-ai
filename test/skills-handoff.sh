@@ -1,8 +1,8 @@
 # Tests for how a card goes from step to step, as the skills and the prompts
 # that drive them say: the handoff block every step skill shares, the command
 # that records each hand-off, the answer recorded first, a done block before
-# the next step, the prompts of task new and task build, and the hand-off
-# that closes a card during its write-up.
+# the next step, the prompts of task new and task build, and the hand-offs
+# that close a card or cancel it during its write-up or research.
 # No agent runs here: these only read the text. Sourced by test/run.sh.
 
 # What the skills areas share.
@@ -155,6 +155,51 @@ case_write_up_skills_close_the_card_with_merged_next() {
     case $line in
       *'`merged` means I have closed the card'*'puts this session away once your turn ends'*'run nothing after it'*) ;;
       *) fail "prompts/$p.md's done bullet does not say that merged ends the run there: $line" ;;
+    esac
+  done
+}
+
+# When the human says at define, plan, breakdown or research to cancel the
+# card, the step ends it with closed: canceled, which moves it to Canceled,
+# never to Done. The three write-up skills' row for a card the human closes
+# covers a cancel too, with closed: done for done; sdlc-research's section 5
+# has a bullet for a cancel, and section 7's block has the closed line, after
+# the summary, as task handoff prints it back. The done bullet of each prompt
+# that drives one of those steps says a cancel ends at Canceled. Before this
+# change no skill said how to cancel a card, and each said it went to Done.
+case_skills_cancel_the_card_with_closed_canceled() {
+  local s p row bullet block line want text
+  for s in sdlc-define sdlc-plan sdlc-breakdown; do
+    row=$(awk '/^## / { table = ($0 == "## If something goes wrong") } table && /^\| The human says the card is done/' \
+      "$REPO/skills/$s/SKILL.md")
+    [ -n "$row" ] || { fail "$s's If something goes wrong has no row for a card the human closes"; continue; }
+    for want in '| The human says the card is done, as when other cards have built what it asks, or says to cancel it |' \
+        '`closed: done` when they said the card is done' '`closed: canceled` when they said to cancel it' \
+        "for \`closed: canceled\` to its team's first canceled status, never to Done"; do
+      case $row in *"$want"*) ;; *) fail "$s's row for a card the human closes does not say: $want" ;; esac
+    done
+  done
+  text=$(research_skill)
+  [ -n "$text" ] || { fail "there is no skills/sdlc-research/SKILL.md"; return; }
+  bullet=$(printf '%s\n' "$text" | grep -E '^- \*\*They say to cancel the card\*\*')
+  [ -n "$bullet" ] || fail "sdlc-research's section 5 has no bullet for a card the human says to cancel"
+  for want in 'Make no card' 'hand off as `done` with the line `closed: canceled`' 'Canceled in Linear, never to Done'; do
+    case $bullet in *"$want"*) ;; *) fail "sdlc-research's bullet for a cancel does not say: $want" ;; esac
+  done
+  block=$(printf '%s\n' "$text" | awk '/^## 7\./ { on = 1 } on && /^## The handoff block/ { exit } on')
+  case $block in
+    *$'next: merged\nsummary: '*$'\nclosed: <done, or canceled when the human said to cancel the card>\nEOF'*) ;;
+    *) fail "sdlc-research's section 7 block has no closed line after its summary: $block" ;;
+  esac
+  case $block in
+    *"with \`closed: canceled\` to its team's first canceled status, never to Done"*) ;;
+    *) fail "sdlc-research's section 7 does not say a cancel moves the card to Canceled, never to Done" ;;
+  esac
+  for p in task-new task-quick task-research; do
+    line=$(grep -E '^- `done`:' "$REPO/prompts/$p.md")
+    case $line in
+      *'ocnus moves the card to Done, or to Canceled when I said to cancel it,'*) ;;
+      *) fail "prompts/$p.md's done bullet does not say a cancel moves the card to Canceled: $line" ;;
     esac
   done
 }

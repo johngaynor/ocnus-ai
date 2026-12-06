@@ -9,9 +9,6 @@
 
 # --- research ---------------------------------------------------------------
 
-# The research skill's text.
-research_skill() { cat "$REPO/skills/sdlc-research/SKILL.md" 2>/dev/null; }
-
 # The research profile has only the tools a research card's agent uses: it
 # reads the space's repos and the web, and writes on the card alone, so it
 # has no Edit or Write. Its Linear tools are the write-up profile's.

@@ -1,12 +1,14 @@
 # The `agent-settings` mod
 
 The settings button, a cog at the right end of the tab bar, or of the banner strip on `vibe`, and the popup it opens: the model and effort of each phase profile and dev profile, then the breakdown approval, the chain, archiving, the tests setting, billing, stacking and host recording, each of which a click changes.
-See [The settings button](#the-settings-button).
+On `vibe`, where it has room, the banner strip shows the profiles too, each a click from a change.
+See [The settings button](#the-settings-button) and [The strip on `vibe`](#the-strip-on-vibe).
 
 ## The settings button
 
 On the `default` layout, the tab bar is a row: Herdr's tabs, which take the room and drag the window as before, then the settings button at the right end.
-On `vibe`, which has no tab bar, the same button is at the right end of the banner strip, at the top of the right column, beside the Ocnus banner (see [The `ocnus-banner` mod](ocnus-banner.md)), and opens the same popup.
+On `vibe`, which has no tab bar, the same button is at the right end of the banner strip, at the top of the right column, right of the Ocnus banner (see [The `ocnus-banner` mod](ocnus-banner.md)).
+Where the strip has room for the profiles, it opens the popup with the seven settings alone, and otherwise the same popup (see [The strip on `vibe`](#the-strip-on-vibe)).
 
 - **The button is a cog.**
   Hover it to see that it opens ocnus's settings; a screen reader says the same.
@@ -32,3 +34,24 @@ On `vibe`, which has no tab bar, the same button is at the right end of the bann
   The seven settings come from `ocnus approval --json`, `ocnus chain --json`, `ocnus linear archive --json`, `ocnus tests --json`, `ocnus billing --json`, `ocnus stack --json` and `ocnus host --json`, and are set with those commands.
   The mod reads no file, so the button and the command always agree.
   When `ocnus` is not on Herdr's `PATH`, it runs the copy the mod is linked from.
+
+## The strip on `vibe`
+
+On `vibe`, the mod is the banner strip right of the Ocnus banner: the layout gives it `"props": { "strip": true }`, and it takes the room the banner's 190px leave.
+`default` and `showcase` give it no prop, so there it is the settings button alone.
+
+- **Where the right column is 517px wide or more, the strip shows a row for each of the five profiles**, beside the banner and before the cog.
+  That is the banner's 190px and the strip's 327px: the line after the banner, the rows, and the cog at the right end.
+  A row is 20px tall, with 2px between two rows: the profile's name, then its model and its effort, each in a box with a ▾.
+  Hover a name to see what starts on it, as in the popup.
+- **A click on a model or an effort lists its choices**, in a popup at the pointer: the same choices as in the popup, with the one it is set to marked.
+  Picking one runs `ocnus profile set` and closes the popup, and the strip reads the profiles again, so the row and `ocnus profile ls` agree.
+  What ocnus refuses shows in that popup, in its words, with the choices still there to pick another.
+- **There, the cog opens the popup with the seven settings alone**, since the profiles are in the strip.
+- **Where the right column is narrower, the strip shows the banner and the cog**, and the cog opens the whole popup.
+  Resizing the window or dragging the columns switches between the two as it goes, and nothing in the strip clips or overlaps.
+  Which one shows is worked out in `fit.js`, from the strip's width and the widths it draws, which the tests run with node.
+- **The strip shows what ocnus says now.**
+  It reads the profiles with `ocnus profile ls --json` when it starts, again within a second of a change made from any of the mod's popups, and every 30 seconds while the window can be seen, so a change made with `ocnus profile set` shows within that.
+  When ocnus cannot read them, what it said shows on one line in place of the rows, and whole on hover.
+- **Its colours are the theme's**, so it reads in a light theme and a dark one.

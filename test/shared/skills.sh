@@ -75,3 +75,8 @@ profile_tools_are() {
   tools=$(profile_field "$1" tools)
   [ "$tools" = "$2" ] || fail "${1##*/} has the tools '$tools', not '$2'"
 }
+
+# --- research ---------------------------------------------------------------
+
+# The research skill's text.
+research_skill() { cat "$REPO/skills/sdlc-research/SKILL.md" 2>/dev/null; }
