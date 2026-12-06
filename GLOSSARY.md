@@ -223,8 +223,8 @@ Code's own list of options, a plan to approve, or a sign-in. `task log`
 says that such an agent is waiting in its tab.
 
 **The Question**, with a capital Q, is something else: the section the research step writes on a research card, saying what the card asks and what would count as an answer.
-The research step writes two more after it: the Findings, which open with the answer, and the Notes, the material the Findings rest on.
-The research step's own question, whether the Findings answer the card so that it can be closed, is a choice.
+The research step writes two more after it: the Findings, which open with the answer and end with the cards the step proposes to build, and the Notes, the material the Findings rest on.
+The research step's own question, which of those cards to make before the card is closed, or whether to look further, is a choice, and so is the one it asks when the Findings propose none, whether they answer the card so that it can be closed.
 
 ## Phase profile and dev profile
 
