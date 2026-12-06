@@ -1,6 +1,7 @@
-# Tests for install, update and status. Sourced by test/run.sh.
+# Tests for install, update and status, and for how cli/ocnus loads cli/lib/:
+# every file there, with no list. Sourced by test/run.sh.
 
-install_links_everything() {
+case_install_links_everything() {
   "$E" install >/dev/null || fail "install exited non-zero"
   is_link_to "$APP/mods/cpu" "$REPO/herdr/mods/cpu" || fail "cpu mod not linked"
   is_link_to "$APP/mods/layout-switch" "$REPO/herdr/mods/layout-switch" || fail "layout-switch not linked"
@@ -9,21 +10,64 @@ install_links_everything() {
   is_link_to "$HOME/.local/bin/ocnus" "$REPO/cli/ocnus" || fail "ocnus not linked onto PATH"
 }
 
-install_is_repeatable() {
+case_install_is_repeatable() {
   "$E" install >/dev/null
   out=$("$E" install) || fail "second install exited non-zero"
   case $out in *"nothing new to link"*) ;; *) fail "second install linked something: $out" ;; esac
 }
 
-works_through_the_path_link() {
+case_works_through_the_path_link() {
   stub_core
   "$E" install >/dev/null
   "$HOME/.local/bin/ocnus" status >/dev/null || fail "status through the PATH link failed"
 }
 
+# A file put in cli/lib/ is loaded by every command, with no change to
+# cli/ocnus. This one notes the command it was loaded for.
+case_ocnus_loads_a_new_file_in_its_lib() {
+  local cmd
+  stub_core
+  printf 'echo "loaded for ${1:-}" >> %q\n' "$TMP/loaded" > "$REPO/cli/lib/made-up.sh"
+  for cmd in help status; do
+    "$E" "$cmd" > /dev/null 2>&1
+    grep -qxF "loaded for $cmd" "$TMP/loaded" 2>/dev/null || fail "$cmd did not load cli/lib/made-up.sh"
+  done
+  cmp -s "$E" "$ROOT/cli/ocnus" || fail "cli/ocnus was changed"
+}
+
+# No file in cli/lib/ runs code as it loads that needs another loaded first,
+# so cli/ocnus can load them in any order. Each loads alone after what
+# cli/ocnus sets above them, under its set -euo pipefail, and prints nothing.
+case_each_lib_loads_alone() {
+  local lib out
+  grep -q '^# --- the rest of the CLI' "$E" || { fail "cli/ocnus has no line that starts the rest of the CLI"; return; }
+  sed '/^# --- the rest of the CLI/,$d' "$E" > "$REPO/cli/head"
+  for lib in "$REPO"/cli/lib/*.sh; do
+    { cat "$REPO/cli/head"; printf '. %q\n' "$lib"; } > "$REPO/cli/alone"
+    out=$(bash "$REPO/cli/alone" 2>&1) || { fail "cli/lib/${lib##*/} does not load alone: $out"; continue; }
+    [ -z "$out" ] || fail "cli/lib/${lib##*/} printed as it loaded: $out"
+  done
+}
+
+# With no files in cli/lib/, or no cli/lib/ at all, as when ocnus was
+# installed in part, a command says to reinstall ocnus and exits 1.
+case_ocnus_says_to_reinstall_with_no_libs() {
+  local out code
+  rm -f "$REPO"/cli/lib/*.sh
+  out=$("$E" help 2>&1)
+  code=$?
+  [ "$code" = 1 ] || fail "with cli/lib/ empty, help exited $code, not 1: $out"
+  [ "$out" = "ocnus: $REPO/cli/lib is missing or empty; reinstall ocnus" ] || fail "with cli/lib/ empty, did not say to reinstall ocnus: $out"
+  rm -rf "$REPO/cli/lib"
+  out=$("$E" help 2>&1)
+  code=$?
+  [ "$code" = 1 ] || fail "with no cli/lib/, help exited $code, not 1: $out"
+  [ "$out" = "ocnus: $REPO/cli/lib is missing or empty; reinstall ocnus" ] || fail "with no cli/lib/, did not say to reinstall ocnus: $out"
+}
+
 # What is new in the repo since install is linked by update: a mod, a skill
 # and a profile, each with a name no real one has.
-update_links_what_is_new() {
+case_update_links_what_is_new() {
   "$E" install >/dev/null
   mkdir "$REPO/herdr/mods/made-up-mod" && echo x > "$REPO/herdr/mods/made-up-mod/main.js"
   echo '{}' > "$REPO/herdr/mods/made-up-mod/mod.json"
@@ -35,7 +79,7 @@ update_links_what_is_new() {
   is_link_to "$AG/made-up-profile.md" "$REPO/agents/made-up-profile.md" || fail "new profile not linked"
 }
 
-update_removes_stale_links() {
+case_update_removes_stale_links() {
   "$E" install >/dev/null
   rm -rf "$REPO/herdr/mods/cpu"
   rm "$REPO/herdr/layouts/test.json"
@@ -48,7 +92,7 @@ update_removes_stale_links() {
 # On a clone, git leaves a renamed or removed mod's folder behind when it
 # still holds the files herdr-app check writes, which herdr/.gitignore
 # ignores. update drops the link and leaves the folder.
-update_drops_a_mod_left_without_mod_json() {
+case_update_drops_a_mod_left_without_mod_json() {
   "$E" install >/dev/null
   rm "$REPO/herdr/mods/cpu/main.js" "$REPO/herdr/mods/cpu/mod.json"
   echo '{}' > "$REPO/herdr/mods/cpu/jsconfig.json"
@@ -64,7 +108,7 @@ update_drops_a_mod_left_without_mod_json() {
 
 # What LAB-134 left on a machine: the projects mod's link, into a folder of
 # the repo that holds only a file herdr-app check wrote.
-status_does_not_call_a_mod_without_mod_json_linked() {
+case_status_does_not_call_a_mod_without_mod_json_linked() {
   "$E" install >/dev/null
   mkdir "$REPO/herdr/mods/projects" && echo '{}' > "$REPO/herdr/mods/projects/jsconfig.json"
   ln -s "$REPO/herdr/mods/projects" "$APP/mods/projects"
@@ -77,7 +121,7 @@ status_does_not_call_a_mod_without_mod_json_linked() {
 # now: Herdr ships a mod of its own called spaces, its sidebar list, as a real
 # folder. On a machine set up before, an update drops the link to the old
 # folder, links the new one, and leaves Herdr's spaces mod as it is.
-update_swaps_the_projects_mod_for_ocnus_spaces() {
+case_update_swaps_the_projects_mod_for_ocnus_spaces() {
   [ ! -e "$ROOT/herdr/mods/projects" ] || fail "herdr/mods/projects is still in the repo"
   [ -f "$ROOT/herdr/mods/ocnus-spaces/main.js" ] || { fail "there is no herdr/mods/ocnus-spaces/main.js"; return; }
   cp -R "$ROOT/herdr/mods/ocnus-spaces" "$REPO/herdr/mods/ocnus-spaces"
@@ -104,7 +148,7 @@ update_swaps_the_projects_mod_for_ocnus_spaces() {
 # Usage and Memory placed by the layouts alone; and the settings button at
 # the end of the tab bar, with only the names mod, which draws nothing, after
 # it. Herdr's Agents section, the agents mod, is on it nowhere.
-default_layout_places_ocnus_panels() {
+case_default_layout_places_ocnus_panels() {
   local layout=$ROOT/herdr/layouts/default.json
   jq -e '
     def nodes: ., (.children[]? | nodes);
@@ -193,7 +237,7 @@ default_layout_places_ocnus_panels() {
 # tab bar and no block for a tab's
 # terminals, shown or hidden. Its picture for Herdr's Settings is the .svg
 # beside it.
-vibe_layout_places_ocnus_mods() {
+case_vibe_layout_places_ocnus_mods() {
   local layout=$ROOT/herdr/layouts/vibe.json default=$ROOT/herdr/layouts/default.json mod block
   [ -f "$layout" ] || { fail "there is no herdr/layouts/vibe.json"; return; }
   jq -e 'type == "object"' "$layout" >/dev/null 2>&1 || { fail "herdr/layouts/vibe.json is not a JSON object"; return; }
@@ -299,7 +343,7 @@ vibe_layout_places_ocnus_mods() {
 # herdr/ whole, so what the repo holds is what the package holds, and install
 # links those four files alone. status lists each as linked, as Herdr's Layout
 # dropdown lists each layout Herdr holds.
-the_repo_ships_its_layouts() {
+case_the_repo_ships_its_layouts() {
   local want='default.json showcase.json vibe.json vibe.svg ' f out
   [ "$(ls -A "$ROOT/herdr/layouts" | tr '\n' ' ')" = "$want" ] ||
     fail "herdr/layouts does not hold default.json, showcase.json, vibe.json and vibe.svg alone: $(ls -A "$ROOT/herdr/layouts" | tr '\n' ' ')"
@@ -317,7 +361,7 @@ the_repo_ships_its_layouts() {
 
 # A machine installed before the showcase, with default alone, gets its link
 # from the next update, as it would any new layout, and keeps default's.
-update_links_the_showcase() {
+case_update_links_the_showcase() {
   local out
   [ -f "$ROOT/herdr/layouts/showcase.json" ] || { fail "there is no herdr/layouts/showcase.json"; return; }
   rm -rf "$REPO/herdr/layouts"
@@ -337,7 +381,7 @@ update_links_the_showcase() {
 # herdr/layouts, where Herdr looks for it, and is linked as the layout is:
 # by install, listed by status, and its link removed by update once the file
 # is gone. A file there that is neither a layout nor a picture is not linked.
-install_links_a_layouts_picture() {
+case_install_links_a_layouts_picture() {
   stub_core
   echo '<svg xmlns="http://www.w3.org/2000/svg"/>' > "$REPO/herdr/layouts/test.svg"
   echo notes > "$REPO/herdr/layouts/notes.txt"
@@ -367,7 +411,7 @@ install_links_a_layouts_picture() {
 # mods/ocnus-banner. On a machine installed before the mod, update links it
 # and says so, and install links it too, and says so. Both GIFs read through
 # the link as README.md's, and status lists the mod as linked.
-install_and_update_link_the_banner_mod() {
+case_install_and_update_link_the_banner_mod() {
   local out gif
   [ -f "$ROOT/herdr/mods/ocnus-banner/mod.json" ] || { fail "there is no herdr/mods/ocnus-banner/mod.json"; return; }
   "$E" install >/dev/null || fail "install exited non-zero"
@@ -393,7 +437,7 @@ install_and_update_link_the_banner_mod() {
 # install ends by telling the human to switch Herdr to default, and that
 # ctrl-shift-l does it from Herdr's own layout, which has no Layout dropdown,
 # whether Herdr is running or not.
-install_says_to_pick_default() {
+case_install_says_to_pick_default() {
   local out last
   : >"$TMP/herdr-closed"
   out=$("$E" install) || fail "install exited non-zero with Herdr closed"
@@ -420,7 +464,7 @@ install_says_to_pick_default() {
 # settings button. Since the strip, no docs file says a layout has no
 # settings button. A phrase may wrap onto the next line, so each file is read
 # as one.
-readmes_name_the_layouts() {
+case_readmes_name_the_layouts() {
   local f row want text
   : >"$TMP/wrong-layouts"
   : >"$TMP/no-button"
@@ -496,12 +540,12 @@ gif_frames() {
 # reader on a dark theme and the light GIF for one on a light theme. Their
 # paths are relative, so GitHub shows the GIFs of the branch it is showing.
 # npmjs.com shows the README too, and the package leaves assets/ out
-# (package_leaves_out_the_banner in test/release.sh), so the <img>, which is
+# (case_package_leaves_out_the_banner in test/release.sh), so the <img>, which is
 # what is left where the <source>s are dropped, names the light GIF by where
 # GitHub serves it from main. The banner moves, so each GIF has more than one
 # frame. The <img>'s alt text is what a screen reader gets of the banner, and
 # a reader whose images do not load.
-readme_opens_with_the_banner() {
+case_readme_opens_with_the_banner() {
   local readme=$ROOT/README.md top tags names theme tag gif frames img repo want
   grep -qx '# ocnus' "$readme" || { fail "README.md has no '# ocnus' title"; return; }
   # All that is above the title, as one line, then its tags, a line each.
@@ -544,7 +588,7 @@ readme_opens_with_the_banner() {
 # The default layout places the names mod, which runs only while a layout
 # places it: once, as a block in the tab bar's row beside agent-settings, as
 # small as a block can be, since it draws nothing. Only a layout places it.
-default_layout_places_names() {
+case_default_layout_places_names() {
   jq -e '
     def nodes: ., (.children[]? | nodes);
     [nodes | select(.content.mod? == "names")] as $ours
@@ -594,8 +638,8 @@ showcase_misses() {
 # The showcase places every mod ocnus install links, each in a block of its
 # own that shows as the layout opens, so a card that adds a mod has to add it
 # there too. $1 is the herdr folder to look at: the repo's own when the case
-# runs, and a copy when showcase_names_a_mod_it_does_not_place runs it.
-showcase_places_every_mod() {
+# runs, and a copy when case_showcase_names_a_mod_it_does_not_place runs it.
+case_showcase_places_every_mod() {
   local out
   out=$(showcase_misses "${1:-$ROOT/herdr}")
   [ -z "$out" ] || fail "$out"
@@ -622,9 +666,9 @@ showcase_names_with() {
 # stack's other child, and one placed twice. It does not name a folder with
 # no mod.json, which install does not link, nor a mod in a stack's active
 # child. Its one message says to add a block to herdr/layouts/showcase.json,
-# and showcase_places_every_mod fails with it. It runs on a copy of herdr in
+# and case_showcase_places_every_mod fails with it. It runs on a copy of herdr in
 # the case's own folder, its showcase changed in one place at a time.
-showcase_names_a_mod_it_does_not_place() {
+case_showcase_names_a_mod_it_does_not_place() {
   local h=$TMP/herdr out got
   [ -f "$ROOT/herdr/layouts/showcase.json" ] || { fail "there is no herdr/layouts/showcase.json"; return; }
   mkdir "$h"
@@ -643,9 +687,9 @@ showcase_names_a_mod_it_does_not_place() {
   case $out in *'Add a block for each to herdr/layouts/showcase.json'*) ;;
     *) fail "showcase_misses does not say to add a block to herdr/layouts/showcase.json: $out" ;; esac
   [ "$(wc -l <<<"$out" | tr -d ' ')" = 1 ] || fail "showcase_misses printed more than one message: $out"
-  got=$(case_name=showcase_places_every_mod; showcase_places_every_mod "$h")
-  [ "$got" = "FAIL: showcase_places_every_mod: $out" ] ||
-    fail "showcase_places_every_mod does not fail with what showcase_misses prints: $got"
+  got=$(case_name=case_showcase_places_every_mod; case_showcase_places_every_mod "$h")
+  [ "$got" = "FAIL: case_showcase_places_every_mod: $out" ] ||
+    fail "case_showcase_places_every_mod does not fail with what showcase_misses prints: $got"
   rm -rf "$h/mods/made-up-mod"
 
   # The cpu mod's block hidden, then under a hidden node.
@@ -672,7 +716,7 @@ showcase_names_a_mod_it_does_not_place() {
 # a mod.json, or one of Herdr's that default places. The sidebar keeps its id
 # and default's width, so ocnus's lists, which find it by its id and draw a
 # rail when it is narrow, draw what they draw on default.
-showcase_layout_shows_the_mods_working() {
+case_showcase_layout_shows_the_mods_working() {
   local layout=$ROOT/herdr/layouts/showcase.json default=$ROOT/herdr/layouts/default.json out m props
   [ -f "$layout" ] || { fail "there is no herdr/layouts/showcase.json"; return; }
   jq -e 'type == "object"' "$layout" >/dev/null 2>&1 ||
@@ -720,7 +764,7 @@ showcase_layout_shows_the_mods_working() {
 # is shown, is given the prop note, and is more than 1px. The mod reads its
 # props, holds the note's words, and renames before it chooses what to draw,
 # so that it names the spaces and tabs on either layout.
-showcase_says_what_names_does() {
+case_showcase_says_what_names_does() {
   local layout=$ROOT/herdr/layouts/showcase.json f=$ROOT/herdr/mods/names/main.js code render ran chose
   [ -f "$layout" ] || { fail "there is no herdr/layouts/showcase.json"; return; }
   jq -e "$SHOWN_JQ"' [shown | select(.content.mod? == "names")] as $b
@@ -740,7 +784,7 @@ showcase_says_what_names_does() {
     fail "render() in herdr/mods/names/main.js does not rename before it chooses what to draw: $render"
 }
 
-update_leaves_other_links_alone() {
+case_update_leaves_other_links_alone() {
   mkdir -p "$TMP/elsewhere/mine"
   ln -s "$TMP/elsewhere/mine" "$APP/mods/mine"
   ln -s "$TMP/elsewhere/gone" "$APP/mods/dangling"
@@ -749,7 +793,7 @@ update_leaves_other_links_alone() {
   [ -L "$APP/mods/dangling" ] || fail "someone else's dangling link was removed"
 }
 
-real_file_is_never_replaced() {
+case_real_file_is_never_replaced() {
   rm -rf "$APP/mods/cpu"; mkdir "$APP/mods/cpu"; echo mine > "$APP/mods/cpu/main.js"
   echo mine > "$APP/layouts/default.json"
   out=$("$E" install) || fail "install exited non-zero"
@@ -758,7 +802,7 @@ real_file_is_never_replaced() {
   case $out in *"a real file is in the way"*) ;; *) fail "no warning about the real file" ;; esac
 }
 
-update_refreshes_herdr() {
+case_update_refreshes_herdr() {
   "$E" install >/dev/null
   : > "$TMP/herdr-calls.log"
   "$E" update --no-pull >/dev/null
@@ -788,7 +832,7 @@ hc_starts() { hc_calls | grep '^run ' || true; }
 # A card that waited on its merge before ocnus's watch was there, with
 # nothing ever woken for it: update wakes the watch, in herdr-core, with no
 # labels and no --keep, running `ocnus task merges` with update's PATH.
-update_wakes_the_merges_watch() {
+case_update_wakes_the_merges_watch() {
   "$E" install >/dev/null
   "$E" space new demo >/dev/null
   record_unwoken ABC-1 "$PR_WAITS"
@@ -806,7 +850,7 @@ update_wakes_the_merges_watch() {
 # update never starts herdr-core to wake the watch, and wakes nothing while no
 # card waits on its merge: none has hand-offs, or the latest is no question
 # from the pr step.
-update_wakes_nothing_while_no_card_waits() {
+case_update_wakes_nothing_while_no_card_waits() {
   "$E" install >/dev/null
   "$E" space new demo >/dev/null
   stub_core
@@ -881,7 +925,7 @@ launchd_lint() {
 # none is set. It runs `ocnus task merges --wake` through sh, naming its
 # own plist and service, so that it can remove itself. install loads it into
 # the user's own domain. A second install leaves it as it is, loaded.
-install_writes_the_launchd_agent() {
+case_install_writes_the_launchd_agent() {
   local plist
   plist=$(launchd_plist)
   out=$("$E" install) || fail "install exited non-zero: $out"
@@ -922,7 +966,7 @@ bootstrap gui/$(id -u) $plist" ] || fail "did not load the agent into the user's
 # here the PATH, and an OCNUS_HOME that is set. It boots the old one out
 # first, since launchd keeps what it loaded. An agent booted out by hand,
 # its plist unchanged, is loaded again with nothing booted out.
-update_reloads_a_changed_launchd_agent() {
+case_update_reloads_a_changed_launchd_agent() {
   local plist more=$TMP/more home=$TMP/elsewhere/ocnus
   plist=$(launchd_plist)
   "$E" install >/dev/null || fail "install exited non-zero"
@@ -962,7 +1006,7 @@ bootstrap gui/$(id -u) $plist" ] || fail "did not load the booted out agent, and
 # running, it starts ocnus-merges, with the plist's PATH. Once the
 # ocnus it names is gone, as after `npm uninstall`, it removes its plist
 # and boots itself out of launchd, and wakes nothing.
-launchd_agent_removes_itself_once_ocnus_is_gone() {
+case_launchd_agent_removes_itself_once_ocnus_is_gone() {
   local plist
   plist=$(launchd_plist)
   "$E" install >/dev/null || fail "install exited non-zero"
@@ -988,7 +1032,7 @@ launchd_agent_removes_itself_once_ocnus_is_gone() {
 # A machine with no launchctl, as one that is not a Mac, has no launchd:
 # install and update write no agent, and say that ocnus's watch does not
 # come back after a restart on its own.
-install_without_launchctl_says_so() {
+case_install_without_launchctl_says_so() {
   hide_cmd launchctl
   local said="  skipped  launchctl is not on this machine, so ocnus's watch on the merges does not come back after a restart on its own"
   out=$("$E" install) || fail "install exited non-zero: $out"
@@ -1000,7 +1044,7 @@ install_without_launchctl_says_so() {
   [ -z "$(launchctl_calls)" ] || fail "called a launchctl that is not there: $(launchctl_calls)"
 }
 
-fails_without_herdr() {
+case_fails_without_herdr() {
   hide_cmd herdr-app
   out=$("$E" install 2>&1) && fail "install exited zero without Herdr"
   case $out in *"releases.herdr.dev/app/install.sh"*) ;; *) fail "no install hint" ;; esac
@@ -1030,13 +1074,13 @@ set_up_before_herdr() {
   ! grep -q layout.switch "$TMP/herdr-calls.log" 2>/dev/null || fail "$1 switched Herdr's layout: $(cat "$TMP/herdr-calls.log")"
 }
 
-install_before_herdr_first_run() {
+case_install_before_herdr_first_run() {
   rm -rf "$APP"
   out=$("$E" install 2>&1) || fail "install exited non-zero before Herdr's first run: $out"
   set_up_before_herdr install "$out"
 }
 
-update_before_herdr_first_run() {
+case_update_before_herdr_first_run() {
   rm -rf "$APP"
   out=$("$E" update --no-pull 2>&1) || fail "update exited non-zero before Herdr's first run: $out"
   set_up_before_herdr update "$out"
@@ -1045,7 +1089,7 @@ update_before_herdr_first_run() {
 # Once Herdr has been opened, its folder is there whether or not the app is
 # open now, and update links into it as it always has. With the app closed
 # there is nothing to refresh: it reads the links when it starts.
-update_links_mods_with_the_app_closed() {
+case_update_links_mods_with_the_app_closed() {
   : > "$TMP/herdr-closed"
   out=$("$E" update --no-pull 2>&1) || fail "update exited non-zero with the app closed: $out"
   is_link_to "$APP/mods/cpu" "$REPO/herdr/mods/cpu" || fail "cpu mod not linked"
@@ -1057,7 +1101,7 @@ update_links_mods_with_the_app_closed() {
   ! grep -q layout.switch "$TMP/herdr-calls.log" 2>/dev/null || fail "update switched layouts with the app closed"
 }
 
-install_links_mods_with_the_app_closed() {
+case_install_links_mods_with_the_app_closed() {
   : > "$TMP/herdr-closed"
   out=$("$E" install 2>&1) || fail "install exited non-zero with the app closed: $out"
   is_link_to "$APP/mods/cpu" "$REPO/herdr/mods/cpu" || fail "cpu mod not linked"
@@ -1074,7 +1118,7 @@ install_links_mods_with_the_app_closed() {
 # herdr-core runs each agent's terminal, so status asks it whether it is
 # running. Not running is in order, since ocnus starts it when a task
 # needs it.
-status_says_herdr_core_is_running() {
+case_status_says_herdr_core_is_running() {
   stub_core
   "$E" install >/dev/null
   out=$("$E" status) || fail "status exited non-zero with herdr-core running: $out"
@@ -1083,7 +1127,7 @@ status_says_herdr_core_is_running() {
   grep -qx 'server status --json' "$TMP/hc-calls.log" || fail "status did not ask herdr-core: $(hc_calls)"
 }
 
-status_says_herdr_core_is_not_running() {
+case_status_says_herdr_core_is_not_running() {
   stub_core
   "$E" install >/dev/null
   : > "$TMP/core-stopped"
@@ -1097,9 +1141,9 @@ status_says_herdr_core_is_not_running() {
 # Run from inside a Claude Code session, status hands hc none of the
 # session's variables: any hc command can start herdr-core, which would keep
 # them for every terminal it runs, as task new's would
-# (task_new_leaves_claude_variables_out_of_herdr). status asks the app
+# (case_task_new_leaves_claude_variables_out_of_herdr). status asks the app
 # nothing.
-status_leaves_claude_variables_out_of_herdr() {
+case_status_leaves_claude_variables_out_of_herdr() {
   in_claude_session
   stub_core
   "$E" install >/dev/null
@@ -1110,7 +1154,7 @@ status_leaves_claude_variables_out_of_herdr() {
 }
 
 # With no hc there is no herdr-core either: Herdr is not installed.
-status_says_herdr_is_not_installed() {
+case_status_says_herdr_is_not_installed() {
   "$E" install >/dev/null
   out=$("$E" status) && fail "status exited zero with Herdr not installed: $out"
   case $out in *"  problem    Herdr is not installed. Install it: curl -fsSL https://releases.herdr.dev/app/install.sh | sh"*) ;;
@@ -1119,7 +1163,7 @@ status_says_herdr_is_not_installed() {
 }
 
 # status never asks the app anything, so the app being closed changes nothing.
-status_in_order_with_the_app_closed() {
+case_status_in_order_with_the_app_closed() {
   stub_core
   "$E" install >/dev/null
   : > "$TMP/herdr-closed"
@@ -1129,7 +1173,7 @@ status_in_order_with_the_app_closed() {
 }
 
 # Before Herdr's first run the mods and layouts wait, which is in order.
-status_in_order_before_herdr_first_run() {
+case_status_in_order_before_herdr_first_run() {
   stub_core
   rm -rf "$APP"
   "$E" install >/dev/null
@@ -1175,7 +1219,7 @@ status_started_nothing() {
 # and never starts it: running, with when its last pass began and how many
 # cards wait on their merge, or not running with no card waiting. Either one
 # is in order.
-status_shows_the_merges_watch() {
+case_status_shows_the_merges_watch() {
   watch_machine
   out=$("$E" status 2>&1) || fail "status exited non-zero with no card waiting: $out"
   case $out in *"Watch on the merges: ocnus-merges, in herdr-core"*) ;; *) fail "status has no heading for the watch: $out" ;; esac
@@ -1209,7 +1253,7 @@ answer: stop here'
 # since an update never starts it. A last pass that found gh signed out is a
 # problem naming gh auth login; one that could not reach GitHub is a note,
 # since the watch asks again each minute.
-status_says_when_the_merges_watch_is_a_problem() {
+case_status_says_when_the_merges_watch_is_a_problem() {
   watch_machine ABC-1 ABC-2
   out=$("$E" status 2>&1) && fail "status exited zero with no watch and 2 cards waiting: $out"
   [ "$(watch_line "$out")" = '  problem    the watch is not running, and 2 cards wait on their merge. Run: ocnus update' ] ||
@@ -1269,7 +1313,7 @@ answer: stop here'
 # plist has, whatever PATH status runs with. Missing, or changed in any other
 # way, it is a problem naming ocnus update. With no launchctl, the
 # machine has no launchd, which a note says. status never loads it.
-status_says_a_missing_launchd_agent_is_a_problem() {
+case_status_says_a_missing_launchd_agent_is_a_problem() {
   local plist
   plist=$(launchd_plist)
   watch_machine
@@ -1301,7 +1345,7 @@ status_says_a_missing_launchd_agent_is_a_problem() {
 }
 
 # An npm install has no .git: it must not link itself onto PATH (npm did that).
-npm_install_skips_path_link() {
+case_npm_install_skips_path_link() {
   rmdir "$REPO/.git"
   "$E" install >/dev/null || fail "install exited non-zero"
   is_link_to "$APP/mods/cpu" "$REPO/herdr/mods/cpu" || fail "cpu mod not linked"
@@ -1309,7 +1353,7 @@ npm_install_skips_path_link() {
 }
 
 # An npm install updates through npm, then hands over to the new copy.
-npm_install_updates_through_npm() {
+case_npm_install_updates_through_npm() {
   rmdir "$REPO/.git"
   stub npm; stub ocnus
   "$E" update >/dev/null || fail "update exited non-zero"
@@ -1317,14 +1361,14 @@ npm_install_updates_through_npm() {
   grep -q 'update --no-pull' "$TMP/ocnus-calls.log" 2>/dev/null || fail "did not hand over to the new copy"
 }
 
-npm_update_failure_changes_nothing() {
+case_npm_update_failure_changes_nothing() {
   rmdir "$REPO/.git"
   stub npm 1
   out=$("$E" update 2>&1) && fail "update exited zero when npm failed"
   [ ! -e "$APP/mods/cpu" ] || fail "linked after a failed npm install"
 }
 
-honors_herdr_app_home() {
+case_honors_herdr_app_home() {
   export HERDR_APP_HOME=$TMP/custom
   mkdir -p "$HERDR_APP_HOME"
   "$E" install >/dev/null || fail "install exited non-zero"
@@ -1334,7 +1378,7 @@ honors_herdr_app_home() {
 
 # --- skills -----------------------------------------------------------------
 
-install_links_skills() {
+case_install_links_skills() {
   "$E" install >/dev/null || fail "install exited non-zero"
   for s in sdlc-define sdlc-plan sdlc-breakdown sdlc-refresh sdlc-build sdlc-review sdlc-pr sdlc-research sdlc-quick brief; do
     is_link_to "$SK/$s" "$REPO/skills/$s" || fail "$s not linked"
@@ -1342,7 +1386,7 @@ install_links_skills() {
   done
 }
 
-status_lists_skills() {
+case_status_lists_skills() {
   stub_core
   out=$("$E" status) && fail "status exited zero with no skills linked"
   case $out in *"missing    skills/sdlc-define"*) ;; *) fail "status did not report the missing skill: $out" ;; esac
@@ -1351,7 +1395,7 @@ status_lists_skills() {
   case $out in *"linked     skills/sdlc-define"*) ;; *) fail "status did not list the linked skill: $out" ;; esac
 }
 
-update_removes_a_stale_skill_link() {
+case_update_removes_a_stale_skill_link() {
   "$E" install >/dev/null
   rm -rf "$REPO/skills/sdlc-plan"
   "$E" update --no-pull >/dev/null || fail "update exited non-zero"
@@ -1361,7 +1405,7 @@ update_removes_a_stale_skill_link() {
 
 # A skill folder left in the repo with no SKILL.md is not a skill any more:
 # update drops its link and leaves the folder.
-update_drops_a_skill_left_without_skill_file() {
+case_update_drops_a_skill_left_without_skill_file() {
   "$E" install >/dev/null
   rm "$REPO/skills/sdlc-plan/SKILL.md"
   echo x > "$REPO/skills/sdlc-plan/notes.md"
@@ -1373,13 +1417,13 @@ update_drops_a_skill_left_without_skill_file() {
   is_link_to "$SK/sdlc-define" "$REPO/skills/sdlc-define" || fail "a live skill's link was removed"
 }
 
-a_folder_without_a_skill_file_is_not_linked() {
+case_a_folder_without_a_skill_file_is_not_linked() {
   mkdir "$REPO/skills/notes" && echo x > "$REPO/skills/notes/README.md"
   "$E" install >/dev/null || fail "install exited non-zero"
   [ ! -e "$SK/notes" ] || fail "linked a folder that has no SKILL.md"
 }
 
-a_mod_folder_without_mod_json_is_not_linked() {
+case_a_mod_folder_without_mod_json_is_not_linked() {
   mkdir "$REPO/herdr/mods/half-made" && echo x > "$REPO/herdr/mods/half-made/main.js"
   "$E" install >/dev/null || fail "install exited non-zero"
   [ ! -L "$APP/mods/half-made" ] && [ ! -e "$APP/mods/half-made" ] || fail "install linked a mod folder that has no mod.json"
@@ -1387,7 +1431,7 @@ a_mod_folder_without_mod_json_is_not_linked() {
   [ ! -L "$APP/mods/half-made" ] && [ ! -e "$APP/mods/half-made" ] || fail "update linked a mod folder that has no mod.json"
 }
 
-honors_claude_config_dir() {
+case_honors_claude_config_dir() {
   export CLAUDE_CONFIG_DIR=$TMP/claude
   "$E" install >/dev/null || fail "install exited non-zero"
   is_link_to "$CLAUDE_CONFIG_DIR/skills/sdlc-define" "$REPO/skills/sdlc-define" || fail "did not link into CLAUDE_CONFIG_DIR"
@@ -1399,7 +1443,7 @@ honors_claude_config_dir() {
 
 # --- agent profiles ---------------------------------------------------------
 
-install_links_the_profiles() {
+case_install_links_the_profiles() {
   "$E" install >/dev/null || fail "install exited non-zero"
   for a in ocnus-write-up.md ocnus-build.md ocnus-research.md; do
     is_link_to "$AG/$a" "$REPO/agents/$a" || fail "$a not linked into $AG"
@@ -1409,7 +1453,7 @@ install_links_the_profiles() {
   [ ! -e "$AG/linear-mcp.json" ] && [ ! -L "$AG/linear-mcp.json" ] || fail "linked linear-mcp.json"
 }
 
-status_lists_the_profiles() {
+case_status_lists_the_profiles() {
   stub_core
   out=$("$E" status) && fail "status exited zero with no profiles linked"
   case $out in *"missing    agents/ocnus-write-up.md"*) ;; *) fail "status did not report the missing profile: $out" ;; esac
@@ -1420,7 +1464,7 @@ status_lists_the_profiles() {
   case $out in *linear-mcp*) fail "status lists linear-mcp.json: $out" ;; esac
 }
 
-update_removes_a_stale_profile_link() {
+case_update_removes_a_stale_profile_link() {
   "$E" install >/dev/null
   rm "$REPO/agents/ocnus-build.md"
   out=$("$E" update --no-pull) || fail "update exited non-zero"
@@ -1429,7 +1473,7 @@ update_removes_a_stale_profile_link() {
   case $out in *"removed  agents/ocnus-build.md"*) ;; *) fail "did not say the stale link was removed: $out" ;; esac
 }
 
-someone_elses_agents_are_left_alone() {
+case_someone_elses_agents_are_left_alone() {
   mkdir -p "$AG" "$TMP/elsewhere"
   echo mine > "$AG/mine.md"
   echo theirs > "$TMP/elsewhere/theirs.md"
@@ -1452,22 +1496,22 @@ someone_elses_agents_are_left_alone() {
 settings_are_the_defaults() {
   local f=$HOME/.config/ocnus/settings.json p
   [ -f "$f" ] || { fail "there is no $f"; return; }
-  [ "$(jq -r '.profiles | keys | join(" ")' "$f" 2>&1)" = "build reviewer verifier write-up" ] ||
-    fail "the file does not name the four profiles: $(cat "$f")"
-  for p in write-up build reviewer verifier; do
+  [ "$(jq -r '.profiles | keys | join(" ")' "$f" 2>&1)" = "build research reviewer verifier write-up" ] ||
+    fail "the file does not name the five profiles: $(cat "$f")"
+  for p in write-up build research reviewer verifier; do
     [ "$(jq -r --arg p "$p" '.profiles[$p] | "\(.model) \(.effort)"' "$f" 2>&1)" = "opus xhigh" ] ||
       fail "$p is not on opus at xhigh: $(cat "$f")"
   done
 }
 
-install_makes_the_settings_file() {
+case_install_makes_the_settings_file() {
   [ ! -e "$HOME/.config/ocnus/settings.json" ] || fail "the case started with a settings file"
   out=$("$E" install) || fail "install exited non-zero: $out"
   settings_are_the_defaults
   case $out in *"made     $HOME/.config/ocnus/settings.json"*) ;; *) fail "did not say it made the file: $out" ;; esac
 }
 
-update_makes_a_missing_settings_file() {
+case_update_makes_a_missing_settings_file() {
   "$E" install >/dev/null
   rm "$HOME/.config/ocnus/settings.json"
   "$E" update --no-pull >/dev/null || fail "update exited non-zero"
@@ -1475,7 +1519,7 @@ update_makes_a_missing_settings_file() {
 }
 
 # A file that is there is the human's, even one that is not valid settings.
-install_and_update_leave_the_settings_file_alone() {
+case_install_and_update_leave_the_settings_file_alone() {
   local f=$HOME/.config/ocnus/settings.json before body
   mkdir -p "$HOME/.config/ocnus"
   for body in '{ "profiles" : {"build": {"effort":"high"}},
@@ -1498,7 +1542,7 @@ body() { awk 'h >= 2 { print; next } $0 == "---" { h++ }' "$1"; }
 # A clone writes the reviewer and the verifier into Claude Code's agents
 # folder: the source in the repo, with the model and effort the settings file
 # names for it, and a mark naming the source.
-install_writes_the_review_profiles() {
+case_install_writes_the_review_profiles() {
   mkdir -p "$HOME/.config/ocnus"
   echo '{"profiles":{"reviewer":{"model":"sonnet","effort":"high"}}}' > "$HOME/.config/ocnus/settings.json"
   out=$("$E" install) || fail "install exited non-zero: $out"
@@ -1527,7 +1571,7 @@ install_writes_the_review_profiles() {
 
 # A review subagent is stale when the settings or its source have changed
 # since it was written. update writes it again, and only it.
-update_rewrites_a_stale_review_profile() {
+case_update_rewrites_a_stale_review_profile() {
   stub_core
   "$E" install >/dev/null
   local f=$HOME/.config/ocnus/settings.json
@@ -1546,7 +1590,7 @@ update_rewrites_a_stale_review_profile() {
 
 # A file ocnus did not write is someone's own, and is never changed:
 # one with no mark, or a link.
-a_persons_reviewer_file_is_left_alone() {
+case_a_persons_reviewer_file_is_left_alone() {
   stub_core
   mkdir -p "$AG" "$TMP/elsewhere"
   printf -- '---\nname: ocnus-reviewer\nmodel: haiku\n---\nmine\n' > "$AG/ocnus-reviewer.md"
@@ -1568,7 +1612,7 @@ a_persons_reviewer_file_is_left_alone() {
 
 # Only a clone works on ocnus, so an npm install writes neither, and
 # status does not list them.
-npm_install_writes_no_review_profiles() {
+case_npm_install_writes_no_review_profiles() {
   stub_core
   rmdir "$REPO/.git"
   out=$("$E" install) || fail "install exited non-zero: $out"
@@ -1579,7 +1623,7 @@ npm_install_writes_no_review_profiles() {
   [ ! -e "$AG/ocnus-reviewer.md" ] || fail "profile set wrote the reviewer on an npm install"
 }
 
-status_lists_the_review_profiles() {
+case_status_lists_the_review_profiles() {
   stub_core
   out=$("$E" status) && fail "status exited zero with nothing written"
   case $out in *"missing    agents/ocnus-reviewer.md"*"missing    agents/ocnus-verifier.md"*) ;; *) fail "status did not list them as missing: $out" ;; esac
@@ -1590,7 +1634,7 @@ status_lists_the_review_profiles() {
 
 # One ocnus wrote from a source that has left the repo is removed. One
 # written from another clone is that clone's, and is left.
-update_removes_a_review_profile_whose_source_is_gone() {
+case_update_removes_a_review_profile_whose_source_is_gone() {
   "$E" install >/dev/null
   printf -- '---\nname: ocnus-other\n# Written by ocnus from %s\n---\n' "$TMP/other/.claude/profiles/ocnus-other.md" > "$AG/ocnus-other.md"
   rm "$REPO/.claude/profiles/ocnus-verifier.md"
@@ -1603,7 +1647,7 @@ update_removes_a_review_profile_whose_source_is_gone() {
 
 # A file that is not valid settings stops task new and task build, so status
 # says so, on an npm install too.
-status_says_the_settings_file_is_not_valid() {
+case_status_says_the_settings_file_is_not_valid() {
   stub_core
   rmdir "$REPO/.git"
   "$E" install >/dev/null
@@ -1629,7 +1673,7 @@ status_said() {
 # subscription, with a key or without, nor the API with a key saved, is a
 # problem. With a settings file it cannot read, which is a problem of its
 # own, it says nothing of billing.
-status_shows_billing() {
+case_status_shows_billing() {
   local settings=$HOME/.config/ocnus/settings.json env=$HOME/.config/ocnus/.env
   local on_sub='  mode       subscription: every agent task new and task build start runs on the Claude subscription Claude Code is signed in to'
   local on_api='  mode       api: every agent task new and task build start runs on an Anthropic API key'
@@ -1667,7 +1711,7 @@ status_shows_billing() {
 # On the API with no key saved, task new and task build stop before an agent
 # starts, so status lists it as a problem, saying how to save one, and exits
 # non-zero. A key exported in the shell is not a saved key.
-status_says_api_without_a_key_is_a_problem() {
+case_status_says_api_without_a_key_is_a_problem() {
   local problem='  problem    no Anthropic API key is saved, so task new and task build stop before an agent starts. Save one with: ocnus billing key, or go back to the subscription with: ocnus billing subscription'
   stub_core
   "$E" install >/dev/null
@@ -1683,42 +1727,3 @@ status_says_api_without_a_key_is_a_problem() {
   printf '%s\n' "$STATUS_ANTHROPIC_KEY" | "$E" billing key >/dev/null 2>&1 || fail "could not save a key"
   out=$("$E" status) || fail "status exited non-zero once a key was saved: $out"
 }
-
-CASES="install_links_everything install_is_repeatable works_through_the_path_link
-  update_links_what_is_new update_removes_stale_links
-  update_drops_a_mod_left_without_mod_json status_does_not_call_a_mod_without_mod_json_linked
-  update_swaps_the_projects_mod_for_ocnus_spaces default_layout_places_ocnus_panels
-  vibe_layout_places_ocnus_mods
-  the_repo_ships_its_layouts update_links_the_showcase install_links_a_layouts_picture
-  install_and_update_link_the_banner_mod
-  install_says_to_pick_default readmes_name_the_layouts
-  readme_opens_with_the_banner
-  default_layout_places_names showcase_places_every_mod showcase_names_a_mod_it_does_not_place
-  showcase_layout_shows_the_mods_working showcase_says_what_names_does update_leaves_other_links_alone
-  real_file_is_never_replaced update_refreshes_herdr
-  fails_without_herdr install_before_herdr_first_run update_before_herdr_first_run
-  update_links_mods_with_the_app_closed install_links_mods_with_the_app_closed
-  status_says_herdr_core_is_running
-  status_says_herdr_core_is_not_running status_leaves_claude_variables_out_of_herdr
-  status_says_herdr_is_not_installed
-  status_in_order_with_the_app_closed status_in_order_before_herdr_first_run
-  status_shows_the_merges_watch status_says_when_the_merges_watch_is_a_problem
-  status_says_a_missing_launchd_agent_is_a_problem
-  npm_install_skips_path_link
-  npm_install_updates_through_npm npm_update_failure_changes_nothing honors_herdr_app_home
-  install_links_skills status_lists_skills
-  update_removes_a_stale_skill_link update_drops_a_skill_left_without_skill_file
-  a_folder_without_a_skill_file_is_not_linked
-  a_mod_folder_without_mod_json_is_not_linked
-  honors_claude_config_dir install_links_the_profiles status_lists_the_profiles
-  update_removes_a_stale_profile_link someone_elses_agents_are_left_alone
-  install_makes_the_settings_file update_makes_a_missing_settings_file
-  install_and_update_leave_the_settings_file_alone
-  install_writes_the_review_profiles update_rewrites_a_stale_review_profile
-  a_persons_reviewer_file_is_left_alone npm_install_writes_no_review_profiles
-  status_lists_the_review_profiles update_removes_a_review_profile_whose_source_is_gone
-  status_says_the_settings_file_is_not_valid
-  status_shows_billing status_says_api_without_a_key_is_a_problem
-  update_wakes_the_merges_watch update_wakes_nothing_while_no_card_waits
-  install_writes_the_launchd_agent update_reloads_a_changed_launchd_agent
-  launchd_agent_removes_itself_once_ocnus_is_gone install_without_launchctl_says_so"

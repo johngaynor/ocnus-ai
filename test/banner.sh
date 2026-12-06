@@ -118,7 +118,7 @@ nothing_moved_after_the_letters() {
 # install, ocnus with no command and help, under each of its names, open
 # with it, above their own first line. The banner is 23 lines, and its first
 # six hold the OCNUS letters with the drawing beside them.
-the_banner_tops_install_and_help() {
+case_the_banner_tops_install_and_help() {
   local args first line i=0
   stub_sleep
   banner_parts
@@ -145,7 +145,7 @@ the_banner_tops_install_and_help() {
 # banner the cursor is hidden, the 29 frames are printed in order, with a
 # pause after each but the last, and the cursor is shown again. Then comes
 # what the command prints piped, and nothing else.
-the_banner_moves_once_then_the_command_goes_on() {
+case_the_banner_moves_once_then_the_command_goes_on() {
   local frames n ms
   stub_sleep
   banner_parts
@@ -167,7 +167,7 @@ the_banner_moves_once_then_the_command_goes_on() {
 # With NO_COLOR set, there, the banner is still and has no colour: the output
 # holds no escape code at all, the command's own output follows the banner,
 # and nothing pauses.
-no_color_gets_the_still_banner_without_colour() {
+case_no_color_gets_the_still_banner_without_colour() {
   stub_sleep
   banner_parts
   "$E" help > "$TMP/piped" || fail "help exited non-zero piped"
@@ -187,7 +187,7 @@ no_color_gets_the_still_banner_without_colour() {
 # smallest that takes the letters. The letters are in the banner's colour.
 # They have none where TERM is dumb, which gets the letters however large the
 # terminal is, and none with NO_COLOR set.
-a_smaller_terminal_gets_the_letters_alone() {
+case_a_smaller_terminal_gets_the_letters_alone() {
   local size
   stub_sleep
   banner_parts
@@ -219,7 +219,7 @@ a_smaller_terminal_gets_the_letters_alone() {
 # Piped or sent to a file, install and help print what they always have: no
 # escape code, and their own first line first. So do they in a terminal
 # narrower than 44 columns, where help prints exactly what a pipe gets.
-piped_or_too_narrow_shows_no_banner() {
+case_piped_or_too_narrow_shows_no_banner() {
   local out
   stub_sleep
   out=$("$E" help) || fail "help exited non-zero piped"
@@ -249,7 +249,7 @@ piped_or_too_narrow_shows_no_banner() {
 # code, and exits as it does piped. The usage an unknown command gets is one
 # of them, and that command still exits 2. status is not: there it shows its
 # work under the banner (test/progress.sh).
-other_commands_show_no_banner() {
+case_other_commands_show_no_banner() {
   local args first code got
   stub_sleep
   stub_core
@@ -305,7 +305,7 @@ bytes_in() { cat "$@" 2>/dev/null | LC_ALL=C tr -d '\r' | wc -c | tr -d ' '; }
 # the codes that put the colour back and show the cursor, and a newline, so
 # that the prompt comes back below the banner. Nothing was linked: the
 # machine is as it was, and nothing was asked of Herdr or launchd.
-ctrl_c_stops_ocnus_and_leaves_the_terminal_usable() {
+case_ctrl_c_stops_ocnus_and_leaves_the_terminal_usable() {
   local before code printed n=0
   stub_sleep_holds_the_first
   banner_parts
@@ -342,7 +342,7 @@ ctrl_c_stops_ocnus_and_leaves_the_terminal_usable() {
 # as a clone does. The case's copy with no .git stands in for one, as in
 # test/install.sh. The package npm publishes holds the banner: its files
 # cover cli/lib/, where banner.sh is.
-an_npm_install_shows_the_banner_too() {
+case_an_npm_install_shows_the_banner_too() {
   stub_sleep
   rmdir "$REPO/.git"
   banner_parts
@@ -364,8 +364,3 @@ an_npm_install_shows_the_banner_too() {
     fail "the files in package.json do not cover cli/lib/, where banner.sh is"
   [ -f "$ROOT/cli/lib/banner.sh" ] || fail "there is no cli/lib/banner.sh for npm to publish"
 }
-
-CASES="the_banner_tops_install_and_help the_banner_moves_once_then_the_command_goes_on
-no_color_gets_the_still_banner_without_colour a_smaller_terminal_gets_the_letters_alone
-piped_or_too_narrow_shows_no_banner other_commands_show_no_banner
-ctrl_c_stops_ocnus_and_leaves_the_terminal_usable an_npm_install_shows_the_banner_too"

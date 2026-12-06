@@ -29,56 +29,61 @@ refuses_set() {
 
 # --- showing them -----------------------------------------------------------
 
-profile_ls_shows_each_profile() {
+case_profile_ls_shows_each_profile() {
   "$E" install >/dev/null
   out=$("$E" profile ls) || fail "profile ls exited non-zero: $out"
   printf '%s\n' "$out" | grep -Eq '^write-up +opus +xhigh +task new$' || fail "no line for the write-up: $out"
   printf '%s\n' "$out" | grep -Eq '^build +opus +xhigh +task build$' || fail "no line for the build: $out"
+  printf '%s\n' "$out" | grep -Eq '^research +opus +xhigh +task new, for a research card$' || fail "no line for the research: $out"
   printf '%s\n' "$out" | grep -Eq '^reviewer +opus +xhigh +the ocnus-reviewer subagent$' || fail "no line for the reviewer: $out"
   printf '%s\n' "$out" | grep -Eq '^verifier +opus +xhigh +the ocnus-verifier subagent$' || fail "no line for the verifier: $out"
-  [ "$(printf '%s\n' "$out" | grep -c '')" = 4 ] || fail "expected four lines: $out"
+  [ "$(printf '%s\n' "$out" | grep -c '')" = 5 ] || fail "expected five lines: $out"
 }
 
-profile_ls_json_lists_profiles_models_and_efforts() {
+# The settings button draws this list as it comes, so the research profile
+# it lists is in the button's popup too.
+case_profile_ls_json_lists_profiles_models_and_efforts() {
   "$E" install >/dev/null
   out=$("$E" profile ls --json) || fail "profile ls --json exited non-zero: $out"
   [ "$(printf '%s\n' "$out" | grep -c '')" = 1 ] || fail "not one line: $out"
   printf '%s' "$out" | jq -e --arg f "$(settings)" '
     .file == $f
-    and ([.profiles[] | .name] == ["write-up", "build", "reviewer", "verifier"])
+    and ([.profiles[] | .name] == ["write-up", "build", "research", "reviewer", "verifier"])
     and ([.profiles[] | .model + " " + .effort] | unique == ["opus xhigh"])
-    and ([.profiles[] | .for] == ["task new", "task build", "the ocnus-reviewer subagent", "the ocnus-verifier subagent"])
+    and ([.profiles[] | .for] == ["task new", "task build", "task new, for a research card", "the ocnus-reviewer subagent", "the ocnus-verifier subagent"])
     and .models == ["fable", "opus", "sonnet", "haiku"]
     and .efforts == ["low", "medium", "high", "xhigh", "max"]' >/dev/null ||
     fail "the JSON does not list the profiles, models and efforts: $out"
 }
 
 # With no file, every profile is on the default, and the list says so.
-profile_ls_defaults_with_no_file() {
+case_profile_ls_defaults_with_no_file() {
   out=$("$E" profile ls) || fail "profile ls exited non-zero: $out"
-  [ "$(printf '%s\n' "$out" | grep -Ec '^[a-z-]+ +opus +xhigh ')" = 4 ] || fail "not every profile is on opus at xhigh: $out"
+  [ "$(printf '%s\n' "$out" | grep -Ec '^[a-z-]+ +opus +xhigh ')" = 5 ] || fail "not every profile is on opus at xhigh: $out"
   case $out in *"no $(settings)"*"ocnus update"*) ;; *) fail "did not say there is no file: $out" ;; esac
   out=$("$E" profile ls --json) || fail "profile ls --json exited non-zero: $out"
-  printf '%s' "$out" | jq -e '[.profiles[] | .model + " " + .effort] == ["opus xhigh", "opus xhigh", "opus xhigh", "opus xhigh"]' >/dev/null ||
+  printf '%s' "$out" | jq -e '[.profiles[] | .model + " " + .effort] == ["opus xhigh", "opus xhigh", "opus xhigh", "opus xhigh", "opus xhigh"]' >/dev/null ||
     fail "the JSON does not give the defaults: $out"
   [ ! -e "$(settings)" ] || fail "profile ls made the file"
 }
 
-# A profile, or a value, the file leaves out is the default.
-profile_ls_defaults_a_missing_field() {
+# A profile, or a value, the file leaves out is the default: the research
+# profile, in a file made before there was one, among them.
+case_profile_ls_defaults_a_missing_field() {
   settings_file '{"profiles":{"build":{"effort":"high"},"reviewer":{"model":"sonnet"}}}'
   out=$("$E" profile ls) || fail "profile ls exited non-zero: $out"
   printf '%s\n' "$out" | grep -Eq '^build +opus +high ' || fail "the build is not on opus at high: $out"
   printf '%s\n' "$out" | grep -Eq '^reviewer +sonnet +xhigh ' || fail "the reviewer is not on sonnet at xhigh: $out"
   printf '%s\n' "$out" | grep -Eq '^write-up +opus +xhigh ' || fail "the write-up is not on the defaults: $out"
+  printf '%s\n' "$out" | grep -Eq '^research +opus +xhigh ' || fail "the research is not on the defaults: $out"
   printf '%s\n' "$out" | grep -Eq '^verifier +opus +xhigh ' || fail "the verifier is not on the defaults: $out"
   settings_file '{}'
   out=$("$E" profile ls) || fail "profile ls exited non-zero with {}: $out"
-  [ "$(printf '%s\n' "$out" | grep -Ec '^[a-z-]+ +opus +xhigh ')" = 4 ] || fail "{} is not every profile on the defaults: $out"
+  [ "$(printf '%s\n' "$out" | grep -Ec '^[a-z-]+ +opus +xhigh ')" = 5 ] || fail "{} is not every profile on the defaults: $out"
 }
 
 # A file that is not valid settings stops it, saying what is wrong.
-profile_ls_says_what_is_wrong_with_the_file() {
+case_profile_ls_says_what_is_wrong_with_the_file() {
   local body want
   while IFS='|' read -r body want; do
     settings_file "$body"
@@ -88,7 +93,7 @@ profile_ls_says_what_is_wrong_with_the_file() {
 not json|it is not JSON
 [1, 2]|it is not a JSON object
 {"profiles":[]}|its "profiles" is not an object
-{"profiles":{"planner":{"model":"opus"}}}|it names the profile "planner", which is not one of write-up, build, reviewer or verifier
+{"profiles":{"planner":{"model":"opus"}}}|it names the profile "planner", which is not one of write-up, build, research, reviewer or verifier
 {"profiles":{"build":"opus"}}|its profile "build" is a string, not an object
 {"profiles":{"build":{"model":"gpt-5"}}}|the model of build is "gpt-5", which is not an alias (fable, opus, sonnet or haiku) or a full model name
 {"profiles":{"build":{"model":7}}}|the model of build is 7
@@ -102,7 +107,7 @@ EOF
 
 # --- changing them ----------------------------------------------------------
 
-profile_set_changes_one_value() {
+case_profile_set_changes_one_value() {
   "$E" install >/dev/null
   before=$(all_values)
   out=$("$E" profile set build effort high) || fail "profile set exited non-zero: $out"
@@ -117,14 +122,37 @@ profile_set_changes_one_value() {
   printf '%s\n' "$out" | grep -Eq '^build +opus +high ' || fail "the second change undid the first: $out"
 }
 
+# The research profile changes as the others do, and only it, and the
+# change reaches the next research card's agent, which task new starts.
+# Unlike the reviewer's and the verifier's, nothing is written for it.
+case_profile_set_changes_the_research_profile() {
+  "$E" install >/dev/null
+  local before want
+  before=$(all_values)
+  out=$("$E" profile set research model sonnet) || fail "profile set exited non-zero: $out"
+  want="The research profile's model is sonnet now.
+The next ocnus task new for a research card starts with it."
+  [ "$out" = "$want" ] || fail "did not say what changed and what it reaches, and that alone: $out"
+  want=$(printf '%s\n' "$before" | sed 's/^research opus xhigh$/research sonnet xhigh/')
+  [ "$(all_values)" = "$want" ] || fail "the file is not the research on sonnet with the rest as it was: $(cat "$(settings)")"
+  "$E" profile set research effort high >/dev/null || fail "profile set of the research's effort exited non-zero"
+  out=$("$E" profile ls)
+  printf '%s\n' "$out" | grep -Eq '^research +sonnet +high +task new, for a research card$' ||
+    fail "profile ls does not show the research on sonnet at high: $out"
+  printf '%s\n' "$out" | grep -Eq '^write-up +opus +xhigh +task new$' || fail "the write-up changed with the research: $out"
+  out=$("$E" profile ls --json)
+  printf '%s' "$out" | jq -e '[.profiles[] | select(.name == "research") | .model + " " + .effort] == ["sonnet high"]' >/dev/null ||
+    fail "profile ls --json does not show the research on sonnet at high: $out"
+}
+
 # With no file yet, the change makes one that names every profile.
-profile_set_makes_a_missing_file() {
+case_profile_set_makes_a_missing_file() {
   "$E" profile set verifier effort low >/dev/null || fail "profile set exited non-zero with no file"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus low' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus low' 'write-up opus xhigh')" ] ||
     fail "the file made is not the defaults with the verifier at low: $(cat "$(settings)" 2>&1)"
 }
 
-profile_set_takes_a_full_model_name() {
+case_profile_set_takes_a_full_model_name() {
   "$E" install >/dev/null
   local m
   for m in claude-opus-5-5 'claude-sonnet-5-5[1m]' claude-haiku-4.5-20251001 fable haiku; do
@@ -135,13 +163,13 @@ profile_set_takes_a_full_model_name() {
   printf '%s' "$out" | jq -e '.profiles[1].model == "haiku"' >/dev/null || fail "profile ls --json does not show it: $out"
 }
 
-profile_set_refuses_an_unknown_effort() {
+case_profile_set_refuses_an_unknown_effort() {
   "$E" install >/dev/null
   local e
   for e in extreme HIGH '' 'high ' 'low medium'; do refuses_set 'low, medium, high, xhigh or max' build effort "$e"; done
 }
 
-profile_set_refuses_an_unknown_model() {
+case_profile_set_refuses_an_unknown_model() {
   "$E" install >/dev/null
   local m
   for m in gpt-5 Opus claude- claude-Opus-5 'claude-opus-5-5[2m]' 'opus;rm' '' 'opus sonnet' ../opus; do
@@ -149,11 +177,11 @@ profile_set_refuses_an_unknown_model() {
   done
 }
 
-profile_set_refuses_an_unknown_profile() {
+case_profile_set_refuses_an_unknown_profile() {
   "$E" install >/dev/null
   local p
-  for p in planner Build '' 'write-up build' ocnus-build; do
-    refuses_set 'write-up, build, reviewer or verifier' "$p" effort high
+  for p in planner Build '' 'write-up build' ocnus-build Research ocnus-research; do
+    refuses_set 'write-up, build, research, reviewer or verifier' "$p" effort high
   done
   refuses_set 'model or effort' build temperature high
   refuses_set 'usage: ocnus profile set' build effort
@@ -161,14 +189,14 @@ profile_set_refuses_an_unknown_profile() {
 }
 
 # A broken file is not mended by a change on top of it.
-profile_set_refuses_a_broken_file() {
+case_profile_set_refuses_a_broken_file() {
   settings_file '{"profiles":{"planner":{}}}'
   refuses_set 'it names the profile "planner"' build effort high
 }
 
 # On a clone, a change to the reviewer's or the verifier's writes its file
 # again, and leaves the other one as it was.
-profile_set_rewrites_the_reviewer() {
+case_profile_set_rewrites_the_reviewer() {
   stub_core
   "$E" install >/dev/null
   local ag=$HOME/.claude/agents verifier
@@ -183,7 +211,7 @@ profile_set_rewrites_the_reviewer() {
   "$E" status >/dev/null || fail "status exited non-zero after the changes"
 }
 
-profile_needs_jq() {
+case_profile_needs_jq() {
   "$E" install >/dev/null
   hide_cmd jq
   out=$("$E" profile ls 2>&1) && fail "profile ls exited zero without jq: $out"
@@ -219,7 +247,7 @@ refuses_archive() {
 
 # Archiving is off with no file, and with the file install makes, which has
 # no "archive" in it; update adds none either.
-linear_archive_is_off_by_default() {
+case_linear_archive_is_off_by_default() {
   archive_says off
   [ ! -e "$(settings)" ] || fail "linear archive made the file"
   "$E" install >/dev/null
@@ -231,7 +259,7 @@ linear_archive_is_off_by_default() {
 }
 
 # on and off set "archive" in the file, and every profile stays as it was.
-linear_archive_on_and_off_keep_the_profiles() {
+case_linear_archive_on_and_off_keep_the_profiles() {
   "$E" install >/dev/null
   "$E" profile set build effort high >/dev/null || fail "could not set the build's effort to start from"
   "$E" profile set reviewer model sonnet >/dev/null || fail "could not set the reviewer's model to start from"
@@ -252,17 +280,17 @@ linear_archive_on_and_off_keep_the_profiles() {
 
 # With no file yet, turning it on makes one, with every profile on the
 # defaults.
-linear_archive_on_makes_a_missing_file() {
+case_linear_archive_on_makes_a_missing_file() {
   "$E" linear archive on >/dev/null || fail "linear archive on exited non-zero with no file"
   [ "$(jq -c '.archive' "$(settings)" 2>&1)" = true ] || fail "the file made does not hold \"archive\": true: $(cat "$(settings)" 2>&1)"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
     fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
   archive_says on
 }
 
 # Anything but on or off, or nothing, is refused, and the file is left as it
 # was.
-linear_archive_refuses_anything_else() {
+case_linear_archive_refuses_anything_else() {
   "$E" install >/dev/null
   local v
   for v in yes true ON On 1 '' 'on off' --on; do refuses_archive 'on or off' "$v"; done
@@ -276,7 +304,7 @@ linear_archive_refuses_anything_else() {
 
 # An "archive" that is not true or false makes the file not valid settings:
 # linear archive and status say so, and nothing mends it on top.
-linear_archive_says_a_broken_value() {
+case_linear_archive_says_a_broken_value() {
   stub_core
   "$E" install >/dev/null
   local body want
@@ -297,7 +325,7 @@ EOF
   "$E" profile ls >/dev/null || fail "profile ls refused a file with \"archive\": true"
 }
 
-linear_archive_needs_jq() {
+case_linear_archive_needs_jq() {
   "$E" install >/dev/null
   hide_cmd jq
   out=$("$E" linear archive 2>&1) && fail "linear archive exited zero without jq: $out"
@@ -325,7 +353,7 @@ refuses_moves() {
 # `linear moves <team>` shows where the team's cards go at each of the seven
 # moves: by ocnus's own rule, or by the team's map, and never by another
 # team's. It only reads the file: it makes none, and asks Linear nothing.
-linear_moves_shows_the_seven_moves() {
+case_linear_moves_shows_the_seven_moves() {
   saved_key; stub_linear
   out=$("$E" linear moves abc) || fail "linear moves exited non-zero with no file: $out"
   [ ! -e "$(settings)" ] || fail "linear moves made the file"
@@ -353,7 +381,7 @@ linear_moves_shows_the_seven_moves() {
 # A status is set by its name, checked with Linear and saved as Linear spells
 # it, and the rest of the file stays as it was. The team's key may be given in
 # lower case.
-linear_moves_sets_a_status_by_its_name() {
+case_linear_moves_sets_a_status_by_its_name() {
   "$E" install >/dev/null
   "$E" linear archive on >/dev/null || fail "could not turn archiving on to start from"
   local rest
@@ -380,7 +408,7 @@ linear_moves_sets_a_status_by_its_name() {
 # Linear, and --clear takes one off the map, back to ocnus's own rule. Once
 # the last is off, the file has no "teams", and the rest is as it was.
 # Clearing a move the team does not map leaves the file as it is.
-linear_moves_sets_leave_and_clears_a_move() {
+case_linear_moves_sets_leave_and_clears_a_move() {
   "$E" install >/dev/null
   saved_key; stub_linear
   local before sum
@@ -407,7 +435,7 @@ linear_moves_sets_leave_and_clears_a_move() {
 # A name the team does not have in Linear is refused, naming it and the
 # team's statuses, and so is a team Linear does not have, and a check Linear
 # cannot answer; each leaves the file byte for byte as it was.
-linear_moves_refuses_a_status_the_team_lacks() {
+case_linear_moves_refuses_a_status_the_team_lacks() {
   "$E" install >/dev/null
   team_map ABC built 'Code Review'
   linear_for_moves "$(team_states_answer ABC)" "$(team_states_answer ABC)" "$(team_states_answer '')"
@@ -425,7 +453,7 @@ linear_moves_refuses_a_status_the_team_lacks() {
 # refused, and so are a word that is not a move, a team key that is not one,
 # and any other number of words, each naming what is wrong, with the file as
 # it was and no question to Linear.
-linear_moves_refuses_what_a_team_cannot_map() {
+case_linear_moves_refuses_what_a_team_cannot_map() {
   "$E" install >/dev/null
   saved_key; stub_linear
   local move
@@ -447,7 +475,7 @@ linear_moves_refuses_what_a_team_cannot_map() {
 # A "teams" that is not each team's map makes the file not valid settings:
 # linear moves and status say so, nothing mends it on top, and the other
 # commands that read the settings refuse it too.
-linear_moves_says_a_broken_map() {
+case_linear_moves_says_a_broken_map() {
   stub_core
   "$E" install >/dev/null
   local body want
@@ -475,7 +503,7 @@ EOF
   "$E" profile ls >/dev/null || fail "profile ls refused a file with a good map"
 }
 
-linear_moves_needs_jq() {
+case_linear_moves_needs_jq() {
   "$E" install >/dev/null
   hide_cmd jq
   out=$("$E" linear moves ABC 2>&1) && fail "linear moves exited zero without jq: $out"
@@ -514,7 +542,7 @@ refuses_tests() {
 
 # The runs share with no file, and with the file install makes, which has no
 # "tests" in it; update adds none either.
-tests_share_by_default() {
+case_tests_share_by_default() {
   tests_says share
   [ ! -e "$(settings)" ] || fail "tests made the file"
   "$E" install >/dev/null
@@ -527,7 +555,7 @@ tests_share_by_default() {
 
 # share and queue set "tests" in the file, and every profile, and "archive",
 # stay as they were.
-tests_share_and_queue_keep_the_rest() {
+case_tests_share_and_queue_keep_the_rest() {
   "$E" install >/dev/null
   "$E" profile set build effort high >/dev/null || fail "could not set the build's effort to start from"
   "$E" linear archive on >/dev/null || fail "could not turn archiving on to start from"
@@ -548,17 +576,17 @@ tests_share_and_queue_keep_the_rest() {
 }
 
 # With no file yet, queue makes one, with every profile on the defaults.
-tests_queue_makes_a_missing_file() {
+case_tests_queue_makes_a_missing_file() {
   "$E" tests queue >/dev/null || fail "tests queue exited non-zero with no file"
   [ "$(jq -c '.tests' "$(settings)" 2>&1)" = '"queue"' ] || fail "the file made does not hold \"tests\": \"queue\": $(cat "$(settings)" 2>&1)"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
     fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
   tests_says queue
 }
 
 # Anything but share or queue, or nothing, is refused, naming both, and the
 # file is left as it was.
-tests_refuses_anything_else() {
+case_tests_refuses_anything_else() {
   "$E" install >/dev/null
   local v
   for v in Share QUEUE one-at-a-time on true '' 'share queue' --share --JSON json; do refuses_tests 'share or queue' "$v"; done
@@ -573,7 +601,7 @@ tests_refuses_anything_else() {
 
 # A "tests" that is not share or queue makes the file not valid settings:
 # tests, tests --json and status say so, and nothing mends it on top.
-tests_says_a_broken_value() {
+case_tests_says_a_broken_value() {
   stub_core
   "$E" install >/dev/null
   local body want plain
@@ -600,7 +628,7 @@ EOF
   tests_says queue
 }
 
-tests_needs_jq() {
+case_tests_needs_jq() {
   "$E" install >/dev/null
   hide_cmd jq
   out=$("$E" tests 2>&1) && fail "tests exited zero without jq: $out"
@@ -637,7 +665,7 @@ refuses_approval() {
 
 # The breakdown approval is on with no file, and with the file install
 # makes, which has no "approval" in it; update adds none either.
-approval_is_on_by_default() {
+case_approval_is_on_by_default() {
   approval_says on
   [ ! -e "$(settings)" ] || fail "approval made the file"
   "$E" install >/dev/null
@@ -650,7 +678,7 @@ approval_is_on_by_default() {
 
 # --breakdown off and on set "approval" in the file, and the profiles,
 # "archive" and "tests" stay as they were.
-approval_off_and_on_keep_the_rest() {
+case_approval_off_and_on_keep_the_rest() {
   "$E" install >/dev/null
   "$E" profile set build effort high >/dev/null || fail "could not set the build's effort to start from"
   "$E" linear archive on >/dev/null || fail "could not turn archiving on to start from"
@@ -676,18 +704,18 @@ approval_off_and_on_keep_the_rest() {
 
 # With no file yet, turning it off makes one, with every profile on the
 # defaults.
-approval_off_makes_a_missing_file() {
+case_approval_off_makes_a_missing_file() {
   "$E" approval --breakdown off >/dev/null || fail "approval --breakdown off exited non-zero with no file"
   [ "$(jq -c '.approval' "$(settings)" 2>&1)" = '{"breakdown":false}' ] ||
     fail "the file made does not hold \"approval\": {\"breakdown\": false}: $(cat "$(settings)" 2>&1)"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
     fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
   approval_says off
 }
 
 # Anything but --breakdown on or off, --json or nothing is refused, naming
 # what it takes, and the file is left as it was.
-approval_refuses_anything_else() {
+case_approval_refuses_anything_else() {
   "$E" install >/dev/null
   local takes='--breakdown on or --breakdown off, or nothing'
   local v
@@ -709,7 +737,7 @@ approval_refuses_anything_else() {
 # An "approval" that is not an object, names an approval other than
 # breakdown, or holds anything but true or false makes the file not valid
 # settings: approval and status say so, and nothing mends it on top.
-approval_says_a_broken_value() {
+case_approval_says_a_broken_value() {
   stub_core
   "$E" install >/dev/null
   local body want
@@ -742,7 +770,7 @@ EOF
   approval_says off
 }
 
-approval_needs_jq() {
+case_approval_needs_jq() {
   "$E" install >/dev/null
   hide_cmd jq
   out=$("$E" approval 2>&1) && fail "approval exited zero without jq: $out"
@@ -791,7 +819,7 @@ refuses_billing() {
 # The key is read from stdin, and saved as one line of the env file, which
 # keeps its other lines, an older key's line going, and is readable by its
 # owner alone. It is never printed.
-billing_key_saves_the_key() {
+case_billing_key_saves_the_key() {
   mkdir -p "$HOME/.config/ocnus"
   printf '%s\n' '# mine' "LINEAR_API_KEY=$KEY" 'ANTHROPIC_API_KEY=sk-ant-old' 'OCNUS_HARNESS=codex' > "$(env_file)"
   chmod 644 "$(env_file)"
@@ -818,7 +846,7 @@ billing_key_saves_the_key() {
 # The key is never an argument, where the shell's history and ps would show
 # it: an argument after key is refused, without being printed, and nothing is
 # saved.
-billing_key_refuses_an_argument() {
+case_billing_key_refuses_an_argument() {
   local args
   for args in "$ANTHROPIC_KEY" "--print $ANTHROPIC_KEY" "$ANTHROPIC_KEY --print" '--json'; do
     # shellcheck disable=SC2086
@@ -831,7 +859,7 @@ billing_key_refuses_an_argument() {
 
 # Only an Anthropic API key is saved: sk-ant- and then letters, digits, - and
 # _. Anything else is refused, and the file is left as it was.
-billing_key_refuses_what_is_not_a_key() {
+case_billing_key_refuses_what_is_not_a_key() {
   local k before
   mkdir -p "$HOME/.config/ocnus"
   printf '%s\n' "ANTHROPIC_API_KEY=$ANTHROPIC_KEY" > "$(env_file)"
@@ -849,7 +877,7 @@ billing_key_refuses_what_is_not_a_key() {
 
 # A linked env file is left alone, as `linear key` leaves it, before the key
 # is asked for.
-billing_key_leaves_a_linked_env_file_alone() {
+case_billing_key_leaves_a_linked_env_file_alone() {
   mkdir -p "$HOME/.config/ocnus" "$TMP/dotfiles"
   echo 'OCNUS_HARNESS=codex' > "$TMP/dotfiles/env"
   ln -s "$TMP/dotfiles/env" "$(env_file)"
@@ -863,7 +891,7 @@ billing_key_leaves_a_linked_env_file_alone() {
 
 # Every agent runs on the subscription with no file, and with the file
 # install makes, which has no "billing" in it; update adds none either.
-billing_is_subscription_by_default() {
+case_billing_is_subscription_by_default() {
   billing_says subscription
   [ ! -e "$(settings)" ] || fail "billing made the file"
   "$E" install >/dev/null
@@ -877,7 +905,7 @@ billing_is_subscription_by_default() {
 # api and subscription set "billing" in the file, and the profiles,
 # "archive", "tests" and "approval" stay as they were. api with no key saved
 # says that task new and task build stop until one is.
-billing_api_and_subscription_keep_the_rest() {
+case_billing_api_and_subscription_keep_the_rest() {
   "$E" install >/dev/null
   "$E" profile set build effort high >/dev/null || fail "could not set the build's effort to start from"
   "$E" linear archive on >/dev/null || fail "could not turn archiving on to start from"
@@ -909,17 +937,17 @@ billing_api_and_subscription_keep_the_rest() {
 }
 
 # With no file yet, api makes one, with every profile on the defaults.
-billing_api_makes_a_missing_file() {
+case_billing_api_makes_a_missing_file() {
   "$E" billing api >/dev/null || fail "billing api exited non-zero with no file"
   [ "$(jq -c '.billing' "$(settings)" 2>&1)" = '"api"' ] || fail "the file made does not hold \"billing\": \"api\": $(cat "$(settings)" 2>&1)"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
     fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
   billing_says api
 }
 
 # Anything but api, subscription, key or --json, or nothing, is refused,
 # naming what it takes, and the file is left as it was.
-billing_refuses_anything_else() {
+case_billing_refuses_anything_else() {
   "$E" install >/dev/null
   local takes='api or subscription' v
   for v in API Api Subscription sub claude console on off true '' --api --JSON json 'api subscription'; do refuses_billing "$takes" "$v"; done
@@ -936,7 +964,7 @@ billing_refuses_anything_else() {
 # A "billing" that is not subscription or api makes the file not valid
 # settings: billing, billing --json and status say so, and nothing mends it
 # on top.
-billing_says_a_broken_value() {
+case_billing_says_a_broken_value() {
   stub_core
   "$E" install >/dev/null
   local body want plain
@@ -969,7 +997,7 @@ EOF
   billing_says api true
 }
 
-billing_needs_jq() {
+case_billing_needs_jq() {
   "$E" install >/dev/null
   hide_cmd jq
   out=$("$E" billing 2>&1) && fail "billing exited zero without jq: $out"
@@ -983,7 +1011,7 @@ billing_needs_jq() {
 # saved key, whatever billing is set to now, so that an agent started on the
 # API keeps it after a switch. A key exported in the shell never takes the
 # saved one's place. With no key saved, it fails, printing nothing.
-billing_key_print_ignores_the_mode() {
+case_billing_key_print_ignores_the_mode() {
   "$E" install >/dev/null
   out=$("$E" billing key --print 2>"$TMP/err") && fail "billing key --print exited zero with no key saved: $out"
   [ -z "$out" ] || fail "billing key --print printed something with no key saved: $out"
@@ -1035,7 +1063,7 @@ refuses_chain() {
 # The chain is on with no file, and with the file install makes, which has no
 # "chain" in it; update adds none either. Before this change there was no
 # chain, and `ocnus chain` printed the help.
-chain_is_on_by_default() {
+case_chain_is_on_by_default() {
   chain_says on
   [ ! -e "$(settings)" ] || fail "chain made the file"
   "$E" install >/dev/null
@@ -1052,7 +1080,7 @@ chain_is_on_by_default() {
 
 # off and on set "chain" in the file, and say what the watch does now, and
 # every other setting stays as it was.
-chain_off_and_on_keep_the_rest() {
+case_chain_off_and_on_keep_the_rest() {
   "$E" install >/dev/null
   "$E" profile set build effort high >/dev/null || fail "could not set the build's effort to start from"
   "$E" linear archive on >/dev/null || fail "could not turn archiving on to start from"
@@ -1080,17 +1108,17 @@ chain_off_and_on_keep_the_rest() {
 
 # With no file yet, turning it off makes one, with every profile on the
 # defaults.
-chain_off_makes_a_missing_file() {
+case_chain_off_makes_a_missing_file() {
   "$E" chain off >/dev/null || fail "chain off exited non-zero with no file"
   [ "$(jq -c '.chain' "$(settings)" 2>&1)" = false ] || fail "the file made does not hold \"chain\": false: $(cat "$(settings)" 2>&1)"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
     fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
   chain_says off
 }
 
 # Anything but on or off, or nothing, is refused, and the file is left as it
 # was.
-chain_refuses_anything_else() {
+case_chain_refuses_anything_else() {
   "$E" install >/dev/null
   local v
   for v in yes true ON On 1 false '' 'on off' --on --off; do refuses_chain 'on or off' "$v"; done
@@ -1104,7 +1132,7 @@ chain_refuses_anything_else() {
 
 # A "chain" that is not true or false makes the file not valid settings:
 # chain and status say so, and nothing mends it on top.
-chain_says_a_broken_value() {
+case_chain_says_a_broken_value() {
   stub_core
   "$E" install >/dev/null
   local body want
@@ -1130,7 +1158,7 @@ EOF
   chain_says off
 }
 
-chain_needs_jq() {
+case_chain_needs_jq() {
   "$E" install >/dev/null
   hide_cmd jq
   out=$("$E" chain 2>&1) && fail "chain exited zero without jq: $out"
@@ -1169,7 +1197,7 @@ refuses_stack() {
 # Stacking is off with no file, and with the file install makes, which has
 # no "stack" in it; update adds none either. Before this change there was no
 # stacking, and `ocnus stack` printed the help.
-stack_is_off_by_default() {
+case_stack_is_off_by_default() {
   stack_says off
   [ ! -e "$(settings)" ] || fail "stack made the file"
   "$E" install >/dev/null
@@ -1186,7 +1214,7 @@ stack_is_off_by_default() {
 
 # on and off set "stack" in the file, and say what a slice does now, and
 # every other setting stays as it was.
-stack_on_and_off_keep_the_rest() {
+case_stack_on_and_off_keep_the_rest() {
   "$E" install >/dev/null
   "$E" profile set build effort high >/dev/null || fail "could not set the build's effort to start from"
   "$E" linear archive on >/dev/null || fail "could not turn archiving on to start from"
@@ -1216,17 +1244,17 @@ stack_on_and_off_keep_the_rest() {
 
 # With no file yet, turning it on makes one, with every profile on the
 # defaults.
-stack_on_makes_a_missing_file() {
+case_stack_on_makes_a_missing_file() {
   "$E" stack on >/dev/null || fail "stack on exited non-zero with no file"
   [ "$(jq -c '.stack' "$(settings)" 2>&1)" = true ] || fail "the file made does not hold \"stack\": true: $(cat "$(settings)" 2>&1)"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
     fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
   stack_says on
 }
 
 # Anything but on or off, or nothing, is refused, and the file is left as it
 # was.
-stack_refuses_anything_else() {
+case_stack_refuses_anything_else() {
   "$E" install >/dev/null
   local v
   for v in yes true ON On 1 false '' 'on off' --on --off; do refuses_stack 'on or off' "$v"; done
@@ -1240,7 +1268,7 @@ stack_refuses_anything_else() {
 
 # A "stack" that is not true or false makes the file not valid settings:
 # stack and status say so, and nothing mends it on top.
-stack_says_a_broken_value() {
+case_stack_says_a_broken_value() {
   stub_core
   "$E" install >/dev/null
   local body want
@@ -1267,7 +1295,7 @@ EOF
   stack_says on
 }
 
-stack_needs_jq() {
+case_stack_needs_jq() {
   "$E" install >/dev/null
   hide_cmd jq
   out=$("$E" stack 2>&1) && fail "stack exited zero without jq: $out"
@@ -1282,8 +1310,8 @@ stack_needs_jq() {
 # The default layout puts the settings button at the right end of the tab
 # bar: the tab bar's block becomes a row of the tabs, which take the room
 # and drag the window as before, and the button. The names mod, which draws
-# nothing, comes after it (see default_layout_places_names in test/install.sh).
-layouts_place_agent_settings() {
+# nothing, comes after it (see case_default_layout_places_names in test/install.sh).
+case_layouts_place_agent_settings() {
   jq -e '
     def nodes: ., (.children[]? | nodes);
     [nodes | select(.type == "row" and ([.children[]? | .content.mod] == ["tabs", "agent-settings", "names"]))] as $rows
@@ -1303,7 +1331,7 @@ layouts_place_agent_settings() {
 # and the breakdown approval, the chain, archiving, the tests setting, billing
 # and stacking, each with its own --json, and changes a value with ocnus. It reads no file: the
 # settings file is ocnus's to read and write.
-agent_settings_mod_asks_ocnus() {
+case_agent_settings_mod_asks_ocnus() {
   local f=$ROOT/herdr/mods/agent-settings/main.js want
   [ -f "$f" ] || { fail "there is no herdr/mods/agent-settings/main.js"; return; }
   for want in '"profile", "ls", "--json"' '"profile", "set"' '.models' '.efforts' \
@@ -1336,7 +1364,7 @@ agent_settings_mod_asks_ocnus() {
 # The button is a cog, not the word "Agents": an SVG of the mod's own, with
 # a tooltip and a label for a screen reader saying it opens ocnus's
 # settings. The popup is titled as the mod is.
-agent_settings_button_is_a_cog() {
+case_agent_settings_button_is_a_cog() {
   local dir=$ROOT/herdr/mods/agent-settings
   [ -f "$dir/main.js" ] || { fail "there is no herdr/mods/agent-settings/main.js"; return; }
   local button
@@ -1355,31 +1383,3 @@ agent_settings_button_is_a_cog() {
     fail "mod.json is not titled Ocnus settings: $(cat "$dir/mod.json" 2>&1)"
   grep -qF '"Ocnus settings"' "$dir/main.js" || fail "the popup's header does not read Ocnus settings"
 }
-
-CASES="profile_ls_shows_each_profile profile_ls_json_lists_profiles_models_and_efforts
-  profile_ls_defaults_with_no_file profile_ls_defaults_a_missing_field
-  profile_ls_says_what_is_wrong_with_the_file
-  profile_set_changes_one_value profile_set_makes_a_missing_file profile_set_takes_a_full_model_name
-  profile_set_refuses_an_unknown_effort profile_set_refuses_an_unknown_model
-  profile_set_refuses_an_unknown_profile profile_set_refuses_a_broken_file profile_needs_jq
-  profile_set_rewrites_the_reviewer
-  linear_archive_is_off_by_default linear_archive_on_and_off_keep_the_profiles
-  linear_archive_on_makes_a_missing_file linear_archive_refuses_anything_else
-  linear_archive_says_a_broken_value linear_archive_needs_jq
-  linear_moves_shows_the_seven_moves linear_moves_sets_a_status_by_its_name linear_moves_sets_leave_and_clears_a_move
-  linear_moves_refuses_a_status_the_team_lacks linear_moves_refuses_what_a_team_cannot_map
-  linear_moves_says_a_broken_map linear_moves_needs_jq
-  tests_share_by_default tests_share_and_queue_keep_the_rest tests_queue_makes_a_missing_file
-  tests_refuses_anything_else tests_says_a_broken_value tests_needs_jq
-  approval_is_on_by_default approval_off_and_on_keep_the_rest approval_off_makes_a_missing_file
-  approval_refuses_anything_else approval_says_a_broken_value approval_needs_jq
-  billing_key_saves_the_key billing_key_refuses_an_argument billing_key_refuses_what_is_not_a_key
-  billing_key_leaves_a_linked_env_file_alone billing_is_subscription_by_default
-  billing_api_and_subscription_keep_the_rest billing_api_makes_a_missing_file
-  billing_refuses_anything_else billing_says_a_broken_value billing_needs_jq
-  billing_key_print_ignores_the_mode
-  chain_is_on_by_default chain_off_and_on_keep_the_rest chain_off_makes_a_missing_file
-  chain_refuses_anything_else chain_says_a_broken_value chain_needs_jq
-  stack_is_off_by_default stack_on_and_off_keep_the_rest stack_on_makes_a_missing_file
-  stack_refuses_anything_else stack_says_a_broken_value stack_needs_jq
-  layouts_place_agent_settings agent_settings_mod_asks_ocnus agent_settings_button_is_a_cog"

@@ -33,21 +33,21 @@ refuses_naming() {
   grep -qF -- "$1" "$TMP/err" || fail "did not name $1: $(cat "$TMP/err")"
 }
 
-merge_build_at_the_release_commit_is_next_0() {
+case_merge_build_at_the_release_commit_is_next_0() {
   release_repo 0.4.0
   # No argument, from the repo's root: how the workflow runs it.
   local got; got=$(cd "$TMP/pkg" && "$NEXT_VERSION")
   [ "$got" = 0.4.1-next.0 ] || fail "got '$got'"
 }
 
-merge_build_counts_commits_since_the_tag() {
+case_merge_build_counts_commits_since_the_tag() {
   release_repo 0.4.0
   more_commits 3
   local got; got=$("$NEXT_VERSION" "$TMP/pkg")
   [ "$got" = 0.4.1-next.3 ] || fail "got '$got'"
 }
 
-merge_build_counts_a_merged_branch_as_git_describe_does() {
+case_merge_build_counts_a_merged_branch_as_git_describe_does() {
   release_repo 0.4.0
   pkg_git checkout -q -b feat/x
   more_commits 2
@@ -61,7 +61,7 @@ merge_build_counts_a_merged_branch_as_git_describe_does() {
   [ "$got" = "0.4.1-next.$described" ] || fail "got '$got'"
 }
 
-merge_build_counts_from_the_tag_package_json_names() {
+case_merge_build_counts_from_the_tag_package_json_names() {
   release_repo 0.3.0
   more_commits 2
   bump_to 0.4.0
@@ -70,7 +70,7 @@ merge_build_counts_from_the_tag_package_json_names() {
   [ "$got" = 0.4.1-next.1 ] || fail "got '$got'"
 }
 
-merge_build_adds_one_as_a_number() {
+case_merge_build_adds_one_as_a_number() {
   release_repo 1.9.9
   more_commits 10
   local got; got=$("$NEXT_VERSION" "$TMP/pkg")
@@ -82,7 +82,7 @@ merge_build_adds_one_as_a_number() {
 # release commit pushed without --follow-tags. The older tags are there, and
 # counting from one of them would number the build as if the release had not
 # happened.
-merge_build_fails_without_the_release_tag() {
+case_merge_build_fails_without_the_release_tag() {
   local older
   for older in '' 0.3.0; do
     rm -rf "$TMP/pkg"
@@ -98,7 +98,7 @@ merge_build_fails_without_the_release_tag() {
 }
 
 # With the history cut short, the count stops where the clone does.
-merge_build_fails_on_a_shallow_clone() {
+case_merge_build_fails_on_a_shallow_clone() {
   release_repo 0.4.0
   more_commits 3
   mv "$TMP/pkg" "$TMP/full"
@@ -107,7 +107,7 @@ merge_build_fails_on_a_shallow_clone() {
   refuses_naming shallow
 }
 
-merge_build_refuses_a_version_that_is_not_a_release() {
+case_merge_build_refuses_a_version_that_is_not_a_release() {
   release_repo 0.4.1-next.2
   refuses_naming 0.4.1-next.2
   bump_to 0.4
@@ -117,7 +117,7 @@ merge_build_refuses_a_version_that_is_not_a_release() {
 }
 
 # npm never writes one, and bash would read 010 as eight.
-merge_build_refuses_a_number_with_a_leading_zero() {
+case_merge_build_refuses_a_number_with_a_leading_zero() {
   release_repo 1.2.010
   refuses_naming 1.2.010
   bump_to 1.2.08
@@ -150,7 +150,7 @@ EOF
 }
 pkg_head() { pkg_git rev-parse HEAD; }
 
-next_moves_forward_when_nothing_is_on_next() {
+case_next_moves_forward_when_nothing_is_on_next() {
   release_repo 0.4.0
   stub_registry '' ''
   # No argument, from the repo's root: how the workflow runs it.
@@ -160,7 +160,7 @@ next_moves_forward_when_nothing_is_on_next() {
     fail "did not ask the registry which version next is on"
 }
 
-next_moves_forward_from_an_older_commit() {
+case_next_moves_forward_from_an_older_commit() {
   release_repo 0.4.0
   more_commits 1
   stub_registry 0.4.1-next.1 "$(pkg_head)"
@@ -171,7 +171,7 @@ next_moves_forward_from_an_older_commit() {
 }
 
 # What a re-run of an old run would do: its commit is behind the one next is on.
-next_does_not_move_back_to_an_older_commit() {
+case_next_does_not_move_back_to_an_older_commit() {
   release_repo 0.4.0
   more_commits 3
   stub_registry 0.4.1-next.3 "$(pkg_head)"
@@ -182,7 +182,7 @@ next_does_not_move_back_to_an_older_commit() {
     fail "did not name the build next is on: $(cat "$TMP/err")"
 }
 
-next_does_not_take_the_same_commit_twice() {
+case_next_does_not_take_the_same_commit_twice() {
   release_repo 0.4.0
   more_commits 1
   stub_registry 0.4.1-next.1 "$(pkg_head)"
@@ -194,13 +194,13 @@ next_does_not_take_the_same_commit_twice() {
 
 # A commit this repo does not have cannot be ahead of it. Refusing here would
 # stop every merge build for good if main's history were ever rewritten.
-next_moves_forward_past_a_commit_it_does_not_know() {
+case_next_moves_forward_past_a_commit_it_does_not_know() {
   release_repo 0.4.0
   stub_registry 0.4.1-next.9 0123456789abcdef0123456789abcdef01234567
   "$FORWARD" "$TMP/pkg" 2>"$TMP/err" || fail "refused: $(cat "$TMP/err")"
 }
 
-next_is_not_moved_when_the_registry_cannot_be_asked() {
+case_next_is_not_moved_when_the_registry_cannot_be_asked() {
   release_repo 0.4.0
   stub npm 1
   "$FORWARD" "$TMP/pkg" >/dev/null 2>&1 &&
@@ -263,14 +263,14 @@ step_runs_before() {
     fail "in the step '$1', '$2' does not come before '$3'"
 }
 
-publish_workflow_publishes_in_two_places_only() {
+case_publish_workflow_publishes_in_two_places_only() {
   local want='run: npm publish --access public
 npm publish --access public --tag next'
   [ "$(workflow_code | grep 'npm publish' | sed 's/^[[:space:]]*//')" = "$want" ] ||
     fail "the workflow's npm publish lines are not exactly these two: $want"
 }
 
-publish_workflow_runs_for_releases_and_pushes_to_main() {
+case_publish_workflow_runs_for_releases_and_pushes_to_main() {
   local want='on:
   release:
     types: [published]
@@ -282,7 +282,7 @@ publish_workflow_runs_for_releases_and_pushes_to_main() {
 
 # Waiting runs are kept, not dropped, so every push gets a build; and the two
 # ways in wait separately, so a push never holds up or displaces a release.
-publish_workflow_queues_runs_for_each_way_in() {
+case_publish_workflow_queues_runs_for_each_way_in() {
   local want='concurrency:
   group: publish-${{ github.event_name }}
   queue: max'
@@ -291,7 +291,7 @@ publish_workflow_queues_runs_for_each_way_in() {
 }
 
 # Without the whole history and the tags, there is no release tag to count from.
-publish_workflow_fetches_history_and_tags() {
+case_publish_workflow_fetches_history_and_tags() {
   workflow_job publish | grep -Eq '^[[:space:]]+fetch-depth: 0([[:space:]]|$)' ||
     fail "the publish job's checkout does not set fetch-depth: 0"
 }
@@ -299,7 +299,7 @@ publish_workflow_fetches_history_and_tags() {
 # The tests run in a job of their own, which cannot sign in to npm, and the
 # publish job starts only when that job has passed. So nothing the tests run
 # holds the publishing identity, now that they run on every merge.
-publish_workflow_publishes_only_after_the_tests_pass() {
+case_publish_workflow_publishes_only_after_the_tests_pass() {
   workflow_job test | grep -qx '      - run: npm test' ||
     fail "the test job does not run npm test"
   ! workflow_job test | grep -q 'id-token' ||
@@ -310,7 +310,7 @@ publish_workflow_publishes_only_after_the_tests_pass() {
     fail "the publish job runs the tests itself"
 }
 
-publish_workflow_releases_only_a_stable_tagged_version() {
+case_publish_workflow_releases_only_a_stable_tagged_version() {
   step_has 'Check the release tag matches package.json' \
     "if: github.event_name == 'release'" \
     'if [ "v$version" != "$GITHUB_REF_NAME" ]; then' \
@@ -320,7 +320,7 @@ publish_workflow_releases_only_a_stable_tagged_version() {
     'run: npm publish --access public'
 }
 
-publish_workflow_publishes_a_merge_build_only_as_next() {
+case_publish_workflow_publishes_a_merge_build_only_as_next() {
   step_has 'Number the merge build' \
     "if: github.event_name == 'push'" \
     'version=$(.github/scripts/merge-build-version.sh)' \
@@ -349,13 +349,13 @@ exit 1
 # The banner README.md opens with is two GIFs in assets/, which GitHub and
 # npmjs.com show from the repo, so no install needs them there. The Ocnus
 # banner mod's copies of them, which Herdr draws on vibe's banner strip, ship
-# in herdr/ with the mod (banner_mod_holds_the_readme_banners in
+# in herdr/ with the mod (case_banner_mod_holds_the_readme_banners in
 # test/ocnus-banner.sh). The package holds
 # what "files" in package.json names, so no entry there may be assets/, be
 # under it, or match everything, as `*` and `.` do. With no "files" at all the
 # package would hold every file in the repo. An entry that fails is shown as
 # JSON, so that an empty one shows too.
-package_leaves_out_the_banner() {
+case_package_leaves_out_the_banner() {
   local bad
   bad=$(jq -r '
     if (.files | type) != "array" then "there is no list, so the package would hold every file"
@@ -366,27 +366,3 @@ package_leaves_out_the_banner() {
     end' "$ROOT/package.json" 2>&1) || { fail "could not read \"files\" in package.json: $bad"; return; }
   [ -z "$bad" ] || fail "\"files\" in package.json would put the banner's GIFs in the package: $bad"
 }
-
-CASES="merge_build_at_the_release_commit_is_next_0
-  merge_build_counts_commits_since_the_tag
-  merge_build_counts_a_merged_branch_as_git_describe_does
-  merge_build_counts_from_the_tag_package_json_names
-  merge_build_adds_one_as_a_number
-  merge_build_fails_without_the_release_tag
-  merge_build_fails_on_a_shallow_clone
-  merge_build_refuses_a_version_that_is_not_a_release
-  merge_build_refuses_a_number_with_a_leading_zero
-  next_moves_forward_when_nothing_is_on_next
-  next_moves_forward_from_an_older_commit
-  next_does_not_move_back_to_an_older_commit
-  next_does_not_take_the_same_commit_twice
-  next_moves_forward_past_a_commit_it_does_not_know
-  next_is_not_moved_when_the_registry_cannot_be_asked
-  publish_workflow_publishes_in_two_places_only
-  publish_workflow_runs_for_releases_and_pushes_to_main
-  publish_workflow_queues_runs_for_each_way_in
-  publish_workflow_fetches_history_and_tags
-  publish_workflow_publishes_only_after_the_tests_pass
-  publish_workflow_releases_only_a_stable_tagged_version
-  publish_workflow_publishes_a_merge_build_only_as_next
-  package_leaves_out_the_banner"
