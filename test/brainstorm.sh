@@ -1326,6 +1326,89 @@ case_brainstorm_docs_say_the_chat_starts_a_card() {
   done
 }
 
+# Each chat's prompt, a space's and the Dashboard's, says how it changes a
+# card, in a rule that comes after the one on making a card, and in a
+# space's prompt before the one on starting a card: only when the human asks,
+# only a card they name, never one on its own, not even one it has just
+# made. It reads the card first with `ocnus linear read`, and changes nothing
+# on a card that has left Backlog or has a Specification, saying the card
+# belongs to its own agent and the write-up steps and suggesting the human
+# tell that agent. Then it runs `ocnus linear edit`, with --title, with
+# --description or with both, tells the human the card's ID, its link and
+# what changed, and when the command fails says what it said and tries no
+# other way: no Linear tools.
+case_brainstorm_prompts_say_how_the_chat_changes_a_card() {
+  local prompt f text rule before want
+  for prompt in brainstorm brainstorm-dashboard; do
+    f=$ROOT/prompts/$prompt.md
+    [ -f "$f" ] || { fail "there is no prompts/$prompt.md"; continue; }
+    text=$(tr '\n' ' ' < "$f")
+    case $text in *'Change a card only when the human asks'*) ;;
+      *) fail "prompts/$prompt.md does not say 'Change a card only when the human asks'"; continue ;; esac
+    # The rule, from its first line to the end of the prompt.
+    rule='Change a card only when the human asks'${text#*'Change a card only when the human asks'}
+    case ${text%%'Change a card only when the human asks'*} in *'Make a card only when the human asks for one'*) ;;
+      *) fail "prompts/$prompt.md does not say how to change a card after how to make one" ;; esac
+    case $rule in *'Make a card only when'*) fail "prompts/$prompt.md says how to change a card before how to make one" ;; esac
+    if [ "$prompt" = brainstorm ]; then
+      case $rule in *'Start a card only when the human tells you to'*) ;;
+        *) fail "prompts/$prompt.md does not say how to change a card before how to start one" ;; esac
+      rule=${rule%%'Start a card only when'*}
+    fi
+    for want in 'only a card they name' 'Never change one on your own, not even one you have just made' \
+        'its title, its description or both, and nothing else' 'ocnus linear read <card ID>' \
+        'has left Backlog or has a Specification, change nothing' \
+        'the card now belongs to its own agent and the write-up steps' "suggest they tell that card's agent instead" \
+        'ocnus linear edit <card ID> --title ' ' --description <<' '`--title` with the new title as one argument' \
+        '`--description` with the new description on stdin' 'leaving out what the human did not ask to change' \
+        'takes the place of the whole of the one there' "tell the human the card's ID and link" 'and what changed' \
+        'When `ocnus linear edit` fails, tell the human what it said' \
+        'try no other way to change the card: no Linear tools'; do
+      case $rule in *"$want"*) ;; *) fail "prompts/$prompt.md does not say, in how it changes a card, '$want'" ;; esac
+    done
+    # The card is read, and its status and sections looked at, before it is
+    # changed.
+    before=${rule%%'ocnus linear edit'*}
+    for want in 'ocnus linear read' 'Backlog' 'Specification'; do
+      case $before in *"$want"*) ;; *) fail "prompts/$prompt.md does not name $want before ocnus linear edit" ;; esac
+    done
+  done
+  case $(tr '\n' ' ' < "$ROOT/prompts/brainstorm-dashboard.md") in *'ocnus linear edit <card ID>'*'which needs no space'* | *'which needs no space'*'ocnus linear edit <card ID>'*) ;;
+    *) fail "prompts/brainstorm-dashboard.md does not say ocnus linear edit needs no space" ;; esac
+}
+
+# The docs say that the chat changes a card: each of the two guide pages,
+# that it does so only when you ask, with `ocnus linear edit <card>`, and not
+# for a card that has left Backlog or has a Specification, for a space's
+# chat and for the Dashboard's, and the glossary's Brainstorm chat entry,
+# that it does so only when the human asks, with `ocnus linear edit`. The
+# case's copy of the repo has no docs, so they are read where the tests are,
+# each as one line, since a phrase may wrap onto the next.
+case_brainstorm_docs_say_the_chat_changes_a_card() {
+  local doc text want glossary
+  for doc in guide/tasks/the-brainstorm-chat.md herdr/guide/the-brainstorm-chat.md; do
+    [ -f "$ROOT/$doc" ] || { fail "there is no $doc"; continue; }
+    text=$(tr '\n' ' ' < "$ROOT/$doc")
+    for want in 'changes a card only when you ask it to' '`ocnus linear edit <card>`' \
+        'a card that has left Backlog or has a Specification' "suggests you tell that card's agent instead"; do
+      case $text in *"$want"*) ;; *) fail "$doc does not say '$want'" ;; esac
+    done
+    # What it says of the Dashboard's chats.
+    case $text in *'`ocnus linear edit <card>`, which needs no space'*) ;;
+      *) fail "$doc does not say the Dashboard's chat changes a card with ocnus linear edit, which needs no space" ;; esac
+  done
+  text=$(tr '\n' ' ' < "$ROOT/herdr/guide/the-brainstorm-chat.md")
+  case $text in *'ocnus linear edit <card> [--title <title>] [--description]'*) ;;
+    *) fail "herdr/guide/the-brainstorm-chat.md does not give the command's usage" ;; esac
+  case $text in *'`linear edit` changes one'*) ;;
+    *) fail "herdr/guide/the-brainstorm-chat.md does not say a worktree's copy refuses linear edit" ;; esac
+  glossary=$(awk '/^## / { on = ($0 == "## Brainstorm chat") } on' "$ROOT/GLOSSARY.md" | tr '\n' ' ')
+  [ -n "$glossary" ] || { fail "the glossary has no Brainstorm chat entry"; return; }
+  for want in 'changes a card'"'"'s title or description only when the human asks' '`ocnus linear edit`'; do
+    case $glossary in *"$want"*) ;; *) fail "the glossary's Brainstorm chat does not say '$want': $glossary" ;; esac
+  done
+}
+
 # --- not a task, not an agent -----------------------------------------------
 
 # Each chat's terminal has ocnus's two labels for the chat, the space's and
