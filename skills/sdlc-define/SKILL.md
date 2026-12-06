@@ -207,6 +207,7 @@ EOF
 | `ocnus linear type` says the label it needs doesn't exist | Don't create it. Finish the Specification, and tell the human which label is missing |
 | The card carries more than one type label | `ocnus linear type` leaves only the one you give it |
 | The card is typed `research` | Change nothing, its type included, and hand off as `failed`. A research card asks a question, which the `sdlc-research` skill answers, and `ocnus task new` starts that skill's own agent in place of this one once it can read the card's type in Linear. Say in `reason` to close this tab and start the card again with `ocnus task new`, with a Linear key saved (`ocnus linear key`) and Linear in reach |
+| The human says the card is done, as when other cards have built what it asks | Write nothing more on the card. When it is their answer to your question, record it first, as the handoff block section says. Then hand off as `done` with `next: merged`, with a `summary` that says the human closed the card and why. Recording it ends the card there: ocnus moves it to Done in Linear, its team's first completed status, shows it in `ocnus task log` as closed and puts this session away once your turn ends, so say everything in that turn and run nothing after it. When ocnus says the card was not moved, tell the human, with why: the card stays where it is until they move it |
 
 If something fails that isn't on this list, stop and tell the human what happened. Don't work around it.
 

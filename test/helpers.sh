@@ -414,16 +414,24 @@ hc_term() {
     "$t" "$labels" "$fgpid" "$status" "$ms" "$([ "$state" = none ] && echo false || echo true)" > "$TMP/hc-get-$t.json"
 }
 
+# The name start_close gives the terminal that runs `task close` for the card
+# $1: ocnus-close-<the card in lower case> for its write-up or research
+# session, or, with build as $2, ocnus-close-build-<the card in lower case>
+# for its build session.
+#   close_name <card> [build]
+close_name() { printf 'ocnus-close-%s%s\n' "${2:+$2-}" "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"; }
+
 # herdr-core runs a `task close` for the card $1 that waits for its agent's
-# turn to end, as start_close starts it: a live terminal named
-# ocnus-close-<the card in lower case>, with no labels, which `hc ls --json`
-# lists with its name, `hc get` answers for by that name, and whose name hc
-# refuses to another run (stub_core). Run it after core_terminals, which
-# writes the list afresh. close_ends takes it away again, as once it has
-# ended.
+# turn to end, as start_close starts it: a live terminal named as close_name
+# names it, the close of its build session with build as $2, with no labels,
+# which `hc ls --json` lists with its name, `hc get` answers for by that
+# name, and whose name hc refuses to another run (stub_core). Run it after
+# core_terminals, which writes the list afresh. close_ends takes it away
+# again, as once it has ended.
+#   close_waits <card> [build]
 close_waits() {
   local name
-  name=ocnus-close-$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+  name=$(close_name "$@")
   [ -f "$TMP/hc-ls.json" ] || echo '{"terminals":[]}' > "$TMP/hc-ls.json"
   jq -c --arg n "$name" '.terminals += [{address: ("c-" + $n), name: $n, agent: null, state: "live"}]' \
     "$TMP/hc-ls.json" > "$TMP/hc-ls.next" && mv "$TMP/hc-ls.next" "$TMP/hc-ls.json"
@@ -431,9 +439,10 @@ close_waits() {
     > "$TMP/hc-get-$name.json"
   : > "$TMP/hc-live-$name"
 }
+#   close_ends <card> [build]
 close_ends() {
   local name
-  name=ocnus-close-$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+  name=$(close_name "$@")
   jq -c --arg n "$name" '.terminals |= map(select(.name != $n))' "$TMP/hc-ls.json" > "$TMP/hc-ls.next" &&
     mv "$TMP/hc-ls.next" "$TMP/hc-ls.json"
   rm -f "$TMP/hc-get-$name.json" "$TMP/hc-live-$name"

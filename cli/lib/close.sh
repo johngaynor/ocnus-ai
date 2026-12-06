@@ -1,5 +1,7 @@
-# Putting a card's write-up session away once its build phase has started,
-# and a research card's session once it has ended. Sourced by cli/ocnus.
+# Putting a card's session away: its write-up session once its build phase
+# has started, a research card's session once it has ended, and, when the
+# human closes a card from the card list, the session of the phase the card
+# is in, its build session once the work has started. Sourced by cli/ocnus.
 
 # Once `task start` has opened a card's build tab, the write-up agent, in the
 # tab `task new` named after the card, has nothing left to do. Nor has it
@@ -11,6 +13,17 @@
 # tab's own shell to come back, then closes the tab, as `task finish` closes a
 # task's.
 #
+# `task close` picks the session by the card's latest hand-off, as `task log`
+# picks the tab it looks for the card's agent in (close_kind, and card_seen
+# in agents.sh). Until the work starts, that is the tab named after the card.
+# From then on it is the build session, in the tab `task start` named after
+# the task's folder: `task close` ends the build agent and closes that tab
+# the same way, and leaves the task as it is. Its folder, its worktrees and
+# its branch stay, for `task finish` or the human, and nothing is recorded,
+# nor asked of Linear. By the time the close `task start` started runs, the
+# start is recorded and the card is in its build phase, so `task start` has
+# it run with --write-up, which keeps it to the tab named after the card.
+#
 # A research card's agent, in a tab of the same name, has nothing left to do
 # once the human has closed the card: `task handoff` starts `task close` for
 # it the same way once it has recorded the card's end, research done with
@@ -18,6 +31,14 @@
 # Once its agent has exited, and before its tab closes, `task close` throws
 # away the task `task new` made for it to run code in (throw_task_away, in
 # finish.sh), or at once when no tab of the card's is open.
+#
+# Nor has a write-up agent once the human has closed its card as done at
+# define, plan or breakdown, as when other cards have built what it asks:
+# `task handoff` starts `task close --write-up` for it the same way once it
+# has recorded that end, done with merged next (CLOSED_STEPS, in
+# handoff.sh). Those are write-up steps, so the session is the write-up
+# session, in the tab named after the card, and no task is thrown away: a
+# card closed during its write-up has none.
 #
 # A quick card's build agent, in its task's tab, has nothing left to do once
 # its build step has handed the card back for the full write-up, build done
@@ -36,9 +57,10 @@
 # closed only once every agent in it has exited. The transcript is not
 # touched, so the session can still be opened with `claude --resume`.
 #
-# The human puts such a session away themselves with Close, on the card's row
-# in the card list's Agents view, once the card is stuck or its agent's turn
-# has ended (the list's close, cards_sql in handoff.sh). Close runs
+# The human puts a card's session away themselves with Close, on the card's
+# row in the card list's Agents view, once the card is stuck or its agent's
+# turn has ended (the list's close, cards_sql in handoff.sh), in its write-up
+# phase, for research or in its build phase. Close runs
 # `task close --detach`, since Herdr gives a mod's command 10 minutes at most
 # and a turn can last longer. It makes the same checks, then puts the session
 # away at once when no agent's turn goes on, so that what goes wrong comes
@@ -46,9 +68,10 @@
 # detached, as `task start` does, and returns. While that waits, the list
 # says the card is closing (agents_table, in agents.sh).
 #
-# Only the tab named after the card, in the space, is put away. Each of its
-# terminals counts by what hc says it is doing (agents.sh reads it the same
-# way):
+# Only the session's own tab, in the space, is put away: the tab named after
+# the card, or, for a build session, each tab named after the task's folder,
+# the card in lower case, alone or before a dash. Each of its terminals
+# counts by what hc says it is doing (agents.sh reads it the same way):
 #   - working, blocked or error: its turn goes on, or waits on a person, so
 #     task close waits for it to end, however long that takes;
 #   - idle or done: its turn has ended, so it gets /exit;
@@ -84,8 +107,8 @@ terminal_doing() {
       else "unknown" end' 2>/dev/null || printf 'unknown\n'
 }
 
-# End the agent in a terminal of the write-up tab once its turn has ended:
-# wait while it works, or waits on a person, then send /exit and wait for its
+# End the agent in a terminal of a card's tab once its turn has ended: wait
+# while it works, or waits on a person, then send /exit and wait for its
 # shell. It returns 0 once no agent runs there, 2 when what the terminal runs
 # is not known, and 1 when the agent did not exit. With nowait, an agent
 # whose turn goes on is not waited for: it returns 1 at once, and the agent
@@ -133,14 +156,26 @@ end_agent() {
   done
 }
 
-# Which session of a card `task close` puts away, as one word: research for a
-# research card, whose latest start, the new row `task new` recorded, names
-# research next, and write-up for any other card, or when the store cannot
-# be read.
-#   close_kind <space> <card ID, in upper case>
+# Which session of a card `task close` puts away, as one word. It is build
+# for a card in its build phase: its latest hand-off's step is one that has
+# its agent in its task's tab, as `task log` looks for it there (card_seen
+# and write_up_step, in agents.sh). Until then, with no hand-off recorded,
+# or with write-up as $3, as `task close --write-up` gives it, it is the
+# session in the tab named after the card: research for a research card,
+# whose latest start, the new row `task new` recorded, names research next,
+# and write-up for any other card, or when the store cannot be read.
+#   close_kind <space> <card ID, in upper case> [write-up]
 close_kind() {
-  local next=''
+  local pin=${3:-} step='' next=''
   if have_sqlite && [ -f "$STORE" ]; then
+    if [ "$pin" != write-up ]; then
+      step=$(store "$STORE" "select step from handoffs where space = $(sql_str "$1") and card = $(sql_str "$2")
+        order by id desc limit 1;") || step=''
+      if [ -n "$step" ] && ! write_up_step "$step"; then
+        printf 'build\n'
+        return 0
+      fi
+    fi
     next=$(store "$STORE" "select next from handoffs where space = $(sql_str "$1") and card = $(sql_str "$2")
       and step = 'new' order by id desc limit 1;") || next=''
   fi
@@ -282,16 +317,22 @@ start_close_task() {
   say "  note      $card's task stays, with its tab: herdr-core could not start what throws it away${out:+ (${out% })}. Once its build agent's turn has ended, run: ocnus task close $name $card --task"
 }
 
-# Put a card's write-up session away, once its build phase has started, or a
-# research card's session, once it has ended: end the agent in each terminal
-# of the tab named after the card, as end_agent does, then close the tab.
-# `task start` runs it detached, so it waits for the turn of the agent that
-# ran `task start`, and `task handoff` does the same at a research card's
-# end. It refuses to run in one of the tab's own terminals, which would wait
-# on its own turn. A research card that has ended has its task thrown away
-# once no agent runs in the tab, before the tab closes, or at once when no
-# tab is open. When the task cannot be thrown away, the tab still closes, and
-# this fails, saying why.
+# Put a card's session away: end the agent in each terminal of its tab, as
+# end_agent does, then close the tab. The session is the one of the phase the
+# card is in, as its latest hand-off says (close_kind): its write-up session,
+# or a research card's, in the tab named after the card, until the work
+# starts, then its build session, in each tab named after the task's folder.
+# With --write-up, it is the one in the tab named after the card whatever the
+# card's phase: `task start` runs it so, detached, once the card's build
+# phase has started, so it waits for the turn of the agent that ran `task
+# start` and leaves the build tab alone. `task handoff` runs it detached at a
+# research card's end. It refuses to run in one of the tab's own terminals,
+# which would wait on its own turn. A research card that has ended has its
+# task thrown away once no agent runs in the tab, before the tab closes, or
+# at once when no tab is open. When the task cannot be thrown away, the tab
+# still closes, and this fails, saying why. Without --task, no other task is
+# thrown away: a build session's task stays whole, with its folder, worktrees
+# and branch.
 # With --detach, as the card list's Close runs it, it waits for nothing:
 # after the same checks, it starts itself detached (start_close) when an
 # agent in the tab is working, blocked or has hit an error, and returns,
@@ -300,20 +341,23 @@ start_close_task() {
 # With --task, it puts away the build session of a quick card that its build
 # step handed back for the full write-up, and throws the card's task away
 # (close_task). That one waits for the build agent's turn, so the two are
-# never given together.
+# never given together, and it picks the session itself, the one in the
+# task's tab, so it is never given with --write-up either.
 task_close() {
-  local detach=0 task=0 a args=()
+  local detach=0 task=0 pin='' a args=()
   for a in "$@"; do
     case $a in
       --detach) detach=1 ;;
       --task) task=1 ;;
+      --write-up) pin=write-up ;;
       -*) die "$CLOSE_USAGE" ;;
       *) args+=("$a") ;;
     esac
   done
   set -- ${args[@]+"${args[@]}"}
-  local name=${1:-} card=${2:-} dir sep=$'\x1f' tab terms='' found=0 t rc left=0 kind ended=0 thrown=0 busy=0 nowait=''
-  [ "$task" = 0 ] || [ "$detach" = 0 ] || die "$CLOSE_USAGE"
+  local name=${1:-} card=${2:-} dir low sep=$'\x1f' tab list t i n rc kind ended=0 thrown=0 busy=0 left=0 nowait='' named
+  local tabs=() terms=() intab=()
+  [ "$task" = 0 ] || { [ "$detach" = 0 ] && [ -z "$pin" ]; } || die "$CLOSE_USAGE"
   dir=$(space_dir "$name")
   [ -n "$card" ] ||
     die "which card? Usage: ocnus task close $name <card>, like: ocnus task close $name ABC-122"
@@ -324,8 +368,11 @@ task_close() {
     close_task "$name" "$card" "$dir"
     return 0
   fi
-  kind=$(close_kind "$name" "$card")
-  if research_ended "$name" "$card"; then ended=1; fi
+  low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
+  kind=$(close_kind "$name" "$card" "$pin")
+  # Without --task, only a research card's task is thrown away, and a card
+  # in its build phase is none.
+  if [ "$kind" != build ] && research_ended "$name" "$card"; then ended=1; fi
   command -v jq >/dev/null 2>&1 ||
     die "jq is not installed, so $card's $kind tab could not be found. Nothing was changed."
   have_hc || die "Herdr's hc is not installed, so $card's $kind tab could not be found. Nothing was changed."
@@ -333,27 +380,49 @@ task_close() {
   agents_read "$name" "$dir"
   [ "$AGENTS_ON" = 1 ] ||
     die "neither herdr-core nor the Herdr app could list the tabs of the space for '$name', so $card's $kind tab could not be found. Nothing was changed."
-  while IFS=$sep read -r tab t; do
-    [ "$tab" = "$card" ] || continue
-    found=1 terms=$t
+  # The session's tabs, and each of their terminals once, with the tab it is
+  # in: the tab named after the card, or, for a build session, each tab named
+  # after the task's folder, as card_seen finds them (agents.sh).
+  while IFS=$sep read -r tab list; do
+    [ -n "$tab" ] || continue
+    if [ "$kind" = build ]; then
+      case $tab in "$low" | "$low"-*) ;; *) continue ;; esac
+    else
+      [ "$tab" = "$card" ] || continue
+    fi
+    tabs+=("$tab")
+    for t in $list; do
+      case " ${terms[*]-} " in *" $t "*) continue ;; esac
+      terms+=("$t")
+      intab+=("$tab")
+    done
   done <<< "$AGENT_TABS"
-  if [ "$found" = 0 ]; then
-    say "Nothing to put away: no $kind tab named $card is open in the space for '$name'"
+  if [ "${#tabs[@]}" -eq 0 ]; then
+    if [ "$kind" = build ]; then
+      say "Nothing to put away: no build tab of $card's, named $low or starting with $low-, is open in the space for '$name'"
+    else
+      say "Nothing to put away: no $kind tab named $card is open in the space for '$name'"
+    fi
     [ "$ended" = 0 ] || throw_task_away "$dir" "$card" || die "$THROW_LEFT"
     return 0
   fi
-  for t in $terms; do
-    [ "$t" != "${HC_TERMINAL_ID:-}" ] ||
-      die "this runs in $card's $kind tab, in $t, so it would wait on its own turn. Run it in another terminal. Nothing was changed."
+  n=${#terms[@]}
+  i=0
+  while [ "$i" -lt "$n" ]; do
+    [ "${terms[$i]}" != "${HC_TERMINAL_ID:-}" ] ||
+      die "this runs in $card's $kind tab, in ${terms[$i]}, so it would wait on its own turn. Run it in another terminal. Nothing was changed."
+    i=$((i + 1))
   done
   # Before any agent is ended: a tab that cannot be closed is left whole.
-  for t in $terms; do
-    case $(terminal_doing "$t") in
+  i=0
+  while [ "$i" -lt "$n" ]; do
+    case $(terminal_doing "${terms[$i]}") in
       unknown)
-        die "$t, in $card's $kind tab, runs a program that reports no status, or hc cannot answer for it, so the tab is left open. Close the tab $card yourself once it is done with. Nothing was changed."
+        die "${terms[$i]}, in $card's $kind tab, runs a program that reports no status, or hc cannot answer for it, so the tab is left open. Close the tab ${intab[$i]} yourself once it is done with. Nothing was changed."
         ;;
       working | blocked | error) busy=1 ;;
     esac
+    i=$((i + 1))
   done
 
   say "Putting away $card's $kind session in the space for '$name'"
@@ -366,23 +435,38 @@ task_close() {
     fi
     nowait=nowait
   fi
-  for t in $terms; do
+  i=0
+  while [ "$i" -lt "$n" ]; do
     rc=0
-    end_agent "$t" "$nowait" || rc=$?
+    end_agent "${terms[$i]}" "$nowait" || rc=$?
     [ "$rc" = 0 ] || left=1
+    i=$((i + 1))
   done
-  [ "$left" = 0 ] ||
-    die "left $card's $kind tab open, since what runs there has not ended. Close the tab $card yourself once it has."
+  if [ "$left" != 0 ]; then
+    # The session's tabs by name, for the human to close: one, as a rule, or
+    # each with "and" between.
+    named=${tabs[0]}
+    i=1
+    while [ "$i" -lt "${#tabs[@]}" ]; do
+      named="$named and ${tabs[$i]}"
+      i=$((i + 1))
+    done
+    die "left $card's $kind tab open, since what runs there has not ended. Close the tab $named yourself once it has."
+  fi
   # No agent runs in the tab now, so nothing works in the task any more.
   [ "$ended" = 0 ] || throw_task_away "$dir" "$card" || thrown=1
   # The app's tab first, then whatever herdr-core still has labelled for it,
   # which covers a tab the app shows under another name.
-  if herdr_running; then
-    close_task_tab "$name" "$dir" "$card"
-    end_task_terminals "$name" "$card" quiet
-  else
-    end_task_terminals "$name" "$card"
-  fi
+  i=0
+  while [ "$i" -lt "${#tabs[@]}" ]; do
+    if herdr_running; then
+      close_task_tab "$name" "$dir" "${tabs[$i]}"
+      end_task_terminals "$name" "${tabs[$i]}" quiet
+    else
+      end_task_terminals "$name" "${tabs[$i]}"
+    fi
+    i=$((i + 1))
+  done
   say "Put away $card's $kind session"
   [ "$thrown" = 0 ] || die "$THROW_LEFT"
 }
@@ -391,12 +475,13 @@ task_close() {
 # whole, after throw_task_away has said why.
 THROW_LEFT='the task was left as said above. Look at what is there, then remove it yourself (see herdr/guide/research-cards.md).'
 
-CLOSE_USAGE='usage: ocnus task close <space> <card> [--detach | --task]'
+CLOSE_USAGE='usage: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task'
 
 # Start `task close` for a card's write-up session, from `task start` once the
-# build tab is open, or once it has held the card, or for a research card's
-# session, from `task handoff` once it has recorded the card's end, which
-# gives research as $4: detached in herdr-core, so that it outlives the turn of
+# build tab is open, or once it has held the card, or from `task handoff`
+# once it has recorded the end of a card closed during its write-up, or for a
+# research card's session, from `task handoff` once it has recorded the
+# card's end, which gives research as $4: detached in herdr-core, so that it outlives the turn of
 # the agent that ran the command, and in the space's folder, which stays. Its
 # terminal has none of ocnus's or Herdr's labels, so the Herdr app does
 # not show it and `host` does not count it as an agent; no parent, so it goes
@@ -406,18 +491,32 @@ CLOSE_USAGE='usage: ocnus task close <space> <card> [--detach | --task]'
 # already waiting. `task close --detach` starts it too, for a turn that goes
 # on, and gives detach as $5: when herdr-core cannot start it, that fails,
 # saying why, where the others go on with a note.
-#   start_close <space> <card> <the space's folder> [research | write-up] [detach]
+# The close of a write-up session is run with --write-up, which keeps it to
+# the tab named after the card: by the time it runs, `task start` has
+# recorded the start, or may have while it waited, and the card's latest
+# hand-off is of its build phase. `task close --detach` gives build as $4 for
+# a card's build session. That close runs `task close` alone, which finds the
+# card in its build phase still, and has a name of its own,
+# ocnus-close-build-<the card in lower case>, so that it is never taken for
+# the ocnus-close-<the card in lower case> that `task start` started for the
+# card's write-up session, which may still wait.
+#   start_close <space> <card> <the space's folder> [research | write-up | build] [detach]
 start_close() {
-  local name=$1 card=$2 dir=$3 kind=${4:-write-up} detach=${5:-} low out state tag why
+  local name=$1 card=$2 dir=$3 kind=${4:-write-up} detach=${5:-} low run out state tag why pin=()
   low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
   [ "$kind" != task ] || { start_close_task "$name" "$card" "$dir" "ocnus-close-task-$low"; return 0; }
+  run=ocnus-close-$low
+  case $kind in
+    build) run=ocnus-close-build-$low ;;
+    write-up) pin=(--write-up) ;;
+  esac
   tag=$(printf '%-8s' "$kind")
-  if out=$(hc_cmd run --bg --no-parent --rm --name "ocnus-close-$low" --cwd "$dir" \
-      -- "$REPO/cli/ocnus" task close "$name" "$card" </dev/null 2>&1); then
+  if out=$(hc_cmd run --bg --no-parent --rm --name "$run" --cwd "$dir" \
+      -- "$REPO/cli/ocnus" task close "$name" "$card" ${pin[@]+"${pin[@]}"} </dev/null 2>&1); then
     say "  $tag  $card's $kind session is put away once its agent's turn ends"
     return 0
   fi
-  state=$(hc_cmd get "ocnus-close-$low" --json 2>/dev/null) || state=
+  state=$(hc_cmd get "$run" --json 2>/dev/null) || state=
   case $state in
     *'"state":"live"'* | *'"state": "live"'*)
       say "  $tag  $card's $kind session is already waiting to be put away"

@@ -5,7 +5,7 @@ For a sub-issue it is the session of the card it was sliced from, whose tab it w
 It starts `task close` for that card in herdr-core, detached, with no tab:
 
 ```sh
-ocnus task close my-space ABC-122
+ocnus task close my-space ABC-122 --write-up
 ```
 
 `task close` waits for the write-up agent's turn to end, which is the turn in which it ran `task start`.
@@ -18,7 +18,18 @@ When `task start` stops, before it has made the task or without opening its tab,
 Only the card's own write-up tab is closed: the build tab, other cards' write-up tabs and the terminal `task start` ran in stay open, and a card with no write-up tab open starts as before.
 When Linear cannot be asked, as with no key saved, `task start` cannot know a sub-issue's parent, so the parent's write-up session stays open then.
 
-The card list's Close runs it with `--detach`, for a card in its write-up phase, or a research card, that is Stuck or whose agent's turn has ended (see [Tasks: the card list](card-list.md)):
+Without `--write-up`, `task close` puts away the session of the phase the card is in, as its latest hand-off says:
+
+```sh
+ocnus task close my-space ABC-122
+```
+
+Until the work starts, that is the write-up session, in the tab named after the card.
+Once `task start` has recorded the start, it is the build session, in the task's tab: `task close` ends the build agent with `/exit` and closes that tab the same way.
+The task stays as it was, with its folder, its worktrees and its branch, for `task finish` or for you, and the card stays where it is in Linear and in `task log`.
+That is why `task start` gives `--write-up`, which keeps `task close` to the write-up session whatever the card's phase: by the time it runs, the card is in its build phase.
+
+The card list's Close runs it with `--detach`, for a card that is Stuck or whose agent's turn has ended, in its write-up phase, for research or in its build phase (see [Tasks: the card list](card-list.md)):
 
 ```sh
 ocnus task close my-space ABC-122 --detach
@@ -42,4 +53,5 @@ It throws away work that is not committed and commits that are not merged, since
 It checks first, before it ends the agent, and changes nothing when a worktree of the task is locked, is not on the task's branch, or is on a branch that has an upstream or is on origin, which may be a pull request's: it says why and exits non-zero, and the task and its tab stay.
 It is refused for a card whose build step has not handed it back, since such a card's task holds the work its pull requests come from.
 It is refused with `--detach` too, since it waits for the build agent's turn.
+It is refused with `--write-up` as well, which keeps `task close` to the tab named after the card.
 See [herdr/guide/putting-the-write-up-away.md](../../herdr/guide/putting-the-write-up-away.md).

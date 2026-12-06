@@ -47,13 +47,19 @@ Usage:
   ocnus task build <space> <card> [--continue <message>]
                                        start the agent that builds the card, in its task's tab
                                        (--continue: continue the agent's session there, with the message)
-  ocnus task close <space> <card> [--detach | --task]
-                                       put away the card's write-up session once its agent's turn
-                                       ends: end its Claude session with /exit, then close its tab
-                                       (task start runs it once the build tab is open; --detach, as
-                                       the card list's Close runs it: at once when the turn has
-                                       ended, else leave the wait to herdr-core; --task: throw
-                                       away the task of a quick card its build step handed back)
+  ocnus task close <space> <card> [--write-up] [--detach]
+                                       put away the card's session once its agent's turn ends: end
+                                       its Claude session with /exit, then close its tab. It is the
+                                       session of the phase the card is in: its write-up session,
+                                       or its build session, in its task's tab, once the work has
+                                       started, with the task left as it is (--write-up: its
+                                       write-up session whatever its phase, as task start runs it
+                                       once the build tab is open; --detach, as the card list's
+                                       Close runs it: at once when the turn has ended, else leave
+                                       the wait to herdr-core)
+  ocnus task close <space> <card> --task
+                                       throw away the task of a quick card its build step handed
+                                       back, and put its build session away
   ocnus task finish <space> <card>     end a task whose work has merged: remove its worktrees,
                                        its branch in each repo and its folder, and close its tab
   ocnus task merges [--once | --wake]  ocnus's watch on the merges: record the merge of each card
@@ -404,23 +410,31 @@ Each skill also runs alone in an agent: `/sdlc-refresh ABC-122`,
 `/sdlc-build ABC-122`, `/sdlc-review ABC-122`, `/sdlc-pr ABC-122`.
 Once `task start` has opened the build tab, it puts the card's write-up
 session away, and for a sub-issue the session of the card it was sliced
-from: it starts `task close` for it in herdr-core, detached, with no tab.
-`task close` waits for the write-up agent's turn to end, ends its Claude
-session with /exit, which archives it in the Claude app's list, then closes
-its tab, or with the Herdr app closed ends its terminal. It never kills a
-live agent: one that has not exited 30 seconds after /exit, or a program in
-the tab that reports no status, leaves the tab open. A task start that
-holds the card puts the write-up session away too: the card waits in Linear,
-and the watch opens its build tab once it starts it. A task start that stops
-leaves the write-up session open until task start is run again and opens the
-build tab. Run in the write-up tab itself, task close refuses.
-The card list's Close, on the row in Agents of a card in its write-up phase
-or research that is stuck, or whose agent's turn has ended, runs
-`task close --detach`: it makes the same checks, then puts the session away
-at once when no agent's turn goes on, and otherwise starts `task close` in
-herdr-core, as task start does, and returns. What stops it, such as a
-program in the tab that reports no status, it says on its error output for
-the card list to show, and it leaves the tab open.
+from: it starts `task close --write-up` for it in herdr-core, detached, with
+no tab. `task close` waits for the write-up agent's turn to end, ends its
+Claude session with /exit, which archives it in the Claude app's list, then
+closes its tab, or with the Herdr app closed ends its terminal. It never
+kills a live agent: one that has not exited 30 seconds after /exit, or a
+program in the tab that reports no status, leaves the tab open. A task start
+that holds the card puts the write-up session away too: the card waits in
+Linear, and the watch opens its build tab once it starts it. A task start
+that stops leaves the write-up session open until task start is run again
+and opens the build tab. Run in the tab it would close, task close refuses.
+`task close` picks the session by the card's latest hand-off: its write-up
+session, in the tab named after the card, until the work starts, then its
+build session, in its task's tab. It puts a build session away the same way,
+and leaves the task as it is: its folder, its worktrees and its branch stay,
+for `task finish` or for you, and the card stays where it is in Linear and
+in `task log`. With `--write-up` it keeps to the write-up session whatever
+the card's phase, which is how task start runs it, since the card is in its
+build phase by then.
+The card list's Close, on the row in Agents of a card that is stuck, or
+whose agent's turn has ended, as while its pull requests wait on you to
+merge them, runs `task close --detach`: it makes the same checks, then puts
+the session away at once when no agent's turn goes on, and otherwise starts
+`task close` in herdr-core, as task start does, and returns. What stops it,
+such as a program in the tab that reports no status, it says on its error
+output for the card list to show, and it leaves the tab open.
 With --task, task close throws away the task of a quick card whose build
 step handed it back for the full write-up, and puts its build session away.
 On a quick card, the build step asks you when the change needs more than
@@ -435,7 +449,8 @@ chose the full write-up, then closes the task's tab. The approval at the end
 of the write-up starts a new task. It checks first, and removes nothing when
 a worktree is locked, off the task's branch, or on a branch that was pushed:
 task new then stops before it opens a tab, saying why. --task is refused
-for a card whose build step has not handed it back, and with --detach.
+for a card whose build step has not handed it back, and with --detach or
+--write-up.
 `task finish` ends a task once its work has merged: it removes the task's
 worktrees, deletes its branch in each repo, deletes its folder and closes its
 tab, or with the Herdr app closed ends the tab's terminals in herdr-core. It

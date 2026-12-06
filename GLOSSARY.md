@@ -48,6 +48,7 @@ asks the human about it, `start` `needs-human`, and the human's answer,
 ends: it is only ever named as the next step.
 A research card, one typed `research`, asks a question instead of asking for a change, and its one step, research, answers the question on the card.
 Its research step names merged next once the human closes the card, which moves the card to Done in Linear, and `task log` shows that end as closed, since nothing merged.
+Define, plan and breakdown name merged next the same way when the human says the card is done before it is built, as when other cards have built what it asks, and `task log` shows that end as closed too.
 A quick card, one started with `task new --quick` or one define hands on to the quick step, goes through quick in the place of define, plan and breakdown, then start and the steps after it.
 Its quick step writes a short Specification and Plan and names start next once the human approves the card, or names define next when the card gets the full write-up instead.
 Define hands on a card that looks small enough, in a write-up started without `--quick`: it names quick next before it sets the card's type, and only once, so a card that comes back from quick is defined in full.
@@ -63,6 +64,7 @@ The steps one agent runs. There are two:
   `task new` starts. It ends when the card is approved: by the human, or,
   with the breakdown approval off, by the setting, on a card breakdown has
   no doubt about.
+  It also ends when the human closes the card as done at define, plan or breakdown, which ends the card there.
   For a research card, it is the research step alone, run by the agent `task new` starts for it in the write-up agent's place, and it ends when the human closes the card.
   For a quick card, it is the quick step, run by the write-up agent, with define's hand-off before it when define handed the card on, and it ends when the human approves the card, which no setting does, unless the card gets the full write-up, which goes on with define, plan and breakdown in the same session.
 - **The build phase**: refresh, build, review and pr, run by the agent
@@ -158,6 +160,7 @@ may still be stuck, as when it has exited in a tab that is open. The card
 list's Agents view lists the running cards, and `task log <space> --json`
 says which they are.
 A research card's tab is its write-up tab, and the card is running while that tab is open, until the human closes the card.
+A card the human closes as done during its write-up is not running once that end is recorded, though its write-up tab is still open until its agent's turn ends.
 
 ## Brief
 
@@ -270,6 +273,7 @@ Each space has one or more, each its own conversation, named `brainstorm: new` u
 It is neither an agent nor a
 task: it runs no phase, records no hand-off, and makes a card only when the
 human asks for one, with `ocnus linear new`.
+It starts a card only when the human tells it to, with `ocnus task new`, and never by itself.
 
 ## Harness
 

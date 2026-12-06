@@ -2477,7 +2477,8 @@ case_task_close_keeps_a_task_whose_branch_was_pushed() {
 # from, it is refused, saying so, and nothing changes: no agent is asked
 # anything, and the task stays. Run in the task's own tab, it would wait on
 # its own turn, so it refuses there too. It takes no option it does not
-# know, and not --detach, which waits for nothing, with --task.
+# know, and with --task neither --detach, which waits for nothing, nor
+# --write-up, which keeps it to the tab named after the card.
 case_task_close_throws_away_only_a_task_handed_back() {
   quick_task_demo api
   local out before
@@ -2498,9 +2499,11 @@ case_task_close_throws_away_only_a_task_handed_back() {
   out=$(HC_TERMINAL_ID=t1 "$E" task close demo ABC-1 --task 2>&1) && fail "task close --task exited zero in the task's own tab: $out"
   case $out in *"the tab of ABC-1's task"*'wait on its own turn'*) ;; *) fail "did not say why it refuses in the task's tab: $out" ;; esac
   out=$("$E" task close demo ABC-1 --tsk 2>&1) && fail "took an option it does not know: $out"
-  case $out in *'usage: ocnus task close <space> <card> [--detach | --task]'*) ;; *) fail "did not give the usage: $out" ;; esac
+  case $out in *'usage: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task'*) ;; *) fail "did not give the usage: $out" ;; esac
   out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --task --detach 2>&1) && fail "took --task with --detach: $out"
-  case $out in *'usage: ocnus task close <space> <card> [--detach | --task]'*) ;; *) fail "did not give the usage for --task with --detach: $out" ;; esac
+  case $out in *'usage: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task'*) ;; *) fail "did not give the usage for --task with --detach: $out" ;; esac
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --task --write-up 2>&1) && fail "took --task with --write-up: $out"
+  case $out in *'usage: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task'*) ;; *) fail "did not give the usage for --task with --write-up: $out" ;; esac
   ! grep -Eq '^(wait|send|kill) |^app do ' "$TMP/hc-calls.log" || fail "did something: $(close_order)"
   [ "$(machine_snapshot)" = "$before" ] || fail "changed a file on the machine"
   [ -f "$BT/api/f.txt" ] && has_branch "$API" feat/abc-1-x || fail "removed part of the task"
@@ -4101,41 +4104,66 @@ close_demo() {
   : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
 }
 
-# What `task close` asked of t1 and of the app, in order: each hc get, wait,
-# send and kill of t1, each kill, and each thing the app was asked to do,
-# with a repeated line once.
+# What `task close` asked of the terminal $1, t1 when it is left out, and of
+# the app, in order: each hc get, wait, send and kill of that terminal, each
+# kill, and each thing the app was asked to do, with a repeated line once.
 close_order() {
-  grep -E '^(get t1 |wait t1|send t1 |kill |app do )' "$TMP/hc-calls.log" 2>/dev/null | uniq
+  local t=${1:-t1}
+  grep -E "^(get $t |wait $t|send $t |kill |app do )" "$TMP/hc-calls.log" 2>/dev/null | uniq
 }
 
 # Fail if anything was asked of a terminal or tab other than ABC-122's
 # write-up: t2, ABC-2's write-up; t3, the build tab; tx and ty, the other
-# space's write-up tab.
+# space's write-up tab. With build as $1, it is ABC-122's build tab,
+# abc-122-x, that is put away, and t1, its write-up, that is left with the
+# rest.
 close_left_the_rest() {
-  local t
-  for t in t2 t3 tx ty; do
+  local t left='t2 t3 tx ty' tab=ABC-122 what="ABC-122's write-up"
+  [ "${1:-}" != build ] || left='t1 t2 tx ty' tab=abc-122-x what="ABC-122's build tab"
+  for t in $left; do
     ! grep -Eq "^(wait|send|kill|keys|interrupt) $t( |\$)" "$TMP/hc-calls.log" ||
-      fail "asked something of $t, which is not ABC-122's write-up: $(cat "$TMP/hc-calls.log")"
+      fail "asked something of $t, which is not $what: $(cat "$TMP/hc-calls.log")"
   done
-  ! grep '^app do ' "$TMP/hc-calls.log" | grep -vqxF 'app do tab.close {"id":"tb-ABC-122"}' ||
-    fail "asked the app to do more than close ABC-122's write-up tab: $(grep '^app do ' "$TMP/hc-calls.log")"
+  ! grep '^app do ' "$TMP/hc-calls.log" | grep -vqxF "app do tab.close {\"id\":\"tb-$tab\"}" ||
+    fail "asked the app to do more than close $what: $(grep '^app do ' "$TMP/hc-calls.log")"
+}
+
+# Make the step $1, with the status $2 and what comes next $3, ABC-122's
+# latest hand-off in demo, as `task close` reads it to pick the session it
+# puts away. The row is put straight into the store, which a hand-off for
+# another card makes first.
+#   close_row <step> <status> [<next>]
+close_row() {
+  [ -f "$HOME/.config/ocnus/ocnus.db" ] ||
+    printf 'step: define\nstatus: done\nnext: plan\nsummary: Done.\n' | "$E" task handoff demo ABC-9 >/dev/null ||
+    fail "could not make the hand-off store"
+  store_q "insert into handoffs (at, space, card, step, status, next)
+    values ('$(date -u +%Y-%m-%dT%H:%M:%SZ)', 'demo', 'ABC-122', '$1', '$2', nullif('${3:-}', ''));" >/dev/null
 }
 
 # The hc run that started `task close` for the card $1, as a JSON list, or
-# nothing.
-close_run() { grep -F "\"ocnus-close-$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')\"" "$TMP/hc-runs.jsonl" 2>/dev/null; }
+# nothing: the one for its write-up or research session, or, with build as
+# $2, the one for its build session (close_name).
+close_run() { grep -F "\"$(close_name "$@")\"" "$TMP/hc-runs.jsonl" 2>/dev/null; }
 
-# Fail unless the run $1 started `task close demo <card $2>`, detached, with
-# no labels, so that neither the app nor `host` counts it as an agent.
+# Fail unless the run $1 started `task close` for the card $2 of demo,
+# detached, with no labels, so that neither the app nor `host` counts it as
+# an agent: `task close demo <card> --write-up`, named ocnus-close-<card>,
+# for its write-up session, which the flag keeps it to once the card's build
+# phase has started; or, with build as $3, `task close demo <card>`, named
+# ocnus-close-build-<card>, for its build session.
+#   close_started <run> <card> [build]
 close_started() {
-  local run=$1 card=$2 low want
-  low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
-  want=$(jq -cn --arg e "$REPO/cli/ocnus" --arg c "$card" '[$e, "task", "close", "demo", $c]')
-  [ "$(jq -c '.[(index("--") + 1):]' <<< "$run")" = "$want" ] || fail "did not start task close demo $card: $run"
-  jq -e --arg n "ocnus-close-$low" '.[:index("--")] as $o
+  local run=$1 card=$2 kind=${3:-} name want
+  name=$(close_name "$card" ${kind:+"$kind"})
+  want=$(jq -cn --arg e "$REPO/cli/ocnus" --arg c "$card" --arg kind "$kind" \
+    '[$e, "task", "close", "demo", $c] + (if $kind == "build" then [] else ["--write-up"] end)')
+  [ "$(jq -c '.[(index("--") + 1):]' <<< "$run")" = "$want" ] ||
+    fail "did not start $(jq -r '.[1:] | join(" ")' <<< "$want"): $run"
+  jq -e --arg n "$name" '.[:index("--")] as $o
     | ($o | index("--bg")) and ($o | index("--no-parent")) and ($o | index("--rm"))
       and $o[($o | index("--name")) + 1] == $n and ($o | index("--label") | not) and ($o | index("--keep") | not)' \
-    <<< "$run" >/dev/null || fail "task close for $card was not started detached, named ocnus-close-$low and with no labels: $run"
+    <<< "$run" >/dev/null || fail "task close for $card was not started detached, named $name and with no labels: $run"
 }
 
 # Once the build tab is open, `task start` starts `task close` for the
@@ -4407,11 +4435,11 @@ kill t1' ] || fail "did not send /exit at once, wait for the shell, then close t
 
 # With --detach, an agent whose turn goes on is never ended, nor waited for
 # in the run: herdr-core is given the wait, as `task start` gives it, in one
-# hc run named ocnus-close-abc-122 that runs `task close demo ABC-122`,
-# detached, with no labels, and the run exits 0 having sent nothing and
-# ended nothing. A second press, while that close waits, says so and starts
-# nothing more. When herdr-core cannot start it, the run fails, saying why,
-# and the tab stays.
+# hc run named ocnus-close-abc-122 that runs `task close demo ABC-122
+# --write-up`, detached, with no labels, and the run exits 0 having sent
+# nothing and ended nothing. A second press, while that close waits, says so
+# and starts nothing more. When herdr-core cannot start it, the run fails,
+# saying why, and the tab stays.
 case_task_close_detach_hands_a_turn_that_goes_on_to_herdr_core() {
   close_demo working
   local out run
@@ -4440,6 +4468,11 @@ case_task_close_detach_hands_a_turn_that_goes_on_to_herdr_core() {
 
 # Run in the write-up tab itself, it would wait on its own turn: it refuses,
 # and changes nothing. With no write-up tab open, there is nothing to do.
+# Once the card is in its build phase, the tab it would close is its build
+# tab: run there, as by the card's build agent, it refuses the same way. With
+# no build tab open, there is nothing to do, and the card's write-up tab,
+# still open, is left as it is, for --write-up. Before this change, a card
+# in its build phase had its write-up tab closed.
 case_task_close_refuses_its_own_tab() {
   close_demo done
   close_term t1 shell after-send
@@ -4453,6 +4486,285 @@ case_task_close_refuses_its_own_tab() {
   case $out in *"ABC-9"*) ;; *) fail "did not say there is no write-up tab of ABC-9: $out" ;; esac
   out=$("$E" task close demo 2>&1) && fail "task close exited zero with no card"
   out=$("$E" task close demo abc 2>&1) && fail "task close exited zero for a bad card"
+  # In its build phase, in its build tab.
+  close_row build failed
+  before=$(machine_snapshot)
+  : > "$TMP/hc-calls.log"
+  out=$(HC_TERMINAL_ID=t3 "$E" task close demo ABC-122 2>&1) && fail "task close exited zero in the build tab: $out"
+  case $out in
+    *"this runs in ABC-122's build tab, in t3, so it would wait on its own turn."*'Nothing was changed.') ;;
+    *) fail "did not say why, run in the build tab: $out" ;;
+  esac
+  ! grep -Eq '^(wait|send|kill) |^app do ' "$TMP/hc-calls.log" || fail "did something, run in the build tab: $(hc_calls)"
+  # With no build tab open.
+  core_terminals ABC-122:t1 ABC-2:t2
+  herdr_tabs ABC-122:t1 ABC-2:t2
+  : > "$TMP/hc-calls.log"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 2>&1) || fail "task close exited non-zero with no build tab: $out"
+  case $out in
+    "Nothing to put away: no build tab of ABC-122's, named abc-122 or starting with abc-122-, is open in the space for 'demo'") ;;
+    *) fail "did not say there is no build tab of ABC-122's: $out" ;;
+  esac
+  ! grep -Eq '^(wait|send|kill) |^app do ' "$TMP/hc-calls.log" || fail "did something with no build tab open: $(hc_calls)"
+  [ "$(machine_snapshot)" = "$before" ] || fail "changed a file on the machine for a card in its build phase"
+}
+
+# A card in its build phase, as its latest hand-off says, here a build step
+# that failed, has its build session put away. With --detach, as the card
+# list's Close runs it on the card's row, a build agent whose turn has ended
+# is put away at once, in the same run, with nothing started in herdr-core:
+# `task close` ends the build agent in its task's tab with /exit, waits for
+# its shell, then closes that tab, the one named after the task's folder,
+# and ends what is still labelled for it in herdr-core. Nothing else changes:
+# the task's folder, its worktree and its branch stay, for `task finish` or
+# the human, no file on the machine changes, the card's write-up tab, still
+# open here, and the other tabs are asked nothing, Linear is asked nothing,
+# and the store's rows are as they were. A build agent that has not exited
+# once /exit is sent keeps its tab: the run fails, saying so on its error
+# output and naming the tab, for the card list to show. `task close` alone
+# does the same: with the app closed, the build tab is its terminals in
+# herdr-core, and the app is asked nothing. Before this change `task close`
+# looked only for the tab named after the card.
+case_task_close_puts_the_build_session_away() {
+  task_demo api
+  linear_answers "$(card_answer ABC-122 X feat)"
+  "$E" task start demo ABC-122 >/dev/null 2>"$TMP/err" || { fail "task start exited non-zero: $(cat "$TMP/err")"; return; }
+  [ -f "$T/abc-122-x/api/.git" ] || { fail "task start made no task: $(ls -A "$T" 2>&1)"; return; }
+  printf 'step: build\nstatus: failed\nreason: the tests cannot be made to pass\n' | "$E" task handoff demo ABC-122 >/dev/null ||
+    fail "could not record that ABC-122's build step failed"
+  stub_sleep
+  # The write-up agent's turn has ended too, so that a `task close` that
+  # took its tab would end it, and fail here, rather than wait on it.
+  write_up_tabs idle
+  close_term t3 idle; close_term t3 shell after-send
+  app_in_hc_log
+  local rows before out
+  rows=$(store_q 'select * from handoffs order by id')
+  before=$(machine_snapshot)
+  : > "$TMP/hc-calls.log"; rm -f "$TMP/curl-calls.log" "$TMP/hc-runs.jsonl"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) || fail "task close --detach exited non-zero: $out"
+  [ "$(close_order t3)" = 'get t3 --json
+send t3 /exit
+get t3 --json
+app do tab.close {"id":"tb-abc-122-x"}
+kill t3' ] || fail "did not send /exit to the build agent at once, wait for its shell, then close the task's tab: $(close_order t3)"
+  ! grep -Eq '^(wait|run) ' "$TMP/hc-calls.log" && [ ! -s "$TMP/hc-runs.jsonl" ] ||
+    fail "waited, or started something in herdr-core, for a turn that has ended: $(hc_calls)"
+  close_left_the_rest build
+  case $out in
+    *"Putting away ABC-122's build session"*"/exit"*"closing abc-122-x"*"Put away ABC-122's build session") ;;
+    *) fail "did not say what it did: $out" ;;
+  esac
+  case $out in *Throwing*) fail "threw the task away: $out" ;; esac
+  [ "$(machine_snapshot)" = "$before" ] || fail "changed a file on the machine"
+  [ -d "$T/abc-122-x" ] && [ -f "$T/abc-122-x/api/.git" ] || fail "removed the task's folder or its worktree: $(ls -A "$T" 2>&1)"
+  [ "$(worktrees_of "$API")" = 2 ] || fail "removed the task's worktree: $(git -C "$API" worktree list)"
+  [ "$(branch_of "$T/abc-122-x/api")" = feat/abc-122-x ] && has_branch "$API" feat/abc-122-x ||
+    fail "the task's branch is gone, or its worktree is off it: $(git -C "$API" branch --list)"
+  [ "$(curl_count)" = 0 ] || fail "asked Linear something: $(curl_calls)"
+  [ "$(store_q 'select * from handoffs order by id')" = "$rows" ] || fail "the store's rows changed: $(store_q 'select * from handoffs')"
+  # A build agent that has not exited once /exit is sent: the tab stays.
+  write_up_tabs idle
+  close_term t3 idle; close_term t3 working after-send
+  : > "$TMP/hc-calls.log"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1 >/dev/null) &&
+    fail "task close --detach exited zero with the build agent still running: $out"
+  case $out in
+    "ocnus: left ABC-122's build tab open, since what runs there has not ended. Close the tab abc-122-x yourself once it has.") ;;
+    *) fail "task close --detach did not say on its error output that the build tab is left open: $out" ;;
+  esac
+  ! grep -Eq '^(kill|run) |^app do ' "$TMP/hc-calls.log" ||
+    fail "closed the tab, ended a terminal or started something with the build agent still running: $(hc_calls)"
+  # With the app closed: /exit at once, then its terminal is ended.
+  write_up_tabs idle
+  close_term t3 done; close_term t3 shell after-send
+  app_closed
+  : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 2>&1) || fail "task close exited non-zero with the app closed: $out"
+  [ "$(close_order t3)" = 'get t3 --json
+send t3 /exit
+get t3 --json
+kill t3' ] || fail "with the app closed, did not send /exit, then end the build tab's terminal once its shell was back: $(close_order t3)"
+  ! grep -v '^status' "$TMP/herdr-calls.log" | grep -q . || fail "asked the closed app something: $(cat "$TMP/herdr-calls.log")"
+  close_left_the_rest build
+  [ "$(machine_snapshot)" = "$before" ] || fail "changed a file on the machine with the app closed"
+}
+
+# Once `task start` has opened a card's build tab and recorded the start, the
+# card's latest hand-off is of its build phase, and `task close` alone would
+# put its build session away. With --write-up, as `task start` runs it
+# (start_close), it keeps to the card's write-up session: only the tab named
+# after the card is put away, and the build tab, whose agent works, is asked
+# nothing. Before this change `task close` took no --write-up.
+case_task_close_write_up_leaves_the_build_tab() {
+  close_demo idle
+  close_term t1 shell after-send
+  close_row start done refresh
+  : > "$TMP/hc-calls.log"
+  local out
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --write-up 2>&1) || fail "task close --write-up exited non-zero: $out"
+  [ "$(close_order)" = 'get t1 --json
+send t1 /exit
+get t1 --json
+app do tab.close {"id":"tb-ABC-122"}
+kill t1' ] || fail "did not send /exit to the write-up agent, wait for its shell, then close the write-up tab: $(close_order)"
+  close_left_the_rest
+  case $out in
+    *"Putting away ABC-122's write-up session"*"closing ABC-122"*"Put away ABC-122's write-up session") ;;
+    *) fail "did not say it put the write-up session away: $out" ;;
+  esac
+  # An option it does not know is refused with its usage, which names both,
+  # and --task in a form of its own.
+  out=$("$E" task close demo ABC-122 --build 2>&1) && fail "task close took an option it does not know: $out"
+  case $out in *'usage: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task'*) ;; *) fail "did not give its usage: $out" ;; esac
+}
+
+# `task close` picks the session by the card's latest hand-off, as `task log`
+# picks the tab it looks for the card's agent in: at new, define, plan,
+# breakdown, research and quick, the steps of the write-up phase and the two
+# in its place, it is the tab named after the card, and at any later step,
+# from start on, the build tab. With no hand-off recorded it is the write-up
+# tab. Only that one is put away each time, and nothing is asked of the
+# other. Before this change it was the write-up tab at every step.
+case_task_close_picks_the_session_by_the_cards_step() {
+  close_demo idle
+  local step out
+  for step in '' new define plan breakdown research quick start refresh build review pr; do
+    case $step in
+      '') ;;
+      new) close_row new done define ;;
+      start) close_row start done refresh ;;
+      *) close_row "$step" failed ;;
+    esac
+    write_up_tabs idle
+    close_term t3 idle; close_term t1 shell after-send; close_term t3 shell after-send
+    : > "$TMP/hc-calls.log"
+    out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 2>&1) ||
+      fail "task close exited non-zero with ${step:-no hand-off} latest: $out"
+    case $step in
+      start | refresh | build | review | pr)
+        grep -qxF 'send t3 /exit' "$TMP/hc-calls.log" && grep -qxF 'app do tab.close {"id":"tb-abc-122-x"}' "$TMP/hc-calls.log" ||
+          fail "with $step latest, did not put the build session away: $(close_order t3)"
+        close_left_the_rest build
+        case $out in *"Put away ABC-122's build session") ;; *) fail "with $step latest, did not say it put the build session away: $out" ;; esac
+        ;;
+      *)
+        grep -qxF 'send t1 /exit' "$TMP/hc-calls.log" && grep -qxF 'app do tab.close {"id":"tb-ABC-122"}' "$TMP/hc-calls.log" ||
+          fail "with ${step:-no hand-off} latest, did not put the write-up session away: $(close_order)"
+        close_left_the_rest
+        case $out in *"Put away ABC-122's write-up session") ;; *) fail "with ${step:-no hand-off} latest, did not say it put the write-up session away: $out" ;; esac
+        ;;
+    esac
+  done
+}
+
+# Once the human has closed a card as done during its write-up, its latest
+# hand-off is that end, done with merged next at define, plan or breakdown,
+# and `task handoff` starts `task close --write-up` for it, as for a research
+# card's end. Those steps are write-up steps, so `task close` puts away the
+# tab named after the card, with --write-up or without: it ends the
+# write-up agent with /exit, waits for its shell and closes that tab, and
+# asks nothing of the build tab or the other tabs. It throws away no task,
+# as it does only for a research card that has ended: a folder of the
+# card's under the space's tasks is left as it was, and nothing on the
+# machine changes.
+case_task_close_puts_a_closed_write_up_away() {
+  close_demo idle
+  local step pin out before
+  close_row new done define
+  mkdir -p "$P/demo/tasks/abc-122-x" && echo notes > "$P/demo/tasks/abc-122-x/notes.txt"
+  for step in define plan breakdown; do
+    close_row "$step" done merged
+    for pin in '' --write-up; do
+      write_up_tabs idle
+      close_term t3 idle; close_term t1 shell after-send; close_term t3 shell after-send
+      before=$(machine_snapshot)
+      : > "$TMP/hc-calls.log"
+      out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 $pin 2>&1) ||
+        fail "task close $pin exited non-zero after a closed $step end: $out"
+      [ "$(close_order)" = 'get t1 --json
+send t1 /exit
+get t1 --json
+app do tab.close {"id":"tb-ABC-122"}
+kill t1' ] || fail "after a closed $step end, task close $pin did not send /exit, wait for the shell, then close the write-up tab: $(close_order)"
+      close_left_the_rest
+      case $out in
+        *"Putting away ABC-122's write-up session"*"Put away ABC-122's write-up session") ;;
+        *) fail "after a closed $step end, task close $pin did not say it put the write-up session away: $out" ;;
+      esac
+      case $out in *Throwing*) fail "after a closed $step end, task close $pin threw a task away: $out" ;; esac
+      [ "$(machine_snapshot)" = "$before" ] || fail "after a closed $step end, task close $pin changed a file on the machine"
+    done
+  done
+  [ "$(cat "$P/demo/tasks/abc-122-x/notes.txt" 2>&1)" = notes ] || fail "the card's folder under tasks is gone"
+}
+
+# With --detach, as the card list's Close runs it on the row of a card in
+# its build phase, a build agent whose turn goes on is never ended, nor
+# waited for in the run: herdr-core is given the wait, in one hc run that
+# runs `task close demo ABC-122`, detached, with no labels. It is named
+# ocnus-close-build-abc-122, so that it does not clash with the
+# ocnus-close-abc-122 that `task start` started for the card's write-up
+# session, which still waits here. A second press, while that close waits,
+# says so and starts nothing more. The command herdr-core was given, run as
+# herdr-core runs it, in a terminal of its own, waits for the build agent's
+# turn to end, then sends /exit, waits for its shell and closes the build
+# tab, and asks nothing of the write-up tab. A program in the build tab that
+# reports no status stops Close: it says why on its error output, in its
+# own words, naming the tab, for the card list to show, and neither ends nor
+# starts anything. Before this change it found no tab to put away.
+case_task_close_detach_hands_a_build_agents_turn_to_herdr_core() {
+  close_demo idle
+  close_row start done refresh
+  close_waits ABC-122
+  : > "$TMP/hc-calls.log"
+  local out run err a given=()
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) || fail "task close --detach exited non-zero: $out"
+  [ "$(grep -c '' "$TMP/hc-runs.jsonl" 2>/dev/null)" = 1 ] || { fail "did not start one thing in herdr-core: $(cat "$TMP/hc-runs.jsonl" 2>&1) $out"; return; }
+  run=$(close_run ABC-122 build)
+  [ -n "$run" ] || { fail "did not start task close for ABC-122's build session: $(cat "$TMP/hc-runs.jsonl")"; return; }
+  close_started "$run" ABC-122 build
+  ! grep -Eq '^(send|wait|kill|keys|interrupt) |^app do ' "$TMP/hc-calls.log" || fail "ended or waited for something: $(hc_calls)"
+  case $out in *"ABC-122's build session is put away once its agent's turn ends"*) ;; *) fail "did not say herdr-core waits for the turn: $out" ;; esac
+  # A second press, while that close waits.
+  close_waits ABC-122 build
+  : > "$TMP/hc-calls.log"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) || fail "a second task close --detach exited non-zero: $out"
+  case $out in *"ABC-122's build session is already waiting to be put away"*) ;; *) fail "did not say a close is already waiting: $out" ;; esac
+  [ "$(grep -c '' "$TMP/hc-runs.jsonl")" = 1 ] || fail "started something more: $(cat "$TMP/hc-runs.jsonl")"
+  ! grep -Eq '^(send|wait|kill) |^app do ' "$TMP/hc-calls.log" || fail "ended or waited for something at the second press: $(hc_calls)"
+  # What herdr-core was given, run as it runs it, in that terminal: the
+  # build agent's turn goes on, then ends.
+  while IFS= read -r a; do given+=("$a"); done < <(jq -r '.[(index("--") + 1):][]' <<< "$run")
+  close_term t3 done after-wait; close_term t3 shell after-send
+  : > "$TMP/hc-calls.log"
+  out=$(HC_TERMINAL_ID=c-$(close_name ABC-122 build) "${given[@]}" 2>&1) || fail "the close herdr-core was given exited non-zero: $out"
+  [ "$(close_order t3)" = 'get t3 --json
+wait t3
+get t3 --json
+send t3 /exit
+get t3 --json
+app do tab.close {"id":"tb-abc-122-x"}
+kill t3' ] || fail "the close herdr-core was given did not wait for the build agent's turn, send /exit, wait for the shell, then close the build tab: $(close_order t3)"
+  close_left_the_rest build
+  case $out in
+    *"t3 is working: waiting for its turn to end"*"/exit"*"closing abc-122-x"*"Put away ABC-122's build session") ;;
+    *) fail "the close herdr-core was given did not say what it did: $out" ;;
+  esac
+  [ "$(grep -c '' "$TMP/hc-runs.jsonl")" = 1 ] || fail "the close herdr-core was given started something more: $(cat "$TMP/hc-runs.jsonl")"
+  # A program in the build tab that reports no status.
+  close_ends ABC-122 build
+  close_term t3 program
+  : > "$TMP/hc-calls.log"
+  err=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1 >/dev/null) &&
+    fail "task close --detach exited zero with a program in the build tab: $err"
+  case $err in
+    "ocnus: t3, in ABC-122's build tab, runs a program that reports no status"*'Close the tab abc-122-x yourself once it is done with. Nothing was changed.') ;;
+    *) fail "task close --detach did not say why on its error output: $err" ;;
+  esac
+  ! grep -Eq '^(send |wait |kill |keys |interrupt |run |app do )' "$TMP/hc-calls.log" ||
+    fail "asked something of a terminal or tab, or started something: $(hc_calls)"
+  [ "$(grep -c '' "$TMP/hc-runs.jsonl")" = 1 ] || fail "started something for a tab it cannot close: $(cat "$TMP/hc-runs.jsonl")"
 }
 
 # --- tasks: watching the pull requests --------------------------------------
