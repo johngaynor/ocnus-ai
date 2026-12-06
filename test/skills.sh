@@ -1890,9 +1890,26 @@ research_writes_its_sections_with_the_command() {
   done
 }
 
-# It always stops once, with a question task asks lists: whether to close
-# the card or look further. Looking further writes each section again in its
-# place, with --replace, and asks again.
+# Below the answer, the Findings propose the cards to build from it, under a
+# heading of their own, each numbered, with a title and what to change and
+# why, enough to write the card up from, or say that they propose none, and
+# why.
+research_proposes_cards_in_its_findings() {
+  local text want
+  text=$(research_skill)
+  [ -n "$text" ] || { fail "there is no skills/sdlc-research/SKILL.md"; return; }
+  for want in '### Proposed cards' '1. **<title>**: <what to change>. <why>.' 'a title' 'what to change' 'why' \
+      'numbered' 'write the card up from' 'No cards proposed'; do
+    case $text in *"$want"*) ;; *) fail "sdlc-research does not say: $want" ;; esac
+  done
+}
+
+# It always stops once, even when the Findings propose no card, with a
+# question task asks lists: which of the cards they propose to make, all of
+# them, some of them, by number, or none, or whether to look further, and
+# with none proposed, whether to close the card or look further. Looking
+# further writes each section again in its place, with --replace, and asks
+# again.
 research_always_asks_once() {
   local text want
   text=$(research_skill)
@@ -1901,10 +1918,39 @@ research_always_asks_once() {
     *"ocnus task handoff <space> <card ID> <<'EOF'"$'\n'"step: research"$'\n'"status: needs-human"$'\n'*) ;;
     *) fail "sdlc-research does not show the needs-human block it stops with" ;;
   esac
-  for want in 'Always stop once' 'options: close it | look further' 'ask again' \
+  for want in 'Always stop once' 'even when the Findings propose no card' \
+      'question: Which of the cards the Findings on <card ID> propose should I make before I close the card' \
+      'options: make all of them | make some of them, by number | make none of them | look further' \
+      'options: close it | look further' 'ask again' "ocnus linear section <card ID> Findings --replace <<'EOF'"; do
+    case $text in *"$want"*) ;; *) fail "sdlc-research does not say: $want" ;; esac
+  done
+}
+
+# Once the human has chosen, it makes the cards they approved, and only
+# those, with linear new, each in the Backlog of the card's team and related
+# to the card, and never one an earlier session made. Then it writes the
+# Findings again, naming each card made by its ID, and saying of the rest
+# that they were not made. A card made but not related is never made again.
+# Its profile says it makes the cards the human approves too.
+research_makes_only_the_approved_cards() {
+  local text want row profile
+  text=$(research_skill)
+  [ -n "$text" ] || { fail "there is no skills/sdlc-research/SKILL.md"; return; }
+  for want in "ocnus linear new <space> --team <the card's team> --related <card ID> '<title>' <<'EOF'" \
+      'Make each card the human approved, and only those' 'make no card but those the human approves' \
+      'never make one of those again' '1. **ABC-130 <title>**:' 'not made' \
       "ocnus linear section <card ID> Findings --replace <<'EOF'"; do
     case $text in *"$want"*) ;; *) fail "sdlc-research does not say: $want" ;; esac
   done
+  case $text in *'Make no card, and leave'*) fail "sdlc-research still says it makes no card" ;; esac
+  row=$(grep -E '^\| `ocnus linear new` says it made the card' "$REPO/skills/sdlc-research/SKILL.md")
+  [ -n "$row" ] || { fail "sdlc-research has no row for a card made but not related to the card"; return; }
+  case $row in
+    *"Don't make it again"*'related'*'`flags`'*) ;;
+    *) fail "sdlc-research's row for a card made but not related does not say what to do: $row" ;;
+  esac
+  profile=$(tr '\n' ' ' < "$REPO/agents/ocnus-research.md")
+  case $profile in *'make the cards the human approves'*) ;; *) fail "the research profile does not say it makes the cards the human approves" ;; esac
 }
 
 # Once the human closes the card, the step hands off done with merged next,
@@ -1932,7 +1978,8 @@ define_stops_on_a_research_card() {
 
 RESEARCH_CASES="research_profile_has_only_its_tools task_research_prompt_drives_the_research
   research_runs_code_only_in_its_task research_writes_its_sections_with_the_command
-  research_always_asks_once research_closes_the_card_with_merged_next define_stops_on_a_research_card"
+  research_proposes_cards_in_its_findings research_always_asks_once research_makes_only_the_approved_cards
+  research_closes_the_card_with_merged_next define_stops_on_a_research_card"
 
 # --- the brief --------------------------------------------------------------
 
