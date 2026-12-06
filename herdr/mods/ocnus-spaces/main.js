@@ -235,10 +235,11 @@ export default class OcnusSpaces extends View {
 
   // The Dashboard button. `open`: the space Herdr has open at the
   // Dashboard's folder, or null, for `ocnus dashboard` to make, as pick()
-  // has `space open` make a space's.
+  // has `space open` make a space's. Either way the Dashboard is shown as
+  // pick() shows a space, with the commands show.js gives.
   showDashboard(open, cx) {
     if (open) {
-      run("space.select", { id: open.id });
+      this.show(commands(layout(), open));
       return;
     }
     if (this.opening) return;
@@ -253,6 +254,7 @@ export default class OcnusSpaces extends View {
         failed = String(e?.message ?? e);
       }
       if (failed !== null) notify({ title: "Could not show the Dashboard", body: failed, level: "error" });
+      else cx.timer.after(DRAWN_MS, () => this.show(opened(layout(), spaces(), this.dashboard)));
       this.opening = null;
       cx.notify();
     });

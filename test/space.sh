@@ -897,11 +897,13 @@ case_the_panels_run_space() {
 # panel draws a button that says Dashboard above its heading, as wide as the
 # panel, or a D on the sidebar's rail. It is marked by the folder that `space
 # ls --json` gives under the key dashboard alone, so while the Dashboard shows
-# no space's row is marked. A click selects the Herdr space at that folder, or
+# no space's row is marked. A click shows the Herdr space at that folder, or
 # runs `ocnus dashboard` when Herdr has none, as a click on a space does with
-# `space open`. Its sample, which `herdr-app check` draws, has the button.
+# `space open`: either way with the commands show.js gives, as pick() shows a
+# space, the Dashboard's once the command has answered with no error, after
+# DRAWN_MS. Its sample, which `herdr-app check` draws, has the button.
 case_ocnus_spaces_mod_has_the_dashboard_button() {
-  local f=$ROOT/herdr/mods/ocnus-spaces/main.js list want before
+  local f=$ROOT/herdr/mods/ocnus-spaces/main.js list want before shower
   [ -f "$f" ] || { fail "there is no herdr/mods/ocnus-spaces/main.js"; return; }
   list=$(awk '/^  list\(\) \{/{ on = 1 } on { print } on && /^  }$/{ exit }' "$f")
   [ -n "$list" ] || { fail "main.js has no list()"; return; }
@@ -914,10 +916,21 @@ case_ocnus_spaces_mod_has_the_dashboard_button() {
   [ "$before" != "$list" ] || fail "list() has no heading that says Ocnus spaces"
   case $before in *'this.dashboardButton('*) ;; *) fail "list() does not draw the Dashboard button above the heading" ;; esac
   for want in 'const DASHBOARD = "Dashboard";' 'child(DASHBOARD)' '.child("D")' \
-    'this.ocnus(["dashboard"])' 'run("space.select", { id: open.id })' \
     'this.dashboard = dashboardOf(r.stdout)' 'const SAMPLE_DASHBOARD = '; do
     grep -qF -- "$want" "$f" || fail "main.js does not have: $want"
   done
+  shower=$(awk '/^  showDashboard\(open, cx\) \{/{ on = 1 } on { print } on && /^  }$/{ exit }' "$f")
+  [ -n "$shower" ] || { fail "main.js has no showDashboard(open, cx)"; return; }
+  grep -qxF '      this.show(commands(layout(), open));' <<<"$shower" ||
+    fail "showDashboard() does not run the commands show.js gives for the Dashboard when it is open: $shower"
+  awk '
+    /await this\.ocnus\(\["dashboard"\]\)/ { answered = NR }
+    /^      if \(failed !== null\) notify\(/ { if (answered) said = NR }
+    /^      else cx\.timer\.after\(DRAWN_MS, \(\) => this\.show\(opened\(layout\(\), spaces\(\), this\.dashboard\)\)\);$/ {
+      if (said && NR == said + 1) shown = 1
+    }
+    END { exit !shown }' <<<"$shower" ||
+    fail "showDashboard() does not run ocnus dashboard, then the commands show.js gives for the Dashboard DRAWN_MS after it has answered with no error: $shower"
   # Marked by the space at the Dashboard's folder alone.
   for want in dashboardButton dashboardCell; do
     awk -v m="  $want(" 'index($0, m) == 1 { on = 1 } on { print } on && /^  }$/{ exit }' "$f" |
