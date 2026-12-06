@@ -4,9 +4,10 @@
 # The skills for the steps of a card's lifecycle, each named sdlc-<step>: the
 # three that write it up, then the one that checks its Plan against what has
 # merged since, the one that builds it, the one that reviews the build and the
-# one that opens its pull request and waits for the merge; and the one step of
-# a research card, which answers its question in the write-up phase's place.
-CARD_SKILL_NAMES='sdlc-define sdlc-plan sdlc-breakdown sdlc-refresh sdlc-build sdlc-review sdlc-pr sdlc-research'
+# one that opens its pull request and waits for the merge; the one step of a
+# research card, which answers its question in the write-up phase's place;
+# and the one step of a quick card, which writes it up in that place too.
+CARD_SKILL_NAMES='sdlc-define sdlc-plan sdlc-breakdown sdlc-refresh sdlc-build sdlc-review sdlc-pr sdlc-research sdlc-quick'
 
 # Print a skill's "The handoff block" section: its heading and everything up
 # to the next second-level heading.
@@ -112,13 +113,15 @@ approval_starts_the_build() {
 # Nothing offers to start a card later any more: no skill, prompt, the help
 # in cli/ocnus or a doc, a README or a file docs_files lists beside them. A
 # card is held by task start, not by the human. The case's copy of the repo
-# has no docs, so they are read where the tests are.
+# has no docs, so they are read where the tests are. Approve and start, the
+# quick step's first answer, starts the card at once: it offered a later
+# start only beside approve, start later, which the first pattern finds.
 nothing_offers_to_start_later() {
   local f found
   for f in "$REPO"/skills/*/SKILL.md "$REPO"/prompts/*.md "$REPO/cli/ocnus" $(docs_files); do
     case $f in /*) ;; *) f=$ROOT/$f ;; esac
     [ -f "$f" ] || { fail "there is no $f"; continue; }
-    found=$(grep -n -i -E 'start(ing)? (it |the build phase |the card )?later|(hold|held) (it |the build phase )?(back )?for later|approve and start' "$f") || true
+    found=$(grep -n -i -E 'start(ing)? (it |the build phase |the card )?later|(hold|held) (it |the build phase )?(back )?for later' "$f") || true
     [ -z "$found" ] || fail "$f still offers to start a card later: $found"
   done
 }
@@ -1479,10 +1482,11 @@ refresh_blocks() {
 # checks it against what has merged since, looking hardest at the cards that
 # blocked it: their merged pull requests, which the merge row in each one's
 # log names, or else the merges on the default branch that name it. The Plan
-# was written at the card's plan hand-off, its parent's for a slice, or else
-# at the card's approval. Everything else merged into each default branch
-# since then is read too, not the blockers' pull requests alone, since cards
-# built side by side merge there as well.
+# was written at the card's plan hand-off, its parent's for a slice, a quick
+# card's first quick hand-off, the question its quick step asked once it had
+# written the Plan, or else at the card's approval. Everything else merged
+# into each default branch since then is read too, not the blockers' pull
+# requests alone, since cards built side by side merge there as well.
 refresh_reads_what_merged_since_the_plan() {
   local skill=$REPO/skills/sdlc-refresh/SKILL.md want
   [ -f "$skill" ] || { fail "there is no skills/sdlc-refresh/SKILL.md"; return; }
@@ -1490,6 +1494,7 @@ refresh_reads_what_merged_since_the_plan() {
       "git log --first-parent -i -E --grep='<blocker ID>([^0-9]|\$)'" 'gh pr diff <pull request>' \
       'last `plan` hand-off that is `done`' 'ocnus task log <space> <parent ID>' \
       'the `breakdown` hand-off that is `done` with `next: start`' \
+      'A quick card, approved in the quick step, has no `plan` hand-off: take its first `quick` hand-off' \
       '**Everything else merged since.**' "git log --first-parent --since=<the Plan's time>"; do
     grep -qF -- "$want" "$skill" || fail "sdlc-refresh does not say: $want"
   done
@@ -2019,6 +2024,174 @@ RESEARCH_CASES="research_profile_has_only_its_tools task_research_prompt_drives_
   research_proposes_cards_in_its_findings research_always_asks_once research_makes_only_the_approved_cards
   research_closes_the_card_with_merged_next define_stops_on_a_research_card"
 
+# --- a quick card -----------------------------------------------------------
+
+# The quick skill's text.
+quick_skill() { cat "$REPO/skills/sdlc-quick/SKILL.md" 2>/dev/null; }
+
+# What each section sdlc-quick writes with the command holds, in the order
+# the skill shows them, a line each: for a Specification, its Why lines,
+# Done when items and Out of scope lines; for a Plan, its Changes lines and
+# Tests lines.
+quick_sections() {
+  quick_skill | awk '
+    /^ocnus linear section .* (Specification|Plan) <</ {
+      sec = ($0 ~ / Specification <</) ? "Specification" : "Plan"
+      why = items = out = changes = tests = 0; part = ""; next
+    }
+    sec != "" && /^EOF$/ {
+      if (sec == "Specification") print sec, "why=" why, "items=" items, "out=" out
+      else print sec, "changes=" changes, "tests=" tests
+      sec = ""; next
+    }
+    sec == "Specification" && /^\*\*Why:\*\*/ { why++ }
+    sec == "Specification" && /^- \[ \] / { items++ }
+    sec == "Specification" && /^\*\*Out of scope:\*\*/ { out++ }
+    sec == "Plan" && /^\*\*Changes:\*\*/ { part = "changes"; next }
+    sec == "Plan" && /^\*\*Tests:\*\*/ { part = "tests"; next }
+    sec == "Plan" && part == "changes" && /^[-*] / { changes++ }
+    sec == "Plan" && part == "tests" && /^[0-9]+\. / { tests++ }'
+}
+
+# sdlc-quick takes the quick path only for a card that passes the five quick
+# tests, which it names in order, and a test it cannot tell passes fails. It
+# sets the type with the command and writes the short Specification and Plan
+# with it, below the description, as define and plan write theirs: one line
+# of Why, one or two Done when items and no Out of scope, then one Changes
+# line and one Tests line, in its template and in its example alike.
+quick_writes_short_sections_for_a_card_that_passes_the_five_tests() {
+  local text want sections line
+  text=$(quick_skill)
+  [ -n "$text" ] || { fail "there is no skills/sdlc-quick/SKILL.md"; return; }
+  for want in 'passes all five quick tests' '1. **One repo.** The change is in one of the space'"'"'s repos.' \
+      '2. **Nothing new.** It adds no command, setting or schema.' \
+      '3. **Two items at most.** One or two Done when items say what is wanted.' \
+      '4. **One sentence.** The change can be said in one sentence.' \
+      '5. **Tested already.** The repo'"'"'s existing tests cover it, or one new test case does.' \
+      "When you can't tell whether a test passes, it fails" 'ocnus linear read <card ID>' \
+      'ocnus linear type <card ID> <type>' "ocnus linear section <card ID> Specification <<'EOF'" \
+      "ocnus linear section <card ID> Plan <<'EOF'" 'Leave Out of scope out' \
+      'Leave the original description exactly as it is'; do
+    case $text in *"$want"*) ;; *) fail "sdlc-quick does not say: $want" ;; esac
+  done
+  sections=$(quick_sections)
+  [ "$(grep -c '^Specification ' <<< "$sections")" -ge 2 ] && [ "$(grep -c '^Plan ' <<< "$sections")" -ge 2 ] ||
+    fail "sdlc-quick does not show a Specification and a Plan, in its template and its example: $sections"
+  while read -r line; do
+    case $line in
+      'Specification why=1 items='[12]' out=0' | 'Plan changes=1 tests=1') ;;
+      *) fail "a section sdlc-quick shows is not short: $line" ;;
+    esac
+  done <<< "$sections"
+}
+
+# A quick card is one piece: sdlc-quick writes no Breakdown, slices nothing
+# and records no blocker, so it runs neither command that does. No setting
+# approves a quick card, so it never reads the breakdown approval and never
+# writes the line that says the setting approved one.
+quick_writes_no_breakdown_and_takes_no_settings_approval() {
+  local text want
+  text=$(quick_skill)
+  [ -n "$text" ] || { fail "there is no skills/sdlc-quick/SKILL.md"; return; }
+  for want in 'The card gets no Breakdown' 'No setting approves a quick card'; do
+    case $text in *"$want"*) ;; *) fail "sdlc-quick does not say: $want" ;; esac
+  done
+  for want in 'ocnus linear block' 'ocnus linear slices' 'ocnus approval' 'Breakdown <<' 'approved:'; do
+    case $text in *"$want"*) fail "sdlc-quick names $want" ;; esac
+  done
+}
+
+# A card that fails a quick test gets the full write-up: the step hands off
+# done with define next, naming the first test it fails and why, and goes on
+# with sdlc-define in the same session.
+quick_hands_a_card_that_fails_a_test_on_to_define() {
+  local text want
+  text=$(quick_skill)
+  [ -n "$text" ] || { fail "there is no skills/sdlc-quick/SKILL.md"; return; }
+  case $text in
+    *"ocnus task handoff <space> <card ID> <<'EOF'"$'\n'"step: quick"$'\n'"status: done"$'\n'"next: define"$'\n'"summary: <card ID> fails the quick test <the test, in a few words>: <why>. It gets the full write-up."$'\n'"EOF"*) ;;
+    *) fail "sdlc-quick does not show the block that hands a card failing a test on to define, naming the test" ;;
+  esac
+  for want in 'saying which test it fails and why' 'Name the first it fails' \
+      'go straight on with the full write-up in this session' 'the `sdlc-define` skill, then `sdlc-plan` and `sdlc-breakdown`'; do
+    case $(tr '\n' ' ' <<< "$text") in *"$want"*) ;; *) fail "sdlc-quick does not say: $want" ;; esac
+  done
+}
+
+# It asks the human one question, an approval, with three answers, and its
+# options line is the only one it shows but the shared block's. Approve and
+# start hands on to start, the full write-up to define, and a change rewrites
+# a section in its place, applies the tests again and asks again.
+quick_asks_the_human_once_with_three_answers() {
+  local text row want
+  text=$(quick_skill)
+  [ -n "$text" ] || { fail "there is no skills/sdlc-quick/SKILL.md"; return; }
+  case $text in
+    *"ocnus task handoff <space> <card ID> <<'EOF'"$'\n'"step: quick"$'\n'"status: needs-human"$'\n'*$'\n'"question: Approve <card ID> on the quick path, and start its build phase?"$'\n'"options: approve and start | take the full write-up instead | change something"$'\n'"EOF"*) ;;
+    *) fail "sdlc-quick does not show the needs-human block it asks with" ;;
+  esac
+  [ "$(grep '^options: ' <<< "$text" | grep -v '^options: <')" = 'options: approve and start | take the full write-up instead | change something' ] ||
+    fail "sdlc-quick shows other options: $(grep '^options: ' <<< "$text")"
+  case $text in
+    *"step: quick"$'\n'"status: done"$'\n'"next: start"$'\n'"summary: Approved by the human on the quick path."*) ;;
+    *) fail "sdlc-quick does not show the block that hands an approved card on to start" ;;
+  esac
+  case $text in
+    *"step: quick"$'\n'"status: done"$'\n'"next: define"$'\n'"summary: The human took the full write-up instead of the quick path."*) ;;
+    *) fail "sdlc-quick does not show the block that hands the card on to the full write-up" ;;
+  esac
+  row=$(grep -E '^\| Approve and start \|' <<< "$text")
+  case $row in *'`next: start`'*) ;; *) fail "approving does not hand on to start: $row" ;; esac
+  row=$(grep -E '^\| Take the full write-up instead \|' <<< "$text")
+  case $row in *'`next: define`'*) ;; *) fail "the full write-up does not hand on to define: $row" ;; esac
+  row=$(grep -E '^\| Change something \|' <<< "$text")
+  for want in '`--replace`' 'apply the quick tests again' 'ask again' '`next: define`'; do
+    case $row in *"$want"*) ;; *) fail "a change does not say: $want: $row" ;; esac
+  done
+  case $row in *'apply the quick tests again'*'ask again'*) ;; *) fail "a change is not followed by the question again: $row" ;; esac
+}
+
+# The full write-up that follows the quick step replaces the short sections
+# it wrote, without asking: define the Specification and plan the Plan, each
+# with --replace.
+define_and_plan_replace_the_quick_sections() {
+  local skill text
+  for skill in sdlc-define sdlc-plan; do
+    text=$(tr '\n' ' ' < "$REPO/skills/$skill/SKILL.md")
+    case $text in
+      *'this session wrote with the `sdlc-quick` skill'*'is replaced the same way, with `--replace`, without asking'*) ;;
+      *) fail "$skill does not replace the section sdlc-quick wrote, with --replace, without asking" ;;
+    esac
+  done
+}
+
+# The quick path's first message names the card, the space and sdlc-quick,
+# before any other skill, and drives the step by its hand-offs as the
+# write-up's does. Approved, the agent runs task start; taken to the full
+# write-up, it goes on with sdlc-define. It names none of the build phase's
+# skills, and says no setting approves a quick card.
+task_quick_prompt_drives_the_quick_path() {
+  local prompt=$REPO/prompts/task-quick.md want s
+  [ -f "$prompt" ] || { fail "there is no prompts/task-quick.md"; return; }
+  for want in 'Linear card {card} on the quick path' '`{space}`' 'Start with the sdlc-quick skill' \
+      'ocnus task handoff {space} {card}' '`done`' '`needs-human`' '`failed`' 'record my answer' \
+      "Don't hand a step to a subagent" 'When sdlc-quick hands off with `next: start`, I have approved the card' \
+      '    ocnus task start {space} {card}' 'Run it yourself, once' \
+      'When sdlc-quick hands off with `next: define`' 'go on with sdlc-define, then sdlc-plan and sdlc-breakdown' \
+      'No setting approves a quick card'; do
+    grep -qF -- "$want" "$prompt" || fail "the task-quick prompt does not say: $want"
+  done
+  [ "$(grep -o 'sdlc-[a-z]*' "$prompt" | head -n 1)" = sdlc-quick ] || fail "the task-quick prompt names another skill first"
+  for s in sdlc-refresh sdlc-build sdlc-review sdlc-pr sdlc-research; do
+    ! grep -qF "$s" "$prompt" || fail "the task-quick prompt names $s"
+  done
+}
+
+QUICK_CASES="quick_writes_short_sections_for_a_card_that_passes_the_five_tests
+  quick_writes_no_breakdown_and_takes_no_settings_approval quick_hands_a_card_that_fails_a_test_on_to_define
+  quick_asks_the_human_once_with_three_answers define_and_plan_replace_the_quick_sections
+  task_quick_prompt_drives_the_quick_path"
+
 # --- the brief --------------------------------------------------------------
 
 # The brief skill is no step, so it is not named sdlc-… and is not in
@@ -2068,7 +2241,8 @@ brief_records_nothing() {
 # same question again.
 brief_is_never_an_answer() {
   local brief=$REPO/skills/brief/SKILL.md prompt want
-  for prompt in "$REPO/prompts/task-new.md" "$REPO/prompts/task-build.md" "$REPO/prompts/task-research.md"; do
+  for prompt in "$REPO/prompts/task-new.md" "$REPO/prompts/task-build.md" "$REPO/prompts/task-research.md" \
+      "$REPO/prompts/task-quick.md"; do
     for want in 'If I say "brief" or `/brief` while you wait, it is not my answer' \
         'give the brief' 'record nothing' 'ask the same question again'; do
       grep -qF -- "$want" "$prompt" || fail "${prompt#"$REPO"/} does not say: $want"
@@ -2200,7 +2374,7 @@ brief_in_a_copy_says_a_merged_card_has_merged() {
   esac
 }
 
-CASES="$RESEARCH_CASES skills_share_one_handoff_block handoff_block_names_every_status
+CASES="$RESEARCH_CASES $QUICK_CASES skills_share_one_handoff_block handoff_block_names_every_status
   each_skill_writes_its_section_with_the_command no_skill_writes_a_section_itself
   each_skill_revises_its_section_with_replace each_skill_falls_back_without_a_key
   each_skill_reads_the_card_through_ocnus no_skill_names_the_linear_tools_but_for_the_fallback

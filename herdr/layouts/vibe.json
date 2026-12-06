@@ -170,6 +170,36 @@
       "type": "column",
       "children": [
         {
+          "id": "banner-strip",
+          "type": "row",
+          "children": [
+            {
+              "id": "ocnus-banner",
+              "type": "block",
+              "content": {
+                "mod": "ocnus-banner"
+              },
+              "size": {
+                "weight": 1
+              }
+            },
+            {
+              "id": "agent-settings",
+              "type": "block",
+              "content": {
+                "mod": "agent-settings"
+              },
+              "size": {
+                "px": 76
+              }
+            }
+          ],
+          "size": {
+            "px": 121
+          },
+          "resizable": false
+        },
+        {
           "id": "needs-you",
           "type": "block",
           "content": {
@@ -184,7 +214,8 @@
         "weight": 6
       },
       "min": 280,
-      "background": "background"
+      "background": "background",
+      "resizable": false
     }
   ],
   "background": "canvas",

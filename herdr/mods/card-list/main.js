@@ -19,7 +19,9 @@
 // that card, which the opened agent shows on the right of the layout, and the
 // row is drawn selected while that value names it. A card not approved yet
 // has Start, which runs `ocnus task new <space> <card>` as the Cards panel's
-// Start does.
+// Start does. A row of Agents whose card the log says can be closed has
+// Close, which runs `ocnus task close <space> <card> --detach` to put its
+// agent's session away, and reads Closing… while a close waits for the card.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, spaces, panes, terminals, notify, theme, window, checking, appHome, shared, setShared } from "herdr";
@@ -33,6 +35,9 @@ const CARDS_MS = 60000; // how often to read the cards again, for a change in Li
 const TIMEOUT_MS = 10000;
 const LIST_TIMEOUT_MS = 30000; // task ls waits up to 20s on Linear
 const START_TIMEOUT_MS = 60000;
+// task close --detach puts a session away at once, or leaves the wait to
+// herdr-core, and gives each agent it ends 30 seconds to exit.
+const CLOSE_TIMEOUT_MS = 120000;
 // How this mod's own link into the repo that ships it ends.
 const LINKED_AT = "/herdr/mods/card-list";
 // The shared value that names the card whose agent is open on the right of
@@ -62,7 +67,8 @@ const colors = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2,
 // views, one under the other, then each line that stands in place of the
 // rows, so that a mistake in any of them fails the check. The log gives
 // every word and mark, its cards out of the order of need, a running card
-// that the cards do not list, a row with tokens and rows without. The cards
+// that the cards do not list, a row with tokens and rows without, a row that
+// can be closed and one whose close waits. The cards
 // give a card being started, a held card, an approved card in grey, a
 // running parent, a parent with no agent that is not in the list, and cards
 // with no parent.
@@ -81,9 +87,9 @@ const SAMPLE_LOG = {
     { card: "ABC-22", stand: "breakdown", running: true, word: "Approve?", mark: "needs-human", need: 1, for: "3m 05s",
       agent: null, tokens: { total: 640000, short: "640k" } },
     { card: "ABC-14", stand: "plan", running: true, word: "Asking", mark: "needs-human", need: 1, for: "6m 40s",
-      agent: null, tokens: { total: 520000, short: "520k" } },
+      agent: null, tokens: { total: 520000, short: "520k" }, close: true, closing: false },
     { card: "ABC-30", stand: "define", running: true, word: "Working", mark: "working", need: 3, for: "2m 00s",
-      agent: null, tokens: { total: 0, short: "0" } },
+      agent: null, tokens: { total: 0, short: "0" }, close: true, closing: true },
     { card: "ABC-5", stand: "pr", running: true, word: "Working", mark: "working", need: 3, for: "40s", agent: null, tokens: null },
     { card: "ABC-19", stand: "pr", running: false, word: "Merge?", mark: "needs-human", need: 2, for: "2h 00m", agent: null, tokens: null },
     { card: "ABC-11", stand: "start", running: false, word: null, mark: null, need: null, for: "1d 02h", agent: null, tokens: null },
@@ -136,6 +142,8 @@ function parse(text) {
 
 // What a failed command said, without the name it starts its errors with.
 const said = (r) => (r.stderr || r.stdout).trim().replace(/^ocnus: /, "");
+// The key of a close of the card `id` of `space`, among the closes done.
+const closeKey = (space, id) => `${space}\n${id}`;
 // An ocnus from before --json answers with its usage line, not JSON, and
 // one from before the list of cards asks which card.
 const failure = (r, what) => {
@@ -240,11 +248,14 @@ function linearRow(k, c, steps, place) {
 // The cards that are running, as the log says, in the order of need, and
 // then by ID, so that a row moves only when its word changes. A card that
 // `task ls` does not list, as every card when it failed, has no title and no
-// line about its parent.
+// line about its parent. A row here, and only here, has Close when the log
+// says its card can be closed, which reads Closing… while the log says a
+// close waits for it.
 function agentRows(log, listed) {
   return log.cards.filter((c) => c?.running === true && typeof c.card === "string")
     .sort((a, b) => (a.need ?? 9) - (b.need ?? 9) || idOrder(a.card, b.card))
-    .map((c) => runningRow(c, listed.get(c.card.toUpperCase()) ?? null, log.steps, true));
+    .map((c) => ({ ...runningRow(c, listed.get(c.card.toUpperCase()) ?? null, log.steps, true),
+      close: c.close === true, closing: c.closing === true }));
 }
 
 // The cards `task ls` listed, each under its parent's row: the parents by ID,
@@ -351,6 +362,11 @@ export default class CardList extends View {
     this.logAgain = false; // read again as soon as the read under way is done
     this.seen = null;
     this.starting = null; // the card whose `task new` is running
+    this.closing = null; // the card whose `task close` is running
+    // Each close that `task close` did, by space and card (closeKey): { id,
+    // at, again }, with when it was done and whether it was the run once
+    // more, until a read of the log after it shows how it ended (closeEnded).
+    this.closes = new Map();
     this.drawn = null; // what the last redraw showed, to redraw only on a change
     if (checking()) return;
     cx.timer.every(LOOK_MS, (cx) => this.look(cx));
@@ -425,6 +441,7 @@ export default class CardList extends View {
     this.logBusy = true;
     this.logAgain = false;
     cx.spawn(async (cx) => {
+      const at = Date.now();
       const log = await this.readLog(space);
       this.log = log;
       this.logFor = folder;
@@ -432,6 +449,7 @@ export default class CardList extends View {
       this.logAt = Date.now();
       this.logBusy = false;
       this.redraw(cx);
+      this.closeEnded(space, log, at, cx);
       if (this.logAgain) this.lookLog(cx);
     });
   }
@@ -517,6 +535,62 @@ export default class CardList extends View {
     });
   }
 
+  // Runs `task close --detach` for a card, one at a time, as start() runs
+  // task new. It puts the card's agent session away at once when the agent's
+  // turn has ended, or leaves herdr-core to wait for the turn to end, however
+  // long it lasts. When it fails, a notification shows what ocnus said. Once
+  // it is done, the log is read again: the card's row has gone, or reads
+  // Closing… while its close waits. A close that worked is kept until a read
+  // after it shows how it ended (closeEnded), and `again` marks the run once
+  // more that this may lead to.
+  closeCard(space, id, cx, again = false) {
+    if (this.closing) return;
+    this.closing = id;
+    cx.notify();
+    cx.spawn(async (cx) => {
+      let failed = null;
+      try {
+        const r = await this.ocnus(["task", "close", space, id, "--detach"], { timeout: CLOSE_TIMEOUT_MS });
+        if (r.code !== 0) failed = said(r) || "ocnus task close failed";
+      } catch (e) {
+        failed = `Could not run ocnus: ${e?.message ?? e}`;
+      }
+      if (failed !== null) notify({ title: `Could not close ${id}`, body: failed, level: "error" });
+      else this.closes.set(closeKey(space, id), { id, at: Date.now(), again });
+      this.closing = null;
+      cx.notify();
+      this.logAgain = true;
+      this.lookLog(cx);
+    });
+  }
+
+  // What a read of the log of `space`, begun at `at`, shows of each close
+  // done before it began. One whose card the log says a close still waits
+  // for is left to herdr-core. Any other is let go, but when the card can
+  // still be closed, its session was left open, as when the agent did not
+  // exit once its turn ended, and Close runs once more, so that what stops
+  // it shows in ocnus's words. The close of that run is let go however it
+  // ends. A close let go no longer makes its button read Closing…, which
+  // what the list shows does not say, so it is redrawn.
+  closeEnded(space, log, at, cx) {
+    if (!Array.isArray(log?.cards)) return;
+    let gone = false;
+    for (const [key, { id, at: done, again }] of this.closes) {
+      if (key !== closeKey(space, id) || at < done) continue;
+      const c = log.cards.find((k) => typeof k?.card === "string" && k.card.toUpperCase() === id.toUpperCase());
+      if (c?.closing === true) continue;
+      if (c?.close === true && !again) {
+        if (this.closing) continue;
+        this.closes.delete(key);
+        this.closeCard(space, id, cx, true);
+      } else {
+        this.closes.delete(key);
+        gone = true;
+      }
+    }
+    if (gone) cx.notify();
+  }
+
   // Show the view `name`, agents or linear.
   pick(name, cx) {
     if (this.view === name) return;
@@ -569,12 +643,35 @@ export default class CardList extends View {
       .child(mine ? "Starting…" : "Start");
   }
 
+  // Close, on a row of Agents whose card can be closed. One card closes at a
+  // time: it reads Closing…, with no click, while its `task close` runs,
+  // until a read of the log after it shows how it ended, and while the log
+  // says a close waits for the card in herdr-core, and the others wait. Its
+  // click is its own, so that it does not open the card's agent too, as a
+  // click on the row does.
+  closeButton(space, r, t) {
+    const busy = this.closing === r.id || r.closing || this.closes.has(closeKey(space, r.id));
+    const waiting = Boolean(this.closing) && !busy;
+    const press = (_e, cx) => {
+      cx.stop_propagation();
+      this.closeCard(space, r.id, cx);
+    };
+    return h_flex().id(`card-list-close-${r.id}`).h(24).flex_none().px(10).gap(5).items_center().rounded(7)
+      .border_1().border_color(t.input).bg(t.raised).text_size(11.5).text_color(t.foreground)
+      .when(busy, (el) => el.text_color(t.muted)
+        .child(svg(SPINNER).size(10).flex_none().text_color(t.working).spin(900)))
+      .when(waiting, (el) => el.opacity(0.45))
+      .when(!busy && !waiting, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)).on_click(press)
+        .tooltip(`Close ${r.id}: end its agent's session with /exit, then close its tab`))
+      .child(busy ? "Closing…" : "Close");
+  }
+
   // A card's row: its place under its parent in Linear, its ID, its title
-  // and, in Agents, the line about its parent, its steps, its word, and at
-  // the end its time and tokens, Start, or what it waits on, which `wide`
-  // makes room for in Linear. Only a running card's row has a click, which
-  // opens its agent, and it is drawn selected while its agent is the one
-  // open.
+  // and, in Agents, the line about its parent, its steps, its word, Close
+  // when its card can be closed, and at the end its time and tokens, Start,
+  // or what it waits on, which `wide` makes room for in Linear. Only a
+  // running card's row has a click, which opens its agent, and it is drawn
+  // selected while its agent is the one open.
   row(r, key, space, open, starting, wide, t) {
     const word = colors(t)[r.tone] ?? t.dim;
     const end = v_flex().w(wide ? 96 : 60).flex_none().items_end().justify_center().text_size(11.5).text_color(t.dim);
@@ -590,6 +687,7 @@ export default class CardList extends View {
       .child(this.bar(key, r, t))
       .child(div().w(84).flex_none().truncate().text_size(12).text_color(word)
         .when(Boolean(r.tone), (el) => el.font_semibold()).child(r.word))
+      .when(r.close, (el) => el.child(this.closeButton(space, r, t)))
       .child(r.start
         ? end.child(this.startButton(space, r.id, starting, t))
         : end

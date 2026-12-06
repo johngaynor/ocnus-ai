@@ -15,7 +15,7 @@ Plan only reads. It writes no code and makes no branch or worktree. Whether the 
 
 1. Read the card with `ocnus linear read <card ID>`: the original description and the Specification.
 2. If there is no Specification, define hasn't run. Say so and stop.
-3. If the card already has a Plan section, don't write a second one. If the human has asked for it to be revised, revise it in place. Otherwise tell the human and ask whether they want it revised, and if they don't, hand off as `done` without changing it.
+3. If the card already has a Plan section, don't write a second one. If the human has asked for it to be revised, revise it in place. A short Plan this session wrote with the `sdlc-quick` skill, before the card went on to the full write-up, is replaced the same way, with `--replace`, without asking. Otherwise tell the human and ask whether they want it revised, and if they don't, hand off as `done` without changing it.
 
 ## 1. Read the code
 

@@ -13,7 +13,7 @@ Herdr starts on its own layout, which has no Layout dropdown, so the first switc
 The Layout dropdown lists `showcase` and `vibe` too.
 `showcase` places every mod ocnus ships, each in a block of its own, so that you can see each one working before you choose what to put in a layout of your own.
 `vibe` is three columns for steering every agent without reading code, with no files, diffs or split terminals, and the dropdown again, to come back to `default`.
-Its middle column starts with the card list, the cards that are running and every open card of the space that is showing, and its right column is Needs you, every question that waits on you in the space, each answered with a click, which turns into the opened agent when you open one: its brief, its live conversation and a Trace of its steps.
+Its middle column starts with the card list, the cards that are running and every open card of the space that is showing, and its right column opens with the Ocnus banner and the settings button, above Needs you, every question that waits on you in the space, each answered with a click, which turns into the opened agent when you open one: its brief, its live conversation and a Trace of its steps.
 The `vibe` layout's file, [herdr/guide/layouts/vibe.md](../../herdr/guide/layouts/vibe.md), says what each column holds.
 
 In a terminal, `ocnus install` and `ocnus help`, which `ocnus` with no command is too, open with a banner: OCNUS in block letters beside Ocnus on his rock, plaiting a rope that his donkey eats as fast as he makes it.

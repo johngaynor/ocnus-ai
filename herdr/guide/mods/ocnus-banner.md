@@ -1,0 +1,18 @@
+# The `ocnus-banner` mod
+
+The Ocnus banner: the banner `README.md` opens with, OCNUS in block letters beside Ocnus on his rock, plaiting a rope that his donkey eats as fast as he makes it.
+On the `vibe` layout it is at the left of the banner strip, the row 121px tall at the top of the right column, with the settings button at the strip's right (see [The settings button](agent-settings.md#the-settings-button)) and Needs you under it.
+The `showcase` layout places it above Needs you, in the column right of the terminals.
+
+- **It is 120px tall**, the strip's height less the line under it, and as wide as the banner's own shape makes that, about 200px, so it keeps its shape and shows whole.
+  It sits flush left, on the theme's chrome, with the line of the theme's border under it, as the settings button draws itself, so the strip reads as one bar.
+- **A dark theme gets the dark banner, and a light theme the light one.**
+  The light one shows when the terminals' background, as `theme()` gives it, is light: its relative luminance, as WCAG works it out, is over 0.5.
+  Any other background, or one that cannot be read, gets the dark one.
+  Switching Herdr's theme switches the banner, since Herdr draws the mod again when the theme changes.
+  Which banner a theme gets is worked out in `pick.js`, which the tests run with node.
+- **The banner moves, and loops as its GIF does**, for as long as it shows: Herdr plays a GIF on its own, so the mod starts no timer and runs nothing.
+  Were Herdr to draw only a GIF's first frame, that frame is the whole banner, standing still.
+- **Its GIFs are `banner-dark.gif` and `banner-light.gif`**, in the mod's own folder: copies of the two in `assets/`, byte for byte, which `npm test` keeps the same.
+  Herdr reads them from its own folder, where `ocnus install` and `ocnus update` link the mod's folder as they link every mod's, and `ocnus status` lists it, so the GIFs need no link of their own.
+  The npm package ships `herdr/` whole but leaves `assets/` out, so the copies are how a machine installed through npm has them.
