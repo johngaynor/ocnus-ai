@@ -4315,14 +4315,19 @@ task_close_refuses_its_own_tab() {
 }
 
 # A card in its build phase, as its latest hand-off says, here a build step
-# that failed, has its build session put away: `task close` ends the build
-# agent in its task's tab with /exit, waits for its shell, then closes that
-# tab, the one named after the task's folder, and ends what is still
-# labelled for it in herdr-core. Nothing else changes: the task's folder, its
-# worktree and its branch stay, for `task finish` or the human, no file on
-# the machine changes, the card's write-up tab, still open here, and the
-# other tabs are asked nothing, Linear is asked nothing, and the store's rows
-# are as they were. With the app closed, the build tab is its terminals in
+# that failed, has its build session put away. With --detach, as the card
+# list's Close runs it on the card's row, a build agent whose turn has ended
+# is put away at once, in the same run, with nothing started in herdr-core:
+# `task close` ends the build agent in its task's tab with /exit, waits for
+# its shell, then closes that tab, the one named after the task's folder,
+# and ends what is still labelled for it in herdr-core. Nothing else changes:
+# the task's folder, its worktree and its branch stay, for `task finish` or
+# the human, no file on the machine changes, the card's write-up tab, still
+# open here, and the other tabs are asked nothing, Linear is asked nothing,
+# and the store's rows are as they were. A build agent that has not exited
+# once /exit is sent keeps its tab: the run fails, saying so on its error
+# output and naming the tab, for the card list to show. `task close` alone
+# does the same: with the app closed, the build tab is its terminals in
 # herdr-core, and the app is asked nothing. Before this change `task close`
 # looked only for the tab named after the card.
 task_close_puts_the_build_session_away() {
@@ -4341,13 +4346,15 @@ task_close_puts_the_build_session_away() {
   local rows before out
   rows=$(store_q 'select * from handoffs order by id')
   before=$(machine_snapshot)
-  : > "$TMP/hc-calls.log"; rm -f "$TMP/curl-calls.log"
-  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 2>&1) || fail "task close exited non-zero: $out"
+  : > "$TMP/hc-calls.log"; rm -f "$TMP/curl-calls.log" "$TMP/hc-runs.jsonl"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) || fail "task close --detach exited non-zero: $out"
   [ "$(close_order t3)" = 'get t3 --json
 send t3 /exit
 get t3 --json
 app do tab.close {"id":"tb-abc-122-x"}
-kill t3' ] || fail "did not send /exit to the build agent, wait for its shell, then close the task's tab: $(close_order t3)"
+kill t3' ] || fail "did not send /exit to the build agent at once, wait for its shell, then close the task's tab: $(close_order t3)"
+  ! grep -Eq '^(wait|run) ' "$TMP/hc-calls.log" && [ ! -s "$TMP/hc-runs.jsonl" ] ||
+    fail "waited, or started something in herdr-core, for a turn that has ended: $(hc_calls)"
   close_left_the_rest build
   case $out in
     *"Putting away ABC-122's build session"*"/exit"*"closing abc-122-x"*"Put away ABC-122's build session") ;;
@@ -4361,6 +4368,18 @@ kill t3' ] || fail "did not send /exit to the build agent, wait for its shell, t
     fail "the task's branch is gone, or its worktree is off it: $(git -C "$API" branch --list)"
   [ "$(curl_count)" = 0 ] || fail "asked Linear something: $(curl_calls)"
   [ "$(store_q 'select * from handoffs order by id')" = "$rows" ] || fail "the store's rows changed: $(store_q 'select * from handoffs')"
+  # A build agent that has not exited once /exit is sent: the tab stays.
+  write_up_tabs idle
+  close_term t3 idle; close_term t3 working after-send
+  : > "$TMP/hc-calls.log"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1 >/dev/null) &&
+    fail "task close --detach exited zero with the build agent still running: $out"
+  case $out in
+    "ocnus: left ABC-122's build tab open, since what runs there has not ended. Close the tab abc-122-x yourself once it has.") ;;
+    *) fail "task close --detach did not say on its error output that the build tab is left open: $out" ;;
+  esac
+  ! grep -Eq '^(kill|run) |^app do ' "$TMP/hc-calls.log" ||
+    fail "closed the tab, ended a terminal or started something with the build agent still running: $(hc_calls)"
   # With the app closed: /exit at once, then its terminal is ended.
   write_up_tabs idle
   close_term t3 done; close_term t3 shell after-send
@@ -4450,16 +4469,19 @@ task_close_picks_the_session_by_the_cards_step() {
 # ocnus-close-build-abc-122, so that it does not clash with the
 # ocnus-close-abc-122 that `task start` started for the card's write-up
 # session, which still waits here. A second press, while that close waits,
-# says so and starts nothing more. A program in the build tab that reports
-# no status stops it: it says why on its error output, in its own words,
-# naming the tab, for the card list to show, and neither ends nor starts
-# anything. Before this change it found no tab to put away.
+# says so and starts nothing more. The command herdr-core was given, run as
+# herdr-core runs it, in a terminal of its own, waits for the build agent's
+# turn to end, then sends /exit, waits for its shell and closes the build
+# tab, and asks nothing of the write-up tab. A program in the build tab that
+# reports no status stops Close: it says why on its error output, in its
+# own words, naming the tab, for the card list to show, and neither ends nor
+# starts anything. Before this change it found no tab to put away.
 task_close_detach_hands_a_build_agents_turn_to_herdr_core() {
   close_demo idle
   close_row start done refresh
   close_waits ABC-122
   : > "$TMP/hc-calls.log"
-  local out run err
+  local out run err a given=()
   out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) || fail "task close --detach exited non-zero: $out"
   [ "$(grep -c '' "$TMP/hc-runs.jsonl" 2>/dev/null)" = 1 ] || { fail "did not start one thing in herdr-core: $(cat "$TMP/hc-runs.jsonl" 2>&1) $out"; return; }
   run=$(close_run ABC-122 build)
@@ -4474,6 +4496,25 @@ task_close_detach_hands_a_build_agents_turn_to_herdr_core() {
   case $out in *"ABC-122's build session is already waiting to be put away"*) ;; *) fail "did not say a close is already waiting: $out" ;; esac
   [ "$(grep -c '' "$TMP/hc-runs.jsonl")" = 1 ] || fail "started something more: $(cat "$TMP/hc-runs.jsonl")"
   ! grep -Eq '^(send|wait|kill) |^app do ' "$TMP/hc-calls.log" || fail "ended or waited for something at the second press: $(hc_calls)"
+  # What herdr-core was given, run as it runs it, in that terminal: the
+  # build agent's turn goes on, then ends.
+  while IFS= read -r a; do given+=("$a"); done < <(jq -r '.[(index("--") + 1):][]' <<< "$run")
+  close_term t3 done after-wait; close_term t3 shell after-send
+  : > "$TMP/hc-calls.log"
+  out=$(HC_TERMINAL_ID=c-$(close_name ABC-122 build) "${given[@]}" 2>&1) || fail "the close herdr-core was given exited non-zero: $out"
+  [ "$(close_order t3)" = 'get t3 --json
+wait t3
+get t3 --json
+send t3 /exit
+get t3 --json
+app do tab.close {"id":"tb-abc-122-x"}
+kill t3' ] || fail "the close herdr-core was given did not wait for the build agent's turn, send /exit, wait for the shell, then close the build tab: $(close_order t3)"
+  close_left_the_rest build
+  case $out in
+    *"t3 is working: waiting for its turn to end"*"/exit"*"closing abc-122-x"*"Put away ABC-122's build session") ;;
+    *) fail "the close herdr-core was given did not say what it did: $out" ;;
+  esac
+  [ "$(grep -c '' "$TMP/hc-runs.jsonl")" = 1 ] || fail "the close herdr-core was given started something more: $(cat "$TMP/hc-runs.jsonl")"
   # A program in the build tab that reports no status.
   close_ends ABC-122 build
   close_term t3 program
