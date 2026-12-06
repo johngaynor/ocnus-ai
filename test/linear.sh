@@ -2817,6 +2817,115 @@ linear_move_refuses_what_is_not_a_move() {
   [ "$(curl_count)" = 0 ] || fail "asked Linear about a move that is not one: $(curl_calls)"
 }
 
+# --- moving a card: its team's map ------------------------------------------
+
+# With prs-open mapped to QA, review moves the card to QA, by its name, and
+# not to the team's last started status, Ready to Deploy.
+linear_move_follows_its_teams_map_at_prs_open() {
+  saved_key; stub_linear
+  team_map ABC prs-open QA
+  linear_answers "$(move_answer ABC-122 'In Progress' "$LONG_STATUSES")" "$(moved_answer QA "$LONG_STATUSES")"
+  out=$("$E" linear move ABC-122 review) || fail "linear move exited non-zero: $out"
+  [ "$(curl_count)" = 2 ] || fail "asked Linear $(curl_count) times, not 2: $(curl_calls)"
+  case $(changes_sent) in
+    *'"id":"id-ABC-122"'*'"stateId":"l-qa"'*) ;;
+    *) fail "did not move the card to QA: $(changes_sent)" ;;
+  esac
+  [ "$out" = 'ABC-122 moved to QA in Linear (it was In Progress)' ] || fail "did not say the card moved: $out"
+}
+
+# With prs-open mapped to leave, the card stays where it is, and the command
+# asks Linear for no change, nor anything else.
+linear_move_leaves_the_card_where_its_teams_map_says_leave() {
+  saved_key; stub_linear
+  team_map ABC prs-open leave
+  linear_answers "$(move_answer ABC-122 'In Progress' "$LONG_STATUSES")" "$(moved_answer 'Ready to Deploy' "$LONG_STATUSES")"
+  out=$("$E" linear move ABC-122 review 2>&1) || fail "linear move exited non-zero: $out"
+  [ "$(curl_count)" = 0 ] || fail "asked Linear: $(curl_calls)"
+  [ "$out" = "ABC-122 stays where it is: team ABC's map leaves it there at prs-open" ] || fail "did not say why the card stays: $out"
+}
+
+# A mapped move only goes forward: a card a person has moved further on by
+# hand, to Ready to Deploy, stays there, and one that is done is never moved.
+linear_move_moves_no_card_back_by_its_teams_map() {
+  saved_key; stub_linear
+  team_map ABC prs-open QA
+  linear_answers "$(move_answer ABC-122 'Ready to Deploy' "$LONG_STATUSES")" "$(move_answer ABC-122 Done "$LONG_STATUSES")"
+  out=$("$E" linear move ABC-122 review 2>&1) || fail "linear move exited non-zero for a card in Ready to Deploy: $out"
+  [ "$out" = 'ABC-122 stays in Ready to Deploy, which is past QA: a card only moves forward' ] ||
+    fail "did not say why the card in Ready to Deploy stays: $out"
+  out=$("$E" linear move ABC-122 review 2>&1) || fail "linear move exited non-zero for a card that is done: $out"
+  [ "$out" = 'ABC-122 stays in Done, which is closed: a card that is done or canceled is never moved' ] ||
+    fail "did not say why the card that is done stays: $out"
+  [ "$(curl_count)" = 2 ] || fail "asked Linear $(curl_count) times, not 2: $(curl_calls)"
+  [ -z "$(changes_sent)" ] || fail "asked Linear to change the card: $(changes_sent)"
+}
+
+# Each card goes by its own team's map, from its ID: a map for another team,
+# or one for another move of its own, leaves review on ocnus's own rule, the
+# team's last started status.
+linear_move_goes_by_its_own_teams_map() {
+  saved_key; stub_linear
+  team_map XYZ prs-open QA
+  team_map ABC built QA
+  linear_answers "$(move_answer ABC-122 'In Progress' "$LONG_STATUSES")" "$(moved_answer 'Ready to Deploy' "$LONG_STATUSES")"
+  out=$("$E" linear move ABC-122 review) || fail "linear move exited non-zero: $out"
+  case $(changes_sent) in
+    *'"stateId":"l-deploy"'*) ;;
+    *) fail "did not move the card to Ready to Deploy, its team's last started status: $(changes_sent)" ;;
+  esac
+  [ "$out" = 'ABC-122 moved to Ready to Deploy in Linear (it was In Progress)' ] || fail "did not say the card moved: $out"
+}
+
+# A name the team no longer has moves nothing: the card stays where it is,
+# and the command exits non-zero, naming the name it could not find.
+linear_move_says_which_name_its_team_lacks() {
+  saved_key; stub_linear
+  team_map ABC prs-open QA
+  linear_answers "$(move_answer ABC-122 'In Progress')" "$(moved_answer 'In Review')"
+  out=$("$E" linear move ABC-122 review 2>"$TMP/err") && fail "exited zero when the team has no QA: $out"
+  [ "$(curl_count)" = 1 ] || fail "asked Linear $(curl_count) times, not 1: $(curl_calls)"
+  [ -z "$(changes_sent)" ] || fail "asked Linear to change the card: $(changes_sent)"
+  [ "$(cat "$TMP/err")" = 'ocnus: ABC-122 was not moved in Linear: team ABC has no status named QA, which its map names for prs-open' ] ||
+    fail "did not say which name the team lacks: $(cat "$TMP/err")"
+}
+
+# A move reads its team's map alone, so a bad value elsewhere in the settings
+# file, another team's map among them, stops none; a map that cannot be read
+# moves nothing, saying why, and asks Linear nothing. A file that names no
+# "teams" maps nothing, though it is not JSON: the card moves by ocnus's own
+# rule, as before.
+linear_move_reads_the_map_alone() {
+  saved_key; stub_linear
+  mkdir -p "$HOME/.config/ocnus"
+  printf '{"archive":"yes","teams":{"ABC":{"moves":{"prs-open":"QA"}}}}\n' > "$HOME/.config/ocnus/settings.json"
+  linear_answers "$(move_answer ABC-122 'In Progress' "$LONG_STATUSES")" "$(moved_answer QA "$LONG_STATUSES")" \
+    "$(move_answer ABC-122 'In Progress' "$LONG_STATUSES")" "$(moved_answer 'Ready to Deploy' "$LONG_STATUSES")" \
+    "$(move_answer ABC-122 'In Progress' "$LONG_STATUSES")" "$(moved_answer 'Ready to Deploy' "$LONG_STATUSES")"
+  out=$("$E" linear move ABC-122 review) || fail "linear move exited non-zero with a bad \"archive\": $out"
+  [ "$out" = 'ABC-122 moved to QA in Linear (it was In Progress)' ] || fail "did not move the card to QA: $out"
+  printf '{"teams":{"ABC":{"moves":{"prs-open":5}}}}\n' > "$HOME/.config/ocnus/settings.json"
+  out=$("$E" linear move ABC-122 review 2>&1) && fail "exited zero with a map it cannot read: $out"
+  [ "$(curl_count)" = 2 ] || fail "asked Linear with a map it cannot read: $(curl_calls)"
+  case $out in
+    *"ABC-122 was not moved in Linear: $HOME/.config/ocnus/settings.json is not valid settings: its \"teams\" maps ABC's prs-open to 5"*) ;;
+    *) fail "did not say why the card was not moved: $out" ;;
+  esac
+  printf '{"archive": \n' > "$HOME/.config/ocnus/settings.json"
+  out=$("$E" linear move ABC-122 review 2>&1) || fail "linear move exited non-zero with a file that is not JSON and names no \"teams\": $out"
+  case $(changes_sent) in
+    *'"stateId":"l-qa"'*'"stateId":"l-deploy"'*) ;;
+    *) fail "did not move the card to Ready to Deploy, its team's last started status: $(changes_sent)" ;;
+  esac
+  [ "$out" = 'ABC-122 moved to Ready to Deploy in Linear (it was In Progress)' ] || fail "did not say the card moved: $out"
+  printf '{"teams":{"XYZ":{"moves":{"prs-open":5}},"abc":{"moves":{"prs-open":"QA"}}}}\n' > "$HOME/.config/ocnus/settings.json"
+  out=$("$E" linear move ABC-122 review 2>&1) || fail "linear move exited non-zero with another team's bad map: $out"
+  [ "$(changes_sent | grep -c '"stateId":"l-deploy"')" = 2 ] ||
+    fail "did not move the card to Ready to Deploy with another team's bad map: $(changes_sent)"
+  [ "$out" = 'ABC-122 moved to Ready to Deploy in Linear (it was In Progress)' ] ||
+    fail "did not say the card moved with another team's bad map: $out"
+}
+
 MOVE_CASES="linear_move_moves_a_card_to_review linear_move_moves_a_card_to_review_in_a_team_of_other_names
   linear_move_takes_the_last_started_status_by_place
   linear_move_leaves_a_card_in_a_teams_only_started_status linear_move_takes_started_and_done
@@ -2827,7 +2936,10 @@ MOVE_CASES="linear_move_moves_a_card_to_review linear_move_moves_a_card_to_revie
   linear_move_moves_a_slices_parent_to_started linear_move_moves_a_parent_to_done_once_its_slices_are_closed
   linear_move_leaves_a_parent_with_open_slices linear_move_moves_no_parent_back
   linear_move_leaves_the_parent_of_a_slice_it_could_not_move
-  linear_move_leaves_a_parent_with_more_slices_than_it_reads"
+  linear_move_leaves_a_parent_with_more_slices_than_it_reads
+  linear_move_follows_its_teams_map_at_prs_open linear_move_leaves_the_card_where_its_teams_map_says_leave
+  linear_move_moves_no_card_back_by_its_teams_map linear_move_goes_by_its_own_teams_map
+  linear_move_says_which_name_its_team_lacks linear_move_reads_the_map_alone"
 
 REVIEW_CASES="linear_section_refuses_a_body_with_its_own_heading linear_section_replace_refuses_a_card_without_the_section
   linear_section_refuses_a_second_breakdown linear_section_fails_when_linear_has_the_section_twice

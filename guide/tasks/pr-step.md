@@ -12,6 +12,7 @@ Then it pushes the task's branch, never forced, and opens a pull request into th
 Each one links the card and says, for each Done when item, how the review step showed it and what is left to you, and, after a merge with conflicts, which files conflicted and what the fix changed.
 When the refresh step rewrote the Plan, each one says so, and what changed in it, under **Plan refreshed:**, so that you never review the code against a Plan you have not seen.
 Once every one is open, it moves the card in Linear to In Review, the team's last started status, with `ocnus linear move <card> review`; in a team with one started status the card stays in it.
+When the card's team maps this move, prs-open, the card goes to the status the map names instead, or stays where it is at `leave` (see [Setting up a machine: team moves](../setting-up/team-moves.md)).
 When the card cannot be moved, it says so, and why, and goes on.
 
 Then it asks you to merge them, as `needs-human` with their links, and waits, running no watch of its own.
@@ -21,7 +22,7 @@ Once every one has merged, it records the merge, as your answer, so `task log` s
 A sliced card follows its slices: the first slice's `task start` moves it to In Progress, and a slice's merge moves it to Done once every one of its sub-issues is closed (done, canceled or a duplicate).
 While any is still open it stays where it is, and the note says so, such as `ABC-100 stays in In Progress: 2 of its 3 slices are still open (ABC-123, ABC-124)`.
 It is checked only when a slice's merge is recorded, so one whose last open slice is canceled or closed by hand stays for you to move.
-Each move picks the team's own status of that kind, goes only forward, never touches a card that is done or canceled, and needs your Linear key to have Write permission.
+Each move picks the team's own status of that kind, or the one its team's map names, goes only forward, never touches a card that is done or canceled, and needs your Linear key to have Write permission.
 A move that cannot be made is a note saying why, and the step goes on.
 With archiving on (`ocnus linear archive on`, see [Setting up a machine: archiving](../setting-up/archiving.md)), recording the merge then archives the card in Linear, and every other done, canceled or duplicate card of the space's teams.
 A slice or a sliced card is archived with its family once all of it is closed, so the merge that closes a parent archives it with all its slices, and a family with a card still open stays as it is.

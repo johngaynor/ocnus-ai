@@ -100,15 +100,15 @@ For each worktree with commits, and no other:
 6. With several repos, open them all first, then edit each description to link the others.
 7. Read each pull request back with `gh pr view <url> --json url,title,body,baseRefName,headRefName`, and check that it goes from the task's branch into the default branch, or into its base for a stacked repo, and that its description says what you wrote.
 
-Then, once every pull request is open and read back, move the card in Linear to its team's last started status, In Review:
+Then, once every pull request is open and read back, move the card in Linear to its team's last started status, In Review, or where its team's map puts it:
 
 ```sh
 ocnus linear move <card ID> review
 ```
 
-Run it once, after the last pull request is read back, never in the list above: with pull requests in several repos, the card does not move before the last one is open. The status is picked by its kind and its place in the team's order, so in a team with only one started status the card stays in it. A card that is there already, further on, done or canceled stays where it is, and the command says so. Change nothing else on the card.
+Run it once, after the last pull request is read back, never in the list above: with pull requests in several repos, the card does not move before the last one is open. The status is picked by its kind and its place in the team's order, so in a team with only one started status the card stays in it. When the card's team has mapped this move, prs-open, with `ocnus linear moves`, the command follows the map instead: it moves the card to the status the map names, or leaves it where it is at `leave`, and says which. Either is the move, so don't move the card some other way. A card that is there already, further on, done or canceled stays where it is, and the command says so. Change nothing else on the card.
 
-If the command exits non-zero, the card was not moved, and what it printed says why, such as Linear out of reach or a key without Write permission. Don't stop for it, don't run it again, and don't move the card some other way: go on to wait for the merge. Say in the summary of the hand-off that waits that the card was not moved, and why: `ocnus task log` shows it there, since the hand-off that ends the card is ocnus's watch's, not yours.
+If the command exits non-zero, the card was not moved, and what it printed says why, such as Linear out of reach, a key without Write permission, or a status the team's map names that the team no longer has. Don't stop for it, don't run it again, and don't move the card some other way: go on to wait for the merge. Say in the summary of the hand-off that waits that the card was not moved, and why: `ocnus task log` shows it there, since the hand-off that ends the card is ocnus's watch's, not yours.
 
 ## 5. Wait for the merge
 

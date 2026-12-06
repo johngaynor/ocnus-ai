@@ -305,6 +305,184 @@ linear_archive_needs_jq() {
   refuses_archive 'jq is not installed' on
 }
 
+# --- where a team's cards go: linear moves ----------------------------------
+
+# The file's checksum, or none when there is no file.
+file_sum() { if [ -e "$1" ]; then cksum < "$1"; else echo none; fi; }
+
+# Run `linear moves` with the arguments given, which it must refuse with a
+# message holding $1, leaving the settings file byte for byte as it was, or
+# not there when there was none.
+refuses_moves() {
+  local want=$1 before out
+  shift
+  before=$(file_sum "$(settings)")
+  if out=$("$E" linear moves "$@" 2>&1); then fail "linear moves $* exited zero: $out"; fi
+  case $out in *"$want"*) ;; *) fail "linear moves $* did not say $want: $out" ;; esac
+  [ "$(file_sum "$(settings)")" = "$before" ] || fail "linear moves $* changed the file: $(cat "$(settings)" 2>&1)"
+}
+
+# `linear moves <team>` shows where the team's cards go at each of the seven
+# moves: by ocnus's own rule, or by the team's map, and never by another
+# team's. It only reads the file: it makes none, and asks Linear nothing.
+linear_moves_shows_the_seven_moves() {
+  saved_key; stub_linear
+  out=$("$E" linear moves abc) || fail "linear moves exited non-zero with no file: $out"
+  [ ! -e "$(settings)" ] || fail "linear moves made the file"
+  [ "$(printf '%s\n' "$out" | head -n 1)" = "Where team ABC's cards go in Linear at each move:" ] || fail "did not open with the team: $out"
+  local move
+  for move in written-up approved started merged; do
+    printf '%s\n' "$out" | grep -Eq "^  $move +.* \(ocnus's own rule; a team cannot map it yet\)$" ||
+      fail "no line for $move on ocnus's own rule, which a team cannot map yet: $out"
+  done
+  for move in built reviewed; do
+    printf '%s\n' "$out" | grep -Eq "^  $move +where it is \(ocnus's own rule\)$" || fail "no line for $move staying where it is: $out"
+  done
+  printf '%s\n' "$out" | grep -Eq "^  prs-open +the team's last started status, such as In Review \(ocnus's own rule\)$" ||
+    fail "no line for prs-open on the team's last started status: $out"
+  [ "$(printf '%s\n' "$out" | grep -c '^  [a-z-]* ')" = 7 ] || fail "did not show seven moves: $out"
+  team_map ABC built 'Code Review' prs-open leave
+  team_map XYZ reviewed QA
+  out=$("$E" linear moves ABC) || fail "linear moves exited non-zero with a map: $out"
+  printf '%s\n' "$out" | grep -Eq "^  built +Code Review \(ABC's map\)$" || fail "did not show built going to Code Review: $out"
+  printf '%s\n' "$out" | grep -Eq "^  prs-open +where it is \(ABC's map: leave\)$" || fail "did not show prs-open on leave: $out"
+  printf '%s\n' "$out" | grep -Eq "^  reviewed +where it is \(ocnus's own rule\)$" || fail "took another team's map for reviewed: $out"
+  [ "$(curl_count)" = 0 ] || fail "asked Linear: $(curl_calls)"
+}
+
+# A status is set by its name, checked with Linear and saved as Linear spells
+# it, and the rest of the file stays as it was. The team's key may be given in
+# lower case.
+linear_moves_sets_a_status_by_its_name() {
+  "$E" install >/dev/null
+  "$E" linear archive on >/dev/null || fail "could not turn archiving on to start from"
+  local rest
+  rest=$(jq -cS 'del(.teams)' "$(settings)")
+  linear_for_moves "$(team_states_answer ABC)"
+  out=$("$E" linear moves ABC prs-open 'code review') || fail "linear moves exited non-zero: $out"
+  [ "$out" = "Team ABC's cards go to Code Review now once every pull request is open (prs-open)." ] ||
+    fail "did not say where the cards go now: $out"
+  [ "$(jq -r '.teams.ABC.moves["prs-open"]' "$(settings)")" = 'Code Review' ] ||
+    fail "did not save Code Review as Linear spells it: $(cat "$(settings)")"
+  [ "$(jq -cS 'del(.teams)' "$(settings)")" = "$rest" ] || fail "changed the rest of the file: $(cat "$(settings)")"
+  [ "$(curl_count)" = 1 ] || fail "asked Linear $(curl_count) times, not 1: $(curl_calls)"
+  curl_calls | grep -qF '"variables":{"team":"ABC"}' || fail "did not ask for team ABC's statuses: $(curl_calls)"
+  [ -z "$(changes_sent)" ] || fail "asked Linear to change something: $(changes_sent)"
+  out=$("$E" linear moves abc built qa) || fail "linear moves exited non-zero for a team in lower case: $out"
+  [ "$(jq -c '.teams' "$(settings)")" = '{"ABC":{"moves":{"prs-open":"Code Review","built":"QA"}}}' ] ||
+    fail "did not save QA for built beside Code Review for prs-open: $(cat "$(settings)")"
+  out=$("$E" linear moves ABC) || fail "linear moves exited non-zero: $out"
+  printf '%s\n' "$out" | grep -Eq "^  prs-open +Code Review \(ABC's map\)$" || fail "does not show prs-open going to Code Review: $out"
+  printf '%s\n' "$out" | grep -Eq "^  built +QA \(ABC's map\)$" || fail "does not show built going to QA: $out"
+}
+
+# leave sets a move to leave the cards where they are, with no question to
+# Linear, and --clear takes one off the map, back to ocnus's own rule. Once
+# the last is off, the file has no "teams", and the rest is as it was.
+# Clearing a move the team does not map leaves the file as it is.
+linear_moves_sets_leave_and_clears_a_move() {
+  "$E" install >/dev/null
+  saved_key; stub_linear
+  local before sum
+  before=$(jq -cS . "$(settings)")
+  out=$("$E" linear moves ABC reviewed leave) || fail "linear moves exited non-zero for leave: $out"
+  [ "$out" = "Team ABC's cards stay where they are now once the review step hands off done (reviewed)." ] ||
+    fail "did not say the cards stay where they are: $out"
+  [ "$(jq -c '.teams' "$(settings)")" = '{"ABC":{"moves":{"reviewed":"leave"}}}' ] || fail "did not save leave: $(cat "$(settings)")"
+  "$E" linear moves ABC prs-open leave >/dev/null || fail "linear moves exited non-zero for a second leave"
+  out=$("$E" linear moves ABC reviewed --clear) || fail "linear moves exited non-zero for --clear: $out"
+  [ "$out" = "Team ABC's cards go where ocnus's own rule puts them again once the review step hands off done (reviewed): where it is." ] ||
+    fail "did not say the cards go by ocnus's own rule again: $out"
+  [ "$(jq -c '.teams' "$(settings)")" = '{"ABC":{"moves":{"prs-open":"leave"}}}' ] || fail "did not clear reviewed alone: $(cat "$(settings)")"
+  sum=$(file_sum "$(settings)")
+  out=$("$E" linear moves ABC built --clear) || fail "clearing a move the team does not map exited non-zero: $out"
+  case $out in *"maps nothing for built"*) ;; *) fail "did not say the team maps nothing for built: $out" ;; esac
+  [ "$(file_sum "$(settings)")" = "$sum" ] || fail "clearing a move the team does not map changed the file: $(cat "$(settings)")"
+  "$E" linear moves ABC prs-open --clear >/dev/null || fail "linear moves exited non-zero for the last --clear"
+  jq -e 'has("teams") | not' "$(settings)" >/dev/null || fail "left \"teams\" in the file: $(cat "$(settings)")"
+  [ "$(jq -cS . "$(settings)")" = "$before" ] || fail "the rest of the file is not as it was: $(cat "$(settings)")"
+  [ "$(curl_count)" = 0 ] || fail "asked Linear: $(curl_calls)"
+}
+
+# A name the team does not have in Linear is refused, naming it and the
+# team's statuses, and so is a team Linear does not have, and a check Linear
+# cannot answer; each leaves the file byte for byte as it was.
+linear_moves_refuses_a_status_the_team_lacks() {
+  "$E" install >/dev/null
+  team_map ABC built 'Code Review'
+  linear_for_moves "$(team_states_answer ABC)" "$(team_states_answer ABC)" "$(team_states_answer '')"
+  refuses_moves "team ABC has no status named 'Staging' in Linear" ABC prs-open Staging
+  refuses_moves 'Backlog, Todo, In Progress, Code Review, QA, Ready to Deploy, Done, Canceled' ABC prs-open Staging
+  refuses_moves 'Linear has no team with the key ABC' ABC prs-open QA
+  echo 6 > "$TMP/linear/exit"
+  refuses_moves 'could not reach Linear' ABC prs-open QA
+  unset LINEAR_API_KEY
+  refuses_moves 'no Linear key is saved' ABC prs-open QA
+  [ -z "$(changes_sent)" ] || fail "asked Linear to change something: $(changes_sent)"
+}
+
+# A team maps built, reviewed and prs-open so far: the other four moves are
+# refused, and so are a word that is not a move, a team key that is not one,
+# and any other number of words, each naming what is wrong, with the file as
+# it was and no question to Linear.
+linear_moves_refuses_what_a_team_cannot_map() {
+  "$E" install >/dev/null
+  saved_key; stub_linear
+  local move
+  for move in written-up approved started merged; do
+    refuses_moves "a team cannot map $move yet" ABC "$move" leave
+  done
+  refuses_moves "'todo' is not a move" ABC todo leave
+  refuses_moves 'The moves are written-up, approved, started, built, reviewed, prs-open and merged' ABC todo leave
+  refuses_moves "'ABC-1' is not a Linear team key" ABC-1 prs-open leave
+  refuses_moves "'ABC-1' is not a Linear team key" ABC-1
+  refuses_moves "'--json' is not a status's name, leave or --clear" ABC prs-open --json
+  refuses_moves 'usage: ocnus linear moves' ABC prs-open ''
+  refuses_moves 'usage: ocnus linear moves' ABC prs-open
+  refuses_moves 'usage: ocnus linear moves' ABC prs-open leave more
+  refuses_moves 'usage: ocnus linear moves'
+  [ "$(curl_count)" = 0 ] || fail "asked Linear: $(curl_calls)"
+}
+
+# A "teams" that is not each team's map makes the file not valid settings:
+# linear moves and status say so, nothing mends it on top, and the other
+# commands that read the settings refuse it too.
+linear_moves_says_a_broken_map() {
+  stub_core
+  "$E" install >/dev/null
+  local body want
+  while IFS='|' read -r body want; do
+    settings_file "$body"
+    if out=$("$E" linear moves ABC 2>&1); then fail "linear moves exited zero with the file '$body': $out"; continue; fi
+    case $out in *"$(settings) is not valid settings: $want"*) ;; *) fail "the file '$body' did not give '$want': $out" ;; esac
+    if out=$("$E" status 2>&1); then fail "status exited zero with the file '$body'"; fi
+    case $out in *"problem    $(settings) is not valid settings: $want"*) ;; *) fail "status did not report '$want': $out" ;; esac
+    "$E" profile ls >/dev/null 2>&1 && fail "profile ls took the file '$body'"
+    refuses_moves "$want" ABC prs-open leave
+  done <<'EOF'
+{"teams":5}|its "teams" is 5, which is not an object like {"ABC":{"moves":{"prs-open":"leave"}}}
+{"teams":{"abc":{"moves":{}}}}|its "teams" names "abc", which is not a Linear team key in upper case, like ABC
+{"teams":{"ABC":[]}}|its "teams" has ABC as [], which is not an object like {"moves":{"prs-open":"leave"}}
+{"teams":{"ABC":{"colour":"red"}}}|its "teams" gives ABC "colour", which a team does not have: a team has "moves" alone
+{"teams":{"ABC":{"moves":"QA"}}}|its "teams" has ABC's "moves" as "QA", which is not an object like {"prs-open":"leave"}
+{"teams":{"ABC":{"moves":{"todo":"QA"}}}}|its "teams" maps ABC's "todo", which is not a move: the moves are written-up, approved, started, built, reviewed, prs-open and merged
+{"teams":{"ABC":{"moves":{"approved":"QA"}}}}|its "teams" maps ABC's approved, which a team cannot map yet: it can map built, reviewed and prs-open
+{"teams":{"ABC":{"moves":{"prs-open":5}}}}|its "teams" maps ABC's prs-open to 5, which is not the name of a status or leave
+{"teams":{"ABC":{"moves":{"prs-open":" "}}}}|its "teams" maps ABC's prs-open to " ", which is not the name of a status or leave
+EOF
+  settings_file '{"teams":{"ABC":{"moves":{"built":"Code Review","prs-open":"leave"}}},"profiles":{"build":{"effort":"high"}}}'
+  "$E" status >/dev/null || fail "status reported a file with a good map"
+  "$E" profile ls >/dev/null || fail "profile ls refused a file with a good map"
+}
+
+linear_moves_needs_jq() {
+  "$E" install >/dev/null
+  hide_cmd jq
+  out=$("$E" linear moves ABC 2>&1) && fail "linear moves exited zero without jq: $out"
+  case $out in *"jq is not installed"*) ;; *) fail "did not say jq is missing: $out" ;; esac
+  refuses_moves 'jq is not installed' ABC prs-open leave
+}
+
 # --- how test runs use the processors ---------------------------------------
 
 # Whether `ocnus tests` and its --json form both say the test runs $1:
@@ -1188,6 +1366,9 @@ CASES="profile_ls_shows_each_profile profile_ls_json_lists_profiles_models_and_e
   linear_archive_is_off_by_default linear_archive_on_and_off_keep_the_profiles
   linear_archive_on_makes_a_missing_file linear_archive_refuses_anything_else
   linear_archive_says_a_broken_value linear_archive_needs_jq
+  linear_moves_shows_the_seven_moves linear_moves_sets_a_status_by_its_name linear_moves_sets_leave_and_clears_a_move
+  linear_moves_refuses_a_status_the_team_lacks linear_moves_refuses_what_a_team_cannot_map
+  linear_moves_says_a_broken_map linear_moves_needs_jq
   tests_share_by_default tests_share_and_queue_keep_the_rest tests_queue_makes_a_missing_file
   tests_refuses_anything_else tests_says_a_broken_value tests_needs_jq
   approval_is_on_by_default approval_off_and_on_keep_the_rest approval_off_makes_a_missing_file

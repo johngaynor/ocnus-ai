@@ -113,6 +113,8 @@ EOF
 
 The step that follows is the `sdlc-pr` skill, which pushes the reviewed commits and opens the pull request.
 
+When the card's team has mapped the review step's move, reviewed, with `ocnus linear moves`, recording this hand-off moves the card in Linear to the status the map names, or leaves it where it is at `leave`, and says so after the block. ocnus does that itself, so there is nothing for you to do: don't move the card some other way. A card it could not move is added to the hand-off's flags, which `ocnus task log` shows.
+
 When a Done when item is not met, or the tests fail, the work goes back to the build step. First run `ocnus task log <space> <card ID>`. If it already shows a hand-off from the review step with `next: build` for this card, the work has been sent back once already: go to the next block instead. Otherwise send it back:
 
 ```
