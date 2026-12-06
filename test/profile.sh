@@ -962,6 +962,143 @@ chain_needs_jq() {
   refuses_chain 'jq is not installed' off
 }
 
+# --- stacking ---------------------------------------------------------------
+
+# Whether `ocnus stack` and its --json form both say stacking is $1 (on or
+# off), the JSON naming the settings file.
+stack_says() {
+  local want=$1 json=false out
+  [ "$want" = off ] || json=true
+  out=$("$E" stack 2>&1) || { fail "stack exited non-zero: $out"; return; }
+  case $out in "Stacking is $want:"*) ;; *) fail "stack did not say stacking is $want: $out" ;; esac
+  out=$("$E" stack --json 2>&1) || { fail "stack --json exited non-zero: $out"; return; }
+  [ "$(printf '%s\n' "$out" | grep -c '')" = 1 ] || fail "stack --json is not one line: $out"
+  printf '%s' "$out" | jq -e --arg f "$(settings)" --argjson on "$json" '.file == $f and .stack == $on' >/dev/null ||
+    fail "stack --json does not say $json for $(settings): $out"
+}
+
+# Run `stack` with the arguments given, which it must refuse with a message
+# holding $1, leaving the settings file byte for byte as it was.
+refuses_stack() {
+  local want=$1 before out
+  shift
+  before=$(cksum < "$(settings)")
+  if out=$("$E" stack "$@" 2>&1); then fail "stack $* exited zero: $out"; fi
+  case $out in *"$want"*) ;; *) fail "stack $* did not say $want: $out" ;; esac
+  [ "$(cksum < "$(settings)")" = "$before" ] || fail "stack $* changed the file: $(cat "$(settings)")"
+}
+
+# Stacking is off with no file, and with the file install makes, which has
+# no "stack" in it; update adds none either. Before this change there was no
+# stacking, and `ocnus stack` printed the help.
+stack_is_off_by_default() {
+  stack_says off
+  [ ! -e "$(settings)" ] || fail "stack made the file"
+  "$E" install >/dev/null
+  stack_says off
+  jq -e 'has("stack") | not' "$(settings)" >/dev/null || fail "install wrote \"stack\": $(cat "$(settings)")"
+  "$E" update --no-pull >/dev/null || fail "update exited non-zero"
+  stack_says off
+  jq -e 'has("stack") | not' "$(settings)" >/dev/null || fail "update wrote \"stack\": $(cat "$(settings)")"
+  case $("$E" help 2>&1) in
+    *'ocnus stack [on|off|--json]'*) ;;
+    *) fail "the help does not name ocnus stack" ;;
+  esac
+}
+
+# on and off set "stack" in the file, and say what a slice does now, and
+# every other setting stays as it was.
+stack_on_and_off_keep_the_rest() {
+  "$E" install >/dev/null
+  "$E" profile set build effort high >/dev/null || fail "could not set the build's effort to start from"
+  "$E" linear archive on >/dev/null || fail "could not turn archiving on to start from"
+  "$E" tests queue >/dev/null || fail "could not have the test runs queue to start from"
+  "$E" approval --breakdown off >/dev/null || fail "could not turn the breakdown approval off to start from"
+  "$E" chain off >/dev/null || fail "could not turn the chain off to start from"
+  local before
+  before=$(jq -c '{profiles, archive, tests, approval, chain}' "$(settings)")
+  out=$("$E" stack on) || fail "stack on exited non-zero: $out"
+  case $out in "Stacking is on now. Once a slice's review step hands on to its pull request"*) ;; *) fail "stack on did not say stacking is on: $out" ;; esac
+  [ "$(jq -c '.stack' "$(settings)")" = true ] || fail "the file does not hold \"stack\": true: $(cat "$(settings)")"
+  [ "$(jq -c '{profiles, archive, tests, approval, chain}' "$(settings)")" = "$before" ] || fail "stack on changed the rest: $(cat "$(settings)")"
+  stack_says on
+  case $("$E" stack) in *'Turn it off with: ocnus stack off'*) ;; *) fail "stack, on, does not say how to turn it off: $("$E" stack)" ;; esac
+  out=$("$E" stack off) || fail "stack off exited non-zero: $out"
+  case $out in "Stacking is off now."*) ;; *) fail "stack off did not say stacking is off: $out" ;; esac
+  [ "$(jq -c '.stack' "$(settings)")" = false ] || fail "the file does not hold \"stack\": false: $(cat "$(settings)")"
+  [ "$(jq -c '{profiles, archive, tests, approval, chain}' "$(settings)")" = "$before" ] || fail "stack off changed the rest: $(cat "$(settings)")"
+  stack_says off
+  case $("$E" stack) in *'Turn it on with: ocnus stack on'*) ;; *) fail "stack, off, does not say how to turn it on: $("$E" stack)" ;; esac
+  "$E" profile ls >/dev/null || fail "profile ls exited non-zero after the changes"
+  archive_says on
+  tests_says queue
+  approval_says off
+  chain_says off
+}
+
+# With no file yet, turning it on makes one, with every profile on the
+# defaults.
+stack_on_makes_a_missing_file() {
+  "$E" stack on >/dev/null || fail "stack on exited non-zero with no file"
+  [ "$(jq -c '.stack' "$(settings)" 2>&1)" = true ] || fail "the file made does not hold \"stack\": true: $(cat "$(settings)" 2>&1)"
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+    fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
+  stack_says on
+}
+
+# Anything but on or off, or nothing, is refused, and the file is left as it
+# was.
+stack_refuses_anything_else() {
+  "$E" install >/dev/null
+  local v
+  for v in yes true ON On 1 false '' 'on off' --on --off; do refuses_stack 'on or off' "$v"; done
+  refuses_stack 'usage: ocnus stack' on --json
+  refuses_stack 'usage: ocnus stack' --json off
+  refuses_stack 'usage: ocnus stack' on off
+  "$E" stack on >/dev/null
+  refuses_stack 'on or off' yes
+  [ "$(jq -c '.stack' "$(settings)")" = true ] || fail "a refusal undid the setting: $(cat "$(settings)")"
+}
+
+# A "stack" that is not true or false makes the file not valid settings:
+# stack and status say so, and nothing mends it on top.
+stack_says_a_broken_value() {
+  stub_core
+  "$E" install >/dev/null
+  local body want
+  while IFS='|' read -r body want; do
+    settings_file "$body"
+    if out=$("$E" stack 2>&1); then fail "stack exited zero with the file '$body': $out"; continue; fi
+    case $out in *"$(settings) is not valid settings: $want"*) ;; *) fail "the file '$body' did not give '$want': $out" ;; esac
+    if out=$("$E" stack --json 2>&1); then fail "stack --json exited zero with the file '$body': $out"; fi
+    if out=$("$E" status 2>&1); then fail "status exited zero with the file '$body'"; fi
+    case $out in *"problem    $(settings) is not valid settings: $want"*) ;; *) fail "status did not report '$want': $out" ;; esac
+    refuses_stack "$want" on
+  done <<'EOF'
+{"stack":"on"}|its "stack" is "on", which is not true or false
+{"stack":1,"profiles":{}}|its "stack" is 1, which is not true or false
+{"stack":null}|its "stack" is null, which is not true or false
+{"stack":{"on":true}}|its "stack" is {"on":true}, which is not true or false
+EOF
+  settings_file '{"stack":true,"chain":false,"archive":true,"tests":"queue","profiles":{"build":{"effort":"high"}}}'
+  "$E" status >/dev/null || fail "status reported a file with \"stack\": true"
+  "$E" profile ls >/dev/null || fail "profile ls refused a file with \"stack\": true"
+  archive_says on
+  tests_says queue
+  chain_says off
+  stack_says on
+}
+
+stack_needs_jq() {
+  "$E" install >/dev/null
+  hide_cmd jq
+  out=$("$E" stack 2>&1) && fail "stack exited zero without jq: $out"
+  case $out in *"jq is not installed"*) ;; *) fail "did not say jq is missing: $out" ;; esac
+  out=$("$E" stack --json 2>&1) && fail "stack --json exited zero without jq: $out"
+  case $out in *"jq is not installed"*) ;; *) fail "--json did not say jq is missing: $out" ;; esac
+  refuses_stack 'jq is not installed' on
+}
+
 # --- in Herdr ---------------------------------------------------------------
 
 # The default layout puts the settings button at the right end of the tab
@@ -985,8 +1122,8 @@ layouts_place_agent_settings() {
 }
 
 # The mod holds no rules: it reads what ocnus lists, choices included,
-# and the breakdown approval, archiving, the tests setting and billing, each
-# with its own --json, and changes a value with ocnus. It reads no file: the
+# and the breakdown approval, the chain, archiving, the tests setting, billing
+# and stacking, each with its own --json, and changes a value with ocnus. It reads no file: the
 # settings file is ocnus's to read and write.
 agent_settings_mod_asks_ocnus() {
   local f=$ROOT/herdr/mods/agent-settings/main.js want
@@ -997,7 +1134,8 @@ agent_settings_mod_asks_ocnus() {
     '["linear", "archive", "on"]' '["linear", "archive", "off"]' \
     '["tests", "share"]' '["tests", "queue"]' \
     '["billing", "--json"]' '["billing", "api"]' '["billing", "subscription"]' \
-    '["chain", "--json"]' '["chain", "on"]' '["chain", "off"]'; do
+    '["chain", "--json"]' '["chain", "on"]' '["chain", "off"]' \
+    '["stack", "--json"]' '["stack", "on"]' '["stack", "off"]'; do
     grep -qF -- "$want" "$f" || fail "main.js does not use $want"
   done
   # Its code, without comments or the sample `herdr-app check` draws.
@@ -1061,4 +1199,6 @@ CASES="profile_ls_shows_each_profile profile_ls_json_lists_profiles_models_and_e
   billing_key_print_ignores_the_mode
   chain_is_on_by_default chain_off_and_on_keep_the_rest chain_off_makes_a_missing_file
   chain_refuses_anything_else chain_says_a_broken_value chain_needs_jq
+  stack_is_off_by_default stack_on_and_off_keep_the_rest stack_on_makes_a_missing_file
+  stack_refuses_anything_else stack_says_a_broken_value stack_needs_jq
   layouts_place_agent_settings agent_settings_mod_asks_ocnus agent_settings_button_is_a_cog"

@@ -2,7 +2,7 @@
 
 A card that `task start` held starts by itself once the cards that block it are done: ocnus's watch starts it, with `task start`, as you would, so you do not come back for it.
 That is the chain.
-It is on until you turn it off (see [Starting blocked cards](../README.md#starting-blocked-cards)).
+It is on until you turn it off (see [Starting blocked cards](starting-blocked-cards.md)).
 
 ```sh
 ocnus task ready <space>

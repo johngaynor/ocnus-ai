@@ -201,33 +201,39 @@ recorder_exits_with_no_agent_open() {
   [ -z "$(sleeps)" ] || fail "slept: $(sleeps)"
 }
 
-# The Brainstorm chat of demo, live in sample $1 beside the terminals the
-# sample has already: herdr-core lists t7, labelled as `ocnus brainstorm`
-# labels the chat, in its Brainstorm tab of demo's Herdr space, with neither
-# ocnus.space nor ocnus.card, which an agent's has, and `hc get` gives it its
-# shell, 88, under which claude, 900, runs, on the sample's ps.
+# Two Brainstorm chats of demo, live in sample $1 beside the terminals the
+# sample has already: herdr-core lists t7 and t8, labelled as `ocnus
+# brainstorm` labels its chats, each with its chat ID, in a Brainstorm tab of
+# its own in demo's Herdr space, with neither ocnus.space nor ocnus.card,
+# which an agent's has, and `hc get` gives each its shell, 88 and 89, under
+# which claude, 900 and 901, runs, on the sample's ps.
 host_chat() {
-  local list
+  local list t pid
   mkdir -p "$TMP/host/$1"
   list=$(cat "$TMP/host/$1/hc-ls.json" 2>/dev/null) || list='{"terminals":[]}'
-  printf '%s' "$list" | jq -c '.terminals += [{address: "t7", agent: "claude", state: "live",
-    labels: {"ocnus.brainstorm": "demo", "ocnus.tab": "Brainstorm", "herdr.space": "sp-demo", "herdr.tab": "tb-Brainstorm"}}]' \
-    > "$TMP/host/$1/hc-ls.json"
-  printf '%s\n' '{"address":"t7","pid":88,"state":"live","labels":{"ocnus.brainstorm":"demo","ocnus.tab":"Brainstorm","herdr.space":"sp-demo","herdr.tab":"tb-Brainstorm"}}' \
-    > "$TMP/hc-get-t7.json"
-  printf '%5s %5s %6s\n' 88 1 4096 900 88 204800 >> "$TMP/host/$1/ps"
+  for t in t7 t8; do
+    pid=$([ "$t" = t7 ] && echo 88 || echo 89)
+    list=$(printf '%s' "$list" | jq -c --arg t "$t" '.terminals += [{address: $t, agent: "claude", state: "live",
+      labels: {"ocnus.brainstorm": "demo", "ocnus.brainstorm.chat": ("ch-" + $t), "ocnus.tab": "Brainstorm",
+        "herdr.space": "sp-demo", "herdr.tab": ("tb-Brainstorm-" + $t)}}]')
+    jq -cn --arg t "$t" --argjson pid "$pid" '{address: $t, pid: $pid, state: "live",
+      labels: {"ocnus.brainstorm": "demo", "ocnus.brainstorm.chat": ("ch-" + $t), "ocnus.tab": "Brainstorm",
+        "herdr.space": "sp-demo", "herdr.tab": ("tb-Brainstorm-" + $t)}}' > "$TMP/hc-get-$t.json"
+  done
+  printf '%s\n' "$list" > "$TMP/host/$1/hc-ls.json"
+  printf '%5s %5s %6s\n' 88 1 4096 900 88 204800 89 1 4096 901 89 204800 >> "$TMP/host/$1/ps"
   [ "$1" != 1 ] || cp "$TMP/host/1/hc-ls.json" "$TMP/hc-ls.json"
 }
 
-# The chat is no agent: with only the chat live, the recorder exits as with
-# no agent open, and with an agent open too, it counts one, and never asks
-# about the chat's terminal.
+# The chats are no agents: with only the chats live, the recorder exits as
+# with no agent open, and with an agent open too, it counts one, and never
+# asks about a chat's terminal.
 recorder_leaves_the_brainstorm_chat_out() {
   host_demo; recording_on
   mac_sample 1 1800000000; host_no_agent 1; host_chat 1
   record
-  [ "$(host_rows)" = 0 ] || fail "took a reading with only the chat live: $(host_rows)"
-  [ -z "$(sleeps)" ] || fail "slept with only the chat live: $(sleeps)"
+  [ "$(host_rows)" = 0 ] || fail "took a reading with only the chats live: $(host_rows)"
+  [ -z "$(sleeps)" ] || fail "slept with only the chats live: $(sleeps)"
   # The samples begin again.
   rm -f "$TMP/sleep-calls.log" "$TMP/hc-ls.json"
   rm -rf "$TMP/host"/[0-9]*
@@ -237,8 +243,8 @@ recorder_leaves_the_brainstorm_chat_out() {
   host_chat 1; host_chat 2; host_chat 3
   record
   [ "$(host_sql 'select agents from readings;')" = 1 ] ||
-    fail "did not count one agent beside the chat: $(host_sql 'select * from readings;')"
-  ! hc_calls | grep -q 't7' || fail "asked about the chat's terminal: $(hc_calls)"
+    fail "did not count one agent beside the chats: $(host_sql 'select * from readings;')"
+  ! hc_calls | grep -Eq 't[78]' || fail "asked about a chat's terminal: $(hc_calls)"
 }
 
 recorder_counts_a_tab_with_only_its_shell_as_closed() {
@@ -2638,8 +2644,8 @@ card_report_refuses_what_it_cannot_read() {
 }
 
 # The keys that the table numbered $1, from 1, of those headed Key names, in
-# the section of a README kept in $TMP/section: each word in backticks in a
-# row's first cell, sorted, with a space after each.
+# the doc kept in $TMP/section: each word in backticks in a row's first
+# cell, sorted, with a space after each.
 doc_keys() {
   awk -v want="$1" '
     /^ *[|] Key [|]/ { n++; on = 1; next }
@@ -2648,31 +2654,35 @@ doc_keys() {
     grep -o '`[a-z_]*`' | tr -d '`' | LC_ALL=C sort | tr '\n' ' '
 }
 
-# `ocnus help` and both READMEs' sections on recording the host give the
-# form that asks for a card's readings, and so does the usage a wrong `host`
-# command gets. The section of herdr/README.md has a table for the top of
-# the JSON, one for a step and one for a point, and each names every key the
-# JSON has there, and no other: the keys are read from the JSON itself, so
-# one added later is found missing. The case's copy of the repo has no
-# READMEs, so they are read where the tests run from.
+# `ocnus help`, README.md's section on recording the host, and the opening
+# of herdr's docs on it and their file on the card form, give the form that
+# asks for a card's readings, and so does the usage a wrong `host` command
+# gets. Their file on a worktree names it. The file on the card form has a
+# table for the top of the JSON, one for a step and one for a point, and each
+# names every key the JSON has there, and no other: the keys are read from
+# the JSON itself, so one added later is found missing. The case's copy of
+# the repo has no docs, so they are read where the tests run from.
 card_report_is_in_the_help_and_the_readmes() {
   report_demo
   card_handoffs
   readings_in_a_row $((BEGAN + 10)) 101
-  local form='ocnus host report --card <space> <card> --json' f out level filter want got
+  local form='ocnus host report --card <space> <card> --json' g=herdr/guide/recording-the-host
+  local f out level filter want got
   "$E" help >"$TMP/help" 2>&1 || fail "help exited non-zero"
   grep -qF -- "$form" "$TMP/help" || fail "ocnus help does not give the form: $form"
   out=$("$E" host nonsense 2>&1) && fail "host nonsense exited zero"
   case $out in *'report --card <space> <card> --json'*) ;; *) fail "the usage of host does not name the form: $out" ;; esac
-  for f in README.md herdr/README.md; do
+  awk '/^## / { on = ($0 == "## Recording the host") } on' "$ROOT/README.md" > "$TMP/section"
+  [ -s "$TMP/section" ] || fail "README.md has no section called Recording the host"
+  grep -qF -- "$form" "$TMP/section" || fail "README.md's Recording the host does not give the form: $form"
+  for f in "$g/overview.md" "$g/card-report.md"; do
     [ -f "$ROOT/$f" ] || { fail "there is no $f"; continue; }
-    awk '/^## / { on = ($0 == "## Recording the host") } on' "$ROOT/$f" > "$TMP/section"
-    [ -s "$TMP/section" ] || fail "$f has no section called Recording the host"
-    grep -qF -- "$form" "$TMP/section" || fail "$f's Recording the host does not give the form: $form"
+    grep -qF -- "$form" "$ROOT/$f" || fail "$f does not give the form: $form"
   done
-  # $TMP/section is herdr/README.md's from here on.
-  grep -F -A 3 'In a worktree' "$TMP/section" | grep -qF -- 'host report --card' ||
-    fail "herdr/README.md's In a worktree line does not name the card form"
+  grep -qF -- 'host report --card' "$ROOT/$g/in-a-worktree.md" ||
+    fail "$g/in-a-worktree.md does not name the card form"
+  # The tables are the file on the card form's.
+  cp "$ROOT/$g/card-report.md" "$TMP/section" || { fail "could not read $g/card-report.md"; return; }
   out=$(card_report)
   level=0
   for filter in 'keys' '[.steps[] | keys[]] | unique' '[.steps[].points[] | keys[]] | unique'; do
@@ -2681,7 +2691,7 @@ card_report_is_in_the_help_and_the_readmes() {
     got=$(doc_keys "$level")
     [ -n "$want" ] || fail "the JSON has no keys at level $level: $out"
     [ "$got" = "$want" ] ||
-      fail "herdr/README.md's table $level of the card form's keys names '$got', and the JSON has '$want'"
+      fail "$g/card-report.md's table $level of the card form's keys names '$got', and the JSON has '$want'"
   done
 }
 

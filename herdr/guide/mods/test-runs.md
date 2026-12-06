@@ -9,7 +9,7 @@ See [The Test runs section](#the-test-runs-section).
 On the `default` layout, the Test runs section sits in the sidebar right under CPU, with the same line above it as the Usage and CPU sections: the runs of ocnus's own tests going on this machine, and whether `ocnus tests` has them share the processors or queue.
 So you can see why the CPU looks as it does, and why a run still shares after a switch to queue, without leaving Herdr.
 
-- **Its first line is `Test runs`, with `share` or `queue` at its right**: which way `ocnus tests` is set (see [Test runs one at a time](../../README.md#test-runs-one-at-a-time)).
+- **Its first line is `Test runs`, with `share` or `queue` at its right**: which way `ocnus tests` is set (see [Test runs one at a time](../test-runs-one-at-a-time.md)).
   With no run going, that one line is all it is, and says `No test runs going`.
 - **A row for each run going**, in the order the runs started, which is the order the waiting ones get their turns.
   A row shows the run's card, such as `LAB-241`, when it was started in a task's folder, and its folder's name otherwise; how it is going, `sharing`, `waiting`, `its turn` or `OCNUS_TEST_JOBS`, with `old mode` after it in yellow for a run started before a switch that still goes the way it started; how long ago it started, its wait for a turn included, such as `13m 02s`; and the processors it holds out of the machine's, such as `5/10`.

@@ -322,8 +322,13 @@ task_handoff() {
   fi
   # The pull requests wait on the human now, so ocnus's watch on the
   # merges runs, to record their merge, or to wake the agent for one closed
-  # or in conflict.
-  [ "$step $status" != 'pr needs-human' ] || merges_wake
+  # or in conflict. With stacking on, a review step that hands on to pr has
+  # it run too, to start the slice above on this one (stack.sh).
+  if [ "$step $status" = 'pr needs-human' ]; then
+    merges_wake
+  elif [ "$step $status $next" = 'review done pr' ] && settings_load 2>/dev/null && [ "$SET_STACK" = true ]; then
+    merges_wake
+  fi
 }
 
 # Once every pull request for a card has merged and that is recorded, by

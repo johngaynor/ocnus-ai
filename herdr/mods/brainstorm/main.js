@@ -1,38 +1,58 @@
-// The Brainstorm chat of the ocnus space that is showing: a Claude chat of
+// The Brainstorm chats of the ocnus space that is showing: Claude chats of
 // the space's own, outside the card flow, where the human thinks out loud and
-// has ideas made into Linear cards. The vibe layout places this mod as the
-// header of its Brainstorm place, over a block that shows one terminal,
-// Herdr's agent block, whose id is brainstorm-chat.
+// has ideas made into Linear cards. A space has one or more, each its own
+// conversation. The vibe layout places this mod as the header of its
+// Brainstorm place, over a block that shows one terminal, Herdr's agent
+// block, whose id is brainstorm-chat.
 //
-// Which terminal is the space's chat is worked out by `ocnus brainstorm
-// <space> --json`, which finds the chat in herdr-core, or starts it there when
-// none is running, in the space's tab named Brainstorm: the agent block shows
-// only a terminal the app shows in a tab. This mod runs it for the space that
-// is showing, has the agent block show that terminal, with agent.focus, and
-// shows the block only while it shows the chat, so that the place never shows
-// a card's agent. The header shows the space's line only then too: until the
-// block shows the chat it says the chat is opening, and once REREAD_MS has
-// passed without it, why. It holds no rule of ocnus's: which terminal is the
-// chat is the command's answer.
+// Which terminals are the space's chats, in the order of their tabs, and the
+// name of each, is worked out by `ocnus brainstorm <space> --json`, which
+// finds them in herdr-core, or starts one there when none is running, each in
+// a tab of the space named Brainstorm: the agent block shows only a terminal
+// the app shows in a tab. This mod runs it for the space that is showing, and
+// draws the chats as a row of tabs under its header line, each with its name
+// and an ×, then +. + runs it with --new, which starts another chat, and ×
+// with --close and the chat's ID, which ends that chat for good.
+//
+// Which chat shows is kept here, for each space, while Herdr runs: the first
+// tab, until another is clicked; after +, the new chat; and once the chat
+// that shows has ended, the tab beside it, to its right or else to its left.
+// The mod has the agent block show that chat, with agent.focus, and shows the
+// block only while it shows that chat, so that the place never shows a card's
+// agent. The header shows the space's line only then too: until the block
+// shows the chat it says the chat is opening, and once REREAD_MS has passed
+// without it, why. It holds no rule of ocnus's: which terminals are the
+// chats, and the name of each, is the command's answer.
 //
 // On a layout with no brainstorm-chat block, it draws its header alone, with
 // a line saying the chat shows on the vibe layout, and runs neither the
 // command nor any Herdr command.
 import { View, div } from "gpui-kit";
-import { h_flex } from "gpui-base";
+import { h_flex, v_flex } from "gpui-base";
 import { exec, run, spaces, panes, terminals, focused, theme, layout, window, checking, appHome } from "herdr";
 
-// How often to see whether another space is shown, or the chat has ended,
+// How often to see whether another space is shown, or a chat has ended,
 // and to have the block show the chat. Each Herdr command is run at most once
 // in this time, for the same arguments.
 const LOOK_MS = 2000;
-const REREAD_MS = 6000; // how often to ask for the chat again
+const REREAD_MS = 6000; // how often to ask for the chats again
 const SPACES_MS = 60000; // spaces change rarely
 const TIMEOUT_MS = 10000;
+// How long + and × may take: + starts a chat, and × gives an idle one 5
+// seconds to exit, then starts one when it closed the last.
+const ACTION_TIMEOUT_MS = 30000;
 // How this mod's own link into the repo that ships it ends.
 const LINKED_AT = "/herdr/mods/brainstorm";
 // The block that shows the chat.
 const CHAT = "brainstorm-chat";
+// The height of the row of tabs under the header line, which has the rest of
+// the block: 36 of the 80 pixels the vibe layout gives it.
+const TABS_PX = 36;
+// How wide a tab's name is drawn at most, before it is cut short.
+const NAME_PX = 160;
+// No color: the border of a tab that is not marked, so that the column's
+// background shows through, as it does behind the whole header.
+const CLEAR = "#00000000";
 // What the header says of a space's chat, after the space's name.
 const ABOUT = "Claude · not in the card flow";
 const NOT_OURS = "This space is not an ocnus space.";
@@ -47,8 +67,14 @@ const NO_TAB = (t) => `Herdr has not put the chat, ${t}, in a tab of this space.
 const NOT_SHOWN = (t) => `Herdr's agent block does not show the chat, ${t}. To see it: hc attach ${t}`;
 
 // `herdr-app check` draws the mod once, with nothing read. It is given this,
-// a space's chat, to draw.
-const SAMPLE = { space: "demo", terminal: "t1", started: false };
+// a space's two chats, to draw, the first showing.
+const SAMPLE = {
+  space: "demo",
+  chats: [
+    { id: "ch1", terminal: "t1", name: "Chat 1" },
+    { id: "ch2", terminal: "t2", name: "Chat 2" },
+  ],
+};
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -65,6 +91,15 @@ function parse(text) {
   } catch {
     return null;
   }
+}
+
+// The chats an answer of `ocnus brainstorm` lists, in the order of their
+// tabs, each with its ID, terminal and name, or null when it is not such an
+// answer.
+function chatsOf(got) {
+  const list = got?.chats;
+  const has = (v) => typeof v === "string" && v !== "";
+  return Array.isArray(list) && list.every((c) => has(c?.id) && has(c?.terminal) && has(c?.name)) ? list : null;
 }
 
 // What a failed command said, without the name it starts its errors with,
@@ -93,13 +128,21 @@ export default class Brainstorm extends View {
     this.cmd = "ocnus"; // the one on PATH, until that cannot start
     this.listed = null; // the spaces ocnus listed last
     this.listedAt = 0;
-    this.folder = undefined; // the folder the chat on hand was asked for
+    this.folder = undefined; // the folder the chats on hand were asked for
     this.space = null; // the ocnus space that folder is, or null
-    this.chat = null; // the terminal of its chat
-    this.seen = false; // whether Herdr has listed that terminal live
+    this.chats = []; // its chats, in the order of their tabs, less those closed here
+    this.picked = new Map(); // for each space, the ID of the chat that shows
+    this.closed = new Set(); // the IDs of the chats closed here, never drawn again
+    this.chat = null; // the terminal of the chat that shows
+    this.seen = new Set(); // the chats' terminals Herdr has listed live
     this.waiting = null; // since when the block has not shown the chat given, or null
     this.error = null;
-    this.busy = false;
+    this.busy = false; // whether the chats are being asked for
+    this.adding = false; // whether + is starting a chat
+    this.acting = 0; // how many + and × are running
+    this.asks = 0; // each ask for the chats, and each click, numbered in turn
+    this.acted = 0; // the number of the last + or ×
+    this.clicked = 0; // the number of the last click, on a tab, + or ×
     this.readAt = 0;
     this.asked = new Map(); // each Herdr command run, by its arguments, and when
     this.drawn = null; // what the header last drew, to redraw only on a change
@@ -112,17 +155,21 @@ export default class Brainstorm extends View {
   // copy this mod is linked from: Herdr may have been started without the
   // user's PATH. A command that could not run did nothing, and `brainstorm`
   // starts a chat only where none runs, as herdr-core lets one live terminal
-  // hold the chat's name, so running it twice starts no second chat.
+  // hold the chat's name, so running it twice starts no second chat. + and ×
+  // are never run twice: they act on chats this command listed, so it has
+  // run, and one that failed to answer may have done its work.
   async ocnus(args) {
+    const action = args.includes("--new") || args.includes("--close");
+    const timeout = action ? ACTION_TIMEOUT_MS : TIMEOUT_MS;
     try {
-      return await exec(this.cmd, args, { timeout: TIMEOUT_MS });
+      return await exec(this.cmd, args, { timeout });
     } catch (e) {
-      if (this.cmd !== "ocnus") throw e;
+      if (this.cmd !== "ocnus" || action) throw e;
       const link = await exec("readlink", [`${appHome()}/mods/brainstorm`]);
       const at = link.stdout.trim();
       if (link.code !== 0 || !at.endsWith(LINKED_AT)) throw e;
       this.cmd = `${at.slice(0, -LINKED_AT.length)}/cli/ocnus`;
-      return exec(this.cmd, args, { timeout: TIMEOUT_MS });
+      return exec(this.cmd, args, { timeout });
     }
   }
 
@@ -140,23 +187,25 @@ export default class Brainstorm extends View {
     }
   }
 
-  // Have the block show the space's chat, and nothing else. When the agent
+  // Have the block show the chat that shows, and nothing else. When the agent
   // block shows another terminal, it is given the chat's. The block is shown
   // once it shows the chat, and hidden whenever it does not: while the
-  // space's chat is being asked for, once it has ended, and in a space with
-  // none. Nothing is run on a layout without the block. For the header, it
-  // notes since when the block has not shown the chat given: since the chat
-  // was given, or since the block came back with the layout.
+  // space's chats are being asked for, once the chat has ended, and in a
+  // space with none. Nothing is run on a layout without the block. For the
+  // header, it notes since when the block has not shown the chat given: since
+  // the chat was given, or since the block came back with the layout. For
+  // look(), it notes each of the chats' terminals Herdr lists live.
   sync() {
     const block = find(layout(), CHAT);
     if (!block) {
       this.waiting = null;
       return;
     }
-    const given = this.folder === selected() ? this.chat : null;
+    const here = this.folder === selected();
+    for (const c of here ? this.chats : []) if (herdrSees(c.terminal)) this.seen.add(c.terminal);
+    const given = here ? this.chat : null;
     let chat = given;
-    if (chat && herdrSees(chat)) this.seen = true;
-    else chat = null;
+    if (chat && !herdrSees(chat)) chat = null;
     const showing = focused()?.agent ?? null;
     if (chat && showing !== chat) this.ask("agent.focus", { terminal: chat });
     const show = chat !== null && showing === chat;
@@ -166,8 +215,8 @@ export default class Brainstorm extends View {
     else if (this.waiting === null) this.waiting = Date.now();
   }
 
-  // Whether the block shows the chat of the space that is showing, as sync()
-  // has it show the block.
+  // Whether the block shows the chat that shows, of the space that is
+  // showing, as sync() has it show the block.
   shows() {
     const chat = this.folder === selected() ? this.chat : null;
     return chat !== null && herdrSees(chat) && focused()?.agent === chat;
@@ -196,23 +245,151 @@ export default class Brainstorm extends View {
     if (JSON.stringify(this.line()) !== this.drawn) cx.notify();
   }
 
-  // Ask for the chat of the space that is showing, when another space is
-  // shown, every REREAD_MS after, and at once when Herdr no longer lists the
-  // chat as live, so that a chat that has ended is started again. Nothing is
-  // run on a layout without the block, or while nobody can see the window.
+  // Take the chats of the space an answer listed, less those closed here,
+  // and pick the one that shows: the one that showed, while it is listed;
+  // once it has ended, the tab that was beside it, to its right or else to
+  // its left; or else the first tab.
+  take(space, chats) {
+    const before = space === this.space ? this.chats : [];
+    const list = chats.filter((c) => !this.closed.has(c.id));
+    const listed = (c) => list.some((l) => l.id === c.id);
+    const was = this.picked.get(space);
+    const at = before.findIndex((c) => c.id === was);
+    let id = list.some((c) => c.id === was) ? was : null;
+    if (id === null && at >= 0) {
+      id = (before.slice(at + 1).find(listed) ?? before.slice(0, at).reverse().find(listed))?.id ?? null;
+    }
+    id ??= list[0]?.id ?? null;
+    if (id === null) this.picked.delete(space);
+    else this.picked.set(space, id);
+    this.chats = list;
+    this.show(list.find((c) => c.id === id)?.terminal ?? null);
+  }
+
+  // No chats to draw, as when the command failed, or the space is not
+  // ocnus's. Which chat showed is kept, for when they are listed again.
+  drop() {
+    this.chats = [];
+    this.show(null);
+  }
+
+  // Have the chat in this terminal, or none, be the one the block shows. A
+  // chat newly shown is opening, and is focused at once.
+  show(terminal) {
+    if (terminal !== this.chat) {
+      this.waiting = null;
+      this.asked.clear();
+    }
+    this.chat = terminal;
+    this.seen = new Set([...this.seen].filter((t) => this.chats.some((c) => c.terminal === t)));
+  }
+
+  // Number a click, on a tab, + or ×, so that no answer asked for before it
+  // undoes it: + and × change the chats, so an answer asked for before one
+  // is not taken, and + shows its new chat only when nothing was clicked
+  // since.
+  click(action) {
+    this.clicked = ++this.asks;
+    if (action) this.acted = this.clicked;
+    return this.clicked;
+  }
+
+  // A click on a tab: its chat shows, at once.
+  pick(id, cx) {
+    const space = this.space;
+    if (!space || !this.chats.some((c) => c.id === id)) return;
+    this.click(false);
+    this.picked.set(space, id);
+    this.take(space, this.chats);
+    this.sync();
+    cx.notify();
+  }
+
+  // +: start another chat of the space, and show it once it is listed. A
+  // click while one is starting does nothing.
+  add(cx) {
+    const space = this.space;
+    if (!space || this.adding) return;
+    const before = this.chats;
+    this.adding = true;
+    const n = this.click(true);
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const [chats, error] = await this.act(["brainstorm", space, "--new", "--json"], "ocnus brainstorm --new");
+      this.adding = false;
+      if (chats && chats.length > 0 && n === this.clicked) this.picked.set(space, chats[chats.length - 1].id);
+      this.done(cx, n, space, chats, error, before);
+    });
+  }
+
+  // ×: end the space's chat with this ID, for good. Its tab is not drawn
+  // again, and when it is the chat that shows, the tab beside it shows, at
+  // once. A chat that does not end is drawn again, and why is said.
+  close(id, cx) {
+    const space = this.space;
+    if (!space) return;
+    const before = this.chats;
+    const n = this.click(true);
+    this.closed.add(id);
+    this.take(space, before);
+    this.sync();
+    cx.notify();
+    cx.spawn(async (cx) => {
+      const [chats, error] = await this.act(["brainstorm", space, "--close", id, "--json"], "ocnus brainstorm --close");
+      if (!chats) this.closed.delete(id);
+      this.done(cx, n, space, chats, error, before);
+    });
+  }
+
+  // Run + or ×, and read its answer: the chats it lists, or why it failed.
+  async act(args, what) {
+    this.acting += 1;
+    try {
+      const r = await this.ocnus(args);
+      const chats = r.code === 0 ? chatsOf(parse(r.stdout)) : null;
+      return [chats, chats ? null : r.code === 0 ? OLD_CLI : failure(r, what)];
+    } catch (e) {
+      return [null, `Could not run ocnus: ${e?.message ?? e}`];
+    } finally {
+      this.acting -= 1;
+    }
+  }
+
+  // Take what + or × answered, unless another + or × was clicked since, or
+  // another space shows now. When it failed, the chats are as they were
+  // before the click, less those closed, and the header says why, until the
+  // chats are asked for again.
+  done(cx, n, space, chats, error, before) {
+    if (n === this.acted && space === this.space) {
+      this.take(space, chats ?? before);
+      this.readAt = Date.now();
+      this.error = error;
+    }
+    this.sync();
+    cx.notify();
+  }
+
+  // Ask for the chats of the space that is showing, when another space is
+  // shown, every REREAD_MS after, and at once when Herdr no longer lists one
+  // of them as live, so that a chat that has ended is no longer drawn, and
+  // one is started again once none is left. Nothing is run on a layout
+  // without the block, while a + or × runs, or while nobody can see the
+  // window. An answer asked for before a + or × is not taken: it would draw
+  // a closed chat again, or leave out a new one.
   look(cx) {
     if (!find(layout(), CHAT)) return;
     this.sync();
     this.redraw(cx);
-    if (this.busy || window()?.visible === false) return;
+    if (this.busy || this.acting > 0 || window()?.visible === false) return;
     const folder = selected();
-    const gone = this.seen && this.chat !== null && !herdrSees(this.chat);
+    const gone = this.chats.some((c) => this.seen.has(c.terminal) && !herdrSees(c.terminal));
     const stale = (Boolean(this.space) || this.error !== null) && (Date.now() - this.readAt >= REREAD_MS || gone);
     if (folder === this.folder && !stale) return;
     this.busy = true;
+    const n = ++this.asks;
     cx.spawn(async (cx) => {
       let space = null;
-      let chat = null;
+      let chats = null;
       let error = null;
       try {
         if (!this.listed || Date.now() - this.listedAt > SPACES_MS) {
@@ -228,23 +405,20 @@ export default class Brainstorm extends View {
         space = (this.listed ?? []).find((s) => s.folder === folder)?.name ?? null;
         if (!error && space) {
           const r = await this.ocnus(["brainstorm", space, "--json"]);
-          const got = r.code === 0 ? parse(r.stdout) : null;
-          if (typeof got?.terminal === "string" && got.terminal !== "") chat = got.terminal;
-          else error = r.code === 0 ? OLD_CLI : failure(r, "ocnus brainstorm");
+          chats = r.code === 0 ? chatsOf(parse(r.stdout)) : null;
+          if (!chats) error = r.code === 0 ? OLD_CLI : failure(r, "ocnus brainstorm");
         }
       } catch (e) {
         error = `Could not run ocnus: ${e?.message ?? e}`;
       }
-      if (chat !== this.chat) {
-        this.seen = false;
-        this.waiting = null;
-      }
+      this.busy = false;
+      if (n < this.acted) return;
+      if (chats) this.take(space, chats);
+      else this.drop();
       this.folder = folder;
       this.space = space;
-      this.chat = chat;
       this.error = error;
       this.readAt = Date.now();
-      this.busy = false;
       this.sync();
       this.redraw(cx);
       // A space shown while this was being asked for is asked for now, not
@@ -253,9 +427,36 @@ export default class Brainstorm extends View {
     });
   }
 
+  // The row of tabs under the header line: one for each chat, with its name,
+  // cut short, and an ×, the one that shows marked as the opened agent's
+  // Conversation tab is, in a strip that scrolls across, then +, after the
+  // strip so that it stays in view.
+  tabs(t, chats, on, adds) {
+    const tab = (c) => h_flex().id(`brainstorm-tab-${c.id}`).flex_none().h_full().gap(6).items_center()
+      .text_size(12.5).font_medium().text_color(c.id === on ? t.foreground : t.muted)
+      .border_b(2).border_color(c.id === on ? t.foreground : CLEAR)
+      .cursor_pointer().on_click((_e, cx) => this.pick(c.id, cx))
+      .child(div().max_w(NAME_PX).truncate().child(c.name))
+      .child(div().id(`brainstorm-close-${c.id}`).flex_none().px(2).text_color(t.dim).cursor_pointer()
+        .hover((s) => s.text_color(t.foreground))
+        .on_click((_e, cx) => {
+          cx.stop_propagation();
+          this.close(c.id, cx);
+        })
+        .child("×"));
+    return h_flex().flex_none().h(TABS_PX).min_w(0).pl(20).pr(16).gap(12).items_center()
+      .child(h_flex().id("brainstorm-tabs").flex_1().min_w(0).h_full().gap(18).items_center()
+        .overflow_x_scroll().children(chats.map(tab)))
+      .when(adds, (el) => el.child(div().id("brainstorm-new").flex_none().px(6).text_size(16)
+        .text_color(this.adding ? t.dim : t.muted).cursor_pointer().hover((s) => s.text_color(t.foreground))
+        .on_click((_e, cx) => this.add(cx)).child("+")));
+  }
+
   // The header: "Brainstorm", then the space and what its chat is, or why
-  // there is no chat to show. Herdr redraws it at each change of its spaces,
-  // terminals and focus, so the block follows the chat at once.
+  // there is no chat to show, and under it the row of the space's chats.
+  // Herdr redraws it at each change of its spaces, terminals and focus, so
+  // the block follows the chat at once. On a layout with no block for the
+  // chat, it is the header line alone.
   render() {
     const t = theme();
     if (!checking()) this.sync();
@@ -263,9 +464,13 @@ export default class Brainstorm extends View {
     this.drawn = JSON.stringify([line, why]);
     const color = why ? t.blocked : t.dim;
     // No background of its own: the column's shows through, as in the design.
-    return h_flex().size_full().min_w(0).pl(20).pr(16).gap(10).items_center()
-      .border_b(1).border_color(t.border)
-      .child(div().flex_none().text_size(14).font_semibold().text_color(t.foreground).child("Brainstorm"))
-      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(color).child(line));
+    const block = v_flex().size_full().min_w(0).border_b(1).border_color(t.border)
+      .child(h_flex().flex_1().min_h(0).min_w(0).pl(20).pr(16).gap(10).items_center()
+        .child(div().flex_none().text_size(14).font_semibold().text_color(t.foreground).child("Brainstorm"))
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(color).child(line)));
+    if (checking()) return block.child(this.tabs(t, SAMPLE.chats, SAMPLE.chats[0].id, true));
+    if (!find(layout(), CHAT)) return block;
+    const here = this.folder === selected() && this.space !== null;
+    return block.child(this.tabs(t, here ? this.chats : [], this.picked.get(this.space), here));
   }
 }

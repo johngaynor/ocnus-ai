@@ -121,8 +121,9 @@ guard_refuses_linear_changes() {
 }
 
 # Starting a card, starting its task, putting its write-up session away,
-# recording a hand-off, which leaves the store with the one it started with,
-# ocnus's watch on the merges, which records them, answering a question,
+# bringing a stacked slice's branches up to date, which rebases and pushes
+# them, recording a hand-off, which leaves the store with the one it started
+# with, ocnus's watch on the merges, which records them, answering a question,
 # which types into an agent's terminal or merges on GitHub, the hook behind a
 # permission prompt, which writes its question, the brief of a card's agent,
 # which is a model call and keeps the brief it makes, and starting the task's
@@ -132,6 +133,7 @@ guard_refuses_task_changes() {
   refused task new demo ABC-122
   refused task start demo ABC-122
   refused task close demo ABC-122
+  refused task restack demo ABC-122
   refused task ready demo
   refused task handoff demo ABC-122 <<< "$BLOCK"
   refused task merges
@@ -196,6 +198,18 @@ chain_is_refused_in_a_worktree() {
   refused chain nonsense
 }
 
+# Turning stacking off or on changes the settings file, so `stack off` and
+# `stack on` are refused, and so is anything else after it. Only `stack`
+# alone, or with --json, reads.
+stack_is_refused_in_a_worktree() {
+  guard_machine
+  refused stack off
+  refused stack on
+  refused stack on --json
+  refused stack --json off
+  refused stack nonsense
+}
+
 # Setting the billing changes the settings file, and saving a key the env
 # file, so `billing api`, `billing subscription` and `billing key` are
 # refused, and so is anything else after it. `billing key --print` changes
@@ -214,17 +228,23 @@ billing_is_refused_in_a_worktree() {
   refused billing nonsense
 }
 
-# Finding a space's Brainstorm chat starts it when none is running, and
-# links the space's repos and trusts its folder first, so `brainstorm` is
-# refused, with --json or without, and for a space whose chat runs too.
+# Finding a space's Brainstorm chats starts one when none is running, and
+# links the space's repos and trusts its folder first, and records the chats
+# it finds, so `brainstorm` is refused, with --json or without, and for a
+# space whose chat runs too. So are --new, which starts another chat, and
+# --close, which ends one.
 guard_refuses_brainstorm() {
   guard_machine
   refused brainstorm demo
   refused brainstorm demo --json
+  refused brainstorm demo --new
+  refused brainstorm demo --close chA --json
   stub_core
-  printf '%s\n' '{"terminals":[{"address":"t7","state":"live","labels":{"ocnus.brainstorm":"demo"}}]}' > "$TMP/hc-ls.json"
+  printf '%s\n' '{"terminals":[{"address":"t7","state":"live","labels":{"ocnus.brainstorm":"demo","ocnus.brainstorm.chat":"chA"}}]}' > "$TMP/hc-ls.json"
   rm -f "$TMP/hc-calls.log"
   refused brainstorm demo --json
+  refused brainstorm demo --new --json
+  refused brainstorm demo --close chA
   refused brainstorm nope
 }
 
@@ -307,6 +327,8 @@ billing
 billing --json
 chain
 chain --json
+stack
+stack --json
 usage
 usage --json
 task ls demo
@@ -318,7 +340,9 @@ task log demo ABC-122 --json
 task asks demo
 task asks demo --json
 task events demo ABC-122
-task events demo ABC-122 --json'
+task events demo ABC-122 --json
+task stack demo ABC-122
+task stack demo ABC-122 --json'
 
 # Run every read, and print what each printed and how it exited. How long a
 # card has stood where it is, how old the usage reading is, how long ago a
@@ -380,6 +404,10 @@ options: CSV | JSON' || fail "could not record a question to start from"
   case $usual in *'$ ocnus approval'$'\n''The breakdown approval is on'*'"approval":{"breakdown":true}'*) ;; *) fail "approval did not say the breakdown approval is on: $usual" ;; esac
   case $usual in *'$ ocnus billing'$'\n''Billing is on the subscription'*'"billing":"subscription","key":false'*) ;; *) fail "billing did not say it is on the subscription: $usual" ;; esac
   case $usual in *'$ ocnus chain'$'\n''The chain is on'*'"chain":true'*) ;; *) fail "chain did not say the chain is on: $usual" ;; esac
+  case $usual in *'$ ocnus stack'$'\n''Stacking is off'*'"stack":false'*) ;; *) fail "stack did not say stacking is off: $usual" ;; esac
+  case $usual in *'$ ocnus task stack demo ABC-122'$'\n''ABC-122 is not stacked'*'"card":"ABC-122","below":null,"repos":[]'*) ;;
+    *) fail "task stack did not say ABC-122 is not stacked: $usual" ;;
+  esac
   case $usual in *'$ ocnus usage'$'\n''Claude usage limits, read (time) ago:'$'\n''  five-hour  12% used'*'"used":34'*) ;; *) fail "usage did not give the reading: $usual" ;; esac
   case $usual in *'ABC-7  choice  '*'asked '*', (time) ago, agent not running'*'    options: CSV | JSON'*'"kind":"choice","text":"The export has two formats. Which one?","options":["CSV","JSON"]'*) ;;
     *) fail "task asks did not list the question: $usual" ;;
@@ -682,7 +710,7 @@ guard_quotes_the_command_it_gives() {
 CASES="guard_refuses_install_and_update guard_refuses_space_changes
 guard_refuses_profile_changes guard_refuses_linear_changes guard_refuses_task_changes
 tests_is_refused_in_a_worktree approval_is_refused_in_a_worktree billing_is_refused_in_a_worktree
-chain_is_refused_in_a_worktree usage_record_is_refused_in_a_worktree guard_refuses_brainstorm
+chain_is_refused_in_a_worktree stack_is_refused_in_a_worktree usage_record_is_refused_in_a_worktree guard_refuses_brainstorm
 guard_refuses_a_command_it_does_not_know
 guard_lets_host_report_run guard_lets_a_cards_host_report_run guard_refuses_host_on
 guard_knows_a_worktree_git_made

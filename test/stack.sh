@@ -1,0 +1,717 @@
+# Tests for stacking slices (cli/lib/stack.sh): a slice that starts on the
+# slice below's branch once that slice has passed its review step, `task
+# stack`, `task restack`, and ocnus's watch moving a stacked slice's pull
+# request into the default branch once the one below has merged. They run on
+# a real git repo whose origin, a bare repo, stands in for GitHub, with
+# stand-ins for gh, Linear, Herdr and herdr-core. Sourced by test/run.sh.
+
+# --- the repo, the cards and the watch --------------------------------------
+
+# A real repo at $1 with one commit on main, cloned from a bare origin at
+# $1.origin.git, which git reaches as https://github.com/acme/<its folder's
+# name>.git, the address GitHub is asked about (url.<base>.insteadOf).
+make_repo() {
+  local url=https://github.com/acme/${1##*/}.git
+  mkdir -p "$(dirname "$1")"
+  git init -q -b main "$1.seed"
+  git -C "$1.seed" commit -q --allow-empty -m init
+  git clone -q --bare "$1.seed" "$1.origin.git"
+  git clone -q "$1.origin.git" "$1"
+  rm -rf "$1.seed"
+  git -C "$1" config "url.$1.origin.git.insteadOf" "$url"
+  git -C "$1" remote set-url origin "$url"
+}
+branch_of() { git -C "$1" rev-parse --abbrev-ref HEAD; }
+head_of() { git -C "$1" rev-parse "${2:-HEAD}"; }
+# Commit the file $2 on the branch of the worktree $1, holding $3, or its own
+# name when left out.
+commit_in() {
+  mkdir -p "$(dirname "$1/$2")"
+  printf '%s\n' "${3:-$2}" > "$1/$2"
+  git -C "$1" add "$2"
+  git -C "$1" commit -q -m "change $2"
+}
+# The subjects of the commits of the worktree $1 that $2 does not hold,
+# newest first, a line each.
+own_commits() { git -C "$1" log --format=%s "$2..HEAD"; }
+# The commit origin has on the branch $2 of the repo $1, or nothing.
+on_origin() { git -C "$1" ls-remote origin "refs/heads/$2" | cut -f1; }
+# A clone of the origin of the repo $1, on its branch $2, for a change made
+# elsewhere, as GitHub or another machine makes one.
+elsewhere() {
+  rm -rf "$TMP/elsewhere"
+  git clone -q "$(git -C "$1" remote get-url origin)" "$TMP/elsewhere"
+  git -C "$TMP/elsewhere" checkout -q "$2"
+}
+# Merge the branch $2 into the branch $3, main when left out, on the origin
+# of the repo $1, with a merge commit, as GitHub merges a pull request.
+merge_on_origin() {
+  elsewhere "$1" "${3:-main}"
+  git -C "$TMP/elsewhere" merge -q --no-ff -m "Merge $2" "origin/$2"
+  git -C "$TMP/elsewhere" push -q origin "${3:-main}"
+}
+# Commit the file $3, holding $4, on the branch $2 of the origin of the repo
+# $1, as a push from elsewhere would.
+commit_on_origin() {
+  elsewhere "$1" "$2"
+  commit_in "$TMP/elsewhere" "$3" "$4"
+  git -C "$TMP/elsewhere" push -q origin "$2"
+}
+
+# One statement against the hand-off store.
+store_q() { sqlite3 -init /dev/null -batch "$HOME/.config/ocnus/ocnus.db" "$1" 2>&1; }
+# How many start rows the card $1 has, and how many merges.
+start_rows() { store_q "select count(*) from handoffs where card = '$1' and step = 'start' and status = 'done'"; }
+merged_rows() { store_q "select count(*) from handoffs where card = '$1' and step = 'pr' and status = 'done' and next = 'merged'"; }
+# Record the card $1's hand-off, a line of the block for each argument after.
+hand() {
+  local card=$1 out
+  shift
+  out=$(printf '%s\n' "$@" | "$E" task handoff demo "$card" 2>&1) || fail "could not record $card's hand-off: $out"
+}
+# The card $1's review step hands on to its pull request.
+reviewed() { hand "$1" 'step: review' 'status: done' 'next: pr' 'summary: Every Done when item is met.'; }
+# The card $1's pull request, $2, waits on the human to merge it.
+pr_waits() {
+  hand "$1" 'step: pr' 'status: needs-human' "question: Merge $2." 'options: merged | a change you want made | stop here'
+}
+
+PR1=https://github.com/acme/api/pull/7
+PR2=https://github.com/acme/api/pull/8
+PR3=https://github.com/acme/api/pull/9
+
+# What GitHub answers about api from now on: the answers given, as pr_on,
+# pr_base and pr_answer make them, as one.
+gh_now() { rm -rf "$TMP/gh/api"; gh_answers api "$(pr_all "$@")"; }
+# The pull request $2 of the branch $1, in the state $3, into the branch $4,
+# main when left out, with the commit $5 at its head when one is given.
+pr_of() {
+  local answer
+  answer=$(pr_answer "$3" "$2" 600)
+  [ -z "${4:-}" ] || answer=$(pr_base "$4" "$answer" "${5:-}")
+  pr_on "$1" "$answer"
+}
+# The calls that moved a pull request into another branch, a line each.
+retargets() { gh_calls | grep '^pr edit ' || true; }
+
+# What Linear answers next, from its next call on: one argument for each
+# call, in order.
+linear_next() {
+  rm -rf "$TMP/linear" "$TMP/curl-calls.log" "$TMP/curl-stdin.log"
+  mkdir -p "$TMP/linear"
+  [ "$#" = 0 ] || linear_answers "$@"
+}
+# A blocker of a slice of ABC-100, as blocked_card_answer and waiting_card
+# take it: the card $1, in Lab's status $2, In Progress when left out,
+# sliced from $3, ABC-100 when left out.
+slice_below() { printf '{"%s":{"status":"%s","parent":"%s"}}' "$1" "${2:-In Progress}" "${3:-ABC-100}"; }
+# What Linear answers a `task start` of the card $1, titled $2, of the type
+# feat, in Todo, a slice of ABC-100, blocked by the cards $3, as
+# blocked_card_answer takes them: the card, then the question and the answer
+# of its move to In Progress. They are added to ANSWERS.
+ANSWERS=()
+start_answers() {
+  ANSWERS+=("$(blocked_card_answer "$1" "$2" feat Todo "${3:-}" ABC-100)" "$(move_answer "$1" Todo)"
+    "$(moved_answer 'In Progress')")
+}
+# What Linear answers the stack pass's question about the card $1: the cards
+# it blocks, a JSON list of waiting_card's, or none. It is added to ANSWERS.
+above_answer() { ANSWERS+=("$(blocks_answer "$1" 'In Progress' "${2:-[]}")"); }
+# What Linear answers the watch's record of the card $1's merge: the question
+# and the answer of its move to Done, then the chain's question about the
+# cards it blocks, which names none that waits. They are added to ANSWERS.
+merge_answers() { ANSWERS+=("$(move_answer "$1" 'In Review')" "$(moved_answer Done)" "$(blocks_answer "$1" Done)"); }
+
+# The space demo, whose team is ABC, with the real repo api, herdr-core
+# running, stand-ins for gh and Linear, a Linear key, git's own name and
+# address for the rebases ocnus makes, a catch-up of the watch that has just
+# run, and stacking on, unless $1 is off. ABC-100 was sliced into ABC-101,
+# ABC-102 and ABC-103, each blocked by the one before it.
+stack_demo() {
+  git config --global user.name t
+  git config --global user.email t@t
+  "$E" space new demo >/dev/null
+  make_repo "$HOME/Dev/api"
+  "$E" space add demo "$HOME/Dev/api" >/dev/null
+  "$E" space team demo ABC >/dev/null || fail "could not set demo's team"
+  API=$HOME/Dev/api T=$P/demo/tasks
+  export LINEAR_API_KEY=$KEY
+  stub_linear
+  stub_core
+  stub_gh
+  stub_sleep
+  ready_ran 0
+  [ "${1:-on}" = off ] || "$E" stack on >/dev/null || fail "could not turn stacking on"
+  B1=feat/abc-101-first-slice B2=feat/abc-102-second-slice B3=feat/abc-103-third-slice
+  W1=$T/abc-101-first-slice/api W2=$T/abc-102-second-slice/api W3=$T/abc-103-third-slice/api
+}
+# Start the slice $1, titled $2, blocked by the cards $3, with task start, as
+# the human would.
+start_slice() {
+  local out
+  ANSWERS=()
+  start_answers "$1" "$2" "${3:-}"
+  linear_next "${ANSWERS[@]}"
+  out=$("$E" task start demo "$1" 2>&1) || fail "task start $1 exited non-zero: $out"
+}
+# Run one pass of ocnus's watch, in a terminal of its own, leaving what it
+# said in MERGES_OUT and its exit code in MERGES_CODE, and fail when it
+# exits non-zero.
+merges_pass() {
+  MERGES_CODE=0
+  MERGES_OUT=$(HC_TERMINAL_ID=t9 "$E" task merges --once 2>&1) || MERGES_CODE=$?
+  [ "$MERGES_CODE" = 0 ] || fail "the watch's pass exited $MERGES_CODE: $MERGES_OUT"
+}
+# The calls that started ocnus's watch, from every `hc run` made.
+merges_runs() { grep -F '"ocnus-merges"' "$TMP/hc-runs.jsonl" 2>/dev/null || true; }
+# What was sent to a terminal, as hc logs it, a line each.
+sends() { grep '^send ' "$TMP/hc-calls.log" 2>/dev/null || true; }
+
+# ABC-101 started, with a commit of its own, past its review step, its
+# branch pushed and its pull request open, checks pending; then a pass of the
+# watch that starts ABC-102 on it, with Linear's answers for both.
+stacked_demo() {
+  stack_demo
+  start_slice ABC-101 'First slice'
+  commit_in "$W1" one.txt
+  reviewed ABC-101
+  git -C "$W1" push -q -u origin "$B1"
+  pr_waits ABC-101 "$PR1"
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)"
+  ANSWERS=()
+  above_answer ABC-101 "[$(waiting_card ABC-102 Todo "$(slice_below ABC-101)" both ABC-100)]"
+  start_answers ABC-102 'Second slice' "$(slice_below ABC-101)"
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+}
+
+# --- stacking off -----------------------------------------------------------
+
+# Stacking is off until the human turns it on. With it off, a slice whose
+# slice below has handed off from its review step to its pull request is
+# held, as before: task start makes nothing for it, and names the slice
+# below as a card that blocks it. The hand-off wakes no watch, and a pass of
+# the watch asks Linear nothing.
+stack_off_holds_the_slice_above() {
+  stack_demo off
+  local out
+  start_slice ABC-101 'First slice'
+  commit_in "$W1" one.txt
+  rm -f "$TMP/hc-runs.jsonl"
+  reviewed ABC-101
+  [ -z "$(merges_runs)" ] || fail "with stacking off, the review hand-off woke the watch: $(merges_runs)"
+  ANSWERS=()
+  start_answers ABC-102 'Second slice' "$(slice_below ABC-101)"
+  linear_next "${ANSWERS[@]}"
+  out=$("$E" task start demo ABC-102 2>&1) && fail "with stacking off, task start exited zero for the slice above: $out"
+  case $out in
+    *"ABC-102 is held: a card that blocks it is not done yet"*"  blocker   ABC-101, in In Progress, blocks ABC-102"*) ;;
+    *) fail "did not hold the slice above, naming the slice below: $out" ;;
+  esac
+  [ ! -e "$T/abc-102-second-slice" ] || fail "made a task for the slice above: $(ls "$T")"
+  [ -z "$(git -C "$API" branch --list "$B2")" ] || fail "made a branch for the slice above"
+  linear_next
+  merges_pass
+  [ "$(curl_count)" = 0 ] || fail "with stacking off, the pass asked Linear: $(curl_calls)"
+  [ "$(start_rows ABC-102)" = 0 ] || fail "recorded a start of the slice above"
+  out=$("$E" task stack demo ABC-101 --json 2>&1) || fail "task stack exited non-zero: $out"
+  [ "$out" = '{"space":"demo","card":"ABC-101","below":null,"repos":[]}' ] || fail "task stack says a stack: $out"
+}
+
+# --- starting on the slice below --------------------------------------------
+
+# With stacking on, recording the slice below's review hand-off, done with
+# next: pr, wakes ocnus's watch, and its pass starts the slice above: it asks
+# Linear once for the cards the slice below blocks, and starts the one that
+# is ready, though the slice below's pull request is open and its checks
+# are pending. The slice above's branch is cut from the slice below's, as its
+# worktree has it. `task stack` names the slice below, and each repo's base
+# and commit. The pass after it asks Linear nothing.
+stack_starts_the_slice_above_on_the_slice_below() {
+  stack_demo
+  local out want
+  start_slice ABC-101 'First slice'
+  commit_in "$W1" one.txt
+  rm -f "$TMP/hc-runs.jsonl"
+  reviewed ABC-101
+  [ "$(merges_runs | grep -c '')" = 1 ] || fail "the review hand-off did not wake the watch: $(merges_runs)"
+  git -C "$W1" push -q -u origin "$B1"
+  pr_waits ABC-101 "$PR1"
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)"
+  ANSWERS=()
+  above_answer ABC-101 "[$(waiting_card ABC-102 Todo "$(slice_below ABC-101)" both ABC-100)]"
+  start_answers ABC-102 'Second slice' "$(slice_below ABC-101)"
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  case $MERGES_OUT in *'ABC-102 was started'*) ;; *) fail "the pass did not start the slice above: $MERGES_OUT" ;; esac
+  [ "$(curl_count)" = 4 ] || fail "asked Linear $(curl_count) times, not 4: $(curl_calls)"
+  case $(curl_calls | head -n 1) in
+    *'"variables":{"team":"ABC","number":101}'*relatedIssue* | *relatedIssue*'"variables":{"team":"ABC","number":101}'*) ;;
+    *) fail "did not first ask for the cards ABC-101 blocks: $(curl_calls | head -n 1)" ;;
+  esac
+  [ "$(branch_of "$W2" 2>&1)" = "$B2" ] || fail "the slice above has no worktree on $B2: $(ls "$T" 2>&1)"
+  [ "$(head_of "$W2")" = "$(head_of "$W1")" ] || fail "the slice above's branch was not cut from the slice below's"
+  [ "$(start_rows ABC-102)" = 1 ] || fail "the slice above has $(start_rows ABC-102) start rows, not one"
+  [ "$(merged_rows ABC-101)" = 0 ] || fail "recorded the merge of the slice below, whose pull request is open"
+  want="{\"space\":\"demo\",\"card\":\"ABC-102\",\"below\":\"ABC-101\",\"repos\":[{\"repo\":\"api\",\"base\":\"$B1\",\"commit\":\"$(head_of "$W1")\"}]}"
+  out=$("$E" task stack demo ABC-102 --json 2>&1) || fail "task stack --json exited non-zero: $out"
+  [ "$out" = "$want" ] || fail "task stack --json says $out, not $want"
+  out=$("$E" task stack demo abc-102 2>&1) || fail "task stack exited non-zero: $out"
+  case $out in
+    "ABC-102 is stacked on ABC-101."*$'\n'"  api        $B1 at $(head_of "$W1" | cut -c1-12)") ;;
+    *) fail "task stack does not say where api's branch sits: $out" ;;
+  esac
+  out=$("$E" task stack demo ABC-101 2>&1) || fail "task stack of the slice below exited non-zero: $out"
+  case $out in "ABC-101 is not stacked"*) ;; *) fail "task stack does not say the slice below is not stacked: $out" ;; esac
+  linear_next
+  merges_pass
+  [ "$(curl_count)" = 0 ] || fail "the pass after it asked Linear again: $(curl_calls)"
+  [ "$(start_rows ABC-102)" = 1 ] || fail "started the slice above again"
+}
+
+# Only the slice below stops holding a slice once it has passed its review
+# step. A card under another parent that blocks the slice, past its review
+# step too, still holds it, with stacking on, and so does a slice for a card
+# that was not sliced from anything: task start holds them, naming the card
+# that holds each and not the slice below, and the watch's pass leaves them,
+# saying why.
+stack_leaves_what_another_card_holds() {
+  stack_demo
+  local out
+  start_slice ABC-101 'First slice'
+  commit_in "$W1" one.txt
+  reviewed ABC-101
+  reviewed ABC-90
+  local held
+  held="$(slice_below ABC-101 | jq -c --argjson other "$(slice_below ABC-90 'In Review' ABC-80)" '. + $other')"
+  ANSWERS=()
+  above_answer ABC-101 "[$(waiting_card ABC-102 Todo "$held" both ABC-100), $(waiting_card ABC-110 Todo "$(slice_below ABC-101)")]"
+  above_answer ABC-90 "[$(waiting_card ABC-102 Todo "$held" both ABC-100)]"
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  case $MERGES_OUT in
+    *'ABC-102 was not started: ABC-90, in In Review, still blocks it'*) ;;
+    *) fail "the pass did not leave the slice another card holds: $MERGES_OUT" ;;
+  esac
+  case $MERGES_OUT in
+    *'ABC-110 was not started: ABC-101, in In Progress, still blocks it'*) ;;
+    *) fail "the pass did not leave the card that was not sliced: $MERGES_OUT" ;;
+  esac
+  [ "$(start_rows ABC-102)" = 0 ] && [ "$(start_rows ABC-110)" = 0 ] || fail "recorded a start: $MERGES_OUT"
+  ANSWERS=()
+  ANSWERS+=("$(blocked_card_answer ABC-102 'Second slice' feat Todo "$held" ABC-100)")
+  linear_next "${ANSWERS[@]}"
+  out=$("$E" task start demo ABC-102 2>&1) && fail "task start exited zero for a slice another card holds: $out"
+  case $out in
+    *"ABC-102 is held"*"  blocker   ABC-90, in In Review, blocks ABC-102"*) ;;
+    *) fail "did not hold the slice, naming the card under another parent: $out" ;;
+  esac
+  case $out in *'ABC-101, in'*) fail "named the slice below as a card that holds it: $out" ;; esac
+  linear_next "$(blocked_card_answer ABC-110 'Not sliced' feat Todo "$(slice_below ABC-101)")"
+  out=$("$E" task start demo ABC-110 2>&1) && fail "task start exited zero for a card that was not sliced: $out"
+  case $out in
+    *"ABC-110 is held"*"  blocker   ABC-101, in In Progress, blocks ABC-110"*) ;;
+    *) fail "did not hold the card that was not sliced: $out" ;;
+  esac
+  [ ! -e "$T/abc-102-second-slice" ] && [ ! -e "$T/abc-110-not-sliced" ] || fail "made a task: $(ls "$T")"
+}
+
+# --- the slice's own commits ------------------------------------------------
+
+# A stacked slice's branch holds the slice below's commits and its own on
+# top, so its pull request into the slice below's branch shows its own
+# alone. `task restack`, before its first push, puts them on the slice
+# below's newest commit on GitHub, by a rebase: still its own alone, and
+# nothing is pushed, since GitHub does not have the branch yet.
+stack_keeps_the_slices_own_commits() {
+  stacked_demo
+  local out
+  commit_in "$W2" two.txt
+  [ "$(own_commits "$W2" "$B1")" = 'change two.txt' ] ||
+    fail "the slice above holds other commits than its own: $(own_commits "$W2" "$B1")"
+  commit_in "$W1" fix.txt
+  git -C "$W1" push -q origin "$B1"
+  out=$("$E" task restack demo ABC-102 2>&1) || fail "task restack exited non-zero: $out"
+  case $out in
+    *"ABC-102's branches are up to date:"*"api: on $B1 at $(head_of "$W1" | cut -c1-12), rebased"*) ;;
+    *) fail "task restack did not say it rebased api onto the slice below's newest commit: $out" ;;
+  esac
+  case $out in *pushed*) fail "pushed a branch GitHub does not have: $out" ;; esac
+  [ "$(own_commits "$W2" "$B1")" = 'change two.txt' ] ||
+    fail "after the restack, the slice above holds other commits than its own: $(own_commits "$W2" "$B1")"
+  git -C "$W2" merge-base --is-ancestor "$(head_of "$W1")" HEAD || fail "the slice above is not on the slice below's newest commit"
+  [ -z "$(on_origin "$API" "$B2")" ] || fail "pushed the slice above's branch"
+  out=$("$E" task stack demo ABC-102 --json | jq -r '.repos[0].commit')
+  [ "$out" = "$(head_of "$W1")" ] || fail "task stack does not name the commit it sits on now: $out"
+}
+
+# --- into the default branch ------------------------------------------------
+
+# ABC-102, stacked on ABC-101, with a commit of its own, past its review step,
+# its branch pushed and its pull request open into ABC-101's branch; then
+# ABC-101's pull request merged on GitHub, into main.
+below_merges_demo() {
+  stacked_demo
+  commit_in "$W2" two.txt
+  git -C "$W2" push -q -u origin "$B2"
+  reviewed ABC-102
+  pr_waits ABC-102 "$PR2"
+  merge_on_origin "$API" "$B1"
+  gh_now "$(pr_of "$B1" "$PR1" MERGED)" "$(pr_of "$B2" "$PR2" OPEN "$B1")"
+}
+
+# Once the pull request below merges, ocnus's watch records its merge, and
+# in the same pass moves the one above into the default branch: it rebases
+# the slice's own commits onto the default branch as GitHub has it, pushes
+# its branch with lease, and moves its pull request into the default branch
+# with gh pr edit --base. Nothing is recorded of the slice above until its
+# own pull request merges, into the default branch, at a later pass.
+stack_moves_the_pull_request_once_the_one_below_merges() {
+  below_merges_demo
+  local before
+  before=$(on_origin "$API" "$B2")
+  ANSWERS=()
+  above_answer ABC-102
+  merge_answers ABC-101
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(merged_rows ABC-101)" = 1 ] || fail "did not record the merge below: $MERGES_OUT"
+  [ "$(retargets)" = "pr edit $PR2 --base main" ] || fail "did not move the pull request above into main: $(gh_calls)"
+  git -C "$W2" fetch -q origin
+  git -C "$W2" merge-base --is-ancestor origin/main HEAD || fail "did not put the slice above on main: $MERGES_OUT"
+  [ "$(own_commits "$W2" origin/main)" = 'change two.txt' ] ||
+    fail "the slice above holds other commits than its own on main: $(own_commits "$W2" origin/main)"
+  [ "$(on_origin "$API" "$B2")" = "$(head_of "$W2")" ] || fail "did not push the rebased branch"
+  [ "$(on_origin "$API" "$B2")" != "$before" ] || fail "the branch on GitHub is as it was"
+  [ -z "$(git -C "$W2" status --porcelain)" ] || fail "left the worktree changed: $(git -C "$W2" status --porcelain)"
+  case $MERGES_OUT in
+    *"ABC-102 in 'demo': ABC-101 has merged, so api: on main at "*", rebased and pushed, and its pull request moved into main"*) ;;
+    *) fail "the watch did not say what it did: $MERGES_OUT" ;;
+  esac
+  [ "$("$E" task stack demo ABC-102 --json | jq -r '.repos[0].base')" = main ] || fail "task stack does not say api is on main"
+  [ "$(merged_rows ABC-102)" = 0 ] || fail "recorded the merge of the slice above"
+  # The next pass leaves it as it is: it is on main.
+  ANSWERS=()
+  linear_next
+  rm -f "$TMP/gh-calls.log"
+  merges_pass
+  [ -z "$(retargets)" ] || fail "moved the pull request again: $(retargets)"
+  [ "$(merged_rows ABC-102)" = 0 ] || fail "recorded the merge of the slice above, whose pull request is open"
+  # Its own pull request merges into main, and its merge is recorded.
+  merge_on_origin "$API" "$B2"
+  gh_now "$(pr_of "$B2" "$PR2" MERGED)"
+  ANSWERS=()
+  merge_answers ABC-102
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(merged_rows ABC-102)" = 1 ] || fail "did not record the merge of the slice above: $MERGES_OUT"
+}
+
+# Three slices stacked one on another merge one at a time from the bottom:
+# each pull request goes into the default branch once the one below it has
+# merged, and not before.
+stack_merges_three_slices_from_the_bottom() {
+  stacked_demo
+  commit_in "$W2" two.txt
+  git -C "$W2" push -q -u origin "$B2"
+  ANSWERS=()
+  above_answer ABC-102 "[$(waiting_card ABC-103 Todo "$(slice_below ABC-102)" both ABC-100)]"
+  start_answers ABC-103 'Third slice' "$(slice_below ABC-102)"
+  linear_next "${ANSWERS[@]}"
+  reviewed ABC-102
+  pr_waits ABC-102 "$PR2"
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_of "$B2" "$PR2" OPEN "$B1")"
+  merges_pass
+  [ "$(head_of "$W3" 2>&1)" = "$(head_of "$W2")" ] || fail "the third slice did not start on the second: $MERGES_OUT"
+  commit_in "$W3" three.txt
+  git -C "$W3" push -q -u origin "$B3"
+  linear_next "$(blocks_answer ABC-103 'In Progress')"
+  reviewed ABC-103
+  pr_waits ABC-103 "$PR3"
+  # The first merges: the second goes into main, and the third stays on the second.
+  merge_on_origin "$API" "$B1"
+  gh_now "$(pr_of "$B1" "$PR1" MERGED)" "$(pr_of "$B2" "$PR2" OPEN "$B1")" "$(pr_of "$B3" "$PR3" OPEN "$B2")"
+  ANSWERS=()
+  above_answer ABC-103
+  merge_answers ABC-101
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(retargets)" = "pr edit $PR2 --base main" ] || fail "at the first merge, moved $(retargets), not the second alone: $MERGES_OUT"
+  [ "$("$E" task stack demo ABC-103 --json | jq -r '.repos[0].base')" = "$B2" ] || fail "moved the third slice off the second"
+  # The second merges: the third goes into main.
+  merge_on_origin "$API" "$B2"
+  gh_now "$(pr_of "$B2" "$PR2" MERGED)" "$(pr_of "$B3" "$PR3" OPEN "$B2")"
+  rm -f "$TMP/gh-calls.log"
+  ANSWERS=()
+  merge_answers ABC-102
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(merged_rows ABC-102)" = 1 ] || fail "did not record the second merge: $MERGES_OUT"
+  [ "$(retargets)" = "pr edit $PR3 --base main" ] || fail "at the second merge, moved $(retargets), not the third alone: $MERGES_OUT"
+  git -C "$W3" fetch -q origin
+  [ "$(own_commits "$W3" origin/main)" = 'change three.txt' ] ||
+    fail "the third slice holds other commits than its own on main: $(own_commits "$W3" origin/main)"
+  # The third merges.
+  merge_on_origin "$API" "$B3"
+  gh_now "$(pr_of "$B3" "$PR3" MERGED)"
+  ANSWERS=()
+  merge_answers ABC-103
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(merged_rows ABC-103)" = 1 ] || fail "did not record the third merge: $MERGES_OUT"
+  for card in ABC-101 ABC-102 ABC-103; do
+    [ "$(merged_rows "$card")" = 1 ] || fail "$card's merge is recorded $(merged_rows "$card") times, not once"
+  done
+}
+
+# A pull request merged into the slice below's branch has not reached the
+# default branch, so its slice's merge is not recorded, nor its task
+# finished. Once the pull request below merges into the default branch with
+# it, the commit at its head is in the default branch, and the next pass
+# records the merges of both.
+stack_records_a_merge_only_in_the_default_branch() {
+  stacked_demo
+  commit_in "$W2" two.txt
+  git -C "$W2" push -q -u origin "$B2"
+  reviewed ABC-102
+  pr_waits ABC-102 "$PR2"
+  merge_on_origin "$API" "$B2" "$B1"
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_of "$B2" "$PR2" MERGED "$B1" "$(head_of "$W2")")"
+  ANSWERS=()
+  above_answer ABC-102
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(merged_rows ABC-102)" = 0 ] || fail "recorded the merge of a pull request merged into the branch below: $MERGES_OUT"
+  [ -d "$W2" ] || fail "finished the task of a pull request merged into the branch below"
+  [ -z "$(changes_sent)" ] || fail "moved a card in Linear: $(changes_sent)"
+  merge_on_origin "$API" "$B1"
+  gh_now "$(pr_of "$B1" "$PR1" MERGED)" "$(pr_of "$B2" "$PR2" MERGED "$B1" "$(head_of "$W2")")"
+  ANSWERS=()
+  merge_answers ABC-101
+  merge_answers ABC-102
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(merged_rows ABC-101)" = 1 ] || fail "did not record the merge below: $MERGES_OUT"
+  [ "$(merged_rows ABC-102)" = 1 ] || fail "did not record the merge once its head is in main: $MERGES_OUT"
+}
+
+# --- never under an agent at work, and forced only with lease ---------------
+
+# ABC-102's agent in its task's tab, in t1, with its status $1 as hc_term
+# takes it.
+agent_is() {
+  core_terminals abc-102-second-slice:t1
+  hc_term t1 "$1"
+}
+
+# While the agent works in the slice's worktree, the pass leaves it as it
+# is, its HEAD, its files and its branch on GitHub, and moves nothing; it
+# moves the pull request at a pass after the agent's turn has ended.
+stack_waits_for_a_working_agent() {
+  below_merges_demo
+  agent_is working
+  local head files before
+  printf 'not yet\n' > "$W2/scratch.txt"
+  head=$(head_of "$W2") files=$(ls -a "$W2") before=$(on_origin "$API" "$B2")
+  ANSWERS=()
+  above_answer ABC-102
+  merge_answers ABC-101
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(merged_rows ABC-101)" = 1 ] || fail "did not record the merge below: $MERGES_OUT"
+  [ "$(head_of "$W2")" = "$head" ] || fail "changed the worktree's HEAD while its agent works"
+  [ "$(ls -a "$W2")" = "$files" ] || fail "changed the worktree's files while its agent works"
+  [ "$(cat "$W2/scratch.txt")" = 'not yet' ] || fail "changed a file the agent was writing"
+  [ "$(on_origin "$API" "$B2")" = "$before" ] || fail "pushed the branch while its agent works"
+  [ -z "$(retargets)" ] || fail "moved the pull request while its agent works: $(retargets)"
+  case $MERGES_OUT in *'its agent is at work'*) ;; *) fail "did not say it waits for the agent: $MERGES_OUT" ;; esac
+  rm -f "$W2/scratch.txt"
+  agent_is idle
+  linear_next
+  merges_pass
+  [ "$(retargets)" = "pr edit $PR2 --base main" ] || fail "did not move the pull request once the agent's turn ended: $MERGES_OUT"
+}
+
+# Whether a rebase is under way in the worktree $1.
+rebasing() {
+  [ -e "$(git -C "$1" rev-parse --git-path rebase-merge)" ] || [ -e "$(git -C "$1" rev-parse --git-path rebase-apply)" ]
+}
+
+# A rebase onto the default branch that conflicts is aborted: the worktree
+# is left as it was, with no rebase under way, its branch on GitHub too, and
+# the pull request is not moved. The agent is woken once, told why and to
+# bring it up to date with `task restack`, as sdlc-pr says; the next pass
+# leaves it to the agent. Its `task restack` stops at the conflict, the
+# rebase left under way for it to settle, which the passes leave alone; once
+# it is settled, `task restack` again pushes the branch with lease and moves
+# its pull request into main.
+stack_leaves_a_conflict_to_the_agent() {
+  below_merges_demo
+  commit_on_origin "$API" main two.txt 'not what the slice wrote'
+  agent_is idle
+  local head before
+  head=$(head_of "$W2") before=$(on_origin "$API" "$B2")
+  ANSWERS=()
+  above_answer ABC-102
+  merge_answers ABC-101
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(merged_rows ABC-101)" = 1 ] || fail "did not record the merge below: $MERGES_OUT"
+  [ "$(head_of "$W2")" = "$head" ] || fail "left the worktree on another commit: $MERGES_OUT"
+  [ -z "$(git -C "$W2" status --porcelain)" ] || fail "left the worktree changed: $(git -C "$W2" status --porcelain)"
+  ! rebasing "$W2" || fail "left a rebase under way"
+  [ "$(on_origin "$API" "$B2")" = "$before" ] || fail "pushed the branch"
+  [ -z "$(retargets)" ] || fail "moved the pull request: $(retargets)"
+  [ "$(sends | grep -c '')" = 1 ] || fail "did not wake the agent once: $(sends)"
+  case $(sends) in
+    "send t1 ocnus-merges: $PR2 could not be moved into its default branch once the pull request below it merged: rebasing api's $B2 onto main conflicts in two.txt, so it was left as it was. Bring it up to date with ocnus task restack demo ABC-102, as sdlc-pr says.") ;;
+    *) fail "did not tell the agent why: $(sends)" ;;
+  esac
+  linear_next
+  merges_pass
+  [ "$(sends | grep -c '')" = 1 ] || fail "woke the agent again: $(sends)"
+  [ "$(head_of "$W2")" = "$head" ] || fail "the next pass changed the worktree"
+
+  # The agent's restack stops at the conflict, and leaves it to settle.
+  local out main
+  out=$("$E" task restack demo ABC-102 2>&1) && fail "task restack exited zero at a conflict: $out"
+  case $out in
+    *"rebasing api's $B2 onto main stopped at a conflict in two.txt, and is left under way in $W2 for you to settle"*"then run ocnus task restack demo ABC-102 again"*) ;;
+    *) fail "task restack did not say the rebase is left to settle: $out" ;;
+  esac
+  rebasing "$W2" || fail "task restack did not leave the rebase under way"
+  [ "$(on_origin "$API" "$B2")" = "$before" ] || fail "pushed the branch at a conflict"
+  out=$("$E" task restack demo ABC-102 2>&1) && fail "task restack exited zero with the rebase still under way: $out"
+  case $out in *"the rebase of api's branch onto "*" is still under way in $W2"*) ;; *) fail "did not say the rebase is still under way: $out" ;; esac
+  # The passes leave it to the agent, under way, and wake it no more.
+  linear_next
+  merges_pass
+  rebasing "$W2" || fail "a pass touched the rebase left to settle: $MERGES_OUT"
+  [ "$(sends | grep -c '')" = 1 ] || fail "woke the agent again: $(sends)"
+  [ -z "$(retargets)" ] || fail "moved the pull request while the rebase is left to settle: $(retargets)"
+  # Settled, the next restack pushes it with lease and moves its pull request.
+  printf 'what the slice wrote, on main\n' > "$W2/two.txt"
+  git -C "$W2" add two.txt
+  GIT_EDITOR=true git -C "$W2" rebase --continue >/dev/null 2>&1 || fail "could not settle the rebase"
+  main=$(git -C "$W2" rev-parse origin/main)
+  out=$("$E" task restack demo ABC-102 2>&1) || fail "task restack exited non-zero once the rebase was settled: $out"
+  case $out in
+    *"api: on main at $(printf '%s' "$main" | cut -c1-12), rebased and pushed, and its pull request moved into main"*) ;;
+    *) fail "task restack did not push and move the settled branch: $out" ;;
+  esac
+  [ "$(on_origin "$API" "$B2")" = "$(head_of "$W2")" ] || fail "did not push the settled branch"
+  [ "$(own_commits "$W2" origin/main)" = 'change two.txt' ] || fail "the settled branch holds other commits than its own: $(own_commits "$W2" origin/main)"
+  [ "$(retargets)" = "pr edit $PR2 --base main" ] || fail "did not move the pull request into main: $(retargets)"
+  [ "$(store_q "select coalesce(onto, '') || '|' || coalesce(lease, '') from stacks where card = 'ABC-102'")" = '|' ] ||
+    fail "kept the rebase left to settle: $(store_q 'select * from stacks')"
+  [ "$("$E" task stack demo ABC-102 --json | jq -r '.repos[0].base + " " + .repos[0].commit')" = "main $main" ] ||
+    fail "task stack does not say api is on main: $("$E" task stack demo ABC-102 2>&1)"
+}
+
+# A rebase that `task restack` left to settle is pushed with the lease noted
+# when it began, since the branch no longer holds what GitHub has: when the
+# branch moved on GitHub while it was settled, GitHub refuses the push, and
+# the commit pushed from elsewhere stays, even once this machine has fetched
+# it.
+stack_settles_with_the_lease_it_began_with() {
+  stacked_demo
+  local out pushed settled
+  commit_in "$W2" two.txt
+  git -C "$W2" push -q -u origin "$B2"
+  commit_in "$W1" two.txt 'not what the slice above wrote'
+  git -C "$W1" push -q origin "$B1"
+  out=$("$E" task restack demo ABC-102 2>&1) && fail "task restack exited zero at a conflict: $out"
+  rebasing "$W2" || fail "task restack did not leave the rebase under way: $out"
+  printf 'both\n' > "$W2/two.txt"
+  git -C "$W2" add two.txt
+  GIT_EDITOR=true git -C "$W2" rebase --continue >/dev/null 2>&1 || fail "could not settle the rebase"
+  commit_on_origin "$API" "$B2" elsewhere.txt 'pushed from elsewhere'
+  git -C "$W2" fetch -q origin
+  pushed=$(on_origin "$API" "$B2") settled=$(head_of "$W2")
+  out=$("$E" task restack demo ABC-102 2>&1) && fail "task restack exited zero when GitHub refused the push: $out"
+  case $out in *"GitHub refused the push of api's $B2"*) ;; *) fail "did not say GitHub refused the push: $out" ;; esac
+  [ "$(on_origin "$API" "$B2")" = "$pushed" ] || fail "pushed over the commit pushed from elsewhere"
+  [ "$(head_of "$W2")" = "$settled" ] || fail "did not leave the settled branch as it was"
+  ! rebasing "$W2" || fail "left a rebase under way"
+}
+
+# A branch that has moved on GitHub since this machine last saw it is never
+# pushed over by the watch: the commit pushed from elsewhere stays on GitHub,
+# the worktree is left as it was, and the agent is woken. Here the watch has
+# fetched it already, finishing the task below, so it does not push at all;
+# had it not, GitHub would refuse the push with lease, as the next case has
+# it.
+stack_never_pushes_over_a_moved_branch() {
+  below_merges_demo
+  commit_on_origin "$API" "$B2" elsewhere.txt 'pushed from elsewhere'
+  agent_is idle
+  local head pushed
+  head=$(head_of "$W2") pushed=$(on_origin "$API" "$B2")
+  ANSWERS=()
+  above_answer ABC-102
+  merge_answers ABC-101
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(on_origin "$API" "$B2")" = "$pushed" ] || fail "pushed over the commit pushed from elsewhere: $MERGES_OUT"
+  [ "$(head_of "$W2")" = "$head" ] || fail "left the worktree on another commit: $MERGES_OUT"
+  [ -z "$(git -C "$W2" status --porcelain)" ] || fail "left the worktree changed"
+  [ -z "$(retargets)" ] || fail "moved the pull request: $(retargets)"
+  case $(sends) in
+    *"send t1 ocnus-merges: $PR2 could not be moved into its default branch"*"GitHub refused the push of api's $B2"* | \
+      *"send t1 ocnus-merges: $PR2 could not be moved into its default branch"*"$B2 on GitHub has a commit that the worktree"*) ;;
+    *) fail "did not wake the agent, saying the branch moved on GitHub: $(sends) $MERGES_OUT" ;;
+  esac
+}
+
+# The push of a rebased branch is with lease, against the commit this
+# machine last saw on GitHub: when the branch has moved there since, GitHub
+# refuses it, the commit pushed from elsewhere stays, and the branch is put
+# back where it was. `task restack` stops, saying so.
+stack_pushes_with_lease() {
+  stacked_demo
+  local out head pushed
+  commit_in "$W2" two.txt
+  git -C "$W2" push -q -u origin "$B2"
+  commit_in "$W1" fix.txt
+  git -C "$W1" push -q origin "$B1"
+  commit_on_origin "$API" "$B2" elsewhere.txt 'pushed from elsewhere'
+  head=$(head_of "$W2") pushed=$(on_origin "$API" "$B2")
+  out=$("$E" task restack demo ABC-102 2>&1) && fail "task restack exited zero when GitHub refused the push: $out"
+  case $out in
+    *"GitHub refused the push of api's $B2, since it has moved there since this machine last saw it at $(printf '%s' "$head" | cut -c1-12)"*) ;;
+    *) fail "did not say GitHub refused the push: $out" ;;
+  esac
+  [ "$(on_origin "$API" "$B2")" = "$pushed" ] || fail "pushed over the commit pushed from elsewhere"
+  [ "$(head_of "$W2")" = "$head" ] || fail "did not put the branch back where it was"
+  [ -z "$(git -C "$W2" status --porcelain)" ] || fail "left the worktree changed"
+  [ "$("$E" task stack demo ABC-102 --json | jq -r '.repos[0].commit')" != "$(head_of "$W1")" ] ||
+    fail "recorded the branch on the slice below's newest commit, though it was put back"
+}
+
+# In ocnus's own code, --force is only ever given to git with lease, to push
+# a stacked slice's own branch, once, in stack.sh, beside two worktree
+# remove --force: task.sh's, which it had before it, for a half-made task,
+# and finish.sh's, which throws a research card's task away. No push names
+# a + refspec or -f.
+stack_forces_only_with_lease() {
+  local hits
+  hits=$(cd "$ROOT" && grep -n -- '--force' cli/lib/*.sh | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#')
+  [ "$(printf '%s\n' "$hits" | grep -c '')" = 3 ] || fail "--force is in more or fewer places than three: $hits"
+  printf '%s\n' "$hits" | grep -q '^cli/lib/stack\.sh:[0-9]*:.*git -C "\$wt" push -q --force-with-lease="\$branch:\$lease" origin "\$branch"' ||
+    fail "stack.sh does not push with lease, against the commit it last saw: $hits"
+  printf '%s\n' "$hits" | grep -q '^cli/lib/task\.sh:[0-9]*:.*git -C "\$repo" worktree remove --force ' ||
+    fail "task.sh's worktree remove --force is not one of the others: $hits"
+  printf '%s\n' "$hits" | grep -q '^cli/lib/finish\.sh:[0-9]*:.*git -C "\$repo" worktree remove --force ' ||
+    fail "finish.sh's worktree remove --force, which throws a research card's task away, is not one of the others: $hits"
+  hits=$(cd "$ROOT" && grep -nE 'git( -C [^ ]+)? push' cli/lib/*.sh | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#')
+  printf '%s\n' "$hits" | grep -E -- ' -f( |$)|origin \+|\+refs/' && fail "a push is forced without lease: $hits"
+  return 0
+}
+
+CASES="stack_off_holds_the_slice_above stack_starts_the_slice_above_on_the_slice_below
+  stack_leaves_what_another_card_holds stack_keeps_the_slices_own_commits
+  stack_moves_the_pull_request_once_the_one_below_merges stack_merges_three_slices_from_the_bottom
+  stack_records_a_merge_only_in_the_default_branch stack_waits_for_a_working_agent
+  stack_leaves_a_conflict_to_the_agent stack_settles_with_the_lease_it_began_with
+  stack_never_pushes_over_a_moved_branch stack_pushes_with_lease
+  stack_forces_only_with_lease"

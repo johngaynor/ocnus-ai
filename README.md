@@ -54,10 +54,7 @@ agent alone (see [Tasks](#tasks)).
 
 - [Herdr](https://herdr.dev), with the `herdr-app` and `hc` commands its
   install brings, and `~/.local/bin`, where it puts them, on your `PATH`.
-  Its app has to be opened once, and signed in, before
-  ocnus's panels can be linked into it, but not before
-  `ocnus install`; see
-  [herdr/README.md](herdr/README.md#set-up-a-clean-machine).
+  Its app has to be opened once, and signed in, before ocnus's panels can be linked into it, but not before `ocnus install`; see [herdr/guide/set-up-a-clean-machine.md](herdr/guide/set-up-a-clean-machine.md).
 - [Claude Code](https://claude.com/claude-code), as the `claude` command: the
   harness each agent runs in, unless `OCNUS_HARNESS` names another.
 - Node, with npm, to install ocnus and to update it; see
@@ -69,9 +66,9 @@ agent alone (see [Tasks](#tasks)).
 
 **What is still off.** `task start` runs no repo's `setup` recipe unless
 `OCNUS_SETUP=1` is set, while the local environment each task gets is
-worked out. Until then the build step itself installs into each worktree what
-the tests need, and [`just`](https://just.systems) matters only once setup is
-on; see [what a repo provides](herdr/README.md#what-a-repo-provides). On
+worked out.
+Until then the build step itself installs into each worktree what the tests need, and [`just`](https://just.systems) matters only once setup is on; see [what a repo provides](herdr/guide/what-a-repo-provides.md).
+On
 Linux, the CPU mod in the `default` layout shows an error where its reading
 would be, since it reads macOS's `/usr/bin/top`, and so does the Memory mod
 above it, which reads macOS's `sysctl`, `vm_stat` and `ps`.
@@ -85,7 +82,7 @@ ocnus install
 
 `ocnus install` links this repo into the tools on a machine, and
 `ocnus update` keeps it current.
-That covers the Herdr setup, the skills, and the three phase profiles in [agents/](agents/), which it links into `~/.claude/agents`; see [herdr/README.md](herdr/README.md) for the full walkthrough.
+That covers the Herdr setup, the skills, and the three phase profiles in [agents/](agents/), which it links into `~/.claude/agents`; see [herdr/guide/set-up-a-clean-machine.md](herdr/guide/set-up-a-clean-machine.md) for the full walkthrough.
 `install` ends by telling you to switch Herdr to the `default`
 layout, which holds ocnus's panels: the Ocnus spaces panel, the Cards
 and Steps panels, the Step counts section right above the Usage section,
@@ -168,8 +165,8 @@ only when an `ocnus` command wakes it.
 terminal, is running. Not running is in order, since `task new` and
 `task start` start it; Herdr not installed is a problem, which makes `status`
 exit non-zero. The app being closed is in order, and so is Herdr never
-opened: the mods and layouts are then listed as `waiting`. See
-[herdr/README.md](herdr/README.md#keeping-a-machine-up-to-date).
+opened: the mods and layouts are then listed as `waiting`.
+See [herdr/guide/keeping-a-machine-up-to-date.md](herdr/guide/keeping-a-machine-up-to-date.md).
 
 Under `Watch on the merges:`, `status` also shows ocnus's watch on the
 merges (see [Tasks](#tasks)), from what it leaves, and never starts it. The
@@ -199,8 +196,8 @@ Both start `claude` without `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN`,
 even when your shell profile or the terminal you run them from exports them,
 so the agent runs on the Claude subscription you signed in to with `/login`,
 not on the API, unless you switch every agent to an Anthropic API key you
-save for ocnus, with `ocnus billing api` (see below). See
-[herdr/README.md](herdr/README.md#ocnuss-variables).
+save for ocnus, with `ocnus billing api` (see below).
+See [herdr/guide/ocnuss-variables.md](herdr/guide/ocnuss-variables.md).
 For a research card, `task new` starts the agent with a third phase profile, `ocnus-research`, which has no `Edit` or `Write` tool and can search and read the web (see [Tasks](#tasks)).
 
 Each of the four profiles you can set, `write-up`, `build` and the two dev profiles, runs on the model and effort you pick for it, kept in `~/.config/ocnus/settings.json`.
@@ -230,7 +227,7 @@ settings; only `CLAUDE_CODE_EFFORT_LEVEL` beats the effort. A profile or value
 the file leaves out is Opus at `xhigh`. A file that is not valid settings
 stops `task new` and `task build` before an agent starts, saying what in it is
 wrong, and `ocnus status` says so too. The file is read with `jq`.
-In Herdr, the settings button, a cog at the right end of the tab bar, shows and changes the same values, and below them archiving, the tests setting, the breakdown approval, billing and the chain, which follow here, each with a click; see [herdr/guide/mods/agent-settings.md](herdr/guide/mods/agent-settings.md#the-settings-button).
+In Herdr, the settings button, a cog at the right end of the tab bar, shows and changes the same values, and below them archiving, the tests setting, the breakdown approval, billing, the chain and stacking, which follow here, each with a click; see [herdr/guide/mods/agent-settings.md](herdr/guide/mods/agent-settings.md#the-settings-button).
 
 The same file says whether a merged card is archived in Linear, as
 `"archive": true` or `false`. It is off until you turn it on: with no
@@ -388,6 +385,21 @@ left as it was; a `"chain"` that is not `true` or `false` makes the file not
 valid settings. In Herdr, the settings button shows it as Start blocked
 cards, and switches it with a click.
 
+The file also says whether stacking is on, as `"stack": true` or `false`: whether a slice starts on the slice below it before that slice has merged.
+It is off until you turn it on: with no `"stack"` in the file, or no file, and `install` and `update` never write one.
+
+```sh
+ocnus stack        # say whether it is on (--json for programs)
+ocnus stack on     # start a slice once the slice below has passed its review step
+ocnus stack off    # have a slice wait for the slice below to merge again
+```
+
+With it off, a slice waits for the slice below it to merge, as a card waits for every card that blocks it.
+With it on, ocnus's watch starts a slice once the slice below has passed its review step, on that slice's branch, and moves its pull request into the default branch once the one below has merged; see [Tasks](#tasks).
+`--json` prints it as one line, such as `{"file":"…/settings.json","stack":false}`.
+`on` and `off` leave the rest of the file as it is, and anything else is refused, with the file left as it was; a `"stack"` that is not `true` or `false` makes the file not valid settings.
+In Herdr, the settings button shows it as Stack slices, and switches it with a click.
+
 On the subscription, the Usage section, above Memory and CPU in the `default`
 layout's sidebar, shows how much of your Claude subscription's five-hour and
 weekly usage limits is used, as a percentage and a bar each, and when each
@@ -458,8 +470,8 @@ Your spaces live in `~/.config/ocnus/spaces`, outside this repo, so
 they are never published and survive updates.
 A machine set up before keeps `~/.config/ocnus/projects` and `PROJECT.md`:
 while it has no `spaces` folder, ocnus finds its spaces where they are,
-makes a new one there too and moves nothing. See
-[herdr/README.md](herdr/README.md#spaces) for how a space is laid out.
+makes a new one there too and moves nothing.
+See [herdr/guide/spaces.md](herdr/guide/spaces.md) for how a space is laid out.
 
 `space new` also marks the space's folder as trusted in Claude Code's own
 file, `~/.claude.json`, so an agent started there is not stopped by the "do
@@ -1053,7 +1065,8 @@ or only one of the two, stops it as well.
 Setup is off for now, while the local environment each task gets is worked
 out. With `OCNUS_SETUP=1`, a repo that has a `justfile` with a `setup`
 recipe gets `just setup` run in the task's tab, so the checkout is ready to
-work in. See [what a repo provides](herdr/README.md#what-a-repo-provides).
+work in.
+See [what a repo provides](herdr/guide/what-a-repo-provides.md).
 
 Then the task's tab runs this as its command, after `just setup` when setup
 runs, so the agent starts once the checkout is ready, and nothing is typed
@@ -1389,6 +1402,31 @@ a merge or at its half-hourly look. `task ready` still starts the ready cards
 when you run it. See [Setting up a machine](#setting-up-a-machine) for the
 setting.
 
+**Stacking slices.** With stacking on, a slice does not wait for the slice below it to merge.
+The slice below is the slice before it under the same parent, which blocks it, since `ocnus linear slices` has each slice blocked by the one before it.
+Once the slice below's review step hands off with `next: pr`, recording the hand-off wakes the watch, which asks Linear for the cards that slice blocks, and starts the slice above with `task start`, as the chain starts a card, whether the chain is on or off.
+The slice below no longer holds it then, but every other card that blocks it still has to be done first, and a card under another parent never stacks: it waits for the cards that block it to be done, with stacking on or off.
+`task start` cuts the slice's branch from the slice below's branch, as the slice below's task has it, in each repo that task has a worktree of, and from the default branch in any other, and records the stack:
+
+```sh
+ocnus task stack my-space ABC-102      # the slice below, and each repo's base and commit (--json for programs)
+ocnus task restack my-space ABC-102    # rebase each stacked branch onto the newest commit of its base
+```
+
+The slice's refresh step checks its Plan against the slice below's branch, and its pull request goes into that branch, not as a draft, so that it shows only the slice's own commits.
+`task restack` brings its branches up to date by a rebase, never a merge: the slice's own commits go on top of the newest commit of its base, the slice below's branch on GitHub, or the default branch once the slice below has merged.
+It pushes a branch GitHub has with `--force-with-lease`, against the commit this machine last saw there, so GitHub refuses the push when the branch has moved there since: the only push ocnus ever forces.
+A rebase that conflicts stops there, under way, for the slice's agent to settle, and once it has, `task restack` again pushes the branch and records where it sits.
+A change pushed to the slice below's branch reaches the slice above at its next `task restack`, which its pr step runs before it pushes, or once the slice below merges.
+
+Once the pull request below has merged and the watch has recorded its merge, the watch rebases each stacked branch above it onto the default branch, pushes it with lease, and moves its pull request into the default branch with `gh pr edit --base`, at that pass or the next.
+So a stack of any height merges from the bottom up, without your moving or updating a pull request.
+The watch never does so while the slice's agent is at work, or in a worktree with changes not committed: it waits for a later pass.
+A rebase that conflicts there, or a push GitHub refuses, leaves the worktree as it was, and wakes the agent once, to bring it up to date with `task restack`.
+A pull request merged into the slice below's branch is not the slice's merge: the watch records a slice as merged, moves it to Done and finishes its task only once its work is in the default branch.
+`ocnus stack off` turns stacking off: a slice already started on the slice below's branch stays there, and `task restack` still brings it up to date.
+See [Setting up a machine](#setting-up-a-machine) for the setting.
+
 To have something changed instead of merging, say what in the tab, or with
 `task answer` in your own words. The agent
 makes the change on the task's branch, with its test, runs the whole test
@@ -1419,21 +1457,15 @@ yourself for a task ocnus's watch left, once you have kept what it
 named.
 See [herdr/guide/finishing-a-task.md](herdr/guide/finishing-a-task.md).
 
-**The Brainstorm chat.** Each space has a Claude chat of its own, outside the
-card flow, where you think out loud, ask about the space's code, and have an
-idea made into a card. On the `vibe` layout it is under the card list, and you
-type to it there. It starts by itself the first time the space is shown, and
-again once it has ended, such as when you `/exit` it: the `brainstorm` mod runs
-`ocnus brainstorm <space> --json`, which finds the space's chat in
-herdr-core, or starts it there when none is running.
-It runs in a tab of the space named Brainstorm, which Herdr's tab bar shows on `default`.
-It keeps running while you
-show another space, switch layouts or close the Herdr app, so each space keeps
-its one chat and its conversation. It knows the space's repos, which it reads
-and never changes, and its Linear teams, and it runs on your own model and
-effort, on the account `billing` names. It is no task and no agent: it has no
-card and records no hand-off, and `task log`, Steps, the Step counts section
-and `ocnus host` read the same with it running. When you ask it for a card,
+**The Brainstorm chat.**
+Each space has one or more Claude chats of its own, outside the card flow, each its own conversation, where you think out loud, ask about the space's code, and have an idea made into a card.
+On the `vibe` layout they are under the card list, as a row of tabs named `Chat 1`, `Chat 2` and so on, and you type to the one that shows: a click on a tab shows its chat, `+` starts another, and × ends one for good.
+A chat starts by itself the first time the space is shown, and again once the last one has ended, such as when you `/exit` it: the `brainstorm` mod runs `ocnus brainstorm <space> --json`, which finds the space's chats in herdr-core, or starts one there when none is running.
+Each runs in a tab of the space named Brainstorm, which Herdr's tab bar shows on `default`.
+The chats keep running while you show another space, switch layouts or close the Herdr app, so each space keeps its chats and their conversations.
+Each knows the space's repos, which it reads and never changes, and its Linear teams, and runs on your own model and effort, on the account `billing` names.
+A chat is no task and no agent: it has no card and records no hand-off, and `task log`, Steps, the Step counts section and `ocnus host` read the same with chats running.
+When you ask it for a card,
 it makes one with `ocnus linear new`, in the space's team, or the one you name
 in a space with several, and in its Backlog, and tells you the card's ID and
 link:
@@ -1447,8 +1479,8 @@ EOF
 The title is one argument and the description is on stdin; `--team <team>`
 names the team, and `--json` prints one line for programs. The card is then
 like any card nobody has started: `task ls` lists it under Backlog, and the
-Cards panel shows it with Start. See
-[herdr/README.md](herdr/README.md#the-brainstorm-chat).
+Cards panel shows it with Start.
+See [herdr/guide/the-brainstorm-chat.md](herdr/guide/the-brainstorm-chat.md).
 
 Each skill also runs on its own in any Claude Code session, as
 `/sdlc-refresh ABC-122`, `/sdlc-build ABC-122`, `/sdlc-review ABC-122` or
@@ -1484,13 +1516,8 @@ done in, deletes its branch and updates the clone; see
 
 A git worktree of the repo, such as the one `task start` makes for one of
 ocnus's own cards, holds a copy of the CLI that is a change being built.
-Its `./cli/ocnus` runs only the commands that read: `help`, `status`,
-`space ls`, `space team <name>`, `profile ls`, `linear archive` (alone or
-with `--json`), `tests` and `tests ls` (each alone or with `--json`),
-`approval` (alone or with `--json`), `billing` (alone or with `--json`),
-`chain` (alone or with `--json`), `usage` (alone or with `--json`),
-`task ls`, `task log`, `task asks`, `task events`, `host` and
-`host report`. Any other command stops before it does anything, says that
+Its `./cli/ocnus` runs only the commands that read: `help`, `status`, `space ls`, `space team <name>`, `profile ls`, `linear archive` (alone or with `--json`), `tests` and `tests ls` (each alone or with `--json`), `approval` (alone or with `--json`), `billing` (alone or with `--json`), `chain` (alone or with `--json`), `stack` (alone or with `--json`), `usage` (alone or with `--json`), `task ls`, `task log`, `task asks`, `task events`, `task stack` (alone or with `--json`), `host` and `host report`.
+Any other command stops before it does anything, says that
 it is a worktree's copy, and gives the command that runs it for real:
 `OCNUS_LIVE=1 ./cli/ocnus …`, for that one run. The installed `ocnus` is never stopped, whatever folder
 it is run from, so an agent in the worktree records its hand-offs with it.
@@ -1623,8 +1650,7 @@ period beside `--card` or a card that is not a card ID, is refused with a
 message on stderr, exit 1 and nothing on stdout, so a program never reads
 words as JSON.
 
-See [herdr/README.md](herdr/README.md#recording-the-host) for what a
-reading holds, and for every key of a card's JSON.
+See [herdr/guide/recording-the-host/readings.md](herdr/guide/recording-the-host/readings.md) for what a reading holds, and [herdr/guide/recording-the-host/card-report.md](herdr/guide/recording-the-host/card-report.md) for every key of a card's JSON.
 
 ## Releasing
 

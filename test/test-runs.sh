@@ -246,17 +246,17 @@ tests_ls_marks_a_run_from_before_the_switch() {
   end_runs
 }
 
-# herdr/README.md's Test runs one at a time names `ocnus tests ls` and says
+# herdr/guide/test-runs-one-at-a-time.md names `ocnus tests ls` and says
 # what old mode means, and README.md names it with the other `ocnus tests`
-# commands. The case's copy of the repo has no READMEs, so they are read
-# where the tests are.
+# commands. The case's copy of the repo has no docs, so they are read where
+# the tests are.
 readmes_describe_tests_ls() {
-  local part
-  part=$(awk '/^#+ / { on = ($0 == "### Test runs one at a time") } on' "$ROOT/herdr/README.md")
-  [ -n "$part" ] || { fail "herdr/README.md has no Test runs one at a time"; return; }
-  case $part in *'ocnus tests ls'*) ;; *) fail "herdr/README.md's Test runs one at a time does not name ocnus tests ls" ;; esac
+  local f=herdr/guide/test-runs-one-at-a-time.md part
+  part=$(cat "$ROOT/$f" 2>/dev/null)
+  [ -n "$part" ] || { fail "there is no $f"; return; }
+  case $part in *'ocnus tests ls'*) ;; *) fail "$f does not name ocnus tests ls" ;; esac
   grep -qE '`old mode`.{0,200}started before the switch' <<< "$(printf '%s' "$part" | tr '\n' ' ')" ||
-    fail "herdr/README.md's Test runs one at a time does not say that old mode marks a run started before the switch"
+    fail "$f does not say that old mode marks a run started before the switch"
   grep -qE '^ocnus tests ls +#' "$ROOT/README.md" || fail "README.md's block of ocnus tests commands does not name ocnus tests ls"
 }
 
