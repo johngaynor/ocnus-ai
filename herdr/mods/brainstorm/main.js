@@ -11,8 +11,10 @@
 // a tab of the space named Brainstorm: the agent block shows only a terminal
 // the app shows in a tab. This mod runs it for the space that is showing, and
 // draws the chats as a row of tabs under its header line, each with its name
-// and an ×, then +. + runs it with --new, which starts another chat, and ×
-// with --close and the chat's ID, which ends that chat for good.
+// and an ×, then +. A chat's name is Chat and its number until it has been
+// written to, then what it is about, which an ask brings, so the header
+// redraws when a name changes. + runs it with --new, which starts another
+// chat, and × with --close and the chat's ID, which ends that chat for good.
 //
 // Which chat shows is kept here, for each space, while Herdr runs: the first
 // tab, until another is clicked; after +, the new chat; and once the chat
@@ -238,11 +240,19 @@ export default class Brainstorm extends View {
     return [NOT_SHOWN(this.chat), true];
   }
 
-  // Redraw the header when what it says has changed, as once REREAD_MS has
-  // passed without the chat, which no change of Herdr's redraws it for. A
-  // redraw of a mod redraws the whole window, so only then.
+  // What the header draws: what line() says, and the ID and name of each chat
+  // in its row of tabs, while the row is the space's.
+  drawing() {
+    const here = this.space !== null && this.folder === selected();
+    return [...this.line(), here ? this.chats.map((c) => [c.id, c.name]) : []];
+  }
+
+  // Redraw the header when what it draws has changed: its line, as once
+  // REREAD_MS has passed without the chat, or a chat's name, as when the chat
+  // takes its topic's at an ask, neither of which a change of Herdr's
+  // redraws it for. A redraw of a mod redraws the whole window, so only then.
   redraw(cx) {
-    if (JSON.stringify(this.line()) !== this.drawn) cx.notify();
+    if (JSON.stringify(this.drawing()) !== this.drawn) cx.notify();
   }
 
   // Take the chats of the space an answer listed, less those closed here,
@@ -460,8 +470,9 @@ export default class Brainstorm extends View {
   render() {
     const t = theme();
     if (!checking()) this.sync();
-    const [line, why] = this.line();
-    this.drawn = JSON.stringify([line, why]);
+    const drawing = this.drawing();
+    const [line, why] = drawing;
+    this.drawn = JSON.stringify(drawing);
     const color = why ? t.blocked : t.dim;
     // No background of its own: the column's shows through, as in the design.
     const block = v_flex().size_full().min_w(0).border_b(1).border_color(t.border)

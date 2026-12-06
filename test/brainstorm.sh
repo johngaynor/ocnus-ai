@@ -68,23 +68,24 @@ EOF
 hc_runs() { hc_calls | grep -c '^run ' || true; }
 
 # The terminals herdr-core lists, one argument each, as
-# <address>:<space>:<state>[:<chat ID>]: a terminal labelled as a Brainstorm
-# chat of that space, live or not, with the chat label of the chat it is
-# when an ID is given, as `ocnus brainstorm` labels each chat it starts.
-# `hc get` gives each one those labels and the labels of its Brainstorm tab,
-# in demo's Herdr space, with its keep off and no status. With none, it
-# lists no terminals.
+# <address>:<space>:<state>[:<chat ID>[:<title>]]: a terminal labelled as a
+# Brainstorm chat of that space, live or not, with the chat label of the
+# chat it is when an ID is given, as `ocnus brainstorm` labels each chat it
+# starts. `hc get` gives each one those labels and the labels of its
+# Brainstorm tab, in demo's Herdr space, with its keep off, no status, and
+# the title given, which may hold a colon, or else the empty title hc gives a
+# terminal no program has titled. With none, it lists no terminals.
 chats() {
-  local spec t space state id labels terms='[]'
+  local spec t space state id title labels terms='[]'
   for spec in "$@"; do
-    IFS=: read -r t space state id <<< "$spec"
+    IFS=: read -r t space state id title <<< "$spec"
     labels=$(jq -cn --arg space "$space" --arg id "$id" \
       '{"ocnus.brainstorm": $space} + (if $id == "" then {} else {"ocnus.brainstorm.chat": $id} end)')
     terms=$(jq -c --arg t "$t" --arg state "$state" --argjson labels "$labels" \
       '. + [{address: $t, agent: "claude-code", state: $state, labels: $labels}]' <<< "$terms")
-    jq -cn --arg t "$t" --arg state "$state" --argjson labels "$labels" \
+    jq -cn --arg t "$t" --arg state "$state" --arg title "$title" --argjson labels "$labels" \
       '{address: $t, pid: 4300, state: (if $state == "live" then "live" else "finished" end), keep: false,
-        labels: ($labels + {"ocnus.tab": "Brainstorm", "herdr.space": "sp-demo", "herdr.tab": ("tb-" + $t)})}' \
+        title: $title, labels: ($labels + {"ocnus.tab": "Brainstorm", "herdr.space": "sp-demo", "herdr.tab": ("tb-" + $t)})}' \
       > "$TMP/hc-get-$t.json"
   done
   jq -n --argjson terms "$terms" '{terminals: $terms}' > "$TMP/hc-ls.json"
@@ -509,6 +510,59 @@ brainstorm_numbers_each_chat() {
   case $second in *-2) ;; *) fail "the long space's second chat's name does not end with its number: $second" ;; esac
 }
 
+# Once a chat has been written to, it is named after what it is about: the
+# title Claude Code gives its terminal, which `hc get` says. Until then
+# Claude Code titles it Claude Code, and hc gives a terminal no program has
+# titled an empty title, and either way the chat keeps its name, Chat and its
+# number, as a chat hc cannot say more of does. A chat takes its topic's name
+# at the first run that finds it, and keeps its number, so the chat --new
+# starts beside three is Chat 4, named so until it has a topic. A title is
+# anyone's text: each control character in it becomes a space, so the answer
+# stays one line, and a quote or a backslash is kept. The words name each
+# chat as the JSON does. Another harness, set with OCNUS_HARNESS, may title
+# its terminal with anything, so its chats keep Chat and their numbers.
+brainstorm_names_each_chat_by_its_topic() {
+  chat_demo
+  chats 't4:demo:live:chA:Claude Code' 't5:demo:live:chB' 't6:demo:live:chC:Claude Code'
+  local out
+  out=$(chat_json demo)
+  [ "$(listed "$out")" = '[["chA","t4","Chat 1"],["chB","t5","Chat 2"],["chC","t6","Chat 3"]]' ] ||
+    fail "did not name the chats nobody has written to Chat and their numbers: $out"
+  # Chat 1 has been written to, and Claude Code has titled it with its topic.
+  chats 't4:demo:live:chA:Linear research bots' 't5:demo:live:chB' 't6:demo:live:chC:Claude Code'
+  out=$(chat_json demo)
+  [ "$(listed "$out")" = '[["chA","t4","Linear research bots"],["chB","t5","Chat 2"],["chC","t6","Chat 3"]]' ] ||
+    fail "did not name Chat 1 after its topic, and leave the others their names: $out"
+  [ "$(chat_rows | cut -d '|' -f 1,2 | tr '\n' ' ')" = 'chA|1 chB|2 chC|3 ' ] ||
+    fail "a chat's topic changed the numbers: $(chat_rows)"
+  out=$("$E" brainstorm demo 2>&1) || fail "brainstorm exited non-zero: $out"
+  case $out in *'  Linear research bots, in terminal t4. To see it here: hc attach t4'*'  Chat 2, in terminal t5.'*) ;;
+    *) fail "did not name each chat in the words as the JSON does: $out" ;; esac
+  # A title with control characters, quotes and a backslash.
+  jq -c --arg title $'The "CSV"\texport\nplan\x1fin\\out' '.title = $title' "$TMP/hc-get-t5.json" > "$TMP/hc-get-t5.next"
+  mv "$TMP/hc-get-t5.next" "$TMP/hc-get-t5.json"
+  out=$(chat_json demo)
+  [ "$(grep -c '' <<< "$out")" = 1 ] || fail "a title broke the answer over more than one line: $out"
+  [ "$(jq -r '.chats[1].name' <<< "$out" 2>&1)" = 'The "CSV" export plan in\out' ] ||
+    fail "did not give the title with each control character as a space, and the rest as it is: $out"
+  # --new: Chat 4, beside the three, whatever their names.
+  out=$("$E" brainstorm demo --new --json 2>"$TMP/err") || fail "brainstorm --new exited non-zero: $(cat "$TMP/err")"
+  [ "$(listed "$out" | jq -c 'map(.[1:])')" = '[["t4","Linear research bots"],["t5","The \"CSV\" export plan in\\out"],["t6","Chat 3"],["t9","Chat 4"]]' ] ||
+    fail "the chat started beside three is not Chat 4, listed last: $out"
+  # hc cannot say more of Chat 1's terminal.
+  rm "$TMP/hc-get-t4.json"
+  out=$(chat_json demo)
+  [ "$(listed "$out" | jq -c '.[0]')" = '["chA","t4","Chat 1"]' ] || fail "did not name a chat hc cannot say more of Chat 1: $out"
+  # Another harness.
+  stub codex
+  chats 't4:demo:live:chA:Linear research bots' 't5:demo:live:chB:Orders' 't6:demo:live:chC:~/Dev/api'
+  out=$(OCNUS_HARNESS=codex "$E" brainstorm demo --json 2>"$TMP/err") ||
+    fail "brainstorm exited non-zero with another harness: $(cat "$TMP/err")"
+  [ "$(listed "$out")" = '[["chA","t4","Chat 1"],["chB","t5","Chat 2"],["chC","t6","Chat 3"]]' ] ||
+    fail "named another harness's chats after their titles: $out"
+  [ "$(hc_runs)" = 1 ] || fail "started a chat but for --new: $(hc_calls)"
+}
+
 # --new starts another chat beside the ones running: one hc run, with the
 # name for its number, its own chat label and Claude session ID, in a new
 # Brainstorm tab of the space. The chats running are left as they are, and
@@ -925,8 +979,9 @@ EOF
 # opening, and once 6 seconds have passed without it, why, naming the
 # terminal and how to see it: Herdr has put it in no tab, as no pane holds
 # it, or its agent block does not show it. Each look redraws the header
-# when its line has changed, as it does then with no change of Herdr's, and
-# asks again at once when one of the chats' terminals is no longer live.
+# when what it draws has changed, its line or the name of a chat in its row,
+# as it does then with no change of Herdr's, and asks again at once when one
+# of the chats' terminals is no longer live.
 #
 # Under the header line, the chats are a row of tabs 36 pixels high, the
 # block 80 on vibe: a strip that scrolls across, of a tab for each chat, its
@@ -939,7 +994,7 @@ EOF
 # `herdr-app check` draws two chats, and a layout with no block for the chat
 # gets the header line alone.
 brainstorm_mod_asks_ocnus_and_shows_the_chat() {
-  local f=$ROOT/herdr/mods/brainstorm/main.js code runner rest runs want row look pick body spawn
+  local f=$ROOT/herdr/mods/brainstorm/main.js code runner rest runs want row look draw pick body spawn
   [ -f "$f" ] || { fail "there is no herdr/mods/brainstorm/main.js"; return; }
   grep -qF '"brainstorm", space, "--json"]' "$f" || fail "main.js does not run brainstorm <space> --json"
   grep -qF '["brainstorm", space, "--new", "--json"]' "$f" || fail "main.js does not run brainstorm <space> --new --json"
@@ -976,10 +1031,16 @@ brainstorm_mod_asks_ocnus_and_shows_the_chat() {
   printf '%s\n' "$code" | grep -qxF '    if (!panes().some((p) => p.terminal === this.chat)) return [NO_TAB(this.chat), true];' &&
     printf '%s\n' "$code" | grep -qxF '    return [NOT_SHOWN(this.chat), true];' ||
     fail "main.js does not tell a chat in no tab from one the agent block does not show"
-  # Each look redraws the header when its line has changed.
-  printf '%s\n' "$code" | awk '/^  look\(cx\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' | grep -qxF '    this.redraw(cx);' &&
-    printf '%s\n' "$code" | grep -qxF '    if (JSON.stringify(this.line()) !== this.drawn) cx.notify();' ||
-    fail "main.js does not redraw the header at a look when its line has changed"
+  # Each look redraws the header when what it draws has changed: its line, or
+  # a chat in its row, as when a chat takes its topic's name.
+  look=$(awk '/^  look\(cx\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' <<< "$code")
+  draw=$(awk '/^  render\(\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' <<< "$code")
+  grep -qxF '    this.redraw(cx);' <<< "$look" &&
+    grep -qxF '    if (JSON.stringify(this.drawing()) !== this.drawn) cx.notify();' <<< "$code" &&
+    grep -qxF '    return [...this.line(), here ? this.chats.map((c) => [c.id, c.name]) : []];' <<< "$code" &&
+    grep -qxF '    const drawing = this.drawing();' <<< "$draw" &&
+    grep -qxF '    this.drawn = JSON.stringify(drawing);' <<< "$draw" ||
+    fail "main.js does not redraw the header at a look when its line, or a chat's name, has changed"
   runner=$(printf '%s\n' "$code" | awk '/^  async ocnus\(args\) \{/{ on = 1 } on { print } on && /^  }/{ exit }')
   [ -n "$runner" ] || { fail "main.js has no ocnus(args)"; return; }
   rest=$(printf '%s\n' "$code" | awk '/^  async ocnus\(args\) \{/{ on = 1 } !on { print } on && /^  }/{ on = 0 }')
@@ -1000,7 +1061,6 @@ brainstorm_mod_asks_ocnus_and_shows_the_chat() {
   jq -e '.place == "none" and .title == "Brainstorm"' "$ROOT/herdr/mods/brainstorm/mod.json" >/dev/null 2>&1 ||
     fail "herdr/mods/brainstorm/mod.json is not titled Brainstorm and placed by the layouts alone"
   # A look asks again at once when one of the chats' terminals is gone.
-  look=$(awk '/^  look\(cx\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' <<< "$code")
   grep -qxF '    const gone = this.chats.some((c) => this.seen.has(c.terminal) && !herdrSees(c.terminal));' <<< "$look" ||
     fail "main.js does not ask again when one of the chats' terminals is gone"
   # The row of tabs: a strip that scrolls across, of a tab for each chat, each
@@ -1050,7 +1110,7 @@ CASES="brainstorm_starts_a_chat_in_a_space_with_none brainstorm_starts_the_chat_
   brainstorm_finds_the_chat_that_is_running brainstorm_moves_a_chat_in_no_tab_into_one
   brainstorm_turns_off_the_keep_herdr_turns_on brainstorm_keeps_each_spaces_chat_apart
   brainstorm_never_starts_a_second_chat brainstorm_lists_each_chat_of_the_space
-  brainstorm_numbers_each_chat brainstorm_new_starts_another_chat
+  brainstorm_numbers_each_chat brainstorm_names_each_chat_by_its_topic brainstorm_new_starts_another_chat
   brainstorm_close_ends_a_chat_for_good brainstorm_close_ends_a_chat_with_a_draft
   brainstorm_forgets_a_chat_that_ended brainstorm_tells_the_chat_its_space
   brainstorm_runs_on_the_account_billing_names brainstorm_gives_another_harness_no_flags
