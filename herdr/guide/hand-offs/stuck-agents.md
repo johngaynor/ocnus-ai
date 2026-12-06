@@ -48,6 +48,7 @@
   | `word` | Its status in the card list, the first of these that holds: `Stuck` (any agent state but `blocked` and `asked`, or a step that failed), `Permission` (`blocked` on a permission prompt), `Approve?` (breakdown's question for the approval), `Asking` (`blocked` otherwise, or any other question but the wait for the merge, the watch's among them), `Merge?` (the pr step's wait for the merge) and `Working` (the card is running) |
   | `mark` | The word's colour, as the marks of `counts` name them: `stuck` for Stuck, `ready` for a Merge? that is ready to merge, `working` for Working, and `needs-human` for the rest; `null` with no word |
   | `need` | The word's place in the order of need: 0 for Stuck, 1 for Permission, Approve? and Asking, 2 for Merge? and 3 for Working; `null` with no word |
+  | `below` | The ID of the card it is built on, the slice below a stacked slice, as `ocnus task stack` names it, which Agents draws the card's row under while both are running (see [Stacking slices](../../../guide/tasks/stacking-slices.md)); `null` for a card built on no other |
   | `close` | `true` when the card's row in Agents has Close: the card is running, in its write-up phase, for research or in its build phase, and it is Stuck, or its agent's turn has ended in the tab it is looked for in (`idle` or `done`, or no agent running in the tab), or `closing` is `true` |
   | `closing` | `true` while a `task close` that ocnus started in herdr-core waits for the card's agent's turn to end: a live terminal named `ocnus-close-<card>` for a card in its write-up phase or for research, or `ocnus-close-build-<card>` for a card in its build phase, with the card in lower case (see [Putting the write-up away](../putting-the-write-up-away.md)) |
 
@@ -58,6 +59,8 @@
     A research card is running while its write-up tab is open, until the card is closed.
   - `word`: `null` when none holds.
     The approval and the merge are told as `task asks` tells them.
+  - `below`: `null` for a card that is not stacked, and for the bottom slice of a stack on GitHub.
+    It stays once the slice below has merged, as `task stack` goes on naming that slice.
   - `close`: The rule is the same in every phase, so a card in its build phase has it when it is Stuck, and while its pull requests wait on you to merge them, once its agent's turn has ended.
     `false` for a card that is not running, as once its tab has closed.
   - `closing`: Read with one `hc ls --json` each time, since that terminal has no labels; `false` with no tab to look in.
