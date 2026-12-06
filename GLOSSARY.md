@@ -45,6 +45,7 @@ Its research step names merged next once the human closes the card, which moves 
 A quick card, one started with `task new --quick` or one define hands on to the quick step, goes through quick in the place of define, plan and breakdown, then start and the steps after it.
 Its quick step writes a short Specification and Plan and names start next once the human approves the card, or names define next when the card gets the full write-up instead.
 Define hands on a card that looks small enough, in a write-up started without `--quick`: it names quick next before it sets the card's type, and only once, so a card that comes back from quick is defined in full.
+A quick card's build step names define next when the change outgrows the card's short Plan and the human has the card written up in full: its task is thrown away, and the card goes through define, plan and breakdown in a new write-up session, whose approval starts a new task.
 
 A hand-off names its step on its `step:` line, as in `step: define`.
 

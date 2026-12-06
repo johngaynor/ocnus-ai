@@ -1786,6 +1786,60 @@ summary: ABC-122 looks quick: one line in web, nothing new, one Done when item, 
   [ "$(q "select count(*) from handoffs where approved is not null")" = 0 ] || fail "recorded an approved line"
 }
 
+# The hand-off sdlc-build records on a quick card whose change outgrew its
+# Plan, once the human has answered that the card is to be written up fully.
+BUILD_BACK='step: build
+status: done
+next: define
+summary: ABC-122 needs more than its quick Plan says: a second file and a test of its own. The human chose the full write-up, so nothing was built past the Plan.'
+# Breakdown's approval of a card, by the human.
+BREAKDOWN_APPROVE='step: breakdown
+status: done
+next: start
+summary: Approved as one piece.'
+
+# Build hands on to define only for a quick card: one whose latest done row
+# with start next, its approval, is the quick step's. For a card with no row,
+# and for one breakdown approved, build done with define next is refused,
+# saying so, and nothing is recorded. For a quick card it is recorded as any
+# done block is, and the card then stands on define, as its log says. Once
+# the full write-up that follows has had breakdown approve the card, it is no
+# quick card any more, so its build step cannot hand it back again.
+case_handoff_takes_build_on_to_define_for_a_quick_card_alone() {
+  demo
+  local n
+  refused "$BUILD_BACK" 'build hands on to define only for a quick card'
+  hand "$BREAKDOWN_APPROVE" >/dev/null 2>&1 || fail "task handoff refused breakdown's approval"
+  put 2026-01-01T10:00:00Z start done refresh
+  n=$(rows)
+  out=$(hand "$BUILD_BACK" 2>&1) && fail "took build done with define next for a card breakdown approved: $out"
+  case $out in
+    *'build hands on to define only for a quick card'*'Nothing was recorded'*) ;;
+    *) fail "did not say build hands on to define only for a quick card: $out" ;;
+  esac
+  [ "$(rows)" = "$n" ] || fail "recorded a refused hand-off: $(rows) rows, not $n"
+  hand "$QUICK_ASK" >/dev/null && hand "$QUICK_ANSWER" >/dev/null && hand "$QUICK_APPROVE" >/dev/null 2>&1 ||
+    fail "task handoff refused the quick question, its answer or the approval"
+  put 2026-01-01T11:00:00Z start done refresh
+  hand 'step: refresh
+status: done
+next: build
+summary: Nothing has merged since the Plan was written.' >/dev/null || fail "task handoff refused refresh done"
+  out=$(hand "$BUILD_BACK" 2>"$TMP/err") || fail "task handoff refused build done with define next for a quick card: $(cat "$TMP/err")"
+  [ "$out" = "$BUILD_BACK" ] || fail "did not print the block back as it is: $out"
+  [ "$(q "select step || ' ' || status || ' ' || next from handoffs order by id desc limit 1")" = 'build done define' ] ||
+    fail "wrong last row: $(q 'select step, status, next from handoffs order by id desc limit 1')"
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  j_is .stand define
+  out=$("$E" task log demo ABC-122) || fail "task log exited non-zero: $out"
+  log_has '^[0-9T:Z-]+  build +done, then define'
+  hand "$BREAKDOWN_APPROVE" >/dev/null 2>&1 || fail "task handoff refused breakdown's approval of the full write-up"
+  put 2026-01-01T12:00:00Z start done refresh
+  n=$(rows)
+  out=$(hand "$BUILD_BACK" 2>&1) && fail "took build done with define next for a card breakdown approved since: $out"
+  [ "$(rows)" = "$n" ] || fail "recorded a refused hand-off: $(rows) rows, not $n"
+}
+
 # Put a row for a card of demo straight into the store at a set time. The
 # store has to exist first, so each case that uses this records one row for
 # another card.
