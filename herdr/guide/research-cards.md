@@ -16,17 +16,26 @@ ocnus task new <space> <card>
   The tab starts in the worktree when the space has one repo, where Claude Code may ask once to trust the repo, and otherwise in the task's folder, where the space's doc is linked.
   A card has one task, so while a research card has one, where its agent works or was left, `task new` refuses the card before it makes anything, and says where the task is.
   When no tab can be opened for it, the task is removed at once.
-- **It reads, searches and runs code, and changes nothing but the card and its task.**
+- **It reads, searches and runs code, and changes nothing but the card, its task and the cards you approve.**
   The profile has `Bash`, `Read`, `WebSearch` and `WebFetch`, and no `Edit` or `Write`.
   The agent reads the space's repos and the web, and runs code, such as tests that fail, only in the task's worktrees, installing what it needs there the way each repo's docs say, never in a repo's own checkout.
-  It commits and pushes nothing, and changes nothing in Linear but the card's three sections.
+  It commits and pushes nothing, changes nothing in Linear but the card's three sections, and makes no card but those you approve.
 - **It writes three sections on the card**, below its description, which is left as it was.
   The Question says what the card asks and what would count as an answer.
-  The Findings open with the answer, or say that none was found and what was tried, and are left open, since you read them to close the card.
+  The Findings open with the answer, or say that none was found and what was tried, and are left open, since you read them to choose the cards to make.
+  They end with the cards the agent proposes to build from what it found, under `### Proposed cards`, numbered, each with a title, what to change and why, or with `No cards proposed` and why.
   The Notes, folded away, are the material the Findings rest on.
-- **It asks you once**, as `needs-human`, whether to close the card or look further, which `task asks` lists as a choice and `task answer` types into its tab.
+- **It asks you once**, as `needs-human`, which of the cards to make, with the options `make all of them`, `make some of them, by number` and `make none of them`, or whether to `look further`, which `task asks` lists as a choice and `task answer` types into its tab.
+  To make some of them, answer in your own words with their numbers, such as `make 1 and 3`.
+  When the Findings propose no card, it asks instead whether to `close it` or `look further`.
   Each round of looking further puts the sections it changed in their places, with `--replace`, and asks again.
-- **Closing it ends the card.**
+- **It makes the cards you approve**, and no others, each with `ocnus linear new <space> --team <the card's team> --related <card>`, in the Backlog of the card's team, related to the card.
+  `linear new --related` reads the card first, so that it makes nothing when Linear does not have it, then makes the new card and records the relation, reading each back.
+  `linear read` shows each card related to a card on a `Related:` line, so a session that starts again on the card never makes one twice.
+  Then the agent writes the Findings again, naming each card made by its ID, and each one you did not approve as not made.
+  A card made but not related is never made again: the agent relates the two with the Linear tools, or names both in its hand-off's `flags`, for you to relate in Linear.
+  Each card made waits in Backlog for the normal write-up, which `task new` starts: the agent writes none up and starts none.
+- **The card ends once the cards you approve are made, or when you approve none.**
   The agent records `research` `done` with `merged` next, the one next step a research hand-off that is `done` takes.
   Recording it moves the card to its team's first completed status (Done), as a merge does, then puts the research session away as `task start` puts a write-up session away: `task close`, started detached in herdr-core, ends the agent once its turn does, throws the card's task away and closes its tab (see [Putting the write-up away](putting-the-write-up-away.md)).
   Nothing merged, so `task log` shows that end as `research  done, then closed`, the card as closed, and its `word` as `Closed`, and `ocnus usage` does not count the card among the week's merged ones.
