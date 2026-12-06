@@ -1796,17 +1796,32 @@ task_research_prompt_drives_the_research() {
   ! grep -qF 'ocnus task start' "$prompt" || fail "the task-research prompt starts a task"
 }
 
-# The research step reads and searches alone: it runs no code, changes
-# nothing in the space, commits nothing, pushes nothing and opens no pull
-# request. Its profile has no Edit or Write tool, and it says so.
-research_changes_nothing_but_the_card() {
-  local text want
-  text=$(research_skill)
+# The research step reads and searches, and runs code only in the
+# worktrees of the card's task, never in a repo's own checkout. It changes
+# nothing else in the space, leaves each worktree on no branch, commits
+# nothing, pushes nothing and opens no pull request. Its profile has no Edit
+# or Write tool, and says the same. Lines are joined, so a sentence a line
+# break splits is still found.
+research_runs_code_only_in_its_task() {
+  local text profile want
+  text=$(research_skill | tr '\n' ' ')
   [ -n "$text" ] || { fail "there is no skills/sdlc-research/SKILL.md"; return; }
-  for want in 'Run no code' 'Change nothing in the space' 'no Edit or Write tool' 'Commit nothing' \
-      'Push nothing and open no pull request' 'WebSearch' 'WebFetch' 'ocnus linear read <card ID>'; do
+  for want in "Run code only in the card's task" 'a worktree of each of the space'"'"'s repos, detached there' \
+      "Never run code in a repo's own checkout" 'the way the repo'"'"'s docs say' \
+      'Change nothing in the space but the task' 'leave each worktree on no branch' 'no Edit or Write tool' \
+      'Commit nothing' 'Push nothing and open no pull request' 'WebSearch' 'WebFetch' 'ocnus linear read <card ID>'; do
     case $text in *"$want"*) ;; *) fail "sdlc-research does not say: $want" ;; esac
   done
+  case $(printf '%s' "$text" | tr '[:upper:]' '[:lower:]') in
+    *'run no code'* | *'runs no code'*) fail "sdlc-research still says it runs no code" ;;
+  esac
+  profile=$(tr '\n' ' ' < "$REPO/agents/ocnus-research.md")
+  for want in "only in the worktrees of the card's task, never in a repo's own checkout" 'no Edit or Write tool'; do
+    case $profile in *"$want"*) ;; *) fail "the research profile does not say: $want" ;; esac
+  done
+  case $(printf '%s' "$profile" | tr '[:upper:]' '[:lower:]') in
+    *'run no code'*) fail "the research profile still says it runs no code" ;;
+  esac
 }
 
 # It writes each of its three sections with the command, below the card's
@@ -1870,7 +1885,7 @@ define_stops_on_a_research_card() {
 }
 
 RESEARCH_CASES="research_profile_has_only_its_tools task_research_prompt_drives_the_research
-  research_changes_nothing_but_the_card research_writes_its_sections_with_the_command
+  research_runs_code_only_in_its_task research_writes_its_sections_with_the_command
   research_always_asks_once research_closes_the_card_with_merged_next define_stops_on_a_research_card"
 
 # --- the brief --------------------------------------------------------------

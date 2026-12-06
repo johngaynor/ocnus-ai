@@ -25,11 +25,19 @@
 # the Claude session it was started with, when it started, and whether it is
 # being closed. The rows are in the order the chats started, which is the
 # order of their tabs. Each chat's terminal has the label
-# ocnus.brainstorm.chat=<ID>, which ties it to its row. A chat is named Chat
-# and its number, the lowest no other open chat of the space has, and its
-# terminal brainstorm-<space> for Chat 1, as the one chat's was, and
+# ocnus.brainstorm.chat=<ID>, which ties it to its row. A chat's number is
+# the lowest no other open chat of the space has, and its terminal is named
+# brainstorm-<space> for Chat 1, as the one chat's was, and
 # brainstorm-<space>-<n> after that, so hc still refuses to start one chat
 # twice.
+#
+# A chat is named after what it is about once it has been written to:
+# Claude Code titles its terminal Claude Code, then after the chat's topic,
+# and brainstorm_find reads that title, which hc get gives. Until then, and
+# always for a chat another harness runs, whose title may be anything, it is
+# named Chat and its number (brainstorm_chat_name). The name is not
+# recorded: each run reads the titles again, so a chat takes its topic's name
+# at the first run after Claude Code gives it one.
 #
 # A terminal is started before its row is written, and a live terminal with
 # a chat label but no row is recorded from its label. So a row with no live
@@ -76,6 +84,9 @@ BRAINSTORM_LABEL=ocnus.brainstorm
 BRAINSTORM_CHAT_LABEL=ocnus.brainstorm.chat
 # The name of each chat's tab, which its ocnus.tab label gives it.
 BRAINSTORM_TAB=Brainstorm
+# The title Claude Code gives a chat's terminal until the chat has a topic,
+# which is no name for it.
+BRAINSTORM_UNTITLED='Claude Code'
 # The tools of claude's own that change files, which a chat has not got.
 BRAINSTORM_NO_TOOLS=Edit,Write,NotebookEdit
 BRAINSTORM_USAGE='usage: ocnus brainstorm <space> [--new | --close <chat>] [--json]'
@@ -89,11 +100,12 @@ BRAINSTORM_EXIT_WAIT=5
 BRAINSTORM_SEP=$'\x1f'
 
 # The chats a run lists, in the order of their tabs, which brainstorm_sync
-# and brainstorm_start leave for brainstorm_say: each one's ID, terminal and
-# number, and in BS_NEW the IDs of those this run started. BRAINSTORM_LIVE
-# is how many live terminals herdr-core labels as the space's chats, those
+# and brainstorm_start leave for brainstorm_say: each one's ID, terminal,
+# number and title, which is empty when its terminal has none or hc cannot
+# say, and in BS_NEW the IDs of those this run started. BRAINSTORM_LIVE is
+# how many live terminals herdr-core labels as the space's chats, those
 # being closed and those hc cannot say more of too.
-BS_IDS=() BS_TERMS=() BS_NUMS=() BS_NEW=()
+BS_IDS=() BS_TERMS=() BS_NUMS=() BS_TITLES=() BS_NEW=()
 BRAINSTORM_LIVE=0
 
 # The name of the space's chat number n in herdr-core: brainstorm-<space> for
@@ -194,10 +206,14 @@ brainstorm_closing() {
 # Print each live terminal herdr-core labels as a chat of the space, in the
 # order hc lists them, a line each, with BRAINSTORM_SEP between its values:
 # its address; known, or unknown when hc cannot say more of it; its chat ID,
-# empty for a terminal with no chat label; and, for brainstorm_settle,
-# whether it is in a tab, with a herdr.space label, and whether its keep is
-# on, each true or false. Fails when herdr-core cannot be asked, or its
-# answer cannot be read.
+# empty for a terminal with no chat label; for brainstorm_settle, whether it
+# is in a tab, with a herdr.space label, and whether its keep is on, each
+# true or false; and its title, which names the chat (brainstorm_chat_name),
+# empty when it has none. A title is the program's text, so each control
+# character in it becomes a space (PLAIN_DEF, in linear.sh), which keeps it
+# on its line and out of the terminal's control, and a title of spaces alone
+# is none. Fails when herdr-core cannot be asked, or its answer cannot be
+# read.
 #   brainstorm_find <space>
 brainstorm_find() {
   local out t got
@@ -206,13 +222,16 @@ brainstorm_find() {
     jq -r '.terminals[]? | select((.state // "live") == "live") | .address | strings' 2>/dev/null) || return 1
   for t in $out; do
     if got=$(hc_cmd get "$t" --json 2>/dev/null) &&
-      got=$(printf '%s' "$got" | jq -r --arg k "$BRAINSTORM_CHAT_LABEL" --arg sep "$BRAINSTORM_SEP" '
+      got=$(printf '%s' "$got" | jq -r --arg k "$BRAINSTORM_CHAT_LABEL" --arg sep "$BRAINSTORM_SEP" "$PLAIN_DEF"'
         [((.labels | objects | .[$k] | strings) // ""),
           ((.labels | objects | .["herdr.space"] | strings | length > 0) // false | tostring),
-          (.keep == true | tostring)] | join($sep)' 2>/dev/null) && [ -n "$got" ]; then
+          (.keep == true | tostring),
+          ((.title | strings | plain | select(explode | any(. != 32))) // "")] | join($sep)' 2>/dev/null) &&
+      [ -n "$got" ]; then
       printf '%s%sknown%s%s\n' "$t" "$BRAINSTORM_SEP" "$BRAINSTORM_SEP" "$got"
     else
-      printf '%s%sunknown%s%s%s\n' "$t" "$BRAINSTORM_SEP" "$BRAINSTORM_SEP" "$BRAINSTORM_SEP" "$BRAINSTORM_SEP"
+      printf '%s%sunknown%s%s%s%s\n' "$t" "$BRAINSTORM_SEP" "$BRAINSTORM_SEP" "$BRAINSTORM_SEP" "$BRAINSTORM_SEP" \
+        "$BRAINSTORM_SEP"
     fi
   done
 }
@@ -289,21 +308,23 @@ brainstorm_ended() {
 # --- keeping the record up to date --------------------------------------------
 
 # Bring the record of the space's chats up to date with what herdr-core runs,
-# and leave the chats to list in BS_*. Each live terminal with a chat label
-# but no row is recorded from its label, and each with none is labelled with
-# a new ID and recorded with no session. Each chat that is not being closed
-# is settled (brainstorm_settle). Each row whose chat no live terminal runs
-# is dropped, before any chat is recorded, so that a chat recorded now takes
-# the number of one that ended, unless hc cannot say more of a live terminal
-# of the space, which may be its; that row is then listed with that
-# terminal. A chat hc will not label is listed this once, with a number no
-# row has, and is not recorded. It writes only what changed, and dies when
-# herdr-core or the record cannot be read.
+# and leave the chats to list in BS_*, each with its terminal's title. Each
+# live terminal with a chat label but no row is recorded from its label, and
+# each with none is labelled with a new ID and recorded with no session. Each
+# chat that is not being closed is settled (brainstorm_settle). Each row
+# whose chat no live terminal runs is dropped, before any chat is recorded,
+# so that a chat recorded now takes the number of one that ended, unless hc
+# cannot say more of a live terminal of the space, which may be its; that row
+# is then listed with that terminal, and no title. A chat hc will not label
+# is listed this once, with a number no row has, and is not recorded. It
+# writes only what changed, and dies when herdr-core or the record cannot be
+# read.
 #   brainstorm_sync <space> <its folder>
 brainstorm_sync() {
-  local name=$1 dir=$2 rows found t state id intab keep number closing session i k u=0 changed=0 live=' '
-  local -a r_id=() r_num=() r_closing=() f_id=() f_t=() unknown=() gone=() new_id=() new_t=() t_id=() t_t=()
-  BS_IDS=() BS_TERMS=() BS_NUMS=() BS_NEW=()
+  local name=$1 dir=$2 rows found t state id intab keep title number closing session i k u=0 changed=0 live=' '
+  local -a r_id=() r_num=() r_closing=() f_id=() f_t=() f_title=() unknown=() gone=() new_id=() new_t=()
+  local -a t_id=() t_t=() t_title=()
+  BS_IDS=() BS_TERMS=() BS_NUMS=() BS_TITLES=() BS_NEW=()
   BRAINSTORM_LIVE=0
   # The record is read before herdr-core is asked, so that a row another run
   # writes in between is not dropped: its terminal may have started after
@@ -318,7 +339,7 @@ brainstorm_sync() {
     r_closing+=("$closing")
   done <<< "$rows"
   # On a descriptor of its own, so that nothing the loop runs reads the list.
-  while IFS=$BRAINSTORM_SEP read -r t state id intab keep <&3; do
+  while IFS=$BRAINSTORM_SEP read -r t state id intab keep title <&3; do
     [ -n "$t" ] || continue
     BRAINSTORM_LIVE=$((BRAINSTORM_LIVE + 1))
     if [ "$state" != known ]; then
@@ -331,6 +352,7 @@ brainstorm_sync() {
       if ! brainstorm_settle "$name" "$dir" "$t" "$intab" "$keep" "$id"; then
         t_id+=("$id")
         t_t+=("$t")
+        t_title+=("$title")
         continue
       fi
       new_id+=("$id")
@@ -353,6 +375,7 @@ brainstorm_sync() {
     live="$live$id "
     f_id+=("$id")
     f_t+=("$t")
+    f_title+=("$title")
   done 3<<< "$found"
   if [ "${#unknown[@]}" = 0 ]; then
     i=0
@@ -382,15 +405,18 @@ brainstorm_sync() {
       r_closing+=("$closing")
     done <<< "$rows"
   fi
-  # Each row not being closed, in order, with its live terminal, or with a
-  # terminal hc cannot say more of, which may be its.
+  # Each row not being closed, in order, with its live terminal and its
+  # title, or with a terminal hc cannot say more of, which may be its.
   i=0
   while [ "$i" -lt "${#r_id[@]}" ]; do
     if [ "${r_closing[$i]}" != 1 ]; then
-      t=''
+      t='' title=''
       k=0
       while [ "$k" -lt "${#f_id[@]}" ]; do
-        if [ "${f_id[$k]}" = "${r_id[$i]}" ]; then t=${f_t[$k]}; break; fi
+        if [ "${f_id[$k]}" = "${r_id[$i]}" ]; then
+          t=${f_t[$k]} title=${f_title[$k]}
+          break
+        fi
         k=$((k + 1))
       done
       if [ -z "$t" ] && [ "$u" -lt "${#unknown[@]}" ]; then
@@ -401,6 +427,7 @@ brainstorm_sync() {
         BS_IDS+=("${r_id[$i]}")
         BS_TERMS+=("$t")
         BS_NUMS+=("${r_num[$i]}")
+        BS_TITLES+=("$title")
       fi
     fi
     i=$((i + 1))
@@ -414,6 +441,7 @@ brainstorm_sync() {
     BS_IDS+=("${t_id[$i]}")
     BS_TERMS+=("${t_t[$i]}")
     BS_NUMS+=("$number")
+    BS_TITLES+=("${t_title[$i]}")
     i=$((i + 1))
   done
 }
@@ -446,11 +474,11 @@ brainstorm_prepare() {
 
 # Start the space's chat number n in herdr-core, in a new Brainstorm tab of
 # the space, with a new ID as its chat label and, for claude, a new session
-# ID; record it, and list it last in BS_*. It runs in the background, as no
-# terminal's child, with no --keep, in the human's login shell, which exec
-# hands it over to. When hc will not run it, it fails, leaving what hc said
-# in BRAINSTORM_WHY, and in BRAINSTORM_HELD 1 when hc said a live terminal
-# holds the chat's name.
+# ID; record it, and list it last in BS_*, with no title, since nobody has
+# written to it yet. It runs in the background, as no terminal's child, with
+# no --keep, in the human's login shell, which exec hands it over to. When
+# hc will not run it, it fails, leaving what hc said in BRAINSTORM_WHY, and
+# in BRAINSTORM_HELD 1 when hc said a live terminal holds the chat's name.
 #   brainstorm_start <space> <its folder> <n>
 BRAINSTORM_WHY='' BRAINSTORM_HELD=0
 brainstorm_start() {
@@ -486,6 +514,7 @@ brainstorm_start() {
   BS_IDS+=("$id")
   BS_TERMS+=("$chat")
   BS_NUMS+=("$number")
+  BS_TITLES+=('')
   BS_NEW+=("$id")
 }
 
@@ -644,8 +673,23 @@ brainstorm_args() {
 
 # --- the answer ---------------------------------------------------------------
 
-# Say which chats the space has, from BS_*, in the order of their tabs: as
-# one line of JSON with --json, for the brainstorm mod, as
+# Print a chat's name: once it has been written to, what it is about, the
+# title Claude Code gives its terminal; until then, while Claude Code titles
+# it Claude Code or it has no title, Chat and its number. A chat another
+# harness runs is always Chat and its number, since its title may be
+# anything, such as a folder.
+#   brainstorm_chat_name <n> <title>
+brainstorm_chat_name() {
+  if [ "${HARNESS##*/}" = claude ] && [ -n "$2" ] && [ "$2" != "$BRAINSTORM_UNTITLED" ]; then
+    printf '%s\n' "$2"
+  else
+    printf 'Chat %s\n' "$1"
+  fi
+}
+
+# Say which chats the space has, from BS_*, in the order of their tabs, each
+# by its name (brainstorm_chat_name): as one line of JSON with --json, for
+# the brainstorm mod, as
 #   {"space":"demo","chats":[{"id":"ch…","terminal":"t9","name":"Chat 1"}]}
 # or as a line for each chat, with its name and terminal, and how to see it,
 # after a line saying what --close ended.
@@ -654,7 +698,8 @@ brainstorm_say() {
   local name=$1 json=$2 i=0 out='' word
   if [ "$json" = 1 ]; then
     while [ "$i" -lt "${#BS_IDS[@]}" ]; do
-      out="$out${out:+,}{\"id\":\"$(json_str "${BS_IDS[$i]}")\",\"terminal\":\"$(json_str "${BS_TERMS[$i]}")\",\"name\":\"Chat ${BS_NUMS[$i]}\"}"
+      out="$out${out:+,}{\"id\":\"$(json_str "${BS_IDS[$i]}")\",\"terminal\":\"$(json_str "${BS_TERMS[$i]}")\""
+      out="$out,\"name\":\"$(json_str "$(brainstorm_chat_name "${BS_NUMS[$i]}" "${BS_TITLES[$i]}")")\"}"
       i=$((i + 1))
     done
     printf '{"space":"%s","chats":[%s]}\n' "$(json_str "$name")" "$out"
@@ -669,7 +714,7 @@ brainstorm_say() {
   while [ "$i" -lt "${#BS_IDS[@]}" ]; do
     word=''
     case " ${BS_NEW[*]-} " in *" ${BS_IDS[$i]} "*) word='Started ' ;; esac
-    say "  ${word}Chat ${BS_NUMS[$i]}, in terminal ${BS_TERMS[$i]}. To see it here: hc attach ${BS_TERMS[$i]}"
+    say "  ${word}$(brainstorm_chat_name "${BS_NUMS[$i]}" "${BS_TITLES[$i]}"), in terminal ${BS_TERMS[$i]}. To see it here: hc attach ${BS_TERMS[$i]}"
     i=$((i + 1))
   done
 }

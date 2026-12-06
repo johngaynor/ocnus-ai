@@ -1,7 +1,8 @@
 # Tasks: the Brainstorm chat
 
 Each space has one or more Claude chats of its own, outside the card flow, each its own conversation, where you think out loud, ask about the space's code, and have an idea made into a card.
-On the `vibe` layout they are under the card list, as a row of tabs named `Chat 1`, `Chat 2` and so on, and you type to the one that shows: a click on a tab shows its chat, `+` starts another, and × ends one for good.
+On the `vibe` layout they are under the card list, as a row of tabs, and you type to the one that shows: a click on a tab shows its chat, `+` starts another, and × ends one for good.
+Each tab is named `Chat 1`, `Chat 2` and so on until you have written to its chat, then after what the chat is about.
 A chat starts by itself the first time the space is shown, and again once the last one has ended, such as when you `/exit` it: the `brainstorm` mod runs `ocnus brainstorm <space> --json`, which finds the space's chats in herdr-core, or starts one there when none is running.
 Each runs in a tab of the space named Brainstorm, which Herdr's tab bar shows on `default`.
 The chats keep running while you show another space, switch layouts or close the Herdr app, so each space keeps its chats and their conversations.

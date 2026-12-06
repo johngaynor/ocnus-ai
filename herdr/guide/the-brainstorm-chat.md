@@ -16,7 +16,10 @@ ocnus linear new <space> [--team <team>] [--json] <title>   # the description on
 - **Several chats, in tabs.**
   Under the header line, the mod draws the space's chats as a row of tabs, in the order they started, each with its name and an ×, the one that shows marked, and `+` after them.
   The tabs are in a strip that scrolls across, so `+` stays in view however many there are, and on `vibe` the header is 80px: its line over the row of tabs.
-  Each chat is named `Chat` and the lowest number no other open chat of the space has, so the chat started beside `Chat 1` and `Chat 3` is `Chat 2`.
+  Each chat has the lowest number no other open chat of the space has, so the chat started beside `Chat 1` and `Chat 3` is `Chat 2`, and is named `Chat` and its number until you have written to it.
+  Then it is named after what it is about: Claude Code titles the chat's terminal `Claude Code`, then after its topic, such as `Linear research bots`, and `ocnus brainstorm` gives that title as the chat's name, which its tab shows, cut short, from the mod's next ask for the chats.
+  Each control character in a title becomes a space, since a title is the program's text.
+  A chat another harness runs, set with `OCNUS_HARNESS`, keeps `Chat` and its number, since its title may be anything.
   A click on a tab shows its chat at once, with its conversation as you left it, and what you type goes to the chat that shows.
   `+` runs `ocnus brainstorm <space> --new`, which starts another chat beside the ones running and lists them all, the new one last, and the new chat shows.
   × runs `ocnus brainstorm <space> --close <chat>`, with the chat's ID, which ends that chat at once and for good: one that waits for you is sent `/exit`, and killed only when it still runs 5 seconds later, and one that is busy is killed.
@@ -32,7 +35,7 @@ ocnus linear new <space> [--team <team>] [--json] <title>   # the description on
   It runs in your login shell, which hands over to it, and without `--keep`, so its terminal ends when it does, and a live terminal with its label is always the chat.
   Herdr turns core keep on for a terminal it takes into a tab, which would bring a bare shell back under the chat's label after a restart, so `ocnus brainstorm` turns it off again each time it finds the chat.
   A chat that has ended is gone with its conversation, and the one started in its place is new.
-  `ocnus brainstorm` keeps a record of each space's open chats in its hand-off store, in the order they started, with each one's number and the Claude session it started with, so that each answer lists the same chats, in the same order and with the same names.
+  `ocnus brainstorm` keeps a record of each space's open chats in its hand-off store, in the order they started, with each one's number and the Claude session it started with, so that each answer lists the same chats, in the same order and with the same numbers.
   A chat is started before it is recorded, so a record whose chat no longer runs is of one that has ended, and is dropped.
 - **Each runs in a tab of the space, named Brainstorm.**
   Herdr's agent block shows only a terminal the app shows in a tab, so each chat's terminal has Herdr's own labels, `herdr.space` and `herdr.tab`, which make the app show a terminal it did not start as a tab of that space, as it shows an agent started while the app was closed.

@@ -298,9 +298,11 @@ task_handoff() {
   #     hand-off, moves the card to Done, and a slice's parent once its
   #     slices are closed, and archives what is closed (merge_linear).
   #     A research card's end, research done with merged next, moves it the
-  #     same way. It has no task to finish, so its session, which recorded
-  #     the end, is put away once its turn ends, as `task start` puts a
-  #     write-up session away (start_close, in close.sh).
+  #     same way. Its task, on no branch, merged nothing, so there is no
+  #     task to finish: its session, which recorded the end, is put away
+  #     once its turn ends, as `task start` puts a write-up session away,
+  #     and its task is thrown away before its tab closes (start_close and
+  #     task_close, in close.sh).
   if [ "$status" = done ] && [ "$step" = breakdown ] && [ "$next" = start ]; then
     local moves kept=''
     moves=$(linear_move_note "$card" approved) || true

@@ -11,9 +11,15 @@ ocnus task new <space> <card>
 - **`task new` starts a research agent for it**, in the tab named after the card, in the write-up agent's place, once Linear has said the card's type (see [Writing the card up: the checks](writing-the-card-up/the-checks.md)).
   Start in the Cards panel runs the same command.
   `claude` starts with the research phase profile, [../agents/ocnus-research.md](../../agents/ocnus-research.md), on the `write-up` profile's model and effort, and its first message is [prompts/task-research.md](../../prompts/task-research.md), which names the `sdlc-research` skill alone.
-- **It reads and searches, and changes nothing but the card.**
+- **It works in a task of its own**, which `task new` makes before it opens the tab, as `task start` makes one (see [Starting the work: targets and worktrees](starting-the-work/targets-and-worktrees.md)): a folder in the space's `tasks/` folder, `tasks/<card>-<short name>`, holding a worktree of each of the space's repos, from its default branch after a fetch.
+  Each worktree is detached there, on no branch, so no branch is made, here or on the remote, and each repo's own checkout is left as it was.
+  The tab starts in the worktree when the space has one repo, where Claude Code may ask once to trust the repo, and otherwise in the task's folder, where the space's doc is linked.
+  A card has one task, so while a research card has one, where its agent works or was left, `task new` refuses the card before it makes anything, and says where the task is.
+  When no tab can be opened for it, the task is removed at once.
+- **It reads, searches and runs code, and changes nothing but the card and its task.**
   The profile has `Bash`, `Read`, `WebSearch` and `WebFetch`, and no `Edit` or `Write`.
-  The agent reads the space's repos and the web, runs no code, commits and pushes nothing, and changes nothing in Linear but the card's three sections.
+  The agent reads the space's repos and the web, and runs code, such as tests that fail, only in the task's worktrees, installing what it needs there the way each repo's docs say, never in a repo's own checkout.
+  It commits and pushes nothing, and changes nothing in Linear but the card's three sections.
 - **It writes three sections on the card**, below its description, which is left as it was.
   The Question says what the card asks and what would count as an answer.
   The Findings open with the answer, or say that none was found and what was tried, and are left open, since you read them to close the card.
@@ -22,10 +28,17 @@ ocnus task new <space> <card>
   Each round of looking further puts the sections it changed in their places, with `--replace`, and asks again.
 - **Closing it ends the card.**
   The agent records `research` `done` with `merged` next, the one next step a research hand-off that is `done` takes.
-  Recording it moves the card to its team's first completed status (Done), as a merge does, then puts the research session away as `task start` puts a write-up session away: `task close`, started detached in herdr-core, ends the agent once its turn does and closes its tab (see [Putting the write-up away](putting-the-write-up-away.md)).
+  Recording it moves the card to its team's first completed status (Done), as a merge does, then puts the research session away as `task start` puts a write-up session away: `task close`, started detached in herdr-core, ends the agent once its turn does, throws the card's task away and closes its tab (see [Putting the write-up away](putting-the-write-up-away.md)).
   Nothing merged, so `task log` shows that end as `research  done, then closed`, the card as closed, and its `word` as `Closed`, and `ocnus usage` does not count the card among the week's merged ones.
   A hand-off for the card after that is refused, since there is nothing more to record.
-- **It has no branch or task.**
+- **`task close` throws the task away whole**, once no agent runs in the card's tab, before it closes the tab, or at once when no tab of the card's is open.
+  It removes each worktree with `git worktree remove --force`, though the agent's runs left changed, untracked or ignored files in it, then the task's folder, with the links and whatever else the runs left there.
+  The worktrees are on no branch, so there is no branch to delete.
+  It checks each worktree first, and throws nothing away when one is not as `task new` made it: on a branch, which may hold work, locked, or one git cannot read.
+  Then it says why, still closes the tab, and exits non-zero, and the task stays for you to look at.
+  It throws away only the task of a card whose latest hand-off is `research` `done`, so a research card that has not ended keeps its task, and so does a card of any other type.
+- **To throw a research card's task away yourself**, as one its agent left when it stopped before you closed the card, so that `task new` can start the card again: in each repo run `git worktree remove --force <space folder>/tasks/<task>/<repo>`, then delete the task's folder and close the card's tab.
+- **It has no branch.**
   `task start` refuses a research card, whether Linear's type or `--type research` says so, and says to start it with `task new`.
   The card list and the Step counts section keep their eight steps, so a research card lights no step box and is on no row of the counts.
 - **`task new` needs Linear to tell a research card.**
