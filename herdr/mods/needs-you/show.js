@@ -2,9 +2,9 @@
 // order to run them, and from the card list and Needs you when a click on
 // the Dashboard opens a card's agent in its own space. A mod imports only
 // from its own folder, so each of the three has this file, the same in each,
-// as test/handoff.sh checks. It is apart from main.js, and imports nothing,
-// so that the tests can run it with node (test/space.sh). So it uses only
-// what any JavaScript has: nothing of Herdr's, and nothing of node's.
+// as test/handoff-cards.sh checks. It is apart from main.js, and imports
+// nothing, so that the tests can run it with node (test/space.sh). So it uses
+// only what any JavaScript has: nothing of Herdr's, and nothing of node's.
 //
 // Why the Brainstorm block is hidden first. On a layout that has it, as vibe
 // does, the block is Herdr's agent block, and shows a Brainstorm chat of the

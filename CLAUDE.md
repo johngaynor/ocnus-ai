@@ -18,6 +18,14 @@ The tests of the areas below use the real tools listed after each area, which ha
 - `events`: `jq` and `sqlite3`
 - `guard`: `git`, `jq` and `sqlite3`
 - `handoff`: `jq` and `sqlite3`
+- `handoff-approval`: `jq` and `sqlite3`
+- `handoff-cards`: `jq` and `sqlite3`
+- `handoff-merge`: `jq` and `sqlite3`
+- `handoff-opened`: `jq` and `sqlite3`
+- `handoff-quick`: `jq` and `sqlite3`
+- `handoff-team-moves`: `jq` and `sqlite3`
+- `handoff-usage`: `jq` and `sqlite3`
+- `handoff-view`: `jq` and `sqlite3`
 - `host`: `git`, `jq`, `perl`, `shasum` and `sqlite3`
 - `install`: `jq` and `sqlite3`
 - `linear`: `jq`
@@ -44,7 +52,7 @@ The tests of the areas below use the real tools listed after each area, which ha
 - `test-runs`: `jq`
 - `usage`: `jq` and `sqlite3`
 
-The `handoff` case that runs the card list's `order.js`, the `memory` tests, the `ocnus-banner` case that runs the Ocnus banner's `pick.js`, the `profile` case that runs the settings mod's `fit.js`, the `space` case that runs the Ocnus spaces panel's `show.js`, and the `test-runs` cases that run the Test runs section's `fit.js`, use the real `node`, which they find on the `PATH` the run starts with, wherever it is, and they fail, saying so, when there is none.
+The `handoff-cards` case that runs the card list's `order.js`, the `memory` tests, the `ocnus-banner` case that runs the Ocnus banner's `pick.js`, the `profile` case that runs the settings mod's `fit.js`, the `space` case that runs the Ocnus spaces panel's `show.js`, and the `test-runs` cases that run the Test runs section's `fit.js`, use the real `node`, which they find on the `PATH` the run starts with, wherever it is, and they fail, saying so, when there is none.
 The `banner` and `progress` cases run ocnus in a terminal, which `in_terminal` in `test/helpers/terminal.sh` makes with `script`.
 No test reaches Linear: a stand-in `curl` answers from canned files.
 Cases run side by side, each in a process of its own, so a case must not depend on another case or on anything outside its own throwaway folder.
