@@ -237,12 +237,12 @@ tools. There are two kinds:
 - **The phase profiles**, `write-up` and `build`, in `agents/`. `claude` starts
   with `ocnus-write-up` for the write-up phase and with `ocnus-build`
   for the build phase.
-  For a research card, `task new` starts `claude` with a third, `ocnus-research`, on the `write-up` profile's model and effort, since it has none of its own.
+  For a research card, `task new` starts `claude` with a third, `ocnus-research`, on the `research` profile's model and effort.
 - **The dev profiles**, `reviewer` and `verifier`, in `.claude/profiles/`. They
   are the `ocnus-reviewer` and `ocnus-verifier` subagents, for work on
   ocnus itself.
 
-`ocnus profile set` gives each of the four it names, `write-up`, `build`, `reviewer` and `verifier`, the model and effort it runs on, and `ocnus-research` runs on the `write-up` profile's.
+`ocnus profile set` gives each of the five it names, `write-up`, `build`, `research`, `reviewer` and `verifier`, the model and effort it runs on.
 
 ## Agent
 

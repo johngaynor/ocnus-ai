@@ -31,10 +31,6 @@
 # the line showing the step that was running, and all that was held back is
 # printed below it, the error with it.
 
-# The rows the picture takes: the banner's 23, the bar, on the row where the
-# cursor waits under the banner, and the line under the bar.
-PROGRESS_ROWS=$((BANNER_ROWS + 1))
-
 # The colours of the bar: the share of the steps that have finished in the
 # rope's, and the rest in the drawing's grey.
 PROGRESS_DONE='38;5;179' PROGRESS_LEFT='38;5;243'
@@ -49,11 +45,13 @@ PROGRESS_DONE='38;5;179' PROGRESS_LEFT='38;5;243'
 PROGRESS_DIR='' PROGRESS_PID='' PROGRESS_WHAT='' PROGRESS_STEPS=0 PROGRESS_AT=0
 PROGRESS_SHOWS='' PROGRESS_STOPPED='' PROGRESS_ENDING='' PROGRESS_GOT=''
 
-# Whether stdout is a terminal that can show the whole picture.
+# Whether stdout is a terminal that can show the whole picture. The rows the
+# picture takes: the banner's 23, the bar, on the row where the cursor waits
+# under the banner, and the line under the bar.
 progress_fits() {
   [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != dumb ] || return 1
   banner_size || return 1
-  [ "$TTY_COLS" -ge "$BANNER_COLS" ] && [ "$TTY_ROWS" -ge "$PROGRESS_ROWS" ]
+  [ "$TTY_COLS" -ge "$BANNER_COLS" ] && [ "$TTY_ROWS" -ge $((BANNER_ROWS + 1)) ]
 }
 
 # Show the picture, for a command with this many steps, or where it cannot

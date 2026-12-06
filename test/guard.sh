@@ -64,7 +64,7 @@ refused() {
 
 # The top-level commands that change the machine: install and update link
 # Herdr's mods and layouts and the skills.
-guard_refuses_install_and_update() {
+case_guard_refuses_install_and_update() {
   guard_machine
   refused install
   refused update
@@ -72,7 +72,7 @@ guard_refuses_install_and_update() {
 }
 
 # Making a space, adding a repo to one, opening one and setting its teams.
-guard_refuses_space_changes() {
+case_guard_refuses_space_changes() {
   guard_machine
   refused space new other
   plain_repo "$HOME/Dev/web"
@@ -83,7 +83,7 @@ guard_refuses_space_changes() {
 
 # Setting a profile changes the settings file, and the reviewer's file in
 # Claude Code's agents folder. Only profile ls reads.
-guard_refuses_profile_changes() {
+case_guard_refuses_profile_changes() {
   guard_machine
   refused profile set build effort high
   refused profile set reviewer model sonnet
@@ -97,7 +97,7 @@ guard_refuses_profile_changes() {
 # card, as sdlc-pr does once its pull requests are open. Whether archiving is
 # on is read in a worktree; turning it on or off changes the settings file,
 # so it is refused, and so is anything else after it.
-guard_refuses_linear_changes() {
+case_guard_refuses_linear_changes() {
   guard_machine
   refused linear key <<< "lin_api_Other0123456789"
   refused linear type ABC-122 feat
@@ -136,7 +136,7 @@ guard_refuses_linear_changes() {
 # permission prompt, which writes its question, the brief of a card's agent,
 # which is a model call and keeps the brief it makes, and starting the task's
 # agent, from the task's folder, as its tab does.
-guard_refuses_task_changes() {
+case_guard_refuses_task_changes() {
   guard_machine
   refused task new demo ABC-122
   refused task start demo ABC-122
@@ -168,7 +168,7 @@ guard_refuses_task_changes() {
 # `tests share` and `tests queue` are refused, and so is anything else after
 # it. Only `tests` and `tests ls`, each alone or with --json, read. `tests
 # run` records a test run in the host's readings, so it is refused too.
-tests_is_refused_in_a_worktree() {
+case_tests_is_refused_in_a_worktree() {
   guard_machine
   refused tests share
   refused tests queue
@@ -185,7 +185,7 @@ tests_is_refused_in_a_worktree() {
 # Turning the breakdown approval off or on changes the settings file, so
 # `approval --breakdown off` and `approval --breakdown on` are refused, and
 # so is anything else after it. Only `approval` alone, or with --json, reads.
-approval_is_refused_in_a_worktree() {
+case_approval_is_refused_in_a_worktree() {
   guard_machine
   refused approval --breakdown off
   refused approval --breakdown on
@@ -197,7 +197,7 @@ approval_is_refused_in_a_worktree() {
 # Turning the chain off or on changes the settings file, so `chain off` and
 # `chain on` are refused, and so is anything else after it. Only `chain`
 # alone, or with --json, reads.
-chain_is_refused_in_a_worktree() {
+case_chain_is_refused_in_a_worktree() {
   guard_machine
   refused chain off
   refused chain on
@@ -209,7 +209,7 @@ chain_is_refused_in_a_worktree() {
 # Turning stacking off or on changes the settings file, so `stack off` and
 # `stack on` are refused, and so is anything else after it. Only `stack`
 # alone, or with --json, reads.
-stack_is_refused_in_a_worktree() {
+case_stack_is_refused_in_a_worktree() {
   guard_machine
   refused stack off
   refused stack on
@@ -223,7 +223,7 @@ stack_is_refused_in_a_worktree() {
 # refused, and so is anything else after it. `billing key --print` changes
 # nothing, but it prints the saved key, so it is refused too. Only `billing`
 # alone, or with --json, reads.
-billing_is_refused_in_a_worktree() {
+case_billing_is_refused_in_a_worktree() {
   guard_machine
   refused billing api
   refused billing subscription
@@ -241,7 +241,7 @@ billing_is_refused_in_a_worktree() {
 # it finds, so `brainstorm` is refused, with --json or without, and for a
 # space whose chat runs too. So are --new, which starts another chat,
 # --close, which ends one, and --show, which records which one shows.
-guard_refuses_brainstorm() {
+case_guard_refuses_brainstorm() {
   guard_machine
   refused brainstorm demo
   refused brainstorm demo --json
@@ -262,7 +262,7 @@ guard_refuses_brainstorm() {
 # the cost file too, so `usage record`, which only an agent's statusLine
 # runs, is refused, with the words or without, whatever is on stdin, and so
 # is anything else after `usage`. Only `usage` alone, or with --json, reads.
-usage_record_is_refused_in_a_worktree() {
+case_usage_record_is_refused_in_a_worktree() {
   guard_machine
   local now
   now=$(date +%s)
@@ -281,7 +281,7 @@ usage_record_is_refused_in_a_worktree() {
 # The guard lists what may run, so a command it does not know is refused,
 # such as one added after it. `project` is no command, so its ls is not a
 # read either.
-guard_refuses_a_command_it_does_not_know() {
+case_guard_refuses_a_command_it_does_not_know() {
   guard_machine
   refused linear nonsense ABC-122
   refused task nonsense demo
@@ -292,7 +292,7 @@ guard_refuses_a_command_it_does_not_know() {
 }
 
 # A copy in a worktree git itself made is a worktree's copy.
-guard_knows_a_worktree_git_made() {
+case_guard_knows_a_worktree_git_made() {
   guard_machine
   plain_repo "$TMP/src"
   git -C "$TMP/src" worktree add -q -b wt "$TMP/wt"
@@ -381,7 +381,7 @@ all_reads() {
 
 # They print what the usual copy prints, and leave the machine exactly as it
 # was, the hand-off store and the settings file included.
-guard_runs_the_reads_and_changes_nothing() {
+case_guard_runs_the_reads_and_changes_nothing() {
   guard_machine
   # A build effort that is not the default, for `profile ls` to read.
   "$E" profile set build effort high >/dev/null || fail "could not set the build's effort to start from"
@@ -443,7 +443,7 @@ options: CSV | JSON' || fail "could not record a question to start from"
 # figures in a card's log, in its JSON and in the space's list, and, with
 # billing on api, the spend `usage` gives. The cost file is opened
 # read-only, and the machine is left exactly as it was.
-guard_reads_what_the_agents_used() {
+case_guard_reads_what_the_agents_used() {
   guard_machine
   printf '%s\n' sk-ant-api03-Guarded0123 | "$E" billing key >/dev/null || fail "could not save an Anthropic key"
   "$E" billing api >/dev/null || fail "billing api exited non-zero"
@@ -480,7 +480,7 @@ usage --json' usual worktree before
 }
 
 # The space commands that read run in a worktree. Making a space is refused.
-guard_runs_the_space_reads() {
+case_guard_runs_the_space_reads() {
   guard_machine
   as_worktree
   local out before
@@ -510,7 +510,7 @@ EOF
   chmod +x "$TMP/bin/sqlite3"
 }
 
-guard_opens_the_store_read_only() {
+case_guard_opens_the_store_read_only() {
   guard_machine
   spy_sqlite
   "$E" task log demo ABC-122 >/dev/null || fail "the usual copy's task log exited non-zero"
@@ -527,7 +527,7 @@ guard_opens_the_store_read_only() {
 # Whether the host is recorded, and the report on its readings, are read in a
 # worktree as the usual copy reads them, and the readings are left as they
 # were.
-guard_lets_host_report_run() {
+case_guard_lets_host_report_run() {
   guard_machine
   # Now is the same for both copies, so that their reports are too.
   printf '#!/usr/bin/env bash\n[ "$*" != +%%s ] || { echo 1795953600; exit 0; }\nexec /bin/date "$@"\n' > "$TMP/bin/date"
@@ -552,7 +552,7 @@ guard_lets_host_report_run() {
 # --card too. Both copies find the same steps and readings, the worktree's
 # opens the hand-off store read-only, and the machine is left as it was. A
 # report with other words than those is still refused.
-guard_lets_a_cards_host_report_run() {
+case_guard_lets_a_cards_host_report_run() {
   guard_machine
   local now=1795953600 usual worktree before form
   # Now is the same for both copies, so that the step under way ends at one
@@ -606,7 +606,7 @@ guard_lets_a_cards_host_report_run() {
 
 # Turning recording on or off makes or deletes the readings, and the
 # recorder writes them.
-guard_refuses_host_on() {
+case_guard_refuses_host_on() {
   guard_machine
   refused host on
   refused host off
@@ -617,7 +617,7 @@ guard_refuses_host_on() {
 
 # --- asked, a worktree's copy acts on the machine ---------------------------
 
-guard_runs_task_start_when_asked() {
+case_guard_runs_task_start_when_asked() {
   guard_machine
   as_worktree
   OCNUS_LIVE=1 "$E" task start demo ABC-122 >/dev/null 2>"$TMP/err" || fail "task start exited non-zero: $(cat "$TMP/err")"
@@ -630,7 +630,7 @@ guard_runs_task_start_when_asked() {
 }
 
 # Asked, the store is opened to write, so a hand-off is recorded.
-guard_records_a_handoff_when_asked() {
+case_guard_records_a_handoff_when_asked() {
   guard_machine
   as_worktree
   OCNUS_LIVE=1 "$E" task handoff demo ABC-122 <<< "$BLOCK" >/dev/null || fail "task handoff exited non-zero"
@@ -638,7 +638,7 @@ guard_records_a_handoff_when_asked() {
 }
 
 # Only 1 asks.
-guard_takes_only_1_as_asking() {
+case_guard_takes_only_1_as_asking() {
   guard_machine
   OCNUS_LIVE=yes refused space new other
   OCNUS_LIVE=0 refused space new other
@@ -646,7 +646,7 @@ guard_takes_only_1_as_asking() {
 
 # Asking is for one run. A line in the env file would leave it on for every
 # run, so the file cannot set it.
-guard_does_not_take_asking_from_the_env_file() {
+case_guard_does_not_take_asking_from_the_env_file() {
   guard_machine
   printf 'OCNUS_LIVE=1\n' >> "$(env_file)"
   refused space new other
@@ -661,7 +661,7 @@ worktree_folder() {
 }
 
 # The usual copy, a main checkout's, run from inside a worktree.
-guard_never_stops_the_main_checkout() {
+case_guard_never_stops_the_main_checkout() {
   worktree_folder
   cd "$TMP/wt" || return
   "$E" space new demo >/dev/null 2>"$TMP/err" || fail "space new exited non-zero: $(cat "$TMP/err")"
@@ -670,7 +670,7 @@ guard_never_stops_the_main_checkout() {
 }
 
 # A copy with no .git, as npm installs it, run from inside a worktree.
-guard_never_stops_an_npm_install() {
+case_guard_never_stops_an_npm_install() {
   rm -rf "$REPO/.git"
   worktree_folder
   cd "$TMP/wt" || return
@@ -681,7 +681,7 @@ guard_never_stops_an_npm_install() {
 
 # A .git file that is not a worktree's, such as a submodule's, or one under a
 # folder that only happens to be called worktrees, is not guarded.
-guard_leaves_other_git_files_alone() {
+case_guard_leaves_other_git_files_alone() {
   rm -rf "$REPO/.git"
   printf 'gitdir: %s\n' "$TMP/super/.git/modules/repo" > "$REPO/.git"
   "$E" space new demo >/dev/null 2>"$TMP/err" || fail "with a submodule's .git: $(cat "$TMP/err")"
@@ -695,7 +695,7 @@ guard_leaves_other_git_files_alone() {
 # command that changes the machine, and the command that runs it for real,
 # which does: asked, the worktree's copy makes the space and trusts its
 # folder.
-guard_says_which_copy_to_run() {
+case_guard_says_which_copy_to_run() {
   guard_machine
   as_worktree
   local out want live
@@ -713,23 +713,10 @@ guard_says_which_copy_to_run() {
 }
 
 # A word with a space in it is quoted, so the command can be pasted.
-guard_quotes_the_command_it_gives() {
+case_guard_quotes_the_command_it_gives() {
   guard_machine
   as_worktree
   local out
   out=$("$E" space add demo "$HOME/My repos/web" 2>&1)
   case $out in *"OCNUS_LIVE=1 $REPO/cli/ocnus space add demo '$HOME/My repos/web'") ;; *) fail "did not quote the path: $out" ;; esac
 }
-
-CASES="guard_refuses_install_and_update guard_refuses_space_changes
-guard_refuses_profile_changes guard_refuses_linear_changes guard_refuses_task_changes
-tests_is_refused_in_a_worktree approval_is_refused_in_a_worktree billing_is_refused_in_a_worktree
-chain_is_refused_in_a_worktree stack_is_refused_in_a_worktree usage_record_is_refused_in_a_worktree guard_refuses_brainstorm
-guard_refuses_a_command_it_does_not_know
-guard_lets_host_report_run guard_lets_a_cards_host_report_run guard_refuses_host_on
-guard_knows_a_worktree_git_made
-guard_runs_the_reads_and_changes_nothing guard_reads_what_the_agents_used guard_runs_the_space_reads guard_opens_the_store_read_only
-guard_runs_task_start_when_asked guard_records_a_handoff_when_asked
-guard_takes_only_1_as_asking guard_does_not_take_asking_from_the_env_file
-guard_never_stops_the_main_checkout guard_never_stops_an_npm_install guard_leaves_other_git_files_alone
-guard_says_which_copy_to_run guard_quotes_the_command_it_gives"

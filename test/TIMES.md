@@ -1056,12 +1056,11 @@ for d in cli herdr skills prompts agents .claude; do ln -sfn "$C/$d" "$H/$d"; do
 cat > "$H/test/install.sh" <<'CASE'
 # One case, which holds its turn in the pool until $HOLD/release is there,
 # for at most two hours.
-hold() {
+case_hold() {
   local n=0
   : > "$HOLD/held"
   until [ -e "$HOLD/release" ] || [ "$n" -ge 7200 ]; do sleep 1; n=$((n + 1)); done
 }
-CASES=hold
 CASE
 (cd "$H" && HOLD=$H OCNUS_TEST_JOBS=1 exec bash test/run.sh install) > "$M/holder.out" 2>&1 &
 holder=$!
