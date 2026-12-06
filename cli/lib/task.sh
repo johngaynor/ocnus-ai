@@ -29,6 +29,15 @@ CARD_PROMPT=$REPO/prompts/task-new.md
 # that answers the question, and this first message, filled in the same way.
 RESEARCH_SKILLS='sdlc-research'
 RESEARCH_PROMPT=$REPO/prompts/task-research.md
+# A card started with --quick is written up on the quick path: one step,
+# quick, whose skill writes a short Specification and Plan in place of
+# define, plan and breakdown, and asks the human to approve the card. The
+# agent falls back to the full write-up, with the three skills of a card
+# started without it, when the card fails a quick test or the human asks for
+# it, so all four are checked. Its first message is this one, filled in the
+# same way.
+QUICK_SKILLS='sdlc-quick sdlc-define sdlc-plan sdlc-breakdown'
+QUICK_PROMPT=$REPO/prompts/task-quick.md
 # The skills the agent builds a card with, in the order it uses them: the
 # refresh step, which checks the card's Plan against what has merged since it
 # was written, then the build step, then the review step, which sends what it
@@ -326,12 +335,28 @@ open_agent_tab() {
 # agent works or was left, is refused before anything is made. Once the card
 # ends, `task close` throws the task away (close.sh), and when no tab can be
 # opened for it, it is removed at once.
+#
+# With --quick, the write-up agent starts with the quick path's skill and
+# first message, in the same tab, with the same profile, and its log starts
+# with quick next. A research card has no write-up, so --quick is refused on
+# a card Linear says is typed research, before anything is made.
+TASK_NEW_USAGE='ocnus task new <space> <card> [--quick]'
 task_new() {
-  local name=${1:-} card=${2:-} dir skill prompt skills=$CARD_SKILLS first=$CARD_PROMPT profile=$CARD_PROFILE kind=''
+  local name=${1:-} card='' quick=0 dir skill prompt skills=$CARD_SKILLS first=$CARD_PROMPT profile=$CARD_PROFILE kind=''
   local folder repos=() repo task tdir='' f low
   dir=$(space_dir "$name")
+  [ "$#" -eq 0 ] || shift
+  while [ "$#" -gt 0 ]; do
+    case $1 in
+      --quick) quick=1 ;;
+      -*) die "unknown option for task new: $1. Usage: $TASK_NEW_USAGE" ;;
+      *) [ -z "$card" ] || die "task new takes one card. Usage: $TASK_NEW_USAGE"
+         card=$1 ;;
+    esac
+    shift
+  done
   [ -n "$card" ] ||
-    die "which card? Usage: ocnus task new $name <card>, like: ocnus task new $name ABC-122"
+    die "which card? Usage: ocnus task new $name <card> [--quick], like: ocnus task new $name ABC-122"
   [[ $card =~ $CARD_RE ]] ||
     die "'$card' is not a card ID like ABC-122. Give the card's ID: once it is written up, ocnus task start $name <card> names its branch."
   card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
@@ -344,7 +369,11 @@ task_new() {
   # the profile of the agent are checked.
   check_card "$card"
   if [ "$CARD_TYPE" = research ]; then
+    [ "$quick" = 0 ] ||
+      die "$card is a research card, which asks a question and has no write-up, so it takes no quick path. Start it with: ocnus task new $name $card. Nothing was changed."
     skills=$RESEARCH_SKILLS first=$RESEARCH_PROMPT profile=$RESEARCH_PROFILE kind=research
+  elif [ "$quick" = 1 ]; then
+    skills=$QUICK_SKILLS first=$QUICK_PROMPT kind=quick
   fi
   for skill in $skills; do
     [ -f "$SKILLS_HOME/$skill/SKILL.md" ] ||
@@ -416,11 +445,11 @@ task_new() {
     say "Started $card in herdr-core${AGENT_TERMINAL:+, in terminal $AGENT_TERMINAL}, since the Herdr app is not open. Opening Herdr shows it as a tab."
     [ -z "$AGENT_TERMINAL" ] || say "  attach    to see it here: hc attach $AGENT_TERMINAL"
   fi
-  if [ "$kind" = research ]; then
-    say "The agent answers the card's question on the card, then asks you whether to close it."
-  else
-    say "The agent writes the card up, then asks you to approve it."
-  fi
+  case $kind in
+    research) say "The agent answers the card's question on the card, then asks you whether to close it." ;;
+    quick) say "The agent writes the card up on the quick path, then asks you to approve it." ;;
+    *) say "The agent writes the card up, then asks you to approve it." ;;
+  esac
 }
 
 # `task start` makes a folder in a space's tasks/ folder, named after its
@@ -1194,6 +1223,6 @@ cmd_task() {
     events) shift; task_events "$@" ;;
     stack) shift; task_stack "$@" ;;
     restack) shift; task_restack "$@" ;;
-    *) die "usage: ocnus task ls <space> [--json], or: ocnus task new <space> <card>, or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card>, or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task asks <space> [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json], or: ocnus task stack <space> <card> [--json], or: ocnus task restack <space> <card> (see: ocnus help)" ;;
+    *) die "usage: ocnus task ls <space> [--json], or: ocnus task new <space> <card> [--quick], or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card>, or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task asks <space> [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json], or: ocnus task stack <space> <card> [--json], or: ocnus task restack <space> <card> (see: ocnus help)" ;;
   esac
 }

@@ -17,3 +17,6 @@ It writes the Breakdown, makes the sub-issues when the card is sliced, records t
 A card it has a doubt about still waits for you, with the doubt in the summary: one it thinks too big, one that looks like several cards, or a sub-issue that looks too big to stay one piece.
 So do the questions define and plan ask earlier in the write-up.
 The agent reads the setting when it gets to the approval, so turning it off or on reaches a card already being written up.
+
+A card started with `task new --quick` is approved by you alone: no setting approves a quick card, so with the breakdown approval off too, the quick step asks you and waits for your answer (see [Tasks: quick cards](quick-cards.md)).
+Your `approve and start` moves the card in Linear and runs `task start`, as an approval at breakdown does.

@@ -35,7 +35,16 @@
 # button would use for the human in its repo. Then one mutation merges each
 # (github_merge), by that method and only at that commit. The stack pass moves
 # a stacked slice's pull request into its default branch once the slice below
-# has merged (github_retarget). Nothing else here changes anything on GitHub,
+# has merged (github_retarget).
+#
+# Stacks on GitHub, in which each pull request goes into the branch of the
+# one below it and GitHub moves each into the default branch as the one below
+# it merges, are asked for with GitHub's REST API, as GraphQL cannot make
+# them: `gh api`, with the version of the API that has them (github_rest).
+# The stack pass links a stacked slice's pull request into a stack with the
+# one below it (stack.sh), and `task answer` merges one in a stack with
+# GitHub's asynchronous merge, which GitHub asks for to merge a stacked pull
+# request (github_merge_async). Nothing else here changes anything on GitHub,
 # and nothing turns on auto-merge.
 
 # The most worktrees one call asks about. More are asked about in calls of
@@ -195,7 +204,7 @@ github_ask() {
       i=${at[n]}
       case $line in
         'failed '*) lines[i]="failed ${wts[i]##*/}: ${line#failed }" ;;
-        'below '*) lines[i]=$(github_landed "${wts[i]}" ${line#below }) ;;
+        'below '*) lines[i]=$(github_landed "${wts[i]}" "$scratch" ${line#below }) ;;
         *) lines[i]=$line ;;
       esac
       n=$((n + 1))
@@ -213,16 +222,68 @@ github_ask() {
 # GITHUB_READ says below of it: merged, with its URL, once the commit at its
 # head is in the default branch, as GitHub has it once fetched, else below.
 # Its work has reached the default branch then, as when the pull request it
-# was merged into has merged there too.
-#   github_landed <worktree> <head commit> <default branch> <URL>
+# was merged into has merged there too. So it has once it merged in a stack
+# on GitHub that goes into the default branch, as GitHub's REST API says of
+# it (github_rest): a stack merges into its base alone, from the bottom, and
+# one merged by squash or rebase leaves no commit of its head there.
+#   github_landed <worktree> <a folder for gh's answers> <head commit> <default branch> <URL>
 github_landed() {
-  local wt=$1 head=$2 default=$3 url=$4
+  local wt=$1 scratch=$2 head=$3 default=$4 url=$5
   git -C "$wt" fetch -q origin "$default" 2>/dev/null || true
   if [ "$head" != - ] && git -C "$wt" merge-base --is-ancestor "$head" "refs/remotes/origin/$default" 2>/dev/null; then
+    printf 'merged %s\n' "$url"
+  elif github_pull "$url" && github_rest "$scratch/landed" GET "$GITHUB_PULL" &&
+    [ "$(jq -r --arg d "$default" '.merged_at != null and .stack.base.ref == $d' "$scratch/landed" 2>/dev/null)" = true ]; then
     printf 'merged %s\n' "$url"
   else
     printf 'below %s\n' "$url"
   fi
+}
+
+# The version of GitHub's REST API that ocnus asks for: the one that has
+# stacked pull requests and the asynchronous merge.
+GITHUB_REST_VERSION=2026-03-10
+
+# One call to GitHub's REST API, with `gh api`: the method, the path, as
+# repos/<owner>/<repo>/..., and, for a call that takes one, a JSON body, which
+# gh sends from stdin. GitHub's answer goes into the file given, whatever it
+# is. It fails when GitHub answers with an error, or cannot be reached: with
+# the HTTP status in GITHUB_REST_CODE, which gh names, or empty when it names
+# none, as when it cannot reach GitHub, and why in GITHUB_REST_WHY, GitHub's
+# message when it gives one, else gh's words.
+#   github_rest <a file for GitHub's answer> <GET|POST|PUT> <path> [<JSON body>]
+GITHUB_REST_CODE='' GITHUB_REST_WHY=''
+github_rest() {
+  local out=$1 method=$2 path=$3 body=${4:-} err re='\(HTTP ([0-9]{3})\)'
+  GITHUB_REST_CODE='' GITHUB_REST_WHY=''
+  if [ -n "$body" ]; then
+    err=$(printf '%s' "$body" | gh api --method "$method" -H 'Accept: application/vnd.github+json' \
+      -H "X-GitHub-Api-Version: $GITHUB_REST_VERSION" "$path" --input - 2>&1 >"$out") && return 0
+  else
+    err=$(gh api --method "$method" -H 'Accept: application/vnd.github+json' \
+      -H "X-GitHub-Api-Version: $GITHUB_REST_VERSION" "$path" 2>&1 >"$out" </dev/null) && return 0
+  fi
+  if [[ $err =~ $re ]]; then GITHUB_REST_CODE=${BASH_REMATCH[1]}; fi
+  GITHUB_REST_WHY=$(jq -r '.message // empty | strings' "$out" 2>/dev/null) || GITHUB_REST_WHY=''
+  [ -n "$GITHUB_REST_WHY" ] || GITHUB_REST_WHY=$(printf '%s' "$err" | sed -n '/[^[:space:]]/{s/^gh: //;p;q;}')
+  GITHUB_REST_WHY=${GITHUB_REST_WHY//[[:cntrl:]]/ }
+  GITHUB_REST_WHY=${GITHUB_REST_WHY:-gh failed}
+  return 1
+}
+
+# A pull request's URL, https://github.com/<owner>/<repo>/pull/<number>, as
+# GitHub's REST API names it: GITHUB_PULL is repos/<owner>/<repo>/pulls/<number>,
+# GITHUB_PULL_REPO repos/<owner>/<repo>, GITHUB_PULL_OWNER the owner, and
+# GITHUB_PULL_NUMBER the number. It fails for any other URL.
+#   github_pull <URL>
+GITHUB_PULL='' GITHUB_PULL_REPO='' GITHUB_PULL_OWNER='' GITHUB_PULL_NUMBER=''
+github_pull() {
+  local re='^https://github\.com/([^/[:space:]]+)/([^/[:space:]]+)/pull/([0-9]+)$'
+  GITHUB_PULL='' GITHUB_PULL_REPO='' GITHUB_PULL_OWNER='' GITHUB_PULL_NUMBER=''
+  [[ $1 =~ $re ]] || return 1
+  GITHUB_PULL_OWNER=${BASH_REMATCH[1]} GITHUB_PULL_NUMBER=${BASH_REMATCH[3]}
+  GITHUB_PULL_REPO=repos/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}
+  GITHUB_PULL=$GITHUB_PULL_REPO/pulls/$GITHUB_PULL_NUMBER
 }
 
 # Ask GitHub what the merge of each branch's newest pull request needs, in
@@ -267,6 +328,69 @@ github_merge() {
     why="GitHub took the merge, but the pull request is still $state, as in a repo that merges through a queue"
   why=${why//[[:cntrl:]]/ }
   GITHUB_MERGE_WHY=${why:-gh failed}
+  return 1
+}
+
+# Merge one pull request in a stack on GitHub, with GitHub's asynchronous
+# merge, which GitHub asks for to merge a stacked pull request: every open
+# pull request below it in the stack merges with it, from the bottom. It asks
+# for the merge only while the commit at its head is still the one given, by
+# the method given, and with merge_action default, so that the repo's merge
+# queue takes it where the default branch has one, as GitHub's merge button
+# does. GitHub takes it at once, with a uuid, or with the uuid of one under
+# way already, and merges in the background: what came of it is asked once
+# a second, GITHUB_ASYNC_WAIT times at most, until it is no longer pending.
+# It succeeds only once GitHub says merged. Else it fails, with why in
+# GITHUB_MERGE_WHY, as github_merge does: GitHub's own words when it refuses
+# the merge or it failed, and for one that went into the merge queue, or
+# was still under way after the wait, that it has not merged yet.
+#   github_merge_async <a folder for gh's answers> <the pull request's URL> <MERGE|SQUASH|REBASE> <head commit>
+GITHUB_ASYNC_WAIT=120
+github_merge_async() {
+  local scratch=$1 url=$2 method body path status uuid n=0
+  GITHUB_MERGE_WHY=''
+  if ! github_pull "$url"; then
+    GITHUB_MERGE_WHY="$url is not a pull request of GitHub's"
+    return 1
+  fi
+  path=$GITHUB_PULL/merge-async
+  method=$(printf '%s' "$3" | tr '[:upper:]' '[:lower:]')
+  body=$(jq -cn --arg sha "$4" --arg m "$method" '{sha: $sha, merge_method: $m, merge_action: "default"}')
+  # 409: a merge of it is under way already, and GitHub gives its uuid.
+  if ! github_rest "$scratch/merged" PUT "$path" "$body" && [ "$GITHUB_REST_CODE" != 409 ]; then
+    GITHUB_MERGE_WHY=$GITHUB_REST_WHY
+    return 1
+  fi
+  status=$(jq -r '.status // empty | strings' "$scratch/merged" 2>/dev/null) || status=''
+  uuid=$(jq -r '.details.uuid // empty | strings' "$scratch/merged" 2>/dev/null) || uuid=''
+  [ "$GITHUB_REST_CODE" != 409 ] || status=pending
+  while [ "$status" = pending ]; do
+    if [ -z "$uuid" ]; then
+      GITHUB_MERGE_WHY="GitHub took the merge, but gave no uuid to ask what came of it, so look on GitHub whether it merged"
+      return 1
+    fi
+    if [ "$n" -ge "$GITHUB_ASYNC_WAIT" ]; then
+      GITHUB_MERGE_WHY="GitHub took the merge, but it was still under way after $GITHUB_ASYNC_WAIT seconds, so look on GitHub whether it merged"
+      return 1
+    fi
+    sleep 1 || { GITHUB_MERGE_WHY="stopped while waiting for GitHub's merge, so look on GitHub whether it merged"; return 1; }
+    n=$((n + 1))
+    if ! github_rest "$scratch/merged" GET "$path/$uuid"; then
+      GITHUB_MERGE_WHY="GitHub took the merge, but could not be asked what came of it ($GITHUB_REST_WHY), so look on GitHub whether it merged"
+      return 1
+    fi
+    status=$(jq -r '.status // empty | strings' "$scratch/merged" 2>/dev/null) || status=''
+  done
+  case $status in
+    merged) return 0 ;;
+    enqueued) GITHUB_MERGE_WHY="GitHub took the merge, but put the pull request in the merge queue, so it has not merged yet" ;;
+    failed)
+      GITHUB_MERGE_WHY=$(jq -r '.details.message // empty | strings' "$scratch/merged" 2>/dev/null) || GITHUB_MERGE_WHY=''
+      GITHUB_MERGE_WHY=${GITHUB_MERGE_WHY:-GitHub says the merge failed}
+      ;;
+    *) GITHUB_MERGE_WHY="GitHub's answer could not be read, so look on GitHub whether it merged" ;;
+  esac
+  GITHUB_MERGE_WHY=${GITHUB_MERGE_WHY//[[:cntrl:]]/ }
   return 1
 }
 
