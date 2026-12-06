@@ -620,7 +620,7 @@ case_two_cards_adding_merge_clean() {
   cp "$ROOT/herdr/README.md" "$CARDS/herdr/README.md"
   cp "$ROOT/$C" "$CARDS/$C"
   cp "$ROOT/$W" "$CARDS/$W"
-  cp "$ROOT/test/run.sh" "$ROOT/test/helpers.sh" "$CARDS/test/"
+  cp -R "$ROOT/test/run.sh" "$ROOT/test/helpers" "$CARDS/test/"
   cards_git add -A
   cards_git commit -q -m 'the docs and the runner'
   add_a_card first aaa git
@@ -718,15 +718,18 @@ case_every_space_at_once_is_in_the_docs() {
 }
 
 # The guide says what the Dashboard is, in its file
-# herdr/guide/the-dashboard.md: how to show it, with the Dashboard button or
-# `ocnus dashboard`, and what each of the sidebar's panels shows on it, the
-# Cards panel, the Steps panel and the Step counts section. `ocnus help`
-# lists `ocnus dashboard`, and the glossary says what the Dashboard is.
+# herdr/guide/the-dashboard.md: how to show it, with the Dashboard button on
+# every layout or `ocnus dashboard`, and what each panel shows on it, the
+# Cards panel, the Steps panel and the Step counts section, and on vibe and
+# showcase the card list and Needs you, with a card started there by `task
+# new --no-focus`. `ocnus help` lists `ocnus dashboard`, and the glossary
+# says what the Dashboard is.
 case_the_dashboard_is_in_the_docs() {
   local doc=herdr/guide/the-dashboard.md text help want glossary
   text=$(cat "$ROOT/$doc" 2>/dev/null) || { fail "there is no $doc"; return; }
-  for want in 'a button that says Dashboard' 'ocnus dashboard' \
-    '**The Cards panel**' '**The Steps panel**' '**The Step counts section**'; do
+  for want in 'a button that says Dashboard' 'On every layout' 'ocnus dashboard' \
+    '**The Cards panel**' '**The Steps panel**' '**The Step counts section**' '**The card list**' '**Needs you**' \
+    'ocnus task new <space> <card> --no-focus'; do
     case $text in *"$want"*) ;; *) fail "$doc does not name: $want" ;; esac
   done
   help=$("$E" help) || fail "help exited non-zero"

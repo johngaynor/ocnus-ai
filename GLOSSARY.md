@@ -31,7 +31,7 @@ Project means only a Linear project.
 
 ## Dashboard
 
-A Herdr space of its own where the sidebar's panels show every space at once, each space's part under its name.
+A Herdr space of its own where ocnus's panels show every space at once, each space's part under its name.
 Its folder is `~/.config/ocnus/dashboard`, beside the spaces folder, so it is no space, and no `task` command names it.
 `ocnus dashboard` shows it, and so does the Dashboard button above the Ocnus spaces panel's heading.
 

@@ -13,7 +13,7 @@ fake_suite() {
   local area d
   R=${1:-$TMP/suite}
   mkdir -p "$R/test"
-  cp "$ROOT/test/run.sh" "$ROOT/test/helpers.sh" "$R/test/"
+  cp -R "$ROOT/test/run.sh" "$ROOT/test/helpers" "$R/test/"
   for d in cli herdr skills prompts agents .claude; do ln -s "$ROOT/$d" "$R/$d"; done
   for area in $AREAS; do : > "$R/test/$area.sh"; done
   export FAKE=$TMP/notes
@@ -197,8 +197,8 @@ case_runner_runs_every_area_by_default() {
 
 # An area is a file in test/, which the runner finds as it starts, so a new
 # area needs no change to run.sh: named, its cases run, and with none named,
-# they run with every other area's. run.sh and helpers.sh are not areas, nor
-# is a file that does not end in .sh.
+# they run with every other area's. run.sh is not an area, nor is the folder
+# helpers/ or a file in it, nor a file that does not end in .sh.
 case_runner_finds_a_new_area_by_its_file() {
   fake_suite
   local area n=0 name
@@ -893,7 +893,7 @@ case_runner_rules_are_in_the_instructions_for_agents() {
   ! grep -n 'list in `cli/ocnu[s]`' "$doc" || fail "CLAUDE.md still speaks of a list of libs in cli/ocnus"
   ! grep -n 'order liste[d]' "$doc" || fail "CLAUDE.md still says cases run in the order of a list"
   for f in "$ROOT"/test/*.sh; do
-    case ${f##*/} in run.sh | helpers.sh) ;; *) areas+=("$f") ;; esac
+    case ${f##*/} in run.sh) ;; *) areas+=("$f") ;; esac
   done
   for name in $(tr -cs 'A-Za-z0-9_' '\n' < "$doc" | grep -E '^case_[A-Za-z0-9_]+$' | sort -u); do
     grep -qE "^$name\(\)" "${areas[@]}" || fail "CLAUDE.md names $name, which is no case the run finds in test/"

@@ -33,7 +33,7 @@ check, not in the live checkout.
   this machine all run from it.
 - **Never reach the real Herdr or Linear.** Do not run `herdr-app` or `hc`,
   and do not call `api.linear.app`. Use the tests' stand-ins instead
-  (`test/helpers.sh`).
+  (`test/helpers/`).
 - **Never read, print, copy or grep `~/.config/ocnus/.env`**, and never
   print an environment that may hold `LINEAR_API_KEY`, such as with `env`,
   `set` or `export -p`. To run `cli/ocnus` by hand, set `OCNUS_HOME`

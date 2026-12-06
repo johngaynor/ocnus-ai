@@ -22,6 +22,17 @@
 // Start does. A row of Agents whose card the log says can be closed has
 // Close, which runs `ocnus task close <space> <card> --detach` to put its
 // agent's session away, and reads Closing… while a close waits for the card.
+//
+// While the Dashboard shows, a Herdr space of its own whose folder `ocnus
+// space ls --json` gives under the key dashboard, the list has every space:
+// `ocnus task ls --all --json` and `ocnus task log --all --json` give each
+// space's part, which is drawn under a line with its name by the code that
+// draws one space (shape). Agents leaves out a space with no card running,
+// and Linear has every space, with why its cards could not be listed for a
+// space that `task ls` could not list. The toggle's counts are the sums.
+// Start and Close act in the card's own space, and Start runs `task new`
+// with --no-focus, so that Herdr keeps showing the Dashboard. A row there
+// has no click that opens its agent.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, spaces, panes, terminals, notify, theme, window, checking, appHome, shared, setShared } from "herdr";
@@ -45,6 +56,7 @@ const LINKED_AT = "/herdr/mods/card-list";
 const OPEN = "ocnus.open";
 const SPINNER = "mods/workspace-chrome/spinner.svg";
 const NOT_A_SPACE = "The shown space is not an ocnus space.";
+const NO_SPACES = "No ocnus spaces yet. Make one with the + in the Ocnus spaces panel.";
 const OLD_CLI = "This ocnus is too old for the card list. Run: ocnus update";
 const READING = "Reading…";
 const NONE_RUNNING = "No card is running.";
@@ -125,8 +137,38 @@ const SAMPLE_CARDS = {
     ] },
   ],
 };
-const SAMPLE_STARTING = "ABC-21";
+const SAMPLE_STARTING = "sample/ABC-21";
 const SAMPLE_OPEN = { space: "sample", card: "ABC-14" };
+// Below them, both views of the Dashboard, with three spaces: the first with
+// a running card that can be closed and a card to start; the second with a
+// card of its own, running; and the
+// third, whose cards cannot be listed, as `task ls --all` says for a space
+// with no team. Their names are not the sample's, so no row's id is another's.
+const SAMPLE_BOARD = [
+  { name: "shop", folder: "/sample/shop" },
+  { name: "site", folder: "/sample/site" },
+  { name: "notes", folder: "/sample/notes" },
+];
+const SAMPLE_ALL_CARDS = { parts: [
+  { space: "shop", statuses: [
+    { name: "Backlog", type: "backlog", cards: [sampleCard("SHOP-4", "Export orders as CSV")] },
+    { name: "In Progress", type: "started", cards: [sampleCard("SHOP-2", "Notes the customer sees")] },
+  ] },
+  { space: "site", statuses: [
+    { name: "In Review", type: "started", cards: [sampleCard("WEB-7", "Pricing page in two formats")] },
+  ] },
+  { space: "notes", error: "space 'notes' has no Linear team, so there are no cards to list. Set it with: ocnus space team notes <team key>, like: ocnus space team notes ABC" },
+] };
+const SAMPLE_ALL_LOG = { parts: [
+  { space: "shop", steps: SAMPLE_STEPS, cards: [
+    { card: "SHOP-2", stand: "build", running: true, word: "Working", mark: "working", need: 3, for: "8m 10s",
+      agent: null, tokens: { total: 410000, short: "410k" }, close: true, closing: false },
+  ] },
+  { space: "site", steps: SAMPLE_STEPS, cards: [
+    { card: "WEB-7", stand: "pr", running: true, word: "Merge?", mark: "ready", need: 2, for: "25m 00s", agent: null, tokens: null },
+  ] },
+  { space: "notes", steps: SAMPLE_STEPS, cards: [] },
+] };
 const SAMPLE_LINES = [
   { line: READING }, { line: NOT_A_SPACE }, { line: OLD_CLI, error: true }, { line: NONE_RUNNING }, { line: NONE_OPEN },
   { line: "no Linear key saved. Run: ocnus linear key", error: true },
@@ -142,14 +184,24 @@ function parse(text) {
 
 // What a failed command said, without the name it starts its errors with.
 const said = (r) => (r.stderr || r.stdout).trim().replace(/^ocnus: /, "");
-// The key of a close of the card `id` of `space`, among the closes done.
-const closeKey = (space, id) => `${space}\n${id}`;
+// The key of the card `id` of `space`: of the card being started or closed,
+// and of a close among the closes done. Two spaces' cards can have one ID.
+const cardKey = (space, id) => `${space}/${id}`;
 // An ocnus from before --json answers with its usage line, not JSON, and
 // one from before the list of cards asks which card.
 const failure = (r, what) => {
   const text = said(r);
   return text.startsWith("usage:") || text.startsWith("which card?") ? OLD_CLI : text || `${what} failed`;
 };
+
+// What this mod reads of what `task log --json` gives for one space: its
+// cards that have hand-offs, with the steps in order, or null when it is not
+// that. An ocnus from before the card list gives the cards without running.
+function logOf(got) {
+  if (!Array.isArray(got?.cards) || !Array.isArray(got?.counts)) return null;
+  if (got.cards.some((c) => typeof c?.running !== "boolean")) return null;
+  return { cards: got.cards, steps: got.counts.map((c) => c?.step).filter((s) => typeof s === "string") };
+}
 
 // The shown space's folder, when that space is on this computer: the only
 // place an ocnus space can be.
@@ -158,19 +210,19 @@ function shownFolder() {
   return space && !space.machine ? space.folder : null;
 }
 
-// What Herdr shows of the tabs in the spaces whose folder is `folder`, on
-// this computer: each tab's id and name, and each of its terminals' status
-// and app. `task log` works out from these which cards are running and how
-// each one's agent is doing, so a change in them is read at once. A pane's
-// status has no word for hc's error, so each terminal's own word, from
-// terminals(), is in it too.
-function herdrSees(folder) {
-  if (folder === null) return "";
+// What Herdr shows of the tabs in the spaces whose folder is one of
+// `folders`, on this computer: each tab's id and name, and each of its
+// terminals' status and app. `task log` works out from these which cards are
+// running and how each one's agent is doing, so a change in them is read at
+// once. A pane's status has no word for hc's error, so each terminal's own
+// word, from terminals(), is in it too.
+function herdrSees(folders) {
+  if (folders.length === 0) return "";
   const word = new Map(terminals().map((t) => [t.address, t.status ?? null]));
   const tabs = new Set();
   const seen = [];
   for (const space of spaces()) {
-    if (space.machine || space.folder !== folder) continue;
+    if (space.machine || !folders.includes(space.folder)) continue;
     for (const tab of space.tabs) {
       tabs.add(tab.id);
       seen.push([tab.id, tab.name]);
@@ -341,19 +393,52 @@ function shape(folder, found, got, log) {
   return { space: found.space, counts, agents, linear };
 }
 
+// What each view shows on the Dashboard, from what was read for every
+// space: `listed`, the spaces `space ls` lists, each with its name and
+// folder; `got`, what `task ls --all` gave, { parts } or what it said; and
+// `log`, what `task log --all` gave, the same way. Each space's part is what
+// shape() gives for that space alone, from its own part of each, or what a
+// read that failed as a whole said, and a view is { parts }, each with the
+// space's name and its rows or its one line, or { line } in place of them
+// all. Agents leaves out a space with no card running, and says so in one
+// line when no space has one. The toggle's counts are the sums of the
+// spaces' counts that are known.
+function board(listed, got, log) {
+  const line = (text, error = false) => ({ line: text, error });
+  const counts = { agents: null, linear: null };
+  if (listed.length === 0) return { space: null, counts, agents: line(NO_SPACES), linear: line(NO_SPACES) };
+  const mine = (read, name) => (read?.parts ? read.parts.find((p) => p?.space === name) ?? null : read);
+  const each = listed.map((s) => ({ space: s.name, ...shape(s.folder, { space: s.name }, mine(got, s.name), mine(log, s.name)) }));
+  for (const name of ["agents", "linear"]) {
+    const known = each.map((s) => s.counts[name]).filter((n) => n !== null);
+    if (known.length) counts[name] = known.reduce((a, b) => a + b, 0);
+  }
+  // In place of every space's part: a read not done yet, or one that failed
+  // as a whole.
+  const whole = (read) => (!read ? line(READING) : read.error ? line(read.error, true) : null);
+  const running = each.filter((s) => s.agents.rows || s.agents.error).map((s) => ({ space: s.space, ...s.agents }));
+  const agents = whole(log) ?? (running.length ? { parts: running } : line(NONE_RUNNING));
+  const linear = whole(got) ?? whole(log) ?? { parts: each.map((s) => ({ space: s.space, ...s.linear })) };
+  return { space: null, counts, agents, linear };
+}
+
 export default class CardList extends View {
   init(_props, cx) {
     this.cmd = "ocnus"; // the one on PATH, until that cannot start
     this.view = "agents"; // the view that shows, until the human picks the other
     // The folder of the shown space that the space below was looked up for,
-    // and what was found: { space } with its name or null, or { error }.
+    // and what was found: { space } with its name or null, or { error }, or
+    // for the Dashboard's folder, { dashboard }, every space with its name
+    // and folder.
     this.folder = undefined;
     this.found = null;
-    // Its cards, as `task ls` lists them: { statuses } or { error }.
+    // Its cards, as `task ls` lists them: { statuses } or { error }, or on
+    // the Dashboard, { parts }, each space's, or { error }.
     this.got = null;
     this.cardsAt = 0;
     this.cardsBusy = false;
-    // What `task log` gives: { cards, steps } or { error }, for the folder
+    // What `task log` gives: { cards, steps } or { error }, or on the
+    // Dashboard, { parts }, each space's, or { error }, for the folder
     // logFor, and what Herdr showed of the space's tabs then.
     this.log = null;
     this.logFor = undefined;
@@ -361,9 +446,9 @@ export default class CardList extends View {
     this.logBusy = false;
     this.logAgain = false; // read again as soon as the read under way is done
     this.seen = null;
-    this.starting = null; // the card whose `task new` is running
-    this.closing = null; // the card whose `task close` is running
-    // Each close that `task close` did, by space and card (closeKey): { id,
+    this.starting = null; // the card whose `task new` is running, by its key (cardKey)
+    this.closing = null; // the card whose `task close` is running, by its key
+    // Each close that `task close` did, by space and card (cardKey): { id,
     // at, again }, with when it was done and whether it was the run once
     // more, until a read of the log after it shows how it ended (closeEnded).
     this.closes = new Map();
@@ -404,7 +489,7 @@ export default class CardList extends View {
   }
 
   // Look up the ocnus space of the shown folder, then read its log at once,
-  // and its cards, which wait on Linear.
+  // and its cards, which wait on Linear, or every space's on the Dashboard.
   readCards(cx) {
     if (this.cardsBusy) return;
     this.cardsBusy = true;
@@ -417,7 +502,7 @@ export default class CardList extends View {
       this.logAgain = true;
       this.lookLog(cx);
       this.redraw(cx);
-      const got = found.space ? await this.readList(found.space) : null;
+      const got = found.dashboard ? await this.readList(null) : found.space ? await this.readList(found.space) : null;
       if (folder === this.folder) this.got = got;
       this.cardsAt = Date.now();
       this.cardsBusy = false;
@@ -428,15 +513,18 @@ export default class CardList extends View {
     });
   }
 
-  // Read the log again when Herdr's tabs in the shown space have changed,
-  // when it is 6 seconds old, and after the space is looked up. There is
-  // nothing to read until the shown folder's space is known.
+  // Read the log again when Herdr's tabs in the shown space have changed, or
+  // on the Dashboard in any space's, when it is 6 seconds old, and after the
+  // space is looked up. There is nothing to read until the shown folder's
+  // space, or that it is the Dashboard's, is known. On the Dashboard, `space`
+  // is null, for the log of every space.
   lookLog(cx) {
     if (this.logBusy) return;
     const folder = shownFolder();
-    const space = folder === this.folder ? this.found?.space : null;
-    if (!space) return;
-    const seen = herdrSees(folder);
+    const found = folder === this.folder ? this.found : null;
+    if (!found?.space && !found?.dashboard) return;
+    const space = found.dashboard ? null : found.space;
+    const seen = herdrSees(found.dashboard ? found.dashboard.map((s) => s.folder) : [folder]);
     if (!this.logAgain && folder === this.logFor && seen === this.seen && Date.now() - this.logAt < LOG_MS) return;
     this.logBusy = true;
     this.logAgain = false;
@@ -449,7 +537,8 @@ export default class CardList extends View {
       this.logAt = Date.now();
       this.logBusy = false;
       this.redraw(cx);
-      this.closeEnded(space, log, at, cx);
+      if (log.parts) for (const p of log.parts) this.closeEnded(p.space, p, at, cx);
+      else this.closeEnded(space, log, at, cx);
       if (this.logAgain) this.lookLog(cx);
     });
   }
@@ -463,22 +552,35 @@ export default class CardList extends View {
     cx.notify();
   }
 
-  // What both views show of the space that is showing, from what was read
-  // for it.
+  // What both views show of the space that is showing, or on the Dashboard
+  // of every space, from what was read for it.
   shown() {
     const folder = shownFolder();
     const mine = folder === this.folder;
-    return shape(folder, mine ? this.found : null, mine ? this.got : null, folder === this.logFor ? this.log : null);
+    const log = folder === this.logFor ? this.log : null;
+    if (mine && this.found?.dashboard) return board(this.found.dashboard, this.got, log);
+    return shape(folder, mine ? this.found : null, mine ? this.got : null, log);
+  }
+
+  // Whether the Dashboard shows, as the shown folder was last looked up.
+  onDashboard() {
+    return shownFolder() === this.folder && Boolean(this.found?.dashboard);
   }
 
   // The ocnus space whose folder is `folder`: { space } with its name, or
-  // null when it is none, or { error } when ocnus cannot list the spaces.
+  // null when it is none, or { error } when ocnus cannot list the spaces. For
+  // the Dashboard's folder, { space: null, dashboard }, with every space's
+  // name and folder, which its cards' tabs are found by.
   async find(folder) {
     if (folder === null) return { space: null };
     try {
       const r = await this.ocnus(["space", "ls", "--json"], { fallback: true });
-      const listed = r.code === 0 ? parse(r.stdout)?.spaces : null;
+      const got = r.code === 0 ? parse(r.stdout) : null;
+      const listed = got?.spaces;
       if (!Array.isArray(listed)) return { error: r.code === 0 ? OLD_CLI : failure(r, "ocnus space ls") };
+      if (got.dashboard?.folder === folder) {
+        return { space: null, dashboard: listed.map((s) => ({ name: String(s?.name ?? ""), folder: s?.folder ?? null })) };
+      }
       return { space: listed.find((s) => s.folder === folder)?.name ?? null };
     } catch (e) {
       return { error: `Could not run ocnus: ${e?.message ?? e}` };
@@ -486,8 +588,19 @@ export default class CardList extends View {
   }
 
   // The space's open cards, under their statuses, or what `task ls` said.
+  // With null, every space's, for the Dashboard: { parts }, a part for each
+  // space, { space, statuses } or { space, error } with what `task ls --all`
+  // says for a space it could not list.
   async readList(space) {
     try {
+      if (space === null) {
+        const r = await this.ocnus(["task", "ls", "--all", "--json"], { fallback: true, timeout: LIST_TIMEOUT_MS });
+        const all = r.code === 0 ? parse(r.stdout)?.spaces : null;
+        if (!Array.isArray(all)) return { error: r.code === 0 ? OLD_CLI : failure(r, "ocnus task ls --all") };
+        return { parts: all.map((p) => Array.isArray(p?.statuses)
+          ? { space: p.space, statuses: p.statuses }
+          : { space: String(p?.space ?? ""), error: p?.error || "ocnus task ls failed" }) };
+      }
       const r = await this.ocnus(["task", "ls", space, "--json"], { fallback: true, timeout: LIST_TIMEOUT_MS });
       const list = r.code === 0 ? parse(r.stdout) : null;
       if (Array.isArray(list?.statuses)) return { statuses: list.statuses };
@@ -498,31 +611,40 @@ export default class CardList extends View {
   }
 
   // The space's cards that have hand-offs, as `task log` gives them, with
-  // the steps in order, or what it said. An ocnus from before the card list
-  // gives the cards without running.
+  // the steps in order, or what it said. With null, every space's, for the
+  // Dashboard: { parts }, a part for each space, the same with its space,
+  // or { space, error } with what `task log --all` says for a space it could
+  // not read.
   async readLog(space) {
+    const all = space === null;
     try {
-      const r = await this.ocnus(["task", "log", space, "--json"], { fallback: true });
+      const r = await this.ocnus(all ? ["task", "log", "--all", "--json"] : ["task", "log", space, "--json"], { fallback: true });
       const got = r.code === 0 ? parse(r.stdout) : null;
-      if (!Array.isArray(got?.cards) || !Array.isArray(got?.counts)) return { error: r.code === 0 ? OLD_CLI : failure(r, "ocnus task log") };
-      if (got.cards.some((c) => typeof c?.running !== "boolean")) return { error: OLD_CLI };
-      return { cards: got.cards, steps: got.counts.map((c) => c?.step).filter((s) => typeof s === "string") };
+      if (all && Array.isArray(got?.spaces)) {
+        return { parts: got.spaces.map((p) => ({ space: String(p?.space ?? ""),
+          ...(p?.error ? { error: p.error } : logOf(p) ?? { error: OLD_CLI }) })) };
+      }
+      const log = all ? null : logOf(got);
+      return log ?? { error: r.code === 0 ? OLD_CLI : failure(r, all ? "ocnus task log --all" : "ocnus task log") };
     } catch (e) {
       return { error: `Could not run ocnus: ${e?.message ?? e}` };
     }
   }
 
-  // Runs `task new` for a card, one at a time, as the Cards panel's Start
-  // does. Once it is done, the log is read again: the card's tab is open,
-  // and its row a running one.
+  // Runs `task new` for a card, in its own space, one at a time, as the
+  // Cards panel's Start does. On the Dashboard it runs it with --no-focus,
+  // which opens the card's tab without Herdr showing it, so that the
+  // Dashboard stays. Once it is done, the log is read again: the card's tab
+  // is open, and its row a running one.
   start(space, id, cx) {
     if (this.starting) return;
-    this.starting = id;
+    this.starting = cardKey(space, id);
+    const stay = this.onDashboard() ? ["--no-focus"] : [];
     cx.notify();
     cx.spawn(async (cx) => {
       let failed = null;
       try {
-        const r = await this.ocnus(["task", "new", space, id], { timeout: START_TIMEOUT_MS });
+        const r = await this.ocnus(["task", "new", space, id, ...stay], { timeout: START_TIMEOUT_MS });
         if (r.code !== 0) failed = said(r) || "ocnus task new failed";
       } catch (e) {
         failed = `Could not run ocnus: ${e?.message ?? e}`;
@@ -545,7 +667,7 @@ export default class CardList extends View {
   // more that this may lead to.
   closeCard(space, id, cx, again = false) {
     if (this.closing) return;
-    this.closing = id;
+    this.closing = cardKey(space, id);
     cx.notify();
     cx.spawn(async (cx) => {
       let failed = null;
@@ -556,7 +678,7 @@ export default class CardList extends View {
         failed = `Could not run ocnus: ${e?.message ?? e}`;
       }
       if (failed !== null) notify({ title: `Could not close ${id}`, body: failed, level: "error" });
-      else this.closes.set(closeKey(space, id), { id, at: Date.now(), again });
+      else this.closes.set(cardKey(space, id), { id, at: Date.now(), again });
       this.closing = null;
       cx.notify();
       this.logAgain = true;
@@ -576,7 +698,7 @@ export default class CardList extends View {
     if (!Array.isArray(log?.cards)) return;
     let gone = false;
     for (const [key, { id, at: done, again }] of this.closes) {
-      if (key !== closeKey(space, id) || at < done) continue;
+      if (key !== cardKey(space, id) || at < done) continue;
       const c = log.cards.find((k) => typeof k?.card === "string" && k.card.toUpperCase() === id.toUpperCase());
       if (c?.closing === true) continue;
       if (c?.close === true && !again) {
@@ -631,9 +753,9 @@ export default class CardList extends View {
   // Start, for a card not approved yet. One card starts at a time: it reads
   // Starting… while its `task new` runs, and the others wait.
   startButton(space, id, starting, t) {
-    const mine = starting === id;
+    const mine = starting === cardKey(space, id);
     const waiting = Boolean(starting) && !mine;
-    return h_flex().id(`card-list-start-${id}`).h(24).flex_none().px(10).gap(5).items_center().rounded(7)
+    return h_flex().id(`card-list-start-${space}-${id}`).h(24).flex_none().px(10).gap(5).items_center().rounded(7)
       .border_1().border_color(t.input).bg(t.raised).text_size(11.5).text_color(t.foreground)
       .when(mine, (el) => el.text_color(t.muted)
         .child(svg(SPINNER).size(10).flex_none().text_color(t.working).spin(900)))
@@ -650,13 +772,13 @@ export default class CardList extends View {
   // click is its own, so that it does not open the card's agent too, as a
   // click on the row does.
   closeButton(space, r, t) {
-    const busy = this.closing === r.id || r.closing || this.closes.has(closeKey(space, r.id));
+    const busy = this.closing === cardKey(space, r.id) || r.closing || this.closes.has(cardKey(space, r.id));
     const waiting = Boolean(this.closing) && !busy;
     const press = (_e, cx) => {
       cx.stop_propagation();
       this.closeCard(space, r.id, cx);
     };
-    return h_flex().id(`card-list-close-${r.id}`).h(24).flex_none().px(10).gap(5).items_center().rounded(7)
+    return h_flex().id(`card-list-close-${space}-${r.id}`).h(24).flex_none().px(10).gap(5).items_center().rounded(7)
       .border_1().border_color(t.input).bg(t.raised).text_size(11.5).text_color(t.foreground)
       .when(busy, (el) => el.text_color(t.muted)
         .child(svg(SPINNER).size(10).flex_none().text_color(t.working).spin(900)))
@@ -671,14 +793,16 @@ export default class CardList extends View {
   // when its card can be closed, and at the end its time and tokens, Start,
   // or what it waits on, which `wide` makes room for in Linear. Only a
   // running card's row has a click, which opens its agent, and it is drawn
-  // selected while its agent is the one open.
-  row(r, key, space, open, starting, wide, t) {
+  // selected while its agent is the one open, but where `clicks` is false,
+  // on the Dashboard.
+  row(r, key, space, open, starting, wide, clicks, t) {
     const word = colors(t)[r.tone] ?? t.dim;
     const end = v_flex().w(wide ? 96 : 60).flex_none().items_end().justify_center().text_size(11.5).text_color(t.dim);
+    const opens = clicks && r.opens;
     return h_flex().id(key).flex_none().min_h(36).px(10).py(4).gap(10).items_center().rounded(8)
-      .when(r.opens && open, (el) => el.bg(t.selected))
-      .when(r.opens && !open, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
-      .when(r.opens, (el) => el.on_click(() => setShared(OPEN, { space, card: r.id })))
+      .when(opens && open, (el) => el.bg(t.selected))
+      .when(opens && !open, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
+      .when(opens, (el) => el.on_click(() => setShared(OPEN, { space, card: r.id })))
       .when(r.place !== undefined, (el) => el.child(div().w(30).flex_none().text_size(11).text_color(t.muted).child(r.place)))
       .child(div().w(58).flex_none().truncate().text_size(11.5).text_color(t.dim).child(r.id))
       .child(v_flex().flex_1().min_w(0)
@@ -698,13 +822,15 @@ export default class CardList extends View {
 
   // A parent card's row: its ID, its title, its word when it is running or
   // "no agent", and how many of its sub-issues have merged. It has no steps
-  // and no Start. When it is running, a click opens its agent.
-  head(r, key, space, open, t) {
+  // and no Start. When it is running, a click opens its agent, but where
+  // `clicks` is false, on the Dashboard.
+  head(r, key, space, open, clicks, t) {
     const word = colors(t)[r.tone] ?? t.dim;
+    const opens = clicks && r.opens;
     return h_flex().id(key).flex_none().min_h(32).mt(6).px(10).gap(10).items_center().rounded(8)
-      .when(r.opens && open, (el) => el.bg(t.selected))
-      .when(r.opens && !open, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
-      .when(r.opens, (el) => el.on_click(() => setShared(OPEN, { space, card: r.id })))
+      .when(opens && open, (el) => el.bg(t.selected))
+      .when(opens && !open, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
+      .when(opens, (el) => el.on_click(() => setShared(OPEN, { space, card: r.id })))
       .child(div().w(58).flex_none().truncate().text_size(11.5).text_color(t.dim).child(r.id))
       .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.foreground).child(r.title))
       .child(h_flex().flex_none().gap(6).items_center().text_size(11.5)
@@ -712,15 +838,27 @@ export default class CardList extends View {
         .child(div().text_color(t.dim).child(`· ${r.merged}`)));
   }
 
-  // A view's rows. `view` makes each row's id its own, `opened` is the card
-  // whose agent is open, and `starting` the card being started.
-  items(rows, view, space, opened, starting, t) {
+  // A view's rows, of the space `space`. `view` and the space make each
+  // row's id its own, `opened` is the card whose agent is open, `starting`
+  // the card being started, and `clicks` whether a running card's row opens
+  // its agent, which it does not on the Dashboard.
+  items(rows, view, space, opened, starting, clicks, t) {
     const open = (id) => opened?.space === space && opened?.card === id;
     return rows.map((r) => {
       if (r.loose) return div().flex_none().px(10).pt(14).pb(4).text_size(11.5).text_color(t.dim).child("No parent card");
-      if (r.head) return this.head(r, `${view}-head-${r.id}`, space, open(r.id), t);
-      return this.row(r, `${view}-${r.id}`, space, open(r.id), starting, view === "linear", t);
+      if (r.head) return this.head(r, `${view}-head-${space}-${r.id}`, space, open(r.id), clicks, t);
+      return this.row(r, `${view}-${space}-${r.id}`, space, open(r.id), starting, view === "linear", clicks, t);
     });
+  }
+
+  // A view on the Dashboard: each space's rows, or its one line, under a
+  // line with the space's name, as the space's own list draws them, but that
+  // no row opens its agent. `view` is agents or linear.
+  parts(v, view, starting, t) {
+    return v.parts.flatMap((p, i) => [
+      div().flex_none().px(10).pt(i ? 16 : 6).pb(2).text_size(12).font_semibold().text_color(t.muted).truncate().child(p.space),
+      ...(p.rows ? this.items(p.rows, view, p.space, null, starting, false, t) : [this.line(p, t)]),
+    ]);
   }
 
   // The one line that stands in place of a view's rows.
@@ -736,13 +874,16 @@ export default class CardList extends View {
       .children(items);
     if (checking()) {
       const s = shape("sample", { space: "sample" }, SAMPLE_CARDS, SAMPLE_LOG);
+      const b = board(SAMPLE_BOARD, SAMPLE_ALL_CARDS, SAMPLE_ALL_LOG);
       return box()
         .child(this.header("agents", s.counts, t))
         .child(this.header("linear", s.counts, t))
         .child(rows([
-          ...this.items(s.agents.rows, "agents", "sample", SAMPLE_OPEN, SAMPLE_STARTING, t),
-          ...this.items(s.linear.rows, "linear", "sample", SAMPLE_OPEN, SAMPLE_STARTING, t),
+          ...this.items(s.agents.rows, "agents", "sample", SAMPLE_OPEN, SAMPLE_STARTING, true, t),
+          ...this.items(s.linear.rows, "linear", "sample", SAMPLE_OPEN, SAMPLE_STARTING, true, t),
           ...SAMPLE_LINES.map((v) => this.line(v, t)),
+          ...this.parts(b.agents, "agents", SAMPLE_STARTING, t),
+          ...this.parts(b.linear, "linear", SAMPLE_STARTING, t),
         ]));
     }
     const s = this.shown();
@@ -751,7 +892,7 @@ export default class CardList extends View {
     return box()
       .child(this.header(this.view, s.counts, t))
       .child(rows(v.rows
-        ? this.items(v.rows, this.view, s.space, opened && typeof opened === "object" ? opened : null, this.starting, t)
-        : [this.line(v, t)]));
+        ? this.items(v.rows, this.view, s.space, opened && typeof opened === "object" ? opened : null, this.starting, true, t)
+        : v.parts ? this.parts(v, this.view, this.starting, t) : [this.line(v, t)]));
   }
 }
