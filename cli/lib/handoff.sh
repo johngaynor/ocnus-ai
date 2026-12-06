@@ -343,9 +343,14 @@ task_handoff() {
   for key in $HANDOFF_KEYS; do
     [ -z "${!key}" ] || printf '%s: %s\n' "$key" "${!key}"
   done
-  # The card moves in Linear at five hand-offs. The hand-off is recorded by
+  # The card moves in Linear at six hand-offs. The hand-off is recorded by
   # now, so a card that cannot be moved is a note, never a failure. It goes to
   # stderr, so that stdout is the block as it was recorded.
+  #   - The write-up phase asks the human to approve the card: a needs-human
+  #     hand-off whose kind is an approval, breakdown's or the quick step's
+  #     (ask_kind, in asks.sh). That is written-up, which only a team's map
+  #     moves a card at (moves.sh), as at built and reviewed below: the card
+  #     alone, since its sub-issues are made once it is approved.
   #   - The human has approved the card, and its sub-issues exist when it was
   #     sliced: sdlc-breakdown records this only then. The card, and each of
   #     its sub-issues, moves to its team's first not-started status. Each
@@ -353,7 +358,8 @@ task_handoff() {
   #     agent gave, so that `task log` shows it under the row once the tab
   #     that said so has gone (handoff_move). sdlc-quick's approval of a
   #     quick card, quick done with start next, moves it the same way: it has
-  #     no sub-issues.
+  #     no sub-issues. Each card goes by its own team's map for approved,
+  #     when it has one, and to the status above when it has none.
   #   - The build step has handed off done, or the review step has handed on
   #     to pr: built and reviewed. Only a team's map moves a card then
   #     (moves.sh), so the card moves only when its team maps the move, and
@@ -389,6 +395,9 @@ task_handoff() {
     ! moves_mapped "$card" built || handoff_move "$card" built "$id"
   elif [ "$step $status $next" = 'review done pr' ]; then
     ! moves_mapped "$card" reviewed || handoff_move "$card" reviewed "$id"
+  elif [ "$status" = needs-human ]; then
+    ask_kind "$step" "$options"
+    [ "$ASK_KIND" != approval ] || ! moves_mapped "$card" written-up || handoff_move "$card" written-up "$id"
   fi
   # The pull requests wait on the human now, so ocnus's watch on the
   # merges runs, to record their merge, or to wake the agent for one closed
@@ -405,7 +414,7 @@ task_handoff() {
 # does, saying on stderr what happened to each card, and add each card that
 # was not moved to the row's flags, after any the agent gave, so that
 # `task log` shows it under the row once the tab that said so has gone.
-#   handoff_move <card ID, in upper case> <approved|built|reviewed|completed> <the row's id>
+#   handoff_move <card ID, in upper case> <written-up|approved|built|reviewed|completed> <the row's id>
 handoff_move() {
   local card=$1 to=$2 id=$3 moves line kept=''
   moves=$(linear_move_note "$card" "$to") || true

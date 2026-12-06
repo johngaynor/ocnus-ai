@@ -259,6 +259,52 @@ case_task_start_keeps_a_parent_it_could_not_move_in_the_log() {
     fail "the log does not show the parent that was not moved under the start's row: $out"
 }
 
+# A team whose cards wait in Dev Queue, its first started status, before In
+# Dev, listed out of their order.
+DEV_STATUSES='[{"id":"d-dev","name":"In Dev","type":"started","position":3},
+  {"id":"d-queue","name":"Dev Queue","type":"started","position":2},
+  {"id":"d-todo","name":"Todo","type":"unstarted","position":1},
+  {"id":"d-done","name":"Done","type":"completed","position":4}]'
+
+# With started mapped to In Dev, task start moves the card there, by its
+# name, and not to its team's first started status, Dev Queue. With started
+# mapped to leave, it says the card stays where it is, which is no note. A
+# name the team no longer has is a note, kept in the start row's flags, and
+# the task is still made and its tab opened.
+case_task_start_moves_the_card_by_its_teams_map() {
+  task_demo api
+  claude_state "{\"projects\":{\"$HOME/Dev/api\":{\"hasTrustDialogAccepted\":true}}}"
+  team_map ABC started 'In Dev'
+  linear_answers "$(card_answer ABC-1 X feat)" "$(move_answer ABC-1 Todo "$DEV_STATUSES")" "$(moved_answer 'In Dev' "$DEV_STATUSES")" \
+    "$(card_answer ABC-2 Y feat)" "$(move_answer ABC-2 Todo "$DEV_STATUSES")" \
+    "$(card_answer ABC-3 Z feat)" "$(move_answer ABC-3 Todo)"
+  out=$("$E" task start demo ABC-1) || fail "task start exited non-zero: $out"
+  case $(changes_sent) in
+    *'"id":"id-ABC-1"'*'"stateId":"d-dev"'*) ;;
+    *) fail "did not move the card to In Dev: $(changes_sent)" ;;
+  esac
+  case $out in *"card      ABC-1 moved to In Dev in Linear (it was Todo)"$'\n'*) ;; *) fail "did not say the card moved to In Dev: $out" ;; esac
+  team_map ABC started leave
+  out=$("$E" task start demo ABC-2) || fail "task start exited non-zero with started on leave: $out"
+  case $out in
+    *"card      ABC-2 stays where it is: team ABC's map leaves it there at started"$'\n'*) ;;
+    *) fail "did not say the card stays where it is at leave: $out" ;;
+  esac
+  case $out in *"note "*) fail "task start printed a note for a card its team's map leaves: $out" ;; esac
+  [ "$(changes_sent | grep -c '')" = 1 ] || fail "asked Linear to change the card on leave: $(changes_sent)"
+  [ "$(store_q "select count(*) from handoffs where card = 'ABC-2' and step = 'start' and flags is null")" = 1 ] ||
+    fail "kept flags for a card its team's map leaves: $(store_q "select flags from handoffs where card = 'ABC-2'")"
+  team_map ABC started 'In Dev'
+  local moved='ABC-3 was not moved in Linear: team ABC has no status named In Dev, which its map names for started'
+  out=$("$E" task start demo ABC-3) || fail "task start exited non-zero for a name the team lacks: $out"
+  case $out in *"note      $moved"$'\n'*) ;; *) fail "did not say which name the team lacks: $out" ;; esac
+  [ -d "$T/abc-3-z/api" ] || fail "no worktree for the card that was not moved"
+  [ "$(changes_sent | grep -c '')" = 1 ] || fail "asked Linear to change the card for a name its team lacks: $(changes_sent)"
+  out=$("$E" task log demo ABC-3) || fail "task log exited non-zero: $out"
+  [ "$(printf '%s\n' "$out" | sed -n 3p)" = "    flags: $moved" ] ||
+    fail "the log does not show the name the team lacks under the start's row: $out"
+}
+
 # --- tasks: a card started with its type and title given --------------------
 
 # With no key saved, the type and title given name the branch as Linear's

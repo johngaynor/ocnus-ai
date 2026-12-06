@@ -304,7 +304,7 @@ case_task_ls_json_is_one_line_a_program_can_read() {
   # come first, as they always have. What --json says of a card comes after
   # them, which for these cards, with no parent and no card related to them,
   # is that they have neither. SLICED_WANT pins a card that has both.
-  local none='"parent":null,"place":null,"blockedBy":[],"blockersCut":false,"held":false,"waitsOn":[]'
+  local none='"parent":null,"place":null,"blockedBy":[],"blockersCut":false,"waits":false,"held":false,"waitsOn":[]'
   want='{"space":"demo","teams":["ABC"],"statuses":[{"name":"Triage","type":"triage","cards":[]},{"name":"Backlog","type":"backlog","cards":[{"id":"ABC-1","title":"First card","url":"https://linear.app/x/issue/ABC-1/first-card",'"$none"'}]},{"name":"Ready for Dev","type":"unstarted","cards":[]},{"name":"In Progress","type":"started","cards":[{"id":"ABC-2","title":"Second \"quoted\" card","url":"https://linear.app/x/issue/ABC-2/second-card",'"$none"'}]},{"name":"In Review","type":"started","cards":[{"id":"ABC-3","title":"Third card","url":"https://linear.app/x/issue/ABC-3/third-card",'"$none"'}]}]}'
   [ "$out" = "$want" ] || fail "the JSON is: $out"
   # With no parent to count under and no relation to read, the list is all
@@ -981,6 +981,73 @@ case_task_ls_json_says_which_cards_are_held() {
     fail "asked for the blockers of: $(sent_vars 3)"
 }
 
+# What task ls --json, whose output is $1, says of whether the card $2 waits
+# to start, and of what holds it.
+waits_in() { card_in "$1" "$2" '{waits, held, waitsOn: [.waitsOn[].id]}'; }
+
+# A card waits to start when it is approved and not started. In a team with
+# no map that is a card in a not-started status, so ABC-1, in Todo, waits,
+# and the cards in Backlog do not, whatever the store holds of them and
+# though another team has a map. In a team with a map, the status does not
+# tell: with ABC mapping written-up to Todo and approved to leave, ABC-1,
+# written up and not approved, does not wait, and no card holds it, while the
+# cards in Backlog wait by what the store holds of them. ABC-2 and ABC-3,
+# whose approval is recorded, wait, and ABC-2 is held by the card that blocks
+# it. ABC-4, whose start is recorded too, waits no more. A slice waits as
+# the card it was sliced from is approved: ABC-5 waits, held by the card that
+# blocks its parent, whose blockers are asked for, and ABC-202 waits, while
+# ABC-201, whose start is recorded, does not. A sliced card waits until one
+# of its slices has started: ABC-100 waits, and ABC-200 does not.
+case_task_ls_json_says_which_cards_wait_to_start() {
+  local card open='{"ABC-121":"In Progress"}' cards subs blockers
+  listed_demo
+  cards="[$(listed_card ABC-1 Todo '' related),$(listed_card ABC-2 Backlog '' related),$(listed_card ABC-3 Backlog),$(listed_card ABC-4 Backlog '' related),$(listed_card ABC-5 Backlog ABC-100),$(listed_card ABC-100 Backlog '' related),$(listed_card ABC-200 Backlog),$(listed_card ABC-201 Backlog ABC-200),$(listed_card ABC-202 Backlog ABC-200)]"
+  subs="[$(sub_issue ABC-5 ABC-100 Backlog 2024-01-01T00:00:00.000Z),$(sub_issue ABC-201 ABC-200 Backlog 2024-01-02T00:00:00.000Z),$(sub_issue ABC-202 ABC-200 Backlog 2024-01-03T00:00:00.000Z)]"
+  blockers="[$(blocked_node ABC-1 "$open"),$(blocked_node ABC-2 "$open"),$(blocked_node ABC-4 "$open"),$(blocked_node ABC-100 '{"ABC-90":"In Review"}'),$(blocked_node ABC-200)]"
+  for card in ABC-2 ABC-3 ABC-4 ABC-100 ABC-200; do approval_recorded "$card"; done
+  start_recorded ABC-4
+  start_recorded ABC-201
+  team_map XYZ written-up Todo approved leave
+  rm -f "$TMP/linear/count" "$TMP/curl-calls.log" "$TMP/curl-stdin.log"
+  linear_answers "$(detail_page "$cards")" "$(subs_page "$subs")" "$(blockers_answer "$blockers")"
+  out=$("$E" task ls demo --json) || fail "task ls --json exited non-zero with another team's map"
+  [ "$(waits_in "$out" ABC-1)" = '{"waits":true,"held":true,"waitsOn":["ABC-121"]}' ] ||
+    fail "a Todo card of a team with no map says: $(waits_in "$out" ABC-1)"
+  for card in ABC-2 ABC-3 ABC-4 ABC-5 ABC-100 ABC-200 ABC-201 ABC-202; do
+    [ "$(waits_in "$out" "$card")" = '{"waits":false,"held":false,"waitsOn":[]}' ] ||
+      fail "the Backlog card $card of a team with no map says: $(waits_in "$out" "$card")"
+  done
+  [ "$(sent_vars 3 | jq -c '.ids')" = '["id-ABC-1","id-ABC-100","id-ABC-2","id-ABC-4"]' ] ||
+    fail "with no map for the team, asked for the blockers of: $(sent_vars 3)"
+  team_map ABC written-up Todo approved leave
+  rm -f "$TMP/linear/count" "$TMP/curl-calls.log" "$TMP/curl-stdin.log"
+  linear_answers "$(detail_page "$cards")" "$(subs_page "$subs")" "$(blockers_answer "$blockers")"
+  out=$("$E" task ls demo --json) || fail "task ls --json exited non-zero with the team's map"
+  [ "$(waits_in "$out" ABC-1)" = '{"waits":false,"held":false,"waitsOn":[]}' ] ||
+    fail "a Todo card with no approval recorded says: $(waits_in "$out" ABC-1)"
+  [ "$(card_in "$out" ABC-1 .blockedBy)" = "[$(blocker_json ABC-121 'In Progress')]" ] ||
+    fail "a card that does not wait does not give the card that blocks it: $(card_in "$out" ABC-1 .blockedBy)"
+  [ "$(waits_in "$out" ABC-2)" = '{"waits":true,"held":true,"waitsOn":["ABC-121"]}' ] ||
+    fail "an approved Backlog card with a blocker in progress says: $(waits_in "$out" ABC-2)"
+  [ "$(waits_in "$out" ABC-3)" = '{"waits":true,"held":false,"waitsOn":[]}' ] ||
+    fail "an approved Backlog card nothing blocks says: $(waits_in "$out" ABC-3)"
+  [ "$(waits_in "$out" ABC-4)" = '{"waits":false,"held":false,"waitsOn":[]}' ] ||
+    fail "a card whose start is recorded says: $(waits_in "$out" ABC-4)"
+  [ "$(waits_in "$out" ABC-5)" = '{"waits":true,"held":true,"waitsOn":["ABC-90"]}' ] ||
+    fail "a slice of an approved card whose parent a card blocks says: $(waits_in "$out" ABC-5)"
+  [ "$(waits_in "$out" ABC-100)" = '{"waits":true,"held":true,"waitsOn":["ABC-90"]}' ] ||
+    fail "an approved sliced card none of whose slices has started says: $(waits_in "$out" ABC-100)"
+  [ "$(waits_in "$out" ABC-200)" = '{"waits":false,"held":false,"waitsOn":[]}' ] ||
+    fail "an approved sliced card one of whose slices has started says: $(waits_in "$out" ABC-200)"
+  [ "$(waits_in "$out" ABC-201)" = '{"waits":false,"held":false,"waitsOn":[]}' ] ||
+    fail "a slice whose start is recorded says: $(waits_in "$out" ABC-201)"
+  [ "$(waits_in "$out" ABC-202)" = '{"waits":true,"held":false,"waitsOn":[]}' ] ||
+    fail "a slice of an approved card that has not started says: $(waits_in "$out" ABC-202)"
+  [ "$(sent_vars 3 | jq -c '.ids')" = '["id-ABC-1","id-ABC-100","id-ABC-2","id-ABC-200","id-ABC-4"]' ] ||
+    fail "with the team's map, asked for the blockers of: $(sent_vars 3)"
+  [ "$(curl_count)" = 3 ] || fail "asked Linear $(curl_count) times, not three: the list, the sub-issues and the blockers: $(curl_calls)"
+}
+
 # The answers to the three questions of task ls --json that hold the very
 # relations an answer to task start's question holds ($1, from
 # blocked_card_answer, for ABC-122 in Todo under ABC-100), so that both
@@ -1041,7 +1108,7 @@ sliced_card_answers() {
 }
 # What task ls --json prints for them, the whole document. Every key it gives
 # for a card is in it, so the README is checked against it below.
-SLICED_WANT='{"space":"demo","teams":["ABC"],"statuses":[{"name":"Triage","type":"triage","cards":[]},{"name":"Backlog","type":"backlog","cards":[]},{"name":"Todo","type":"unstarted","cards":[{"id":"ABC-13","title":"Card ABC-13","url":"https://linear.app/x/issue/ABC-13","parent":{"id":"ABC-10","title":"Card ABC-10","subIssues":3,"done":1},"place":3,"blockedBy":[{"id":"ABC-12","title":"Card ABC-12","status":{"name":"In Progress","type":"started"}}],"blockersCut":false,"held":true,"waitsOn":[{"id":"ABC-12","title":"Card ABC-12","status":{"name":"In Progress","type":"started"}}]}]},{"name":"In Progress","type":"started","cards":[{"id":"ABC-10","title":"Card ABC-10","url":"https://linear.app/x/issue/ABC-10","parent":null,"place":null,"blockedBy":[],"blockersCut":false,"held":false,"waitsOn":[]},{"id":"ABC-12","title":"Card ABC-12","url":"https://linear.app/x/issue/ABC-12","parent":{"id":"ABC-10","title":"Card ABC-10","subIssues":3,"done":1},"place":2,"blockedBy":[{"id":"ABC-11","title":"Card ABC-11","status":{"name":"Done","type":"completed"}}],"blockersCut":false,"held":false,"waitsOn":[]}]},{"name":"In Review","type":"started","cards":[]}]}'
+SLICED_WANT='{"space":"demo","teams":["ABC"],"statuses":[{"name":"Triage","type":"triage","cards":[]},{"name":"Backlog","type":"backlog","cards":[]},{"name":"Todo","type":"unstarted","cards":[{"id":"ABC-13","title":"Card ABC-13","url":"https://linear.app/x/issue/ABC-13","parent":{"id":"ABC-10","title":"Card ABC-10","subIssues":3,"done":1},"place":3,"blockedBy":[{"id":"ABC-12","title":"Card ABC-12","status":{"name":"In Progress","type":"started"}}],"blockersCut":false,"waits":true,"held":true,"waitsOn":[{"id":"ABC-12","title":"Card ABC-12","status":{"name":"In Progress","type":"started"}}]}]},{"name":"In Progress","type":"started","cards":[{"id":"ABC-10","title":"Card ABC-10","url":"https://linear.app/x/issue/ABC-10","parent":null,"place":null,"blockedBy":[],"blockersCut":false,"waits":false,"held":false,"waitsOn":[]},{"id":"ABC-12","title":"Card ABC-12","url":"https://linear.app/x/issue/ABC-12","parent":{"id":"ABC-10","title":"Card ABC-10","subIssues":3,"done":1},"place":2,"blockedBy":[{"id":"ABC-11","title":"Card ABC-11","status":{"name":"Done","type":"completed"}}],"blockersCut":false,"waits":false,"held":false,"waitsOn":[]}]},{"name":"In Review","type":"started","cards":[]}]}'
 
 # The whole document for a card with a parent and a blocker, keys in order,
 # on one line: the ID, title and URL first, then the rest.
@@ -1232,8 +1299,8 @@ case_task_ls_readme_names_every_key_of_a_card() {
       *) fail "the --json bullet in herdr/guide/seeing-a-spaces-cards.md does not name the key \`$key\` that a card has" ;;
     esac
   done
-  # The keys this checks for are the ones a card has: all fourteen of them.
-  [ "$(printf '%s' "$SLICED_WANT" | jq -c '[.statuses[].cards[] | paths | .[] | strings] | unique')" = '["blockedBy","blockersCut","done","held","id","name","parent","place","status","subIssues","title","type","url","waitsOn"]' ] ||
+  # The keys this checks for are the ones a card has: all fifteen of them.
+  [ "$(printf '%s' "$SLICED_WANT" | jq -c '[.statuses[].cards[] | paths | .[] | strings] | unique')" = '["blockedBy","blockersCut","done","held","id","name","parent","place","status","subIssues","title","type","url","waits","waitsOn"]' ] ||
     fail "the pinned document's cards have the keys: $(printf '%s' "$SLICED_WANT" | jq -c '[.statuses[].cards[] | paths | .[] | strings] | unique')"
 }
 
@@ -3268,6 +3335,140 @@ case_linear_move_reads_the_map_alone() {
     fail "did not move the card to Ready to Deploy with another team's bad map: $(changes_sent)"
   [ "$out" = 'ABC-122 moved to Ready to Deploy in Linear (it was In Progress)' ] ||
     fail "did not say the card moved with another team's bad map: $out"
+}
+
+# --- moving a card: its team's map at the approval and at the start ---------
+
+# With approved mapped to Ready for Dev, the approval moves the card there, by
+# its name, and not to its team's first not-started status, Needs Approval.
+# Each of its sub-issues moves by its own team's map: one of the card's team
+# to Ready for Dev too, one of a team that maps approved to Up Next there,
+# and one of a team with no map to its team's first not-started status.
+case_linear_move_moves_an_approved_card_and_its_slices_by_their_teams_maps() {
+  saved_key; stub_linear
+  team_map ABC approved 'Ready for Dev'
+  team_map XYZ approved 'Up Next'
+  linear_answers "$(move_answer ABC-122 'Needs Approval' "$GATED_STATUSES" \
+      "[$(move_card ABC-123 Backlog "$GATED_STATUSES"),$(move_card XYZ-8 Backlog "$PHY_STATUSES"),$(move_card QRS-9 Backlog)]")" \
+    "$(moved_answer 'Ready for Dev' "$GATED_STATUSES")" "$(moved_answer 'Ready for Dev' "$GATED_STATUSES")" \
+    "$(moved_answer 'Up Next' "$PHY_STATUSES")" "$(moved_answer Todo)"
+  out=$("$E" linear move ABC-122 approved) || fail "linear move approved exited non-zero: $out"
+  [ "$(curl_count)" = 5 ] || fail "asked Linear $(curl_count) times, not 5: $(curl_calls)"
+  case $(changes_sent | tr '\n' ' ') in
+    *'"id":"id-ABC-122"'*'"stateId":"g-ready"'*'"id":"id-ABC-123"'*'"stateId":"g-ready"'*'"id":"id-XYZ-8"'*'"stateId":"p-next"'*'"id":"id-QRS-9"'*'"stateId":"s-todo"'*) ;;
+    *) fail "did not move the card, then each sub-issue, by its own team's map: $(changes_sent)" ;;
+  esac
+  [ "$out" = 'ABC-122 moved to Ready for Dev in Linear (it was Needs Approval)
+ABC-123 moved to Ready for Dev in Linear (it was Backlog)
+XYZ-8 moved to Up Next in Linear (it was Backlog)
+QRS-9 moved to Todo in Linear (it was Backlog)' ] || fail "did not say where each card moved: $out"
+}
+
+# With approved mapped to leave, the card stays where it is, and so does its
+# sub-issue of the same team. Linear is still asked for the sub-issues, since
+# one of another team goes by its own team's map: here it has none, and moves
+# to its team's first not-started status.
+case_linear_move_leaves_an_approved_card_where_its_teams_map_says_leave() {
+  saved_key; stub_linear
+  team_map ABC approved leave
+  linear_answers "$(move_answer ABC-122 Backlog '' "[$(move_card ABC-123 Backlog),$(move_card PHY-8 Backlog "$PHY_STATUSES")]")" \
+    "$(moved_answer 'Ready for Dev' "$PHY_STATUSES")"
+  out=$("$E" linear move ABC-122 approved 2>&1) || fail "linear move approved exited non-zero: $out"
+  [ "$(curl_count)" = 2 ] || fail "asked Linear $(curl_count) times, not 2: $(curl_calls)"
+  [ "$(changes_sent | grep -c '')" = 1 ] || fail "asked Linear for more than one change: $(changes_sent)"
+  case $(changes_sent) in
+    *'"id":"id-PHY-8"'*'"stateId":"p-ready"'*) ;;
+    *) fail "did not move the sub-issue of the team with no map: $(changes_sent)" ;;
+  esac
+  [ "$out" = "ABC-122 stays where it is: team ABC's map leaves it there at approved
+ABC-123 stays where it is: team ABC's map leaves it there at approved
+PHY-8 moved to Ready for Dev in Linear (it was Backlog)" ] || fail "did not say what happened to each card: $out"
+}
+
+# The rules of a move hold at a mapped approval, for each card on its own: a
+# card in the status its map names stays, one a person has moved further on
+# is not moved back, one that is canceled or done is never moved, and one
+# whose team's map names a status the team no longer has is not moved,
+# which fails the command, naming the name it could not find.
+case_linear_move_keeps_the_rules_of_a_move_at_a_mapped_approval() {
+  saved_key; stub_linear
+  team_map ABC approved 'Ready for Dev'
+  team_map XYZ approved QA
+  linear_answers "$(move_answer ABC-122 'Ready for Dev' "$GATED_STATUSES" \
+      "[$(move_card ABC-123 'In Progress' "$GATED_STATUSES"),$(move_card ABC-124 Canceled "$GATED_STATUSES"),$(move_card ABC-125 Done "$GATED_STATUSES"),$(move_card XYZ-8 Backlog)]")"
+  out=$("$E" linear move ABC-122 approved 2>"$TMP/err") && fail "exited zero when a sub-issue's team has no QA: $out"
+  [ "$(curl_count)" = 1 ] || fail "asked Linear $(curl_count) times, not 1: $(curl_calls)"
+  [ -z "$(changes_sent)" ] || fail "asked Linear to change a card: $(changes_sent)"
+  [ "$out" = 'ABC-122 is in Ready for Dev already
+ABC-123 stays in In Progress, which is past Ready for Dev: a card only moves forward
+ABC-124 stays in Canceled, which is closed: a card that is done or canceled is never moved
+ABC-125 stays in Done, which is closed: a card that is done or canceled is never moved' ] ||
+    fail "did not say why each card stays: $out"
+  [ "$(cat "$TMP/err")" = 'ocnus: XYZ-8 was not moved in Linear: team XYZ has no status named QA, which its map names for approved' ] ||
+    fail "did not say which name the sub-issue's team lacks: $(cat "$TMP/err")"
+}
+
+# A sub-issue's team whose map cannot be read stops that sub-issue alone,
+# saying why: the card and the sub-issues of other teams still move.
+case_linear_move_reads_each_teams_map_alone_at_an_approval() {
+  saved_key; stub_linear
+  mkdir -p "$HOME/.config/ocnus"
+  printf '{"teams":{"XYZ":{"moves":{"approved":5}}}}\n' > "$HOME/.config/ocnus/settings.json"
+  linear_answers "$(move_answer ABC-122 Backlog '' "[$(move_card XYZ-8 Backlog),$(move_card ABC-123 Backlog)]")" \
+    "$(moved_answer Todo)" "$(moved_answer Todo)"
+  out=$("$E" linear move ABC-122 approved 2>"$TMP/err") && fail "exited zero with a sub-issue's map it cannot read: $out"
+  [ "$(curl_count)" = 3 ] || fail "asked Linear $(curl_count) times, not 3: $(curl_calls)"
+  [ "$out" = 'ABC-122 moved to Todo in Linear (it was Backlog)
+ABC-123 moved to Todo in Linear (it was Backlog)' ] || fail "did not move the card and the sub-issue of its own team: $out"
+  case $(cat "$TMP/err") in
+    "ocnus: XYZ-8 was not moved in Linear: $HOME/.config/ocnus/settings.json is not valid settings: its \"teams\" maps XYZ's approved to 5"*) ;;
+    *) fail "did not say why the sub-issue was not moved: $(cat "$TMP/err")" ;;
+  esac
+  ! changes_sent | grep -qF 'id-XYZ-8' || fail "asked Linear to change the sub-issue: $(changes_sent)"
+}
+
+# Linear's answer to a start's question about the slice $1, in the status
+# named $2 of the statuses $3, and the card it was sliced from, $4, in the
+# status named $5 of the statuses $6: two cards of two teams, which
+# move_answer gives one team's statuses.
+slice_of_another_team() {
+  move_answer "$1" "$2" "$3" '' "$4" "$2" "{\"$1\":\"$2\"}" |
+    jq -c --argjson parent "$(move_card "$4" "$5" "$6")" '.data.issues.nodes[0].parent |= ($parent + {children: .children})'
+}
+
+# A slice's start moves the card it was sliced from by that card's own team's
+# map, and the slice by its own: a slice whose team maps started to leave
+# stays, while its parent, of a team that maps started to Checking, moves
+# there, and not to that team's first started status, Doing. The other way
+# round, the slice moves to Checking and its parent stays. A team that maps
+# another move alone still starts its cards by ocnus's own rule.
+case_linear_move_moves_a_slices_parent_by_its_own_teams_map() {
+  saved_key; stub_linear
+  team_map ABC started leave
+  team_map XYZ started Checking prs-open leave
+  team_map QRS prs-open leave
+  linear_answers "$(slice_of_another_team ABC-101 Todo "$LAB_STATUSES" XYZ-100 Waiting "$OTHER_STATUSES")" \
+    "$(moved_answer Checking "$OTHER_STATUSES")" \
+    "$(slice_of_another_team XYZ-102 Waiting "$OTHER_STATUSES" ABC-100 Todo "$LAB_STATUSES")" \
+    "$(moved_answer Checking "$OTHER_STATUSES")" \
+    "$(slice_of_another_team QRS-103 Todo "$LAB_STATUSES" QRS-100 Todo "$LAB_STATUSES")" \
+    "$(moved_answer 'In Progress')" "$(moved_answer 'In Progress')"
+  out=$("$E" linear move ABC-101 started 2>&1) || fail "linear move started exited non-zero: $out"
+  [ "$(curl_count)" = 2 ] || fail "asked Linear $(curl_count) times, not 2: $(curl_calls)"
+  case $(changes_sent) in
+    *'"id":"id-XYZ-100"'*'"stateId":"o-checking"'*) ;;
+    *) fail "did not move the parent to Checking: $(changes_sent)" ;;
+  esac
+  [ "$out" = "ABC-101 stays where it is: team ABC's map leaves it there at started
+XYZ-100 moved to Checking in Linear (it was Waiting)" ] || fail "did not say the slice stays and its parent moved: $out"
+  out=$("$E" linear move XYZ-102 started 2>&1) || fail "linear move started exited non-zero the other way round: $out"
+  [ "$(curl_count)" = 4 ] || fail "asked Linear $(curl_count) times, not 4: $(curl_calls)"
+  [ "$(changes_sent | grep -c '')" = 2 ] || fail "asked Linear to change the parent on leave: $(changes_sent)"
+  [ "$out" = "XYZ-102 moved to Checking in Linear (it was Waiting)
+ABC-100 stays where it is: team ABC's map leaves it there at started" ] || fail "did not say the slice moved and its parent stays: $out"
+  out=$("$E" linear move QRS-103 started 2>&1) || fail "linear move started exited non-zero for a team that maps another move: $out"
+  [ "$out" = 'QRS-103 moved to In Progress in Linear (it was Todo)
+QRS-100 moved to In Progress in Linear (it was Todo)' ] || fail "did not start the cards of a team that maps another move by ocnus's own rule: $out"
 }
 
 # --- making a card's slices: linear slices ----------------------------------

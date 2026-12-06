@@ -18,6 +18,8 @@ ocnus task ready <space>
   Its description has a Specification and a Plan, as `ocnus linear section` writes them; a heading inside a code block does not count.
   And every card that blocks it, or the card it was sliced from, is in a completed status: a canceled blocker still holds it.
   A card under another parent card is ready by the same four.
+  In a team that maps a move, the first goes by what ocnus recorded on this machine, not by the card's status: your approval of the card, or of the card it was sliced from, is recorded, and the card's start is not, whatever status the team's map has put it in (see [Setting up a machine: team moves](../../guide/setting-up/team-moves.md)).
+  So a card of such a team in Todo with no approval recorded is never started, and its line says that no approval of it is recorded, while an approved one that its map left in Backlog is.
 - **A sliced card starts through a slice.**
   A ready card that has sub-issues starts through the first one, in the order they were made, that is not started, done or canceled, as breakdown picks one.
   That slice has to be approved, with a Specification and a Plan of its own, and `task start` still holds it while a card that blocks it is not done.
@@ -67,6 +69,7 @@ ocnus task ready <space>
 - **The catch-up starts what a merge missed.**
   A start is missed when `task start` stopped, Linear could not be asked, the chain was off, or the last blocker was closed with no merge to see, such as by hand in Linear.
   `ocnus task ready <space>` asks Linear for the cards of the space's teams that are in a not-started status, 20 to a question, with their blockers, and starts each one that is ready, by the same rules, in that space.
+  For a team that maps a move, it asks instead for the cards whose approval is recorded in the space and whose start is not, by their numbers, with their sub-issues, in one more question for each team that has such cards, and in none when no such card waits.
   It prints a line for each card started and each card left, with why, and exits non-zero when a card that was ready could not be started.
   It needs herdr-core, a team for the space and a Linear key, and says which is missing.
 - **The watch runs the catch-up every half hour.**
