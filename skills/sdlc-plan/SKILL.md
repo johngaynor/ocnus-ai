@@ -15,7 +15,7 @@ Plan only reads. It writes no code and makes no branch or worktree. Whether the 
 
 1. Read the card with `ocnus linear read <card ID>`: the original description and the Specification.
 2. If there is no Specification, define hasn't run. Say so and stop.
-3. If the card already has a Plan section, don't write a second one. If the human has asked for it to be revised, revise it in place. A short Plan this session wrote with the `sdlc-quick` skill, before the card went on to the full write-up, is replaced the same way, with `--replace`, without asking. Otherwise tell the human and ask whether they want it revised, and if they don't, hand off as `done` without changing it.
+3. If the card already has a Plan section, don't write a second one. If the human has asked for it to be revised, revise it in place. A short Plan this session wrote with the `sdlc-quick` skill, before the card went on to the full write-up, is replaced the same way, with `--replace`, without asking. So is the short Plan of a quick card that its build step sent back for the full write-up: run `ocnus task log <space> <card ID>`, and when the row just before this run's start, the last `new` row, is `build` `done, then define`, the change outgrew the short Plan and the human had the card written up fully. That row's summary says what more the change needs, so plan for all of it. Otherwise tell the human and ask whether they want it revised, and if they don't, hand off as `done` without changing it.
 
 ## 1. Read the code
 

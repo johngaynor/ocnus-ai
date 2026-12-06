@@ -54,8 +54,44 @@ Stay inside the Plan. The human approved this Plan, not a better one you could w
 - **The code differs from the Plan in a detail** that changes nothing they approved, such as a helper with another name or a file that moved. Follow the code, and say so in the summary when you hand off.
 - **The Plan can't be built as written.** Following it would change what they approved: a Done when item that can't be met, a different approach, a new dependency, or a repo the task has no worktree of. Ask the human before going any further, in a handoff block with `status: needs-human` and your recommendation first in `options`.
 - **Something outside the Plan.** You may find a nearby bug, a missing test or a refactor that would help. Leave it alone and put it in `flags` when you hand off.
+- **A quick card's change outgrows its Plan.** On a quick card, never grow the change on your own: stop and ask the human, as A quick card that outgrows its Plan says below.
 
 The build step changes nothing on the card. The hand-off records how it ended.
+
+### A quick card that outgrows its Plan
+
+A quick card is one the human approved on the quick path, where the `sdlc-quick` skill wrote a short Specification and a short Plan in one step, in place of define, plan and breakdown. Tell one by its log: in `ocnus task log <space> <card ID>`, the card's latest row that is `done, then start` is the `quick` step's. A card whose latest such row is `breakdown`'s is not a quick card, and this part is not for it.
+
+The human approved a change small enough for one Changes line and one Tests line. Once you are in the code, the change may turn out to need more than those lines say: a second file, a second test case, a change in another repo, or a new command, setting or schema. Never grow the change on your own. Stop as soon as you see it, before you make any change the Plan's lines don't cover, and ask the human:
+
+```
+ocnus task handoff <space> <card ID> <<'EOF'
+step: build
+status: needs-human
+summary: <what the Plan's Changes and Tests lines cover, and what more the change needs>
+question: <card ID> needs more than its quick Plan says: <what more, in a few words>. Carry on in this task, or write the card up fully?
+options: carry on | write it up fully
+EOF
+```
+
+Put the answer you recommend first in `options`: `carry on` when the change is still small and the Done when items stand as they are written, and `write it up fully` when it has grown into more than a quick card, such as a change that needs a Done when item of its own. Wait for their answer, and record it first, as the handoff block section says.
+
+**They say to carry on.** Build the larger change in this task, as this section says, with what you asked about now part of what they approved. When you hand off, say in `summary` what the change grew by.
+
+**They say to write it up fully.** The card gets the full write-up, in a new write-up tab, and this task is thrown away with everything in it. So commit nothing more and push nothing, and record the hand-off, with define next:
+
+```
+ocnus task handoff <space> <card ID> <<'EOF'
+step: build
+status: done
+next: define
+summary: <card ID> needs more than its quick Plan says: <what more>. The human chose the full write-up, so this task is thrown away with what was built in it.
+EOF
+```
+
+The command records it only for a quick card. Then run `ocnus task new <space> <card ID>` yourself, once, with no `--quick`. It opens the card's write-up tab, where a new agent writes the card up in full, starting with the `sdlc-define` skill: the full Specification and Plan take the place of the short ones, and the approval at the end of that write-up starts a new task. It also starts what throws this task away: once this session's turn has ended, it ends this Claude session with `/exit`, removes the task's worktrees, its branch in each repo and its folder, and closes this tab. Its `task` line says so. Pass on what it printed, and tell the human that this task is thrown away once this turn ends. Say everything in this turn and ask nothing after it: once the turn ends, this session is gone. Run no other skill after this hand-off: the review step and the pr step do not follow it.
+
+When `ocnus task new` stops instead, it has opened no tab, and this task stays as it is. It checks first that the task can be thrown away, and says why when it can't, such as a branch that was pushed. Tell the human what it said. The hand-off is recorded, so don't record it again: once what it named is settled, they run `ocnus task new <space> <card ID>` themselves.
 
 ## 3. Run the tests
 
@@ -164,6 +200,8 @@ EOF
 | A test that fails at the end fails on the default branch too | Ask the human whether to build on top of it. Don't fix it as part of this card |
 | A commit hook refuses the commit | Fix what it names and commit again. Never skip the hook |
 | Tests the human did not let stand still fail after you have tried what you can | Hand off as `failed`, with the failing tests and what you tried. Leave the work uncommitted in the worktree |
+| `ocnus task handoff` refuses the hand-off with `next: define`, saying build hands on to define only for a quick card | The card is not a quick card, so its task is not thrown away. Ask the human what to do, as The Plan can't be built as written says, and run no `ocnus task new` |
+| `ocnus task new` stops after the hand-off with `next: define` | Tell the human what it said, and that they run `ocnus task new <space> <card ID>` themselves once it is settled. Don't record the hand-off again, and don't remove the task yourself |
 
 If something fails that isn't on this list, stop and tell the human what happened. Don't work around it.
 

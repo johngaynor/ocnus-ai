@@ -340,10 +340,20 @@ open_agent_tab() {
 # first message, in the same tab, with the same profile, and its log starts
 # with quick next. A research card has no write-up, so --quick is refused on
 # a card Linear says is typed research, before anything is made.
+#
+# A quick card whose build step handed it back for the full write-up, its
+# latest hand-off being build done with define next (handed_back, in
+# close.sh), is written up in full as any card is, in a new write-up tab,
+# and its task is thrown away: once the tab is open, `task close --task` is
+# started for it, detached, as `task start` starts the put-away of a write-up
+# session (start_close). It waits for the turn of the build agent, which ran
+# this, to end. Before anything is opened, the task is checked: one that
+# cannot be thrown away, as when its branch was pushed, stops this, saying
+# why, with nothing changed (discard_task, in finish.sh).
 TASK_NEW_USAGE='ocnus task new <space> <card> [--quick]'
 task_new() {
   local name=${1:-} card='' quick=0 dir skill prompt skills=$CARD_SKILLS first=$CARD_PROMPT profile=$CARD_PROFILE kind=''
-  local settings=$CARD_SETTINGS folder repos=() repo task tdir='' f low
+  local settings=$CARD_SETTINGS folder repos=() repo task tdir='' f low back=0 why
   dir=$(space_dir "$name")
   [ "$#" -eq 0 ] || shift
   while [ "$#" -gt 0 ]; do
@@ -360,6 +370,15 @@ task_new() {
   [[ $card =~ $CARD_RE ]] ||
     die "'$card' is not a card ID like ABC-122. Give the card's ID: once it is written up, ocnus task start $name <card> names its branch."
   card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
+  # A quick card its build step handed back: its task has to be one that can
+  # be thrown away, before anything is started or opened for the write-up.
+  if handed_back "$name" "$card" latest; then
+    back=1
+    why=$(discard_task --check "$dir" "$card" 2>&1) || {
+      [ -z "$why" ] || printf '%s\n' "$why" >&2
+      die "$card's build step handed it back for the full write-up, but its task cannot be thrown away, as said above, so no write-up tab was opened. Look at what is there, then finish that work another way or remove the task yourself (see herdr/guide/finishing-a-task.md), and run this again. Nothing was changed."
+    }
+  fi
   # The agent runs in a herdr-core terminal, with the Herdr app open or not,
   # so herdr-core has to be running before anything is opened.
   core_ready
@@ -445,6 +464,8 @@ task_new() {
     say "Started $card in herdr-core${AGENT_TERMINAL:+, in terminal $AGENT_TERMINAL}, since the Herdr app is not open. Opening Herdr shows it as a tab."
     [ -z "$AGENT_TERMINAL" ] || say "  attach    to see it here: hc attach $AGENT_TERMINAL"
   fi
+  # The write-up tab is open, so the task the build step handed back goes.
+  [ "$back" = 0 ] || start_close "$name" "$card" "$dir" task
   case $kind in
     research) say "The agent answers the card's question on the card, then asks you whether to close it." ;;
     quick) say "The agent writes the card up on the quick path, then asks you to approve it." ;;
@@ -1269,6 +1290,6 @@ cmd_task() {
     events) shift; task_events "$@" ;;
     stack) shift; task_stack "$@" ;;
     restack) shift; task_restack "$@" ;;
-    *) die "usage: ocnus task ls <space> [--json], or: ocnus task ls --all [--json], or: ocnus task new <space> <card> [--quick], or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card>, or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json], or: ocnus task asks <space> [--json], or: ocnus task asks --all [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json], or: ocnus task stack <space> <card> [--json], or: ocnus task restack <space> <card> (see: ocnus help)" ;;
+    *) die "usage: ocnus task ls <space> [--json], or: ocnus task ls --all [--json], or: ocnus task new <space> <card> [--quick], or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card> [--task], or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json], or: ocnus task asks <space> [--json], or: ocnus task asks --all [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json], or: ocnus task stack <space> <card> [--json], or: ocnus task restack <space> <card> (see: ocnus help)" ;;
   esac
 }
