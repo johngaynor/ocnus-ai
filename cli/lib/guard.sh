@@ -61,7 +61,9 @@ is_worktree_copy() {
 # nothing, but it prints the saved key, so it is not a read either: it is for
 # an agent's apiKeyHelper, which runs the copy that started the agent. `chain`
 # alone, or with --json, reads whether the chain is on, and `stack` whether
-# stacking is on; with on or off, each changes the settings file. `task
+# stacking is on; with on or off, each changes the settings file. `channel`
+# alone, or with --json, reads what `update` installs; with release
+# or next it changes the settings file. `task
 # ready` starts cards, as `task start` does, so it is not a read. `task
 # stack` reads the stack of a card's task from the store; `task restack`
 # rebases and pushes its branches, so it is not one.
@@ -117,7 +119,7 @@ is_read() {
         *) return 1 ;;
       esac
       ;;
-    approval | billing | chain | stack | usage)
+    approval | billing | chain | channel | stack | usage)
       case $# in
         1) return 0 ;;
         2) [ "$2" = --json ] ;;
@@ -169,7 +171,7 @@ guard_worktree() {
   [ "${OCNUS_LIVE:-}" != 1 ] || return 0
   GUARDED=1
   ! is_read "$@" || return 0
-  die "this is the copy of ocnus in the worktree $REPO. It runs only the commands that read (help, status, space ls, space team <name>, profile ls, linear archive, linear moves <team>, tests, tests ls, approval, billing, chain, stack, usage, task ls, task log, task asks, task events, task stack, host, host --json and host report), so \`$(shell_words "$@")\` was not run: it could change this machine's Herdr, spaces and tasks, hand-offs, host readings, Linear key or cards, or Claude Code's skills, agents and trust file.
+  die "this is the copy of ocnus in the worktree $REPO. It runs only the commands that read (help, status, space ls, space team <name>, profile ls, linear archive, linear moves <team>, tests, tests ls, approval, billing, chain, channel, stack, usage, task ls, task log, task asks, task events, task stack, host, host --json and host report), so \`$(shell_words "$@")\` was not run: it could change this machine's Herdr, spaces and tasks, hand-offs, host readings, Linear key or cards, or Claude Code's skills, agents and trust file.
   - For the card's own steps, such as recording a hand-off, run plain \`ocnus\`: the copy this machine runs, not this one.
   - To try a command that changes the machine, write a test case for it, in test/.
   - To run it on this machine for real, only when that is wanted:

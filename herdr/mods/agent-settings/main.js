@@ -15,11 +15,12 @@
 // runs on, then the breakdown approval, whether the watch starts blocked
 // cards, archiving, how the test runs use the processors, which account
 // the agents run on, whether a slice starts on the slice below's pull
-// request and whether the host is recorded. What the profiles are,
+// request, whether the host is recorded and what `ocnus update`
+// installs. What the profiles are,
 // what each is set to, and which models and efforts there are to choose
 // from, are the ocnus command's to say: `ocnus profile ls --json`. A
 // change is made with `ocnus profile set <profile> <model|effort>
-// <value>`, which refuses a value it does not take. Each of the other seven
+// <value>`, which refuses a value it does not take. Each of the other eight
 // is read with its own command's --json and set with that command, as
 // SETTINGS lists. This mod draws what ocnus answers and holds no rules of its
 // own: it reads no file, so it and the command cannot disagree.
@@ -45,10 +46,10 @@ const DIVIDER = 9; // the line between the profiles and the settings, with its m
 const ERROR_LINE = 36; // one line of what ocnus said, with its margin and padding
 const WIDTH = 330;
 // Tall enough to show the header, the five profiles, the divider and the
-// seven settings without scrolling, with one line of error below them:
-// thirteen rows, the 1px gap between each two of the body's fourteen
+// eight settings without scrolling, with one line of error below them:
+// fourteen rows, the 1px gap between each two of the body's fifteen
 // children, and the popup's padding, 4px at the top and at the bottom.
-const HEIGHT = 13 * ROW + DIVIDER + 13 * 1 + ERROR_LINE + 2 * 4;
+const HEIGHT = 14 * ROW + DIVIDER + 14 * 1 + ERROR_LINE + 2 * 4;
 // The popup with the choices for one of a profile's values, as a click on
 // its box in the strip opens it: the header and a row for each choice, the
 // gaps, one line of error and the padding. It is narrower, as its rows are.
@@ -154,6 +155,18 @@ const SETTINGS = [
     // host off waits up to 10 seconds for a running recorder to stop.
     timeout: 30000,
   },
+  {
+    key: "channel",
+    name: "Update channel",
+    chip: "Channel",
+    hint: "What ocnus update installs on a machine installed through npm: the latest release, or the latest merge build, which every push to main publishes. A clone pulls with git, whatever it says",
+    read: ["channel", "--json"],
+    value: (got) => got?.channel,
+    values: [
+      { is: "release", label: "release", short: "rel", set: ["channel", "release"] },
+      { is: "next", label: "next", set: ["channel", "next"] },
+    ],
+  },
 ];
 
 // The popup with the settings alone, as the cog opens it on a strip that
@@ -175,7 +188,7 @@ const SAMPLE = {
   ],
   models: ["fable", "opus", "sonnet", "haiku"],
   efforts: ["low", "medium", "high", "xhigh", "max"],
-  values: { approval: true, chain: true, archive: false, tests: "share", billing: "subscription", stack: false, host: "off" },
+  values: { approval: true, chain: true, archive: false, tests: "share", billing: "subscription", stack: false, host: "off", channel: "release" },
 };
 
 function parse(text) {

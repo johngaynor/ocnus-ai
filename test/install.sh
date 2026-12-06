@@ -1370,6 +1370,153 @@ case_npm_update_failure_changes_nothing() {
   [ ! -e "$APP/mods/cpu" ] || fail "linked after a failed npm install"
 }
 
+# --- update: the channel ----------------------------------------------------
+
+# The settings file the channel is kept in.
+channel_settings() { printf '%s' "$HOME/.config/ocnus/settings.json"; }
+
+# Run `update` with the arguments given on an npm install, whose npm and
+# new copy are stand-ins, and check that npm was asked to install exactly $1
+# and nothing else, and that update said what it installs, and why, holding
+# $2. The calls are forgotten after.
+npm_update_installs() {
+  local want=$1 why=$2 out
+  shift 2
+  rm -f "$TMP/npm-calls.log" "$TMP/ocnus-calls.log"
+  out=$("$E" update "$@" 2>&1) || { fail "update $* exited non-zero: $out"; return; }
+  [ "$(cat "$TMP/npm-calls.log" 2>&1)" = "install -g $want" ] ||
+    fail "update $* did not have npm install exactly $want: $(cat "$TMP/npm-calls.log" 2>&1)"
+  case $out in *"Updating ocnus with npm ($want, since $why)"*) ;; *) fail "update $* did not say it installs $want since $why: $out" ;; esac
+  [ "$(cat "$TMP/ocnus-calls.log" 2>&1)" = 'update --no-pull' ] || fail "update $* did not hand over to the new copy: $(cat "$TMP/ocnus-calls.log" 2>&1)"
+}
+
+# On an npm install, update installs from the channel's npm tag: the latest
+# release, by its tag, with no file, with one that has no "channel" and on
+# release, so that npm goes back to it from a newer merge build, and the
+# latest merge build on next.
+case_npm_update_follows_the_channel() {
+  rmdir "$REPO/.git"
+  stub npm; stub ocnus
+  npm_update_installs @johngaynor/ocnus@latest 'the channel is release'
+  [ ! -e "$(channel_settings)" ] || fail "update made the settings file before the new copy ran"
+  "$E" install >/dev/null || fail "install exited non-zero"
+  npm_update_installs @johngaynor/ocnus@latest 'the channel is release'
+  "$E" channel next >/dev/null || fail "channel next exited non-zero"
+  npm_update_installs @johngaynor/ocnus@next 'the channel is next'
+  "$E" channel release >/dev/null || fail "channel release exited non-zero"
+  npm_update_installs @johngaynor/ocnus@latest 'the channel is release'
+}
+
+# OCNUS_NPM_SPEC, when set, still decides what update installs, whatever
+# the channel and with --next too, and `channel` says so. Set but empty, it
+# counts as not set.
+case_npm_update_takes_ocnus_npm_spec_over_the_channel() {
+  rmdir "$REPO/.git"
+  stub npm; stub ocnus
+  "$E" install >/dev/null || fail "install exited non-zero"
+  local ch spec=/tmp/johngaynor-ocnus-0.9.0.tgz
+  for ch in release next; do
+    "$E" channel "$ch" >/dev/null || fail "channel $ch exited non-zero"
+    OCNUS_NPM_SPEC=$spec npm_update_installs "$spec" 'OCNUS_NPM_SPEC is set'
+    OCNUS_NPM_SPEC=$spec npm_update_installs "$spec" 'OCNUS_NPM_SPEC is set' --next
+    out=$(OCNUS_NPM_SPEC=$spec "$E" channel 2>&1) || fail "channel exited non-zero with OCNUS_NPM_SPEC set: $out"
+    case $out in *"OCNUS_NPM_SPEC is set, to $spec, so ocnus update installs that, whatever the channel"*) ;;
+      *) fail "channel on $ch did not say OCNUS_NPM_SPEC decides: $out" ;; esac
+  done
+  OCNUS_NPM_SPEC='' npm_update_installs @johngaynor/ocnus@next 'the channel is next'
+  out=$("$E" channel 2>&1)
+  case $out in *OCNUS_NPM_SPEC*) fail "channel spoke of OCNUS_NPM_SPEC with none set: $out" ;; esac
+}
+
+# A settings file that is not valid settings stops an npm update before npm
+# runs, saying what in it is wrong, since update cannot tell which channel
+# it is on, and going back to the latest release would quietly undo next.
+# OCNUS_NPM_SPEC and --next each name what to install, so with either it
+# goes on.
+case_npm_update_stops_on_a_broken_channel() {
+  rmdir "$REPO/.git"
+  stub npm; stub ocnus
+  mkdir -p "${HOME}/.config/ocnus"
+  echo '{"channel":"beta"}' > "$(channel_settings)"
+  out=$("$E" update 2>&1) && fail "update exited zero with a channel it does not take: $out"
+  case $out in *"$(channel_settings) is not valid settings: its \"channel\" is \"beta\", which is not release or next"*) ;;
+    *) fail "update did not say what is wrong with the file: $out" ;; esac
+  [ ! -e "$TMP/npm-calls.log" ] || fail "update ran npm with a broken file: $(cat "$TMP/npm-calls.log")"
+  [ ! -e "$TMP/ocnus-calls.log" ] || fail "update handed over with a broken file: $(cat "$TMP/ocnus-calls.log")"
+  [ "$(cat "$(channel_settings)")" = '{"channel":"beta"}' ] || fail "update changed the file: $(cat "$(channel_settings)")"
+  npm_update_installs @johngaynor/ocnus@next '--next asks for the latest merge build, for this run only' --next
+  OCNUS_NPM_SPEC=@johngaynor/ocnus@0.9.0 npm_update_installs @johngaynor/ocnus@0.9.0 'OCNUS_NPM_SPEC is set'
+}
+
+# --next installs the latest merge build for that run alone: the settings
+# file is not touched, `channel` says what it said before, and a plain update
+# follows the channel again. It is taken before or after --no-pull, and
+# anything else is refused.
+case_npm_update_next_is_for_one_run() {
+  rmdir "$REPO/.git"
+  stub npm; stub ocnus
+  "$E" install >/dev/null || fail "install exited non-zero"
+  local before said args
+  before=$(cksum < "$(channel_settings)")
+  said=$("$E" channel 2>&1)
+  npm_update_installs @johngaynor/ocnus@next '--next asks for the latest merge build, for this run only' --next
+  [ "$(cksum < "$(channel_settings)")" = "$before" ] || fail "update --next changed the settings file: $(cat "$(channel_settings)")"
+  [ "$("$E" channel 2>&1)" = "$said" ] || fail "channel says otherwise after update --next: $("$E" channel 2>&1)"
+  npm_update_installs @johngaynor/ocnus@latest 'the channel is release'
+  # With no file, --next makes none.
+  rm -f "$(channel_settings)"
+  npm_update_installs @johngaynor/ocnus@next '--next asks for the latest merge build, for this run only' --next
+  [ ! -e "$(channel_settings)" ] || fail "update --next made the settings file"
+  for args in '--nxt' 'next' '--next extra' '--no-pull --next --json'; do
+    rm -f "$TMP/npm-calls.log"
+    # shellcheck disable=SC2086
+    out=$("$E" update $args 2>&1) && fail "update $args exited zero: $out"
+    case $out in *'unknown option for update'*) ;; *) fail "update $args did not say what it does not take: $out" ;; esac
+    [ ! -e "$TMP/npm-calls.log" ] || fail "update $args ran npm: $(cat "$TMP/npm-calls.log")"
+  done
+}
+
+# A clone updates with git pull, whatever the channel: with the channel on
+# next, update and update --next pull, and never call npm, and --next says
+# it has no effect there. --no-pull pulls nothing, and --next still says so.
+case_clone_update_ignores_the_channel() {
+  stub npm; stub git
+  "$E" install >/dev/null || fail "install exited non-zero"
+  "$E" channel next >/dev/null || fail "channel next exited non-zero"
+  local note='--next has no effect on a clone of ocnus, which ocnus update pulls with git, whatever the channel'
+  out=$("$E" update 2>&1) || fail "update exited non-zero on a clone: $out"
+  case $out in *"Pulling $REPO"*) ;; *) fail "update did not pull the clone: $out" ;; esac
+  case $out in *'--next'*) fail "update without --next spoke of it: $out" ;; esac
+  grep -qx -- "-C $REPO pull --ff-only" "$TMP/git-calls.log" 2>/dev/null || fail "update did not git pull: $(cat "$TMP/git-calls.log" 2>&1)"
+  rm -f "$TMP/git-calls.log"
+  out=$("$E" update --next 2>&1) || fail "update --next exited non-zero on a clone: $out"
+  case $out in *"$note"*) ;; *) fail "update --next did not say it has no effect on a clone: $out" ;; esac
+  case $out in *"Pulling $REPO"*) ;; *) fail "update --next did not pull the clone: $out" ;; esac
+  grep -qx -- "-C $REPO pull --ff-only" "$TMP/git-calls.log" 2>/dev/null || fail "update --next did not git pull: $(cat "$TMP/git-calls.log" 2>&1)"
+  rm -f "$TMP/git-calls.log"
+  out=$("$E" update --no-pull --next 2>&1) || fail "update --no-pull --next exited non-zero on a clone: $out"
+  case $out in *"$note"*) ;; *) fail "update --no-pull --next did not say --next has no effect on a clone: $out" ;; esac
+  ! grep -q 'pull' "$TMP/git-calls.log" 2>/dev/null || fail "update --no-pull --next pulled: $(cat "$TMP/git-calls.log")"
+  [ ! -e "$TMP/npm-calls.log" ] || fail "update on a clone called npm: $(cat "$TMP/npm-calls.log")"
+  [ "$(jq -c '.channel' "$(channel_settings)")" = '"next"' ] || fail "update changed the channel: $(cat "$(channel_settings)")"
+}
+
+# The help names `ocnus channel` and `update --next`, and the releasing
+# guide and CLAUDE.md say to stay on next with the setting, not with
+# OCNUS_NPM_SPEC.
+case_update_channel_is_in_the_help_and_the_docs() {
+  local help f
+  help=$("$E" help 2>&1)
+  case $help in *'ocnus channel [release|next|--json]'*) ;; *) fail "the help does not name ocnus channel" ;; esac
+  case $help in *'ocnus update [--next'*) ;; *) fail "the help does not name ocnus update --next" ;; esac
+  for f in guide/releasing.md CLAUDE.md; do
+    grep -qF 'ocnus channel next' "$ROOT/$f" || fail "$f does not say to stay on next with: ocnus channel next"
+    grep -qF 'ocnus update --next' "$ROOT/$f" || fail "$f does not say to take one merge build with: ocnus update --next"
+    ! grep -qF 'OCNUS_NPM_SPEC=@johngaynor/ocnus@next ocnus update' "$ROOT/$f" ||
+      fail "$f still holds the OCNUS_NPM_SPEC recipe"
+  done
+}
+
 case_honors_herdr_app_home() {
   export HERDR_APP_HOME=$TMP/custom
   mkdir -p "$HERDR_APP_HOME"

@@ -11,6 +11,7 @@
 - A worktree's copy of the CLI, `./cli/ocnus` in a git worktree of this repo, runs only the commands that read:
 
   - `billing` alone or with `--json`
+  - `channel` alone or with `--json`
   - `help`
   - `host` alone or with `--json`
   - `host report`

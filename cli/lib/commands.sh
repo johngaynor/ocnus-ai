@@ -66,22 +66,32 @@ cmd_install() {
   say "Done. Switch Herdr to the default layout: pick it from the Layout dropdown, or press ctrl-shift-l until it shows, as you must from Herdr's own layout, which has no dropdown."
 }
 
+# update [--next] [--no-pull]: on an npm install, reinstall what the
+# channel says, or the latest merge build for --next alone (channel.sh), then
+# hand over to the new copy; on a clone, pull. --no-pull relinks and
+# refreshes the copy as it is.
 cmd_update() {
-  local pull=1
-  case ${1:-} in
-    --no-pull) pull=0 ;;
-    '') ;;
-    *) die "unknown option for update: $1" ;;
-  esac
+  local pull=1 next=0 a
+  for a in "$@"; do
+    case $a in
+      --no-pull) pull=0 ;;
+      --next) next=1 ;;
+      *) die "unknown option for update: $a. It takes --next and --no-pull." ;;
+    esac
+  done
   require_herdr
   CHANGED=0 SKIPPED=0
   local before=none after=none
   if [ "$pull" = 1 ] && ! is_clone; then
     # Installed by npm: reinstall, then hand over to the new copy to relink.
     command -v npm >/dev/null 2>&1 || die "npm is needed to update this install, and it is not on your PATH."
-    say "Updating ocnus with npm ($NPM_SPEC)"
-    npm install -g "$NPM_SPEC" || die "npm install failed; nothing was changed in Herdr."
+    channel_spec "$next"
+    say "Updating ocnus with npm ($UPDATE_SPEC, since $UPDATE_WHY)"
+    npm install -g "$UPDATE_SPEC" || die "npm install failed; nothing was changed in Herdr."
     exec ocnus update --no-pull
+  fi
+  if [ "$next" = 1 ] && is_clone; then
+    say "  note     --next has no effect on a clone of ocnus, which ocnus update pulls with git, whatever the channel."
   fi
   if is_clone; then before=$(git -C "$REPO" rev-parse HEAD 2>/dev/null || echo none); fi
   if [ "$pull" = 1 ]; then
