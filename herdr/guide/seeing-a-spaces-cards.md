@@ -57,6 +57,7 @@ ocnus task ls <space> [--json]
   | `held` | `true` when the card is in a not-started status, such as Todo, and a card that blocks it, or that blocks its parent, is not done. |
   | `waitsOn` | For a card that is held, the blockers that are not done, its own and then its parent's, each once, in the form of `blockedBy`. |
   | `blockersCut` | `true` when the card may have blockers that were not read, so that `blockedBy` and `waitsOn` may not be all of them and `held` goes by the ones that were read. |
+  | `stack` | Where the card stands in a stack of slices, as `{"below", "inGitHubStack", "changeComing", "canMerge"}`, or `null` for a card in none. |
 
   - `parent`: The parent is named whatever its status and its team: one that is done or canceled, or in a team the space does not list, is not in the list itself, and is still named here.
     `subIssues` is how many sub-issues the parent has, and `done` is how many of them are done.
@@ -72,6 +73,13 @@ ocnus task ls <space> [--json]
     A card in any other status is never held, whatever blocks it.
   - `waitsOn`: Empty for a card that is not held.
   - `blockersCut`: That is so when Linear has more than 20 relations from other cards to the card, or to the parent of a card in a not-started status, or when Linear's answer left the card or that parent out.
+  - `stack`: It comes from what this machine has recorded of its stacks (see [Tasks: stacking slices](../../guide/tasks/stacking-slices.md)), with no question to Linear or GitHub.
+    A card is in a stack once it has started on the slice below's branch, and so is the slice below it, until its merge is recorded.
+    `below` is the slice the card is built on, and `null` for the slice at the bottom of a stack, or once the slice below has merged.
+    `inGitHubStack` is `true` while its pull request is in a stack on GitHub, `false` once GitHub would not stack it, and `null` while neither is known, as before it has a pull request.
+    `changeComing` is `true` while a change pushed to the slice below's branch, or the slice below's merge, has not reached the card's branch yet, which ocnus's watch brings there once the card's agent is not at work.
+    `canMerge` is `true` for the one pull request of a stack that can be merged now: the lowest that is open, once its card waits on its merge and it goes into the default branch.
+    A pull request closed without merging is not one, nor is any above it until it is rebuilt.
 
   To say this, `--json` asks Linear up to two more questions after the list, each only when the list has something to ask about.
   The first is for the sub-issues of every parent the cards name, all in one question.

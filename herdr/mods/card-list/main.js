@@ -7,7 +7,8 @@
 // stands are the ocnus command's to say. `ocnus space ls --json` names the
 // space, and `ocnus task ls <space> --json` lists its open cards, each with
 // its title, its status in Linear, its parent, its place among the parent's
-// sub-issues and whether it is held. `ocnus task log <space> --json` gives
+// sub-issues, whether it is held and its stack, which a slice's row in
+// Linear says under its title. `ocnus task log <space> --json` gives
 // each card with hand-offs the step it stands on, whether it is running, its
 // word, the word's mark, its need, how long it has been so and what its
 // agents have used in all, and the steps in order, with its counts. This mod
@@ -70,8 +71,9 @@ const colors = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2,
 // that the cards do not list, a row with tokens and rows without, a row that
 // can be closed and one whose close waits. The cards
 // give a card being started, a held card, an approved card in grey, a
-// running parent, a parent with no agent that is not in the list, and cards
-// with no parent.
+// running parent, a parent with no agent that is not in the list, a stack of
+// two slices, the lower one that can be merged now, and cards with no
+// parent.
 const SAMPLE_STEPS = ["define", "plan", "breakdown", "start", "refresh", "build", "review", "pr"];
 const SAMPLE_LOG = {
   steps: SAMPLE_STEPS,
@@ -98,7 +100,8 @@ const SAMPLE_LOG = {
 };
 const SAMPLE_PARENT = { id: "ABC-30", title: "Vibe layout in Herdr", subIssues: 4, done: 0 };
 const SAMPLE_OTHER = { id: "ABC-8", title: "Sidebar polish", subIssues: 3, done: 1 };
-const sampleCard = (id, title, more = {}) => ({ id, title, url: "", parent: null, place: null, held: false, waitsOn: [], ...more });
+const sampleCard = (id, title, more = {}) => ({ id, title, url: "", parent: null, place: null, held: false, waitsOn: [],
+  stack: null, ...more });
 const SAMPLE_CARDS = {
   space: "sample",
   statuses: [
@@ -115,12 +118,14 @@ const SAMPLE_CARDS = {
       sampleCard("ABC-30", "Vibe layout in Herdr"),
       sampleCard("ABC-15", "Brainstorm pane per space", { parent: SAMPLE_PARENT, place: 1 }),
       sampleCard("ABC-16", "Agent board mod", { parent: SAMPLE_PARENT, place: 2 }),
-      sampleCard("ABC-12", "Steps timeline for each card", { parent: SAMPLE_OTHER, place: 2 }),
+      sampleCard("ABC-12", "Steps timeline for each card", { parent: SAMPLE_OTHER, place: 2,
+        stack: { below: "ABC-9", inGitHubStack: null, changeComing: true, canMerge: false } }),
       sampleCard("ABC-17", "Retry failed Linear sync"),
       sampleCard("ABC-14", "Coach price snapshot importer"),
     ] },
     { name: "In Review", type: "started", cards: [
-      sampleCard("ABC-9", "Space colors in the sidebar", { parent: SAMPLE_OTHER, place: 1 }),
+      sampleCard("ABC-9", "Space colors in the sidebar", { parent: SAMPLE_OTHER, place: 1,
+        stack: { below: null, inGitHubStack: true, changeComing: false, canMerge: true } }),
       sampleCard("ABC-19", "Pin an agent", { parent: SAMPLE_OTHER, place: 3 }),
     ] },
   ],
@@ -223,16 +228,34 @@ function runningRow(c, k, steps, withParent) {
   };
 }
 
+// What a card's row in Linear says of its stack, as `task ls` gives it: the
+// slice it is built on, whether its pull request is in a stack on GitHub, a
+// change below on its way up, and that it can be merged now, as one line,
+// with `mergeNow` when it can. A card in no stack has no line.
+function stackLine(k) {
+  const s = k?.stack;
+  if (!s || typeof s !== "object") return { stack: null, mergeNow: false };
+  const parts = [];
+  if (typeof s.below === "string" && s.below) parts.push(`built on ${s.below}`);
+  if (s.inGitHubStack === true) parts.push("in a stack on GitHub");
+  else if (s.inGitHubStack === false) parts.push("not in a stack on GitHub");
+  if (s.changeComing === true) parts.push("a change on its way up");
+  if (s.canMerge === true) parts.push("can be merged now");
+  return { stack: parts.length ? parts.join(" · ") : null, mergeNow: s.canMerge === true };
+}
+
 // The row of a card in Linear, under its parent's row: `k` as `task ls`
 // lists it, with its status, `c` as the log gives it, or null for a card
 // with no hand-offs, and `place` its place among its parent's sub-issues,
 // undefined for a card with no parent.
 // The first that fits: a running card's row; Not started, with Start, for a
 // card not approved yet; Held, with what it waits on; else its steps and its
-// word, or its status in Linear in grey when it has none.
+// word, or its status in Linear in grey when it has none. Each has its
+// stack's line under its title, when it is in one.
 function linearRow(k, c, steps, place) {
-  if (c?.running === true) return { ...runningRow(c, k, steps, false), place };
-  const row = { id: k.id, title: k.title ?? "", parent: null, place, steps, time: null, tok: null, opens: false };
+  if (c?.running === true) return { ...runningRow(c, k, steps, false), place, ...stackLine(k) };
+  const row = { id: k.id, title: k.title ?? "", parent: null, place, steps, time: null, tok: null, opens: false,
+    ...stackLine(k) };
   if (NOT_STARTED.has(k.status?.type)) {
     return { ...row, at: -1, box: null, tip: "", word: "Not started", tone: null, start: true };
   }
@@ -667,11 +690,12 @@ export default class CardList extends View {
   }
 
   // A card's row: its place under its parent in Linear, its ID, its title
-  // and, in Agents, the line about its parent, its steps, its word, Close
-  // when its card can be closed, and at the end its time and tokens, Start,
-  // or what it waits on, which `wide` makes room for in Linear. Only a
-  // running card's row has a click, which opens its agent, and it is drawn
-  // selected while its agent is the one open.
+  // and, in Agents, the line about its parent, or in Linear its stack's,
+  // green when it can be merged now, its steps, its word, Close when its
+  // card can be closed, and at the end its time and tokens, Start, or what
+  // it waits on, which `wide` makes room for in Linear. Only a running
+  // card's row has a click, which opens its agent, and it is drawn selected
+  // while its agent is the one open.
   row(r, key, space, open, starting, wide, t) {
     const word = colors(t)[r.tone] ?? t.dim;
     const end = v_flex().w(wide ? 96 : 60).flex_none().items_end().justify_center().text_size(11.5).text_color(t.dim);
@@ -683,7 +707,9 @@ export default class CardList extends View {
       .child(div().w(58).flex_none().truncate().text_size(11.5).text_color(t.dim).child(r.id))
       .child(v_flex().flex_1().min_w(0)
         .child(div().truncate().text_color(r.opens ? t.foreground : t.muted).child(r.title))
-        .when(r.parent !== null, (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(r.parent))))
+        .when(r.parent !== null, (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(r.parent)))
+        .when(Boolean(r.stack), (el) => el.child(div().truncate().text_size(11)
+          .text_color(r.mergeNow ? t.ansi2 : t.dim).child(r.stack))))
       .child(this.bar(key, r, t))
       .child(div().w(84).flex_none().truncate().text_size(12).text_color(word)
         .when(Boolean(r.tone), (el) => el.font_semibold()).child(r.word))

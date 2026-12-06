@@ -4313,7 +4313,11 @@ mod_method() { printf '%s\n' "$1" | awk -v m="  $2" 'index($0, m) == 1 { on = 1 
 # for a space that is not an ocnus space, an ocnus too old, no card running
 # and no open card, and when task ls fails, Linear shows what it said and
 # Agents still draws. Each mark has the colour the Step counts section gives
-# it. The sample holds every word and mark, and the rows the README names.
+# it. In Linear, a slice's row, running or not, has its stack's line from
+# task ls's stack field under its title: the slice it is built on, whether
+# its pull request is in a stack on GitHub, a change on its way up, and, in
+# green, that it can be merged now. The sample holds every word and mark, a
+# stack, and the rows the README names.
 case_card_list_mod_asks_ocnus() {
   local f=$ROOT/herdr/mods/card-list/main.js code sample part runner rest runs want
   [ -f "$f" ] || { fail "there is no herdr/mods/card-list/main.js"; return; }
@@ -4415,6 +4419,21 @@ case_card_list_mod_asks_ocnus() {
   [ "$(printf '%s\n' "$part" | grep -cF 'on_click(')" = 1 ] &&
     printf '%s\n' "$part" | grep -F 'on_click(' | grep -qF '.when(!busy && !waiting, ' ||
     fail "closeButton() has a click other than when no close runs or waits: $(printf '%s\n' "$part" | grep -F 'on_click(')"
+  # In Linear, each row has its stack's line, from task ls's stack field.
+  part=$(printf '%s\n' "$code" | awk '/^function stackLine\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  for want in 'const s = k?.stack;' '`built on ${s.below}`' 's.inGitHubStack === true' '"in a stack on GitHub"' \
+    's.inGitHubStack === false' '"not in a stack on GitHub"' 's.changeComing === true' '"a change on its way up"' \
+    's.canMerge === true' '"can be merged now"' 'mergeNow: s.canMerge === true'; do
+    case $part in *"$want"*) ;; *) fail "stackLine() does not have: $want" ;; esac
+  done
+  part=$(printf '%s\n' "$code" | awk '/^function linearRow\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  [ "$(printf '%s\n' "$part" | grep -cF '...stackLine(k)')" = 2 ] ||
+    fail "linearRow() does not give both a running row and any other its stack's line"
+  part=$(mod_method "$code" 'row(r, key,')
+  case $part in
+    *'.when(Boolean(r.stack), '*'.text_color(r.mergeNow ? t.ansi2 : t.dim).child(r.stack)'*) ;;
+    *) fail "row() does not draw the stack's line under the title, green when it can be merged now" ;;
+  esac
   # When task ls fails, Linear shows what it said, and Agents still draws.
   part=$(printf '%s\n' "$code" | awk '/^function shape\(/{ on = 1 } on { print } on && /^}$/{ exit }')
   for want in 'else if (got.error) linear = line(got.error, true);' 'const rows = agentRows(log, listed);'; do
@@ -4433,7 +4452,9 @@ case_card_list_mod_asks_ocnus() {
   for want in '"Working"' '"Stuck"' '"Permission"' '"Approve?"' '"Asking"' '"Merge?"' '"working"' '"stuck"' \
     '"needs-human"' '"ready"' 'running: false' 'held: true' 'tokens: null' 'tokens: { total: 0' \
     'const SAMPLE_STARTING = ' 'type: "backlog"' 'type: "unstarted"' 'SAMPLE_OTHER' 'SAMPLE_LINES' \
-    'close: true, closing: false' 'close: true, closing: true'; do
+    'close: true, closing: false' 'close: true, closing: true' \
+    'stack: { below: null, inGitHubStack: true, changeComing: false, canMerge: true }' \
+    'stack: { below: "ABC-9", inGitHubStack: null, changeComing: true, canMerge: false }'; do
     case $sample in *"$want"*) ;; *) fail "main.js's sample does not have: $want" ;; esac
   done
 }

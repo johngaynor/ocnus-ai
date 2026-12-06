@@ -10,6 +10,7 @@ ocnus task ls my-space
 
 With `--json`, for programs, the list also says which cards are held and which cards each of them waits on: a card is held while it is in a not-started status, such as Todo, and a card that blocks it, or its parent, is not done, which is when `task start` holds it.
 Each card names its parent there too, with its place among the parent's sub-issues and how many of them are done.
+A slice in a stack says there too which slice it is built on, whether its pull request is in a stack on GitHub, whether a change below is on its way up, and whether it can be merged now, from what this machine has recorded (see [Tasks: stacking slices](stacking-slices.md)).
 
 With `--all` in the space's place, `ocnus task ls --all` lists every space's open cards at once, each card with its space, and names a space it cannot list, such as one with no team, with what `task ls` says for it alone (see [Tasks: every space at once](every-space-at-once.md)).
 

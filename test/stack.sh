@@ -1624,6 +1624,126 @@ case_stack_rebuilds_only_a_slice_on_a_slice_below() {
     fail "changed the stack record for a rebuild it refused: $("$E" task stack demo ABC-102 --json)"
 }
 
+# --- the card list ----------------------------------------------------------
+
+# What Linear answers `task ls`: ABC-100 to ABC-103, each In Progress, with
+# no parent or related card named, so that it asks Linear nothing more.
+listed_slices() {
+  jq -cn '{data: {teams: {nodes: [{key: "ABC"}]},
+    workflowStates: {nodes: [{name: "In Progress", type: "started", position: 1, team: {key: "ABC"}}]},
+    issues: {nodes: [range(100; 104) | "ABC-\(.)" as $id
+        | {identifier: $id, title: ("Card " + $id), url: ("https://linear.app/x/issue/" + $id),
+           updatedAt: "2024-01-01T00:00:00.000Z", state: {name: "In Progress", type: "started"}}],
+      pageInfo: {hasNextPage: false, endCursor: null}}}}'
+}
+# What `task ls demo --json` gives as each card's stack, as one line of
+# JSON keyed by card: {"ABC-100":null,"ABC-101":{...},...}. Linear has no
+# answer left after it.
+stacks_listed() {
+  local out
+  linear_next "$(listed_slices)"
+  out=$("$E" task ls demo --json 2>&1) || { fail "task ls --json exited non-zero: $out"; return; }
+  printf '%s' "$out" | jq -c '[.statuses[].cards[] | {key: .id, value: .stack}] | from_entries' 2>&1
+  linear_next
+}
+# A card's stack as task ls --json gives it: the slice below it, or null,
+# then whether its pull request is in a stack on GitHub, whether a change
+# below is on its way up, and whether it can be merged now.
+stack_is() { printf '{"below":%s,"inGitHubStack":%s,"changeComing":%s,"canMerge":%s}' "$1" "$2" "$3" "$4"; }
+
+# `task ls --json` gives each card its stack. With three slices, each on the
+# one below, the bottom two's pull requests in a stack on GitHub: ABC-101,
+# at the bottom, has no slice below, and its pull request, the lowest open
+# one, can be merged now, and no other; ABC-102 is built on ABC-101, in the
+# stack on GitHub; ABC-103, built on ABC-102, has no pull request yet, so
+# whether it is in a stack on GitHub is not known; their parent, ABC-100, is
+# in no stack. A change pushed to ABC-101's branch is on its way up to
+# ABC-102 until the watch brings it there, and then to ABC-103, while its
+# agent is at work, until a pass after its turn has ended.
+case_stack_shows_each_stack_in_task_ls() {
+  three_in_a_github_stack_but_the_top
+  local got want
+  got=$(stacks_listed)
+  want="{\"ABC-100\":null,\"ABC-101\":$(stack_is null true false true),\"ABC-102\":$(stack_is '"ABC-101"' true false false),\"ABC-103\":$(stack_is '"ABC-102"' null false false)}"
+  [ "$got" = "$want" ] || fail "task ls --json does not give each card its stack: $got"
+  commit_in "$W1" fix.txt
+  git -C "$W1" push -q origin "$B1"
+  got=$(stacks_listed)
+  [ "$(printf '%s' "$got" | jq -c '[.[] | values | .changeComing]')" = '[false,true,false]' ] ||
+    fail "a change pushed below is not on its way up to ABC-102 alone: $got"
+  agents_are idle working
+  merges_pass
+  git -C "$W2" merge-base --is-ancestor "$(head_of "$W1")" HEAD || fail "the pass did not bring the change to ABC-102: $MERGES_OUT"
+  got=$(stacks_listed)
+  [ "$(printf '%s' "$got" | jq -c '[.[] | values | .changeComing]')" = '[false,false,true]' ] ||
+    fail "the change is not on its way up to ABC-103 alone, which its agent's work holds back: $got"
+  agents_are idle done
+  merges_pass
+  got=$(stacks_listed)
+  [ "$got" = "$want" ] || fail "once the change is in every slice, task ls --json does not give each its stack as before: $got"
+}
+
+# Three slices as three_in_a_github_stack has them, the third with no pull
+# request yet: ABC-101's and ABC-102's pull requests, 7 and 8, are in stack 1
+# on GitHub.
+three_in_a_github_stack_but_the_top() {
+  gh_stacks_on api
+  three_slices_demo
+  [ "$(gh_stacks api)" = '1 7 8' ] || fail "the two pull requests are not in a stack on GitHub: '$(gh_stacks api)' $MERGES_OUT"
+}
+
+# Where GitHub would not stack the pull request, `task ls --json` says it is
+# in no stack on GitHub. Once the slice below has merged, the slice above is
+# built on no slice, and the change is on its way up while its agent is at
+# work, as the slice is still to move into the default branch; once the
+# watch has moved it there, its pull request, the lowest open one now, can
+# be merged.
+case_stack_shows_in_task_ls_a_slice_github_would_not_stack() {
+  two_waiting_demo
+  local got
+  merges_pass
+  [ -s "$HOME/.config/ocnus/merges/demo/ABC-102.unstacked" ] || fail "GitHub did not refuse the stack: $MERGES_OUT"
+  got=$(stacks_listed)
+  [ "$got" = "{\"ABC-100\":null,\"ABC-101\":$(stack_is null null false true),\"ABC-102\":$(stack_is '"ABC-101"' false false false),\"ABC-103\":null}" ] ||
+    fail "task ls --json does not say the pull request GitHub would not stack is in none: $got"
+  merge_on_origin "$API" "$B1"
+  gh_now "$(pr_of "$B1" "$PR1" MERGED)" "$(pr_of "$B2" "$PR2" OPEN "$B1")"
+  agent_is working
+  ANSWERS=()
+  merge_answers ABC-101
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(merged_rows ABC-101)" = 1 ] || fail "did not record the merge below: $MERGES_OUT"
+  got=$(stacks_listed)
+  [ "$got" = "{\"ABC-100\":null,\"ABC-101\":null,\"ABC-102\":$(stack_is null false true false),\"ABC-103\":null}" ] ||
+    fail "task ls --json does not say the slice is still to move into the default branch: $got"
+  agent_is idle
+  merges_pass
+  [ "$(retargets)" = "pr edit $PR2 --base main" ] || fail "did not move the pull request into main: $MERGES_OUT"
+  got=$(stacks_listed)
+  [ "$got" = "{\"ABC-100\":null,\"ABC-101\":null,\"ABC-102\":$(stack_is null false false true),\"ABC-103\":null}" ] ||
+    fail "task ls --json does not say the slice's pull request can be merged now: $got"
+}
+
+# A pull request closed without merging is not one that can be merged now,
+# though its card still waits on its merge, and neither is the one above it,
+# which goes into the closed slice's branch: no slice of the stack can be.
+case_stack_shows_in_task_ls_that_no_closed_pull_request_can_be_merged() {
+  two_waiting_demo
+  local got
+  merges_pass
+  closes "$PR1"
+  linear_next
+  merges_pass
+  case $(cat "$HOME/.config/ocnus/merges/demo/ABC-101" 2>&1) in
+    *" closed $PR1") ;;
+    *) fail "the watch did not see the pull request below closed: $MERGES_OUT" ;;
+  esac
+  got=$(stacks_listed)
+  [ "$got" = "{\"ABC-100\":null,\"ABC-101\":$(stack_is null null false false),\"ABC-102\":$(stack_is '"ABC-101"' false false false),\"ABC-103\":null}" ] ||
+    fail "task ls --json says a slice of a stack whose bottom pull request was closed can be merged: $got"
+}
+
 # In ocnus's own code, --force is only ever given to git with lease, to push
 # a stacked slice's own branch, once, in stack.sh, beside three worktree
 # remove --force: task.sh's, which it had before it, for a half-made task,
