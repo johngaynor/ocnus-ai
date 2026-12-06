@@ -15,7 +15,11 @@ The slice's refresh step checks its Plan against the slice below's branch, and i
 `task restack` brings its branches up to date by a rebase, never a merge: the slice's own commits go on top of the newest commit of its base, the slice below's branch on GitHub, or the default branch once the slice below has merged.
 It pushes a branch GitHub has with `--force-with-lease`, against the commit this machine last saw there, so GitHub refuses the push when the branch has moved there since: the only push ocnus ever forces.
 A rebase that conflicts stops there, under way, for the slice's agent to settle, and once it has, `task restack` again pushes the branch and records where it sits.
-A change pushed to the slice below's branch reaches the slice above at its next `task restack`, which its pr step runs before it pushes, or once the slice below merges.
+A change pushed to the slice below's branch after the slice started, such as one you asked for in that slice's tab, reaches the slice at the watch's next pass, whatever step the slice is in, and every slice above it the same way, from the bottom of the stack up.
+The watch runs while a stack is open, whether or not a card waits on its merge, and rebases each slice onto the newest commit of the slice below it as `task restack` does, pushing a branch GitHub has with lease.
+It never does so while the slice's agent is at work, or in a worktree with changes not committed: the agent takes the change in its own turn, with `task restack`, which the pr step of a stacked slice begins with, as the build step and the review step do until its branch is on GitHub.
+A change below wakes the slice's agent only when the rebase conflicts with the slice's work: the watch leaves the worktree as it was and wakes the agent once, to settle it with `task restack`, and the agent asks you when settling it would change a Done when item.
+When the slice's own branch has moved on GitHub since this machine last saw it, GitHub refuses the push, and the watch leaves the branch as it was, there and here.
 
 Once the pull request below has merged and the watch has recorded its merge, the watch rebases each stacked branch above it onto the default branch, pushes it with lease, and moves its pull request into the default branch with `gh pr edit --base`, at that pass or the next.
 So a stack of any height merges from the bottom up, without your moving or updating a pull request.

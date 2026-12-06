@@ -21,7 +21,9 @@
 # it sits on (stack_record). `task stack` reads it.
 #
 # Recording the slice below's review hand-off wakes ocnus's watch
-# (handoff.sh), which runs while a stacked start is due (stack_due). Each pass
+# (handoff.sh), which runs while a stacked start is due (stack_due), and
+# while a stack is open, whether or not a card waits on its merge
+# (stack_open). Each pass
 # runs the stack pass (merges.sh): for each card past its review step that it
 # has not asked about yet, it asks Linear once for the cards that card blocks,
 # notes under merges/ that it asked, and starts each one that is ready through
@@ -48,6 +50,17 @@
 # worktrees whose agent is not at work, and never in one whose rebase is left
 # to settle. A rebase that conflicts there, or a push GitHub refuses, leaves
 # the worktree as it was and wakes the agent once.
+#
+# Until the slice below has merged, the stack pass brings each change pushed
+# to its branch into every slice above it, at the end of each pass, the
+# slice below first, whatever step each is in (stack_follow): by the same
+# rebase, in clean worktrees whose agent is not at work, and never in one
+# whose rebase is left to settle. An agent at work takes the change with the
+# `task restack` its step begins with (the sdlc skills). A rebase that
+# conflicts leaves the worktree as it was and wakes the agent once, and the
+# conflict GitHub then shows wakes it no more (stack_move); a branch GitHub
+# has a commit of that the worktree has not, or a push GitHub refuses, leaves
+# it as it was and wakes no agent, as it is no conflict with the card's work.
 #
 # Stacking is off unless the settings file says "stack": true (settings.sh),
 # which `ocnus stack on` writes. Off, none of it runs: a slice waits for the
@@ -576,6 +589,44 @@ stack_tries() { printf '%s/merges/%s/%s.restack' "$ENT_HOME" "$1" "$2"; }
 #   stack_tried <space> <card> <repo> <commit>
 stack_tried() { grep -qxF "$3 $4" "$(stack_tries "$1" "$2")" 2>/dev/null; }
 
+# Whether a card's .restack note has a line for the repo: the stack pass has
+# tried it, and woken its agent for it, or found no pull request to wake it
+# for.
+#   stack_woke <the card's .restack note> <repo>
+stack_woke() { awk -v r="$2" '$1 == r { found = 1 } END { exit !found }' "$1" 2>/dev/null; }
+
+# Note in a card's .restack note that the stack pass tried the repo at the
+# commit, in place of any line the repo had. It fails, saying so, when the
+# note cannot be written.
+#   stack_try_note <the card's .restack note> <repo> <commit> <card>
+stack_try_note() {
+  mkdir -p "${1%/*}" &&
+    { awk -v r="$2" '$1 != r' "$1" 2>/dev/null || true; printf '%s %s\n' "$2" "$3"; } > "$1.new" &&
+    mv -f "$1.new" "$1" && return 0
+  say "could not note in $1 that $4's $2 was tried"
+  return 1
+}
+
+# Drop each line of a card's .restack note whose commit its repo's branch
+# holds now, as once its agent has settled the conflict it was woken for:
+# a later change below that conflicts is a new conflict, and wakes it again.
+# The note goes once it has no line left.
+#   stack_settled <the card's .restack note> <the task's folder>
+stack_settled() {
+  local tries=$1 tdir=$2 repo tip kept='' dropped=0
+  [ -f "$tries" ] || return 0
+  while read -r repo tip; do
+    [ -n "$tip" ] || continue
+    if git -C "$tdir/$repo" merge-base --is-ancestor "$tip" HEAD 2>/dev/null; then
+      dropped=1
+      continue
+    fi
+    kept="$kept$repo $tip"$'\n'
+  done < "$tries"
+  [ "$dropped" = 1 ] || return 0
+  if [ -n "$kept" ]; then printf '%s' "$kept" > "$tries"; else rm -f "$tries"; fi
+}
+
 # Each card past its review step, in every space, that the stack pass has
 # not asked Linear about yet: its space, the unit separator, then the card, a
 # line each. A card whose merge is the last thing recorded of it is past all
@@ -606,6 +657,59 @@ stack_due() {
   command -v gh >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || return 1
   settings_load 2>/dev/null && [ "$SET_STACK" = true ] || return 1
   [ -n "$(stack_pending 2>/dev/null)" ]
+}
+
+# The stacked cards whose stack is open, in every space: the space, the unit
+# separator, then the card, a line each, each card after the slice below it,
+# so that a slice the stack pass moves onto a change below is a moved base
+# for the slice above it in the same pass. A card's stack is open while its
+# task is on this machine and neither its merge nor the slice below's is
+# recorded: its branches sit on the slice below's branch, and a change
+# pushed there is for it to take (stack_follow). A card whose latest
+# hand-off is failed is left out, as its work is left as it is for the
+# human, until its agent records another.
+stack_cards() {
+  local rows sep=$'\x1f' space card low f
+  stack_has_table || return 0
+  rows=$(store -separator "$sep" "$STORE" "with recursive
+      latest as (
+        select space, card, status, coalesce(next, '') as next from (
+          select space, card, status, next,
+            row_number() over (partition by space, card order by id desc) as nth
+          from handoffs)
+        where nth = 1),
+      open as (
+        select distinct s.space, s.card, s.below from stacks s
+        where not exists (select 1 from latest l where l.space = s.space and l.card = s.card
+            and (l.status = 'failed' or (l.status = 'done' and l.next = 'merged')))
+          and not exists (select 1 from latest l where l.space = s.space and l.card = s.below
+            and l.status = 'done' and l.next = 'merged')),
+      depth (space, card, n) as (
+        select space, card, 0 from open
+        union all
+        select o.space, o.card, d.n + 1 from open o join depth d on o.space = d.space and o.below = d.card
+        where d.n < 50)
+    select space, card from depth group by space, card order by max(n), space, card;") || return 1
+  while IFS=$sep read -r space card; do
+    [ -n "$card" ] || continue
+    low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
+    for f in "$SPACES/$space/tasks/$low" "$SPACES/$space/tasks/$low-"*; do
+      [ -d "$f" ] || continue
+      printf '%s%s%s\n' "$space" "$sep" "$card"
+      break
+    done
+  done <<< "$rows"
+}
+
+# Whether a stack is open, for merges_wake and task_merges, so that the
+# watch runs while one is, whether or not a card waits on its merge:
+# stacking is on, gh and jq are there, as the watch needs both, and
+# stack_cards lists a card.
+stack_open() {
+  have_sqlite || return 1
+  command -v gh >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || return 1
+  settings_load 2>/dev/null && [ "$SET_STACK" = true ] || return 1
+  [ -n "$(stack_cards 2>/dev/null)" ]
 }
 
 # The stack pass's starts: for each card stack_pending lists, ask Linear once
@@ -649,11 +753,15 @@ stack_starts() {
 # conflicts, or a push GitHub refuses, wakes the agent once for that pull
 # request (agent_wake), and the repo is tried again only once its base has a
 # new commit. A card with a rebase left to settle is left to whoever ran
-# `task restack`. With stacking off it does nothing.
+# `task restack`. A card still on the branch of a slice below that has not
+# merged is taken too, though nothing is moved: a conflict GitHub shows for
+# its pull request comes of a change pushed below, which stack_follow brings
+# in, or wakes its agent for, so that the pass sends no wake of its own for
+# it. With stacking off it does nothing.
 #   stack_move <space> <the space's folder> <card> <the card's lines of github_pulls>
 stack_move() {
   local name=$1 dir=$2 card=$3 lines=$4 rows tdir sep=$'\x1f' repo below base sha at stacked=0 low under=
-  local j=0 key state rest file rc=0 said url msg tries had=0
+  local j=0 key state rest file rc=0 said url msg tries
   STACK_TOOK=0
   settings_load 2>/dev/null && [ "$SET_STACK" = true ] || return 0
   rows=$(stack_rows "$name" "$card") || return 0
@@ -664,7 +772,11 @@ stack_move() {
     under=$below
     [ "$base" = "$(stack_default "$tdir/$repo")" ] || stacked=1
   done <<< "$rows"
-  [ "$stacked" = 1 ] && chain_merged "$name" "$under" || return 0
+  [ "$stacked" = 1 ] || return 0
+  if ! chain_merged "$name" "$under"; then
+    STACK_TOOK=1
+    return 0
+  fi
   [ "$AGENTS_ON" = 1 ] || return 0
   STACK_TOOK=1
   low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
@@ -703,31 +815,127 @@ stack_move() {
   # the next pass tries the repo again. Once woken, the repo is noted as tried
   # at this commit, so that the next pass leaves it for the agent.
   say "$card in '$name': $STACK_WHY"
-  ! awk -v r="$STACK_REPO" '$1 == r { found = 1 } END { exit !found }' "$tries" 2>/dev/null || had=1
-  if [ "$had" = 0 ] && [ -n "$url" ]; then
+  if ! stack_woke "$tries" "$STACK_REPO" && [ -n "$url" ]; then
     msg="ocnus-merges: $url could not be moved into its default branch once the pull request below it merged: $STACK_WHY Bring it up to date with ocnus task restack $name $card, as sdlc-pr says."
     agent_wake "$name" "$card" "$low" "$msg" || return 0
     say "$card in '$name': $url could not be moved, so its agent is $WAKE_HOW"
   fi
-  mkdir -p "${tries%/*}" &&
-    { awk -v r="$STACK_REPO" '$1 != r' "$tries" 2>/dev/null || true; printf '%s %s\n' "$STACK_REPO" "$STACK_TIP"; } > "$tries.new" &&
-    mv -f "$tries.new" "$tries" ||
-    say "could not note in $tries that $card's $STACK_REPO was tried"
+  stack_try_note "$tries" "$STACK_REPO" "$STACK_TIP" "$card" || true
+}
+
+# The stack pass's follow, at the end of each pass: each card whose stack is
+# open (stack_cards), the slice below first, whose base has a commit that its
+# branch does not hold, a change pushed below it: the slice below's branch on
+# GitHub, once fetched, or its branch here before its first push. Its
+# branches are brought up to date onto it (stack_restack), whatever step the
+# card is in, but only while no agent is at work in the task's tab, closed,
+# none, idle or done (card_seen), and in worktrees with no changes. Else it
+# waits for a later pass, or for the `task restack` the agent's step begins
+# with. A slice that moves is a moved base for the slice above it, which
+# follows it in the same pass. A slice whose own commits are in its base
+# already, as once its pull request has merged into the slice below's
+# branch, is left as it is, and a card with a rebase left to settle is left
+# to whoever ran `task restack`.
+#
+# A rebase that conflicts is aborted, and wakes the agent once (agent_wake):
+# the repo is noted in the card's .restack note with the commit it tried, so
+# that the passes leave it to the agent, until its branch holds that commit,
+# as once the agent has settled it (stack_settled). While the agent cannot be
+# woken, as with its tab closed, the next pass tries the repo again. A
+# branch GitHub has a commit of that the worktree has not, or a push GitHub
+# refuses, leaves the worktree as it was, saying so, and wakes no agent: it
+# is no conflict with the card's work. Nothing is asked of GitHub but by
+# git, and with stacking off it does nothing.
+stack_follow() {
+  local cards sep=$'\x1f' space card last='' dir='' tdir rows repo below base sha at onto held under wt
+  local tipref tip moved low rc said tries msg line list=()
+  settings_load 2>/dev/null && [ "$SET_STACK" = true ] || return 0
+  cards=$(stack_cards 2>/dev/null) || return 0
+  # Read first, so that nothing a card's turn runs reads the next cards.
+  while IFS= read -r line; do [ -z "$line" ] || list+=("$line"); done <<< "$cards"
+  for line in ${list[@]+"${list[@]}"}; do
+    IFS=$sep read -r space card <<< "$line"
+    # The space's tabs, read once for its cards.
+    if [ "$space" != "$last" ]; then
+      last=$space dir=''
+      [ ! -d "$SPACES/$space" ] || dir=$(cd -P "$SPACES/$space" && pwd) || dir=''
+      [ -z "$dir" ] || agents_read "$space" "$dir"
+    fi
+    [ -n "$dir" ] && [ "$AGENTS_ON" = 1 ] || continue
+    tdir=$(task_folder "$dir" "$card" 2>/dev/null) || continue
+    rows=$(stack_rows "$space" "$card") || continue
+    tries=$(stack_tries "$space" "$card")
+    stack_settled "$tries" "$tdir"
+    # Whether a repo's base has a commit its branch does not hold. Only the
+    # base is fetched, so that what this machine last saw of the slice's own
+    # branch on GitHub is still the lease its push is made with.
+    moved=0 under=''
+    while IFS=$sep read -r repo below base sha at onto held; do
+      [ -n "$repo" ] || continue
+      under=$below wt=$tdir/$repo
+      [ -e "$wt/.git" ] && [ -z "$onto" ] || continue
+      [ "$base" != "$(stack_default "$wt")" ] || continue
+      ! has_origin "$wt" || git -C "$wt" fetch -q origin "$base" </dev/null 2>/dev/null || true
+      tipref=refs/remotes/origin/$base
+      resolves "$wt" "$tipref" || tipref=refs/heads/$base
+      tip=$(git -C "$wt" rev-parse -q --verify "$tipref^{commit}" 2>/dev/null) || continue
+      ! git -C "$wt" merge-base --is-ancestor "$tip" HEAD 2>/dev/null || continue
+      [ "$(git -C "$wt" rev-parse HEAD 2>/dev/null)" = "$sha" ] ||
+        ! git -C "$wt" merge-base --is-ancestor HEAD "$tip" 2>/dev/null || continue
+      moved=1
+    done <<< "$rows"
+    [ "$moved" = 1 ] || continue
+    low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
+    card_seen "$card" "$low" build
+    case $AGENT_SEEN in
+      closed | none | idle | done) ;;
+      *)
+        say "$card in '$space': $under's branch has moved, but its agent is at work, so it takes the change at a later pass, or with the task restack its step begins with"
+        continue
+        ;;
+    esac
+    rc=0
+    stack_restack "$space" "$dir" "$card" watch || rc=$?
+    for said in ${STACK_SAID[@]+"${STACK_SAID[@]}"}; do say "$card in '$space': $under's branch has moved, so $said"; done
+    case $rc in
+      0) rm -f "$tries"; continue ;;
+      2) continue ;;
+    esac
+    if [ "$STACK_HOW" != conflict ]; then
+      say "$card in '$space': $under's branch has moved, but $STACK_WHY Trying again at the next pass."
+      continue
+    fi
+    # The agent is woken once for a conflict, the first time a repo meets
+    # it: a repo the note has a line for is one it was woken for already.
+    say "$card in '$space': $STACK_WHY"
+    if ! stack_woke "$tries" "$STACK_REPO"; then
+      msg="ocnus-merges: a change pushed to the branch of $under, the slice below $card, conflicts with $card's work: $STACK_WHY Bring it up to date with ocnus task restack $space $card, as the sdlc skills say for a change below that conflicts."
+      agent_wake "$space" "$card" "$low" "$msg" || continue
+      say "$card in '$space': a change below conflicts with its work, so its agent is $WAKE_HOW"
+    fi
+    stack_try_note "$tries" "$STACK_REPO" "$STACK_TIP" "$card" || true
+  done
+  return 0
 }
 
 # Remove the notes of the stack pass that are of no more use: a card's
-# .above note once its merge is recorded, and its .restack note once it no
-# longer waits on its merge.
+# .above note once its merge is recorded, and its .restack note once it
+# neither waits on its merge nor has its stack open (stack_cards). While
+# the open stacks cannot be read, every .restack note stays.
 #   stack_tidy <the cards that wait, as merges_waiting prints them>
 stack_tidy() {
-  local waiting=$1 f space card sep=$'\x1f'
+  local waiting=$1 f space card sep=$'\x1f' open='' got=0
   for f in "$ENT_HOME"/merges/*/*.above "$ENT_HOME"/merges/*/*.restack; do
     [ -f "$f" ] || continue
     card=${f##*/} card=${card%.*}
     space=${f%/*} space=${space##*/}
     case $f in
       *.restack)
-        case $'\n'$waiting$'\n' in *$'\n'"$space$sep$card"$'\n'*) ;; *) rm -f "$f" ;; esac
+        if [ "$got" = 0 ]; then
+          open=$(stack_cards 2>/dev/null) && got=1 || got=2
+        fi
+        [ "$got" = 1 ] || continue
+        case $'\n'$waiting$'\n'$open$'\n' in *$'\n'"$space$sep$card"$'\n'*) ;; *) rm -f "$f" ;; esac
         ;;
       *)
         ! chain_merged "$space" "$card" || rm -f "$f"

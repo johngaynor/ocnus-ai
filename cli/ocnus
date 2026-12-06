@@ -704,7 +704,11 @@ below has a worktree of, and from the default branch in the rest, and
 that branch, and `task restack` brings it up to date by a rebase, pushing a
 branch GitHub has with --force-with-lease, against the commit this machine
 last saw there; a rebase that conflicts stops there, under way, for you to
-settle, and `task restack` again pushes it. Once the slice below's merge is
+settle, and `task restack` again pushes it. While a stack is open the watch
+runs, and brings each change pushed to a slice's branch into every slice
+above it the same way, whatever step each is in, while its agent is not at
+work; a change below wakes the agent only when its rebase conflicts, which
+leaves the worktree as it was, and only once. Once the slice below's merge is
 recorded, the watch does the same for each stacked slice that waits on its
 merge, while its agent is not at work, and moves its pull request into the
 default branch with `gh pr edit --base`; a rebase that conflicts, or a push

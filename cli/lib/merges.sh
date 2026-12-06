@@ -59,7 +59,12 @@
 # while one is due (stack_due). In each card's turn, a stacked card whose
 # slice below has merged is the stack pass's (stack_move): it moves its pull
 # requests onto the default branch, or wakes its agent to, and they are
-# looked at again at the next pass. A pull request merged into another branch
+# looked at again at the next pass. A conflict GitHub shows for a stacked card
+# still on the slice below's branch is the stack pass's too, so its turn wakes
+# no agent for it. After the cards' turns, the stack pass brings each stacked
+# slice onto a change pushed to the slice below's branch (stack_follow), and
+# the watch runs while a stack is open (stack_open), whether or not a card
+# waits on its merge. A pull request merged into another branch
 # than its default branch counts as merged only once its head is in the
 # default branch (GITHUB_READ, in github.sh). A pass also runs the chain's
 # catch-up, `task ready` for every space that has a Linear team, once the
@@ -76,8 +81,8 @@
 #
 # After a pass it sleeps MERGES_PAUSE, a minute, then runs itself again with
 # exec, so that each pass runs the code the machine has then, even after
-# `ocnus update`. It exits once no card waits, having run a catch-up that
-# was due. --once makes one pass.
+# `ocnus update`. It exits once no card waits and no stack is open, having
+# run a catch-up that was due. --once makes one pass.
 #
 # `task handoff` wakes it once it has recorded a pr needs-human, or with
 # stacking on a review done with next: pr, and `task
@@ -87,7 +92,8 @@
 # with `task merges --wake`, so it is back within a minute of herdr-core
 # starting after a restart, however herdr-core was started, and one that died
 # comes back the same way. With no card waiting, a wake starts it only for a
-# catch-up that is due, and it ends once it has run it. A wake never starts
+# catch-up that is due, a stacked start that is due or a stack that is open,
+# and it ends once none is left. A wake never starts
 # herdr-core, and hc lets one live terminal hold a name, so there is never
 # more than one watch.
 #
@@ -158,8 +164,9 @@ task_worktrees() {
 }
 
 # Start ocnus's watch on the merges while a card waits on its merge, once
-# its catch-up is due (ready_due), or while a stacked start is due
-# (stack_due, in stack.sh), unless it runs already. Nothing waits
+# its catch-up is due (ready_due), while a stacked start is due
+# (stack_due, in stack.sh), or while a stack is open (stack_open), unless it
+# runs already. Nothing waits
 # on it: it starts in the background,
 # and a wake that fails, as a second one does since the name is taken, is
 # ignored. It never starts herdr-core: with herdr-core not running, nothing is
@@ -168,7 +175,7 @@ task_worktrees() {
 # OCNUS_HOME, so that it reads the same store.
 merges_wake() {
   have_hc && have_sqlite || return 0
-  [ -n "$(merges_waiting 2>/dev/null)" ] || ready_due || stack_due || return 0
+  [ -n "$(merges_waiting 2>/dev/null)" ] || ready_due || stack_due || stack_open || return 0
   hc_cmd server status --json >/dev/null 2>&1 || return 0
   local env=(PATH="$PATH")
   [ -z "${OCNUS_HOME:-}" ] || env+=(OCNUS_HOME="$OCNUS_HOME")
@@ -185,7 +192,8 @@ merges_wake() {
 # it into the user's own domain, gui/<uid>. launchd runs it once it is
 # loaded, as at login, and every MERGES_PAUSE, a minute, after that. It runs
 # `ocnus task merges --wake` (merges_wake), which starts the watch only
-# while a card waits on its merge, or once its catch-up is due, and
+# while a card waits on its merge or a stack is open, or once its catch-up
+# or a stacked start is due, and
 # herdr-core runs, so the watch is back within a minute of herdr-core
 # starting. It never starts herdr-core.
 MERGES_LABEL=com.johngaynor.ocnus.merges
@@ -446,9 +454,10 @@ woke_keep() {
 
 # Remove the .woke file, the .pulls file, and the file of what the watch
 # saw, of each card that no longer waits on its merge. With none waiting,
-# the watch ends, so .alive and .gh go too, then each folder left with
-# nothing in it. .ready stays, since it says when the last catch-up ran,
-# whatever waits.
+# .alive and .gh go too, as the watch ends then, but while a stack is open,
+# when its pass writes .alive again and asks GitHub nothing; then each folder
+# left with nothing in it goes. .ready stays, since it says when the last
+# catch-up ran, whatever waits.
 #   merges_tidy <the cards that wait, as merges_waiting prints them>
 merges_tidy() {
   local waiting=$1 f space card sep=$'\x1f'
@@ -864,9 +873,12 @@ merges_pulls() {
 # later pass. A stacked card whose slice below has merged is the stack
 # pass's (stack_move, in stack.sh): it moves its pull requests onto the
 # default branch, or wakes its agent to, and the card is left for the next
-# pass, but for a pull request closed. A card with no lines of github_pulls
-# is one that GitHub was not asked about, as one with no task on this
-# machine. MERGES_SAW is what it saw, for the card's file.
+# pass, but for a pull request closed. So is a conflict of a stacked card
+# still on the slice below's branch: it comes of a change pushed below, which
+# the stack pass brings in, or wakes its agent for (stack_follow). A card
+# with no lines of github_pulls is one that GitHub was not asked about, as
+# one with no task on this machine. MERGES_SAW is what it saw, for the
+# card's file.
 #   merges_check <space> <card> <the card's lines of github_pulls> <a folder for its check> <the space's folder>
 merges_check() {
   local space=$1 card=$2 pulls=$3 scratch=$4 dir=$5 low state url urls='' woke
@@ -880,7 +892,9 @@ merges_check() {
   woke_keep "$woke" "$scratch/check"
   # A stacked card whose slice below has merged is the stack pass's: it moves
   # its pull requests into the default branch, or wakes its agent to, so a
-  # conflict that comes of the old base wakes it no more than once.
+  # conflict that comes of the old base wakes it no more than once. One still
+  # on the slice below's branch is the stack pass's too, for a conflict that
+  # comes of a change below.
   if [ "$CHECK_OPEN" -gt 0 ] || [ "$CHECK_CONFLICT" -gt 0 ]; then
     stack_move "$space" "$dir" "$card" "$pulls"
     [ "$STACK_TOOK" = 0 ] || [ "$CHECK_CLOSED" -gt 0 ] || return 0
@@ -908,7 +922,9 @@ merges_check() {
 # ocnus's watch on the merges: `task merges`, which merges_wake starts in
 # its terminal. A pass asks GitHub about the pull requests of every card that
 # waits on its merge, in one call (github_pulls), then checks each card in
-# turn; then it sleeps a minute and runs itself again, until no card waits.
+# turn, then brings each stacked slice onto a change pushed below it
+# (stack_follow, in stack.sh); then it sleeps a minute and runs itself again,
+# until no card waits and no stack is open (stack_open).
 # Before that, a pass runs the chain's catch-up when one is due (ready_pass),
 # then the stack pass's starts (stack_starts, in stack.sh).
 # With --wake it only wakes the watch, as the launchd agent has it do every
@@ -936,7 +952,8 @@ task_merges() {
   ! ready_due || ready_pass
   # The slices that start on a slice past its review step, with stacking on.
   ! stack_due || stack_starts
-  [ -n "$waiting" ] || return 0
+  # With no card waiting on its merge, it runs on while a stack is open.
+  [ -n "$waiting" ] || stack_open || return 0
   merges_write .alive "$(date +%s)"
 
   local scratch sep=$'\x1f' space card last='' dir='' tdir i j how spaces=() cards=() dirs=()
@@ -990,6 +1007,9 @@ task_merges() {
   done
   rm -rf "$scratch"
   trap - EXIT
+  # Each stacked slice onto a change pushed below it, the slice below first,
+  # once the cards' turns have moved any onto the default branch.
+  stack_follow
   [ "$once" = 0 ] || return 0
   sleep "$MERGES_PAUSE" || exit 0
   exec "$REPO/cli/ocnus" task merges
