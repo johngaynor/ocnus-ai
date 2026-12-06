@@ -703,3 +703,35 @@ case_claude_md_gives_the_docs_rule() {
     case $line in *"$want"*) ;; *) fail "CLAUDE.md does not say beside the showcase's rule that a new mod gets its docs file and its row, '$want': $line" ;; esac
   done
 }
+
+# The guide says how to list every space at once, in its file
+# guide/tasks/every-space-at-once.md: it names each of the three `--all`
+# forms, of task ls, task log and task asks, and `ocnus help` lists them.
+case_every_space_at_once_is_in_the_docs() {
+  local doc=guide/tasks/every-space-at-once.md text help form
+  text=$(cat "$ROOT/$doc" 2>/dev/null) || { fail "there is no $doc"; return; }
+  help=$("$E" help) || fail "help exited non-zero"
+  for form in 'task ls' 'task log' 'task asks'; do
+    case $text in *"ocnus $form --all"*) ;; *) fail "$doc does not name ocnus $form --all" ;; esac
+    case $help in *"ocnus $form --all [--json]"*) ;; *) fail "ocnus help does not list ocnus $form --all [--json]" ;; esac
+  done
+}
+
+# The guide says what the Dashboard is, in its file
+# herdr/guide/the-dashboard.md: how to show it, with the Dashboard button or
+# `ocnus dashboard`, and what each of the sidebar's panels shows on it, the
+# Cards panel, the Steps panel and the Step counts section. `ocnus help`
+# lists `ocnus dashboard`, and the glossary says what the Dashboard is.
+case_the_dashboard_is_in_the_docs() {
+  local doc=herdr/guide/the-dashboard.md text help want glossary
+  text=$(cat "$ROOT/$doc" 2>/dev/null) || { fail "there is no $doc"; return; }
+  for want in 'a button that says Dashboard' 'ocnus dashboard' \
+    '**The Cards panel**' '**The Steps panel**' '**The Step counts section**'; do
+    case $text in *"$want"*) ;; *) fail "$doc does not name: $want" ;; esac
+  done
+  help=$("$E" help) || fail "help exited non-zero"
+  case $help in *'  ocnus dashboard  '*) ;; *) fail "ocnus help does not list ocnus dashboard" ;; esac
+  glossary=$(awk '/^## / { on = ($0 == "## Dashboard") } on' "$ROOT/GLOSSARY.md")
+  [ -n "$glossary" ] || { fail "the glossary has no Dashboard"; return; }
+  case $glossary in *'ocnus dashboard'*) ;; *) fail "the glossary's Dashboard does not name ocnus dashboard: $glossary" ;; esac
+}

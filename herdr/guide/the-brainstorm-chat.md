@@ -64,6 +64,8 @@ ocnus linear new <space> [--team <team>] [--json] <title>   # the description on
   Under the header, `vibe` has the block `brainstorm-chat`, `{ "agent": "focused" }`, the one kind of block that shows a terminal picked while the app runs.
   The mod has it show the chat whose tab is marked, with `agent.focus`, shows the block once it shows that chat, and hides it whenever it would show anything else, such as while another space's chats are being found, so the place never shows a card's agent.
   The block starts hidden, in `vibe.json`.
+  The Ocnus spaces panel hides the block before it shows another space, since Herdr keeps showing the space of the terminal that has the keyboard, which is the chat's while the block shows it.
+  The mod then shows the block again, with that space's chat.
   On a layout with no `brainstorm-chat` block, such as `showcase`, the mod draws its header alone, with a line saying the chat shows on the `vibe` layout, and runs neither `ocnus brainstorm` nor any Herdr command.
 - **What it is told.**
   It starts with no first message, and with `prompts/brainstorm.md` added to its system prompt (`--append-system-prompt=`), with the space's name, its repos and their paths, and its teams filled in.

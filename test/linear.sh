@@ -536,6 +536,124 @@ case_task_ls_never_lists_a_closed_status() {
   [ "$out" = "$want" ] || fail "listed: $out"
 }
 
+# --- every space's open cards at once ---------------------------------------
+
+# A machine with a key saved, Linear's stand-in that answers by team, and a
+# space for each name given with the team after its colon, as demo:ABC, or
+# with no team for a name alone.
+spaces_with_teams() {
+  local spec
+  saved_key
+  stub_linear_by_team
+  for spec in "$@"; do
+    "$E" space new "${spec%%:*}" >/dev/null || fail "could not make the space ${spec%%:*}"
+    case $spec in *:*) "$E" space team "${spec%%:*}" "${spec#*:}" >/dev/null || fail "could not set ${spec%%:*}'s team" ;; esac
+  done
+}
+
+# `task ls --all` lists each space's open cards as `task ls <space>` lists
+# them, under a line that names the space, each card's line starting with
+# its space, in the order `space ls` lists the spaces. With --json, each
+# space's part is what `task ls <space> --json` prints, with the space put
+# first in each card. With no space yet it says so, as `space ls` does.
+case_task_ls_all_lists_every_space() {
+  spaces_with_teams
+  out=$("$E" task ls --all) || fail "task ls --all exited non-zero with no space"
+  [ "$out" = 'No spaces yet. Make one with: ocnus space new <name>' ] || fail "with no space, it said: $out"
+  out=$("$E" task ls --all --json) || fail "task ls --all --json exited non-zero with no space"
+  [ "$out" = '{"spaces":[]}' ] || fail "with no space, the JSON is: $out"
+  spaces_with_teams other:XYZ demo:ABC
+  linear_team_answers ABC "$ONE_TEAM"
+  linear_team_answers XYZ "${ONE_TEAM//ABC/XYZ}"
+  local space one want
+  out=$("$E" task ls --all) || fail "task ls --all exited non-zero"
+  want="Open cards in 'demo'
+$("$E" task ls demo | sed 's/^  /  demo  /')
+
+Open cards in 'other'
+$("$E" task ls other | sed 's/^  /  other  /')"
+  [ "$out" = "$want" ] || fail "did not list each space as task ls lists it: $out"
+  printf '%s\n' "$out" | grep -qxF '  demo  ABC-2  Second "quoted" card' || fail "ABC-2's line does not start with its space: $out"
+  printf '%s\n' "$out" | grep -qxF '  other  XYZ-3  Third card' || fail "XYZ-3's line does not start with its space: $out"
+
+  out=$("$E" task ls --all --json) || fail "task ls --all --json exited non-zero"
+  [ "$(printf '%s\n' "$out" | grep -c '')" = 1 ] || fail "the JSON is not one line: $out"
+  [ "$(printf '%s' "$out" | jq -c '[.spaces[].space]')" = '["demo","other"]' ] ||
+    fail "the spaces are not in the order space ls lists them: $out"
+  for space in demo other; do
+    one=$("$E" task ls "$space" --json) || fail "task ls $space --json exited non-zero"
+    [ "$(printf '%s' "$out" | jq -c --arg s "$space" '.spaces[] | select(.space == $s) | .statuses[].cards |= map(del(.space))')" = "$one" ] ||
+      fail "$space's part is not what task ls $space --json prints, with its space in each card: $out"
+  done
+  [ "$(printf '%s' "$out" | jq -c '[.spaces[] | .space as $s | .statuses[].cards[] | [.space == $s, keys_unsorted[0]]] | unique')" = '[[true,"space"]]' ] ||
+    fail "a card does not name its space first: $out"
+  [ "$(printf '%s' "$out" | jq '[.spaces[].statuses[].cards[]] | length')" = 6 ] || fail "not every card is listed: $out"
+
+  # --all takes the space's place, and --json alone after it.
+  rm -f "$TMP/curl-calls.log"
+  out=$("$E" task ls --all demo 2>&1) && fail "task ls --all took a space too"
+  case $out in *'usage: ocnus task ls <space> [--json], or: ocnus task ls --all [--json]'*) ;; *) fail "no usage for --all with a space: $out" ;; esac
+  "$E" task ls --all --yaml >/dev/null 2>&1 && fail "task ls --all took --yaml"
+  [ "$(curl_count)" = 0 ] || fail "asked Linear before refusing what it was given: $(curl_calls)"
+}
+
+# A space whose cards cannot be listed, as one with no team or one whose team
+# Linear does not have, is named with what `task ls <space>` says for it
+# alone, and the other spaces are listed. It exits 0.
+case_task_ls_all_names_a_space_it_cannot_list() {
+  spaces_with_teams good:ABC lost:XYZ teamless
+  linear_team_answers ABC "$ONE_TEAM"
+  local lost teamless
+  lost=$("$E" task ls lost 2>&1) && fail "task ls lost exited zero for a team Linear does not have"
+  teamless=$("$E" task ls teamless 2>&1) && fail "task ls teamless exited zero for a space with no team"
+  lost=${lost#ocnus: } teamless=${teamless#ocnus: }
+  case $lost in *XYZ*) ;; *) fail "task ls lost does not name the team Linear lacks: $lost" ;; esac
+  case $teamless in *'no Linear team'*) ;; *) fail "task ls teamless does not say it has no team: $teamless" ;; esac
+
+  out=$("$E" task ls --all) || fail "task ls --all exited non-zero with a space it cannot list"
+  printf '%s\n' "$out" | grep -qxF "Could not list the cards in 'lost': $lost" ||
+    fail "did not name lost with what task ls lost says: $out"
+  printf '%s\n' "$out" | grep -qxF "Could not list the cards in 'teamless': $teamless" ||
+    fail "did not name teamless with what task ls teamless says: $out"
+  [ "$(printf '%s\n' "$out" | sed -n '/^Open cards in .good.$/,/^$/p' | grep -c '^  good  ')" = 3 ] ||
+    fail "good's three cards are not listed: $out"
+
+  out=$("$E" task ls --all --json) || fail "task ls --all --json exited non-zero with a space it cannot list"
+  [ "$(printf '%s' "$out" | jq -c '[.spaces[] | [.space, (.error != null)]]')" = '[["good",false],["lost",true],["teamless",true]]' ] ||
+    fail "the spaces, and which could not be listed, are not as they should be: $out"
+  [ "$(printf '%s' "$out" | jq -r '.spaces[1].error')" = "$lost" ] || fail "lost's error is not what task ls lost says: $out"
+  [ "$(printf '%s' "$out" | jq -r '.spaces[2].error')" = "$teamless" ] || fail "teamless's error is not what task ls teamless says: $out"
+  [ "$(printf '%s' "$out" | jq -c '.spaces[1:] | map(keys_unsorted)')" = '[["space","error"],["space","error"]]' ] ||
+    fail "a space that could not be listed has more than its name and its error: $out"
+  [ "$(printf '%s' "$out" | jq -c '[.spaces[0].statuses[].cards[].id]')" = '["ABC-1","ABC-2","ABC-3"]' ] ||
+    fail "good's cards are not listed: $out"
+}
+
+# The spaces are read at once, so that every space's cards take about as
+# long as one space's: with three spaces, and Linear taking two seconds over
+# each answer, `task ls --all` ends, with --json or without, in less than
+# twice the time `task ls` takes for one of them.
+case_task_ls_all_reads_the_spaces_at_once() {
+  spaces_with_teams alpha:ABC beta:ABC gamma:ABC
+  linear_team_answers ABC "$ONE_TEAM"
+  linear_waits 2
+  local start one all form
+  start=$(now)
+  "$E" task ls alpha >/dev/null || fail "task ls alpha exited non-zero"
+  one=$(seconds_since "$start")
+  for form in --all '--all --json'; do
+    start=$(now)
+    # shellcheck disable=SC2086
+    out=$("$E" task ls $form) || fail "task ls $form exited non-zero"
+    all=$(seconds_since "$start")
+    case $form in
+      --all) [ "$(printf '%s\n' "$out" | grep -c '^Open cards in ')" = 3 ] || fail "did not list the three spaces: $out" ;;
+      *) [ "$(printf '%s' "$out" | jq '[.spaces[] | select(.statuses)] | length')" = 3 ] || fail "did not list the three spaces: $out" ;;
+    esac
+    under_twice "$all" "$one" || fail "task ls $form took ${all}s, and task ls for one space ${one}s"
+  done
+}
+
 # One team's Backlog, as the first page of an answer names it.
 BACKLOG_ONLY='"teams":{"nodes":[{"key":"ABC"}]},"workflowStates":{"nodes":[{"name":"Backlog","type":"backlog","position":0,"team":{"key":"ABC"}}]}'
 # One page of cards: the cards, then whether there are more and where they start.

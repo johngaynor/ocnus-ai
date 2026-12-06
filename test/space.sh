@@ -280,10 +280,12 @@ case_space_ls_lists() {
 }
 
 # What the Ocnus spaces panel reads: one line of JSON, each space with
-# its folder, under the key spaces.
+# its folder, under the key spaces, and after them the Dashboard's folder,
+# under the key dashboard, which is there before the folder is made.
 case_space_ls_json_lists() {
   out=$("$E" space ls --json) || fail "ls --json exited non-zero with no spaces"
-  [ "$out" = '{"spaces":[]}' ] || fail "empty listing is: $out"
+  dash=$(printf ',"dashboard":{"folder":"%s/.config/ocnus/dashboard"}' "$HOME")
+  [ "$out" = "{\"spaces\":[]$dash}" ] || fail "empty listing is: $out"
   make_repo "$HOME/code/api"; make_repo "$HOME/code/we\"b"; make_repo "$HOME/code/back\\slash"
   "$E" space new demo >/dev/null
   "$E" space add demo "$HOME/code/api" >/dev/null
@@ -292,7 +294,7 @@ case_space_ls_json_lists() {
   "$E" space new alpha >/dev/null
   rm "$P/alpha/repos"
   out=$("$E" space ls --json) || fail "ls --json exited non-zero"
-  want=$(printf '{"spaces":[{"name":"alpha","folder":"%s/alpha","repos":[]},{"name":"demo","folder":"%s/demo","repos":["%s/code/api","%s/code/we\\"b","%s/code/back\\\\slash"]}]}' "$P" "$P" "$HOME" "$HOME" "$HOME")
+  want=$(printf '{"spaces":[{"name":"alpha","folder":"%s/alpha","repos":[]},{"name":"demo","folder":"%s/demo","repos":["%s/code/api","%s/code/we\\"b","%s/code/back\\\\slash"]}]%s}' "$P" "$P" "$HOME" "$HOME" "$HOME" "$dash")
   [ "$out" = "$want" ] || fail "listing is: $out"
   "$E" space ls --bogus >/dev/null 2>&1 && fail "accepted an unknown option"
 }
@@ -305,7 +307,7 @@ case_space_ls_json_starts_no_helpers_for_plain_paths() {
   printf '#!/bin/sh\necho x >> "%s"\nexec /usr/bin/awk "$@"\n' "$TMP/awk-calls.log" > "$TMP/bin/awk"
   chmod +x "$TMP/bin/awk"
   out=$("$E" space ls --json) || fail "ls --json exited non-zero"
-  [ "$out" = "{\"spaces\":[{\"name\":\"demo\",\"folder\":\"$P/demo\",\"repos\":[\"$HOME/code/api\"]}]}" ] || fail "listing is: $out"
+  [ "$out" = "{\"spaces\":[{\"name\":\"demo\",\"folder\":\"$P/demo\",\"repos\":[\"$HOME/code/api\"]}],\"dashboard\":{\"folder\":\"$HOME/.config/ocnus/dashboard\"}}" ] || fail "listing is: $out"
   [ ! -e "$TMP/awk-calls.log" ] ||
     fail "started a helper $(grep -c x "$TMP/awk-calls.log") times for strings that need no escaping"
 }
@@ -499,6 +501,119 @@ case_space_open_unknown_space() {
   stub_core
   "$E" space open nope >/dev/null 2>&1 && fail "open of an unknown space exited zero"
   [ ! -e "$TMP/herdr-calls.log" ] || fail "called Herdr for an unknown space"
+}
+
+# --- the Dashboard ----------------------------------------------------------
+
+# `ocnus dashboard` shows the Dashboard: a Herdr space of its own, named
+# Dashboard, in a folder ocnus makes beside the spaces folder and tells
+# Claude Code to trust. With no Herdr space at that folder, it makes one. The
+# folder is no space: `space ls` does not list it, and `space ls --json`
+# gives it under a key of its own, dashboard. The command takes nothing
+# after it.
+case_dashboard_makes_its_space() {
+  stub_core
+  claude_state
+  "$E" space new demo >/dev/null
+  local dir=$HOME/.config/ocnus/dashboard
+  out=$("$E" dashboard 2>&1) || fail "dashboard exited non-zero: $out"
+  [ -d "$dir" ] || fail "did not make $dir"
+  grep -qF "do space.new {\"name\":\"Dashboard\",\"folder\":\"$dir\"}" "$TMP/herdr-calls.log" ||
+    fail "did not make the Dashboard's space: $(cat "$TMP/herdr-calls.log")"
+  ! grep -q 'space.select' "$TMP/herdr-calls.log" || fail "selected a space when none was open at the Dashboard's folder"
+  is_trusted "$dir" || fail "did not mark $dir as trusted: $(cat "$HOME/.claude.json")"
+  no_trust_litter
+  case $out in *"Opened the Dashboard in $dir"*) ;; *) fail "did not say it opened the Dashboard: $out" ;; esac
+  out=$("$E" space ls --json) || fail "space ls --json exited non-zero"
+  [ "$(printf '%s' "$out" | jq -r '.dashboard.folder')" = "$dir" ] ||
+    fail "space ls --json does not give the Dashboard's folder: $out"
+  [ "$(printf '%s' "$out" | jq -c '[.spaces[].name]')" = '["demo"]' ] || fail "space ls --json lists the Dashboard as a space: $out"
+  out=$("$E" space ls) || fail "space ls exited non-zero"
+  case $out in *dashboard*) fail "space ls lists the Dashboard's folder: $out" ;; esac
+  rm -f "$TMP/herdr-calls.log"
+  out=$("$E" dashboard demo 2>&1) && fail "dashboard took a space after it"
+  case $out in *'usage: ocnus dashboard'*) ;; *) fail "no usage for dashboard with a space after it: $out" ;; esac
+  [ ! -e "$TMP/herdr-calls.log" ] || fail "called Herdr before refusing what it was given: $(cat "$TMP/herdr-calls.log")"
+}
+
+# With a Herdr space open at the Dashboard's folder, `ocnus dashboard` shows
+# that one, whatever it is called now, and makes no second one. A space at
+# another folder is not the Dashboard, even one called Dashboard, and nor is
+# a closed one, listed under "recent".
+case_dashboard_selects_its_open_space() {
+  stub_core
+  local dir=$HOME/.config/ocnus/dashboard
+  mkdir -p "$dir"
+  cat > "$TMP/herdr-ls.json" <<EOF
+{
+  "spaces": [
+    {
+      "id": "spcother",
+      "name": "Dashboard",
+      "folder": "$HOME/somewhere/else",
+      "tabs": []
+    },
+    {
+      "id": "spcdash",
+      "name": "renamed",
+      "folder": "$dir",
+      "tabs": [
+        {
+          "id": "tb1",
+          "name": "1"
+        }
+      ]
+    }
+  ],
+  "recent": []
+}
+EOF
+  out=$("$E" dashboard 2>&1) || fail "dashboard exited non-zero: $out"
+  grep -qF 'do space.select {"id":"spcdash"}' "$TMP/herdr-calls.log" ||
+    fail "did not select the Dashboard's open space: $(cat "$TMP/herdr-calls.log")"
+  ! grep -q 'space.new' "$TMP/herdr-calls.log" || fail "made a second space"
+  case $out in *"Showing the Dashboard"*) ;; *) fail "did not say it showed the Dashboard: $out" ;; esac
+  rm -f "$TMP/herdr-calls.log"
+  jq -n --arg dir "$dir" '{spaces: [], recent: [{name: "Dashboard", folder: $dir}]}' > "$TMP/herdr-ls.json"
+  "$E" dashboard >/dev/null 2>&1 || fail "dashboard exited non-zero with the Dashboard closed"
+  ! grep -q 'space.select' "$TMP/herdr-calls.log" || fail "selected a closed space"
+  grep -q 'space.new' "$TMP/herdr-calls.log" || fail "did not make the Dashboard's space again once it was closed"
+}
+
+# With the app closed there is no window to show the Dashboard in, so
+# `ocnus dashboard` says to open Herdr and changes nothing: it makes no
+# folder, leaves Claude Code's file as it is, and asks Herdr nothing but
+# whether it is open.
+case_dashboard_needs_the_app() {
+  stub_core
+  claude_state
+  touch "$TMP/herdr-closed"
+  out=$("$E" dashboard 2>&1); code=$?
+  [ "$code" = 1 ] || fail "dashboard exited $code with the app closed, not 1: $out"
+  case $out in *"Herdr app is not open"*"Open Herdr, then run this again"*) ;; *) fail "did not say to open Herdr: $out" ;; esac
+  ! grep -q '^do ' "$TMP/herdr-calls.log" 2>/dev/null || fail "asked Herdr to do something: $(cat "$TMP/herdr-calls.log")"
+  [ ! -e "$HOME/.config/ocnus/dashboard" ] || fail "made the Dashboard's folder"
+  [ "$(cat "$HOME/.claude.json")" = '{}' ] || fail "changed Claude Code's file: $(cat "$HOME/.claude.json")"
+}
+
+# The panels tell the Dashboard by the folder of the space Herdr shows, so
+# Herdr is given the folder's real path, and `space ls --json` gives that
+# path before the folder is made as after, though the ocnus folder is
+# reached through a link.
+case_dashboard_folder_is_its_real_path() {
+  stub_core
+  mkdir -p "$TMP/real"
+  ln -s "$TMP/real" "$TMP/linked"
+  export OCNUS_HOME=$TMP/linked
+  out=$("$E" space ls --json) || fail "space ls --json exited non-zero"
+  [ "$(printf '%s' "$out" | jq -r '.dashboard.folder')" = "$TMP/real/dashboard" ] ||
+    fail "before the folder is made, space ls --json gives: $out"
+  "$E" dashboard >/dev/null || fail "dashboard exited non-zero"
+  grep -qF "do space.new {\"name\":\"Dashboard\",\"folder\":\"$TMP/real/dashboard\"}" "$TMP/herdr-calls.log" ||
+    fail "did not give Herdr the folder's real path: $(cat "$TMP/herdr-calls.log")"
+  out=$("$E" space ls --json) || fail "space ls --json exited non-zero"
+  [ "$(printf '%s' "$out" | jq -r '.dashboard.folder')" = "$TMP/real/dashboard" ] ||
+    fail "once the folder is made, space ls --json gives: $out"
 }
 
 case_status_reports_space_problems() {
@@ -743,7 +858,11 @@ case_project_is_not_a_command() {
 # their spaces from `space ls --json`, under its key spaces, and the Ocnus
 # spaces panel opens and makes one with `space open` and `space new`. None of
 # them runs `ocnus project`, which is no command, or reads a key called
-# project or projects.
+# project or projects. On the Dashboard, which the Ocnus spaces, Cards and
+# Steps panels tell by the folder under the key dashboard, the Cards panel
+# reads every space's cards with `task ls --all` and their agents with `task
+# log --all`, and the Steps panel every space's list with `task log --all`,
+# where a card picked keeps its space, for `task log <space> <card>`.
 case_the_panels_run_space() {
   local mod f want
   for mod in ocnus-spaces cards steps card-list needs-you; do
@@ -757,6 +876,273 @@ case_the_panels_run_space() {
   f=$ROOT/herdr/mods/ocnus-spaces/main.js
   for want in '["space", "open", s.name]' '["space", "open", name]' '["space", "new", name, ...this.repos]'; do
     grep -qF -- "$want" "$f" || fail "the ocnus-spaces mod does not run $want"
+  done
+  for mod in ocnus-spaces cards steps; do
+    grep -qF '.dashboard?.folder' "$ROOT/herdr/mods/$mod/main.js" ||
+      fail "the $mod mod does not read the key dashboard of space ls --json"
+  done
+  f=$ROOT/herdr/mods/cards/main.js
+  for want in '["task", "ls", "--all", "--json"]' '["task", "log", "--all", "--json"]' \
+    'got.dashboard?.folder === folder' 'this.start(space, card, cx)' 'cardTabs(f)'; do
+    grep -qF -- "$want" "$f" || fail "the cards mod does not have: $want"
+  done
+  f=$ROOT/herdr/mods/steps/main.js
+  for want in '["task", "log", "--all", "--json"]' '["task", "log", now.space, now.card, "--json"]' \
+    'this.pick(c.card, space, cx)' '{ card, space, tab: selected().tab }'; do
+    grep -qF -- "$want" "$f" || fail "the steps mod does not have: $want"
+  done
+}
+
+# The Dashboard button: on a layout with no card list, the Ocnus spaces
+# panel draws a button that says Dashboard above its heading, as wide as the
+# panel, or a D on the sidebar's rail. It is marked by the folder that `space
+# ls --json` gives under the key dashboard alone, so while the Dashboard shows
+# no space's row is marked. A click shows the Herdr space at that folder, or
+# runs `ocnus dashboard` when Herdr has none, as a click on a space does with
+# `space open`: either way with the commands show.js gives, as pick() shows a
+# space, the Dashboard's once the command has answered with no error, after
+# DRAWN_MS. Its sample, which `herdr-app check` draws, has the button.
+case_ocnus_spaces_mod_has_the_dashboard_button() {
+  local f=$ROOT/herdr/mods/ocnus-spaces/main.js list want before shower
+  [ -f "$f" ] || { fail "there is no herdr/mods/ocnus-spaces/main.js"; return; }
+  list=$(awk '/^  list\(\) \{/{ on = 1 } on { print } on && /^  }$/{ exit }' "$f")
+  [ -n "$list" ] || { fail "main.js has no list()"; return; }
+  for want in '!places(layout(), "card-list")' 'local.find((h) => h.folder === dashboard)' \
+    'this.dashboardCell(board, t)' 'this.dashboardButton(board, opening, t)'; do
+    case $list in *"$want"*) ;; *) fail "list() does not have: $want" ;; esac
+  done
+  # Above the heading: the button comes before the heading's words.
+  before=${list%%'"Ocnus spaces"'*}
+  [ "$before" != "$list" ] || fail "list() has no heading that says Ocnus spaces"
+  case $before in *'this.dashboardButton('*) ;; *) fail "list() does not draw the Dashboard button above the heading" ;; esac
+  for want in 'const DASHBOARD = "Dashboard";' 'child(DASHBOARD)' '.child("D")' \
+    'this.dashboard = dashboardOf(r.stdout)' 'const SAMPLE_DASHBOARD = '; do
+    grep -qF -- "$want" "$f" || fail "main.js does not have: $want"
+  done
+  shower=$(awk '/^  showDashboard\(open, cx\) \{/{ on = 1 } on { print } on && /^  }$/{ exit }' "$f")
+  [ -n "$shower" ] || { fail "main.js has no showDashboard(open, cx)"; return; }
+  grep -qxF '      this.show(commands(layout(), open));' <<<"$shower" ||
+    fail "showDashboard() does not run the commands show.js gives for the Dashboard when it is open: $shower"
+  awk '
+    /await this\.ocnus\(\["dashboard"\]\)/ { answered = NR }
+    /^      if \(failed !== null\) notify\(/ { if (answered) said = NR }
+    /^      else cx\.timer\.after\(DRAWN_MS, \(\) => this\.show\(opened\(layout\(\), spaces\(\), this\.dashboard\)\)\);$/ {
+      if (said && NR == said + 1) shown = 1
+    }
+    END { exit !shown }' <<<"$shower" ||
+    fail "showDashboard() does not run ocnus dashboard, then the commands show.js gives for the Dashboard DRAWN_MS after it has answered with no error: $shower"
+  # Marked by the space at the Dashboard's folder alone.
+  for want in dashboardButton dashboardCell; do
+    awk -v m="  $want(" 'index($0, m) == 1 { on = 1 } on { print } on && /^  }$/{ exit }' "$f" |
+      grep -qF 'const on = Boolean(open?.active);' || fail "$want() is not marked by the Dashboard's own space"
+  done
+}
+
+# A space whose cards cannot be listed is that space's part of the Cards
+# panel alone: the part says why, in the words `task ls --all` gives for it,
+# and the loop over the parts goes on to the next. The one space shown is a
+# part too, drawn with the same code. Its sample holds such a space, so
+# `herdr-app check` draws it.
+case_cards_mod_draws_a_space_it_cannot_list_alone() {
+  local f=$ROOT/herdr/mods/cards/main.js part render sample
+  [ -f "$f" ] || { fail "there is no herdr/mods/cards/main.js"; return; }
+  part=$(awk '/^  part\(items, p, named, at, t\) \{/{ on = 1 } on { print } on && /^  }$/{ exit }' "$f")
+  [ -n "$part" ] || { fail "main.js has no part(items, p, named, at, t)"; return; }
+  case $part in *'if (p.error) {'*'note(p.error, t.blocked)'*'return;'*'p.statuses.forEach('*) ;;
+    *) fail "part() does not draw a space's error as its part alone, before its statuses: $part" ;;
+  esac
+  render=$(awk '/^  render\(\) \{/{ on = 1 } on { print } on && /^  }$/{ exit }' "$f")
+  for want in 'for (const p of got.parts) this.part(items, p, true, at, t);' 'this.part(items, got, false, at, t);'; do
+    case $render in *"$want"*) ;; *) fail "render() does not have: $want" ;; esac
+  done
+  grep -qF ': { space: p?.space ?? "", error: p?.error || ' "$f" ||
+    fail "readAll() does not keep what task ls --all says for a space it could not list"
+  sample=$(awk '/^const SAMPLE = /{ on = 1 } on { print } on && /^};/{ exit }' "$f")
+  [ "$(printf '%s\n' "$sample" | grep -c '^    statuses: ')" = 2 ] || fail "the sample does not have two spaces' cards: $sample"
+  case $sample in *"error: \"space 'notes' has no Linear team"*) ;; *) fail "the sample has no space whose cards cannot be listed: $sample" ;; esac
+}
+
+# --- the Ocnus spaces panel shows a space -----------------------------------
+
+# A click in the Ocnus spaces panel shows a space with Herdr's commands. Which
+# ones, and in which order, is worked out in show.js, which imports nothing,
+# so node runs it here on the repo's own layouts. What main.js runs is read
+# from its source, since only Herdr can run it.
+OCNUS_SPACES=$ROOT/herdr/mods/ocnus-spaces
+
+# node, which runs show.js: the binary of the one on the PATH the run starts
+# with, as test/memory.sh finds it, since setup narrows the PATH to /usr/bin
+# and /bin. Empty when there is no node.
+NODE=$(node -p 'process.execPath' 2>/dev/null) || NODE=
+
+# show_js <checks>: what node prints for the checks, which are JavaScript run
+# after show.js as one module, so they call what it exports by name. layouts
+# holds each layout in herdr/layouts, as it is in its file, by its name:
+# layouts.vibe is vibe.json. Fails, saying why, when there is no node or no
+# show.js.
+show_js() {
+  local f name all= sep=
+  [ -n "$NODE" ] ||
+    { echo "there is no node on the PATH the tests started with, and it takes one to run show.js"; return 1; }
+  [ -f "$OCNUS_SPACES/show.js" ] || { echo "there is no herdr/mods/ocnus-spaces/show.js"; return 1; }
+  for f in "$ROOT"/herdr/layouts/*.json; do
+    name=${f##*/}
+    all="$all$sep\"${name%.json}\":$(cat "$f")"
+    sep=,
+  done
+  {
+    cat "$OCNUS_SPACES/show.js"
+    printf '\n%s\n%s\n' 'const layouts = JSON.parse(process.env.SHOW_LAYOUTS);' "$1"
+  } | SHOW_LAYOUTS="{$all}" "$NODE" --input-type=module 2>&1
+}
+
+# On vibe, Herdr's agent block, brainstorm-chat, shows a Brainstorm chat of
+# the space that is showing, and while it shows, Herdr keeps the space of the
+# terminal that has the keyboard, the chat's, as the one that shows: a
+# space.select alone holds for one frame. So for a space that is not showing,
+# show.js gives layout.hide for that block and then space.select with the
+# space's id, in that order, whether Herdr gives the shown block's hidden as
+# false or not at all. With the block hidden, as vibe.json has it until the
+# brainstorm mod shows it, and for the space that is showing, it gives
+# space.select alone, which is what the click ran before. It gives that on
+# default and showcase too, which have no such block, and with no layout:
+# Herdr refuses, with a toast, to hide a block the layout does not have.
+#
+# For a space the click had to open, it gives the same commands once Herdr
+# has the space and does not show it, found by its folder among the spaces on
+# this computer: none when Herdr shows it, has none with that folder, or has
+# one only on another machine. It changes neither the layout nor the spaces
+# it is given.
+case_spaces_panel_hides_the_chat_block_before_it_selects() {
+  local out want
+  out=$(show_js '
+    const block = (node) =>
+      node?.id === "brainstorm-chat" ? node : (node?.children ?? []).map(block).find(Boolean) ?? null;
+    const copy = (value) => JSON.parse(JSON.stringify(value));
+    const say = (what, list) => console.log(what, JSON.stringify(list));
+    // vibe once the brainstorm mod has shown the block, as layout() gives it.
+    const shown = copy(layouts.vibe);
+    block(shown).hidden = false;
+    const bare = copy(layouts.vibe);
+    delete block(bare).hidden;
+    const ocnus = { id: "s1", folder: "/spaces/ocnus", machine: null, active: true };
+    const physiq = { id: "s2", folder: "/spaces/physiq", machine: null, active: false };
+    const spaces = [
+      { id: "vps/s9", folder: "/spaces/physiq", machine: "vps", active: false },
+      ocnus,
+      physiq,
+      { id: "vps/s3", folder: "/spaces/away", machine: "vps", active: false },
+    ];
+    const before = JSON.stringify([shown, bare, layouts, spaces]);
+    console.log(CHAT, block(layouts.vibe)?.content?.agent, block(layouts.vibe)?.hidden,
+      block(layouts.default), block(layouts.showcase));
+    say("vibe, the block shown:", commands(shown, physiq));
+    say("vibe, the block shown, with no hidden:", commands(bare, physiq));
+    say("vibe, the block hidden:", commands(layouts.vibe, physiq));
+    say("vibe, the space that is showing:", commands(shown, ocnus));
+    say("default:", commands(layouts.default, physiq));
+    say("showcase:", commands(layouts.showcase, physiq));
+    say("no layout:", commands(null, physiq));
+    say("opened, not showing:", opened(shown, spaces, "/spaces/physiq"));
+    say("opened, the block hidden:", opened(layouts.vibe, spaces, "/spaces/physiq"));
+    say("opened, default:", opened(layouts.default, spaces, "/spaces/physiq"));
+    say("opened, showing:", opened(shown, spaces, "/spaces/ocnus"));
+    say("opened, not open:", opened(shown, spaces, "/spaces/nowhere"));
+    say("opened, on another machine:", opened(shown, spaces, "/spaces/away"));
+    say("opened, no spaces:", opened(shown, [], "/spaces/physiq"));
+    console.log("unchanged:", JSON.stringify([shown, bare, layouts, spaces]) === before);') ||
+    { fail "$out"; return; }
+  want='brainstorm-chat focused true null null
+vibe, the block shown: [["layout.hide",{"id":"brainstorm-chat"}],["space.select",{"id":"s2"}]]
+vibe, the block shown, with no hidden: [["layout.hide",{"id":"brainstorm-chat"}],["space.select",{"id":"s2"}]]
+vibe, the block hidden: [["space.select",{"id":"s2"}]]
+vibe, the space that is showing: [["space.select",{"id":"s1"}]]
+default: [["space.select",{"id":"s2"}]]
+showcase: [["space.select",{"id":"s2"}]]
+no layout: [["space.select",{"id":"s2"}]]
+opened, not showing: [["layout.hide",{"id":"brainstorm-chat"}],["space.select",{"id":"s2"}]]
+opened, the block hidden: [["space.select",{"id":"s2"}]]
+opened, default: [["space.select",{"id":"s2"}]]
+opened, showing: []
+opened, not open: []
+opened, on another machine: []
+opened, no spaces: []
+unchanged: true'
+  [ "$out" = "$want" ] || fail "show.js does not give the commands it should (< is wanted, > is what it gave):
+$(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
+}
+
+# main.js selects no space itself: it runs the commands show.js gives. A
+# click on a space Herdr has open runs commands(layout(), open). A click on
+# one it has not runs `space open`, and once that has answered with no error,
+# opened(layout(), spaces(), s.folder), after DRAWN_MS: Herdr puts the first
+# space back when it draws its next frame, which can come after the command
+# has answered, and the panel has to see which space Herdr shows then. Each
+# list is run by show(), with run, in the order given and with nothing
+# awaited between two commands, so that Herdr draws no frame between them and
+# the brainstorm mod cannot show the block again before the space is
+# selected. Nothing else in the file runs a Herdr command but the dialog's
+# word to the list, and the file names no command that selects a space, a
+# tab, a pane or an agent.
+#
+# show.js imports nothing and reads nothing of the process it runs in, which
+# is what lets node run it as Herdr does. It, the brainstorm mod and vibe.json
+# name the block by the same id, so the block the panel hides is the one that
+# mod shows again. The card list, Needs you and the Step counts section each
+# take the space that is showing from Herdr's spaces(), the one active, so
+# they follow once the selection holds.
+case_spaces_panel_shows_a_space_with_show_js() {
+  local f=$OCNUS_SPACES/main.js code shower pick runs from mod
+  [ -f "$f" ] || { fail "there is no herdr/mods/ocnus-spaces/main.js"; return; }
+  [ -f "$OCNUS_SPACES/show.js" ] || { fail "there is no herdr/mods/ocnus-spaces/show.js"; return; }
+  # Its code, without the lines that are comments.
+  code=$(grep -v '^ *//' "$f")
+  grep -qxF 'import { commands, opened } from "./show.js";' <<<"$code" ||
+    fail "main.js does not import commands and opened from show.js"
+  from=$(sed -n -E 's/^(import .*|\}) from "(.*)";$/\2/p' <<<"$code" | LC_ALL=C sort | tr '\n' ' ')
+  [ "$from" = './show.js gpui-base gpui-kit herdr ' ] ||
+    fail "main.js imports from something other than Herdr's modules and show.js: $from"
+  ! grep -qE '^import |require\(|process\.' <<<"$(grep -v '^ *//' "$OCNUS_SPACES/show.js")" ||
+    fail "show.js imports something, or reads the process it runs in, so node cannot run it as Herdr does"
+  # show() runs a list in order, and awaits nothing.
+  shower=$(awk '/^  show\(list\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' <<<"$code")
+  [ "$(tr -d ' \n' <<<"$shower")" = 'show(list){for(const[name,args]oflist)run(name,args);}' ] ||
+    fail "show() in main.js does not run each command of a list in order, and nothing else: $shower"
+  # A click: the commands for a space that is open, and for one that is not,
+  # those for the space once `space open` has answered with no error.
+  pick=$(awk '/^  pick\(s, open, cx\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' <<<"$code")
+  [ -n "$pick" ] || { fail "main.js has no pick(s, open, cx)"; return; }
+  grep -qxF '      this.show(commands(layout(), open));' <<<"$pick" ||
+    fail "pick() does not run the commands show.js gives for a space that is open: $pick"
+  awk '
+    /await this\.ocnus\(\["space", "open", s\.name\]\)/ { answered = NR }
+    /^      if \(failed !== null\) notify\(/ { if (answered) said = NR }
+    /^      else cx\.timer\.after\(DRAWN_MS, \(\) => this\.show\(opened\(layout\(\), spaces\(\), s\.folder\)\)\);$/ {
+      if (said && NR == said + 1) shown = 1
+    }
+    END { exit !shown }' <<<"$pick" ||
+    fail "pick() does not run the commands show.js gives for the space it opened, DRAWN_MS after \`space open\` has answered with no error: $pick"
+  grep -qxE 'const DRAWN_MS = [1-9][0-9]{2};' <<<"$code" ||
+    fail "main.js does not wait a tenth of a second or more, and less than a second, for Herdr to draw: $(grep -F 'DRAWN_MS =' <<<"$code")"
+  # Herdr's commands are run by show() alone, but for the dialog's word to
+  # the list, and none that selects is named here: those are show.js's.
+  runs=$(grep -n 'run(' <<<"$code" | grep -vF 'run(name, args)' | grep -vF 'run("ocnus-spaces.refresh")' || true)
+  [ -z "$runs" ] || fail "main.js runs a Herdr command outside show(): $runs"
+  runs=$(grep -nE '"(space\.(select|next|prev)|tab\.(select|next|prev)|pane\.(focus|go)|agent\.(focus|select|next|prev)|layout\.(hide|show|toggle))"' <<<"$code" || true)
+  [ -z "$runs" ] || fail "main.js names a command that selects a space or hides a block, which is show.js's to give: $runs"
+  # The block is one block: show.js's, the brainstorm mod's and vibe.json's.
+  code=$(grep -v '^ *//' "$OCNUS_SPACES/show.js")
+  grep -qxF 'export const CHAT = "brainstorm-chat";' <<<"$code" || fail "show.js does not name the brainstorm-chat block"
+  grep -qF '["layout.hide", { id: CHAT }]' <<<"$code" || fail "show.js does not hide the block it names"
+  grep -qxF 'const CHAT = "brainstorm-chat";' "$ROOT/herdr/mods/brainstorm/main.js" ||
+    fail "the brainstorm mod does not name the brainstorm-chat block, which show.js hides"
+  jq -e '[.. | objects | select(.id? == "brainstorm-chat")] | length == 1 and .[0].content == {agent: "focused"}' \
+    "$ROOT/herdr/layouts/vibe.json" >/dev/null 2>&1 ||
+    fail "vibe.json does not have one block brainstorm-chat, Herdr's agent block: $(jq -c '[.. | objects | select(.id? == "brainstorm-chat")]' "$ROOT/herdr/layouts/vibe.json" 2>&1)"
+  # What follows the space that is showing takes it from Herdr.
+  for mod in card-list needs-you step-counts; do
+    grep -qE 'spaces\(\)\.find\(\(s\) => s\.active( && !s\.machine)?\)' "$ROOT/herdr/mods/$mod/main.js" ||
+      fail "the $mod mod does not take the space that is showing from Herdr's spaces(), the one active"
   done
 }
 
