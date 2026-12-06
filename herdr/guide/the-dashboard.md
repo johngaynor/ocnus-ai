@@ -38,6 +38,7 @@ A Herdr space has to have a tab, so the Dashboard's main area shows a shell in i
 Every space `ocnus space ls` lists has its part, open in Herdr or not, in the order it lists them, each under a line with the space's name.
 The panels read what `--all` gives for every space at once (see [Tasks: every space at once](../../guide/tasks/every-space-at-once.md)), as often as they read one space.
 A card started from the Dashboard opens its tab in its own space without Herdr showing it, with `ocnus task new <space> <card> --no-focus`, so the Dashboard stays, and so does an answer or a Close.
+In the card list and Needs you, only a click that opens a card's agent leaves the Dashboard for the card's own space (see [Opening an agent from it](#opening-an-agent-from-it)).
 
 - **The Cards panel** has each space's open cards under their statuses, from `ocnus task ls --all --json`, as it has one space's (see [The `cards` mod](mods/cards.md)).
   Start starts a card in its own space, and Open shows the card's tab in its space.
@@ -50,11 +51,27 @@ A card started from the Dashboard opens its tab in its own space without Herdr s
   Agents has the cards running in each space, and leaves out a space with none; Linear has each space's open cards, or why they could not be listed, in the words of `task ls`.
   The toggle's counts are every space's added up.
   Start starts a card in its own space and Close puts its session away there.
-  A row has no click that opens its agent on the Dashboard.
+  A click on a running card's row shows the card's space with its agent opened.
 - **Needs you**, on `vibe` and `showcase`, has the questions that wait on you in every space, from `ocnus task asks --all --json`, each space's under its name, as that space's own Needs you has them, and leaves out a space with none (see [The `needs-you` mod](mods/needs-you.md)).
   A click on an option answers the question in its own space and shows `✓ Sent:` as it does there.
-  An entry has neither `Brief me & open →` nor Something else on the Dashboard, and no agent opens there.
+  `Brief me & open →` and Something else show the card's space with its agent opened.
   The heading counts every space's questions.
+
+## Opening an agent from it
+
+In the card list and Needs you, three clicks leave the Dashboard for a card's own space, with the card's agent opened there, as the same click opens it in that space:
+
+- **A click on a running card's row in the card list**, on `vibe` and `showcase`, or on the row of a parent card that is running.
+- **`Brief me & open →`** on a question in Needs you.
+- **Something else** on a question in Needs you.
+
+Each sets the card as the one whose agent is open, then shows its space the way a click on that space in the Ocnus spaces panel does, so on `vibe` the Brainstorm chat's block is hidden first and the space stays (see [The `ocnus-spaces` mod](mods/ocnus-spaces.md)).
+There, Needs you shows the opened agent, and `← Needs you` or Esc goes back to that space's own list.
+A space that is not open in Herdr is opened first, with `ocnus space open`, and shown a moment after the command has answered.
+When it cannot be opened, a notification says what ocnus said, and the Dashboard stays.
+
+Every other click in the card list and Needs you stays on the Dashboard: an option that answers a question, Start, Close, Open PR and the toggle between Agents and Linear.
+To come back to the Dashboard, click the Dashboard button.
 
 ## A space that cannot be read
 
