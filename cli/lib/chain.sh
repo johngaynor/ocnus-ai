@@ -158,7 +158,9 @@ chain_teams() {
 # with stacking off: of the blockers of a slice, the one that blocks the
 # slice itself, is a sub-issue of the same parent and is past its review
 # step in the slice's space, when there is one such alone, is its slice
-# below, which holds it no more (stack.sh). It prints a line for each
+# below, which holds it no more (stack.sh). $records is what moves_records
+# prints: the teams with a map, and what the store holds of each card's
+# approval and its start (moves.sh). It prints a line for each
 # card that is ready and each that is not, its fields separated by the unit
 # separator:
 #   start <card> <the card to start> <its space>
@@ -187,20 +189,51 @@ chain_teams() {
 # the slice while one is not done. A slice that waits in its own right is a
 # card here too, with its blockers and a line of its own, and chain_start
 # goes by that line.
+#
+# A card of a team with no map is told approved, and started, from its
+# status: approved in a not-started status, and started in a started one. A
+# team's map can put a card that is not approved in a not-started status, and
+# keep an approved one out of it, so a card of a team with a map goes by
+# $records instead, whatever its status: it is approved once the store has
+# its approval, or that of the card it was sliced from, and it has started
+# once the store has its start, or one of its sub-issues has started or is
+# done, as a slice's start is its parent's. The records that count are those
+# of the card's space, or, for a card with no one space, of every space that
+# lists its team; one whose team no space lists has none, and is left for
+# that, as any such card is. A sub-issue is told the same way, by its own
+# team, with the card as the card it was sliced from.
+#
+# A card that blocks another is done once it is in a completed status. A map
+# can leave a merged card open, such as in Ready to Deploy, so a blocker of a
+# team with a map is done once its merge is recorded too, in any space,
+# wherever its map has put it: a sliced card's once its last open slice has
+# merged (merge_whole, in handoff.sh).
 CHAIN_VERDICTS='
   def lacks: if (.spec or .plan) | not then "no Specification and no Plan"
     elif .spec | not then "no Specification"
     elif .plan | not then "no Plan"
     else null end;
   def in_status: if .status == "" then "in a status ocnus could not read" else "in \(.status)" end;
-  def over: .type == "started" or .type == "completed" or .type == "canceled";
+  def team: .id | sub("-[0-9]+$"; "") | ascii_upcase;
+  def mapped: team as $team | any($records.teams[]; . == $team);
+  def done: .type == "completed" or (mapped and (.id as $id | any($records.spaces[]?.merged[]?; . == $id)));
+  def begun($rec): if mapped then (.id as $id | any($rec.started[]; . == $id)) else .type == "started" end;
+  def over($rec): .type == "completed" or .type == "canceled" or begun($rec)
+    or (mapped and any(.subs[]?; .type == "completed" or begun($rec)));
+  def unapproved($rec; $above):
+    if mapped then
+      .id as $id
+      | if any($rec.approved[]; . == $id or . == $above) then null
+        else "\(in_status), but no approval of it is recorded, and its team, \(team), has a map, so it is not approved yet" end
+    elif .type != "unstarted" then "\(in_status), so it is not approved yet"
+    else null end;
   def blocks($card): "\(.id), \(in_status), still blocks "
     + (if .of == $card then "it" else "\(.of), the card it was sliced from" end);
-  def first_open: [.subs[] | select(over | not)] | .[0];
+  def first_open($rec): [.subs[] | select(over($rec) | not)] | .[0];
   def still($c; $why): "\($merged) has merged, but \($watch) did not start \($c.id): \($why). "
     + "\($watch) starts \($c.id) once every card that blocks it"
     + (if $c.parent == null then "" else ", or the card it was sliced from," end) + " is done.";
-  def asking($c; $space; $gone; $open):
+  def asking($c; $space; $gone; $open; $rec):
     $c.id as $id
     | ($gone | length) as $n
     | (if $n == 1 then "the relation" else "those relations" end) as $rel
@@ -209,7 +242,7 @@ CHAIN_VERDICTS='
         + ", \(if $n == 1 then "was" else "were" end) canceled, so \($id) cannot start while "
         + (if $n == 1 then "that relation stays." else "those relations stay." end)) as $why
     | "What should happen to \($id)?" as $ask
-    | ($c | first_open) as $sub
+    | ($c | first_open($rec)) as $sub
     | (if $sub == null then "start \($id)" else "start \($sub.id), its first open slice," end) as $how
     | "ocnus task start \($space) \($sub.id // $id)" as $cmd
     | {question: "\($why) \($ask)",
@@ -217,29 +250,33 @@ CHAIN_VERDICTS='
        comment: ("\($merged) has merged, but \($watch) did not start \($id): \($why) "
          + (if ($open | length) > 0 then ($open | map(blocks($id)) | join(", and ")) + ", too. " else "" end)
          + "\($ask) Remove \($rel) in Linear, then \($how) with: `\($cmd)`. Or cancel \($id).")};
-  def sliced: first_open as $sub
+  def sliced($rec): .id as $above
+    | first_open($rec) as $sub
     | if $sub == null then empty
-      elif $sub.type != "unstarted" then
-        {kind: "skip", why: "its first open slice, \($sub.id), is \($sub | in_status), so it is not approved yet"}
+      elif ($sub | unapproved($rec; $above)) != null then
+        {kind: "skip", why: "its first open slice, \($sub.id), is \($sub | unapproved($rec; $above))"}
       elif ($sub | lacks) != null then {kind: "skip", why: "its first open slice, \($sub.id), has \($sub | lacks)"}
       else {kind: "start", start: $sub.id}
       end;
   .cards[]
   | . as $c
-  | (.id | sub("-[0-9]+$"; "") | ascii_upcase) as $team
+  | team as $team
   | ($teams[$team] // []) as $spaces
   | (if any($spaces[]; . == $home) then $home
      elif ($spaces | length) == 1 then $spaces[0]
      else null end) as $space
+  | ((if $space == null then $spaces else [$space] end)
+     | {approved: [.[] | $records.spaces[.].approved[]?], started: [.[] | $records.spaces[.].started[]?]}) as $rec
   | (if $space == null then [] else $past[$space] // [] end) as $done
-  | ([.blockers[] | select(.type != "completed" and .of == $c.id and $c.parent != null
+  | ([.blockers[] | select((done | not) and .of == $c.id and $c.parent != null
         and .parent == $c.parent and (.id as $b | any($done[]; . == $b)))]
      | if length == 1 then .[0].id else null end) as $below
-  | [.blockers[] | select(.type != "completed" and .id != $below)] as $open
+  | [.blockers[] | select((done | not) and .id != $below)] as $open
   | [$open[] | select(.type == "canceled")] as $gone
   | [$open[] | select(.type != "canceled")] as $waits
-  | (if over then empty
-     elif .type != "unstarted" then {kind: "skip", why: "it is \(in_status), so it is not approved yet"}
+  | (if mapped and ($spaces | length) == 0 then null else unapproved($rec; .parent) end) as $not
+  | (if over($rec) then empty
+     elif $not != null then {kind: "skip", why: "it is \($not)"}
      elif lacks != null then {kind: "skip", why: "it has \(lacks)"}
      elif ($spaces | length) == 0 then {kind: "skip", why: "its team, \($team), is in the teams of no space"}
      elif $space == null then
@@ -248,13 +285,13 @@ CHAIN_VERDICTS='
        {kind: "skip", why: ($open | map(blocks($c.id)) | join(", and ")),
         held: (if ($gone | length) > 0 then "canceled" else "open" end)}
        | if $merged == "" then .
-         elif .held == "canceled" then . + asking($c; $space; $gone; $waits)
+         elif .held == "canceled" then . + asking($c; $space; $gone; $waits; $rec)
          else . + {comment: still($c; .why)} end
      elif .cut then
        {kind: "skip", why: "it, or the card it was sliced from, has more relations in Linear than ocnus reads, so a card that blocks it may be among the rest"}
      elif .subsCut then
        {kind: "skip", why: "it has more sub-issues in Linear than ocnus reads, so its first open slice may be among the rest"}
-     elif (.subs | length) > 0 then sliced
+     elif (.subs | length) > 0 then sliced($rec)
      else {kind: "start", start: .id}
      end) as $v
   | [$v.kind, .id, ($v.start // ""), (if $v.kind == "start" or $v.held != null then $space else "" end),
@@ -308,14 +345,24 @@ chain_merged() {
 CHAIN_FAILED=0
 chain_start() {
   local found=$1 home=$2 merged=${3:-} teams lines sep=$'\x1f' kind card start space why of dir out rc line held stopped
-  local tried=' ' left=' ' hold comment question options past
+  local tried=' ' left=' ' hold comment question options past records
   CHAIN_FAILED=0
   teams=$(chain_teams) || teams='{}'
   # The cards past their review step, which with stacking on no more hold
   # the slices above them.
   past=$(stack_past)
+  # What the store holds of each card's approval and its start, which tells
+  # whether a card of a team with a map is approved, and has started. In a
+  # subshell of its own: it stops, as die does, when a map or the store
+  # cannot be read, and then no card can be told ready.
+  if ! records=$(moves_records 2>&1); then
+    CHAIN_FAILED=1
+    say "no card was started: $(first_sentence "$records")"
+    return 0
+  fi
   if ! lines=$(printf '%s' "$found" | jq -r --argjson teams "$teams" --arg home "$home" \
-      --arg merged "$merged" --arg watch "ocnus's watch" --argjson past "$past" "$CHAIN_VERDICTS" 2>/dev/null); then
+      --arg merged "$merged" --arg watch "ocnus's watch" --argjson past "$past" --argjson records "$records" \
+      "$CHAIN_VERDICTS" 2>/dev/null); then
     CHAIN_FAILED=1
     say "no card was started: what Linear said of the cards that wait is not something ocnus can read"
     return 0
@@ -493,8 +540,11 @@ merge_chain() {
 
 # Start every card of a space's teams that waits and is ready, and print a
 # line for each card started and each card not started, as chain_start does.
-# It asks Linear once for every WAITING_PAGE cards that wait. It stops, as
-# die does, when the space has no team or Linear cannot be asked.
+# It asks Linear once for every WAITING_PAGE cards that wait, and for the
+# cards of a team with a map, which wait by what the store holds of them in
+# the space, once more for each team that has such cards (linear_waiting).
+# It stops, as die does, when the space has no team, Linear cannot be asked,
+# or a team's map or the store cannot be read.
 #
 # The human names the space, so every card starts in it. The watch names
 # none, so a card whose team more than one space lists is not started: it
@@ -506,7 +556,7 @@ ready_cards() {
   while IFS= read -r team; do [ -z "$team" ] || teams+=("$team"); done <<< "$keys"
   [ "${#teams[@]}" -gt 0 ] ||
     die "space '$name' has no Linear team, so there are no cards to start. Set it with: ocnus space team $name <team key>, like: ocnus space team $name ABC"
-  found=$(linear_waiting "${teams[@]}") || exit 1
+  found=$(linear_waiting "$name" "${teams[@]}") || exit 1
   if [ "$(printf '%s' "$found" | jq -r '.cards | length' 2>/dev/null)" = 0 ]; then
     say "No card of '$name' waits to start."
     return 0

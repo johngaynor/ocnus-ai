@@ -22,4 +22,16 @@ When you asked only for a card, the chat starts nothing, and the card is like an
 The chat starts a card only when you tell it to, the one it has just made, as in "make it and start it", or one you name by its ID, as in "start ABC-122".
 It runs `ocnus task new <space> <card>` for that, as Start in the card list does, with `--quick` when you ask for the quick path (see [Tasks: `task new`](task-new.md) and [Tasks: quick cards](quick-cards.md)).
 It tells you what the command printed, never starts a card by itself, and tries no other way when the command fails.
+
+The Dashboard has Brainstorm chats of its own, which are no space's: while it shows on `vibe`, the Brainstorm place has them in its row of tabs, with `+` and × as in a space, and the mod runs `ocnus brainstorm --dashboard --json` for them:
+
+```sh
+ocnus brainstorm --dashboard [--new | --close <chat> | --show <chat>] [--json]
+```
+
+They run in the Dashboard's folder, `~/.config/ocnus/dashboard`, in a tab of its Herdr space, and `ocnus brainstorm <space>` lists none of them, nor `ocnus brainstorm --dashboard` any space's, so each space keeps its own chats as you left them.
+Each knows every space's repos, with their paths, which it reads and never changes, and every space's Linear teams.
+When you ask it for a card, it asks you which space the card belongs to, unless you have said, then makes it there with `ocnus linear new <space>`, with `--team` in a space with several teams, and tells you the card's ID and link.
+It starts no card: what this page says of a chat starting one is a space's chat's alone, and you start a card from the card list.
+Like a space's chats, they are in no list of cards, agents or questions: `task log --all` and `task asks --all` read the same with them running.
 See [herdr/guide/the-brainstorm-chat.md](../../herdr/guide/the-brainstorm-chat.md).

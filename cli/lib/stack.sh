@@ -90,6 +90,28 @@
 # each card it brought in, and its task is finished once its worktree is in
 # line with the head GitHub merged (stack_finish).
 #
+# A pull request closed without merging keeps its slice's branch, and each
+# slice built on it asks the human what to do with it. So that the pass's one
+# call to GitHub says what became of the pull request below each open stack,
+# the stack pass adds the branch each stacked card sits on, and each slice
+# below it sits on, to the branches that call asks about (stack_asks). At the
+# end of the pass, the agent of each card with a pull request below it closed
+# without merging is woken, once for that pull request and only while it is
+# not at work, to stop and ask the human whether to rebuild its slice or to
+# cancel it, as the build phase's first message says (stack_closed). The
+# closed slice need not wait on its merge for that, as it does not once its
+# own agent has stopped. For the slice right above the closed one, rebuild is
+# `task restack --onto-default` (stack_restack): its pull request is taken
+# off its stack on GitHub, where it is in one (stack_unlink), its own commits
+# go onto the default branch, without the closed slice's, its branch is
+# pushed, with lease, by the same one forced push, its pull request is moved
+# into the default branch, and its stack record is dropped, so that it is
+# stacked no more. A slice further up stays on the slice below it, and loses
+# the closed slice's work once that slice is rebuilt, as any change pushed
+# below reaches it (stack_follow). Cancel is the agent's: it closes the
+# slice's pull request, keeping its branch, and moves the card to Canceled
+# (`linear move <card> canceled`).
+#
 # Stacking is off unless the settings file says "stack": true (settings.sh),
 # which `ocnus stack on` writes. Off, none of it runs: a slice waits for the
 # slice below to merge, and the watch starts and moves nothing for a stack.
@@ -355,6 +377,31 @@ stack_hold() {
     where space = $(sql_str "$1") and card = $(sql_str "$2") and repo = $(sql_str "$3");"
 }
 
+# Record that one repo of a card is to sit on its default branch, at the
+# commit it was recorded on, with no rebase left to settle: how its rebuild
+# begins (stack_restack).
+#   stack_onto_default <space> <card> <repo> <default branch>
+stack_onto_default() {
+  store "$STORE" "update stacks set base = $(sql_str "$4"), onto = null, lease = null
+    where space = $(sql_str "$1") and card = $(sql_str "$2") and repo = $(sql_str "$3");"
+}
+
+# Whether a repo of a card is being rebuilt on its default branch, as `task
+# restack --onto-default` leaves it until its branch is rebased, pushed and
+# recorded there: it has a slice below, is recorded on its default branch,
+# with its pull request in no stack on GitHub, at a commit the default branch
+# does not hold, the commit of the slice below's branch it sat on. A repo that
+# moved onto the default branch once the slice below merged, or that was cut
+# from it, is recorded at a commit of the default branch.
+#   stack_rebuilding <worktree> <default branch> <the slice below> <base> <commit> <its pull request in a stack on GitHub, or nothing>
+stack_rebuilding() {
+  local ref=refs/remotes/origin/$2
+  [ -n "$3" ] && [ "$4" = "$2" ] && [ -z "$6" ] || return 1
+  git -C "$1" cat-file -e "$5^{commit}" 2>/dev/null || return 1
+  resolves "$1" "$ref" || ref=refs/heads/$2
+  ! git -C "$1" merge-base --is-ancestor "$5" "$ref" 2>/dev/null
+}
+
 # The default branch of a worktree's repo, by name, as a pull request names
 # its base: main where base_ref finds origin/main.
 #   stack_default <worktree>
@@ -447,7 +494,10 @@ stack_pulls() {
 # STACK_REPO is the repo it stopped at, and STACK_TIP the commit it would
 # have put it on. STACK_WAIT lists each repo whose pull request is in a stack
 # on GitHub that it left for GitHub to move into the default branch.
-STACK_SAID=() STACK_WHY='' STACK_HOW='' STACK_REPO='' STACK_TIP='' STACK_WAIT=()
+# STACK_REBUILT is the slice below that the card was rebuilt without, once
+# its last repo is on its default branch and its stack record is dropped, and
+# empty otherwise.
+STACK_SAID=() STACK_WHY='' STACK_HOW='' STACK_REPO='' STACK_TIP='' STACK_WAIT=() STACK_REBUILT=''
 # Whether the last stack_move took the card in hand: the slice below has
 # merged, a repo is still on its branch, and an agent may be in the task's
 # tab, so that the stack pass moves its pull requests into the default
@@ -499,12 +549,33 @@ STACK_TOOK=0
 # nothing, for a card with a rebase left to settle, and for a repo it tried
 # at the same base commit before, which waits for the agent. In watch mode it
 # says nothing of a repo it left as it was.
-#   stack_restack <space> <the space's folder> <card> <command|watch> [<the task's pull requests, as stack_pulls writes them>]
+#
+# With rebuild, as `task restack --onto-default` gives it, the card is
+# rebuilt on its default branch without the work of the slice below it, whose
+# pull request was closed without merging. It is refused for a card with no
+# slice below, and for one whose slice below has merged, which goes onto the
+# default branch with that slice's work. Each repo still on the slice below's
+# branch is first taken off its stack on GitHub, where it is in one
+# (stack_unlink), then recorded on its default branch, at the commit of the
+# slice below's branch it sat on (stack_onto_default). From then on the
+# record itself says that the repo is being rebuilt (stack_rebuilding), and
+# it is brought up to date as any repo is, by whichever `task restack` comes
+# next, with or without --onto-default, as one takes up a rebase left to
+# settle: the commits after the recorded one go onto the newest commit of the
+# default branch, so that the slice below's are dropped; the branch is pushed
+# with lease; its pull request is moved into the default branch; and the
+# commit it sits on is recorded. Once every repo of the card is on its
+# default branch, its stack record is dropped from both tables (stack_forget)
+# with its notes under merges/, and STACK_REBUILT names the slice below it
+# was rebuilt without. The stack pass leaves a card that is being rebuilt to
+# its agent, returning 2.
+#   stack_restack <space> <the space's folder> <card> <command|rebuild|watch> [<the task's pull requests, as stack_pulls writes them>]
 stack_restack() {
   local name=$1 dir=$2 card=$3 mode=$4 pulls=${5:-} rows tdir sep=$'\x1f' repo below base sha at onto held branch line under=''
   local wt default newbase tipref tip lease old files merged=0 rebased settled err state url scratch='' list=()
-  local link remote from followed mainsha
-  STACK_SAID=() STACK_WHY='' STACK_HOW='' STACK_REPO='' STACK_TIP='' STACK_WAIT=()
+  local link remote from followed mainsha rebuild=0 pending drop finished=0 stacked=0 fresh=()
+  STACK_SAID=() STACK_WHY='' STACK_HOW='' STACK_REPO='' STACK_TIP='' STACK_WAIT=() STACK_REBUILT=''
+  if [ "$mode" = rebuild ]; then rebuild=1 mode=command; fi
   rows=$(stack_rows "$name" "$card") || rows=''
   if [ -z "$rows" ]; then
     STACK_WHY="$card is not stacked in '$name': its branches were cut from their default branches, so there is nothing to restack. Its pull requests go into the default branch, and are brought up to date by merging it in."
@@ -523,8 +594,10 @@ stack_restack() {
       STACK_WHY="$card's task has no worktree of $repo at $wt, so its stack cannot be brought up to date. Nothing was changed."
       return 1
     fi
-    # A rebase left to settle is for whoever ran `task restack`.
-    if [ -n "$onto" ] && [ "$mode" = watch ]; then
+    # A rebase left to settle is for whoever ran `task restack`, and so is a
+    # repo that is being rebuilt on its default branch.
+    if [ "$mode" = watch ] && { [ -n "$onto" ] || stack_rebuilding "$wt" "$(stack_default "$wt")" "$below" "$base" "$sha" \
+        "$(stack_linked "$name" "$card" "$repo" 2>/dev/null)"; }; then
       STACK_HOW=held STACK_REPO=$repo
       return 2
     fi
@@ -546,13 +619,61 @@ stack_restack() {
     list+=("$repo$sep$below$sep$base$sep$sha$sep$branch$sep$onto$sep$held")
   done <<< "$rows"
   ! chain_merged "$name" "$under" || merged=1
+  if [ "$rebuild" = 1 ]; then
+    if [ -z "$under" ]; then
+      STACK_WHY="$card is not stacked on a slice below in '$name': its branches sit on their default branches, so there is no slice to rebuild it without. Nothing was changed."
+      return 1
+    fi
+    if [ "$merged" = 1 ]; then
+      STACK_WHY="$under has merged, so $card is not rebuilt without its work: its branches go onto the default branch with it, as any stacked slice's do. Run ocnus task restack $name $card. Nothing was changed."
+      return 1
+    fi
+    # Every repo is checked before GitHub is asked for anything: a rebase
+    # that `task restack` left to settle, and that is settled, is pushed
+    # first, since its branch no longer holds what GitHub has.
+    for line in "${list[@]}"; do
+      IFS=$sep read -r repo below base sha branch onto held <<< "$line"
+      wt=$tdir/$repo
+      [ -n "$onto" ] && [ "$base" != "$(stack_default "$wt")" ] || continue
+      if git -C "$wt" merge-base --is-ancestor "$onto" HEAD 2>/dev/null; then
+        STACK_REPO=$repo
+        STACK_WHY="the rebase of $repo's $branch onto ${onto:0:12}, which task restack left for you to settle, is settled but not pushed yet, so nothing was changed. Run ocnus task restack $name $card first, then this again."
+        return 1
+      fi
+    done
+    # Each repo still on the slice below's branch: off its stack on GitHub,
+    # then recorded on its default branch, at the commit it sat on.
+    for line in "${list[@]}"; do
+      IFS=$sep read -r repo below base sha branch onto held <<< "$line"
+      wt=$tdir/$repo
+      default=$(stack_default "$wt")
+      if [ "$base" != "$default" ]; then
+        STACK_REPO=$repo
+        stack_unlink "$name" "$card" "$repo" || return 1
+        if ! stack_onto_default "$name" "$card" "$repo" "$default"; then
+          STACK_WHY="could not record in $STORE that $repo's $branch is being rebuilt on $default, so it was left as it was."
+          return 1
+        fi
+        base=$default onto='' held=''
+      fi
+      fresh+=("$repo$sep$below$sep$base$sep$sha$sep$branch$sep$onto$sep$held")
+    done
+    list=("${fresh[@]}")
+  fi
   for line in "${list[@]}"; do
     IFS=$sep read -r repo below base sha branch onto held <<< "$line"
     wt=$tdir/$repo
     STACK_REPO=$repo STACK_TIP=''
     default=$(stack_default "$wt")
     link=$(stack_linked "$name" "$card" "$repo" 2>/dev/null) || link=''
-    if [ "$base" = "$default" ] && [ -z "$link" ]; then
+    # A repo that is being rebuilt on its default branch is brought up to
+    # date as below, from the commit recorded: drop is 1 while its branch
+    # still holds that commit, and with it the work of the slice below.
+    pending=0 drop=0
+    if stack_rebuilding "$wt" "$default" "$below" "$base" "$sha" "$link"; then
+      pending=1
+      ! git -C "$wt" merge-base --is-ancestor "$sha" HEAD 2>/dev/null || drop=1
+    elif [ "$base" = "$default" ] && [ -z "$link" ]; then
       [ "$mode" = watch ] ||
         STACK_SAID+=("$repo: on $default, its default branch, so left as it is: its pull request is brought up to date by merging $default in")
       continue
@@ -569,10 +690,12 @@ stack_restack() {
       lease=$(git -C "$wt" rev-parse -q --verify "refs/remotes/origin/$branch^{commit}" 2>/dev/null) || lease=''
     # A rebase left to settle: settled once the branch holds the commit it
     # was rebasing onto, which it sits on now, to be pushed with the lease
-    # noted when it began. Else it was aborted, and is begun again.
+    # noted when it began. Else it was aborted, and is begun again. A rebuild
+    # is settled only once its branch no longer holds the commit recorded,
+    # since the default branch's newest commit may be in it from the start.
     settled=0
     if [ -n "$onto" ]; then
-      if git -C "$wt" merge-base --is-ancestor "$onto" HEAD 2>/dev/null; then
+      if [ "$drop" = 0 ] && git -C "$wt" merge-base --is-ancestor "$onto" HEAD 2>/dev/null; then
         settled=1 sha=$onto
         [ -z "$held" ] || lease=$held
       elif ! stack_hold "$name" "$card" "$repo" '' ''; then
@@ -582,6 +705,8 @@ stack_restack() {
     fi
     newbase=$base
     [ "$merged" = 0 ] || newbase=$default
+    # A repo still on a slice's branch keeps the card stacked.
+    [ "$newbase" = "$default" ] && { [ -z "$link" ] || [ "$base" = "$default" ]; } || stacked=1
     old=$(git -C "$wt" rev-parse HEAD)
     # A branch in a stack on GitHub that GitHub rewrote, as its rebase of the
     # stack does: what the worktree holds that GitHub's does not goes on top
@@ -674,11 +799,13 @@ stack_restack() {
       return 1
     fi
     rebased=$settled
-    if ! git -C "$wt" merge-base --is-ancestor "$tip" HEAD 2>/dev/null; then
+    if [ "$drop" = 1 ] || ! git -C "$wt" merge-base --is-ancestor "$tip" HEAD 2>/dev/null; then
       # Its own commits: those after the commit recorded, or for one on the
-      # default branch, after where it meets it.
+      # default branch, after where it meets it. One that is being rebuilt
+      # is rebased from the commit recorded though the newest commit of the
+      # default branch is in it already: that drops the slice below's work.
       from=$sha
-      if [ "$base" = "$default" ]; then
+      if [ "$base" = "$default" ] && [ "$drop" = 0 ]; then
         from=$(git -C "$wt" merge-base HEAD "$tip" 2>/dev/null) || from=''
         if [ -z "$from" ]; then
           STACK_WHY="$repo's $branch has no commit in common with $default, so it was left as it was."
@@ -724,9 +851,11 @@ stack_restack() {
       return 1
     fi
     # A pull request moved onto the default branch moves there on GitHub too,
-    # but for one in a stack on GitHub, which GitHub moves.
+    # but for one in a stack on GitHub, which GitHub moves. So does that of a
+    # repo that is being rebuilt, which is recorded on the default branch
+    # before its branch is.
     url=''
-    if [ "$newbase" != "$base" ] && [ -n "$lease" ] && [ -z "$link" ]; then
+    if { [ "$newbase" != "$base" ] || [ "$pending" = 1 ]; } && [ -n "$lease" ] && [ -z "$link" ]; then
       if [ -z "$pulls" ]; then
         scratch=$(mktemp -d) || { STACK_WHY="could not make a folder for GitHub's answers."; return 1; }
         pulls=$scratch/pulls
@@ -765,8 +894,85 @@ stack_restack() {
     [ "$rebased" = 0 ] || [ -z "$lease" ] || line="$line and pushed"
     [ -z "$url" ] || line="$line, and its pull request moved into $newbase"
     STACK_SAID+=("$line")
+    [ "$pending" = 0 ] || finished=1
   done
   [ -z "$scratch" ] || rm -rf "$scratch"
+  # A card whose last repo was rebuilt on its default branch is stacked no
+  # more: its record goes, and the stack pass's notes of it.
+  if [ "$finished" = 1 ] && [ "$stacked" = 0 ]; then
+    if ! stack_forget "$name" "$card"; then
+      STACK_WHY="$card is rebuilt on its default branch, but its stack record could not be dropped from $STORE, so ocnus task stack still names it."
+      return 1
+    fi
+    rm -f "$(stack_tries "$name" "$card")" "$(stack_unstacked "$name" "$card")" "$(stack_told "$name" "$card")"
+    STACK_REBUILT=$under
+  fi
+  return 0
+}
+
+# Take the pull request of one repo of a card off its stack on GitHub, where
+# ocnus has it in one (stack_linked), so that it can go into the default
+# branch alone, before the repo is rebuilt there (stack_restack). GitHub is
+# asked for the pull request first, as the stack may have changed there since
+# it was recorded: one in no stack any more only has its link forgotten. Else
+# GitHub takes every pull request that has not merged off the stack
+# (github_unstack), as it has no call for one alone. The link of each one it
+# took off is forgotten, whatever card it is of, and so is the row in the
+# stacks table of a card that was at the bottom of that stack, which is at
+# the bottom of none now. A slice above stays stacked on the slice below it,
+# and the stack pass links its pull request again, into a new stack
+# (stack_link). It fails, with why in STACK_WHY, when GitHub cannot be asked
+# or refuses, with nothing changed, and when GitHub leaves the pull request
+# in the stack, as it does one queued to merge.
+#   stack_unlink <space> <card> <repo>
+stack_unlink() {
+  local name=$1 card=$2 repo=$3 url f stack='' kept='' k s r c mine not=''
+  url=$(stack_linked "$name" "$card" "$repo" 2>/dev/null) || url=''
+  [ -n "$url" ] || return 0
+  if ! github_pull "$url"; then
+    STACK_WHY="$url, which is recorded as $repo's pull request in a stack on GitHub, is not a pull request's address, so nothing was changed."
+    return 1
+  fi
+  if ! f=$(mktemp); then
+    STACK_WHY="could not make a file for GitHub's answer."
+    return 1
+  fi
+  if ! github_rest "$f" GET "$GITHUB_PULL"; then
+    rm -f "$f"
+    STACK_WHY="GitHub could not be asked whether $url is still in a stack: $GITHUB_REST_WHY, so nothing was changed."
+    return 1
+  fi
+  stack=$(jq -r '.stack.number // empty' "$f" 2>/dev/null) || stack=''
+  case $stack in *[!0-9]*) stack='' ;; esac
+  if [ -n "$stack" ]; then
+    if ! github_unstack "$f" "$GITHUB_PULL_REPO" "$stack"; then
+      rm -f "$f"
+      STACK_WHY="$url could not be taken off its stack on GitHub: $GITHUB_REST_WHY, so nothing was changed."
+      return 1
+    fi
+    # The pull requests GitHub left in the stack, when it left any.
+    kept=$(jq -r '.pull_requests[]?.html_url // empty | strings' "$f" 2>/dev/null) || kept=''
+  fi
+  rm -f "$f"
+  while IFS= read -r k; do
+    [ -z "$k" ] || not="$not${not:+, }$(sql_str "$k")"
+  done <<< "$kept"
+  s=$(sql_str "$name") r=$(sql_str "$repo") c=$(sql_str "$card")
+  mine="space = $s and repo = $r and (card = $c${stack:+ or stack = $stack})${not:+ and url not in ($not)}"
+  if ! store -bail "$STORE" "begin immediate;
+      delete from stacks where space = $s and repo = $r and below = ''
+        and card in (select card from github_stacks where $mine);
+      delete from github_stacks where $mine;
+      commit;"; then
+    STACK_WHY="$url is off its stack on GitHub, but that could not be recorded in $STORE."
+    return 1
+  fi
+  case $'\n'$kept$'\n' in
+    *$'\n'"$url"$'\n'*)
+      STACK_WHY="GitHub left $url in its stack, as it does a pull request that is queued to merge, so $repo's branch was left as it was."
+      return 1
+      ;;
+  esac
   return 0
 }
 
@@ -784,21 +990,34 @@ stack_pull_into() {
   return "$ok"
 }
 
-# ocnus task restack <space> <card>: bring a stacked card's branches up to
-# date (stack_restack), and say what came of each repo. It stops, as die
-# does, when one cannot be, saying why.
+# ocnus task restack <space> <card> [--onto-default]: bring a stacked card's
+# branches up to date (stack_restack), and say what came of each repo. With
+# --onto-default, the card is rebuilt on its default branch instead, without
+# the work of the slice below it, whose pull request was closed without
+# merging, and is stacked no more: what its agent runs when the human has it
+# rebuild the slice (prompts/task-build.md). It stops, as die does, when a
+# repo cannot be brought up to date, saying why.
 task_restack() {
-  local name=${1:-} card=${2:-} dir said
-  [ "$#" = 2 ] || die "usage: ocnus task restack <space> <card>"
+  local name=${1:-} card=${2:-} dir said mode=command
+  [ "$#" -ge 2 ] && [ "$#" -le 3 ] || die "usage: ocnus task restack <space> <card> [--onto-default]"
+  case ${3:-} in
+    '') ;;
+    --onto-default) mode=rebuild ;;
+    *) die "unknown option for task restack: $3. Usage: ocnus task restack $name $card [--onto-default]" ;;
+  esac
   dir=$(space_dir "$name")
-  [[ $card =~ $CARD_RE ]] || die "'$card' is not a card ID like ABC-122. Usage: ocnus task restack $name <card>"
+  [[ $card =~ $CARD_RE ]] || die "'$card' is not a card ID like ABC-122. Usage: ocnus task restack $name <card> [--onto-default]"
   card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
   have_sqlite || die "$SQLITE is not installed, so no stack is recorded on this machine."
-  if ! stack_restack "$name" "$dir" "$card" command; then
+  if ! stack_restack "$name" "$dir" "$card" "$mode"; then
     for said in ${STACK_SAID[@]+"${STACK_SAID[@]}"}; do say "  $said"; done
     die "$STACK_WHY"
   fi
-  say "$card's branches are up to date:"
+  if [ -n "$STACK_REBUILT" ]; then
+    say "$card is rebuilt on its default branch, without $STACK_REBUILT's work, and is stacked no more:"
+  else
+    say "$card's branches are up to date:"
+  fi
   for said in ${STACK_SAID[@]+"${STACK_SAID[@]}"}; do say "  $said"; done
 }
 
@@ -810,6 +1029,10 @@ task_restack() {
 # to put it on.
 stack_note() { printf '%s/merges/%s/%s.above' "$ENT_HOME" "$1" "$2"; }
 stack_tries() { printf '%s/merges/%s/%s.restack' "$ENT_HOME" "$1" "$2"; }
+# The note it keeps of each pull request below a card, closed without
+# merging, that it told the card's agent of, a line each: its URL
+# (stack_closed).
+stack_told() { printf '%s/merges/%s/%s.closed' "$ENT_HOME" "$1" "$2"; }
 
 # Whether the stack pass tried a repo of a card at this commit before.
 #   stack_tried <space> <card> <repo> <commit>
@@ -1381,20 +1604,183 @@ stack_follow() {
   return 0
 }
 
+# The stack pass's part of the pass's one call to GitHub (github_pulls, in
+# task_merges): for each card whose stack is open (stack_cards), the branch
+# each of its repos sits on, then the branch each slice below it sits on in
+# turn, down to the default branch. Each is the branch of a slice below the
+# card, and its newest pull request says what became of that slice. It prints
+# github_pulls's line for each such branch, once, with the card's own
+# worktree of that repo, keyed b0, b1 and so on, as no card's lines are: a
+# card that waits is keyed by a number. Into the file given goes a line for
+# each branch of each card: the space, the card, how many slices lie between
+# them, none for the slice right below, the slice whose branch it is, and the
+# key, with the unit separator between them, each card's lines together, the
+# nearest slice first. With stacking off it prints nothing, and a repo that
+# is being rebuilt on its default branch has no branch below it to ask about.
+#   stack_asks <a file for the branches each card asked about>
+stack_asks() {
+  local map=$1 cards sep=$'\x1f' space card last='' dir='' tdir rows repo below base sha wt
+  local cur level next id i key line list=() ids=()
+  : > "$map" || return 0
+  settings_load 2>/dev/null && [ "$SET_STACK" = true ] || return 0
+  cards=$(stack_cards 2>/dev/null) || return 0
+  while IFS= read -r line; do [ -z "$line" ] || list+=("$line"); done <<< "$cards"
+  for line in ${list[@]+"${list[@]}"}; do
+    IFS=$sep read -r space card <<< "$line"
+    if [ "$space" != "$last" ]; then
+      last=$space dir=''
+      [ ! -d "$SPACES/$space" ] || dir=$(cd -P "$SPACES/$space" && pwd) || dir=''
+    fi
+    [ -n "$dir" ] || continue
+    tdir=$(task_folder "$dir" "$card" 2>/dev/null) || continue
+    cur=$card level=0
+    while [ -n "$cur" ] && [ "$level" -lt 50 ]; do
+      rows=$(stack_rows "$space" "$cur" 2>/dev/null) || break
+      next=''
+      while IFS=$sep read -r repo below base sha _; do
+        [ -n "$repo" ] && [ -n "$below" ] || continue
+        case $repo in *[[:space:]]*) continue ;; esac
+        wt=$tdir/$repo
+        [ -e "$wt/.git" ] || continue
+        [ "$base" != "$(stack_default "$wt")" ] || continue
+        next=$below
+        id=$space$sep$repo$sep$base i=0
+        while [ "$i" -lt "${#ids[@]}" ] && [ "${ids[i]}" != "$id" ]; do i=$((i + 1)); done
+        key=b$i
+        if [ "$i" = "${#ids[@]}" ]; then
+          ids+=("$id")
+          printf '%s\n' "$key$sep$wt$sep$base"
+        fi
+        printf '%s\n' "$space$sep$card$sep$level$sep$below$sep$key" >> "$map"
+      done <<< "$rows"
+      cur=$next level=$((level + 1))
+    done
+  done
+  return 0
+}
+
+# The stack pass's wake of each card with a pull request below it closed
+# without merging, after the cards' turns, from what the pass's call said of
+# the branches stack_asks asked about. Closing a pull request deletes no
+# branch, and the watch deletes none: the closed slice keeps its own. A card
+# is told of the nearest slice below it whose pull request is closed: the
+# slice right below it, or else one further down. Its agent is woken
+# (agent_wake) to stop where it is, in whatever step, and ask the human
+# whether to rebuild its slice without that slice's work or to cancel it, as
+# the build phase's first message says (prompts/task-build.md); but only
+# while it is not at work in the task's tab, idle, done or none (card_seen).
+# Else it is told at a later pass. It is told once for a pull request, which
+# is noted in the card's .closed note once the wake is taken (stack_told),
+# with every other pull request of that slice closed then. A line of the note
+# goes once its pull request is not seen closed any more, as when it was
+# opened again, or when the slice in between was rebuilt on its default
+# branch, so that closing it again tells the agent again; the note is kept
+# as it is while GitHub could not be asked about a branch below the card.
+# The slice right above a closed one is the one `task restack
+# --onto-default` rebuilds. One further up is told that the closed slice is
+# further below it: it stays on the slice below it, and loses the closed
+# slice's work once that slice is rebuilt (stack_follow), or is asked again
+# once that slice is cancelled, as its pull request is closed then. An agent
+# whose tab is closed is told once it is open. With stacking off the file is
+# empty, and it does nothing.
+#   stack_closed <stack_asks's file> <github_pulls's lines>
+stack_closed() {
+  local map=$1 pulls=$2 sep=$'\x1f' space card level under key state url last='' dir='' line list=()
+  local at=0 now shut near nearunder nearlevel failed note target u kept low msg
+  [ -s "$map" ] || return 0
+  while IFS= read -r line; do [ -z "$line" ] || list+=("$line"); done < "$map"
+  while [ "$at" -lt "${#list[@]}" ]; do
+    IFS=$sep read -r space card _ <<< "${list[at]}"
+    now=$space$sep$card$sep
+    # What the call said of each branch below this card: every pull request
+    # closed, and those of the nearest slice that has one closed.
+    shut='' near='' nearunder='' nearlevel='' failed=0
+    while [ "$at" -lt "${#list[@]}" ]; do
+      case ${list[at]} in "$now"*) ;; *) break ;; esac
+      IFS=$sep read -r _ _ level under key <<< "${list[at]}"
+      at=$((at + 1))
+      state='' url=''
+      read -r state url < <(awk -v k="$key" '$1 == k { $1 = ""; sub(/^ /, ""); print; exit }' "$pulls" 2>/dev/null) || true
+      case $state in
+        closed)
+          [ -n "$url" ] || continue
+          shut="$shut$url"$'\n'
+          [ -n "$nearlevel" ] || nearlevel=$level nearunder=$under
+          [ "$level" != "$nearlevel" ] || near="$near$url"$'\n'
+          ;;
+        merged | below | ready | open | conflict | none) ;;
+        *) failed=1 ;;
+      esac
+    done
+    note=$(stack_told "$space" "$card")
+    # A pull request no longer seen closed is forgotten.
+    if [ -f "$note" ] && [ "$failed" = 0 ]; then
+      kept=''
+      while IFS= read -r u; do
+        [ -n "$u" ] || continue
+        case $'\n'$shut in *$'\n'"$u"$'\n'*) kept="$kept$u"$'\n' ;; esac
+      done < "$note"
+      if [ -n "$kept" ]; then printf '%s' "$kept" > "$note"; else rm -f "$note"; fi
+    fi
+    # The first one of the nearest slice that the agent was not told of.
+    target=''
+    while IFS= read -r u; do
+      [ -n "$u" ] || continue
+      grep -qxF "$u" "$note" 2>/dev/null || { target=$u; break; }
+    done <<< "$near"
+    [ -n "$target" ] || continue
+    # The space's tabs, read once for its cards.
+    if [ "$space" != "$last" ]; then
+      last=$space dir=''
+      [ ! -d "$SPACES/$space" ] || dir=$(cd -P "$SPACES/$space" && pwd) || dir=''
+      [ -z "$dir" ] || agents_read "$space" "$dir"
+    fi
+    [ -n "$dir" ] && [ "$AGENTS_ON" = 1 ] || continue
+    low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
+    card_seen "$card" "$low" build
+    case $AGENT_SEEN in
+      idle | done | none) ;;
+      closed) continue ;;
+      *)
+        say "$card in '$space': $target, the pull request of $nearunder below it, was closed without merging, but its agent is at work, so it is told at a later pass"
+        continue
+        ;;
+    esac
+    if [ "$nearlevel" = 0 ]; then
+      msg="ocnus-merges: $target, the pull request of $nearunder, the slice below $card, was closed without merging. Stop where you are and ask the human whether to rebuild $card on the default branch, without $nearunder's work, or to cancel it, as this session's first message says."
+    else
+      msg="ocnus-merges: $target, the pull request of $nearunder, a slice further below $card, was closed without merging. Stop where you are and ask the human whether to rebuild $card without $nearunder's work, or to cancel it, as this session's first message says."
+    fi
+    agent_wake "$space" "$card" "$low" "$msg" || continue
+    say "$card in '$space': $target, the pull request of $nearunder below it, was closed without merging, so its agent is $WAKE_HOW"
+    # Every pull request of that slice closed now is noted with it, so that
+    # two closed together wake the agent once.
+    kept=''
+    while IFS= read -r u; do
+      [ -n "$u" ] || continue
+      grep -qxF "$u" "$note" 2>/dev/null || kept="$kept$u"$'\n'
+    done <<< "$near"
+    mkdir -p "${note%/*}" && printf '%s' "$kept" >> "$note" ||
+      say "could not note in $note that $card's agent was told of $target, so it is told again at the next pass"
+  done
+  return 0
+}
+
 # Remove the notes of the stack pass that are of no more use: a card's
-# .above note once its merge is recorded, and its .restack and .unstacked
-# notes once it neither waits on its merge nor has its stack open
-# (stack_cards). While the open stacks cannot be read, every .restack and
-# .unstacked note stays.
+# .above note once its merge is recorded, and its .restack, .unstacked and
+# .closed notes once it neither waits on its merge nor has its stack open
+# (stack_cards). While the open stacks cannot be read, every .restack,
+# .unstacked and .closed note stays.
 #   stack_tidy <the cards that wait, as merges_waiting prints them>
 stack_tidy() {
   local waiting=$1 f space card sep=$'\x1f' open='' got=0
-  for f in "$ENT_HOME"/merges/*/*.above "$ENT_HOME"/merges/*/*.restack "$ENT_HOME"/merges/*/*.unstacked; do
+  for f in "$ENT_HOME"/merges/*/*.above "$ENT_HOME"/merges/*/*.restack "$ENT_HOME"/merges/*/*.unstacked \
+    "$ENT_HOME"/merges/*/*.closed; do
     [ -f "$f" ] || continue
     card=${f##*/} card=${card%.*}
     space=${f%/*} space=${space##*/}
     case $f in
-      *.restack | *.unstacked)
+      *.restack | *.unstacked | *.closed)
         if [ "$got" = 0 ]; then
           open=$(stack_cards 2>/dev/null) && got=1 || got=2
         fi

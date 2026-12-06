@@ -19,7 +19,8 @@
 // with its name, drawn with the code that draws one space, and each card's
 // agent from `ocnus task log --all --json`. A space whose cards cannot be
 // listed says why in its own part, and the rest show. Start starts a card in
-// its own space, and Open shows the card's tab there.
+// its own space, with --no-focus, so that Herdr keeps showing the Dashboard,
+// and Open shows the card's tab there.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, spaces, panes, terminals, run, notify, theme, layout, window, checking, appHome } from "herdr";
@@ -343,15 +344,18 @@ export default class Cards extends View {
     return { dashboard: true, parts };
   }
 
-  // Runs `task new` for a card, in its own space, one at a time.
+  // Runs `task new` for a card, in its own space, one at a time. On the
+  // Dashboard it runs it with --no-focus, which opens the card's tab without
+  // Herdr showing it, so that the Dashboard stays.
   start(space, card, cx) {
     if (this.starting) return;
     this.starting = `${space}/${card.id}`;
+    const stay = this.lists.get(shownFolder())?.dashboard ? ["--no-focus"] : [];
     cx.notify();
     cx.spawn(async (cx) => {
       let failed = null;
       try {
-        const r = await this.ocnus(["task", "new", space, card.id], { timeout: START_TIMEOUT_MS });
+        const r = await this.ocnus(["task", "new", space, card.id, ...stay], { timeout: START_TIMEOUT_MS });
         if (r.code !== 0) failed = said(r) || "ocnus task new failed";
       } catch (e) {
         failed = `Could not run ocnus: ${e?.message ?? e}`;

@@ -69,7 +69,14 @@
 # to date with the default branch by a rebase. After the cards' turns, the stack pass brings each stacked
 # slice onto a change pushed to the slice below's branch (stack_follow), and
 # the watch runs while a stack is open (stack_open), whether or not a card
-# waits on its merge. A pull request merged into another branch
+# waits on its merge.
+# The pass's one call to GitHub also asks about the branch below each card
+# whose stack is open, and the branches below that one (stack_asks), so that
+# after the cards' turns the stack pass wakes the agent of each slice above a
+# pull request closed without merging, whose branch stays as it is: it stops
+# and asks the human whether to rebuild its slice or to cancel it
+# (stack_closed).
+# A pull request merged into another branch
 # than its default branch counts as merged only once its head is in the
 # default branch (GITHUB_READ, in github.sh). A pass also runs the chain's
 # catch-up, `task ready` for every space that has a Linear team, once the
@@ -374,8 +381,9 @@ merge_finish() {
 # Record a card's merge: the human's answer, then pr done with merged next,
 # naming each pull request. Both go in one transaction,
 # and only while the card's latest row is still pr needs-human. Then the
-# card moves to Done in Linear, and with archiving on what is closed is
-# archived (merge_linear), and what that said is printed. Last, the task is
+# card moves to Done in Linear, or where its team's map puts it at merged,
+# and with archiving on what is closed is archived (merge_linear), and what
+# that said is printed. Last, the task is
 # finished (merge_finish). No one reads this
 # watch's output, so what still needs the human goes on the merged row's
 # flags, which `task log` shows under it: a card that was not moved, then
@@ -463,9 +471,9 @@ woke_keep() {
 # Remove the .woke file, the .pulls file, and the file of what the watch
 # saw, of each card that no longer waits on its merge. With none waiting,
 # .alive and .gh go too, as the watch ends then, but while a stack is open,
-# when its pass writes .alive again and asks GitHub nothing; then each folder
-# left with nothing in it goes. .ready stays, since it says when the last
-# catch-up ran, whatever waits.
+# when its pass writes .alive again and asks GitHub only about the branches
+# below the open stacks; then each folder left with nothing in it goes.
+# .ready stays, since it says when the last catch-up ran, whatever waits.
 #   merges_tidy <the cards that wait, as merges_waiting prints them>
 merges_tidy() {
   local waiting=$1 f space card sep=$'\x1f'
@@ -931,10 +939,12 @@ merges_check() {
 
 # ocnus's watch on the merges: `task merges`, which merges_wake starts in
 # its terminal. A pass asks GitHub about the pull requests of every card that
-# waits on its merge, in one call (github_pulls), then checks each card in
-# turn, then brings each stacked slice onto a change pushed below it
-# (stack_follow, in stack.sh); then it sleeps a minute and runs itself again,
-# until no card waits and no stack is open (stack_open).
+# waits on its merge, and about the branches below each open stack
+# (stack_asks, in stack.sh), in one call (github_pulls), then checks each
+# card in turn, then wakes the agent of each slice above a pull request
+# closed without merging (stack_closed), then brings each stacked slice onto
+# a change pushed below it (stack_follow); then it sleeps a minute and runs
+# itself again, until no card waits and no stack is open (stack_open).
 # Before that, a pass runs the chain's catch-up when one is due (ready_pass),
 # then the stack pass's starts (stack_starts, in stack.sh).
 # With --wake it only wakes the watch, as the launchd agent has it do every
@@ -989,6 +999,8 @@ task_merges() {
       printf '%s\n' "$i$sep${TASK_WTS[j]}$sep${TASK_BRANCHES[j]}" >> "$scratch/branches"
     done
   done <<< "$waiting"
+  # The stack pass's part of the call: the branches below each open stack.
+  stack_asks "$scratch/below" >> "$scratch/branches"
   : > "$scratch/pulls"
   GITHUB_SIGN_IN=0 GITHUB_CALL_WHY=''
   if [ -s "$scratch/branches" ]; then
@@ -1015,6 +1027,8 @@ task_merges() {
     merges_check "$space" "$card" "$scratch/card" "$scratch" "$dir" || true
     merges_write "$space/$card" "$(date +%s) $MERGES_SAW"
   done
+  # The agent of each slice above a pull request closed without merging.
+  stack_closed "$scratch/below" "$scratch/pulls"
   rm -rf "$scratch"
   trap - EXIT
   # Each stacked slice onto a change pushed below it, the slice below first,

@@ -31,9 +31,10 @@ Project means only a Linear project.
 
 ## Dashboard
 
-A Herdr space of its own where the sidebar's panels show every space at once, each space's part under its name.
+A Herdr space of its own where ocnus's panels show every space at once, each space's part under its name.
 Its folder is `~/.config/ocnus/dashboard`, beside the spaces folder, so it is no space, and no `task` command names it.
 `ocnus dashboard` shows it, and so does the Dashboard button above the Ocnus spaces panel's heading.
+It has Brainstorm chats of its own, which `ocnus brainstorm --dashboard` names in a space's place.
 
 ## Step
 
@@ -118,11 +119,14 @@ team of a space, with a Specification and a Plan, whose blockers, and those
 of the card it was sliced from, are all done. The `"chain"` setting turns it
 off, `ocnus chain` says which it is, and the settings button calls it
 Start blocked cards.
+In a team with a map, which is a team that maps a move with `ocnus linear moves`, a card's status does not tell whether it is approved, so a ready card there is one whose approval ocnus has recorded, or that of the card it was sliced from, and whose start it has not, wherever the team's map has put it.
+A card of such a team that blocks another is done once it is closed, or once ocnus has recorded its merge, wherever the team's map has put it at the merge, such as Ready to Deploy; a card that was sliced has its merge recorded once the merge of its last open slice is.
 
 **The catch-up** is the same check for every card of a space's teams that
 waits, whatever freed it: `ocnus task ready <space>`, which the watch runs
 for every space each half hour. A **held** card is one `task start` made
 nothing for, because a card that blocks it is not done yet.
+So a blocker of a team with a map whose merge ocnus has recorded holds no card, though its map has left it open.
 
 At a merge, the watch tells the human about each card the merge freed in
 part that it did not start, with a comment on the card in Linear. A card
@@ -143,6 +147,7 @@ Where the repo lets GitHub stack pull requests, ocnus's watch puts that pull req
 The **bottom slice** of a stack on GitHub is the slice whose pull request there goes into the default branch: it is not stacked, but its branch is brought up to date with the default branch by a rebase, as a stack on GitHub merges only while each branch in it sits on the newest commit of the one below.
 Its **base**, in each repo, is the branch its branch sits on, which `ocnus task stack` names: the slice below's branch, or the default branch once the slice has moved there.
 `ocnus task restack` brings a stacked slice, or the bottom slice of a stack on GitHub, up to date by a rebase onto its base, and pushes it with lease, the only push ocnus ever forces.
+`ocnus task restack --onto-default` **rebuilds** a stacked slice on its default branch, without the work of the slice below it, once that slice's pull request was closed without merging and the human answered rebuild: a slice rebuilt so is stacked no more, and its pull request goes into the default branch, in no stack on GitHub.
 `ocnus stack` says whether stacking is on, and the settings button calls it Stack slices.
 A card under another parent never stacks, with stacking on or off.
 
@@ -266,14 +271,15 @@ Nor is the Brainstorm chat, which has no card and no first message.
 
 ## Brainstorm chat
 
-A space's own Claude chat, outside the card flow, where the human thinks out
-loud, asks about the space's code and has ideas made into cards.
+A Claude chat of a space's own, or of the Dashboard's, outside the card flow, where the human thinks out loud, asks about the code and has ideas made into cards.
 It is the harness, run in herdr-core in the space's folder and in a tab of the space named as the chat is, with no first message, told by `prompts/brainstorm.md` what it is.
 Each space has one or more, each its own conversation, named `brainstorm: new` until it has been written to, then `brainstorm:` and what it is about: `ocnus brainstorm` finds them, or starts one when none is running, and the `vibe` layout shows them under the card list, as a row of tabs.
 It is neither an agent nor a
 task: it runs no phase, records no hand-off, and makes a card only when the
 human asks for one, with `ocnus linear new`.
-It starts a card only when the human tells it to, with `ocnus task new`, and never by itself.
+A space's chat starts a card only when the human tells it to, with `ocnus task new`, and never by itself, and a Dashboard chat starts none.
+The Dashboard's chats are no space's: `ocnus brainstorm --dashboard` finds or starts them, in the Dashboard's folder and in a tab of its Herdr space, and the `vibe` layout shows them while the Dashboard shows.
+Each knows every space's repos and teams, and asks which space a card belongs to before it makes one.
 
 ## Harness
 
@@ -308,8 +314,8 @@ time on the host and the rest.
 
 ## Test run
 
-One run of a repo's tests, whole suite or part, such as `npm test` or
-`npm test -- task`. The ones an agent starts through `ocnus tests run`
+One run of a repo's tests, whole suite or part, such as `npm test` or `npm test -- task-start`.
+The ones an agent starts through `ocnus tests run`
 go in the host's readings, named by their card and repo. A test run is not
 a test case, one of the cases a run runs, and not an entry in the
 `test-runs` pool, through which the runs of ocnus's own tests share the

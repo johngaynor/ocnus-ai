@@ -1,0 +1,557 @@
+# Tests for starting the work with `task start`: the task's worktrees and
+# branches, its tab, with the Herdr app open or closed, what must survive a
+# run that fails or is stopped, and the targets that choose its repos.
+# Sourced by test/run.sh.
+
+# What the task areas share.
+# shellcheck source=/dev/null
+. "${BASH_SOURCE[0]%/*}/shared/task.sh"
+
+# --- tasks: starting the work -----------------------------------------------
+
+case_task_start_refuses_unknown_space() {
+  "$E" task start nope ABC-1 >/dev/null 2>&1 && fail "accepted a space that does not exist"
+  [ ! -e "$P/nope" ] || fail "made a space folder"
+}
+
+case_task_usage_on_unknown_subcommand() {
+  "$E" task >/dev/null 2>&1 && fail "bare 'task' exited zero"
+  "$E" task frob >/dev/null 2>&1 && fail "'task frob' exited zero"
+}
+
+# --- tasks: starting the work, continued ------------------------------------
+
+case_task_start_starts_from_the_latest_default_branch() {
+  task_demo api
+  git clone -q "$API.origin.git" "$TMP/other"
+  git -C "$TMP/other" -c user.name=t -c user.email=t@t commit -q --allow-empty -m newer
+  git -C "$TMP/other" push -q origin main
+  "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
+  [ "$(head_of "$T/abc-1-x/api")" = "$(head_of "$TMP/other")" ] || fail "did not start from the fetched commit"
+}
+
+case_task_start_works_offline() {
+  task_demo api
+  git -C "$API" remote set-url origin "$TMP/gone.git"
+  local out
+  out=$("$E" task start demo ABC-1 2>/dev/null) || fail "task start exited non-zero offline"
+  case $out in *warning*) ;; *) fail "no warning about the failed fetch: $out" ;; esac
+  [ -d "$T/abc-1-x/api" ] || fail "no worktree made offline"
+}
+
+case_task_start_without_origin_uses_local_default() {
+  task_demo api
+  git -C "$API" remote remove origin
+  "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero with no origin"
+  [ "$(head_of "$T/abc-1-x/api")" = "$(head_of "$API" main)" ] || fail "not cut from local main"
+}
+
+case_task_start_refuses_no_repos() {
+  task_demo
+  "$E" task start demo ABC-1 >/dev/null 2>&1 && fail "accepted a space with no repos"
+  [ ! -e "$T" ] || fail "made a tasks folder"
+}
+
+case_task_start_refuses_missing_repo() {
+  task_demo api
+  echo "$HOME/Dev/gone" >> "$P/demo/repos"
+  "$E" task start demo ABC-1 >/dev/null 2>&1 && fail "accepted a missing repo"
+  [ ! -e "$T" ] || fail "made a tasks folder"
+  has_branch "$API" feat/abc-1-x && fail "made a branch in the repo that exists"
+}
+
+# The second time, the card's type has changed: the task's name is the same,
+# and its branch is not. The first task, and the work in it, are kept.
+case_task_start_refuses_existing_task() {
+  task_demo api
+  linear_answers "$(card_answer ABC-1 X feat)" "$(card_answer ABC-1 X fix)"
+  "$E" task start demo ABC-1 >/dev/null || fail "first task start exited non-zero"
+  echo work > "$T/abc-1-x/api/work.txt"
+  "$E" task start demo ABC-1 >/dev/null 2>&1 && fail "made a second task with the same name"
+  has_branch "$API" fix/abc-1-x && fail "made the second task's branch"
+  [ "$(cat "$T/abc-1-x/api/work.txt" 2>/dev/null)" = work ] || fail "the first task's work is gone"
+  [ "$(branch_of "$T/abc-1-x/api")" = feat/abc-1-x ] || fail "the first task's worktree is gone"
+}
+
+# The branch that was already there is kept, where it was.
+case_task_start_refuses_existing_branch() {
+  task_demo api
+  git -C "$API" branch feat/abc-1-x
+  local before
+  before=$(head_of "$API" feat/abc-1-x)
+  "$E" task start demo ABC-1 >/dev/null 2>&1 && fail "reused an existing branch"
+  [ ! -e "$T/abc-1-x" ] || fail "made a task folder"
+  has_branch "$API" feat/abc-1-x || fail "deleted the branch that was already there"
+  [ "$(head_of "$API" feat/abc-1-x)" = "$before" ] || fail "moved the branch that was already there"
+}
+
+case_task_start_refuses_branch_on_origin() {
+  task_demo api
+  git -C "$API.origin.git" branch feat/abc-1-x
+  "$E" task start demo ABC-1 >/dev/null 2>&1 && fail "reused a branch that is on origin"
+  [ ! -e "$T/abc-1-x" ] || fail "made a task folder"
+  has_branch "$API" feat/abc-1-x && fail "made a local branch"
+}
+
+case_task_start_leaves_the_main_checkout_alone() {
+  task_demo api
+  git -C "$API" checkout -q -b wip
+  echo mine > "$API/untracked.txt"
+  local before
+  before=$(branch_of "$API"):$(git -C "$API" status --porcelain)
+  "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
+  [ "$(branch_of "$API"):$(git -C "$API" status --porcelain)" = "$before" ] || fail "the main checkout changed"
+}
+
+case_task_start_several_repos() {
+  task_demo api web
+  "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
+  [ "$(branch_of "$T/abc-1-x/api")" = feat/abc-1-x ] || fail "api worktree not on feat/abc-1-x"
+  [ "$(branch_of "$T/abc-1-x/web")" = feat/abc-1-x ] || fail "web worktree not on feat/abc-1-x"
+  is_link_to "$T/abc-1-x/CLAUDE.md" ../../SPACE.md || fail "CLAUDE.md not linked to the space doc"
+  is_link_to "$T/abc-1-x/AGENTS.md" ../../SPACE.md || fail "AGENTS.md not linked to the space doc"
+  [ -f "$T/abc-1-x/CLAUDE.md" ] || fail "the CLAUDE.md link does not resolve"
+}
+
+# A machine set up before keeps its spaces in projects/, each with a
+# PROJECT.md, so a task of several repos links that.
+case_task_start_several_repos_on_an_older_machine() {
+  P=$HOME/.config/ocnus/projects
+  mkdir -p "$P"
+  task_demo api web
+  "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
+  [ "$(branch_of "$T/abc-1-x/web")" = feat/abc-1-x ] || fail "web worktree not on feat/abc-1-x"
+  is_link_to "$T/abc-1-x/CLAUDE.md" ../../PROJECT.md || fail "CLAUDE.md not linked to PROJECT.md"
+  is_link_to "$T/abc-1-x/AGENTS.md" ../../PROJECT.md || fail "AGENTS.md not linked to PROJECT.md"
+  [ -f "$T/abc-1-x/CLAUDE.md" ] || fail "the CLAUDE.md link does not resolve"
+  [ ! -e "$HOME/.config/ocnus/spaces" ] || fail "made a spaces folder"
+}
+
+case_task_start_one_repo_has_no_links() {
+  task_demo api
+  "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
+  [ ! -e "$T/abc-1-x/CLAUDE.md" ] && [ ! -L "$T/abc-1-x/CLAUDE.md" ] || fail "linked CLAUDE.md beside a single repo"
+}
+
+case_task_start_undoes_a_failed_run() {
+  task_demo api web
+  # A file where git keeps its worktrees makes `git worktree add` fail in web.
+  : > "$HOME/Dev/web/.git/worktrees"
+  "$E" task start demo ABC-1 >/dev/null 2>&1 && fail "exited zero when a worktree could not be made"
+  rm -f "$HOME/Dev/web/.git/worktrees"
+  [ ! -e "$T/abc-1-x" ] || fail "left the task folder behind"
+  has_branch "$API" feat/abc-1-x && fail "left the branch behind in api"
+  has_branch "$HOME/Dev/web" feat/abc-1-x && fail "left the branch behind in web"
+  [ "$(git -C "$API" worktree list | wc -l | tr -d ' ')" = 1 ] || fail "left the worktree behind in api"
+}
+
+# With the app open, the app opens the task's tab, as it always has. Its
+# command is /bin/sh running the line that starts the agent, so nothing is
+# typed into a shell, and hc labels the terminal that tab.new names.
+case_task_start_opens_a_tab_one_repo() {
+  task_demo api
+  "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
+  [ "$(last_call)" = "$(start_tab abc-1-x "$T/abc-1-x/api")" ] || fail "wrong last call: $(last_call)"
+  sed '$d' "$TMP/herdr-calls.log" | grep -qF "do space.new {\"name\":\"demo\",\"folder\":\"$P/demo\"}" ||
+    fail "did not make the space before the tab: $(cat "$TMP/herdr-calls.log")"
+  opened_by_the_app
+}
+
+case_task_start_opens_a_tab_several_repos() {
+  task_demo api web
+  "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
+  [ "$(last_call)" = "$(start_tab abc-1-x "$T/abc-1-x")" ] || fail "wrong last call: $(last_call)"
+  opened_by_the_app
+}
+
+# What hc was asked once the app opened the task's tab: to label its
+# terminal, once, and nothing typed into it or started beside it.
+opened_by_the_app() {
+  [ "$(tab_calls)" = 1 ] || fail "expected one tab.new, got $(tab_calls)"
+  [ "$(hc_calls | grep '^label ')" = "label t9 $TASK_LABELS" ] || fail "did not label the tab's terminal once: $(hc_calls)"
+  ! hc_calls | grep -q '^send ' || fail "typed into the tab: $(hc_calls)"
+  [ "$(hc_runs)" = 0 ] || fail "started a terminal in herdr-core too: $(hc_calls)"
+}
+
+case_task_start_selects_an_open_space() {
+  task_demo api
+  cat > "$TMP/herdr-ls.json" <<EOF
+{
+  "spaces": [
+    {
+      "id": "spcmine",
+      "name": "demo",
+      "folder": "$P/demo",
+      "tabs": []
+    }
+  ],
+  "recent": []
+}
+EOF
+  "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
+  grep -qF 'do space.select {"id":"spcmine"}' "$TMP/herdr-calls.log" || fail "did not select the open space"
+  grep -q 'space.new' "$TMP/herdr-calls.log" && fail "made a second space"
+  case $(last_call) in "do tab.new "*) ;; *) fail "the tab was not opened last: $(last_call)" ;; esac
+}
+
+# An app that answers with no layout, as with its window closed, is no reason
+# to stop: herdr-core runs the agent.
+case_task_start_runs_with_the_app_closed() {
+  task_demo api
+  printf '#!/usr/bin/env bash\necho "$*" >> "%s"\nexit 0\n' "$TMP/herdr-calls.log" > "$TMP/bin/herdr-app"
+  "$E" task start demo ABC-1 >"$TMP/out" 2>"$TMP/err" || fail "exited non-zero with the app closed: $(cat "$TMP/err")"
+  ! grep -q 'not running' "$TMP/out" "$TMP/err" || fail "said something is not running: $(cat "$TMP/out" "$TMP/err")"
+  [ -d "$T/abc-1-x/api" ] || fail "made no task"
+  [ "$(tab_calls)" = 0 ] || fail "opened a tab"
+  [ "$(hc_runs)" = 1 ] || fail "did not start the agent in herdr-core: $(hc_calls)"
+}
+
+case_task_start_repo_path_with_a_space() {
+  "$E" space new demo >/dev/null
+  make_git_repo "$HOME/Dev/my api"
+  "$E" space add demo "$HOME/Dev/my api" >/dev/null
+  linear_has_card ABC-1 X feat
+  stub_core
+  "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
+  [ "$(branch_of "$P/demo/tasks/abc-1-x/my api")" = feat/abc-1-x ] || fail "no worktree at a path with a space"
+  [ "$(last_call)" = "$(start_tab abc-1-x "$P/demo/tasks/abc-1-x/my api")" ] || fail "wrong last call: $(last_call)"
+}
+
+# The tab could not be opened: the task is kept, and the message says where it is.
+case_task_start_keeps_the_task_when_the_tab_fails() {
+  task_demo api
+  cat > "$TMP/bin/herdr-app" <<'EOF'
+#!/usr/bin/env bash
+[ "$1" = status ] && echo '  "layout": "test",'
+[ "$2" = tab.new ] && exit 1
+exit 0
+EOF
+  "$E" task start demo ABC-1 >/dev/null 2>"$TMP/err" && fail "exited zero when the tab could not be opened"
+  [ -d "$T/abc-1-x/api" ] || fail "removed the task"
+  grep -qF "$T/abc-1-x/api" "$TMP/err" || fail "did not say where the task is: $(cat "$TMP/err")"
+}
+
+# With the app closed, herdr-core could not start the task's terminal: the
+# task is kept in the same way, and hc's own words are passed on.
+case_task_start_keeps_the_task_when_herdr_core_fails() {
+  task_demo api; app_closed
+  core_run_fails
+  "$E" task start demo ABC-1 >/dev/null 2>"$TMP/err" && fail "exited zero when herdr-core could not start the terminal"
+  [ -d "$T/abc-1-x/api" ] || fail "removed the task"
+  has_branch "$API" feat/abc-1-x || fail "deleted the branch"
+  grep -qF "$T/abc-1-x/api" "$TMP/err" || fail "did not say where the task is: $(cat "$TMP/err")"
+  grep -q 'no room for another terminal' "$TMP/err" || fail "did not say what hc said: $(cat "$TMP/err")"
+}
+
+# --- tasks: starting the work with the Herdr app closed ---------------------
+
+# With the app closed, the task is made as it is with the app open, and
+# herdr-core starts its terminal itself: in the worktree, labelled for the
+# task, in the wrapper the app's tabs have, running the line that the app's
+# tab would run.
+case_task_start_starts_in_herdr_core() {
+  task_demo api; app_closed
+  linear_answers "$(card_answer ABC-122 'Insert task here' feat)"
+  out=$(SHELL=/bin/zsh "$E" task start demo ABC-122 2>"$TMP/err") || fail "task start exited non-zero: $(cat "$TMP/err")"
+  local task=abc-122-insert-task-here wt opts flag want
+  wt=$T/$task/api
+  [ "$(branch_of "$wt" 2>&1)" = "feat/$task" ] || fail "no worktree on feat/$task: $(ls "$T" 2>&1)"
+  [ "$(head_of "$wt")" = "$(head_of "$API" origin/main)" ] || fail "not cut from origin/main"
+  [ "$(hc_runs)" = 1 ] || fail "expected one hc run, got $(hc_runs): $(hc_calls)"
+  [ "$(tab_calls)" = 0 ] || fail "asked the closed app for a tab: $(cat "$TMP/herdr-calls.log")"
+  ! grep -q '^do ' "$TMP/herdr-calls.log" || fail "asked the closed app to do something: $(cat "$TMP/herdr-calls.log")"
+  opts=$(hc_run_opts)
+  for flag in --bg --keep --no-parent --json; do
+    jq -e --arg f "$flag" 'index($f) != null' <<< "$opts" >/dev/null || fail "hc run has no $flag: $opts"
+  done
+  jq -e --arg d "$wt" '.[index("--cwd") + 1] == $d' <<< "$opts" >/dev/null || fail "hc run is not in the worktree: $opts"
+  for want in ocnus.space=demo ocnus.card=ABC-122 "ocnus.tab=$task"; do
+    [ "$(hc_run_label "${want%%=*}")" = "${want#*=}" ] || fail "no label $want: $opts"
+  done
+  hc_run_label herdr.space | grep -Eqx "sp$HEX32" || fail "herdr.space is not an id of Herdr's form: $opts"
+  hc_run_label herdr.tab | grep -Eqx "tb$HEX32" || fail "herdr.tab is not an id of Herdr's form: $opts"
+  want=$(jq -cn '["/bin/zsh", "-lic", "\"$@\"; exec \"$0\" -li", "/bin/zsh", "/bin/sh", "-c", "ocnus task build demo ABC-122"]')
+  [ "$(hc_run_argv)" = "$want" ] || fail "wrong command: $(hc_run_argv)"
+  case $out in *"agent     starting in the tab: ocnus task build demo ABC-122"*) ;; *) fail "did not say the agent is starting: $out" ;; esac
+  case $out in *herdr-core*'hc attach t9'*) ;; *) fail "did not say where the agent is, and how to see it: $out" ;; esac
+  case $out in *"Opened task '$task' on branch feat/$task"*) ;; *) fail "did not say the task was opened: $out" ;; esac
+  ! grep -q 'not running' "$TMP/err" || fail "said something is not running: $(cat "$TMP/err")"
+  # The log is read whole before grep: grep -q stops at the start row, and the
+  # notes under it would then find the pipe closed.
+  out=$("$E" task log demo ABC-122 2>&1) || fail "task log exited non-zero: $out"
+  printf '%s\n' "$out" | grep -q 'start      done, then refresh' || fail "the start was not recorded: $out"
+}
+
+# With several repos the terminal is in the task folder, as the app's tab is,
+# and setup runs in it first when it is on.
+case_task_start_starts_in_herdr_core_several_repos() {
+  setup_on
+  stub_just; task_demo api web; give_setup api; app_closed
+  out=$("$E" task start demo ABC-1 2>"$TMP/err") || fail "task start exited non-zero: $(cat "$TMP/err")"
+  [ -d "$T/abc-1-x/api" ] && [ -d "$T/abc-1-x/web" ] || fail "missing a worktree: $(ls "$T/abc-1-x" 2>&1)"
+  [ "$(hc_runs)" = 1 ] || fail "expected one hc run, got $(hc_runs): $(hc_calls)"
+  jq -e --arg d "$T/abc-1-x" '.[index("--cwd") + 1] == $d' <<< "$(hc_run_opts)" >/dev/null ||
+    fail "hc run is not in the task folder: $(hc_run_opts)"
+  [ "$(hc_run_label ocnus.tab)" = abc-1-x ] || fail "the terminal is not labelled for the task: $(hc_run_opts)"
+  jq -e --arg l "(cd ./'api' && just setup) && ocnus task build demo ABC-1" '.[4:] == ["/bin/sh", "-c", $l]' \
+    <<< "$(hc_run_argv)" >/dev/null || fail "the terminal does not run setup, then the agent: $(hc_run_argv)"
+  case $out in *"setup     api (running in the tab)"*) ;; *) fail "did not report setup: $out" ;; esac
+  case $out in *"setup     web skipped: no justfile"*) ;; *) fail "did not report the skipped repo: $out" ;; esac
+}
+
+# herdr-core stopped: task start starts it before it makes the task, with the
+# app open or closed.
+case_task_start_starts_herdr_core() {
+  task_demo api; : > "$TMP/core-stopped"
+  linear_answers "$(card_answer ABC-1 X feat)" "$(card_answer ABC-2 Y feat)"
+  out=$("$E" task start demo ABC-1 2>"$TMP/err") || fail "task start exited non-zero: $(cat "$TMP/err")"
+  hc_calls | grep -qx 'server start' || fail "did not start herdr-core: $(hc_calls)"
+  [ ! -e "$TMP/core-stopped" ] || fail "herdr-core is still stopped"
+  [ -d "$T/abc-1-x/api" ] || fail "made no task once herdr-core was started"
+  [ "$(tab_calls)" = 1 ] || fail "opened no tab once herdr-core was started"
+  case $out in *"Started herdr-core"*"Making task 'abc-1-x'"*) ;; *) fail "did not start herdr-core, then make the task: $out" ;; esac
+  : > "$TMP/core-stopped"; app_closed; : > "$TMP/hc-calls.log"
+  "$E" task start demo ABC-2 >/dev/null 2>"$TMP/err" || fail "task start exited non-zero with the app closed: $(cat "$TMP/err")"
+  [ -d "$T/abc-2-y/api" ] || fail "made no task with the app closed"
+  [ "$(hc_calls | grep -E '^(server start|run )' | cut -d' ' -f1 | tr '\n' ' ')" = 'server run ' ] ||
+    fail "did not start herdr-core, then the agent: $(hc_calls)"
+}
+
+# Run from inside a Claude Code session, as a write-up agent runs it, task
+# start hands hc and herdr-app none of the session's variables, as task new
+# does (case_task_new_leaves_claude_variables_out_of_herdr). With herdr-core
+# stopped, with the app open, then closed.
+case_task_start_leaves_claude_variables_out_of_herdr() {
+  in_claude_session
+  task_demo api; : > "$TMP/core-stopped"; env_logs_afresh
+  linear_answers "$(card_answer ABC-1 X feat)" "$(card_answer ABC-2 Y feat)"
+  "$E" task start demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task start exited non-zero: $(cat "$TMP/err")"
+  [ -d "$T/abc-1-x/api" ] || fail "made no task with the app open"
+  local calls want
+  calls=$(env_calls hc | tr '\n' ',')
+  for want in 'server status' 'server start' 'label t9'; do
+    case ",$calls" in *",$want,"*) ;; *) fail "hc was not asked for $want with the app open: $calls" ;; esac
+  done
+  calls=$(env_calls herdr | tr '\n' ',')
+  for want in status 'do space.new' 'do tab.new'; do
+    case ",$calls" in *",$want,"*) ;; *) fail "herdr-app was not asked for $want with the app open: $calls" ;; esac
+  done
+  saw_no_session hc "app open"
+  saw_no_session herdr "app open"
+  : > "$TMP/core-stopped"; app_closed; env_logs_afresh
+  "$E" task start demo ABC-2 >/dev/null 2>"$TMP/err" || fail "task start exited non-zero with the app closed: $(cat "$TMP/err")"
+  [ -d "$T/abc-2-y/api" ] || fail "made no task with the app closed"
+  calls=$(env_calls hc | tr '\n' ',')
+  for want in 'server status' 'server start' 'run --bg'; do
+    case ",$calls" in *",$want,"*) ;; *) fail "hc was not asked for $want with the app closed: $calls" ;; esac
+  done
+  saw_no_session hc "app closed"
+  saw_no_session herdr "app closed"
+}
+
+# herdr-core does not start: stop before anything is made, and say what hc
+# said and how to start it. Never that Herdr is not running.
+case_task_start_says_when_herdr_core_will_not_start() {
+  task_demo api; : > "$TMP/core-stopped"; : > "$TMP/core-wont-start"
+  local closed
+  for closed in no yes; do
+    [ "$closed" = no ] || app_closed
+    : > "$TMP/herdr-calls.log"; : > "$TMP/hc-calls.log"
+    "$E" task start demo ABC-1 >"$TMP/out" 2>"$TMP/err"
+    [ "$?" = 1 ] || fail "did not exit 1 when herdr-core would not start (app closed: $closed)"
+    grep -q 'herdr-core' "$TMP/err" && grep -q 'hc server start' "$TMP/err" ||
+      fail "did not name herdr-core and hc server start: $(cat "$TMP/err")"
+    grep -q 'address already in use' "$TMP/err" || fail "did not say what hc said: $(cat "$TMP/err")"
+    ! grep -q 'Herdr is not running' "$TMP/out" "$TMP/err" || fail "said Herdr is not running: $(cat "$TMP/err")"
+    nothing_started "app closed: $closed"
+  done
+}
+
+# herdr-app and hc both come with Herdr, so either one missing is Herdr not
+# installed: say how to install it, and make nothing.
+case_task_start_without_herdr() {
+  task_demo api
+  mkdir "$TMP/away"
+  local gone c
+  for gone in "herdr-app hc" hc herdr-app; do
+    for c in $gone; do mv "$TMP/bin/$c" "$TMP/away/$c"; done
+    : > "$TMP/herdr-calls.log"; : > "$TMP/hc-calls.log"
+    "$E" task start demo ABC-1 >"$TMP/out" 2>"$TMP/err"
+    [ "$?" = 1 ] || fail "did not exit 1 with no $gone"
+    grep -qF 'curl -fsSL https://releases.herdr.dev/app/install.sh | sh' "$TMP/err" ||
+      fail "did not give the install line with no $gone: $(cat "$TMP/err")"
+    ! grep -q 'not running' "$TMP/out" "$TMP/err" || fail "said something is not running with no $gone: $(cat "$TMP/err")"
+    [ ! -s "$TMP/herdr-calls.log" ] && [ ! -s "$TMP/hc-calls.log" ] ||
+      fail "asked Herdr something with no $gone: $(cat "$TMP/herdr-calls.log" "$TMP/hc-calls.log")"
+    nothing_started "no $gone"
+    for c in $gone; do mv "$TMP/away/$c" "$TMP/bin/$c"; done
+  done
+}
+
+# --- tasks: what must survive, and what must not be left half-made ----------
+
+case_task_start_refuses_a_repo_with_no_commits() {
+  task_demo api
+  git init -q -b main "$HOME/Dev/web"
+  "$E" space add demo "$HOME/Dev/web" >/dev/null
+  "$E" task start demo ABC-1 >/dev/null 2>&1 && fail "accepted a repo with no commits"
+  [ ! -e "$T" ] || fail "left a tasks folder behind"
+  has_branch "$API" feat/abc-1-x && fail "left the branch behind in api"
+}
+
+# web's post-checkout hook interrupts ocnus while it is making worktrees.
+case_task_start_undoes_an_interrupted_run() {
+  task_demo api web
+  mkdir -p "$HOME/Dev/web/.git/hooks"
+  printf '#!/bin/sh\nkill -TERM "$(ps -o ppid= -p $PPID | tr -d " ")"\n' > "$HOME/Dev/web/.git/hooks/post-checkout"
+  chmod +x "$HOME/Dev/web/.git/hooks/post-checkout"
+  "$E" task start demo ABC-1 >/dev/null 2>&1 && fail "exited zero after being interrupted"
+  [ ! -e "$T" ] || fail "left a tasks folder behind: $(ls "$T" "$T"/* 2>/dev/null | tr '\n' ' ')"
+  has_branch "$API" feat/abc-1-x && fail "left the branch behind in api"
+  has_branch "$HOME/Dev/web" feat/abc-1-x && fail "left the branch behind in web"
+}
+
+# The space could not be shown: the task is kept, and the message says where it is.
+case_task_start_keeps_the_task_when_the_space_fails() {
+  task_demo api
+  cat > "$TMP/bin/herdr-app" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" = status ] && echo '  "layout": "test",'
+[ "$2" = space.new ] && exit 1
+exit 0
+STUB
+  "$E" task start demo ABC-1 >/dev/null 2>"$TMP/err" && fail "exited zero when the space could not be shown"
+  [ -d "$T/abc-1-x/api" ] || fail "removed the task"
+  grep -qF "$T/abc-1-x/api" "$TMP/err" || fail "did not say where the task is: $(cat "$TMP/err")"
+}
+
+case_task_start_branch_has_no_upstream() {
+  task_demo api
+  "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
+  git -C "$T/abc-1-x/api" rev-parse -q --verify '@{u}' >/dev/null 2>&1 && fail "the new branch tracks $(git -C "$T/abc-1-x/api" rev-parse --abbrev-ref '@{u}')"
+}
+
+# A task folder deleted by hand leaves git thinking its worktree is still there.
+case_task_start_over_a_folder_deleted_by_hand() {
+  task_demo api
+  linear_answers "$(card_answer ABC-1 X feat)" "$(card_answer ABC-1 X fix)"
+  "$E" task start demo ABC-1 >/dev/null || fail "first task start exited non-zero"
+  rm -rf "$T/abc-1-x"
+  "$E" task start demo ABC-1 >/dev/null 2>&1 || fail "could not make a task where one was deleted by hand"
+  [ "$(branch_of "$T/abc-1-x/api")" = fix/abc-1-x ] || fail "no worktree on fix/abc-1-x"
+}
+
+# A worktree whose folder is away for a while (an unmounted drive) must still work when it is back.
+case_task_start_leaves_other_worktrees_alone() {
+  task_demo api
+  mkdir -p "$TMP/drive"
+  git -C "$API" worktree add -q -b other "$TMP/drive/other" main
+  echo staged > "$TMP/drive/other/f.txt"; git -C "$TMP/drive/other" add f.txt
+  mv "$TMP/drive" "$TMP/drive.away"
+  "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
+  mv "$TMP/drive.away" "$TMP/drive"
+  [ "$(git -C "$TMP/drive/other" status --porcelain 2>/dev/null)" = "A  f.txt" ] || fail "another worktree was broken: $(git -C "$TMP/drive/other" status --porcelain 2>&1)"
+}
+
+# --- tasks: targets ---------------------------------------------------------
+
+case_task_start_one_target_with_a_group() {
+  setup_on
+  stub_just; task_demo api web; give_setup api
+  out=$("$E" task start demo ABC-1 api:athlete) || fail "task start exited non-zero"
+  [ "$(branch_of "$T/abc-1-x/api")" = feat/abc-1-x ] || fail "no worktree for the named repo"
+  [ ! -e "$T/abc-1-x/web" ] || fail "made a worktree for a repo that was not named"
+  has_branch "$HOME/Dev/web" feat/abc-1-x && fail "made a branch in a repo that was not named"
+  [ ! -e "$T/abc-1-x/CLAUDE.md" ] && [ ! -L "$T/abc-1-x/CLAUDE.md" ] || fail "linked the space doc beside one repo"
+  [ "$(last_call)" = "$(start_tab abc-1-x "$T/abc-1-x/api" 'just setup athlete && ocnus task build demo ABC-1')" ] ||
+    fail "the tab is not in the worktree, running setup for the group: $(last_call)"
+  case $out in *"setup     api athlete (running in the tab)"*) ;; *) fail "did not report the group: $out" ;; esac
+}
+
+case_task_start_several_groups() {
+  setup_on
+  stub_just; task_demo api; give_setup api
+  "$E" task start demo ABC-1 api:athlete,coach >/dev/null || fail "task start exited non-zero"
+  [ "$(tab_line)" = "just setup athlete coach && ocnus task build demo ABC-1" ] || fail "wrong line for the tab: $(tab_line)"
+}
+
+case_task_start_several_targets() {
+  setup_on
+  stub_just; task_demo api web docs; give_setup api; give_setup web
+  "$E" task start demo ABC-1 web:coach api >/dev/null || fail "task start exited non-zero"
+  [ "$(tab_line)" = "(cd ./'api' && just setup) && (cd ./'web' && just setup coach) && ocnus task build demo ABC-1" ] || fail "wrong line for the tab: $(tab_line)"
+  [ -d "$T/abc-1-x/api" ] && [ -d "$T/abc-1-x/web" ] || fail "missing a named repo's worktree"
+  [ ! -e "$T/abc-1-x/docs" ] || fail "made a worktree for a repo that was not named"
+  is_link_to "$T/abc-1-x/CLAUDE.md" ../../SPACE.md || fail "no space doc link for a task of several repos"
+  [ "$(tab_calls)" = 1 ] && grep '^do tab\.new ' "$TMP/herdr-calls.log" | sed 's/^do tab\.new //' |
+    jq -e --arg d "$T/abc-1-x" '.name == "abc-1-x" and .folder == $d' >/dev/null ||
+    fail "the tab is not in the task folder: $(last_call)"
+}
+
+case_task_start_a_target_without_a_group() {
+  setup_on
+  stub_just; task_demo api web; give_setup web
+  "$E" task start demo ABC-1 web >/dev/null || fail "task start exited non-zero"
+  [ "$(tab_line)" = "just setup && ocnus task build demo ABC-1" ] || fail "wrong line for the tab: $(tab_line)"
+  [ "$(branch_of "$T/abc-1-x/web")" = feat/abc-1-x ] || fail "no worktree for the named repo"
+  [ ! -e "$T/abc-1-x/api" ] || fail "made a worktree for a repo that was not named"
+}
+
+# A repo the task did not name can be broken without stopping it.
+case_task_start_ignores_an_unnamed_broken_repo() {
+  task_demo api web
+  rm -rf "$HOME/Dev/web"
+  "$E" task start demo ABC-1 api >/dev/null 2>&1 || fail "a missing repo that was not named stopped the task"
+  [ -d "$T/abc-1-x/api" ] || fail "no worktree"
+}
+
+case_task_start_refuses_bad_targets() {
+  task_demo api web
+  local t
+  for t in nope api:athlete,nope/x "api:" "api:a,,b" "api:Athlete" "api:a b" "api:a;b" 'api:$x' "api:a'b" "api:-a" ":athlete" \
+           "api:a:b" "api:a
+b" "api:a
+"; do
+    "$E" task start demo ABC-1 "$t" >/dev/null 2>&1 && fail "accepted the target '$t'"
+    [ ! -e "$T" ] || { fail "made a tasks folder for the target '$t'"; rm -rf "$T"; }
+    has_branch "$API" feat/abc-1-x && fail "made a branch for the target '$t'"
+  done
+}
+
+# What counts as a letter must not depend on the caller's locale: in some, a
+# range like a-z takes in uppercase letters and even shell punctuation.
+case_task_start_refuses_bad_groups_in_any_locale() {
+  task_demo api
+  local loc t
+  for loc in en_US.ISO8859-1 en_US.US-ASCII kk_KZ.PT154; do
+    for t in "api:Athlete" 'api:a$(id)' "api:a|b" "api:a&&b"; do
+      LC_ALL=$loc "$E" task start demo ABC-1 "$t" >/dev/null 2>&1 && fail "accepted '$t' under $loc"
+      [ ! -e "$T" ] || { fail "made a tasks folder for '$t' under $loc"; rm -rf "$T"; git -C "$API" worktree prune; git -C "$API" branch -q -D feat/abc-1-x; }
+    done
+  done
+}
+
+# A repo the task did not name is not fetched either.
+case_task_start_does_not_fetch_an_unnamed_repo() {
+  task_demo api web
+  git clone -q "$HOME/Dev/web.origin.git" "$TMP/other"
+  git -C "$TMP/other" -c user.name=t -c user.email=t@t commit -q --allow-empty -m newer
+  git -C "$TMP/other" push -q origin main
+  local before
+  before=$(head_of "$HOME/Dev/web" origin/main)
+  "$E" task start demo ABC-1 api >/dev/null || fail "task start exited non-zero"
+  [ "$(head_of "$HOME/Dev/web" origin/main)" = "$before" ] || fail "fetched a repo that was not named"
+}
+
+case_task_start_refuses_a_repo_named_twice() {
+  task_demo api web
+  "$E" task start demo ABC-1 api:athlete api:coach >/dev/null 2>"$TMP/err" && fail "accepted a repo named twice"
+  grep -q comma "$TMP/err" || fail "did not say to use a comma: $(cat "$TMP/err")"
+  [ ! -e "$T" ] || fail "made a tasks folder"
+}
+
+case_task_start_lists_repos_for_an_unknown_target() {
+  task_demo api web
+  "$E" task start demo ABC-1 nope >/dev/null 2>"$TMP/err" && fail "accepted an unknown repo"
+  grep -q api "$TMP/err" && grep -q web "$TMP/err" || fail "did not list the space's repos: $(cat "$TMP/err")"
+}
