@@ -1,0 +1,246 @@
+# Tests for ocnus's watch waking the card's agent when its pull request is in
+# conflict with its default branch or was closed without merging. Sourced by
+# test/run.sh.
+
+# What the task areas share.
+# shellcheck source=/dev/null
+. "${BASH_SOURCE[0]%/*}/shared/task.sh"
+
+# --- tasks: ocnus's watch wakes the agent -----------------------------------
+
+# What ocnus's watch tells ABC-1's agent when its pull request in api is
+# in conflict with its default branch, or was closed without merging: what
+# was seen, and what to do as sdlc-pr says, with no watch to start.
+WAKE_CONFLICT="ocnus-merges: $API_PR is in conflict with its default branch. Bring it up to date, as sdlc-pr says."
+WAKE_CLOSED="ocnus-merges: $API_PR was closed without merging. Ask the human whether to stop, as sdlc-pr says."
+# ABC-1's agent in its task's tab, in t1, with its status $1 as hc_term takes
+# it, or exited, with the tab's own shell in the foreground, for shell.
+agent_in_tab() {
+  core_terminals abc-1-x:t1
+  case $1 in
+    shell) hc_term t1 none '' shell ;;
+    *) hc_term t1 "$1" ;;
+  esac
+}
+# What was sent to a terminal, as hc logs it, a line each.
+sends() { grep '^send ' "$TMP/hc-calls.log" 2>/dev/null || true; }
+# Where ocnus's watch notes what it woke ABC-1's agent for.
+abc1_woke() { printf '%s' "$HOME/.config/ocnus/merges/demo/ABC-1.woke"; }
+# Forget what the watch woke the agent for, for a case that starts again.
+forget_wakes() { rm -rf "$HOME/.config/ocnus/merges"; }
+# Put ABC-1's rows back to the first time it asked the human to merge.
+abc1_back() {
+  store_q "delete from handoffs where card = 'ABC-1' and id > (select min(id) from handoffs
+    where card = 'ABC-1' and step = 'pr' and status = 'needs-human');" >/dev/null
+}
+
+# A pull request in conflict with its default branch, or closed without
+# merging: an agent idle in the task's tab, or whose turn is done, is told
+# what was seen and to bring it up to date, or to ask the human whether to
+# stop, with the Herdr app open or closed. The message starts no watch: it
+# names no `task watch`. Nothing is recorded or pushed. Before ocnus's
+# watch it sat there until the human looked.
+case_task_merges_wakes_an_idle_agent() {
+  merges_demo api web
+  local before origin herdr state api want what
+  before=$(abc1_rows)
+  origin=$(git -C "$API" ls-remote origin)
+  herdr_tabs abc-1-x:t1
+  for herdr in stopped running; do
+    herdr_as "$herdr"
+    for state in idle done; do
+      for api in CONFLICTING CLOSED; do
+        what="Herdr $herdr, agent $state, api $api"
+        forget_wakes
+        agent_in_tab "$state"
+        wake_pass "$api"
+        want=$WAKE_CONFLICT
+        [ "$api" = CONFLICTING ] || want=$WAKE_CLOSED
+        [ "$(sends)" = "send t1 $want" ] || fail "$what: did not tell the agent once: $(sends) $MERGES_OUT"
+        case $(sends) in *'task watch'*) fail "$what: the message names task watch: $(sends)" ;; esac
+        nothing_recorded "$what" "$before"
+      done
+    done
+  done
+  case $WAKE_CONFLICT in *'Bring it up to date'*) ;; *) fail "the message for a conflict does not say to bring it up to date" ;; esac
+  case $WAKE_CLOSED in *'Ask the human whether to stop'*) ;; *) fail "the message for a closed one does not say to ask the human whether to stop" ;; esac
+  [ "$(git -C "$API" ls-remote origin)" = "$origin" ] || fail "changed what origin has: $(git -C "$API" ls-remote origin)"
+  [ -z "$(git -C "$T/abc-1-x/api" status --porcelain)" ] || fail "changed the worktree"
+}
+
+# An agent that has exited, with the tab's own shell in the foreground, is
+# started again there: the shell is given `ocnus task build demo ABC-1
+# --continue` and the message, quoted, so that the shell reads it back as
+# one word. Nothing is recorded or pushed.
+case_task_merges_starts_an_exited_agent_again() {
+  merges_demo api web
+  herdr_as stopped
+  local before origin api want sent got
+  before=$(abc1_rows)
+  origin=$(git -C "$API" ls-remote origin)
+  for api in CONFLICTING CLOSED; do
+    forget_wakes
+    agent_in_tab shell
+    wake_pass "$api"
+    want=$WAKE_CONFLICT
+    [ "$api" = CONFLICTING ] || want=$WAKE_CLOSED
+    sent=$(sends)
+    case $sent in
+      "send t1 ocnus task build demo ABC-1 --continue '"*) ;;
+      *) fail "with api $api, did not start the agent again with task build --continue: $sent $MERGES_OUT"; continue ;;
+    esac
+    # What the shell runs, word by word.
+    got=$(ocnus() { printf '%s\n' "$@"; }; eval "${sent#send t1 }")
+    [ "$got" = "$(printf '%s\n' task build demo ABC-1 --continue "$want")" ] ||
+      fail "with api $api, the shell would run another command: $got"
+    nothing_recorded "with api $api" "$before"
+  done
+  [ "$(git -C "$API" ls-remote origin)" = "$origin" ] || fail "changed what origin has: $(git -C "$API" ls-remote origin)"
+}
+
+# The agent is woken once for each conflict or closed pull request: later
+# passes that see it still so send nothing. Once GitHub shows the pull
+# request in another state, a new conflict wakes the agent again, and so does
+# a closed one after a conflict. A pull request closed without merging, after
+# it was open, wakes it once too, to ask the human whether to stop. A process
+# that still runs `ocnus task watch` for the card, as one started before
+# this change may, keeps no wake from it. A card whose agent has recorded
+# what it was woken for no longer waits, so what the watch noted for it goes.
+case_task_merges_wakes_the_agent_once_for_each() {
+  merges_demo api web
+  herdr_as stopped
+  agent_in_tab idle
+  wake_pass CONFLICTING
+  [ "$(sends)" = "send t1 $WAKE_CONFLICT" ] || fail "the first pass did not wake the agent: $(sends) $MERGES_OUT"
+  wake_pass CONFLICTING
+  [ -z "$(sends)" ] || fail "a second pass with the same conflict woke the agent again: $(sends)"
+  wake_pass CONFLICTING
+  [ -z "$(sends)" ] || fail "a third pass with the same conflict woke the agent again: $(sends)"
+  wake_pass OPEN
+  [ -z "$(sends)" ] || fail "woke the agent for an open pull request: $(sends)"
+  wake_pass CONFLICTING
+  [ "$(sends)" = "send t1 $WAKE_CONFLICT" ] || fail "a new conflict, once it was open, did not wake the agent: $(sends)"
+  wake_pass CLOSED
+  [ "$(sends)" = "send t1 $WAKE_CLOSED" ] || fail "a closed pull request after a conflict did not wake the agent: $(sends)"
+  wake_pass CLOSED
+  [ -z "$(sends)" ] || fail "a second pass with it closed woke the agent again: $(sends)"
+  # Closed without merging after it was open, with no conflict before.
+  forget_wakes
+  wake_pass OPEN
+  [ -z "$(sends)" ] || fail "woke the agent for an open pull request: $(sends)"
+  wake_pass CLOSED
+  [ "$(sends)" = "send t1 $WAKE_CLOSED" ] || fail "a pull request closed after it was open did not wake the agent: $(sends) $MERGES_OUT"
+  case $(sends) in *'Ask the human whether to stop'*) ;; *) fail "the wake for a closed one does not ask the human whether to stop: $(sends)" ;; esac
+  wake_pass CLOSED
+  [ -z "$(sends)" ] || fail "a second pass with it closed woke the agent again: $(sends)"
+  # A process that runs `task watch` for the card does not stand in the way.
+  forget_wakes
+  stub_ps 'sleep 60' 'bash /x/cli/ocnus task watch demo ABC-1'
+  wake_pass CONFLICTING
+  [ "$(sends)" = "send t1 $WAKE_CONFLICT" ] || fail "a task watch in ps kept the agent from being woken: $(sends) $MERGES_OUT"
+  [ -e "$(abc1_woke)" ] || fail "noted nothing of the wake"
+  # The agent records what it was woken for: the card no longer waits.
+  merges_reset
+  abc1_block 'step: pr' 'status: answered' "answer: in conflict on GitHub, seen by ocnus's watch, $API_PR"
+  merges --once
+  [ ! -e "$(abc1_woke)" ] || fail "kept what it woke the agent for once the card no longer waits: $(cat "$(abc1_woke)")"
+  [ ! -e "$HOME/.config/ocnus/merges" ] || fail "left the folder: $(ls -R "$HOME/.config/ocnus/merges")"
+}
+
+# An agent that works, waits on a person or hit an error is not woken, nor is
+# a program in the tab that reports no status, nor a tab that is closed. At
+# the next pass, with the agent idle, it is woken.
+case_task_merges_wakes_a_busy_agent_once_its_turn_ends() {
+  merges_demo api web
+  herdr_as stopped
+  local state
+  for state in working blocked error none closed; do
+    rm -f "$TMP/hc-ls.json" "$TMP/hc-get-t1.json"
+    [ "$state" = closed ] || agent_in_tab "$state"
+    wake_pass CONFLICTING
+    [ -z "$(sends)" ] || fail "woke the agent with it $state: $(sends)"
+  done
+  agent_in_tab idle
+  wake_pass CONFLICTING
+  [ "$(sends)" = "send t1 $WAKE_CONFLICT" ] || fail "did not wake the agent once its turn ended: $(sends) $MERGES_OUT"
+}
+
+# A send that hc refuses is not noted as a wake, so it is sent again at the
+# next pass, and only once taken is the agent left alone.
+case_task_merges_wakes_again_when_hc_refuses_the_send() {
+  merges_demo api web
+  herdr_as stopped
+  agent_in_tab idle
+  : > "$TMP/hc-send-fails"
+  wake_pass CONFLICTING
+  [ "$(sends)" = "send t1 $WAKE_CONFLICT" ] || fail "did not try to wake the agent: $(sends) $MERGES_OUT"
+  case $MERGES_OUT in *'could not wake'*) ;; *) fail "did not say it could not wake the agent: $MERGES_OUT" ;; esac
+  [ ! -e "$(abc1_woke)" ] || fail "noted a wake hc refused: $(cat "$(abc1_woke)")"
+  rm "$TMP/hc-send-fails"
+  wake_pass CONFLICTING
+  [ "$(sends)" = "send t1 $WAKE_CONFLICT" ] || fail "did not wake the agent at the next pass: $(sends) $MERGES_OUT"
+  wake_pass CONFLICTING
+  [ -z "$(sends)" ] || fail "woke the agent again once hc took the wake: $(sends)"
+}
+
+# An agent that has seen the pull request so itself, since the card's latest
+# hand-off of another step, is not woken for it: it recorded the closed one
+# and is asking the human whether to stop, or recorded the conflict and it
+# cannot be settled without the human, as when ocnus's watch woke it, or
+# as an agent recorded it before this change, when its own watch saw it.
+# One it saw before the review step checked its work again is over: a
+# conflict now is a new one. So is an answer that names another pull
+# request.
+case_task_merges_wakes_no_agent_that_saw_it_itself() {
+  merges_demo api web
+  herdr_as stopped
+  agent_in_tab idle
+  abc1_block 'step: pr' 'status: answered' "answer: closed on GitHub, $API_PR"
+  abc1_block 'step: pr' 'status: needs-human' "question: $API_PR was closed. Stop here?" 'options: stop here | keep it'
+  wake_pass CLOSED
+  [ -z "$(sends)" ] || fail "woke the agent for a closed one it is asking about: $(sends)"
+  # The human answers, and the agent asks again: it still knows.
+  abc1_block 'step: pr' 'status: answered' 'answer: wait'
+  abc1_block 'step: pr' 'status: needs-human' 'question: Tell me once it is reopened.' 'options: reopened | stop here'
+  wake_pass CLOSED
+  [ -z "$(sends)" ] || fail "woke the agent for a closed one it asked about before: $(sends)"
+  abc1_back
+  abc1_block 'step: pr' 'status: answered' "answer: in conflict on GitHub, seen by ocnus's watch, $API_PR"
+  abc1_block 'step: pr' 'status: needs-human' 'question: The conflict cannot be settled. How?' 'options: ours | theirs'
+  wake_pass CONFLICTING
+  [ -z "$(sends)" ] || fail "woke the agent for a conflict it is asking about: $(sends)"
+  abc1_back
+  abc1_block 'step: pr' 'status: answered' "answer: in conflict on GitHub, $API_PR"
+  abc1_block 'step: review' 'status: done' 'next: pr' 'summary: Checked the merge.'
+  abc1_block 'step: pr' 'status: needs-human' "question: Merge $API_PR." 'options: merged | stop here'
+  wake_pass CONFLICTING
+  [ "$(sends)" = "send t1 $WAKE_CONFLICT" ] || fail "did not wake the agent for a new conflict: $(sends) $MERGES_OUT"
+  abc1_back
+  forget_wakes
+  abc1_block 'step: pr' 'status: answered' "answer: closed on GitHub, ${API_PR}1"
+  abc1_block 'step: pr' 'status: needs-human' "question: ${API_PR}1 was closed. Stop here?" 'options: stop here | keep it'
+  wake_pass CLOSED
+  [ "$(sends)" = "send t1 $WAKE_CLOSED" ] || fail "an answer for another pull request kept the agent from being woken: $(sends) $MERGES_OUT"
+}
+
+# A card that was waiting on its merge before ocnus's watch was there,
+# whose agent sits idle, with nothing done to it by hand: `ocnus
+# update` wakes ocnus's watch, and its first pass wakes the agent for the
+# conflict.
+case_task_merges_wakes_an_agent_from_before_this_change() {
+  merges_demo api web
+  herdr_as stopped
+  agent_in_tab idle
+  api_is CONFLICTING
+  stub_sleep_ends_at 1
+  hc_forget
+  local before out cmd=() arg
+  before=$(abc1_rows)
+  out=$("$E" update --no-pull 2>&1) || fail "update exited non-zero: $out"
+  [ "$(merges_runs)" = "$(merges_run_want)" ] || fail "update did not wake the watch once: $(merges_runs)"
+  # What update started, run as herdr-core would run it.
+  while IFS= read -r arg; do cmd+=("$arg"); done < <(hc_run_argv | jq -r '.[]')
+  out=$("${cmd[@]}" 2>&1) || fail "the watch exited non-zero: $out"
+  [ "$(sends)" = "send t1 $WAKE_CONFLICT" ] || fail "the watch did not wake the agent: $(sends) $out"
+  nothing_recorded 'woken by update' "$before"
+}

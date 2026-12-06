@@ -292,18 +292,44 @@ LIST_BLOCKERS_QUERY='query($ids: [ID!], $first: Int) {
   }
 }'
 
+# What tells whether a card of the list waits to start, for LIST_ASK and
+# LIST_SHAPE: by its status in a team with no map, and in a team with a map
+# by what the store holds of it in the space, since a map can put a card
+# that is not approved in a not-started status and keep an approved one out
+# of it (moves.sh). $records is what moves_records prints, and $space the
+# space. A card is one of the list's, with its identifier and its parent's.
+#   - mapped is whether the team an ID starts with has a map.
+#   - recorded($as) is whether the store has the ID's approval in the space,
+#     for "approved", or its start, for "started".
+#   - waiting is whether the card waits to start, as far as the list's own
+#     pages tell: in a team with no map, it is in a not-started status; in a
+#     team with a map, the store has its approval, or that of its parent, the
+#     card it was sliced from, and not its start.
+#   - done is whether a card that blocks another, as READ_SHAPE gives it, no
+#     longer holds it: it is in a completed status, or, in a team with a map,
+#     the store has its merge, in any space (CHAIN_VERDICTS, in chain.sh).
+LIST_DEFS='
+  def mapped: (sub("-[0-9]+$"; "") | ascii_upcase) as $team | any($records.teams[]; . == $team);
+  def recorded($as): . as $id | any(($records.spaces[$space][$as] // [])[]; . == $id);
+  def done: .status.type == "completed"
+    or (((.id | strings) // "" | mapped) and (.id as $id | any($records.spaces[]?.merged[]?; . == $id)));
+  def waiting: ((.identifier | strings) // "") as $id
+    | ((.parent | objects | .identifier | strings) // "") as $above
+    | if $id | mapped then (($id | recorded("approved")) or ($above | recorded("approved"))) and ($id | recorded("started") | not)
+      else .state.type? == "unstarted" end;'
+
 # From the pages of the list (as for LIST_SHAPE, on stdin), what `task ls
 # --json` asks Linear next, by Linear's own ids: parents, the cards whose
 # sub-issues to read, which are the parents the cards name; and ids, the
 # cards whose blockers to read, which are the cards that some card is related
-# to and the parents of the cards in a not-started status, since a card that
-# blocks its parent holds such a card too. Each id is there once.
-LIST_ASK='
+# to and the parents of the cards that wait to start (LIST_DEFS), since a
+# card that blocks its parent holds such a card too. Each id is there once.
+LIST_ASK=$LIST_DEFS'
   [.[].list.issues.nodes[]?] as $cards
   | {parents: ([$cards[] | .parent.id? | strings] | unique),
      ids: ([$cards[]
             | (select((.inverseRelations.nodes? // []) | length > 0) | .id?),
-              (select(.state.type? == "unstarted") | .parent.id?)
+              (select(waiting) | .parent.id?)
             | strings] | unique)}'
 
 # Turn what Linear answered (on stdin, a line of JSON for each answer, under
@@ -311,8 +337,8 @@ LIST_ASK='
 # subs for a page of sub-issues and blockers for an answer about blockers)
 # into the list: every open status, in Linear's order, with its cards. Teams
 # often share a status name; a status of one name and kind is one group,
-# whichever teams have it. $space, $teams, $types, $detail and $past are
-# given by the caller.
+# whichever teams have it. $space, $teams, $types, $detail, $past and
+# $records are given by the caller.
 #   - Under each status the card changed last comes first. Cards changed at
 #     the same moment keep the order Linear gave them in.
 #   - Should a card come on two pages, the first copy is kept.
@@ -331,9 +357,16 @@ LIST_ASK='
 #     for a card with no parent.
 #   - blockedBy is the cards that block it, done or not, as READ_SHAPE gives
 #     them, and none for a card no card is related to.
+#   - waits is whether it waits to start: approved, and not started. In a
+#     team with no map, that is a card in a not-started status. In a team
+#     with a map, it is a card whose approval the store has in the space, or
+#     its parent's, and not its start, whatever status it is in (LIST_DEFS);
+#     and one of its own sub-issues that has started, or is done, has started
+#     it, as a slice's start moves the card it was sliced from. Its
+#     sub-issues are known when a card of the list names it as its parent.
 #   - held is whether `task start` would hold it, by the test card_branch
-#     applies (task.sh): it is in a not-started status, and a card that
-#     blocks it or its parent is not done. With stacking on, its slice below
+#     applies (task.sh): it waits to start, and a card that
+#     blocks it or its parent is not done (done, in LIST_DEFS). With stacking on, its slice below
 #     holds it no more once its review step has handed on to pr: the one of
 #     its own blockers not done yet that is among its parent's sub-issues and
 #     in $past, the cards past their review step in the space (stack.sh),
@@ -347,7 +380,7 @@ LIST_ASK='
 # come from Linear, so nothing is listed. The list's own pages are read as
 # they always were: a card with no parent or relations in the answer has
 # neither.
-LIST_SHAPE='
+LIST_SHAPE=$LIST_DEFS'
   def text: if type == "string" then . else error("unreadable") end;
   def nodes: if (.issues.nodes | type) == "array" then .issues.nodes[] else error("unreadable") end;
   def status: if type == "object" then {name: (.name | text), type: (.type | text)} else error("unreadable") end;
@@ -358,7 +391,7 @@ LIST_SHAPE='
       | sort_by([.value.updatedAt, -.key]) | reverse | map(.value)) as $cards
   | ([.[] | .subs | values | nodes
         | {id: (.identifier | text), at: (.createdAt | text), done: ((.state.type | text) == "completed"),
-           of: (.parent.id | text)}]
+           type: (.state.type | text), of: (.parent.id | text)}]
       | to_entries | unique_by(.value.id) | sort_by([.value.at, .key]) | map(.value)
       | group_by(.of) | map({key: .[0].of, value: .}) | from_entries) as $subs
   | ([.[] | .blockers | values | nodes
@@ -381,20 +414,24 @@ LIST_SHAPE='
            then .parent | {key: (.id | text), id: (.identifier | text), title: (.title | text)}
          else error("unreadable") end) as $parent
       | (if $parent == null then [] else $subs[$parent.key] // [] end) as $among
+      | (if (.id | type) == "string" then $subs[.id] // [] else [] end) as $mine
+      | (waiting and ((((.identifier | strings) // "") | mapped | not)
+          or (any($mine[]; .done or (if .id | mapped then .id | recorded("started") else .type == "started" end)) | not))) as $waits
       | (if ((.inverseRelations.nodes? // []) | length) > 0 then read(.id) else none end) as $own
-      | (if $parent != null and .state.type == "unstarted" then read($parent.key) else none end) as $above
-      | ([$own.by[] | select(.status.type != "completed")
+      | (if $parent != null and $waits then read($parent.key) else none end) as $above
+      | ([$own.by[] | select(done | not)
           | select(.id as $b | any($among[]; .id == $b) and any($past[]; . == $b))]
          | if length == 1 then .[0].id else null end) as $below
-      | (reduce ($own.by[], $above.by[] | select(.status.type != "completed" and .id != $below)) as $by ([];
+      | (reduce ($own.by[], $above.by[] | select((done | not) and .id != $below)) as $by ([];
            if any(.[]; .id == $by.id) then . else . + [$by] end)) as $open
-      | (.state.type == "unstarted" and ($open | length) > 0) as $held
+      | ($waits and ($open | length) > 0) as $held
       | {parent: (if $parent == null then null
            else {id: $parent.id, title: $parent.title, subIssues: ($among | length),
                  done: ([$among[] | select(.done)] | length)} end),
          place: (($among | map(.id) | index($card.identifier)) as $at | if $at == null then null else $at + 1 end),
          blockedBy: $own.by,
          blockersCut: ($own.cut or $above.cut),
+         waits: $waits,
          held: $held,
          waitsOn: (if $held then $open else [] end)};
     {
@@ -460,27 +497,32 @@ linear_pages() {
 #   {"id":"ABC-123","title":"…","url":"…",
 #    "parent":{"id":"ABC-100","title":"…","subIssues":3,"done":1},"place":2,
 #    "blockedBy":[{"id":"ABC-122","title":"…","status":{"name":"In Progress","type":"started"}}],
-#    "blockersCut":false,"held":true,
+#    "blockersCut":false,"waits":true,"held":true,
 #    "waitsOn":[{"id":"ABC-122","title":"…","status":{"name":"In Progress","type":"started"}}]}
 # That takes up to two more questions, each asked only when the list holds
 # something to ask about: the sub-issues of the parents the cards name, all
 # in one question, paged to its end, and then the blockers of the cards
-# that some card is related to and of the parents of not-started cards,
-# LIST_BLOCKED cards at a time. When one of them fails, or cannot be read to
-# its end, nothing is printed, as for the list itself.
+# that some card is related to and of the parents of the cards that wait to
+# start, LIST_BLOCKED cards at a time. When one of them fails, or cannot be
+# read to its end, nothing is printed, as for the list itself. Which cards
+# of a team with a map wait to start is told from the store (moves_records,
+# in moves.sh), which is read first, and only for the detail: when a map or
+# the store cannot be read, it stops and says why, before Linear is asked.
 #   linear_open_cards <space> <true, for the detail, or false> <team key>...
 linear_open_cards() {
   local space=$1 detail=$2 key teams pages ask count at=0 vars data list missing past
+  local records='{"teams":[],"spaces":{}}'
   shift 2
   linear_tools
   key=$(linear_saved_key) || exit 1
+  if [ "$detail" = true ]; then records=$(moves_records) || exit 1; fi
   teams=$(printf '%s\n' "$@" | jq -Rcn '[inputs]')
   pages=$(linear_pages "$key" list cards "$LIST_QUERY" \
     "$(jq -cn --argjson teams "$teams" --argjson types "$OPEN_TYPES" '{teams: $teams, types: $types}')") || exit 1
   if [ "$detail" = true ]; then
     # The pages go to jq on stdin, here and below, not as an argument: a
     # long list of cards is more than a command's arguments may hold.
-    ask=$(printf '%s\n' "$pages" | jq -cs "$LIST_ASK" 2>/dev/null) ||
+    ask=$(printf '%s\n' "$pages" | jq -cs --arg space "$space" --argjson records "$records" "$LIST_ASK" 2>/dev/null) ||
       die "Linear's answer was not one ocnus can read."
     if [ "$(printf '%s' "$ask" | jq -r '.parents | length')" != 0 ]; then
       data=$(linear_pages "$key" subs sub-issues "$LIST_SUBS_QUERY" "$(printf '%s' "$ask" | jq -c '{parents}')") || exit 1
@@ -501,7 +543,7 @@ linear_open_cards() {
   past=$(stack_past | jq -c --arg space "$space" '.[$space] // []' 2>/dev/null) || past='[]'
   list=$(printf '%s\n' "$pages" |
     jq -cs --arg space "$space" --argjson teams "$teams" --argjson types "$OPEN_TYPES" --argjson detail "$detail" \
-      --argjson past "${past:-[]}" "$LIST_SHAPE" 2>/dev/null) ||
+      --argjson past "${past:-[]}" --argjson records "$records" "$LIST_SHAPE" 2>/dev/null) ||
     die "Linear's answer was not one ocnus can read."
   missing=$(printf '%s' "$list" | jq -r '.missing | join(", ")')
   [ -z "$missing" ] ||
@@ -1773,7 +1815,9 @@ linear_new() {
 # The chain (chain.sh) starts a card once every card that blocks it is done.
 # Two questions tell it which cards wait: linear_blocks, for the cards that a
 # card whose merge was just recorded blocks, and linear_waiting, for every
-# card of some teams that is in a not-started status, whatever blocks it.
+# card of some teams that is in a not-started status, whatever blocks it,
+# and for the cards of the teams among them that have a map, which wait by
+# what the store holds of them, whatever status they are in (moves.sh).
 # Neither changes anything in Linear.
 
 # How much of each list the two questions read. Linear caps what one question
@@ -1790,7 +1834,10 @@ CHAIN_BLOCKERS=20
 CHAIN_SUBS=20
 WAITING_PAGE=20
 # The kinds of status a card that waits to start is in: approved, and not
-# started. A card in Backlog is not approved, and is never asked for.
+# started. A card in Backlog is not approved, and is never asked for. That
+# is so in a team with no map: a card of a team with a map waits in whatever
+# open status its map has put it in, and is asked for by its number
+# (WAITING_NAMED_QUERY).
 WAITING_TYPES='["unstarted"]'
 
 # A card's relations of every kind that name it as the related card, each
@@ -1833,6 +1880,40 @@ WAITING_QUERY='query($teams: [String!], $types: [String!], $first: Int, $after: 
     pageInfo { hasNextPage endCursor }
   }
 }'
+# The question for the cards of the teams with a map that wait, which their
+# status does not tell: one page of the cards of those teams, $mapped, in an
+# open status, that are either the cards of the team $team with the numbers
+# given or sub-issues of one of those, in the order they were made. The
+# numbers are those of the cards whose approval the store has and whose
+# start it has not (WAITING_NAMED). A sub-issue comes with the card it was
+# sliced from, whose approval is its own, so that it waits in its own right,
+# and one that has started is told by its own start.
+WAITING_NAMED_QUERY='query($mapped: [String!], $team: String!, $numbers: [Float!], $types: [String!], $first: Int, $after: String) {
+  issues(first: $first, after: $after, orderBy: createdAt,
+      filter: {team: {key: {in: $mapped}}, state: {type: {in: $types}},
+        or: [{team: {key: {eq: $team}}, number: {in: $numbers}},
+             {parent: {team: {key: {eq: $team}}, number: {in: $numbers}}}]}) {
+    nodes { '$CHAIN_CARD' }
+    pageInfo { hasNextPage endCursor }
+  }
+}'
+# What linear_waiting asks for, from what moves_records prints ($records),
+# the space ($space) and its teams ($teams): plain, the teams with no map,
+# whose waiting cards their status tells; mapped, the teams with a map; and
+# named, for each team that has them, the numbers of the cards whose
+# approval the store has in the space and whose start it has not, when the
+# space has a team with a map. A card of any team is among them, since a
+# sub-issue of a team with a map may have been sliced from it.
+WAITING_NAMED='
+  ($records.spaces[$space] // {}) as $rec
+  | [$teams[] | select(. as $team | any($records.teams[]; . == $team))] as $mapped
+  | {plain: ($teams - $mapped), mapped: $mapped,
+     named: (if ($mapped | length) == 0 then []
+       else [($rec.approved // [])[] | strings | select(. as $card | any(($rec.started // [])[]; . == $card) | not)
+             | select(test("^[A-Z][A-Z0-9]*-[0-9]+$"))
+             | {team: sub("-[0-9]+$"; ""), number: (sub("^.*-"; "") | tonumber)}]
+         | group_by(.team) | map({team: .[0].team, numbers: (map(.number) | unique)})
+       end)}'
 
 # What both shapes below are made of. waiting turns a card, as CHAIN_CARD
 # reads it, into
@@ -1877,21 +1958,26 @@ CHAIN_DEFS=$PLAIN_DEF'
 # Turn Linear's answer to BLOCKS_QUERY into {card, cards, cut}, or "none"
 # when Linear has no such card. cards are the cards the card blocks, each as
 # waiting has it, in Linear's order, each once. When the card it was sliced
-# from is in a completed status, as once the merge of its last open slice has
-# closed it, the cards that card blocks come after them: the merge has freed
-# them too. While it is open, it still blocks them, so they are left out. A
-# card that is only related is never one of them. cut is true when Linear has
-# more of the relations than were read, so that a card it blocks may be
-# missing. An answer with no list of cards in it is not Linear saying it has
-# none, so it is an error (CARD_SHAPE).
+# from is done, as once the merge of its last open slice has closed it, the
+# cards that card blocks come after them: the merge has freed them too.
+# While it is open, it still blocks them, so they are left out. Done is in a
+# completed status, or for a card of a team with a map, its merge recorded
+# too, wherever its map has put it (CHAIN_VERDICTS, in chain.sh): $records is
+# what moves_records prints. A card that is only related is never one of
+# them. cut is true when Linear has more of the relations than were read, so
+# that a card it blocks may be missing. An answer with no list of cards in it
+# is not Linear saying it has none, so it is an error (CARD_SHAPE).
 BLOCKS_SHAPE=$CHAIN_DEFS'
   def blocked: [.relations.nodes[]? | select(.type? == "blocks") | .relatedIssue
     | select((type == "object") and (.identifier? | is_id)) | waiting];
   def more: .relations.pageInfo.hasNextPage? == true;
+  def landed: (.identifier | ascii_upcase) as $id | ($id | sub("-[0-9]+$"; "")) as $team
+    | any($records.teams[]; . == $team) and any($records.spaces[]?.merged[]?; . == $id);
   if (.issues.nodes | type) != "array" then error("no list of cards")
   elif (.issues.nodes | length) == 0 then "none"
   else .issues.nodes[0]
-    | (if (.parent | type) == "object" and (.parent.state.type? == "completed") then .parent else null end) as $closed
+    | (if (.parent | type) == "object" and (.parent.state.type? == "completed"
+         or ((.parent.identifier? | is_id) and (.parent | landed))) then .parent else null end) as $closed
     | {card: .identifier,
        cards: ((blocked + (if $closed == null then [] else ($closed | blocked) end)) | once),
        cut: (more or ($closed != null and ($closed | more)))}
@@ -1911,18 +1997,21 @@ WAITING_SHAPE=$CHAIN_DEFS'
 #     "spec":true,"plan":true,"parent":"ABC-100",
 #     "blockers":[{"id":"ABC-122","status":"Done","type":"completed","of":"ABC-123","parent":"ABC-100"}],"cut":false,
 #     "subs":[],"subsCut":false}]}
-# It asks Linear once.
+# It asks Linear once. What the store holds of the merges tells whether the
+# card it was sliced from is done, for a team with a map (moves_records):
+# when a map or the store cannot be read, that card goes by its status.
 #   linear_blocks <card ID, in upper case>
 linear_blocks() {
-  local card=$1 key vars data found
+  local card=$1 key vars data found records
   linear_tools
   key=$(linear_saved_key) || exit 1
   vars=$(jq -cn --arg team "${card%-*}" --arg number "${card##*-}" \
     '{team: $team, number: ($number | tonumber)}' 2>/dev/null) ||
     die "'$card' is not a card ID like ABC-122."
   data=$(linear_ask "$key" "$BLOCKS_QUERY" "$vars") || exit 1
+  records=$(moves_records 2>/dev/null) || records='{"teams":[],"spaces":{}}'
   # Judged by what jq prints: some versions exit zero on an empty answer.
-  found=$(printf '%s' "$data" | jq -c "$BLOCKS_SHAPE" 2>/dev/null) || found=
+  found=$(printf '%s' "$data" | jq -c --argjson records "$records" "$BLOCKS_SHAPE" 2>/dev/null) || found=
   case $found in
     '{'*) printf '%s\n' "$found" ;;
     '"none"') die "Linear has no card $card that the saved key can see." ;;
@@ -1930,26 +2019,21 @@ linear_blocks() {
   esac
 }
 
-# Print every card of some Linear teams that waits to start, as one line of
-# JSON (WAITING_SHAPE), or stop and say why:
-#   {"cards":[{"id":"ABC-123","status":"Todo","type":"unstarted","spec":true,"plan":true,...}]}
-# It asks Linear once for every WAITING_PAGE cards that wait, so once while
-# there are no more than that.
-#   linear_waiting <team key>...
-linear_waiting() {
-  local key teams vars data pages='' after='' more asked=0 found
-  linear_tools
-  key=$(linear_saved_key) || exit 1
-  teams=$(printf '%s\n' "$@" | jq -Rcn '[inputs]')
+# Ask Linear a question that pages through the cards that wait, up to the
+# last page, and print each page's answer on a line, or stop and say why:
+# what came so far would pass a part of the cards for all of them.
+#   waiting_pages <key> <query> <its variables but first and after, as JSON>
+waiting_pages() {
+  local key=$1 query=$2 base=$3 vars data after='' more asked=0
   while :; do
     asked=$((asked + 1))
     [ "$asked" -le "$LINEAR_PAGES" ] ||
       die "Linear still had more cards that wait to start after $LINEAR_PAGES pages of $WAITING_PAGE, which is more than ocnus reads."
-    vars=$(jq -cn --argjson teams "$teams" --argjson types "$WAITING_TYPES" --argjson first "$WAITING_PAGE" \
-      --arg after "$after" \
-      '{teams: $teams, types: $types, first: $first, after: (if $after == "" then null else $after end)}')
-    data=$(linear_ask "$key" "$WAITING_QUERY" "$vars") || exit 1
-    pages+=$data$'\n'
+    vars=$(jq -cn --argjson base "$base" --argjson first "$WAITING_PAGE" --arg after "$after" \
+      '$base + {first: $first, after: (if $after == "" then null else $after end)}') ||
+      die "could not put a question to Linear together."
+    data=$(linear_ask "$key" "$query" "$vars") || exit 1
+    printf '%s\n' "$data"
     more=$(printf '%s' "$data" | jq -r '.issues.pageInfo.hasNextPage == true' 2>/dev/null) ||
       die "Linear's answer was not one ocnus can read."
     [ "$more" = true ] || break
@@ -1958,6 +2042,41 @@ linear_waiting() {
     [ -n "$after" ] ||
       die "Linear said it had more cards that wait to start but not where the next ones start, so some would be missed."
   done
+}
+
+# Print every card of a space's Linear teams that waits to start, as one
+# line of JSON (WAITING_SHAPE), or stop and say why:
+#   {"cards":[{"id":"ABC-123","status":"Todo","type":"unstarted","spec":true,"plan":true,...}]}
+# The cards of the teams with no map are those in a not-started status. It
+# asks Linear once for every WAITING_PAGE of them, so once while there are no
+# more than that, and not at all when every team has a map. The cards of the
+# teams with a map are told from the store (moves_records, in moves.sh):
+# those whose approval it has in the space and whose start it has not, with
+# their sub-issues, which it asks Linear for by their numbers, once more for
+# each team that has such cards, and not at all when none has. It stops when
+# a team's map or the store cannot be read.
+#   linear_waiting <space> <team key>...
+linear_waiting() {
+  local space=$1 key teams records ask each data pages='' found
+  shift
+  linear_tools
+  key=$(linear_saved_key) || exit 1
+  teams=$(printf '%s\n' "$@" | jq -Rcn '[inputs]')
+  records=$(moves_records) || exit 1
+  ask=$(jq -cn --argjson records "$records" --arg space "$space" --argjson teams "$teams" "$WAITING_NAMED" 2>/dev/null) ||
+    die "could not tell which cards of '$space' wait to start from what ocnus recorded of them."
+  if [ "$(printf '%s' "$ask" | jq -r '.plain | length')" != 0 ]; then
+    data=$(waiting_pages "$key" "$WAITING_QUERY" \
+      "$(printf '%s' "$ask" | jq -c --argjson types "$WAITING_TYPES" '{teams: .plain, types: $types}')") || exit 1
+    pages+=$data$'\n'
+  fi
+  while IFS= read -r each; do
+    [ -n "$each" ] || continue
+    data=$(waiting_pages "$key" "$WAITING_NAMED_QUERY" \
+      "$(printf '%s' "$ask" | jq -c --argjson each "$each" --argjson types "$OPEN_TYPES" \
+        '{mapped: .mapped, team: $each.team, numbers: $each.numbers, types: $types}')") || exit 1
+    pages+=$data$'\n'
+  done <<< "$(printf '%s' "$ask" | jq -c '.named[]')"
   found=$(printf '%s' "$pages" | jq -cs "$WAITING_SHAPE" 2>/dev/null) || found=
   case $found in
     '{'*) printf '%s\n' "$found" ;;
@@ -2015,11 +2134,17 @@ linear_comment() {
 # in handoff.sh): it takes a card that is not closed yet to its team's first
 # canceled status, from wherever it is.
 #
-# A team can choose another status at some of those moves, and at two more
+# A team can choose another status at each of those moves, and at three more
 # that move no card by ocnus's own rule, by its name, or to leave its cards
-# where they are (moves.sh): built, when the build step hands off done,
-# reviewed, when the review step does, and prs-open, the move sdlc-pr makes
-# with review. The rules above hold for the status a team names too.
+# where they are (moves.sh): written-up, when the write-up phase asks the
+# human to approve the card, approved, started, built, when the build step
+# hands off done, reviewed, when the review step does, prs-open, the move
+# sdlc-pr makes with review, and merged, the merge's. Each card goes by its
+# own team's map, so a sub-issue the approval moves, and the card a slice was
+# sliced from at the slice's start and its merge, go by theirs. The rules
+# above hold for the status a team names too. A card that ends with nothing
+# merged, such as a research card once it is closed, goes to its team's
+# first completed status whatever its map says (completed, in linear_move).
 
 # The kinds of status a card moves through, in order. A card in a completed
 # status, or one of any other kind, is closed.
@@ -2062,32 +2187,46 @@ APPROVED_QUERY='query($team: String!, $number: Float!) {
 
 # From the answer to MOVE_QUERY, PARENT_QUERY or APPROVED_QUERY, on stdin,
 # what to do with each card: a list of {card, plan}, the card first and then,
-# for approved, each of its sub-issues, or for started and completed, its
-# parent, if it has one, marked parent: true; or "none" when Linear has no
-# such card. $card is the card's ID, $to is where to move to, approved,
-# started, built, reviewed, review, completed or canceled, $order is
-# MOVE_ORDER, and $map holds the status each team names for this move, by the
-# team's key, like {"ACME": "QA"}. A card whose team $map names, by the team
-# its ID starts with, moves to that team's status of that name, or else to its
-# one status of that name in any case; one whose team has neither is
-# "missing". Any other card's target is the status of the move's kind that
-# comes first in the card's team's order (approved is the first unstarted
-# one); for review it is the started status that comes last, which in a team
-# with one started status is that one. built and reviewed have no kind: a
-# card moves at them only by its team's map, and linear_move asks for no plan
-# without one. A card moves only when the target is further along: a later
-# kind, or a later place within the same kind; but to canceled, which is no
-# place in that order, any card that is not closed moves. For completed, a
-# parent that would move stays instead while any of its sub-issues other than
-# the card is open, with a plan of "open" naming them and how many it has in
-# all; and one with more sub-issues than were read is "unread", since one of
-# the rest may be open. An answer with a card in it that cannot be read did
-# not come from Linear, so none is moved.
+# for approved, each of its sub-issues, or for started, merged and completed,
+# its parent, if it has one, marked parent: true; or "none" when Linear has
+# no such card. $card is the card's ID, $to is where to move to, written-up,
+# approved, started, built, reviewed, review, merged, completed or canceled,
+# $order is MOVE_ORDER, and $map holds what each team's map says for this
+# move, by the team's key, like {"ACME": "QA", "XYZ": "leave"}: a status's
+# name, leave, or, for a team whose map cannot be read, {"why": <why>}
+# (move_map). A card goes by its own team's entry, the team its ID starts
+# with. One whose team names a status moves to that team's status of that
+# name, or else to its one status of that name in any case; one whose team
+# has neither is "missing". One whose team says leave has the plan "leave",
+# and one whose team's map cannot be read "badmap", with why: neither is
+# moved. Any other card's target is the status of the move's kind that comes
+# first in the card's team's order (approved is the first unstarted one, and
+# merged, a pull request's merge, the first completed one, as completed is,
+# where a card that merged nothing goes); for review it is the started status
+# that comes last, which in a team with one started status is that one.
+# written-up, built and reviewed have no kind: a card moves at them only by
+# its team's map, and linear_move asks for no plan without one. A card moves
+# only when the target is further along: a later kind, or a later place
+# within the same kind; but to canceled, which is no place in that order,
+# any card that is not closed moves. For merged and completed, a parent that
+# would move stays instead while any of its sub-issues other than the card
+# is open, with a plan of "open" naming them and how many it has in all; and
+# one with more sub-issues than were read is "unread", since one of the rest
+# may be open. An answer with a card in it that cannot be read did not come
+# from Linear, so none is moved.
+#
+# At merged, $landed is what the store holds of the merges, for a parent of
+# a team with a map: {teams, merged}, the teams with a map and every card
+# whose merge is recorded (move_landed). Such a parent's slice whose merge
+# is recorded counts as closed, wherever its team's map has put it, and
+# once none is open the parent's entry has whole: true, whatever its plan,
+# so that linear_move records the parent's own merge.
 MOVE_PLAN='
   def place: (.position | numbers) // 1000000;
   def card_id: if (.identifier | type) != "string" or (.identifier | test("^[A-Za-z][A-Za-z0-9]*-[0-9]+$") | not)
     then error("unreadable") else .identifier | ascii_upcase end;
-  (if $to == "review" then "started" elif $to == "approved" then "unstarted" else $to end) as $kind
+  (if $to == "review" then "started" elif $to == "approved" then "unstarted"
+   elif $to == "merged" then "completed" else $to end) as $kind
   | def plan($id):
       .state as $now
       | if (.id | type) != "string" or ($now.id? | type) != "string"
@@ -2097,13 +2236,16 @@ MOVE_PLAN='
       | (if $named == null then
            [.team.states.nodes[] | select(.type == $kind and (.id | type) == "string")]
            | sort_by(place) | if $to == "review" then last else first end
+         elif ($named | type) != "string" or $named == "leave" then null
          else
            [.team.states.nodes[] | select((.id | type) == "string" and (.name | type) == "string")] as $all
            | [$all[] | select(.name == $named)] as $same
            | [$all[] | select((.name | ascii_downcase) == ($named | ascii_downcase))] as $alike
            | if ($same | length) > 0 then $same[0] elif ($alike | length) == 1 then $alike[0] else null end
          end) as $target
-      | if $target == null and $named != null then {state: "missing", name: $named}
+      | if ($named | type) == "object" then {state: "badmap", why: ($named.why | tostring)}
+        elif $named == "leave" then {state: "leave"}
+        elif $target == null and $named != null then {state: "missing", name: $named}
         elif $target == null then {state: "notarget"}
         elif $now.id == $target.id then {state: "there", now: $now.name}
         elif $order[$now.type] == null or $now.type == "completed" then {state: "closed", now: $now.name}
@@ -2120,34 +2262,74 @@ MOVE_PLAN='
         elif (.children.nodes | type) != "array" then error("no list of sub-issues")
         else [.children.nodes[] | card_id as $id | {card: $id, plan: plan($id)}]
         end
-      + if ($to != "started" and $to != "completed") or .parent == null then []
+      + if ($to != "started" and $to != "merged" and $to != "completed") or .parent == null then []
         else .parent | card_id as $parent | plan($parent) as $plan
-          | if $to != "completed" or $plan.state != "move" then [{card: $parent, plan: $plan, parent: true}]
+          | (($parent | split("-") | .[0]) as $team | $to == "merged" and any($landed.teams[]; . == $team)) as $whole
+          | if $to == "started" or ($plan.state != "move" and ($whole | not))
+              then [{card: $parent, plan: $plan, parent: true}]
             elif (.children.nodes | type) != "array" or (.children.pageInfo.hasNextPage | type) != "boolean"
               then error("no list of sub-issues")
             else [.children.nodes[]
                 | if (.state.type? | type) != "string" then error("unreadable") else . end
                 | {id: card_id, type: .state.type}] as $subs
-              | [$subs[] | select(.id != $card and $order[.type] != null and .type != "completed") | .id] as $open
-              | if .children.pageInfo.hasNextPage then [{card: $parent, plan: {state: "unread"}, parent: true}]
+              | [$subs[] | select(.id != $card and $order[.type] != null and .type != "completed")
+                  | select(($whole and (.id as $id | any($landed.merged[]; . == $id))) | not) | .id] as $open
+              | if .children.pageInfo.hasNextPage
+                  then [{card: $parent, plan: (if $plan.state == "move" then {state: "unread"} else $plan end), parent: true}]
                 elif ($open | length) > 0
-                  then [{card: $parent, plan: {state: "open", now: $plan.was, open: $open, total: ($subs | length)}, parent: true}]
-                else [{card: $parent, plan: $plan, parent: true}]
+                  then [{card: $parent, parent: true,
+                         plan: (if $plan.state == "move" then {state: "open", now: $plan.was, open: $open, total: ($subs | length)}
+                           else $plan end)}]
+                else [{card: $parent, plan: $plan, parent: true} + (if $whole then {whole: true} else {} end)]
                 end
             end
         end
   end'
 
+# What each team's map says for a move, for MOVE_PLAN, as one line of JSON:
+# the map given, which holds the entry of the card's own team, $4, when it
+# has one, with that of each other team that has a card in Linear's answer
+# to the move's question, a sub-issue's at the approval and the parent's at
+# a slice's start and its merge. A team that maps nothing for the move has no entry, and
+# one whose map cannot be read has why, so that its cards alone are not
+# moved (moves_entry).
+#   move_map <Linear's answer> <move> <the map so far, as JSON> <the card's team>
+move_map() {
+  local data=$1 move=$2 map=$3 own=$4 teams team entry why more
+  teams=$(printf '%s' "$data" | jq -r '.issues.nodes[0]? | objects
+    | [(.children.nodes[]?.identifier?), .parent.identifier?]
+    | map(strings | ascii_upcase | select(test("^[A-Z][A-Z0-9]*-[0-9]+$")) | sub("-[0-9]+$"; ""))
+    | unique | .[]' 2>/dev/null) || teams=''
+  for team in $teams; do
+    [ "$team" != "$own" ] || continue
+    if entry=$(moves_entry "$team" "$move" 2>&1); then
+      [ "$entry" != null ] || continue
+      more=$(jq -cn --argjson map "$map" --arg team "$team" --argjson entry "$entry" '$map + {($team): $entry}' 2>/dev/null) &&
+        map=$more
+    else
+      why=${entry#ocnus: }
+      more=$(jq -cn --argjson map "$map" --arg team "$team" --arg why "${why//$'\n'/ }" '$map + {($team): {why: $why}}' 2>/dev/null) &&
+        map=$more
+    fi
+  done
+  printf '%s\n' "$map"
+}
+
 # Ask Linear what to do with a card and, for approved, its sub-issues, or for
-# started and completed, its parent, and print the list MOVE_PLAN makes, as
-# one line of JSON; or stop and say why. The map is MOVE_PLAN's $map: the
-# status each team names for this move, by the team's key, or none.
-#   move_plans <card ID, in upper case> <approved|started|built|reviewed|review|completed|canceled> [<the map, as JSON>]
+# started, merged and completed, its parent, and print the list MOVE_PLAN
+# makes, as one line of JSON; or stop and say why. The map is MOVE_PLAN's
+# $map: what the card's own team's map says for this move, by the team's
+# key, or none. At a move a team can map that takes other cards with the
+# card, what each of their teams' maps says is added once Linear has named
+# them (move_map), unless the settings file holds no map at all. At merged,
+# so is what the store holds of the merges, MOVE_PLAN's $landed
+# (moves_landed, in moves.sh).
+#   move_plans <card ID, in upper case> <written-up|approved|started|built|reviewed|review|merged|completed|canceled> [<the map, as JSON>]
 move_plans() {
-  local card=$1 to=$2 map=${3:-'{}'} query=$MOVE_QUERY key vars data plans
+  local card=$1 to=$2 map=${3:-'{}'} query=$MOVE_QUERY key vars data plans move landed='{"teams":[],"merged":[]}'
   case $to in
     approved) query=$APPROVED_QUERY ;;
-    started | completed) query=$PARENT_QUERY ;;
+    started | merged | completed) query=$PARENT_QUERY ;;
   esac
   linear_tools
   key=$(linear_saved_key) || exit 1
@@ -2155,8 +2337,14 @@ move_plans() {
     '{team: $team, number: ($number | tonumber)}' 2>/dev/null) ||
     die "'$card' is not a card ID like ABC-122."
   data=$(linear_ask "$key" "$query" "$vars") || exit 1
+  move=$(move_of "$to")
+  if is_mapped_move "$move" && move_takes_others "$move" && moves_any; then
+    map=$(move_map "$data" "$move" "$map" "${card%-*}")
+  fi
+  [ "$to" != merged ] || ! moves_any || landed=$(moves_landed)
   plans=$(printf '%s' "$data" |
-    jq -c --arg card "$card" --arg to "$to" --argjson order "$MOVE_ORDER" --argjson map "$map" "$MOVE_PLAN" 2>/dev/null) || plans=
+    jq -c --arg card "$card" --arg to "$to" --argjson order "$MOVE_ORDER" --argjson map "$map" \
+      --argjson landed "$landed" "$MOVE_PLAN" 2>/dev/null) || plans=
   case $plans in
     '['*) printf '%s\n' "$plans" ;;
     '"none"') die "Linear has no card $card that the saved key can see." ;;
@@ -2167,9 +2355,11 @@ move_plans() {
 # Move one card by its plan from MOVE_PLAN, and read the change back: the
 # card has to be in the status asked for. It says where the card is now, or
 # stops and says why it was not moved. A parent whose other slices are open
-# stays where it is, which is not a failure. A card whose team's map names a
-# status the team does not have is not moved, and that is one.
-#   move_by_plan <card ID> <its plan, as JSON> <approved|started|built|reviewed|review|completed|canceled>
+# stays where it is, which is not a failure, and neither is a card whose
+# team's map leaves it where it is. A card whose team's map names a status
+# the team does not have is not moved, and that is one, as is a card whose
+# team's map cannot be read.
+#   move_by_plan <card ID> <its plan, as JSON> <written-up|approved|started|built|reviewed|review|completed|canceled>
 move_by_plan() {
   local card=$1 plan=$2 kind key data saved
   case $3 in
@@ -2179,6 +2369,8 @@ move_by_plan() {
   esac
   case $(printf '%s' "$plan" | jq -r '.state' 2>/dev/null) in
     move) ;;
+    leave) say "$card stays where it is: team ${card%-*}'s map leaves it there at $(move_of "$3")"; return ;;
+    badmap) die "$(printf '%s' "$plan" | jq -r '.why')" ;;
     there) say "$card is in $(printf '%s' "$plan" | jq -r '.now') already"; return ;;
     past) say "$card stays in $(printf '%s' "$plan" | jq -r '.now'), which is past $(printf '%s' "$plan" | jq -r '.name'): a card only moves forward"; return ;;
     closed) say "$card stays in $(printf '%s' "$plan" | jq -r '.now'), which is closed: a card that is done or canceled is never moved"; return ;;
@@ -2209,25 +2401,39 @@ NOT_MOVED_RE='^([A-Z][A-Z0-9]*-[0-9]+) was not moved in Linear(: (.*))?$'
 # last started one, or leave it where it is and say why. For approved, each of
 # the card's sub-issues is moved after it the same way, by its own team's
 # statuses: each card on its own, so one that stays or cannot be moved never
-# keeps another from moving. For started and completed, the card's parent, if
-# it has one, is moved after it the same way, by its own team's statuses; for
-# completed only once the card itself is closed, so a card that was not moved
-# leaves its parent untried, and only once every other sub-issue of the
-# parent is closed too. It says one line for each card: where it is now, or
-# "<card> was not moved in Linear: <why>". It returns 1 when a card was not
-# moved; when Linear cannot be asked, that is the card itself. For canceled
-# the card alone is moved, to its team's first canceled status, from any
-# status that is not closed.
+# keeps another from moving. For started, merged and completed, the card's
+# parent, if it has one, is moved after it the same way, by its own team's
+# statuses; for merged and completed only once the card itself is closed, so
+# a card that was not moved leaves its parent untried, and only once every
+# other sub-issue of the parent is closed too. It says one line for each
+# card: where it is now, or "<card> was not moved in Linear: <why>". It
+# returns 1 when a card was not moved; when Linear cannot be asked, that is
+# the card itself. For canceled the card alone is moved, to its team's first
+# canceled status, from any status that is not closed.
 #
-# At a move a team can map, built, reviewed or review, which is prs-open, the
-# card goes by its own team's map first (moves.sh). leave keeps it where it
-# is, as does no map at built and reviewed, which move no card by ocnus's
-# own rule: both say so, and ask Linear nothing. A status's name is the
+# merged is a pull request's merge, and completed the end of a card that
+# merged nothing, such as a research card's close: both go to the team's
+# first completed status by ocnus's own rule, and completed whatever the map
+# says. At a move a team can map, every one but completed, the card goes by
+# its own team's map first (moves.sh): written-up, approved, started, built,
+# reviewed, review, which is prs-open, and merged. No map at written-up,
+# built and reviewed, which move no card by ocnus's own rule, keeps the card
+# where it is, and says so, asking Linear nothing. So does leave at a move
+# that moves the card alone. At approved, started and merged, which take
+# other cards with the card, Linear is asked all the same, for those cards go
+# by their own teams' maps (move_plans), and a card whose team's map says
+# leave stays where it is, with a line that says so. A status's name is the
 # card's target, which MOVE_PLAN finds by that name. A map that cannot be
-# read moves nothing, and says why.
-#   linear_move <card ID, in upper case> <approved|started|built|reviewed|review|completed|canceled>
+# read moves no card of its team, and says why.
+#
+# A sliced card of a team with a map counts as merged once none of its
+# slices is open, a slice whose merge is recorded counting as closed
+# (MOVE_PLAN): at merged, given the space the merge was recorded in, the
+# sliced card's own merge is recorded there too, whatever became of the
+# moves (merge_whole, in handoff.sh), with a line that says so.
+#   linear_move <card ID, in upper case> <written-up|approved|started|built|reviewed|review|merged|completed|canceled> [<space>]
 linear_move() {
-  local card=$1 to=$2 plans each out id role plan failed=0 card_failed=0 move entry map='{}'
+  local card=$1 to=$2 space=${3:-} plans each out id role plan failed=0 card_failed=0 move entry map='{}'
   move=$(move_of "$to")
   if is_mapped_move "$move"; then
     if ! entry=$(moves_entry "${card%-*}" "$move" 2>&1); then
@@ -2236,15 +2442,17 @@ linear_move() {
       return 1
     fi
     case $entry in
-      '"leave"')
-        say "$card stays where it is: team ${card%-*}'s map leaves it there at $move"
-        return 0 ;;
       null)
-        if [ "$to" != review ]; then
+        if ! move_has_rule "$move"; then
           say "$card stays where it is: team ${card%-*}'s map names no status for $move"
           return 0
         fi ;;
-      *) map=$(jq -cn --arg team "${card%-*}" --argjson name "$entry" '{($team): $name}') ;;
+      *)
+        if [ "$entry" = '"leave"' ] && ! move_takes_others "$move"; then
+          say "$card stays where it is: team ${card%-*}'s map leaves it there at $move"
+          return 0
+        fi
+        map=$(jq -cn --arg team "${card%-*}" --argjson to "$entry" '{($team): $to}') ;;
     esac
   fi
   if ! plans=$(move_plans "$card" "$to" "$map" 2>&1); then
@@ -2252,17 +2460,19 @@ linear_move() {
     say "$card was not moved in Linear${out:+: ${out//$'\n'/ }}"
     return 1
   fi
-  # One line for each card: its ID, whether it is the card's parent, then its
-  # plan.
+  # One line for each card: its ID, whether it is the card's parent, and a
+  # parent none of whose slices is open at merged is whole, then its plan.
   each=$(printf '%s' "$plans" |
-    jq -r '.[] | .card + " " + (if .parent == true then "parent" else "card" end) + " " + (.plan | tojson)' 2>/dev/null) || each=
+    jq -r '.[] | .card + " "
+      + (if .parent != true then "card" elif .whole == true then "whole" else "parent" end)
+      + " " + (.plan | tojson)' 2>/dev/null) || each=
   if [ -z "$each" ]; then
     say "$card was not moved in Linear: Linear's answer was not one ocnus can read"
     return 1
   fi
   while read -r id role plan; do
     [ -n "$id" ] || continue
-    if [ "$role" = parent ] && [ "$to" = completed ] && [ "$card_failed" = 1 ]; then
+    if [ "$role" != card ] && { [ "$to" = merged ] || [ "$to" = completed ]; } && [ "$card_failed" = 1 ]; then
       say "$id was not moved in Linear: its slice $card was not moved"
       failed=1
     elif out=$(move_by_plan "$id" "$plan" "$to" 2>&1); then
@@ -2271,8 +2481,9 @@ linear_move() {
       out=${out#ocnus: }
       say "$id was not moved in Linear${out:+: ${out//$'\n'/ }}"
       failed=1
-      [ "$role" = parent ] || [ "$id" != "$card" ] || card_failed=1
+      [ "$role" != card ] || [ "$id" != "$card" ] || card_failed=1
     fi
+    [ "$role" != whole ] || [ -z "$space" ] || merge_whole "$space" "$id" "$card"
   done <<< "$each"
   return "$failed"
 }
@@ -2289,11 +2500,12 @@ first_sentence() {
 # Move a card as linear_move does, for a command whose own work is done by
 # then and must not be undone by Linear: it never stops. It prints what
 # linear_move said, one line for each card, with only the first sentence of
-# why a card was not moved, and returns 1 when a card was not moved.
-#   linear_move_note <card ID, in upper case> <approved|started|built|reviewed|completed|canceled>
+# why a card was not moved, and returns 1 when a card was not moved. The
+# space, at merged, is the one the merge was recorded in (linear_move).
+#   linear_move_note <card ID, in upper case> <written-up|approved|started|built|reviewed|merged|completed|canceled> [<space>]
 linear_move_note() {
   local out line rc=0
-  out=$(linear_move "$1" "$2" 2>&1) || rc=1
+  out=$(linear_move "$1" "$2" "${3:-}" 2>&1) || rc=1
   while IFS= read -r line; do
     if [[ $line =~ $NOT_MOVED_RE ]] && [ -n "${BASH_REMATCH[3]}" ]; then
       say "${BASH_REMATCH[1]} was not moved in Linear: $(first_sentence "${BASH_REMATCH[3]}")"
@@ -2305,8 +2517,8 @@ linear_move_note() {
 }
 
 # The places `linear move` takes a card to, in the order a card goes through
-# them. done is the first completed status, which linear_move calls
-# completed.
+# them. done is the first completed status, where the merge of a pull
+# request takes a card, which linear_move calls merged.
 MOVE_WORDS='approved started review done'
 
 # Move a card forward in Linear, by the rules of linear_move: approved is its
@@ -2319,10 +2531,12 @@ MOVE_WORDS='approved started review done'
 # `task handoff`, so a move that cannot be made stops it, saying which card
 # was not moved, and why. A card that is there already, further on or closed
 # stays where it is, and so does a parent with slices still open, and that is
-# not a failure. review, the move sdlc-pr makes once every pull request is
-# open, goes by the card's team's map for prs-open, when it has one
+# not a failure. approved, started, review, the move sdlc-pr makes once
+# every pull request is open, which is prs-open, and done, which is merged,
+# go by each card's own team's map for that move, when it has one
 # (moves.sh): a name its team no longer has stops it too, and leave is not a
-# failure.
+# failure. No space is named, so the merge of a sliced card's last open
+# slice is not recorded here (linear_move).
 #   ocnus linear move <card> <approved|started|review|done>
 linear_move_cmd() {
   local card=${1:-} word=${2:-} to out line
@@ -2333,7 +2547,7 @@ linear_move_cmd() {
   in_list "$word" "$MOVE_WORDS" ||
     die "'$word' is not a place a card moves to. A card moves to one of: $MOVE_WORDS."
   to=$word
-  [ "$word" != done ] || to=completed
+  [ "$word" != done ] || to=merged
   if out=$(linear_move "$card" "$to" 2>&1); then
     say "$out"
     return

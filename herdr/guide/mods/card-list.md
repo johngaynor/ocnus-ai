@@ -79,3 +79,21 @@ It shows the cards of the space that is showing in two views, so that you can te
   The space comes from `ocnus space ls --json`, the cards, with their parents, places and blockers, from `ocnus task ls <space> --json`, and where each card stands, whether it is running, its status, its colour and its place in the order of need, with its time and its tokens, from `ocnus task log <space> --json` (see [Hand-offs](../hand-offs/stuck-agents.md)), joined by card ID.
   Whether a row has Close, and whether a close waits for its card, come from `task log` too, which reads them from herdr-core each time, as it reads the tabs.
   When `ocnus` is not on Herdr's `PATH`, it runs the copy the mod is linked from.
+
+## On the Dashboard
+
+While the Dashboard shows, the card list has every space's cards, each space's under a line with its name, drawn as that space's own list draws them (see [The Dashboard](../the-dashboard.md)).
+
+- **Its reads are every space's**: `ocnus task ls --all --json` for the cards and `ocnus task log --all --json` for where each stands, as often as it reads one space's.
+  It reads `task log` again as soon as a tab opens, closes or changes in any space, so an agent's change of state shows within 5 seconds, and a card's move to another step within 10.
+- **Agents has the cards running in each space**, in order of need within the space, and leaves out a space with no card running.
+  When no card runs in any space, one line says so.
+- **Linear has every space's open cards**, each space's under its parents as in its own list, or, for a space whose cards could not be listed, why, in the words of `task ls`, such as a space with no Linear team, and every other space's part shows.
+- **The toggle's counts are every space's added up**.
+- **Start and Close act in the card's own space**, and the Dashboard stays.
+  Start runs `ocnus task new <space> <card> --no-focus`, which opens the card's tab in its space without Herdr showing it.
+- **A click on a running card's row shows the card's space**, with its agent opened, as the same click opens it there (see [Opening an agent from it](../the-dashboard.md#opening-an-agent-from-it)).
+  It sets the card as the one whose agent is open, then shows its space as a click on that space in the Ocnus spaces panel does, with `ocnus space open` first for a space that is not open in Herdr.
+  So does a click on the row of a parent card that is running.
+  No row is marked as the open one on the Dashboard, and no other click leaves it.
+- **It tells the Dashboard by its folder**, the one `ocnus space ls --json` gives under the key `dashboard`, as it tells a space by the space's folder.

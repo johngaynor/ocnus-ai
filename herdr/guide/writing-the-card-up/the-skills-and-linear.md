@@ -46,10 +46,12 @@
     `sdlc-breakdown` runs it once the card is approved, for the cards a card or its slices depend on, and for a card in Todo that needs this one first.
   - `ocnus linear move <card> <approved|started|review|done>`: `approved` moves each of the card's sub-issues after it the same way, by its own team's statuses, and is the move your approval makes.
     For a slice, `started` and `done` move the card it was sliced from after it the same way: `started` as `task start` does, and `done` as the merge does, only once the slice is closed and every other sub-issue of that card is closed too, done, canceled or a duplicate.
+    For a card it was sliced from of a team with a map, a sub-issue whose merge ocnus has recorded counts as closed, wherever the map has put it, but `done` records no merge itself, as recording a merge does.
     While any is open the parent stays where it is, and the command names the open ones, as `ABC-100 stays in In Progress: 2 of its 3 slices are still open (ABC-123, ABC-124)`, and exits zero.
     A parent with more than 50 sub-issues is not moved, since one it did not read may be open, and neither is the parent of a slice that was not moved.
     In a team with one started status, `review` is that status.
-    When the card's team maps prs-open, `review` goes to the status the map names instead, or leaves the card where it is at `leave`, and a name the team no longer has moves nothing and exits non-zero, saying which name it could not find (see [Setting up a machine: team moves](../../../guide/setting-up/team-moves.md)).
+    When a card's team maps the move, which is approved for `approved`, started for `started`, prs-open for `review` and merged for `done`, the card goes to the status the map names instead, or stays where it is at `leave`, and a name the team no longer has moves nothing and exits non-zero, saying which name it could not find (see [Setting up a machine: team moves](../../../guide/setting-up/team-moves.md)).
+    Each card goes by its own team's map, a sub-issue that `approved` moves and the parent that `started` and `done` move too.
     A card already there, further on, done or canceled stays where it is, and the command says so and exits zero.
     A move that cannot be made, such as with Linear out of reach or a key without Write permission, exits non-zero, saying which card was not moved and why; the other cards still move.
 

@@ -5,7 +5,7 @@ A machine installed through npm gets changes only from a release: `ocnus update`
 Every push to `main` is published too, as a merge build under the npm tag `next`, which such a machine gets only when asked.
 A machine running from a clone gets whatever `git pull` brings.
 
-Run the tests with `npm test`, or one area with `npm test -- task` (the areas are the files in `test/` but `run.sh`, named without `.sh`).
+Run the tests with `npm test`, or one area with `npm test -- task-start` (the areas are the files in `test/` but `run.sh`, named without `.sh`).
 A run shows only the cases that fail, each with all it printed, and its last line says how many cases passed and how many failed, so one run tells you everything: keep its output, in a file if it is long, rather than run it again.
 The tests of the areas below use the real tools listed after each area, which have to be in `/usr/bin` or `/bin`:
 
@@ -28,7 +28,19 @@ The tests of the areas below use the real tools listed after each area, which ha
 - `runner`: `jq` and `perl`
 - `skills`: `jq`
 - `stack`: `git`, `jq` and `sqlite3`
-- `task`: `jq` and `sqlite3`
+- `task-agent`: `git`, `jq` and `sqlite3`
+- `task-billing`: `jq` and `sqlite3`
+- `task-chain`: `git`, `jq` and `sqlite3`
+- `task-close`: `git`, `jq` and `sqlite3`
+- `task-finish`: `git`, `jq` and `sqlite3`
+- `task-merges`: `git`, `jq` and `sqlite3`
+- `task-new`: `git`, `jq` and `sqlite3`
+- `task-recording`: `git`, `jq`, `perl` and `sqlite3`
+- `task-research`: `git`, `jq` and `sqlite3`
+- `task-setup`: `git`, `jq` and `sqlite3`
+- `task-start`: `git`, `jq`, `ps` and `sqlite3`
+- `task-start-card`: `git`, `jq` and `sqlite3`
+- `task-wake`: `git`, `jq` and `sqlite3`
 - `test-runs`: `jq`
 - `usage`: `jq` and `sqlite3`
 
@@ -51,7 +63,7 @@ It prints what it prints without the setting, and no case sees it.
 The `justfile` at the root has the `setup` recipe ocnus asks every repo for.
 It installs nothing today, since the tests need nothing installed in the checkout; anything a new worktree comes to need goes there.
 Its `made-by-setup` recipe lists the files `herdr-app check` writes into each mod folder it checks, `jsconfig.json` and the `.d.ts` files, so that `ocnus task finish` removes them with a task's worktree instead of counting them as work.
-They are the patterns of `herdr/.gitignore`, seen from the repo's root, and a case in `test/task.sh` fails when that file has a pattern the recipe does not print.
+They are the patterns of `herdr/.gitignore`, seen from the repo's root, and a case in `test/task-finish.sh` fails when that file has a pattern the recipe does not print.
 
 The CLI is `cli/ocnus`, which sets the paths and sources every file in `cli/lib/`, so a new file there needs no change to it.
 None of those files may run code as it loads that needs another of them loaded first: `case_each_lib_loads_alone` in `test/install.sh` fails, naming the file, until none does.
@@ -59,6 +71,7 @@ A test case is a function in its area's file whose name starts with `case_`, whi
 Any other function in an area's file is a helper, and a run refuses to start, naming it, while nothing in `test/` uses it.
 A new test area is a new file in `test/`, which `test/run.sh` finds by itself.
 The helpers every case has are in `test/helpers/`, a file for each concern, which `test/run.sh` sources for every case, so a new file there needs no change to it, and none of them is an area.
+What the areas of one family share, such as the `task-*` areas, is in `test/shared/<family>.sh`, which each of those areas sources itself, and which is not an area either.
 A new mod in `herdr/mods/` must be given a block of its own in `herdr/layouts/showcase.json`, the layout that places every mod ocnus links: `case_showcase_places_every_mod` in `test/install.sh` fails, naming the mod, until it is.
 A new mod also gets a docs file of its own, `herdr/guide/mods/<mod>.md`, and a row in What's here in `herdr/README.md` at its sorted place: a link to that file over the mod's path, then one sentence on what the mod is.
 A new layout gets `herdr/guide/layouts/<layout>.md` and its row the same way, and `case_every_mod_and_layout_has_its_file` in `test/docs.sh` fails, naming the mod or layout, until it has both.

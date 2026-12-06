@@ -15,25 +15,49 @@
 # for ACME-12. A mapped move still only takes a card forward, and never
 # moves a closed card, as linear.sh's moves do; a name the team no longer
 # has in Linear moves nothing, and says which name it could not find.
+#
+# A map can put a card that is not approved yet in a not-started status, and
+# keep an approved one out of one, so for a card of a team with a map, a
+# team that maps any move, ocnus tells that the card is approved, and that
+# it has started, from the hand-offs it recorded, not from the card's status
+# (moves_records). The chain (chain.sh) and `task ls --json` (linear.sh) go
+# by them for such a team, and by the card's status for any other. A map
+# can leave a merged card open too, such as in Ready to Deploy, so such a
+# team's card that blocks another is done once its merge is recorded, for
+# the chain, `task start` (task.sh) and `task ls --json` alike.
 
-# The moves, in the order a card goes through them. MAPPED_MOVES are those a
-# team can map so far: the rest follow ocnus's own rule whatever the file
-# says, `linear moves` refuses them, and a file that maps one is not valid
-# settings.
+# The moves, in the order a card goes through them. A team can map each of
+# them.
 MOVES='written-up approved started built reviewed prs-open merged'
-MAPPED_MOVES='built reviewed prs-open'
 
-# Whether a word is a move a team can map.
+# Whether a word is a move, which a team can map. completed, the move a card
+# that ends with nothing merged makes (linear.sh), is none.
 # shellcheck disable=SC2086
-is_mapped_move() { one_of "${1-}" $MAPPED_MOVES; }
+is_mapped_move() { one_of "${1-}" $MOVES; }
+
+# Whether ocnus's own rule moves a card at the move: at the others a card
+# moves only by its team's map (move_rule).
+move_has_rule() {
+  case ${1-} in approved | started | prs-open | merged) return 0 ;; *) return 1 ;; esac
+}
+
+# Whether the move takes other cards with the card: the approval moves the
+# card's sub-issues, and a slice's start and its merge move the card it was
+# sliced from (linear.sh). Each of those goes by its own team's map, and
+# only Linear says which cards they are.
+move_takes_others() {
+  case ${1-} in approved | started | merged) return 0 ;; *) return 1 ;; esac
+}
 
 # The move linear.sh makes when it moves a card to the place given: review,
 # the move sdlc-pr makes once every pull request is open, is prs-open, and
-# completed, the merge's, is merged.
+# merged, a pull request's merge, is merged. completed, where a card goes
+# when it ends with nothing merged, such as a research card's close, is no
+# move a team can map: it stays completed, and the card goes to its team's
+# first completed status whatever the map says.
 move_of() {
   case $1 in
     review) printf 'prs-open' ;;
-    completed) printf 'merged' ;;
     *) printf '%s' "$1" ;;
   esac
 }
@@ -80,14 +104,13 @@ and_list() {
 # What is wrong with a "teams", as jq: teams_why, given the value, is a
 # reason in the words settings.sh gives one in, or null when nothing is.
 # Each key is a team's key in upper case, as its cards' IDs start, and each
-# value holds "moves" alone: an object that maps each move a team can map
-# to a status's name or to leave. A name is plain text: not blank, and with
+# value holds "moves" alone: an object that maps each move a team maps to a
+# status's name or to leave. A name is plain text: not blank, and with
 # no control character, so that it stays on its line in what ocnus says.
 # settings.sh puts it before SETTINGS_JQ, so that a bad map makes the file
 # not valid settings, and MOVES_READ uses it too.
 TEAMS_DEF='
   def moves: "'"$MOVES"'" | split(" ");
-  def mapped_moves: "'"$MAPPED_MOVES"'" | split(" ");
   def words: if length > 1 then (.[:-1] | join(", ")) + " and " + .[-1] else join("") end;
   def teams_why:
     if type != "object"
@@ -104,8 +127,6 @@ TEAMS_DEF='
         else $entry.moves | to_entries[] | .key as $move | .value as $to
           | if (any(moves[]; . == $move) | not)
               then "its \"teams\" maps \($team)\u0027s \($move | tojson), which is not a move: the moves are \(moves | words)"
-            elif (any(mapped_moves[]; . == $move) | not)
-              then "its \"teams\" maps \($team)\u0027s \($move), which a team cannot map yet: it can map \(mapped_moves | words)"
             elif ($to | type) != "string" or ($to | explode | all(. == 32))
                 or ($to | explode | any(. < 32 or . == 127))
               then "its \"teams\" maps \($team)\u0027s \($move) to \($to | tojson), which is not the name of a status or leave"
@@ -130,26 +151,52 @@ MOVES_READ='
     | if $why != null then "!" + $why else .[0].teams[$team].moves[$move] // null | tojson end
   end'
 
-# What team $1's map says for the move $2: a status's name or leave, as a
-# JSON string, or null when the team maps nothing for it. It stops, as die
-# does, when the map cannot be read. With no settings file, or one that
-# never names "teams", no team maps anything, whatever else is in the file,
-# and it is not read with jq, so a move with no map is made as it was before
-# teams could map one, on a machine with no jq too.
-#   moves_entry <team key, in upper case> <move>
-moves_entry() {
-  local out fix='Fix that in the file, or move the file aside to go back to the defaults.'
-  if [ ! -f "$SETTINGS" ]; then printf 'null\n'; return 0; fi
+# From the settings file read with -s, the teams with a map, as a JSON list
+# of their keys: each team that maps a move. Every team's map is read, so
+# one that is not a map leaves none to go by, and a line starting with !
+# says why, as for MOVES_READ.
+MOVES_TEAMS='
+  if length == 0 then "!it is empty"
+  elif length > 1 then "!it holds more than one JSON value"
+  elif (.[0] | type) != "object" then "!it is not a JSON object"
+  elif (.[0] | has("teams") | not) then "[]"
+  else (.[0].teams | teams_why) as $why
+    | if $why != null then "!" + $why
+      else [.[0].teams | to_entries[] | select((.value.moves | length) > 0) | .key] | tojson end
+  end'
+
+# Print what the jq program $2 makes of the settings file, read with -s and
+# given TEAMS_DEF and the jq arguments after it, or $1 with no settings file
+# or one that never names "teams": no team maps anything then, whatever else
+# is in the file, and it is not read with jq, so a move with no map is made
+# as it was before teams could map one, on a machine with no jq too. It
+# stops, as die does, when the file cannot be read, or the program's line
+# starts with !, which says why.
+#   moves_read <what to print when no team maps anything> <the program> [<a jq argument>...]
+moves_read() {
+  local none=$1 program=$2 out fix='Fix that in the file, or move the file aside to go back to the defaults.'
+  shift 2
+  if [ ! -f "$SETTINGS" ]; then printf '%s\n' "$none"; return 0; fi
   [ -r "$SETTINGS" ] ||
     die "cannot read $SETTINGS, which holds each team's map. Check its owner and permissions, then run this again."
-  if ! grep -q '"teams"' "$SETTINGS"; then printf 'null\n'; return 0; fi
+  if ! grep -q '"teams"' "$SETTINGS"; then printf '%s\n' "$none"; return 0; fi
   command -v jq >/dev/null 2>&1 ||
     die "jq is not installed, so $SETTINGS, which holds each team's map, cannot be read. Install it, then run this again."
-  out=$(jq -rs --arg team "$1" --arg move "$2" "$TEAMS_DEF$MOVES_READ" "$SETTINGS" 2>&1) ||
+  out=$(jq -rs "$@" "$TEAMS_DEF$program" "$SETTINGS" 2>&1) ||
     die "$SETTINGS is not valid settings: it is not JSON ($(printf '%s' "$out" | head -n 1 | sed 's/^jq: //')). $fix"
   case $out in '!'*) die "$SETTINGS is not valid settings: ${out#!}. $fix" ;; esac
   printf '%s\n' "$out"
 }
+
+# Whether the settings file may hold a map at all: there is one, and it
+# names "teams". Without that no team maps anything (moves_read).
+moves_any() { [ -f "$SETTINGS" ] && grep -q '"teams"' "$SETTINGS" 2>/dev/null; }
+
+# What team $1's map says for the move $2: a status's name or leave, as a
+# JSON string, or null when the team maps nothing for it. It stops, as die
+# does, when the map cannot be read (moves_read).
+#   moves_entry <team key, in upper case> <move>
+moves_entry() { moves_read null "$MOVES_READ" --arg team "$1" --arg move "$2"; }
 
 # Whether the card's team maps the move: to a status's name or to leave. A
 # map that cannot be read counts as mapping it, so that the move is tried,
@@ -159,6 +206,87 @@ moves_mapped() {
   local entry
   entry=$(moves_entry "${1%-*}" "$2" 2>/dev/null) || return 0
   [ "$entry" != null ]
+}
+
+# The teams with a map, as a JSON list of their keys, like ["ACME"]: each
+# team that maps a move, to a status's name or to leave. It stops, as die
+# does, when the maps cannot be read (moves_read).
+moves_teams() { moves_read '[]' "$MOVES_TEAMS"; }
+
+# --- what the store holds of a card -----------------------------------------
+
+# For the teams with a map, what the hand-off store holds of each card's
+# approval, of its start and of its merge, as one line of JSON: the teams,
+# and for each space, the cards whose latest run there has an approval,
+# those whose latest run there has a start, and those whose merge is the
+# last thing recorded of them there, like
+#   {"teams":["ACME"],"spaces":{"demo":{"approved":["ACME-12","ACME-14"],"started":["ACME-12"],"merged":["ACME-12"]}}}
+# An approval is a done hand-off with start next, whatever step recorded it:
+# breakdown's, the human's or the setting's, and the quick step's. A start is
+# the row `task start` records once the card's tab is open, a start that is
+# done. A merge is a done row with merged next, as chain_merged (chain.sh)
+# reads one: pr's, whether ocnus's watch or a hand-off recorded it, and the
+# row ocnus records of a sliced card once its last open slice has merged
+# (linear_move, in linear.sh). A run of a card starts at its latest `new`
+# row, which `task new` records, so what an earlier run recorded counts no
+# more, and a card with no such row has one run.
+#
+# So a card of such a team is approved once it is among a space's approved
+# cards, or the card it was sliced from is, since a slice has no approval of
+# its own; and it waits to start until it is among the started ones, wherever
+# its team's map has put it in Linear meanwhile. A card of such a team that
+# blocks another is done once it is among the merged cards of any space, or
+# is closed in Linear, wherever its team's map has put it at its merge. The
+# store is this machine's: an approval or a merge recorded on another
+# machine is not known here.
+#
+# With no team mapped, the store is not read, and there are no spaces:
+# every card goes by its status. Without sqlite3, or with no store or no
+# hand-off in it yet, there are none either, so no card of a mapped team is
+# approved. It stops, as die does, when the maps cannot be read, or the
+# store cannot.
+moves_records() {
+  local teams rows
+  teams=$(moves_teams) || exit 1
+  if [ "$teams" = '[]' ] || ! have_sqlite || [ ! -e "$STORE" ] ||
+    [ "$(store "$STORE" "select count(*) from sqlite_master where type = 'table' and name = 'handoffs';")" = 0 ]; then
+    printf '{"teams":%s,"spaces":{}}\n' "$teams"
+    return 0
+  fi
+  rows=$(store -separator $'\t' "$STORE" "with runs as (
+      select space, card, coalesce(max(case when step = 'new' then id end), 0) as since, max(id) as last
+      from handoffs group by space, card)
+    select h.space, h.card,
+      max(case when h.status = 'done' and h.next = 'start' then 1 else 0 end),
+      max(case when h.step = 'start' and h.status = 'done' then 1 else 0 end),
+      max(case when h.id = r.last and h.status = 'done' and h.next = 'merged' then 1 else 0 end)
+    from handoffs h join runs r on r.space = h.space and r.card = h.card and h.id > r.since
+    group by h.space, h.card order by h.space, h.card;") ||
+    die "could not read $STORE, which holds each card's approval, its start and its merge, so ocnus cannot tell which cards of a team with a map are approved."
+  printf '%s\n' "$rows" |
+    jq -Rcn --argjson teams "$teams" '[inputs | select(length > 0) | split("\t") | select(length == 5)]
+      | {teams: $teams,
+         spaces: (reduce .[] as $r ({};
+           if $r[2] == "1" then .[$r[0]].approved += [$r[1]] else . end
+           | if $r[3] == "1" then .[$r[0]].started += [$r[1]] else . end
+           | if $r[4] == "1" then .[$r[0]].merged += [$r[1]] else . end)
+           | map_values({approved: (.approved // []), started: (.started // []), merged: (.merged // [])}))}' 2>/dev/null ||
+    die "could not read $STORE, which holds each card's approval, its start and its merge, so ocnus cannot tell which cards of a team with a map are approved."
+}
+
+# What the store holds of the merges, for a move at merged (MOVE_PLAN, in
+# linear.sh), as one line of JSON: the teams with a map, and every card
+# whose merge is the last thing recorded of it in any space, like
+#   {"teams":["ACME"],"merged":["ACME-12"]}
+# When the maps or the store cannot be read, it says there are none, and a
+# sliced card goes by the statuses of its slices alone.
+moves_landed() {
+  local records
+  if records=$(moves_records 2>/dev/null) &&
+    printf '%s' "$records" | jq -c '{teams, merged: ([.spaces[].merged[]?] | unique)}' 2>/dev/null; then
+    return 0
+  fi
+  printf '{"teams":[],"merged":[]}\n'
 }
 
 # --- the command ------------------------------------------------------------
@@ -259,30 +387,22 @@ moves_show() {
   settings_check
   say "Where team $team's cards go in Linear at each move:"
   for move in $MOVES; do
-    if ! is_mapped_move "$move"; then
-      where="$(move_rule "$move") (ocnus's own rule; a team cannot map it yet)"
-    else
-      entry=$(moves_entry "$team" "$move") || exit 1
-      case $entry in
-        null) where="$(move_rule "$move") (ocnus's own rule)" ;;
-        '"leave"') where="where it is ($team's map: leave)" ;;
-        *) where="$(printf '%s' "$entry" | jq -r '.') ($team's map)" ;;
-      esac
-    fi
+    entry=$(moves_entry "$team" "$move") || exit 1
+    case $entry in
+      null) where="$(move_rule "$move") (ocnus's own rule)" ;;
+      '"leave"') where="where it is ($team's map: leave)" ;;
+      *) where="$(printf '%s' "$entry" | jq -r '.') ($team's map)" ;;
+    esac
     printf '  %-10s  %s\n' "$move" "$where"
   done
-  # shellcheck disable=SC2086
-  say "A team can map $(and_list $MAPPED_MOVES): ocnus linear moves $team <move> <status|leave> sets one, and ocnus linear moves $team <move> --clear clears it."
+  say "A team can map each of these moves: ocnus linear moves $team <move> <status|leave> sets one, and ocnus linear moves $team <move> --clear clears it."
 }
 
 # Set team $1's move $2 to $3: a status's name, leave, or --clear.
 moves_set() {
   local team=$1 move=$2 to=$3 entry name when
   # shellcheck disable=SC2086
-  one_of "$move" $MOVES || die "'$move' is not a move. The moves are $(and_list $MOVES)."
-  # shellcheck disable=SC2086
-  is_mapped_move "$move" ||
-    die "a team cannot map $move yet: ocnus's own rule says where its cards go then. A team can map $(and_list $MAPPED_MOVES)."
+  is_mapped_move "$move" || die "'$move' is not a move. The moves are $(and_list $MOVES)."
   [ -n "$to" ] ||
     die "usage: ocnus linear moves <team> [<move> <status|leave|--clear>], like: ocnus linear moves ABC prs-open 'Code Review'"
   case $to in

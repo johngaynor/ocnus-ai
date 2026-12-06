@@ -41,10 +41,26 @@
 // conversation as its entry does in the list, drawn by the same function,
 // entry(). Esc, out of the agent's terminal, and "← Needs you" go back to the
 // list, by clearing ocnus.open.
+//
+// While the Dashboard shows, a Herdr space of its own whose folder `ocnus
+// space ls --json` gives under the key dashboard, the list has every space's
+// questions, from `ocnus task asks --all --json`, each space's under a line
+// with its name, in the order ordered() gives them, and the cards' titles
+// from `ocnus task ls --all --json`. A space with none is left out, and one
+// whose questions could not be listed says why under its name. The heading
+// counts them all. An answer goes to the question's own space, and the
+// Dashboard stays. An entry there has "Brief me & open →" and Something else
+// too, which set ocnus.open as they do in a space, and then show the card's
+// own space, where the opened agent shows it, as a click on that space in
+// the Ocnus spaces panel does: with the commands show.js gives, a copy of
+// that panel's own, for the Herdr space at its folder, or once `ocnus space
+// open` has opened it when Herdr has none. No other click leaves the
+// Dashboard.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, spaces, panes, terminals, theme, window, checking, appHome, shared, setShared, nextCommand } from "herdr";
+import { exec, spaces, panes, terminals, theme, window, checking, appHome, shared, setShared, nextCommand, run, layout, notify } from "herdr";
 import { opened, place, shut, nextCard, pullName } from "./opened.js";
+import { commands, opened as spaceOpened } from "./show.js";
 
 // How often to see whether another space is showing, or Herdr's tabs in it
 // have changed. A change in them is read at once, so a question shows within
@@ -61,6 +77,10 @@ const LIST_TIMEOUT_MS = 30000; // task ls waits up to 20s on Linear
 // task answer waits up to 30s for an agent to end its turn and 15s for it to
 // start on the answer, and a merge asks GitHub.
 const ANSWER_TIMEOUT_MS = 120000;
+// How long after `space open` has answered a click on the Dashboard looks,
+// among Herdr's spaces, for the space it opened, to show it: a few frames,
+// as the Ocnus spaces panel waits for the same reason (see show.js).
+const DRAWN_MS = 100;
 // The shared value that names the card whose agent is open, as {space, card}.
 const OPEN = "ocnus.open";
 const LOG_MS = 6000; // how often to read the open card's log again
@@ -95,6 +115,9 @@ const BUTTONS = new Map([
 ]);
 // The last row of an agent's own options, which opens the agent.
 const SOMETHING_ELSE = "Something else";
+// What the titles were read for on the Dashboard, in place of a space's
+// name: every space. No space can be called it.
+const ALL = Symbol("every space");
 
 // `herdr-app check` draws the mod once, with no space showing, which would
 // draw one line of text and none of the questions. It is given these to draw
@@ -112,7 +135,11 @@ const SOMETHING_ELSE = "Something else";
 // among slices: ABC-4, the second of three slices, under its brief and under
 // one being made; ABC-9, with no brief, why that could not be read, and then
 // a card with neither a parent nor slices; and ABC-1, with two slices of its
-// own, one with a title long enough to be cut short.
+// own, one with a title long enough to be cut short. Between the lines and the
+// opened agent it draws the Dashboard's list: two spaces' questions, each
+// under its name, one of them sent and one with its own options and so no
+// Something else, a space with none, which is left out, and one whose
+// questions could not be listed.
 const SAMPLE = {
   space: "demo",
   questions: [
@@ -168,6 +195,29 @@ const SAMPLE = {
     "demo/ABC-7/47": { state: "sent", label: "Approve" },
     "demo/ABC-8/p0c1d2e3f": { state: "failed", label: "Yes",
       said: "ABC-8's permission prompt p0c1d2e3f no longer waits: its terminal, t8, is no longer at a prompt, so it was answered in the tab. Nothing was sent." },
+    "site/WEB-7/pf1e2d3c4": { state: "sent", label: "Yes" },
+  },
+  // The Dashboard's list, as `task asks --all --json` gives it, and the
+  // titles `task ls --all --json` gives, by space.
+  board: [
+    { space: "shop", questions: [
+      { id: "61", card: "SHOP-2", kind: "merge", step: "pr", seconds: 900,
+        text: "Merge https://github.com/acme/shop/pull/4. ocnus's watch sees the merge on GitHub and records it; tell me here if you want a change instead.",
+        summary: null, options: ["merge", "a change you want made", "stop here"],
+        pulls: ["https://github.com/acme/shop/pull/4"], used: null },
+      { id: "62", card: "SHOP-5", kind: "choice", step: "define", seconds: 120,
+        text: "Should the export include cancelled orders?", summary: null, options: ["yes, marked as cancelled", "no"] },
+    ] },
+    { space: "quiet", questions: [] },
+    { space: "site", questions: [
+      { id: "pf1e2d3c4", card: "WEB-7", kind: "permission", step: "build", seconds: 45,
+        text: "Allow Bash to run: npm run build", summary: null, options: ["allow", "refuse"] },
+    ] },
+    { space: "notes", error: "could not read the hand-offs in /Users/me/.config/ocnus/handoffs.db. It may not be ocnus's store." },
+  ],
+  boardTitles: {
+    shop: { "SHOP-2": "Notes the customer sees", "SHOP-5": "Export orders as CSV" },
+    site: { "WEB-7": "Pricing page in two formats" },
   },
   opened: [
     { card: "ABC-4", log: "asking", tab: "conversation", brief: "made", slices: "slice" },
@@ -323,18 +373,19 @@ function shownFolder() {
   return space && !space.machine ? space.folder : null;
 }
 
-// What Herdr shows of the tabs in the spaces whose folder is `folder`, on
-// this computer: each tab's id and name, and each of its terminals' status
-// and app. An agent that asks, or is answered in its tab, changes these, so a
-// change in them is read at once. A pane's status has no word for hc's error,
-// so each terminal's own word, from terminals(), is in it too.
-function herdrSees(folder) {
-  if (folder === null) return "";
+// What Herdr shows of the tabs in the spaces whose folder is one of
+// `folders`, on this computer: each tab's id and name, and each of its
+// terminals' status and app. An agent that asks, or is answered in its tab,
+// changes these, so a change in them is read at once. A pane's status has no
+// word for hc's error, so each terminal's own word, from terminals(), is in
+// it too.
+function herdrSees(folders) {
+  if (folders.length === 0) return "";
   const word = new Map(terminals().map((t) => [t.address, t.status ?? null]));
   const tabs = new Set();
   const seen = [];
   for (const space of spaces()) {
-    if (space.machine || space.folder !== folder) continue;
+    if (space.machine || !folders.includes(space.folder)) continue;
     for (const tab of space.tabs) {
       tabs.add(tab.id);
       seen.push([tab.id, tab.name]);
@@ -344,6 +395,13 @@ function herdrSees(folder) {
     if (p.terminal && tabs.has(p.tab)) seen.push([p.tab, p.terminal, p.status, p.app, word.get(p.terminal) ?? null]);
   }
   return JSON.stringify(seen);
+}
+
+// Runs Herdr's commands, each [name, args], in the order given, as the Ocnus
+// spaces panel's show() does. Nothing is awaited between two, so Herdr draws
+// no frame between them (see show.js).
+function runAll(list) {
+  for (const [name, args] of list) run(name, args);
 }
 
 // Most urgent first: the questions in ocnus's order, oldest first, with the
@@ -391,17 +449,22 @@ export default class NeedsYou extends View {
   init(_props, cx) {
     this.cmd = "ocnus"; // the one on PATH, until that cannot start
     this.listed = null; // the spaces ocnus listed last
+    this.dashboard = null; // the Dashboard's folder, as ocnus listed it last
     this.listedAt = 0;
     this.key = null; // the folder that the questions on hand were read for
     this.space = null; // the ocnus space the shown Herdr space is, or null
     this.questions = null; // the questions read last, in ocnus's order
+    // On the Dashboard, each space's part of what was read last, in the
+    // order ocnus lists the spaces: { space, questions } or { space, error }.
+    this.board = null;
     this.error = null;
     this.busy = false;
     this.readAt = 0;
     this.seen = null; // what Herdr showed of the space's tabs when they were read
     this.again = false; // read again at the next look, as once an answer has ended
     this.drawn = null; // what the last redraw showed, to redraw only on a change
-    // The titles of the open cards of the space titlesFor, by card ID.
+    // The titles of the open cards of the space titlesFor, by card ID, or
+    // with titlesFor ALL, of every space's, by space (titlesOf).
     this.titles = new Map();
     this.titlesFor = null;
     this.titlesAt = 0;
@@ -410,6 +473,7 @@ export default class NeedsYou extends View {
     // failed with what ocnus said. Kept until ocnus no longer lists the
     // question.
     this.answers = new Map();
+    this.opening = null; // the space whose `space open` is running, from a click on the Dashboard
     // The opened agent: the card that what follows was read for, as
     // space/card, or null with none open.
     this.openKey = null;
@@ -477,10 +541,12 @@ export default class NeedsYou extends View {
   }
 
   // Read the questions again when another space is showing, when Herdr's
-  // tabs in it have changed, once an answer has ended, and every 4 seconds:
-  // so is a read that failed, which is tried again. A Herdr space that is not
-  // an ocnus space is looked up again only as often as the spaces are
-  // listed. Nothing is read while nobody can see the window.
+  // tabs in it have changed, or on the Dashboard in any space's, once an
+  // answer has ended, and every 4 seconds: so is a read that failed, which is
+  // tried again. A Herdr space that is not an ocnus space is looked up again
+  // only as often as the spaces are listed. Nothing is read while nobody can
+  // see the window. On the Dashboard, every space's questions are read at
+  // once, with `task asks --all`.
   look(cx) {
     if (window()?.visible === false) return;
     this.lookTitles(cx);
@@ -488,8 +554,8 @@ export default class NeedsYou extends View {
     if (this.busy) return;
     const folder = shownFolder();
     const key = folder ?? "";
-    const seen = herdrSees(folder);
-    const stale = this.space || this.error
+    const seen = herdrSees(this.foldersOf(folder));
+    const stale = this.space || this.board || this.error
       ? this.again || Date.now() - this.readAt >= DUE_MS || seen !== this.seen
       : Date.now() - this.readAt >= TITLES_MS;
     if (key === this.key && !stale) return;
@@ -499,19 +565,33 @@ export default class NeedsYou extends View {
     cx.spawn(async (cx) => {
       let space = null;
       let questions = null;
+      let board = null;
       let error = null;
       try {
         if (folder !== null && (!this.listed || key !== this.key || Date.now() - this.listedAt >= TITLES_MS)) {
           const r = await this.ocnus(["space", "ls", "--json"], { fallback: true });
-          const list = r.code === 0 ? parse(r.stdout)?.spaces : null;
-          if (Array.isArray(list)) {
-            this.listed = list;
+          const got = r.code === 0 ? parse(r.stdout) : null;
+          if (Array.isArray(got?.spaces)) {
+            this.listed = got.spaces;
+            this.dashboard = typeof got.dashboard?.folder === "string" ? got.dashboard.folder : null;
             this.listedAt = Date.now();
           } else {
             error = r.code === 0 ? OLD_CLI : failure(r, "ocnus space ls");
           }
         }
-        if (folder !== null && !error) space = (this.listed ?? []).find((s) => s.folder === folder)?.name ?? null;
+        if (folder !== null && !error && folder === this.dashboard) {
+          const r = await this.ocnus(["task", "asks", "--all", "--json"], { fallback: true });
+          const all = r.code === 0 ? parse(r.stdout)?.spaces : null;
+          if (Array.isArray(all)) {
+            board = all.map((p) => Array.isArray(p?.questions)
+              ? { space: String(p.space ?? ""), questions: p.questions.filter((q) => q !== null && typeof q === "object") }
+              : { space: String(p?.space ?? ""), error: p?.error || "ocnus task asks failed" });
+          } else {
+            error = r.code === 0 ? OLD_CLI : failure(r, "ocnus task asks --all");
+          }
+        } else if (folder !== null && !error) {
+          space = (this.listed ?? []).find((s) => s.folder === folder)?.name ?? null;
+        }
         if (space) {
           const r = await this.ocnus(["task", "asks", space, "--json"], { fallback: true });
           const got = r.code === 0 ? parse(r.stdout) : null;
@@ -522,16 +602,19 @@ export default class NeedsYou extends View {
         error = `Could not run ocnus: ${e?.message ?? e}`;
       }
       // A question ocnus no longer lists takes what became of its click with
-      // it. One still being sent keeps it until its answer has ended.
-      if (space && questions) {
-        const listed = new Set(questions.map((q) => keyOf(space, q)));
+      // it. One still being sent keeps it until its answer has ended. On the
+      // Dashboard, each space's questions do so for that space.
+      const read = space && questions ? [{ space, questions }] : (board ?? []).filter((p) => p.questions);
+      for (const p of read) {
+        const listed = new Set(p.questions.map((q) => keyOf(p.space, q)));
         for (const [k, a] of this.answers) {
-          if (k.startsWith(`${space}/`) && a.state !== "sending" && !listed.has(k)) this.answers.delete(k);
+          if (k.startsWith(`${p.space}/`) && a.state !== "sending" && !listed.has(k)) this.answers.delete(k);
         }
       }
       this.key = key;
       this.space = space;
       this.questions = questions;
+      this.board = board;
       this.error = error;
       this.readAt = started;
       this.seen = seen;
@@ -544,17 +627,25 @@ export default class NeedsYou extends View {
     });
   }
 
+  // The folders whose tabs are watched for the shown folder: its own, or on
+  // the Dashboard every space's, as ocnus listed them last.
+  foldersOf(folder) {
+    if (folder === null) return [];
+    return folder === this.dashboard ? (this.listed ?? []).map((s) => s.folder) : [folder];
+  }
+
   // Read the cards' titles when another space shows and every minute, on
   // their own: `task ls` asks Linear, which may be slow or out of reach, and
   // the questions never wait for it. They are read only for the space that
-  // is showing, once its questions have been.
+  // is showing, or on the Dashboard for every space, once its questions have
+  // been.
   lookTitles(cx) {
-    const space = this.space;
+    const space = this.board ? ALL : this.space;
     if (this.titlesBusy || !space || (shownFolder() ?? "") !== this.key) return;
     if (space === this.titlesFor && Date.now() - this.titlesAt < TITLES_MS) return;
     this.titlesBusy = true;
     cx.spawn(async (cx) => {
-      const titles = await this.readTitles(space);
+      const titles = await this.readTitles(space === ALL ? null : space);
       // A read that failed leaves the titles the space's last read gave.
       if (titles || space !== this.titlesFor) this.titles = titles ?? new Map();
       this.titlesFor = space;
@@ -565,22 +656,38 @@ export default class NeedsYou extends View {
   }
 
   // The titles of the space's open cards, by ID, or null when `task ls`
-  // cannot list them.
+  // cannot list them. With null, every space's, for the Dashboard, by space,
+  // from `task ls --all`: a space it could not list has none.
   async readTitles(space) {
-    try {
-      const r = await this.ocnus(["task", "ls", space, "--json"], { fallback: true, timeout: LIST_TIMEOUT_MS });
-      const statuses = r.code === 0 ? parse(r.stdout)?.statuses : null;
-      if (!Array.isArray(statuses)) return null;
+    const byId = (statuses) => {
       const titles = new Map();
-      for (const s of statuses) {
+      for (const s of Array.isArray(statuses) ? statuses : []) {
         for (const c of Array.isArray(s?.cards) ? s.cards : []) {
           if (typeof c?.id === "string" && typeof c.title === "string") titles.set(c.id.toUpperCase(), c.title);
         }
       }
       return titles;
+    };
+    try {
+      if (space === null) {
+        const r = await this.ocnus(["task", "ls", "--all", "--json"], { fallback: true, timeout: LIST_TIMEOUT_MS });
+        const all = r.code === 0 ? parse(r.stdout)?.spaces : null;
+        if (!Array.isArray(all)) return null;
+        return new Map(all.map((p) => [String(p?.space ?? ""), byId(p?.statuses)]));
+      }
+      const r = await this.ocnus(["task", "ls", space, "--json"], { fallback: true, timeout: LIST_TIMEOUT_MS });
+      const statuses = r.code === 0 ? parse(r.stdout)?.statuses : null;
+      return Array.isArray(statuses) ? byId(statuses) : null;
     } catch {
       return null;
     }
+  }
+
+  // The titles of the cards of `space`, by card ID, as they were read last:
+  // for that space alone, or on the Dashboard for every space.
+  titlesOf(space) {
+    if (this.titlesFor === ALL) return this.titles.get(space) ?? new Map();
+    return this.titlesFor === space ? this.titles : new Map();
   }
 
   // The card that Herdr's shared value ocnus.open names, as {space, card},
@@ -624,7 +731,7 @@ export default class NeedsYou extends View {
       cx.notify();
     }
     if (open) {
-      const title = this.titlesFor === open.space ? this.titles.get(open.card.toUpperCase()) : undefined;
+      const title = this.titlesOf(open.space).get(open.card.toUpperCase());
       if (title !== undefined && title !== this.openTitle) {
         this.openTitle = title;
         cx.notify();
@@ -643,7 +750,7 @@ export default class NeedsYou extends View {
   readLog(open, cx) {
     if (this.logBusy) return;
     const key = `${open.space}/${open.card}`;
-    const seen = herdrSees(shownFolder());
+    const seen = herdrSees(this.foldersOf(shownFolder()));
     if (this.logFor === key && seen === this.logSeen && Date.now() - this.logAt < LOG_DUE_MS) return;
     this.logBusy = true;
     this.logFor = key;
@@ -821,10 +928,12 @@ export default class NeedsYou extends View {
   // A redraw of a mod redraws the whole window, so only when what it draws
   // has changed. How long a question has waited is drawn in whole minutes.
   redraw(cx) {
-    const titles = this.titlesFor === this.space ? this.titles : new Map();
-    const drawn = JSON.stringify([this.key, this.space, this.error, (this.questions ?? []).map((q) =>
+    const shown = (space, questions) => (questions ?? []).map((q) =>
       [q.id, q.card, q.kind, q.step, waited(q.seconds), q.text, q.summary, q.options, q.pulls, q.used?.text ?? null,
-        titles.get(String(q.card ?? "").toUpperCase()) ?? null])]);
+        this.titlesOf(space).get(String(q.card ?? "").toUpperCase()) ?? null]);
+    const drawn = JSON.stringify([this.key, this.space, this.error, this.board
+      ? this.board.map((p) => [p.space, p.error ?? null, shown(p.space, p.questions)])
+      : shown(this.space, this.questions)]);
     if (drawn !== this.drawn) {
       this.drawn = drawn;
       cx.notify();
@@ -861,10 +970,49 @@ export default class NeedsYou extends View {
 
   // Something else: opens the card's agent on its conversation, where the
   // human answers in their own words, by setting Herdr's shared value
-  // ocnus.open to the card, which the opened agent shows. It answers nothing
-  // and runs no command. "Brief me & open →" calls it too.
-  open(space, q) {
+  // ocnus.open to the card, which the opened agent shows. It answers
+  // nothing. "Brief me & open →" calls it too. On the Dashboard it then
+  // shows the card's own space, since the opened agent shows a card only of
+  // the space that is showing.
+  open(space, q, cx) {
+    const dashboard = this.onDashboard();
     setShared(OPEN, { space, card: q.card });
+    if (dashboard) this.showSpace(space, cx);
+  }
+
+  // Whether the Dashboard shows, as the shown folder was last read.
+  onDashboard() {
+    const folder = shownFolder();
+    return folder !== null && folder === this.key && folder === this.dashboard;
+  }
+
+  // Shows the ocnus space `name`, from the Dashboard, as a click on it in the
+  // Ocnus spaces panel does (pick() there): with the commands show.js gives
+  // for the Herdr space at its folder, or, when Herdr has none, once `ocnus
+  // space open` has opened it with no error, with those spaceOpened() gives,
+  // after DRAWN_MS. One space opens at a time. When it cannot be opened, a
+  // notification shows what ocnus said, and the Dashboard stays.
+  showSpace(name, cx) {
+    const folder = (this.listed ?? []).find((s) => s.name === name)?.folder ?? null;
+    const open = folder === null ? null : spaces().find((s) => !s.machine && s.folder === folder);
+    if (open) {
+      runAll(commands(layout(), open));
+      return;
+    }
+    if (this.opening) return;
+    this.opening = name;
+    cx.spawn(async (cx) => {
+      let failed = null;
+      try {
+        const r = await this.ocnus(["space", "open", name]);
+        if (r.code !== 0) failed = said(r) || "ocnus space open failed";
+      } catch (e) {
+        failed = `Could not run ocnus: ${e?.message ?? e}`;
+      }
+      if (failed !== null) notify({ title: `Could not open ${name}`, body: failed, level: "error" });
+      else cx.timer.after(DRAWN_MS, () => runAll(spaceOpened(layout(), spaces(), folder)));
+      this.opening = null;
+    });
   }
 
   render() {
@@ -874,7 +1022,8 @@ export default class NeedsYou extends View {
     // Until the space that is showing has been read, nothing is drawn for it.
     const fresh = sample || (shownFolder() ?? "") === this.key;
     const questions = sample ? SAMPLE.questions : fresh && !this.error ? this.questions : null;
-    const titles = sample ? new Map(Object.entries(SAMPLE.titles)) : this.titlesFor === space ? this.titles : new Map();
+    const board = sample ? null : fresh && !this.error ? this.board : null;
+    const titles = sample ? new Map(Object.entries(SAMPLE.titles)) : this.titlesOf(space);
     const answers = sample ? new Map(Object.entries(SAMPLE.answers)) : this.answers;
     // The opened agent, in place of the list, while a card of the space
     // showing is open.
@@ -886,19 +1035,49 @@ export default class NeedsYou extends View {
     const line = (text, color) => div().py(4).text_size(12.5).text_color(color).whitespace_normal().child(text);
     let items;
     if (sample) {
+      const boardTitles = (s) => new Map(Object.entries(SAMPLE.boardTitles[s] ?? {}));
       items = [...entries(), line(NOT_A_SPACE, t.dim), line(OLD_CLI, t.blocked), line(NOTHING, t.dim),
-        ...this.samples(titles, answers, t)];
+        ...this.boardItems(SAMPLE.board, boardTitles, answers, line, t), ...this.samples(titles, answers, t)];
     } else if (!fresh) items = [line("Reading…", t.dim)];
     else if (this.error) items = [line(this.error, t.blocked)];
+    else if (board) items = this.boardItems(board, (s) => this.titlesOf(s), answers, line, t);
     else if (!space) items = [line(NOT_A_SPACE, t.dim)];
     else if (!questions?.length) items = [line(NOTHING, t.dim)];
     else items = entries();
-    const heading = space && Array.isArray(questions) ? `Needs you · ${questions.length}` : "Needs you";
+    // How many questions wait: in the space, or on the Dashboard in every space.
+    const waiting = board ? board.reduce((n, p) => n + (p.questions?.length ?? 0), 0) : questions?.length ?? 0;
+    const heading = board || (space && Array.isArray(questions)) ? `Needs you · ${waiting}` : "Needs you";
     return this.root(t, v_flex().size_full().min_h(0)
       .child(h_flex().h(46).flex_none().px(20).items_center().border_b(1).border_color(t.border)
-        .child(div().text_size(14).font_semibold().text_color(questions?.length ? t.blocked : t.muted).child(heading)))
+        .child(div().text_size(14).font_semibold().text_color(waiting ? t.blocked : t.muted).child(heading)))
       .child(v_flex().id("needs-you-list").flex_1().min_h(0).px(20).py(16).gap(12)
         .overflow_y_scrollbar().mode("always").children(items)));
+  }
+
+  // The list on the Dashboard: each space's questions, most urgent first as
+  // ordered() gives them, under a line with the space's name, or what `task
+  // asks --all` said for a space whose questions it could not list. A space
+  // with none is left out, and when none waits anywhere, one line says so.
+  // An entry here is drawn as in the question's own space, and its "Brief me
+  // & open →" and Something else show that space (open). `titlesOf` gives a
+  // space's titles, by card ID.
+  boardItems(board, titlesOf, answers, line, t) {
+    const items = [];
+    for (const p of board) {
+      if (!p.error && !p.questions.length) continue;
+      items.push(div().flex_none().pt(items.length ? 8 : 0).text_size(12).font_semibold().text_color(t.muted)
+        .truncate().child(p.space));
+      if (p.error) {
+        items.push(line(p.error, t.blocked));
+        continue;
+      }
+      const titles = titlesOf(p.space);
+      for (const q of ordered(p.questions)) {
+        items.push(this.entry(p.space, q, titles.get(String(q.card ?? "").toUpperCase()) ?? null,
+          answers.get(keyOf(p.space, q)) ?? null, t));
+      }
+    }
+    return items.length ? items : [line(NOTHING, t.dim)];
   }
 
   // The mod's root, round the list or the opened agent. It takes the
@@ -979,10 +1158,11 @@ export default class NeedsYou extends View {
   }
 
   // "Brief me & open →": opens the card's agent, as Something else does, by
-  // setting ocnus.open. It answers nothing and runs no command.
+  // setting ocnus.open, and on the Dashboard shows its space (open). It
+  // answers nothing.
   openLink(space, q, t) {
     return h_flex().justify_end().child(div().id(`ask-${q.id}-open`).flex_none().text_size(12).text_color(t.muted)
-      .cursor_pointer().hover((s) => s.opacity(0.8)).on_click(() => this.open(space, q)).child("Brief me & open →"));
+      .cursor_pointer().hover((s) => s.opacity(0.8)).on_click((_e, cx) => this.open(space, q, cx)).child("Brief me & open →"));
   }
 
   // A permission prompt's, an approval's or a merge's options as buttons in a
@@ -1022,7 +1202,7 @@ export default class NeedsYou extends View {
     return v_flex().gap(6)
       .children(options.map((o, i) => this.row(`ask-${q.id}-${i}`, i + 1, o, t,
         (_e, cx) => this.answer(space, q, o, o, cx))))
-      .child(this.row(`ask-${q.id}-else`, options.length + 1, SOMETHING_ELSE, t, () => this.open(space, q)));
+      .child(this.row(`ask-${q.id}-else`, options.length + 1, SOMETHING_ELSE, t, (_e, cx) => this.open(space, q, cx)));
   }
 
   row(id, n, text, t, action) {

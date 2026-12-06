@@ -54,7 +54,8 @@ ocnus task ls <space> [--json]
   | `parent` | The card it is a sub-issue of, as `{"id", "title", "subIssues", "done"}`, or `null` for a card with none. |
   | `place` | Where the card comes among its parent's sub-issues, from 1, in the order they were made. |
   | `blockedBy` | The cards that block it, each with its `id`, its `title` and its `status`, which is the `name` and the `type` of the status it is in: `[{"id", "title", "status": {"name", "type"}}]`, the form `linear read --json` gives them in. |
-  | `held` | `true` when the card is in a not-started status, such as Todo, and a card that blocks it, or that blocks its parent, is not done. |
+  | `waits` | `true` when the card waits to start: it is approved, and has not started. |
+  | `held` | `true` when the card waits to start, and a card that blocks it, or that blocks its parent, is not done. |
   | `waitsOn` | For a card that is held, the blockers that are not done, its own and then its parent's, each once, in the form of `blockedBy`. |
   | `blockersCut` | `true` when the card may have blockers that were not read, so that `blockedBy` and `waitsOn` may not be all of them and `held` goes by the ones that were read. |
 
@@ -68,15 +69,18 @@ ocnus task ls <space> [--json]
   - `blockedBy`: A blocker is listed done or not, and whatever team it is in.
     A card that is only related to it is not a blocker.
     A card nothing blocks has an empty list.
+  - `waits`: In a team that maps no move, that is a card in a not-started status, such as Todo, which is where your approval puts it.
+    In a team that maps a move, the status does not tell, so it goes by what ocnus recorded in the space, on this machine: your approval of the card, or of its parent, is recorded, and the card's start is not, whatever status the team's map has put it in (see [Setting up a machine: team moves](../../guide/setting-up/team-moves.md)).
+    A sliced card of such a team waits no more once one of its sub-issues has started or is done.
   - `held`: That is when `task start` holds a card (see [Starting the work](starting-the-work/holding-a-blocked-card.md)): a blocker that is canceled holds it, and one that is done does not.
-    A card in any other status is never held, whatever blocks it.
+    A card that does not wait to start is never held, whatever blocks it.
   - `waitsOn`: Empty for a card that is not held.
-  - `blockersCut`: That is so when Linear has more than 20 relations from other cards to the card, or to the parent of a card in a not-started status, or when Linear's answer left the card or that parent out.
+  - `blockersCut`: That is so when Linear has more than 20 relations from other cards to the card, or to the parent of a card that waits to start, or when Linear's answer left the card or that parent out.
 
   To say this, `--json` asks Linear up to two more questions after the list, each only when the list has something to ask about.
   The first is for the sub-issues of every parent the cards name, all in one question.
   It is read page by page to the last sub-issue, so a place or a count never stops short.
-  The second is for the blockers of the cards that another card is related to, and of the parents of the cards in a not-started status, 50 cards at a time.
+  The second is for the blockers of the cards that another card is related to, and of the parents of the cards that wait to start, 50 cards at a time.
   When either fails, or cannot be read to its end, the command fails rather than print a list without it.
   When it fails it prints nothing on stdout.
 - **Two teams' cards share a group when their statuses have the same name and the same type**, such as a Backlog of type `backlog` in each.

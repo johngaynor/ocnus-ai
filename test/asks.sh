@@ -1744,10 +1744,10 @@ needs_you_rest() {
 # shows its card's title from `task ls <space> --json`, and its kind's word.
 # Its buttons answer with a permission prompt's options as asks.sh has them,
 # and a merge's with sdlc-pr's change. Open PR opens the pull request and
-# runs nothing, and so does Something else, which sets ocnus.open for the
-# opened agent. task answer runs only in answer(), with the question's card,
-# its id and the option and no fallback, and the mod runs nothing but ocnus
-# and readlink. ✓ Sent comes from exit 0 alone, and a refusal shows what
+# runs nothing, and Something else answers nothing: it sets ocnus.open for
+# the opened agent. task answer runs only in answer(), with the question's
+# card, its id and the option and no fallback, and the mod runs nothing but
+# ocnus and readlink. ✓ Sent comes from exit 0 alone, and a refusal shows what
 # ocnus said and puts the buttons back. It looks every second, reads every 4
 # seconds, at once when Herdr's tabs change and once an answer has ended, and
 # not while the window is hidden. It has a line for each thing that stands in
@@ -1762,6 +1762,24 @@ needs_you_rest() {
 # there, every 6 seconds and at once when Herdr's tabs change, from the look
 # that stops while the window is hidden. Escape on its root goes back. Its
 # sample has an opened agent too.
+#
+# While the Dashboard shows, which it tells by the folder `space ls --json`
+# gives under the key dashboard, it reads `task asks --all --json` and the
+# titles from `task ls --all --json`, on the same timers, at once when
+# Herdr's tabs in any space change. It draws each space's entries under its
+# name, in ordered()'s order, with "Brief me & open →" and Something else as
+# in the space, leaves out a space with none, says why for one it could not
+# read, answers with the question's own space, and counts every space's
+# questions in its heading. Its sample has the Dashboard, with two spaces'
+# questions and one that could not be read.
+#
+# "Brief me & open →" and Something else run open(), which sets ocnus.open
+# first and then, only while the Dashboard shows, shows the card's space as
+# the Ocnus spaces panel's pick() shows a space, with the commands of the
+# mod's own copy of show.js, for the Herdr space at the folder `space ls`
+# gave for the space, or once `ocnus space open` has opened it. Nothing else
+# sets ocnus.open but going back and Next in the opened agent, and nothing
+# else shows a space, so an answer stays on the Dashboard.
 case_needs_you_mod_asks_ocnus() {
   local dir=$ROOT/herdr/mods/needs-you f sample body runner rest runs want allow refuse always change cards titled
   f=$dir/main.js
@@ -1772,7 +1790,9 @@ case_needs_you_mod_asks_ocnus() {
   NEEDS_YOU_CODE=$(awk '/^const SAMPLE = /{ skip = 1 } !skip && !/^ *\/\//{ print } skip && /^};/{ skip = 0 }' "$f")
   for want in '["space", "ls", "--json"]' '["task", "asks", space, "--json"]' '["task", "ls", space, "--json"]' \
     'const LINKED_AT = "/herdr/mods/needs-you";' '${appHome()}/mods/needs-you' 'cx.timer.every(LOOK_MS, ' \
-    '`Needs you · ${questions.length}`' 'ordered(questions).map((q) => this.entry(' \
+    '`Needs you · ${waiting}`' 'ordered(questions).map((q) => this.entry(' \
+    '["task", "asks", "--all", "--json"]' '["task", "ls", "--all", "--json"]' 'folder === this.dashboard' \
+    'board.reduce((n, p) => n + (p.questions?.length ?? 0), 0)' \
     '["permission", "Permission"]' '["approval", "Approve?"]' '["choice", "Asking"]' '["merge", "Merge?"]' \
     'q.kind === "merge" ? t.done : t.blocked' \
     'const NOT_A_SPACE = "This space is not an ocnus space.";' \
@@ -1831,7 +1851,7 @@ case_needs_you_mod_asks_ocnus() {
     '["merge", "Merge"]' "[\"$change\", \"Ask for changes\"]" 'o.charAt(0).toUpperCase() + o.slice(1)'; do
     case $NEEDS_YOU_CODE in *"$want"*) ;; *) fail "main.js does not have: $want" ;; esac
   done
-  # Open PR, and Something else, answer nothing and run no command.
+  # Open PR, and Something else, answer nothing, and Open PR runs no command.
   body=$(needs_you_method 'buttons(')
   case $body in *'q.kind === "merge" && Array.isArray(q.pulls)'*'this.pull('*) ;;
     *) fail "a merge has no Open PR button for each of its pull requests: $body" ;; esac
@@ -1840,14 +1860,28 @@ case_needs_you_mod_asks_ocnus() {
   for want in 'this.ocnus(' 'exec(' 'this.answer(' 'setShared('; do
     case $body in *"$want"*) fail "Open PR does more than open the pull request: $want" ;; esac
   done
-  body=$(needs_you_method 'open(')
-  case $body in *'setShared(OPEN, { space, card: q.card })'*) ;;
-    *) fail "Something else does not set ocnus.open to the card: $body" ;; esac
-  for want in 'this.ocnus(' 'exec(' 'this.answer('; do
-    case $body in *"$want"*) fail "Something else does more than open the agent: $want" ;; esac
-  done
+  # Something else sets ocnus.open, and then shows the card's space while the
+  # Dashboard shows.
+  body=$(needs_you_method 'open(space, q, cx)')
+  [ "$(tr -d ' \n' <<<"$body")" = 'open(space,q,cx){constdashboard=this.onDashboard();setShared(OPEN,{space,card:q.card});if(dashboard)this.showSpace(space,cx);}' ] ||
+    fail "Something else does not set ocnus.open to the card and then, on the Dashboard alone, show the card's space: $body"
+  case $(needs_you_method 'onDashboard(') in *'return folder !== null && folder === this.key && folder === this.dashboard;'*) ;;
+    *) fail "onDashboard() does not tell the Dashboard by the folder space ls gives under the key dashboard" ;; esac
+  case $(needs_you_method 'showSpace(name, cx)') in
+    *'const folder = (this.listed ?? []).find((s) => s.name === name)?.folder ?? null;'*) ;;
+    *) fail "showSpace() does not take the space's folder from what space ls gave" ;;
+  esac
+  [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -cF 'this.showSpace(')" = 1 ] ||
+    fail "main.js shows a space other than from open(): $(printf '%s\n' "$NEEDS_YOU_CODE" | grep -F 'showSpace(')"
+  [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -F 'setShared(' | LC_ALL=C sort | tr -s ' ')" = \
+    "$(printf '%s\n' ' setShared(OPEN, null);' ' setShared(OPEN, { space, card: q.card });' ' setShared(OPEN, { space: this.space, card });' | LC_ALL=C sort)" ] ||
+    fail "main.js sets ocnus.open other than in open(), back() and openNext(): $(printf '%s\n' "$NEEDS_YOU_CODE" | grep -F 'setShared(')"
+  [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -cF 'this.open(space, q, cx)')" = 2 ] ||
+    fail "main.js opens a card other than from Something else and Brief me & open →: $(printf '%s\n' "$NEEDS_YOU_CODE" | grep -F 'this.open(')"
+  dashboard_shows_a_space needs-you spaceOpened
   body=$(needs_you_method 'rows(')
-  for want in '(_e, cx) => this.answer(space, q, o, o, cx)' 'options.length + 1, SOMETHING_ELSE, t, () => this.open(space, q))'; do
+  for want in '(_e, cx) => this.answer(space, q, o, o, cx)' \
+    '.child(this.row(`ask-${q.id}-else`, options.length + 1, SOMETHING_ELSE, t, (_e, cx) => this.open(space, q, cx)));'; do
     case $body in *"$want"*) ;; *) fail "rows() does not have: $want" ;; esac
   done
   for want in 'const SOMETHING_ELSE = "Something else";' '.toLowerCase() === SOMETHING_ELSE.toLowerCase()'; do
@@ -1876,15 +1910,30 @@ case_needs_you_mod_asks_ocnus() {
     '.when(taken, (el) => el.child(this.status(st, t)))' '.when(!inOpened, (el) => el.child(this.openLink(space, q, t)))'; do
     case $body in *"$want"*) ;; *) fail "entry() does not have: $want" ;; esac
   done
-  # Brief me & open: sets ocnus.open, as Something else does, and nothing else.
+  # On the Dashboard: each space's entries under its name, in ordered()'s
+  # order, with its own space, drawn as in that space.
+  body=$(needs_you_method 'boardItems(')
+  [ -n "$body" ] || { fail "main.js has no boardItems()"; return; }
+  for want in 'if (!p.error && !p.questions.length) continue;' '.child(p.space)' 'items.push(line(p.error, t.blocked));' \
+    'for (const q of ordered(p.questions)) {' 'this.entry(p.space, q, ' 'answers.get(keyOf(p.space, q)) ?? null, t));' \
+    'return items.length ? items : [line(NOTHING, t.dim)];'; do
+    case $body in *"$want"*) ;; *) fail "boardItems() does not have: $want" ;; esac
+  done
+  case $(needs_you_method 'render(') in *'else if (board) items = this.boardItems(board, '*) ;; *) fail "render() does not draw the Dashboard with boardItems()" ;; esac
+  case $(needs_you_method 'foldersOf(') in *'folder === this.dashboard ? (this.listed ?? []).map((s) => s.folder) : [folder]'*) ;;
+    *) fail "foldersOf() does not watch every space's tabs on the Dashboard" ;; esac
+  case $(needs_you_method 'lookTitles(') in *'const space = this.board ? ALL : this.space;'*'this.readTitles(space === ALL ? null : space)'*) ;;
+    *) fail "lookTitles() does not read every space's titles on the Dashboard" ;; esac
+  # Brief me & open: opens the card's agent as Something else does, and
+  # nothing else.
   body=$(needs_you_method 'openLink(')
-  case $body in *'.on_click(() => this.open(space, q))'*'"Brief me & open →"'*) ;;
+  case $body in *'.on_click((_e, cx) => this.open(space, q, cx))'*'"Brief me & open →"'*) ;;
     *) fail "an entry has no Brief me & open → that opens the card's agent: $body" ;; esac
   for want in 'this.ocnus(' 'exec(' 'this.answer('; do
     case $body in *"$want"*) fail "Brief me & open → does more than open the agent: $want" ;; esac
   done
   # One function draws an entry, in the list and in the opened agent.
-  [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -c 'this\.entry(')" = 3 ] ||
+  [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -c 'this\.entry(')" = 4 ] ||
     fail "main.js draws a question other than by entry(): $(printf '%s\n' "$NEEDS_YOU_CODE" | grep 'this\.entry(')"
   case $(needs_you_method 'status(') in *'`✓ Sent: ${st.label}`'*) ;; *) fail "status() does not show ✓ Sent and the choice" ;; esac
   [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -c '✓ Sent')" = 1 ] || fail "main.js shows ✓ Sent outside status()"
@@ -1895,8 +1944,9 @@ case_needs_you_mod_asks_ocnus() {
   [ "$(printf '%s\n' "$body" | sed -n 2p)" = '    if (window()?.visible === false) return;' ] ||
     fail "look() does not stop first while the window is hidden: $body"
   # A read is due 4 seconds after the last one began, not after it ended.
-  for want in 'herdrSees(' 'seen !== this.seen' 'Date.now() - this.readAt >= DUE_MS' 'this.again ||' \
-    'const started = Date.now();' 'this.readAt = started;' 'this.lookOpen(cx);'; do
+  for want in 'herdrSees(this.foldersOf(folder))' 'seen !== this.seen' 'Date.now() - this.readAt >= DUE_MS' 'this.again ||' \
+    'const stale = this.space || this.board || this.error' 'const started = Date.now();' 'this.readAt = started;' \
+    'this.lookOpen(cx);' 'this.board = board;'; do
     case $body in *"$want"*) ;; *) fail "look() does not have: $want" ;; esac
   done
   # It runs a command only in ocnus(): ocnus, and readlink to find the copy
@@ -1915,9 +1965,11 @@ case_needs_you_mod_asks_ocnus() {
   for want in 'kind: "permission"' 'kind: "approval"' 'kind: "choice"' 'kind: "merge"' \
     'options: ["allow", "refuse"]' 'options: ["allow", "refuse", "allow from now on"]' '"something else"]' \
     'state: "sending"' 'state: "sent"' 'state: "failed"' 'opened: [' 'tab: "conversation"' 'tab: "trace"' \
-    'word: "Merged"' 'making: true' 'error: "'; do
+    'word: "Merged"' 'making: true' 'error: "' 'board: [' '{ space: "shop", questions: [' '{ space: "site", questions: [' \
+    '{ space: "quiet", questions: [] }' '{ space: "notes", error: "' 'boardTitles: {'; do
     case $sample in *"$want"*) ;; *) fail "main.js's sample does not have: $want" ;; esac
   done
+  case $(needs_you_method 'render(') in *'...this.boardItems(SAMPLE.board, '*) ;; *) fail "the check does not draw the Dashboard's sample" ;; esac
   [ "$(printf '%s\n' "$sample" | grep -o 'kind: "[a-z]*"' | head -n 1)" = 'kind: "merge"' ] ||
     fail "the sample's first question is not a merge, for the order to move"
   printf '%s\n' "$sample" | grep -qE 'pulls: \["[^"]+", "[^"]+"\]' || fail "the sample has no merge with two pull requests"
@@ -1933,11 +1985,13 @@ case_needs_you_mod_asks_ocnus() {
 # question whose used has no text, as when it is null or missing. opened.js
 # draws no cost of its own, so Conversation shows the entry's line. redraw()
 # compares used's text, so a change in the cost redraws, and the cost comes
-# with the questions, so main.js runs no command for it. The
+# with the questions, so main.js runs no command for it: on the Dashboard
+# too, where it reads every space's questions and titles with --all. The
 # mod words nothing of the cost itself: its labels, not the whole card, and
 # when there is none are ocnus's to say. Its sample, which `herdr-app check`
 # draws, has a merge with a cost, ABC-1, which it also opens on
-# Conversation, and one with none, ABC-10.
+# Conversation, and one with none, ABC-10, among the questions of its space,
+# above the Dashboard's.
 case_needs_you_shows_a_merges_cost() {
   local dir=$ROOT/herdr/mods/needs-you f body sample want style at_summary at_used at_buttons other log
   f=$dir/main.js
@@ -1977,18 +2031,22 @@ case_needs_you_shows_a_merges_cost() {
   # A change in the cost redraws.
   case $(needs_you_method 'redraw(') in *'q.used?.text'*) ;; *) fail "redraw() does not compare the merge's cost" ;; esac
   # The cost comes with the questions, from task asks: main.js runs no command
-  # for it, only these, of which linear place is the opened agent's slices.
+  # for it, only these, of which linear place is the opened agent's slices,
+  # the --all reads the Dashboard's, and space open shows a card's space
+  # from the Dashboard.
   [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -oE 'this\.ocnus\((\[[^]]*\]|refresh)' | LC_ALL=C sort)" = \
     "$(printf '%s\n' 'this.ocnus(["space", "ls", "--json"]' 'this.ocnus(["task", "answer", space, q.card, q.id, option]' \
       'this.ocnus(["task", "asks", space, "--json"]' 'this.ocnus(["task", "log", open.space, open.card, "--json"]' \
       'this.ocnus(["task", "ls", space, "--json"]' 'this.ocnus(["linear", "place", open.card, "--json"]' \
-      'this.ocnus(refresh' | LC_ALL=C sort)" ] ||
+      'this.ocnus(["task", "asks", "--all", "--json"]' 'this.ocnus(["task", "ls", "--all", "--json"]' \
+      'this.ocnus(["space", "open", name]' 'this.ocnus(refresh' | LC_ALL=C sort)" ] ||
     fail "main.js runs other commands than these: $(printf '%s\n' "$NEEDS_YOU_CODE" | grep -oE 'this\.ocnus\((\[[^]]*\]|refresh)')"
 
   # The sample: ABC-1's merge has a cost, as the card's own example words it,
   # ABC-10's has none, and ABC-1 opens on Conversation, with a log of its own.
+  # The merges are its space's questions', above the Dashboard's board.
   sample=$(awk '/^const SAMPLE = /{ on = 1 } on { print } on && /^};/{ exit }' "$f")
-  [ "$(printf '%s\n' "$sample" | awk '/\{ id: "/ { match($0, /card: "[A-Z]+-[0-9]+"/); card = substr($0, RSTART + 7, RLENGTH - 8) }
+  [ "$(printf '%s\n' "$sample" | awk '/^  board: \[/{ exit } /\{ id: "/ { match($0, /card: "[A-Z]+-[0-9]+"/); card = substr($0, RSTART + 7, RLENGTH - 8) }
       /used: / { u = $0; sub(/.*used: /, "", u); split(u, w, /[ ,}]/); print card, w[1] }')" = 'ABC-1 {
 ABC-10 null' ] || fail "the sample's merges are not ABC-1 with a cost and ABC-10 with none: $sample"
   printf '%s\n' "$sample" | grep -qF 'text: "1.2M tokens, ≈$3.10 at API prices"' || fail "the sample's cost is not the card's example"

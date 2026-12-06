@@ -32,10 +32,11 @@ Usage:
                                        build, research, reviewer or verifier
   ocnus task ls <space> [--json]       list the open cards of the space's Linear teams, by status
   ocnus task ls --all [--json]         the same for every space at once, each card with its space
-  ocnus task new <space> <card> [--quick]
+  ocnus task new <space> <card> [--quick] [--no-focus]
                                        write a card up: an agent defines, plans and breaks it down,
                                        or for a research card answers its question on the card
-                                       (--quick: write a small card up in one short step instead)
+                                       (--quick: write a small card up in one short step instead;
+                                       --no-focus: open its tab without Herdr showing it)
   ocnus task start <space> <card> [--type <type> --title <title>] [<repo>[:<group>[,<group>...]] ...]
                                        start the work: a worktree per repo, opened as a tab
                                        where the agent builds the card
@@ -119,6 +120,10 @@ Usage:
                                        its conversation; --new starts another, --close ends one at
                                        once, and --show has one show, each by the ID --json gives
                                        it (--json for programs)
+  ocnus brainstorm --dashboard [--new | --close <chat> | --show <chat>] [--json]
+                                       the same for the Dashboard's own Brainstorm chats, which are
+                                       no space's: each knows every space's repos and teams, and
+                                       asks which space a card belongs to before it makes one
   ocnus linear key                    save your Linear API key, so ocnus can read and write Linear cards
                                        (it says when the key can read cards but not change them)
   ocnus linear read <card> [--json]    print a card whole: its head, with the cards that block it,
@@ -147,13 +152,14 @@ Usage:
   ocnus linear move <card> <approved|started|review|done>
                                        move a card forward in Linear: to its team's first
                                        not-started status (Todo) with its sub-issues, its first
-                                       started status, its last started one (In Review), or Done
+                                       started status, its last started one (In Review), or
+                                       Done, or where the team's map puts it
   ocnus linear archive [on|off|--json] say whether a merged card is archived in Linear, or turn
                                        that on or off (--json for programs)
   ocnus linear moves <team> [<move> <status|leave|--clear>]
                                        say where a team's cards go in Linear at each of ocnus's
-                                       moves, or set built, reviewed or prs-open to one of the
-                                       team's statuses, by its name, or to leave, or clear it
+                                       moves, or set one to one of the team's statuses, by its
+                                       name, or to leave, or clear it
   ocnus tests [share|queue|--json]     say whether the runs of ocnus's own tests on this
                                        machine share its processors or go one at a time, or set it
                                        (--json for programs)
@@ -203,15 +209,19 @@ spaces. `space new` also marks the space's folder as trusted in Claude
 Code's own file (~/.claude.json), so an agent started there is not stopped
 by the trust question. It needs jq; without it Claude Code asks once.
 
-The Dashboard is a Herdr space of its own, where the sidebar's panels show
-every space at once: the Cards panel, the Steps panel and the Step counts
-section have each space's part under its name, from `task ls --all` and
-`task log --all`. `dashboard` shows it, making its Herdr space when none is
-open, and so does the Dashboard button above the Ocnus spaces panel's
-heading, on the default layout. Its folder is ~/.config/ocnus/dashboard,
+The Dashboard is a Herdr space of its own, where ocnus's panels show every
+space at once: the Cards panel, the Steps panel, the Step counts section,
+the card list and Needs you have each space's part under its name, from
+`task ls --all`, `task log --all` and `task asks --all`. `dashboard` shows
+it, making its Herdr space when none is open, and so does the Dashboard
+button above the Ocnus spaces panel's heading, on every layout. A card
+started there opens its tab with `task new --no-focus`, so the Dashboard
+stays. Its folder is ~/.config/ocnus/dashboard,
 beside the spaces folder, so it is no space. As with `space open`, the
 Herdr app has to be open, and as with `space new`, the folder is marked as
-trusted in Claude Code's own file.
+trusted in Claude Code's own file. On vibe, Brainstorm shows the
+Dashboard's own chats while it shows, which `brainstorm --dashboard` finds
+or starts in that folder.
 
 A task is one piece of work in a space, usually a Linear card.
 `task ls` lists the cards `task new` can be given: every card of the
@@ -219,11 +229,13 @@ space's Linear teams that is not done, cancelled or a duplicate, under its
 status. With --json, for programs, each card also says where it stands: its
 parent card, with how many sub-issues the parent has and how many of them
 are done, its place among them in the order they were made, the cards that
-block it, and whether it is held, with the cards it waits on. A card is held
-when it is in a not-started status and a card that blocks it, or its parent,
-is not done, which is when `task start` holds it. That asks Linear up to two
-more questions, for the sub-issues and for the blockers; the plain list asks
-for neither.
+block it, whether it waits to start, and whether it is held, with the cards
+it waits on. A card waits to start when it is in a not-started status, or,
+in a team with a map (see `linear moves` below), when ocnus has recorded its
+approval and not its start. A card is held when it waits to start and a card
+that blocks it, or its parent, is not done, which is when `task start` holds
+it. That asks Linear up to two more questions, for the sub-issues and for
+the blockers; the plain list asks for neither.
 `task ls` needs two things set once. `linear key` asks for a Linear API key
 and saves it (make one in Linear, under Settings, Account, Security & access,
 Personal API keys; Read permission is enough to list cards and for
@@ -260,6 +272,9 @@ instead, or change something. Approving runs task start, and no setting
 approves a quick card: the agent waits for you, with the breakdown approval
 off too. A card that fails a quick test, or that you want in full, gets the
 full write-up in the same tab. --quick is refused on a research card.
+With --no-focus, the card's tab opens in the space's Herdr space without
+Herdr showing it, or the space, which is made so when Herdr has none open:
+Herdr keeps showing what it shows, as the Dashboard's Start needs.
 Without --quick, sdlc-define offers the quick path itself: a card that looks
 small enough by those tests goes on to sdlc-quick in place of being defined,
 and you are asked that one question, with the breakdown approval off too. A
@@ -389,17 +404,33 @@ the key needs Write permission. A move that cannot be made never stops the
 step: the approval, `task start` and the merge say so in a note naming each
 card not moved, and sdlc-pr in its hand-off. `linear move` alone exits
 non-zero then, saying why.
-A team can choose where its cards go at the third of those points, its move
-called prs-open, and at two where ocnus's own rule moves no card: built, once
-the build step hands off done, and reviewed, once the review step hands off
-done. `linear moves <team>` shows where the team's cards go at each move,
-`linear moves <team> <move> <status|leave>` maps one of those three to a
-status of the team's, by its name, which Linear has to have, or to leave,
-which keeps its cards where they are, and --clear in place of the status
-puts it back to ocnus's own rule. A mapped move still only moves a card
-forward and never moves a closed one. A name the team no longer has moves
-nothing, and says which name it could not find: the built and reviewed
-hand-offs keep it in their flags, which `task log` shows.
+A team can choose where its cards go at each of those points, its moves
+called approved, started, prs-open and merged, and at three where ocnus's
+own rule moves no card: written-up, once the write-up phase asks you to
+approve the card, built, once the build step hands off done, and reviewed,
+once the review step hands off done. `linear moves <team>` shows where the
+team's cards go at each move, `linear moves <team> <move> <status|leave>`
+maps one of those seven to a status of the team's, by its name, which Linear
+has to have, or to leave, which keeps its cards where they are, and --clear
+in place of the status puts it back to ocnus's own rule. Each card goes by
+its own team's map: a sub-issue the approval moves, and the card a slice was
+sliced from at the slice's start and its merge, go by theirs. A research
+card's close merged nothing, so it goes to Done whatever the map says. A
+mapped move still only moves a card forward and never moves a closed one. A
+name the team no longer has moves nothing, and says which name it could not
+find: the hand-off that asks for your approval, the approval's, and the
+built and reviewed hand-offs keep it in their flags, which `task log` shows,
+`task start` in its own, and ocnus's watch in the merge's.
+For a card of a team with a map, a team that maps any move, ocnus tells that
+the card is approved, and that it has started, from the hand-offs it
+recorded on this machine, not from the card's status, which the map may have
+set: the chain (see `chain` below) starts such a card only once its approval
+is recorded, wherever the map has put it, and `task ls --json` says with
+"waits" whether a card is approved and not started. Such a card that blocks
+another is done once ocnus has recorded its merge, wherever the map has put
+it, such as Ready to Deploy, and a sliced card once the merge of its last
+open slice is recorded, which records its own: `task start`, the chain and
+`task ls --json` hold no card for it after that.
 Each skill also runs alone in an agent: `/sdlc-refresh ABC-122`,
 `/sdlc-build ABC-122`, `/sdlc-review ABC-122`, `/sdlc-pr ABC-122`.
 Once `task start` has opened the build tab, it puts the card's write-up
@@ -779,8 +810,13 @@ card's space when its teams hold the card's team, or else in the one space
 that lists the team. A card is ready when it is in a not-started status
 (Todo), its team is in a space's teams, its description has a Specification
 and a Plan, and every card that blocks it, or the card it was sliced from,
-is done; a canceled blocker still holds it. A ready card that was sliced
-starts through its first sub-issue that is not started, done or canceled.
+is done; a canceled blocker still holds it. In a team with a map (see
+`linear moves` above), the first of those goes by what ocnus recorded, in
+place of the card's status: your approval of the card, or of the card it was
+sliced from, is recorded, and the card's start is not; and a blocker of such
+a team is done once its merge is recorded too, wherever the map has put it.
+A ready card that was sliced starts through its first sub-issue that is not
+started, done or canceled.
 Each starts from its repos' default branches as they are after the merge.
 The merge's flags, which `task log` shows, name each card started and each
 card not started, with why. At a merge, the watch also comments in Linear
@@ -795,7 +831,8 @@ Nothing removes a relation. `task ready <space>` starts every ready card
 of the space's teams, whatever freed it: a blocker closed by hand in
 Linear, a start that stopped, a merge recorded while Linear could not be
 asked or the chain was off. It asks Linear for the cards that wait, 20 to a
-question, and says what became of each, commenting on none. The watch
+question, those of a team with a map by their numbers, from what ocnus
+recorded, and says what became of each, commenting on none. The watch
 runs it for every space once its last run is half an hour old, starting
 none whose team more than one space lists. With the chain off, the watch starts no card, at a merge or
 each half hour, and `task ready` still starts them when you run it. With no
