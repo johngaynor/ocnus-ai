@@ -62,9 +62,9 @@ It shows the cards of the space that is showing in two views, so that you can te
   | `in a stack on GitHub` | Its pull request is in a stack on GitHub with the one below it. |
   | `not in a stack on GitHub` | GitHub would not stack its pull request, as where stacks are not turned on for the repo, so it goes into the slice below's branch as it is. |
   | `a change on its way up` | A change pushed to the slice below's branch, or the slice below's merge, has not reached the slice's branch yet, which ocnus's watch brings there once its agent is not at work. |
-  | `can be merged now` | Its pull request is the lowest open one of its stack, waits on you to merge it and goes into the default branch, and the line is green. |
+  | `can be merged now` | Its pull request is the lowest open one of its stack, as ocnus's watch last saw it, waits on you to merge it and goes into the default branch, and the line is green. |
 
-  So a stack shows from its parent's rows: the slice at the bottom, which is built on no slice, says it can be merged now once its pull request waits on you, and each slice above it says which slice it is built on.
+  So a stack shows from its parent's rows: the slice at the bottom, which is built on no slice, says it can be merged now once its pull request is open and waits on you, and each slice above it says which slice it is built on.
   A card in no stack has no such line, nor has a slice of which none of these holds, such as the slice at the bottom before its pull request opens.
 - **Start runs `ocnus task new <space> <card>`**, as Start does in the Cards panel: one card starts at a time, the button reads Starting… until the command is done, and if it fails, a notification shows what it said.
   Once the card's tab is open, its row is a running one.

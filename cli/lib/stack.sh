@@ -465,10 +465,12 @@ task_stack() {
 #   - canMerge: true for the lowest open pull request of its stack: the card
 #     waits on its merge (merges_waiting), has no slice below whose merge is
 #     not recorded, and each repo's pull request goes into its default
-#     branch, as the record says, and ocnus's watch did not last see one
-#     of them closed without merging. A slice above one whose pull request
-#     was closed without merging is not one, as it is on that slice's branch
-#     until it is rebuilt.
+#     branch, as the record says, and ocnus's watch last saw its pull
+#     requests open, ready to merge or not, and none closed without merging.
+#     A card with no pull request yet, as when its pr step asks the human
+#     something before its first push, is not one, nor is a slice above one
+#     whose pull request was closed without merging, as it is on that
+#     slice's branch until it is rebuilt.
 # It reads, and changes nothing. With no stacks table, or a store it cannot
 # read, it prints {}.
 #   stack_fields <space> <the space's folder>
@@ -525,12 +527,14 @@ stack_fields() {
       [ "$tip" = "$sha" ] || git -C "$wt" merge-base --is-ancestor "$tip" "$sha" 2>/dev/null || coming=true
     done <<< "$rows"
     # What ocnus's watch last saw of the card's pull requests, as it writes
-    # it for each card that waits on its merge: a time, then closed while one
-    # was closed without merging.
+    # it for each card that waits on its merge (merges_saw): a time, then
+    # ready, open or conflict while one is open and none closed, or else
+    # closed, failed, merged or none, as for a card with no pull request.
     at='' seen=''
     { read -r at seen _ < "$ENT_HOME/merges/$name/$card"; } 2>/dev/null || true
     can=false
-    if [ "$unmerged" = 0 ] && [ "$ondefault" = 1 ] && [ "$seen" != closed ] &&
+    if [ "$unmerged" = 0 ] && [ "$ondefault" = 1 ] &&
+      case $seen in ready | open | conflict) true ;; *) false ;; esac &&
       printf '%s\n' "$latest" | awk -F "$sep" -v c="$card" '$1 == c && $2 == "pr" && $3 == "needs-human" { found = 1 } END { exit !found }'; then
       can=true
     fi

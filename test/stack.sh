@@ -1744,6 +1744,29 @@ case_stack_shows_in_task_ls_that_no_closed_pull_request_can_be_merged() {
     fail "task ls --json says a slice of a stack whose bottom pull request was closed can be merged: $got"
 }
 
+# A slice whose card waits on its merge before GitHub has its pull request,
+# as when its pr step asks the human something before its first push, has
+# no pull request that can be merged now: the watch has seen none open. Once
+# the watch sees it open, it can be merged now.
+case_stack_shows_in_task_ls_that_a_slice_with_no_pull_request_cannot_be_merged() {
+  two_waiting_demo
+  local got
+  gh_now "$(pr_of "$B2" "$PR2" OPEN "$B1")"
+  merges_pass
+  case $(cat "$HOME/.config/ocnus/merges/demo/ABC-101" 2>&1) in
+    *" none") ;;
+    *) fail "the watch did not see that ABC-101 has no pull request: $(cat "$HOME/.config/ocnus/merges/demo/ABC-101" 2>&1) $MERGES_OUT" ;;
+  esac
+  got=$(stacks_listed)
+  [ "$(printf '%s' "$got" | jq -c '."ABC-101"')" = "$(stack_is null null false false)" ] ||
+    fail "task ls --json says a slice with no pull request can be merged now: $got"
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_of "$B2" "$PR2" OPEN "$B1")"
+  merges_pass
+  got=$(stacks_listed)
+  [ "$(printf '%s' "$got" | jq -c '."ABC-101"')" = "$(stack_is null null false true)" ] ||
+    fail "task ls --json does not say the slice can be merged now once the watch has seen its pull request open: $got"
+}
+
 # In ocnus's own code, --force is only ever given to git with lease, to push
 # a stacked slice's own branch, once, in stack.sh, beside three worktree
 # remove --force: task.sh's, which it had before it, for a half-made task,
