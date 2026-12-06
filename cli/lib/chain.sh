@@ -201,8 +201,13 @@ chain_teams() {
 # of the card's space, or, for a card with no one space, of every space that
 # lists its team; one whose team no space lists has none, and is left for
 # that, as any such card is. A sub-issue is told the same way, by its own
-# team, with the card as the card it was sliced from. A card that blocks
-# another is done by its status either way.
+# team, with the card as the card it was sliced from.
+#
+# A card that blocks another is done once it is in a completed status. A map
+# can leave a merged card open, such as in Ready to Deploy, so a blocker of a
+# team with a map is done once its merge is recorded too, in any space,
+# wherever its map has put it: a sliced card's once its last open slice has
+# merged (merge_whole, in handoff.sh).
 CHAIN_VERDICTS='
   def lacks: if (.spec or .plan) | not then "no Specification and no Plan"
     elif .spec | not then "no Specification"
@@ -211,6 +216,7 @@ CHAIN_VERDICTS='
   def in_status: if .status == "" then "in a status ocnus could not read" else "in \(.status)" end;
   def team: .id | sub("-[0-9]+$"; "") | ascii_upcase;
   def mapped: team as $team | any($records.teams[]; . == $team);
+  def done: .type == "completed" or (mapped and (.id as $id | any($records.spaces[]?.merged[]?; . == $id)));
   def begun($rec): if mapped then (.id as $id | any($rec.started[]; . == $id)) else .type == "started" end;
   def over($rec): .type == "completed" or .type == "canceled" or begun($rec)
     or (mapped and any(.subs[]?; .type == "completed" or begun($rec)));
@@ -262,10 +268,10 @@ CHAIN_VERDICTS='
   | ((if $space == null then $spaces else [$space] end)
      | {approved: [.[] | $records.spaces[.].approved[]?], started: [.[] | $records.spaces[.].started[]?]}) as $rec
   | (if $space == null then [] else $past[$space] // [] end) as $done
-  | ([.blockers[] | select(.type != "completed" and .of == $c.id and $c.parent != null
+  | ([.blockers[] | select((done | not) and .of == $c.id and $c.parent != null
         and .parent == $c.parent and (.id as $b | any($done[]; . == $b)))]
      | if length == 1 then .[0].id else null end) as $below
-  | [.blockers[] | select(.type != "completed" and .id != $below)] as $open
+  | [.blockers[] | select((done | not) and .id != $below)] as $open
   | [$open[] | select(.type == "canceled")] as $gone
   | [$open[] | select(.type != "canceled")] as $waits
   | (if mapped and ($spaces | length) == 0 then null else unapproved($rec; .parent) end) as $not

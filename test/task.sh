@@ -1144,6 +1144,39 @@ case_task_start_says_the_blockers_were_not_checked() {
   esac
 }
 
+# A card of a team with a map that blocks another is done once its merge is
+# recorded, wherever the map has put it: with ABC mapping merged to Ready to
+# Deploy, task start holds ABC-122 while ABC-121, in Ready to Deploy, has no
+# merge recorded, and holds it no more once it has. A merge recorded of a
+# card of a team with no map frees nothing on its own: XYZ-7, in In Review,
+# holds ABC-122 whatever the store holds of it.
+case_task_start_holds_a_card_until_its_mapped_blockers_merge_is_recorded() {
+  task_demo api
+  team_map ABC merged 'Ready to Deploy'
+  local both='{"ABC-121":"Ready to Deploy","XYZ-7":"In Review"}'
+  linear_answers "$(blocked_card_answer ABC-122 'Insert task here' feat Todo "$both")" \
+    "$(blocked_card_answer ABC-122 'Insert task here' feat Todo "$both")" \
+    "$(blocked_card_answer ABC-122 'Insert task here' feat Todo '{"ABC-121":"Ready to Deploy"}')" \
+    "$(move_answer ABC-122 Todo)" "$(moved_answer 'In Progress')"
+  out=$("$E" task start demo ABC-122 2>&1) && fail "task start exited zero with no merge recorded: $out"
+  case $out in
+    *"  blocker   ABC-121, in Ready to Deploy, blocks ABC-122"$'\n'"  blocker   XYZ-7, in In Review, blocks ABC-122"$'\n'*) ;;
+    *) fail "did not hold ABC-122 for both of its blockers: $out" ;;
+  esac
+  made_nothing ABC-122
+  merged_in_store ABC-121
+  merged_in_store XYZ-7
+  : > "$TMP/curl-calls.log"
+  out=$("$E" task start demo ABC-122 2>&1) && fail "task start exited zero while XYZ-7 holds the card: $out"
+  case $out in *"  blocker   XYZ-7, in In Review, blocks ABC-122"*) ;; *) fail "did not hold ABC-122 for XYZ-7: $out" ;; esac
+  case $out in *"ABC-121, in"*) fail "held ABC-122 for ABC-121, whose merge is recorded: $out" ;; esac
+  made_nothing ABC-122
+  out=$("$E" task start demo ABC-122 2>&1) || fail "task start exited non-zero once ABC-121's merge is recorded: $out"
+  [ "$(branch_of "$T/abc-122-insert-task-here/api" 2>&1)" = feat/abc-122-insert-task-here ] ||
+    fail "no task on feat/abc-122-insert-task-here: $(ls "$T" 2>&1)"
+  case $out in *held* | *blocker*) fail "spoke of blockers: $out" ;; esac
+}
+
 # --- tasks: starting the work, continued ------------------------------------
 
 case_task_start_starts_from_the_latest_default_branch() {
@@ -6633,6 +6666,80 @@ case_task_merges_goes_by_the_status_in_a_team_with_no_map() {
   chain_left ABC-6 'a card in Backlog of a team with no map'
   [ "$(merged_flags)" = 'ABC-5 was started; ABC-6 was not started: it is in Backlog, so it is not approved yet' ] ||
     fail "the merge's flags do not go by the status for a team with no map: $(merged_flags)"
+}
+
+# With ABC mapping merged to Ready to Deploy, ABC-1's merge moves it there,
+# not to Done, and frees the cards it blocks all the same, since its merge
+# is recorded: the watch starts ABC-5, whose approval is recorded, and task
+# start holds nothing for ABC-1, in Ready to Deploy. ABC-6 is blocked by
+# ABC-7 too, in Ready to Deploy with no merge recorded, which still holds it:
+# the merge's flags say so, and a comment on ABC-6 in Linear.
+case_task_merges_starts_the_cards_a_mapped_merge_frees() {
+  local deploy='{"ABC-1":"Ready to Deploy"}'
+  merges_demo api
+  "$E" space team demo ABC >/dev/null || fail "could not set demo's team"
+  team_map ABC merged 'Ready to Deploy'
+  approval_recorded ABC-5
+  approval_recorded ABC-6
+  STARTS=()
+  start_answers ABC-5 'Next slice' "$deploy"
+  ready_ran 0
+  gh_answers api "$(pr_answer MERGED "$API_PR" 600)"
+  linear_answers "$(move_answer ABC-1 'Code Review' "$LONG_STATUSES")" "$(moved_answer 'Ready to Deploy' "$LONG_STATUSES")" \
+    "$(blocks_answer ABC-1 'Ready to Deploy' "[$(waiting_card ABC-5 Todo "$deploy"),
+      $(waiting_card ABC-6 Todo '{"ABC-1":"Ready to Deploy","ABC-7":"Ready to Deploy"}')]")" \
+    "${STARTS[@]}" "$(comment_answer ABC-6)"
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "exited $MERGES_CODE: $MERGES_OUT"
+  [ "$(abc1_rows | grep -c '^pr done merged$')" = 1 ] || fail "the merge is not recorded once: $(abc1_rows) $MERGES_OUT"
+  case $(changes_sent) in
+    *'"id":"id-ABC-1"'*'"stateId":"l-deploy"'*) ;;
+    *) fail "did not move ABC-1 to Ready to Deploy: $(changes_sent)" ;;
+  esac
+  chain_started ABC-5 abc-5-next-slice 'a card whose blocker merged into Ready to Deploy'
+  chain_left ABC-6 'a card a blocker with no merge recorded still holds'
+  [ "$(merged_flags)" = 'ABC-5 was started; ABC-6 was not started: ABC-7, in Ready to Deploy, still blocks it (a comment on it in Linear says so)' ] ||
+    fail "the merge's flags do not say what became of each card: $(merged_flags)"
+  [ "$(curl_count)" = 7 ] ||
+    fail "asked Linear $(curl_count) times, not 7: two for the move, one for the cards ABC-1 blocks, three for the start and one for the comment: $(curl_calls)"
+}
+
+# With ABC mapping merged to Ready to Deploy, the merge of ABC-1, the last
+# open slice of ABC-40, its other slice ABC-2 merged and waiting in Ready to
+# Deploy, moves ABC-1 and then ABC-40 to Ready to Deploy, and records
+# ABC-40's merge, so that task log shows it as merged. That frees ABC-50,
+# which ABC-40 blocks, though ABC-40 is not closed in Linear: the watch
+# starts it, and task start holds nothing for ABC-40.
+case_task_merges_starts_what_a_sliced_card_blocks_once_its_last_slice_merges() {
+  local above='{"ABC-40":"Ready to Deploy"}'
+  merges_demo api
+  "$E" space team demo ABC >/dev/null || fail "could not set demo's team"
+  team_map ABC merged 'Ready to Deploy'
+  merged_in_store ABC-2
+  approval_recorded ABC-50
+  STARTS=()
+  start_answers ABC-50 'After the parts' "$above"
+  ready_ran 0
+  gh_answers api "$(pr_answer MERGED "$API_PR" 600)"
+  linear_answers "$(move_answer ABC-1 'Code Review' "$LONG_STATUSES" '' ABC-40 'In Progress' \
+      '{"ABC-2":"Ready to Deploy","ABC-1":"Code Review"}')" \
+    "$(moved_answer 'Ready to Deploy' "$LONG_STATUSES")" "$(moved_answer 'Ready to Deploy' "$LONG_STATUSES")" \
+    "$(blocks_answer ABC-1 'Ready to Deploy' '[]' ABC-40 'Ready to Deploy' "[$(waiting_card ABC-50 Todo "$above")]")" \
+    "${STARTS[@]}"
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "exited $MERGES_CODE: $MERGES_OUT"
+  [ "$(abc1_rows | grep -c '^pr done merged$')" = 1 ] || fail "the merge is not recorded once: $(abc1_rows) $MERGES_OUT"
+  case $(changes_sent | tr '\n' ' ') in
+    *'"id":"id-ABC-1"'*'"stateId":"l-deploy"'*'"id":"id-ABC-40"'*'"stateId":"l-deploy"'*) ;;
+    *) fail "did not move ABC-1, then ABC-40, to Ready to Deploy: $(changes_sent)" ;;
+  esac
+  [ "$(rows_of ABC-40)" = 'merged done merged' ] || fail "did not record ABC-40's merge once: $(rows_of ABC-40)"
+  out=$("$E" task log demo 2>&1)
+  printf '%s\n' "$out" | grep -Eq '^ABC-40 +merged +for ' || fail "the log does not show ABC-40 as merged: $out"
+  chain_started ABC-50 abc-50-after-parts 'a card a sliced card blocks'
+  [ "$(merged_flags)" = 'ABC-50 was started' ] || fail "the merge's flags do not say ABC-50 was started: $(merged_flags)"
+  [ "$(curl_count)" = 7 ] ||
+    fail "asked Linear $(curl_count) times, not 7: three for the moves, one for the cards ABC-1 blocks and three for the start: $(curl_calls)"
 }
 
 # --- tasks: the catch-up, task ready ----------------------------------------

@@ -119,11 +119,13 @@ of the card it was sliced from, are all done. The `"chain"` setting turns it
 off, `ocnus chain` says which it is, and the settings button calls it
 Start blocked cards.
 In a team with a map, which is a team that maps a move with `ocnus linear moves`, a card's status does not tell whether it is approved, so a ready card there is one whose approval ocnus has recorded, or that of the card it was sliced from, and whose start it has not, wherever the team's map has put it.
+A card of such a team that blocks another is done once it is closed, or once ocnus has recorded its merge, wherever the team's map has put it at the merge, such as Ready to Deploy; a card that was sliced has its merge recorded once the merge of its last open slice is.
 
 **The catch-up** is the same check for every card of a space's teams that
 waits, whatever freed it: `ocnus task ready <space>`, which the watch runs
 for every space each half hour. A **held** card is one `task start` made
 nothing for, because a card that blocks it is not done yet.
+So a blocker of a team with a map whose merge ocnus has recorded holds no card, though its map has left it open.
 
 At a merge, the watch tells the human about each card the merge freed in
 part that it did not start, with a comment on the card in Linear. A card

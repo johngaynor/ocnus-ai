@@ -130,7 +130,7 @@ NO_CARD='{"data":{"issues":{"nodes":[]}}}'
 blocked_card_answer() {
   local none='{}'
   jq -cn --arg card "$1" --arg title "$2" --arg type "$3" --arg now "$4" --argjson blockers "${5:-$none}" \
-    --arg parent "${6:-}" --argjson above "${7:-$none}" --arg cut "${8:-}" --argjson states "$LAB_STATUSES" '
+    --arg parent "${6:-}" --argjson above "${7:-$none}" --arg cut "${8:-}" --argjson states "$CARD_STATUSES" '
     def status($name): $states[] | select(.name == $name) | {name, type};
     def relations($by; $more): {nodes: ([{type: "related", issue: {identifier: "ABC-999", state: status("Todo")}}]
         + [$by | to_entries[] | (.value | if type == "object" then . else {status: .} end) as $v
@@ -164,6 +164,12 @@ LAB_STATUSES='[{"id":"s-review","name":"In Review","type":"started","position":4
   {"id":"s-triage","name":"Triage","type":"triage","position":0},
   {"id":"s-canceled","name":"Canceled","type":"canceled","position":6},
   {"id":"s-duplicate","name":"Duplicate","type":"canceled","position":7}]'
+# Lab's statuses and Ready to Deploy, a started status after In Review, where
+# a team's map can put a card at its merge. The cards the chain's questions
+# list (waiting_card, blocks_answer) and the cards that block a card
+# (blocked_card_answer) may be in any of them.
+CARD_STATUSES=${LAB_STATUSES%]}',
+  {"id":"s-deploy","name":"Ready to Deploy","type":"started","position":4.5}]'
 # And a team that calls them something else.
 OTHER_STATUSES='[{"id":"o-shipped","name":"Shipped","type":"completed","position":40},
   {"id":"o-checking","name":"Checking","type":"started","position":30},
@@ -302,7 +308,7 @@ waiting_card() {
   local none='{}'
   jq -cn --arg card "$1" --arg now "$2" --argjson blockers "${3:-$none}" --arg sections "${4:-both}" \
     --arg parent "${5:-}" --argjson above "${6:-$none}" --argjson subs "${7:-[]}" --arg cut "${8:-}" \
-    --argjson states "$LAB_STATUSES" '
+    --argjson states "$CARD_STATUSES" '
     def status($name): $states[] | select(.name == $name) | {name, type};
     def text($s): "What is wanted.\n\n" + (
       if $s == "both" then "+++ ## Specification\n\n**Why:** x\n\n+++\n\n+++ ## Plan\n\n**Approach:** y\n\n+++"
@@ -333,7 +339,7 @@ waiting_card() {
 blocks_answer() {
   jq -cn --arg card "$1" --arg now "$2" --argjson waits "${3:-[]}" --arg parent "${4:-}" --arg then "${5:-}" \
     --argjson above "${6:-[]}" --arg cut "${7:-}" --argjson related "$(waiting_card ABC-998 Todo)" \
-    --argjson states "$LAB_STATUSES" '
+    --argjson states "$CARD_STATUSES" '
     def status($name): $states[] | select(.name == $name) | {name, type};
     def relations($cards; $more): {nodes: ([{type: "related", relatedIssue: $related}]
         + [$cards[] | {type: "blocks", relatedIssue: .}]), pageInfo: {hasNextPage: $more}};
@@ -397,6 +403,10 @@ start_recorded() { records_row "$1" "${2:-demo}" start done refresh; }
 # left out: what was recorded of it before belongs to the run before.
 #   run_begun <card> [<space>]
 run_begun() { records_row "$1" "${2:-demo}" new done define; }
+# The card $1's merge is recorded in the space $2, demo when left out, as
+# ocnus's watch or a hand-off records it: pr done with merged next.
+#   merged_in_store <card> [<space>]
+merged_in_store() { records_row "$1" "${2:-demo}" pr done merged; }
 
 # --- archiving --------------------------------------------------------------
 

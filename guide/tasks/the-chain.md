@@ -2,6 +2,7 @@
 
 A card that `task start` held starts by itself once the cards that block it are done: the watch starts it, with `task start`, as you would.
 Once the watch has recorded a card's merge and finished its task, it asks Linear once for the cards that card was blocking, and, when the merge closed the card it was sliced from, for the cards that card was blocking too.
+In a team that maps a move, a card it was sliced from whose own merge is recorded counts as closed, wherever its team's map has put it.
 It starts each one that is ready:
 
 - it is in a not-started status, which is where your approval puts it: Todo in Lab, so a card still in Backlog is never started;
@@ -9,6 +10,7 @@ It starts each one that is ready:
 - its description has a Specification and a Plan;
 - every card that blocks it, or the card it was sliced from, is done.
   A blocker that was canceled is not done, so it still holds the card.
+  A blocker in a team that maps a move is done once ocnus has recorded its merge too, wherever its team's map has put it, such as Ready to Deploy (see [Setting up a machine: team moves](../setting-up/team-moves.md)).
 
 In a team that maps a move, the first of those goes by what ocnus recorded, in place of the card's status: your approval of the card, or of the card it was sliced from, is recorded, and the card's start is not, whatever status its team's map has put it in (see [Setting up a machine: team moves](../setting-up/team-moves.md)).
 So the watch never starts such a card for being in a not-started status, and starts an approved one that its map left in Backlog.

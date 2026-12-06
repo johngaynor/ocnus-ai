@@ -374,8 +374,9 @@ merge_finish() {
 # Record a card's merge: the human's answer, then pr done with merged next,
 # naming each pull request. Both go in one transaction,
 # and only while the card's latest row is still pr needs-human. Then the
-# card moves to Done in Linear, and with archiving on what is closed is
-# archived (merge_linear), and what that said is printed. Last, the task is
+# card moves to Done in Linear, or where its team's map puts it at merged,
+# and with archiving on what is closed is archived (merge_linear), and what
+# that said is printed. Last, the task is
 # finished (merge_finish). No one reads this
 # watch's output, so what still needs the human goes on the merged row's
 # flags, which `task log` shows under it: a card that was not moved, then

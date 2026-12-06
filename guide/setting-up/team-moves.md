@@ -11,6 +11,7 @@ ocnus linear moves ABC written-up 'Needs Approval'  # move them to Needs Approva
 ocnus linear moves ABC approved 'Ready for Dev'     # move them to Ready for Dev once your approval is recorded
 ocnus linear moves ABC prs-open 'Code Review'       # move them to Code Review once every pull request is open
 ocnus linear moves ABC built leave                  # keep them where they are once the build step hands off done
+ocnus linear moves ABC merged 'Ready to Deploy'     # move them to Ready to Deploy once their merge is recorded
 ocnus linear moves ABC prs-open --clear             # put prs-open back to ocnus's own rule
 ```
 
@@ -26,8 +27,8 @@ The moves, in the order a card goes through them:
 | `prs-open` | sdlc-pr has opened every pull request. | The team's last started status, such as In Review. |
 | `merged` | The merge is recorded. | The team's first completed status, such as Done. |
 
-A team can map every move but `merged` so far.
-`linear moves` refuses `merged`, and anything that is not a move, saying which, and a file that maps `merged` is not valid settings.
+A team can map each of them.
+`linear moves` refuses anything that is not a move, saying which, and a file that maps one is not valid settings.
 
 ## Setting a move
 
@@ -58,13 +59,15 @@ At `written-up`, `built` and `reviewed`, `task handoff` moves the card as it rec
 The hand-off at `written-up` is the one that asks you to approve the card, sdlc-breakdown's or, for a quick card, sdlc-quick's, and it moves the card alone, since its sub-issues are made once you have approved it.
 At `approved`, the hand-off that records your approval moves the card and each of its sub-issues, each by its own team's map, and by ocnus's own rule when its team maps nothing for it.
 At `started`, `task start` moves the card and, for a slice, the card it was sliced from, each by its own team's map too.
-So a team that maps `approved` or `started` to `leave` keeps its own cards where they are, while a sub-issue or a parent card of another team still moves as that team's map, or ocnus's own rule, says.
+At `merged`, recording the merge, by ocnus's watch or by a hand-off, moves the card and, for a slice, the card it was sliced from once none of its other slices is open, each by its own team's map too.
+So a team that maps `approved`, `started` or `merged` to `leave` keeps its own cards where they are, while a sub-issue or a parent card of another team still moves as that team's map, or ocnus's own rule, says.
 At `prs-open`, the `ocnus linear move <card> review` that sdlc-pr runs follows the team's map, and ocnus's own rule when the team maps nothing for it.
-`ocnus linear move <card> approved` and `ocnus linear move <card> started` follow the maps as the approval and `task start` do.
+`ocnus linear move <card> approved`, `ocnus linear move <card> started` and `ocnus linear move <card> done` follow the maps as the approval, `task start` and the merge do.
+A card that ends with nothing merged, such as a research card once you close it, goes to its team's first completed status, such as Done, whatever its team maps `merged` to.
 A mapped move is made as ocnus's own are: a card only moves forward, so a card moved further on by hand stays there, and a card that is done or canceled is never moved.
 
 When a status the map names is no longer one of the team's, as when it is renamed in Linear, the card stays where it is, and ocnus says which name it could not find.
-At `written-up`, `approved`, `built` and `reviewed`, the hand-off is still recorded, with that in its flags, which `task log` shows under the row; at `started`, `task start` goes on, with that as a note, in the flags of the start it records; at `prs-open`, `linear move` exits non-zero, and sdlc-pr says so in its hand-off.
+At `written-up`, `approved`, `built` and `reviewed`, the hand-off is still recorded, with that in its flags, which `task log` shows under the row; at `started`, `task start` goes on, with that as a note, in the flags of the start it records; at `prs-open`, `linear move` exits non-zero, and sdlc-pr says so in its hand-off; at `merged`, the merge is still recorded, and ocnus's watch keeps that in the merge's flags.
 Map the move again, to a name the team has, or clear it.
 
 ## How ocnus tells an approved card in a team with a map
@@ -87,11 +90,23 @@ That changes three things for such a team's cards, and nothing for the cards of 
 - **sdlc-breakdown finds the approved cards by `"waits"`.**
   Its search for the approved cards that need a card first takes each card with `"waits": true`, in whatever status it is.
 
-A card that blocks another is still told done from its status in Linear, with or without a map.
+## When a card that blocks another is done in a team with a map
+
+With no map, a card that blocks another is done once it is in a completed status, such as Done, where its merge puts it.
+`merged` can leave a merged card open, such as in Ready to Deploy, so a card of a team with a map that blocks another is done once ocnus has recorded its merge, by its watch or by a hand-off, wherever the map has put it, or once it is closed in Linear.
+The watch starts the cards it frees at that merge, as it would at a merge into Done, `task start` holds no card for it after that, and `task ls --json` holds none for it either.
+A card whose merge ocnus has not recorded, such as one built without ocnus, still holds the cards it blocks until it is closed in Linear.
+The merges are this machine's records too, so a merge recorded on another machine is not known here.
+
+A sliced card has no pull request of its own: it counts as merged once none of its slices is open.
+In a team with a map, a slice whose merge is recorded is not open, wherever the map has put it.
+So the merge of the last open slice moves the card it was sliced from at `merged`, by that card's own team's map, even into a status that is not closed, and records that card's own merge, which frees the cards it blocks.
+`task log` shows that row as merged, with no time of its own, and its summary names the slice.
+In a team with no map, a slice is open until it is closed in Linear, as before.
 
 ## A map that is not valid
 
 A `"teams"` that is not each team's map makes the file not valid settings, as any other value does, and `status` says what is wrong with it.
-That is a key that is not a team's key in upper case, a team with anything but `"moves"`, a move a team cannot map, or a status that is not a name.
+That is a key that is not a team's key in upper case, a team with anything but `"moves"`, anything that is not a move, or a status that is not a name.
 A move reads its own team's map alone, so a bad value elsewhere in the file, another team's map among them, never stops it, and a file that never names `"teams"` moves every card by ocnus's own rule.
 When the team's own map cannot be read, its cards are not moved at the moves a team can map, and ocnus says why, as it does for a name the team does not have.
