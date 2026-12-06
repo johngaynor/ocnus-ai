@@ -29,6 +29,7 @@ Usage:
                                        set the model or the effort of one profile: write-up,
                                        build, research, reviewer or verifier
   ocnus task ls <space> [--json]       list the open cards of the space's Linear teams, by status
+  ocnus task ls --all [--json]         the same for every space at once, each card with its space
   ocnus task new <space> <card> [--quick]
                                        write a card up: an agent defines, plans and breaks it down,
                                        or for a research card answers its question on the card
@@ -64,10 +65,14 @@ Usage:
                                        list a card's hand-offs, how long each step took and what
                                        its agents used in tokens and dollars, or with no card the
                                        cards that have hand-offs, where each stands and its total
+  ocnus task log --all [--json]        list every space's cards that have hand-offs at once, each
+                                       card with its space
   ocnus task asks <space> [--json]     list the questions that wait on you in the space, each with
                                        its card, its kind, its options and when it was asked: an
                                        approval, a merge, an agent's own question or a Claude Code
                                        permission prompt (--json for programs)
+  ocnus task asks --all [--json]       list the questions that wait on you in every space at once,
+                                       each with its space
   ocnus task answer <space> <card> <question> <answer>
                                        answer one of them with no one typing in its agent's tab:
                                        with one of its options or, for any kind but a permission

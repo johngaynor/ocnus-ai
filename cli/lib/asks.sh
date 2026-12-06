@@ -75,7 +75,7 @@
 # started, `task answer` sends nothing and merges nothing.
 
 ASKS_DIR=$ENT_HOME/asks
-ASKS_USAGE='usage: ocnus task asks <space> [--json]'
+ASKS_USAGE='usage: ocnus task asks <space> [--json], or: ocnus task asks --all [--json]'
 ANSWER_USAGE='usage: ocnus task answer <space> <card> <question> <answer>'
 # The options of a permission prompt. The last is there only when the prompt
 # came with suggestions for allowing it from now on.
@@ -450,24 +450,48 @@ ASK_PUBLIC='del(.asked, .terminal, .pid)'
 # with its card, its kind, its id, when it was asked, its text, any summary,
 # its options, and for a merge its open pull requests. One whose agent is not
 # running says so. With --json, the same as one line of JSON, for programs,
-# and for a merge what its card's agents have used in all too.
+# and for a merge what its card's agents have used in all too. With --all in
+# the space's place, it lists every space's questions at once (asks_all).
 task_asks() {
-  local json=0 a
+  local json=0 all=0 a
   local args=()
   for a in "$@"; do
     case $a in
       --json) json=1 ;;
+      --all) all=1 ;;
       -*) die "$ASKS_USAGE" ;;
       *) args+=("$a") ;;
     esac
   done
   set -- ${args[@]+"${args[@]}"}
-  local name=${1:-} dir list
+  if [ "$all" = 1 ]; then
+    [ "$#" = 0 ] || die "$ASKS_USAGE"
+    asks_all "$json"
+    return
+  fi
+  local name=${1:-}
   [ -n "$name" ] && [ "$#" = 1 ] || die "$ASKS_USAGE"
   space_named "$name" || die "there is no ocnus space called '$name'. See: ocnus space ls"
-  dir=$(cd -P "$SPACES/$name" && pwd)
+  asks_tools
+  asks_space "$name" "$json" 0
+}
+
+# Stop unless the two programs that the questions are listed with are here.
+asks_tools() {
   have_sqlite || die "$SQLITE is not installed, so no hand-offs have been recorded on this machine."
   command -v jq >/dev/null 2>&1 || die "jq is not installed, so the questions cannot be listed. Install it."
+}
+
+# The questions that wait on the human in a space, as `task asks <space>`
+# lists them, with --json or without, or stop, as die does, saying why. With
+# all 1, as `task asks --all` lists the space: each question's line starts
+# with the space's name, and the line that says how to answer one is left to
+# asks_all, as is the line that says none waits, so that a space with none
+# prints nothing.
+#   asks_space <space> <json: 1 or 0> <all: 1 or 0>
+asks_space() {
+  local name=$1 json=$2 all=$3 dir list
+  dir=$(cd -P "$SPACES/$name" && pwd)
   list=$(asks_collect "$name" "$dir") || exit 1
   list=$(printf '%s' "$list" | jq -cs --arg space "$name" \
     "{space: \$space, questions: (sort_by(.asked, .id) | map($ASK_PUBLIC))}") ||
@@ -481,7 +505,8 @@ task_asks() {
   # another line of the list, and an escape sequence would reach the
   # terminal, so each control character becomes a space (PLAIN_DEF, in
   # linear.sh). --json keeps the text as it is.
-  local sep=$'\x1f' rows count=0 card kind id at seconds running text summary options pulls line
+  local sep=$'\x1f' rows count=0 card kind id at seconds running text summary options pulls line lead=''
+  [ "$all" = 0 ] || lead="$name  "
   rows=$(printf '%s' "$list" | jq -r "$PLAIN_DEF"'
     .questions[] | [(.card | plain), .kind, (.id | plain), (.at | plain), (.seconds | tostring),
       (.running | tostring), (.text | plain), (.summary // "" | plain), (.options | join(" | ") | plain),
@@ -492,7 +517,7 @@ task_asks() {
     [ "$count" -gt 0 ] || say "Questions waiting on you in '$name', oldest first"
     count=$((count + 1))
     took_text "$seconds"
-    line="$card  $kind  $id  asked $at, $TOOK ago"
+    line="$lead$card  $kind  $id  asked $at, $TOOK ago"
     [ "$running" != false ] || line="$line, agent not running"
     say "$line"
     say "    $text"
@@ -500,11 +525,42 @@ task_asks() {
     [ -z "$pulls" ] || say "    pull requests: $pulls"
     say "    options: $options"
   done <<< "$rows"
+  [ "$all" = 0 ] || return 0
   if [ "$count" = 0 ]; then
     say "No questions waiting on you in '$name'."
     return 0
   fi
   say "Answer one with: ocnus task answer $name <card> <question> <answer>, where <question> is the id after its kind, and <answer> is one of its options, or your own words for any kind but a permission prompt."
+}
+
+# `task asks --all`: the questions that wait on the human in every space at
+# once, each space in a subshell of its own (each_space), in the order `space
+# ls` lists the spaces. The plain list leaves out a space with none, says so
+# in one line when none waits in any space, and ends with how to answer one.
+# With --json, one line, {"spaces":[…]}: each space's part is what `task asks
+# <space> --json` prints, with "space" put first in each question, or
+# {"space","error"} for a space whose questions could not be listed. It exits
+# 0 once it has been through every space.
+#   asks_all <json: 1 or 0>
+asks_all() {
+  local json=$1
+  asks_tools
+  if [ -z "$(space_names)" ]; then
+    if [ "$json" = 1 ]; then printf '{"spaces":[]}\n'; else say "$NO_SPACES"; fi
+    return 0
+  fi
+  each_space asks_space "$json" 1
+  if [ "$json" = 1 ]; then
+    each_json '.questions |= map({space: $space} + .)'
+    return 0
+  fi
+  each_plain 'Could not list the questions in'
+  if [ "$EACH_LISTED" = 0 ]; then
+    each_none 'No questions waiting on you'
+    return 0
+  fi
+  say ''
+  say "Answer one with: ocnus task answer <space> <card> <question> <answer>, where <space> and <card> start its line, <question> is the id after its kind, and <answer> is one of its options, or your own words for any kind but a permission prompt."
 }
 
 # --- answering --------------------------------------------------------------

@@ -256,7 +256,7 @@ case_asks_checks_its_arguments() {
   case $out in *'usage: ocnus task asks <space> [--json]'*) ;; *) fail "no usage with no space: $out" ;; esac
   out=$("$E" task asks demo extra 2>&1) && fail "task asks exited zero with a word too many"
   case $out in *'usage: ocnus task asks <space> [--json]'*) ;; *) fail "no usage with a word too many: $out" ;; esac
-  out=$("$E" task asks demo --all 2>&1) && fail "task asks exited zero with an option it does not have"
+  out=$("$E" task asks demo --yaml 2>&1) && fail "task asks exited zero with an option it does not have"
   out=$("$E" task asks nope 2>&1) && fail "task asks exited zero for a space that is not there"
   case $out in *"no ocnus space called 'nope'"*) ;; *) fail "did not say there is no such space: $out" ;; esac
   out=$("$E" task frob 2>&1) && fail "'task frob' exited zero"
@@ -328,6 +328,112 @@ case_asks_lists_each_question() {
   [ -z "$(hc_typed)" ] || fail "task asks typed into a terminal: $(hc_typed)"
   [ "$(store_q 'select count(*) from handoffs')" = 3 ] || fail "task asks changed the store: $(store_q 'select count(*) from handoffs')"
   [ ! -e "$HOME/.config/ocnus/asks" ] || fail "task asks made a folder for questions"
+}
+
+# --- every space's questions at once ----------------------------------------
+
+# Record the block $3 for the card $2 in the space $1, as its agent does.
+hand_in() { printf '%s\n' "$3" | "$E" task handoff "$1" "$2" >/dev/null 2>&1 || fail "could not record a hand-off for $2 in $1: $3"; }
+
+# The question an agent of the space's own asks, as its build step.
+EXPORT_BLOCK='step: build
+status: needs-human
+question: The export has two formats. Which one?
+options: CSV | JSON'
+
+# A list of questions on stdin, with how long ago each was asked, which counts
+# on while a case runs, left out.
+asked_untimed() { sed -E 's/, [0-9][0-9dhms ]* ago/, (time) ago/'; }
+
+# `task asks --all` lists the questions that wait in each space as `task asks
+# <space>` lists them, each question's line starting with its space, in the
+# order `space ls` lists the spaces, leaves out a space where none waits, and
+# ends with how to answer one. With --json, each space's part is what `task
+# asks <space> --json` prints, with the space put first in each question, and
+# a space where none waits is there too. When none waits in any space it says
+# so in one line, and with no space, as `space ls` does.
+case_asks_all_lists_every_space() {
+  local out want text space one
+  stub_core
+  out=$("$E" task asks --all) || fail "task asks --all exited non-zero with no space"
+  [ "$out" = 'No spaces yet. Make one with: ocnus space new <name>' ] || fail "with no space, it said: $out"
+  out=$("$E" task asks --all --json) || fail "task asks --all --json exited non-zero with no space"
+  [ "$out" = '{"spaces":[]}' ] || fail "with no space, the JSON is: $out"
+  asks_demo
+  "$E" space new other >/dev/null
+  "$E" space new quiet >/dev/null
+  out=$("$E" task asks --all) || fail "task asks --all exited non-zero with none waiting"
+  [ "$out" = 'No questions waiting on you in any space.' ] || fail "with none waiting, it said: $out"
+  approval_waits
+  choice_waits
+  hand_in other XYZ-4 "$EXPORT_BLOCK"
+  tabs_open
+  text=$("$E" task asks --all) || fail "task asks --all exited non-zero"
+  want="$("$E" task asks demo | sed -E -e 's/^ABC-/demo  ABC-/' -e '/^Answer one with/d')
+
+$("$E" task asks other | sed -E -e 's/^XYZ-/other  XYZ-/' -e '/^Answer one with/d')
+
+Answer one with: ocnus task answer <space> <card> <question> <answer>, where <space> and <card> start its line, <question> is the id after its kind, and <answer> is one of its options, or your own words for any kind but a permission prompt."
+  [ "$(printf '%s\n' "$text" | asked_untimed)" = "$(printf '%s\n' "$want" | asked_untimed)" ] ||
+    fail "did not list each space where a question waits as task asks lists it: $text"
+  printf '%s\n' "$text" | grep -Eq "^demo  ABC-1  approval  $(row_id ABC-1)  asked " || fail "ABC-1's line does not start with its space: $text"
+  printf '%s\n' "$text" | grep -Eq '^other  XYZ-4  choice  [0-9]+  asked .*, agent not running$' || fail "XYZ-4's line does not start with its space: $text"
+  case $text in *quiet*) fail "listed quiet, where no question waits: $text" ;; esac
+
+  out=$("$E" task asks --all --json) || fail "task asks --all --json exited non-zero"
+  [ "$(printf '%s\n' "$out" | grep -c '')" = 1 ] || fail "the JSON is not one line: $out"
+  [ "$(printf '%s' "$out" | jq -c '[.spaces[].space]')" = '["demo","other","quiet"]' ] ||
+    fail "the spaces are not in the order space ls lists them: $out"
+  for space in demo other quiet; do
+    one=$("$E" task asks "$space" --json | jq -c '.questions |= map(del(.seconds))') || fail "task asks $space --json exited non-zero"
+    [ "$(printf '%s' "$out" | jq -c --arg s "$space" '.spaces[] | select(.space == $s) | .questions |= map(del(.space, .seconds))')" = "$one" ] ||
+      fail "$space's part is not what task asks $space --json prints: $out"
+  done
+  [ "$(printf '%s' "$out" | jq -c '[.spaces[] | .space as $s | .questions[] | [.space == $s, keys_unsorted[0]]] | unique')" = '[[true,"space"]]' ] ||
+    fail "a question does not name its space first: $out"
+  [ "$(printf '%s' "$out" | jq -r '[.spaces[] | .questions[] | "\(.space) \(.card)"] | join(", ")')" = 'demo ABC-1, demo ABC-2, other XYZ-4' ] ||
+    fail "not every question is listed with its space: $out"
+
+  # --all takes the space's place, and --json alone with it.
+  out=$("$E" task asks --all demo 2>&1) && fail "task asks --all took a space"
+  case $out in *'usage: ocnus task asks <space> [--json], or: ocnus task asks --all [--json]'*) ;; *) fail "no usage for --all with a space: $out" ;; esac
+  "$E" task asks demo --all >/dev/null 2>&1 && fail "task asks took a space with --all after it"
+  "$E" task asks --all --yaml >/dev/null 2>&1 && fail "task asks --all took --yaml"
+  # It only reads.
+  [ -z "$(hc_typed)" ] || fail "task asks --all typed into a terminal: $(hc_typed)"
+  [ "$(store_q 'select count(*) from handoffs')" = 3 ] || fail "task asks --all changed the store"
+}
+
+# The spaces are read at once, with what herdr-core says of each question's
+# agent, so that every space's questions take about as long as one space's,
+# as the Dashboard's panels need to keep their times: with three spaces, and
+# herdr-core taking two seconds over each answer, `task asks --all` ends,
+# with --json or without, in less than twice the time `task asks` takes for
+# one.
+case_asks_all_reads_the_spaces_at_once() {
+  local name start one all form
+  for name in alpha beta gamma; do
+    "$E" space new "$name" >/dev/null
+    hand_in "$name" ABC-1 "$EXPORT_BLOCK"
+  done
+  stub_core
+  hc_waits 2
+  start=$(now)
+  "$E" task asks alpha >/dev/null || fail "task asks alpha exited non-zero"
+  one=$(seconds_since "$start")
+  grep -qx 'ls --json --label ocnus.space=alpha' "$TMP/hc-calls.log" 2>/dev/null ||
+    fail "task asks did not ask herdr-core about alpha's terminals: $(hc_calls)"
+  for form in --all '--all --json'; do
+    start=$(now)
+    # shellcheck disable=SC2086
+    out=$("$E" task asks $form) || fail "task asks $form exited non-zero"
+    all=$(seconds_since "$start")
+    case $form in
+      --all) [ "$(printf '%s\n' "$out" | grep -c '^Questions waiting on you in ')" = 3 ] || fail "did not list the three spaces: $out" ;;
+      *) [ "$(printf '%s' "$out" | jq '[.spaces[] | select(.questions | length == 1)] | length')" = 3 ] || fail "did not list the three spaces: $out" ;;
+    esac
+    under_twice "$all" "$one" || fail "task asks $form took ${all}s, and task asks for one space ${one}s"
+  done
 }
 
 # A permission prompt waits in two tabs. Claude Code runs the hook beside

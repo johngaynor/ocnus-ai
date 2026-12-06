@@ -110,7 +110,7 @@ Which copy to run for what:
   - `space team <name>` with no teams
   - `stack` alone or with `--json`
   - `status`
-  - `task asks <space>` alone or with `--json`
+  - `task asks <space>` or `task asks --all`, alone or with `--json`
   - `task events`
   - `task log`
   - `task ls`

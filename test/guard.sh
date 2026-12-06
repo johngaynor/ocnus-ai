@@ -344,12 +344,18 @@ usage
 usage --json
 task ls demo
 task ls demo --json
+task ls --all
+task ls --all --json
 task log demo
 task log demo --json
 task log demo ABC-122
 task log demo ABC-122 --json
+task log --all
+task log --all --json
 task asks demo
 task asks demo --json
+task asks --all
+task asks --all --json
 task events demo ABC-122
 task events demo ABC-122 --json
 task stack demo ABC-122
@@ -408,6 +414,15 @@ options: CSV | JSON' || fail "could not record a question to start from"
   [ "$worktree" = "$usual" ] ||
     fail "a worktree's copy read otherwise: $(diff <(printf '%s\n' "$usual") <(printf '%s\n' "$worktree"))"
   case $usual in *'ABC-2  Second card'*'build done, then review'*'Built the export.'*) ;; *) fail "the reads did not show the cards and the hand-off: $usual" ;; esac
+  case $usual in *'$ ocnus task ls --all'$'\n'"Open cards in 'demo'"*'  demo  ABC-2  Second card'*'"spaces":[{"space":"demo"'*) ;;
+    *) fail "task ls --all did not list demo's cards: $usual" ;;
+  esac
+  case $usual in *'$ ocnus task log --all'$'\n'"Cards in 'demo' with hand-offs"*'demo  ABC-122 '*'"spaces":[{"space":"demo","cards":[{"space":"demo","card":'*) ;;
+    *) fail "task log --all did not list demo's cards: $usual" ;;
+  esac
+  case $usual in *'$ ocnus task asks --all'$'\n'"Questions waiting on you in 'demo'"*'demo  ABC-7  choice  '*'"spaces":[{"space":"demo","questions":[{"space":"demo","id":'*) ;;
+    *) fail "task asks --all did not list demo's question: $usual" ;;
+  esac
   case $usual in *'$ ocnus linear archive'$'\n''Archiving is off'*'"archive":false'*) ;; *) fail "linear archive did not say archiving is off: $usual" ;; esac
   case $usual in *'$ ocnus linear moves ABC'$'\n'"Where team ABC's cards go in Linear at each move:"*'[exit 0]'*) ;;
     *) fail "linear moves did not show team ABC's moves: $usual" ;;
