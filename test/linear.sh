@@ -714,13 +714,14 @@ subs_page() {
     '{data: {issues: {nodes: $subs, pageInfo: {hasNextPage: $more, endCursor: $cursor}}}}'
 }
 # A card as the blockers' question answers for it: the card $1, blocked by
-# the cards $2, given with their statuses as for blocked_card_answer, like
+# the cards $2, given with their statuses as for blocked_card_answer, in
+# Lab's statuses or Ready to Deploy (CARD_STATUSES), like
 # {"ABC-121":"In Progress","ABC-120":"Done"}. $3, when it is cut, says Linear
 # has more of the card's relations than it sent. Each card is also related to
 # ABC-999, which is not done, as a card that does not block it.
 blocked_node() {
   local none='{}'
-  jq -cn --arg card "$1" --argjson by "${2:-$none}" --arg cut "${3:-}" --argjson states "$LAB_STATUSES" '
+  jq -cn --arg card "$1" --argjson by "${2:-$none}" --arg cut "${3:-}" --argjson states "$CARD_STATUSES" '
     def other($id; $now): {identifier: $id, title: ("Card " + $id),
       state: ($states[] | select(.name == $now) | {name, type})};
     {id: ("id-" + $card),
@@ -1046,6 +1047,34 @@ case_task_ls_json_says_which_cards_wait_to_start() {
   [ "$(sent_vars 3 | jq -c '.ids')" = '["id-ABC-1","id-ABC-100","id-ABC-2","id-ABC-200","id-ABC-4"]' ] ||
     fail "with the team's map, asked for the blockers of: $(sent_vars 3)"
   [ "$(curl_count)" = 3 ] || fail "asked Linear $(curl_count) times, not three: the list, the sub-issues and the blockers: $(curl_calls)"
+}
+
+# With ABC mapping merged to Ready to Deploy, a card of ABC's that blocks
+# another is done once its merge is recorded, wherever the map has put it:
+# ABC-1, blocked by ABC-121 in Ready to Deploy with its merge recorded, waits
+# and is not held, while ABC-2 is held by ABC-122, in Ready to Deploy with no
+# merge recorded. A recorded merge of a card of a team with no map frees
+# nothing: ABC-3 is held by XYZ-7, in In Review, whatever the store holds of
+# it.
+case_task_ls_json_holds_no_card_for_a_mapped_blockers_recorded_merge() {
+  local card cards blockers
+  listed_demo
+  cards="[$(listed_card ABC-1 Backlog '' related),$(listed_card ABC-2 Backlog '' related),$(listed_card ABC-3 Backlog '' related)]"
+  blockers="[$(blocked_node ABC-1 '{"ABC-121":"Ready to Deploy"}'),$(blocked_node ABC-2 '{"ABC-122":"Ready to Deploy"}'),$(blocked_node ABC-3 '{"XYZ-7":"In Review"}')]"
+  team_map ABC merged 'Ready to Deploy'
+  for card in ABC-1 ABC-2 ABC-3; do approval_recorded "$card"; done
+  merged_in_store ABC-121
+  merged_in_store XYZ-7
+  rm -f "$TMP/linear/count" "$TMP/curl-calls.log" "$TMP/curl-stdin.log"
+  linear_answers "$(detail_page "$cards")" "$(blockers_answer "$blockers")"
+  out=$("$E" task ls demo --json) || fail "task ls --json exited non-zero: $out"
+  [ "$(waits_in "$out" ABC-1)" = '{"waits":true,"held":false,"waitsOn":[]}' ] ||
+    fail "a card whose blocker's merge is recorded says: $(waits_in "$out" ABC-1)"
+  [ "$(waits_in "$out" ABC-2)" = '{"waits":true,"held":true,"waitsOn":["ABC-122"]}' ] ||
+    fail "a card whose blocker has no merge recorded says: $(waits_in "$out" ABC-2)"
+  [ "$(waits_in "$out" ABC-3)" = '{"waits":true,"held":true,"waitsOn":["XYZ-7"]}' ] ||
+    fail "a card whose blocker is of a team with no map says: $(waits_in "$out" ABC-3)"
+  [ "$(curl_count)" = 2 ] || fail "asked Linear $(curl_count) times, not two: the list and the blockers: $(curl_calls)"
 }
 
 # The answers to the three questions of task ls --json that hold the very
