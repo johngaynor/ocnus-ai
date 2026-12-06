@@ -15,7 +15,7 @@ Plan only reads. It writes no code and makes no branch or worktree. Whether the 
 
 1. Read the card with `ocnus linear read <card ID>`: the original description and the Specification.
 2. If there is no Specification, define hasn't run. Say so and stop.
-3. If the card already has a Plan section, don't write a second one. If the human has asked for it to be revised, revise it in place. A short Plan this session wrote with the `sdlc-quick` skill, before the card went on to the full write-up, is replaced the same way, with `--replace`, without asking. Otherwise tell the human and ask whether they want it revised, and if they don't, hand off as `done` without changing it.
+3. If the card already has a Plan section, don't write a second one. If the human has asked for it to be revised, revise it in place. A short Plan this session wrote with the `sdlc-quick` skill, before the card went on to the full write-up, is replaced the same way, with `--replace`, without asking. So is the short Plan of a quick card that its build step sent back for the full write-up: run `ocnus task log <space> <card ID>`, and when the row just before this run's start, the last `new` row, is `build` `done, then define`, the change outgrew the short Plan and the human had the card written up fully. That row's summary says what more the change needs, so plan for all of it. Otherwise tell the human and ask whether they want it revised, and if they don't, hand off as `done` without changing it.
 
 ## 1. Read the code
 
@@ -162,6 +162,7 @@ EOF
 | A repo named in the space's doc is missing, or the fetch fails | Tell the human, and ask whether to plan from what is on disk |
 | You can't tell which repo the work belongs in | Ask the human. Don't guess paths |
 | A path you were about to write doesn't exist | Find the real one, or mark the file as new. Never leave a path you haven't checked |
+| The human says the card is done, as when other cards have built what it asks | Write nothing more on the card. When it is their answer to your question, record it first, as the handoff block section says. Then hand off as `done` with `next: merged`, with a `summary` that says the human closed the card and why. Recording it ends the card there: ocnus moves it to Done in Linear, its team's first completed status, shows it in `ocnus task log` as closed and puts this session away once your turn ends, so say everything in that turn and run nothing after it. When ocnus says the card was not moved, tell the human, with why: the card stays where it is until they move it |
 
 If something fails that isn't on this list, stop and tell the human what happened. Don't work around it.
 

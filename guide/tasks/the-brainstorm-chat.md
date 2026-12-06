@@ -1,11 +1,12 @@
 # Tasks: the Brainstorm chat
 
-Each space has one or more Claude chats of its own, outside the card flow, each its own conversation, where you think out loud, ask about the space's code, and have an idea made into a card.
+Each space has one or more Claude chats of its own, outside the card flow, each its own conversation, where you think out loud, ask about the space's code, have an idea made into a card, and have a card started.
 On the `vibe` layout they are under the card list, as a row of tabs, and you type to the one that shows: a click on a tab shows its chat, `+` starts another, and × ends one for good.
 Each tab is named `brainstorm: new` until you have written to its chat, then `brainstorm:` and what the chat is about, such as `brainstorm: card naming`.
 A chat starts by itself the first time the space is shown, and again once the last one has ended, such as when you `/exit` it: the `brainstorm` mod runs `ocnus brainstorm <space> --json`, which finds the space's chats in herdr-core, or starts one there when none is running.
 Each runs in a tab of the space named as the chat is, which Herdr's tab bar shows on `default`, and Herdr mobile under the space's name, so you can tell the chats from the cards' agents there.
 The chats keep running while you show another space, switch layouts or close the Herdr app, so each space keeps its chats and their conversations.
+After a restart of the machine they come back, each in its own tab, with its name and its conversation, and the chat that showed shows again; a chat you ended with × or `/exit` does not.
 Each knows the space's repos, which it reads and never changes, and its Linear teams, and runs on your own model and effort, on the account `billing` names.
 A chat is no task and no agent: it has no card and records no hand-off, and `task log`, Steps, the Step counts section and `ocnus host` read the same with chats running.
 When you ask it for a card, it makes one with `ocnus linear new`, in the space's team, or the one you name in a space with several, and in its Backlog, and tells you the card's ID and link:
@@ -17,5 +18,8 @@ EOF
 ```
 
 The title is one argument and the description is on stdin; `--team <team>` names the team, and `--json` prints one line for programs.
-The card is then like any card nobody has started: `task ls` lists it under Backlog, and the Cards panel shows it with Start.
+When you asked only for a card, the chat starts nothing, and the card is like any card nobody has started: `task ls` lists it under Backlog, and the Cards panel shows it with Start.
+The chat starts a card only when you tell it to, the one it has just made, as in "make it and start it", or one you name by its ID, as in "start ABC-122".
+It runs `ocnus task new <space> <card>` for that, as Start in the card list does, with `--quick` when you ask for the quick path (see [Tasks: `task new`](task-new.md) and [Tasks: quick cards](quick-cards.md)).
+It tells you what the command printed, never starts a card by itself, and tries no other way when the command fails.
 See [herdr/guide/the-brainstorm-chat.md](../../herdr/guide/the-brainstorm-chat.md).

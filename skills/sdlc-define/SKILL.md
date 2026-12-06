@@ -16,8 +16,42 @@ Define says what and why. How it will be built belongs to plan, and whether it i
 1. Get the card. If you weren't given a card ID, ask for one.
 2. Read the card with `ocnus linear read <card ID>`: title, description, labels and comments.
 3. If the card is typed `research`, it asks a question instead of a change, and this skill does not define it: do as the row for it in If something goes wrong says.
-4. If the card already has a Specification section, don't write a second one. If the human has asked for it to be revised, revise it in place, with `--replace` (see section 4). A short Specification this session wrote with the `sdlc-quick` skill, which hands on to define when the card fails a quick test or the human takes the full write-up, is replaced the same way, with `--replace`, without asking. Otherwise tell the human and ask whether they want it revised, and if they don't, hand off as `done` without changing it.
+4. If the card already has a Specification section, don't write a second one. If the human has asked for it to be revised, revise it in place, with `--replace` (see section 4). A short Specification this session wrote with the `sdlc-quick` skill, which hands on to define when the card fails a quick test or the human takes the full write-up, is replaced the same way, with `--replace`, without asking. So is the short Specification of a quick card that its build step sent back for the full write-up: run `ocnus task log <space> <card ID>`, and when the row just before this run's start, the last `new` row, is `build` `done, then define`, the change outgrew the card's short Plan and the human had the card written up fully. That row's summary says what more the change needs, so write the full Specification with it in view. Otherwise tell the human and ask whether they want it revised, and if they don't, hand off as `done` without changing it.
 5. Read the space's `SPACE.md`, or its `PROJECT.md` on a machine set up before (the space's `CLAUDE.md` links to whichever it has), and look at only enough of the product, docs and code to use the right names and to know what exists today. Stop there. Working out the approach is plan's job, and doing it now tends to leak files and design into the Specification.
+6. See whether the card looks quick, as The quick path says below. A card that looks quick is handed on to the quick step here, before its type is set, and is not defined.
+
+### The quick path
+
+A small change is written up on the quick path: the `sdlc-quick` skill, the quick step, writes a short Specification and a short Plan in one step, in place of define, plan and breakdown, and asks the human once to approve the card. Define offers it, by handing a card that looks quick on to the quick step instead of defining it. The one question the human answers is then the quick step's: it carries the short sections, and their approval there both takes the quick path and approves the card.
+
+A card looks quick when it passes all five quick tests, the ones the quick step applies:
+
+1. **One repo.** The change is in one of the space's repos.
+2. **Nothing new.** It adds no command, setting or schema.
+3. **Two items at most.** One or two Done when items say what is wanted.
+4. **One sentence.** The change can be said in one sentence.
+5. **Tested already.** The repo's existing tests cover it, or one new test case does.
+
+Judge them from what you have read by now, the card's text and the space's doc, and read no code for it: the quick step reads the code and applies the tests again, and it sends a card that fails one back here for the full write-up. When what you have read leaves a test in doubt, the card does not look quick: define it as the sections below say.
+
+Offer the quick path once, and only on a card that has nothing written up yet:
+
+- **The card has a Specification, a Plan or a Breakdown section.** It was written up before, and the quick step refuses such a card. Hand nothing on.
+- **This session has run the `sdlc-quick` skill.** The quick path has ended for the card: the quick step refused it, or the human took the full write-up instead. Hand nothing on in a session that has run the `sdlc-quick` skill: define the card as the sections below say, without offering the quick path again.
+- **The card's build step sent it back for the full write-up.** In `ocnus task log <space> <card ID>`, the row just before this run's start, the last `new` row, is `build` `done, then define`. The quick path has ended for the card: it outgrew its short Plan, and the human had it written up fully. Hand nothing on: define the card as the sections below say, without offering the quick path again.
+
+Hand a card that looks quick on before you set its type, and change nothing on the card:
+
+```
+ocnus task handoff <space> <card ID> <<'EOF'
+step: define
+status: done
+next: quick
+summary: <card ID> looks quick: <why, by the five quick tests>. It goes on to the quick path.
+EOF
+```
+
+The step that follows is the quick step: go straight on with the `sdlc-quick` skill, in this session. It always asks the human to approve the card, whatever the breakdown approval says: no setting approves a quick card, and the setting is not this skill's to read.
 
 ## 1. Set the type
 
@@ -173,6 +207,7 @@ EOF
 | `ocnus linear type` says the label it needs doesn't exist | Don't create it. Finish the Specification, and tell the human which label is missing |
 | The card carries more than one type label | `ocnus linear type` leaves only the one you give it |
 | The card is typed `research` | Change nothing, its type included, and hand off as `failed`. A research card asks a question, which the `sdlc-research` skill answers, and `ocnus task new` starts that skill's own agent in place of this one once it can read the card's type in Linear. Say in `reason` to close this tab and start the card again with `ocnus task new`, with a Linear key saved (`ocnus linear key`) and Linear in reach |
+| The human says the card is done, as when other cards have built what it asks | Write nothing more on the card. When it is their answer to your question, record it first, as the handoff block section says. Then hand off as `done` with `next: merged`, with a `summary` that says the human closed the card and why. Recording it ends the card there: ocnus moves it to Done in Linear, its team's first completed status, shows it in `ocnus task log` as closed and puts this session away once your turn ends, so say everything in that turn and run nothing after it. When ocnus says the card was not moved, tell the human, with why: the card stays where it is until they move it |
 
 If something fails that isn't on this list, stop and tell the human what happened. Don't work around it.
 

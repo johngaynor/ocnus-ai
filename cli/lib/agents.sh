@@ -74,10 +74,11 @@
 #     whether the card is running, as the card list in Herdr shows it
 #     (cards_sql in handoff.sh).
 #   - So is whether a `task close` waits in herdr-core for the turn of the
-#     card's agent to end, as closing: while a live terminal is named
-#     ocnus-close-<the card in lower case>, as start_close names it
-#     (close.sh). The list's JSON reads it to say that a Close in the card
-#     list is under way.
+#     card's agent to end, as closing: while a live terminal has the name
+#     start_close gives the close of the session of the card's phase
+#     (close.sh), ocnus-close-<the card in lower case> until the work starts,
+#     then ocnus-close-build-<the card in lower case>. The list's JSON reads
+#     it to say that a Close in the card list is under way.
 
 # The seconds after a start row in which the agent is still starting.
 AGENT_START_GRACE=15
@@ -146,6 +147,20 @@ agents_read() {
   AGENTS_ON=1
 }
 
+# Whether a card whose latest hand-off's step is $1 has its agent in its
+# write-up tab, the one `task new` named after the card: at new, which starts
+# the write-up phase, at its steps, define, plan and breakdown, and at the
+# two steps in its place, a research card's research and a quick card's
+# quick. At any later step, from start on, the work has started, and its
+# agent is in its task's tab. The tab the agent is looked for in goes by it
+# (card_seen), and so do the close that waits for the card (agents_table)
+# and the session `task close` puts away (close_kind, in close.sh).
+#   write_up_step <step>
+write_up_step() {
+  case $1 in new | define | plan | breakdown | research | quick) return 0 ;; esac
+  return 1
+}
+
 # Set TOOK to a number of seconds as text, as sql_took words it: 50s,
 # 1m 44s, 1h 02m, 3d 04h.
 took_text() {
@@ -189,9 +204,10 @@ card_seen() {
   # The write-up phase's tab until the work starts, then the task's, named
   # after its folder: the card in lower case, alone or before a dash. A
   # research card's one step, research, is in the write-up phase's place,
-  # and its agent in that tab, as is a quick card's step, quick.
+  # and its agent in that tab, as is a quick card's step, quick
+  # (write_up_step).
   local writeup=0 sep=$'\x1f' name terms tabs=() termlists=()
-  case $step in new | define | plan | breakdown | research | quick) writeup=1 ;; esac
+  ! write_up_step "$step" || writeup=1
   while IFS=$sep read -r name terms; do
     [ -n "$name" ] || continue
     if [ "$writeup" = 1 ]; then
@@ -382,8 +398,13 @@ card_agent() {
 # terminal the address of the terminal it saw the agent in, or null, for a
 # card's own JSON. closing is 1 while a `task close` waits in herdr-core for
 # the card's agent (closes_read), and 0 otherwise, for whether the card list
-# shows its Close as under way (cards_sql). A card with no row has no agent
-# state, its tab is closed, and no close waits for it.
+# shows its Close as under way (cards_sql). The close that counts is the one
+# of the session of the card's phase, as its step says (write_up_step): the
+# close of its write-up or research session until the work starts, then the
+# close of its build session. So the close `task start` starts for a card's
+# write-up session does not show the card, by then in its build phase, as
+# closing. A card with no row has no agent state, its tab is closed, and no
+# close waits for it.
 # The space's tabs are read here, once, and the closes that wait. AGENT_NOW
 # is the last agent's label and how long it has been so, as the list shows
 # them, for the `now:` line of the log of one card. Nothing is worked out
@@ -394,7 +415,7 @@ card_agent() {
 AGENTS_SQL='agents (card, agent, ready, seen, terminal, closing) as (select null, null, null, null, null, null where 0)'
 AGENT_NOW=''
 agents_table() {
-  local view=$1 name=$2 dir=$3 rows sep=$'\x1f' card low step status next since question values='' only='' term closing
+  local view=$1 name=$2 dir=$3 rows sep=$'\x1f' card low step status next since question values='' only='' term closing waits
   AGENTS_SQL='agents (card, agent, ready, seen, terminal, closing) as (select null, null, null, null, null, null where 0)' AGENT_NOW=''
   [ -n "$view" ] || return 0
   command -v jq >/dev/null 2>&1 || return 0
@@ -413,8 +434,10 @@ agents_table() {
       AGENT_JSON=null AGENT_READY=0 AGENT_SEEN=closed AGENT_TERMINAL=''
     term=null
     [ -z "$AGENT_TERMINAL" ] || term=$(sql_str "$AGENT_TERMINAL")
-    closing=0
-    case " $AGENT_CLOSING " in *" ocnus-close-$low "*) closing=1 ;; esac
+    # The close of the session of the card's phase, as start_close names it.
+    closing=0 waits=ocnus-close-build-$low
+    ! write_up_step "$step" || waits=ocnus-close-$low
+    case " $AGENT_CLOSING " in *" $waits "*) closing=1 ;; esac
     if [ "$AGENT_JSON" != null ]; then
       values="$values${values:+, }($(sql_str "$card"), $(sql_str "$AGENT_JSON"), 0, $(sql_str "$AGENT_SEEN"), $term, $closing)"
       AGENT_NOW="$AGENT_LABEL, for $AGENT_FOR"
@@ -427,10 +450,11 @@ agents_table() {
 
 # The `task close` runs that wait in herdr-core for an agent's turn to end, as
 # AGENT_CLOSING: the names of its live terminals that start_close named
-# ocnus-close-<a card in lower case> (close.sh), a space between, read with
-# one `hc ls --json`, since such a terminal has no labels to find it by.
-# Empty when the space's tabs were not read (agents_read), or hc cannot list
-# its terminals.
+# (close.sh), ocnus-close-<a card in lower case> for the close of a write-up
+# or research session and ocnus-close-build-<a card in lower case> for the
+# close of a build session, a space between, read with one `hc ls --json`,
+# since such a terminal has no labels to find it by. Empty when the space's
+# tabs were not read (agents_read), or hc cannot list its terminals.
 AGENT_CLOSING=''
 closes_read() {
   local out

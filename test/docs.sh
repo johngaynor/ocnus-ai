@@ -196,7 +196,7 @@ add_sorted() {
 # The docs in ONE_SENTENCE_PER_LINE, and the files under guide/ and
 # herdr/guide/, have one sentence on each line, and no sentence goes on from
 # one line to the next.
-docs_have_one_sentence_per_line() {
+case_docs_have_one_sentence_per_line() {
   local doc problems
   for doc in $ONE_SENTENCE_PER_LINE $(docs_files | grep -E '^(herdr/)?guide/'); do
     [ -f "$ROOT/$doc" ] || { fail "$doc is not there"; continue; }
@@ -234,7 +234,7 @@ whats_here_paths() {
 # or a layout's. What's here in herdr/README.md is their index: a row for
 # each path, sorted by path, each a link to the file over the path, then one
 # sentence.
-every_mod_and_layout_has_its_file() {
+case_every_mod_and_layout_has_its_file() {
   local h=$ROOT/herdr d name rows got want problems
   for d in "$h"/layouts/*.json; do
     [ -f "$d" ] || continue
@@ -304,7 +304,7 @@ headings_of() { awk "$HEADINGS" "$@"; }
 # and nothing else. No heading of a README but those of its groups is a
 # heading of a file under its guide folder, so none of the sections those
 # files hold is left in the README.
-readme_index_links_every_guide_file() {
+case_readme_index_links_every_guide_file() {
   local readme guide h doc text by group line path title want got twice groups left
   for readme in README.md herdr/README.md; do
     guide=${readme%README.md}guide
@@ -352,10 +352,10 @@ $left"
 # and nothing else: after the paragraph, each line that is not blank is the
 # heading of one of the groups sorted_lists names in it, or a row or a link
 # of that group's list. Above its title, README.md has its banner, the HTML
-# that readme_opens_with_the_banner in test/install.sh checks, and
+# that case_readme_opens_with_the_banner in test/install.sh checks, and
 # herdr/README.md has nothing. So each part of the docs is in a file of its
 # own, under guide/ or herdr/guide, which its README's index links.
-readme_is_an_opening_and_an_index() {
+case_readme_is_an_opening_and_an_index() {
   local readme banner problems
   for readme in README.md herdr/README.md; do
     banner=
@@ -477,7 +477,7 @@ link_problems() {
 # Every relative link in the docs leads to a file or folder that is there,
 # and each #anchor to a heading of the file it names: in the files
 # docs_files lists, CLAUDE.md and GLOSSARY.md.
-docs_links_resolve() {
+case_docs_links_resolve() {
   local docs out path where problems=
   docs=$(docs_files)
   out=$(cd "$ROOT" && link_problems $docs CLAUDE.md GLOSSARY.md) || { fail "could not read the links: $out"; return; }
@@ -509,7 +509,7 @@ POINTER_PLACES='cli skills prompts agents .claude scripts justfile'
 # the package npm installs, under an entry of package.json's files, since
 # what the CLI prints goes to every machine. The message task finish prints
 # when it removes nothing is one of them.
-pointers_into_a_readme_name_its_headings() {
+case_pointers_into_a_readme_name_its_headings() {
   local pointer file line match heading readme path entry shipped
   (cd "$ROOT" && grep -rnoE '\\?"[^"\\]+\\?" in (herdr/)?README\.md' $POINTER_PLACES) > "$TMP/to-readmes"
   while IFS= read -r pointer; do
@@ -546,7 +546,7 @@ pointers_into_a_readme_name_its_headings() {
 }
 
 # Each list that cards add to is one item per line, sorted.
-lists_cards_add_to_are_sorted() {
+case_lists_cards_add_to_are_sorted() {
   local doc text by problems
   while IFS=$'\t' read -r doc text by; do
     problems=$(list_problems "$ROOT/$doc" "$doc" "$text" "$by")
@@ -557,7 +557,7 @@ $(sorted_lists)
 EOF
 }
 
-# Git in the throwaway repo of two_cards_adding_merge_clean, $CARDS.
+# Git in the throwaway repo of case_two_cards_adding_merge_clean, $CARDS.
 cards_git() { git -C "$CARDS" -c user.name=t -c user.email=t@t "$@"; }
 
 # The row What's here gives the mod $1: a link to its docs file over its
@@ -586,7 +586,7 @@ readme_feature_link() { printf '[Tasks: the `%s` feature](guide/tasks/%s.md)' "$
 # guide/tasks and README.md's Tasks group.
 add_a_card() {
   cards_git checkout -q -b "$1" main
-  printf '%s() { :; }\nCASES=%s\n' "in_$2" "in_$2" > "$CARDS/test/$2.sh"
+  printf 'case_in_%s() { :; }\n' "$2" > "$CARDS/test/$2.sh"
   add_sorted "$CARDS/CLAUDE.md" "$TOOLS_LIST" "\`$2\`: \`$3\`"
   add_sorted "$CARDS/CLAUDE.md" "$COMMANDS_LIST" "\`$2\`"
   add_sorted "$CARDS/herdr/guide/changing-things.md" "$CHANGING_THINGS_LIST" "\`$2\`"
@@ -610,7 +610,7 @@ add_a_card() {
 # README.md's, one card's just after `task start`'s and the other's just
 # after the Step counts section's. Neither changes test/run.sh, and the
 # merged one finds and runs both areas.
-two_cards_adding_merge_clean() {
+case_two_cards_adding_merge_clean() {
   local tree out problems M=$TMP/merged C=herdr/guide/changing-things.md W=$WORKING_ON_OCNUS d
   CARDS=$TMP/cards
   git init -q -b main "$CARDS"
@@ -684,10 +684,10 @@ $problems"
 # herdr/guide, with a line in a group of its README's index at its sorted
 # place, and which group is for what in README.md's index and in
 # herdr/README.md's, a group's lines sorting by title, which
-# readme_index_links_every_guide_file checks. Beside the rule for a new
+# case_readme_index_links_every_guide_file checks. Beside the rule for a new
 # mod's block in the showcase, it says that the mod gets a docs file of its
 # own in herdr/guide/mods, and a row in What's here at its sorted place.
-claude_md_gives_the_docs_rule() {
+case_claude_md_gives_the_docs_rule() {
   local section want line
   section=$(awk '/^## / { on = ($0 == "## Docs") } on' "$ROOT/CLAUDE.md")
   [ -n "$section" ] || { fail "CLAUDE.md has no Docs section"; return; }
@@ -695,16 +695,43 @@ claude_md_gives_the_docs_rule() {
     "What's here in \`herdr/README.md\`" 'Tasks group' "search \`test/\` for the file's path" '`docs_files`' \
     "A new feature's docs go in a file of their own" '`guide/`' '`herdr/guide/`' "its README's index" \
     "\`README.md\`'s index" "\`herdr/README.md\`'s index" 'sort by title' \
-    '`readme_index_links_every_guide_file`'; do
+    '`case_readme_index_links_every_guide_file`'; do
     case $section in *"$want"*) ;; *) fail "CLAUDE.md's Docs section does not say '$want'" ;; esac
   done
-  line=$(grep -A 1 -F 'showcase_places_every_mod' "$ROOT/CLAUDE.md" | sed -n 2p)
+  line=$(grep -A 1 -F 'case_showcase_places_every_mod' "$ROOT/CLAUDE.md" | sed -n 2p)
   for want in 'A new mod' '`herdr/guide/mods/<mod>.md`' "What's here" 'its sorted place'; do
     case $line in *"$want"*) ;; *) fail "CLAUDE.md does not say beside the showcase's rule that a new mod gets its docs file and its row, '$want': $line" ;; esac
   done
 }
 
-CASES="docs_have_one_sentence_per_line every_mod_and_layout_has_its_file
-  readme_index_links_every_guide_file readme_is_an_opening_and_an_index docs_links_resolve
-  pointers_into_a_readme_name_its_headings
-  lists_cards_add_to_are_sorted two_cards_adding_merge_clean claude_md_gives_the_docs_rule"
+# The guide says how to list every space at once, in its file
+# guide/tasks/every-space-at-once.md: it names each of the three `--all`
+# forms, of task ls, task log and task asks, and `ocnus help` lists them.
+case_every_space_at_once_is_in_the_docs() {
+  local doc=guide/tasks/every-space-at-once.md text help form
+  text=$(cat "$ROOT/$doc" 2>/dev/null) || { fail "there is no $doc"; return; }
+  help=$("$E" help) || fail "help exited non-zero"
+  for form in 'task ls' 'task log' 'task asks'; do
+    case $text in *"ocnus $form --all"*) ;; *) fail "$doc does not name ocnus $form --all" ;; esac
+    case $help in *"ocnus $form --all [--json]"*) ;; *) fail "ocnus help does not list ocnus $form --all [--json]" ;; esac
+  done
+}
+
+# The guide says what the Dashboard is, in its file
+# herdr/guide/the-dashboard.md: how to show it, with the Dashboard button or
+# `ocnus dashboard`, and what each of the sidebar's panels shows on it, the
+# Cards panel, the Steps panel and the Step counts section. `ocnus help`
+# lists `ocnus dashboard`, and the glossary says what the Dashboard is.
+case_the_dashboard_is_in_the_docs() {
+  local doc=herdr/guide/the-dashboard.md text help want glossary
+  text=$(cat "$ROOT/$doc" 2>/dev/null) || { fail "there is no $doc"; return; }
+  for want in 'a button that says Dashboard' 'ocnus dashboard' \
+    '**The Cards panel**' '**The Steps panel**' '**The Step counts section**'; do
+    case $text in *"$want"*) ;; *) fail "$doc does not name: $want" ;; esac
+  done
+  help=$("$E" help) || fail "help exited non-zero"
+  case $help in *'  ocnus dashboard  '*) ;; *) fail "ocnus help does not list ocnus dashboard" ;; esac
+  glossary=$(awk '/^## / { on = ($0 == "## Dashboard") } on' "$ROOT/GLOSSARY.md")
+  [ -n "$glossary" ] || { fail "the glossary has no Dashboard"; return; }
+  case $glossary in *'ocnus dashboard'*) ;; *) fail "the glossary's Dashboard does not name ocnus dashboard: $glossary" ;; esac
+}

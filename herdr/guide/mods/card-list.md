@@ -2,7 +2,7 @@
 
 The card list, at the top of the `vibe` layout's middle column, and in a column of its own beside the terminals on `showcase`: the cards of the space that is showing, in two views.
 Agents lists the cards running now, the ones that need you first; Linear lists every open card under its parent card, with Start for a card not approved yet.
-A row in Agents has Close once the card's write-up or research session has nothing left to do.
+A row in Agents has Close once the card's session has nothing left to do, in its write-up phase, for research or in its build phase.
 A click on a running card opens its agent on the right.
 See [The card list](#the-card-list).
 
@@ -57,10 +57,11 @@ It shows the cards of the space that is showing in two views, so that you can te
 - **A row with no button is not one to start here**: a card that is approved or further on never has Start, and a parent's row has none.
   Starting again a card whose agent has stopped is for its tab, or for `task build --continue` (see [Starting the work](../starting-the-work/the-tab-and-agent.md)).
 - **Close puts away a session with nothing left to do**, from the card's row in Agents.
-  A card in its write-up phase, a research card among them, has Close while it is running and is Stuck, or while its agent's turn has ended, as when it waits on your answer or your approval.
-  A row that is not Stuck has no Close while its agent is working or blocked on a prompt in its tab, and a card in its build phase has none, nor has any row in Linear.
-  Close runs `ocnus task close <space> <card> --detach` (see [Putting the write-up away](../putting-the-write-up-away.md)): it ends the agent's Claude session with `/exit`, so that the Claude app archives it, then closes the card's write-up tab, and the row leaves Agents.
-  Nothing else changes: the card stays where it is in Linear and in `task log`, and a research card's task stays as it was.
+  A card has Close while it is running and is Stuck, or while its agent's turn has ended, as when it waits on your answer or your approval, or on you to merge its pull requests.
+  That holds in its write-up phase, for a research card and in its build phase alike.
+  A row that is not Stuck has no Close while its agent is working or blocked on a prompt in its tab, nor has any row in Linear.
+  Close runs `ocnus task close <space> <card> --detach` (see [Putting the write-up away](../putting-the-write-up-away.md)): it ends the agent's Claude session with `/exit`, so that the Claude app archives it, then closes the tab of the phase the card is in, its write-up tab or, once the work has started, its task's tab, and the row leaves Agents.
+  Nothing else changes: the card stays where it is in Linear and in `task log`, a research card's task stays as it was, and so does the task of a card in its build phase, with its folder, its worktrees and its branch, for `task finish` or for you.
   It never ends an agent whose turn goes on: when its turn goes on as you press Close, herdr-core waits for the turn to end, and the button reads Closing…, with no click, until the tab has closed.
   One card closes at a time, and the other rows' Close waits until it is done.
   When ocnus cannot put the session away, as when a program in the tab reports no status, a notification shows what ocnus said, and the row and its tab stay.

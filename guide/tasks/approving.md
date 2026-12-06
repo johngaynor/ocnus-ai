@@ -20,5 +20,5 @@ A card it has a doubt about still waits for you, with the doubt in the summary: 
 So do the questions define and plan ask earlier in the write-up.
 The agent reads the setting when it gets to the approval, so turning it off or on reaches a card already being written up.
 
-A card started with `task new --quick` is approved by you alone: no setting approves a quick card, so with the breakdown approval off too, the quick step asks you and waits for your answer (see [Tasks: quick cards](quick-cards.md)).
+A quick card, one started with `task new --quick` or one define hands on to the quick step because it looks small enough, is approved by you alone: no setting approves a quick card, so with the breakdown approval off too, the quick step asks you and waits for your answer (see [Tasks: quick cards](quick-cards.md)).
 Your `approve and start` moves the card in Linear and runs `task start`, as an approval at breakdown does.

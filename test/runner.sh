@@ -15,7 +15,7 @@ fake_suite() {
   mkdir -p "$R/test"
   cp "$ROOT/test/run.sh" "$ROOT/test/helpers.sh" "$R/test/"
   for d in cli herdr skills prompts agents .claude; do ln -s "$ROOT/$d" "$R/$d"; done
-  for area in $AREAS; do echo 'CASES=' > "$R/test/$area.sh"; done
+  for area in $AREAS; do : > "$R/test/$area.sh"; done
   export FAKE=$TMP/notes
   mkdir -p "$FAKE"
   # As many at a time as the machine allows, unless a case says otherwise.
@@ -27,9 +27,11 @@ run_suite() { out=$("$R/test/run.sh" "$@" 2>&1); code=$?; }
 
 # Cases that each leave a note and wait for all the others'. Only cases that
 # run at the same time can all find theirs. $FAKE_WAITS is how many tenths of a
-# second each waits. With no names there are two, left and right.
+# second each waits. Each name given is a case named case_<name>, and with no
+# names there are two, case_left and case_right.
 meeting_cases() {
-  local names=${*:-left right} c
+  local names= c
+  for c in ${*:-left right}; do names="$names${names:+ }case_$c"; done
   {
     cat <<'EOF'
 meet() {
@@ -46,12 +48,13 @@ meet() {
 EOF
     echo "MEETING='$names'"
     for c in $names; do echo "$c() { meet; }"; done
-    echo "CASES='$names'"
   } > "$R/test/install.sh"
 }
 
-# kit_cases <run> <kind>:<case>...: write cases of these kinds into the area
-# of the copy last made, for the run named <run>. Kinds:
+# kit_cases <run> <kind>:<name>...: write cases of these kinds into the area
+# of the copy last made, for the run named <run>. Each is named
+# case_<place>_<name>, its place among those given in two digits, so that
+# they run in the order given. Kinds:
 #   hold  notes $FAKE/held.<run>.<case>, then holds its slot until
 #         $FAKE/release is there. The note holds the folders a run that is
 #         killed leaves behind: the case's own, and its run's output folder,
@@ -61,13 +64,19 @@ EOF
 #         later, noting <run> in $FAKE/ends. It notes start <run> in
 #         $FAKE/order as it starts, and end <run> as it ends
 #   note  notes $FAKE/ran.<run>.<case>
-# Each waits for at most ten seconds, then fails.
+# Each waits for at most ten seconds, then fails. Only the kinds given are
+# written, with what they wait with, since the run refuses a function that
+# nothing uses.
 kit_cases() {
-  local run=$1 kc names=
+  local run=$1 kc hold= busy= note= place=0
   shift
   mkdir -p "$FAKE/live"
+  for kc in "$@"; do
+    case ${kc%%:*} in hold) hold=1 ;; busy) busy=1 ;; note) note=1 ;; esac
+  done
   {
-    cat <<'EOF'
+    if [ -n "$hold$busy" ]; then
+      cat <<'EOF'
 there() {
   local n=0
   until [ -e "$1" ]; do
@@ -76,9 +85,17 @@ there() {
     sleep 0.1
   done
 }
+EOF
+    fi
+    if [ -n "$hold" ]; then
+      cat <<'EOF'
 RUN_OUT=
 case ${4:-} in */*) RUN_OUT=${4%/*} ;; esac
 hold() { printf '%s\n' "$TMP" "$RUN_OUT" > "$FAKE/held.$RUN.$case_name"; there "$FAKE/release"; }
+EOF
+    fi
+    if [ -n "$busy" ]; then
+      cat <<'EOF'
 busy() {
   local f n=0
   echo "start $RUN" >> "$FAKE/order"
@@ -91,14 +108,15 @@ busy() {
   echo "$RUN" >> "$FAKE/ends"
   echo "end $RUN" >> "$FAKE/order"
 }
-note() { : > "$FAKE/ran.$RUN.$case_name"; }
 EOF
+    fi
+    # shellcheck disable=SC2016
+    [ -z "$note" ] || echo 'note() { : > "$FAKE/ran.$RUN.$case_name"; }'
     echo "RUN=$run"
     for kc in "$@"; do
-      echo "${kc#*:}() { ${kc%%:*}; }"
-      names="$names ${kc#*:}"
+      place=$((place + 1))
+      printf 'case_%02d_%s() { %s; }\n' "$place" "${kc#*:}" "${kc%%:*}"
     done
-    echo "CASES='$names'"
   } > "$R/test/install.sh"
 }
 
@@ -156,11 +174,11 @@ pool() { echo "$HOME/.config/ocnus/test-runs"; }
 
 # With no area named, every area runs, in the runner's own order. When every
 # case passes, the run prints only how many did.
-runner_runs_every_area_by_default() {
+case_runner_runs_every_area_by_default() {
   fake_suite
   local area n=0 want=
   for area in $AREAS; do
-    echo "in_$area() { :; }; CASES=in_$area" > "$R/test/$area.sh"
+    echo "case_in_$area() { :; }" > "$R/test/$area.sh"
     n=$((n + 1))
   done
   run_suite
@@ -168,8 +186,8 @@ runner_runs_every_area_by_default() {
   [ "$out" = "$n passed" ] || fail "wrong output when all pass: $out"
   # A case that fails is shown, so failing ones show the order.
   for area in $AREAS; do
-    echo "in_$area() { fail ran; }; CASES=in_$area" > "$R/test/$area.sh"
-    want="${want}FAIL: in_$area: ran
+    echo "case_in_$area() { fail ran; }" > "$R/test/$area.sh"
+    want="${want}FAIL: case_in_$area: ran
 "
   done
   run_suite
@@ -181,22 +199,22 @@ runner_runs_every_area_by_default() {
 # area needs no change to run.sh: named, its cases run, and with none named,
 # they run with every other area's. run.sh and helpers.sh are not areas, nor
 # is a file that does not end in .sh.
-runner_finds_a_new_area_by_its_file() {
+case_runner_finds_a_new_area_by_its_file() {
   fake_suite
   local area n=0 name
-  echo 'in_new() { fail ran; }; CASES=in_new' > "$R/test/new.sh"
+  echo 'case_in_new() { fail ran; }' > "$R/test/new.sh"
   run_suite new
   [ "$code" = 1 ] || fail "exited $code, not 1, with the new area named: $out"
-  [ "$out" = "FAIL: in_new: ran
+  [ "$out" = "FAIL: case_in_new: ran
 0 passed, 1 failed" ] || fail "did not run the new area's case when it was named: $out"
   for area in $AREAS; do
-    echo "in_$area() { :; }; CASES=in_$area" > "$R/test/$area.sh"
+    echo "case_in_$area() { :; }" > "$R/test/$area.sh"
     n=$((n + 1))
   done
-  echo 'in_notes() { :; }; CASES=in_notes' > "$R/test/notes.md"
+  echo 'case_in_notes() { :; }' > "$R/test/notes.md"
   run_suite
   [ "$code" = 1 ] || fail "exited $code, not 1, with no area named: $out"
-  [ "$out" = "FAIL: in_new: ran
+  [ "$out" = "FAIL: case_in_new: ran
 $n passed, 1 failed" ] || fail "did not run the new area's case with every other area's: $out"
   for name in helpers notes; do
     run_suite "$name"
@@ -205,50 +223,72 @@ $n passed, 1 failed" ] || fail "did not run the new area's case with every other
   done
 }
 
-# The slow case is listed first and finishes last. The quick one passes, so
-# it is only counted.
-runner_reports_cases_in_the_order_listed() {
+# A case is found by its name, so one added to an area's file runs with no
+# other line changed, whether its area is named or every area runs. The
+# helper added beside it, which it uses, is not run as a case.
+case_runner_finds_a_new_case_by_its_name() {
+  fake_suite
+  local area n=0
+  for area in $AREAS; do
+    echo "case_in_$area() { :; }" > "$R/test/$area.sh"
+    n=$((n + 1))
+  done
+  cat >> "$R/test/task.sh" <<'EOF'
+noted() { echo "noted $1"; }
+case_added() { noted it; fail "it ran"; }
+EOF
+  run_suite task
+  [ "$code" = 1 ] || fail "exited $code, not 1, with its area named: $out"
+  [ "$out" = "noted it
+FAIL: case_added: it ran
+1 passed, 1 failed" ] || fail "did not run the case added, or ran its helper as a case, with its area named: $out"
+  run_suite
+  [ "$code" = 1 ] || fail "exited $code, not 1, with no area named: $out"
+  [ "$out" = "noted it
+FAIL: case_added: it ran
+$n passed, 1 failed" ] || fail "did not run the case added, or ran its helper as a case, with every area: $out"
+}
+
+# The slow case comes first in name order and finishes last. The quick one
+# passes, so it is only counted.
+case_runner_reports_cases_in_name_order() {
   fake_suite
   cat > "$R/test/install.sh" <<'EOF'
-slow() { sleep 1; fail "it was slow"; }
-quick() { :; }
-CASES="slow quick"
+case_1_slow() { sleep 1; fail "it was slow"; }
+case_2_quick() { :; }
 EOF
   cat > "$R/test/task.sh" <<'EOF'
-last() { fail "it was last"; }
-CASES="last"
+case_last() { fail "it was last"; }
 EOF
   export OCNUS_TEST_JOBS=3
   run_suite install task
-  [ "$out" = "FAIL: slow: it was slow
-FAIL: last: it was last
+  [ "$out" = "FAIL: case_1_slow: it was slow
+FAIL: case_last: it was last
 1 passed, 2 failed" ] || fail "wrong output: $out"
 }
 
 # What a failing case prints stays with that case, and is all shown. The run
 # counts cases, not the checks in them that failed.
-runner_counts_failures_and_exits_non_zero() {
+case_runner_counts_failures_and_exits_non_zero() {
   fake_suite
   cat > "$R/test/install.sh" <<'EOF'
-good() { :; }
-bad() { echo "something it printed"; fail "first thing"; fail "second thing"; }
-after() { :; }
-CASES="good bad after"
+case_good() { :; }
+case_bad() { echo "something it printed"; fail "first thing"; fail "second thing"; }
+case_after() { :; }
 EOF
   run_suite install
   [ "$code" = 1 ] || fail "exited $code, not 1: $out"
   [ "$out" = "something it printed
-FAIL: bad: first thing
-FAIL: bad: second thing
+FAIL: case_bad: first thing
+FAIL: case_bad: second thing
 2 passed, 1 failed" ] || fail "wrong output: $out"
 }
 
 # A case that passes is only counted: nothing it prints is shown.
-runner_hides_what_a_passing_case_prints() {
+case_runner_hides_what_a_passing_case_prints() {
   fake_suite
   cat > "$R/test/install.sh" <<'EOF'
-chatty() { echo "something it printed"; echo "and something on stderr" >&2; }
-CASES="chatty"
+case_chatty() { echo "something it printed"; echo "and something on stderr" >&2; }
 EOF
   run_suite install
   [ "$code" = 0 ] || fail "exited $code: $out"
@@ -257,24 +297,23 @@ EOF
 
 # A check that fails in a pipeline or a subshell adds to a count the case
 # never sees. Its FAIL line still makes the case one that failed.
-runner_counts_a_fail_in_a_subshell() {
+case_runner_counts_a_fail_in_a_subshell() {
   fake_suite
   cat > "$R/test/install.sh" <<'EOF'
-piped() { printf 'a\nb\n' | while read -r l; do [ "$l" = a ] || fail "line was $l"; done; }
-sub() { ( fail "in a subshell" ); }
-fine() { :; }
-CASES="piped sub fine"
+case_piped() { printf 'a\nb\n' | while read -r l; do [ "$l" = a ] || fail "line was $l"; done; }
+case_sub() { ( fail "in a subshell" ); }
+case_fine() { :; }
 EOF
   run_suite install
   [ "$code" = 1 ] || fail "exited $code, not 1: $out"
-  [ "$out" = "FAIL: piped: line was b
-FAIL: sub: in a subshell
+  [ "$out" = "FAIL: case_piped: line was b
+FAIL: case_sub: in a subshell
 1 passed, 2 failed" ] || fail "wrong output: $out"
 }
 
 # Stopped with Ctrl-C, a run says which case it was waiting for, and how many
 # had passed and failed before it.
-runner_says_where_it_was_stopped() {
+case_runner_says_where_it_was_stopped() {
   fake_suite
   kit_cases a note:one note:two hold:stuck note:four
   start_suite "$R" a 1
@@ -286,45 +325,74 @@ runner_says_where_it_was_stopped() {
   end_suite "$started" a
   [ "$code" = 130 ] || fail "exited $code, not 130: $out"
   case $out in
-    *"stopped while waiting for stuck: 2 passed, 0 failed so far"*) ;;
+    *"stopped while waiting for case_03_stuck: 2 passed, 0 failed so far"*) ;;
     *) fail "did not say where it stopped: $out" ;;
   esac
 }
 
-runner_runs_only_the_areas_named() {
+case_runner_runs_only_the_areas_named() {
   fake_suite
-  echo 'a() { fail ran; }; CASES=a' > "$R/test/install.sh"
-  echo 'b() { fail ran; }; CASES=b' > "$R/test/space.sh"
-  echo 'c() { fail ran; }; CASES=c' > "$R/test/task.sh"
+  echo 'case_a() { fail ran; }' > "$R/test/install.sh"
+  echo 'case_b() { fail ran; }' > "$R/test/space.sh"
+  echo 'case_c() { fail ran; }' > "$R/test/task.sh"
   run_suite task install
-  [ "$out" = "FAIL: c: ran
-FAIL: a: ran
+  [ "$out" = "FAIL: case_c: ran
+FAIL: case_a: ran
 0 passed, 2 failed" ] || fail "wrong output: $out"
 }
 
-runner_refuses_an_unknown_area() {
+case_runner_refuses_an_unknown_area() {
   fake_suite
-  echo 'a() { :; }; CASES=a' > "$R/test/install.sh"
+  echo 'case_a() { :; }' > "$R/test/install.sh"
   run_suite nope
   [ "$code" = 2 ] || fail "exited $code, not 2: $out"
   case $out in *"no test area called 'nope'"*) ;; *) fail "did not say which area is unknown: $out" ;; esac
   case $out in *passed*) fail "ran cases anyway: $out" ;; esac
 }
 
-# An area that lists no cases, or does not load, would otherwise run nothing
+# An area with no cases, or that does not load, would otherwise run nothing
 # and count as passing.
-runner_refuses_an_area_with_no_cases() {
+case_runner_refuses_an_area_with_no_cases() {
   fake_suite
-  echo 'a() { :; }; CASES=a' > "$R/test/install.sh"
+  echo 'case_a() { :; }' > "$R/test/install.sh"
   run_suite install task
   [ "$code" = 1 ] || fail "exited $code, not 1: $out"
-  case $out in *"test/task.sh lists no cases"*) ;; *) fail "did not say which area is empty: $out" ;; esac
+  case $out in *"test/task.sh has no cases: no function's name starts with case_"*) ;; *) fail "did not say which area is empty: $out" ;; esac
   case $out in *passed*) fail "ran cases and counted them: $out" ;; esac
 }
 
-runner_refuses_an_area_that_does_not_load() {
+# A function in an area's file that is not a case, and that no line of test/
+# uses but its own definition, is likely a case named without case_, which
+# would never run. The run refuses to start, naming the file and the
+# function, though a comment names it too, and not the helper a case uses.
+# Named as a case, the function runs.
+case_runner_refuses_a_function_nothing_uses() {
   fake_suite
-  echo 'a() { :; }; CASES=a; return 1' > "$R/test/install.sh"
+  cat > "$R/test/install.sh" <<'EOF'
+noted() { : > "$FAKE/ran.$1"; }
+case_used() { noted used; }
+# forgotten checks something, but its name does not start with case_.
+forgotten() { noted it; fail "it ran"; }
+EOF
+  run_suite install
+  [ "$code" = 1 ] || fail "exited $code, not 1: $out"
+  [ "$out" = "test/install.sh: forgotten is not a case, since its name does not start with case_, and nothing in test/ uses it" ] ||
+    fail "did not name the file and the function nothing uses, and it alone: $out"
+  [ ! -e "$FAKE/ran.used" ] || fail "ran a case before refusing"
+  cat > "$R/test/install.sh" <<'EOF'
+noted() { : > "$FAKE/ran.$1"; }
+case_used() { noted used; }
+case_forgotten() { noted it; fail "it ran"; }
+EOF
+  run_suite install
+  [ "$code" = 1 ] || fail "exited $code, not 1, with the function named as a case: $out"
+  [ "$out" = "FAIL: case_forgotten: it ran
+1 passed, 1 failed" ] || fail "did not run the function once it was named as a case: $out"
+}
+
+case_runner_refuses_an_area_that_does_not_load() {
+  fake_suite
+  echo 'case_a() { :; }; return 1' > "$R/test/install.sh"
   run_suite install
   [ "$code" = 1 ] || fail "exited $code, not 1: $out"
   case $out in *"could not load test/install.sh"*) ;; *) fail "did not say which area did not load: $out" ;; esac
@@ -333,37 +401,35 @@ runner_refuses_an_area_that_does_not_load() {
 
 # A case that is killed never reports. That must count as a failure, and the
 # cases after it must still run: the two that pass are counted.
-runner_notices_a_case_that_dies() {
+case_runner_notices_a_case_that_dies() {
   fake_suite
   cat > "$R/test/install.sh" <<'EOF'
-before() { :; }
-dies() { kill -9 $$; }
-after() { :; }
-CASES="before dies after"
+case_1_before() { :; }
+case_2_dies() { kill -9 $$; }
+case_3_after() { :; }
 EOF
   run_suite install
   [ "$code" = 1 ] || fail "exited $code, not 1: $out"
   case $out in
-    *"FAIL: dies: did not finish
+    *"FAIL: case_2_dies: did not finish
 2 passed, 1 failed") ;;
     *) fail "wrong output: $out" ;;
   esac
 }
 
 # What one case exports or changes must not reach the next, even one at a time.
-runner_keeps_a_case_to_itself() {
+case_runner_keeps_a_case_to_itself() {
   fake_suite
   cat > "$R/test/install.sh" <<'EOF'
-leaks() { export LEAKED=yes; }
-clean() { [ -z "${LEAKED:-}" ] || fail "saw what the case before exported"; }
-CASES="leaks clean"
+case_1_leaks() { export LEAKED=yes; }
+case_2_clean() { [ -z "${LEAKED:-}" ] || fail "saw what the case before exported"; }
 EOF
   export OCNUS_TEST_JOBS=1
   run_suite install
   [ "$code" = 0 ] || fail "exited $code: $out"
 }
 
-runner_runs_cases_side_by_side() {
+case_runner_runs_cases_side_by_side() {
   fake_suite
   meeting_cases
   export OCNUS_TEST_JOBS=2 FAKE_WAITS=50
@@ -372,21 +438,21 @@ runner_runs_cases_side_by_side() {
 }
 
 # OCNUS_TEST_JOBS=1 is for looking at one case at a time.
-runner_runs_one_at_a_time_when_asked() {
+case_runner_runs_one_at_a_time_when_asked() {
   fake_suite
   meeting_cases
   export OCNUS_TEST_JOBS=1 FAKE_WAITS=10
   run_suite install
   [ "$code" = 1 ] || fail "exited $code, not 1: $out"
   case $out in
-    *"FAIL: left: ran alone"*"1 passed, 1 failed") ;;
+    *"FAIL: case_left: ran alone"*"1 passed, 1 failed") ;;
     *) fail "the two cases overlapped: $out" ;;
   esac
 }
 
-runner_refuses_a_bad_job_count() {
+case_runner_refuses_a_bad_job_count() {
   fake_suite
-  echo 'a() { :; }; CASES=a' > "$R/test/install.sh"
+  echo 'case_a() { :; }' > "$R/test/install.sh"
   local n
   for n in 0 -1 two 1.5; do
     export OCNUS_TEST_JOBS=$n
@@ -397,9 +463,9 @@ runner_refuses_a_bad_job_count() {
 }
 
 # A run that cannot write the pool still runs, as if it were alone.
-runner_runs_alone_when_it_cannot_share() {
+case_runner_runs_alone_when_it_cannot_share() {
   fake_suite
-  echo 'a() { :; }; CASES=a' > "$R/test/install.sh"
+  echo 'case_a() { :; }' > "$R/test/install.sh"
   mkdir -p "$HOME/.config/ocnus"
   echo 'not a folder' > "$(pool)"
   run_suite install
@@ -411,7 +477,7 @@ runner_runs_alone_when_it_cannot_share() {
 }
 
 # Alone, a run takes every processor: three cases meet on three.
-runner_runs_one_case_per_processor_alone() {
+case_runner_runs_one_case_per_processor_alone() {
   stub_getconf 3
   fake_suite
   meeting_cases one two three
@@ -422,7 +488,7 @@ runner_runs_one_case_per_processor_alone() {
 
 # Two runs that start together on two processors run no more than two cases
 # at a time between them, and each finishes cases while the other goes on.
-runner_shares_the_processors_between_runs() {
+case_runner_shares_the_processors_between_runs() {
   stub_getconf 2
   local name a b
   for name in a b; do
@@ -450,7 +516,7 @@ runner_shares_the_processors_between_runs() {
 
 # A run with OCNUS_TEST_JOBS set runs that many cases at once even while
 # another run holds every slot.
-runner_runs_its_own_number_beside_other_runs() {
+case_runner_runs_its_own_number_beside_other_runs() {
   stub_getconf 2
   local h j
   fake_suite "$TMP/h"
@@ -472,7 +538,7 @@ runner_runs_its_own_number_beside_other_runs() {
 
 # A case of a run with OCNUS_TEST_JOBS set takes a processor from the runs
 # that share.
-runner_counts_a_run_of_its_own_number_for_the_others() {
+case_runner_counts_a_run_of_its_own_number_for_the_others() {
   stub_getconf 2
   local j s
   fake_suite "$TMP/j"
@@ -544,7 +610,7 @@ the_slots_come_back_when_its_cases_end() {
 
 # kill -9 on the whole run kills the cases it had going, so the other run
 # takes their slots at once.
-runner_takes_the_slots_of_a_run_killed_with_kill_9() {
+case_runner_takes_the_slots_of_a_run_killed_with_kill_9() {
   local a b
   stop_a_run_holding_the_slots KILL group
   end_suite "$b" b
@@ -552,13 +618,13 @@ runner_takes_the_slots_of_a_run_killed_with_kill_9() {
   remove_what_the_stopped_run_left
 }
 
-runner_takes_the_slots_of_a_run_stopped_with_ctrl_c() {
+case_runner_takes_the_slots_of_a_run_stopped_with_ctrl_c() {
   local a b
   stop_a_run_holding_the_slots INT group
   the_slots_come_back_when_its_cases_end
 }
 
-runner_starts_no_cases_for_a_run_that_was_killed() {
+case_runner_starts_no_cases_for_a_run_that_was_killed() {
   local a b
   stop_a_run_holding_the_slots KILL main
   the_slots_come_back_when_its_cases_end
@@ -589,7 +655,7 @@ a_run_holds_a_slot() {
 # runs that start while another is going start no case, and say they are
 # waiting and how many runs are ahead. Once it ends, the next has both
 # processors, and runs every case before the one after it starts one.
-runner_runs_one_at_a_time_in_the_order_they_started() {
+case_runner_runs_one_at_a_time_in_the_order_they_started() {
   local a b c
   "$E" tests queue >/dev/null || fail "ocnus tests queue exited non-zero"
   a_run_holds_a_slot
@@ -627,7 +693,7 @@ runner_runs_one_at_a_time_in_the_order_they_started() {
 
 # A run with OCNUS_TEST_JOBS set waits its turn too, when they go one at a
 # time, though it would otherwise start at once.
-runner_waits_its_turn_with_its_own_number() {
+case_runner_waits_its_turn_with_its_own_number() {
   local a j
   "$E" tests queue >/dev/null || fail "ocnus tests queue exited non-zero"
   a_run_holds_a_slot
@@ -662,7 +728,7 @@ stop_the_run_ahead() {
 
 # kill -9 leaves the run's entry in the pool, which the run waiting finds
 # has no process, so it starts.
-runner_starts_the_next_run_once_the_one_ahead_is_killed() {
+case_runner_starts_the_next_run_once_the_one_ahead_is_killed() {
   local a b
   stop_the_run_ahead KILL
   end_suite "$b" b
@@ -673,7 +739,7 @@ runner_starts_the_next_run_once_the_one_ahead_is_killed() {
 
 # After Ctrl-C the case the run had going holds its slot to its end, and the
 # run waiting starts beside it, in the other slot.
-runner_starts_the_next_run_once_the_one_ahead_is_stopped_with_ctrl_c() {
+case_runner_starts_the_next_run_once_the_one_ahead_is_stopped_with_ctrl_c() {
   local a b
   stop_the_run_ahead INT
   end_suite "$b" b
@@ -686,7 +752,7 @@ runner_starts_the_next_run_once_the_one_ahead_is_stopped_with_ctrl_c() {
 
 # Set back to share, a run that starts while another is going runs beside
 # it, and so does one when "tests" is anything but queue.
-runner_shares_unless_set_to_queue() {
+case_runner_shares_unless_set_to_queue() {
   local a b
   "$E" tests queue >/dev/null || fail "ocnus tests queue exited non-zero"
   "$E" tests share >/dev/null || fail "ocnus tests share exited non-zero"
@@ -711,7 +777,7 @@ runner_shares_unless_set_to_queue() {
 # of the case's own and named by it: one at a time, the run holding a slot
 # has its turn, and the one behind it waits, holding none. Once the first has
 # ended, the one that waited has its turn, unmarked, and holds its slot.
-runner_lists_the_runs_going() {
+case_runner_lists_the_runs_going() {
   local a b out
   "$E" tests queue >/dev/null || fail "ocnus tests queue exited non-zero"
   mkdir -p "$TMP/a" "$TMP/b"
@@ -756,17 +822,16 @@ same_pids() { printf '%s\n' "$1" | sed -E 's/: *[0-9]+ Killed/: PID Killed/'; }
 
 # Asked to, a run writes a line for each case to the file named: its wall,
 # user and sys times in seconds, whether it passed, its area and its name, in
-# the order the cases are listed, not the order they end. Otherwise it prints
-# what it prints when it is not asked.
-runner_writes_each_case_times_when_asked() {
+# the order of their names, not the order they are defined in or the order
+# they end. Otherwise it prints what it prints when it is not asked.
+case_runner_writes_each_case_times_when_asked() {
   fake_suite
   cat > "$R/test/install.sh" <<'EOF'
-slow() { sleep 1; }
-bad() { fail "it failed"; }
-dies() { kill -9 $$; }
-CASES="slow bad dies"
+case_3_dies() { kill -9 $$; }
+case_1_slow() { sleep 1; }
+case_2_bad() { fail "it failed"; }
 EOF
-  echo 'last() { :; }; CASES=last' > "$R/test/task.sh"
+  echo 'case_last() { :; }' > "$R/test/task.sh"
   export OCNUS_TEST_JOBS=4
   run_suite install task
   local plain=$out plain_code=$code times=$TMP/times w u s rest
@@ -783,10 +848,10 @@ EOF
 $out
 --- without it
 $plain"
-  [ "$(cut -d ' ' -f 4- "$times")" = "passed install slow
-failed install bad
-failed install dies
-passed task last" ] || fail "not a line per case, in the order listed: $(cat "$times")"
+  [ "$(cut -d ' ' -f 4- "$times")" = "passed install case_1_slow
+failed install case_2_bad
+failed install case_3_dies
+passed task case_last" ] || fail "not a line per case, in the order of their names: $(cat "$times")"
   while read -r w u s rest; do
     [[ "$w $u $s" =~ $re ]] || fail "the times are not three numbers of seconds: $w $u $s $rest"
   done < "$times"
@@ -796,9 +861,9 @@ passed task last" ] || fail "not a line per case, in the order listed: $(cat "$t
 
 # A file the run cannot write is refused before any case runs, as a bad
 # OCNUS_TEST_JOBS is.
-runner_refuses_a_times_file_it_cannot_write() {
+case_runner_refuses_a_times_file_it_cannot_write() {
   fake_suite
-  echo 'a() { : > "$FAKE/ran"; }; CASES=a' > "$R/test/install.sh"
+  echo 'case_a() { : > "$FAKE/ran"; }' > "$R/test/install.sh"
   export OCNUS_TEST_TIMES=$TMP/nowhere/times
   run_suite install
   [ "$code" = 2 ] || fail "exited $code, not 2: $out"
@@ -809,30 +874,28 @@ runner_refuses_a_times_file_it_cannot_write() {
 
 # The repo's instructions say how to ask for the times, and point to the
 # report of where a run's time goes, which is there.
-runner_times_are_in_the_instructions_for_agents() {
+case_runner_times_are_in_the_instructions_for_agents() {
   grep -qF OCNUS_TEST_TIMES "$ROOT/CLAUDE.md" || fail "CLAUDE.md does not say how to ask for each case's times"
   grep -qF test/TIMES.md "$ROOT/CLAUDE.md" || fail "CLAUDE.md does not point to test/TIMES.md"
   [ -s "$ROOT/test/TIMES.md" ] || fail "test/TIMES.md is not there"
 }
 
-CASES="runner_runs_every_area_by_default runner_finds_a_new_area_by_its_file
-  runner_reports_cases_in_the_order_listed
-  runner_counts_failures_and_exits_non_zero runner_hides_what_a_passing_case_prints
-  runner_counts_a_fail_in_a_subshell runner_says_where_it_was_stopped
-  runner_runs_only_the_areas_named
-  runner_refuses_an_unknown_area runner_refuses_an_area_with_no_cases
-  runner_refuses_an_area_that_does_not_load runner_notices_a_case_that_dies
-  runner_keeps_a_case_to_itself runner_runs_cases_side_by_side
-  runner_runs_one_at_a_time_when_asked runner_refuses_a_bad_job_count
-  runner_runs_alone_when_it_cannot_share runner_runs_one_case_per_processor_alone
-  runner_shares_the_processors_between_runs runner_runs_its_own_number_beside_other_runs
-  runner_counts_a_run_of_its_own_number_for_the_others
-  runner_takes_the_slots_of_a_run_killed_with_kill_9
-  runner_takes_the_slots_of_a_run_stopped_with_ctrl_c
-  runner_starts_no_cases_for_a_run_that_was_killed
-  runner_runs_one_at_a_time_in_the_order_they_started runner_waits_its_turn_with_its_own_number
-  runner_starts_the_next_run_once_the_one_ahead_is_killed
-  runner_starts_the_next_run_once_the_one_ahead_is_stopped_with_ctrl_c
-  runner_shares_unless_set_to_queue runner_lists_the_runs_going
-  runner_writes_each_case_times_when_asked runner_refuses_a_times_file_it_cannot_write
-  runner_times_are_in_the_instructions_for_agents"
+# The repo's instructions say how to name a case so that the run finds it,
+# and that cli/ocnus loads every file in cli/lib/, with no list. They speak
+# of no list of cases or of libs, nor of cases run in the order they are
+# listed, and each case they name is one the run finds by that name.
+case_runner_rules_are_in_the_instructions_for_agents() {
+  local doc=$ROOT/CLAUDE.md name f areas=()
+  grep -qF 'whose name starts with `case_`' "$doc" || fail "CLAUDE.md does not say a case's name starts with case_"
+  grep -qF 'sources every file in `cli/lib/`' "$doc" || fail "CLAUDE.md does not say cli/ocnus loads every file in cli/lib/"
+  # The patterns are written so that they do not match themselves.
+  ! grep -n 'CASE[S]' "$doc" || fail "CLAUDE.md still speaks of the lists of cases"
+  ! grep -n 'list in `cli/ocnu[s]`' "$doc" || fail "CLAUDE.md still speaks of a list of libs in cli/ocnus"
+  ! grep -n 'order liste[d]' "$doc" || fail "CLAUDE.md still says cases run in the order of a list"
+  for f in "$ROOT"/test/*.sh; do
+    case ${f##*/} in run.sh | helpers.sh) ;; *) areas+=("$f") ;; esac
+  done
+  for name in $(tr -cs 'A-Za-z0-9_' '\n' < "$doc" | grep -E '^case_[A-Za-z0-9_]+$' | sort -u); do
+    grep -qE "^$name\(\)" "${areas[@]}" || fail "CLAUDE.md names $name, which is no case the run finds in test/"
+  done
+}

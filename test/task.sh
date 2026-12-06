@@ -37,7 +37,7 @@ usage_settings() {
 # The same, as a string in JSON.
 usage_settings_json() { printf '"%s"' "$(usage_settings "$@" | sed 's/"/\\"/g')"; }
 
-task_new_starts_an_agent() {
+case_task_new_starts_an_agent() {
   card_demo
   "$E" task new demo ABC-122 >/dev/null || fail "task new exited non-zero"
   call=$(last_call)
@@ -65,19 +65,19 @@ task_new_starts_an_agent() {
     fail "did not label the tab's terminal once: $(hc_calls)"
 }
 
-task_new_takes_a_lowercase_card() {
+case_task_new_takes_a_lowercase_card() {
   card_demo
   "$E" task new demo abc-122 >/dev/null || fail "task new exited non-zero"
   case $(last_call) in *'"name":"ABC-122"'*"Linear card ABC-122"*) ;; *) fail "did not use the card's usual form: $(last_call)" ;; esac
 }
 
-task_new_makes_no_task_folder() {
+case_task_new_makes_no_task_folder() {
   card_demo
   "$E" task new demo ABC-122 >/dev/null || fail "task new exited non-zero"
   [ ! -e "$P/demo/tasks" ] || fail "made a tasks folder"
 }
 
-task_new_selects_an_open_space() {
+case_task_new_selects_an_open_space() {
   card_demo
   cat > "$TMP/herdr-ls.json" <<EOF
 {
@@ -100,7 +100,7 @@ EOF
 
 # Nothing is started for any of these. The last is a branch, which is what
 # `task start` takes, so the message points there.
-task_new_refuses_a_bad_card() {
+case_task_new_refuses_a_bad_card() {
   card_demo
   for c in "" 122 abc abc- -122 "abc 122" abc_122 ABC-12x 'ABC-1"2' feat/abc-122-x; do
     "$E" task new demo "$c" >/dev/null 2>"$TMP/err" && fail "accepted the card '$c'"
@@ -111,14 +111,14 @@ task_new_refuses_a_bad_card() {
   [ "$(tab_calls)" = 0 ] || fail "opened a tab for a refused card"
 }
 
-task_new_refuses_unknown_space() {
+case_task_new_refuses_unknown_space() {
   card_demo
   "$E" task new nope ABC-122 >/dev/null 2>&1 && fail "accepted a space that does not exist"
   [ ! -e "$P/nope" ] || fail "made a space folder"
   [ "$(tab_calls)" = 0 ] || fail "opened a tab"
 }
 
-task_new_needs_the_skills_linked() {
+case_task_new_needs_the_skills_linked() {
   "$E" space new demo >/dev/null
   stub claude
   stub_core
@@ -127,7 +127,7 @@ task_new_needs_the_skills_linked() {
   [ "$(tab_calls)" = 0 ] || fail "opened a tab"
 }
 
-task_new_needs_a_harness() {
+case_task_new_needs_a_harness() {
   "$E" install >/dev/null
   "$E" space new demo >/dev/null
   stub_core
@@ -138,7 +138,7 @@ task_new_needs_a_harness() {
 }
 
 # Another harness starts as it always has: no profile, and none needed.
-task_new_honors_the_harness_setting() {
+case_task_new_honors_the_harness_setting() {
   card_demo
   stub codex
   rm "$AG/ocnus-write-up.md"
@@ -149,7 +149,7 @@ task_new_honors_the_harness_setting() {
 }
 
 # claude starts with the write-up profile, so without it nothing is started.
-task_new_needs_the_write_up_profile_linked() {
+case_task_new_needs_the_write_up_profile_linked() {
   card_demo
   rm "$AG/ocnus-write-up.md"
   "$E" task new demo ABC-122 >/dev/null 2>"$TMP/err" && fail "started an agent with no write-up profile linked"
@@ -161,7 +161,7 @@ task_new_needs_the_write_up_profile_linked() {
 
 # An app that answers with no layout, as with its window closed, is no reason
 # to stop: herdr-core runs the agent.
-task_new_runs_with_the_app_closed() {
+case_task_new_runs_with_the_app_closed() {
   card_demo
   printf '#!/usr/bin/env bash\necho "$*" >> "%s"\nexit 0\n' "$TMP/herdr-calls.log" > "$TMP/bin/herdr-app"
   "$E" task new demo ABC-122 >"$TMP/out" 2>"$TMP/err" || fail "exited non-zero with the app closed: $(cat "$TMP/err")"
@@ -182,7 +182,7 @@ first_message() { sed -e "s/{card}/$1/g" -e "s/{space}/demo/g" "$REPO/prompts/ta
 start_logged() { grep -Eq '  new +done, then define$' <<< "$("$E" task log demo "$1" 2>/dev/null)"; }
 HEX32='[0-9a-f]{32}'
 
-task_new_starts_in_herdr_core() {
+case_task_new_starts_in_herdr_core() {
   card_demo; app_closed
   out=$(SHELL=/bin/zsh "$E" task new demo ABC-122 2>"$TMP/err") || fail "task new exited non-zero: $(cat "$TMP/err")"
   [ "$(hc_runs)" = 1 ] || fail "expected one hc run, got $(hc_runs): $(hc_calls)"
@@ -202,7 +202,7 @@ task_new_starts_in_herdr_core() {
   hc_run_label herdr.tab | grep -Eqx "tb$HEX32" || fail "herdr.tab is not an id of Herdr's form: $opts"
   # The wrapper Herdr's tab.new puts around an argv, then env's words, the
   # harness, its profile's flags, the settings and the first message, as
-  # task_new_starts_an_agent has them.
+  # case_task_new_starts_an_agent has them.
   want=$(jq -cn --arg mcp "--mcp-config=$REPO/agents/linear-mcp.json" --arg msg "$(first_message ABC-122)" \
     --arg usage "$(usage_settings demo ABC-122 write-up subscription)" \
     '["/bin/zsh", "-lic", "\"$@\"; exec \"$0\" -li", "/bin/zsh",
@@ -216,7 +216,7 @@ task_new_starts_in_herdr_core() {
 
 # With no SHELL, the login shell around the argv is /bin/sh. Bash fills in a
 # SHELL that is not set at all, from the login shell, so it is set empty here.
-task_new_starts_in_herdr_core_with_no_shell() {
+case_task_new_starts_in_herdr_core_with_no_shell() {
   card_demo; app_closed
   SHELL= "$E" task new demo ABC-122 >/dev/null || fail "task new exited non-zero"
   jq -e '.[0] == "/bin/sh" and .[3] == "/bin/sh" and .[4] == "env" and .[9] == "claude"' <<< "$(hc_run_argv)" >/dev/null ||
@@ -234,7 +234,7 @@ NO_ANTHROPIC='["env","-u","ANTHROPIC_API_KEY","-u","ANTHROPIC_AUTH_TOKEN","claud
 # with env's words. With it closed, the argv herdr-core runs, from env on, is
 # run with both exported, as such a profile would leave them, and the agent
 # sees neither; from claude on, it sees both.
-task_new_leaves_anthropic_keys_out() {
+case_task_new_leaves_anthropic_keys_out() {
   card_demo
   agent_stub claude
   "$E" task new demo ABC-122 >/dev/null || fail "task new exited non-zero"
@@ -265,7 +265,7 @@ task_new_leaves_anthropic_keys_out() {
 # The new terminal goes in the Herdr space the space's terminals are in, so
 # that the app shows them together: the one a terminal labelled with the space
 # has, else the one a terminal in the space's folder has.
-task_new_reuses_the_spaces_herdr_id() {
+case_task_new_reuses_the_spaces_herdr_id() {
   card_demo; app_closed
   local mine=sp11111111111111111111111111111111 other=sp22222222222222222222222222222222
   local inside=sp33333333333333333333333333333333 near=sp44444444444444444444444444444444 t
@@ -302,7 +302,7 @@ task_new_reuses_the_spaces_herdr_id() {
 
 # herdr-core stopped: task new starts it, then goes on, with the app open or
 # closed.
-task_new_starts_herdr_core() {
+case_task_new_starts_herdr_core() {
   card_demo; : > "$TMP/core-stopped"
   out=$("$E" task new demo ABC-122 2>"$TMP/err") || fail "task new exited non-zero: $(cat "$TMP/err")"
   hc_calls | grep -qx 'server start' || fail "did not start herdr-core: $(hc_calls)"
@@ -320,7 +320,7 @@ task_new_starts_herdr_core() {
 # starts here, would keep them for every terminal it runs, and a claude that
 # sees CLAUDE_CODE_CHILD_SESSION saves no transcript. With herdr-core
 # stopped, with the app open, then closed.
-task_new_leaves_claude_variables_out_of_herdr() {
+case_task_new_leaves_claude_variables_out_of_herdr() {
   in_claude_session
   card_demo; : > "$TMP/core-stopped"; env_logs_afresh
   "$E" task new demo ABC-122 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
@@ -347,7 +347,7 @@ task_new_leaves_claude_variables_out_of_herdr() {
 
 # herdr-core does not start: stop before anything is started, and say what hc
 # said and how to start it. Never that Herdr is not running.
-task_new_says_when_herdr_core_will_not_start() {
+case_task_new_says_when_herdr_core_will_not_start() {
   card_demo; : > "$TMP/core-stopped"; : > "$TMP/core-wont-start"
   local closed
   for closed in no yes; do
@@ -368,7 +368,7 @@ task_new_says_when_herdr_core_will_not_start() {
 
 # herdr-app and hc both come with Herdr, so either one missing is Herdr not
 # installed: say how to install it, and start nothing.
-task_new_without_herdr() {
+case_task_new_without_herdr() {
   card_demo
   mkdir "$TMP/away"
   local gone c
@@ -387,7 +387,7 @@ task_new_without_herdr() {
   done
 }
 
-task_new_says_when_the_tab_fails() {
+case_task_new_says_when_the_tab_fails() {
   card_demo
   cat > "$TMP/bin/herdr-app" <<EOF
 #!/usr/bin/env bash
@@ -401,7 +401,7 @@ EOF
 }
 
 # A folder name with a quote and a space must still give valid JSON.
-task_new_escapes_the_folder() {
+case_task_new_escapes_the_folder() {
   export OCNUS_HOME="$TMP/od\"d home"
   card_demo
   "$E" task new demo ABC-122 >/dev/null || fail "task new exited non-zero"
@@ -413,7 +413,7 @@ task_new_escapes_the_folder() {
 
 # The agent starts in the space's folder, so Claude Code has to trust it by
 # then. `space new` does that; `task new` checks again.
-task_new_trusts_before_the_tab_opens() {
+case_task_new_trusts_before_the_tab_opens() {
   card_demo
   claude_state
   # A stub Herdr that notes whether the folder is trusted when a tab is asked for.
@@ -434,7 +434,7 @@ EOF
   no_trust_litter
 }
 
-task_new_leaves_trusted_claude_state_alone() {
+case_task_new_leaves_trusted_claude_state_alone() {
   claude_state
   card_demo
   is_trusted "$P/demo" || fail "space new did not trust the folder"
@@ -452,7 +452,7 @@ task_new_leaves_trusted_claude_state_alone() {
 
 # A space name that is a link leads to a folder ocnus did not make,
 # perhaps a repo. ocnus answers only for folders it made.
-task_new_does_not_trust_a_linked_space() {
+case_task_new_does_not_trust_a_linked_space() {
   card_demo
   mv "$P/demo" "$TMP/elsewhere"
   ln -s "$TMP/elsewhere" "$P/demo"
@@ -464,7 +464,7 @@ task_new_does_not_trust_a_linked_space() {
     fail "trusted a folder ocnus did not make: $(cat "$HOME/.claude.json")"
 }
 
-task_new_starts_when_trust_cannot_be_written() {
+case_task_new_starts_when_trust_cannot_be_written() {
   card_demo
   printf '{broken' > "$HOME/.claude.json"
   local out
@@ -476,12 +476,12 @@ task_new_starts_when_trust_cannot_be_written() {
 
 # --- tasks: starting the work -----------------------------------------------
 
-task_start_refuses_unknown_space() {
+case_task_start_refuses_unknown_space() {
   "$E" task start nope ABC-1 >/dev/null 2>&1 && fail "accepted a space that does not exist"
   [ ! -e "$P/nope" ] || fail "made a space folder"
 }
 
-task_usage_on_unknown_subcommand() {
+case_task_usage_on_unknown_subcommand() {
   "$E" task >/dev/null 2>&1 && fail "bare 'task' exited zero"
   "$E" task frob >/dev/null 2>&1 && fail "'task frob' exited zero"
 }
@@ -550,7 +550,7 @@ start_refused() {
 # The branch is named from the card in Linear: the type its label gives, its
 # ID, and the first four words of its title, in lowercase with hyphens. a, an
 # and the are left out, and so is anything a branch name cannot hold.
-task_start_names_the_branch_from_the_card() {
+case_task_start_names_the_branch_from_the_card() {
   task_demo api
   linear_answers "$(card_answer ABC-122 "The project's \`task start\` takes a Card, at last!" feat)"
   out=$("$E" task start demo ABC-122) || fail "task start exited non-zero: $out"
@@ -562,7 +562,7 @@ task_start_names_the_branch_from_the_card() {
 
 # The branch's type is the card's, whichever of them it is. After each card
 # comes the move's question, about a card in progress already.
-task_start_takes_the_cards_type() {
+case_task_start_takes_the_cards_type() {
   task_demo api
   linear_answers "$(card_answer ABC-1 X feat)" "$(move_answer ABC-1 'In Progress')" \
     "$(card_answer ABC-2 X fix)" "$(move_answer ABC-2 'In Progress')" "$(card_answer ABC-3 X chore)"
@@ -575,28 +575,28 @@ task_start_takes_the_cards_type() {
 }
 
 # A title with nothing a branch name can hold leaves the card's ID alone.
-task_start_with_a_title_of_no_plain_words() {
+case_task_start_with_a_title_of_no_plain_words() {
   task_demo api
   linear_answers "$(card_answer ABC-1 '✨ — a ✨' feat)"
   "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
   [ "$(branch_of "$T/abc-1/api")" = feat/abc-1 ] || fail "the task is not abc-1 on feat/abc-1: $(ls "$T" 2>&1)"
 }
 
-task_start_takes_a_lowercase_card() {
+case_task_start_takes_a_lowercase_card() {
   task_demo api
   "$E" task start demo abc-1 >/dev/null || fail "task start exited non-zero"
   [ "$(branch_of "$T/abc-1-x/api")" = feat/abc-1-x ] || fail "no task for the card"
 }
 
 # A branch was what task start took before. Say what it takes now.
-task_start_refuses_a_branch() {
+case_task_start_refuses_a_branch() {
   task_demo api
   start_refused 'ocnus task start demo ABC-122' feat/abc-122-short-title
   start_refused 'takes the card' fix/x
   [ "$(curl_count)" = 0 ] || fail "asked Linear about a branch"
 }
 
-task_start_refuses_a_bad_card() {
+case_task_start_refuses_a_bad_card() {
   task_demo api
   start_refused 'which card' ''
   local c
@@ -608,27 +608,27 @@ task_start_refuses_a_bad_card() {
 
 # Everything Linear is asked comes before anything is made, so a card it
 # cannot find leaves no branch behind either.
-task_start_refuses_a_card_linear_does_not_have() {
+case_task_start_refuses_a_card_linear_does_not_have() {
   task_demo api
   linear_answers "$NO_CARD"
   start_refused 'Linear has no card ABC-1' ABC-1
   [ -z "$(git -C "$API" branch --list 'feat/*')" ] || fail "made a branch: $(git -C "$API" branch --list)"
 }
 
-task_start_refuses_a_card_with_no_type() {
+case_task_start_refuses_a_card_with_no_type() {
   task_demo api
   linear_answers "$(card_answer ABC-1 X)"
   start_refused 'ocnus task new demo ABC-1' ABC-1
   start_refused 'has no type' ABC-1
 }
 
-task_start_refuses_a_type_that_is_not_a_branch_type() {
+case_task_start_refuses_a_type_that_is_not_a_branch_type() {
   task_demo api
   linear_answers "$(card_answer ABC-1 X docs)"
   start_refused "'docs'" ABC-1
 }
 
-task_start_needs_a_saved_key() {
+case_task_start_needs_a_saved_key() {
   task_demo api
   unset LINEAR_API_KEY
   start_refused 'ocnus linear key' ABC-1
@@ -637,7 +637,7 @@ task_start_needs_a_saved_key() {
   [ "$(curl_count)" = 0 ] || fail "asked Linear with no key"
 }
 
-task_start_stops_when_linear_is_out_of_reach() {
+case_task_start_stops_when_linear_is_out_of_reach() {
   task_demo api
   echo 6 > "$TMP/linear/exit"
   start_refused 'could not reach Linear' ABC-1
@@ -660,7 +660,7 @@ EOF
 
 # Once the task is made and its tab open, the card moves to the started
 # status that comes first in its team's order, not the first Linear lists.
-task_start_moves_the_card_to_started() {
+case_task_start_moves_the_card_to_started() {
   task_demo api
   tabs_at_each_call
   linear_answers "$(card_answer ABC-1 X feat)" "$(move_answer ABC-1 Todo)" "$(moved_answer 'In Progress')"
@@ -677,7 +677,7 @@ task_start_moves_the_card_to_started() {
 }
 
 # The status is picked by its kind and its place, whatever the team calls it.
-task_start_moves_the_card_in_a_team_of_other_names() {
+case_task_start_moves_the_card_in_a_team_of_other_names() {
   task_demo api
   linear_answers "$(card_answer ABC-1 X feat)" "$(move_answer ABC-1 Waiting "$OTHER_STATUSES")" \
     "$(moved_answer Doing "$OTHER_STATUSES")"
@@ -687,7 +687,7 @@ task_start_moves_the_card_in_a_team_of_other_names() {
 }
 
 # A card further along, in review or done, is never moved back.
-task_start_moves_no_card_back() {
+case_task_start_moves_no_card_back() {
   task_demo api
   linear_answers "$(card_answer ABC-1 X feat)" "$(move_answer ABC-1 'In Review')" \
     "$(card_answer ABC-2 Y feat)" "$(move_answer ABC-2 Done)"
@@ -700,7 +700,7 @@ task_start_moves_no_card_back() {
 }
 
 # The task is made before the card moves, so a move that fails is a note.
-task_start_goes_on_when_the_card_cannot_be_moved() {
+case_task_start_goes_on_when_the_card_cannot_be_moved() {
   task_demo api
   linear_gone_from 2
   out=$("$E" task start demo ABC-1 2>&1) || fail "task start exited non-zero when the move could not be made: $out"
@@ -719,7 +719,7 @@ task_start_goes_on_when_the_card_cannot_be_moved() {
 # a repo Claude Code has not trusted, and a card a key that cannot write could
 # not move. The case runs task start from no Herdr terminal, so the notes are
 # kept whoever ran it: the write-up agent in its tab, or the human.
-task_start_keeps_its_notes_in_the_log() {
+case_task_start_keeps_its_notes_in_the_log() {
   claude_state; task_demo api
   linear_answers "$(card_answer ABC-1 X feat)" "$(move_answer ABC-1 Todo)" "$NO_WRITE"
   linear_status_at 3 400
@@ -750,7 +750,7 @@ task_start_keeps_its_notes_in_the_log() {
 
 # A slice's start moves the card it was sliced from to In Progress too, after
 # the slice. A second slice, with the parent there already, leaves it alone.
-task_start_moves_a_slices_parent_to_started() {
+case_task_start_moves_a_slices_parent_to_started() {
   task_demo api
   linear_answers "$(card_answer ABC-101 X feat ABC-100)" \
     "$(move_answer ABC-101 Todo '' '' ABC-100 Todo '{"ABC-101":"Todo","ABC-102":"Todo"}')" \
@@ -777,7 +777,7 @@ task_start_moves_a_slices_parent_to_started() {
 
 # A parent that cannot be moved is a note like the card's own, kept in the
 # start row's flags, and the task is still made and its tab opened.
-task_start_keeps_a_parent_it_could_not_move_in_the_log() {
+case_task_start_keeps_a_parent_it_could_not_move_in_the_log() {
   task_demo api
   claude_state "{\"projects\":{\"$HOME/Dev/api\":{\"hasTrustDialogAccepted\":true}}}"
   linear_answers "$(card_answer ABC-101 X feat ABC-100)" \
@@ -809,7 +809,7 @@ DEV_STATUSES='[{"id":"d-dev","name":"In Dev","type":"started","position":3},
 # mapped to leave, it says the card stays where it is, which is no note. A
 # name the team no longer has is a note, kept in the start row's flags, and
 # the task is still made and its tab opened.
-task_start_moves_the_card_by_its_teams_map() {
+case_task_start_moves_the_card_by_its_teams_map() {
   task_demo api
   claude_state "{\"projects\":{\"$HOME/Dev/api\":{\"hasTrustDialogAccepted\":true}}}"
   team_map ABC started 'In Dev'
@@ -843,17 +843,12 @@ task_start_moves_the_card_by_its_teams_map() {
     fail "the log does not show the name the team lacks under the start's row: $out"
 }
 
-CARD_MOVE_CASES="task_start_moves_the_card_to_started task_start_moves_the_card_in_a_team_of_other_names
-  task_start_moves_no_card_back task_start_goes_on_when_the_card_cannot_be_moved
-  task_start_keeps_its_notes_in_the_log task_start_moves_a_slices_parent_to_started
-  task_start_keeps_a_parent_it_could_not_move_in_the_log task_start_moves_the_card_by_its_teams_map"
-
 # --- tasks: a card started with its type and title given --------------------
 
 # With no key saved, the type and title given name the branch as Linear's
 # would, and Linear is asked nothing. The card is not moved, which the note
 # says as it does for any card that cannot be moved, and the task stays open.
-task_start_names_the_branch_from_the_given_type_and_title() {
+case_task_start_names_the_branch_from_the_given_type_and_title() {
   task_demo api
   unset LINEAR_API_KEY
   out=$("$E" task start demo ABC-122 --type fix --title "The project's \`task start\` takes a Card, at last!" 2>&1) ||
@@ -876,7 +871,7 @@ task_start_names_the_branch_from_the_given_type_and_title() {
 # The title is given as sdlc-breakdown gives it: between single quotes, with
 # each ' in it written as '\''. Pasted into a shell, that runs as it is, and
 # nothing in the title is run or expanded.
-task_start_takes_a_title_quoted_for_the_shell() {
+case_task_start_takes_a_title_quoted_for_the_shell() {
   task_demo api
   unset LINEAR_API_KEY
   # Should the backticks run, this is what they would start.
@@ -893,7 +888,7 @@ EOF
 
 # Targets work as they do without the type and title, wherever the two flags
 # are among them.
-task_start_takes_targets_with_the_given_type_and_title() {
+case_task_start_takes_targets_with_the_given_type_and_title() {
   task_demo api web db
   unset LINEAR_API_KEY
   "$E" task start demo ABC-1 --type feat --title X web >/dev/null 2>&1 || fail "exited non-zero with the flags before a target"
@@ -909,7 +904,7 @@ task_start_takes_targets_with_the_given_type_and_title() {
 # With a key Linear accepts, Linear's type and title name the branch, and a
 # note says which given one differs. Linear's title is made plain in it, as
 # task ls makes it.
-task_start_prefers_linears_type_and_title() {
+case_task_start_prefers_linears_type_and_title() {
   task_demo api
   local esc=$'\033'
   linear_answers "$(card_answer ABC-1 X feat)" "$(move_answer ABC-1 'In Progress')" \
@@ -933,7 +928,7 @@ task_start_prefers_linears_type_and_title() {
   case $out in *"type given"*) fail "said a type differs that does not: $out" ;; esac
 }
 
-task_start_says_nothing_when_the_given_ones_match() {
+case_task_start_says_nothing_when_the_given_ones_match() {
   task_demo api
   out=$("$E" task start demo ABC-1 --type feat --title X 2>&1) || fail "task start exited non-zero: $out"
   [ "$(branch_of "$T/abc-1-x/api" 2>&1)" = feat/abc-1-x ] || fail "no task on feat/abc-1-x: $(ls "$T" 2>&1)"
@@ -943,7 +938,7 @@ task_start_says_nothing_when_the_given_ones_match() {
 
 # With a key Linear accepts, Linear's own checks still stop it: a card it does
 # not have, and a card with no type, whatever type and title are given.
-task_start_keeps_linears_checks_with_the_given_ones() {
+case_task_start_keeps_linears_checks_with_the_given_ones() {
   task_demo api
   linear_answers "$NO_CARD"
   start_refused 'Linear has no card ABC-1' ABC-1 --type feat --title X
@@ -954,7 +949,7 @@ task_start_keeps_linears_checks_with_the_given_ones() {
 # A saved key that fails is no reason to stop when the type and title are
 # given: they name the branch, with a note on why Linear was not used, and the
 # key is never shown.
-task_start_goes_on_when_linear_cannot_be_asked() {
+case_task_start_goes_on_when_linear_cannot_be_asked() {
   task_demo api
   local n=0 why
   while IFS= read -r why; do
@@ -985,7 +980,7 @@ EOF
 # A type Linear's would be refused for, only one of the two, a flag with no
 # value or one task start does not know stops it before Herdr or Linear is
 # asked anything.
-task_start_refuses_bad_given_ones() {
+case_task_start_refuses_bad_given_ones() {
   task_demo api
   : > "$TMP/herdr-calls.log"
   start_refused "'docs' is not a branch type" ABC-1 --type docs --title X
@@ -1020,7 +1015,7 @@ made_nothing() {
 # exits non-zero, names each blocker that is not done, with its status, and
 # says the card stays in its status. A blocker that is done, and a card that
 # is only related, hold nothing and are not named.
-task_start_holds_a_card_a_card_blocks() {
+case_task_start_holds_a_card_a_card_blocks() {
   task_demo api
   linear_answers "$(blocked_card_answer ABC-122 'Insert task here' feat Todo \
     '{"ABC-121":"In Progress","ABC-120":"Done","ABC-119":"Backlog"}')"
@@ -1041,7 +1036,7 @@ task_start_holds_a_card_a_card_blocks() {
 
 # A card whose parent, the card it was sliced from, is blocked by a card not
 # done yet is held too, even when its own blockers are done.
-task_start_holds_a_card_whose_parent_is_blocked() {
+case_task_start_holds_a_card_whose_parent_is_blocked() {
   task_demo api
   linear_answers "$(blocked_card_answer ABC-122 'Insert task here' feat Todo '{"ABC-121":"Done"}' \
     ABC-100 '{"ABC-90":"In Review","ABC-91":"Done"}')"
@@ -1057,7 +1052,7 @@ task_start_holds_a_card_whose_parent_is_blocked() {
 # A card whose blockers, and whose parent's, are all done starts as before,
 # with no note about them, and moves to In Progress. After it, a second
 # card's answers.
-task_start_starts_a_card_whose_blockers_are_done() {
+case_task_start_starts_a_card_whose_blockers_are_done() {
   task_demo api
   linear_answers "$(blocked_card_answer ABC-122 'Insert task here' feat Todo '{"ABC-121":"Done"}' \
     ABC-100 '{"ABC-90":"Done"}')" "$(move_answer ABC-122 Todo)" "$(moved_answer 'In Progress')" \
@@ -1082,7 +1077,7 @@ task_start_starts_a_card_whose_blockers_are_done() {
 
 # When Linear is not asked, the card starts from the type and title given,
 # with a note that its blockers were not checked, kept in the start's row.
-task_start_says_the_blockers_were_not_checked() {
+case_task_start_says_the_blockers_were_not_checked() {
   task_demo api
   unset LINEAR_API_KEY
   local note="ABC-1's blockers were not checked, since Linear was not asked: it starts whether or not a card that blocks it is done"
@@ -1101,24 +1096,9 @@ task_start_says_the_blockers_were_not_checked() {
   esac
 }
 
-HELD_CASES="task_start_holds_a_card_a_card_blocks task_start_holds_a_card_whose_parent_is_blocked
-  task_start_starts_a_card_whose_blockers_are_done task_start_says_the_blockers_were_not_checked"
-
-GIVEN_CASES="task_start_names_the_branch_from_the_given_type_and_title task_start_takes_a_title_quoted_for_the_shell
-  task_start_takes_targets_with_the_given_type_and_title task_start_prefers_linears_type_and_title
-  task_start_says_nothing_when_the_given_ones_match task_start_keeps_linears_checks_with_the_given_ones
-  task_start_goes_on_when_linear_cannot_be_asked task_start_refuses_bad_given_ones"
-
-CARD_START_CASES="task_start_names_the_branch_from_the_card task_start_takes_the_cards_type
-  task_start_with_a_title_of_no_plain_words task_start_takes_a_lowercase_card
-  task_start_refuses_a_branch task_start_refuses_a_bad_card
-  task_start_refuses_a_card_linear_does_not_have task_start_refuses_a_card_with_no_type
-  task_start_refuses_a_type_that_is_not_a_branch_type task_start_needs_a_saved_key
-  task_start_stops_when_linear_is_out_of_reach"
-
 # --- tasks: starting the work, continued ------------------------------------
 
-task_start_starts_from_the_latest_default_branch() {
+case_task_start_starts_from_the_latest_default_branch() {
   task_demo api
   git clone -q "$API.origin.git" "$TMP/other"
   git -C "$TMP/other" -c user.name=t -c user.email=t@t commit -q --allow-empty -m newer
@@ -1127,7 +1107,7 @@ task_start_starts_from_the_latest_default_branch() {
   [ "$(head_of "$T/abc-1-x/api")" = "$(head_of "$TMP/other")" ] || fail "did not start from the fetched commit"
 }
 
-task_start_works_offline() {
+case_task_start_works_offline() {
   task_demo api
   git -C "$API" remote set-url origin "$TMP/gone.git"
   local out
@@ -1136,20 +1116,20 @@ task_start_works_offline() {
   [ -d "$T/abc-1-x/api" ] || fail "no worktree made offline"
 }
 
-task_start_without_origin_uses_local_default() {
+case_task_start_without_origin_uses_local_default() {
   task_demo api
   git -C "$API" remote remove origin
   "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero with no origin"
   [ "$(head_of "$T/abc-1-x/api")" = "$(head_of "$API" main)" ] || fail "not cut from local main"
 }
 
-task_start_refuses_no_repos() {
+case_task_start_refuses_no_repos() {
   task_demo
   "$E" task start demo ABC-1 >/dev/null 2>&1 && fail "accepted a space with no repos"
   [ ! -e "$T" ] || fail "made a tasks folder"
 }
 
-task_start_refuses_missing_repo() {
+case_task_start_refuses_missing_repo() {
   task_demo api
   echo "$HOME/Dev/gone" >> "$P/demo/repos"
   "$E" task start demo ABC-1 >/dev/null 2>&1 && fail "accepted a missing repo"
@@ -1159,7 +1139,7 @@ task_start_refuses_missing_repo() {
 
 # The second time, the card's type has changed: the task's name is the same,
 # and its branch is not. The first task, and the work in it, are kept.
-task_start_refuses_existing_task() {
+case_task_start_refuses_existing_task() {
   task_demo api
   linear_answers "$(card_answer ABC-1 X feat)" "$(card_answer ABC-1 X fix)"
   "$E" task start demo ABC-1 >/dev/null || fail "first task start exited non-zero"
@@ -1171,7 +1151,7 @@ task_start_refuses_existing_task() {
 }
 
 # The branch that was already there is kept, where it was.
-task_start_refuses_existing_branch() {
+case_task_start_refuses_existing_branch() {
   task_demo api
   git -C "$API" branch feat/abc-1-x
   local before
@@ -1182,7 +1162,7 @@ task_start_refuses_existing_branch() {
   [ "$(head_of "$API" feat/abc-1-x)" = "$before" ] || fail "moved the branch that was already there"
 }
 
-task_start_refuses_branch_on_origin() {
+case_task_start_refuses_branch_on_origin() {
   task_demo api
   git -C "$API.origin.git" branch feat/abc-1-x
   "$E" task start demo ABC-1 >/dev/null 2>&1 && fail "reused a branch that is on origin"
@@ -1190,7 +1170,7 @@ task_start_refuses_branch_on_origin() {
   has_branch "$API" feat/abc-1-x && fail "made a local branch"
 }
 
-task_start_leaves_the_main_checkout_alone() {
+case_task_start_leaves_the_main_checkout_alone() {
   task_demo api
   git -C "$API" checkout -q -b wip
   echo mine > "$API/untracked.txt"
@@ -1200,7 +1180,7 @@ task_start_leaves_the_main_checkout_alone() {
   [ "$(branch_of "$API"):$(git -C "$API" status --porcelain)" = "$before" ] || fail "the main checkout changed"
 }
 
-task_start_several_repos() {
+case_task_start_several_repos() {
   task_demo api web
   "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
   [ "$(branch_of "$T/abc-1-x/api")" = feat/abc-1-x ] || fail "api worktree not on feat/abc-1-x"
@@ -1212,7 +1192,7 @@ task_start_several_repos() {
 
 # A machine set up before keeps its spaces in projects/, each with a
 # PROJECT.md, so a task of several repos links that.
-task_start_several_repos_on_an_older_machine() {
+case_task_start_several_repos_on_an_older_machine() {
   P=$HOME/.config/ocnus/projects
   mkdir -p "$P"
   task_demo api web
@@ -1224,13 +1204,13 @@ task_start_several_repos_on_an_older_machine() {
   [ ! -e "$HOME/.config/ocnus/spaces" ] || fail "made a spaces folder"
 }
 
-task_start_one_repo_has_no_links() {
+case_task_start_one_repo_has_no_links() {
   task_demo api
   "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
   [ ! -e "$T/abc-1-x/CLAUDE.md" ] && [ ! -L "$T/abc-1-x/CLAUDE.md" ] || fail "linked CLAUDE.md beside a single repo"
 }
 
-task_start_undoes_a_failed_run() {
+case_task_start_undoes_a_failed_run() {
   task_demo api web
   # A file where git keeps its worktrees makes `git worktree add` fail in web.
   : > "$HOME/Dev/web/.git/worktrees"
@@ -1245,7 +1225,7 @@ task_start_undoes_a_failed_run() {
 # With the app open, the app opens the task's tab, as it always has. Its
 # command is /bin/sh running the line that starts the agent, so nothing is
 # typed into a shell, and hc labels the terminal that tab.new names.
-task_start_opens_a_tab_one_repo() {
+case_task_start_opens_a_tab_one_repo() {
   task_demo api
   "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
   [ "$(last_call)" = "$(start_tab abc-1-x "$T/abc-1-x/api")" ] || fail "wrong last call: $(last_call)"
@@ -1254,7 +1234,7 @@ task_start_opens_a_tab_one_repo() {
   opened_by_the_app
 }
 
-task_start_opens_a_tab_several_repos() {
+case_task_start_opens_a_tab_several_repos() {
   task_demo api web
   "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
   [ "$(last_call)" = "$(start_tab abc-1-x "$T/abc-1-x")" ] || fail "wrong last call: $(last_call)"
@@ -1270,7 +1250,7 @@ opened_by_the_app() {
   [ "$(hc_runs)" = 0 ] || fail "started a terminal in herdr-core too: $(hc_calls)"
 }
 
-task_start_selects_an_open_space() {
+case_task_start_selects_an_open_space() {
   task_demo api
   cat > "$TMP/herdr-ls.json" <<EOF
 {
@@ -1293,7 +1273,7 @@ EOF
 
 # An app that answers with no layout, as with its window closed, is no reason
 # to stop: herdr-core runs the agent.
-task_start_runs_with_the_app_closed() {
+case_task_start_runs_with_the_app_closed() {
   task_demo api
   printf '#!/usr/bin/env bash\necho "$*" >> "%s"\nexit 0\n' "$TMP/herdr-calls.log" > "$TMP/bin/herdr-app"
   "$E" task start demo ABC-1 >"$TMP/out" 2>"$TMP/err" || fail "exited non-zero with the app closed: $(cat "$TMP/err")"
@@ -1303,7 +1283,7 @@ task_start_runs_with_the_app_closed() {
   [ "$(hc_runs)" = 1 ] || fail "did not start the agent in herdr-core: $(hc_calls)"
 }
 
-task_start_repo_path_with_a_space() {
+case_task_start_repo_path_with_a_space() {
   "$E" space new demo >/dev/null
   make_git_repo "$HOME/Dev/my api"
   "$E" space add demo "$HOME/Dev/my api" >/dev/null
@@ -1315,7 +1295,7 @@ task_start_repo_path_with_a_space() {
 }
 
 # The tab could not be opened: the task is kept, and the message says where it is.
-task_start_keeps_the_task_when_the_tab_fails() {
+case_task_start_keeps_the_task_when_the_tab_fails() {
   task_demo api
   cat > "$TMP/bin/herdr-app" <<'EOF'
 #!/usr/bin/env bash
@@ -1330,7 +1310,7 @@ EOF
 
 # With the app closed, herdr-core could not start the task's terminal: the
 # task is kept in the same way, and hc's own words are passed on.
-task_start_keeps_the_task_when_herdr_core_fails() {
+case_task_start_keeps_the_task_when_herdr_core_fails() {
   task_demo api; app_closed
   core_run_fails
   "$E" task start demo ABC-1 >/dev/null 2>"$TMP/err" && fail "exited zero when herdr-core could not start the terminal"
@@ -1362,7 +1342,7 @@ EOF
 # herdr-core starts its terminal itself: in the worktree, labelled for the
 # task, in the wrapper the app's tabs have, running the line that the app's
 # tab would run.
-task_start_starts_in_herdr_core() {
+case_task_start_starts_in_herdr_core() {
   task_demo api; app_closed
   linear_answers "$(card_answer ABC-122 'Insert task here' feat)"
   out=$(SHELL=/bin/zsh "$E" task start demo ABC-122 2>"$TMP/err") || fail "task start exited non-zero: $(cat "$TMP/err")"
@@ -1397,7 +1377,7 @@ task_start_starts_in_herdr_core() {
 
 # With several repos the terminal is in the task folder, as the app's tab is,
 # and setup runs in it first when it is on.
-task_start_starts_in_herdr_core_several_repos() {
+case_task_start_starts_in_herdr_core_several_repos() {
   setup_on
   stub_just; task_demo api web; give_setup api; app_closed
   out=$("$E" task start demo ABC-1 2>"$TMP/err") || fail "task start exited non-zero: $(cat "$TMP/err")"
@@ -1414,7 +1394,7 @@ task_start_starts_in_herdr_core_several_repos() {
 
 # herdr-core stopped: task start starts it before it makes the task, with the
 # app open or closed.
-task_start_starts_herdr_core() {
+case_task_start_starts_herdr_core() {
   task_demo api; : > "$TMP/core-stopped"
   linear_answers "$(card_answer ABC-1 X feat)" "$(card_answer ABC-2 Y feat)"
   out=$("$E" task start demo ABC-1 2>"$TMP/err") || fail "task start exited non-zero: $(cat "$TMP/err")"
@@ -1432,9 +1412,9 @@ task_start_starts_herdr_core() {
 
 # Run from inside a Claude Code session, as a write-up agent runs it, task
 # start hands hc and herdr-app none of the session's variables, as task new
-# does (task_new_leaves_claude_variables_out_of_herdr). With herdr-core
+# does (case_task_new_leaves_claude_variables_out_of_herdr). With herdr-core
 # stopped, with the app open, then closed.
-task_start_leaves_claude_variables_out_of_herdr() {
+case_task_start_leaves_claude_variables_out_of_herdr() {
   in_claude_session
   task_demo api; : > "$TMP/core-stopped"; env_logs_afresh
   linear_answers "$(card_answer ABC-1 X feat)" "$(card_answer ABC-2 Y feat)"
@@ -1470,7 +1450,7 @@ nothing_started() {
   has_branch "$API" feat/abc-1-x && fail "made a branch ($1)"
   [ "$(hc_runs)" = 0 ] || fail "started a terminal in herdr-core ($1): $(hc_calls)"
   ! grep -q '^do ' "$TMP/herdr-calls.log" 2>/dev/null || fail "asked the app to do something ($1): $(cat "$TMP/herdr-calls.log")"
-  # Read whole first, as in task_start_starts_in_herdr_core: a start row with
+  # Read whole first, as in case_task_start_starts_in_herdr_core: a start row with
   # notes under it would close the pipe on them, and the check would pass.
   local log
   log=$("$E" task log demo ABC-1 2>/dev/null) || true
@@ -1479,7 +1459,7 @@ nothing_started() {
 
 # herdr-core does not start: stop before anything is made, and say what hc
 # said and how to start it. Never that Herdr is not running.
-task_start_says_when_herdr_core_will_not_start() {
+case_task_start_says_when_herdr_core_will_not_start() {
   task_demo api; : > "$TMP/core-stopped"; : > "$TMP/core-wont-start"
   local closed
   for closed in no yes; do
@@ -1497,7 +1477,7 @@ task_start_says_when_herdr_core_will_not_start() {
 
 # herdr-app and hc both come with Herdr, so either one missing is Herdr not
 # installed: say how to install it, and make nothing.
-task_start_without_herdr() {
+case_task_start_without_herdr() {
   task_demo api
   mkdir "$TMP/away"
   local gone c
@@ -1516,10 +1496,6 @@ task_start_without_herdr() {
   done
 }
 
-CORE_START_CASES="task_start_starts_in_herdr_core task_start_starts_in_herdr_core_several_repos
-  task_start_starts_herdr_core task_start_leaves_claude_variables_out_of_herdr
-  task_start_says_when_herdr_core_will_not_start task_start_without_herdr"
-
 # --- tasks: waking the recorder ---------------------------------------------
 
 # Recording on, as `host on` leaves it: the host folder is there.
@@ -1530,7 +1506,7 @@ wake_line() {
     "$HOME/.config/ocnus/host" "$REPO/cli/ocnus"
 }
 
-task_new_starts_no_recorder_while_off() {
+case_task_new_starts_no_recorder_while_off() {
   card_demo
   "$E" task new demo ABC-122 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
   app_closed
@@ -1539,7 +1515,7 @@ task_new_starts_no_recorder_while_off() {
   [ ! -e "$HOME/.config/ocnus/host" ] || fail "made the host folder"
 }
 
-task_new_wakes_the_recorder() {
+case_task_new_wakes_the_recorder() {
   card_demo; host_recording_on
   "$E" task new demo ABC-122 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
   [ "$(recorder_runs)" = "$(wake_line)" ] || fail "did not wake the recorder once: $(hc_calls)"
@@ -1551,20 +1527,20 @@ task_new_wakes_the_recorder() {
   [ "$(hc_calls | grep '^run ' | tail -n 1)" = "$(wake_line)" ] || fail "woke the recorder before the agent started: $(hc_calls)"
 }
 
-task_start_wakes_the_recorder() {
+case_task_start_wakes_the_recorder() {
   task_demo api; host_recording_on
   "$E" task start demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task start exited non-zero: $(cat "$TMP/err")"
   [ "$(recorder_runs)" = "$(wake_line)" ] || fail "did not wake the recorder once: $(hc_calls)"
 }
 
-task_build_wakes_the_recorder() {
+case_task_build_wakes_the_recorder() {
   build_demo; stub_core; host_recording_on
   (cd "$WT" && "$E" task build demo ABC-1) || fail "task build exited non-zero"
   agent_ran || fail "the agent did not start"
   [ "$(recorder_runs)" = "$(wake_line)" ] || fail "did not wake the recorder once: $(hc_calls)"
 }
 
-task_new_goes_on_when_the_recorder_cannot_start() {
+case_task_new_goes_on_when_the_recorder_cannot_start() {
   card_demo; host_recording_on
   # herdr-core refuses the recorder, as it does while one already runs
   # under its name.
@@ -1623,7 +1599,7 @@ agent_args() {
 # the app opens and in the terminal herdr-core starts. Each hook's command
 # runs as a shell runs it, and writes its mark; the hook behind a permission
 # prompt, which is beside them, writes none.
-task_new_marks_the_agents_time_while_recording() {
+case_task_new_marks_the_agents_time_while_recording() {
   card_demo; host_recording_on
   local f c
   f=$(marks_file ABC-122 write-up)
@@ -1648,7 +1624,7 @@ task_new_marks_the_agents_time_while_recording() {
 # While recording is on, the build agent starts with hooks that mark its
 # time in its card's build marks file, when it starts and when it is
 # continued.
-task_build_marks_the_agents_time_while_recording() {
+case_task_build_marks_the_agents_time_while_recording() {
   build_demo; stub_core; host_recording_on
   local f
   f=$(marks_file ABC-1 build)
@@ -1667,7 +1643,7 @@ task_build_marks_the_agents_time_while_recording() {
 # While recording is off, the agent starts with none of the hooks that mark
 # its time, only the one behind its permission prompts, and no marks folder
 # is made.
-task_new_adds_no_hooks_while_off() {
+case_task_new_adds_no_hooks_while_off() {
   card_demo
   "$E" task new demo ABC-122 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
   [ "$(tab_argv | jq -r '.[-1]')" = "$(usage_settings demo ABC-122 write-up subscription)" ] || fail "the agent started with hooks that mark its time: $(tab_argv)"
@@ -1683,7 +1659,7 @@ task_new_adds_no_hooks_while_off() {
 
 # Another harness has no Claude Code hooks, so its agent starts with none,
 # and its steps have no split.
-task_build_adds_no_hooks_for_another_harness() {
+case_task_build_adds_no_hooks_for_another_harness() {
   build_demo; stub_core; host_recording_on
   agent_stub codex
   (cd "$WT" && OCNUS_HARNESS=codex "$E" task build demo ABC-1) || fail "task build exited non-zero"
@@ -1692,14 +1668,9 @@ task_build_adds_no_hooks_for_another_harness() {
   [ ! -e "$HOME/.config/ocnus/host/marks" ] || fail "made a marks folder: $(find "$HOME/.config/ocnus/host/marks")"
 }
 
-HOST_WAKE_CASES="task_new_starts_no_recorder_while_off task_new_wakes_the_recorder task_start_wakes_the_recorder
-  task_build_wakes_the_recorder task_new_goes_on_when_the_recorder_cannot_start
-  task_new_marks_the_agents_time_while_recording task_build_marks_the_agents_time_while_recording
-  task_new_adds_no_hooks_while_off task_build_adds_no_hooks_for_another_harness"
-
 # --- tasks: what must survive, and what must not be left half-made ----------
 
-task_start_refuses_a_repo_with_no_commits() {
+case_task_start_refuses_a_repo_with_no_commits() {
   task_demo api
   git init -q -b main "$HOME/Dev/web"
   "$E" space add demo "$HOME/Dev/web" >/dev/null
@@ -1709,7 +1680,7 @@ task_start_refuses_a_repo_with_no_commits() {
 }
 
 # web's post-checkout hook interrupts ocnus while it is making worktrees.
-task_start_undoes_an_interrupted_run() {
+case_task_start_undoes_an_interrupted_run() {
   task_demo api web
   mkdir -p "$HOME/Dev/web/.git/hooks"
   printf '#!/bin/sh\nkill -TERM "$(ps -o ppid= -p $PPID | tr -d " ")"\n' > "$HOME/Dev/web/.git/hooks/post-checkout"
@@ -1721,7 +1692,7 @@ task_start_undoes_an_interrupted_run() {
 }
 
 # The space could not be shown: the task is kept, and the message says where it is.
-task_start_keeps_the_task_when_the_space_fails() {
+case_task_start_keeps_the_task_when_the_space_fails() {
   task_demo api
   cat > "$TMP/bin/herdr-app" <<'STUB'
 #!/usr/bin/env bash
@@ -1734,14 +1705,14 @@ STUB
   grep -qF "$T/abc-1-x/api" "$TMP/err" || fail "did not say where the task is: $(cat "$TMP/err")"
 }
 
-task_start_branch_has_no_upstream() {
+case_task_start_branch_has_no_upstream() {
   task_demo api
   "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
   git -C "$T/abc-1-x/api" rev-parse -q --verify '@{u}' >/dev/null 2>&1 && fail "the new branch tracks $(git -C "$T/abc-1-x/api" rev-parse --abbrev-ref '@{u}')"
 }
 
 # A task folder deleted by hand leaves git thinking its worktree is still there.
-task_start_over_a_folder_deleted_by_hand() {
+case_task_start_over_a_folder_deleted_by_hand() {
   task_demo api
   linear_answers "$(card_answer ABC-1 X feat)" "$(card_answer ABC-1 X fix)"
   "$E" task start demo ABC-1 >/dev/null || fail "first task start exited non-zero"
@@ -1751,7 +1722,7 @@ task_start_over_a_folder_deleted_by_hand() {
 }
 
 # A worktree whose folder is away for a while (an unmounted drive) must still work when it is back.
-task_start_leaves_other_worktrees_alone() {
+case_task_start_leaves_other_worktrees_alone() {
   task_demo api
   mkdir -p "$TMP/drive"
   git -C "$API" worktree add -q -b other "$TMP/drive/other" main
@@ -1765,7 +1736,7 @@ task_start_leaves_other_worktrees_alone() {
 # ocnus's variables can be set in its env file. Herdr starts commands
 # without a shell's exports, so the file is the only place a mod's run of
 # `task new` can find them.
-task_new_takes_the_harness_from_the_env_file() {
+case_task_new_takes_the_harness_from_the_env_file() {
   card_demo; stub myharness
   echo 'OCNUS_HARNESS=myharness' > "$(env_file)"
   "$E" task new demo ABC-122 >/dev/null || fail "task new exited non-zero"
@@ -1775,7 +1746,7 @@ task_new_takes_the_harness_from_the_env_file() {
   esac
 }
 
-task_new_prefers_an_exported_harness_to_the_env_file() {
+case_task_new_prefers_an_exported_harness_to_the_env_file() {
   card_demo; stub myharness; stub other
   echo 'OCNUS_HARNESS=myharness' > "$(env_file)"
   OCNUS_HARNESS=other "$E" task new demo ABC-122 >/dev/null || fail "task new exited non-zero"
@@ -1793,7 +1764,7 @@ HAS_CARD=$(card_answer ABC-122 'Export orders as CSV' feat)
 
 # A mistyped card ID stops it before anything is opened, so no agent is left
 # looking for a card that is not there.
-task_new_refuses_a_card_linear_does_not_have() {
+case_task_new_refuses_a_card_linear_does_not_have() {
   card_demo; saved_key; stub_linear; linear_answers "$NO_CARD"
   out=$("$E" task new demo ABC-999 2>&1) && fail "exited zero for a card Linear does not have"
   case $out in *"Linear has no card ABC-999"*) ;; *) fail "did not say Linear has no such card: $out" ;; esac
@@ -1802,7 +1773,7 @@ task_new_refuses_a_card_linear_does_not_have() {
 }
 
 # The card is looked up by its team's key and its number, as Linear keeps it.
-task_new_starts_a_card_linear_has() {
+case_task_new_starts_a_card_linear_has() {
   card_demo; saved_key; stub_linear; linear_answers "$HAS_CARD"
   "$E" task new demo abc-122 >/dev/null || fail "task new exited non-zero"
   [ "$(tab_calls)" = 1 ] || fail "expected one tab, got $(tab_calls)"
@@ -1821,7 +1792,7 @@ task_new_starts_a_card_linear_has() {
 
 # With no key saved, Linear is not asked, and the card starts as before: no
 # note, even on a machine without curl.
-task_new_asks_linear_nothing_without_a_key() {
+case_task_new_asks_linear_nothing_without_a_key() {
   card_demo; stub_linear; linear_answers "$NO_CARD"
   out=$("$E" task new demo ABC-122 2>&1) || fail "task new exited non-zero: $out"
   [ "$(tab_calls)" = 1 ] || fail "expected one tab, got $(tab_calls)"
@@ -1834,7 +1805,7 @@ task_new_asks_linear_nothing_without_a_key() {
 
 # An answer with no list of cards in it is not Linear saying it has none. Only
 # something answering in Linear's place sends one, and the card starts.
-task_new_starts_anyway_when_the_answer_lists_no_cards() {
+case_task_new_starts_anyway_when_the_answer_lists_no_cards() {
   card_demo; saved_key; stub_linear
   for answer in '{"data":{}}' '{"data":{"issues":null}}' '{"data":{"issues":{"nodes":null}}}' '{"data":{"issues":{"nodes":{}}}}'; do
     linear_answers "$answer"; : > "$TMP/herdr-calls.log"
@@ -1844,16 +1815,16 @@ task_new_starts_anyway_when_the_answer_lists_no_cards() {
   done
 }
 
-task_new_starts_anyway_without_curl() {
+case_task_new_starts_anyway_without_curl() {
   card_demo; saved_key; hide_cmd curl
   out=$("$E" task new demo ABC-122 2>&1) || fail "task new exited non-zero: $out"
   [ "$(tab_calls)" = 1 ] || fail "expected one tab, got $(tab_calls)"
   case $out in *"could not check ABC-122 with Linear: curl is not installed"*) ;; *) fail "did not say curl is missing: $out" ;; esac
 }
 
-task_new_starts_anyway_without_jq() {
+case_task_new_starts_anyway_without_jq() {
   # The stand-in curl goes first on PATH, before jq is hidden. With a
-  # settings file and no jq it stops (task_new_needs_jq_only_for_a_settings_file).
+  # settings file and no jq it stops (case_task_new_needs_jq_only_for_a_settings_file).
   card_demo; saved_key; stub_linear; hide_cmd jq
   rm "$HOME/.config/ocnus/settings.json"
   out=$("$E" task new demo ABC-122 2>&1) || fail "task new exited non-zero: $out"
@@ -1864,7 +1835,7 @@ task_new_starts_anyway_without_jq() {
 
 # Only a definite no stops it. When Linear cannot be asked, the card starts
 # with a note: the network is no reason to keep an agent from starting.
-task_new_starts_anyway_when_linear_is_out_of_reach() {
+case_task_new_starts_anyway_when_linear_is_out_of_reach() {
   card_demo; saved_key; stub_linear; echo 6 > "$TMP/linear/exit"
   out=$("$E" task new demo ABC-122 2>&1) || fail "task new exited non-zero: $out"
   [ "$(tab_calls)" = 1 ] || fail "expected one tab, got $(tab_calls)"
@@ -1874,7 +1845,7 @@ task_new_starts_anyway_when_linear_is_out_of_reach() {
   case $out in *..*) fail "the note has a doubled full stop: $out" ;; esac
 }
 
-task_new_starts_anyway_with_a_key_linear_rejects() {
+case_task_new_starts_anyway_with_a_key_linear_rejects() {
   card_demo; saved_key; stub_linear
   linear_answers '{"errors":[{"message":"Authentication required, not authenticated","extensions":{"type":"authentication error"}}]}'
   linear_status 401
@@ -1923,7 +1894,7 @@ checkout_state() {
 # names sdlc-research and none of the other steps' skills. Its session is a
 # write-up session, and its log starts with research next. Claude Code asks
 # once to trust the repo, as in any task of one repo.
-task_new_starts_a_research_agent() {
+case_task_new_starts_a_research_agent() {
   research_demo api
   local mcp="--mcp-config=$REPO/agents/linear-mcp.json" call task skill
   "$E" profile set research model sonnet >/dev/null && "$E" profile set research effort high >/dev/null &&
@@ -1963,7 +1934,7 @@ task_new_starts_a_research_agent() {
 # worktree, such as a test's output and a build, leaves each repo's own
 # checkout as it was, with its branch, status and branches, and no branch is
 # made, here or on origin.
-task_new_makes_a_research_task_of_detached_worktrees() {
+case_task_new_makes_a_research_task_of_detached_worktrees() {
   research_demo api web
   local before repo wt
   git clone -q "$API.origin.git" "$TMP/other"
@@ -1999,7 +1970,7 @@ task_new_makes_a_research_task_of_detached_worktrees() {
 # agent: it stops before anything is made, says where the task is and what
 # to do, and leaves the task as it was. A folder of another name for the
 # card is its task too.
-task_new_refuses_a_research_card_with_a_task() {
+case_task_new_refuses_a_research_card_with_a_task() {
   research_demo api
   local before out
   "$E" task new demo ABC-1 >/dev/null 2>&1 || fail "the first task new exited non-zero"
@@ -2021,7 +1992,7 @@ task_new_refuses_a_research_card_with_a_task() {
 # When no tab can be opened for it, the research task is thrown away, so
 # that nothing is left behind and task new can be run again: no folder, no
 # worktree in the repo, and no start recorded.
-task_new_throws_the_research_task_away_when_the_tab_fails() {
+case_task_new_throws_the_research_task_away_when_the_tab_fails() {
   research_demo api
   local out
   cat > "$TMP/bin/herdr-app" <<'EOF'
@@ -2042,7 +2013,7 @@ EOF
 
 # A card of any other type, or with no type, is written up as before, with a
 # key saved and Linear asked.
-task_new_writes_up_a_card_of_another_type() {
+case_task_new_writes_up_a_card_of_another_type() {
   card_demo; linear_has_card ABC-1 'Export orders as CSV' feat
   "$E" task new demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
   case $(tab_argv) in *'"--agent=ocnus-write-up"'*) ;; *) fail "a feat card did not get the write-up agent: $(tab_argv)" ;; esac
@@ -2058,7 +2029,7 @@ task_new_writes_up_a_card_of_another_type() {
 
 # A research card starts only with the research skill and profile linked, and
 # says so, as a write-up does for its own.
-task_new_needs_the_research_skill_and_profile_linked() {
+case_task_new_needs_the_research_skill_and_profile_linked() {
   card_demo; linear_has_card ABC-1 X research
   rm "$AG/ocnus-research.md"
   "$E" task new demo ABC-1 >/dev/null 2>"$TMP/err" && fail "started a research card with no research profile linked"
@@ -2078,7 +2049,7 @@ task_new_needs_the_research_skill_and_profile_linked() {
 # A research card has no branch: task new makes its task, on no branch. So
 # task start refuses it, whether Linear or --type says research, makes
 # nothing, and says to start it with task new.
-task_start_refuses_a_research_card() {
+case_task_start_refuses_a_research_card() {
   task_demo api
   linear_answers "$(card_answer ABC-1 X research)"
   start_refused 'ABC-1 is a research card' ABC-1
@@ -2118,7 +2089,7 @@ runs_leave_files() {
 # links and the folder, with what the runs left there. No worktree or branch
 # is left in a repo, each repo's own checkout is as it was, and nothing is
 # asked of the rest.
-task_close_throws_a_research_task_away() {
+case_task_close_throws_a_research_task_away() {
   research_demo api web
   local before out
   git clone -q "$API.origin.git" "$TMP/other"
@@ -2163,7 +2134,7 @@ kill t1' ] || fail "did not wait for the turn, send /exit, wait for the shell, t
 # links of a space with no repos. A research card that has not ended keeps
 # its task, and so does a card of any other type, such as one whose task
 # task start made: task close only puts their sessions away.
-task_close_throws_an_ended_task_away_with_no_tab() {
+case_task_close_throws_an_ended_task_away_with_no_tab() {
   research_demo
   local out before
   "$E" task new demo ABC-1 >/dev/null 2>&1 || fail "task new exited non-zero"
@@ -2196,7 +2167,7 @@ task_close_throws_an_ended_task_away_with_no_tab() {
 # agent put on a branch, which may hold work and would be left behind, keeps
 # the whole task, which task close names, with why: the tab still closes,
 # and it fails.
-task_close_keeps_a_research_task_on_a_branch() {
+case_task_close_keeps_a_research_task_on_a_branch() {
   research_demo api web
   local out
   "$E" task new demo ABC-1 >/dev/null 2>&1 || fail "task new exited non-zero"
@@ -2216,12 +2187,6 @@ task_close_keeps_a_research_task_on_a_branch() {
   grep -qxF 'app do tab.close {"id":"tb-ABC-1"}' "$TMP/hc-calls.log" || fail "did not close the tab: $(hc_calls)"
 }
 
-RESEARCH_CASES="task_new_starts_a_research_agent task_new_writes_up_a_card_of_another_type
-  task_new_needs_the_research_skill_and_profile_linked task_start_refuses_a_research_card
-  task_new_makes_a_research_task_of_detached_worktrees task_new_refuses_a_research_card_with_a_task
-  task_new_throws_the_research_task_away_when_the_tab_fails task_close_throws_a_research_task_away
-  task_close_throws_an_ended_task_away_with_no_tab task_close_keeps_a_research_task_on_a_branch"
-
 # --- tasks: a quick card ----------------------------------------------------
 
 # The first message task new --quick gives the write-up agent for the card $1.
@@ -2234,7 +2199,7 @@ quick_message() { sed -e "s/{card}/$1/g" -e "s/{space}/demo/g" "$REPO/prompts/ta
 # skill. Its log starts with quick next, and it says the agent writes the
 # card up on the quick path. --quick may come before the card too, and a
 # card whose type Linear was not asked for takes it as well.
-task_new_takes_the_quick_path() {
+case_task_new_takes_the_quick_path() {
   card_demo
   linear_has_card ABC-1 'Say No orders yet on the empty orders page' fix
   local mcp="--mcp-config=$REPO/agents/linear-mcp.json" call task first
@@ -2269,7 +2234,7 @@ task_new_takes_the_quick_path() {
 # --quick stops before anything is made, says why and what to run, and opens
 # no tab, makes no task and records no start. An option task new does not
 # know, or a second card, is refused before Linear is asked.
-task_new_refuses_the_quick_path_for_a_research_card() {
+case_task_new_refuses_the_quick_path_for_a_research_card() {
   research_demo api
   local out
   out=$("$E" task new demo ABC-1 --quick 2>&1) && fail "took the quick path for a research card: $out"
@@ -2288,7 +2253,7 @@ task_new_refuses_the_quick_path_for_a_research_card() {
 
 # task new --quick starts only with sdlc-quick linked, and says what to run,
 # as a write-up does for its skills; a plain task new does not need it.
-task_new_needs_the_quick_skill_linked() {
+case_task_new_needs_the_quick_skill_linked() {
   card_demo
   rm "$SK/sdlc-quick"
   "$E" task new demo ABC-122 --quick >/dev/null 2>"$TMP/err" && fail "took the quick path with no sdlc-quick linked"
@@ -2300,8 +2265,247 @@ task_new_needs_the_quick_skill_linked() {
   start_logged ABC-122 || fail "a plain task new does not start with define next: $(log_of ABC-122)"
 }
 
-QUICK_CASES="task_new_takes_the_quick_path task_new_refuses_the_quick_path_for_a_research_card
-  task_new_needs_the_quick_skill_linked"
+# --- tasks: a quick card its build step hands back --------------------------
+
+# Hand the block $1 off for ABC-1 in demo, as its agent does.
+hand_abc1() { printf '%s\n' "$1" | "$E" task handoff demo ABC-1 >/dev/null 2>&1; }
+
+# The space demo as card_demo sets it up, with a real repo for each name
+# given, and the quick card ABC-1, titled X and typed feat: the human
+# approved it on the quick path, and task start made its task, BT, with a
+# worktree of each repo on feat/abc-1-x. Nothing has been asked of Herdr or
+# of herdr-core since.
+quick_task_demo() {
+  local r
+  card_demo
+  for r in "$@"; do
+    make_git_repo "$HOME/Dev/$r"
+    "$E" space add demo "$HOME/Dev/$r" >/dev/null
+  done
+  API=$HOME/Dev/api WEB=$HOME/Dev/web T=$P/demo/tasks BT=$P/demo/tasks/abc-1-x
+  linear_has_card ABC-1 X feat
+  hand_abc1 'step: quick
+status: needs-human
+question: Approve ABC-1 on the quick path, and start its build phase?
+options: approve and start | take the full write-up instead | change something' &&
+    hand_abc1 'step: quick
+status: answered
+answer: approve and start' &&
+    hand_abc1 'step: quick
+status: done
+next: start
+summary: Approved by the human on the quick path.' || fail "could not record the quick card's approval"
+  "$E" task start demo ABC-1 >/dev/null 2>&1 || fail "task start exited non-zero"
+  [ -f "$BT/api/.git" ] || fail "task start made no task for the quick card: $(ls -A "$T" 2>&1)"
+  : > "$TMP/herdr-calls.log"; : > "$TMP/hc-calls.log"; rm -f "$TMP/hc-runs.jsonl"
+}
+
+# ABC-1's build step hands it back for the full write-up, as sdlc-build
+# records it once the human has said to write the card up fully.
+build_hands_back() {
+  hand_abc1 'step: build
+status: done
+next: define
+summary: ABC-1 needs more than its quick Plan says: a second file. The human chose the full write-up, so this task is thrown away with what was built in it.' ||
+    fail "task handoff refused build done with define next for a quick card"
+}
+
+# The hc run that started `task close --task` for the card $1, as a JSON
+# list, or nothing.
+discard_run() { grep -F "\"ocnus-close-task-$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')\"" "$TMP/hc-runs.jsonl" 2>/dev/null; }
+
+# On a card whose latest hand-off is build done with define next, task new
+# opens the card's write-up tab as it does for any card, named after the
+# card, in the space's folder, with the write-up's first message, never the
+# quick path's, and records its start, with define next. Then it starts
+# `task close --task` for the card, detached, under a name of its own and
+# with no labels, and says the task is thrown away once the build agent's
+# turn ends. It removes nothing itself, and asks no agent anything: the
+# task, with a commit that is not merged and a file that is not committed,
+# is still there. A card whose build step has not handed it back gets no
+# such thing started.
+case_task_new_writes_up_in_full_a_card_its_build_step_handed_back() {
+  quick_task_demo api
+  local out call run want
+  "$E" task new demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero for a card being built: $(cat "$TMP/err")"
+  [ -z "$(discard_run ABC-1)" ] || fail "started task close --task for a card its build step has not handed back: $(cat "$TMP/hc-runs.jsonl")"
+  : > "$TMP/herdr-calls.log"; : > "$TMP/hc-calls.log"; rm -f "$TMP/hc-runs.jsonl"
+  commit_in "$BT/api" f.txt 'feat: half of it'
+  echo mine > "$BT/api/untracked.txt"
+  build_hands_back
+  out=$("$E" task new demo ABC-1 2>"$TMP/err") || fail "task new exited non-zero: $(cat "$TMP/err")"
+  [ "$(tab_calls)" = 1 ] || fail "expected one tab, got $(tab_calls)"
+  call=$(grep '^do tab\.new ' "$TMP/herdr-calls.log" | sed 's/^do tab\.new //')
+  [ "$(jq -r '.name + " " + .folder' <<< "$call")" = "ABC-1 $P/demo" ] ||
+    fail "the tab is not ABC-1 in the space's folder: $call"
+  [ "$(jq -r '.task' <<< "$call")" = "$(first_message ABC-1)" ] ||
+    fail "the first message is not the write-up's, as task new without --quick gives it: $call"
+  case $(tab_argv) in *'"--agent=ocnus-write-up"'*) ;; *) fail "did not start the write-up agent: $(tab_argv)" ;; esac
+  [ "$(log_of ABC-1 | grep -E '^[0-9]{4}-[0-9T:-]+Z  ' | tail -n 2 | sed -E 's/^[^ ]+  ([a-z]+) +(done, then [a-z]+).*/\1 \2/')" = 'build done, then define
+new done, then define' ] || fail "the log does not end with build done, then define, and the new write-up's start: $(log_of ABC-1)"
+  run=$(discard_run ABC-1)
+  [ -n "$run" ] || { fail "did not start task close --task for ABC-1: $(cat "$TMP/hc-runs.jsonl" 2>&1)"; return; }
+  want=$(jq -cn --arg e "$REPO/cli/ocnus" '[$e, "task", "close", "demo", "ABC-1", "--task"]')
+  [ "$(jq -c '.[(index("--") + 1):]' <<< "$run")" = "$want" ] || fail "did not start task close demo ABC-1 --task: $run"
+  jq -e '.[:index("--")] as $o
+    | ($o | index("--bg")) and ($o | index("--no-parent")) and ($o | index("--rm"))
+      and $o[($o | index("--name")) + 1] == "ocnus-close-task-abc-1" and ($o | index("--label") | not) and ($o | index("--keep") | not)' \
+    <<< "$run" >/dev/null || fail "task close --task was not started detached, under a name of its own and with no labels: $run"
+  [ "$(grep -c '' "$TMP/hc-runs.jsonl")" = 1 ] || fail "started more than task close --task: $(cat "$TMP/hc-runs.jsonl")"
+  [ -z "$(close_run ABC-1)" ] || fail "started the put-away of a write-up session too: $(cat "$TMP/hc-runs.jsonl")"
+  case $out in
+    *"Started ABC-1 "*"  task      ABC-1's task is thrown away once its build agent's turn ends"*'The agent writes the card up, then asks you to approve it.'*) ;;
+    *) fail "did not say the card started, and that its task is thrown away once the build agent's turn ends: $out" ;;
+  esac
+  ! grep -Eq '^(send|wait|kill) ' "$TMP/hc-calls.log" || fail "task new itself asked an agent something: $(hc_calls)"
+  [ -f "$BT/api/f.txt" ] && [ -f "$BT/api/untracked.txt" ] && has_branch "$API" feat/abc-1-x ||
+    fail "task new itself removed part of the task: $(ls -A "$BT/api" 2>&1)"
+}
+
+# `task close --task` waits for the build agent's turn to end, in the tab
+# named after the task, ends its session with /exit and waits for its shell,
+# then throws the card's task away before it closes that tab: each worktree,
+# though it holds a commit that is not merged and files that are not
+# committed, the task's branch in each repo, and the folder. Nothing of it
+# was pushed, each repo's own checkout stays on its branch, and nothing is
+# asked of the card's new write-up tab or of another card's. With the task
+# gone, a second run has nothing to throw away, and the approval at the end
+# of the full write-up starts a new task, which --task then refuses to throw
+# away.
+case_task_close_throws_away_the_task_of_a_card_handed_back() {
+  quick_task_demo api web
+  local out
+  commit_in "$BT/api" f.txt 'feat: half of it'
+  echo changed > "$BT/api/f.txt"
+  echo mine > "$BT/web/untracked.txt"
+  build_hands_back
+  "$E" task new demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
+  stub_sleep
+  core_terminals abc-1-x:t1 ABC-1:t2 ABC-2:t3
+  herdr_tabs abc-1-x:t1 ABC-1:t2 ABC-2:t3
+  close_term t1 working; close_term t1 done after-wait; close_term t1 shell after-send
+  close_term t2 working; close_term t3 done
+  app_in_hc_log
+  : > "$TMP/hc-calls.log"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --task 2>&1) || fail "task close --task exited non-zero: $out"
+  [ "$(close_order)" = 'get t1 --json
+wait t1
+get t1 --json
+send t1 /exit
+get t1 --json
+app do tab.close {"id":"tb-abc-1-x"}
+kill t1' ] || fail "did not wait for the turn, send /exit, wait for the shell, then close the task's tab: $(close_order)"
+  case $out in
+    *'/exit'*"Throwing away ABC-1's task, tasks/abc-1-x"*'worktree  api removed'*'branch    feat/abc-1-x deleted in api'*'worktree  web removed'*'branch    feat/abc-1-x deleted in web'*'folder    tasks/abc-1-x removed'*'closing abc-1-x'*"Threw away ABC-1's task") ;;
+    *) fail "did not end the agent, then throw the task away, then close its tab: $out" ;;
+  esac
+  [ ! -e "$BT" ] || fail "left the task: $(ls -A "$BT" 2>&1)"
+  [ "$(worktrees_of "$API")" = 1 ] && [ "$(worktrees_of "$WEB")" = 1 ] ||
+    fail "left a worktree: $(git -C "$API" worktree list; git -C "$WEB" worktree list)"
+  [ -z "$(git -C "$API" worktree prune --dry-run -v 2>&1)" ] || fail "left git a record of a worktree: $(git -C "$API" worktree prune --dry-run -v 2>&1)"
+  has_branch "$API" feat/abc-1-x && fail "left the task's branch in api"
+  has_branch "$WEB" feat/abc-1-x && fail "left the task's branch in web"
+  [ "$(branch_of "$API")" = main ] && [ "$(branch_of "$WEB")" = main ] || fail "a repo's own checkout moved"
+  [ "$(git -C "$API.origin.git" for-each-ref --format='%(refname)')" = refs/heads/main ] &&
+    [ "$(git -C "$WEB.origin.git" for-each-ref --format='%(refname)')" = refs/heads/main ] ||
+    fail "something was pushed: $(git -C "$API.origin.git" for-each-ref; git -C "$WEB.origin.git" for-each-ref)"
+  ! grep -Eq '^(wait|send|kill) t[23]' "$TMP/hc-calls.log" || fail "asked something of the write-up tab, or of another card's: $(hc_calls)"
+  ! grep '^app do ' "$TMP/hc-calls.log" | grep -vqxF 'app do tab.close {"id":"tb-abc-1-x"}' ||
+    fail "asked the app to do more than close the task's tab: $(grep '^app do ' "$TMP/hc-calls.log")"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --task 2>&1) || fail "task close --task exited non-zero with the task gone: $out"
+  case $out in *'Nothing to throw away: ABC-1 has no task on this machine'*) ;; *) fail "did not say there is nothing to throw away: $out" ;; esac
+  # The approval at the end of the full write-up starts a new task, on a
+  # branch of the same name, with none of what the old one held, and that
+  # one is not thrown away: the card's build phase has started again.
+  core_terminals ABC-1:t2; herdr_tabs ABC-1:t2; close_term t2 done
+  hand_abc1 'step: breakdown
+status: done
+next: start
+summary: Approved as one piece.' || fail "could not record the approval of the full write-up"
+  "$E" task start demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task start exited non-zero once the old task was thrown away: $(cat "$TMP/err")"
+  [ -f "$BT/api/.git" ] && [ -f "$BT/web/.git" ] && [ ! -e "$BT/api/f.txt" ] && [ ! -e "$BT/web/untracked.txt" ] ||
+    { fail "the approval did not start a new task, with none of the old one's work: $(ls -A "$BT" "$BT/api" 2>&1)"; return; }
+  [ "$(branch_of "$BT/api")" = feat/abc-1-x ] || fail "the new task is on $(branch_of "$BT/api"), not on feat/abc-1-x"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --task 2>&1) && fail "threw away the new task: $out"
+  case $out in *'has not handed it back for the full write-up'*'Nothing was changed.'*) ;; *) fail "did not refuse to throw the new task away: $out" ;; esac
+  [ -f "$BT/api/.git" ] && has_branch "$API" feat/abc-1-x || fail "removed part of the new task"
+}
+
+# A task whose branch was pushed is kept: its work may be a pull request's.
+# With an upstream in one repo, and the branch on origin without one in
+# another, task new stops before it opens a tab, naming both, records no
+# start and starts nothing, and `task close --task` says the same and fails
+# before it ends the agent, so that the task, its branches and its tab are
+# all as they were.
+case_task_close_keeps_a_task_whose_branch_was_pushed() {
+  quick_task_demo api web
+  local out before
+  commit_in "$BT/api" f.txt 'feat: half of it'
+  git -C "$BT/api" push -q -u origin feat/abc-1-x 2>/dev/null || fail "could not push api's branch with an upstream"
+  git -C "$BT/web" push -q origin feat/abc-1-x 2>/dev/null || fail "could not push web's branch"
+  build_hands_back
+  before=$(machine_snapshot)
+  out=$("$E" task new demo ABC-1 2>&1) && fail "task new exited zero for a card whose task cannot be thrown away: $out"
+  case $out in
+    *"ABC-1's task, tasks/abc-1-x, was not thrown away"*'api: its branch feat/abc-1-x has an upstream, so it was pushed'*'web: its branch feat/abc-1-x is on origin, so it was pushed'*'no write-up tab was opened'*'Nothing was changed.'*) ;;
+    *) fail "did not say why the task cannot be thrown away, naming both repos, and that no tab was opened: $out" ;;
+  esac
+  [ "$(tab_calls)" = 0 ] || fail "opened a tab"
+  [ ! -s "$TMP/hc-runs.jsonl" ] || fail "started something in herdr-core: $(cat "$TMP/hc-runs.jsonl")"
+  [ "$(machine_snapshot)" = "$before" ] || fail "task new changed the machine"
+  ! grep -Eq '  new +done' <<< "$(log_of ABC-1)" || fail "recorded a start: $(log_of ABC-1)"
+  stub_sleep
+  core_terminals abc-1-x:t1; herdr_tabs abc-1-x:t1; close_term t1 done; close_term t1 shell after-send
+  app_in_hc_log
+  : > "$TMP/hc-calls.log"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --task 2>&1) && fail "task close --task exited zero with the task kept: $out"
+  case $out in
+    *"ABC-1's task, tasks/abc-1-x, was not thrown away"*'api: its branch feat/abc-1-x has an upstream, so it was pushed'*'web: its branch feat/abc-1-x is on origin, so it was pushed'*'Nothing was changed.'*) ;;
+    *) fail "task close --task did not say why it kept the task: $out" ;;
+  esac
+  ! grep -Eq '^(wait|send|kill) |^app do ' "$TMP/hc-calls.log" || fail "ended the agent or closed the tab of a task it kept: $(close_order)"
+  [ -f "$BT/api/f.txt" ] && [ -f "$BT/web/.git" ] || fail "removed part of the task: $(ls -A "$BT" 2>&1)"
+  [ "$(worktrees_of "$API")" = 2 ] && [ "$(worktrees_of "$WEB")" = 2 ] || fail "removed a worktree"
+  has_branch "$API" feat/abc-1-x && has_branch "$WEB" feat/abc-1-x || fail "deleted a branch"
+  [ "$(machine_snapshot)" = "$before" ] || fail "task close --task changed the machine"
+}
+
+# --task is only for a card its build step handed back. For a quick card
+# still being built, whose task holds the work its pull request is to come
+# from, it is refused, saying so, and nothing changes: no agent is asked
+# anything, and the task stays. Run in the task's own tab, it would wait on
+# its own turn, so it refuses there too. It takes no option it does not
+# know, and with --task neither --detach, which waits for nothing, nor
+# --write-up, which keeps it to the tab named after the card.
+case_task_close_throws_away_only_a_task_handed_back() {
+  quick_task_demo api
+  local out before
+  commit_in "$BT/api" f.txt 'feat: all of it'
+  stub_sleep
+  core_terminals abc-1-x:t1; herdr_tabs abc-1-x:t1; close_term t1 done; close_term t1 shell after-send
+  app_in_hc_log
+  : > "$TMP/hc-calls.log"
+  before=$(machine_snapshot)
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --task 2>&1) && fail "threw away the task of a card being built: $out"
+  case $out in
+    *"ABC-1's build step has not handed it back for the full write-up, so its task is not thrown away"*'Nothing was changed.'*) ;;
+    *) fail "did not say --task is for a card its build step handed back: $out" ;;
+  esac
+  [ "$(machine_snapshot)" = "$before" ] || fail "changed a file on the machine for a card being built"
+  build_hands_back
+  before=$(machine_snapshot)
+  out=$(HC_TERMINAL_ID=t1 "$E" task close demo ABC-1 --task 2>&1) && fail "task close --task exited zero in the task's own tab: $out"
+  case $out in *"the tab of ABC-1's task"*'wait on its own turn'*) ;; *) fail "did not say why it refuses in the task's tab: $out" ;; esac
+  out=$("$E" task close demo ABC-1 --tsk 2>&1) && fail "took an option it does not know: $out"
+  case $out in *'usage: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task'*) ;; *) fail "did not give the usage: $out" ;; esac
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --task --detach 2>&1) && fail "took --task with --detach: $out"
+  case $out in *'usage: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task'*) ;; *) fail "did not give the usage for --task with --detach: $out" ;; esac
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --task --write-up 2>&1) && fail "took --task with --write-up: $out"
+  case $out in *'usage: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task'*) ;; *) fail "did not give the usage for --task with --write-up: $out" ;; esac
+  ! grep -Eq '^(wait|send|kill) |^app do ' "$TMP/hc-calls.log" || fail "did something: $(close_order)"
+  [ "$(machine_snapshot)" = "$before" ] || fail "changed a file on the machine"
+  [ -f "$BT/api/f.txt" ] && has_branch "$API" feat/abc-1-x || fail "removed part of the task"
+}
 
 # --- tasks: the profile's model and effort ----------------------------------
 
@@ -2317,7 +2521,7 @@ tab_argv() {
 
 # The write-up runs on the write-up's model and effort from the settings
 # file, the defaults when there is no file, and never on the build's.
-task_new_starts_with_the_write_up_settings() {
+case_task_new_starts_with_the_write_up_settings() {
   card_demo
   local mcp="--mcp-config=$REPO/agents/linear-mcp.json"
   rm "$HOME/.config/ocnus/settings.json"
@@ -2334,7 +2538,7 @@ task_new_starts_with_the_write_up_settings() {
 
 # A file that is not valid settings stops it before anything is opened, and
 # says which file and what is wrong.
-task_new_stops_on_a_broken_settings_file() {
+case_task_new_stops_on_a_broken_settings_file() {
   card_demo
   local f=$HOME/.config/ocnus/settings.json body want
   while IFS='|' read -r body want; do
@@ -2352,7 +2556,7 @@ EOF
 
 # Without jq the file cannot be read, so it stops; with no file there is
 # nothing to read, and it starts on the defaults.
-task_new_needs_jq_only_for_a_settings_file() {
+case_task_new_needs_jq_only_for_a_settings_file() {
   card_demo
   hide_cmd jq
   "$E" task new demo ABC-122 >/dev/null 2>"$TMP/err" && fail "task new exited zero with a settings file and no jq"
@@ -2367,10 +2571,6 @@ task_new_needs_jq_only_for_a_settings_file() {
   sid=$(last_call | sed -n 's/.*"--session-id=\([0-9a-f-]*\)".*/\1/p')
   case $(last_call) in *'"--model=opus","--effort=xhigh",'"$(usage_settings_json demo ABC-122 write-up subscription),\"--session-id=$sid\"]"*) ;; *) fail "did not start on the defaults: $(last_call)" ;; esac
 }
-
-PROFILE_CASES="task_new_starts_with_the_write_up_settings task_new_stops_on_a_broken_settings_file
-  task_new_needs_jq_only_for_a_settings_file task_build_starts_with_the_build_settings
-  task_build_stops_on_a_broken_settings_file"
 
 # --- tasks: billing ---------------------------------------------------------
 
@@ -2434,7 +2634,7 @@ helper_and_line() {
 # open, the tab's argv says so; with it closed, the argv herdr-core runs is
 # run from env on, as the login shell around it would, with another key
 # exported.
-task_new_runs_on_the_api_key() {
+case_task_new_runs_on_the_api_key() {
   card_demo
   agent_stub claude
   save_anthropic_key
@@ -2474,7 +2674,7 @@ task_new_runs_on_the_api_key() {
 # With billing on api, the build agent runs on the saved key, as the
 # write-up agent does, with the statusLine in the same --settings=, and so
 # does a session continued with --continue.
-task_build_runs_on_the_api_key() {
+case_task_build_runs_on_the_api_key() {
   build_demo
   save_anthropic_key
   "$E" billing api >/dev/null || fail "billing api exited non-zero"
@@ -2510,7 +2710,7 @@ task_build_runs_on_the_api_key() {
 # On the subscription, a saved key changes nothing: the one --settings= is
 # the permission hook and the statusLine alone, with no apiKeyHelper, and the
 # key is nowhere the agents see, for task build or task new.
-task_build_leaves_the_key_out_on_the_subscription() {
+case_task_build_leaves_the_key_out_on_the_subscription() {
   build_demo
   stub_core
   save_anthropic_key
@@ -2534,7 +2734,7 @@ task_build_leaves_the_key_out_on_the_subscription() {
 
 # With billing on api and no key saved, task new stops before anything is
 # opened or started, with the app open or closed, and says how to save one.
-task_new_stops_on_api_with_no_key() {
+case_task_new_stops_on_api_with_no_key() {
   card_demo
   "$E" billing api >/dev/null || fail "billing api exited non-zero"
   export_other_keys
@@ -2550,7 +2750,7 @@ task_new_stops_on_api_with_no_key() {
 }
 
 # The same for task build, and for a session it would continue.
-task_build_stops_on_api_with_no_key() {
+case_task_build_stops_on_api_with_no_key() {
   build_demo
   "$E" billing api >/dev/null || fail "billing api exited non-zero"
   export_other_keys
@@ -2561,10 +2761,6 @@ task_build_stops_on_api_with_no_key() {
   grep -qF 'ocnus billing key' "$TMP/err" || fail "--continue did not say how to save a key: $(cat "$TMP/err")"
   agent_ran && fail "the agent started"
 }
-
-BILLING_CASES="task_new_runs_on_the_api_key task_build_runs_on_the_api_key
-  task_build_leaves_the_key_out_on_the_subscription
-  task_new_stops_on_api_with_no_key task_build_stops_on_api_with_no_key"
 
 # --- tasks: the usage status line -------------------------------------------
 
@@ -2597,7 +2793,7 @@ status_line_saves_the_usage() {
 # On the subscription, the write-up agent starts with a --settings= whose
 # statusLine saves the usage limits Claude Code hands it, after the profile's
 # flags, in the tab the app opens and in the terminal herdr-core starts.
-task_new_gives_the_agent_the_usage_status_line() {
+case_task_new_gives_the_agent_the_usage_status_line() {
   card_demo
   "$E" task new demo ABC-122 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
   [ "$(tab_argv | jq -r '.[-1]')" = "$(usage_settings demo ABC-122 write-up subscription)" ] && [ "$(tab_argv | jq -r '.[-2]')" = --effort=xhigh ] ||
@@ -2612,7 +2808,7 @@ task_new_gives_the_agent_the_usage_status_line() {
 
 # On the subscription, the build agent starts with the statusLine too, and
 # so does a session continued with --continue.
-task_build_gives_the_agent_the_usage_status_line() {
+case_task_build_gives_the_agent_the_usage_status_line() {
   build_demo
   (cd "$WT" && "$E" task build demo ABC-1) || fail "task build exited non-zero"
   agent_ran || { fail "the agent did not start"; return; }
@@ -2624,7 +2820,7 @@ task_build_gives_the_agent_the_usage_status_line() {
 
 # While the host is recorded, the hooks and the statusLine are in one
 # --settings=, for task new and task build.
-task_agents_get_the_hooks_and_the_status_line_in_one_settings() {
+case_task_agents_get_the_hooks_and_the_status_line_in_one_settings() {
   build_demo; stub_core; host_recording_on
   local f
   "$E" task new demo ABC-122 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
@@ -2647,7 +2843,7 @@ task_agents_get_the_hooks_and_the_status_line_in_one_settings() {
 # with the account api, whether the host is recorded or not. It is in the
 # one --settings= that holds the apiKeyHelper and the hooks, the permission
 # hook among them, since Claude Code reads only the last one it is given.
-task_agents_get_the_status_line_on_api() {
+case_task_agents_get_the_status_line_on_api() {
   build_demo; stub_core
   save_anthropic_key
   "$E" billing api >/dev/null || fail "billing api exited non-zero"
@@ -2675,28 +2871,6 @@ task_agents_get_the_status_line_on_api() {
   [ "$(agent_args | hooks_in)" = "$(want_hooks "$(marks_file ABC-1 build)")" ] || fail "task build's agent lost its hooks on the API: $(agent_args)"
 }
 
-USAGE_LINE_CASES="task_new_gives_the_agent_the_usage_status_line task_build_gives_the_agent_the_usage_status_line
-  task_agents_get_the_hooks_and_the_status_line_in_one_settings task_agents_get_the_status_line_on_api"
-
-CARD_CASES="task_new_refuses_a_card_linear_does_not_have task_new_starts_a_card_linear_has
-  task_new_asks_linear_nothing_without_a_key task_new_starts_anyway_when_linear_is_out_of_reach
-  task_new_starts_anyway_with_a_key_linear_rejects task_new_starts_anyway_when_the_answer_lists_no_cards
-  task_new_starts_anyway_without_curl task_new_starts_anyway_without_jq
-  task_new_takes_the_harness_from_the_env_file task_new_prefers_an_exported_harness_to_the_env_file
-  task_new_starts_an_agent task_new_takes_a_lowercase_card
-  task_new_makes_no_task_folder task_new_selects_an_open_space
-  task_new_refuses_a_bad_card task_new_refuses_unknown_space task_new_needs_the_skills_linked
-  task_new_needs_a_harness task_new_honors_the_harness_setting task_new_needs_the_write_up_profile_linked
-  task_new_runs_with_the_app_closed task_new_starts_in_herdr_core task_new_starts_in_herdr_core_with_no_shell
-  task_new_leaves_anthropic_keys_out
-  task_new_reuses_the_spaces_herdr_id task_new_starts_herdr_core task_new_leaves_claude_variables_out_of_herdr
-  task_new_says_when_herdr_core_will_not_start
-  task_new_without_herdr
-  task_new_says_when_the_tab_fails task_new_escapes_the_folder
-  task_new_trusts_before_the_tab_opens
-  task_new_leaves_trusted_claude_state_alone task_new_starts_when_trust_cannot_be_written
-  task_new_does_not_trust_a_linked_space"
-
 # --- tasks: setup -----------------------------------------------------------
 
 # Give a repo made by task_demo a justfile on its default branch, here and on
@@ -2713,7 +2887,7 @@ give_setup() {
 # it on.
 setup_on() { export OCNUS_SETUP=1; }
 
-task_start_leaves_setup_off() {
+case_task_start_leaves_setup_off() {
   stub_just; task_demo api; give_setup api
   linear_answers "$(card_answer ABC-1 X feat)" "$(card_answer ABC-2 Y feat)"
   out=$("$E" task start demo ABC-1) || fail "task start exited non-zero"
@@ -2726,7 +2900,7 @@ task_start_leaves_setup_off() {
   [ "$(tab_line)" = "ocnus task build demo ABC-2" ] || fail "OCNUS_SETUP=0 put setup in the tab: $(tab_line)"
 }
 
-task_start_turns_setup_on_from_the_env_file() {
+case_task_start_turns_setup_on_from_the_env_file() {
   stub_just; task_demo api; give_setup api
   mkdir -p "$(dirname "$(env_file)")"
   echo 'OCNUS_SETUP=1' > "$(env_file)"; chmod 600 "$(env_file)"
@@ -2734,7 +2908,7 @@ task_start_turns_setup_on_from_the_env_file() {
   [ "$(tab_line)" = "just setup && ocnus task build demo ABC-1" ] || fail "the env file did not turn setup on: $(tab_line)"
 }
 
-task_start_runs_setup_one_repo() {
+case_task_start_runs_setup_one_repo() {
   setup_on
   stub_just; task_demo api; give_setup api
   out=$("$E" task start demo ABC-1) || fail "task start exited non-zero"
@@ -2744,7 +2918,7 @@ task_start_runs_setup_one_repo() {
 
 # Setup goes to the new tab as part of its command, never typed into it, and
 # the terminal tab.new names is the one hc labels.
-task_start_sends_setup_to_the_new_tab() {
+case_task_start_sends_setup_to_the_new_tab() {
   setup_on
   stub_just; task_demo api; give_setup api
   cat > "$TMP/bin/herdr-app" <<EOF
@@ -2761,7 +2935,7 @@ EOF
     fail "did not label the terminal tab.new named, and only that: $(hc_calls)"
 }
 
-task_start_runs_setup_several_repos() {
+case_task_start_runs_setup_several_repos() {
   setup_on
   stub_just; task_demo api web docs; give_setup api; give_setup docs
   out=$("$E" task start demo ABC-1) || fail "task start exited non-zero"
@@ -2773,7 +2947,7 @@ task_start_runs_setup_several_repos() {
 # ocnus's own repo provides what it asks of others: with its justfile, a
 # task on it runs `just setup` in the tab and skips nothing. Without the file,
 # give_setup would fall back to its own recipe, so the case checks first.
-task_start_runs_ocnus_own_setup() {
+case_task_start_runs_ocnus_own_setup() {
   setup_on
   [ -f "$ROOT/justfile" ] || { fail "ocnus has no justfile at its root"; return; }
   stub_just; task_demo ocnus; give_setup ocnus "$(cat "$ROOT/justfile")"
@@ -2783,7 +2957,7 @@ task_start_runs_ocnus_own_setup() {
   case $out in *skipped*) fail "said setup was skipped: $out" ;; esac
 }
 
-task_start_skips_setup_without_a_recipe() {
+case_task_start_skips_setup_without_a_recipe() {
   setup_on
   stub_just; task_demo api; give_setup api 'setup-db:\n\techo\npresetup:\n\techo\n'
   out=$("$E" task start demo ABC-1) || fail "task start exited non-zero"
@@ -2791,7 +2965,7 @@ task_start_skips_setup_without_a_recipe() {
   case $out in *"setup     api skipped: its justfile has no setup recipe"*) ;; *) fail "did not say why: $out" ;; esac
 }
 
-task_start_skips_an_unreadable_justfile() {
+case_task_start_skips_an_unreadable_justfile() {
   setup_on
   stub_just; task_demo api; give_setup api 'BROKEN\nsetup:\n\techo\n'
   out=$("$E" task start demo ABC-1) || fail "task start exited non-zero"
@@ -2799,7 +2973,7 @@ task_start_skips_an_unreadable_justfile() {
   case $out in *"setup     api skipped: its justfile could not be read by just"*) ;; *) fail "did not say why: $out" ;; esac
 }
 
-task_start_ignores_a_parent_justfile() {
+case_task_start_ignores_a_parent_justfile() {
   setup_on
   export OCNUS_HOME=$TMP/outer
   mkdir -p "$OCNUS_HOME"
@@ -2811,14 +2985,14 @@ task_start_ignores_a_parent_justfile() {
   case $out in *"setup     api skipped: no justfile"*) ;; *) fail "did not report the skip: $out" ;; esac
 }
 
-task_start_quotes_repo_names() {
+case_task_start_quotes_repo_names() {
   setup_on
   stub_just; task_demo "my api" "it's"; give_setup "my api"; give_setup "it's"
   "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
   [ "$(tab_line)" = "(cd ./'my api' && just setup) && (cd ./'it'\\''s' && just setup) && ocnus task build demo ABC-1" ] || fail "wrong line for the tab: $(tab_line)"
 }
 
-task_start_without_just() {
+case_task_start_without_just() {
   setup_on
   task_demo api; give_setup api
   out=$("$E" task start demo ABC-1) || fail "task start exited non-zero without just"
@@ -2829,7 +3003,7 @@ task_start_without_just() {
 
 # Without hc, Herdr is not installed, setup or not: task start stops before it
 # makes anything, and says how to install Herdr.
-task_start_without_hc() {
+case_task_start_without_hc() {
   setup_on
   stub_just; task_demo api; give_setup api
   hide_cmd hc
@@ -2841,7 +3015,7 @@ task_start_without_hc() {
 
 # tab.new names no terminal: the tab runs setup and the agent all the same,
 # since they are its command, and only the labels are missing.
-task_start_without_a_terminal() {
+case_task_start_without_a_terminal() {
   setup_on
   stub_just; task_demo api; give_setup api
   cat > "$TMP/bin/herdr-app" <<EOF
@@ -2860,7 +3034,7 @@ EOF
 
 # hc cannot label the tab's terminal: that is a note, and the task and its
 # agent go on, since the tab already runs them.
-task_start_when_the_terminal_cannot_be_labelled() {
+case_task_start_when_the_terminal_cannot_be_labelled() {
   setup_on
   stub_just; task_demo api; give_setup api
   mv "$TMP/bin/hc" "$TMP/bin/hc-core"
@@ -2878,19 +3052,11 @@ EOF
   case $out in *"Opened task 'abc-1-x'"*) ;; *) fail "did not say the task was opened: $out" ;; esac
 }
 
-SETUP_CASES="task_start_leaves_setup_off task_start_turns_setup_on_from_the_env_file
-  task_start_runs_setup_one_repo task_start_sends_setup_to_the_new_tab
-  task_start_runs_setup_several_repos task_start_runs_ocnus_own_setup
-  task_start_skips_setup_without_a_recipe
-  task_start_skips_an_unreadable_justfile task_start_ignores_a_parent_justfile
-  task_start_quotes_repo_names task_start_without_just task_start_without_hc
-  task_start_without_a_terminal task_start_when_the_terminal_cannot_be_labelled"
-
 # --- tasks: the agent in the task's tab -------------------------------------
 
 # The task's tab runs `ocnus task build` as its command, after setup when
 # setup runs, so the agent starts on the card with no one typing there.
-task_start_starts_the_agent_in_the_tab() {
+case_task_start_starts_the_agent_in_the_tab() {
   task_demo api
   out=$("$E" task start demo abc-1) || fail "task start exited non-zero"
   [ "$(tab_line)" = "ocnus task build demo ABC-1" ] || fail "wrong line for the tab: $(tab_line)"
@@ -2900,7 +3066,7 @@ task_start_starts_the_agent_in_the_tab() {
 
 # No tab could be opened for the task, with the app open or closed: the agent
 # did not start, so the message says how to start it.
-task_start_says_how_to_start_the_agent_when_the_tab_fails() {
+case_task_start_says_how_to_start_the_agent_when_the_tab_fails() {
   setup_on
   stub_just; task_demo api; give_setup api
   linear_answers "$(card_answer ABC-1 X feat)" "$(card_answer ABC-2 Y feat)"
@@ -2922,7 +3088,7 @@ EOF
 # A worktree takes the trust of its repo's own checkout, never of the space
 # folder above it. task start only reads Claude Code's file, and says when the
 # agent will be asked.
-task_start_notes_a_repo_claude_code_has_not_trusted() {
+case_task_start_notes_a_repo_claude_code_has_not_trusted() {
   claude_state; task_demo api
   cp "$HOME/.claude.json" "$TMP/before"
   out=$("$E" task start demo ABC-1) || fail "task start exited non-zero"
@@ -2930,7 +3096,7 @@ task_start_notes_a_repo_claude_code_has_not_trusted() {
   cmp -s "$HOME/.claude.json" "$TMP/before" || fail "wrote Claude Code's file: $(cat "$HOME/.claude.json")"
 }
 
-task_start_says_nothing_of_a_trusted_repo() {
+case_task_start_says_nothing_of_a_trusted_repo() {
   task_demo api
   claude_state "{\"projects\":{\"$HOME/Dev/api\":{\"hasTrustDialogAccepted\":true}}}"
   out=$("$E" task start demo ABC-1) || fail "task start exited non-zero"
@@ -2939,7 +3105,7 @@ task_start_says_nothing_of_a_trusted_repo() {
 
 # With several repos the tab is in the task folder, inside the space folder
 # that space new trusts.
-task_start_says_nothing_of_trust_for_several_repos() {
+case_task_start_says_nothing_of_trust_for_several_repos() {
   claude_state; task_demo api web
   out=$("$E" task start demo ABC-1) || fail "task start exited non-zero"
   case $out in *"whether to trust"*) fail "spoke of trust for a tab in the task folder: $out" ;; esac
@@ -2948,7 +3114,7 @@ task_start_says_nothing_of_trust_for_several_repos() {
 # The log shows when the work was started, and reads straight through from the
 # approval to the build: breakdown hands on to start, and start is the row
 # task start records.
-task_start_follows_breakdown_by_one_name() {
+case_task_start_follows_breakdown_by_one_name() {
   task_demo api
   printf 'step: breakdown\nstatus: done\nnext: start\nsummary: Approved as one piece.\n' |
     "$E" task handoff demo ABC-1 >/dev/null 2>&1 || fail "task handoff refused breakdown with next: start"
@@ -2966,7 +3132,7 @@ task_start_follows_breakdown_by_one_name() {
 }
 
 # A store that cannot be written never stops the task.
-task_start_starts_when_the_store_cannot_be_written() {
+case_task_start_starts_when_the_store_cannot_be_written() {
   task_demo api
   mkdir -p "$HOME/.config/ocnus/ocnus.db"
   out=$("$E" task start demo ABC-1) || fail "task start exited non-zero with a store it cannot write"
@@ -3025,7 +3191,7 @@ EOF
 }
 agent_arg() { cat "$TMP/agent-arg.$1" 2>/dev/null; }
 
-task_build_starts_the_agent() {
+case_task_build_starts_the_agent() {
   build_demo
   (cd "$WT" && "$E" task build demo abc-1) || fail "task build exited non-zero"
   agent_ran || fail "the agent did not start"
@@ -3063,7 +3229,7 @@ task_build_starts_the_agent() {
 # exited. A bare `claude --continue` would lose the profile. Another harness
 # refuses it, and so does --continue with no message, or anything else
 # after the card.
-task_build_continues_the_agents_last_session() {
+case_task_build_continues_the_agents_last_session() {
   build_demo
   (cd "$WT" && "$E" task build demo ABC-1 --continue msg) || fail "task build --continue exited non-zero"
   agent_ran || fail "the agent did not start"
@@ -3097,7 +3263,7 @@ task_build_continues_the_agents_last_session() {
 # The build agent is named its space and card, so that every command it
 # runs has them: `ocnus tests run` records its test runs as the card's.
 # The card is in its usual upper-case form, whatever form it was given in.
-task_build_names_the_card_and_space_to_the_agent() {
+case_task_build_names_the_card_and_space_to_the_agent() {
   build_demo
   (cd "$WT" && "$E" task build demo abc-1) || fail "task build exited non-zero"
   agent_ran || fail "the agent did not start"
@@ -3108,7 +3274,7 @@ task_build_names_the_card_and_space_to_the_agent() {
 # The build agent runs on the Claude subscription: an ANTHROPIC_API_KEY or
 # ANTHROPIC_AUTH_TOKEN exported where task build runs would put claude on the
 # API instead, so claude starts without them, and continues without them too.
-task_build_leaves_anthropic_keys_out() {
+case_task_build_leaves_anthropic_keys_out() {
   build_demo
   export ANTHROPIC_API_KEY=sk-ant-made-up ANTHROPIC_AUTH_TOKEN=made-up-token
   (cd "$WT" && "$E" task build demo ABC-1) || fail "task build exited non-zero"
@@ -3123,7 +3289,7 @@ task_build_leaves_anthropic_keys_out() {
 }
 
 # The agent works where it starts, so that has to be the card's own task.
-task_build_refuses_outside_the_cards_task() {
+case_task_build_refuses_outside_the_cards_task() {
   build_demo
   mkdir -p "$P/demo/tasks/abc-2-y" "$P/demo/tasks/abc-12-z" "$TMP/elsewhere"
   local d
@@ -3134,14 +3300,14 @@ task_build_refuses_outside_the_cards_task() {
   agent_ran && fail "the agent started"
 }
 
-task_build_needs_a_harness() {
+case_task_build_needs_a_harness() {
   build_demo
   hide_cmd claude
   (cd "$WT" && "$E" task build demo ABC-1) >/dev/null 2>"$TMP/err" && fail "exited zero with no harness on PATH"
   grep -q OCNUS_HARNESS "$TMP/err" || fail "did not name the setting: $(cat "$TMP/err")"
 }
 
-task_build_needs_the_skills_linked() {
+case_task_build_needs_the_skills_linked() {
   build_demo
   rm "$SK/sdlc-refresh"
   (cd "$WT" && "$E" task build demo ABC-1) >/dev/null 2>"$TMP/err" && fail "started the agent without sdlc-refresh"
@@ -3162,7 +3328,7 @@ task_build_needs_the_skills_linked() {
 }
 
 # claude starts with the build profile, so without it nothing is started.
-task_build_needs_the_build_profile_linked() {
+case_task_build_needs_the_build_profile_linked() {
   build_demo
   rm "$AG/ocnus-build.md"
   (cd "$WT" && "$E" task build demo ABC-1) >/dev/null 2>"$TMP/err" && fail "started the agent with no build profile linked"
@@ -3173,7 +3339,7 @@ task_build_needs_the_build_profile_linked() {
 
 # Another harness starts as it always has: the first message alone, no
 # profile, and none needed.
-task_build_starts_another_harness_with_no_profile() {
+case_task_build_starts_another_harness_with_no_profile() {
   build_demo
   agent_stub codex
   rm "$AG/ocnus-build.md"
@@ -3187,7 +3353,7 @@ task_build_starts_another_harness_with_no_profile() {
 
 # The env file names the harness for `task build` too. claude is taken off
 # PATH, so only the harness the file names can start.
-task_build_takes_the_harness_from_the_env_file() {
+case_task_build_takes_the_harness_from_the_env_file() {
   build_demo
   agent_stub myharness
   hide_cmd claude
@@ -3199,7 +3365,7 @@ task_build_takes_the_harness_from_the_env_file() {
 
 # The build runs on the build's model and effort from the settings file, and
 # never on the write-up's.
-task_build_starts_with_the_build_settings() {
+case_task_build_starts_with_the_build_settings() {
   build_demo
   "$E" profile set build model sonnet >/dev/null && "$E" profile set build effort high >/dev/null &&
     "$E" profile set write-up model haiku >/dev/null && "$E" profile set write-up effort low >/dev/null ||
@@ -3210,7 +3376,7 @@ task_build_starts_with_the_build_settings() {
   [ "$(agent_arg 5)" = --effort=high ] || fail "the fifth argument is '$(agent_arg 5)', not --effort=high"
 }
 
-task_build_stops_on_a_broken_settings_file() {
+case_task_build_stops_on_a_broken_settings_file() {
   build_demo
   local f=$HOME/.config/ocnus/settings.json
   printf '%s\n' '{"profiles":{"build":{"model":"gpt-5"}}}' > "$f"
@@ -3218,16 +3384,6 @@ task_build_stops_on_a_broken_settings_file() {
   grep -qF "$f is not valid settings: the model of build is \"gpt-5\"" "$TMP/err" || fail "did not say what is wrong: $(cat "$TMP/err")"
   agent_ran && fail "the agent started"
 }
-
-BUILD_CASES="task_start_starts_the_agent_in_the_tab task_start_says_how_to_start_the_agent_when_the_tab_fails
-  task_start_notes_a_repo_claude_code_has_not_trusted task_start_says_nothing_of_a_trusted_repo
-  task_start_says_nothing_of_trust_for_several_repos
-  task_start_follows_breakdown_by_one_name
-  task_start_starts_when_the_store_cannot_be_written task_build_starts_the_agent task_build_names_the_card_and_space_to_the_agent
-  task_build_continues_the_agents_last_session task_build_leaves_anthropic_keys_out
-  task_build_refuses_outside_the_cards_task task_build_needs_a_harness task_build_needs_the_skills_linked
-  task_build_needs_the_build_profile_linked task_build_starts_another_harness_with_no_profile
-  task_build_takes_the_harness_from_the_env_file"
 
 # --- tasks: the agent's Claude Code session ---------------------------------
 
@@ -3246,7 +3402,7 @@ sessions_of() {
 # first message, in the tab the app opens and in the terminal herdr-core
 # starts. Each start gets an ID of its own, and each is recorded as a
 # write-up session of its card, in the order they started.
-task_new_gives_claude_a_session_id() {
+case_task_new_gives_claude_a_session_id() {
   card_demo
   local raw first second third
   "$E" task new demo ABC-122 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
@@ -3285,7 +3441,7 @@ write-up claude $second" ] || fail "ABC-122's write-up sessions were not recorde
 # task build chooses the session ID of the claude it starts too, given as the
 # last flag before the first message. A build agent started again gets an ID
 # of its own, and each is recorded as a build session of the card.
-task_build_gives_claude_a_session_id() {
+case_task_build_gives_claude_a_session_id() {
   build_demo
   local first second
   (cd "$WT" && "$E" task build demo ABC-1) || fail "task build exited non-zero"
@@ -3307,7 +3463,7 @@ build claude $second" ] || fail "the build sessions were not recorded in order: 
 
 # --session-id= is Claude Code's, so another harness is given none, by task
 # new or by task build. Its start is recorded with no session ID.
-task_gives_another_harness_no_session_id() {
+case_task_gives_another_harness_no_session_id() {
   card_demo
   agent_stub codex
   WT=$P/demo/tasks/abc-1-x/api
@@ -3329,7 +3485,7 @@ task_gives_another_harness_no_session_id() {
 # started before sessions were, or with its transcript gone, it is given
 # --continue, as it always was. Either way it is given no new session ID, and
 # no session is recorded: it is the same conversation.
-task_build_continues_the_recorded_session() {
+case_task_build_continues_the_recorded_session() {
   build_demo; stub_core
   local first second
   (cd "$WT" && "$E" task build demo ABC-1 --continue msg) || fail "task build --continue exited non-zero with no session recorded"
@@ -3367,7 +3523,7 @@ task_build_continues_the_recorded_session() {
 # A session that cannot be recorded never stops the agent: with no sqlite3,
 # or a store that cannot be written, task build says so and starts it all the
 # same, with its session ID.
-task_build_starts_when_the_session_cannot_be_recorded() {
+case_task_build_starts_when_the_session_cannot_be_recorded() {
   build_demo
   local out
   out=$(cd "$WT" && OCNUS_SQLITE=no-such-sqlite3 "$E" task build demo ABC-1 2>&1) || fail "task build exited non-zero without sqlite3: $out"
@@ -3381,13 +3537,9 @@ task_build_starts_when_the_session_cannot_be_recorded() {
   case $out in *"could not record the agent's session"*) ;; *) fail "did not say the session was not recorded: $out" ;; esac
 }
 
-SESSION_CASES="task_new_gives_claude_a_session_id task_build_gives_claude_a_session_id
-  task_gives_another_harness_no_session_id task_build_continues_the_recorded_session
-  task_build_starts_when_the_session_cannot_be_recorded"
-
 # --- tasks: targets ---------------------------------------------------------
 
-task_start_one_target_with_a_group() {
+case_task_start_one_target_with_a_group() {
   setup_on
   stub_just; task_demo api web; give_setup api
   out=$("$E" task start demo ABC-1 api:athlete) || fail "task start exited non-zero"
@@ -3400,14 +3552,14 @@ task_start_one_target_with_a_group() {
   case $out in *"setup     api athlete (running in the tab)"*) ;; *) fail "did not report the group: $out" ;; esac
 }
 
-task_start_several_groups() {
+case_task_start_several_groups() {
   setup_on
   stub_just; task_demo api; give_setup api
   "$E" task start demo ABC-1 api:athlete,coach >/dev/null || fail "task start exited non-zero"
   [ "$(tab_line)" = "just setup athlete coach && ocnus task build demo ABC-1" ] || fail "wrong line for the tab: $(tab_line)"
 }
 
-task_start_several_targets() {
+case_task_start_several_targets() {
   setup_on
   stub_just; task_demo api web docs; give_setup api; give_setup web
   "$E" task start demo ABC-1 web:coach api >/dev/null || fail "task start exited non-zero"
@@ -3420,7 +3572,7 @@ task_start_several_targets() {
     fail "the tab is not in the task folder: $(last_call)"
 }
 
-task_start_a_target_without_a_group() {
+case_task_start_a_target_without_a_group() {
   setup_on
   stub_just; task_demo api web; give_setup web
   "$E" task start demo ABC-1 web >/dev/null || fail "task start exited non-zero"
@@ -3430,14 +3582,14 @@ task_start_a_target_without_a_group() {
 }
 
 # A repo the task did not name can be broken without stopping it.
-task_start_ignores_an_unnamed_broken_repo() {
+case_task_start_ignores_an_unnamed_broken_repo() {
   task_demo api web
   rm -rf "$HOME/Dev/web"
   "$E" task start demo ABC-1 api >/dev/null 2>&1 || fail "a missing repo that was not named stopped the task"
   [ -d "$T/abc-1-x/api" ] || fail "no worktree"
 }
 
-task_start_refuses_bad_targets() {
+case_task_start_refuses_bad_targets() {
   task_demo api web
   local t
   for t in nope api:athlete,nope/x "api:" "api:a,,b" "api:Athlete" "api:a b" "api:a;b" 'api:$x' "api:a'b" "api:-a" ":athlete" \
@@ -3452,7 +3604,7 @@ b" "api:a
 
 # What counts as a letter must not depend on the caller's locale: in some, a
 # range like a-z takes in uppercase letters and even shell punctuation.
-task_start_refuses_bad_groups_in_any_locale() {
+case_task_start_refuses_bad_groups_in_any_locale() {
   task_demo api
   local loc t
   for loc in en_US.ISO8859-1 en_US.US-ASCII kk_KZ.PT154; do
@@ -3464,7 +3616,7 @@ task_start_refuses_bad_groups_in_any_locale() {
 }
 
 # A repo the task did not name is not fetched either.
-task_start_does_not_fetch_an_unnamed_repo() {
+case_task_start_does_not_fetch_an_unnamed_repo() {
   task_demo api web
   git clone -q "$HOME/Dev/web.origin.git" "$TMP/other"
   git -C "$TMP/other" -c user.name=t -c user.email=t@t commit -q --allow-empty -m newer
@@ -3475,24 +3627,18 @@ task_start_does_not_fetch_an_unnamed_repo() {
   [ "$(head_of "$HOME/Dev/web" origin/main)" = "$before" ] || fail "fetched a repo that was not named"
 }
 
-task_start_refuses_a_repo_named_twice() {
+case_task_start_refuses_a_repo_named_twice() {
   task_demo api web
   "$E" task start demo ABC-1 api:athlete api:coach >/dev/null 2>"$TMP/err" && fail "accepted a repo named twice"
   grep -q comma "$TMP/err" || fail "did not say to use a comma: $(cat "$TMP/err")"
   [ ! -e "$T" ] || fail "made a tasks folder"
 }
 
-task_start_lists_repos_for_an_unknown_target() {
+case_task_start_lists_repos_for_an_unknown_target() {
   task_demo api web
   "$E" task start demo ABC-1 nope >/dev/null 2>"$TMP/err" && fail "accepted an unknown repo"
   grep -q api "$TMP/err" && grep -q web "$TMP/err" || fail "did not list the space's repos: $(cat "$TMP/err")"
 }
-
-TARGET_CASES="task_start_refuses_bad_groups_in_any_locale task_start_does_not_fetch_an_unnamed_repo
-  task_start_one_target_with_a_group task_start_several_groups task_start_several_targets
-  task_start_a_target_without_a_group task_start_ignores_an_unnamed_broken_repo
-  task_start_refuses_bad_targets task_start_refuses_a_repo_named_twice
-  task_start_lists_repos_for_an_unknown_target"
 
 # --- tasks: finishing -------------------------------------------------------
 
@@ -3598,7 +3744,7 @@ gpui_shell_ran() {
     '  ],' '  "compilerOptions": { "checkJs": true }' '}' > "$1/jsconfig.json"
 }
 
-task_finish_removes_the_task() {
+case_task_finish_removes_the_task() {
   finish_demo api
   local wt=$T/abc-1-x/api out
   commit_in "$wt" f.txt
@@ -3614,7 +3760,7 @@ task_finish_removes_the_task() {
   case $out in *"Finished task 'abc-1-x'"*) ;; *) fail "did not say it finished: $out" ;; esac
 }
 
-task_finish_removes_a_task_of_two_repos() {
+case_task_finish_removes_a_task_of_two_repos() {
   finish_demo api web
   local web=$HOME/Dev/web out
   commit_in "$T/abc-1-x/api" a.txt; merge_on_origin "$T/abc-1-x/api"
@@ -3631,7 +3777,7 @@ task_finish_removes_a_task_of_two_repos() {
 
 # A task whose branch has no commits of its own loses nothing. With no tab
 # open for it, it says so and finishes.
-task_finish_removes_a_branch_with_no_commits() {
+case_task_finish_removes_a_branch_with_no_commits() {
   finish_demo api
   local out
   out=$("$E" task finish demo ABC-1 2>&1) || fail "task finish exited non-zero: $out"
@@ -3641,7 +3787,7 @@ task_finish_removes_a_branch_with_no_commits() {
   case $out in *"tab"*"abc-1-x"*) ;; *) fail "did not say the task had no tab: $out" ;; esac
 }
 
-task_finish_refuses_uncommitted_changes() {
+case_task_finish_refuses_uncommitted_changes() {
   finish_demo api
   local wt=$T/abc-1-x/api out
   commit_in "$wt" tracked.txt
@@ -3664,7 +3810,7 @@ task_finish_refuses_uncommitted_changes() {
 # The branch was merged, then a fix was pushed to it (the PR 22 case): the
 # fix is on origin's copy of the branch but not in main. Another repo has a
 # commit that was never pushed at all.
-task_finish_refuses_unmerged_commits() {
+case_task_finish_refuses_unmerged_commits() {
   finish_demo api web
   local a=$T/abc-1-x/api w=$T/abc-1-x/web out late local_
   commit_in "$a" one.txt; merge_on_origin "$a"
@@ -3680,7 +3826,7 @@ task_finish_refuses_unmerged_commits() {
   [ -d "$a" ] && [ -d "$w" ] || fail "removed a worktree"
 }
 
-task_finish_refuses_ignored_files() {
+case_task_finish_refuses_ignored_files() {
   stub_just; task_demo api
   give_ignores api 'made-by-setup:\n\t@echo node_modules/\n'
   "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
@@ -3695,7 +3841,7 @@ task_finish_refuses_ignored_files() {
   [ -f "$wt/node_modules/pkg/index.js" ] || fail "removed what setup makes before refusing"
 }
 
-task_finish_removes_what_setup_makes() {
+case_task_finish_removes_what_setup_makes() {
   stub_just; task_demo api
   give_ignores api 'setup:\n\t@echo installing\n\nmade-by-setup:\n\t@echo node_modules/\n'
   "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
@@ -3709,7 +3855,7 @@ task_finish_removes_what_setup_makes() {
   case $out in *node_modules*) fail "said a word about what setup makes again: $out" ;; esac
 }
 
-task_finish_without_just_keeps_ignored_files() {
+case_task_finish_without_just_keeps_ignored_files() {
   task_demo api
   give_ignores api 'made-by-setup:\n\t@echo node_modules/\n'
   "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
@@ -3724,7 +3870,7 @@ task_finish_without_just_keeps_ignored_files() {
 # What gpui-shell writes into each mod folder it runs a mod from is not work
 # in any repo, even with no just to ask, so a task that ran its mods finishes,
 # and says nothing of those files.
-task_finish_removes_what_gpui_shell_writes() {
+case_task_finish_removes_what_gpui_shell_writes() {
   task_demo api
   give_ignores api 'made-by-setup:\n\t@echo node_modules/\n' 'gpui-kit.d.ts\njsconfig.json\n'
   "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
@@ -3739,7 +3885,7 @@ task_finish_removes_what_gpui_shell_writes() {
 # Only what gpui-shell wrote goes: another ignored file is still work, and so
 # is a jsconfig.json that is the repo's own, with no gpui-kit.d.ts beside it
 # or no longer as gpui-shell wrote it.
-task_finish_keeps_other_ignored_files_beside_gpui_shells() {
+case_task_finish_keeps_other_ignored_files_beside_gpui_shells() {
   task_demo api
   give_ignores api 'made-by-setup:\n\t@echo node_modules/\n' 'gpui-kit.d.ts\njsconfig.json\n'
   "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
@@ -3760,7 +3906,7 @@ task_finish_keeps_other_ignored_files_beside_gpui_shells() {
 # ocnus's own repo says that what `herdr-app check` writes into a mod
 # folder is made again, so a task that checked its mods finishes, and says
 # nothing of those files.
-task_finish_removes_what_herdr_check_writes() {
+case_task_finish_removes_what_herdr_check_writes() {
   stub_just; task_demo ocnus; give_ocnus_ignores
   "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
   local wt=$T/abc-1-x/ocnus out
@@ -3773,7 +3919,7 @@ task_finish_removes_what_herdr_check_writes() {
 
 # Only what herdr-app check writes goes without a word: a note in ocnus's
 # ignored docs/ is still work.
-task_finish_keeps_other_ignored_files_of_ocnus() {
+case_task_finish_keeps_other_ignored_files_of_ocnus() {
   stub_just; task_demo ocnus; give_ocnus_ignores
   "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
   local wt=$T/abc-1-x/ocnus out
@@ -3788,7 +3934,7 @@ task_finish_keeps_other_ignored_files_of_ocnus() {
 # What herdr/.gitignore ignores is what herdr-app check writes, so ocnus's
 # made-by-setup has to print each of its patterns as seen from the repo's
 # root. A pattern added there alone would count as work at task finish.
-task_finish_knows_every_pattern_herdr_ignores() {
+case_task_finish_knows_every_pattern_herdr_ignores() {
   stub_just
   local made line n=0
   made=$(just --justfile "$ROOT/justfile" made-by-setup 2>&1) ||
@@ -3804,7 +3950,7 @@ task_finish_knows_every_pattern_herdr_ignores() {
 
 # A locked worktree may have something still working in it, and a worktree on
 # another branch is not the task's to delete.
-task_finish_refuses_a_locked_or_moved_worktree() {
+case_task_finish_refuses_a_locked_or_moved_worktree() {
   finish_demo api web
   local out
   git -C "$API" worktree lock --reason "a session is in it" "$T/abc-1-x/api"
@@ -3817,7 +3963,7 @@ task_finish_refuses_a_locked_or_moved_worktree() {
 
 # Problems in two repos are both named in one run, and nothing changes: the
 # task folder, each repo's worktrees and branches, and the tab.
-task_finish_refusal_changes_nothing() {
+case_task_finish_refusal_changes_nothing() {
   finish_demo api web
   local a=$T/abc-1-x/api w=$T/abc-1-x/web web=$HOME/Dev/web out before
   commit_in "$a" f.txt "feat: not merged"
@@ -3838,7 +3984,7 @@ task_finish_refusal_changes_nothing() {
 
 # Closing the tab the command runs in hangs up its shell, and the command with
 # it. Everything else has been done by then, and said.
-task_finish_from_its_own_tab() {
+case_task_finish_from_its_own_tab() {
   finish_demo api
   local wt=$T/abc-1-x/api rc=0
   commit_in "$wt" f.txt
@@ -3865,7 +4011,7 @@ EOF
 # their labels. Each is ended, the one the command runs in last, since ending
 # it ends the command. Another task's terminal, and one of another space with
 # a tab of the same name, are left running.
-task_finish_kills_the_terminals_with_the_app_closed() {
+case_task_finish_kills_the_terminals_with_the_app_closed() {
   finish_demo api
   local wt=$T/abc-1-x/api out
   commit_in "$wt" f.txt
@@ -3888,7 +4034,7 @@ task_finish_kills_the_terminals_with_the_app_closed() {
   case $out in *"not running"*) fail "said something is not running: $out" ;; esac
 }
 
-task_finish_with_no_task() {
+case_task_finish_with_no_task() {
   task_demo api
   # ABC-12's task is not ABC-1's.
   linear_answers "$(card_answer ABC-12 Y feat)"
@@ -3956,47 +4102,72 @@ close_demo() {
   : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
 }
 
-# What `task close` asked of t1 and of the app, in order: each hc get, wait,
-# send and kill of t1, each kill, and each thing the app was asked to do,
-# with a repeated line once.
+# What `task close` asked of the terminal $1, t1 when it is left out, and of
+# the app, in order: each hc get, wait, send and kill of that terminal, each
+# kill, and each thing the app was asked to do, with a repeated line once.
 close_order() {
-  grep -E '^(get t1 |wait t1|send t1 |kill |app do )' "$TMP/hc-calls.log" 2>/dev/null | uniq
+  local t=${1:-t1}
+  grep -E "^(get $t |wait $t|send $t |kill |app do )" "$TMP/hc-calls.log" 2>/dev/null | uniq
 }
 
 # Fail if anything was asked of a terminal or tab other than ABC-122's
 # write-up: t2, ABC-2's write-up; t3, the build tab; tx and ty, the other
-# space's write-up tab.
+# space's write-up tab. With build as $1, it is ABC-122's build tab,
+# abc-122-x, that is put away, and t1, its write-up, that is left with the
+# rest.
 close_left_the_rest() {
-  local t
-  for t in t2 t3 tx ty; do
+  local t left='t2 t3 tx ty' tab=ABC-122 what="ABC-122's write-up"
+  [ "${1:-}" != build ] || left='t1 t2 tx ty' tab=abc-122-x what="ABC-122's build tab"
+  for t in $left; do
     ! grep -Eq "^(wait|send|kill|keys|interrupt) $t( |\$)" "$TMP/hc-calls.log" ||
-      fail "asked something of $t, which is not ABC-122's write-up: $(cat "$TMP/hc-calls.log")"
+      fail "asked something of $t, which is not $what: $(cat "$TMP/hc-calls.log")"
   done
-  ! grep '^app do ' "$TMP/hc-calls.log" | grep -vqxF 'app do tab.close {"id":"tb-ABC-122"}' ||
-    fail "asked the app to do more than close ABC-122's write-up tab: $(grep '^app do ' "$TMP/hc-calls.log")"
+  ! grep '^app do ' "$TMP/hc-calls.log" | grep -vqxF "app do tab.close {\"id\":\"tb-$tab\"}" ||
+    fail "asked the app to do more than close $what: $(grep '^app do ' "$TMP/hc-calls.log")"
+}
+
+# Make the step $1, with the status $2 and what comes next $3, ABC-122's
+# latest hand-off in demo, as `task close` reads it to pick the session it
+# puts away. The row is put straight into the store, which a hand-off for
+# another card makes first.
+#   close_row <step> <status> [<next>]
+close_row() {
+  [ -f "$HOME/.config/ocnus/ocnus.db" ] ||
+    printf 'step: define\nstatus: done\nnext: plan\nsummary: Done.\n' | "$E" task handoff demo ABC-9 >/dev/null ||
+    fail "could not make the hand-off store"
+  store_q "insert into handoffs (at, space, card, step, status, next)
+    values ('$(date -u +%Y-%m-%dT%H:%M:%SZ)', 'demo', 'ABC-122', '$1', '$2', nullif('${3:-}', ''));" >/dev/null
 }
 
 # The hc run that started `task close` for the card $1, as a JSON list, or
-# nothing.
-close_run() { grep -F "\"ocnus-close-$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')\"" "$TMP/hc-runs.jsonl" 2>/dev/null; }
+# nothing: the one for its write-up or research session, or, with build as
+# $2, the one for its build session (close_name).
+close_run() { grep -F "\"$(close_name "$@")\"" "$TMP/hc-runs.jsonl" 2>/dev/null; }
 
-# Fail unless the run $1 started `task close demo <card $2>`, detached, with
-# no labels, so that neither the app nor `host` counts it as an agent.
+# Fail unless the run $1 started `task close` for the card $2 of demo,
+# detached, with no labels, so that neither the app nor `host` counts it as
+# an agent: `task close demo <card> --write-up`, named ocnus-close-<card>,
+# for its write-up session, which the flag keeps it to once the card's build
+# phase has started; or, with build as $3, `task close demo <card>`, named
+# ocnus-close-build-<card>, for its build session.
+#   close_started <run> <card> [build]
 close_started() {
-  local run=$1 card=$2 low want
-  low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
-  want=$(jq -cn --arg e "$REPO/cli/ocnus" --arg c "$card" '[$e, "task", "close", "demo", $c]')
-  [ "$(jq -c '.[(index("--") + 1):]' <<< "$run")" = "$want" ] || fail "did not start task close demo $card: $run"
-  jq -e --arg n "ocnus-close-$low" '.[:index("--")] as $o
+  local run=$1 card=$2 kind=${3:-} name want
+  name=$(close_name "$card" ${kind:+"$kind"})
+  want=$(jq -cn --arg e "$REPO/cli/ocnus" --arg c "$card" --arg kind "$kind" \
+    '[$e, "task", "close", "demo", $c] + (if $kind == "build" then [] else ["--write-up"] end)')
+  [ "$(jq -c '.[(index("--") + 1):]' <<< "$run")" = "$want" ] ||
+    fail "did not start $(jq -r '.[1:] | join(" ")' <<< "$want"): $run"
+  jq -e --arg n "$name" '.[:index("--")] as $o
     | ($o | index("--bg")) and ($o | index("--no-parent")) and ($o | index("--rm"))
       and $o[($o | index("--name")) + 1] == $n and ($o | index("--label") | not) and ($o | index("--keep") | not)' \
-    <<< "$run" >/dev/null || fail "task close for $card was not started detached, named ocnus-close-$low and with no labels: $run"
+    <<< "$run" >/dev/null || fail "task close for $card was not started detached, named $name and with no labels: $run"
 }
 
 # Once the build tab is open, `task start` starts `task close` for the
 # card's write-up session, after the build tab, and says so, with the app
 # open or closed, run in the write-up tab, as the write-up agent runs it.
-task_start_puts_the_write_up_away() {
+case_task_start_puts_the_write_up_away() {
   task_demo api
   linear_answers "$(card_answer ABC-122 'Insert task here' feat)"
   write_up_tabs working
@@ -4025,7 +4196,7 @@ task_start_puts_the_write_up_away() {
 # a card it held, the write-up session stays open, and its agent is idle
 # when the human runs `task start` again, once what stopped it is fixed, in
 # any terminal: it starts the same `task close`.
-task_start_later_puts_the_write_up_away() {
+case_task_start_later_puts_the_write_up_away() {
   task_demo api
   linear_answers "$(card_answer ABC-122 'Insert task here' feat)"
   write_up_tabs idle
@@ -4039,7 +4210,7 @@ task_start_later_puts_the_write_up_away() {
 
 # A sub-issue's write-up session is its parent's, in the tab named after the
 # parent. A card with no write-up tab open starts as it does today.
-task_start_puts_the_parents_write_up_away() {
+case_task_start_puts_the_parents_write_up_away() {
   task_demo api
   linear_answers "$(card_answer ABC-122 'Insert task here' feat ABC-100)"
   local out
@@ -4072,7 +4243,7 @@ task_start_puts_the_parents_write_up_away() {
 # watch starts the card; with the chain off, it says to start it yourself.
 # Before this change the write-up session stayed open until `task start` was
 # run again.
-task_start_that_holds_puts_the_write_up_away() {
+case_task_start_that_holds_puts_the_write_up_away() {
   task_demo api
   linear_answers "$(blocked_card_answer ABC-122 'Insert task here' feat Todo '{"ABC-121":"In Progress"}')"
   write_up_tabs working
@@ -4121,7 +4292,7 @@ task_start_that_holds_puts_the_write_up_away() {
 # A task start that stops starts no `task close`, and asks no agent anything:
 # before it makes the task, and after it has made it but could not open its
 # tab.
-task_start_that_stops_leaves_the_write_up_open() {
+case_task_start_that_stops_leaves_the_write_up_open() {
   task_demo api
   linear_answers "$(card_answer ABC-122 'Insert task here' feat)"
   write_up_tabs done
@@ -4149,7 +4320,7 @@ EOF
 # and only then closes the tab named after the card. Then it ends what is
 # still labelled for that tab in herdr-core. Nothing else is touched, and no
 # file on the machine changes.
-task_close_waits_for_the_turn_then_exits() {
+case_task_close_waits_for_the_turn_then_exits() {
   close_demo working
   close_term t1 done after-wait
   close_term t1 shell after-send
@@ -4172,7 +4343,7 @@ kill t1' ] || fail "did not wait for the turn, send /exit, wait for the shell, t
 # agent whose turn has ended, as with a card task start held, gets /exit at
 # once, with no wait, and its terminal is ended once its shell is back. The
 # app is asked nothing.
-task_close_ends_the_terminals_with_the_app_closed() {
+case_task_close_ends_the_terminals_with_the_app_closed() {
   close_demo idle
   close_term t1 shell after-send
   app_closed
@@ -4190,7 +4361,7 @@ kill t1' ] || fail "did not send /exit at once, then end the terminal once its s
 # While the agent has not exited, nothing is ended: after /exit, it checks
 # every second for 30 seconds, then leaves the tab open and says so. A
 # program in the tab that reports no status is not ended either.
-task_close_ends_nothing_while_the_agent_runs() {
+case_task_close_ends_nothing_while_the_agent_runs() {
   close_demo done
   local out
   out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 2>&1) && fail "task close exited zero with the agent still running: $out"
@@ -4224,7 +4395,7 @@ task_close_ends_nothing_while_the_agent_runs() {
 # only ABC-122's write-up is touched, Linear is asked nothing, the store's
 # rows are as they were, and a research card that has not ended keeps its
 # task.
-task_close_detach_puts_an_ended_turn_away_at_once() {
+case_task_close_detach_puts_an_ended_turn_away_at_once() {
   research_demo api
   "$E" task new demo ABC-1 >/dev/null 2>&1 || fail "task new exited non-zero for a research card"
   [ -f "$RT/api/.git" ] || { fail "task new made no task: $(ls -A "$T" 2>&1)"; return; }
@@ -4262,12 +4433,12 @@ kill t1' ] || fail "did not send /exit at once, wait for the shell, then close t
 
 # With --detach, an agent whose turn goes on is never ended, nor waited for
 # in the run: herdr-core is given the wait, as `task start` gives it, in one
-# hc run named ocnus-close-abc-122 that runs `task close demo ABC-122`,
-# detached, with no labels, and the run exits 0 having sent nothing and
-# ended nothing. A second press, while that close waits, says so and starts
-# nothing more. When herdr-core cannot start it, the run fails, saying why,
-# and the tab stays.
-task_close_detach_hands_a_turn_that_goes_on_to_herdr_core() {
+# hc run named ocnus-close-abc-122 that runs `task close demo ABC-122
+# --write-up`, detached, with no labels, and the run exits 0 having sent
+# nothing and ended nothing. A second press, while that close waits, says so
+# and starts nothing more. When herdr-core cannot start it, the run fails,
+# saying why, and the tab stays.
+case_task_close_detach_hands_a_turn_that_goes_on_to_herdr_core() {
   close_demo working
   local out run
   out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) || fail "task close --detach exited non-zero: $out"
@@ -4295,7 +4466,12 @@ task_close_detach_hands_a_turn_that_goes_on_to_herdr_core() {
 
 # Run in the write-up tab itself, it would wait on its own turn: it refuses,
 # and changes nothing. With no write-up tab open, there is nothing to do.
-task_close_refuses_its_own_tab() {
+# Once the card is in its build phase, the tab it would close is its build
+# tab: run there, as by the card's build agent, it refuses the same way. With
+# no build tab open, there is nothing to do, and the card's write-up tab,
+# still open, is left as it is, for --write-up. Before this change, a card
+# in its build phase had its write-up tab closed.
+case_task_close_refuses_its_own_tab() {
   close_demo done
   close_term t1 shell after-send
   local before out
@@ -4308,14 +4484,286 @@ task_close_refuses_its_own_tab() {
   case $out in *"ABC-9"*) ;; *) fail "did not say there is no write-up tab of ABC-9: $out" ;; esac
   out=$("$E" task close demo 2>&1) && fail "task close exited zero with no card"
   out=$("$E" task close demo abc 2>&1) && fail "task close exited zero for a bad card"
+  # In its build phase, in its build tab.
+  close_row build failed
+  before=$(machine_snapshot)
+  : > "$TMP/hc-calls.log"
+  out=$(HC_TERMINAL_ID=t3 "$E" task close demo ABC-122 2>&1) && fail "task close exited zero in the build tab: $out"
+  case $out in
+    *"this runs in ABC-122's build tab, in t3, so it would wait on its own turn."*'Nothing was changed.') ;;
+    *) fail "did not say why, run in the build tab: $out" ;;
+  esac
+  ! grep -Eq '^(wait|send|kill) |^app do ' "$TMP/hc-calls.log" || fail "did something, run in the build tab: $(hc_calls)"
+  # With no build tab open.
+  core_terminals ABC-122:t1 ABC-2:t2
+  herdr_tabs ABC-122:t1 ABC-2:t2
+  : > "$TMP/hc-calls.log"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 2>&1) || fail "task close exited non-zero with no build tab: $out"
+  case $out in
+    "Nothing to put away: no build tab of ABC-122's, named abc-122 or starting with abc-122-, is open in the space for 'demo'") ;;
+    *) fail "did not say there is no build tab of ABC-122's: $out" ;;
+  esac
+  ! grep -Eq '^(wait|send|kill) |^app do ' "$TMP/hc-calls.log" || fail "did something with no build tab open: $(hc_calls)"
+  [ "$(machine_snapshot)" = "$before" ] || fail "changed a file on the machine for a card in its build phase"
 }
 
-CLOSE_CASES="task_start_puts_the_write_up_away task_start_later_puts_the_write_up_away
-  task_start_puts_the_parents_write_up_away task_start_that_holds_puts_the_write_up_away
-  task_start_that_stops_leaves_the_write_up_open
-  task_close_waits_for_the_turn_then_exits task_close_ends_the_terminals_with_the_app_closed
-  task_close_ends_nothing_while_the_agent_runs task_close_refuses_its_own_tab
-  task_close_detach_puts_an_ended_turn_away_at_once task_close_detach_hands_a_turn_that_goes_on_to_herdr_core"
+# A card in its build phase, as its latest hand-off says, here a build step
+# that failed, has its build session put away. With --detach, as the card
+# list's Close runs it on the card's row, a build agent whose turn has ended
+# is put away at once, in the same run, with nothing started in herdr-core:
+# `task close` ends the build agent in its task's tab with /exit, waits for
+# its shell, then closes that tab, the one named after the task's folder,
+# and ends what is still labelled for it in herdr-core. Nothing else changes:
+# the task's folder, its worktree and its branch stay, for `task finish` or
+# the human, no file on the machine changes, the card's write-up tab, still
+# open here, and the other tabs are asked nothing, Linear is asked nothing,
+# and the store's rows are as they were. A build agent that has not exited
+# once /exit is sent keeps its tab: the run fails, saying so on its error
+# output and naming the tab, for the card list to show. `task close` alone
+# does the same: with the app closed, the build tab is its terminals in
+# herdr-core, and the app is asked nothing. Before this change `task close`
+# looked only for the tab named after the card.
+case_task_close_puts_the_build_session_away() {
+  task_demo api
+  linear_answers "$(card_answer ABC-122 X feat)"
+  "$E" task start demo ABC-122 >/dev/null 2>"$TMP/err" || { fail "task start exited non-zero: $(cat "$TMP/err")"; return; }
+  [ -f "$T/abc-122-x/api/.git" ] || { fail "task start made no task: $(ls -A "$T" 2>&1)"; return; }
+  printf 'step: build\nstatus: failed\nreason: the tests cannot be made to pass\n' | "$E" task handoff demo ABC-122 >/dev/null ||
+    fail "could not record that ABC-122's build step failed"
+  stub_sleep
+  # The write-up agent's turn has ended too, so that a `task close` that
+  # took its tab would end it, and fail here, rather than wait on it.
+  write_up_tabs idle
+  close_term t3 idle; close_term t3 shell after-send
+  app_in_hc_log
+  local rows before out
+  rows=$(store_q 'select * from handoffs order by id')
+  before=$(machine_snapshot)
+  : > "$TMP/hc-calls.log"; rm -f "$TMP/curl-calls.log" "$TMP/hc-runs.jsonl"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) || fail "task close --detach exited non-zero: $out"
+  [ "$(close_order t3)" = 'get t3 --json
+send t3 /exit
+get t3 --json
+app do tab.close {"id":"tb-abc-122-x"}
+kill t3' ] || fail "did not send /exit to the build agent at once, wait for its shell, then close the task's tab: $(close_order t3)"
+  ! grep -Eq '^(wait|run) ' "$TMP/hc-calls.log" && [ ! -s "$TMP/hc-runs.jsonl" ] ||
+    fail "waited, or started something in herdr-core, for a turn that has ended: $(hc_calls)"
+  close_left_the_rest build
+  case $out in
+    *"Putting away ABC-122's build session"*"/exit"*"closing abc-122-x"*"Put away ABC-122's build session") ;;
+    *) fail "did not say what it did: $out" ;;
+  esac
+  case $out in *Throwing*) fail "threw the task away: $out" ;; esac
+  [ "$(machine_snapshot)" = "$before" ] || fail "changed a file on the machine"
+  [ -d "$T/abc-122-x" ] && [ -f "$T/abc-122-x/api/.git" ] || fail "removed the task's folder or its worktree: $(ls -A "$T" 2>&1)"
+  [ "$(worktrees_of "$API")" = 2 ] || fail "removed the task's worktree: $(git -C "$API" worktree list)"
+  [ "$(branch_of "$T/abc-122-x/api")" = feat/abc-122-x ] && has_branch "$API" feat/abc-122-x ||
+    fail "the task's branch is gone, or its worktree is off it: $(git -C "$API" branch --list)"
+  [ "$(curl_count)" = 0 ] || fail "asked Linear something: $(curl_calls)"
+  [ "$(store_q 'select * from handoffs order by id')" = "$rows" ] || fail "the store's rows changed: $(store_q 'select * from handoffs')"
+  # A build agent that has not exited once /exit is sent: the tab stays.
+  write_up_tabs idle
+  close_term t3 idle; close_term t3 working after-send
+  : > "$TMP/hc-calls.log"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1 >/dev/null) &&
+    fail "task close --detach exited zero with the build agent still running: $out"
+  case $out in
+    "ocnus: left ABC-122's build tab open, since what runs there has not ended. Close the tab abc-122-x yourself once it has.") ;;
+    *) fail "task close --detach did not say on its error output that the build tab is left open: $out" ;;
+  esac
+  ! grep -Eq '^(kill|run) |^app do ' "$TMP/hc-calls.log" ||
+    fail "closed the tab, ended a terminal or started something with the build agent still running: $(hc_calls)"
+  # With the app closed: /exit at once, then its terminal is ended.
+  write_up_tabs idle
+  close_term t3 done; close_term t3 shell after-send
+  app_closed
+  : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 2>&1) || fail "task close exited non-zero with the app closed: $out"
+  [ "$(close_order t3)" = 'get t3 --json
+send t3 /exit
+get t3 --json
+kill t3' ] || fail "with the app closed, did not send /exit, then end the build tab's terminal once its shell was back: $(close_order t3)"
+  ! grep -v '^status' "$TMP/herdr-calls.log" | grep -q . || fail "asked the closed app something: $(cat "$TMP/herdr-calls.log")"
+  close_left_the_rest build
+  [ "$(machine_snapshot)" = "$before" ] || fail "changed a file on the machine with the app closed"
+}
+
+# Once `task start` has opened a card's build tab and recorded the start, the
+# card's latest hand-off is of its build phase, and `task close` alone would
+# put its build session away. With --write-up, as `task start` runs it
+# (start_close), it keeps to the card's write-up session: only the tab named
+# after the card is put away, and the build tab, whose agent works, is asked
+# nothing. Before this change `task close` took no --write-up.
+case_task_close_write_up_leaves_the_build_tab() {
+  close_demo idle
+  close_term t1 shell after-send
+  close_row start done refresh
+  : > "$TMP/hc-calls.log"
+  local out
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --write-up 2>&1) || fail "task close --write-up exited non-zero: $out"
+  [ "$(close_order)" = 'get t1 --json
+send t1 /exit
+get t1 --json
+app do tab.close {"id":"tb-ABC-122"}
+kill t1' ] || fail "did not send /exit to the write-up agent, wait for its shell, then close the write-up tab: $(close_order)"
+  close_left_the_rest
+  case $out in
+    *"Putting away ABC-122's write-up session"*"closing ABC-122"*"Put away ABC-122's write-up session") ;;
+    *) fail "did not say it put the write-up session away: $out" ;;
+  esac
+  # An option it does not know is refused with its usage, which names both,
+  # and --task in a form of its own.
+  out=$("$E" task close demo ABC-122 --build 2>&1) && fail "task close took an option it does not know: $out"
+  case $out in *'usage: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task'*) ;; *) fail "did not give its usage: $out" ;; esac
+}
+
+# `task close` picks the session by the card's latest hand-off, as `task log`
+# picks the tab it looks for the card's agent in: at new, define, plan,
+# breakdown, research and quick, the steps of the write-up phase and the two
+# in its place, it is the tab named after the card, and at any later step,
+# from start on, the build tab. With no hand-off recorded it is the write-up
+# tab. Only that one is put away each time, and nothing is asked of the
+# other. Before this change it was the write-up tab at every step.
+case_task_close_picks_the_session_by_the_cards_step() {
+  close_demo idle
+  local step out
+  for step in '' new define plan breakdown research quick start refresh build review pr; do
+    case $step in
+      '') ;;
+      new) close_row new done define ;;
+      start) close_row start done refresh ;;
+      *) close_row "$step" failed ;;
+    esac
+    write_up_tabs idle
+    close_term t3 idle; close_term t1 shell after-send; close_term t3 shell after-send
+    : > "$TMP/hc-calls.log"
+    out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 2>&1) ||
+      fail "task close exited non-zero with ${step:-no hand-off} latest: $out"
+    case $step in
+      start | refresh | build | review | pr)
+        grep -qxF 'send t3 /exit' "$TMP/hc-calls.log" && grep -qxF 'app do tab.close {"id":"tb-abc-122-x"}' "$TMP/hc-calls.log" ||
+          fail "with $step latest, did not put the build session away: $(close_order t3)"
+        close_left_the_rest build
+        case $out in *"Put away ABC-122's build session") ;; *) fail "with $step latest, did not say it put the build session away: $out" ;; esac
+        ;;
+      *)
+        grep -qxF 'send t1 /exit' "$TMP/hc-calls.log" && grep -qxF 'app do tab.close {"id":"tb-ABC-122"}' "$TMP/hc-calls.log" ||
+          fail "with ${step:-no hand-off} latest, did not put the write-up session away: $(close_order)"
+        close_left_the_rest
+        case $out in *"Put away ABC-122's write-up session") ;; *) fail "with ${step:-no hand-off} latest, did not say it put the write-up session away: $out" ;; esac
+        ;;
+    esac
+  done
+}
+
+# Once the human has closed a card as done during its write-up, its latest
+# hand-off is that end, done with merged next at define, plan or breakdown,
+# and `task handoff` starts `task close --write-up` for it, as for a research
+# card's end. Those steps are write-up steps, so `task close` puts away the
+# tab named after the card, with --write-up or without: it ends the
+# write-up agent with /exit, waits for its shell and closes that tab, and
+# asks nothing of the build tab or the other tabs. It throws away no task,
+# as it does only for a research card that has ended: a folder of the
+# card's under the space's tasks is left as it was, and nothing on the
+# machine changes.
+case_task_close_puts_a_closed_write_up_away() {
+  close_demo idle
+  local step pin out before
+  close_row new done define
+  mkdir -p "$P/demo/tasks/abc-122-x" && echo notes > "$P/demo/tasks/abc-122-x/notes.txt"
+  for step in define plan breakdown; do
+    close_row "$step" done merged
+    for pin in '' --write-up; do
+      write_up_tabs idle
+      close_term t3 idle; close_term t1 shell after-send; close_term t3 shell after-send
+      before=$(machine_snapshot)
+      : > "$TMP/hc-calls.log"
+      out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 $pin 2>&1) ||
+        fail "task close $pin exited non-zero after a closed $step end: $out"
+      [ "$(close_order)" = 'get t1 --json
+send t1 /exit
+get t1 --json
+app do tab.close {"id":"tb-ABC-122"}
+kill t1' ] || fail "after a closed $step end, task close $pin did not send /exit, wait for the shell, then close the write-up tab: $(close_order)"
+      close_left_the_rest
+      case $out in
+        *"Putting away ABC-122's write-up session"*"Put away ABC-122's write-up session") ;;
+        *) fail "after a closed $step end, task close $pin did not say it put the write-up session away: $out" ;;
+      esac
+      case $out in *Throwing*) fail "after a closed $step end, task close $pin threw a task away: $out" ;; esac
+      [ "$(machine_snapshot)" = "$before" ] || fail "after a closed $step end, task close $pin changed a file on the machine"
+    done
+  done
+  [ "$(cat "$P/demo/tasks/abc-122-x/notes.txt" 2>&1)" = notes ] || fail "the card's folder under tasks is gone"
+}
+
+# With --detach, as the card list's Close runs it on the row of a card in
+# its build phase, a build agent whose turn goes on is never ended, nor
+# waited for in the run: herdr-core is given the wait, in one hc run that
+# runs `task close demo ABC-122`, detached, with no labels. It is named
+# ocnus-close-build-abc-122, so that it does not clash with the
+# ocnus-close-abc-122 that `task start` started for the card's write-up
+# session, which still waits here. A second press, while that close waits,
+# says so and starts nothing more. The command herdr-core was given, run as
+# herdr-core runs it, in a terminal of its own, waits for the build agent's
+# turn to end, then sends /exit, waits for its shell and closes the build
+# tab, and asks nothing of the write-up tab. A program in the build tab that
+# reports no status stops Close: it says why on its error output, in its
+# own words, naming the tab, for the card list to show, and neither ends nor
+# starts anything. Before this change it found no tab to put away.
+case_task_close_detach_hands_a_build_agents_turn_to_herdr_core() {
+  close_demo idle
+  close_row start done refresh
+  close_waits ABC-122
+  : > "$TMP/hc-calls.log"
+  local out run err a given=()
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) || fail "task close --detach exited non-zero: $out"
+  [ "$(grep -c '' "$TMP/hc-runs.jsonl" 2>/dev/null)" = 1 ] || { fail "did not start one thing in herdr-core: $(cat "$TMP/hc-runs.jsonl" 2>&1) $out"; return; }
+  run=$(close_run ABC-122 build)
+  [ -n "$run" ] || { fail "did not start task close for ABC-122's build session: $(cat "$TMP/hc-runs.jsonl")"; return; }
+  close_started "$run" ABC-122 build
+  ! grep -Eq '^(send|wait|kill|keys|interrupt) |^app do ' "$TMP/hc-calls.log" || fail "ended or waited for something: $(hc_calls)"
+  case $out in *"ABC-122's build session is put away once its agent's turn ends"*) ;; *) fail "did not say herdr-core waits for the turn: $out" ;; esac
+  # A second press, while that close waits.
+  close_waits ABC-122 build
+  : > "$TMP/hc-calls.log"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) || fail "a second task close --detach exited non-zero: $out"
+  case $out in *"ABC-122's build session is already waiting to be put away"*) ;; *) fail "did not say a close is already waiting: $out" ;; esac
+  [ "$(grep -c '' "$TMP/hc-runs.jsonl")" = 1 ] || fail "started something more: $(cat "$TMP/hc-runs.jsonl")"
+  ! grep -Eq '^(send|wait|kill) |^app do ' "$TMP/hc-calls.log" || fail "ended or waited for something at the second press: $(hc_calls)"
+  # What herdr-core was given, run as it runs it, in that terminal: the
+  # build agent's turn goes on, then ends.
+  while IFS= read -r a; do given+=("$a"); done < <(jq -r '.[(index("--") + 1):][]' <<< "$run")
+  close_term t3 done after-wait; close_term t3 shell after-send
+  : > "$TMP/hc-calls.log"
+  out=$(HC_TERMINAL_ID=c-$(close_name ABC-122 build) "${given[@]}" 2>&1) || fail "the close herdr-core was given exited non-zero: $out"
+  [ "$(close_order t3)" = 'get t3 --json
+wait t3
+get t3 --json
+send t3 /exit
+get t3 --json
+app do tab.close {"id":"tb-abc-122-x"}
+kill t3' ] || fail "the close herdr-core was given did not wait for the build agent's turn, send /exit, wait for the shell, then close the build tab: $(close_order t3)"
+  close_left_the_rest build
+  case $out in
+    *"t3 is working: waiting for its turn to end"*"/exit"*"closing abc-122-x"*"Put away ABC-122's build session") ;;
+    *) fail "the close herdr-core was given did not say what it did: $out" ;;
+  esac
+  [ "$(grep -c '' "$TMP/hc-runs.jsonl")" = 1 ] || fail "the close herdr-core was given started something more: $(cat "$TMP/hc-runs.jsonl")"
+  # A program in the build tab that reports no status.
+  close_ends ABC-122 build
+  close_term t3 program
+  : > "$TMP/hc-calls.log"
+  err=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1 >/dev/null) &&
+    fail "task close --detach exited zero with a program in the build tab: $err"
+  case $err in
+    "ocnus: t3, in ABC-122's build tab, runs a program that reports no status"*'Close the tab abc-122-x yourself once it is done with. Nothing was changed.') ;;
+    *) fail "task close --detach did not say why on its error output: $err" ;;
+  esac
+  ! grep -Eq '^(send |wait |kill |keys |interrupt |run |app do )' "$TMP/hc-calls.log" ||
+    fail "asked something of a terminal or tab, or started something: $(hc_calls)"
+  [ "$(grep -c '' "$TMP/hc-runs.jsonl")" = 1 ] || fail "started something for a tab it cannot close: $(cat "$TMP/hc-runs.jsonl")"
+}
 
 # --- tasks: watching the pull requests --------------------------------------
 
@@ -4345,7 +4793,7 @@ on_github() {
 # only one. It is refused as any unknown subcommand is, asking GitHub
 # nothing, and neither the usage nor the help names it. Before this change
 # it watched the card's pull requests until they had merged.
-task_watch_is_gone() {
+case_task_watch_is_gone() {
   watch_demo api
   gh_answers api "$(pr_answer OPEN "$API_PR" 60)"
   local out args
@@ -4450,7 +4898,7 @@ nothing_recorded() {
 # records the merge, as the human's answer and then the merge, and moves the
 # card to Done. Before `task merges` there was nothing to record it, and the
 # card stayed waiting on the human.
-task_merges_records_a_merge_no_agent_watches() {
+case_task_merges_records_a_merge_no_agent_watches() {
   merges_demo api web
   local agent herdr
   for agent in closed exited idle; do
@@ -4510,7 +4958,7 @@ hc_line_of() { grep -nE "$1" "$TMP/hc-calls.log" 2>/dev/null | head -n 1 | cut -
 # ended first with /exit, as `task close` ends one; with the tab closed, or
 # its own shell in the foreground, no /exit is sent. Before this change the
 # task stayed on the machine until the human finished it.
-task_merges_finishes_the_task() {
+case_task_merges_finishes_the_task() {
   merges_demo api web
   local agent herdr what exit close
   for agent in closed exited idle; do
@@ -4558,7 +5006,7 @@ task_merges_finishes_the_task() {
 # /exit and no wait, a program beside the agent that reports no status, and
 # a file in api that is not committed. Each time the merge is still recorded
 # once.
-task_merges_leaves_a_task_it_cannot_finish() {
+case_task_merges_leaves_a_task_it_cannot_finish() {
   merges_demo api web
   local herdr what out
   core_terminals abc-1-x:t1; herdr_tabs abc-1-x:t1
@@ -4662,7 +5110,7 @@ options: merged | a change you want made | stop here'
 # that first sees it. Each pass asks GitHub once about both pull requests.
 # It ends once no card waits: after the merge, the pass that follows finds
 # none, asks GitHub nothing and does not sleep.
-task_merges_checks_every_minute_until_no_card_waits() {
+case_task_merges_checks_every_minute_until_no_card_waits() {
   merges_demo api web
   herdr_as stopped
   stub_sleep_ends_at 3
@@ -4678,7 +5126,7 @@ task_merges_checks_every_minute_until_no_card_waits() {
 # Recording the agent's question with the pull requests' links wakes the
 # watch, and nothing else it records does. herdr-core not running, it starts
 # nothing, and the hand-off is recorded all the same.
-task_handoff_wakes_the_merges_watch() {
+case_task_handoff_wakes_the_merges_watch() {
   watch_demo api
   hc_forget
   local out block
@@ -4713,7 +5161,7 @@ summary: Merged.'; do
 # card waiting, while a watch holds the name, which hc refuses a second
 # terminal, or with herdr-core stopped, which it never starts. It says
 # nothing, and exits zero, whatever it found.
-task_merges_wake_starts_the_watch_only_when_needed() {
+case_task_merges_wake_starts_the_watch_only_when_needed() {
   watch_demo api
   hc_forget
   local out
@@ -4758,7 +5206,7 @@ task_merges_wake_starts_the_watch_only_when_needed() {
 # Herdr app closed or open, the agent is ended with /exit, the task removed
 # and its tab closed. Before this change, such a card was left to the
 # agent's own watch.
-task_merges_records_a_merge_with_an_idle_agent() {
+case_task_merges_records_a_merge_with_an_idle_agent() {
   merges_demo api web
   local herdr what
   for herdr in stopped running; do
@@ -4788,7 +5236,7 @@ task_merges_records_a_merge_with_an_idle_agent() {
 # An agent that works, waits on a person or hit an error is left to go on;
 # so is a program in the tab that reports no status. Once its turn has ended,
 # the merge is recorded.
-task_merges_leaves_a_busy_agent() {
+case_task_merges_leaves_a_busy_agent() {
   merges_demo api web
   herdr_as stopped
   core_terminals abc-1-x:t1
@@ -4819,7 +5267,7 @@ answer: merged, says the human'
 # latest row is no longer the question, so the watch records nothing. That
 # holds when the agent records it while the watch is asking GitHub, after
 # the watch has read the store: the log holds the agent's answer alone.
-task_merges_leaves_a_card_the_agent_has_answered_for() {
+case_task_merges_leaves_a_card_the_agent_has_answered_for() {
   merges_demo api web
   herdr_as stopped
   local before
@@ -4852,7 +5300,7 @@ EOF
 # Until every pull request has merged, nothing is recorded and nothing is
 # pushed: one still open, one closed without merging, one in conflict, or
 # one GitHub could not be asked about.
-task_merges_records_nothing_until_every_pull_request_has_merged() {
+case_task_merges_records_nothing_until_every_pull_request_has_merged() {
   merges_demo api web
   herdr_as stopped
   local before origin web
@@ -4874,7 +5322,7 @@ task_merges_records_nothing_until_every_pull_request_has_merged() {
 # A card that cannot be checked is passed over, and the others are still
 # checked: a card with no task on this machine, and one in a space that has
 # gone.
-task_merges_passes_over_a_card_it_cannot_check() {
+case_task_merges_passes_over_a_card_it_cannot_check() {
   merges_demo api web
   herdr_as stopped
   store_q "insert into handoffs (at, space, card, step, status, question, options) values
@@ -4892,7 +5340,7 @@ task_merges_passes_over_a_card_it_cannot_check() {
 # whose agent has gone: nothing ever woke a watch for it. `ocnus update`,
 # which follows a change to ocnus, wakes the watch, and the watch it
 # starts records the merge.
-task_merges_covers_a_card_from_before_this_change() {
+case_task_merges_covers_a_card_from_before_this_change() {
   merges_demo api web
   herdr_as stopped
   both_merged
@@ -4918,7 +5366,7 @@ card_waits() {
 
 # With a card waiting on its merge, starting an agent wakes the watch too,
 # as it wakes the host recorder.
-task_new_start_and_build_wake_the_merges_watch() {
+case_task_new_start_and_build_wake_the_merges_watch() {
   task_demo api
   card_waits
   "$E" task start demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task start exited non-zero: $(cat "$TMP/err")"
@@ -4937,7 +5385,7 @@ task_new_start_and_build_wake_the_merges_watch() {
 
 # Once the merge is recorded, `task new` starts the card again, and the
 # blocks of that run are recorded.
-task_new_starts_a_new_run_after_the_merge() {
+case_task_new_starts_a_new_run_after_the_merge() {
   merges_demo api web
   herdr_as stopped
   both_merged
@@ -4993,7 +5441,7 @@ card_saw() {
 # GitHub answers each for its own branch, and each card's file says what it
 # saw of its own. The next pass makes one call again. Before this change, a
 # pass asked once for each worktree: four calls.
-task_merges_asks_github_once_a_pass() {
+case_task_merges_asks_github_once_a_pass() {
   merges_demo api web
   herdr_as stopped
   "$E" space new other >/dev/null || fail "could not make the space other"
@@ -5021,7 +5469,7 @@ $call" ] || fail "did not ask GitHub about every card's branches in one call a p
 # first. An open one whose mergeable GitHub has not worked out yet, UNKNOWN,
 # is open. A closed one is closed, though GitHub says it conflicts, and it
 # comes before one in conflict in the other repo, in either repo.
-task_merges_reads_each_branchs_newest_pull_request() {
+case_task_merges_reads_each_branchs_newest_pull_request() {
   merges_demo api web
   herdr_as stopped
   local old=${API_PR%/*}/3
@@ -5058,7 +5506,7 @@ task_merges_reads_each_branchs_newest_pull_request() {
 # on api, and ABC-3 on ops, whose origin is on this machine. A call refused
 # as a whole, with gh signed out or its token refused, fails every card it
 # asked about, with gh's words, and the watch says to sign in.
-task_merges_marks_only_the_card_github_could_not_answer() {
+case_task_merges_marks_only_the_card_github_could_not_answer() {
   merges_demo api web
   herdr_as stopped
   make_git_repo "$HOME/Dev/ops"
@@ -5105,7 +5553,7 @@ task_merges_marks_only_the_card_github_could_not_answer() {
 # More than 100 worktrees are asked about in calls of 100: ABC-1's 2 and
 # ABC-2's 99, in two calls, the first of 100 and the second of 1. Each card
 # is answered from its own, though ABC-2's are in both calls.
-task_merges_asks_about_100_worktrees_a_call() {
+case_task_merges_asks_about_100_worktrees_a_call() {
   merges_demo api web
   herdr_as stopped
   local n
@@ -5182,7 +5630,7 @@ abc1_block() { printf '%s\n' "$@" | "$E" task handoff demo ABC-1 >/dev/null || f
 # stop, with the Herdr app open or closed. The message starts no watch: it
 # names no `task watch`. Nothing is recorded or pushed. Before ocnus's
 # watch it sat there until the human looked.
-task_merges_wakes_an_idle_agent() {
+case_task_merges_wakes_an_idle_agent() {
   merges_demo api web
   local before origin herdr state api want what
   before=$(abc1_rows)
@@ -5214,7 +5662,7 @@ task_merges_wakes_an_idle_agent() {
 # started again there: the shell is given `ocnus task build demo ABC-1
 # --continue` and the message, quoted, so that the shell reads it back as
 # one word. Nothing is recorded or pushed.
-task_merges_starts_an_exited_agent_again() {
+case_task_merges_starts_an_exited_agent_again() {
   merges_demo api web
   herdr_as stopped
   local before origin api want sent got
@@ -5248,7 +5696,7 @@ task_merges_starts_an_exited_agent_again() {
 # that still runs `ocnus task watch` for the card, as one started before
 # this change may, keeps no wake from it. A card whose agent has recorded
 # what it was woken for no longer waits, so what the watch noted for it goes.
-task_merges_wakes_the_agent_once_for_each() {
+case_task_merges_wakes_the_agent_once_for_each() {
   merges_demo api web
   herdr_as stopped
   agent_in_tab idle
@@ -5292,7 +5740,7 @@ task_merges_wakes_the_agent_once_for_each() {
 # An agent that works, waits on a person or hit an error is not woken, nor is
 # a program in the tab that reports no status, nor a tab that is closed. At
 # the next pass, with the agent idle, it is woken.
-task_merges_wakes_a_busy_agent_once_its_turn_ends() {
+case_task_merges_wakes_a_busy_agent_once_its_turn_ends() {
   merges_demo api web
   herdr_as stopped
   local state
@@ -5309,7 +5757,7 @@ task_merges_wakes_a_busy_agent_once_its_turn_ends() {
 
 # A send that hc refuses is not noted as a wake, so it is sent again at the
 # next pass, and only once taken is the agent left alone.
-task_merges_wakes_again_when_hc_refuses_the_send() {
+case_task_merges_wakes_again_when_hc_refuses_the_send() {
   merges_demo api web
   herdr_as stopped
   agent_in_tab idle
@@ -5333,7 +5781,7 @@ task_merges_wakes_again_when_hc_refuses_the_send() {
 # One it saw before the review step checked its work again is over: a
 # conflict now is a new one. So is an answer that names another pull
 # request.
-task_merges_wakes_no_agent_that_saw_it_itself() {
+case_task_merges_wakes_no_agent_that_saw_it_itself() {
   merges_demo api web
   herdr_as stopped
   agent_in_tab idle
@@ -5369,7 +5817,7 @@ task_merges_wakes_no_agent_that_saw_it_itself() {
 # whose agent sits idle, with nothing done to it by hand: `ocnus
 # update` wakes ocnus's watch, and its first pass wakes the agent for the
 # conflict.
-task_merges_wakes_an_agent_from_before_this_change() {
+case_task_merges_wakes_an_agent_from_before_this_change() {
   merges_demo api web
   herdr_as stopped
   agent_in_tab idle
@@ -5426,7 +5874,7 @@ no_gh_left() {
 # status, in merges/.gh, the time, whether gh needs signing in, and gh's
 # words; the next pass whose call worked removes it. Once no card waits, all
 # of them go.
-task_merges_leaves_what_it_saw_for_task_log() {
+case_task_merges_leaves_what_it_saw_for_task_log() {
   merges_demo api web
   herdr_as stopped
   local out
@@ -5497,7 +5945,7 @@ ready_pass() {
 # waiting on the human. Nothing is recorded: the card still waits on its
 # merge, in one call to GitHub a pass. Before this change the pass said open,
 # and GitHub was not asked what the checks came to.
-task_merges_says_when_a_card_is_ready_to_merge() {
+case_task_merges_says_when_a_card_is_ready_to_merge() {
   merges_demo api web
   herdr_as stopped
   local before out
@@ -5531,7 +5979,7 @@ task_merges_says_when_a_card_is_ready_to_merge() {
 # counted as failed. Nothing is recorded for any of them, and the merge of a
 # card whose pull requests were ready is recorded as before, once they
 # merge, whether or not their checks can be read.
-task_merges_says_open_until_every_pull_request_is_ready() {
+case_task_merges_says_open_until_every_pull_request_is_ready() {
   merges_demo api web
   herdr_as stopped
   local before checks
@@ -5683,7 +6131,7 @@ chain_pass() {
 # made, that is not started, done or canceled. A card ABC-1 is only related
 # to is not started, though it is ready. The merge's flags name each card
 # started, so `task log` shows them. Before this change nothing started them.
-task_merges_starts_the_cards_the_merge_frees() {
+case_task_merges_starts_the_cards_the_merge_frees() {
   local card
   STARTS=()
   start_answers ABC-5 'Next slice' '{"ABC-1":"Done","ABC-3":"Done"}' ABC-200 '{"ABC-2":"Done"}'
@@ -5728,7 +6176,7 @@ task_merges_starts_the_cards_the_merge_frees() {
 # canceled already does not wait, so it is not named. Linear is asked nothing
 # more than the one question, and a comment on each card another card still
 # holds, which the cases after this one look at.
-task_merges_names_each_card_it_does_not_start() {
+case_task_merges_names_each_card_it_does_not_start() {
   local card done='{"ABC-1":"Done"}'
   chain_demo "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-5 Backlog "$done"),
     $(waiting_card ABC-6 Todo "$done" spec), $(waiting_card ABC-7 Todo "$done" plan),
@@ -5770,7 +6218,7 @@ task_merges_names_each_card_it_does_not_start() {
 # by itself, and no relation is removed. A comment Linear does not make is a
 # note on the flags, with why, and the merge stays recorded. Before this
 # change only the merge's flags named such a card.
-task_merges_comments_on_a_card_still_blocked() {
+case_task_merges_comments_on_a_card_still_blocked() {
   chain_demo "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-11 Todo '{"ABC-1":"Done","ABC-2":"In Progress"}'),
     $(waiting_card ABC-12 Todo '{"ABC-1":"Done"}' both ABC-200 '{"ABC-3":"Todo"}')]")" \
     "$(comment_answer ABC-11)" "$(comment_answer ABC-12)"
@@ -5811,7 +6259,7 @@ ABC-12	ABC-1 has merged, but ocnus's watch did not start ABC-12: ABC-3, in Todo,
 # and says when Linear does not make the comment, but does not record the
 # question twice. Before this change only the merge's flags named such a
 # card.
-task_merges_asks_about_a_card_whose_blocker_was_canceled() {
+case_task_merges_asks_about_a_card_whose_blocker_was_canceled() {
   local q12 q13 q14 out card ask12
   q12='ABC-4, which blocks ABC-12, was canceled, so ABC-12 cannot start while that relation stays. What should happen to ABC-12?'
   q13='ABC-5, which blocks ABC-200, the card ABC-13 was sliced from, was canceled, so ABC-13 cannot start while that relation stays. What should happen to ABC-13?'
@@ -5883,7 +6331,7 @@ ABC-14	ABC-1 has merged, but ocnus's watch did not start ABC-14: ${q14% What sho
 # log` shows the card started, with no agent state of the question's, `task
 # asks` no longer lists it, and the card's log keeps the question before the
 # start.
-task_merges_question_waits_until_the_card_starts() {
+case_task_merges_question_waits_until_the_card_starts() {
   local out
   chain_demo "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-12 Todo '{"ABC-1":"Done","ABC-4":"Canceled"}')]")" \
     "$(comment_answer ABC-12)"
@@ -5915,7 +6363,7 @@ task_merges_question_waits_until_the_card_starts() {
 # so ABC-50 starts. While the card it was sliced from is still open, as
 # ABC-100 is with another slice to go, it still blocks them, so they are
 # neither started nor named.
-task_merges_frees_what_the_card_it_closed_blocks() {
+case_task_merges_frees_what_the_card_it_closed_blocks() {
   STARTS=()
   start_answers ABC-50 'Later card' '{"ABC-100":"Done"}'
   chain_demo "$(blocks_answer ABC-1 Done '[]' ABC-100 Done "[$(waiting_card ABC-50 Todo '{"ABC-100":"Done"}')]")" \
@@ -5936,7 +6384,7 @@ task_merges_frees_what_the_card_it_closed_blocks() {
 # that `task start` holds, because it reads a blocker the watch did not, is
 # named with the cards that hold it: ABC-32, the first open slice of ABC-30,
 # which ABC-31 still blocks.
-task_merges_says_when_a_start_stops() {
+case_task_merges_says_when_a_start_stops() {
   STARTS=("$(blocked_card_answer ABC-5 'Next slice' feat Todo '{"ABC-1":"Done"}')")
   STARTS+=("$(blocked_card_answer ABC-32 'Second part' feat Todo '{"ABC-31":"In Progress"}' ABC-30 '{"ABC-1":"Done"}')")
   start_answers ABC-6 'Another slice' '{"ABC-1":"Done"}'
@@ -5959,7 +6407,7 @@ task_merges_says_when_a_start_stops() {
 # say why: Linear out of reach, an answer that is not Linear's, and a card
 # Linear does not have. A card that blocks more cards than are read is said
 # too, and those that were read still start.
-task_merges_says_when_linear_cannot_say_what_the_merge_frees() {
+case_task_merges_says_when_linear_cannot_say_what_the_merge_frees() {
   chain_demo "$(blocks_answer ABC-1 Done)"
   linear_gone_from 3
   chain_pass 'Linear out of reach'
@@ -5988,7 +6436,7 @@ task_merges_says_when_linear_cannot_say_what_the_merge_frees() {
 # has no Plan, or a card that has a task already or whose merge is recorded
 # here, whatever Linear says of it. A sliced card with every slice started
 # or closed does not wait, so it is not named.
-task_merges_starts_nothing_it_cannot_be_sure_of() {
+case_task_merges_starts_nothing_it_cannot_be_sure_of() {
   local card done='{"ABC-1":"Done"}'
   chain_demo "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-5 Todo "$done" both '' '' '[]' cut),
     $(waiting_card ABC-30 Todo "$done" both '' '' '[["ABC-31","Done","both",1],["ABC-32","Backlog","both",2],["ABC-33","Todo","both",3]]'),
@@ -6020,7 +6468,7 @@ task_merges_starts_nothing_it_cannot_be_sure_of() {
 # other, whose team is XYZ, and ABC-5 in demo, though both spaces list ABC. A
 # team that two other spaces list is in no one space, so its card is not
 # started, and the flags name the spaces.
-task_merges_starts_each_card_in_the_space_of_its_team() {
+case_task_merges_starts_each_card_in_the_space_of_its_team() {
   local done='{"ABC-1":"Done"}'
   STARTS=()
   start_answers ABC-5 'Next slice' "$done"
@@ -6044,7 +6492,7 @@ task_merges_starts_each_card_in_the_space_of_its_team() {
 # With the chain off, the watch starts no card after a merge, and asks
 # Linear nothing about the cards the merge frees: the merge is recorded as it
 # was before the chain. Turned on again, the next merge starts them.
-task_merges_starts_no_card_with_the_chain_off() {
+case_task_merges_starts_no_card_with_the_chain_off() {
   STARTS=()
   start_answers ABC-5 'Next slice' '{"ABC-1":"Done"}'
   chain_demo "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-5 Todo '{"ABC-1":"Done"}')]")" "${STARTS[@]}"
@@ -6063,7 +6511,7 @@ task_merges_starts_no_card_with_the_chain_off() {
 # With no Linear key saved, Linear is not used on this machine, so the watch
 # looks for no card to start and says nothing of it: the note on the card's
 # move says no key is saved already.
-task_merges_looks_for_no_card_without_a_key() {
+case_task_merges_looks_for_no_card_without_a_key() {
   merges_demo api
   "$E" space team demo ABC >/dev/null || fail "could not set demo's team"
   gh_answers api "$(pr_answer MERGED "$API_PR" 600)"
@@ -6090,7 +6538,7 @@ task_merges_looks_for_no_card_without_a_key() {
 # ABC-50, one of whose slices has started, has started with it, so no other
 # slice starts through it. Before this change a card started for being in a
 # not-started status, and one a map left in Backlog never did.
-task_merges_goes_by_the_records_in_a_team_with_a_map() {
+case_task_merges_goes_by_the_records_in_a_team_with_a_map() {
   local card done='{"ABC-1":"Done"}'
   local no='but no approval of it is recorded, and its team, ABC, has a map, so it is not approved yet'
   STARTS=()
@@ -6124,7 +6572,7 @@ task_merges_goes_by_the_records_in_a_team_with_a_map() {
 # a map: with XYZ mapped and ABC not, ABC-5, in Todo, starts with no approval
 # recorded, and ABC-6, in Backlog, is not approved, whatever the store holds
 # of it.
-task_merges_goes_by_the_status_in_a_team_with_no_map() {
+case_task_merges_goes_by_the_status_in_a_team_with_no_map() {
   local done='{"ABC-1":"Done"}'
   STARTS=()
   start_answers ABC-5 'Next slice' "$done"
@@ -6177,7 +6625,7 @@ waiting_asked() { curl_calls | grep -F 'query($teams' || true; }
 # though that slice is on the list itself. It says what became of every card
 # that waits, a line each, in the order Linear gave them. Before this change
 # there was no `task ready`.
-task_ready_starts_each_card_that_is_ready() {
+case_task_ready_starts_each_card_that_is_ready() {
   local card
   STARTS=()
   start_answers ABC-5 'Next slice' '{"ABC-4":"Done"}'
@@ -6221,7 +6669,7 @@ ABC-8 was started" ] || fail "did not say what became of each card that waits: $
 # ready, is left to that slice's own line: no `task start` is run for it. Its
 # space is the one named, so a card whose team another space lists too still
 # starts in it.
-task_ready_leaves_what_the_watch_leaves() {
+case_task_ready_leaves_what_the_watch_leaves() {
   local card done='{"ABC-4":"Done"}'
   STARTS=()
   start_answers ABC-20 'Shared team' "$done"
@@ -6278,7 +6726,7 @@ named_asked() { curl_calls | grep -F 'query($mapped' || true; }
 # second run asks for ABC-7 alone, and starts ABC-6 no second time, though
 # Linear still has it where it was. Before this change it asked for the
 # cards in a not-started status, so ABC-6 never started and ABC-5 did.
-task_ready_goes_by_the_records_in_a_team_with_a_map() {
+case_task_ready_goes_by_the_records_in_a_team_with_a_map() {
   local card done='{"ABC-4":"Done"}' open='["triage","backlog","unstarted","started"]'
   STARTS=()
   start_answers ABC-6 'Left in backlog' "$done"
@@ -6326,7 +6774,7 @@ ABC-7 was not started: ABC-2, in In Review, still blocks it" ] || fail "did not 
 # says that none waits. In a space with a team that has a map and one that
 # has none, each is asked for its own way: XYZ's cards by their status, and
 # ABC's by their numbers.
-task_ready_asks_for_each_team_its_own_way() {
+case_task_ready_asks_for_each_team_its_own_way() {
   local done='{"ABC-4":"Done"}'
   ready_demo
   team_map ABC written-up Todo
@@ -6365,7 +6813,7 @@ ABC-32 was not started: ABC-31, in Todo, still blocks it" ] || fail "did not say
 # approved: it stops before Linear is asked anything, saying what is wrong
 # with the file, and starts no card, not even ABC-5, whose approval is
 # recorded.
-task_ready_stops_when_a_map_cannot_be_read() {
+case_task_ready_stops_when_a_map_cannot_be_read() {
   ready_demo "$(waiting_page "[$(waiting_card ABC-5 Todo)]")"
   team_map ABC approved leave
   approval_recorded ABC-5
@@ -6384,7 +6832,7 @@ task_ready_stops_when_a_map_cannot_be_read() {
 # The cards that wait come a page at a time, and every page is read before
 # any card is judged: a card on the second page starts as one on the first
 # does. With no card waiting, it says so and starts nothing.
-task_ready_reads_every_page() {
+case_task_ready_reads_every_page() {
   STARTS=()
   start_answers ABC-5 'Next slice' ''
   start_answers ABC-6 'Later page' ''
@@ -6407,7 +6855,7 @@ task_ready_reads_every_page() {
 # still start, and `task ready` exits non-zero. A card `task start` holds is
 # not one that failed. It starts the cards with the chain off too: the human
 # ran it.
-task_ready_says_when_a_start_stops() {
+case_task_ready_says_when_a_start_stops() {
   STARTS=("$(blocked_card_answer ABC-5 'Next slice' feat Todo '')")
   start_answers ABC-6 'Another slice' ''
   ready_demo "$(waiting_page "[$(waiting_card ABC-5 Todo), $(waiting_card ABC-6 Todo)]")" "${STARTS[@]}"
@@ -6433,7 +6881,7 @@ task_ready_says_when_a_start_stops() {
 # What it needs is checked before anything is started, and each lack is said:
 # a space, and only a space, a Linear team for it, a Linear key, a Linear
 # that answers, and herdr-core, which is asked for before Linear is.
-task_ready_says_what_it_lacks() {
+case_task_ready_says_what_it_lacks() {
   local out
   ready_demo "$(waiting_page "[$(waiting_card ABC-5 Todo)]")"
   out=$("$E" task ready 2>&1) && fail "exited zero with no space: $out"
@@ -6499,7 +6947,7 @@ ready_noted() { cat "$HOME/.config/ocnus/merges/.ready" 2>/dev/null || true; }
 # it, or said on it in Linear, whatever holds it: only a merge tells the
 # human about a card, so that a card that waits is not told the same every
 # half hour.
-task_merges_looks_for_ready_cards_each_half_hour() {
+case_task_merges_looks_for_ready_cards_each_half_hour() {
   STARTS=()
   start_answers ABC-5 'Next slice' '{"ABC-4":"Done"}'
   catch_up_demo "$(waiting_page "[$(waiting_card ABC-5 Todo '{"ABC-4":"Done"}'),
@@ -6549,7 +6997,7 @@ task_merges_looks_for_ready_cards_each_half_hour() {
 # hour old, with the chain off, with no Linear key saved, or with no space
 # that has a team. Before this change a wake started the watch only while a
 # card waited on its merge.
-task_merges_wake_starts_the_watch_for_a_look_that_is_due() {
+case_task_merges_wake_starts_the_watch_for_a_look_that_is_due() {
   STARTS=()
   start_answers ABC-5 'Next slice' '{"ABC-4":"Done"}'
   watch_demo api
@@ -6609,7 +7057,7 @@ task_merges_wake_starts_the_watch_for_a_look_that_is_due() {
 # each. It names no space of its own, so it starts no card whose team more
 # than one space lists, and says so. Linear out of reach for one space does
 # not stop the look in the next, or the pass.
-task_merges_looks_in_every_space() {
+case_task_merges_looks_in_every_space() {
   STARTS=()
   start_answers XYZ-5 'Elsewhere' ''
   catch_up_demo "$(waiting_page "[$(waiting_card ABC-5 Todo), $(waiting_card QRS-5 Todo)]")" \
@@ -6638,63 +7086,3 @@ task_merges_looks_in_every_space() {
   case $MERGES_OUT in *"Looking for the cards of 'empty'"*) fail "looked in a space with no team: $MERGES_OUT" ;; esac
   [ "$(abc1_rows)" = "$before" ] || fail "a pass that looked in every space recorded something for the card that waits: $(abc1_rows)"
 }
-
-READY_CASES="task_ready_starts_each_card_that_is_ready task_ready_leaves_what_the_watch_leaves
-  task_ready_goes_by_the_records_in_a_team_with_a_map task_ready_asks_for_each_team_its_own_way
-  task_ready_stops_when_a_map_cannot_be_read
-  task_ready_reads_every_page task_ready_says_when_a_start_stops task_ready_says_what_it_lacks
-  task_merges_looks_for_ready_cards_each_half_hour task_merges_wake_starts_the_watch_for_a_look_that_is_due
-  task_merges_looks_in_every_space"
-
-CHAIN_CASES="task_merges_starts_the_cards_the_merge_frees task_merges_names_each_card_it_does_not_start
-  task_merges_comments_on_a_card_still_blocked task_merges_asks_about_a_card_whose_blocker_was_canceled
-  task_merges_question_waits_until_the_card_starts
-  task_merges_frees_what_the_card_it_closed_blocks task_merges_says_when_a_start_stops
-  task_merges_says_when_linear_cannot_say_what_the_merge_frees task_merges_starts_nothing_it_cannot_be_sure_of
-  task_merges_starts_each_card_in_the_space_of_its_team task_merges_starts_no_card_with_the_chain_off
-  task_merges_looks_for_no_card_without_a_key task_merges_goes_by_the_records_in_a_team_with_a_map
-  task_merges_goes_by_the_status_in_a_team_with_no_map"
-
-SEEN_CASES="task_merges_leaves_what_it_saw_for_task_log task_merges_says_when_a_card_is_ready_to_merge
-  task_merges_says_open_until_every_pull_request_is_ready"
-
-WAKE_CASES="task_merges_wakes_an_idle_agent task_merges_starts_an_exited_agent_again
-  task_merges_wakes_the_agent_once_for_each
-  task_merges_wakes_a_busy_agent_once_its_turn_ends task_merges_wakes_again_when_hc_refuses_the_send
-  task_merges_wakes_no_agent_that_saw_it_itself task_merges_wakes_an_agent_from_before_this_change"
-
-MERGES_CASES="task_merges_records_a_merge_no_agent_watches task_merges_finishes_the_task
-  task_merges_leaves_a_task_it_cannot_finish task_merges_checks_every_minute_until_no_card_waits
-  task_handoff_wakes_the_merges_watch task_merges_wake_starts_the_watch_only_when_needed
-  task_merges_records_a_merge_with_an_idle_agent task_watch_is_gone
-  task_merges_leaves_a_busy_agent task_merges_leaves_a_card_the_agent_has_answered_for
-  task_merges_records_nothing_until_every_pull_request_has_merged task_merges_passes_over_a_card_it_cannot_check
-  task_merges_covers_a_card_from_before_this_change task_new_start_and_build_wake_the_merges_watch
-  task_new_starts_a_new_run_after_the_merge task_merges_asks_github_once_a_pass
-  task_merges_reads_each_branchs_newest_pull_request task_merges_marks_only_the_card_github_could_not_answer
-  task_merges_asks_about_100_worktrees_a_call $CHAIN_CASES $READY_CASES"
-
-FINISH_CASES="task_finish_removes_the_task task_finish_removes_a_task_of_two_repos
-  task_finish_removes_a_branch_with_no_commits task_finish_refuses_uncommitted_changes
-  task_finish_refuses_unmerged_commits task_finish_refuses_ignored_files
-  task_finish_removes_what_setup_makes task_finish_without_just_keeps_ignored_files
-  task_finish_removes_what_gpui_shell_writes task_finish_keeps_other_ignored_files_beside_gpui_shells
-  task_finish_removes_what_herdr_check_writes task_finish_keeps_other_ignored_files_of_ocnus
-  task_finish_knows_every_pattern_herdr_ignores
-  task_finish_refuses_a_locked_or_moved_worktree task_finish_refusal_changes_nothing
-  task_finish_from_its_own_tab task_finish_kills_the_terminals_with_the_app_closed task_finish_with_no_task"
-
-CASES="$MERGES_CASES $WAKE_CASES $SEEN_CASES $FINISH_CASES $CLOSE_CASES $TARGET_CASES $SETUP_CASES $BUILD_CASES $SESSION_CASES $CORE_START_CASES $HOST_WAKE_CASES $CARD_CASES $CARD_START_CASES $CARD_MOVE_CASES $GIVEN_CASES $HELD_CASES $PROFILE_CASES $BILLING_CASES $USAGE_LINE_CASES $RESEARCH_CASES $QUICK_CASES
-  task_start_refuses_a_repo_with_no_commits task_start_undoes_an_interrupted_run
-  task_start_keeps_the_task_when_the_space_fails task_start_branch_has_no_upstream
-  task_start_over_a_folder_deleted_by_hand task_start_leaves_other_worktrees_alone
-  task_start_opens_a_tab_one_repo task_start_opens_a_tab_several_repos task_start_selects_an_open_space
-  task_start_runs_with_the_app_closed task_start_repo_path_with_a_space task_start_keeps_the_task_when_the_tab_fails
-  task_start_keeps_the_task_when_herdr_core_fails
-  task_start_several_repos task_start_several_repos_on_an_older_machine
-  task_start_one_repo_has_no_links task_start_undoes_a_failed_run
-  task_start_refuses_unknown_space task_usage_on_unknown_subcommand
-  task_start_starts_from_the_latest_default_branch
-  task_start_works_offline task_start_without_origin_uses_local_default task_start_refuses_no_repos
-  task_start_refuses_missing_repo task_start_refuses_existing_task task_start_refuses_existing_branch
-  task_start_refuses_branch_on_origin task_start_leaves_the_main_checkout_alone"

@@ -39,6 +39,7 @@ Shared setup for the [Herdr](https://herdr.dev) desktop app: mods (panels) and l
 
 - [Finishing a task](guide/finishing-a-task.md)
 - [Hand-offs](guide/hand-offs/overview.md)
+- [Hand-offs: cards closed before they are built](guide/hand-offs/closed-cards.md)
 - [Hand-offs: Claude Code sessions](guide/hand-offs/sessions.md)
 - [Hand-offs: ocnus's watch on the merges](guide/hand-offs/merge-watch.md)
 - [Hand-offs: permission prompts](guide/hand-offs/permission-prompts.md)
@@ -64,6 +65,7 @@ Shared setup for the [Herdr](https://herdr.dev) desktop app: mods (panels) and l
 - [Starting the work: the tab and the agent](guide/starting-the-work/the-tab-and-agent.md)
 - [Tasks](guide/tasks.md)
 - [The chain](guide/the-chain.md)
+- [The Dashboard](guide/the-dashboard.md)
 - [Writing the card up](guide/writing-the-card-up/overview.md)
 - [Writing the card up: the approval](guide/writing-the-card-up/the-approval.md)
 - [Writing the card up: the checks](guide/writing-the-card-up/the-checks.md)

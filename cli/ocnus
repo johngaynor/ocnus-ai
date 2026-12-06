@@ -23,12 +23,15 @@ Usage:
   ocnus space open <name>               show the space in Herdr
   ocnus space ls [--json]               list spaces and their repos (--json for programs)
   ocnus space team <name> [<team>...]   set the Linear teams whose cards are the space's, or print them
+  ocnus dashboard                      show the Dashboard in Herdr: a space of its own, where the
+                                       sidebar's panels show every space at once
   ocnus profile ls [--json]             show the model and effort each agent profile runs on
                                        (--json for programs)
   ocnus profile set <profile> <model|effort> <value>
                                        set the model or the effort of one profile: write-up,
                                        build, research, reviewer or verifier
   ocnus task ls <space> [--json]       list the open cards of the space's Linear teams, by status
+  ocnus task ls --all [--json]         the same for every space at once, each card with its space
   ocnus task new <space> <card> [--quick]
                                        write a card up: an agent defines, plans and breaks it down,
                                        or for a research card answers its question on the card
@@ -43,12 +46,19 @@ Usage:
   ocnus task build <space> <card> [--continue <message>]
                                        start the agent that builds the card, in its task's tab
                                        (--continue: continue the agent's session there, with the message)
-  ocnus task close <space> <card> [--detach]
-                                       put away the card's write-up session once its agent's turn
-                                       ends: end its Claude session with /exit, then close its tab
-                                       (task start runs it once the build tab is open; --detach, as
-                                       the card list's Close runs it: at once when the turn has
-                                       ended, else leave the wait to herdr-core)
+  ocnus task close <space> <card> [--write-up] [--detach]
+                                       put away the card's session once its agent's turn ends: end
+                                       its Claude session with /exit, then close its tab. It is the
+                                       session of the phase the card is in: its write-up session,
+                                       or its build session, in its task's tab, once the work has
+                                       started, with the task left as it is (--write-up: its
+                                       write-up session whatever its phase, as task start runs it
+                                       once the build tab is open; --detach, as the card list's
+                                       Close runs it: at once when the turn has ended, else leave
+                                       the wait to herdr-core)
+  ocnus task close <space> <card> --task
+                                       throw away the task of a quick card its build step handed
+                                       back, and put its build session away
   ocnus task finish <space> <card>     end a task whose work has merged: remove its worktrees,
                                        its branch in each repo and its folder, and close its tab
   ocnus task merges [--once | --wake]  ocnus's watch on the merges: record the merge of each card
@@ -64,10 +74,14 @@ Usage:
                                        list a card's hand-offs, how long each step took and what
                                        its agents used in tokens and dollars, or with no card the
                                        cards that have hand-offs, where each stands and its total
+  ocnus task log --all [--json]        list every space's cards that have hand-offs at once, each
+                                       card with its space
   ocnus task asks <space> [--json]     list the questions that wait on you in the space, each with
                                        its card, its kind, its options and when it was asked: an
                                        approval, a merge, an agent's own question or a Claude Code
                                        permission prompt (--json for programs)
+  ocnus task asks --all [--json]       list the questions that wait on you in every space at once,
+                                       each with its space
   ocnus task answer <space> <card> <question> <answer>
                                        answer one of them with no one typing in its agent's tab:
                                        with one of its options or, for any kind but a permission
@@ -96,18 +110,24 @@ Usage:
                                        bottom slice of a stack on GitHub is rebased onto its
                                        default branch. A rebase that conflicts stops there, for
                                        you to settle; run it again once it is, to push and record it
-  ocnus brainstorm <space> [--new | --close <chat>] [--json]
+  ocnus brainstorm <space> [--new | --close <chat> | --show <chat>] [--json]
                                        find the space's Brainstorm chats, Claude chats outside the
                                        card flow that the vibe layout shows as tabs, or start one
                                        in herdr-core when none is running, and say which terminal
-                                       each is, in the order of their tabs; --new starts another,
-                                       and --close ends one at once, by the ID --json gives it
-                                       (--json for programs)
+                                       each is, in the order of their tabs, and which one shows;
+                                       after a restart of the machine, it starts each again with
+                                       its conversation; --new starts another, --close ends one at
+                                       once, and --show has one show, each by the ID --json gives
+                                       it (--json for programs)
   ocnus linear key                    save your Linear API key, so ocnus can read and write Linear cards
                                        (it says when the key can read cards but not change them)
   ocnus linear read <card> [--json]    print a card whole: its head, with the cards that block it,
                                        that it blocks and that it is related to, description,
                                        comments and sub-issues (--json for programs)
+  ocnus linear place <card> [--json]   say where a card sits among slices: for a slice, its place
+                                       and its parent, with every slice of the parent, and for a
+                                       card with slices of its own, those, each with its status, in
+                                       the order they were made (--json for programs)
   ocnus linear type <card> <feat|fix|chore|research>
                                        set a card's type, its label in the Type group
   ocnus linear section <card> <Specification|Plan|Breakdown|Review|Question|Findings|Notes> [--replace]
@@ -184,6 +204,16 @@ spaces. `space new` also marks the space's folder as trusted in Claude
 Code's own file (~/.claude.json), so an agent started there is not stopped
 by the trust question. It needs jq; without it Claude Code asks once.
 
+The Dashboard is a Herdr space of its own, where the sidebar's panels show
+every space at once: the Cards panel, the Steps panel and the Step counts
+section have each space's part under its name, from `task ls --all` and
+`task log --all`. `dashboard` shows it, making its Herdr space when none is
+open, and so does the Dashboard button above the Ocnus spaces panel's
+heading, on the default layout. Its folder is ~/.config/ocnus/dashboard,
+beside the spaces folder, so it is no space. As with `space open`, the
+Herdr app has to be open, and as with `space new`, the folder is marked as
+trusted in Claude Code's own file.
+
 A task is one piece of work in a space, usually a Linear card.
 `task ls` lists the cards `task new` can be given: every card of the
 space's Linear teams that is not done, cancelled or a duplicate, under its
@@ -233,6 +263,11 @@ instead, or change something. Approving runs task start, and no setting
 approves a quick card: the agent waits for you, with the breakdown approval
 off too. A card that fails a quick test, or that you want in full, gets the
 full write-up in the same tab. --quick is refused on a research card.
+Without --quick, sdlc-define offers the quick path itself: a card that looks
+small enough by those tests goes on to sdlc-quick in place of being defined,
+and you are asked that one question, with the breakdown approval off too. A
+card sdlc-quick then refuses, or that you want in full, is written up in
+full, and is not offered the quick path again.
 A card Linear says is typed research asks a question instead of a change.
 Its agent, in a tab of the same name, answers the question with the
 sdlc-research skill: it reads the space's repos and the web, runs code such
@@ -382,23 +417,47 @@ Each skill also runs alone in an agent: `/sdlc-refresh ABC-122`,
 `/sdlc-build ABC-122`, `/sdlc-review ABC-122`, `/sdlc-pr ABC-122`.
 Once `task start` has opened the build tab, it puts the card's write-up
 session away, and for a sub-issue the session of the card it was sliced
-from: it starts `task close` for it in herdr-core, detached, with no tab.
-`task close` waits for the write-up agent's turn to end, ends its Claude
-session with /exit, which archives it in the Claude app's list, then closes
-its tab, or with the Herdr app closed ends its terminal. It never kills a
-live agent: one that has not exited 30 seconds after /exit, or a program in
-the tab that reports no status, leaves the tab open. A task start that
-holds the card puts the write-up session away too: the card waits in Linear,
-and the watch opens its build tab once it starts it. A task start that stops
-leaves the write-up session open until task start is run again and opens the
-build tab. Run in the write-up tab itself, task close refuses.
-The card list's Close, on the row in Agents of a card in its write-up phase
-or research that is stuck, or whose agent's turn has ended, runs
-`task close --detach`: it makes the same checks, then puts the session away
-at once when no agent's turn goes on, and otherwise starts `task close` in
-herdr-core, as task start does, and returns. What stops it, such as a
-program in the tab that reports no status, it says on its error output for
-the card list to show, and it leaves the tab open.
+from: it starts `task close --write-up` for it in herdr-core, detached, with
+no tab. `task close` waits for the write-up agent's turn to end, ends its
+Claude session with /exit, which archives it in the Claude app's list, then
+closes its tab, or with the Herdr app closed ends its terminal. It never
+kills a live agent: one that has not exited 30 seconds after /exit, or a
+program in the tab that reports no status, leaves the tab open. A task start
+that holds the card puts the write-up session away too: the card waits in
+Linear, and the watch opens its build tab once it starts it. A task start
+that stops leaves the write-up session open until task start is run again
+and opens the build tab. Run in the tab it would close, task close refuses.
+`task close` picks the session by the card's latest hand-off: its write-up
+session, in the tab named after the card, until the work starts, then its
+build session, in its task's tab. It puts a build session away the same way,
+and leaves the task as it is: its folder, its worktrees and its branch stay,
+for `task finish` or for you, and the card stays where it is in Linear and
+in `task log`. With `--write-up` it keeps to the write-up session whatever
+the card's phase, which is how task start runs it, since the card is in its
+build phase by then.
+The card list's Close, on the row in Agents of a card that is stuck, or
+whose agent's turn has ended, as while its pull requests wait on you to
+merge them, runs `task close --detach`: it makes the same checks, then puts
+the session away at once when no agent's turn goes on, and otherwise starts
+`task close` in herdr-core, as task start does, and returns. What stops it,
+such as a program in the tab that reports no status, it says on its error
+output for the card list to show, and it leaves the tab open.
+With --task, task close throws away the task of a quick card whose build
+step handed it back for the full write-up, and puts its build session away.
+On a quick card, the build step asks you when the change needs more than
+the card's short Plan says, and never grows it on its own: carry on, in the
+same task, or write it up fully. For the second it records build done with
+define next and runs task new, which opens the card's write-up tab, where
+the card is written up in full, and starts `task close --task`, detached.
+That waits for the build agent's turn to end, ends its Claude session with
+/exit, removes the task's worktrees, deletes its branch in each repo and
+removes its folder, with what is not committed or not merged, since you
+chose the full write-up, then closes the task's tab. The approval at the end
+of the write-up starts a new task. It checks first, and removes nothing when
+a worktree is locked, off the task's branch, or on a branch that was pushed:
+task new then stops before it opens a tab, saying why. --task is refused
+for a card whose build step has not handed it back, and with --detach or
+--write-up.
 `task finish` ends a task once its work has merged: it removes the task's
 worktrees, deletes its branch in each repo, deletes its folder and closes its
 tab, or with the Herdr app closed ends the tab's terminals in herdr-core. It
@@ -1024,12 +1083,16 @@ TEMPLATE_MARK='<!-- ocnus:template -->'
 # --- the rest of the CLI ----------------------------------------------------
 
 # Sourced, so every file shares the settings above and each other's functions.
+# Every file in cli/lib/ is loaded, with no list, so a new one needs no change
+# here, and none runs code as it loads that needs another loaded first
+# (case_each_lib_loads_alone in test/install.sh). A folder with none, as when
+# ocnus was installed in part, matches nothing.
 LIB=$REPO/cli/lib
-for part in common guard banner progress links recipes trust settings space linear archive moves tests approval billing chain stack usage cost task brainstorm finish close agents github merges handoff trace asks sessions brief host events commands; do
-  [ -f "$LIB/$part.sh" ] ||
-    { printf 'ocnus: %s is missing; reinstall ocnus\n' "$LIB/$part.sh" >&2; exit 1; }
+for part in "$LIB"/*.sh; do
+  [ -f "$part" ] ||
+    { printf 'ocnus: %s is missing or empty; reinstall ocnus\n' "$LIB" >&2; exit 1; }
   # shellcheck source=/dev/null
-  . "$LIB/$part.sh"
+  . "$part"
 done
 
 # A worktree's copy runs only the commands that read, unless asked (guard.sh).
@@ -1055,6 +1118,7 @@ case ${1:-help} in
   usage) shift; cmd_usage "$@" ;;
   host) shift; cmd_host "$@" ;;
   brainstorm) shift; cmd_brainstorm "$@" ;;
+  dashboard) shift; cmd_dashboard "$@" ;;
   help | -h | --help) banner; usage ;;
   *) usage >&2; exit 2 ;;
 esac

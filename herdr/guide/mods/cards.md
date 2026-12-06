@@ -30,3 +30,12 @@ A sliced card follows its slices: to In Progress when the first starts, and to D
   It needs what `task ls` needs: the Linear key and the space's teams.
 - **On the sidebar's narrow rail**, each card shows as its number, and a click does what its button would.
   The number of a card whose agent is stuck or has stopped is in the mark's colour, and its tooltip says what `task log` says.
+
+## On the Dashboard
+
+While the Dashboard shows, the panel has every space's open cards, each space's part under a line with its name, from `ocnus task ls --all --json`, drawn as one space's are (see [The Dashboard](../the-dashboard.md)).
+
+- **Start starts a card in its own space**, with `ocnus task new <space> <card>`, and Open shows the card's tab in its space.
+- **Each card's mark comes from `ocnus task log --all --json`**, read as often as `task log` is for one space.
+- **A space whose cards cannot be listed** says why in its own part, in the words of `task ls`, and every other space's part shows.
+- **The panel tells the Dashboard by its folder**, the one `ocnus space ls --json` gives under the key `dashboard`, as it tells a space by the space's folder.

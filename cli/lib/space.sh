@@ -161,19 +161,25 @@ space_of_terminals() {
       | .id | strings)' 2>/dev/null
 }
 
+# Print the id of the open Herdr space whose folder is the one given, or
+# nothing when none is open there. `herdr-app ls` prints indented JSON; a
+# Herdr space's own "id" and "folder" are indented six columns. Closed ones
+# are listed after "recent" in the same shape, so it stops there.
+#   herdr_space_at <folder> <what herdr-app ls printed>
+herdr_space_at() {
+  printf '%s\n' "$2" | awk -v want="$1" '
+    /^  "recent"/       { exit }
+    /^      "id": /     { id = $2; gsub(/[",]/, "", id) }
+    /^      "folder": / { f = $0; sub(/^ *"folder": "/, "", f); sub(/",?$/, "", f)
+                          if (f == want) { print id; exit } }' || true
+}
+
 # Show a space in Herdr, making Herdr's space for it if it is not open.
 show_space() {
   local name=$1 dir=$2 listed id
   listed=$(herdr_app ls 2>/dev/null) || true
-  # Find an open Herdr space whose folder is this space's. `herdr-app ls`
-  # prints indented JSON; a Herdr space's own "id" and "folder" are indented
-  # six columns. Closed ones are listed after "recent" in the same shape, so
-  # stop there.
-  id=$(printf '%s\n' "$listed" | awk -v want="$dir" '
-    /^  "recent"/       { exit }
-    /^      "id": /     { id = $2; gsub(/[",]/, "", id) }
-    /^      "folder": / { f = $0; sub(/^ *"folder": "/, "", f); sub(/",?$/, "", f)
-                          if (f == want) { print id; exit } }') || true
+  # An open Herdr space whose folder is this space's.
+  id=$(herdr_space_at "$dir" "$listed")
   # Else the one holding the space's agents, which the app took in from
   # herdr-core, so that the space does not get a second one.
   [ -n "$id" ] || id=$(space_of_terminals "$name" "$listed") || id=''
@@ -201,8 +207,11 @@ space_open() {
 }
 
 # The same list for programs: one line of JSON, under the key spaces, each
-# space with its folder (as space_dir prints it) and its repos. The
-# ocnus-spaces, cards and steps mods read this.
+# space with its folder (as space_dir prints it) and its repos, then under
+# the key dashboard, the Dashboard's folder (dashboard_dir, in dashboard.sh),
+# which each panel tells the Dashboard by. The folder is given whether or not
+# it has been made, so the list still changes nothing. The ocnus-spaces,
+# cards and steps mods read this.
 space_ls_json() {
   local d repo sep='' rsep
   printf '{"spaces":['
@@ -219,8 +228,10 @@ space_ls_json() {
     printf ']}'
     sep=,
   done
-  printf ']}\n'
+  printf '],"dashboard":{"folder":"%s"}}\n' "$(json_str "$(dashboard_dir)")"
 }
+
+NO_SPACES='No spaces yet. Make one with: ocnus space new <name>'
 
 space_ls() {
   local d any=0 repo
@@ -236,7 +247,130 @@ space_ls() {
     say "${d##*/}"
     while IFS= read -r repo; do say "  $repo"; done < <(space_repos "$d")
   done
-  [ "$any" = 1 ] || say "No spaces yet. Make one with: ocnus space new <name>"
+  [ "$any" = 1 ] || say "$NO_SPACES"
+}
+
+# --- every space at once ----------------------------------------------------
+
+# The spaces' names, one a line, in the order `space ls` lists them.
+space_names() {
+  local d
+  for d in "$SPACES"/*/; do
+    [ -d "$d" ] || continue
+    d=${d%/}
+    printf '%s\n' "${d##*/}"
+  done
+}
+
+# Run a command's code for one space for every space at once, as `task ls
+# --all`, `task log --all` and `task asks --all` do: <function> <space>
+# [<argument>...], each space in a subshell of its own, as a background job,
+# so that the whole takes about as long as the slowest space, and a space
+# that stops, as die does, stops its own subshell alone. Once every job has
+# ended, EACH_NAMES holds the spaces in the order `space ls` lists them,
+# EACH_CODES how each one's job exited, and EACH_DIR a folder that mktemp -d
+# made, where <n>.out holds what the nth space's job printed and <n>.err what
+# it said on stderr, counting from 0. The folder is removed as ocnus ends.
+#   each_space <function> [<argument after the space>...]
+EACH_DIR=''
+EACH_NAMES=()
+EACH_CODES=()
+each_space() {
+  local fn=$1 name n=0
+  local -a pids=()
+  shift
+  EACH_NAMES=() EACH_CODES=()
+  EACH_DIR=$(mktemp -d) || die "could not make a folder to read every space in."
+  # shellcheck disable=SC2064
+  trap "rm -rf $(sh_quote "$EACH_DIR")" EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    EACH_NAMES[$n]=$name
+    ("$fn" "$name" ${@+"$@"}) < /dev/null > "$EACH_DIR/$n.out" 2> "$EACH_DIR/$n.err" &
+    pids[$n]=$!
+    n=$((n + 1))
+  done < <(space_names)
+  n=0
+  while [ "$n" -lt "${#EACH_NAMES[@]}" ]; do
+    if wait "${pids[$n]}"; then EACH_CODES[$n]=0; else EACH_CODES[$n]=$?; fi
+    n=$((n + 1))
+  done
+}
+
+# What the nth space's job said when it failed, without the `ocnus: ` that
+# die starts it with: what the one-space command says for that space alone.
+# One that failed saying nothing is given how it exited.
+#   each_error <n>
+each_error() {
+  local said
+  said=$(cat "$EACH_DIR/$1.err" 2>/dev/null) || said=''
+  said=${said#ocnus: }
+  [ -n "$said" ] || said="it stopped with exit code ${EACH_CODES[$1]} and did not say why."
+  printf '%s' "$said"
+}
+
+# Every space's part as one line of JSON, {"spaces":[…]}, in the order
+# `space ls` lists them: what the space's job printed, put through the jq
+# filter given, which has the space's name as $space, or {"space","error"}
+# for a space whose job failed, the error being each_error's, or for one
+# that printed what is not JSON, saying so.
+#   each_json <jq filter>
+each_json() {
+  local filter=$1 n=0 part error
+  while [ "$n" -lt "${#EACH_NAMES[@]}" ]; do
+    error=''
+    if [ "${EACH_CODES[$n]}" != 0 ]; then
+      error=$(each_error "$n")
+    elif ! part=$(jq -ce --arg space "${EACH_NAMES[$n]}" "$filter" "$EACH_DIR/$n.out" 2>/dev/null) ||
+      [ -z "$part" ]; then
+      error='what it printed was not JSON ocnus can read.'
+    fi
+    if [ -n "$error" ]; then
+      jq -cn --arg space "${EACH_NAMES[$n]}" --arg error "$error" '{space: $space, error: $error}'
+    else
+      printf '%s\n' "$part"
+    fi
+    n=$((n + 1))
+  done | jq -cs '{spaces: .}'
+}
+
+# Print every space's part of a plain list, in the order `space ls` lists
+# them, with a blank line between two: what the space's job printed, as it
+# printed it, or for a space whose job failed, a line that names the space
+# with what it said (each_error), after the words given, as in: Could not
+# list the cards in 'demo': <what it said>. A space whose job printed nothing
+# is left out. EACH_LISTED is how many spaces printed something, and
+# EACH_FAILED how many failed.
+#   each_plain <the words before the name of a space that failed>
+EACH_LISTED=0
+EACH_FAILED=0
+each_plain() {
+  local lead=$1 n=0 text
+  EACH_LISTED=0 EACH_FAILED=0
+  while [ "$n" -lt "${#EACH_NAMES[@]}" ]; do
+    if [ "${EACH_CODES[$n]}" != 0 ]; then
+      text="$lead '${EACH_NAMES[$n]}': $(each_error "$n")"
+      EACH_FAILED=$((EACH_FAILED + 1))
+    else
+      text=$(cat "$EACH_DIR/$n.out" 2>/dev/null) || text=''
+      [ -z "$text" ] || EACH_LISTED=$((EACH_LISTED + 1))
+    fi
+    if [ -n "$text" ]; then
+      [ "$((EACH_LISTED + EACH_FAILED))" -le 1 ] || printf '\n'
+      printf '%s\n' "$text"
+    fi
+    n=$((n + 1))
+  done
+}
+
+# The line that ends a plain list of every space when no space listed
+# anything: the words given, then "in any space.", or "in any other space."
+# when a space could not be read.
+#   each_none <words>
+each_none() {
+  if [ "$EACH_FAILED" = 0 ]; then say "$1 in any space."; else say "$1 in any other space."; fi
 }
 
 # A team's key is what its cards' IDs start with: ABC for ABC-122.

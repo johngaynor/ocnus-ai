@@ -34,10 +34,13 @@
 // For it, this reads `ocnus task log <space> <card> --json` every 6 seconds
 // and at once when Herdr's tabs change, and `ocnus task brief <space> <card>
 // --json` when the card is opened, and with --refresh only when the human
-// asks for a new one. A question of the open card shows in its conversation
-// as its entry does in the list, drawn by the same function, entry(). Esc,
-// out of the agent's terminal, and "← Needs you" go back to the list, by
-// clearing ocnus.open.
+// asks for a new one. Where the card sits among slices, which shows under its
+// brief, is `ocnus linear place <card> --json`, read from Linear when the
+// card is opened and again on Refresh, on its own, so that it never waits on
+// the model call a brief is. A question of the open card shows in its
+// conversation as its entry does in the list, drawn by the same function,
+// entry(). Esc, out of the agent's terminal, and "← Needs you" go back to the
+// list, by clearing ocnus.open.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, spaces, panes, terminals, theme, window, checking, appHome, shared, setShared, nextCommand } from "herdr";
@@ -77,6 +80,7 @@ const NOTHING = "Nothing needs you.";
 // What the opened agent says with an ocnus from before it.
 const OLD_LOG = "This ocnus cannot open an agent. Run: ocnus update";
 const OLD_BRIEF = "This ocnus cannot make a brief. Run: ocnus update";
+const OLD_SLICES = "This ocnus cannot list the slices. Run: ocnus update";
 
 // The word each kind of question shows with.
 const WORDS = new Map([["permission", "Permission"], ["approval", "Approve?"], ["choice", "Asking"], ["merge", "Merge?"]]);
@@ -104,7 +108,11 @@ const SOMETHING_ELSE = "Something else";
 // on Conversation with its brief and on Trace with a brief being made; ABC-9,
 // merged, with no brief, on Conversation and then on Trace with its log no
 // longer read; and ABC-1, waiting on its merge, on Conversation, where its
-// entry says what the card cost.
+// entry says what the card cost. Under each brief is where its card sits
+// among slices: ABC-4, the second of three slices, under its brief and under
+// one being made; ABC-9, with no brief, why that could not be read, and then
+// a card with neither a parent nor slices; and ABC-1, with two slices of its
+// own, one with a title long enough to be cut short.
 const SAMPLE = {
   space: "demo",
   questions: [
@@ -162,12 +170,14 @@ const SAMPLE = {
       said: "ABC-8's permission prompt p0c1d2e3f no longer waits: its terminal, t8, is no longer at a prompt, so it was answered in the tab. Nothing was sent." },
   },
   opened: [
-    { card: "ABC-4", log: "asking", tab: "conversation", brief: "made" },
-    { card: "ABC-4", log: "asking", tab: "trace", making: true },
-    { card: "ABC-9", log: "merged", tab: "conversation", why: "There is no session of ABC-9's agents to brief." },
+    { card: "ABC-4", log: "asking", tab: "conversation", brief: "made", slices: "slice" },
+    { card: "ABC-4", log: "asking", tab: "trace", making: true, slices: "slice" },
+    { card: "ABC-9", log: "merged", tab: "conversation", why: "There is no session of ABC-9's agents to brief.",
+      slicesWhy: "could not reach Linear (curl: (6) Could not resolve host: api.linear.app). Check the network, then run this again." },
     { card: "ABC-9", log: "merged", tab: "trace", why: "There is no session of ABC-9's agents to brief.",
-      error: "could not read the hand-offs in /Users/me/.config/ocnus/handoffs.db. It may not be ocnus's store." },
-    { card: "ABC-1", log: "merging", tab: "conversation", brief: "merging" },
+      error: "could not read the hand-offs in /Users/me/.config/ocnus/handoffs.db. It may not be ocnus's store.",
+      slices: "neither" },
+    { card: "ABC-1", log: "merging", tab: "conversation", brief: "merging", slices: "own" },
   ],
   briefs: {
     made: { space: "demo", card: "ABC-4", phase: "write-up", at: "2026-01-01T12:50:00Z", kept: false,
@@ -178,6 +188,26 @@ const SAMPLE = {
       task: "ABC-1: a manager downloads the orders on screen as CSV, from the API and a button in the web app.",
       so_far: "Built, reviewed and put up as two pull requests, which passed every check.",
       now: "Waiting on you to merge acme/api#7 and acme/web#3.", why: null },
+  },
+  // Where each opened card sits among slices, as `linear place --json` gives
+  // it, by the name opened gives it.
+  places: {
+    slice: { card: "ABC-4", parent: { id: "ABC-12", title: "Coach prices" }, lists: [
+      { line: "Slice 2 of 3 of ABC-12 Coach prices", slices: [
+        { id: "ABC-11", title: "Read the coaches' prices", status: { name: "Done", type: "completed" }, current: false },
+        { id: "ABC-4", title: "Coach price snapshot importer", status: { name: "Backlog", type: "backlog" }, current: true },
+        { id: "ABC-13", title: "Chart the prices", status: { name: "Backlog", type: "backlog" }, current: false },
+      ] },
+    ] },
+    own: { card: "ABC-1", parent: null, lists: [
+      { line: "2 slices", slices: [
+        { id: "ABC-14", title: "Export the orders from the API", status: { name: "In Review", type: "started" },
+          current: false },
+        { id: "ABC-15", title: "A Download CSV button on the orders page, beside its filters, which a manager alone sees",
+          status: { name: "In Review", type: "started" }, current: false },
+      ] },
+    ] },
+    neither: { card: "ABC-9", parent: null, lists: [] },
   },
   logs: {
     asking: { stand: "plan", word: "Asking", mark: "needs-human", terminal: "t4", pulls: [],
@@ -394,6 +424,10 @@ export default class NeedsYou extends View {
     this.briefWhy = null; // why there is none
     this.briefBusy = false;
     this.briefFor = null; // the card the last brief was asked for
+    this.slices = null; // where it sits among slices, from linear place
+    this.slicesWhy = null; // what linear place said when it could not say
+    this.slicesBusy = false;
+    this.slicesFor = null; // the card the last read of them was for
     this.tab = "conversation"; // or "trace"
     this.chosen = null; // the step chosen in the Trace, or null for the latest
     // Conversation's slot as last laid out, in window px, with the layout it
@@ -560,10 +594,10 @@ export default class NeedsYou extends View {
   }
 
   // For the open card, at each look: when another card opens, forget what
-  // was read of the last one, ask for the new one's brief and take the
-  // keyboard, so that Esc goes back until the human clicks in its terminal.
-  // Then read its log when a read is due, and put the terminal's window
-  // where it goes, or close it.
+  // was read of the last one, ask for the new one's brief and, apart from
+  // it, where it sits among slices, and take the keyboard, so that Esc goes
+  // back until the human clicks in its terminal. Then read its log when a
+  // read is due, and put the terminal's window where it goes, or close it.
   lookOpen(cx) {
     const open = this.openCard();
     const key = open ? `${open.space}/${open.card}` : null;
@@ -575,6 +609,9 @@ export default class NeedsYou extends View {
       this.brief = null;
       this.briefWhy = null;
       this.briefFor = null;
+      this.slices = null;
+      this.slicesWhy = null;
+      this.slicesFor = null;
       this.tab = "conversation";
       this.chosen = null;
       if (open) {
@@ -593,6 +630,7 @@ export default class NeedsYou extends View {
         cx.notify();
       }
       if (!this.briefBusy && this.briefFor !== key) this.readBrief(open, false, cx);
+      if (!this.slicesBusy && this.slicesFor !== key) this.readSlices(open, cx);
       this.readLog(open, cx);
     }
     place(this);
@@ -666,10 +704,43 @@ export default class NeedsYou extends View {
     });
   }
 
-  // Refresh: a new brief of the open card.
+  // Reads where the open card sits among slices with `linear place`: when
+  // the card is opened, and again from Refresh. It asks Linear, not the
+  // model, and on its own, so the slices show while a brief is being made
+  // and when none can be made. A read that fails says why in their place, so
+  // a slice never looks like a card with no parent.
+  readSlices(open, cx) {
+    if (this.slicesBusy) return;
+    const key = `${open.space}/${open.card}`;
+    this.slicesBusy = true;
+    this.slicesFor = key;
+    cx.spawn(async (cx) => {
+      let slices = null;
+      let why = null;
+      try {
+        const r = await this.ocnus(["linear", "place", open.card, "--json"], { fallback: true, timeout: LIST_TIMEOUT_MS });
+        const got = r.code === 0 ? parse(r.stdout) : null;
+        if (got && typeof got === "object" && Array.isArray(got.lists)) slices = got;
+        else why = r.code === 0 || said(r).startsWith("usage:") ? OLD_SLICES : said(r) || "ocnus linear place failed";
+      } catch (e) {
+        why = `Could not run ocnus: ${e?.message ?? e}`;
+      }
+      this.slicesBusy = false;
+      if (this.openKey === key) {
+        this.slices = slices;
+        this.slicesWhy = why;
+      }
+      cx.notify();
+    });
+  }
+
+  // Refresh: a new brief of the open card, and where it sits among slices
+  // read again.
   refreshBrief(cx) {
     const open = this.openCard();
-    if (open && this.openKey === `${open.space}/${open.card}`) this.readBrief(open, true, cx);
+    if (!open || this.openKey !== `${open.space}/${open.card}`) return;
+    this.readBrief(open, true, cx);
+    this.readSlices(open, cx);
   }
 
   // The terminal of the open card's agent, while Conversation shows it.
@@ -735,6 +806,8 @@ export default class NeedsYou extends View {
       brief: mine ? this.brief : null,
       why: mine ? this.briefWhy : null,
       making: mine && this.briefBusy && this.briefFor === this.openKey,
+      slices: mine ? this.slices : null,
+      slicesWhy: mine ? this.slicesWhy : null,
       entries: listed.filter((q) => String(q.card ?? "").toUpperCase() === open.card.toUpperCase())
         .map((q) => this.entry(open.space, q, titles.get(String(q.card ?? "").toUpperCase()) ?? null,
           answers.get(keyOf(open.space, q)) ?? null, t, true)),
@@ -858,6 +931,8 @@ export default class NeedsYou extends View {
         brief: s.brief ? SAMPLE.briefs[s.brief] : null,
         why: s.why ?? null,
         making: s.making === true,
+        slices: s.slices ? SAMPLE.places[s.slices] : null,
+        slicesWhy: s.slicesWhy ?? null,
         entries: listed.filter((q) => q.card === s.card).map((q) => this.entry(SAMPLE.space, q,
           titles.get(q.card) ?? null, answers.get(keyOf(SAMPLE.space, q)) ?? null, t, true)),
         next: nextCard(listed, s.card),
