@@ -43,6 +43,10 @@ HANDOFF_KEYS='step status next summary flags approved question options answer re
 # card fails a quick test or the human asks for it. Only the human approves a
 # quick card: quick hands on to start only right after their answer to its
 # question, and the setting's approval is breakdown's alone.
+# build hands on to review. For a quick card alone, it may hand on to define
+# instead: the change outgrew the card's short Plan, and the human had the
+# card written up in full, so its task is thrown away and a new write-up
+# session starts at define (`task new`, in task.sh, and close.sh).
 HANDOFF_STEPS='define plan breakdown research quick start refresh build review pr merged'
 # A block is a summary. A line longer than this is not one, and a very long
 # line is slow to check and too big to hand to sqlite3 as an argument.
@@ -65,7 +69,9 @@ start and merged are only ever next: \`ocnus task start\` records start,
 and merged is where a card ends. research done needs next: merged, since a
 research card ends once it is closed. quick done needs next: start, right
 after the human's answer approved the card, recorded as quick answered, or
-next: define, for the full write-up. approved: setting goes on breakdown's done
+next: define, for the full write-up. build done takes next: define for a
+quick card alone, whose change outgrew its short Plan and which the human
+had written up fully. approved: setting goes on breakdown's done
 block with next: start alone, when the setting approved the card, and is
 refused while the breakdown approval is on: the human approves the card then.
 Every value goes on one line."
@@ -292,6 +298,17 @@ task_handoff() {
     [ -f "$STORE" ] && [ "$(store "$STORE" "select step || ' ' || status from handoffs
         where space = $(sql_str "$name") and card = $(sql_str "$card") order by id desc limit 1;")" = 'quick answered' ] ||
       die "only the human approves a quick card, so quick hands on to start only right after their answer to its question. Ask them, record their answer as quick answered, then record this block again. No setting approves a quick card. Nothing was recorded."
+  fi
+  # Build hands on to define only for a quick card, whose change outgrew its
+  # short Plan and which the human had written up in full (sdlc-build): the
+  # card's latest approval, its last done row with start next, is the quick
+  # step's. A card approved at breakdown has its full Plan already, and its
+  # task is not one to throw away.
+  if [ "$step $status $next" = 'build done define' ]; then
+    [ -f "$STORE" ] && [ "$(store "$STORE" "select step from handoffs
+        where space = $(sql_str "$name") and card = $(sql_str "$card") and status = 'done' and next = 'start'
+        order by id desc limit 1;")" = quick ] ||
+      die "build hands on to define only for a quick card, whose change outgrew its short Plan and which the human had written up fully. $card was not approved on the quick path (see: ocnus task log $name $card), so its build step hands on to review: write 'next: review' once the work is done, or ask the human. Nothing was recorded."
   fi
   local id
   { store_ready && id=$(store_handoff --unless-merged "$name" "$card" "$step" "$status" "$next" "$summary" "$flags" "$question" "$options" "$answer" "$reason" "$approved"); } ||
