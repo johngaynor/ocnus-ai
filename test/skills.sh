@@ -1694,6 +1694,44 @@ pr_takes_a_change_below_that_conflicts() {
     fail "ocnus's watch does not send the message the skills take up for a change below that conflicts"
 }
 
+# Where the repo lets GitHub stack pull requests, ocnus's watch puts a
+# stacked slice's pull request in a stack on GitHub with the slice below's,
+# and GitHub moves it into the default branch once that has merged. The
+# bottom slice of a stack on GitHub is brought up to date with its default
+# branch by a rebase, never a merge, by ocnus's watch, or else by `task
+# restack`: sdlc-pr runs it before it pushes anything, as it does for a
+# stacked slice, and when the watch wakes it for one it could not bring up
+# to date, which it records first, as the answer. The message it takes up is
+# the one stack.sh sends.
+pr_brings_the_bottom_of_a_stack_on_github_up_to_date() {
+  local skill=$REPO/skills/sdlc-pr/SKILL.md first section want
+  first=$(awk '/^## / { if (on) exit; on = 1 } on' "$skill")
+  case $first in
+    *"When it says instead that the card's pull request is at the bottom of a stack on GitHub, run \`ocnus task restack <space> <card ID>\` now too"*) ;;
+    *) fail "sdlc-pr does not run task restack for the bottom of a stack on GitHub before it pushes anything" ;;
+  esac
+  section=$(pr_section 9)
+  for want in '- **A stack on GitHub.**' 'GitHub rebases this slice'"'"'s branch onto the default branch' \
+      'Where GitHub would not stack it, the pull request stays into the slice below'"'"'s branch' \
+      'ocnus'"'"'s watch records the merge of each card it brought in' '- **The bottom slice of a stack on GitHub.**' \
+      'by a rebase, never a merge' 'each time the default branch moves ahead' 'pushes it with lease' \
+      '`ocnus task restack <space> <card ID>` brings it up to date then'; do
+    case $section in *"$want"*) ;; *) fail "sdlc-pr's section 9 does not say: $want" ;; esac
+  done
+  case $(pr_up_to_date_section) in
+    *'and so is the bottom slice of a stack on GitHub'*'by `ocnus task restack`, and never by a merge'*) ;;
+    *) fail "sdlc-pr's section 8 does not bring the bottom of a stack on GitHub up to date with task restack" ;;
+  esac
+  case $(pr_wait_section) in
+    *"\`behind its default branch in a stack on GitHub, seen by ocnus's watch, <its link>\`"*'- **The bottom of a stack on GitHub that could not be brought up to date.** Bring it up to date with `ocnus task restack`'*) ;;
+    *) fail "sdlc-pr's wait does not record and take up the bottom of a stack on GitHub that could not be brought up to date" ;;
+  esac
+  grep -qE '^\| A message from `ocnus-merges` says the bottom of a stack on GitHub could not be brought up to date' "$skill" ||
+    fail "sdlc-pr's 'If something goes wrong' has no row for the bottom of a stack on GitHub"
+  grep -qF 'msg="ocnus-merges: $url is at the bottom of a stack on GitHub, which merges only once it is up to date with its default branch' "$REPO/cli/lib/stack.sh" ||
+    fail "ocnus's watch does not send the message sdlc-pr takes up for the bottom of a stack on GitHub"
+}
+
 # --- agent profiles ---------------------------------------------------------
 
 # A profile is a Claude Code agent definition: frontmatter between two ---
@@ -2142,7 +2180,7 @@ CASES="$RESEARCH_CASES skills_share_one_handoff_block handoff_block_names_every_
   refresh_asks_when_a_done_when_item_would_change pr_says_when_the_plan_was_refreshed
   refresh_reads_the_slice_below_for_a_stacked_slice pr_opens_a_stacked_slice_into_its_base
   pr_keeps_every_other_push_never_forced build_and_review_begin_with_task_restack
-  pr_takes_a_change_below_that_conflicts
+  pr_takes_a_change_below_that_conflicts pr_brings_the_bottom_of_a_stack_on_github_up_to_date
   the_answer_is_recorded_first
   handoffs_are_recorded_with_the_command
   each_skill_hands_off_as_itself

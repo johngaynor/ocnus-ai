@@ -19,6 +19,7 @@ ocnus task answer my-space ABC-77 38 merge
 - **A merge answered with `merge`** is not sent to the agent.
   It merges each of the card's open pull requests on GitHub, by the method GitHub's own merge button would use for you in that repo (a merge commit, a squash or a rebase), and only at the commit GitHub was asked about.
   ocnus's watch then records the merge and finishes the task, as it does when you merge on GitHub.
+  One in a stack on GitHub is merged with GitHub's asynchronous merge, which GitHub asks for to merge one, and which merges each open pull request below it in the stack too: the command waits for GitHub to say it merged, for up to two minutes, and the watch records the merge of each card it brought in (see [Tasks: stacking slices](stacking-slices.md)).
   When GitHub would not merge one of them as it stands, such as one in conflict, with a required check not passed, behind its base branch or a draft, none is merged: the command names that pull request and why, and exits non-zero.
   Nothing is forced, and no auto-merge is turned on.
   It needs `gh`, signed in.

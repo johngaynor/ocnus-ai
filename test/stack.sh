@@ -916,6 +916,350 @@ stack_keeps_the_watch_running_while_a_stack_is_open() {
   [ -z "$(sleeps)" ] || fail "the watch slept with no card waiting and no stack open: $(sleeps)"
 }
 
+# --- a stack on GitHub ------------------------------------------------------
+
+# Where GitHub lets the repo stack pull requests, a stacked slice's pull
+# request goes into a stack on GitHub with the one below it, at the first
+# pass that sees it open, with the version of GitHub's REST API that has
+# stacks: a new stack of the two, when the one below goes into the default
+# branch, or on top of the stack of the one below, when that is in one.
+# `task stack` says so of each, and of the slice at the bottom, which sits on
+# the default branch, with no slice below. A pull request linked is asked
+# about no more.
+stack_links_the_pull_requests_into_a_stack_on_github() {
+  gh_stacks_on api
+  three_slices_demo
+  [ "$(gh_stacks api)" = '1 7 8' ] || fail "did not put the second slice's pull request in a stack with the first's: '$(gh_stacks api)' $(gh_rest)"
+  case $(gh_rest) in
+    *'POST repos/acme/api/stacks {"pull_requests":[7,8]}'*) ;;
+    *) fail "did not ask GitHub for a stack of 7 and 8: $(gh_rest)" ;;
+  esac
+  case $MERGES_OUT in
+    *"ABC-102 in 'demo': $PR2 is in a stack on GitHub now, on $PR1"*) ;;
+    *) fail "the pass did not say it put the pull request in a stack: $MERGES_OUT" ;;
+  esac
+  [ "$("$E" task stack demo ABC-102 --json | jq -c '.repos[0].stack')" = 1 ] ||
+    fail "task stack does not say the second slice is in stack 1: $("$E" task stack demo ABC-102 --json)"
+  [ "$("$E" task stack demo ABC-101 --json | jq -c '{below, base: .repos[0].base, stack: .repos[0].stack}')" = '{"below":null,"base":"main","stack":1}' ] ||
+    fail "task stack does not say the first slice is at the bottom of stack 1, on main: $("$E" task stack demo ABC-101 --json)"
+  case $("$E" task stack demo ABC-101) in
+    "ABC-101's pull request is at the bottom of a stack on GitHub"*$'\n'"  api        main at "*", in a stack on GitHub") ;;
+    *) fail "task stack does not say the first slice is at the bottom of a stack on GitHub: $("$E" task stack demo ABC-101)" ;;
+  esac
+  # The third slice's pull request opens: it goes on top of the stack.
+  git -C "$W3" push -q -u origin "$B3"
+  linear_next "$(blocks_answer ABC-103 'In Progress')"
+  reviewed ABC-103
+  pr_waits ABC-103 "$PR3"
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_of "$B2" "$PR2" OPEN "$B1")" "$(pr_of "$B3" "$PR3" OPEN "$B2")"
+  rm -f "$TMP/gh-calls.log"
+  merges_pass
+  [ "$(gh_stacks api)" = '1 7 8 9' ] || fail "did not put the third slice's pull request on top of the stack: '$(gh_stacks api)' $MERGES_OUT"
+  [ "$(gh_rest | grep '^POST')" = 'POST repos/acme/api/stacks/1/add {"pull_requests":[9]}' ] ||
+    fail "did not add the third slice's pull request alone to stack 1: $(gh_rest)"
+  case $("$E" task stack demo ABC-103) in
+    "ABC-103 is stacked on ABC-102."*$'\n'"  api        $B2 at "*", in a stack on GitHub") ;;
+    *) fail "task stack does not say the third slice is in a stack on GitHub: $("$E" task stack demo ABC-103)" ;;
+  esac
+  # The next pass asks GitHub nothing of the stack.
+  rm -f "$TMP/gh-calls.log"
+  linear_next
+  merges_pass
+  [ -z "$(gh_rest)" ] || fail "asked GitHub about the stack again: $(gh_rest)"
+}
+
+# Where GitHub does not let the repo stack pull requests, as where stacks
+# are not turned on for it, it refuses the stack: the pass says so, notes
+# why under merges/, and asks it no more, and the pull request goes into the
+# slice below's branch as it is. Once the one below merges, ocnus's watch
+# moves it into the default branch itself, as with no stack on GitHub.
+stack_leaves_a_plain_pull_request_where_github_refuses_a_stack() {
+  two_waiting_demo
+  merges_pass
+  case $(gh_rest) in
+    *'POST repos/acme/api/stacks {"pull_requests":[7,8]}'*) ;;
+    *) fail "did not ask GitHub for a stack: $(gh_rest)" ;;
+  esac
+  case $MERGES_OUT in
+    *"ABC-102 in 'demo': $PR2 was not put in a stack on GitHub: GitHub would not stack it on $PR1: Stacked pull requests are not enabled for this repository. It goes into $B1 as it is."*) ;;
+    *) fail "the pass did not say GitHub refused the stack: $MERGES_OUT" ;;
+  esac
+  grep -q '^api GitHub would not stack it on ' "$HOME/.config/ocnus/merges/demo/ABC-102.unstacked" 2>/dev/null ||
+    fail "did not note under merges/ that GitHub refused it: $(cat "$HOME/.config/ocnus/merges/demo/ABC-102.unstacked" 2>&1)"
+  [ "$("$E" task stack demo ABC-102 --json | jq -c '.repos[0] | has("stack")')" = false ] ||
+    fail "task stack says the pull request is in a stack: $("$E" task stack demo ABC-102 --json)"
+  [ "$("$E" task stack demo ABC-101 --json)" = '{"space":"demo","card":"ABC-101","below":null,"repos":[]}' ] ||
+    fail "task stack says the slice below is in a stack: $("$E" task stack demo ABC-101 --json)"
+  rm -f "$TMP/gh-calls.log"
+  linear_next
+  merges_pass
+  [ -z "$(gh_rest)" ] || fail "asked GitHub for a stack again: $(gh_rest)"
+  merge_on_origin "$API" "$B1"
+  gh_now "$(pr_of "$B1" "$PR1" MERGED)" "$(pr_of "$B2" "$PR2" OPEN "$B1")"
+  ANSWERS=()
+  merge_answers ABC-101
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(retargets)" = "pr edit $PR2 --base main" ] || fail "did not move the pull request into main itself: $MERGES_OUT"
+  [ "$(on_origin "$API" "$B2")" = "$(head_of "$W2")" ] || fail "did not push the rebased branch: $MERGES_OUT"
+}
+
+# A pull request already in a stack on GitHub with the one below it, as one
+# put there with GitHub's own tools, is recorded as it is: the pass asks
+# GitHub to make no stack, and `task stack` says so of both slices.
+stack_records_a_stack_made_on_github() {
+  two_waiting_demo
+  gh_stack_made api main 7 8
+  merges_pass
+  [ -z "$(gh_rest | grep '^POST' || true)" ] || fail "asked GitHub for a stack that was made already: $(gh_rest)"
+  case $MERGES_OUT in
+    *"ABC-102 in 'demo': $PR2 is in a stack on GitHub"*) ;;
+    *) fail "the pass did not say the pull request is in a stack on GitHub: $MERGES_OUT" ;;
+  esac
+  [ "$("$E" task stack demo ABC-102 --json | jq -c '.repos[0].stack')" = 1 ] ||
+    fail "task stack does not say the second slice is in stack 1: $("$E" task stack demo ABC-102 --json)"
+  [ "$("$E" task stack demo ABC-101 --json | jq -c '{below, base: .repos[0].base, stack: .repos[0].stack}')" = '{"below":null,"base":"main","stack":1}' ] ||
+    fail "task stack does not say the first slice is at the bottom of stack 1, on main: $("$E" task stack demo ABC-101 --json)"
+}
+
+# ABC-102 and ABC-101 as two_waiting_demo has them, with stacks on for api on
+# GitHub, and a pass of the watch that puts their pull requests in a stack
+# there.
+github_stack_demo() {
+  gh_stacks_on api
+  two_waiting_demo
+  merges_pass
+  [ "$(gh_stacks api)" = '1 7 8' ] || fail "the pull requests are not in a stack on GitHub: '$(gh_stacks api)' $MERGES_OUT"
+}
+
+# Once the pull request below merges, GitHub rebases the branch of the one
+# above onto the default branch, pushing it with force, and moves its pull
+# request there itself. ocnus's watch records the merge below, then takes
+# the branch as GitHub pushed it into the worktree above, and records it on
+# the default branch, with no rebase, push or move of its own. The pass
+# after it leaves it as it is.
+stack_takes_what_github_pushed_once_the_one_below_merges() {
+  github_stack_demo
+  local below pushed
+  below=$(head_of "$W1")
+  merge_on_origin "$API" "$B1"
+  gh_rebases "$API" "$B2" main "$below" || fail "could not rebase the branch above as GitHub does"
+  pushed=$(on_origin "$API" "$B2")
+  gh_now "$(pr_of "$B1" "$PR1" MERGED)" "$(pr_of "$B2" "$PR2" OPEN main)"
+  rm -f "$TMP/gh-calls.log"
+  ANSWERS=()
+  merge_answers ABC-101
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(merged_rows ABC-101)" = 1 ] || fail "did not record the merge below: $MERGES_OUT"
+  [ -z "$(retargets)" ] || fail "moved a pull request that GitHub moves: $(retargets)"
+  [ "$(head_of "$W2")" = "$pushed" ] || fail "the worktree above is not on what GitHub pushed: $MERGES_OUT"
+  [ "$(on_origin "$API" "$B2")" = "$pushed" ] || fail "pushed the branch above over GitHub's: $MERGES_OUT"
+  [ -z "$(git -C "$W2" status --porcelain)" ] || fail "left the worktree changed: $(git -C "$W2" status --porcelain)"
+  [ "$("$E" task stack demo ABC-102 --json | jq -r '.repos[0].base')" = main ] || fail "task stack does not say api is on main"
+  case $MERGES_OUT in
+    *"ABC-102 in 'demo': ABC-101 has merged, so api: on main at "*", where GitHub moved its pull request in its stack, taken as GitHub rebased it"*) ;;
+    *) fail "the watch did not say it took what GitHub pushed: $MERGES_OUT" ;;
+  esac
+  [ -z "$(sends)" ] || fail "woke the agent: $(sends)"
+  rm -f "$TMP/gh-calls.log"
+  linear_next
+  merges_pass
+  [ "$(head_of "$W2")" = "$pushed" ] || fail "the next pass changed the worktree: $MERGES_OUT"
+  [ -z "$(gh_calls | grep -v '^graphql ')" ] || fail "the next pass asked GitHub more than the pass's one call: $(gh_calls)"
+}
+
+# Till GitHub has rebased the branch above and moved its pull request, the
+# watch waits for it, and moves nothing itself.
+stack_waits_for_github_to_move_the_one_above() {
+  github_stack_demo
+  local head before
+  head=$(head_of "$W2") before=$(on_origin "$API" "$B2")
+  merge_on_origin "$API" "$B1"
+  gh_now "$(pr_of "$B1" "$PR1" MERGED)" "$(pr_of "$B2" "$PR2" OPEN "$B1")"
+  ANSWERS=()
+  merge_answers ABC-101
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(merged_rows ABC-101)" = 1 ] || fail "did not record the merge below: $MERGES_OUT"
+  [ "$(head_of "$W2")" = "$head" ] || fail "changed the worktree above before GitHub moved it: $MERGES_OUT"
+  [ "$(on_origin "$API" "$B2")" = "$before" ] || fail "pushed the branch above: $MERGES_OUT"
+  [ -z "$(retargets)" ] || fail "moved the pull request above: $(retargets)"
+  [ "$("$E" task stack demo ABC-102 --json | jq -r '.repos[0].base')" = "$B1" ] || fail "recorded the branch above on main"
+  case $MERGES_OUT in
+    *"ABC-102 in 'demo': ABC-101 has merged, and api's pull request is in a stack on GitHub, which moves it into the default branch, rebased there, as it has not yet"*) ;;
+    *) fail "the watch did not say it waits for GitHub: $MERGES_OUT" ;;
+  esac
+}
+
+# Once the slice above's pull request merges too, its task is finished,
+# though GitHub rebased its branch while its agent worked, so that the pass
+# could not take it before: the worktree is moved to the head GitHub merged,
+# which it holds nothing beyond, and then removed.
+stack_finishes_a_slice_github_rebased() {
+  github_stack_demo
+  local below
+  below=$(head_of "$W1")
+  merge_on_origin "$API" "$B1"
+  gh_rebases "$API" "$B2" main "$below" || fail "could not rebase the branch above as GitHub does"
+  gh_now "$(pr_of "$B1" "$PR1" MERGED)" "$(pr_of "$B2" "$PR2" OPEN main)"
+  agent_is working
+  ANSWERS=()
+  merge_answers ABC-101
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(merged_rows ABC-101)" = 1 ] || fail "did not record the merge below: $MERGES_OUT"
+  git -C "$W2" merge-base --is-ancestor "$(on_origin "$API" "$B2")" HEAD && fail "took GitHub's branch while its agent works"
+  merge_on_origin "$API" "$B2"
+  gh_now "$(pr_of "$B2" "$PR2" MERGED)"
+  core_terminals
+  ANSWERS=()
+  merge_answers ABC-102
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(merged_rows ABC-102)" = 1 ] || fail "did not record the merge above: $MERGES_OUT"
+  [ ! -e "$T/abc-102-second-slice" ] || fail "did not finish the task above: $MERGES_OUT $("$E" task log demo ABC-102 2>&1 | tail -n 3)"
+  case $MERGES_OUT in
+    *"  stack     api's worktree was moved to "*", the head of $PR2 as GitHub merged it"*) ;;
+    *) fail "did not say it moved the worktree to what GitHub merged: $MERGES_OUT" ;;
+  esac
+}
+
+# Merging the top pull request of a stack on GitHub merges each one below
+# it too, from the bottom, as GitHub does. The watch's next pass records each
+# of the three, moves each card to Done, and finishes each task.
+stack_records_each_slice_one_merge_brings_in() {
+  gh_stacks_on api
+  three_slices_demo
+  git -C "$W3" push -q -u origin "$B3"
+  linear_next "$(blocks_answer ABC-103 'In Progress')"
+  reviewed ABC-103
+  pr_waits ABC-103 "$PR3"
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_of "$B2" "$PR2" OPEN "$B1")" "$(pr_of "$B3" "$PR3" OPEN "$B2")"
+  merges_pass
+  [ "$(gh_stacks api)" = '1 7 8 9' ] || fail "the three are not in a stack on GitHub: '$(gh_stacks api)' $MERGES_OUT"
+  local card
+  merge_on_origin "$API" "$B1"
+  merge_on_origin "$API" "$B2"
+  merge_on_origin "$API" "$B3"
+  gh_now "$(pr_of "$B1" "$PR1" MERGED)" "$(pr_of "$B2" "$PR2" MERGED)" "$(pr_of "$B3" "$PR3" MERGED)"
+  core_terminals
+  ANSWERS=()
+  merge_answers ABC-101
+  merge_answers ABC-102
+  merge_answers ABC-103
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  for card in ABC-101 ABC-102 ABC-103; do
+    [ "$(merged_rows "$card")" = 1 ] || fail "did not record $card's merge in the pass: $MERGES_OUT"
+  done
+  [ "$(changes_sent | grep -c '')" = 3 ] || fail "did not move each of the three to Done: $(changes_sent)"
+  [ ! -e "$T/abc-101-first-slice" ] && [ ! -e "$T/abc-102-second-slice" ] && [ ! -e "$T/abc-103-third-slice" ] ||
+    fail "did not finish each task: $(ls "$T") $MERGES_OUT"
+}
+
+# A stack on GitHub merges only while each branch in it sits on the newest
+# commit of the one below. Once the default branch moves ahead, the watch
+# rebases the bottom slice onto it and pushes its branch with lease, then in
+# the same pass rebases the slice above onto that and pushes it, the bottom
+# slice first: each holds its own commits alone, and no agent is woken.
+stack_brings_a_stack_on_github_up_to_date_with_main() {
+  github_stack_demo
+  local main
+  commit_on_origin "$API" main other.txt 'from another card'
+  main=$(on_origin "$API" main)
+  linear_next
+  merges_pass
+  git -C "$W1" merge-base --is-ancestor "$main" HEAD || fail "the bottom slice is not on main's newest commit: $MERGES_OUT"
+  [ "$(own_commits "$W1" "$main")" = 'change one.txt' ] || fail "the bottom slice holds other commits than its own: $(own_commits "$W1" "$main")"
+  [ "$(on_origin "$API" "$B1")" = "$(head_of "$W1")" ] || fail "did not push the bottom slice: $MERGES_OUT"
+  git -C "$W2" merge-base --is-ancestor "$(head_of "$W1")" HEAD || fail "the slice above is not on the bottom slice's new branch: $MERGES_OUT"
+  [ "$(own_commits "$W2" "$(head_of "$W1")")" = 'change two.txt' ] || fail "the slice above holds other commits than its own"
+  [ "$(on_origin "$API" "$B2")" = "$(head_of "$W2")" ] || fail "did not push the slice above: $MERGES_OUT"
+  [ -z "$(retargets)" ] || fail "moved a pull request: $(retargets)"
+  [ -z "$(sends)" ] || fail "woke an agent: $(sends)"
+  case $MERGES_OUT in
+    *"ABC-101 in 'demo': its default branch has moved ahead, so api: on main at "*", rebased and pushed"*"ABC-102 in 'demo': ABC-101's branch has moved, so api: on $B1 at "*", rebased and pushed"*) ;;
+    *) fail "the watch did not bring the bottom slice up to date first, then the one above: $MERGES_OUT" ;;
+  esac
+  [ "$("$E" task stack demo ABC-101 --json | jq -r '.repos[0].commit')" = "$main" ] || fail "task stack does not say the bottom slice sits on main's newest commit"
+}
+
+# The bottom slice's agents in their tasks' tabs: ABC-101's in t2, with the
+# status $1, and ABC-102's in t1, its turn over.
+bottom_agent_is() {
+  core_terminals abc-101-first-slice:t2 abc-102-second-slice:t1
+  hc_term t1 idle
+  hc_term t2 "$1"
+}
+
+# The bottom slice's branch is pushed with lease, against the commit this
+# machine last saw on GitHub: when it has moved there since, as with a
+# commit pushed from elsewhere, GitHub refuses the push, the commit stays
+# there, the worktree is left as it was, and the agent is woken once.
+stack_rebases_the_bottom_slice_only_with_lease() {
+  github_stack_demo
+  bottom_agent_is idle
+  local head pushed
+  commit_on_origin "$API" main other.txt 'from another card'
+  commit_on_origin "$API" "$B1" elsewhere.txt 'pushed from elsewhere'
+  head=$(head_of "$W1") pushed=$(on_origin "$API" "$B1")
+  linear_next
+  merges_pass
+  [ "$(on_origin "$API" "$B1")" = "$pushed" ] || fail "pushed over the commit pushed from elsewhere: $MERGES_OUT"
+  [ "$(head_of "$W1")" = "$head" ] || fail "left the worktree on another commit: $MERGES_OUT"
+  [ -z "$(git -C "$W1" status --porcelain)" ] || fail "left the worktree changed"
+  case $(sends) in
+    *"send t2 ocnus-merges: $PR1 is at the bottom of a stack on GitHub"*"GitHub refused the push of api's $B1"*) ;;
+    *) fail "did not wake the agent, saying GitHub refused the push: $(sends) $MERGES_OUT" ;;
+  esac
+  linear_next
+  merges_pass
+  [ "$(sends | grep -c 't2 ')" = 1 ] || fail "woke the agent again: $(sends)"
+  [ "$(on_origin "$API" "$B1")" = "$pushed" ] || fail "the next pass pushed over the commit pushed from elsewhere"
+}
+
+# While the bottom slice's agent works in its worktree, the pass leaves it
+# as it is when the default branch moves ahead, its HEAD, its files and its
+# branch on GitHub, and brings it up to date at a pass after its turn ends.
+stack_leaves_the_bottom_slice_to_a_working_agent() {
+  github_stack_demo
+  bottom_agent_is working
+  local head files before
+  commit_on_origin "$API" main other.txt 'from another card'
+  printf 'not yet\n' > "$W1/scratch.txt"
+  head=$(head_of "$W1") files=$(ls -a "$W1") before=$(on_origin "$API" "$B1")
+  linear_next
+  merges_pass
+  [ "$(head_of "$W1")" = "$head" ] || fail "changed the worktree's HEAD while its agent works"
+  [ "$(ls -a "$W1")" = "$files" ] || fail "changed the worktree's files while its agent works"
+  [ "$(cat "$W1/scratch.txt")" = 'not yet' ] || fail "changed a file the agent was writing"
+  [ "$(on_origin "$API" "$B1")" = "$before" ] || fail "pushed the branch while its agent works"
+  case $MERGES_OUT in *"ABC-101 in 'demo': its default branch has moved ahead, but its agent is at work"*) ;; *) fail "did not say it waits for the agent: $MERGES_OUT" ;; esac
+  rm -f "$W1/scratch.txt"
+  bottom_agent_is idle
+  linear_next
+  merges_pass
+  git -C "$W1" merge-base --is-ancestor "$(on_origin "$API" main)" HEAD || fail "did not bring it up to date once its agent's turn ended: $MERGES_OUT"
+  [ "$(on_origin "$API" "$B1")" = "$(head_of "$W1")" ] || fail "did not push it once its agent's turn ended"
+}
+
+# `task restack` brings the bottom slice of a stack on GitHub up to date
+# with the default branch too, by the same rebase, pushed with lease.
+stack_restacks_the_bottom_slice() {
+  github_stack_demo
+  local out main
+  commit_on_origin "$API" main other.txt 'from another card'
+  out=$("$E" task restack demo ABC-101 2>&1) || fail "task restack exited non-zero: $out"
+  main=$(git -C "$W1" rev-parse origin/main)
+  case $out in
+    *"ABC-101's branches are up to date:"*"api: on main at $(printf '%s' "$main" | cut -c1-12), rebased and pushed"*) ;;
+    *) fail "task restack did not rebase the bottom slice onto main and push it: $out" ;;
+  esac
+  [ "$(own_commits "$W1" origin/main)" = 'change one.txt' ] || fail "the bottom slice holds other commits than its own"
+  [ "$(on_origin "$API" "$B1")" = "$(head_of "$W1")" ] || fail "did not push the bottom slice"
+}
+
 # In ocnus's own code, --force is only ever given to git with lease, to push
 # a stacked slice's own branch, once, in stack.sh, beside two worktree
 # remove --force: task.sh's, which it had before it, for a half-made task,
@@ -945,4 +1289,10 @@ CASES="stack_off_holds_the_slice_above stack_starts_the_slice_above_on_the_slice
   stack_moves_a_change_below_into_every_slice_above stack_leaves_a_change_below_to_a_working_agent
   stack_wakes_an_agent_once_for_a_change_below_that_conflicts stack_moves_a_change_below_only_with_lease
   stack_keeps_the_watch_running_while_a_stack_is_open
+  stack_links_the_pull_requests_into_a_stack_on_github stack_leaves_a_plain_pull_request_where_github_refuses_a_stack
+  stack_records_a_stack_made_on_github
+  stack_takes_what_github_pushed_once_the_one_below_merges stack_waits_for_github_to_move_the_one_above
+  stack_finishes_a_slice_github_rebased stack_records_each_slice_one_merge_brings_in
+  stack_brings_a_stack_on_github_up_to_date_with_main stack_rebases_the_bottom_slice_only_with_lease
+  stack_leaves_the_bottom_slice_to_a_working_agent stack_restacks_the_bottom_slice
   stack_forces_only_with_lease"
