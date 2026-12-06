@@ -236,6 +236,11 @@ instead, or change something. Approving runs task start, and no setting
 approves a quick card: the agent waits for you, with the breakdown approval
 off too. A card that fails a quick test, or that you want in full, gets the
 full write-up in the same tab. --quick is refused on a research card.
+Without --quick, sdlc-define offers the quick path itself: a card that looks
+small enough by those tests goes on to sdlc-quick in place of being defined,
+and you are asked that one question, with the breakdown approval off too. A
+card sdlc-quick then refuses, or that you want in full, is written up in
+full, and is not offered the quick path again.
 A card Linear says is typed research asks a question instead of a change.
 Its agent, in a tab of the same name, answers the question with the
 sdlc-research skill: it reads the space's repos and the web, runs code such
