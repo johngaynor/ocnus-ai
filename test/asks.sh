@@ -1723,7 +1723,7 @@ needs_you_mod_asks_ocnus() {
 # question whose used has no text, as when it is null or missing. opened.js
 # draws no cost of its own, so Conversation shows the entry's line. redraw()
 # compares used's text, so a change in the cost redraws, and the cost comes
-# with the questions, so main.js runs no command it did not run before. The
+# with the questions, so main.js runs no command for it. The
 # mod words nothing of the cost itself: its labels, not the whole card, and
 # when there is none are ocnus's to say. Its sample, which `herdr-app check`
 # draws, has a merge with a cost, ABC-1, which it also opens on
@@ -1766,12 +1766,14 @@ needs_you_shows_a_merges_cost() {
   done
   # A change in the cost redraws.
   case $(needs_you_method 'redraw(') in *'q.used?.text'*) ;; *) fail "redraw() does not compare the merge's cost" ;; esac
-  # The cost comes with the questions, from task asks: main.js runs what it ran before.
+  # The cost comes with the questions, from task asks: main.js runs no command
+  # for it, only these, of which linear place is the opened agent's slices.
   [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -oE 'this\.ocnus\((\[[^]]*\]|refresh)' | LC_ALL=C sort)" = \
     "$(printf '%s\n' 'this.ocnus(["space", "ls", "--json"]' 'this.ocnus(["task", "answer", space, q.card, q.id, option]' \
       'this.ocnus(["task", "asks", space, "--json"]' 'this.ocnus(["task", "log", open.space, open.card, "--json"]' \
-      'this.ocnus(["task", "ls", space, "--json"]' 'this.ocnus(refresh' | LC_ALL=C sort)" ] ||
-    fail "main.js runs a command it did not run before: $(printf '%s\n' "$NEEDS_YOU_CODE" | grep -oE 'this\.ocnus\((\[[^]]*\]|refresh)')"
+      'this.ocnus(["task", "ls", space, "--json"]' 'this.ocnus(["linear", "place", open.card, "--json"]' \
+      'this.ocnus(refresh' | LC_ALL=C sort)" ] ||
+    fail "main.js runs other commands than these: $(printf '%s\n' "$NEEDS_YOU_CODE" | grep -oE 'this\.ocnus\((\[[^]]*\]|refresh)')"
 
   # The sample: ABC-1's merge has a cost, as the card's own example words it,
   # ABC-10's has none, and ABC-1 opens on Conversation, with a log of its own.

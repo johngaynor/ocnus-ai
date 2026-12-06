@@ -6,14 +6,16 @@
 //
 // Its header has the card's ID and title, its word in its mark's colour, a
 // link to each of its pull requests and the eight steps. Under it are the
-// card's brief, then two tabs: Conversation, the agent's own terminal, and
-// Trace, the card's latest run on one timeline (trace.js).
+// card's brief, with where the card sits among slices under it, then two
+// tabs: Conversation, the agent's own terminal, and Trace, the card's latest
+// run on one timeline (trace.js).
 //
 // What it draws arrives from the ocnus command, which main.js runs: the card's
 // JSON from `ocnus task log <space> <card> --json`, with where the card
 // stands, its word and mark as the card list shows them, its pull requests,
-// the terminal Herdr shows its agent in and its Trace; and its brief from
-// `ocnus task brief <space> <card> --json`. It holds no rules about steps,
+// the terminal Herdr shows its agent in and its Trace; its brief from
+// `ocnus task brief <space> <card> --json`; and where it sits among slices
+// from `ocnus linear place <card> --json`. It holds no rules about steps,
 // agents or hand-offs, runs no command, and shows a question only through the
 // entry the list draws for it (entry() in main.js), whose buttons and rows do
 // what they do in the list.
@@ -85,6 +87,9 @@ const has = (v) => typeof v === "string" && v.trim() !== "";
 //                        and what task log said when it could not read it
 //   brief, why, making   its brief or why there is none, and whether one is
 //                        being made now
+//   slices, slicesWhy    where it sits among slices, from linear place, null
+//                        before the first read, and what linear place said
+//                        when it could not say
 //   entries              its questions, as the list draws them
 //   next                 the card Next needing you opens, or null
 //   tab, chosen          the tab showing, and the step chosen in the Trace
@@ -156,7 +161,9 @@ function step(s, color, t) {
 
 // The brief: Task, So far and Now, with how long ago it was made, and
 // Refresh, which makes a new one. While one is being made it says so, and
-// with none it says why in a line.
+// with none it says why in a line. Where the card sits among slices comes
+// last, outside both, so that it shows whether or not there is a brief, and
+// while one is being made.
 function briefOf(view, o, t) {
   const b = o.brief;
   let note = "";
@@ -172,7 +179,36 @@ function briefOf(view, o, t) {
     .when(Boolean(b) && !o.making, (el) => el.children(parts.map(([label, text]) =>
       div().text_size(12.5).whitespace_normal().text_color(t.foreground).child(`${label}: ${text ?? ""}`))))
     .when(!b && !o.making && has(o.why), (el) => el.child(div().text_size(12).whitespace_normal()
-      .text_color(t.dim).child(o.why)));
+      .text_color(t.dim).child(o.why)))
+    .children(slicesOf(o, t));
+}
+
+// Where the card sits among slices, as `linear place` gives it: each list's
+// line, such as Slice 2 of 3 of ABC-100 Orders, then a row for each slice.
+// When linear place could not say, what it said, in a dim line in their
+// place. Nothing for a card with neither a parent nor slices of its own, or
+// before the first read.
+function slicesOf(o, t) {
+  if (has(o.slicesWhy)) return [div().text_size(12).whitespace_normal().text_color(t.dim).child(o.slicesWhy)];
+  const lists = Array.isArray(o.slices?.lists) ? o.slices.lists : [];
+  return lists.map((list, i) => v_flex().pt(4).gap(2)
+    .child(div().text_size(12.5).font_medium().whitespace_normal().text_color(t.foreground)
+      .child(String(list?.line ?? "")))
+    .children((Array.isArray(list?.slices) ? list.slices : [])
+      .map((s, j) => sliceRow(`opened-slice-${i}-${j}`, s, t))));
+}
+
+// One slice's row: its ID, its status in Linear and its title, cut short to
+// fit, with the whole title on hover. The open card's row is bright and
+// marked →.
+function sliceRow(id, s, t) {
+  const on = s?.current === true;
+  return h_flex().gap(8).items_center().text_size(12)
+    .child(div().w(12).flex_none().text_color(t.foreground).child(on ? "→" : ""))
+    .child(div().flex_none().text_color(on ? t.foreground : t.dim).child(String(s?.id ?? "")))
+    .child(div().flex_none().text_color(on ? t.foreground : t.muted).child(String(s?.status?.name ?? "")))
+    .child(div().id(id).flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted)
+      .tooltip(String(s?.title ?? "")).child(String(s?.title ?? "")));
 }
 
 // Conversation and Trace, Conversation first, and "Next needing you →",
