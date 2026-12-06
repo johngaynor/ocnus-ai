@@ -11,8 +11,8 @@ The human reads the card, not the session. So everything they need goes on the c
 
 ## What this step never does
 
-- **Run code only in the card's task.** `ocnus task new` made it for this card, from each repo's latest default branch: a worktree of each of the space's repos, detached there, so that it is on no branch. Run tests, scripts and builds in those worktrees, and install what they need into the worktree, the way the repo's docs say, such as its dependencies. Never run code in a repo's own checkout, the folder the space's links lead to, and install nothing on the machine itself, such as with `brew` or a global `npm install`.
-- **Change nothing in the space but the task.** Your profile has no Edit or Write tool: edit no file yourself, and change no repo's own checkout. What your runs write, such as a test's output or a build, stays in the task's worktrees, and goes with them when the task is thrown away. Run no git command that changes a repo rather than the worktree it runs in, such as `git fetch`, `git pull` or `git stash`, and leave each worktree on no branch, so that the task is thrown away whole.
+- **Run code only in the card's task.** `ocnus task new` made it for this card, from each repo's latest default branch: a worktree of each of the space's repos, detached there, so that it is on no branch. Run tests and scripts in those worktrees, and install what they need into the worktree, the way the repo's docs say, such as its dependencies. Never run code in a repo's own checkout, the folder the space's links lead to, and install nothing on the machine itself, such as with `brew` or a global `npm install`.
+- **Change nothing in the space but the task.** Your profile has no Edit or Write tool: edit no file yourself, and change no repo's own checkout. What your runs write, such as a test's output or compiled files, stays in the task's worktrees, and goes with them when the task is thrown away. Run no git command that changes a repo rather than the worktree it runs in, such as `git fetch`, `git pull` or `git stash`, and leave each worktree on no branch, so that the task is thrown away whole.
 - **Commit nothing. Push nothing and open no pull request.** Make no branch, worktree or task of your own, and don't run `ocnus task start`.
 - **Change nothing in Linear but this card's three sections**, written with the commands below. Make no card, and leave the card's description and type, and every other card, as they are.
 
@@ -45,7 +45,7 @@ The card's original description is left as it is, at the top. The command puts e
 Look for the answer where it is most likely to be, and keep the material as you go:
 
 - **The space's repos.** Their code, docs, tests and history: find files with `ls` and `git grep`, read them with Read, and see how they came to be with `git log` and `git show`.
-- **Running code.** When reading would not settle it, run what would, in the task's worktrees: a test, a script or a build, such as a test that fails to show a bug. Install what it needs first, as the first rule says, and keep each command and what it printed for the Notes.
+- **Running code.** When reading would not settle it, run what would, in the task's worktrees: a test or a script, such as a test that fails to show a bug. Install what it needs first, as the first rule says, and keep each command and what it printed for the Notes.
 - **The web.** Search with WebSearch, and read what it finds with WebFetch. Prefer the primary source, such as a library's or a tool's own docs, its source code, a standard or a changelog, to a post about it, and note when each was written, since what it says may have changed since.
 - **Linear.** A related card, read with `ocnus linear read <card ID>`.
 
