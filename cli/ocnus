@@ -96,13 +96,15 @@ Usage:
                                        bottom slice of a stack on GitHub is rebased onto its
                                        default branch. A rebase that conflicts stops there, for
                                        you to settle; run it again once it is, to push and record it
-  ocnus brainstorm <space> [--new | --close <chat>] [--json]
+  ocnus brainstorm <space> [--new | --close <chat> | --show <chat>] [--json]
                                        find the space's Brainstorm chats, Claude chats outside the
                                        card flow that the vibe layout shows as tabs, or start one
                                        in herdr-core when none is running, and say which terminal
-                                       each is, in the order of their tabs; --new starts another,
-                                       and --close ends one at once, by the ID --json gives it
-                                       (--json for programs)
+                                       each is, in the order of their tabs, and which one shows;
+                                       after a restart of the machine, it starts each again with
+                                       its conversation; --new starts another, --close ends one at
+                                       once, and --show has one show, each by the ID --json gives
+                                       it (--json for programs)
   ocnus linear key                    save your Linear API key, so ocnus can read and write Linear cards
                                        (it says when the key can read cards but not change them)
   ocnus linear read <card> [--json]    print a card whole: its head, with the cards that block it,
