@@ -278,9 +278,12 @@ breakdown_hands_off_the_settings_approval() {
 
 # With it off, breakdown still asks, and waits, when it has a doubt to raise:
 # each doubt the skill says to raise when it asks. The questions define and
-# plan ask are theirs, and the setting is not theirs to read.
+# plan ask are theirs, and the setting is not theirs to read: plan never
+# names it, and define names it only to say that it does not count where it
+# hands a card that looks quick on to the quick step, and never the command
+# that reads it.
 breakdown_still_asks_a_doubt_with_the_approval_off() {
-  local skill=$REPO/skills/sdlc-breakdown/SKILL.md want s
+  local skill=$REPO/skills/sdlc-breakdown/SKILL.md define=$REPO/skills/sdlc-define/SKILL.md want
   section_says 'Ask the human to approve' "$(breakdown_section '### Ask the human to approve')" \
     '**`"breakdown": false`, and you have a doubt to raise**: ask the human, as below, and put the doubt in the summary.' \
     'a sub-issue that looks too big to stay one piece' 'more than six slices' \
@@ -291,10 +294,12 @@ breakdown_still_asks_a_doubt_with_the_approval_off() {
       'if it is large, say so when you ask the human to approve.'; do
     grep -qF -- "$want" "$skill" || fail "sdlc-breakdown no longer says: $want"
   done
-  for s in sdlc-define sdlc-plan; do
-    ! grep -qiE 'ocnus approval|breakdown approval' "$REPO/skills/$s/SKILL.md" ||
-      fail "$s mentions the breakdown approval, which is breakdown's alone"
-  done
+  ! grep -qiE 'ocnus approval|breakdown approval' "$REPO/skills/sdlc-plan/SKILL.md" ||
+    fail "sdlc-plan mentions the breakdown approval, which is breakdown's alone"
+  ! grep -qiF 'ocnus approval' "$define" ||
+    fail "sdlc-define names the command that reads the breakdown approval, which is breakdown's alone to read"
+  ! grep -i 'breakdown approval' "$define" | grep -qvF 'whatever the breakdown approval says' ||
+    fail "sdlc-define mentions the breakdown approval elsewhere than where it hands a card on to the quick step: $(grep -n -i 'breakdown approval' "$define")"
 }
 
 # Breakdown finds every other card that the card, or one of its slices,
@@ -2187,10 +2192,93 @@ task_quick_prompt_drives_the_quick_path() {
   done
 }
 
+# The five quick tests as the skill $1 lists them, a line each: its numbered
+# lines that open with a test's name in bold.
+quick_tests_of() { grep -E '^[1-5]\. \*\*[^*]+\.\*\* ' "$REPO/skills/$1/SKILL.md" 2>/dev/null; }
+
+# What sdlc-define says before it sets the type, on one line: its Before you
+# write anything section, down to the heading of Set the type.
+define_before_the_type() {
+  sed -n '/^## Before you write anything$/,/^## 1\. Set the type$/p' "$REPO/skills/sdlc-define/SKILL.md" 2>/dev/null | tr '\n' ' '
+}
+
+# sdlc-define offers the quick path on a card started without --quick. A card
+# looks quick by the five quick tests, which it lists as sdlc-quick does, word
+# for word, and judges from the card's text and the space's doc, reading no
+# code: a test left in doubt is not passed. It hands such a card on to the
+# quick step with next: quick, in a block it shows, whose summary says why
+# the card looks quick, before it sets the type, so in Before you write
+# anything, and changes nothing on the card. The human's one question is then
+# the quick step's, whatever the breakdown approval says: sdlc-quick gives
+# the short sections with it, in its message, and its three answers are the
+# ones quick_asks_the_human_once_with_three_answers pins. The first message
+# of task new says what quick is, that sdlc-quick always asks the human, and
+# to run task start once it hands off with next: start.
+define_hands_a_card_that_looks_quick_on_to_the_quick_step() {
+  local skill=$REPO/skills/sdlc-define/SKILL.md prompt=$REPO/prompts/task-new.md text before tests want
+  [ -f "$skill" ] || { fail "there is no skills/sdlc-define/SKILL.md"; return; }
+  text=$(cat "$skill")
+  tests=$(quick_tests_of sdlc-quick)
+  [ "$(grep -c '' <<< "$tests")" = 5 ] || { fail "sdlc-quick does not list its five quick tests, a numbered line each: $tests"; return; }
+  [ "$(quick_tests_of sdlc-define)" = "$tests" ] ||
+    fail "sdlc-define does not name the five quick tests as sdlc-quick lists them: $(quick_tests_of sdlc-define)"
+  case $text in
+    *"ocnus task handoff <space> <card ID> <<'EOF'"$'\n'"step: define"$'\n'"status: done"$'\n'"next: quick"$'\n'"summary: <card ID> looks quick: <why, by the five quick tests>. It goes on to the quick path."$'\n'"EOF"*) ;;
+    *) fail "sdlc-define does not show the block that hands a card that looks quick on to the quick step, saying why it looks quick" ;;
+  esac
+  [ "$(grep -c '^next: quick$' "$skill")" = 1 ] || fail "sdlc-define shows next: quick $(grep -c '^next: quick$' "$skill") times, not once"
+  before=$(define_before_the_type)
+  for want in 'step: define status: done next: quick' 'See whether the card looks quick' \
+      "The one question the human answers is then the quick step's: it carries the short sections, and their approval there both takes the quick path and approves the card" \
+      'A card looks quick when it passes all five quick tests' \
+      "Judge them from what you have read by now, the card's text and the space's doc, and read no code for it" \
+      'the quick step reads the code and applies the tests again' \
+      'When what you have read leaves a test in doubt, the card does not look quick' \
+      'Hand a card that looks quick on before you set its type, and change nothing on the card' \
+      'The step that follows is the quick step: go straight on with the `sdlc-quick` skill, in this session' \
+      'It always asks the human to approve the card, whatever the breakdown approval says: no setting approves a quick card'; do
+    case $before in *"$want"*) ;; *) fail "sdlc-define does not say, before it sets the type: $want" ;; esac
+  done
+  for want in 'Give the human what they approve from, without opening Linear: the type, the Specification and the Plan, as they are on the card' \
+      'end your message with the sections and, below them, the block the command printed'; do
+    case $(quick_skill) in *"$want"*) ;; *) fail "sdlc-quick does not say, of the question it asks: $want" ;; esac
+  done
+  for want in '`quick` is the sdlc-quick skill, which always asks me to approve the card itself' \
+      'sdlc-define hands a card that looks small enough on to the quick path, with `next: quick`' \
+      'No setting approves a quick card: sdlc-quick always asks me, and waits for my answer, whatever the breakdown approval says' \
+      'When sdlc-quick hands off with `next: start`, I have approved the card: run `ocnus task start {space} {card}` yourself, once, as soon as that hand-off is recorded'; do
+    grep -qF -- "$want" "$prompt" || fail "the task-new prompt does not say: $want"
+  done
+}
+
+# Define offers the quick path once, and only on a card with nothing written
+# up yet. In a session that has run sdlc-quick the quick path has ended for
+# the card, because the quick step refused it or the human took the full
+# write-up instead, so define hands nothing on and writes the card up as it
+# does without the offer. So does it for a card that does not look quick, and
+# for one with a section already, which the quick step would refuse. The
+# first message of task new says to go on with sdlc-define, which writes the
+# card up in full, once sdlc-quick hands off with next: define.
+define_offers_the_quick_path_once() {
+  local prompt=$REPO/prompts/task-new.md before want
+  before=$(define_before_the_type)
+  [ -n "$before" ] || { fail "sdlc-define has no Before you write anything section above Set the type"; return; }
+  for want in 'Offer the quick path once, and only on a card that has nothing written up yet' \
+      '**The card has a Specification, a Plan or a Breakdown section.** It was written up before, and the quick step refuses such a card. Hand nothing on.' \
+      '**This session has run the `sdlc-quick` skill.** The quick path has ended for the card: the quick step refused it, or the human took the full write-up instead.' \
+      'Hand nothing on in a session that has run the `sdlc-quick` skill: define the card as the sections below say, without offering the quick path again' \
+      'the card does not look quick: define it as the sections below say'; do
+    case $before in *"$want"*) ;; *) fail "sdlc-define does not say, before it sets the type: $want" ;; esac
+  done
+  grep -qF -- 'When sdlc-quick hands off with `next: define`, the card gets the full write-up instead: go on with sdlc-define, which writes the card up in full without offering the quick path again' "$prompt" ||
+    fail "the task-new prompt does not say to go on with sdlc-define, which writes the card up in full, after sdlc-quick's next: define"
+}
+
 QUICK_CASES="quick_writes_short_sections_for_a_card_that_passes_the_five_tests
   quick_writes_no_breakdown_and_takes_no_settings_approval quick_hands_a_card_that_fails_a_test_on_to_define
   quick_asks_the_human_once_with_three_answers define_and_plan_replace_the_quick_sections
-  task_quick_prompt_drives_the_quick_path"
+  task_quick_prompt_drives_the_quick_path define_hands_a_card_that_looks_quick_on_to_the_quick_step
+  define_offers_the_quick_path_once"
 
 # --- the brief --------------------------------------------------------------
 
