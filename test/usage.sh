@@ -584,3 +584,37 @@ case_usage_counts_no_research_card_as_merged() {
   out=$("$E" usage 2>&1) || fail "usage exited non-zero: $out"
   case $out in *'on 2 cards, 1 of them merged'*) ;; *) fail "usage does not count 1 of 2 cards merged: $out" ;; esac
 }
+
+# A card the human closed as done during its write-up, done with merged
+# next at define, plan or breakdown, counts among the week's cards but not
+# as merged, as a research card that has ended does: only pr's merge counts.
+# Before this change each such card counted as merged.
+case_usage_counts_no_closed_card_as_merged() {
+  noon_zone
+  local today view out
+  today=$(utc_date $(($(date +%s) - ZONE_OFF * 3600)) %Y-%m-%d)
+  "$E" billing api >/dev/null || fail "billing api exited non-zero"
+  spend_write_up() {
+    session_json "$1" "$(transcript "$1")" 0 | "$E" usage record demo "$2" write-up api || fail "usage record exited non-zero"
+    session_json "$1" "$(transcript "$1")" "$3" | "$E" usage record demo "$2" write-up api || fail "usage record exited non-zero"
+    cost_q "update spent set day = '$today' where session = '$1';" >/dev/null
+  }
+  spend_write_up a ABC-1 1.00
+  spend_write_up b ABC-2 0.50
+  spend_write_up c ABC-3 0.25
+  spend_write_up d ABC-4 0.25
+  "$E" space new demo >/dev/null
+  printf 'step: define\nstatus: done\nnext: plan\nsummary: Made the store.\n' | "$E" task handoff demo ABC-9 >/dev/null ||
+    fail "could not make the hand-off store"
+  handoffs_q "insert into handoffs (at, space, card, step, status, next) values
+    ('2026-01-01T10:00:00Z', 'demo', 'ABC-1', 'pr', 'done', 'merged'),
+    ('2026-01-01T10:00:00Z', 'demo', 'ABC-2', 'define', 'done', 'merged'),
+    ('2026-01-01T10:00:00Z', 'demo', 'ABC-3', 'plan', 'done', 'merged'),
+    ('2026-01-01T10:00:00Z', 'demo', 'ABC-4', 'breakdown', 'done', 'merged');" >/dev/null
+  view=$(usage_json)
+  jq -e '.spend.week | .cards == 4 and .merged == 1 and .usd == 2' <<< "$view" >/dev/null ||
+    fail "a card closed during its write-up counts as merged, or not among the week's cards: $(jq -c .spend.week <<< "$view")"
+  out=$("$E" usage 2>&1) || fail "usage exited non-zero: $out"
+  case $out in *'on 4 cards, 1 of them merged'*) ;; *) fail "usage does not count 1 of 4 cards merged: $out" ;; esac
+}
+
