@@ -20,7 +20,7 @@
     A `new` or `start` row goes by the row after it.
     So a step whose agent ran before this version shows as not recorded, never as 0.
     The write-up agent's turns after `task start` has recorded its row count on that row, and the build phase's agent's turns after its merge is recorded count on the merge's row.
-    A research card's agent's turns after its end is recorded count on the end's row the same way.
+    A research card's agent's turns after its end is recorded count on the end's row the same way, and so do the write-up agent's after the end of a card you closed at define, plan or breakdown (see [Hand-offs: cards closed before they are built](closed-cards.md)).
   - **The figures stay.**
     They are sums, by session, by the hand-off each turn came after, by day and by account, so they are still given once the card has merged, its task is finished and Claude Code no longer keeps the session's transcript.
     `task log` attaches the file read-only, in a worktree's copy too, and without it every row is not recorded.

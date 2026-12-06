@@ -2024,6 +2024,41 @@ case_define_stops_on_a_research_card() {
   case $row in *'ocnus task new'*) ;; *) fail "sdlc-define does not say to start a research card with task new: $row" ;; esac
 }
 
+# When the human says at define, plan or breakdown that the card is done, as
+# when other cards have built what it asks, the step ends the card there.
+# Each of the three write-up skills has the same row in If something goes
+# wrong: it hands off done with next: merged, says everything in that turn
+# and runs nothing after, and tells the human why when ocnus says the card
+# was not moved. Both prompts that drive define, plan and breakdown,
+# task-new.md and, for a quick card that takes the full write-up,
+# task-quick.md, say in their done bullet that merged ends the run there.
+# Before this change no skill said how to end a card closed during its
+# write-up, and an agent recorded failed.
+case_write_up_skills_close_the_card_with_merged_next() {
+  local s p row first='' line want
+  for s in sdlc-define sdlc-plan sdlc-breakdown; do
+    row=$(awk '/^## / { table = ($0 == "## If something goes wrong") } table && /^\| The human says the card is done/' \
+      "$REPO/skills/$s/SKILL.md")
+    [ -n "$row" ] || { fail "$s's If something goes wrong has no row for a card the human says is done"; continue; }
+    for want in 'hand off as `done` with `next: merged`' 'moves it to Done in Linear' \
+        'puts this session away once your turn ends' 'say everything in that turn and run nothing after it' \
+        'When ocnus says the card was not moved, tell the human, with why'; do
+      case $row in *"$want"*) ;; *) fail "$s's row for a card the human says is done does not say: $want" ;; esac
+    done
+    [ -z "$first" ] || [ "$row" = "$first" ] ||
+      fail "$s's row for a card the human says is done is not sdlc-define's: $row"
+    first=${first:-$row}
+  done
+  for p in task-new task-quick; do
+    line=$(grep -E '^- `done`:' "$REPO/prompts/$p.md")
+    [ -n "$line" ] || { fail "prompts/$p.md has no done bullet"; continue; }
+    case $line in
+      *'`merged` means I have closed the card'*'puts this session away once your turn ends'*'run nothing after it'*) ;;
+      *) fail "prompts/$p.md's done bullet does not say that merged ends the run there: $line" ;;
+    esac
+  done
+}
+
 # --- a quick card -----------------------------------------------------------
 
 # The quick skill's text.
