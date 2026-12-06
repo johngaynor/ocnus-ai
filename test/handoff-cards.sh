@@ -1,0 +1,1211 @@
+# Tests for what the list of a space's cards gives the Step counts section
+# and the card list: how many cards are at each step, what the card list shows
+# of each card, and the two mods that draw them. Sourced by test/run.sh.
+
+# What the hand-off areas share.
+# shellcheck source=/dev/null
+. "${BASH_SOURCE[0]%/*}/shared/handoff.sh"
+
+# --- how many cards are at each step, for the Step counts section -----------
+
+# The counts in the list's JSON in $out, a step to a line: its name, how many
+# cards are on it, their marks between brackets, with a comma between, and
+# its text.
+counts() { printf '%s' "$out" | jq -r '.counts[]? | "\(.step) \(.count) [\(.marks | join(","))] \(.text)"'; }
+# What they are with no card on any step.
+NO_COUNTS='define 0 [] 0
+plan 0 [] 0
+breakdown 0 [] 0
+start 0 [] 0 held
+refresh 0 [] 0
+build 0 [] 0
+review 0 [] 0
+pr 0 [] 0'
+# Read demo's list of cards again, into $out, and fail unless its counts have
+# the steps $2 and no other with a card on it: each as `<step> <count>
+# [<marks>]`, the marks with a comma between, with `; ` between two steps, in
+# the order of the steps, or nothing when no step has a card. The counts must
+# also name the eight steps in order, each with its count as its text, and
+# start with how many are held. $1 says what the case is.
+counts_are() {
+  local what=$1 got
+  out=$("$E" task log demo --json) || { fail "$what: task log --json exited non-zero: $out"; return; }
+  got=$(printf '%s' "$out" |
+    jq -r '[.counts[]? | select(.count > 0) | "\(.step) \(.count) [\(.marks | join(","))]"] | join("; ")')
+  [ "$got" = "$2" ] || fail "$what: the counts are '$got', not '$2'"
+  got=$(printf '%s' "$out" | jq -r '[.counts[]? | .step] | join(" ")')
+  [ "$got" = 'define plan breakdown start refresh build review pr' ] || fail "$what: the counts name the steps '$got'"
+  printf '%s' "$out" | jq -e '[.counts[]? | .text == (if .step == "start" then "\(.count) held" else "\(.count)" end)] | all' >/dev/null ||
+    fail "$what: a step's text is not its count: $(counts)"
+}
+
+# The list's JSON counts the cards at each step, for the Step counts section:
+# counts names the eight steps in order, each with how many cards are on it,
+# a mark for each card and its text. With no store, with only another space's
+# cards and with only merged ones, every step has 0 and no marks. A card
+# stands on the step that comes next after one that is done, or on the step
+# of its question, its answer or its failure, and is counted once: it moves
+# from define to pr as its hand-offs are recorded, and is on no step once its
+# pull requests have merged. With no Herdr to ask, a step under way is marked
+# working, a question needs-human and a failure stuck, and so are pull
+# requests nothing can watch. Before this change the list had no counts.
+case_log_counts_the_cards_at_each_step() {
+  demo
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero with no store"
+  [ "$(counts)" = "$NO_COUNTS" ] || fail "with no store, the counts are: $(counts)"
+  j_is '.counts | length' 8; j_is '.cards | length' 0
+  "$E" space new other >/dev/null
+  printf '%s\n' "$DONE_BLOCK" | "$E" task handoff other ABC-1 >/dev/null
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero"
+  [ "$(counts)" = "$NO_COUNTS" ] || fail "with only another space's cards, the counts are: $(counts)"
+  put_for ABC-7 2026-01-01T09:00:00Z pr done merged
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero"
+  [ "$(counts)" = "$NO_COUNTS" ] || fail "with only a merged card, the counts are: $(counts)"
+  j_is '.cards | length' 1
+  # One card, from its start to its merge.
+  put 2026-01-01T10:00:00Z new done define;         counts_are 'started' 'define 1 [working]'
+  put 2026-01-01T10:01:00Z define needs-human;      counts_are 'a question at define' 'define 1 [needs-human]'
+  put 2026-01-01T10:02:00Z define answered '' yes;  counts_are 'an answer at define' 'define 1 [working]'
+  put 2026-01-01T10:03:00Z define done plan;        counts_are 'define done' 'plan 1 [working]'
+  put 2026-01-01T10:04:00Z plan failed;             counts_are 'plan failed' 'plan 1 [stuck]'
+  put 2026-01-01T10:05:00Z plan done breakdown;     counts_are 'plan done' 'breakdown 1 [working]'
+  put 2026-01-01T10:06:00Z breakdown needs-human;   counts_are 'a question at breakdown' 'breakdown 1 [needs-human]'
+  put 2026-01-01T10:07:00Z breakdown answered '' approve
+  put 2026-01-01T10:08:00Z breakdown done start;    counts_are 'approved' 'start 1 []'
+  put 2026-01-01T10:08:30Z start done refresh;      counts_are 'the work started' 'refresh 1 [working]'
+  put 2026-01-01T10:08:40Z refresh needs-human;     counts_are 'a question at refresh' 'refresh 1 [needs-human]'
+  put 2026-01-01T10:08:50Z refresh answered '' yes
+  put 2026-01-01T10:09:00Z refresh done build;      counts_are 'refresh done' 'build 1 [working]'
+  put 2026-01-01T10:10:00Z build done review;       counts_are 'build done' 'review 1 [working]'
+  put 2026-01-01T10:11:00Z review done build;       counts_are 'sent back to build' 'build 1 [working]'
+  put 2026-01-01T10:12:00Z build needs-human;       counts_are 'a question at build' 'build 1 [needs-human]'
+  put 2026-01-01T10:13:00Z build answered '' yes
+  put 2026-01-01T10:14:00Z build done review
+  put 2026-01-01T10:15:00Z review failed;           counts_are 'review failed' 'review 1 [stuck]'
+  put 2026-01-01T10:16:00Z review done pr;          counts_are 'review done' 'pr 1 [working]'
+  # With no hc, nothing can watch its pull requests.
+  put 2026-01-01T10:17:00Z pr needs-human;          counts_are 'its pull requests open, no hc' 'pr 1 [stuck]'
+  put 2026-01-01T10:18:00Z pr answered '' merged;   counts_are 'an answer at pr' 'pr 1 [working]'
+  put 2026-01-01T10:19:00Z pr done merged;          counts_are 'merged' ''
+  [ "$(counts)" = "$NO_COUNTS" ] || fail "once it has merged, the counts are: $(counts)"
+  # The plain list is as it was: it has no counts.
+  out=$("$E" task log demo) || fail "task log exited non-zero"
+  [ "$(printf '%s\n' "$out" | grep -c '')" = 3 ] || fail "the plain list is not its heading and two cards: $out"
+  # A space that does not exist is still refused, in words the section shows.
+  out=$("$E" task log nosuch --json 2>&1) && fail "task log --json exited zero for a space that does not exist: $out"
+  [ "$out" = "ocnus: there is no ocnus space called 'nosuch'. See: ocnus space ls" ] ||
+    fail "did not say there is no such space: $out"
+}
+
+# Every card on a step is counted and marked, however many there are: twelve
+# cards on the build step give a count of 12, the text 12 and twelve marks,
+# so that the section can show the dots that fit and "+N" for the rest beside
+# the whole count. A card on another step, a merged one and another space's
+# are not among them.
+case_log_counts_every_card_on_a_step() {
+  demo; make_store
+  q 'delete from handoffs'
+  "$E" space new other >/dev/null
+  local i twelve=''
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    put_for "ABC-$i" 2026-01-01T10:00:00Z start done build
+    twelve=$twelve${twelve:+,}working
+  done
+  put_for ABC-20 2026-01-01T10:00:00Z build done review
+  put_for ABC-21 2026-01-01T10:00:00Z pr done merged
+  q "insert into handoffs (at, space, card, step, status, next)
+     values ('2026-01-01T10:00:00Z', 'other', 'ABC-30', 'start', 'done', 'build');"
+  counts_are 'twelve cards on build' "build 12 [$twelve]; review 1 [working]"
+  j_is '.counts[] | select(.step == "build") | .count' 12
+  j_is '.counts[] | select(.step == "build") | .text' 12
+  j_is '.counts[] | select(.step == "build") | .marks | length' 12
+  j_is '.cards | length' 14
+}
+
+# A card's mark says how its agent is doing, as the section colours its dot:
+# needs-human while its agent is blocked on a prompt in its tab, whatever
+# kind; working while its step is under way, and for a program in its tab
+# that reports no status; and stuck when the log says its agent hit an
+# error, stopped without handing off or is not running. A card waiting on
+# the human is needs-human whatever its tab is doing, unless its agent hit
+# an error. A step that failed is stuck, unless its agent waits on a prompt.
+# The marks of a step come most urgent first, whatever order its cards came
+# in: stuck, then needs-human, then working.
+case_log_counts_mark_each_card_by_its_agent() {
+  planning
+  stub_hc_status
+  herdr_tabs ABC-122:t1
+  local kind state
+  for kind in permission question auth ''; do
+    hc_term t1 blocked "$kind"
+    counts_are "blocked on ${kind:-a prompt of no kind}" 'plan 1 [needs-human]'
+    j_is "$CARD | .agent.state" blocked
+  done
+  hc_term t1 working; counts_are 'working' 'plan 1 [working]'
+  hc_term t1 none;    counts_are 'a program that reports no status' 'plan 1 [working]'
+  hc_term t1 error;   counts_are 'hit an error' 'plan 1 [stuck]'
+  for state in done idle; do
+    hc_term t1 "$state"; counts_are "its turn over, $state" 'plan 1 [stuck]'
+  done
+  herdr_tabs 1:t5;    counts_are 'its tab closed' 'plan 1 [stuck]'
+  j_is "$CARD | .agent.state" 'not running'
+  # Waiting on the human.
+  put 2026-01-01T10:02:00Z plan needs-human
+  counts_are 'a question, its tab closed' 'plan 1 [needs-human]'
+  herdr_tabs ABC-122:t1
+  hc_term t1 idle;             counts_are 'a question, its agent idle' 'plan 1 [needs-human]'
+  hc_term t1 blocked question; counts_are 'a question, its agent blocked' 'plan 1 [needs-human]'
+  hc_term t1 error;            counts_are 'a question, its agent hit an error' 'plan 1 [stuck]'
+  # A step that failed.
+  put 2026-01-01T10:03:00Z plan failed
+  hc_term t1 idle;               counts_are 'failed, its agent idle' 'plan 1 [stuck]'
+  hc_term t1 blocked permission; counts_are 'failed, its agent blocked' 'plan 1 [needs-human]'
+  herdr_tabs 1:t5;               counts_are 'failed, its tab closed' 'plan 1 [stuck]'
+  # Four cards on build, the working one first: the most urgent mark is first.
+  q 'delete from handoffs'
+  put_for ABC-1 2026-01-01T11:00:00Z start done build
+  put_for ABC-2 2026-01-01T11:01:00Z build needs-human
+  put_for ABC-3 2026-01-01T11:02:00Z start done build
+  put_for ABC-4 2026-01-01T11:03:00Z build answered '' yes
+  herdr_tabs abc-1-x:t1 abc-4-z:t4
+  hc_term t1 working
+  hc_term t4 blocked permission
+  counts_are 'four cards on build' 'build 4 [stuck,needs-human,needs-human,working]'
+  j_is '[.cards[] | .agent.state // "none"] | join(" ")' 'blocked not running none none'
+}
+
+# A card whose pull requests wait on the human is marked by what can see
+# them, as the log says it: stuck when one is closed without merging or in
+# conflict with no agent running to wake, and when nothing is watching them;
+# needs-human while ocnus's watch watches them and they are open.
+case_log_counts_mark_a_card_by_its_pull_requests() {
+  pr_waits
+  q "delete from handoffs where card = 'ABC-1'"
+  merges_alive 10
+  pr_tab closed
+  merges_file demo ABC-122 10 open;                     counts_are 'open' 'pr 1 [needs-human]'
+  merges_file demo ABC-122 10 "conflict $API7";         counts_are 'in conflict' 'pr 1 [stuck]'
+  j_is "$CARD | .agent.state" conflict
+  merges_file demo ABC-122 10 "closed $API7 $WEB8";     counts_are 'closed' 'pr 1 [stuck]'
+  merges_file demo ABC-122 10 'failed api: HTTP 401: Bad credentials (https://api.github.com/graphql)'
+  counts_are 'GitHub could not be asked' 'pr 1 [stuck]'
+  merges_file demo ABC-122 10 open
+  merges_alive 600;                                     counts_are 'no watch running' 'pr 1 [stuck]'
+  j_is "$CARD | .agent.state" unwatched
+  merges_alive 10
+  : > "$TMP/core-stopped";                              counts_are 'herdr-core stopped' 'pr 1 [stuck]'
+  rm "$TMP/core-stopped"
+  # An agent idle in the tab is the watch's to wake for a conflict.
+  pr_tab idle
+  merges_file demo ABC-122 10 "conflict $API7";         counts_are 'in conflict, its agent idle' 'pr 1 [needs-human]'
+}
+
+# A card at the pr step is marked ready, which the section shows green, once
+# ocnus's watch says its pull requests are ready to merge: its file says
+# ready, from a pass in the last three minutes. It is needs-human while the
+# file says open, or is older than that, and stuck once the watch itself has
+# stopped. An agent blocked or with an error counts first, and an agent idle
+# in the tab changes nothing. A ready card has no agent state: the list, the
+# card's own log and their JSON show it as waiting on the human, as before.
+# Of several cards at pr, ready comes after needs-human and before working.
+case_log_counts_mark_a_card_ready_to_merge() {
+  pr_waits
+  q "delete from handoffs where card = 'ABC-1'"
+  merges_alive 10
+  local tab
+  for tab in closed idle shell; do
+    pr_tab "$tab"
+    merges_file demo ABC-122 10 ready; counts_are "ready, tab $tab" 'pr 1 [ready]'
+    j_is "$CARD | .agent" null; j_is "$CARD | has(\"agent\")" true
+    j_is "$CARD | .state" 'waiting on the human'
+    pr_as_today "ready, tab $tab"
+    merges_file demo ABC-122 10 open;  counts_are "open, tab $tab" 'pr 1 [needs-human]'
+  done
+  pr_tab closed
+  merges_file demo ABC-122 600 ready;  counts_are 'ready long ago' 'pr 1 [needs-human]'
+  merges_alive 600
+  merges_file demo ABC-122 10 ready;   counts_are 'ready, the watch stopped' 'pr 1 [stuck]'
+  merges_alive 10
+  pr_tab blocked permission;           counts_are 'ready, its agent blocked' 'pr 1 [needs-human]'
+  pr_tab error;                        counts_are 'ready, its agent hit an error' 'pr 1 [stuck]'
+  # Only a card whose pull requests wait on the human is ready.
+  pr_tab closed
+  put 2026-01-01T11:40:00Z pr answered '' 'a change'
+  put 2026-01-01T11:45:00Z build needs-human
+  counts_are 'a question at build, its file ready' 'build 1 [needs-human]'
+  put 2026-01-01T11:50:00Z build answered '' yes
+  put 2026-01-01T11:55:00Z pr needs-human
+  counts_are 'at pr again' 'pr 1 [ready]'
+  # Four cards at pr: one in conflict, one open, one ready and one whose
+  # agent is still opening its pull requests.
+  put_for ABC-2 2026-01-01T12:00:00Z review done pr
+  put_for ABC-3 2026-01-01T12:01:00Z pr needs-human
+  put_for ABC-4 2026-01-01T12:02:00Z pr needs-human
+  core_terminals abc-2-y:t2
+  hc_term t2 working
+  merges_file demo ABC-3 10 open
+  merges_file demo ABC-4 10 "conflict $API7"
+  counts_are 'four cards at pr' 'pr 4 [stuck,needs-human,ready,working]'
+  # With no jq, no agent is read and no card is ready.
+  local json
+  hide_cmd jq
+  json=$("$E" task log demo --json)
+  export PATH=$TMP/bin:/usr/bin:/bin
+  out=$json
+  [ "$(printf '%s' "$out" | jq -r '.counts[] | select(.step == "pr") | "\(.count) [\(.marks | join(","))]"')" = \
+    '4 [needs-human,needs-human,needs-human,working]' ] || fail "with no jq, pr's counts are: $(counts)"
+}
+
+# The start row has no marks: it counts the cards that are approved and
+# held, their work not yet started. A card whose latest hand-off is
+# breakdown done with start next, or setup, its old name, is counted there,
+# with the text "1 held", whatever its write-up tab is doing: closed, open
+# with its agent's turn over, or blocked on a prompt. Once `task start`
+# records its start, the card is on refresh, the first step of the build
+# phase.
+case_log_counts_the_cards_held_at_start() {
+  demo; make_store
+  q 'delete from handoffs'
+  put 2026-01-01T10:02:34Z plan done breakdown
+  put 2026-01-01T10:05:00Z breakdown done start
+  counts_are 'approved, with no Herdr' 'start 1 []'
+  j_is '.counts[] | select(.step == "start") | .text' '1 held'
+  stub_hc_status
+  herdr_tabs 1:t5;              counts_are 'its write-up tab closed' 'start 1 []'
+  herdr_tabs ABC-122:t1
+  hc_term t1 done;              counts_are 'its write-up tab open' 'start 1 []'
+  hc_term t1 blocked question;  counts_are 'its write-up agent blocked' 'start 1 []'
+  j_is "$CARD | .agent.state" blocked
+  j_is '.counts[] | select(.step == "start") | .text' '1 held'
+  put_for ABC-5 2026-01-01T10:06:00Z breakdown done setup
+  counts_are 'a second card, held under its old name' 'start 2 []'
+  j_is '.counts[] | select(.step == "start") | .text' '2 held'
+  herdr_tabs abc-122-fix-it:t2
+  hc_term t2 working
+  put 2026-01-01T11:00:00Z start done refresh
+  counts_are 'once task start has recorded its start' 'start 1 []; refresh 1 [working]'
+  j_is '.counts[] | select(.step == "start") | .text' '1 held'
+}
+
+# The question ocnus's watch asks about a card it could not start, as a
+# canceled card holds it (chain.sh), put in as the watch records it: start
+# needs-human at $1, with the question $2 and its options.
+#   watch_question <time> <question>
+watch_question() {
+  q "insert into handoffs (at, space, card, step, status, summary, question, options)
+    values ('$1', 'demo', 'ABC-122', 'start', 'needs-human', 'Recorded by ocnus''s watch.', '$2',
+      'remove the relation in Linear, then start ABC-122 with: ocnus task start demo ABC-122 | cancel ABC-122 in Linear');"
+}
+
+# The watch's question is no step's work, so its row has no time, and reads
+# as a question. The card waits on the human: the list shows the question in
+# place of where it stands, as an agent state of its own, asked, which the
+# Cards panel marks with the question in its tooltip, whether Herdr's tabs
+# are read or not, and the card's own log ends with it. The card list words
+# it Asking, as any other question, not Stuck, as it would an agent state. The card is still
+# held at start, with no mark. The human's answer, start answered, is timed
+# as the wait it ends, and no agent is looked for to take it, though the
+# write-up tab is open, its agent's turn over: no step is under way. Once
+# the card starts, it shows as started, its start timing nothing.
+case_log_shows_the_watchs_question_about_a_held_card() {
+  demo; make_store
+  q 'delete from handoffs'
+  local question='ABC-4, which blocks ABC-122, was canceled, so ABC-122 cannot start while that relation stays. What should happen to ABC-122?'
+  local label tabs
+  label="waiting on the human: $question"
+  put 2026-01-01T10:05:00Z breakdown done start
+  watch_question 2026-01-01T11:00:00Z "$question"
+  for tabs in none read; do
+    if [ "$tabs" = read ]; then
+      stub_hc_status
+      herdr_tabs ABC-122:t1
+      hc_term t1 done
+    fi
+    out=$("$E" task log demo) || fail "task log exited non-zero, with Herdr's tabs $tabs"
+    printf '%s\n' "$out" | grep -F "$label for " | grep -Eq '^ABC-122 .* for [0-9]+d [0-9]{2}h, tokens not recorded$' ||
+      fail "with Herdr's tabs $tabs, the list does not show the question in place of where the card stands: $out"
+    out=$("$E" task log demo --json) || fail "task log --json exited non-zero, with Herdr's tabs $tabs"
+    j_is "$CARD | .state" 'waiting on the human'
+    j_is "$CARD | [.step, .status] | join(\" \")" 'start needs-human'
+    j_is "$CARD | .agent.state" asked
+    j_is "$CARD | .agent.label" "$label"
+    j_is "$CARD | [.agent.kind, .agent.tab] | map(tostring) | join(\" \")" 'null null'
+    j_is "$CARD | .agent.pulls | length" 0
+    j_is "$CARD | .waiting | startswith(\"waiting on the human for \")" true
+    # The card list words it as any other question, with no agent running.
+    shows_are "the watch's question, with Herdr's tabs $tabs" ABC-122 'start false Asking needs-human 1'
+  done
+  counts_are "the watch's question" 'start 1 []'
+  out=$("$E" task log demo ABC-122) || fail "task log for the card exited non-zero"
+  log_has '^2026-01-01T11:00:00Z  start +needs-human$'
+  log_has "^    question: ABC-4, which blocks ABC-122, was canceled"
+  log_has '^    waiting on the human for '
+  printf '%s\n' "$out" | tail -n 1 | grep -qF "    now: $label, for " || fail "the card's log does not end with the question: $out"
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json for the card exited non-zero"
+  j_is '.steps[1].kind' step; j_is '.steps[1].label' 'start asked a question'
+  j_is '.steps[1].seconds' null; j_is '.steps[1].took' ''; j_is '.steps[1].question' "$question"
+  j_is .state 'waiting on the human'; j_is .agent.state asked; j_is .agent.label "$label"
+
+  # The human answers it, half an hour later.
+  put 2026-01-01T11:30:00Z start answered '' 'cancel ABC-122 in Linear'
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero once answered"
+  j_is "$CARD | .agent" null; j_is "$CARD | .state" answered
+  counts_are "the watch's question answered" 'start 1 []'
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json for the card exited non-zero once answered"
+  j_is '.steps[2].kind' wait; j_is '.steps[2].label' answered
+  j_is '.steps[2].seconds' 1800; j_is '.steps[2].took' 'waited 30m 00s'
+  j_is .agent null; j_is .waiting null
+  shows_are "the watch's question answered" ABC-122 'start false null null null'
+  out=$("$E" task log demo ABC-122) || fail "task log for the card exited non-zero once answered"
+  log_has '^2026-01-01T11:30:00Z  start +answered +waited 30m 00s$'
+  case $out in *'now:'*) fail "the card's log says what an agent is doing, though none runs: $out" ;; esac
+
+  # The card starts.
+  herdr_tabs abc-122-fix-it:t2
+  hc_term t2 working
+  put 2026-01-01T12:00:00Z start done refresh
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json for the card exited non-zero once started"
+  j_is '.steps[3].kind' start; j_is '.steps[3].label' started; j_is '.steps[3].seconds' null
+  j_is .state started
+  counts_are 'the card started' 'refresh 1 [working]'
+  shows_are 'the card started' ABC-122 'refresh true Working working 3'
+}
+
+# --- what the card list shows of each card ----------------------------------
+
+# The card list in Herdr draws, for each card, what the list's JSON gives it
+# beside where it stands and its agent: stand, the step it stands on;
+# running, whether a tab ocnus opened for it is open for the phase still
+# going on; word, its status in the list; mark, the word's colour, as the
+# counts name their marks; and need, the word's place in the order of need.
+
+# Read demo's list again, into $out, and fail unless ABC-122 stands on $2,
+# null for none, and the counts have a card on that step alone: it is the
+# only card on a step. $1 says what the case is.
+stands_on() {
+  out=$("$E" task log demo --json) || { fail "$1: task log --json exited non-zero: $out"; return; }
+  [ "$(j "$CARD | .stand")" = "$2" ] || fail "$1: ABC-122 stands on '$(j "$CARD | .stand")', not '$2'"
+  local counted
+  counted=$(j '[.counts[] | select(.count > 0) | .step] | join(" ")')
+  [ "$counted" = "${2#null}" ] || fail "$1: the counts have a card on '$counted', and ABC-122 stands on '$2'"
+}
+# Read demo's list again, into $out, and fail unless ABC-122's running is $2.
+# $1 says what the case is.
+is_running() {
+  out=$("$E" task log demo --json) || { fail "$1: task log --json exited non-zero: $out"; return; }
+  [ "$(j "$CARD | .running")" = "$2" ] || fail "$1: ABC-122's running is '$(j "$CARD | .running")', not $2"
+}
+# Read demo's list again, into $out, and fail unless ABC-122's word, mark and
+# need are $2, a space between. $1 says what the case is.
+word_is() {
+  out=$("$E" task log demo --json) || { fail "$1: task log --json exited non-zero: $out"; return; }
+  local got
+  got=$(j "$CARD | \"\(.word) \(.mark) \(.need)\"")
+  [ "$got" = "$2" ] || fail "$1: ABC-122's word, mark and need are '$got', not '$2'"
+}
+
+# Each card of the list's JSON stands on a step, by the rule the counts
+# place it by: the step that comes next after one that is done, with setup,
+# start's old name, as start, and otherwise the step that asked, was answered
+# or failed. Once its pull requests have merged it stands on none, and its
+# stand is null. It is counted on that step, its for is as it was, and the
+# plain list says nothing of it. Before this change the list had no stand.
+case_log_gives_the_step_each_card_stands_on() {
+  demo; make_store
+  q 'delete from handoffs'
+  put 2026-01-01T10:00:00Z new done define;        stands_on 'started' define
+  put 2026-01-01T10:01:00Z define needs-human;     stands_on 'a question at define' define
+  put 2026-01-01T10:02:00Z define answered '' yes; stands_on 'an answer at define' define
+  put 2026-01-01T10:03:00Z define done plan;       stands_on 'define done' plan
+  put 2026-01-01T10:04:00Z plan failed;            stands_on 'plan failed' plan
+  put 2026-01-01T10:05:00Z plan done breakdown;    stands_on 'plan done' breakdown
+  put 2026-01-01T10:06:00Z breakdown needs-human;  stands_on 'a question at breakdown' breakdown
+  put 2026-01-01T10:07:00Z breakdown answered '' approve
+  put 2026-01-01T10:08:00Z breakdown done start;   stands_on 'approved' start
+  put 2026-01-01T10:08:30Z start done refresh;     stands_on 'the work started' refresh
+  put 2026-01-01T10:08:40Z refresh needs-human;    stands_on 'a question at refresh' refresh
+  put 2026-01-01T10:08:50Z refresh answered '' yes
+  put 2026-01-01T10:09:00Z refresh done build;     stands_on 'refresh done' build
+  put 2026-01-01T10:10:00Z build done review;      stands_on 'build done' review
+  put 2026-01-01T10:11:00Z review done build;      stands_on 'sent back to build' build
+  put 2026-01-01T10:12:00Z build done review
+  put 2026-01-01T10:16:00Z review done pr;         stands_on 'review done' pr
+  put 2026-01-01T10:17:00Z pr needs-human;         stands_on 'its pull requests open' pr
+  j "$CARD | .for" | grep -Eq '^[0-9]+d [0-9]{2}h$' || fail "ABC-122 has stood there for '$(j "$CARD | .for")'"
+  put 2026-01-01T10:19:00Z pr done merged;         stands_on 'merged' null
+  j_is "$CARD | .state" merged; j_is "$CARD | has(\"stand\")" true
+  q 'delete from handoffs'
+  put 2026-01-01T10:08:00Z breakdown done setup;   stands_on 'approved, under the old name' start
+  out=$("$E" task log demo) || fail "task log exited non-zero"
+  [ "$(printf '%s\n' "$out" | grep -c '')" = 2 ] || fail "the plain list is not its heading and one card: $out"
+  log_has '^ABC-122 +breakdown done, then setup +for [0-9]+d [0-9]{2}h, tokens not recorded$'
+}
+
+# A card is running while a tab ocnus opened for it is open for the phase
+# that is going on, whatever its agent is doing there: its write-up tab until
+# the card is approved, and at start while its write-up agent still works, is
+# blocked or hit an error; then its task's tab, from the start until its pull
+# requests have merged. It is not running with that tab closed, at start once
+# its write-up agent's turn is over, once it has merged, and when Herdr's
+# tabs cannot be read. Before this change the list had no running.
+#
+# The list gives each card its below too, the slice below a stacked slice
+# (test/stack.sh). This store has no stacks table, which only a stacked start
+# makes: the card is built on no other, so its below is null, and reading the
+# log makes no table.
+case_log_says_which_cards_are_running() {
+  planning
+  herdr_tabs ABC-122:t1
+  hc_term t1 working
+  is_running 'no hc' false
+  stub_hc_status
+  is_running 'its write-up tab open, its agent working' true
+  j_is "$CARD | [has(\"below\"), .below] | tojson" '[true,null]'
+  [ "$(q "select count(*) from sqlite_master where name = 'stacks'")" = 0 ] || fail "reading the log made a stacks table"
+  herdr_as stopped;   is_running 'Herdr not running, and herdr-core unable to list its terminals' false
+  herdr_as running 1; is_running 'herdr-app ls failing' false
+  herdr_as running
+  hide_cmd jq
+  out=$("$E" task log demo --json)
+  export PATH=$TMP/bin:/usr/bin:/bin
+  [ "$(j "$CARD | .running")" = false ] || fail "with no jq, ABC-122's running is '$(j "$CARD | .running")'"
+  local state
+  for state in working idle done error; do
+    hc_term t1 "$state"; is_running "its write-up tab open, its agent $state" true
+  done
+  hc_term t1 blocked question; is_running 'its write-up tab open, its agent blocked' true
+  hc_term t1 none '' shell;    is_running 'its write-up tab open, its own shell in front' true
+  herdr_tabs 1:t5;             is_running 'its write-up tab closed' false
+  put 2026-01-01T10:02:00Z plan needs-human
+  herdr_tabs ABC-122:t1
+  hc_term t1 idle;             is_running 'a question, its tab open' true
+  herdr_tabs 1:t5;             is_running 'a question, its tab closed' false
+  put 2026-01-01T10:03:00Z plan answered '' yes
+  put 2026-01-01T10:04:00Z plan done breakdown
+  put 2026-01-01T10:05:00Z breakdown done start
+  herdr_tabs ABC-122:t1
+  for state in working blocked error; do
+    hc_term t1 "$state"; is_running "at start, its write-up agent $state" true
+  done
+  for state in done idle; do
+    hc_term t1 "$state"; is_running "at start, its write-up agent's turn over, $state" false
+  done
+  hc_term t1 none '' shell;    is_running 'at start, its write-up agent gone' false
+  hc_term t1 none;             is_running 'at start, a program that reports nothing' false
+  herdr_tabs 1:t5;             is_running 'at start, its write-up tab closed' false
+  put 2026-01-01T11:00:00Z start done build
+  herdr_tabs ABC-122:t1 abc-122-fix-it:t2
+  hc_term t1 working
+  hc_term t2 working;          is_running "the task's tab open, the write-up tab beside it" true
+  herdr_tabs abc-122-fix-it:t2; is_running "the task's tab open alone" true
+  herdr_tabs ABC-122:t1;       is_running 'the write-up tab open alone, once the work has started' false
+  put 2026-01-01T11:20:00Z build done review
+  put 2026-01-01T11:25:00Z review done pr
+  put 2026-01-01T11:26:30Z pr needs-human
+  herdr_tabs abc-122-fix-it:t2
+  hc_term t2 idle;             is_running 'its pull requests waiting on the human, its tab open' true
+  put 2026-01-01T12:00:00Z pr done merged
+  is_running 'merged, its tab still open' false
+}
+
+# Each card of the list's JSON has a word, the first of these that holds,
+# with its mark and its need:
+#   Stuck       stuck        0  the log gives its agent a state other than
+#                               blocked, or its step failed
+#   Permission  needs-human  1  its agent is blocked on a permission prompt
+#   Approve?    needs-human  1  breakdown asks the human to approve the card
+#   Asking      needs-human  1  its agent is blocked otherwise, or it asks
+#                               another question
+#   Working     working      3  it is running
+# Before this change the list had none of them.
+case_log_gives_each_card_its_word() {
+  planning
+  stub_hc_status
+  herdr_tabs ABC-122:t1
+  hc_term t1 working;            word_is 'its step under way' 'Working working 3'
+  hc_term t1 error;              word_is 'its agent hit an error' 'Stuck stuck 0'
+  hc_term t1 idle;               word_is 'its agent stopped' 'Stuck stuck 0'
+  hc_term t1 none '' shell;      word_is 'its agent gone, its tab open' 'Stuck stuck 0'
+  herdr_tabs 1:t5;               word_is 'its tab closed' 'Stuck stuck 0'
+  herdr_tabs ABC-122:t1
+  hc_term t1 blocked permission; word_is 'a permission prompt' 'Permission needs-human 1'
+  local kind
+  for kind in question auth ''; do
+    hc_term t1 blocked "$kind";  word_is "its agent blocked on ${kind:-a prompt of no kind}" 'Asking needs-human 1'
+  done
+  hc_term t1 none;               word_is 'a program that reports nothing' 'Working working 3'
+  asks_at 2026-01-01T10:02:00Z plan 'show them | hide them'
+  hc_term t1 idle;               word_is 'a question' 'Asking needs-human 1'
+  herdr_tabs 1:t5;               word_is 'a question, its tab closed' 'Asking needs-human 1'
+  asks_at 2026-01-01T10:03:00Z breakdown "$APPROVE"
+  word_is 'the approval, its tab closed' 'Approve? needs-human 1'
+  herdr_tabs ABC-122:t1
+  hc_term t1 idle;               word_is 'the approval' 'Approve? needs-human 1'
+  hc_term t1 blocked question;   word_is 'the approval, its agent blocked on a question' 'Approve? needs-human 1'
+  hc_term t1 blocked permission; word_is 'the approval, its agent on a permission prompt' 'Permission needs-human 1'
+  hc_term t1 error;              word_is 'the approval, its agent hit an error' 'Stuck stuck 0'
+  hc_term t1 idle
+  asks_at 2026-01-01T10:04:00Z breakdown '  approve it | change plan'
+  word_is 'the approval, its first option padded' 'Approve? needs-human 1'
+  for kind in 'change plan | approve' 'Approve | change plan' 'approve'; do
+    asks_at 2026-01-01T10:05:00Z breakdown "$kind"
+    case $kind in approve) word_is 'the approval, its one option' 'Approve? needs-human 1' ;;
+      *) word_is "another question at breakdown: $kind" 'Asking needs-human 1' ;; esac
+  done
+  asks_at 2026-01-01T10:06:00Z plan "$MERGE"
+  word_is "a question at plan whose first option is merged" 'Asking needs-human 1'
+  put 2026-01-01T10:07:00Z plan failed
+  word_is 'failed, its agent idle' 'Stuck stuck 0'
+  hc_term t1 blocked permission; word_is 'failed, its agent on a permission prompt' 'Stuck stuck 0'
+  herdr_tabs 1:t5;               word_is 'failed, its tab closed' 'Stuck stuck 0'
+}
+
+# Pull requests that wait on the human have the word Merge?, and need 2:
+# marked needs-human, and ready once ocnus's watch says they are ready to
+# merge, as the counts mark it. That holds with the task's tab closed or its
+# agent idle, while nothing in the log says otherwise: one closed without
+# merging or in conflict with no agent running, or nothing watching them,
+# is Stuck, an agent blocked is Permission or Asking, and one that hit an
+# error is Stuck. Another question at pr is Asking.
+case_log_words_pull_requests_that_wait_on_the_human() {
+  pr_waits
+  q "update handoffs set options = '$MERGE' where card = 'ABC-122' and step = 'pr' and status = 'needs-human';"
+  merges_alive 10
+  local tab
+  for tab in closed idle; do
+    pr_tab "$tab"
+    merges_file demo ABC-122 10 open;  word_is "open, tab $tab" 'Merge? needs-human 2'
+    merges_file demo ABC-122 10 ready; word_is "ready, tab $tab" 'Merge? ready 2'
+  done
+  is_running 'its agent idle in its tab' true
+  merges_file demo ABC-122 10 "conflict $API7"; word_is 'in conflict, its agent idle' 'Merge? needs-human 2'
+  pr_tab closed
+  word_is 'in conflict, no agent running' 'Stuck stuck 0'
+  is_running 'its tab closed' false
+  merges_file demo ABC-122 10 "closed $API7";   word_is 'closed, no agent running' 'Stuck stuck 0'
+  merges_file demo ABC-122 10 ready
+  merges_alive 600;                             word_is 'ready, the watch stopped' 'Stuck stuck 0'
+  merges_alive 10
+  pr_tab blocked question;   word_is 'ready, its agent asking in its tab' 'Asking needs-human 1'
+  pr_tab blocked permission; word_is 'ready, its agent on a permission prompt' 'Permission needs-human 1'
+  pr_tab error;              word_is 'ready, its agent hit an error' 'Stuck stuck 0'
+  pr_tab idle
+  q "update handoffs set options = 'push again | stop here' where card = 'ABC-122' and step = 'pr' and status = 'needs-human';"
+  word_is 'another question at pr' 'Asking needs-human 1'
+}
+
+# A card that is not running has no word, mark or need when nothing else
+# holds, and is never Working: an approved card, its write-up tab closed or
+# its agent's turn over there; a card just started, its tab not open yet; a
+# merged card; and a step under way with no Herdr to ask. With its tab
+# closed, a card whose agent is not running is still Stuck, and one whose
+# pull requests wait on the human still Merge?. Every card has the five
+# keys, with no Linear key saved, as none is in a case.
+case_log_gives_no_word_to_a_card_that_is_not_running() {
+  demo; make_store
+  q 'delete from handoffs'
+  put_for ABC-1 2026-01-01T10:05:00Z breakdown done start
+  put_for ABC-2 2026-01-01T10:05:00Z breakdown done start
+  q "insert into handoffs (at, space, card, step, status, next)
+     values (strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-3 seconds'), 'demo', 'ABC-3', 'new', 'done', 'define');"
+  put_for ABC-4 2026-01-01T11:00:00Z pr done merged
+  put_for ABC-5 2026-01-01T11:00:00Z start done build
+  put_for ABC-6 2026-01-01T11:00:00Z review done pr
+  q "insert into handoffs (at, space, card, step, status, question, options)
+     values ('2026-01-01T11:30:00Z', 'demo', 'ABC-6', 'pr', 'needs-human', 'Merge them?', '$MERGE');"
+  stub_core
+  core_terminals ABC-2:t2
+  hc_term t2 idle
+  merges_alive 10
+  merges_file demo ABC-6 10 open
+  shows_are 'approved, its tab closed' ABC-1 'start false null null null'
+  shows_are "approved, its agent's turn over" ABC-2 'start false null null null'
+  shows_are 'just started, no tab yet' ABC-3 'define false null null null'
+  shows_are 'merged' ABC-4 'null false null null null'
+  shows_are 'its step under way, its tab closed' ABC-5 'build false Stuck stuck 0'
+  shows_are 'its pull requests waiting, its tab closed' ABC-6 'pr false Merge? needs-human 2'
+  j_is '[.cards[] | has("stand") and has("running") and has("word") and has("mark") and has("need")] | all' true
+  j_is '[.cards[] | .running | type] | unique | join(" ")' boolean
+  rm -f "$TMP/bin/hc"
+  shows_are 'its step under way, no hc' ABC-5 'build false null null null'
+  shows_are 'its pull requests waiting, no hc' ABC-6 'pr false Stuck stuck 0'
+}
+
+# Read demo's list again, into $out, and fail unless ABC-122's closing and
+# close are $2, a space between. $1 says what the case is.
+closes_are() {
+  out=$("$E" task log demo --json) || { fail "$1: task log --json exited non-zero: $out"; return; }
+  local got
+  got=$(j "$CARD | \"\(.closing) \(.close)\"")
+  [ "$got" = "$2" ] || fail "$1: ABC-122's closing and close are '$got', not '$2'"
+}
+# The same, for ABC-122's close alone, with no close waiting for it.
+can_close() { closes_are "$1" "false $2"; }
+
+# The card list offers Close on the row of a card while it is running, in its
+# write-up phase, for research or in its build phase, when the card is Stuck,
+# or its agent's turn has ended: its agent idle or done, or none running in
+# its tab, as while its pull requests wait on the human to merge them. A row
+# that is not Stuck has none while its agent works or is blocked on a prompt
+# in its tab, or while a program there reports nothing; nor has a card that
+# is not running. A card at its quick step is in its write-up phase. Before
+# this change a card in its build phase had no Close, Stuck or not, and nor
+# had a card at its quick step.
+case_log_says_which_cards_can_be_closed() {
+  planning
+  stub_hc_status
+  herdr_tabs ABC-122:t1
+  hc_term t1 working;            can_close 'Working' false
+  hc_term t1 blocked permission; can_close 'Permission' false
+  hc_term t1 blocked question;   can_close 'Asking in its tab' false
+  hc_term t1 none;               can_close 'a program that reports nothing' false
+  hc_term t1 idle;               can_close 'Stuck, its agent stopped without handing off' true
+  hc_term t1 error;              can_close 'Stuck, its agent hit an error' true
+  hc_term t1 none '' shell;      can_close 'Stuck, no agent running in its tab' true
+  herdr_tabs 1:t5;               can_close 'its tab closed, so not running' false
+  herdr_tabs ABC-122:t1
+  asks_at 2026-01-01T10:02:00Z plan 'show them | hide them'
+  hc_term t1 idle;               can_close 'Asking, its agent idle' true
+  hc_term t1 working;            can_close 'Asking, its agent working' false
+  asks_at 2026-01-01T10:03:00Z breakdown "$APPROVE"
+  hc_term t1 done;               can_close 'Approve?, its agent done' true
+  hc_term t1 blocked permission; can_close 'Approve?, its agent on a permission prompt' false
+  put 2026-01-01T10:04:00Z breakdown answered '' approve
+  put 2026-01-01T10:05:00Z breakdown done start
+  hc_term t1 error;              can_close 'approved, its write-up agent hit an error' true
+  hc_term t1 idle;               can_close "approved, its write-up agent's turn over, so not running" false
+  put 2026-01-01T11:00:00Z start done build
+  herdr_tabs abc-122-fix-it:t2
+  hc_term t2 working;            can_close 'its build phase, its agent working' false
+  hc_term t2 blocked permission; can_close 'its build phase, its agent on a permission prompt' false
+  hc_term t2 none;               can_close 'its build phase, a program that reports nothing' false
+  hc_term t2 idle;               can_close 'its build phase, Stuck, its agent stopped without handing off' true
+  j_is "$CARD | .word" Stuck
+  hc_term t2 none '' shell;      can_close 'its build phase, Stuck, no agent running in its tab' true
+  # Once its task's tab is closed, as Close leaves it, the card is not
+  # running, so its row leaves Agents, though its write-up tab is open.
+  herdr_tabs ABC-122:t1;         can_close "its build phase, its task's tab closed, so not running" false
+  j_is "$CARD | .running" false
+  herdr_tabs abc-122-fix-it:t2
+  hc_term t2 working
+  put 2026-01-01T11:20:00Z build failed
+  can_close 'its build phase, its step failed' true
+  j_is "$CARD | .word" Stuck
+  q 'delete from handoffs'
+  put 2026-01-01T10:00:00Z new done research
+  herdr_tabs ABC-122:t1
+  hc_term t1 working;            can_close 'research under way' false
+  put 2026-01-01T10:30:00Z research failed
+  hc_term t1 idle;               can_close 'research failed' true
+  # A quick card's quick step is its write-up phase, in the tab named after
+  # the card.
+  q 'delete from handoffs'
+  put 2026-01-01T10:00:00Z new done quick
+  hc_term t1 working;            can_close 'its quick step under way' false
+  asks_at 2026-01-01T10:10:00Z quick 'approve and start | take the full write-up instead | change something'
+  hc_term t1 idle;               can_close 'its quick step, Approve?, its agent idle' true
+  j_is "$CARD | .word" 'Approve?'
+  hc_term t1 working;            can_close 'its quick step, Approve?, its agent working' false
+  j_is '[.cards[] | (.close | type), (.closing | type)] | unique | join(" ")' boolean
+  # Its pull requests wait on the human to merge them, and ocnus's watch is
+  # watching them: its word is Merge?, and its build agent's turn has ended.
+  q 'delete from handoffs'
+  put 2026-01-01T11:00:00Z start done refresh
+  put 2026-01-01T11:25:00Z review done pr
+  asks_at 2026-01-01T11:26:30Z pr "$MERGE"
+  stub_core
+  core_terminals abc-122-fix-it:t2
+  herdr_tabs abc-122-fix-it:t2
+  merges_alive 10
+  merges_file demo ABC-122 10 open
+  hc_term t2 done;               can_close 'Merge?, its build agent done' true
+  j_is "$CARD | .word" 'Merge?'
+  hc_term t2 idle;               can_close 'Merge?, its build agent idle' true
+  hc_term t2 working;            can_close 'Merge?, its build agent working' false
+  hc_term t2 blocked question;   can_close 'its pull requests waiting, its build agent asking in its tab' false
+}
+
+# A close that waits in herdr-core for the agent's turn to end, as the card
+# list's Close starts it, is a live terminal named ocnus-close-<the card in
+# lower case>, for a card in its write-up phase or research, or
+# ocnus-close-build-<the card in lower case>, for a card in its build phase.
+# While it is live the card's closing is true, and its close too, so that its
+# row keeps its button, which reads Closing…, though the agent works. Another
+# card's close is not the card's, nor is the close of the phase the card is
+# not in: the close of its build session while it is written up, or the close
+# of its write-up session, which `task start` starts, once its build phase
+# has started. Once its own has ended the card's closing is false again.
+# Without hc no close is seen. Before this change the close of a card's
+# write-up session marked it in its build phase too, and the close of its
+# build session never did.
+case_log_says_which_cards_are_closing() {
+  planning
+  stub_core
+  core_terminals ABC-122:t1
+  hc_term t1 working
+  closes_are 'no close waiting, its agent working' 'false false'
+  close_waits ABC-12;        closes_are "another card's close waiting" 'false false'
+  close_waits ABC-122 build; closes_are 'the close of its build session waiting, in its write-up phase' 'false false'
+  close_ends ABC-122 build
+  close_waits ABC-122;       closes_are 'its close waiting, its agent working' 'true true'
+  hc_term t1 idle;           closes_are 'its close waiting, its turn over' 'true true'
+  close_ends ABC-122;        closes_are 'its close ended, its agent idle' 'false true'
+  hc_term t1 working;        closes_are 'its close ended, its agent working' 'false false'
+  # Its build phase has started: its agent works in its task's tab, and the
+  # close `task start` started for its write-up session still waits.
+  put 2026-01-01T10:04:00Z plan done breakdown
+  put 2026-01-01T10:05:00Z breakdown done start
+  put 2026-01-01T11:00:00Z start done refresh
+  core_terminals ABC-122:t1 abc-122-fix-it:t2
+  hc_term t1 working; hc_term t2 working
+  close_waits ABC-12 build
+  close_waits ABC-122;       closes_are 'the close of its write-up session waiting, in its build phase' 'false false'
+  close_waits ABC-122 build; closes_are 'its close waiting, its build agent working' 'true true'
+  hc_term t2 idle;           closes_are "its close waiting, its build agent's turn over" 'true true'
+  close_ends ABC-122 build;  closes_are 'its close ended, its build agent idle' 'false true'
+  hc_term t2 working;        closes_are 'its close ended, its build agent working' 'false false'
+  close_waits ABC-122 build
+  rm -f "$TMP/bin/hc"
+  closes_are 'its close waiting, no hc' 'false false'
+}
+
+# The Step counts section draws the counts that `ocnus task log <space>
+# --json` gives, for the space that is showing, and holds no rules of its
+# own: it names no step, no status and no agent state outside the sample
+# that `herdr-app check` draws, counts no card itself, runs ocnus, or the
+# copy it is linked from, and nothing else, and reads no file. It looks every
+# 2 seconds, reads again every 6, and at once when Herdr's tabs in the space
+# have changed, and not while the window is hidden. Each mark has the colour
+# the README gives it: red for stuck, amber for needs-human, green for ready
+# and blue for working. In place of the rows it has a line for a space that
+# is not an ocnus space, and one for an ocnus too old to give the counts. The
+# sample holds every mark, a row with more dots than fit, and a held count.
+# While the Dashboard shows, which it tells by the folder `space ls --json`
+# gives under the key dashboard, it reads every space's counts from `task log
+# --all --json`, and draws each space's name over its rows, in a list that
+# scrolls; its sample is the Dashboard, with two spaces and one that could
+# not be read.
+case_step_counts_mod_asks_ocnus() {
+  local f=$ROOT/herdr/mods/step-counts/main.js code sample look runner rest runs want
+  [ -f "$f" ] || { fail "there is no herdr/mods/step-counts/main.js"; return; }
+  for want in '["task", "log", space, "--json"]' '["space", "ls", "--json"]' \
+    '["task", "log", "--all", "--json"]' 'this.dashboard = dashboardOf(r.stdout)' 'folder === this.dashboard' \
+    '.overflow_y_scroll()' \
+    'const LINKED_AT = "/herdr/mods/step-counts";' '${appHome()}/mods/step-counts' \
+    'cx.timer.every(LOOK_MS, ' '"This space is not an ocnus space."' \
+    'const OLD_CLI = "This ocnus is too old for the step counts. Run: ocnus update";' \
+    'stuck: t.ansi1' '"needs-human": t.ansi3' 'ready: t.ansi2' 'working: t.ansi4' \
+    '.border_t(1).border_color(t.border)' '`+${'; do
+    grep -qF -- "$want" "$f" || fail "main.js does not have: $want"
+  done
+  grep -qE '^const LOOK_MS = 2000;' "$f" || fail "main.js does not look every 2 seconds"
+  grep -qE '^const REREAD_MS = 6000;' "$f" || fail "main.js does not read again every 6 seconds"
+  # Its code, without comments or the sample `herdr-app check` draws.
+  code=$(awk '/^const SAMPLE = /{ skip = 1 } !skip && !/^ *\/\//{ print } skip && /^};/{ skip = 0 }' "$f")
+  for want in '"define"' '"plan"' '"breakdown"' '"start"' '"build"' '"review"' '"pr"' '"merged"' '"setup"' \
+    held '"done"' '"failed"' '"answered"' '"blocked"' '"error"' '"stopped"' '"not running"' '"unwatched"' \
+    '"conflict"' '"closed"' '.cards' '.agent' '.next' ocnus.db readTextFile writeTextFile watchFolder; do
+    case $code in *"$want"*) fail "main.js names $want outside its sample: that is ocnus's to say" ;; esac
+  done
+  # What it reads again for, and when it does not read.
+  look=$(printf '%s\n' "$code" | awk '/^  look\(cx\) \{/{ on = 1 } on { print } on && /^  }/{ exit }')
+  [ -n "$look" ] || { fail "main.js has no look(cx)"; return; }
+  for want in 'herdrSees(' 'Date.now() - this.readAt >= REREAD_MS' 'seen !== this.seen' \
+    'window()?.visible === false' 'narrow()'; do
+    case $look in *"$want"*) ;; *) fail "look() does not have: $want" ;; esac
+  done
+  # It runs a command only in ocnus(): ocnus, and readlink to find the copy
+  # it is linked from, and nothing else.
+  runner=$(printf '%s\n' "$code" | awk '/^  async ocnus\(args\) \{/{ on = 1 } on { print } on && /^  }/{ exit }')
+  [ -n "$runner" ] || { fail "main.js has no ocnus(args)"; return; }
+  rest=$(printf '%s\n' "$code" | awk '/^  async ocnus\(args\) \{/{ on = 1 } !on { print } on && /^  }/{ on = 0 }')
+  case $rest in *'exec('*) fail "main.js runs a command outside ocnus(): $(printf '%s\n' "$rest" | grep -F 'exec(')" ;; esac
+  runs=$(printf '%s\n' "$runner" | grep -o 'exec([^,]*' | grep -vx 'exec(this\.cmd' | grep -vx 'exec("readlink"')
+  [ -z "$runs" ] || fail "ocnus() runs something other than ocnus: $runs"
+  # The sample: every mark, a row of twelve, and a held count.
+  sample=$(awk '/^const SAMPLE = /{ on = 1 } on { print } on && /^};/{ exit }' "$f")
+  for want in '"stuck"' '"needs-human"' '"ready"' '"working"' 'count: 12' 'held"' \
+    'space: "demo"' 'space: "other"' 'error: "'; do
+    case $sample in *"$want"*) ;; *) fail "main.js's sample does not have: $want" ;; esac
+  done
+  for want in define plan breakdown start build review pr; do
+    case $sample in *"step: \"$want\""*) ;; *) fail "main.js's sample has no row for $want" ;; esac
+  done
+}
+
+# The card list. The order of Agents' rows, and how far in each starts, is
+# worked out in order.js, which imports nothing, so node runs it here. What
+# main.js runs and draws is read from its source, since only Herdr can run
+# it.
+CARD_LIST=$ROOT/herdr/mods/card-list
+
+# node, which runs order.js: the binary of the one on the PATH the run starts
+# with, as test/ocnus-banner.sh finds it, since setup narrows the PATH to
+# /usr/bin and /bin. Empty when there is no node.
+NODE=$(node -p 'process.execPath' 2>/dev/null) || NODE=
+
+# order_js <checks>: what node prints for the checks, which are JavaScript run
+# after order.js as one module, so they call what it exports by name. Fails,
+# saying why, when there is no node or no order.js.
+order_js() {
+  [ -n "$NODE" ] ||
+    { echo "there is no node on the PATH the tests started with, and it takes one to run order.js"; return 1; }
+  [ -f "$CARD_LIST/order.js" ] || { echo "there is no herdr/mods/card-list/order.js"; return 1; }
+  { cat "$CARD_LIST/order.js"; printf '\n%s\n' "$1"; } | "$NODE" --input-type=module 2>&1
+}
+
+# Agents draws a card that is built on another running card, as a stacked
+# slice is on the slice below, under that card's row, a level further in for
+# each card its row is drawn under. order.js gives the running cards in the
+# order of their rows, each with its depth, from the below that `task log
+# --json` gives each card:
+#   - A card whose below names a running card comes right after it, a level
+#     deeper, whichever of the two the order of need, or of their IDs, would
+#     put first, and a chain of three is at depths 0, 1 and 2 in the order
+#     its cards are built. IDs match whatever their case.
+#   - A stack is one group, where the first of its cards would be in the
+#     order of need: before an Asking card while its top card is Stuck, and
+#     after it once that card is Working, with the card the others are built
+#     on first each time. Two cards built on the same card come in the order
+#     of their IDs, each followed by the cards built on it. With no below, the
+#     rows come as before: by need, then by ID, read as a number.
+#   - A card built on one that is not running, or that the log does not have,
+#     is at depth 0, with that card's ID as its on, for the note on its row.
+#     A card built on none, and one drawn under the card it is built on, have
+#     none.
+#   - Every running card has one row, and no other card has one, also when
+#     cards name each other in a ring: the one of them with the lowest ID is
+#     then at depth 0, and keeps its on. The cards it is given are left as
+#     they were.
+case_card_list_keeps_a_stack_together() {
+  local out want
+  out=$(order_js '
+    const card = (card, need, below = null, running = true) => ({ card, need, below, running });
+    const plain = (card, need) => ({ card, need, running: true });
+    const show = (cards) => agentOrder(cards)
+      .map((r) => r.c.card + "@" + r.depth + (r.on === null ? "" : "(on " + r.on + ")")).join(" ");
+    console.log("two:", [
+      [card("ABC-2", 3, "ABC-1"), card("ABC-1", 3)],
+      [card("ABC-2", 0, "ABC-1"), card("ABC-1", 3)],
+      [card("ABC-1", 3, "ABC-2"), card("ABC-2", 0)],
+      [card("ABC-1", 0, "ABC-2"), card("ABC-2", 3)],
+      [card("ABC-2", 3, "abc-1"), card("ABC-1", 3)],
+    ].map(show).join(" | "));
+    console.log("three:", show([card("ABC-103", 1, "ABC-102"), card("ABC-101", 3), card("ABC-102", 0, "ABC-101")]));
+    const asking = card("ABC-5", 1);
+    console.log("group:", [
+      [asking, card("ABC-11", 3), card("ABC-12", 0, "ABC-11")],
+      [asking, card("ABC-11", 3), card("ABC-12", 3, "ABC-11")],
+      [asking, card("ABC-9", 3), card("ABC-11", 2, "ABC-9"), card("ABC-10", 3, "ABC-9"), card("ABC-12", 3, "ABC-10")],
+    ].map(show).join(" | "));
+    console.log("as before:", show([plain("ABC-17", 3), plain("ABC-9", 3), plain("ABC-12", 0), plain("ABC-30", null),
+      plain("ABC-14", 1), plain("ABD-2", 3)]));
+    console.log("on:", [
+      [card("ABC-2", 3, "ABC-1"), card("ABC-1", 2, null, false)],
+      [card("ABC-2", 3, "ABC-1")],
+      [card("ABC-103", 3, "ABC-102"), card("ABC-102", 0, "ABC-101", false), card("ABC-101", 3)],
+    ].map(show).join(" | "), JSON.stringify(agentOrder([card("ABC-1", 3), card("ABC-2", 3, "ABC-1"), plain("ABC-3", 3)])
+      .map((r) => r.on)));
+    const ring = [card("ABC-2", 0, "ABC-1"), card("ABC-1", 3, "ABC-2"), card("ABC-3", 3, "ABC-1"),
+      card("ABC-4", 1, "ABC-9", false), card("ABC-9", 3), card("ABC-13", 0, null, "yes"), { card: 5, running: true }, null];
+    const kept = JSON.stringify(ring);
+    const rows = agentOrder(ring).map((r) => r.c.card);
+    console.log("ring:", [
+      ring,
+      [card("ABC-7", 3, "ABC-7")],
+      [card("ABC-3", 3, "ABC-2"), card("ABC-2", 3, "ABC-1"), card("ABC-1", 3, "ABC-3"), card("ABC-4", 0, "ABC-3")],
+    ].map(show).join(" | "));
+    console.log("each once:", rows.length, new Set(rows).size, [...rows].sort(idOrder).join(" "), JSON.stringify(ring) === kept,
+      JSON.stringify(agentOrder([])), JSON.stringify(agentOrder(undefined)));') || { fail "$out"; return; }
+  want='two: ABC-1@0 ABC-2@1 | ABC-1@0 ABC-2@1 | ABC-2@0 ABC-1@1 | ABC-2@0 ABC-1@1 | ABC-1@0 ABC-2@1
+three: ABC-101@0 ABC-102@1 ABC-103@2
+group: ABC-11@0 ABC-12@1 ABC-5@0 | ABC-5@0 ABC-11@0 ABC-12@1 | ABC-5@0 ABC-9@0 ABC-10@1 ABC-12@2 ABC-11@1
+as before: ABC-12@0 ABC-14@0 ABC-9@0 ABC-17@0 ABD-2@0 ABC-30@0
+on: ABC-2@0(on ABC-1) | ABC-2@0(on ABC-1) | ABC-101@0 ABC-103@0(on ABC-102) [null,null,null]
+ring: ABC-1@0(on ABC-2) ABC-2@1 ABC-3@1 ABC-9@0 | ABC-7@0(on ABC-7) | ABC-1@0(on ABC-3) ABC-2@1 ABC-3@2 ABC-4@3
+each once: 4 4 ABC-1 ABC-2 ABC-3 ABC-9 true [] []'
+  [ "$out" = "$want" ] || fail "order.js did not order the rows of Agents as it should. It gave:
+$out
+and not:
+$want"
+}
+
+# The card list draws what `ocnus task ls <space> --json` and `ocnus task
+# log <space> --json` give for the space that is showing, joined by card ID,
+# and holds no rules of its own: outside the sample `herdr-app check` draws,
+# it names no step but start, where a held card stands, no hand-off status,
+# no agent state and no word, and reads no file. It runs ocnus, or the copy
+# it is linked from, and nothing else. It starts on Agents, its rows in a
+# scroll area; Agents lists the running cards in the order of need, then by
+# ID, a card built on another running card under it, as order.js gives them
+# (case_card_list_keeps_a_stack_together): main.js makes a row for each card
+# order.js gives, so the toggle still counts every running card, starts a
+# row further in by its depth alone, and notes the card it is built on, as
+# `on ABC-9`, from the row's on alone. Only order.js reads a card's below,
+# and it imports nothing; the mod runs no stack command for it. The card
+# list looks every 2 seconds, reads the log again every 6 and at once when
+# Herdr's tabs in the space have changed, the cards every 60 and for another
+# space, and nothing while the window is hidden. Only a running card's row
+# has a click, which sets the shared value ocnus.open, and the selected row
+# is the one that value names. It runs task new only in start(), one card at
+# a time, saying Starting… and with a notification when it fails, and offers
+# Start only for a card of a status of type triage or backlog. It offers
+# Close only on a row of Agents whose card the log says can be closed, runs
+# task close --detach only in closeCard(), one card at a time, with a
+# notification in ocnus's words when it fails, and once more when a close
+# that waited in herdr-core has ended with the card still to close; the
+# button reads Closing…, with no click, while the command runs or while the
+# log says a close waits for the card. It has a line
+# for a space that is not an ocnus space, an ocnus too old, no card running
+# and no open card, and when task ls fails, Linear shows what it said and
+# Agents still draws. Each mark has the colour the Step counts section gives
+# it. The sample holds every word and mark, the rows the README names, a
+# stack of three and a card built on one that is not running.
+# While the Dashboard shows, which it tells by the folder `space ls --json`
+# gives under the key dashboard, it reads `task ls --all --json` and `task
+# log --all --json`, on the same timers, and at once when Herdr's tabs in
+# any space have changed. It runs shape() for each space, with that space's
+# own part, so that a space's error is its Linear line alone, and draws each
+# space's rows under its name with the space's own name for Start, Close and
+# the click, and with no row drawn selected. Start runs task new with
+# --no-focus there, so that Herdr keeps showing the Dashboard. The toggle's
+# counts are the sums. Its sample, which `herdr-app check` draws, has the
+# Dashboard with two spaces and one whose cards could not be listed.
+#
+# A click on a running card's row, or on a running parent's, runs
+# openAgent(), which sets ocnus.open first and then, only while the
+# Dashboard shows, shows the card's space as the Ocnus spaces panel's pick()
+# shows a space: the commands show.js gives for the Herdr space at the
+# space's folder, or, when Herdr has none, `ocnus space open` and, once it
+# has answered with no error, those opened() gives, after DRAWN_MS, with a
+# notification in ocnus's words when it fails. The mod imports both from its
+# own copy of show.js. It runs Herdr's commands in runAll() alone, each
+# list in order with nothing awaited between two, and names no command that
+# selects a space or hides a block: those are show.js's. Nothing else sets
+# ocnus.open or shows a space, so Start and Close stay on the Dashboard.
+case_card_list_mod_asks_ocnus() {
+  local f=$CARD_LIST/main.js code sample part runner rest runs want order from
+  [ -f "$f" ] || { fail "there is no herdr/mods/card-list/main.js"; return; }
+  [ -f "$CARD_LIST/order.js" ] || { fail "there is no herdr/mods/card-list/order.js"; return; }
+  jq -e '.place == "none" and .title == "Card list"' "$ROOT/herdr/mods/card-list/mod.json" >/dev/null 2>&1 ||
+    fail "herdr/mods/card-list/mod.json is not titled Card list and placed by the layouts alone"
+  for want in '["space", "ls", "--json"]' '["task", "ls", space, "--json"]' '["task", "log", space, "--json"]' \
+    '["task", "ls", "--all", "--json"]' '["task", "log", "--all", "--json"]' 'got.dashboard?.folder === folder' \
+    'const LINKED_AT = "/herdr/mods/card-list";' '${appHome()}/mods/card-list' 'cx.timer.every(LOOK_MS, ' \
+    'const OPEN = "ocnus.open";' 'const HELD_AT = "start";' 'const NOT_STARTED = new Set(["triage", "backlog"]);' \
+    'stuck: t.ansi1' '"needs-human": t.ansi3' 'ready: t.ansi2' 'working: t.ansi4' \
+    'const NOT_A_SPACE = "The shown space is not an ocnus space.";' \
+    'const OLD_CLI = "This ocnus is too old for the card list. Run: ocnus update";' \
+    'const NONE_RUNNING = "No card is running.";' 'const NONE_OPEN = "No open card.";' \
+    '"No parent card"' '"no agent"' '"no parent card"' '"Not started"' '"Held"' '`waits on ${' ' merged`' ' tok`' \
+    'Number(t.total) > 0' 'c.agent?.for ?? c.for'; do
+    grep -qF -- "$want" "$f" || fail "main.js does not have: $want"
+  done
+  grep -qE '^const LOOK_MS = 2000;' "$f" || fail "main.js does not look every 2 seconds"
+  grep -qE '^const LOG_MS = 6000;' "$f" || fail "main.js does not read the log again every 6 seconds"
+  grep -qE '^const CARDS_MS = 60000;' "$f" || fail "main.js does not read the cards again every 60 seconds"
+  # Its code, without comments or the sample `herdr-app check` draws.
+  code=$(awk '/^const (SAMPLE[A-Z_]*|sampleCard) = /{ skip = 1 } !skip && !/^ *\/\//{ print } skip && /;$/{ skip = 0 }' "$f")
+  # A notification's level is "error", which is no agent's state.
+  for want in '"define"' '"plan"' '"breakdown"' '"build"' '"review"' '"pr"' '"merged"' '"setup"' '"done"' \
+    '"failed"' '"answered"' '"blocked"' '"stopped"' '"not running"' '"unwatched"' '"conflict"' \
+    '"closed"' '"permission"' '"Stuck"' '"Permission"' '"Approve?"' '"Asking"' '"Merge?"' '"Working"' \
+    '.state' '.next' '.kind' '.ready' 'ocnus.db' readTextFile writeTextFile watchFolder localStorage; do
+    case $code in *"$want"*) fail "main.js names $want outside its sample: that is ocnus's to say" ;; esac
+  done
+  # It starts on Agents, kept in the instance, and its rows scroll.
+  case $(mod_method "$code" 'init(') in *'this.view = "agents";'*) ;; *) fail "init() does not start on Agents" ;; esac
+  grep -qF 'v_flex().id("card-list-rows").flex_1().min_h(0).px(10).pb(10).overflow_y_scrollbar()' "$f" ||
+    fail "main.js does not put the rows in a scroll area"
+  # Agents: the running cards, in the order of need, then by ID, as order.js
+  # gives them, which alone reads the card each is built on, and imports
+  # nothing. main.js makes a row for each card it gives, and drops none.
+  order=$(grep -v '^ *//' "$CARD_LIST/order.js")
+  part=$(printf '%s\n' "$order" | awk '/^export function agentOrder\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  for want in 'c?.running === true' '.sort((a, b) => (a.need ?? 9) - (b.need ?? 9) || idOrder(a.card, b.card))' \
+    'c.below'; do
+    case $part in *"$want"*) ;; *) fail "order.js's agentOrder() does not have: $want" ;; esac
+  done
+  ! grep -qE '^import |require\(|process\.' <<< "$order" ||
+    fail "order.js imports something, or reads the process it runs in, so node cannot run it as Herdr does"
+  from=$(grep -v '^ *//' "$f" | sed -n 's/^import .* from "\(.*\)";$/\1/p' | LC_ALL=C sort | tr '\n' ' ')
+  [ "$from" = './order.js ./show.js gpui-base gpui-kit herdr ' ] ||
+    fail "main.js imports from something other than Herdr's modules, order.js and show.js: $from"
+  case $code in *below*) fail "main.js reads a card's below itself, which is order.js's to read: $(printf '%s\n' "$code" | grep -F below)" ;; esac
+  case "$code$order" in *'"stack"'*) fail "the card list runs a stack command: the card each is built on is task log's to give" ;; esac
+  part=$(printf '%s\n' "$code" | awk '/^function agentRows\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  for want in 'return agentOrder(log.cards).map(({ c, depth, on }) => ({' \
+    '...runningRow(c, listed.get(c.card.toUpperCase()) ?? null, log.steps, true),' 'depth, on }));'; do
+    case $part in *"$want"*) ;; *) fail "agentRows() does not have: $want" ;; esac
+  done
+  case $part in *'.filter('* | *'.slice('*) fail "agentRows() drops a card that order.js gives: $part" ;; esac
+  case $(printf '%s\n' "$code" | awk '/^function shape\(/{ on = 1 } on { print } on && /^}$/{ exit }') in
+    *'counts.agents = rows.length;'*) ;;
+    *) fail "shape() does not count every row of Agents on the toggle" ;;
+  esac
+  # A row starts further in by its depth alone, and the line under its title
+  # starts with the card it is built on, from its on alone.
+  grep -qE '^const STACK_PX = 20;' "$f" || fail "main.js does not start a row 20px further in for each level of its depth"
+  part=$(mod_method "$code" 'row(r, key, space, open, starting, wide, t)')
+  for want in '.when(r.depth > 0, (el) => el.pl(10 + STACK_PX * r.depth))' \
+    'const under = [r.on ? `on ${r.on}` : null, r.parent].filter(Boolean).join(" · ");' \
+    '.when(under !== "", (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(under)))'; do
+    case $part in *"$want"*) ;; *) fail "row() does not have: $want" ;; esac
+  done
+  [ "$(printf '%s\n' "$code" | grep -cF '.pl(')" = 1 ] && [ "$(printf '%s\n' "$code" | grep -cF 'STACK_PX')" = 2 ] ||
+    fail "main.js starts a row further in other than by its depth: $(printf '%s\n' "$code" | grep -F -e '.pl(' -e STACK_PX)"
+  [ "$(printf '%s\n' "$code" | grep -cF '`on ${')" = 1 ] ||
+    fail "main.js notes the card a row's card is built on other than from the row's on: $(printf '%s\n' "$code" | grep -F '`on ${')"
+  # When it reads, and that it reads nothing while the window is hidden.
+  part=$(mod_method "$code" 'look(cx)')
+  for want in 'window()?.visible === false' 'shownFolder() !== this.folder' 'Date.now() - this.cardsAt >= every' \
+    'this.readCards(cx)' 'this.lookLog(cx)'; do
+    case $part in *"$want"*) ;; *) fail "look() does not have: $want" ;; esac
+  done
+  part=$(mod_method "$code" 'lookLog(cx)')
+  for want in 'herdrSees(found.dashboard ? found.dashboard.map((s) => s.folder) : [folder])' 'seen === this.seen' \
+    'Date.now() - this.logAt < LOG_MS' 'const space = found.dashboard ? null : found.space;' \
+    'if (log.parts) for (const p of log.parts) this.closeEnded(p.space, p, at, cx);'; do
+    case $part in *"$want"*) ;; *) fail "lookLog() does not have: $want" ;; esac
+  done
+  part=$(mod_method "$code" 'readCards(cx)')
+  case $part in *'found.dashboard ? await this.readList(null)'*) ;; *) fail "readCards() does not read every space's cards on the Dashboard" ;; esac
+  # Only a running card's row has a click, and it opens the card's agent, on
+  # the Dashboard too.
+  [ "$(printf '%s\n' "$code" | grep -cxF '      .when(r.opens, (el) => el.on_click((_e, cx) => this.openAgent(space, r.id, cx)))')" = 2 ] &&
+    [ "$(printf '%s\n' "$code" | grep -cF 'this.openAgent(')" = 2 ] ||
+    fail "main.js does not open a card from its row and its parent's row alone: $(printf '%s\n' "$code" | grep -F 'openAgent(')"
+  part=$(mod_method "$code" 'parts(v, view, starting, t)')
+  case $part in *'this.items(p.rows, view, p.space, null, starting, t)'*'this.line(p, t)'*) ;;
+    *) fail "parts() does not draw each space's rows with its space and none selected, or its one line: $part" ;;
+  esac
+  [ "$(printf '%s\n' "$code" | grep -cE 'opens: (true|running|false)')" = 3 ] ||
+    fail "a row opens other than when its card is running: $(printf '%s\n' "$code" | grep -F 'opens:')"
+  grep -qF 'const opened = shared(OPEN);' "$f" || fail "main.js does not draw the selected row from shared(\"ocnus.open\")"
+  # openAgent() sets ocnus.open, and then shows the card's space while the
+  # Dashboard shows, and nothing else sets it or shows a space.
+  part=$(mod_method "$code" 'openAgent(space, id, cx)')
+  [ "$(tr -d ' \n' <<<"$part")" = 'openAgent(space,id,cx){constdashboard=this.onDashboard();setShared(OPEN,{space,card:id});if(dashboard)this.showSpace(space,cx);}' ] ||
+    fail "openAgent() does not set ocnus.open and then, on the Dashboard alone, show the card's space: $part"
+  [ "$(printf '%s\n' "$code" | grep -cF 'setShared(')" = 1 ] ||
+    fail "main.js sets ocnus.open other than in openAgent(): $(printf '%s\n' "$code" | grep -F 'setShared(')"
+  [ "$(printf '%s\n' "$code" | grep -cF 'this.showSpace(')" = 1 ] ||
+    fail "main.js shows a space other than from openAgent(): $(printf '%s\n' "$code" | grep -F 'showSpace(')"
+  dashboard_shows_a_space card-list opened
+  # The space's folder is the one `space ls --json` gave for it on the
+  # Dashboard.
+  case $(mod_method "$code" 'showSpace(name, cx)') in
+    *'const folder = this.found?.dashboard?.find((s) => s.name === name)?.folder ?? null;'*) ;;
+    *) fail "showSpace() does not take the space's folder from what space ls gave on the Dashboard" ;;
+  esac
+  # Start: task new in start() alone, one card at a time, and only for a
+  # card of a status not approved yet.
+  part=$(mod_method "$code" 'start(space, id, cx)')
+  for want in 'if (this.starting) return;' 'this.starting = cardKey(space, id);' \
+    'const stay = this.onDashboard() ? ["--no-focus"] : [];' '["task", "new", space, id, ...stay]' 'notify({' 'this.starting = null;'; do
+    case $part in *"$want"*) ;; *) fail "start() does not have: $want" ;; esac
+  done
+  [ "$(printf '%s\n' "$code" | grep -cF '"new"')" = 1 ] || fail "main.js runs task new other than in start()"
+  [ "$(printf '%s\n' "$code" | grep -cF 'start: true')" = 1 ] &&
+    printf '%s\n' "$code" | grep -B1 -F 'start: true' | grep -qF 'if (NOT_STARTED.has(k.status?.type)) {' ||
+    fail "main.js offers Start for a card other than one whose status is of type triage or backlog"
+  part=$(mod_method "$code" 'startButton(')
+  case $part in *'"Starting…"'*) ;; *) fail "startButton() does not say Starting…" ;; esac
+  # Close: on a row of Agents alone, drawn only from the log's close, and
+  # task close --detach in closeCard() alone, one card at a time, with a
+  # notification in ocnus's words when it fails, and once more when a close
+  # that waited in herdr-core has ended with the card still to close.
+  part=$(printf '%s\n' "$code" | awk '/^function agentRows\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  case $part in *'close: c.close === true, closing: c.closing === true'*) ;; *) fail "agentRows() does not take close and closing from the log" ;; esac
+  [ "$(printf '%s\n' "$code" | grep -cF 'c.close === true')" = 1 ] ||
+    fail "main.js offers Close other than from the log's close on a row of Agents: $(printf '%s\n' "$code" | grep -F 'c.close')"
+  [ "$(printf '%s\n' "$code" | grep -cF 'this.closeButton(')" = 1 ] &&
+    printf '%s\n' "$code" | grep -F 'this.closeButton(' | grep -qF '.when(r.close, ' ||
+    fail "main.js draws Close other than on a row whose close is true: $(printf '%s\n' "$code" | grep -F 'closeButton(')"
+  part=$(mod_method "$code" 'closeCard(space, id, cx')
+  for want in 'if (this.closing) return;' '["task", "close", space, id, "--detach"]' 'notify({' 'said(r)' \
+    'this.closing = null;' 'this.logAgain = true;'; do
+    case $part in *"$want"*) ;; *) fail "closeCard() does not have: $want" ;; esac
+  done
+  [ "$(printf '%s\n' "$code" | grep -cF '"close"')" = 1 ] && [ "$(printf '%s\n' "$code" | grep -cF '"--detach"')" = 1 ] ||
+    fail "main.js runs task close other than in closeCard(): $(printf '%s\n' "$code" | grep -F '"close"')"
+  [ "$(printf '%s\n' "$code" | grep -cF 'this.closeCard(')" = 2 ] ||
+    fail "main.js runs closeCard() other than from Close and once more after a close that waited: $(printf '%s\n' "$code" | grep -F 'closeCard(')"
+  part=$(mod_method "$code" 'closeEnded(')
+  for want in 'c?.closing === true' 'c?.close === true' 'this.closeCard(space, id, cx, true)'; do
+    case $part in *"$want"*) ;; *) fail "closeEnded() does not have: $want" ;; esac
+  done
+  # Closing…, with no click, while the command runs, until a read of the
+  # log after it shows how it ended, or while a close waits.
+  part=$(mod_method "$code" 'closeButton(')
+  for want in 'const busy = this.closing === cardKey(space, r.id) || r.closing || this.closes.has(cardKey(space, r.id));' '"Closing…"' \
+    '.when(!busy && !waiting, (el) => el.cursor_pointer()' 'cx.stop_propagation();'; do
+    case $part in *"$want"*) ;; *) fail "closeButton() does not have: $want" ;; esac
+  done
+  [ "$(printf '%s\n' "$part" | grep -cF 'on_click(')" = 1 ] &&
+    printf '%s\n' "$part" | grep -F 'on_click(' | grep -qF '.when(!busy && !waiting, ' ||
+    fail "closeButton() has a click other than when no close runs or waits: $(printf '%s\n' "$part" | grep -F 'on_click(')"
+  # When task ls fails, Linear shows what it said, and Agents still draws.
+  part=$(printf '%s\n' "$code" | awk '/^function shape\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  for want in 'else if (got.error) linear = line(got.error, true);' 'const rows = agentRows(log, listed);'; do
+    case $part in *"$want"*) ;; *) fail "shape() does not have: $want" ;; esac
+  done
+  # On the Dashboard: shape() for each space, with its own part of each
+  # read, a space that task ls --all could not list keeping what it said,
+  # and the counts summed.
+  part=$(printf '%s\n' "$code" | awk '/^function board\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  for want in 'listed.map((s) => ({ space: s.name, ...shape(s.folder, { space: s.name }, mine(got, s.name), mine(log, s.name)) }))' \
+    'known.reduce((a, b) => a + b, 0)' '{ parts: each.map((s) => ({ space: s.space, ...s.linear })) }'; do
+    case $part in *"$want"*) ;; *) fail "board() does not have: $want" ;; esac
+  done
+  grep -qF ': { space: String(p?.space ?? ""), error: p?.error || "ocnus task ls failed" }' "$f" ||
+    fail "readList() does not keep what task ls --all says for a space it could not list"
+  part=$(mod_method "$code" 'shown()')
+  case $part in *'if (mine && this.found?.dashboard) return board(this.found.dashboard, this.got, log);'*) ;;
+    *) fail "shown() does not draw the Dashboard with board()" ;;
+  esac
+  # It runs a command only in ocnus(): ocnus, and readlink to find the copy
+  # it is linked from, and nothing else.
+  runner=$(printf '%s\n' "$code" | awk '/^  async ocnus\(args/{ on = 1 } on { print } on && /^  }/{ exit }')
+  [ -n "$runner" ] || { fail "main.js has no ocnus(args)"; return; }
+  rest=$(printf '%s\n' "$code" | awk '/^  async ocnus\(args/{ on = 1 } !on { print } on && /^  }/{ on = 0 }')
+  case $rest in *'exec('*) fail "main.js runs a command outside ocnus(): $(printf '%s\n' "$rest" | grep -F 'exec(')" ;; esac
+  runs=$(printf '%s\n' "$runner" | grep -o 'exec([^,]*' | grep -vx 'exec(this\.cmd' | grep -vx 'exec("readlink"')
+  [ -z "$runs" ] || fail "ocnus() runs something other than ocnus: $runs"
+  # The sample: every word and mark, and the rows it is to have.
+  sample=$(awk '/^const (SAMPLE[A-Z_]*|sampleCard) = /{ on = 1 } on { print } on && /;$/{ on = 0 }' "$f")
+  for want in '"Working"' '"Stuck"' '"Permission"' '"Approve?"' '"Asking"' '"Merge?"' '"working"' '"stuck"' \
+    '"needs-human"' '"ready"' 'running: false' 'held: true' 'tokens: null' 'tokens: { total: 0' \
+    'const SAMPLE_STARTING = ' 'type: "backlog"' 'type: "unstarted"' 'SAMPLE_OTHER' 'SAMPLE_LINES' \
+    'close: true, closing: false' 'close: true, closing: true' 'const SAMPLE_BOARD = ' \
+    '{ space: "shop", statuses: [' '{ space: "site", statuses: [' "{ space: \"notes\", error: \"space 'notes' has no Linear team"; do
+    case $sample in *"$want"*) ;; *) fail "main.js's sample does not have: $want" ;; esac
+  done
+  # A stack of three running cards, ABC-17 on ABC-12 on ABC-9, and ABC-15,
+  # built on ABC-19, which is not running.
+  for want in '{ card: "ABC-9", stand: "pr", running: true, ' \
+    '{ card: "ABC-12", stand: "build", running: true, below: "ABC-9", ' \
+    '{ card: "ABC-17", stand: "build", running: true, below: "ABC-12", ' \
+    '{ card: "ABC-15", stand: "review", running: true, below: "ABC-19", ' \
+    '{ card: "ABC-19", stand: "pr", running: false, '; do
+    case $sample in *"$want"*) ;; *) fail "main.js's sample does not have: $want" ;; esac
+  done
+  for want in '...this.parts(b.agents, "agents", SAMPLE_STARTING, t),' '...this.parts(b.linear, "linear", SAMPLE_STARTING, t),'; do
+    grep -qF -- "$want" "$f" || fail "the check does not draw the Dashboard's sample: $want"
+  done
+}
+
+# The card list and Needs you show a card's space from the Dashboard with
+# the commands show.js gives, as the Ocnus spaces panel shows a space. A mod
+# imports only from its own folder, so each has its own copy of show.js,
+# which is the same file as the panel's, so that the cases in test/space.sh
+# that run the panel's with node hold for each copy too.
+case_show_js_is_the_same_in_each_mod() {
+  local from=$ROOT/herdr/mods/ocnus-spaces/show.js mod
+  [ -f "$from" ] || { fail "there is no herdr/mods/ocnus-spaces/show.js"; return; }
+  for mod in card-list needs-you; do
+    [ -f "$ROOT/herdr/mods/$mod/show.js" ] || { fail "there is no herdr/mods/$mod/show.js"; continue; }
+    diff "$from" "$ROOT/herdr/mods/$mod/show.js" >"$TMP/show-$mod.diff" ||
+      fail "herdr/mods/$mod/show.js is not the same as herdr/mods/ocnus-spaces/show.js (< is the panel's): $(cat "$TMP/show-$mod.diff")"
+  done
+}

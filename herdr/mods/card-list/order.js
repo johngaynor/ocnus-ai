@@ -1,8 +1,8 @@
 // The order of the rows of Agents, the card list's view of the cards that
 // are running, and how far in each row starts. It is apart from main.js, and
-// imports nothing, so that the tests can run it with node (test/handoff.sh).
-// So it uses only what any JavaScript has: nothing of Herdr's, and nothing of
-// node's.
+// imports nothing, so that the tests can run it with node
+// (test/handoff-cards.sh). So it uses only what any JavaScript has: nothing of
+// Herdr's, and nothing of node's.
 //
 // The rows come in the order of need, as `ocnus task log <space> --json`
 // gives each card its need, and then by ID, so that a row moves only when
