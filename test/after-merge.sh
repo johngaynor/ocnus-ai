@@ -103,7 +103,7 @@ branch_is_gone() { ! live_git rev-parse -q --verify "refs/heads/$1" >/dev/null |
 # It removes the worktree and its branch. Then, with the live checkout on a
 # clean main that can fast-forward, it pulls, runs ocnus update and
 # ocnus status.
-after_merge_removes_a_merged_worktree_and_its_branch() {
+case_after_merge_removes_a_merged_worktree_and_its_branch() {
   stub_core
   live_clone
   merged_worktree w1 feat/w1
@@ -121,7 +121,7 @@ after_merge_removes_a_merged_worktree_and_its_branch() {
   out_has 'Everything is in order.'
 }
 
-after_merge_removes_a_merged_worktree_with_a_detached_head() {
+case_after_merge_removes_a_merged_worktree_with_a_detached_head() {
   live_clone
   live_git worktree add -q --detach "$(wt w2)"
   commit_in w2
@@ -136,7 +136,7 @@ after_merge_removes_a_merged_worktree_with_a_detached_head() {
 
 # --- a branch that is not all in main stays ---------------------------------
 
-after_merge_keeps_a_branch_with_a_commit_not_in_main() {
+case_after_merge_keeps_a_branch_with_a_commit_not_in_main() {
   live_clone
   merged_worktree w1 feat/w1
   commit_in w1
@@ -150,7 +150,7 @@ after_merge_keeps_a_branch_with_a_commit_not_in_main() {
 
 # --- nothing that removing the worktree would lose --------------------------
 
-after_merge_keeps_a_worktree_with_uncommitted_changes() {
+case_after_merge_keeps_a_worktree_with_uncommitted_changes() {
   live_clone
   merged_worktree w1 feat/w1
   echo edited >> "$(wt w1)/w1.txt"
@@ -164,7 +164,7 @@ after_merge_keeps_a_worktree_with_uncommitted_changes() {
 
 # git worktree remove deletes ignored files without a word, and design specs
 # under docs/ are ignored.
-after_merge_keeps_a_worktree_with_ignored_files() {
+case_after_merge_keeps_a_worktree_with_ignored_files() {
   live_clone
   merged_worktree w1 feat/w1
   mkdir "$(wt w1)/docs"
@@ -179,7 +179,7 @@ after_merge_keeps_a_worktree_with_ignored_files() {
 
 # --- only from the live checkout, and only once the session has let go ------
 
-after_merge_run_inside_the_worktree_changes_nothing() {
+case_after_merge_run_inside_the_worktree_changes_nothing() {
   live_clone
   merged_worktree w1 feat/w1
   local head; head=$(live_git rev-parse HEAD)
@@ -198,7 +198,7 @@ after_merge_run_inside_the_worktree_changes_nothing() {
   out_has "cd $REPO"
 }
 
-after_merge_run_outside_any_repo_changes_nothing() {
+case_after_merge_run_outside_any_repo_changes_nothing() {
   live_clone
   merged_worktree w1 feat/w1
   local head; head=$(live_git rev-parse HEAD)
@@ -210,7 +210,7 @@ after_merge_run_outside_any_repo_changes_nothing() {
   out_has "cd $REPO"
 }
 
-after_merge_leaves_a_locked_worktree_alone() {
+case_after_merge_leaves_a_locked_worktree_alone() {
   live_clone
   merged_worktree w1 feat/w1
   live_git worktree lock --reason 'claude session 1234' "$(wt w1)"
@@ -224,7 +224,7 @@ after_merge_leaves_a_locked_worktree_alone() {
     fail "the worktree is no longer locked"
 }
 
-after_merge_takes_only_a_name_under_claude_worktrees() {
+case_after_merge_takes_only_a_name_under_claude_worktrees() {
   live_clone
   merged_worktree w1 feat/w1
   local head arg
@@ -243,10 +243,10 @@ after_merge_takes_only_a_name_under_claude_worktrees() {
 # --- the live checkout ------------------------------------------------------
 
 # A clean main that can fast-forward is pulled and updated: see
-# after_merge_removes_a_merged_worktree_and_its_branch. Any other is left
+# case_after_merge_removes_a_merged_worktree_and_its_branch. Any other is left
 # alone.
 
-after_merge_leaves_a_live_checkout_off_main_alone() {
+case_after_merge_leaves_a_live_checkout_off_main_alone() {
   live_clone
   live_git checkout -q -b other
   merged_worktree w1 feat/w1
@@ -264,7 +264,7 @@ after_merge_leaves_a_live_checkout_off_main_alone() {
   out_has 'Kept the branch feat/w1'
 }
 
-after_merge_leaves_a_live_checkout_with_changes_alone() {
+case_after_merge_leaves_a_live_checkout_with_changes_alone() {
   live_clone
   merged_worktree w1 feat/w1
   echo '{"edited":1}' > "$REPO/herdr/layouts/default.json"
@@ -279,7 +279,7 @@ after_merge_leaves_a_live_checkout_with_changes_alone() {
   worktree_is_gone w1
 }
 
-after_merge_leaves_a_live_main_that_cannot_fast_forward_alone() {
+case_after_merge_leaves_a_live_main_that_cannot_fast_forward_alone() {
   live_clone
   merged_worktree w1 feat/w1
   live_git commit -q --allow-empty -m 'local only'
@@ -295,21 +295,7 @@ after_merge_leaves_a_live_main_that_cannot_fast_forward_alone() {
 
 # --- agents are told to use it ----------------------------------------------
 
-after_merge_is_in_the_instructions_for_agents() {
+case_after_merge_is_in_the_instructions_for_agents() {
   grep -qF 'scripts/after-merge' "$ROOT/CLAUDE.md" ||
     fail "CLAUDE.md does not tell an agent to run scripts/after-merge"
 }
-
-CASES="after_merge_removes_a_merged_worktree_and_its_branch
-  after_merge_removes_a_merged_worktree_with_a_detached_head
-  after_merge_keeps_a_branch_with_a_commit_not_in_main
-  after_merge_keeps_a_worktree_with_uncommitted_changes
-  after_merge_keeps_a_worktree_with_ignored_files
-  after_merge_run_inside_the_worktree_changes_nothing
-  after_merge_run_outside_any_repo_changes_nothing
-  after_merge_leaves_a_locked_worktree_alone
-  after_merge_takes_only_a_name_under_claude_worktrees
-  after_merge_leaves_a_live_checkout_off_main_alone
-  after_merge_leaves_a_live_checkout_with_changes_alone
-  after_merge_leaves_a_live_main_that_cannot_fast_forward_alone
-  after_merge_is_in_the_instructions_for_agents"

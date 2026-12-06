@@ -224,7 +224,7 @@ ask_of() { printf '%s' "$ASKS" | jq -c --arg c "$1" ".questions[] | select(.card
 # With no question waiting, in a space with no hand-offs or with none that
 # waits, `task asks` says so and the JSON's list is empty. Before this change
 # there was no such command.
-asks_says_when_none_waits() {
+case_asks_says_when_none_waits() {
   asks_demo
   local out
   out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero with no store: $out"
@@ -249,14 +249,14 @@ answer: approve'
 }
 
 # It takes a space and --json alone, and names what it was given wrongly.
-asks_checks_its_arguments() {
+case_asks_checks_its_arguments() {
   asks_demo
   local out
   out=$("$E" task asks 2>&1) && fail "task asks exited zero with no space"
   case $out in *'usage: ocnus task asks <space> [--json]'*) ;; *) fail "no usage with no space: $out" ;; esac
   out=$("$E" task asks demo extra 2>&1) && fail "task asks exited zero with a word too many"
   case $out in *'usage: ocnus task asks <space> [--json]'*) ;; *) fail "no usage with a word too many: $out" ;; esac
-  out=$("$E" task asks demo --all 2>&1) && fail "task asks exited zero with an option it does not have"
+  out=$("$E" task asks demo --yaml 2>&1) && fail "task asks exited zero with an option it does not have"
   out=$("$E" task asks nope 2>&1) && fail "task asks exited zero for a space that is not there"
   case $out in *"no ocnus space called 'nope'"*) ;; *) fail "did not say there is no such space: $out" ;; esac
   out=$("$E" task frob 2>&1) && fail "'task frob' exited zero"
@@ -271,7 +271,7 @@ asks_checks_its_arguments() {
 # choice and a merge. `task asks` lists each with its card, its kind, its
 # text, its options and when it was asked, oldest first, and --json gives the
 # same to a program, the options as a list.
-asks_lists_each_question() {
+case_asks_lists_each_question() {
   asks_demo
   approval_waits
   choice_waits
@@ -330,13 +330,119 @@ asks_lists_each_question() {
   [ ! -e "$HOME/.config/ocnus/asks" ] || fail "task asks made a folder for questions"
 }
 
+# --- every space's questions at once ----------------------------------------
+
+# Record the block $3 for the card $2 in the space $1, as its agent does.
+hand_in() { printf '%s\n' "$3" | "$E" task handoff "$1" "$2" >/dev/null 2>&1 || fail "could not record a hand-off for $2 in $1: $3"; }
+
+# The question an agent of the space's own asks, as its build step.
+EXPORT_BLOCK='step: build
+status: needs-human
+question: The export has two formats. Which one?
+options: CSV | JSON'
+
+# A list of questions on stdin, with how long ago each was asked, which counts
+# on while a case runs, left out.
+asked_untimed() { sed -E 's/, [0-9][0-9dhms ]* ago/, (time) ago/'; }
+
+# `task asks --all` lists the questions that wait in each space as `task asks
+# <space>` lists them, each question's line starting with its space, in the
+# order `space ls` lists the spaces, leaves out a space where none waits, and
+# ends with how to answer one. With --json, each space's part is what `task
+# asks <space> --json` prints, with the space put first in each question, and
+# a space where none waits is there too. When none waits in any space it says
+# so in one line, and with no space, as `space ls` does.
+case_asks_all_lists_every_space() {
+  local out want text space one
+  stub_core
+  out=$("$E" task asks --all) || fail "task asks --all exited non-zero with no space"
+  [ "$out" = 'No spaces yet. Make one with: ocnus space new <name>' ] || fail "with no space, it said: $out"
+  out=$("$E" task asks --all --json) || fail "task asks --all --json exited non-zero with no space"
+  [ "$out" = '{"spaces":[]}' ] || fail "with no space, the JSON is: $out"
+  asks_demo
+  "$E" space new other >/dev/null
+  "$E" space new quiet >/dev/null
+  out=$("$E" task asks --all) || fail "task asks --all exited non-zero with none waiting"
+  [ "$out" = 'No questions waiting on you in any space.' ] || fail "with none waiting, it said: $out"
+  approval_waits
+  choice_waits
+  hand_in other XYZ-4 "$EXPORT_BLOCK"
+  tabs_open
+  text=$("$E" task asks --all) || fail "task asks --all exited non-zero"
+  want="$("$E" task asks demo | sed -E -e 's/^ABC-/demo  ABC-/' -e '/^Answer one with/d')
+
+$("$E" task asks other | sed -E -e 's/^XYZ-/other  XYZ-/' -e '/^Answer one with/d')
+
+Answer one with: ocnus task answer <space> <card> <question> <answer>, where <space> and <card> start its line, <question> is the id after its kind, and <answer> is one of its options, or your own words for any kind but a permission prompt."
+  [ "$(printf '%s\n' "$text" | asked_untimed)" = "$(printf '%s\n' "$want" | asked_untimed)" ] ||
+    fail "did not list each space where a question waits as task asks lists it: $text"
+  printf '%s\n' "$text" | grep -Eq "^demo  ABC-1  approval  $(row_id ABC-1)  asked " || fail "ABC-1's line does not start with its space: $text"
+  printf '%s\n' "$text" | grep -Eq '^other  XYZ-4  choice  [0-9]+  asked .*, agent not running$' || fail "XYZ-4's line does not start with its space: $text"
+  case $text in *quiet*) fail "listed quiet, where no question waits: $text" ;; esac
+
+  out=$("$E" task asks --all --json) || fail "task asks --all --json exited non-zero"
+  [ "$(printf '%s\n' "$out" | grep -c '')" = 1 ] || fail "the JSON is not one line: $out"
+  [ "$(printf '%s' "$out" | jq -c '[.spaces[].space]')" = '["demo","other","quiet"]' ] ||
+    fail "the spaces are not in the order space ls lists them: $out"
+  for space in demo other quiet; do
+    one=$("$E" task asks "$space" --json | jq -c '.questions |= map(del(.seconds))') || fail "task asks $space --json exited non-zero"
+    [ "$(printf '%s' "$out" | jq -c --arg s "$space" '.spaces[] | select(.space == $s) | .questions |= map(del(.space, .seconds))')" = "$one" ] ||
+      fail "$space's part is not what task asks $space --json prints: $out"
+  done
+  [ "$(printf '%s' "$out" | jq -c '[.spaces[] | .space as $s | .questions[] | [.space == $s, keys_unsorted[0]]] | unique')" = '[[true,"space"]]' ] ||
+    fail "a question does not name its space first: $out"
+  [ "$(printf '%s' "$out" | jq -r '[.spaces[] | .questions[] | "\(.space) \(.card)"] | join(", ")')" = 'demo ABC-1, demo ABC-2, other XYZ-4' ] ||
+    fail "not every question is listed with its space: $out"
+
+  # --all takes the space's place, and --json alone with it.
+  out=$("$E" task asks --all demo 2>&1) && fail "task asks --all took a space"
+  case $out in *'usage: ocnus task asks <space> [--json], or: ocnus task asks --all [--json]'*) ;; *) fail "no usage for --all with a space: $out" ;; esac
+  "$E" task asks demo --all >/dev/null 2>&1 && fail "task asks took a space with --all after it"
+  "$E" task asks --all --yaml >/dev/null 2>&1 && fail "task asks --all took --yaml"
+  # It only reads.
+  [ -z "$(hc_typed)" ] || fail "task asks --all typed into a terminal: $(hc_typed)"
+  [ "$(store_q 'select count(*) from handoffs')" = 3 ] || fail "task asks --all changed the store"
+}
+
+# The spaces are read at once, with what herdr-core says of each question's
+# agent, so that every space's questions take about as long as one space's,
+# as the Dashboard's panels need to keep their times: with three spaces, and
+# herdr-core taking two seconds over each answer, `task asks --all` ends,
+# with --json or without, in less than twice the time `task asks` takes for
+# one.
+case_asks_all_reads_the_spaces_at_once() {
+  local name start one all form
+  for name in alpha beta gamma; do
+    "$E" space new "$name" >/dev/null
+    hand_in "$name" ABC-1 "$EXPORT_BLOCK"
+  done
+  stub_core
+  hc_waits 2
+  start=$(now)
+  "$E" task asks alpha >/dev/null || fail "task asks alpha exited non-zero"
+  one=$(seconds_since "$start")
+  grep -qx 'ls --json --label ocnus.space=alpha' "$TMP/hc-calls.log" 2>/dev/null ||
+    fail "task asks did not ask herdr-core about alpha's terminals: $(hc_calls)"
+  for form in --all '--all --json'; do
+    start=$(now)
+    # shellcheck disable=SC2086
+    out=$("$E" task asks $form) || fail "task asks $form exited non-zero"
+    all=$(seconds_since "$start")
+    case $form in
+      --all) [ "$(printf '%s\n' "$out" | grep -c '^Questions waiting on you in ')" = 3 ] || fail "did not list the three spaces: $out" ;;
+      *) [ "$(printf '%s' "$out" | jq '[.spaces[] | select(.questions | length == 1)] | length')" = 3 ] || fail "did not list the three spaces: $out" ;;
+    esac
+    under_twice "$all" "$one" || fail "task asks $form took ${all}s, and task asks for one space ${one}s"
+  done
+}
+
 # A permission prompt waits in two tabs. Claude Code runs the hook beside
 # each, and `task asks` lists it with its tool and what it would do, and with
 # three options when the prompt came with suggestions for allowing it from
 # now on, and two when it did not. It is listed only while its hook waits and
 # hc says its terminal is blocked: once the prompt is answered in the tab,
 # the hook ends with no decision, and its question is gone.
-asks_lists_a_permission_prompt() {
+case_asks_lists_a_permission_prompt() {
   asks_demo
   core_terminals abc-4-x:t4 abc-5-x:t5
   hc_term t4 blocked permission
@@ -409,7 +515,7 @@ asks_lists_a_permission_prompt() {
 
 # What the list says a prompt would do, for tools other than Bash: the file
 # a tool would change, the address one would fetch, or the tool's input.
-asks_says_what_each_tool_would_do() {
+case_asks_says_what_each_tool_would_do() {
   asks_demo
   core_terminals abc-4-x:t4
   hc_term t4 blocked permission
@@ -442,7 +548,7 @@ EOF
 # with setup, start's old name, counted as start, and that hand-off's own
 # step otherwise, as after an answer. A card with no hand-off stands on no
 # step. The plain list does not show it.
-asks_gives_each_question_its_step() {
+case_asks_gives_each_question_its_step() {
   asks_demo
   approval_waits
   merge_waits
@@ -555,7 +661,7 @@ used_as_task_log() {
 # merge waits. Only a merge has it: the approval and the choice listed with
 # it have none, and the plain list is as it was. Before this change no
 # question gave a cost.
-asks_gives_a_merge_its_cards_cost() {
+case_asks_gives_a_merge_its_cards_cost() {
   asks_demo
   approval_waits
   choice_waits
@@ -592,7 +698,7 @@ asks_gives_a_merge_its_cards_cost() {
 # row with no write-up session, says its cost is not the whole card's. Each
 # is its card's line in `task log demo`, and `ocnus billing api` changes
 # none of them.
-asks_labels_a_merges_cost_as_task_log_does() {
+case_asks_labels_a_merges_cost_as_task_log_does() {
   asks_demo
   approval_waits
   # ABC-3 on the subscription, ABC-4 on a key.
@@ -643,7 +749,7 @@ ABC-6 true 60.0M tokens, ≈$24.75 at API prices, not the whole card' before
 # among them, when the cost file is not a database or is gone. Each time
 # `task asks` exits zero and lists every question, with the rest of what it
 # gives as before.
-asks_gives_no_cost_without_figures() {
+case_asks_gives_no_cost_without_figures() {
   asks_demo
   approval_waits
   choice_waits
@@ -680,7 +786,7 @@ asks_gives_no_cost_without_figures() {
 # hook's, for arguments that are not a space and a card, and for a prompt
 # that never shows in its terminal. Each leaves the prompt in the tab as it
 # was, and no question.
-hold_leaves_other_prompts_alone() {
+case_hold_leaves_other_prompts_alone() {
   asks_demo
   core_terminals abc-4-x:t4
   hc_term t4 blocked question
@@ -716,7 +822,7 @@ hold_leaves_other_prompts_alone() {
 # A hook that was killed leaves its question's file. It is not listed, since
 # its hook is not alive, an answer to it is refused, and the next hook of the
 # card removes it, with any other file there that is no live hook's question.
-hold_removes_what_a_killed_hook_left() {
+case_hold_removes_what_a_killed_hook_left() {
   asks_demo
   core_terminals abc-4-x:t4
   hc_term t4 blocked permission
@@ -748,7 +854,7 @@ hold_removes_what_a_killed_hook_left() {
 
 # `task answer` takes a space, a card, a question's id and an answer, and
 # names what it was given wrongly. Nothing is sent.
-answer_checks_its_arguments() {
+case_answer_checks_its_arguments() {
   asks_demo
   approval_waits
   tabs_open
@@ -781,7 +887,7 @@ answer_checks_its_arguments() {
 # tab, the write-up tab for an approval and the task's tab for a choice, and
 # the command exits zero once hc shows the agent working. The card is taken
 # in either case, and no row is recorded: the agent records the answer.
-answer_sends_an_option_to_the_agent() {
+case_answer_sends_an_option_to_the_agent() {
   asks_demo
   approval_waits
   choice_waits
@@ -822,7 +928,7 @@ answer: keep main'"'"'s'
 # `task new` named after the card, as a write-up agent does, so its answer is
 # typed there, and never into a task's tab named after the card in lower
 # case.
-answer_sends_a_research_cards_answer_to_its_tab() {
+case_answer_sends_a_research_cards_answer_to_its_tab() {
   asks_demo
   hand ABC-1 "$(skill_block sdlc-research 'make all of them' ABC-1)"
   core_terminals ABC-1:t1 abc-1-x:t2
@@ -849,7 +955,7 @@ answer_sends_a_research_cards_answer_to_its_tab() {
 # options, and the card list shows its card as waiting on one. Its agent
 # works in the tab `task new` named after the card, so its answer is typed
 # there, and never into a task's tab named after the card in lower case.
-answer_sends_a_quick_cards_approval_to_its_tab() {
+case_answer_sends_a_quick_cards_approval_to_its_tab() {
   asks_demo
   hand ABC-1 "$(skill_block sdlc-quick approve ABC-1)"
   core_terminals ABC-1:t1 abc-1-x:t2
@@ -878,7 +984,7 @@ answer_sends_a_quick_cards_approval_to_its_tab() {
 # An agent still ending its turn, as one that has just recorded its question,
 # is waited for: the answer goes to it once its turn has ended. One still at
 # work after half a minute gets nothing, and the command says so.
-answer_waits_for_an_agent_ending_its_turn() {
+case_answer_waits_for_an_agent_ending_its_turn() {
   asks_demo
   choice_waits
   tabs_open
@@ -916,7 +1022,7 @@ EOF
 # waits beside it prints the decision that closes it, allow, deny with a
 # message and no interrupt, or allow with the prompt's own suggestions, and
 # nothing is typed into the agent's terminal.
-answer_decides_a_permission_prompt() {
+case_answer_decides_a_permission_prompt() {
   asks_demo
   core_terminals abc-4-x:t4
   hc_term t4 blocked permission
@@ -950,7 +1056,7 @@ answer_decides_a_permission_prompt() {
 # words, which go to the agent as their reply, and for a merge GitHub is
 # asked nothing. A permission prompt given words is refused, naming its
 # options, and its hook goes on waiting.
-answer_takes_the_humans_own_words() {
+case_answer_takes_the_humans_own_words() {
   asks_demo
   merge_task api
   approval_waits
@@ -1009,7 +1115,7 @@ answer: asked for a change'
 # mutation each. The watch is woken, and its next pass records the merge, as
 # it does when the human merges on GitHub. It merges with the card's tab
 # closed, nothing is sent to an agent, and no call names auto-merge.
-answer_merges_the_pull_requests() {
+case_answer_merges_the_pull_requests() {
   asks_demo
   merge_task api web
   merge_waits
@@ -1043,7 +1149,7 @@ graphql merge PR_web_8 MERGE bbb222" ] || fail "did not ask once, then merge eac
 
 # Only the open pull requests are merged: a repo the work did not change has
 # none, and one that has merged already is left as it is.
-answer_merges_only_the_open_ones() {
+case_answer_merges_only_the_open_ones() {
   asks_demo
   merge_task api web docs
   merge_waits
@@ -1075,7 +1181,7 @@ in_github_stack() {
 # repo's method: the answer waits, asking what came of it, until GitHub says
 # it merged, and then merges the next as it does any. The watch is woken
 # once, and no call names auto-merge.
-answer_merges_a_pull_request_in_a_stack_on_github() {
+case_answer_merges_a_pull_request_in_a_stack_on_github() {
   asks_demo
   merge_task api web
   merge_waits
@@ -1108,7 +1214,7 @@ graphql merge PR_web_8 MERGE bbb222" ] ||
 # When GitHub's asynchronous merge of a pull request in a stack fails, or
 # puts it in a merge queue, so that it has not merged, the answer stops
 # there, saying why, with nothing after it merged, and the watch not woken.
-answer_stops_at_a_merge_in_a_stack_that_does_not_merge() {
+case_answer_stops_at_a_merge_in_a_stack_that_does_not_merge() {
   asks_demo
   merge_task api web
   merge_waits
@@ -1136,7 +1242,7 @@ answer_stops_at_a_merge_in_a_stack_that_does_not_merge() {
 # why, and exits non-zero. So it does when GitHub cannot be asked, when
 # every pull request has merged already, and when GitHub refuses the merge
 # itself. Nothing is forced, and no call names auto-merge.
-answer_merges_nothing_github_would_not() {
+case_answer_merges_nothing_github_would_not() {
   asks_demo
   merge_task api web
   merge_waits
@@ -1222,7 +1328,7 @@ EOF
 
 # A merge needs gh: without it nothing is merged, and the command says what
 # to install.
-answer_merge_needs_gh() {
+case_answer_merge_needs_gh() {
   asks_demo
   merge_task api
   hide_cmd gh
@@ -1237,7 +1343,7 @@ answer_merge_needs_gh() {
 # An answer is for one question, the one the list showed. One answered in the
 # tab since, or that the agent has asked past, gets nothing: the command says
 # why and exits non-zero. The question that waits now takes its answer.
-answer_refuses_a_question_that_no_longer_waits() {
+case_answer_refuses_a_question_that_no_longer_waits() {
   asks_demo
   merge_task api
   approval_waits
@@ -1280,7 +1386,7 @@ options: keep it | remove it'
 # A second answer to a question, given while the agent works on the first and
 # has recorded nothing yet, is not sent: once the agent's turn has ended, the
 # question is found answered.
-answer_is_not_sent_twice() {
+case_answer_is_not_sent_twice() {
   asks_demo
   choice_waits
   tabs_open
@@ -1313,7 +1419,7 @@ EOF
 # So is one for an agent at a prompt, with an error, or whose state is not
 # known. The command exits non-zero when hc refuses the send, and when the
 # agent does not start on what it was sent.
-answer_needs_a_running_agent() {
+case_answer_needs_a_running_agent() {
   asks_demo
   approval_waits
   choice_waits
@@ -1365,7 +1471,7 @@ answer_needs_a_running_agent() {
 # An option its hook does not take is withdrawn, so that nothing is allowed
 # or refused later, and the command exits non-zero. A second answer beside
 # one being taken is refused, as is an id of another card.
-answer_refuses_a_prompt_that_no_longer_waits() {
+case_answer_refuses_a_prompt_that_no_longer_waits() {
   asks_demo
   core_terminals abc-4-x:t4
   hc_term t4 blocked permission
@@ -1412,7 +1518,7 @@ answer_refuses_a_prompt_that_no_longer_waits() {
 # such a session has, `task answer` sends nothing, merges nothing and leaves
 # no option for a hook, whatever the kind, and says so. `task asks` still
 # lists there. A session of the human's own is not an agent's.
-answer_refuses_inside_an_agents_session() {
+case_answer_refuses_inside_an_agents_session() {
   asks_demo
   merge_task api
   approval_waits
@@ -1463,7 +1569,7 @@ answer_refuses_inside_an_agents_session() {
 # that waits on its merge, and the list gives the ones still open, one in
 # conflict among them, in place of every link in the question's text. The
 # file goes once the card no longer waits.
-asks_lists_the_open_pull_requests_the_watch_saw() {
+case_asks_lists_the_open_pull_requests_the_watch_saw() {
   asks_demo
   merge_task api web
   merge_waits
@@ -1517,7 +1623,7 @@ watch_asks() {
 # longer lists it, and `task log` shows the card answered, with no agent
 # state. A second answer is refused, and so is an answer once the card has
 # started. Before this change `task answer` refused it, with no agent running.
-answer_records_an_answer_to_the_watchs_question() {
+case_answer_records_an_answer_to_the_watchs_question() {
   asks_demo
   choice_waits
   watch_asks ABC-12 5
@@ -1574,7 +1680,7 @@ Start it now.'
 # for its space and card, for every tool, with a week for Claude Code to let
 # it wait. Run as Claude Code runs it, beside a prompt, the command lists
 # the prompt and takes its answer.
-agents_start_with_the_permission_hook() {
+case_agents_start_with_the_permission_hook() {
   "$E" install >/dev/null
   asks_demo
   stub claude
@@ -1656,7 +1762,7 @@ needs_you_rest() {
 # there, every 6 seconds and at once when Herdr's tabs change, from the look
 # that stops while the window is hidden. Escape on its root goes back. Its
 # sample has an opened agent too.
-needs_you_mod_asks_ocnus() {
+case_needs_you_mod_asks_ocnus() {
   local dir=$ROOT/herdr/mods/needs-you f sample body runner rest runs want allow refuse always change cards titled
   f=$dir/main.js
   [ -f "$f" ] || { fail "there is no herdr/mods/needs-you/main.js"; return; }
@@ -1827,12 +1933,12 @@ needs_you_mod_asks_ocnus() {
 # question whose used has no text, as when it is null or missing. opened.js
 # draws no cost of its own, so Conversation shows the entry's line. redraw()
 # compares used's text, so a change in the cost redraws, and the cost comes
-# with the questions, so main.js runs no command it did not run before. The
+# with the questions, so main.js runs no command for it. The
 # mod words nothing of the cost itself: its labels, not the whole card, and
 # when there is none are ocnus's to say. Its sample, which `herdr-app check`
 # draws, has a merge with a cost, ABC-1, which it also opens on
 # Conversation, and one with none, ABC-10.
-needs_you_shows_a_merges_cost() {
+case_needs_you_shows_a_merges_cost() {
   local dir=$ROOT/herdr/mods/needs-you f body sample want style at_summary at_used at_buttons other log
   f=$dir/main.js
   [ -f "$f" ] || { fail "there is no herdr/mods/needs-you/main.js"; return; }
@@ -1870,12 +1976,14 @@ needs_you_shows_a_merges_cost() {
   done
   # A change in the cost redraws.
   case $(needs_you_method 'redraw(') in *'q.used?.text'*) ;; *) fail "redraw() does not compare the merge's cost" ;; esac
-  # The cost comes with the questions, from task asks: main.js runs what it ran before.
+  # The cost comes with the questions, from task asks: main.js runs no command
+  # for it, only these, of which linear place is the opened agent's slices.
   [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -oE 'this\.ocnus\((\[[^]]*\]|refresh)' | LC_ALL=C sort)" = \
     "$(printf '%s\n' 'this.ocnus(["space", "ls", "--json"]' 'this.ocnus(["task", "answer", space, q.card, q.id, option]' \
       'this.ocnus(["task", "asks", space, "--json"]' 'this.ocnus(["task", "log", open.space, open.card, "--json"]' \
-      'this.ocnus(["task", "ls", space, "--json"]' 'this.ocnus(refresh' | LC_ALL=C sort)" ] ||
-    fail "main.js runs a command it did not run before: $(printf '%s\n' "$NEEDS_YOU_CODE" | grep -oE 'this\.ocnus\((\[[^]]*\]|refresh)')"
+      'this.ocnus(["task", "ls", space, "--json"]' 'this.ocnus(["linear", "place", open.card, "--json"]' \
+      'this.ocnus(refresh' | LC_ALL=C sort)" ] ||
+    fail "main.js runs other commands than these: $(printf '%s\n' "$NEEDS_YOU_CODE" | grep -oE 'this\.ocnus\((\[[^]]*\]|refresh)')"
 
   # The sample: ABC-1's merge has a cost, as the card's own example words it,
   # ABC-10's has none, and ABC-1 opens on Conversation, with a log of its own.
@@ -1889,17 +1997,3 @@ ABC-10 null' ] || fail "the sample's merges are not ABC-1 with a cost and ABC-10
   [ -z "$log" ] || printf '%s\n' "$sample" | grep -qE "^    $log: \\{ stand: \"pr\", word: \"Merge\\?\"" ||
     fail "the sample has no log of its own for ABC-1, waiting on its merge: $log"
 }
-
-CASES="asks_says_when_none_waits asks_checks_its_arguments asks_lists_each_question
-  asks_lists_a_permission_prompt asks_says_what_each_tool_would_do asks_gives_each_question_its_step
-  asks_gives_a_merge_its_cards_cost asks_labels_a_merges_cost_as_task_log_does asks_gives_no_cost_without_figures
-  hold_leaves_other_prompts_alone hold_removes_what_a_killed_hook_left answer_checks_its_arguments
-  answer_sends_an_option_to_the_agent answer_sends_a_research_cards_answer_to_its_tab
-  answer_sends_a_quick_cards_approval_to_its_tab answer_waits_for_an_agent_ending_its_turn
-  answer_decides_a_permission_prompt answer_takes_the_humans_own_words
-  answer_merges_the_pull_requests answer_merges_only_the_open_ones answer_merges_nothing_github_would_not
-  answer_merges_a_pull_request_in_a_stack_on_github answer_stops_at_a_merge_in_a_stack_that_does_not_merge
-  answer_merge_needs_gh answer_refuses_a_question_that_no_longer_waits answer_is_not_sent_twice
-  answer_needs_a_running_agent answer_refuses_a_prompt_that_no_longer_waits answer_refuses_inside_an_agents_session
-  asks_lists_the_open_pull_requests_the_watch_saw agents_start_with_the_permission_hook needs_you_mod_asks_ocnus
-  needs_you_shows_a_merges_cost answer_records_an_answer_to_the_watchs_question"

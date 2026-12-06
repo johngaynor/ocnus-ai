@@ -63,6 +63,8 @@ Leave the card out to see every card in the space that has hand-offs, newest fir
 ocnus task log my-space
 ```
 
+With `--all` in the space's place, `ocnus task log --all` lists every space's cards that have hand-offs at once, each card with its space, and leaves out a space with none (see [Tasks: every space at once](every-space-at-once.md)).
+
 With `--json`, each card also has what the card list shows of it, among them `close`, whether its row in Agents has Close, and `closing`, whether a close waits for the card in herdr-core (see [Tasks: the card list](card-list.md)).
 Among them too is its `below`, the card it is built on, which is the slice below a stacked slice (see [Tasks: stacking slices](stacking-slices.md)) and `null` for any other card.
 

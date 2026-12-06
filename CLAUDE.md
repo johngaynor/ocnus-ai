@@ -32,7 +32,7 @@ The tests of the areas below use the real tools listed after each area, which ha
 - `test-runs`: `jq`
 - `usage`: `jq` and `sqlite3`
 
-The `handoff` case that runs the card list's `order.js`, the `memory` tests, the `ocnus-banner` case that runs the Ocnus banner's `pick.js`, and the `test-runs` cases that run the Test runs section's `fit.js`, use the real `node`, which they find on the `PATH` the run starts with, wherever it is, and they fail, saying so, when there is none.
+The `handoff` case that runs the card list's `order.js`, the `memory` tests, the `ocnus-banner` case that runs the Ocnus banner's `pick.js`, the `space` case that runs the Ocnus spaces panel's `show.js`, and the `test-runs` cases that run the Test runs section's `fit.js`, use the real `node`, which they find on the `PATH` the run starts with, wherever it is, and they fail, saying so, when there is none.
 The `banner` and `progress` cases run ocnus in a terminal, which `in_terminal` in `test/helpers.sh` makes with `script`.
 No test reaches Linear: a stand-in `curl` answers from canned files.
 Cases run side by side, each in a process of its own, so a case must not depend on another case or on anything outside its own throwaway folder.
@@ -44,7 +44,7 @@ The setting is `"tests"` in `settings.json`, which `test/run.sh` reads with `jq`
 
 To see where a run's time goes, ask it for each case's times with `OCNUS_TEST_TIMES=<file> npm test`.
 The run empties the file as it starts, or refuses a file it cannot write, with exit 2, before any case runs.
-Then it writes a line for each case as it counts it, in the order listed: `<wall> <user> <sys> <passed|failed> <area> <case>`, the times in seconds, as bash's `time` gives them for the case alone, from when it has its slot to its end, and `-` for a time its worker left none of.
+Then it writes a line for each case as it counts it, area by area and each area's cases in the order of their names: `<wall> <user> <sys> <passed|failed> <area> <case>`, the times in seconds, as bash's `time` gives them for the case alone, from when it has its slot to its end, and `-` for a time its worker left none of.
 It prints what it prints without the setting, and no case sees it.
 [test/TIMES.md](test/TIMES.md) says where a whole run's time went, how each of its numbers was taken, so that it can be taken again after a change, and what would make a run finish sooner.
 
@@ -53,11 +53,14 @@ It installs nothing today, since the tests need nothing installed in the checkou
 Its `made-by-setup` recipe lists the files `herdr-app check` writes into each mod folder it checks, `jsconfig.json` and the `.d.ts` files, so that `ocnus task finish` removes them with a task's worktree instead of counting them as work.
 They are the patterns of `herdr/.gitignore`, seen from the repo's root, and a case in `test/task.sh` fails when that file has a pattern the recipe does not print.
 
-The CLI is `cli/ocnus`, which sets the paths and sources the files in `cli/lib/`.
-A new file in `cli/lib/` must be added to the list in `cli/ocnus`; a new test case must be added to `CASES` in its test file; a new test area is a new file in `test/`, which `test/run.sh` finds by itself.
-A new mod in `herdr/mods/` must be given a block of its own in `herdr/layouts/showcase.json`, the layout that places every mod ocnus links: `showcase_places_every_mod` in `test/install.sh` fails, naming the mod, until it is.
+The CLI is `cli/ocnus`, which sets the paths and sources every file in `cli/lib/`, so a new file there needs no change to it.
+None of those files may run code as it loads that needs another of them loaded first: `case_each_lib_loads_alone` in `test/install.sh` fails, naming the file, until none does.
+A test case is a function in its area's file whose name starts with `case_`, which `test/run.sh` finds by its name, so a new case needs no line but its own.
+Any other function in an area's file is a helper, and a run refuses to start, naming it, while nothing in `test/` uses it.
+A new test area is a new file in `test/`, which `test/run.sh` finds by itself.
+A new mod in `herdr/mods/` must be given a block of its own in `herdr/layouts/showcase.json`, the layout that places every mod ocnus links: `case_showcase_places_every_mod` in `test/install.sh` fails, naming the mod, until it is.
 A new mod also gets a docs file of its own, `herdr/guide/mods/<mod>.md`, and a row in What's here in `herdr/README.md` at its sorted place: a link to that file over the mod's path, then one sentence on what the mod is.
-A new layout gets `herdr/guide/layouts/<layout>.md` and its row the same way, and `every_mod_and_layout_has_its_file` in `test/docs.sh` fails, naming the mod or layout, until it has both.
+A new layout gets `herdr/guide/layouts/<layout>.md` and its row the same way, and `case_every_mod_and_layout_has_its_file` in `test/docs.sh` fails, naming the mod or layout, until it has both.
 
 ## Words
 
@@ -79,7 +82,7 @@ A line in a group of its README's index links to the file over that title, at it
 In `README.md`'s index, Status is the group for what ocnus does today and what a machine needs, Setting up a machine for installing it and for a value of the settings file, and Spaces, Recording the host and Releasing each for a part of what it names.
 In `herdr/README.md`'s index, Setting up is the group for how a machine is set up and kept so, Agent settings for a value of the settings file, and The Brainstorm chat and Recording the host each for a part of what it names.
 The lines of the Tasks group and of the other groups sort by title, in lower case and without backticks, and What's here's rows by the path in their first code span.
-`readme_index_links_every_guide_file` in `test/docs.sh` fails until each file under `guide/` or `herdr/guide/` has its line in its README's index, and while that README keeps a heading of one of them.
+`case_readme_index_links_every_guide_file` in `test/docs.sh` fails until each file under `guide/` or `herdr/guide/` has its line in its README's index, and while that README keeps a heading of one of them.
 `test/docs.sh` checks the docs written one sentence per line and the lists that cards add to, and a card that writes another such doc or makes another such list adds it there.
 To find the tests a docs change needs, search `test/` for the file's path and its name, as in `git grep -l CLAUDE.md test/`, and run those areas.
 A change to a README or to a file under `guide/` or `herdr/guide/` needs the areas that call `docs_files` too, which lists those files for the checks that read them all, as `git grep -l docs_files test/` finds.
@@ -107,7 +110,7 @@ Which copy to run for what:
   - `space team <name>` with no teams
   - `stack` alone or with `--json`
   - `status`
-  - `task asks <space>` alone or with `--json`
+  - `task asks <space>` or `task asks --all`, alone or with `--json`
   - `task events`
   - `task log`
   - `task ls`
