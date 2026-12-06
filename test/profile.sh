@@ -34,20 +34,23 @@ profile_ls_shows_each_profile() {
   out=$("$E" profile ls) || fail "profile ls exited non-zero: $out"
   printf '%s\n' "$out" | grep -Eq '^write-up +opus +xhigh +task new$' || fail "no line for the write-up: $out"
   printf '%s\n' "$out" | grep -Eq '^build +opus +xhigh +task build$' || fail "no line for the build: $out"
+  printf '%s\n' "$out" | grep -Eq '^research +opus +xhigh +task new, for a research card$' || fail "no line for the research: $out"
   printf '%s\n' "$out" | grep -Eq '^reviewer +opus +xhigh +the ocnus-reviewer subagent$' || fail "no line for the reviewer: $out"
   printf '%s\n' "$out" | grep -Eq '^verifier +opus +xhigh +the ocnus-verifier subagent$' || fail "no line for the verifier: $out"
-  [ "$(printf '%s\n' "$out" | grep -c '')" = 4 ] || fail "expected four lines: $out"
+  [ "$(printf '%s\n' "$out" | grep -c '')" = 5 ] || fail "expected five lines: $out"
 }
 
+# The settings button draws this list as it comes, so the research profile
+# it lists is in the button's popup too.
 profile_ls_json_lists_profiles_models_and_efforts() {
   "$E" install >/dev/null
   out=$("$E" profile ls --json) || fail "profile ls --json exited non-zero: $out"
   [ "$(printf '%s\n' "$out" | grep -c '')" = 1 ] || fail "not one line: $out"
   printf '%s' "$out" | jq -e --arg f "$(settings)" '
     .file == $f
-    and ([.profiles[] | .name] == ["write-up", "build", "reviewer", "verifier"])
+    and ([.profiles[] | .name] == ["write-up", "build", "research", "reviewer", "verifier"])
     and ([.profiles[] | .model + " " + .effort] | unique == ["opus xhigh"])
-    and ([.profiles[] | .for] == ["task new", "task build", "the ocnus-reviewer subagent", "the ocnus-verifier subagent"])
+    and ([.profiles[] | .for] == ["task new", "task build", "task new, for a research card", "the ocnus-reviewer subagent", "the ocnus-verifier subagent"])
     and .models == ["fable", "opus", "sonnet", "haiku"]
     and .efforts == ["low", "medium", "high", "xhigh", "max"]' >/dev/null ||
     fail "the JSON does not list the profiles, models and efforts: $out"
@@ -56,25 +59,27 @@ profile_ls_json_lists_profiles_models_and_efforts() {
 # With no file, every profile is on the default, and the list says so.
 profile_ls_defaults_with_no_file() {
   out=$("$E" profile ls) || fail "profile ls exited non-zero: $out"
-  [ "$(printf '%s\n' "$out" | grep -Ec '^[a-z-]+ +opus +xhigh ')" = 4 ] || fail "not every profile is on opus at xhigh: $out"
+  [ "$(printf '%s\n' "$out" | grep -Ec '^[a-z-]+ +opus +xhigh ')" = 5 ] || fail "not every profile is on opus at xhigh: $out"
   case $out in *"no $(settings)"*"ocnus update"*) ;; *) fail "did not say there is no file: $out" ;; esac
   out=$("$E" profile ls --json) || fail "profile ls --json exited non-zero: $out"
-  printf '%s' "$out" | jq -e '[.profiles[] | .model + " " + .effort] == ["opus xhigh", "opus xhigh", "opus xhigh", "opus xhigh"]' >/dev/null ||
+  printf '%s' "$out" | jq -e '[.profiles[] | .model + " " + .effort] == ["opus xhigh", "opus xhigh", "opus xhigh", "opus xhigh", "opus xhigh"]' >/dev/null ||
     fail "the JSON does not give the defaults: $out"
   [ ! -e "$(settings)" ] || fail "profile ls made the file"
 }
 
-# A profile, or a value, the file leaves out is the default.
+# A profile, or a value, the file leaves out is the default: the research
+# profile, in a file made before there was one, among them.
 profile_ls_defaults_a_missing_field() {
   settings_file '{"profiles":{"build":{"effort":"high"},"reviewer":{"model":"sonnet"}}}'
   out=$("$E" profile ls) || fail "profile ls exited non-zero: $out"
   printf '%s\n' "$out" | grep -Eq '^build +opus +high ' || fail "the build is not on opus at high: $out"
   printf '%s\n' "$out" | grep -Eq '^reviewer +sonnet +xhigh ' || fail "the reviewer is not on sonnet at xhigh: $out"
   printf '%s\n' "$out" | grep -Eq '^write-up +opus +xhigh ' || fail "the write-up is not on the defaults: $out"
+  printf '%s\n' "$out" | grep -Eq '^research +opus +xhigh ' || fail "the research is not on the defaults: $out"
   printf '%s\n' "$out" | grep -Eq '^verifier +opus +xhigh ' || fail "the verifier is not on the defaults: $out"
   settings_file '{}'
   out=$("$E" profile ls) || fail "profile ls exited non-zero with {}: $out"
-  [ "$(printf '%s\n' "$out" | grep -Ec '^[a-z-]+ +opus +xhigh ')" = 4 ] || fail "{} is not every profile on the defaults: $out"
+  [ "$(printf '%s\n' "$out" | grep -Ec '^[a-z-]+ +opus +xhigh ')" = 5 ] || fail "{} is not every profile on the defaults: $out"
 }
 
 # A file that is not valid settings stops it, saying what is wrong.
@@ -88,7 +93,7 @@ profile_ls_says_what_is_wrong_with_the_file() {
 not json|it is not JSON
 [1, 2]|it is not a JSON object
 {"profiles":[]}|its "profiles" is not an object
-{"profiles":{"planner":{"model":"opus"}}}|it names the profile "planner", which is not one of write-up, build, reviewer or verifier
+{"profiles":{"planner":{"model":"opus"}}}|it names the profile "planner", which is not one of write-up, build, research, reviewer or verifier
 {"profiles":{"build":"opus"}}|its profile "build" is a string, not an object
 {"profiles":{"build":{"model":"gpt-5"}}}|the model of build is "gpt-5", which is not an alias (fable, opus, sonnet or haiku) or a full model name
 {"profiles":{"build":{"model":7}}}|the model of build is 7
@@ -117,10 +122,33 @@ profile_set_changes_one_value() {
   printf '%s\n' "$out" | grep -Eq '^build +opus +high ' || fail "the second change undid the first: $out"
 }
 
+# The research profile changes as the others do, and only it, and the
+# change reaches the next research card's agent, which task new starts.
+# Unlike the reviewer's and the verifier's, nothing is written for it.
+profile_set_changes_the_research_profile() {
+  "$E" install >/dev/null
+  local before want
+  before=$(all_values)
+  out=$("$E" profile set research model sonnet) || fail "profile set exited non-zero: $out"
+  want="The research profile's model is sonnet now.
+The next ocnus task new for a research card starts with it."
+  [ "$out" = "$want" ] || fail "did not say what changed and what it reaches, and that alone: $out"
+  want=$(printf '%s\n' "$before" | sed 's/^research opus xhigh$/research sonnet xhigh/')
+  [ "$(all_values)" = "$want" ] || fail "the file is not the research on sonnet with the rest as it was: $(cat "$(settings)")"
+  "$E" profile set research effort high >/dev/null || fail "profile set of the research's effort exited non-zero"
+  out=$("$E" profile ls)
+  printf '%s\n' "$out" | grep -Eq '^research +sonnet +high +task new, for a research card$' ||
+    fail "profile ls does not show the research on sonnet at high: $out"
+  printf '%s\n' "$out" | grep -Eq '^write-up +opus +xhigh +task new$' || fail "the write-up changed with the research: $out"
+  out=$("$E" profile ls --json)
+  printf '%s' "$out" | jq -e '[.profiles[] | select(.name == "research") | .model + " " + .effort] == ["sonnet high"]' >/dev/null ||
+    fail "profile ls --json does not show the research on sonnet at high: $out"
+}
+
 # With no file yet, the change makes one that names every profile.
 profile_set_makes_a_missing_file() {
   "$E" profile set verifier effort low >/dev/null || fail "profile set exited non-zero with no file"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus low' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus low' 'write-up opus xhigh')" ] ||
     fail "the file made is not the defaults with the verifier at low: $(cat "$(settings)" 2>&1)"
 }
 
@@ -152,8 +180,8 @@ profile_set_refuses_an_unknown_model() {
 profile_set_refuses_an_unknown_profile() {
   "$E" install >/dev/null
   local p
-  for p in planner Build '' 'write-up build' ocnus-build; do
-    refuses_set 'write-up, build, reviewer or verifier' "$p" effort high
+  for p in planner Build '' 'write-up build' ocnus-build Research ocnus-research; do
+    refuses_set 'write-up, build, research, reviewer or verifier' "$p" effort high
   done
   refuses_set 'model or effort' build temperature high
   refuses_set 'usage: ocnus profile set' build effort
@@ -255,7 +283,7 @@ linear_archive_on_and_off_keep_the_profiles() {
 linear_archive_on_makes_a_missing_file() {
   "$E" linear archive on >/dev/null || fail "linear archive on exited non-zero with no file"
   [ "$(jq -c '.archive' "$(settings)" 2>&1)" = true ] || fail "the file made does not hold \"archive\": true: $(cat "$(settings)" 2>&1)"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
     fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
   archive_says on
 }
@@ -373,7 +401,7 @@ tests_share_and_queue_keep_the_rest() {
 tests_queue_makes_a_missing_file() {
   "$E" tests queue >/dev/null || fail "tests queue exited non-zero with no file"
   [ "$(jq -c '.tests' "$(settings)" 2>&1)" = '"queue"' ] || fail "the file made does not hold \"tests\": \"queue\": $(cat "$(settings)" 2>&1)"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
     fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
   tests_says queue
 }
@@ -502,7 +530,7 @@ approval_off_makes_a_missing_file() {
   "$E" approval --breakdown off >/dev/null || fail "approval --breakdown off exited non-zero with no file"
   [ "$(jq -c '.approval' "$(settings)" 2>&1)" = '{"breakdown":false}' ] ||
     fail "the file made does not hold \"approval\": {\"breakdown\": false}: $(cat "$(settings)" 2>&1)"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
     fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
   approval_says off
 }
@@ -734,7 +762,7 @@ billing_api_and_subscription_keep_the_rest() {
 billing_api_makes_a_missing_file() {
   "$E" billing api >/dev/null || fail "billing api exited non-zero with no file"
   [ "$(jq -c '.billing' "$(settings)" 2>&1)" = '"api"' ] || fail "the file made does not hold \"billing\": \"api\": $(cat "$(settings)" 2>&1)"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
     fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
   billing_says api
 }
@@ -905,7 +933,7 @@ chain_off_and_on_keep_the_rest() {
 chain_off_makes_a_missing_file() {
   "$E" chain off >/dev/null || fail "chain off exited non-zero with no file"
   [ "$(jq -c '.chain' "$(settings)" 2>&1)" = false ] || fail "the file made does not hold \"chain\": false: $(cat "$(settings)" 2>&1)"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
     fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
   chain_says off
 }
@@ -1041,7 +1069,7 @@ stack_on_and_off_keep_the_rest() {
 stack_on_makes_a_missing_file() {
   "$E" stack on >/dev/null || fail "stack on exited non-zero with no file"
   [ "$(jq -c '.stack' "$(settings)" 2>&1)" = true ] || fail "the file made does not hold \"stack\": true: $(cat "$(settings)" 2>&1)"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
     fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
   stack_says on
 }
@@ -1181,7 +1209,8 @@ agent_settings_button_is_a_cog() {
 CASES="profile_ls_shows_each_profile profile_ls_json_lists_profiles_models_and_efforts
   profile_ls_defaults_with_no_file profile_ls_defaults_a_missing_field
   profile_ls_says_what_is_wrong_with_the_file
-  profile_set_changes_one_value profile_set_makes_a_missing_file profile_set_takes_a_full_model_name
+  profile_set_changes_one_value profile_set_changes_the_research_profile
+  profile_set_makes_a_missing_file profile_set_takes_a_full_model_name
   profile_set_refuses_an_unknown_effort profile_set_refuses_an_unknown_model
   profile_set_refuses_an_unknown_profile profile_set_refuses_a_broken_file profile_needs_jq
   profile_set_rewrites_the_reviewer

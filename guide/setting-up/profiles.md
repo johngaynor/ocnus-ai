@@ -8,8 +8,7 @@ Both start `claude` without `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN`, even
 See [herdr/guide/ocnuss-variables.md](../../herdr/guide/ocnuss-variables.md).
 For a research card, `task new` starts the agent with a third phase profile, `ocnus-research`, which has no `Edit` or `Write` tool and can search and read the web (see [Tasks: research cards](../tasks/research-cards.md)).
 
-Each of the four profiles you can set, `write-up`, `build` and the two dev profiles, runs on the model and effort you pick for it, kept in `~/.config/ocnus/settings.json`.
-The research phase profile, `ocnus-research`, has none of its own: it runs on the `write-up` profile's.
+Each of the five profiles you can set, `write-up`, `build`, `research` and the two dev profiles, runs on the model and effort you pick for it, kept in `~/.config/ocnus/settings.json`.
 `ocnus install` makes the file, with every profile on Opus at `xhigh` effort, and neither `install` nor `update` changes it once it is there:
 
 ```sh
@@ -20,8 +19,9 @@ ocnus profile set write-up model sonnet
 
 | Profile | Kind | Runs |
 |---|---|---|
-| `write-up` | phase profile | the agent `task new` starts, for the write-up phase, or with `ocnus-research` for a research card |
+| `write-up` | phase profile | the agent `task new` starts, for the write-up phase |
 | `build` | phase profile | the agent `task build` starts, for the build phase |
+| `research` | phase profile | the agent `task new` starts with `ocnus-research`, for a research card |
 | `reviewer`, `verifier` | dev profiles | the `ocnus-reviewer` and `ocnus-verifier` subagents, for work on ocnus itself |
 
 A model is one of claude's aliases (`fable`, `opus`, `sonnet`, `haiku`) or a full model name like `claude-opus-5-5`, and an effort is `low`, `medium`, `high`, `xhigh` or `max`.

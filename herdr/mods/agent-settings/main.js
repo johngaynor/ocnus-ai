@@ -23,11 +23,11 @@ const ROW = 28;
 const DIVIDER = 9; // the line between the profiles and the settings, with its margins
 const ERROR_LINE = 36; // one line of what ocnus said, with its margin and padding
 const WIDTH = 330;
-// Tall enough to show the header, the four profiles, the divider and the
-// six settings without scrolling, with one line of error below them: eleven
-// rows, the 1px gap between each two of the body's twelve children, and the
+// Tall enough to show the header, the five profiles, the divider and the
+// six settings without scrolling, with one line of error below them: twelve
+// rows, the 1px gap between each two of the body's thirteen children, and the
 // popup's padding, 4px at the top and at the bottom.
-const HEIGHT = 11 * ROW + DIVIDER + 11 * 1 + ERROR_LINE + 2 * 4;
+const HEIGHT = 12 * ROW + DIVIDER + 12 * 1 + ERROR_LINE + 2 * 4;
 // The width of a setting's two values, which share it evenly: wide enough
 // for "subscription".
 const SWITCH = 168;
@@ -114,6 +114,7 @@ const SAMPLE = {
   profiles: [
     { name: "write-up", model: "opus", effort: "xhigh", for: "task new" },
     { name: "build", model: "sonnet", effort: "high", for: "task build" },
+    { name: "research", model: "opus", effort: "high", for: "task new, for a research card" },
     { name: "reviewer", model: "claude-opus-5-5", effort: "xhigh", for: "the ocnus-reviewer subagent" },
     { name: "verifier", model: "opus", effort: "max", for: "the ocnus-verifier subagent" },
   ],

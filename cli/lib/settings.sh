@@ -37,16 +37,19 @@
 # settings.
 #
 # Each profile's values reach claude in their own way:
-#   write-up, build     `task new` and `task build` start claude with
-#                       --model= and --effort=, which beat the profile's own
-#                       model and the human's own Claude Code settings
+#   write-up, build,    `task new` and `task build` start claude with
+#   research            --model= and --effort=, which beat the profile's own
+#                       model and the human's own Claude Code settings:
+#                       `task new` starts a research card's agent on
+#                       research's, and any other card's on write-up's
 #   reviewer, verifier  written into the frontmatter of the ocnus-reviewer
 #                       and ocnus-verifier subagents in $AGENTS_HOME, on a
 #                       clone: a subagent runs on the model and effort its own
 #                       file names (write_review_profiles below)
 
-# The profiles, in the order they are listed.
-PROFILES='write-up build reviewer verifier'
+# The profiles, in the order they are listed: the phase profiles, then the
+# dev profiles.
+PROFILES='write-up build research reviewer verifier'
 DEFAULT_MODEL=opus
 DEFAULT_EFFORT=xhigh
 # claude's aliases for a model, each the latest of its kind.
@@ -56,7 +59,7 @@ MODEL_ALIASES='fable opus sonnet haiku'
 MODEL_RE='^claude-[abcdefghijklmnopqrstuvwxyz0123456789.-]+(\[1m\])?$'
 EFFORTS='low medium high xhigh max'
 # What each of them takes, for the messages that refuse a value.
-TAKES_PROFILE='write-up, build, reviewer or verifier'
+TAKES_PROFILE='write-up, build, research, reviewer or verifier'
 TAKES_MODEL='an alias (fable, opus, sonnet or haiku) or a full model name, like claude-opus-5-5'
 TAKES_EFFORT='low, medium, high, xhigh or max'
 
@@ -89,6 +92,7 @@ profile_for() {
   case $1 in
     write-up) say "task new" ;;
     build) say "task build" ;;
+    research) say "task new, for a research card" ;;
     reviewer) say "the ocnus-reviewer subagent" ;;
     verifier) say "the ocnus-verifier subagent" ;;
   esac
@@ -363,8 +367,9 @@ profile_set() {
   settings_check
   say "The $p profile's $field is $value now."
   case $p in
-    write-up) say "The next ocnus task new starts with it." ;;
+    write-up) say "The next ocnus task new for a card to write up starts with it." ;;
     build) say "The next ocnus task build starts with it." ;;
+    research) say "The next ocnus task new for a research card starts with it." ;;
     *) if is_clone; then write_review_profiles "$p"
        else say "Only a clone of ocnus has the review subagents, so nothing else was changed."
        fi ;;

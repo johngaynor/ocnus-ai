@@ -1401,9 +1401,9 @@ someone_elses_agents_are_left_alone() {
 settings_are_the_defaults() {
   local f=$HOME/.config/ocnus/settings.json p
   [ -f "$f" ] || { fail "there is no $f"; return; }
-  [ "$(jq -r '.profiles | keys | join(" ")' "$f" 2>&1)" = "build reviewer verifier write-up" ] ||
-    fail "the file does not name the four profiles: $(cat "$f")"
-  for p in write-up build reviewer verifier; do
+  [ "$(jq -r '.profiles | keys | join(" ")' "$f" 2>&1)" = "build research reviewer verifier write-up" ] ||
+    fail "the file does not name the five profiles: $(cat "$f")"
+  for p in write-up build research reviewer verifier; do
     [ "$(jq -r --arg p "$p" '.profiles[$p] | "\(.model) \(.effort)"' "$f" 2>&1)" = "opus xhigh" ] ||
       fail "$p is not on opus at xhigh: $(cat "$f")"
   done

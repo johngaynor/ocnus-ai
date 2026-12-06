@@ -9,7 +9,7 @@ On the `default` layout, the tab bar is a row: Herdr's tabs, which take the room
 
 - **The button is a cog.**
   Hover it to see that it opens ocnus's settings; a screen reader says the same.
-- **A click opens a popup** with a row for each of the four profiles: its name, its model and its effort.
+- **A click opens a popup** with a row for each of the five profiles: its name, its model and its effort.
   Hover a name to see what starts on it.
 - **A click on a model or an effort lists the choices**: claude's aliases, and the profile's own model when it is a full name, or the five efforts.
   Picking one runs `ocnus profile set`, then reads the profiles again, so the popup shows what the file now holds and `ocnus profile ls` agrees.
