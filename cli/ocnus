@@ -78,6 +78,16 @@ Usage:
                                        code: the files each edited, its test runs and their totals,
                                        its commands, its commits, and what it asked and was told
                                        (--step for one step alone, --json for programs)
+  ocnus task stack <space> <card> [--json]
+                                       say what a stacked slice's task sits on: the slice below,
+                                       and for each repo the base its branch sits on and the commit
+                                       (--json for programs)
+  ocnus task restack <space> <card>    bring a stacked slice's branches up to date: rebase each onto
+                                       the newest commit of its base, push a branch GitHub has with
+                                       --force-with-lease, and move its pull request into the
+                                       default branch once the slice below has merged. A rebase
+                                       that conflicts stops there, for you to settle; run it again
+                                       once it is, to push and record it
   ocnus brainstorm <space> [--new | --close <chat>] [--json]
                                        find the space's Brainstorm chats, Claude chats outside the
                                        card flow that the vibe layout shows as tabs, or start one
@@ -130,6 +140,10 @@ Usage:
                                        on api
   ocnus chain [on|off|--json]          say whether ocnus's watch starts each card once the cards
                                        that block it are done, or turn that on or off (--json for
+                                       programs)
+  ocnus stack [on|off|--json]          say whether a slice starts on the slice below's pull request
+                                       once that slice has passed its review step, rather than
+                                       waiting for its merge, or turn that on or off (--json for
                                        programs)
   ocnus usage [--json]                 say how much of your Claude subscription's five-hour and
                                        weekly usage limits is used, and when each resets, as the
@@ -568,8 +582,8 @@ is opus at xhigh. A file that is not valid settings stops `task new` and
 `task build` before an agent starts, saying what in it is wrong, and
 `status` says so too. The file is read with jq. The settings button, a cog at
 the right end of Herdr's tab bar, shows and changes them with these commands,
-and the "archive", "tests", "approval", "billing" and "chain" settings below
-with their own.
+and the "archive", "tests", "approval", "billing", "chain" and "stack"
+settings below with their own.
 The file also holds "archive", true or false: `linear archive on` and
 `linear archive off` set it, leaving the profiles as they are, and
 `linear archive` says whether it is on. It is off with no "archive", and
@@ -672,6 +686,28 @@ runs it for every space once its last run is half an hour old, starting
 none whose team more than one space lists. With the chain off, the watch starts no card, at a merge or
 each half hour, and `task ready` still starts them when you run it. With no
 Linear key saved, the watch looks for none.
+The file holds "stack" too, true or false: whether a slice starts on the
+slice below's pull request. `stack on` and `stack off` set it, leaving the
+rest of the file as it is, and `stack` says which is set. It is off with no
+"stack", and `install` and `update` never write one. With it on, the slice
+below a slice, the card that blocks it and is a sub-issue of the same
+parent, holds it no more once its review step has handed on to pr: recording
+that hand-off wakes the watch, which asks Linear once for the cards that
+slice blocks and starts each one that is ready, whatever the chain is set
+to. The slice starts on the slice below's branch, in each repo the slice
+below has a worktree of, and from the default branch in the rest, and
+`task stack` says where each repo's branch sits. Its pull request goes into
+that branch, and `task restack` brings it up to date by a rebase, pushing a
+branch GitHub has with --force-with-lease, against the commit this machine
+last saw there; a rebase that conflicts stops there, under way, for you to
+settle, and `task restack` again pushes it. Once the slice below's merge is
+recorded, the watch does the same for each stacked slice that waits on its
+merge, while its agent is not at work, and moves its pull request into the
+default branch with `gh pr edit --base`; a rebase that conflicts, or a push
+GitHub refuses, leaves it as it was and wakes the agent once. A pull
+request merged into the slice below's branch counts as merged only once its
+head is in the default branch. With it off, a slice waits for the slice
+below to merge.
 
 `usage` says how much of your Claude subscription's five-hour and weekly
 usage limits is used, and when each resets. On either account, claude
@@ -736,10 +772,11 @@ The copy of ocnus in a git worktree of the ocnus repo, run as
 read: help, status, space ls, space team <name> with no teams,
 profile ls, linear archive alone or with --json, tests and tests ls, each
 alone or with --json, approval alone or with --json, billing alone or with
---json, chain alone or with --json, usage alone or with --json, task ls,
-task log, task asks and task events. task log and usage read cost.db as
-they read the hand-off store, without changing either, and usage record,
-which writes the usage reading and cost.db, is refused. Every other command
+--json, chain alone or with --json, stack alone or with --json, usage alone
+or with --json, task ls, task log, task asks, task events and task stack.
+task log and usage read cost.db as they read the hand-off store, without
+changing either, and usage record, which writes the usage reading and
+cost.db, is refused. Every other command
 stops before it does anything, says why, and leaves this machine as it was.
 OCNUS_LIVE=1, set for that one run, runs it for real. The installed
 ocnus is never stopped, whatever folder it is run from.
@@ -894,7 +931,7 @@ TEMPLATE_MARK='<!-- ocnus:template -->'
 
 # Sourced, so every file shares the settings above and each other's functions.
 LIB=$REPO/cli/lib
-for part in common guard banner progress links recipes trust settings space linear archive tests approval billing chain usage cost task brainstorm finish close agents github merges handoff trace asks sessions brief host events commands; do
+for part in common guard banner progress links recipes trust settings space linear archive tests approval billing chain stack usage cost task brainstorm finish close agents github merges handoff trace asks sessions brief host events commands; do
   [ -f "$LIB/$part.sh" ] ||
     { printf 'ocnus: %s is missing; reinstall ocnus\n' "$LIB/$part.sh" >&2; exit 1; }
   # shellcheck source=/dev/null
@@ -920,6 +957,7 @@ case ${1:-help} in
   approval) shift; cmd_approval "$@" ;;
   billing) shift; cmd_billing "$@" ;;
   chain) shift; cmd_chain "$@" ;;
+  stack) shift; cmd_stack "$@" ;;
   usage) shift; cmd_usage "$@" ;;
   host) shift; cmd_host "$@" ;;
   brainstorm) shift; cmd_brainstorm "$@" ;;

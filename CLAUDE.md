@@ -26,6 +26,7 @@ The tests of the areas below use the real tools listed after each area, which ha
 - `release`: `git` and `jq`
 - `runner`: `jq` and `perl`
 - `skills`: `jq`
+- `stack`: `git`, `jq` and `sqlite3`
 - `task`: `jq` and `sqlite3`
 - `test-runs`: `jq`
 - `usage`: `jq` and `sqlite3`
@@ -101,11 +102,13 @@ Which copy to run for what:
   - `profile ls`
   - `space ls`
   - `space team <name>` with no teams
+  - `stack` alone or with `--json`
   - `status`
   - `task asks <space>` alone or with `--json`
   - `task events`
   - `task log`
   - `task ls`
+  - `task stack <space> <card>` alone or with `--json`
   - `tests` alone or with `--json`
   - `tests ls` alone or with `--json`
   - `usage` alone or with `--json`

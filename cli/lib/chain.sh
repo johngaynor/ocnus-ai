@@ -23,7 +23,10 @@
 # where the approval puts it; its team is in a space's teams; its description
 # has a Specification and a Plan; and every card that blocks it, or the card
 # it was sliced from, is in a completed status. A blocker that was canceled
-# is not completed, so it still holds the card. A ready card starts with
+# is not completed, so it still holds the card. With stacking on, the slice
+# below a slice holds it no more once its review step has handed on to pr
+# (stack.sh): the slice is ready then, and starts on the slice below's
+# branch. A ready card starts with
 # `task start <space> <card>`, the command the human would run, so it gets
 # what any card gets: a branch cut from each repo's default branch as it is on
 # origin now, which is after the merge, a tab that runs its build phase, and a
@@ -150,7 +153,12 @@ chain_teams() {
 # linear_waiting print them (CHAIN_DEFS in linear.sh), on stdin. $teams is
 # what chain_teams prints, and $home the space to start a card in when its
 # teams hold the card's team, or '' when there is none. $merged is the card
-# whose merge freed them, or '' at the catch-up. It prints a line for each
+# whose merge freed them, or '' at the catch-up. $past is the cards past
+# their review step in each space, as stack_past prints them, which is {}
+# with stacking off: of the blockers of a slice, the one that blocks the
+# slice itself, is a sub-issue of the same parent and is past its review
+# step in the slice's space, when there is one such alone, is its slice
+# below, which holds it no more (stack.sh). It prints a line for each
 # card that is ready and each that is not, its fields separated by the unit
 # separator:
 #   start <card> <the card to start> <its space>
@@ -223,7 +231,11 @@ CHAIN_VERDICTS='
   | (if any($spaces[]; . == $home) then $home
      elif ($spaces | length) == 1 then $spaces[0]
      else null end) as $space
-  | [.blockers[] | select(.type != "completed")] as $open
+  | (if $space == null then [] else $past[$space] // [] end) as $done
+  | ([.blockers[] | select(.type != "completed" and .of == $c.id and $c.parent != null
+        and .parent == $c.parent and (.id as $b | any($done[]; . == $b)))]
+     | if length == 1 then .[0].id else null end) as $below
+  | [.blockers[] | select(.type != "completed" and .id != $below)] as $open
   | [$open[] | select(.type == "canceled")] as $gone
   | [$open[] | select(.type != "canceled")] as $waits
   | (if over then empty
@@ -296,11 +308,14 @@ chain_merged() {
 CHAIN_FAILED=0
 chain_start() {
   local found=$1 home=$2 merged=${3:-} teams lines sep=$'\x1f' kind card start space why of dir out rc line held stopped
-  local tried=' ' left=' ' hold comment question options
+  local tried=' ' left=' ' hold comment question options past
   CHAIN_FAILED=0
   teams=$(chain_teams) || teams='{}'
+  # The cards past their review step, which with stacking on no more hold
+  # the slices above them.
+  past=$(stack_past)
   if ! lines=$(printf '%s' "$found" | jq -r --argjson teams "$teams" --arg home "$home" \
-      --arg merged "$merged" --arg watch "ocnus's watch" "$CHAIN_VERDICTS" 2>/dev/null); then
+      --arg merged "$merged" --arg watch "ocnus's watch" --argjson past "$past" "$CHAIN_VERDICTS" 2>/dev/null); then
     CHAIN_FAILED=1
     say "no card was started: what Linear said of the cards that wait is not something ocnus can read"
     return 0
