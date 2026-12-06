@@ -97,9 +97,9 @@ Usage:
                                        (--json for programs)
   ocnus linear key                    save your Linear API key, so ocnus can read and write Linear cards
                                        (it says when the key can read cards but not change them)
-  ocnus linear read <card> [--json]    print a card whole: its head, with the cards that block it
-                                       and that it blocks, description, comments and sub-issues
-                                       (--json for programs)
+  ocnus linear read <card> [--json]    print a card whole: its head, with the cards that block it,
+                                       that it blocks and that it is related to, description,
+                                       comments and sub-issues (--json for programs)
   ocnus linear place <card> [--json]   say where a card sits among slices: for a slice, its place
                                        and its parent, with every slice of the parent, and for a
                                        card with slices of its own, those, each with its status, in
@@ -114,10 +114,12 @@ Usage:
   ocnus linear block <card> <blocker>...
                                        record in Linear that each blocker blocks the card, skipping
                                        one it has already; it removes none
-  ocnus linear new <space> [--team <team>] [--json] <title>
+  ocnus linear new <space> [--team <team>] [--related <card>] [--json] <title>
                                        make a card in the space's Linear team, in its Backlog, with
                                        the title and the description on stdin; in a space with
-                                       several teams, --team names the card's (--json for programs)
+                                       several teams, --team names the card's, and --related
+                                       records it as related to the card named, which Linear
+                                       has to have before anything is made (--json for programs)
   ocnus linear move <card> <approved|started|review|done>
                                        move a card forward in Linear: to its team's first
                                        not-started status (Todo) with its sub-issues, its first
@@ -215,15 +217,23 @@ A card Linear says is typed research asks a question instead of a change.
 Its agent, in a tab of the same name, answers the question with the
 sdlc-research skill: it reads the space's repos and the web, runs code such
 as tests in the card's task, and writes the Question, the Findings and the
-Notes on the card, changing nothing else.
+Notes on the card. The Findings propose the cards to build from what it
+found, each with a title, what to change and why.
 `task new` makes that task first, as `task start` makes one, but with each
 repo's worktree at its default branch and on no branch, and the tab starts
 there. It stops when the card has a task already.
 claude starts with the ocnus-research profile, on the write-up's model and
 effort.
-It asks you once whether to close the card or look further.
-Once you close it, the card moves to Done in Linear, its task is thrown away
-and its tab closes: `task log` shows its end as closed.
+It asks you once which of those cards to make, all, some, by number, or
+none, or whether to look further; when the Findings propose none, it asks
+whether to close the card or look further.
+It makes the cards you approve, and no others, in the Backlog of the card's
+team, each related to the card, and the Findings then name each one by its
+ID; they wait there for the normal write-up.
+It changes nothing else in Linear.
+Once it has made them, or you approve none, the card moves to Done in
+Linear, its task is thrown away and its tab closes: `task log` shows its end
+as closed.
 `task start` takes the card's ID too, once the card is written up. It asks
 Linear for the card and names the branch from it, <type>/<card-id>-<short-name>
 (https://conventionalbranch.org): the type is the card's label in the Type

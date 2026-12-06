@@ -1,7 +1,6 @@
 # herdr
 
-Shared setup for the [Herdr](https://herdr.dev) desktop app: mods (panels) and
-layouts (whole-window arrangements of mods).
+Shared setup for the [Herdr](https://herdr.dev) desktop app: mods (panels) and layouts (whole-window arrangements of mods).
 
 ## What's here
 

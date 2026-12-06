@@ -816,30 +816,32 @@ answer: keep main'"'"'s'
 }
 
 # A research card's question, which sdlc-research asks once the Findings are
-# on the card, is a choice, as `task asks` lists it. Its agent works in the
-# tab `task new` named after the card, as a write-up agent does, so its
-# answer is typed there, and never into a task's tab named after the card in
-# lower case.
+# on the card, which of the cards they propose to make, is a choice, as
+# `task asks` lists it, and an answer in your own words, such as the cards
+# to make by number, goes as an option does. Its agent works in the tab
+# `task new` named after the card, as a write-up agent does, so its answer is
+# typed there, and never into a task's tab named after the card in lower
+# case.
 answer_sends_a_research_cards_answer_to_its_tab() {
   asks_demo
-  hand ABC-1 "$(skill_block sdlc-research 'close it' ABC-1)"
+  hand ABC-1 "$(skill_block sdlc-research 'make all of them' ABC-1)"
   core_terminals ABC-1:t1 abc-1-x:t2
   hc_term t1 done
   hc_term t2 idle
   local r
   r=$(row_id ABC-1)
   asks_json
-  [ "$(ask_of ABC-1 '[.id, .kind, .options, .words, .running]')" = "[\"$r\",\"choice\",[\"close it\",\"look further\"],true,true]" ] ||
+  [ "$(ask_of ABC-1 '[.id, .kind, .options, .words, .running]')" = "[\"$r\",\"choice\",[\"make all of them\",\"make some of them, by number\",\"make none of them\",\"look further\"],true,true]" ] ||
     fail "the research card's question is not a choice its agent waits on: $(ask_of ABC-1 .)"
   case $(ask_of ABC-1 .text) in
-    '"Do the Findings on ABC-1 answer your question'*) ;;
+    '"Which of the cards the Findings on ABC-1 propose should I make'*) ;;
     *) fail "the question is not sdlc-research's: $(ask_of ABC-1 .text)" ;;
   esac
   hc_after t1 send working
-  answer demo ABC-1 "$r" 'close it'
+  answer demo ABC-1 "$r" 'make 1 and 3'
   [ "$CODE" = 0 ] || fail "answering the research card's question exited $CODE: $OUT"
-  [ "$(hc_sends)" = 't1 close it' ] || fail "the answer was not sent once to t1, in the tab named after the card: $(hc_calls)"
-  case $OUT in *"ABC-1's agent, in t1, took the answer: close it"*) ;; *) fail "did not say the agent took it: $OUT" ;; esac
+  [ "$(hc_sends)" = 't1 make 1 and 3' ] || fail "the answer was not sent once to t1, in the tab named after the card: $(hc_calls)"
+  case $OUT in *"ABC-1's agent, in t1, took the answer: make 1 and 3"*) ;; *) fail "did not say the agent took it: $OUT" ;; esac
 }
 
 # An agent still ending its turn, as one that has just recorded its question,
