@@ -165,7 +165,7 @@ CHAT_LINE() { printf "OCNUS_HOME='%s' '%s' usage record" "$HOME/.config/ocnus" "
 # human's login shell, which exec hands it over to, with a Claude session ID
 # of its own, which is recorded with the chat. The command lists the chat,
 # as one line of JSON with --json, or as lines to read.
-brainstorm_starts_a_chat_in_a_space_with_none() {
+case_brainstorm_starts_a_chat_in_a_space_with_none() {
   chat_demo
   local out want got id
   out=$(SHELL=/bin/zsh "$E" brainstorm demo --json 2>"$TMP/err") || fail "brainstorm exited non-zero: $(cat "$TMP/err")"
@@ -206,7 +206,7 @@ brainstorm_starts_a_chat_in_a_space_with_none() {
 # space's, and not another machine's of the same folder. Otherwise it is the
 # one the space's agents are in, as for an agent started with the app
 # closed, or a new one when they are in none.
-brainstorm_starts_the_chat_in_a_tab_of_the_space() {
+case_brainstorm_starts_the_chat_in_a_tab_of_the_space() {
   chat_demo
   local out tab
   out=$(chat_json demo)
@@ -249,7 +249,7 @@ brainstorm_starts_the_chat_in_a_tab_of_the_space() {
 # Once the chat has ended, such as when the human exits it, herdr-core
 # lists no live terminal with its label, and a new one is started, with a
 # new ID. A chat hc lists as ended, as with --all, is not the chat either.
-brainstorm_starts_one_again_after_the_chat_ended() {
+case_brainstorm_starts_one_again_after_the_chat_ended() {
   chat_demo
   local out id
   out=$(chat_json demo)
@@ -278,7 +278,7 @@ brainstorm_starts_one_again_after_the_chat_ended() {
 # chats are, is listed by its new name, brainstorm: new, then brainstorm: and
 # its topic once it has one, in the same terminal and with its labels as they
 # were, so its conversation is kept.
-brainstorm_finds_the_chat_that_is_running() {
+case_brainstorm_finds_the_chat_that_is_running() {
   chat_demo
   chats t4:demo:live:chA
   local out
@@ -318,7 +318,7 @@ CHAT_IN_TAB='{"ocnus.brainstorm":"demo","ocnus.brainstorm.chat":"chA","ocnus.tab
 # its ID, it keeps its labels and its number. When hc cannot say what the
 # chat's labels are, it is left as it is, and is still given as the chat.
 # When hc will not set them, it is listed this once, and not recorded.
-brainstorm_moves_a_chat_in_no_tab_into_one() {
+case_brainstorm_moves_a_chat_in_no_tab_into_one() {
   chat_demo
   chats t4:demo:live
   chat_get '{"ocnus.brainstorm":"demo"}' false
@@ -372,7 +372,7 @@ EOF
 # the chat is found with keep on, it is turned off again, and with it off it
 # is left alone. A chat moved into a tab has its keep turned off too. One
 # whose keep hc will not turn off is still given as the chat.
-brainstorm_turns_off_the_keep_herdr_turns_on() {
+case_brainstorm_turns_off_the_keep_herdr_turns_on() {
   chat_demo
   chats t4:demo:live:chA
   chat_get "$CHAT_IN_TAB" true
@@ -409,7 +409,7 @@ EOF
 # Another space's chat is not this one's: each space's has its own name and
 # label. A long name is cut to the 32 characters hc takes, and two spaces
 # whose names start alike still get names of their own.
-brainstorm_keeps_each_spaces_chat_apart() {
+case_brainstorm_keeps_each_spaces_chat_apart() {
   chat_demo
   "$E" space new other >/dev/null || fail "space new other exited non-zero"
   chats t5:other:live:chO
@@ -439,7 +439,7 @@ brainstorm_keeps_each_spaces_chat_apart() {
 # second chat is started. As any chat that is found, it is moved into a tab
 # when it is in none, as one an ocnus from before the chat had a tab started,
 # and given a chat label when it has none.
-brainstorm_never_starts_a_second_chat() {
+case_brainstorm_never_starts_a_second_chat() {
   chat_demo
   # The stand-in hc, put behind one that has the other run's chat listed
   # by the time this run is refused.
@@ -474,7 +474,7 @@ EOF
 # second run gives the same answer, whatever order herdr-core lists them in,
 # and starts nothing. The words list each chat with its name and terminal,
 # and how to see it.
-brainstorm_lists_each_chat_of_the_space() {
+case_brainstorm_lists_each_chat_of_the_space() {
   chat_demo
   "$E" space new other >/dev/null || fail "space new other exited non-zero"
   chats t4:demo:live:chA t5:demo:live:chB t6:other:live:chO
@@ -499,7 +499,7 @@ chB|2|0|' ] || fail "did not record the two chats, in order, with no session: $(
 # brainstorm-<space>. Its name holds no number: each is brainstorm: new
 # until it has a topic. A long space's names are cut to the 32 characters hc
 # takes, its second chat's as its first's, and stay its own.
-brainstorm_numbers_each_chat() {
+case_brainstorm_numbers_each_chat() {
   chat_demo
   chats t4:demo:live:chA t5:demo:live:chB t6:demo:live:chC
   chat_json demo >/dev/null
@@ -546,7 +546,7 @@ brainstorm_numbers_each_chat() {
 # backslash is kept. The words name each chat as the JSON does. Another
 # harness, set with OCNUS_HARNESS, may title its terminal with anything, so
 # its chats stay brainstorm: new.
-brainstorm_names_each_chat_by_its_topic() {
+case_brainstorm_names_each_chat_by_its_topic() {
   chat_demo
   chats 't4:demo:live:chA:Claude Code' 't5:demo:live:chB' 't6:demo:live:chC:Claude Code'
   local out
@@ -598,7 +598,7 @@ brainstorm_names_each_chat_by_its_topic() {
 # are left as they are, and the new chat is listed last and recorded with
 # its session. With no chat running, it starts the one chat, not two. The
 # words say which chat it started.
-brainstorm_new_starts_another_chat() {
+case_brainstorm_new_starts_another_chat() {
   chat_demo
   chats t4:demo:live:chA
   local out id session
@@ -641,7 +641,7 @@ $id|2|0|$session" ] || fail "did not record the new chat with its session: $(cha
 # closed, no run lists it or records it again. A chat that is not the
 # space's is refused, and nothing is changed; so is a chat that will not
 # end, which is listed again.
-brainstorm_close_ends_a_chat_for_good() {
+case_brainstorm_close_ends_a_chat_for_good() {
   chat_demo
   stub_sleep
   "$E" space new other >/dev/null || fail "space new other exited non-zero"
@@ -720,7 +720,7 @@ EOF
 # with a draft 5 seconds after it starts sending it /exit, by killing it,
 # and stops the send hc holds back, so that it never types /exit after the
 # draft.
-brainstorm_close_ends_a_chat_with_a_draft() {
+case_brainstorm_close_ends_a_chat_with_a_draft() {
   chat_demo
   chats t4:demo:live:chA t5:demo:live:chB
   chat_doing t4 idle
@@ -761,7 +761,7 @@ EOF
 # left, each with its number. While herdr-core cannot say which chat a live
 # terminal of the space is, no chat is forgotten: the chat that terminal may
 # be is listed with it.
-brainstorm_forgets_a_chat_that_ended() {
+case_brainstorm_forgets_a_chat_that_ended() {
   chat_demo
   chats t4:demo:live:chA t5:demo:live:chB
   chat_json demo >/dev/null
@@ -787,7 +787,7 @@ brainstorm_forgets_a_chat_that_ended() {
 # each repo that is on this machine, has none of its tools that change files,
 # and runs on the account billing names, with env's words before it. It
 # starts in the space's folder.
-brainstorm_tells_the_chat_its_space() {
+case_brainstorm_tells_the_chat_its_space() {
   chat_demo
   "$E" space team demo ABC XYZ >/dev/null || fail "space team exited non-zero"
   SHELL=/bin/zsh "$E" brainstorm demo --json >/dev/null 2>"$TMP/err" || fail "brainstorm exited non-zero: $(cat "$TMP/err")"
@@ -813,7 +813,7 @@ brainstorm_tells_the_chat_its_space() {
 # api, it runs on the saved key, through an apiKeyHelper, and the key is in
 # no argument hc is given. The settings file is read, so a broken one stops
 # it, and says so, before anything is started.
-brainstorm_runs_on_the_account_billing_names() {
+case_brainstorm_runs_on_the_account_billing_names() {
   chat_demo
   chat_json demo >/dev/null
   local set line out now
@@ -847,7 +847,7 @@ brainstorm_runs_on_the_account_billing_names() {
 
 # Another harness is started as it is, with no flags and no env words, and
 # the settings file is not read.
-brainstorm_gives_another_harness_no_flags() {
+case_brainstorm_gives_another_harness_no_flags() {
   chat_demo
   stub codex
   printf 'not json\n' > "$HOME/.config/ocnus/settings.json"
@@ -860,7 +860,7 @@ brainstorm_gives_another_harness_no_flags() {
 
 # The prompt says what the chat is, what it may and may not do, and how it
 # makes a card.
-brainstorm_prompt_says_what_the_chat_is() {
+case_brainstorm_prompt_says_what_the_chat_is() {
   local f=$ROOT/prompts/brainstorm.md text want
   [ -f "$f" ] || { fail "there is no prompts/brainstorm.md"; return; }
   text=$(tr '\n' ' ' < "$f")
@@ -883,7 +883,7 @@ brainstorm_prompt_says_what_the_chat_is() {
 # everything that lists or counts agents asks herdr-core for, and
 # ocnus.card. Starting two records no hand-off, no start and no merge watch:
 # two terminals are run, the chats'.
-brainstorm_labels_the_chat_as_no_agent() {
+case_brainstorm_labels_the_chat_as_no_agent() {
   chat_demo
   local label run out
   out=$(chat_json demo)
@@ -927,7 +927,7 @@ log_view() {
 # them under no space's label, and the app lists their tabs, each named as
 # its chat is, brainstorm: and its topic, which is no card's tab, even when
 # the topic names the card.
-task_log_reads_the_same_with_a_chat_running() {
+case_task_log_reads_the_same_with_a_chat_running() {
   chat_demo
   printf 'step: define\nstatus: done\nnext: plan\nsummary: Wrote the Specification.\n' |
     "$E" task handoff demo ABC-122 >/dev/null || fail "could not record a hand-off"
@@ -971,7 +971,7 @@ said_why() {
 # No such space, a herdr-core that will not start, a harness that is not on
 # PATH, and a herdr-core that will not run the chat, each exit non-zero with
 # one line saying why, run nothing, and print nothing on stdout with --json.
-brainstorm_says_why_it_cannot_start() {
+case_brainstorm_says_why_it_cannot_start() {
   chat_demo
   "$E" brainstorm nope --json >"$TMP/out" 2>"$TMP/err" && fail "found a chat for a space that does not exist"
   said_why "nope" "no such space"
@@ -1040,7 +1040,7 @@ EOF
 # per tab as the names mod does, so the tab follows the chat's name as it
 # changes, and a name given by hand is put back. A tab that holds two chats
 # is named after the first.
-brainstorm_mod_asks_ocnus_and_shows_the_chat() {
+case_brainstorm_mod_asks_ocnus_and_shows_the_chat() {
   local f=$ROOT/herdr/mods/brainstorm/main.js code runner rest runs want row look draw pick body spawn sync sample
   [ -f "$f" ] || { fail "there is no herdr/mods/brainstorm/main.js"; return; }
   grep -qF '"brainstorm", space, "--json"]' "$f" || fail "main.js does not run brainstorm <space> --json"
@@ -1165,16 +1165,3 @@ brainstorm_mod_asks_ocnus_and_shows_the_chat() {
   grep -qxF '    if (!find(layout(), CHAT)) return block;' <<< "$code" ||
     fail "main.js does not draw its header alone on a layout with no block for the chat"
 }
-
-CASES="brainstorm_starts_a_chat_in_a_space_with_none brainstorm_starts_the_chat_in_a_tab_of_the_space
-  brainstorm_starts_one_again_after_the_chat_ended
-  brainstorm_finds_the_chat_that_is_running brainstorm_moves_a_chat_in_no_tab_into_one
-  brainstorm_turns_off_the_keep_herdr_turns_on brainstorm_keeps_each_spaces_chat_apart
-  brainstorm_never_starts_a_second_chat brainstorm_lists_each_chat_of_the_space
-  brainstorm_numbers_each_chat brainstorm_names_each_chat_by_its_topic brainstorm_new_starts_another_chat
-  brainstorm_close_ends_a_chat_for_good brainstorm_close_ends_a_chat_with_a_draft
-  brainstorm_forgets_a_chat_that_ended brainstorm_tells_the_chat_its_space
-  brainstorm_runs_on_the_account_billing_names brainstorm_gives_another_harness_no_flags
-  brainstorm_prompt_says_what_the_chat_is brainstorm_labels_the_chat_as_no_agent
-  task_log_reads_the_same_with_a_chat_running brainstorm_says_why_it_cannot_start
-  brainstorm_mod_asks_ocnus_and_shows_the_chat"

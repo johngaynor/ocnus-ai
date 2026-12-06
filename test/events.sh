@@ -137,7 +137,7 @@ one_of_each() {
 # its kind and its text; with --json, the same events as one line, each with
 # at and clock, as `task log --json` gives them, its kind and its text. A
 # card with no hand-offs says so, and its JSON has no steps.
-task_events_lists_what_the_agents_did() {
+case_task_events_lists_what_the_agents_did() {
   ev_demo
   events_ok ABC-122
   [ "$out" = "No hand-offs recorded for ABC-122 in 'demo'." ] || fail "with no store: $out"
@@ -186,7 +186,7 @@ $from_json"
 # on stdout, so that a program never reads words as JSON: a space that does
 # not exist, a card that is not a card ID, a --step that is not a step an
 # agent runs, and an option it does not know.
-task_events_refuses_what_it_cannot_make_sense_of() {
+case_task_events_refuses_what_it_cannot_make_sense_of() {
   ev_demo
   one_of_each
   events_refused '*usage: ocnus task events <space> <card> \[--step <step>\] \[--json\]*' events
@@ -291,7 +291,7 @@ EOF
 # agent's `task start`, which `task start` held, is under breakdown still.
 # Before this change they made a step of start, under way while the
 # question waited.
-task_events_gives_the_watchs_question_no_step() {
+case_task_events_gives_the_watchs_question_no_step() {
   ev_demo
   written_up_and_built
   sqlite3 -init /dev/null "$HOME/.config/ocnus/ocnus.db" "delete from handoffs where card = 'ABC-122';" ||
@@ -334,7 +334,7 @@ EOF
 # build agent's first command is under build, though it came a second before
 # `task start` recorded its row. --step gives one step alone, every time the
 # card was in it.
-task_events_puts_each_event_under_its_step() {
+case_task_events_puts_each_event_under_its_step() {
   ev_demo
   written_up_and_built
   events_ok ABC-122 --json
@@ -401,7 +401,7 @@ EOF
 # and breakdown are: its write-up session's events go under it, the question,
 # the human's answer and the write-up agent's `task start` among them, and
 # --step quick lists it alone.
-task_events_lists_a_quick_cards_quick_step() {
+case_task_events_lists_a_quick_cards_quick_step() {
   ev_demo
   ev_handoffs ABC-122 <<'EOF'
 11:00:00 new done quick
@@ -448,7 +448,7 @@ building() {
 # from the folder the agent runs in, or by its whole path outside it. A Read
 # between them is no event, so it parts nothing; a command is. An edit that
 # failed is left out.
-task_events_joins_edits_one_after_another() {
+case_task_events_joins_edits_one_after_another() {
   ev_demo
   building
   tx_edit "$B" 1 11:01:00 "$WT/app/export.py" 'a' 'b'
@@ -475,7 +475,7 @@ task_events_joins_edits_one_after_another() {
 # no totals, and with no result yet, or in the background with no notice
 # that it ended, it is still going: never 0. A command that only mentions
 # `ocnus tests run`, in a heredoc, is a command.
-task_events_gives_each_test_runs_totals() {
+case_task_events_gives_each_test_runs_totals() {
   ev_demo
   building
   local s=$TMP/scratch
@@ -533,7 +533,7 @@ $want"
 # first line of the message the command gave, or the first when it gave
 # none, as when a merge is concluded with --no-edit. A commit that printed
 # neither, or that failed, is a command.
-task_events_gives_each_commits_hash_and_subject() {
+case_task_events_gives_each_commits_hash_and_subject() {
   ev_demo
   building
   local fix
@@ -584,7 +584,7 @@ $want"
 # agent described it when it ran it, or the program it ran when it gave no
 # description, whether it worked, failed or is still going. Every text is
 # one line of at most 200 characters. Calls to other tools are no events.
-task_events_says_what_each_command_was_for() {
+case_task_events_says_what_each_command_was_for() {
   ev_demo
   building
   local long
@@ -634,7 +634,7 @@ $want"
 # ocnus's first message, a message from ocnus's watch, brief, a skill's
 # text, a summary Claude Code made of the conversation, or its notice that a
 # command ended.
-task_events_lists_questions_and_answers() {
+case_task_events_lists_questions_and_answers() {
   ev_demo
   building
   tx_say "$B" 11:00:30 'brief'
@@ -675,7 +675,7 @@ $want"
 # edit, from a command's own text or from what a command printed: every
 # place code can be in a transcript holds a marker, and neither the words
 # nor the JSON does.
-task_events_never_gives_code() {
+case_task_events_never_gives_code() {
   ev_demo
   building
   local mark=QX7Z_CODE_MARK commit
@@ -716,7 +716,7 @@ EOF" 'Write a script'
 # While the agent works, its step is open and lists what it has done so far:
 # a command with no result yet, and not the last line, which Claude Code is
 # still writing.
-task_events_lists_what_the_agent_has_done_so_far() {
+case_task_events_lists_what_the_agent_has_done_so_far() {
   ev_demo
   ev_handoff 11:00:00 ABC-122 start done build
   session_at ABC-122 build "$B" 10:59:59
@@ -741,7 +741,7 @@ task_events_lists_what_the_agent_has_done_so_far() {
 
 # Once the card has merged and its task is finished, the list is still given,
 # for as long as Claude Code keeps the transcript.
-task_events_lists_a_merged_cards_events() {
+case_task_events_lists_a_merged_cards_events() {
   ev_demo
   ev_handoffs ABC-122 <<'EOF'
 11:00:00 start done build
@@ -775,7 +775,7 @@ EOF
 # and holds nothing that counts has no events. The step under way is
 # recorded once its agent's session has a transcript, before the agent has
 # written anything in it.
-task_events_says_when_a_step_is_not_recorded() {
+case_task_events_says_when_a_step_is_not_recorded() {
   ev_demo
   # ABC-1 has no session at all, as for a card from before sessions were
   # recorded.
@@ -873,7 +873,7 @@ EOF
 # herdr/guide/hand-offs/task-events.md, names every key of the JSON, read
 # from the JSON itself, and the glossary says what an event is. The case's copy of the repo has no docs, so they
 # are read where the tests are.
-task_events_is_in_the_docs() {
+case_task_events_is_in_the_docs() {
   local help tasks bullet glossary key kind
   help=$("$E" help) || fail "help exited non-zero"
   case $help in *'ocnus task events <space> <card> [--step <step>] [--json]'*) ;; *) fail "ocnus help does not list task events" ;; esac
@@ -900,13 +900,3 @@ task_events_is_in_the_docs() {
     case $(ej "[paths | .[-1] | strings] | index(\"$key\") != null") in true) ;; *) fail "the JSON has no key $key: $out" ;; esac
   done
 }
-
-CASES="task_events_lists_what_the_agents_did task_events_refuses_what_it_cannot_make_sense_of
-  task_events_puts_each_event_under_its_step task_events_lists_a_quick_cards_quick_step
-  task_events_gives_the_watchs_question_no_step
-  task_events_joins_edits_one_after_another
-  task_events_gives_each_test_runs_totals task_events_gives_each_commits_hash_and_subject
-  task_events_says_what_each_command_was_for task_events_lists_questions_and_answers
-  task_events_never_gives_code task_events_lists_what_the_agent_has_done_so_far
-  task_events_lists_a_merged_cards_events task_events_says_when_a_step_is_not_recorded
-  task_events_is_in_the_docs"

@@ -23,7 +23,7 @@ sysctl_out() {
   printf 'hw.memsize: %s\nkern.memorystatus_vm_pressure_level: %s\nvm.swapusage: total = 8192.00M  used = %s  free = 1024.00M  (encrypted)\n' "$1" "$2" "$3"
 }
 
-# The vm_stat that recorder_reads_the_host, in test/host.sh, gives the
+# The vm_stat that case_recorder_reads_the_host, in test/host.sh, gives the
 # recorder for the reading it checks: 156048 pages of 16 KB in use, which the
 # recorder writes down as 2438 MB.
 vm_out() { vm_stat_out 100000 4000 50000 10048 1012 503; }
@@ -63,7 +63,7 @@ memory_code() {
 # Memory used is counted as the recorder counts mem_used_mb: anonymous pages
 # less purgeable, plus wired and the compressor's. So the recorder's 2438 MB
 # is 2438 MB here, and reads 2.4 of the 16 GB.
-memory_used_is_what_the_recorder_records() {
+case_memory_used_is_what_the_recorder_records() {
   local out
   out=$(reading_js "$(sysctl_out "$GB16" 1 0.00M)" "$(vm_out)" "$PS_OUT" \
     'console.log(Math.round(r.used / 1048576), r.total, gb(r.used), outOf(r.total));') || { fail "$out"; return; }
@@ -81,7 +81,7 @@ memory_used_is_what_the_recorder_records() {
 # warning and critical, which main.js draws in the theme's green, yellow and
 # red. It takes a reading every two seconds, and none while nobody can see
 # the window, as the CPU mod does.
-memory_bar_is_the_share_in_use_coloured_by_pressure() {
+case_memory_bar_is_the_share_in_use_coloured_by_pressure() {
   local out level f=$MEMORY/main.js want sample
   out=$(reading_js "$(sysctl_out "$GB16" 1 0.00M)" "$(vm_out)" "$PS_OUT" \
     'console.log(share(r).toFixed(4), r.pressure);') || { fail "$out"; return; }
@@ -113,7 +113,7 @@ memory_bar_is_the_share_in_use_coloured_by_pressure() {
 # whose command is exactly claude: not the Claude app or its helpers, and not
 # a command that only starts with it. With none, and with no swap in use,
 # the figure is 0. Swap is read as vm.swapusage writes it, in M, G or K.
-memory_counts_claude_and_swap() {
+case_memory_counts_claude_and_swap() {
   local out swap
   out=$(reading_js "$(sysctl_out "$GB16" 1 512.00M)" "$(vm_out)" "$PS_OUT" \
     'console.log(r.claude / 1024, gb(r.claude), r.swap, gb(r.swap));') || { fail "$out"; return; }
@@ -135,7 +135,7 @@ memory_counts_claude_and_swap() {
 # reading: one short line says which tool gave none, and no figure is worked
 # out from what is missing. A value the mod can do without, such as swap, is
 # left unknown, and the rest of the reading is kept.
-memory_without_a_reading_gives_a_reason() {
+case_memory_without_a_reading_gives_a_reason() {
   local out text sysctl vm show='console.log(JSON.stringify(r), Object.values(r).some(Number.isNaN));'
   sysctl=$(sysctl_out "$GB16" 1 0.00M)
   vm=$(vm_out)
@@ -175,7 +175,7 @@ memory_without_a_reading_gives_a_reason() {
 # off: its code runs sysctl, vm_stat and ps, each by its full path, and
 # nothing else, and it names nothing of ocnus's or of the recorder's.
 # reading.js imports nothing, which is what lets node run it here.
-memory_mod_reads_macos_alone() {
+case_memory_mod_reads_macos_alone() {
   local f code runs want from
   for f in main.js reading.js; do
     [ -f "$MEMORY/$f" ] || { fail "there is no herdr/mods/memory/$f"; return; }
@@ -205,7 +205,7 @@ memory_mod_reads_macos_alone() {
 # is for macOS only. The default layout's docs file names the mod. The
 # sentence on Linux in guide/what-is-still-off.md names it with the CPU mod.
 # A sentence may wrap onto the next line, so each docs file is read as one.
-readmes_describe_the_memory_mod() {
+case_readmes_describe_the_memory_mod() {
   local f=$ROOT/herdr/guide/mods/memory.md text
   grep -qF '| [`mods/memory/`](guide/mods/memory.md) |' "$ROOT/herdr/README.md" ||
     fail "herdr/README.md's What's here has no row for mods/memory/ that links to its docs file"
@@ -219,7 +219,3 @@ readmes_describe_the_memory_mod() {
   grep -qE 'On +Linux, .{0,200}the Memory mod' <<< "$(tr '\n' ' ' < "$ROOT/guide/what-is-still-off.md")" ||
     fail "guide/what-is-still-off.md's sentence on Linux does not name the Memory mod"
 }
-
-CASES="memory_used_is_what_the_recorder_records memory_bar_is_the_share_in_use_coloured_by_pressure
-  memory_counts_claude_and_swap memory_without_a_reading_gives_a_reason
-  memory_mod_reads_macos_alone readmes_describe_the_memory_mod"
