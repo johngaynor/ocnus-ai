@@ -9,13 +9,13 @@ REJECTED='{"errors":[{"message":"Authentication required, not authenticated","ex
 
 # --- saving the key ---------------------------------------------------------
 
-linear_key_saves_the_key() {
+case_linear_key_saves_the_key() {
   stub_linear; linear_answers "$VIEWER"
   printf '%s\n' "$KEY" | "$E" linear key >/dev/null || fail "linear key exited non-zero"
   [ "$(key_in_file)" = "$KEY" ] || fail "the env file holds: $(cat "$(env_file)" 2>&1)"
 }
 
-linear_key_keeps_the_env_file_private() {
+case_linear_key_keeps_the_env_file_private() {
   stub_linear; linear_answers "$VIEWER"
   printf '%s\n' "$KEY" | "$E" linear key >/dev/null
   case $(ls -l "$(env_file)" 2>&1) in
@@ -25,7 +25,7 @@ linear_key_keeps_the_env_file_private() {
 }
 
 # A file that was there before, readable by others, is closed to them too.
-linear_key_closes_an_env_file_others_could_read() {
+case_linear_key_closes_an_env_file_others_could_read() {
   stub_linear; linear_answers "$VIEWER"
   mkdir -p "$HOME/.config/ocnus"
   echo 'OCNUS_HARNESS=codex' > "$(env_file)"; chmod 644 "$(env_file)"
@@ -36,13 +36,13 @@ linear_key_closes_an_env_file_others_could_read() {
   esac
 }
 
-linear_key_says_whose_key_it_is() {
+case_linear_key_says_whose_key_it_is() {
   stub_linear; linear_answers "$VIEWER"
   out=$(printf '%s\n' "$KEY" | "$E" linear key) || fail "linear key exited non-zero"
   case $out in *"Ada Lovelace"*) ;; *) fail "did not name the key's owner: $out" ;; esac
 }
 
-linear_key_never_shows_the_key() {
+case_linear_key_never_shows_the_key() {
   stub_linear; linear_answers "$VIEWER"
   out=$(printf '%s\n' "$KEY" | "$E" linear key 2>&1)
   case $out in *"$KEY"*) fail "printed the key: $out" ;; esac
@@ -51,7 +51,7 @@ linear_key_never_shows_the_key() {
 
 # The key is checked before it is saved, so curl has to be given it: on
 # stdin, where other programs on the machine cannot read it.
-linear_key_gives_curl_the_key_on_stdin() {
+case_linear_key_gives_curl_the_key_on_stdin() {
   stub_linear; linear_answers "$VIEWER"
   printf '%s\n' "$KEY" | "$E" linear key >/dev/null
   [ "$(key_given_to_curl)" = "$KEY" ] ||
@@ -59,7 +59,7 @@ linear_key_gives_curl_the_key_on_stdin() {
 }
 
 # The file is the human's: their other lines stay, and the key has one line.
-linear_key_replaces_the_old_key_and_keeps_the_other_lines() {
+case_linear_key_replaces_the_old_key_and_keeps_the_other_lines() {
   stub_linear; linear_answers "$VIEWER"
   mkdir -p "$HOME/.config/ocnus"
   printf '%s\n' '# mine' 'LINEAR_API_KEY=lin_api_old' 'OCNUS_HARNESS=codex' > "$(env_file)"
@@ -70,7 +70,7 @@ linear_key_replaces_the_old_key_and_keeps_the_other_lines() {
 
 # A key exported in the shell is the one ocnus uses, so saving another
 # would change nothing. Say so, or the human is left wondering.
-linear_key_says_when_an_exported_key_is_used_instead() {
+case_linear_key_says_when_an_exported_key_is_used_instead() {
   stub_linear; linear_answers "$VIEWER"
   out=$(printf '%s\n' "$KEY" | LINEAR_API_KEY=lin_api_FromTheShell "$E" linear key 2>&1) ||
     fail "linear key exited non-zero"
@@ -78,7 +78,7 @@ linear_key_says_when_an_exported_key_is_used_instead() {
   case $out in *lin_api_FromTheShell*) fail "printed the exported key: $out" ;; esac
 }
 
-linear_key_refuses_a_key_linear_rejects() {
+case_linear_key_refuses_a_key_linear_rejects() {
   stub_linear; linear_answers "$REJECTED"; linear_status 401
   out=$(printf '%s\n' "$KEY" | "$E" linear key 2>&1) && fail "exited zero for a rejected key"
   case $out in *rejected*) ;; *) fail "did not say Linear rejected the key: $out" ;; esac
@@ -86,21 +86,21 @@ linear_key_refuses_a_key_linear_rejects() {
   [ ! -e "$(env_file)" ] || fail "saved a rejected key: $(cat "$(env_file)")"
 }
 
-linear_key_keeps_the_old_key_when_the_new_one_is_rejected() {
+case_linear_key_keeps_the_old_key_when_the_new_one_is_rejected() {
   stub_linear; linear_answers "$REJECTED"; linear_status 401
   saved_key lin_api_old
   printf '%s\n' "$KEY" | "$E" linear key >/dev/null 2>&1 && fail "exited zero for a rejected key"
   [ "$(key_in_file)" = lin_api_old ] || fail "the env file holds: $(cat "$(env_file)" 2>&1)"
 }
 
-linear_key_saves_nothing_when_linear_is_out_of_reach() {
+case_linear_key_saves_nothing_when_linear_is_out_of_reach() {
   stub_linear; echo 6 > "$TMP/linear/exit"
   out=$(printf '%s\n' "$KEY" | "$E" linear key 2>&1) && fail "exited zero with Linear out of reach"
   case $out in *"reach"*) ;; *) fail "did not say Linear could not be reached: $out" ;; esac
   [ ! -e "$(env_file)" ] || fail "saved a key it could not check: $(cat "$(env_file)")"
 }
 
-linear_key_refuses_what_is_not_a_key() {
+case_linear_key_refuses_what_is_not_a_key() {
   stub_linear; linear_answers "$VIEWER"
   for k in '' 'two words' 'quote"d' 'back\slash'; do
     printf '%s\n' "$k" | "$E" linear key >/dev/null 2>&1 && fail "accepted the key '$k'"
@@ -112,7 +112,7 @@ linear_key_refuses_what_is_not_a_key() {
 # Every command that asks Linear needs curl and jq, and stops in a sentence
 # that names the one missing (linear_tools). Each row is the tool, then the
 # command and its arguments; each command is given the key on stdin.
-linear_commands_say_which_tool_is_missing() {
+case_linear_commands_say_which_tool_is_missing() {
   local path=$PATH row tool cmd out
   listed_demo
   for row in 'jq linear key' 'jq linear section ABC-122 Plan' 'curl linear key' 'curl task ls demo'; do
@@ -132,7 +132,7 @@ linear_commands_say_which_tool_is_missing() {
 # A linked env file is often kept in a dotfiles repo. Replacing the link
 # would cut it loose, and writing through it would put the key in that repo,
 # so it is left alone, as Claude Code's own file is.
-linear_key_leaves_a_linked_env_file_alone() {
+case_linear_key_leaves_a_linked_env_file_alone() {
   stub_linear; linear_answers "$VIEWER"
   mkdir -p "$HOME/.config/ocnus" "$TMP/dotfiles"
   echo 'OCNUS_HARNESS=codex' > "$TMP/dotfiles/env"
@@ -147,7 +147,7 @@ linear_key_leaves_a_linked_env_file_alone() {
 }
 
 # A key that cannot be written is not said to be saved, and the old file stays.
-linear_key_says_when_the_env_file_cannot_be_written() {
+case_linear_key_says_when_the_env_file_cannot_be_written() {
   stub_linear; linear_answers "$VIEWER"
   saved_key lin_api_old
   chmod 500 "$HOME/.config/ocnus"
@@ -163,7 +163,7 @@ linear_key_says_when_the_env_file_cannot_be_written() {
 }
 
 # linear key leaves one key line, whichever way the old one was written.
-linear_key_replaces_a_key_line_written_with_spaces() {
+case_linear_key_replaces_a_key_line_written_with_spaces() {
   stub_linear; linear_answers "$VIEWER"
   mkdir -p "$HOME/.config/ocnus"
   printf '%s\n' 'LINEAR_API_KEY = lin_api_old' 'OCNUS_HARNESS=codex' > "$(env_file)"
@@ -177,7 +177,7 @@ linear_key_replaces_a_key_line_written_with_spaces() {
 # misses that mark in a file with a NUL byte in it, so this file has one. grep
 # calls such a file binary, and then prints a note in place of its lines: none
 # of the file's other lines may be lost for that, nor the note written in.
-linear_key_replaces_a_key_line_that_starts_with_a_bom() {
+case_linear_key_replaces_a_key_line_that_starts_with_a_bom() {
   stub_linear; linear_answers "$VIEWER"
   mkdir -p "$HOME/.config/ocnus"
   for locale in C C.UTF-8; do
@@ -195,7 +195,7 @@ linear_key_replaces_a_key_line_that_starts_with_a_bom() {
 # GNU Stow links a whole folder into a dotfiles repo when it can, so the env
 # file can be a plain file in a git repo, reached through a linked folder. A
 # key written there could be committed and pushed, so none is written.
-linear_key_keeps_the_key_out_of_a_git_repo() {
+case_linear_key_keeps_the_key_out_of_a_git_repo() {
   stub_linear; linear_answers "$VIEWER"
   mkdir -p "$TMP/dotfiles/ocnus"
   git init -q -b main "$TMP/dotfiles"
@@ -212,7 +212,7 @@ linear_key_keeps_the_key_out_of_a_git_repo() {
 
 # ocnus's folder may not be made yet. Made inside a linked folder, it
 # would be in the repo that folder is in.
-linear_key_keeps_the_key_out_of_a_git_repo_it_would_make_its_folder_in() {
+case_linear_key_keeps_the_key_out_of_a_git_repo_it_would_make_its_folder_in() {
   stub_linear; linear_answers "$VIEWER"
   mkdir -p "$TMP/dotfiles/config"
   git init -q -b main "$TMP/dotfiles"
@@ -227,7 +227,7 @@ linear_key_keeps_the_key_out_of_a_git_repo_it_would_make_its_folder_in() {
 
 # A folder where the env file should be is not the file. The key would be
 # moved into it, and said to be saved.
-linear_key_writes_nothing_into_a_folder_where_the_env_file_should_be() {
+case_linear_key_writes_nothing_into_a_folder_where_the_env_file_should_be() {
   stub_linear; linear_answers "$VIEWER"
   mkdir -p "$(env_file)"; chmod 755 "$(env_file)"
   out=$(printf '%s\n' "$KEY" | "$E" linear key 2>&1) && fail "exited zero for a folder where the env file should be"
@@ -245,7 +245,7 @@ linear_key_writes_nothing_into_a_folder_where_the_env_file_should_be() {
 # jq 1.6 exits zero for -e when it is given no JSON at all (old_jq, in
 # helpers.sh). What jq prints decides, so an answer that names nobody is
 # still not Linear's word on the key, an empty one included.
-linear_key_refuses_an_answer_that_names_no_user_with_an_old_jq() {
+case_linear_key_refuses_an_answer_that_names_no_user_with_an_old_jq() {
   stub_linear; old_jq
   for answer in '' '{"data":null}' '{"data":{"viewer":null}}' '{"data":{}}' '{"data":"hello"}'; do
     linear_answers "$answer"
@@ -281,7 +281,7 @@ ONE_TEAM='{"data":{
     {"identifier":"ABC-2","title":"Second \"quoted\" card","url":"https://linear.app/x/issue/ABC-2/second-card","updatedAt":"2024-01-01T00:00:00.000Z","state":{"name":"In Progress","type":"started"}}],
     "pageInfo":{"hasNextPage":false,"endCursor":null}}}}'
 
-task_ls_lists_cards_under_their_status() {
+case_task_ls_lists_cards_under_their_status() {
   listed_demo; linear_answers "$ONE_TEAM"
   out=$("$E" task ls demo) || fail "task ls exited non-zero"
   want='Triage (0)
@@ -295,7 +295,7 @@ In Review (1)
   [ "$out" = "$want" ] || fail "listed: $out"
 }
 
-task_ls_json_is_one_line_a_program_can_read() {
+case_task_ls_json_is_one_line_a_program_can_read() {
   listed_demo; linear_answers "$ONE_TEAM"
   out=$("$E" task ls demo --json) || fail "task ls --json exited non-zero"
   [ "$(printf '%s\n' "$out" | grep -c '')" = 1 ] || fail "the JSON is not one line: $out"
@@ -313,7 +313,7 @@ task_ls_json_is_one_line_a_program_can_read() {
 }
 
 # Done, cancelled and duplicate cards are never asked for.
-task_ls_asks_only_for_open_cards() {
+case_task_ls_asks_only_for_open_cards() {
   listed_demo; linear_answers "$ONE_TEAM"
   "$E" task ls demo >/dev/null || fail "task ls exited non-zero"
   case $(curl_calls) in
@@ -322,7 +322,7 @@ task_ls_asks_only_for_open_cards() {
   esac
 }
 
-task_ls_asks_for_every_team_of_the_space() {
+case_task_ls_asks_for_every_team_of_the_space() {
   listed_demo ABC XYZ
   linear_answers '{"data":{"teams":{"nodes":[{"key":"XYZ"},{"key":"ABC"}]},"workflowStates":{"nodes":[]},"issues":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}'
   "$E" task ls demo >/dev/null || fail "task ls exited non-zero"
@@ -333,7 +333,7 @@ task_ls_asks_for_every_team_of_the_space() {
 }
 
 # Two teams that both have a Backlog show one Backlog, holding both teams' cards.
-task_ls_puts_a_status_two_teams_share_in_one_group() {
+case_task_ls_puts_a_status_two_teams_share_in_one_group() {
   listed_demo ABC XYZ
   linear_answers '{"data":{
     "teams":{"nodes":[{"key":"ABC"},{"key":"XYZ"}]},
@@ -357,7 +357,7 @@ Todo (1)
 
 # A status is one group across teams only when its name and its type are both
 # the same. A Todo that is unstarted in one team and backlog in another is two.
-task_ls_keeps_statuses_of_one_name_and_two_types_apart() {
+case_task_ls_keeps_statuses_of_one_name_and_two_types_apart() {
   listed_demo ABC XYZ
   linear_answers '{"data":{
     "teams":{"nodes":[{"key":"ABC"},{"key":"XYZ"}]},
@@ -377,7 +377,7 @@ Todo (1)
 }
 
 # Linear hands cards over a page at a time.
-task_ls_fetches_every_page() {
+case_task_ls_fetches_every_page() {
   listed_demo
   states='"teams":{"nodes":[{"key":"ABC"}]},"workflowStates":{"nodes":[{"name":"Backlog","type":"backlog","position":0,"team":{"key":"ABC"}}]}'
   linear_answers \
@@ -395,7 +395,7 @@ task_ls_fetches_every_page() {
   esac
 }
 
-task_ls_without_a_key_says_how_to_save_one() {
+case_task_ls_without_a_key_says_how_to_save_one() {
   listed_demo; rm "$(env_file)"
   out=$("$E" task ls demo 2>&1) && fail "exited zero with no key saved"
   case $out in *"ocnus linear key"*) ;; *) fail "did not say how to save a key: $out" ;; esac
@@ -403,60 +403,60 @@ task_ls_without_a_key_says_how_to_save_one() {
 }
 
 # Linear also answers 400 to a key it does not know, and marks the error.
-task_ls_knows_a_rejected_key_by_its_error() {
+case_task_ls_knows_a_rejected_key_by_its_error() {
   listed_demo; linear_answers "$REJECTED"; linear_status 400
   out=$("$E" task ls demo 2>&1) && fail "exited zero with a rejected key"
   case $out in *rejected*) ;; *) fail "did not say Linear rejected the key: $out" ;; esac
 }
 
-task_ls_when_linear_is_out_of_reach_says_so() {
+case_task_ls_when_linear_is_out_of_reach_says_so() {
   listed_demo; echo 6 > "$TMP/linear/exit"
   out=$("$E" task ls demo 2>&1) && fail "exited zero with Linear out of reach"
   case $out in *reach*) ;; *) fail "did not say Linear could not be reached: $out" ;; esac
   case $out in *"$KEY"*) fail "printed the key: $out" ;; esac
 }
 
-task_ls_without_a_team_says_how_to_set_it() {
+case_task_ls_without_a_team_says_how_to_set_it() {
   listed_demo; rm "$P/demo/teams"
   out=$("$E" task ls demo 2>&1) && fail "exited zero for a space with no team"
   case $out in *"ocnus space team demo "*) ;; *) fail "did not say how to set the team: $out" ;; esac
   [ "$(curl_count)" = 0 ] || fail "asked Linear with no team to ask about: $(curl_calls)"
 }
 
-task_ls_names_a_team_linear_does_not_have() {
+case_task_ls_names_a_team_linear_does_not_have() {
   listed_demo ABC XYZ
   linear_answers '{"data":{"teams":{"nodes":[{"key":"ABC"}]},"workflowStates":{"nodes":[]},"issues":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}'
   out=$("$E" task ls demo 2>&1) && fail "exited zero for a team Linear does not have"
   case $out in *XYZ*) ;; *) fail "did not name the missing team: $out" ;; esac
 }
 
-task_ls_says_what_linear_said_was_wrong() {
+case_task_ls_says_what_linear_said_was_wrong() {
   listed_demo; linear_answers '{"errors":[{"message":"Query too complex","extensions":{"type":"invalid input"}}]}'
   out=$("$E" task ls demo 2>&1) && fail "exited zero for an error from Linear"
   case $out in *"Query too complex"*) ;; *) fail "did not pass on what Linear said: $out" ;; esac
 }
 
 # A program reading --json must get JSON or nothing.
-task_ls_json_prints_nothing_when_it_fails() {
+case_task_ls_json_prints_nothing_when_it_fails() {
   listed_demo; rm "$(env_file)"
   out=$("$E" task ls demo --json 2>/dev/null) && fail "exited zero with no key saved"
   [ -z "$out" ] || fail "printed on stdout: $out"
 }
 
-task_ls_unknown_space() {
+case_task_ls_unknown_space() {
   stub_linear; saved_key
   "$E" task ls nope >/dev/null 2>&1 && fail "listed a space that does not exist"
   [ "$(curl_count)" = 0 ] || fail "asked Linear about a space that does not exist: $(curl_calls)"
 }
 
-task_ls_refuses_an_unknown_option() {
+case_task_ls_refuses_an_unknown_option() {
   listed_demo; linear_answers "$ONE_TEAM"
   "$E" task ls demo --yaml >/dev/null 2>&1 && fail "accepted --yaml"
   [ "$(curl_count)" = 0 ] || fail "asked Linear before refusing the option: $(curl_calls)"
 }
 
 # What Linear says is passed on, but never the key inside it.
-task_ls_never_shows_the_key_in_what_linear_said() {
+case_task_ls_never_shows_the_key_in_what_linear_said() {
   listed_demo
   linear_answers "{\"errors\":[{\"message\":\"Bad header: Authorization: $KEY\",\"extensions\":{\"type\":\"invalid input\"}}]}"
   out=$("$E" task ls demo 2>&1) && fail "exited zero for an error from Linear"
@@ -468,7 +468,7 @@ task_ls_never_shows_the_key_in_what_linear_said() {
 # key it does not know, or a word that says nothing more, which only the
 # status can tell from any other failure. The key is never shown, and never
 # given to curl as an argument.
-task_ls_takes_a_401_as_a_rejected_key() {
+case_task_ls_takes_a_401_as_a_rejected_key() {
   local answer
   listed_demo; linear_status 401
   for answer in 'Unauthorized' "$REJECTED"; do
@@ -482,14 +482,14 @@ task_ls_takes_a_401_as_a_rejected_key() {
 
 # A 403 that is Linear's own answer is about the key, even when its error
 # names no authentication: Linear says Forbidden and nothing more.
-task_ls_takes_linears_own_403_as_a_rejected_key() {
+case_task_ls_takes_linears_own_403_as_a_rejected_key() {
   listed_demo; linear_answers '{"errors":[{"message":"Forbidden"}]}'; linear_status 403
   out=$("$E" task ls demo 2>&1) && fail "exited zero for HTTP 403"
   case $out in *rejected*) ;; *) fail "did not say Linear rejected the key: $out" ;; esac
 }
 
 # A 403 page from a proxy or a firewall is not, and a new key would not help.
-task_ls_does_not_blame_the_key_for_a_page_from_the_network() {
+case_task_ls_does_not_blame_the_key_for_a_page_from_the_network() {
   listed_demo
   linear_answers '<html><head><title>403 Forbidden</title></head><body>Blocked</body></html>'
   linear_status 403
@@ -500,7 +500,7 @@ task_ls_does_not_blame_the_key_for_a_page_from_the_network() {
 
 # jq 1.6 takes an empty 403 for one of Linear's own answers, which would
 # blame the key for what a proxy or a firewall sent.
-task_ls_does_not_blame_the_key_for_an_empty_403_with_an_old_jq() {
+case_task_ls_does_not_blame_the_key_for_an_empty_403_with_an_old_jq() {
   listed_demo; old_jq
   linear_answers ''; linear_status 403
   out=$("$E" task ls demo 2>&1) && fail "exited zero for an empty 403"
@@ -511,7 +511,7 @@ task_ls_does_not_blame_the_key_for_an_empty_403_with_an_old_jq() {
 # curl reads ~/.curlrc unless its first argument says not to, and a line there
 # such as --fail or --include changes what ocnus reads back. The stand-in
 # cannot show curl's own behaviour, so this checks the argument it needs.
-task_ls_keeps_curl_from_reading_the_humans_curlrc() {
+case_task_ls_keeps_curl_from_reading_the_humans_curlrc() {
   listed_demo; linear_answers "$ONE_TEAM"
   "$E" task ls demo >/dev/null || fail "task ls exited non-zero"
   case $(curl_calls | head -n 1) in
@@ -521,7 +521,7 @@ task_ls_keeps_curl_from_reading_the_humans_curlrc() {
 }
 
 # Should Linear send a closed status and its card anyway, neither is listed.
-task_ls_never_lists_a_closed_status() {
+case_task_ls_never_lists_a_closed_status() {
   listed_demo
   linear_answers '{"data":{"teams":{"nodes":[{"key":"ABC"}]},"workflowStates":{"nodes":[
     {"name":"Done","type":"completed","position":0,"team":{"key":"ABC"}},
@@ -632,7 +632,7 @@ sent_vars() { sent_body "$1" | jq -c '.variables' 2>&1; }
 # Linear pages through cards in the order it is asked for, each page starting
 # from a cursor. An edit changes a card's updatedAt, which would move it onto a
 # page already fetched and out of the list. When a card was made never changes.
-task_ls_asks_for_cards_in_an_order_an_edit_cannot_change() {
+case_task_ls_asks_for_cards_in_an_order_an_edit_cannot_change() {
   listed_demo; linear_answers "$ONE_TEAM"
   "$E" task ls demo >/dev/null || fail "task ls exited non-zero"
   case $(curl_calls) in
@@ -642,7 +642,7 @@ task_ls_asks_for_cards_in_an_order_an_edit_cannot_change() {
 }
 
 # Within a status the card changed last comes first, whichever page it is on.
-task_ls_lists_the_most_recently_changed_card_first() {
+case_task_ls_lists_the_most_recently_changed_card_first() {
   listed_demo
   linear_answers \
     "$(cards_page "$(changed_card ABC-3 'Third card' 2024-01-01T00:00:00.000Z),$(changed_card ABC-2 'Second card' 2024-03-01T00:00:00.000Z)" true '"cursor-1"')" \
@@ -657,7 +657,7 @@ task_ls_lists_the_most_recently_changed_card_first() {
 
 # A card may be in a status the first page did not name, such as one made
 # while the list was being fetched. It is listed, under that status.
-task_ls_lists_a_card_in_a_status_the_first_page_did_not_name() {
+case_task_ls_lists_a_card_in_a_status_the_first_page_did_not_name() {
   listed_demo
   linear_answers \
     "$(cards_page "$(backlog_card ABC-1 'First card')" true '"cursor-1"')" \
@@ -672,7 +672,7 @@ Doing (1)
 
 # Linear saying there are more cards but not where they start is not the end
 # of the list. Listing what came would pass a part for the whole.
-task_ls_fails_when_linear_has_more_cards_and_no_cursor() {
+case_task_ls_fails_when_linear_has_more_cards_and_no_cursor() {
   listed_demo
   linear_answers \
     "$(cards_page "$(backlog_card ABC-1 'First card')" true null)" \
@@ -683,7 +683,7 @@ task_ls_fails_when_linear_has_more_cards_and_no_cursor() {
 }
 
 # A card that moves while the pages are fetched can come on two of them.
-task_ls_lists_a_card_on_two_pages_once() {
+case_task_ls_lists_a_card_on_two_pages_once() {
   listed_demo
   linear_answers \
     "$(cards_page "$(backlog_card ABC-1 'First card')" true '"cursor-1"')" \
@@ -697,7 +697,7 @@ task_ls_lists_a_card_on_two_pages_once() {
 
 # Card titles are anyone's text. A newline in one must not forge a row, and an
 # escape sequence must not reach the terminal. The JSON keeps them as they are.
-task_ls_keeps_control_characters_out_of_the_list() {
+case_task_ls_keeps_control_characters_out_of_the_list() {
   listed_demo
   linear_answers "$(cards_page '{"identifier":"ABC-1","title":"Real\n  ABC-9  Forged","url":"u","state":{"name":"Backlog","type":"backlog","position":0}},{"identifier":"ABC-2","title":"Red \u001b[31mtext\u0007 and\u009b","url":"u","state":{"name":"Backlog","type":"backlog","position":0}}' false null)"
   out=$("$E" task ls demo) || fail "task ls exited non-zero"
@@ -710,7 +710,7 @@ task_ls_keeps_control_characters_out_of_the_list() {
 }
 
 # A line that is not a team key is named, not sent to Linear.
-task_ls_names_the_line_of_a_bad_team_key() {
+case_task_ls_names_the_line_of_a_bad_team_key() {
   listed_demo
   printf '%s\n' ABC 'A B' > "$P/demo/teams"
   out=$("$E" task ls demo --json 2>"$TMP/err") && fail "exited zero for a bad team key"
@@ -726,7 +726,7 @@ task_ls_names_the_line_of_a_bad_team_key() {
 # and team: one that is open, and so listed itself, one that is done, and one
 # in a team the space does not list. Linear names the parent on the card, so
 # the parent need not be in the list. A card with no parent says so.
-task_ls_json_names_each_cards_parent() {
+case_task_ls_json_names_each_cards_parent() {
   listed_demo
   linear_answers \
     "$(detail_page "[$(listed_card ABC-10 'In Progress'),$(listed_card ABC-11 'In Progress' ABC-10),$(listed_card ABC-21 Backlog ABC-20),$(listed_card ABC-31 Backlog XYZ-5)]")" \
@@ -753,7 +753,7 @@ task_ls_json_names_each_cards_parent() {
 # numbers are there under a parent that is not in the list too, ABC-20. Every
 # parent's sub-issues are asked for in one question, and it is paged to the
 # end, so that no count stops short.
-task_ls_json_gives_each_cards_place_and_its_parents_counts() {
+case_task_ls_json_gives_each_cards_place_and_its_parents_counts() {
   local ten='{"id":"ABC-10","title":"Card ABC-10","subIssues":4,"done":1}'
   listed_demo
   linear_answers \
@@ -783,7 +783,7 @@ task_ls_json_gives_each_cards_place_and_its_parents_counts() {
 # sub-issues Linear then answers with for the parent the list named. It gets
 # no place among them, rather than a wrong one, and the parent's counts are
 # the ones Linear gave.
-task_ls_json_gives_no_place_among_sub_issues_that_lack_the_card() {
+case_task_ls_json_gives_no_place_among_sub_issues_that_lack_the_card() {
   local ten='{"id":"ABC-10","title":"Card ABC-10","subIssues":2,"done":1}'
   listed_demo
   linear_answers \
@@ -800,7 +800,7 @@ task_ls_json_gives_no_place_among_sub_issues_that_lack_the_card() {
 # they are in, each with its ID, title and status. A card that is only
 # related to it does not block it. A card no card is related to gives none,
 # and Linear is not asked about its blockers.
-task_ls_json_lists_the_cards_that_block_each_card() {
+case_task_ls_json_lists_the_cards_that_block_each_card() {
   listed_demo
   linear_answers \
     "$(detail_page "[$(listed_card ABC-1 Backlog '' related),$(listed_card ABC-2 Backlog),$(listed_card ABC-3 'In Progress' '' related)]")" \
@@ -829,7 +829,7 @@ task_ls_json_lists_the_cards_that_block_each_card() {
 # never held, whatever blocks it. The parent of a not-started card is asked
 # about once, however many of its sub-issues are listed, and the parent of
 # any other card is not.
-task_ls_json_says_which_cards_are_held() {
+case_task_ls_json_says_which_cards_are_held() {
   local open='{"ABC-121":"In Progress"}'
   listed_demo
   linear_answers \
@@ -883,7 +883,7 @@ same_blockers_listed() {
 # blockers, of the card and of its parent, the card task start holds is the
 # one task ls marks held, waiting on the cards task start names. And the card
 # task start starts, with every blocker done, is not marked held.
-task_ls_json_holds_the_card_task_start_holds() {
+case_task_ls_json_holds_the_card_task_start_holds() {
   local answer named
   answer=$(blocked_card_answer ABC-122 'Insert task here' feat Todo '{"ABC-121":"In Progress","ABC-120":"Done"}' \
     ABC-100 '{"ABC-90":"Canceled","ABC-91":"Done"}')
@@ -927,7 +927,7 @@ SLICED_WANT='{"space":"demo","teams":["ABC"],"statuses":[{"name":"Triage","type"
 
 # The whole document for a card with a parent and a blocker, keys in order,
 # on one line: the ID, title and URL first, then the rest.
-task_ls_json_gives_a_sliced_card_whole() {
+case_task_ls_json_gives_a_sliced_card_whole() {
   listed_demo; sliced_card_answers
   out=$("$E" task ls demo --json) || fail "task ls --json exited non-zero"
   [ "$out" = "$SLICED_WANT" ] || fail "the JSON is: $out"
@@ -940,7 +940,7 @@ task_ls_json_gives_a_sliced_card_whole() {
 # would start it, though the slice below still blocks it in Linear: blockedBy
 # names the slice below, and waitsOn does not. That hand-off in another
 # space, or stacking off, leaves it held.
-task_ls_json_frees_a_slice_that_would_start_stacked() {
+case_task_ls_json_frees_a_slice_that_would_start_stacked() {
   local reviewed='step: review
 status: done
 next: pr
@@ -971,7 +971,7 @@ summary: Every Done when item is met.'
 
 # The plain list is as it was, for cards with parents and blockers too: it
 # says nothing of them, and asks Linear for the list alone.
-task_ls_plain_asks_for_the_list_alone() {
+case_task_ls_plain_asks_for_the_list_alone() {
   listed_demo; sliced_card_answers
   out=$("$E" task ls demo) || fail "task ls exited non-zero"
   want='Triage (0)
@@ -992,7 +992,7 @@ In Review (0)'
 # blocker of the parent's holds it, and a card Linear's answer left out, whose
 # blockers were not read at all. No other card says so: not a card in
 # progress under that parent, which the parent's blockers do not hold.
-task_ls_json_says_when_a_cards_blockers_may_not_be_all() {
+case_task_ls_json_says_when_a_cards_blockers_may_not_be_all() {
   listed_demo
   linear_answers \
     "$(detail_page "[$(listed_card ABC-1 Backlog '' related),$(listed_card ABC-2 Todo ABC-100),$(listed_card ABC-3 'In Progress' ABC-100),$(listed_card ABC-4 Todo '' related),$(listed_card ABC-5 Backlog '' related)]")" \
@@ -1014,7 +1014,7 @@ task_ls_json_says_when_a_cards_blockers_may_not_be_all() {
 # Linear saying it has more sub-issues but not where they start is not the
 # end of them. A place or a count from what came would pass a part for the
 # whole, so nothing is printed.
-task_ls_json_fails_when_linear_has_more_sub_issues_and_no_cursor() {
+case_task_ls_json_fails_when_linear_has_more_sub_issues_and_no_cursor() {
   listed_demo
   linear_answers \
     "$(detail_page "[$(listed_card ABC-11 Backlog ABC-10)]")" \
@@ -1033,7 +1033,7 @@ task_ls_json_fails_when_linear_has_more_sub_issues_and_no_cursor() {
 # after the list fails, or its answer is not in the form Linear gives, the
 # command fails and prints nothing, rather than a list without what was not
 # read.
-task_ls_json_prints_nothing_when_a_later_question_fails() {
+case_task_ls_json_prints_nothing_when_a_later_question_fails() {
   local list subs
   listed_demo
   list=$(detail_page "[$(listed_card ABC-11 Todo ABC-10 related)]")
@@ -1073,7 +1073,7 @@ task_ls_json_prints_nothing_when_a_later_question_fails() {
 # question may cost: 120 cards with a relation take three questions, each
 # asking for as many cards as it names, and every card's blockers are in the
 # list.
-task_ls_json_asks_for_blockers_50_cards_at_a_time() {
+case_task_ls_json_asks_for_blockers_50_cards_at_a_time() {
   local cards nodes n
   listed_demo
   cards=$(jq -cn --argjson card "$(listed_card ABC-0 Backlog '' related)" \
@@ -1104,7 +1104,7 @@ task_ls_json_asks_for_blockers_50_cards_at_a_time() {
 # has in the document pinned above, the keys of its parent and of a blocker
 # too. The case's copy of the repo has no docs, so it is read where the
 # tests are.
-task_ls_readme_names_every_key_of_a_card() {
+case_task_ls_readme_names_every_key_of_a_card() {
   local bullet key
   bullet=$(awk '/^- \*\*/ { on = ($0 ~ /^- \*\*`--json` prints the list/) } on' "$ROOT/herdr/guide/seeing-a-spaces-cards.md")
   [ -n "$bullet" ] || { fail "herdr/guide/seeing-a-spaces-cards.md has no --json bullet"; return; }
@@ -1137,7 +1137,7 @@ task_branches() { git -C "$HOME/Dev/api" branch --format='%(refname:short)' | gr
 # Linear keeps a card as its team's key and a number, so that is how it is
 # asked: once, with the key on stdin as for every question. The question
 # after it is the card's move, once the task is made.
-task_start_asks_linear_for_the_card_by_team_and_number() {
+case_task_start_asks_linear_for_the_card_by_team_and_number() {
   card_asked "$(card_answer ABC-122 'Export orders' feat)"
   "$E" task start demo abc-122 >/dev/null || fail "task start exited non-zero"
   case $(curl_calls) in *'"team":"ABC"'*) ;; *) fail "did not ask for team ABC: $(curl_calls)" ;; esac
@@ -1150,14 +1150,14 @@ task_start_asks_linear_for_the_card_by_team_and_number() {
 
 # The type is the card's label in the Type group. A label in another group,
 # or in none, is not a type.
-task_start_takes_the_type_from_the_type_group() {
+case_task_start_takes_the_type_from_the_type_group() {
   card_asked '{"data":{"issues":{"nodes":[{"identifier":"ABC-122","title":"Export orders","labels":{"nodes":[
     {"name":"urgent","parent":{"name":"Priority"}},{"name":"feat","parent":null},{"name":"fix","parent":{"name":"Type"}}]}}]}}}'
   "$E" task start demo ABC-122 >/dev/null || fail "task start exited non-zero"
   [ "$(task_branches)" = fix/abc-122-export-orders ] || fail "the task's branch is: $(task_branches)"
 }
 
-task_start_finds_no_type_outside_the_type_group() {
+case_task_start_finds_no_type_outside_the_type_group() {
   card_asked '{"data":{"issues":{"nodes":[{"identifier":"ABC-122","title":"Export orders","labels":{"nodes":[
     {"name":"feat","parent":{"name":"Kind"}},{"name":"fix"}]}}]}}}'
   "$E" task start demo ABC-122 >/dev/null 2>"$TMP/err" && fail "started a card with no type"
@@ -1166,28 +1166,24 @@ task_start_finds_no_type_outside_the_type_group() {
 }
 
 # An answer with no list of cards in it is not Linear saying it has none.
-task_start_says_when_linears_answer_cannot_be_read() {
+case_task_start_says_when_linears_answer_cannot_be_read() {
   card_asked '{"data":{"issues":null}}'
   "$E" task start demo ABC-122 >/dev/null 2>"$TMP/err" && fail "exited zero on an answer it cannot read"
   grep -q 'not one ocnus can read' "$TMP/err" || fail "did not say the answer cannot be read: $(cat "$TMP/err")"
   if grep -q 'has no card' "$TMP/err"; then fail "said Linear has no such card: $(cat "$TMP/err")"; fi
 }
 
-task_start_says_when_linear_rejects_the_key() {
+case_task_start_says_when_linear_rejects_the_key() {
   card_asked "$REJECTED"; linear_status 401
   "$E" task start demo ABC-122 >/dev/null 2>"$TMP/err" && fail "exited zero with a rejected key"
   grep -q 'Linear rejected the key' "$TMP/err" || fail "did not say the key was rejected: $(cat "$TMP/err")"
   [ ! -e "$P/demo/tasks" ] || fail "made a tasks folder"
 }
 
-CARD_LOOKUP_CASES="task_start_asks_linear_for_the_card_by_team_and_number
-  task_start_takes_the_type_from_the_type_group task_start_finds_no_type_outside_the_type_group
-  task_start_says_when_linears_answer_cannot_be_read task_start_says_when_linear_rejects_the_key"
-
 # --- where the key comes from: ocnus's env file, or the environment -----
 
 # A key exported in the shell works with no file at all.
-task_ls_takes_the_key_from_the_environment() {
+case_task_ls_takes_the_key_from_the_environment() {
   listed_demo; rm "$(env_file)"; linear_answers "$ONE_TEAM"
   LINEAR_API_KEY=lin_api_FromTheShell "$E" task ls demo >/dev/null || fail "task ls exited non-zero"
   [ "$(key_given_to_curl)" = lin_api_FromTheShell ] || fail "curl was given the key: $(key_given_to_curl)"
@@ -1197,7 +1193,7 @@ task_ls_takes_the_key_from_the_environment() {
 # quotes, export, spaces around the line or around the =, a comment after the
 # value or on a line of its own, and the mark some editors start a file with.
 # Each row is the whole file, so that the mark is at its start.
-env_file_takes_the_ways_people_write_a_line() {
+case_env_file_takes_the_ways_people_write_a_line() {
   local nl=$'\n' bom file
   listed_demo; linear_answers "$ONE_TEAM"
   bom=$(printf '\357\273\277')
@@ -1213,7 +1209,7 @@ env_file_takes_the_ways_people_write_a_line() {
 }
 
 # The file is read, never run.
-env_file_is_never_run() {
+case_env_file_is_never_run() {
   listed_demo; linear_answers "$ONE_TEAM"
   printf '%s\n' "LINEAR_API_KEY=$KEY" "touch $TMP/ran-a-line" "OCNUS_X=\$(touch $TMP/ran-a-value)" > "$(env_file)"
   "$E" task ls demo >/dev/null 2>&1 || fail "task ls exited non-zero"
@@ -1225,7 +1221,7 @@ env_file_is_never_run() {
 # anything else is skipped. The Linear key from the file is not passed on to
 # the programs ocnus starts: it reaches curl on stdin and nowhere else.
 # OCNUS_HOME is not taken at all, since it says where the file is.
-env_file_keeps_its_lines_from_the_programs_ocnus_starts() {
+case_env_file_keeps_its_lines_from_the_programs_ocnus_starts() {
   listed_demo; linear_answers "$ONE_TEAM"
   cat > "$TMP/bin/curl" <<EOF
 #!/usr/bin/env bash
@@ -1242,7 +1238,7 @@ EOF
 }
 
 # OCNUS_HOME says where the file is, so the file cannot move it.
-env_file_cannot_move_ocnus_folder() {
+case_env_file_cannot_move_ocnus_folder() {
   mkdir -p "$HOME/.config/ocnus"
   echo "OCNUS_HOME=$TMP/elsewhere" > "$(env_file)"
   "$E" space new demo >/dev/null || fail "space new exited non-zero"
@@ -1251,7 +1247,7 @@ env_file_cannot_move_ocnus_folder() {
 }
 
 # A line added at the end of the file, by hand, is the one that counts.
-env_file_takes_the_last_line_for_a_name() {
+case_env_file_takes_the_last_line_for_a_name() {
   listed_demo; linear_answers "$ONE_TEAM"
   printf '%s\n' 'LINEAR_API_KEY=lin_api_Older' "LINEAR_API_KEY=$KEY" > "$(env_file)"
   "$E" task ls demo >/dev/null 2>&1 || fail "task ls exited non-zero"
@@ -1259,7 +1255,7 @@ env_file_takes_the_last_line_for_a_name() {
 }
 
 # However many lines the file has for it, an exported key still wins.
-env_file_lines_never_beat_an_exported_key() {
+case_env_file_lines_never_beat_an_exported_key() {
   listed_demo; linear_answers "$ONE_TEAM"
   printf '%s\n' "LINEAR_API_KEY=$KEY" "LINEAR_API_KEY=$KEY" > "$(env_file)"
   LINEAR_API_KEY=lin_api_FromTheShell "$E" task ls demo >/dev/null 2>&1 || fail "task ls exited non-zero"
@@ -1267,14 +1263,14 @@ env_file_lines_never_beat_an_exported_key() {
 }
 
 # An exported key that is empty counts as none, so the file's key is used.
-env_file_is_used_when_the_exported_key_is_empty() {
+case_env_file_is_used_when_the_exported_key_is_empty() {
   listed_demo; linear_answers "$ONE_TEAM"
   LINEAR_API_KEY= "$E" task ls demo >/dev/null 2>&1 || fail "task ls exited non-zero"
   [ "$(key_given_to_curl)" = "$KEY" ] || fail "curl was given: $(key_given_to_curl)"
 }
 
 # A line with only a comment after the = sets nothing.
-env_file_value_that_is_only_a_comment_is_empty() {
+case_env_file_value_that_is_only_a_comment_is_empty() {
   listed_demo; linear_answers "$ONE_TEAM"
   printf '%s\n' 'LINEAR_API_KEY= # none yet' > "$(env_file)"
   out=$("$E" task ls demo 2>&1) && fail "exited zero with no key"
@@ -1284,7 +1280,7 @@ env_file_value_that_is_only_a_comment_is_empty() {
 # An env file ocnus cannot read stops it, in a sentence. Going on without
 # the file would lose its settings, and linear key would write it anew with
 # only the key in it.
-env_file_that_cannot_be_read_says_so() {
+case_env_file_that_cannot_be_read_says_so() {
   saved_key; chmod 000 "$(env_file)"
   # As root the file can still be read, so there is nothing to test.
   if [ -r "$(env_file)" ]; then chmod 600 "$(env_file)"; return; fi
@@ -1431,7 +1427,7 @@ type_saved() {
   printf '{"data":{"issueUpdate":{"success":true,"issue":{"labels":{"nodes":[%s]}}}}}' "$1"
 }
 
-linear_type_sets_the_type_and_keeps_the_other_labels() {
+case_linear_type_sets_the_type_and_keeps_the_other_labels() {
   saved_key; stub_linear
   linear_answers "$(type_read "$BUG_LABEL,$FIX_LABEL")" \
     "$(type_saved '{"name":"Bug","parent":null},{"name":"feat","parent":{"name":"Type"}}')"
@@ -1445,7 +1441,7 @@ linear_type_sets_the_type_and_keeps_the_other_labels() {
 }
 
 # A team with no Type group of its own uses the workspace's.
-linear_type_takes_a_workspace_label() {
+case_linear_type_takes_a_workspace_label() {
   saved_key; stub_linear
   linear_answers "$(type_read "$BUG_LABEL" workspace)" \
     "$(type_saved '{"name":"Bug","parent":null},{"name":"feat","parent":{"name":"Type"}}')"
@@ -1454,7 +1450,7 @@ linear_type_takes_a_workspace_label() {
   [ "$got" = '["all-feat"]' ] || fail "added: $got"
 }
 
-linear_type_leaves_a_card_that_has_the_type_already() {
+case_linear_type_leaves_a_card_that_has_the_type_already() {
   saved_key; stub_linear
   linear_answers "$(type_read "$BUG_LABEL,"'{"id":"abc-feat","name":"feat","parent":{"name":"Type"}}')"
   out=$("$E" linear type ABC-122 feat) || fail "linear type exited non-zero: $out"
@@ -1463,7 +1459,7 @@ linear_type_leaves_a_card_that_has_the_type_already() {
 }
 
 # ocnus creates nothing in Linear: a missing label is the human's to make.
-linear_type_refuses_a_team_without_the_label() {
+case_linear_type_refuses_a_team_without_the_label() {
   saved_key; stub_linear
   linear_answers '{"data":{"issues":{"nodes":[{"id":"uuid-122","identifier":"ABC-122","labels":{"nodes":[]}}]},"issueLabels":{"nodes":[{"id":"xyz-feat","name":"feat","team":{"key":"XYZ"}}]}}}'
   out=$("$E" linear type ABC-122 feat 2>&1) && fail "exited zero with no feat label for team ABC"
@@ -1471,14 +1467,14 @@ linear_type_refuses_a_team_without_the_label() {
   [ "$(curl_count)" = 1 ] || fail "changed the card anyway: $(curl_calls)"
 }
 
-linear_type_refuses_a_type_that_is_not_one() {
+case_linear_type_refuses_a_type_that_is_not_one() {
   saved_key; stub_linear
   "$E" linear type ABC-122 feature >/dev/null 2>&1 && fail "accepted the type 'feature'"
   "$E" linear type ABC-122 >/dev/null 2>&1 && fail "accepted no type"
   [ "$(curl_count)" = 0 ] || fail "asked Linear about a type that is not one: $(curl_calls)"
 }
 
-linear_type_refuses_a_card_linear_does_not_have() {
+case_linear_type_refuses_a_card_linear_does_not_have() {
   saved_key; stub_linear; linear_answers '{"data":{"issues":{"nodes":[]},"issueLabels":{"nodes":[]}}}'
   out=$("$E" linear type ABC-999 feat 2>&1) && fail "exited zero for a card Linear does not have"
   case $out in *"Linear has no card ABC-999"*) ;; *) fail "did not say Linear has no such card: $out" ;; esac
@@ -1486,7 +1482,7 @@ linear_type_refuses_a_card_linear_does_not_have() {
 }
 
 # What Linear says it saved is checked: one type, the one asked for.
-linear_type_fails_when_linear_keeps_another_type() {
+case_linear_type_fails_when_linear_keeps_another_type() {
   saved_key; stub_linear
   linear_answers "$(type_read "$FIX_LABEL")" \
     "$(type_saved '{"name":"fix","parent":{"name":"Type"}},{"name":"feat","parent":{"name":"Type"}}')"
@@ -1548,7 +1544,7 @@ SPEC_BODY='**Why:** A manager can download the order list.
 **Done when:**
 - [ ] A Download CSV button is on the orders page.'
 
-linear_section_adds_a_collapsed_section_below_the_description() {
+case_linear_section_adds_a_collapsed_section_below_the_description() {
   saved_key; stub_linear
   want="$ORIGINAL
 
@@ -1564,7 +1560,7 @@ $SPEC_BODY
 }
 
 # The human reads the Breakdown to approve the card, so it is not folded away.
-linear_section_writes_the_breakdown_open() {
+case_linear_section_writes_the_breakdown_open() {
   saved_key; stub_linear
   want="$ORIGINAL
 
@@ -1576,7 +1572,7 @@ One piece. Already small."
     fail "sent the description: $(sent_body 2 | jq -r '.variables.input.description')"
 }
 
-linear_section_writes_into_an_empty_description() {
+case_linear_section_writes_into_an_empty_description() {
   saved_key; stub_linear
   want="+++ ## Plan
 **Approach:** Like the invoice export.
@@ -1590,7 +1586,7 @@ linear_section_writes_into_an_empty_description() {
 
 # Linear keeps a folded section as +++, however it was written; one written
 # by hand as >>> counts too.
-linear_section_refuses_a_second_section_of_the_same_name() {
+case_linear_section_refuses_a_second_section_of_the_same_name() {
   saved_key; stub_linear
   for mark in '+++' '>>>'; do
     : > "$TMP/curl-calls.log"
@@ -1603,7 +1599,7 @@ linear_section_refuses_a_second_section_of_the_same_name() {
 }
 
 # --replace swaps the section in place and leaves the sections around it.
-linear_section_replaces_a_section_in_place() {
+case_linear_section_replaces_a_section_in_place() {
   saved_key; stub_linear
   before='Intro.
 
@@ -1635,7 +1631,7 @@ The plan.
   [ "$got" = "$want" ] || fail "sent the description: $got"
 }
 
-linear_section_replaces_the_open_breakdown() {
+case_linear_section_replaces_the_open_breakdown() {
   saved_key; stub_linear
   before='Intro.
 
@@ -1653,7 +1649,7 @@ One piece.'
 }
 
 # What Linear saved is read back: the text above the section must be as it was.
-linear_section_fails_when_the_text_above_changed() {
+case_linear_section_fails_when_the_text_above_changed() {
   saved_key; stub_linear
   linear_answers "$(section_read "$(printf '%s' "$ORIGINAL" | jq -Rs .)")" \
     "$(section_saved "Someone else's words.
@@ -1668,7 +1664,7 @@ $SPEC_BODY
 # Linear rewrites a section as it saves it: a blank line after the heading and
 # before the end, * for -, and a mention as a link. Only the text above and
 # the heading are held to what was sent.
-linear_section_accepts_linears_rewriting_of_the_section() {
+case_linear_section_accepts_linears_rewriting_of_the_section() {
   saved_key; stub_linear
   linear_answers "$(section_read "$(printf '%s' "$ORIGINAL" | jq -Rs .)")" \
     "$(section_saved "$ORIGINAL
@@ -1685,7 +1681,7 @@ linear_section_accepts_linears_rewriting_of_the_section() {
   printf '%s\n' "$SPEC_BODY" | "$E" linear section ABC-122 Specification >/dev/null || fail "linear section exited non-zero"
 }
 
-linear_section_refuses_what_is_not_a_section() {
+case_linear_section_refuses_what_is_not_a_section() {
   saved_key; stub_linear
   printf '%s\n' body | "$E" linear section ABC-122 Summary >/dev/null 2>&1 && fail "accepted the section 'Summary'"
   printf '' | "$E" linear section ABC-122 Plan >/dev/null 2>&1 && fail "accepted an empty section"
@@ -1708,7 +1704,7 @@ fresh_answers() {
 # The command adds the heading itself, and a line that starts a heading or a
 # fold would end the section early, or put a second one on the card. A body
 # with either is refused before Linear is asked.
-linear_section_refuses_a_body_with_its_own_heading() {
+case_linear_section_refuses_a_body_with_its_own_heading() {
   saved_key; stub_linear
   printf '%s\n' '## Breakdown' 'One piece.' | "$E" linear section ABC-122 Breakdown >/dev/null 2>&1 &&
     fail "accepted a Breakdown body that starts with its own heading"
@@ -1726,7 +1722,7 @@ linear_section_refuses_a_body_with_its_own_heading() {
 
 # --replace takes the place of a section the command can read. With none, it
 # says so, rather than add a second one beside a section in another form.
-linear_section_replace_refuses_a_card_without_the_section() {
+case_linear_section_replace_refuses_a_card_without_the_section() {
   saved_key; stub_linear
   linear_answers "$(section_read "$(printf '%s' 'Intro.
 
@@ -1742,7 +1738,7 @@ old
 
 # The open Breakdown is refused a second time too: the skills' retry after
 # "could not reach Linear" counts on it.
-linear_section_refuses_a_second_breakdown() {
+case_linear_section_refuses_a_second_breakdown() {
   saved_key; stub_linear
   linear_answers "$(section_read "$(printf '%s\n\n## Breakdown\n\nOne piece.' "$ORIGINAL" | jq -Rs .)")"
   out=$(printf '%s\n' 'One piece.' | "$E" linear section ABC-122 Breakdown 2>&1) &&
@@ -1752,7 +1748,7 @@ linear_section_refuses_a_second_breakdown() {
 }
 
 # What Linear saved must have the section once.
-linear_section_fails_when_linear_has_the_section_twice() {
+case_linear_section_fails_when_linear_has_the_section_twice() {
   saved_key; stub_linear
   linear_answers "$(section_read "$(printf '%s' "$ORIGINAL" | jq -Rs .)")" \
     "$(section_saved "$ORIGINAL
@@ -1770,7 +1766,7 @@ $SPEC_BODY
 }
 
 # A section folded with >>> ends at its own >>> line: the Plan below stays.
-linear_section_replaces_a_section_folded_with_the_other_mark() {
+case_linear_section_replaces_a_section_folded_with_the_other_mark() {
   saved_key; stub_linear
   before='Intro.
 
@@ -1803,7 +1799,7 @@ The plan.
 }
 
 # An open Breakdown ends where the next section starts: what is below it stays.
-linear_section_replaces_an_open_breakdown_with_a_section_below() {
+case_linear_section_replaces_an_open_breakdown_with_a_section_below() {
   saved_key; stub_linear
   before='Intro.
 
@@ -1833,7 +1829,7 @@ kept
 }
 
 # A # heading ends the Breakdown too: the human's notes below it stay.
-linear_section_replaces_a_breakdown_with_a_top_heading_below() {
+case_linear_section_replaces_a_breakdown_with_a_top_heading_below() {
   saved_key; stub_linear
   before='Intro.
 
@@ -1860,7 +1856,7 @@ A note the human added.'
 
 # A folded section that is never closed, with another one after it, cannot be
 # told apart from the next: replacing it is refused, not the next one deleted.
-linear_section_refuses_to_replace_a_fold_that_is_never_closed() {
+case_linear_section_refuses_to_replace_a_fold_that_is_never_closed() {
   saved_key; stub_linear
   linear_answers "$(section_read "$(printf '%s' 'Intro.
 
@@ -1879,7 +1875,7 @@ The plan.
 }
 
 # A heading line inside a code block is the card's text, not its section.
-linear_section_skips_a_heading_in_a_code_block() {
+case_linear_section_skips_a_heading_in_a_code_block() {
   saved_key; stub_linear
   before='How a card looks:
 
@@ -1901,7 +1897,7 @@ $SPEC_BODY
 }
 
 # A description whose lines end with \r is read the same.
-linear_section_reads_a_description_with_cr_line_ends() {
+case_linear_section_reads_a_description_with_cr_line_ends() {
   saved_key; stub_linear
   linear_answers "$(section_read "$(printf 'Intro.\r\n\r\n+++ ## Specification\r\n\r\nold\r\n\r\n+++' | jq -Rs .)")"
   out=$(printf '%s\n' new | "$E" linear section ABC-122 Specification 2>&1) &&
@@ -1912,7 +1908,7 @@ linear_section_reads_a_description_with_cr_line_ends() {
 
 # The text above is sent as it was, \r and all, and the check holds whether
 # Linear keeps the \r or drops it.
-linear_section_takes_a_description_with_crlf_line_ends() {
+case_linear_section_takes_a_description_with_crlf_line_ends() {
   saved_key; stub_linear
   want=$(printf 'Line one\r\nLine two\n\n+++ ## Specification\n%s\n+++' "$SPEC_BODY")
   for saved in "$want" "$(printf '%s' "$want" | tr -d '\r')"; do
@@ -1946,7 +1942,7 @@ REVIEW_BODY='Round 1, on api 3f2a91c. The tests pass.
 
 # The Review is folded, like the Specification and the Plan, and goes after
 # the open Breakdown, which is left as it was.
-linear_section_adds_the_review_folded_after_the_breakdown() {
+case_linear_section_adds_the_review_folded_after_the_breakdown() {
   saved_key; stub_linear
   want="$BUILT_CARD
 
@@ -1963,7 +1959,7 @@ $REVIEW_BODY
 # A later round writes its Review in place of the last one, so the card has
 # one Review. A second one is refused without --replace, and the text above
 # it, the Breakdown and all, is checked in what Linear saved.
-linear_section_replaces_the_review_in_place() {
+case_linear_section_replaces_the_review_in_place() {
   saved_key; stub_linear
   # Linear keeps a folded section with a blank line inside each end.
   before="$BUILT_CARD
@@ -1998,7 +1994,7 @@ $REVIEW_BODY
 
 # A key with Read permission alone is refused the change, and the command
 # says what Linear said, so the skill can write the Review with its own tools.
-linear_section_review_with_a_key_without_write_says_so() {
+case_linear_section_review_with_a_key_without_write_says_so() {
   saved_key; stub_linear
   linear_answers "$(section_read "$(printf '%s' "$BUILT_CARD" | jq -Rs .)")" "$NO_WRITE"
   linear_status_at 2 400
@@ -2014,7 +2010,7 @@ linear_section_review_with_a_key_without_write_says_so() {
 
 # A research card's type is research: its label in the Type group, set as the
 # others are, any other type taken off and the card's other labels kept.
-linear_type_sets_research() {
+case_linear_type_sets_research() {
   saved_key; stub_linear
   linear_answers '{"data":{"issues":{"nodes":[{"id":"uuid-122","identifier":"ABC-122","labels":{"nodes":['"$BUG_LABEL,$FIX_LABEL"']}}]},"issueLabels":{"nodes":[{"id":"abc-research","name":"research","team":{"key":"ABC"}}]}}}' \
     "$(type_saved '{"name":"Bug","parent":null},{"name":"research","parent":{"name":"Type"}}')"
@@ -2028,7 +2024,7 @@ linear_type_sets_research() {
 
 # A team with no research label is told to make it: the labels the Type
 # group needs are named, research among them, and nothing is made.
-linear_type_names_research_among_the_labels_to_make() {
+case_linear_type_names_research_among_the_labels_to_make() {
   saved_key; stub_linear
   linear_answers '{"data":{"issues":{"nodes":[{"id":"uuid-122","identifier":"ABC-122","labels":{"nodes":[]}}]},"issueLabels":{"nodes":[]}}}'
   out=$("$E" linear type ABC-122 research 2>&1) && fail "exited zero with no research label"
@@ -2045,7 +2041,7 @@ NOTES_BODY='- `shop/api/export.py:12`: the job that writes the file.'
 # A research card's sections go below its description, which is left as it
 # was, in the order they are written: the Question folded, the Findings left
 # open, as the human reads them to close the card, and the Notes folded.
-linear_section_writes_a_research_cards_sections() {
+case_linear_section_writes_a_research_cards_sections() {
   saved_key; stub_linear
   local question findings notes
   question="$ORIGINAL
@@ -2079,7 +2075,7 @@ $NOTES_BODY
 
 # Looking further writes each section again in its place, with --replace:
 # the open Findings end at the Notes' fold, which stays as it was.
-linear_section_replaces_a_research_cards_findings() {
+case_linear_section_replaces_a_research_cards_findings() {
   saved_key; stub_linear
   local before want
   before="$ORIGINAL
@@ -2119,11 +2115,8 @@ $NOTES_BODY
   [ "$(curl_count)" = 0 ] || fail "asked Linear about a body it refuses: $(curl_calls)"
 }
 
-RESEARCH_SECTION_CASES="linear_type_sets_research linear_type_names_research_among_the_labels_to_make
-  linear_section_writes_a_research_cards_sections linear_section_replaces_a_research_cards_findings"
-
 # The team's label wins over the workspace's, whichever Linear lists first.
-linear_type_prefers_the_teams_label_to_the_workspaces() {
+case_linear_type_prefers_the_teams_label_to_the_workspaces() {
   saved_key; stub_linear
   linear_answers '{"data":{"issues":{"nodes":[{"id":"uuid-122","identifier":"ABC-122","labels":{"nodes":[]}}]},"issueLabels":{"nodes":[{"id":"all-feat","name":"feat","team":null},{"id":"abc-feat","name":"feat","team":{"key":"ABC"}}]}}}' \
     "$(type_saved '{"name":"feat","parent":{"name":"Type"}}')"
@@ -2134,7 +2127,7 @@ linear_type_prefers_the_teams_label_to_the_workspaces() {
 
 # Only the card's team's label and the workspace's are asked for, so the
 # card's own is never past the first page, however many teams there are.
-linear_type_asks_only_for_the_teams_and_the_workspaces_labels() {
+case_linear_type_asks_only_for_the_teams_and_the_workspaces_labels() {
   saved_key; stub_linear
   linear_answers "$(type_read "$BUG_LABEL")" "$(type_saved '{"name":"Bug","parent":null},{"name":"feat","parent":{"name":"Type"}}')"
   "$E" linear type ABC-122 feat >/dev/null || fail "linear type exited non-zero"
@@ -2145,7 +2138,7 @@ linear_type_asks_only_for_the_teams_and_the_workspaces_labels() {
 }
 
 # A card with two type labels ends with one: both others come off.
-linear_type_takes_off_every_other_type() {
+case_linear_type_takes_off_every_other_type() {
   saved_key; stub_linear
   linear_answers "$(type_read "$FIX_LABEL"',{"id":"abc-chore","name":"chore","parent":{"name":"Type"}}')" \
     "$(type_saved '{"name":"feat","parent":{"name":"Type"}}')"
@@ -2155,7 +2148,7 @@ linear_type_takes_off_every_other_type() {
 }
 
 # What Linear saved is checked for the card's other labels too.
-linear_type_fails_when_linear_drops_another_label() {
+case_linear_type_fails_when_linear_drops_another_label() {
   saved_key; stub_linear
   linear_answers "$(type_read "$BUG_LABEL,$FIX_LABEL")" "$(type_saved '{"name":"feat","parent":{"name":"Type"}}')"
   out=$("$E" linear type ABC-122 feat 2>&1) && fail "exited zero with the card's Bug label gone"
@@ -2167,7 +2160,7 @@ linear_type_fails_when_linear_drops_another_label() {
 # The card laid out as it is in Linear: its head, the description as written,
 # its comments oldest first, and its sub-issues. Linear is asked once, for
 # the card by its team and number, with the key on stdin.
-linear_read_prints_the_card_laid_out() {
+case_linear_read_prints_the_card_laid_out() {
   saved_key; stub_linear; linear_answers "$(read_answer)"
   out=$("$E" linear read abc-122) || fail "linear read exited non-zero: $out"
   want="ABC-122  Export orders as CSV
@@ -2199,7 +2192,7 @@ Sub-issues (2)
 # A card with no labels, parent, description, comments or sub-issues still
 # shows each part, so a reader can tell it has none. A card with no Linear
 # project has no line for one, as with no parent.
-linear_read_says_what_a_card_has_none_of() {
+case_linear_read_says_what_a_card_has_none_of() {
   saved_key; stub_linear
   linear_answers "$(read_answer '.labels.nodes = [] | .parent = null | .project = null | .description = null | .comments.nodes = [] | .children.nodes = []')"
   out=$("$E" linear read ABC-122) || fail "linear read exited non-zero: $out"
@@ -2220,7 +2213,7 @@ Sub-issues (0)'
 # an escape sequence must not reach the terminal, so a control character
 # becomes a space, as in task ls. The description's and the comments' own line
 # breaks are kept, without the \r Linear may end a line with.
-linear_read_keeps_control_characters_out_of_the_text() {
+case_linear_read_keeps_control_characters_out_of_the_text() {
   saved_key; stub_linear
   linear_answers "$(read_answer '.title = "Real\nStatus: Done"
     | .project.name = "Sh\u001b[2Jop"
@@ -2252,7 +2245,7 @@ Sub-issues (1)
 # Linear gives so many comments, sub-issues or labels at a time. When it says
 # there are more, printing what came would pass part of the card for the
 # whole, so nothing is printed, and it says what there was more of.
-linear_read_says_when_linear_has_more_than_it_read() {
+case_linear_read_says_when_linear_has_more_than_it_read() {
   local more
   saved_key; stub_linear
   for more in comments children labels; do
@@ -2269,14 +2262,14 @@ linear_read_says_when_linear_has_more_than_it_read() {
   esac
 }
 
-linear_read_refuses_a_card_linear_does_not_have() {
+case_linear_read_refuses_a_card_linear_does_not_have() {
   saved_key; stub_linear; linear_answers "$NO_CARD"
   out=$("$E" linear read ABC-999 2>&1) && fail "exited zero for a card Linear does not have"
   case $out in *"Linear has no card ABC-999"*) ;; *) fail "did not say Linear has no such card: $out" ;; esac
 }
 
 # An answer with no card in a form ocnus knows is not one it prints.
-linear_read_refuses_an_answer_it_cannot_read() {
+case_linear_read_refuses_an_answer_it_cannot_read() {
   saved_key; stub_linear
   for answer in '{"data":{"issues":null}}' "$(read_answer '.comments.nodes = null')" "$(read_answer '.state = null')" \
       "$(read_answer '.project.name = 7')" "$(read_answer 'del(.children.nodes[0].createdAt)')"; do
@@ -2288,7 +2281,7 @@ linear_read_refuses_an_answer_it_cannot_read() {
   done
 }
 
-linear_read_refuses_what_is_not_a_read() {
+case_linear_read_refuses_what_is_not_a_read() {
   saved_key; stub_linear; linear_answers "$(read_answer)"
   "$E" linear read >/dev/null 2>&1 && fail "accepted no card"
   "$E" linear read ABC >/dev/null 2>&1 && fail "accepted 'ABC'"
@@ -2300,7 +2293,7 @@ linear_read_refuses_what_is_not_a_read() {
 # --json is one line, for a mod. The whole document is compared, keys in
 # order: a program reads it, and a key the contract does not have must not
 # slip in. The text comes as Linear gave it.
-linear_read_json_is_one_line_a_program_can_read() {
+case_linear_read_json_is_one_line_a_program_can_read() {
   local card
   saved_key; stub_linear
   linear_answers "$(read_answer '.title = "Export orders\nas CSV"')"
@@ -2327,7 +2320,7 @@ linear_read_json_is_one_line_a_program_can_read() {
 
 # A card with no parent, no Linear project and no type gives null for each,
 # and no description gives an empty one.
-linear_read_json_gives_null_for_what_a_card_has_none_of() {
+case_linear_read_json_gives_null_for_what_a_card_has_none_of() {
   saved_key; stub_linear
   linear_answers "$(read_answer '.labels.nodes = [{name: "urgent", parent: null}] | .parent = null | .project = null | .description = null')"
   out=$("$E" linear read ABC-122 --json) || fail "linear read --json exited non-zero: $out"
@@ -2339,7 +2332,7 @@ linear_read_json_gives_null_for_what_a_card_has_none_of() {
 # is the order linear slices makes a card's slices in, so that the brief can
 # count a slice's place among them. Linear may list them in another order, and
 # here gives them in none of the orders their IDs, titles or its own give.
-linear_read_lists_sub_issues_in_the_order_they_were_made() {
+case_linear_read_lists_sub_issues_in_the_order_they_were_made() {
   local subs
   saved_key; stub_linear
   subs='.children.nodes = [
@@ -2384,7 +2377,7 @@ READ_BLOCKS='.inverseRelations.nodes = [
 # its own after them. --json has them as blockedBy and blocks, each card as
 # a sub-issue is there. Linear is asked for both kinds of relation, with
 # each card's status.
-linear_read_shows_the_cards_that_block_it_and_that_it_blocks() {
+case_linear_read_shows_the_cards_that_block_it_and_that_it_blocks() {
   saved_key; stub_linear
   linear_answers "$(read_answer "$READ_BLOCKS")" "$(read_answer "$READ_BLOCKS")"
   out=$("$E" linear read ABC-122) || fail "linear read exited non-zero: $out"
@@ -2415,7 +2408,7 @@ URL:    https://linear.app/x/issue/ABC-122/export-orders-as-csv'
 # A card with relations of other kinds alone, and none of the kind blocks,
 # has no line for either, and empty lists in --json. The card related to it
 # is on a Related line alone, and a duplicate is on none.
-linear_read_shows_no_blockers_for_a_card_with_none() {
+case_linear_read_shows_no_blockers_for_a_card_with_none() {
   local none
   saved_key; stub_linear
   none='.inverseRelations.nodes = [{type: "related", issue: {identifier: "ABC-999", title: "Something near", state: {name: "Todo", type: "unstarted"}}}]
@@ -2449,7 +2442,7 @@ READ_RELATED='.relations.nodes = [
 # that name it, in the order Linear lists them. --json has them as related,
 # each card as a blocker is there, and none of them among the blockers. A
 # related card that is not in that form is not one ocnus prints.
-linear_read_shows_the_cards_it_is_related_to() {
+case_linear_read_shows_the_cards_it_is_related_to() {
   saved_key; stub_linear
   linear_answers "$(read_answer "$READ_RELATED")" "$(read_answer "$READ_RELATED")"
   out=$("$E" linear read ABC-122) || fail "linear read exited non-zero: $out"
@@ -2477,7 +2470,7 @@ URL:    https://linear.app/x/issue/ABC-122/export-orders-as-csv'
 
 # A card with more relations than were read could have a blocker among the
 # rest, so it is not printed, as with more comments.
-linear_read_says_when_linear_has_more_relations_than_it_read() {
+case_linear_read_says_when_linear_has_more_relations_than_it_read() {
   local more
   saved_key; stub_linear
   for more in relations inverseRelations; do
@@ -2489,7 +2482,7 @@ linear_read_says_when_linear_has_more_relations_than_it_read() {
 }
 
 # A blocker with no status, or no ID, is not one ocnus prints.
-linear_read_refuses_a_blocker_it_cannot_read() {
+case_linear_read_refuses_a_blocker_it_cannot_read() {
   local answer
   saved_key; stub_linear
   for answer in "$(read_answer "$READ_BLOCKS | .inverseRelations.nodes[0].issue.state = null")" \
@@ -2503,7 +2496,7 @@ linear_read_refuses_a_blocker_it_cannot_read() {
 }
 
 # The skills fall back to the Linear tools on the words these two say.
-linear_read_without_a_key_says_how_to_save_one() {
+case_linear_read_without_a_key_says_how_to_save_one() {
   stub_linear; linear_answers "$(read_answer)"
   out=$("$E" linear read ABC-122 --json 2>"$TMP/err") && fail "exited zero with no key saved"
   [ -z "$out" ] || fail "printed on stdout: $out"
@@ -2511,23 +2504,256 @@ linear_read_without_a_key_says_how_to_save_one() {
   [ "$(curl_count)" = 0 ] || fail "asked Linear with no key: $(curl_calls)"
 }
 
-linear_read_with_a_rejected_key_says_so() {
+case_linear_read_with_a_rejected_key_says_so() {
   saved_key; stub_linear; linear_answers "$REJECTED"; linear_status 401
   out=$("$E" linear read ABC-122 2>&1) && fail "exited zero with a rejected key"
   case $out in *"Linear rejected the key"*) ;; *) fail "did not say Linear rejected the key: $out" ;; esac
   case $out in *"$KEY"*) fail "printed the key: $out" ;; esac
 }
 
-READ_CASES="linear_read_prints_the_card_laid_out linear_read_says_what_a_card_has_none_of
-  linear_read_keeps_control_characters_out_of_the_text linear_read_says_when_linear_has_more_than_it_read
-  linear_read_refuses_a_card_linear_does_not_have linear_read_refuses_an_answer_it_cannot_read
-  linear_read_refuses_what_is_not_a_read
-  linear_read_json_is_one_line_a_program_can_read linear_read_json_gives_null_for_what_a_card_has_none_of
-  linear_read_lists_sub_issues_in_the_order_they_were_made
-  linear_read_shows_the_cards_that_block_it_and_that_it_blocks linear_read_shows_no_blockers_for_a_card_with_none
-  linear_read_shows_the_cards_it_is_related_to
-  linear_read_says_when_linear_has_more_relations_than_it_read linear_read_refuses_a_blocker_it_cannot_read
-  linear_read_without_a_key_says_how_to_save_one linear_read_with_a_rejected_key_says_so"
+# --- where a card sits among slices: linear place ---------------------------
+
+# Linear's answer when asked where card ABC-122 sits, for linear place: the
+# card, with no sub-issues of its own, and the card it was sliced from,
+# ABC-100 Orders, with its three sub-issues, each with its title, its status
+# and when it was made. Linear lists them in none of the orders their IDs,
+# their titles or when each was made give, and ABC-122 was made second. $1,
+# a jq filter, changes the card before it is sent.
+place_answer() {
+  jq -cn '
+    {identifier: "ABC-122",
+     parent: {identifier: "ABC-100", title: "Orders",
+       children: {nodes: [
+         {identifier: "ABC-124", title: "Order notes", createdAt: "2024-03-01T08:00:00.000Z",
+          state: {name: "Todo", type: "unstarted"}},
+         {identifier: "ABC-130", title: "Order list", createdAt: "2024-02-29T23:59:59.000Z",
+          state: {name: "Done", type: "completed"}},
+         {identifier: "ABC-122", title: "Export orders as CSV", createdAt: "2024-03-01T07:59:59.500Z",
+          state: {name: "In Progress", type: "started"}}],
+         pageInfo: {hasNextPage: false}}},
+     children: {nodes: [], pageInfo: {hasNextPage: false}}}
+    | '"${1:-.}"'
+    | {data: {issues: {nodes: [.]}}}'
+}
+# ABC-122's own sub-issues, for a slice that has slices of its own: two,
+# which Linear lists newest first.
+PLACE_OWN='.children.nodes = [
+    {identifier: "ABC-142", title: "Export the totals", createdAt: "2024-03-05T09:00:00.000Z",
+     state: {name: "Backlog", type: "backlog"}},
+    {identifier: "ABC-141", title: "Export the rows", createdAt: "2024-03-05T08:00:00.000Z",
+     state: {name: "Todo", type: "unstarted"}}]'
+# The list linear place prints for ABC-122 as a slice of ABC-100.
+PLACE_WORDS='Slice 2 of 3 of ABC-100 Orders
+  ABC-130  Done  Order list
+→ ABC-122  In Progress  Export orders as CSV
+  ABC-124  Todo  Order notes'
+
+# A slice's line names its place among its parent's slices, in the order they
+# were made, and its parent by ID and title, starting with a capital, as a
+# line does: Slice 2 of 3 of ABC-100 Orders, in words and in --json. That
+# comes from one question to Linear, for the card by its team and number,
+# with the key on stdin, which costs less than Linear lets a question cost
+# (question_cost).
+case_linear_place_names_a_slices_place_and_parent() {
+  local cost
+  saved_key; stub_linear; linear_answers "$(place_answer)" "$(place_answer)"
+  out=$("$E" linear place abc-122) || fail "linear place exited non-zero: $out"
+  [ "$(printf '%s\n' "$out" | sed -n 1p)" = 'Slice 2 of 3 of ABC-100 Orders' ] || fail "printed: $out"
+  [ "$(curl_count)" = 1 ] || fail "asked Linear $(curl_count) times, not once: $(curl_calls)"
+  [ "$(sent_body 1 | jq -c '.variables')" = '{"team":"ABC","number":122}' ] || fail "asked for: $(sent_body 1)"
+  [ "$(key_given_to_curl)" = "$KEY" ] || fail "curl was not given the key on stdin"
+  if ! cost=$(sent_body 1 | question_cost 2>&1); then
+    fail "could not count the cost of the question: $cost"
+  elif [ "$cost" -gt 10000 ]; then
+    fail "the question would cost $cost, over Linear's cap of 10,000: $(sent_body 1 | jq -r .query)"
+  fi
+  out=$("$E" linear place ABC-122 --json) || fail "linear place --json exited non-zero: $out"
+  [ "$(printf '%s' "$out" | jq -c '[.card, .parent, [.lists[].line]]')" = \
+    '["ABC-122",{"id":"ABC-100","title":"Orders"},["Slice 2 of 3 of ABC-100 Orders"]]' ] || fail "the JSON is: $out"
+}
+
+# Under that line, every slice of the parent, oldest first, in the order they
+# were made, which is the order linear slices makes a card's slices in,
+# whatever order Linear lists them in, each with its ID, its status and its
+# title, and the card's own row marked: with → in place of the two spaces in
+# words, and with current, on it alone, in --json. --json is one line, for a
+# mod, compared whole, keys in order. Linear is asked for the parent's
+# sub-issues with when each was made and its status.
+case_linear_place_lists_every_slice_in_the_order_made() {
+  saved_key; stub_linear; linear_answers "$(place_answer)" "$(place_answer)"
+  out=$("$E" linear place ABC-122) || fail "linear place exited non-zero: $out"
+  [ "$out" = "$PLACE_WORDS" ] || fail "printed: $out"
+  out=$("$E" linear place ABC-122 --json) || fail "linear place --json exited non-zero: $out"
+  [ "$(printf '%s\n' "$out" | grep -c '')" = 1 ] || fail "the JSON is not one line: $out"
+  [ "$out" = "$(jq -cn '{card: "ABC-122", parent: {id: "ABC-100", title: "Orders"},
+      lists: [{line: "Slice 2 of 3 of ABC-100 Orders", slices: [
+        {id: "ABC-130", title: "Order list", status: {name: "Done", type: "completed"}, current: false},
+        {id: "ABC-122", title: "Export orders as CSV", status: {name: "In Progress", type: "started"}, current: true},
+        {id: "ABC-124", title: "Order notes", status: {name: "Todo", type: "unstarted"}, current: false}]}]}')" ] ||
+    fail "the JSON is: $out"
+  case $(sent_body 1 | jq -r '.query' | tr -s ' \n' ' ') in
+    *'parent { identifier title children(first: 50) { nodes { identifier title createdAt state { name type } } pageInfo { hasNextPage } } }'*) ;;
+    *) fail "did not ask for the parent's sub-issues, each with when it was made and its status: $(sent_body 1 | jq -r '.query')" ;;
+  esac
+}
+
+# A card with slices of its own lists them the same way, under a line that
+# counts them, with no row marked, since none of them is the card. A slice
+# that has slices of its own lists them after its place among its parent's.
+# One slice is 1 slice.
+case_linear_place_lists_a_cards_own_slices() {
+  local parent='.identifier = "ABC-100" | .children = .parent.children | .parent = null'
+  saved_key; stub_linear
+  linear_answers "$(place_answer "$parent")" "$(place_answer "$parent")"
+  out=$("$E" linear place ABC-100) || fail "linear place exited non-zero: $out"
+  [ "$out" = '3 slices
+  ABC-130  Done  Order list
+  ABC-122  In Progress  Export orders as CSV
+  ABC-124  Todo  Order notes' ] || fail "printed: $out"
+  out=$("$E" linear place ABC-100 --json) || fail "linear place --json exited non-zero: $out"
+  [ "$(printf '%s' "$out" | jq -c '[.card, .parent, [.lists[] | .line, [.slices[] | .id, .current]]]')" = \
+    '["ABC-100",null,["3 slices",["ABC-130",false,"ABC-122",false,"ABC-124",false]]]' ] || fail "the JSON is: $out"
+  fresh_answers "$(place_answer "$PLACE_OWN")" "$(place_answer "$PLACE_OWN")"
+  out=$("$E" linear place ABC-122) || fail "linear place exited non-zero for a slice with slices: $out"
+  [ "$out" = "$PLACE_WORDS
+2 slices
+  ABC-141  Todo  Export the rows
+  ABC-142  Backlog  Export the totals" ] || fail "printed for a slice with slices: $out"
+  out=$("$E" linear place ABC-122 --json) || fail "linear place --json exited non-zero for a slice with slices: $out"
+  [ "$(printf '%s' "$out" | jq -c '[.lists[] | .line, [.slices[] | select(.current) | .id]]')" = \
+    '["Slice 2 of 3 of ABC-100 Orders",["ABC-122"],"2 slices",[]]' ] || fail "the JSON for a slice with slices is: $out"
+  fresh_answers "$(place_answer "$PLACE_OWN | .children.nodes |= .[:1] | .parent = null")"
+  out=$("$E" linear place ABC-122) || fail "linear place exited non-zero for a card with one slice: $out"
+  [ "$out" = '1 slice
+  ABC-142  Backlog  Export the totals' ] || fail "printed for a card with one slice: $out"
+}
+
+# A card with neither a parent nor slices of its own has no list, and says
+# so in words, so that a reader can tell it has none.
+case_linear_place_gives_no_list_for_a_card_with_neither() {
+  saved_key; stub_linear; linear_answers "$(place_answer '.parent = null')" "$(place_answer '.parent = null')"
+  out=$("$E" linear place ABC-122) || fail "linear place exited non-zero: $out"
+  [ "$out" = 'ABC-122 is not a slice and has no slices of its own.' ] || fail "printed: $out"
+  out=$("$E" linear place ABC-122 --json) || fail "linear place --json exited non-zero: $out"
+  [ "$out" = '{"card":"ABC-122","parent":null,"lists":[]}' ] || fail "the JSON is: $out"
+}
+
+# The card and its parent are anyone's text. In words, a control character
+# becomes a space, as in linear read, and so it does on a list's line, which
+# is one line in --json too; the titles and statuses in --json come as
+# Linear gave them.
+case_linear_place_keeps_control_characters_out_of_the_text() {
+  local odd='.parent.title = "Ord\ners\u001b[2J" | .parent.children.nodes[0].title = "Order\u0007notes"
+    | .parent.children.nodes[1].state.name = "Do\tne"'
+  saved_key; stub_linear; linear_answers "$(place_answer "$odd")" "$(place_answer "$odd")"
+  out=$("$E" linear place ABC-122) || fail "linear place exited non-zero: $out"
+  [ "$out" = 'Slice 2 of 3 of ABC-100 Ord ers [2J
+  ABC-130  Do ne  Order list
+→ ABC-122  In Progress  Export orders as CSV
+  ABC-124  Todo  Order notes' ] || fail "printed: $(printf '%s' "$out" | od -c | head -n 20)"
+  out=$("$E" linear place ABC-122 --json) || fail "linear place --json exited non-zero: $out"
+  [ "$(printf '%s' "$out" | jq -c '[.lists[0].line, .parent.title, .lists[0].slices[2].title, .lists[0].slices[0].status.name]')" = \
+    '["Slice 2 of 3 of ABC-100 Ord ers [2J","Ord\ners\u001b[2J","Order\u0007notes","Do\tne"]' ] || fail "the JSON is: $out"
+}
+
+# Linear gives so many sub-issues at a time. When it says the card, or its
+# parent, has more, a list of what came would pass for the whole, so nothing
+# is printed, and it says which card has more, as linear read does. Each
+# card's sub-issues are asked for 50 at a time.
+case_linear_place_says_when_linear_has_more_than_it_read() {
+  local more
+  saved_key; stub_linear
+  for more in '.parent.children ABC-100' '.children ABC-122'; do
+    fresh_answers "$(place_answer "${more% *}.pageInfo.hasNextPage = true")"
+    out=$("$E" linear place ABC-122 --json 2>"$TMP/err") && fail "exited zero with more of ${more#* }'s sub-issues in Linear"
+    [ -z "$out" ] || fail "printed part of ${more#* }'s slices: $out"
+    case $(cat "$TMP/err") in *"${more#* } has more than 50 sub-issues"*) ;; *) fail "did not say ${more#* } has more: $(cat "$TMP/err")" ;; esac
+  done
+  [ "$(sent_body 1 | jq -r '.query' | grep -o 'children(first: 50)' | grep -c '')" = 2 ] ||
+    fail "did not ask for 50 sub-issues of the card and of its parent: $(sent_body 1 | jq -r '.query')"
+}
+
+case_linear_place_refuses_a_card_linear_does_not_have() {
+  saved_key; stub_linear; linear_answers "$NO_CARD"
+  out=$("$E" linear place ABC-999 2>&1) && fail "exited zero for a card Linear does not have"
+  case $out in *"Linear has no card ABC-999"*) ;; *) fail "did not say Linear has no such card: $out" ;; esac
+}
+
+# An answer that is not in a form ocnus knows is not one it lists, and nor is
+# one whose parent's sub-issues do not hold the card, which no answer from
+# Linear is.
+case_linear_place_refuses_an_answer_it_cannot_read() {
+  local answer
+  saved_key; stub_linear
+  for answer in '{"data":{"issues":null}}' "$(place_answer '.parent.children.nodes = null')" \
+      "$(place_answer '.parent.children.nodes[0].state = null')" "$(place_answer 'del(.parent.children.nodes[1].createdAt)')" \
+      "$(place_answer '.parent.title = 7')" "$(place_answer '.children = null')" \
+      "$(place_answer '.parent.children.nodes |= map(select(.identifier != "ABC-122"))')"; do
+    fresh_answers "$answer"
+    out=$("$E" linear place ABC-122 2>"$TMP/err") && fail "exited zero on the answer: $answer"
+    [ -z "$out" ] || fail "printed on the answer $answer: $out"
+    grep -q 'not one ocnus can read' "$TMP/err" || fail "did not say the answer cannot be read: $(cat "$TMP/err")"
+  done
+}
+
+case_linear_place_refuses_what_is_not_a_place() {
+  saved_key; stub_linear; linear_answers "$(place_answer)"
+  "$E" linear place >/dev/null 2>&1 && fail "accepted no card"
+  "$E" linear place ABC >/dev/null 2>&1 && fail "accepted 'ABC'"
+  "$E" linear place ABC-122 --yaml >/dev/null 2>&1 && fail "accepted --yaml"
+  "$E" linear place ABC-122 --json extra >/dev/null 2>&1 && fail "accepted a third word"
+  [ "$(curl_count)" = 0 ] || fail "asked Linear before refusing: $(curl_calls)"
+}
+
+# The opened agent shows what these say in the list's place, so that a slice
+# never looks like a card with no parent: each exits non-zero, with nothing
+# on stdout and why on stderr.
+case_linear_place_without_a_key_says_how_to_save_one() {
+  stub_linear; linear_answers "$(place_answer)"
+  out=$("$E" linear place ABC-122 --json 2>"$TMP/err") && fail "exited zero with no key saved"
+  [ -z "$out" ] || fail "printed on stdout: $out"
+  case $(cat "$TMP/err") in *"no Linear key is saved"*"ocnus linear key"*) ;; *) fail "did not say how to save a key: $(cat "$TMP/err")" ;; esac
+  [ "$(curl_count)" = 0 ] || fail "asked Linear with no key: $(curl_calls)"
+}
+
+case_linear_place_with_a_rejected_key_says_so() {
+  saved_key; stub_linear; linear_answers "$REJECTED"; linear_status 401
+  out=$("$E" linear place ABC-122 --json 2>"$TMP/err") && fail "exited zero with a rejected key"
+  [ -z "$out" ] || fail "printed on stdout: $out"
+  case $(cat "$TMP/err") in *"Linear rejected the key"*) ;; *) fail "did not say Linear rejected the key: $(cat "$TMP/err")" ;; esac
+  case $(cat "$TMP/err") in *"$KEY"*) fail "printed the key: $(cat "$TMP/err")" ;; esac
+}
+
+case_linear_place_says_when_linear_is_out_of_reach() {
+  saved_key; stub_linear; echo 6 > "$TMP/linear/exit"
+  out=$("$E" linear place ABC-122 --json 2>"$TMP/err") && fail "exited zero with Linear out of reach"
+  [ -z "$out" ] || fail "printed on stdout: $out"
+  case $(cat "$TMP/err") in *"could not reach Linear"*) ;; *) fail "did not say Linear could not be reached: $(cat "$TMP/err")" ;; esac
+}
+
+# ocnus help lists the command, and the opened agent's part of the needs-you
+# mod's docs file, herdr/guide/mods/needs-you.md, names it, says what it
+# prints for a card with neither a parent nor slices, and names each key of
+# its JSON, read from the JSON itself, for a slice that has slices of its
+# own, which has every key. The case's copy of the repo has no docs, so they
+# are read where the tests are.
+case_linear_place_is_in_the_docs() {
+  local help part key keys doc=herdr/guide/mods/needs-you.md
+  help=$("$E" help) || fail "help exited non-zero"
+  case $help in *'ocnus linear place <card> [--json]'*) ;; *) fail "ocnus help does not list linear place" ;; esac
+  part=$(awk '/^## The opened agent$/{ on = 1; next } on && /^##/{ exit } on' "$ROOT/$doc")
+  [ -n "$part" ] || { fail "$doc has no part called The opened agent"; return; }
+  for key in '`ocnus linear place <card> --json`' 'is not a slice and has no slices of its own.'; do
+    case $part in *"$key"*) ;; *) fail "The opened agent in $doc does not say: $key" ;; esac
+  done
+  saved_key; stub_linear; linear_answers "$(place_answer "$PLACE_OWN")"
+  out=$("$E" linear place ABC-122 --json) || { fail "linear place --json exited non-zero: $out"; return; }
+  keys=$(printf '%s' "$out" | jq -r '[paths | .[-1] | strings] | unique | .[]')
+  [ -n "$keys" ] || { fail "could not read the keys of the JSON: $out"; return; }
+  for key in $keys; do
+    case $part in *"\`$key\`"*) ;; *) fail "The opened agent in $doc does not name the key \`$key\`" ;; esac
+  done
+}
 
 # --- moving a card: linear move ---------------------------------------------
 
@@ -2538,7 +2764,7 @@ ONE_STARTED='[{"id":"w-todo","name":"Todo","type":"unstarted","position":1},
 
 # review is the team's last started status by its place, not the last that
 # Linear lists: Lab's statuses list In Review first.
-linear_move_moves_a_card_to_review() {
+case_linear_move_moves_a_card_to_review() {
   saved_key; stub_linear
   linear_answers "$(move_answer ABC-122 'In Progress')" "$(moved_answer 'In Review')"
   out=$("$E" linear move abc-122 review) || fail "linear move exited non-zero: $out"
@@ -2551,7 +2777,7 @@ linear_move_moves_a_card_to_review() {
 }
 
 # The same in a team of other names, whose last started status is Checking.
-linear_move_moves_a_card_to_review_in_a_team_of_other_names() {
+case_linear_move_moves_a_card_to_review_in_a_team_of_other_names() {
   saved_key; stub_linear
   linear_answers "$(move_answer ABC-122 Doing "$OTHER_STATUSES")" "$(moved_answer Checking "$OTHER_STATUSES")"
   out=$("$E" linear move ABC-122 review) || fail "linear move exited non-zero: $out"
@@ -2568,7 +2794,7 @@ THREE_STARTED='[{"id":"t-doing","name":"Doing","type":"started","position":20},
   {"id":"t-done","name":"Done","type":"completed","position":50}]'
 
 # review is picked by place, whatever order Linear lists the statuses in.
-linear_move_takes_the_last_started_status_by_place() {
+case_linear_move_takes_the_last_started_status_by_place() {
   saved_key; stub_linear
   linear_answers "$(move_answer ABC-122 Doing "$THREE_STARTED")" "$(moved_answer Shipping "$THREE_STARTED")"
   out=$("$E" linear move ABC-122 review) || fail "linear move exited non-zero: $out"
@@ -2581,7 +2807,7 @@ linear_move_takes_the_last_started_status_by_place() {
 
 # In a team with one started status, review is that status, so a card in it
 # already stays there, and the command has done all it is asked.
-linear_move_leaves_a_card_in_a_teams_only_started_status() {
+case_linear_move_leaves_a_card_in_a_teams_only_started_status() {
   saved_key; stub_linear
   linear_answers "$(move_answer ABC-122 Doing "$ONE_STARTED")"
   out=$("$E" linear move ABC-122 review 2>&1) || fail "linear move exited non-zero: $out"
@@ -2591,7 +2817,7 @@ linear_move_leaves_a_card_in_a_teams_only_started_status() {
 }
 
 # started and done are the moves task start and the merge make.
-linear_move_takes_started_and_done() {
+case_linear_move_takes_started_and_done() {
   saved_key; stub_linear
   linear_answers "$(move_answer ABC-122 Todo)" "$(moved_answer 'In Progress')" \
     "$(move_answer ABC-122 'In Review')" "$(moved_answer Done)"
@@ -2613,7 +2839,7 @@ linear_move_takes_started_and_done() {
 
 # A slice's start moves the card it was sliced from to its team's first
 # started status too, after the slice; a parent there already is left alone.
-linear_move_moves_a_slices_parent_to_started() {
+case_linear_move_moves_a_slices_parent_to_started() {
   saved_key; stub_linear
   linear_answers "$(move_answer ABC-101 Todo '' '' ABC-100 Todo '{"ABC-101":"Todo","ABC-102":"Todo"}')" \
     "$(moved_answer 'In Progress')" "$(moved_answer 'In Progress')" \
@@ -2638,7 +2864,7 @@ ABC-100 is in In Progress already' ] || fail "did not say the parent is there al
 # every one of its sub-issues is closed: done, canceled or a duplicate. The
 # slice counts as closed once it is in Done, whether it moved now or was
 # there already.
-linear_move_moves_a_parent_to_done_once_its_slices_are_closed() {
+case_linear_move_moves_a_parent_to_done_once_its_slices_are_closed() {
   saved_key; stub_linear
   local subs='{"ABC-122":"In Review","ABC-123":"Done","ABC-124":"Canceled","ABC-125":"Duplicate"}'
   linear_answers "$(move_answer ABC-122 'In Review' '' '' ABC-100 'In Progress' "$subs")" \
@@ -2662,7 +2888,7 @@ ABC-200 moved to Done in Linear (it was In Progress)' ] || fail "did not say the
 
 # While any other sub-issue is open, the parent stays where it is, and the
 # command says how many are open and which. That is not a failure.
-linear_move_leaves_a_parent_with_open_slices() {
+case_linear_move_leaves_a_parent_with_open_slices() {
   saved_key; stub_linear
   linear_answers "$(move_answer ABC-122 'In Review' '' '' ABC-100 'In Progress' \
       '{"ABC-122":"In Review","ABC-123":"In Progress","ABC-124":"Todo"}')" "$(moved_answer Done)" \
@@ -2683,7 +2909,7 @@ ABC-100 stays in In Progress: 2 of its 3 slices are still open (ABC-123, ABC-124
 
 # A parent only moves forward: one further on is not moved back, and one that
 # is done or canceled is not moved at all, whichever move its slice makes.
-linear_move_moves_no_parent_back() {
+case_linear_move_moves_no_parent_back() {
   saved_key; stub_linear
   linear_answers "$(move_answer ABC-101 Todo '' '' ABC-100 'In Review')" "$(moved_answer 'In Progress')" \
     "$(move_answer ABC-101 Todo '' '' ABC-100 Done)" "$(moved_answer 'In Progress')" \
@@ -2709,7 +2935,7 @@ linear_move_moves_no_parent_back() {
 
 # The parent moves only once its slice is closed, so a slice Linear refused
 # to move leaves its parent untried, and the command says so.
-linear_move_leaves_the_parent_of_a_slice_it_could_not_move() {
+case_linear_move_leaves_the_parent_of_a_slice_it_could_not_move() {
   saved_key; stub_linear
   linear_answers "$(move_answer ABC-122 'In Review' '' '' ABC-100 'In Progress' '{"ABC-122":"In Review"}')" \
     "$NO_WRITE" "$(moved_answer Done)"
@@ -2724,7 +2950,7 @@ ocnus: ABC-100 was not moved in Linear: its slice ABC-122 was not moved' ] ||
 
 # ocnus reads up to 50 of a parent's sub-issues. One with more is not
 # moved, since one it did not read may be open.
-linear_move_leaves_a_parent_with_more_slices_than_it_reads() {
+case_linear_move_leaves_a_parent_with_more_slices_than_it_reads() {
   saved_key; stub_linear
   linear_answers "$(move_answer ABC-122 'In Review' '' '' ABC-100 'In Progress' '{"ABC-122":"In Review","ABC-123":"Done"}' |
       jq -c '.data.issues.nodes[0].parent.children.pageInfo.hasNextPage = true')" "$(moved_answer Done)"
@@ -2737,7 +2963,7 @@ linear_move_leaves_a_parent_with_more_slices_than_it_reads() {
 
 # approved is the move the approval makes: the card to its team's first
 # not-started status (Todo in Lab), then each of its sub-issues the same way.
-linear_move_moves_an_approved_card_and_its_slices() {
+case_linear_move_moves_an_approved_card_and_its_slices() {
   saved_key; stub_linear
   linear_answers "$(move_answer ABC-122 Backlog '' "[$(move_card ABC-123 Backlog),$(move_card ABC-124 'In Progress')]")" \
     "$(moved_answer Todo)"
@@ -2753,7 +2979,7 @@ ABC-124 stays in In Progress, which is past Todo: a card only moves forward' ] |
 }
 
 # The same in a team like PHY's: from Triage to Ready for Dev.
-linear_move_moves_an_approved_card_to_ready_for_dev() {
+case_linear_move_moves_an_approved_card_to_ready_for_dev() {
   saved_key; stub_linear
   linear_answers "$(move_answer ABC-122 Triage "$PHY_STATUSES")" "$(moved_answer 'Ready for Dev' "$PHY_STATUSES")"
   out=$("$E" linear move ABC-122 approved) || fail "linear move approved exited non-zero: $out"
@@ -2763,7 +2989,7 @@ linear_move_moves_an_approved_card_to_ready_for_dev() {
 
 # A sub-issue that cannot be moved fails the command, which still says what
 # happened to each card, and still moves the ones it can.
-linear_move_fails_when_a_slice_cannot_be_moved() {
+case_linear_move_fails_when_a_slice_cannot_be_moved() {
   saved_key; stub_linear
   linear_answers "$(move_answer ABC-122 Backlog '' "[$(move_card ABC-123 Backlog)]")" "$(moved_answer Todo)" "$NO_WRITE"
   linear_status_at 3 400
@@ -2775,7 +3001,7 @@ linear_move_fails_when_a_slice_cannot_be_moved() {
 
 # The rules of a move hold for review too: a card that is done or canceled
 # is never moved.
-linear_move_never_moves_a_closed_card() {
+case_linear_move_never_moves_a_closed_card() {
   saved_key; stub_linear
   linear_answers "$(move_answer ABC-122 Done)"
   out=$("$E" linear move ABC-122 review 2>&1) || fail "linear move exited non-zero: $out"
@@ -2785,7 +3011,7 @@ linear_move_never_moves_a_closed_card() {
 
 # The move is the command's whole work, so a move that fails exits non-zero,
 # saying that the card was not moved and why.
-linear_move_fails_when_linear_is_out_of_reach() {
+case_linear_move_fails_when_linear_is_out_of_reach() {
   saved_key; stub_linear
   echo 6 > "$TMP/linear/exit"
   out=$("$E" linear move ABC-122 review 2>&1) && fail "exited zero when Linear was out of reach: $out"
@@ -2795,7 +3021,7 @@ linear_move_fails_when_linear_is_out_of_reach() {
   esac
 }
 
-linear_move_fails_when_linear_refuses_the_change() {
+case_linear_move_fails_when_linear_refuses_the_change() {
   saved_key; stub_linear
   linear_answers "$(move_answer ABC-122 'In Progress')" "$NO_WRITE"
   linear_status_at 2 400
@@ -2806,7 +3032,7 @@ linear_move_fails_when_linear_refuses_the_change() {
   esac
 }
 
-linear_move_refuses_what_is_not_a_move() {
+case_linear_move_refuses_what_is_not_a_move() {
   saved_key; stub_linear
   out=$("$E" linear move ABC-122 todo 2>&1) && fail "accepted the move 'todo'"
   case $out in *approved*started*review*done*) ;; *) fail "did not name the moves there are: $out" ;; esac
@@ -2821,7 +3047,7 @@ linear_move_refuses_what_is_not_a_move() {
 
 # With prs-open mapped to QA, review moves the card to QA, by its name, and
 # not to the team's last started status, Ready to Deploy.
-linear_move_follows_its_teams_map_at_prs_open() {
+case_linear_move_follows_its_teams_map_at_prs_open() {
   saved_key; stub_linear
   team_map ABC prs-open QA
   linear_answers "$(move_answer ABC-122 'In Progress' "$LONG_STATUSES")" "$(moved_answer QA "$LONG_STATUSES")"
@@ -2836,7 +3062,7 @@ linear_move_follows_its_teams_map_at_prs_open() {
 
 # With prs-open mapped to leave, the card stays where it is, and the command
 # asks Linear for no change, nor anything else.
-linear_move_leaves_the_card_where_its_teams_map_says_leave() {
+case_linear_move_leaves_the_card_where_its_teams_map_says_leave() {
   saved_key; stub_linear
   team_map ABC prs-open leave
   linear_answers "$(move_answer ABC-122 'In Progress' "$LONG_STATUSES")" "$(moved_answer 'Ready to Deploy' "$LONG_STATUSES")"
@@ -2847,7 +3073,7 @@ linear_move_leaves_the_card_where_its_teams_map_says_leave() {
 
 # A mapped move only goes forward: a card a person has moved further on by
 # hand, to Ready to Deploy, stays there, and one that is done is never moved.
-linear_move_moves_no_card_back_by_its_teams_map() {
+case_linear_move_moves_no_card_back_by_its_teams_map() {
   saved_key; stub_linear
   team_map ABC prs-open QA
   linear_answers "$(move_answer ABC-122 'Ready to Deploy' "$LONG_STATUSES")" "$(move_answer ABC-122 Done "$LONG_STATUSES")"
@@ -2864,7 +3090,7 @@ linear_move_moves_no_card_back_by_its_teams_map() {
 # Each card goes by its own team's map, from its ID: a map for another team,
 # or one for another move of its own, leaves review on ocnus's own rule, the
 # team's last started status.
-linear_move_goes_by_its_own_teams_map() {
+case_linear_move_goes_by_its_own_teams_map() {
   saved_key; stub_linear
   team_map XYZ prs-open QA
   team_map ABC built QA
@@ -2879,7 +3105,7 @@ linear_move_goes_by_its_own_teams_map() {
 
 # A name the team no longer has moves nothing: the card stays where it is,
 # and the command exits non-zero, naming the name it could not find.
-linear_move_says_which_name_its_team_lacks() {
+case_linear_move_says_which_name_its_team_lacks() {
   saved_key; stub_linear
   team_map ABC prs-open QA
   linear_answers "$(move_answer ABC-122 'In Progress')" "$(moved_answer 'In Review')"
@@ -2895,7 +3121,7 @@ linear_move_says_which_name_its_team_lacks() {
 # moves nothing, saying why, and asks Linear nothing. A file that names no
 # "teams" maps nothing, though it is not JSON: the card moves by ocnus's own
 # rule, as before.
-linear_move_reads_the_map_alone() {
+case_linear_move_reads_the_map_alone() {
   saved_key; stub_linear
   mkdir -p "$HOME/.config/ocnus"
   printf '{"archive":"yes","teams":{"ABC":{"moves":{"prs-open":"QA"}}}}\n' > "$HOME/.config/ocnus/settings.json"
@@ -2925,42 +3151,6 @@ linear_move_reads_the_map_alone() {
   [ "$out" = 'ABC-122 moved to Ready to Deploy in Linear (it was In Progress)' ] ||
     fail "did not say the card moved with another team's bad map: $out"
 }
-
-MOVE_CASES="linear_move_moves_a_card_to_review linear_move_moves_a_card_to_review_in_a_team_of_other_names
-  linear_move_takes_the_last_started_status_by_place
-  linear_move_leaves_a_card_in_a_teams_only_started_status linear_move_takes_started_and_done
-  linear_move_moves_an_approved_card_and_its_slices linear_move_moves_an_approved_card_to_ready_for_dev
-  linear_move_fails_when_a_slice_cannot_be_moved
-  linear_move_never_moves_a_closed_card linear_move_fails_when_linear_is_out_of_reach
-  linear_move_fails_when_linear_refuses_the_change linear_move_refuses_what_is_not_a_move
-  linear_move_moves_a_slices_parent_to_started linear_move_moves_a_parent_to_done_once_its_slices_are_closed
-  linear_move_leaves_a_parent_with_open_slices linear_move_moves_no_parent_back
-  linear_move_leaves_the_parent_of_a_slice_it_could_not_move
-  linear_move_leaves_a_parent_with_more_slices_than_it_reads
-  linear_move_follows_its_teams_map_at_prs_open linear_move_leaves_the_card_where_its_teams_map_says_leave
-  linear_move_moves_no_card_back_by_its_teams_map linear_move_goes_by_its_own_teams_map
-  linear_move_says_which_name_its_team_lacks linear_move_reads_the_map_alone"
-
-REVIEW_CASES="linear_section_refuses_a_body_with_its_own_heading linear_section_replace_refuses_a_card_without_the_section
-  linear_section_refuses_a_second_breakdown linear_section_fails_when_linear_has_the_section_twice
-  linear_section_replaces_a_section_folded_with_the_other_mark linear_section_replaces_an_open_breakdown_with_a_section_below
-  linear_section_replaces_a_breakdown_with_a_top_heading_below linear_section_refuses_to_replace_a_fold_that_is_never_closed
-  linear_section_skips_a_heading_in_a_code_block linear_section_reads_a_description_with_cr_line_ends
-  linear_section_takes_a_description_with_crlf_line_ends
-  linear_type_prefers_the_teams_label_to_the_workspaces linear_type_asks_only_for_the_teams_and_the_workspaces_labels
-  linear_type_takes_off_every_other_type linear_type_fails_when_linear_drops_another_label"
-
-WRITE_CASES="$REVIEW_CASES linear_type_sets_the_type_and_keeps_the_other_labels linear_type_takes_a_workspace_label
-  linear_type_leaves_a_card_that_has_the_type_already linear_type_refuses_a_team_without_the_label
-  linear_type_refuses_a_type_that_is_not_one linear_type_refuses_a_card_linear_does_not_have
-  linear_type_fails_when_linear_keeps_another_type
-  linear_section_adds_a_collapsed_section_below_the_description linear_section_writes_the_breakdown_open
-  linear_section_writes_into_an_empty_description linear_section_refuses_a_second_section_of_the_same_name
-  linear_section_replaces_a_section_in_place linear_section_replaces_the_open_breakdown
-  linear_section_fails_when_the_text_above_changed linear_section_accepts_linears_rewriting_of_the_section
-  linear_section_refuses_what_is_not_a_section
-  linear_section_adds_the_review_folded_after_the_breakdown linear_section_replaces_the_review_in_place
-  linear_section_review_with_a_key_without_write_says_so"
 
 # --- making a card's slices: linear slices ----------------------------------
 
@@ -3031,7 +3221,7 @@ sent_inputs() {
 # Each slice is made under the card, in order: the card's team, its type
 # alone of its labels, the slice's name and description. Each but the first
 # is then marked as blocked by the slice before it.
-linear_slices_makes_each_slice_under_the_card() {
+case_linear_slices_makes_each_slice_under_the_card() {
   saved_key; stub_linear
   linear_answers "$(slices_answer)" \
     "$(slice_made 123 "$SLICE_1")" \
@@ -3062,7 +3252,7 @@ Slice 3 of 3: ABC-125 $SLICE_3 (made, blocked by ABC-124)" ] || fail "did not sa
 # someone has made a sub-issue by hand. A run again makes slice 3 alone, adds
 # the blocker, and names the other sub-issue, which it leaves alone. A run
 # when all are there makes nothing.
-linear_slices_makes_only_the_missing_slices() {
+case_linear_slices_makes_only_the_missing_slices() {
   saved_key; stub_linear
   linear_answers "$(slices_answer feat "[$(slice_child 123 "$SLICE_1"),$(slice_child 130 'Fix the notes font'),$(slice_child 124 "$SLICE_2")]")" \
     "$(slice_blocked 123 124)" "$(slice_made 125 "$SLICE_3")" "$(slice_blocked 124 125)"
@@ -3091,7 +3281,7 @@ Slice 3 of 3: ABC-125 $SLICE_3 (there already)" ] || fail "did not say every sli
 # Linear goes after slice 2 is made and before it is blocked. The command
 # says what it made, and why it stopped; a run again finds slices 1 and 2 by
 # their names and makes the rest.
-linear_slices_says_what_it_made_when_linear_goes_partway() {
+case_linear_slices_says_what_it_made_when_linear_goes_partway() {
   saved_key; stub_linear
   linear_answers "$(slices_answer)" "$(slice_made 123 "$SLICE_1")" "$(slice_made 124 "$SLICE_2")"
   linear_gone_from 4
@@ -3113,7 +3303,7 @@ linear_slices_says_what_it_made_when_linear_goes_partway() {
 # A key with Read permission alone reads the card, and is refused the first
 # slice. The command says what Linear said, so the skill can make the slices
 # with its own tools, and it makes nothing more.
-linear_slices_with_a_key_without_write_says_so() {
+case_linear_slices_with_a_key_without_write_says_so() {
   saved_key; stub_linear
   linear_answers "$(slices_answer)" "$NO_WRITE"
   linear_status_at 2 400
@@ -3127,7 +3317,7 @@ linear_slices_with_a_key_without_write_says_so() {
 }
 
 # Every slice's name and description are checked before Linear is asked.
-linear_slices_refuses_what_is_not_a_list_of_slices() {
+case_linear_slices_refuses_what_is_not_a_list_of_slices() {
   saved_key; stub_linear
   local bad
   for bad in "1. $SLICE_1
@@ -3168,7 +3358,7 @@ This line is in no slice.
 }
 
 # Each refusal names what is wrong.
-linear_slices_says_what_is_wrong_with_the_slices() {
+case_linear_slices_says_what_is_wrong_with_the_slices() {
   saved_key; stub_linear
   out=$(printf '%s\n' "1. $SLICE_1" '   First.' | "$E" linear slices ABC-122 2>&1)
   case $out in *"two slices or more"*) ;; *) fail "did not ask for two slices or more: $out" ;; esac
@@ -3184,7 +3374,7 @@ linear_slices_says_what_is_wrong_with_the_slices() {
 }
 
 # The card has to have one type, since each slice gets it.
-linear_slices_refuses_a_card_with_no_type() {
+case_linear_slices_refuses_a_card_with_no_type() {
   saved_key; stub_linear
   linear_answers "$(slices_answer '')"
   out=$(printf '%s\n' "$SLICES" | "$E" linear slices ABC-122 2>&1) && fail "exited zero for a card with no type"
@@ -3197,7 +3387,7 @@ linear_slices_refuses_a_card_with_no_type() {
 }
 
 # Slices go one level deep.
-linear_slices_refuses_a_card_that_is_a_sub_issue() {
+case_linear_slices_refuses_a_card_that_is_a_sub_issue() {
   saved_key; stub_linear
   linear_answers "$(slices_answer feat '' '.parent = {identifier: "ABC-100"}')"
   out=$(printf '%s\n' "$SLICES" | "$E" linear slices ABC-122 2>&1) && fail "exited zero for a sub-issue"
@@ -3206,7 +3396,7 @@ linear_slices_refuses_a_card_that_is_a_sub_issue() {
 }
 
 # Two sub-issues of one slice's name: neither can be told for the slice.
-linear_slices_refuses_two_sub_issues_of_a_slices_name() {
+case_linear_slices_refuses_two_sub_issues_of_a_slices_name() {
   saved_key; stub_linear
   linear_answers "$(slices_answer feat "[$(slice_child 123 "$SLICE_1"),$(slice_child 126 "$SLICE_1")]")"
   out=$(printf '%s\n' "$SLICES" | "$E" linear slices ABC-122 2>&1) && fail "exited zero with two sub-issues of one name"
@@ -3214,7 +3404,7 @@ linear_slices_refuses_two_sub_issues_of_a_slices_name() {
   [ "$(curl_count)" = 1 ] || fail "made something: $(curl_calls)"
 }
 
-linear_slices_refuses_a_card_linear_does_not_have() {
+case_linear_slices_refuses_a_card_linear_does_not_have() {
   saved_key; stub_linear
   linear_answers "$NO_CARD"
   out=$(printf '%s\n' "$SLICES" | "$E" linear slices ABC-999 2>&1) && fail "exited zero for a card Linear does not have"
@@ -3229,7 +3419,7 @@ linear_slices_refuses_a_card_linear_does_not_have() {
 
 # What Linear made is read back: a sub-issue of the card, with the slice's
 # name and the card's type, and the blocker asked for.
-linear_slices_checks_what_linear_made() {
+case_linear_slices_checks_what_linear_made() {
   saved_key; stub_linear
   linear_answers "$(slices_answer)" "$(slice_made 123 "$SLICE_1" fix)"
   out=$(printf '%s\n' "$SLICES" | "$E" linear slices ABC-122 2>&1) && fail "exited zero when Linear made the slice of another type"
@@ -3245,13 +3435,6 @@ linear_slices_checks_what_linear_made() {
   out=$(printf '%s\n' "$SLICES" | "$E" linear slices ABC-122 2>&1) && fail "exited zero when Linear set another blocker"
   case $out in *"did not mark ABC-124 as blocked by ABC-123"*) ;; *) fail "did not say the blocker is not there: $out" ;; esac
 }
-
-SLICE_CASES="linear_slices_makes_each_slice_under_the_card linear_slices_makes_only_the_missing_slices
-  linear_slices_says_what_it_made_when_linear_goes_partway linear_slices_with_a_key_without_write_says_so
-  linear_slices_refuses_what_is_not_a_list_of_slices linear_slices_says_what_is_wrong_with_the_slices
-  linear_slices_refuses_a_card_with_no_type linear_slices_refuses_a_card_that_is_a_sub_issue
-  linear_slices_refuses_two_sub_issues_of_a_slices_name linear_slices_refuses_a_card_linear_does_not_have
-  linear_slices_checks_what_linear_made"
 
 # --- recording blockers: linear block ---------------------------------------
 
@@ -3277,7 +3460,7 @@ block_made() {
 # the card, and one it has already is skipped. A blocker given twice is
 # recorded once, and a relation of another kind is not a blocker. Nothing is
 # ever removed. A run again with every blocker there records nothing.
-linear_block_records_each_blocker_the_card_lacks() {
+case_linear_block_records_each_blocker_the_card_lacks() {
   saved_key; stub_linear
   linear_answers "$(block_read ABC-122 ABC-120)" "$(block_read ABC-120)" "$(block_read XYZ-7)" "$(block_read ABC-121)" \
     "$(block_made XYZ-7 ABC-122)" "$(block_made ABC-121 ABC-122)"
@@ -3308,7 +3491,7 @@ ABC-122 is blocked by ABC-121 already' ] || fail "did not say every blocker is t
 
 # What Linear recorded is read back: a relation of the kind blocks, from the
 # blocker to the card.
-linear_block_checks_what_linear_recorded() {
+case_linear_block_checks_what_linear_recorded() {
   local answer
   saved_key; stub_linear
   for answer in "$(block_made ABC-121 ABC-123)" "$(block_made ABC-122 ABC-121)" \
@@ -3322,7 +3505,7 @@ linear_block_checks_what_linear_recorded() {
 
 # A card cannot block itself, by its ID in any case or by what Linear says
 # it is. The command says so before it records anything.
-linear_block_refuses_a_card_blocking_itself() {
+case_linear_block_refuses_a_card_blocking_itself() {
   saved_key; stub_linear
   out=$("$E" linear block ABC-122 abc-122 2>&1) && fail "exited zero for a card blocking itself"
   case $out in *"ABC-122 cannot block itself"*"Nothing was recorded"*) ;; *) fail "did not say a card cannot block itself: $out" ;; esac
@@ -3336,7 +3519,7 @@ linear_block_refuses_a_card_blocking_itself() {
 }
 
 # Every ID is checked before Linear is asked.
-linear_block_refuses_what_is_not_a_block() {
+case_linear_block_refuses_what_is_not_a_block() {
   saved_key; stub_linear
   "$E" linear block >/dev/null 2>&1 && fail "accepted no card"
   out=$("$E" linear block ABC-122 2>&1) && fail "accepted a card with no blocker"
@@ -3351,7 +3534,7 @@ linear_block_refuses_what_is_not_a_block() {
 
 # A card or a blocker Linear does not have stops the command before it
 # records anything.
-linear_block_refuses_a_card_linear_does_not_have() {
+case_linear_block_refuses_a_card_linear_does_not_have() {
   saved_key; stub_linear
   linear_answers "$NO_CARD"
   out=$("$E" linear block ABC-999 ABC-121 2>&1) && fail "exited zero for a card Linear does not have"
@@ -3366,7 +3549,7 @@ linear_block_refuses_a_card_linear_does_not_have() {
 # Linear goes after the first blocker is recorded. The command says what it
 # recorded, and why it stopped; a run again skips the blocker there now and
 # records the rest.
-linear_block_says_what_it_recorded_when_linear_goes_partway() {
+case_linear_block_says_what_it_recorded_when_linear_goes_partway() {
   saved_key; stub_linear
   linear_answers "$(block_read ABC-122)" "$(block_read ABC-120)" "$(block_read ABC-121)" "$(block_made ABC-120 ABC-122)"
   linear_gone_from 5
@@ -3388,7 +3571,7 @@ ABC-122 is now blocked by ABC-121' ] || fail "the run again said: $out"
 # A key with Read permission alone reads the cards, and is refused the first
 # blocker. The command says what Linear said, so the skill can record the
 # blockers with its own tools.
-linear_block_with_a_key_without_write_says_so() {
+case_linear_block_with_a_key_without_write_says_so() {
   saved_key; stub_linear
   linear_answers "$(block_read ABC-122)" "$(block_read ABC-121)" "$NO_WRITE"
   linear_status_at 3 400
@@ -3399,11 +3582,6 @@ linear_block_with_a_key_without_write_says_so() {
   esac
   case $out in *'is now blocked'*) fail "said it recorded a blocker: $out" ;; esac
 }
-
-BLOCK_CASES="linear_block_records_each_blocker_the_card_lacks linear_block_checks_what_linear_recorded
-  linear_block_refuses_a_card_blocking_itself linear_block_refuses_what_is_not_a_block
-  linear_block_refuses_a_card_linear_does_not_have linear_block_says_what_it_recorded_when_linear_goes_partway
-  linear_block_with_a_key_without_write_says_so"
 
 # --- making a card: linear new ----------------------------------------------
 
@@ -3451,7 +3629,7 @@ made_nothing() { [ -z "$(new_inputs)" ] || fail "made a card ($1): $(new_inputs)
 # that comes first in the team's order: the team's id, that status's id, the
 # title and the description, as given, with the blank lines at either end
 # dropped. Its ID, title, status and link are printed.
-linear_new_makes_a_card_in_the_teams_backlog() {
+case_linear_new_makes_a_card_in_the_teams_backlog() {
   listed_demo
   linear_answers "$(new_team ABC)" "$(new_made 130 "$NEW_TITLE")"
   out=$(printf '\n%s\n\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" 2>"$TMP/err") ||
@@ -3470,7 +3648,7 @@ https://linear.app/x/issue/ABC-130/export-orders-as-csv" ] || fail "did not say 
 
 # With --json it prints one line a program can read, with the card's ID,
 # title, status and link, and nothing else.
-linear_new_json_is_one_line_a_program_can_read() {
+case_linear_new_json_is_one_line_a_program_can_read() {
   listed_demo
   linear_answers "$(new_team ABC)" "$(new_made 130 "$NEW_TITLE")"
   out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --json "$NEW_TITLE" 2>"$TMP/err") ||
@@ -3491,7 +3669,7 @@ linear_new_json_is_one_line_a_program_can_read() {
 # The rule is checked first on a question whose cost is worked out here: 50
 # teams, each with 3 statuses of two fields, cost 1 + 50 * (1 + 0.1 + (1 +
 # 3 * (1 + 0.2))), which is 286.
-linear_new_keeps_each_question_within_linears_cap() {
+case_linear_new_keeps_each_question_within_linears_cap() {
   local rule='{ teams { nodes { id states(first: 3) { nodes { id name } } } } }' n=1 cost count
   cost=$(jq -cn --arg q "$rule" '{query: $q}' | question_cost 2>&1)
   [ "$cost" = 286 ] || fail "question_cost counts $cost for 50 teams of 3 statuses, not 286: $rule"
@@ -3513,7 +3691,7 @@ linear_new_keeps_each_question_within_linears_cap() {
 
 # In a space with several teams, the card goes in the one --team names, in
 # any case, and with none named it makes nothing and names the teams.
-linear_new_wants_the_team_named_in_a_space_with_several() {
+case_linear_new_wants_the_team_named_in_a_space_with_several() {
   listed_demo ABC XYZ
   out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" 2>&1) && fail "made a card with no team named: $out"
   case $out in *'several Linear teams (ABC, XYZ)'*'--team'*) ;; *) fail "did not say to name one of the teams: $out" ;; esac
@@ -3525,7 +3703,7 @@ linear_new_wants_the_team_named_in_a_space_with_several() {
 }
 
 # A team that is not one of the space's is refused, before Linear is asked.
-linear_new_refuses_a_team_that_is_not_the_spaces() {
+case_linear_new_refuses_a_team_that_is_not_the_spaces() {
   listed_demo ABC XYZ
   out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --team QQQ "$NEW_TITLE" 2>&1) && fail "made a card in another team: $out"
   case $out in *'QQQ is not one of the teams of space '"'demo'"' (ABC, XYZ)'*) ;; *) fail "did not say the team is not the space's: $out" ;; esac
@@ -3537,7 +3715,7 @@ linear_new_refuses_a_team_that_is_not_the_spaces() {
 # A space with no team says how to set one, and asks Linear nothing. So does
 # a team Linear does not have, or one with no status of the backlog kind,
 # once Linear says so, and nothing is made.
-linear_new_without_a_team_says_how_to_set_it() {
+case_linear_new_without_a_team_says_how_to_set_it() {
   listed_demo; rm "$P/demo/teams"
   out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" 2>&1) && fail "made a card in a space with no team: $out"
   case $out in *"ocnus space team demo "*) ;; *) fail "did not say how to set the team: $out" ;; esac
@@ -3557,7 +3735,7 @@ linear_new_without_a_team_says_how_to_set_it() {
 # never prints the key. What Linear made is read back: a card it says is in
 # another status, or with another title, or an answer with no card, is said,
 # with what to look at.
-linear_new_when_linear_is_out_of_reach_says_so() {
+case_linear_new_when_linear_is_out_of_reach_says_so() {
   listed_demo; echo 6 > "$TMP/linear/exit"
   out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --json "$NEW_TITLE" 2>"$TMP/err") && fail "exited zero with Linear out of reach"
   [ -z "$out" ] || fail "printed on stdout: $out"
@@ -3585,7 +3763,7 @@ linear_new_when_linear_is_out_of_reach_says_so() {
 }
 
 # With no key saved it says how to save one, and asks Linear nothing.
-linear_new_without_a_key_says_how_to_save_one() {
+case_linear_new_without_a_key_says_how_to_save_one() {
   listed_demo; rm "$(env_file)"
   out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" 2>&1) && fail "exited zero with no key saved"
   case $out in *"ocnus linear key"*) ;; *) fail "did not say how to save a key: $out" ;; esac
@@ -3595,7 +3773,7 @@ linear_new_without_a_key_says_how_to_save_one() {
 # A title, as one argument with something in it, and a description on
 # stdin, with something in it, are wanted before Linear is asked, and so is
 # a space that is there.
-linear_new_wants_a_title_and_a_description() {
+case_linear_new_wants_a_title_and_a_description() {
   listed_demo
   out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo 2>&1) && fail "made a card with no title: $out"
   case $out in *'the card has no title'*) ;; *) fail "did not say the card has no title: $out" ;; esac
@@ -3631,7 +3809,7 @@ related_made() {
 # it, read back from Linear's answer. The card's ID, title, status and link
 # are printed, then the relation, and --json gives the card it is related
 # to after the rest. Each question is within Linear's cap (question_cost).
-linear_new_relates_the_card_to_the_card_given() {
+case_linear_new_relates_the_card_to_the_card_given() {
   local n=1 cost
   listed_demo
   linear_answers "$(block_read ABC-1)" "$(new_team ABC)" "$(new_made 130 "$NEW_TITLE")" "$(related_made 130 ABC-1)"
@@ -3668,7 +3846,7 @@ ABC-130 is now related to ABC-1" ] || fail "did not say what it made and what it
 # A card given with --related that Linear does not have stops the command
 # after that one question, so nothing is made. One that is not a card ID, or
 # none after --related, is refused before Linear is asked.
-linear_new_refuses_a_related_card_it_cannot_find() {
+case_linear_new_refuses_a_related_card_it_cannot_find() {
   listed_demo
   linear_answers "$NO_CARD"
   out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --related ABC-999 "$NEW_TITLE" 2>&1) &&
@@ -3693,7 +3871,7 @@ linear_new_refuses_a_related_card_it_cannot_find() {
 # card's ID and link and that running it again would make the card twice,
 # prints nothing on stdout and exits non-zero. So it does when Linear made
 # the card otherwise than asked, which it relates to nothing.
-linear_new_says_when_the_card_is_made_but_not_related() {
+case_linear_new_says_when_the_card_is_made_but_not_related() {
   local answer
   listed_demo
   for answer in "$(block_made 130 ABC-1)" "$(related_made 131 ABC-1)" \
@@ -3725,14 +3903,6 @@ linear_new_says_when_the_card_is_made_but_not_related() {
   esac
   [ -z "$(sent_inputs issueRelationCreate)" ] || fail "related a card Linear made otherwise than asked: $(sent_inputs issueRelationCreate)"
 }
-
-NEW_CASES="linear_new_makes_a_card_in_the_teams_backlog linear_new_json_is_one_line_a_program_can_read
-  linear_new_keeps_each_question_within_linears_cap
-  linear_new_relates_the_card_to_the_card_given linear_new_refuses_a_related_card_it_cannot_find
-  linear_new_says_when_the_card_is_made_but_not_related
-  linear_new_wants_the_team_named_in_a_space_with_several linear_new_refuses_a_team_that_is_not_the_spaces
-  linear_new_without_a_team_says_how_to_set_it linear_new_when_linear_is_out_of_reach_says_so
-  linear_new_without_a_key_says_how_to_save_one linear_new_wants_a_title_and_a_description"
 
 # --- the cards a merged card was blocking: what the chain reads -------------
 
@@ -3786,7 +3956,7 @@ blocks_pass() {
 # each with the card it was sliced from, and its sub-issues, and the same for
 # the cards its own parent blocks. The key goes to curl on stdin, and the
 # question changes nothing.
-linear_blocks_asks_for_the_cards_a_card_blocks() {
+case_linear_blocks_asks_for_the_cards_a_card_blocks() {
   blocks_demo "$(blocks_answer ABC-1 Done)"
   blocks_pass
   local asked want
@@ -3821,7 +3991,7 @@ linear_blocks_asks_for_the_cards_a_card_blocks() {
 # Linear's. The cards that the card it was sliced from blocks come too, once
 # that card is closed. A card twice in the answer is judged once, and what
 # is not a card, or has no card's ID, is left out.
-linear_blocks_reads_each_card_as_linear_has_it() {
+case_linear_blocks_reads_each_card_as_linear_has_it() {
   local done='{"ABC-1":"Done"}' flags
   blocks_demo "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-5 Todo '{"ABC-1":"Done","ABC-2":"In Progress"}' shown),
     $(waiting_card ABC-6 Todo "$done" fenced),
@@ -3849,7 +4019,7 @@ linear_blocks_reads_each_card_as_linear_has_it() {
 # comment on another card, or shows none, is a comment not made, said on the
 # merge's flags with why, and so is an error of Linear's. The merge stays
 # recorded, and the next card is still told.
-linear_comment_makes_a_comment_and_reads_it_back() {
+case_linear_comment_makes_a_comment_and_reads_it_back() {
   local open='{"ABC-1":"Done","ABC-2":"In Progress"}' want n card sent
   blocks_demo "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-5 Todo "$open"), $(waiting_card ABC-6 Todo "$open"),
     $(waiting_card ABC-7 Todo "$open"), $(waiting_card ABC-8 Todo "$open"), $(waiting_card ABC-9 Todo "$open")]")" \
@@ -3880,9 +4050,6 @@ linear_comment_makes_a_comment_and_reads_it_back() {
     fail "the merge's flags do not say which comments were made: $BLOCKS_FLAGS"
 }
 
-WAITING_CASES="linear_blocks_asks_for_the_cards_a_card_blocks linear_blocks_reads_each_card_as_linear_has_it
-  linear_comment_makes_a_comment_and_reads_it_back"
-
 # --- status and the key -----------------------------------------------------
 
 # A machine with everything linked and herdr-core running, so that only the
@@ -3897,7 +4064,7 @@ status_machine() {
 # status's line about the key: the one after its "Linear key:" heading.
 key_line() { printf '%s\n' "$1" | sed -n '/^Linear key: /{n;p;}'; }
 
-status_notes_when_no_key_is_saved() {
+case_status_notes_when_no_key_is_saved() {
   status_machine
   out=$("$E" status 2>&1) || fail "status exited non-zero with no key saved: $out"
   case $(key_line "$out") in
@@ -3917,7 +4084,7 @@ status_notes_when_no_key_is_saved() {
 REJECTED_WITH_KEY="{\"errors\":[{\"message\":\"Authentication failed for $KEY\",\"extensions\":{\"type\":\"authentication error\",\"userError\":true}}]}"
 
 # A 401, and Linear's own word for a key it does not know.
-status_says_a_rejected_key_is_a_problem() {
+case_status_says_a_rejected_key_is_a_problem() {
   status_machine; saved_key
   linear_answers "$REJECTED"; linear_status 401
   out=$("$E" status 2>&1) && fail "status exited zero for a 401: $out"
@@ -3938,7 +4105,7 @@ status_says_a_rejected_key_is_a_problem() {
   case $(curl_calls) in *"$KEY"*) fail "passed the key to curl as an argument: $(curl_calls)" ;; esac
 }
 
-status_says_a_key_that_is_not_a_key_is_a_problem() {
+case_status_says_a_key_that_is_not_a_key_is_a_problem() {
   status_machine
   out=$(LINEAR_API_KEY='two words' "$E" status 2>&1) && fail "status exited zero for a key that is not one: $out"
   case $(key_line "$out") in
@@ -3950,7 +4117,7 @@ status_says_a_key_that_is_not_a_key_is_a_problem() {
   [ "$(curl_count)" = 0 ] || fail "asked Linear about something that is not a key: $(curl_calls)"
 }
 
-status_says_the_key_works() {
+case_status_says_the_key_works() {
   status_machine; saved_key
   linear_answers "$VIEWER"
   out=$("$E" status 2>&1) || fail "status exited non-zero for a key that works: $out"
@@ -3962,7 +4129,7 @@ status_says_the_key_works() {
 }
 
 # A key exported in the shell wins over the file, so it is the one checked.
-status_checks_the_exported_key_over_the_env_file() {
+case_status_checks_the_exported_key_over_the_env_file() {
   status_machine; saved_key lin_api_FromTheFile
   linear_answers "$VIEWER"
   out=$(LINEAR_API_KEY=$KEY "$E" status 2>&1) || fail "status exited non-zero: $out"
@@ -3973,7 +4140,7 @@ status_checks_the_exported_key_over_the_env_file() {
 
 # A name is anyone's text: an escape sequence in it must not reach the
 # terminal, nor a newline forge a line.
-status_shows_the_owners_name_as_plain_text() {
+case_status_shows_the_owners_name_as_plain_text() {
   status_machine; saved_key
   linear_answers '{"data":{"viewer":{"id":"u-1","name":"Ada \u001b[31mLovelace\u0007\n  problem    forged"}}}'
   out=$("$E" status 2>&1) || fail "status exited non-zero: $out"
@@ -3995,7 +4162,7 @@ status_key_not_checked() {
   case $out in *"Everything is in order."*) ;; *) fail "did not say everything is in order ($1): $out" ;; esac
 }
 
-status_notes_when_the_key_cannot_be_checked() {
+case_status_notes_when_the_key_cannot_be_checked() {
   status_machine; saved_key
   # Linear out of reach.
   echo 6 > "$TMP/linear/exit"
@@ -4017,11 +4184,6 @@ status_notes_when_the_key_cannot_be_checked() {
   status_key_not_checked 'curl is not installed'
 }
 
-STATUS_KEY_CASES="status_notes_when_no_key_is_saved status_says_a_rejected_key_is_a_problem
-  status_says_a_key_that_is_not_a_key_is_a_problem status_says_the_key_works
-  status_checks_the_exported_key_over_the_env_file status_shows_the_owners_name_as_plain_text
-  status_notes_when_the_key_cannot_be_checked"
-
 # --- whether the key can change cards ---------------------------------------
 #
 # Linear says nothing of what a key may do, so status and linear key ask it
@@ -4038,7 +4200,7 @@ ODD_ERROR_WITH_KEY="{\"errors\":[{\"message\":\"Rate limit exceeded for $KEY\",\
 
 # At 400 and at 403 alike: a 403 is Linear's own refusal here, not a
 # rejected key, since the key has just said whose it is.
-status_says_a_key_that_cannot_write_is_a_problem() {
+case_status_says_a_key_that_cannot_write_is_a_problem() {
   status_machine; saved_key
   for status in 400 403; do
     fresh_answers "$VIEWER" "$NO_WRITE"; linear_status_at 2 "$status"
@@ -4054,7 +4216,7 @@ status_says_a_key_that_cannot_write_is_a_problem() {
   done
 }
 
-status_says_the_key_can_write() {
+case_status_says_the_key_can_write() {
   status_machine; saved_key
   for status in 200 400; do
     fresh_answers "$VIEWER" "$NO_SUCH_CARD"; linear_status_at 2 "$status"
@@ -4083,7 +4245,7 @@ status_asked_only_the_change() {
 
 # Whatever the key may do, status asks one change, of the nil UUID with
 # nothing in it, and no other.
-status_asks_to_change_only_a_card_that_cannot_exist() {
+case_status_asks_to_change_only_a_card_that_cannot_exist() {
   status_machine; saved_key
   fresh_answers "$VIEWER" "$NO_SUCH_CARD"
   "$E" status >/dev/null 2>&1 || fail "status exited non-zero for a key that can write"
@@ -4107,7 +4269,7 @@ status_write_not_checked() {
   case $out in *"Everything is in order."*) ;; *) fail "did not say everything is in order ($1): $out" ;; esac
 }
 
-status_notes_when_it_cannot_tell_whether_the_key_can_write() {
+case_status_notes_when_it_cannot_tell_whether_the_key_can_write() {
   status_machine; saved_key
   # Linear out of reach once it has said whose the key is.
   fresh_answers "$VIEWER"; linear_gone_from 2
@@ -4126,7 +4288,7 @@ status_notes_when_it_cannot_tell_whether_the_key_can_write() {
 }
 
 # With no key that works there is nothing to ask about writing.
-status_asks_nothing_about_writing_without_a_working_key() {
+case_status_asks_nothing_about_writing_without_a_working_key() {
   status_machine
   out=$("$E" status 2>&1)
   case $(write_line "$out") in '  '*) fail "added a line under the key with no key saved: $out" ;; esac
@@ -4147,7 +4309,7 @@ status_asks_nothing_about_writing_without_a_working_key() {
 
 # linear key saves a key that cannot write: task ls and the Cards panel work
 # with it. It says so after it has saved it.
-linear_key_saves_a_key_that_cannot_write_and_says_so() {
+case_linear_key_saves_a_key_that_cannot_write_and_says_so() {
   stub_linear; linear_answers "$VIEWER" "$NO_WRITE"; linear_status_at 2 400
   out=$(printf '%s\n' "$KEY" | "$E" linear key 2>&1) || fail "linear key exited non-zero: $out"
   [ "$(key_in_file)" = "$KEY" ] || fail "the env file holds: $(cat "$(env_file)" 2>&1)"
@@ -4160,14 +4322,14 @@ linear_key_saves_a_key_that_cannot_write_and_says_so() {
   case $out in *"$KEY"*) fail "printed the key: $out" ;; esac
 }
 
-linear_key_says_nothing_more_for_a_key_that_can_write() {
+case_linear_key_says_nothing_more_for_a_key_that_can_write() {
   stub_linear; linear_answers "$VIEWER" "$NO_SUCH_CARD"
   out=$(printf '%s\n' "$KEY" | "$E" linear key 2>&1) || fail "linear key exited non-zero: $out"
   [ "$(key_in_file)" = "$KEY" ] || fail "the env file holds: $(cat "$(env_file)" 2>&1)"
   [ "$out" = "Saved the Linear key of Ada Lovelace in $(env_file)" ] || fail "said more than that it saved the key: $out"
 }
 
-linear_key_notes_when_it_cannot_tell_whether_the_key_can_write() {
+case_linear_key_notes_when_it_cannot_tell_whether_the_key_can_write() {
   stub_linear; linear_answers "$VIEWER" "$ODD_ERROR_WITH_KEY"
   out=$(printf '%s\n' "$KEY" | "$E" linear key 2>&1) || fail "linear key exited non-zero: $out"
   [ "$(key_in_file)" = "$KEY" ] || fail "the env file holds: $(cat "$(env_file)" 2>&1)"
@@ -4179,64 +4341,10 @@ linear_key_notes_when_it_cannot_tell_whether_the_key_can_write() {
   case $out in *"$KEY"*) fail "printed the key: $out" ;; esac
 }
 
-KEY_WRITE_CASES="status_says_a_key_that_cannot_write_is_a_problem status_says_the_key_can_write
-  status_asks_to_change_only_a_card_that_cannot_exist
-  status_notes_when_it_cannot_tell_whether_the_key_can_write
-  status_asks_nothing_about_writing_without_a_working_key
-  linear_key_saves_a_key_that_cannot_write_and_says_so linear_key_says_nothing_more_for_a_key_that_can_write
-  linear_key_notes_when_it_cannot_tell_whether_the_key_can_write"
-
 # The same for anything there that is not a file, such as a folder: skipping
 # it would hide that the settings are not where ocnus reads them.
-env_file_that_is_not_a_file_says_so() {
+case_env_file_that_is_not_a_file_says_so() {
   mkdir -p "$(env_file)"
   out=$("$E" help 2>&1) && fail "exited zero with a folder where the env file should be"
   case $out in *"$(env_file) is not a file"*) ;; *) fail "did not say the env file is not a file: $out" ;; esac
 }
-
-CASES="$CARD_LOOKUP_CASES $WRITE_CASES $RESEARCH_SECTION_CASES $SLICE_CASES $BLOCK_CASES $NEW_CASES $WAITING_CASES $READ_CASES $MOVE_CASES $STATUS_KEY_CASES $KEY_WRITE_CASES
-  linear_key_saves_the_key linear_key_keeps_the_env_file_private linear_key_closes_an_env_file_others_could_read
-  linear_key_says_whose_key_it_is linear_key_never_shows_the_key linear_key_gives_curl_the_key_on_stdin
-  linear_key_replaces_the_old_key_and_keeps_the_other_lines linear_key_says_when_an_exported_key_is_used_instead
-  task_ls_takes_the_key_from_the_environment
-  env_file_takes_the_ways_people_write_a_line env_file_is_never_run
-  env_file_keeps_its_lines_from_the_programs_ocnus_starts env_file_cannot_move_ocnus_folder
-  env_file_takes_the_last_line_for_a_name env_file_lines_never_beat_an_exported_key
-  env_file_is_used_when_the_exported_key_is_empty
-  env_file_value_that_is_only_a_comment_is_empty
-  env_file_that_cannot_be_read_says_so env_file_that_is_not_a_file_says_so
-  linear_key_leaves_a_linked_env_file_alone
-  linear_key_says_when_the_env_file_cannot_be_written
-  linear_key_replaces_a_key_line_written_with_spaces linear_key_replaces_a_key_line_that_starts_with_a_bom
-  linear_key_keeps_the_key_out_of_a_git_repo linear_key_keeps_the_key_out_of_a_git_repo_it_would_make_its_folder_in
-  linear_key_writes_nothing_into_a_folder_where_the_env_file_should_be
-  linear_key_refuses_an_answer_that_names_no_user_with_an_old_jq
-  task_ls_never_shows_the_key_in_what_linear_said task_ls_takes_a_401_as_a_rejected_key
-  task_ls_takes_linears_own_403_as_a_rejected_key task_ls_does_not_blame_the_key_for_a_page_from_the_network
-  task_ls_does_not_blame_the_key_for_an_empty_403_with_an_old_jq
-  task_ls_asks_for_cards_in_an_order_an_edit_cannot_change task_ls_lists_the_most_recently_changed_card_first
-  task_ls_keeps_statuses_of_one_name_and_two_types_apart
-  task_ls_keeps_curl_from_reading_the_humans_curlrc task_ls_never_lists_a_closed_status
-  task_ls_lists_a_card_in_a_status_the_first_page_did_not_name task_ls_fails_when_linear_has_more_cards_and_no_cursor
-  task_ls_lists_a_card_on_two_pages_once
-  task_ls_names_the_line_of_a_bad_team_key task_ls_keeps_control_characters_out_of_the_list
-  linear_key_refuses_a_key_linear_rejects linear_key_keeps_the_old_key_when_the_new_one_is_rejected
-  linear_key_saves_nothing_when_linear_is_out_of_reach linear_key_refuses_what_is_not_a_key
-  linear_commands_say_which_tool_is_missing
-  task_ls_lists_cards_under_their_status task_ls_json_is_one_line_a_program_can_read
-  task_ls_asks_only_for_open_cards task_ls_asks_for_every_team_of_the_space
-  task_ls_puts_a_status_two_teams_share_in_one_group task_ls_fetches_every_page
-  task_ls_without_a_key_says_how_to_save_one
-  task_ls_knows_a_rejected_key_by_its_error task_ls_when_linear_is_out_of_reach_says_so
-  task_ls_without_a_team_says_how_to_set_it task_ls_names_a_team_linear_does_not_have
-  task_ls_says_what_linear_said_was_wrong task_ls_json_prints_nothing_when_it_fails
-  task_ls_unknown_space task_ls_refuses_an_unknown_option
-  task_ls_json_names_each_cards_parent task_ls_json_gives_each_cards_place_and_its_parents_counts
-  task_ls_json_gives_no_place_among_sub_issues_that_lack_the_card
-  task_ls_json_lists_the_cards_that_block_each_card task_ls_json_says_which_cards_are_held
-  task_ls_json_holds_the_card_task_start_holds task_ls_json_gives_a_sliced_card_whole
-  task_ls_json_frees_a_slice_that_would_start_stacked
-  task_ls_plain_asks_for_the_list_alone task_ls_json_says_when_a_cards_blockers_may_not_be_all
-  task_ls_json_fails_when_linear_has_more_sub_issues_and_no_cursor
-  task_ls_json_prints_nothing_when_a_later_question_fails task_ls_json_asks_for_blockers_50_cards_at_a_time
-  task_ls_readme_names_every_key_of_a_card"

@@ -5,12 +5,20 @@
 #   test/run.sh task       only test/task.sh
 #   npm test -- space      the same, through npm
 # Each area is a file in test/, which the run finds as it starts, so a new
-# area needs no change here.
+# area needs no change here. Its cases are the functions it defines whose
+# names start with case_, which the run finds by their names too, so a new
+# case needs no line but its own. Any other function an area's file defines
+# is a helper, and the run refuses to start, naming it, while nothing in
+# test/ uses it: a case named without case_ would never run, and nothing
+# else would say so.
 #
 # Cases run side by side, each in a process of its own. A case that fails is
-# shown with all it printed, in the order the cases are listed, and a case
-# that passes is only counted. The run ends with how many cases passed, and
-# how many failed when any did, so that one run tells all there is to know:
+# shown with all it printed, and a case that passes is only counted. Both go
+# area by area, in the order the areas were named, or of their names when
+# none were, and each area's cases in the order of their names, so a run
+# shows them in the same order every time, whatever order they end in. The
+# run ends with how many cases passed, and how many failed when any did, so
+# that one run tells all there is to know:
 #   686 passed
 #   683 passed, 3 failed      and the run exits 1
 #
@@ -18,10 +26,10 @@
 # time goes; test/TIMES.md says where it went. OCNUS_TEST_TIMES names the
 # file. The run empties it as it starts, and refuses a file it cannot write
 # before any case runs, with exit 2, as it refuses a bad OCNUS_TEST_JOBS.
-# Then it writes a line for each case as it counts the case, in the order
-# listed, and prints what it prints when it is not asked:
+# Then it writes a line for each case as it counts the case, in that same
+# order, and prints what it prints when it is not asked:
 #   <wall> <user> <sys> <passed|failed> <area> <case>
-#   1.204 0.311 0.402 passed install install_links_everything
+#   1.204 0.311 0.402 passed install case_install_links_everything
 # The times are in seconds, as bash's time gives them: the case's own, from
 # the moment it has its slot to its end, with the CPU time of each process it
 # waited for. A time the case's worker left none of is -. Each case's setup
@@ -82,7 +90,6 @@ unset area
 # run.sh --case <area> <case> <count file>: run one case in this process, and
 # leave its number of failures in the count file. A case that dies leaves none.
 if [ "${1:-}" = --case ]; then
-  CASES=
   # A file that does not load leaves no count, which the run reports as a failure.
   # shellcheck source=/dev/null
   . "$HERE/$2.sh" || exit 1
@@ -266,17 +273,61 @@ stopped() {
 trap 'stopped; exit 130' INT
 trap 'exit 143' TERM
 
-# Each area file defines its cases and lists them, in the order to run, in
-# CASES. The list is one case per line: its number, its area, its name.
-n=0
+# The cases to run. Each area's file is loaded in a subshell of its own, so
+# that no area's functions are taken for another's and nothing a file sets
+# reaches the run, and what it prints as it loads is left out. The functions
+# it defines are those it adds to the run's own and helpers.sh's, which are
+# in $OUT/known.
+mkdir "$OUT/functions"
+compgen -A function > "$OUT/known"
+files=("$OUT/known")
 for area in "$@"; do
-  CASES=
   # A file that does not load would otherwise run no cases and count as passing.
   # shellcheck source=/dev/null
-  . "$HERE/$area.sh" || { echo "could not load test/$area.sh" >&2; exit 1; }
-  [ -n "$CASES" ] || { echo "test/$area.sh lists no cases" >&2; exit 1; }
-  for c in $CASES; do n=$((n + 1)); echo "$n $area $c"; done
-done > "$OUT/list"
+  ( . "$HERE/$area.sh" > /dev/null && compgen -A function ) > "$OUT/functions/$area" ||
+    { echo "could not load test/$area.sh" >&2; exit 1; }
+  files+=("$OUT/functions/$area")
+done
+# An area's cases are the functions it defines whose names start with case_,
+# and any other function it defines is a helper. One awk reads each area's
+# functions, then every line of test/*.sh that is not a comment, noting the
+# helpers each line uses, though not the one a line defines. It writes each
+# case after its area's place among those named. It refuses, naming each, an
+# area with no cases, which would otherwise run nothing and count as passing,
+# and a helper that no line uses, which is likely a case named without case_
+# that would never run.
+awk -v areas="$*" -v known="$OUT/known" -v functions="$OUT/functions/" '
+  BEGIN { a = split(areas, area, " "); for (i = 1; i <= a; i++) place[area[i]] = i }
+  FILENAME == known { had[$0] = 1; next }
+  index(FILENAME, functions) == 1 {
+    if ($0 in had) next
+    this = substr(FILENAME, length(functions) + 1)
+    if ($0 ~ /^case_/) { print place[this], this, $0; cases[this]++ }
+    else if (!($0 in helper)) { helper[$0] = this; helpers[++h] = $0 }
+    next
+  }
+  /^[ \t]*#/ { next }
+  {
+    n = split($0, word, "[^A-Za-z0-9_]+")
+    i = $0 ~ /^[A-Za-z_][A-Za-z0-9_]*[ \t]*\(\)/ ? 2 : 1
+    for (; i <= n; i++) if (word[i] in helper) used[word[i]] = 1
+  }
+  END {
+    for (i = 1; i <= a; i++) if (!(area[i] in cases)) {
+      printf "test/%s.sh has no cases: no function\047s name starts with case_\n", area[i] > "/dev/stderr"
+      refused = 1
+    }
+    for (i = 1; i <= h; i++) if (!(helpers[i] in used)) {
+      printf "test/%s.sh: %s is not a case, since its name does not start with case_, and nothing in test/ uses it\n", helper[helpers[i]], helpers[i] > "/dev/stderr"
+      refused = 1
+    }
+    exit refused
+  }' "${files[@]}" "$HERE"/*.sh > "$OUT/cases" || exit 1
+# The list is one case per line: its number, its area, its name. The areas
+# go in the order named, and each area's cases in the order of their names.
+LC_ALL=C sort -k1,1n -k3,3 -o "$OUT/cases" "$OUT/cases"
+n=0
+while read -r _ area c; do n=$((n + 1)); echo "$n $area $c"; done < "$OUT/cases" > "$OUT/list"
 
 # This run's entry in the pool, numbered after every run in it. A run that
 # waits its turn is a wait entry until its turn comes.
@@ -350,7 +401,7 @@ timed() {
   printf '%s %s %s %s\n' "$t" "$2" "$3" "$4" >> "$TIMES"
 }
 
-# Wait for each case to be over, in the order listed. Count a case that
+# Wait for each case to be over, in the list's order. Count a case that
 # passed, and show one that failed with all it printed. A case passed when
 # its count of failures is 0 and it printed no FAIL line: a check that fails
 # in a subshell or a pipeline prints its line, but its count is lost. A case

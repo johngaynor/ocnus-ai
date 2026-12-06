@@ -89,6 +89,11 @@ It is a second view of the `needs-you` mod, so `vibe.json` holds nothing more fo
   A new brief is a model call on a copy of the agent's session, so an agent at work keeps going, and a question it waits on stays unanswered.
   While one is being made the brief says `Making a brief…`, and the rest of the opened agent can be used.
   When none can be made, it says why in a line, as `task brief` says it, and Conversation and Trace work as they do with one.
+  Under Task, So far and Now, a card that is a slice shows where it sits: a line with its place among its parent's slices and its parent's ID and title, such as `Slice 2 of 3 of ABC-100 Orders`, then a row for each of the parent's slices, in the order breakdown made them, with its ID, its status in Linear and its title, the open card's row bright and marked `→`.
+  A card with slices of its own shows them the same way, under a line that counts them, such as `3 slices`, after its own place when it is a slice too, and a card with neither shows nothing there.
+  They come from Linear, with `ocnus linear place <card> --json`, not from the model, so they are whole and name the parent's title whatever the brief's Task line says.
+  They are read when the card is opened, apart from the brief, so they show while one is being made and when none can be made, and again on Refresh.
+  When Linear cannot be read, as with no key saved or Linear out of reach, a dim line in their place says why, as `linear place` says it, so a slice never looks like a card with no parent.
 - **Conversation** is the tab it opens on.
   While the agent asks, its question shows first, as its entry in Needs you shows it, with the same buttons or rows, which do what they do there and show what was sent.
   The questions show in a box as tall as they are, up to 320 px, which, when they are taller, scrolls with the wheel and shows a scrollbar.
@@ -176,3 +181,39 @@ Each of `stretches`:
 | `seconds` | Its time |
 | `offset` | Where it begins: the seconds of the run's stretches before it |
 | `open` | `true` for the one still going on, which runs to now: a `wait` while a question waits on you, and `work` on the step under way |
+
+The slices under the brief are what `ocnus linear place <card> --json` prints, worked out by ocnus from one question to Linear, so the opened agent draws them and holds no rules.
+Without `--json` it prints the same in words, each list's line, then a line for each slice, with `→` on the card's own:
+
+```text
+Slice 2 of 3 of ABC-100 Orders
+  ABC-130  Done  Order list
+→ ABC-122  In Progress  Export orders as CSV
+  ABC-124  Todo  Order notes
+```
+
+For a card with neither a parent nor slices of its own, it prints one line, `ABC-122 is not a slice and has no slices of its own.`, and no lists.
+It needs only Read permission, and like `linear read` it lists no slices when the card or its parent has more than 50 sub-issues, since what it read would pass for the whole.
+When it cannot say, it prints nothing on stdout and exits non-zero, and the opened agent shows what it said.
+Its JSON:
+
+| Key | What it is |
+|---|---|
+| `card` | The card's ID |
+| `parent` | The card it was sliced from, as its `id` and `title`, or `null` for a card with none |
+| `lists` | What shows under the brief, each as below: a slice's place among its parent's slices, then the card's own slices, and none for a card with neither |
+
+Each of `lists`:
+
+| Key | What it is |
+|---|---|
+| `line` | Its line, such as `Slice 2 of 3 of ABC-100 Orders` for a slice, or `3 slices` for a card's own |
+| `slices` | Each slice, as below, oldest first, in the order breakdown made them |
+
+Each of `slices`:
+
+| Key | What it is |
+|---|---|
+| `id`, `title` | The slice's ID and title, as Linear has them |
+| `status` | Its status in Linear, as its `name` and its `type`, such as `In Progress` and `started` |
+| `current` | `true` on the card's own row, and `false` on every other |
