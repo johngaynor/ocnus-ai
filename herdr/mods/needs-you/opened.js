@@ -35,12 +35,13 @@ import { trace } from "./trace.js";
 export const NO_PR = "No PR yet";
 export const MAKING = "Making a brief…";
 export const ENDED = "Session ended: the card merged and ocnus's watch finished its task.";
-export const CLOSED_ENDED = "Session ended: the research card was closed, and ocnus put its tab away.";
+export const CLOSED_ENDED = "Session ended: the card was closed, and ocnus put its tab away.";
 export const NO_AGENT = "No agent is running for this card.";
 const READING = "Reading…";
 const OPENING = "Opening the agent's terminal…";
-// The word a card whose merge is recorded has, and a research card's once it
-// is closed (task log's word).
+// The word a card whose merge is recorded has, and a card's that the human
+// closed before it was built, a research card or one closed during its
+// write-up, once its end is recorded (task log's word).
 const MERGED = "Merged";
 const CLOSED = "Closed";
 

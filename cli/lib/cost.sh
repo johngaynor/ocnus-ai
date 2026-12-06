@@ -137,11 +137,11 @@ COST_TURNS='def n: if type == "number" and . >= 0 then floor else 0 end;
 # the card's latest hand-off whose time is earlier than its own, read from
 # the hand-off store, attached read-only. The row that ends its agent's phase
 # is left out: a write-up agent's turn follows only a new, define, plan,
-# breakdown, research or quick row, but never a research card's end, done
-# with merged next, and a build agent's never the merge, done with merged
-# next.
-# So what an agent says after `task start`, or after its merge or its
-# research card's end is recorded, counts on the row before. The cost added is the total less the one last seen, put
+# breakdown, research or quick row, but never the end of a card the human
+# closed at one of them, done with merged next (CLOSED_STEPS, in
+# handoff.sh), and a build agent's never the merge, done with merged next.
+# So what an agent says after `task start`, or after its merge or the end
+# of its closed card is recorded, counts on the row before. The cost added is the total less the one last seen, put
 # with the newest turn read, or with the latest hand-off when none was read.
 # A total below the last seen is a session whose count began again, and is
 # added whole.
@@ -266,8 +266,8 @@ cost_record() {
     hand=h.handoffs
   fi
   if [ "$phase" = write-up ]; then
-    allowed="(x.step in ('new', 'define', 'plan', 'breakdown', 'quick')
-      or (x.step = 'research' and not (x.status = 'done' and coalesce(x.next, '') = 'merged')))"
+    allowed="(x.step in ('new', 'define', 'plan', 'breakdown', 'research', 'quick')
+      and not (x.status = 'done' and coalesce(x.next, '') = 'merged'))"
   else allowed="not (x.status = 'done' and coalesce(x.next, '') = 'merged')"
   fi
   follows="coalesce((select x.id from $hand x where x.space = $(sql_str "$space") and x.card = $(sql_str "$card")
@@ -471,9 +471,10 @@ cost_view() {
 # time, by the day each reading was saved on. top is the card that has spent
 # the most today, null with nothing spent today. from is Monday's date, cards
 # how many cards the week's spend is for, and merged how many of those have
-# merged: their latest hand-off is done with merged next, from any step but
-# research, since a research card that has ended merged nothing. Work done on the
-# subscription is in none of it. With no cost file nothing was spent. It
+# merged: their latest hand-off is pr's merge, done with merged next. A card
+# the human closed before it was built, at define, plan, breakdown or
+# research, ends with the same row from its step, and merged nothing. Work
+# done on the subscription is in none of it. With no cost file nothing was spent. It
 # fails, and prints nothing, when sqlite3 is not installed or the cost file
 # cannot be read.
 cost_spend() {
@@ -513,6 +514,6 @@ cost_spend() {
         'text', $(sql_dollars '(select coalesce(sum(cost), 0) from by_week)'),
         'from', (select monday from days), 'cards', (select count(*) from by_week),
         'merged', (select count(*) from by_week w where coalesce((
-          select x.status = 'done' and coalesce(x.next, '') = 'merged' and x.step <> 'research' from $hand x
+          select x.status = 'done' and coalesce(x.next, '') = 'merged' and x.step = 'pr' from $hand x
           where x.space = w.space and x.card = w.card order by x.id desc limit 1), 0))));"
 }

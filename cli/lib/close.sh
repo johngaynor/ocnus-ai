@@ -32,6 +32,14 @@
 # away the task `task new` made for it to run code in (throw_task_away, in
 # finish.sh), or at once when no tab of the card's is open.
 #
+# Nor has a write-up agent once the human has closed its card as done at
+# define, plan or breakdown, as when other cards have built what it asks:
+# `task handoff` starts `task close --write-up` for it the same way once it
+# has recorded that end, done with merged next (CLOSED_STEPS, in
+# handoff.sh). Those are write-up steps, so the session is the write-up
+# session, in the tab named after the card, and no task is thrown away: a
+# card closed during its write-up has none.
+#
 # A quick card's build agent, in its task's tab, has nothing left to do once
 # its build step has handed the card back for the full write-up, build done
 # with define next: the change outgrew the card's short Plan, and the human
@@ -470,9 +478,10 @@ THROW_LEFT='the task was left as said above. Look at what is there, then remove 
 CLOSE_USAGE='usage: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task'
 
 # Start `task close` for a card's write-up session, from `task start` once the
-# build tab is open, or once it has held the card, or for a research card's
-# session, from `task handoff` once it has recorded the card's end, which
-# gives research as $4: detached in herdr-core, so that it outlives the turn of
+# build tab is open, or once it has held the card, or from `task handoff`
+# once it has recorded the end of a card closed during its write-up, or for a
+# research card's session, from `task handoff` once it has recorded the
+# card's end, which gives research as $4: detached in herdr-core, so that it outlives the turn of
 # the agent that ran the command, and in the space's folder, which stays. Its
 # terminal has none of ocnus's or Herdr's labels, so the Herdr app does
 # not show it and `host` does not count it as an agent; no parent, so it goes

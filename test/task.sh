@@ -4610,6 +4610,47 @@ case_task_close_picks_the_session_by_the_cards_step() {
   done
 }
 
+# Once the human has closed a card as done during its write-up, its latest
+# hand-off is that end, done with merged next at define, plan or breakdown,
+# and `task handoff` starts `task close --write-up` for it, as for a research
+# card's end. Those steps are write-up steps, so `task close` puts away the
+# tab named after the card, with --write-up or without: it ends the
+# write-up agent with /exit, waits for its shell and closes that tab, and
+# asks nothing of the build tab or the other tabs. It throws away no task,
+# as it does only for a research card that has ended: a folder of the
+# card's under the space's tasks is left as it was, and nothing on the
+# machine changes.
+case_task_close_puts_a_closed_write_up_away() {
+  close_demo idle
+  local step pin out before
+  close_row new done define
+  mkdir -p "$P/demo/tasks/abc-122-x" && echo notes > "$P/demo/tasks/abc-122-x/notes.txt"
+  for step in define plan breakdown; do
+    close_row "$step" done merged
+    for pin in '' --write-up; do
+      write_up_tabs idle
+      close_term t3 idle; close_term t1 shell after-send; close_term t3 shell after-send
+      before=$(machine_snapshot)
+      : > "$TMP/hc-calls.log"
+      out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 $pin 2>&1) ||
+        fail "task close $pin exited non-zero after a closed $step end: $out"
+      [ "$(close_order)" = 'get t1 --json
+send t1 /exit
+get t1 --json
+app do tab.close {"id":"tb-ABC-122"}
+kill t1' ] || fail "after a closed $step end, task close $pin did not send /exit, wait for the shell, then close the write-up tab: $(close_order)"
+      close_left_the_rest
+      case $out in
+        *"Putting away ABC-122's write-up session"*"Put away ABC-122's write-up session") ;;
+        *) fail "after a closed $step end, task close $pin did not say it put the write-up session away: $out" ;;
+      esac
+      case $out in *Throwing*) fail "after a closed $step end, task close $pin threw a task away: $out" ;; esac
+      [ "$(machine_snapshot)" = "$before" ] || fail "after a closed $step end, task close $pin changed a file on the machine"
+    done
+  done
+  [ "$(cat "$P/demo/tasks/abc-122-x/notes.txt" 2>&1)" = notes ] || fail "the card's folder under tasks is gone"
+}
+
 # With --detach, as the card list's Close runs it on the row of a card in
 # its build phase, a build agent whose turn goes on is never ended, nor
 # waited for in the run: herdr-core is given the wait, in one hc run that
