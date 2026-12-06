@@ -34,20 +34,23 @@ case_profile_ls_shows_each_profile() {
   out=$("$E" profile ls) || fail "profile ls exited non-zero: $out"
   printf '%s\n' "$out" | grep -Eq '^write-up +opus +xhigh +task new$' || fail "no line for the write-up: $out"
   printf '%s\n' "$out" | grep -Eq '^build +opus +xhigh +task build$' || fail "no line for the build: $out"
+  printf '%s\n' "$out" | grep -Eq '^research +opus +xhigh +task new, for a research card$' || fail "no line for the research: $out"
   printf '%s\n' "$out" | grep -Eq '^reviewer +opus +xhigh +the ocnus-reviewer subagent$' || fail "no line for the reviewer: $out"
   printf '%s\n' "$out" | grep -Eq '^verifier +opus +xhigh +the ocnus-verifier subagent$' || fail "no line for the verifier: $out"
-  [ "$(printf '%s\n' "$out" | grep -c '')" = 4 ] || fail "expected four lines: $out"
+  [ "$(printf '%s\n' "$out" | grep -c '')" = 5 ] || fail "expected five lines: $out"
 }
 
+# The settings button draws this list as it comes, so the research profile
+# it lists is in the button's popup too.
 case_profile_ls_json_lists_profiles_models_and_efforts() {
   "$E" install >/dev/null
   out=$("$E" profile ls --json) || fail "profile ls --json exited non-zero: $out"
   [ "$(printf '%s\n' "$out" | grep -c '')" = 1 ] || fail "not one line: $out"
   printf '%s' "$out" | jq -e --arg f "$(settings)" '
     .file == $f
-    and ([.profiles[] | .name] == ["write-up", "build", "reviewer", "verifier"])
+    and ([.profiles[] | .name] == ["write-up", "build", "research", "reviewer", "verifier"])
     and ([.profiles[] | .model + " " + .effort] | unique == ["opus xhigh"])
-    and ([.profiles[] | .for] == ["task new", "task build", "the ocnus-reviewer subagent", "the ocnus-verifier subagent"])
+    and ([.profiles[] | .for] == ["task new", "task build", "task new, for a research card", "the ocnus-reviewer subagent", "the ocnus-verifier subagent"])
     and .models == ["fable", "opus", "sonnet", "haiku"]
     and .efforts == ["low", "medium", "high", "xhigh", "max"]' >/dev/null ||
     fail "the JSON does not list the profiles, models and efforts: $out"
@@ -56,25 +59,27 @@ case_profile_ls_json_lists_profiles_models_and_efforts() {
 # With no file, every profile is on the default, and the list says so.
 case_profile_ls_defaults_with_no_file() {
   out=$("$E" profile ls) || fail "profile ls exited non-zero: $out"
-  [ "$(printf '%s\n' "$out" | grep -Ec '^[a-z-]+ +opus +xhigh ')" = 4 ] || fail "not every profile is on opus at xhigh: $out"
+  [ "$(printf '%s\n' "$out" | grep -Ec '^[a-z-]+ +opus +xhigh ')" = 5 ] || fail "not every profile is on opus at xhigh: $out"
   case $out in *"no $(settings)"*"ocnus update"*) ;; *) fail "did not say there is no file: $out" ;; esac
   out=$("$E" profile ls --json) || fail "profile ls --json exited non-zero: $out"
-  printf '%s' "$out" | jq -e '[.profiles[] | .model + " " + .effort] == ["opus xhigh", "opus xhigh", "opus xhigh", "opus xhigh"]' >/dev/null ||
+  printf '%s' "$out" | jq -e '[.profiles[] | .model + " " + .effort] == ["opus xhigh", "opus xhigh", "opus xhigh", "opus xhigh", "opus xhigh"]' >/dev/null ||
     fail "the JSON does not give the defaults: $out"
   [ ! -e "$(settings)" ] || fail "profile ls made the file"
 }
 
-# A profile, or a value, the file leaves out is the default.
+# A profile, or a value, the file leaves out is the default: the research
+# profile, in a file made before there was one, among them.
 case_profile_ls_defaults_a_missing_field() {
   settings_file '{"profiles":{"build":{"effort":"high"},"reviewer":{"model":"sonnet"}}}'
   out=$("$E" profile ls) || fail "profile ls exited non-zero: $out"
   printf '%s\n' "$out" | grep -Eq '^build +opus +high ' || fail "the build is not on opus at high: $out"
   printf '%s\n' "$out" | grep -Eq '^reviewer +sonnet +xhigh ' || fail "the reviewer is not on sonnet at xhigh: $out"
   printf '%s\n' "$out" | grep -Eq '^write-up +opus +xhigh ' || fail "the write-up is not on the defaults: $out"
+  printf '%s\n' "$out" | grep -Eq '^research +opus +xhigh ' || fail "the research is not on the defaults: $out"
   printf '%s\n' "$out" | grep -Eq '^verifier +opus +xhigh ' || fail "the verifier is not on the defaults: $out"
   settings_file '{}'
   out=$("$E" profile ls) || fail "profile ls exited non-zero with {}: $out"
-  [ "$(printf '%s\n' "$out" | grep -Ec '^[a-z-]+ +opus +xhigh ')" = 4 ] || fail "{} is not every profile on the defaults: $out"
+  [ "$(printf '%s\n' "$out" | grep -Ec '^[a-z-]+ +opus +xhigh ')" = 5 ] || fail "{} is not every profile on the defaults: $out"
 }
 
 # A file that is not valid settings stops it, saying what is wrong.
@@ -88,7 +93,7 @@ case_profile_ls_says_what_is_wrong_with_the_file() {
 not json|it is not JSON
 [1, 2]|it is not a JSON object
 {"profiles":[]}|its "profiles" is not an object
-{"profiles":{"planner":{"model":"opus"}}}|it names the profile "planner", which is not one of write-up, build, reviewer or verifier
+{"profiles":{"planner":{"model":"opus"}}}|it names the profile "planner", which is not one of write-up, build, research, reviewer or verifier
 {"profiles":{"build":"opus"}}|its profile "build" is a string, not an object
 {"profiles":{"build":{"model":"gpt-5"}}}|the model of build is "gpt-5", which is not an alias (fable, opus, sonnet or haiku) or a full model name
 {"profiles":{"build":{"model":7}}}|the model of build is 7
@@ -117,10 +122,33 @@ case_profile_set_changes_one_value() {
   printf '%s\n' "$out" | grep -Eq '^build +opus +high ' || fail "the second change undid the first: $out"
 }
 
+# The research profile changes as the others do, and only it, and the
+# change reaches the next research card's agent, which task new starts.
+# Unlike the reviewer's and the verifier's, nothing is written for it.
+case_profile_set_changes_the_research_profile() {
+  "$E" install >/dev/null
+  local before want
+  before=$(all_values)
+  out=$("$E" profile set research model sonnet) || fail "profile set exited non-zero: $out"
+  want="The research profile's model is sonnet now.
+The next ocnus task new for a research card starts with it."
+  [ "$out" = "$want" ] || fail "did not say what changed and what it reaches, and that alone: $out"
+  want=$(printf '%s\n' "$before" | sed 's/^research opus xhigh$/research sonnet xhigh/')
+  [ "$(all_values)" = "$want" ] || fail "the file is not the research on sonnet with the rest as it was: $(cat "$(settings)")"
+  "$E" profile set research effort high >/dev/null || fail "profile set of the research's effort exited non-zero"
+  out=$("$E" profile ls)
+  printf '%s\n' "$out" | grep -Eq '^research +sonnet +high +task new, for a research card$' ||
+    fail "profile ls does not show the research on sonnet at high: $out"
+  printf '%s\n' "$out" | grep -Eq '^write-up +opus +xhigh +task new$' || fail "the write-up changed with the research: $out"
+  out=$("$E" profile ls --json)
+  printf '%s' "$out" | jq -e '[.profiles[] | select(.name == "research") | .model + " " + .effort] == ["sonnet high"]' >/dev/null ||
+    fail "profile ls --json does not show the research on sonnet at high: $out"
+}
+
 # With no file yet, the change makes one that names every profile.
 case_profile_set_makes_a_missing_file() {
   "$E" profile set verifier effort low >/dev/null || fail "profile set exited non-zero with no file"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus low' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus low' 'write-up opus xhigh')" ] ||
     fail "the file made is not the defaults with the verifier at low: $(cat "$(settings)" 2>&1)"
 }
 
@@ -152,8 +180,8 @@ case_profile_set_refuses_an_unknown_model() {
 case_profile_set_refuses_an_unknown_profile() {
   "$E" install >/dev/null
   local p
-  for p in planner Build '' 'write-up build' ocnus-build; do
-    refuses_set 'write-up, build, reviewer or verifier' "$p" effort high
+  for p in planner Build '' 'write-up build' ocnus-build Research ocnus-research; do
+    refuses_set 'write-up, build, research, reviewer or verifier' "$p" effort high
   done
   refuses_set 'model or effort' build temperature high
   refuses_set 'usage: ocnus profile set' build effort
@@ -255,7 +283,7 @@ case_linear_archive_on_and_off_keep_the_profiles() {
 case_linear_archive_on_makes_a_missing_file() {
   "$E" linear archive on >/dev/null || fail "linear archive on exited non-zero with no file"
   [ "$(jq -c '.archive' "$(settings)" 2>&1)" = true ] || fail "the file made does not hold \"archive\": true: $(cat "$(settings)" 2>&1)"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
     fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
   archive_says on
 }
@@ -303,6 +331,184 @@ case_linear_archive_needs_jq() {
   out=$("$E" linear archive 2>&1) && fail "linear archive exited zero without jq: $out"
   case $out in *"jq is not installed"*) ;; *) fail "did not say jq is missing: $out" ;; esac
   refuses_archive 'jq is not installed' on
+}
+
+# --- where a team's cards go: linear moves ----------------------------------
+
+# The file's checksum, or none when there is no file.
+file_sum() { if [ -e "$1" ]; then cksum < "$1"; else echo none; fi; }
+
+# Run `linear moves` with the arguments given, which it must refuse with a
+# message holding $1, leaving the settings file byte for byte as it was, or
+# not there when there was none.
+refuses_moves() {
+  local want=$1 before out
+  shift
+  before=$(file_sum "$(settings)")
+  if out=$("$E" linear moves "$@" 2>&1); then fail "linear moves $* exited zero: $out"; fi
+  case $out in *"$want"*) ;; *) fail "linear moves $* did not say $want: $out" ;; esac
+  [ "$(file_sum "$(settings)")" = "$before" ] || fail "linear moves $* changed the file: $(cat "$(settings)" 2>&1)"
+}
+
+# `linear moves <team>` shows where the team's cards go at each of the seven
+# moves: by ocnus's own rule, or by the team's map, and never by another
+# team's. It only reads the file: it makes none, and asks Linear nothing.
+case_linear_moves_shows_the_seven_moves() {
+  saved_key; stub_linear
+  out=$("$E" linear moves abc) || fail "linear moves exited non-zero with no file: $out"
+  [ ! -e "$(settings)" ] || fail "linear moves made the file"
+  [ "$(printf '%s\n' "$out" | head -n 1)" = "Where team ABC's cards go in Linear at each move:" ] || fail "did not open with the team: $out"
+  local move
+  for move in written-up approved started merged; do
+    printf '%s\n' "$out" | grep -Eq "^  $move +.* \(ocnus's own rule; a team cannot map it yet\)$" ||
+      fail "no line for $move on ocnus's own rule, which a team cannot map yet: $out"
+  done
+  for move in built reviewed; do
+    printf '%s\n' "$out" | grep -Eq "^  $move +where it is \(ocnus's own rule\)$" || fail "no line for $move staying where it is: $out"
+  done
+  printf '%s\n' "$out" | grep -Eq "^  prs-open +the team's last started status, such as In Review \(ocnus's own rule\)$" ||
+    fail "no line for prs-open on the team's last started status: $out"
+  [ "$(printf '%s\n' "$out" | grep -c '^  [a-z-]* ')" = 7 ] || fail "did not show seven moves: $out"
+  team_map ABC built 'Code Review' prs-open leave
+  team_map XYZ reviewed QA
+  out=$("$E" linear moves ABC) || fail "linear moves exited non-zero with a map: $out"
+  printf '%s\n' "$out" | grep -Eq "^  built +Code Review \(ABC's map\)$" || fail "did not show built going to Code Review: $out"
+  printf '%s\n' "$out" | grep -Eq "^  prs-open +where it is \(ABC's map: leave\)$" || fail "did not show prs-open on leave: $out"
+  printf '%s\n' "$out" | grep -Eq "^  reviewed +where it is \(ocnus's own rule\)$" || fail "took another team's map for reviewed: $out"
+  [ "$(curl_count)" = 0 ] || fail "asked Linear: $(curl_calls)"
+}
+
+# A status is set by its name, checked with Linear and saved as Linear spells
+# it, and the rest of the file stays as it was. The team's key may be given in
+# lower case.
+case_linear_moves_sets_a_status_by_its_name() {
+  "$E" install >/dev/null
+  "$E" linear archive on >/dev/null || fail "could not turn archiving on to start from"
+  local rest
+  rest=$(jq -cS 'del(.teams)' "$(settings)")
+  linear_for_moves "$(team_states_answer ABC)"
+  out=$("$E" linear moves ABC prs-open 'code review') || fail "linear moves exited non-zero: $out"
+  [ "$out" = "Team ABC's cards go to Code Review now once every pull request is open (prs-open)." ] ||
+    fail "did not say where the cards go now: $out"
+  [ "$(jq -r '.teams.ABC.moves["prs-open"]' "$(settings)")" = 'Code Review' ] ||
+    fail "did not save Code Review as Linear spells it: $(cat "$(settings)")"
+  [ "$(jq -cS 'del(.teams)' "$(settings)")" = "$rest" ] || fail "changed the rest of the file: $(cat "$(settings)")"
+  [ "$(curl_count)" = 1 ] || fail "asked Linear $(curl_count) times, not 1: $(curl_calls)"
+  curl_calls | grep -qF '"variables":{"team":"ABC"}' || fail "did not ask for team ABC's statuses: $(curl_calls)"
+  [ -z "$(changes_sent)" ] || fail "asked Linear to change something: $(changes_sent)"
+  out=$("$E" linear moves abc built qa) || fail "linear moves exited non-zero for a team in lower case: $out"
+  [ "$(jq -c '.teams' "$(settings)")" = '{"ABC":{"moves":{"prs-open":"Code Review","built":"QA"}}}' ] ||
+    fail "did not save QA for built beside Code Review for prs-open: $(cat "$(settings)")"
+  out=$("$E" linear moves ABC) || fail "linear moves exited non-zero: $out"
+  printf '%s\n' "$out" | grep -Eq "^  prs-open +Code Review \(ABC's map\)$" || fail "does not show prs-open going to Code Review: $out"
+  printf '%s\n' "$out" | grep -Eq "^  built +QA \(ABC's map\)$" || fail "does not show built going to QA: $out"
+}
+
+# leave sets a move to leave the cards where they are, with no question to
+# Linear, and --clear takes one off the map, back to ocnus's own rule. Once
+# the last is off, the file has no "teams", and the rest is as it was.
+# Clearing a move the team does not map leaves the file as it is.
+case_linear_moves_sets_leave_and_clears_a_move() {
+  "$E" install >/dev/null
+  saved_key; stub_linear
+  local before sum
+  before=$(jq -cS . "$(settings)")
+  out=$("$E" linear moves ABC reviewed leave) || fail "linear moves exited non-zero for leave: $out"
+  [ "$out" = "Team ABC's cards stay where they are now once the review step hands off done (reviewed)." ] ||
+    fail "did not say the cards stay where they are: $out"
+  [ "$(jq -c '.teams' "$(settings)")" = '{"ABC":{"moves":{"reviewed":"leave"}}}' ] || fail "did not save leave: $(cat "$(settings)")"
+  "$E" linear moves ABC prs-open leave >/dev/null || fail "linear moves exited non-zero for a second leave"
+  out=$("$E" linear moves ABC reviewed --clear) || fail "linear moves exited non-zero for --clear: $out"
+  [ "$out" = "Team ABC's cards go where ocnus's own rule puts them again once the review step hands off done (reviewed): where it is." ] ||
+    fail "did not say the cards go by ocnus's own rule again: $out"
+  [ "$(jq -c '.teams' "$(settings)")" = '{"ABC":{"moves":{"prs-open":"leave"}}}' ] || fail "did not clear reviewed alone: $(cat "$(settings)")"
+  sum=$(file_sum "$(settings)")
+  out=$("$E" linear moves ABC built --clear) || fail "clearing a move the team does not map exited non-zero: $out"
+  case $out in *"maps nothing for built"*) ;; *) fail "did not say the team maps nothing for built: $out" ;; esac
+  [ "$(file_sum "$(settings)")" = "$sum" ] || fail "clearing a move the team does not map changed the file: $(cat "$(settings)")"
+  "$E" linear moves ABC prs-open --clear >/dev/null || fail "linear moves exited non-zero for the last --clear"
+  jq -e 'has("teams") | not' "$(settings)" >/dev/null || fail "left \"teams\" in the file: $(cat "$(settings)")"
+  [ "$(jq -cS . "$(settings)")" = "$before" ] || fail "the rest of the file is not as it was: $(cat "$(settings)")"
+  [ "$(curl_count)" = 0 ] || fail "asked Linear: $(curl_calls)"
+}
+
+# A name the team does not have in Linear is refused, naming it and the
+# team's statuses, and so is a team Linear does not have, and a check Linear
+# cannot answer; each leaves the file byte for byte as it was.
+case_linear_moves_refuses_a_status_the_team_lacks() {
+  "$E" install >/dev/null
+  team_map ABC built 'Code Review'
+  linear_for_moves "$(team_states_answer ABC)" "$(team_states_answer ABC)" "$(team_states_answer '')"
+  refuses_moves "team ABC has no status named 'Staging' in Linear" ABC prs-open Staging
+  refuses_moves 'Backlog, Todo, In Progress, Code Review, QA, Ready to Deploy, Done, Canceled' ABC prs-open Staging
+  refuses_moves 'Linear has no team with the key ABC' ABC prs-open QA
+  echo 6 > "$TMP/linear/exit"
+  refuses_moves 'could not reach Linear' ABC prs-open QA
+  unset LINEAR_API_KEY
+  refuses_moves 'no Linear key is saved' ABC prs-open QA
+  [ -z "$(changes_sent)" ] || fail "asked Linear to change something: $(changes_sent)"
+}
+
+# A team maps built, reviewed and prs-open so far: the other four moves are
+# refused, and so are a word that is not a move, a team key that is not one,
+# and any other number of words, each naming what is wrong, with the file as
+# it was and no question to Linear.
+case_linear_moves_refuses_what_a_team_cannot_map() {
+  "$E" install >/dev/null
+  saved_key; stub_linear
+  local move
+  for move in written-up approved started merged; do
+    refuses_moves "a team cannot map $move yet" ABC "$move" leave
+  done
+  refuses_moves "'todo' is not a move" ABC todo leave
+  refuses_moves 'The moves are written-up, approved, started, built, reviewed, prs-open and merged' ABC todo leave
+  refuses_moves "'ABC-1' is not a Linear team key" ABC-1 prs-open leave
+  refuses_moves "'ABC-1' is not a Linear team key" ABC-1
+  refuses_moves "'--json' is not a status's name, leave or --clear" ABC prs-open --json
+  refuses_moves 'usage: ocnus linear moves' ABC prs-open ''
+  refuses_moves 'usage: ocnus linear moves' ABC prs-open
+  refuses_moves 'usage: ocnus linear moves' ABC prs-open leave more
+  refuses_moves 'usage: ocnus linear moves'
+  [ "$(curl_count)" = 0 ] || fail "asked Linear: $(curl_calls)"
+}
+
+# A "teams" that is not each team's map makes the file not valid settings:
+# linear moves and status say so, nothing mends it on top, and the other
+# commands that read the settings refuse it too.
+case_linear_moves_says_a_broken_map() {
+  stub_core
+  "$E" install >/dev/null
+  local body want
+  while IFS='|' read -r body want; do
+    settings_file "$body"
+    if out=$("$E" linear moves ABC 2>&1); then fail "linear moves exited zero with the file '$body': $out"; continue; fi
+    case $out in *"$(settings) is not valid settings: $want"*) ;; *) fail "the file '$body' did not give '$want': $out" ;; esac
+    if out=$("$E" status 2>&1); then fail "status exited zero with the file '$body'"; fi
+    case $out in *"problem    $(settings) is not valid settings: $want"*) ;; *) fail "status did not report '$want': $out" ;; esac
+    "$E" profile ls >/dev/null 2>&1 && fail "profile ls took the file '$body'"
+    refuses_moves "$want" ABC prs-open leave
+  done <<'EOF'
+{"teams":5}|its "teams" is 5, which is not an object like {"ABC":{"moves":{"prs-open":"leave"}}}
+{"teams":{"abc":{"moves":{}}}}|its "teams" names "abc", which is not a Linear team key in upper case, like ABC
+{"teams":{"ABC":[]}}|its "teams" has ABC as [], which is not an object like {"moves":{"prs-open":"leave"}}
+{"teams":{"ABC":{"colour":"red"}}}|its "teams" gives ABC "colour", which a team does not have: a team has "moves" alone
+{"teams":{"ABC":{"moves":"QA"}}}|its "teams" has ABC's "moves" as "QA", which is not an object like {"prs-open":"leave"}
+{"teams":{"ABC":{"moves":{"todo":"QA"}}}}|its "teams" maps ABC's "todo", which is not a move: the moves are written-up, approved, started, built, reviewed, prs-open and merged
+{"teams":{"ABC":{"moves":{"approved":"QA"}}}}|its "teams" maps ABC's approved, which a team cannot map yet: it can map built, reviewed and prs-open
+{"teams":{"ABC":{"moves":{"prs-open":5}}}}|its "teams" maps ABC's prs-open to 5, which is not the name of a status or leave
+{"teams":{"ABC":{"moves":{"prs-open":" "}}}}|its "teams" maps ABC's prs-open to " ", which is not the name of a status or leave
+EOF
+  settings_file '{"teams":{"ABC":{"moves":{"built":"Code Review","prs-open":"leave"}}},"profiles":{"build":{"effort":"high"}}}'
+  "$E" status >/dev/null || fail "status reported a file with a good map"
+  "$E" profile ls >/dev/null || fail "profile ls refused a file with a good map"
+}
+
+case_linear_moves_needs_jq() {
+  "$E" install >/dev/null
+  hide_cmd jq
+  out=$("$E" linear moves ABC 2>&1) && fail "linear moves exited zero without jq: $out"
+  case $out in *"jq is not installed"*) ;; *) fail "did not say jq is missing: $out" ;; esac
+  refuses_moves 'jq is not installed' ABC prs-open leave
 }
 
 # --- how test runs use the processors ---------------------------------------
@@ -373,7 +579,7 @@ case_tests_share_and_queue_keep_the_rest() {
 case_tests_queue_makes_a_missing_file() {
   "$E" tests queue >/dev/null || fail "tests queue exited non-zero with no file"
   [ "$(jq -c '.tests' "$(settings)" 2>&1)" = '"queue"' ] || fail "the file made does not hold \"tests\": \"queue\": $(cat "$(settings)" 2>&1)"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
     fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
   tests_says queue
 }
@@ -502,7 +708,7 @@ case_approval_off_makes_a_missing_file() {
   "$E" approval --breakdown off >/dev/null || fail "approval --breakdown off exited non-zero with no file"
   [ "$(jq -c '.approval' "$(settings)" 2>&1)" = '{"breakdown":false}' ] ||
     fail "the file made does not hold \"approval\": {\"breakdown\": false}: $(cat "$(settings)" 2>&1)"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
     fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
   approval_says off
 }
@@ -734,7 +940,7 @@ case_billing_api_and_subscription_keep_the_rest() {
 case_billing_api_makes_a_missing_file() {
   "$E" billing api >/dev/null || fail "billing api exited non-zero with no file"
   [ "$(jq -c '.billing' "$(settings)" 2>&1)" = '"api"' ] || fail "the file made does not hold \"billing\": \"api\": $(cat "$(settings)" 2>&1)"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
     fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
   billing_says api
 }
@@ -905,7 +1111,7 @@ case_chain_off_and_on_keep_the_rest() {
 case_chain_off_makes_a_missing_file() {
   "$E" chain off >/dev/null || fail "chain off exited non-zero with no file"
   [ "$(jq -c '.chain' "$(settings)" 2>&1)" = false ] || fail "the file made does not hold \"chain\": false: $(cat "$(settings)" 2>&1)"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
     fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
   chain_says off
 }
@@ -1041,7 +1247,7 @@ case_stack_on_and_off_keep_the_rest() {
 case_stack_on_makes_a_missing_file() {
   "$E" stack on >/dev/null || fail "stack on exited non-zero with no file"
   [ "$(jq -c '.stack' "$(settings)" 2>&1)" = true ] || fail "the file made does not hold \"stack\": true: $(cat "$(settings)" 2>&1)"
-  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
     fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
   stack_says on
 }

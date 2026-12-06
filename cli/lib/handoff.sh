@@ -307,7 +307,7 @@ task_handoff() {
   for key in $HANDOFF_KEYS; do
     [ -z "${!key}" ] || printf '%s: %s\n' "$key" "${!key}"
   done
-  # The card moves in Linear at two hand-offs. The hand-off is recorded by
+  # The card moves in Linear at four hand-offs. The hand-off is recorded by
   # now, so a card that cannot be moved is a note, never a failure. It goes to
   # stderr, so that stdout is the block as it was recorded.
   #   - The human has approved the card, and its sub-issues exist when it was
@@ -315,8 +315,15 @@ task_handoff() {
   #     its sub-issues, moves to its team's first not-started status. Each
   #     card that was not moved is added to the row's flags too, after any the
   #     agent gave, so that `task log` shows it under the row once the tab
-  #     that said so has gone. sdlc-quick's approval of a quick card, quick
-  #     done with start next, moves it the same way: it has no sub-issues.
+  #     that said so has gone (handoff_move). sdlc-quick's approval of a
+  #     quick card, quick done with start next, moves it the same way: it has
+  #     no sub-issues.
+  #   - The build step has handed off done, or the review step has handed on
+  #     to pr: built and reviewed. Only a team's map moves a card then
+  #     (moves.sh), so the card moves only when its team maps the move, and
+  #     Linear is asked nothing when it does not. A card that was not moved,
+  #     such as for a name its team no longer has, is kept on the row's flags
+  #     as the approval's are.
   #   - Every pull request for the card has merged, so its work is finished.
   #     Whatever records the merge, ocnus's watch on the merges or a
   #     hand-off, moves the card to Done, and a slice's parent once its
@@ -328,21 +335,14 @@ task_handoff() {
   #     and its task is thrown away before its tab closes (start_close and
   #     task_close, in close.sh).
   if [ "$status" = done ] && [ "$next" = start ] && { [ "$step" = breakdown ] || [ "$step" = quick ]; }; then
-    local moves kept=''
-    moves=$(linear_move_note "$card" approved) || true
-    [ -z "$moves" ] || printf '%s\n' "$moves" >&2
-    while IFS= read -r line; do
-      [[ $line =~ $NOT_MOVED_RE ]] || continue
-      kept=${kept:+$kept; }$(plain_note "$line")
-    done <<< "$moves"
-    # The id is this row's, from sqlite3 itself; anything else is not used.
-    case $id in '' | *[!0-9]*) kept='' ;; esac
-    [ -z "$kept" ] ||
-      store "$STORE" "update handoffs set flags = coalesce(flags || '; ', '') || $(sql_str "$kept") where id = $id;" ||
-      printf 'could not add to the hand-off which cards were not moved, so task log does not show them\n' >&2
+    handoff_move "$card" approved "$id"
   elif [ "$status" = done ] && [ "$next" = merged ]; then
     merge_linear "$name" "$card" >&2
     [ "$step" != research ] || start_close "$name" "$card" "$(cd -P "$SPACES/$name" && pwd)" research >&2
+  elif [ "$step $status $next" = 'build done review' ]; then
+    ! moves_mapped "$card" built || handoff_move "$card" built "$id"
+  elif [ "$step $status $next" = 'review done pr' ]; then
+    ! moves_mapped "$card" reviewed || handoff_move "$card" reviewed "$id"
   fi
   # The pull requests wait on the human now, so ocnus's watch on the
   # merges runs, to record their merge, or to wake the agent for one closed
@@ -353,6 +353,26 @@ task_handoff() {
   elif [ "$step $status $next" = 'review done pr' ] && settings_load 2>/dev/null && [ "$SET_STACK" = true ]; then
     merges_wake
   fi
+}
+
+# Move the card in Linear as a hand-off is recorded, as linear_move_note
+# does, saying on stderr what happened to each card, and add each card that
+# was not moved to the row's flags, after any the agent gave, so that
+# `task log` shows it under the row once the tab that said so has gone.
+#   handoff_move <card ID, in upper case> <approved|built|reviewed> <the row's id>
+handoff_move() {
+  local card=$1 to=$2 id=$3 moves line kept=''
+  moves=$(linear_move_note "$card" "$to") || true
+  [ -z "$moves" ] || printf '%s\n' "$moves" >&2
+  while IFS= read -r line; do
+    [[ $line =~ $NOT_MOVED_RE ]] || continue
+    kept=${kept:+$kept; }$(plain_note "$line")
+  done <<< "$moves"
+  # The id is this row's, from sqlite3 itself; anything else is not used.
+  case $id in '' | *[!0-9]*) kept='' ;; esac
+  [ -z "$kept" ] ||
+    store "$STORE" "update handoffs set flags = coalesce(flags || '; ', '') || $(sql_str "$kept") where id = $id;" ||
+    printf 'could not add to the hand-off which cards were not moved, so task log does not show them\n' >&2
 }
 
 # Once every pull request for a card has merged and that is recorded, by
@@ -607,9 +627,9 @@ counts_none() {
 }
 
 # What the card list in Herdr shows of each card, for the list's JSON: SQL
-# for the table shows (card, stand, running, word, mark, need), a row for
-# each card. It reads the tables latest and agents, as counts_sql does, and
-# the card list draws it, holding no rules of its own.
+# for the table shows (card, stand, running, word, mark, need, close,
+# closing), a row for each card. It reads the tables latest and agents, as
+# counts_sql does, and the card list draws it, holding no rules of its own.
 #
 # stand is the step the card stands on (stand_sql). running is 1 while a tab
 # ocnus opened for the card is open for the phase going on: the tab its
@@ -639,6 +659,15 @@ counts_none() {
 # A card none of these holds for is not running, and its word, mark and need
 # are null. An approval and a merge are told as `task asks` tells them
 # (ask_kind_sql, in asks.sh).
+#
+# close is 1 when the card list offers Close on the card's row, which puts
+# its agent's session away (`task close --detach`, in close.sh): the card is
+# running in its write-up phase or for research, its agent looked for in the
+# tab named after the card (card_seen, in agents.sh), and it is Stuck, or its
+# agent's turn has ended there, idle or done, or no agent runs there, or a
+# close already waits for it. closing is 1 while such a close waits in
+# herdr-core for the agent's turn to end (the agents table's closing), when
+# the card list's Close reads Closing….
 cards_sql() {
   printf "shows as (
       select card, stand, running, word,
@@ -646,7 +675,10 @@ cards_sql() {
           when word = 'Working' then 'working' when word = 'Merge?' and ready = 1 then 'ready'
           else 'needs-human' end as mark,
         case word when 'Stuck' then 0 when 'Permission' then 1 when 'Approve?' then 1
-          when 'Asking' then 1 when 'Merge?' then 2 when 'Working' then 3 end as need
+          when 'Asking' then 1 when 'Merge?' then 2 when 'Working' then 3 end as need,
+        coalesce(running and step in ('new', 'define', 'plan', 'breakdown', 'research')
+          and (word = 'Stuck' or seen in ('idle', 'done', 'none') or closing), 0) as close,
+        closing
       from (
         select *,
           case when (doing is not null and doing not in ('blocked', 'asked')) or status = 'failed' then 'Stuck'
@@ -656,9 +688,10 @@ cards_sql() {
             when asked = 'merge' then 'Merge?'
             when running then 'Working' end as word
         from (
-          select latest.card as card, stand, status, coalesce(ready, 0) as ready,
+          select latest.card as card, latest.step as step, stand, status, coalesce(ready, 0) as ready,
             json_extract(agent, '\$.state') as doing, json_extract(agent, '\$.kind') as prompt,
             case when status = 'needs-human' then %s end as asked,
+            coalesce(seen, 'closed') as seen, coalesce(closing, 0) <> 0 as closing,
             coalesce(seen, 'closed') <> 'closed' and stand is not null
               and (stand <> 'start' or seen in ('working', 'blocked', 'error')) as running
           from latest left join agents using (card))))" "$(ask_kind_sql step options)"
@@ -671,7 +704,8 @@ cards_sql() {
 # as one line of JSON, with the agent beside where the card stands, and the
 # card's total as tokens and cost, each null when nothing is recorded, and
 # partial, true when a step of the card is not recorded; what the card list
-# in Herdr shows of it, its stand, running, word, mark and need (cards_sql);
+# in Herdr shows of it, its stand, running, word, mark and need, and whether
+# its row has Close and a close waits for it, close and closing (cards_sql);
 # and then counts: the eight steps in order, each with how many cards stand
 # on it, a mark for each card and its text (counts_sql).
 #   log_cards <space> <json: 1 or 0> <view>
@@ -692,7 +726,9 @@ log_cards() {
             'agent', json(agent), 'tokens', json(t.tokens), 'cost', json(t.cost),
             'partial', json(case when t.missing > 0 then 'true' else 'false' end),
             'stand', s.stand, 'running', json(case when s.running then 'true' else 'false' end),
-            'word', s.word, 'mark', s.mark, 'need', s.need) as c
+            'word', s.word, 'mark', s.mark, 'need', s.need,
+            'close', json(case when s.close then 'true' else 'false' end),
+            'closing', json(case when s.closing then 'true' else 'false' end)) as c
           from latest left join agents using (card) join told t on t.part = 2 and t.card = latest.card
             join shows s on s.card = latest.card
           order by at desc, latest.id desc)),

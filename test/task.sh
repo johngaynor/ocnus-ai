@@ -1843,15 +1843,16 @@ checkout_state() {
 # A card typed research gets the research agent in place of the write-up
 # agent: in the tab named after the card, in the card's task, in the
 # worktree of the space's one repo, with the research profile on the
-# write-up profile's model and effort, never the build's, and the research
-# first message, which names sdlc-research and none of the other steps'
-# skills. Its session is a write-up session, and its log starts with
-# research next. Claude Code asks once to trust the repo, as in any task of
-# one repo.
+# research profile's model and effort, set with `profile set research`,
+# never the write-up's or the build's, and the research first message, which
+# names sdlc-research and none of the other steps' skills. Its session is a
+# write-up session, and its log starts with research next. Claude Code asks
+# once to trust the repo, as in any task of one repo.
 case_task_new_starts_a_research_agent() {
   research_demo api
   local mcp="--mcp-config=$REPO/agents/linear-mcp.json" call task skill
-  "$E" profile set write-up model sonnet >/dev/null && "$E" profile set write-up effort high >/dev/null &&
+  "$E" profile set research model sonnet >/dev/null && "$E" profile set research effort high >/dev/null &&
+    "$E" profile set write-up model fable >/dev/null && "$E" profile set write-up effort medium >/dev/null &&
     "$E" profile set build model haiku >/dev/null && "$E" profile set build effort low >/dev/null ||
     fail "could not set the profiles"
   "$E" task new demo ABC-1 >"$TMP/out" 2>&1 || fail "task new exited non-zero: $(cat "$TMP/out")"
@@ -1860,7 +1861,7 @@ case_task_new_starts_a_research_agent() {
   [ "$(jq -r '.name + " " + .folder' <<< "$call")" = "ABC-1 $RT/api" ] ||
     fail "the tab is not ABC-1 in the worktree of api in the card's task: $call"
   [ "$(tab_argv)" = "[\"env\",\"-u\",\"ANTHROPIC_API_KEY\",\"-u\",\"ANTHROPIC_AUTH_TOKEN\",\"claude\",\"--agent=ocnus-research\",\"--strict-mcp-config\",\"$mcp\",\"--model=sonnet\",\"--effort=high\",$(usage_settings_json demo ABC-1 write-up subscription)]" ] ||
-    fail "the research agent did not start with its profile on the write-up's sonnet at high: $(tab_argv)"
+    fail "the research agent did not start with its profile on the research profile's sonnet at high: $(tab_argv)"
   [ "$(sessions_of ABC-1)" = "write-up claude $(cat "$TMP/tab-session")" ] ||
     fail "the agent's session is not recorded as a write-up session: $(sessions_of ABC-1)"
   task=$(jq -r '.task' <<< "$call")
@@ -4059,6 +4060,95 @@ case_task_close_ends_nothing_while_the_agent_runs() {
   close_term t1 program
   out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 2>&1) && fail "task close exited zero with a program in the tab: $out"
   ! grep -Eq '^(send |kill |app do )' "$TMP/hc-calls.log" || fail "ended a program that reports no status: $(close_order)"
+  # With --detach, as the card list's Close runs it, it says why on its
+  # error output, in its own words, for the card list to show, and neither
+  # ends nor waits for anything, here or in herdr-core.
+  : > "$TMP/hc-calls.log"
+  local err
+  err=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1 >/dev/null) &&
+    fail "task close --detach exited zero with a program in the tab: $err"
+  case $err in
+    "ocnus: t1, in ABC-122's write-up tab, runs a program that reports no status"*'Nothing was changed.') ;;
+    *) fail "task close --detach did not say why on its error output: $err" ;;
+  esac
+  ! grep -Eq '^(send |wait |kill |keys |interrupt |run |app do )' "$TMP/hc-calls.log" ||
+    fail "asked something of a terminal or tab, or started something: $(hc_calls)"
+}
+
+# With --detach, as the card list's Close runs it, an agent whose turn has
+# ended is put away at once, in the same run: /exit, then its shell, then
+# the tab named after the card closes, with nothing started in herdr-core,
+# so that what goes wrong comes back to the card list. Nothing else changes:
+# only ABC-122's write-up is touched, Linear is asked nothing, the store's
+# rows are as they were, and a research card that has not ended keeps its
+# task.
+case_task_close_detach_puts_an_ended_turn_away_at_once() {
+  research_demo api
+  "$E" task new demo ABC-1 >/dev/null 2>&1 || fail "task new exited non-zero for a research card"
+  [ -f "$RT/api/.git" ] || { fail "task new made no task: $(ls -A "$T" 2>&1)"; return; }
+  printf 'step: plan\nstatus: failed\nreason: the human closed the card\n' | "$E" task handoff demo ABC-122 >/dev/null ||
+    fail "could not record a hand-off for ABC-122"
+  stub_sleep
+  # The tabs write_up_tabs opens, and ABC-1's, t4, whose agent is idle.
+  core_terminals ABC-122:t1 ABC-2:t2 abc-122-x:t3 ABC-1:t4
+  herdr_tabs ABC-122:t1 ABC-2:t2 abc-122-x:t3 ABC-1:t4
+  close_term t1 idle; close_term t2 done; close_term t3 working; close_term t4 idle
+  close_term t1 shell after-send; close_term t4 shell after-send
+  app_in_hc_log
+  local rows out
+  rows=$(store_q 'select * from handoffs order by id')
+  : > "$TMP/hc-calls.log"; rm -f "$TMP/curl-calls.log"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) || fail "task close --detach exited non-zero: $out"
+  [ "$(close_order)" = 'get t1 --json
+send t1 /exit
+get t1 --json
+app do tab.close {"id":"tb-ABC-122"}
+kill t1' ] || fail "did not send /exit at once, wait for the shell, then close the tab: $(close_order)"
+  ! grep -Eq '^(wait|run) ' "$TMP/hc-calls.log" || fail "waited, or started something in herdr-core: $(hc_calls)"
+  ! grep -Eq '^(wait|send|kill) t4' "$TMP/hc-calls.log" || fail "asked something of ABC-1's tab: $(hc_calls)"
+  close_left_the_rest
+  case $out in *"/exit"*"closing ABC-122"*"Put away ABC-122's write-up session") ;; *) fail "did not say what it did: $out" ;; esac
+  [ "$(curl_count)" = 0 ] || fail "asked Linear something: $(curl_calls)"
+  [ "$(store_q 'select * from handoffs order by id')" = "$rows" ] || fail "the store's rows changed: $(store_q 'select * from handoffs')"
+  # A research card that has not ended keeps its task.
+  : > "$TMP/hc-calls.log"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --detach 2>&1) || fail "task close --detach exited non-zero for a research card: $out"
+  grep -qxF 'app do tab.close {"id":"tb-ABC-1"}' "$TMP/hc-calls.log" || fail "did not close the research card's tab: $(hc_calls)"
+  [ -f "$RT/api/.git" ] || fail "threw away the task of a research card that has not ended: $out"
+  [ "$(curl_count)" = 0 ] || fail "asked Linear something for the research card: $(curl_calls)"
+}
+
+# With --detach, an agent whose turn goes on is never ended, nor waited for
+# in the run: herdr-core is given the wait, as `task start` gives it, in one
+# hc run named ocnus-close-abc-122 that runs `task close demo ABC-122`,
+# detached, with no labels, and the run exits 0 having sent nothing and
+# ended nothing. A second press, while that close waits, says so and starts
+# nothing more. When herdr-core cannot start it, the run fails, saying why,
+# and the tab stays.
+case_task_close_detach_hands_a_turn_that_goes_on_to_herdr_core() {
+  close_demo working
+  local out run
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) || fail "task close --detach exited non-zero: $out"
+  [ "$(grep -c '' "$TMP/hc-runs.jsonl" 2>/dev/null)" = 1 ] || { fail "did not start one thing in herdr-core: $(cat "$TMP/hc-runs.jsonl" 2>&1)"; return; }
+  run=$(close_run ABC-122)
+  [ -n "$run" ] || { fail "did not start task close for ABC-122: $(cat "$TMP/hc-runs.jsonl")"; return; }
+  close_started "$run" ABC-122
+  ! grep -Eq '^(send|wait|kill|keys|interrupt) |^app do ' "$TMP/hc-calls.log" || fail "ended or waited for something: $(hc_calls)"
+  case $out in *"ABC-122's write-up session is put away once its agent's turn ends"*) ;; *) fail "did not say herdr-core waits for the turn: $out" ;; esac
+  # A second press, while that close waits.
+  close_waits ABC-122
+  : > "$TMP/hc-calls.log"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) || fail "a second task close --detach exited non-zero: $out"
+  case $out in *"ABC-122's write-up session is already waiting to be put away"*) ;; *) fail "did not say a close is already waiting: $out" ;; esac
+  [ "$(grep -c '' "$TMP/hc-runs.jsonl")" = 1 ] || fail "started something more: $(cat "$TMP/hc-runs.jsonl")"
+  ! grep -Eq '^(send|wait|kill) |^app do ' "$TMP/hc-calls.log" || fail "ended or waited for something at the second press: $(hc_calls)"
+  # herdr-core cannot start it.
+  close_ends ABC-122
+  : > "$TMP/hc-live-ocnus-close-abc-122"
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1 >/dev/null) &&
+    fail "task close --detach exited zero when herdr-core could not start the close: $out"
+  case $out in "ocnus: ABC-122's write-up session stays open: herdr-core could not start what puts it away"*) ;; *) fail "did not say why on its error output: $out" ;; esac
+  ! grep -Eq '^(send|wait|kill) |^app do ' "$TMP/hc-calls.log" || fail "ended or waited for something when herdr-core could not start the close: $(hc_calls)"
 }
 
 # Run in the write-up tab itself, it would wait on its own turn: it refuses,
