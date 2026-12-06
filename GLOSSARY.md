@@ -308,8 +308,8 @@ time on the host and the rest.
 
 ## Test run
 
-One run of a repo's tests, whole suite or part, such as `npm test` or
-`npm test -- task`. The ones an agent starts through `ocnus tests run`
+One run of a repo's tests, whole suite or part, such as `npm test` or `npm test -- task-start`.
+The ones an agent starts through `ocnus tests run`
 go in the host's readings, named by their card and repo. A test run is not
 a test case, one of the cases a run runs, and not an entry in the
 `test-runs` pool, through which the runs of ocnus's own tests share the

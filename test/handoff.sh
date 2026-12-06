@@ -217,8 +217,8 @@ status: done' 2>&1); then fail "accepted a broken block"; fi
   case $out in *'next'*) ;; *) fail "did not check the block first: $out" ;; esac
 }
 
-# A machine that is set up, as in the task tests: skills linked, an agent on
-# PATH, and herdr-core running.
+# A machine that is set up, as in the tests of the task-* areas: skills
+# linked, an agent on PATH, and herdr-core running.
 started_demo() {
   "$E" install >/dev/null
   demo
