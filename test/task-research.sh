@@ -297,6 +297,38 @@ case_task_close_throws_an_ended_task_away_with_no_tab() {
   [ -d "$T/abc-2-y/api" ] || fail "threw away a feat card's task: $out"
 }
 
+# A research card the human canceled ends as one they closed as done does,
+# research done with merged next, with closed: canceled on the row: task
+# close throws its task away the same way, here at once with no tab of the
+# card's open, though the agent's runs left files in it. No worktree or
+# branch is left in the repo, and its own checkout is as it was. Before this
+# change no block could say canceled, so no such row was recorded.
+case_task_close_throws_a_canceled_research_task_away() {
+  research_demo api
+  local out before
+  git clone -q "$API.origin.git" "$TMP/other"
+  echo 'id,total' > "$TMP/other/orders.csv"
+  git -C "$TMP/other" add orders.csv
+  git -C "$TMP/other" -c user.name=t -c user.email=t@t commit -q -m orders
+  git -C "$TMP/other" push -q origin main
+  "$E" task new demo ABC-1 >/dev/null 2>&1 || fail "task new exited non-zero"
+  [ -f "$RT/api/.git" ] || { fail "task new made no task: $(ls -A "$T" 2>&1)"; return; }
+  before=$(checkout_state "$API")
+  runs_leave_files
+  stub_sleep; core_terminals; herdr_tabs
+  store_q "insert into handoffs (at, space, card, step, status, next, closed)
+    values ('$(date -u +%Y-%m-%dT%H:%M:%SZ)', 'demo', 'ABC-1', 'research', 'done', 'merged', 'canceled');" >/dev/null ||
+    { fail "could not record the canceled end"; return; }
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 2>&1) || fail "task close exited non-zero for a canceled card: $out"
+  case $out in
+    *'Nothing to put away'*"Throwing away ABC-1's task, tasks/abc-1-how-are-orders-exported"*'worktree  api removed'*'folder    tasks/abc-1-how-are-orders-exported removed'*) ;;
+    *) fail "did not throw the canceled card's task away: $out" ;;
+  esac
+  [ ! -e "$RT" ] || fail "left the task: $(ls -A "$RT" 2>&1)"
+  [ "$(worktrees_of "$API")" = 1 ] || fail "left a worktree: $(git -C "$API" worktree list)"
+  [ "$(checkout_state "$API")" = "$before" ] || fail "the repo's own checkout, or a branch here or on origin, changed: $(checkout_state "$API")"
+}
+
 # A worktree in the task that is not as task new made it, here one the
 # agent put on a branch, which may hold work and would be left behind, keeps
 # the whole task, which task close names, with why: the tab still closes,

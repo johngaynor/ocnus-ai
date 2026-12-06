@@ -2147,7 +2147,9 @@ linear_comment() {
 # no team's map changes it: it takes a card that is still open to its team's
 # first canceled status, as the build phase's agent does once the human has
 # it cancel a slice built on a pull request closed without merging
-# (prompts/task-build.md).
+# (prompts/task-build.md), and as the end of a card the human said to cancel
+# before it was built does, with closed: canceled (task_handoff, in
+# handoff.sh).
 
 # The kinds of status a card moves through, in order. A card in a completed
 # status, or one of any other kind, is closed.
@@ -2506,7 +2508,7 @@ first_sentence() {
 # linear_move said, one line for each card, with only the first sentence of
 # why a card was not moved, and returns 1 when a card was not moved. The
 # space, at merged, is the one the merge was recorded in (linear_move).
-#   linear_move_note <card ID, in upper case> <written-up|approved|started|built|reviewed|merged|completed> [<space>]
+#   linear_move_note <card ID, in upper case> <written-up|approved|started|built|reviewed|merged|completed|canceled> [<space>]
 linear_move_note() {
   local out line rc=0
   out=$(linear_move "$1" "$2" "${3:-}" 2>&1) || rc=1

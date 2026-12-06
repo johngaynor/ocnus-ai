@@ -7,7 +7,7 @@ One command ends the session and closes its tab.
 The card list's Close runs it too, with `--detach`, for a card that is Stuck or whose agent's turn has ended, so that you can put its session away from its row in Agents (see [The card list](mods/card-list.md#the-card-list)).
 For a card in its build phase, that is its build session, in its task's tab: the command ends it and closes that tab the same way, and leaves the task as it is.
 A research card's session, in a tab of the same name, has nothing left to do once you have closed the card, so `task handoff` runs the same command the same way once it has recorded the card's end, and the command calls it the research session (see [Research cards](research-cards.md)).
-Nor has a write-up session once you have told its agent at define, plan or breakdown that the card is done, so `task handoff` runs the command with `--write-up`, the same way, once it has recorded that end (see [Hand-offs: cards closed before they are built](hand-offs/closed-cards.md)).
+Nor has a write-up session once you have told its agent at define, plan or breakdown that the card is done, or to cancel it, so `task handoff` runs the command with `--write-up`, the same way, once it has recorded that end (see [Hand-offs: cards closed before they are built](hand-offs/closed-cards.md)).
 For a research card that has ended, the command also throws away the task `task new` made for it, once the research agent has exited and before it closes the tab, or at once when no tab of the card's is open.
 
 ```sh
