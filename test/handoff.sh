@@ -4479,7 +4479,8 @@ asks_at() {
      values ('$1', 'demo', 'ABC-122', '$2', 'needs-human', 'Which one?', '$3');"
 }
 # The options sdlc-breakdown and sdlc-pr record when they ask for the
-# approval and wait for the merge, as test/skills.sh pins them.
+# approval and wait for the merge, as test/skills-breakdown.sh and
+# test/skills-pr.sh pin them.
 APPROVE='approve | change breakdown | change plan | change specification'
 MERGE='merged | a change you want made | stop here'
 

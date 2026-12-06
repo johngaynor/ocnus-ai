@@ -26,7 +26,7 @@ The tests of the areas below use the real tools listed after each area, which ha
 - `progress`: `jq`, `perl`, `ps`, `script`, `sqlite3` and `stty`
 - `release`: `git` and `jq`
 - `runner`: `jq` and `perl`
-- `skills`: `jq`
+- `skills-profiles`: `jq`
 - `stack`: `git`, `jq` and `sqlite3`
 - `task-agent`: `git`, `jq` and `sqlite3`
 - `task-billing`: `jq` and `sqlite3`

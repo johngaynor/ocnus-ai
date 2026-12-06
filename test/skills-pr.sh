@@ -1,0 +1,608 @@
+# Tests for what sdlc-pr says: what it checks before it pushes, the pull
+# requests it opens and the card it moves, its wait for the merge, which
+# ocnus's watch records, a change asked for in the tab, and bringing a
+# branch up to date, before its first push and once it is in conflict. No
+# agent merges a pull request.
+# No agent runs here: these only read the text. Sourced by test/run.sh.
+
+# What the skills areas share.
+# shellcheck source=/dev/null
+. "${BASH_SOURCE[0]%/*}/shared/skills.sh"
+
+# The pull request goes up only for work the review passed, from the Review
+# the review wrote on the card. The skill says so in its first section,
+# before any step that pushes.
+case_pr_opens_nothing_unless_the_review_met_every_item() {
+  local first
+  first=$(awk '/^## / { if (on) exit; on = 1 } on' "$REPO/skills/sdlc-pr/SKILL.md")
+  case $first in
+    '## Before you push anything'*) ;;
+    *) fail "sdlc-pr's first section is not 'Before you push anything'" ;;
+  esac
+  case $first in
+    *'Open nothing unless the Review'*) ;;
+    *) fail "sdlc-pr's first section does not say to open nothing unless the Review passed the work" ;;
+  esac
+  case $first in
+    *'**Not met.**'*'`failed`'*) ;;
+    *) fail "sdlc-pr's first section does not hand a Review with an item not met off as failed" ;;
+  esac
+}
+
+# Only the repos the work changed get a pull request: the worktrees whose
+# branch has commits the default branch does not.
+case_pr_pushes_only_the_worktrees_with_commits() {
+  local skill=$REPO/skills/sdlc-pr/SKILL.md
+  grep -qF 'commits ahead of the default branch' "$skill" ||
+    fail "sdlc-pr does not find the worktrees with commits ahead of the default branch"
+  grep -qF 'and no other' "$skill" || fail "sdlc-pr does not say to push those worktrees and no other"
+  grep -qF 'git log --oneline origin/' "$skill" || fail "sdlc-pr does not say how to find the commits"
+}
+
+# A pull request follows the repo's own rules, and says, for each Done when
+# item, how the review step showed it.
+case_pr_follows_the_repos_rules_for_pull_requests() {
+  local skill=$REPO/skills/sdlc-pr/SKILL.md want
+  for want in 'CLAUDE.md' 'CONTRIBUTING' '.github/pull_request_template.md' \
+      'links the card' 'each Done when item' 'how the review step showed it' 'left to the human'; do
+    grep -qF -- "$want" "$skill" || fail "sdlc-pr does not mention $want"
+  done
+  # A description written on the command line would have its backticks run
+  # by the shell, so it goes in a file.
+  grep -qF -- '--body-file' "$skill" || fail "sdlc-pr does not give the description as a file"
+}
+
+# While the pull requests wait, the agent runs no watch of its own:
+# ocnus's watch on the merges is the only one. The wait hands off
+# needs-human with the links, saying that ocnus's watch records the
+# merge, and runs nothing in the background. Told "merged", the agent records
+# the answer, hands off needs-human again, saying ocnus's watch records
+# the merge within a minute, and does nothing more: it checks nothing on
+# GitHub, records no merge and runs no `task finish`. Nothing in the skill
+# names `task watch`, which is gone.
+case_pr_waits_without_a_watch_of_its_own() {
+  local skill=$REPO/skills/sdlc-pr/SKILL.md wait merged
+  wait=$(pr_wait_section)
+  [ -n "$wait" ] || { fail "sdlc-pr has no section that waits for the merge"; return; }
+  printf '%s\n' "$wait" | grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" |
+    grep -qx 'status: needs-human' || fail "sdlc-pr does not show its needs-human hand-off with the links"
+  printf '%s\n' "$wait" | grep -E '^question: Merge ' | grep -qF "ocnus's watch" ||
+    fail "sdlc-pr's question does not say that ocnus's watch records the merge"
+  printf '%s\n' "$wait" | grep -qx 'options: merged | a change you want made | stop here' ||
+    fail "sdlc-pr's wait does not take merged, a change or stop"
+  case $wait in *'`ocnus task merges`'*) ;; *) fail "sdlc-pr's wait does not name ocnus's watch, ocnus task merges" ;; esac
+  case $wait in *'run nothing in the background'*) ;; *) fail "sdlc-pr's wait does not say to run nothing in the background" ;; esac
+  ! grep -qF 'task watch' "$skill" || fail "sdlc-pr still names task watch: $(grep -nF 'task watch' "$skill")"
+  ! grep -qF 'run_in_background' "$skill" || fail "sdlc-pr still runs something in the background"
+  merged=$(printf '%s\n' "$wait" | awk '/^- \*\*They say it has merged/ { on = 1; print; next } on && /^- \*\*/ { exit } on')
+  [ -n "$merged" ] || { fail "sdlc-pr does not say what to do when the human says it has merged"; return; }
+  case $wait in
+    *'When the human answers in the tab, record the answer first'*'They say it has merged'*) ;;
+    *) fail "sdlc-pr does not record the human's answer before it hands off again" ;;
+  esac
+  case $merged in *'`needs-human` again'*) ;; *) fail "sdlc-pr does not hand off needs-human again when told it has merged" ;; esac
+  case $merged in
+    *"ocnus's watch records the merge within a minute"*) ;;
+    *) fail "sdlc-pr does not say that ocnus's watch records the merge within a minute" ;;
+  esac
+  case $merged in
+    *'record no merge and run no `task finish`'*) ;;
+    *) fail "sdlc-pr does not say to record no merge and run no task finish when told it has merged" ;;
+  esac
+  case $merged in *'--once'* | *'gh pr view'*) fail "sdlc-pr still checks GitHub when told it has merged: $merged" ;; esac
+  grep -E '^\| The human says it has merged' "$skill" | grep -qF '`needs-human` again' ||
+    fail "sdlc-pr's 'If something goes wrong' has no row that hands off needs-human again when told it has merged"
+}
+
+# When ocnus's watch wakes the agent for a pull request closed without
+# merging, the agent records that, then asks the human whether to stop. Such
+# a card never reaches section 7, so the task stays: it runs no `task finish`.
+case_pr_asks_when_a_pull_request_is_closed() {
+  local wait closed
+  wait=$(pr_wait_section)
+  case $wait in
+    *'status: answered'*"\`closed on GitHub, seen by ocnus's watch, <its link>\`"*) ;;
+    *) fail "sdlc-pr does not record answered, closed on GitHub, when ocnus's watch wakes it for a closed one" ;;
+  esac
+  # What to do for it, from its bullet to the next one or the paragraph after.
+  closed=$(printf '%s\n' "$wait" | awk '/^- \*\*A pull request closed without merging/ { on = 1; print; next }
+    on && (/^- \*\*/ || /^$/) { exit } on')
+  [ -n "$closed" ] || { fail "sdlc-pr does not say what to do for a pull request closed without merging"; return; }
+  case $closed in
+    *'whether to stop'*'`needs-human`'* | *'`needs-human`'*'whether to stop'*) ;;
+    *) fail "sdlc-pr does not ask the human whether to stop when a pull request was closed" ;;
+  esac
+  case $closed in
+    *'no `task finish`'*) ;;
+    *) fail "sdlc-pr does not say it runs no task finish for a pull request closed without merging" ;;
+  esac
+  grep -E '^\| A pull request was closed without merging' "$REPO/skills/sdlc-pr/SKILL.md" |
+    grep -qF 'no `task finish`' ||
+    fail "sdlc-pr's 'If something goes wrong' row for a closed pull request does not say it runs no task finish"
+}
+
+# ocnus's watch records the merge, and once it has, `task handoff`
+# refuses the agent's blocks. The agent knows that refusal: the merge is
+# recorded, so it records nothing more and runs no `task finish`, both in
+# section 7 and in its table of what goes wrong.
+case_pr_knows_a_merge_ocnus_recorded() {
+  local section row
+  case $(pr_wait_section) in
+    *'`ocnus task merges`'*) ;;
+    *) fail "sdlc-pr's wait does not say that ocnus's watch records the merge" ;;
+  esac
+  section=$(pr_section 7)
+  case $section in
+    *'`ocnus task handoff` refuses a block, saying that the card'\''s merge is recorded already'*'ecord nothing more for the card, and run no `task finish`'*) ;;
+    *) fail "sdlc-pr's section 7 does not say what to do when task handoff says the merge is recorded already" ;;
+  esac
+  row=$(grep -E '^\| `ocnus task handoff` refuses a block, saying that the card'\''s merge is recorded already' "$REPO/skills/sdlc-pr/SKILL.md")
+  [ -n "$row" ] || { fail "sdlc-pr's 'If something goes wrong' has no row for a merge recorded already"; return; }
+  case $row in
+    *'Record nothing more for the card, and run no `task finish`'*) ;;
+    *) fail "sdlc-pr's row for a merge recorded already does not say to record nothing more and run no task finish: $row" ;;
+  esac
+  # What the skill says the refusal reads like is what `task handoff` says.
+  grep -qF "merge is recorded already, so this hand-off was not recorded" "$REPO/cli/lib/handoff.sh" ||
+    fail "task handoff does not say that the merge is recorded already, as sdlc-pr expects"
+}
+
+# ocnus's watch wakes the agent when a pull request comes into conflict
+# or is closed without merging: a message in the tab that starts with
+# ocnus-merges:, or for a session that had exited, `task build
+# --continue` with it. The agent records the answer, seen by ocnus's
+# watch, then takes it up, starting no watch: it brings one in conflict up to
+# date as section 8 says, or asks the human whether to stop for a closed one.
+# So say its wait and its table of what goes wrong, and the message is the
+# one ocnus's watch sends, which starts no watch either.
+case_pr_takes_a_wake_from_ocnus_watch() {
+  local skill=$REPO/skills/sdlc-pr/SKILL.md wait wake want row
+  wait=$(pr_wait_section)
+  for want in '`ocnus-merges:`' 'ocnus task build <space> <card ID> --continue' \
+    'not the human'\''s answer' 'status: answered' \
+    "answer: in conflict on GitHub, seen by ocnus's watch, <its link>" \
+    "\`closed on GitHub, seen by ocnus's watch, <its link>\`" \
+    'Then take it up, starting no watch' \
+    '- **A pull request in conflict.** Bring it up to date as section 8' \
+    '- **A pull request closed without merging.** Ask the human whether to stop'; do
+    case $wait in *"$want"*) ;; *) fail "sdlc-pr's wait does not say: $want" ;; esac
+  done
+  # From where the wake is told of to the end of the wait: no watch, and
+  # nothing in the background.
+  wake=$(printf '%s\n' "$wait" | awk '/ocnus'\''s watch wakes you/ { on = 1 } on')
+  [ -n "$wake" ] || fail "sdlc-pr's wait does not say that ocnus's watch wakes it"
+  case $wake in *'background'* | *'watch again'*) fail "sdlc-pr still starts a watch when woken: $wake" ;; esac
+  row=$(grep -E '^\| A message from `ocnus-merges` in the tab' "$skill")
+  [ -n "$row" ] || { fail "sdlc-pr's 'If something goes wrong' has no row for a message from ocnus-merges"; return; }
+  for want in "\`in conflict on GitHub, seen by ocnus's watch, <its link>\`" \
+    "\`closed on GitHub, seen by ocnus's watch, <its link>\`" \
+    'section 8' 'ask the human whether to stop' 'Start no watch'; do
+    case $row in *"$want"*) ;; *) fail "sdlc-pr's row for a message from ocnus-merges does not say: $want" ;; esac
+  done
+  case $row in *'Start the watch again'* | *'background'*) fail "sdlc-pr's row for a message from ocnus-merges still starts a watch: $row" ;; esac
+  # The message the skill names is the one ocnus's watch sends, and the
+  # answers it records are the ones that keep the watch from waking it again.
+  grep -qF 'msg="ocnus-merges: $target ' "$REPO/cli/lib/merges.sh" ||
+    fail "ocnus's watch does not send a message that starts with ocnus-merges:, as sdlc-pr expects"
+  ! grep -F 'msg="ocnus-merges: ' "$REPO/cli/lib/merges.sh" | grep -qF 'watch' ||
+    fail "ocnus's watch sends a message that names a watch: $(grep -F 'msg="ocnus-merges: ' "$REPO/cli/lib/merges.sh")"
+  grep -qF "said='in conflict on GitHub'" "$REPO/cli/lib/merges.sh" && grep -qF "said='closed on GitHub'" "$REPO/cli/lib/merges.sh" ||
+    fail "ocnus's watch does not know the answers sdlc-pr records for what it was woken for"
+}
+
+# The human merges. No agent does, by hand or by auto-merge.
+case_no_agent_merges_a_pull_request() {
+  local skill=$REPO/skills/sdlc-pr/SKILL.md line
+  grep -qF 'Never run `gh pr merge`' "$skill" || fail "sdlc-pr does not say never to run gh pr merge"
+  grep -qF 'auto-merge' "$skill" || fail "sdlc-pr does not say never to turn on auto-merge"
+  # Any other line that names the command says never to run it.
+  while IFS= read -r line; do
+    case $line in *[Nn]ever*) ;; *) fail "sdlc-pr names gh pr merge without saying never: $line" ;; esac
+  done < <(grep -F 'gh pr merge' "$skill")
+}
+
+# While the pull requests wait to be merged, the human can ask in the tab for a
+# change instead. It goes into the same pull request: made on the task's
+# branch with its test, committed, pushed, added to the description, and then
+# the agent waits again. That no push is forced is checked for the whole skill
+# in case_pr_checks_it_can_push_before_pushing.
+case_pr_makes_a_change_asked_for_in_the_tab() {
+  local skill=$REPO/skills/sdlc-pr/SKILL.md section want
+  # The wait names a change as one of its answers.
+  grep -A5 -F "ocnus task handoff <space> <card ID> <<'EOF'" "$skill" |
+    grep -E '^options: merged \|' | grep -q 'change' ||
+    fail "sdlc-pr's wait for the merge does not name a change as an answer"
+  # The section that makes a change, from its heading to the next one.
+  section=$(awk '/^## / { if (on) exit } /^## [0-9]+\. Make a change/ { on = 1 } on' "$skill")
+  [ -n "$section" ] || fail "sdlc-pr has no section that makes a change asked for in the tab"
+  for want in "task's branch" 'whole test suite' 'git commit' 'git push' \
+      'gh pr edit' '--body-file' 'Ask first' 'Done when item' 'new dependency'; do
+    case $section in
+      *"$want"*) ;;
+      *) fail "sdlc-pr's section that makes a change does not mention $want" ;;
+    esac
+  done
+  # Once the change is pushed, the agent waits for the merge again.
+  case $section in
+    *'`needs-human` again'*) ;;
+    *) fail "sdlc-pr does not hand off needs-human again once the change is pushed" ;;
+  esac
+}
+
+# Once every pull request has merged, ocnus's watch records the merge,
+# done with merged next, and finishes the task with `task finish`, which
+# closes the agent's tab: the agent records no merge and runs no `task
+# finish`, whatever happens. Section 7 says so, and shows what the watch
+# records, and the task-build prompt leaves both to the watch too. Before
+# this change, the agent recorded the merge its own watch saw, then ran
+# `task finish` as its last command.
+case_pr_leaves_the_merge_to_ocnus_watch() {
+  local skill=$REPO/skills/sdlc-pr/SKILL.md section prompt=$REPO/prompts/task-build.md
+  section=$(pr_section 7)
+  [ -n "$section" ] || { fail "sdlc-pr has no section 7"; return; }
+  case $section in
+    *'Record no merge, and run no `task finish`: ocnus'\''s watch does both'*) ;;
+    *) fail "sdlc-pr's section 7 does not leave the merge and task finish to ocnus's watch" ;;
+  esac
+  printf '%s\n' "$section" | grep -A1 -x 'status: done' | grep -qx 'next: merged' ||
+    fail "sdlc-pr's section 7 does not show the watch's done hand-off with next: merged"
+  case $section in
+    *"merged on GitHub, seen by ocnus's watch"*) ;;
+    *) fail "sdlc-pr's section 7 does not name the answer ocnus's watch records" ;;
+  esac
+  grep -qF "MERGES_ANSWER=\"merged on GitHub, seen by ocnus's watch\"" "$REPO/cli/lib/merges.sh" ||
+    fail "ocnus's watch does not record the answer sdlc-pr names"
+  case $section in
+    *'the watch finishes the task, with `ocnus task finish <space> <card ID>`'*) ;;
+    *) fail "sdlc-pr's section 7 does not say that ocnus's watch finishes the task" ;;
+  esac
+  case $section in
+    *"ocnus task handoff <space> <card ID> <<'EOF'"*) fail "sdlc-pr's section 7 still has the agent record a hand-off" ;;
+  esac
+  ! grep -qx 'ocnus task finish <space> <card ID>' "$skill" || fail "sdlc-pr still runs ocnus task finish"
+  ! grep -qF 'answer: merged on GitHub, seen by the watch' "$skill" || fail "sdlc-pr still records the merge itself"
+  case $(profile_field "$skill" description) in
+    *'recording the merge once GitHub shows it'*) fail "sdlc-pr's description still says it records the merge" ;;
+    *"ocnus's watch"*) ;;
+    *) fail "sdlc-pr's description does not say that ocnus's watch records the merge" ;;
+  esac
+  # The prompt leaves the merge and the task to ocnus's watch.
+  grep -F 'next: merged' "$prompt" | grep -qF "ocnus's watch" ||
+    fail "the task-build prompt does not say that ocnus's watch records the merge"
+  grep -qF 'ocnus task finish {space} {card}' "$prompt" ||
+    fail "the task-build prompt does not name the task finish that ends the run"
+  ! grep -qF 'Then finish the task with' "$prompt" || fail "the task-build prompt still has the agent finish the task"
+  grep -qF 'run no `task finish`' "$prompt" || fail "the task-build prompt does not say to run no task finish"
+}
+
+# When finishing the task would lose work, `task finish` removes nothing and
+# names it, and ocnus's watch leaves the task, with all it named on the
+# merge's flags. The agent records no other hand-off for it, and changes
+# nothing more: what to keep is the human's call.
+case_pr_says_what_finish_would_lose() {
+  local section want
+  section=$(pr_section 7)
+  for want in 'removes nothing' 'everything it named'; do
+    case $section in
+      *"$want"*) ;;
+      *) fail "sdlc-pr's section 7 does not say, for a task finish that refuses: $want" ;;
+    esac
+  done
+  case $section in
+    *[Cc]'hange nothing more'*) ;;
+    *) fail "sdlc-pr's section 7 does not say to change nothing more when task finish refuses" ;;
+  esac
+  # It records no hand-off for it: the merge is recorded already.
+  case $section in
+    *'no other hand-off'*) ;;
+    *) fail "sdlc-pr's section 7 does not say to record no other hand-off when task finish refuses" ;;
+  esac
+  grep -E '^\| `task finish` ' "$REPO/skills/sdlc-pr/SKILL.md" | grep -qF 'everything it named' ||
+    fail "sdlc-pr's 'If something goes wrong' has no row for a task finish that refuses"
+}
+
+# When ocnus's watch wakes the agent for a pull request in conflict with
+# its default branch, the agent records that as the answer and brings it up
+# to date without asking: it merges the default branch in, never by a rebase,
+# which would need a forced push, runs the whole test suite and commits the
+# merge, pushing nothing, then hands off done with review next. The review
+# checks the merge again and says so on its round line. Back in pr, the pull
+# request is open already: it pushes only a branch that moved, keeps the
+# description's added lines, adds one under Brought up to date:, and waits
+# again.
+case_pr_brings_a_conflicting_branch_up_to_date() {
+  local skill=$REPO/skills/sdlc-pr/SKILL.md wait ended section open want
+  wait=$(pr_wait_section)
+  ended=$(printf '%s\n' "$wait" | awk '/^- \*\*A pull request in conflict/ { on = 1; print; next } on && (/^- \*\*/ || /^$/) { exit } on')
+  [ -n "$ended" ] || fail "sdlc-pr does not say what to do when ocnus's watch wakes it for a conflict"
+  case $wait in
+    *'status: answered'*'answer: in conflict on GitHub'*'- **A pull request in conflict.**'*'Bring a pull request up to date'*) ;;
+    *) fail "sdlc-pr does not record a conflict ocnus's watch sees as the answer, then bring the pull request up to date" ;;
+  esac
+  case $ended in *'without asking the human'*) ;; *) fail "sdlc-pr asks the human before it brings a pull request up to date" ;; esac
+  case $(pr_section 8) in *'waits for the merge again'*) ;; *) fail "sdlc-pr does not wait again once the pull request is brought up to date" ;; esac
+
+  section=$(pr_up_to_date_section)
+  [ -n "$section" ] || { fail "sdlc-pr has no section that brings a pull request up to date"; return; }
+  for want in 'without asking the human' 'no conflict gets no push' 'git fetch origin' \
+      'git merge origin/<default branch>' 'never a rebase' 'whole test suite' 'git commit' 'Push nothing'; do
+    case $section in
+      *"$want"*) ;;
+      *) fail "sdlc-pr's section that brings a pull request up to date does not mention $want" ;;
+    esac
+  done
+  case $section in *'git rebase'* | *'git push'*) fail "sdlc-pr's section that brings a pull request up to date rebases or pushes" ;; esac
+  printf '%s\n' "$section" | grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" |
+    grep -A1 -x 'status: done' | grep -qx 'next: review' ||
+    fail "sdlc-pr's section that brings a pull request up to date does not hand off done with review next"
+  printf '%s\n' "$section" | grep -A4 -F "ocnus task handoff <space> <card ID> <<'EOF'" |
+    grep -E '^summary: ' | grep 'files that conflicted' | grep -q 'what the fix changed' ||
+    fail "sdlc-pr's done hand-off for a merge does not name the files that conflicted and what the fix changed"
+
+  # The suite runs once on the merge: the review step relies on this run.
+  case $section in
+    *'relies on this run, so the suite runs once on the merge'*) ;;
+    *) fail "sdlc-pr's section that brings a pull request up to date does not say the review step relies on its run" ;;
+  esac
+
+  # The review it hands on to checks the merge, and says so.
+  grep -qF 'default branch was merged in' "$REPO/skills/sdlc-review/SKILL.md" ||
+    fail "sdlc-review does not say on its round line that the default branch was merged in"
+  grep -F '`review` is the sdlc-review skill' "$REPO/prompts/task-build.md" | grep -qF 'from sdlc-pr' ||
+    fail "the task-build prompt does not say review may come next from sdlc-pr"
+
+  # Back in pr, with the pull request open already.
+  open=$(pr_section 4)
+  for want in 'already has an open pull request' 'origin/<branch>..HEAD' 'push nothing in that worktree' \
+      '**Changes asked for:**' '**Brought up to date:**' 'files that conflicted' 'what the fix changed'; do
+    case $open in
+      *"$want"*) ;;
+      *) fail "sdlc-pr's section 4 does not mention, for a pull request already open: $want" ;;
+    esac
+  done
+}
+
+# The agent asks the human about a conflict only when it cannot settle it:
+# the tests cannot be made to pass, or a resolution would change what a Done
+# when item says. It names the pull request and the files in conflict, and
+# commits and pushes nothing until they answer.
+case_pr_asks_only_when_a_conflict_cannot_be_settled() {
+  local skill=$REPO/skills/sdlc-pr/SKILL.md section want row
+  section=$(pr_up_to_date_section)
+  [ -n "$section" ] || { fail "sdlc-pr has no section that brings a pull request up to date"; return; }
+  case $section in
+    *'Ask the human only when'*'cannot be made to pass'*'what a Done when item says'*) ;;
+    *) fail "sdlc-pr does not name the two times it asks the human about a conflict" ;;
+  esac
+  printf '%s\n' "$section" | grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" |
+    grep -qx 'status: needs-human' ||
+    fail "sdlc-pr's section that brings a pull request up to date does not show its needs-human hand-off"
+  printf '%s\n' "$section" | grep -A4 -F "ocnus task handoff <space> <card ID> <<'EOF'" |
+    grep -E '^question: ' | grep '<the pull request>' | grep -q '<the files in conflict>' ||
+    fail "sdlc-pr's question about a conflict does not name the pull request and the files in conflict"
+  for want in 'Until they answer, commit and push nothing' 'record the answer first' '`failed`'; do
+    case $section in
+      *"$want"*) ;;
+      *) fail "sdlc-pr's question about a conflict does not say: $want" ;;
+    esac
+  done
+  row=$(grep -E '^\| A pull request is in conflict' "$skill")
+  [ -n "$row" ] || { fail "sdlc-pr's 'If something goes wrong' has no row for a conflict it cannot settle"; return; }
+  case $row in
+    *'`needs-human`'*'files in conflict'*'push nothing'*) ;;
+    *) fail "sdlc-pr's row for a conflict does not ask as needs-human, with the files, pushing nothing: $row" ;;
+  esac
+}
+
+# Before it first pushes a task's branch, the pr step takes in what other
+# cards merged since the task started, so that each pull request opens with
+# no conflict. In each worktree with commits whose branch GitHub does not
+# have yet, it fetches, and when the default branch has commits the branch
+# lacks, merges them in, never by a rebase, as section 8's items 1 to 4 say:
+# they settle each conflict, keeping both sides, run the whole suite on the
+# merge and commit it. Nothing is pushed while a test fails, but for one the
+# human let stand. A branch that holds everything already gets no merge
+# commit and no second test run. All of it comes before the first push. The
+# wait's summary names each merge and the tree its tests passed on, and a
+# pull request opened after a merge with conflicts says, under Brought up to
+# date:, which files conflicted and what the fix changed.
+case_pr_brings_the_branch_up_to_date_before_the_first_push() {
+  local section part want merge push item
+  section=$(pr_section 4)
+  [ -n "$section" ] || { fail "sdlc-pr has no section 4"; return; }
+  part=$(pr_before_the_first_push_part)
+  [ -n "$part" ] || { fail "sdlc-pr's section 4 has no part that brings the branch up to date before the first push"; return; }
+  for want in 'whose branch GitHub does not have yet' 'git ls-remote origin refs/heads/<branch>' \
+      'git fetch origin' 'git log --oneline HEAD..origin/<default branch>' \
+      'Make no merge commit and run no tests' 'git merge origin/<default branch>' 'never a rebase' \
+      "section 8's items 1 to 4" 'whole suite' '`ocnus tests run`' \
+      'Push nothing while a test fails, other than one the human let stand.'; do
+    case $part in
+      *"$want"*) ;;
+      *) fail "sdlc-pr's part that brings the branch up to date before the first push does not say: $want" ;;
+    esac
+  done
+  case $part in
+    *'git rebase'* | *'git push'*) fail "sdlc-pr's part that brings the branch up to date before the first push rebases or pushes" ;;
+  esac
+  # Section 8's item 2, which the part follows, keeps both sides of a conflict.
+  pr_up_to_date_section | grep -E '^2\. ' |
+    grep -qF "keeping both what the card's work does and what the default branch has done since" ||
+    fail "sdlc-pr's section 8, item 2, does not keep both what the card's work does and what the default branch has done since"
+  # The merge comes before the first push.
+  merge=$(printf '%s\n' "$section" | grep -nF 'git merge origin/<default branch>' | head -n1 | cut -d: -f1)
+  push=$(printf '%s\n' "$section" | grep -nF 'git push -u origin <branch>' | head -n1 | cut -d: -f1)
+  if [ -z "$merge" ] || [ -z "$push" ]; then
+    fail "sdlc-pr's section 4 does not both merge with git merge origin/<default branch> and push with git push -u origin <branch>"
+  elif [ "$merge" -ge "$push" ]; then
+    fail "sdlc-pr's section 4 pushes before it brings the branch up to date"
+  fi
+  # The wait names each merge made before the push, and the tree its tests
+  # passed on.
+  pr_wait_section | grep -A5 -F "ocnus task handoff <space> <card ID> <<'EOF'" | grep -E '^summary: ' |
+    grep -F 'each merge of the default branch made before the push' | grep -qF 'the tree its tests passed on' ||
+    fail "sdlc-pr's hand-off that waits does not name each merge made before the push and the tree its tests passed on"
+  # The description of a pull request opened after a merge with conflicts.
+  item=$(printf '%s\n' "$section" | grep -E '^3\. Write the description')
+  [ -n "$item" ] || { fail "sdlc-pr's section 4 has no item 3 that writes the description"; return; }
+  for want in 'with conflicts before the first push' '**Brought up to date:**' 'files that conflicted' \
+      'what the fix changed' 'ocnus task log <space> <card ID>'; do
+    case $item in
+      *"$want"*) ;;
+      *) fail "sdlc-pr's section 4, item 3, does not say, for a merge with conflicts before the first push: $want" ;;
+    esac
+  done
+}
+
+# Before the first push, only a merge with conflicts goes to the review step:
+# the part hands off done with review next, naming the merge, and pushes
+# nothing in any repo, while a merge git made itself goes on to the push.
+# Back from the review step, a branch GitHub does not have yet goes through
+# the push list as on a first pass, and one it has is section 8's, as before.
+# A conflict the part cannot settle is a needs-human question naming the
+# repo and the files in conflict, with nothing pushed in any repo until the
+# human answers, and a row in the table. sdlc-review says it follows such a
+# merge too, and the task-build prompt that review may come next from
+# sdlc-pr, before the first push.
+case_pr_sends_only_a_merge_with_conflicts_to_review() {
+  local skill=$REPO/skills/sdlc-pr/SKILL.md section part clean back want row opening
+  section=$(pr_section 4)
+  part=$(pr_before_the_first_push_part)
+  [ -n "$part" ] || { fail "sdlc-pr's section 4 has no part that brings the branch up to date before the first push"; return; }
+  # A merge with conflicts: done with review next, pushing nothing.
+  printf '%s\n' "$part" | grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" |
+    grep -A1 -x 'status: done' | grep -qx 'next: review' ||
+    fail "sdlc-pr's part before the first push does not hand a merge with conflicts off done with review next"
+  printf '%s\n' "$part" | grep -A4 -F "ocnus task handoff <space> <card ID> <<'EOF'" | grep -E '^summary: ' |
+    grep -F 'files that conflicted' | grep -F 'what the fix changed' | grep -qF 'the tree the tests passed on' ||
+    fail "sdlc-pr's done hand-off for a merge before the first push does not name the files that conflicted, what the fix changed and the tree the tests passed on"
+  case $part in
+    *'**A merge had conflicts.** Push nothing yet, in any repo'*) ;;
+    *) fail "sdlc-pr's part before the first push does not push nothing, in any repo, after a merge with conflicts" ;;
+  esac
+  # A merge with none goes on to the push, without the review step.
+  clean=$(printf '%s\n' "$part" | grep -F '**No merge had conflicts.**')
+  case $clean in
+    *'without the review step'*) ;;
+    *) fail "sdlc-pr's part before the first push does not send a merge with no conflict on to the push without the review step: $clean" ;;
+  esac
+  # A conflict it cannot settle.
+  printf '%s\n' "$part" | grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" |
+    grep -qx 'status: needs-human' ||
+    fail "sdlc-pr's part before the first push does not show its needs-human hand-off"
+  printf '%s\n' "$part" | grep -A4 -F "ocnus task handoff <space> <card ID> <<'EOF'" | grep -E '^question: ' |
+    grep -F '<the repo>' | grep -qF '<the files in conflict>' ||
+    fail "sdlc-pr's question about a conflict before the first push does not name the repo and the files in conflict"
+  for want in 'Ask the human only when' 'cannot be made to pass' 'what a Done when item says' \
+      'Until they answer, commit and push nothing, in any repo.' 'record the answer first' '`failed`'; do
+    case $part in
+      *"$want"*) ;;
+      *) fail "sdlc-pr's question about a conflict before the first push does not say: $want" ;;
+    esac
+  done
+  row=$(grep -E '^\| The task'"'"'s branch is in conflict with its default branch before the first push' "$skill")
+  case $row in
+    '') fail "sdlc-pr's 'If something goes wrong' has no row for a conflict before the first push that it cannot settle" ;;
+    *'`needs-human`'*'files in conflict'*'push nothing, in any repo'*) ;;
+    *) fail "sdlc-pr's row for a conflict before the first push does not ask as needs-human, with the files, pushing nothing in any repo: $row" ;;
+  esac
+  # Back from the review step, by whether GitHub has the branch.
+  back=$(printf '%s\n' "$section" | awk '/^\*\*Back from the review step\.\*\*/ { on = 1 }
+    on && /^For each worktree with commits, and no other:/ { exit } on')
+  [ -n "$back" ] || fail "sdlc-pr's section 4 does not say what to do back from the review step"
+  for want in 'GitHub does not have yet' 'as on a first pass' 'section 8' \
+      'origin/<branch>..HEAD' 'push nothing in that worktree'; do
+    case $back in
+      *"$want"*) ;;
+      *) fail "sdlc-pr's section 4, back from the review step, does not say: $want" ;;
+    esac
+  done
+  case $section in *'**Back from section 8.**'*) fail "sdlc-pr's section 4 still comes back from section 8 alone" ;; esac
+  # The review step says it follows such a merge, and the prompt that review
+  # may come next from sdlc-pr, before the first push.
+  opening=$(awk '/^# / { on = 1; next } on && NF { said = 1; print; next } on && said { exit }' \
+    "$REPO/skills/sdlc-review/SKILL.md")
+  case $opening in
+    *'before the first push'*) ;;
+    *) fail "sdlc-review's opening paragraph does not say it follows sdlc-pr's merge before the first push: $opening" ;;
+  esac
+  grep -F '`review` is the sdlc-review skill' "$REPO/prompts/task-build.md" | grep -F 'from sdlc-pr' |
+    grep -qF 'before the first push' ||
+    fail "the task-build prompt does not say review may come next from sdlc-pr, before the first push"
+}
+
+# What can stop the push is checked before anything is pushed, and a check
+# that fails is a failed hand-off with the reason, not a push that half works.
+# No push in the skill is ever forced: the first one, a change asked for in
+# the tab, or a branch brought up to date.
+case_pr_checks_it_can_push_before_pushing() {
+  local skill=$REPO/skills/sdlc-pr/SKILL.md auth remote push
+  auth=$(grep -nF 'gh auth status' "$skill" | head -n1 | cut -d: -f1)
+  remote=$(grep -nF 'gh repo view' "$skill" | head -n1 | cut -d: -f1)
+  push=$(grep -nF 'git push' "$skill" | head -n1 | cut -d: -f1)
+  if [ -z "$auth" ] || [ -z "$remote" ]; then
+    fail "sdlc-pr does not check gh auth status and the remote with gh repo view"
+  elif [ -z "$push" ]; then
+    fail "sdlc-pr does not say how to push the branch"
+  elif [ "$auth" -ge "$push" ] || [ "$remote" -ge "$push" ]; then
+    fail "sdlc-pr pushes before it checks that it can"
+  fi
+  # The section that checks says to hand off as failed, and pushes nothing.
+  local checks
+  checks=$(awk '/^## / { if (s ~ /gh auth status/) exit; s = "" } { s = s $0 "\n" } END { printf "%s", s }' "$skill")
+  case $checks in
+    *'gh auth status'*'`failed`'* | *'`failed`'*'gh auth status'*) ;;
+    *) fail "sdlc-pr's checks before the push do not hand off as failed when one fails" ;;
+  esac
+  case $checks in *'git push'*) fail "sdlc-pr pushes in the section that checks it can" ;; esac
+  grep -qF 'never forced' "$skill" || fail "sdlc-pr does not say the push is never forced"
+  ! grep -qE -- 'git push[^`]*--force' "$skill" || fail "sdlc-pr shows a forced push"
+}
+
+# Once every pull request for the card is open and read back, sdlc-pr moves
+# the card to In Review with one run of linear move: after the read-back, and
+# after the steps it takes for each repo, so a card with pull requests in
+# several repos does not move before the last one is open.
+case_pr_moves_the_card_to_review_once_every_pull_request_is_open() {
+  local skill=$REPO/skills/sdlc-pr/SKILL.md section readback last_step move
+  section=$(awk '/^## / { if (on) exit } /^## [0-9]+\. Push the branch/ { on = 1 } on' "$skill")
+  [ -n "$section" ] || { fail "sdlc-pr has no section that pushes the branch and opens the pull requests"; return; }
+  readback=$(printf '%s\n' "$section" | grep -nF 'gh pr view <url> --json url,title,body,baseRefName,headRefName' | head -n1 | cut -d: -f1)
+  last_step=$(printf '%s\n' "$section" | grep -nE '^[0-9]+\. ' | tail -n1 | cut -d: -f1)
+  move=$(printf '%s\n' "$section" | grep -nF 'ocnus linear move <card ID> review' | head -n1 | cut -d: -f1)
+  if [ -z "$move" ]; then
+    fail "sdlc-pr's section that opens the pull requests does not run ocnus linear move <card ID> review"
+    return
+  elif [ -z "$readback" ] || [ "$move" -le "$readback" ]; then
+    fail "sdlc-pr moves the card before it reads every pull request back"
+  elif [ "$move" -le "$last_step" ]; then
+    fail "sdlc-pr moves the card in the steps it takes for each repo"
+  fi
+  # The move comes before the wait for the merge.
+  [ "$(grep -nF 'ocnus linear move' "$skill" | head -n1 | cut -d: -f1)" -lt \
+    "$(grep -nE '^## [0-9]+\. Wait for the merge' "$skill" | cut -d: -f1)" ] ||
+    fail "sdlc-pr moves the card after it waits for the merge"
+}
+
+# A move that fails does not stop the step: sdlc-pr says that the card was not
+# moved, and why, in the summary of the hand-off that waits, and goes on to
+# wait for the merge. The hand-off that ends the card is ocnus's watch's,
+# so the agent has no done hand-off of its own to flag it in.
+case_pr_goes_on_when_the_card_cannot_be_moved() {
+  local skill=$REPO/skills/sdlc-pr/SKILL.md section row
+  section=$(awk '/^## / { if (on) exit } /^## [0-9]+\. Push the branch/ { on = 1 } on' "$skill")
+  case $section in
+    *'exits non-zero'*'not moved'*'wait for the merge'*'summary of the hand-off that waits'*) ;;
+    *) fail "sdlc-pr does not say to go on to wait for the merge, with the move in the summary of the hand-off that waits, when the card is not moved" ;;
+  esac
+  row=$(grep -F '| `ocnus linear move` exits non-zero |' "$skill")
+  [ -n "$row" ] || fail "sdlc-pr's table of what goes wrong has no row for a move that fails"
+  case $row in
+    *'summary of the hand-off that waits'*'wait for the merge'*) ;;
+    *) fail "sdlc-pr's row for a move that fails does not say to put it in the summary and wait for the merge: $row" ;;
+  esac
+  # The hand-off that waits has room for it.
+  grep -A5 -F "ocnus task handoff <space> <card ID> <<'EOF'" "$skill" | grep -A3 -x 'status: needs-human' |
+    grep -E '^summary: ' | grep -q 'not moved' ||
+    fail "sdlc-pr's hand-off that waits does not say a card that was not moved goes in its summary"
+}

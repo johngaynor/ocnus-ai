@@ -277,7 +277,8 @@ task_hold() {
 
 # The kind of a needs-human hand-off, as ASK_KIND, from its step and its
 # options: the option lines sdlc-breakdown, sdlc-quick and sdlc-pr record
-# are pinned in test/skills.sh.
+# are pinned in test/skills-breakdown.sh, test/skills-quick.sh and
+# test/skills-pr.sh.
 #   ask_kind <step> <options>
 ASK_KIND=choice
 ask_kind() {
