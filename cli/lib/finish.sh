@@ -59,6 +59,18 @@ task_folder() {
   esac
 }
 
+# Print the repo a worktree is of: the folder that holds the git common dir
+# git names for it, or the common dir itself for a bare repo. It fails when
+# git names none, as for a .git file that leads nowhere.
+#   worktree_repo <the worktree>
+worktree_repo() {
+  local common
+  common=$(cd "$1" 2>/dev/null && c=$(git rev-parse --git-common-dir 2>/dev/null) && [ -n "$c" ] &&
+    cd "$c" 2>/dev/null && pwd -P) || return 1
+  [ "${common##*/}" != .git ] || common=${common%/.git}
+  printf '%s\n' "$common"
+}
+
 # Print git's record of a worktree, from `git worktree list --porcelain` in
 # its repo: its worktree and HEAD lines, branch or detached, and locked when
 # it is locked. Nothing when git has no record of it.
@@ -86,17 +98,14 @@ add_list() { FOUND=$FOUND$(listed)$'\n'; }
 # nothing but the repo's copy of origin, which it fetches.
 #   $1 the worktree   $2 the task's name   $3 a folder for the checks' files
 check_worktree() {
-  local wt=$1 task=$2 scratch=$3 common record out base why
+  local wt=$1 task=$2 scratch=$3 record out base why
   FOUND='' WT_REPO='' WT_BRANCH='' WT_HEAD=''
   # git names the worktree's repo. A .git file that leads nowhere names none.
-  common=$(cd "$wt" 2>/dev/null && c=$(git rev-parse --git-common-dir 2>/dev/null) && [ -n "$c" ] &&
-    cd "$c" 2>/dev/null && pwd -P) || common=
-  if [ -z "$common" ]; then
+  if ! WT_REPO=$(worktree_repo "$wt"); then
+    WT_REPO=''
     add_problem "  git cannot read it as a worktree, so what removing it would lose is not known"
     return 0
   fi
-  WT_REPO=$common
-  [ "${common##*/}" != .git ] || WT_REPO=${common%/.git}
   record=$(worktree_record "$WT_REPO" "$(cd -P "$wt" && pwd)")
   if [ -z "$record" ]; then
     add_problem "  $WT_REPO has no record of it as a worktree, so what removing it would lose is not known"
@@ -164,6 +173,79 @@ check_worktree() {
       add_list <<< "$out"
     fi
   fi
+}
+
+# Throw a research card's task away, once the card has ended (`task close`,
+# in close.sh): remove each of its worktrees with --force, though the
+# agent's runs left files in it, changed, untracked or ignored, then the
+# folder, with the links to the space's doc and anything else the runs left
+# there. Its worktrees are detached, as `task new` made them, so there is no
+# branch to delete. The card's task is found as task_folder finds it, and a
+# card with none has nothing to throw away.
+#
+# Unlike `task finish`, it throws away what is not committed, since a
+# research card's task is the agent's to run code in, and nothing in it is
+# kept. But it checks each worktree before it removes anything, and removes
+# nothing when one is not as `task new` made it: on a branch, which may hold
+# work and would be left behind, locked, or one git cannot read. Then it says
+# why, and fails, leaving the task as it was.
+#   throw_task_away <the space's folder> <card ID, in upper case>
+throw_task_away() {
+  local dir=$1 card=$2 low f tdir record branch problems='' wts=() repos=() repo i=0
+  low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
+  local found=()
+  for f in "$dir/tasks/$low" "$dir/tasks/$low-"*; do
+    [ ! -d "$f" ] || [ -L "$f" ] || found+=("$f")
+  done
+  case ${#found[@]} in
+    0) return 0 ;;
+    1) tdir=${found[0]} ;;
+    *) say "$card's task was not thrown away: $card has more than one task folder in $dir/tasks: ${found[*]##*/}."
+       return 1 ;;
+  esac
+  for f in "$tdir"/* "$tdir"/.[!.]* "$tdir"/..?*; do
+    [ -f "$f/.git" ] && [ ! -L "$f" ] || continue
+    if ! repo=$(worktree_repo "$f"); then
+      problems=$problems"  ${f##*/}: git cannot read it as a worktree"$'\n'
+      continue
+    fi
+    record=$(worktree_record "$repo" "$(cd -P "$f" && pwd)")
+    branch=$(printf '%s\n' "$record" | sed -n 's|^branch refs/heads/||p')
+    if [ -z "$record" ]; then
+      problems=$problems"  ${f##*/}: ${repo##*/} has no record of it as a worktree"$'\n'
+    elif printf '%s\n' "$record" | grep -q '^branch '; then
+      problems=$problems"  ${f##*/}: it is on the branch ${branch:-that git names}, not detached as task new made it"$'\n'
+    elif printf '%s\n' "$record" | grep -q '^locked\( \|$\)'; then
+      problems=$problems"  ${f##*/}: it is locked, so something may still be working in it"$'\n'
+    fi
+    wts+=("$f") repos+=("$repo")
+  done
+  if [ -n "$problems" ]; then
+    printf "%s's task, %s, was not thrown away, since a worktree in it is not as task new made it:\n%s" \
+      "$card" "${tdir#"$dir"/}" "$problems"
+    return 1
+  fi
+
+  # The command may be running in a worktree it is about to remove.
+  cd "$dir"
+  say "Throwing away $card's task, ${tdir#"$dir"/}"
+  for f in ${wts[@]+"${wts[@]}"}; do
+    repo=${repos[$i]}
+    i=$((i + 1))
+    if ! git -C "$repo" worktree remove --force "$f"; then
+      say "  worktree  ${f##*/} could not be removed (git says why above), so it and the rest of the task were left."
+      return 1
+    fi
+    say "  worktree  ${f##*/} removed"
+  done
+  # Every worktree is removed by now, so what is left is the links and what
+  # the agent's runs left beside the worktrees.
+  rm -rf "$tdir" 2>/dev/null || true
+  if [ -e "$tdir" ]; then
+    say "  folder    ${tdir#"$dir"/} could not be removed whole."
+    return 1
+  fi
+  say "  folder    ${tdir#"$dir"/} removed"
 }
 
 # Close a tab of a space: the one of that name, in the space, while the Herdr
