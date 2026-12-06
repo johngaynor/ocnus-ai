@@ -1769,6 +1769,25 @@ gh_stack_made() {
 # words $4.
 #   gh_merge_async <repo> <looks> <merged|enqueued|failed> [<words>]
 gh_merge_async() { mkdir -p "$TMP/gh-stacks"; printf '%s %s %s\n' "$2" "$3" "${4:-}" > "$TMP/gh-stacks/$1.async"; }
+# GitHub merges the pull request numbered $2 of the repo $1, as the human's
+# click on its merge button does: with its asynchronous merge, which merges
+# every open pull request below it in its stack with it, each keeping the
+# base it had. The calls it makes of the stand-in are not left in
+# gh-calls.log, as they are not ocnus's. It fails unless GitHub says merged.
+#   gh_merges_on_github <repo> <number>
+gh_merges_on_github() {
+  local log=$TMP/gh-calls.log n=0 status=pending looks=0
+  [ ! -f "$log" ] || n=$(grep -c '' "$log")
+  printf '{}' | "$TMP/bin/gh" api --method PUT -H 'X-GitHub-Api-Version: 2026-03-10' \
+    "repos/acme/$1/pulls/$2/merge-async" --input - >/dev/null || return 1
+  while [ "$status" = pending ] && [ "$looks" -lt 10 ]; do
+    looks=$((looks + 1))
+    status=$("$TMP/bin/gh" api --method GET -H 'X-GitHub-Api-Version: 2026-03-10' \
+      "repos/acme/$1/pulls/$2/merge-async/uuid-$1-$2" | jq -r .status) || return 1
+  done
+  head -n "$n" "$log" > "$log.new" && mv "$log.new" "$log"
+  [ "$status" = merged ]
+}
 # GitHub's own rebase of a branch, as it makes once a pull request below one
 # in a stack merges: on the origin of the repo $1, the commits of the branch
 # $2 after the commit $4 go onto the branch $3, and the branch is pushed with

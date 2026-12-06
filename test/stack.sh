@@ -1125,24 +1125,35 @@ stack_finishes_a_slice_github_rebased() {
   esac
 }
 
-# Merging the top pull request of a stack on GitHub merges each one below
-# it too, from the bottom, as GitHub does. The watch's next pass records each
-# of the three, moves each card to Done, and finishes each task.
-stack_records_each_slice_one_merge_brings_in() {
+# The three slices, each with its pull request open in a stack on GitHub,
+# 7, 8 and 9, the two above the bottom one into the branch below, with the
+# commit at its head.
+three_in_a_github_stack() {
   gh_stacks_on api
   three_slices_demo
   git -C "$W3" push -q -u origin "$B3"
   linear_next "$(blocks_answer ABC-103 'In Progress')"
   reviewed ABC-103
   pr_waits ABC-103 "$PR3"
-  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_of "$B2" "$PR2" OPEN "$B1")" "$(pr_of "$B3" "$PR3" OPEN "$B2")"
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_of "$B2" "$PR2" OPEN "$B1" "$(head_of "$W2")")" \
+    "$(pr_of "$B3" "$PR3" OPEN "$B2" "$(head_of "$W3")")"
   merges_pass
   [ "$(gh_stacks api)" = '1 7 8 9' ] || fail "the three are not in a stack on GitHub: '$(gh_stacks api)' $MERGES_OUT"
+}
+
+# Merging the top pull request of a stack on GitHub merges each one below it
+# too, from the bottom, as GitHub does, each keeping its base: GitHub shows
+# the two above the bottom one merged into the branch below. By a merge
+# commit, as here, each head reaches the default branch. The watch's next
+# pass records each of the three, moves each card to Done, and finishes each
+# task.
+stack_records_each_slice_one_merge_brings_in() {
+  three_in_a_github_stack
   local card
   merge_on_origin "$API" "$B1"
   merge_on_origin "$API" "$B2"
   merge_on_origin "$API" "$B3"
-  gh_now "$(pr_of "$B1" "$PR1" MERGED)" "$(pr_of "$B2" "$PR2" MERGED)" "$(pr_of "$B3" "$PR3" MERGED)"
+  gh_merges_on_github api 9 || fail "GitHub did not merge the top pull request"
   core_terminals
   ANSWERS=()
   merge_answers ABC-101
@@ -1156,6 +1167,51 @@ stack_records_each_slice_one_merge_brings_in() {
   [ "$(changes_sent | grep -c '')" = 3 ] || fail "did not move each of the three to Done: $(changes_sent)"
   [ ! -e "$T/abc-101-first-slice" ] && [ ! -e "$T/abc-102-second-slice" ] && [ ! -e "$T/abc-103-third-slice" ] ||
     fail "did not finish each task: $(ls "$T") $MERGES_OUT"
+}
+
+# Answering merge in ocnus for the top slice of a stack on GitHub merges its
+# pull request alone, with GitHub's asynchronous merge, which merges each one
+# below it in the stack too. By squash, as here, no slice's head reaches the
+# default branch, so the watch asks GitHub of each pull request above the
+# bottom one, and goes by its word that it merged in a stack on the default
+# branch: its next pass records each of the three and moves each to Done, and
+# leaves each task, as for any merge by squash.
+stack_records_each_slice_a_merge_in_ocnus_brings_in() {
+  three_in_a_github_stack
+  local card out q head
+  gh_method api SQUASH
+  head=$(head_of "$W3")
+  q=$(store_q "select id from handoffs where space = 'demo' and card = 'ABC-103' order by id desc limit 1")
+  rm -f "$TMP/gh-calls.log"
+  out=$("$E" task answer demo ABC-103 "$q" merge 2>&1) || fail "answering the top slice's merge exited non-zero: $out"
+  case $out in
+    *"merged   $PR3 by squash, with each open pull request below it in its stack on GitHub"*) ;;
+    *) fail "did not say it merged the top pull request with those below it: $out" ;;
+  esac
+  [ "$(gh_rest | grep '^PUT')" = "PUT repos/acme/api/pulls/9/merge-async {\"sha\":\"$head\",\"merge_method\":\"squash\",\"merge_action\":\"default\"}" ] ||
+    fail "did not merge the top pull request alone, with the asynchronous merge, by squash at its head: $(gh_rest)"
+  [ -z "$(gh_merges)" ] || fail "merged with the mutation too: $(gh_merges)"
+  core_terminals
+  ANSWERS=()
+  merge_answers ABC-101
+  merge_answers ABC-102
+  merge_answers ABC-103
+  linear_next "${ANSWERS[@]}"
+  rm -f "$TMP/gh-calls.log"
+  merges_pass
+  for card in ABC-101 ABC-102 ABC-103; do
+    [ "$(merged_rows "$card")" = 1 ] || fail "did not record $card's merge in the pass: $MERGES_OUT"
+  done
+  [ "$(changes_sent | grep -c '')" = 3 ] || fail "did not move each of the three to Done: $(changes_sent)"
+  gh_rest | grep -qx 'GET repos/acme/api/pulls/8' && gh_rest | grep -qx 'GET repos/acme/api/pulls/9' ||
+    fail "did not ask GitHub whether the pull requests above the bottom one merged in a stack: $(gh_rest)"
+  for card in abc-101-first-slice abc-102-second-slice abc-103-third-slice; do
+    [ -e "$T/$card" ] || fail "finished $card's task, though no commit of it is in main: $MERGES_OUT"
+  done
+  case $(store_q "select coalesce(flags, '') from handoffs where card = 'ABC-102' and next = 'merged'") in
+    *'task not finished'*) ;;
+    *) fail "the merge's flags do not say why the task was left: $(store_q "select flags from handoffs where card = 'ABC-102' and next = 'merged'")" ;;
+  esac
 }
 
 # A stack on GitHub merges only while each branch in it sits on the newest
@@ -1293,6 +1349,7 @@ CASES="stack_off_holds_the_slice_above stack_starts_the_slice_above_on_the_slice
   stack_records_a_stack_made_on_github
   stack_takes_what_github_pushed_once_the_one_below_merges stack_waits_for_github_to_move_the_one_above
   stack_finishes_a_slice_github_rebased stack_records_each_slice_one_merge_brings_in
+  stack_records_each_slice_a_merge_in_ocnus_brings_in
   stack_brings_a_stack_on_github_up_to_date_with_main stack_rebases_the_bottom_slice_only_with_lease
   stack_leaves_the_bottom_slice_to_a_working_agent stack_restacks_the_bottom_slice
   stack_forces_only_with_lease"
