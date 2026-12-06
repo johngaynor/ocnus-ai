@@ -1,9 +1,10 @@
 # Tests for how the docs are written: one sentence per line, and the lists
 # that cards add to sorted, one item per line, so that two cards that each
 # change a doc merge into each other; a docs file of its own for each Herdr
-# mod and layout, and for each part of Herdr's task docs, each linked from
-# herdr/README.md's index; and links and pointers that lead to what they
-# name. Sourced by test/run.sh.
+# mod and layout, and for each part of Herdr's other docs, each linked from
+# herdr/README.md's index, which is all that file holds but the paragraph
+# that opens it; and links and pointers that lead to what they name. Sourced
+# by test/run.sh.
 
 # The docs written one sentence per line, from the repo's root, a line each,
 # beside every file under guide/ and herdr/guide/ that docs_files lists. A
@@ -16,7 +17,12 @@ CLAUDE.md
 TOOLS_LIST='use the real tools listed after each area'
 COMMANDS_LIST='so it runs only the commands that read:'
 WHATS_HERE="## What's here"
+SETTING_UP_GROUP='## Setting up'
 TASKS_GROUP='## Tasks'
+BRAINSTORM_GROUP='## The Brainstorm chat'
+SETTINGS_GROUP='## Agent settings'
+HOST_GROUP='## Recording the host'
+CHANGING_THINGS_LIST='runs only the commands that read:'
 
 # sorted_lists: the lists that cards add to, a line each: the doc it is in,
 # from the repo's root, a tab, text that the line before the list holds, a
@@ -31,7 +37,12 @@ sorted_lists() {
     CLAUDE.md "$TOOLS_LIST" code \
     CLAUDE.md "$COMMANDS_LIST" code \
     herdr/README.md "$WHATS_HERE" code \
-    herdr/README.md "$TASKS_GROUP" title
+    herdr/README.md "$SETTING_UP_GROUP" title \
+    herdr/README.md "$TASKS_GROUP" title \
+    herdr/README.md "$BRAINSTORM_GROUP" title \
+    herdr/README.md "$SETTINGS_GROUP" title \
+    herdr/README.md "$HOST_GROUP" title \
+    herdr/guide/changing-things.md "$CHANGING_THINGS_LIST" code
 }
 
 # The awk function sortkey(s): what the item s sorts by, as the awk
@@ -183,7 +194,7 @@ $problems"
 # each, sorted by path: a link over the path to the docs file of the mod or
 # layout. Each folder in herdr/mods with a mod.json is a mod, as install
 # links it, and each .json in herdr/layouts a layout. spaces/template/, the
-# one other row, has no file of its own, and links to the Spaces section.
+# one other row, links to the docs on spaces, herdr/guide/spaces.md.
 whats_here_paths() {
   local d name
   {
@@ -198,7 +209,7 @@ whats_here_paths() {
       name=${name##*/}
       printf '[`mods/%s/`](guide/mods/%s.md)\n' "$name" "$name"
     done
-    printf '%s\n' '[`spaces/template/`](#spaces)'
+    printf '%s\n' '[`spaces/template/`](guide/spaces.md)'
   } | LC_ALL=C sort
 }
 
@@ -270,11 +281,12 @@ headings_of() { awk "$HEADINGS" "$@"; }
 
 # Each file under herdr/guide is linked once from herdr/README.md's index,
 # from one of its groups, the lists sorted_lists names in it: by the first
-# link of a row of What's here, or of a line of the Tasks group. A line of
-# the Tasks group is a link to its file over the file's title, the text of
-# its # heading, and nothing else. No heading of herdr/README.md but those
-# of the groups is a heading of a file under herdr/guide, so none of the
-# sections those files hold is left in herdr/README.md.
+# link of a row of What's here, or of a line of another group, such as the
+# Tasks group. A line of those groups is a link to its file over the file's
+# title, the text of its # heading, and nothing else. No heading of
+# herdr/README.md but those of the groups is a heading of a file under
+# herdr/guide, so none of the sections those files hold is left in
+# herdr/README.md.
 readme_index_links_every_guide_file() {
   local h=$ROOT/herdr doc text by group line path title want got twice groups= left
   : > "$TMP/linked"
@@ -311,6 +323,37 @@ $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$got"))"
   left=$(LC_ALL=C comm -12 "$TMP/readme-heads" "$TMP/guide-heads")
   [ -z "$left" ] || fail "herdr/README.md still has these headings of sections that files under herdr/guide hold:
 $left"
+}
+
+# herdr/README.md holds its # title, the paragraph that opens it, and its
+# index, and nothing else: after the paragraph, each line that is not blank
+# is the heading of one of the groups sorted_lists names in it, or a row or
+# a link of that group's list. So each part of Herdr's docs is in a file of
+# its own under herdr/guide, which the index links.
+readme_is_an_opening_and_an_index() {
+  local problems
+  sorted_lists | awk -F'\t' '$1 == "herdr/README.md" { print $2 }' > "$TMP/groups"
+  [ -s "$TMP/groups" ] || { fail "sorted_lists names no group of herdr/README.md"; return; }
+  problems=$(awk '
+    FNR == NR { group[$0] = 1; next }
+    FNR == 1 { if ($0 !~ /^# [^ \t]/) print FNR ": not a # title: " $0; next }
+    # The paragraph: from the first line that is not blank to the next blank one.
+    !part && /^[ \t]*$/ { next }
+    !part { part = 1 }
+    part == 1 && /^[ \t]*$/ { part = 2; next }
+    part == 1 { if ($0 ~ /^[ \t]*([#|]|[-*+][ \t])/) print FNR ": not a line of the paragraph that opens it: " $0; next }
+    /^[ \t]*$/ { next }
+    /^#/ {
+      ingroup = ($0 in group)
+      if (!ingroup) print FNR ": a heading that is not one of the index'"'"'s groups: " $0
+      next
+    }
+    ingroup && /^(\||- \[)/ { next }
+    { print FNR ": not a line of one of the index'"'"'s groups: " $0 }
+    END { if (!part) print "no paragraph opens it" }
+  ' "$TMP/groups" "$ROOT/herdr/README.md")
+  [ -z "$problems" ] || fail "herdr/README.md holds more than its title, the paragraph that opens it and its index:
+$problems"
 }
 
 # link_problems <doc>...: for each relative link in the Markdown files,
@@ -497,18 +540,20 @@ feature_link() { printf '[The `%s` feature](guide/%s.md)' "$1" "$1"; }
 # add_a_card <branch> <area> <tool>: on a branch of its own off main, do
 # what a card that adds a test area does: add the area's file, with one case
 # that passes, its line in CLAUDE.md's list of the real tools each area
-# uses, saying it uses <tool>, and a command of the area's name to the list
-# of those a worktree's copy may run, each at its sorted place. Then do what
-# a card that adds a mod of the area's name does for its docs: add its docs
-# file in herdr/guide/mods, and its row in What's here at its sorted place.
-# Then do what a card that adds a feature of that name to the task docs
-# does: add its docs file in herdr/guide, and its line in the index's Tasks
-# group at its sorted place, by its title.
+# uses, saying it uses <tool>, and a command of the area's name to the lists
+# of those a worktree's copy may run, in CLAUDE.md and in Changing things,
+# each at its sorted place. Then do what a card that adds a mod of the
+# area's name does for its docs: add its docs file in herdr/guide/mods, and
+# its row in What's here at its sorted place. Then do what a card that adds
+# a feature of that name to the task docs does: add its docs file in
+# herdr/guide, and its line in the index's Tasks group at its sorted place,
+# by its title.
 add_a_card() {
   cards_git checkout -q -b "$1" main
   printf '%s() { :; }\nCASES=%s\n' "in_$2" "in_$2" > "$CARDS/test/$2.sh"
   add_sorted "$CARDS/CLAUDE.md" "$TOOLS_LIST" "\`$2\`: \`$3\`"
   add_sorted "$CARDS/CLAUDE.md" "$COMMANDS_LIST" "\`$2\`"
+  add_sorted "$CARDS/herdr/guide/changing-things.md" "$CHANGING_THINGS_LIST" "\`$2\`"
   mkdir -p "$CARDS/herdr/guide/mods"
   printf '# The `%s` mod\n\nA mod a card adds.\n' "$2" > "$CARDS/herdr/guide/mods/$2.md"
   add_sorted "$CARDS/herdr/README.md" "$WHATS_HERE" "$(mod_row "$2")"
@@ -525,12 +570,13 @@ add_a_card() {
 # before The chain's and the other's just after it. Neither changes
 # test/run.sh, and the merged one finds and runs both areas.
 two_cards_adding_merge_clean() {
-  local tree out problems M=$TMP/merged d
+  local tree out problems M=$TMP/merged C=herdr/guide/changing-things.md d
   CARDS=$TMP/cards
   git init -q -b main "$CARDS"
-  mkdir -p "$CARDS/test" "$CARDS/herdr" "$M"
+  mkdir -p "$CARDS/test" "$CARDS/herdr/guide" "$M"
   cp "$ROOT/CLAUDE.md" "$CARDS/CLAUDE.md"
   cp "$ROOT/herdr/README.md" "$CARDS/herdr/README.md"
+  cp "$ROOT/$C" "$CARDS/$C"
   cp "$ROOT/test/run.sh" "$ROOT/test/helpers.sh" "$CARDS/test/"
   cards_git add -A
   cards_git commit -q -m 'the docs and the runner'
@@ -539,10 +585,12 @@ two_cards_adding_merge_clean() {
   [ "$(cards_git diff --name-only main first)" = "CLAUDE.md
 herdr/README.md
 herdr/guide/aaa.md
+herdr/guide/changing-things.md
 herdr/guide/mods/aaa.md
 test/aaa.sh" ] || fail "the first card changed other files: $(cards_git diff --name-only main first)"
   [ "$(cards_git diff --name-only main last)" = "CLAUDE.md
 herdr/README.md
+herdr/guide/changing-things.md
 herdr/guide/mods/zzz.md
 herdr/guide/zzz.md
 test/zzz.sh" ] || fail "the last card changed other files: $(cards_git diff --name-only main last)"
@@ -550,6 +598,9 @@ test/zzz.sh" ] || fail "the last card changed other files: $(cards_git diff --na
   cards_git archive "$tree" | tar -x -C "$M" || { fail "could not write out the merge"; return; }
   for d in '- `aaa`: `git`' '- `zzz`: `jq`' '  - `aaa`' '  - `zzz`'; do
     grep -qxF -- "$d" "$M/CLAUDE.md" || fail "the merged CLAUDE.md has no line '$d'"
+  done
+  for d in '  - `aaa`' '  - `zzz`'; do
+    grep -qxF -- "$d" "$M/$C" || fail "the merged $C has no line '$d'"
   done
   for d in aaa zzz; do
     grep -qxF -- "$(mod_row "$d")" "$M/herdr/README.md" || fail "the merged What's here has no row for mods/$d/"
@@ -559,7 +610,8 @@ test/zzz.sh" ] || fail "the last card changed other files: $(cards_git diff --na
   done
   problems=$(list_problems "$M/CLAUDE.md" CLAUDE.md "$TOOLS_LIST"; list_problems "$M/CLAUDE.md" CLAUDE.md "$COMMANDS_LIST"
     list_problems "$M/herdr/README.md" herdr/README.md "$WHATS_HERE"
-    list_problems "$M/herdr/README.md" herdr/README.md "$TASKS_GROUP" title)
+    list_problems "$M/herdr/README.md" herdr/README.md "$TASKS_GROUP" title
+    list_problems "$M/$C" "$C" "$CHANGING_THINGS_LIST")
   [ -z "$problems" ] || fail "the merged lists are not sorted, one item per line:
 $problems"
   # The merged runner's cases copy these from beside it, as fake_suite's do.
@@ -595,5 +647,6 @@ claude_md_gives_the_docs_rule() {
 }
 
 CASES="docs_have_one_sentence_per_line every_mod_and_layout_has_its_file
-  readme_index_links_every_guide_file docs_links_resolve pointers_into_a_readme_name_its_headings
+  readme_index_links_every_guide_file readme_is_an_opening_and_an_index docs_links_resolve
+  pointers_into_a_readme_name_its_headings
   lists_cards_add_to_are_sorted two_cards_adding_merge_clean claude_md_gives_the_docs_rule"

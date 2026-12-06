@@ -36,7 +36,7 @@ ocnus task finish <space> <card>
   |---|---|
   | Changes that are not committed: staged, unstaged or untracked | each file, as `git status` shows it |
   | Commits on the branch that are not in the remote's default branch, pushed or not, such as a fix pushed to the branch after its pull request merged | each commit |
-  | Git-ignored files that the repo's setup does not make again (see [What a repo provides](../README.md#what-a-repo-provides)), such as `.env` or notes in an ignored `docs/` | each file |
+  | Git-ignored files that the repo's setup does not make again (see [What a repo provides](what-a-repo-provides.md)), such as `.env` or notes in an ignored `docs/` | each file |
   | Anything in the task folder outside its worktrees | each one |
   | A worktree that is locked, or not on the task's branch | the worktree |
 

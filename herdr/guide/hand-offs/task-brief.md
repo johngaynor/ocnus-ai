@@ -10,7 +10,7 @@
   The copy is a session of its own that is never saved, with no tools and no MCP servers, so the agent's transcript and its tab are left as they were.
   Its prompt, on stdin, starts `/brief ocnus task brief <space> <card>`, which the `brief` skill's section for such a copy reads, then what the agent would read for a brief in its tab, read by ocnus: `task log <space> <card>`, `ocnus linear read` for the card and for its parent, and `git log --oneline <default branch>..HEAD` in each of the task's worktrees while its folder is there.
   A part that cannot be read says why, and the brief is still made.
-  `claude` starts as the agents do, without `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN`, with the `apiKeyHelper` on `api` (see [Billing](../../README.md#billing)), and without the variables of a Claude Code session that ran the command.
+  `claude` starts as the agents do, without `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN`, with the `apiKeyHelper` on `api` (see [Billing](../billing.md)), and without the variables of a Claude Code session that ran the command.
   `OCNUS_BRIEF_MODEL` names another model.
   ocnus takes the text after `**Task:**`, `**So far:**` and `**Now:**` out of the answer, each part one line, and drops what comes before Task and after Now's line, such as the agent's question asked again.
   It keeps the card's last brief in the store's `briefs` table, with the hand-off and the session it was made at, and gives it again, with no model call, until the card has another hand-off or another agent, or `--refresh` is given; a brief that cannot be kept is still given, with a note.

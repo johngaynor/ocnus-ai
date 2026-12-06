@@ -1,7 +1,7 @@
 # Hand-offs: the setting's approvals
 
 - **The hand-off log records when the setting approved a card, not you.**
-  With the breakdown approval off (see [The breakdown approval](../../README.md#the-breakdown-approval)), breakdown's `done` block with `start` next ends with `approved: setting` when the setting approved the card, and `task log` shows it as a line under the breakdown row:
+  With the breakdown approval off (see [The breakdown approval](../the-breakdown-approval.md)), breakdown's `done` block with `start` next ends with `approved: setting` when the setting approved the card, and `task log` shows it as a line under the breakdown row:
 
   ```
   2026-11-30T10:41:53Z  breakdown  done, then start       2m 10s
