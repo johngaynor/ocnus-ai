@@ -23,9 +23,9 @@ sysctl_out() {
   printf 'hw.memsize: %s\nkern.memorystatus_vm_pressure_level: %s\nvm.swapusage: total = 8192.00M  used = %s  free = 1024.00M  (encrypted)\n' "$1" "$2" "$3"
 }
 
-# The vm_stat that case_recorder_reads_the_host, in test/host.sh, gives the
-# recorder for the reading it checks: 156048 pages of 16 KB in use, which the
-# recorder writes down as 2438 MB.
+# The vm_stat that case_recorder_reads_the_host, in test/host-recorder.sh,
+# gives the recorder for the reading it checks: 156048 pages of 16 KB in use,
+# which the recorder writes down as 2438 MB.
 vm_out() { vm_stat_out 100000 4000 50000 10048 1012 503; }
 
 # What `ps -axc -o pid=,comm=` prints: each process's pid, then its

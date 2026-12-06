@@ -172,8 +172,8 @@ host_no_agent() {
 # several. With HOST_STATUS set, the terminal has that status on the list,
 # as hc ls gives one: working, idle, done, blocked or error. Without it, it
 # has none, as one whose agent has reported none. It goes after mac_sample,
-# and after work_sample in test/host.sh, which leaves a sample with no
-# terminal:
+# and after work_sample in test/shared/host.sh, which leaves a sample with
+# no terminal:
 #   [HOST_STATUS=<status>] host_terminal <n> <terminal> <card> <tab> <pid ppid rss>...
 host_terminal() {
   local n=$1 t=$2 card=$3 tab=$4 list p pp rss

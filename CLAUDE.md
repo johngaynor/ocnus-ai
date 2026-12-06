@@ -26,7 +26,11 @@ The tests of the areas below use the real tools listed after each area, which ha
 - `handoff-team-moves`: `jq` and `sqlite3`
 - `handoff-usage`: `jq` and `sqlite3`
 - `handoff-view`: `jq` and `sqlite3`
-- `host`: `git`, `jq`, `perl`, `shasum` and `sqlite3`
+- `host-agents`: `jq` and `sqlite3`
+- `host-card-report`: `jq` and `sqlite3`
+- `host-recorder`: `git`, `jq`, `perl`, `shasum` and `sqlite3`
+- `host-report`: `git`, `jq`, `perl`, `shasum` and `sqlite3`
+- `host-tests`: `git`, `jq`, `perl`, `ps`, `shasum` and `sqlite3`
 - `install`: `jq` and `sqlite3`
 - `linear-block`: `git`, `jq` and `sqlite3`
 - `linear-cards`: `git`, `jq` and `sqlite3`
