@@ -10,7 +10,7 @@ layouts (whole-window arrangements of mods).
 | [`layouts/default.json`](guide/layouts/default.md) | Herdr's own layout with ocnus's panels. |
 | [`layouts/showcase.json`](guide/layouts/showcase.md) | For seeing each mod working before you choose what to put in a layout of your own: it places every mod ocnus ships. |
 | [`layouts/vibe.json`](guide/layouts/vibe.md) | Three columns side by side, each the window's full height, for steering every agent without reading code. |
-| [`mods/agent-settings/`](guide/mods/agent-settings.md) | The settings button, a cog at the right end of the tab bar, and the popup it opens. |
+| [`mods/agent-settings/`](guide/mods/agent-settings.md) | The settings button, a cog at the right end of the tab bar, or of the banner strip on `vibe`, and the popup it opens. |
 | [`mods/brainstorm/`](guide/mods/brainstorm.md) | The header of the Brainstorm place on `vibe`, which has Herdr's agent block under it show the space's Brainstorm chat. |
 | [`mods/card-list/`](guide/mods/card-list.md) | The card list: the cards of the space that is showing, in two views. |
 | [`mods/cards/`](guide/mods/cards.md) | The open Linear cards of the space that is showing, under their statuses. |
@@ -19,6 +19,7 @@ layouts (whole-window arrangements of mods).
 | [`mods/memory/`](guide/mods/memory.md) | Live memory use with a scrolling history, like the CPU mod's. |
 | [`mods/names/`](guide/mods/names.md) | Gives the spaces and tabs the app takes in from herdr-core, for agents started while the app was closed, the names ocnus gave them. |
 | [`mods/needs-you/`](guide/mods/needs-you.md) | Needs you: the questions that wait on you in the space that is showing, most urgent first, each answered with a click; it turns into the opened agent while one is open. |
+| [`mods/ocnus-banner/`](guide/mods/ocnus-banner.md) | The Ocnus banner, at the left of the banner strip at the top of `vibe`'s right column, beside the settings button: the dark banner on a dark theme and the light one on a light theme. |
 | [`mods/ocnus-spaces/`](guide/mods/ocnus-spaces.md) | The Ocnus spaces panel: every space in your config, open or not. |
 | [`mods/step-counts/`](guide/mods/step-counts.md) | The Step counts section: each step, with a dot for every card of the space that is showing that stands on it, coloured by how the card's agent is doing. |
 | [`mods/steps/`](guide/mods/steps.md) | The steps of the card whose tab is selected: what each did, how long it took, and how long it waited on you. |

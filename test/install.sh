@@ -182,8 +182,13 @@ default_layout_places_ocnus_panels() {
 # card-list, with no size of its own, then Brainstorm: the brainstorm mod's
 # header, 80px, its line over the row of the space's chats, over the block
 # that shows the chat picked, Herdr's agent block, hidden until the mod
-# shows it. The right one is Needs you alone, a
-# block of the needs-you mod. So vibe names no mod that is not here, which
+# shows it. The right one starts with the banner strip, a row of 121px whose
+# boundaries do not move, nor does the one under it: the ocnus-banner mod's
+# block, which takes the room, then the settings button, the agent-settings
+# block that default has in its tab bar, with the same content, 76px wide.
+# Under the strip is Needs you, a block of the needs-you mod, which turns into
+# the opened agent while one is open, so the strip stays above it; the
+# column holds nothing else. So vibe names no mod that is not here, which
 # Herdr would count as missing. It has no Files panel, no Changes panel, no
 # tab bar and no block for a tab's
 # terminals, shown or hidden. Its picture for Herdr's Settings is the .svg
@@ -256,10 +261,22 @@ vibe_layout_places_ocnus_mods() {
   jq -e '.place == "none" and .title == "Brainstorm"' "$ROOT/herdr/mods/brainstorm/mod.json" >/dev/null 2>&1 ||
     fail "herdr/mods/brainstorm/mod.json is not titled Brainstorm and placed by the layouts alone: $(cat "$ROOT/herdr/mods/brainstorm/mod.json" 2>&1)"
   jq -e '
-    .children[2].children | length == 1
-      and (.[0] | .id == "needs-you" and .type == "block" and .content == {mod: "needs-you"} and (.hidden | not))' \
+    .children[2] | .resizable == false and (.children | length == 2)
+      and (.children[0] | .id == "banner-strip" and .type == "row" and .size == {px: 121} and .resizable == false
+        and (.hidden | not) and ([.children[] | [.id, .type, .content, .size, (.hidden | not)]] == [
+          ["ocnus-banner", "block", {mod: "ocnus-banner"}, {weight: 1}, true],
+          ["agent-settings", "block", {mod: "agent-settings"}, {px: 76}, true]]))
+      and (.children[1] | .id == "needs-you" and .type == "block" and .content == {mod: "needs-you"}
+        and .size == {weight: 1} and (.hidden | not))' \
     "$layout" >/dev/null ||
-    fail "vibe.json's right is not needs-you alone, a shown block of the needs-you mod: $(jq -c '.children[2].children' "$layout")"
+    fail "vibe.json's right is not a column whose boundaries do not move, of the row banner-strip, 121px and its boundaries fixed too, of the ocnus-banner block, weight 1, then the agent-settings block, 76px, over needs-you, a shown block of the needs-you mod, weight 1: $(jq -c '.children[2]' "$layout")"
+  # The settings button is default's: the same mod, with the same content.
+  block=$(jq -c '[.. | objects | select(.content.mod? == "agent-settings")][0].content' "$default")
+  [ "$block" = '{"mod":"agent-settings"}' ] &&
+    [ "$(jq -c '[.. | objects | select(.content.mod? == "agent-settings")] | map(.content)' "$layout")" = "[$block]" ] ||
+    fail "vibe.json does not place the settings button once, with the content default.json gives it, $block: $(jq -c '[.. | objects | select(.content.mod? == "agent-settings")]' "$layout")"
+  jq -e '.place == "none" and .title == "Ocnus banner"' "$ROOT/herdr/mods/ocnus-banner/mod.json" >/dev/null 2>&1 ||
+    fail "herdr/mods/ocnus-banner/mod.json is not titled Ocnus banner and placed by the layouts alone: $(cat "$ROOT/herdr/mods/ocnus-banner/mod.json" 2>&1)"
   jq -e '.place == "none" and .title == "Needs you"' "$ROOT/herdr/mods/needs-you/mod.json" >/dev/null 2>&1 ||
     fail "herdr/mods/needs-you/mod.json is not titled Needs you and placed by the layouts alone: $(cat "$ROOT/herdr/mods/needs-you/mod.json" 2>&1)"
   # A mod that is not installed is a missing mod to Herdr, unless its block
@@ -345,6 +362,34 @@ install_links_a_layouts_picture() {
   case $out in *layouts/test.svg*) fail "status still lists the picture once it is gone: $out" ;; esac
 }
 
+# The banner mod is linked as every mod is, its folder whole, so the GIFs it
+# draws are where image() reads them, in Herdr's own folder under
+# mods/ocnus-banner. On a machine installed before the mod, update links it
+# and says so, and install links it too, and says so. Both GIFs read through
+# the link as README.md's, and status lists the mod as linked.
+install_and_update_link_the_banner_mod() {
+  local out gif
+  [ -f "$ROOT/herdr/mods/ocnus-banner/mod.json" ] || { fail "there is no herdr/mods/ocnus-banner/mod.json"; return; }
+  "$E" install >/dev/null || fail "install exited non-zero"
+  [ ! -e "$APP/mods/ocnus-banner" ] && [ ! -L "$APP/mods/ocnus-banner" ] ||
+    fail "install linked a banner mod the repo did not hold yet"
+  # What the update brings.
+  cp -R "$ROOT/herdr/mods/ocnus-banner" "$REPO/herdr/mods/ocnus-banner"
+  out=$("$E" update --no-pull 2>&1) || fail "update exited non-zero: $out"
+  is_link_to "$APP/mods/ocnus-banner" "$REPO/herdr/mods/ocnus-banner" || fail "update did not link the banner mod: $out"
+  case $out in *"  linked   mods/ocnus-banner"*) ;; *) fail "update did not say it linked mods/ocnus-banner: $out" ;; esac
+  rm "$APP/mods/ocnus-banner"
+  out=$("$E" install 2>&1) || fail "install exited non-zero: $out"
+  is_link_to "$APP/mods/ocnus-banner" "$REPO/herdr/mods/ocnus-banner" || fail "install did not link the banner mod: $out"
+  case $out in *"  linked   mods/ocnus-banner"*) ;; *) fail "install did not say it linked mods/ocnus-banner: $out" ;; esac
+  for gif in banner-dark.gif banner-light.gif; do
+    cmp -s "$APP/mods/ocnus-banner/$gif" "$ROOT/assets/$gif" ||
+      fail "mods/ocnus-banner/$gif in Herdr's folder does not read through the link as assets/$gif"
+  done
+  out=$("$E" status 2>&1)
+  grep -qx '  linked     mods/ocnus-banner' <<<"$out" || fail "status does not list mods/ocnus-banner as linked: $out"
+}
+
 # install ends by telling the human to switch Herdr to default, and that
 # ctrl-shift-l does it from Herdr's own layout, which has no Layout dropdown,
 # whether Herdr is running or not.
@@ -371,18 +416,24 @@ install_says_to_pick_default() {
 # herdr/README.md's What's here has a row for each layout, which links to its
 # docs file: the showcase's says it places every mod, and vibe's names what
 # its columns hold: the Ocnus spaces panel, and the places for the card
-# list, Brainstorm and Needs you. A phrase may wrap onto the next line, so
-# each file is read as one.
+# list, Brainstorm and Needs you, under the banner strip, which holds the
+# settings button. Since the strip, no docs file says a layout has no
+# settings button. A phrase may wrap onto the next line, so each file is read
+# as one.
 readmes_name_the_layouts() {
   local f row want text
   : >"$TMP/wrong-layouts"
+  : >"$TMP/no-button"
   for f in $(docs_files); do
     tr '\n' ' ' <"$ROOT/$f" |
       grep -o -i -E '.{0,30}(test\.json|`test` +layout|a +layout +\(a +whole-window|the +layout +we +own|its +own +mods +and +layout([^s]|$)).{0,30}' |
       sed "s#^#$f: #" >>"$TMP/wrong-layouts"
+    tr '\n' ' ' <"$ROOT/$f" | grep -o -i -E '.{0,40}no +settings +button.{0,30}' | sed "s#^#$f: #" >>"$TMP/no-button"
   done
   [ ! -s "$TMP/wrong-layouts" ] ||
     fail "these passages name the test layout, or say ocnus has one layout:"$'\n'"$(cat "$TMP/wrong-layouts")"
+  [ ! -s "$TMP/no-button" ] ||
+    fail "these passages say a layout has no settings button, though vibe's banner strip holds one:"$'\n'"$(cat "$TMP/no-button")"
   grep -qF '| [`layouts/showcase.json`](guide/layouts/showcase.md) |' "$ROOT/herdr/README.md" ||
     fail "herdr/README.md's What's here has no row for layouts/showcase.json that links to its docs file"
   text=$(tr '\n' ' ' <"$ROOT/herdr/guide/layouts/showcase.md")
@@ -398,7 +449,7 @@ readmes_name_the_layouts() {
   [ "$(printf '%s' "$row" | grep -c '')" = 1 ] ||
     { fail "herdr/README.md's What's here does not have one row for layouts/vibe.json that links to its docs file: $row"; return; }
   text=$(tr '\n' ' ' <"$ROOT/herdr/guide/layouts/vibe.md")
-  for want in 'Ocnus spaces panel' 'card list' 'Brainstorm' 'Needs you'; do
+  for want in 'Ocnus spaces panel' 'card list' 'Brainstorm' 'Needs you' 'banner strip' 'settings button'; do
     case $text in *"$want"*) ;; *) fail "herdr/guide/layouts/vibe.md does not name $want" ;; esac
   done
 }
@@ -444,7 +495,7 @@ gif_frames() {
 # everything else: a <picture> whose <source>s give GitHub the dark GIF for a
 # reader on a dark theme and the light GIF for one on a light theme. Their
 # paths are relative, so GitHub shows the GIFs of the branch it is showing.
-# npmjs.com shows the README too, and the package leaves the GIFs out
+# npmjs.com shows the README too, and the package leaves assets/ out
 # (package_leaves_out_the_banner in test/release.sh), so the <img>, which is
 # what is left where the <source>s are dropped, names the light GIF by where
 # GitHub serves it from main. The banner moves, so each GIF has more than one
@@ -1639,6 +1690,7 @@ CASES="install_links_everything install_is_repeatable works_through_the_path_lin
   update_swaps_the_projects_mod_for_ocnus_spaces default_layout_places_ocnus_panels
   vibe_layout_places_ocnus_mods
   the_repo_ships_its_layouts update_links_the_showcase install_links_a_layouts_picture
+  install_and_update_link_the_banner_mod
   install_says_to_pick_default readmes_name_the_layouts
   readme_opens_with_the_banner
   default_layout_places_names showcase_places_every_mod showcase_names_a_mod_it_does_not_place
