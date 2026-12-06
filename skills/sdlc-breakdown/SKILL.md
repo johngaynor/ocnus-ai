@@ -74,7 +74,7 @@ Look in two places:
 
 A card is a dependency only when this card, or one of its slices, can't be built or merged until that card's work has merged. A card that is done already, one that is only related, and one that could land in either order are not. A dependency can be a slice of another card, a sub-issue of a card that was sliced: name that slice, by its own ID, not the card it was sliced from, since a card's slices merge one at a time and this card may need only the first.
 
-Then look the other way, for cards already approved and not started that need this card first. They are the cards in a not-started status, Todo in Lab or Ready for Dev in PHY, which `task ls` lists under a status with `"type": "unstarted"`. Each was written up without this card, which may not have existed then, so nothing holds it while this card is built. For each one whose work needs this card's, note what it waits on: this card when it is one piece, or the first of its slices whose work the other card needs. A card in Backlog is not approved yet: its own breakdown finds this card when it is written up.
+Then look the other way, for cards already approved and not started that need this card first. They are the cards `ocnus task ls <space> --json` gives `"waits": true`. In a team with no map, those are the cards in a not-started status, Todo in Lab or Ready for Dev in PHY, which `task ls` lists under a status with `"type": "unstarted"`. In a team that maps a move with `ocnus linear moves`, a card's status does not tell: the team's map may keep an approved card in Backlog, and may put a card that is not approved yet in a not-started status. There `"waits": true` says that ocnus recorded the card's approval and not its start, so take every card that has it, in whatever status it is listed, and no card that lacks it. Each was written up without this card, which may not have existed then, so nothing holds it while this card is built. For each one whose work needs this card's, note what it waits on: this card when it is one piece, or the first of its slices whose work the other card needs. A card in Backlog is not approved yet, unless it has `"waits": true`: its own breakdown finds this card when it is written up. Where this skill says a card in Todo below, it means one of these cards, whatever its status is called.
 
 ### Write it to the card
 
@@ -142,6 +142,8 @@ question: Approve <card ID> as specified, planned and broken down, and start its
 options: approve | change breakdown | change plan | change specification
 EOF
 ```
+
+When the card's team maps the written-up move with `ocnus linear moves`, recording this ask moves the card in Linear to the status the team's map names, where it waits for the answer, and below the block the command says what happened to the card. When it says the card was not moved, tell the human in your message, and why. The ask is recorded either way, so don't record it again.
 
 Wait for their answer.
 
@@ -233,7 +235,7 @@ EOF
 
 The human's approval never has that line: their answer is the approval. The command refuses the line while the breakdown approval is on, or while the settings file can't be read, and records nothing, since the human approves the card then. That can happen when the human turns the approval on after you read it. Then ask the human, as in Ask the human to approve above, and say in the summary that the command refused the setting's approval, and why, in its words.
 
-Recording this hand-off moves the card in Linear to its team's first not-started status, Todo in Lab or Ready for Dev in PHY, and, when the card was sliced, each of its sub-issues too. A card already further along, done or canceled stays where it is. Below the block, the command says what happened to each card. When it says a card was not moved, tell the human in your message which card was not moved, and why, such as no Linear key saved or a key without Write permission. They can move it in Linear, or run `ocnus linear move <card ID> approved` with the parent's ID once what stopped it is fixed. The hand-off is recorded either way, so don't record it again.
+Recording this hand-off moves the card in Linear to its team's first not-started status, Todo in Lab or Ready for Dev in PHY, and, when the card was sliced, each of its sub-issues too. A card whose team maps the approved move with `ocnus linear moves` goes to the status its team's map names instead, or stays where it is when the map says `leave`: each card goes by its own team's map. A card already further along, done or canceled stays where it is. Below the block, the command says what happened to each card. When it says a card was not moved, tell the human in your message which card was not moved, and why, such as no Linear key saved or a key without Write permission. They can move it in Linear, or run `ocnus linear move <card ID> approved` with the parent's ID once what stopped it is fixed. The hand-off is recorded either way, so don't record it again.
 
 ### Start the build phase
 

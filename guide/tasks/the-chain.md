@@ -10,6 +10,8 @@ It starts each one that is ready:
 - every card that blocks it, or the card it was sliced from, is done.
   A blocker that was canceled is not done, so it still holds the card.
 
+In a team that maps a move, the first of those goes by what ocnus recorded, in place of the card's status: your approval of the card, or of the card it was sliced from, is recorded, and the card's start is not, whatever status its team's map has put it in (see [Setting up a machine: team moves](../setting-up/team-moves.md)).
+So the watch never starts such a card for being in a not-started status, and starts an approved one that its map left in Backlog.
 A ready card that was sliced starts through its first sub-issue that is not started, done or canceled, as breakdown picks one.
 Each card starts in the merged card's own space when its teams hold the card's team, or else in the one space that lists the team, and from its repos' default branches as they are after the merge, since `task start` fetches first.
 A card under another parent card starts the same way: only its blockers count.
@@ -51,6 +53,7 @@ ocnus task ready my-space
 ```
 
 It asks Linear for the cards of the space's teams that wait in a not-started status, 20 to a question, with their blockers, and starts each one that is ready, by the same rules, in that space.
+For a team that maps a move, it asks for the cards whose approval is recorded and whose start is not, by their numbers, with their sub-issues, in place of the team's cards in a not-started status, which is a question more for each team that has such cards.
 It says what became of each card that waits, a line each, and exits non-zero when a card that was ready could not be started.
 The watch runs it too, for every space that has a team, once its last look is half an hour old, with a card waiting on its merge or not: so a ready card starts within about half an hour whatever freed it, at the cost of one question to Linear for each space each half hour, while no more than 20 of its cards wait.
 The watch names no space of its own, so it leaves a card whose team more than one space lists: start that one yourself.

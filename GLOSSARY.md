@@ -109,6 +109,7 @@ team of a space, with a Specification and a Plan, whose blockers, and those
 of the card it was sliced from, are all done. The `"chain"` setting turns it
 off, `ocnus chain` says which it is, and the settings button calls it
 Start blocked cards.
+In a team with a map, which is a team that maps a move with `ocnus linear moves`, a card's status does not tell whether it is approved, so a ready card there is one whose approval ocnus has recorded, or that of the card it was sliced from, and whose start it has not, wherever the team's map has put it.
 
 **The catch-up** is the same check for every card of a space's teams that
 waits, whatever freed it: `ocnus task ready <space>`, which the watch runs

@@ -4,6 +4,7 @@
   `sdlc-breakdown` looks for every other card that the card, or one of its slices, needs merged first: in the card's description, Specification and Plan, and among the open cards of the space's teams (`task ls`), a slice of another card too.
   The Breakdown names them under the slice they block, or below a card of one piece; one the whole card needs goes on its first slice.
   It also looks for cards already approved and not started, in Todo, that need this card's work first, and the summary you approve from names both kinds.
+  A card of a team that maps a move may be approved and wait in another status than Todo, so breakdown takes each card `task ls --json` gives `"waits": true`, which for such a team says that ocnus recorded the card's approval and not its start (see [Setting up a machine: team moves](../../../guide/setting-up/team-moves.md)).
   Nothing is recorded before you approve.
   Once you do, before the approval is recorded and `task start` runs, it records each with `ocnus linear block` (see the table in [Writing the card up: the skills and Linear](the-skills-and-linear.md)): the card's own blockers on the card, or on the slice they block, and this card, or its first slice that the other card needs, as a blocker of each card in Todo that needs it.
   Since `task start` holds a card while a card that blocks it is not done, that keeps the work in the order it needs.
@@ -11,6 +12,7 @@
 - **Your approval moves the card.**
   Once you approve it, and its sub-issues exist when it was sliced, the agent records the approval, and recording it moves the card in Linear to its team's first not-started status (Todo in Lab, Ready for Dev in PHY), and each of its sub-issues with it, by its own team's statuses (see [Hand-offs](../hand-offs/overview.md)).
   A card already further along, done or canceled stays where it is.
+  A team's map can name another status for its cards to go to once approved, or leave them where they are, each card by its own team's map, and can name a status for a card to wait for your approval in, which it moves to once the agent asks you to approve it (see [Setting up a machine: team moves](../../../guide/setting-up/team-moves.md)).
   When a card cannot be moved, the approval is still recorded, and the agent tells you which card, and why.
   With the breakdown approval off, an approval the setting gave, on a card the agent has no doubt about, moves the card the same way, and its summary says that the setting gave it.
 - **Your approval starts the build phase.**

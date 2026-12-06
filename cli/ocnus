@@ -132,8 +132,9 @@ Usage:
                                        that on or off (--json for programs)
   ocnus linear moves <team> [<move> <status|leave|--clear>]
                                        say where a team's cards go in Linear at each of ocnus's
-                                       moves, or set built, reviewed or prs-open to one of the
-                                       team's statuses, by its name, or to leave, or clear it
+                                       moves, or set written-up, approved, started, built,
+                                       reviewed or prs-open to one of the team's statuses, by
+                                       its name, or to leave, or clear it
   ocnus tests [share|queue|--json]     say whether the runs of ocnus's own tests on this
                                        machine share its processors or go one at a time, or set it
                                        (--json for programs)
@@ -189,11 +190,13 @@ space's Linear teams that is not done, cancelled or a duplicate, under its
 status. With --json, for programs, each card also says where it stands: its
 parent card, with how many sub-issues the parent has and how many of them
 are done, its place among them in the order they were made, the cards that
-block it, and whether it is held, with the cards it waits on. A card is held
-when it is in a not-started status and a card that blocks it, or its parent,
-is not done, which is when `task start` holds it. That asks Linear up to two
-more questions, for the sub-issues and for the blockers; the plain list asks
-for neither.
+block it, whether it waits to start, and whether it is held, with the cards
+it waits on. A card waits to start when it is in a not-started status, or,
+in a team with a map (see `linear moves` below), when ocnus has recorded its
+approval and not its start. A card is held when it waits to start and a card
+that blocks it, or its parent, is not done, which is when `task start` holds
+it. That asks Linear up to two more questions, for the sub-issues and for
+the blockers; the plain list asks for neither.
 `task ls` needs two things set once. `linear key` asks for a Linear API key
 and saves it (make one in Linear, under Settings, Account, Security & access,
 Personal API keys; Read permission is enough to list cards and for
@@ -354,17 +357,27 @@ the key needs Write permission. A move that cannot be made never stops the
 step: the approval, `task start` and the merge say so in a note naming each
 card not moved, and sdlc-pr in its hand-off. `linear move` alone exits
 non-zero then, saying why.
-A team can choose where its cards go at the third of those points, its move
-called prs-open, and at two where ocnus's own rule moves no card: built, once
-the build step hands off done, and reviewed, once the review step hands off
-done. `linear moves <team>` shows where the team's cards go at each move,
-`linear moves <team> <move> <status|leave>` maps one of those three to a
-status of the team's, by its name, which Linear has to have, or to leave,
-which keeps its cards where they are, and --clear in place of the status
-puts it back to ocnus's own rule. A mapped move still only moves a card
-forward and never moves a closed one. A name the team no longer has moves
-nothing, and says which name it could not find: the built and reviewed
-hand-offs keep it in their flags, which `task log` shows.
+A team can choose where its cards go at the first three of those points,
+its moves called approved, started and prs-open, and at three where ocnus's
+own rule moves no card: written-up, once the write-up phase asks you to
+approve the card, built, once the build step hands off done, and reviewed,
+once the review step hands off done. `linear moves <team>` shows where the
+team's cards go at each move, `linear moves <team> <move> <status|leave>`
+maps one of those six to a status of the team's, by its name, which Linear
+has to have, or to leave, which keeps its cards where they are, and --clear
+in place of the status puts it back to ocnus's own rule. Each card goes by
+its own team's map: a sub-issue the approval moves, and the card a slice was
+sliced from at the slice's start, go by theirs. A mapped move still only
+moves a card forward and never moves a closed one. A name the team no longer
+has moves nothing, and says which name it could not find: the hand-off that
+asks for your approval, the approval's, and the built and reviewed hand-offs
+keep it in their flags, which `task log` shows, and `task start` in its own.
+For a card of a team with a map, a team that maps any move, ocnus tells that
+the card is approved, and that it has started, from the hand-offs it
+recorded on this machine, not from the card's status, which the map may have
+set: the chain (see `chain` below) starts such a card only once its approval
+is recorded, wherever the map has put it, and `task ls --json` says with
+"waits" whether a card is approved and not started.
 Each skill also runs alone in an agent: `/sdlc-refresh ABC-122`,
 `/sdlc-build ABC-122`, `/sdlc-review ABC-122`, `/sdlc-pr ABC-122`.
 Once `task start` has opened the build tab, it puts the card's write-up
@@ -720,8 +733,12 @@ card's space when its teams hold the card's team, or else in the one space
 that lists the team. A card is ready when it is in a not-started status
 (Todo), its team is in a space's teams, its description has a Specification
 and a Plan, and every card that blocks it, or the card it was sliced from,
-is done; a canceled blocker still holds it. A ready card that was sliced
-starts through its first sub-issue that is not started, done or canceled.
+is done; a canceled blocker still holds it. In a team with a map (see
+`linear moves` above), the first of those goes by what ocnus recorded, in
+place of the card's status: your approval of the card, or of the card it was
+sliced from, is recorded, and the card's start is not. A ready card that was
+sliced starts through its first sub-issue that is not started, done or
+canceled.
 Each starts from its repos' default branches as they are after the merge.
 The merge's flags, which `task log` shows, name each card started and each
 card not started, with why. At a merge, the watch also comments in Linear
@@ -736,7 +753,8 @@ Nothing removes a relation. `task ready <space>` starts every ready card
 of the space's teams, whatever freed it: a blocker closed by hand in
 Linear, a start that stopped, a merge recorded while Linear could not be
 asked or the chain was off. It asks Linear for the cards that wait, 20 to a
-question, and says what became of each, commenting on none. The watch
+question, those of a team with a map by their numbers, from what ocnus
+recorded, and says what became of each, commenting on none. The watch
 runs it for every space once its last run is half an hour old, starting
 none whose team more than one space lists. With the chain off, the watch starts no card, at a merge or
 each half hour, and `task ready` still starts them when you run it. With no

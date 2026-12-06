@@ -359,23 +359,63 @@ linear_moves_shows_the_seven_moves() {
   [ ! -e "$(settings)" ] || fail "linear moves made the file"
   [ "$(printf '%s\n' "$out" | head -n 1)" = "Where team ABC's cards go in Linear at each move:" ] || fail "did not open with the team: $out"
   local move
-  for move in written-up approved started merged; do
-    printf '%s\n' "$out" | grep -Eq "^  $move +.* \(ocnus's own rule; a team cannot map it yet\)$" ||
-      fail "no line for $move on ocnus's own rule, which a team cannot map yet: $out"
-  done
-  for move in built reviewed; do
+  printf '%s\n' "$out" | grep -Eq "^  merged +the team's first completed status, such as Done \(ocnus's own rule; a team cannot map it yet\)$" ||
+    fail "no line for merged on ocnus's own rule, which a team cannot map yet: $out"
+  [ "$(printf '%s\n' "$out" | grep -c 'a team cannot map it yet')" = 1 ] || fail "says of a move other than merged that a team cannot map it yet: $out"
+  for move in written-up built reviewed; do
     printf '%s\n' "$out" | grep -Eq "^  $move +where it is \(ocnus's own rule\)$" || fail "no line for $move staying where it is: $out"
   done
+  printf '%s\n' "$out" | grep -Eq "^  approved +the team's first not-started status, such as Todo \(ocnus's own rule\)$" ||
+    fail "no line for approved on the team's first not-started status: $out"
+  printf '%s\n' "$out" | grep -Eq "^  started +the team's first started status, such as In Progress \(ocnus's own rule\)$" ||
+    fail "no line for started on the team's first started status: $out"
   printf '%s\n' "$out" | grep -Eq "^  prs-open +the team's last started status, such as In Review \(ocnus's own rule\)$" ||
     fail "no line for prs-open on the team's last started status: $out"
   [ "$(printf '%s\n' "$out" | grep -c '^  [a-z-]* ')" = 7 ] || fail "did not show seven moves: $out"
+  case $out in
+    *'A team can map written-up, approved, started, built, reviewed and prs-open: '*) ;;
+    *) fail "did not name the six moves a team can map: $out" ;;
+  esac
   team_map ABC built 'Code Review' prs-open leave
+  team_map ABC written-up 'Needs Approval' approved 'Ready for Dev' started leave
   team_map XYZ reviewed QA
   out=$("$E" linear moves ABC) || fail "linear moves exited non-zero with a map: $out"
+  printf '%s\n' "$out" | grep -Eq "^  written-up +Needs Approval \(ABC's map\)$" || fail "did not show written-up going to Needs Approval: $out"
+  printf '%s\n' "$out" | grep -Eq "^  approved +Ready for Dev \(ABC's map\)$" || fail "did not show approved going to Ready for Dev: $out"
+  printf '%s\n' "$out" | grep -Eq "^  started +where it is \(ABC's map: leave\)$" || fail "did not show started on leave: $out"
   printf '%s\n' "$out" | grep -Eq "^  built +Code Review \(ABC's map\)$" || fail "did not show built going to Code Review: $out"
   printf '%s\n' "$out" | grep -Eq "^  prs-open +where it is \(ABC's map: leave\)$" || fail "did not show prs-open on leave: $out"
   printf '%s\n' "$out" | grep -Eq "^  reviewed +where it is \(ocnus's own rule\)$" || fail "took another team's map for reviewed: $out"
   [ "$(curl_count)" = 0 ] || fail "asked Linear: $(curl_calls)"
+}
+
+# A team maps the three moves from the write-up to the start as it maps the
+# others: written-up and approved to a status, by its name, checked with
+# Linear and saved as Linear spells it, and started to leave, which asks
+# Linear nothing. --clear puts one back to ocnus's own rule, which the
+# command names.
+linear_moves_sets_the_moves_from_the_write_up_to_the_start() {
+  "$E" install >/dev/null
+  linear_for_moves "$(team_states_answer ABC "$GATED_STATUSES")"
+  out=$("$E" linear moves ABC written-up 'needs approval') || fail "linear moves exited non-zero for written-up: $out"
+  [ "$out" = "Team ABC's cards go to Needs Approval now once the write-up phase asks you to approve the card (written-up)." ] ||
+    fail "did not say where the cards go once written up: $out"
+  out=$("$E" linear moves ABC approved 'Ready for Dev') || fail "linear moves exited non-zero for approved: $out"
+  [ "$out" = "Team ABC's cards go to Ready for Dev now once your approval is recorded (approved)." ] ||
+    fail "did not say where the cards go once approved: $out"
+  [ "$(curl_count)" = 2 ] || fail "asked Linear $(curl_count) times, not 2: $(curl_calls)"
+  out=$("$E" linear moves ABC started leave) || fail "linear moves exited non-zero for started: $out"
+  [ "$out" = "Team ABC's cards stay where they are now once task start has opened its tab (started)." ] ||
+    fail "did not say the cards stay where they are once started: $out"
+  [ "$(curl_count)" = 2 ] || fail "asked Linear for leave: $(curl_calls)"
+  [ "$(jq -c '.teams' "$(settings)")" = '{"ABC":{"moves":{"written-up":"Needs Approval","approved":"Ready for Dev","started":"leave"}}}' ] ||
+    fail "did not save the three moves: $(cat "$(settings)")"
+  out=$("$E" linear moves ABC approved --clear) || fail "linear moves exited non-zero for --clear: $out"
+  [ "$out" = "Team ABC's cards go where ocnus's own rule puts them again once your approval is recorded (approved): the team's first not-started status, such as Todo." ] ||
+    fail "did not say the cards go by ocnus's own rule again: $out"
+  [ "$(jq -c '.teams' "$(settings)")" = '{"ABC":{"moves":{"written-up":"Needs Approval","started":"leave"}}}' ] ||
+    fail "did not clear approved alone: $(cat "$(settings)")"
+  [ -z "$(changes_sent)" ] || fail "asked Linear to change something: $(changes_sent)"
 }
 
 # A status is set by its name, checked with Linear and saved as Linear spells
@@ -449,17 +489,16 @@ linear_moves_refuses_a_status_the_team_lacks() {
   [ -z "$(changes_sent)" ] || fail "asked Linear to change something: $(changes_sent)"
 }
 
-# A team maps built, reviewed and prs-open so far: the other four moves are
-# refused, and so are a word that is not a move, a team key that is not one,
-# and any other number of words, each naming what is wrong, with the file as
-# it was and no question to Linear.
+# A team maps every move but merged so far: merged is refused, naming the
+# six it can map, and so are a word that is not a move, a team key that is
+# not one, and any other number of words, each naming what is wrong, with the
+# file as it was and no question to Linear.
 linear_moves_refuses_what_a_team_cannot_map() {
   "$E" install >/dev/null
   saved_key; stub_linear
-  local move
-  for move in written-up approved started merged; do
-    refuses_moves "a team cannot map $move yet" ABC "$move" leave
-  done
+  refuses_moves 'a team cannot map merged yet' ABC merged leave
+  refuses_moves 'A team can map written-up, approved, started, built, reviewed and prs-open.' ABC merged 'Ready to Deploy'
+  refuses_moves 'a team cannot map merged yet' ABC merged --clear
   refuses_moves "'todo' is not a move" ABC todo leave
   refuses_moves 'The moves are written-up, approved, started, built, reviewed, prs-open and merged' ABC todo leave
   refuses_moves "'ABC-1' is not a Linear team key" ABC-1 prs-open leave
@@ -494,11 +533,12 @@ linear_moves_says_a_broken_map() {
 {"teams":{"ABC":{"colour":"red"}}}|its "teams" gives ABC "colour", which a team does not have: a team has "moves" alone
 {"teams":{"ABC":{"moves":"QA"}}}|its "teams" has ABC's "moves" as "QA", which is not an object like {"prs-open":"leave"}
 {"teams":{"ABC":{"moves":{"todo":"QA"}}}}|its "teams" maps ABC's "todo", which is not a move: the moves are written-up, approved, started, built, reviewed, prs-open and merged
-{"teams":{"ABC":{"moves":{"approved":"QA"}}}}|its "teams" maps ABC's approved, which a team cannot map yet: it can map built, reviewed and prs-open
+{"teams":{"ABC":{"moves":{"merged":"QA"}}}}|its "teams" maps ABC's merged, which a team cannot map yet: it can map written-up, approved, started, built, reviewed and prs-open
 {"teams":{"ABC":{"moves":{"prs-open":5}}}}|its "teams" maps ABC's prs-open to 5, which is not the name of a status or leave
 {"teams":{"ABC":{"moves":{"prs-open":" "}}}}|its "teams" maps ABC's prs-open to " ", which is not the name of a status or leave
+{"teams":{"ABC":{"moves":{"approved":["Todo"]}}}}|its "teams" maps ABC's approved to ["Todo"], which is not the name of a status or leave
 EOF
-  settings_file '{"teams":{"ABC":{"moves":{"built":"Code Review","prs-open":"leave"}}},"profiles":{"build":{"effort":"high"}}}'
+  settings_file '{"teams":{"ABC":{"moves":{"written-up":"Needs Approval","approved":"Ready for Dev","started":"leave","built":"Code Review","prs-open":"leave"}}},"profiles":{"build":{"effort":"high"}}}'
   "$E" status >/dev/null || fail "status reported a file with a good map"
   "$E" profile ls >/dev/null || fail "profile ls refused a file with a good map"
 }
@@ -1396,6 +1436,7 @@ CASES="profile_ls_shows_each_profile profile_ls_json_lists_profiles_models_and_e
   linear_archive_on_makes_a_missing_file linear_archive_refuses_anything_else
   linear_archive_says_a_broken_value linear_archive_needs_jq
   linear_moves_shows_the_seven_moves linear_moves_sets_a_status_by_its_name linear_moves_sets_leave_and_clears_a_move
+  linear_moves_sets_the_moves_from_the_write_up_to_the_start
   linear_moves_refuses_a_status_the_team_lacks linear_moves_refuses_what_a_team_cannot_map
   linear_moves_says_a_broken_map linear_moves_needs_jq
   tests_share_by_default tests_share_and_queue_keep_the_rest tests_queue_makes_a_missing_file

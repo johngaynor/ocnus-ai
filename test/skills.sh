@@ -297,6 +297,34 @@ breakdown_still_asks_a_doubt_with_the_approval_off() {
   done
 }
 
+# Breakdown's search for the cards already approved and not started goes by
+# what `task ls --json` says with "waits": true. In a team with no map those
+# are still the cards in a not-started status. In a team that maps a move,
+# the status does not tell, so the skill takes every card that has it, in
+# whatever status its team's map has put it, and no card that lacks it: an
+# approved card its map left in Backlog is found, and a card its map put in
+# a not-started status before its approval is not. The moves follow the map
+# too: the ask moves the card when its team maps written-up, and the
+# approval moves each card by its own team's map.
+breakdown_finds_the_approved_cards_by_what_task_ls_says_waits() {
+  local skill=$REPO/skills/sdlc-breakdown/SKILL.md section
+  section_says 'Find the cards it depends on' "$(breakdown_section '### Find the cards it depends on')" \
+    'They are the cards `ocnus task ls <space> --json` gives `"waits": true`' \
+    'In a team with no map, those are the cards in a not-started status' \
+    'In a team that maps a move with `ocnus linear moves`, a card'"'"'s status does not tell' \
+    'says that ocnus recorded the card'"'"'s approval and not its start' \
+    'take every card that has it, in whatever status it is listed, and no card that lacks it' \
+    'A card in Backlog is not approved yet, unless it has `"waits": true`'
+  section_says 'Ask the human to approve' "$(breakdown_section '### Ask the human to approve')" \
+    'When the card'"'"'s team maps the written-up move with `ocnus linear moves`, recording this ask moves the card' \
+    'The ask is recorded either way'
+  section=$(awk '/^## / { if (on) exit } /^## Hand off$/ { on = 1 } on' "$skill")
+  case $section in
+    *'A card whose team maps the approved move with `ocnus linear moves` goes to the status its team'"'"'s map names instead'*'each card goes by its own team'"'"'s map'*) ;;
+    *) fail "sdlc-breakdown's Hand off does not say that the approval's move follows each card's own team's map" ;;
+  esac
+}
+
 # Breakdown finds every other card that the card, or one of its slices,
 # depends on, a slice of another card too, from the card and from the open
 # cards of the space's teams, and names them in the Breakdown under the slice
@@ -2417,7 +2445,7 @@ CASES="$RESEARCH_CASES $QUICK_CASES skills_share_one_handoff_block handoff_block
   breakdown_says_when_the_write_up_session_is_put_away
   breakdown_asks_while_the_approval_is_on breakdown_approves_by_the_setting_when_it_is_off
   breakdown_still_asks_a_doubt_with_the_approval_off breakdown_hands_off_the_settings_approval
-  breakdown_records_blockers_across_parents
+  breakdown_records_blockers_across_parents breakdown_finds_the_approved_cards_by_what_task_ls_says_waits
   brief_gives_three_parts_in_five_lines brief_reads_the_card_in_an_ocnus_session
   brief_records_nothing brief_is_never_an_answer brief_never_stops_a_run
   a_needs_human_stop_opens_with_a_brief

@@ -797,10 +797,56 @@ task_start_keeps_a_parent_it_could_not_move_in_the_log() {
     fail "the log does not show the parent that was not moved under the start's row: $out"
 }
 
+# A team whose cards wait in Dev Queue, its first started status, before In
+# Dev, listed out of their order.
+DEV_STATUSES='[{"id":"d-dev","name":"In Dev","type":"started","position":3},
+  {"id":"d-queue","name":"Dev Queue","type":"started","position":2},
+  {"id":"d-todo","name":"Todo","type":"unstarted","position":1},
+  {"id":"d-done","name":"Done","type":"completed","position":4}]'
+
+# With started mapped to In Dev, task start moves the card there, by its
+# name, and not to its team's first started status, Dev Queue. With started
+# mapped to leave, it says the card stays where it is, which is no note. A
+# name the team no longer has is a note, kept in the start row's flags, and
+# the task is still made and its tab opened.
+task_start_moves_the_card_by_its_teams_map() {
+  task_demo api
+  claude_state "{\"projects\":{\"$HOME/Dev/api\":{\"hasTrustDialogAccepted\":true}}}"
+  team_map ABC started 'In Dev'
+  linear_answers "$(card_answer ABC-1 X feat)" "$(move_answer ABC-1 Todo "$DEV_STATUSES")" "$(moved_answer 'In Dev' "$DEV_STATUSES")" \
+    "$(card_answer ABC-2 Y feat)" "$(move_answer ABC-2 Todo "$DEV_STATUSES")" \
+    "$(card_answer ABC-3 Z feat)" "$(move_answer ABC-3 Todo)"
+  out=$("$E" task start demo ABC-1) || fail "task start exited non-zero: $out"
+  case $(changes_sent) in
+    *'"id":"id-ABC-1"'*'"stateId":"d-dev"'*) ;;
+    *) fail "did not move the card to In Dev: $(changes_sent)" ;;
+  esac
+  case $out in *"card      ABC-1 moved to In Dev in Linear (it was Todo)"$'\n'*) ;; *) fail "did not say the card moved to In Dev: $out" ;; esac
+  team_map ABC started leave
+  out=$("$E" task start demo ABC-2) || fail "task start exited non-zero with started on leave: $out"
+  case $out in
+    *"card      ABC-2 stays where it is: team ABC's map leaves it there at started"$'\n'*) ;;
+    *) fail "did not say the card stays where it is at leave: $out" ;;
+  esac
+  case $out in *"note "*) fail "task start printed a note for a card its team's map leaves: $out" ;; esac
+  [ "$(changes_sent | grep -c '')" = 1 ] || fail "asked Linear to change the card on leave: $(changes_sent)"
+  [ "$(store_q "select count(*) from handoffs where card = 'ABC-2' and step = 'start' and flags is null")" = 1 ] ||
+    fail "kept flags for a card its team's map leaves: $(store_q "select flags from handoffs where card = 'ABC-2'")"
+  team_map ABC started 'In Dev'
+  local moved='ABC-3 was not moved in Linear: team ABC has no status named In Dev, which its map names for started'
+  out=$("$E" task start demo ABC-3) || fail "task start exited non-zero for a name the team lacks: $out"
+  case $out in *"note      $moved"$'\n'*) ;; *) fail "did not say which name the team lacks: $out" ;; esac
+  [ -d "$T/abc-3-z/api" ] || fail "no worktree for the card that was not moved"
+  [ "$(changes_sent | grep -c '')" = 1 ] || fail "asked Linear to change the card for a name its team lacks: $(changes_sent)"
+  out=$("$E" task log demo ABC-3) || fail "task log exited non-zero: $out"
+  [ "$(printf '%s\n' "$out" | sed -n 3p)" = "    flags: $moved" ] ||
+    fail "the log does not show the name the team lacks under the start's row: $out"
+}
+
 CARD_MOVE_CASES="task_start_moves_the_card_to_started task_start_moves_the_card_in_a_team_of_other_names
   task_start_moves_no_card_back task_start_goes_on_when_the_card_cannot_be_moved
   task_start_keeps_its_notes_in_the_log task_start_moves_a_slices_parent_to_started
-  task_start_keeps_a_parent_it_could_not_move_in_the_log"
+  task_start_keeps_a_parent_it_could_not_move_in_the_log task_start_moves_the_card_by_its_teams_map"
 
 # --- tasks: a card started with its type and title given --------------------
 
@@ -6030,6 +6076,69 @@ task_merges_looks_for_no_card_without_a_key() {
   case $(merged_flags) in *'blocking'* | *'not started'*) fail "the chain put a note on the merge with no key saved: $(merged_flags)" ;; esac
 }
 
+# --- tasks: the chain in a team with a map ----------------------------------
+
+# A card of a team with a map is told approved, and started, from what the
+# store holds of it, not from its status. With ABC mapping approved to leave,
+# the watch starts none of the cards ABC-1's merge frees for its status
+# alone: ABC-5, in Todo with a Specification and a Plan, has no approval
+# recorded, and neither has ABC-8, in In Progress, and the merge's flags say
+# so of each. ABC-6, whose approval is recorded, starts from Backlog, where
+# its team's map left it. ABC-7, whose start is recorded too, is not started
+# again, and is not named. ABC-40, approved and sliced, starts through
+# ABC-41, its first slice not started, which is approved as its parent is.
+# ABC-50, one of whose slices has started, has started with it, so no other
+# slice starts through it. Before this change a card started for being in a
+# not-started status, and one a map left in Backlog never did.
+task_merges_goes_by_the_records_in_a_team_with_a_map() {
+  local card done='{"ABC-1":"Done"}'
+  local no='but no approval of it is recorded, and its team, ABC, has a map, so it is not approved yet'
+  STARTS=()
+  start_answers ABC-6 'Left in backlog' "$done"
+  start_answers ABC-41 'First part' '' ABC-40 "$done"
+  chain_demo "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-5 Todo "$done"), $(waiting_card ABC-6 Backlog "$done"),
+    $(waiting_card ABC-7 Backlog "$done"), $(waiting_card ABC-8 'In Progress' "$done"),
+    $(waiting_card ABC-9 Done "$done"),
+    $(waiting_card ABC-40 Backlog "$done" both '' '' '[["ABC-42","Backlog","both",2],["ABC-41","Backlog","both",1]]'),
+    $(waiting_card ABC-50 Backlog "$done" both '' '' '[["ABC-51","Backlog","both",1],["ABC-52","Backlog","both",2]]')]")" \
+    "${STARTS[@]}"
+  team_map ABC approved leave
+  for card in ABC-6 ABC-7 ABC-40 ABC-50; do approval_recorded "$card"; done
+  start_recorded ABC-7
+  start_recorded ABC-51
+  chain_pass 'cards of a team with a map'
+  chain_started ABC-6 abc-6-left-in-backlog 'an approved card its map left in Backlog'
+  chain_started ABC-41 abc-41-first-part 'the first slice of an approved card'
+  for card in ABC-5 ABC-8 ABC-9 ABC-40 ABC-42 ABC-50 ABC-52; do chain_left "$card" "a card that is not ready, $card"; done
+  [ -z "$(find "$T" -maxdepth 1 \( -name 'abc-7-*' -o -name 'abc-51-*' \) 2>/dev/null)" ] ||
+    fail "made a task for a card whose start is recorded: $(ls "$T")"
+  [ "$(start_rows ABC-7)" = 1 ] || fail "ABC-7 has $(start_rows ABC-7) start rows, not the one it had"
+  [ "$(merged_flags)" = "ABC-5 was not started: it is in Todo, $no; ABC-6 was started; ABC-8 was not started: it is in In Progress, $no; ABC-41 was started, the first open slice of ABC-40" ] ||
+    fail "the merge's flags do not say what became of each card, by the records: $(merged_flags)"
+  for card in ABC-7 ABC-9 ABC-50 ABC-51 ABC-52; do flag_leaves_out "$card"; done
+  [ "$(curl_count)" = 9 ] ||
+    fail "asked Linear $(curl_count) times, not 9: two for the move, one for the cards ABC-1 blocks, three for each start: $(curl_calls)"
+}
+
+# A team with no map goes by the status, as before, though another team has
+# a map: with XYZ mapped and ABC not, ABC-5, in Todo, starts with no approval
+# recorded, and ABC-6, in Backlog, is not approved, whatever the store holds
+# of it.
+task_merges_goes_by_the_status_in_a_team_with_no_map() {
+  local done='{"ABC-1":"Done"}'
+  STARTS=()
+  start_answers ABC-5 'Next slice' "$done"
+  chain_demo "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-5 Todo "$done"), $(waiting_card ABC-6 Backlog "$done")]")" \
+    "${STARTS[@]}"
+  team_map XYZ approved leave written-up Todo
+  approval_recorded ABC-6
+  chain_pass 'cards of a team with no map, beside a team with one'
+  chain_started ABC-5 abc-5-next-slice 'a card in Todo of a team with no map'
+  chain_left ABC-6 'a card in Backlog of a team with no map'
+  [ "$(merged_flags)" = 'ABC-5 was started; ABC-6 was not started: it is in Backlog, so it is not approved yet' ] ||
+    fail "the merge's flags do not go by the status for a team with no map: $(merged_flags)"
+}
+
 # --- tasks: the catch-up, task ready ----------------------------------------
 
 # The space demo, whose team is ABC, on the repo api, with herdr-core running
@@ -6150,6 +6259,126 @@ ABC-20 was started" ] || fail "did not say why each card was left: $READY_OUT"
   [ "$(curl_count)" = 4 ] || fail "asked Linear $(curl_count) times, not 4: once for the cards, three for the one start: $(curl_calls)"
   chain_started ABC-20 abc-20-shared-team 'a card of a team another space lists too'
   [ ! -e "$P/other/tasks" ] || fail "started a card in the space that was not named: $(ls "$P/other/tasks")"
+}
+
+# The questions that asked Linear for the cards of a team with a map that
+# wait, by their numbers, a line each.
+named_asked() { curl_calls | grep -F 'query($mapped' || true; }
+
+# With ABC mapping approved to leave, `task ready` asks Linear for the cards
+# whose approval the store has in the space and whose start it has not, by
+# their numbers, in place of ABC's cards in a not-started status: ABC-6,
+# still in Backlog, where its team's map left it, starts, and ABC-7 waits for
+# the card that blocks it. ABC-8, whose start is recorded, is asked for no
+# more. Neither is ABC-9, whose approval was of an earlier write-up, before
+# `task new` began another, nor ABC-10, whose approval is recorded in another
+# space. ABC-5, in Todo with a Specification and a Plan, has no approval
+# recorded, so it is not asked for, and should Linear's answer hold it all
+# the same, it is not started, and its line says that it is not approved. A
+# second run asks for ABC-7 alone, and starts ABC-6 no second time, though
+# Linear still has it where it was. Before this change it asked for the
+# cards in a not-started status, so ABC-6 never started and ABC-5 did.
+task_ready_goes_by_the_records_in_a_team_with_a_map() {
+  local card done='{"ABC-4":"Done"}' open='["triage","backlog","unstarted","started"]'
+  STARTS=()
+  start_answers ABC-6 'Left in backlog' "$done"
+  ready_demo "$(waiting_page "[$(waiting_card ABC-5 Todo "$done"), $(waiting_card ABC-6 Backlog "$done"),
+    $(waiting_card ABC-7 Backlog '{"ABC-2":"In Review"}')]")" "${STARTS[@]}"
+  team_map ABC approved leave
+  for card in ABC-6 ABC-7 ABC-8; do approval_recorded "$card"; done
+  start_recorded ABC-8
+  approval_recorded ABC-9
+  run_begun ABC-9
+  approval_recorded ABC-10 other
+  [ "$(curl_count)" = 0 ] || fail "asked Linear before task ready ran: $(curl_calls)"
+  ready demo
+  [ "$READY_CODE" = 0 ] || fail "exited $READY_CODE: $READY_ALL"
+  [ "$READY_OUT" = "ABC-5 was not started: it is in Todo, but no approval of it is recorded, and its team, ABC, has a map, so it is not approved yet
+ABC-6 was started
+ABC-7 was not started: ABC-2, in In Review, still blocks it" ] || fail "did not say what became of each card, by the records: $READY_OUT"
+  chain_started ABC-6 abc-6-left-in-backlog 'an approved card its map left in Backlog'
+  chain_left ABC-5 'a card in Todo with no approval recorded'
+  chain_left ABC-7 'an approved card another card still blocks'
+  [ -z "$(waiting_asked)" ] || fail "asked for the cards of ABC in a not-started status: $(waiting_asked)"
+  [ "$(named_asked | grep -c '')" = 1 ] || fail "did not ask once for the cards of ABC that wait, by number: $(curl_calls)"
+  case $(curl_calls | head -n 1) in
+    *"\"variables\":{\"mapped\":[\"ABC\"],\"team\":\"ABC\",\"numbers\":[6,7],\"types\":$open,\"first\":20,\"after\":null}"*) ;;
+    *) fail "the first question was not for ABC-6 and ABC-7 alone, in any open status: $(curl_calls | head -n 1)" ;;
+  esac
+  [ "$(curl_count)" = 4 ] || fail "asked Linear $(curl_count) times, not 4: once for the cards, three for the start: $(curl_calls)"
+  ready_answers "$(waiting_page "[$(waiting_card ABC-6 Backlog "$done"), $(waiting_card ABC-7 Backlog '{"ABC-2":"In Review"}')]")"
+  ready demo
+  [ "$READY_CODE" = 0 ] || fail "exited $READY_CODE the second time: $READY_ALL"
+  [ "$READY_OUT" = 'ABC-7 was not started: ABC-2, in In Review, still blocks it' ] ||
+    fail "did not leave the card that has started out, the second time: $READY_OUT"
+  case $(curl_calls | head -n 1) in
+    *'"team":"ABC","numbers":[7],'*) ;;
+    *) fail "the second run did not ask for ABC-7 alone: $(curl_calls | head -n 1)" ;;
+  esac
+  [ "$(curl_count)" = 1 ] || fail "asked Linear $(curl_count) times the second time, not once: $(curl_calls)"
+  [ "$(start_rows ABC-6)" = 1 ] || fail "ABC-6 has $(start_rows ABC-6) start rows, not one"
+}
+
+# A sliced card of a team with a map comes with its slices, each of which
+# waits in its own right, approved as the card it was sliced from is: with
+# ABC-30 approved, its slice ABC-31 starts, once, and ABC-32 waits for it.
+# With no approved card waiting, Linear is asked nothing, and `task ready`
+# says that none waits. In a space with a team that has a map and one that
+# has none, each is asked for its own way: XYZ's cards by their status, and
+# ABC's by their numbers.
+task_ready_asks_for_each_team_its_own_way() {
+  local done='{"ABC-4":"Done"}'
+  ready_demo
+  team_map ABC written-up Todo
+  ready demo
+  [ "$READY_CODE" = 0 ] || fail "exited $READY_CODE with no card approved: $READY_ALL"
+  [ "$READY_OUT" = "No card of 'demo' waits to start." ] || fail "did not say that no card waits: $READY_OUT"
+  [ "$(curl_count)" = 0 ] || fail "asked Linear with no approved card waiting: $(curl_calls)"
+  STARTS=()
+  start_answers XYZ-5 'Other team' ''
+  start_answers ABC-31 'First part' '' ABC-30 "$done"
+  "$E" space team demo ABC XYZ >/dev/null || fail "could not set demo's teams"
+  ready_answers "$(waiting_page "[$(waiting_card XYZ-5 Todo)]")" \
+    "$(waiting_page "[$(waiting_card ABC-30 Todo "$done" both '' '' '[["ABC-31","Todo","both",1],["ABC-32","Todo","both",2]]'),
+      $(waiting_card ABC-31 Todo '' both ABC-30 "$done"), $(waiting_card ABC-32 Todo '{"ABC-31":"Todo"}' both ABC-30 "$done")]")" \
+    "${STARTS[@]}"
+  approval_recorded ABC-30
+  ready demo
+  [ "$READY_CODE" = 0 ] || fail "exited $READY_CODE: $READY_ALL"
+  [ "$READY_OUT" = "XYZ-5 was started
+ABC-31 was started, the first open slice of ABC-30
+ABC-32 was not started: ABC-31, in Todo, still blocks it" ] || fail "did not say what became of each team's cards: $READY_OUT"
+  case $(curl_calls | sed -n 1p) in
+    *'"variables":{"teams":["XYZ"],"types":["unstarted"],"first":20,"after":null}'*) ;;
+    *) fail "did not ask first for the cards of XYZ, which has no map, by their status: $(curl_calls | sed -n 1p)" ;;
+  esac
+  case $(curl_calls | sed -n 2p) in
+    *'"variables":{"mapped":["ABC"],"team":"ABC","numbers":[30],'*) ;;
+    *) fail "did not ask next for ABC-30, with its slices, by its number: $(curl_calls | sed -n 2p)" ;;
+  esac
+  [ "$(curl_count)" = 8 ] || fail "asked Linear $(curl_count) times, not 8: once for each team, three for each start: $(curl_calls)"
+  [ "$(start_rows ABC-31)" = 1 ] || fail "ABC-31 has $(start_rows ABC-31) start rows, not one"
+  [ "$(start_rows ABC-32)" = 0 ] || fail "started ABC-32, which ABC-31 still blocks"
+}
+
+# When a team's map cannot be read, `task ready` cannot tell which cards are
+# approved: it stops before Linear is asked anything, saying what is wrong
+# with the file, and starts no card, not even ABC-5, whose approval is
+# recorded.
+task_ready_stops_when_a_map_cannot_be_read() {
+  ready_demo "$(waiting_page "[$(waiting_card ABC-5 Todo)]")"
+  team_map ABC approved leave
+  approval_recorded ABC-5
+  jq '.teams.ABC.moves.approved = 5' "$HOME/.config/ocnus/settings.json" > "$TMP/settings.new" &&
+    mv "$TMP/settings.new" "$HOME/.config/ocnus/settings.json" || fail "could not break the map"
+  ready demo
+  [ "$READY_CODE" != 0 ] || fail "exited zero with a map it cannot read: $READY_ALL"
+  case $READY_ALL in
+    *"settings.json is not valid settings: its \"teams\" maps ABC's approved to 5, which is not the name of a status or leave"*) ;;
+    *) fail "did not say what is wrong with the map: $READY_ALL" ;;
+  esac
+  [ "$(curl_count)" = 0 ] || fail "asked Linear with a map it cannot read: $(curl_calls)"
+  chain_left ABC-5 'a card of a team whose map cannot be read'
 }
 
 # The cards that wait come a page at a time, and every page is read before
@@ -6411,6 +6640,8 @@ task_merges_looks_in_every_space() {
 }
 
 READY_CASES="task_ready_starts_each_card_that_is_ready task_ready_leaves_what_the_watch_leaves
+  task_ready_goes_by_the_records_in_a_team_with_a_map task_ready_asks_for_each_team_its_own_way
+  task_ready_stops_when_a_map_cannot_be_read
   task_ready_reads_every_page task_ready_says_when_a_start_stops task_ready_says_what_it_lacks
   task_merges_looks_for_ready_cards_each_half_hour task_merges_wake_starts_the_watch_for_a_look_that_is_due
   task_merges_looks_in_every_space"
@@ -6421,7 +6652,8 @@ CHAIN_CASES="task_merges_starts_the_cards_the_merge_frees task_merges_names_each
   task_merges_frees_what_the_card_it_closed_blocks task_merges_says_when_a_start_stops
   task_merges_says_when_linear_cannot_say_what_the_merge_frees task_merges_starts_nothing_it_cannot_be_sure_of
   task_merges_starts_each_card_in_the_space_of_its_team task_merges_starts_no_card_with_the_chain_off
-  task_merges_looks_for_no_card_without_a_key"
+  task_merges_looks_for_no_card_without_a_key task_merges_goes_by_the_records_in_a_team_with_a_map
+  task_merges_goes_by_the_status_in_a_team_with_no_map"
 
 SEEN_CASES="task_merges_leaves_what_it_saw_for_task_log task_merges_says_when_a_card_is_ready_to_merge
   task_merges_says_open_until_every_pull_request_is_ready"

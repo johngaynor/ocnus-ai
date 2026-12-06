@@ -21,6 +21,7 @@ It gets no Breakdown: the agent neither slices it nor looks for the cards it wai
 Then the agent asks you one question, which `ocnus task asks` lists as an approval, with three answers:
 
 - `approve and start` records your approval, moves the card in Linear to its team's first not-started status (Todo in Lab), and runs `task start`, as the approval at breakdown does.
+  A team's map can change where the card goes then, and move it once the agent asks you this question, as at breakdown (see [Setting up a machine: team moves](../setting-up/team-moves.md)).
   The build phase then runs refresh, build, review and pr on the short Specification and Plan, as for any approved card.
 - `take the full write-up instead` has the agent write the card up in full in the same tab, with the full Specification and Plan in place of the short ones.
 - `change something` has the agent write the short sections again and ask again, or go on with the full write-up when the changed card fails a quick test.
