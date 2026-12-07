@@ -82,3 +82,98 @@ case_review_writes_what_it_found_on_the_card() {
   grep -qF 'after the Breakdown' "$skill" || fail "sdlc-review does not say where the Review goes"
   grep -qF 'revise it in place' "$skill" || fail "sdlc-review does not revise its Review on a later round"
 }
+
+# One of sdlc-review's numbered sections, such as "## 4.", from its heading
+# to the next second-level heading.
+review_section() {
+  awk -v want="## $1. " '/^## / { if (on) exit } index($0, want) == 1 { on = 1 } on' \
+    "$REPO/skills/sdlc-review/SKILL.md"
+}
+
+# Each round runs a defect pass: the ocnus-defects subagent, started with
+# the Agent tool, reads the round's range fresh, with none of the build
+# session's context, and the Review lists what it found, each finding with
+# its grade, file and line, class of bug and a concrete scenario.
+case_review_runs_a_defect_pass_each_round() {
+  local fourth sixth want
+  fourth=$(review_section 4)
+  case $fourth in
+    '## 4. Look for defects'*) ;;
+    *) fail "sdlc-review's section 4 is not 'Look for defects'"; return ;;
+  esac
+  for want in 'Every round runs a defect pass' 'with the Agent tool' '`subagent_type` `ocnus-defects`' \
+      'none of the build session' 'in any space' '`origin/<branch>..HEAD`' \
+      'for a stacked slice' 'Critical' 'Important' 'Minor' \
+      '- **<Grade>** `<path>:<line>` <class of bug>: <scenario>'; do
+    case $fourth in *"$want"*) ;; *) fail "sdlc-review's section 4 does not say: $want" ;; esac
+  done
+  sixth=$(review_section 6)
+  case $sixth in
+    '## 6. Write the Review on the card'*) ;;
+    *) fail "sdlc-review's section 6 is not 'Write the Review on the card'"; return ;;
+  esac
+  for want in '**Findings:**' '- **<Grade>** `<path>:<line>` <class of bug>: <scenario>' \
+      'Confirmed by <a run, or reading>.' '**Findings:** none.'; do
+    case $sixth in *"$want"*) ;; *) fail "sdlc-review's Review form does not have: $want" ;; esac
+  done
+  grep -qF 'defect pass' "$REPO/skills/sdlc-review/SKILL.md" &&
+    profile_field "$REPO/skills/sdlc-review/SKILL.md" description | grep -qF 'defect pass' ||
+    fail "sdlc-review's description does not mention the defect pass"
+}
+
+# A Critical or Important finding sends the work back to the build step, as
+# a Done when item not met does, and the hand-off names it. A Minor one is
+# listed in the Review and sends nothing back.
+case_review_sends_back_a_critical_or_important_finding() {
+  local seventh want
+  seventh=$(review_section 7)
+  case $seventh in
+    '## 7. Hand off'*) ;;
+    *) fail "sdlc-review's section 7 is not 'Hand off'"; return ;;
+  esac
+  for want in 'and no finding sent back is still not fixed' \
+      'When a Done when item is not met, the tests fail, a finding of this round is Critical or Important, or one an earlier round sent back is not fixed, the work goes back to the build step.' \
+      'A Minor finding is listed in the Review and sends nothing back.' \
+      '<each Done when item that is not met and why, each test that fails, and each finding sent back, with its grade, file and line, and class of bug>'; do
+    case $seventh in *"$want"*) ;; *) fail "sdlc-review's section 7 does not say: $want" ;; esac
+  done
+}
+
+# A round after the first reads only what changed since the last one: the
+# defect pass gets the range from the last round's commit, which the Review's
+# round line names, and the earlier findings, to say whether each one sent
+# back is fixed and to report none of them again. The Review carries the
+# earlier findings over, marked with their round. Only the items the last
+# round found not met are checked again, but after a merge of the default
+# branch or a rebase, when each is, and a rebase, which leaves the last
+# round's commit off the branch, gives the first round's range.
+case_a_later_round_checks_only_what_changed() {
+  local third fourth sixth want
+  third=$(review_section 3)
+  for want in 'On a round after the work was sent back to the build step, check only the items the last Review found not met' \
+      'On a round after the default branch was merged in, or the branch was rebased onto its base, check each item again'; do
+    case $third in *"$want"*) ;; *) fail "sdlc-review's section 3 does not say: $want" ;; esac
+  done
+  fourth=$(review_section 4)
+  for want in "\`<last round's commit>..HEAD\`" "from the last Review's round line" \
+      'whether it is now fixed' 'and to report none of them again as a new finding' 'git merge-base --is-ancestor' 'git show --remerge-diff'; do
+    case $fourth in *"$want"*) ;; *) fail "sdlc-review's section 4 does not say: $want" ;; esac
+  done
+  sixth=$(review_section 6)
+  for want in 'Carry the findings of earlier rounds over as they were' \
+      'Round <n>, sent back, fixed in round <n>.' 'never as a new finding'; do
+    case $sixth in *"$want"*) ;; *) fail "sdlc-review's section 6 does not say: $want" ;; esac
+  done
+}
+
+# Each finding names its class of bug, in the line it opens with, in the
+# subagent's report and in the Review, so that the build step it is sent back
+# to can fix every instance of it, not only the line named.
+case_each_finding_names_its_class_of_bug() {
+  local want='- **<Grade>** `<path>:<line>` <class of bug>: <scenario>' f
+  for f in "$REPO/skills/sdlc-review/SKILL.md" "$REPO/agents/ocnus-defects.md"; do
+    grep -qF -- "$want" "$f" || fail "${f#"$REPO"/} does not give a finding's line with its class of bug"
+  done
+  grep -qF 'every place its class of bug occurs' "$REPO/skills/sdlc-review/SKILL.md" ||
+    fail "sdlc-review does not say a finding sent back is fixed wherever its class occurs"
+}

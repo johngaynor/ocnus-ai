@@ -210,3 +210,23 @@ case_build_names_the_tree_and_runs_less_for_docs_alone() {
   grep -qF 'the tree the tests passed on' "$REPO/skills/sdlc-pr/SKILL.md" ||
     fail "sdlc-pr's done hand-off for a merge does not name the tree the tests passed on"
 }
+
+# A finding the Review sent back names its class of bug, and the later round
+# fixes every instance of that class, not only the line the finding names.
+case_a_later_round_fixes_every_instance_of_a_findings_class() {
+  local skill=$REPO/skills/sdlc-build/SKILL.md before second want
+  before=$(awk '/^## / { if (on) exit } /^## Before you change anything$/ { on = 1 } on' "$skill")
+  second=$(build_section 2)
+  want='at every place its class of bug occurs, not only the line named'
+  case $before in
+    *'If the card has a Review with items not met, or with Critical or Important findings it sent back and has not marked fixed, this is a later round'*) ;;
+    *) fail "sdlc-build does not take a later round for the findings the Review sent back" ;;
+  esac
+  case $before in *"$want"*) ;; *) fail "sdlc-build's item 7 does not say: $want" ;; esac
+  case $second in
+    *'and each finding it sent back'*"$want"*) ;;
+    *) fail "sdlc-build's section 2 does not fix each finding sent back $want" ;;
+  esac
+  grep -qF 'say in `summary` what was done for each item the Review found not met and each finding it sent back' "$skill" ||
+    fail "sdlc-build's later-round hand-off does not say what was done for each finding"
+}

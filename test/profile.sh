@@ -177,10 +177,12 @@ case_profile_set_refuses_an_unknown_model() {
   done
 }
 
+# The defect pass's subagent is no profile to set either: it runs on Opus,
+# as its source says.
 case_profile_set_refuses_an_unknown_profile() {
   "$E" install >/dev/null
   local p
-  for p in planner Build '' 'write-up build' ocnus-build Research ocnus-research; do
+  for p in planner Build '' 'write-up build' ocnus-build Research ocnus-research defects ocnus-defects; do
     refuses_set 'write-up, build, research, reviewer or verifier' "$p" effort high
   done
   refuses_set 'model or effort' build temperature high

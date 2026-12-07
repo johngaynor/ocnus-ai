@@ -7,6 +7,9 @@ Claude Code asks once to sign in to Linear as `linear-server` on a machine where
 Both start `claude` without `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN`, even when your shell profile or the terminal you run them from exports them, so the agent runs on the Claude subscription you signed in to with `/login`, not on the API, unless you switch every agent to an Anthropic API key you save for ocnus, with `ocnus billing api` (see [Setting up a machine: billing](billing.md)).
 See [herdr/guide/ocnuss-variables.md](../../herdr/guide/ocnuss-variables.md).
 For a research card, `task new` starts the agent with a third phase profile, `ocnus-research`, which has no `Edit` or `Write` tool and can search and read the web (see [Tasks: research cards](../tasks/research-cards.md)).
+`agents/` also holds the `ocnus-defects` subagent, which the review step starts each round for its defect pass (see [Tasks: the review step](../tasks/review-step.md)).
+`ocnus install` and `ocnus update` link it into Claude Code's agents folder on every machine, as they link the phase profiles, and `ocnus-build` may start it and no other subagent.
+It runs on Opus, as its source says, and is not one of the profiles you can set.
 
 Each of the five profiles you can set, `write-up`, `build`, `research` and the two dev profiles, runs on the model and effort you pick for it, kept in `~/.config/ocnus/settings.json`.
 `ocnus install` makes the file, with every profile on Opus at `xhigh` effort, and neither `install` nor `update` changes it once it is there:
