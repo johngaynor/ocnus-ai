@@ -214,6 +214,7 @@ character range|locale|valid_group|85bc7c4
 exits 0 on an empty file|jq 1.6|-e|true|ce1734d
 more than 10,000 points|first:|question_cost|test/shared/linear.sh|only some|ae81dcb|4788730
 holds a send back while the human has a draft|hc|background|aa9fbff
+marks text sent from an agent's terminal|HC_TERMINAL_ID|hc_send_command|ef9df1b
 .claude/profiles/ocnus-reviewer.md|bash 3.2|declare -A|mapfile|${x,,}|${arr[@]+"${arr[@]}"}
 EOF
   for want in '## Adding a trap' 'adds the trap here, with its commit' 'git cat-file -e'; do
