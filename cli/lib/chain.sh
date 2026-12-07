@@ -68,8 +68,8 @@ TAKES_CHAIN='on or off, or nothing to say whether the chain is on (--json for pr
 
 # ocnus chain [on|off|--json]: say whether the chain is on, or turn it on
 # or off. --json prints it as one line for programs, with the file it is kept
-# in, for a Herdr mod. on and off write "chain" into the settings file as
-# archive_set writes "archive": everything is checked before the file is
+# in, for a Herdr mod. on and off write "chain" into the settings file with
+# settings_write (settings.sh): everything is checked before the file is
 # touched, and the new file is checked before it takes the old one's place,
 # so a refusal or a failure leaves the file as it was.
 cmd_chain() {
@@ -108,20 +108,8 @@ chain_show() {
 # Write "chain": true or false into the settings file. With no file yet, the
 # new one starts from the defaults, so that it names every profile.
 chain_set() {
-  local want=$1 tmp ok=0
-  need_jq
-  settings_check
-  mkdir -p "${SETTINGS%/*}"
-  tmp=$SETTINGS.ocnus.$$
-  if { if [ -e "$SETTINGS" ]; then cat "$SETTINGS"; else settings_default; fi; } |
-      jq --argjson on "$want" '.chain = $on' > "$tmp" 2>/dev/null &&
-    [ "$(SETTINGS=$tmp; settings_load && printf '%s' "$SET_CHAIN")" = "$want" ] &&
-    mv -f "$tmp" "$SETTINGS"; then
-    ok=1
-  fi
-  rm -f "$tmp"
-  [ "$ok" = 1 ] || die "could not change $SETTINGS, so it is as it was."
-  settings_check
+  local want=$1
+  settings_write "$want" '.chain = $on' --argjson on "$want" -- settings_value SET_CHAIN
   if [ "$want" = true ]; then
     say "The chain is on now. Once ocnus's watch has recorded a card's merge, it starts each card that card was blocking that is ready, and every half hour it starts the ready cards a merge did not start."
   else
@@ -299,15 +287,12 @@ CHAIN_VERDICTS='
   | join("\u001f")'
 
 # Whether a card has a task in a space already: a folder for it under the
-# space's tasks, as task_folder looks for one.
+# space's tasks, or a link to one, as task_folder looks for one
+# (task_folders' folder rule, in finish.sh).
 #   chain_has_task <the space's folder> <card ID, in upper case>
 chain_has_task() {
-  local low f
-  low=$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')
-  for f in "$1/tasks/$low" "$1/tasks/$low-"*; do
-    [ ! -d "$f" ] || return 0
-  done
-  return 1
+  task_folders "$1" "$2" folder
+  [ "${#TASK_FOLDERS[@]}" -gt 0 ]
 }
 
 # Whether a card's merge is the last thing recorded of it in a space. Without

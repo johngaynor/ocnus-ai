@@ -111,6 +111,8 @@ Which copy to run for what:
 The guard is `cli/lib/guard.sh`.
 It lists the commands a worktree's copy may run, so a new command is refused there until it is added to that list, and it is added only if it changes nothing.
 
+The repo's own skill in `.claude/skills/gotchas/` lists the traps that fix commits paid for in the shell code, each with what to do instead, and Claude Code brings it up once a file under `cli/` or `test/` is read or changed, so a commit that fixes a bug one such trap caused adds its line there.
+
 ## Reviewing a change
 
 To review a change, or to check what the reviewer found, start the `ocnus-reviewer` or the `ocnus-verifier` subagent, not `general-purpose`.
@@ -132,6 +134,20 @@ Herdr's docs for mods are `AGENTS.md`, `herdr.d.ts` and `gpui-kit.d.ts` in `~/.c
 They are large, so never read one whole.
 Find the part you need: list the headings with `grep -n '^#' ~/.config/herdr-app/AGENTS.md`, where a section ends at the next heading of its level, or grep a `.d.ts` file for the declaration, such as `export function exec`.
 Then read only that range, with `sed -n '<from>,<to>p'` or `Read` with an offset and a limit.
+
+## Checking a mod change
+
+On a card that changes a file under `herdr/mods/`, the build step and the review step load the `mod-check` skill, in `.claude/skills/mod-check/`, and check the change with it before anything is pushed.
+On a card that changes no file under `herdr/mods/`, neither step uses it.
+The running Herdr loads the live copy's mods, not the worktree's, so nothing on screen shows the change before it merges.
+The skill's `spec-diff.sh` diffs the element tree that `herdr-app check <mod> --print-spec` builds for the worktree's copy of each mod the change touches against origin/main's copy.
+For each Done when item about what a mod shows, the build step's hand-off and the review step's Review say whether that diff shows it met, shows it not met, or cannot show it.
+The skill also says how to draw a new face under `checking()`, so that it is in the spec, and what check cannot show.
+For what the diff cannot show, such as clipping, text width and position, the skill's `window.sh` starts a second Herdr window on the worktree's mods, takes a `herdr-app shot` of it, and stops it.
+That window has a home and a herdr-core of its own, and the worktree's `cli/` first on its `PATH`, so its mods run the worktree's guarded `ocnus`, and the human's window, its home, the live copy's mods and the human's terminals are left as they were.
+On a card that changes a file under `herdr/mods/`, and on no other, the build step and the review step may start one app: the second Herdr window that the skill's `window.sh` starts, as the human allowed on LAB-329.
+On any other card, in this repo or another, they start no app.
+It is for work on this repo alone, and npm does not ship `.claude/`.
 
 ## After a pull request merges
 

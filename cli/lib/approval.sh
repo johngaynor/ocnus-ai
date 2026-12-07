@@ -19,7 +19,7 @@ TAKES_APPROVAL='--breakdown on or --breakdown off, or nothing to say whether the
 # ocnus approval [--json | --breakdown on|off]: say whether the
 # breakdown approval is on, or turn it on or off. --json prints it as one
 # line for programs, with the file it is kept in. --breakdown on and off
-# write "approval" into the settings file as archive_set writes "archive":
+# write "approval" into the settings file with settings_write (settings.sh):
 # everything is checked before the file is touched, and the new file is
 # checked before it takes the old one's place, so a refusal or a failure
 # leaves the file as it was.
@@ -72,20 +72,8 @@ approval_show() {
 # leaving the rest of it as it is. With no file yet, the new one starts from
 # the defaults, so that it names every profile.
 approval_set() {
-  local want=$1 tmp ok=0
-  need_jq
-  settings_check
-  mkdir -p "${SETTINGS%/*}"
-  tmp=$SETTINGS.ocnus.$$
-  if { if [ -e "$SETTINGS" ]; then cat "$SETTINGS"; else settings_default; fi; } |
-      jq --argjson on "$want" '.approval.breakdown = $on' > "$tmp" 2>/dev/null &&
-    [ "$(SETTINGS=$tmp; settings_load && printf '%s' "$SET_APPROVAL_BREAKDOWN")" = "$want" ] &&
-    mv -f "$tmp" "$SETTINGS"; then
-    ok=1
-  fi
-  rm -f "$tmp"
-  [ "$ok" = 1 ] || die "could not change $SETTINGS, so it is as it was."
-  settings_check
+  local want=$1
+  settings_write "$want" '.approval.breakdown = $on' --argjson on "$want" -- settings_value SET_APPROVAL_BREAKDOWN
   if [ "$want" = true ]; then
     say "The breakdown approval is on now. The next breakdown to reach its approval asks you, and waits for your answer."
   else

@@ -1,6 +1,5 @@
 # Tests for how a merge build is numbered and published: the script the
-# publish workflow runs, and the workflow's own text. And for what the package
-# leaves out. Sourced by test/run.sh.
+# publish workflow runs, and the workflow's own text. Sourced by test/run.sh.
 
 NEXT_VERSION=$ROOT/.github/scripts/merge-build-version.sh
 WORKFLOW=$ROOT/.github/workflows/publish.yml
@@ -342,27 +341,4 @@ exit 1
     'npm publish --access public --tag next'
   step_runs_before 'Publish the merge build' '.github/scripts/next-moves-forward.sh' \
     'npm publish --access public --tag next'
-}
-
-# --- what the package leaves out --------------------------------------------
-
-# The banner README.md opens with is two GIFs in assets/, which GitHub and
-# npmjs.com show from the repo, so no install needs them there. The Ocnus
-# banner mod's copies of them, which Herdr draws on vibe's banner strip, ship
-# in herdr/ with the mod (case_banner_mod_holds_the_readme_banners in
-# test/ocnus-banner.sh). The package holds
-# what "files" in package.json names, so no entry there may be assets/, be
-# under it, or match everything, as `*` and `.` do. With no "files" at all the
-# package would hold every file in the repo. An entry that fails is shown as
-# JSON, so that an empty one shows too.
-case_package_leaves_out_the_banner() {
-  local bad
-  bad=$(jq -r '
-    if (.files | type) != "array" then "there is no list, so the package would hold every file"
-    else [.files[] | select(
-      (sub("^(\\./|/)+"; "") | sub("/+$"; "")) as $entry
-      | $entry == "" or $entry == "." or $entry == "assets" or ($entry | startswith("assets/"))
-        or ($entry | test("^[*/]+$"))) | tojson] | join(" ")
-    end' "$ROOT/package.json" 2>&1) || { fail "could not read \"files\" in package.json: $bad"; return; }
-  [ -z "$bad" ] || fail "\"files\" in package.json would put the banner's GIFs in the package: $bad"
 }

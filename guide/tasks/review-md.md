@@ -63,7 +63,7 @@ A repo with none of them has its findings judged by the grades alone.
 
 ## Ignore
 
-- `assets/`
+- `dist/`
 
 ## Don't nitpick
 

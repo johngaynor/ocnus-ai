@@ -31,7 +31,8 @@ The defect pass grades a finding of one of these kinds at least Important, even 
 
 ## Ignore
 
-- `assets/`
+- `herdr/mods/ocnus-banner/banner-dark.gif`
+- `herdr/mods/ocnus-banner/banner-light.gif`
 
 The defect pass reports nothing in these paths, the banner's images.
 Each item is one path from the repo's root, and matches as a prefix, as a sensitive path does.

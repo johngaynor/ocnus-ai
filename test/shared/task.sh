@@ -314,6 +314,22 @@ commit_in() {
 
 worktrees_of() { git -C "$1" worktree list | wc -l | tr -d ' '; }
 
+# Put a thing of the kind $1 at the path $2, in place of what is there, to
+# see what a command counts as a card's task folder:
+#   folder   a folder
+#   link     a link to a folder of the same name in $TMP/elsewhere
+#   nowhere  a link to $TMP/nowhere/<the same name>, which is not there
+#   file     a plain file
+put_at() {
+  rm -rf "$2"
+  case $1 in
+    folder) mkdir -p "$2" ;;
+    link) mkdir -p "$TMP/elsewhere/${2##*/}" && ln -s "$TMP/elsewhere/${2##*/}" "$2" ;;
+    nowhere) ln -s "$TMP/nowhere/${2##*/}" "$2" ;;
+    file) echo x > "$2" ;;
+  esac
+}
+
 # The space demo with the repos named, and the task for ABC-1 started on them.
 finish_demo() {
   task_demo "$@"
