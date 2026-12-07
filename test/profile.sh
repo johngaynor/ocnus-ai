@@ -1673,14 +1673,16 @@ setting_entry() {
 # `host off` waits for a running recorder to stop for longer than the mod
 # gives a command by default, so the host row carries a timeout of its own,
 # longer than that wait, and toggle() hands it to ocnus(), which runs the
-# command with it. The wait is read from host_off in cli/lib/host.sh: its
-# number of tries times the sleep between them.
+# command with it. The wait is read from host_stop in cli/lib/host.sh, which
+# host_off calls: its number of tries times the sleep between them.
 case_agent_settings_host_row_waits_for_host_off() {
   local f=$ROOT/herdr/mods/agent-settings/main.js entry off tries pause wait timeout runner toggle
   [ -f "$f" ] || { fail "there is no herdr/mods/agent-settings/main.js"; return; }
   entry=$(setting_entry host)
   [ -n "$entry" ] || { fail "main.js's SETTINGS has no host entry"; return; }
   off=$(awk '/^host_off\(\) \{/{ on = 1 } on { print } on && /^}/{ exit }' "$ROOT/cli/lib/host.sh")
+  printf '%s\n' "$off" | grep -q '^ *host_stop ||' || { fail "host off does not stop the recorder with host_stop: $off"; return; }
+  off=$(awk '/^host_stop\(\) \{/{ on = 1 } on { print } on && /^}/{ exit }' "$ROOT/cli/lib/host.sh")
   tries=$(printf '%s\n' "$off" | sed -n 's/.*"$tries" -le \([0-9][0-9]*\).*/\1/p')
   pause=$(printf '%s\n' "$off" | sed -n 's/^ *sleep \([0-9.][0-9.]*\)$/\1/p')
   [ -n "$tries" ] && [ -n "$pause" ] || { fail "could not read how long host off waits for the recorder: $off"; return; }

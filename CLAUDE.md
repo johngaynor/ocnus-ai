@@ -63,6 +63,7 @@ The tests of the areas below use the real tools listed after each area, which ha
 - `task-start-card`: `git`, `jq` and `sqlite3`
 - `task-wake`: `git`, `jq` and `sqlite3`
 - `test-runs`: `jq`
+- `uninstall`: `git`, `jq` and `sqlite3`
 - `usage`: `jq` and `sqlite3`
 
 The `handoff-cards` case that runs the card list's `order.js`, the `handoff-opened` case that runs the Needs you mod's `fold.js`, the `layout-switch` case that runs the Layout dropdown's `shown.js`, the `memory` tests, the `ocnus-banner` case that runs the Ocnus banner's `pick.js`, the `profile` case that runs the settings mod's `fit.js`, the `space` case that runs the Ocnus spaces panel's `show.js`, and the `test-runs` cases that run the Test runs section's `fit.js`, use the real `node`, which they find on the `PATH` the run starts with, wherever it is, and they fail, saying so, when there is none.

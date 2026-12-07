@@ -536,6 +536,32 @@ write_review_profiles() {
   done
 }
 
+# Each review subagent in $AGENTS_HOME that this ocnus wrote, a line each,
+# for uninstall: a file whose mark names a source in $REVIEW_SOURCES. A file
+# with no mark, a link, and one written from another clone's sources are
+# someone else's, and are not listed.
+our_review_profiles() {
+  local dst
+  for dst in "$AGENTS_HOME"/*.md; do
+    case $(review_source_of "$dst") in "$REVIEW_SOURCES"/*) printf '%s\n' "$dst" ;; esac
+  done
+}
+
+# Undo write_review_profiles, for uninstall: remove each review subagent
+# our_review_profiles lists, saying each one.
+remove_review_profiles() {
+  local dst removed=0
+  while IFS= read -r dst; do
+    if rm -f "$dst" 2>/dev/null; then
+      say "  removed  $(label "$dst")"
+      removed=$((removed + 1))
+    else
+      note "  problem  could not remove $(label "$dst"). Remove it yourself."
+    fi
+  done < <(our_review_profiles)
+  [ "$removed" -gt 0 ] || say "  no dev profile of this ocnus is there"
+}
+
 cmd_profile() {
   case ${1:-} in
     ls | list) shift; profile_ls "$@" ;;
