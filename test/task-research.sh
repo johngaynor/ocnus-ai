@@ -123,6 +123,26 @@ case_task_new_refuses_a_research_card_with_a_task() {
   [ "$(worktrees_of "$API")" = 1 ] || fail "made a worktree: $(git -C "$API" worktree list)"
 }
 
+# Not only a folder: anything at one of the card's names in the space's
+# tasks is its task to task new on a research card. A plain file, a link to
+# a folder and a link that leads nowhere each stop it, naming the path,
+# before anything is made: no tab, no worktree, no task folder and no start
+# recorded.
+case_task_new_refuses_a_research_card_with_a_file_or_a_link_at_its_task() {
+  research_demo api
+  local kind out
+  mkdir -p "$T"
+  for kind in file link nowhere; do
+    put_at "$kind" "$T/abc-1-x"
+    out=$("$E" task new demo ABC-1 2>&1) && fail "started a research agent with a $kind at tasks/abc-1-x: $out"
+    case $out in *"ABC-1 has a task already, at $T/abc-1-x, "*) ;; *) fail "with a $kind at tasks/abc-1-x, did not name it: $out" ;; esac
+    [ "$(tab_calls)" = 0 ] || fail "with a $kind at tasks/abc-1-x, opened a tab"
+    [ "$(worktrees_of "$API")" = 1 ] || fail "with a $kind at tasks/abc-1-x, made a worktree: $(git -C "$API" worktree list)"
+    [ ! -e "$RT" ] || fail "with a $kind at tasks/abc-1-x, made the task's folder"
+  done
+  case $(log_of ABC-1) in *'  new '*) fail "recorded a start: $(log_of ABC-1)" ;; esac
+}
+
 # When no tab can be opened for it, the research task is thrown away, so
 # that nothing is left behind and task new can be run again: no folder, no
 # worktree in the repo, and no start recorded.
