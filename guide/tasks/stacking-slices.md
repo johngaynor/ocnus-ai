@@ -12,7 +12,7 @@ ocnus task restack my-space ABC-102    # rebase each stacked branch onto the new
 ocnus task restack my-space ABC-102 --onto-default   # rebuild the slice on its default branch, without the slice below's work
 ```
 
-On the `vibe` layout, the card list's Agents view draws a running stacked slice under the slice below it while that slice is running too, and names the slice below on its row otherwise, so that you can see which agents a change to a slice reaches (see [Tasks: the card list](card-list.md)).
+On the `vibe` layout, the card list's Agents view draws a running stacked slice under the slice below it while that slice is running too, and names the slice below on its row otherwise, so that you can see which agents a change to a slice reaches (see [The card list](../../herdr/guide/mods/card-list.md#the-card-list)).
 
 The slice's refresh step checks its Plan against the slice below's branch, and its pull request goes into that branch, not as a draft, so that it shows only the slice's own commits.
 `task restack` brings its branches up to date by a rebase, never a merge: the slice's own commits go on top of the newest commit of its base, the slice below's branch on GitHub, or the default branch once the slice below has merged.

@@ -65,15 +65,15 @@ The words these docs use, such as step, phase and harness, are in [GLOSSARY.md](
 - [Tasks: `task start`](guide/tasks/task-start.md)
 - [Tasks: the approval](guide/tasks/approving.md)
 - [Tasks: the Brainstorm chat](guide/tasks/the-brainstorm-chat.md)
-- [Tasks: the card list](guide/tasks/card-list.md)
 - [Tasks: the chain](guide/tasks/the-chain.md)
-- [Tasks: the opened agent](guide/tasks/opened-agent.md)
 - [Tasks: the pr step](guide/tasks/pr-step.md)
 - [Tasks: the refresh step](guide/tasks/refresh-step.md)
 - [Tasks: the review step](guide/tasks/review-step.md)
 - [Tasks: the rules hook](guide/tasks/rules-hook.md)
-- [Tasks: the Step counts section](guide/tasks/step-counts.md)
 - [Tasks: working on ocnus itself](guide/tasks/working-on-ocnus.md)
+- [The `card-list` mod](herdr/guide/mods/card-list.md)
+- [The `needs-you` mod](herdr/guide/mods/needs-you.md)
+- [The `step-counts` mod](herdr/guide/mods/step-counts.md)
 
 ## Recording the host
 
