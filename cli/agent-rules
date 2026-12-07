@@ -1,0 +1,448 @@
+#!/usr/bin/env perl
+# The rules hook (cli/lib/rules.sh): Claude Code runs it before each tool
+# call of every agent `task new` and `task build` start, from the PreToolUse
+# hook ocnus gives them with --settings= (rule_hooks):
+#   agent-rules <ocnus's env file>
+# It reads the call on stdin, as Claude Code gives it, and denies three
+# things: merging a pull request, turning on auto-merge, and reading ocnus's
+# env file, the one it is given, which holds the human's keys. A call it
+# denies gets a deny on stdout, with the rule it broke as the reason, which
+# Claude Code shows the agent; any other call gets nothing, and runs.
+#
+# A call's command, for Bash or any tool with a command, is read the way the
+# shell would read it, into simple commands: split at ; && || | & newlines
+# and parentheses, with what $(...), `...`, <(...), bash -c, sh -c and eval
+# run read too, quotes taken off, and the bodies of here-documents skipped as
+# data. A simple command's program is its first word after NAME=value words
+# and the wrappers command, env, exec, nohup, time and xargs, by its base
+# name. What it denies:
+#   - merging: gh pr merge with any flags; gh api on a pull request's merge
+#     path, repos/<owner>/<repo>/pulls/<n>/merge, by any method but GET
+#     (gh's own is GET, or POST once a field is given); gh api graphql with
+#     a word that holds mergePullRequest.
+#   - auto-merge: gh pr merge --auto; gh repo edit --enable-auto-merge but
+#     =false; gh api graphql with a word that holds enablePullRequestAutoMerge;
+#     gh api with a field allow_auto_merge= that is not false.
+#   - the env file: any word that is the file, or a word's value after its
+#     first =, once ~, $HOME, ${HOME}, $OCNUS_HOME and ${OCNUS_HOME} are
+#     expanded where the shell would expand them, and . and .. folded; or a
+#     word that is the same file, through a link. A tool's file_path, path or
+#     notebook_path is held to the same. A ~ in single quotes is not
+#     expanded, so a search for the words '~/.config/ocnus/.env' runs.
+# What it cannot see: a query or field read from a file or a here-document
+# (-F query=@file, --input), gh's aliases, a client other than gh, and a read
+# that does not name the file, such as `cat .env` in ocnus's folder.
+#
+# It always exits 0, since a PreToolUse hook that exits 2 stops the tool
+# with what it printed to stderr: a fault of its own, such as input that is
+# not JSON, lets the call run. JSON::PP is loaded in the eval for the same
+# reason.
+use strict;
+use warnings;
+
+open STDERR, '>', '/dev/null';
+
+my %REASON = (
+  merge => "ocnus denied this: an agent never merges a pull request, since the human merges each one. Leave it open for the human, and go on without merging it.",
+  auto => "ocnus denied this: an agent never turns on auto-merge, since the human merges each pull request. Leave it open for the human, and go on without it.",
+  env => "ocnus denied this: ocnus's .env holds the human's keys and is not for agents to read. ocnus's own commands, such as ocnus linear, read it themselves.",
+);
+
+# What the shell expands ~, $HOME and $OCNUS_HOME to, and the env file,
+# folded, with its device and inode while it is there.
+my ($HOME_DIR, $OCNUS_DIR, $ENV_PATH, @ENV_ID);
+# The parser's state (commands_of): the text it reads, the commands read
+# from it, the scripts to read after it, and the here-documents waiting for
+# the next newline.
+my ($S, @CMDS, @LATER, @PEND);
+
+my $out = '';
+eval {
+  my $env = $ARGV[0];
+  if (defined $env && $env =~ m{^/}) {
+    utf8::decode($env);
+    $ENV_PATH = fold($env);
+    ($OCNUS_DIR = $ENV_PATH) =~ s{/[^/]*\z}{};
+    my $bytes = $ENV_PATH;
+    utf8::encode($bytes);
+    my @st = stat $bytes;
+    @ENV_ID = @st[0, 1] if @st;
+  }
+  $HOME_DIR = $ENV{HOME};
+  $HOME_DIR = (getpwuid $<)[7] unless defined $HOME_DIR && $HOME_DIR ne '';
+  utf8::decode($HOME_DIR) if defined $HOME_DIR;
+  $OCNUS_DIR = $HOME_DIR . '/.config/ocnus' if !defined $OCNUS_DIR && defined $HOME_DIR;
+  my $in = do { local $/; <STDIN> };
+  require JSON::PP;
+  my $call = JSON::PP->new->utf8->decode($in);
+  my $rule = judge($call);
+  if ($rule) {
+    $out = JSON::PP->new->utf8->canonical->encode({hookSpecificOutput => {
+      hookEventName => 'PreToolUse', permissionDecision => 'deny', permissionDecisionReason => $REASON{$rule}}}) . "\n";
+  }
+  1;
+};
+print $out;
+exit 0;
+
+# The rule a call breaks, or nothing.
+sub judge {
+  my ($call) = @_;
+  return unless ref $call eq 'HASH' && ref $call->{tool_input} eq 'HASH';
+  my $in = $call->{tool_input};
+  for my $key (qw(file_path path notebook_path)) {
+    my $p = $in->{$key};
+    next unless defined $p && !ref $p;
+    return 'env' if is_env(expand_path($p));
+  }
+  my $cmd = $in->{command};
+  return unless defined $cmd && !ref $cmd;
+  for my $c (commands_of($cmd)) {
+    my $rule = judge_command($c);
+    return $rule if $rule;
+  }
+  return;
+}
+
+# --- the rules ---------------------------------------------------------------
+
+# The rule one simple command breaks, or nothing.
+sub judge_command {
+  my ($c) = @_;
+  my @w = @{$c->{words}};
+  for my $x (@w, @{$c->{redirs}}) {
+    return 'env' if is_env($x) || ($x =~ /\A[^=]*=(.+)\z/s && is_env($1));
+  }
+  my $i = program_index(@w);
+  return unless defined $i && base($w[$i]) eq 'gh';
+  my @args = @w[$i + 1 .. $#w];
+  my @pos = gh_positionals(@args);
+  return unless @pos;
+  if (@pos >= 2 && $pos[0] eq 'pr' && $pos[1] eq 'merge') {
+    return (grep { /\A--auto(?:=|\z)/ } @args) ? 'auto' : 'merge';
+  }
+  if (@pos >= 2 && $pos[0] eq 'repo' && $pos[1] eq 'edit') {
+    for (@args) {
+      return 'auto' if /\A--enable-auto-merge(?:=(.*))?\z/s && !(defined $1 && is_false($1));
+    }
+    return;
+  }
+  if ($pos[0] eq 'api') {
+    my ($at) = grep { $args[$_] eq 'api' } 0 .. $#args;
+    return gh_api(@args[$at + 1 .. $#args]) if defined $at;
+  }
+  return;
+}
+
+# The words of gh's command line that are not flags, such as pr and merge,
+# with the value of -R and --repo, the one flag given before them, skipped.
+sub gh_positionals {
+  my @args = @_;
+  my @pos;
+  for (my $j = 0; $j < @args; $j++) {
+    my $a = $args[$j];
+    if ($a eq '--') { push @pos, @args[$j + 1 .. $#args]; last }
+    if ($a eq '-R' || $a eq '--repo') { $j++; next }
+    next if $a =~ /\A-./;
+    push @pos, $a;
+  }
+  return @pos;
+}
+
+# The rule a gh api call breaks, from its arguments after api, or nothing.
+sub gh_api {
+  my @args = @_;
+  my %value = map { $_ => 1 } qw(-X --method -F --field -f --raw-field -H --header --input
+    -q --jq -t --template --cache -p --preview --hostname);
+  my ($endpoint, $method, $input, @fields);
+  for (my $j = 0; $j < @args; $j++) {
+    my $a = $args[$j];
+    my ($flag, $val);
+    if ($a eq '--') { $endpoint = $args[$j + 1] unless defined $endpoint; last }
+    elsif ($a =~ /\A(--[^=]+)=(.*)\z/s) { ($flag, $val) = ($1, $2) }
+    elsif ($a =~ /\A(-[A-Za-z])(.+)\z/s && $value{$1}) { ($flag, $val) = ($1, $2) }
+    elsif ($a =~ /\A-./) { $flag = $a; $val = $args[++$j] if $value{$a} }
+    else { $endpoint = $a unless defined $endpoint; next }
+    next unless defined $val;
+    if ($flag eq '-X' || $flag eq '--method') { $method = $val }
+    elsif ($flag =~ /\A(?:-F|--field|-f|--raw-field)\z/) { push @fields, $val }
+    elsif ($flag eq '--input') { $input = 1 }
+  }
+  return unless defined $endpoint;
+  $method = (@fields || $input) ? 'POST' : 'GET' unless defined $method;
+  for (@fields) {
+    return 'auto' if /\Aallow_auto_merge=(.*)\z/s && $1 ne 'false';
+  }
+  if ($endpoint =~ m{(?:\A|/)graphql/?\z}i) {
+    my $all = join "\n", @args;
+    return 'auto' if $all =~ /enablePullRequestAutoMerge/;
+    return 'merge' if $all =~ /mergePullRequest/;
+  }
+  return 'merge' if uc($method) ne 'GET' &&
+    $endpoint =~ m{(?:\A|/)repos/[^/]+/[^/]+/pulls/[^/?#]+/merge/?(?:[?#].*)?\z}s;
+  return;
+}
+
+# Whether a flag's value is false, as gh reads a bool.
+sub is_false { return $_[0] =~ /\A(?:false|False|FALSE|f|F|0)\z/ }
+
+# Whether a path, as the shell has expanded it, is ocnus's env file: the
+# same once . and .. are folded, or the same file, through a link.
+sub is_env {
+  my ($p) = @_;
+  return 0 unless defined $ENV_PATH && defined $p && $p =~ m{\A/};
+  return 1 if fold($p) eq $ENV_PATH;
+  return 0 unless @ENV_ID;
+  utf8::encode($p);
+  my @st = stat $p;
+  return @st && $st[0] == $ENV_ID[0] && $st[1] == $ENV_ID[1];
+}
+
+# A path with . and .. folded and no // or trailing /.
+sub fold {
+  my @out;
+  for my $part (split m{/+}, $_[0]) {
+    next if $part eq '' || $part eq '.';
+    if ($part eq '..') { pop @out; next }
+    push @out, $part;
+  }
+  return '/' . join '/', @out;
+}
+
+# A tool's path, with ~ at its start and $HOME and $OCNUS_HOME expanded.
+sub expand_path {
+  my ($p) = @_;
+  $p =~ s{\A~(?=/|\z)}{$HOME_DIR // '~'}e;
+  $p =~ s{\$(?:\{(HOME|OCNUS_HOME)\}|(HOME|OCNUS_HOME)(?![A-Za-z0-9_]))}{var($1 // $2)}ge;
+  return $p;
+}
+
+# What the shell expands $HOME and $OCNUS_HOME to, as the hook sees them.
+# $OCNUS_HOME is the env file's folder, whatever the agent's shell has: set,
+# it is that folder, and unset, it reads no file.
+sub var { return $_[0] eq 'HOME' ? ($HOME_DIR // '') : ($OCNUS_DIR // '') }
+
+# The base name of a program: gh for /opt/homebrew/bin/gh.
+sub base { my ($b) = @_; $b =~ s{.*/}{}s; return $b }
+
+# The index of a simple command's program among its words, after NAME=value
+# words, the reserved words that may start a command, and the wrappers with
+# their options; or nothing when there is none.
+sub program_index {
+  my @w = @_;
+  my %reserved = map { $_ => 1 } ('!', '{', 'if', 'then', 'else', 'elif', 'while', 'until', 'do');
+  my %wrapper = map { $_ => 1 } qw(command env exec nohup time xargs);
+  my %takes = (env => [qw(-u -C -S -P)], exec => ['-a'], xargs => [qw(-n -I -L -P -d -E -s -J -R -S -a)]);
+  my $i = 0;
+  while ($i < @w) {
+    my $x = $w[$i];
+    if ($x =~ /\A[A-Za-z_][A-Za-z0-9_]*\+?=/s || $reserved{$x}) { $i++; next }
+    my $b = base($x);
+    return $i unless $wrapper{$b};
+    my %arg = map { $_ => 1 } @{$takes{$b} || []};
+    $i++;
+    while ($i < @w) {
+      my $o = $w[$i];
+      if ($o eq '--') { $i++; last }
+      if ($o =~ /\A-./) { $i += $arg{$o} ? 2 : 1; next }
+      if ($b eq 'env' && $o =~ /\A[A-Za-z_][A-Za-z0-9_]*=/) { $i++; next }
+      last;
+    }
+  }
+  return;
+}
+
+# The script a simple command runs as a shell would: what eval is given, or
+# the command string of bash -c, sh -c and the like; or nothing.
+sub inner_script {
+  my ($c) = @_;
+  my @w = @{$c->{words}};
+  my $i = program_index(@w);
+  return unless defined $i;
+  my $b = base($w[$i]);
+  return join ' ', @w[$i + 1 .. $#w] if $b eq 'eval';
+  return unless $b =~ /\A(?:ba|z|da|k|)sh\z/;
+  my $c_given;
+  for (my $j = $i + 1; $j < @w; $j++) {
+    my $a = $w[$j];
+    if ($a =~ /\A[-+]o\z/ || $a eq '--rcfile' || $a eq '--init-file') { $j++; next }
+    if ($a =~ /\A-[A-Za-z]*c[A-Za-z]*\z/) { $c_given = 1; next }
+    next if $a =~ /\A[-+]./;
+    return $c_given ? $a : undef;
+  }
+  return;
+}
+
+# --- reading the shell -------------------------------------------------------
+
+# The simple commands a command line runs, each {words, redirs}: the words
+# with quotes taken off and ~, $HOME and $OCNUS_HOME expanded, and the
+# targets of its redirections. What $(...) and <(...) run is read as part of
+# the same line, and what `...`, ${...}, eval and bash -c run once it is read,
+# a few levels deep at most.
+sub commands_of {
+  my @todo = ([$_[0], 0]);
+  my @all;
+  while (my $job = shift @todo) {
+    my ($text, $depth) = @$job;
+    next if $depth > 4;
+    ($S, @CMDS, @LATER, @PEND) = ($text);
+    pos($S) = 0;
+    parse_list(0);
+    push @all, @CMDS;
+    push @todo, map { [$_, $depth + 1] } @LATER;
+    for (@CMDS) {
+      my $script = inner_script($_);
+      push @todo, [$script, $depth + 1] if defined $script;
+    }
+  }
+  return @all;
+}
+
+# Read commands until the end, or, when $close is set, until the ) that
+# closes a $( or <( at this level.
+sub parse_list {
+  my ($close) = @_;
+  my $cmd = {words => [], redirs => []};
+  my $parens = 0;
+  my $end = sub {
+    push @CMDS, $cmd if @{$cmd->{words}} || @{$cmd->{redirs}};
+    $cmd = {words => [], redirs => []};
+  };
+  while (1) {
+    next if $S =~ /\G[ \t\r]+/gc || $S =~ /\G\\\n/gc || $S =~ /\G#[^\n]*/gc;
+    if ($S =~ /\G\n/gc) { $end->(); skip_heredocs(); next }
+    if ($S =~ /\G[<>]\(/gc) { parse_list(1); push @{$cmd->{words}}, ''; next }
+    if ($S =~ /\G\d*(<<<|<<-?|&>>|&>|>>|>&|<&|<>|>\||<|>)/gc) {
+      my $op = $1;
+      $S =~ /\G[ \t]*/gc;
+      my $target = read_word();
+      if ($op eq '<<' || $op eq '<<-') { push @PEND, [$target, $op eq '<<-'] }
+      else { push @{$cmd->{redirs}}, $target }
+      next;
+    }
+    if ($S =~ /\G(?:&&|\|\||;;&?|;&|\|&|[;&|])/gc) { $end->(); next }
+    if ($S =~ /\G\(/gc) { $end->(); $parens++; next }
+    if ($S =~ /\G\)/gc) {
+      $end->();
+      if ($parens) { $parens--; next }
+      return if $close;
+      next;
+    }
+    if (pos($S) >= length $S) { $end->(); return }
+    my $from = pos($S);
+    my $word = read_word();
+    if (pos($S) == $from) { $S =~ /\G./gcs; next }
+    push @{$cmd->{words}}, $word;
+  }
+}
+
+# Skip the bodies of the here-documents waiting for this newline, each to
+# the line that is its delimiter, as data.
+sub skip_heredocs {
+  while (my $doc = shift @PEND) {
+    my ($delim, $tabs) = @$doc;
+    while (pos($S) < length $S) {
+      $S =~ /\G([^\n]*)(?:\n|\z)/gc;
+      my $line = $1;
+      $line =~ s/\A\t+// if $tabs;
+      last if $line eq $delim;
+    }
+  }
+}
+
+# One word, as the shell leaves it once quotes are taken off: ~ at its start,
+# or after NAME=, and $HOME and $OCNUS_HOME outside single quotes, expanded.
+sub read_word {
+  my $w = '';
+  my $quoted = 0;
+  while (1) {
+    if ($S =~ /\G([^\s;&|()<>\\'"`\$~]+)/gc) { $w .= $1; next }
+    if ($S =~ /\G~/gc) {
+      my $start = pos($S) - 1;
+      if (!$quoted && ($w eq '' || $w =~ /\A[A-Za-z_][A-Za-z0-9_]*=\z/) &&
+          $S =~ /\G([A-Za-z0-9._-]*)(?=[\/\s;&|()<>]|\z)/gc) {
+        my $user = $1;
+        my $dir = $user eq '' ? $HOME_DIR : (getpwnam $user)[7];
+        if (defined $dir) { $w .= $dir; next }
+        pos($S) = $start + 1;
+      }
+      $w .= '~';
+      next;
+    }
+    if ($S =~ /\G\\\n/gc) { next }
+    if ($S =~ /\G\\(.)/gcs) { $w .= $1; $quoted = 1; next }
+    if ($S =~ /\G'([^']*)'?/gc) { $w .= $1; $quoted = 1; next }
+    if ($S =~ /\G\$'/gc) { $w .= ansi_c(); $quoted = 1; next }
+    if ($S =~ /\G\$?"/gc) { $w .= dquote(); $quoted = 1; next }
+    if ($S =~ /\G`/gc) { backtick(); next }
+    if ($S =~ /\G\$/gc) { $w .= dollar(); next }
+    last;
+  }
+  return $w;
+}
+
+# The rest of a "..." string.
+sub dquote {
+  my $t = '';
+  while (1) {
+    if ($S =~ /\G([^"\\`\$]+)/gc) { $t .= $1; next }
+    if ($S =~ /\G\\\n/gc) { next }
+    if ($S =~ /\G\\([\$`"\\])/gc) { $t .= $1; next }
+    if ($S =~ /\G\\/gc) { $t .= '\\'; next }
+    if ($S =~ /\G`/gc) { backtick(); next }
+    if ($S =~ /\G\$/gc) { $t .= dollar(); next }
+    $S =~ /\G"/gc;
+    return $t;
+  }
+}
+
+# The rest of a $'...' string.
+sub ansi_c {
+  my $t = '';
+  my %esc = (n => "\n", t => "\t", r => "\r");
+  while (1) {
+    if ($S =~ /\G([^'\\]+)/gc) { $t .= $1; next }
+    if ($S =~ /\G\\(.)/gcs) { $t .= $esc{$1} // $1; next }
+    $S =~ /\G'/gc;
+    return $t;
+  }
+}
+
+# The rest of a `...` command, read once this line is.
+sub backtick {
+  my $t = '';
+  while (1) {
+    if ($S =~ /\G([^`\\]+)/gc) { $t .= $1; next }
+    if ($S =~ /\G\\([`\\\$])/gc) { $t .= $1; next }
+    if ($S =~ /\G\\(.)/gcs) { $t .= "\\$1"; next }
+    $S =~ /\G`/gc;
+    push @LATER, $t;
+    return;
+  }
+}
+
+# What follows a $: a command run with $(...), read now, which leaves nothing
+# in the word; ${...}; or a name. $HOME and $OCNUS_HOME are expanded, and
+# any other is left as it is.
+sub dollar {
+  if ($S =~ /\G\(/gc) { parse_list(1); return '' }
+  if ($S =~ /\G\{/gc) {
+    my ($raw, $depth) = ('', 1);
+    while ($S =~ /\G([^{}]*)([{}]|\z)/gc) {
+      $raw .= $1;
+      last if $2 eq '';
+      $depth += $2 eq '{' ? 1 : -1;
+      last unless $depth;
+      $raw .= $2;
+    }
+    return var($raw) if $raw eq 'HOME' || $raw eq 'OCNUS_HOME';
+    push @LATER, $raw if $raw =~ /\$\(|`/;
+    return '${' . $raw . '}';
+  }
+  if ($S =~ /\G([A-Za-z_][A-Za-z0-9_]*)/gc) {
+    return var($1) if $1 eq 'HOME' || $1 eq 'OCNUS_HOME';
+    return '$' . $1;
+  }
+  return '$';
+}

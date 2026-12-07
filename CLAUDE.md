@@ -46,19 +46,20 @@ The tests of the areas below use the real tools listed after each area, which ha
 - `profile`: `jq`
 - `progress`: `jq`, `perl`, `ps`, `script`, `sqlite3` and `stty`
 - `release`: `git` and `jq`
+- `rules`: `jq` and `perl`
 - `runner`: `jq` and `perl`
 - `skills-profiles`: `jq`
 - `stack`: `git`, `jq` and `sqlite3`
-- `task-agent`: `git`, `jq` and `sqlite3`
-- `task-billing`: `jq` and `sqlite3`
+- `task-agent`: `git`, `jq`, `perl` and `sqlite3`
+- `task-billing`: `jq`, `perl` and `sqlite3`
 - `task-chain`: `git`, `jq` and `sqlite3`
 - `task-close`: `git`, `jq` and `sqlite3`
 - `task-finish`: `git`, `jq` and `sqlite3`
 - `task-folders`: `git` and `sqlite3`
 - `task-merges`: `git`, `jq` and `sqlite3`
-- `task-new`: `git`, `jq` and `sqlite3`
+- `task-new`: `git`, `jq`, `perl` and `sqlite3`
 - `task-recording`: `git`, `jq`, `perl` and `sqlite3`
-- `task-research`: `git`, `jq` and `sqlite3`
+- `task-research`: `git`, `jq`, `perl` and `sqlite3`
 - `task-review`: `git`, `jq` and `sqlite3`
 - `task-setup`: `git`, `jq` and `sqlite3`
 - `task-start`: `git`, `jq`, `ps` and `sqlite3`
