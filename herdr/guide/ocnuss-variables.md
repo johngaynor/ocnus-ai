@@ -16,7 +16,7 @@ Each can be exported in your shell, or written as a `NAME=value` line in ocnus's
 | `CLAUDE_CONFIG_DIR` | Claude Code's folder, where skills and phase profiles are linked and the dev profiles written, and where `task brief` finds the transcript of an agent's session. |
 | `OCNUS_HOME` | ocnus's own folder. |
 | `OCNUS_LIVE` | `1` lets the copy of ocnus in a git worktree of its repo change the machine, for that run (see [Changing things](changing-things.md)). |
-| `OCNUS_SPACE`, `OCNUS_CARD` | The space and the card `task build` names to its agent, so that every command the agent runs has them, and `ocnus tests run` records its test runs as that card's (see [Recording the host](recording-the-host/test-runs.md)). |
+| `OCNUS_SPACE`, `OCNUS_CARD` | The space and the card `task build` names to its agent, so that every command the agent runs has them, and `ocnus tests run` records its test runs as that card's (see [Recording the host](../../guide/recording-the-host/test-runs.md)). |
 
 - `LINEAR_API_KEY`: `ocnus linear key` writes this line for you.
 - `ANTHROPIC_API_KEY`: `ocnus billing key` writes this line for you.

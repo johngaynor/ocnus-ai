@@ -22,7 +22,7 @@ The human reads the card, not the session. So everything they need goes on the c
 2. Read the card with `ocnus linear read <card ID>`: its title, description, labels and comments, and any Question, Findings and Notes already on it.
 3. If the card is not typed `research`, this skill is not for it. Change nothing, and hand off as `failed`, saying so: `ocnus task new` writes up a card of any other type.
 4. If the card has a Question already, an earlier session began on it. Read its Findings and Notes too: go on from them, and write each section again in its place, with `--replace`, as section 5 shows. The cards an earlier session made are related to the card, on its `Related:` lines: never make one of those again.
-5. Read the space's `SPACE.md`, or its `PROJECT.md` on a machine set up before (the space's `CLAUDE.md` links to whichever it has), to know the space's repos and what each one owns. Read and run each repo in its worktree in the card's task, the folder you start in: with one repo it is that repo's worktree, and with several, it holds a worktree of each, named after the repo.
+5. Read the space's `SPACE.md` (the space's `CLAUDE.md` links to it), to know the space's repos and what each one owns. Read and run each repo in its worktree in the card's task, the folder you start in: with one repo it is that repo's worktree, and with several, it holds a worktree of each, named after the repo.
 
 ## 1. Write the Question
 

@@ -19,10 +19,6 @@ Your own spaces are in `~/.config/ocnus/spaces` (`OCNUS_HOME` picks another `~/.
   See [Seeing a space's cards](seeing-a-spaces-cards.md).
 - `tasks/`: See [Tasks](../README.md#tasks).
 
-A machine set up before keeps `~/.config/ocnus/projects` and `PROJECT.md`.
-While it has no `spaces` folder, ocnus finds its spaces there, makes a new one there too and moves nothing.
-Each of those spaces has its doc under that name, and its `CLAUDE.md` and `AGENTS.md` link to it.
-
 - **Make one:** `ocnus space new <name>`, then `ocnus space add <name> <path>` for each repo.
   The repo must already be cloned on this machine.
   Paths after the name add those repos as the space is made: `ocnus space new <name> <path>...`.

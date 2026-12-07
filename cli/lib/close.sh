@@ -211,7 +211,7 @@ handed_back() {
 
 # What `task close --task` says when a card's task was not thrown away
 # whole, after discard_task has said why.
-DISCARD_LEFT='the task was left as said above. Look at what is there, then finish that work another way or remove the task yourself (see herdr/guide/finishing-a-task.md).'
+DISCARD_LEFT='the task was left as said above. Look at what is there, then finish that work another way or remove the task yourself (see guide/tasks/task-finish.md).'
 
 # `task close --task`: put away the build session of a quick card that its
 # build step handed back for the full write-up, and throw its task away. It
@@ -473,7 +473,7 @@ task_close() {
 
 # What `task close` says when a research card's task was not thrown away
 # whole, after throw_task_away has said why.
-THROW_LEFT='the task was left as said above. Look at what is there, then remove it yourself (see herdr/guide/research-cards.md).'
+THROW_LEFT='the task was left as said above. Look at what is there, then remove it yourself (see guide/tasks/research-cards.md).'
 
 CLOSE_USAGE='usage: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task'
 

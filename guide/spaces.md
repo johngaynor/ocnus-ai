@@ -19,7 +19,6 @@ In Herdr, the `+` at the top of the Ocnus spaces panel does the same without a t
 The panel is the `ocnus-spaces` mod, on all three of ocnus's layouts, `default`, `showcase` and `vibe`; Herdr's own list of spaces is its `spaces` mod.
 
 Your spaces live in `~/.config/ocnus/spaces`, outside this repo, so they are never published and survive updates.
-A machine set up before keeps `~/.config/ocnus/projects` and `PROJECT.md`: while it has no `spaces` folder, ocnus finds its spaces where they are, makes a new one there too and moves nothing.
 See [herdr/guide/spaces.md](../herdr/guide/spaces.md) for how a space is laid out.
 
 `space new` also marks the space's folder as trusted in Claude Code's own file, `~/.claude.json`, so an agent started there is not stopped by the "do you trust this folder?" question.

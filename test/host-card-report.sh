@@ -528,12 +528,12 @@ doc_keys() {
     grep -o '`[a-z_]*`' | tr -d '`' | LC_ALL=C sort | tr '\n' ' '
 }
 
-# `ocnus help`, guide/recording-the-host.md, the file README.md's index gives
-# for recording the host, and the opening
-# of herdr's docs on it and their file on the card form, give the form that
-# asks for a card's readings, and so does the usage a wrong `host` command
-# gets. Their file on a worktree names it. The file on the card form has a
-# table for the top of the JSON, one for a step and one for a point, and each
+# `ocnus help`, guide/recording-the-host.md, the file both READMEs' indexes
+# give for recording the host, and its part on the card form, under
+# guide/recording-the-host/, give the form that asks for a card's readings,
+# and so does the usage a wrong `host` command gets. Its part on a worktree
+# names it. The part on the card form has a table for the top of the JSON,
+# one for a step and one for a point, and each
 # names every key the JSON has there, and no other: the keys are read from
 # the JSON itself, so one added later is found missing. The case's copy of
 # the repo has no docs, so they are read where the tests run from.
@@ -541,21 +541,22 @@ case_card_report_is_in_the_help_and_the_readmes() {
   report_demo
   card_handoffs
   readings_in_a_row $((BEGAN + 10)) 101
-  local form='ocnus host report --card <space> <card> --json' g=herdr/guide/recording-the-host
-  local f out level filter want got
+  local form='ocnus host report --card <space> <card> --json' g=guide/recording-the-host
+  local out level filter want got
   "$E" help >"$TMP/help" 2>&1 || fail "help exited non-zero"
   grep -qF -- "$form" "$TMP/help" || fail "ocnus help does not give the form: $form"
   out=$("$E" host nonsense 2>&1) && fail "host nonsense exited zero"
   case $out in *'report --card <space> <card> --json'*) ;; *) fail "the usage of host does not name the form: $out" ;; esac
   cp "$ROOT/guide/recording-the-host.md" "$TMP/section" 2>/dev/null || fail "there is no guide/recording-the-host.md"
   grep -qF -- "$form" "$TMP/section" || fail "guide/recording-the-host.md does not give the form: $form"
-  for f in "$g/overview.md" "$g/card-report.md"; do
-    [ -f "$ROOT/$f" ] || { fail "there is no $f"; continue; }
-    grep -qF -- "$form" "$ROOT/$f" || fail "$f does not give the form: $form"
-  done
+  if [ -f "$ROOT/$g/card-report.md" ]; then
+    grep -qF -- "$form" "$ROOT/$g/card-report.md" || fail "$g/card-report.md does not give the form: $form"
+  else
+    fail "there is no $g/card-report.md"
+  fi
   grep -qF -- 'host report --card' "$ROOT/$g/in-a-worktree.md" ||
     fail "$g/in-a-worktree.md does not name the card form"
-  # The tables are the file on the card form's.
+  # The tables are the part on the card form's.
   cp "$ROOT/$g/card-report.md" "$TMP/section" || { fail "could not read $g/card-report.md"; return; }
   out=$(card_report)
   level=0

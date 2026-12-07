@@ -40,14 +40,14 @@ When one is in conflict with its default branch, ocnus's watch wakes the agent, 
 The review step checks each Done when item again, with the merge, and hands back to `pr`, which pushes only the branch that moved, never forced, adds a **Brought up to date:** line to its pull request's description, with the files that conflicted and what the fix changed, and waits as `needs-human` again.
 It asks you about a conflict, as `needs-human` naming the pull request and the files in conflict, only when the tests cannot be made to pass or the fix would change what a Done when item says, and pushes nothing until you answer.
 What happened to the card is said on stderr, so the block printed is the one recorded; when the card cannot be moved, the hand-off is still recorded, and the note says why.
-Right after the merge, ocnus's watch finishes the task with `ocnus task finish` (see [Finishing a task](../finishing-a-task.md)): its worktrees, its branch in each repo and its folder go, and then its tab closes.
+Right after the merge, ocnus's watch finishes the task with `ocnus task finish` (see [Tasks: `task finish`](../../../guide/tasks/task-finish.md)): its worktrees, its branch in each repo and its folder go, and then its tab closes.
 When that would lose work, it removes nothing, and the watch leaves the task as it is, with everything it named on the merge's flags.
 Then the watch starts the cards the merged card was blocking that are ready (see [The chain](../the-chain.md)).
 A pull request closed without merging finishes nothing either: the agent asks you whether to stop.
 When it cannot push or open a pull request, such as when `gh` is not signed in or a repo has no remote, it hands off `failed` with the reason.
 `merged` is where a card ends: it is only ever next, and `task handoff` refuses it in the `step:` line, which names the step a hand-off is for.
 It does the same with `start`, since only `task start` records that step.
-A research card has one step of its own, `research`, which hands on to `merged` once you close the card, and `task log` tells that end as closed (see [Research cards](../research-cards.md)).
+A research card has one step of its own, `research`, which hands on to `merged` once you close the card, and `task log` tells that end as closed (see [Tasks: research cards](../../../guide/tasks/research-cards.md)).
 So do define, plan and breakdown once you tell the write-up agent that the card is done, as when other cards have built what it asks: the card moves to Done, `task log` tells that end as closed too, and its session is put away by itself (see [Hand-offs: cards closed before they are built](closed-cards.md)).
 When you tell the write-up agent or a research card's agent to cancel the card instead, the end carries `closed: canceled`, and the card moves to Canceled, never to Done.
 The agent records each hand-off itself, with the block on stdin:

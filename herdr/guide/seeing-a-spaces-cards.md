@@ -16,7 +16,7 @@ ocnus task ls <space> [--json]
   | Your Linear API key | `ocnus linear key` | Make the key in Linear, under Settings, Account, Security & access, Personal API keys. |
   | The space's teams | `ocnus space team <space> <team>...` | A team's key is what its cards' IDs start with: `ABC` for `ABC-122`. |
 
-  - Your Linear API key: Read permission is enough to list cards and to read one with `ocnus linear read`; the card skills' writes need Write too (see [Writing the card up](writing-the-card-up/the-skills-and-linear.md)), and so do the card's moves (see [Starting the work](starting-the-work/moving-the-card.md)).
+  - Your Linear API key: Read permission is enough to list cards and to read one with `ocnus linear read`; the card skills' writes need Write too (see [Writing the card up](writing-the-card-up/the-skills-and-linear.md)), and so do the card's moves (see [Tasks: `task start`](../../guide/tasks/task-start.md#moving-the-card)).
     The command asks for it without showing it, checks it with Linear, and saves it.
     It also checks whether the key can change cards, as `ocnus status` does: a key that cannot is still saved, and a note after it says so, and that a key with Write permission fixes it.
     A note says too when that could not be checked.
@@ -72,7 +72,7 @@ ocnus task ls <space> [--json]
   - `waits`: In a team that maps no move, that is a card in a not-started status, such as Todo, which is where your approval puts it.
     In a team that maps a move, the status does not tell, so it goes by what ocnus recorded in the space, on this machine: your approval of the card, or of its parent, is recorded, and the card's start is not, whatever status the team's map has put it in (see [Setting up a machine: team moves](../../guide/setting-up/team-moves.md)).
     A sliced card of such a team waits no more once one of its sub-issues has started or is done.
-  - `held`: That is when `task start` holds a card (see [Starting the work](starting-the-work/holding-a-blocked-card.md)): a blocker that is canceled holds it, and one that is done does not.
+  - `held`: That is when `task start` holds a card (see [Tasks: `task start`](../../guide/tasks/task-start.md#holding-a-blocked-card)): a blocker that is canceled holds it, and one that is done does not.
     A card that does not wait to start is never held, whatever blocks it.
   - `waitsOn`: Empty for a card that is not held.
   - `blockersCut`: That is so when Linear has more than 20 relations from other cards to the card, or to the parent of a card that waits to start, or when Linear's answer left the card or that parent out.

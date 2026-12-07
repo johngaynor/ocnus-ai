@@ -43,6 +43,6 @@ ocnus tests ls       # list the test runs going, and how each uses the processor
 - **In Herdr, the Test runs section shows the same**, right under CPU in the `default` layout's sidebar, reading `ocnus tests ls --json` every 2 seconds: one line with no run going, and a row taller for each run going, as far as the window has room (see [The Test runs section](../../herdr/guide/mods/test-runs.md#the-test-runs-section)).
 - **In Herdr, the settings button shows it and switches it** between share and queue with a click, through these commands (see [The settings button](../../herdr/guide/mods/agent-settings.md#the-settings-button)).
 - **In a worktree**, `./cli/ocnus tests` and `./cli/ocnus tests ls`, each alone or with `--json`, read as the installed copy does; `share`, `queue` and `run` are refused.
-- **`tests run <command>` is something else**: it runs a test command, whole suite or part, in any repo, and records the test run in the host's readings while recording is on (see [Recording the host: each test run](../../herdr/guide/recording-the-host/test-runs.md)).
+- **`tests run <command>` is something else**: it runs a test command, whole suite or part, in any repo, and records the test run in the host's readings while recording is on (see [Recording the host: each test run](../recording-the-host/test-runs.md)).
   The build phase's skills run every test command through it.
   A run of `npm test` through it shares the processors, or waits its turn, as it does run alone.
