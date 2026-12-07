@@ -89,6 +89,9 @@ Usage:
                                        <day>..<day>
   ocnus task report --all [<period>] [--json]
                                        the same for every space at once, each card with its space
+  ocnus task findings <space> <repo>   list the findings the review step recorded on the space's
+                                       cards in the repo, newest first, each with its card, its
+                                       round's time, its grade and its class of bug
   ocnus task asks <space> [--json]     list the questions that wait on you in the space, each with
                                        its card, its kind, its options and when it was asked: an
                                        approval, a merge, an agent's own question or a Claude Code
