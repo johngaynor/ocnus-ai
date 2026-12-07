@@ -16,8 +16,8 @@ change nothing in the change itself.
 
 Read the repo's `CLAUDE.md`, and the docs on what the change touches, found from the index in `README.md`, which links each file under `guide/`, and from the index in `herdr/README.md`, which links each file under `herdr/guide/`.
 They hold the rules a change has to keep, such as the
-lists a new file or test case must be added to. Read them in the worktree you
-check, not in the live checkout.
+lists a new file or test case must be added to.
+Read them in the worktree you check, not in the live copy.
 
 ## Rules
 
@@ -29,9 +29,9 @@ check, not in the live checkout.
   to run, and so is `npm test -- <area>`.
 - **The worktree you check is read-only.** Write only in folders you made
   yourself with `mktemp -d`. To reproduce a claim, make a scratch copy there
-  with `cp -R` and change the copy. Never touch the live checkout,
-  `~/Dev/ocnus`: the `ocnus` command, Herdr's mods and the skills on
-  this machine all run from it.
+  with `cp -R` and change the copy.
+  Never touch the live copy: the `ocnus` command, Herdr's mods and the skills on this machine all run from it.
+  It is the clone or npm install that `command -v ocnus` resolves to once its links are followed, as `readlink -f "$(command -v ocnus)"` shows by ending in its `cli/ocnus`.
 - **Never reach the real Herdr or Linear.** Do not run `herdr-app` or `hc`,
   and do not call `api.linear.app`. Use the tests' stand-ins instead
   (`test/helpers/`).
