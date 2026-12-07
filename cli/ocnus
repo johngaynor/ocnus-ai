@@ -570,6 +570,9 @@ question is recorded. Only you answer: run from inside the session of an
 agent ocnus started, it sends nothing and merges nothing. A permission
 prompt is seen through a hook that `task new` and `task build` give every
 claude they start, `task hold`, which Claude Code runs beside the prompt.
+Every agent they start is also given a hook that denies merging a pull
+request, turning on auto-merge and reading ocnus's env file, on a machine
+with perl.
 `task new` and `task build` give claude the ID of its session, with
 --session-id=, and record it as the card's write-up or build session, so
 that `task log <space> <card> --json` lists a card's sessions, each with its

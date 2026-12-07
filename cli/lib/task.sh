@@ -74,12 +74,14 @@ PROFILE_MCP=$REPO/agents/linear-mcp.json
 # One --settings= holds everything else claude is given, as one object. It
 # always has the hook behind the agent's permission prompts (ask_hooks, in
 # asks.sh), which lets the human see a prompt with `task asks` and answer it
-# with `task answer`. While recording is on, it has the hooks that mark the
+# with `task answer`, and the rules hook (rule_hooks, in rules.sh), which
+# denies merging, turning on auto-merge and reading ocnus's env file, on a
+# machine with perl. While recording is on, it has the hooks that mark the
 # time of the agent of that card's phase too (host_hooks, in host.sh), the
-# permission hook beside theirs; when they cannot be given, the agent starts
-# without them. They are put together with jq, which those hooks need
-# anyway; the rest needs no jq, so an agent starts on a machine that has
-# none.
+# permission hook and the rules hook beside theirs; when they cannot be
+# given, the agent starts without them. They are put together with jq, which
+# those hooks need anyway; the rest needs no jq, so an agent starts on a
+# machine that has none.
 #
 # The object also puts the session on the account billing names, and gives it
 # the statusLine that goes with it (account_args, below). The profile's model
@@ -88,7 +90,7 @@ PROFILE_MCP=$REPO/agents/linear-mcp.json
 #   $3 the space     $4 the card   $5 the phase, write-up or build
 PROFILE_ARGS=() AGENT_ENV=()
 profile_args() {
-  local profile=$1 settings=$2 hooks ask more both
+  local profile=$1 settings=$2 hooks ask rule more both one
   PROFILE_ARGS=() AGENT_ENV=()
   [ "${HARNESS##*/}" = claude ] || return 0
   [ -f "$AGENTS_HOME/$profile.md" ] ||
@@ -99,16 +101,23 @@ profile_args() {
   account_args "$(usage_status_line "$3" "$4" "$5")"
   more=$ACCOUNT_SETTINGS
   ask=$(ask_hooks "$3" "$4") || ask=''
+  rule=$(rule_hooks) || rule=''
   hooks=$(host_hooks "$3" "$4" "$5") || hooks=''
-  if [ -n "$hooks" ] && both=$(jq -c --argjson ask "${ask:-null}" --argjson more "$more" '
-      (if $ask == null then . else .hooks.PermissionRequest += $ask.hooks.PermissionRequest end) + $more' \
+  if [ -n "$hooks" ] && both=$(jq -c --argjson ask "${ask:-null}" --argjson rule "${rule:-null}" --argjson more "$more" '
+      (if $ask == null then . else .hooks.PermissionRequest += $ask.hooks.PermissionRequest end)
+      | (if $rule == null then . else .hooks.PreToolUse += $rule.hooks.PreToolUse end) + $more' \
       <<< "$hooks" 2>/dev/null) && [ -n "$both" ]; then
     hooks=$both
-  elif [ -n "$ask" ]; then
-    # Each is one object on a line, so the two are joined as one, without jq.
-    hooks="${ask%\}},${more#\{}"
   else
-    hooks=$more
+    # Each is one object on a line, {"hooks":{...}}, so their hooks are
+    # joined into one hooks object without jq, and the rest put after it.
+    hooks=''
+    for one in "$ask" "$rule"; do
+      [ -n "$one" ] || continue
+      one=${one#'{"hooks":{'}
+      hooks=${hooks:+$hooks,}${one%'}}'}
+    done
+    if [ -n "$hooks" ]; then hooks="{\"hooks\":{$hooks},${more#\{}"; else hooks=$more; fi
   fi
   PROFILE_ARGS+=("--settings=$hooks")
 }
