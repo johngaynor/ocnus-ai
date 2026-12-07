@@ -296,8 +296,9 @@ card_seen() {
 # asked only with the space's folder given. Its agent has no state then, but
 # for pull requests that nothing can watch, and for one closed or in
 # conflict that ocnus's watch will not resume it for: one it has resumed it
-# for already, that its agent took up itself, or with its profile not ready
-# (merge_resumes). It is 0 for any other card.
+# for already, a stacked card's conflict among them, that its agent took up
+# itself, or with its profile not ready (merge_resumes). It is 0 for any
+# other card.
 #   card_agent <card> <the card in lower case> <step> <status> <next>
 #              <seconds since the hand-off> <space> [<the hand-off's question>]
 #              [<the space's folder>]

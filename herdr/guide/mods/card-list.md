@@ -52,7 +52,7 @@ It shows the cards of the space that is showing in two views, so that you can te
   | Working | Blue | It is running, and none of those holds: its step is under way |
 
   A card whose step failed is Stuck too.
-  A parked card has the status of what it asks, Asking, Approve? or Merge?, and is not Stuck for having no agent running, nor for a pull request closed or in conflict, which ocnus's watch resumes it for.
+  A parked card has the status of what it asks, Asking, Approve? or Merge?, and is not Stuck for having no agent running, nor for a pull request closed or in conflict that ocnus's watch will resume it for (see [Hand-offs](../hand-offs/stuck-agents.md)).
 
   Answering is Needs you's: a row only shows that a card is asking.
 - **Linear lists every open card of the space's teams**, the cards `ocnus task ls <space>` lists, each under the row of its parent card, parents in the order of their IDs, the highest number first, and each sub-issue in its place, which its row starts with, as `2/4`.

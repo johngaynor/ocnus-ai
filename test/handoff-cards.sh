@@ -701,11 +701,13 @@ case_log_gives_a_parked_card_its_question_word() {
 # no agent state. Nothing watching them is still Stuck, as for a card whose
 # agent is in its tab, since nothing would resume it. So is one closed or in
 # conflict that the watch will not resume it for: one it resumed it for
-# already (.woke), one its agent took up itself (agent_saw), or with the
-# profile its session comes back on not linked, since resume_card stops
-# there on every pass. A card whose session cannot be continued is not
-# parked: one closed is Stuck, as before. Before this change a parked card
-# with one closed was Stuck, closed without merging, no agent running.
+# already (.woke), a conflict the stack pass resumed it for already, while
+# the card's .restack note has a line, one its agent took up itself
+# (agent_saw), or with the profile its session comes back on not linked,
+# since resume_card stops there on every pass. A card whose session cannot be
+# continued is not parked: one closed is Stuck, as before. Before this change
+# a parked card with one closed was Stuck, closed without merging, no agent
+# running.
 case_log_words_a_parked_cards_pull_requests_that_wait_on_the_human() {
   pr_waits
   "$E" install >/dev/null || fail "install exited non-zero"
@@ -745,6 +747,15 @@ case_log_words_a_parked_cards_pull_requests_that_wait_on_the_human() {
   printf 'conflict %s\n' "$API7" >> "$woke"
   parked_is 'in conflict, the watch resumed it for it already' 'true conflict false'
   rm -f "$woke"
+  # The stack pass resumed it for a conflict in a repo, and its branch does
+  # not hold the commit it tried yet.
+  local tries=$HOME/.config/ocnus/merges/demo/ABC-122.restack
+  printf 'api 0123456789abcdef0123456789abcdef01234567\n' > "$tries"
+  parked_is 'in conflict, the stack pass resumed it for it already' 'true conflict false'
+  shows_are 'in conflict, the stack pass resumed it for it already' ABC-122 'pr false Stuck stuck 0'
+  merges_file demo ABC-122 10 "closed $API7"
+  parked_is 'closed, the stack pass resumed it for a conflict' 'true null false'
+  rm -f "$tries"
   # Its agent took it up itself, then asked the human again.
   merges_file demo ABC-122 10 "closed $API7"
   put 2026-01-01T11:40:00Z pr answered '' "closed on GitHub, $API7"

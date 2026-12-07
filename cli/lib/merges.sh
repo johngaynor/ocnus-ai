@@ -866,11 +866,18 @@ merge_wake_target() {
 # the watch resumed already for each of them, whose agent took one up
 # itself, or whose profile is not linked, is not resumed for them, so
 # card_agent, in agents.sh, says they are closed or in conflict with no agent
-# running. It reads MERGES_SEEN and MERGES_PULLS, and RESUME_KIND as
+# running. A conflict of a stacked card is the stack pass's, not
+# merge_wake_agent's (merges_check): it wakes the agent once for a repo, and
+# notes the repo in the card's .restack note until its branch holds the
+# commit it tried (stack_move and stack_follow, in stack.sh), so a conflict
+# is not resumed for while that note has a line. With several repos, that
+# may say so of one the stack pass is still to wake it for, another repo's,
+# until it does. It reads MERGES_SEEN and MERGES_PULLS, and RESUME_KIND as
 # card_parked left it, and changes nothing.
 #   merge_resumes <space> <card ID, in upper case>
 merge_resumes() {
   local pulls=()
+  [ "$MERGES_SEEN" != conflict ] || [ ! -s "$(stack_tries "$1" "$2")" ] || return 1
   read -r -a pulls <<< "$MERGES_PULLS"
   merge_wake_target "$1" "$2" "$MERGES_SEEN" "$(woke_file "$1" "$2")" ${pulls[@]+"${pulls[@]}"} >/dev/null &&
     resume_profile "$1" "$2"

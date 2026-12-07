@@ -27,6 +27,7 @@
   That holds with the agent idle in its tab too, except for a pull request closed or in conflict, which ocnus's watch wakes an idle agent for.
   A parked card, which waits on you with no agent running, its tab closed or holding only its shell, and a session ocnus can continue, shows neither row for one closed or in conflict that the watch will resume it for with what it saw (see [Tasks: ocnus's watch on the merges](../../../guide/tasks/merge-watch.md)): it waits on you, as before.
   The watch resumes it for one it has not resumed it for already, as the card's `.woke` file notes, and that its agent has not taken up itself, by recording an answer that names it, and only while the profile its session comes back on is ready, linked and with valid settings, and with a key saved while billing is on api.
+  A stacked card's conflict is the stack pass's, which resumes it once for a repo, so the card shows the row while its `.restack` note has a line, from that resume until its branch holds the commit the stack pass tried (see [Stacking slices](../../../guide/tasks/stacking-slices.md)).
   For any other one, it shows the row, as for a card that is not parked.
   Nothing watching its pull requests shows for a parked card all the same, since nothing would resume it.
   While ocnus's watch is watching and no pull request is closed or in conflict, it shows as before.
