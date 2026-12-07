@@ -15,6 +15,7 @@ The `showcase` layout places it above Needs you, in the column right of the term
   Which banner a theme gets is worked out in `pick.js`, which the tests run with node.
 - **The banner moves, and loops as its GIF does**, for as long as it shows: Herdr plays a GIF on its own, so the mod starts no timer and runs nothing.
   Were Herdr to draw only a GIF's first frame, that frame is the whole banner, standing still.
-- **Its GIFs are `banner-dark.gif` and `banner-light.gif`**, in the mod's own folder: copies of the two in `assets/`, byte for byte, which `npm test` keeps the same.
+- **Its GIFs are `banner-dark.gif` and `banner-light.gif`**, in the mod's own folder, which holds the repo's only copy of each.
+  `README.md` shows them from this folder too: on GitHub, each theme gets its own, and npmjs.com gets the light one, from `main`.
   Herdr reads them from its own folder, where `ocnus install` and `ocnus update` link the mod's folder as they link every mod's, and `ocnus status` lists it, so the GIFs need no link of their own.
-  The npm package ships `herdr/` whole but leaves `assets/` out, so the copies are how a machine installed through npm has them.
+  The npm package ships `herdr/` whole, so a machine installed through npm has them too.

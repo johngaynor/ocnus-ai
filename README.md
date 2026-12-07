@@ -1,8 +1,8 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.gif">
-    <source media="(prefers-color-scheme: light)" srcset="assets/banner-light.gif">
-    <img src="https://raw.githubusercontent.com/johngaynor/ocnus-ai/main/assets/banner-light.gif" width="822" alt="OCNUS in block letters, beside Ocnus on his rock plaiting a rope that his donkey eats as fast as he makes it">
+    <source media="(prefers-color-scheme: dark)" srcset="herdr/mods/ocnus-banner/banner-dark.gif">
+    <source media="(prefers-color-scheme: light)" srcset="herdr/mods/ocnus-banner/banner-light.gif">
+    <img src="https://raw.githubusercontent.com/johngaynor/ocnus-ai/main/herdr/mods/ocnus-banner/banner-light.gif" width="822" alt="OCNUS in block letters, beside Ocnus on his rock plaiting a rope that his donkey eats as fast as he makes it">
   </picture>
 </p>
 
