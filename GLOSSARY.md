@@ -186,6 +186,7 @@ A card the human closes as done during its write-up is not running once that end
 
 Said of a card, not of an agent: it waits on the human with no agent running, and ocnus can bring its agent back.
 Its latest hand-off is a `needs-human` question of its agent's, its tab is closed or holds only its own shell, and the Claude Code session of the phase it is in can be continued, as `ocnus task resume` continues one.
+A card is parked at every such question: once its agent records a `needs-human` hand-off, `task handoff` starts `ocnus task close` for that session when it can be continued, which ends it with `/exit` once the turn that asked has ended and closes its tab, so that no agent waits in a tab on the human.
 An answer given with `ocnus task answer`, or with an option in Needs you, resumes a parked card with that answer, and ocnus's watch on the merges resumes one with its message when a pull request of the card is closed without merging or comes into conflict, so that its agent carries on as if the answer or the message had been typed in its tab.
 `task asks` marks a parked card's question `parked: an answer resumes it`, where it marks the question of any other card whose agent is not running `agent not running`.
 In Herdr, `Brief me & open →` and Something else in Needs you, and a click on the card's row in the card list, resume a parked card with no message and then open its agent, so that the human answers it in their own words.

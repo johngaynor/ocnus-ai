@@ -8,6 +8,7 @@ The card list's Close runs it too, with `--detach`, for a card that is Stuck or 
 For a card in its build phase, that is its build session, in its task's tab: the command ends it and closes that tab the same way, and leaves the task as it is.
 A research card's session, in a tab of the same name, has nothing left to do once you have closed the card, so `task handoff` runs the same command the same way once it has recorded the card's end, and the command calls it the research session (see [Tasks: research cards](research-cards.md)).
 Nor has a write-up session once you have told its agent at define, plan or breakdown that the card is done, or to cancel it, so `task handoff` runs the command with `--write-up`, the same way, once it has recorded that end (see [Hand-offs: cards closed before they are built](../../herdr/guide/hand-offs/closed-cards.md)).
+Nor has any agent once it has asked you something, in any phase, until you answer, so `task handoff` runs the command the same way once it has recorded the agent's `needs-human` hand-off, for the session of the phase the card is in, and the card is parked until your answer brings the session back (see [Tasks: `task resume`](task-resume.md#parking-a-card-once-it-asks)).
 For a research card that has ended, the command also throws away the task `task new` made for it, once the research agent has exited and before it closes the tab, or at once when no tab of the card's is open.
 
 ```sh
@@ -49,6 +50,7 @@ ocnus task close <space> <card> --task
   `hc kill` hangs up and then escalates, which can skip that, so it never ends a live agent: when the agent has not exited 30 seconds after `/exit`, or a terminal in the tab runs a program that reports no status, or that hc cannot answer for, it ends nothing and leaves the tab open, saying so, and exits non-zero.
   The session's transcript is not touched, so `claude --resume` still opens it.
 - **A card that waits on you is parked once its tab has closed**, as one waiting on your answer, your approval or your merge, since ocnus can continue the session put away (see [Tasks: `task resume`](task-resume.md)).
+  `task handoff` puts the session away at every such stop, once the agent has recorded its `needs-human` hand-off and its turn has ended, when ocnus can continue the session.
   Its row stays in Agents in the card list, with its word and without Close, and `task answer`, `task resume`, ocnus's watch or a click on its row brings the session back.
 - **Only the session's own tab** is put away.
   For a write-up session, the build tab, other cards' write-up tabs and the terminal `task start` was run in stay open, and a card with no write-up tab open starts as before.

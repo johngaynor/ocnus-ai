@@ -1,7 +1,8 @@
 # Putting a card's session away: its write-up session once its build phase
-# has started, a research card's session once it has ended, and, when the
-# human closes a card from the card list, the session of the phase the card
-# is in, its build session once the work has started. Sourced by cli/ocnus.
+# has started, a research card's session once it has ended, the session of
+# the phase the card is in once its agent has asked the human, and, when the
+# human closes a card from the card list, that session too, its build
+# session once the work has started. Sourced by cli/ocnus.
 
 # Once `task start` has opened a card's build tab, the write-up agent, in the
 # tab `task new` named after the card, has nothing left to do. Nor has it
@@ -49,6 +50,18 @@
 # with /exit, throws the card's task away, with its worktrees, its branch and
 # its folder (discard_task, in finish.sh), then closes the task's tab. The
 # approval at the end of the full write-up starts a new task.
+#
+# An agent that has asked the human, in any phase, waits with nothing to do
+# until they answer, so its card is parked: `task handoff` starts `task
+# close` for it the same way once it has recorded a needs-human hand-off of
+# the agent's (handoff_park, in handoff.sh), for the session of the phase
+# the card is in, write-up, research or build, as close_kind picks it. That
+# is only for a session ocnus can continue (resume_find, in resume.sh), so
+# that `task answer`, `task resume`, ocnus's watch or Herdr can bring it
+# back. It leaves the card's task, its worktrees and its branch as they are,
+# a research card's among them, since the card has not ended, and records
+# nothing, so the card stays where it is in Linear. A session brought back
+# stays open until it asks again: only a needs-human hand-off parks a card.
 #
 # The clean exit is what puts the session away in the Claude app too. With
 # Remote Control on, Claude Code archives its session in the app's list as it
@@ -490,7 +503,10 @@ CLOSE_USAGE='usage: ocnus task close <space> <card> [--write-up] [--detach], or:
 # terminal hold a name, so a second `task start` for the card finds one
 # already waiting. `task close --detach` starts it too, for a turn that goes
 # on, and gives detach as $5: when herdr-core cannot start it, that fails,
-# saying why, where the others go on with a note.
+# saying why, where the others go on with a note. `task handoff` starts it
+# too once an agent has asked the human, to park the card, for the session
+# of the phase the card is in, giving its kind as $4: write-up, research or
+# build (handoff_park, in handoff.sh).
 # The close of a write-up session is run with --write-up, which keeps it to
 # the tab named after the card: by the time it runs, `task start` has
 # recorded the start, or may have while it waited, and the card's latest
