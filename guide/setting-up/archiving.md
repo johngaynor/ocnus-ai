@@ -17,7 +17,7 @@ ocnus linear archive off     # turn it off
 - **`linear archive on` and `linear archive off` set it**, and leave the rest of the file as it is.
   Anything else is refused, saying what it takes, and the file is left as it was.
   With no file yet, `on` or `off` makes one that names every profile on the defaults.
-  An `"archive"` that is not `true` or `false` makes the file not valid settings, which every command that reads the file says, and `ocnus status` too.
+  An `"archive"` that is not `true` or `false` makes the file not valid settings, which each command that shows or sets a setting says, and so do `task new`, `task build` and `ocnus status`.
 - **With it on, recording a merge archives closed cards.**
   Once the merge's hand-off has moved the card to Done, the card is archived, and then every other card of the space's teams that is in a completed or canceled status, such as Done, Canceled or Duplicate.
   On Linear's free plan, closed cards then stop counting against its 250.

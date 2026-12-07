@@ -16,7 +16,7 @@ ocnus chain on     # have it start them again
 - **`chain off` and `chain on` set it**, and leave the rest of the file as it is.
   Anything else is refused, saying what it takes, and the file is left as it was.
   With no file yet, either makes one that names every profile on the defaults.
-  A `"chain"` that is not `true` or `false` makes the file not valid settings, which every command that reads the file says, and `ocnus status` too.
+  A `"chain"` that is not `true` or `false` makes the file not valid settings, which each command that shows or sets a setting says, and so do `task new`, `task build` and `ocnus status`.
 - **With it off, the watch starts no card.**
   After a merge, it asks Linear nothing about the cards the merge frees, and it runs no half-hourly catch-up.
   A card `task start` held waits in Todo until you start it, with `task start`, and `task start` says so as it holds one.

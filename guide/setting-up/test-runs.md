@@ -17,7 +17,7 @@ ocnus tests ls       # list the test runs going, and how each uses the processor
 - **`tests share` and `tests queue` set it**, leaving the rest of the file as it is.
   Anything else is refused, naming both, and the file is left as it was.
   With no file yet, either makes one that names every profile on the defaults.
-  A `"tests"` that is not `"share"` or `"queue"` makes the file not valid settings, which every command that reads the file says, and `ocnus status` too.
+  A `"tests"` that is not `"share"` or `"queue"` makes the file not valid settings, which each command that shows or sets a setting says, and so do `task new`, `task build` and `ocnus status`.
 - **With `queue`, a run waits its turn.**
   A run that starts while another is going prints that it is waiting, and how many runs are ahead of it, again each time that number changes, and starts no case until none that started before it is going.
   Then it takes the processors as a run that shares does, so that alone it has them all.

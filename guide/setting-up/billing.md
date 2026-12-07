@@ -23,7 +23,7 @@ ocnus billing subscription     # run them on the subscription again
   Anything else is refused, saying what it takes, and the file is left as it was.
   With no file yet, either makes one that names every profile on the defaults.
   `billing api` with no key saved says that `task new` and `task build` stop until one is.
-  A `"billing"` that is not `"subscription"` or `"api"` makes the file not valid settings, which every command that reads the file says, and `ocnus status` too.
+  A `"billing"` that is not `"subscription"` or `"api"` makes the file not valid settings, which each command that shows or sets a setting says, and so do `task new`, `task build` and `ocnus status`.
 - **On `api`, the agent runs on the saved key.**
   `claude` starts with `--settings={"hooks":{…},"apiKeyHelper":"OCNUS_HOME='…' '<repo>/cli/ocnus' billing key --print","statusLine":{…}}` after its profile's flags: one `--settings=` holds the helper, the `statusLine` (see [The Usage section](../../herdr/guide/mods/usage.md#the-usage-section)) and the hooks: the one behind the agent's permission prompts and, while the host is recorded, those that mark its time.
   Claude Code runs the helper to get the key, and takes a key from it ahead of the `/login` sign-in, so its `/status` shows the API key, and it starts without asking whether to use it.
