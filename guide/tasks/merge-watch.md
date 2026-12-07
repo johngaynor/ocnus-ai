@@ -19,6 +19,7 @@ With `gh` signed out, or its token refused, no card's pull requests can be seen,
 Once every pull request of a card has merged, it records the merge: your answer, `merged on GitHub, seen by ocnus's watch`, so `task log` shows how long the pull requests waited on you, then `done` with `merged` next, naming each pull request, which moves the card to Done in Linear.
 A card that could not be moved is added to the merge's flags, so `task log` shows why.
 It does so when the task's tab is closed, when the agent has exited and left its shell, and when the agent is idle in the tab, its turn over, without a turn from it.
+A parked card, which waits on you with no agent running and a session that can be continued, is not resumed for its merge: the merge is recorded and the task finished all the same.
 So the merge is recorded within a few minutes, with the Herdr app open or closed, while herdr-core is running.
 It leaves the card for a later pass while the agent is busy or runs a program that reports no status, and records nothing while a pull request is open, closed without merging or in conflict; it pushes nothing.
 Once it has recorded the merge, it finishes the task, which no agent does: an agent idle in the task's tab is ended first, as `task close` ends one, with `/exit` and up to 30 seconds for its shell to come back, never killed, then `task finish` (see [Tasks: `task finish`](task-finish.md)) removes the task and closes its tab, with the Herdr app open or closed.
@@ -31,12 +32,14 @@ The check is part of recording the row, so the merge is recorded once, and the a
 When a pull request is closed without merging, or comes into conflict with its default branch, such as when you merge other pull requests overnight, the watch wakes the card's agent, within a few minutes.
 A closed one comes first.
 An agent idle in the task's tab, or whose turn is done, is sent a message with `hc send`, which starts with `ocnus-merges:`, names the pull request and what was seen, and tells it to bring it up to date, or to ask you whether to stop, as `sdlc-pr` says.
-One that has exited, leaving the tab's shell in the foreground, is started again there with `ocnus task build <space> <card> --continue '<message>'`, which starts `claude` again on the card's build session, with its build profile, model and effort.
+A parked card, whose tab is closed or holds only its shell, with a session that can be continued as [`task resume`](task-resume.md) continues one, is resumed with that message, with the Herdr app open or closed.
+Its tab opens again without Herdr showing it, or its shell is given `ocnus task resume <space> <card> --in-tab -- '<message>'`, and its session continues with the message as if typed in the tab.
+Another whose agent has exited, leaving the tab's shell in the foreground, is started again there with `ocnus task build <space> <card> --continue '<message>'`, which starts `claude` again on the card's build session, with its build profile, model and effort.
 The agent then brings the pull request up to date, or asks you about the closed one; the watch itself records and pushes nothing for it.
 It wakes the agent once for each closed or conflicting pull request, and not again while it stays so: a pull request seen again in another state, such as brought up to date, can wake it again later.
 It never wakes it for one the agent saw itself and is asking you about: one it recorded the pr step's answer for, `closed on GitHub, …<url>` or `in conflict on GitHub, …<url>`, since the card's latest hand-off of another step.
-A busy agent, a program that reports no status, or a closed tab, is woken at a later pass, once it is idle or has exited.
-What it woke each card's agent for is kept in `~/.config/ocnus/merges/<space>/<card>.woke` while the card waits, a line for each wake `hc` took, `conflict <url>` or `closed <url>`, and a send `hc` refuses is made again at the next pass.
+A busy agent, a program that reports no status, or a closed tab whose card cannot be resumed, is woken at a later pass, once it is idle or has exited.
+What it woke each card's agent for is kept in `~/.config/ocnus/merges/<space>/<card>.woke` while the card waits, a line for each wake `hc` took or resume made, `conflict <url>` or `closed <url>`, and a send `hc` refuses, or a resume that fails, is made again at the next pass.
 A line is dropped once its pull request shows another state, and the file goes once the card no longer waits, as once the agent has recorded what it was woken for.
 For `task log`, each pass also leaves when it began, in `~/.config/ocnus/merges/.alive`, and what it saw of each card's pull requests, in `~/.config/ocnus/merges/<space>/<card>`.
 For `task asks`, it keeps each pull request it saw, with its state, in `~/.config/ocnus/merges/<space>/<card>.pulls`.

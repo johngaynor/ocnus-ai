@@ -313,7 +313,7 @@ case_task_brief_is_of_the_newest_agent() {
   run_brief
   brief_given "--resume=$second" || fail "after a second task build, claude did not resume the second session: $(brief_argv)"
   (cd "$WT" && "$E" task build demo ABC-122 --continue msg >/dev/null 2>"$TMP/err") || fail "task build --continue exited non-zero: $(cat "$TMP/err")"
-  [ "$(tail -n 1 "$TMP/agent-calls.jsonl" | jq -c '.[-2:]')" = "[\"--resume=$second\",\"msg\"]" ] ||
+  [ "$(tail -n 1 "$TMP/agent-calls.jsonl" | jq -c '.[-3:]')" = "[\"--resume=$second\",\"--\",\"msg\"]" ] ||
     fail "task build --continue did not continue the second session with the message: $(tail -n 1 "$TMP/agent-calls.jsonl")"
   run_brief --refresh
   [ "$code" = 0 ] || fail "task brief exited $code after task build --continue: $err"

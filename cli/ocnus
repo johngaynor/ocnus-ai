@@ -77,7 +77,7 @@ Usage:
   ocnus task close <space> <card> --task
                                        throw away the task of a quick card its build step handed
                                        back, and put its build session away
-  ocnus task resume <space> <card> [--no-focus] [<message>]
+  ocnus task resume <space> <card> [--no-focus] [--] [<message>]
                                        open the tab of a card whose tab is closed, in the phase the
                                        card is in, and continue its agent's Claude Code session there,
                                        with the message when one is given (--no-focus: open its tab

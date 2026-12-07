@@ -30,10 +30,12 @@ ocnus task answer my-space ABC-77 38 merge
 
 An answer is for one question, the one the list showed.
 When that question no longer waits, because it was answered in the tab or by an earlier answer, or the agent has asked another since, nothing is sent or merged, and the command says why, with the newer question's id when there is one, and exits non-zero.
-The same goes for a question whose agent is not running, with its tab closed or its own shell in the foreground, which the list marks with `agent not running`: an answer goes to a running agent, so start it again in its tab first.
+A question whose agent is not running, with its tab closed or its own shell in the foreground, is answered by resuming its card, when the card is parked: its session can be continued, as [`task resume`](task-resume.md) continues one, and the list marks the question `parked: an answer resumes it`.
+Its tab opens again without Herdr showing it, or its shell is given the command, and the session continues with your answer as its message, so that the agent records your answer and carries on as if you had typed it in its tab.
+One that cannot be resumed, such as one with no session recorded, which the list marks `agent not running`, takes no answer: nothing is sent, and the command says why.
 A merge answered with `merge` needs no agent, and nor does the watch's question.
-An agent still ending its turn is waited for, for half a minute.
-The command exits zero only once the agent has taken the answer, which is once `hc` has sent it and Herdr shows the agent working again, or at a prompt it has come to since, once the hook of a permission prompt has taken the option, once every open pull request has merged, or, for the watch's question, once the answer is recorded.
+An agent still ending its turn is waited for, for half a minute, and a resumed one for a minute, since `claude` starts first.
+The command exits zero only once the agent has taken the answer, which is once `hc` has sent it and Herdr shows the agent working again, or at a prompt it has come to since, once a parked card's resumed agent is working, or at a prompt, once the hook of a permission prompt has taken the option, once every open pull request has merged, or, for the watch's question, once the answer is recorded.
 
 Only you answer.
 Run from inside the session of an agent ocnus started, `task answer` sends nothing and merges nothing, and says so; `task asks` lists there as anywhere.
@@ -44,6 +46,7 @@ A permission prompt, an approval and a merge have their options as buttons, such
 A merge also says what its card cost, in tokens and in dollars, as `task log` gives the card's total, and says nothing of it when ocnus has no figures for the card.
 An agent's own options are numbered rows.
 A click runs `task answer` with that option, then shows `✓ Sent`, or what ocnus said when it refused, with the buttons back.
+On a parked card's question, the click resumes the card with that option, as `task answer` does.
 The last row, Something else, answers nothing: it opens the agent, for you to answer in your own words.
 See [herdr/guide/mods/needs-you.md](../../herdr/guide/mods/needs-you.md#needs-you).
 
@@ -56,6 +59,7 @@ See [herdr/guide/mods/needs-you.md](../../herdr/guide/mods/needs-you.md#needs-yo
   A step that followed a question with no recorded answer is marked as including the wait.
 - **How `task answer` answers each kind.**
   An answer that goes to the agent, of an approval, a choice or a merge but `merge` itself, is sent with `hc send` to the terminal of the card's tab whose turn has ended: the write-up phase's tab until the work starts, then the task's.
+  A parked card's answer is its tab's message instead: its tab runs `ocnus task resume <space> <card> --in-tab -- <answer>`, as `task resume --no-focus -- <answer>` opens it, which continues the card's session with `claude --resume=<ID> -- <answer>`, so that an answer that starts with `-`, such as one written as a list, is not taken for an option.
   The agent then records the answer itself, and `task answer` records nothing.
   Any control character in your words but a line break is refused.
   A permission prompt's option is left for the prompt's hook, which closes the prompt with it (see [Tasks: permission prompts](permission-prompts.md)), and your own words for one are refused, naming its options.
@@ -65,12 +69,14 @@ See [herdr/guide/mods/needs-you.md](../../herdr/guide/mods/needs-you.md#needs-yo
   One that is `DIRTY` (in conflict), `BLOCKED` (a required check or review), `BEHIND`, a draft, closed without merging, or not worked out yet stops it with none merged.
   A repo with no pull request on the task's branch, or one already merged, is passed over.
 - **When it sends and merges nothing.**
-  Besides a question that no longer waits, an agent that is not running and a run from inside an agent's session, it sends and merges nothing, says why and exits non-zero when:
+  Besides a question that no longer waits, an agent that is not running and cannot be resumed, and a run from inside an agent's session, it sends and merges nothing, says why and exits non-zero when:
 
   | When | What it says |
   |---|---|
   | The agent is at a prompt in its tab, hit an error, runs a program that reports no status, or is still working after 30 seconds | which |
   | `hc` refuses the send, or the agent does not start on the answer within 15 seconds | that; in the second case the text may still be in its prompt box |
+  | A parked card's tab cannot be opened, or its shell cannot be given the command | why |
+  | A parked card's resumed agent does not start on the answer within a minute | that, and where its session was resumed, so that you can look in its tab |
   | A permission prompt's terminal is no longer blocked, or its hook has gone | that it no longer waits |
   | A permission prompt's hook does not take the option within 15 seconds | that the option was withdrawn, so nothing is allowed or refused later |
 

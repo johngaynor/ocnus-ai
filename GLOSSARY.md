@@ -182,6 +182,13 @@ says which they are.
 A research card's tab is its write-up tab, and the card is running while that tab is open, until the human closes the card.
 A card the human closes as done during its write-up is not running once that end is recorded, though its write-up tab is still open until its agent's turn ends.
 
+## Parked
+
+Said of a card, not of an agent: it waits on the human with no agent running, and ocnus can bring its agent back.
+Its latest hand-off is a `needs-human` question of its agent's, its tab is closed or holds only its own shell, and the Claude Code session of the phase it is in can be continued, as `ocnus task resume` continues one.
+An answer given with `ocnus task answer`, or with an option in Needs you, resumes a parked card with that answer, and ocnus's watch on the merges resumes one with its message when a pull request of the card is closed without merging or comes into conflict, so that its agent carries on as if the answer or the message had been typed in its tab.
+`task asks` marks a parked card's question `parked: an answer resumes it`, where it marks the question of any other card whose agent is not running `agent not running`.
+
 ## Brief
 
 The short catch-up the `brief` skill gives in a Claude Code session, in no

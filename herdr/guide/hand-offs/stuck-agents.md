@@ -16,7 +16,7 @@
   | The agent hit an error, on any card | agent hit an error |
   | A step is under way, and the agent's turn has ended without a hand-off | agent stopped without handing off |
   | A step is under way, and the tab is closed, or its shell is back in the foreground: the agent has exited or never started | agent not running |
-  | The pull requests wait on you, ocnus's watch saw one closed without merging, and no agent is running to wake: the tab is closed, or its shell is back in the foreground | `acme/api#7 closed without merging, no agent running`, naming each one closed |
+  | The pull requests wait on you, ocnus's watch saw one closed without merging, and no agent is running to wake: the tab is closed, or its shell is back in the foreground, and the watch has not resumed the card, as it resumes a parked one | `acme/api#7 closed without merging, no agent running`, naming each one closed |
   | The same, with one in conflict with its default branch | `acme/api#7 in conflict, no agent running`, naming each one in conflict |
   | The pull requests wait on you, and nothing can watch them: ocnus's watch is not running, or it cannot ask GitHub | `nothing watching its pull requests:` and why: `herdr-core not running`, `Herdr's hc not installed`, `ocnus's watch not running`, or what `gh` said, such as that it needs signing in |
   | ocnus's watch asked you what to do about a card a canceled card holds, so that it cannot start (see [Tasks: the chain](../../../guide/tasks/the-chain.md)): the latest hand-off is `start` `needs-human`, which only the watch records | `waiting on the human:` and the question, whatever the tab shows, and with Herdr's tabs read or not |
@@ -25,6 +25,7 @@
   A card waiting on you, failed, approved and not yet started, or merged has none, so it shows as before unless its agent is blocked or hit an error.
   The exception is a card whose pull requests wait on you, its latest hand-off the `pr` step's question: then it shows what can see them, as the last three rows say.
   That holds with the agent idle in its tab too, except for a pull request closed or in conflict, which ocnus's watch wakes an idle agent for.
+  For one closed or in conflict, the watch also resumes a parked card, whose tab is closed or holds only its shell and whose session can be continued, so the card shows that row only until the watch's next pass has resumed it (see [Tasks: ocnus's watch on the merges](../../../guide/tasks/merge-watch.md)).
   While ocnus's watch is watching and no pull request is closed or in conflict, it shows as before.
   `task log` learns what ocnus's watch saw from the files each pass leaves: `~/.config/ocnus/merges/.alive`, the time its latest pass began, and `~/.config/ocnus/merges/<space>/<card>`, the time and what it saw of the card's pull requests: `closed` or `conflict` with each such pull request's URL, `failed` and why GitHub could not be asked, `ready` once every one of them is open and ready to merge, `open` while one is open and that does not hold, `merged`, or `none`.
   For `task asks`, a pass also keeps each pull request it saw, a line each, its state then its link, in `~/.config/ocnus/merges/<space>/<card>.pulls`, which goes with the others once the card no longer waits.

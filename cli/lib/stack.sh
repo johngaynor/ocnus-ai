@@ -1300,8 +1300,9 @@ stack_move() {
     *) say "$card in '$name': $STACK_WHY Trying again at the next pass."; return 0 ;;
   esac
   # The agent is woken once for the pull request, the first time a repo of
-  # it could not be moved; while it cannot be woken, as with its tab closed,
-  # the next pass tries the repo again. Once woken, the repo is noted as tried
+  # it could not be moved; while it cannot be woken, as with its tab closed
+  # and no session to resume (agent_wake, in merges.sh), the next pass tries
+  # the repo again. Once woken, the repo is noted as tried
   # at this commit, so that the next pass leaves it for the agent.
   say "$card in '$name': $STACK_WHY"
   if ! stack_woke "$tries" "$STACK_REPO" && [ -n "$url" ]; then
@@ -1512,7 +1513,8 @@ stack_finish() {
 # the repo is noted in the card's .restack note with the commit it tried, so
 # that the passes leave it to the agent, until its branch holds that commit,
 # as once the agent has settled it (stack_settled). While the agent cannot be
-# woken, as with its tab closed, the next pass tries the repo again. A
+# woken, as with its tab closed and no session to resume (agent_wake, in
+# merges.sh), the next pass tries the repo again. A
 # branch GitHub has a commit of that the worktree has not, or a push GitHub
 # refuses, leaves the worktree as it was, saying so, and wakes no agent: it
 # is no conflict with the card's work. Nothing is asked of GitHub but by

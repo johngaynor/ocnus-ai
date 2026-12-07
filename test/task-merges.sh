@@ -145,6 +145,37 @@ case_task_merges_finishes_the_task() {
   done
 }
 
+# A parked card, waiting on its merge with its tab closed and a session that
+# can be continued, is not resumed once its pull requests have all merged,
+# with the Herdr app open or closed: the merge is recorded, as for any card
+# no agent watches, and the task is finished, with no tab opened and no
+# terminal started.
+case_task_merges_finishes_a_parked_card_without_resuming_it() {
+  merges_demo api web
+  "$E" install >/dev/null || fail "install exited non-zero"
+  stub claude
+  session_at ABC-1 build 77777777-7777-4777-8777-777777777777 10:00:00
+  write_transcript 77777777-7777-4777-8777-777777777777 "$T/abc-1-x/api" >/dev/null
+  local herdr what
+  for herdr in stopped running; do
+    what="Herdr $herdr"
+    merges_reset
+    rm -f "$TMP/hc-ls.json"
+    herdr_tabs
+    herdr_as "$herdr"
+    hc_forget
+    : > "$TMP/herdr-calls.log"
+    both_merged
+    merges --once
+    [ "$MERGES_CODE" = 0 ] || fail "$what: exited $MERGES_CODE: $MERGES_OUT"
+    merge_recorded_once "$what"
+    task_finished "$what"
+    ! grep -q '^do tab\.new ' "$TMP/herdr-calls.log" || fail "$what: opened a tab: $(cat "$TMP/herdr-calls.log")"
+    ! grep -qF '"resume"' "$TMP/hc-runs.jsonl" 2>/dev/null || fail "$what: started a terminal to resume the card: $(cat "$TMP/hc-runs.jsonl")"
+    [ -z "$(sends)" ] || fail "$what: typed into a terminal: $(sends)"
+  done
+}
+
 # A task that cannot be finished is left whole, nothing in its tab is closed
 # or killed, and the merge's flags say what is in the way, so `task log`
 # shows it: an agent idle in the tab that does not exit after /exit, one that
