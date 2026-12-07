@@ -72,7 +72,8 @@ is_worktree_copy() {
 # `usage record` writes the reading, and with an agent's space, card, phase
 # and account after it the cost file too, so it is refused with the words or
 # without, and is for an agent's statusLine. `task log` reads the cost file
-# beside the store, both read-only. `host`
+# beside the store, both read-only. `task report` reads the store alone,
+# with a period or without. `host`
 # alone, or `host --json` alone, says whether the host is recorded, and
 # `host report` reads its readings: alone, with a period, or as `host
 # report --card <space> <card> --json`, a card's readings, which is six
@@ -128,7 +129,7 @@ is_read() {
       ;;
     task)
       case ${2:-} in
-        ls | list | log | asks | events | stack) return 0 ;;
+        ls | list | log | report | asks | events | stack) return 0 ;;
         *) return 1 ;;
       esac
       ;;
@@ -171,7 +172,7 @@ guard_worktree() {
   [ "${OCNUS_LIVE:-}" != 1 ] || return 0
   GUARDED=1
   ! is_read "$@" || return 0
-  die "this is the copy of ocnus in the worktree $REPO. It runs only the commands that read (help, status, space ls, space team <name>, profile ls, linear archive, linear moves <team>, tests, tests ls, approval, billing, chain, channel, stack, usage, task ls, task log, task asks, task events, task stack, host, host --json and host report), so \`$(shell_words "$@")\` was not run: it could change this machine's Herdr, spaces and tasks, hand-offs, host readings, Linear key or cards, or Claude Code's skills, agents and trust file.
+  die "this is the copy of ocnus in the worktree $REPO. It runs only the commands that read (help, status, space ls, space team <name>, profile ls, linear archive, linear moves <team>, tests, tests ls, approval, billing, chain, channel, stack, usage, task ls, task log, task report, task asks, task events, task stack, host, host --json and host report), so \`$(shell_words "$@")\` was not run: it could change this machine's Herdr, spaces and tasks, hand-offs, host readings, Linear key or cards, or Claude Code's skills, agents and trust file.
   - For the card's own steps, such as recording a hand-off, run plain \`ocnus\`: the copy this machine runs, not this one.
   - To try a command that changes the machine, write a test case for it, in test/.
   - To run it on this machine for real, only when that is wanted:

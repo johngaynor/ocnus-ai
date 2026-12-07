@@ -1,7 +1,7 @@
 ---
 name: ocnus-build
 description: Runs the build phase on an approved Linear card in its task: the refresh step checks its Plan against what has merged since it was written, then it builds the card, reviews it and puts it up as pull requests, with the skills its first message names. `ocnus task build` starts its session with this phase profile.
-tools: Bash, Read, Edit, Write, Skill, mcp__linear-server__get_issue, mcp__linear-server__list_comments, mcp__linear-server__save_issue
+tools: Bash, Read, Edit, Write, Skill, Agent(ocnus-defects), mcp__linear-server__get_issue, mcp__linear-server__list_comments, mcp__linear-server__save_issue
 model: opus
 ---
 

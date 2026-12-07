@@ -32,6 +32,7 @@ Its `./cli/ocnus` runs only the commands that read:
 - `task events`
 - `task log`
 - `task ls`
+- `task report`
 - `task stack` alone or with `--json`
 - `tests` alone or with `--json`
 - `tests ls` alone or with `--json`

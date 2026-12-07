@@ -1,6 +1,7 @@
 # Tests for the agent profiles: the reviewer and the verifier, each named
 # with only its tools and carrying the review rules, the write-up and build
-# profiles with only their tools, every profile on Opus, and no step skill or
+# profiles with only their tools, the defect pass's subagent with only its
+# tools and carrying its rules, every profile on Opus, and no step skill or
 # profile naming a person.
 # No agent runs here: these only read the text. Sourced by test/run.sh.
 
@@ -15,8 +16,11 @@
 # work on ocnus itself, in the repo's own .claude/profiles/, which a clone
 # writes into Claude Code's agents folder with their model and effort. The
 # write-up, the build and the research ship in agents/, and factory_profiles,
-# in test/shared/skills.sh, lists them.
+# in test/shared/skills.sh, lists them. agents/ also ships the subagents the
+# steps start, which are no phase profiles: no phase starts with one, and
+# none reads the card.
 REVIEW_PROFILES="$ROOT/.claude/profiles/ocnus-reviewer.md $ROOT/.claude/profiles/ocnus-verifier.md"
+FACTORY_SUBAGENTS="$ROOT/agents/ocnus-defects.md"
 
 # A reviewer and a verifier can be started by name, as ocnus-reviewer and
 # ocnus-verifier, each with only the tools it uses. Those include writing
@@ -69,21 +73,45 @@ case_write_up_profile_has_only_its_tools() {
     fail "agents/linear-mcp.json does not give Linear's own server: $(cat "$mcp" 2>&1)"
 }
 
-# The build profile has only the tools a build and a review use.
+# The build profile has only the tools a build and a review use. Its Agent
+# tool starts only ocnus-defects, for the review step's defect pass: Claude
+# Code takes Agent(<type>) in a --agent session's tools as the subagents it
+# may start, and no other.
 case_build_profile_has_only_its_tools() {
   local f=$REPO/agents/ocnus-build.md
   [ -f "$f" ] || { fail "there is no agents/ocnus-build.md"; return; }
   [ "$(profile_field "$f" name)" = ocnus-build ] || fail "the build profile is not named ocnus-build"
-  profile_tools_are "$f" 'Bash, Read, Edit, Write, Skill, mcp__linear-server__get_issue, mcp__linear-server__list_comments, mcp__linear-server__save_issue'
+  profile_tools_are "$f" 'Bash, Read, Edit, Write, Skill, Agent(ocnus-defects), mcp__linear-server__get_issue, mcp__linear-server__list_comments, mcp__linear-server__save_issue'
+}
+
+# The defect pass's subagent has only the tools it uses: it reads, runs
+# what reaches nothing outside the task, and writes only in scratch folders.
+# It leaves out Edit, since it changes nothing in the worktrees, and Agent,
+# since it starts no subagents. It carries its rules, the three grades and
+# the line each finding opens with, since the review step gives it only the
+# worktrees, the range and the earlier findings.
+case_defects_subagent_has_only_its_tools_and_rules() {
+  local f=$REPO/agents/ocnus-defects.md want
+  [ -f "$f" ] || { fail "there is no agents/ocnus-defects.md"; return; }
+  [ "$(profile_field "$f" name)" = ocnus-defects ] || fail "the defect pass's subagent is not named ocnus-defects"
+  [ -n "$(profile_field "$f" description)" ] || fail "ocnus-defects.md has no description, so the Agent tool cannot list it"
+  profile_tools_are "$f" 'Read, Bash, Write'
+  for want in CLAUDE.md AGENTS.md README '**The worktrees are read-only.**' 'mktemp -d' \
+      '**Start no subagents.**' '**Critical**' '**Important**' '**Minor**' 'class of bug' \
+      'concrete' 'by a run' 'by reading' 'none of the' "build session's context" \
+      '`- **Fixed**` or `- **Not fixed**`' 'No findings.'; do
+    grep -qF -- "$want" "$f" || fail "ocnus-defects.md does not say: $want"
+  done
 }
 
 # The write-up, the build and the research say Opus, though --model= beats it: the settings
-# file picks each profile's model and effort (settings.sh). No source sets an
+# file picks each profile's model and effort (settings.sh). The defect pass's
+# subagent says Opus too, which it runs on, since no setting names it. No source sets an
 # effort, and the reviewer's and verifier's set no model either, since
 # ocnus writes both into the file it makes of each.
 case_every_profile_runs_on_opus() {
   local f
-  for f in $(factory_profiles); do
+  for f in $(factory_profiles) $FACTORY_SUBAGENTS; do
     [ -f "$f" ] || { fail "there is no $f"; continue; }
     [ "$(profile_field "$f" model)" = opus ] || fail "${f##*/} does not say model: opus"
   done
@@ -91,7 +119,7 @@ case_every_profile_runs_on_opus() {
     [ -f "$f" ] || { fail "there is no $f"; continue; }
     [ -z "$(profile_field "$f" model)" ] || fail "${f##*/} sets a model, which ocnus writes"
   done
-  for f in $REVIEW_PROFILES $(factory_profiles); do
+  for f in $REVIEW_PROFILES $(factory_profiles) $FACTORY_SUBAGENTS; do
     [ -z "$(profile_field "$f" effort)" ] || fail "${f##*/} sets an effort"
   done
 }
@@ -100,7 +128,7 @@ case_every_profile_runs_on_opus() {
 # ocnus, so they name no one. They say "the human".
 case_no_skill_or_profile_names_a_person() {
   local s f
-  for f in $(for s in $CARD_SKILL_NAMES; do printf '%s\n' "$REPO/skills/$s/SKILL.md"; done) $(factory_profiles); do
+  for f in $(for s in $CARD_SKILL_NAMES; do printf '%s\n' "$REPO/skills/$s/SKILL.md"; done) $(factory_profiles) $FACTORY_SUBAGENTS; do
     ! grep -qw 'John' "$f" || fail "${f#"$REPO"/} names John; say 'the human'"
   done
 }

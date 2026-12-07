@@ -110,6 +110,11 @@ Review is never a noun on its own either:
 What the `ocnus-reviewer` subagent finds is called by its name: what the
 reviewer found.
 
+**The defect pass** is the part of the review step that the `ocnus-defects` subagent runs, each round, with none of the build session's context: it reads the round's change against the codebase and reports each defect it finds.
+**A finding**, in lower case, is one defect it reports, graded Critical, Important or Minor, which the Review lists under **Findings:**.
+A Critical or Important finding sends the work back to the build step, as a Done when item not met does, and a Minor one sends nothing back.
+The Findings, with a capital F, are something else: the section the research step writes on a research card.
+
 ## Chain
 
 What starts a card once the cards that block it are done, so that the human
@@ -257,6 +262,9 @@ tools. There are two kinds:
 - **The dev profiles**, `reviewer` and `verifier`, in `.claude/profiles/`. They
   are the `ocnus-reviewer` and `ocnus-verifier` subagents, for work on
   ocnus itself.
+
+`agents/` also holds `ocnus-defects`, the subagent the review step starts for its defect pass.
+It is no phase profile, since no phase starts with it, and `ocnus profile set` does not name it.
 
 `ocnus profile set` gives each of the five it names, `write-up`, `build`, `research`, `reviewer` and `verifier`, the model and effort it runs on.
 

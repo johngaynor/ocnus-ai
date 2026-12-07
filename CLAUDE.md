@@ -57,6 +57,7 @@ The tests of the areas below use the real tools listed after each area, which ha
 - `task-new`: `git`, `jq` and `sqlite3`
 - `task-recording`: `git`, `jq`, `perl` and `sqlite3`
 - `task-research`: `git`, `jq` and `sqlite3`
+- `task-review`: `jq` and `sqlite3`
 - `task-setup`: `git`, `jq` and `sqlite3`
 - `task-start`: `git`, `jq`, `ps` and `sqlite3`
 - `task-start-card`: `git`, `jq` and `sqlite3`
@@ -149,6 +150,7 @@ Which copy to run for what:
   - `task events`
   - `task log`
   - `task ls`
+  - `task report <space>` or `task report --all`, alone or with a period or `--json`
   - `task stack <space> <card>` alone or with `--json`
   - `tests` alone or with `--json`
   - `tests ls` alone or with `--json`

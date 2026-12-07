@@ -81,6 +81,13 @@ Usage:
                                        cards that have hand-offs, where each stands and its total
   ocnus task log --all [--json]        list every space's cards that have hand-offs at once, each
                                        card with its space
+  ocnus task report <space> [<period>] [--json]
+                                       for each card merged in the period, the review rounds it
+                                       took to pass, the questions it asked you and the time it
+                                       waited on you, with totals: <n>d or <n>h back from now (30d
+                                       when none is given), a day YYYY-MM-DD, or <day>..<day>
+  ocnus task report --all [<period>] [--json]
+                                       the same for every space at once, each card with its space
   ocnus task asks <space> [--json]     list the questions that wait on you in the space, each with
                                        its card, its kind, its options and when it was asked: an
                                        approval, a merge, an agent's own question or a Claude Code
@@ -999,7 +1006,7 @@ tests and tests ls, each
 alone or with --json, approval alone or with --json, billing alone or with
 --json, chain alone or with --json, channel alone or with --json, stack
 alone or with --json, usage alone or with --json, task ls, task log, task
-asks, task events and task stack.
+report, task asks, task events and task stack.
 task log and usage read cost.db as they read the hand-off store, without
 changing either, and usage record, which writes the usage reading and
 cost.db, is refused. Every other command

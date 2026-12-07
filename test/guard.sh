@@ -381,6 +381,10 @@ task log demo ABC-122
 task log demo ABC-122 --json
 task log --all
 task log --all --json
+task report demo 2026-11-01..2026-11-29
+task report demo 2026-11-01..2026-11-29 --json
+task report --all 2026-11-01..2026-11-29
+task report --all 2026-11-01..2026-11-29 --json
 task asks demo
 task asks demo --json
 task asks --all
@@ -448,6 +452,12 @@ options: CSV | JSON' || fail "could not record a question to start from"
   esac
   case $usual in *'$ ocnus task log --all'$'\n'"Cards in 'demo' with hand-offs"*'demo  ABC-122 '*'"spaces":[{"space":"demo","cards":[{"space":"demo","card":'*) ;;
     *) fail "task log --all did not list demo's cards: $usual" ;;
+  esac
+  case $usual in *'$ ocnus task report demo 2026-11-01..2026-11-29'$'\n'"No card merged in 'demo' from 2026-11-01 00:00 to 2026-11-30 00:00 (2026-11-01..2026-11-29)."*'"spaces":["demo"],"period":"2026-11-01..2026-11-29"'*'"cards":[]'*) ;;
+    *) fail "task report did not say no card merged in demo: $usual" ;;
+  esac
+  case $usual in *'$ ocnus task report --all 2026-11-01..2026-11-29'$'\n'"No card merged in any space from 2026-11-01 00:00"*) ;;
+    *) fail "task report --all did not say no card merged in any space: $usual" ;;
   esac
   case $usual in *'$ ocnus task asks --all'$'\n'"Questions waiting on you in 'demo'"*'demo  ABC-7  choice  '*'"spaces":[{"space":"demo","questions":[{"space":"demo","id":'*) ;;
     *) fail "task asks --all did not list demo's question: $usual" ;;
