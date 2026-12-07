@@ -148,6 +148,7 @@ Which copy to run for what:
   - `status`
   - `task asks <space>` or `task asks --all`, alone or with `--json`
   - `task events`
+  - `task findings <space> <repo>`
   - `task log`
   - `task ls`
   - `task report <space>` or `task report --all`, alone or with a period or `--json`

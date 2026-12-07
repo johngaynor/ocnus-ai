@@ -385,6 +385,7 @@ task report demo 2026-11-01..2026-11-29
 task report demo 2026-11-01..2026-11-29 --json
 task report --all 2026-11-01..2026-11-29
 task report --all 2026-11-01..2026-11-29 --json
+task findings demo ocnus
 task asks demo
 task asks demo --json
 task asks --all
@@ -458,6 +459,9 @@ options: CSV | JSON' || fail "could not record a question to start from"
   esac
   case $usual in *'$ ocnus task report --all 2026-11-01..2026-11-29'$'\n'"No card merged in any space from 2026-11-01 00:00"*) ;;
     *) fail "task report --all did not say no card merged in any space: $usual" ;;
+  esac
+  case $usual in *'$ ocnus task findings demo ocnus'$'\n'"No findings recorded on any card in the repo ocnus of 'demo'."$'\n''[exit 0]'*) ;;
+    *) fail "task findings did not say no finding is recorded in demo's ocnus: $usual" ;;
   esac
   case $usual in *'$ ocnus task asks --all'$'\n'"Questions waiting on you in 'demo'"*'demo  ABC-7  choice  '*'"spaces":[{"space":"demo","questions":[{"space":"demo","id":'*) ;;
     *) fail "task asks --all did not list demo's question: $usual" ;;

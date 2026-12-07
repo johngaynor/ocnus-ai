@@ -30,6 +30,7 @@ Its `./cli/ocnus` runs only the commands that read:
 - `status`
 - `task asks`
 - `task events`
+- `task findings`
 - `task log`
 - `task ls`
 - `task report`
