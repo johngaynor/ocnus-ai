@@ -379,7 +379,7 @@ brainstorm_closing() {
 # is in a tab, with a herdr.space label, and whether its keep is on, each
 # true or false; and its title, which names the chat (brainstorm_chat_name),
 # empty when it has none. A title is the program's text, so each control
-# character in it becomes a space (PLAIN_DEF, in linear.sh), which keeps it
+# character in it becomes a space (PLAIN_DEF, in linear-read.sh), which keeps it
 # on its line and out of the terminal's control, and a title of spaces alone
 # is none. Fails when herdr-core cannot be asked, or its answer cannot be
 # read.

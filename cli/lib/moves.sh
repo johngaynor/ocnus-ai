@@ -2,7 +2,7 @@
 # chooses. Sourced by cli/ocnus.
 
 # ocnus moves a card in Linear at points of its life that it sees itself,
-# its moves (linear.sh). With no map, each move follows ocnus's own rule,
+# its moves (linear-move.sh). With no map, each move follows ocnus's own rule,
 # which picks a status by its kind and its place in the team's order, never
 # by its name, or leaves the card where it is. A team whose board is longer,
 # with statuses such as Code Review, QA and Ready to Deploy, maps a move to
@@ -13,7 +13,7 @@
 #   {"teams": {"ACME": {"moves": {"built": "Code Review", "prs-open": "leave"}}}}
 # Each card goes by its own team's map, the team its ID starts with: ACME's
 # for ACME-12. A mapped move still only takes a card forward, and never
-# moves a closed card, as linear.sh's moves do; a name the team no longer
+# moves a closed card, as linear-move.sh's moves do; a name the team no longer
 # has in Linear moves nothing, and says which name it could not find.
 #
 # A map can put a card that is not approved yet in a not-started status, and
@@ -31,7 +31,7 @@
 MOVES='written-up approved started built reviewed prs-open merged'
 
 # Whether a word is a move, which a team can map. completed, the move a card
-# that ends with nothing merged makes (linear.sh), is none.
+# that ends with nothing merged makes (linear-move.sh), is none.
 # shellcheck disable=SC2086
 is_mapped_move() { one_of "${1-}" $MOVES; }
 
@@ -43,13 +43,13 @@ move_has_rule() {
 
 # Whether the move takes other cards with the card: the approval moves the
 # card's sub-issues, and a slice's start and its merge move the card it was
-# sliced from (linear.sh). Each of those goes by its own team's map, and
+# sliced from (linear-move.sh). Each of those goes by its own team's map, and
 # only Linear says which cards they are.
 move_takes_others() {
   case ${1-} in approved | started | merged) return 0 ;; *) return 1 ;; esac
 }
 
-# The move linear.sh makes when it moves a card to the place given: review,
+# The move linear-move.sh makes when it moves a card to the place given: review,
 # the move sdlc-pr makes once every pull request is open, is prs-open, and
 # merged, a pull request's merge, is merged. completed, where a card goes
 # when it ends with nothing merged, such as a research card's close, is no
@@ -227,7 +227,7 @@ moves_teams() { moves_read '[]' "$MOVES_TEAMS"; }
 # done. A merge is a done row with merged next, as chain_merged (chain.sh)
 # reads one: pr's, whether ocnus's watch or a hand-off recorded it, and the
 # row ocnus records of a sliced card once its last open slice has merged
-# (linear_move, in linear.sh). A run of a card starts at its latest `new`
+# (linear_move, in linear-move.sh). A run of a card starts at its latest `new`
 # row, which `task new` records, so what an earlier run recorded counts no
 # more, and a card with no such row has one run.
 #
@@ -275,7 +275,7 @@ moves_records() {
 }
 
 # What the store holds of the merges, for a move at merged (MOVE_PLAN, in
-# linear.sh), as one line of JSON: the teams with a map, and every card
+# linear-move.sh), as one line of JSON: the teams with a map, and every card
 # whose merge is the last thing recorded of it in any space, like
 #   {"teams":["ACME"],"merged":["ACME-12"]}
 # When the maps or the store cannot be read, it says there are none, and a

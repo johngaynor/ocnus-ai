@@ -1267,7 +1267,7 @@ ls_space() {
   # Titles and status names are anyone's text. In the list, a newline would
   # start what looks like another card, and an escape sequence would reach the
   # terminal, so every control character becomes a space (PLAIN_DEF, in
-  # linear.sh, which `linear read` uses too). --json above keeps the text as
+  # linear-read.sh, which `linear read` uses too). --json above keeps the text as
   # it is.
   printf '%s' "$list" |
     jq -r --arg space "$([ "$all" = 0 ] || printf '%s  ' "$name")" "$PLAIN_DEF"'

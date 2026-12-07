@@ -138,7 +138,7 @@ chain_teams() {
 }
 
 # Judge each card that waits, from {cards}, as linear_blocks and
-# linear_waiting print them (CHAIN_DEFS in linear.sh), on stdin. $teams is
+# linear_waiting print them (CHAIN_DEFS in linear-waiting.sh), on stdin. $teams is
 # what chain_teams prints, and $home the space to start a card in when its
 # teams hold the card's team, or '' when there is none. $merged is the card
 # whose merge freed them, or '' at the catch-up. $past is the cards past

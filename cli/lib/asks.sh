@@ -505,7 +505,7 @@ asks_space() {
   # Text is anyone's: a newline in a command would start what looks like
   # another line of the list, and an escape sequence would reach the
   # terminal, so each control character becomes a space (PLAIN_DEF, in
-  # linear.sh). --json keeps the text as it is.
+  # linear-read.sh). --json keeps the text as it is.
   local sep=$'\x1f' rows count=0 card kind id at seconds running text summary options pulls line lead=''
   [ "$all" = 0 ] || lead="$name  "
   rows=$(printf '%s' "$list" | jq -r "$PLAIN_DEF"'

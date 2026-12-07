@@ -290,6 +290,6 @@ case_build_prompt_cancels_keeping_the_branch() {
   [ "$(grep -cF 'gh pr close' "$REPO/prompts/task-build.md")" = 1 ] ||
     fail "the task-build prompt closes a pull request in more places than its cancel"
   # linear move takes the word the prompt gives it.
-  grep -qxF "MOVE_WORDS='approved started review done canceled'" "$REPO/cli/lib/linear.sh" ||
+  grep -qxF "MOVE_WORDS='approved started review done canceled'" "$REPO/cli/lib/linear-move.sh" ||
     fail "linear move does not take canceled, which the task-build prompt runs"
 }
