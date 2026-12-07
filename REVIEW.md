@@ -9,6 +9,15 @@ The review step reads it from `main`, never from the branch under review, so a c
 - `.github/`
 - `cli/lib/channel.sh`
 - `cli/lib/guard.sh`
+- `cli/lib/linear-block.sh`
+- `cli/lib/linear-comment.sh`
+- `cli/lib/linear-edit.sh`
+- `cli/lib/linear-move.sh`
+- `cli/lib/linear-new.sh`
+- `cli/lib/linear-place.sh`
+- `cli/lib/linear-read.sh`
+- `cli/lib/linear-waiting.sh`
+- `cli/lib/linear-write.sh`
 - `cli/lib/linear.sh`
 - `cli/lib/moves.sh`
 - `cli/lib/trust.sh`

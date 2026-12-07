@@ -15,7 +15,7 @@
 # only once all of it is closed, since archiving a card archives its
 # sub-issues with it: each slice, and then the parent. A family that is open
 # anywhere, or deeper than a parent and its slices, is left as it is. The
-# merge of a parent's last open slice closes the parent (linear.sh), so that
+# merge of a parent's last open slice closes the parent (linear-move.sh), so that
 # merge archives the whole family.
 
 # What `linear archive` takes after it.
