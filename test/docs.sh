@@ -366,13 +366,20 @@ merged_docs() {
     guide/tasks/overview.md herdr/guide/tasks.md Tasks Tasks \
     guide/tasks/permission-prompts.md herdr/guide/hand-offs/permission-prompts.md Tasks Tasks \
     guide/tasks/research-cards.md herdr/guide/research-cards.md Tasks Tasks \
+    guide/tasks/targets-and-branches.md herdr/guide/starting-the-work/setup.md Tasks Tasks \
+    guide/tasks/targets-and-branches.md herdr/guide/starting-the-work/targets-and-worktrees.md Tasks Tasks \
+    guide/tasks/targets-and-branches.md herdr/guide/starting-the-work/the-branch-name.md Tasks Tasks \
     guide/tasks/task-answer.md herdr/guide/hand-offs/task-answer.md Tasks Tasks \
     guide/tasks/task-asks.md herdr/guide/hand-offs/task-asks.md Tasks Tasks \
     guide/tasks/task-brief.md herdr/guide/hand-offs/task-brief.md Tasks Tasks \
     guide/tasks/task-close.md herdr/guide/putting-the-write-up-away.md Tasks Tasks \
     guide/tasks/task-events.md herdr/guide/hand-offs/task-events.md Tasks Tasks \
     guide/tasks/task-finish.md herdr/guide/finishing-a-task.md Tasks Tasks \
-    guide/tasks/task-log.md herdr/guide/hand-offs/task-log.md Tasks Tasks
+    guide/tasks/task-log.md herdr/guide/hand-offs/task-log.md Tasks Tasks \
+    guide/tasks/task-start.md herdr/guide/starting-the-work/holding-a-blocked-card.md Tasks Tasks \
+    guide/tasks/task-start.md herdr/guide/starting-the-work/moving-the-card.md Tasks Tasks \
+    guide/tasks/task-start.md herdr/guide/starting-the-work/overview.md Tasks Tasks \
+    guide/tasks/task-start.md herdr/guide/starting-the-work/the-tab-and-agent.md Tasks Tasks
 }
 
 # group_lines <file> <group>: the lines of the group the README <file> has

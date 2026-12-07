@@ -61,13 +61,13 @@ It shows the cards of the space that is showing in two views, so that you can te
   A running card's row shows what its row in Agents shows, but for the line about its parent.
   Any other row is the first of these that fits:
   - **Not started**, with an empty bar and a Start button, for a card not approved yet: in Backlog, or another status before its team's first not-started one (a status of type `triage` or `backlog`).
-  - **Held**, with its bar on start and each card it waits on, as `waits on LAB-9`, for a card `task ls` says is held (see [Starting the work](../starting-the-work/holding-a-blocked-card.md)).
+  - **Held**, with its bar on start and each card it waits on, as `waits on LAB-9`, for a card `task ls` says is held (see [Tasks: `task start`](../../../guide/tasks/task-start.md#holding-a-blocked-card)).
   - **Its bar and status as `task log` has them**, such as Stuck when its agent has stopped or Merge? when its pull requests wait on you, or, when no status holds, its status in Linear, such as Todo, in grey.
     A card that is not running is never Working.
 - **Start runs `ocnus task new <space> <card>`**, as Start does in the Cards panel: one card starts at a time, the button reads Starting… until the command is done, and if it fails, a notification shows what it said.
   Once the card's tab is open, its row is a running one.
 - **A row with no button is not one to start here**: a card that is approved or further on never has Start, and a parent's row has none.
-  Starting again a card whose agent has stopped is for its tab, or for `task build --continue` (see [Starting the work](../starting-the-work/the-tab-and-agent.md)).
+  Starting again a card whose agent has stopped is for its tab, or for `task build --continue` (see [Tasks: `task start`](../../../guide/tasks/task-start.md#the-tab-and-the-agent)).
 - **Close puts away a session with nothing left to do**, from the card's row in Agents.
   A card has Close while it is running and is Stuck, or while its agent's turn has ended, as when it waits on your answer or your approval, or on you to merge its pull requests.
   That holds in its write-up phase, for a research card and in its build phase alike.

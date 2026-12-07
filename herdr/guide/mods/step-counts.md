@@ -35,7 +35,7 @@ On the `default` layout, the Step counts section sits in the sidebar right above
   It stays amber, too, when GitHub will not say what a pull request's checks came to, as when `gh`'s token may not read them.
 - **`start` has no dots**, since no agent runs that step.
   Its row says how many cards are held there, as `2 held`: approved, with their work not yet started.
-  `task start` has recorded no start for them, as while a card that blocks one is not done yet (see [Starting the work](../starting-the-work/holding-a-blocked-card.md)).
+  `task start` has recorded no start for them, as while a card that blocks one is not done yet (see [Tasks: `task start`](../../../guide/tasks/task-start.md#holding-a-blocked-card)).
   Once it records the start, the card is on `build`.
 - **A row with more dots than fit** shows the ones that fit and `+N` for the rest.
   Its count still says how many there are in all.

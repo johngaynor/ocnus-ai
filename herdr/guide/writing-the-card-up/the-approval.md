@@ -17,7 +17,7 @@
   With the breakdown approval off, an approval the setting gave, on a card the agent has no doubt about, moves the card the same way, and its summary says that the setting gave it.
 - **Your approval starts the build phase.**
   The approval asks `approve`, `change breakdown`, `change plan` or `change specification`.
-  Once you approve, the agent records the approval and runs `ocnus task start` itself (see [Starting the work](../starting-the-work/overview.md)), and the task's new tab opens, in the Herdr app, or in herdr-core while the app is closed, as when you run it yourself.
+  Once you approve, the agent records the approval and runs `ocnus task start` itself (see [Tasks: `task start`](../../../guide/tasks/task-start.md)), and the task's new tab opens, in the Herdr app, or in herdr-core while the app is closed, as when you run it yourself.
   For a card that was sliced, it starts the first sub-issue that is not already started, done or canceled.
   No approval holds the build phase back: a card you want to hold, leave unapproved, and it stays in Backlog.
   A card that another card blocks needs no holding back, since `task start` holds it by itself, making nothing and leaving it in Todo, until every card that blocks it, or the card it was sliced from, is done; the agent tells you which cards it named, and ocnus's watch starts the card once they are (see [The chain](../the-chain.md)).
