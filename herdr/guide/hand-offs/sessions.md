@@ -6,5 +6,6 @@
   Another harness gets no flag, and its row has no session.
   A session that cannot be recorded, with no `sqlite3` or a store that cannot be written, is a note, and the agent starts all the same.
   `task build --continue` continues the card's newest build session by its ID, with `--resume=<ID>`, while Claude Code keeps its transcript, and records no row; with none recorded it is given `--continue`, as before.
+  `task resume` continues the card's newest session of the phase it is in the same way, its write-up session or its build session, in the card's tab, which it opens again, and records no row; with none recorded, or with its transcript gone, it refuses (see [Tasks: `task resume`](../../../guide/tasks/task-resume.md)).
   `task log <space> <card> --json` gives the card's `sessions`, oldest first, each with its `session` ID, its `phase` and `at`, when it was started, for the rows that have a session: `[]` for a card with none, with no store, and for a store made before sessions were, which `task log` leaves as it is.
   The list with no card has none.

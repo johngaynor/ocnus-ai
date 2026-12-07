@@ -1153,7 +1153,9 @@ task_start() {
 # ID, with --resume=<ID>, while Claude Code keeps its transcript. With none
 # recorded, as for an agent started before sessions were, it is claude's
 # last session in this folder, with claude's own --continue. Either way it is
-# the same conversation, so no session is recorded for it.
+# the same conversation, so no session is recorded for it. It starts claude
+# as `task resume` does (resume_exec, in resume.sh), which continues a card's
+# session in the phase it is in, write-up or build, by its ID.
 TASK_BUILD_USAGE='usage: ocnus task build <space> <card> [--continue <message>]'
 task_build() {
   local name=${1:-} card=${2:-} dir here low skill prompt again='' resume=--continue newest
@@ -1186,17 +1188,20 @@ task_build() {
     [ -f "$SKILLS_HOME/$skill/SKILL.md" ] ||
       die "the $skill skill is not in $SKILLS_HOME, so the agent could not use it. Run: ocnus update"
   done
-  profile_args "$BUILD_PROFILE" "$BUILD_SETTINGS" "$name" "$card" build
-  if [ -z "$again" ]; then
-    [ -f "$BUILD_PROMPT" ] || die "the agent's first message is missing from $BUILD_PROMPT"
-    prompt=$(sed -e "s/{card}/$card/g" -e "s/{space}/$name/g" "$BUILD_PROMPT")
-    session_new
-  else
-    # The session ID is the last value of the card's newest build row.
+  if [ -n "$again" ]; then
+    # The session ID is the last value of the card's newest build row. The
+    # session is continued as `task resume` continues one (resume_exec, in
+    # resume.sh): the message goes last, after the profile's flags and
+    # --continue or --resume=<ID>.
     newest=$(newest_session "$name" "$card" build 2>/dev/null) || newest=''
     newest=${newest##*"$SESSION_SEP"}
     [ -z "$newest" ] || ! session_transcript "$newest" >/dev/null || resume="--resume=$newest"
+    resume_exec "$name" "$card" build "$resume" "$again"
   fi
+  profile_args "$BUILD_PROFILE" "$BUILD_SETTINGS" "$name" "$card" build
+  [ -f "$BUILD_PROMPT" ] || die "the agent's first message is missing from $BUILD_PROMPT"
+  prompt=$(sed -e "s/{card}/$card/g" -e "s/{space}/$name/g" "$BUILD_PROMPT")
+  session_new
   # The agent is about to start in this tab, so recording, when it is on,
   # starts too, as it does when the build agent is started again here, and
   # so does ocnus's watch on the merges, while a card waits on one or its
@@ -1206,12 +1211,9 @@ task_build() {
   # Every command the agent runs is named its space and card, so that
   # `ocnus tests run` records its test runs as this card's (tests.sh).
   export OCNUS_SPACE=$name OCNUS_CARD=$card
-  # The first message goes last, after the profile's flags and the session's,
-  # and so does the message a session continued with, after --continue or
-  # --resume=<ID>. Either way claude starts through env's words, without the
-  # variables that would put it on the API (profile_args).
-  [ -z "$again" ] ||
-    exec ${AGENT_ENV[@]+"${AGENT_ENV[@]}"} "$HARNESS" ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"} "$resume" "$again"
+  # The first message goes last, after the profile's flags and the session's.
+  # claude starts through env's words, without the variables that would put
+  # it on the API (profile_args).
   # Recorded before the agent takes this command's place, since nothing runs
   # after it.
   session_record "$name" "$card" build "$HARNESS" "$SESSION"
@@ -1330,6 +1332,7 @@ cmd_task() {
     events) shift; task_events "$@" ;;
     stack) shift; task_stack "$@" ;;
     restack) shift; task_restack "$@" ;;
-    *) die "usage: ocnus task ls <space> [--json], or: ocnus task ls --all [--json], or: ocnus task new <space> <card> [--quick] [--no-focus], or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task, or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json], or: ocnus task report <space> [<period>] [--json], or: ocnus task report --all [<period>] [--json], or: ocnus task findings <space> <repo>, or: ocnus task miss <space> <card> --at <repo>/<path>:<line> (--fix <card> | --revert <commit>), or: ocnus task replay <space> [<card>] [--json], or: ocnus task replay --all [<card>] [--json], or: ocnus task flags <space> [--json], or: ocnus task swept <space> <through>, or: ocnus task asks <space> [--json], or: ocnus task asks --all [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json], or: ocnus task stack <space> <card> [--json], or: ocnus task restack <space> <card> [--onto-default] (see: ocnus help)" ;;
+    resume) shift; task_resume "$@" ;;
+    *) die "usage: ocnus task ls <space> [--json], or: ocnus task ls --all [--json], or: ocnus task new <space> <card> [--quick] [--no-focus], or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task, or: ocnus task resume <space> <card> [--no-focus] [<message>], or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json], or: ocnus task report <space> [<period>] [--json], or: ocnus task report --all [<period>] [--json], or: ocnus task findings <space> <repo>, or: ocnus task miss <space> <card> --at <repo>/<path>:<line> (--fix <card> | --revert <commit>), or: ocnus task replay <space> [<card>] [--json], or: ocnus task replay --all [<card>] [--json], or: ocnus task flags <space> [--json], or: ocnus task swept <space> <through>, or: ocnus task asks <space> [--json], or: ocnus task asks --all [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json], or: ocnus task stack <space> <card> [--json], or: ocnus task restack <space> <card> [--onto-default] (see: ocnus help)" ;;
   esac
 }
