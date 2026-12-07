@@ -54,6 +54,7 @@ The tests of the areas below use the real tools listed after each area, which ha
 - `task-chain`: `git`, `jq` and `sqlite3`
 - `task-close`: `git`, `jq` and `sqlite3`
 - `task-finish`: `git`, `jq` and `sqlite3`
+- `task-folders`: `git` and `sqlite3`
 - `task-merges`: `git`, `jq` and `sqlite3`
 - `task-new`: `git`, `jq` and `sqlite3`
 - `task-recording`: `git`, `jq`, `perl` and `sqlite3`

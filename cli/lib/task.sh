@@ -369,7 +369,7 @@ open_agent_tab() {
 TASK_NEW_USAGE='ocnus task new <space> <card> [--quick] [--no-focus]'
 task_new() {
   local name=${1:-} card='' quick=0 dir skill prompt skills=$CARD_SKILLS first=$CARD_PROMPT profile=$CARD_PROFILE kind=''
-  local settings=$CARD_SETTINGS folder repos=() repo task tdir='' f low back=0 why
+  local settings=$CARD_SETTINGS folder repos=() repo task tdir='' back=0 why
   dir=$(space_dir "$name")
   [ "$#" -eq 0 ] || shift
   while [ "$#" -gt 0 ]; do
@@ -424,14 +424,14 @@ task_new() {
   [ -z "$CARD_NOTE" ] || say "$CARD_NOTE"
   # A research card's task is checked, and its repos fetched, before
   # anything is made. Its name is the one a branch of the card would end in,
-  # and any folder of the card's in the space's tasks is its task, as
-  # task_folder (finish.sh) finds one.
+  # and anything at one of the card's names in the space's tasks is its task:
+  # a folder, a link or a plain file, even a link that leads nowhere
+  # (task_folders' any rule, in finish.sh), so that nothing there is in the
+  # way of the task made here.
   if [ "$kind" = research ]; then
-    low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
-    for f in "$dir/tasks/$low" "$dir/tasks/$low-"*; do
-      [ -e "$f" ] || [ -L "$f" ] || continue
-      die "$card has a task already, at $f, so no second agent was started. Its agent works there, or stopped before the card was closed and left it: go on in its tab, $card, or throw the task away and run this again (see herdr/guide/research-cards.md). Nothing was changed."
-    done
+    task_folders "$dir" "$card" any
+    [ "${#TASK_FOLDERS[@]}" = 0 ] ||
+      die "$card has a task already, at ${TASK_FOLDERS[0]}, so no second agent was started. Its agent works there, or stopped before the card was closed and left it: go on in its tab, $card, or throw the task away and run this again (see herdr/guide/research-cards.md). Nothing was changed."
     while IFS= read -r repo; do repos+=("$repo"); done < <(space_repos "$dir")
     for repo in ${repos[@]+"${repos[@]}"}; do
       is_repo "$repo" || die "$repo is missing or is not a git repo (see: ocnus status)"
