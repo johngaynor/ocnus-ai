@@ -27,6 +27,8 @@
 # A tab of the card's still open with only its shell running, as once the
 # agent has exited there, gets the same command typed into it instead, as
 # ocnus's watch wakes an agent that has exited (agent_wake, in merges.sh).
+# Run in that shell itself, it continues the session there, in its own place,
+# since its own terminal is no agent of the card's (resume_leave_here).
 #
 # It refuses, saying why and changing nothing: a card whose agent still runs
 # in its tab, whatever it is doing; a card that has ended, merged or closed;
@@ -131,6 +133,45 @@ resume_in_tab() {
   resume_exec "$name" "$card" "$RESUME_KIND" "--resume=$RESUME_SESSION" "$msg"
 }
 
+# Leave this command's own terminal, HC_TERMINAL_ID, out of the card's tabs
+# among those agents_read read into AGENT_TABS, and the tab it was in out
+# altogether when it held no other, so that card_seen never takes this
+# command, in the foreground of its own terminal, for the card's agent.
+# RESUME_HERE is the name of the card's tab it was in, or empty when it is
+# in none of them. The card's tabs are the ones card_seen looks in: the tab
+# named after the card, or, for a build session, each named after the task's
+# folder. `task close` keeps to its own terminal the same way.
+#   resume_leave_here <card> <the card in lower case> <write-up|research|build>
+RESUME_HERE=''
+resume_leave_here() {
+  local card=$1 low=$2 kind=$3 sep=$'\x1f' name terms t kept found mine tabs=''
+  RESUME_HERE=''
+  [ -n "${HC_TERMINAL_ID:-}" ] || return 0
+  while IFS=$sep read -r name terms; do
+    [ -n "$name" ] || continue
+    mine=0
+    if [ "$kind" = build ]; then
+      case $name in "$low" | "$low"-*) mine=1 ;; esac
+    elif [ "$name" = "$card" ]; then
+      mine=1
+    fi
+    if [ "$mine" = 1 ]; then
+      kept='' found=0
+      for t in $terms; do
+        if [ "$t" = "$HC_TERMINAL_ID" ]; then found=1; continue; fi
+        kept=${kept:+$kept }$t
+      done
+      if [ "$found" = 1 ]; then
+        RESUME_HERE=$name
+        [ -n "$kept" ] || continue
+        terms=$kept
+      fi
+    fi
+    tabs=${tabs:+$tabs$'\n'}$name$sep$terms
+  done <<< "$AGENT_TABS"
+  AGENT_TABS=$tabs
+}
+
 # What an agent card_seen found in a card's tab is doing, in a few words.
 #   resume_doing <what card_seen saw>
 resume_doing() {
@@ -200,8 +241,20 @@ task_resume() {
   # at start, as close_kind picked the session.
   step=new
   [ "$RESUME_KIND" != build ] || step=start
+  resume_leave_here "$card" "$low" "$RESUME_KIND"
   card_seen "$card" "$low" "$step"
   seen=$AGENT_SEEN t=$AGENT_TERMINAL
+  # Run in the card's own tab, as in its shell once its agent has exited,
+  # with no agent in the tab's other terminals: the session is continued
+  # here, in place of this command, as the tab's own command would.
+  if [ -n "$RESUME_HERE" ]; then
+    case $seen in
+      closed | none)
+        say "Resuming $card's $RESUME_KIND session here, in its tab $RESUME_HERE"
+        resume_in_tab "$name" "$card" "$dir" "$msg"
+        ;;
+    esac
+  fi
   case $seen in
     closed) ;;
     none)

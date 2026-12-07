@@ -22,6 +22,8 @@ ocnus task resume <space> <card> [--no-focus] [<message>]
   A build agent is named its space and card, as `task build` names it, so that `ocnus tests run` records its test runs as the card's.
   No session is recorded for it, since it is the same conversation.
 - **A tab of the card's still open with only its shell running**, as once its agent has exited there, gets the same command typed into its shell instead, as [ocnus's watch on the merges](merge-watch.md) wakes an agent that has exited, and no second tab is opened.
+- **Run in the card's own tab**, in its shell once its agent has exited there, it continues the session in that terminal, in its own place, and opens and types nothing.
+  Its own terminal is never taken for the card's agent, but another terminal of that tab whose agent still runs is refused, as from anywhere else.
 - **With `--no-focus`**, the tab opens without Herdr showing it, or the space it is in, as `task new --no-focus` opens one.
 - **It refuses a card whose agent is still in its tab**, whatever the agent is doing there: working, waiting on you, done with its turn, hit an error, or running a program that reports no status.
   Go on in that tab instead.

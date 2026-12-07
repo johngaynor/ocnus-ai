@@ -32,6 +32,8 @@ resume_row() {
 # define: its write-up session, RS_WRITE, recorded, with the transcript
 # Claude Code keeps of it, and no tab of it open.
 resume_demo() {
+  # The case runs in no terminal of a tab, whatever terminal runs the tests.
+  unset HC_TERMINAL_ID
   card_demo
   agent_stub claude
   resume_row ABC-122 define needs-human
@@ -44,8 +46,14 @@ resume_demo() {
 # session, RS_BUILD, recorded, and a write-up session started later,
 # RS_LATER, each with its transcript. No tab of it is open.
 resume_build_demo() {
+  unset HC_TERMINAL_ID
   card_demo
   agent_stub claude
+  resume_build_card
+}
+# ABC-1 in its build phase, as resume_build_demo leaves it, in a space that
+# is set up already.
+resume_build_card() {
   WT=$P/demo/tasks/abc-1-x/api
   mkdir -p "$WT"
   : > "$WT/.git"
@@ -253,6 +261,38 @@ case_task_resume_types_into_a_tab_that_holds_only_its_shell() {
   case $out in "ocnus: could not type the command into t1, in ABC-122's tab ABC-122. Nothing was changed.") ;;
     *) fail "did not say the command could not be typed: $out" ;; esac
   [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab or started a terminal once hc refused the text: $(hc_calls)"
+}
+
+# Run in the card's own tab, in its shell, whose agent has exited, it
+# continues the session there, in place of itself: its own terminal, which
+# runs it, is no agent of the card's. With the app open or closed, and in a
+# build tab as in a write-up tab. Another terminal of the tab whose agent
+# still runs is refused, as from anywhere else.
+case_task_resume_continues_in_the_cards_own_tab() {
+  resume_demo
+  local out
+  core_terminals ABC-122:t1
+  herdr_tabs ABC-122:t1
+  # Its own ocnus is in the foreground, and reports no status.
+  hc_term t1 none
+  out=$(cd "$TMP" && HC_TERMINAL_ID=t1 "$E" task resume demo ABC-122 'Go on.' 2>&1) || fail "task resume exited non-zero in the card's tab: $out"
+  resumed_with "$P/demo" ocnus-write-up ABC-122 write-up "$RS_WRITE" 'Go on.'
+  [ -z "$(sends)" ] || fail "typed into a terminal: $(sends)"
+  [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab or started a terminal: $(hc_calls)"
+  case $out in *"Resuming ABC-122's write-up session here, in its tab ABC-122"*) ;; *) fail "did not say it resumed the session here: $out" ;; esac
+  # Another terminal of the tab whose agent works.
+  core_terminals ABC-122:t1,t2
+  herdr_tabs ABC-122:t1,t2
+  hc_term t1 none; hc_term t2 working
+  HC_TERMINAL_ID=t1 resume_refused "ABC-122's agent is still in its tab ABC-122, and is working" ABC-122
+
+  resume_build_card; app_closed
+  core_terminals abc-1-x:t3
+  hc_term t3 none
+  rm -f "$TMP/agent-folder"
+  out=$(HC_TERMINAL_ID=t3 "$E" task resume demo ABC-1 2>&1) || fail "task resume exited non-zero in the task's tab: $out"
+  resumed_with "$WT" ocnus-build ABC-1 build "$RS_BUILD"
+  [ "$(hc_runs)" = 0 ] && [ -z "$(sends)" ] || fail "started or typed into a terminal from the task's tab: $(hc_calls)"
 }
 
 # A card whose agent is still in its tab is refused, whatever the agent is
