@@ -600,6 +600,108 @@ case_log_reads_a_store_from_before_the_risk_line() {
   [ "$(q "select risk from handoffs where card = 'ABC-123'")" = low ] || fail "the tier was not recorded: $(q 'select * from handoffs')"
 }
 
+# The review step's done block carries the findings of its round, each as
+# its grade, its repo and its class of bug, separated by |, which `task
+# findings` lists for the cards after it. It is recorded in its own column,
+# as given, printed back after the tier, and shown under the review row in
+# the log, in words and in JSON.
+case_handoff_records_the_review_steps_findings() {
+  demo
+  step_logged ABC-1 'step: review
+status: done
+next: build
+summary: The defect pass sent back one Important finding.
+flags: Seen before: the unquoted variable, as on ABC-0. A REVIEW.md line under Failures would catch it.
+risk: normal
+findings: Important ocnus: unquoted variable | Minor ocnus: comment says the wrong file' \
+    'review     done, then build' '    risk: normal' \
+    '    findings: Important ocnus: unquoted variable | Minor ocnus: comment says the wrong file'
+  step_logged ABC-2 'step: review
+status: done
+next: pr
+summary: All items are met. The tests pass.
+findings: Critical shop-api: SQL built from user input: it runs any query' \
+    '    findings: Critical shop-api: SQL built from user input: it runs any query'
+  [ "$(q "select card || '|' || findings from handoffs order by id")" = 'ABC-1|Important ocnus: unquoted variable | Minor ocnus: comment says the wrong file
+ABC-2|Critical shop-api: SQL built from user input: it runs any query' ] ||
+    fail "the findings are not in the store's findings column: $(q 'select card, findings from handoffs')"
+  # Printed in the usual order whatever order it is given in.
+  out=$(printf 'findings: Minor web: typo\nrisk: low\nsummary: Done.\nnext: pr\nstatus: done\nstep: review\n' |
+    "$E" task handoff demo ABC-3) || fail "task handoff refused a block with findings first"
+  [ "$out" = 'step: review
+status: done
+next: pr
+summary: Done.
+risk: low
+findings: Minor web: typo' ] || fail "did not put findings in its place: $out"
+  out=$("$E" task log demo ABC-1) || fail "task log exited non-zero"
+  [ "$(printf '%s\n' "$out" | grep -c 'findings:')" = 1 ] || fail "the log shows a findings line on another row: $out"
+  out=$("$E" task log demo ABC-1 --json) || fail "task log --json exited non-zero: $out"
+  j_is '.steps[0].findings' 'Important ocnus: unquoted variable | Minor ocnus: comment says the wrong file'
+  out=$("$E" task log demo ABC-3 --json) || fail "task log --json exited non-zero: $out"
+  j_is '.steps[0].findings' 'Minor web: typo'
+}
+
+# findings: goes on the review step's done block alone, and each of its
+# items is a grade, Critical, Important or Minor, a repo, a colon and a
+# class of bug. Anywhere else, or with an item that is not one, the block is
+# refused, saying so, and nothing is recorded.
+case_handoff_refuses_findings_that_do_not_belong() {
+  demo
+  local block
+  for block in 'step: build
+status: done
+next: review
+summary: Built it.
+findings: Minor ocnus: typo' 'step: pr
+status: done
+next: merged
+summary: Merged.
+findings: Minor ocnus: typo' 'step: review
+status: needs-human
+question: Item 2 is still not met after one send-back. Build again, or stop?
+options: build again | stop
+findings: Minor ocnus: typo' 'step: review
+status: failed
+reason: Nothing was built.
+findings: Minor ocnus: typo'; do
+    refused "$block" "'findings:' goes only on the review step's done block"
+  done
+  for block in 'unquoted variable' 'Major ocnus: unquoted variable' 'important ocnus: unquoted variable' \
+      'Important: unquoted variable' 'Important ocnus unquoted variable' 'Important ocnus:' \
+      'Important ocnus: ' 'Important two words: unquoted variable' \
+      'Minor ocnus: typo |' '| Minor ocnus: typo' 'Minor ocnus: typo || Minor web: typo' \
+      'Minor ocnus: typo | Major web: typo' 'Important `cli/lib/task.sh:12` unquoted variable'; do
+    refused "step: review
+status: done
+next: pr
+summary: Done.
+findings: $block" "'findings:' has an item that is not a finding"
+  done
+}
+
+# A store made before the findings line has no column for it. task log
+# reads it as it is, and the next block recorded adds the column.
+case_log_reads_a_store_from_before_the_findings_line() {
+  demo
+  sqlite3 -init /dev/null "$(STORE)" 'create table handoffs (
+    id integer primary key, at text not null, space text not null,
+    card text not null, step text not null, status text not null,
+    next text, summary text, flags text, question text, options text,
+    answer text, reason text, approved text, closed text, risk text);' || fail "could not make a store as it was before"
+  put 2026-01-01T10:00:00Z review done pr
+  out=$("$E" task log demo ABC-122) || fail "task log failed on a store from before: $out"
+  case $out in *findings:*) fail "the log shows findings nothing recorded: $out" ;; esac
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json failed on a store from before: $out"
+  j_is '.steps[0].findings' null
+  [ "$(q "select count(*) from pragma_table_info('handoffs') where name = 'findings'")" = 0 ] ||
+    fail "task log added the column"
+  printf 'step: review\nstatus: done\nnext: pr\nsummary: Done.\nfindings: Minor ocnus: typo\n' |
+    "$E" task handoff demo ABC-123 >/dev/null || fail "task handoff could not record findings in a store from before"
+  [ "$(q "select findings from handoffs where card = 'ABC-123'")" = 'Minor ocnus: typo' ] ||
+    fail "the findings were not recorded: $(q 'select * from handoffs')"
+}
+
 # merged is where a card ends. A step can hand on to it, but nothing hands
 # off as it.
 case_handoff_refuses_merged_as_a_step() {
