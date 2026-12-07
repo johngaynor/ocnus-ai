@@ -699,12 +699,16 @@ case_log_gives_a_parked_card_its_question_word() {
 # watch says they are ready: so with its tab closed or holding only its own
 # shell. The plain list and its own log say it waits on the human, as with
 # no agent state. Nothing watching them is still Stuck, as for a card whose
-# agent is in its tab, since nothing would resume it. A card whose session
-# cannot be continued is not parked: one closed is Stuck, as before. Before
-# this change a parked card with one closed was Stuck, closed without
-# merging, no agent running.
+# agent is in its tab, since nothing would resume it. So is one closed or in
+# conflict that the watch will not resume it for: one it resumed it for
+# already (.woke), one its agent took up itself (agent_saw), or with the
+# profile its session comes back on not linked, since resume_card stops
+# there on every pass. A card whose session cannot be continued is not
+# parked: one closed is Stuck, as before. Before this change a parked card
+# with one closed was Stuck, closed without merging, no agent running.
 case_log_words_a_parked_cards_pull_requests_that_wait_on_the_human() {
   pr_waits
+  "$E" install >/dev/null || fail "install exited non-zero"
   stub claude
   q "update handoffs set options = '$MERGE' where card = 'ABC-122' and step = 'pr' and status = 'needs-human';"
   mkdir -p "$P/demo/tasks/abc-122-fix-it"
@@ -731,6 +735,29 @@ case_log_words_a_parked_cards_pull_requests_that_wait_on_the_human() {
   shows_are 'ready, the watch stopped' ABC-122 'pr false Stuck stuck 0'
   merges_alive 10
   merges_file demo ABC-122 10 "closed $API7"
+  # The watch resumed it for that one already, so it will not again.
+  local woke=$HOME/.config/ocnus/merges/demo/ABC-122.woke
+  printf 'closed %s\n' "$API7" > "$woke"
+  parked_is 'closed, the watch resumed it for it already' 'true closed false'
+  shows_are 'closed, the watch resumed it for it already' ABC-122 'pr false Stuck stuck 0'
+  merges_file demo ABC-122 10 "conflict $API7"
+  parked_is 'in conflict, the watch resumed it for it only closed' 'true null false'
+  printf 'conflict %s\n' "$API7" >> "$woke"
+  parked_is 'in conflict, the watch resumed it for it already' 'true conflict false'
+  rm -f "$woke"
+  # Its agent took it up itself, then asked the human again.
+  merges_file demo ABC-122 10 "closed $API7"
+  put 2026-01-01T11:40:00Z pr answered '' "closed on GitHub, $API7"
+  put 2026-01-01T11:41:00Z pr needs-human
+  q "update handoffs set options = '$MERGE' where card = 'ABC-122' and at = '2026-01-01T11:41:00Z';"
+  parked_is 'closed, its agent took it up itself' 'true closed false'
+  q "delete from handoffs where card = 'ABC-122' and at >= '2026-01-01T11:40:00Z';"
+  parked_is 'closed, the watch to resume it' 'true null false'
+  # The profile its session comes back on is not linked.
+  mv "$AG/ocnus-build.md" "$TMP/ocnus-build.md"
+  parked_is 'closed, its profile not linked' 'true closed false'
+  shows_are 'closed, its profile not linked' ABC-122 'pr false Stuck stuck 0'
+  mv "$TMP/ocnus-build.md" "$AG/ocnus-build.md"
   rm -f "$kept"
   parked_is 'closed, its transcript gone' 'false closed false'
   shows_are 'closed, its transcript gone' ABC-122 'pr false Stuck stuck 0'

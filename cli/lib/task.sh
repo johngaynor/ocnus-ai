@@ -93,9 +93,7 @@ profile_args() {
   local profile=$1 settings=$2 hooks ask rule more both one
   PROFILE_ARGS=() AGENT_ENV=()
   [ "${HARNESS##*/}" = claude ] || return 0
-  [ -f "$AGENTS_HOME/$profile.md" ] ||
-    die "the $profile agent profile is not in $AGENTS_HOME, so the agent could not start with it. Run: ocnus update"
-  settings_check
+  profile_ready "$profile"
   PROFILE_ARGS=("--agent=$profile" --strict-mcp-config "--mcp-config=$PROFILE_MCP"
     "--model=$(profile_model "$settings")" "--effort=$(profile_effort "$settings")")
   account_args "$(usage_status_line "$3" "$4" "$5")"
@@ -120,6 +118,22 @@ profile_args() {
     if [ -n "$hooks" ]; then hooks="{\"hooks\":{$hooks},${more#\{}"; else hooks=$more; fi
   fi
   PROFILE_ARGS+=("--settings=$hooks")
+}
+
+# Whether claude can start on a profile, as profile_args needs it: the
+# profile linked into Claude Code's agents folder, the settings file valid
+# settings, and an Anthropic API key saved while billing is on api
+# (account_args). It stops with die when one does not hold, as profile_args
+# does, and changes nothing, so that `task log` may ask it, in a command
+# substitution, whether a parked card's session can be continued (resume.sh).
+# Another harness needs none of it.
+#   profile_ready <the profile>
+profile_ready() {
+  [ "${HARNESS##*/}" = claude ] || return 0
+  [ -f "$AGENTS_HOME/$1.md" ] ||
+    die "the $1 agent profile is not in $AGENTS_HOME, so the agent could not start with it. Run: ocnus update"
+  settings_check
+  [ "$SET_BILLING" != api ] || [ -n "$SAVED_ANTHROPIC_KEY" ] || die "$BILLING_NO_KEY"
 }
 
 # Put a claude session on the account billing names (billing.sh): every agent

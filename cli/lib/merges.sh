@@ -839,13 +839,50 @@ wake_terminal() {
   return 1
 }
 
+# The first of the pull requests given, in a state, closed or conflict, that
+# ocnus's watch has yet to wake a card's agent for: one it has not noted in
+# the card's .woke file, and that the agent has not seen itself (agent_saw).
+# It prints its URL, or fails when there is none. merge_wake_agent wakes the
+# agent for it, and merge_resumes tells by it whether the watch will.
+#   merge_wake_target <space> <card ID, in upper case> <closed|conflict> <the card's .woke file> [<URL>...]
+merge_wake_target() {
+  local space=$1 card=$2 state=$3 woke=$4 url
+  shift 4
+  for url in "$@"; do
+    [ -n "$url" ] || continue
+    ! grep -qxF "$state $url" "$woke" 2>/dev/null || continue
+    ! agent_saw "$space" "$card" "$state" "$url" || continue
+    printf '%s\n' "$url"
+    return 0
+  done
+  return 1
+}
+
+# Whether ocnus's watch will resume a parked card for the pull requests that
+# merges_seen found closed or in conflict, as merge_wake_agent would: it has
+# one of them left to wake the agent for (merge_wake_target), and the profile
+# the card's session comes back on is ready (resume_profile, in resume.sh),
+# which resume_card checks before it opens anything, on every pass. A card
+# the watch resumed already for each of them, whose agent took one up
+# itself, or whose profile is not linked, is not resumed for them, so
+# card_agent, in agents.sh, says they are closed or in conflict with no agent
+# running. It reads MERGES_SEEN and MERGES_PULLS, and RESUME_KIND as
+# card_parked left it, and changes nothing.
+#   merge_resumes <space> <card ID, in upper case>
+merge_resumes() {
+  local pulls=()
+  read -r -a pulls <<< "$MERGES_PULLS"
+  merge_wake_target "$1" "$2" "$MERGES_SEEN" "$(woke_file "$1" "$2")" ${pulls[@]+"${pulls[@]}"} >/dev/null &&
+    resume_profile "$1" "$2"
+}
+
 # Wake a card's agent for a pull request closed without merging, or in
 # conflict with its default branch: it is told what was seen, and to bring
 # it up to date or to ask the human whether to stop, as sdlc-pr says. A
 # closed one comes first: while one is closed, the human is asked about it
 # before any conflict. It wakes the agent for the first one it has not woken
 # it for already (.woke) and that the agent has not seen itself (agent_saw),
-# by what card_seen finds in the task's tab (agent_wake): an agent busy or
+# as merge_wake_target finds it, by what card_seen finds in the task's tab (agent_wake): an agent busy or
 # not known, or a closed tab whose card is not parked, is not woken this
 # pass, and a parked card is resumed with the message. A wake is noted in
 # the .woke file only once hc has taken it, or the card was resumed, so that
@@ -853,15 +890,13 @@ wake_terminal() {
 # It records and pushes nothing.
 #   merge_wake_agent <space> <card ID, in upper case> <the check's lines> <the card's .woke file>
 merge_wake_agent() {
-  local space=$1 card=$2 check=$3 woke=$4 want=closed state url target='' low t msg text how
+  local space=$1 card=$2 check=$3 woke=$4 want=closed state url target='' low t msg text how urls=()
   [ "$CHECK_CLOSED" -gt 0 ] || want=conflict
   while read -r state url; do
     [ "$state" = "$want" ] && [ -n "$url" ] || continue
-    ! grep -qxF "$state $url" "$woke" 2>/dev/null || continue
-    ! agent_saw "$space" "$card" "$state" "$url" || continue
-    target=$url
-    break
+    urls+=("$url")
   done < "$check"
+  target=$(merge_wake_target "$space" "$card" "$want" "$woke" ${urls[@]+"${urls[@]}"}) || target=''
   [ -n "$target" ] && [ "$AGENTS_ON" = 1 ] || return 0
   low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
   card_seen "$card" "$low" pr

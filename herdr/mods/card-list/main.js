@@ -696,10 +696,11 @@ export default class CardList extends View {
   // task new. It puts the card's agent session away at once when the agent's
   // turn has ended, or leaves herdr-core to wait for the turn to end, however
   // long it lasts. When it fails, a notification shows what ocnus said. Once
-  // it is done, the log is read again: the card's row has gone, or reads
-  // Closing… while its close waits. A close that worked is kept until a read
-  // after it shows how it ended (closeEnded), and `again` marks the run once
-  // more that this may lead to.
+  // it is done, the log is read again: the card's row has gone, or stays
+  // without Close once the card is parked, as a card that waits on the human
+  // is, or reads Closing… while its close waits. A close that worked is kept
+  // until a read after it shows how it ended (closeEnded), and `again` marks
+  // the run once more that this may lead to.
   closeCard(space, id, cx, again = false) {
     if (this.closing) return;
     this.closing = cardKey(space, id);

@@ -173,18 +173,21 @@ card_parked() {
 }
 
 # Check, before any tab opens, the profile the session comes back on, as
-# profile_args reads it for the session's kind: one that is not linked, a
-# settings file that is not valid, or no key saved for the API stops it here
-# rather than in the tab. It runs in a command substitution, since
-# profile_args stops with die, and fails with why in RESUME_WHY.
+# profile_ready checks it for the session's kind (task.sh): one that is not
+# linked, a settings file that is not valid, or no key saved for the API
+# stops it here rather than in the tab. It runs that in a command
+# substitution, since profile_ready stops with die, and fails with why in
+# RESUME_WHY. It reads RESUME_KIND, as resume_find left it, and changes
+# nothing, so that `task log` may ask it too, of a parked card whose pull
+# requests the watch would resume it for (merge_resumes, in merges.sh).
 #   resume_profile <space> <card ID, in upper case>
 resume_profile() {
-  local name=$1 card=$2 why profile=$CARD_PROFILE settings=$CARD_SETTINGS phase=write-up
+  local why profile=$CARD_PROFILE
   case $RESUME_KIND in
-    build) profile=$BUILD_PROFILE settings=$BUILD_SETTINGS phase=build ;;
-    research) profile=$RESEARCH_PROFILE settings=$RESEARCH_SETTINGS ;;
+    build) profile=$BUILD_PROFILE ;;
+    research) profile=$RESEARCH_PROFILE ;;
   esac
-  why=$(profile_args "$profile" "$settings" "$name" "$card" "$phase" 2>&1 >/dev/null) && return 0
+  why=$(profile_ready "$profile" 2>&1 >/dev/null) && return 0
   RESUME_WHY=${why#ocnus: }
   [ -n "$RESUME_WHY" ] || RESUME_WHY="the $RESUME_KIND profile could not be read, so the session could not be continued on it."
   return 1
