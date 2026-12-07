@@ -23,8 +23,12 @@ SQLITE=${OCNUS_SQLITE:-sqlite3}
 # (task_handoff). risk is on the review step's done block alone, as high,
 # normal or low: the tier the review step set from the files the change
 # touches and the sensitive paths of the repo's REVIEW.md (sdlc-review),
-# which `task report` gives for each card (review.sh).
-HANDOFF_KEYS='step status next summary flags approved closed risk question options answer reason'
+# which `task report` gives for each card (review.sh). findings is on the
+# review step's done block alone too: each finding its defect passes
+# reported that round, as <Grade> <repo>: <class of bug>, separated by |,
+# which `task findings` lists for the cards after it (review.sh), so that
+# the review step can tell a finding seen on an earlier card.
+HANDOFF_KEYS='step status next summary flags approved closed risk findings question options answer reason'
 # The steps a block can name as its step or as what comes next. start is the
 # step after breakdown: `ocnus task start`, which records its own row as
 # start (record_start). Breakdown hands on to it once the human approves the
@@ -96,7 +100,10 @@ had written up fully. approved: setting goes on breakdown's done
 block with next: start alone, when the setting approved the card, and is
 refused while the breakdown approval is on: the human approves the card then.
 risk: goes on review's done block alone, as high, normal or low: the tier the
-review step set from the files the change touches.
+review step set from the files the change touches. findings: goes on review's
+done block alone too: each finding of the round, as <Grade> <repo>: <class of
+bug>, its grade Critical, Important or Minor, separated by ' | ', as in
+'findings: Important ocnus: unquoted variable | Minor web: typo'.
 Every value goes on one line."
 
 have_sqlite() { command -v "$SQLITE" >/dev/null 2>&1; }
@@ -124,7 +131,7 @@ sql_str() {
 # The lines that came after the store was first made, each with a column of
 # its own: a store made before a line has no column for it until a hand-off
 # is recorded in it.
-STORE_ADDED='approved closed risk'
+STORE_ADDED='approved closed risk findings'
 
 # Which of STORE_ADDED the store's table has, on one line, in one call.
 store_added() {
@@ -134,9 +141,9 @@ store_added() {
 }
 
 # Make the store if this is its first use, and give a store made before the
-# approved line, the closed line or the risk line the column for it. Two hand-offs at
-# once may both find one missing: when adding it fails, it is there all the
-# same if the other added it.
+# approved line, the closed line, the risk line or the findings line the
+# column for it. Two hand-offs at once may both find one missing: when adding
+# it fails, it is there all the same if the other added it.
 store_ready() {
   local column have
   mkdir -p "$ENT_HOME"
@@ -144,7 +151,7 @@ store_ready() {
     id integer primary key, at text not null, space text not null,
     card text not null, step text not null, status text not null,
     next text, summary text, flags text, question text, options text,
-    answer text, reason text, approved text, closed text, risk text);' || return 1
+    answer text, reason text, approved text, closed text, risk text, findings text);' || return 1
   have=$(store_added) || have=''
   for column in $STORE_ADDED; do
     case " $have " in *" $column "*) continue ;; esac
@@ -160,7 +167,7 @@ store_ready() {
 # prints merged in place of an id. The check is in the insert itself, so
 # nothing can record between them. `task new` and `task start` record their
 # rows without it: `task new` starts a new run of the card.
-#   store_handoff [--unless-merged] <space> <card> <step> <status> <next> <summary> <flags> <question> <options> <answer> <reason> <approved> <closed> <risk>
+#   store_handoff [--unless-merged] <space> <card> <step> <status> <next> <summary> <flags> <question> <options> <answer> <reason> <approved> <closed> <risk> <findings>
 store_handoff() {
   local at values='' v guard=1
   if [ "$1" = --unless-merged ]; then
@@ -171,7 +178,7 @@ store_handoff() {
   at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   for v in "$at" "$@"; do values="$values${values:+, }$(sql_str "$v")"; done
   store "$STORE" "insert into handoffs
-    (at, space, card, step, status, next, summary, flags, question, options, answer, reason, approved, closed, risk)
+    (at, space, card, step, status, next, summary, flags, question, options, answer, reason, approved, closed, risk, findings)
     select $values where $guard;
     select case when changes() = 1 then last_insert_rowid() else 'merged' end;"
 }
@@ -204,7 +211,7 @@ record_start() {
     say "  note      $SQLITE is not installed, so hand-offs are not recorded"
     return 0
   fi
-  { store_ready && store_handoff "$1" "$2" "$step" done "$next" '' "$(plain_note "${4:-}")" '' '' '' '' '' '' '' >/dev/null; } ||
+  { store_ready && store_handoff "$1" "$2" "$step" done "$next" '' "$(plain_note "${4:-}")" '' '' '' '' '' '' '' '' >/dev/null; } ||
     say "  note      could not record the start in $STORE"
 }
 
@@ -249,7 +256,7 @@ task_handoff() {
   [ "$#" -le 2 ] || die "$HANDOFF_USAGE"
   [ ! -t 0 ] || die "$HANDOFF_USAGE"
 
-  local step='' status='' next='' summary='' flags='' approved='' closed='' risk='' question='' options='' answer='' reason=''
+  local step='' status='' next='' summary='' flags='' approved='' closed='' risk='' findings='' question='' options='' answer='' reason=''
   local line key value n=0 seen=' '
   local re='^[[:space:]]*([a-z]+):[[:space:]]*(.*)$' blank='^[[:space:]]*$' hint='^<.*>$'
   while IFS= read -r line || [ -n "$line" ]; do
@@ -342,6 +349,21 @@ task_handoff() {
       *) die "'risk:' can only be high, normal or low: the tier the review step set from the files the change touches. The paths that set it go on the Review's Risk line, not here. Nothing was recorded." ;;
     esac
   fi
+  # The findings of the review step's round (sdlc-review): only its done
+  # block gives them, each as <Grade> <repo>: <class of bug>, separated by
+  # |, so that `task findings` can tell each one's grade, repo and class. A
+  # repo is a folder's name, with no space, colon or slash in it.
+  if [ -n "$findings" ]; then
+    [ "$step $status" = 'review done' ] ||
+      die "'findings:' goes only on the review step's done block, with the findings of its round: take the line out. Nothing was recorded."
+    local item rest="$findings|" finding_re='^(Critical|Important|Minor) [A-Za-z0-9._-]+: [^[:space:]]'
+    while [ -n "$rest" ]; do
+      item=${rest%%|*} rest=${rest#*|}
+      item=${item#"${item%%[![:space:]]*}"} item=${item%"${item##*[![:space:]]}"}
+      [[ $item =~ $finding_re ]] ||
+        die "'findings:' has an item that is not a finding: '$item'. Each is a finding's grade, Critical, Important or Minor, then its repo's name, a colon and its class of bug, as in 'Important ocnus: unquoted variable', and the items are separated by ' | '. Its file and line go in the Review, not here. Nothing was recorded."
+    done
+  fi
 
   have_sqlite ||
     die "$SQLITE is not installed, so the hand-off was not recorded. Write the block in your message instead."
@@ -365,7 +387,7 @@ task_handoff() {
       die "build hands on to define only for a quick card, whose change outgrew its short Plan and which the human had written up fully. $card was not approved on the quick path (see: ocnus task log $name $card), so its build step hands on to review: write 'next: review' once the work is done, or ask the human. Nothing was recorded."
   fi
   local id
-  { store_ready && id=$(store_handoff --unless-merged "$name" "$card" "$step" "$status" "$next" "$summary" "$flags" "$question" "$options" "$answer" "$reason" "$approved" "$closed" "$risk"); } ||
+  { store_ready && id=$(store_handoff --unless-merged "$name" "$card" "$step" "$status" "$next" "$summary" "$flags" "$question" "$options" "$answer" "$reason" "$approved" "$closed" "$risk" "$findings"); } ||
     die "the hand-off was not recorded: could not write to $STORE. Write the block in your message instead."
   # Once every pull request for the card has merged and that is recorded, by
   # ocnus's watch on the merges (merges.sh) or by a hand-off, the card's
@@ -515,7 +537,7 @@ merge_whole() {
   if have_sqlite && store_ready; then
     id=$(store_handoff --unless-merged "$space" "$card" merged done merged \
       "$slice, the last of $card's slices that was open, has merged, so $card counts as merged. Recorded by ocnus." \
-      '' '' '' '' '' '' '' '') || id=''
+      '' '' '' '' '' '' '' '' '') || id=''
   fi
   case $id in
     merged) ;;
@@ -587,8 +609,9 @@ sql_took() {
 # could not start (chain.sh), start needs-human, is no work either, so it has
 # no time, and reads as a question; the human's answer to it is timed as the
 # wait on them it ends.
-# A store made before the approved line, the closed line or the risk line
-# has no column for it until a hand-off is recorded in it, and the log never adds one,
+# A store made before the approved line, the closed line, the risk line or
+# the findings line has no column for it until a hand-off is recorded in it,
+# and the log never adds one,
 # since it reads a store it cannot write too: its rows are read with that
 # line null.
 #   log_view <space> <card, or empty for all>
@@ -1081,6 +1104,7 @@ task_log() {
           'step', shown.step, 'status', status, 'next', next, 'kind', kind, 'label', label,
           'took', took, 'short', shown.short, 'seconds', seconds, 'waiting', nullif(waiting, ''),
           'summary', summary, 'flags', flags, 'approved', approved, 'closed', closed, 'risk', risk,
+          'findings', findings,
           'question', question, 'options', options,
           'answer', answer, 'reason', reason,
           'tokens', json(t.tokens), 'cost', json(t.cost)) as entry
@@ -1119,7 +1143,7 @@ task_log() {
   # The unit separator: no value can hold it, and unlike a tab it does not let
   # `read` run two empty fields together.
   local sep=$'\x1f' count=0 key
-  local at step what took summary flags approved closed risk question options answer reason waiting
+  local at step what took summary flags approved closed risk findings question options answer reason waiting
   # What the agents used: tokens is each row's line, sofar that of the step
   # the card is in, with the step, and inall the card's. sofar is empty once
   # the card has merged, and inall when nothing is recorded for the card.
@@ -1127,7 +1151,8 @@ task_log() {
   if [ -e "$STORE" ]; then
     found=$(log_read "$name" "$view" "
       select shown.at, shown.step, what, took, coalesce(summary, ''), coalesce(flags, ''),
-        coalesce(approved, ''), coalesce(closed, ''), coalesce(risk, ''), coalesce(question, ''), coalesce(options, ''),
+        coalesce(approved, ''), coalesce(closed, ''), coalesce(risk, ''), coalesce(findings, ''),
+        coalesce(question, ''), coalesce(options, ''),
         coalesce(answer, ''), coalesce(reason, ''), waiting, t.line,
         coalesce((select 'so far in ' || step || ': ' || line from told where part = 1), ''),
         coalesce((select case when recorded then line || case when missing = 0 then ''
@@ -1137,7 +1162,7 @@ task_log() {
       from shown join told t on t.part = 0 and t.id = shown.id order by shown.id;" -separator "$sep") ||
       die "could not read the hand-offs in $STORE. It may not be ocnus's store."
   fi
-  while IFS=$sep read -r at step what took summary flags approved closed risk question options answer reason waiting tokens sofar inall; do
+  while IFS=$sep read -r at step what took summary flags approved closed risk findings question options answer reason waiting tokens sofar inall; do
     [ -n "$at" ] || continue
     so_far=$sofar in_all=$inall
     [ "$count" -gt 0 ] || say "$card in '$name'"
@@ -1148,7 +1173,7 @@ task_log() {
     # The setting's approval, so that it is not taken for the human's.
     [ "$approved" != setting ] ||
       approved='by the setting (ocnus approval --breakdown off), not the human'
-    for key in summary flags approved closed risk question options answer reason; do
+    for key in summary flags approved closed risk findings question options answer reason; do
       [ -z "${!key}" ] || printf '    %s: %s\n' "$key" "${!key}"
     done
     # With nothing recorded for the card, that is said once, below.
