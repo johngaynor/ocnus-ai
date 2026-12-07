@@ -77,15 +77,25 @@ case_sweep_drops_what_no_longer_holds_or_is_covered_and_merges() {
 # It asks the human once, in the session, giving each proposed card's title,
 # what it would do and why, and makes the cards they approve, and only
 # those, each with linear new in the Backlog of a flagging card's team,
-# related to that card. It records no hand-off, since it has no card.
+# related to every card that flagged its work: --related once for each, so
+# that work several cards flagged is related to each of them. The skills
+# guide says so too, and neither says a card is related to one of them. It
+# records no hand-off, since it has no card.
 case_sweep_asks_once_and_makes_only_the_approved_cards() {
   local ask make
   sweep_says 'Ask once, in one message, and wait for the answer' \
     'each with its title, what it would do and why, and the cards that flagged it' \
     'Which of these cards should I make: all of them, some of them, by number, or none?' \
     'Make each card the human approved, and only those' \
-    "ocnus linear new <space> --team <team> --related <card that flagged it> '<title>' <<'EOF'" \
+    "ocnus linear new <space> --team <team> --related <first card that flagged it> --related <next card that flagged it> '<title>' <<'EOF'" \
+    'and is related to every card that flagged it' \
+    'Give `--related` once for each card that flagged the work, oldest first: once for work one card flagged, and once for each of them for work several cards flagged' \
+    'records in Linear that it is related to each of them' \
     'Record no hand-off' 'never run `ocnus task handoff`'
+  ! grep -q 'related to a card that flagged it' "$REPO/skills/sweep-flags/SKILL.md" ||
+    fail "sweep-flags still relates each card to one card that flagged it: $(grep -n 'related to a card that flagged it' "$REPO/skills/sweep-flags/SKILL.md")"
+  grep -qE '^\| `sweep-flags` \|.*each related to every card that flagged it' "$ROOT/guide/skills.md" ||
+    fail "guide/skills.md does not say sweep-flags relates each card to every card that flagged it"
   ask=$(sweep_section 7)
   make=$(sweep_section 8)
   [ -n "$ask" ] || { fail "sweep-flags has no section 7 that asks the human"; return; }

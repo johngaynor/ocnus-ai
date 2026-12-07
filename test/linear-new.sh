@@ -1,5 +1,5 @@
 # Tests for making a card with `linear new`, in its team's Backlog, and
-# related to the card given. No case reaches Linear: a stand-in curl answers
+# related to each card given. No case reaches Linear: a stand-in curl answers
 # from canned files (stub_linear, in helpers/linear.sh). Sourced by
 # test/run.sh.
 
@@ -267,6 +267,41 @@ ABC-130 is now related to ABC-1" ] || fail "did not say what it made and what it
   [ ! -s "$TMP/err" ] || fail "said something on stderr: $(cat "$TMP/err")"
 }
 
+# --related may be given more than once. Each card given is read first, in
+# the order given, then the card is made, then recorded as related to each
+# of them, in the same order, each relation read back. A line for each
+# relation is printed after the link, and --json gives them as a list. A
+# card given twice, in any case, is read and related once.
+case_linear_new_relates_the_card_to_every_card_given() {
+  listed_demo
+  linear_answers "$(block_read ABC-1)" "$(block_read ABC-2)" "$(new_team ABC)" "$(new_made 130 "$NEW_TITLE")" \
+    "$(related_made 130 ABC-1)" "$(related_made 130 ABC-2)"
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --related ABC-1 --related abc-2 "$NEW_TITLE" 2>"$TMP/err") ||
+    fail "linear new with --related twice exited non-zero: $(cat "$TMP/err")"
+  [ "$(curl_count)" = 6 ] || fail "asked Linear $(curl_count) times, not 6: $(curl_calls)"
+  [ "$(sent_body 1 | jq -c '.variables')" = '{"team":"ABC","number":1}' ] || fail "did not read ABC-1 first: $(sent_body 1)"
+  [ "$(sent_body 2 | jq -c '.variables')" = '{"team":"ABC","number":2}' ] || fail "did not read ABC-2 next: $(sent_body 2)"
+  [ "$(sent_body 3 | jq -c '.variables')" = '{"team":"ABC"}' ] || fail "did not ask for the team once both were read: $(sent_body 3)"
+  [ "$(new_inputs | wc -l | tr -d ' ')" = 1 ] || fail "did not make one card: $(new_inputs)"
+  [ "$(sent_inputs issueRelationCreate)" = '{"issueId":"uuid-130","relatedIssueId":"uuid-ABC-1","type":"related"}
+{"issueId":"uuid-130","relatedIssueId":"uuid-ABC-2","type":"related"}' ] ||
+    fail "did not record the card as related to ABC-1, then ABC-2: $(sent_inputs issueRelationCreate)"
+  [ "$out" = "Made ABC-130 in Backlog: $NEW_TITLE
+https://linear.app/x/issue/ABC-130/export-orders-as-csv
+ABC-130 is now related to ABC-1
+ABC-130 is now related to ABC-2" ] || fail "did not say what it made and each card it is related to: $out"
+  fresh_answers "$(block_read ABC-1)" "$(block_read ABC-2)" "$(new_team ABC)" "$(new_made 130 "$NEW_TITLE")" \
+    "$(related_made 130 ABC-1)" "$(related_made 130 ABC-2)"
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --json --related ABC-1 --related ABC-2 --related abc-1 "$NEW_TITLE" 2>"$TMP/err") ||
+    fail "linear new --json with --related three times exited non-zero: $(cat "$TMP/err")"
+  [ "$(curl_count)" = 6 ] || fail "did not read and relate ABC-1, given twice, once: $(curl_calls)"
+  [ "$(sent_inputs issueRelationCreate | jq -r .relatedIssueId | tr '\n' ' ')" = 'uuid-ABC-1 uuid-ABC-2 ' ] ||
+    fail "did not relate the card once to each card given: $(sent_inputs issueRelationCreate)"
+  [ "$out" = "{\"id\":\"ABC-130\",\"title\":\"$NEW_TITLE\",\"status\":\"Backlog\",\"url\":\"https://linear.app/x/issue/ABC-130/export-orders-as-csv\",\"related\":[\"ABC-1\",\"ABC-2\"]}" ] ||
+    fail "the JSON is: $out"
+  [ ! -s "$TMP/err" ] || fail "said something on stderr: $(cat "$TMP/err")"
+}
+
 # A card given with --related that Linear does not have stops the command
 # after that one question, so nothing is made. One that is not a card ID, or
 # none after --related, is refused before Linear is asked.
@@ -286,6 +321,29 @@ case_linear_new_refuses_a_related_card_it_cannot_find() {
   case $out in *"'ABC' is not a card ID"*'Nothing was made'*) ;; *) fail "did not say 'ABC' is not a card ID: $out" ;; esac
   out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" --related 2>&1) && fail "took --related with no card after it: $out"
   case $out in *'usage: ocnus linear new'*'--related <card>'*) ;; *) fail "did not give the usage: $out" ;; esac
+  [ "$(curl_count)" = 0 ] || fail "asked Linear before refusing: $(curl_calls)"
+}
+
+# With --related given more than once, a card Linear does not have stops the
+# command once it is read, though the one before it was found, so nothing is
+# made and nothing is related. One that is not a card ID is refused before
+# Linear is asked, wherever it comes.
+case_linear_new_makes_nothing_when_one_related_card_is_not_found() {
+  listed_demo
+  linear_answers "$(block_read ABC-1)" "$NO_CARD"
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --related ABC-1 --related ABC-999 "$NEW_TITLE" 2>&1) &&
+    fail "made a card related to one Linear does not have: $out"
+  case $out in
+    *'Linear has no card ABC-999'*'Nothing was made'*) ;;
+    *) fail "did not say Linear has no ABC-999, and that nothing was made: $out" ;;
+  esac
+  [ "$(curl_count)" = 2 ] || fail "asked Linear $(curl_count) times, not twice: $(curl_calls)"
+  made_nothing "a second related card Linear does not have"
+  [ -z "$(sent_inputs issueRelationCreate)" ] || fail "recorded a relation: $(sent_inputs issueRelationCreate)"
+  fresh_answers
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --related ABC-1 --related ABC "$NEW_TITLE" 2>&1) &&
+    fail "took the related card 'ABC': $out"
+  case $out in *"'ABC' is not a card ID"*'Nothing was made'*) ;; *) fail "did not say 'ABC' is not a card ID: $out" ;; esac
   [ "$(curl_count)" = 0 ] || fail "asked Linear before refusing: $(curl_calls)"
 }
 
@@ -324,6 +382,49 @@ case_linear_new_says_when_the_card_is_made_but_not_related() {
   case $out in
     *'Linear made ABC-130, but its answer shows it in Todo'*'not related to ABC-1'*'twice'*) ;;
     *) fail "did not say the card is in another status, and not related: $out" ;;
+  esac
+  [ -z "$(sent_inputs issueRelationCreate)" ] || fail "related a card Linear made otherwise than asked: $(sent_inputs issueRelationCreate)"
+}
+
+# With --related given more than once, a relation that is not recorded once
+# another is leaves the card made and related to some of the cards alone.
+# The command says the card is made, with its link, which relations are
+# recorded and which are not, and that running it again would make the card
+# twice. It prints nothing on stdout, exits non-zero, and records none of
+# the relations after the one that failed. A card Linear made otherwise
+# than asked is related to none of them, which it says.
+case_linear_new_says_which_relations_are_recorded_when_one_fails() {
+  local answer
+  listed_demo
+  for answer in "$(block_made 130 ABC-2)" '{"data":{"issueRelationCreate":{"success":true,"issueRelation":null}}}'; do
+    fresh_answers "$(block_read ABC-1)" "$(block_read ABC-2)" "$(new_team ABC)" "$(new_made 130 "$NEW_TITLE")" \
+      "$(related_made 130 ABC-1)" "$answer"
+    out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --json --related ABC-1 --related ABC-2 "$NEW_TITLE" 2>"$TMP/err") &&
+      fail "exited zero when Linear's answer for ABC-2 was: $answer"
+    [ -z "$out" ] || fail "printed on stdout with the card not related to ABC-2: $out"
+    case $(cat "$TMP/err") in
+      *'Made ABC-130 in Backlog, but Linear did not record it as related to ABC-2'*'It is related to ABC-1, but not to ABC-2.'*'https://linear.app/x/issue/ABC-130/export-orders-as-csv: relate it to ABC-2 there'*'twice'*) ;;
+      *) fail "did not say the card is made, related to ABC-1 and not to ABC-2, with its link: $(cat "$TMP/err")" ;;
+    esac
+  done
+  fresh_answers "$(block_read ABC-1)" "$(block_read ABC-2)" "$(block_read ABC-3)" "$(new_team ABC)" \
+    "$(new_made 130 "$NEW_TITLE")" "$(related_made 130 ABC-1)"
+  linear_gone_from 7
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --related ABC-1 --related ABC-2 --related ABC-3 "$NEW_TITLE" 2>"$TMP/err") &&
+    fail "exited zero with Linear gone before the second relation"
+  [ -z "$out" ] || fail "printed on stdout with the card not related to ABC-2 or ABC-3: $out"
+  case $(cat "$TMP/err") in
+    *'Made ABC-130 in Backlog, but could not record it as related to ABC-2: could not reach Linear'*'It is related to ABC-1, but not to ABC-2 or ABC-3.'*'relate it to ABC-2 and ABC-3 there rather than run this again, which would make the card twice'*) ;;
+    *) fail "did not say the card is made, related to ABC-1 and not to ABC-2 or ABC-3: $(cat "$TMP/err")" ;;
+  esac
+  [ "$(curl_count)" = 7 ] || fail "asked Linear $(curl_count) times, not 7, going on after the relation that failed: $(curl_calls)"
+  rm "$TMP/linear/exit-from"
+  fresh_answers "$(block_read ABC-1)" "$(block_read ABC-2)" "$(new_team ABC)" "$(new_made 130 "$NEW_TITLE" s-todo Todo)"
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --related ABC-1 --related ABC-2 "$NEW_TITLE" 2>&1) &&
+    fail "exited zero with the card in another status"
+  case $out in
+    *'Linear made ABC-130, but its answer shows it in Todo'*'not related to ABC-1 or ABC-2: relate it to each of them in Linear'*'twice'*) ;;
+    *) fail "did not say the card is in another status, and related to neither card: $out" ;;
   esac
   [ -z "$(sent_inputs issueRelationCreate)" ] || fail "related a card Linear made otherwise than asked: $(sent_inputs issueRelationCreate)"
 }

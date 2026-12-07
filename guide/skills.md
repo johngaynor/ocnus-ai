@@ -15,7 +15,7 @@ Nine skills do the work, one for each step an agent runs, a tenth, `brief`, catc
 | `sdlc-pr` | The pr step: pushes a reviewed card's branch, opens its pull requests, moves the card to In Review and waits while you merge them, running no watch of its own: ocnus's watch records the merge and finishes the task |
 | `sdlc-research` | The research step, for a card typed research: answers its question on the card with the Findings, the cards they propose to build and the Notes they rest on, then makes the cards you approve, committing and pushing nothing |
 | `brief` | Not a step: a catch-up on the session, in no more than five lines and three parts: the original task, what has happened so far, and what the agent is working on right now |
-| `sweep-flags` | Not a step: reads the flags of a space's hand-offs since its last sweep, proposes a card for each piece of work they name outside their own card that still needs doing, asks you once which to make, makes those, each related to a card that flagged it, and records the sweep |
+| `sweep-flags` | Not a step: reads the flags of a space's hand-offs since its last sweep, proposes a card for each piece of work they name outside their own card that still needs doing, asks you once which to make, makes those, each related to every card that flagged it, and records the sweep |
 
 - `sdlc-refresh`: It rewrites the Plan when only the Plan is out of date, and asks you when a Done when item would have to change.
   It changes no code.

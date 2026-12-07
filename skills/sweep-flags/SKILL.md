@@ -1,6 +1,6 @@
 ---
 name: sweep-flags
-description: Sweep a space's hand-off flags into proposed Linear cards, by reading the flags its hand-offs recorded since its last sweep with `ocnus task flags`, keeping only those that name work outside their own card, dropping each one that no longer holds on its repo's default branch or that an open card covers, merging flags about the same work into one proposal, asking the human once which cards to make, making only those, each related to a card that flagged it, and recording the sweep with `ocnus task swept`. Only the human starts it, by its name, as in `/sweep-flags my-space`; never start it on your own. It changes no repo's checkout, commits and pushes nothing, records no hand-off, and makes no card the human has not approved.
+description: Sweep a space's hand-off flags into proposed Linear cards, by reading the flags its hand-offs recorded since its last sweep with `ocnus task flags`, keeping only those that name work outside their own card, dropping each one that no longer holds on its repo's default branch or that an open card covers, merging flags about the same work into one proposal, asking the human once which cards to make, making only those, each related to every card that flagged it, and recording the sweep with `ocnus task swept`. Only the human starts it, by its name, as in `/sweep-flags my-space`; never start it on your own. It changes no repo's checkout, commits and pushes nothing, records no hand-off, and makes no card the human has not approved.
 disable-model-invocation: true
 ---
 
@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Each step of a card ends with a hand-off, and a hand-off's `flags` line says what the human should know but was not asked. Some flags name work outside the card the step was for: a test that fails as the hour turns, a stale picture, a message that names a command that is gone. The card's work leaves that work alone, as it should, and once the card closes nothing reads its flags again, so the work is lost.
 
-A sweep reads the flags a space's hand-offs recorded since its last sweep, or all of them on its first, and proposes a card for each piece of work they name outside their own card that still needs doing. It asks the human once which of those cards to make, makes the ones they approve, each related to a card that flagged it, and records the sweep, so that the next sweep reads only later hand-offs.
+A sweep reads the flags a space's hand-offs recorded since its last sweep, or all of them on its first, and proposes a card for each piece of work they name outside their own card that still needs doing. It asks the human once which of those cards to make, makes the ones they approve, each related to every card that flagged it, and records the sweep, so that the next sweep reads only later hand-offs.
 
 Only the human starts a sweep, by the skill's name, as in `/sweep-flags my-space`. Never start it on your own, and never from another skill.
 
@@ -87,17 +87,17 @@ When they approve some without saying which, ask which before you make any. When
 
 ## 8. Make the approved cards, then record the sweep
 
-Make each card the human approved, and only those, in the order you numbered them. Each goes in the Backlog of the team of a card that flagged it, the team whose key starts that card's ID, such as ABC for ABC-122, related to that card: the first of them, oldest first.
+Make each card the human approved, and only those, in the order you numbered them. Each goes in the Backlog of the team of the first card that flagged it, oldest first, the team whose key starts that card's ID, such as ABC for ABC-122, and is related to every card that flagged it, so that the human sees from it each card that ran into the work.
 
 ```
-ocnus linear new <space> --team <team> --related <card that flagged it> '<title>' <<'EOF'
+ocnus linear new <space> --team <team> --related <first card that flagged it> --related <next card that flagged it> '<title>' <<'EOF'
 <what it would do, and why>
 
 Flagged by <each card that flagged it, with the step of its hand-off>, as swept from the space's hand-offs.
 EOF
 ```
 
-The title is one argument, in quotes, and the description is on stdin. The command reads the related card first, so that it makes nothing when Linear does not have it, then makes the new card in the team's Backlog and records in Linear that it is related to that card, reading each back before it says it is done. It prints the new card's ID, as in `Made ABC-130 in Backlog: …`, its link, then `ABC-130 is now related to <card>`. A card you made waits in Backlog for the normal write-up: don't write it up or start it.
+Give `--related` once for each card that flagged the work, oldest first: once for work one card flagged, and once for each of them for work several cards flagged. A card that flagged it in two hand-offs is given once. The title is one argument, in quotes, and the description is on stdin. The command reads each related card first, so that it makes nothing when Linear does not have one of them, then makes the new card in the team's Backlog and records in Linear that it is related to each of them, reading each back before it says it is done. It prints the new card's ID, as in `Made ABC-130 in Backlog: …`, its link, then `ABC-130 is now related to <card>` for each card it is related to. A card you made waits in Backlog for the normal write-up: don't write it up or start it.
 
 Once the human has answered, whether they approved all of the cards, some or none, and each card they approved is made, record the sweep, through the `through` that section 2 kept:
 
@@ -117,9 +117,9 @@ Then tell the human what the sweep did: each card made, by its ID, with its titl
 | `ocnus task flags` says the store cannot be read, or sqlite3 is not installed | Stop, and tell the human what it said. Record nothing |
 | `git fetch origin` fails in a repo, or the repo has no `origin` | Read its default branch as the checkout knows it, `origin/<branch>` or its own default branch, and say in the question that it may be behind GitHub |
 | `ocnus task ls` fails, as for a space with no Linear team | Say so in the question, and drop no flag as covered: the human judges what an open card covers |
-| `ocnus linear` says no Linear key is saved or that Linear rejected the key, or the command isn't there | Read cards, and make each approved card, with the Linear tools instead: in the Backlog of the team, with the title and the description section 8 gives the command, and a relation of the kind related to the card that flagged it |
+| `ocnus linear` says no Linear key is saved or that Linear rejected the key, or the command isn't there | Read cards, and make each approved card, with the Linear tools instead: in the Backlog of the team, with the title and the description section 8 gives the command, and a relation of the kind related to each card that flagged it |
 | `ocnus linear new` stops without saying whether it made the card, as when it could not reach Linear, or when Linear's answer did not show the card made | A card can be made twice, and the try that stopped may have made it. Look for it before you run the command again: on the related card's `Related:` lines, which `ocnus linear read <card>` shows, and in the team's Backlog, by its title, with the Linear tools. Run it again only when the card is in neither |
-| `ocnus linear new` says it made the card, but not that it is related to the card that flagged it | Don't make it again: it would be made twice. Relate the two with the Linear tools, as a relation of the kind related. If you can't, name both cards to the human, so that they relate them in Linear |
+| `ocnus linear new` says it made the card, but not that it is related to every card that flagged it | Don't make it again: it would be made twice. It names the cards the new card is related to by then and those it is not: relate it to each of those it is not with the Linear tools, as a relation of the kind related. If you can't, name the new card and each of those to the human, so that they relate them in Linear |
 | An approved card cannot be made, by the command or the Linear tools | Tell the human which, and ask whether to record the sweep without it: a recorded sweep leaves its flag out of the next one. Record it only when they say to |
 | `ocnus task swept` says the space was swept through a later hand-off already | Another sweep of the space was recorded since you read the flags. Tell the human, and don't record it again with another number |
 | `ocnus task swept` says the newest hand-off is below `through` | Don't change the number. Run `ocnus task flags <space> --json` again, and tell the human what it gives |

@@ -3,6 +3,7 @@
 A hand-off's flags say what you should know but were not asked, and some of them name work outside the card the step was for, such as a test that fails as the hour turns or a doc that has gone stale.
 Once the card closes, nothing reads them again.
 A sweep reads them, and the `sweep-flags` skill proposes a card for each piece of work they name that still needs doing, asks you once which to make, and makes those.
+Each card it makes is related in Linear to every card whose hand-off flagged its work, so that you see from it each card that ran into that work.
 Start it yourself, by its name, in any Claude Code session, as in `/sweep-flags my-space`: Claude never starts it on its own (see [Skills](../skills.md)).
 
 `task flags` lists the flags a sweep reads, and `task swept` records that a sweep is done.

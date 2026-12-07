@@ -1624,7 +1624,9 @@ linear_block() {
 # the saved key: in the space's team, in its Backlog, where `task ls` lists
 # it, and the card list shows it with Start, like any card nobody has started.
 # The research step (sdlc-research) makes each card the human approves with
-# it too, with --related, which relates the card to the research card.
+# it too, with --related, which relates the card to the research card, and
+# so does a sweep of a space's flags (sweep-flags), with --related once for
+# each card that flagged the work.
 
 # The question for linear new: the team, by its key, with Linear's own id for
 # it and its statuses. A key names one team, so it asks for one: Linear
@@ -1655,7 +1657,39 @@ NEW_PLACE='
     | if $status == null then {state: "nobacklog"}
       else {state: "ok", team: $team, status: ($status.id | text), name: ($status.name | text)} end
   end'
-LINEAR_NEW_USAGE='usage: ocnus linear new <space> [--team <team>] [--related <card>] [--json] <title>, with the card'"'"'s description on stdin'
+LINEAR_NEW_USAGE='usage: ocnus linear new <space> [--team <team>] [--related <card>]... [--json] <title>, with the card'"'"'s description on stdin'
+
+# The cards given, as words for a message: ABC-1, ABC-1 and ABC-2, or ABC-1,
+# ABC-2 and ABC-3, with "or" in place of "and" when the first argument is or.
+#   card_words <and|or> <card>...
+card_words() {
+  local word=$1 out=''
+  shift
+  while [ "$#" -gt 0 ]; do
+    case $# in
+      1) out=$out$1 ;;
+      2) out="$out$1 $word " ;;
+      *) out="$out$1, " ;;
+    esac
+    shift
+  done
+  printf '%s' "$out"
+}
+
+# Stop linear new once the card is made but a relation is not recorded,
+# saying why, which of the cards given it is related to by then and which
+# not, and where the card is, since running it again would make it twice.
+# The lists of cards are as linear_new keeps them, space-separated.
+#   new_unrelated <"Made ABC-130 in Backlog, but"> <why> <link> <cards related> <cards not>
+new_unrelated() {
+  local so_far=''
+  # The lists are card IDs, with no spaces in them, so they split into one
+  # word each.
+  # shellcheck disable=SC2086
+  [ -z "$4" ] || so_far=" It is related to $(card_words and $4), but not to $(card_words or $5)."
+  # shellcheck disable=SC2086
+  die "$1 $2.$so_far The card is at $3: relate it to $(card_words and $5) there rather than run this again, which would make the card twice."
+}
 
 # Make a card in a space's Linear team, in its Backlog: the status of the
 # backlog kind that comes first in the team's order. The team is the space's
@@ -1665,23 +1699,27 @@ LINEAR_NEW_USAGE='usage: ocnus linear new <space> [--team <team>] [--related <ca
 # title asked for, in that status. It prints the card's ID, title, status and
 # link, or with --json one line for programs:
 #   {"id":"ABC-130","title":"…","status":"Backlog","url":"https://linear.app/…"}
-# With --related, the card it names is read first, so that a card Linear does
-# not have makes nothing. Once the card is made, it records in Linear that
-# the card is related to that one: a relation of the kind related, from the
-# card made to it, read back as linear block reads a blocker back. It prints
-# "<ID> is now related to <card>" after the link, and --json gives
-# "related":"<card>" after the rest.
+# --related may be given more than once, and a card given twice is related
+# once. Each card it names is read first, in the order given, so that a
+# card Linear does not have makes nothing. Once the card is made, it records
+# in Linear that the card is related to each of them, in the same order: a
+# relation of the kind related, from the card made to it, read back as
+# linear block reads a blocker back. It prints "<ID> is now related to
+# <card>" for each after the link, and --json gives "related" after the
+# rest: the card's ID when one card is given, and a list of them when more
+# are.
 # It makes nothing, and says why, for a space with no team, one with several
 # when none is named, a team that is not the space's, no title or no
 # description, a team with no status of the backlog kind, and a card given
 # with --related that Linear does not have, besides what linear_saved_key and
 # linear_ask stop for. A card made but not related says so, with its link,
-# since running this again would make it twice. When it fails it prints
-# nothing on stdout.
-#   ocnus linear new <space> [--team <team>] [--related <card>] [--json] <title>
+# since running this again would make it twice, and names the cards it is
+# related to by then and those it is not. When it fails it prints nothing on
+# stdout.
+#   ocnus linear new <space> [--team <team>] [--related <card>]... [--json] <title>
 linear_new() {
-  local name=${1:-} team='' related='' related_id='' json=0 title='' titled=0 dir keys key list body vars data place made check
-  local unrelated='' id='' url='' made_so='' undone='' rel=''
+  local name=${1:-} team='' related='' related_ids='' json=0 title='' titled=0 dir keys key list body vars data place made check
+  local unrelated='' id='' url='' uuid='' made_so='' rel='' card found to recorded='' left='' relate='relate the two' related_or=''
   local -a teams=()
   [ "$#" -ge 1 ] || die "$LINEAR_NEW_USAGE"
   shift
@@ -1695,7 +1733,9 @@ linear_new() {
       --related)
         [ "$#" -ge 2 ] || die "$LINEAR_NEW_USAGE"
         [[ $2 =~ $CARD_RE ]] || die "'$2' is not a card ID like ABC-122. Nothing was made."
-        related=$(printf '%s' "$2" | tr '[:lower:]' '[:upper:]')
+        card=$(printf '%s' "$2" | tr '[:lower:]' '[:upper:]')
+        # The cards to relate the new one to, in the order given, each once.
+        in_list "$card" "$related" || related=${related:+$related }$card
         shift
         ;;
       --json) json=1 ;;
@@ -1749,11 +1789,18 @@ linear_new() {
     team=${teams[0]}
   fi
   key=$(linear_saved_key) || exit 1
-  # The card to relate the new one to, before anything is made.
+  # Each card to relate the new one to, read before anything is made, and
+  # Linear's own id for each, in the same order.
   if [ -n "$related" ]; then
-    related_id=$(block_card "$key" "$related" 'Nothing was made.') || exit 1
-    related_id=$(printf '%s' "$related_id" | jq -r '.id')
-    unrelated=" It is not related to $related: relate the two in Linear rather than run this again, which would make the card twice."
+    for card in $related; do
+      found=$(block_card "$key" "$card" 'Nothing was made.') || exit 1
+      related_ids="$related_ids $(printf '%s' "$found" | jq -r '.id')"
+    done
+    case $related in *' '*) relate='relate it to each of them' ;; esac
+    # The cards are card IDs, with no spaces in them.
+    # shellcheck disable=SC2086
+    related_or=$(card_words or $related)
+    unrelated=" It is not related to $related_or: $relate in Linear rather than run this again, which would make the card twice."
   fi
   data=$(linear_ask "$key" "$NEW_TEAM_QUERY" "$(jq -cn --arg team "$team" '{team: $team}')") || exit 1
   # Judged by what jq prints: some versions exit zero on an empty answer.
@@ -1783,7 +1830,7 @@ linear_new() {
     ok) ;;
     title) die "Linear made $(printf '%s' "$check" | jq -r "$PLAIN_DEF"' .id | plain'), but its answer shows it with another title than '$title'. Look at it in Linear.$unrelated" ;;
     status) die "Linear made $(printf '%s' "$check" | jq -r "$PLAIN_DEF"' .id | plain'), but its answer shows it in $(printf '%s' "$check" | jq -r "$PLAIN_DEF"' .now | plain'), not in $(printf '%s' "$place" | jq -r "$PLAIN_DEF"' .name | plain'). Look at it in Linear.$unrelated" ;;
-    *) die "Linear's answer did not show the card made. Look in team $team's Backlog in Linear before you run this again, or the card may be made twice.${related:+ If it is there, it is not related to $related: relate the two in Linear.}" ;;
+    *) die "Linear's answer did not show the card made. Look in team $team's Backlog in Linear before you run this again, or the card may be made twice.${related:+ If it is there, it is not related to $related_or: $relate in Linear.}" ;;
   esac
   if [ -n "$related" ]; then
     id=$(printf '%s' "$check" | jq -r "$PLAIN_DEF"' .id | plain')
@@ -1791,22 +1838,41 @@ linear_new() {
     # The card is made by now, so a failure from here on says so, with where
     # it is: running this again would make it twice.
     made_so="Made $id in $(printf '%s' "$check" | jq -r "$PLAIN_DEF"' .status | plain'), but"
-    undone="The card is at $url: relate it to $related there rather than run this again, which would make the card twice."
-    # SLICE_BLOCK records a relation of the kind its input names.
-    vars=$(printf '%s' "$check" | jq -c --arg to "$related_id" '{input: {issueId: .uuid, relatedIssueId: $to, type: "related"}}')
-    rel=$(linear_ask "$key" "$SLICE_BLOCK" "$vars" 2>&1) ||
-      die "$made_so could not record it as related to $related: $(first_sentence "$rel"). $undone"
-    [ "$(printf '%s' "$rel" | jq -r --arg from "$(printf '%s' "$check" | jq -r '.uuid')" --arg to "$related_id" '
-        .issueRelationCreate.issueRelation | type == "object" and .type? == "related"
-          and .issue.id? == $from and .relatedIssue.id? == $to' 2>/dev/null)" = true ] ||
-      die "$made_so Linear did not record it as related to $related, as its answer shows. $undone"
+    uuid=$(printf '%s' "$check" | jq -r '.uuid')
+    # Each relation, in the order the cards were given, read back before the
+    # next. recorded holds the cards related by now, and left the rest, from
+    # the one being recorded on.
+    left=$related
+    # The ids are Linear's, with no spaces in them, one for each card, in the
+    # same order.
+    # shellcheck disable=SC2086
+    set -- $related_ids
+    for card in $related; do
+      to=$1
+      shift
+      # SLICE_BLOCK records a relation of the kind its input names.
+      vars=$(jq -cn --arg from "$uuid" --arg to "$to" '{input: {issueId: $from, relatedIssueId: $to, type: "related"}}')
+      rel=$(linear_ask "$key" "$SLICE_BLOCK" "$vars" 2>&1) ||
+        new_unrelated "$made_so" "could not record it as related to $card: $(first_sentence "$rel")" "$url" "$recorded" "$left"
+      [ "$(printf '%s' "$rel" | jq -r --arg from "$uuid" --arg to "$to" '
+          .issueRelationCreate.issueRelation | type == "object" and .type? == "related"
+            and .issue.id? == $from and .relatedIssue.id? == $to' 2>/dev/null)" = true ] ||
+        new_unrelated "$made_so" "Linear did not record it as related to $card, as its answer shows" "$url" "$recorded" "$left"
+      recorded=${recorded:+$recorded }$card
+      left=${left#"$card"}
+      left=${left# }
+    done
   fi
   if [ "$json" = 1 ]; then
-    printf '%s\n' "$check" | jq -c --arg related "$related" \
-      '{id, title, status, url} + (if $related == "" then {} else {related: $related} end)'
+    # related is the one card's ID when one card was given, and a list when
+    # more were.
+    printf '%s\n' "$check" | jq -c --arg related "$related" '
+      ($related | split(" ") | map(select(. != ""))) as $cards
+      | {id, title, status, url}
+        + (if ($cards | length) == 0 then {} elif ($cards | length) == 1 then {related: $cards[0]} else {related: $cards} end)'
   else
     printf '%s' "$check" | jq -r "$PLAIN_DEF"' "Made \(.id | plain) in \(.status | plain): \(.title | plain)", (.url | plain)'
-    [ -z "$related" ] || say "$id is now related to $related"
+    for card in $related; do say "$id is now related to $card"; done
   fi
 }
 
@@ -2714,6 +2780,6 @@ cmd_linear() {
     place) shift; linear_place "$@" ;;
     archive) shift; linear_archive_cmd "$@" ;;
     moves) shift; linear_moves_cmd "$@" ;;
-    *) die "usage: ocnus linear key, or: ocnus linear read <card> [--json], or: ocnus linear place <card> [--json], or: ocnus linear type <card> <feat|fix|chore|research>, or: ocnus linear section <card> <Specification|Plan|Breakdown|Review|Question|Findings|Notes> [--replace], or: ocnus linear slices <card>, or: ocnus linear block <card> <blocker>..., or: ocnus linear new <space> [--team <team>] [--related <card>] [--json] <title>, or: ocnus linear edit <card> [--title <title>] [--description], or: ocnus linear move <card> <approved|started|review|done|canceled>, or: ocnus linear archive [on|off|--json], or: ocnus linear moves <team> [<move> <status|leave|--clear>] (see: ocnus help)" ;;
+    *) die "usage: ocnus linear key, or: ocnus linear read <card> [--json], or: ocnus linear place <card> [--json], or: ocnus linear type <card> <feat|fix|chore|research>, or: ocnus linear section <card> <Specification|Plan|Breakdown|Review|Question|Findings|Notes> [--replace], or: ocnus linear slices <card>, or: ocnus linear block <card> <blocker>..., or: ocnus linear new <space> [--team <team>] [--related <card>]... [--json] <title>, or: ocnus linear edit <card> [--title <title>] [--description], or: ocnus linear move <card> <approved|started|review|done|canceled>, or: ocnus linear archive [on|off|--json], or: ocnus linear moves <team> [<move> <status|leave|--clear>] (see: ocnus help)" ;;
   esac
 }
