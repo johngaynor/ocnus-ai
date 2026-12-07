@@ -1,6 +1,6 @@
 # Stand-in tools: a command that only logs its calls, a PATH without a
-# command, and stand-ins for just, jq, sleep, ps, getconf and time. Sourced
-# by test/run.sh.
+# command, and stand-ins for just, jq, sleep, ps, getconf, time and
+# caffeinate. Sourced by test/run.sh.
 
 # A stub command that logs its arguments and exits with the given code.
 stub() {
@@ -136,3 +136,31 @@ STUB
 }
 # The calls made to the stand-in time.
 time_calls() { cat "$TMP/time-calls.log" 2>/dev/null; }
+
+# A stand-in for macOS's caffeinate, which `ocnus tests run` starts to keep
+# the Mac awake while its command runs, so that no case holds this machine
+# awake. It takes `caffeinate -i -w <pid>`, writes its arguments to
+# caffeinate-calls.log and the pid of the process that started it to
+# caffeinate-parents.log, a call to a line, waits until the process <pid> has
+# gone, as caffeinate -w does, then writes <pid> to caffeinate-ended.log and
+# exits. It sleeps with the real sleep, whatever stand-in a case has.
+stub_caffeinate() {
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'STUB'; } > "$TMP/bin/caffeinate"
+echo "$*" >> "$T/caffeinate-calls.log"
+echo "$PPID" >> "$T/caffeinate-parents.log"
+pid=
+while [ "$#" -gt 0 ]; do
+  case $1 in
+    -w) pid=${2:-}; shift; [ "$#" = 0 ] || shift ;;
+    *) shift ;;
+  esac
+done
+if [ -n "$pid" ]; then
+  while kill -0 "$pid" 2>/dev/null; do PATH=/usr/bin:/bin sleep 0.05; done
+fi
+echo "$pid" >> "$T/caffeinate-ended.log"
+STUB
+  chmod +x "$TMP/bin/caffeinate"
+}
+# The calls made to the stand-in caffeinate.
+caffeinate_calls() { cat "$TMP/caffeinate-calls.log" 2>/dev/null; }

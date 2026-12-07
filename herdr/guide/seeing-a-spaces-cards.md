@@ -34,7 +34,7 @@ ocnus task ls <space> [--json]
   It says when the key works, when none is saved, when Linear rejects it, and when it could not be checked.
   For a key that works, it also checks whether the key can change cards, with a change that changes nothing.
   A rejected key and a key that cannot change cards make it exit non-zero.
-  See [Keeping a machine up to date](keeping-a-machine-up-to-date.md).
+  See [Setting up a machine: checking a machine](../../guide/setting-up/install.md#checking-a-machine).
 - **When it cannot list, it says which thing is wrong:** no key saved, a key Linear rejects, Linear out of reach, something between this machine and Linear answering for it (a proxy's or a firewall's page), a space with no team, a `teams` file it cannot read, a line of that file that is not a team key, or a team key Linear does not have.
 - **The `teams` file can be edited by hand.**
   Keys may be in lower case, a `#` starts a comment, and blank lines and white space are skipped.

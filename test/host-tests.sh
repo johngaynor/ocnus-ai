@@ -254,6 +254,183 @@ case_tests_run_records_nothing_outside_a_task() {
   [ -z "$(time_calls)" ] || fail "ran the command under time: $(time_calls)"
 }
 
+# --- keeping the Mac awake ----------------------------------------------------
+
+# Wait until the stand-in caffeinate has been called $1 times, or fail after
+# 10 seconds: `tests run` starts it in the background.
+hold_calls() {
+  local f=$TMP/caffeinate-calls.log n=0
+  until [ -f "$f" ] && [ "$(grep -c '' "$f")" -ge "$1" ]; do
+    [ "$n" -lt 200 ] || return 1
+    sleep 0.05
+    n=$((n + 1))
+  done
+}
+# Wait until the stand-in caffeinate has ended its hold on the process $1, or
+# fail after 10 seconds.
+hold_ended() {
+  local n=0
+  until grep -qx -- "$1" "$TMP/caffeinate-ended.log" 2>/dev/null; do
+    [ "$n" -lt 200 ] || return 1
+    sleep 0.05
+    n=$((n + 1))
+  done
+}
+# The stand-in caffeinate's processes still going, a line each.
+holds_going() {
+  local all
+  all=$(ps -A -o pid=,args= 2>/dev/null) || all=
+  grep -F -- "$TMP/bin/caffeinate" <<< "$all" || true
+}
+
+# While the command runs, the wait for its turn in the test queue included,
+# the Mac is held awake: caffeinate holds off idle sleep for as long as the
+# process of `tests run`, $pid, is there. The suite waits on a file, as a run
+# waiting its turn does. The hold is not that process's own child, so that a
+# command that waits for all its children does not wait for it, and its CPU
+# is not counted in the run's watch_secs.
+case_tests_run_keeps_the_mac_awake_while_it_runs() {
+  run_demo
+  stub_time 1.00 0.50 0.10 1048576
+  cat > "$TMP/suite" <<EOF
+#!/usr/bin/env bash
+: > "$TMP/suite-started"
+until [ -e "$TMP/suite-go" ]; do sleep 0.05; done
+echo let go
+exit 3
+EOF
+  local pid code=0 n=0
+  (cd "$WT" && exec "$E" tests run "$TMP/suite" </dev/null >"$TMP/out" 2>&1) &
+  pid=$!
+  until [ -e "$TMP/suite-started" ] || [ "$n" -ge 200 ]; do sleep 0.05; n=$((n + 1)); done
+  [ -e "$TMP/suite-started" ] || fail "the command did not start"
+  hold_calls 1 || fail "did not hold the Mac awake while the command waited"
+  [ "$(caffeinate_calls)" = "-i -w $pid" ] || fail "did not hold off idle sleep for the process of tests run, $pid: $(caffeinate_calls)"
+  [ ! -e "$TMP/caffeinate-ended.log" ] || fail "the hold ended while the command was still running"
+  [ "$(cat "$TMP/caffeinate-parents.log")" != "$pid" ] || fail "the hold is a child of the process of tests run"
+  touch "$TMP/suite-go"
+  wait "$pid" || code=$?
+  [ "$code" = 3 ] || fail "exited $code, not 3 as the command did"
+  [ "$(cat "$TMP/out")" = 'let go' ] || fail "did not print what the command printed: $(cat "$TMP/out")"
+  hold_ended "$pid" || fail "the hold did not end once tests run had"
+  [ "$(host_sql 'select count(*) from test_runs where ended is not null;')" = 1 ] || fail "did not record the run: $(test_runs)"
+}
+
+# Every run gets the hold, recorded or not: in each of run_outside's ways,
+# and with recording off, the stand-in is called for the process of `tests
+# run`, and ends once that process has.
+case_tests_run_keeps_the_mac_awake_unrecorded() {
+  run_demo
+  stub_time 1.00 0.50 0.10 1048576
+  mkdir -p "$TMP/elsewhere"
+  git init -q -b main "$TMP/other"
+  local out code how runs=0 flag w pid
+  for how in 'no card' 'no space' 'not a card' 'no such space' 'outside a repo' "another space's repo" 'the env file'; do
+    code=0
+    out=$(run_outside "$how") || code=$?
+    rm -f "$(env_file)"
+    [ "$code" = 5 ] || fail "$how: exited $code, not 5 as the command did"
+    [ "$out" = 'out in' ] || fail "$how: did not print what the command printed: $out"
+    runs=$((runs + 1))
+  done
+  [ "$(host_sql 'select count(*) from test_runs;')" = 0 ] || fail "recorded a run: $(test_runs)"
+  "$E" host off >/dev/null 2>&1 || fail "host off exited non-zero"
+  code=0
+  out=$(cd "$WT" && printf 'in\n' | "$E" tests run "$TMP/suite" 4 off) || code=$?
+  [ "$code" = 4 ] || fail "recording off: exited $code, not 4 as the command did"
+  [ "$out" = 'off in' ] || fail "recording off: did not print what the command printed: $out"
+  runs=$((runs + 1))
+  [ -z "$(time_calls)" ] || fail "ran the command under time: $(time_calls)"
+  hold_calls "$runs" || fail "did not hold the Mac awake for each of the $runs runs: $(caffeinate_calls)"
+  [ "$(grep -cEx -- '-i -w [1-9][0-9]*' "$TMP/caffeinate-calls.log")" = "$runs" ] ||
+    fail "did not hold off idle sleep for the process of each run: $(caffeinate_calls)"
+  while read -r flag w pid; do
+    hold_ended "$pid" || fail "the hold on $pid did not end once its tests run had"
+  done < "$TMP/caffeinate-calls.log"
+}
+
+# The hold lasts no longer than the command: once `tests run` has ended,
+# after a pass, a failure or a TERM, recorded and not, its hold has ended
+# too, and no stand-in is left going.
+case_tests_run_lets_the_mac_sleep_once_the_command_ends() {
+  run_demo
+  stub_time 1.00 0.50 0.10 1048576
+  cat > "$TMP/loop" <<EOF
+#!/usr/bin/env bash
+trap 'exit 143' TERM
+: > "$TMP/loop-started"
+while :; do sleep 0.1; done
+EOF
+  chmod +x "$TMP/loop"
+  local how want pid code n
+  for how in recorded unrecorded; do
+    [ "$how" = recorded ] || "$E" host off >/dev/null 2>&1 || fail "host off exited non-zero"
+    for want in 0 3; do
+      (cd "$WT" && exec "$E" tests run "$TMP/suite" "$want" </dev/null >/dev/null) &
+      pid=$!
+      code=0
+      wait "$pid" || code=$?
+      [ "$code" = "$want" ] || fail "$how: exited $code, not $want as the command did"
+      hold_ended "$pid" || fail "$how: the hold did not end once tests run exited $want"
+    done
+    rm -f "$TMP/loop-started"
+    (cd "$WT" && exec "$E" tests run "$TMP/loop" </dev/null >/dev/null 2>&1) &
+    pid=$!
+    n=0
+    until [ -e "$TMP/loop-started" ] || [ "$n" -ge 200 ]; do sleep 0.05; n=$((n + 1)); done
+    [ -e "$TMP/loop-started" ] || fail "$how: the command did not start"
+    kill -TERM "$pid"
+    code=0
+    wait "$pid" || code=$?
+    [ "$code" = 143 ] || fail "$how: exited $code, not 143 as the command did"
+    hold_ended "$pid" || fail "$how: the hold did not end once tests run was stopped"
+    [ "$how" = unrecorded ] || [ "$(host_sql 'select count(*) from test_runs where ended is not null;')" = 3 ] ||
+      fail "did not record the runs: $(test_runs)"
+  done
+  [ "$(grep -c '' "$TMP/caffeinate-calls.log" 2>/dev/null)" = 6 ] || fail "did not hold the Mac awake for each run: $(caffeinate_calls)"
+  [ -z "$(holds_going)" ] || fail "left a hold going: $(holds_going)"
+}
+
+# On Linux, and on a Mac with no caffeinate, the command runs as it does
+# without the hold, recorded or not: its stdout, its stderr and its exit
+# code are its own, and nothing else is printed. Recorded, bash 3.2 at times
+# warns, `run_pending_traps: bad value in trap_list[15]`, as `tests run`
+# stops its sampler with a TERM: that comes from recording, with or without
+# the hold, so it is left out of stderr.
+case_tests_run_runs_as_before_without_caffeinate() {
+  run_demo
+  stub_time 1.00 0.50 0.10 1048576
+  mkdir -p "$TMP/elsewhere"
+  cat > "$TMP/both" <<'EOF'
+#!/usr/bin/env bash
+line=
+read -r line || true
+echo "out $line"
+echo "err $line" >&2
+exit 6
+EOF
+  chmod +x "$TMP/both"
+  local how where code err
+  for how in Linux 'no caffeinate'; do
+    if [ "$how" = Linux ]; then
+      echo Linux > "$TMP/host/uname"
+    else
+      rm -f "$TMP/host/uname"
+      hide_cmd caffeinate
+    fi
+    for where in "$WT" "$TMP/elsewhere"; do
+      code=0
+      (cd "$where" && printf 'in\n' | "$E" tests run "$TMP/both") >"$TMP/out" 2>"$TMP/err" || code=$?
+      [ "$code" = 6 ] || fail "$how, in $where: exited $code, not 6 as the command did"
+      [ "$(cat "$TMP/out")" = 'out in' ] || fail "$how, in $where: did not print the command's stdout alone: $(cat "$TMP/out")"
+      err=$(grep -v ': warning: run_pending_traps: ' "$TMP/err") || err=
+      [ "$err" = 'err in' ] || fail "$how, in $where: did not print the command's stderr alone: $(cat "$TMP/err")"
+    done
+  done
+  [ -z "$(caffeinate_calls)" ] || fail "held the Mac awake: $(caffeinate_calls)"
+  [ "$(host_sql 'select count(*) from test_runs;')" = 2 ] || fail "did not record the runs in the task's worktree: $(test_runs)"
+}
+
 # A run with no end whose process has gone, as after kill -9, is ended by
 # the recorder at its next reading, as cut short, with the CPU the recorder
 # counted of it as its CPU. api's, 610, under the agent's harness, used 2

@@ -400,10 +400,19 @@ etime_secs() {
 # as recording's own CPU, the fingerprint's shasum included. On INT, TERM or
 # HUP, the signal goes on to the command, the row gets its end at once, then
 # its figures once the job has ended.
+#
+# On macOS, every run keeps the Mac awake, recorded or not (tests_awake): a
+# hold that stops idle sleep is taken before anything else, and lasts as
+# long as this command's process. Unrecorded, that process becomes the
+# command, so the hold lasts as long as the command; recorded, it is the
+# shell that waits for the job and writes its row. Either way it covers the
+# command's wait for its turn in the test queue, which test/run.sh waits
+# inside the command.
 TESTS_JOB='' TESTS_ID='' TESTS_GOT=''
 tests_run() {
   local out started ended sampler='' code again figures secs cpu peak watch cmd
   [ "$#" -gt 0 ] || die "$TESTS_RUN_USAGE"
+  tests_awake
   tests_run_repo || exec "$@"
   host_table >/dev/null 2>&1 || true
   # time writes into this file. Made here, just before the job starts, so
@@ -488,6 +497,24 @@ tests_run() {
   fi
   rm -f "$out"
   exit "$code"
+}
+
+# Keep the Mac awake while a test run goes (tests_run): on macOS, as `host
+# on` tells it, with caffeinate on the PATH, start `caffeinate -i -w <this
+# process>`, which holds off idle sleep until this process has ended, the
+# command it may become with exec included. It is held by the process, not
+# run around the command, so the command runs, exits and gets its signals as
+# it would without it. It is started from a subshell that exits at once, so
+# it is not a child of this process, nor of the command it becomes: a command
+# that waits for all its children does not wait for it, and its CPU is not in
+# the run's watch_secs. It gets no stdin and prints nothing. On any other
+# machine, or with no caffeinate, the command runs as it would without it.
+tests_awake() {
+  local os
+  os=$(uname -s 2>/dev/null) || os=
+  [ "$os" = Darwin ] || return 0
+  type -P caffeinate >/dev/null 2>&1 || return 0
+  (caffeinate -i -w "$$" </dev/null >/dev/null 2>&1 &)
 }
 
 # Set TESTS_CARD and TESTS_REPO to the card and repo a test run run here is

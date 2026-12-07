@@ -99,7 +99,7 @@ ocnus linear edit <card> [--title <title>] [--description]  # the new descriptio
   Everything that lists or counts agents asks herdr-core for a space's terminals by `ocnus.space`, or finds a card's tab among the space's tabs by the card's ID, which Brainstorm never is, so `task log`, the card list, Needs you, Steps, the Step counts section, the Cards panel and `ocnus host` read the same with it running, and the recorder does not count it.
   Starting it wakes neither the recorder nor ocnus's watch on the merges.
 - **It runs on your own model and effort**, with no phase profile: the model, effort, tools and MCP servers Claude Code has for you.
-  It follows the billing setting, as the agents do (see [Billing](billing.md)), and its status line saves the usage limits for the Usage section, as an agent's does, but adds nothing to the cost file, since it has no card.
+  It follows the billing setting, as the agents do (see [Setting up a machine: billing](../../guide/setting-up/billing.md)), and its status line saves the usage limits for the Usage section, as an agent's does, but adds nothing to the cost file, since it has no card.
   Another harness, set with `OCNUS_HARNESS`, is started as it is, with none of these flags.
 - **When there is no chat, the header says why**, in place of the space's line: `This space is not an ocnus space.`, or what `ocnus brainstorm` said, such as that herdr-core is not running or that the harness is not on your PATH.
   The header shows the space's line only while the block shows the chat.

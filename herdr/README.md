@@ -30,9 +30,8 @@ Shared setup for the [Herdr](https://herdr.dev) desktop app: mods (panels) and l
 
 - [Changing things](guide/changing-things.md)
 - [How it works](guide/how-it-works.md)
-- [Keeping a machine up to date](guide/keeping-a-machine-up-to-date.md)
 - [ocnus's variables](guide/ocnuss-variables.md)
-- [Set up a clean machine](guide/set-up-a-clean-machine.md)
+- [Setting up a machine](../guide/setting-up/install.md)
 - [What a repo provides](guide/what-a-repo-provides.md)
 
 ## Tasks
@@ -74,12 +73,12 @@ Shared setup for the [Herdr](https://herdr.dev) desktop app: mods (panels) and l
 
 ## Agent settings
 
-- [Agent settings](guide/agent-settings.md)
-- [Archiving merged cards](guide/archiving-merged-cards.md)
-- [Billing](guide/billing.md)
-- [Starting blocked cards](guide/starting-blocked-cards.md)
-- [Test runs one at a time](guide/test-runs-one-at-a-time.md)
-- [The breakdown approval](guide/the-breakdown-approval.md)
+- [Setting up a machine: archiving](../guide/setting-up/archiving.md)
+- [Setting up a machine: billing](../guide/setting-up/billing.md)
+- [Setting up a machine: test runs](../guide/setting-up/test-runs.md)
+- [Setting up a machine: the breakdown approval](../guide/setting-up/breakdown-approval.md)
+- [Setting up a machine: the chain](../guide/setting-up/chain.md)
+- [Setting up a machine: the profiles](../guide/setting-up/profiles.md)
 
 ## Recording the host
 
