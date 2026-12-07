@@ -1225,6 +1225,41 @@ host_day() {
   [ "$ok" = 1 ] && [ -n "$DAY_START" ] && [ -n "$DAY_END" ]
 }
 
+# Set PERIOD_START to the first second of the period $1, as HOST_PERIODS
+# says it: <n>d or <n>h back from now, a local day, or two days and every day
+# between. PERIOD_END is the first second after it, which is now for a
+# period back from now, and PERIOD_NOW the now it was measured from. A
+# period it cannot read stops it, saying why. `host report` reads the
+# readings over a period, and `task report` the cards merged in one
+# (review.sh).
+#   period_bounds <period>
+PERIOD_START='' PERIOD_END='' PERIOD_NOW=''
+period_bounds() {
+  local period=$1 n first last
+  PERIOD_NOW=$(date +%s)
+  case $period in
+    *d | *h)
+      n=${period%?}
+      case $n in '' | 0* | *[!0-9]*) die "'$period' is not a period: $HOST_PERIODS." ;; esac
+      [ "${#n}" -le 6 ] || die "'$period' is not a period: $HOST_PERIODS."
+      if [ "${period#"$n"}" = d ]; then PERIOD_START=$((PERIOD_NOW - n * 86400)); else PERIOD_START=$((PERIOD_NOW - n * 3600)); fi
+      PERIOD_END=$PERIOD_NOW
+      ;;
+    *..*)
+      first=${period%%..*} last=${period#*..}
+      host_day "$first" || die "'$first' is not a date like 2026-11-29: $HOST_PERIODS."
+      PERIOD_START=$DAY_START
+      host_day "$last" || die "'$last' is not a date like 2026-11-29: $HOST_PERIODS."
+      PERIOD_END=$DAY_END
+      [ "$PERIOD_START" -lt "$PERIOD_END" ] || die "'$period' ends before it starts: give the earlier day first."
+      ;;
+    *)
+      host_day "$period" || die "'$period' is not a period: $HOST_PERIODS."
+      PERIOD_START=$DAY_START PERIOD_END=$DAY_END
+      ;;
+  esac
+}
+
 # How the host worked over a period, in its numbers alone: how much of the
 # period was recorded, in all and on each day, with time with no reading
 # shown as missing, never as idle (host_report_sql). Then the host's numbers
@@ -1232,34 +1267,14 @@ host_day() {
 # repo (host_work_sql), and it ends with where the steps' time went, by step
 # (host_split_sql). It ranks nothing, and names no card.
 host_report() {
-  local period=${1:-7d} now start end n first last row have
+  local period=${1:-7d} now start end n row have
   # A card's readings, as JSON, are a form of their own.
   for n in "$@"; do
     case $n in --card | --json) host_card "$@"; return ;; esac
   done
   [ "$#" -le 1 ] || die "$HOST_USAGE"
-  now=$(date +%s)
-  case $period in
-    *d | *h)
-      n=${period%?}
-      case $n in '' | 0* | *[!0-9]*) die "'$period' is not a period: $HOST_PERIODS." ;; esac
-      [ "${#n}" -le 6 ] || die "'$period' is not a period: $HOST_PERIODS."
-      if [ "${period#"$n"}" = d ]; then start=$((now - n * 86400)); else start=$((now - n * 3600)); fi
-      end=$now
-      ;;
-    *..*)
-      first=${period%%..*} last=${period#*..}
-      host_day "$first" || die "'$first' is not a date like 2026-11-29: $HOST_PERIODS."
-      start=$DAY_START
-      host_day "$last" || die "'$last' is not a date like 2026-11-29: $HOST_PERIODS."
-      end=$DAY_END
-      [ "$start" -lt "$end" ] || die "'$period' ends before it starts: give the earlier day first."
-      ;;
-    *)
-      host_day "$period" || die "'$period' is not a period: $HOST_PERIODS."
-      start=$DAY_START end=$DAY_END
-      ;;
-  esac
+  period_bounds "$period"
+  now=$PERIOD_NOW start=$PERIOD_START end=$PERIOD_END
   [ "$start" -lt "$now" ] || die "'$period' has not started yet, so it has no readings."
   [ "$end" -le "$now" ] || end=$now
   if [ ! -d "$HOST_DIR" ]; then

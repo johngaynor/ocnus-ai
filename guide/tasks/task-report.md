@@ -1,0 +1,60 @@
+# Tasks: `task report`
+
+`task report` says how much of your time the cards merged in a period took, from the hand-offs their agents recorded.
+For each card, it gives the rounds of the review step the card took to pass, the questions it asked you and the time it waited on you for your answers, then the totals for the period.
+So a change to how cards are built can be shown to save your time, not move it, by a report on a period before the change and one after it:
+
+```sh
+ocnus task report my-space
+```
+
+```
+Cards merged in 'my-space' from 2026-11-06 12:00 to 2026-12-06 12:00 (30d), newest first:
+  ABC-131  merged 2026-12-04 16:20  not reviewed      1 question    waited 2m 00s
+  ABC-122  merged 2026-12-02 10:41  2 review rounds   2 questions   waited 15m 00s
+In all, 2 cards:
+  review rounds to pass  2 over 1 reviewed card, 2.0 per reviewed card
+  questions              3, 1.5 per card
+  waiting on the human   17m 00s, 8m 30s per card
+```
+
+The period comes after the space, in the words `host report` takes: `<n>d` or `<n>h` back from now, like `7d` or `12h`, a day, like `2026-11-29`, or two days and every day between, like `2026-11-01..2026-11-29`.
+With none, it is `30d`, the 30 days back from now.
+A day is a local one, and a period that reaches now ends now.
+
+## What it counts
+
+A card is in the report when it merged in the period: when ocnus's watch recorded the merge of its pull requests, or, for a card that was sliced, the merge of its last slice.
+A card you closed before it was built did not merge, and is not in it.
+Each card's numbers are those of all its hand-offs up to its merge, from its write-up on, whenever they were recorded:
+
+- **Review rounds.**
+  How many times the review step checked the card's work until it passed it, the pass included: 1 when it passed the first time, and one more for each time it sent the work back to the build step.
+  A round after the pass, such as one after the default branch was merged in before the push, counts for nothing.
+  A card with no review step of its own, such as a card that was sliced, whose slices each have theirs, is `not reviewed`.
+- **Questions.**
+  Every question its agents asked you, as `needs-human`, from every step, and those ocnus's watch asked about it.
+- **Waiting on the human.**
+  The time from each question to your answer, all added up, as `task log` shows each one as `waited`.
+
+The totals give how many cards merged, the review rounds to pass per reviewed card, over the cards that had a review step, and the questions and the waiting in all and per card.
+
+A period with no card merged in it says so: `No card merged in 'my-space' from 2026-12-05 00:00 to 2026-12-06 00:00 (2026-12-05).`
+
+## Every space at once
+
+With `--all` in the space's place, `ocnus task report --all` covers every space `ocnus space ls` lists, as one report: each card's line starts with its space's name, and the totals are those of every space.
+With no card merged in any space in the period, it says `No card merged in any space`, and the period.
+
+## With `--json`
+
+With `--json`, it prints the report as one line of JSON for programs, so that a program can compare two periods:
+
+- `spaces`, the spaces it covers, `period`, as it was given, and `from` and `to`, the period's first second and the second it ends at, in UTC.
+- `cards`, newest merge first, each with its `space`, `card`, `merged`, the time of its merge, `rounds`, `null` for a card not reviewed, `questions`, and `waited_seconds` with `waited` in words.
+- `totals`, with `cards`, `reviewed`, `rounds`, `rounds_per_reviewed`, `questions`, `questions_per_card`, `waited_seconds`, `waited`, `waited_per_card_seconds` and `waited_per_card`.
+  A number per card, or per reviewed card, is `null` when there is no card to divide by.
+
+With no card merged, `cards` is `[]`, and the totals are 0.
+
+`task report` only reads the hand-off store, so it changes nothing, and a worktree's copy of ocnus runs it too.

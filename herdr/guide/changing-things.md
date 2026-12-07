@@ -25,6 +25,7 @@
   - `task events`
   - `task log`
   - `task ls`
+  - `task report`
   - `tests` alone or with `--json`
   - `usage` alone or with `--json`
 
