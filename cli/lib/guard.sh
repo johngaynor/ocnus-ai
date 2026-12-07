@@ -83,7 +83,7 @@ is_read() {
       ;;
     task)
       case ${2:-} in
-        ls | list | log | report | findings | asks | events | stack) return 0 ;;
+        ls | list | log | report | findings | flags | asks | events | stack) return 0 ;;
         *) return 1 ;;
       esac
       ;;

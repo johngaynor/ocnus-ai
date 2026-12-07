@@ -115,6 +115,11 @@ Usage:
                                        which of their bugs it finds now, and how many in all
   ocnus task replay --all [<card>] [--json]
                                        the same for every space at once, each miss with its space
+  ocnus task flags <space> [--json]    list the flags of the space's hand-offs since its last sweep,
+                                       oldest first, and the hand-off a sweep goes through, for the
+                                       sweep-flags skill to propose cards from
+  ocnus task swept <space> <through>   record the sweep through that hand-off, once you have
+                                       answered it, so that the next task flags starts after it
   ocnus task asks <space> [--json]     list the questions that wait on you in the space, each with
                                        its card, its kind, its options and when it was asked: an
                                        approval, a merge, an agent's own question or a Claude Code
@@ -188,12 +193,13 @@ Usage:
   ocnus linear block <card> <blocker>...
                                        record in Linear that each blocker blocks the card, skipping
                                        one it has already; it removes none
-  ocnus linear new <space> [--team <team>] [--related <card>] [--json] <title>
+  ocnus linear new <space> [--team <team>] [--related <card>]... [--json] <title>
                                        make a card in the space's Linear team, in its Backlog, with
                                        the title and the description on stdin; in a space with
-                                       several teams, --team names the card's, and --related
-                                       records it as related to the card named, which Linear
-                                       has to have before anything is made (--json for programs)
+                                       several teams, --team names the card's, and --related,
+                                       which may be given more than once, records it as related
+                                       to each card named, which Linear has to have before
+                                       anything is made (--json for programs)
   ocnus linear edit <card> [--title <title>] [--description]
                                        change a card's title, its description, on stdin, or both,
                                        whatever its status, and leave the rest of the card as it is
