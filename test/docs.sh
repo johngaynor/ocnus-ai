@@ -397,6 +397,8 @@ merged_docs() {
     guide/tasks/task-start.md herdr/guide/starting-the-work/moving-the-card.md Tasks Tasks \
     guide/tasks/task-start.md herdr/guide/starting-the-work/overview.md Tasks Tasks \
     guide/tasks/task-start.md herdr/guide/starting-the-work/the-tab-and-agent.md Tasks Tasks \
+    guide/tasks/the-brainstorm-chat.md herdr/guide/the-brainstorm-chat.md Tasks 'The Brainstorm chat' \
+    guide/tasks/the-chain.md herdr/guide/the-chain.md Tasks Tasks \
     guide/tasks/the-skills-and-linear.md herdr/guide/writing-the-card-up/the-skills-and-linear.md Tasks Tasks \
     herdr/guide/mods/card-list.md guide/tasks/card-list.md Tasks - \
     herdr/guide/mods/needs-you.md guide/tasks/opened-agent.md Tasks - \
@@ -708,7 +710,7 @@ add_a_card() {
 # a mod's docs and a feature's docs merge into each other with no conflict,
 # when their items sort apart: one card's sort first in each list, and the
 # other's last, but in the Tasks groups. In herdr/README.md's, one card's
-# line sorts just before The chain's and the other's just after it, and in
+# line sorts just before The Dashboard's and the other's just after it, and in
 # README.md's, one card's just after `task start`'s and the other's just
 # after the rules hook's, before the lines that link across to the mods'
 # files. Neither changes test/run.sh, and the merged one finds and runs both
@@ -874,20 +876,21 @@ case_the_dashboard_says_which_clicks_leave_it() {
 }
 
 # The guide says what the Dashboard's Brainstorm chats are and how to list
-# them: each of the two Brainstorm chat pages names `ocnus brainstorm
-# --dashboard` and says a Dashboard chat starts no card, the Dashboard's own
-# file and the brainstorm mod's say Brainstorm has the Dashboard's own chats
-# there, and `ocnus help` lists the form. The glossary's Brainstorm chat
-# entry covers the Dashboard's chats, and its sentence on starting a card
-# says a Dashboard chat starts none.
+# them: the Brainstorm chat's one file, guide/tasks/the-brainstorm-chat.md,
+# names `ocnus brainstorm --dashboard` and says a Dashboard chat starts no
+# card, the Dashboard's own file and the brainstorm mod's say Brainstorm has
+# the Dashboard's own chats there, and `ocnus help` lists the form. The
+# glossary's Brainstorm chat entry covers the Dashboard's chats, and its
+# sentence on starting a card says a Dashboard chat starts none.
 case_the_dashboards_brainstorm_chat_is_in_the_docs() {
-  local doc text glossary want
-  for doc in herdr/guide/the-brainstorm-chat.md guide/tasks/the-brainstorm-chat.md; do
-    text=$(tr '\n' ' ' < "$ROOT/$doc" 2>/dev/null) || { fail "there is no $doc"; continue; }
+  local doc=guide/tasks/the-brainstorm-chat.md text glossary want
+  if text=$(tr '\n' ' ' < "$ROOT/$doc" 2>/dev/null); then
     for want in 'ocnus brainstorm --dashboard' 'It starts no card' "a space's chat's alone"; do
       case $text in *"$want"*) ;; *) fail "$doc does not say: $want" ;; esac
     done
-  done
+  else
+    fail "there is no $doc"
+  fi
   grep -qF '**Brainstorm**, on `vibe`, has the Dashboard'"'"'s own Brainstorm chats' "$ROOT/herdr/guide/the-dashboard.md" ||
     fail "herdr/guide/the-dashboard.md does not say what Brainstorm shows on the Dashboard"
   grep -qF "the row has the Dashboard's own chats, which \`ocnus brainstorm --dashboard\` finds or starts" \

@@ -45,7 +45,7 @@ An agent with no question waiting is not in it.
   Once the command exits zero, which is once ocnus says the agent, the prompt's hook or GitHub took the answer, it shows `✓ Sent:` and the choice until ocnus no longer lists the question.
   Each question has its own state, so one being sent holds no other.
   The questions are read again as soon as an answer has ended.
-- **The question ocnus's watch asks about a card a canceled card holds** (see [The chain](../the-chain.md)) shows as Asking, at `start`, with the watch's two options as rows.
+- **The question ocnus's watch asks about a card a canceled card holds** (see [Tasks: the chain](../../../guide/tasks/the-chain.md)) shows as Asking, at `start`, with the watch's two options as rows.
   It has no agent: a click on one has `task answer` record it as your answer, which ends the card's wait, and shows `✓ Sent:` once that is recorded.
   What it says, such as removing the relation in Linear and starting the card, is yours to do.
   Its Something else has no agent to open: give your own words with `ocnus task answer <space> <card> <question> <answer>` instead.
@@ -164,7 +164,7 @@ A merged card stands on no step.
 
 A pass is one time the card was in a step: its hand-offs of that step in a row, as `host report --card` counts a step.
 The step under way has a pass from the hand-off before it, before it hands off itself.
-`start` has a pass with no time, since its row has none, but for the wait on you when ocnus's watch asks about a card it could not start (see [The chain](../the-chain.md)): the question waits in `start`'s pass, and your answer ends the wait with nothing under way after it.
+`start` has a pass with no time, since its row has none, but for the wait on you when ocnus's watch asks about a card it could not start (see [Tasks: the chain](../../../guide/tasks/the-chain.md)): the question waits in `start`'s pass, and your answer ends the wait with nothing under way after it.
 `new` is no step, so it has none.
 Each of `passes`:
 

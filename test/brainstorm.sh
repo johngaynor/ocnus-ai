@@ -1299,23 +1299,24 @@ case_brainstorm_dashboards_prompt_says_what_the_chat_is() {
   case $text in *'{space}'* | *'{repos}'* | *'{teams}'*) fail "prompts/brainstorm-dashboard.md has a mark of a space's prompt" ;; esac
 }
 
-# The docs say that the chat starts a card: each of the two guide pages, that
-# it does so only when you tell it to, with `ocnus task new`, and with
-# --quick when you ask for the quick path, and the glossary's Brainstorm chat
-# entry, that it does so only when the human tells it to, with
-# `ocnus task new`. The case's copy of the repo has no docs, so they are read
-# where the tests are, each as one line, since a phrase may wrap onto the
-# next.
+# The docs say that the chat starts a card: the Brainstorm chat's one file,
+# guide/tasks/the-brainstorm-chat.md, that it does so only when you tell it
+# to, with `ocnus task new`, and with --quick when you ask for the quick
+# path, and the glossary's Brainstorm chat entry, that it does so only when
+# the human tells it to, with `ocnus task new`. The case's copy of the repo
+# has no docs, so they are read where the tests are, each as one line, since
+# a phrase may wrap onto the next.
 case_brainstorm_docs_say_the_chat_starts_a_card() {
-  local doc text want glossary
-  for doc in guide/tasks/the-brainstorm-chat.md herdr/guide/the-brainstorm-chat.md; do
-    [ -f "$ROOT/$doc" ] || { fail "there is no $doc"; continue; }
+  local doc=guide/tasks/the-brainstorm-chat.md text want glossary
+  if [ -f "$ROOT/$doc" ]; then
     text=$(tr '\n' ' ' < "$ROOT/$doc")
     for want in 'starts a card only when you tell it to' '`ocnus task new <space> <card>`' \
         '`--quick` when you ask for the quick path'; do
       case $text in *"$want"*) ;; *) fail "$doc does not say '$want'" ;; esac
     done
-  done
+  else
+    fail "there is no $doc"
+  fi
   glossary=$(awk '/^## / { on = ($0 == "## Brainstorm chat") } on' "$ROOT/GLOSSARY.md" | tr '\n' ' ')
   [ -n "$glossary" ] || { fail "the glossary has no Brainstorm chat entry"; return; }
   for want in 'starts a card only when the human tells it to' '`ocnus task new`'; do
@@ -1374,17 +1375,18 @@ case_brainstorm_prompts_say_how_the_chat_changes_a_card() {
     *) fail "prompts/brainstorm-dashboard.md does not say ocnus linear edit needs no space" ;; esac
 }
 
-# The docs say that the chat changes a card: each of the two guide pages,
-# that it does so only when you ask, with `ocnus linear edit <card>`, and not
-# for a card that has left Backlog or has a Specification, for a space's
-# chat and for the Dashboard's, and the glossary's Brainstorm chat entry,
-# that it does so only when the human asks, with `ocnus linear edit`. The
-# case's copy of the repo has no docs, so they are read where the tests are,
-# each as one line, since a phrase may wrap onto the next.
+# The docs say that the chat changes a card: the Brainstorm chat's one file,
+# guide/tasks/the-brainstorm-chat.md, that it does so only when you ask, with
+# `ocnus linear edit <card>`, and not for a card that has left Backlog or has
+# a Specification, for a space's chat and for the Dashboard's, with the
+# command's usage, and that a worktree's copy refuses `linear edit`; and the
+# glossary's Brainstorm chat entry, that it does so only when the human asks,
+# with `ocnus linear edit`. The case's copy of the repo has no docs, so they
+# are read where the tests are, each as one line, since a phrase may wrap
+# onto the next.
 case_brainstorm_docs_say_the_chat_changes_a_card() {
-  local doc text want glossary
-  for doc in guide/tasks/the-brainstorm-chat.md herdr/guide/the-brainstorm-chat.md; do
-    [ -f "$ROOT/$doc" ] || { fail "there is no $doc"; continue; }
+  local doc=guide/tasks/the-brainstorm-chat.md text want glossary
+  if [ -f "$ROOT/$doc" ]; then
     text=$(tr '\n' ' ' < "$ROOT/$doc")
     for want in 'changes a card only when you ask it to' '`ocnus linear edit <card>`' \
         'a card that has left Backlog or has a Specification' "suggests you tell that card's agent instead"; do
@@ -1393,12 +1395,13 @@ case_brainstorm_docs_say_the_chat_changes_a_card() {
     # What it says of the Dashboard's chats.
     case $text in *'`ocnus linear edit <card>`, which needs no space'*) ;;
       *) fail "$doc does not say the Dashboard's chat changes a card with ocnus linear edit, which needs no space" ;; esac
-  done
-  text=$(tr '\n' ' ' < "$ROOT/herdr/guide/the-brainstorm-chat.md")
-  case $text in *'ocnus linear edit <card> [--title <title>] [--description]'*) ;;
-    *) fail "herdr/guide/the-brainstorm-chat.md does not give the command's usage" ;; esac
-  case $text in *'`linear edit` changes one'*) ;;
-    *) fail "herdr/guide/the-brainstorm-chat.md does not say a worktree's copy refuses linear edit" ;; esac
+    case $text in *'ocnus linear edit <card> [--title <title>] [--description]'*) ;;
+      *) fail "$doc does not give the command's usage" ;; esac
+    case $text in *'`linear edit` changes one'*) ;;
+      *) fail "$doc does not say a worktree's copy refuses linear edit" ;; esac
+  else
+    fail "there is no $doc"
+  fi
   glossary=$(awk '/^## / { on = ($0 == "## Brainstorm chat") } on' "$ROOT/GLOSSARY.md" | tr '\n' ' ')
   [ -n "$glossary" ] || { fail "the glossary has no Brainstorm chat entry"; return; }
   for want in 'changes a card'"'"'s title or description only when the human asks' '`ocnus linear edit`'; do

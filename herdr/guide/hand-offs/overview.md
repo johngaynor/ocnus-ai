@@ -42,7 +42,7 @@ It asks you about a conflict, as `needs-human` naming the pull request and the f
 What happened to the card is said on stderr, so the block printed is the one recorded; when the card cannot be moved, the hand-off is still recorded, and the note says why.
 Right after the merge, ocnus's watch finishes the task with `ocnus task finish` (see [Tasks: `task finish`](../../../guide/tasks/task-finish.md)): its worktrees, its branch in each repo and its folder go, and then its tab closes.
 When that would lose work, it removes nothing, and the watch leaves the task as it is, with everything it named on the merge's flags.
-Then the watch starts the cards the merged card was blocking that are ready (see [The chain](../the-chain.md)).
+Then the watch starts the cards the merged card was blocking that are ready (see [Tasks: the chain](../../../guide/tasks/the-chain.md)).
 A pull request closed without merging finishes nothing either: the agent asks you whether to stop.
 When it cannot push or open a pull request, such as when `gh` is not signed in or a repo has no remote, it hands off `failed` with the reason.
 `merged` is where a card ends: it is only ever next, and `task handoff` refuses it in the `step:` line, which names the step a hand-off is for.
