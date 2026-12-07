@@ -25,12 +25,18 @@
 // list of options is a stack of numbered rows, the last of them Something
 // else, which answers nothing either: it sets Herdr's shared value ocnus.open
 // to the card, and the opened agent shows the card it names. So does each
-// entry's "Brief me & open →".
+// entry's "Brief me & open →". For a question whose card is parked, as
+// `task asks` says, waiting on the human with no agent running and a session
+// ocnus can continue, both run `ocnus task resume <space> <card>` first,
+// which opens the card's tab and continues its agent's session there, and
+// set ocnus.open once ocnus says it has. When it could not, the question
+// shows what ocnus said, as a refused answer does.
 //
 // While ocnus.open names a card of the space that is showing, as the card
-// list's click on a running card sets it, this mod draws that card's opened
-// agent in place of the list (opened.js): its header, its brief, its
-// conversation, which is the agent's own terminal, and its Trace (trace.js).
+// list's click on a running or parked card sets it, this mod draws that
+// card's opened agent in place of the list (opened.js): its header, its
+// brief, its conversation, which is the agent's own terminal, and its Trace
+// (trace.js).
 // For it, this reads `ocnus task log <space> <card> --json` every 6 seconds
 // and at once when Herdr's tabs change, and `ocnus task brief <space> <card>
 // --json` when the card is opened, and with --refresh only when the human
@@ -84,6 +90,8 @@ const LIST_TIMEOUT_MS = 30000; // task ls waits up to 20s on Linear
 // task answer waits up to 30s for an agent to end its turn and 15s for it to
 // start on the answer, and a merge asks GitHub.
 const ANSWER_TIMEOUT_MS = 120000;
+// task resume opens the card's tab, as task new does.
+const RESUME_TIMEOUT_MS = 60000;
 // How long after `space open` has answered a click on the Dashboard looks,
 // among Herdr's spaces, for the space it opened, to show it: a few frames,
 // as the Ocnus spaces panel waits for the same reason (see show.js).
@@ -132,18 +140,20 @@ const ALL = Symbol("every space");
 // given out of order, with the merge first; a permission prompt with two
 // options and one with three; a merge with two pull requests and what its
 // card cost, and a merge whose card has no figures; a choice whose own last
-// option is Something else; one being sent, one sent and one refused; and a
-// card with no title. It draws each line under them too, and under them the
-// opened agent: ABC-4, asking at plan after a wait of hours on its approval,
-// on Conversation with its brief and on Trace with a brief being made; ABC-9,
-// merged, with no brief, on Conversation and then on Trace with its log no
-// longer read; ABC-1, waiting on its merge, on Conversation, where its entry
-// says what the card cost; and ABC-4 again, with its question box and its
-// brief minimized, each to one line. Under each brief is where its card sits
-// among slices: ABC-4, the second of three slices, under its brief and under
-// one being made; ABC-9, with no brief, why that could not be read, and then
-// a card with neither a parent nor slices; and ABC-1, with two slices of its
-// own, one with a title long enough to be cut short. Between the lines and the
+// option is Something else; a choice whose card is parked, which its
+// Something else and Brief me & open → resume; one being sent, one sent and
+// one refused; and a card with no title. It draws each line under them
+// too, and under them the opened agent: ABC-4, asking at plan after a wait
+// of hours on its approval, on Conversation with its brief and on Trace
+// with a brief being made; ABC-9, merged, with no brief, on Conversation
+// and then on Trace with its log no longer read; ABC-1, waiting on its
+// merge, on Conversation, where its entry says what the card cost; and
+// ABC-4 again, with its question box and its brief minimized, each to one
+// line. Under each brief is where its card sits among slices: ABC-4, the
+// second of three slices, under its brief and under one being made; ABC-9,
+// with no brief, why that could not be read, and then a card with neither a
+// parent nor slices; and ABC-1, with two slices of its own, one with a
+// title long enough to be cut short. Between the lines and the
 // opened agent it draws the Dashboard's list: two spaces' questions, each
 // under its name, one of them sent and one with its own options and so no
 // Something else, a space with none, which is left out, and one whose
@@ -181,6 +191,10 @@ const SAMPLE = {
       options: ["approve", "change breakdown", "change plan", "change specification"] },
     { id: "p0c1d2e3f", card: "ABC-8", kind: "permission", step: "build", seconds: 15,
       text: "Allow Bash to run: git push", summary: null, options: ["allow", "refuse"] },
+    { id: "48", card: "ABC-17", kind: "choice", step: "review", seconds: 7800,
+      text: "The review found the export slow on large orders. Fix it in this card, or in a card of its own?",
+      summary: "Every Done when item is met; one Important finding.", options: ["fix it here", "a card of its own"],
+      running: false, parked: true },
     { id: "50", card: "ABC-10", kind: "merge", step: "pr", seconds: 1500,
       text: "Merge https://github.com/acme/web/pull/9. ocnus's watch sees the merge on GitHub and records it; tell me here if you want a change instead.",
       summary: "Opened the pull request and moved ABC-10 to In Review.",
@@ -197,6 +211,7 @@ const SAMPLE = {
     "ABC-8": "Push the release notes",
     "ABC-9": "Approve means start",
     "ABC-10": "Archive merged cards",
+    "ABC-17": "Export orders as CSV, quickly",
   },
   answers: {
     "demo/ABC-6/46": { state: "sending", label: "keep both exports" },
@@ -492,6 +507,7 @@ export default class NeedsYou extends View {
     // question.
     this.answers = new Map();
     this.opening = null; // the space whose `space open` is running, from a click on the Dashboard
+    this.resuming = null; // the question whose card's `task resume` is running, by its key (keyOf)
     // The opened agent: the card that what follows was read for, as
     // space/card, or null with none open.
     this.openKey = null;
@@ -1038,13 +1054,54 @@ export default class NeedsYou extends View {
   // Something else: opens the card's agent on its conversation, where the
   // human answers in their own words, by setting Herdr's shared value
   // ocnus.open to the card, which the opened agent shows. It answers
-  // nothing. "Brief me & open →" calls it too. On the Dashboard it then
-  // shows the card's own space, since the opened agent shows a card only of
-  // the space that is showing.
+  // nothing. "Brief me & open →" calls it too. A parked card, whose agent is
+  // not running, as `task asks` says, is resumed first, and opened only once
+  // ocnus says it has resumed it (resume). On the Dashboard it then shows the
+  // card's own space, since the opened agent shows a card only of the space
+  // that is showing.
   open(space, q, cx) {
+    if (q.parked === true) {
+      this.resume(space, q, cx);
+      return;
+    }
     const dashboard = this.onDashboard();
     setShared(OPEN, { space, card: q.card });
     if (dashboard) this.showSpace(space, cx);
+  }
+
+  // Resumes the parked card of a question with `task resume`, in the
+  // question's own space, one card at a time, with no fallback, as answer()
+  // runs task answer: one that timed out may have opened the tab. On the
+  // Dashboard it runs it with --no-focus, which opens the card's tab without
+  // Herdr showing it, so that the Dashboard stays until open() shows the
+  // card's space. Once ocnus says it has resumed the card, it opens the
+  // card's agent as for any other (open), with the question no longer
+  // marked parked. When it fails, the question shows what ocnus said, with
+  // its buttons or rows, as a refused answer does, and nothing opens. Either
+  // way the questions are read again as soon as it has ended.
+  resume(space, q, cx) {
+    if (this.resuming) return;
+    const key = keyOf(space, q);
+    this.resuming = key;
+    const stay = this.onDashboard() ? ["--no-focus"] : [];
+    cx.spawn(async (cx) => {
+      let failed = null;
+      try {
+        const r = await this.ocnus(["task", "resume", space, q.card, ...stay], { timeout: RESUME_TIMEOUT_MS });
+        if (r.code !== 0) failed = said(r) || "ocnus task resume failed";
+      } catch (e) {
+        failed = `Could not run ocnus: ${e?.message ?? e}`;
+      }
+      this.resuming = null;
+      if (failed !== null) this.answers.set(key, { state: "failed", label: SOMETHING_ELSE, said: failed });
+      else {
+        if (this.answers.get(key)?.state === "failed") this.answers.delete(key);
+        this.open(space, { ...q, parked: false }, cx);
+      }
+      this.again = true;
+      cx.notify();
+      this.look(cx);
+    });
   }
 
   // Whether the Dashboard shows, as the shown folder was last read.

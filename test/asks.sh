@@ -1947,6 +1947,14 @@ needs_you_rest() {
 # gave for the space, or once `ocnus space open` has opened it. Nothing else
 # sets ocnus.open but going back and Next in the opened agent, and nothing
 # else shows a space, so an answer stays on the Dashboard.
+#
+# For a question whose card is parked, as `task asks --json` gives it,
+# open() first runs resume(), which runs `task resume` for the card, in
+# resume() alone, one card at a time, with --no-focus on the Dashboard and
+# no fallback, and opens the card as open() does for any other only once it
+# has exited 0. When it fails, the question shows what ocnus said, as a
+# refused answer does, and nothing opens. The sample has a parked
+# question.
 case_needs_you_mod_asks_ocnus() {
   local dir=$ROOT/herdr/mods/needs-you f sample body runner rest runs want allow refuse always change cards titled
   f=$dir/main.js
@@ -2028,10 +2036,28 @@ case_needs_you_mod_asks_ocnus() {
     case $body in *"$want"*) fail "Open PR does more than open the pull request: $want" ;; esac
   done
   # Something else sets ocnus.open, and then shows the card's space while the
-  # Dashboard shows.
+  # Dashboard shows, but for a parked card, which it resumes first.
   body=$(needs_you_method 'open(space, q, cx)')
-  [ "$(tr -d ' \n' <<<"$body")" = 'open(space,q,cx){constdashboard=this.onDashboard();setShared(OPEN,{space,card:q.card});if(dashboard)this.showSpace(space,cx);}' ] ||
-    fail "Something else does not set ocnus.open to the card and then, on the Dashboard alone, show the card's space: $body"
+  [ "$(tr -d ' \n' <<<"$body")" = 'open(space,q,cx){if(q.parked===true){this.resume(space,q,cx);return;}constdashboard=this.onDashboard();setShared(OPEN,{space,card:q.card});if(dashboard)this.showSpace(space,cx);}' ] ||
+    fail "Something else does not resume a parked card first, or does not set ocnus.open to the card and then, on the Dashboard alone, show the card's space: $body"
+  # resume(): task resume, one card at a time, with --no-focus on the
+  # Dashboard and no fallback, then open() as for any card only once it has
+  # exited 0, or what ocnus said on the question.
+  body=$(needs_you_method 'resume(space, q, cx)')
+  [ -n "$body" ] || { fail "main.js has no resume()"; return; }
+  for want in 'if (this.resuming) return;' 'const key = keyOf(space, q);' 'this.resuming = key;' \
+    'const stay = this.onDashboard() ? ["--no-focus"] : [];' \
+    'const r = await this.ocnus(["task", "resume", space, q.card, ...stay], { timeout: RESUME_TIMEOUT_MS });' \
+    'if (r.code !== 0) failed = said(r)' 'failed = `Could not run ocnus: ' 'this.resuming = null;' \
+    'if (failed !== null) this.answers.set(key, { state: "failed", label: SOMETHING_ELSE, said: failed });' \
+    'this.open(space, { ...q, parked: false }, cx);' 'this.again = true;' 'this.look(cx);'; do
+    case $body in *"$want"*) ;; *) fail "resume() does not have: $want" ;; esac
+  done
+  case $body in *fallback*) fail "resume() runs task resume with a fallback: $body" ;; esac
+  case $body in *'"task", "resume"'*'this.open('*) ;; *) fail "resume() opens the card before task resume has run: $body" ;; esac
+  [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -cF '"resume"')" = 1 ] && [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -cF 'this.resume(')" = 1 ] ||
+    fail "main.js runs task resume other than in resume(), from open(): $(printf '%s\n' "$NEEDS_YOU_CODE" | grep -F -e '"resume"' -e 'this.resume(')"
+  grep -qE '^const RESUME_TIMEOUT_MS = 60000;' "$f" || fail "resume() does not give task resume 60 seconds"
   case $(needs_you_method 'onDashboard(') in *'return folder !== null && folder === this.key && folder === this.dashboard;'*) ;;
     *) fail "onDashboard() does not tell the Dashboard by the folder space ls gives under the key dashboard" ;; esac
   case $(needs_you_method 'showSpace(name, cx)') in
@@ -2131,7 +2157,8 @@ case_needs_you_mod_asks_ocnus() {
   sample=$(awk '/^const SAMPLE = /{ on = 1 } on { print } on && /^};/{ exit }' "$f")
   for want in 'kind: "permission"' 'kind: "approval"' 'kind: "choice"' 'kind: "merge"' \
     'options: ["allow", "refuse"]' 'options: ["allow", "refuse", "allow from now on"]' '"something else"]' \
-    'state: "sending"' 'state: "sent"' 'state: "failed"' 'opened: [' 'tab: "conversation"' 'tab: "trace"' \
+    'state: "sending"' 'state: "sent"' 'state: "failed"' 'running: false, parked: true }' \
+    'opened: [' 'tab: "conversation"' 'tab: "trace"' \
     'word: "Merged"' 'making: true' 'error: "' 'board: [' '{ space: "shop", questions: [' '{ space: "site", questions: [' \
     '{ space: "quiet", questions: [] }' '{ space: "notes", error: "' 'boardTitles: {'; do
     case $sample in *"$want"*) ;; *) fail "main.js's sample does not have: $want" ;; esac
@@ -2199,14 +2226,15 @@ case_needs_you_shows_a_merges_cost() {
   case $(needs_you_method 'redraw(') in *'q.used?.text'*) ;; *) fail "redraw() does not compare the merge's cost" ;; esac
   # The cost comes with the questions, from task asks: main.js runs no command
   # for it, only these, of which linear place is the opened agent's slices,
-  # the --all reads the Dashboard's, and space open shows a card's space
-  # from the Dashboard.
+  # the --all reads the Dashboard's, space open shows a card's space from
+  # the Dashboard, and task resume resumes a parked card before it opens.
   [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -oE 'this\.ocnus\((\[[^]]*\]|refresh)' | LC_ALL=C sort)" = \
     "$(printf '%s\n' 'this.ocnus(["space", "ls", "--json"]' 'this.ocnus(["task", "answer", space, q.card, q.id, option]' \
       'this.ocnus(["task", "asks", space, "--json"]' 'this.ocnus(["task", "log", open.space, open.card, "--json"]' \
       'this.ocnus(["task", "ls", space, "--json"]' 'this.ocnus(["linear", "place", open.card, "--json"]' \
       'this.ocnus(["task", "asks", "--all", "--json"]' 'this.ocnus(["task", "ls", "--all", "--json"]' \
-      'this.ocnus(["space", "open", name]' 'this.ocnus(refresh' | LC_ALL=C sort)" ] ||
+      'this.ocnus(["space", "open", name]' 'this.ocnus(refresh' \
+      'this.ocnus(["task", "resume", space, q.card, ...stay]' | LC_ALL=C sort)" ] ||
     fail "main.js runs other commands than these: $(printf '%s\n' "$NEEDS_YOU_CODE" | grep -oE 'this\.ocnus\((\[[^]]*\]|refresh)')"
 
   # The sample: ABC-1's merge has a cost, as the card's own example words it,

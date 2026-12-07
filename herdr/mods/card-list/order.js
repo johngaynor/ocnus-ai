@@ -1,8 +1,8 @@
 // The order of the rows of Agents, the card list's view of the cards that
-// are running, and how far in each row starts. It is apart from main.js, and
-// imports nothing, so that the tests can run it with node
-// (test/handoff-cards.sh). So it uses only what any JavaScript has: nothing of
-// Herdr's, and nothing of node's.
+// are running or parked, and how far in each row starts. It is apart from
+// main.js, and imports nothing, so that the tests can run it with node
+// (test/handoff-cards.sh). So it uses only what any JavaScript has: nothing
+// of Herdr's, and nothing of node's.
 //
 // The rows come in the order of need, as `ocnus task log <space> --json`
 // gives each card its need, and then by ID, so that a row moves only when
@@ -27,36 +27,39 @@ export function idOrder(a, b) {
   return ka < kb ? -1 : ka > kb ? 1 : na - nb;
 }
 
-// The running cards among the log's cards, in the order of Agents' rows,
-// each as { c, depth, on }: the card, how many levels in its row starts, and
-// the ID of the card it is built on when its row is not under that card's,
-// or null.
-//   - A card is under the card its below names when that card is running
-//     too, one level deeper than it.
+// The running cards among the log's cards, and the parked ones, which wait
+// on the human with no agent running and a session ocnus can continue, in
+// the order of Agents' rows, each as { c, depth, on }: the card, how many
+// levels in its row starts, and the ID of the card it is built on when its
+// row is not under that card's, or null. A card that is running or parked
+// has a row, and is called live here.
+//   - A card is under the card its below names when that card is live too,
+//     one level deeper than it.
 //   - Any other card is at depth 0, and its on is the ID its below names, or
-//     null with none: it is built on no card, or on one that is not running
-//     or that the log does not have, as one that has merged.
+//     null with none: it is built on no card, or on one that is not live or
+//     that the log does not have, as one that has merged.
 //   - Each card at depth 0 heads a group, of itself and the cards under it.
 //     Groups come in the order of their first card by need, then by ID. A
 //     group lists its card at depth 0, then each card under it, followed by
 //     the cards under that one, by ID where two are under the same card.
-// Every running card comes once. Cards that name each other in a ring have
+// Every live card comes once. Cards that name each other in a ring have
 // no card that is under none, so the one of them with the lowest ID is at
 // depth 0, and keeps its on. The cards given are left as they are.
 export function agentOrder(cards) {
-  const running = (Array.isArray(cards) ? cards : []).filter((c) => c?.running === true && typeof c.card === "string")
+  const live = (Array.isArray(cards) ? cards : [])
+    .filter((c) => (c?.running === true || c?.parked === true) && typeof c.card === "string")
     .sort((a, b) => (a.need ?? 9) - (b.need ?? 9) || idOrder(a.card, b.card));
   // The ID of the card that c is built on, as the log gives it, or null.
   const below = (c) => (typeof c.below === "string" && c.below ? c.below : null);
-  const byId = new Map(running.map((c) => [c.card.toUpperCase(), c]));
-  // The running card that c is under, or null. No card is under itself.
+  const byId = new Map(live.map((c) => [c.card.toUpperCase(), c]));
+  // The live card that c is under, or null. No card is under itself.
   const under = (c) => {
     const b = below(c) === null ? null : byId.get(below(c).toUpperCase()) ?? null;
     return b === c ? null : b;
   };
   // The cards under each card, in the order of their IDs.
   const over = new Map();
-  for (const c of [...running].sort((a, b) => idOrder(a.card, b.card))) {
+  for (const c of [...live].sort((a, b) => idOrder(a.card, b.card))) {
     const b = under(c);
     if (b) over.set(b, [...(over.get(b) ?? []), c]);
   }
@@ -81,6 +84,6 @@ export function agentOrder(cards) {
     rows.push({ c, depth, on: depth === 0 ? below(c) : null });
     for (const k of over.get(c) ?? []) if (!placed.has(k)) place(k, depth + 1);
   };
-  for (const c of running) if (!placed.has(c)) place(bottom(c), 0);
+  for (const c of live) if (!placed.has(c)) place(bottom(c), 0);
   return rows;
 }
