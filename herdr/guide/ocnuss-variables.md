@@ -11,6 +11,7 @@ Each can be exported in your shell, or written as a `NAME=value` line in ocnus's
 | `OCNUS_SQLITE` | The command that records hand-offs. |
 | `OCNUS_BRIEF_MODEL` | The model `task brief` has `claude` make a new brief on, at low effort. |
 | `OCNUS_SETUP` | `1` makes `task start` run each repo's `setup` recipe. |
+| `OCNUS_NPM_SPEC` | What `ocnus update` installs on a machine installed through npm, whatever the channel, such as a version or a tarball (see [Setting up a machine: the update channel](../../guide/setting-up/channel.md)). |
 | `HERDR_APP_HOME` | Herdr's folder. |
 | `CLAUDE_CONFIG_DIR` | Claude Code's folder, where skills and phase profiles are linked and the dev profiles written, and where `task brief` finds the transcript of an agent's session. |
 | `OCNUS_HOME` | ocnus's own folder. |
@@ -26,6 +27,8 @@ Each can be exported in your shell, or written as a `NAME=value` line in ocnus's
 - `OCNUS_BRIEF_MODEL`: `haiku` when it is not set.
   A value that is not a model stops `task brief` before any model call.
 - `OCNUS_SETUP`: Off when it is not set, for now.
+- `OCNUS_NPM_SPEC`: Not set by default, so the update channel decides what `ocnus update` installs.
+  When it is set, it wins over the channel and over `--next`, on every `update` until you remove it, so it is for trying a package, and `ocnus channel` says when it is set.
 - `HERDR_APP_HOME`: `~/.config/herdr-app` when it is not set.
 - `CLAUDE_CONFIG_DIR`: `~/.claude` when it is not set.
 - `OCNUS_HOME`: `~/.config/ocnus` when it is not set.

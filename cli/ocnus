@@ -109,6 +109,12 @@ Usage:
                                        record a miss: the card's merged work needed a fix, by the
                                        card given, or a revert, by the commit given, for the bug at
                                        that file and line, which task report gives for the card
+  ocnus task replay <space> [<card>] [--json]
+                                       run the review step's defect pass again on the merged work
+                                       of each miss recorded in the space, or on the card, and say
+                                       which of their bugs it finds now, and how many in all
+  ocnus task replay --all [<card>] [--json]
+                                       the same for every space at once, each miss with its space
   ocnus task asks <space> [--json]     list the questions that wait on you in the space, each with
                                        its card, its kind, its options and when it was asked: an
                                        approval, a merge, an agent's own question or a Claude Code

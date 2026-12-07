@@ -10,6 +10,7 @@
     "agents/",
     "cli/ocnus",
     "cli/host-mark",
+    "cli/agent-rules",
     "cli/lib/",
     "guide/",
     "herdr/",

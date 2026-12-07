@@ -1,8 +1,10 @@
 # Publishes @johngaynor/ocnus to npm. There are two ways in:
-#   - A GitHub release is published: the stable version goes out under npm's
-#     `latest` tag, which is what `ocnus update` installs.
+#   - A GitHub release is published: the release goes out under npm's
+#     `latest` tag, which `ocnus update` installs on the `release` channel,
+#     the default.
 #   - A push lands on main: a merge build goes out under the `next` tag, as
-#     X.Y.(Z+1)-next.N. `ocnus update` never installs it.
+#     X.Y.(Z+1)-next.N, which `ocnus update` installs on the `next` channel
+#     (`ocnus channel next`), or for one run with `ocnus update --next`.
 # Signs in to npm by trusted publishing (https://docs.npmjs.com/trusted-publishers),
 # so there is no token. On npmjs.com the package's trusted publisher must name
 # this repo and this file (publish.yml), which is why both ways in are in one

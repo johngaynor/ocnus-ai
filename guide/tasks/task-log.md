@@ -57,17 +57,21 @@ At the end it says what the step the card is in has used so far, and what the ca
 - **What is not in it.**
   Claude Code sessions you start yourself, and, for a card that was sliced, its slices' figures: each slice has its own.
 
-Leave the card out to see every card in the space that has hand-offs, newest first, with where each stands, such as waiting on you, merged, or closed, for a card you closed before it was built, and what it has used in all, or `tokens not recorded`.
+Leave the card out to see every card in the space that has hand-offs, newest first by its latest one, with where each stands and for how long, and what it has used in all, or `tokens not recorded`.
 `--json` gives every card's total in one call:
 
 ```sh
 ocnus task log my-space
 ```
 
-With `--all` in the space's place, `ocnus task log --all` lists every space's cards that have hand-offs at once, each card with its space, and leaves out a space with none (see [Tasks: every space at once](every-space-at-once.md)).
+Where a card stands is waiting on you, failed, the step it finished and the one that comes next, merged once its pull requests have, or closed once you closed it before it was built, as [Hand-offs: cards closed before they are built](../../herdr/guide/hand-offs/closed-cards.md) says, and what it has used is as [Hand-offs: what each step used](../../herdr/guide/hand-offs/usage-per-step.md) says.
+A card with no hand-offs is not listed: `task ls` lists the cards in Linear.
 
-With `--json`, each card also has what the card list shows of it, among them `close`, whether its row in Agents has Close, and `closing`, whether a close waits for the card in herdr-core (see [Tasks: the card list](card-list.md)).
-Among them too is its `below`, the card it is built on, which is the slice below a stacked slice (see [Tasks: stacking slices](stacking-slices.md)) and `null` for any other card.
+With `--all` in the space's place, `ocnus task log --all` lists every space's cards that have hand-offs at once, each card's line starting with its space's name, and leaves out a space with none (see [Tasks: every space at once](every-space-at-once.md)).
+With `--json` it prints one line, `{"spaces": [...]}`: each space's part is what `task log <space> --json` prints, with `"space"` put first in each card, or `{"space", "error"}` for a space that could not be read.
+
+With `--json`, each card also has what the card list shows of it, among them `close`, whether its row in Agents has Close, and `closing`, whether a close waits for the card in herdr-core (see [Tasks: the card list](card-list.md) and [Hand-offs: stuck and stopped agents](../../herdr/guide/hand-offs/stuck-agents.md)).
+Among them too is its `below`, the card it is built on, which is the slice below a stacked slice (see [Tasks: stacking slices](stacking-slices.md)) and `null` for any other card, so that the card list can draw it under that card.
 
 It also asks Herdr what each card's agent is doing, and says so when the agent needs you or is not getting on with its step: waiting in its tab on a permission prompt, a question or a sign-in, hit an error, stopped without handing off, or not running.
 That shows in place of where the card stands, and as the last line of the card's own log.

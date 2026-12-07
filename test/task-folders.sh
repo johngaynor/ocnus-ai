@@ -80,6 +80,32 @@ case_one_loop_finds_a_cards_task_folders() {
 $loops"
 }
 
+# With no card, '' in its place, task_folders lists every name in tasks/
+# that the rule counts, then the names that start with a dot, as uninstall
+# --purge finds every task with the real rule (uninstall_worktrees, in
+# uninstall.sh). With an empty tasks/ it lists nothing.
+case_task_folders_with_no_card_lists_every_task() {
+  folders_demo
+  local rule out got=''
+  for rule in real folder any; do
+    out=$(cli_call eval "task_folders $(printf %q "$D") '' $rule"'; printf "%s\n" ${TASK_FOLDERS[@]+"${TASK_FOLDERS[@]}"}' 2>&1) ||
+      fail "task_folders with no card and the $rule rule failed on an empty tasks/: $out"
+    [ -z "$out" ] || fail "task_folders with no card and the $rule rule listed something in an empty tasks/: $out"
+  done
+  put_at folder "$T/abc-1-x"
+  put_at link "$T/abc-12-y"
+  put_at nowhere "$T/def-2"
+  put_at file "$T/notes"
+  put_at folder "$T/.ghi-3-z"
+  for rule in real folder any; do
+    out=$(cli_call eval "task_folders $(printf %q "$D") '' $rule"'; printf "%s\n" ${TASK_FOLDERS[@]+"${TASK_FOLDERS[@]}"}' 2>&1) ||
+      fail "task_folders with no card and the $rule rule failed: $out"
+    got="$got $rule:$(printf '%s\n' "$out" | sed 's|.*/||' | paste -sd, -)"
+  done
+  [ "$got" = ' real:abc-1-x,.ghi-3-z folder:abc-1-x,abc-12-y,.ghi-3-z any:abc-1-x,abc-12-y,def-2,notes,.ghi-3-z' ] ||
+    fail "task_folders with no card did not list every task folder the rule counts:$got"
+}
+
 # task_folder counts a folder, or a link to one, as the card's task, and
 # not a link that leads nowhere or a plain file: with one of those alone,
 # the card has no task. tasks/<card> counts as tasks/<card>-* does, and a

@@ -22,6 +22,7 @@ setup() {
   mkdir -p "$REPO/.git" "$REPO/cli" "$REPO/herdr/mods/cpu" "$REPO/herdr/mods/layout-switch" "$REPO/herdr/layouts"
   cp "$ROOT/cli/ocnus" "$REPO/cli/ocnus"
   cp "$ROOT/cli/host-mark" "$REPO/cli/host-mark"
+  cp "$ROOT/cli/agent-rules" "$REPO/cli/agent-rules"
   cp -R "$ROOT/cli/lib" "$REPO/cli/lib"
   # Every real mod has a mod.json, and a folder without one is not linked.
   echo x > "$REPO/herdr/mods/cpu/main.js"
