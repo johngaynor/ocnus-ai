@@ -724,3 +724,253 @@ case_miss_is_in_the_help_and_the_docs() {
   done
   grep -qF '**A miss**' "$ROOT/GLOSSARY.md" || fail "GLOSSARY.md does not say what a miss is"
 }
+
+# --- tasks: the misses replayed ---------------------------------------------
+
+# The spaces of the misses' cases, with the stand-ins for gh and claude, the
+# defect pass's profile where Claude Code finds it, and a folder of the
+# case's own for what mktemp makes, so that what a replay leaves there shows.
+replay_demo() {
+  local agents=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/agents
+  miss_spaces
+  stub_gh
+  stub_brief_claude
+  mkdir -p "$agents" "$TMP/scratch"
+  cp "$REPO/agents/ocnus-defects.md" "$agents/"
+  export TMPDIR=$TMP/scratch
+}
+
+# Merge a change into main at the origin of the repo $1, as GitHub merges a
+# pull request, from a clone of its own, so that the space's repo has the
+# merge only once it fetches it: a branch that writes the file $2, with
+# REVIEW.md holding $3 when it is given. It prints the merge commit.
+#   replay_merge <repo> <file> [<REVIEW.md>]
+replay_merge() {
+  local clone=$TMP/merge-$1
+  rm -rf "$clone"
+  git clone -q "$HOME/Dev/$1.origin.git" "$clone" &&
+    git -C "$clone" checkout -q -b change &&
+    mkdir -p "$(dirname "$clone/$2")" &&
+    awk 'BEGIN { for (i = 1; i <= 100; i++) print i }' > "$clone/$2" || { fail "could not make a change in $1"; return; }
+  [ -z "${3:-}" ] || printf '%s\n' "$3" > "$clone/REVIEW.md"
+  git -C "$clone" add -A &&
+    git -C "$clone" -c user.name=t -c user.email=t@t commit -q -m change &&
+    git -C "$clone" checkout -q main &&
+    git -C "$clone" -c user.name=t -c user.email=t@t merge -q --no-ff change -m 'Merge pull request' &&
+    git -C "$clone" push -q origin main || { fail "could not merge the change in $1"; return; }
+  git -C "$clone" rev-parse HEAD
+}
+
+# Run `task replay` with the arguments given, and keep what it printed in
+# out; fail when it exits non-zero or says anything on stderr.
+replay_run() {
+  local code=0 err
+  out=$("$E" task replay "$@" 2>"$TMP/replay-err") || code=$?
+  err=$(cat "$TMP/replay-err")
+  [ "$code" = 0 ] || fail "task replay $* exited $code: $err"
+  [ -z "$err" ] || fail "task replay $* said on stderr: $err"
+}
+
+# The defect pass's report, as the stand-in claude gives it for every miss:
+# a finding with the repo's name before its path, 5 lines from the first
+# miss, one 6 lines from the second, and one on the second's line in another
+# file.
+REPLAY_REPORT='- **Critical** `web/src/Orders.tsx:94` missing error check: an order with no lines throws.
+  Confirmed by reading.
+- **Important** `api/app/orders.py:36` off-by-one in a loop bound: an export of 10 orders writes 9 rows.
+  Confirmed by a run of the export.
+- **Minor** `src/Routes.tsx:88` unquoted variable: a path with a space breaks.
+
+1 Critical, 1 Important, 1 Minor.'
+
+# Each miss is replayed against the work its pull request merged, and found
+# when the defect pass reports a finding in its file within 5 lines of its
+# line; the last line counts those found of those replayed. The JSON gives
+# the same, with the merge commit and the finding.
+case_replay_says_which_misses_the_defect_pass_found() {
+  replay_demo
+  local api web
+  api=$(replay_merge api app/orders.py) web=$(replay_merge web src/Orders.tsx)
+  merge_row demo ABC-1 2026-11-20T16:00:00Z "$(watch_summary "$API_PR" "$WEB_PR")"
+  miss_run demo ABC-1 --at api/app/orders.py:31 --fix ABC-9
+  miss_run demo ABC-1 --at web/src/Orders.tsx:88 --revert 1a2b3c4
+  gh_answer_at api 1 "$(pr_merge_commit "$(pr_answer MERGED "$API_PR" 600)" "$api")"
+  gh_answer_at web 1 "$(pr_merge_commit "$(pr_answer MERGED "$WEB_PR" 600)" "$web")"
+  printf '%s\n' "$REPLAY_REPORT" > "$TMP/defects-answer"
+  replay_run demo
+  [ "$out" = "Replaying the review step's defect pass on each miss recorded in 'demo', oldest first:
+  ABC-1  api/app/orders.py:31   found: Important at api/app/orders.py:36
+  ABC-1  web/src/Orders.tsx:88  missed
+Found 1 of 2 misses." ] || fail "the replay is not as it should be: $out"
+  [ "$(defects_runs)" = 2 ] || fail "the defect pass ran $(defects_runs) times, not once for each miss"
+  replay_run demo ABC-1 --json
+  report_holds '.spaces == ["demo"] and .card == "ABC-1" and .found == 1 and .replayed == 2 and .not_replayed == 0' \
+    'the JSON does not count the misses found'
+  report_holds '[.misses[] | del(.at)] == [
+      {space: "demo", card: "ABC-1", repo: "api", path: "app/orders.py", line: 31, fix: "ABC-9", revert: null,
+        pull: "'"$API_PR"'", merge: "'"$api"'", outcome: "found",
+        finding: {grade: "Important", path: "api/app/orders.py", line: 36,
+          text: "- **Important** `api/app/orders.py:36` off-by-one in a loop bound: an export of 10 orders writes 9 rows."},
+        why: null},
+      {space: "demo", card: "ABC-1", repo: "web", path: "src/Orders.tsx", line: 88, fix: null, revert: "1a2b3c4",
+        pull: "'"$WEB_PR"'", merge: "'"$web"'", outcome: "missed", finding: null, why: null}]' \
+    'the JSON does not give each miss its replay'
+  replay_run --all
+  case $out in *"
+  demo  ABC-1  api/app/orders.py:31   found: Important at api/app/orders.py:36
+"*) ;; *) fail "the replay of every space does not give each miss's space: $out" ;; esac
+}
+
+# The defect pass runs in a worktree of the repo at the merge commit, which
+# the space's repo fetches from its origin, on the range from its first
+# parent, with the parts of REVIEW.md the review step gives it and nothing
+# of the miss. claude starts without a Claude Code session's variables or an
+# Anthropic key. No worktree or folder is left behind.
+case_replay_runs_the_defect_pass_on_the_merge() {
+  in_claude_session
+  replay_demo
+  local api web rules
+  rules='# Reviewing a change
+
+## Sensitive paths
+
+- `app/secrets.py`
+
+## Failures
+
+- A loop bound off by one.
+
+## Ignore
+
+- `vendor/`'
+  api=$(replay_merge api app/orders.py "$rules") web=$(replay_merge web src/Orders.tsx)
+  git -C "$HOME/Dev/api" cat-file -e "$api^{commit}" 2>/dev/null && fail "the space's repo had the merge before the replay"
+  merge_row demo ABC-1 2026-11-20T16:00:00Z "$(watch_summary "$API_PR" "$WEB_PR")"
+  miss_run demo ABC-1 --at api/app/orders.py:31 --fix ABC-9
+  miss_run demo ABC-1 --at web/src/Orders.tsx:88 --fix ABC-9
+  gh_answer_at api 1 "$(pr_merge_commit "$(pr_answer MERGED "$API_PR" 600)" "$api")"
+  gh_answer_at web 1 "$(pr_merge_commit "$(pr_answer MERGED "$WEB_PR" 600)" "$web")"
+  printf '%s\n' 'No findings.' > "$TMP/defects-answer"
+  export ANTHROPIC_API_KEY=made-up-key ANTHROPIC_AUTH_TOKEN=made-up-token
+  replay_run demo
+  [ "$(defects_runs)" = 2 ] || { fail "the defect pass ran $(defects_runs) times, not twice: $out"; return; }
+  local d=$TMP/defects/1 prompt folder leaked
+  prompt=$(cat "$d/prompt") folder=$(cat "$d/folder")
+  [ "$(cat "$d/head")" = "$api" ] || fail "the defect pass did not run at the merge commit: $(cat "$d/head")"
+  [ "${folder##*/}" = api ] || fail "the defect pass's worktree is not named after its repo: $folder"
+  case $folder in "$(cd -P "$TMP/scratch" && pwd)"/*) ;; *) fail "the worktree was not made in a folder of its own: $folder" ;; esac
+  case $prompt in *"$api^1..$api"*) ;; *) fail "the prompt does not name the range $api^1..$api: $prompt" ;; esac
+  case $prompt in *"$folder"*) ;; *) fail "the prompt does not name the worktree: $prompt" ;; esac
+  case $prompt in *'## Failures'*'- A loop bound off by one.'*'## Ignore'*'- `vendor/`'*) ;;
+    *) fail "the prompt does not give REVIEW.md's rules: $prompt" ;; esac
+  case $prompt in *'Sensitive paths'* | *orders.py:31* | *ABC-9*) fail "the prompt gives more than the review step does: $prompt" ;; esac
+  case $(cat "$TMP/defects/2/prompt") in *'web has no REVIEW.md'*) ;;
+    *) fail "the prompt does not say web has no REVIEW.md: $(cat "$TMP/defects/2/prompt")" ;; esac
+  jq -e 'index("-p") != null and (index("--agent=ocnus-defects") != null) and index("--no-session-persistence") != null
+      and index("--strict-mcp-config") != null and index("--output-format=json") != null
+      and ([.[] | select(startswith("--settings"))] == [])' "$d/argv.json" >/dev/null ||
+    fail "claude was not started as the defect pass: $(cat "$d/argv.json")"
+  leaked=$(grep -h '^CLAUDE' "$TMP"/defects/*/environ | grep -v '^CLAUDE_CONFIG_DIR=') || true
+  [ -z "$leaked" ] || fail "claude started with the session's variables: $(printf '%s' "$leaked" | tr '\n' ' ')"
+  ! grep -Eq '^ANTHROPIC_(API_KEY|AUTH_TOKEN)=' "$TMP"/defects/*/environ || fail "claude started with an Anthropic variable"
+  local r
+  for r in api web; do
+    [ "$(git -C "$HOME/Dev/$r" worktree list --porcelain | grep -c '^worktree ')" = 1 ] ||
+      fail "the replay left a worktree of $r: $(git -C "$HOME/Dev/$r" worktree list)"
+  done
+  [ ! -e "$folder" ] || fail "the replay left its worktree's folder: $folder"
+  [ -z "$(ls -A "$TMP/scratch")" ] || fail "the replay left folders behind: $(ls -A "$TMP/scratch")"
+}
+
+# A miss whose replay cannot run is not replayed, and says why, and the
+# last line counts it apart: no pull request recorded, as for a sliced
+# card's merge, a pull request GitHub says has not merged, one GitHub gives
+# no merge commit for, and a defect pass that fails. Nothing is left behind.
+case_replay_says_why_a_miss_was_not_replayed() {
+  replay_demo
+  local api pr9=https://github.com/acme/api/pull/9
+  api=$(replay_merge api app/orders.py)
+  merge_row demo ABC-1 2026-11-20T16:00:00Z "$(watch_summary "$API_PR" "$WEB_PR")"
+  merge_row demo ABC-2 2026-11-25T10:00:00Z "ABC-21, the last of ABC-2's slices, has merged. Recorded by ocnus." merged
+  merge_row demo ABC-3 2026-11-26T10:00:00Z "$(watch_summary "$pr9")"
+  miss_run demo ABC-2 --at api/app/a.py:2 --fix ABC-9
+  miss_run demo ABC-1 --at api/app/orders.py:31 --fix ABC-9
+  miss_run demo ABC-1 --at web/src/Orders.tsx:88 --fix ABC-9
+  miss_run demo ABC-3 --at api/app/orders.py:5 --fix ABC-9
+  gh_answer_at api 1 "$(pr_all "$(pr_answer OPEN "$API_PR" 600)" \
+    "$(pr_merge_commit "$(pr_answer MERGED "$pr9" 600)" "$api")")"
+  gh_answer_at web 1 "$(pr_answer MERGED "$WEB_PR" 600)"
+  echo 1 > "$TMP/defects-exit"
+  echo 'API Error: overloaded' > "$TMP/defects-stderr"
+  replay_run demo
+  [ "$out" = "Replaying the review step's defect pass on each miss recorded in 'demo', oldest first:
+  ABC-2  api/app/a.py:2         not replayed: no pull request was recorded with it, so there is no merged diff to replay
+  ABC-1  api/app/orders.py:31   not replayed: GitHub says $API_PR has not merged, so it gives no merge commit
+  ABC-1  web/src/Orders.tsx:88  not replayed: GitHub gives no merge commit for $WEB_PR
+  ABC-3  api/app/orders.py:5    not replayed: claude exited 1, saying: API Error: overloaded
+Found 0 of 0 misses. 4 were not replayed." ] || fail "the misses not replayed do not say why: $out"
+  [ "$(git -C "$HOME/Dev/api" worktree list --porcelain | grep -c '^worktree ')" = 1 ] ||
+    fail "a failed replay left a worktree: $(git -C "$HOME/Dev/api" worktree list)"
+  [ -z "$(ls -A "$TMP/scratch")" ] || fail "a failed replay left folders behind: $(ls -A "$TMP/scratch")"
+  replay_run demo ABC-2 --json
+  report_holds '.found == 0 and .replayed == 0 and .not_replayed == 1 and (.misses | length) == 1
+    and .misses[0].outcome == "not_replayed" and .misses[0].merge == null and .misses[0].finding == null
+    and (.misses[0].why | startswith("no pull request was recorded"))' 'the JSON does not say why a miss was not replayed'
+}
+
+# With no miss recorded, in the space or on the card, it says there is
+# nothing to replay, and runs nothing. What it refuses, it says why, before
+# any replay: a space or a card that is not one, arguments it does not take,
+# and a machine without the defect pass's profile.
+case_replay_with_nothing_to_replay_says_so() {
+  replay_demo
+  replay_run demo
+  [ "$out" = "No miss is recorded in 'demo', so there is nothing to replay." ] || fail "no misses did not say so: $out"
+  replay_run --all --json
+  report_holds '. == {spaces: ["demo", "web"], card: null, misses: [], found: 0, replayed: 0, not_replayed: 0}' \
+    'the JSON with no misses is not empty'
+  merge_row demo ABC-1 2026-11-20T16:00:00Z "$(watch_summary "$API_PR")"
+  miss_run demo ABC-1 --at api/app/orders.py:31 --fix ABC-9
+  replay_run demo abc-7
+  [ "$out" = "No miss is recorded on ABC-7 in 'demo', so there is nothing to replay." ] ||
+    fail "a card with no misses did not say so: $out"
+  [ "$(defects_runs)" = 0 ] || fail "the defect pass ran with nothing to replay"
+  local said code usage='usage: ocnus task replay <space> [<card>] [--json], or: ocnus task replay --all [<card>] [--json]'
+  local args want
+  for args in '' 'demo ABC-1 extra' '--all demo ABC-1' 'demo --since' 'nope' 'demo ABC'; do
+    code=0
+    # shellcheck disable=SC2086
+    said=$("$E" task replay $args 2>&1) || code=$?
+    [ "$code" = 1 ] || fail "task replay $args exited $code, not 1: $said"
+    case $args in
+      nope) want="there is no ocnus space called 'nope'" ;;
+      'demo ABC') want="'ABC' is not a card ID" ;;
+      *) want=$usage ;;
+    esac
+    case $said in *"$want"*) ;; *) fail "task replay $args did not say '$want': $said" ;; esac
+  done
+  rm -f "$HOME/.claude/agents/ocnus-defects.md"
+  code=0
+  said=$("$E" task replay demo 2>&1) || code=$?
+  [ "$code" = 1 ] || fail "task replay exited $code without the defect pass's profile: $said"
+  case $said in *'ocnus-defects agent profile is not in'*'Run: ocnus update'*) ;;
+    *) fail "it did not say the defect pass's profile is missing: $said" ;; esac
+  [ "$(defects_runs)" = 0 ] || fail "the defect pass ran without its profile"
+}
+
+# The help lists it, and its docs file, linked from README.md's Tasks
+# group, says how to replay the misses and what it says of each, and the
+# docs of task miss point to it.
+case_replay_is_in_the_help_and_the_docs() {
+  local help doc=guide/tasks/task-replay.md text key
+  help=$("$E" help)
+  case $help in *'ocnus task replay <space> [<card>] [--json]'*'ocnus task replay --all [<card>] [--json]'*) ;;
+    *) fail "ocnus help does not list task replay" ;; esac
+  grep -qF "[Tasks: \`task replay\`]($doc)" "$ROOT/README.md" || fail "README.md's Tasks group does not link $doc"
+  text=$(cat "$ROOT/$doc" 2>/dev/null) || { fail "there is no $doc"; return; }
+  for key in 'ocnus task replay my-space' '--all' '--json' 'found' 'missed' 'not replayed' 'Found 1 of 2 misses.' \
+      'within 5 lines' 'REVIEW.md' 'ocnus-defects' 'task-miss.md'; do
+    case $text in *"$key"*) ;; *) fail "$doc does not say: $key" ;; esac
+  done
+  grep -qF '(task-replay.md)' "$ROOT/guide/tasks/task-miss.md" || fail "guide/tasks/task-miss.md does not point to $doc"
+}
