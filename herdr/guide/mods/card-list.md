@@ -1,10 +1,10 @@
 # The `card-list` mod
 
 The card list, at the top of the `vibe` layout's middle column, and in a column of its own beside the terminals on `showcase`: the cards of the space that is showing, in two views.
-Agents lists the cards running now, the ones that need you first; Linear lists every open card under its parent card, with Start for a card not approved yet.
+Agents lists the cards running now, and the parked ones, which wait on you with no agent running, the ones that need you first; Linear lists every open card under its parent card, with Start for a card not approved yet.
 In Agents, a card built on another running card, as a stacked slice is on the slice below, is drawn under it.
 A row in Agents has Close once the card's session has nothing left to do, in its write-up phase, for research or in its build phase.
-A click on a running card opens its agent on the right.
+A click on a running card opens its agent on the right, and a click on a parked card resumes its agent first.
 See [The card list](#the-card-list).
 
 ## The card list
@@ -16,11 +16,12 @@ It shows the cards of the space that is showing in two views, so that you can te
   The list shows Agents until you click Linear, and a click on either side shows that view.
   Herdr starts it on Agents again.
   A list too long for its place scrolls there, and Brainstorm's place below it stays as it is.
-- **Agents lists the cards that are running**, and no others, one row each however many tabs a card has.
+- **Agents lists the cards that are running, and the parked ones**, and no others, one row each however many tabs a card has.
   A card is running while a tab ocnus opened for it is open and the phase that tab is for is still going on: its write-up tab until the card is approved and its agent's turn there has ended, then its task's tab, from when `task start` records the start until its pull requests have merged.
   So when the build phase starts, the card's row goes on with the newer agent.
   A held card whose write-up tab is still open is not running once its agent's turn there has ended, and neither is a merged card whose tab has not closed yet, nor a card whose tab you closed while its step was under way.
   A card you start with `task new` is running as soon as its write-up tab is open.
+  A parked card is not running, but keeps its row: it waits on your answer, your approval or your merge with no agent running, its tab closed or holding only its own shell, and ocnus can continue its agent's Claude Code session, as [`task resume`](../../../guide/tasks/task-resume.md) does.
 - **Its rows come in order of need**: Stuck first, then Permission, Approve? and Asking together, then Merge?, then Working.
   Rows of the same need come in the order of their IDs, by number, so a row moves only when its status changes.
 - **A card built on another is drawn under it.**
@@ -51,14 +52,15 @@ It shows the cards of the space that is showing in two views, so that you can te
   | Working | Blue | It is running, and none of those holds: its step is under way |
 
   A card whose step failed is Stuck too.
+  A parked card has the status of what it asks, Asking, Approve? or Merge?, and is not Stuck for having no agent running, nor for a pull request closed or in conflict, which ocnus's watch resumes it for.
 
   Answering is Needs you's: a row only shows that a card is asking.
 - **Linear lists every open card of the space's teams**, the cards `ocnus task ls <space>` lists, each under the row of its parent card, parents in the order of their IDs, the highest number first, and each sub-issue in its place, which its row starts with, as `2/4`.
   A parent has a row even when it is not running, when it is not open itself and when it is in another team.
-  Its row shows only its ID, its title, its status when it is running, or `no agent`, and how many of its sub-issues have merged, as `1/4 merged`: no steps and no button.
+  Its row shows only its ID, its title, its status when it is running or parked, or `no agent`, and how many of its sub-issues have merged, as `1/4 merged`: no steps and no button.
   A sub-issue that is a parent too shows only as the head of its own sub-issues.
   Cards with no parent come last, under `No parent card`, the highest number first.
-  A running card's row shows what its row in Agents shows, but for the line about its parent.
+  A running or parked card's row shows what its row in Agents shows, but for the line about its parent.
   Any other row is the first of these that fits:
   - **Not started**, with an empty bar and a Start button, for a card not approved yet: in Backlog, or another status before its team's first not-started one (a status of type `triage` or `backlog`).
   - **Held**, with its bar on start and each card it waits on, as `waits on LAB-9`, for a card `task ls` says is held (see [Tasks: `task start`](../../../guide/tasks/task-start.md#holding-a-blocked-card)).
@@ -70,6 +72,7 @@ It shows the cards of the space that is showing in two views, so that you can te
   Starting again a card whose agent has stopped is for its tab, or for `task build --continue` (see [Tasks: `task start`](../../../guide/tasks/task-start.md#the-tab-and-the-agent)).
 - **Close puts away a session with nothing left to do**, from the card's row in Agents.
   A card has Close while it is running and is Stuck, or while its agent's turn has ended, as when it waits on your answer or your approval, or on you to merge its pull requests.
+  A parked card has no Close, since no agent runs to put away.
   That holds in its write-up phase, for a research card and in its build phase alike.
   A row that is not Stuck has no Close while its agent is working or blocked on a prompt in its tab, nor has any row in Linear.
   Close runs `ocnus task close <space> <card> --detach` (see [Tasks: `task close`](../../../guide/tasks/task-close.md)): it ends the agent's Claude session with `/exit`, so that the Claude app archives it, then closes the tab of the phase the card is in, its write-up tab or, once the work has started, its task's tab, and the row leaves Agents.
@@ -81,14 +84,19 @@ It shows the cards of the space that is showing in two views, so that you can te
   A click on Close is the button's alone, so it does not open the card's agent too.
 - **A click on a running card's row opens its agent**, in either view, a parent's row too: it sets Herdr's shared value `ocnus.open` to `{"space": "<space>", "card": "<card>"}`, which every mod can read.
   The opened agent shows that card on the right side of `vibe` (see [The opened agent](needs-you.md#the-opened-agent)), and the row is marked for as long as the value names it.
-  A row of a card that is not running has no click.
+  A row of a card that is neither running nor parked has no click.
+- **A click on a parked card's row resumes it, then opens its agent**, in either view, a parent's row too.
+  It runs `ocnus task resume <space> <card>`, which opens the card's tab again and continues its agent's Claude Code session there (see [Tasks: `task resume`](../../../guide/tasks/task-resume.md)), and once that is done, sets `ocnus.open` as a click on a running card's row does.
+  One card resumes at a time.
+  When ocnus cannot resume the card, as when Claude Code no longer keeps its session's transcript, a notification shows what ocnus said, and nothing opens.
+  Once its tab is open, the card is running again.
 - **It updates on its own** while Herdr's window is visible, with no click or restart.
   It looks at Herdr's tabs in the space every 2 seconds, and reads `task log` again as soon as a tab opens, closes or is renamed, or one of its terminals reports another status, and every 6 seconds: an agent's change of state shows within 5 seconds, and a card's move to another step within 10, as in the Step counts section.
   It reads the cards of `task ls` again about once a minute, so a change in Linear, such as a new card, a merge or a blocker that is done, shows within about a minute, and at once when another space is shown.
 - **One line stands in place of the rows** when the space that is showing is not an ocnus space, when the `ocnus` on the machine is too old to say which cards are running, when `task log` fails, in which case it is what `ocnus` said, with no card running, in Agents, and with no open card, in Linear.
   When the cards cannot be read from Linear, Linear says why in the words of `task ls`, such as no Linear key saved or Linear out of reach, and Agents still lists the running cards, each with its ID, its bar, its status and its time.
 - **It works nothing out itself.**
-  The space comes from `ocnus space ls --json`, the cards, with their parents, places and blockers, from `ocnus task ls <space> --json`, and where each card stands, whether it is running, its status, its colour and its place in the order of need, with its time and its tokens, from `ocnus task log <space> --json` (see [Hand-offs](../hand-offs/stuck-agents.md)), joined by card ID.
+  The space comes from `ocnus space ls --json`, the cards, with their parents, places and blockers, from `ocnus task ls <space> --json`, and where each card stands, whether it is running or parked, its status, its colour and its place in the order of need, with its time and its tokens, from `ocnus task log <space> --json` (see [Hand-offs](../hand-offs/stuck-agents.md)), joined by card ID.
   The card each card is built on comes from `task log` too, as its `below`: the card list draws a stack, and the note on a card whose slice below is not in Agents, from that alone, and runs no other command for it.
   Whether a row has Close, and whether a close waits for its card, come from `task log` too, which reads them from herdr-core each time, as it reads the tabs.
   When `ocnus` is not on Herdr's `PATH`, it runs the copy the mod is linked from.
@@ -99,14 +107,15 @@ While the Dashboard shows, the card list has every space's cards, each space's u
 
 - **Its reads are every space's**: `ocnus task ls --all --json` for the cards and `ocnus task log --all --json` for where each stands, as often as it reads one space's.
   It reads `task log` again as soon as a tab opens, closes or changes in any space, so an agent's change of state shows within 5 seconds, and a card's move to another step within 10.
-- **Agents has the cards running in each space**, in order of need within the space, and leaves out a space with no card running.
-  When no card runs in any space, one line says so.
+- **Agents has the cards running or parked in each space**, in order of need within the space, and leaves out a space with none.
+  When no card runs or is parked in any space, one line says so.
 - **Linear has every space's open cards**, each space's under its parents as in its own list, or, for a space whose cards could not be listed, why, in the words of `task ls`, such as a space with no Linear team, and every other space's part shows.
 - **The toggle's counts are every space's added up**.
 - **Start and Close act in the card's own space**, and the Dashboard stays.
   Start runs `ocnus task new <space> <card> --no-focus`, which opens the card's tab in its space without Herdr showing it.
-- **A click on a running card's row shows the card's space**, with its agent opened, as the same click opens it there (see [Opening an agent from it](../the-dashboard.md#opening-an-agent-from-it)).
+  A click on a parked card's row runs `ocnus task resume <space> <card> --no-focus` the same way, before its space shows.
+- **A click on a running or parked card's row shows the card's space**, with its agent opened, as the same click opens it there (see [Opening an agent from it](../the-dashboard.md#opening-an-agent-from-it)).
   It sets the card as the one whose agent is open, then shows its space as a click on that space in the Ocnus spaces panel does, with `ocnus space open` first for a space that is not open in Herdr.
-  So does a click on the row of a parent card that is running.
+  So does a click on the row of a parent card that is running or parked.
   No row is marked as the open one on the Dashboard, and no other click leaves it.
 - **It tells the Dashboard by its folder**, the one `ocnus space ls --json` gives under the key `dashboard`, as it tells a space by the space's folder.
