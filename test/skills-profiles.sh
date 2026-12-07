@@ -2,7 +2,9 @@
 # with only its tools and carrying the review rules, the write-up and build
 # profiles with only their tools, the defect pass's subagent with only its
 # tools and carrying its rules, every profile on Opus, and no step skill or
-# profile naming a person.
+# profile naming a person; and the repo's own gotchas skill, which comes up
+# for its shell code alone and names each trap with the commit that paid for
+# it.
 # No agent runs here: these only read the text. Sourced by test/run.sh.
 
 # What the skills areas share.
@@ -130,5 +132,70 @@ case_no_skill_or_profile_names_a_person() {
   local s f
   for f in $(for s in $CARD_SKILL_NAMES; do printf '%s\n' "$REPO/skills/$s/SKILL.md"; done) $(factory_profiles) $FACTORY_SUBAGENTS; do
     ! grep -qw 'John' "$f" || fail "${f#"$REPO"/} names John; say 'the human'"
+  done
+}
+
+# --- the repo's own skills --------------------------------------------------
+
+# The gotchas skill is for work on ocnus itself, as the reviewer and the
+# verifier are: it is in the repo's own .claude/skills/, which npm does not
+# ship and ocnus install does not link, and Claude Code finds it in a session
+# started in a checkout or a worktree of the repo.
+GOTCHAS_SKILL=$ROOT/.claude/skills/gotchas/SKILL.md
+
+# Claude Code brings the skill up once a file under cli/ or test/ is read or
+# changed, and keeps it out of a session that touches only docs: its paths:
+# are a list of those two folders and no other.
+case_gotchas_skill_comes_up_for_shell_code_only() {
+  local f=$GOTCHAS_SKILL paths
+  [ -f "$f" ] || { fail "there is no .claude/skills/gotchas/SKILL.md"; return; }
+  [ "$(profile_field "$f" name)" = gotchas ] || fail "the gotchas skill is not named gotchas: '$(profile_field "$f" name)'"
+  [ -n "$(profile_field "$f" description)" ] || fail "the gotchas skill has no description, so Claude Code cannot list it"
+  paths=$(awk '
+    NR == 1 { if ($0 != "---") exit; next }
+    $0 == "---" { exit }
+    on && /^  - / { print substr($0, 5); next }
+    { on = ($0 == "paths:") }
+  ' "$f")
+  [ "$paths" = "$(printf '%s\n' 'cli/**' 'test/**')" ] ||
+    fail "the gotchas skill's paths: are not the list cli/** and test/**: $(printf '%s' "$paths" | tr '\n' ' ')"
+}
+
+# Each trap is an item of the skill's, from its bold lead to the blank line
+# after it, and holds the commit that paid for it, or for the bash 3.2 rules,
+# the profile they come from. Each line below is a phrase that finds the
+# item, then what that item has to hold too, separated by |. The skill ends
+# with how a commit that fixes another such trap adds it. Whether each
+# commit is in the repo's history is checked by hand: CI's checkout is
+# shallow, so it has none of them.
+case_gotchas_skill_names_each_trap_and_its_commit() {
+  local f=$GOTCHAS_SKILL items='' item='' want=''
+  local -a wants=()
+  [ -f "$f" ] || { fail "there is no .claude/skills/gotchas/SKILL.md"; return; }
+  items=$(awk '
+    /^- \*\*/ { if (item != "") print item; item = $0; next }
+    /^[ \t]*$/ || /^#/ { if (item != "") print item; item = ""; next }
+    item != "" { item = item " " $0 }
+    END { if (item != "") print item }
+  ' "$f")
+  while IFS='|' read -r -a wants; do
+    if ! item=$(grep -m 1 -F -- "${wants[0]}" <<< "$items"); then
+      fail "the gotchas skill has no trap that says: ${wants[0]}"
+      continue
+    fi
+    for want in "${wants[@]}"; do
+      [[ $item == *"$want"* ]] || fail "the gotchas skill's trap '${wants[0]}' does not say: $want"
+    done
+  done <<'EOF'
+declared without a value|bash 5|set -u|Bash 3.2|d33cbbb
+cuts the pipe that feeds it|grep -q|pipefail|here-string|c66ac07
+character range|locale|valid_group|85bc7c4
+exits 0 on an empty file|jq 1.6|-e|true|ce1734d
+more than 10,000 points|first:|question_cost|test/shared/linear.sh|only some|ae81dcb|4788730
+holds a send back while the human has a draft|hc|background|aa9fbff
+.claude/profiles/ocnus-reviewer.md|bash 3.2|declare -A|mapfile|${x,,}|${arr[@]+"${arr[@]}"}
+EOF
+  for want in '## Adding a trap' 'adds the trap here, with its commit' 'git cat-file -e'; do
+    grep -qF -- "$want" "$f" || fail "the gotchas skill does not say: $want"
   done
 }
