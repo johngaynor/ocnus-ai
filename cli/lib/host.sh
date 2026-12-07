@@ -285,26 +285,33 @@ host_on() {
 }
 
 host_off() {
-  local tries=0
   [ "$#" -eq 0 ] || die "$HOST_USAGE"
   if [ ! -d "$HOST_DIR" ]; then
     say "Recording is already off: ocnus keeps no readings of this machine."
     return 0
   fi
   # Stop the recorder before its folder goes, so that it writes nothing more.
-  # hc kill hangs it up; --rm removes its terminal once it has exited.
-  if have_hc; then
-    hc_cmd kill "$HOST_TERMINAL" >/dev/null 2>&1 || true
-    while host_recording; do
-      tries=$((tries + 1))
-      [ "$tries" -le 50 ] ||
-        die "the recorder, the terminal $HOST_TERMINAL in herdr-core, did not stop, so recording is still on. Stop it with: hc kill $HOST_TERMINAL, then run this again."
-      sleep 0.2
-    done
-  fi
+  host_stop ||
+    die "the recorder, the terminal $HOST_TERMINAL in herdr-core, did not stop, so recording is still on. Stop it with: hc kill $HOST_TERMINAL, then run this again."
   rm -rf "$HOST_DIR" 2>/dev/null || rm -rf "$HOST_DIR" 2>/dev/null || true
   [ ! -e "$HOST_DIR" ] || die "could not delete $HOST_DIR, so its readings are still there. Delete it, then run this again."
   say "Recording is off, and every reading is deleted."
+}
+
+# Stop the recorder, for `host off` and uninstall, and wait until its
+# terminal is no longer live: hc kill hangs it up, and --rm removes its
+# terminal once it has exited. It fails when the recorder is still live after
+# ten seconds. It leaves $HOST_DIR as it is, so that uninstall keeps
+# recording on, and the next agent after an install wakes the recorder again.
+host_stop() {
+  local tries=0
+  have_hc || return 0
+  hc_cmd kill "$HOST_TERMINAL" >/dev/null 2>&1 || true
+  while host_recording; do
+    tries=$((tries + 1))
+    [ "$tries" -le 50 ] || return 1
+    sleep 0.2
+  done
 }
 
 # Whether the recorder's terminal is live in herdr-core.

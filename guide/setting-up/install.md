@@ -46,6 +46,7 @@ launchd runs `ocnus task merges --wake` once the launchd agent is loaded, as at 
 `update` writes and loads it again when that has changed, such as after a change to your `PATH`, and loads it again if it was booted out.
 Once the `ocnus` it names is gone, as after `npm uninstall`, the launchd agent removes its own file and boots itself out of launchd.
 On a machine with no `launchctl`, both say so and write nothing, and the watch then comes back only when an `ocnus` command wakes it.
+`ocnus uninstall` boots the launchd agent out and removes its file, with the rest of what `install` set up; see [Setting up a machine: uninstalling](uninstall.md).
 
 `ocnus status` says whether herdr-core, which runs each agent's terminal, is running.
 Not running is in order, since `task new` and `task start` start it; Herdr not installed is a problem, which makes `status` exit non-zero.

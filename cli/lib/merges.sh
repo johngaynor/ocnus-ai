@@ -212,9 +212,10 @@ MERGES_LABEL=com.johngaynor.ocnus.merges
 MERGES_PLIST=$HOME/Library/LaunchAgents/$MERGES_LABEL.plist
 # What launchd runs, with /bin/sh: the ocnus that wrote it is $0, the
 # plist $1 and its service $2. Once that ocnus is gone, as after `npm
-# uninstall`, the launchd agent removes its plist and boots itself out of
-# launchd, so that no uninstall command is needed. They are arguments, never
-# part of the line, so that nothing in a path is read by sh.
+# uninstall` alone, the launchd agent removes its plist and boots itself out
+# of launchd, at its next run. `ocnus uninstall` boots it out and removes its
+# plist itself (merges_unload). They are arguments, never part of the line,
+# so that nothing in a path is read by sh.
 MERGES_SH='if [ -e "$0" ]; then exec "$0" task merges --wake; else rm -f "$1"; exec launchctl bootout "$2"; fi'
 
 # A string as the text of a plist's <string>: &, < and > escaped. Most have
@@ -323,6 +324,58 @@ merges_launchd() {
     why=${why% }
     note "  problem  launchctl could not load $MERGES_PLIST${why:+ ($why)}, so ocnus's watch on the merges does not come back after a restart on its own. Run: ocnus update"
   fi
+}
+
+# Undo merges_launchd, for uninstall: boot the launchd agent out of launchd,
+# so that it wakes the watch no more, then remove its plist. A bootout that
+# fails because nothing is loaded still removes the plist, and one that
+# leaves the agent loaded is said. A machine with no launchctl has no
+# launchd, and only its plist, if any, is removed. Nothing here stops
+# uninstall: what could not be done is said.
+merges_unload() {
+  local service why
+  if command -v launchctl >/dev/null 2>&1; then
+    service=gui/$(id -u)/$MERGES_LABEL
+    if why=$(launchctl bootout "$service" 2>&1); then
+      say "  booted out $service"
+    elif launchctl print "$service" >/dev/null 2>&1; then
+      why=$(printf '%s' "$why" | tr -s '\n' ' ')
+      why=${why% }
+      note "  problem  launchctl could not boot out $service${why:+ ($why)}, so it still wakes ocnus's watch on the merges. Run: launchctl bootout $service"
+    fi
+  fi
+  if [ -e "$MERGES_PLIST" ] || [ -L "$MERGES_PLIST" ]; then
+    if rm -f "$MERGES_PLIST" 2>/dev/null; then
+      say "  removed  $MERGES_PLIST"
+    else
+      note "  problem  could not remove $MERGES_PLIST. Remove it yourself."
+    fi
+  else
+    say "  no launchd agent at $MERGES_PLIST"
+  fi
+}
+
+# Whether ocnus's watch on the merges is live in herdr-core.
+merges_live() {
+  local state
+  state=$(hc_cmd get "$MERGES_TERMINAL" --json 2>/dev/null) || return 1
+  case $state in *'"state":"live"'* | *'"state": "live"'*) return 0 ;; *) return 1 ;; esac
+}
+
+# Stop ocnus's watch on the merges, for uninstall, and wait until its
+# terminal is no longer live, as host_stop waits for the recorder: hc kill
+# hangs it up, and --rm removes its terminal once it has exited. It fails
+# when the watch is still live after ten seconds. Call it only while
+# herdr-core runs, since an hc command starts herdr-core when it does not.
+merges_stop() {
+  local tries=0
+  have_hc || return 0
+  hc_cmd kill "$MERGES_TERMINAL" >/dev/null 2>&1 || true
+  while merges_live; do
+    tries=$((tries + 1))
+    [ "$tries" -le 50 ] || return 1
+    sleep 0.2
+  done
 }
 
 # Finish a card's task once its merge is recorded, which no agent does. The
