@@ -362,6 +362,12 @@ $left"
 # sorted place.
 merged_docs() {
   printf '%s\t%s\t%s\t%s\n' \
+    guide/setting-up/archiving.md herdr/guide/archiving-merged-cards.md 'Setting up a machine' 'Agent settings' \
+    guide/setting-up/billing.md herdr/guide/billing.md 'Setting up a machine' 'Agent settings' \
+    guide/setting-up/breakdown-approval.md herdr/guide/the-breakdown-approval.md 'Setting up a machine' 'Agent settings' \
+    guide/setting-up/chain.md herdr/guide/starting-blocked-cards.md 'Setting up a machine' 'Agent settings' \
+    guide/setting-up/profiles.md herdr/guide/agent-settings.md 'Setting up a machine' 'Agent settings' \
+    guide/setting-up/test-runs.md herdr/guide/test-runs-one-at-a-time.md 'Setting up a machine' 'Agent settings' \
     guide/tasks/merge-watch.md herdr/guide/hand-offs/merge-watch.md Tasks Tasks \
     guide/tasks/permission-prompts.md herdr/guide/hand-offs/permission-prompts.md Tasks Tasks \
     guide/tasks/task-answer.md herdr/guide/hand-offs/task-answer.md Tasks Tasks \

@@ -6,7 +6,7 @@ ocnus update
 
 This reinstalls ocnus through npm, from the update channel: the latest release on `release`, the default, or the latest merge build on `next`, which `ocnus update --next` installs for one run too (see [Setting up a machine: the update channel](../../guide/setting-up/channel.md)).
 A clone pulls with git instead, whatever the channel.
-Then it links any mod, layout, skill or phase profile that is new, removes links to ones that were deleted or renamed, makes the settings file if it is missing, writes the dev profiles' subagents again on a clone (see [Agent settings](agent-settings.md)), writes and loads again the launchd agent that wakes ocnus's watch on the merges when it has changed (see [Tasks: ocnus's watch on the merges](../../guide/tasks/merge-watch.md)), and refreshes Herdr so it re-reads everything, when the app is open.
+Then it links any mod, layout, skill or phase profile that is new, removes links to ones that were deleted or renamed, makes the settings file if it is missing, writes the dev profiles' subagents again on a clone (see [Setting up a machine: the profiles](../../guide/setting-up/profiles.md)), writes and loads again the launchd agent that wakes ocnus's watch on the merges when it has changed (see [Tasks: ocnus's watch on the merges](../../guide/tasks/merge-watch.md)), and refreshes Herdr so it re-reads everything, when the app is open.
 As `install` does, it leaves the mods and layouts waiting before Herdr has been opened, and links them with the app open or closed once it has.
 
 - **Check a machine:** `ocnus status` first says whether herdr-core, which runs each agent's terminal, is running.
@@ -75,7 +75,7 @@ As `install` does, it leaves the mods and layouts waiting before Herdr has been 
 
   The key itself is never shown.
 
-  Last, it says which account the agents `task new` and `task build` start run on, and whether an Anthropic API key is saved (see [Billing](billing.md)), under `Billing:` and the settings file's path:
+  Last, it says which account the agents `task new` and `task build` start run on, and whether an Anthropic API key is saved (see [Setting up a machine: billing](../../guide/setting-up/billing.md)), under `Billing:` and the settings file's path:
 
   | It says | When | Its exit code |
   |---|---|---|

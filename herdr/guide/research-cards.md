@@ -10,7 +10,7 @@ ocnus task new <space> <card>
 
 - **`task new` starts a research agent for it**, in the tab named after the card, in the write-up agent's place, once Linear has said the card's type (see [Writing the card up: the checks](writing-the-card-up/the-checks.md)).
   Start in the Cards panel runs the same command.
-  `claude` starts with the research phase profile, [../agents/ocnus-research.md](../../agents/ocnus-research.md), on the `research` profile's model and effort (see [Agent settings](agent-settings.md)), and its first message is [prompts/task-research.md](../../prompts/task-research.md), which names the `sdlc-research` skill alone.
+  `claude` starts with the research phase profile, [../agents/ocnus-research.md](../../agents/ocnus-research.md), on the `research` profile's model and effort (see [Setting up a machine: the profiles](../../guide/setting-up/profiles.md)), and its first message is [prompts/task-research.md](../../prompts/task-research.md), which names the `sdlc-research` skill alone.
 - **It works in a task of its own**, which `task new` makes before it opens the tab, as `task start` makes one (see [Starting the work: targets and worktrees](starting-the-work/targets-and-worktrees.md)): a folder in the space's `tasks/` folder, `tasks/<card>-<short name>`, holding a worktree of each of the space's repos, from its default branch after a fetch.
   Each worktree is detached there, on no branch, so no branch is made, here or on the remote, and each repo's own checkout is left as it was.
   The tab starts in the worktree when the space has one repo, where Claude Code may ask once to trust the repo, and otherwise in the task's folder, where the space's doc is linked.

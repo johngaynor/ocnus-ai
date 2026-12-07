@@ -6,7 +6,7 @@ Each can be exported in your shell, or written as a `NAME=value` line in ocnus's
 | Variable | What it sets |
 |---|---|
 | `LINEAR_API_KEY` | Your Linear API key. |
-| `ANTHROPIC_API_KEY` | The Anthropic API key every agent runs on with billing on `api` (see [Billing](billing.md)). |
+| `ANTHROPIC_API_KEY` | The Anthropic API key every agent runs on with billing on `api` (see [Setting up a machine: billing](../../guide/setting-up/billing.md)). |
 | `OCNUS_HARNESS` | The harness: the command `task new` and `task build` start the agent with. |
 | `OCNUS_SQLITE` | The command that records hand-offs. |
 | `OCNUS_BRIEF_MODEL` | The model `task brief` has `claude` make a new brief on, at low effort. |
@@ -50,7 +50,7 @@ Each can be exported in your shell, or written as a `NAME=value` line in ocnus's
   The other variables are passed on to the programs ocnus starts, so they find the same folders it does.
   The Linear key from the file is not: it reaches only `curl`, on its stdin.
   Nor is the Anthropic key: it reaches only Claude Code, from `ocnus billing key --print`, which an agent's `apiKeyHelper` runs.
-- **An agent's `claude` runs on your Claude subscription**, unless billing is on `api` (see [Billing](billing.md)).
+- **An agent's `claude` runs on your Claude subscription**, unless billing is on `api` (see [Setting up a machine: billing](../../guide/setting-up/billing.md)).
   `task new` and `task build` start `claude` through `env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN`.
   Either variable, exported in your shell, would put the agent on the API instead of the subscription you signed in to with `/login`, since Claude Code takes them before that sign-in.
   They are taken out as `claude` starts, not by ocnus: `task new`'s agent starts in a login shell that reads your shell profile again, and that profile may export them.

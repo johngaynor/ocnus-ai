@@ -36,7 +36,7 @@
    ```
 
    It links every mod and layout into Herdr, every skill into `~/.claude/skills` and the three phase profiles into `~/.claude/agents`, and refreshes Herdr if the app is open.
-   It also makes `~/.config/ocnus/settings.json`, the model and effort each of the five profiles runs on, with every profile on Opus at `xhigh` effort (see [Agent settings](agent-settings.md)).
+   It also makes `~/.config/ocnus/settings.json`, the model and effort each of the five profiles runs on, with every profile on Opus at `xhigh` effort (see [Setting up a machine: the profiles](../../guide/setting-up/profiles.md)).
    It is safe to re-run, and it never replaces a real file or someone else's link that is already there, or a settings file that is there.
 
    The app does not have to be open.
