@@ -52,9 +52,8 @@
 #     unless its agent is blocked or hit an error:
 #       - closed or conflict: ocnus's watch is running and saw one closed
 #         without merging or in conflict, and no agent runs to be woken for
-#         it: the tab is closed, or its own shell is in the foreground, and
-#         the card is not parked with one the watch will resume it for
-#         (merge_resumes, in merges.sh).
+#         it: the tab is closed, or its own shell is in the foreground. So
+#         a parked card shows it too, until the watch has resumed it.
 #       - unwatched: nothing can watch them: hc is not installed, herdr-core
 #         is not running, ocnus's watch is not running, or gh could not
 #         ask GitHub. That holds whatever the agent in the tab is doing.
@@ -78,9 +77,9 @@
 #   - So is whether the card is parked, as parked: it waits on the human
 #     with no agent running, its tab closed or holding only its own shell,
 #     and a session ocnus can continue (card_parked, in resume.sh). A parked
-#     card has no agent state, but for pull requests nothing can watch, or
-#     closed or in conflict with the watch not resuming it for them, and is
-#     not running: the card list's click resumes it (`task resume`).
+#     card has no agent state but for its pull requests, as for any card
+#     with no agent running, and is not running: the card list's click
+#     resumes it (`task resume`).
 #   - So is whether a `task close` waits in herdr-core for the turn of the
 #     card's agent to end, as closing: while a live terminal has the name
 #     start_close gives the close of the session of the card's phase
@@ -293,12 +292,10 @@ card_seen() {
 # AGENT_PARKED is 1 for a parked card: its latest hand-off is a question of
 # its agent's, card_seen found its tab closed or holding only its own shell,
 # and its session can be continued (card_parked, in resume.sh), which is
-# asked only with the space's folder given. Its agent has no state then, but
-# for pull requests that nothing can watch, and for one closed or in
-# conflict that ocnus's watch will not resume it for: one it has resumed it
-# for already, a stacked card's conflict among them, that its agent took up
-# itself, or with its profile not ready (merge_resumes). It is 0 for any
-# other card.
+# asked only with the space's folder given. Its agent has no state then but
+# for its pull requests, as for any card with no agent running: nothing can
+# watch them, or one is closed or in conflict, until ocnus's watch has
+# resumed the card for it. It is 0 for any other card.
 #   card_agent <card> <the card in lower case> <step> <status> <next>
 #              <seconds since the hand-off> <space> [<the hand-off's question>]
 #              [<the space's folder>]
@@ -356,21 +353,15 @@ card_agent() {
 
   # What can see the pull requests. One closed or in conflict counts only
   # with no agent running to wake: the tab closed, or its own shell in the
-  # foreground, and the card not one the watch will resume for it. An agent
-  # idle there is ocnus's watch to wake, and a parked card its to resume
-  # while it has one left to resume it for and the card's profile is ready
-  # (merge_resumes, in merges.sh).
+  # foreground, a parked card's among them, until the watch has resumed it.
+  # An agent idle there is ocnus's watch to wake.
   local pulls=() u names=''
   if [ -z "$state" ] && [ "$waits" = 1 ]; then
     merges_seen "$space" "$card"
     case $MERGES_SEEN in
       unwatched) state=unwatched ms='' ;;
       closed | conflict)
-        case $seen in
-          none | closed)
-            if [ "$AGENT_PARKED" != 1 ] || ! merge_resumes "$space" "$card"; then state=$MERGES_SEEN ms=''; fi
-            ;;
-        esac
+        case $seen in none | closed) state=$MERGES_SEEN ms='' ;; esac
         ;;
     esac
     case $state in
