@@ -1,11 +1,11 @@
 ---
 name: sdlc-review
-description: Review a built Linear card in its task before anything is pushed, by running the tests, checking each Done when item against the Plan's tests, running a defect pass in which the ocnus-defects subagent reads the change with none of the build session's context and grades each defect it finds, writing what was found on the card as its Review, and sending what is not met, and each Critical or Important finding, back to the build step. Use this once sdlc-build has handed off done, whenever asked to review, check or verify a built card in its task, even if the request only says "review ABC-123". It changes no code, pushes nothing and opens no pull request.
+description: Review a built Linear card in its task before anything is pushed, by running the tests, checking each Done when item against the Plan's tests, setting a high, normal or low risk tier from the files the diff touches and the repo's REVIEW.md, running a defect pass in which the ocnus-defects subagent reads the change with none of the build session's context and grades each defect it finds, with a second pass on the sensitive files of a high-tier change, writing what was found on the card as its Review, and sending what is not met, and each Critical or Important finding, back to the build step. Use this once sdlc-build has handed off done, whenever asked to review, check or verify a built card in its task, even if the request only says "review ABC-123". It changes no code, pushes nothing and opens no pull request.
 ---
 
 # Review a card
 
-The review step comes after the build step. The build step made the change the Plan describes and committed it on the task's branch. The review step checks that work against the card's Done when before anyone else sees it, has a subagent look for defects the Done when list does not cover, and sends what falls short back to the build step. It also comes after the `sdlc-pr` skill when that step has merged the default branch into the task's branch: after a merge with conflicts before the first push, or to bring a pull request in conflict up to date. Either way, the merge is checked before it is pushed.
+The review step comes after the build step. The build step made the change the Plan describes and committed it on the task's branch. The review step checks that work against the card's Done when before anyone else sees it, sets the change's risk tier from the files it touches, has a subagent look for defects the Done when list does not cover, a second time on the sensitive files of a high-tier change, and sends what falls short back to the build step. It also comes after the `sdlc-pr` skill when that step has merged the default branch into the task's branch: after a merge with conflicts before the first push, or to bring a pull request in conflict up to date. Either way, the merge is checked before it is pushed.
 
 The human is not watching while it runs. They read the card's Review and the hand-off afterwards, so the Review has to say of each Done when item whether it is met and how that was shown, and list each defect found with its grade, and the hand-off has to say plainly how the review step ended.
 
@@ -67,6 +67,14 @@ On a round after the work was sent back to the build step, check only the items 
 
 ## 4. Look for defects
 
+**First, set the risk tier.** Each change gets the care its risk calls for, judged from the files its diff touches, never from the card or from what the build step says of it. Set it every round, from the whole change, not from this round's range below, which narrows on a later round and holds the default branch's work after a merge: in each worktree with commits, list the files with `git diff --name-only <start>...HEAD`, where `<start>` is where the first round's range below starts, `origin/<branch>` or, for a stacked slice, the commit `ocnus task stack <space> <card ID>` names for the worktree's base. The three dots leave out what the default branch did after the task started, which a merge of it brings in. The tier is one of three:
+
+- **High** when a file matches a path the repo's `REVIEW.md` lists under its `## Sensitive paths` heading. Read the list from the default branch, with `git show origin/<branch>:REVIEW.md`, never from the worktree, so that a change cannot lower its own tier by changing the list. Each item is one path in a code span, from the repo's root, and matches as a prefix: `.github/` matches every file under that folder, and `cli/lib/guard.sh` that file. When the default branch has no `REVIEW.md`, or one with no such list, no file is sensitive.
+- **Low** when every file is documentation, as the build step's section 3 says: a file nothing runs or loads, such as a README, a `docs/` page or a changelog. A skill, a prompt or a template is not documentation.
+- **Normal** otherwise.
+
+A card with several repos takes the highest tier of its repos. The tier and the paths that set it go on the Review's **Risk:** line, as section 6 says, and the tier on the done hand-off's `risk:` line, as section 7 says.
+
 Every round runs a defect pass: a look for what the Done when list does not cover, such as a change that meets every item but breaks something in the code it touches or in the code that calls it. The `ocnus-defects` subagent runs it, and starts with none of the build session's context, so that it reads the change as someone who did not write it. ocnus links it on every machine, so it runs in any space, on the repos of whatever space the card is in. Start it with the Agent tool, with `subagent_type` `ocnus-defects`, once a round, for every worktree with commits, and wait for its report.
 
 Give it only these, and nothing of what the build step did or of what you found in sections 2 and 3: that is the context it starts without.
@@ -92,6 +100,8 @@ The class of bug names the kind of mistake, such as an unquoted variable, so tha
 
 Write each finding in the Review as the report gives it, with its grade. This session ran the build step, and its view of the change is what the defect pass is kept from, so it drops no finding and changes no grade. A Critical or Important finding of this round, and one sent back that the report says is not fixed, go back to the build step, as section 7 says. A Minor finding is listed in the Review and sends nothing back.
 
+**A second pass on a high-tier change.** When the tier is high, start `ocnus-defects` a second time, once the first pass has reported, to read the sensitive files closer than a pass over the whole change can. Give it the same worktrees and range as the first pass, and the files of that range that match a sensitive path, and ask it to read the change on the sensitive files alone, `git diff <range> -- <the sensitive files>`, in full, with the code that calls them. On a later round, give it the earlier findings the last Review lists under **Findings on sensitive files:**, as the first pass gets those under **Findings:**. A later round's range may touch no sensitive file, as when it fixed something else, and leave the second pass nothing to read: when it touches none, start no second pass this round, and say so under **Findings on sensitive files:**, keeping the findings of earlier rounds there as they were. Write its findings under **Findings on sensitive files:**, apart from the first pass's, in the same form, and grade and send them back the same way: a Critical or Important one goes back to the build step. A normal or low tier gets no second pass. A low-tier change still gets the usual defect pass, as every round does: the tier adds a pass on high, and takes none away.
+
 ## 5. Check the commits
 
 Check each of the build step's commits against the repo's rules for commits: the form of its message, and anything a commit must never contain. Check the change against the repo's rules for a change like this one. A commit or a change that breaks one goes in the Review, and in `flags` when you hand off. It doesn't send the work back on its own: a rule that a Done when item needs, such as a new test that must be added to a list before it runs, is already an item not met.
@@ -106,6 +116,8 @@ Write it with this command, the section's body on stdin:
 ocnus linear section <card ID> Review <<'EOF'
 Round <n>, on <the commit each worktree was at>. The tests <pass, or which fail>.
 
+**Risk:** <high, normal or low>, from <the paths that set it>
+
 - **Met.** <Done when item, in a few words>: <how it was shown>
 - **Not met.** <Done when item>: <what is missing or fails>
 - **For the human.** <Done when item>: <what to run, and what they should see>
@@ -114,9 +126,16 @@ Round <n>, on <the commit each worktree was at>. The tests <pass, or which fail>
 - **<Grade>** `<path>:<line>` <class of bug>: <scenario> Confirmed by <a run, or reading>. Round <n>, sent back.
 - **<Grade>** `<path>:<line>` <class of bug>: <scenario> Confirmed by <a run, or reading>. Round <n>.
 
+**Findings on sensitive files:**
+- **<Grade>** `<path>:<line>` <class of bug>: <scenario> Confirmed by <a run, or reading>. Round <n>.
+
 **Commits:** <that they follow the repo's rules, or which rule a commit breaks>
 EOF
 ```
+
+The **Risk:** line gives the tier section 4 set and the paths that set it: on high, each file that matches a sensitive path; on low, the documentation files; on normal, the files that are not documentation, naming up to five and saying how many more. With several repos, put the repo's name before each path. When the default branch has no `REVIEW.md`, say so after the paths, as in `**Risk:** normal, from cli/lib/task.sh; main has no REVIEW.md`, so that the human can tell a normal tier from one no list could raise.
+
+The **Findings on sensitive files:** list holds the second pass's findings, in the same form as **Findings:** and carried over the same way. It is on a high-tier change alone: write `**Findings on sensitive files:** none.` in its place when the second pass found nothing, and leave it out on normal and low.
 
 List the findings most severe first, each ending with the round that found it, and with `sent back` for a Critical or Important one. When no round has found any, write `**Findings:** none.` in the list's place. Carry the findings of earlier rounds over as they were, with their round, never as a new finding. Change only the end of one sent back: `Round <n>, sent back, fixed in round <n>.` once the defect pass says it is fixed, or `Round <n>, sent back, not fixed in round <n>.` while it is not, which sends it back again.
 
@@ -134,6 +153,8 @@ The round is 1 the first time, and one more each time the work has been sent bac
 
 When the Review is on the card and you have read it back, record the hand-off. The review step is not finished until it is recorded.
 
+Every `done` hand-off of this step gives the tier section 4 set on its `risk:` line, `high`, `normal` or `low`, whatever comes next. `ocnus task handoff` takes the line only there, and `ocnus task report` gives each merged card's last one. The paths that set it are on the Review's **Risk:** line, not in the hand-off.
+
 When every Done when item is met or for the human, the tests pass, no finding of this round is Critical or Important, and no finding sent back is still not fixed, the work is ready for its pull request:
 
 ```
@@ -143,6 +164,7 @@ status: done
 next: pr
 summary: <how many Done when items are met and how each was shown, in which repos, that the tests pass, and how many findings the defect pass listed of each grade>
 flags: <each item for the human, with how to check it; any commit that breaks the repo's rules>
+risk: <high, normal or low: the tier section 4 set>
 EOF
 ```
 
@@ -158,6 +180,7 @@ step: review
 status: done
 next: build
 summary: <each Done when item that is not met and why, each test that fails, and each finding sent back, with its grade, file and line, and class of bug>
+risk: <high, normal or low: the tier section 4 set>
 EOF
 ```
 
@@ -248,6 +271,8 @@ If something fails that isn't on this list, stop and tell the human what happene
 ocnus linear section ABC-122 Review <<'EOF'
 Round 1, on api 3f2a91c and web 8d04e17. The tests pass in both.
 
+**Risk:** normal, from api/app/orders/export.py, api/app/orders/routes.py, api/tests/test_orders_export.py, web/src/orders/OrdersPage.tsx and web/src/orders/OrdersPage.test.tsx; neither main has a REVIEW.md
+
 - **Met.** Button shows for a manager: `OrdersPage.test.tsx` renders the page as a manager and as a clerk, and finds the button only for the manager.
 - **Not met.** Columns, and one row per order: `test_orders_export.py` checks the columns, but no test checks that there is one row per order.
 - **Met.** Same filters and range as on screen: the API test sends a filtered request, and the component test checks the filters are passed.
@@ -268,5 +293,6 @@ step: review
 status: done
 next: build
 summary: Item 2 is not met: test_orders_export.py checks the CSV's columns but not that it has one row per order. The defect pass sent back one Important finding, an unescaped CSV field at api/app/orders/export.py:31. Items 1 and 3 are met, and the tests pass in api and web.
+risk: normal
 EOF
 ```
