@@ -303,7 +303,7 @@ It is neither an agent nor a
 task: it runs no phase, records no hand-off, and makes a card only when the
 human asks for one, with `ocnus linear new`.
 A space's chat starts a card only when the human tells it to, with `ocnus task new`, and never by itself, and a Dashboard chat starts none.
-Either chat changes a card's title or description only when the human asks, and only a card they name that is still in Backlog with no Specification, with `ocnus linear edit`.
+Either chat changes a card's type, title or description only when the human asks, and only a card they name, whatever its status, with `ocnus linear type` and `ocnus linear edit`, which keeps a written-up card's sections as they are.
 The Dashboard's chats are no space's: `ocnus brainstorm --dashboard` finds or starts them, in the Dashboard's folder and in a tab of its Herdr space, and the `vibe` layout shows them while the Dashboard shows.
 Each knows every space's repos and teams, and asks which space a card belongs to before it makes one.
 
