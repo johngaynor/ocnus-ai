@@ -121,8 +121,11 @@ share_in() {
 # --- test runs --------------------------------------------------------------
 
 # What run_demo, in test/host-tests.sh, adds to host_demo with recording on.
+# caffeinate is a stand-in, so that no test run here holds this machine
+# awake: stub_host's uname says Darwin.
 run_repo() {
   rm -f "$TMP/bin/ps" "$TMP/bin/sleep" "$TMP/bin/date"
+  stub_caffeinate
   API=$HOME/Dev/api
   git init -q -b main "$API"
   git -C "$API" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
