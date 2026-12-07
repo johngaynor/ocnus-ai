@@ -1,6 +1,6 @@
 # Tasks: keeping the Mac awake through a test run
 
-The build phase's skills run every test command through `ocnus tests run`, whole suite or part (see [Recording the host: each test run](../../herdr/guide/recording-the-host/test-runs.md)).
+The build phase's skills run every test command through `ocnus tests run`, whole suite or part (see [Recording the host: each test run](../recording-the-host/test-runs.md)).
 On macOS, `ocnus tests run` keeps the Mac awake while the command runs, from the moment it starts to the moment it ends.
 A run that waits its turn in the test queue waits inside the command, so the hold covers that wait too.
 Without it, a Mac set to sleep after a minute idle could go to idle sleep partway through a long run, while the agents all wait on their test runs, and a run would then take hours more than its tests do.

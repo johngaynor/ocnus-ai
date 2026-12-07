@@ -3,7 +3,7 @@
 - **Each test run.**
   The build phase's skills run every test command through `ocnus tests run`, whole suite or part, as in `ocnus tests run npm test`, in ocnus and in every other repo of a space.
   It runs the command as it is: its output goes straight through, it gets the stdin, and it exits as the command did.
-  On macOS it keeps the Mac awake while the command runs, recorded or not (see [Tasks: keeping the Mac awake through a test run](../../../guide/tasks/keeping-the-mac-awake.md)).
+  On macOS it keeps the Mac awake while the command runs, recorded or not (see [Tasks: keeping the Mac awake through a test run](../tasks/keeping-the-mac-awake.md)).
   While recording is on, with a card named and in one of the space's repos, it records the test run.
   Otherwise, or without `sqlite3`, `perl` or macOS's `time`, it runs the command and records nothing.
   - **Its card and repo.**
