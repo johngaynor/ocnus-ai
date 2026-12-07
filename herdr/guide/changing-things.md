@@ -8,6 +8,8 @@
   Run `ocnus update --no-pull` to refresh it without pulling.
 - Run `herdr-app check herdr/mods/<name>` after editing a mod.
   The `jsconfig.json` and `.d.ts` files it writes into the mod's folder are git-ignored, and go with a task's worktree when the task finishes.
+- In a task's worktree, the build step and the review step check a mod change with the `mod-check` skill in `.claude/skills/mod-check/`.
+  Its `spec-diff.sh` diffs what `herdr-app check --print-spec` prints for the worktree's copy of each changed mod against origin/main's copy, since Herdr itself loads the live copy's mods.
 - A worktree's copy of the CLI, `./cli/ocnus` in a git worktree of this repo, runs only the commands that read:
 
   - `billing` alone or with `--json`
