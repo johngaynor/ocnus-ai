@@ -1487,7 +1487,7 @@ case_answer_resumes_a_parked_card() {
   approval_waits
   choice_waits
   sessions_kept
-  local a c want
+  local a c want dash=$'- approve\n- and split the last slice'
   a=$(row_id ABC-1) c=$(row_id ABC-2)
   # ABC-1's tab is closed. The app opens the tab in t9, whose agent is
   # working once claude has started, after the second look.
@@ -1504,7 +1504,7 @@ EOF
   [ "$CODE" = 0 ] || fail "answering a parked card exited $CODE: $OUT"
   [ "$(tabs_opened)" = 1 ] || fail "did not open one tab: $(cat "$TMP/herdr-calls.log")"
   want=$(jq -cn --arg f "$(cd -P "$P/demo" && pwd)" --arg e "$REPO/cli/ocnus" \
-    '["ABC-1", $f, [$e, "task", "resume", "demo", "ABC-1", "--in-tab"], "approve", false]')
+    '["ABC-1", $f, [$e, "task", "resume", "demo", "ABC-1", "--in-tab", "--"], "approve", false]')
   [ "$(tab_opened | jq -c '[.name, .folder, .argv, .task, .focus]' 2>&1)" = "$want" ] ||
     fail "did not open ABC-1's write-up tab, behind what Herdr shows, resuming it with the answer: $(tab_opened)"
   ! grep -q 'space\.select' "$TMP/herdr-calls.log" || fail "showed the space: $(cat "$TMP/herdr-calls.log")"
@@ -1516,9 +1516,9 @@ EOF
   [ -z "$(hc_typed)" ] || fail "typed into a terminal: $(hc_typed)"
   # In the tab, that continues ABC-1's write-up session by its ID, with the
   # answer as its message.
-  (cd "$TMP" && "$E" task resume demo ABC-1 --in-tab approve) || fail "the tab's command exited non-zero"
+  (cd "$TMP" && "$E" task resume demo ABC-1 --in-tab -- approve) || fail "the tab's command exited non-zero"
   case $(tail -n 1 "$TMP/claude-calls.log" 2>/dev/null) in
-    *" --resume=$PARKED_WRITE approve") ;;
+    *" --resume=$PARKED_WRITE -- approve") ;;
     *) fail "the tab did not continue ABC-1's session with the answer: $(cat "$TMP/claude-calls.log" 2>&1)" ;;
   esac
 
@@ -1530,20 +1530,38 @@ EOF
   herdr_forget
   answer demo ABC-2 "$c" "keep main's"
   [ "$CODE" = 0 ] || fail "answering a parked card whose tab holds its shell exited $CODE: $OUT"
-  [ "$(hc_sends)" = "t2 '$REPO/cli/ocnus' task resume 'demo' ABC-2 --in-tab 'keep main'\\''s'" ] ||
+  [ "$(hc_sends)" = "t2 '$REPO/cli/ocnus' task resume 'demo' ABC-2 --in-tab -- 'keep main'\\''s'" ] ||
     fail "did not give the tab's shell the command that resumes ABC-2 with the answer: $(hc_calls)"
   [ "$(tabs_opened)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab or started a terminal: $(hc_calls)"
   case $OUT in
     *"ABC-2's agent was not running, so its build session was resumed with the answer, in its tab abc-2-fix-it, in t2, where only its shell was running, and the agent took it: keep main's"*) ;;
     *) fail "did not say it resumed the card in its tab's shell: $OUT" ;;
   esac
-  (cd "$TMP" && "$E" task resume demo ABC-2 --in-tab "keep main's") || fail "the shell's command exited non-zero"
+  (cd "$TMP" && "$E" task resume demo ABC-2 --in-tab -- "keep main's") || fail "the shell's command exited non-zero"
   case $(tail -n 1 "$TMP/claude-calls.log" 2>/dev/null) in
-    *" --resume=$PARKED_BUILD keep main's") ;;
+    *" --resume=$PARKED_BUILD -- keep main's") ;;
     *) fail "the shell did not continue ABC-2's build session with the answer: $(cat "$TMP/claude-calls.log" 2>&1)" ;;
   esac
   [ "$(store_q 'select count(*) from handoffs')" = 2 ] || fail "task answer recorded a row: $(store_q 'select step, status from handoffs')"
   [ ! -e "$ASKS_HOME" ] || fail "an answer left a file behind: $(asks_files)"
+
+  # An answer that starts with -, as one written as a list does, is still
+  # the answer: it comes after the -- that ends the options of the tab's
+  # command, and in the tab, claude is given it after -- too.
+  rm -f "$TMP/sleep-calls.log" "$TMP/hc-ls.json"
+  herdr_forget
+  hc_term t9 none '' shell
+  hc_after t9 started working
+  answer demo ABC-1 "$a" "$dash"
+  [ "$CODE" = 0 ] || fail "answering a parked card with an answer that starts with - exited $CODE: $OUT"
+  [ "$(tab_opened | jq -c '[.argv[-1], .task]' 2>&1)" = "$(jq -cn --arg d "$dash" '["--", $d]')" ] ||
+    fail "did not give the tab the answer after --: $(tab_opened)"
+  (cd "$TMP" && "$E" task resume demo ABC-1 --in-tab -- "$dash") || fail "the tab's command took the answer for an option"
+  # claude-calls.log holds a call a line, and the answer is two lines.
+  case $(tail -n 2 "$TMP/claude-calls.log" 2>/dev/null) in
+    *" --resume=$PARKED_WRITE -- $dash") ;;
+    *) fail "the tab did not continue ABC-1's session with the answer after --: $(cat "$TMP/claude-calls.log" 2>&1)" ;;
+  esac
 
   # A resumed agent that has not started within a minute.
   stub_short_sleep

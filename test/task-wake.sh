@@ -130,7 +130,7 @@ case_task_merges_resumes_a_parked_card() {
       wake_pass "$api"
       want=$WAKE_CONFLICT
       [ "$api" = CONFLICTING ] || want=$WAKE_CLOSED
-      argv=$(jq -cn --arg e "$REPO/cli/ocnus" '[$e, "task", "resume", "demo", "ABC-1", "--in-tab"]')
+      argv=$(jq -cn --arg e "$REPO/cli/ocnus" '[$e, "task", "resume", "demo", "ABC-1", "--in-tab", "--"]')
       case $herdr in
         stopped)
           [ "$(resume_runs | grep -c .)" = 1 ] && [ -z "$(tabs_asked)" ] ||
@@ -166,9 +166,9 @@ case_task_merges_resumes_a_parked_card() {
     done
   done
   # In the tab, that continues ABC-1's build session with the message.
-  (cd "$TMP" && "$E" task resume demo ABC-1 --in-tab "$WAKE_CLOSED") || fail "the tab's command exited non-zero"
+  (cd "$TMP" && "$E" task resume demo ABC-1 --in-tab -- "$WAKE_CLOSED") || fail "the tab's command exited non-zero"
   case $(tail -n 1 "$TMP/claude-calls.log" 2>/dev/null) in
-    *" --resume=$WAKE_BUILD $WAKE_CLOSED") ;;
+    *" --resume=$WAKE_BUILD -- $WAKE_CLOSED") ;;
     *) fail "the tab did not continue ABC-1's build session with the message: $(cat "$TMP/claude-calls.log" 2>&1)" ;;
   esac
   [ "$(git -C "$API" ls-remote origin)" = "$origin" ] || fail "changed what origin has: $(git -C "$API" ls-remote origin)"
@@ -215,7 +215,7 @@ case_task_merges_starts_an_exited_agent_again() {
     want=$WAKE_CONFLICT
     [ "$api" = CONFLICTING ] || want=$WAKE_CLOSED
     sent=$(sends)
-    [ "$sent" = "send t1 '$REPO/cli/ocnus' task resume 'demo' ABC-1 --in-tab '$want'" ] ||
+    [ "$sent" = "send t1 '$REPO/cli/ocnus' task resume 'demo' ABC-1 --in-tab -- '$want'" ] ||
       fail "with api $api, did not resume the parked card in its tab's shell: $sent $MERGES_OUT"
     [ -z "$(resume_runs)" ] && [ -z "$(tabs_asked)" ] || fail "with api $api, opened a tab for a card whose tab is open: $(tabs_asked) $(resume_runs)"
     case $MERGES_OUT in *"so its agent is resumed in its tab abc-1-x, in t1, where only its shell was running"*) ;;

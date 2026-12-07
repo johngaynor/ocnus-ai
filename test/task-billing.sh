@@ -130,10 +130,10 @@ case_task_build_runs_on_the_api_key() {
   helper_and_line "$(agent_arg 6 | sed 's/^--settings=//')" demo ABC-1 build "task build"
   key_seen_nowhere "task build"
   (cd "$WT" && "$E" task build demo ABC-1 --continue msg) || fail "task build --continue exited non-zero"
-  [ "$(cat "$TMP/agent-argc")" = 8 ] || fail "the continued agent was given $(cat "$TMP/agent-argc") arguments, not 8"
+  [ "$(cat "$TMP/agent-argc")" = 9 ] || fail "the continued agent was given $(cat "$TMP/agent-argc") arguments, not 9"
   case $(agent_arg 6) in --settings=*) ;; *) fail "the continued agent's sixth argument is not --settings=: $(agent_arg 6)" ;; esac
-  [ "$(agent_arg 7)" = --continue ] && [ "$(agent_arg 8)" = msg ] ||
-    fail "the session was not continued with the message: '$(agent_arg 7)' '$(agent_arg 8)'"
+  [ "$(agent_arg 7)" = --continue ] && [ "$(agent_arg 8)" = -- ] && [ "$(agent_arg 9)" = msg ] ||
+    fail "the session was not continued with the message: '$(agent_arg 7)' '$(agent_arg 8)' '$(agent_arg 9)'"
   [ "$(cat "$TMP/agent-anthropic" 2>/dev/null)" = 'unset|unset' ] ||
     fail "the agent was continued with the Anthropic variables: $(cat "$TMP/agent-anthropic" 2>/dev/null)"
   helper_prints_the_key "$(agent_arg 6 | sed 's/^--settings=//')" "task build --continue"

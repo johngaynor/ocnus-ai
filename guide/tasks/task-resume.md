@@ -4,7 +4,7 @@ A card whose tab is closed, such as one you closed with the card list's Close wh
 One command opens the card's tab again, in the phase the card is in, and continues its agent's Claude Code session there, with its whole conversation, so that you can answer it in your own words.
 
 ```sh
-ocnus task resume <space> <card> [--no-focus] [<message>]
+ocnus task resume <space> <card> [--no-focus] [--] [<message>]
 ```
 
 - **It continues the session of the phase the card is in**, as its latest hand-off says, the way [`task close`](task-close.md) picks the session it puts away.
@@ -16,9 +16,11 @@ ocnus task resume <space> <card> [--no-focus] [<message>]
   A research card's tab is named after the card too, in its task, or in its worktree when the task has one.
   A card in its build phase gets its task's tab, named after the task's folder, in the task, or in its worktree when the task has one, as `task start` opens it.
   With the Herdr app closed, herdr-core starts the tab's terminal itself, with the labels that make the app show it as a tab of the space once it is opened, as `task new` does.
-- **The tab runs `ocnus task resume <space> <card> --in-tab`**, followed by the message when you give one.
+- **The tab runs `ocnus task resume <space> <card> --in-tab --`**, followed by the message when you give one.
   That starts `claude` on the phase's profile, model and effort, `ocnus-write-up`, `ocnus-research` or `ocnus-build`, which a bare `claude --resume` would not give it, and continues the session in the folder it was started in.
   A message goes to the agent as if you had typed it in the tab; with none, the session opens and waits for you.
+  `--` ends the options, so that a message that starts with `-`, such as one written as a list, is still the message: give your own after `--` too, as in `ocnus task resume <space> <card> -- '- one'`, since without it the command takes it for an option and stops.
+  The message reaches `claude` after `--` too, for the same reason.
   A build agent is named its space and card, as `task build` names it, so that `ocnus tests run` records its test runs as the card's.
   No session is recorded for it, since it is the same conversation.
 - **A tab of the card's still open with only its shell running**, as once its agent has exited there, gets the same command typed into its shell instead, as [ocnus's watch on the merges](merge-watch.md) wakes an agent that has exited, and no second tab is opened.

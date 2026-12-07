@@ -33,7 +33,7 @@ When a pull request is closed without merging, or comes into conflict with its d
 A closed one comes first.
 An agent idle in the task's tab, or whose turn is done, is sent a message with `hc send`, which starts with `ocnus-merges:`, names the pull request and what was seen, and tells it to bring it up to date, or to ask you whether to stop, as `sdlc-pr` says.
 A parked card, whose tab is closed or holds only its shell, with a session that can be continued as [`task resume`](task-resume.md) continues one, is resumed with that message, with the Herdr app open or closed.
-Its tab opens again without Herdr showing it, or its shell is given `ocnus task resume <space> <card> --in-tab '<message>'`, and its session continues with the message as if typed in the tab.
+Its tab opens again without Herdr showing it, or its shell is given `ocnus task resume <space> <card> --in-tab -- '<message>'`, and its session continues with the message as if typed in the tab.
 Another whose agent has exited, leaving the tab's shell in the foreground, is started again there with `ocnus task build <space> <card> --continue '<message>'`, which starts `claude` again on the card's build session, with its build profile, model and effort.
 The agent then brings the pull request up to date, or asks you about the closed one; the watch itself records and pushes nothing for it.
 It wakes the agent once for each closed or conflicting pull request, and not again while it stays so: a pull request seen again in another state, such as brought up to date, can wake it again later.

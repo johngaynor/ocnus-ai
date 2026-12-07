@@ -49,7 +49,7 @@
 # `task build --continue` continues a build session with the same code
 # (resume_exec), from the task's tab.
 
-RESUME_USAGE='usage: ocnus task resume <space> <card> [--no-focus] [<message>]'
+RESUME_USAGE='usage: ocnus task resume <space> <card> [--no-focus] [--] [<message>]'
 
 # What resume_pick found for a card: the session's kind, write-up, research
 # or build, as close_kind names it; its session ID; the folder its tab runs
@@ -194,7 +194,9 @@ resume_profile() {
 # has found it, by what card_seen last found there: a tab that is closed is
 # opened again as its phase opened it (open_agent_tab), running `task resume
 # --in-tab`, and a tab holding only its shell gets that command typed into
-# the shell. With AGENT_FOCUS 0, the tab opens without Herdr showing it. It
+# the shell. Either way the message comes after --, which ends task resume's
+# options, so that one that starts with - is still the message. With
+# AGENT_FOCUS 0, the tab opens without Herdr showing it. It
 # leaves RESUME_TERMINAL, the terminal the session continues in, or nothing
 # when it is not known, and RESUME_HOW, where it is, in a few words, or
 # fails with why in RESUME_WHY, having opened and typed nothing.
@@ -206,7 +208,7 @@ resume_open() {
   case $AGENT_SEEN in
     closed)
       if ! open_agent_tab "$name" "$dir" "$RESUME_FOLDER" "$RESUME_TAB" "$card" "$msg" \
-        "$REPO/cli/ocnus" task resume "$name" "$card" --in-tab; then
+        "$REPO/cli/ocnus" task resume "$name" "$card" --in-tab --; then
         RESUME_WHY=$AGENT_ERROR
         return 1
       fi
@@ -224,7 +226,7 @@ resume_open() {
         RESUME_WHY="$card's tab $AGENT_TAB is open, but none of its terminals is live, so the session could not be continued there. Close the tab, then run this again."
         return 1
       }
-      text="$(sh_quote "$REPO/cli/ocnus") task resume $(sh_quote "$name") $card --in-tab"
+      text="$(sh_quote "$REPO/cli/ocnus") task resume $(sh_quote "$name") $card --in-tab --"
       [ -z "$msg" ] || text="$text $(sh_quote "$msg")"
       hc_cmd send "$t" "$text" >/dev/null 2>&1 || {
         RESUME_WHY="could not type the command into $t, in $card's tab $AGENT_TAB."
@@ -279,8 +281,11 @@ resume_exec() {
   merges_wake
   [ "$phase" != build ] || export OCNUS_SPACE=$name OCNUS_CARD=$card
   # Through env's words, without the variables that would put claude on the
-  # API (profile_args).
-  exec ${AGENT_ENV[@]+"${AGENT_ENV[@]}"} "$HARNESS" ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"} "$flag" ${msg:+"$msg"}
+  # API (profile_args). The message goes after --, so that one that starts
+  # with -, such as an answer written as a list, is not read as an option.
+  local tail=()
+  [ -z "$msg" ] || tail=(-- "$msg")
+  exec ${AGENT_ENV[@]+"${AGENT_ENV[@]}"} "$HARNESS" ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"} "$flag" ${tail[@]+"${tail[@]}"}
 }
 
 # `task resume --in-tab`: what the card's tab runs. It makes the same checks
@@ -350,22 +355,25 @@ resume_doing() {
 # session there, or with --in-tab, continue it in this terminal, as the tab
 # does. With --no-focus, the tab opens without Herdr showing it, as `task
 # new --no-focus` opens one (open_agent_tab). A message after the card goes
-# to the agent as if typed in the tab.
+# to the agent as if typed in the tab. -- ends the options, so that a
+# message after it that starts with - is the message.
 task_resume() {
-  local name=${1:-} card='' msg='' given=0 intab=0 dir low step seen
+  local name=${1:-} card='' msg='' given=0 intab=0 opts=1 dir low step seen
   [ "$#" -eq 0 ] || shift
   while [ "$#" -gt 0 ]; do
-    case $1 in
-      --no-focus) AGENT_FOCUS=0 ;;
-      --in-tab) intab=1 ;;
-      -*) die "unknown option for task resume: $1. $RESUME_USAGE" ;;
-      *)
-        if [ -z "$card" ]; then card=$1
-        elif [ "$given" = 0 ]; then msg=$1 given=1
-        else die "task resume takes one message, in quotes. $RESUME_USAGE"
-        fi
-        ;;
-    esac
+    if [ "$opts" = 1 ]; then
+      case $1 in
+        --) opts=0 ;;
+        --no-focus) AGENT_FOCUS=0 ;;
+        --in-tab) intab=1 ;;
+        -*) die "unknown option for task resume: $1. A message that starts with - goes after --. $RESUME_USAGE" ;;
+      esac
+      case $1 in -*) shift; continue ;; esac
+    fi
+    if [ -z "$card" ]; then card=$1
+    elif [ "$given" = 0 ]; then msg=$1 given=1
+    else die "task resume takes one message, in quotes. $RESUME_USAGE"
+    fi
     shift
   done
   dir=$(space_dir "$name")

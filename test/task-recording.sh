@@ -117,7 +117,8 @@ case_task_build_marks_the_agents_time_while_recording() {
   (cd "$WT" && "$E" task build demo ABC-1 --continue msg) || fail "task build --continue exited non-zero"
   [ "$(agent_args | hooks_in)" = "$(want_hooks "$f")" ] ||
     fail "the continued agent did not have the hooks: $(agent_args)"
-  [ "$(agent_arg 7)" = --continue ] && [ "$(agent_arg 8)" = msg ] || fail "the hooks are not before --continue: $(agent_args)"
+  [ "$(agent_arg 7)" = --continue ] && [ "$(agent_arg 8)" = -- ] && [ "$(agent_arg 9)" = msg ] ||
+    fail "the hooks are not before --continue: $(agent_args)"
 }
 
 # While recording is off, the agent starts with none of the hooks that mark

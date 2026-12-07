@@ -213,7 +213,7 @@ case_task_build_starts_the_agent() {
 
 # With --continue and a message, and no build session recorded, task build
 # continues claude's last session in the task, with that message: the build profile, the Linear server alone,
-# the build's model and effort, the statusLine, then --continue and the
+# the build's model and effort, the statusLine, then --continue, -- and the
 # message, as
 # ocnus's watch has the tab's shell run it to wake an agent that has
 # exited. A bare `claude --continue` would lose the profile. Another harness
@@ -224,7 +224,7 @@ case_task_build_continues_the_agents_last_session() {
   (cd "$WT" && "$E" task build demo ABC-1 --continue msg) || fail "task build --continue exited non-zero"
   agent_ran || fail "the agent did not start"
   [ "$(cat "$TMP/agent-folder")" = "$WT" ] || fail "the agent started in $(cat "$TMP/agent-folder")"
-  [ "$(cat "$TMP/agent-argc")" = 8 ] || fail "the agent was given $(cat "$TMP/agent-argc") arguments, not 8"
+  [ "$(cat "$TMP/agent-argc")" = 9 ] || fail "the agent was given $(cat "$TMP/agent-argc") arguments, not 9"
   [ "$(agent_arg 1)" = --agent=ocnus-build ] || fail "the first argument is '$(agent_arg 1)'"
   [ "$(agent_arg 2)" = --strict-mcp-config ] || fail "the second argument is '$(agent_arg 2)'"
   [ "$(agent_arg 3)" = "--mcp-config=$REPO/agents/linear-mcp.json" ] || fail "the third argument is '$(agent_arg 3)'"
@@ -232,9 +232,15 @@ case_task_build_continues_the_agents_last_session() {
   [ "$(agent_arg 5)" = --effort=xhigh ] || fail "the fifth argument is '$(agent_arg 5)'"
   [ "$(agent_arg 6)" = "$(usage_settings demo ABC-1 build subscription)" ] || fail "the sixth argument is '$(agent_arg 6)', not the settings"
   [ "$(agent_arg 7)" = --continue ] || fail "the seventh argument is '$(agent_arg 7)', not --continue"
-  [ "$(agent_arg 8)" = msg ] || fail "the last argument is '$(agent_arg 8)', not the message"
+  [ "$(agent_arg 8)" = -- ] || fail "the eighth argument is '$(agent_arg 8)', not the -- before the message"
+  [ "$(agent_arg 9)" = msg ] || fail "the last argument is '$(agent_arg 9)', not the message"
   [ "$(cat "$TMP/agent-env" 2>/dev/null)" = 'demo|ABC-1' ] ||
     fail "the agent was not named its space and card: $(cat "$TMP/agent-env" 2>/dev/null)"
+  # A message that starts with -, as one written as a list does, is given
+  # after -- too, so that claude does not take it for an option.
+  (cd "$WT" && "$E" task build demo ABC-1 --continue '- one') || fail "task build --continue with a message that starts with - exited non-zero"
+  [ "$(agent_arg 8)" = -- ] && [ "$(agent_arg 9)" = '- one' ] ||
+    fail "the message that starts with - is not the last argument, after --: '$(agent_arg 8)' '$(agent_arg 9)'"
   rm -f "$TMP/agent-folder"
   agent_stub codex
   (cd "$WT" && OCNUS_HARNESS=codex "$E" task build demo ABC-1 --continue msg) >/dev/null 2>"$TMP/err" &&
@@ -274,8 +280,8 @@ case_task_build_leaves_anthropic_keys_out() {
   (cd "$WT" && "$E" task build demo ABC-1 --continue msg) || fail "task build --continue exited non-zero"
   [ "$(cat "$TMP/agent-anthropic" 2>/dev/null)" = 'unset|unset' ] ||
     fail "the agent was continued with the Anthropic variables: $(cat "$TMP/agent-anthropic" 2>/dev/null)"
-  [ "$(agent_arg 7)" = --continue ] && [ "$(agent_arg 8)" = msg ] ||
-    fail "the session was not continued with the message: '$(agent_arg 7)' '$(agent_arg 8)'"
+  [ "$(agent_arg 7)" = --continue ] && [ "$(agent_arg 8)" = -- ] && [ "$(agent_arg 9)" = msg ] ||
+    fail "the session was not continued with the message: '$(agent_arg 7)' '$(agent_arg 8)' '$(agent_arg 9)'"
 }
 
 # The agent works where it starts, so that has to be the card's own task.
@@ -469,7 +475,7 @@ case_task_build_continues_the_recorded_session() {
   build_demo; stub_core
   local first second
   (cd "$WT" && "$E" task build demo ABC-1 --continue msg) || fail "task build --continue exited non-zero with no session recorded"
-  [ "$(cat "$TMP/agent-argc")" = 8 ] && [ "$(agent_arg 7)" = --continue ] && [ "$(agent_arg 8)" = msg ] ||
+  [ "$(cat "$TMP/agent-argc")" = 9 ] && [ "$(agent_arg 7)" = --continue ] && [ "$(agent_arg 8)" = -- ] && [ "$(agent_arg 9)" = msg ] ||
     fail "with no session recorded the agent was not given --continue and the message: $(agent_args)"
   [ ! -e "$TMP/agent-session" ] || fail "a continued session was given a new session ID: $(cat "$TMP/agent-session")"
   [ -z "$(sessions_of ABC-1)" ] || fail "--continue recorded a session: $(sessions_of ABC-1)"
@@ -479,7 +485,7 @@ case_task_build_continues_the_recorded_session() {
   second=$(cat "$TMP/agent-session")
   # Claude Code keeps neither transcript: there is nothing to continue by ID.
   (cd "$WT" && "$E" task build demo ABC-1 --continue msg) || fail "task build --continue exited non-zero with no transcript"
-  [ "$(agent_arg 7)" = --continue ] && [ "$(agent_arg 8)" = msg ] ||
+  [ "$(agent_arg 7)" = --continue ] && [ "$(agent_arg 8)" = -- ] && [ "$(agent_arg 9)" = msg ] ||
     fail "with no transcript the agent was not given --continue and the message: $(agent_args)"
   write_transcript "$first" "$WT" >/dev/null
   write_transcript "$second" "$WT" >/dev/null
@@ -490,11 +496,12 @@ case_task_build_continues_the_recorded_session() {
   rm -f "$TMP/agent-folder"
   (cd "$WT" && "$E" task build demo ABC-1 --continue msg) || fail "task build --continue exited non-zero"
   agent_ran || fail "the agent did not start"
-  [ "$(cat "$TMP/agent-argc")" = 8 ] || fail "the agent was given $(cat "$TMP/agent-argc") arguments, not 8: $(agent_args)"
+  [ "$(cat "$TMP/agent-argc")" = 9 ] || fail "the agent was given $(cat "$TMP/agent-argc") arguments, not 9: $(agent_args)"
   [ "$(agent_arg 6)" = "$(usage_settings demo ABC-1 build subscription)" ] || fail "the sixth argument is '$(agent_arg 6)', not the settings"
   [ "$(agent_arg 7)" = "--resume=$second" ] ||
     fail "the agent was not given --resume= with the newest build session, $second, where --continue stood: $(agent_args)"
-  [ "$(agent_arg 8)" = msg ] || fail "the last argument is '$(agent_arg 8)', not the message"
+  [ "$(agent_arg 8)" = -- ] && [ "$(agent_arg 9)" = msg ] ||
+    fail "the message is not the last argument, after --: '$(agent_arg 8)' '$(agent_arg 9)'"
   case $(agent_args) in *--continue*) fail "the agent was given --continue too: $(agent_args)" ;; esac
   [ ! -e "$TMP/agent-session" ] || fail "a continued session was given a new session ID: $(cat "$TMP/agent-session")"
   [ "$(sessions_of ABC-1 | grep -c '^build ')" = 2 ] || fail "--continue recorded a session: $(sessions_of ABC-1)"

@@ -68,20 +68,21 @@ resume_build_card() {
 # The call that opens the card $1's tab named $2 in the folder $3, with the
 # app open, as `task resume` asks the app for it: its argv is the case's copy
 # of ocnus, resuming the card in the tab, and with a message $4, the message
-# is tab.new's task, which Herdr puts after the argv.
+# is tab.new's task, which Herdr puts after the argv, after the -- that ends
+# task resume's options.
 #   resume_tab <card> <tab> <folder> [<message>]
 resume_tab() {
-  printf 'do tab.new {"name":"%s","folder":"%s","argv":["%s","task","resume","demo","%s","--in-tab"]%s}' \
+  printf 'do tab.new {"name":"%s","folder":"%s","argv":["%s","task","resume","demo","%s","--in-tab","--"]%s}' \
     "$2" "$3" "$REPO/cli/ocnus" "$1" "${4:+,\"task\":\"$4\"}"
 }
 
 # Fail unless the agent was started in the folder $1 on the profile $2, with
 # the settings of the card $3 in the phase $4, continuing the session $5, and
-# with the message $6, or none when it is left out.
+# with the message $6, after --, or none when it is left out.
 #   resumed_with <folder> <profile> <card> <phase> <session> [<message>]
 resumed_with() {
   local n=7
-  [ -z "${6:-}" ] || n=8
+  [ -z "${6:-}" ] || n=9
   agent_ran || { fail "the agent did not start"; return; }
   [ "$(cat "$TMP/agent-folder")" = "$1" ] || fail "the agent started in $(cat "$TMP/agent-folder"), not $1"
   [ "$(cat "$TMP/agent-argc")" = "$n" ] || fail "the agent was given $(cat "$TMP/agent-argc") arguments, not $n: $(agent_args)"
@@ -93,7 +94,8 @@ resumed_with() {
   [ "$(agent_arg 6)" = "$(usage_settings demo "$3" "$4" subscription)" ] ||
     fail "the sixth argument is not the settings of $3 in its $4 phase: $(agent_arg 6)"
   [ "$(agent_arg 7)" = "--resume=$5" ] || fail "the seventh argument is '$(agent_arg 7)', not --resume=$5"
-  [ -z "${6:-}" ] || [ "$(agent_arg 8)" = "$6" ] || fail "the last argument is '$(agent_arg 8)', not the message"
+  [ -z "${6:-}" ] || [ "$(agent_arg 8)" = -- ] || fail "the eighth argument is '$(agent_arg 8)', not the -- before the message"
+  [ -z "${6:-}" ] || [ "$(agent_arg 9)" = "$6" ] || fail "the last argument is '$(agent_arg 9)', not the message"
   [ ! -e "$TMP/agent-session" ] || fail "a continued session was given a new session ID: $(cat "$TMP/agent-session")"
   [ "$(cat "$TMP/agent-anthropic" 2>/dev/null)" = 'unset|unset' ] ||
     fail "the agent was continued with the Anthropic variables: $(cat "$TMP/agent-anthropic" 2>/dev/null)"
@@ -138,13 +140,13 @@ case_task_resume_opens_a_write_up_card_in_its_tab() {
   [ "$(last_call)" = "$(resume_tab ABC-122 ABC-122 "$P/demo" 'Take the first option.')" ] ||
     fail "did not give the tab the message: $(last_call)"
 
-  (cd "$TMP" && "$E" task resume demo ABC-122 --in-tab 'Take the first option.') ||
+  (cd "$TMP" && "$E" task resume demo ABC-122 --in-tab -- 'Take the first option.') ||
     fail "task resume --in-tab exited non-zero"
   resumed_with "$P/demo" ocnus-write-up ABC-122 write-up "$RS_WRITE" 'Take the first option.'
   [ "$(cat "$TMP/agent-env" 2>/dev/null)" = 'unset|unset' ] ||
     fail "the write-up agent was named a space and card: $(cat "$TMP/agent-env" 2>/dev/null)"
   rm -f "$TMP/agent-folder"
-  (cd "$P/demo" && "$E" task resume demo ABC-122 --in-tab) || fail "task resume --in-tab with no message exited non-zero"
+  (cd "$P/demo" && "$E" task resume demo ABC-122 --in-tab --) || fail "task resume --in-tab with no message exited non-zero"
   resumed_with "$P/demo" ocnus-write-up ABC-122 write-up "$RS_WRITE"
   [ "$(sessions_of ABC-122)" = "write-up claude $RS_WRITE" ] || fail "recorded a session: $(sessions_of ABC-122)"
 }
@@ -164,7 +166,7 @@ case_task_resume_opens_a_research_card_in_its_task() {
   write_transcript "$RS_LATER" "$rt/api" >/dev/null
   "$E" task resume demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task resume exited non-zero: $(cat "$TMP/err")"
   [ "$(last_call)" = "$(resume_tab ABC-1 ABC-1 "$rt/api")" ] || fail "did not open the research tab in the task's worktree: $(last_call)"
-  (cd "$P/demo" && "$E" task resume demo ABC-1 --in-tab) || fail "task resume --in-tab exited non-zero"
+  (cd "$P/demo" && "$E" task resume demo ABC-1 --in-tab --) || fail "task resume --in-tab exited non-zero"
   resumed_with "$rt/api" ocnus-research ABC-1 write-up "$RS_LATER"
   mkdir -p "$rt/web"
   : > "$rt/web/.git"
@@ -184,7 +186,7 @@ case_task_resume_opens_a_build_card_in_its_task() {
   [ "$(last_call)" = "$(resume_tab ABC-1 abc-1-x "$WT" 'Bring it up to date.')" ] ||
     fail "did not open the task's tab: $(last_call)"
   case $out in *"Resumed ABC-1's build session in its tab abc-1-x"*) ;; *) fail "did not say it resumed the build session: $out" ;; esac
-  (cd "$TMP" && "$E" task resume demo ABC-1 --in-tab 'Bring it up to date.') || fail "task resume --in-tab exited non-zero"
+  (cd "$TMP" && "$E" task resume demo ABC-1 --in-tab -- 'Bring it up to date.') || fail "task resume --in-tab exited non-zero"
   resumed_with "$WT" ocnus-build ABC-1 build "$RS_BUILD" 'Bring it up to date.'
   [ "$(cat "$TMP/agent-env" 2>/dev/null)" = 'demo|ABC-1' ] ||
     fail "the build agent was not named its space and card: $(cat "$TMP/agent-env" 2>/dev/null)"
@@ -233,7 +235,7 @@ case_task_resume_starts_in_herdr_core_with_the_app_closed() {
   hc_run_label herdr.space | grep -Eqx "sp$HEX32" || fail "herdr.space is not an id of Herdr's form: $(hc_run_opts)"
   hc_run_label herdr.tab | grep -Eqx "tb$HEX32" || fail "herdr.tab is not an id of Herdr's form: $(hc_run_opts)"
   want=$(jq -cn --arg e "$REPO/cli/ocnus" \
-    '["/bin/zsh", "-lic", "\"$@\"; exec \"$0\" -li", "/bin/zsh", $e, "task", "resume", "demo", "ABC-1", "--in-tab", "Go on."]')
+    '["/bin/zsh", "-lic", "\"$@\"; exec \"$0\" -li", "/bin/zsh", $e, "task", "resume", "demo", "ABC-1", "--in-tab", "--", "Go on."]')
   [ "$(hc_run_argv)" = "$want" ] || fail "wrong command: $(hc_run_argv)"
   case $out in *"Resumed ABC-1's build session in herdr-core, in terminal t9"*'hc attach t9'*) ;;
     *) fail "did not say where the session is, and how to see it: $out" ;; esac
@@ -249,7 +251,7 @@ case_task_resume_types_into_a_tab_that_holds_only_its_shell() {
   hc_term t1 none '' shell
   local out
   out=$("$E" task resume demo ABC-122 "It's the first option." 2>&1) || fail "task resume exited non-zero: $out"
-  [ "$(sends)" = "send t1 '$REPO/cli/ocnus' task resume 'demo' ABC-122 --in-tab 'It'\\''s the first option.'" ] ||
+  [ "$(sends)" = "send t1 '$REPO/cli/ocnus' task resume 'demo' ABC-122 --in-tab -- 'It'\\''s the first option.'" ] ||
     fail "did not type the command into the tab's shell: $(sends)"
   [ "$(tab_calls)" = 0 ] || fail "opened a tab: $(cat "$TMP/herdr-calls.log")"
   [ "$(hc_runs)" = 0 ] || fail "started a terminal in herdr-core: $(hc_calls)"
@@ -346,4 +348,25 @@ case_task_resume_refuses_a_bad_line() {
       *) fail "task resume demo $args did not say how to use it: $out" ;; esac
     [ "$(tab_calls)" = 0 ] || fail "task resume demo $args opened a tab"
   done
+}
+
+# A message that starts with -, such as one written as a list, is taken for
+# an option unless it comes after --, which ends task resume's options: the
+# command says so, and opens nothing. After --, it is the message. The tab
+# gets it after the -- that ends its own command's options, and claude after
+# -- too, so that neither takes it for an option.
+case_task_resume_takes_a_dash_led_message_after_its_options() {
+  resume_demo
+  local msg=$'- Take the first option.\n- Then split the last slice.' out want
+  : > "$TMP/herdr-calls.log"
+  out=$("$E" task resume demo ABC-122 "$msg" 2>&1) && fail "took a message that starts with - without --: $out"
+  case $out in *'unknown option for task resume: - Take the first option.'*'A message that starts with - goes after --.'*) ;;
+    *) fail "did not say that a message that starts with - goes after --: $out" ;; esac
+  [ "$(tab_calls)" = 0 ] || fail "opened a tab for a message taken for an option: $(cat "$TMP/herdr-calls.log")"
+  out=$("$E" task resume demo ABC-122 -- "$msg" 2>&1) || fail "task resume with the message after -- exited non-zero: $out"
+  want=$(jq -cn --arg e "$REPO/cli/ocnus" --arg m "$msg" '[[$e, "task", "resume", "demo", "ABC-122", "--in-tab", "--"], $m]')
+  [ "$(last_call | sed 's/^do tab\.new //' | jq -c '[.argv, .task]' 2>&1)" = "$want" ] ||
+    fail "did not give the tab the message after --: $(last_call)"
+  (cd "$TMP" && "$E" task resume demo ABC-122 --in-tab -- "$msg") || fail "the tab's command took the message for an option"
+  resumed_with "$P/demo" ocnus-write-up ABC-122 write-up "$RS_WRITE" "$msg"
 }
