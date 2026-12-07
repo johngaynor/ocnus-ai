@@ -94,10 +94,17 @@ It is a second view of the `needs-you` mod, so `vibe.json` holds nothing more fo
   They come from Linear, with `ocnus linear place <card> --json`, not from the model, so they are whole and name the parent's title whatever the brief's Task line says.
   They are read when the card is opened, apart from the brief, so they show while one is being made and when none can be made, and again on Refresh.
   When Linear cannot be read, as with no key saved or Linear out of reach, a dim line in their place says why, as `linear place` says it, so a slice never looks like a card with no parent.
+  `Minimize`, at the end of the brief's heading, shrinks the brief to that one line: `Brief`, how long ago it was made or `Making a brief…`, Refresh, which still makes a new one, and `Expand` in place of `Minimize`.
+  Task, So far, Now, why there is no brief and the slices are hidden until you click `Expand`.
 - **Conversation** is the tab it opens on.
   While the agent asks, its question shows first, as its entry in Needs you shows it, with the same buttons or rows, which do what they do there and show what was sent.
   The questions show in a box as tall as they are, up to 320 px, which, when they are taller, scrolls with the wheel and shows a scrollbar.
+  Each question has `Minimize` at the end of its header row, whatever its kind, which shrinks the box to one line: the card's ID, the question's kind in its colour, the start of its text, and `Expand`, which shows the whole box again, with its buttons or rows.
+  When the box holds more than one question, the line shows the first, in the order Needs you lists them.
+  A new question from the agent opens the box again, so a minimized box never hides a question you have not seen.
+  The box and the brief are open each time an agent is opened: what you minimize is kept for the open card alone, and not once you leave it, with `← Needs you`, Esc, `Next needing you →` or a click on another card.
   Under it is the agent's own terminal, live, not a copy of it: a Herdr window with no frame, holding the terminal that `task log` gives as the card's `terminal`, laid over the rest of the column, to the window's right and bottom edges.
+  It takes the room that minimizing the box or the brief frees, and gives it back when you expand them.
   What the agent prints shows as it does in its tab, and what you type there goes to the agent.
   When the card's work starts and the build phase's agent takes over from the write-up phase's, the new agent's terminal shows, with no need to open the card again.
   With no terminal a line takes its place, once the card has merged:

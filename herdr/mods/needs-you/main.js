@@ -42,6 +42,12 @@
 // entry(). Esc, out of the agent's terminal, and "← Needs you" go back to the
 // list, by clearing ocnus.open.
 //
+// Its question box and its brief each have Minimize, which shrinks them to one
+// line, so that the conversation under them gets the room, and Expand, which
+// shows them whole again. A new question opens the box again (fold.js), and
+// both are open each time a card is opened: what is minimized is kept for the
+// open card alone.
+//
 // While the Dashboard shows, a Herdr space of its own whose folder `ocnus
 // space ls --json` gives under the key dashboard, the list has every space's
 // questions, from `ocnus task asks --all --json`, each space's under a line
@@ -61,6 +67,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { exec, spaces, panes, terminals, theme, window, checking, appHome, shared, setShared, nextCommand, run, layout, notify } from "herdr";
 import { opened, place, shut, nextCard, pullName } from "./opened.js";
 import { commands, opened as spaceOpened } from "./show.js";
+import { stillFolded } from "./fold.js";
 
 // How often to see whether another space is showing, or Herdr's tabs in it
 // have changed. A change in them is read at once, so a question shows within
@@ -130,8 +137,9 @@ const ALL = Symbol("every space");
 // opened agent: ABC-4, asking at plan after a wait of hours on its approval,
 // on Conversation with its brief and on Trace with a brief being made; ABC-9,
 // merged, with no brief, on Conversation and then on Trace with its log no
-// longer read; and ABC-1, waiting on its merge, on Conversation, where its
-// entry says what the card cost. Under each brief is where its card sits
+// longer read; ABC-1, waiting on its merge, on Conversation, where its entry
+// says what the card cost; and ABC-4 again, with its question box and its
+// brief minimized, each to one line. Under each brief is where its card sits
 // among slices: ABC-4, the second of three slices, under its brief and under
 // one being made; ABC-9, with no brief, why that could not be read, and then
 // a card with neither a parent nor slices; and ABC-1, with two slices of its
@@ -228,6 +236,7 @@ const SAMPLE = {
       error: "could not read the hand-offs in /Users/me/.config/ocnus/handoffs.db. It may not be ocnus's store.",
       slices: "neither" },
     { card: "ABC-1", log: "merging", tab: "conversation", brief: "merging", slices: "own" },
+    { card: "ABC-4", log: "asking", tab: "conversation", brief: "made", slices: "slice", folded: true, briefFolded: true },
   ],
   briefs: {
     made: { space: "demo", card: "ABC-4", phase: "write-up", at: "2026-01-01T12:50:00Z", kept: false,
@@ -415,6 +424,15 @@ const ordered = (questions) => [
 // its id.
 const keyOf = (space, q) => `${space}/${q.card}/${q.id}`;
 
+// The questions of `card` among `questions`, in their order, and the IDs of
+// such a list, which a minimized question box keeps (fold.js).
+const ofCard = (questions, card) =>
+  (questions ?? []).filter((q) => String(q.card ?? "").toUpperCase() === card.toUpperCase());
+const idsOf = (questions) => questions.map((q) => String(q.id ?? ""));
+
+// The colour of a question's kind, on its entry and on a minimized box's line.
+const kindColor = (q, t) => (q.kind === "merge" ? t.done : t.blocked);
+
 // How long a question has waited, from its seconds: in whole minutes, then
 // whole hours, then whole days.
 function waited(seconds) {
@@ -494,6 +512,11 @@ export default class NeedsYou extends View {
     this.slicesFor = null; // the card the last read of them was for
     this.tab = "conversation"; // or "trace"
     this.chosen = null; // the step chosen in the Trace, or null for the latest
+    // Its question box minimized: the IDs of the questions it held then, or
+    // null while it is open (fold.js). And whether its brief is minimized.
+    // Neither is kept for a card once another opens.
+    this.folded = null;
+    this.briefFolded = false;
     // Conversation's slot as last laid out, in window px, with the layout it
     // was laid out in, and the terminal's window over it (opened.js).
     this.slot = null;
@@ -721,6 +744,8 @@ export default class NeedsYou extends View {
       this.slicesFor = null;
       this.tab = "conversation";
       this.chosen = null;
+      this.folded = null;
+      this.briefFolded = false;
       if (open) {
         try {
           this.handle.focus();
@@ -739,6 +764,12 @@ export default class NeedsYou extends View {
       if (!this.briefBusy && this.briefFor !== key) this.readBrief(open, false, cx);
       if (!this.slicesBusy && this.slicesFor !== key) this.readSlices(open, cx);
       this.readLog(open, cx);
+      // A question the box did not hold when it was minimized opens it for
+      // good, so that it stays open if that question goes.
+      if (this.folded !== null && !stillFolded(this.folded, idsOf(ofCard(this.questions, open.card)))) {
+        this.folded = null;
+        cx.notify();
+      }
     }
     place(this);
   }
@@ -865,16 +896,23 @@ export default class NeedsYou extends View {
     place(this);
   }
 
-  // Back to Needs you, as "← Needs you" and Esc go: clears ocnus.open.
+  // Back to Needs you, as "← Needs you" and Esc go: clears ocnus.open. The
+  // question box and the brief open again, so the card starts open when it
+  // is opened again, even before the next look.
   back(cx) {
+    this.folded = null;
+    this.briefFolded = false;
     setShared(OPEN, null);
     shut(this);
     cx.notify();
   }
 
-  // Next needing you: opens the card of the entry after the open card's.
+  // Next needing you: opens the card of the entry after the open card's,
+  // with its question box and its brief open, as back() leaves them.
   openNext(card, cx) {
     if (!this.space || !card) return;
+    this.folded = null;
+    this.briefFolded = false;
     setShared(OPEN, { space: this.space, card });
     shut(this);
     cx.notify();
@@ -893,6 +931,28 @@ export default class NeedsYou extends View {
     cx.notify();
   }
 
+  // Minimize, on a question of the open card: its box shrinks to one line,
+  // keeping the IDs of the questions it holds now, so that a new one opens
+  // it again (fold.js).
+  foldQuestions(cx) {
+    const open = this.openCard();
+    if (!open || this.openKey !== `${open.space}/${open.card}`) return;
+    this.folded = idsOf(ofCard(this.questions, open.card));
+    cx.notify();
+  }
+
+  // Expand, on a minimized box's line: the whole box shows again.
+  unfoldQuestions(cx) {
+    this.folded = null;
+    cx.notify();
+  }
+
+  // Minimize or Expand on the brief: its heading alone, or the whole brief.
+  foldBrief(on, cx) {
+    this.briefFolded = on === true;
+    cx.notify();
+  }
+
   // When Herdr closes this copy, the terminal's window goes with it.
   close() {
     shut(this);
@@ -900,10 +960,15 @@ export default class NeedsYou extends View {
 
   // What the opened agent draws of the open card (opened.js): what was read
   // of it, nothing until the first read for it, and its questions as the
-  // list draws them, by the same function.
+  // list draws them, by the same function. Its question box is minimized
+  // while it holds no question it did not hold when it was minimized, to the
+  // line of the first of them, and its brief while it was minimized: only
+  // for the card they were minimized on.
   openedOf(open, questions, titles, answers, t) {
     const mine = this.openKey === `${open.space}/${open.card}`;
     const listed = ordered(questions);
+    const own = ofCard(listed, open.card);
+    const folded = mine && own.length > 0 && stillFolded(this.folded, idsOf(own));
     return {
       space: open.space,
       card: open.card,
@@ -915,9 +980,11 @@ export default class NeedsYou extends View {
       making: mine && this.briefBusy && this.briefFor === this.openKey,
       slices: mine ? this.slices : null,
       slicesWhy: mine ? this.slicesWhy : null,
-      entries: listed.filter((q) => String(q.card ?? "").toUpperCase() === open.card.toUpperCase())
-        .map((q) => this.entry(open.space, q, titles.get(String(q.card ?? "").toUpperCase()) ?? null,
-          answers.get(keyOf(open.space, q)) ?? null, t, true)),
+      entries: own.map((q) => this.entry(open.space, q, titles.get(String(q.card ?? "").toUpperCase()) ?? null,
+        answers.get(keyOf(open.space, q)) ?? null, t, true)),
+      folded,
+      line: folded ? this.entryLine(own[0], t) : null,
+      briefFolded: mine && this.briefFolded,
       next: nextCard(listed, open.card),
       tab: mine ? this.tab : "conversation",
       chosen: mine ? this.chosen : null,
@@ -1100,25 +1167,31 @@ export default class NeedsYou extends View {
   // list, each in a box of its own as the right column would hold it.
   samples(titles, answers, t) {
     const listed = ordered(SAMPLE.questions);
-    return SAMPLE.opened.map((s, i) => div().id(`sample-opened-${i}`).flex_none().h(680).rounded(10)
-      .border_1().border_color(t.border).child(opened(this, {
-        space: SAMPLE.space,
-        card: s.card,
-        title: titles.get(s.card) ?? null,
-        log: SAMPLE.logs[s.log] ?? null,
-        error: s.error ?? null,
-        brief: s.brief ? SAMPLE.briefs[s.brief] : null,
-        why: s.why ?? null,
-        making: s.making === true,
-        slices: s.slices ? SAMPLE.places[s.slices] : null,
-        slicesWhy: s.slicesWhy ?? null,
-        entries: listed.filter((q) => q.card === s.card).map((q) => this.entry(SAMPLE.space, q,
-          titles.get(q.card) ?? null, answers.get(keyOf(SAMPLE.space, q)) ?? null, t, true)),
-        next: nextCard(listed, s.card),
-        tab: s.tab,
-        chosen: s.chosen ?? null,
-        measure: false,
-      }, t)));
+    return SAMPLE.opened.map((s, i) => {
+      const own = listed.filter((q) => q.card === s.card);
+      return div().id(`sample-opened-${i}`).flex_none().h(680).rounded(10)
+        .border_1().border_color(t.border).child(opened(this, {
+          space: SAMPLE.space,
+          card: s.card,
+          title: titles.get(s.card) ?? null,
+          log: SAMPLE.logs[s.log] ?? null,
+          error: s.error ?? null,
+          brief: s.brief ? SAMPLE.briefs[s.brief] : null,
+          why: s.why ?? null,
+          making: s.making === true,
+          slices: s.slices ? SAMPLE.places[s.slices] : null,
+          slicesWhy: s.slicesWhy ?? null,
+          entries: own.map((q) => this.entry(SAMPLE.space, q,
+            titles.get(q.card) ?? null, answers.get(keyOf(SAMPLE.space, q)) ?? null, t, true)),
+          folded: s.folded === true,
+          line: s.folded === true ? this.entryLine(own[0], t) : null,
+          briefFolded: s.briefFolded === true,
+          next: nextCard(listed, s.card),
+          tab: s.tab,
+          chosen: s.chosen ?? null,
+          measure: false,
+        }, t));
+    });
   }
 
   // A question: its card's ID and title, the step its agent is at, how long
@@ -1128,9 +1201,10 @@ export default class NeedsYou extends View {
   // agent. `title` is null for a card `task ls` did not list. `st` is what
   // became of a click, or null. The list and the opened agent both draw a
   // question with this, the opened agent with `inOpened`, which leaves out
-  // the link to itself.
+  // the link to itself and puts Minimize at the end of the header row, for
+  // every kind, which shrinks the box to one line (entryLine()).
   entry(space, q, title, st, t, inOpened = false) {
-    const color = q.kind === "merge" ? t.done : t.blocked;
+    const color = kindColor(q, t);
     const taken = st?.state === "sending" || st?.state === "sent";
     const when = [q.step, waited(q.seconds)].filter(Boolean).join(" · ");
     // What a merge's card cost, in ocnus's words, or nothing: only a merge
@@ -1144,7 +1218,8 @@ export default class NeedsYou extends View {
           .child(title ?? ""))
         .child(div().flex_none().text_size(11.5).text_color(t.muted).child(when))
         .child(div().flex_none().text_size(11.5).font_semibold().text_color(color)
-          .child(WORDS.get(q.kind) ?? String(q.kind ?? ""))))
+          .child(WORDS.get(q.kind) ?? String(q.kind ?? "")))
+        .when(inOpened, (el) => el.child(this.textLink(`ask-${q.id}-minimize`, "Minimize", t, (_e, cx) => this.foldQuestions(cx)))))
       .child(div().whitespace_normal().child(String(q.text ?? "")))
       .when(Boolean(q.summary), (el) => el.child(div().text_size(12).text_color(t.muted).whitespace_normal()
         .child(String(q.summary))))
@@ -1155,6 +1230,27 @@ export default class NeedsYou extends View {
       .when(!taken, (el) => el.child(HAS_BUTTONS.has(q.kind) ? this.buttons(space, q, t) : this.rows(space, q, t)))
       .when(taken, (el) => el.child(this.status(st, t)))
       .when(!inOpened, (el) => el.child(this.openLink(space, q, t)));
+  }
+
+  // The opened agent's question box minimized to one line, from its first
+  // question: its card's ID, its kind's word in its entry's colour, its text
+  // cut to one line, whole on hover, and Expand, which shows the whole box
+  // again.
+  entryLine(q, t) {
+    const text = String(q.text ?? "").replace(/\s+/g, " ").trim();
+    return h_flex().px(20).py(10).gap(8).items_center()
+      .child(div().flex_none().text_size(11.5).text_color(t.dim).child(String(q.card ?? "")))
+      .child(div().flex_none().text_size(11.5).font_semibold().text_color(kindColor(q, t))
+        .child(WORDS.get(q.kind) ?? String(q.kind ?? "")))
+      .child(div().id("opened-line-text").flex_1().min_w(0).truncate().text_size(12.5).tooltip(text).child(text))
+      .child(this.textLink("opened-expand", "Expand", t, (_e, cx) => this.unfoldQuestions(cx)));
+  }
+
+  // A link in the opened agent's question box, Minimize or Expand, drawn as
+  // the opened agent draws Refresh.
+  textLink(id, label, t, action) {
+    return div().id(id).flex_none().text_size(12).text_color(t.muted).cursor_pointer()
+      .hover((s) => s.opacity(0.8)).on_click(action).child(label);
   }
 
   // "Brief me & open →": opens the card's agent, as Something else does, by
