@@ -82,20 +82,23 @@ uninstall_agents() {
 # each worktree's path, its repo, and the branch it is on. A worktree is a
 # folder holding a .git file, and no link, in a task's folder,
 # <folder>/<space>/tasks/<task>/, as `task finish` finds them
-# (task_finish, in finish.sh). Every such folder under $ENT_HOME is looked
-# at, not only $SPACES, since deleting $ENT_HOME deletes them all, and git
-# has to remove each one for its repo to stop listing it. No folder on the
-# way may be a link, since one leads out of what is deleted. The repo is
-# empty when git cannot read the worktree, or its repo has no record of it,
-# and the branch is empty when it is detached, as a research card's is.
+# (task_finish, in finish.sh). Each space's task folders are the ones
+# task_folders gives with no card and its real rule (finish.sh): every
+# folder in tasks/ that is not a link. Every such folder under $ENT_HOME
+# is looked at, not only $SPACES, since deleting $ENT_HOME deletes them
+# all, and git has to remove each one for its repo to stop listing it. No
+# folder on the way may be a link, since one leads out of what is deleted.
+# The repo is empty when git cannot read the worktree, or its repo has no
+# record of it, and the branch is empty when it is detached, as a research
+# card's is.
 UNINSTALL_WTS=() UNINSTALL_REPOS=() UNINSTALL_BRANCHES=()
 uninstall_worktrees() {
   local space tdir f repo record
   UNINSTALL_WTS=() UNINSTALL_REPOS=() UNINSTALL_BRANCHES=()
   for space in "$ENT_HOME"/*/*; do
     [ -d "$space/tasks" ] && [ ! -L "$space" ] && [ ! -L "${space%/*}" ] && [ ! -L "$space/tasks" ] || continue
-    for tdir in "$space"/tasks/* "$space"/tasks/.[!.]* "$space"/tasks/..?*; do
-      [ -d "$tdir" ] && [ ! -L "$tdir" ] || continue
+    task_folders "$space" '' real
+    for tdir in ${TASK_FOLDERS[@]+"${TASK_FOLDERS[@]}"}; do
       for f in "$tdir"/* "$tdir"/.[!.]* "$tdir"/..?*; do
         [ -f "$f/.git" ] && [ ! -L "$f" ] || continue
         repo='' record=''
