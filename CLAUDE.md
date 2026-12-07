@@ -112,6 +112,8 @@ Which copy to run for what:
 
 The guard is `cli/lib/guard.sh`.
 It lists the commands a worktree's copy may run, so a new command is refused there until it is added to that list, and it is added only if it changes nothing.
+The list above is the only one in the docs, and a new read command goes into it, into the guard's `is_read` and into the Usage list `ocnus help` prints, together.
+`case_guard_allows_what_claude_md_lists_and_nothing_more` in `test/guard.sh` checks the list above against `is_read` both ways: it fails when the guard refuses a command line an item allows, and when the guard runs a command of that Usage list that no item names.
 
 The repo's own skill in `.claude/skills/gotchas/` lists the traps that fix commits paid for in the shell code, each with what to do instead, and Claude Code brings it up once a file under `cli/` or `test/` is read or changed, so a commit that fixes a bug one such trap caused adds its line there.
 

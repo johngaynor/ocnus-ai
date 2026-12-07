@@ -19,22 +19,20 @@ herdr/README.md
 '
 
 # Text that the line before each list cards add to holds, which finds it.
-COMMANDS_LIST='so it runs only the commands that read:'
 WHATS_HERE="## What's here"
 SETTING_UP_GROUP='## Setting up'
 TASKS_GROUP='## Tasks'
 BRAINSTORM_GROUP='## The Brainstorm chat'
 SETTINGS_GROUP='## Agent settings'
 HOST_GROUP='## Recording the host'
-CHANGING_THINGS_LIST='runs only the commands that read:'
 STATUS_GROUP='## Status'
 SETTING_UP_A_MACHINE_GROUP='## Setting up a machine'
 SPACES_GROUP='## Spaces'
 RELEASING_GROUP='## Releasing'
 SENSITIVE_PATHS='## Sensitive paths'
 IGNORED_PATHS='## Ignore'
-WORKING_ON_OCNUS_LIST='runs only the commands that read:'
-WORKING_ON_OCNUS=guide/tasks/working-on-ocnus.md
+# COMMANDS_LIST, which finds CLAUDE.md's list of the commands a worktree's
+# copy may run, is in test/helpers/docs.sh, since test/guard.sh reads it too.
 
 # sorted_lists: the lists that cards add to, a line each: the doc it is in,
 # from the repo's root, a tab, text that the line before the list holds, a
@@ -54,14 +52,12 @@ sorted_lists() {
     README.md "$RELEASING_GROUP" title \
     REVIEW.md "$IGNORED_PATHS" code \
     REVIEW.md "$SENSITIVE_PATHS" code \
-    "$WORKING_ON_OCNUS" "$WORKING_ON_OCNUS_LIST" code \
     herdr/README.md "$WHATS_HERE" code \
     herdr/README.md "$SETTING_UP_GROUP" title \
     herdr/README.md "$TASKS_GROUP" title \
     herdr/README.md "$BRAINSTORM_GROUP" title \
     herdr/README.md "$SETTINGS_GROUP" title \
-    herdr/README.md "$HOST_GROUP" title \
-    herdr/guide/changing-things.md "$CHANGING_THINGS_LIST" code
+    herdr/README.md "$HOST_GROUP" title
 }
 
 # The awk function sortkey(s): what the item s sorts by, as the awk
@@ -273,20 +269,6 @@ $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$got"))"
     printf '%s\n' "$rows" | awk -F'|' 'NF != 4 || $3 !~ /[.?!] *$/ { print "a row that is not a link and one sentence: " $0 }')
   [ -z "$problems" ] || fail "What's here's rows are not one sentence each:
 $problems"
-}
-
-# list_items <file> <text>: the items of the list just after the first line
-# of the file that holds <text>, a line each, as list_problems reads them: a
-# table's are its rows, under its head and the line below that.
-list_items() {
-  LC_ALL=C awk -v text="$2" '
-    state == 0 { if (index($0, text)) state = 1; next }
-    state == 3 { next }
-    /^[ \t]*$/ { if (state == 2) state = 3; next }
-    state == 1 { state = 2; if ($0 ~ /^[ \t]*\|/) head = 2 }
-    head { head--; next }
-    { print }
-  ' "$1"
 }
 
 # The awk program that prints the text of each heading of the Markdown files
@@ -656,9 +638,8 @@ readme_feature_link() { printf '[Tasks: the `%s` feature](guide/tasks/%s.md)' "$
 # add_a_card <branch> <area>: on a branch of its own off main, do what a
 # card that adds a test area does: add the area's file, with one case that
 # passes, which needs no line in any doc. Then do what a card that adds a
-# command of the area's name does: add it to the lists of those a
-# worktree's copy may run, in CLAUDE.md, in Changing things and in the task
-# docs' part on working on ocnus itself, each at its sorted place.
+# command of the area's name does: add it to CLAUDE.md's list of those a
+# worktree's copy may run, at its sorted place.
 # Then do what a card that adds a mod of the area's name does for its docs:
 # add its docs file in herdr/guide/mods, and its row in What's here at its
 # sorted place. Then do what a card that adds a feature of that name to the
@@ -669,9 +650,7 @@ add_a_card() {
   cards_git checkout -q -b "$1" main
   printf 'case_in_%s() { :; }\n' "$2" > "$CARDS/test/$2.sh"
   add_sorted "$CARDS/CLAUDE.md" "$COMMANDS_LIST" "\`$2\`"
-  add_sorted "$CARDS/herdr/guide/changing-things.md" "$CHANGING_THINGS_LIST" "\`$2\`"
-  add_sorted "$CARDS/$WORKING_ON_OCNUS" "$WORKING_ON_OCNUS_LIST" "\`$2\`"
-  mkdir -p "$CARDS/herdr/guide/mods"
+  mkdir -p "$CARDS/herdr/guide/mods" "$CARDS/guide/tasks"
   printf '# The `%s` mod\n\nA mod a card adds.\n' "$2" > "$CARDS/herdr/guide/mods/$2.md"
   add_sorted "$CARDS/herdr/README.md" "$WHATS_HERE" "$(mod_row "$2")"
   printf '# The `%s` feature\n\nA feature a card adds.\n' "$2" > "$CARDS/herdr/guide/$2.md"
@@ -691,15 +670,13 @@ add_a_card() {
 # after the Step counts section's. Neither changes test/run.sh, and the
 # merged one finds and runs both areas.
 case_two_cards_adding_merge_clean() {
-  local tree out problems M=$TMP/merged C=herdr/guide/changing-things.md W=$WORKING_ON_OCNUS d
+  local tree out problems M=$TMP/merged d
   CARDS=$TMP/cards
   git init -q -b main "$CARDS"
   mkdir -p "$CARDS/test" "$CARDS/herdr/guide" "$CARDS/guide/tasks" "$M"
   cp "$ROOT/CLAUDE.md" "$CARDS/CLAUDE.md"
   cp "$ROOT/README.md" "$CARDS/README.md"
   cp "$ROOT/herdr/README.md" "$CARDS/herdr/README.md"
-  cp "$ROOT/$C" "$CARDS/$C"
-  cp "$ROOT/$W" "$CARDS/$W"
   cp -R "$ROOT/test/run.sh" "$ROOT/test/helpers" "$CARDS/test/"
   cards_git add -A
   cards_git commit -q -m 'the docs and the runner'
@@ -708,18 +685,14 @@ case_two_cards_adding_merge_clean() {
   [ "$(cards_git diff --name-only main first)" = "CLAUDE.md
 README.md
 guide/tasks/aaa.md
-guide/tasks/working-on-ocnus.md
 herdr/README.md
 herdr/guide/aaa.md
-herdr/guide/changing-things.md
 herdr/guide/mods/aaa.md
 test/aaa.sh" ] || fail "the first card changed other files: $(cards_git diff --name-only main first)"
   [ "$(cards_git diff --name-only main last)" = "CLAUDE.md
 README.md
-guide/tasks/working-on-ocnus.md
 guide/tasks/zzz.md
 herdr/README.md
-herdr/guide/changing-things.md
 herdr/guide/mods/zzz.md
 herdr/guide/zzz.md
 test/zzz.sh" ] || fail "the last card changed other files: $(cards_git diff --name-only main last)"
@@ -727,12 +700,6 @@ test/zzz.sh" ] || fail "the last card changed other files: $(cards_git diff --na
   cards_git archive "$tree" | tar -x -C "$M" || { fail "could not write out the merge"; return; }
   for d in '  - `aaa`' '  - `zzz`'; do
     grep -qxF -- "$d" "$M/CLAUDE.md" || fail "the merged CLAUDE.md has no line '$d'"
-  done
-  for d in '  - `aaa`' '  - `zzz`'; do
-    grep -qxF -- "$d" "$M/$C" || fail "the merged $C has no line '$d'"
-  done
-  for d in '- `aaa`' '- `zzz`'; do
-    grep -qxF -- "$d" "$M/$W" || fail "the merged $W has no line '$d'"
   done
   for d in aaa zzz; do
     grep -qxF -- "$(mod_row "$d")" "$M/herdr/README.md" || fail "the merged What's here has no row for mods/$d/"
@@ -745,9 +712,7 @@ test/zzz.sh" ] || fail "the last card changed other files: $(cards_git diff --na
   problems=$(list_problems "$M/CLAUDE.md" CLAUDE.md "$COMMANDS_LIST"
     list_problems "$M/herdr/README.md" herdr/README.md "$WHATS_HERE"
     list_problems "$M/herdr/README.md" herdr/README.md "$TASKS_GROUP" title
-    list_problems "$M/$C" "$C" "$CHANGING_THINGS_LIST"
-    list_problems "$M/README.md" README.md "$TASKS_GROUP" title
-    list_problems "$M/$W" "$W" "$WORKING_ON_OCNUS_LIST")
+    list_problems "$M/README.md" README.md "$TASKS_GROUP" title)
   [ -z "$problems" ] || fail "the merged lists are not sorted, one item per line:
 $problems"
   # The merged runner's cases copy these from beside it, as fake_suite's do.
