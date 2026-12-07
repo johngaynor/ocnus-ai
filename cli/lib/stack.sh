@@ -125,8 +125,8 @@ TAKES_STACK='on or off, or nothing to say whether stacking is on (--json for pro
 
 # ocnus stack [on|off|--json]: say whether stacking is on, or turn it on or
 # off. --json prints it as one line for programs, with the file it is kept
-# in, for a Herdr mod. on and off write "stack" into the settings file as
-# chain_set writes "chain": everything is checked before the file is
+# in, for a Herdr mod. on and off write "stack" into the settings file with
+# settings_write (settings.sh): everything is checked before the file is
 # touched, and the new file is checked before it takes the old one's place,
 # so a refusal or a failure leaves the file as it was.
 cmd_stack() {
@@ -163,20 +163,8 @@ stack_show() {
 # Write "stack": true or false into the settings file. With no file yet, the
 # new one starts from the defaults, so that it names every profile.
 stack_set() {
-  local want=$1 tmp ok=0
-  need_jq
-  settings_check
-  mkdir -p "${SETTINGS%/*}"
-  tmp=$SETTINGS.ocnus.$$
-  if { if [ -e "$SETTINGS" ]; then cat "$SETTINGS"; else settings_default; fi; } |
-      jq --argjson on "$want" '.stack = $on' > "$tmp" 2>/dev/null &&
-    [ "$(SETTINGS=$tmp; settings_load && printf '%s' "$SET_STACK")" = "$want" ] &&
-    mv -f "$tmp" "$SETTINGS"; then
-    ok=1
-  fi
-  rm -f "$tmp"
-  [ "$ok" = 1 ] || die "could not change $SETTINGS, so it is as it was."
-  settings_check
+  local want=$1
+  settings_write "$want" '.stack = $on' --argjson on "$want" -- settings_value SET_STACK
   if [ "$want" = true ]; then
     say "Stacking is on now. Once a slice's review step hands on to its pull request, ocnus's watch starts the slice above it, on a branch cut from the slice's branch, puts its pull request in a stack on GitHub with the one below where the repo lets it, and has it moved into the default branch once the one below has merged."
   else

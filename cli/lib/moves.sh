@@ -333,32 +333,23 @@ moves_status() {
   esac
 }
 
-# Set, or with no value clear, the move $2 in team $1's map, as archive_set
-# writes "archive": the new file is checked before it takes the old one's
-# place, so a failure leaves the file as it was. With no file yet, the new
-# one starts from the defaults, so that it names every profile. A cleared
-# move takes its team with it when the team maps nothing else, and "teams"
-# goes once no team is left.
+# Set, or with no value clear, the move $2 in team $1's map, with
+# settings_write (settings.sh), whose check is the move's entry in the new
+# file: the new file is checked before it takes the old one's place, so a
+# failure leaves the file as it was. With no file yet, the new one starts
+# from the defaults, so that it names every profile. A cleared move takes
+# its team with it when the team maps nothing else, and "teams" goes once no
+# team is left.
 #   moves_write <team key, in upper case> <move> <a status's name, leave, or nothing>
 moves_write() {
-  local team=$1 move=$2 to=$3 want tmp ok=0
+  local team=$1 move=$2 to=$3 want
   want=$(jq -cn --arg to "$to" 'if $to == "" then null else $to end')
-  mkdir -p "${SETTINGS%/*}"
-  tmp=$SETTINGS.ocnus.$$
-  if { if [ -e "$SETTINGS" ]; then cat "$SETTINGS"; else settings_default; fi; } |
-      jq --arg team "$team" --arg move "$move" --arg to "$to" '
-        if $to != "" then .teams[$team].moves[$move] = $to
-        else del(.teams[$team].moves[$move])
-          | if (.teams[$team].moves | length) == 0 then del(.teams[$team]) else . end
-          | if (.teams | length) == 0 then del(.teams) else . end
-        end' > "$tmp" 2>/dev/null &&
-    [ "$(SETTINGS=$tmp; settings_load && moves_entry "$team" "$move")" = "$want" ] &&
-    mv -f "$tmp" "$SETTINGS"; then
-    ok=1
-  fi
-  rm -f "$tmp"
-  [ "$ok" = 1 ] || die "could not change $SETTINGS, so it is as it was."
-  settings_check
+  settings_write "$want" '
+    if $to != "" then .teams[$team].moves[$move] = $to
+    else del(.teams[$team].moves[$move])
+      | if (.teams[$team].moves | length) == 0 then del(.teams[$team]) else . end
+      | if (.teams | length) == 0 then del(.teams) else . end
+    end' --arg team "$team" --arg move "$move" --arg to "$to" -- moves_entry "$team" "$move"
 }
 
 # ocnus linear moves <team> [<move> <status|leave|--clear>]: show where the
