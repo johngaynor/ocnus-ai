@@ -41,6 +41,6 @@ ocnus tests ls [--json]
   The Test runs section draws it (see [The Test runs section](mods/test-runs.md#the-test-runs-section)).
 - **In Herdr, the settings button shows it and switches it** between share and queue with a click, through these commands (see [The settings button](mods/agent-settings.md#the-settings-button)).
 - **In a worktree**, `./cli/ocnus tests` and `./cli/ocnus tests ls`, each alone or with `--json`, read as the installed copy does; `share`, `queue` and `run` are refused.
-- **`tests run <command>` is something else**: it runs a test command, whole suite or part, in any repo, and records the test run in the host's readings while recording is on (see [Recording the host](recording-the-host/test-runs.md)).
+- **`tests run <command>` is something else**: it runs a test command, whole suite or part, in any repo, and records the test run in the host's readings while recording is on (see [Recording the host](../../guide/recording-the-host/test-runs.md)).
   The build phase's skills run every test command through it.
   A run of `npm test` through it shares the processors, or waits its turn, as it does run alone.

@@ -362,6 +362,24 @@ $left"
 # sorted place.
 merged_docs() {
   printf '%s\t%s\t%s\t%s\n' \
+    guide/recording-the-host.md herdr/guide/recording-the-host/overview.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/agent-shares.md herdr/guide/recording-the-host/agent-shares.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/agents-apart-from-the-rest.md herdr/guide/recording-the-host/agents-apart-from-the-rest.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/card-report.md herdr/guide/recording-the-host/card-report.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/host-report.md herdr/guide/recording-the-host/host-report.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/in-a-worktree.md herdr/guide/recording-the-host/in-a-worktree.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/model-waits.md herdr/guide/recording-the-host/model-waits.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/nothing-starts-with-the-machine.md herdr/guide/recording-the-host/nothing-starts-with-the-machine.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/on-and-off.md herdr/guide/recording-the-host/on-and-off.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/only-while-an-agent-is-open.md herdr/guide/recording-the-host/only-while-an-agent-is-open.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/readings.md herdr/guide/recording-the-host/readings.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/safe-on-a-work-computer.md herdr/guide/recording-the-host/safe-on-a-work-computer.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/test-run-shares.md herdr/guide/recording-the-host/test-run-shares.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/test-runs.md herdr/guide/recording-the-host/test-runs.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/the-recorder.md herdr/guide/recording-the-host/the-recorder.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/time-splits.md herdr/guide/recording-the-host/time-splits.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/what-a-reading-never-holds.md herdr/guide/recording-the-host/what-a-reading-never-holds.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/working-or-waiting.md herdr/guide/recording-the-host/working-or-waiting.md 'Recording the host' 'Recording the host' \
     guide/tasks/merge-watch.md herdr/guide/hand-offs/merge-watch.md Tasks Tasks \
     guide/tasks/overview.md herdr/guide/tasks.md Tasks Tasks \
     guide/tasks/permission-prompts.md herdr/guide/hand-offs/permission-prompts.md Tasks Tasks \
