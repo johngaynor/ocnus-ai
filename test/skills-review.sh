@@ -253,3 +253,87 @@ case_review_md_lists_ocnus_sensitive_paths() {
     esac
   done <<< "$list"
 }
+
+# Section 4 gives the defect pass the repo's own rules from its REVIEW.md,
+# read from the default branch as the tier's list is, so that a change
+# cannot loosen them: what counts as a failure there, the paths to report
+# nothing in and what not to nitpick. The second pass on a high-tier change
+# gets them too.
+case_review_passes_the_repos_rules_to_the_defect_pass() {
+  local fourth item want
+  fourth=$(review_section 4)
+  item=$(printf '%s\n' "$fourth" | grep -F -- "- **The repo's rules.**")
+  [ -n "$item" ] || { fail "sdlc-review's section 4 gives the defect pass no item for the repo's rules"; return; }
+  for want in '`git show origin/<branch>:REVIEW.md`' 'never from the worktree' '`## Failures`' '`## Ignore`' \
+      "\`## Don't nitpick\`" 'as it is written there' "say when a repo has none"; do
+    case $item in *"$want"*) ;; *) fail "sdlc-review's item for the repo's rules does not say: $want" ;; esac
+  done
+  case $fourth in *"Give it the same worktrees, range and repo's rules as the first pass"*) ;;
+    *) fail "sdlc-review's second pass is not given the repo's rules" ;; esac
+}
+
+# Once the passes have reported, section 4 looks up the findings of earlier
+# cards in each repo with `task findings`, and a finding of the same kind as
+# one of them gets a Seen before line in the Review and in the done
+# hand-off's flags, naming the earlier card and the REVIEW.md line, lint
+# rule or test that would catch it, which the review step adds none of.
+# Each done hand-off records the round's findings on its findings: line.
+case_review_flags_findings_seen_before() {
+  local fourth sixth seventh want
+  fourth=$(review_section 4)
+  for want in '**Findings seen before.**' '`ocnus task findings <space> <repo>`' "Leave out this card's own lines" \
+      'from either pass' 'the same kind of mistake' "a line for the repo's \`REVIEW.md\` under \`## Failures\`" \
+      'a lint rule' 'adds none of them itself'; do
+    case $fourth in *"$want"*) ;; *) fail "sdlc-review's section 4 does not say: $want" ;; esac
+  done
+  sixth=$(review_section 6)
+  for want in '**Seen before:**' \
+      '- <the finding, in a few words>, as on <the earlier card>: <the `REVIEW.md` line, lint rule or test that would catch it>'; do
+    case $sixth in *"$want"*) ;; *) fail "sdlc-review's Review form does not have: $want" ;; esac
+  done
+  case $sixth in
+    *'**Findings on sensitive files:**'*'**Seen before:**'*'**Commits:**'*) ;;
+    *) fail "sdlc-review's Review form does not put Seen before after the findings and before the commits" ;;
+  esac
+  seventh=$(review_section 7)
+  [ "$(printf '%s\n' "$seventh" | grep -cxF 'findings: <Grade> <repo>: <class of bug> | <Grade> <repo>: <class of bug>')" = 2 ] ||
+    fail "sdlc-review's two done blocks do not each give the findings on a findings: line"
+  [ "$(printf '%s\n' "$seventh" | grep -c '^flags: <.*each finding seen before')" = 2 ] ||
+    fail "sdlc-review's two done blocks do not each flag a finding seen before"
+  for want in 'on its `findings:` line' 'Critical, Important or Minor' 'Leave the line out'; do
+    case $seventh in *"$want"*) ;; *) fail "sdlc-review's section 7 does not say: $want" ;; esac
+  done
+  profile_field "$REPO/skills/sdlc-review/SKILL.md" description | grep -qF 'REVIEW.md rules' ||
+    fail "sdlc-review's description does not mention the repo's REVIEW.md rules"
+  profile_field "$REPO/skills/sdlc-review/SKILL.md" description | grep -qF 'recurs' ||
+    fail "sdlc-review's description does not mention a finding that recurs"
+}
+
+# ocnus's own REVIEW.md says what counts as a failure in ocnus, from its
+# CLAUDE.md, which paths to report nothing in, each a path the repo has,
+# and what not to nitpick, each under its heading.
+case_review_md_has_ocnus_review_rules() {
+  local f=$ROOT/REVIEW.md part want path
+  [ -f "$f" ] || { fail "there is no REVIEW.md"; return; }
+  for part in '## Failures' '## Ignore' "## Don't nitpick"; do
+    [ -n "$(awk -v h="$part" '/^## / { on = ($0 == h); next } on && /^- /' "$f")" ] ||
+      fail "REVIEW.md has no list under $part"
+  done
+  part=$(awk '/^## / { on = ($0 == "## Failures"); next } on && /^- /' "$f")
+  for want in 'bash 3.2' 'set -euo pipefail' '`cli/lib/guard.sh`' '`"version"`' 'one sentence per line' 'Herdr' 'Linear'; do
+    case $part in *"$want"*) ;; *) fail "REVIEW.md's failures do not say: $want" ;; esac
+  done
+  part=$(awk '/^## / { on = ($0 == "## Ignore"); next } on && /^- `/' "$f")
+  printf '%s\n' "$part" | grep -qxF -- '- `assets/`' || fail "REVIEW.md does not ignore assets/"
+  while IFS= read -r path; do
+    path=${path#'- `'} path=${path%%'`'*}
+    case $path in
+      */) [ -d "$ROOT/$path" ] || fail "REVIEW.md ignores the folder $path, which the repo does not have" ;;
+      *) [ -f "$ROOT/$path" ] || fail "REVIEW.md ignores $path, which the repo does not have" ;;
+    esac
+  done <<< "$part"
+  part=$(awk '/^## / { on = ($0 == "## Don'"'"'t nitpick"); next } on && /^- /' "$f")
+  for want in '`GLOSSARY.md`' 'comment'; do
+    case $part in *"$want"*) ;; *) fail "REVIEW.md's don't-nitpick list does not say: $want" ;; esac
+  done
+}

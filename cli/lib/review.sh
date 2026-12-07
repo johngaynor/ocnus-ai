@@ -1,5 +1,6 @@
 # `task report`: how much of the human's time the cards merged in a period
-# took, from the hand-off log. Sourced by cli/ocnus.
+# took, from the hand-off log; and `task findings`: the findings the review
+# step recorded on a space's cards in one repo. Sourced by cli/ocnus.
 #
 # For each card merged in the period, in one space or in every space, it
 # gives the review rounds the card took to pass, the risk tier its review
@@ -190,4 +191,64 @@ task_report() {
   else
     report_words "[$cards]" "$where" "$period" "$start" "$end" "$all" || die "could not put the report together."
   fi
+}
+
+FINDINGS_USAGE='usage: ocnus task findings <space> <repo>'
+
+# The findings the review step recorded on the cards of the space $1 in the
+# repo $2, a line each: its card, the time of its round, its grade and its
+# class of bug. Each review done row's findings: line holds its round's
+# findings, as <Grade> <repo>: <class of bug>, separated by | (task_handoff,
+# in handoff.sh), which a recursive table splits into items. A class a card
+# found in two rounds is one finding, at its later round. Newest first, and
+# within a round most severe first. It reads the store through the log's
+# view (log_view, in handoff.sh), which gives a store made before the
+# findings line the column, as null, so that it reads as having none, and
+# changes nothing. With no store, it prints nothing.
+#   findings_lines <space> <repo>
+findings_lines() {
+  [ -e "$STORE" ] || return 0
+  store "$STORE" "$(log_view "$1" ''),
+    reviewed as (
+      select id, findings || '|' as rest from shown
+      where step = 'review' and status = 'done' and findings is not null),
+    items(id, item, rest) as (
+      select id, null, rest from reviewed
+      union all
+      select id, trim(substr(rest, 1, instr(rest, '|') - 1)), substr(rest, instr(rest, '|') + 1)
+      from items where rest <> ''),
+    parsed as (
+      select id, substr(item, 1, instr(item, ' ') - 1) as grade,
+        substr(item, instr(item, ' ') + 1, instr(item, ':') - instr(item, ' ') - 1) as repo,
+        trim(substr(item, instr(item, ':') + 1)) as class
+      from items where instr(item, ' ') > 0 and instr(item, ':') > instr(item, ' ')),
+    kept as (
+      select s.card as card, p.grade as grade, p.class as class, max(p.id) as id
+      from parsed p join shown s on s.id = p.id
+      where p.repo = $(sql_str "$2") and p.class <> ''
+      group by s.card, p.grade, p.class),
+    widths as (select max(length(card)) as cw from kept)
+    select printf('  %-*s  %s  %-9s  %s', cw, k.card, strftime('%Y-%m-%d %H:%M', s.at, 'localtime'), k.grade, k.class)
+    from kept k join shown s on s.id = k.id, widths
+    order by k.id desc, case k.grade when 'Critical' then 0 when 'Important' then 1 else 2 end, k.class;"
+}
+
+# `task findings <space> <repo>`: the findings the review step recorded on
+# the space's cards in the repo, newest first, so that it can tell a finding
+# of the same kind as one an earlier card had (sdlc-review). The repo is a
+# folder's name, as the findings: line gives it.
+task_findings() {
+  [ "$#" -eq 2 ] || die "$FINDINGS_USAGE"
+  local space=$1 repo=$2 found
+  case $repo in '' | -* | *[!A-Za-z0-9._-]*) die "$FINDINGS_USAGE" ;; esac
+  space_named "$space" || die "there is no ocnus space called '$space'. See: ocnus space ls"
+  have_sqlite || die "$SQLITE is not installed, so no hand-offs have been recorded on this machine."
+  found=$(findings_lines "$space" "$repo") ||
+    die "could not read the hand-offs in $STORE. It may not be ocnus's store."
+  if [ -z "$found" ]; then
+    say "No findings recorded on any card in the repo $repo of '$space'."
+    return 0
+  fi
+  say "Findings recorded on cards in the repo $repo of '$space', newest first:"
+  printf '%s\n' "$found"
 }
