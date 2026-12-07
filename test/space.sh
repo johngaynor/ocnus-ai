@@ -15,38 +15,31 @@ case_space_new_creates_from_template() {
   [ ! -e "$HOME/.config/ocnus/projects" ] || fail "made a projects folder"
 }
 
-# A machine set up before spaces were made in spaces/ keeps its spaces in
-# projects/, each with a PROJECT.md, for as long as it has no spaces/. Every
-# command works there as before, space new included, and nothing is moved.
-case_an_older_machine_keeps_projects() {
+# Spaces are only ever in spaces/. A projects/ folder, each space in it with
+# a PROJECT.md, holds no spaces even on a machine with no spaces/: space ls
+# lists none of them, space new makes its space in spaces/, and projects/ is
+# left as it was.
+case_a_projects_folder_holds_no_spaces() {
   local old=$HOME/.config/ocnus/projects before after out
   mkdir -p "$old/demo/links"
   printf '# demo\n' > "$old/demo/PROJECT.md"
   : > "$old/demo/repos"
   ln -s PROJECT.md "$old/demo/CLAUDE.md"
   ln -s PROJECT.md "$old/demo/AGENTS.md"
-  before=$(cd "$old/demo" && ls -lAR && cat PROJECT.md)
+  before=$(cd "$old" && ls -lAR && cat demo/PROJECT.md)
+  [ ! -e "$P" ] || fail "the case started with a spaces folder"
   out=$("$E" space ls --json) || fail "space ls --json exited non-zero"
   case $out in
-    *"{\"name\":\"demo\",\"folder\":\"$old/demo\",\"repos\":[]}"*) ;;
-    *) fail "space ls --json did not list the space in projects/: $out" ;;
+    '{"spaces":[],'*) ;;
+    *) fail "space ls --json listed a space in projects/: $out" ;;
   esac
   "$E" space new other >/dev/null || fail "space new exited non-zero"
-  grep -q '^# other$' "$old/other/PROJECT.md" || fail "space new made no PROJECT.md from the template"
-  is_link_to "$old/other/CLAUDE.md" PROJECT.md || fail "CLAUDE.md not linked to PROJECT.md"
-  is_link_to "$old/other/AGENTS.md" PROJECT.md || fail "AGENTS.md not linked to PROJECT.md"
-  [ ! -e "$old/other/SPACE.md" ] || fail "space new made a SPACE.md"
-  out=$("$E" status 2>&1) || true
-  case $out in *"Spaces: $old"*) ;; *) fail "status did not look in projects/: $out" ;; esac
-  case $out in *"ok         demo"*) ;; *) fail "status did not find demo's PROJECT.md: $out" ;; esac
-  case $out in *"other: PROJECT.md is still the template"*) ;; *) fail "status did not check other's PROJECT.md: $out" ;; esac
-  printf 'step: define\nstatus: done\nnext: plan\nsummary: Set the type.\n' |
-    "$E" task handoff demo ABC-122 >/dev/null || fail "task handoff exited non-zero"
-  out=$("$E" task log demo) || fail "task log exited non-zero"
-  case $out in *ABC-122*) ;; *) fail "task log did not list the card: $out" ;; esac
-  [ ! -e "$HOME/.config/ocnus/spaces" ] || fail "made a spaces folder"
-  after=$(cd "$old/demo" && ls -lAR && cat PROJECT.md)
-  [ "$after" = "$before" ] || fail "the space in projects/ changed:"$'\n'"$before"$'\n'"---"$'\n'"$after"
+  grep -q '^# other$' "$P/other/SPACE.md" || fail "space new made no SPACE.md in spaces/"
+  is_link_to "$P/other/CLAUDE.md" SPACE.md || fail "CLAUDE.md not linked to SPACE.md"
+  is_link_to "$P/other/AGENTS.md" SPACE.md || fail "AGENTS.md not linked to SPACE.md"
+  [ ! -e "$P/other/PROJECT.md" ] || fail "space new made a PROJECT.md"
+  after=$(cd "$old" && ls -lAR && cat demo/PROJECT.md)
+  [ "$after" = "$before" ] || fail "projects/ changed:"$'\n'"$before"$'\n'"---"$'\n'"$after"
 }
 
 case_space_new_refuses_existing() {
@@ -1207,7 +1200,7 @@ case_spaces_panel_shows_a_space_with_show_js() {
 #
 # A space's folder is in spaces/ and its doc is SPACE.md, and the docs, the
 # glossary too, say so. The old names, the projects/ folder and PROJECT.md,
-# are named only on a line that says what a machine set up before keeps.
+# are named nowhere.
 case_words_say_space() {
   local f name n
   "$E" help >"$TMP/help" || fail "help exited non-zero"
@@ -1220,7 +1213,7 @@ case_words_say_space() {
     [ -f "$f" ] || { fail "there is no $f"; continue; }
     name=${f#"$ROOT"/}
     [ "$f" != "$TMP/help" ] || name='ocnus help'
-    grep -n -E 'PROJECT\.md|projects/|/projects([^A-Za-z]|$)' "$f" | grep -v -i 'set up before' |
+    grep -n -E 'PROJECT\.md|projects/|/projects([^A-Za-z]|$)' "$f" |
       sed "s#^#$name:#" >>"$TMP/old"
     [ "$f" != "$ROOT/GLOSSARY.md" ] || continue
     sed -E \
@@ -1234,7 +1227,7 @@ case_words_say_space() {
       done >>"$TMP/left"
   done
   [ ! -s "$TMP/left" ] || fail "these lines say project for a space:"$'\n'"$(cat "$TMP/left")"
-  [ ! -s "$TMP/old" ] || fail "these lines name projects/ or PROJECT.md for no machine set up before:"$'\n'"$(cat "$TMP/old")"
+  [ ! -s "$TMP/old" ] || fail "these lines name projects/ or PROJECT.md:"$'\n'"$(cat "$TMP/old")"
   for f in "$TMP/help" "$ROOT/guide/spaces.md" "$ROOT/herdr/guide/spaces.md"; do
     name=${f#"$ROOT"/}
     [ "$f" != "$TMP/help" ] || name='ocnus help'

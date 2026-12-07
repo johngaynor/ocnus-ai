@@ -113,20 +113,6 @@ case_task_start_several_repos() {
   [ -f "$T/abc-1-x/CLAUDE.md" ] || fail "the CLAUDE.md link does not resolve"
 }
 
-# A machine set up before keeps its spaces in projects/, each with a
-# PROJECT.md, so a task of several repos links that.
-case_task_start_several_repos_on_an_older_machine() {
-  P=$HOME/.config/ocnus/projects
-  mkdir -p "$P"
-  task_demo api web
-  "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
-  [ "$(branch_of "$T/abc-1-x/web")" = feat/abc-1-x ] || fail "web worktree not on feat/abc-1-x"
-  is_link_to "$T/abc-1-x/CLAUDE.md" ../../PROJECT.md || fail "CLAUDE.md not linked to PROJECT.md"
-  is_link_to "$T/abc-1-x/AGENTS.md" ../../PROJECT.md || fail "AGENTS.md not linked to PROJECT.md"
-  [ -f "$T/abc-1-x/CLAUDE.md" ] || fail "the CLAUDE.md link does not resolve"
-  [ ! -e "$HOME/.config/ocnus/spaces" ] || fail "made a spaces folder"
-}
-
 case_task_start_one_repo_has_no_links() {
   task_demo api
   "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"

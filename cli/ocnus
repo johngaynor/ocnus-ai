@@ -724,7 +724,6 @@ Skills are linked into ~/.claude/skills, and agent profiles into
 claude (OCNUS_HARNESS picks another command).
 Your spaces are in ~/.config/ocnus/spaces (OCNUS_HOME picks
 another ~/.config/ocnus), each with a SPACE.md.
-A machine set up before keeps ~/.config/ocnus/projects and PROJECT.md.
 Hand-offs are recorded beside them, in ocnus.db, with sqlite3
 (OCNUS_SQLITE picks another command), and so are the agents' sessions
 and the last brief of each card.
@@ -1146,19 +1145,13 @@ HERDR_INSTALL='curl -fsSL https://releases.herdr.dev/app/install.sh | sh'
 # place (channel.sh).
 NPM_PACKAGE=@johngaynor/ocnus
 
-# The spaces, and the doc each one has: what the space is and what belongs
-# in each repo. A machine set up before spaces were made in spaces/ keeps
-# them in projects/, each with a PROJECT.md, for as long as it has no
-# spaces/; nothing is moved.
-if [ -d "$ENT_HOME/projects" ] && [ ! -e "$ENT_HOME/spaces" ]; then
-  SPACES=$ENT_HOME/projects SPACE_DOC=PROJECT.md
-else
-  SPACES=$ENT_HOME/spaces SPACE_DOC=SPACE.md
-fi
+# The spaces, each a folder with a SPACE.md: what the space is and what
+# belongs in each repo.
+SPACES=$ENT_HOME/spaces
 # The model and effort each agent profile runs on (settings.sh). Not the env
 # file: a Herdr mod changes it, and the env file holds the Linear key.
 SETTINGS=$ENT_HOME/settings.json
-# What a new space starts from: SPACE.md, written to $SPACE_DOC.
+# What a new space starts from: SPACE.md.
 TEMPLATE=$REPO/herdr/spaces/template
 # A space's doc that still has this line has not been filled in.
 TEMPLATE_MARK='<!-- ocnus:template -->'

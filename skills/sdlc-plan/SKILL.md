@@ -19,7 +19,7 @@ Plan only reads. It writes no code and makes no branch or worktree. Whether the 
 
 ## 1. Read the code
 
-Start from the space's `SPACE.md`, or its `PROJECT.md` on a machine set up before (the space's `CLAUDE.md` links to whichever it has). Its sections on what each repo owns tell you where this work belongs.
+Start from the space's `SPACE.md` (the space's `CLAUDE.md` links to it). Its sections on what each repo owns tell you where this work belongs.
 
 Then read until you could explain the change to someone who knows the codebase:
 

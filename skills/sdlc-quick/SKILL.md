@@ -22,7 +22,7 @@ The human reads the short sections to approve the card, and the build step build
 2. Read the card with `ocnus linear read <card ID>`: title, description, labels and comments.
 3. If the card is typed `research`, it asks a question instead of a change, and has no write-up: do as the row for it in If something goes wrong says.
 4. If the card has a Specification, a Plan or a Breakdown already, it was written up before, and the quick path is for a card that has none: do as the row for it in If something goes wrong says.
-5. Read the space's `SPACE.md`, or its `PROJECT.md` on a machine set up before (the space's `CLAUDE.md` links to whichever it has), to know the space's repos and what each one owns. Then read the code only as far as the quick tests and the Plan need: the file the change is in, the guidance above it, such as the repo's `CLAUDE.md`, and the tests that cover it.
+5. Read the space's `SPACE.md` (the space's `CLAUDE.md` links to it), to know the space's repos and what each one owns. Then read the code only as far as the quick tests and the Plan need: the file the change is in, the guidance above it, such as the repo's `CLAUDE.md`, and the tests that cover it.
 
 ## 1. Apply the quick tests
 
