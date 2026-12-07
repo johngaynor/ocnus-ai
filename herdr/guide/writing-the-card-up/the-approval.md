@@ -28,7 +28,7 @@
   A card it has a doubt about still waits for your answer.
 - **The write-up session is put away once the build phase starts.**
   The approval itself closes nothing.
-  Once `task start` has opened the build tab, the write-up agent's session ends when its turn does, and its tab closes (see [Putting the write-up away](../putting-the-write-up-away.md)).
+  Once `task start` has opened the build tab, the write-up agent's session ends when its turn does, and its tab closes (see [Tasks: `task close`](../../../guide/tasks/task-close.md)).
   So the agent passes on what `task start` said in the turn that ran it, and asks nothing after.
   When `task start` holds the card, the session is put away the same way, since the watch opens a new build tab once it starts the card.
   When `task start` stops, it stays open, and the agent says what to run next.

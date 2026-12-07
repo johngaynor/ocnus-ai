@@ -493,7 +493,7 @@ task_finish() {
   trap - EXIT INT TERM
   if [ -n "$problems" ]; then
     printf "Task '%s' was not finished: finishing it would lose this.\n%s" "$task" "$problems" >&2
-    die "nothing was removed. Keep that work first: commit it, push it and merge it into the default branch, or move it out of the task. Then run this again. To throw it away instead, remove the task by hand (see herdr/guide/finishing-a-task.md)."
+    die "nothing was removed. Keep that work first: commit it, push it and merge it into the default branch, or move it out of the task. Then run this again. To throw it away instead, remove the task by hand (see guide/tasks/task-finish.md)."
   fi
 
   # The command may be running in a worktree it is about to remove.

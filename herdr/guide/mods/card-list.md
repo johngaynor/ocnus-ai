@@ -72,7 +72,7 @@ It shows the cards of the space that is showing in two views, so that you can te
   A card has Close while it is running and is Stuck, or while its agent's turn has ended, as when it waits on your answer or your approval, or on you to merge its pull requests.
   That holds in its write-up phase, for a research card and in its build phase alike.
   A row that is not Stuck has no Close while its agent is working or blocked on a prompt in its tab, nor has any row in Linear.
-  Close runs `ocnus task close <space> <card> --detach` (see [Putting the write-up away](../putting-the-write-up-away.md)): it ends the agent's Claude session with `/exit`, so that the Claude app archives it, then closes the tab of the phase the card is in, its write-up tab or, once the work has started, its task's tab, and the row leaves Agents.
+  Close runs `ocnus task close <space> <card> --detach` (see [Tasks: `task close`](../../../guide/tasks/task-close.md)): it ends the agent's Claude session with `/exit`, so that the Claude app archives it, then closes the tab of the phase the card is in, its write-up tab or, once the work has started, its task's tab, and the row leaves Agents.
   Nothing else changes: the card stays where it is in Linear and in `task log`, a research card's task stays as it was, and so does the task of a card in its build phase, with its folder, its worktrees and its branch, for `task finish` or for you.
   It never ends an agent whose turn goes on: when its turn goes on as you press Close, herdr-core waits for the turn to end, and the button reads Closing…, with no click, until the tab has closed.
   One card closes at a time, and the other rows' Close waits until it is done.

@@ -35,9 +35,9 @@
   ocnus never answers that question for a repo.
   With several repos the tab is in the task folder, inside the space's folder that `space new` trusted, so there is nothing to ask.
 - **The write-up session is put away.**
-  Once the build tab is open, and the start is recorded, `task start` starts `task close` for the card's write-up tab, the one `task new` named after the card, and, for a sub-issue, for the tab of the card it was sliced from, its parent in Linear (see [Putting the write-up away](../putting-the-write-up-away.md)).
+  Once the build tab is open, and the start is recorded, `task start` starts `task close` for the card's write-up tab, the one `task new` named after the card, and, for a sub-issue, for the tab of the card it was sliced from, its parent in Linear (see [Tasks: `task close`](../../../guide/tasks/task-close.md)).
   It does so only for a tab of that name open in the space, in the app or in herdr-core, and says so in a `write-up` line.
   A card with no write-up tab open starts as before.
   When Linear cannot be asked, as with no key saved, `task start` cannot know the parent, so the parent's write-up tab stays open.
   When `task start` stops before this, whether before it made the task or because no tab could be opened for it, the write-up session stays open.
-- **When the work has merged**, the agent runs `task finish` itself, which removes the task and closes its tab, or ends its terminal with the app closed (see [Finishing a task](../finishing-a-task.md)).
+- **When the work has merged**, the agent runs `task finish` itself, which removes the task and closes its tab, or ends its terminal with the app closed (see [Tasks: `task finish`](../../../guide/tasks/task-finish.md)).

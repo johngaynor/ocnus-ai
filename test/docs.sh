@@ -365,11 +365,15 @@ $left"
 merged_docs() {
   printf '%s\t%s\t%s\t%s\n' \
     guide/tasks/merge-watch.md herdr/guide/hand-offs/merge-watch.md Tasks Tasks \
+    guide/tasks/overview.md herdr/guide/tasks.md Tasks Tasks \
     guide/tasks/permission-prompts.md herdr/guide/hand-offs/permission-prompts.md Tasks Tasks \
+    guide/tasks/research-cards.md herdr/guide/research-cards.md Tasks Tasks \
     guide/tasks/task-answer.md herdr/guide/hand-offs/task-answer.md Tasks Tasks \
     guide/tasks/task-asks.md herdr/guide/hand-offs/task-asks.md Tasks Tasks \
     guide/tasks/task-brief.md herdr/guide/hand-offs/task-brief.md Tasks Tasks \
+    guide/tasks/task-close.md herdr/guide/putting-the-write-up-away.md Tasks Tasks \
     guide/tasks/task-events.md herdr/guide/hand-offs/task-events.md Tasks Tasks \
+    guide/tasks/task-finish.md herdr/guide/finishing-a-task.md Tasks Tasks \
     guide/tasks/task-log.md herdr/guide/hand-offs/task-log.md Tasks Tasks
 }
 
@@ -595,8 +599,8 @@ case_pointers_into_a_readme_name_its_headings() {
     done
     [ -n "$shipped" ] || fail "$file:$line points to $path, which the package npm installs leaves out"
   done < "$TMP/to-guides"
-  grep -qF 'herdr/guide/finishing-a-task.md' "$ROOT/cli/lib/finish.sh" ||
-    fail "the message task finish prints when it removes nothing does not point to herdr/guide/finishing-a-task.md"
+  grep -qF 'guide/tasks/task-finish.md' "$ROOT/cli/lib/finish.sh" ||
+    fail "the message task finish prints when it removes nothing does not point to guide/tasks/task-finish.md"
 }
 
 # Each list that cards add to is one item per line, sorted.

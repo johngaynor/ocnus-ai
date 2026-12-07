@@ -13,7 +13,7 @@
   ```
 
   ocnus's watch starts the card once they are done (see [The chain](../the-chain.md)); with the chain off, the last line says so, and to run `task start` again then.
-  It puts the card's write-up session away too (see [Putting the write-up away](../putting-the-write-up-away.md)).
+  It puts the card's write-up session away too (see [Tasks: `task close`](../../../guide/tasks/task-close.md)).
   A card that is only related to another, or a blocker that is done, holds nothing.
   When Linear is not asked, because the type and title are given and no key is saved or Linear cannot be asked, the card starts with a note that its blockers were not checked.
   A card, or the card it was sliced from, with more than 50 relations in Linear starts with a note that a card that blocks it may not have been checked.
