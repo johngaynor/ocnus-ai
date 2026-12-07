@@ -167,6 +167,8 @@ Which copy to run for what:
 The guard is `cli/lib/guard.sh`.
 It lists the commands a worktree's copy may run, so a new command is refused there until it is added to that list, and it is added only if it changes nothing.
 
+The repo's own skill in `.claude/skills/gotchas/` lists the traps that fix commits paid for in the shell code, each with what to do instead, and Claude Code brings it up once a file under `cli/` or `test/` is read or changed, so a commit that fixes a bug one such trap caused adds its line there.
+
 ## Reviewing a change
 
 To review a change, or to check what the reviewer found, start the `ocnus-reviewer` or the `ocnus-verifier` subagent, not `general-purpose`.
