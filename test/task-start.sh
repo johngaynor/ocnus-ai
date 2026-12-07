@@ -19,6 +19,21 @@ case_task_usage_on_unknown_subcommand() {
   "$E" task frob >/dev/null 2>&1 && fail "'task frob' exited zero"
 }
 
+# The usage of `ocnus task` gives task close and task restack as the help
+# does: task close with --write-up and --detach, or with --task, and task
+# restack with --onto-default.
+case_task_usage_gives_close_and_restack_as_help_does() {
+  local out help form
+  out=$("$E" task frob 2>&1) && fail "'task frob' exited zero"
+  help=$("$E" help 2>&1) || fail "help exited non-zero"
+  for form in 'ocnus task close <space> <card> [--write-up] [--detach]' \
+    'ocnus task close <space> <card> --task' \
+    'ocnus task restack <space> <card> [--onto-default]'; do
+    case $out in *"$form"*) ;; *) fail "the usage of task does not give: $form" ;; esac
+    case $help in *"$form"*) ;; *) fail "the help does not give: $form" ;; esac
+  done
+}
+
 # --- tasks: starting the work, continued ------------------------------------
 
 case_task_start_starts_from_the_latest_default_branch() {
