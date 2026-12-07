@@ -8,28 +8,7 @@
   Run `ocnus update --no-pull` to refresh it without pulling.
 - Run `herdr-app check herdr/mods/<name>` after editing a mod.
   The `jsconfig.json` and `.d.ts` files it writes into the mod's folder are git-ignored, and go with a task's worktree when the task finishes.
-- A worktree's copy of the CLI, `./cli/ocnus` in a git worktree of this repo, runs only the commands that read:
-
-  - `billing` alone or with `--json`
-  - `channel` alone or with `--json`
-  - `help`
-  - `host` alone or with `--json`
-  - `host report`
-  - `linear archive` alone or with `--json`
-  - `linear moves <team>`
-  - `profile ls`
-  - `space ls`
-  - `space team <name>`
-  - `status`
-  - `task asks`
-  - `task events`
-  - `task findings`
-  - `task log`
-  - `task ls`
-  - `task report`
-  - `tests` alone or with `--json`
-  - `usage` alone or with `--json`
-
+- A worktree's copy of the CLI, `./cli/ocnus` in a git worktree of this repo, runs only the commands that read, which [CLAUDE.md's Working in a worktree](../../CLAUDE.md#working-in-a-worktree) lists.
   Any other command stops before it changes anything, and says to run plain `ocnus` for a card's own steps, to write a test case to try the command, or to run it for real with `OCNUS_LIVE=1 ./cli/ocnus …`.
   Plain `ocnus` is never stopped.
 - Herdr's shipped layouts and mods are read-only.

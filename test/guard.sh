@@ -677,6 +677,126 @@ case_guard_refuses_host_on() {
   refused host nonsense
 }
 
+# --- what CLAUDE.md lists is what a worktree's copy runs --------------------
+
+# CLAUDE.md's Working in a worktree lists the commands a worktree's copy may
+# run, and is_read in cli/lib/guard.sh decides which it runs. The case below
+# checks each against the other, so that neither changes alone.
+
+# The awk function name(s): the name of the command line s, its words up to
+# the first that starts with <, [ or -, as `task asks` is of `task asks
+# <space>` and of `task asks --all`.
+COMMAND_NAME='
+    function name(s,   n, w, i, out) {
+      n = split(s, w, " ")
+      for (i = 1; i <= n && w[i] !~ /^[<[-]/; i++) out = out (i > 1 ? " " : "") w[i]
+      return out
+    }'
+
+# listed_forms: each command line an item of CLAUDE.md's list allows, a line
+# each: its name, a tab, then the line. An item's forms are its code spans
+# before "alone or with", each allowed alone and with each code span after
+# that added, as `tests ls` and `tests ls --json` are of "`tests ls` alone or
+# with `--json`". Each <word> is filled with demo.
+listed_forms() {
+  list_items "$ROOT/CLAUDE.md" "$COMMANDS_LIST" | LC_ALL=C awk "$COMMAND_NAME"'
+    # The code spans of s, into the array out, and how many there are.
+    function spans(s, out,   n) {
+      n = 0
+      while (match(s, /`[^`]*`/)) {
+        out[++n] = substr(s, RSTART + 1, RLENGTH - 2)
+        s = substr(s, RSTART + RLENGTH)
+      }
+      return n
+    }
+    function form(s,   nm) {
+      nm = name(s)
+      gsub(/<[^>]*>/, "demo", s)
+      printf "%s\t%s\n", nm, s
+    }
+    BEGIN { split("", forms); split("", extras) }
+    {
+      i = index($0, "alone or with")
+      f = spans(i ? substr($0, 1, i - 1) : $0, forms)
+      x = i ? spans(substr($0, i), extras) : 0
+      for (j = 1; j <= f; j++) {
+        form(forms[j])
+        for (k = 1; k <= x; k++) form(forms[j] " " extras[k])
+      }
+    }'
+}
+
+# usage_probes: each command of the Usage list `ocnus help` prints, its lines
+# indented two spaces that start with ocnus, a line each: its name, a tab,
+# then a command line that runs it. That is the name, then the placeholders
+# and flags after it, each <word> filled with demo and the bracketed parts
+# dropped, up to the first other word, as `linear archive` is of `linear
+# archive [on|off|--json] say whether…`. A usage ends at a run of two spaces,
+# where what it does starts.
+usage_probes() {
+  "$E" help | LC_ALL=C awk "$COMMAND_NAME"'
+    # s without its bracketed parts, the brackets in them too.
+    function unbracketed(s,   i, c, d, out) {
+      for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (c == "[") d++
+        else if (c == "]") { if (d) d-- }
+        else if (!d) out = out c
+      }
+      return out
+    }
+    /^  ocnus / {
+      s = substr($0, 9)
+      if ((i = index(s, "  ")) > 0) s = substr(s, 1, i - 1)
+      nm = name(s)
+      if (nm == "") next
+      probe = nm
+      n = split(unbracketed(substr(s, length(nm) + 1)), w, " ")
+      for (i = 1; i <= n; i++) {
+        if (w[i] ~ /^</) probe = probe " demo"
+        else if (w[i] ~ /^-/) probe = probe " " w[i]
+        else break
+      }
+      printf "%s\t%s\n", nm, probe
+    }'
+}
+
+# guard_allows <word>...: whether is_read, in the case's copy of
+# cli/lib/guard.sh, lets a worktree's copy run the command line. The file
+# defines functions alone, so a subshell sources it by itself.
+guard_allows() { ( . "$REPO/cli/lib/guard.sh" && is_read "$@" ); }
+
+# Each command line an item of CLAUDE.md's list allows is one the guard runs,
+# and each command of `ocnus help` that the guard runs has an item of the
+# list that names it. The second way checks names alone: the cases above
+# that refuse what changes the machine, one for each branch of is_read, pin
+# the forms the guard refuses, such as `tests queue`.
+case_guard_allows_what_claude_md_lists_and_nothing_more() {
+  local listed usage name line words problems='' allowed=0
+  listed=$(listed_forms)
+  [ -n "$listed" ] || { fail "found no list of the commands a worktree's copy may run in CLAUDE.md"; return; }
+  usage=$(usage_probes)
+  [ -n "$usage" ] || { fail "found no Usage list in ocnus help"; return; }
+  while IFS=$'\t' read -r name line; do
+    read -ra words <<< "$line"
+    guard_allows "${words[@]}" || problems="$problems
+  \`$line\` is refused, though CLAUDE.md lists it"
+  done <<EOF
+$listed
+EOF
+  while IFS=$'\t' read -r name line; do
+    read -ra words <<< "$line"
+    guard_allows "${words[@]}" || continue
+    allowed=$((allowed + 1))
+    cut -f1 <<< "$listed" | grep -qxF -- "$name" || problems="$problems
+  \`$line\` runs, though no item of CLAUDE.md's list names \`$name\`"
+  done <<EOF
+$usage
+EOF
+  [ "$allowed" -gt 0 ] || fail "the guard runs no command of the Usage list ocnus help prints: $usage"
+  [ -z "$problems" ] || fail "CLAUDE.md's list of the commands a worktree's copy may run and the guard differ:$problems"
+}
+
 # --- asked, a worktree's copy acts on the machine ---------------------------
 
 case_guard_runs_task_start_when_asked() {
@@ -781,4 +901,19 @@ case_guard_quotes_the_command_it_gives() {
   local out
   out=$("$E" space add demo "$HOME/My repos/web" 2>&1)
   case $out in *"OCNUS_LIVE=1 $REPO/cli/ocnus space add demo '$HOME/My repos/web'") ;; *) fail "did not quote the path: $out" ;; esac
+}
+
+# It points to the list of the commands it runs, in CLAUDE.md's Working in a
+# worktree, and lists none of them itself.
+case_guard_points_to_claude_mds_list() {
+  local out want
+  as_worktree
+  out=$("$E" space new other 2>&1) && fail "\`space new other\` exited zero: $out"
+  for want in CLAUDE.md 'Working in a worktree'; do
+    case $out in *"$want"*) ;; *) fail "the message does not name '$want': $out" ;; esac
+  done
+  grep -qxF '## Working in a worktree' "$ROOT/CLAUDE.md" || fail "CLAUDE.md has no heading '## Working in a worktree'"
+  for want in 'task stack' 'space team <name>' 'host --json'; do
+    case $out in *"$want"*) fail "the message still lists '$want': $out" ;; esac
+  done
 }
