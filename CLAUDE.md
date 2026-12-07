@@ -95,6 +95,7 @@ Which copy to run for what:
   - `task asks <space>` or `task asks --all`, alone or with `--json`
   - `task events`
   - `task findings <space> <repo>`
+  - `task flags <space>` alone or with `--json`
   - `task log`
   - `task ls`
   - `task report <space>` or `task report --all`, alone or with a period or `--json`

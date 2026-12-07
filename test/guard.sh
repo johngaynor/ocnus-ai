@@ -141,8 +141,9 @@ case_guard_refuses_linear_changes() {
 # permission prompt, which writes its question, the brief of a card's agent,
 # which is a model call and keeps the brief it makes, recording a miss, which
 # writes it to the store, replaying the misses, which fetches into the
-# space's repos, makes worktrees there and makes model calls, and starting
-# the task's agent, from the task's folder, as its tab does.
+# space's repos, makes worktrees there and makes model calls, recording a
+# sweep of the space's flags, and starting the task's agent, from the
+# task's folder, as its tab does.
 case_guard_refuses_task_changes() {
   guard_machine
   refused task new demo ABC-122
@@ -171,6 +172,8 @@ case_guard_refuses_task_changes() {
   refused task replay demo
   refused task replay demo ABC-122 --json
   refused task replay --all
+  refused task swept demo 1
+  refused task swept demo
   [ "$(handoff_rows)" = 1 ] || fail "the store has $(handoff_rows) hand-offs, not the one it started with"
   mkdir -p "$P/demo/tasks/abc-122-insert-task-here"
   cd "$P/demo/tasks/abc-122-insert-task-here" || return
@@ -394,6 +397,8 @@ task report demo 2026-11-01..2026-11-29 --json
 task report --all 2026-11-01..2026-11-29
 task report --all 2026-11-01..2026-11-29 --json
 task findings demo ocnus
+task flags demo
+task flags demo --json
 task asks demo
 task asks demo --json
 task asks --all
@@ -470,6 +475,9 @@ options: CSV | JSON' || fail "could not record a question to start from"
   esac
   case $usual in *'$ ocnus task findings demo ocnus'$'\n'"No findings recorded on any card in the repo ocnus of 'demo'."$'\n''[exit 0]'*) ;;
     *) fail "task findings did not say no finding is recorded in demo's ocnus: $usual" ;;
+  esac
+  case $usual in *'$ ocnus task flags demo'$'\n'"No flags in 'demo', from every hand-off, since it has never been swept: nothing to propose."*'"space":"demo","since":null,"through":'*'"flags":[]'*) ;;
+    *) fail "task flags did not say demo has no flags: $usual" ;;
   esac
   case $usual in *'$ ocnus task asks --all'$'\n'"Questions waiting on you in 'demo'"*'demo  ABC-7  choice  '*'"spaces":[{"space":"demo","questions":[{"space":"demo","id":'*) ;;
     *) fail "task asks --all did not list demo's question: $usual" ;;

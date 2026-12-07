@@ -115,6 +115,11 @@ Usage:
                                        which of their bugs it finds now, and how many in all
   ocnus task replay --all [<card>] [--json]
                                        the same for every space at once, each miss with its space
+  ocnus task flags <space> [--json]    list the flags of the space's hand-offs since its last sweep,
+                                       oldest first, and the hand-off a sweep goes through, for the
+                                       sweep-flags skill to propose cards from
+  ocnus task swept <space> <through>   record the sweep through that hand-off, once you have
+                                       answered it, so that the next task flags starts after it
   ocnus task asks <space> [--json]     list the questions that wait on you in the space, each with
                                        its card, its kind, its options and when it was asked: an
                                        approval, a merge, an agent's own question or a Claude Code
