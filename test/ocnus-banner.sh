@@ -146,18 +146,16 @@ case_banner_mod_draws_the_banner_it_picks() {
 
 # --- the GIFs it holds ------------------------------------------------------
 
-# The mod's folder holds the two banners README.md opens with, byte for byte
-# the same as assets/'s, so the banner in Herdr is README.md's. The folder is
-# linked into Herdr's own folder, where image() reads, as every mod's folder
-# is, and the npm package ships herdr/ whole, though it leaves assets/ out
-# (case_package_leaves_out_the_banner in test/release.sh), so a machine installed
-# through npm has them too.
+# The mod's folder holds the two banners README.md opens with, the repo's one
+# copy of each, so the banner in Herdr is README.md's
+# (case_readme_opens_with_the_banner in test/install.sh). The folder is linked
+# into Herdr's own folder, where image() reads, as every mod's folder is, and
+# the npm package ships herdr/ whole, so a machine installed through npm has
+# them too.
 case_banner_mod_holds_the_readme_banners() {
   local gif
   for gif in banner-dark.gif banner-light.gif; do
-    [ -f "$OCNUS_BANNER/$gif" ] || { fail "there is no herdr/mods/ocnus-banner/$gif"; continue; }
-    cmp -s "$OCNUS_BANNER/$gif" "$ROOT/assets/$gif" ||
-      fail "herdr/mods/ocnus-banner/$gif is not the same, byte for byte, as assets/$gif, the banner README.md opens with"
+    [ -f "$OCNUS_BANNER/$gif" ] || fail "there is no herdr/mods/ocnus-banner/$gif"
   done
   jq -e '(.files | type) == "array" and any(.files[]; sub("^(\\./|/)+"; "") | sub("/+$"; "") == "herdr")' \
     "$ROOT/package.json" >/dev/null 2>&1 ||
@@ -169,9 +167,8 @@ case_banner_mod_holds_the_readme_banners() {
 # herdr/README.md's What's here has a row for the mod, which links to its docs
 # file. That file says where it shows, on vibe beside the settings button and
 # on the showcase, which banner each theme gets, that it moves as its GIF
-# does, and that its GIFs are copies of assets/'s, which a test keeps the
-# same. A sentence may wrap onto the next line, so each docs file is read as
-# one.
+# does, and that README.md shows its GIFs from its folder. A sentence may wrap
+# onto the next line, so each docs file is read as one.
 case_readmes_describe_the_banner_mod() {
   local f=$ROOT/herdr/guide/mods/ocnus-banner.md text want
   grep -qF '| [`mods/ocnus-banner/`](guide/mods/ocnus-banner.md) |' "$ROOT/herdr/README.md" ||
@@ -179,7 +176,7 @@ case_readmes_describe_the_banner_mod() {
   [ -f "$f" ] || { fail "there is no herdr/guide/mods/ocnus-banner.md"; return; }
   text=$(tr '\n' ' ' < "$f")
   for want in '`vibe`' 'banner strip' 'settings button' '`showcase`' 'dark theme' 'light theme' \
-    '`banner-dark.gif`' '`banner-light.gif`' '`assets/`' 'byte for byte' 'loops'; do
+    '`banner-dark.gif`' '`banner-light.gif`' '`README.md` shows them from this folder' 'loops'; do
     case $text in *"$want"*) ;; *) fail "herdr/guide/mods/ocnus-banner.md does not say: $want" ;; esac
   done
 }

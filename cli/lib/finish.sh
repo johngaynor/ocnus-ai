@@ -42,20 +42,48 @@ gpui_shells() {
   done
 }
 
+# A card's task folders on this machine, in TASK_FOLDERS: what is at
+# tasks/<card>, then at tasks/<card>-*, in the order of their names, with the
+# card in lower case, that the rule $3 counts as one. tasks/abc-12-… is not
+# ABC-1's. Each command that looks for a card's task finds it here, and
+# keeps the rule it has, on purpose:
+#   folder  a folder, or a link to one: task_folder, chain_has_task and
+#           stack_cards (stack.sh), which only read what they find.
+#   real    a folder that is not a link: throw_task_away and discard_task,
+#           which remove what they find, so never through a link.
+#   any     anything there, a plain file or a link that leads nowhere too:
+#           task new's check on a research card (task.sh), which makes its
+#           task at one of those names, so nothing there may be in the way.
+# An array, so that a name with any character in it stays whole.
+#   task_folders <the space's folder> <card ID> <folder|real|any>
+TASK_FOLDERS=()
+task_folders() {
+  local low f
+  low=$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')
+  TASK_FOLDERS=()
+  for f in "$1/tasks/$low" "$1/tasks/$low-"*; do
+    case $3 in
+      folder) [ -d "$f" ] || continue ;;
+      real) [ -d "$f" ] && [ ! -L "$f" ] || continue ;;
+      any) [ -e "$f" ] || [ -L "$f" ] || continue ;;
+      *) die "task_folders has no rule '$3': it takes folder, real or any." ;;
+    esac
+    TASK_FOLDERS+=("$f")
+  done
+}
+
 # Print the folder of a card's task, or stop when it has none on this
 # machine: tasks/<card>-<short name>, or tasks/<card> for a title with no
-# plain words, as `task build` finds it. Linear is not asked.
+# plain words, as `task build` finds it. A folder, or a link to one, counts
+# (task_folders' folder rule). Linear is not asked.
 #   $1 the space's folder   $2 the card, in upper case
 task_folder() {
-  local dir=$1 card=$2 low f found=()
-  low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
-  for f in "$dir/tasks/$low" "$dir/tasks/$low-"*; do
-    [ ! -d "$f" ] || found+=("$f")
-  done
-  case ${#found[@]} in
+  local dir=$1 card=$2
+  task_folders "$dir" "$card" folder
+  case ${#TASK_FOLDERS[@]} in
     0) die "$card has no task on this machine: there is no folder for it in $dir/tasks. Nothing was changed." ;;
-    1) printf '%s\n' "${found[0]}" ;;
-    *) die "$card has more than one task folder in $dir/tasks: ${found[*]##*/}. Remove the ones that are not its task by hand, then run this again. Nothing was changed." ;;
+    1) printf '%s\n' "${TASK_FOLDERS[0]}" ;;
+    *) die "$card has more than one task folder in $dir/tasks: ${TASK_FOLDERS[*]##*/}. Remove the ones that are not its task by hand, then run this again. Nothing was changed." ;;
   esac
 }
 
@@ -175,13 +203,56 @@ check_worktree() {
   fi
 }
 
+# What task_to_throw_away found of a card's task: its folder, THROW_DIR, empty
+# when the card has none, and each worktree in it, in the order of their
+# names. Each worktree is at the same place in each list: its path, its repo,
+# git's record of it, its branch, and the line to say when git shows
+# something wrong with it, or nothing. Not task_worktrees' TASK_WTS
+# (merges.sh), which holds the worktrees of a task the watch reads.
+THROW_DIR='' THROW_WTS=() THROW_REPOS=() THROW_RECORDS=() THROW_BRANCHES=() THROW_PROBLEMS=()
+
+# The opening throw_task_away and discard_task share. It finds the card's one
+# task folder that is not a link, task_folders' real rule, since they remove
+# what it finds, and reads each worktree in it into the lists above: each
+# folder there that is not a link and has a .git file. Two problems are the
+# same for both, and stop both: a worktree git cannot read, so that its repo
+# is not known, and one its repo has no record of. It returns 0 with
+# THROW_DIR empty when the card has no such folder, and says so and returns
+# 1, finding nothing, when it has more than one.
+#   task_to_throw_away <the space's folder> <card ID, in upper case>
+task_to_throw_away() {
+  local dir=$1 card=$2 f repo record problem
+  THROW_DIR='' THROW_WTS=() THROW_REPOS=() THROW_RECORDS=() THROW_BRANCHES=() THROW_PROBLEMS=()
+  task_folders "$dir" "$card" real
+  case ${#TASK_FOLDERS[@]} in
+    0) return 0 ;;
+    1) THROW_DIR=${TASK_FOLDERS[0]} ;;
+    *) say "$card's task was not thrown away: $card has more than one task folder in $dir/tasks: ${TASK_FOLDERS[*]##*/}."
+       return 1 ;;
+  esac
+  for f in "$THROW_DIR"/* "$THROW_DIR"/.[!.]* "$THROW_DIR"/..?*; do
+    [ -f "$f/.git" ] && [ ! -L "$f" ] || continue
+    record='' problem=''
+    if ! repo=$(worktree_repo "$f"); then
+      repo='' problem="  ${f##*/}: git cannot read it as a worktree"
+    else
+      record=$(worktree_record "$repo" "$(cd -P "$f" && pwd)")
+      [ -n "$record" ] || problem="  ${f##*/}: ${repo##*/} has no record of it as a worktree"
+    fi
+    THROW_WTS+=("$f") THROW_REPOS+=("$repo") THROW_RECORDS+=("$record")
+    THROW_BRANCHES+=("$(printf '%s\n' "$record" | sed -n 's|^branch refs/heads/||p')")
+    THROW_PROBLEMS+=("$problem")
+  done
+}
+
 # Throw a research card's task away, once the card has ended (`task close`,
 # in close.sh): remove each of its worktrees with --force, though the
 # agent's runs left files in it, changed, untracked or ignored, then the
 # folder, with the links to the space's doc and anything else the runs left
 # there. Its worktrees are detached, as `task new` made them, so there is no
-# branch to delete. The card's task is found as task_folder finds it, and a
-# card with none has nothing to throw away.
+# branch to delete. The card's task is found by task_to_throw_away: unlike
+# task_folder, it counts only a folder that is not a link, so nothing is
+# removed through a link. A card with none has nothing to throw away.
 #
 # Unlike `task finish`, it throws away what is not committed, since a
 # research card's task is the agent's to run code in, and nothing in it is
@@ -191,34 +262,19 @@ check_worktree() {
 # why, and fails, leaving the task as it was.
 #   throw_task_away <the space's folder> <card ID, in upper case>
 throw_task_away() {
-  local dir=$1 card=$2 low f tdir record branch problems='' wts=() repos=() repo i=0
-  low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
-  local found=()
-  for f in "$dir/tasks/$low" "$dir/tasks/$low-"*; do
-    [ ! -d "$f" ] || [ -L "$f" ] || found+=("$f")
-  done
-  case ${#found[@]} in
-    0) return 0 ;;
-    1) tdir=${found[0]} ;;
-    *) say "$card's task was not thrown away: $card has more than one task folder in $dir/tasks: ${found[*]##*/}."
-       return 1 ;;
-  esac
-  for f in "$tdir"/* "$tdir"/.[!.]* "$tdir"/..?*; do
-    [ -f "$f/.git" ] && [ ! -L "$f" ] || continue
-    if ! repo=$(worktree_repo "$f"); then
-      problems=$problems"  ${f##*/}: git cannot read it as a worktree"$'\n'
-      continue
-    fi
-    record=$(worktree_record "$repo" "$(cd -P "$f" && pwd)")
-    branch=$(printf '%s\n' "$record" | sed -n 's|^branch refs/heads/||p')
-    if [ -z "$record" ]; then
-      problems=$problems"  ${f##*/}: ${repo##*/} has no record of it as a worktree"$'\n'
+  local dir=$1 card=$2 tdir f repo record branch problems='' i
+  task_to_throw_away "$dir" "$card" || return 1
+  [ -n "$THROW_DIR" ] || return 0
+  tdir=$THROW_DIR
+  for ((i = 0; i < ${#THROW_WTS[@]}; i++)); do
+    f=${THROW_WTS[$i]} record=${THROW_RECORDS[$i]} branch=${THROW_BRANCHES[$i]}
+    if [ -n "${THROW_PROBLEMS[$i]}" ]; then
+      problems=$problems${THROW_PROBLEMS[$i]}$'\n'
     elif printf '%s\n' "$record" | grep -q '^branch '; then
       problems=$problems"  ${f##*/}: it is on the branch ${branch:-that git names}, not detached as task new made it"$'\n'
     elif printf '%s\n' "$record" | grep -q '^locked\( \|$\)'; then
       problems=$problems"  ${f##*/}: it is locked, so something may still be working in it"$'\n'
     fi
-    wts+=("$f") repos+=("$repo")
   done
   if [ -n "$problems" ]; then
     printf "%s's task, %s, was not thrown away, since a worktree in it is not as task new made it:\n%s" \
@@ -229,9 +285,8 @@ throw_task_away() {
   # The command may be running in a worktree it is about to remove.
   cd "$dir"
   say "Throwing away $card's task, ${tdir#"$dir"/}"
-  for f in ${wts[@]+"${wts[@]}"}; do
-    repo=${repos[$i]}
-    i=$((i + 1))
+  for ((i = 0; i < ${#THROW_WTS[@]}; i++)); do
+    f=${THROW_WTS[$i]} repo=${THROW_REPOS[$i]}
     if ! git -C "$repo" worktree remove --force "$f"; then
       say "  worktree  ${f##*/} could not be removed (git says why above), so it and the rest of the task were left."
       return 1
@@ -252,8 +307,10 @@ throw_task_away() {
 # the full write-up (`task close --task`, in close.sh): remove each of its
 # worktrees with --force, delete the task's branch in each repo with -D, then
 # remove the folder, with the links to the space's doc and anything else left
-# there. The card's task is found as task_folder finds it, and a card with
-# none has nothing to throw away.
+# there. The card's task is found by task_to_throw_away, as throw_task_away
+# finds it: unlike task_folder, it counts only a folder that is not a link,
+# so nothing is removed through a link. A card with none has nothing to
+# throw away.
 #
 # Like throw_task_away, and unlike `task finish`, it throws away work that is
 # not merged, committed or not, since the human chose to: they had the card
@@ -269,28 +326,14 @@ throw_task_away() {
 discard_task() {
   local check=0
   [ "${1:-}" != --check ] || { check=1; shift; }
-  local dir=$1 card=$2 low f tdir task record branch repo problems='' wts=() repos=() branches=() i=0 found=()
-  low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
-  for f in "$dir/tasks/$low" "$dir/tasks/$low-"*; do
-    [ ! -d "$f" ] || [ -L "$f" ] || found+=("$f")
-  done
-  case ${#found[@]} in
-    0) return 0 ;;
-    1) tdir=${found[0]} ;;
-    *) say "$card's task was not thrown away: $card has more than one task folder in $dir/tasks: ${found[*]##*/}."
-       return 1 ;;
-  esac
-  task=${tdir##*/}
-  for f in "$tdir"/* "$tdir"/.[!.]* "$tdir"/..?*; do
-    [ -f "$f/.git" ] && [ ! -L "$f" ] || continue
-    if ! repo=$(worktree_repo "$f"); then
-      problems=$problems"  ${f##*/}: git cannot read it as a worktree"$'\n'
-      continue
-    fi
-    record=$(worktree_record "$repo" "$(cd -P "$f" && pwd)")
-    branch=$(printf '%s\n' "$record" | sed -n 's|^branch refs/heads/||p')
-    if [ -z "$record" ]; then
-      problems=$problems"  ${f##*/}: ${repo##*/} has no record of it as a worktree"$'\n'
+  local dir=$1 card=$2 tdir task f repo record branch problems='' i
+  task_to_throw_away "$dir" "$card" || return 1
+  [ -n "$THROW_DIR" ] || return 0
+  tdir=$THROW_DIR task=${THROW_DIR##*/}
+  for ((i = 0; i < ${#THROW_WTS[@]}; i++)); do
+    f=${THROW_WTS[$i]} repo=${THROW_REPOS[$i]} record=${THROW_RECORDS[$i]} branch=${THROW_BRANCHES[$i]}
+    if [ -n "${THROW_PROBLEMS[$i]}" ]; then
+      problems=$problems${THROW_PROBLEMS[$i]}$'\n'
     elif printf '%s\n' "$record" | grep -q '^locked\( \|$\)'; then
       problems=$problems"  ${f##*/}: it is locked, so something may still be working in it"$'\n'
     elif [ -z "$branch" ]; then
@@ -303,7 +346,6 @@ discard_task() {
     elif git -C "$repo" show-ref --verify --quiet "refs/remotes/origin/$branch" 2>/dev/null; then
       problems=$problems"  ${f##*/}: its branch $branch is on origin, so it was pushed"$'\n'
     fi
-    wts+=("$f") repos+=("$repo") branches+=("$branch")
   done
   if [ -n "$problems" ]; then
     printf "%s's task, %s, was not thrown away, since a worktree in it is not an unpushed worktree on the task's branch:\n%s" \
@@ -315,9 +357,8 @@ discard_task() {
   # The command may be running in a worktree it is about to remove.
   cd "$dir"
   say "Throwing away $card's task, ${tdir#"$dir"/}"
-  for f in ${wts[@]+"${wts[@]}"}; do
-    repo=${repos[$i]} branch=${branches[$i]}
-    i=$((i + 1))
+  for ((i = 0; i < ${#THROW_WTS[@]}; i++)); do
+    f=${THROW_WTS[$i]} repo=${THROW_REPOS[$i]} branch=${THROW_BRANCHES[$i]}
     if ! git -C "$repo" worktree remove --force "$f"; then
       say "  worktree  ${f##*/} could not be removed (git says why above), so it and the rest of the task were left."
       return 1
