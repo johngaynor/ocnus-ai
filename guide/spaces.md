@@ -1,7 +1,6 @@
 # Spaces
 
 A space groups the repos that belong together, with a `SPACE.md` saying what each repo is for, and opens in Herdr as one space, the word Herdr uses for it too.
-A repo is cloned once and can be in several spaces.
 
 ```sh
 ocnus space new my-space
@@ -10,16 +9,46 @@ ocnus space add my-space ~/Dev/web
 ocnus space open my-space
 ```
 
-`space new` also takes the repos after the name, to do the first three lines in one: `ocnus space new my-space ~/Dev/api ~/Dev/web`.
+Your spaces live in `~/.config/ocnus/spaces` (`OCNUS_HOME` picks another `~/.config/ocnus`), outside this repo, so they are never published and survive updates.
+Only the template is in this repo.
+Each space is a folder there:
 
-`space open` shows the space in the Herdr app, so the app has to be open: with it closed, it says so and changes nothing.
-When the space's agents were started with the app closed, it shows the space the app put them in, rather than making a second one.
+| In a space's folder | What it is |
+|---|---|
+| `SPACE.md` | What the space is and what belongs in each repo. |
+| `repos` | One repo path per line. |
+| `teams` | The keys of the space's Linear teams, one per line, `#` for comments. |
+| `links/` | Generated: a link to each repo, named after its folder. |
+| `tasks/` | One folder per task, holding a worktree of each repo the task works on. |
+| `CLAUDE.md`, `AGENTS.md` | Generated: links to `SPACE.md`, so an agent started in the space reads it. |
 
-In Herdr, the `+` at the top of the Ocnus spaces panel does the same without a terminal: choose a repo's folder, name the space in the New space dialog, and it opens.
-The panel is the `ocnus-spaces` mod, on all three of ocnus's layouts, `default`, `showcase` and `vibe`; Herdr's own list of spaces is its `spaces` mod.
+- `SPACE.md`: You write this.
+- `repos`: `ocnus space add` writes it; you can edit it.
+- `teams`: `ocnus space team` writes it; you can edit it.
+  See [Seeing a space's cards](../herdr/guide/seeing-a-spaces-cards.md).
+- `tasks/`: See [Tasks](tasks/overview.md), and [Tasks: targets and branches](tasks/targets-and-branches.md) for which repos a task works on.
 
-Your spaces live in `~/.config/ocnus/spaces`, outside this repo, so they are never published and survive updates.
-See [herdr/guide/spaces.md](../herdr/guide/spaces.md) for how a space is laid out.
+- **Make one:** `ocnus space new <name>`, then `ocnus space add <name> <path>` for each repo.
+  The repo must already be cloned on this machine.
+  Paths after the name add those repos as the space is made, as `ocnus space new my-space ~/Dev/api ~/Dev/web` does the first three lines above in one.
+  Every one is checked first, and a path that is not a repo stops it with nothing made.
+- **Make one in Herdr:** click the `+` at the top of the Ocnus spaces panel and choose a repo's folder.
+  The panel is the `ocnus-spaces` mod, on all three of ocnus's layouts, `default`, `showcase` and `vibe`; Herdr's own list of spaces is its `spaces` mod.
+  The New space dialog suggests a name from the folder, lists the repo, and can add more.
+  Create makes the space with `ocnus space new` and shows it; whatever the command refuses (a name in use, a folder that is not a repo) is shown in the dialog.
+- **Open it:** `ocnus space open <name>` rebuilds the links and shows the space in Herdr, making Herdr's space for it if it is not open.
+  Herdr's space has the space's folder as its folder.
+  A Herdr space with that folder is the space's; failing that, so is the one holding a terminal that herdr-core labels `ocnus.space=<name>`, as the app's space for agents started while it was closed does (see [Tasks: `task new`](tasks/task-new.md#the-tab-and-its-terminal)), so the space does not get a second one.
+  That second look needs `jq`.
+  The app has to be open: with it closed, `space open` says to open Herdr and run it again, and changes nothing, not even the links.
+- **List them:** `ocnus space ls`.
+  `--json` prints the same list as JSON, under the key `spaces`, with each space's folder; the Ocnus spaces, Cards and Steps panels read it.
+- **Check them:** `ocnus status` reports a repo that has moved or gone, and a `SPACE.md` that is still the template.
+  Delete the template's first line once you have filled it in.
+- **Remove a repo:** delete its line from `repos`; the next `open` drops its link.
+  To remove a space, close it in Herdr and delete its folder.
+- **The linked repos are shared.**
+  A repo is cloned once and can be in several spaces: a repo in two spaces is the same clone in both, so switching branches in one changes it in the other.
 
 `space new` also marks the space's folder as trusted in Claude Code's own file, `~/.claude.json`, so an agent started there is not stopped by the "do you trust this folder?" question.
 Only a space folder that ocnus made is marked: never a repo, and not a space folder you linked in from somewhere else.

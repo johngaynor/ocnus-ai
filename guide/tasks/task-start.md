@@ -60,7 +60,7 @@ ocnus task start <space> <card> [--type <type> --title <title>] [<repo>[:<group>
 
 - **Where the tab starts:** in the worktree when the task has one repo; in the task folder when it has several.
   That folder has `CLAUDE.md` and `AGENTS.md` links to the space's `SPACE.md`.
-- **The Herdr app does not have to be open**, as for `task new` (see [Writing the card up](../../herdr/guide/writing-the-card-up/the-tab-and-its-terminal.md)).
+- **The Herdr app does not have to be open**, as for `task new` (see [Tasks: `task new`](task-new.md#the-tab-and-its-terminal)).
   The tab is a terminal in herdr-core either way:
   - **With the app open**, the app opens the tab, named after the task, as it always has.
   - **With the app closed**, `task start` starts the terminal in herdr-core itself, as `task new` does: with `hc run --bg --keep --no-parent`, in the folder the tab would start in, in the same login-shell wrapper, and with Herdr's own `herdr.space` and `herdr.tab` labels, so that opening the app shows it as a tab of the space, which the `names` mod names after the task, as for `task new`.

@@ -2,13 +2,13 @@
 
 A research card is one typed `research` in Linear: it asks a question instead of asking for a change, such as how something works or which way to go.
 Set its type in Linear, or with `ocnus linear type <card> research`.
-ocnus makes no labels, so the team or the workspace needs a `research` label in its Type group first (see [Writing the card up: the skills and Linear](../../herdr/guide/writing-the-card-up/the-skills-and-linear.md)).
+ocnus makes no labels, so the team or the workspace needs a `research` label in its Type group first (see [Tasks: the skills and Linear](the-skills-and-linear.md)).
 
 ```sh
 ocnus task new <space> <card>
 ```
 
-- **`task new` starts a research agent for it**, in the tab named after the card, in the write-up agent's place, once Linear has said the card's type (see [Writing the card up: the checks](../../herdr/guide/writing-the-card-up/the-checks.md)).
+- **`task new` starts a research agent for it**, in the tab named after the card, in the write-up agent's place, once Linear has said the card's type (see [Tasks: `task new`](task-new.md#the-checks)).
   Start in the Cards panel runs the same command.
   `claude` starts with the research phase profile, `ocnus-research`, [../agents/ocnus-research.md](../../agents/ocnus-research.md), on the `research` profile's model and effort (see [Setting up a machine: the profiles](../setting-up/profiles.md)), and its first message is [prompts/task-research.md](../../prompts/task-research.md), which names the `sdlc-research` skill alone.
 - **It works in a task of its own**, which `task new` makes before it opens the tab, as `task start` makes one (see [Tasks: targets and branches](targets-and-branches.md#targets-and-worktrees)): a folder in the space's `tasks/` folder, `tasks/<card>-<short name>`, holding a worktree of each of the space's repos, from its default branch after a fetch.

@@ -24,7 +24,7 @@ Shared setup for the [Herdr](https://herdr.dev) desktop app: mods (panels) and l
 | [`mods/steps/`](guide/mods/steps.md) | The steps of the card whose tab is selected: what each did, how long it took, and how long it waited on you. |
 | [`mods/test-runs/`](guide/mods/test-runs.md) | The Test runs section: the runs of ocnus's own tests going on this machine, and whether `ocnus tests` has them share the processors or queue. |
 | [`mods/usage/`](guide/mods/usage.md) | The Usage section: how much of your Claude subscription's five-hour and weekly usage limits is used, and when each resets. |
-| [`spaces/template/`](guide/spaces.md) | The starting `SPACE.md` for every new space. |
+| [`spaces/template/`](../guide/spaces.md) | The starting `SPACE.md` for every new space. |
 
 ## Setting up
 
@@ -57,15 +57,12 @@ Shared setup for the [Herdr](https://herdr.dev) desktop app: mods (panels) and l
 - [Tasks: `task events`](../guide/tasks/task-events.md)
 - [Tasks: `task finish`](../guide/tasks/task-finish.md)
 - [Tasks: `task log`](../guide/tasks/task-log.md)
+- [Tasks: `task new`](../guide/tasks/task-new.md)
 - [Tasks: `task start`](../guide/tasks/task-start.md)
+- [Tasks: the approval](../guide/tasks/approving.md)
+- [Tasks: the skills and Linear](../guide/tasks/the-skills-and-linear.md)
 - [The chain](guide/the-chain.md)
 - [The Dashboard](guide/the-dashboard.md)
-- [Writing the card up](guide/writing-the-card-up/overview.md)
-- [Writing the card up: the approval](guide/writing-the-card-up/the-approval.md)
-- [Writing the card up: the checks](guide/writing-the-card-up/the-checks.md)
-- [Writing the card up: the skills and Linear](guide/writing-the-card-up/the-skills-and-linear.md)
-- [Writing the card up: the tab and its terminal](guide/writing-the-card-up/the-tab-and-its-terminal.md)
-- [Writing the card up: the write-up agent](guide/writing-the-card-up/the-write-up-agent.md)
 
 ## The Brainstorm chat
 

@@ -1228,7 +1228,7 @@ case_words_say_space() {
   done
   [ ! -s "$TMP/left" ] || fail "these lines say project for a space:"$'\n'"$(cat "$TMP/left")"
   [ ! -s "$TMP/old" ] || fail "these lines name projects/ or PROJECT.md:"$'\n'"$(cat "$TMP/old")"
-  for f in "$ROOT/guide/spaces.md" "$ROOT/herdr/guide/spaces.md"; do
+  for f in "$ROOT/guide/spaces.md"; do
     name=${f#"$ROOT"/}
     grep -qF 'SPACE.md' "$f" || fail "$name does not name SPACE.md"
     grep -qF '.config/ocnus/spaces' "$f" || fail "$name does not say spaces are in ~/.config/ocnus/spaces"

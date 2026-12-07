@@ -209,7 +209,7 @@ $problems"
 # each, sorted by path: a link over the path to the docs file of the mod or
 # layout. Each folder in herdr/mods with a mod.json is a mod, as install
 # links it, and each .json in herdr/layouts a layout. spaces/template/, the
-# one other row, links to the docs on spaces, herdr/guide/spaces.md.
+# one other row, links across to the docs on spaces, guide/spaces.md.
 whats_here_paths() {
   local d name
   {
@@ -224,7 +224,7 @@ whats_here_paths() {
       name=${name##*/}
       printf '[`mods/%s/`](guide/mods/%s.md)\n' "$name" "$name"
     done
-    printf '%s\n' '[`spaces/template/`](guide/spaces.md)'
+    printf '%s\n' '[`spaces/template/`](../guide/spaces.md)'
   } | LC_ALL=C sort
 }
 
@@ -288,8 +288,9 @@ headings_of() { awk "$HEADINGS" "$@"; }
 # is a link to its file over the file's title, the text of its # heading,
 # and nothing else. A group's line may link across to a file under the other
 # README's guide folder, as herdr/README.md's Tasks group links the files of
-# guide/tasks that merged_docs names: it is checked for its title, and is no
-# link to a file of the README's own. No heading of a README but those of its
+# guide/tasks that merged_docs names, and README.md's links the mods' files
+# in herdr/guide/mods: it is checked for its title, and is no link to a file
+# of the README's own. No heading of a README but those of its
 # groups is a heading of a file under its guide folder, so none of the
 # sections those files hold is left in the README.
 case_readme_index_links_every_guide_file() {
@@ -338,10 +339,12 @@ $left"
 
 # merged_docs: the topics whose two files, one under guide/ and one under
 # herdr/guide, a card has made one, a line each, sorted: the one file, from
-# the repo's root, a tab, the file it replaced, a tab, then the group of
-# README.md's index and the group of herdr/README.md's that link to it, each
-# a tab apart. A card that makes another pair one adds it here, at its
-# sorted place.
+# the repo's root, under either tree, a tab, the file it replaced, a tab,
+# then the group of README.md's index and the group of herdr/README.md's
+# that link to it, each a tab apart, or - for a README that links it from
+# What's here, as herdr/README.md links a mod's file and the docs on
+# spaces. A card that makes another pair one adds it here, at its sorted
+# place.
 merged_docs() {
   printf '%s\t%s\t%s\t%s\n' \
     guide/recording-the-host.md herdr/guide/recording-the-host/overview.md 'Recording the host' 'Recording the host' \
@@ -370,6 +373,8 @@ merged_docs() {
     guide/setting-up/install.md herdr/guide/set-up-a-clean-machine.md 'Setting up a machine' 'Setting up' \
     guide/setting-up/profiles.md herdr/guide/agent-settings.md 'Setting up a machine' 'Agent settings' \
     guide/setting-up/test-runs.md herdr/guide/test-runs-one-at-a-time.md 'Setting up a machine' 'Agent settings' \
+    guide/spaces.md herdr/guide/spaces.md Spaces - \
+    guide/tasks/approving.md herdr/guide/writing-the-card-up/the-approval.md Tasks Tasks \
     guide/tasks/merge-watch.md herdr/guide/hand-offs/merge-watch.md Tasks Tasks \
     guide/tasks/overview.md herdr/guide/tasks.md Tasks Tasks \
     guide/tasks/permission-prompts.md herdr/guide/hand-offs/permission-prompts.md Tasks Tasks \
@@ -384,10 +389,18 @@ merged_docs() {
     guide/tasks/task-events.md herdr/guide/hand-offs/task-events.md Tasks Tasks \
     guide/tasks/task-finish.md herdr/guide/finishing-a-task.md Tasks Tasks \
     guide/tasks/task-log.md herdr/guide/hand-offs/task-log.md Tasks Tasks \
+    guide/tasks/task-new.md herdr/guide/writing-the-card-up/overview.md Tasks Tasks \
+    guide/tasks/task-new.md herdr/guide/writing-the-card-up/the-checks.md Tasks Tasks \
+    guide/tasks/task-new.md herdr/guide/writing-the-card-up/the-tab-and-its-terminal.md Tasks Tasks \
+    guide/tasks/task-new.md herdr/guide/writing-the-card-up/the-write-up-agent.md Tasks Tasks \
     guide/tasks/task-start.md herdr/guide/starting-the-work/holding-a-blocked-card.md Tasks Tasks \
     guide/tasks/task-start.md herdr/guide/starting-the-work/moving-the-card.md Tasks Tasks \
     guide/tasks/task-start.md herdr/guide/starting-the-work/overview.md Tasks Tasks \
-    guide/tasks/task-start.md herdr/guide/starting-the-work/the-tab-and-agent.md Tasks Tasks
+    guide/tasks/task-start.md herdr/guide/starting-the-work/the-tab-and-agent.md Tasks Tasks \
+    guide/tasks/the-skills-and-linear.md herdr/guide/writing-the-card-up/the-skills-and-linear.md Tasks Tasks \
+    herdr/guide/mods/card-list.md guide/tasks/card-list.md Tasks - \
+    herdr/guide/mods/needs-you.md guide/tasks/opened-agent.md Tasks - \
+    herdr/guide/mods/step-counts.md guide/tasks/step-counts.md Tasks -
 }
 
 # group_lines <file> <group>: the lines of the group the README <file> has
@@ -396,24 +409,46 @@ group_lines() {
   awk -v head="## $2" '/^#/ { on = ($0 == head); next } on && /^- /' "$1"
 }
 
-# Each topic merged_docs names has one file, the one under guide/, and the
-# file it replaced is gone. Both READMEs' indexes link to the one file, over
-# its title, from the group merged_docs names in each: README.md's from its
-# own tree, and herdr/README.md's across to it, as ../guide/.
+# readme_link <readme> <file>: the link to <file>, a path from the repo's
+# root, as the README <readme> writes it: as it is from README.md, and from
+# herdr/README.md with herdr/ taken off a file under herdr/guide, or ../
+# before any other.
+readme_link() {
+  case $1:$2 in
+    herdr/README.md:herdr/*) printf '%s' "${2#herdr/}" ;;
+    herdr/README.md:*) printf '../%s' "$2" ;;
+    *) printf '%s' "$2" ;;
+  esac
+}
+
+# Each topic merged_docs names has one file, under guide/ or herdr/guide,
+# and the file it replaced is gone. Both READMEs' indexes link to the one
+# file, as readme_link writes the link from each: over its title, from the
+# group merged_docs names in each, or, where it names -, from a row of
+# What's here, as herdr/README.md links a mod's file, which
+# case_every_mod_and_layout_has_its_file checks the rest of.
 case_merged_docs_are_one_file_linked_from_both_readmes() {
-  local one gone group herdr_group title list
+  local one gone group herdr_group title list readme by link lines
   list=$(merged_docs)
   [ "$list" = "$(printf '%s\n' "$list" | LC_ALL=C sort)" ] || fail "merged_docs is not sorted"
   while IFS=$'\t' read -r one gone group herdr_group; do
     [ -f "$ROOT/$one" ] || { fail "$one, the one file of its topic, is not there"; continue; }
     [ ! -e "$ROOT/$gone" ] || fail "$gone is still there, though $one took its place"
-    case $one in guide/*) ;; *) fail "$one, the one file of its topic, is not under guide/" ;; esac
+    case $one in guide/* | herdr/guide/*) ;; *) fail "$one, the one file of its topic, is under neither guide/ nor herdr/guide/" ;; esac
     title=$(sed -n '1s/^# //p' "$ROOT/$one")
     [ -n "$title" ] || { fail "$one does not open with its title"; continue; }
-    group_lines "$ROOT/README.md" "$group" | grep -qxF -- "- [$title]($one)" ||
-      fail "README.md's $group group has no line '- [$title]($one)'"
-    group_lines "$ROOT/herdr/README.md" "$herdr_group" | grep -qxF -- "- [$title](../$one)" ||
-      fail "herdr/README.md's $herdr_group group has no line '- [$title](../$one)'"
+    for readme in README.md herdr/README.md; do
+      by=$group
+      [ "$readme" = README.md ] || by=$herdr_group
+      link=$(readme_link "$readme" "$one")
+      if [ "$by" = - ]; then
+        lines=$(awk -v head="$WHATS_HERE" '/^## / { on = ($0 == head) } on && /^\|/' "$ROOT/$readme")
+        grep -qF -- "]($link)" <<< "$lines" || fail "$readme's What's here has no row that links $link"
+      else
+        lines=$(group_lines "$ROOT/$readme" "$by")
+        grep -qxF -- "- [$title]($link)" <<< "$lines" || fail "$readme's $by group has no line '- [$title]($link)'"
+      fi
+    done
   done <<EOF
 $list
 EOF
@@ -675,8 +710,9 @@ add_a_card() {
 # other's last, but in the Tasks groups. In herdr/README.md's, one card's
 # line sorts just before The chain's and the other's just after it, and in
 # README.md's, one card's just after `task start`'s and the other's just
-# after the Step counts section's. Neither changes test/run.sh, and the
-# merged one finds and runs both areas.
+# after the rules hook's, before the lines that link across to the mods'
+# files. Neither changes test/run.sh, and the merged one finds and runs both
+# areas.
 case_two_cards_adding_merge_clean() {
   local tree out problems M=$TMP/merged d
   CARDS=$TMP/cards
