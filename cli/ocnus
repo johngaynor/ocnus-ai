@@ -77,6 +77,11 @@ Usage:
   ocnus task close <space> <card> --task
                                        throw away the task of a quick card its build step handed
                                        back, and put its build session away
+  ocnus task resume <space> <card> [--no-focus] [<message>]
+                                       open the tab of a card whose tab is closed, in the phase the
+                                       card is in, and continue its agent's Claude Code session there,
+                                       with the message when one is given (--no-focus: open its tab
+                                       without Herdr showing it)
   ocnus task finish <space> <card>     end a task whose work has merged: remove its worktrees,
                                        its branch in each repo and its folder, and close its tab
   ocnus task merges [--once | --wake]  ocnus's watch on the merges: record the merge of each card
