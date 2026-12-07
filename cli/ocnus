@@ -83,15 +83,19 @@ Usage:
                                        card with its space
   ocnus task report <space> [<period>] [--json]
                                        for each card merged in the period, the review rounds it
-                                       took to pass, its risk tier, the questions it asked you and
-                                       the time it waited on you, with totals: <n>d or <n>h back
-                                       from now (30d when none is given), a day YYYY-MM-DD, or
-                                       <day>..<day>
+                                       took to pass, its risk tier, the questions it asked you, the
+                                       time it waited on you and its misses, with totals: <n>d or
+                                       <n>h back from now (30d when none is given), a day
+                                       YYYY-MM-DD, or <day>..<day>
   ocnus task report --all [<period>] [--json]
                                        the same for every space at once, each card with its space
   ocnus task findings <space> <repo>   list the findings the review step recorded on the space's
                                        cards in the repo, newest first, each with its card, its
                                        round's time, its grade and its class of bug
+  ocnus task miss <space> <card> --at <repo>/<path>:<line> (--fix <card> | --revert <commit>)
+                                       record a miss: the card's merged work needed a fix, by the
+                                       card given, or a revert, by the commit given, for the bug at
+                                       that file and line, which task report gives for the card
   ocnus task asks <space> [--json]     list the questions that wait on you in the space, each with
                                        its card, its kind, its options and when it was asked: an
                                        approval, a merge, an agent's own question or a Claude Code

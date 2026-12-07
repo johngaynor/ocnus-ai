@@ -1,9 +1,10 @@
-# Tests for `ocnus task report` and `ocnus task findings` (cli/lib/review.sh).
-# The report gives, for the cards merged in a period, the review rounds each
-# took to pass, the questions it asked the human and the time it spent
-# waiting on them, with totals for the period. The findings are those the
-# review step recorded on the cards of a space in one repo, newest first.
-# Sourced by test/run.sh.
+# Tests for `ocnus task report`, `ocnus task findings` and `ocnus task miss`
+# (cli/lib/review.sh). The report gives, for the cards merged in a period,
+# the review rounds each took to pass, the questions it asked the human, the
+# time it spent waiting on them and its misses, with totals for the period.
+# The findings are those the review step recorded on the cards of a space in
+# one repo, newest first. A miss is a merged card whose work needed a fix or
+# a revert, with where the bug was. Sourced by test/run.sh.
 
 # What the task areas share.
 # shellcheck source=/dev/null
@@ -147,7 +148,8 @@ case_report_gives_each_cards_rounds_questions_and_waits() {
 In all, 2 cards:
   review rounds to pass  2 over 1 reviewed card, 2.0 per reviewed card
   questions              3, 1.5 per card
-  waiting on the human   17m 00s, 8m 30s per card" ] || fail "the report is not as it should be: $out"
+  waiting on the human   17m 00s, 8m 30s per card
+  misses                 0, 0.0 per card" ] || fail "the report is not as it should be: $out"
 }
 
 # The period takes the words `host report` takes: <n>d or <n>h back from
@@ -194,7 +196,8 @@ case_report_all_covers_every_space() {
 In all, 3 cards:
   review rounds to pass  3 over 2 reviewed cards, 1.5 per reviewed card
   questions              3, 1.0 per card
-  waiting on the human   17m 00s, 5m 40s per card" ] || fail "the report on every space is not as it should be: $out"
+  waiting on the human   17m 00s, 5m 40s per card
+  misses                 0, 0.0 per card" ] || fail "the report on every space is not as it should be: $out"
   report_run web 30d
   report_has '  ABC-9  merged 2026-11-27 09:00  1 review round    no risk tier  no question   no wait'
   case $out in *ABC-1* | *ABC-2*) fail "web's report holds demo's cards: $out" ;; esac
@@ -211,12 +214,12 @@ case_report_json_gives_the_same_cards_and_totals() {
     and .from == "2026-10-30T12:00:00Z" and .to == "2026-11-29T12:00:00Z"' 'the JSON does not give the period'
   report_holds '.cards == [
       {space: "demo", card: "ABC-2", merged: "2026-11-25T10:00:00Z", rounds: null, risk: null, questions: 1,
-        waited_seconds: 120, waited: "2m 00s"},
+        waited_seconds: 120, waited: "2m 00s", misses: []},
       {space: "demo", card: "ABC-1", merged: "2026-11-20T16:00:00Z", rounds: 2, risk: null, questions: 2,
-        waited_seconds: 900, waited: "15m 00s"}]' 'the JSON does not give each card'
+        waited_seconds: 900, waited: "15m 00s", misses: []}]' 'the JSON does not give each card'
   report_holds '.totals == {cards: 2, reviewed: 1, rounds: 2, rounds_per_reviewed: 2, questions: 3,
       questions_per_card: 1.5, waited_seconds: 1020, waited: "17m 00s",
-      waited_per_card_seconds: 510, waited_per_card: "8m 30s"}' 'the JSON does not give the totals'
+      waited_per_card_seconds: 510, waited_per_card: "8m 30s", misses: 0, misses_per_card: 0}' 'the JSON does not give the totals'
   report_run --all 30d --json
   report_holds '.spaces == ["demo", "web"] and ([.cards[] | .space + " " + .card] == ["web ABC-9", "demo ABC-2", "demo ABC-1"])
     and .totals.cards == 3 and .totals.rounds_per_reviewed == 1.5 and .totals.questions_per_card == 1
@@ -288,7 +291,7 @@ case_report_with_no_card_merged_says_so() {
   report_run demo 2026-11-26..2026-11-28 --json
   report_holds '.cards == [] and .totals == {cards: 0, reviewed: 0, rounds: 0, rounds_per_reviewed: null,
       questions: 0, questions_per_card: null, waited_seconds: 0, waited: "0s",
-      waited_per_card_seconds: null, waited_per_card: null}' 'the JSON with no merge is not empty'
+      waited_per_card_seconds: null, waited_per_card: null, misses: 0, misses_per_card: null}' 'the JSON with no merge is not empty'
   report_run --all 1h
   [ "$out" = "No card merged in any space from 2026-11-29 11:00 to 2026-11-29 12:00 (1h)." ] ||
     fail "every space with no merge did not say so: $out"
@@ -348,7 +351,8 @@ case_report_is_in_the_help_and_the_docs() {
   grep -qF "[Tasks: \`task report\`]($doc)" "$ROOT/README.md" || fail "README.md's Tasks group does not link $doc"
   text=$(cat "$ROOT/$doc" 2>/dev/null) || { fail "there is no $doc"; return; }
   for key in 'ocnus task report my-space' '--all' '--json' '30d' 'review rounds to pass' 'not reviewed' \
-      'questions' 'waiting on the human' 'No card merged' 'high risk' 'no risk tier' 'review-md.md'; do
+      'questions' 'waiting on the human' 'No card merged' 'high risk' 'no risk tier' 'review-md.md' \
+      'misses' 'miss:' 'task-miss.md'; do
     case $text in *"$key"*) ;; *) fail "$doc does not say: $key" ;; esac
   done
 }
@@ -478,4 +482,245 @@ case_findings_is_in_the_help_and_the_docs() {
       '**Seen before:**' 'review-step.md' 'review-md.md'; do
     case $text in *"$key"*) ;; *) fail "$doc does not say: $key" ;; esac
   done
+}
+
+# --- tasks: the misses ------------------------------------------------------
+
+# The spaces of the report's cases, with the repos api and web in demo, each
+# with its origin on GitHub, as acme/api and acme/web (on_github).
+miss_spaces() {
+  local r
+  report_spaces
+  for r in api web; do
+    make_git_repo "$HOME/Dev/$r"
+    on_github "$HOME/Dev/$r"
+    "$E" space add demo "$HOME/Dev/$r" >/dev/null || fail "could not add $r to demo"
+  done
+}
+
+# Put a card's merge straight into the store, at a set time, with the
+# summary given, as ocnus's watch writes it (merge_record): a row of pr done
+# with merged next, or of the step given, as merged for a sliced card's.
+#   merge_row <space> <card> <time> <summary> [<step>]
+merge_row() {
+  local summary
+  summary=$(printf '%s' "$4" | sed "s/'/''/g")
+  sqlite3 "$HOME/.config/ocnus/ocnus.db" "insert into handoffs (at, space, card, step, status, next, summary)
+    values ('$3', '$1', '$2', '${5:-pr}', 'done', 'merged', '$summary');" || fail "could not put $2's merge at $3"
+}
+
+# The summary ocnus's watch writes for a merge of the pull requests given.
+#   watch_summary <URL>...
+watch_summary() { local IFS=,; printf "Merged on GitHub: %s. Recorded by ocnus's watch." "$(printf '%s' "$*" | sed 's/,/, /g')"; }
+
+# How many misses the store holds: 0 with no store, or no misses table.
+miss_count() {
+  local db=$HOME/.config/ocnus/ocnus.db
+  if [ ! -e "$db" ] || [ "$(sqlite3 "$db" "select count(*) from sqlite_master where name = 'misses'")" != 1 ]; then
+    echo 0
+    return
+  fi
+  sqlite3 "$db" 'select count(*) from misses'
+}
+
+# Each miss in the store, a line each, oldest first: its space, card, repo,
+# path, line, fix, revert and pull request, - for none.
+miss_rows() {
+  sqlite3 -separator ' ' "$HOME/.config/ocnus/ocnus.db" "select space, card, repo, path, line,
+    coalesce(fix, '-'), coalesce(revert, '-'), coalesce(pull, '-') from misses order by id"
+}
+
+# Run `task miss` with the arguments given, and keep what it printed in out;
+# fail when it exits non-zero or says anything on stderr.
+miss_run() {
+  local code=0 err
+  out=$("$E" task miss "$@" 2>"$TMP/miss-err") || code=$?
+  err=$(cat "$TMP/miss-err")
+  [ "$code" = 0 ] || fail "task miss $* exited $code: $err"
+  [ -z "$err" ] || fail "task miss $* said on stderr: $err"
+}
+
+# Fail unless `task miss` with the arguments after $1 exits 1, saying $1,
+# and records nothing.
+#   miss_refused <what it says> [<argument>...]
+miss_refused() {
+  local want=$1 code=0 said before
+  shift
+  before=$(miss_count)
+  said=$("$E" task miss "$@" 2>&1) || code=$?
+  [ "$code" = 1 ] || fail "task miss $* exited $code, not 1: $said"
+  case $said in *"$want"*) ;; *) fail "task miss $* did not say '$want': $said" ;; esac
+  [ "$(miss_count)" = "$before" ] || fail "a refused task miss $* recorded a miss"
+}
+
+# A miss on a merged card is recorded with the card that fixed it or the
+# commit that reverted it, the file and line of the bug, and the card's pull
+# request in that repo, from the summary of its merge. The card and the fix
+# are taken in any case, and the commit is kept in lower case.
+case_miss_records_a_fix_and_a_revert_with_the_pull_request() {
+  miss_spaces
+  merge_row demo ABC-1 2026-11-20T16:00:00Z "$(watch_summary "$API_PR" "$WEB_PR")"
+  miss_run demo ABC-1 --at api/app/orders.py:31 --fix ABC-9
+  [ "$out" = "Recorded a miss on ABC-1 in 'demo': api/app/orders.py:31, fixed by ABC-9, in $API_PR." ] ||
+    fail "the fix was not recorded as it should be: $out"
+  miss_run demo abc-1 --revert 1A2B3C4 --at 'web/src/orders/Orders Page.tsx:88'
+  [ "$out" = "Recorded a miss on ABC-1 in 'demo': web/src/orders/Orders Page.tsx:88, reverted by 1a2b3c4, in $WEB_PR." ] ||
+    fail "the revert was not recorded as it should be: $out"
+  miss_run demo ABC-1 --fix abc-10 --at api/app/orders.py:40
+  [ "$(miss_rows)" = "demo ABC-1 api app/orders.py 31 ABC-9 - $API_PR
+demo ABC-1 web src/orders/Orders Page.tsx 88 - 1a2b3c4 $WEB_PR
+demo ABC-1 api app/orders.py 40 ABC-10 - $API_PR" ] || fail "the store does not hold the misses as recorded: $(miss_rows)"
+  if sqlite3 "$HOME/.config/ocnus/ocnus.db" 'select at from misses' |
+    grep -qvE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'; then
+    fail "a miss has no time it was recorded: $(sqlite3 "$HOME/.config/ocnus/ocnus.db" 'select at from misses')"
+  fi
+  # A merge recorded by the agent's own hand-off, or with the owner's name in
+  # another case, names the pull request as well.
+  merge_row demo ABC-2 2026-11-21T10:00:00Z 'Merged https://github.com/ACME/Api/pull/12 (and web).'
+  miss_run demo ABC-2 --at api/x.sh:1 --fix ABC-11
+  [ "$out" = "Recorded a miss on ABC-2 in 'demo': api/x.sh:1, fixed by ABC-11, in https://github.com/ACME/Api/pull/12." ] ||
+    fail "the pull request was not found in the agent's words: $out"
+}
+
+# A card with no merge recorded in the space is refused, saying so, and
+# nothing is recorded: one still being built, one closed before it was
+# built, one merged in another space, one with no hand-offs, and any card on
+# a machine with no store.
+case_miss_refuses_a_card_with_no_merge() {
+  miss_spaces
+  report_cards
+  local card
+  for card in ABC-5 ABC-4 ABC-9 ABC-77; do
+    miss_refused "$card has no merge recorded in 'demo'" demo "$card" --at api/app/orders.py:31 --fix ABC-90
+  done
+  [ "$(sqlite3 "$HOME/.config/ocnus/ocnus.db" "select count(*) from sqlite_master where name = 'misses'")" = 0 ] ||
+    fail "a refused task miss made the misses table"
+  rm -f "$HOME/.config/ocnus/ocnus.db"
+  miss_refused "ABC-1 has no merge recorded in 'demo'" demo ABC-1 --at api/app/orders.py:31 --fix ABC-90
+  [ ! -e "$HOME/.config/ocnus/ocnus.db" ] || fail "a refused task miss made the store"
+}
+
+# What is not a miss is refused, saying why, and nothing is recorded: where
+# the bug was not in the form <repo>/<path>:<line>, a repo not in the space,
+# both or neither of --fix and --revert, a fix that is not a card, a revert
+# that is not a commit, and arguments it does not take.
+case_miss_refuses_what_is_not_a_miss() {
+  miss_spaces
+  merge_row demo ABC-1 2026-11-20T16:00:00Z "$(watch_summary "$API_PR")"
+  local at
+  for at in api api/app/orders.py api/app/orders.py:0 api/app/orders.py:x api/app/orders.py:3x \
+      /app/orders.py:3 api/:3 api//etc/hosts:3 'api/app/orders.py: 3' 'two words/x.py:3'; do
+    miss_refused "'--at $at' is not where a bug was" demo ABC-1 --at "$at" --fix ABC-9
+  done
+  miss_refused "'shop' is not one of the repos of 'demo' (api, web)" demo ABC-1 --at shop/app.py:3 --fix ABC-9
+  miss_refused 'not both' demo ABC-1 --at api/app.py:3 --fix ABC-9 --revert 1a2b3c4
+  miss_refused 'give what put the miss right' demo ABC-1 --at api/app.py:3
+  local bad
+  for bad in ABC 9-ABC ABC-9x 'ABC 9'; do
+    miss_refused "'--fix $bad' is not a card ID" demo ABC-1 --at api/app.py:3 --fix "$bad"
+  done
+  for bad in 1a2b3c 1a2b3cg 'HEAD~1' 1a2b3c4d5e6f7a8b9c0d1a2b3c4d5e6f7a8b9c0d1; do
+    miss_refused "'--revert $bad' is not a commit" demo ABC-1 --at api/app.py:3 --revert "$bad"
+  done
+  miss_refused "'nope' is not a card ID" demo nope --at api/app.py:3 --fix ABC-9
+  miss_refused "there is no ocnus space called 'nope'" nope ABC-1 --at api/app.py:3 --fix ABC-9
+  local usage='usage: ocnus task miss <space> <card> --at <repo>/<path>:<line> (--fix <card> | --revert <commit>)'
+  miss_refused "$usage"
+  miss_refused "$usage" demo ABC-1 --fix ABC-9
+  miss_refused "$usage" demo --at api/app.py:3 --fix ABC-9
+  miss_refused "$usage" demo ABC-1 extra --at api/app.py:3 --fix ABC-9
+  miss_refused "$usage" demo ABC-1 --at api/app.py:3 --at api/app.py:4 --fix ABC-9
+  miss_refused "$usage" demo ABC-1 --at api/app.py:3 --fix ABC-9 --fix ABC-10
+  miss_refused "$usage" demo ABC-1 --at api/app.py:3 --fix
+  miss_refused "$usage" demo ABC-1 --at api/app.py:3 --fix ABC-9 --json
+  [ "$(miss_count)" = 0 ] || fail "a refused task miss recorded a miss: $(miss_rows)"
+}
+
+# When the card's merge names no pull request in the repo, the miss is
+# recorded without one, and it says so, with why: a merge whose pull
+# requests are all in another repo, a sliced card's merge, which names none,
+# and a repo whose origin is not on GitHub.
+case_miss_without_the_pull_request_says_so() {
+  miss_spaces
+  merge_row demo ABC-1 2026-11-20T16:00:00Z "$(watch_summary "$WEB_PR")"
+  miss_run demo ABC-1 --at api/app/orders.py:31 --fix ABC-9
+  [ "$out" = "Recorded a miss on ABC-1 in 'demo': api/app/orders.py:31, fixed by ABC-9.
+  note      recorded without the pull request the bug came in by, since none was found in api: its merge names no pull request of acme/api." ] ||
+    fail "a merge with no pull request in api did not say so: $out"
+  merge_row demo ABC-2 2026-11-25T10:00:00Z \
+    "ABC-21, the last of ABC-2's slices that was open, has merged, so ABC-2 counts as merged. Recorded by ocnus." merged
+  miss_run demo ABC-2 --at web/src/a.ts:2 --revert 1a2b3c4
+  case $out in *"recorded without the pull request the bug came in by, since none was found in web: its merge names no pull request of acme/web."*) ;;
+    *) fail "a sliced card's merge did not say it names no pull request: $out" ;; esac
+  make_git_repo "$HOME/Dev/shop"
+  "$E" space add demo "$HOME/Dev/shop" >/dev/null || fail "could not add shop to demo"
+  miss_run demo ABC-1 --at shop/app.py:3 --fix ABC-9
+  case $out in *"since none was found in shop: its origin, "*", is not on GitHub."*) ;;
+    *) fail "a repo whose origin is not on GitHub did not say so: $out" ;; esac
+  [ "$(miss_rows)" = "demo ABC-1 api app/orders.py 31 ABC-9 - -
+demo ABC-2 web src/a.ts 2 - 1a2b3c4 -
+demo ABC-1 shop app.py 3 ABC-9 - -" ] || fail "the misses without a pull request are not in the store as they should be: $(miss_rows)"
+}
+
+# The report gives each card's misses under its line, oldest first, whenever
+# they were recorded, and their total; a card merged outside the period,
+# with misses of its own, is in neither, nor is a card of another space.
+# The JSON gives the same.
+case_report_gives_each_cards_misses() {
+  miss_spaces
+  report_cards
+  local db=$HOME/.config/ocnus/ocnus.db
+  sqlite3 "$db" "update handoffs set summary = '$(watch_summary "$API_PR" "$WEB_PR" | sed "s/'/''/g")'
+    where step = 'pr' and next = 'merged' and card in ('ABC-1', 'ABC-3')" || fail "could not name the pull requests"
+  miss_run demo ABC-1 --at api/app/orders.py:31 --fix ABC-9
+  miss_run demo ABC-1 --at web/src/Orders.tsx:88 --revert 1a2b3c4
+  miss_run demo ABC-3 --at api/app/old.py:7 --fix ABC-8
+  # web's own ABC-1, whose miss is not demo's ABC-1's, and web's ABC-9.
+  sqlite3 "$db" "insert into misses (at, space, card, repo, path, line, fix) values
+    ('2026-11-28T00:00:00Z', 'web', 'ABC-1', 'api', 'y.py', 2, 'ABC-98'),
+    ('2026-11-28T00:00:00Z', 'web', 'ABC-9', 'api', 'x.py', 1, 'ABC-99')" || fail "could not put web's misses"
+  report_run demo
+  [ "$out" = "Cards merged in 'demo' from 2026-10-30 12:00 to 2026-11-29 12:00 (30d), newest first:
+  ABC-2  merged 2026-11-25 10:00  not reviewed      no risk tier  1 question    waited 2m 00s
+  ABC-1  merged 2026-11-20 16:00  2 review rounds   no risk tier  2 questions   waited 15m 00s
+    miss: api/app/orders.py:31, fixed by ABC-9, in $API_PR
+    miss: web/src/Orders.tsx:88, reverted by 1a2b3c4, in $WEB_PR
+In all, 2 cards:
+  review rounds to pass  2 over 1 reviewed card, 2.0 per reviewed card
+  questions              3, 1.5 per card
+  waiting on the human   17m 00s, 8m 30s per card
+  misses                 2, 1.0 per card" ] || fail "the report does not give the misses as it should: $out"
+  report_run demo 2026-09-01..2026-11-20
+  report_has '    miss: api/app/old.py:7, fixed by ABC-8, in '"$API_PR"
+  report_has '  misses                 3, 1.5 per card'
+  report_run demo --json
+  report_holds '[.cards[] | {card, misses: [.misses[] | del(.at)]}] == [{card: "ABC-2", misses: []},
+      {card: "ABC-1", misses: [
+        {repo: "api", path: "app/orders.py", line: 31, fix: "ABC-9", revert: null, pull: "'"$API_PR"'"},
+        {repo: "web", path: "src/Orders.tsx", line: 88, fix: null, revert: "1a2b3c4", pull: "'"$WEB_PR"'"}]}]' \
+    'the JSON does not give each card its misses'
+  report_holds 'all(.cards[].misses[]; .at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$"))' \
+    'the JSON does not give when each miss was recorded'
+  report_holds '.totals.misses == 2 and .totals.misses_per_card == 1' 'the JSON does not give the misses in all'
+  report_run --all
+  report_has '  web   ABC-9  merged 2026-11-27 09:00  1 review round    no risk tier  no question   no wait'
+  report_has '    miss: api/x.py:1, fixed by ABC-99'
+  report_has '  misses                 3, 1.0 per card'
+  case $out in *y.py*) fail "the report gives a miss of a card that has not merged: $out" ;; esac
+}
+
+# The help lists it, and its docs file, linked from README.md's Tasks
+# group, says how to record a miss and what the report gives of it.
+case_miss_is_in_the_help_and_the_docs() {
+  local help doc=guide/tasks/task-miss.md text key
+  help=$("$E" help)
+  case $help in *'ocnus task miss <space> <card> --at <repo>/<path>:<line> (--fix <card> | --revert <commit>)'*) ;;
+    *) fail "ocnus help does not list task miss" ;; esac
+  grep -qF "[Tasks: \`task miss\`]($doc)" "$ROOT/README.md" || fail "README.md's Tasks group does not link $doc"
+  text=$(cat "$ROOT/$doc" 2>/dev/null) || { fail "there is no $doc"; return; }
+  for key in 'ocnus task miss my-space' '--fix' '--revert' '--at' 'no merge recorded' 'pull request' \
+      'task-report.md'; do
+    case $text in *"$key"*) ;; *) fail "$doc does not say: $key" ;; esac
+  done
+  grep -qF '**A miss**' "$ROOT/GLOSSARY.md" || fail "GLOSSARY.md does not say what a miss is"
 }
