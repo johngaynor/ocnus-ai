@@ -584,11 +584,195 @@ case_opened_questions_box_scrolls() {
     fail "opened.js does not import Scrollbar from gpui-base"
 }
 
+# --- minimizing the question box and the brief ------------------------------
+
+# The Needs you mod's main.js, without comments or the sample `herdr-app
+# check` draws, as case_opened_agent_asks_ocnus reads it.
+needs_you_main() {
+  awk '/^const SAMPLE = /{ skip = 1 } !skip && !/^ *\/\//{ print } skip && /^};/{ skip = 0 }' \
+    "$ROOT/herdr/mods/needs-you/main.js"
+}
+
+# node, which runs fold.js: the binary of the one on the PATH the run starts
+# with, as test/handoff-cards.sh finds it for order.js, since setup narrows
+# the PATH to /usr/bin and /bin. Empty when there is no node.
+NODE=$(node -p 'process.execPath' 2>/dev/null) || NODE=
+
+# fold_js <checks>: what node prints for the checks, which are JavaScript run
+# after fold.js as one module, so they call what it exports by name. Fails,
+# saying why, when there is no node or no fold.js.
+fold_js() {
+  local f=$ROOT/herdr/mods/needs-you/fold.js
+  [ -n "$NODE" ] ||
+    { echo "there is no node on the PATH the tests started with, and it takes one to run fold.js"; return 1; }
+  [ -f "$f" ] || { echo "there is no herdr/mods/needs-you/fold.js"; return 1; }
+  { cat "$f"; printf '\n%s\n' "$1"; } | "$NODE" --input-type=module 2>&1
+}
+
+# In the opened agent, each question's entry has Minimize at the end of its
+# header row, above its text, for every kind, since it is outside the choice
+# between buttons and rows, and in the opened agent alone, so Needs you and
+# the Dashboard stay as they are. Minimized, the box holds one line in place
+# of its entries and their scroll area: the first question's card, in the
+# order Needs you lists them, its kind's word in the colour its entry has,
+# its text cut to one line, and Expand, which shows the whole box again,
+# whose entries answer as they do in the list. The sample `herdr-app check`
+# draws has ABC-4 with its box and its brief minimized.
+case_opened_questions_box_minimizes() {
+  local dir=$ROOT/herdr/mods/needs-you main body want at_fold at_text sample
+  main=$(needs_you_main)
+  case $main in *'const kindColor = (q, t) => (q.kind === "merge" ? t.done : t.blocked);'*) ;;
+    *) fail "main.js does not colour a kind's word by kindColor()" ;; esac
+  body=$(mod_method "$main" 'entry(')
+  [ -n "$body" ] || { fail "main.js has no entry()"; return; }
+  for want in 'const color = kindColor(q, t);' \
+    '.when(inOpened, (el) => el.child(this.textLink(`ask-${q.id}-minimize`, "Minimize", t, (_e, cx) => this.foldQuestions(cx)))))'; do
+    case $body in *"$want"*) ;; *) fail "entry() does not have: $want" ;; esac
+  done
+  at_fold=$(printf '%s\n' "$body" | grep -n 'this.foldQuestions(cx)' | cut -d: -f1 | head -n 1)
+  at_text=$(printf '%s\n' "$body" | grep -nF '.child(div().whitespace_normal().child(String(q.text ?? "")))' | cut -d: -f1 | head -n 1)
+  [ -n "$at_fold" ] && [ -n "$at_text" ] && [ "$at_fold" -lt "$at_text" ] ||
+    fail "entry() does not put Minimize on its header row, above the question's text: $body"
+  [ "$(printf '%s\n' "$main" | grep -c 'this.foldQuestions(cx)')" = 1 ] ||
+    fail "main.js minimizes the box other than from entry()'s header row"
+  case $(printf '%s\n' "$body" | grep -F 'HAS_BUTTONS') in *foldQuestions*)
+    fail "entry() gives Minimize to some kinds alone, in its choice between buttons and rows" ;; esac
+
+  body=$(mod_method "$main" 'entryLine(')
+  [ -n "$body" ] || { fail "main.js has no entryLine()"; return; }
+  for want in 'const text = String(q.text ?? "").replace(/\s+/g, " ").trim();' \
+    '.child(div().flex_none().text_size(11.5).text_color(t.dim).child(String(q.card ?? "")))' \
+    '.text_color(kindColor(q, t))' '.child(WORDS.get(q.kind) ?? String(q.kind ?? ""))' \
+    '.flex_1().min_w(0).truncate()' '.child(text)' \
+    '.child(this.textLink("opened-expand", "Expand", t, (_e, cx) => this.unfoldQuestions(cx)));'; do
+    case $body in *"$want"*) ;; *) fail "entryLine() does not have: $want" ;; esac
+  done
+  case $(mod_method "$main" 'unfoldQuestions(') in *'this.folded = null;'*) ;;
+    *) fail "Expand does not show the whole box again" ;; esac
+  case $(mod_method "$main" 'foldQuestions(') in *'this.folded = idsOf(ofCard(this.questions, open.card));'*) ;;
+    *) fail "Minimize does not keep the IDs of the questions the box holds" ;; esac
+  body=$(mod_method "$main" 'openedOf(')
+  for want in 'const listed = ordered(questions);' 'const own = ofCard(listed, open.card);' \
+    'entries: own.map((q) => this.entry(' 'line: folded ? this.entryLine(own[0], t) : null,'; do
+    case $body in *"$want"*) ;; *) fail "openedOf() does not have: $want" ;; esac
+  done
+
+  # opened.js draws the line in the box, in place of the entries and their
+  # scroll area, and the entries when it is open.
+  body=$(mod_function "$(grep -v '^ *//' "$dir/opened.js")" 'function conversation(' | sed 's/^ *//' | tr -d '\n')
+  for want in '.when(o.folded, (box) => box.child(o.line))' \
+    '.when(!o.folded, (box) => box.child(v_flex().id("opened-entries").max_h(320).overflow_y_scroll()'; do
+    case $body in *"$want"*) ;; *) fail "conversation() does not have: $want" ;; esac
+  done
+
+  sample=$(awk '/^const SAMPLE = /{ on = 1 } on { print } on && /^};/{ exit }' "$dir/main.js")
+  case $sample in
+    *'{ card: "ABC-4", log: "asking", tab: "conversation", brief: "made", slices: "slice", folded: true, briefFolded: true }'*) ;;
+    *) fail "the sample has no opened agent with its box and its brief minimized" ;;
+  esac
+  body=$(mod_method "$main" 'samples(')
+  for want in 'folded: s.folded === true,' 'line: s.folded === true ? this.entryLine(own[0], t) : null,' \
+    'briefFolded: s.briefFolded === true,'; do
+    case $body in *"$want"*) ;; *) fail "samples() does not have: $want" ;; esac
+  done
+}
+
+# The brief has Minimize at the end of its heading, beside Refresh, or Expand
+# while it is minimized, and minimized it is its heading alone: Brief, how
+# long ago it was made or Making a brief…, and Refresh, which still makes a
+# new one. Task, So far, Now, why there is none and the slices are drawn
+# after the heading, only while it is open.
+case_opened_brief_minimizes() {
+  local opened main body want line at_return
+  opened=$(grep -v '^ *//' "$ROOT/herdr/mods/needs-you/opened.js")
+  body=$(mod_function "$opened" 'function briefOf(')
+  [ -n "$body" ] || { fail "opened.js has no briefOf()"; return; }
+  for want in '.child(note))' '(_e, cx) => { if (!o.making) view.refreshBrief(cx); })' \
+    '.child(link("opened-brief-fold", o.briefFolded ? "Expand" : "Minimize", t.muted,' \
+    '(_e, cx) => view.foldBrief(!o.briefFolded, cx))));' 'if (o.briefFolded) return block;'; do
+    case $body in *"$want"*) ;; *) fail "briefOf() does not have: $want" ;; esac
+  done
+  at_return=$(printf '%s\n' "$body" | grep -nF 'if (o.briefFolded) return block;' | cut -d: -f1 | head -n 1)
+  for want in '.child(note))' 'view.refreshBrief(cx)' 'view.foldBrief('; do
+    line=$(printf '%s\n' "$body" | grep -nF -- "$want" | cut -d: -f1 | head -n 1)
+    [ -n "$line" ] && [ -n "$at_return" ] && [ "$line" -lt "$at_return" ] ||
+      fail "briefOf() leaves $want out of the minimized brief: $body"
+  done
+  for want in 'parts.map(' '.child(o.why)' 'slicesOf(o, t)'; do
+    line=$(printf '%s\n' "$body" | grep -nF -- "$want" | cut -d: -f1 | head -n 1)
+    [ -n "$line" ] && [ -n "$at_return" ] && [ "$line" -gt "$at_return" ] ||
+      fail "briefOf() draws $want in the minimized brief: $body"
+  done
+  main=$(needs_you_main)
+  case $(mod_method "$main" 'foldBrief(') in *'this.briefFolded = on === true;'*) ;;
+    *) fail "foldBrief() does not minimize and expand the brief" ;; esac
+  case $(mod_method "$main" 'openedOf(') in *'briefFolded: mine && this.briefFolded,'*) ;;
+    *) fail "openedOf() does not give whether the brief is minimized" ;; esac
+}
+
+# A new question opens a minimized question box again: the box stays one line
+# only while every question listed for the card was in it when it was
+# minimized, as fold.js, which node runs here, says. An answered question
+# leaves it minimized, and an open box, with no IDs kept, is not minimized.
+# main.js draws the box by that rule, and lookOpen() opens it for good once
+# the rule no longer holds, so a question that comes and goes leaves it open.
+case_opened_box_opens_for_a_new_question() {
+  local out main
+  out=$(fold_js '
+console.log(stillFolded(["41"], ["41"]));
+console.log(stillFolded(["41"], ["41", "pa1"]));
+console.log(stillFolded(["41", "pa1"], ["pa1"]));
+console.log(stillFolded(["41"], ["42"]));
+console.log(stillFolded(null, ["41"]));') || { fail "$out"; return; }
+  [ "$out" = 'true
+false
+true
+false
+false' ] || fail "stillFolded() does not keep the box minimized only while every question listed was in it: $out"
+  ! grep -v '^ *//' "$ROOT/herdr/mods/needs-you/fold.js" | grep -qE '^import |require\(|process\.' ||
+    fail "fold.js imports something, or reads the process it runs in, so node cannot run it as Herdr does"
+  main=$(needs_you_main)
+  grep -qxF 'import { stillFolded } from "./fold.js";' <<<"$main" || fail "main.js does not import stillFolded from fold.js"
+  case $(mod_method "$main" 'lookOpen(') in
+    *'if (this.folded !== null && !stillFolded(this.folded, idsOf(ofCard(this.questions, open.card)))) {'*'this.folded = null;'*) ;;
+    *) fail "lookOpen() does not open the box for good once a question it did not hold is listed" ;;
+  esac
+  case $(mod_method "$main" 'openedOf(') in *'stillFolded(this.folded, idsOf(own))'*) ;;
+    *) fail "openedOf() does not draw the box minimized by stillFolded()" ;; esac
+}
+
+# The question box and the brief are open each time an agent is opened:
+# lookOpen() opens both when another card opens, or none, and so do
+# ← Needs you and Esc, by back(), and Next needing you, so that a card left
+# and opened again within one look starts open too. The opened agent draws
+# them minimized only for the card they were minimized on.
+case_opened_agent_starts_open_again() {
+  local main body name want
+  main=$(needs_you_main)
+  case $(mod_method "$main" 'init(') in *'this.folded = null;'*'this.briefFolded = false;'*) ;;
+    *) fail "init() does not start with the box and the brief open" ;; esac
+  body=$(mod_method "$main" 'lookOpen(' | awk '/^    if \(key !== this.openKey\) \{$/{ on = 1 } on { print } on && /^    }$/{ exit }')
+  [ -n "$body" ] || { fail "lookOpen() has no branch for another card opening"; return; }
+  for want in 'this.folded = null;' 'this.briefFolded = false;'; do
+    case $body in *"$want"*) ;; *) fail "lookOpen() does not have, when another card opens: $want" ;; esac
+  done
+  for name in back openNext; do
+    case $(mod_method "$main" "$name(") in *'this.folded = null;'*'this.briefFolded = false;'*) ;;
+      *) fail "$name() does not open the box and the brief" ;; esac
+  done
+  body=$(mod_method "$main" 'openedOf(')
+  for want in 'const folded = mine && own.length > 0 && stillFolded(this.folded, idsOf(own));' \
+    'briefFolded: mine && this.briefFolded,'; do
+    case $body in *"$want"*) ;; *) fail "openedOf() does not have: $want" ;; esac
+  done
+}
+
 # The opened agent's part of the needs-you mod's docs file,
 # herdr/guide/mods/needs-you.md, says how to open an agent, what its header,
 # brief, Conversation and Trace show, how tall Conversation's questions get
-# before they scroll, what Esc does, and what shows for a step the card has
-# not reached or its log has nothing for. It names linear place, which the
+# before they scroll, how Minimize and Expand fold them and the brief, what
+# Esc does, and what shows for a step the card has not reached or its log
+# has nothing for. It names linear place, which the
 # slices under the brief come from. It names every key of the Trace, as the
 # card's JSON gives them, read from the JSON itself, and Hand-offs, in its
 # file on stuck and stopped agents,
@@ -604,6 +788,7 @@ case_herdr_readme_says_what_the_opened_agent_shows() {
   [ -n "$part" ] || { fail "$doc has no part called The opened agent"; return; }
   for want in 'Brief me & open →' 'ocnus.open' 'header' 'Brief' 'Refresh' 'Conversation' 'Trace' 'Esc' \
     '← Needs you' 'Next needing you →' 'not reached' 'not logged' 'No PR yet' 'Making a brief…' 'linear place' '320 px' \
+    'Minimize' 'Expand' \
     'No agent is running for this card.' "Session ended: the card merged and ocnus's watch finished its task." \
     'Session ended: the card was closed, and ocnus put its tab away.'; do
     case $part in *"$want"*) ;; *) fail "The opened agent in $doc does not say: $want" ;; esac
