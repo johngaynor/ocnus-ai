@@ -45,28 +45,35 @@ gpui_shells() {
 # A card's task folders on this machine, in TASK_FOLDERS: what is at
 # tasks/<card>, then at tasks/<card>-*, in the order of their names, with the
 # card in lower case, that the rule $3 counts as one. tasks/abc-12-… is not
-# ABC-1's. Each command that looks for a card's task finds it here, and
-# keeps the rule it has, on purpose:
+# ABC-1's. With no card, '' in its place, it is every name in tasks/ that
+# the rule counts, then those that start with a dot. Each command that looks
+# for a card's task, or for every task, finds it here, and keeps the rule it
+# has, on purpose:
 #   folder  a folder, or a link to one: task_folder, chain_has_task and
 #           stack_cards (stack.sh), which only read what they find.
 #   real    a folder that is not a link: throw_task_away and discard_task,
-#           which remove what they find, so never through a link.
+#           which remove what they find, so never through a link, and
+#           uninstall_worktrees (uninstall.sh), with no card, which finds
+#           the worktrees in every task that uninstall --purge removes.
 #   any     anything there, a plain file or a link that leads nowhere too:
 #           task new's check on a research card (task.sh), which makes its
 #           task at one of those names, so nothing there may be in the way.
 # An array, so that a name with any character in it stays whole.
-#   task_folders <the space's folder> <card ID> <folder|real|any>
+#   task_folders <the space's folder> <card ID, or ''> <folder|real|any>
 TASK_FOLDERS=()
 task_folders() {
   local low f
+  case $3 in folder | real | any) ;; *) die "task_folders has no rule '$3': it takes folder, real or any." ;; esac
   low=$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')
   TASK_FOLDERS=()
-  for f in "$1/tasks/$low" "$1/tasks/$low-"*; do
+  for f in "$1/tasks/"* "$1/tasks/".[!.]* "$1/tasks/"..?*; do
+    if [ -n "$low" ]; then
+      case ${f##*/} in "$low" | "$low"-*) ;; *) continue ;; esac
+    fi
     case $3 in
       folder) [ -d "$f" ] || continue ;;
       real) [ -d "$f" ] && [ ! -L "$f" ] || continue ;;
       any) [ -e "$f" ] || [ -L "$f" ] || continue ;;
-      *) die "task_folders has no rule '$3': it takes folder, real or any." ;;
     esac
     TASK_FOLDERS+=("$f")
   done
