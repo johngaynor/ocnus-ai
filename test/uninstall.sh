@@ -7,7 +7,10 @@
 # worktrees, keeping their branches, ~/.config/ocnus and on an npm install
 # the package: its refusal while a worktree has changes, unless --force is
 # given, and for a folder it must not delete; and that install then purge
-# leaves the machine as it was. Sourced by test/run.sh.
+# leaves the machine as it was. Then --transcripts, which --purge alone
+# takes, and which goes on to remove Claude Code's transcripts of ocnus's
+# tasks and Brainstorm chats, and leaves every other folder's. Sourced by
+# test/run.sh.
 
 # What the task areas share: a space with a started task, and the Herdr app
 # closed.
@@ -246,11 +249,11 @@ case_uninstall_asks_first() {
   same_snapshot "no answer changed the machine" "$before" "$(machine_snapshot)"
 
   out=$("$E" uninstall --force --yes 2>&1) && fail "uninstall exited zero with --force alone: $out"
-  case $out in *"--force goes with --purge alone"*"It takes --yes and --purge, and --force with --purge."*) ;;
+  case $out in *"--force goes with --purge alone"*"It takes --yes and --purge, and --force and --transcripts with --purge."*) ;;
     *) fail "did not say --force goes with --purge alone: $out" ;; esac
   same_snapshot "--force alone changed the machine" "$before" "$(machine_snapshot)"
   out=$("$E" uninstall --all --yes 2>&1) && fail "uninstall exited zero with --all: $out"
-  case $out in *"unknown option for uninstall: --all. It takes --yes and --purge, and --force with --purge."*) ;;
+  case $out in *"unknown option for uninstall: --all. It takes --yes and --purge, and --force and --transcripts with --purge."*) ;;
     *) fail "did not say which options it takes: $out" ;; esac
   same_snapshot "an unknown option changed the machine" "$before" "$(machine_snapshot)"
 
@@ -302,14 +305,14 @@ case_install_then_uninstall_leaves_only_the_data() {
   [ -n "$(data_lines "$after")" ] || fail "install made no ~/.config/ocnus"
 }
 
-# help lists the command, and --purge and --force.
+# help lists the command, and --purge, --force and --transcripts.
 case_help_lists_uninstall() {
   local out
   out=$("$E" help) || fail "help exited non-zero"
   case $out in *'  ocnus uninstall [--yes]  take ocnus out of the tools on this machine'*) ;;
     *) fail "help does not list uninstall: $out" ;; esac
-  case $out in *'  ocnus uninstall --purge [--force] [--yes]'*"each task's worktree"*'(--force: remove them anyway'*) ;;
-    *) fail "help does not list --purge and --force: $out" ;; esac
+  case $out in *'  ocnus uninstall --purge [--transcripts] [--force] [--yes]'*"each task's worktree"*'(--force: remove them anyway'*"--transcripts: also remove"*"Claude Code's transcripts of ocnus's tasks and Brainstorm"*) ;;
+    *) fail "help does not list --purge, --force and --transcripts: $out" ;; esac
 }
 
 # A worktree's copy is a change being built, and refuses it, as it refuses
@@ -499,4 +502,125 @@ case_install_then_purge_leaves_the_machine_as_it_was() {
   "$E" install >/dev/null || fail "install exited non-zero"
   "$E" uninstall --purge --yes >/dev/null 2>&1 || fail "uninstall --purge exited non-zero"
   same_snapshot "install then --purge changed the machine" "$before" "$(machine_snapshot)"
+}
+
+# --- --transcripts ----------------------------------------------------------
+
+# The folder Claude Code keeps the transcripts of sessions started in $1 in,
+# named as tx_new names it.
+tx_folder() { printf '%s/projects/%s\n' "$HOME/.claude" "$(printf '%s' "$1" | LC_ALL=C tr -c 'A-Za-z0-9' '-')"; }
+
+# The lines of machine_snapshot for the transcript folders of the folders
+# given, and what is in them.
+#   tx_lines <folder>...
+tx_lines() {
+  local f pat=''
+  for f in "$@"; do pat="$pat${pat:+|}$(tx_folder "$f" | sed "s|^$HOME|.|")"; done
+  machine_snapshot | grep -E " ($pat)(/| |$)" || true
+}
+
+# demo with the task for ABC-1 started on api, and a transcript in each of
+# five folders: the task's, with a subagent's beside it, and demo's, where
+# its Brainstorm chats run, which are ocnus's; and /tmp/demo, ~/.config/ocnus-x
+# and ~/.config/ocnus/y, which are not, though the folders of the last two
+# are named as ocnus's start. The transcript in ~/.config/ocnus/y records no
+# cwd, so whose it is is not known. TASK_DIR is the task's folder.
+transcripts_demo() {
+  "$E" install >/dev/null || fail "install exited non-zero"
+  finish_demo api
+  TASK_DIR=$(dirname "$(purge_worktree)")
+  tx_new s-task "$TASK_DIR" 10:00:00
+  mkdir -p "$(tx_folder "$TASK_DIR")/s-task/subagents"
+  echo '{}' > "$(tx_folder "$TASK_DIR")/s-task/subagents/agent-1.jsonl"
+  tx_new s-chat "$P/demo" 10:01:00 'What should we build next?'
+  tx_new s-tmp /tmp/demo 10:02:00
+  tx_new s-x "$HOME/.config/ocnus-x" 10:03:00
+  mkdir -p "$(tx_folder "$HOME/.config/ocnus/y")"
+  echo '{"type":"summary","summary":"no cwd"}' > "$(tx_folder "$HOME/.config/ocnus/y")/s-y.jsonl"
+}
+
+# With --transcripts, --purge removes the transcript folders of the task's
+# folder and the Brainstorm chat's, subagents and all, and says so. The
+# folders of /tmp/demo, ~/.config/ocnus-x and the one with no cwd are left
+# as they were.
+case_purge_transcripts_removes_ocnuss_and_keeps_others() {
+  local before out
+  transcripts_demo
+  before=$(tx_lines /tmp/demo "$HOME/.config/ocnus-x" "$HOME/.config/ocnus/y")
+  [ "$(printf '%s\n' "$before" | grep -c '^file ')" = 3 ] || fail "the kept folders hold no transcripts: $before"
+  out=$("$E" uninstall --purge --transcripts --yes 2>&1) || fail "uninstall --purge --transcripts exited non-zero: $out"
+  [ ! -e "$(tx_folder "$TASK_DIR")" ] || fail "the task's transcripts are left: $(ls -A "$(tx_folder "$TASK_DIR")")"
+  [ ! -e "$(tx_folder "$P/demo")" ] || fail "the Brainstorm chat's transcripts are left"
+  same_snapshot "the other folders' transcripts changed" "$before" \
+    "$(tx_lines /tmp/demo "$HOME/.config/ocnus-x" "$HOME/.config/ocnus/y")"
+  case $out in *"It removes:"*"  sessions Claude Code's transcripts of ocnus's tasks and Brainstorm chats in $HOME/.claude/projects: 2 folders"*"It keeps:"*"  the transcripts of every other folder, in $HOME/.claude/projects"*) ;;
+    *) fail "did not say it removes the 2 folders and keeps the rest: $out" ;; esac
+  case $out in *"  removed  the transcripts of ocnus's tasks and Brainstorm chats in $HOME/.claude/projects: 2 folders"*"  deleted  $HOME/.config/ocnus"*) ;;
+    *) fail "did not say it removed the transcripts: $out" ;; esac
+}
+
+# Without --transcripts, --purge leaves every transcript as it was, ocnus's
+# among them, and says it keeps them.
+case_purge_keeps_the_transcripts_without_the_option() {
+  local before out
+  transcripts_demo
+  before=$(tx_lines "$TASK_DIR" "$P/demo" /tmp/demo "$HOME/.config/ocnus-x" "$HOME/.config/ocnus/y")
+  out=$("$E" uninstall --purge --yes 2>&1) || fail "uninstall --purge exited non-zero: $out"
+  [ ! -e "$HOME/.config/ocnus" ] || fail "~/.config/ocnus is left"
+  same_snapshot "the transcripts changed" "$before" \
+    "$(tx_lines "$TASK_DIR" "$P/demo" /tmp/demo "$HOME/.config/ocnus-x" "$HOME/.config/ocnus/y")"
+  case $out in *"It keeps:"*"  Claude Code's transcripts, in $HOME/.claude/projects, those of ocnus's tasks and Brainstorm chats among them"*) ;;
+    *) fail "did not say it keeps the transcripts: $out" ;; esac
+  case $out in *"  sessions "*) fail "said it removes transcripts: $out" ;; esac
+}
+
+# ~/.config/ocnus/x and ~/.config/ocnus-x share a transcript folder, as
+# Claude Code names them. With --transcripts, the session of the first goes,
+# with its subagents' folder, and the second's stays, with the folder.
+case_purge_transcripts_keeps_another_folders_in_a_shared_folder() {
+  local dir before out
+  "$E" install >/dev/null || fail "install exited non-zero"
+  tx_new s-ours "$HOME/.config/ocnus/x" 10:00:00
+  tx_new s-theirs "$HOME/.config/ocnus-x" 10:01:00
+  dir=$(tx_folder "$HOME/.config/ocnus-x")
+  [ "$(tx_folder "$HOME/.config/ocnus/x")" = "$dir" ] || fail "the two folders do not share a transcript folder"
+  mkdir -p "$dir/s-ours/subagents"
+  echo '{}' > "$dir/s-ours/subagents/agent-1.jsonl"
+  before=$(machine_snapshot | grep -F "/s-theirs.jsonl ")
+  out=$("$E" uninstall --purge --transcripts --yes 2>&1) || fail "uninstall --purge --transcripts exited non-zero: $out"
+  [ ! -e "$dir/s-ours.jsonl" ] && [ ! -e "$dir/s-ours" ] || fail "ocnus's session in the shared folder is left: $(ls -A "$dir")"
+  same_snapshot "the other folder's transcript changed" "$before" "$(machine_snapshot | grep -F "/s-theirs.jsonl ")"
+  case $out in *"  sessions Claude Code's transcripts of ocnus's tasks and Brainstorm chats in $HOME/.claude/projects: 1 transcript in a folder that also holds another folder's"*) ;;
+    *) fail "did not count the transcript in the shared folder: $out" ;; esac
+}
+
+# With OCNUS_HOME a link, the sessions Claude Code started in the folder it
+# leads to, as a space's and the Dashboard's are given by their real paths,
+# are ocnus's too, and so are those it recorded by the link.
+case_purge_transcripts_follows_a_linked_ocnus_home() {
+  local out
+  mkdir -p "$TMP/data"
+  ln -s "$TMP/data" "$TMP/link"
+  export OCNUS_HOME=$TMP/link
+  "$E" install >/dev/null || fail "install exited non-zero"
+  tx_new s-real "$TMP/data/dashboard" 10:00:00
+  tx_new s-link "$TMP/link/spaces/demo" 10:01:00
+  out=$("$E" uninstall --purge --transcripts --yes 2>&1) || fail "uninstall --purge --transcripts exited non-zero: $out"
+  [ ! -e "$(tx_folder "$TMP/data/dashboard")" ] || fail "the transcripts by the real path are left"
+  [ ! -e "$(tx_folder "$TMP/link/spaces/demo")" ] || fail "the transcripts by the link are left"
+  [ ! -e "$TMP/data" ] && [ ! -e "$TMP/link" ] || fail "OCNUS_HOME is left"
+}
+
+# --transcripts without --purge is refused, saying it goes with --purge, and
+# nothing is removed, a transcript of ocnus's among it.
+case_transcripts_is_refused_without_purge() {
+  local before out
+  "$E" install >/dev/null || fail "install exited non-zero"
+  tx_new s-chat "$P/demo" 10:00:00
+  before=$(machine_snapshot)
+  out=$("$E" uninstall --transcripts --yes 2>&1) && fail "uninstall exited zero with --transcripts alone: $out"
+  case $out in *"--transcripts goes with --purge alone"*"It takes --yes and --purge, and --force and --transcripts with --purge."*) ;;
+    *) fail "did not say --transcripts goes with --purge alone: $out" ;; esac
+  case $out in *"It removes:"*) fail "said what it would remove with --transcripts alone: $out" ;; esac
+  same_snapshot "--transcripts alone changed the machine" "$before" "$(machine_snapshot)"
 }

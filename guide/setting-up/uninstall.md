@@ -2,12 +2,14 @@
 
 `ocnus uninstall` takes ocnus out of the tools on a machine and keeps its data, so that `ocnus install` brings everything back.
 `ocnus uninstall --purge` goes on to remove the data and the task worktrees too, as [Removing the data too](#removing-the-data-too) says.
+`ocnus uninstall --purge --transcripts` also removes Claude Code's transcripts of ocnus's tasks and Brainstorm chats, as [Removing the transcripts too](#removing-the-transcripts-too) says.
 
 ```sh
-ocnus uninstall                  # say what goes and what stays, then ask
-ocnus uninstall --yes            # the same, without the question
-ocnus uninstall --purge          # the same, then the task worktrees and ~/.config/ocnus
-ocnus uninstall --purge --force  # the same, even where a task's worktree has changes
+ocnus uninstall                        # say what goes and what stays, then ask
+ocnus uninstall --yes                  # the same, without the question
+ocnus uninstall --purge                # the same, then the task worktrees and ~/.config/ocnus
+ocnus uninstall --purge --force        # the same, even where a task's worktree has changes
+ocnus uninstall --purge --transcripts  # the same, then Claude Code's transcripts of ocnus's sessions
 ```
 
 ## What it removes
@@ -46,7 +48,7 @@ It reads the answer from its input, so `echo y | ocnus uninstall` answers it too
 `y` or `yes` goes on.
 Any other answer, or none, removes nothing, says to run it again with `--yes`, and exits 1.
 `--yes` skips the question.
-`--purge` and `--force` are as [Removing the data too](#removing-the-data-too) says, and any other option is refused.
+`--purge` and `--force` are as [Removing the data too](#removing-the-data-too) says, `--transcripts` is as [Removing the transcripts too](#removing-the-transcripts-too) says, and any other option is refused.
 
 ## Removing the data too
 
@@ -71,6 +73,19 @@ Ignored files do not count.
 
 It refuses, too, when the folder it would delete is `/`, your home folder or a folder that holds it, or holds this ocnus or a repo that a space links to or a task's worktree is of.
 When git refuses to remove a worktree, it stops there, with git's reason, before the folder is touched, and running it again goes on from there.
+
+## Removing the transcripts too
+
+Claude Code keeps a transcript of each session in its own folder, `~/.claude`, or the one `CLAUDE_CONFIG_DIR` names, filed under the folder the session started in.
+`--purge` leaves them all, those of ocnus's tasks and Brainstorm chats among them, since they are Claude Code's and you may want them.
+`ocnus uninstall --purge --transcripts` removes those of ocnus's tasks and Brainstorm chats too, once the task worktrees are removed and before it deletes `~/.config/ocnus`.
+They are the sessions started in `~/.config/ocnus`, or the folder `OCNUS_HOME` names, or in a folder under it, as every task's agent and every Brainstorm chat is.
+The folder each transcript records that its session started in decides, so the transcripts of every other folder stay, even those of a folder whose name starts as ocnus's does, such as `~/.config/ocnus-x`.
+A folder of transcripts goes whole, with its subagents' transcripts, unless it holds another folder's too, as when Claude Code names two folders alike, and then only ocnus's go.
+A transcript that records no folder stays.
+It counts what it removes under what it removes, and says it keeps the rest.
+`--transcripts` without `--purge` is refused, and nothing is removed.
+It never removes Claude Code's other files, such as the trust entries in `~/.claude.json`.
 
 ## Installing again
 

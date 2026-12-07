@@ -27,12 +27,14 @@ Usage:
                            and the host recorder, once no agent runs in its tabs, keeping
                            ~/.config/ocnus, so that install brings everything back; it
                            asks first (--yes: do not ask)
-  ocnus uninstall --purge [--force] [--yes]
+  ocnus uninstall --purge [--transcripts] [--force] [--yes]
                                        the same, then remove each task's worktree, keeping its
                                        branch, and ~/.config/ocnus, and on an npm install the
                                        package; it refuses while a task's worktree has changes
                                        that are not committed (--force: remove them anyway, but
-                                       never while agents run)
+                                       never while agents run; --transcripts: also remove
+                                       Claude Code's transcripts of ocnus's tasks and Brainstorm
+                                       chats, and keep every other folder's)
   ocnus space new <name> [<path>...]    make a space from the template, with the repos at those paths
   ocnus space add <name> <path>         add a repo that is already on this machine
   ocnus space open <name>               show the space in Herdr
