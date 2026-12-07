@@ -6,7 +6,7 @@ Start writes a card up with `task new`; Open shows the tab of a card already sta
 ## The Cards panel
 
 On the `default` layout, the Cards panel under the Ocnus spaces panel shows the open cards of the space that is showing, each with a button that writes the card up.
-Each card is under its status in Linear, which shows where its work is: your approval moves a card and its sub-issues to Todo, `task start` moves it to In Progress, opening its pull requests moves it to In Review, and recording its merge moves it to Done, which takes it off the list (see [Starting the work](../starting-the-work/moving-the-card.md)).
+Each card is under its status in Linear, which shows where its work is: your approval moves a card and its sub-issues to Todo, `task start` moves it to In Progress, opening its pull requests moves it to In Review, and recording its merge moves it to Done, which takes it off the list (see [Tasks: `task start`](../../../guide/tasks/task-start.md#moving-the-card)).
 A sliced card follows its slices: to In Progress when the first starts, and to Done once the last has merged.
 
 - **It shows what `task ls` lists**: the same statuses in the same order, each with its count, and the cards under them.
