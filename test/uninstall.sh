@@ -3,7 +3,11 @@
 # what it leaves; the launchd agent, the watch on the merges, the recorder
 # and Herdr's panels; its refusal while agents run in ocnus's tabs, and the
 # question it asks first; and that `ocnus install` brings everything back.
-# Sourced by test/run.sh.
+# Then `ocnus uninstall --purge`, which goes on to remove the task
+# worktrees, keeping their branches, ~/.config/ocnus and on an npm install
+# the package: its refusal while a worktree has changes, unless --force is
+# given, and for a folder it must not delete; and that install then purge
+# leaves the machine as it was. Sourced by test/run.sh.
 
 # What the task areas share: a space with a started task, and the Herdr app
 # closed.
@@ -189,12 +193,14 @@ agent_in_tab() {
   hc_term ty none '' shell
 }
 
-# Fail unless uninstall --yes refused, naming $1, and changed nothing.
+# Fail unless uninstall --yes, with the options after $1, refused, naming
+# $1, and changed nothing.
+#   refuses_for <what runs> [<option>...]
 refuses_for() {
   local before out
   before=$(machine_snapshot)
   rm -f "$TMP/hc-calls.log" "$TMP/launchctl-calls.log"
-  out=$("$E" uninstall --yes 2>&1) && fail "uninstall exited zero with $1 running: $out"
+  out=$("$E" uninstall --yes "${@:2}" 2>&1) && fail "uninstall exited zero with $1 running: $out"
   case $out in *"$1"*) ;; *) fail "did not name $1: $out" ;; esac
   case $out in *"Close those tabs first"*) ;; *) fail "did not say to close the tabs first: $out" ;; esac
   case $out in *"It removes:"*) fail "said what it would remove with $1 running: $out" ;; esac
@@ -224,7 +230,7 @@ case_uninstall_refuses_while_agents_run() {
 
 # It says what it will remove and what it keeps, then asks. n, or no answer
 # at all, removes nothing and says to use --yes; y removes; --yes asks
-# nothing. Any other option is refused.
+# nothing. Any other option is refused, and so is --force without --purge.
 case_uninstall_asks_first() {
   local before out
   "$E" install >/dev/null || fail "install exited non-zero"
@@ -239,8 +245,13 @@ case_uninstall_asks_first() {
   case $out in *"nothing was removed"*"ocnus uninstall --yes"*) ;; *) fail "did not say to use --yes with no answer: $out" ;; esac
   same_snapshot "no answer changed the machine" "$before" "$(machine_snapshot)"
 
-  out=$("$E" uninstall --purge 2>&1) && fail "uninstall exited zero with --purge: $out"
-  case $out in *"It takes --yes."*) ;; *) fail "did not say it takes --yes alone: $out" ;; esac
+  out=$("$E" uninstall --force --yes 2>&1) && fail "uninstall exited zero with --force alone: $out"
+  case $out in *"--force goes with --purge alone"*"It takes --yes and --purge, and --force with --purge."*) ;;
+    *) fail "did not say --force goes with --purge alone: $out" ;; esac
+  same_snapshot "--force alone changed the machine" "$before" "$(machine_snapshot)"
+  out=$("$E" uninstall --all --yes 2>&1) && fail "uninstall exited zero with --all: $out"
+  case $out in *"unknown option for uninstall: --all. It takes --yes and --purge, and --force with --purge."*) ;;
+    *) fail "did not say which options it takes: $out" ;; esac
   same_snapshot "an unknown option changed the machine" "$before" "$(machine_snapshot)"
 
   out=$(echo y | "$E" uninstall 2>&1) || fail "uninstall exited non-zero on y: $out"
@@ -291,12 +302,14 @@ case_install_then_uninstall_leaves_only_the_data() {
   [ -n "$(data_lines "$after")" ] || fail "install made no ~/.config/ocnus"
 }
 
-# help lists the command.
+# help lists the command, and --purge and --force.
 case_help_lists_uninstall() {
   local out
   out=$("$E" help) || fail "help exited non-zero"
   case $out in *'  ocnus uninstall [--yes]  take ocnus out of the tools on this machine'*) ;;
     *) fail "help does not list uninstall: $out" ;; esac
+  case $out in *'  ocnus uninstall --purge [--force] [--yes]'*"each task's worktree"*'(--force: remove them anyway'*) ;;
+    *) fail "help does not list --purge and --force: $out" ;; esac
 }
 
 # A worktree's copy is a change being built, and refuses it, as it refuses
@@ -309,4 +322,181 @@ case_a_worktrees_copy_refuses_uninstall() {
   out=$("$E" uninstall --yes 2>&1) && fail "a worktree's copy ran uninstall: $out"
   case $out in "ocnus: this is the copy of ocnus in the worktree $REPO."*) ;; *) fail "did not stop with the guard's message: $out" ;; esac
   same_snapshot "a worktree's copy changed the machine" "$before" "$(machine_snapshot)"
+}
+
+# --- --purge ----------------------------------------------------------------
+
+# The worktree of api in demo's task for ABC-1, which finish_demo started.
+purge_worktree() { printf '%s\n' "$T"/*/api; }
+
+# machine_snapshot of the folder $1 in place of the throwaway HOME.
+folder_snapshot() { (HOME=$1 && machine_snapshot); }
+
+# --purge removes the task's worktree with git, so that api lists it no
+# more, then ~/.config/ocnus whole, with an older projects/ folder in it.
+# api's own files are as they were, and the task's branch stays there,
+# named under what it keeps. An ignored file in the worktree does not stop
+# it.
+case_purge_removes_the_worktrees_and_the_folder_and_keeps_the_branches() {
+  local wt branch before out
+  "$E" install >/dev/null || fail "install exited non-zero"
+  finish_demo api
+  wt=$(purge_worktree)
+  [ -d "$wt" ] || { fail "task start made no worktree of api: $wt"; return; }
+  branch=$(branch_of "$wt")
+  [ "$(worktrees_of "$API")" = 2 ] || fail "api does not list the task's worktree: $(git -C "$API" worktree list)"
+  mkdir -p "$HOME/.config/ocnus/projects/old/tasks"
+  echo '# old' > "$HOME/.config/ocnus/projects/old/PROJECT.md"
+  echo run.log >> "$API/.git/info/exclude"
+  echo ran > "$wt/run.log"
+  before=$(git -C "$API" status --porcelain; ls -A "$API")
+
+  out=$("$E" uninstall --purge --yes 2>&1) || fail "uninstall --purge exited non-zero: $out"
+  [ "$(worktrees_of "$API")" = 1 ] || fail "api still lists a worktree: $(git -C "$API" worktree list)"
+  [ ! -e "$wt" ] || fail "the worktree is left"
+  [ ! -e "$HOME/.config/ocnus" ] || fail "~/.config/ocnus is left: $(ls -A "$HOME/.config/ocnus")"
+  [ "$(git -C "$API" status --porcelain; ls -A "$API")" = "$before" ] || fail "api's files changed"
+  has_branch "$API" "$branch" || fail "the task's branch $branch is gone from api"
+  case $out in *"It removes:"*"  worktree $wt"*"  folder   $HOME/.config/ocnus, whole"*"It keeps:"*"  branch   $API: $branch"*) ;;
+    *) fail "did not say it removes the worktree and the folder, and keeps the branch: $out" ;; esac
+  case $out in *"  removed  $wt, and kept its branch $branch in $API"*"  deleted  $HOME/.config/ocnus"*) ;;
+    *) fail "did not say what it removed: $out" ;; esac
+}
+
+# With OCNUS_HOME set, --purge deletes the folder it names, worktrees and
+# all, and ~/.config/ocnus is left as it was.
+case_purge_removes_the_folder_ocnus_home_names() {
+  local before out
+  export OCNUS_HOME=$TMP/data
+  "$E" install >/dev/null || fail "install exited non-zero"
+  finish_demo api
+  [ -d "$OCNUS_HOME/spaces/demo/tasks" ] || fail "the task is not in OCNUS_HOME"
+  mkdir -p "$HOME/.config/ocnus"
+  echo mine > "$HOME/.config/ocnus/notes"
+  before=$(data_lines "$(machine_snapshot)")
+  out=$("$E" uninstall --purge --yes 2>&1) || fail "uninstall --purge exited non-zero: $out"
+  [ ! -e "$OCNUS_HOME" ] || fail "the folder OCNUS_HOME names is left: $(ls -A "$OCNUS_HOME")"
+  [ "$(worktrees_of "$API")" = 1 ] || fail "api still lists a worktree: $(git -C "$API" worktree list)"
+  same_snapshot "~/.config/ocnus changed" "$before" "$(data_lines "$(machine_snapshot)")"
+}
+
+# --purge refuses, and removes nothing, when the folder it would delete is
+# the home folder or holds it, or holds a repo a space links to.
+case_purge_refuses_a_folder_it_must_not_delete() {
+  local before out home
+  "$E" install >/dev/null || fail "install exited non-zero"
+  before=$(machine_snapshot)
+  for home in "$HOME" "$TMP"; do
+    out=$(OCNUS_HOME=$home "$E" uninstall --purge --yes 2>&1) && fail "uninstall --purge exited zero with OCNUS_HOME=$home: $out"
+    case $out in *"$home is your home folder or holds it, and --purge deletes it whole. Nothing was removed."*) ;;
+      *) fail "did not refuse OCNUS_HOME=$home: $out" ;; esac
+  done
+  same_snapshot "a refused OCNUS_HOME changed the machine" "$before" "$(machine_snapshot)"
+
+  export OCNUS_HOME=$TMP/data
+  "$E" space new demo >/dev/null || fail "space new exited non-zero"
+  make_git_repo "$OCNUS_HOME/code/api"
+  "$E" space add demo "$OCNUS_HOME/code/api" >/dev/null || fail "space add exited non-zero"
+  out=$("$E" uninstall --purge --yes 2>&1) && fail "uninstall --purge exited zero with a repo in OCNUS_HOME: $out"
+  case $out in *"$OCNUS_HOME holds $OCNUS_HOME/code/api, and --purge deletes it whole. Nothing was removed."*) ;;
+    *) fail "did not refuse a repo in OCNUS_HOME: $out" ;; esac
+  [ -d "$OCNUS_HOME/code/api/.git" ] && [ -d "$OCNUS_HOME/spaces/demo" ] || fail "removed something with a repo in OCNUS_HOME"
+  same_snapshot "a repo in OCNUS_HOME changed the machine" "$before" "$(machine_snapshot)"
+}
+
+# While the task's worktree has a file that is not committed, --purge
+# refuses, naming the worktree and the file, and changes nothing. With
+# --force it goes on, and the file goes with the worktree.
+case_purge_refuses_while_a_worktree_has_changes() {
+  local wt before out
+  "$E" install >/dev/null || fail "install exited non-zero"
+  finish_demo api
+  wt=$(purge_worktree)
+  echo draft > "$wt/draft.txt"
+  before=$(machine_snapshot)
+  out=$("$E" uninstall --purge --yes 2>&1) && fail "uninstall --purge exited zero with a change in the worktree: $out"
+  case $out in *"not committed, so nothing was removed:"*"  $wt"*"?? draft.txt"*"run: ocnus uninstall --purge --force"*) ;;
+    *) fail "did not name the worktree and its file, and --force: $out" ;; esac
+  case $out in *"It removes:"*) fail "said what it would remove with a change in the worktree: $out" ;; esac
+  same_snapshot "changed the machine with a change in the worktree" "$before" "$(machine_snapshot)"
+
+  out=$("$E" uninstall --purge --yes --force 2>&1) || fail "uninstall --purge --force exited non-zero: $out"
+  [ ! -e "$wt" ] || fail "--force left the worktree"
+  [ "$(worktrees_of "$API")" = 1 ] || fail "api still lists a worktree: $(git -C "$API" worktree list)"
+  [ ! -e "$HOME/.config/ocnus" ] || fail "--force left ~/.config/ocnus"
+}
+
+# A worktree git cannot read, as one whose .git file leads nowhere, counts
+# as one with changes, since what it holds is not known. With --force it
+# goes with the folder.
+case_purge_takes_a_worktree_git_cannot_read_with_the_folder() {
+  local wt out
+  "$E" install >/dev/null || fail "install exited non-zero"
+  "$E" space new demo >/dev/null || fail "space new exited non-zero"
+  wt=$HOME/.config/ocnus/spaces/demo/tasks/abc-9-gone/web
+  mkdir -p "$wt"
+  printf 'gitdir: %s\n' "$TMP/nowhere/.git/worktrees/web" > "$wt/.git"
+  out=$("$E" uninstall --purge --yes 2>&1) && fail "uninstall --purge exited zero with a worktree git cannot read: $out"
+  case $out in *"  $wt"*"git cannot read it as a worktree of its repo"*) ;; *) fail "did not name the worktree git cannot read: $out" ;; esac
+  [ -f "$wt/.git" ] || fail "removed the worktree git cannot read without --force"
+  out=$("$E" uninstall --purge --yes --force 2>&1) || fail "uninstall --purge --force exited non-zero: $out"
+  case $out in *"  left     $wt, which git cannot read, to go with $HOME/.config/ocnus"*) ;; *) fail "did not say the worktree goes with the folder: $out" ;; esac
+  [ ! -e "$HOME/.config/ocnus" ] || fail "--force left ~/.config/ocnus"
+}
+
+# --force never goes past an agent that runs in ocnus's tabs, even with a
+# change in a worktree that it would otherwise go past.
+case_purge_force_never_goes_past_running_agents() {
+  "$E" install >/dev/null || fail "install exited non-zero"
+  finish_demo api
+  echo draft > "$(purge_worktree)/draft.txt"
+  agent_in_tab idle
+  refuses_for 'demo: ABC-1 (idle)' --purge --force
+}
+
+# On a machine installed through npm, --purge ends by uninstalling the
+# package. With no npm on the PATH, it removes the rest and says to.
+case_purge_on_an_npm_install_uninstalls_the_package() {
+  local out
+  rmdir "$REPO/.git"
+  "$E" install >/dev/null || fail "install exited non-zero"
+  stub npm
+  out=$("$E" uninstall --purge --yes 2>&1) || fail "uninstall --purge exited non-zero: $out"
+  [ "$(tail -n 1 "$TMP/npm-calls.log" 2>&1)" = 'uninstall -g @johngaynor/ocnus' ] ||
+    fail "did not have npm uninstall the package: $(cat "$TMP/npm-calls.log" 2>&1)"
+  [ ! -e "$HOME/.config/ocnus" ] || fail "~/.config/ocnus is left"
+  case $out in *"  package  @johngaynor/ocnus, with npm uninstall -g, last"*) ;; *) fail "did not say it removes the package: $out" ;; esac
+
+  "$E" install >/dev/null || fail "install again exited non-zero"
+  hide_cmd npm
+  out=$("$E" uninstall --purge --yes 2>&1) && fail "uninstall --purge exited zero with no npm: $out"
+  case $out in *"npm is not on your PATH"*"Remove it with: npm uninstall -g @johngaynor/ocnus"*) ;;
+    *) fail "did not say to remove the package with npm: $out" ;; esac
+  [ ! -e "$HOME/.config/ocnus" ] || fail "~/.config/ocnus is left with no npm"
+}
+
+# On a clone, --purge calls no npm, and leaves the clone as it was.
+case_purge_on_a_clone_leaves_the_clone() {
+  local before out
+  "$E" install >/dev/null || fail "install exited non-zero"
+  stub npm
+  before=$(folder_snapshot "$REPO")
+  out=$("$E" uninstall --purge --yes 2>&1) || fail "uninstall --purge exited non-zero: $out"
+  [ ! -e "$TMP/npm-calls.log" ] || fail "called npm on a clone: $(cat "$TMP/npm-calls.log")"
+  same_snapshot "the clone changed" "$before" "$(folder_snapshot "$REPO")"
+  [ ! -e "$HOME/.config/ocnus" ] || fail "~/.config/ocnus is left"
+  case $out in *"The clone, $REPO, is left as it is: to set ocnus up again, run: $REPO/cli/ocnus install"*) ;;
+    *) fail "did not say the clone is left, and how to set ocnus up again: $out" ;; esac
+}
+
+# On a machine with Claude Code's folders, the PATH folder and the
+# LaunchAgents folder there already, install then --purge leaves the
+# machine just as it was.
+case_install_then_purge_leaves_the_machine_as_it_was() {
+  local before
+  mkdir -p "$SK" "$AG" "$HOME/.local/bin" "$HOME/Library/LaunchAgents"
+  before=$(machine_snapshot)
+  "$E" install >/dev/null || fail "install exited non-zero"
+  "$E" uninstall --purge --yes >/dev/null 2>&1 || fail "uninstall --purge exited non-zero"
+  same_snapshot "install then --purge changed the machine" "$before" "$(machine_snapshot)"
 }

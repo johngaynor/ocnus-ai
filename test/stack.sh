@@ -1672,14 +1672,21 @@ case_stack_rebuilds_only_a_slice_on_a_slice_below() {
 }
 
 # In ocnus's own code, --force is only ever given to git with lease, to push
-# a stacked slice's own branch, once, in stack.sh, beside three worktree
+# a stacked slice's own branch, once, in stack.sh, beside four worktree
 # remove --force: task.sh's, which it had before it, for a half-made task,
-# and finish.sh's two, which throw a research card's task away, and the task
-# of a quick card that its build step handed back for the full write-up. No
-# push names a + refspec or -f.
+# finish.sh's two, which throw a research card's task away, and the task
+# of a quick card that its build step handed back for the full write-up, and
+# uninstall.sh's, which `ocnus uninstall --purge --force` asks for. The rest
+# of uninstall.sh's lines with --force are that option's own, and give git
+# nothing. No push names a + refspec or -f.
 case_stack_forces_only_with_lease() {
-  local hits
+  local hits own
   hits=$(cd "$ROOT" && grep -n -- '--force' cli/lib/*.sh | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#')
+  own=$(printf '%s\n' "$hits" | grep '^cli/lib/uninstall\.sh:' | grep -E '(^|[^[:alnum:]])git ' || true)
+  [ "$(printf '%s\n' "$own" | grep -c '')" = 1 ] &&
+    printf '%s\n' "$own" | grep -q '^cli/lib/uninstall\.sh:[0-9]*:.*git -C "\$repo" worktree remove --force "\$wt"' ||
+    fail "uninstall.sh gives --force to git other than in its one worktree remove --force: $own"
+  hits=$(printf '%s\n' "$hits" | grep -v '^cli/lib/uninstall\.sh:' || true)
   [ "$(printf '%s\n' "$hits" | grep -c '')" = 4 ] || fail "--force is in more or fewer places than four: $hits"
   printf '%s\n' "$hits" | grep -q '^cli/lib/stack\.sh:[0-9]*:.*git -C "\$wt" push -q --force-with-lease="\$branch:\$lease" origin "\$branch"' ||
     fail "stack.sh does not push with lease, against the commit it last saw: $hits"
