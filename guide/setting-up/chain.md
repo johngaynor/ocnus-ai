@@ -10,7 +10,6 @@ ocnus chain on     # have it start them again
 
 - **It is on until you turn it off.**
   With no `"chain"` in the file, or no file, it is on, and `install` and `update` never write one.
-  With it on, the watch starts a card that `task start` held once its blockers are done: at the merge of the last one, or within about half an hour when the last one was closed some other way.
 - **`chain` says whether it is on.**
   `--json` prints the same as one line for programs, with the file it is kept in: `{"file":"…/settings.json","chain":true}`.
 - **`chain off` and `chain on` set it**, and leave the rest of the file as it is.
