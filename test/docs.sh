@@ -19,7 +19,6 @@ herdr/README.md
 '
 
 # Text that the line before each list cards add to holds, which finds it.
-TOOLS_LIST='use the real tools listed after each area'
 COMMANDS_LIST='so it runs only the commands that read:'
 WHATS_HERE="## What's here"
 SETTING_UP_GROUP='## Setting up'
@@ -46,7 +45,6 @@ WORKING_ON_OCNUS=guide/tasks/working-on-ocnus.md
 # rows, under its head. A card that makes another such list adds it here.
 sorted_lists() {
   printf '%s\t%s\t%s\n' \
-    CLAUDE.md "$TOOLS_LIST" code \
     CLAUDE.md "$COMMANDS_LIST" code \
     README.md "$STATUS_GROUP" title \
     README.md "$SETTING_UP_A_MACHINE_GROUP" title \
@@ -626,12 +624,12 @@ feature_link() { printf '[The `%s` feature](guide/%s.md)' "$1" "$1"; }
 # guide/tasks, whose title names the group as the others there do.
 readme_feature_link() { printf '[Tasks: the `%s` feature](guide/tasks/%s.md)' "$1" "$1"; }
 
-# add_a_card <branch> <area> <tool>: on a branch of its own off main, do
-# what a card that adds a test area does: add the area's file, with one case
-# that passes, its line in CLAUDE.md's list of the real tools each area
-# uses, saying it uses <tool>, and a command of the area's name to the lists
-# of those a worktree's copy may run, in CLAUDE.md, in Changing things and in
-# the task docs' part on working on ocnus itself, each at its sorted place.
+# add_a_card <branch> <area>: on a branch of its own off main, do what a
+# card that adds a test area does: add the area's file, with one case that
+# passes, which needs no line in any doc. Then do what a card that adds a
+# command of the area's name does: add it to the lists of those a
+# worktree's copy may run, in CLAUDE.md, in Changing things and in the task
+# docs' part on working on ocnus itself, each at its sorted place.
 # Then do what a card that adds a mod of the area's name does for its docs:
 # add its docs file in herdr/guide/mods, and its row in What's here at its
 # sorted place. Then do what a card that adds a feature of that name to the
@@ -641,7 +639,6 @@ readme_feature_link() { printf '[Tasks: the `%s` feature](guide/tasks/%s.md)' "$
 add_a_card() {
   cards_git checkout -q -b "$1" main
   printf 'case_in_%s() { :; }\n' "$2" > "$CARDS/test/$2.sh"
-  add_sorted "$CARDS/CLAUDE.md" "$TOOLS_LIST" "\`$2\`: \`$3\`"
   add_sorted "$CARDS/CLAUDE.md" "$COMMANDS_LIST" "\`$2\`"
   add_sorted "$CARDS/herdr/guide/changing-things.md" "$CHANGING_THINGS_LIST" "\`$2\`"
   add_sorted "$CARDS/$WORKING_ON_OCNUS" "$WORKING_ON_OCNUS_LIST" "\`$2\`"
@@ -677,8 +674,8 @@ case_two_cards_adding_merge_clean() {
   cp -R "$ROOT/test/run.sh" "$ROOT/test/helpers" "$CARDS/test/"
   cards_git add -A
   cards_git commit -q -m 'the docs and the runner'
-  add_a_card first aaa git
-  add_a_card last zzz jq
+  add_a_card first aaa
+  add_a_card last zzz
   [ "$(cards_git diff --name-only main first)" = "CLAUDE.md
 README.md
 guide/tasks/aaa.md
@@ -699,7 +696,7 @@ herdr/guide/zzz.md
 test/zzz.sh" ] || fail "the last card changed other files: $(cards_git diff --name-only main last)"
   tree=$(cards_git merge-tree --write-tree first last 2>&1) || { fail "the two cards conflict: $tree"; return; }
   cards_git archive "$tree" | tar -x -C "$M" || { fail "could not write out the merge"; return; }
-  for d in '- `aaa`: `git`' '- `zzz`: `jq`' '  - `aaa`' '  - `zzz`'; do
+  for d in '  - `aaa`' '  - `zzz`'; do
     grep -qxF -- "$d" "$M/CLAUDE.md" || fail "the merged CLAUDE.md has no line '$d'"
   done
   for d in '  - `aaa`' '  - `zzz`'; do
@@ -716,7 +713,7 @@ test/zzz.sh" ] || fail "the last card changed other files: $(cards_git diff --na
     grep -qxF -- "- $(readme_feature_link "$d")" "$M/README.md" || fail "the merged README.md's Tasks group has no line for the $d feature"
     [ -f "$M/guide/tasks/$d.md" ] || fail "the merge has no guide/tasks/$d.md"
   done
-  problems=$(list_problems "$M/CLAUDE.md" CLAUDE.md "$TOOLS_LIST"; list_problems "$M/CLAUDE.md" CLAUDE.md "$COMMANDS_LIST"
+  problems=$(list_problems "$M/CLAUDE.md" CLAUDE.md "$COMMANDS_LIST"
     list_problems "$M/herdr/README.md" herdr/README.md "$WHATS_HERE"
     list_problems "$M/herdr/README.md" herdr/README.md "$TASKS_GROUP" title
     list_problems "$M/$C" "$C" "$CHANGING_THINGS_LIST"
@@ -762,6 +759,23 @@ case_claude_md_gives_the_docs_rule() {
   for want in 'A new mod' '`herdr/guide/mods/<mod>.md`' "What's here" 'its sorted place'; do
     case $line in *"$want"*) ;; *) fail "CLAUDE.md does not say beside the showcase's rule that a new mod gets its docs file and its row, '$want': $line" ;; esac
   done
+}
+
+# CLAUDE.md names the real tools the tests use in one sentence, which says
+# that they have to be in /usr/bin or /bin, so that a card that adds a test
+# area changes no line of it: no other line speaks of real tools, and no
+# line is an area's item in a list of the tools each area uses.
+case_claude_md_names_the_tools_the_tests_use() {
+  local line tool items
+  [ "$(grep -c 'real tools' "$ROOT/CLAUDE.md")" = 1 ] ||
+    { fail "CLAUDE.md does not speak of real tools on one line alone: $(grep -n 'real tools' "$ROOT/CLAUDE.md")"; return; }
+  line=$(grep 'real tools' "$ROOT/CLAUDE.md")
+  for tool in git jq perl ps script shasum sqlite3 stty /usr/bin /bin; do
+    case $line in *"\`$tool\`"*) ;; *) fail "CLAUDE.md's sentence on the real tools does not name \`$tool\`: $line" ;; esac
+  done
+  items=$(grep -nE '^[ ]*- `[^`]+`: `' "$ROOT/CLAUDE.md")
+  [ -z "$items" ] || fail "CLAUDE.md still lists the tools each test area uses:
+$items"
 }
 
 # The guide says how to list every space at once, in its file

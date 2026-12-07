@@ -7,67 +7,7 @@ A machine running from a clone gets whatever `git pull` brings.
 
 Run the tests with `npm test`, or one area with `npm test -- task-start` (the areas are the files in `test/` but `run.sh`, named without `.sh`).
 A run shows only the cases that fail, each with all it printed, and its last line says how many cases passed and how many failed, so one run tells you everything: keep its output, in a file if it is long, rather than run it again.
-The tests of the areas below use the real tools listed after each area, which have to be in `/usr/bin` or `/bin`:
-
-- `after-merge`: `git`
-- `asks`: `git`, `jq`, `ps` and `sqlite3`
-- `banner`: `jq`, `perl`, `script` and `stty`
-- `brainstorm`: `jq` and `sqlite3`
-- `brief`: `git`, `jq` and `sqlite3`
-- `docs`: `git` and `jq`
-- `events`: `jq` and `sqlite3`
-- `guard`: `git`, `jq` and `sqlite3`
-- `handoff`: `jq` and `sqlite3`
-- `handoff-approval`: `jq` and `sqlite3`
-- `handoff-cards`: `jq` and `sqlite3`
-- `handoff-merge`: `jq` and `sqlite3`
-- `handoff-opened`: `jq` and `sqlite3`
-- `handoff-quick`: `jq` and `sqlite3`
-- `handoff-team-moves`: `jq` and `sqlite3`
-- `handoff-usage`: `jq` and `sqlite3`
-- `handoff-view`: `jq` and `sqlite3`
-- `host-agents`: `jq` and `sqlite3`
-- `host-card-report`: `jq` and `sqlite3`
-- `host-recorder`: `git`, `jq`, `perl`, `shasum` and `sqlite3`
-- `host-report`: `git`, `jq`, `perl`, `shasum` and `sqlite3`
-- `host-tests`: `git`, `jq`, `perl`, `ps`, `shasum` and `sqlite3`
-- `install`: `jq` and `sqlite3`
-- `linear-block`: `git`, `jq` and `sqlite3`
-- `linear-cards`: `git`, `jq` and `sqlite3`
-- `linear-edit`: `jq`
-- `linear-key`: `git` and `jq`
-- `linear-move`: `jq`
-- `linear-new`: `jq`
-- `linear-read`: `git`, `jq` and `sqlite3`
-- `linear-slices`: `jq`
-- `linear-write`: `jq`
-- `mod-check`: `git`, `jq`, `perl` and `ps`
-- `ocnus-banner`: `jq`
-- `profile`: `jq`
-- `progress`: `jq`, `perl`, `ps`, `script`, `sqlite3` and `stty`
-- `release`: `git` and `jq`
-- `rules`: `jq` and `perl`
-- `runner`: `jq` and `perl`
-- `skills-profiles`: `jq`
-- `stack`: `git`, `jq` and `sqlite3`
-- `task-agent`: `git`, `jq`, `perl` and `sqlite3`
-- `task-billing`: `jq`, `perl` and `sqlite3`
-- `task-chain`: `git`, `jq` and `sqlite3`
-- `task-close`: `git`, `jq` and `sqlite3`
-- `task-finish`: `git`, `jq` and `sqlite3`
-- `task-folders`: `git` and `sqlite3`
-- `task-merges`: `git`, `jq` and `sqlite3`
-- `task-new`: `git`, `jq`, `perl` and `sqlite3`
-- `task-recording`: `git`, `jq`, `perl` and `sqlite3`
-- `task-research`: `git`, `jq`, `perl` and `sqlite3`
-- `task-review`: `git`, `jq` and `sqlite3`
-- `task-setup`: `git`, `jq` and `sqlite3`
-- `task-start`: `git`, `jq`, `ps` and `sqlite3`
-- `task-start-card`: `git`, `jq` and `sqlite3`
-- `task-wake`: `git`, `jq` and `sqlite3`
-- `test-runs`: `jq`
-- `uninstall`: `git`, `jq` and `sqlite3`
-- `usage`: `jq` and `sqlite3`
+The tests use the real tools `git`, `jq`, `perl`, `ps`, `script`, `shasum`, `sqlite3` and `stty`, which have to be in `/usr/bin` or `/bin`.
 
 The `handoff-cards` case that runs the card list's `order.js`, the `handoff-opened` case that runs the Needs you mod's `fold.js`, the `layout-switch` case that runs the Layout dropdown's `shown.js`, the `memory` tests, the `ocnus-banner` case that runs the Ocnus banner's `pick.js`, the `profile` case that runs the settings mod's `fit.js`, the `space` case that runs the Ocnus spaces panel's `show.js`, and the `test-runs` cases that run the Test runs section's `fit.js`, use the real `node`, which they find on the `PATH` the run starts with, wherever it is, and they fail, saying so, when there is none.
 The `banner` and `progress` cases run ocnus in a terminal, which `in_terminal` in `test/helpers/terminal.sh` makes with `script`.
@@ -113,7 +53,7 @@ Write docs one sentence per line, so that a change to a sentence changes its lin
 A line break inside a paragraph shows as a space, so a doc reads as it did.
 A list item's first sentence starts the item, and each sentence after it goes on a line of its own, indented as the item's text is.
 A table keeps each row on one line, with one sentence per table cell.
-A list that other cards add to, such as the real tools each test area uses, the commands a worktree's copy may run, the rows of What's here in `herdr/README.md` or the lines of a group of either README's index, has one item per line, sorted, and a new item goes at its sorted place, never appended at the end.
+A list that other cards add to, such as the commands a worktree's copy may run, the rows of What's here in `herdr/README.md` or the lines of a group of either README's index, has one item per line, sorted, and a new item goes at its sorted place, never appended at the end.
 Git merges two cards' items into such a list when an unchanged line sits between them, and conflicts when they sort into the same place.
 A doc not yet written one sentence per line, such as `GLOSSARY.md`, keeps its lines until a card moves its text into one that is: put each sentence you add or change there on a line of its own, and leave the lines around it as they are.
 A new feature's docs go in a file of their own, never in a README, and the file opens with its title as a `#` heading.
@@ -238,74 +178,4 @@ Parallel PRs would conflict on that line, and a merge is not a release.
 **Cut a release only when the user asks for one.**
 A release reaches every machine installed through npm on the `release` channel the next time it runs `ocnus update`.
 
-### Picking the level
-
-Look at the commits since the last release tag (`git describe --tags --abbrev=0`; if there is no tag, since the commit that set the current version):
-
-- **major**: a change that breaks a machine already set up, such as renaming or removing a layout, mod or CLI command.
-- **minor**: at least one `feat:` commit.
-- **patch**: only `fix:`, `docs:`, `chore:`, `refactor:` or `test:` commits.
-
-If the level is unclear, ask the user.
-
-### Cutting the release
-
-On an up-to-date `main` with a clean working tree:
-
-```sh
-npm test
-npm version <patch|minor|major>   # edits package.json, commits, tags vX.Y.Z
-git push --follow-tags
-gh release create vX.Y.Z --generate-notes
-```
-
-Publishing the GitHub release starts the `Publish to npm` workflow, which runs the tests, checks the tag against `package.json` and publishes.
-The push starts a run of its own, for a merge build, so name the release's run when you watch it:
-
-```sh
-gh run watch --exit-status "$(gh run list --workflow publish.yml --event release --limit 1 --json databaseId --jq '.[0].databaseId')"
-```
-
-Then `npm view @johngaynor/ocnus version`.
-npm can take a few minutes to show a new version, so right after the run it may still print the old one.
-
-A published version can never be published again.
-If a release is wrong, fix it and release the next patch version.
-Do not delete or move tags.
-
-Never run `npm publish` by hand.
-The workflow signs in to npm by trusted publishing, so there is no npm token; do not add one.
-
-### Merge builds
-
-Every push to `main` starts the same workflow, which publishes a merge build under the npm tag `next`.
-Its number is `X.Y.(Z+1)-next.N`: `X.Y.Z` is the version in `package.json`, and `N` is the number of commits since the tag `vX.Y.Z`.
-`.github/scripts/merge-build-version.sh` works it out in the workflow, and nothing is committed.
-The commit `npm version` makes is a push too, so a release also publishes `X.Y.(Z+1)-next.0`.
-
-`ocnus update` installs a merge build only on a machine whose update channel is `next`, or when asked for one run (see [Setting up a machine: the update channel](guide/setting-up/channel.md)).
-To stay on merge builds on a machine that was installed through npm:
-
-```sh
-ocnus channel next
-ocnus update
-```
-
-To try one once, without changing the channel, run `ocnus update --next`.
-`ocnus channel release`, then `ocnus update`, puts that machine back on the latest release, even from a newer merge build.
-`OCNUS_NPM_SPEC`, when set, still decides what `update` installs, whatever the channel, for trying a package such as a version or a tarball.
-`npm view @johngaynor/ocnus dist-tags` shows where `latest` and `next` point, and `npm view @johngaynor/ocnus@<version> gitHead` names the commit a version was made from.
-
-In `publish.yml`, the merge build's `npm publish` must keep `--tag next`.
-Without a tag npm refuses it, since a prerelease needs one; under `latest` it would reach every machine installed through npm on the `release` channel.
-`test/release.sh` pins the workflow's lines that decide what is published, when and under which tag, so an edit to them fails the tests until the tests change too.
-The tests run in a job of their own, which cannot sign in to npm, and the publish job waits for it.
-
-Runs wait their turn, so every push gets a merge build of its own.
-A merge build is never published over a newer one: when `next` is already on a merge build that contains the run's commit, the run fails without publishing (`.github/scripts/next-moves-forward.sh`).
-That is what re-running an old run does, so re-run a failed merge build only when it is for the newest commit on `main`; otherwise the next push publishes.
-A push whose `package.json` version has no tag also fails without publishing; that is what happens when a release commit is pushed without `--follow-tags`.
-
-npm takes a few minutes to show a new merge build, and the check on `next` sees the same delay.
-So it stops a re-run of an old run, but cannot tell apart two runs that publish within minutes of each other.
-GitHub starts waiting runs in the order they were queued, though it does not promise to.
+[Releasing](guide/releasing.md) says how to pick a release's level and cut it, and how each push to `main` is published as a merge build.
