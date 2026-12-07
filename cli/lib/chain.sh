@@ -299,15 +299,12 @@ CHAIN_VERDICTS='
   | join("\u001f")'
 
 # Whether a card has a task in a space already: a folder for it under the
-# space's tasks, as task_folder looks for one.
+# space's tasks, or a link to one, as task_folder looks for one
+# (task_folders' folder rule, in finish.sh).
 #   chain_has_task <the space's folder> <card ID, in upper case>
 chain_has_task() {
-  local low f
-  low=$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')
-  for f in "$1/tasks/$low" "$1/tasks/$low-"*; do
-    [ ! -d "$f" ] || return 0
-  done
-  return 1
+  task_folders "$1" "$2" folder
+  [ "${#TASK_FOLDERS[@]}" -gt 0 ]
 }
 
 # Whether a card's merge is the last thing recorded of it in a space. Without

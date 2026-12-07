@@ -66,6 +66,20 @@ throw_call() {
   esac
 }
 
+# One helper finds a card's task folders: the only loop in cli/lib over the
+# names tasks/<card> and tasks/<card>-* is task_folders', in finish.sh, so
+# that each command that looks for them calls it, with its own rule, and has
+# no loop of its own.
+case_one_loop_finds_a_cards_task_folders() {
+  local loops
+  loops=$(cd "$ROOT" && awk '
+    /^[A-Za-z_][A-Za-z0-9_]*\(\) *\{/ { fn = $1; sub(/\(\).*/, "", fn) }
+    /^[[:space:]]*for [A-Za-z_]+ in .*\/tasks\// { print FILENAME " " fn }' cli/lib/*.sh)
+  [ "$loops" = 'cli/lib/finish.sh task_folders' ] ||
+    fail "a card's task folders are found by other loops than task_folders' one:
+$loops"
+}
+
 # task_folder counts a folder, or a link to one, as the card's task, and
 # not a link that leads nowhere or a plain file: with one of those alone,
 # the card has no task. tasks/<card> counts as tasks/<card>-* does, and a

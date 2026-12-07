@@ -1116,9 +1116,10 @@ stack_due() {
 # recorded: its branches sit on the slice below's branch, and a change
 # pushed there is for it to take (stack_follow). A card whose latest
 # hand-off is failed is left out, as its work is left as it is for the
-# human, until its agent records another.
+# human, until its agent records another. Its task is a folder, or a link to
+# one, as task_folder finds it (task_folders' folder rule, in finish.sh).
 stack_cards() {
-  local rows sep=$'\x1f' space card low f
+  local rows sep=$'\x1f' space card
   stack_has_table || return 0
   rows=$(store -separator "$sep" "$STORE" "with recursive
       latest as (
@@ -1141,12 +1142,8 @@ stack_cards() {
     select space, card from depth group by space, card order by max(n), space, card;") || return 1
   while IFS=$sep read -r space card; do
     [ -n "$card" ] || continue
-    low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
-    for f in "$SPACES/$space/tasks/$low" "$SPACES/$space/tasks/$low-"*; do
-      [ -d "$f" ] || continue
-      printf '%s%s%s\n' "$space" "$sep" "$card"
-      break
-    done
+    task_folders "$SPACES/$space" "$card" folder
+    [ "${#TASK_FOLDERS[@]}" = 0 ] || printf '%s%s%s\n' "$space" "$sep" "$card"
   done <<< "$rows"
 }
 
