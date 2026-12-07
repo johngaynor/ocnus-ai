@@ -23,8 +23,9 @@ moves the card in Linear.
 ## Space
 
 A group of repos that belong together, with a `SPACE.md` saying what each
-repo is for. Its folder is in `~/.config/ocnus/spaces`, though a machine
-set up before keeps `projects/` and `PROJECT.md`. It opens in Herdr as one
+repo is for.
+Its folder is in `~/.config/ocnus/spaces`.
+It opens in Herdr as one
 space, the word Herdr uses for it too, and each of its cards' tabs is there.
 The `ocnus space` commands make, open and list them, and the first argument of every `task` command names one, but for `task ls`, `task log` and `task asks`, where `--all` can stand in its place for every space at once.
 Project means only a Linear project.

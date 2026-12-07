@@ -112,7 +112,7 @@ case_task_new_refuses_a_research_card_with_a_task() {
   before=$(machine_snapshot)
   : > "$TMP/herdr-calls.log"
   out=$("$E" task new demo ABC-1 2>&1) && fail "started a second research agent on a card with a task: $out"
-  case $out in *"ABC-1 has a task already, at $RT"*'herdr/guide/research-cards.md'*) ;; *) fail "did not say where the card's task is and what to do: $out" ;; esac
+  case $out in *"ABC-1 has a task already, at $RT"*'guide/tasks/research-cards.md'*) ;; *) fail "did not say where the card's task is and what to do: $out" ;; esac
   [ "$(tab_calls)" = 0 ] || fail "opened a second tab"
   [ "$(machine_snapshot)" = "$before" ] || fail "changed the machine"
   [ "$(grep -c '  new ' <<< "$(log_of ABC-1)")" = 1 ] || fail "recorded a second start: $(log_of ABC-1)"

@@ -402,7 +402,7 @@ task_new() {
     back=1
     why=$(discard_task --check "$dir" "$card" 2>&1) || {
       [ -z "$why" ] || printf '%s\n' "$why" >&2
-      die "$card's build step handed it back for the full write-up, but its task cannot be thrown away, as said above, so no write-up tab was opened. Look at what is there, then finish that work another way or remove the task yourself (see herdr/guide/finishing-a-task.md), and run this again. Nothing was changed."
+      die "$card's build step handed it back for the full write-up, but its task cannot be thrown away, as said above, so no write-up tab was opened. Look at what is there, then finish that work another way or remove the task yourself (see guide/tasks/task-finish.md), and run this again. Nothing was changed."
     }
   fi
   # The agent runs in a herdr-core terminal, with the Herdr app open or not,
@@ -440,7 +440,7 @@ task_new() {
   if [ "$kind" = research ]; then
     task_folders "$dir" "$card" any
     [ "${#TASK_FOLDERS[@]}" = 0 ] ||
-      die "$card has a task already, at ${TASK_FOLDERS[0]}, so no second agent was started. Its agent works there, or stopped before the card was closed and left it: go on in its tab, $card, or throw the task away and run this again (see herdr/guide/research-cards.md). Nothing was changed."
+      die "$card has a task already, at ${TASK_FOLDERS[0]}, so no second agent was started. Its agent works there, or stopped before the card was closed and left it: go on in its tab, $card, or throw the task away and run this again (see guide/tasks/research-cards.md). Nothing was changed."
     while IFS= read -r repo; do repos+=("$repo"); done < <(space_repos "$dir")
     for repo in ${repos[@]+"${repos[@]}"}; do
       is_repo "$repo" || die "$repo is missing or is not a git repo (see: ocnus status)"
@@ -756,8 +756,8 @@ task_make() {
   # With several repos, or none, the session starts in the task folder, so
   # the space's doc is linked there for an agent to read.
   if [ "$#" -ne 1 ]; then
-    ln -s "../../$SPACE_DOC" "$tdir/CLAUDE.md"
-    ln -s "../../$SPACE_DOC" "$tdir/AGENTS.md"
+    ln -s ../../SPACE.md "$tdir/CLAUDE.md"
+    ln -s ../../SPACE.md "$tdir/AGENTS.md"
   fi
 }
 

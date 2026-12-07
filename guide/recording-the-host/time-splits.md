@@ -2,7 +2,7 @@
 
 - **Each agent's time, split in three.**
   While recording is on, `task new` and `task build` start `claude` with Claude Code hooks in `--settings=`, which mark the agent's time, for the first start and for `task build --continue`.
-  They are in the one `--settings=` that holds the agent's `statusLine` (see [The Usage section](../mods/usage.md#the-usage-section)), and on `api` its `apiKeyHelper` too.
+  They are in the one `--settings=` that holds the agent's `statusLine` (see [The Usage section](../../herdr/guide/mods/usage.md#the-usage-section)), and on `api` its `apiKeyHelper` too.
   Each hook runs `cli/host-mark <mark> <file>`, which appends one line, `<mark> <time>`, to the file, with the time in seconds since 1970, to the millisecond, from `perl`'s `Time::HiRes`.
   The file is `~/.config/ocnus/host/marks/<space>/<card>.<phase>`, one for each card's phase, which every session of that phase appends to; the space's folder is made with the flag.
   Another harness gets no hooks, and neither does an agent while recording is off or with no `perl`.

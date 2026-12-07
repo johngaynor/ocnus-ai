@@ -25,7 +25,7 @@
     It needs only Read permission.
   - `ocnus linear type <card> <feat|fix|chore|research>`: Any other type comes off; the card's other labels are never touched.
     A missing label is refused, never made.
-    Each type but `research` starts the card's branch name: a research card asks a question, which its agent answers on the card, so it has no branch (see [Research cards](../research-cards.md)).
+    Each type but `research` starts the card's branch name: a research card asks a question, which its agent answers on the card, so it has no branch (see [Tasks: research cards](../../../guide/tasks/research-cards.md)).
   - `ocnus linear section <card> <Specification|Plan|Breakdown|Review|Question|Findings|Notes> [--replace]`: Specification, Plan and Review are folded away, in the form Linear keeps them in, `+++ ## <name>` … `+++` (one written as `>>>` is read the same); the Breakdown is left open, because you read it to approve the card.
     The Review, which the review step writes, comes after the Breakdown, and each later round puts its own in the last one's place with `--replace`.
     A research card has three of its own, which the research step writes in this order: the Question and the Notes folded away, and the Findings left open, because you read them to choose the cards to make and to close the card, so a `#` or `##` heading is refused in them as in the Breakdown.
