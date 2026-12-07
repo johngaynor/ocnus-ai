@@ -38,5 +38,6 @@ When the merge names none in that repo, as a sliced card's merge names none, or 
 Each miss is a row of the `misses` table of the hand-off store, `~/.config/ocnus/ocnus.db`, which the first miss makes.
 [`task report`](task-report.md) lists each merged card's misses under its line, and their total.
 Recording a miss twice records it twice, so each counts in the report.
+[`task replay`](task-replay.md) runs the review step's defect pass again on the work each miss merged, and says which of the bugs it finds now, so that a change to the review step can be judged by the misses it catches.
 
 `task miss` writes to the hand-off store, so a worktree's copy of ocnus refuses it, as it does every command that changes the machine.

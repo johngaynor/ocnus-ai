@@ -304,9 +304,12 @@ headings_of() { awk "$HEADINGS" "$@"; }
 # sorted_lists names in it: by the first link of a row of What's here, or of
 # a line of another group, such as the Tasks group. A line of those groups
 # is a link to its file over the file's title, the text of its # heading,
-# and nothing else. No heading of a README but those of its groups is a
-# heading of a file under its guide folder, so none of the sections those
-# files hold is left in the README.
+# and nothing else. A group's line may link across to a file under the other
+# README's guide folder, as herdr/README.md's Tasks group links the files of
+# guide/tasks that merged_docs names: it is checked for its title, and is no
+# link to a file of the README's own. No heading of a README but those of its
+# groups is a heading of a file under its guide folder, so none of the
+# sections those files hold is left in the README.
 case_readme_index_links_every_guide_file() {
   local readme guide h doc text by group line path title want got twice groups left
   for readme in README.md herdr/README.md; do
@@ -349,6 +352,52 @@ $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$got"))"
     [ -z "$left" ] || fail "$readme still has these headings of sections that files under $guide hold:
 $left"
   done
+}
+
+# merged_docs: the topics whose two files, one under guide/ and one under
+# herdr/guide, a card has made one, a line each, sorted: the one file, from
+# the repo's root, a tab, the file it replaced, a tab, then the group of
+# README.md's index and the group of herdr/README.md's that link to it, each
+# a tab apart. A card that makes another pair one adds it here, at its
+# sorted place.
+merged_docs() {
+  printf '%s\t%s\t%s\t%s\n' \
+    guide/tasks/merge-watch.md herdr/guide/hand-offs/merge-watch.md Tasks Tasks \
+    guide/tasks/permission-prompts.md herdr/guide/hand-offs/permission-prompts.md Tasks Tasks \
+    guide/tasks/task-answer.md herdr/guide/hand-offs/task-answer.md Tasks Tasks \
+    guide/tasks/task-asks.md herdr/guide/hand-offs/task-asks.md Tasks Tasks \
+    guide/tasks/task-brief.md herdr/guide/hand-offs/task-brief.md Tasks Tasks \
+    guide/tasks/task-events.md herdr/guide/hand-offs/task-events.md Tasks Tasks \
+    guide/tasks/task-log.md herdr/guide/hand-offs/task-log.md Tasks Tasks
+}
+
+# group_lines <file> <group>: the lines of the group the README <file> has
+# under the heading "## <group>", that heading alone, up to the next heading.
+group_lines() {
+  awk -v head="## $2" '/^#/ { on = ($0 == head); next } on && /^- /' "$1"
+}
+
+# Each topic merged_docs names has one file, the one under guide/, and the
+# file it replaced is gone. Both READMEs' indexes link to the one file, over
+# its title, from the group merged_docs names in each: README.md's from its
+# own tree, and herdr/README.md's across to it, as ../guide/.
+case_merged_docs_are_one_file_linked_from_both_readmes() {
+  local one gone group herdr_group title list
+  list=$(merged_docs)
+  [ "$list" = "$(printf '%s\n' "$list" | LC_ALL=C sort)" ] || fail "merged_docs is not sorted"
+  while IFS=$'\t' read -r one gone group herdr_group; do
+    [ -f "$ROOT/$one" ] || { fail "$one, the one file of its topic, is not there"; continue; }
+    [ ! -e "$ROOT/$gone" ] || fail "$gone is still there, though $one took its place"
+    case $one in guide/*) ;; *) fail "$one, the one file of its topic, is not under guide/" ;; esac
+    title=$(sed -n '1s/^# //p' "$ROOT/$one")
+    [ -n "$title" ] || { fail "$one does not open with its title"; continue; }
+    group_lines "$ROOT/README.md" "$group" | grep -qxF -- "- [$title]($one)" ||
+      fail "README.md's $group group has no line '- [$title]($one)'"
+    group_lines "$ROOT/herdr/README.md" "$herdr_group" | grep -qxF -- "- [$title](../$one)" ||
+      fail "herdr/README.md's $herdr_group group has no line '- [$title](../$one)'"
+  done <<EOF
+$list
+EOF
 }
 
 # Each README holds its # title, the paragraph that opens it, and its index,
@@ -682,10 +731,13 @@ $problems"
 # sentence per table cell, an item at its sorted place in a list that other
 # cards add to, What's here and the Tasks group among them, and how to find
 # the tests that read a doc, the ones that call docs_files among them. It
-# says that a new feature's docs go in a file of their own, in guide/ or in
-# herdr/guide, with a line in a group of its README's index at its sorted
-# place, and which group is for what in README.md's index and in
-# herdr/README.md's, a group's lines sorting by title, which
+# says that a new feature's docs go in a file of their own, with a line in a
+# group of its README's index at its sorted place, and which tree a topic
+# belongs in: guide/ for the ocnus CLI, and herdr/guide only for what the
+# Herdr setup provides, its mods, its layouts and how the app shows ocnus.
+# A topic has one file, which the other README's index links across to. It
+# says which group is for what in README.md's index and in herdr/README.md's,
+# a group's lines sorting by title, which
 # case_readme_index_links_every_guide_file checks. Beside the rule for a new
 # mod's block in the showcase, it says that the mod gets a docs file of its
 # own in herdr/guide/mods, and a row in What's here at its sorted place.
@@ -696,6 +748,9 @@ case_claude_md_gives_the_docs_rule() {
   for want in 'one sentence per line' 'one sentence per table cell' 'its sorted place' \
     "What's here in \`herdr/README.md\`" 'Tasks group' "search \`test/\` for the file's path" '`docs_files`' \
     "A new feature's docs go in a file of their own" '`guide/`' '`herdr/guide/`' "its README's index" \
+    'A topic about the ocnus CLI, such as its commands, its settings and its steps, goes in `guide/`' \
+    '`herdr/guide/` holds only what the Herdr setup provides' 'its mods, its layouts and how the app shows ocnus' \
+    'A topic has one file, never a copy in each tree' 'links across to the file, over its title' \
     "\`README.md\`'s index" "\`herdr/README.md\`'s index" 'sort by title' \
     '`case_readme_index_links_every_guide_file`'; do
     case $section in *"$want"*) ;; *) fail "CLAUDE.md's Docs section does not say '$want'" ;; esac

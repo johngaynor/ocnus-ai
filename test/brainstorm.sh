@@ -121,9 +121,6 @@ EOF
   chmod +x "$TMP/bin/hc"
 }
 
-# How many terminals herdr-core was asked to start.
-hc_runs() { hc_calls | grep -c '^run ' || true; }
-
 # The terminals herdr-core lists, one argument each, as
 # <address>:<space>:<state>[:<chat ID>[:<title>]]: a terminal labelled as a
 # Brainstorm chat of that space, live or not, with the chat label of the

@@ -21,7 +21,7 @@ ocnus task answer my-space ABC-77 38 merge
   ocnus's watch then records the merge and finishes the task, as it does when you merge on GitHub.
   One in a stack on GitHub is merged with GitHub's asynchronous merge, which GitHub asks for to merge one, and which merges each open pull request below it in the stack too: the command waits for GitHub to say it merged, for up to two minutes, and the watch records the merge of each card it brought in (see [Tasks: stacking slices](stacking-slices.md)).
   When GitHub would not merge one of them as it stands, such as one in conflict, with a required check not passed, behind its base branch or a draft, none is merged: the command names that pull request and why, and exits non-zero.
-  Nothing is forced, and no auto-merge is turned on.
+  Nothing is forced past what protects a branch, and no auto-merge is turned on.
   It needs `gh`, signed in.
   In a repo whose method is a squash or a rebase, the watch records the merge and leaves the task for you to finish, as when you merge that way on GitHub (see [Tasks: `task finish`](task-finish.md)).
 - **The watch's question** about a card it could not start has no agent to take an answer: the card has no task yet.
@@ -29,11 +29,11 @@ ocnus task answer my-space ABC-77 38 merge
   What it says, such as removing a relation in Linear and starting the card, is yours to do.
 
 An answer is for one question, the one the list showed.
-When that question no longer waits, because it was answered in the tab or by an earlier answer, or the agent has asked another since, nothing is sent or merged, and the command says why and exits non-zero.
+When that question no longer waits, because it was answered in the tab or by an earlier answer, or the agent has asked another since, nothing is sent or merged, and the command says why, with the newer question's id when there is one, and exits non-zero.
 The same goes for a question whose agent is not running, with its tab closed or its own shell in the foreground, which the list marks with `agent not running`: an answer goes to a running agent, so start it again in its tab first.
 A merge answered with `merge` needs no agent, and nor does the watch's question.
 An agent still ending its turn is waited for, for half a minute.
-The command exits zero only once the agent has taken the answer, which is once Herdr shows it working again, once the hook of a permission prompt has taken the option, once the pull requests have merged, or, for the watch's question, once the answer is recorded.
+The command exits zero only once the agent has taken the answer, which is once `hc` has sent it and Herdr shows the agent working again, or at a prompt it has come to since, once the hook of a permission prompt has taken the option, once every open pull request has merged, or, for the watch's question, once the answer is recorded.
 
 Only you answer.
 Run from inside the session of an agent ocnus started, `task answer` sends nothing and merges nothing, and says so; `task asks` lists there as anywhere.
@@ -46,3 +46,33 @@ An agent's own options are numbered rows.
 A click runs `task answer` with that option, then shows `✓ Sent`, or what ocnus said when it refused, with the buttons back.
 The last row, Something else, answers nothing: it opens the agent, for you to answer in your own words.
 See [herdr/guide/mods/needs-you.md](../../herdr/guide/mods/needs-you.md#needs-you).
+
+## In detail
+
+- **The hand-off log records your answers too.**
+  When you reply to a question, the agent records a hand-off with `status: answered` and what you said in a few words.
+  `task log` shows how long each step took, and the time a question waited on you as a line of its own, counted in no step.
+  A question with no answer yet shows how long it has been waiting.
+  A step that followed a question with no recorded answer is marked as including the wait.
+- **How `task answer` answers each kind.**
+  An answer that goes to the agent, of an approval, a choice or a merge but `merge` itself, is sent with `hc send` to the terminal of the card's tab whose turn has ended: the write-up phase's tab until the work starts, then the task's.
+  The agent then records the answer itself, and `task answer` records nothing.
+  Any control character in your words but a line break is refused.
+  A permission prompt's option is left for the prompt's hook, which closes the prompt with it (see [Tasks: permission prompts](permission-prompts.md)), and your own words for one are refused, naming its options.
+- **How `merge` merges.**
+  One `gh api graphql` call asks, for the branch of each of the task's worktrees, its newest pull request's state, GitHub's `mergeStateStatus` for it, the commit at its head, and the repo's `viewerDefaultMergeMethod`, the method GitHub's merge button would use for you there.
+  Only when every open one is `CLEAN`, `HAS_HOOKS` or `UNSTABLE` is each merged, with one `mergePullRequest` each, and then the watch is woken.
+  One that is `DIRTY` (in conflict), `BLOCKED` (a required check or review), `BEHIND`, a draft, closed without merging, or not worked out yet stops it with none merged.
+  A repo with no pull request on the task's branch, or one already merged, is passed over.
+- **When it sends and merges nothing.**
+  Besides a question that no longer waits, an agent that is not running and a run from inside an agent's session, it sends and merges nothing, says why and exits non-zero when:
+
+  | When | What it says |
+  |---|---|
+  | The agent is at a prompt in its tab, hit an error, runs a program that reports no status, or is still working after 30 seconds | which |
+  | `hc` refuses the send, or the agent does not start on the answer within 15 seconds | that; in the second case the text may still be in its prompt box |
+  | A permission prompt's terminal is no longer blocked, or its hook has gone | that it no longer waits |
+  | A permission prompt's hook does not take the option within 15 seconds | that the option was withdrawn, so nothing is allowed or refused later |
+
+  An agent's session is one whose `CLAUDE_CODE_AGENT` names one of the phase profiles, or that has `OCNUS_SPACE` or `OCNUS_CARD`, which `task build` sets and the env file cannot.
+  A worktree's copy of ocnus refuses `task answer`, as it does `task hold`.

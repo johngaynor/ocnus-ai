@@ -1,7 +1,7 @@
 # Finishing a task
 
 Once a task's pull requests have merged, one command ends it.
-ocnus's watch runs it once it has recorded the merge, and no agent runs it (see [Hand-offs](hand-offs/merge-watch.md)).
+ocnus's watch runs it once it has recorded the merge, and no agent runs it (see [Tasks: ocnus's watch on the merges](../../guide/tasks/merge-watch.md)).
 So you run it only for a task the watch left, such as one it refused.
 
 ```sh
