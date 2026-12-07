@@ -205,6 +205,11 @@ Usage:
                                        which may be given more than once, records it as related
                                        to each card named, which Linear has to have before
                                        anything is made (--json for programs)
+  ocnus linear project <research card> [<card>...]
+                                       put a research card and each card after it in one
+                                       Linear project: the one the research card is in, or else a
+                                       new one in its team, named after its title; every card is
+                                       read before anything is made
   ocnus linear edit <card> [--title <title>] [--description]
                                        change a card's title, its description, on stdin, or both,
                                        whatever its status, and leave the rest of the card as it is

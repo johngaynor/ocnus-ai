@@ -29,6 +29,7 @@ It opens in Herdr as one
 space, the word Herdr uses for it too, and each of its cards' tabs is there.
 The `ocnus space` commands make, open and list them, and the first argument of every `task` command names one, but for `task ls`, `task log` and `task asks`, where `--all` can stand in its place for every space at once.
 Project means only a Linear project.
+A research card's Linear project is the one `ocnus linear project` puts it in with the follow-up cards made from it, when the human approves three or more of them at once, and marks as ocnus's in its description.
 
 ## Dashboard
 

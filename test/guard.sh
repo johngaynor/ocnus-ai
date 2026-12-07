@@ -113,6 +113,7 @@ case_guard_refuses_linear_changes() {
   refused linear block ABC-122 ABC-121
   refused linear new demo 'Export orders as CSV' <<< "Staff can download the orders they see."
   refused linear new demo --json --team ABC 'Export orders as CSV' <<< "Staff can download the orders they see."
+  refused linear project ABC-120 ABC-130 ABC-131
   refused linear edit ABC-122 --title 'Export orders as CSV or Excel'
   refused linear edit ABC-122 --description <<< "Staff can download the orders they see."
   refused linear edit ABC-122 --title 'Export orders as CSV or Excel' --description <<< "Staff can download the orders they see."

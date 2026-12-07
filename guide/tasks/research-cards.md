@@ -19,7 +19,7 @@ ocnus task new <space> <card>
 - **It reads, searches and runs code, and changes nothing but the card, its task and the cards you approve.**
   The profile has `Bash`, `Read`, `WebSearch` and `WebFetch`, and no `Edit` or `Write`.
   The agent reads the space's repos and the web, and runs code, such as tests that fail, only in the task's worktrees, installing what it needs there the way each repo's docs say, never in a repo's own checkout.
-  It commits and pushes nothing, opens no pull request, changes nothing in Linear but the card's three sections, and makes no card but those you approve.
+  It commits and pushes nothing, opens no pull request, changes nothing in Linear but the card's three sections, makes no card but those you approve, and makes no Linear project but the one that groups them with the card.
 - **It writes three sections on the card**, below its description, which is left as it was.
   The Question says what the card asks and what would count as an answer.
   The Findings open with the answer, or say that none was found and what was tried, and are left open, since you read them to choose the cards to make.
@@ -35,6 +35,14 @@ ocnus task new <space> <card>
   Then the agent writes the Findings again, naming each card made by its ID, and each one you did not approve as not made.
   A card made but not related is never made again: the agent relates the two with the Linear tools, or names both in its hand-off's `flags`, for you to relate in Linear.
   Each card made waits in Backlog for the normal write-up, which `task new` starts: the agent writes none up and starts none.
+- **It groups the cards in a Linear project when you approve three or more.**
+  Once every card you approve is made, when you approved three or more in one answer, or when the card is in a Linear project already, the agent runs `ocnus linear project <card> <each card made>`, without asking you anything more.
+  It puts the card and each card made in one Linear project, which shows how far the follow-up work has got.
+  When the card is in a Linear project already, as when the step runs again on it, the cards go into that one, and no second one is made.
+  Otherwise the Linear project is made in the card's team, named after the card's title without `Research: ` and with its first letter in capitals, and its description, `Follow-up cards of research card <card>, grouped by ocnus.`, marks it as ocnus's.
+  With one or two cards approved, and the card in no Linear project, none is made, and the cards are related to the card alone.
+  The cards are made and related before `linear project` runs, so when the Linear project cannot be made they stay made and related, and the agent's hand-off says in `flags` that it is missing.
+  The Findings name the Linear project, with its link.
 - **The card ends once the cards you approve are made, or when you approve none, or when you tell the agent to cancel it.**
   For a cancel the agent makes no card.
   The agent records `research` `done` with `merged` next, the one next step a research hand-off that is `done` takes.

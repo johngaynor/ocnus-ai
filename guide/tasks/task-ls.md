@@ -17,7 +17,7 @@ With `--all` in the space's place, `ocnus task ls --all` lists every space's ope
 It asks Linear itself, with no agent running.
 `ocnus status` checks the saved key with Linear each time it runs: it says whose the key is when it works, notes when no key is saved or when the key could not be checked, and lists a key Linear rejects as a problem, which makes `status` exit non-zero.
 For a key that works, it also checks whether the key can change cards, by asking Linear to change a card that cannot exist, which changes nothing.
-A key with Read permission alone lists cards, so `task ls` and the Cards panel work with it, but `linear type`, `linear section`, `linear slices`, `linear block`, `linear move`, `linear new` and `linear edit` fail with it, and the card skills fall back to the agent's own Linear tools.
+A key with Read permission alone lists cards, so `task ls` and the Cards panel work with it, but `linear type`, `linear section`, `linear slices`, `linear block`, `linear move`, `linear new`, `linear edit` and `linear project` fail with it, and the card skills fall back to the agent's own Linear tools.
 `status` lists such a key as a problem too, and exits non-zero.
 `linear key` checks the same before it saves a key: it saves one that cannot change cards, then says so.
 Either way, the fix is a key with Write permission, saved with `ocnus linear key`.

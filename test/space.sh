@@ -1193,7 +1193,9 @@ case_spaces_panel_shows_a_space_with_show_js() {
 # for a Linear project. There is no `ocnus
 # project` command to name, no projects mod and no --json key called project
 # but the one `linear read --json` gives a card's Linear project in,
-# "project": {"name"}, which is let through as it is written there.
+# "project": {"name"}, which is let through as it is written there. The one
+# command named for a Linear project, `linear project`, which puts a research
+# card and its follow-up cards in one, is let through by its name too.
 # Each line that says project is read without the Linear project and the old
 # names below, and a line that still says it is named. The glossary is not
 # read for the word, since its entry for space says what project means.
@@ -1222,6 +1224,7 @@ case_words_say_space() {
       -e 's#projects/##g' \
       -e 's/"project": \{"name"\}//g' \
       -e 's/Linear projects?//g' \
+      -e 's/linear project//g' \
       "$f" | grep -n -i project | cut -d: -f1 | while IFS= read -r n; do
         printf '%s:%s: %s\n' "$name" "$n" "$(sed -n "${n}p" "$f")"
       done >>"$TMP/left"

@@ -3,6 +3,7 @@
 - **The skills read and write the card through ocnus.**
   The agent reads the card with one ocnus command, and sets the type, writes each section, makes a sliced card's sub-issues and records the cards that block a card with four more, so the read and the writes go the same way on every run.
   A sixth, which `sdlc-pr` runs once its pull requests are open, moves the card (see [Hand-offs](../../herdr/guide/hand-offs/overview.md)).
+  A seventh, which `sdlc-research` runs once it has made the cards you approve, puts a research card and those cards in one Linear project (see [Tasks: research cards](research-cards.md)).
   The agent's own Linear tools are for when ocnus cannot read or write the card, and for other reads, such as a related card:
 
   | Command | What it does |
@@ -12,6 +13,7 @@
   | `ocnus linear section <card> <Specification\|Plan\|Breakdown\|Review\|Question\|Findings\|Notes> [--replace]` | Adds the section, its body on stdin, below the description. |
   | `ocnus linear slices <card>` | Makes the card's slices, given on stdin, as its sub-issues, in order: for each slice a line `<n>. <name>`, and its description indented below it. |
   | `ocnus linear block <card> <blocker>...` | Records in Linear that each blocker given blocks the card: a relation of the kind blocks, from the blocker to the card, as `linear slices` makes between slices. |
+  | `ocnus linear project <research card> [<card>...]` | Puts the research card and each card after it in one Linear project: the one the research card is in, or else a new one in its team, named after its title without `Research: `. |
   | `ocnus linear move <card> <approved\|started\|review\|done\|canceled>` | Moves the card forward to its team's first not-started status (Todo in Lab, Ready for Dev in PHY), its first started status (In Progress), its last started one (In Review), or its first completed one (Done), or cancels a card that is still open, to its first canceled status (Canceled), each picked by its kind and its place in the team's order, not by its name. |
 
   - `ocnus linear read <card> [--json]`: A comment an app made is the app's.
@@ -44,6 +46,13 @@
     A run that stopped partway says what it recorded and why it stopped, and is finished by running it again with the same cards.
     It records nothing when a card ID is not one, or when a blocker is the card itself.
     `sdlc-breakdown` runs it once the card is approved, for the cards a card or its slices depend on, and for a card in Todo that needs this one first.
+  - `ocnus linear project <research card> [<card>...]`: Every card is read first, so a card Linear does not have, or a card given that is in another Linear project, makes nothing.
+    A Linear project it makes has the description `Follow-up cards of research card <card>, grouped by ocnus.`, which marks it as ocnus's.
+    It puts the research card in it first, then each card given, in the order given, each once, and leaves a card in it already as it is.
+    It prints the name of the Linear project and its link, then a line for each card, which says whether the command put it in or found it there already.
+    A Linear project that Linear does not make, or makes otherwise than asked, gets no card.
+    Once it is there, a card not put in it stops the command, which names the cards in it and those not, with its link, for the rest to be put in it in Linear rather than by a run again.
+    `sdlc-research` runs it when you approve three or more cards in one answer, or when the research card is in a Linear project already (see [Tasks: research cards](research-cards.md)).
   - `ocnus linear move <card> <approved|started|review|done|canceled>`: `approved` moves each of the card's sub-issues after it the same way, by its own team's statuses, and is the move your approval makes.
     For a slice, `started` and `done` move the card it was sliced from after it the same way: `started` as `task start` does, and `done` as the merge does, only once the slice is closed and every other sub-issue of that card is closed too, done, canceled or a duplicate.
     For a card it was sliced from of a team with a map, a sub-issue whose merge ocnus has recorded counts as closed, wherever the map has put it, but `done` records no merge itself, as recording a merge does.
@@ -56,7 +65,7 @@
     `canceled` is the one move that does not go forward: it takes a card that is still open, whatever status it is in, and that card alone, to its team's first canceled status, as the build agent does when you have it cancel a slice built on a pull request closed without merging (see [Tasks: stacking slices](stacking-slices.md)).
     A move that cannot be made, such as with Linear out of reach or a key without Write permission, exits non-zero, saying which card was not moved and why; the other cards still move.
 
-  The five that write read back what Linear saved before they say they are done: one type, the one asked for; the section there once, and the text above it as it was; each slice made a sub-issue of the card, with the slice's name and the card's type, and each blocker added; each blocker `linear block` records, from the blocker to the card; the card in the status it was moved to.
-  All five need your key to have Write permission.
+  The six that write read back what Linear saved before they say they are done: one type, the one asked for; the section there once, and the text above it as it was; each slice made a sub-issue of the card, with the slice's name and the card's type, and each blocker added; each blocker `linear block` records, from the blocker to the card; the Linear project `linear project` makes, and each card in it; the card in the status it was moved to.
+  All six need your key to have Write permission.
   With no key saved, or a key Linear rejects, the skills read the card, and write the type and the sections, make the slices and record the blockers, with the agent's Linear tools instead, and say so in the hand-off's flags; the card is not moved then, and `sdlc-pr` says so.
   `sdlc-review` writes the Review with them, and `sdlc-breakdown` the Breakdown, the slices and the blockers, when Linear answers the write with an error too, as it does for a key without Write permission.

@@ -1,11 +1,11 @@
 ---
 name: sdlc-research
-description: Answer the question a Linear card typed research asks, by reading the space's repos, running code such as tests in the worktrees of the card's task, and searching the web, then writing on the card the Question, what would count as an answer, the Findings, with the cards they propose to build, and the Notes they rest on, asking the human once which of those cards to make or whether to look further, and making the ones they approve, each related to the card. Use this when `ocnus task new` starts a research card, and whenever asked to research, investigate or answer a research card, even if the request only says "research ABC-123". It runs code only in the card's task, which is thrown away once the card is closed, changes none of the space's own checkouts, makes no card the human has not approved, commits and pushes nothing, and opens no pull request.
+description: Answer the question a Linear card typed research asks, by reading the space's repos, running code such as tests in the worktrees of the card's task, and searching the web, then writing on the card the Question, what would count as an answer, the Findings, with the cards they propose to build, and the Notes they rest on, asking the human once which of those cards to make or whether to look further, and making the ones they approve, each related to the card, and grouped with it in one Linear project when they approve three or more. Use this when `ocnus task new` starts a research card, and whenever asked to research, investigate or answer a research card, even if the request only says "research ABC-123". It runs code only in the card's task, which is thrown away once the card is closed, changes none of the space's own checkouts, makes no card the human has not approved, commits and pushes nothing, and opens no pull request.
 ---
 
 # Research a card
 
-A research card asks a question instead of asking for a change: how something works, why something happens, or which way to go. The research step is its one step, and it takes the write-up phase's place. There is no define, plan or breakdown, no build phase and no pull request. The step reads the space's repos and the web, runs code where reading would not settle it, in a task `ocnus task new` made for the card, writes what it found on the card, with the cards it proposes to build from it, and asks the human once which of those cards to make, or whether to look further. It makes the ones they approve, each related to the card, in the Backlog of the card's team, where they wait for the normal write-up. Once it has, or once they approve none, the card is Done in Linear, its task is thrown away and its tab closes.
+A research card asks a question instead of asking for a change: how something works, why something happens, or which way to go. The research step is its one step, and it takes the write-up phase's place. There is no define, plan or breakdown, no build phase and no pull request. The step reads the space's repos and the web, runs code where reading would not settle it, in a task `ocnus task new` made for the card, writes what it found on the card, with the cards it proposes to build from it, and asks the human once which of those cards to make, or whether to look further. It makes the ones they approve, each related to the card, in the Backlog of the card's team, where they wait for the normal write-up, and when they approve three or more, it groups them with the card in one Linear project, which shows how far the follow-up work has got. Once it has, or once they approve none, the card is Done in Linear, its task is thrown away and its tab closes.
 
 The human reads the card, not the session. So everything they need goes on the card: the question as you took it, what would count as an answer, the answer, and the material it rests on. Write it so that someone who never saw this session can check each claim from the card alone.
 
@@ -14,7 +14,7 @@ The human reads the card, not the session. So everything they need goes on the c
 - **Run code only in the card's task.** `ocnus task new` made it for this card, from each repo's latest default branch: a worktree of each of the space's repos, detached there, so that it is on no branch. Run tests and scripts in those worktrees, and install what they need into the worktree, the way the repo's docs say, such as its dependencies. Never run code in a repo's own checkout, the folder the space's links lead to, and install nothing on the machine itself, such as with `brew` or a global `npm install`.
 - **Change nothing in the space but the task.** Your profile has no Edit or Write tool: edit no file yourself, and change no repo's own checkout. What your runs write, such as a test's output or compiled files, stays in the task's worktrees, and goes with them when the task is thrown away. Run no git command that changes a repo rather than the worktree it runs in, such as `git fetch`, `git pull` or `git stash`, and leave each worktree on no branch, so that the task is thrown away whole.
 - **Commit nothing. Push nothing and open no pull request.** Make no branch, worktree or task of your own, and don't run `ocnus task start`.
-- **Change nothing in Linear but this card's three sections, and make no card but those the human approves**, each with the commands below. Leave the card's description and type, and every card there was before, as they are.
+- **Change nothing in Linear but this card's three sections, make no card but those the human approves, and make no Linear project but the one that groups them with this card**, each with the commands below. Leave the card's description and type, and every card there was before, as they are, but for putting this card in that Linear project.
 
 ## Before you start
 
@@ -135,7 +135,15 @@ EOF
 
 The title is one argument, in quotes, and the description is on stdin. The command reads this card first, so that it makes nothing when Linear does not have it, then makes the new card in the team's Backlog and records in Linear that it is related to this card, reading each back before it says it is done. It prints the new card's ID, as in `Made ABC-130 in Backlog: …`, its link, then `ABC-130 is now related to <card ID>`. A card you made waits in Backlog for the normal write-up: don't write it up or start it.
 
-Once each approved card is made, write the Findings again, with `--replace`, naming each card made by its ID before its title, and saying of each card the human did not approve that it was not made:
+**Group them in a Linear project.** Once every approved card is made, put this card and the cards you made in one Linear project, without a question of its own, when the human approved three or more cards in this answer, or when `ocnus linear read <card ID>` names a Linear project this card is in already, such as the one an earlier round made:
+
+```
+ocnus linear project <card ID> <each card made, by its ID, in the order made>
+```
+
+With one or two cards approved, and this card in no Linear project, run no `linear project`: the cards are related to this card, and that is all. The command reads this card and each card given first. When this card is in a Linear project, it uses that one and makes none, and otherwise it makes one in this card's team, named after this card's title without "Research: ", whose description marks it as ocnus's. Then it puts this card and each card given in it, reading each back, and prints the name of the Linear project, its link and a line for each card. The cards are made and related before it runs, so they stay made and related when it fails: If something goes wrong says what to do then.
+
+Then write the Findings again, with `--replace`, naming each card made by its ID before its title, and saying of each card the human did not approve that it was not made. When the cards are in a Linear project, a line above the list names it, with its link:
 
 ```
 ocnus linear section <card ID> Findings --replace <<'EOF'
@@ -144,6 +152,8 @@ ocnus linear section <card ID> Findings --replace <<'EOF'
 …
 
 ### Proposed cards
+
+The cards made are in the Linear project <name>: <link>
 
 1. **ABC-130 <title>**: <what to change>. <why>.
 2. **<title>**, not made: …
@@ -159,7 +169,7 @@ ocnus task handoff <space> <card ID> <<'EOF'
 step: research
 status: done
 next: merged
-summary: <the answer in a sentence, the cards made, by their IDs, and how many rounds it took, or that the human canceled the card, and why>
+summary: <the answer in a sentence, the cards made, by their IDs, the Linear project they are in, by its name, if any, and how many rounds it took, or that the human canceled the card, and why>
 closed: <done, or canceled when the human said to cancel the card>
 EOF
 ```
@@ -214,6 +224,8 @@ EOF
 | `ocnus linear` says it could not reach Linear as it reads the card or writes a section | Run it once more. It reads the card before it writes, so it can't add a section twice. If it then says the card already has the section, the first try got through |
 | `ocnus linear new` stops without saying whether it made the card, as when it could not reach Linear, or when Linear's answer did not show the card made | Unlike a section, a card can be made twice, and the try that stopped may have made it. Look for it before you run the command again: on this card's `Related:` lines, which `ocnus linear read <card ID>` shows, and in the team's Backlog, by its title, with the Linear tools. Run it again only when the card is in neither, and relate one in the Backlog alone as the next row says |
 | `ocnus linear new` says it made the card, but not that it is related to this card | Don't make it again: it would be made twice. Relate the two with the Linear tools, as a relation of the kind related. If you can't, name both cards in `flags`, so that the human relates them in Linear. When it says the card is not as asked, such as in another status, say that in `flags` too. Either way, the Findings name the card made by its ID |
+| `ocnus linear project` says it could not make the Linear project, or that Linear's answer did not show it made | Leave the cards as they are: they are made and related to this card, so make none of them again. When it says Linear may have made it all the same, look for it by its name with the Linear tools, and run the command again only when it is not there. Otherwise hand off without it, and say in `flags` that the Linear project is missing, with what the command said and the cards made, so that the human can group them in Linear |
+| `ocnus linear project` says it made the Linear project, or found this card's, but did not put a card in it | Don't run it again. Put each card it names as not in it there with the Linear tools. If you can't, name the Linear project and those cards in `flags`, so that the human puts them in it in Linear. Either way, the Findings name the Linear project |
 | `ocnus linear section` says the text above the section changed | Put it back from what you read at the start of this run, with the Linear tools, and tell the human |
 | `ocnus linear section` refuses the Findings for a line that starts a heading | Make it a `###` heading, and write the Findings again |
 | The collapsed section shows as plain `>>>` text | Leave the content as it is and tell the human. Don't keep reformatting it |

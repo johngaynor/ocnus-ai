@@ -172,3 +172,73 @@ case_define_stops_on_a_research_card() {
   case $row in *'`failed`'*) ;; *) fail "sdlc-define does not stop with failed on a research card: $row" ;; esac
   case $row in *'ocnus task new'*) ;; *) fail "sdlc-define does not say to start a research card with task new: $row" ;; esac
 }
+
+# --- grouping the cards made in a project -----------------------------------
+
+# sdlc-research section <n>: the section, from its heading to the next one.
+research_section() {
+  awk -v n="$1" '/^## / { if (on) exit } index($0, "## " n ". ") == 1 { on = 1 } on' \
+    "$REPO/skills/sdlc-research/SKILL.md"
+}
+
+# When the human approves three or more cards in one answer, section 6
+# groups them with the card in one Linear project with `ocnus linear
+# project`, once each card is made with `linear new --related`, and asks
+# no question of its own for it. The Findings name the project, with its
+# link, its section 7 summary names it, and the rule on what the step
+# changes in Linear allows it.
+case_research_groups_three_or_more_cards_in_a_project() {
+  local six text want new project
+  six=$(research_section 6)
+  [ -n "$six" ] || { fail "sdlc-research has no section 6"; return; }
+  for want in 'when the human approved three or more cards in this answer' 'without a question of its own' \
+      'Once every approved card is made' 'ocnus linear project <card ID> <each card made, by its ID, in the order made>' \
+      'named after this card'"'"'s title without "Research: "' 'marks it as ocnus'"'"'s' \
+      'The cards made are in the Linear project <name>: <link>'; do
+    case $six in *"$want"*) ;; *) fail "sdlc-research's section 6 does not say: $want" ;; esac
+  done
+  new=$(grep -n -m 1 -F 'ocnus linear new <space> --team' <<< "$six" | cut -d: -f1)
+  project=$(grep -n -m 1 -F 'ocnus linear project <card ID>' <<< "$six" | cut -d: -f1)
+  [ -n "$new" ] && [ -n "$project" ] && [ "$new" -lt "$project" ] ||
+    fail "sdlc-research's section 6 does not run linear project after linear new --related"
+  case $six in *'status: needs-human'* | *'question:'*) fail "sdlc-research's section 6 asks a question of its own" ;; esac
+  text=$(research_skill | tr '\n' ' ')
+  for want in 'make no Linear project but the one that groups them with this card' \
+      'the Linear project they are in, by its name, if any' 'grouped with it in one Linear project when they approve three or more'; do
+    case $text in *"$want"*) ;; *) fail "sdlc-research does not say: $want" ;; esac
+  done
+}
+
+# With one or two cards approved, and no project on the card, no project is
+# made. A card in a project already, as linear read shows, has the cards
+# made put in that one, and no second one is made.
+case_research_makes_a_project_only_for_three_or_more_or_the_one_there() {
+  local six want
+  six=$(research_section 6)
+  [ -n "$six" ] || { fail "sdlc-research has no section 6"; return; }
+  for want in 'With one or two cards approved, and this card in no Linear project, run no `linear project`' \
+      'when `ocnus linear read <card ID>` names a Linear project this card is in already' \
+      'it uses that one and makes none'; do
+    case $six in *"$want"*) ;; *) fail "sdlc-research's section 6 does not say: $want" ;; esac
+  done
+}
+
+# A project that is not made leaves the cards made and related, and the
+# hand-off's flags say the project is missing. A card not put in the
+# project is put there with the Linear tools, or named in the flags, and the
+# command is never run again for it.
+case_research_keeps_the_cards_when_the_project_fails() {
+  local row
+  row=$(grep -E '^\| `ocnus linear project` says it could not make the Linear project' "$REPO/skills/sdlc-research/SKILL.md")
+  [ -n "$row" ] || { fail "sdlc-research has no row for a project not made"; return; }
+  case $row in
+    *'made and related'*'make none of them again'*'`flags`'*'the Linear project is missing'*) ;;
+    *) fail "sdlc-research's row for a project not made does not keep the cards and flag it: $row" ;;
+  esac
+  row=$(grep -E '^\| `ocnus linear project` says it made the Linear project' "$REPO/skills/sdlc-research/SKILL.md")
+  [ -n "$row" ] || { fail "sdlc-research has no row for a card not put in the project"; return; }
+  case $row in
+    *"Don't run it again"*'Linear tools'*'`flags`'*) ;;
+    *) fail "sdlc-research's row for a card not put in the project does not say what to do: $row" ;;
+  esac
+}

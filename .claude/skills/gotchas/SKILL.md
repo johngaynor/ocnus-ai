@@ -52,7 +52,7 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
   Over 10,000, it refuses the question with "Query too complex", whatever the answer would have been: `linear new` asked for a team with no `first:`, which cost about 17,600 points, and no card could be made.
   Give each list in a question a `first:` no bigger than the answer needs, as `teams(first: 1, …)` does for a team by its key.
   `question_cost`, in `test/shared/linear.sh`, counts what a sent question costs, as in `sent_body 1 | question_cost`.
-  It checks only some of the questions in `cli/lib`: those of `linear new`, in `test/linear-new.sh`, and of `linear place`, in `test/linear-slices.sh`.
+  It checks only some of the questions in `cli/lib`: those of `linear new`, in `test/linear-new.sh`, of `linear place`, in `test/linear-slices.sh`, and of `linear project`, in `test/linear-project.sh`.
   So a question added or changed in `cli/lib` gets a test case that checks its cost the same way.
   (ae81dcb, 4788730)
 
