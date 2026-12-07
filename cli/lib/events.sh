@@ -2,13 +2,13 @@
 # cli/ocnus.
 
 # The list is read from three places, and nothing is written to any of them:
-#   - the card's steps, from the hand-off store through log_view
-#     (handoff.sh), so that they cannot disagree with `task log`. A step is
-#     each time the card was in it, as `host report --card` has it
-#     (host_card, in host.sh), so that the Trace's layers line up: hand-offs
-#     of one step in a row, from the hand-off before the first to the last.
-#     The step under way is open and runs to now. `new` and `start` have no
-#     entry.
+#   - the card's steps, from the hand-off store through log_steps
+#     (handoff.sh), which reads log_view, so that they cannot disagree with
+#     `task log`, and which `host report --card` (host_card, in host.sh)
+#     reads too, so that the Trace's layers line up. A step is each time the
+#     card was in it: hand-offs of one step in a row, from the hand-off
+#     before the first to the last. The step under way is open and runs to
+#     now. `new` and `start` have no entry.
 #   - the card's sessions, which `task new` and `task build` record as they
 #     start its agents (card_sessions, in sessions.sh): when each started,
 #     its phase and its session ID.
@@ -405,10 +405,8 @@ task_events() {
 # many hand-offs it has; news, the second of each `new` row, which begins a
 # run; and steps, each with its number n, its run, the step, the seconds it
 # started and ended, s and e, and whether it is open. With no store it has
-# none. The steps are worked out as host_card works them out, from the same
-# view, so that a step here is the step there: the start step is no step,
-# so neither is the question ocnus's watch asks about a card it could not
-# start, nor the human's answer to it.
+# none. The steps are log_steps' (handoff.sh), which host_card reads too, so
+# that a step here is the step there.
 #   events_base <space> <card>
 events_base() {
   local now
@@ -417,31 +415,7 @@ events_base() {
     return 0
   fi
   now=$(date +%s)
-  store "$STORE" "$(log_view "$1" "$2"),
-    flagged(id, run, step, kind, status, next, after, t, prev_t, first) as (
-      select id, run, step, kind, status, next, after,
-        cast(strftime('%s', at) as integer), cast(strftime('%s', prev_at) as integer),
-        case when lag(step) over (order by id) is step then 0 else 1 end
-      from shown),
-    grouped(id, run, step, kind, status, next, after, t, prev_t, g) as (
-      select id, run, step, kind, status, next, after, t, prev_t,
-        sum(first) over (order by id rows between unbounded preceding and current row)
-      from flagged),
-    spans(g, first_id, last_id) as (
-      select g, min(id), max(id) from grouped where kind != 'start' and step != 'start' group by g),
-    latest(run, step, t, under) as (
-      select run, step, t, case when step = 'start' and status <> 'done' then null
-        when status in ('answered', 'needs-human') then step
-        when status = 'done' and coalesce(next, '') not in ('', 'start', 'setup', 'merged') then next end
-      from grouped where after is null),
-    ended(o, run, step, s, e, open) as (
-      select sp.g, l.run, l.step, coalesce(f.prev_t, f.t), l.t, l.after is null and l.step is u.under
-      from spans sp join grouped f on f.id = sp.first_id join grouped l on l.id = sp.last_id left join latest u on 1
-      union all
-      select (select max(g) from grouped) + 1, run, under, t, t, 1 from latest
-      where under is not null and under is not step),
-    steps(n, run, step, s, e, open) as (
-      select row_number() over (order by o), run, step, s, case when open then max($now, e) else e end, open from ended)
+  store "$STORE" "$(log_steps "$1" "$2" "$now")
     select json_object('rows', (select count(*) from shown),
       'news', json((select json_group_array(cast(strftime('%s', at) as integer)) from shown where step = 'new')),
       'steps', json((select json_group_array(json(entry)) from (
