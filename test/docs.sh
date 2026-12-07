@@ -14,6 +14,7 @@
 ONE_SENTENCE_PER_LINE='
 CLAUDE.md
 README.md
+REVIEW.md
 herdr/README.md
 '
 
@@ -31,6 +32,7 @@ STATUS_GROUP='## Status'
 SETTING_UP_A_MACHINE_GROUP='## Setting up a machine'
 SPACES_GROUP='## Spaces'
 RELEASING_GROUP='## Releasing'
+SENSITIVE_PATHS='## Sensitive paths'
 WORKING_ON_OCNUS_LIST='runs only the commands that read:'
 WORKING_ON_OCNUS=guide/tasks/working-on-ocnus.md
 
@@ -51,6 +53,7 @@ sorted_lists() {
     README.md "$TASKS_GROUP" title \
     README.md "$HOST_GROUP" title \
     README.md "$RELEASING_GROUP" title \
+    REVIEW.md "$SENSITIVE_PATHS" code \
     "$WORKING_ON_OCNUS" "$WORKING_ON_OCNUS_LIST" code \
     herdr/README.md "$WHATS_HERE" code \
     herdr/README.md "$SETTING_UP_GROUP" title \

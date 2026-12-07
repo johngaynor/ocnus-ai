@@ -115,6 +115,10 @@ reviewer found.
 A Critical or Important finding sends the work back to the build step, as a Done when item not met does, and a Minor one sends nothing back.
 The Findings, with a capital F, are something else: the section the research step writes on a research card.
 
+**The risk tier** is high, normal or low: how much care a change calls for, which the review step sets each round from the files the change touches, never from the card.
+It is high when a file matches a path the repo's `REVIEW.md` lists as sensitive, low when every file is documentation, and normal otherwise.
+A high-tier change gets a second defect pass on its sensitive files alone, and its pull request asks the human to read their diff in full.
+
 ## Chain
 
 What starts a card once the cards that block it are done, so that the human

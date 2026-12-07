@@ -27,12 +27,13 @@ next: plan
 summary: Set the type to feat.' || fail "could not make the store"
 }
 
-# Put a hand-off straight into the store, at a set time.
-#   hand_row <space> <card> <time> <step> <status> [<next>]
+# Put a hand-off straight into the store, at a set time, with the risk tier
+# the review step set when one is given.
+#   hand_row <space> <card> <time> <step> <status> [<next>] [<risk>]
 hand_row() {
-  sqlite3 "$HOME/.config/ocnus/ocnus.db" "insert into handoffs (at, space, card, step, status, next, answer)
+  sqlite3 "$HOME/.config/ocnus/ocnus.db" "insert into handoffs (at, space, card, step, status, next, answer${7:+, risk})
     values ('$3', '$1', '$2', '$4', '$5', nullif('${6:-}', ''),
-      case when '$5' = 'answered' then 'yes' end);" || fail "could not put $2's $4 $5 row at $3"
+      case when '$5' = 'answered' then 'yes' end${7:+, '$7'});" || fail "could not put $2's $4 $5 row at $3"
 }
 
 # The cards of the report's cases, each a line of its rows: the time, then
@@ -139,8 +140,8 @@ case_report_gives_each_cards_rounds_questions_and_waits() {
   report_cards
   report_run demo
   [ "$out" = "Cards merged in 'demo' from 2026-10-30 12:00 to 2026-11-29 12:00 (30d), newest first:
-  ABC-2  merged 2026-11-25 10:00  not reviewed      1 question    waited 2m 00s
-  ABC-1  merged 2026-11-20 16:00  2 review rounds   2 questions   waited 15m 00s
+  ABC-2  merged 2026-11-25 10:00  not reviewed      no risk tier  1 question    waited 2m 00s
+  ABC-1  merged 2026-11-20 16:00  2 review rounds   no risk tier  2 questions   waited 15m 00s
 In all, 2 cards:
   review rounds to pass  2 over 1 reviewed card, 2.0 per reviewed card
   questions              3, 1.5 per card
@@ -154,15 +155,15 @@ case_report_takes_each_kind_of_period() {
   report_cards
   report_run demo 7d
   report_has "Cards merged in 'demo' from 2026-11-22 12:00 to 2026-11-29 12:00 (7d), newest first:"
-  report_has '  ABC-2  merged 2026-11-25 10:00  not reviewed      1 question    waited 2m 00s'
+  report_has '  ABC-2  merged 2026-11-25 10:00  not reviewed      no risk tier  1 question    waited 2m 00s'
   case $out in *ABC-1*) fail "7d holds ABC-1, which merged before it: $out" ;; esac
   report_run demo 2026-11-20
   report_has "Cards merged in 'demo' from 2026-11-20 00:00 to 2026-11-21 00:00 (2026-11-20), newest first:"
-  report_has '  ABC-1  merged 2026-11-20 16:00  2 review rounds   2 questions   waited 15m 00s'
+  report_has '  ABC-1  merged 2026-11-20 16:00  2 review rounds   no risk tier  2 questions   waited 15m 00s'
   case $out in *ABC-2*) fail "2026-11-20 holds ABC-2, which merged after it: $out" ;; esac
   report_run demo 2026-09-01..2026-11-20
-  report_has '  ABC-1  merged 2026-11-20 16:00  2 review rounds   2 questions   waited 15m 00s'
-  report_has '  ABC-3  merged 2026-10-01 12:00  1 review round    1 question    waited 1h 00m'
+  report_has '  ABC-1  merged 2026-11-20 16:00  2 review rounds   no risk tier  2 questions   waited 15m 00s'
+  report_has '  ABC-3  merged 2026-10-01 12:00  1 review round    no risk tier  1 question    waited 1h 00m'
   report_has 'In all, 2 cards:'
   report_has '  review rounds to pass  3 over 2 reviewed cards, 1.5 per reviewed card'
   report_has '  waiting on the human   1h 15m, 37m 30s per card'
@@ -171,8 +172,8 @@ case_report_takes_each_kind_of_period() {
   hand_row demo ABC-7 2026-11-29T12:00:00Z pr done merged
   report_run demo 2026-11-29
   report_has "Cards merged in 'demo' from 2026-11-29 00:00 to 2026-11-29 12:00 (2026-11-29), newest first:"
-  report_has '  ABC-7  merged 2026-11-29 12:00  not reviewed      no question   no wait'
-  report_has '  ABC-6  merged 2026-11-29 11:00  not reviewed      no question   no wait'
+  report_has '  ABC-7  merged 2026-11-29 12:00  not reviewed      no risk tier  no question   no wait'
+  report_has '  ABC-6  merged 2026-11-29 11:00  not reviewed      no risk tier  no question   no wait'
   report_has '  review rounds to pass  no card was reviewed'
   report_has '  questions              0, 0.0 per card'
   report_has '  waiting on the human   0s, 0s per card'
@@ -185,15 +186,15 @@ case_report_all_covers_every_space() {
   report_cards
   report_run --all
   [ "$out" = "Cards merged in every space from 2026-10-30 12:00 to 2026-11-29 12:00 (30d), newest first:
-  web   ABC-9  merged 2026-11-27 09:00  1 review round    no question   no wait
-  demo  ABC-2  merged 2026-11-25 10:00  not reviewed      1 question    waited 2m 00s
-  demo  ABC-1  merged 2026-11-20 16:00  2 review rounds   2 questions   waited 15m 00s
+  web   ABC-9  merged 2026-11-27 09:00  1 review round    no risk tier  no question   no wait
+  demo  ABC-2  merged 2026-11-25 10:00  not reviewed      no risk tier  1 question    waited 2m 00s
+  demo  ABC-1  merged 2026-11-20 16:00  2 review rounds   no risk tier  2 questions   waited 15m 00s
 In all, 3 cards:
   review rounds to pass  3 over 2 reviewed cards, 1.5 per reviewed card
   questions              3, 1.0 per card
   waiting on the human   17m 00s, 5m 40s per card" ] || fail "the report on every space is not as it should be: $out"
   report_run web 30d
-  report_has '  ABC-9  merged 2026-11-27 09:00  1 review round    no question   no wait'
+  report_has '  ABC-9  merged 2026-11-27 09:00  1 review round    no risk tier  no question   no wait'
   case $out in *ABC-1* | *ABC-2*) fail "web's report holds demo's cards: $out" ;; esac
 }
 
@@ -207,9 +208,9 @@ case_report_json_gives_the_same_cards_and_totals() {
   report_holds '.spaces == ["demo"] and .period == "30d"
     and .from == "2026-10-30T12:00:00Z" and .to == "2026-11-29T12:00:00Z"' 'the JSON does not give the period'
   report_holds '.cards == [
-      {space: "demo", card: "ABC-2", merged: "2026-11-25T10:00:00Z", rounds: null, questions: 1,
+      {space: "demo", card: "ABC-2", merged: "2026-11-25T10:00:00Z", rounds: null, risk: null, questions: 1,
         waited_seconds: 120, waited: "2m 00s"},
-      {space: "demo", card: "ABC-1", merged: "2026-11-20T16:00:00Z", rounds: 2, questions: 2,
+      {space: "demo", card: "ABC-1", merged: "2026-11-20T16:00:00Z", rounds: 2, risk: null, questions: 2,
         waited_seconds: 900, waited: "15m 00s"}]' 'the JSON does not give each card'
   report_holds '.totals == {cards: 2, reviewed: 1, rounds: 2, rounds_per_reviewed: 2, questions: 3,
       questions_per_card: 1.5, waited_seconds: 1020, waited: "17m 00s",
@@ -218,6 +219,60 @@ case_report_json_gives_the_same_cards_and_totals() {
   report_holds '.spaces == ["demo", "web"] and ([.cards[] | .space + " " + .card] == ["web ABC-9", "demo ABC-2", "demo ABC-1"])
     and .totals.cards == 3 and .totals.rounds_per_reviewed == 1.5 and .totals.questions_per_card == 1
     and .totals.waited_per_card_seconds == 340' 'the JSON on every space does not give every card'
+}
+
+# Each card's risk tier is the one its last review done row with a tier
+# gives, high, normal or low, and none for a card with no such row, in words
+# and in JSON. ABC-11's tier went from normal to high between its two rounds,
+# and ABC-15's last round has no tier, so it keeps the one before.
+case_report_gives_each_cards_risk_tier() {
+  report_spaces
+  hand_row demo ABC-11 2026-11-26T08:00:00Z review done build normal
+  hand_row demo ABC-11 2026-11-26T09:00:00Z review done pr high
+  hand_row demo ABC-11 2026-11-26T10:00:00Z pr done merged
+  hand_row demo ABC-12 2026-11-27T09:00:00Z review done pr low
+  hand_row demo ABC-12 2026-11-27T10:00:00Z pr done merged
+  hand_row demo ABC-13 2026-11-28T09:00:00Z review done pr normal
+  hand_row demo ABC-13 2026-11-28T10:00:00Z pr done merged
+  hand_row demo ABC-14 2026-11-28T11:00:00Z review done pr
+  hand_row demo ABC-14 2026-11-28T12:00:00Z pr done merged
+  hand_row demo ABC-15 2026-11-25T08:00:00Z review done pr low
+  hand_row demo ABC-15 2026-11-25T09:00:00Z pr done review
+  hand_row demo ABC-15 2026-11-25T09:30:00Z review done pr
+  hand_row demo ABC-15 2026-11-25T10:00:00Z pr done merged
+  # A tier recorded after the merge is not the card's.
+  hand_row demo ABC-14 2026-11-28T13:00:00Z review done pr high
+  report_run demo
+  report_has '  ABC-14  merged 2026-11-28 12:00  1 review round    no risk tier  no question   no wait'
+  report_has '  ABC-13  merged 2026-11-28 10:00  1 review round    normal risk   no question   no wait'
+  report_has '  ABC-12  merged 2026-11-27 10:00  1 review round    low risk      no question   no wait'
+  report_has '  ABC-11  merged 2026-11-26 10:00  2 review rounds   high risk     no question   no wait'
+  report_has '  ABC-15  merged 2026-11-25 10:00  1 review round    low risk      no question   no wait'
+  report_run demo --json
+  report_holds '[.cards[] | {card, risk}] == [{card: "ABC-14", risk: null}, {card: "ABC-13", risk: "normal"},
+      {card: "ABC-12", risk: "low"}, {card: "ABC-11", risk: "high"}, {card: "ABC-15", risk: "low"}]' \
+    'the JSON does not give each card its tier'
+}
+
+# A store made before the risk line has no column for it: the report reads
+# it as it is, every card with no tier, and changes nothing.
+case_report_reads_a_store_from_before_the_risk_line() {
+  report_spaces
+  local db=$HOME/.config/ocnus/ocnus.db sum
+  rm -f "$db"
+  sqlite3 -init /dev/null "$db" 'create table handoffs (
+    id integer primary key, at text not null, space text not null,
+    card text not null, step text not null, status text not null,
+    next text, summary text, flags text, question text, options text,
+    answer text, reason text, approved text, closed text);' || fail "could not make a store as it was before"
+  hand_row demo ABC-11 2026-11-26T09:00:00Z review done pr
+  hand_row demo ABC-11 2026-11-26T10:00:00Z pr done merged
+  sum=$(cksum < "$db")
+  report_run demo
+  report_has '  ABC-11  merged 2026-11-26 10:00  1 review round    no risk tier  no question   no wait'
+  report_run demo --json
+  report_holds '.cards[0].risk == null' 'the JSON gives a tier from a store with none'
+  [ "$(cksum < "$db")" = "$sum" ] || fail "the report changed a store from before"
 }
 
 # A period with no card merged in it says so, in words and in JSON, and so
@@ -291,7 +346,7 @@ case_report_is_in_the_help_and_the_docs() {
   grep -qF "[Tasks: \`task report\`]($doc)" "$ROOT/README.md" || fail "README.md's Tasks group does not link $doc"
   text=$(cat "$ROOT/$doc" 2>/dev/null) || { fail "there is no $doc"; return; }
   for key in 'ocnus task report my-space' '--all' '--json' '30d' 'review rounds to pass' 'not reviewed' \
-      'questions' 'waiting on the human' 'No card merged'; do
+      'questions' 'waiting on the human' 'No card merged' 'high risk' 'no risk tier' 'review-md.md'; do
     case $text in *"$key"*) ;; *) fail "$doc does not say: $key" ;; esac
   done
 }
