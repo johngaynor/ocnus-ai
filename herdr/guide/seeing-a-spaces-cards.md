@@ -16,7 +16,7 @@ ocnus task ls <space> [--json]
   | Your Linear API key | `ocnus linear key` | Make the key in Linear, under Settings, Account, Security & access, Personal API keys. |
   | The space's teams | `ocnus space team <space> <team>...` | A team's key is what its cards' IDs start with: `ABC` for `ABC-122`. |
 
-  - Your Linear API key: Read permission is enough to list cards and to read one with `ocnus linear read`; the card skills' writes need Write too (see [Writing the card up](writing-the-card-up/the-skills-and-linear.md)), and so do the card's moves (see [Tasks: `task start`](../../guide/tasks/task-start.md#moving-the-card)).
+  - Your Linear API key: Read permission is enough to list cards and to read one with `ocnus linear read`; the card skills' writes need Write too (see [Tasks: the skills and Linear](../../guide/tasks/the-skills-and-linear.md)), and so do the card's moves (see [Tasks: `task start`](../../guide/tasks/task-start.md#moving-the-card)).
     The command asks for it without showing it, checks it with Linear, and saves it.
     It also checks whether the key can change cards, as `ocnus status` does: a key that cannot is still saved, and a note after it says so, and that a key with Write permission fixes it.
     A note says too when that could not be checked.

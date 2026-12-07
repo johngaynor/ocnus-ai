@@ -71,6 +71,7 @@ The words these docs use, such as step, phase and harness, are in [GLOSSARY.md](
 - [Tasks: the refresh step](guide/tasks/refresh-step.md)
 - [Tasks: the review step](guide/tasks/review-step.md)
 - [Tasks: the rules hook](guide/tasks/rules-hook.md)
+- [Tasks: the skills and Linear](guide/tasks/the-skills-and-linear.md)
 - [Tasks: working on ocnus itself](guide/tasks/working-on-ocnus.md)
 - [The `card-list` mod](herdr/guide/mods/card-list.md)
 - [The `needs-you` mod](herdr/guide/mods/needs-you.md)

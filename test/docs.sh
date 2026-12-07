@@ -374,6 +374,7 @@ merged_docs() {
     guide/setting-up/profiles.md herdr/guide/agent-settings.md 'Setting up a machine' 'Agent settings' \
     guide/setting-up/test-runs.md herdr/guide/test-runs-one-at-a-time.md 'Setting up a machine' 'Agent settings' \
     guide/spaces.md herdr/guide/spaces.md Spaces - \
+    guide/tasks/approving.md herdr/guide/writing-the-card-up/the-approval.md Tasks Tasks \
     guide/tasks/merge-watch.md herdr/guide/hand-offs/merge-watch.md Tasks Tasks \
     guide/tasks/overview.md herdr/guide/tasks.md Tasks Tasks \
     guide/tasks/permission-prompts.md herdr/guide/hand-offs/permission-prompts.md Tasks Tasks \
@@ -388,10 +389,15 @@ merged_docs() {
     guide/tasks/task-events.md herdr/guide/hand-offs/task-events.md Tasks Tasks \
     guide/tasks/task-finish.md herdr/guide/finishing-a-task.md Tasks Tasks \
     guide/tasks/task-log.md herdr/guide/hand-offs/task-log.md Tasks Tasks \
+    guide/tasks/task-new.md herdr/guide/writing-the-card-up/overview.md Tasks Tasks \
+    guide/tasks/task-new.md herdr/guide/writing-the-card-up/the-checks.md Tasks Tasks \
+    guide/tasks/task-new.md herdr/guide/writing-the-card-up/the-tab-and-its-terminal.md Tasks Tasks \
+    guide/tasks/task-new.md herdr/guide/writing-the-card-up/the-write-up-agent.md Tasks Tasks \
     guide/tasks/task-start.md herdr/guide/starting-the-work/holding-a-blocked-card.md Tasks Tasks \
     guide/tasks/task-start.md herdr/guide/starting-the-work/moving-the-card.md Tasks Tasks \
     guide/tasks/task-start.md herdr/guide/starting-the-work/overview.md Tasks Tasks \
     guide/tasks/task-start.md herdr/guide/starting-the-work/the-tab-and-agent.md Tasks Tasks \
+    guide/tasks/the-skills-and-linear.md herdr/guide/writing-the-card-up/the-skills-and-linear.md Tasks Tasks \
     herdr/guide/mods/card-list.md guide/tasks/card-list.md Tasks - \
     herdr/guide/mods/needs-you.md guide/tasks/opened-agent.md Tasks - \
     herdr/guide/mods/step-counts.md guide/tasks/step-counts.md Tasks -

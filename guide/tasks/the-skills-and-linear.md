@@ -1,8 +1,8 @@
-# Writing the card up: the skills and Linear
+# Tasks: the skills and Linear
 
 - **The skills read and write the card through ocnus.**
   The agent reads the card with one ocnus command, and sets the type, writes each section, makes a sliced card's sub-issues and records the cards that block a card with four more, so the read and the writes go the same way on every run.
-  A sixth, which `sdlc-pr` runs once its pull requests are open, moves the card (see [Hand-offs](../hand-offs/overview.md)).
+  A sixth, which `sdlc-pr` runs once its pull requests are open, moves the card (see [Hand-offs](../../herdr/guide/hand-offs/overview.md)).
   The agent's own Linear tools are for when ocnus cannot read or write the card, and for other reads, such as a related card:
 
   | Command | What it does |
@@ -25,7 +25,7 @@
     It needs only Read permission.
   - `ocnus linear type <card> <feat|fix|chore|research>`: Any other type comes off; the card's other labels are never touched.
     A missing label is refused, never made.
-    Each type but `research` starts the card's branch name: a research card asks a question, which its agent answers on the card, so it has no branch (see [Tasks: research cards](../../../guide/tasks/research-cards.md)).
+    Each type but `research` starts the card's branch name: a research card asks a question, which its agent answers on the card, so it has no branch (see [Tasks: research cards](research-cards.md)).
   - `ocnus linear section <card> <Specification|Plan|Breakdown|Review|Question|Findings|Notes> [--replace]`: Specification, Plan and Review are folded away, in the form Linear keeps them in, `+++ ## <name>` … `+++` (one written as `>>>` is read the same); the Breakdown is left open, because you read it to approve the card.
     The Review, which the review step writes, comes after the Breakdown, and each later round puts its own in the last one's place with `--replace`.
     A research card has three of its own, which the research step writes in this order: the Question and the Notes folded away, and the Findings left open, because you read them to choose the cards to make and to close the card, so a `#` or `##` heading is refused in them as in the Breakdown.
@@ -50,10 +50,10 @@
     While any is open the parent stays where it is, and the command names the open ones, as `ABC-100 stays in In Progress: 2 of its 3 slices are still open (ABC-123, ABC-124)`, and exits zero.
     A parent with more than 50 sub-issues is not moved, since one it did not read may be open, and neither is the parent of a slice that was not moved.
     In a team with one started status, `review` is that status.
-    When a card's team maps the move, which is approved for `approved`, started for `started`, prs-open for `review` and merged for `done`, the card goes to the status the map names instead, or stays where it is at `leave`, and a name the team no longer has moves nothing and exits non-zero, saying which name it could not find (see [Setting up a machine: team moves](../../../guide/setting-up/team-moves.md)).
+    When a card's team maps the move, which is approved for `approved`, started for `started`, prs-open for `review` and merged for `done`, the card goes to the status the map names instead, or stays where it is at `leave`, and a name the team no longer has moves nothing and exits non-zero, saying which name it could not find (see [Setting up a machine: team moves](../setting-up/team-moves.md)).
     Each card goes by its own team's map, a sub-issue that `approved` moves and the parent that `started` and `done` move too.
     A card already there, further on, done or canceled stays where it is, and the command says so and exits zero.
-    `canceled` is the one move that does not go forward: it takes a card that is still open, whatever status it is in, and that card alone, to its team's first canceled status, as the build agent does when you have it cancel a slice built on a pull request closed without merging (see [Tasks: stacking slices](../../../guide/tasks/stacking-slices.md)).
+    `canceled` is the one move that does not go forward: it takes a card that is still open, whatever status it is in, and that card alone, to its team's first canceled status, as the build agent does when you have it cancel a slice built on a pull request closed without merging (see [Tasks: stacking slices](stacking-slices.md)).
     A move that cannot be made, such as with Linear out of reach or a key without Write permission, exits non-zero, saying which card was not moved and why; the other cards still move.
 
   The five that write read back what Linear saved before they say they are done: one type, the one asked for; the section there once, and the text above it as it was; each slice made a sub-issue of the card, with the slice's name and the card's type, and each blocker added; each blocker `linear block` records, from the blocker to the card; the card in the status it was moved to.

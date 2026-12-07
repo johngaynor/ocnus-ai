@@ -38,7 +38,7 @@ Each space is a folder there:
   Create makes the space with `ocnus space new` and shows it; whatever the command refuses (a name in use, a folder that is not a repo) is shown in the dialog.
 - **Open it:** `ocnus space open <name>` rebuilds the links and shows the space in Herdr, making Herdr's space for it if it is not open.
   Herdr's space has the space's folder as its folder.
-  A Herdr space with that folder is the space's; failing that, so is the one holding a terminal that herdr-core labels `ocnus.space=<name>`, as the app's space for agents started while it was closed does (see [Writing the card up](../herdr/guide/writing-the-card-up/the-tab-and-its-terminal.md)), so the space does not get a second one.
+  A Herdr space with that folder is the space's; failing that, so is the one holding a terminal that herdr-core labels `ocnus.space=<name>`, as the app's space for agents started while it was closed does (see [Tasks: `task new`](tasks/task-new.md#the-tab-and-its-terminal)), so the space does not get a second one.
   That second look needs `jq`.
   The app has to be open: with it closed, `space open` says to open Herdr and run it again, and changes nothing, not even the links.
 - **List them:** `ocnus space ls`.
