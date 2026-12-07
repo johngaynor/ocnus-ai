@@ -498,7 +498,7 @@ chain_ask() {
       and question is $(sql_str "${lines[1]}") from handoffs
     where space = $(sql_str "$space") and card = $(sql_str "$card") order by id desc limit 1), 0);")" != 1 ] ||
     return 0
-  id=$(store_handoff --unless-merged "$space" "$card" start needs-human '' "${lines[0]}" '' "${lines[1]}" "${lines[2]}" '' '' '' '' '') ||
+  id=$(store_handoff --unless-merged "$space" "$card" start needs-human '' "${lines[0]}" '' "${lines[1]}" "${lines[2]}" '' '' '' '' '' '') ||
     return 1
   case $id in '' | *[!0-9]*) return 1 ;; esac
 }
