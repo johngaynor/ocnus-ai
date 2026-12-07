@@ -30,9 +30,8 @@ Shared setup for the [Herdr](https://herdr.dev) desktop app: mods (panels) and l
 
 - [Changing things](guide/changing-things.md)
 - [How it works](guide/how-it-works.md)
-- [Keeping a machine up to date](guide/keeping-a-machine-up-to-date.md)
 - [ocnus's variables](guide/ocnuss-variables.md)
-- [Set up a clean machine](guide/set-up-a-clean-machine.md)
+- [Setting up a machine](../guide/setting-up/install.md)
 - [What a repo provides](guide/what-a-repo-provides.md)
 
 ## Tasks

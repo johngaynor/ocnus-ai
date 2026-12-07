@@ -38,7 +38,7 @@ ocnus billing subscription     # run them on the subscription again
   Another harness, named by `OCNUS_HARNESS`, starts as it always has.
 - **A Claude Code signed in to a Console API key** with `/login` uses that key whatever billing says, since Claude Code takes it ahead of anything ocnus sets.
 - **`ocnus status` shows it**, below the Linear key: a `mode` line saying which is set, and a `key` line saying whether a key is saved, never the key itself.
-  On `api` with no key saved, a `problem` line takes the `key` line's place, saying to run `ocnus billing key`, and `status` exits non-zero (see [Keeping a machine up to date](../../herdr/guide/keeping-a-machine-up-to-date.md)).
+  On `api` with no key saved, a `problem` line takes the `key` line's place, saying to run `ocnus billing key`, and `status` exits non-zero (see [Setting up a machine: checking a machine](install.md#checking-a-machine)).
 - **In Herdr, the settings button shows it and switches it** between subscription and API key with a click, through `billing subscription` and `billing api` (see [The settings button](../../herdr/guide/mods/agent-settings.md#the-settings-button)).
   The key is saved in a terminal, with `ocnus billing key`: the button never asks for it.
   Switched to API key with no key saved, the next `task new` or `task build` stops until one is, and `ocnus status` says so.

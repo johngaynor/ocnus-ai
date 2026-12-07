@@ -366,6 +366,8 @@ merged_docs() {
     guide/setting-up/billing.md herdr/guide/billing.md 'Setting up a machine' 'Agent settings' \
     guide/setting-up/breakdown-approval.md herdr/guide/the-breakdown-approval.md 'Setting up a machine' 'Agent settings' \
     guide/setting-up/chain.md herdr/guide/starting-blocked-cards.md 'Setting up a machine' 'Agent settings' \
+    guide/setting-up/install.md herdr/guide/keeping-a-machine-up-to-date.md 'Setting up a machine' 'Setting up' \
+    guide/setting-up/install.md herdr/guide/set-up-a-clean-machine.md 'Setting up a machine' 'Setting up' \
     guide/setting-up/profiles.md herdr/guide/agent-settings.md 'Setting up a machine' 'Agent settings' \
     guide/setting-up/test-runs.md herdr/guide/test-runs-one-at-a-time.md 'Setting up a machine' 'Agent settings' \
     guide/tasks/merge-watch.md herdr/guide/hand-offs/merge-watch.md Tasks Tasks \
