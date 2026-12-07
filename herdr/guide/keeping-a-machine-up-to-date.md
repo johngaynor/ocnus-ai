@@ -6,7 +6,7 @@ ocnus update
 
 This reinstalls ocnus through npm, from the update channel: the latest release on `release`, the default, or the latest merge build on `next`, which `ocnus update --next` installs for one run too (see [Setting up a machine: the update channel](../../guide/setting-up/channel.md)).
 A clone pulls with git instead, whatever the channel.
-Then it links any mod, layout, skill or phase profile that is new, removes links to ones that were deleted or renamed, makes the settings file if it is missing, writes the dev profiles' subagents again on a clone (see [Agent settings](agent-settings.md)), writes and loads again the launchd agent that wakes ocnus's watch on the merges when it has changed (see [Hand-offs](hand-offs/merge-watch.md)), and refreshes Herdr so it re-reads everything, when the app is open.
+Then it links any mod, layout, skill or phase profile that is new, removes links to ones that were deleted or renamed, makes the settings file if it is missing, writes the dev profiles' subagents again on a clone (see [Agent settings](agent-settings.md)), writes and loads again the launchd agent that wakes ocnus's watch on the merges when it has changed (see [Tasks: ocnus's watch on the merges](../../guide/tasks/merge-watch.md)), and refreshes Herdr so it re-reads everything, when the app is open.
 As `install` does, it leaves the mods and layouts waiting before Herdr has been opened, and links them with the app open or closed once it has.
 
 - **Check a machine:** `ocnus status` first says whether herdr-core, which runs each agent's terminal, is running.
@@ -23,7 +23,7 @@ As `install` does, it leaves the mods and layouts waiting before Herdr has been 
   Then it lists each mod, layout, skill and phase profile and whether it is linked, and on a clone each dev profile's subagent and whether it is written.
   Before Herdr has been opened, each mod and layout is `waiting`, which is in order too, and a line says to open Herdr once, then run `ocnus update`.
   A settings file that is not valid settings is a problem it names.
-  After the spaces, under `Watch on the merges: ocnus-merges, in herdr-core`, it shows ocnus's watch on the merges (see [Hand-offs](hand-offs/merge-watch.md)), from the files it leaves and the hand-offs, and the launchd agent that brings it back after a restart.
+  After the spaces, under `Watch on the merges: ocnus-merges, in herdr-core`, it shows ocnus's watch on the merges (see [Tasks: ocnus's watch on the merges](../../guide/tasks/merge-watch.md)), from the files it leaves and the hand-offs, and the launchd agent that brings it back after a restart.
   It never starts either one: it runs no terminal, starts no herdr-core and loads nothing into launchd.
   A card waits when its latest hand-off is the `pr` step's question.
 

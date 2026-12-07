@@ -1,7 +1,9 @@
 # `task report`: how much of the human's time the cards merged in a period
 # took, from the hand-off log; `task findings`: the findings the review step
-# recorded on a space's cards in one repo; and `task miss`, which records a
-# card whose merged work needed a fix or a revert. Sourced by cli/ocnus.
+# recorded on a space's cards in one repo; `task miss`, which records a card
+# whose merged work needed a fix or a revert; and `task replay`, which runs
+# the review step's defect pass again on the work each miss merged, and says
+# which of the bugs it finds now. Sourced by cli/ocnus.
 #
 # For each card merged in the period, in one space or in every space, it
 # gives the review rounds the card took to pass, the risk tier its review
@@ -428,4 +430,374 @@ task_miss() {
   say "Recorded a miss on $card in '$space': $repo/$path:$line, $by${pull:+, in $pull}."
   [ -n "$pull" ] ||
     say "  note      recorded without the pull request the bug came in by, since none was found in $repo: $MISS_WHY."
+}
+
+REPLAY_USAGE='usage: ocnus task replay <space> [<card>] [--json], or: ocnus task replay --all [<card>] [--json]'
+# How many lines from a miss's line a finding may be on and still be its bug.
+REPLAY_NEAR=5
+
+# `task replay` runs the review step's defect pass again on the work each
+# miss merged, so that a change to the review step, its skill, its prompt or
+# its model, is judged by how many of the bugs it let through before it
+# finds now. For each miss, oldest first, it asks GitHub for the commit that
+# merged the miss's pull request (github_rest, in github.sh), fetches it into
+# the space's repo, and makes a worktree of it, detached, in a folder of its
+# own that mktemp makes in TMPDIR. There it runs the ocnus-defects subagent
+# (agents/ocnus-defects.md), as the review step starts it on its first
+# round, on the range from the merge's first parent, the default branch as
+# it was, to the merge: claude -p, started as an agent is (brief_make, in
+# brief.sh), without the variables of a Claude Code session, ANTHROPIC_API_KEY
+# and ANTHROPIC_AUTH_TOKEN, and with billing on api with the apiKeyHelper
+# that gives it the saved key. The prompt gives it what the review step
+# gives it and nothing of the miss: the worktree, the range, and the parts of
+# the repo's REVIEW.md on how to judge what it finds, as that commit has
+# them. A finding that names the miss's file, within REPLAY_NEAR lines of its
+# line, is the miss found. The worktree and its folder are removed once the
+# pass is done, and on any exit too. Each replay is a model call, and it
+# fetches into the space's repos and makes worktrees there, so a worktree's
+# copy of ocnus refuses it, as it does every command that changes the
+# machine.
+
+# What replay_one found of a miss: its outcome, found, missed or
+# not_replayed; the commit that merged it; the finding that is its bug, with
+# its grade, file and line, and its first line as the report gave it; and
+# why it was not replayed.
+R_OUTCOME='' R_MERGE='' R_GRADE='' R_FPATH='' R_FLINE='' R_FINDING='' R_WHY=''
+# The worktree a replay is making or running in, its repo, and its folder,
+# which replay_clean removes.
+REPLAY_REPO='' REPLAY_WT='' REPLAY_SCRATCH=''
+
+# The misses of the spaces $1, a line each, to replay, oldest first, or only
+# those of the card $2 when one is given: a line each, its values apart by
+# SESSION_SEP: the space, the card, when it was recorded, the repo, the file,
+# the line, the card that fixed it, the commit that reverted it and the pull
+# request the bug came in by, each empty for none.
+#   replay_rows <the spaces, a line each> <card, or empty>
+replay_rows() {
+  local names='' space
+  while IFS= read -r space; do
+    [ -n "$space" ] || continue
+    names="$names${names:+, }$(sql_str "$space")"
+  done <<< "$1"
+  [ -n "$names" ] || return 0
+  store -separator "$SESSION_SEP" "$STORE" "select space, card, at, repo, path, line,
+      coalesce(fix, ''), coalesce(revert, ''), coalesce(pull, '')
+    from misses where space in ($names)${2:+ and card = $(sql_str "$2")} order by id;"
+}
+
+# The folder of the space $1's repo named $2, or nothing when the space has
+# no such repo now.
+#   replay_folder <space> <repo>
+replay_folder() {
+  local dir r
+  dir=$(space_dir "$1") || return 0
+  while IFS= read -r r; do
+    [ -n "$r" ] || continue
+    if [ "${r##*/}" = "$2" ]; then
+      printf '%s\n' "$r"
+      return 0
+    fi
+  done < <(space_repos "$dir")
+}
+
+# The parts of the REVIEW.md on stdin that say how to judge a finding, each
+# under its heading, as the review step gives them to the defect pass:
+# ## Failures, ## Ignore and ## Don't nitpick, each up to the next heading.
+replay_review_parts() {
+  awk '/^##?[ \t]/ { keep = ($0 ~ /^##[ \t]+(Failures|Ignore|Don.*t nitpick)[ \t]*$/) } keep'
+}
+
+# Write the prompt of the defect pass on the merge $3 of the pull request
+# $4, in the worktree $2 of the repo $1, whose own folder is $5: what the
+# review step gives the defect pass on a first round (sdlc-review), and
+# nothing of the miss, so that the pass does not look where it was told to.
+#   replay_prompt <repo> <worktree> <merge> <pull request> <the repo's folder>
+replay_prompt() {
+  local repo=$1 wt=$2 merge=$3 pull=$4 folder=$5 md parts
+  printf '%s\n\n' "Run the review step's defect pass on one change, which has merged. \`ocnus task replay\` runs it again on merged work, as the review step ran it on the change's first round, so there are no findings of earlier rounds."
+  printf '%s\n' "- **The worktree:** $wt, of the repo $repo, at $merge, the commit that merged $pull into the default branch."
+  printf '%s\n\n' "- **The range:** $merge^1..$merge, all that $pull merged, from the default branch as it was before. \`git log --oneline $merge^1..$merge\` lists its commits, and \`git diff $merge^1 $merge\` shows what they changed together."
+  if md=$(git -C "$folder" show "$merge:REVIEW.md" 2>/dev/null); then
+    parts=$(printf '%s\n' "$md" | replay_review_parts)
+    if [ -n "$parts" ]; then
+      printf '%s\n\n%s\n' "The parts of $repo's REVIEW.md on how to judge what you find, as $merge has them:" "$parts"
+    else
+      printf '%s\n' "$repo's REVIEW.md at $merge has none of the parts on how to judge what you find, so judge its findings as your profile says."
+    fi
+  else
+    printf '%s\n' "$repo has no REVIEW.md at $merge, so judge its findings as your profile says."
+  fi
+}
+
+# Read the defect pass's report $1 for the finding that is the miss at the
+# line $4 of the file $3 of the repo $2: a finding's first line, as
+# `- **<Grade>** \`<path>:<line>\` <class>: <scenario>`, whose path is the
+# miss's, from the repo's root or with the repo's name before it, and whose
+# line, or range of lines, is within REPLAY_NEAR lines of the miss's. Of
+# several, the nearest, then the first. It sets R_OUTCOME to found, with the
+# finding in R_GRADE, R_FPATH, R_FLINE and R_FINDING, or to missed.
+#   replay_match <report> <repo> <path> <line>
+replay_match() {
+  local report=$1 repo=$2 path=$3 line=$4 l grade place fpath from to d best=-1
+  local re='^[[:space:]]*[-*][[:space:]]+[*][*](Critical|Important|Minor)[*][*][[:space:]]+`([^`]+)`'
+  local place_re='^(.+):([0-9]+)(-([0-9]+))?$'
+  R_OUTCOME=missed
+  while IFS= read -r l; do
+    [[ $l =~ $re ]] || continue
+    grade=${BASH_REMATCH[1]} place=${BASH_REMATCH[2]}
+    [[ $place =~ $place_re ]] || continue
+    fpath=${BASH_REMATCH[1]} from=$((10#${BASH_REMATCH[2]})) to=${BASH_REMATCH[4]:-}
+    if [ -n "$to" ]; then to=$((10#$to)); else to=$from; fi
+    fpath=${fpath#./}
+    [ "$fpath" = "$path" ] || [ "$fpath" = "$repo/$path" ] || continue
+    if [ "$line" -lt "$from" ]; then
+      d=$((from - line))
+    elif [ "$line" -gt "$to" ]; then
+      d=$((line - to))
+    else
+      d=0
+    fi
+    [ "$d" -le "$REPLAY_NEAR" ] || continue
+    if [ "$best" -lt 0 ] || [ "$d" -lt "$best" ]; then
+      best=$d R_OUTCOME=found R_GRADE=$grade R_FPATH=$fpath R_FLINE=$from
+      R_FINDING=$(printf '%s' "$l" | sed 's/^[[:space:]]*//')
+    fi
+  done <<< "$report"
+}
+
+# Remove the worktree a replay made, and its folder, whatever stage it got
+# to: on its way, at its end, and on any exit.
+replay_clean() {
+  if [ -n "$REPLAY_WT" ] && [ -n "$REPLAY_REPO" ]; then
+    git -C "$REPLAY_REPO" worktree remove --force "$REPLAY_WT" </dev/null >/dev/null 2>&1 || true
+  fi
+  [ -z "$REPLAY_SCRATCH" ] || rm -rf "$REPLAY_SCRATCH"
+  REPLAY_REPO='' REPLAY_WT='' REPLAY_SCRATCH=''
+}
+
+# Replay the defect pass on one miss: the one in the file $3 at the line $4
+# of the repo $2 of the space $1, which came in by the pull request $5. It
+# sets what it found in the R_ values, and never fails: what stops it is
+# said in R_WHY, with R_OUTCOME not_replayed.
+#   replay_one <space> <repo> <path> <line> <pull request, or empty>
+replay_one() {
+  local space=$1 repo=$2 path=$3 line=$4 pull=$5 folder merge said rc=0 result error tmp=${TMPDIR:-/tmp}
+  local sha_re='^([0-9a-f]{40}|[0-9a-f]{64})$'
+  R_OUTCOME=not_replayed R_MERGE='' R_GRADE='' R_FPATH='' R_FLINE='' R_FINDING='' R_WHY=''
+  if [ -z "$pull" ]; then
+    R_WHY='no pull request was recorded with it, so there is no merged diff to replay'
+    return 0
+  fi
+  folder=$(replay_folder "$space" "$repo")
+  if [ -z "$folder" ] || ! is_repo "$folder"; then
+    R_WHY="$repo is not one of the repos of '$space' now"
+    return 0
+  fi
+  if ! github_pull "$pull"; then
+    R_WHY="$pull is not a pull request on GitHub"
+    return 0
+  fi
+  # In TMPDIR, from a template that names it, as progress_begin makes its
+  # folder (progress.sh): given none, macOS's mktemp picks a folder of its
+  # own whatever TMPDIR says.
+  if ! REPLAY_SCRATCH=$(mktemp -d "${tmp%/}/ocnus-replay.XXXXXX"); then
+    REPLAY_SCRATCH=''
+    R_WHY='could not make a folder to replay it in'
+    return 0
+  fi
+  if ! github_rest "$REPLAY_SCRATCH/pull.json" GET "$GITHUB_PULL"; then
+    R_WHY="GitHub did not give $pull: $GITHUB_REST_WHY"
+    replay_clean
+    return 0
+  fi
+  merge=$(jq -r 'if type != "object" then ""
+      elif .merged_at == null then "open"
+      elif (.merge_commit_sha | type) == "string" then .merge_commit_sha
+      else "" end' "$REPLAY_SCRATCH/pull.json" 2>/dev/null) || merge=''
+  if [ "$merge" = open ]; then
+    R_WHY="GitHub says $pull has not merged, so it gives no merge commit"
+    replay_clean
+    return 0
+  fi
+  if ! [[ $merge =~ $sha_re ]]; then
+    R_WHY="GitHub gives no merge commit for $pull"
+    replay_clean
+    return 0
+  fi
+  R_MERGE=$merge
+  # The space's repo may not have the merge yet: GitHub has it, at the
+  # origin, whose default branch it is on.
+  if ! git -C "$folder" cat-file -e "$merge^{commit}" 2>/dev/null; then
+    if ! said=$(git -C "$folder" fetch -q --no-tags origin "$merge" </dev/null 2>&1); then
+      R_WHY="could not fetch $merge from the origin of $repo: $(brief_said "$said")"
+      replay_clean
+      return 0
+    fi
+  fi
+  if ! git -C "$folder" rev-parse -q --verify "$merge^1^{commit}" >/dev/null 2>&1; then
+    R_WHY="$repo does not have the commit before $merge, so there is no diff to replay"
+    replay_clean
+    return 0
+  fi
+  REPLAY_REPO=$folder REPLAY_WT=$REPLAY_SCRATCH/$repo
+  if ! said=$(git -C "$folder" worktree add -q --detach "$REPLAY_WT" "$merge" </dev/null 2>&1); then
+    R_WHY="could not make a worktree of $repo at $merge: $(brief_said "$said")"
+    replay_clean
+    return 0
+  fi
+  replay_prompt "$repo" "$REPLAY_WT" "$merge" "$pull" "$folder" > "$REPLAY_SCRATCH/prompt"
+  local args=(-p --agent=ocnus-defects --no-session-persistence --strict-mcp-config --output-format=json)
+  # The account the agents run on (profile_args): with billing on api, the
+  # apiKeyHelper that gives claude the saved key, which is in no argument.
+  [ "$SET_BILLING" != api ] || args+=("--settings={\"apiKeyHelper\":\"$(json_str "$(billing_helper)")\"}")
+  if (without_claude_session; cd "$REPLAY_WT" && exec env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN claude "${args[@]}") \
+      < "$REPLAY_SCRATCH/prompt" > "$REPLAY_SCRATCH/out" 2> "$REPLAY_SCRATCH/err"; then
+    rc=0
+  else
+    rc=$?
+  fi
+  # Claude Code's JSON is one value: its answer is .result, and is_error is
+  # true when it is not one.
+  result=$(jq -rs 'last | if type == "object" and (.result | type) == "string" then .result else empty end' \
+    "$REPLAY_SCRATCH/out" 2>/dev/null) || result=''
+  error=$(jq -rs 'last | if type == "object" then (.is_error == true | tostring) else "none" end' \
+    "$REPLAY_SCRATCH/out" 2>/dev/null) || error=none
+  said=$(brief_said "$(cat "$REPLAY_SCRATCH/err" 2>/dev/null)")
+  [ -n "$said" ] || said=$(brief_said "$result")
+  replay_clean
+  if [ "$rc" != 0 ]; then
+    R_WHY="claude exited $rc${said:+, saying: $said}"
+  elif [ "$error" = none ]; then
+    R_WHY="claude's answer was not the JSON ocnus asked for${said:+. It said: $said}"
+  elif [ "$error" = true ]; then
+    R_WHY="claude could not run the defect pass${said:+: $said}"
+  else
+    replay_match "$result" "$repo" "$path" "$line"
+  fi
+}
+
+# `task replay <space> [<card>] [--json]`, or `task replay --all [<card>]
+# [--json]` for every space at once: replay the defect pass on each miss
+# recorded in the space, or on the card given, oldest first, and say of each
+# whether the pass found its bug, then how many it found of those replayed,
+# and how many could not be replayed. In words, each miss's line is printed
+# as its replay ends; with --json, the whole as one line, at the end.
+task_replay() {
+  local json=0 all=0 a
+  local args=()
+  for a in "$@"; do
+    case $a in
+      --json) json=1 ;;
+      --all) all=1 ;;
+      -*) die "$REPLAY_USAGE" ;;
+      *) args+=("$a") ;;
+    esac
+  done
+  set -- ${args[@]+"${args[@]}"}
+  local spaces where card=''
+  if [ "$all" = 1 ]; then
+    [ "$#" -le 1 ] || die "$REPLAY_USAGE"
+    card=${1:-} where='every space'
+    spaces=$(space_names)
+  else
+    [ -n "${1:-}" ] || die "$REPLAY_USAGE"
+    space_named "$1" || die "there is no ocnus space called '$1'. See: ocnus space ls"
+    [ "$#" -le 2 ] || die "$REPLAY_USAGE"
+    card=${2:-} where="'$1'"
+    spaces=$1
+  fi
+  if [ -n "$card" ]; then
+    [[ $card =~ $CARD_RE ]] || die "'$card' is not a card ID like ABC-122."
+    card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
+  fi
+  have_sqlite || die "$SQLITE is not installed, so no hand-offs have been recorded on this machine, and no miss either."
+  need_jq
+  local rows='' names
+  if misses_kept; then
+    rows=$(replay_rows "$spaces" "$card") || die "could not read the misses in $STORE. It may not be ocnus's store."
+  fi
+  names=$(printf '%s\n' "$spaces" | jq -Rnc '[inputs | select(. != "")]')
+  if [ -z "$rows" ]; then
+    if [ "$json" = 1 ]; then
+      jq -cn --argjson spaces "$names" --arg card "$card" \
+        '{spaces: $spaces, card: (if $card == "" then null else $card end), misses: [], found: 0, replayed: 0,
+          not_replayed: 0}'
+    else
+      say "No miss is recorded${card:+ on $card} in $where, so there is nothing to replay."
+    fi
+    return 0
+  fi
+
+  # Every reason no miss could be replayed is found before any is.
+  settings_check
+  command -v claude >/dev/null 2>&1 ||
+    die "claude is not on your PATH, so no miss was replayed: the defect pass runs in Claude Code."
+  [ -f "$AGENTS_HOME/ocnus-defects.md" ] ||
+    die "the ocnus-defects agent profile is not in $AGENTS_HOME, so the defect pass could not run, and no miss was replayed. Run: ocnus update"
+  if [ "$SET_BILLING" = api ] && [ -z "$SAVED_ANTHROPIC_KEY" ]; then
+    die "billing is on api, and no Anthropic API key is saved, so no miss was replayed: each replay is a model call, paid for as the agents are. Save one with: ocnus billing key, or go back to the subscription with: ocnus billing subscription"
+  fi
+
+  # Each miss's values, and the widths of its card, its place and its space.
+  local lines=() l m_space m_card m_at m_repo m_path m_line m_fix m_revert m_pull cw=0 pw=0 sw=0 place
+  while IFS= read -r l; do
+    [ -n "$l" ] || continue
+    lines+=("$l")
+    IFS=$SESSION_SEP read -r m_space m_card m_at m_repo m_path m_line m_fix m_revert m_pull <<< "$l"
+    place="$m_repo/$m_path:$m_line"
+    [ "${#m_card}" -le "$cw" ] || cw=${#m_card}
+    [ "${#place}" -le "$pw" ] || pw=${#place}
+    [ "${#m_space}" -le "$sw" ] || sw=${#m_space}
+  done <<< "$rows"
+
+  REPLAY_REPO='' REPLAY_WT='' REPLAY_SCRATCH=''
+  trap replay_clean EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  [ "$json" = 1 ] || say "Replaying the review step's defect pass on each miss recorded${card:+ on $card} in $where, oldest first:"
+  local found=0 replayed=0 skipped=0 items='' item said lead=''
+  for l in ${lines[@]+"${lines[@]}"}; do
+    IFS=$SESSION_SEP read -r m_space m_card m_at m_repo m_path m_line m_fix m_revert m_pull <<< "$l"
+    replay_one "$m_space" "$m_repo" "$m_path" "$m_line" "$m_pull"
+    case $R_OUTCOME in
+      found) found=$((found + 1)) replayed=$((replayed + 1)) said="found: $R_GRADE at $R_FPATH:$R_FLINE" ;;
+      missed) replayed=$((replayed + 1)) said=missed ;;
+      *) skipped=$((skipped + 1)) said="not replayed: $R_WHY" ;;
+    esac
+    if [ "$json" = 1 ]; then
+      item=$(jq -cn --arg space "$m_space" --arg card "$m_card" --arg at "$m_at" --arg repo "$m_repo" \
+        --arg path "$m_path" --argjson line "$m_line" --arg fix "$m_fix" --arg revert "$m_revert" \
+        --arg pull "$m_pull" --arg merge "$R_MERGE" --arg outcome "$R_OUTCOME" --arg grade "$R_GRADE" \
+        --arg fpath "$R_FPATH" --arg fline "$R_FLINE" --arg text "$R_FINDING" --arg why "$R_WHY" '
+        def none: if . == "" then null else . end;
+        {space: $space, card: $card, at: $at, repo: $repo, path: $path, line: $line, fix: ($fix | none),
+          revert: ($revert | none), pull: ($pull | none), merge: ($merge | none), outcome: $outcome,
+          finding: (if $outcome == "found" then {grade: $grade, path: $fpath, line: ($fline | tonumber), text: $text}
+            else null end),
+          why: ($why | none)}') || die "could not put the replay of $m_card's miss together."
+      items="$items${items:+,}$item"
+    else
+      [ "$all" != 1 ] || lead=$(printf '%-*s  ' "$sw" "$m_space")
+      printf '  %s%-*s  %-*s  %s\n' "$lead" "$cw" "$m_card" "$pw" "$m_repo/$m_path:$m_line" "$said"
+    fi
+  done
+  replay_clean
+  trap - EXIT INT TERM
+
+  if [ "$json" = 1 ]; then
+    jq -cn --argjson spaces "$names" --arg card "$card" --argjson misses "[$items]" \
+      --argjson found "$found" --argjson replayed "$replayed" --argjson skipped "$skipped" \
+      '{spaces: $spaces, card: (if $card == "" then null else $card end), misses: $misses, found: $found,
+        replayed: $replayed, not_replayed: $skipped}'
+    return 0
+  fi
+  local of=misses last
+  [ "$replayed" != 1 ] || of=miss
+  last="Found $found of $replayed $of."
+  if [ "$skipped" = 1 ]; then
+    last="$last 1 was not replayed."
+  elif [ "$skipped" -gt 1 ]; then
+    last="$last $skipped were not replayed."
+  fi
+  say "$last"
 }

@@ -4,8 +4,6 @@
 # They run against the real sqlite3, jq and git, with stand-ins for hc, gh
 # and sleep. Sourced by test/run.sh.
 
-# One statement against the hand-off store.
-store_q() { sqlite3 -init /dev/null -batch "$HOME/.config/ocnus/ocnus.db" "$1" 2>&1; }
 # The id of the latest hand-off of the card $1 in demo: a question's id, while
 # that hand-off is one.
 row_id() { store_q "select id from handoffs where space = 'demo' and card = '$1' order by id desc limit 1"; }

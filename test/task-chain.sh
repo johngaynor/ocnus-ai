@@ -43,10 +43,6 @@ start_answers() {
 }
 # The flags of ABC-1's merge, which `task log` shows under it.
 merged_flags() { store_q "select coalesce(flags, '') from handoffs where card = 'ABC-1' and next = 'merged'"; }
-# How many start rows the card $1 has: the rows `task start` records, done
-# with build next. The question ocnus's watch asks about a card it could not
-# start is no start.
-start_rows() { store_q "select count(*) from handoffs where card = '$1' and step = 'start' and status = 'done'"; }
 # Every row of the card $1, a line each, oldest first.
 rows_of() { store_q "select step || ' ' || status || ' ' || coalesce(next, '') from handoffs where card = '$1' order by id"; }
 # Fail if Linear was asked to remove or change a relation between two cards:

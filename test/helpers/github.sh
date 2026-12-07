@@ -53,9 +53,10 @@
 # repo's latest answer, as a pull request's REST object: GET
 # repos/<owner>/<repo>/pulls/<number>, and GET repos/<owner>/<repo>/pulls
 # with head=<owner>:<branch>, state and per_page, newest first. Each has its
-# number, html_url, state, open or closed, merged_at, base and head; and its
-# stack, while it is in one, with the stack's number, size, position, from 1
-# at the bottom, and base. The stacks are the stand-in's own, in
+# number, html_url, state, open or closed, merged_at, base and head, its
+# merge_commit_sha, the answer's own mergeCommitOid (pr_merge_commit), else
+# null; and its stack, while it is in one, with the stack's number, size,
+# position, from 1 at the bottom, and base. The stacks are the stand-in's own, in
 # $TMP/gh-stacks/<repo>.json, which only a repo whose case turns stacks on
 # has (gh_stacks_on): a list of {number, base, pulls}, the pull requests by
 # number, bottom first. For another repo, a stack call is refused with 422,
@@ -199,7 +200,7 @@ if [ "${1:-}" = api ] && [ "${2:-}" != graphql ]; then
     | ([$all[] | select(any(.pulls[]; . == $n))] | first) as $s
     | {number: $n, html_url: .url, state: (if .state == "OPEN" then "open" else "closed" end),
        merged_at: (if .state == "MERGED" then (.createdAt // "2026-01-01T00:00:00Z") else null end),
-       draft: false, base: {ref: (.baseRefName // $default)},
+       draft: false, base: {ref: (.baseRefName // $default)}, merge_commit_sha: (.mergeCommitOid // null),
        head: {ref: (.headRefName // ""), sha: (.headRefOid // "head-of-PR_\($repo)_\($n)")}}
       + (if $s == null then {} else
           {stack: {id: (1000 + $s.number), number: $s.number, size: ($s.pulls | length),
@@ -575,6 +576,10 @@ pr_merge_state() {
   printf '%s' "$1" | jq -c --arg s "$2" --arg o "${3:-}" \
     'map(. + {mergeStateStatus: $s} + (if $o == "" then {} else {headRefOid: $o} end))'
 }
+# The answer $1, as pr_answer makes it, with $2 the commit that merged it,
+# which GitHub's REST API gives as its merge_commit_sha.
+#   pr_merge_commit <answer> <commit>
+pr_merge_commit() { printf '%s' "$1" | jq -c --arg o "$2" 'map(. + {mergeCommitOid: $o})'; }
 # The method GitHub's merge button would use for the human in the repo $1:
 # MERGE, SQUASH or REBASE.
 #   gh_method <repo> <method>

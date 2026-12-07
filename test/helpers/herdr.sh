@@ -8,6 +8,10 @@ last_call() { tail -n 1 "$TMP/herdr-calls.log"; }
 # Every call made to the stand-in `hc`, one line each: `stub hc` and the
 # stand-ins below all log them here.
 hc_calls() { cat "$TMP/hc-calls.log" 2>/dev/null; }
+# How many terminals herdr-core was asked to start.
+hc_runs() { hc_calls | grep -c '^run ' || true; }
+# What was sent to a terminal, as hc logs it, a line each.
+sends() { grep '^send ' "$TMP/hc-calls.log" 2>/dev/null || true; }
 
 # A stand-in for `hc` that knows what each terminal is doing, for tests of
 # what `task log` says about a card's agent. It logs each call's arguments on
@@ -151,6 +155,9 @@ hc_run_label() {
   jq -r --arg k "$1" '. as $a | [range(0; index("--")) | select($a[.] == "--label") | $a[. + 1]]
     | map(select(startswith($k + "="))) | (.[0] // "") | ltrimstr($k + "=")' "$TMP/hc-run.json" 2>/dev/null
 }
+# The calls that started ocnus's watch on the merges, from every `hc run`
+# made, one line each, as JSON lists of their arguments.
+merges_runs() { grep -F '"ocnus-merges"' "$TMP/hc-runs.jsonl" 2>/dev/null || true; }
 
 # The tabs Herdr has open in demo's space, which the stub herdr-app prints for
 # `herdr-app ls`: one argument per tab, its name and its terminals, as

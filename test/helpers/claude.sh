@@ -83,18 +83,48 @@ UUID4='^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
 # $TMP/brief-answer holds, and whose is_error is false, or true while
 # $TMP/brief-is-error exists. While $TMP/brief-exit holds a number, it
 # prints what $TMP/brief-stderr holds on stderr instead, and exits with it.
+# Run with -p and --agent ocnus-defects, as `task replay` runs the review
+# step's defect pass, it keeps what each run was given in a folder of its
+# own, $TMP/defects/<N> for the Nth run: argv.json, prompt, environ and
+# folder, as above, and head, the commit checked out in the folder it ran
+# in. It answers in the same JSON, with what $TMP/defects-answer holds, or,
+# while $TMP/defects-exit holds a number, prints what $TMP/defects-stderr
+# holds on stderr and exits with it.
 # Run without -p, as `task build` starts an agent, it adds its arguments to
 # claude-calls.log, a call a line, as `stub claude` does, and as a JSON list
 # to agent-calls.jsonl, and exits zero.
 stub_brief_claude() {
   { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/claude"
-print=0
+print=0 agent='' prev=''
 for a in "$@"; do
-  case $a in -p | --print) print=1 ;; esac
+  case $a in
+    -p | --print) print=1 ;;
+    --agent=*) agent=${a#--agent=} ;;
+  esac
+  [ "$prev" != --agent ] || agent=$a
+  prev=$a
 done
 if [ "$print" = 0 ]; then
   echo "$*" >> "$T/claude-calls.log"
   printf '%s\0' "$@" | jq -Rsc 'split("\u0000") | .[:-1]' >> "$T/agent-calls.jsonl"
+  exit 0
+fi
+if [ "$agent" = ocnus-defects ]; then
+  n=$(( $(cat "$T/defects-count" 2>/dev/null || echo 0) + 1 ))
+  echo "$n" > "$T/defects-count"
+  d=$T/defects/$n
+  mkdir -p "$d"
+  printf '%s\0' "$@" | jq -Rsc 'split("\u0000") | .[:-1]' > "$d/argv.json"
+  cat > "$d/prompt"
+  env > "$d/environ"
+  pwd -P > "$d/folder"
+  git rev-parse HEAD > "$d/head" 2>/dev/null || true
+  if [ -f "$T/defects-exit" ]; then
+    cat "$T/defects-stderr" >&2 2>/dev/null
+    exit "$(cat "$T/defects-exit")"
+  fi
+  jq -cn --rawfile result "$T/defects-answer" \
+    '{type: "result", subtype: "success", is_error: false, result: ($result | rtrimstr("\n")), num_turns: 1}'
   exit 0
 fi
 printf '%s\0' "$@" | jq -Rsc 'split("\u0000") | .[:-1]' > "$T/brief-argv.json"
@@ -114,6 +144,8 @@ jq -cn --rawfile result "$T/brief-answer" --argjson error "$error" \
 EOF
   chmod +x "$TMP/bin/claude"
 }
+# How many times the stand-in claude ran the defect pass.
+defects_runs() { cat "$TMP/defects-count" 2>/dev/null || echo 0; }
 # How many times the stand-in claude was run with -p: the briefs it made.
 brief_runs() {
   if [ -f "$TMP/brief-runs" ]; then grep -c '' "$TMP/brief-runs" || true; else echo 0; fi

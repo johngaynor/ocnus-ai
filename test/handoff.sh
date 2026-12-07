@@ -208,10 +208,6 @@ case_task_new_records_the_start() {
     fail "no starting row: $(q 'select * from handoffs')"
 }
 
-# The calls that started ocnus's watch on the merges, from every `hc run`
-# made, a line each.
-merges_runs() { grep -F '"ocnus-merges"' "$TMP/hc-runs.jsonl" 2>/dev/null || true; }
-
 # With stacking on, a review step that hands on to the pull request wakes
 # ocnus's watch, so that its pass starts the slice above on this slice. With
 # stacking off it wakes nothing, nor does a review step that sends the work

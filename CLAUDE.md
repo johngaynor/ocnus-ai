@@ -46,19 +46,20 @@ The tests of the areas below use the real tools listed after each area, which ha
 - `profile`: `jq`
 - `progress`: `jq`, `perl`, `ps`, `script`, `sqlite3` and `stty`
 - `release`: `git` and `jq`
+- `rules`: `jq` and `perl`
 - `runner`: `jq` and `perl`
 - `skills-profiles`: `jq`
 - `stack`: `git`, `jq` and `sqlite3`
-- `task-agent`: `git`, `jq` and `sqlite3`
-- `task-billing`: `jq` and `sqlite3`
+- `task-agent`: `git`, `jq`, `perl` and `sqlite3`
+- `task-billing`: `jq`, `perl` and `sqlite3`
 - `task-chain`: `git`, `jq` and `sqlite3`
 - `task-close`: `git`, `jq` and `sqlite3`
 - `task-finish`: `git`, `jq` and `sqlite3`
 - `task-folders`: `git` and `sqlite3`
 - `task-merges`: `git`, `jq` and `sqlite3`
-- `task-new`: `git`, `jq` and `sqlite3`
+- `task-new`: `git`, `jq`, `perl` and `sqlite3`
 - `task-recording`: `git`, `jq`, `perl` and `sqlite3`
-- `task-research`: `git`, `jq` and `sqlite3`
+- `task-research`: `git`, `jq`, `perl` and `sqlite3`
 - `task-review`: `git`, `jq` and `sqlite3`
 - `task-setup`: `git`, `jq` and `sqlite3`
 - `task-start`: `git`, `jq`, `ps` and `sqlite3`
@@ -115,7 +116,9 @@ A table keeps each row on one line, with one sentence per table cell.
 A list that other cards add to, such as the real tools each test area uses, the commands a worktree's copy may run, the rows of What's here in `herdr/README.md` or the lines of a group of either README's index, has one item per line, sorted, and a new item goes at its sorted place, never appended at the end.
 Git merges two cards' items into such a list when an unchanged line sits between them, and conflicts when they sort into the same place.
 A doc not yet written one sentence per line, such as `GLOSSARY.md`, keeps its lines until a card moves its text into one that is: put each sentence you add or change there on a line of its own, and leave the lines around it as they are.
-A new feature's docs go in a file of their own, never in a README: in `guide/` for what `README.md` covers, or in `herdr/guide/` for what `herdr/README.md` covers, and the file opens with its title as a `#` heading.
+A new feature's docs go in a file of their own, never in a README, and the file opens with its title as a `#` heading.
+A topic about the ocnus CLI, such as its commands, its settings and its steps, goes in `guide/`, which `README.md` covers, and `herdr/guide/` holds only what the Herdr setup provides, which `herdr/README.md` covers: its mods, its layouts and how the app shows ocnus.
+A topic has one file, never a copy in each tree: where the other README's index has a group for it, a line in that group links across to the file, over its title.
 A line in a group of its README's index links to the file over that title, at its sorted place: the Tasks group for a feature of tasks.
 In `README.md`'s index, Status is the group for what ocnus does today and what a machine needs, Setting up a machine for installing it and for a value of the settings file, and Spaces, Recording the host and Releasing each for a part of what it names.
 In `herdr/README.md`'s index, Setting up is the group for how a machine is set up and kept so, Agent settings for a value of the settings file, and The Brainstorm chat and Recording the host each for a part of what it names.

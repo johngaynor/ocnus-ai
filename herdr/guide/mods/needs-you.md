@@ -6,7 +6,7 @@ See [Needs you](#needs-you) and [The opened agent](#the-opened-agent).
 
 ## Needs you
 
-On the `vibe` layout, the right column is Needs you, under the banner strip: the questions that wait on you in the space that is showing, as `task asks` lists them (see [Hand-offs](../hand-offs/task-asks.md)), each answered with a click and with nothing typed in the agent's tab.
+On the `vibe` layout, the right column is Needs you, under the banner strip: the questions that wait on you in the space that is showing, as `task asks` lists them (see [Tasks: `task asks`](../../../guide/tasks/task-asks.md)), each answered with a click and with nothing typed in the agent's tab.
 An agent with no question waiting is not in it.
 
 - **It lists what `task asks <space> --json` lists, most urgent first:** permission prompts, approvals and the agents' own lists of options, then merges, and within each of those two groups the question that has waited longest first.
@@ -50,7 +50,7 @@ An agent with no question waiting is not in it.
   What it says, such as removing the relation in Linear and starting the card, is yours to do.
   Its Something else has no agent to open: give your own words with `ocnus task answer <space> <card> <question> <answer>` instead.
 - **When ocnus refuses the answer or cannot deliver it,** the question shows what `task answer` said, with its buttons or rows back under it, and nothing reads as sent, so a question that still waits can be answered again.
-  That is so for a question answered already in the tab, one whose agent is not running, a pull request GitHub will not merge as it stands, and each of the other refusals under [Hand-offs](../hand-offs/task-answer.md), and for a command that cannot start or has not ended after 2 minutes.
+  That is so for a question answered already in the tab, one whose agent is not running, a pull request GitHub will not merge as it stands, and each of the other refusals under [Tasks: `task answer`](../../../guide/tasks/task-answer.md), and for a command that cannot start or has not ended after 2 minutes.
 - **It keeps up on its own** while Herdr's window is visible.
   It looks every second, and reads the questions again every 4 seconds, at once when Herdr's tabs in the space open, close, are renamed or report another status, and once an answer has ended.
   So a question shows within 5 seconds of ocnus listing it, and goes within 5 seconds of ocnus no longer listing it, however it was answered: by a click, in the agent's tab or by a merge on GitHub, which ocnus records within a minute.
@@ -83,7 +83,7 @@ It is a second view of the `needs-you` mod, so `vibe.json` holds nothing more fo
 - **The header** has `← Needs you`, the card's ID and title, its status as its row in the card list shows it, a link to each of its pull requests, named by its repo and number, such as `acme/api#7 ↗`, which opens it in your browser, or `No PR yet` before it has one, and the eight steps by name, in order: define, plan, breakdown, start, refresh, build, review and pr.
   The step the card is at, as `ocnus task log` has it, is bright, with a bar in its status's colour, the steps done are grey, and the steps to come, and any its log has nothing for, are dim.
   The title is the one the card list has from `task ls`, kept while the card is open.
-- **The brief** is under the header: Task, So far and Now, as `task brief <space> <card> --json` gives them (see [Hand-offs](../hand-offs/task-brief.md)), with how long ago it was made.
+- **The brief** is under the header: Task, So far and Now, as `task brief <space> <card> --json` gives them (see [Tasks: `task brief`](../../../guide/tasks/task-brief.md)), with how long ago it was made.
   It is asked for when the card is opened, which gives the brief ocnus keeps when the card has no hand-off since it was made, and makes a new one otherwise.
   Refresh makes a new one.
   A new brief is a model call on a copy of the agent's session, so an agent at work keeps going, and a question it waits on stays unanswered.

@@ -22,8 +22,6 @@ agent_in_tab() {
     *) hc_term t1 "$1" ;;
   esac
 }
-# What was sent to a terminal, as hc logs it, a line each.
-sends() { grep '^send ' "$TMP/hc-calls.log" 2>/dev/null || true; }
 # Where ocnus's watch notes what it woke ABC-1's agent for.
 abc1_woke() { printf '%s' "$HOME/.config/ocnus/merges/demo/ABC-1.woke"; }
 # Forget what the watch woke the agent for, for a case that starts again.
