@@ -362,6 +362,14 @@ merged_docs() {
     guide/recording-the-host/time-splits.md herdr/guide/recording-the-host/time-splits.md 'Recording the host' 'Recording the host' \
     guide/recording-the-host/what-a-reading-never-holds.md herdr/guide/recording-the-host/what-a-reading-never-holds.md 'Recording the host' 'Recording the host' \
     guide/recording-the-host/working-or-waiting.md herdr/guide/recording-the-host/working-or-waiting.md 'Recording the host' 'Recording the host' \
+    guide/setting-up/archiving.md herdr/guide/archiving-merged-cards.md 'Setting up a machine' 'Agent settings' \
+    guide/setting-up/billing.md herdr/guide/billing.md 'Setting up a machine' 'Agent settings' \
+    guide/setting-up/breakdown-approval.md herdr/guide/the-breakdown-approval.md 'Setting up a machine' 'Agent settings' \
+    guide/setting-up/chain.md herdr/guide/starting-blocked-cards.md 'Setting up a machine' 'Agent settings' \
+    guide/setting-up/install.md herdr/guide/keeping-a-machine-up-to-date.md 'Setting up a machine' 'Setting up' \
+    guide/setting-up/install.md herdr/guide/set-up-a-clean-machine.md 'Setting up a machine' 'Setting up' \
+    guide/setting-up/profiles.md herdr/guide/agent-settings.md 'Setting up a machine' 'Agent settings' \
+    guide/setting-up/test-runs.md herdr/guide/test-runs-one-at-a-time.md 'Setting up a machine' 'Agent settings' \
     guide/tasks/merge-watch.md herdr/guide/hand-offs/merge-watch.md Tasks Tasks \
     guide/tasks/overview.md herdr/guide/tasks.md Tasks Tasks \
     guide/tasks/permission-prompts.md herdr/guide/hand-offs/permission-prompts.md Tasks Tasks \

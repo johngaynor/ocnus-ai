@@ -4,7 +4,7 @@ ocnus runs on macOS or Linux.
 It needs:
 
 - [Herdr](https://herdr.dev), with the `herdr-app` and `hc` commands its install brings, and `~/.local/bin`, where it puts them, on your `PATH`.
-  Its app has to be opened once, and signed in, before ocnus's panels can be linked into it, but not before `ocnus install`; see [herdr/guide/set-up-a-clean-machine.md](../herdr/guide/set-up-a-clean-machine.md).
+  Its app has to be opened once, and signed in, before ocnus's panels can be linked into it, but not before `ocnus install`; see [Setting up a machine](setting-up/install.md).
 - [Claude Code](https://claude.com/claude-code), as the `claude` command: the harness each agent runs in, unless `OCNUS_HARNESS` names another.
 - Node, with npm, to install ocnus and to update it; see [Setting up a machine](setting-up/install.md).
 - A Linear API key with Write permission, saved with `ocnus linear key`; see [herdr/guide/seeing-a-spaces-cards.md](../herdr/guide/seeing-a-spaces-cards.md).

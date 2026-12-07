@@ -33,7 +33,7 @@ The command then says why and exits non-zero, as it does when Claude Code could 
   The copy is a session of its own, with no MCP servers either, so the agent's transcript is left as it was too.
   Its prompt, on stdin, starts `/brief ocnus task brief <space> <card>`, which the `brief` skill's section for such a copy reads, then what the agent would read for a brief in its tab, read by ocnus: `task log <space> <card>`, `ocnus linear read` for the card and for its parent, and `git log --oneline <default branch>..HEAD` in each of the task's worktrees while its folder is there.
   A part that cannot be read says why, and the brief is still made.
-  `claude` starts as the agents do, without `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN`, with the `apiKeyHelper` on `api` (see [Billing](../../herdr/guide/billing.md)), and without the variables of a Claude Code session that ran the command.
+  `claude` starts as the agents do, without `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN`, with the `apiKeyHelper` on `api` (see [Setting up a machine: billing](../setting-up/billing.md)), and without the variables of a Claude Code session that ran the command.
   ocnus takes the text after `**Task:**`, `**So far:**` and `**Now:**` out of the answer, each part one line, and drops what comes before Task and after Now's line, such as the agent's question asked again.
   It keeps the card's last brief in the store's `briefs` table, with the hand-off and the session it was made at; a brief that cannot be kept is still given, with a note.
   In words it prints a line naming the card, its agent's phase, when the brief was made and whether it is the kept one, then `Task:`, `So far:` and `Now:`, a line each.

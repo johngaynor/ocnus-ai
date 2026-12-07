@@ -458,8 +458,7 @@ case_install_says_to_pick_default() {
 
 # The docs describe ocnus's layouts, default, showcase and vibe: nothing
 # says ocnus has one layout, and nothing names the test layout, which is gone.
-# The set-up steps of guide/setting-up/install.md and
-# herdr/guide/set-up-a-clean-machine.md send the human to default.
+# The set-up steps of guide/setting-up/install.md send the human to default.
 # herdr/README.md's What's here has a row for each layout, which links to its
 # docs file: the showcase's says it places every mod, and vibe's names what
 # its columns hold: the Ocnus spaces panel, and the places for the card
@@ -486,8 +485,6 @@ case_readmes_name_the_layouts() {
   text=$(tr '\n' ' ' <"$ROOT/herdr/guide/layouts/showcase.md")
   case $text in *'every mod'*) ;; *) fail "herdr/guide/layouts/showcase.md does not say it places every mod" ;; esac
   # No pipe: grep -q stops at its match, and under pipefail the cut pipe fails the case.
-  grep -qF '`default`' "$ROOT/herdr/guide/set-up-a-clean-machine.md" ||
-    fail "herdr/guide/set-up-a-clean-machine.md does not name the default layout"
   grep -qF '`default`' "$ROOT/guide/setting-up/install.md" ||
     fail "guide/setting-up/install.md does not name the default layout"
   # A row of a table is one line.

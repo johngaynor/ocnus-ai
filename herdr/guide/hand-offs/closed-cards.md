@@ -14,7 +14,7 @@ A research card ends the same way once you close it, or once you tell its agent 
   `ocnus usage` counts it among the week's cards, but not among the merged ones.
 - **Recording the end moves the card to Done in Linear**, its team's first completed status, as a merge does, with `closed: done` or with no `closed:` line.
   With `closed: canceled` it moves the card to its team's first canceled status, such as Canceled, from whatever status it is in, and never to Done.
-  With archiving on, it then archives the card and the other closed cards of the space's teams (see [Archiving merged cards](../archiving-merged-cards.md)).
+  With archiving on, it then archives the card and the other closed cards of the space's teams (see [Setting up a machine: archiving](../../../guide/setting-up/archiving.md)).
   When ocnus cannot move the card, as with a key that cannot write, or a team with no canceled status for a cancel, the end is recorded all the same, and the hand-off's flags say that the card was not moved, and why, so that `task log` shows it under the end's row.
   A cancel that cannot be made never moves the card to Done in its place.
   The agent tells you too, and the card stays where it is in Linear until you move it.
