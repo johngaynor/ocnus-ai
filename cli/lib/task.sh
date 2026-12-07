@@ -756,8 +756,8 @@ task_make() {
   # With several repos, or none, the session starts in the task folder, so
   # the space's doc is linked there for an agent to read.
   if [ "$#" -ne 1 ]; then
-    ln -s "../../$SPACE_DOC" "$tdir/CLAUDE.md"
-    ln -s "../../$SPACE_DOC" "$tdir/AGENTS.md"
+    ln -s ../../SPACE.md "$tdir/CLAUDE.md"
+    ln -s ../../SPACE.md "$tdir/AGENTS.md"
   fi
 }
 
