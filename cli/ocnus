@@ -83,9 +83,10 @@ Usage:
                                        card with its space
   ocnus task report <space> [<period>] [--json]
                                        for each card merged in the period, the review rounds it
-                                       took to pass, the questions it asked you and the time it
-                                       waited on you, with totals: <n>d or <n>h back from now (30d
-                                       when none is given), a day YYYY-MM-DD, or <day>..<day>
+                                       took to pass, its risk tier, the questions it asked you and
+                                       the time it waited on you, with totals: <n>d or <n>h back
+                                       from now (30d when none is given), a day YYYY-MM-DD, or
+                                       <day>..<day>
   ocnus task report --all [<period>] [--json]
                                        the same for every space at once, each card with its space
   ocnus task asks <space> [--json]     list the questions that wait on you in the space, each with

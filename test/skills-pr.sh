@@ -52,6 +52,29 @@ case_pr_follows_the_repos_rules_for_pull_requests() {
   grep -qF -- '--body-file' "$skill" || fail "sdlc-pr does not give the description as a file"
 }
 
+# Every description has a Risk line, with the tier and the paths that set
+# it from the Review, which on a high-tier change names the sensitive files
+# and asks the human to read their diff in full, and a How to revert line,
+# with the revert and what a revert alone does not undo, such as a release
+# published. The example's description has both.
+case_pr_gives_the_risk_and_how_to_revert() {
+  local item want example
+  item=$(pr_section 4 | grep -E '^3\. Write the description')
+  [ -n "$item" ] || { fail "sdlc-pr's section 4 has no item 3 that writes the description"; return; }
+  for want in 'Every description has two lines more' \
+      "**Risk:** gives the tier and the paths that set it, from the Review's **Risk:** line" \
+      'On a high-tier change, it names each sensitive file and asks the human to read their diff in full' \
+      "**How to revert:** gives the revert, reverting the pull request's merge" \
+      'anything a revert alone does not undo, worked out from the diff' 'such as a release published' \
+      'or that the revert undoes it all'; do
+    case $item in *"$want"*) ;; *) fail "sdlc-pr's section 4, item 3, does not say: $want" ;; esac
+  done
+  example=$(awk '/^\*\*The description of the pull request in api\*\*$/ { on = 1 } on && /^\*\*The hand-offs\*\*$/ { exit } on' \
+    "$REPO/skills/sdlc-pr/SKILL.md")
+  case $example in *'**Risk:** normal, from '*'**How to revert:** '*) ;;
+    *) fail "sdlc-pr's example description has no Risk and How to revert lines" ;; esac
+}
+
 # While the pull requests wait, the agent runs no watch of its own:
 # ocnus's watch on the merges is the only one. The wait hands off
 # needs-human with the links, saying that ocnus's watch records the

@@ -2,10 +2,11 @@
 # took, from the hand-off log. Sourced by cli/ocnus.
 #
 # For each card merged in the period, in one space or in every space, it
-# gives the review rounds the card took to pass, the questions it asked the
-# human and the time it spent waiting on them, then the totals for the
-# period, so that a change to the lifecycle can be shown to save the human's
-# time rather than move it. It reads the hand-off store alone, through the
+# gives the review rounds the card took to pass, the risk tier its review
+# step set, the questions it asked the human and the time it spent waiting
+# on them, then the totals for the period, so that a change to the
+# lifecycle can be shown to save the human's time rather than move it. It
+# reads the hand-off store alone, through the
 # log's view (log_view, in handoff.sh), which times each row and marks the
 # human's answer to a question as a wait, and changes nothing.
 
@@ -19,6 +20,10 @@ REPORT_USAGE='usage: ocnus task report <space> [<period>] [--json], or: ocnus ta
 #     with pr next, when it passed. A round after that, such as once the
 #     default branch was merged in, counts for nothing. null for a card with
 #     no review of its own, such as a sliced card.
+#   - risk: the tier, high, normal or low, of its last review done row that
+#     has one: the review step sets it each round from the files the change
+#     touches (sdlc-review). null for a card with no such row, such as one
+#     reviewed before the review step set a tier, or a sliced card.
 #   - questions: its needs-human rows, from every step.
 #   - waited_seconds: the time from each question to its answer, all added
 #     up: the log's wait rows.
@@ -43,6 +48,8 @@ report_cards() {
     select json_object('space', $(sql_str "$1"), 'card', p.card, 'merged', s.at,
         'rounds', (select nullif(count(*), 0) from shown r where r.card = p.card and r.step = 'review'
           and r.status = 'done' and r.id <= p.passed),
+        'risk', (select k.risk from shown k where k.card = p.card and k.step = 'review' and k.status = 'done'
+          and k.risk is not null and k.id < p.merge order by k.id desc limit 1),
         'questions', (select count(*) from shown q where q.card = p.card and q.status = 'needs-human'
           and q.id < p.merge),
         'waited_seconds', (select coalesce(sum(w.seconds), 0) from shown w where w.card = p.card
@@ -59,6 +66,7 @@ report_tables() {
   printf '%s' "with cards as (
       select json_extract(value, '\$.space') as space, json_extract(value, '\$.card') as card,
         json_extract(value, '\$.merged') as merged, json_extract(value, '\$.rounds') as rounds,
+        json_extract(value, '\$.risk') as risk,
         json_extract(value, '\$.questions') as questions, json_extract(value, '\$.waited_seconds') as waited
       from json_each($(sql_str "$1"))),
     ordered as (select *, row_number() over (order by merged desc, space, card) as n from cards),
@@ -78,7 +86,7 @@ report_json() {
     select json_object('spaces', json_array($2), 'period', $(sql_str "$3"),
       'from', strftime('%Y-%m-%dT%H:%M:%SZ', $4, 'unixepoch'), 'to', strftime('%Y-%m-%dT%H:%M:%SZ', $5, 'unixepoch'),
       'cards', (select json_group_array(json_object('space', space, 'card', card, 'merged', merged,
-            'rounds', rounds, 'questions', questions, 'waited_seconds', waited, 'waited', $(sql_took waited)))
+            'rounds', rounds, 'risk', risk, 'questions', questions, 'waited_seconds', waited, 'waited', $(sql_took waited)))
           from (select * from ordered order by n)),
       'totals', (select json_object('cards', cards, 'reviewed', reviewed, 'rounds', rounds,
             'rounds_per_reviewed', case when reviewed > 0 then round(rounds * 1.0 / reviewed, 2) end,
@@ -108,11 +116,12 @@ report_words() {
       select 0, 0, $(sql_str "No card merged in $none from ") || $from || ' to ' || $to || $(sql_str " ($3).")
       from totals where cards = 0
       union all
-      select 1, n, printf('  %s%-*s  merged %s  %-16s  %-12s  %s',
+      select 1, n, printf('  %s%-*s  merged %s  %-16s  %-12s  %-12s  %s',
           case when $6 = 1 then printf('%-*s  ', sw, space) else '' end, cw, card,
           strftime('%Y-%m-%d %H:%M', merged, 'localtime'),
           case when rounds is null then 'not reviewed' when rounds = 1 then '1 review round'
             else rounds || ' review rounds' end,
+          case when risk is null then 'no risk tier' else risk || ' risk' end,
           case questions when 0 then 'no question' when 1 then '1 question' else questions || ' questions' end,
           case when waited = 0 then 'no wait' else 'waited ' || $(sql_took waited) end)
       from ordered, widths

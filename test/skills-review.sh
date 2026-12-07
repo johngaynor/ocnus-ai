@@ -177,3 +177,79 @@ case_each_finding_names_its_class_of_bug() {
   grep -qF 'every place its class of bug occurs' "$REPO/skills/sdlc-review/SKILL.md" ||
     fail "sdlc-review does not say a finding sent back is fixed wherever its class occurs"
 }
+
+# Section 4 sets the change's risk tier first, every round, from the files
+# the whole change touches, never from the card: high on a path the default
+# branch's REVIEW.md lists as sensitive, read from there so that a change
+# cannot lower its own tier, low on docs alone, by the build step's rule, and
+# normal otherwise, with the highest of its repos for a card with several.
+# The Review names the tier and the paths that set it, and each done
+# hand-off records the tier on its risk: line.
+case_review_sets_the_risk_tier_from_the_diff() {
+  local fourth sixth seventh want
+  fourth=$(review_section 4)
+  for want in '**First, set the risk tier.**' 'never from the card' \
+      'from the whole change, not from this round' '`git diff --name-only <start>...HEAD`' \
+      '`## Sensitive paths`' '`git show origin/<branch>:REVIEW.md`' 'cannot lower its own tier' \
+      'matches as a prefix' '- **High**' '- **Low**' '- **Normal**' "as the build step's section 3 says" \
+      'no file is sensitive' 'A card with several repos takes the highest tier of its repos.'; do
+    case $fourth in *"$want"*) ;; *) fail "sdlc-review's section 4 does not say: $want" ;; esac
+  done
+  case $fourth in
+    *'**First, set the risk tier.**'*'Every round runs a defect pass'*) ;;
+    *) fail "sdlc-review's section 4 does not set the tier before the defect pass" ;;
+  esac
+  sixth=$(review_section 6)
+  for want in '**Risk:** <high, normal or low>, from <the paths that set it>' \
+      'each file that matches a sensitive path' 'has no `REVIEW.md`'; do
+    case $sixth in *"$want"*) ;; *) fail "sdlc-review's section 6 does not say: $want" ;; esac
+  done
+  seventh=$(review_section 7)
+  [ "$(printf '%s\n' "$seventh" | grep -cxF 'risk: <high, normal or low: the tier section 4 set>')" = 2 ] ||
+    fail "sdlc-review's two done blocks do not each give the tier on a risk: line"
+  case $seventh in *'Every `done` hand-off of this step gives the tier'*) ;;
+    *) fail "sdlc-review's section 7 does not say every done hand-off gives the tier" ;; esac
+}
+
+# A high-tier change gets a second defect pass, on its sensitive files alone,
+# whose findings the Review lists apart from the first pass's. A normal or
+# low one gets the usual pass alone, which every round runs.
+case_review_gives_a_high_tier_change_a_second_pass() {
+  local fourth sixth want
+  fourth=$(review_section 4)
+  for want in '**A second pass on a high-tier change.**' 'start `ocnus-defects` a second time' \
+      'on the sensitive files alone' '`git diff <range> -- <the sensitive files>`' \
+      '**Findings on sensitive files:**' 'when it touches none' \
+      'A normal or low tier gets no second pass' 'A low-tier change still gets the usual defect pass'; do
+    case $fourth in *"$want"*) ;; *) fail "sdlc-review's section 4 does not say: $want" ;; esac
+  done
+  sixth=$(review_section 6)
+  for want in '**Findings on sensitive files:**' '**Findings on sensitive files:** none.'; do
+    case $sixth in *"$want"*) ;; *) fail "sdlc-review's Review form does not have: $want" ;; esac
+  done
+  case $sixth in
+    *'**Findings:**'*'**Findings on sensitive files:**'*'**Commits:**'*) ;;
+    *) fail "sdlc-review's Review form does not list the second pass's findings after the first's" ;;
+  esac
+}
+
+# ocnus's own REVIEW.md lists as sensitive the guard, the trust file's code,
+# the release code and the code that writes to Linear, and the CI workflow
+# files: one path a line, each a code span, sorted, and each a path the repo
+# has, so that none matches nothing.
+case_review_md_lists_ocnus_sensitive_paths() {
+  local f=$ROOT/REVIEW.md list want path
+  [ -f "$f" ] || { fail "there is no REVIEW.md"; return; }
+  list=$(awk '/^## / { on = ($0 == "## Sensitive paths"); next } on && /^- `/' "$f")
+  [ -n "$list" ] || { fail "REVIEW.md has no list under ## Sensitive paths"; return; }
+  for want in .github/ cli/lib/channel.sh cli/lib/guard.sh cli/lib/linear.sh cli/lib/trust.sh; do
+    printf '%s\n' "$list" | grep -qxF -- "- \`$want\`" || fail "REVIEW.md's sensitive paths do not list $want"
+  done
+  while IFS= read -r path; do
+    path=${path#'- `'} path=${path%%'`'*}
+    case $path in
+      */) [ -d "$ROOT/$path" ] || fail "REVIEW.md lists the folder $path, which the repo does not have" ;;
+      *) [ -f "$ROOT/$path" ] || fail "REVIEW.md lists $path, which the repo does not have" ;;
+    esac
+  done <<< "$list"
+}

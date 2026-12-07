@@ -499,6 +499,107 @@ reason: gh is not signed in, so nothing was pushed. Run: gh auth login' \
     'pr         failed' '    reason: gh is not signed in, so nothing was pushed. Run: gh auth login'
 }
 
+# The review step's done block carries the risk tier it set from the files
+# the change touches, high, normal or low, with pr next or build next. It is
+# recorded in its own column, printed back after the summary and the flags,
+# and shown under the review row in the log, in words and in JSON.
+case_handoff_records_the_review_steps_risk_tier() {
+  demo
+  step_logged ABC-1 'step: review
+status: done
+next: pr
+summary: All three Done when items are met, each by its test. The tests pass.
+flags: Item 3 is for the human: run ocnus update.
+risk: high' \
+    'review     done, then pr' '    flags: Item 3 is for the human: run ocnus update.' '    risk: high'
+  step_logged ABC-2 'step: review
+status: done
+next: build
+summary: Item 2 is not met: no test checks that the file has one row per order.
+risk: low' \
+    'review     done, then build' '    risk: low'
+  step_logged ABC-3 'step: review
+status: done
+next: pr
+summary: Both Done when items are met. The tests pass.
+risk: normal' '    risk: normal'
+  [ "$(q "select card || '|' || risk from handoffs order by id")" = 'ABC-1|high
+ABC-2|low
+ABC-3|normal' ] || fail "the tiers are not in the store's risk column: $(q 'select card, risk from handoffs')"
+  # Printed in the usual order whatever order it is given in.
+  out=$(printf 'risk: normal\nsummary: Done.\nnext: pr\nstatus: done\nstep: review\n' | "$E" task handoff demo ABC-4) ||
+    fail "task handoff refused a block with risk first"
+  [ "$out" = 'step: review
+status: done
+next: pr
+summary: Done.
+risk: normal' ] || fail "did not put risk in its place: $out"
+  out=$("$E" task log demo ABC-1) || fail "task log exited non-zero"
+  [ "$(printf '%s\n' "$out" | grep -c 'risk:')" = 1 ] || fail "the log shows a risk line on another row: $out"
+  out=$("$E" task log demo ABC-1 --json) || fail "task log --json exited non-zero: $out"
+  j_is '.steps[0].risk' high
+  out=$("$E" task log demo ABC-4 --json) || fail "task log --json exited non-zero: $out"
+  j_is '.steps[0].risk' normal
+}
+
+# risk: goes on the review step's done block alone, and only as high, normal
+# or low. Anywhere else, or with another value, the block is refused, saying
+# so, and nothing is recorded.
+case_handoff_refuses_a_risk_tier_that_does_not_belong() {
+  demo
+  local block
+  for block in 'step: build
+status: done
+next: review
+summary: Built it.
+risk: high' 'step: pr
+status: done
+next: merged
+summary: Merged.
+risk: low' 'step: define
+status: done
+next: plan
+summary: Done.
+risk: normal' 'step: review
+status: needs-human
+question: Item 2 is still not met after one send-back. Build again, or stop?
+options: build again | stop
+risk: high' 'step: review
+status: failed
+reason: Nothing was built.
+risk: normal'; do
+    refused "$block" "'risk:' goes only on the review step's done block"
+  done
+  for block in medium High none 'high, from .github/'; do
+    refused "step: review
+status: done
+next: pr
+summary: Done.
+risk: $block" "'risk:' can only be high, normal or low"
+  done
+}
+
+# A store made before the risk line has no column for it. task log reads it
+# as it is, and the next block recorded adds the column.
+case_log_reads_a_store_from_before_the_risk_line() {
+  demo
+  sqlite3 -init /dev/null "$(STORE)" 'create table handoffs (
+    id integer primary key, at text not null, space text not null,
+    card text not null, step text not null, status text not null,
+    next text, summary text, flags text, question text, options text,
+    answer text, reason text, approved text, closed text);' || fail "could not make a store as it was before"
+  put 2026-01-01T10:00:00Z review done pr
+  out=$("$E" task log demo ABC-122) || fail "task log failed on a store from before: $out"
+  case $out in *risk:*) fail "the log shows a tier nothing recorded: $out" ;; esac
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json failed on a store from before: $out"
+  j_is '.steps[0].risk' null
+  [ "$(q "select count(*) from pragma_table_info('handoffs') where name = 'risk'")" = 0 ] ||
+    fail "task log added the column"
+  printf 'step: review\nstatus: done\nnext: pr\nsummary: Done.\nrisk: low\n' | "$E" task handoff demo ABC-123 >/dev/null ||
+    fail "task handoff could not record a tier in a store from before"
+  [ "$(q "select risk from handoffs where card = 'ABC-123'")" = low ] || fail "the tier was not recorded: $(q 'select * from handoffs')"
+}
+
 # merged is where a card ends. A step can hand on to it, but nothing hands
 # off as it.
 case_handoff_refuses_merged_as_a_step() {

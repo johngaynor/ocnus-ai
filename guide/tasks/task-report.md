@@ -1,7 +1,7 @@
 # Tasks: `task report`
 
 `task report` says how much of your time the cards merged in a period took, from the hand-offs their agents recorded.
-For each card, it gives the rounds of the review step the card took to pass, the questions it asked you and the time it waited on you for your answers, then the totals for the period.
+For each card, it gives the rounds of the review step the card took to pass, the risk tier the review step set, the questions it asked you and the time it waited on you for your answers, then the totals for the period.
 So a change to how cards are built can be shown to save your time, not move it, by a report on a period before the change and one after it:
 
 ```sh
@@ -10,8 +10,8 @@ ocnus task report my-space
 
 ```
 Cards merged in 'my-space' from 2026-11-06 12:00 to 2026-12-06 12:00 (30d), newest first:
-  ABC-131  merged 2026-12-04 16:20  not reviewed      1 question    waited 2m 00s
-  ABC-122  merged 2026-12-02 10:41  2 review rounds   2 questions   waited 15m 00s
+  ABC-131  merged 2026-12-04 16:20  not reviewed      no risk tier  1 question    waited 2m 00s
+  ABC-122  merged 2026-12-02 10:41  2 review rounds   high risk     2 questions   waited 15m 00s
 In all, 2 cards:
   review rounds to pass  2 over 1 reviewed card, 2.0 per reviewed card
   questions              3, 1.5 per card
@@ -32,6 +32,9 @@ Each card's numbers are those of all its hand-offs up to its merge, from its wri
   How many times the review step checked the card's work until it passed it, the pass included: 1 when it passed the first time, and one more for each time it sent the work back to the build step.
   A round after the pass, such as one after the default branch was merged in before the push, counts for nothing.
   A card with no review step of its own, such as a card that was sliced, whose slices each have theirs, is `not reviewed`.
+- **Risk tier.**
+  The tier its review step set from the files the change touches, `high risk`, `normal risk` or `low risk`, as the last of its `done` hand-offs with a `risk:` line recorded it (see [Tasks: a repo's `REVIEW.md`](review-md.md)).
+  A card with none, such as one that was not reviewed or was reviewed before the review step set a tier, has `no risk tier`.
 - **Questions.**
   Every question its agents asked you, as `needs-human`, from every step, and those ocnus's watch asked about it.
 - **Waiting on the human.**
@@ -51,7 +54,7 @@ With no card merged in any space in the period, it says `No card merged in any s
 With `--json`, it prints the report as one line of JSON for programs, so that a program can compare two periods:
 
 - `spaces`, the spaces it covers, `period`, as it was given, and `from` and `to`, the period's first second and the second it ends at, in UTC.
-- `cards`, newest merge first, each with its `space`, `card`, `merged`, the time of its merge, `rounds`, `null` for a card not reviewed, `questions`, and `waited_seconds` with `waited` in words.
+- `cards`, newest merge first, each with its `space`, `card`, `merged`, the time of its merge, `rounds`, `null` for a card not reviewed, `risk`, `high`, `normal`, `low` or `null` for none, `questions`, and `waited_seconds` with `waited` in words.
 - `totals`, with `cards`, `reviewed`, `rounds`, `rounds_per_reviewed`, `questions`, `questions_per_card`, `waited_seconds`, `waited`, `waited_per_card_seconds` and `waited_per_card`.
   A number per card, or per reviewed card, is `null` when there is no card to divide by.
 

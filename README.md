@@ -39,6 +39,7 @@ The words these docs use, such as step, phase and harness, are in [GLOSSARY.md](
 ## Tasks
 
 - [Tasks](guide/tasks/overview.md)
+- [Tasks: a repo's `REVIEW.md`](guide/tasks/review-md.md)
 - [Tasks: every space at once](guide/tasks/every-space-at-once.md)
 - [Tasks: ocnus's watch on the merges](guide/tasks/merge-watch.md)
 - [Tasks: permission prompts](guide/tasks/permission-prompts.md)
