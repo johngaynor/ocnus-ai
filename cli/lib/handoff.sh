@@ -674,6 +674,59 @@ log_view() {
     "$(sql_took open_seconds)"
 }
 
+# SQL that starts a query on one card's view (log_view) and goes on to the
+# card's steps, as the table `steps`: each with its number n, its run, the
+# step, the seconds it started and ended, s and e, and whether it is open.
+# `task events` (events_base, in events.sh) and `host report --card`
+# (host_card, in host.sh) both read their steps from it, so that a step in
+# one is the step in the other, and their times are the log's, as `task log`
+# shows them.
+# A step is each time the card was in it: hand-offs of one step in a row,
+# from the hand-off before the first to the last, so the time it waited on
+# the human is inside it. A `new` or a `start` row has no time in the view,
+# so it has no step. Nor has the start step at all: no agent runs it, so the
+# question ocnus's watch asks about a card it could not start, and the
+# human's answer to it, are no step's time either. The step under way runs
+# to <now> and is open: the one the log counts as under way (card_agent in
+# agents.sh), or one whose question still waits.
+# Each table is worked out once, whatever the card's length:
+#   flagged, grouped  the card's rows, numbered by the time it was in a step
+#   spans, latest     each of those times' first and last row, and the
+#                     card's latest row with the step under way, if any
+#   ended, steps      the steps, in order, the one under way running to <now>
+# It ends after `steps`, so the caller goes on with its own tables or its
+# select. The tables are printed as they are, not as a format, so that
+# strftime's %s is not read as one.
+#   log_steps <space> <card> <now, in seconds>
+log_steps() {
+  log_view "$1" "$2"
+  printf '%s' ",
+    flagged(id, run, step, kind, status, next, after, t, prev_t, first) as (
+      select id, run, step, kind, status, next, after,
+        cast(strftime('%s', at) as integer), cast(strftime('%s', prev_at) as integer),
+        case when lag(step) over (order by id) is step then 0 else 1 end
+      from shown),
+    grouped(id, run, step, kind, status, next, after, t, prev_t, g) as (
+      select id, run, step, kind, status, next, after, t, prev_t,
+        sum(first) over (order by id rows between unbounded preceding and current row)
+      from flagged),
+    spans(g, first_id, last_id) as (
+      select g, min(id), max(id) from grouped where kind != 'start' and step != 'start' group by g),
+    latest(run, step, t, under) as (
+      select run, step, t, case when step = 'start' and status <> 'done' then null
+        when status in ('answered', 'needs-human') then step
+        when status = 'done' and coalesce(next, '') not in ('', 'start', 'setup', 'merged') then next end
+      from grouped where after is null),
+    ended(o, run, step, s, e, open) as (
+      select sp.g, l.run, l.step, coalesce(f.prev_t, f.t), l.t, l.after is null and l.step is u.under
+      from spans sp join grouped f on f.id = sp.first_id join grouped l on l.id = sp.last_id left join latest u on 1
+      union all
+      select (select max(g) from grouped) + 1, run, under, t, t, 1 from latest
+      where under is not null and under is not step),
+    steps(n, run, step, s, e, open) as (
+      select row_number() over (order by o), run, step, s, case when open then max($3, e) else e end, open from ended)"
+}
+
 LOG_USAGE='usage: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json]'
 
 # Run one select on the log's view with what the agents used beside it, as

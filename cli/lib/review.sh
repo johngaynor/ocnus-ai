@@ -1,13 +1,15 @@
 # `task report`: how much of the human's time the cards merged in a period
-# took, from the hand-off log; and `task findings`: the findings the review
-# step recorded on a space's cards in one repo. Sourced by cli/ocnus.
+# took, from the hand-off log; `task findings`: the findings the review step
+# recorded on a space's cards in one repo; and `task miss`, which records a
+# card whose merged work needed a fix or a revert. Sourced by cli/ocnus.
 #
 # For each card merged in the period, in one space or in every space, it
 # gives the review rounds the card took to pass, the risk tier its review
-# step set, the questions it asked the human and the time it spent waiting
-# on them, then the totals for the period, so that a change to the
-# lifecycle can be shown to save the human's time rather than move it. It
-# reads the hand-off store alone, through the
+# step set, the questions it asked the human, the time it spent waiting on
+# them and the misses recorded on it, then the totals for the period, so
+# that a change to the lifecycle can be shown to save the human's time
+# rather than move it, and not at the cost of bugs. It reads the hand-off
+# store alone, through the
 # log's view (log_view, in handoff.sh), which times each row and marks the
 # human's answer to a question as a wait, and changes nothing.
 
@@ -28,13 +30,21 @@ REPORT_USAGE='usage: ocnus task report <space> [<period>] [--json], or: ocnus ta
 #   - questions: its needs-human rows, from every step.
 #   - waited_seconds: the time from each question to its answer, all added
 #     up: the log's wait rows.
+#   - misses: each miss recorded on the card (task_miss), oldest first,
+#     whenever it was recorded, with when, the repo, the file and the line,
+#     the card that fixed it or the commit that reverted it, and the pull
+#     request the bug came in by; none when $5 says the store has no misses
+#     table.
 # It prints a line of JSON for each card of the space $1 merged from the
 # second $2 to the second $3, which $4 compares a merge's time with: < or <=.
 # With no store, it prints nothing.
-#   report_cards <space> <start> <end> <the comparison with the end>
+#   report_cards <space> <start> <end> <the comparison with the end> <misses kept: 1 or 0>
 report_cards() {
-  local at="cast(strftime('%s', at) as integer)"
+  local at="cast(strftime('%s', at) as integer)" misses="'[]'"
   [ -e "$STORE" ] || return 0
+  [ "$5" != 1 ] || misses="coalesce((select json_group_array(json_object('at', at, 'repo', repo, 'path', path,
+      'line', line, 'fix', fix, 'revert', revert, 'pull', pull))
+    from (select * from misses where space = $(sql_str "$1") and card = p.card order by id)), '[]')"
   store "$STORE" "$(log_view "$1" ''),
     merges as (
       select card, max(id) as id from shown
@@ -54,26 +64,29 @@ report_cards() {
         'questions', (select count(*) from shown q where q.card = p.card and q.status = 'needs-human'
           and q.id < p.merge),
         'waited_seconds', (select coalesce(sum(w.seconds), 0) from shown w where w.card = p.card
-          and w.kind = 'wait' and w.id < p.merge))
+          and w.kind = 'wait' and w.id < p.merge),
+        'misses', json($misses))
     from passes p join shown s on s.id = p.merge;"
 }
 
 # SQL that reads the cards report_cards printed, as the JSON list $1, into
 # the table ordered, newest merge first, each with n its place, and works
 # out the table totals: how many cards, how many had a review and the
-# rounds they took, and the questions and the waits of them all.
+# rounds they took, and the questions, the waits and the misses of them all.
 #   report_tables <the cards, as a JSON list>
 report_tables() {
   printf '%s' "with cards as (
       select json_extract(value, '\$.space') as space, json_extract(value, '\$.card') as card,
         json_extract(value, '\$.merged') as merged, json_extract(value, '\$.rounds') as rounds,
         json_extract(value, '\$.risk') as risk,
-        json_extract(value, '\$.questions') as questions, json_extract(value, '\$.waited_seconds') as waited
+        json_extract(value, '\$.questions') as questions, json_extract(value, '\$.waited_seconds') as waited,
+        json_extract(value, '\$.misses') as misses, json_array_length(value, '\$.misses') as missed
       from json_each($(sql_str "$1"))),
     ordered as (select *, row_number() over (order by merged desc, space, card) as n from cards),
     totals as (
       select count(*) as cards, count(rounds) as reviewed, coalesce(sum(rounds), 0) as rounds,
-        coalesce(sum(questions), 0) as questions, coalesce(sum(waited), 0) as waited
+        coalesce(sum(questions), 0) as questions, coalesce(sum(waited), 0) as waited,
+        coalesce(sum(missed), 0) as missed
       from cards)"
 }
 
@@ -87,7 +100,8 @@ report_json() {
     select json_object('spaces', json_array($2), 'period', $(sql_str "$3"),
       'from', strftime('%Y-%m-%dT%H:%M:%SZ', $4, 'unixepoch'), 'to', strftime('%Y-%m-%dT%H:%M:%SZ', $5, 'unixepoch'),
       'cards', (select json_group_array(json_object('space', space, 'card', card, 'merged', merged,
-            'rounds', rounds, 'risk', risk, 'questions', questions, 'waited_seconds', waited, 'waited', $(sql_took waited)))
+            'rounds', rounds, 'risk', risk, 'questions', questions, 'waited_seconds', waited, 'waited', $(sql_took waited),
+            'misses', json(misses)))
           from (select * from ordered order by n)),
       'totals', (select json_object('cards', cards, 'reviewed', reviewed, 'rounds', rounds,
             'rounds_per_reviewed', case when reviewed > 0 then round(rounds * 1.0 / reviewed, 2) end,
@@ -95,13 +109,16 @@ report_json() {
             'questions_per_card', case when cards > 0 then round(questions * 1.0 / cards, 2) end,
             'waited_seconds', waited, 'waited', $(sql_took waited),
             'waited_per_card_seconds', case when cards > 0 then waited / cards end,
-            'waited_per_card', case when cards > 0 then $(sql_took '(waited / cards)') end)
+            'waited_per_card', case when cards > 0 then $(sql_took '(waited / cards)') end,
+            'misses', missed,
+            'misses_per_card', case when cards > 0 then round(missed * 1.0 / cards, 2) end)
           from totals));"
 }
 
 # The report in words: a line for each card, newest merge first, with its
-# space first when it covers every space, then the totals; or a line that
-# says no card merged in the period.
+# space first when it covers every space, and a line under it for each of
+# its misses, then the totals; or a line that says no card merged in the
+# period.
 #   report_words <cards> <where: 'demo' or every space> <period> <start> <end> <all: 1 or 0>
 report_words() {
   local from="strftime('%Y-%m-%d %H:%M', $4, 'unixepoch', 'localtime')"
@@ -110,14 +127,14 @@ report_words() {
   store ':memory:' "$(report_tables "$1"),
     widths as (select max(length(card)) as cw, max(length(space)) as sw from cards)
     select line from (
-      select 0 as part, 0 as n,
+      select 0 as part, 0 as n, 0 as k,
         $(sql_str "Cards merged in $2 from ") || $from || ' to ' || $to || $(sql_str " ($3), newest first:") as line
       from totals where cards > 0
       union all
-      select 0, 0, $(sql_str "No card merged in $none from ") || $from || ' to ' || $to || $(sql_str " ($3).")
+      select 0, 0, 0, $(sql_str "No card merged in $none from ") || $from || ' to ' || $to || $(sql_str " ($3).")
       from totals where cards = 0
       union all
-      select 1, n, printf('  %s%-*s  merged %s  %-16s  %-12s  %-12s  %s',
+      select 1, n, 0, printf('  %s%-*s  merged %s  %-16s  %-12s  %-12s  %s',
           case when $6 = 1 then printf('%-*s  ', sw, space) else '' end, cw, card,
           strftime('%Y-%m-%d %H:%M', merged, 'localtime'),
           case when rounds is null then 'not reviewed' when rounds = 1 then '1 review round'
@@ -127,20 +144,30 @@ report_words() {
           case when waited = 0 then 'no wait' else 'waited ' || $(sql_took waited) end)
       from ordered, widths
       union all
-      select 2, 0, 'In all, ' || cards || case cards when 1 then ' card:' else ' cards:' end
+      select 1, n, 1 + m.key, '    miss: ' || json_extract(m.value, '\$.repo') || '/' || json_extract(m.value, '\$.path')
+          || ':' || json_extract(m.value, '\$.line') || ', '
+          || case when json_extract(m.value, '\$.fix') is not null then 'fixed by ' || json_extract(m.value, '\$.fix')
+            else 'reverted by ' || json_extract(m.value, '\$.revert') end
+          || coalesce(', in ' || json_extract(m.value, '\$.pull'), '')
+      from ordered, json_each(ordered.misses) m
+      union all
+      select 2, 0, 0, 'In all, ' || cards || case cards when 1 then ' card:' else ' cards:' end
       from totals where cards > 0
       union all
-      select 2, 1, '  review rounds to pass  ' || case when reviewed = 0 then 'no card was reviewed'
+      select 2, 1, 0, '  review rounds to pass  ' || case when reviewed = 0 then 'no card was reviewed'
           else rounds || ' over ' || reviewed || case reviewed when 1 then ' reviewed card' else ' reviewed cards' end
             || ', ' || printf('%.1f', rounds * 1.0 / reviewed) || ' per reviewed card' end
       from totals where cards > 0
       union all
-      select 2, 2, '  questions              ' || questions || ', ' || printf('%.1f', questions * 1.0 / cards) || ' per card'
+      select 2, 2, 0, '  questions              ' || questions || ', ' || printf('%.1f', questions * 1.0 / cards) || ' per card'
       from totals where cards > 0
       union all
-      select 2, 3, '  waiting on the human   ' || $(sql_took waited) || ', ' || $(sql_took '(waited / cards)') || ' per card'
+      select 2, 3, 0, '  waiting on the human   ' || $(sql_took waited) || ', ' || $(sql_took '(waited / cards)') || ' per card'
+      from totals where cards > 0
+      union all
+      select 2, 4, 0, '  misses                 ' || missed || ', ' || printf('%.1f', missed * 1.0 / cards) || ' per card'
       from totals where cards > 0)
-    order by part, n;"
+    order by part, n, k;"
 }
 
 # `task report <space> [<period>] [--json]`, or `task report --all
@@ -178,11 +205,12 @@ task_report() {
   [ "$start" -lt "$PERIOD_NOW" ] || die "'$period' has not started yet, so no card has merged in it."
   if [ "$end" -ge "$PERIOD_NOW" ]; then end=$PERIOD_NOW op='<='; fi
 
-  local space found cards='' names=''
+  local space found cards='' names='' kept=0
+  if misses_kept; then kept=1; fi
   while IFS= read -r space; do
     [ -n "$space" ] || continue
     names="$names${names:+, }$(sql_str "$space")"
-    found=$(report_cards "$space" "$start" "$end" "$op") ||
+    found=$(report_cards "$space" "$start" "$end" "$op" "$kept") ||
       die "could not read the hand-offs in $STORE. It may not be ocnus's store."
     [ -z "$found" ] || cards="$cards${cards:+,}${found//$'\n'/,}"
   done <<< "$spaces"
@@ -251,4 +279,153 @@ task_findings() {
   fi
   say "Findings recorded on cards in the repo $repo of '$space', newest first:"
   printf '%s\n' "$found"
+}
+
+MISS_USAGE='usage: ocnus task miss <space> <card> --at <repo>/<path>:<line> (--fix <card> | --revert <commit>)'
+
+# A miss is a card whose merged work turned out to need a fix or a revert,
+# with where the bug was. Each is a row of the misses table of the hand-off
+# store, made on its first use, as brief_keep (brief.sh) makes the briefs
+# table: when it was recorded, the space, the card, the repo, the file from
+# the repo's root and the line of the bug, the card that fixed it or the
+# commit that reverted it, and the card's pull request in that repo, null
+# when its merge names none there. `task report` gives each merged card's
+# misses, beside the time the review step saves.
+
+# Does the store have the misses table? It is made only to record a miss, so
+# a store without it has none, and what only reads never makes it.
+misses_kept() {
+  local n
+  [ -e "$STORE" ] || return 1
+  n=$(store "$STORE" "select count(*) from sqlite_master where type = 'table' and name = 'misses';") || return 1
+  [ "$n" = 1 ]
+}
+
+# The pull request of the card's merge in the repo at $1: the URL in the
+# merge's summary $2, as merge_record (merges.sh) writes it, `Merged on
+# GitHub: <each URL>.`, whose owner and name are those of the repo's origin
+# on GitHub (github_repo and github_pull, in github.sh), in any case, as
+# GitHub takes them. It sets MISS_PULL to it, or leaves it empty when there
+# is none, and says why in MISS_WHY.
+#   miss_pull <the repo's folder> <the merge's summary>
+MISS_PULL='' MISS_WHY=''
+miss_pull() {
+  local word words=() owner name
+  MISS_PULL='' MISS_WHY=''
+  if ! github_repo "$1"; then
+    MISS_WHY=$GITHUB_WHY
+    return 0
+  fi
+  owner=$(printf '%s' "$GITHUB_OWNER" | tr '[:upper:]' '[:lower:]')
+  name=$(printf '%s' "$GITHUB_NAME" | tr '[:upper:]' '[:lower:]')
+  read -ra words <<< "$2"
+  for word in ${words[@]+"${words[@]}"}; do
+    word=${word#'('}
+    while :; do
+      case $word in *[.,\;\)]) word=${word%?} ;; *) break ;; esac
+    done
+    github_pull "$word" || continue
+    [ "$(printf '%s' "$GITHUB_PULL_REPO" | tr '[:upper:]' '[:lower:]')" = "repos/$owner/$name" ] || continue
+    MISS_PULL=$word
+    return 0
+  done
+  MISS_WHY="its merge names no pull request of $GITHUB_OWNER/$GITHUB_NAME"
+}
+
+# `task miss <space> <card> --at <repo>/<path>:<line> (--fix <card> |
+# --revert <commit>)`: record that the card's merged work needed a fix or a
+# revert, with the file and line of the bug, so that `task report` counts
+# the misses beside the time the review step saves. The card must have its
+# merge recorded in the space, as report_cards takes one, and the repo must
+# be one of the space's. What it refuses, it says why, and records nothing.
+task_miss() {
+  local space='' card='' at='' fix='' revert='' args=()
+  while [ "$#" -gt 0 ]; do
+    case $1 in
+      --at | --fix | --revert)
+        [ "$#" -ge 2 ] || die "$MISS_USAGE"
+        case $1 in
+          --at) [ -z "$at" ] || die "$MISS_USAGE"; at=$2 ;;
+          --fix) [ -z "$fix" ] || die "$MISS_USAGE"; fix=$2 ;;
+          --revert) [ -z "$revert" ] || die "$MISS_USAGE"; revert=$2 ;;
+        esac
+        shift 2
+        ;;
+      -*) die "$MISS_USAGE" ;;
+      *) args+=("$1"); shift ;;
+    esac
+  done
+  [ "${#args[@]}" -eq 2 ] && [ -n "$at" ] || die "$MISS_USAGE"
+  space=${args[0]} card=${args[1]}
+  space_named "$space" || die "there is no ocnus space called '$space'. See: ocnus space ls"
+  [[ $card =~ $CARD_RE ]] || die "'$card' is not a card ID like ABC-122."
+  card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
+
+  # Where the bug was: the repo's folder name, the file from the repo's
+  # root, and the line, from 1.
+  local at_re='^([A-Za-z0-9._-]+)/([^/[:cntrl:]][^[:cntrl:]]*):([1-9][0-9]*)$'
+  [[ $at =~ $at_re ]] ||
+    die "'--at $at' is not where a bug was. Give the repo's folder name, the file from the repo's root and the line, as in --at api/app/orders.py:31. Nothing was recorded."
+  local repo=${BASH_REMATCH[1]} path=${BASH_REMATCH[2]} line=${BASH_REMATCH[3]}
+
+  # What put it right: a card that fixed it, or a commit that reverted it.
+  if [ -n "$fix" ] && [ -n "$revert" ]; then
+    die "give either --fix <card> or --revert <commit>, not both: a miss is put right by one card that fixed it or by one commit that reverted it. Nothing was recorded."
+  fi
+  if [ -z "$fix" ] && [ -z "$revert" ]; then
+    die "give what put the miss right: --fix <card>, the card that fixed it, or --revert <commit>, the commit that reverted it. Nothing was recorded."
+  fi
+  if [ -n "$fix" ]; then
+    [[ $fix =~ $CARD_RE ]] || die "'--fix $fix' is not a card ID like ABC-122. Nothing was recorded."
+    fix=$(printf '%s' "$fix" | tr '[:lower:]' '[:upper:]')
+  else
+    local hex_re='^[0-9A-Fa-f]{7,40}$'
+    [[ $revert =~ $hex_re ]] ||
+      die "'--revert $revert' is not a commit: give its hash, 7 to 40 hex characters, as in --revert 1a2b3c4. Nothing was recorded."
+    revert=$(printf '%s' "$revert" | tr '[:upper:]' '[:lower:]')
+  fi
+
+  # The repo, one of the space's.
+  local dir r folder='' names=''
+  dir=$(space_dir "$space")
+  while IFS= read -r r; do
+    [ -n "$r" ] || continue
+    names="$names${names:+, }${r##*/}"
+    [ "${r##*/}" != "$repo" ] || folder=$r
+  done < <(space_repos "$dir")
+  [ -n "$folder" ] ||
+    die "'$repo' is not one of the repos of '$space'${names:+ ($names)}, so a bug cannot have been there. Nothing was recorded."
+
+  have_sqlite || die "$SQLITE is not installed, so no hand-offs have been recorded on this machine, and no miss can be."
+  # The card's merge, as report_cards takes one: its latest row done with
+  # merged next that is not the end of a card closed before it was built,
+  # or the merge of a sliced card's last slice, whose step is merged.
+  local s c found=''
+  s=$(sql_str "$space") c=$(sql_str "$card")
+  if [ -e "$STORE" ]; then
+    found=$(store "$STORE" "select 'merged:' || coalesce(summary, '') from handoffs
+      where space = $s and card = $c
+        and ((status = 'done' and next = 'merged' and step not in ($CLOSED_STEPS_SQL)) or step = 'merged')
+      order by id desc limit 1;") || die "could not read the hand-offs in $STORE. It may not be ocnus's store."
+  fi
+  case $found in
+    merged:*) ;;
+    *) die "$card has no merge recorded in '$space', so its work cannot have missed anything yet: a miss is a bug in work that has merged (see: ocnus task log $space $card). Nothing was recorded." ;;
+  esac
+
+  local pull
+  miss_pull "$folder" "${found#merged:}"
+  pull=$MISS_PULL
+  store "$STORE" "create table if not exists misses (
+      id integer primary key, at text not null, space text not null, card text not null,
+      repo text not null, path text not null, line integer not null, fix text, revert text, pull text);
+    insert into misses (at, space, card, repo, path, line, fix, revert, pull)
+    values ($(sql_str "$(date -u +%Y-%m-%dT%H:%M:%SZ)"), $s, $c, $(sql_str "$repo"), $(sql_str "$path"), $line,
+      $(sql_str "$fix"), $(sql_str "$revert"), $(sql_str "$pull"));" ||
+    die "the miss was not recorded: could not write to $STORE."
+  local by
+  if [ -n "$fix" ]; then by="fixed by $fix"; else by="reverted by $revert"; fi
+  say "Recorded a miss on $card in '$space': $repo/$path:$line, $by${pull:+, in $pull}."
+  [ -n "$pull" ] ||
+    say "  note      recorded without the pull request the bug came in by, since none was found in $repo: $MISS_WHY."
 }

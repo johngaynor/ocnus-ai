@@ -41,6 +41,7 @@ The tests of the areas below use the real tools listed after each area, which ha
 - `linear-read`: `git`, `jq` and `sqlite3`
 - `linear-slices`: `jq`
 - `linear-write`: `jq`
+- `mod-check`: `git`, `jq`, `perl` and `ps`
 - `ocnus-banner`: `jq`
 - `profile`: `jq`
 - `progress`: `jq`, `perl`, `ps`, `script`, `sqlite3` and `stty`
@@ -53,16 +54,18 @@ The tests of the areas below use the real tools listed after each area, which ha
 - `task-chain`: `git`, `jq` and `sqlite3`
 - `task-close`: `git`, `jq` and `sqlite3`
 - `task-finish`: `git`, `jq` and `sqlite3`
+- `task-folders`: `git` and `sqlite3`
 - `task-merges`: `git`, `jq` and `sqlite3`
 - `task-new`: `git`, `jq` and `sqlite3`
 - `task-recording`: `git`, `jq`, `perl` and `sqlite3`
 - `task-research`: `git`, `jq` and `sqlite3`
-- `task-review`: `jq` and `sqlite3`
+- `task-review`: `git`, `jq` and `sqlite3`
 - `task-setup`: `git`, `jq` and `sqlite3`
 - `task-start`: `git`, `jq`, `ps` and `sqlite3`
 - `task-start-card`: `git`, `jq` and `sqlite3`
 - `task-wake`: `git`, `jq` and `sqlite3`
 - `test-runs`: `jq`
+- `uninstall`: `git`, `jq` and `sqlite3`
 - `usage`: `jq` and `sqlite3`
 
 The `handoff-cards` case that runs the card list's `order.js`, the `handoff-opened` case that runs the Needs you mod's `fold.js`, the `layout-switch` case that runs the Layout dropdown's `shown.js`, the `memory` tests, the `ocnus-banner` case that runs the Ocnus banner's `pick.js`, the `profile` case that runs the settings mod's `fit.js`, the `space` case that runs the Ocnus spaces panel's `show.js`, and the `test-runs` cases that run the Test runs section's `fit.js`, use the real `node`, which they find on the `PATH` the run starts with, wherever it is, and they fail, saying so, when there is none.
@@ -167,6 +170,8 @@ Which copy to run for what:
 The guard is `cli/lib/guard.sh`.
 It lists the commands a worktree's copy may run, so a new command is refused there until it is added to that list, and it is added only if it changes nothing.
 
+The repo's own skill in `.claude/skills/gotchas/` lists the traps that fix commits paid for in the shell code, each with what to do instead, and Claude Code brings it up once a file under `cli/` or `test/` is read or changed, so a commit that fixes a bug one such trap caused adds its line there.
+
 ## Reviewing a change
 
 To review a change, or to check what the reviewer found, start the `ocnus-reviewer` or the `ocnus-verifier` subagent, not `general-purpose`.
@@ -188,6 +193,20 @@ Herdr's docs for mods are `AGENTS.md`, `herdr.d.ts` and `gpui-kit.d.ts` in `~/.c
 They are large, so never read one whole.
 Find the part you need: list the headings with `grep -n '^#' ~/.config/herdr-app/AGENTS.md`, where a section ends at the next heading of its level, or grep a `.d.ts` file for the declaration, such as `export function exec`.
 Then read only that range, with `sed -n '<from>,<to>p'` or `Read` with an offset and a limit.
+
+## Checking a mod change
+
+On a card that changes a file under `herdr/mods/`, the build step and the review step load the `mod-check` skill, in `.claude/skills/mod-check/`, and check the change with it before anything is pushed.
+On a card that changes no file under `herdr/mods/`, neither step uses it.
+The running Herdr loads the live copy's mods, not the worktree's, so nothing on screen shows the change before it merges.
+The skill's `spec-diff.sh` diffs the element tree that `herdr-app check <mod> --print-spec` builds for the worktree's copy of each mod the change touches against origin/main's copy.
+For each Done when item about what a mod shows, the build step's hand-off and the review step's Review say whether that diff shows it met, shows it not met, or cannot show it.
+The skill also says how to draw a new face under `checking()`, so that it is in the spec, and what check cannot show.
+For what the diff cannot show, such as clipping, text width and position, the skill's `window.sh` starts a second Herdr window on the worktree's mods, takes a `herdr-app shot` of it, and stops it.
+That window has a home and a herdr-core of its own, and the worktree's `cli/` first on its `PATH`, so its mods run the worktree's guarded `ocnus`, and the human's window, its home, the live copy's mods and the human's terminals are left as they were.
+On a card that changes a file under `herdr/mods/`, and on no other, the build step and the review step may start one app: the second Herdr window that the skill's `window.sh` starts, as the human allowed on LAB-329.
+On any other card, in this repo or another, they start no app.
+It is for work on this repo alone, and npm does not ship `.claude/`.
 
 ## After a pull request merges
 

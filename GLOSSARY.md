@@ -120,6 +120,10 @@ The Findings, with a capital F, are something else: the section the research ste
 It is high when a file matches a path the repo's `REVIEW.md` lists as sensitive, low when every file is documentation, and normal otherwise.
 A high-tier change gets a second defect pass on its sensitive files alone, and its pull request asks the human to read their diff in full.
 
+**A miss** is a card whose merged work turned out to need a fix or a revert: a bug the review step let through.
+The human records it with `ocnus task miss`, with the card that fixed it or the commit that reverted it, and the file and line of the bug.
+`task report` gives each merged card's misses, as the guardrail beside the time the review step saves.
+
 ## Chain
 
 What starts a card once the cards that block it are done, so that the human
