@@ -135,6 +135,22 @@ case_no_skill_or_profile_names_a_person() {
   done
 }
 
+# The defect pass's subagent follows the parts of the repo's REVIEW.md the
+# review step gives it: a kind of failure listed there is graded at least
+# Important, nothing is reported in an ignored path, which matches as a
+# prefix, and what it says not to nitpick is left out.
+case_defects_subagent_follows_the_repos_review_md() {
+  local f=$REPO/agents/ocnus-defects.md want
+  [ -f "$f" ] || { fail "there is no agents/ocnus-defects.md"; return; }
+  for want in "## The repo's REVIEW.md" '**`## Failures`**' 'at least **Important**' '**`## Ignore`**' \
+      'matches every file under it' 'Report nothing in a file one of them matches' "**\`## Don't nitpick\`**" \
+      'whatever grade it would have'; do
+    grep -qF -- "$want" "$f" || fail "ocnus-defects.md does not say: $want"
+  done
+  profile_field "$f" description | grep -qF 'REVIEW.md' ||
+    fail "ocnus-defects.md's description does not say the review step gives it the repo's REVIEW.md rules"
+}
+
 # --- the repo's own skills --------------------------------------------------
 
 # The gotchas skill is for work on ocnus itself, as the reviewer and the
