@@ -18,8 +18,6 @@ card_demo() {
 }
 # 0 too when nothing has asked Herdr anything, so there is no log.
 tab_calls() { cat "$TMP/herdr-calls.log" 2>/dev/null | grep -c '^do tab\.new ' || true; }
-# How many agents herdr-core was asked to start.
-hc_runs() { hc_calls | grep -c '^run ' || true; }
 # The command of the statusLine claude is given, which saves the usage
 # limits Claude Code hands it (usage.sh) and records what the session used as
 # the card $2's of the space $1, in the phase $3, on the account $4 (cost.sh),
@@ -72,8 +70,6 @@ make_git_repo() {
   git clone -q "$1.origin.git" "$1"
   rm -rf "$1.seed"
 }
-branch_of() { git -C "$1" rev-parse --abbrev-ref HEAD; }
-head_of() { git -C "$1" rev-parse "${2:-HEAD}"; }
 has_branch() { git -C "$1" show-ref --verify --quiet "refs/heads/$2"; }
 
 # The space "demo" with a real repo for each name given, a Linear that has
@@ -318,6 +314,22 @@ commit_in() {
 
 worktrees_of() { git -C "$1" worktree list | wc -l | tr -d ' '; }
 
+# Put a thing of the kind $1 at the path $2, in place of what is there, to
+# see what a command counts as a card's task folder:
+#   folder   a folder
+#   link     a link to a folder of the same name in $TMP/elsewhere
+#   nowhere  a link to $TMP/nowhere/<the same name>, which is not there
+#   file     a plain file
+put_at() {
+  rm -rf "$2"
+  case $1 in
+    folder) mkdir -p "$2" ;;
+    link) mkdir -p "$TMP/elsewhere/${2##*/}" && ln -s "$TMP/elsewhere/${2##*/}" "$2" ;;
+    nowhere) ln -s "$TMP/nowhere/${2##*/}" "$2" ;;
+    file) echo x > "$2" ;;
+  esac
+}
+
 # The space demo with the repos named, and the task for ABC-1 started on them.
 finish_demo() {
   task_demo "$@"
@@ -397,8 +409,6 @@ on_github() {
 
 # --- tasks: ocnus's watch on the merges -------------------------------------
 
-# One statement against the hand-off store.
-store_q() { sqlite3 -init /dev/null -batch "$HOME/.config/ocnus/ocnus.db" "$1" 2>&1; }
 # Every row of ABC-1 in demo, a line each, oldest first.
 abc1_rows() { store_q "select step || ' ' || status || ' ' || coalesce(next, '') from handoffs where card = 'ABC-1' order by id"; }
 
@@ -471,12 +481,9 @@ nothing_recorded() {
   [ -z "$(changes_sent)" ] || fail "$1: asked Linear to change the card: $(changes_sent)"
 }
 
-# The calls that started ocnus's watch on the merges, from every `hc run`
-# made, one line each, as JSON lists of their arguments.
-merges_runs() { grep -F '"ocnus-merges"' "$TMP/hc-runs.jsonl" 2>/dev/null || true; }
-# The one call that should start it: detached, with no parent, removed once
-# it ends, named, in ocnus's folder, with no labels and no --keep, running
-# `ocnus task merges` with the PATH of what woke it.
+# The one call that should start ocnus's watch on the merges: detached, with
+# no parent, removed once it ends, named, in ocnus's folder, with no labels
+# and no --keep, running `ocnus task merges` with the PATH of what woke it.
 merges_run_want() {
   jq -cn --arg home "$HOME/.config/ocnus" --arg path "PATH=$PATH" --arg e "$REPO/cli/ocnus" \
     '["--bg", "--no-parent", "--rm", "--name", "ocnus-merges", "--cwd", $home,

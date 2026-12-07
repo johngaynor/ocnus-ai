@@ -16,6 +16,8 @@ The Layout dropdown lists `showcase` and `vibe` too.
 Its middle column starts with the card list, the cards that are running and every open card of the space that is showing, and its right column opens with the Ocnus banner and the settings button, above Needs you, every question that waits on you in the space, each answered with a click, which turns into the opened agent when you open one: its brief, its live conversation and a Trace of its steps.
 The `vibe` layout's file, [herdr/guide/layouts/vibe.md](../../herdr/guide/layouts/vibe.md), says what each column holds.
 
+`ocnus help`, which `ocnus` with no command is too, lists every command, then ends with the full path of this install's `README.md`, whose index lists the guides that say the rest.
+
 In a terminal, `ocnus install` and `ocnus help`, which `ocnus` with no command is too, open with a banner: OCNUS in block letters beside Ocnus on his rock, plaiting a rope that his donkey eats as fast as he makes it.
 A terminal at least 79 columns wide and 24 rows tall, whose `TERM` is not `dumb`, shows the whole banner.
 It moves once, for about three seconds, then stays, and the command goes on below it; Ctrl-C while it moves stops `ocnus` before the command runs.
@@ -23,6 +25,7 @@ With `NO_COLOR` set, it is still and has no colour.
 Any other terminal at least 44 columns wide gets the OCNUS letters alone, six lines, in colour unless `NO_COLOR` is set or `TERM` is `dumb`.
 Piped or sent to a file, or in a terminal narrower than 44 columns, both print what they print without it, so `ocnus help | less` reads as it always has.
 No other command shows either, nor does the usage an unknown command gets, but for the picture below.
+`NO_COLOR` and `TERM` are read from the environment alone: the env file sets neither.
 
 In a terminal one row taller, at least 79 columns wide and 25 rows tall, whose `TERM` is not `dumb`, with `NO_COLOR` unset, `ocnus install` and `ocnus status` show their work under the banner instead.
 The banner moves at the top, a bar under it fills as each part of the work finishes, and under the bar one line says what is being done now, such as "Checking the Linear key", which asks Linear and takes longest.
@@ -46,6 +49,7 @@ launchd runs `ocnus task merges --wake` once the launchd agent is loaded, as at 
 `update` writes and loads it again when that has changed, such as after a change to your `PATH`, and loads it again if it was booted out.
 Once the `ocnus` it names is gone, as after `npm uninstall`, the launchd agent removes its own file and boots itself out of launchd.
 On a machine with no `launchctl`, both say so and write nothing, and the watch then comes back only when an `ocnus` command wakes it.
+`ocnus uninstall` boots the launchd agent out and removes its file, with the rest of what `install` set up; see [Setting up a machine: uninstalling](uninstall.md).
 
 `ocnus status` says whether herdr-core, which runs each agent's terminal, is running.
 Not running is in order, since `task new` and `task start` start it; Herdr not installed is a problem, which makes `status` exit non-zero.

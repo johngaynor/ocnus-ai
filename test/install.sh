@@ -412,7 +412,8 @@ case_install_links_a_layouts_picture() {
 # draws are where image() reads them, in Herdr's own folder under
 # mods/ocnus-banner. On a machine installed before the mod, update links it
 # and says so, and install links it too, and says so. Both GIFs read through
-# the link as README.md's, and status lists the mod as linked.
+# the link as the mod's own, which README.md shows too, and status lists the
+# mod as linked.
 case_install_and_update_link_the_banner_mod() {
   local out gif
   [ -f "$ROOT/herdr/mods/ocnus-banner/mod.json" ] || { fail "there is no herdr/mods/ocnus-banner/mod.json"; return; }
@@ -429,8 +430,8 @@ case_install_and_update_link_the_banner_mod() {
   is_link_to "$APP/mods/ocnus-banner" "$REPO/herdr/mods/ocnus-banner" || fail "install did not link the banner mod: $out"
   case $out in *"  linked   mods/ocnus-banner"*) ;; *) fail "install did not say it linked mods/ocnus-banner: $out" ;; esac
   for gif in banner-dark.gif banner-light.gif; do
-    cmp -s "$APP/mods/ocnus-banner/$gif" "$ROOT/assets/$gif" ||
-      fail "mods/ocnus-banner/$gif in Herdr's folder does not read through the link as assets/$gif"
+    cmp -s "$APP/mods/ocnus-banner/$gif" "$ROOT/herdr/mods/ocnus-banner/$gif" ||
+      fail "mods/ocnus-banner/$gif in Herdr's folder does not read through the link as herdr/mods/ocnus-banner/$gif"
   done
   out=$("$E" status 2>&1)
   grep -qx '  linked     mods/ocnus-banner' <<<"$out" || fail "status does not list mods/ocnus-banner as linked: $out"
@@ -539,14 +540,14 @@ gif_frames() {
 
 # README.md opens with the banner of Ocnus and his donkey, above its title and
 # everything else: a <picture> whose <source>s give GitHub the dark GIF for a
-# reader on a dark theme and the light GIF for one on a light theme. Their
-# paths are relative, so GitHub shows the GIFs of the branch it is showing.
-# npmjs.com shows the README too, and the package leaves assets/ out
-# (case_package_leaves_out_the_banner in test/release.sh), so the <img>, which is
-# what is left where the <source>s are dropped, names the light GIF by where
-# GitHub serves it from main. The banner moves, so each GIF has more than one
-# frame. The <img>'s alt text is what a screen reader gets of the banner, and
-# a reader whose images do not load.
+# reader on a dark theme and the light GIF for one on a light theme, each the
+# Ocnus banner mod's own, in herdr/mods/ocnus-banner/, the repo's one copy of
+# it. Their paths are relative, so GitHub shows the GIFs of the branch it is
+# showing. npmjs.com shows the README too, so the <img>, which is what is
+# left where the <source>s are dropped, names the light GIF in the mod's
+# folder by where GitHub serves it from main. The banner moves, so each GIF
+# has more than one frame. The <img>'s alt text is what a screen reader gets
+# of the banner, and a reader whose images do not load.
 case_readme_opens_with_the_banner() {
   local readme=$ROOT/README.md top tags names theme tag gif frames img repo want
   grep -qx '# ocnus' "$readme" || { fail "README.md has no '# ocnus' title"; return; }
@@ -561,14 +562,14 @@ case_readme_opens_with_the_banner() {
 
   for theme in dark light; do
     tag=$(printf '%s\n' "$tags" | grep '^<source ' | grep -F "media=\"(prefers-color-scheme: $theme)\"")
-    [ "$(tag_attr "$tag" srcset)" = "assets/banner-$theme.gif" ] ||
-      fail "README.md's banner does not give a reader on a $theme theme assets/banner-$theme.gif, in one <source> of its own: $(printf '%s\n' "$tags" | grep '^<source ' | tr '\n' ' ')"
-    gif=$ROOT/assets/banner-$theme.gif
-    [ -f "$gif" ] || { fail "there is no assets/banner-$theme.gif"; continue; }
+    [ "$(tag_attr "$tag" srcset)" = "herdr/mods/ocnus-banner/banner-$theme.gif" ] ||
+      fail "README.md's banner does not give a reader on a $theme theme herdr/mods/ocnus-banner/banner-$theme.gif, in one <source> of its own: $(printf '%s\n' "$tags" | grep '^<source ' | tr '\n' ' ')"
+    gif=$ROOT/herdr/mods/ocnus-banner/banner-$theme.gif
+    [ -f "$gif" ] || { fail "there is no herdr/mods/ocnus-banner/banner-$theme.gif"; continue; }
     frames=$(gif_frames "$gif")
     case $frames in
-      '' | *[!0-9]*) fail "assets/banner-$theme.gif is not a whole GIF: $frames" ;;
-      0 | 1) fail "assets/banner-$theme.gif does not move: it has no second frame" ;;
+      '' | *[!0-9]*) fail "herdr/mods/ocnus-banner/banner-$theme.gif is not a whole GIF: $frames" ;;
+      0 | 1) fail "herdr/mods/ocnus-banner/banner-$theme.gif does not move: it has no second frame" ;;
     esac
   done
 
@@ -582,9 +583,9 @@ case_readme_opens_with_the_banner() {
     https://github.com/*/*) ;;
     *) fail "package.json's repository is not a repo on GitHub: $repo"; return ;;
   esac
-  want=https://raw.githubusercontent.com/${repo#https://github.com/}/main/assets/banner-light.gif
+  want=https://raw.githubusercontent.com/${repo#https://github.com/}/main/herdr/mods/ocnus-banner/banner-light.gif
   [ "$(tag_attr "$img" src)" = "$want" ] ||
-    fail "README.md's banner <img> does not name the light GIF by where GitHub serves it from main, $want, which npmjs.com needs: $img"
+    fail "README.md's banner <img> does not name the light GIF in the mod's folder by where GitHub serves it from main, $want, which npmjs.com needs: $img"
 }
 
 # The default layout places the names mod, which runs only while a layout

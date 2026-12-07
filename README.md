@@ -1,8 +1,8 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.gif">
-    <source media="(prefers-color-scheme: light)" srcset="assets/banner-light.gif">
-    <img src="https://raw.githubusercontent.com/johngaynor/ocnus-ai/main/assets/banner-light.gif" width="822" alt="OCNUS in block letters, beside Ocnus on his rock plaiting a rope that his donkey eats as fast as he makes it">
+    <source media="(prefers-color-scheme: dark)" srcset="herdr/mods/ocnus-banner/banner-dark.gif">
+    <source media="(prefers-color-scheme: light)" srcset="herdr/mods/ocnus-banner/banner-light.gif">
+    <img src="https://raw.githubusercontent.com/johngaynor/ocnus-ai/main/herdr/mods/ocnus-banner/banner-light.gif" width="822" alt="OCNUS in block letters, beside Ocnus on his rock plaiting a rope that his donkey eats as fast as he makes it">
   </picture>
 </p>
 
@@ -30,6 +30,7 @@ The words these docs use, such as step, phase and harness, are in [GLOSSARY.md](
 - [Setting up a machine: the chain](guide/setting-up/chain.md)
 - [Setting up a machine: the profiles](guide/setting-up/profiles.md)
 - [Setting up a machine: the update channel](guide/setting-up/channel.md)
+- [Setting up a machine: uninstalling](guide/setting-up/uninstall.md)
 - [Setting up a machine: usage](guide/setting-up/usage.md)
 
 ## Spaces
@@ -57,6 +58,7 @@ The words these docs use, such as step, phase and harness, are in [GLOSSARY.md](
 - [Tasks: `task finish`](guide/tasks/task-finish.md)
 - [Tasks: `task log`](guide/tasks/task-log.md)
 - [Tasks: `task ls`](guide/tasks/task-ls.md)
+- [Tasks: `task miss`](guide/tasks/task-miss.md)
 - [Tasks: `task new`](guide/tasks/task-new.md)
 - [Tasks: `task report`](guide/tasks/task-report.md)
 - [Tasks: `task start`](guide/tasks/task-start.md)

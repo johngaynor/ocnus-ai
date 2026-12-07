@@ -7,10 +7,10 @@
 // It draws the dark banner on a dark theme and the light one on a light
 // theme, as pick.js says, which the tests run with node. render() reads the
 // theme each time it draws, and Herdr draws the mod again when the theme
-// changes, so switching the theme switches the banner. The two GIFs are
-// copies of README.md's, in assets/, kept in this folder: image() reads from
-// Herdr's own folder, where this folder is linked, and the npm package ships
-// herdr/ but leaves assets/ out.
+// changes, so switching the theme switches the banner. The two GIFs in this
+// folder are the ones README.md shows too: image() reads them from Herdr's
+// own folder, where this folder is linked, and the npm package ships herdr/
+// whole.
 //
 // Herdr's image() plays a GIF on its own, looping as the GIF does, and Herdr
 // says to animate natively, never with a timer. So the mod starts no timer

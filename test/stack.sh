@@ -22,8 +22,6 @@ make_repo() {
   git -C "$1" config "url.$1.origin.git.insteadOf" "$url"
   git -C "$1" remote set-url origin "$url"
 }
-branch_of() { git -C "$1" rev-parse --abbrev-ref HEAD; }
-head_of() { git -C "$1" rev-parse "${2:-HEAD}"; }
 # Commit the file $2 on the branch of the worktree $1, holding $3, or its own
 # name when left out.
 commit_in() {
@@ -59,10 +57,7 @@ commit_on_origin() {
   git -C "$TMP/elsewhere" push -q origin "$2"
 }
 
-# One statement against the hand-off store.
-store_q() { sqlite3 -init /dev/null -batch "$HOME/.config/ocnus/ocnus.db" "$1" 2>&1; }
-# How many start rows the card $1 has, and how many merges.
-start_rows() { store_q "select count(*) from handoffs where card = '$1' and step = 'start' and status = 'done'"; }
+# How many merges the card $1 has.
 merged_rows() { store_q "select count(*) from handoffs where card = '$1' and step = 'pr' and status = 'done' and next = 'merged'"; }
 # Record the card $1's hand-off, a line of the block for each argument after.
 hand() {
@@ -163,10 +158,6 @@ merges_pass() {
   MERGES_OUT=$(HC_TERMINAL_ID=t9 "$E" task merges --once 2>&1) || MERGES_CODE=$?
   [ "$MERGES_CODE" = 0 ] || fail "the watch's pass exited $MERGES_CODE: $MERGES_OUT"
 }
-# The calls that started ocnus's watch, from every `hc run` made.
-merges_runs() { grep -F '"ocnus-merges"' "$TMP/hc-runs.jsonl" 2>/dev/null || true; }
-# What was sent to a terminal, as hc logs it, a line each.
-sends() { grep '^send ' "$TMP/hc-calls.log" 2>/dev/null || true; }
 
 # ABC-101 started, with a commit of its own, past its review step, its
 # branch pushed and its pull request open, checks pending; then a pass of the
@@ -1672,14 +1663,21 @@ case_stack_rebuilds_only_a_slice_on_a_slice_below() {
 }
 
 # In ocnus's own code, --force is only ever given to git with lease, to push
-# a stacked slice's own branch, once, in stack.sh, beside three worktree
+# a stacked slice's own branch, once, in stack.sh, beside four worktree
 # remove --force: task.sh's, which it had before it, for a half-made task,
-# and finish.sh's two, which throw a research card's task away, and the task
-# of a quick card that its build step handed back for the full write-up. No
-# push names a + refspec or -f.
+# finish.sh's two, which throw a research card's task away, and the task
+# of a quick card that its build step handed back for the full write-up, and
+# uninstall.sh's, which `ocnus uninstall --purge --force` asks for. The rest
+# of uninstall.sh's lines with --force are that option's own, and give git
+# nothing. No push names a + refspec or -f.
 case_stack_forces_only_with_lease() {
-  local hits
+  local hits own
   hits=$(cd "$ROOT" && grep -n -- '--force' cli/lib/*.sh | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#')
+  own=$(printf '%s\n' "$hits" | grep '^cli/lib/uninstall\.sh:' | grep -E '(^|[^[:alnum:]])git ' || true)
+  [ "$(printf '%s\n' "$own" | grep -c '')" = 1 ] &&
+    printf '%s\n' "$own" | grep -q '^cli/lib/uninstall\.sh:[0-9]*:.*git -C "\$repo" worktree remove --force "\$wt"' ||
+    fail "uninstall.sh gives --force to git other than in its one worktree remove --force: $own"
+  hits=$(printf '%s\n' "$hits" | grep -v '^cli/lib/uninstall\.sh:' || true)
   [ "$(printf '%s\n' "$hits" | grep -c '')" = 4 ] || fail "--force is in more or fewer places than four: $hits"
   printf '%s\n' "$hits" | grep -q '^cli/lib/stack\.sh:[0-9]*:.*git -C "\$wt" push -q --force-with-lease="\$branch:\$lease" origin "\$branch"' ||
     fail "stack.sh does not push with lease, against the commit it last saw: $hits"

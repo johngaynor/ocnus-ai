@@ -1,0 +1,75 @@
+---
+name: gotchas
+description: The traps that fix commits paid for in ocnus's bash, jq, Linear and hc code, each with what goes wrong, what to do instead and the commit that paid for it. Use this whenever you write or change code or tests under cli/ or test/ in the ocnus repo, and when a commit fixes a bug that one of these traps, or one like them, caused.
+paths:
+  - cli/**
+  - test/**
+---
+
+# Gotchas in ocnus's shell code
+
+The CLI in `cli/` and the tests in `test/` are bash, run under `set -euo pipefail`.
+They run on macOS's `/bin/bash`, which is bash 3.2, and on every newer bash, such as the bash 5 of CI's Linux machine.
+Each trap below is a bug that reached `main` or CI, because the code worked where it was written and failed somewhere else.
+Each says what goes wrong, what to do instead, and the commit that paid for it, which `git show <commit>` shows whole.
+
+## Bash
+
+- **A character range in a pattern, such as `[a-z]`, lets other characters through in some locales.**
+  What a range holds depends on the locale's collation: in some, `[a-z]` takes uppercase letters too, and in a few, shell punctuation, so a check meant to keep a name safe let them through to a line typed into a tab.
+  Spell out every allowed character, as `valid_group` in `cli/lib/task.sh` does with `*[!abcdefghijklmnopqrstuvwxyz0123456789-]*`.
+  (85bc7c4)
+
+- **A `local` declared without a value is unset under bash 5, so `set -u` stops on it.**
+  Bash 3.2 reads such a `local` as empty, so the code and its tests pass on a Mac, and the same code stops with "unbound variable" on bash 5, as `task log` did on a machine with no store yet.
+  Give a `local` a value whenever it may be read before it is set, as in `local view=''`.
+  (d33cbbb)
+
+- **Bash 3.2 has no `declare -A`, `mapfile` or `${x,,}`, and stops on `"${arr[@]}"` of an empty array under `set -u`.**
+  These are the bash 3.2 rules of `.claude/profiles/ocnus-reviewer.md`, the reviewer's profile.
+  Code that uses them passes on bash 5 and fails on a Mac's `/bin/bash`.
+  Keep pairs in indexed arrays side by side, as `cli/lib/brainstorm.sh` keeps `BS_IDS` and `BS_TERMS`, read lines with `while IFS= read -r`, lower a word with `tr '[:upper:]' '[:lower:]'`, and write an array that may be empty as `${arr[@]+"${arr[@]}"}`, as `cli/lib/task.sh` does.
+
+- **`grep -q` cuts the pipe that feeds it, and `pipefail` then fails the command.**
+  `grep -q` stops reading at its first match, so the command writing into the pipe, such as `printf`, is killed as it writes the rest, and under `pipefail` the whole pipe fails though the line was there.
+  It fails only now and then, when the writer is still writing as grep exits: 12 of 2000 runs of one test case did.
+  An awk that exits before the end of its input does the same (aa9fbff), and so does `head`.
+  Give such a command its text from a here-string, as in `grep -q x <<< "$text"`, or from a file, never from a pipe.
+  (c66ac07)
+
+## jq
+
+- **jq 1.6's `-e` exits 0 on an empty file.**
+  jq 1.6, which Debian 12 and Ubuntu 22.04 ship, prints nothing for an empty file and exits 0 even with `-e`, so a check on its exit code takes an empty file for a yes.
+  Read the answer from what jq prints, and count only a single `true`, as `trust_recorded` in `cli/lib/trust.sh` does: `[ "$(jq … "$file" 2>/dev/null)" = true ]`.
+  That also takes a file holding two JSON values where there should be one for a no.
+  (ce1734d)
+
+## Linear
+
+- **Linear refuses a question that costs more than 10,000 points.**
+  Linear counts a question's cost before it answers: 0.1 a field, 1 an object, and a list's contents once for each item its `first:` asks for, or 50 times when it gives none, however few the list holds.
+  Over 10,000, it refuses the question with "Query too complex", whatever the answer would have been: `linear new` asked for a team with no `first:`, which cost about 17,600 points, and no card could be made.
+  Give each list in a question a `first:` no bigger than the answer needs, as `teams(first: 1, …)` does for a team by its key.
+  `question_cost`, in `test/shared/linear.sh`, counts what a sent question costs, as in `sent_body 1 | question_cost`.
+  It checks only some of the questions in `cli/lib`: those of `linear new`, in `test/linear-new.sh`, and of `linear place`, in `test/linear-slices.sh`.
+  So a question added or changed in `cli/lib` gets a test case that checks its cost the same way.
+  (ae81dcb, 4788730)
+
+## hc
+
+- **hc holds a send back while the human has a draft in the chat's input.**
+  `hc send` waits as long as a minute after the human's last key before it types, so code that waits for the send in the foreground waits that long, and what it sends lands after the draft.
+  Never wait on an `hc send` in the foreground where time matters.
+  Send it in the background, give it a time limit, and stop a send still held back once it is no longer wanted, as `brainstorm_close` in `cli/lib/brainstorm.sh` does with `brainstorm_send_exit`.
+  (aa9fbff)
+
+## Adding a trap
+
+A commit that fixes a bug caused by a trap of this kind adds the trap here, with its commit: a bug in code that works on one bash, jq, locale or machine and fails on another, or that `pipefail`, Linear's cap or hc turns into a failure.
+A commit cannot name its own hash, so the line goes in the next commit on the same branch, naming the fix commit's short hash, which the pull request's merge commit keeps on `main`.
+Check the hash with `git cat-file -e <hash>^{commit}` before you write it.
+A trap already here gets the new commit beside its own.
+A new trap goes under the heading of its tool, or a new heading when none fits, as an item of its own between blank lines, at its sorted place by its bold lead, in lower case and without backticks.
+Its lead says the trap in one sentence, and the sentences after it, each on a line of its own, say what goes wrong, what to do instead, and then the commit in parentheses.
+`case_gotchas_skill_names_each_trap_and_its_commit` in `test/skills-profiles.sh` checks that each trap and its commit are here, so a new trap gets its words and its hash added there too.

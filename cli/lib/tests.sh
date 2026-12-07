@@ -27,9 +27,9 @@ TESTS_LS_USAGE='usage: ocnus tests ls [--json]: it lists the test runs going on 
 # ocnus tests [share|queue|--json]: say how test runs use the
 # processors, or set it. --json prints it as one line for programs, with the
 # file it is kept in, for a Herdr mod. share and queue write "tests" into the
-# settings file as archive_set writes "archive": everything is checked before
-# the file is touched, and the new file is checked before it takes the old
-# one's place, so a refusal or a failure leaves the file as it was.
+# settings file with settings_write (settings.sh): everything is checked
+# before the file is touched, and the new file is checked before it takes the
+# old one's place, so a refusal or a failure leaves the file as it was.
 # ocnus tests ls [--json] lists the test runs going (tests_ls), and
 # ocnus tests run <command> runs a test command (tests_run).
 cmd_tests() {
@@ -93,20 +93,8 @@ tests_show() {
 # Write "tests": "share" or "queue" into the settings file. With no file yet,
 # the new one starts from the defaults, so that it names every profile.
 tests_set() {
-  local want=$1 tmp ok=0
-  need_jq
-  settings_check
-  mkdir -p "${SETTINGS%/*}"
-  tmp=$SETTINGS.ocnus.$$
-  if { if [ -e "$SETTINGS" ]; then cat "$SETTINGS"; else settings_default; fi; } |
-      jq --arg v "$want" '.tests = $v' > "$tmp" 2>/dev/null &&
-    [ "$(SETTINGS=$tmp; settings_load && printf '%s' "$SET_TESTS")" = "$want" ] &&
-    mv -f "$tmp" "$SETTINGS"; then
-    ok=1
-  fi
-  rm -f "$tmp"
-  [ "$ok" = 1 ] || die "could not change $SETTINGS, so it is as it was."
-  settings_check
+  local want=$1
+  settings_write "$want" '.tests = $v' --arg v "$want" -- settings_value SET_TESTS
   if [ "$want" = queue ]; then
     say "Test runs go one at a time now. The next one to start while another is going waits its turn."
   else
