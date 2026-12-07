@@ -22,8 +22,6 @@ make_repo() {
   git -C "$1" config "url.$1.origin.git.insteadOf" "$url"
   git -C "$1" remote set-url origin "$url"
 }
-branch_of() { git -C "$1" rev-parse --abbrev-ref HEAD; }
-head_of() { git -C "$1" rev-parse "${2:-HEAD}"; }
 # Commit the file $2 on the branch of the worktree $1, holding $3, or its own
 # name when left out.
 commit_in() {
@@ -59,10 +57,7 @@ commit_on_origin() {
   git -C "$TMP/elsewhere" push -q origin "$2"
 }
 
-# One statement against the hand-off store.
-store_q() { sqlite3 -init /dev/null -batch "$HOME/.config/ocnus/ocnus.db" "$1" 2>&1; }
-# How many start rows the card $1 has, and how many merges.
-start_rows() { store_q "select count(*) from handoffs where card = '$1' and step = 'start' and status = 'done'"; }
+# How many merges the card $1 has.
 merged_rows() { store_q "select count(*) from handoffs where card = '$1' and step = 'pr' and status = 'done' and next = 'merged'"; }
 # Record the card $1's hand-off, a line of the block for each argument after.
 hand() {
@@ -163,10 +158,6 @@ merges_pass() {
   MERGES_OUT=$(HC_TERMINAL_ID=t9 "$E" task merges --once 2>&1) || MERGES_CODE=$?
   [ "$MERGES_CODE" = 0 ] || fail "the watch's pass exited $MERGES_CODE: $MERGES_OUT"
 }
-# The calls that started ocnus's watch, from every `hc run` made.
-merges_runs() { grep -F '"ocnus-merges"' "$TMP/hc-runs.jsonl" 2>/dev/null || true; }
-# What was sent to a terminal, as hc logs it, a line each.
-sends() { grep '^send ' "$TMP/hc-calls.log" 2>/dev/null || true; }
 
 # ABC-101 started, with a commit of its own, past its review step, its
 # branch pushed and its pull request open, checks pending; then a pass of the
