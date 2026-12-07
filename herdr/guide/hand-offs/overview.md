@@ -29,7 +29,7 @@ When the card cannot be moved, it still goes on, and says so, and why, in its ha
 With the pull requests open it waits as `needs-human`, with their links, while you merge them, and runs no watch of its own, so you don't have to tell it they have merged.
 A change you ask for in the tab instead goes on the task's branch and into the same pull requests, and it waits as `needs-human` again.
 Telling it they have merged has it record your answer and wait as `needs-human` again, saying that ocnus's watch records the merge within a minute; it records no merge itself.
-Once GitHub says every pull request for the card has merged, ocnus's watch on the merges (see [Hand-offs: ocnus's watch on the merges](merge-watch.md)) records that as your answer, `answered`, so the log shows how long the pull requests waited on you, and then `done` with `merged` next.
+Once GitHub says every pull request for the card has merged, ocnus's watch on the merges (see [Tasks: ocnus's watch on the merges](../../../guide/tasks/merge-watch.md)) records that as your answer, `answered`, so the log shows how long the pull requests waited on you, and then `done` with `merged` next.
 Recording that hand-off moves the card in Linear to its team's first completed status (Done), whatever recorded it.
 A card that is done or canceled already stays as it is.
 For a slice, it then moves the card it was sliced from to Done too, once every one of that card's sub-issues is closed; while any is open, that card stays where it is and the note names the open ones.

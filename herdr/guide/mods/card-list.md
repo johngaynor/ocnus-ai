@@ -37,7 +37,7 @@ It shows the cards of the space that is showing in two views, so that you can te
 - **A row shows** the card's ID, its title and, under it, which sub-issue of which parent card it is, as `2/4 of LAB-30` and that card's title, or `no parent card`.
   Then a bar of eight boxes, one for each step, define, plan, breakdown, start, refresh, build, review and pr: the box of the step the card stands on, as `task log` has it, is in the colour of its status, the boxes before it are done, and the bar's tooltip names the step.
   A research card stands on `research`, its one step, which has no box, so its eight boxes are all still to come, and its tooltip says `research`.
-  Then its status, and how long it has been so, as `ocnus task log <space>` gives it, over the tokens the card's agents have used so far over all its steps, as `640k tok` or `1.2M tok` (see [Hand-offs](../hand-offs/task-log.md)).
+  Then its status, and how long it has been so, as `ocnus task log <space>` gives it, over the tokens the card's agents have used so far over all its steps, as `640k tok` or `1.2M tok` (see [Tasks: `task log`](../../../guide/tasks/task-log.md)).
   A card with no figures shows the time alone, never 0.
 - **A status is the first of these that holds**, in its colour:
 

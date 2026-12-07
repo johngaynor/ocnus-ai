@@ -9,7 +9,7 @@ ocnus task ready <space>
 ```
 
 - **At a merge, the watch starts the cards the merge frees.**
-  Once it has recorded a card's merge and finished its task (see [Hand-offs](hand-offs/merge-watch.md)), it asks Linear once for the cards that card was blocking: the ones its relations of the kind blocks name.
+  Once it has recorded a card's merge and finished its task (see [Tasks: ocnus's watch on the merges](../../guide/tasks/merge-watch.md)), it asks Linear once for the cards that card was blocking: the ones its relations of the kind blocks name.
   When the merge closed the card it was sliced from, as the merge of a card's last open slice does, the cards that card was blocking come with them.
   In a team that maps a move, that card counts as closed once its own merge is recorded, wherever its team's map has put it.
   It runs `ocnus task start <space> <card>` for each one that is ready.
