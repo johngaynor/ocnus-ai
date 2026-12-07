@@ -23,6 +23,7 @@
   - `status`
   - `task asks`
   - `task events`
+  - `task findings`
   - `task log`
   - `task ls`
   - `task report`

@@ -1,7 +1,9 @@
-# Tests for `ocnus task report` (cli/lib/review.sh), which reports, for the
-# cards merged in a period, the review rounds each took to pass, the
-# questions it asked the human and the time it spent waiting on them, with
-# totals for the period. Sourced by test/run.sh.
+# Tests for `ocnus task report` and `ocnus task findings` (cli/lib/review.sh).
+# The report gives, for the cards merged in a period, the review rounds each
+# took to pass, the questions it asked the human and the time it spent
+# waiting on them, with totals for the period. The findings are those the
+# review step recorded on the cards of a space in one repo, newest first.
+# Sourced by test/run.sh.
 
 # What the task areas share.
 # shellcheck source=/dev/null
@@ -347,6 +349,133 @@ case_report_is_in_the_help_and_the_docs() {
   text=$(cat "$ROOT/$doc" 2>/dev/null) || { fail "there is no $doc"; return; }
   for key in 'ocnus task report my-space' '--all' '--json' '30d' 'review rounds to pass' 'not reviewed' \
       'questions' 'waiting on the human' 'No card merged' 'high risk' 'no risk tier' 'review-md.md'; do
+    case $text in *"$key"*) ;; *) fail "$doc does not say: $key" ;; esac
+  done
+}
+
+# --- tasks: the findings of earlier cards -----------------------------------
+
+# Put a review done row straight into the store, at a set time, with the
+# findings of its round as the findings: line gives them.
+#   finding_row <space> <card> <time> <next> <findings>
+finding_row() {
+  sqlite3 "$HOME/.config/ocnus/ocnus.db" "insert into handoffs (at, space, card, step, status, next, findings)
+    values ('$3', '$1', '$2', 'review', 'done', '$4', '$5');" || fail "could not put $2's review row at $3"
+}
+
+# The findings of the findings cases, in demo and web:
+#   - demo's ABC-11 had two rounds: the first found an unquoted variable in
+#     ocnus and a typo in web, and the second the unquoted variable again.
+#   - demo's ABC-12 found a Critical and a Minor finding in ocnus, a day
+#     later, and ABC-13 found nothing.
+#   - demo's ABC-15 found one in ocnus-site, whose name only starts as
+#     ocnus's does, and web's ABC-9 one in ocnus, in another space.
+findings_cards() {
+  finding_row demo ABC-11 2026-11-26T09:00:00Z build 'Important ocnus: unquoted variable | Minor web: typo in a label'
+  finding_row demo ABC-11 2026-11-26T10:00:00Z pr 'Important ocnus:  unquoted variable'
+  finding_row demo ABC-12 2026-11-27T09:00:00Z pr 'Minor ocnus: comment says the wrong file|Critical ocnus: rm on an empty path'
+  hand_row demo ABC-13 2026-11-28T09:00:00Z review done pr
+  finding_row demo ABC-15 2026-11-25T09:00:00Z pr 'Important ocnus-site: unquoted variable'
+  finding_row web ABC-9 2026-11-27T10:00:00Z pr 'Important ocnus: missing error check'
+}
+
+# Run `task findings` with the arguments given, and keep what it printed in
+# out; fail when it exits non-zero or says anything on stderr.
+findings_run() {
+  local code=0 err
+  out=$("$E" task findings "$@" 2>"$TMP/findings-err") || code=$?
+  err=$(cat "$TMP/findings-err")
+  [ "$code" = 0 ] || fail "task findings $* exited $code: $err"
+  [ -z "$err" ] || fail "task findings $* said on stderr: $err"
+}
+
+# Each finding the review step recorded on a card of the space in the repo
+# is a line of its own, newest first, with its card, the time of its round,
+# its grade and its class of bug, most severe first within a round. A class
+# a card found in two rounds is listed once, at the later. A finding in
+# another repo, or in another space, is not listed.
+case_findings_lists_earlier_cards_findings_in_a_repo() {
+  report_spaces
+  findings_cards
+  findings_run demo ocnus
+  [ "$out" = "Findings recorded on cards in the repo ocnus of 'demo', newest first:
+  ABC-12  2026-11-27 09:00  Critical   rm on an empty path
+  ABC-12  2026-11-27 09:00  Minor      comment says the wrong file
+  ABC-11  2026-11-26 10:00  Important  unquoted variable" ] || fail "the findings in ocnus are not as they should be: $out"
+  findings_run demo web
+  [ "$out" = "Findings recorded on cards in the repo web of 'demo', newest first:
+  ABC-11  2026-11-26 09:00  Minor      typo in a label" ] || fail "the findings in web are not as they should be: $out"
+  findings_run web ocnus
+  [ "$out" = "Findings recorded on cards in the repo ocnus of 'web', newest first:
+  ABC-9  2026-11-27 10:00  Important  missing error check" ] || fail "web's findings in ocnus are not as they should be: $out"
+}
+
+# With no finding recorded in the repo, it says so: for a repo no card
+# found anything in, for a space with no hand-offs, with no store at all,
+# and for a store made before the findings line, which it reads as it is,
+# changing nothing.
+case_findings_says_when_there_are_none() {
+  export TZ=UTC
+  "$E" space new solo >/dev/null || fail "could not make the space solo"
+  findings_run solo ocnus
+  [ "$out" = "No findings recorded on any card in the repo ocnus of 'solo'." ] || fail "with no store it did not say so: $out"
+  report_spaces
+  findings_cards
+  findings_run demo api
+  [ "$out" = "No findings recorded on any card in the repo api of 'demo'." ] || fail "a repo with none did not say so: $out"
+  "$E" space new empty >/dev/null || fail "could not make the space empty"
+  findings_run empty ocnus
+  [ "$out" = "No findings recorded on any card in the repo ocnus of 'empty'." ] || fail "a space with none did not say so: $out"
+  local db=$HOME/.config/ocnus/ocnus.db sum
+  rm -f "$db"
+  sqlite3 -init /dev/null "$db" 'create table handoffs (
+    id integer primary key, at text not null, space text not null,
+    card text not null, step text not null, status text not null,
+    next text, summary text, flags text, question text, options text,
+    answer text, reason text, approved text, closed text, risk text);' || fail "could not make a store as it was before"
+  hand_row demo ABC-11 2026-11-26T09:00:00Z review done pr
+  sum=$(cksum < "$db")
+  findings_run demo ocnus
+  [ "$out" = "No findings recorded on any card in the repo ocnus of 'demo'." ] || fail "a store from before did not say so: $out"
+  [ "$(cksum < "$db")" = "$sum" ] || fail "task findings changed a store from before"
+}
+
+# What it cannot read stops it, saying why, and it changes nothing.
+case_findings_refuses_what_it_cannot_read() {
+  report_spaces
+  local before
+  before=$(sqlite3 "$HOME/.config/ocnus/ocnus.db" 'select count(*) from handoffs')
+  findings_refused 'usage: ocnus task findings <space> <repo>'
+  findings_refused 'usage: ocnus task findings <space> <repo>' demo
+  findings_refused 'usage: ocnus task findings <space> <repo>' demo ocnus web
+  findings_refused 'usage: ocnus task findings <space> <repo>' demo --json
+  findings_refused 'usage: ocnus task findings <space> <repo>' demo 'two words'
+  findings_refused 'usage: ocnus task findings <space> <repo>' demo 'ocnus:'
+  findings_refused "there is no ocnus space called 'nope'" nope ocnus
+  [ "$(sqlite3 "$HOME/.config/ocnus/ocnus.db" 'select count(*) from handoffs')" = "$before" ] ||
+    fail "a refused task findings changed the store"
+}
+
+# Fail unless `task findings` with the arguments after $1 exits 1, saying $1.
+#   findings_refused <what it says> [<argument>...]
+findings_refused() {
+  local want=$1 code=0 said
+  shift
+  said=$("$E" task findings "$@" 2>&1) || code=$?
+  [ "$code" = 1 ] || fail "task findings $* exited $code, not 1: $said"
+  case $said in *"$want"*) ;; *) fail "task findings $* did not say '$want': $said" ;; esac
+}
+
+# The help lists it, and its docs file, linked from README.md's Tasks
+# group, says what it lists and what the review step does with it.
+case_findings_is_in_the_help_and_the_docs() {
+  local help doc=guide/tasks/task-findings.md text key
+  help=$("$E" help)
+  case $help in *'ocnus task findings <space> <repo>'*) ;; *) fail "ocnus help does not list task findings" ;; esac
+  grep -qF "[Tasks: \`task findings\`]($doc)" "$ROOT/README.md" || fail "README.md's Tasks group does not link $doc"
+  text=$(cat "$ROOT/$doc" 2>/dev/null) || { fail "there is no $doc"; return; }
+  for key in 'ocnus task findings my-space' 'newest first' 'findings:' 'No findings recorded' \
+      '**Seen before:**' 'review-step.md' 'review-md.md'; do
     case $text in *"$key"*) ;; *) fail "$doc does not say: $key" ;; esac
   done
 }

@@ -1,7 +1,7 @@
 # Tasks: a repo's `REVIEW.md`
 
-A repo's `REVIEW.md`, at its root, tells the review step how much care a change to that repo calls for.
-It lists the repo's sensitive paths, which set each change's risk tier.
+A repo's `REVIEW.md`, at its root, tells the review step how much care a change to that repo calls for, and how its defect pass judges what it finds there.
+It lists the repo's sensitive paths, which set each change's risk tier, what counts as a failure in the repo, which paths to ignore and what not to nitpick.
 
 ## The risk tier
 
@@ -41,3 +41,40 @@ The list goes under a `## Sensitive paths` heading, one path a line, each in a c
 Each path matches as a prefix: a folder, ending in `/`, matches every file under it.
 List the code where a bug reaches past the repo, such as what decides what is published, what writes to another service, or what guards a machine.
 ocnus's own is [`REVIEW.md`](../../REVIEW.md), which lists the guard, the trust file's code, the release code, the code that writes to Linear and the CI workflows.
+
+## How the defect pass judges a finding
+
+Three more parts of `REVIEW.md` tell the defect pass how to judge what it finds in the repo, each a list under its heading:
+
+- **`## Failures`**, what counts as a failure in the repo, such as a rule of its docs that is easy to break.
+  A finding of a kind listed there is graded at least Important, as a broken rule, so it goes back to the build step even where it harms nothing yet.
+- **`## Ignore`**, the paths the defect pass reports nothing in, such as generated files or images.
+  Each is one path a line, in a code span, from the repo's root, and matches as a prefix, as a sensitive path does.
+- **`## Don't nitpick`**, what the defect pass leaves out of its report, whatever grade it would have.
+
+The review step gives the defect pass each of these parts the default branch's `REVIEW.md` has, as it is written there, on both passes of a high-tier change.
+So a change cannot loosen the rules it is judged by, and a change to them counts only once it has merged.
+A repo with none of them has its findings judged by the grades alone.
+
+```markdown
+## Failures
+
+- A script that needs more than bash 3.2.
+
+## Ignore
+
+- `assets/`
+
+## Don't nitpick
+
+- How a comment is written, so long as what it says is true.
+```
+
+ocnus's own lists as failures the rules of its `CLAUDE.md` a change most easily breaks, such as a script that needs more than bash 3.2 or a doc not written one sentence per line, ignores its banner's images and leaves out wording that follows its glossary.
+
+## When a finding comes back
+
+A finding may be of a kind an earlier card in the repo had too.
+The review step looks the earlier cards' findings up with [`task findings`](task-findings.md), and gives such a finding a line under **Seen before:**, in the Review and in its hand-off's flags.
+The line names the earlier card and suggests what would catch the finding's kind from now on: a line for `## Failures`, a lint rule or a test.
+The review step adds none of them itself, since it changes no code: you add the one you want, and a line you add to `## Failures` counts once it has merged.

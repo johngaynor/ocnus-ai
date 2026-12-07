@@ -33,6 +33,7 @@ SETTING_UP_A_MACHINE_GROUP='## Setting up a machine'
 SPACES_GROUP='## Spaces'
 RELEASING_GROUP='## Releasing'
 SENSITIVE_PATHS='## Sensitive paths'
+IGNORED_PATHS='## Ignore'
 WORKING_ON_OCNUS_LIST='runs only the commands that read:'
 WORKING_ON_OCNUS=guide/tasks/working-on-ocnus.md
 
@@ -53,6 +54,7 @@ sorted_lists() {
     README.md "$TASKS_GROUP" title \
     README.md "$HOST_GROUP" title \
     README.md "$RELEASING_GROUP" title \
+    REVIEW.md "$IGNORED_PATHS" code \
     REVIEW.md "$SENSITIVE_PATHS" code \
     "$WORKING_ON_OCNUS" "$WORKING_ON_OCNUS_LIST" code \
     herdr/README.md "$WHATS_HERE" code \
