@@ -22,6 +22,7 @@ ABC-77  merge  38  asked 2026-12-04T10:53:40Z, 18s ago, agent not running
 
 Each line names the card, the question's kind, its id, and when it was asked.
 A question whose agent is not running ends its line with `agent not running`.
+One whose card is parked, waiting on you with no agent running and a session that can be continued, ends it with `parked: an answer resumes it` instead, since [`task answer`](task-answer.md) resumes the card with your answer.
 Under it come, indented, the question's text, a `summary:` line when the agent recorded one, a `pull requests:` line for a merge, and its `options:`, separated by ` | `.
 With none waiting it says so.
 With `--all` in the space's place, `ocnus task asks --all` lists the questions that wait on you in every space at once, each question's line starting with its space's name, and leaves out a space where none waits (see [Tasks: every space at once](every-space-at-once.md)).
@@ -56,6 +57,7 @@ A permission prompt's id is `p` and eight hex digits.
   | `summary` | The summary the agent recorded with the question, or null |
   | `words` | Whether it can be answered in your own words: false for a permission prompt |
   | `running` | Whether the card's agent is running, in its tab, to take an answer: false with the tab closed, or its own shell alone in it, and always true for the watch's question, which needs none |
+  | `parked` | Whether the card is parked, with its agent not running and a session that `task answer` resumes with the answer, and false for a permission prompt and for the watch's question |
   | `pulls` | For a merge only: the links of its open pull requests, as above |
   | `used` | For a merge only: what its card's agents have used in all, from `~/.config/ocnus/cost.db`, as `{"tokens", "cost", "partial", "text"}`, where `tokens`, `cost` and `partial` are the card's total as `task log <space> --json` gives it and `text` is that total in words as `task log <space>` gives it, such as `1.2M tokens, ≈$3.10 at API prices` or `60.0M tokens, ≈$24.75 at API prices, not the whole card`, or null when ocnus has no figures for the card, when they add up to no tokens, or when they cannot be read |
   | `tool` | For a permission prompt only: the tool's name |

@@ -37,6 +37,15 @@
 # other than claude, since --resume is Claude Code's; and a research card or
 # a build phase with no task to open the tab in.
 #
+# A parked card is one that waits on the human with no agent running: its
+# latest hand-off is a needs-human question, its tab is closed or holds only
+# its shell, and its session can be continued (card_parked). `task answer`
+# resumes one with the answer (answer_send, in asks.sh), and ocnus's watch
+# on the merges with its message (agent_wake, in merges.sh), the same way
+# (resume_card): its tab opens without Herdr showing it, as with --no-focus,
+# or its shell is typed into, and the message goes to the agent as if typed
+# in the tab. `task asks` marks its question parked.
+#
 # `task build --continue` continues a build session with the same code
 # (resume_exec), from the task's tab.
 
@@ -62,38 +71,191 @@ resume_folder() {
 }
 
 # Find the session a card is resumed in, and where its tab goes, in the
-# RESUME_* values, or stop, saying why, with nothing changed.
-#   resume_pick <space> <card ID, in upper case> <the space's folder>
-resume_pick() {
+# RESUME_* values, or fail, saying why in RESUME_WHY, with nothing changed.
+# It stops nothing, so that `task answer` and ocnus's watch can ask it of a
+# card (card_parked).
+#   resume_find <space> <card ID, in upper case> <the space's folder>
+RESUME_WHY=''
+resume_find() {
   local name=$1 card=$2 dir=$3 phase=write-up newest at kind harness session tdir
-  RESUME_KIND='' RESUME_SESSION='' RESUME_FOLDER='' RESUME_TAB=''
+  RESUME_KIND='' RESUME_SESSION='' RESUME_FOLDER='' RESUME_TAB='' RESUME_WHY=''
   # done with merged next is where a card ends: it merged, or the human
   # closed it before it was built (handoff.sh).
   if have_sqlite && [ -f "$STORE" ] &&
     [ "$(store "$STORE" "select coalesce((select status = 'done' and next = 'merged'
       from handoffs where space = $(sql_str "$name") and card = $(sql_str "$card") order by id desc limit 1), 0);" 2>/dev/null)" = 1 ]; then
-    die "$card has ended: its work has merged, or it was closed, so there is no session to continue (see: ocnus task log $name $card). Nothing was changed."
+    RESUME_WHY="$card has ended: its work has merged, or it was closed, so there is no session to continue (see: ocnus task log $name $card)."
+    return 1
   fi
-  [ "${HARNESS##*/}" = claude ] ||
-    die "task resume continues a Claude Code session, with claude's --resume, and the harness here is '$HARNESS'. Nothing was changed."
+  [ "${HARNESS##*/}" = claude ] || {
+    RESUME_WHY="task resume continues a Claude Code session, with claude's --resume, and the harness here is '$HARNESS'."
+    return 1
+  }
   kind=$(close_kind "$name" "$card")
   [ "$kind" != build ] || phase=build
-  newest=$(newest_session "$name" "$card" "$phase") ||
-    die "could not read the sessions recorded in $STORE, so $card's session could not be found. Nothing was changed."
-  [ -n "$newest" ] ||
-    die "$card has no $kind session recorded, so there is no session to continue: ocnus records the session of each agent task new or task build starts. Nothing was changed."
+  newest=$(newest_session "$name" "$card" "$phase") || {
+    RESUME_WHY="could not read the sessions recorded in $STORE, so $card's session could not be found."
+    return 1
+  }
+  [ -n "$newest" ] || {
+    RESUME_WHY="$card has no $kind session recorded, so there is no session to continue: ocnus records the session of each agent task new or task build starts."
+    return 1
+  }
   IFS=$SESSION_SEP read -r at phase harness session <<< "$newest"
-  [ "${harness##*/}" = claude ] && [ -n "$session" ] ||
-    die "$card's $kind session runs on '$harness', whose sessions ocnus cannot continue. Nothing was changed."
-  session_transcript "$session" >/dev/null ||
-    die "Claude Code no longer keeps the transcript of $card's $kind session, $session, so there is nothing to continue. Nothing was changed."
+  [ "${harness##*/}" = claude ] && [ -n "$session" ] || {
+    RESUME_WHY="$card's $kind session runs on '$harness', whose sessions ocnus cannot continue."
+    return 1
+  }
+  session_transcript "$session" >/dev/null || {
+    RESUME_WHY="Claude Code no longer keeps the transcript of $card's $kind session, $session, so there is nothing to continue."
+    return 1
+  }
   RESUME_KIND=$kind RESUME_SESSION=$session RESUME_FOLDER=$dir RESUME_TAB=$card
   [ "$kind" != write-up ] || return 0
   # A research card's agent works in its task, and a build agent in the
-  # task's; task_folder says why when there is none, or more than one.
-  tdir=$(task_folder "$dir" "$card") || exit 1
+  # task's; task_folder says why when there is none, or more than one, as
+  # die does, which ends only the command substitution.
+  tdir=$(task_folder "$dir" "$card" 2>&1) || {
+    RESUME_WHY=${tdir#ocnus: }
+    RESUME_WHY=${RESUME_WHY% Nothing was changed.}
+    RESUME_KIND='' RESUME_SESSION='' RESUME_FOLDER='' RESUME_TAB=''
+    return 1
+  }
   RESUME_FOLDER=$(resume_folder "$tdir")
   [ "$kind" != build ] || RESUME_TAB=${tdir##*/}
+}
+
+# resume_find, or stop, saying why, with nothing changed.
+#   resume_pick <space> <card ID, in upper case> <the space's folder>
+resume_pick() {
+  resume_find "$@" || die "$RESUME_WHY Nothing was changed."
+}
+
+# Whether a card is parked: it waits on the human with no agent running, and
+# can be resumed. Its latest hand-off is a needs-human question of its
+# agent's, and not ocnus's watch's question about a card it could not start
+# (chain.sh), which has no agent. Herdr's tabs of the space were read
+# (agents_read), and card_seen, run last for the card, found its tab closed,
+# or holding only its own shell, as once its agent has exited there. And the
+# session of the phase it is in can be continued (resume_find), with the
+# harness on the PATH to continue it in. It leaves the RESUME_* values as
+# resume_find found them, and says why it is not in RESUME_WHY.
+#   card_parked <space> <card ID, in upper case> <the space's folder>
+card_parked() {
+  local name=$1 card=$2 dir=$3 last=''
+  RESUME_WHY=''
+  [ "$AGENTS_ON" = 1 ] || {
+    RESUME_WHY="neither herdr-core nor the Herdr app could list the tabs of the space for '$name', so whether $card's agent still runs could not be told."
+    return 1
+  }
+  case $AGENT_SEEN in
+    closed | none) ;;
+    *)
+      RESUME_WHY="$card's agent is still in its tab $AGENT_TAB, and $(resume_doing "$AGENT_SEEN"), so there is nothing to resume."
+      return 1
+      ;;
+  esac
+  if have_sqlite && [ -f "$STORE" ]; then
+    last=$(store "$STORE" "select step || ' ' || status from handoffs
+      where space = $(sql_str "$name") and card = $(sql_str "$card") order by id desc limit 1;" 2>/dev/null) || last=''
+  fi
+  case $last in
+    'start needs-human') RESUME_WHY="$card waits on the question of ocnus's watch, which no agent takes, so there is no agent to resume." ;;
+    *' needs-human') ;;
+    *) RESUME_WHY="$card waits on no question of its agent's, so it is not parked." ;;
+  esac
+  [ -z "$RESUME_WHY" ] || return 1
+  resume_find "$name" "$card" "$dir" || return 1
+  command -v "$HARNESS" >/dev/null 2>&1 || {
+    RESUME_WHY="'$HARNESS' is not on your PATH, so there is no harness to continue the session in. Install it, or set OCNUS_HARNESS to the one you use."
+    return 1
+  }
+}
+
+# Check, before any tab opens, the profile the session comes back on, as
+# profile_args reads it for the session's kind: one that is not linked, a
+# settings file that is not valid, or no key saved for the API stops it here
+# rather than in the tab. It runs in a command substitution, since
+# profile_args stops with die, and fails with why in RESUME_WHY.
+#   resume_profile <space> <card ID, in upper case>
+resume_profile() {
+  local name=$1 card=$2 why profile=$CARD_PROFILE settings=$CARD_SETTINGS phase=write-up
+  case $RESUME_KIND in
+    build) profile=$BUILD_PROFILE settings=$BUILD_SETTINGS phase=build ;;
+    research) profile=$RESEARCH_PROFILE settings=$RESEARCH_SETTINGS ;;
+  esac
+  why=$(profile_args "$profile" "$settings" "$name" "$card" "$phase" 2>&1 >/dev/null) && return 0
+  RESUME_WHY=${why#ocnus: }
+  [ -n "$RESUME_WHY" ] || RESUME_WHY="the $RESUME_KIND profile could not be read, so the session could not be continued on it."
+  return 1
+}
+
+# Continue a card's session in its tab, with the message, once resume_find
+# has found it, by what card_seen last found there: a tab that is closed is
+# opened again as its phase opened it (open_agent_tab), running `task resume
+# --in-tab`, and a tab holding only its shell gets that command typed into
+# the shell. With AGENT_FOCUS 0, the tab opens without Herdr showing it. It
+# leaves RESUME_TERMINAL, the terminal the session continues in, or nothing
+# when it is not known, and RESUME_HOW, where it is, in a few words, or
+# fails with why in RESUME_WHY, having opened and typed nothing.
+#   resume_open <space> <card ID, in upper case> <the space's folder> <message>
+RESUME_TERMINAL='' RESUME_HOW=''
+resume_open() {
+  local name=$1 card=$2 dir=$3 msg=$4 t text
+  RESUME_TERMINAL='' RESUME_HOW='' RESUME_WHY=''
+  case $AGENT_SEEN in
+    closed)
+      if ! open_agent_tab "$name" "$dir" "$RESUME_FOLDER" "$RESUME_TAB" "$card" "$msg" \
+        "$REPO/cli/ocnus" task resume "$name" "$card" --in-tab; then
+        RESUME_WHY=$AGENT_ERROR
+        return 1
+      fi
+      RESUME_TERMINAL=$AGENT_TERMINAL
+      if [ "$AGENT_IN_APP" = 1 ]; then
+        RESUME_HOW="in its tab $RESUME_TAB, in the space for '$name'"
+      else
+        RESUME_HOW="in herdr-core${AGENT_TERMINAL:+, in terminal $AGENT_TERMINAL}, since the Herdr app is not open"
+      fi
+      ;;
+    none)
+      # The tab holds only its shell: the command is typed into it.
+      t=$AGENT_TERMINAL
+      [ -n "$t" ] || {
+        RESUME_WHY="$card's tab $AGENT_TAB is open, but none of its terminals is live, so the session could not be continued there. Close the tab, then run this again."
+        return 1
+      }
+      text="$(sh_quote "$REPO/cli/ocnus") task resume $(sh_quote "$name") $card --in-tab"
+      [ -z "$msg" ] || text="$text $(sh_quote "$msg")"
+      hc_cmd send "$t" "$text" >/dev/null 2>&1 || {
+        RESUME_WHY="could not type the command into $t, in $card's tab $AGENT_TAB."
+        return 1
+      }
+      RESUME_TERMINAL=$t RESUME_HOW="in its tab $AGENT_TAB, in $t, where only its shell was running"
+      ;;
+    *)
+      RESUME_WHY="$card's agent is still in its tab $AGENT_TAB, and $(resume_doing "$AGENT_SEEN"), so there is nothing to resume: go on in that tab."
+      return 1
+      ;;
+  esac
+}
+
+# Resume a parked card for a command that answers it or wakes it, `task
+# answer` and ocnus's watch, once card_parked has said it is parked: as
+# `task resume --no-focus` with the message does, its tab opens without
+# Herdr showing it, or its shell is typed into, and its session continues
+# with the message, as if typed in the tab. It stops nothing: it leaves
+# RESUME_TERMINAL and RESUME_HOW as resume_open does, or fails with why in
+# RESUME_WHY, having opened and typed nothing. Recording and ocnus's watch
+# are woken by the tab's own `task resume --in-tab`, as the session starts
+# (resume_exec).
+#   resume_card <space> <card ID, in upper case> <the space's folder> <message>
+resume_card() {
+  local name=$1 card=$2 dir=$3 msg=$4 focus=$AGENT_FOCUS rc=0
+  resume_profile "$name" "$card" || return 1
+  AGENT_FOCUS=0
+  resume_open "$name" "$card" "$dir" "$msg" || rc=$?
+  AGENT_FOCUS=$focus
+  return "$rc"
 }
 
 # Continue a card's session in this terminal, in place of this command: claude
@@ -190,7 +352,7 @@ resume_doing() {
 # new --no-focus` opens one (open_agent_tab). A message after the card goes
 # to the agent as if typed in the tab.
 task_resume() {
-  local name=${1:-} card='' msg='' given=0 intab=0 dir low step seen t text
+  local name=${1:-} card='' msg='' given=0 intab=0 dir low step seen
   [ "$#" -eq 0 ] || shift
   while [ "$#" -gt 0 ]; do
     case $1 in
@@ -222,14 +384,7 @@ task_resume() {
   resume_pick "$name" "$card" "$dir"
   command -v "$HARNESS" >/dev/null 2>&1 ||
     die "'$HARNESS' is not on your PATH, so there is no harness to continue the session in. Install it, or set OCNUS_HARNESS to the one you use."
-  # The profile is checked before any tab opens: one that is not linked, a
-  # settings file that is not valid, or no key saved for the API, stops it
-  # here rather than in the tab.
-  case $RESUME_KIND in
-    build) profile_args "$BUILD_PROFILE" "$BUILD_SETTINGS" "$name" "$card" build ;;
-    research) profile_args "$RESEARCH_PROFILE" "$RESEARCH_SETTINGS" "$name" "$card" write-up ;;
-    *) profile_args "$CARD_PROFILE" "$CARD_SETTINGS" "$name" "$card" write-up ;;
-  esac
+  resume_profile "$name" "$card" || die "$RESUME_WHY"
   # The tab runs in a herdr-core terminal, with the Herdr app open or not.
   core_ready
   command -v jq >/dev/null 2>&1 ||
@@ -243,7 +398,7 @@ task_resume() {
   [ "$RESUME_KIND" != build ] || step=start
   resume_leave_here "$card" "$low" "$RESUME_KIND"
   card_seen "$card" "$low" "$step"
-  seen=$AGENT_SEEN t=$AGENT_TERMINAL
+  seen=$AGENT_SEEN
   # Run in the card's own tab, as in its shell once its agent has exited,
   # with no agent in the tab's other terminals: the session is continued
   # here, in place of this command, as the tab's own command would.
@@ -255,35 +410,18 @@ task_resume() {
         ;;
     esac
   fi
-  case $seen in
-    closed) ;;
-    none)
-      # The tab holds only its shell: the command is typed into it.
-      [ -n "$t" ] ||
-        die "$card's tab $AGENT_TAB is open, but none of its terminals is live, so the session could not be continued there. Close the tab, then run this again. Nothing was changed."
-      text="$(sh_quote "$REPO/cli/ocnus") task resume $(sh_quote "$name") $card --in-tab"
-      [ -z "$msg" ] || text="$text $(sh_quote "$msg")"
-      hc_cmd send "$t" "$text" >/dev/null 2>&1 ||
-        die "could not type the command into $t, in $card's tab $AGENT_TAB. Nothing was changed."
-      host_wake
-      merges_wake
-      say "Resumed $card's $RESUME_KIND session in its tab $AGENT_TAB, in $t, where only its shell was running"
-      return 0
-      ;;
-    *)
-      die "$card's agent is still in its tab $AGENT_TAB, and $(resume_doing "$seen"), so there is nothing to resume: go on in that tab. Nothing was changed."
-      ;;
-  esac
-
-  open_agent_tab "$name" "$dir" "$RESUME_FOLDER" "$RESUME_TAB" "$card" "$msg" \
-    "$REPO/cli/ocnus" task resume "$name" "$card" --in-tab ||
-    die "$AGENT_ERROR"
+  # A tab that could not be opened says what was made by then, as
+  # open_agent_tab says it; anything else stops before anything is done.
+  resume_open "$name" "$card" "$dir" "$msg" || {
+    [ "$seen" = closed ] || RESUME_WHY="$RESUME_WHY Nothing was changed."
+    die "$RESUME_WHY"
+  }
   host_wake
   merges_wake
-  if [ "$AGENT_IN_APP" = 1 ]; then
-    say "Resumed $card's $RESUME_KIND session in its tab $RESUME_TAB, in the space for '$name'"
+  if [ "$seen" = none ] || [ "$AGENT_IN_APP" = 1 ]; then
+    say "Resumed $card's $RESUME_KIND session $RESUME_HOW"
   else
-    say "Resumed $card's $RESUME_KIND session in herdr-core${AGENT_TERMINAL:+, in terminal $AGENT_TERMINAL}, since the Herdr app is not open. Opening Herdr shows it as its tab $RESUME_TAB."
+    say "Resumed $card's $RESUME_KIND session $RESUME_HOW. Opening Herdr shows it as its tab $RESUME_TAB."
     [ -z "$AGENT_TERMINAL" ] || say "  attach    to see it here: hc attach $AGENT_TERMINAL"
   fi
 }

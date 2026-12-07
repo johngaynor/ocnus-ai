@@ -173,15 +173,18 @@ case_pr_knows_a_merge_ocnus_recorded() {
 # ocnus's watch wakes the agent when a pull request comes into conflict
 # or is closed without merging: a message in the tab that starts with
 # ocnus-merges:, or for a session that had exited, `task build
-# --continue` with it. The agent records the answer, seen by ocnus's
-# watch, then takes it up, starting no watch: it brings one in conflict up to
-# date as section 8 says, or asks the human whether to stop for a closed one.
+# --continue` with it, or for a parked one, `task resume` with it, in its
+# tab, opened again when it was closed. The agent records the answer, seen
+# by ocnus's watch, then takes it up, starting no watch: it brings one in
+# conflict up to date as section 8 says, or asks the human whether to stop
+# for a closed one.
 # So say its wait and its table of what goes wrong, and the message is the
 # one ocnus's watch sends, which starts no watch either.
 case_pr_takes_a_wake_from_ocnus_watch() {
   local skill=$REPO/skills/sdlc-pr/SKILL.md wait wake want row
   wait=$(pr_wait_section)
   for want in '`ocnus-merges:`' 'ocnus task build <space> <card ID> --continue' \
+    'When this session was parked' 'ocnus task resume <space> <card ID> --in-tab' \
     'not the human'\''s answer' 'status: answered' \
     "answer: in conflict on GitHub, seen by ocnus's watch, <its link>" \
     "\`closed on GitHub, seen by ocnus's watch, <its link>\`" \

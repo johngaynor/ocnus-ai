@@ -50,7 +50,7 @@ An agent with no question waiting is not in it.
   What it says, such as removing the relation in Linear and starting the card, is yours to do.
   Its Something else has no agent to open: give your own words with `ocnus task answer <space> <card> <question> <answer>` instead.
 - **When ocnus refuses the answer or cannot deliver it,** the question shows what `task answer` said, with its buttons or rows back under it, and nothing reads as sent, so a question that still waits can be answered again.
-  That is so for a question answered already in the tab, one whose agent is not running, a pull request GitHub will not merge as it stands, and each of the other refusals under [Tasks: `task answer`](../../../guide/tasks/task-answer.md), and for a command that cannot start or has not ended after 2 minutes.
+  That is so for a question answered already in the tab, one whose agent is not running and whose card is not parked, so that it cannot be resumed with the answer, a pull request GitHub will not merge as it stands, and each of the other refusals under [Tasks: `task answer`](../../../guide/tasks/task-answer.md), and for a command that cannot start or has not ended after 2 minutes.
 - **It keeps up on its own** while Herdr's window is visible.
   It looks every second, and reads the questions again every 4 seconds, at once when Herdr's tabs in the space open, close, are renamed or report another status, and once an answer has ended.
   So a question shows within 5 seconds of ocnus listing it, and goes within 5 seconds of ocnus no longer listing it, however it was answered: by a click, in the agent's tab or by a merge on GitHub, which ocnus records within a minute.

@@ -465,7 +465,7 @@ case_asks_lists_a_permission_prompt() {
   [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | has("pulls")]')" = '[false,false]' ] ||
     fail "a permission prompt has pull requests: $ASKS"
   [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | keys] | add | unique')" = \
-    '["at","card","id","kind","options","running","seconds","step","summary","text","tool","words"]' ] ||
+    '["at","card","id","kind","options","parked","running","seconds","step","summary","text","tool","words"]' ] ||
     fail "a permission prompt has other fields than the list's: $ASKS"
   [[ $with =~ ^p[0-9a-f]{8}$ ]] || fail "the prompt's id is not p and eight hex digits: $with"
   # The question copies a command, so only the human can read it.
@@ -583,7 +583,7 @@ answer: build again'
   # Only the step is new, and a merge's used: what only task answer reads is
   # still left out.
   [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | select(.kind != "permission") | keys] | add | unique')" = \
-    '["at","card","id","kind","options","pulls","running","seconds","step","summary","text","used","words"]' ] ||
+    '["at","card","id","kind","options","parked","pulls","running","seconds","step","summary","text","used","words"]' ] ||
     fail "a hand-off's question has other fields than the list's: $ASKS"
   out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero: $out"
   printf '%s\n' "$out" | grep -Eq '^ABC-4  permission  p[0-9a-f]{8}  asked [0-9T:Z-]+, [0-9]+s ago$' ||
@@ -1412,29 +1412,180 @@ EOF
   [ ! -e "$ASKS_HOME" ] || fail "a refused answer left a file: $(asks_files)"
 }
 
-# An answer goes to a running agent. With the tab closed, or its own shell
-# in the foreground, the list marks the question, and an answer is refused.
-# So is one for an agent at a prompt, with an error, or whose state is not
-# known. The command exits non-zero when hc refuses the send, and when the
-# agent does not start on what it was sent.
-case_answer_needs_a_running_agent() {
+# The session IDs of the parked cards' agents, as `task new` and `task
+# build` would have chosen them.
+PARKED_WRITE=44444444-4444-4444-8444-444444444444
+PARKED_BUILD=55555555-5555-4555-8555-555555555555
+
+# ABC-1's write-up session and ABC-2's build session recorded, each with the
+# transcript Claude Code keeps of it, so that each card can be resumed while
+# its question waits with no agent running: ABC-2's in its task,
+# abc-2-fix-it, which holds a worktree of api. ocnus is installed, so that
+# the phase profiles are linked, and claude is on PATH, a stand-in that logs
+# how it was started. Run it once the cards' hand-offs are recorded.
+sessions_kept() {
+  "$E" install >/dev/null || fail "install exited non-zero"
+  stub claude
+  mkdir -p "$T/abc-2-fix-it/api"
+  : > "$T/abc-2-fix-it/api/.git"
+  session_at ABC-1 write-up "$PARKED_WRITE" 10:00:00
+  write_transcript "$PARKED_WRITE" "$P/demo" >/dev/null
+  session_at ABC-2 build "$PARKED_BUILD" 10:00:00
+  write_transcript "$PARKED_BUILD" "$T/abc-2-fix-it/api" >/dev/null
+}
+# How many tabs the app was asked to open, and the last of them, as the
+# JSON it was given.
+tabs_opened() { grep -c '^do tab\.new ' "$TMP/herdr-calls.log" 2>/dev/null || true; }
+tab_opened() { grep '^do tab\.new ' "$TMP/herdr-calls.log" 2>/dev/null | tail -n 1 | sed 's/^do tab\.new //'; }
+# Forget what was asked of Herdr and of herdr-core.
+herdr_forget() { : > "$TMP/herdr-calls.log"; rm -f "$TMP/hc-calls.log"; }
+
+# A question whose card is parked, with no agent running and a session that
+# can be continued, is listed as one that an answer resumes, in place of
+# agent not running, and has parked true in the JSON. A card whose agent
+# runs, or whose session cannot be continued, is not parked. The list only
+# reads: it opens, starts and types nothing. Before this change a parked
+# card's question was listed as one whose agent is not running.
+case_asks_marks_a_parked_card() {
+  asks_demo
+  approval_waits
+  choice_waits
+  merge_waits
+  sessions_kept
+  core_terminals abc-2-fix-it:t2
+  hc_term t2 idle
+  local a m out
+  a=$(row_id ABC-1) m=$(row_id ABC-3)
+  herdr_forget
+  asks_json
+  [ "$(ask_of ABC-1 '[.running, .parked]')" = '[false,true]' ] || fail "the parked card's question is not parked: $(ask_of ABC-1 .)"
+  [ "$(ask_of ABC-2 '[.running, .parked]')" = '[true,false]' ] || fail "the question of a card whose agent runs is parked: $(ask_of ABC-2 .)"
+  [ "$(ask_of ABC-3 '[.running, .parked]')" = '[false,false]' ] ||
+    fail "the question of a card with no session to continue is parked: $(ask_of ABC-3 .)"
+  out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero: $out"
+  printf '%s\n' "$out" | grep -Eq "^ABC-1  approval  $a  asked .* ago, parked: an answer resumes it\$" ||
+    fail "the list does not mark the parked card's question: $out"
+  printf '%s\n' "$out" | grep -Eq "^ABC-3  merge  $m  asked .* ago, agent not running\$" ||
+    fail "the list does not mark the question whose agent is not running: $out"
+  [ "$(tabs_opened)" = 0 ] && [ "$(hc_runs)" = 0 ] && [ -z "$(hc_typed)" ] ||
+    fail "task asks opened, started or typed something: $(hc_calls) $(cat "$TMP/herdr-calls.log")"
+}
+
+# A parked card, whose question waits with no agent running and whose
+# session can be continued, is resumed with the answer, as `task resume
+# --no-focus` resumes one. With its tab closed, the app opens the tab again
+# without showing it, running `task resume --in-tab` with the answer as its
+# message, which continues the card's session by its ID with the answer, as
+# if typed in the tab. The command waits for claude to start, and exits zero
+# once the new terminal says the agent is working. With only its own shell
+# in its tab, that shell is given the command, and no tab is opened. Nothing
+# is recorded: the agent records the answer. One that does not start within
+# a minute is said, and the command exits non-zero. Before this change the
+# answer was refused, since no agent was running.
+case_answer_resumes_a_parked_card() {
+  asks_demo
+  approval_waits
+  choice_waits
+  sessions_kept
+  local a c want
+  a=$(row_id ABC-1) c=$(row_id ABC-2)
+  # ABC-1's tab is closed. The app opens the tab in t9, whose agent is
+  # working once claude has started, after the second look.
+  hc_term t9 none '' shell
+  hc_after t9 started working
+  cat > "$TMP/bin/sleep" <<EOF
+#!/usr/bin/env bash
+echo "\$*" >> "$TMP/sleep-calls.log"
+[ "\$(grep -c '' "$TMP/sleep-calls.log")" != 2 ] || mv "$TMP/hc-get-t9.after-started.json" "$TMP/hc-get-t9.json"
+EOF
+  rm -f "$TMP/sleep-calls.log"
+  herdr_forget
+  answer demo ABC-1 "$a" approve
+  [ "$CODE" = 0 ] || fail "answering a parked card exited $CODE: $OUT"
+  [ "$(tabs_opened)" = 1 ] || fail "did not open one tab: $(cat "$TMP/herdr-calls.log")"
+  want=$(jq -cn --arg f "$(cd -P "$P/demo" && pwd)" --arg e "$REPO/cli/ocnus" \
+    '["ABC-1", $f, [$e, "task", "resume", "demo", "ABC-1", "--in-tab"], "approve", false]')
+  [ "$(tab_opened | jq -c '[.name, .folder, .argv, .task, .focus]' 2>&1)" = "$want" ] ||
+    fail "did not open ABC-1's write-up tab, behind what Herdr shows, resuming it with the answer: $(tab_opened)"
+  ! grep -q 'space\.select' "$TMP/herdr-calls.log" || fail "showed the space: $(cat "$TMP/herdr-calls.log")"
+  [ "$(sleeps)" = '1 1' ] || fail "did not wait for the resumed agent to start: $(sleeps)"
+  case $OUT in
+    *"ABC-1's agent was not running, so its write-up session was resumed with the answer, in its tab ABC-1, in the space for 'demo', and the agent took it: approve"*) ;;
+    *) fail "did not say it resumed the card with the answer: $OUT" ;;
+  esac
+  [ -z "$(hc_typed)" ] || fail "typed into a terminal: $(hc_typed)"
+  # In the tab, that continues ABC-1's write-up session by its ID, with the
+  # answer as its message.
+  (cd "$TMP" && "$E" task resume demo ABC-1 --in-tab approve) || fail "the tab's command exited non-zero"
+  case $(tail -n 1 "$TMP/claude-calls.log" 2>/dev/null) in
+    *" --resume=$PARKED_WRITE approve") ;;
+    *) fail "the tab did not continue ABC-1's session with the answer: $(cat "$TMP/claude-calls.log" 2>&1)" ;;
+  esac
+
+  # ABC-2's tab holds only its own shell: the command goes to that shell.
+  core_terminals abc-2-fix-it:t2
+  hc_term t2 none '' shell
+  hc_after t2 send working
+  rm -f "$TMP/sleep-calls.log"
+  herdr_forget
+  answer demo ABC-2 "$c" "keep main's"
+  [ "$CODE" = 0 ] || fail "answering a parked card whose tab holds its shell exited $CODE: $OUT"
+  [ "$(hc_sends)" = "t2 '$REPO/cli/ocnus' task resume 'demo' ABC-2 --in-tab 'keep main'\\''s'" ] ||
+    fail "did not give the tab's shell the command that resumes ABC-2 with the answer: $(hc_calls)"
+  [ "$(tabs_opened)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab or started a terminal: $(hc_calls)"
+  case $OUT in
+    *"ABC-2's agent was not running, so its build session was resumed with the answer, in its tab abc-2-fix-it, in t2, where only its shell was running, and the agent took it: keep main's"*) ;;
+    *) fail "did not say it resumed the card in its tab's shell: $OUT" ;;
+  esac
+  (cd "$TMP" && "$E" task resume demo ABC-2 --in-tab "keep main's") || fail "the shell's command exited non-zero"
+  case $(tail -n 1 "$TMP/claude-calls.log" 2>/dev/null) in
+    *" --resume=$PARKED_BUILD keep main's") ;;
+    *) fail "the shell did not continue ABC-2's build session with the answer: $(cat "$TMP/claude-calls.log" 2>&1)" ;;
+  esac
+  [ "$(store_q 'select count(*) from handoffs')" = 2 ] || fail "task answer recorded a row: $(store_q 'select step, status from handoffs')"
+  [ ! -e "$ASKS_HOME" ] || fail "an answer left a file behind: $(asks_files)"
+
+  # A resumed agent that has not started within a minute.
+  stub_short_sleep
+  rm -f "$TMP/sleep-calls.log" "$TMP/hc-ls.json"
+  hc_term t9 none '' shell
+  answer demo ABC-1 "$a" approve
+  refused_with 'a resumed agent that does not start' "ABC-1's agent was not running, so its write-up session was resumed with the answer, in its tab ABC-1, in the space for 'demo', but the agent has not started on it after 60 seconds"
+  [ "$(grep -c '' "$TMP/sleep-calls.log")" = 60 ] || fail "did not wait a minute for the agent to start: $(sleeps)"
+}
+
+# An answer goes to a running agent, or resumes a parked card. With the tab
+# closed, or its own shell in the foreground, a card that cannot be resumed,
+# as with no session recorded, is refused, saying why, with nothing opened,
+# started or typed, and the list marks its question as one whose agent is
+# not running. So is an answer for an agent at a prompt, with an error, or
+# whose state is not known. The command exits non-zero when hc refuses the
+# send, and when the agent does not start on what it was sent.
+case_answer_needs_a_running_agent_or_a_parked_card() {
   asks_demo
   approval_waits
   choice_waits
   local a c out
   a=$(row_id ABC-1) c=$(row_id ABC-2)
-  # No tab is open.
+  # No tab is open, and no session is recorded.
+  herdr_forget
   answer demo ABC-1 "$a" approve
   refused_with 'a closed tab' "ABC-1's agent is not running"
-  case $OUT in *'nothing was sent'*) ;; *) fail "did not say that nothing was sent: $OUT" ;; esac
+  case $OUT in
+    *'ABC-1 has no write-up session recorded, so there is no session to continue'*'Nothing was sent.') ;;
+    *) fail "did not say why it could not be resumed, and that nothing was sent: $OUT" ;;
+  esac
+  [ "$(tabs_opened)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab or started a terminal: $(hc_calls) $(cat "$TMP/herdr-calls.log")"
   # The tab holds its own shell alone: the agent has exited.
   core_terminals ABC-1:t1 abc-2-fix-it:t2
   hc_term t1 none '' shell
   hc_term t2 idle
   answer demo ABC-1 "$a" approve
   refused_with "the tab's own shell" "ABC-1's agent is not running"
+  [ -z "$(hc_typed)" ] || fail "typed into the tab's shell: $(hc_typed)"
   asks_json
-  [ "$(ask_of ABC-1 .running)" = false ] && [ "$(ask_of ABC-2 .running)" = true ] || fail "the list does not mark the question whose agent is not running: $ASKS"
+  [ "$(ask_of ABC-1 '[.running, .parked]')" = '[false,false]' ] && [ "$(ask_of ABC-2 '[.running, .parked]')" = '[true,false]' ] ||
+    fail "the list does not mark the question whose agent is not running: $ASKS"
   out=$("$E" task asks demo 2>&1)
   printf '%s\n' "$out" | grep -Eq "^ABC-1  approval  $a  asked .* ago, agent not running\$" || fail "the list's text does not mark it: $out"
   printf '%s\n' "$out" | grep -Eq "^ABC-2  choice  $c  asked .* ago\$" || fail "the list's text marks a running agent: $out"

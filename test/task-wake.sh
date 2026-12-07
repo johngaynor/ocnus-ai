@@ -66,10 +66,121 @@ case_task_merges_wakes_an_idle_agent() {
   [ -z "$(git -C "$T/abc-1-x/api" status --porcelain)" ] || fail "changed the worktree"
 }
 
+# The session ID of ABC-1's build agent, as `task build` would have chosen
+# it.
+WAKE_BUILD=66666666-6666-4666-8666-666666666666
+# ABC-1's build session recorded, with the transcript Claude Code keeps of it
+# in the task's folder, where its agent runs above the task's two worktrees,
+# so that the card is parked while it waits on its merge with no agent
+# running. ocnus is installed, so that the build profile is linked, and
+# claude is on PATH.
+build_session_kept() {
+  "$E" install >/dev/null || fail "install exited non-zero"
+  stub claude
+  session_at ABC-1 build "$WAKE_BUILD" 10:00:00
+  write_transcript "$WAKE_BUILD" "$T/abc-1-x" >/dev/null
+}
+# The app's spaces, pretty-printed as the app prints them, which
+# herdr_space_at reads by line, up to "recent": demo's, sp-demo, with no tab
+# open.
+app_lists_demo() {
+  cat > "$TMP/herdr-ls.json" <<EOF
+{
+  "spaces": [
+    {
+      "id": "sp-demo",
+      "name": "demo",
+      "folder": "$(cd -P "$P/demo" && pwd)",
+      "tabs": []
+    }
+  ],
+  "recent": []
+}
+EOF
+}
+# The runs herdr-core was asked for that resume ABC-1, a line each.
+resume_runs() { grep -F '"resume"' "$TMP/hc-runs.jsonl" 2>/dev/null || true; }
+# The tabs the app was asked to open, a line each, as the JSON it was given.
+tabs_asked() { grep '^do tab\.new ' "$TMP/herdr-calls.log" 2>/dev/null | sed 's/^do tab\.new //' || true; }
+
+# A parked card, waiting on its merge with its tab closed and a session that
+# can be continued, is resumed when its pull request comes into conflict or
+# is closed without merging, with the Herdr app open or closed: its task's
+# tab opens again in the task's folder, without Herdr showing it, running
+# `task resume --in-tab` with the watch's message, which continues its build
+# session with it as if typed in the tab. A later pass that sees the same
+# does not resume it again. Nothing is recorded or pushed. Before this
+# change a closed tab was not woken.
+case_task_merges_resumes_a_parked_card() {
+  merges_demo api web
+  build_session_kept
+  local before origin folder herdr api want what argv run
+  before=$(abc1_rows)
+  origin=$(git -C "$API" ls-remote origin)
+  folder=$(cd -P "$T/abc-1-x" && pwd)
+  app_lists_demo
+  for herdr in stopped running; do
+    herdr_as "$herdr"
+    for api in CONFLICTING CLOSED; do
+      what="Herdr $herdr, api $api"
+      forget_wakes
+      rm -f "$TMP/hc-ls.json"
+      hc_forget
+      : > "$TMP/herdr-calls.log"
+      wake_pass "$api"
+      want=$WAKE_CONFLICT
+      [ "$api" = CONFLICTING ] || want=$WAKE_CLOSED
+      argv=$(jq -cn --arg e "$REPO/cli/ocnus" '[$e, "task", "resume", "demo", "ABC-1", "--in-tab"]')
+      case $herdr in
+        stopped)
+          [ "$(resume_runs | grep -c .)" = 1 ] && [ -z "$(tabs_asked)" ] ||
+            fail "$what: did not start one terminal in herdr-core to resume the card: $(resume_runs) $(tabs_asked) $MERGES_OUT"
+          run=$(resume_runs)
+          [ "$(jq -c '.[(index("--") + 5):]' <<< "$run")" = "$(jq -c --arg m "$want" '. + [$m]' <<< "$argv")" ] ||
+            fail "$what: the terminal does not resume ABC-1 with the watch's message: $run"
+          jq -e --arg d "$folder" '.[index("--cwd") + 1] == $d' <<< "$run" >/dev/null ||
+            fail "$what: the terminal is not in the task's folder: $run"
+          jq -e 'index("ocnus.tab=abc-1-x") != null' <<< "$run" >/dev/null ||
+            fail "$what: the terminal is not labelled as the task's tab: $run"
+          case $MERGES_OUT in *"so its agent is resumed in herdr-core, in terminal t9, since the Herdr app is not open"*) ;;
+            *) fail "$what: did not say it resumed the agent: $MERGES_OUT" ;; esac
+          ;;
+        running)
+          [ "$(tabs_asked | grep -c .)" = 1 ] && [ -z "$(resume_runs)" ] ||
+            fail "$what: did not ask the app for one tab to resume the card: $(tabs_asked) $(resume_runs) $MERGES_OUT"
+          [ "$(tabs_asked | jq -c '[.name, .folder, .argv, .task, .space, .focus]')" = \
+            "$(jq -cn --arg f "$folder" --argjson a "$argv" --arg m "$want" '["abc-1-x", $f, $a, $m, "sp-demo", false]')" ] ||
+            fail "$what: the tab is not the task's, behind what Herdr shows, resuming ABC-1 with the watch's message: $(tabs_asked)"
+          ! grep -q 'space\.select' "$TMP/herdr-calls.log" || fail "$what: showed the space: $(cat "$TMP/herdr-calls.log")"
+          case $MERGES_OUT in *"so its agent is resumed in its tab abc-1-x, in the space for 'demo'"*) ;;
+            *) fail "$what: did not say it resumed the agent: $MERGES_OUT" ;; esac
+          ;;
+      esac
+      [ -z "$(sends)" ] || fail "$what: typed into a terminal: $(sends)"
+      nothing_recorded "$what" "$before"
+      # The next pass sees the same, with the tab still closed.
+      hc_forget
+      : > "$TMP/herdr-calls.log"
+      wake_pass "$api"
+      [ -z "$(resume_runs)" ] && [ -z "$(tabs_asked)" ] || fail "$what: a second pass resumed the card again: $MERGES_OUT"
+    done
+  done
+  # In the tab, that continues ABC-1's build session with the message.
+  (cd "$TMP" && "$E" task resume demo ABC-1 --in-tab "$WAKE_CLOSED") || fail "the tab's command exited non-zero"
+  case $(tail -n 1 "$TMP/claude-calls.log" 2>/dev/null) in
+    *" --resume=$WAKE_BUILD $WAKE_CLOSED") ;;
+    *) fail "the tab did not continue ABC-1's build session with the message: $(cat "$TMP/claude-calls.log" 2>&1)" ;;
+  esac
+  [ "$(git -C "$API" ls-remote origin)" = "$origin" ] || fail "changed what origin has: $(git -C "$API" ls-remote origin)"
+}
+
 # An agent that has exited, with the tab's own shell in the foreground, is
 # started again there: the shell is given `ocnus task build demo ABC-1
 # --continue` and the message, quoted, so that the shell reads it back as
-# one word. Nothing is recorded or pushed.
+# one word. A parked card, whose session can be continued, is resumed
+# there, as `task resume` resumes one: the shell is given `task resume
+# --in-tab` and the message, and no tab is opened. Nothing is recorded or
+# pushed.
 case_task_merges_starts_an_exited_agent_again() {
   merges_demo api web
   herdr_as stopped
@@ -92,6 +203,24 @@ case_task_merges_starts_an_exited_agent_again() {
     [ "$got" = "$(printf '%s\n' task build demo ABC-1 --continue "$want")" ] ||
       fail "with api $api, the shell would run another command: $got"
     nothing_recorded "with api $api" "$before"
+  done
+  # Parked: its session can be continued.
+  build_session_kept
+  for api in CONFLICTING CLOSED; do
+    forget_wakes
+    agent_in_tab shell
+    hc_forget
+    : > "$TMP/herdr-calls.log"
+    wake_pass "$api"
+    want=$WAKE_CONFLICT
+    [ "$api" = CONFLICTING ] || want=$WAKE_CLOSED
+    sent=$(sends)
+    [ "$sent" = "send t1 '$REPO/cli/ocnus' task resume 'demo' ABC-1 --in-tab '$want'" ] ||
+      fail "with api $api, did not resume the parked card in its tab's shell: $sent $MERGES_OUT"
+    [ -z "$(resume_runs)" ] && [ -z "$(tabs_asked)" ] || fail "with api $api, opened a tab for a card whose tab is open: $(tabs_asked) $(resume_runs)"
+    case $MERGES_OUT in *"so its agent is resumed in its tab abc-1-x, in t1, where only its shell was running"*) ;;
+      *) fail "with api $api, did not say it resumed the agent in the tab's shell: $MERGES_OUT" ;; esac
+    nothing_recorded "parked, with api $api" "$before"
   done
   [ "$(git -C "$API" ls-remote origin)" = "$origin" ] || fail "changed what origin has: $(git -C "$API" ls-remote origin)"
 }
