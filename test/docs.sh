@@ -760,3 +760,34 @@ case_the_dashboards_brainstorm_chat_is_in_the_docs() {
     case $glossary in *"$want"*) ;; *) fail "the glossary's Brainstorm chat does not say '$want': $glossary" ;; esac
   done
 }
+
+# `ocnus help` prints the command list, then a blank line and one line that
+# points to the guides: the index in the README.md that came with this
+# install, by its full path. Nothing comes after that line, since the prose
+# that once followed the list is in the guides. `ocnus` alone, `-h` and
+# `--help` print the same, and an unknown command prints it on stderr alone
+# and exits 2. The case's copy of the repo has no docs, so the README's
+# index is read where the tests run from.
+case_help_lists_the_commands_then_points_to_the_guides() {
+  local tail pointer args code
+  "$E" help > "$TMP/help" || fail "help exited non-zero"
+  grep -qx '  ocnus help' "$TMP/help" || { fail "help does not list ocnus help: $(cat "$TMP/help")"; return; }
+  tail=$(sed -n '/^  ocnus help$/,$p' "$TMP/help" | sed 's/$/|/')
+  [ "$(sed -n '/^  ocnus help$/,$p' "$TMP/help" | grep -c '')" = 3 ] ||
+    fail "help does not end with ocnus help, a blank line and the pointer line, each line ending at |: $tail"
+  [ -z "$(sed -n '/^  ocnus help$/{n;p;}' "$TMP/help")" ] || fail "no blank line follows ocnus help: $tail"
+  pointer=$(sed -n '/^  ocnus help$/{n;n;p;}' "$TMP/help")
+  case $pointer in *" $REPO/README.md"*) ;; *) fail "the pointer line does not give $REPO/README.md: $pointer" ;; esac
+  case $pointer in *index*) ;; *) fail "the pointer line does not point to the index: $pointer" ;; esac
+  grep -qx '## Tasks' "$ROOT/README.md" || fail "README.md has no index group called Tasks"
+  for args in '' -h --help; do
+    # shellcheck disable=SC2086
+    "$E" $args > "$TMP/same" || fail "ocnus ${args:-alone} exited non-zero"
+    cmp -s "$TMP/same" "$TMP/help" || fail "ocnus ${args:-alone} does not print what help prints: $(diff "$TMP/help" "$TMP/same")"
+  done
+  code=0
+  "$E" nonsense > "$TMP/out" 2> "$TMP/err" || code=$?
+  [ "$code" = 2 ] || fail "an unknown command exited $code, not 2"
+  [ ! -s "$TMP/out" ] || fail "an unknown command printed on stdout: $(cat "$TMP/out")"
+  cmp -s "$TMP/err" "$TMP/help" || fail "an unknown command does not print on stderr what help prints: $(diff "$TMP/help" "$TMP/err")"
+}

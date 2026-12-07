@@ -117,14 +117,66 @@ prune() {
   done
 }
 
+# Every link into this ocnus that install made, a line each, for uninstall:
+# a link among Herdr's mods and layouts, Claude Code's skills and its agent
+# profiles whose target is in $REPO, and on a clone the PATH link while it
+# points at this ocnus. A real file, and a link to anywhere else, is not
+# listed. Before Herdr's first run its folder is not there, and its patterns
+# match nothing.
+our_links() {
+  local dst
+  for dst in "$APP_HOME"/mods/* "$APP_HOME"/layouts/* "$SKILLS_HOME"/* "$AGENTS_HOME"/*; do
+    [ -L "$dst" ] || continue
+    case $(readlink "$dst") in "$REPO"/*) printf '%s\n' "$dst" ;; esac
+  done
+  if is_clone && [ "$(state_of "$REPO/cli/ocnus" "$BIN_DIR/ocnus")" = linked ]; then
+    printf '%s\n' "$BIN_DIR/ocnus"
+  fi
+}
+
+# Remove every link our_links lists, for uninstall, saying each one by its
+# label, as prune does. A folder is never removed, even when it is left
+# empty: Herdr and Claude Code made them, or the person did.
+unlink_all() {
+  local dst removed=0
+  while IFS= read -r dst; do
+    if rm -f "$dst" 2>/dev/null; then
+      say "  removed  $(label "$dst")"
+      removed=$((removed + 1))
+    else
+      note "  problem  could not remove $(label "$dst"). Remove it yourself."
+    fi
+  done < <(our_links)
+  [ "$removed" -gt 0 ] || say "  nothing is linked into $REPO"
+}
+
 # Herdr does not notice edits made through a link. Switching to a shipped
 # layout and back makes it re-read our layouts and mods. With the app closed
 # there is nothing to switch: it reads the links when it starts.
+# With leave, for uninstall, once the links are gone: when the layout showing
+# has no file in Herdr's layouts folder any more, as one ocnus linked, it
+# switches to Herdr's own main layout and stays there, since switching back
+# to a layout that is gone would fail. Any other is switched away and back,
+# so that Herdr drops ocnus's mods from it.
+#   refresh_herdr [leave]
 refresh_herdr() {
-  local current
+  local leave=${1:-} current file
   current=$(herdr_app status 2>/dev/null | sed -n 's/.*"layout": *"\([^"]*\)".*/\1/p' | head -n 1) || true
   if [ -z "$current" ]; then
-    note "  the Herdr app is not open; it picks everything up when it starts"
+    if [ "$leave" = leave ]; then
+      note "  the Herdr app is not open; it starts without ocnus's mods and layouts"
+    else
+      note "  the Herdr app is not open; it picks everything up when it starts"
+    fi
+    return 0
+  fi
+  file=$APP_HOME/layouts/$current.json
+  if [ "$leave" = leave ] && [ ! -e "$file" ] && [ ! -L "$file" ]; then
+    if herdr_app do layout.switch '{"name":"main"}' >/dev/null 2>&1; then
+      say "  switched Herdr to its own layout, main, since '$current' was ocnus's"
+    else
+      note "  could not switch Herdr away from '$current', which was ocnus's; pick another layout with ctrl-shift-l"
+    fi
     return 0
   fi
   local other=main

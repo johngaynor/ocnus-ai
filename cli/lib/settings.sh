@@ -318,6 +318,45 @@ settings_init() {
   fi
 }
 
+# Change the settings file, as every command that sets a value in it does:
+# run the file through a jq filter into a new file beside it, check the new
+# file, and only then move it into the old one's place, so that a failure
+# leaves the file as it was. With no file yet, the new one starts from the
+# defaults, so that it names every profile. The filter's own jq args, such
+# as --arg, come after it, and after -- comes the setter's own check: a
+# command and its args that print what the new file holds, which runs with
+# the new file loaded as the settings and must print <want>. Once the new
+# file is in place, the settings are read from it, so that what the setter
+# says next reads the new values.
+#   settings_write <want> <jq filter> [<jq arg>...] -- <check> [<check arg>...]
+# as in: settings_write true '.chain = $on' --argjson on true -- settings_value SET_CHAIN
+settings_write() {
+  local want=$1 filter=$2 tmp ok=0
+  local -a args=()
+  shift 2
+  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do args+=("$1"); shift; done
+  [ "$#" -gt 1 ] || die "settings_write takes a check after --, so $SETTINGS was not changed."
+  shift
+  need_jq
+  settings_check
+  mkdir -p "${SETTINGS%/*}"
+  tmp=$SETTINGS.ocnus.$$
+  if { if [ -e "$SETTINGS" ]; then cat "$SETTINGS"; else settings_default; fi; } |
+      jq "$filter" ${args[@]+"${args[@]}"} > "$tmp" 2>/dev/null &&
+    [ "$(SETTINGS=$tmp; settings_load && "$@")" = "$want" ] &&
+    mv -f "$tmp" "$SETTINGS"; then
+    ok=1
+  fi
+  rm -f "$tmp"
+  [ "$ok" = 1 ] || die "could not change $SETTINGS, so it is as it was."
+  settings_check
+}
+
+# The value of the variable named $1: the check settings_write runs for a
+# setting that settings_load reads into a variable of its own, such as
+# SET_CHAIN.
+settings_value() { printf '%s' "${!1}"; }
+
 need_jq() {
   command -v jq >/dev/null 2>&1 ||
     die "jq is not installed, and ocnus reads and changes $SETTINGS with it. Install it, then run this again."
@@ -359,11 +398,11 @@ profile_ls() {
 }
 
 # ocnus profile set <profile> <model|effort> <value>: change one value in
-# the settings file. Everything is checked before the file is touched, and the
-# new file is checked before it takes the old one's place, so a refusal or a
-# failure leaves the file as it was.
+# the settings file, with settings_write. Everything is checked before the
+# file is touched, and the new file is checked before it takes the old one's
+# place, so a refusal or a failure leaves the file as it was.
 profile_set() {
-  local p=${1:-} field=${2:-} value=${3:-} tmp ok=0
+  local p=${1:-} field=${2:-} value=${3:-}
   [ "$#" -eq 3 ] ||
     die "usage: ocnus profile set <profile> <model|effort> <value>, like: ocnus profile set build effort high"
   is_profile "$p" || die "'$p' is not a profile. It takes $TAKES_PROFILE."
@@ -372,21 +411,7 @@ profile_set() {
     effort) is_effort "$value" || die "'$value' is not an effort. An effort is $TAKES_EFFORT." ;;
     *) die "'$field' is not something a profile sets. It takes model or effort, like: ocnus profile set $p effort high" ;;
   esac
-  need_jq
-  settings_check
-  mkdir -p "${SETTINGS%/*}"
-  tmp=$SETTINGS.ocnus.$$
-  # With no file yet, the new one starts from the defaults, so that it names
-  # every profile.
-  if { if [ -e "$SETTINGS" ]; then cat "$SETTINGS"; else settings_default; fi; } |
-      jq --arg p "$p" --arg f "$field" --arg v "$value" '.profiles[$p][$f] = $v' > "$tmp" 2>/dev/null &&
-    [ "$(SETTINGS=$tmp; settings_load && "profile_$field" "$p")" = "$value" ] &&
-    mv -f "$tmp" "$SETTINGS"; then
-    ok=1
-  fi
-  rm -f "$tmp"
-  [ "$ok" = 1 ] || die "could not change $SETTINGS, so it is as it was."
-  settings_check
+  settings_write "$value" '.profiles[$p][$f] = $v' --arg p "$p" --arg f "$field" --arg v "$value" -- "profile_$field" "$p"
   say "The $p profile's $field is $value now."
   case $p in
     write-up) say "The next ocnus task new for a card to write up starts with it." ;;
@@ -509,6 +534,32 @@ write_review_profiles() {
     rm -f "$dst"
     say "  removed  $(label "$dst") (no longer in the repo)"
   done
+}
+
+# Each review subagent in $AGENTS_HOME that this ocnus wrote, a line each,
+# for uninstall: a file whose mark names a source in $REVIEW_SOURCES. A file
+# with no mark, a link, and one written from another clone's sources are
+# someone else's, and are not listed.
+our_review_profiles() {
+  local dst
+  for dst in "$AGENTS_HOME"/*.md; do
+    case $(review_source_of "$dst") in "$REVIEW_SOURCES"/*) printf '%s\n' "$dst" ;; esac
+  done
+}
+
+# Undo write_review_profiles, for uninstall: remove each review subagent
+# our_review_profiles lists, saying each one.
+remove_review_profiles() {
+  local dst removed=0
+  while IFS= read -r dst; do
+    if rm -f "$dst" 2>/dev/null; then
+      say "  removed  $(label "$dst")"
+      removed=$((removed + 1))
+    else
+      note "  problem  could not remove $(label "$dst"). Remove it yourself."
+    fi
+  done < <(our_review_profiles)
+  [ "$removed" -gt 0 ] || say "  no dev profile of this ocnus is there"
 }
 
 cmd_profile() {

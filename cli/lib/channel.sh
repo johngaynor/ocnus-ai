@@ -26,7 +26,7 @@ CHANNEL_USAGE="usage: ocnus channel [--json | release | next]: it takes $TAKES_C
 # ocnus channel [--json | release | next]: say what `update`
 # installs, or set it. --json prints it as one line for programs, with the
 # file it is kept in. release and next write "channel" into the settings
-# file as billing_set writes "billing": everything is checked before the
+# file with settings_write (settings.sh): everything is checked before the
 # file is touched, and the new file is checked before it takes the old one's
 # place, so a refusal or a failure leaves the file as it was.
 cmd_channel() {
@@ -95,20 +95,8 @@ channel_show() {
 # rest of it as it is. With no file yet, the new one starts from the
 # defaults, so that it names every profile.
 channel_set() {
-  local want=$1 tmp ok=0
-  need_jq
-  settings_check
-  mkdir -p "${SETTINGS%/*}"
-  tmp=$SETTINGS.ocnus.$$
-  if { if [ -e "$SETTINGS" ]; then cat "$SETTINGS"; else settings_default; fi; } |
-      jq --arg v "$want" '.channel = $v' > "$tmp" 2>/dev/null &&
-    [ "$(SETTINGS=$tmp; settings_load && printf '%s' "$SET_CHANNEL")" = "$want" ] &&
-    mv -f "$tmp" "$SETTINGS"; then
-    ok=1
-  fi
-  rm -f "$tmp"
-  [ "$ok" = 1 ] || die "could not change $SETTINGS, so it is as it was."
-  settings_check
+  local want=$1
+  settings_write "$want" '.channel = $v' --arg v "$want" -- settings_value SET_CHANNEL
   if [ "$want" = next ]; then
     say "The channel is next now. The next ocnus update installs the latest merge build, $NPM_PACKAGE@next."
   else

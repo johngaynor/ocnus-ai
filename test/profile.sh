@@ -1545,6 +1545,61 @@ case_channel_on_a_clone_says_it_has_no_effect() {
   channel_says release
 }
 
+# --- a write that fails -----------------------------------------------------
+
+# Run each of the nine commands that write the settings file, from the file
+# `install` made, which holds none of the values they set, and check that
+# each one's write fails as it must: the command exits non-zero, saying
+# "could not change <file>, so it is as it was.", and leaves the file byte
+# for byte as it was, with no temporary file beside it. $1 says what made
+# the writes fail, for the messages.
+every_write_fails() {
+  local why=$1 args before out f
+  for args in 'approval --breakdown off' 'linear archive on' 'billing api' 'chain off' 'channel next' \
+    'linear moves ABC prs-open leave' 'profile set build effort high' 'stack on' 'tests queue'; do
+    before=$(file_sum "$(settings)")
+    # shellcheck disable=SC2086
+    if out=$("$E" $args 2>&1); then fail "$args exited zero $why: $out"; fi
+    case $out in
+      *"could not change $(settings), so it is as it was."*) ;;
+      *) fail "$args did not say it could not change the file $why: $out" ;;
+    esac
+    [ "$(file_sum "$(settings)")" = "$before" ] || fail "$args changed the file $why: $(cat "$(settings)" 2>&1)"
+    for f in "$(settings)".ocnus.*; do [ ! -e "$f" ] || fail "$args left $f behind $why"; done
+  done
+}
+
+# Each setter checks what the new file holds, with a check of its own,
+# before it takes the old one's place. A jq that hands the file back as it
+# was for each command's change, and is the real jq for every other call,
+# makes a new file that still holds the old value, which each check must
+# catch.
+case_every_setter_checks_the_file_it_wrote() {
+  "$E" install >/dev/null
+  { printf '#!/usr/bin/env bash\nreal=%q\n' "$(command -v jq)"; cat <<'EOF'; } > "$TMP/bin/jq"
+for a in "$@"; do
+  case $a in
+    '.approval.breakdown = $on' | '.archive = $on' | '.billing = $v' | '.chain = $on' | '.channel = $v' | \
+      '.profiles[$p][$f] = $v' | '.stack = $on' | '.tests = $v' | *'.teams[$team].moves[$move] = $to'*) exec cat ;;
+  esac
+done
+exec "$real" "$@"
+EOF
+  chmod +x "$TMP/bin/jq"
+  every_write_fails 'with a change that changed nothing'
+}
+
+# A new file that cannot be written beside the settings file, as in a folder
+# that cannot be written, fails each write the same way.
+case_every_setter_leaves_the_file_when_it_cannot_write() {
+  "$E" install >/dev/null
+  chmod 500 "$HOME/.config/ocnus"
+  # As root the folder can still be written, so there is nothing to test.
+  if [ -w "$HOME/.config/ocnus" ]; then chmod 700 "$HOME/.config/ocnus"; return; fi
+  every_write_fails 'in a folder it cannot write'
+  chmod 700 "$HOME/.config/ocnus"
+}
+
 # --- in Herdr ---------------------------------------------------------------
 
 # The default layout puts the settings button at the right end of the tab
@@ -1618,14 +1673,16 @@ setting_entry() {
 # `host off` waits for a running recorder to stop for longer than the mod
 # gives a command by default, so the host row carries a timeout of its own,
 # longer than that wait, and toggle() hands it to ocnus(), which runs the
-# command with it. The wait is read from host_off in cli/lib/host.sh: its
-# number of tries times the sleep between them.
+# command with it. The wait is read from host_stop in cli/lib/host.sh, which
+# host_off calls: its number of tries times the sleep between them.
 case_agent_settings_host_row_waits_for_host_off() {
   local f=$ROOT/herdr/mods/agent-settings/main.js entry off tries pause wait timeout runner toggle
   [ -f "$f" ] || { fail "there is no herdr/mods/agent-settings/main.js"; return; }
   entry=$(setting_entry host)
   [ -n "$entry" ] || { fail "main.js's SETTINGS has no host entry"; return; }
   off=$(awk '/^host_off\(\) \{/{ on = 1 } on { print } on && /^}/{ exit }' "$ROOT/cli/lib/host.sh")
+  printf '%s\n' "$off" | grep -q '^ *host_stop ||' || { fail "host off does not stop the recorder with host_stop: $off"; return; }
+  off=$(awk '/^host_stop\(\) \{/{ on = 1 } on { print } on && /^}/{ exit }' "$ROOT/cli/lib/host.sh")
   tries=$(printf '%s\n' "$off" | sed -n 's/.*"$tries" -le \([0-9][0-9]*\).*/\1/p')
   pause=$(printf '%s\n' "$off" | sed -n 's/^ *sleep \([0-9.][0-9.]*\)$/\1/p')
   [ -n "$tries" ] && [ -n "$pause" ] || { fail "could not read how long host off waits for the recorder: $off"; return; }

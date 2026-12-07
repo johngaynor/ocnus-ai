@@ -139,8 +139,9 @@ case_guard_refuses_linear_changes() {
 # with, ocnus's watch on the merges, which records them, answering a question,
 # which types into an agent's terminal or merges on GitHub, the hook behind a
 # permission prompt, which writes its question, the brief of a card's agent,
-# which is a model call and keeps the brief it makes, and starting the task's
-# agent, from the task's folder, as its tab does.
+# which is a model call and keeps the brief it makes, recording a miss, which
+# writes it to the store, and starting the task's agent, from the task's
+# folder, as its tab does.
 case_guard_refuses_task_changes() {
   guard_machine
   refused task new demo ABC-122
@@ -163,6 +164,9 @@ case_guard_refuses_task_changes() {
   refused task brief demo ABC-122 --json
   refused task brief demo ABC-122 --refresh
   refused task brief demo ABC-122 --json --refresh
+  refused task miss demo ABC-122 --at api/app/orders.py:31 --fix ABC-123
+  refused task miss demo ABC-122 --at api/app/orders.py:31 --revert 1a2b3c4
+  refused task miss
   [ "$(handoff_rows)" = 1 ] || fail "the store has $(handoff_rows) hand-offs, not the one it started with"
   mkdir -p "$P/demo/tasks/abc-122-insert-task-here"
   cd "$P/demo/tasks/abc-122-insert-task-here" || return

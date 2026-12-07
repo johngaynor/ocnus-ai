@@ -324,7 +324,9 @@ case_review_md_has_ocnus_review_rules() {
     case $part in *"$want"*) ;; *) fail "REVIEW.md's failures do not say: $want" ;; esac
   done
   part=$(awk '/^## / { on = ($0 == "## Ignore"); next } on && /^- `/' "$f")
-  printf '%s\n' "$part" | grep -qxF -- '- `assets/`' || fail "REVIEW.md does not ignore assets/"
+  for want in herdr/mods/ocnus-banner/banner-dark.gif herdr/mods/ocnus-banner/banner-light.gif; do
+    printf '%s\n' "$part" | grep -qxF -- "- \`$want\`" || fail "REVIEW.md does not ignore $want"
+  done
   while IFS= read -r path; do
     path=${path#'- `'} path=${path%%'`'*}
     case $path in
