@@ -57,7 +57,7 @@ The tests of the areas below use the real tools listed after each area, which ha
 - `task-new`: `git`, `jq` and `sqlite3`
 - `task-recording`: `git`, `jq`, `perl` and `sqlite3`
 - `task-research`: `git`, `jq` and `sqlite3`
-- `task-review`: `jq` and `sqlite3`
+- `task-review`: `git`, `jq` and `sqlite3`
 - `task-setup`: `git`, `jq` and `sqlite3`
 - `task-start`: `git`, `jq`, `ps` and `sqlite3`
 - `task-start-card`: `git`, `jq` and `sqlite3`

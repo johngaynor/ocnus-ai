@@ -57,6 +57,7 @@ The words these docs use, such as step, phase and harness, are in [GLOSSARY.md](
 - [Tasks: `task finish`](guide/tasks/task-finish.md)
 - [Tasks: `task log`](guide/tasks/task-log.md)
 - [Tasks: `task ls`](guide/tasks/task-ls.md)
+- [Tasks: `task miss`](guide/tasks/task-miss.md)
 - [Tasks: `task new`](guide/tasks/task-new.md)
 - [Tasks: `task report`](guide/tasks/task-report.md)
 - [Tasks: `task start`](guide/tasks/task-start.md)
