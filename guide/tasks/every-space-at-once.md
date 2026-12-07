@@ -37,7 +37,7 @@ With no space yet, each says so, as `space ls` does.
 
 The spaces are read at once, so the whole takes about as long as the slowest space, not the spaces' times added up.
 
-In Herdr, the Dashboard shows the same: on it, the Cards panel, the Steps panel, the Step counts section, the card list and Needs you have every space, each under its name, from `task ls --all`, `task log --all` and `task asks --all` (see [The Dashboard](../../herdr/guide/the-dashboard.md)).
+In Herdr, the Dashboard shows the same (see [The Dashboard](../../herdr/guide/the-dashboard.md)).
 
 ## A space that cannot be read
 

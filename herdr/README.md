@@ -60,13 +60,13 @@ Shared setup for the [Herdr](https://herdr.dev) desktop app: mods (panels) and l
 - [Tasks: `task new`](../guide/tasks/task-new.md)
 - [Tasks: `task start`](../guide/tasks/task-start.md)
 - [Tasks: the approval](../guide/tasks/approving.md)
+- [Tasks: the chain](../guide/tasks/the-chain.md)
 - [Tasks: the skills and Linear](../guide/tasks/the-skills-and-linear.md)
-- [The chain](guide/the-chain.md)
 - [The Dashboard](guide/the-dashboard.md)
 
 ## The Brainstorm chat
 
-- [The Brainstorm chat](guide/the-brainstorm-chat.md)
+- [Tasks: the Brainstorm chat](../guide/tasks/the-brainstorm-chat.md)
 
 ## Agent settings
 

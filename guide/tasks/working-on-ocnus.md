@@ -13,5 +13,5 @@ Once a pull request merges, `scripts/after-merge <name>`, run from the clone, re
 
 A git worktree of the repo, such as the one `task start` makes for one of ocnus's own cards, holds a copy of the CLI that is a change being built.
 Its `./cli/ocnus` runs only the commands that read, which [CLAUDE.md's Working in a worktree](../../CLAUDE.md#working-in-a-worktree) lists.
-Any other command stops before it does anything, says that it is a worktree's copy, and gives the command that runs it for real: `OCNUS_LIVE=1 ./cli/ocnus …`, for that one run.
+Any other command stops before it does anything, says that it is a worktree's copy, and says to run plain `ocnus` for a card's own steps, to write a test case to try the command, or to run it for real, for that one run, with `OCNUS_LIVE=1 ./cli/ocnus …`.
 The installed `ocnus` is never stopped, whatever folder it is run from, so an agent in the worktree records its hand-offs with it.

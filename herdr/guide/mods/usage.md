@@ -20,7 +20,7 @@ ocnus usage [--json]
   It prints nothing, so the agents' status line is blank, and it takes the place of a status line of your own in those agents alone.
   A status line with no limits in it, as before an agent's first answer or on an API key, leaves the last reading as it was.
   It sets no `refreshInterval`: a timer would save an idle agent's old limits as a new reading.
-  The Brainstorm chat's status line runs `ocnus usage record` with nothing after it, which saves the limits alone, since the chat has no card (see [The Brainstorm chat](../the-brainstorm-chat.md)).
+  The Brainstorm chat's status line runs `ocnus usage record` with nothing after it, which saves the limits alone, since the chat has no card (see [Tasks: the Brainstorm chat](../../../guide/tasks/the-brainstorm-chat.md)).
 - **What a session used is counted from its transcript.**
   Each time, `usage record` reads the whole lines Claude Code has added to the session's transcript since the last time, and to its subagents' transcripts, and counts each model turn's input, output, cache read and cache write tokens once, whatever number of lines its message was written on.
   The cost is the rise in `cost.total_cost_usd`, which Claude Code hands it with the limits.
