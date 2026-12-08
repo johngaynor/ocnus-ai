@@ -896,14 +896,25 @@ merge_wake_agent() {
 #                 task's folder, where `task build` runs. Another card whose
 #                 tab is closed is not woken.
 #   anything else busy or not known: it is not woken
+# While a `task close` waits to put the card's session away, as the one that
+# parks a card once its agent asks (session_closing, in agents.sh), it is
+# not woken either, whatever card_seen found: the close may yet end the
+# agent it would tell, or close the tab it would type into. A later pass
+# resumes the card it parked, or wakes the agent it left. The closes are
+# read afresh for it, since one may have started since the pass read them,
+# as once the card's agent has asked the human.
 # It fails when the agent was not woken, saying so, with hc's reason, when hc
-# refused the send, or when the card could not be resumed, and says how it
-# was in WAKE_HOW when it was.
+# refused the send, or when the card could not be resumed or its session is
+# being put away, and says how it was in WAKE_HOW when it was.
 #   agent_wake <space> <card ID, in upper case> <the card in lower case> <message>
 WAKE_HOW=''
 agent_wake() {
   local space=$1 card=$2 low=$3 msg=$4 t text dir='' why=''
   WAKE_HOW=''
+  if session_closing "$space" "$card" "$low" fresh; then
+    say "$card in '$space': its session is being put away; trying again at the next pass"
+    return 1
+  fi
   case $AGENT_SEEN in
     idle | done) t=$(wake_terminal "$low" idle done) || return 1 ;;
     closed | none)

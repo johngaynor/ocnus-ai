@@ -63,6 +63,9 @@ is_read() {
           ;;
         # With the team alone after it: anything more, or no team, is refused.
         moves) [ "$#" -eq 3 ] ;;
+        # With a space, or --all, and at least one word: it only reads,
+        # whatever the words.
+        search) [ "$#" -ge 4 ] ;;
         *) return 1 ;;
       esac
       ;;

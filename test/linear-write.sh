@@ -448,6 +448,22 @@ $SPEC_BODY
     fail "sent the description: $(sent_body 2 | jq -r '.variables.input.description')"
 }
 
+# A code block closes only on a fence of its own character, at least as
+# long, as CommonMark has it: a block of four backticks showing a line of
+# three, or one of backticks showing a line of tildes, ends where it should,
+# and the Specification below it is found, so a second one is refused.
+case_linear_section_counts_code_fences_as_markdown_does() {
+  local before
+  saved_key; stub_linear
+  for before in "$(printf 'Intro.\n\n````\n```sh\n````')" "$(printf 'Intro.\n\n```\n~~~\n```')"; do
+    fresh_answers "$(section_read "$(printf '%s\n\n+++ ## Specification\nold\n+++' "$before" | jq -Rs .)")"
+    out=$(printf '%s\n' new | "$E" linear section ABC-122 Specification 2>&1) &&
+      fail "added a second Specification below a code block showing a fence: $out"
+    case $out in *'already has a Specification'*) ;; *) fail "did not find the Specification below a code block showing a fence: $out" ;; esac
+    [ "$(curl_count)" = 1 ] || fail "changed the card anyway: $(curl_count) calls"
+  done
+}
+
 # A description whose lines end with \r is read the same.
 case_linear_section_reads_a_description_with_cr_line_ends() {
   saved_key; stub_linear

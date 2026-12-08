@@ -41,6 +41,7 @@ The words these docs use, such as step, phase and harness, are in [GLOSSARY.md](
 
 - [Tasks](guide/tasks/overview.md)
 - [Tasks: a repo's `REVIEW.md`](guide/tasks/review-md.md)
+- [Tasks: cards from the command line](guide/tasks/cards-from-the-command-line.md)
 - [Tasks: every space at once](guide/tasks/every-space-at-once.md)
 - [Tasks: keeping the Mac awake through a test run](guide/tasks/keeping-the-mac-awake.md)
 - [Tasks: ocnus's watch on the merges](guide/tasks/merge-watch.md)
@@ -69,6 +70,7 @@ The words these docs use, such as step, phase and harness, are in [GLOSSARY.md](
 - [Tasks: the approval](guide/tasks/approving.md)
 - [Tasks: the Brainstorm chat](guide/tasks/the-brainstorm-chat.md)
 - [Tasks: the chain](guide/tasks/the-chain.md)
+- [Tasks: the Orchestrate chat](guide/tasks/the-orchestrate-chat.md)
 - [Tasks: the pr step](guide/tasks/pr-step.md)
 - [Tasks: the refresh step](guide/tasks/refresh-step.md)
 - [Tasks: the review step](guide/tasks/review-step.md)

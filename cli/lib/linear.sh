@@ -169,7 +169,7 @@ WRITE_QUERY='mutation { issueUpdate(id: "00000000-0000-0000-0000-000000000000", 
 
 # What is said of a key that can read cards but not change them, by `status`
 # as a problem and by `linear key` once it has saved such a key.
-NO_WRITE_WHY="The key can read cards but not change them, so linear type, linear section, linear slices, linear block and linear move fail with it. Make a key with Write permission in $KEY_PLACE, then save it with: ocnus linear key"
+NO_WRITE_WHY="The key can read cards but not change them, so linear type, linear section, linear slices, linear block, linear move and linear comment fail with it. Make a key with Write permission in $KEY_PLACE, then save it with: ocnus linear key"
 
 # How Linear's answer to WRITE_QUERY reads, as one word and what follows it:
 #   cannot  a refusal: an error of type or code forbidden, or one whose
@@ -575,11 +575,16 @@ CARD_QUERY='query($team: String!, $number: Float!) {
 }'
 # The label group a card's type is in. sdlc-define sets the type there.
 TYPE_GROUP=Type
-# Turn Linear's answer to CARD_QUERY into the card, {id, title, type, parent,
-# status, blockers, blockersCut}, or "none" when Linear has no such card. type
-# is null when the card has no label in the Type group ($group), parent, the
-# parent's ID, when it has no parent, and status, the name of its status,
-# when the answer has none. blockers are the cards that block it and those
+# The label group that says which path a card's write-up takes: its quick
+# label has `task new` take the quick path (task_new, in task.sh). The human
+# makes the group and its label in Linear, as they make the Type group.
+FLOW_GROUP=Flow
+# Turn Linear's answer to CARD_QUERY into the card, {id, title, type, flow,
+# parent, status, blockers, blockersCut}, or "none" when Linear has no such
+# card. type is null when the card has no label in the Type group ($group),
+# flow when it has none in the Flow group ($flow), parent, the parent's ID,
+# when it has no parent, and status, the name of its status, when the answer
+# has none. blockers are the cards that block it and those
 # that block its parent, each as {id, status, type, of, parent}: its ID, the
 # name and kind of its status (completed for a card that is done), the ID of
 # the card it blocks, and the ID of the card it was sliced from, or null. blockersCut is true when the card or its parent has more
@@ -598,6 +603,7 @@ CARD_SHAPE='
   else .issues.nodes[0]
     | {id: .identifier, title: (.title // ""),
        type: ([.labels.nodes[]? | select(.parent.name? == $group) | .name] | first),
+       flow: ([.labels.nodes[]? | select(.parent.name? == $flow) | .name] | first),
        parent: ((.parent.identifier? | strings) // null),
        status: ((.state.name? | strings) // null),
        blockers: (blockers + (if (.parent | type) == "object" then (.parent | blockers) else [] end)),
@@ -605,11 +611,12 @@ CARD_SHAPE='
   end'
 
 # Print one card as one line of JSON, or stop and say why:
-#   {"id":"ABC-122","title":"Export orders as CSV","type":"feat","parent":"ABC-100","status":"Todo",
+#   {"id":"ABC-122","title":"Export orders as CSV","type":"feat","flow":"quick","parent":"ABC-100","status":"Todo",
 #    "blockers":[{"id":"ABC-121","status":"In Progress","type":"started","of":"ABC-122","parent":"ABC-100"}],
 #    "blockersCut":false}
-# type is null when the card has no label in the Type group, parent when it
-# has no parent, and status when Linear did not say it. blockers are the
+# type is null when the card has no label in the Type group, flow when it has
+# none in the Flow group, parent when it has no parent, and status when Linear
+# did not say it. blockers are the
 # cards that block it or its parent, done or not (CARD_SHAPE).
 #   linear_card <card ID, in upper case>
 linear_card() {
@@ -620,7 +627,7 @@ linear_card() {
     '{team: $team, number: ($number | tonumber)}' 2>/dev/null) ||
     die "'$card' is not a card ID like ABC-122."
   data=$(linear_ask "$key" "$CARD_QUERY" "$vars") || exit 1
-  found=$(printf '%s' "$data" | jq -c --arg group "$TYPE_GROUP" "$CARD_SHAPE" 2>/dev/null) || found=
+  found=$(printf '%s' "$data" | jq -c --arg group "$TYPE_GROUP" --arg flow "$FLOW_GROUP" "$CARD_SHAPE" 2>/dev/null) || found=
   case $found in
     '') die "Linear's answer was not one ocnus can read. Something between this machine and Linear may be answering for it." ;;
     '"none"') die "Linear has no card $card that the saved key can see. Check the ID, then run this again." ;;
@@ -656,7 +663,7 @@ linear_card_known() {
   # Judged by what jq prints: some versions exit zero on an empty answer. Only
   # a real list counts (CARD_SHAPE), and a missing one must not read as
   # Linear saying it has no such card.
-  found=$(printf '%s' "$data" | jq -c --arg group "$TYPE_GROUP" "$CARD_SHAPE" 2>/dev/null) || found=
+  found=$(printf '%s' "$data" | jq -c --arg group "$TYPE_GROUP" --arg flow "$FLOW_GROUP" "$CARD_SHAPE" 2>/dev/null) || found=
   case $found in
     '"none"') return 1 ;;
     '{'*) printf '%s\n' "$found" ;;

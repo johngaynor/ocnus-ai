@@ -186,6 +186,8 @@ A card the human closes as done during its write-up is not running once that end
 
 Said of a card, not of an agent: it waits on the human with no agent running, and ocnus can bring its agent back.
 Its latest hand-off is a `needs-human` question of its agent's, its tab is closed or holds only its own shell, and the Claude Code session of the phase it is in can be continued, as `ocnus task resume` continues one.
+A card is parked at every such question: once its agent records a `needs-human` hand-off, `task handoff` starts `ocnus task close` for that session when it can be continued, which ends it with `/exit` once the turn that asked has ended and closes its tab, so that no agent waits in a tab on the human.
+Until that close has ended the card is not parked yet, and the close leaves the session as it is when the card no longer waits on that question by then, as when the human answered in the tab.
 An answer given with `ocnus task answer`, or with an option in Needs you, resumes a parked card with that answer, and ocnus's watch on the merges resumes one with its message when a pull request of the card is closed without merging or comes into conflict, so that its agent carries on as if the answer or the message had been typed in its tab.
 `task asks` marks a parked card's question `parked: an answer resumes it`, where it marks the question of any other card whose agent is not running `agent not running`.
 In Herdr, `Brief me & open →` and Something else in Needs you, and a click on the card's row in the card list, resume a parked card with no message and then open its agent, so that the human answers it in their own words.
@@ -306,9 +308,19 @@ It is neither an agent nor a
 task: it runs no phase, records no hand-off, and makes a card only when the
 human asks for one, with `ocnus linear new`.
 A space's chat starts a card only when the human tells it to, with `ocnus task new`, and never by itself, and a Dashboard chat starts none.
-Either chat changes a card's title or description only when the human asks, and only a card they name that is still in Backlog with no Specification, with `ocnus linear edit`.
+A card a chat starts opens in its space without Herdr showing it, so that Herdr keeps showing the chat.
+Either chat changes a card's type, title or description only when the human asks, and only a card they name, whatever its status, with `ocnus linear type` and `ocnus linear edit`, which keeps a written-up card's sections as they are.
 The Dashboard's chats are no space's: `ocnus brainstorm --dashboard` finds or starts them, in the Dashboard's folder and in a tab of its Herdr space, and the `vibe` layout shows them while the Dashboard shows.
 Each knows every space's repos and teams, and asks which space a card belongs to before it makes one.
+
+## Orchestrate chat
+
+A Claude chat of a space's own, beside its Brainstorm chats, which tells the human what is stuck in the space and why: each card that waits on the human, has failed, has no agent running or has a pull request in conflict, read from `ocnus task log` and `ocnus task asks`.
+It is a second kind of the chats `ocnus brainstorm` runs, which `ocnus orchestrate` finds or starts, and the `vibe` layout shows in the same place, under a pill of its own beside the Brainstorm pill.
+Each space has one or more, named `orchestrate: new` until it has been written to, then `orchestrate:` and what it is about, and told by `prompts/orchestrate.md` what it is.
+It makes and changes cards as a Brainstorm chat does, only when the human asks, starts no card, and answers no agent.
+Like a Brainstorm chat it is neither an agent nor a task.
+It is not the orchestrator, which is the `ocnus` CLI: the chat reads what the orchestrator records and runs nothing of it.
 
 ## Harness
 

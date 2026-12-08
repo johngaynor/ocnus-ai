@@ -22,6 +22,16 @@
 // of Agents in order from them, a stack together, and says how far in each
 // row starts.
 //
+// A search box at the top of the list, beside the toggle, with what the
+// view lists as its placeholder, narrows the view that shows to the cards
+// that match it, as each key is typed. Both views share its text, which
+// stays when the other view or another space shows, and Herdr starts with
+// it empty. search.js says which rows a search shows, a matching card with
+// the rows that place it, and marks the ones that match, which are drawn
+// with a border. The list narrows what it draws each time, so it holds as
+// the list updates, and the toggle's counts stay every card's. Escape in the
+// box, or its ×, empties it.
+//
 // A click on a running card's row sets Herdr's shared value `ocnus.open` to
 // that card, which the opened agent shows on the right of the layout, and the
 // row is drawn selected while that value names it. A click on a parked
@@ -52,9 +62,10 @@
 // it when Herdr has none. No other click leaves the Dashboard, and no row
 // there is drawn selected.
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exec, spaces, panes, terminals, notify, theme, window, checking, appHome, shared, setShared, run, layout } from "herdr";
 import { idOrder, agentOrder } from "./order.js";
+import { narrowAgents, narrowLinear } from "./search.js";
 import { commands, opened } from "./show.js";
 
 // How often to see whether another space is showing, or Herdr's tabs in it
@@ -87,6 +98,7 @@ const OLD_CLI = "This ocnus is too old for the card list. Run: ocnus update";
 const READING = "Reading…";
 const NONE_RUNNING = "No card is running.";
 const NONE_OPEN = "No open card.";
+const NO_MATCH = "No card matches the search.";
 // The statuses of a card not approved yet, by their type in Linear: those
 // before its team's first not-started status.
 const NOT_STARTED = new Set(["triage", "backlog"]);
@@ -210,8 +222,16 @@ const SAMPLE_ALL_LOG = { parts: [
 ] };
 const SAMPLE_LINES = [
   { line: READING }, { line: NOT_A_SPACE }, { line: OLD_CLI, error: true }, { line: NONE_RUNNING }, { line: NONE_OPEN },
-  { line: "no Linear key saved. Run: ocnus linear key", error: true },
+  { line: "no Linear key saved. Run: ocnus linear key", error: true }, { line: NO_MATCH },
 ];
+// Under the lines, both views searched, and the Dashboard's, each with a
+// header that has the search and its ×. In Agents, "space" matches ABC-9,
+// at the bottom of the stack of three, and ABC-15, alone; in Linear, ABC-15
+// among the sub-issues of ABC-30 and ABC-9 among those of ABC-8, and ABC-11
+// alone under No parent card. On the Dashboard, "customer" matches SHOP-2,
+// and leaves out the site and notes spaces, and shop's SHOP-4.
+const SAMPLE_QUERY = "space";
+const SAMPLE_BOARD_QUERY = "customer";
 
 function parse(text) {
   try {
@@ -393,9 +413,12 @@ function linearRows(cards, log) {
       tone: live ? c.mark ?? null : null, merged: `${g.parent.done ?? 0}/${g.parent.subIssues ?? 0} merged`, opens: live,
       resumes: c?.parked === true });
     g.kids.sort((a, b) => (a.place ?? Infinity) - (b.place ?? Infinity) || idOrder(a.id, b.id));
+    // A sub-issue's row has no line about its parent, so its of, the parent's
+    // ID and title, is what a search finds it by (search.js).
+    const of = `${g.parent.id} ${g.parent.title ?? ""}`.trim();
     for (const k of g.kids) {
       const place = `${k.place ?? "?"}/${g.parent.subIssues ?? "?"}`;
-      rows.push(linearRow(k, logged.get(k.id.toUpperCase()) ?? null, log.steps, place));
+      rows.push({ ...linearRow(k, logged.get(k.id.toUpperCase()) ?? null, log.steps, place), of });
     }
   }
   if (loose.length) {
@@ -478,6 +501,30 @@ function board(listed, got, log) {
   return { space: null, counts, agents, linear };
 }
 
+// What shape() or board() gives, `s`, narrowed to the search `query`, as
+// search.js narrows each view's rows: a space's own rows, or on the Dashboard
+// each space's, where a space left with no row, or with only its one line,
+// is left out. NO_MATCH stands in place of the rows when no card is left. A
+// view that is one line already stays as it is, and so do the counts. An
+// empty search changes nothing.
+function searched(s, query) {
+  if (String(query ?? "").trim() === "") return s;
+  const narrow = { agents: narrowAgents, linear: narrowLinear };
+  const out = { ...s };
+  for (const name of ["agents", "linear"]) {
+    const v = s[name];
+    if (v.rows) {
+      const rows = narrow[name](v.rows, query);
+      out[name] = rows.length ? { rows } : { line: NO_MATCH, error: false };
+    } else if (v.parts) {
+      const parts = v.parts.filter((p) => p.rows).map((p) => ({ ...p, rows: narrow[name](p.rows, query) }))
+        .filter((p) => p.rows.length);
+      out[name] = parts.length ? { parts } : { line: NO_MATCH, error: false };
+    }
+  }
+  return out;
+}
+
 export default class CardList extends View {
   init(_props, cx) {
     this.cmd = "ocnus"; // the one on PATH, until that cannot start
@@ -511,6 +558,19 @@ export default class CardList extends View {
     // more, until a read of the log after it shows how it ended (closeEnded).
     this.closes = new Map();
     this.drawn = null; // what the last redraw showed, to redraw only on a change
+    // The search, which both views share, empty as Herdr starts, and a box
+    // for each view, since each has its own placeholder, what the view lists,
+    // and a box's placeholder cannot change. search() keeps their text the
+    // same. They are made before checking() returns, so that check draws
+    // them. Escape is read round the box, with this handle.
+    this.query = "";
+    this.boxes = {};
+    for (const name of Object.keys(VIEWS)) {
+      const box = InputState.new({ placeholder: VIEWS[name] });
+      box.on("change", (_e, cx) => this.search(box.value(), cx));
+      this.boxes[name] = box;
+    }
+    this.handle = cx.focus_handle();
     if (checking()) return;
     cx.timer.every(LOOK_MS, (cx) => this.look(cx));
     this.look(cx);
@@ -857,9 +917,22 @@ export default class CardList extends View {
     cx.notify();
   }
 
-  // The toggle, each side with how many cards it has, and what the view that
-  // shows lists.
-  header(view, counts, t) {
+  // Sets the search to `text`, as typed in either view's box, or "" to
+  // empty it, and puts the same text in the other box, so that it stays when
+  // the other view shows. The list is drawn again, narrowed to it. A box
+  // whose text is already `text` is left as it is, so that a change it gives
+  // for being set does not set the other again.
+  search(text, cx) {
+    this.query = text;
+    for (const box of Object.values(this.boxes)) if (box.value() !== text) box.set_value(text);
+    cx.notify();
+  }
+
+  // The toggle, each side with how many cards it has, and the search box of
+  // the view that shows, with what that view lists as its placeholder while
+  // it is empty, and × to empty it while `query`, the search, is not. Escape
+  // in the box empties it too.
+  header(view, counts, query, t) {
     const side = (name, label, n) => h_flex().id(`card-list-${name}`).flex_none().h(26).px(12).gap(6).items_center()
       .rounded(7).text_size(12.5).font_semibold()
       .when(view === name, (el) => el.bg(t.selected).text_color(t.foreground))
@@ -871,7 +944,20 @@ export default class CardList extends View {
       .child(h_flex().flex_none().p(2).gap(2).rounded(9).border_1().border_color(t.border).bg(t.chrome)
         .child(side("agents", "Agents", counts.agents))
         .child(side("linear", "Linear", counts.linear)))
-      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(VIEWS[view]));
+      .child(h_flex().id("card-list-search").flex_1().min_w(0).h(30).pr(4).gap(4).items_center().rounded(8)
+        .border_1().border_color(t.input).bg(t.background)
+        .track_focus(this.handle)
+        .on_key_down((e, cx) => {
+          if (e.key !== "escape" || this.query === "") return;
+          cx.stop_propagation();
+          this.search("", cx);
+        })
+        .child(Input.new(this.boxes[view]).flex_1().min_w(0).h(28).px(8).text_size(12).text_color(t.foreground))
+        .when(query !== "", (el) => el.child(div().id("card-list-clear").size(22).flex_none().flex().items_center()
+          .justify_center().rounded(6).text_color(t.dim).cursor_pointer().tooltip("Clear the search")
+          .hover((s) => s.bg(t.hover).text_color(t.foreground))
+          .on_click((_e, cx) => this.search("", cx))
+          .child("×"))));
   }
 
   // The boxes of a card's steps, one for each step the log names, eight in
@@ -937,12 +1023,14 @@ export default class CardList extends View {
   // or parked card's row has a click, which opens its agent, a parked card's
   // once it has resumed it (openRow), and it is drawn selected while its
   // agent is the one open. A parked card's row has no Close: the log gives
-  // it none.
+  // it none. A row that matches the search has a border in the accent colour
+  // (search.js), which the rows shown with it do not.
   row(r, key, space, open, starting, wide, t) {
     const word = colors(t)[r.tone] ?? t.dim;
     const end = v_flex().w(wide ? 96 : 60).flex_none().items_end().justify_center().text_size(11.5).text_color(t.dim);
     const under = [r.on ? `on ${r.on}` : null, r.parent].filter(Boolean).join(" · ");
     return h_flex().id(key).flex_none().min_h(36).px(10).py(4).gap(10).items_center().rounded(8)
+      .when(Boolean(r.hit), (el) => el.border_1().border_color(t.accent))
       .when(r.depth > 0, (el) => el.pl(10 + STACK_PX * r.depth))
       .when(r.opens && open, (el) => el.bg(t.selected))
       .when(r.opens && !open, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
@@ -969,10 +1057,12 @@ export default class CardList extends View {
   // A parent card's row: its ID, its title, its word when it is running or
   // parked or "no agent", and how many of its sub-issues have merged. It has
   // no steps and no Start. When it is running or parked, a click opens its
-  // agent, as a card's row does (openRow).
+  // agent, as a card's row does (openRow). It has the border of a row that
+  // matches the search when it does.
   head(r, key, space, open, t) {
     const word = colors(t)[r.tone] ?? t.dim;
     return h_flex().id(key).flex_none().min_h(32).mt(6).px(10).gap(10).items_center().rounded(8)
+      .when(Boolean(r.hit), (el) => el.border_1().border_color(t.accent))
       .when(r.opens && open, (el) => el.bg(t.selected))
       .when(r.opens && !open, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
       .when(r.opens, (el) => el.on_click((_e, cx) => this.openRow(space, r, cx)))
@@ -1020,22 +1110,36 @@ export default class CardList extends View {
     if (checking()) {
       const s = shape("sample", { space: "sample" }, SAMPLE_CARDS, SAMPLE_LOG);
       const b = board(SAMPLE_BOARD, SAMPLE_ALL_CARDS, SAMPLE_ALL_LOG);
+      // Searched, the sample's views under the space found, and the
+      // Dashboard's spaces each under its name and found, so that no row's
+      // id is another's. The second header has the × of a search.
+      const q = searched(s, SAMPLE_QUERY);
+      const qb = searched(b, SAMPLE_BOARD_QUERY);
+      const found = (v, view) => (v.parts
+        ? this.parts({ parts: v.parts.map((p) => ({ ...p, space: `${p.space} found` })) }, view, SAMPLE_STARTING, t)
+        : [this.line(v, t)]);
       return box()
-        .child(this.header("agents", s.counts, t))
-        .child(this.header("linear", s.counts, t))
+        .child(this.header("agents", s.counts, "", t))
+        .child(this.header("linear", s.counts, SAMPLE_QUERY, t))
         .child(rows([
           ...this.items(s.agents.rows, "agents", "sample", SAMPLE_OPEN, SAMPLE_STARTING, t),
           ...this.items(s.linear.rows, "linear", "sample", SAMPLE_OPEN, SAMPLE_STARTING, t),
           ...SAMPLE_LINES.map((v) => this.line(v, t)),
           ...this.parts(b.agents, "agents", SAMPLE_STARTING, t),
           ...this.parts(b.linear, "linear", SAMPLE_STARTING, t),
+          ...this.items(q.agents.rows, "agents", "found", SAMPLE_OPEN, SAMPLE_STARTING, t),
+          ...this.items(q.linear.rows, "linear", "found", SAMPLE_OPEN, SAMPLE_STARTING, t),
+          ...found(qb.agents, "agents"),
+          ...found(qb.linear, "linear"),
         ]));
     }
-    const s = this.shown();
+    // What the views show, narrowed to the search each time the list is
+    // drawn, so that the search holds as what was read changes.
+    const s = searched(this.shown(), this.query);
     const v = s[this.view];
     const opened = shared(OPEN);
     return box()
-      .child(this.header(this.view, s.counts, t))
+      .child(this.header(this.view, s.counts, this.query, t))
       .child(rows(v.rows
         ? this.items(v.rows, this.view, s.space, opened && typeof opened === "object" ? opened : null, this.starting, t)
         : v.parts ? this.parts(v, this.view, this.starting, t) : [this.line(v, t)]));

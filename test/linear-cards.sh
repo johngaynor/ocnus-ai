@@ -268,19 +268,6 @@ case_task_ls_never_lists_a_closed_status() {
 
 # --- every space's open cards at once ---------------------------------------
 
-# A machine with a key saved, Linear's stand-in that answers by team, and a
-# space for each name given with the team after its colon, as demo:ABC, or
-# with no team for a name alone.
-spaces_with_teams() {
-  local spec
-  saved_key
-  stub_linear_by_team
-  for spec in "$@"; do
-    "$E" space new "${spec%%:*}" >/dev/null || fail "could not make the space ${spec%%:*}"
-    case $spec in *:*) "$E" space team "${spec%%:*}" "${spec#*:}" >/dev/null || fail "could not set ${spec%%:*}'s team" ;; esac
-  done
-}
-
 # `task ls --all` lists each space's open cards as `task ls <space>` lists
 # them, under a line that names the space, each card's line starting with
 # its space, in the order `space ls` lists the spaces. With --json, each

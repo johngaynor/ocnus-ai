@@ -192,26 +192,27 @@ plain_note() { printf '%s' "${1//[[:cntrl:]]/ }"; }
 # from the store. `task new` records a `new` row, which starts a run of the
 # card, with define, the first step of the write-up phase, next, or research
 # for a research card, whose one step takes the write-up phase's place, or
-# quick for a card started with --quick, whose step does. `task start`
-# records a `start` row, with refresh, the first step of the build phase,
-# next: it starts no run, so the write-up phase and the build phase are one
-# run of the card. Its flags are the notes it printed that still need the
-# human, so that `task log` shows them under the row; with none, it has no
-# flags.
+# quick for a card that takes the quick path, whose step does. Its summary
+# says which path it took and what decided it, and its flags why the card's
+# labels were not read, when they were not (task_new, in task.sh). `task
+# start` records a `start` row, with refresh, the first step of the build
+# phase, next: it starts no run, so the write-up phase and the build phase
+# are one run of the card. Its flags are the notes it printed that still need
+# the human. Either way `task log` shows them under the row; a row with none
+# has no summary or no flags.
 # Neither command is ever failed by it: it only says when it could not record.
-#   record_start <space> <card> [start [<flags>] | research | quick]
+#   record_start <space> <card> [start [<flags>] | define|research|quick [<summary> [<flags>]]]
 record_start() {
-  local step=new next=define
+  local step=new next=define summary=${4:-} flags=${5:-}
   case ${3:-} in
-    start) step=start next=refresh ;;
-    research) next=research ;;
-    quick) next=quick ;;
+    start) step=start next=refresh summary='' flags=${4:-} ;;
+    research | quick) next=$3 ;;
   esac
   if ! have_sqlite; then
     say "  note      $SQLITE is not installed, so hand-offs are not recorded"
     return 0
   fi
-  { store_ready && store_handoff "$1" "$2" "$step" done "$next" '' "$(plain_note "${4:-}")" '' '' '' '' '' '' '' '' >/dev/null; } ||
+  { store_ready && store_handoff "$1" "$2" "$step" done "$next" "$(plain_note "$summary")" "$(plain_note "$flags")" '' '' '' '' '' '' '' '' >/dev/null; } ||
     say "  note      could not record the start in $STORE"
 }
 
@@ -450,6 +451,9 @@ task_handoff() {
   #     write-up session away, in the tab named after the card (start_close
   #     and task_close, in close.sh). A research card's task is thrown away
   #     before its tab closes; a card closed during its write-up has none.
+  # Any needs-human hand-off of an agent's parks its card, besides any move
+  # (handoff_park): its session is put away once the turn that asked ends,
+  # with the card's task left as it is, and an answer brings it back.
   if [ "$status" = done ] && [ "$next" = start ] && { [ "$step" = breakdown ] || [ "$step" = quick ]; }; then
     handoff_move "$card" approved "$id"
   elif [ "$status" = done ] && [ "$next" = merged ] && in_list "$step" "$CLOSED_STEPS"; then
@@ -468,6 +472,7 @@ task_handoff() {
   elif [ "$status" = needs-human ]; then
     ask_kind "$step" "$options"
     [ "$ASK_KIND" != approval ] || ! moves_mapped "$card" written-up || handoff_move "$card" written-up "$id"
+    handoff_park "$name" "$card" "$id"
   fi
   # The pull requests wait on the human now, so ocnus's watch on the
   # merges runs, to record their merge, or to wake the agent for one closed
@@ -478,6 +483,44 @@ task_handoff() {
   elif [ "$step $status $next" = 'review done pr' ] && settings_load 2>/dev/null && [ "$SET_STACK" = true ]; then
     merges_wake
   fi
+}
+
+# Park a card once its agent has asked the human, from task_handoff once it
+# has recorded a needs-human hand-off: start `task close` for the session of
+# the phase the card is in, detached in herdr-core, as `task start` starts it
+# for a write-up session (start_close, in close.sh), with the kind close_kind
+# gives, write-up, research or build, and with the question's id, after
+# --asked. It waits for the turn that asked to end, ends the session with
+# /exit, waits for the tab's shell and closes the tab, or ends its terminals
+# with the app closed. It does so only while the card still waits on that
+# question once the turn has ended, so that a session that took an answer
+# typed in its tab meanwhile is left as it is, and stops its /exit while hc
+# holds it back for someone writing in the tab (end_agent, in close.sh).
+# While it waits, the card is not parked yet, so that nothing resumes it or
+# types into its tab (card_parked and resume_open, in resume.sh, answer_send
+# in asks.sh and agent_wake in merges.sh). It leaves the task, its
+# worktrees and its branch as they are, records nothing, and never kills an
+# agent that does not exit: its tab stays open. The card is parked then,
+# and `task answer`, `task resume`, ocnus's watch or Herdr brings the
+# session back (resume.sh), which is not put away again until it asks
+# again: an answered or done hand-off parks nothing.
+# Only a session ocnus can continue is put away (resume_find, in resume.sh):
+# a Claude Code session recorded for the phase, whose transcript Claude Code
+# keeps, with claude as the harness here and on the PATH, as card_parked
+# asks of a parked card. card_parked itself would refuse it, since the agent
+# is still in its tab as it records the hand-off. Any other agent stays open
+# in its tab, as does any agent with no hc to put it away. What start_close
+# says goes to stderr, so that stdout is the block as it was recorded.
+#   handoff_park <space> <card ID, in upper case> <the question's id>
+handoff_park() {
+  local name=$1 card=$2 asked=$3 dir
+  # The id is this row's, from sqlite3 itself; anything else parks nothing.
+  case $asked in '' | *[!0123456789]*) return 0 ;; esac
+  have_hc || return 0
+  dir=$(cd -P "$SPACES/$name" 2>/dev/null && pwd) || return 0
+  resume_find "$name" "$card" "$dir" || return 0
+  command -v "$HARNESS" >/dev/null 2>&1 || return 0
+  start_close "$name" "$card" "$dir" "$RESUME_KIND" '' "$asked" >&2
 }
 
 # Move the card in Linear as a hand-off is recorded, as linear_move_note

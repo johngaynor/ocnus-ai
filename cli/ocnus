@@ -53,7 +53,8 @@ Usage:
                                        write a card up: an agent defines, plans and breaks it down,
                                        or for a research card answers its question on the card
                                        (--quick: write a small card up in one short step instead;
-                                       --no-focus: open its tab without Herdr showing it)
+                                       --no-focus: open its tab without Herdr showing it, as a
+                                       start from a chat does without it)
   ocnus task start <space> <card> [--type <type> --title <title>] [<repo>[:<group>[,<group>...]] ...]
                                        start the work: a worktree per repo, opened as a tab
                                        where the agent builds the card
@@ -77,6 +78,11 @@ Usage:
   ocnus task close <space> <card> --task
                                        throw away the task of a quick card its build step handed
                                        back, and put its build session away
+  ocnus task close <space> <card> [--write-up] --asked <question>
+                                       park the card, as task handoff runs it once an agent asks:
+                                       put its session away only while the card still waits on
+                                       that question once the turn ends, and leave it be when hc
+                                       holds /exit back for someone writing in the tab
   ocnus task resume <space> <card> [--no-focus] [--] [<message>]
                                        open the tab of a card whose tab is closed, in the phase the
                                        card is in, and continue its agent's Claude Code session there,
@@ -179,11 +185,21 @@ Usage:
                                        the same for the Dashboard's own Brainstorm chats, which are
                                        no space's: each knows every space's repos and teams, and
                                        asks which space a card belongs to before it makes one
-  ocnus linear key                    save your Linear API key, so ocnus can read and write Linear cards
+  ocnus orchestrate <space> [--new | --close <chat> | --show <chat>] [--json]
+                                       the same for the space's Orchestrate chats, beside its
+                                       Brainstorm chats, which say what is stuck in the space and
+                                       why, and make and change cards as a Brainstorm chat does
+  ocnus linear key                   save your Linear API key, so ocnus can read and write Linear cards
                                        (it says when the key can read cards but not change them)
-  ocnus linear read <card> [--json]    print a card whole: its head, with the cards that block it,
-                                       that it blocks and that it is related to, description,
-                                       comments and sub-issues (--json for programs)
+  ocnus linear read <card> [--json]    print a card whole, an archived one too: its head, with the
+                                       cards that block it, that it blocks and that it is related
+                                       to, description, comments and sub-issues (--json for programs)
+  ocnus linear search <space> <word>...
+                                       list the cards of the space's teams that have every word in
+                                       their title or description, whatever their status, archived
+                                       ones too, each with its status and link; a phrase in quotes
+                                       is one word
+  ocnus linear search --all <word>...  the same for every space at once, each card with its space
   ocnus linear place <card> [--json]   say where a card sits among slices: for a slice, its place
                                        and its parent, with every slice of the parent, and for a
                                        card with slices of its own, those, each with its status, in
@@ -198,6 +214,9 @@ Usage:
   ocnus linear block <card> <blocker>...
                                        record in Linear that each blocker blocks the card, skipping
                                        one it has already; it removes none
+  ocnus linear comment <card>          comment on a card, whatever its status, an archived one too,
+                                       with the comment on stdin, and leave the rest of the card as
+                                       it is
   ocnus linear new <space> [--team <team>] [--related <card>]... [--json] <title>
                                        make a card in the space's Linear team, in its Backlog, with
                                        the title and the description on stdin; in a space with
@@ -207,7 +226,8 @@ Usage:
                                        anything is made (--json for programs)
   ocnus linear edit <card> [--title <title>] [--description]
                                        change a card's title, its description, on stdin, or both,
-                                       whatever its status, and leave the rest of the card as it is
+                                       whatever its status, and leave the rest of the card as it is:
+                                       a new description goes above the card's sections, which stay
   ocnus linear move <card> <approved|started|review|done|canceled>
                                        move a card forward in Linear: to its team's first
                                        not-started status (Todo) with its sub-issues, its first
@@ -453,6 +473,7 @@ case ${1:-help} in
   usage) shift; cmd_usage "$@" ;;
   host) shift; cmd_host "$@" ;;
   brainstorm) shift; cmd_brainstorm "$@" ;;
+  orchestrate) shift; cmd_orchestrate "$@" ;;
   dashboard) shift; cmd_dashboard "$@" ;;
   help | -h | --help) banner; usage ;;
   *) usage >&2; exit 2 ;;

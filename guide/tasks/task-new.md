@@ -16,7 +16,9 @@ ocnus task new my-space ABC-122
 
 With `--quick`, the agent writes a small card up in one short step, the quick step, in place of the three skills, and then always asks you to approve it, whatever the breakdown approval says (see [Tasks: quick cards](quick-cards.md)).
 A card that fails a quick test, or that you want in full, gets the full write-up in the same tab.
-Without `--quick`, `sdlc-define`, the first of the three skills, offers the quick path itself: it hands a card that looks small enough on to the quick step, which writes it up and asks you to approve it the same way, whatever the breakdown approval says.
+A card with the `quick` label of the `Flow` group in Linear takes the quick path without `--quick`, as `--quick` gives it, but for a card its build step handed back for the full write-up, which is written up in full (see [Tasks: quick cards](quick-cards.md#the-quick-label)).
+`task log` says under the card's `new` row which path it took and what decided it (see [Tasks: `task log`](task-log.md#the-new-row)).
+Without `--quick` or the label, `sdlc-define`, the first of the three skills, offers the quick path itself: it hands a card that looks small enough on to the quick step, which writes it up and asks you to approve it the same way, whatever the breakdown approval says.
 
 With `--no-focus`, the card's tab opens in the space's Herdr space without Herdr showing it, so Herdr keeps showing what it shows:
 
@@ -27,6 +29,10 @@ ocnus task new my-space ABC-122 --no-focus
 Without it, Herdr shows the space and the new tab, as it always has.
 When Herdr has no space open for the space, it makes one without showing it either.
 The card list and the Cards panel start a card this way while the Dashboard shows, so that the Dashboard stays (see [The Dashboard](../../herdr/guide/the-dashboard.md)).
+
+Run in a chat's terminal, as a Brainstorm chat runs it, `task new` opens the tab as `--no-focus` does, with the option or without it, so that Herdr keeps showing the chat (see [Tasks: the Brainstorm chat](the-brainstorm-chat.md)).
+It knows a chat's terminal by its `ocnus.brainstorm` label, which herdr-core shows it for the terminal `HC_TERMINAL_ID` names, so any chat ocnus runs, a space's or the Dashboard's, keeps Herdr where it is.
+Run anywhere else, as in a terminal of your own, in a card's agent's tab or by Start in a space's card list, it is as above: without `--no-focus`, Herdr shows the new tab.
 
 ## The checks
 
@@ -39,6 +45,7 @@ The card list and the Cards panel start a card this way while the Dashboard show
   It looks the card up by its team's key and number, so it does not check that the card is one of the space's teams.
   Only a definite no stops it: with no key saved, Linear is not asked, and when Linear cannot be asked (the network, a rejected key, no `curl` or `jq`), the card starts as before, with a note saying why.
   The same answer gives the card's type, which picks the agent: a card typed `research` gets the research agent (see [Tasks: research cards](research-cards.md)), and any other card, or one whose type Linear did not give, is written up.
+  It gives the card's label in the `Flow` group too, which, as `quick`, picks the quick path, and which stops `task new` on a card typed `research`, naming the label, before anything is made.
 
 ## The tab and its terminal
 

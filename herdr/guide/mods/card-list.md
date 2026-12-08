@@ -6,6 +6,7 @@ In Agents, a card built on another running card, as a stacked slice is on the sl
 In Linear, a slice in a stack says how its stack stands, and the one that can be merged now says so.
 A row in Agents has Close once the card's session has nothing left to do, in its write-up phase, for research or in its build phase.
 A click on a running card opens its agent on the right, and a click on a parked card resumes its agent first.
+A search box at its top narrows the view to the cards whose ID, title or row has what you type.
 See [The card list](#the-card-list).
 
 ## The card list
@@ -17,6 +18,20 @@ It shows the cards of the space that is showing in two views, so that you can te
   The list shows Agents until you click Linear, and a click on either side shows that view.
   Herdr starts it on Agents again.
   A list too long for its place scrolls there, and Brainstorm's place below it stays as it is.
+- **A search box beside the toggle narrows the view to the cards you look for**, as you type.
+  While it is empty, it shows what the view lists: `running now · needs you first` in Agents and `every open card · by parent` in Linear.
+  A card shows when what you type is anywhere in its ID, its title or the rest of what its row shows: its parent and its place under it, the card it is built on, its stack's line, its status and what it waits on, and on a parent's row how many of its sub-issues have merged.
+  Casing does not count: `lab-297`, `LAB-297` and `Lab-297` find the same card.
+  Spaces before or after what you type are left out.
+  A card's time and tokens are not searched, since they change every few seconds.
+  In Linear, a card that matches shows with its parent's row and that parent's other sub-issues, and one with no parent under `No parent card`, without the cards there that do not match.
+  In Agents, a card that matches shows with the rest of its stack, the cards it is built on and the ones built on it.
+  Each card that matches has a border round its row, which the rows shown with it have not, and every row keeps its click, Start and Close.
+  When no card in the view matches, `No card matches the search.` stands in place of the rows.
+  The search holds as the list updates, so a card that starts running, changes status or is added shows or stays hidden by it.
+  Both views share the search, which stays when you switch views or another space shows, and Herdr starts with it empty.
+  Escape in the box, or the `×` at its end, empties it, and the view shows as it does with no search.
+  The toggle's counts go on counting every card.
 - **Agents lists the cards that are running, and the parked ones**, and no others, one row each however many tabs a card has.
   A card is running while a tab ocnus opened for it is open and the phase that tab is for is still going on: its write-up tab until the card is approved and its agent's turn there has ended, then its task's tab, from when `task start` records the start until its pull requests have merged.
   So when the build phase starts, the card's row goes on with the newer agent.
@@ -82,6 +97,7 @@ It shows the cards of the space that is showing in two views, so that you can te
   A card in no stack has no such line, nor has a slice of which none of these holds, such as the slice at the bottom before its pull request opens.
 - **Start runs `ocnus task new <space> <card>`**, as Start does in the Cards panel: one card starts at a time, the button reads Starting… until the command is done, and if it fails, a notification shows what it said.
   Once the card's tab is open, its row is a running one.
+  A card with the `quick` label of the `Flow` group in Linear takes the quick path then, as `task new --quick` gives it, so the label you put on the card when you make it or groom it picks its path (see [Tasks: quick cards](../../../guide/tasks/quick-cards.md#the-quick-label)).
 - **A row with no button is not one to start here**: a card that is approved or further on never has Start, and a parent's row has none.
   Starting again a card whose agent has stopped is for its tab, or for `task build --continue` (see [Tasks: `task start`](../../../guide/tasks/task-start.md#the-tab-and-the-agent)).
 - **Close puts away a session with nothing left to do**, from the card's row in Agents.
@@ -125,6 +141,7 @@ While the Dashboard shows, the card list has every space's cards, each space's u
 - **Agents has the cards running or parked in each space**, in order of need within the space, and leaves out a space with none.
   When no card runs or is parked in any space, one line says so.
 - **Linear has every space's open cards**, each space's under its parents as in its own list, or, for a space whose cards could not be listed, why, in the words of `task ls`, such as a space with no Linear team, and every other space's part shows.
+- **The search narrows every space's cards**, as it narrows one space's, and leaves out a space with no card that matches, as it does a space whose cards could not be listed.
 - **The toggle's counts are every space's added up**.
 - **Start and Close act in the card's own space**, and the Dashboard stays.
   Start runs `ocnus task new <space> <card> --no-focus`, which opens the card's tab in its space without Herdr showing it.

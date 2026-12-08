@@ -172,24 +172,32 @@ account_args() {
 # it leaves in CARD_NOTE for `task new` to say once nothing else can stop it.
 # It leaves the card's type in Linear in CARD_TYPE, which picks the agent
 # `task new` starts: nothing when the card has none, or Linear was not asked.
+# Its label in the Flow group goes in CARD_FLOW, which, as quick, has `task
+# new` take the quick path: nothing when it has none, or Linear was not asked.
 # Its title in Linear goes in CARD_TITLE, which names a research card's task.
-CARD_TYPE='' CARD_TITLE='' CARD_NOTE=''
+# Why its labels were not read, when Linear was not asked or could not be,
+# goes in CARD_UNREAD, which `task new` records on its new row, so that the
+# row says why the card's Flow label decided nothing: there is no note on the
+# terminal for a key not saved, which is no fault.
+CARD_TYPE='' CARD_FLOW='' CARD_TITLE='' CARD_NOTE='' CARD_UNREAD=''
 check_card() {
   local card=$1 out rc=0
-  CARD_TYPE='' CARD_TITLE='' CARD_NOTE=''
+  CARD_TYPE='' CARD_FLOW='' CARD_TITLE='' CARD_NOTE='' CARD_UNREAD=''
   # Only 0 prints anything on stdout, and only 3 on stderr, so the two
   # together are the card on 0 and why on 3.
   out=$(linear_card_known "$card" 2>&1) || rc=$?
   case $rc in
     0) out=${out##*$'\n'}
        CARD_TYPE=$(printf '%s' "$out" | jq -r '.type // empty' 2>/dev/null) || CARD_TYPE=''
+       CARD_FLOW=$(printf '%s' "$out" | jq -r '.flow // empty' 2>/dev/null) || CARD_FLOW=''
        CARD_TITLE=$(printf '%s' "$out" | jq -r '.title // empty' 2>/dev/null) || CARD_TITLE='' ;;
-    2) ;;
+    2) CARD_UNREAD='no Linear key is saved' ;;
     1) die "Linear has no card $card that the saved key can see. Check the ID, then run this again." ;;
     # Only the first sentence of why: the rest of linear_ask's message is
     # advice for a command that stops, such as to run it again, which here
     # would start a second agent on the card.
     *) out=$(first_sentence "$out")
+       CARD_UNREAD=${out:-Linear could not be asked}
        CARD_NOTE="  note      could not check $card with Linear${out:+: $out}. Starting it anyway." ;;
   esac
 }
@@ -220,6 +228,19 @@ herdr_space_of() {
   id=$(hc_cmd get "$1" --json 2>/dev/null | jq -r '.labels["herdr.space"] // empty' 2>/dev/null) || return 1
   [ -n "$id" ] || return 1
   printf '%s\n' "$id"
+}
+
+# Whether this runs in a chat ocnus runs: herdr-core names the terminal of
+# every command it runs in HC_TERMINAL_ID, and every chat `ocnus brainstorm`
+# starts is labelled $BRAINSTORM_LABEL (brainstorm_start, in brainstorm.sh),
+# with its space's name or the Dashboard's key, whatever kind of chat it is.
+# It fails with no terminal, no answer from hc, or no such label.
+in_chat() {
+  local chat=''
+  [ -n "${HC_TERMINAL_ID:-}" ] || return 1
+  chat=$(hc_cmd get "$HC_TERMINAL_ID" --json 2>/dev/null |
+    jq -r --arg k "$BRAINSTORM_LABEL" '.labels[$k] // empty' 2>/dev/null) || return 1
+  [ -n "$chat" ]
 }
 
 # Print the id of the Herdr space that a space's new agent terminal goes in,
@@ -358,27 +379,42 @@ open_agent_tab() {
 #
 # With --quick, the write-up agent starts with the quick path's skill and
 # first message, in the same tab, with the same profile, and its log starts
-# with quick next. A research card has no write-up, so --quick is refused on
-# a card Linear says is typed research, before anything is made.
+# with quick next. So it does without --quick for a card whose label in the
+# Flow group is quick, read from the same answer as its type (check_card), so
+# that the card list's Start, which runs a plain `task new`, takes the path
+# the human gave the card in Linear. A research card has no write-up, so
+# --quick, or the quick label, is refused on a card Linear says is typed
+# research, before anything is made.
+#
+# The new row it records says which path it took and what decided it, as its
+# summary: --quick, the card's Flow label, the build step's hand-back, the
+# research type, or none of them. When the card's labels were not read, its
+# flags say why, such as no Linear key saved (record_start, in handoff.sh).
 #
 # A quick card whose build step handed it back for the full write-up, its
 # latest hand-off being build done with define next (handed_back, in
-# close.sh), is written up in full as any card is, in a new write-up tab,
-# and its task is thrown away: once the tab is open, `task close --task` is
-# started for it, detached, as `task start` starts the put-away of a write-up
-# session (start_close). It waits for the turn of the build agent, which ran
-# this, to end. Before anything is opened, the task is checked: one that
-# cannot be thrown away, as when its branch was pushed, stops this, saying
-# why, with nothing changed (discard_task, in finish.sh).
+# close.sh), is written up in full as any card is, whatever its Flow label
+# says, in a new write-up tab, and its task is thrown away: once the tab is
+# open, `task close --task` is started for it, detached, as `task start`
+# starts the put-away of a write-up session (start_close). It waits for the
+# turn of the build agent, which ran this, to end. Before anything is
+# opened, the task is checked: one that cannot be thrown away, as when its
+# branch was pushed, stops this, saying why, with nothing changed
+# (discard_task, in finish.sh). Its Flow label stays set aside until the
+# approval at the end of that write-up starts a new task, so a `task new`
+# run again before then, as when its tab was closed, writes it up in full
+# too, though its latest row is then a new one (handed_back without latest).
 #
 # With --no-focus, the card's tab opens without Herdr showing it, nor the
 # space it is in, and Herdr keeps showing what it shows (open_agent_tab):
 # the card list and the Cards panel start a card so while the Dashboard
-# shows, so that it stays.
+# shows, so that it stays. Run in a chat's terminal (in_chat), as a chat
+# runs it, the tab opens so with or without --no-focus, so that Herdr keeps
+# showing the chat. Run anywhere else, the tab opens without it as before.
 TASK_NEW_USAGE='ocnus task new <space> <card> [--quick] [--no-focus]'
 task_new() {
   local name=${1:-} card='' quick=0 dir skill prompt skills=$CARD_SKILLS first=$CARD_PROMPT profile=$CARD_PROFILE kind=''
-  local settings=$CARD_SETTINGS folder repos=() repo task tdir='' back=0 why
+  local settings=$CARD_SETTINGS folder repos=() repo task tdir='' back=0 why how='' unread=''
   dir=$(space_dir "$name")
   [ "$#" -eq 0 ] || shift
   while [ "$#" -gt 0 ]; do
@@ -408,6 +444,9 @@ task_new() {
   # The agent runs in a herdr-core terminal, with the Herdr app open or not,
   # so herdr-core has to be running before anything is opened.
   core_ready
+  # A chat that starts a card keeps Herdr on the chat, though it left
+  # --no-focus out. hc is asked once herdr-core runs.
+  if [ "$AGENT_FOCUS" = 1 ] && in_chat; then AGENT_FOCUS=0; fi
   command -v "$HARNESS" >/dev/null 2>&1 ||
     die "'$HARNESS' is not on your PATH, so there is no harness to start the agent in. Install it, or set OCNUS_HARNESS to the one you use."
   # The card's type picks the agent, so Linear is asked before the skills and
@@ -416,10 +455,24 @@ task_new() {
   if [ "$CARD_TYPE" = research ]; then
     [ "$quick" = 0 ] ||
       die "$card is a research card, which asks a question and has no write-up, so it takes no quick path. Start it with: ocnus task new $name $card. Nothing was changed."
+    [ "$CARD_FLOW" != quick ] ||
+      die "$card is a research card, which asks a question and has no write-up, so it takes no quick path, but it has the quick label of the $FLOW_GROUP group. Take that label off the card in Linear, then start it with: ocnus task new $name $card. Nothing was changed."
     skills=$RESEARCH_SKILLS first=$RESEARCH_PROMPT profile=$RESEARCH_PROFILE settings=$RESEARCH_SETTINGS kind=research
+    how="Took the research path, since the card is typed research."
   elif [ "$quick" = 1 ]; then
     skills=$QUICK_SKILLS first=$QUICK_PROMPT kind=quick
+    how="Took the quick path, since task new was given --quick."
+    [ "$CARD_FLOW" != quick ] ||
+      how="Took the quick path, since task new was given --quick and the card's $FLOW_GROUP label is quick."
+  elif [ "$back" = 1 ] || handed_back "$name" "$card"; then
+    how="Took the full write-up, since its build step handed it back for one."
+  elif [ "$CARD_FLOW" = quick ]; then
+    skills=$QUICK_SKILLS first=$QUICK_PROMPT kind=quick
+    how="Took the quick path, since the card's $FLOW_GROUP label is quick."
+  else
+    how="Took the full write-up, since neither the card's $FLOW_GROUP label nor --quick asked for the quick path."
   fi
+  [ -z "$CARD_UNREAD" ] || unread="Could not read the card's labels in Linear: $CARD_UNREAD."
   for skill in $skills; do
     [ -f "$SKILLS_HOME/$skill/SKILL.md" ] ||
       die "the $skill skill is not in $SKILLS_HOME, so the agent could not use it. Run: ocnus update"
@@ -477,7 +530,7 @@ task_new() {
   UNDO_DIR=''
   trap - EXIT INT TERM
   [ "$kind" != research ] || [ "${#repos[@]}" -ne 1 ] || repo_trust_note "${repos[0]}"
-  record_start "$name" "$card" ${kind:+"$kind"}
+  record_start "$name" "$card" "${kind:-define}" "$how" "$unread"
   session_record "$name" "$card" write-up "$HARNESS" "$SESSION"
   # An agent is open now, so recording, when it is on, starts (host.sh), and
   # ocnus's watch on the merges, while a card waits on one or its catch-up
@@ -1339,6 +1392,6 @@ cmd_task() {
     stack) shift; task_stack "$@" ;;
     restack) shift; task_restack "$@" ;;
     resume) shift; task_resume "$@" ;;
-    *) die "usage: ocnus task ls <space> [--json], or: ocnus task ls --all [--json], or: ocnus task new <space> <card> [--quick] [--no-focus], or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task, or: ocnus task resume <space> <card> [--no-focus] [--] [<message>], or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json], or: ocnus task report <space> [<period>] [--json], or: ocnus task report --all [<period>] [--json], or: ocnus task findings <space> <repo>, or: ocnus task miss <space> <card> --at <repo>/<path>:<line> (--fix <card> | --revert <commit>), or: ocnus task replay <space> [<card>] [--json], or: ocnus task replay --all [<card>] [--json], or: ocnus task flags <space> [--json], or: ocnus task swept <space> <through>, or: ocnus task asks <space> [--json], or: ocnus task asks --all [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json], or: ocnus task stack <space> <card> [--json], or: ocnus task restack <space> <card> [--onto-default] (see: ocnus help)" ;;
+    *) die "usage: ocnus task ls <space> [--json], or: ocnus task ls --all [--json], or: ocnus task new <space> <card> [--quick] [--no-focus], or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task, or: ocnus task close <space> <card> [--write-up] --asked <question>, or: ocnus task resume <space> <card> [--no-focus] [--] [<message>], or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json], or: ocnus task report <space> [<period>] [--json], or: ocnus task report --all [<period>] [--json], or: ocnus task findings <space> <repo>, or: ocnus task miss <space> <card> --at <repo>/<path>:<line> (--fix <card> | --revert <commit>), or: ocnus task replay <space> [<card>] [--json], or: ocnus task replay --all [<card>] [--json], or: ocnus task flags <space> [--json], or: ocnus task swept <space> <through>, or: ocnus task asks <space> [--json], or: ocnus task asks --all [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json], or: ocnus task stack <space> <card> [--json], or: ocnus task restack <space> <card> [--onto-default] (see: ocnus help)" ;;
   esac
 }
