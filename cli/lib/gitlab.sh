@@ -71,12 +71,18 @@
 # for GitLab to say it merged, as GitLab from 16.5 merges in the background.
 # It never passes a strategy, so it starts no merge train and turns on no
 # auto-merge.
+#
+# A stacked slice's merge request goes into the slice below's branch, as
+# sdlc-pr opens it, and once the slice below's merge is recorded, the stack
+# pass (stack.sh) rebases its branch onto the default branch and moves it
+# there with mergeRequestUpdate (gitlab_retarget), unless GitLab has moved
+# it there already. GitLab makes no stacks of merge requests that ocnus can
+# link, so none is ever put in one (gitlab_stacks, and FORGE_STACKS in
+# forge.sh).
 # Nothing else changes anything on GitLab.
 #
-# What later slices add fails here, saying it does not work on GitLab yet:
-# stacked slices (gitlab_retarget, gitlab_head_ref and gitlab_stacks,
-# LAB-429) and `task replay` (gitlab_merge_commit, LAB-430). Their callers
-# refuse first, where they can (stack_set, in stack.sh).
+# What a later slice adds fails here, saying it does not work on GitLab yet:
+# `task replay` (gitlab_merge_commit, LAB-430).
 
 # gitlab.com, the GitLab that a plain `glab auth login` signs glab in to,
 # and the one whose version is never asked, as it runs GitLab's newest
@@ -849,32 +855,73 @@ gitlab_merge() {
   done
 }
 
-# --- what later slices add ----------------------------------------------------
+# --- stacked slices -----------------------------------------------------------
 
-# Moving a merge request into another branch (forge_retarget), as the stack
-# pass does for a stacked slice: stacked slices do not work on GitLab yet
-# (LAB-429).
+# Move a merge request into another branch (forge_retarget), as the stack
+# pass does for a stacked slice's once the slice below's merge is recorded:
+# by the mutation mergeRequestUpdate with targetBranch, at the host of its
+# link. The branch it goes into is read first, and one that goes into the
+# branch given already is left as it is: GitLab itself moves the merge
+# requests into the branch of one that merged with its source branch
+# deleted, into the branch that one went into. It fails with why in
+# FORGE_RETARGET_WHY: GitLab's own words when it refuses, in the payload's
+# errors (gitlab_changed), glab's when the call fails, which name how to
+# sign glab in to the host when it refused glab's sign-in (gitlab_query),
+# or that GitLab gives no such merge request.
 #   gitlab_retarget <URL> <the base branch>
 gitlab_retarget() {
-  FORGE_RETARGET_WHY="moving a merge request into another branch $GITLAB_NOT_YET"
-  return 1
+  local url=$1 base=$2 target
+  FORGE_RETARGET_WHY=''
+  if ! gitlab_pull "$url"; then
+    FORGE_RETARGET_WHY="$url is not a merge request on GitLab"
+    return 1
+  fi
+  if ! gitlab_query "$GITLAB_PULL_HOST" 'query($p: ID!, $i: String!) { project(fullPath: $p) { mergeRequest(iid: $i) { targetBranch } } }' \
+    -f "p=$GITLAB_PULL_PATH" -f "i=$GITLAB_PULL_IID"; then
+    FORGE_RETARGET_WHY=${FORGE_WHY:-glab failed}
+    return 1
+  fi
+  if [ "$(jq -r '.data.project | type' <<< "$GITLAB_OUT" 2>/dev/null)" != object ]; then
+    gitlab_missing "$GITLAB_PULL_PATH" "$GITLAB_PULL_HOST"
+    FORGE_RETARGET_WHY=$FORGE_WHY
+    return 1
+  fi
+  target=$(jq -r '.data.project.mergeRequest.targetBranch // empty | strings' <<< "$GITLAB_OUT" 2>/dev/null) || target=''
+  if [ -z "$target" ]; then
+    FORGE_RETARGET_WHY="$(gitlab_at "$GITLAB_PULL_HOST") has no merge request $GITLAB_PULL_IID in $GITLAB_PULL_PATH that glab's sign-in can see"
+    return 1
+  fi
+  [ "$target" != "$base" ] || return 0
+  if ! gitlab_query "$GITLAB_PULL_HOST" 'mutation($p: ID!, $i: String!, $b: String!) { mergeRequestUpdate(input: {projectPath: $p, iid: $i, targetBranch: $b}) { mergeRequest { targetBranch } errors } }' \
+    -f "p=$GITLAB_PULL_PATH" -f "i=$GITLAB_PULL_IID" -f "b=$base" ||
+    ! gitlab_changed mergeRequestUpdate; then
+    FORGE_RETARGET_WHY=${FORGE_WHY:-glab failed}
+    return 1
+  fi
 }
 
-# The ref of a merge request's head for a fetch (forge_head_ref), which only
-# the stack pass reads: stacked slices do not work on GitLab yet (LAB-429),
-# so it prints nothing and fails.
+# The ref where GitLab keeps the head of a merge request, for a fetch from
+# the repo's origin (forge_head_ref): refs/merge-requests/<iid>/head. It
+# fails for any text that is not a link to a merge request on GitLab. Only
+# stack_finish asks for it, for a merge request in a stack on the forge,
+# which none is on GitLab.
 #   gitlab_head_ref <URL>
-gitlab_head_ref() { return 1; }
+gitlab_head_ref() {
+  gitlab_pull "$1" || return 1
+  printf 'refs/merge-requests/%s/head\n' "$GITLAB_PULL_IID"
+}
 
 # Stacks of merge requests (forge_stacks): GitLab has no call that makes
-# one, and stacked slices do not work on GitLab yet (LAB-429), so each way
-# empties what it sets and fails, saying so.
+# one, so each way empties what it sets and fails, saying so, as one that
+# GitLab would not stack. No caller asks, as FORGE_STACKS is 0 on GitLab.
 #   gitlab_stacks of|below|add|unstack <a file> <URL> [...]
 gitlab_stacks() {
-  FORGE_STACK='' FORGE_BASE='' FORGE_BELOW='' FORGE_STACK_KEPT='' FORGE_STACK_REFUSED=0
-  FORGE_STACK_WHY="stacked slices $GITLAB_NOT_YET"
+  FORGE_STACK='' FORGE_BASE='' FORGE_BELOW='' FORGE_STACK_KEPT='' FORGE_STACK_REFUSED=1
+  FORGE_STACK_WHY="GitLab makes no stacks of merge requests"
   return 1
 }
+
+# --- what later slices add ----------------------------------------------------
 
 # The commit a merge request merged as (forge_merge_commit), which only `task
 # replay` asks for: it does not work on GitLab yet (LAB-430).

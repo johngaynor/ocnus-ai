@@ -226,25 +226,255 @@ case_stack_off_holds_the_slice_above() {
 
 # --- the forge on GitLab ----------------------------------------------------
 
-# Stacked slices do not work on GitLab yet. With the forge on GitLab, stack
-# on is refused, saying so, and the file is left as it was; stack off is
-# not. Stacking turned on before the switch stays on, and stack says that
-# slices do not stack there yet.
-case_stack_on_is_refused_on_gitlab() {
-  "$E" install >/dev/null
-  glab_forge
-  local before out f=$HOME/.config/ocnus/settings.json
-  before=$(cksum < "$f")
-  out=$("$E" stack on 2>&1) && fail "stack on exited zero on GitLab: $out"
-  case $out in *'stacked slices do not work on GitLab yet, so stacking was left as it was'*) ;;
-    *) fail "stack on did not say stacked slices do not work on GitLab yet: $out" ;; esac
-  [ "$(cksum < "$f")" = "$before" ] || fail "stack on changed the file on GitLab: $(cat "$f")"
-  "$E" stack off >/dev/null || fail "stack off was refused on GitLab"
-  "$E" forge github >/dev/null || fail "could not go back to GitHub"
-  "$E" stack on >/dev/null || fail "stack on was refused on GitHub"
-  "$E" forge gitlab >/dev/null || fail "could not switch to GitLab with stacking on and no stack open"
+MR1=https://gitlab.com/acme/sub/api/-/merge_requests/7
+MR2=https://gitlab.com/acme/sub/api/-/merge_requests/8
+
+# What GitLab answers about api, acme/sub/api, from now on: the merge
+# requests given, as gl_mr makes them, as one list.
+gl_now() { rm -rf "$TMP/glab/acme_sub_api"; glab_answers acme_sub_api "$(printf '%s\n' "$@" | jq -cs add)"; }
+# The merge request $2 of the branch $1, in GitLab's state $3, into the
+# branch $4, main when left out, with the commit $5 at its head when one is
+# given.
+gl_mr() {
+  mr_answer "$3" "$2" 600 | jq -c --arg b "$1" --arg t "${4:-main}" --arg o "${5:-}" \
+    'map(. + {sourceBranch: $b, targetBranch: $t} + (if $o == "" then {} else {diffHeadSha: $o} end))'
+}
+# The calls that moved a merge request into another branch, a line each.
+gl_retargets() { glab_calls | grep '^graphql retarget ' || true; }
+# The branch GitLab has the merge request $1 going into now.
+gl_target() { jq -r --arg u "$1" 'first(.[] | select(.webUrl == $u)) | .targetBranch' "$TMP/glab/acme_sub_api/1.json"; }
+
+# The space demo as stack_demo makes it, with api's origin on gitlab.com, as
+# acme/sub/api, the forge on GitLab and the stand-in glab, then stacking
+# turned on there; ABC-101 started, with a commit of its own, past its
+# review step, its branch pushed and its merge request open; then a pass of
+# the watch that starts ABC-102 on it, with Linear's answers for both.
+gitlab_stacked_demo() {
+  stack_demo off
+  gitlab_repos api
+  "$E" stack on >/dev/null || fail "stack on was refused on GitLab"
+  start_slice ABC-101 'First slice'
+  commit_in "$W1" one.txt
+  reviewed ABC-101
+  git -C "$W1" push -q -u origin "$B1"
+  pr_waits ABC-101 "$MR1"
+  gl_now "$(gl_mr "$B1" "$MR1" opened)"
+  ANSWERS=()
+  above_answer ABC-101 "[$(waiting_card ABC-102 Todo "$(slice_below ABC-101)" both ABC-100)]"
+  start_answers ABC-102 'Second slice' "$(slice_below ABC-101)"
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+}
+
+# ABC-102, stacked on ABC-101 on GitLab, with a commit of its own, past its
+# review step, its branch pushed and its merge request open into ABC-101's
+# branch; then ABC-101's merge request merged on GitLab, into main, and
+# ABC-102's still into ABC-101's branch, or into $1, as when GitLab has
+# moved it.
+gitlab_below_merges_demo() {
+  gitlab_stacked_demo
+  commit_in "$W2" two.txt
+  git -C "$W2" push -q -u origin "$B2"
+  reviewed ABC-102
+  pr_waits ABC-102 "$MR2"
+  merge_on_origin "$API" "$B1"
+  gl_now "$(gl_mr "$B1" "$MR1" merged)" "$(gl_mr "$B2" "$MR2" opened "${1:-$B1}")"
+}
+
+# Slices stack on GitLab too. With the forge on GitLab, stack on is taken,
+# and stack says how a slice stacks there, naming no stack on GitLab. A pass
+# of the watch starts the slice above on the slice below's branch, as on
+# GitHub, and task stack names it. Its merge request, opened with pr open
+# --base that branch, goes into it. GitLab makes no stacks that ocnus can
+# link, so the pass after it asks gh nothing, notes nothing under merges/
+# and says nothing of a stack, and the card is in no stack on the forge.
+case_stack_on_gitlab_starts_the_slice_above_on_the_slice_below() {
+  stack_demo off
+  gitlab_repos api
+  local out f=$HOME/.config/ocnus/settings.json
+  out=$("$E" stack on 2>&1) || fail "stack on was refused on GitLab: $out"
+  case $out in "Stacking is on now."*"has its merge request moved into the default branch once the one below has merged."*) ;;
+    *) fail "stack on did not say stacking is on, as it works on GitLab: $out" ;; esac
+  [ "$(jq -c .stack "$f")" = true ] || fail "stack on did not write \"stack\": true: $(cat "$f")"
   out=$("$E" stack 2>&1) || fail "stack exited non-zero on GitLab: $out"
-  case $out in "Stacking is on, but slices do not stack on GitLab yet"*) ;; *) fail "stack did not say slices do not stack on GitLab yet: $out" ;; esac
+  case $out in "Stacking is on: "*"Its merge request goes into the slice below's branch, and moves into the default branch once the one below has merged."*) ;;
+    *) fail "stack does not say how a slice stacks on GitLab: $out" ;; esac
+  case $out in *'do not stack'* | *'in a stack on'*) fail "stack says slices do not stack on GitLab, or that GitLab stacks them: $out" ;; esac
+  start_slice ABC-101 'First slice'
+  commit_in "$W1" one.txt
+  reviewed ABC-101
+  git -C "$W1" push -q -u origin "$B1"
+  pr_waits ABC-101 "$MR1"
+  gl_now "$(gl_mr "$B1" "$MR1" opened)"
+  ANSWERS=()
+  above_answer ABC-101 "[$(waiting_card ABC-102 Todo "$(slice_below ABC-101)" both ABC-100)]"
+  start_answers ABC-102 'Second slice' "$(slice_below ABC-101)"
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  case $MERGES_OUT in *'ABC-102 was started'*) ;; *) fail "the pass did not start the slice above on GitLab: $MERGES_OUT" ;; esac
+  [ "$(branch_of "$W2" 2>&1)" = "$B2" ] || fail "the slice above has no worktree on $B2: $(ls "$T" 2>&1)"
+  [ "$(head_of "$W2")" = "$(head_of "$W1")" ] || fail "the slice above's branch was not cut from the slice below's"
+  out=$("$E" task stack demo ABC-102 2>&1) || fail "task stack exited non-zero: $out"
+  case $out in
+    "ABC-102 is stacked on ABC-101. Each repo's branch sits on its base, and its merge request goes into it:"$'\n'"  api        $B1 at $(head_of "$W1" | cut -c1-12)") ;;
+    *) fail "task stack does not say where api's branch sits: $out" ;;
+  esac
+  # Its merge request goes into the slice below's branch.
+  commit_in "$W2" two.txt
+  git -C "$W2" push -q -u origin "$B2"
+  reviewed ABC-102
+  printf 'The second slice.\n' > "$TMP/body"
+  glab_reset_calls
+  out=$("$E" pr open demo ABC-102 api --base "$B1" --title 'Second slice' --body-file "$TMP/body" 2>&1) ||
+    fail "pr open exited non-zero: $out"
+  [ "$out" = "$MR2" ] || fail "pr open did not print the merge request it opened: $out"
+  [ "$(glab_calls | grep '^graphql create ')" = "graphql create acme/sub/api $B2:$B1" ] ||
+    fail "pr open did not open the merge request into the slice below's branch: $(glab_calls)"
+  [ "$(gl_target "$MR2")" = "$B1" ] || fail "GitLab has the merge request going into $(gl_target "$MR2")"
+  # No stack is made, asked for or noted.
+  pr_waits ABC-102 "$MR2"
+  ANSWERS=()
+  above_answer ABC-102
+  linear_next "${ANSWERS[@]}"
+  rm -f "$TMP/gh-calls.log"
+  merges_pass
+  [ -z "$(gh_calls)" ] || fail "the pass asked gh on GitLab: $(gh_calls)"
+  case $MERGES_OUT in *[Ss]tack*) fail "the pass speaks of a stack on GitLab: $MERGES_OUT" ;; esac
+  [ ! -e "$HOME/.config/ocnus/merges/demo/ABC-102.unstacked" ] ||
+    fail "noted that GitLab would not stack the merge request: $(cat "$HOME/.config/ocnus/merges/demo/ABC-102.unstacked")"
+  [ -z "$(gl_retargets)" ] || fail "moved the merge request while the one below is open: $(gl_retargets)"
+  [ "$(gl_target "$MR2")" = "$B1" ] || fail "the merge request goes into $(gl_target "$MR2") now"
+  out=$("$E" task stack demo ABC-102 --json 2>&1) || fail "task stack --json exited non-zero: $out"
+  [ "$out" = "{\"space\":\"demo\",\"card\":\"ABC-102\",\"below\":\"ABC-101\",\"repos\":[{\"repo\":\"api\",\"base\":\"$B1\",\"commit\":\"$(head_of "$W1")\"}]}" ] ||
+    fail "task stack --json does not say ABC-102 sits on ABC-101's branch alone: $out"
+  [ "$(stacks_listed | jq -c '."ABC-102"')" = "$(stack_is '"ABC-101"' null false false)" ] ||
+    fail "task ls --json does not give ABC-102 a stack in no stack on GitLab: $(stacks_listed)"
+}
+
+# Once the merge request below merges on GitLab, ocnus's watch records its
+# merge, and in the same pass moves the one above into the default branch:
+# it rebases the slice's own commits onto the default branch, pushes its
+# branch with lease, and moves its merge request into the default branch
+# with mergeRequestUpdate. The next pass leaves it as it is.
+case_stack_moves_the_merge_request_on_gitlab_once_the_one_below_merges() {
+  gitlab_below_merges_demo
+  local before
+  before=$(on_origin "$API" "$B2")
+  ANSWERS=()
+  above_answer ABC-102
+  merge_answers ABC-101
+  linear_next "${ANSWERS[@]}"
+  glab_reset_calls
+  merges_pass
+  [ "$(merged_rows ABC-101)" = 1 ] || fail "did not record the merge below: $MERGES_OUT"
+  [ "$(gl_retargets)" = "graphql retarget acme/sub/api!8 main" ] || fail "did not move the merge request above into main: $(glab_calls)"
+  [ "$(gl_target "$MR2")" = main ] || fail "GitLab has the merge request going into $(gl_target "$MR2")"
+  git -C "$W2" fetch -q origin
+  git -C "$W2" merge-base --is-ancestor origin/main HEAD || fail "did not put the slice above on main: $MERGES_OUT"
+  [ "$(own_commits "$W2" origin/main)" = 'change two.txt' ] ||
+    fail "the slice above holds other commits than its own on main: $(own_commits "$W2" origin/main)"
+  [ "$(on_origin "$API" "$B2")" = "$(head_of "$W2")" ] || fail "did not push the rebased branch"
+  [ "$(on_origin "$API" "$B2")" != "$before" ] || fail "the branch on GitLab is as it was"
+  case $MERGES_OUT in
+    *"ABC-102 in 'demo': ABC-101 has merged, so api: on main at "*", rebased and pushed, and its merge request moved into main"*) ;;
+    *) fail "the watch did not say what it did: $MERGES_OUT" ;;
+  esac
+  [ "$("$E" task stack demo ABC-102 --json | jq -r '.repos[0].base')" = main ] || fail "task stack does not say api is on main"
+  [ "$(merged_rows ABC-102)" = 0 ] || fail "recorded the merge of the slice above"
+  linear_next
+  glab_reset_calls
+  merges_pass
+  [ -z "$(gl_retargets)" ] || fail "moved the merge request again: $(gl_retargets)"
+}
+
+# GitLab moves the merge requests into the branch of one that merged with
+# its source branch deleted itself, into the branch that one went into. Once
+# the merge below is recorded, the watch rebases the slice's branch onto the
+# default branch and pushes it with lease, as ever, but leaves its merge
+# request as it is, into the default branch, with no mergeRequestUpdate, and
+# records the branch on the default branch.
+case_stack_leaves_a_merge_request_gitlab_moved() {
+  gitlab_below_merges_demo main
+  ANSWERS=()
+  above_answer ABC-102
+  merge_answers ABC-101
+  linear_next "${ANSWERS[@]}"
+  glab_reset_calls
+  merges_pass
+  [ "$(merged_rows ABC-101)" = 1 ] || fail "did not record the merge below: $MERGES_OUT"
+  case $(glab_calls) in *'graphql view acme/sub/api!8'*) ;; *) fail "did not ask GitLab where the merge request goes: $(glab_calls)" ;; esac
+  [ -z "$(gl_retargets)" ] || fail "moved a merge request that GitLab moved: $(gl_retargets)"
+  git -C "$W2" fetch -q origin
+  [ "$(own_commits "$W2" origin/main)" = 'change two.txt' ] ||
+    fail "did not rebase the slice above onto main: $(own_commits "$W2" origin/main)"
+  [ "$(on_origin "$API" "$B2")" = "$(head_of "$W2")" ] || fail "did not push the rebased branch"
+  [ "$("$E" task stack demo ABC-102 --json | jq -r '.repos[0].base')" = main ] || fail "task stack does not say api is on main: $MERGES_OUT"
+}
+
+# A move that GitLab refuses, in the payload's errors, is one the watch
+# makes again at its next pass, as one GitHub refuses: the branch is on the
+# default branch and pushed, the merge request is left as GitLab has it,
+# nothing is recorded, and the watch says GitLab's words. It wakes no agent.
+# Once GitLab takes it, the next pass moves it and records the branch there.
+# A rebase that conflicts wakes the agent once, as on GitHub, in GitLab's
+# words.
+case_stack_tries_a_move_gitlab_refuses_again() {
+  gitlab_below_merges_demo
+  echo 'Another open merge request already exists for this source branch: !9' > "$TMP/glab/acme_sub_api/update.err"
+  agent_is idle
+  ANSWERS=()
+  above_answer ABC-102
+  merge_answers ABC-101
+  linear_next "${ANSWERS[@]}"
+  glab_reset_calls
+  merges_pass
+  [ "$(merged_rows ABC-101)" = 1 ] || fail "did not record the merge below: $MERGES_OUT"
+  [ "$(gl_retargets)" = "graphql retarget acme/sub/api!8 main" ] || fail "did not ask GitLab to move the merge request: $(glab_calls)"
+  [ "$(gl_target "$MR2")" = "$B1" ] || fail "the merge request goes into $(gl_target "$MR2") though GitLab refused"
+  case $MERGES_OUT in
+    *"ABC-102 in 'demo': api's $B2 is on main now, but GitLab did not move its merge request, $MR2, there: Another open merge request already exists for this source branch: !9 Trying again at the next pass."*) ;;
+    *) fail "the watch did not say GitLab refused the move: $MERGES_OUT" ;;
+  esac
+  [ "$(on_origin "$API" "$B2")" = "$(head_of "$W2")" ] || fail "did not push the rebased branch"
+  [ "$("$E" task stack demo ABC-102 --json | jq -r '.repos[0].base')" = "$B1" ] || fail "recorded api on main, though its merge request was not moved"
+  [ -z "$(sends)" ] || fail "woke the agent for a move GitLab refused: $(sends)"
+  rm -f "$TMP/glab/acme_sub_api/update.err"
+  linear_next
+  glab_reset_calls
+  merges_pass
+  [ "$(gl_retargets)" = "graphql retarget acme/sub/api!8 main" ] || fail "did not move the merge request at the next pass: $(glab_calls)"
+  [ "$(gl_target "$MR2")" = main ] || fail "GitLab has the merge request going into $(gl_target "$MR2")"
+  [ "$("$E" task stack demo ABC-102 --json | jq -r '.repos[0].base')" = main ] || fail "task stack does not say api is on main: $MERGES_OUT"
+  [ -z "$(sends)" ] || fail "woke the agent: $(sends)"
+}
+
+# A rebase onto the default branch that conflicts, once the merge request
+# below has merged on GitLab, leaves the worktree as it was and the merge
+# request where it goes, and wakes the agent once, in GitLab's words, as on
+# GitHub.
+case_stack_wakes_the_agent_once_for_a_conflict_on_gitlab() {
+  gitlab_below_merges_demo
+  commit_on_origin "$API" main two.txt 'not what the slice wrote'
+  agent_is idle
+  local head before
+  head=$(head_of "$W2") before=$(on_origin "$API" "$B2")
+  ANSWERS=()
+  above_answer ABC-102
+  merge_answers ABC-101
+  linear_next "${ANSWERS[@]}"
+  glab_reset_calls
+  merges_pass
+  [ "$(merged_rows ABC-101)" = 1 ] || fail "did not record the merge below: $MERGES_OUT"
+  [ "$(head_of "$W2")" = "$head" ] || fail "left the worktree on another commit: $MERGES_OUT"
+  [ "$(on_origin "$API" "$B2")" = "$before" ] || fail "pushed the branch"
+  [ -z "$(gl_retargets)" ] || fail "moved the merge request: $(gl_retargets)"
+  case $(sends) in
+    "send t1 ocnus-merges: $MR2 could not be moved into its default branch once the merge request below it merged: rebasing api's $B2 onto main conflicts in two.txt, so it was left as it was. Bring it up to date with ocnus task restack demo ABC-102, as sdlc-pr says.") ;;
+    *) fail "did not wake the agent once, in GitLab's words: $(sends)" ;;
+  esac
+  linear_next
+  merges_pass
+  [ "$(sends | grep -c '')" = 1 ] || fail "woke the agent again: $(sends)"
 }
 
 # The forge is not switched while a stack is open: the slices' branches sit
