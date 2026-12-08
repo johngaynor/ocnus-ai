@@ -950,6 +950,45 @@ case_task_new_quick_starts_when_the_label_cannot_be_written() {
   [ "$(curl_count)" = 2 ] || fail "asked Linear $(curl_count) times for a team with no quick label, not twice: $(curl_calls)"
 }
 
+# The first message of the last tab task new opened.
+last_task() { last_call | sed 's/^do tab\.new //' | jq -r '.task'; }
+
+# A card labelled quick whose quick step handed it on to the full write-up,
+# as when it failed a quick test, is written up in full by a plain task new,
+# as Start runs it, whatever its label says, and its new row says the quick
+# step decided it. So is it by each task new run again before that write-up
+# is approved, as when its tab was closed, though the write-up's own rows
+# come between. --quick still gives the quick path. A quick step that asks
+# again ends it, and so does the start of the task the approval makes: the
+# label picks the quick path again.
+case_task_new_writes_up_in_full_a_card_its_quick_step_handed_on() {
+  card_demo
+  linear_has_card ABC-1 X feat '' quick
+  records_row ABC-1 demo new done quick
+  records_row ABC-1 demo quick done define
+  "$E" task new demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
+  [ "$(last_task)" = "$(first_message ABC-1)" ] ||
+    fail "a card its quick step handed on took the quick path: $(last_call)"
+  [ "$(new_row ABC-1 summary)" = "Took the full write-up, since its quick step handed it on to one." ] ||
+    fail "the new row does not say the quick step decided the path: $(new_row ABC-1 summary)"
+  start_logged ABC-1 || fail "the log does not start the full write-up: $(log_of ABC-1)"
+  records_row ABC-1 demo define done plan
+  "$E" task new demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task new run again exited non-zero: $(cat "$TMP/err")"
+  [ "$(last_task)" = "$(first_message ABC-1)" ] ||
+    fail "task new run again before the write-up was approved took the quick path: $(log_of ABC-1)"
+  "$E" task new demo ABC-1 --quick >/dev/null 2>"$TMP/err" || fail "task new --quick exited non-zero: $(cat "$TMP/err")"
+  [ "$(last_task)" = "$(quick_message ABC-1)" ] || fail "--quick did not give the quick path: $(last_call)"
+  records_row ABC-1 demo quick needs-human ''
+  "$E" task new demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
+  [ "$(last_task)" = "$(quick_message ABC-1)" ] ||
+    fail "the label did not pick the quick path once a quick step asked again: $(log_of ABC-1)"
+  records_row ABC-1 demo quick done define
+  start_recorded ABC-1
+  "$E" task new demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
+  [ "$(last_task)" = "$(quick_message ABC-1)" ] ||
+    fail "the label did not pick the quick path once the card's task had started: $(log_of ABC-1)"
+}
+
 # A research card has no write-up, so it takes no quick path: task new
 # --quick stops before anything is made, says why and what to run, and opens
 # no tab, makes no task and records no start. An option task new does not

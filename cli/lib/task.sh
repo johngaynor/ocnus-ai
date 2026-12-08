@@ -352,6 +352,22 @@ open_agent_tab() {
   AGENT_TERMINAL=$(json_value address "$out")
 }
 
+# Whether a card's quick step has handed it on to the full write-up: the
+# latest of its quick and start rows is quick done, with define next, as the
+# quick step records it when the card fails a quick test or the human takes
+# the full write-up instead. The rows of that write-up, new among them, leave
+# it so, and the start of the task its approval makes ends it, as for a build
+# step's hand-back (handed_back, in close.sh). So does a quick step run again,
+# with --quick, that asks or hands on to start. Without the store, it has
+# not.
+#   quick_handed_on <space> <card ID, in upper case>
+quick_handed_on() {
+  have_sqlite && [ -f "$STORE" ] || return 1
+  [ "$(store "$STORE" "select coalesce((select step = 'quick' and status = 'done' and next = 'define'
+    from handoffs where space = $(sql_str "$1") and card = $(sql_str "$2") and step in ('quick', 'start')
+    order by id desc limit 1), 0);" 2>/dev/null)" = 1 ]
+}
+
 # Start writing a card up: a tab in the space, in the space's folder, running
 # an agent whose first message names the card and the skills. The tab is a
 # terminal in herdr-core, opened by the Herdr app while it is open, and by
@@ -417,6 +433,13 @@ open_agent_tab() {
 # run again before then, as when its tab was closed, writes it up in full
 # too, though its latest row is then a new one (handed_back without latest).
 #
+# A card whose quick step handed it on to the full write-up, as when it
+# failed a quick test, is written up in full without --quick, whatever its
+# Flow label says, until the approval at the end of that write-up starts its
+# task (quick_handed_on), so that a quick label, the human's or the one
+# --quick put on, never sends it back to the quick step, which would refuse
+# it for the sections the write-up has made.
+#
 # With --no-focus, the card's tab opens without Herdr showing it, nor the
 # space it is in, and Herdr keeps showing what it shows (open_agent_tab):
 # the card list and the Cards panel start a card so while the Dashboard
@@ -478,6 +501,8 @@ task_new() {
       how="Took the quick path, since task new was given --quick and the card's $FLOW_GROUP label is quick."
   elif [ "$back" = 1 ] || handed_back "$name" "$card"; then
     how="Took the full write-up, since its build step handed it back for one."
+  elif [ "$CARD_FLOW" = quick ] && quick_handed_on "$name" "$card"; then
+    how="Took the full write-up, since its quick step handed it on to one."
   elif [ "$CARD_FLOW" = quick ]; then
     skills=$QUICK_SKILLS first=$QUICK_PROMPT kind=quick
     how="Took the quick path, since the card's $FLOW_GROUP label is quick."

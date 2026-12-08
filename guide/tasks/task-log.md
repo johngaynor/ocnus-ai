@@ -103,6 +103,7 @@ Its `summary:` says which path it took and what decided it:
 | `Took the quick path, since task new was given --quick and the card's Flow label is quick.` | `task new` was run with `--quick` on a card with the `quick` label of the `Flow` group. |
 | `Took the quick path, since the card's Flow label is quick.` | The card has the `quick` label of the `Flow` group, and `task new` was run without `--quick`, as Start runs it (see [Tasks: quick cards](quick-cards.md#the-quick-label)). |
 | `Took the full write-up, since its build step handed it back for one.` | The card's build step handed it back for the full write-up, whatever its label says. |
+| `Took the full write-up, since its quick step handed it on to one.` | The card has the `quick` label of the `Flow` group, and its quick step handed it on to the full write-up, as when it failed a quick test, before its approval started its task. |
 | `Took the full write-up, since neither the card's Flow label nor --quick asked for the quick path.` | Neither did. |
 | `Took the research path, since the card is typed research.` | The card is typed `research` in Linear. |
 

@@ -16,7 +16,7 @@ ocnus task new my-space ABC-122
 
 With `--quick`, the agent writes a small card up in one short step, the quick step, in place of the three skills, and then always asks you to approve it, whatever the breakdown approval says (see [Tasks: quick cards](quick-cards.md)).
 A card that fails a quick test, or that you want in full, gets the full write-up in the same tab.
-A card with the `quick` label of the `Flow` group in Linear takes the quick path without `--quick`, as `--quick` gives it, but for a card its build step handed back for the full write-up, which is written up in full (see [Tasks: quick cards](quick-cards.md#the-quick-label)).
+A card with the `quick` label of the `Flow` group in Linear takes the quick path without `--quick`, as `--quick` gives it, but for a card its build step handed back for the full write-up, or its quick step handed on to it, which is written up in full (see [Tasks: quick cards](quick-cards.md#the-quick-label)).
 `--quick` puts that label on a card that has no label in the `Flow` group, in Linear, before the agent starts, and when it cannot, as with no Linear key saved, the card takes the quick path all the same, with a note saying why the label was not written.
 `task log` says under the card's `new` row which path it took and what decided it (see [Tasks: `task log`](task-log.md#the-new-row)).
 Without `--quick` or the label, `sdlc-define`, the first of the three skills, offers the quick path itself: it hands a card that looks small enough on to the quick step, which writes it up and asks you to approve it the same way, whatever the breakdown approval says.
