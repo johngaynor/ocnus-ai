@@ -599,7 +599,7 @@ task_new() {
   # were not read, after it.
   [ -z "$unmarked" ] || unread="${unread:+$unread }Did not put the quick label of the $FLOW_GROUP group on the card: $unmarked."
   record_start "$name" "$card" "${kind:-define}" "$how" "$unread"
-  session_record "$name" "$card" write-up "$HARNESS" "$SESSION"
+  session_record "$name" "$card" write-up "$HARNESS" "$SESSION" "$(profile_hash "$profile")"
   # An agent is open now, so recording, when it is on, starts (host.sh), and
   # ocnus's watch on the merges, while a card waits on one or its catch-up
   # is due (merges.sh).
@@ -1337,7 +1337,7 @@ task_build() {
   # it on the API (profile_args).
   # Recorded before the agent takes this command's place, since nothing runs
   # after it.
-  session_record "$name" "$card" build "$HARNESS" "$SESSION"
+  session_record "$name" "$card" build "$HARNESS" "$SESSION" "$(profile_hash "$BUILD_PROFILE")"
   exec ${AGENT_ENV[@]+"${AGENT_ENV[@]}"} "$HARNESS" ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"} \
     ${SESSION_ARGS[@]+"${SESSION_ARGS[@]}"} "$prompt"
 }

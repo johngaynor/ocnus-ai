@@ -5,6 +5,7 @@ Agents lists the cards running now, and the parked ones, which wait on you with 
 In Agents, a card built on another running card, as a stacked slice is on the slice below, is drawn under it.
 In Linear, a slice in a stack says how its stack stands, and the one that can be merged now says so.
 A row in Agents has Close once the card's session has nothing left to do, in its write-up phase, for research or in its build phase.
+A running card whose agent is out of date says so under its title, naming `ocnus task restart`.
 A click on a running card opens its agent on the right, and a click on a parked card resumes its agent first.
 A search box at its top narrows the view to the cards whose ID, title or row has what you type.
 See [The card list](#the-card-list).
@@ -98,6 +99,10 @@ It shows the cards of the space that is showing in two views, so that you can te
 - **Start runs `ocnus task new <space> <card>`**, as Start does in the Cards panel: one card starts at a time, the button reads Starting… until the command is done, and if it fails, a notification shows what it said.
   Once the card's tab is open, its row is a running one.
   A card with the `quick` label of the `Flow` group in Linear takes the quick path then, as `task new --quick` gives it, so the label you put on the card when you make it or groom it picks its path (see [Tasks: quick cards](../../../guide/tasks/quick-cards.md#the-quick-label)).
+- **A row says when its card's agent is out of date**, in either view: its agent is in its tab and started before its phase's profile last changed, as after an `ocnus update` that changed what the profile gives an agent.
+  The line under its title then starts with `out of date: ocnus task restart <space> <card>`, the command that starts the card's session afresh on the profile as it is now (see [Tasks: `task restart`](../../../guide/tasks/task-restart.md)), before the note naming the card it is built on and the line about its parent.
+  An update that leaves the profile as it was marks no row, and the mark goes once a fresh session starts, or the session is continued, on the profile as it is now, as `task log` tells it (see [Tasks: `task log`](../../../guide/tasks/task-log.md)).
+  A card that `task restart` would refuse, such as one that has merged with its agent still in its tab, is not marked.
 - **A row with no button is not one to start here**: a card that is approved or further on never has Start, and a parent's row has none.
   Starting again a card whose agent has stopped is for its tab, or for `task build --continue` (see [Tasks: `task start`](../../../guide/tasks/task-start.md#the-tab-and-the-agent)).
 - **Close puts away a session with nothing left to do**, from the card's row in Agents.

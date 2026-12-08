@@ -10,3 +10,11 @@
   `task restart` ends the card's session of the phase it is in and starts a fresh one in its tab, which records a row of its own, so that the fresh session is the newest of its phase, and the old one's transcript is kept (see [Tasks: `task restart`](../../../guide/tasks/task-restart.md)).
   `task log <space> <card> --json` gives the card's `sessions`, oldest first, each with its `session` ID, its `phase` and `at`, when it was started, for the rows that have a session: `[]` for a card with none, with no store, and for a store made before sessions were, which `task log` leaves as it is.
   The list with no card has none.
+- **Each session notes the profile it started on.**
+  A row's `profile` is the SHA-256 of the phase profile's file in `~/.claude/agents` as the agent starts on it: `ocnus-write-up.md`, `ocnus-research.md` for a research card, or `ocnus-build.md`.
+  The first start that records it gives a store made before it the column.
+  `task build --continue` and `task resume` set the row of the session they continue to the hash of the profile as it is then, since `claude` starts on it again, and `task restart` records its fresh session with the hash of the profile it starts on.
+  Another harness, which starts with no profile, is recorded with none.
+  `task log` marks a card out of date while an agent is in its tab, the newest session of the phase it is in holds a hash other than the one its profile has now, and `task restart` would start it afresh (see [Tasks: `task log`](../../../guide/tasks/task-log.md)).
+  The hash is of the profile's text, so a profile written again as it was, as npm writes every file at each `ocnus update`, marks nothing.
+  A row with no hash, recorded before ocnus recorded it, is never marked, and `task log` adds no column to a store it reads.

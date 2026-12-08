@@ -974,6 +974,9 @@ cards_sql() {
 # in Herdr shows of it, its stand, running, parked, word, mark and need, and
 # whether its row has Close and a close waits for it, close and closing
 # (cards_sql);
+# whether its agent is out of date, outdated, true when an agent in its tab
+# started before its phase's profile last changed (agents_table), which the
+# plain list says after where the card stands, as `, out of date`;
 # the card it is built on, below, the slice below a stacked slice and null
 # for any other card (stack_below_sql, in stack.sh), which the card list
 # draws its row under; and then counts: the eight steps in order, each with
@@ -1002,7 +1005,8 @@ log_cards() {
             'word', s.word, 'mark', s.mark, 'need', s.need,
             'below', $(stack_below_sql "$name" latest.card),
             'close', json(case when s.close then 'true' else 'false' end),
-            'closing', json(case when s.closing then 'true' else 'false' end)) as c
+            'closing', json(case when s.closing then 'true' else 'false' end),
+            'outdated', json(case when coalesce(agents.outdated, 0) <> 0 then 'true' else 'false' end)) as c
           from latest left join agents using (card) join told t on t.part = 2 and t.card = latest.card
             join shows s on s.card = latest.card
           order by at desc, latest.id desc)),
@@ -1017,7 +1021,8 @@ log_cards() {
   local sep=$'\x1f' found='' count=0 card state for total
   if [ -e "$STORE" ]; then
     found=$(log_read "$name" "$list" "
-      select latest.card, coalesce(json_extract(agent, '\$.label'), state),
+      select latest.card, coalesce(json_extract(agent, '\$.label'), state)
+          || case when coalesce(agents.outdated, 0) <> 0 then ', out of date' else '' end,
         coalesce(json_extract(agent, '\$.for'), $(sql_took since)),
         coalesce(t.total_text, 'tokens not recorded')
       from latest left join agents using (card) join told t on t.part = 2 and t.card = latest.card
@@ -1076,8 +1081,10 @@ log_all() {
 # List a card's hand-offs, oldest first, with how long each step took and
 # what its agents used: a tokens line under each row, then what the step the
 # card is in has used so far, and the card in all, which says when it is not
-# the whole card's. A card with nothing recorded says so once. With no card,
-# list the space's cards instead. With --json, the same view as one line of
+# the whole card's, then what its agent is doing, and, when its agent is out
+# of date, a line naming its profile and `ocnus task restart` (agents_table).
+# A card with nothing recorded says so once. With no card, list the space's
+# cards instead. With --json, the same view as one line of
 # JSON: each of steps has tokens and cost, each null when not recorded;
 # current is the step the card is in and what it has used since the latest
 # row, null once the card has merged; spent is the rows' figures and
@@ -1246,5 +1253,11 @@ task_log() {
   # (agents_table). An agent is only ever worked out with jq to hand.
   if [ "$count" -gt 0 ] && [ -n "$AGENT_NOW" ]; then
     printf '    now: %s\n' "$AGENT_NOW"
+  fi
+  # And whether its agent started on its phase's profile as it was before it
+  # last changed, with the command that starts it afresh on the profile now.
+  if [ "$count" -gt 0 ] && [ -n "$AGENT_OUTDATED" ]; then
+    printf '    out of date: its agent started before the %s profile last changed. For a fresh session on it, run: ocnus task restart %s %s\n' \
+      "$AGENT_OUTDATED" "$name" "$card"
   fi
 }
