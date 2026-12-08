@@ -286,7 +286,8 @@ comments_sent() {
     jq -r '.variables.input | "\(.issueId)\t\(.body)"' 2>/dev/null || true
 }
 # The calls that asked Linear to remove or change a relation between two
-# cards, one line each. Nothing in ocnus does either.
+# cards, one line each. Only linear unrelate removes one, of the kind related
+# alone, and nothing in ocnus changes one.
 relations_changed() { curl_calls | grep -E 'issueRelation(Delete|Update)' || true; }
 
 # --- the chain --------------------------------------------------------------

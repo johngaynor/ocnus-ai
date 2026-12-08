@@ -217,6 +217,12 @@ Usage:
   ocnus linear comment <card>          comment on a card, whatever its status, an archived one too,
                                        with the comment on stdin, and leave the rest of the card as
                                        it is
+  ocnus linear relate <card> <other>...
+                                       relate a card to each other card, whatever its status, an
+                                       archived one too, skipping one it is related to already
+  ocnus linear unrelate <card> <other>...
+                                       remove the "related" link between a card and each other
+                                       card, an archived one too; it removes no blocker
   ocnus linear new <space> [--team <team>] [--related <card>]... [--json] <title>
                                        make a card in the space's Linear team, in its Backlog, with
                                        the title and the description on stdin; in a space with
