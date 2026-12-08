@@ -306,7 +306,9 @@ case_guard_refuses_brainstorm() {
 # for its Brainstorm chats, and records the chats it finds, and may make
 # the record again with a kind for each row, so `orchestrate` is refused,
 # with --json or without, and for a space whose chat runs too, and so are
-# --new, --close and --show. So is --dashboard, which it refuses itself.
+# --new, --close and --show. So is each of them with --dashboard in the
+# space's place, for the Dashboard's Orchestrate chats, which makes the
+# Dashboard's folder and trusts it.
 case_guard_refuses_orchestrate() {
   guard_machine
   refused orchestrate demo
@@ -322,7 +324,13 @@ case_guard_refuses_orchestrate() {
   refused orchestrate demo --close chO
   refused orchestrate demo --show chO --json
   refused orchestrate nope
+  # The Dashboard's Orchestrate chats, which --dashboard starts, records and
+  # ends as it does a space's.
+  refused orchestrate --dashboard
   refused orchestrate --dashboard --json
+  refused orchestrate --dashboard --new --json
+  refused orchestrate --dashboard --close chO
+  refused orchestrate --dashboard --show chO --json
 }
 
 # Saving a usage reading changes the usage file, and with its agent's words

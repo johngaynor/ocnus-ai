@@ -3,9 +3,11 @@
 Each space has one or more Orchestrate chats beside its Brainstorm chats: Claude chats of its own, each its own conversation, outside the card flow, which tell you what is stuck in the space and why, and make and change cards when you ask.
 On the `vibe` layout they are in the chat place, under the card list, under the `Orchestrate` pill, beside the `Brainstorm` pill of the space's Brainstorm chats (see [Tasks: the Brainstorm chat](the-brainstorm-chat.md)).
 A click on a pill shows that kind's row of tabs, at the chat of that kind that showed last, and you type to the chat that shows and read its answers there.
+The Dashboard has Orchestrate chats of its own, which are no space's: each tells you what is stuck in every space, and makes a card in the space you say (see [The Dashboard's Orchestrate chats](#the-dashboards-orchestrate-chats)).
 
 ```sh
 ocnus orchestrate <space> [--new | --close <chat> | --show <chat>] [--json]
+ocnus orchestrate --dashboard [--new | --close <chat> | --show <chat>] [--json]
 ```
 
 - **It is a second kind of the chats `ocnus brainstorm` runs.**
@@ -41,6 +43,29 @@ ocnus orchestrate <space> [--new | --close <chat> | --show <chat>] [--json]
 - **It changes nothing in the space's repos.**
   It reads their code as much as helps, and never edits, commits, branches or pushes: they are the copies every task's worktree is made from.
 - **It is no task and no agent**, as a Brainstorm chat is: it has no card, records no hand-off and runs no `sdlc-` skill, and its terminal has neither `ocnus.space` nor `ocnus.card`.
-- **The Dashboard has none yet.**
-  While the Dashboard shows, the chat place has the Dashboard's Brainstorm chats alone, under its title, `Brainstorm`, with no pills, and `ocnus orchestrate --dashboard` says that the Dashboard has no Orchestrate chat yet, and starts nothing.
-- **A worktree's copy of ocnus refuses `orchestrate`**, with each of its options, as it refuses `brainstorm`, since it starts a chat and records the chats it finds.
+- **A worktree's copy of ocnus refuses `orchestrate`**, with each of its options and with `--dashboard`, as it refuses `brainstorm`, since it starts a chat and records the chats it finds.
+
+## The Dashboard's Orchestrate chats
+
+While the Dashboard shows on `vibe`, the chat place has the same two pills as in a space, `Brainstorm` and `Orchestrate`, over the Dashboard's own chats of each kind, which are no space's (see [The Dashboard](../../herdr/guide/the-dashboard.md)).
+The header says `Dashboard` where it says a space's name, then `Claude · not in the card flow`, whichever pill is picked.
+They work as a space's do: one starts by itself when none is running, a click on a pill or a tab shows its chat, `+` starts another, and × ends one for good.
+
+- **The mod runs `ocnus orchestrate --dashboard`.**
+  It runs `ocnus orchestrate --dashboard --json` after `ocnus brainstorm --dashboard --json`, where it runs both commands for a space, and `--new`, `--close <chat>` and `--show <chat>` after `--dashboard` as after a space.
+  The answer has `"dashboard":true` in place of the space, as `{"dashboard":true,"kind":"orchestrate","picked":"orchestrate","showing":"ch…","chats":[{"id":"ch…","terminal":"t9","name":"orchestrate: new"}]}`, and `picked` is the Dashboard's own pill, apart from every space's.
+- **They are kept apart**, as the Dashboard's Brainstorm chats are (see [The Dashboard's chats](the-brainstorm-chat.md#the-dashboards-chats)).
+  `ocnus orchestrate` keeps them under the key `_dashboard`: in its record, with the kind `orchestrate`, in their labels `ocnus.brainstorm=_dashboard` and `ocnus.brainstorm.kind=orchestrate`, and in their names in herdr-core, `orchestrate-_dashboard` for chat 1 and `orchestrate-_dashboard-<n>` after it.
+  So no space's command lists them, `ocnus orchestrate --dashboard` lists none of a space's chats and none of the Dashboard's Brainstorm chats, and `--close` and `--show` refuse a chat that is not one of them.
+- **Each runs in a tab of the Dashboard's Herdr space**, in the Dashboard's folder, `~/.config/ocnus/dashboard`, as the Dashboard's Brainstorm chats do.
+  Like a space's chats, they keep running while another space shows, and come back after a restart of the machine with their conversations.
+- **What each is told.**
+  It starts with `prompts/orchestrate-dashboard.md` added to its system prompt, with every space filled in, in the order `ocnus space ls` lists them: its name, its repos with their paths, and its Linear teams, as the Dashboard's Brainstorm chat is told them.
+  It may read each repo of every space that is on this machine (`--add-dir=`), once, though two spaces share it, and has none of Claude Code's tools that change files (`--disallowedTools=Edit,Write,NotebookEdit`).
+- **It says what is stuck in every space when you ask.**
+  It reads every space as it is now, every time, with `ocnus task log --all` and `ocnus task asks --all`, whose lines each start with their space's name (see [Tasks: every space at once](every-space-at-once.md)), and asks GitHub about each open pull request a merge question lists, as a space's Orchestrate chat does.
+  Then it names each card that is stuck, with its space, its ID and why, the most urgent first, whatever its space, and says when nothing is stuck in any space.
+- **It makes and changes cards in the space they belong to.**
+  It makes a card only when you ask for one, in the space you name, and asks you which space when you have not said, before it runs `ocnus linear new <space>`, as the Dashboard's Brainstorm chat does.
+  It changes a card's type, title or description only when you ask, and only a card you name, with `ocnus linear type <card> <type>` and `ocnus linear edit <card>`, which need no space.
+- **It starts no card**, and neither does the Dashboard's Brainstorm chat: you start one with Start in the card list, which the Dashboard shows for every space.

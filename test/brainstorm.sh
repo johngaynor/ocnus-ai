@@ -296,16 +296,6 @@ case_brainstorm_keeps_each_spaces_chat_apart() {
   [ "$a" != "$b" ] || fail "two spaces got the same name: $a"
 }
 
-# The Herdr app is open, with demo's Herdr space and the Dashboard's, named
-# Dashboard as `ocnus dashboard` names it, in the Dashboard's folder, which
-# need not have been made, each with no tab.
-dashboard_open() {
-  jq -n --arg dash "$HOME/.config/ocnus/dashboard" --arg demo "$P/demo" '{recent: [], spaces: [
-      {id: "sp-demo", name: "demo", folder: $demo, tabs: []},
-      {id: "sp-dash", name: "Dashboard", folder: $dash, tabs: []}]}' > "$TMP/herdr-ls.json"
-  herdr_as running
-}
-
 # The Dashboard has chats of its own, which `brainstorm --dashboard` finds
 # and starts as `brainstorm <space>` does a space's: one when none runs,
 # chat 1, named brainstorm-_dashboard in herdr-core and labelled
@@ -1552,17 +1542,20 @@ $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
 # ocnus has answered each click, nor is which chat shows taken from an
 # answer asked for before a click. `herdr-app check` draws the header with
 # each pill picked in turn, over two Brainstorm chats, brainstorm: card
-# naming and brainstorm: new, and an Orchestrate chat, and a layout with no
-# block for the chat gets the header line alone.
+# naming and brainstorm: new, and an Orchestrate chat, then the Dashboard's
+# header, with its Orchestrate pill picked, and a layout with no block for
+# the chat gets the header line alone.
 #
-# While the Dashboard shows, the place has its own Brainstorm chats and no
-# pills: the mod keeps the folder `space ls --json` gives under dashboard,
-# takes the shown folder for the Dashboard's when it is that one, keeps
-# which chat shows under the Dashboard's key, DASHBOARD, which no space's
-# name can be, runs `ocnus brainstorm` alone for it, through kindsOf(), and
+# While the Dashboard shows, the place has its own chats of both kinds,
+# under the same two pills: the mod keeps the folder `space ls --json` gives
+# under dashboard, takes the shown folder for the Dashboard's when it is
+# that one, keeps which chat of each kind shows, and which pill is picked,
+# under the Dashboard's key, DASHBOARD, which no space's name can be, runs
+# both `ocnus brainstorm` and `ocnus orchestrate` for it, as for a space, and
 # runs every command through whose(), which gives --dashboard for it, so
-# with --new, --close and --show too. The header names it Dashboard, where
-# it names a space, after its title, Brainstorm.
+# with --new, --close and --show too. A click on a pill picks it there as in
+# a space. The header names it Dashboard, where it names a space, then says
+# what its chats are, whichever pill is picked.
 #
 # Each chat's Herdr tab, of either kind, which Herdr's tab bar shows, and
 # Herdr mobile under the space's name, is named as the chat is: sync()
@@ -1576,10 +1569,9 @@ case_brainstorm_mod_asks_ocnus_and_shows_the_chat() {
   [ -f "$f" ] || { fail "there is no herdr/mods/brainstorm/main.js"; return; }
   grep -qF 'answers[kind] = answerOf(await this.ocnus([kind, whose(space), "--json"]), `ocnus ${kind}`);' "$f" ||
     fail "main.js does not run <kind> <space> --json"
-  grep -qxF 'const kindsOf = (space) => (space === DASHBOARD ? ["brainstorm"] : KINDS);' "$f" ||
-    fail "main.js does not run both kinds for a space, and brainstorm alone for the Dashboard"
-  grep -qxF '        for (const kind of !error && space ? kindsOf(space) : []) {' "$f" ||
-    fail "main.js does not run each kind of the space at each look"
+  grep -qxF '        for (const kind of !error && space ? KINDS : []) {' "$f" ||
+    fail "main.js does not run each kind of the space, or of the Dashboard, at each look"
+  ! grep -q 'kindsOf' "$f" || fail "main.js still runs some kinds alone for the Dashboard, through kindsOf"
   grep -qF '[kind, whose(space), "--new", "--json"]' "$f" || fail "main.js does not run <kind> <space> --new --json"
   grep -qF '[kind, whose(space), "--close", id, "--json"]' "$f" ||
     fail "main.js does not run <kind> <space> --close <chat> --json"
@@ -1587,7 +1579,7 @@ case_brainstorm_mod_asks_ocnus_and_shows_the_chat() {
     fail "main.js does not run <kind> <space> --show <chat> --json for a tab and for a pill"
   grep -qxF 'const DASHBOARD = "Dashboard";' "$f" || fail "main.js does not name the Dashboard's key Dashboard"
   grep -qxF 'const whose = (space) => (space === DASHBOARD ? "--dashboard" : space);' "$f" ||
-    fail "main.js does not run brainstorm --dashboard for the Dashboard's chats"
+    fail "main.js does not run each kind with --dashboard for the Dashboard's chats"
   grep -qF 'const CHAT = "brainstorm-chat";' "$f" || fail "main.js does not name the brainstorm-chat block"
   grep -qF 'this.ask("agent.focus", { terminal: chat })' "$f" || fail "main.js does not show the chat with agent.focus"
   grep -qF 'this.ask("layout.show", { id: CHAT })' "$f" || fail "main.js does not show the block"
@@ -1676,17 +1668,22 @@ case_brainstorm_mod_asks_ocnus_and_shows_the_chat() {
     fail "main.js does not ask again when one of the chats' terminals is gone"
   # The pills: one for each kind, from pills.js, each with its count once
   # its kind's chats are known, and a click that runs choose(), in place of
-  # the title but on the Dashboard; the pill picked
-  # taken from the answers only when they were asked for after the last
-  # click; and a click on one shows its kind's row at once, then runs --show
-  # with the chat of that kind that showed last.
-  for want in '    if (this.space === DASHBOARD) return null;' '    return pills(this.here() ? this.lists : {}, this.kind);' \
+  # the title, in a space and on the Dashboard alike; the pill picked, the
+  # space's or the Dashboard's, taken from the answers only when they were
+  # asked for after the last click; and a click on one shows its kind's row
+  # at once, then runs --show with the chat of that kind that showed last.
+  for want in '    return pills(this.here() ? this.lists : {}, this.kind);' \
       '      .cursor_pointer().on_click((_e, cx) => this.choose(p.kind, cx))' \
       '      .when(p.count !== null, (el) => el.child(div().font_medium().opacity(0.6).child(String(p.count))));' \
-      '        .child(shown ? this.pillRow(t, shown)' \
-      '      const pill = space === DASHBOARD || !space ? KINDS[0] : n > this.clicked ? picked({' \
-      '      }, now) : now ?? KINDS[0];'; do
+      '        .child(this.pillRow(t, shown))' \
+      '      const pill = !space ? KINDS[0] : n > this.clicked ? picked({' \
+      '      }, now) : now ?? KINDS[0];' '      if (space) this.pill.set(space, pill);'; do
     grep -qxF -- "$want" <<< "$code" || fail "main.js does not have the line '$want'"
+  done
+  for want in pills choose header; do
+    body=$(awk -v m="$want" '$0 ~ "^  " m "\\(" { on = 1 } on { print } on && /^  }/{ exit }' <<< "$code")
+    [ -n "$body" ] || { fail "main.js has no $want()"; continue; }
+    case $body in *DASHBOARD* | *'"Brainstorm"'*) fail "$want() in main.js draws or picks no pill on the Dashboard: $body" ;; esac
   done
   choose=$(awk '/^  choose\(kind, cx\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' <<< "$code" | tr -d ' \n')
   grep -qF 'constn=this.click(false);this.pill.set(space,kind);this.kind=kind;this.settle();this.sync();cx.notify();constid=this.picked.get(at(kind,space));' <<< "$choose" &&
@@ -1755,8 +1752,11 @@ case_brainstorm_mod_asks_ocnus_and_shows_the_chat() {
     grep -qF 'name: "orchestrate: what is stuck" }' <<< "$sample" ||
     fail "the sample herdr-app check draws does not hold two Brainstorm chats and an Orchestrate chat"
   grep -qxF '    if (checking()) return this.checked(t);' <<< "$draw" &&
-    grep -qxF '    return v_flex().size_full().min_w(0).children(KINDS.map((kind) => {' <<< "$code" ||
+    grep -qxF '      .children(KINDS.map((kind) => face(about(SAMPLE.space, kind), kind)))' <<< "$code" ||
     fail "main.js does not draw the header with each pill picked in turn under herdr-app check"
+  # shellcheck disable=SC2016
+  grep -qxF '      .child(face(`${DASHBOARD} · ${ABOUT}`, "orchestrate"));' <<< "$code" ||
+    fail "main.js does not draw the Dashboard's header, with its pills, under herdr-app check"
   grep -qxF '    if (!find(layout(), CHAT)) return block;' <<< "$code" ||
     fail "main.js does not draw its header alone on a layout with no block for the chat"
 }

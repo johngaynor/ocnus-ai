@@ -36,6 +36,7 @@ A Herdr space of its own where ocnus's panels show every space at once, each spa
 Its folder is `~/.config/ocnus/dashboard`, beside the spaces folder, so it is no space, and no `task` command names it.
 `ocnus dashboard` shows it, and so does the Dashboard button above the Ocnus spaces panel's heading.
 It has Brainstorm chats of its own, which `ocnus brainstorm --dashboard` names in a space's place.
+It has Orchestrate chats of its own too, which `ocnus orchestrate --dashboard` names in a space's place.
 
 ## Step
 
@@ -315,10 +316,11 @@ Each knows every space's repos and teams, and asks which space a card belongs to
 
 ## Orchestrate chat
 
-A Claude chat of a space's own, beside its Brainstorm chats, which tells the human what is stuck in the space and why: each card that waits on the human, has failed, has no agent running or has a pull request in conflict, read from `ocnus task log` and `ocnus task asks`.
+A Claude chat of a space's own, or of the Dashboard's, beside its Brainstorm chats, which tells the human what is stuck in the space and why: each card that waits on the human, has failed, has no agent running or has a pull request in conflict, read from `ocnus task log` and `ocnus task asks`.
 It is a second kind of the chats `ocnus brainstorm` runs, which `ocnus orchestrate` finds or starts, and the `vibe` layout shows in the same place, under a pill of its own beside the Brainstorm pill.
 Each space has one or more, named `orchestrate: new` until it has been written to, then `orchestrate:` and what it is about, and told by `prompts/orchestrate.md` what it is.
 It makes and changes cards as a Brainstorm chat does, only when the human asks, starts no card, and answers no agent.
+The Dashboard has Orchestrate chats of its own, which are no space's: `ocnus orchestrate --dashboard` finds or starts them, each told by `prompts/orchestrate-dashboard.md` what it is, and each says what is stuck in every space, read from `ocnus task log --all` and `ocnus task asks --all`, naming each card's space.
 Like a Brainstorm chat it is neither an agent nor a task.
 It is not the orchestrator, which is the `ocnus` CLI: the chat reads what the orchestrator records and runs nothing of it.
 

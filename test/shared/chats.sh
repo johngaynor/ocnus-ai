@@ -24,6 +24,16 @@ chat_demo() {
   rm -f "$TMP/hc-calls.log" "$TMP/herdr-calls.log" "$TMP/hc-env.log" "$TMP/herdr-env.log"
 }
 
+# The Herdr app is open, with demo's Herdr space and the Dashboard's, named
+# Dashboard as `ocnus dashboard` names it, in the Dashboard's folder, which
+# need not have been made, each with no tab.
+dashboard_open() {
+  jq -n --arg dash "$HOME/.config/ocnus/dashboard" --arg demo "$P/demo" '{recent: [], spaces: [
+      {id: "sp-demo", name: "demo", folder: $demo, tabs: []},
+      {id: "sp-dash", name: "Dashboard", folder: $dash, tabs: []}]}' > "$TMP/herdr-ls.json"
+  herdr_as running
+}
+
 # A stand-in for sysctl, which `ocnus brainstorm` reads the machine's boot
 # from, before Linux's /proc: whatever it is asked, it prints what
 # $TMP/boot holds, boot-1 to begin with, so that a case restarts the machine

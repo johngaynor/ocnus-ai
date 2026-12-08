@@ -32,14 +32,15 @@
 //
 // While the Dashboard shows, a Herdr space of its own whose folder `ocnus
 // space ls --json` gives under the key dashboard, the place has the
-// Dashboard's own Brainstorm chats, which are no space's, and no Orchestrate
-// chat yet, so the header has its title, Brainstorm, and no pills: the mod
-// runs `ocnus brainstorm --dashboard` alone, where it runs both commands for
-// a space, with --new, --close and --show too, keeps which chat shows under
-// a key of the Dashboard's own, DASHBOARD, and its header names the
-// Dashboard where it names a space. Each of those chats runs in a tab of the
-// Dashboard's Herdr space, so the block showing one keeps the Dashboard
-// shown.
+// Dashboard's own chats of both kinds, which are no space's, under the same
+// two pills: the mod runs `ocnus brainstorm --dashboard` and `ocnus
+// orchestrate --dashboard` where it runs both commands for a space, with
+// --new, --close and --show too, keeps which chat of each kind shows, and
+// which pill is picked, under a key of the Dashboard's own, DASHBOARD, and
+// its header names the Dashboard where it names a space, then says what the
+// Dashboard's chats are, whichever pill is picked, since its Brainstorm
+// chats start no card. Each of those chats runs in a tab of the Dashboard's
+// Herdr space, so the block showing one keeps the Dashboard shown.
 //
 // It keeps each chat's Herdr tab named as the chat is, which Herdr's tab bar
 // shows, and Herdr mobile under the space's name, so that the chats are told
@@ -94,20 +95,19 @@ const NAME_PX = 160;
 // No color: the border of a tab that is not marked, so that the column's
 // background shows through, as it does behind the whole header.
 const CLEAR = "#00000000";
-// What the header says of the Dashboard's chats, after its name. A space's
-// line is about() in pills.js, which says what the picked kind may do.
+// What the header says of the Dashboard's chats, after its name, whichever
+// pill is picked: about() in pills.js says a Brainstorm chat starts cards,
+// which the Dashboard's never does. A space's line is about(), which says
+// what the picked kind may do.
 const ABOUT = "Claude · not in the card flow";
 const NOT_OURS = "This space is not an ocnus space.";
 // What this.space is while the Dashboard shows, which is the key its chats
 // go by here and what the header names them by. No space can be called it,
 // since a space's name is in lower case.
 const DASHBOARD = "Dashboard";
-// The argument of `ocnus brainstorm` that says whose chats to act on: the
-// space's name, or --dashboard for the Dashboard's.
+// The argument of `ocnus brainstorm` and `ocnus orchestrate` that says whose
+// chats to act on: the space's name, or --dashboard for the Dashboard's.
 const whose = (space) => (space === DASHBOARD ? "--dashboard" : space);
-// The kinds of chat a space or the Dashboard has: the Dashboard has
-// Brainstorm chats alone, until it has an Orchestrate chat of its own.
-const kindsOf = (space) => (space === DASHBOARD ? ["brainstorm"] : KINDS);
 // The key the chat of a kind that shows in a space is kept under.
 const at = (kind, space) => `${kind} ${space}`;
 const ELSEWHERE = "The chat shows on the vibe layout.";
@@ -124,7 +124,7 @@ const NOT_SHOWN = (t) => `Herdr's agent block does not show the chat, ${t}. To s
 // to draw: a space's chats of each kind, two Brainstorm chats, one with a
 // topic and one with none yet, and an Orchestrate chat with a topic, the
 // first of each kind showing. checked() draws the header with each pill
-// picked in turn.
+// picked in turn, then the Dashboard's, with its Orchestrate pill picked.
 const SAMPLE = {
   space: "demo",
   chats: {
@@ -222,7 +222,7 @@ export default class Brainstorm extends View {
     this.space = null; // the ocnus space that folder is, DASHBOARD for the Dashboard's, or null
     this.kind = KINDS[0]; // the kind of chat whose pill is picked, whose row shows
     this.lists = { brainstorm: [], orchestrate: [] }; // its chats of each kind, in the order of their tabs, less those closed here
-    this.pill = new Map(); // for each space, the kind whose pill is picked here
+    this.pill = new Map(); // for each space, and the Dashboard, the kind whose pill is picked here
     this.picked = new Map(); // for each kind of each space, and the Dashboard, the ID of the chat of that kind that shows here
     this.closed = new Set(); // the IDs of the chats closed here, never drawn again
     this.chat = null; // the terminal of the chat that shows
@@ -356,8 +356,8 @@ export default class Brainstorm extends View {
     return this.space === DASHBOARD ? `${this.space} · ${ABOUT}` : about(this.space, this.kind);
   }
 
-  // What the header says beside the pills, or after "Brainstorm" on the
-  // Dashboard, and whether it says why there is no chat to show. The space's
+  // What the header says beside the pills, and whether it says why there is
+  // no chat to show. The space's
   // line shows only while the block shows its chat, so never over an empty
   // place. Why the picked kind has no chats is said while its pill is.
   line() {
@@ -374,14 +374,12 @@ export default class Brainstorm extends View {
   }
 
   // The pills the header draws, each with its kind, what it says, its count
-  // and whether it is picked, or null where it has none: while the
-  // Dashboard shows, which has Brainstorm chats alone, and draws its title.
-  // A space whose chats are not known, as before they are read, on a layout
+  // and whether it is picked, for a space and for the Dashboard alike. A
+  // space whose chats are not known, as before they are read, on a layout
   // with no block for the chat, or in a space that is not ocnus's, has the
   // pills, with no counts.
   pills() {
     if (checking()) return pills(SAMPLE.chats, KINDS[0]);
-    if (this.space === DASHBOARD) return null;
     return pills(this.here() ? this.lists : {}, this.kind);
   }
 
@@ -456,7 +454,7 @@ export default class Brainstorm extends View {
   // opened again. A kind with no chat to show has its row shown alone.
   choose(kind, cx) {
     const space = this.space;
-    if (!this.here() || space === DASHBOARD || kind === this.kind || !KINDS.includes(kind)) return;
+    if (!this.here() || kind === this.kind || !KINDS.includes(kind)) return;
     const n = this.click(false);
     this.pill.set(space, kind);
     this.kind = kind;
@@ -573,8 +571,8 @@ export default class Brainstorm extends View {
   // another space is shown, every REREAD_MS after, and at once when Herdr no
   // longer lists one of them as live, so that a chat that has ended is no
   // longer drawn, and one is started again once none of its kind is left.
-  // While the Dashboard shows, they are the Dashboard's own Brainstorm
-  // chats: the shown folder is the one ocnus listed under dashboard. Nothing
+  // While the Dashboard shows, they are the Dashboard's own chats, of each
+  // kind: the shown folder is the one ocnus listed under dashboard. Nothing
   // is run on a layout without the block, until ocnus has answered each
   // click, or while nobody can see the window. An answer asked for before a
   // + or × is not taken: it would draw a closed chat again, or leave out a
@@ -612,7 +610,7 @@ export default class Brainstorm extends View {
         space = folder !== null && folder === this.dashboard
           ? DASHBOARD
           : (this.listed ?? []).find((s) => s.folder === folder)?.name ?? null;
-        for (const kind of !error && space ? kindsOf(space) : []) {
+        for (const kind of !error && space ? KINDS : []) {
           answers[kind] = answerOf(await this.ocnus([kind, whose(space), "--json"]), `ocnus ${kind}`);
         }
       } catch (e) {
@@ -626,13 +624,14 @@ export default class Brainstorm extends View {
         else this.lists[kind] = [];
         this.errors[kind] = error ?? got?.error ?? null;
       }
-      // The pill picked: the space's own here, which an answer asked for
-      // after the last click moves to the kind it says is picked.
+      // The pill picked: the space's own here, or the Dashboard's, which an
+      // answer asked for after the last click moves to the kind it says is
+      // picked.
       const now = this.pill.get(space) ?? null;
-      const pill = space === DASHBOARD || !space ? KINDS[0] : n > this.clicked ? picked({
+      const pill = !space ? KINDS[0] : n > this.clicked ? picked({
         brainstorm: answers.brainstorm?.got, orchestrate: answers.orchestrate?.got,
       }, now) : now ?? KINDS[0];
-      if (space && space !== DASHBOARD) this.pill.set(space, pill);
+      if (space) this.pill.set(space, pill);
       this.folder = folder;
       this.space = space;
       this.kind = pill;
@@ -685,31 +684,31 @@ export default class Brainstorm extends View {
         .on_click((_e, cx) => this.add(cx)).child("+")));
   }
 
-  // The header line, its pills or, with none, "Brainstorm", then the line,
-  // in the color that says whether it says why there is no chat.
+  // The header line, its pills, then the line, in the color that says
+  // whether it says why there is no chat.
   header(t, line, why, shown) {
     const color = why ? t.blocked : t.dim;
     // No background of its own: the column's shows through, as in the design.
     return v_flex().size_full().min_w(0).border_b(1).border_color(t.border)
       .child(h_flex().flex_1().min_h(0).min_w(0).pl(20).pr(16).gap(10).items_center()
-        .child(shown ? this.pillRow(t, shown)
-          : div().flex_none().text_size(14).font_semibold().text_color(t.foreground).child("Brainstorm"))
+        .child(this.pillRow(t, shown))
         .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(color).child(line)));
   }
 
   // What `herdr-app check` draws: the header with each pill picked in turn,
-  // over that kind's row of chats, from SAMPLE, so that each face is in the
-  // spec and a mistake in either fails the check.
+  // over that kind's row of chats, from SAMPLE, then the Dashboard's, with
+  // its Orchestrate pill picked and its own line, so that each face is in
+  // the spec and a mistake in any fails the check.
   checked(t) {
-    return v_flex().size_full().min_w(0).children(KINDS.map((kind) => {
-      const chats = SAMPLE.chats[kind];
-      return this.header(t, about(SAMPLE.space, kind), false, pills(SAMPLE.chats, kind))
-        .child(this.tabs(t, chats, chats[0].id, true));
-    }));
+    const face = (line, kind) => this.header(t, line, false, pills(SAMPLE.chats, kind))
+      .child(this.tabs(t, SAMPLE.chats[kind], SAMPLE.chats[kind][0].id, true));
+    return v_flex().size_full().min_w(0)
+      .children(KINDS.map((kind) => face(about(SAMPLE.space, kind), kind)))
+      .child(face(`${DASHBOARD} · ${ABOUT}`, "orchestrate"));
   }
 
-  // The header: the pills, or "Brainstorm" on the Dashboard, then the space
-  // and what the picked kind may do, or why there is no chat to show, and
+  // The header: the pills, then the space, or the Dashboard, and what the
+  // picked kind may do, or why there is no chat to show, and
   // under it the row of the picked kind's chats. Herdr redraws it at each
   // change of its spaces, terminals and focus, so the block follows the chat
   // at once. On a layout with no block for the chat, it is the header line
