@@ -657,8 +657,8 @@ case_task_ls_json_lists_the_cards_that_block_each_card() {
   [ "$(sent_vars 2 | jq -c '.ids')" = '["id-ABC-1","id-ABC-3"]' ] ||
     fail "asked for the blockers of: $(sent_vars 2)"
   case $(sent_body 2) in
-    *'inverseRelations(first: 20) { nodes { type issue { identifier title state { name type } } } pageInfo { hasNextPage } }'*) ;;
-    *) fail "did not ask for 20 of each card's relations, with each blocker's title and status: $(sent_body 2)" ;;
+    *'inverseRelations(first: 20, includeArchived: true) { nodes { type issue { identifier title trashed state { name type } } } pageInfo { hasNextPage } }'*) ;;
+    *) fail "did not ask for 20 of each card's relations, archived or not, with each blocker's title and status and whether it is in the trash: $(sent_body 2)" ;;
   esac
 }
 
@@ -709,6 +709,42 @@ case_task_ls_json_says_which_cards_are_held() {
     fail "a card in progress under a parent says: $(held_in "$out" ABC-8)"
   [ "$(sent_vars 3 | jq -c '.ids')" = '["id-ABC-1","id-ABC-100","id-ABC-11","id-ABC-2","id-ABC-300","id-ABC-4","id-ABC-5","id-ABC-6","id-ABC-7","id-ABC-9"]' ] ||
     fail "asked for the blockers of: $(sent_vars 3)"
+}
+
+# Archiving a card archives its relations with it, and Linear leaves an
+# archived relation out of a list that does not ask for archived ones
+# (linear_hides_archived). `task ls --json` asks for them, where it looks
+# whether any card is related to a card and where it reads the cards that
+# block it, so that it holds a card as `task start` does: ABC-2, whose one
+# relation the list sees is archived, is held by ABC-130, canceled and
+# archived, and ABC-1 gives ABC-120, done and archived, among the cards that
+# block it. A card in Linear's trash has been deleted, and blocks nothing:
+# ABC-1 does not give ABC-140, and ABC-4, which ABC-140 alone blocks, is not
+# held. Each question costs no more than Linear lets one cost. Before this
+# change Linear left the archived relations out, and ABC-2 was not held,
+# though `task start` held it.
+case_task_ls_json_holds_a_card_on_an_archived_blocker_as_task_start_does() {
+  local list cost n
+  listed_demo
+  list=$(detail_page "[$(listed_card ABC-1 Todo '' related),$(listed_card ABC-2 Todo '' related),$(listed_card ABC-4 Todo '' related)]" |
+    jq -c '.data.issues.nodes[1].inverseRelations.nodes[0].archivedAt = "2026-12-08T13:42:00.000Z"')
+  linear_answers "$list" \
+    "$(trashed_in "$(archived_in "$(blockers_answer "[$(blocked_node ABC-1 '{"ABC-120":"Done","ABC-140":"Todo"}'),$(blocked_node ABC-2 '{"ABC-130":"Canceled"}'),$(blocked_node ABC-4 '{"ABC-140":"Todo"}')]")" \
+      ABC-120 ABC-130)" ABC-140)"
+  linear_hides_archived
+  out=$("$E" task ls demo --json) || fail "task ls --json exited non-zero"
+  [ "$(held_in "$out" ABC-2)" = '{"held":true,"waitsOn":["ABC-130"]}' ] ||
+    fail "a Todo card a canceled, archived card blocks says: $(held_in "$out" ABC-2)"
+  [ "$(card_in "$out" ABC-1 .blockedBy)" = "[$(blocker_json ABC-120 Done)]" ] ||
+    fail "the card a done, archived card and a deleted one block is blocked by: $(card_in "$out" ABC-1 .blockedBy)"
+  [ "$(held_in "$out" ABC-4)" = '{"held":false,"waitsOn":[]}' ] ||
+    fail "a Todo card a deleted card alone blocks says: $(held_in "$out" ABC-4)"
+  [ "$(sent_vars 2 | jq -c '.ids')" = '["id-ABC-1","id-ABC-2","id-ABC-4"]' ] ||
+    fail "did not ask for the blockers of each card, the one whose relation is archived among them: $(sent_vars 2)"
+  for n in 1 2; do
+    cost=$(sent_body "$n" | question_cost) || fail "could not count what question $n costs: $(sent_body "$n")"
+    [ "${cost:-10001}" -le 10000 ] || fail "question $n costs $cost points, more than the 10,000 Linear lets one cost"
+  done
 }
 
 # A slice that needs two slices before it, as `linear slices` records, is

@@ -15,7 +15,8 @@
     "guide/",
     "herdr/",
     "prompts/",
-    "skills/"
+    "skills/",
+    "web/"
   ],
   "scripts": {
     "test": "test/run.sh"
