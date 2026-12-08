@@ -386,10 +386,22 @@ open_agent_tab() {
 # --quick, or the quick label, is refused on a card Linear says is typed
 # research, before anything is made.
 #
+# --quick on a card with no label in the Flow group puts its quick label on
+# the card in Linear, with the saved key (linear_flow_mark, in
+# linear-write.sh), so that the card shows the path it took, as one labelled
+# by hand does, and no agent ever sets the label. It is written once every
+# check that can stop this has passed, just before the tab is opened. It
+# never stops the card: when the label cannot be written, as with no key
+# saved, a key that can only read, Linear out of reach or a team with no
+# Flow group, or when the card's labels could not be read, a note says why,
+# and the card takes the quick path anyway.
+#
 # The new row it records says which path it took and what decided it, as its
 # summary: --quick, the card's Flow label, the build step's hand-back, the
-# research type, or none of them. When the card's labels were not read, its
-# flags say why, such as no Linear key saved (record_start, in handoff.sh).
+# research type, or none of them, and that it put the quick label on the
+# card, when it did. Its flags say why the card's labels were not read, when
+# they were not, such as no Linear key saved, and why the quick label was
+# not written, when it was not (record_start, in handoff.sh).
 #
 # A quick card whose build step handed it back for the full write-up, its
 # latest hand-off being build done with define next (handed_back, in
@@ -414,7 +426,7 @@ open_agent_tab() {
 TASK_NEW_USAGE='ocnus task new <space> <card> [--quick] [--no-focus]'
 task_new() {
   local name=${1:-} card='' quick=0 dir skill prompt skills=$CARD_SKILLS first=$CARD_PROMPT profile=$CARD_PROFILE kind=''
-  local settings=$CARD_SETTINGS folder repos=() repo task tdir='' back=0 why how='' unread=''
+  local settings=$CARD_SETTINGS folder repos=() repo task tdir='' back=0 why how='' unread='' unmarked='' out='' rc=0
   dir=$(space_dir "$name")
   [ "$#" -eq 0 ] || shift
   while [ "$#" -gt 0 ]; do
@@ -521,6 +533,28 @@ task_new() {
     folder=$tdir
     [ "${#repos[@]}" -ne 1 ] || folder=$tdir/${repos[0]##*/}
   fi
+  # --quick puts the quick label on a card with none in the Flow group, now
+  # that nothing but the tab can stop this, and the card starts whether or
+  # not it could. A card whose labels were not read is not asked again.
+  if [ "$quick" = 1 ] && [ -z "$CARD_FLOW" ]; then
+    if [ -n "$CARD_UNREAD" ]; then
+      unmarked=$CARD_UNREAD
+    else
+      rc=0
+      out=$(linear_flow_mark "$card" 2>&1) || rc=$?
+      case $rc in
+        0) how="$how Put the quick label of the $FLOW_GROUP group on the card." ;;
+        2) unmarked='no Linear key is saved' ;;
+        # Only the first sentence of why, as check_card keeps it.
+        *) out=$(first_sentence "$out")
+           unmarked=${out:-Linear could not be asked}
+           [ "$rc" != 4 ] ||
+             unmarked="$unmarked. Make a label group called $FLOW_GROUP with a label called quick in it, among team ${card%-*}'s labels or the workspace's in Linear's settings" ;;
+      esac
+    fi
+    [ -z "$unmarked" ] ||
+      say "  note      did not put the quick label of the $FLOW_GROUP group on $card in Linear: $unmarked. It takes the quick path anyway."
+  fi
   # The tab is named after the card. The argv is env's words, the harness
   # and its profile's flags, the session's flag, then the agent's first
   # message.
@@ -530,6 +564,9 @@ task_new() {
   UNDO_DIR=''
   trap - EXIT INT TERM
   [ "$kind" != research ] || [ "${#repos[@]}" -ne 1 ] || repo_trust_note "${repos[0]}"
+  # Why the quick label was not written goes on the row with why the labels
+  # were not read, after it.
+  [ -z "$unmarked" ] || unread="${unread:+$unread }Did not put the quick label of the $FLOW_GROUP group on the card: $unmarked."
   record_start "$name" "$card" "${kind:-define}" "$how" "$unread"
   session_record "$name" "$card" write-up "$HARNESS" "$SESSION"
   # An agent is open now, so recording, when it is on, starts (host.sh), and

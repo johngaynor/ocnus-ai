@@ -119,6 +119,22 @@ card_answer() {
 # Linear's answer when it has no such card.
 NO_CARD='{"data":{"issues":{"nodes":[]}}}'
 
+# Linear's answer when asked for the card $1's labels and its team's quick
+# label in the Flow group, as `task new --quick` asks before it puts that
+# label on the card: the card, whose id is uuid-<card>, with $2 as its
+# labels, as JSON objects, or none when $2 is empty or left out, and team
+# ABC's quick label of the Flow group, abc-quick, or no such label anywhere
+# when $3 is none.
+flow_read() {
+  local found='{"id":"abc-quick","name":"quick","team":{"key":"ABC"}}'
+  [ "${3:-}" != none ] || found=''
+  printf '{"data":{"issues":{"nodes":[{"id":"uuid-%s","identifier":"%s","labels":{"nodes":[%s]}}]},"issueLabels":{"nodes":[%s]}}}' \
+    "$1" "$1" "${2:-}" "$found"
+}
+# Linear's answer to the change that puts the label on: the card's labels as
+# they are now, $1, as JSON objects.
+flow_saved() { printf '{"data":{"issueUpdate":{"success":true,"issue":{"labels":{"nodes":[%s]}}}}}' "$1"; }
+
 # Linear's answer when asked for one card, with the cards that block it: the
 # card $1, titled $2, of the type $3, in Lab's status named $4, and blocked
 # by the cards $5, given with their statuses, as JSON in Linear's order, like

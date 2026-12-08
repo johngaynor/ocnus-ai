@@ -17,6 +17,7 @@ ocnus task new my-space ABC-122
 With `--quick`, the agent writes a small card up in one short step, the quick step, in place of the three skills, and then always asks you to approve it, whatever the breakdown approval says (see [Tasks: quick cards](quick-cards.md)).
 A card that fails a quick test, or that you want in full, gets the full write-up in the same tab.
 A card with the `quick` label of the `Flow` group in Linear takes the quick path without `--quick`, as `--quick` gives it, but for a card its build step handed back for the full write-up, which is written up in full (see [Tasks: quick cards](quick-cards.md#the-quick-label)).
+`--quick` puts that label on a card that has no label in the `Flow` group, in Linear, before the agent starts, and when it cannot, as with no Linear key saved, the card takes the quick path all the same, with a note saying why the label was not written.
 `task log` says under the card's `new` row which path it took and what decided it (see [Tasks: `task log`](task-log.md#the-new-row)).
 Without `--quick` or the label, `sdlc-define`, the first of the three skills, offers the quick path itself: it hands a card that looks small enough on to the quick step, which writes it up and asks you to approve it the same way, whatever the breakdown approval says.
 
@@ -46,6 +47,7 @@ Run anywhere else, as in a terminal of your own, in a card's agent's tab or by S
   Only a definite no stops it: with no key saved, Linear is not asked, and when Linear cannot be asked (the network, a rejected key, no `curl` or `jq`), the card starts as before, with a note saying why.
   The same answer gives the card's type, which picks the agent: a card typed `research` gets the research agent (see [Tasks: research cards](research-cards.md)), and any other card, or one whose type Linear did not give, is written up.
   It gives the card's label in the `Flow` group too, which, as `quick`, picks the quick path, and which stops `task new` on a card typed `research`, naming the label, before anything is made.
+  With `--quick` and no label there, `task new` puts the `quick` label on the card once every check has passed, just before it opens the tab, and a label it cannot write stops nothing.
 
 ## The tab and its terminal
 
