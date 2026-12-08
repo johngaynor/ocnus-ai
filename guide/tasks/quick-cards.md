@@ -6,6 +6,9 @@ A card with a one- or two-line change can take the quick path, which writes it u
 ocnus task new my-space ABC-122 --quick
 ```
 
+A card can name the quick path in Linear too, with the `quick` label of a label group called `Flow`, which you put on it when you make the card or groom it.
+For a card with that label, `task new` without `--quick` takes the quick path as `--quick` gives it, and so does Start in the card list and in the Cards panel, which runs it (see [The `quick` label](#the-quick-label)).
+
 `task new --quick` opens the card's write-up tab, as `task new` does, with the `ocnus-write-up` phase profile on the `write-up` profile's model and effort, and the agent there runs the `sdlc-quick` skill, the quick step.
 It takes the quick path only for a card that passes all five quick tests:
 
@@ -29,7 +32,7 @@ Then the agent asks you one question, which `ocnus task asks` lists as an approv
 No setting approves a quick card: with the breakdown approval off too, the agent asks and waits for your answer.
 `task handoff` records the quick step's hand-off to start only right after your answer to its question, and `task log` lists the quick step, with its question, your answer and its cost, and shows the approval as yours.
 
-`task new` without `--quick` takes the quick path too, for a card that looks small enough.
+`task new` with neither `--quick` nor the label takes the quick path too, for a card that looks small enough.
 Its first step, define, judges the five quick tests from the card's text and the space's doc, before it sets the card's type, and hands a card that looks quick on to the quick step in place of defining it, which `task log` shows as define `done, then quick`.
 The quick step then goes as above: it applies the tests again, with the code read, writes the short sections and asks you the one question, so your `approve and start` both takes the quick path and approves the card.
 With the breakdown approval off too, such a card waits for your answer, where the setting could have approved it at breakdown.
@@ -51,3 +54,21 @@ When it finds that the change needs more than the Plan's Changes line and Tests 
 
 Nothing of a task that is thrown away may have been pushed.
 `task new` checks that first, and stops before it opens a tab, saying why, when a worktree of the task is locked, is not on the task's branch, or is on a branch that has an upstream or is on origin.
+
+## The `quick` label
+
+ocnus makes no labels, so make the `Flow` group and its `quick` label by hand in Linear, as the `Type` group and its labels are made (see [Tasks: the skills and Linear](the-skills-and-linear.md)):
+
+1. In Linear's settings, open the labels of the card's team, or the workspace's labels, to have them in every team.
+2. Make a label group called `Flow`.
+3. Make a label called `quick` in that group.
+
+Then put the `quick` label on a card to have `task new` take the quick path for it.
+`task new` reads the label from the answer it asks Linear for anyway, which gives the card's type too, so it asks nothing more and writes nothing to the card.
+Only the label in the `Flow` group counts: a `quick` label outside it, or in another group, decides nothing.
+
+- **A card its build step handed back for the full write-up** is written up in full by the `task new` that follows, whatever its label says.
+- **A card typed `research`** with the label is refused, as `--quick` is on it, before anything is made: `task new` names the label and says to take it off in Linear, and changes nothing.
+- **A card that fails a quick test** gets the full write-up, as any card does, and keeps its label.
+- **When `task new` cannot read the card's labels**, with no Linear key saved, a key Linear rejects or Linear out of reach, the label decides nothing, so the card takes the full write-up, or the quick path with `--quick`.
+- **The card's `new` row in `task log` says which path it took and what decided it**, and why the card's labels could not be read, when they could not (see [Tasks: `task log`](task-log.md#the-new-row)).

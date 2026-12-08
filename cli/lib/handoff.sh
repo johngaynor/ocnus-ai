@@ -192,26 +192,27 @@ plain_note() { printf '%s' "${1//[[:cntrl:]]/ }"; }
 # from the store. `task new` records a `new` row, which starts a run of the
 # card, with define, the first step of the write-up phase, next, or research
 # for a research card, whose one step takes the write-up phase's place, or
-# quick for a card started with --quick, whose step does. `task start`
-# records a `start` row, with refresh, the first step of the build phase,
-# next: it starts no run, so the write-up phase and the build phase are one
-# run of the card. Its flags are the notes it printed that still need the
-# human, so that `task log` shows them under the row; with none, it has no
-# flags.
+# quick for a card that takes the quick path, whose step does. Its summary
+# says which path it took and what decided it, and its flags why the card's
+# labels were not read, when they were not (task_new, in task.sh). `task
+# start` records a `start` row, with refresh, the first step of the build
+# phase, next: it starts no run, so the write-up phase and the build phase
+# are one run of the card. Its flags are the notes it printed that still need
+# the human. Either way `task log` shows them under the row; a row with none
+# has no summary or no flags.
 # Neither command is ever failed by it: it only says when it could not record.
-#   record_start <space> <card> [start [<flags>] | research | quick]
+#   record_start <space> <card> [start [<flags>] | define|research|quick [<summary> [<flags>]]]
 record_start() {
-  local step=new next=define
+  local step=new next=define summary=${4:-} flags=${5:-}
   case ${3:-} in
-    start) step=start next=refresh ;;
-    research) next=research ;;
-    quick) next=quick ;;
+    start) step=start next=refresh summary='' flags=${4:-} ;;
+    research | quick) next=$3 ;;
   esac
   if ! have_sqlite; then
     say "  note      $SQLITE is not installed, so hand-offs are not recorded"
     return 0
   fi
-  { store_ready && store_handoff "$1" "$2" "$step" done "$next" '' "$(plain_note "${4:-}")" '' '' '' '' '' '' '' '' >/dev/null; } ||
+  { store_ready && store_handoff "$1" "$2" "$step" done "$next" "$(plain_note "$summary")" "$(plain_note "$flags")" '' '' '' '' '' '' '' '' >/dev/null; } ||
     say "  note      could not record the start in $STORE"
 }
 
