@@ -224,7 +224,7 @@ Usage:
   ocnus linear section <card> <Specification|Plan|Breakdown|Review|Question|Findings|Notes> [--replace]
                                        add a section to a card, its body on stdin
   ocnus linear slices <card>           make a card's slices as its sub-issues, each with the card's
-                                       type and blocked by the one before; the slices on stdin,
+                                       type and blocked by the slices it needs; the slices on stdin,
                                        and a run again makes only the ones still missing
   ocnus linear block <card> <blocker>...
                                        record in Linear that each blocker blocks the card, skipping

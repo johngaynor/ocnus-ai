@@ -144,10 +144,16 @@ chain_teams() {
 # teams hold the card's team, or '' when there is none. $merged is the card
 # whose merge freed them, or '' at the catch-up. $past is the cards past
 # their review step in each space, as stack_past prints them, which is {}
-# with stacking off: of the blockers of a slice, the one that blocks the
-# slice itself, is a sub-issue of the same parent and is past its review
-# step in the slice's space, when there is one such alone, is its slice
-# below, which holds it no more (stack.sh). $records is what moves_records
+# with stacking off, and $needs the cards that block each slice past its
+# review step that a slice is blocked by with another slice of its parent, as
+# stack_needs prints them: the slice below a slice, as STACK_BELOW_DEF judges
+# it from the sub-issues of the same parent that block the slice itself, done
+# or not, and the cards past their review step in its space, holds it no
+# more, nor do those of them it needs that are past their review step too
+# (stack.sh). $unasked is the slices Linear could not be asked about: a card
+# that only those of them hold that are its own, sub-issues of its parent
+# past their review step in its space, is not told it is held, since one of
+# them may be its slice below. $records is what moves_records
 # prints: the teams with a map, and what the store holds of each card's
 # approval and its start (moves.sh). It prints a line for each
 # card that is ready and each that is not, its fields separated by the unit
@@ -257,10 +263,11 @@ CHAIN_VERDICTS='
   | ((if $space == null then $spaces else [$space] end)
      | {approved: [.[] | $records.spaces[.].approved[]?], started: [.[] | $records.spaces[.].started[]?]}) as $rec
   | (if $space == null then [] else $past[$space] // [] end) as $done
-  | ([.blockers[] | select((done | not) and .of == $c.id and $c.parent != null
-        and .parent == $c.parent and (.id as $b | any($done[]; . == $b)))]
-     | if length == 1 then .[0].id else null end) as $below
-  | [.blockers[] | select((done | not) and .id != $below)] as $open
+  | ([.blockers[] | select(.of == $c.id and $c.parent != null and .parent == $c.parent) | {id, done: done}]
+     | freed($done; $needs)) as $freed
+  | [.blockers[] | select((done | not) and (.id as $b | any($freed[]; . == $b) | not))] as $open
+  | [.blockers[] | select(.of == $c.id and $c.parent != null and .parent == $c.parent and (done | not))
+     | .id | select(. as $b | any($done[]; . == $b) and any($unasked[]; . == $b))] as $unknown
   | [$open[] | select(.type == "canceled")] as $gone
   | [$open[] | select(.type != "canceled")] as $waits
   | (if mapped and ($spaces | length) == 0 then null else unapproved($rec; .parent) end) as $not
@@ -270,6 +277,10 @@ CHAIN_VERDICTS='
      elif ($spaces | length) == 0 then {kind: "skip", why: "its team, \($team), is in the teams of no space"}
      elif $space == null then
        {kind: "skip", why: "its team, \($team), is in the teams of more than one space (\($spaces | join(", "))), so ocnus cannot tell which one to start it in"}
+     elif ($open | length) > 0 and all($open[]; .id as $b | any($unknown[]; . == $b)) then
+       {kind: "skip", why: ("Linear could not be asked what blocks "
+         + ($open | map(.id) | if length > 1 then (.[:-1] | join(", ")) + " and " + .[-1] else .[0] end)
+         + ", which tells whether one of them is its slice below")}
      elif ($open | length) > 0 then
        {kind: "skip", why: ($open | map(blocks($c.id)) | join(", and ")),
         held: (if ($gone | length) > 0 then "canceled" else "open" end)}
@@ -333,12 +344,31 @@ chain_merged() {
 CHAIN_FAILED=0
 chain_start() {
   local found=$1 home=$2 merged=${3:-} teams lines sep=$'\x1f' kind card start space why of dir out rc line held stopped
-  local tried=' ' left=' ' hold comment question options past records
+  local tried=' ' left=' ' hold comment question options past records ask needs='{}' unasked='[]' said
   CHAIN_FAILED=0
   teams=$(chain_teams) || teams='{}'
   # The cards past their review step, which with stacking on no more hold
   # the slices above them.
   past=$(stack_past)
+  # What blocks each slice past its review step that blocks a slice with
+  # another slice of its parent, which tells whether it is that slice's slice
+  # below. When Linear cannot be asked, the slices it was asked about hold
+  # it still, and the pass counts as failed, so that the stack pass asks
+  # again at its next pass (stack_starts).
+  ask=$(printf '%s' "$found" | jq -c --argjson past "$past" '
+    [.cards[]? | . as $c | select($c.parent != null)
+     | [.blockers[]? | select(.of == $c.id and .parent == $c.parent)] | select(length > 1)
+     | .[] | select(.type != "completed" and (.id as $b | any($past[][]; . == $b))) | .id] | unique' 2>/dev/null) ||
+    ask='[]'
+  if [ "$ask" != '[]' ]; then
+    if said=$(stack_needs "$ask" 2>&1); then
+      needs=${said##*$'\n'}
+    else
+      CHAIN_FAILED=1 unasked=$ask
+      said=$(first_sentence "$said")
+      say "Linear could not be asked what blocks $(stack_ids_said "$ask")${said:+: $said}"
+    fi
+  fi
   # What the store holds of each card's approval and its start, which tells
   # whether a card of a team with a map is approved, and has started. In a
   # subshell of its own: it stops, as die does, when a map or the store
@@ -350,7 +380,7 @@ chain_start() {
   fi
   if ! lines=$(printf '%s' "$found" | jq -r --argjson teams "$teams" --arg home "$home" \
       --arg merged "$merged" --arg watch "ocnus's watch" --argjson past "$past" --argjson records "$records" \
-      "$CHAIN_VERDICTS" 2>/dev/null); then
+      --argjson needs "$needs" --argjson unasked "$unasked" "$STACK_BELOW_DEF$CHAIN_VERDICTS" 2>/dev/null); then
     CHAIN_FAILED=1
     say "no card was started: what Linear said of the cards that wait is not something ocnus can read"
     return 0
