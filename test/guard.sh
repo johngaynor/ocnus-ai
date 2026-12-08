@@ -111,6 +111,7 @@ case_guard_refuses_linear_changes() {
 2. Staff can edit a note
    A staff member can change a note they wrote."
   refused linear block ABC-122 ABC-121
+  refused linear comment ABC-122 <<< "The CSV export has to cover refunds too."
   refused linear new demo 'Export orders as CSV' <<< "Staff can download the orders they see."
   refused linear new demo --json --team ABC 'Export orders as CSV' <<< "Staff can download the orders they see."
   refused linear edit ABC-122 --title 'Export orders as CSV or Excel'

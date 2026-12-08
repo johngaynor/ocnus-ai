@@ -40,3 +40,27 @@ It only reads, so it needs only Read permission, and a worktree's copy of ocnus 
 
 `ocnus linear read <card>` reads an archived card as it reads any other, with `(archived)` after its status, as in `Status: Done (archived)`, and `"archived": true` in `--json`.
 So a card the search lists can be opened, whatever its status.
+
+## Commenting on a card
+
+To say something on a card, give the comment on stdin, in Markdown:
+
+```sh
+ocnus linear comment ABC-122 <<'EOF'
+The CSV export has to cover refunds too.
+EOF
+```
+
+It adds the comment to the card, whatever its status, an archived card too, and leaves the rest of the card as it is, its description included.
+`ocnus linear read` then lists it under the card's comments.
+It prints the card and its link:
+
+```
+Commented on ABC-122
+https://linear.app/shop/issue/ABC-122/export-the-order-list-as-csv
+```
+
+Blank lines at either end of the comment are dropped.
+It refuses a comment with nothing in it, and a stdin that is a terminal, where it would wait for you to type, before it asks Linear anything.
+It finds the card first, so a card Linear does not have, or has in its trash, gets no comment, and it says so, naming the card.
+It changes a card, so it needs a key with Write permission, and a worktree's copy of ocnus refuses it (see [Tasks: working on ocnus itself](working-on-ocnus.md)).
