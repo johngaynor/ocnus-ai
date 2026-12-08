@@ -78,7 +78,7 @@ ocnus task close <space> <card> [--write-up] --asked <question>
   It puts the session away only while the card still waits on that question once the turn has ended, or the card has been closed, and no `task close` of the same session without `--asked` waits in herdr-core, which it gives way to.
   While `hc` holds its `/exit` back, as it does while someone writes in the tab, it looks at the agent every second, and stops the send once the agent starts a turn, the card moves on, or 10 seconds have passed.
   Otherwise it leaves the session as it is, its tab open, says why and exits 0.
-  herdr-core runs it under a name of its own, which ends with `-asked-` and the question's id, so that a close started while it waits, such as the card list's Close, never finds its name taken.
+  herdr-core runs it under a name of its own, after the question alone, `ocnus-close-asked-<id>`, or `ocnus-close-build-asked-<id>` for a build session, so that a close started while it waits, such as the card list's Close, never finds its name taken.
   It is never given with `--detach` or `--task`.
 - **It refuses to run in the tab it would close** (`$HC_TERMINAL_ID` is one of its terminals), where it would wait on its own turn.
   It changes nothing then.

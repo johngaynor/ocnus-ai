@@ -46,7 +46,7 @@ An agent that has asked you something has nothing to do until you answer, so ocn
 - **It puts the session away only while the card still waits on that question**, checked once the turn has ended, just before `/exit`.
   An answer you type in the tab before then is taken by the agent, which records it, so the session is left as it is, its tab open.
   So is a session whose agent has asked again since, which that question's close puts away, while a card you close meanwhile has its session put away all the same.
-- **Each question's close has a name of its own**, `ocnus-close-<card>-asked-<id>`, or `ocnus-close-build-<card>-asked-<id>` in the build phase, so that it never stops another close from starting.
+- **Each question's close has a name of its own**, `ocnus-close-asked-<id>`, or `ocnus-close-build-asked-<id>` in the build phase, after the question alone, so that it never stops another close from starting, and fits in the 32 characters herdr-core takes for a name whatever the card's ID.
   The close of a question asked again, `task start`'s, the card list's Close and a research card's end each start beside it, and it gives way to any of the last three, which puts the session away instead.
 - **`/exit` never comes after what you write in the tab.**
   `hc` holds a send back while you have a draft in the tab's input, and types it after what you send, so while it holds `/exit` back, the close looks at the agent every second.

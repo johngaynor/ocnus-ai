@@ -68,8 +68,8 @@ close_row() {
 # ocnus-close-<card>, for a research card's session; or, with build as $3,
 # `task close demo <card>`, named ocnus-close-build-<card>, for its build
 # session. With a question's id as $4, as the close that parks a card is
-# started, its name ends with -asked- and that id, and so does the command,
-# with --asked and that id.
+# started, it is named after that question (close_name), and the command
+# ends with --asked and that id.
 #   close_started <run> <card> [research | build] [<the question's id>]
 close_started() {
   local run=$1 card=$2 kind=${3:-} asked=${4:-} name want
@@ -722,9 +722,12 @@ park_close_runs() {
   HC_TERMINAL_ID=c-park "${given[@]}" 2>&1
 }
 
-# How many closes that park the card $1 were started for its write-up or
-# research session, one for each question, whatever its id.
-park_closes() { grep -cF "\"$(close_name "$1")-asked-" "$TMP/hc-runs.jsonl" 2>/dev/null || true; }
+# How many closes that park the card $1 were started, one for each question,
+# whatever its id: runs of `task close` for it with --asked.
+park_closes() {
+  [ -f "$TMP/hc-runs.jsonl" ] || { echo 0; return; }
+  jq -s --arg c "$1" '[.[] | select(index("--asked") != null and index($c) != null)] | length' "$TMP/hc-runs.jsonl"
+}
 
 # Once a write-up agent has asked the human, here at define, `task handoff`
 # parks the card: it records the question, prints the block back as it is,
@@ -1151,7 +1154,9 @@ EOF
 # its tab may yet close, with whatever runs in it. `task resume` refuses it,
 # saying why, whether its tab is closed or holds only its shell, and opens,
 # starts and types nothing, and `task log` gives it parked false. Once the
-# close has ended, the card is parked, and `task resume` brings it back.
+# close has ended, the card is parked, and `task resume` brings it back,
+# though closes still wait that park another card, or a card of the same ID
+# in another space, each named after its own question.
 case_nothing_resumes_a_card_while_its_session_is_put_away() {
   park_demo
   [ -n "$PARK_RUN" ] || return
@@ -1181,10 +1186,18 @@ case_nothing_resumes_a_card_while_its_session_is_put_away() {
   : > "$TMP/hc-calls.log"
   out=$(unset HC_TERMINAL_ID; "$E" task resume demo ABC-122 2>&1) && fail "task resume exited zero with its shell in the tab while the close waited: $out"
   ! grep -Eq '^(run|send) ' "$TMP/hc-calls.log" || fail "task resume typed into the tab's shell: $(hc_calls)"
-  # The close has ended.
+  # The close has ended, while others wait for ABC-7 of demo and ABC-122 of
+  # another space.
   close_ends ABC-122
   core_terminals
   herdr_tabs
+  local when other
+  when=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  for other in "demo ABC-7" "elsewhere ABC-122"; do
+    set -- $other
+    store_q "insert into handoffs (at, space, card, step, status, next) values ('$when', '$1', '$2', 'define', 'done', 'plan');" >/dev/null
+    close_waits "$2" '' "$(store_q "select max(id) from handoffs where space = '$1' and card = '$2'")"
+  done
   : > "$TMP/herdr-calls.log"
   out=$("$E" task log demo --json) || fail "task log --json exited non-zero"
   [ "$(jq -c '[.cards[] | select(.card == "ABC-122") | .parked]' <<< "$out" 2>&1)" = '[true]' ] ||

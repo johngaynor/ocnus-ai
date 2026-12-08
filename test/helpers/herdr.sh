@@ -92,6 +92,18 @@ case $1 in
         printf '{"error":{"kind":"conflict","message":"a live terminal is called %s already"}}\n' "$a" >&2
         exit 1
       fi
+      # herdr-core's own rule for a name.
+      if [ "$prev" = --name ]; then
+        case $a in
+          [abcdefghijklmnopqrstuvwxyz0123456789]*) ;;
+          *) a='' ;;
+        esac
+        case $a in *[!abcdefghijklmnopqrstuvwxyz0123456789._-]*) a='' ;; esac
+        if [ -z "$a" ] || [ "${#a}" -gt 32 ]; then
+          printf '{"error":{"kind":"bad_request","message":"use 1-32 of a-z 0-9 - _ . starting with a letter or digit"}}\n' >&2
+          exit 1
+        fi
+      fi
       prev=$a
     done
     # Through NULs, not jq's --args, which would take --bg for its own.
@@ -228,10 +240,14 @@ hc_term() {
 # The name start_close gives the terminal that runs `task close` for the card
 # $1: ocnus-close-<the card in lower case> for its write-up or research
 # session, or, with build as $2, ocnus-close-build-<the card in lower case>
-# for its build session, followed, with a question's id as $3, by -asked-
-# and that id, for the close that parks the card once its agent asked it.
+# for its build session; or, with a question's id as $3, for the close that
+# parks the card once its agent asked it, ocnus-close-asked-<that id>, or
+# ocnus-close-build-asked-<that id>, named after the question alone.
 #   close_name <card> [build] [<the question's id>]
-close_name() { printf 'ocnus-close-%s%s%s\n' "${2:+$2-}" "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" "${3:+-asked-$3}"; }
+close_name() {
+  if [ -n "${3:-}" ]; then printf 'ocnus-close-%sasked-%s\n' "${2:+$2-}" "$3"; return; fi
+  printf 'ocnus-close-%s%s\n' "${2:+$2-}" "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+}
 
 # herdr-core runs a `task close` for the card $1 that waits for its agent's
 # turn to end, as start_close starts it: a live terminal named as close_name

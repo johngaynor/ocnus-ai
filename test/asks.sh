@@ -1597,9 +1597,9 @@ case_answer_waits_for_a_close_that_puts_the_session_away() {
 echo "\$*" >> "$TMP/sleep-calls.log"
 case \$(grep -c '' "$TMP/sleep-calls.log") in
   1)
-    PATH=/usr/bin:/bin jq -c '.terminals |= map(select(.name != "ocnus-close-abc-1-asked-$a"))' "$TMP/hc-ls.json" > "$TMP/hc-ls.next"
+    PATH=/usr/bin:/bin jq -c '.terminals |= map(select(.name != "$(close_name ABC-1 '' "$a")"))' "$TMP/hc-ls.json" > "$TMP/hc-ls.next"
     mv "$TMP/hc-ls.next" "$TMP/hc-ls.json"
-    rm -f "$TMP/hc-get-ocnus-close-abc-1-asked-$a.json" "$TMP/hc-live-ocnus-close-abc-1-asked-$a" ;;
+    rm -f "$TMP/hc-get-$(close_name ABC-1 '' "$a").json" "$TMP/hc-live-$(close_name ABC-1 '' "$a")" ;;
   2) mv "$TMP/hc-get-t9.after-started.json" "$TMP/hc-get-t9.json" ;;
 esac
 EOF

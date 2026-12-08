@@ -668,10 +668,13 @@ CLOSE_USAGE='usage: ocnus task close <space> <card> [--write-up] [--detach], or:
 # card's write-up session, which may still wait. The close that parks a card
 # gives its question's id as $6, which its `task close` is run with, after
 # --asked, so that it puts the session away only while the card still waits
-# on that question (end_agent). Its name ends with -asked- and that id, so
-# that it holds no name another close needs: the close of a question asked
-# again while it waits, `task start`'s, the card list's Close, or a research
-# card's end each start beside it, and it then gives way (close_wanted).
+# on that question (end_agent). It is named after that question alone,
+# ocnus-close-asked-<its id>, or ocnus-close-build-asked-<its id> for a build
+# session, which herdr-core takes whatever the card's ID, as it takes 32
+# characters at most, and which holds no name another close needs: the close
+# of a question asked again while it waits, `task start`'s, the card list's
+# Close, or a research card's end each start beside it, and it then gives
+# way (close_wanted). closes_read (agents.sh) finds its card by the id.
 #   start_close <space> <card> <the space's folder> [research | write-up | build] [detach] [<the question's id>]
 start_close() {
   local name=$1 card=$2 dir=$3 kind=${4:-write-up} detach=${5:-} asked=${6:-} low run out state tag why pin=()
@@ -682,7 +685,11 @@ start_close() {
     build) run=ocnus-close-build-$low ;;
     write-up) pin=(--write-up) ;;
   esac
-  [ -z "$asked" ] || { pin+=(--asked "$asked"); run=$run-asked-$asked; }
+  if [ -n "$asked" ]; then
+    pin+=(--asked "$asked")
+    run=ocnus-close-asked-$asked
+    [ "$kind" != build ] || run=ocnus-close-build-asked-$asked
+  fi
   tag=$(printf '%-8s' "$kind")
   if out=$(hc_cmd run --bg --no-parent --rm --name "$run" --cwd "$dir" \
       -- "$REPO/cli/ocnus" task close "$name" "$card" ${pin[@]+"${pin[@]}"} </dev/null 2>&1); then

@@ -84,9 +84,9 @@
 #     card's agent to end, as closing: while a live terminal has the name
 #     start_close gives the close of the session of the card's phase
 #     (close.sh), ocnus-close-<the card in lower case> until the work starts,
-#     then ocnus-close-build-<the card in lower case>, either followed by
-#     -asked-<a question's id> for the close that parks the card. The list's
-#     JSON reads it to say that a Close in the card list is under way.
+#     then ocnus-close-build-<the card in lower case>, or one that parks the
+#     card, named after its question (closes_read). The list's JSON reads it
+#     to say that a Close in the card list is under way.
 
 # The seconds after a start row in which the agent is still starting.
 AGENT_START_GRACE=15
@@ -450,7 +450,7 @@ agents_table() {
   [ -n "$view" ] || return 0
   command -v jq >/dev/null 2>&1 || return 0
   agents_read "$name" "$dir"
-  closes_read
+  closes_read "$name"
   # With no tabs read, only the cards whose pull requests wait on the human,
   # and those the watch asked the human about.
   [ "$AGENTS_ON" = 1 ] || only="and step in ('pr', 'start') and status = 'needs-human'"
@@ -465,10 +465,10 @@ agents_table() {
     term=null
     [ -z "$AGENT_TERMINAL" ] || term=$(sql_str "$AGENT_TERMINAL")
     # The close of the session of the card's phase, as start_close names it,
-    # or one that parks the card, whose name ends with its question's id.
+    # or one that parks the card, as closes_read gives it.
     closing=0 waits=ocnus-close-build-$low
     ! write_up_step "$step" || waits=ocnus-close-$low
-    case " $AGENT_CLOSING " in *" $waits "* | *" $waits-asked-"*) closing=1 ;; esac
+    case " $AGENT_CLOSING " in *" $waits "* | *" $waits-asked "*) closing=1 ;; esac
     if [ "$AGENT_JSON" != null ]; then
       values="$values${values:+, }($(sql_str "$card"), $(sql_str "$AGENT_JSON"), 0, $(sql_str "$AGENT_SEEN"), $term, $closing, $AGENT_PARKED)"
       AGENT_NOW="$AGENT_LABEL, for $AGENT_FOR"
@@ -483,28 +483,52 @@ agents_table() {
 # AGENT_CLOSING: the names of its live terminals that start_close named
 # (close.sh), ocnus-close-<a card in lower case> for the close of a write-up
 # or research session and ocnus-close-build-<a card in lower case> for the
-# close of a build session, each followed by -asked-<the question's id> for
-# the close that parks a card, a space between, read with one `hc ls --json`,
-# since such a terminal has no labels to find it by. Empty when the space's
+# close of a build session, a space between, read with one `hc ls --json`,
+# since such a terminal has no labels to find it by. The close that parks a
+# card is named after its question alone, ocnus-close-asked-<its id>, or
+# ocnus-close-build-asked-<its id> for a build session, since herdr-core
+# takes 32 characters at most, and a card's ID may be long: for each one
+# whose question is one of the space $1's, in the store, AGENT_CLOSING also
+# has ocnus-close-<the card in lower case>-asked, or
+# ocnus-close-build-<the card in lower case>-asked. Empty when the space's
 # tabs were not read (agents_read), or hc cannot list its terminals.
 # AGENT_CLOSING_READ is 1 once they have been read since the space's tabs
 # were (agents_read), so that session_closing asks hc once for every card.
+#   closes_read <space>
 AGENT_CLOSING='' AGENT_CLOSING_READ=0
 closes_read() {
-  local out
+  local out n id ids='' rows low sep=$'\x1f'
   AGENT_CLOSING='' AGENT_CLOSING_READ=1
   [ "$AGENTS_ON" = 1 ] || return 0
   out=$(hc_cmd ls --json 2>/dev/null) || return 0
   AGENT_CLOSING=$(printf '%s' "$out" | jq -r '[.terminals[]? | select((.state // "live") == "live")
     | .name | strings | select(startswith("ocnus-close-"))] | join(" ")' 2>/dev/null) || AGENT_CLOSING=''
+  for n in $AGENT_CLOSING; do
+    case $n in ocnus-close-asked-* | ocnus-close-build-asked-*) ;; *) continue ;; esac
+    id=${n##*-}
+    # The id goes into SQL: its digits are spelt out, as a range lets other
+    # characters through in some locales.
+    case $id in '' | *[!0123456789]*) continue ;; esac
+    ids="$ids${ids:+, }$id"
+  done
+  [ -n "$ids" ] && [ -n "${1:-}" ] && have_sqlite && [ -f "$STORE" ] || return 0
+  rows=$(store -separator "$sep" "$STORE" "select id, lower(card) from handoffs
+    where space = $(sql_str "$1") and id in ($ids);" 2>/dev/null) || return 0
+  while IFS=$sep read -r id low; do
+    [ -n "$id" ] || continue
+    case " $AGENT_CLOSING " in
+      *" ocnus-close-build-asked-$id "*) AGENT_CLOSING="$AGENT_CLOSING ocnus-close-build-$low-asked" ;;
+      *) AGENT_CLOSING="$AGENT_CLOSING ocnus-close-$low-asked" ;;
+    esac
+  done <<< "$rows"
 }
 
 # Whether a `task close` waits in herdr-core to put away the session of the
 # phase a card is in, as start_close names it: ocnus-close-build-<the card
 # in lower case> for its build session, and ocnus-close-<the card in lower
 # case> for its write-up or research session, as close_kind picks the
-# session, or either followed by -asked-<a question's id>, for the close
-# that parks the card. Until it has ended, the session is closing: it may yet get /exit,
+# session, or one that parks the card for a question of its, as
+# closes_read gives it. Until it has ended, the session is closing: it may yet get /exit,
 # and its tab may yet close, so nothing should type into it or resume it,
 # and a card whose agent asked the human is not parked yet (card_parked, in
 # resume.sh). The closes are read once after the space's tabs (closes_read),
@@ -513,7 +537,7 @@ closes_read() {
 session_closing() {
   local want=ocnus-close-$3
   [ "$(close_kind "$1" "$2")" != build ] || want=ocnus-close-build-$3
-  [ "${4:-}" != fresh ] && [ "$AGENT_CLOSING_READ" = 1 ] || closes_read
-  case " $AGENT_CLOSING " in *" $want "* | *" $want-asked-"*) return 0 ;; esac
+  [ "${4:-}" != fresh ] && [ "$AGENT_CLOSING_READ" = 1 ] || closes_read "$1"
+  case " $AGENT_CLOSING " in *" $want "* | *" $want-asked "*) return 0 ;; esac
   return 1
 }
