@@ -2534,8 +2534,10 @@ case_stack_shows_in_task_ls_that_a_slice_with_no_pull_request_cannot_be_merged()
     fail "task ls --json does not say the slice can be merged now once the watch has seen its pull request open: $got"
 }
 
-# In ocnus's own code, --force is only ever given to git with lease, to push
-# a stacked slice's own branch, once, in stack.sh, beside five worktree
+# In ocnus's own code, --force is only ever given to git with lease: to push
+# a stacked slice's own branch, once, in stack.sh, and to push a card's
+# work to its refs/ocnus/wip/<branch> on origin, and delete it from there,
+# in handover.sh, once each (wip_push and wip_drop), beside five worktree
 # remove --force: task.sh's, which it had before it, for a half-made task,
 # finish.sh's two, which throw a research card's task away, and the task
 # of a quick card that its build step handed back for the full write-up,
@@ -2552,9 +2554,13 @@ case_stack_forces_only_with_lease() {
     grep -q '^cli/lib/uninstall\.sh:[0-9]*:.*git -C "\$repo" worktree remove --force "\$wt"' <<<"$own" ||
     fail "uninstall.sh gives --force to git other than in its one worktree remove --force: $own"
   hits=$(printf '%s\n' "$hits" | grep -v '^cli/lib/uninstall\.sh:' || true)
-  [ "$(printf '%s\n' "$hits" | grep -c '')" = 5 ] || fail "--force is in more or fewer places than five: $hits"
+  [ "$(printf '%s\n' "$hits" | grep -c '')" = 7 ] || fail "--force is in more or fewer places than seven: $hits"
   grep -q '^cli/lib/stack\.sh:[0-9]*:.*git -C "\$wt" push -q --force-with-lease="\$branch:\$lease" origin "\$branch"' <<<"$hits" ||
     fail "stack.sh does not push with lease, against the commit it last saw: $hits"
+  grep -q '^cli/lib/handover\.sh:[0-9]*:.*git -C "\$1" push -q --force-with-lease="refs/ocnus/wip/\$2:\$3" origin "\$4:refs/ocnus/wip/\$2"' <<<"$hits" ||
+    fail "handover.sh does not push the wip ref with lease, against the commit it last saw: $hits"
+  grep -q '^cli/lib/handover\.sh:[0-9]*:.*git -C "\$1" push -q --force-with-lease="refs/ocnus/wip/\$2:\$3" origin ":refs/ocnus/wip/\$2"' <<<"$hits" ||
+    fail "handover.sh does not delete the wip ref with lease, against the commit it last saw: $hits"
   grep -q '^cli/lib/task\.sh:[0-9]*:.*git -C "\$repo" worktree remove --force ' <<<"$hits" ||
     fail "task.sh's worktree remove --force is not one of the others: $hits"
   [ "$(printf '%s\n' "$hits" | grep -c '^cli/lib/finish\.sh:[0-9]*:.*git -C "\$repo" worktree remove --force ')" = 2 ] ||

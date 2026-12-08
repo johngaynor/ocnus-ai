@@ -21,8 +21,9 @@ NODE=$(node -p 'process.execPath' 2>/dev/null) || NODE=
 WEB_PID=''
 SERVER_PORT=''
 
-# web_repo: the case's repo with web/ and the repo's package.json, as a clone
-# has them, so that node reads the server as it does there, the real node on
+# web_repo: the case's repo with web/, the card list's order.js, which the
+# server serves as /order.js, and the repo's package.json, as a clone has
+# them, so that node reads the server as it does there, the real node on
 # the case's PATH, and OCNUS_TAILSCALE_APP at a place in the case's folder
 # with nothing there, so that no case finds the Tailscale app of the machine
 # the tests run on. Fails the case, saying why, when there is no node.
@@ -30,6 +31,8 @@ web_repo() {
   [ -n "$NODE" ] ||
     { fail "there is no node on the PATH the tests started with, and it takes one to run ocnus web's server"; return 1; }
   cp -R "$WEB" "$REPO/web"
+  mkdir -p "$REPO/herdr/mods/card-list"
+  cp "$ROOT/herdr/mods/card-list/order.js" "$REPO/herdr/mods/card-list/order.js"
   cp "$ROOT/package.json" "$REPO/package.json"
   ln -s "$NODE" "$TMP/bin/node"
   export OCNUS_TAILSCALE_APP=$TMP/no-app/Tailscale
@@ -220,7 +223,9 @@ post_answer() {
 # $TMP/ocnus-says.<its first two arguments joined by a dash>, such as
 # ocnus-says.space-ls, when there is one, and $TMP/ocnus-says otherwise; or,
 # while $TMP/ocnus-fails.<the same> or $TMP/ocnus-fails exists, prints that
-# file on stderr and exits 1.
+# file on stderr and exits 1. While $TMP/ocnus-exits.<the same> exists, it
+# prints what it prints otherwise, then exits 1, as `task brief --json` does
+# when there is no brief to give.
 stub_ocnus_for_web() {
   { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/ocnus-for-web"
 printf '%s\n' "$*" >> "$T/ocnus-calls.log"
@@ -230,6 +235,7 @@ for f in "$T/ocnus-fails.$k" "$T/ocnus-fails"; do
   if [ -f "$f" ]; then cat "$f" >&2; exit 1; fi
 done
 if [ -f "$T/ocnus-says.$k" ]; then cat "$T/ocnus-says.$k"; else cat "$T/ocnus-says"; fi
+[ ! -f "$T/ocnus-exits.$k" ] || exit 1
 EOF
   chmod +x "$TMP/bin/ocnus-for-web"
 }
@@ -292,6 +298,75 @@ const cards = { spaces: [
   { space: "shop", statuses: [{ name: "In Progress", cards: [
     { space: "shop", id: "ABC-1", title: "Export orders" }, { space: "shop", id: "ABC-3", title: "Notes <b>bold</b>" }] }] },
   { space: "site", statuses: [{ name: "Todo", cards: [{ space: "site", id: "WEB-7", title: "Dark mode" }] }] } ] };
+'
+
+# view_order_js <checks>: what view_js prints for the checks, with order the
+# card list's order.js, as app.js imports it and gives it to view.js. It is
+# imported as a copy that ends in .mjs, which every node reads as a module,
+# with no warning that the repo's package.json says no type.
+view_order_js() {
+  local at
+  cp "$ROOT/herdr/mods/card-list/order.js" "$TMP/order.mjs" || { echo "there is no herdr/mods/card-list/order.js"; return 1; }
+  at=$(jq -rn --arg p "$TMP/order.mjs" '$p | @json')
+  view_js "const order = await import((await import(\"node:url\")).pathToFileURL($at).href);
+$1"
+}
+
+# What `task log --all --json` gives for two spaces, and `task ls --all
+# --json` for three: in shop, ABC-9 stuck, ABC-2 parked and asking, ABC-4
+# waiting on its merge, and ABC-5 working, built on ABC-4; ABC-1, which
+# stands on plan with no agent running; ABC-12 and ABC-3, which have no
+# hand-offs; and ABC-0, which has merged, and is not open. site's hand-offs
+# could not be read, and notes has no Linear team.
+CARDS_SAMPLE='
+const log = { spaces: [
+  { space: "shop", cards: [
+    { card: "ABC-5", stand: "build", running: true, parked: false, word: "Working", mark: "working", need: 3, for: "12m", agent: null, below: "ABC-4" },
+    { card: "ABC-4", stand: "pr", running: true, parked: false, word: "Merge?", mark: "ready", need: 2, for: "2h 5m", agent: null, below: null },
+    { card: "ABC-2", stand: "review", running: false, parked: true, word: "Asking", mark: "needs-human", need: 1, for: "3m",
+      agent: { label: "asking", for: "40s" }, below: null },
+    { card: "ABC-9", stand: "build", running: true, parked: false, word: "Stuck", mark: "stuck", need: 0, for: "1h",
+      agent: { label: "stopped", for: "5m" }, below: null },
+    { card: "ABC-1", stand: "plan", running: false, parked: false, word: null, mark: null, need: null, for: "2d 3h", agent: null, below: null },
+    { card: "ABC-0", stand: null, running: false, parked: false, word: null, mark: null, need: null, for: "5d", agent: null, below: null } ] },
+  { space: "site", error: "could not read the hand-offs <here>" } ] };
+const cards = { spaces: [
+  { space: "shop", statuses: [
+    { name: "Todo", type: "unstarted", cards: [
+      { space: "shop", id: "ABC-1", title: "Plan <it>" }, { space: "shop", id: "ABC-12", title: "Twelve" },
+      { space: "shop", id: "ABC-3", title: "Three" }] },
+    { name: "In Progress", type: "started", cards: [
+      { space: "shop", id: "ABC-5", title: "Five" }, { space: "shop", id: "ABC-4", title: "Four" },
+      { space: "shop", id: "ABC-2", title: "Two" }, { space: "shop", id: "ABC-9", title: "Nine" }] }] },
+  { space: "site", statuses: [{ name: "Backlog", type: "backlog", cards: [{ space: "site", id: "WEB-7", title: "Dark mode" }] }] },
+  { space: "notes", error: "space '"'"'notes'"'"' has no Linear team" } ] };
+'
+
+# What /api/card gives for ABC-5, and /api/brief: its hand-offs, its events
+# in an unrecorded plan, a refresh, and a build under way, in which it asked
+# a question and was answered, and its text, with HTML in it, from Linear.
+CARD_SAMPLE='
+const card = {
+  log: { space: "shop", card: "ABC-5", steps: [
+    { run: 1, at: "2026-12-08T10:00:00Z", clock: "10:00", step: "breakdown", status: "done", label: "breakdown done", summary: "Approved." },
+    { run: 1, at: "2026-12-08T10:01:00Z", clock: "10:01", step: "start", status: "done", label: "started", summary: "Started." },
+    { run: 1, at: "2026-12-08T10:05:00Z", clock: "10:05", step: "refresh", status: "done", label: "refresh done", summary: "Nothing merged." },
+    { run: 1, at: "2026-12-08T10:30:00Z", clock: "10:30", step: "build", status: "needs-human", label: "build asked a question",
+      summary: "Most of it.", question: "Build on <it>?" },
+    { run: 1, at: "2026-12-08T10:40:00Z", clock: "10:40", step: "build", status: "answered", label: "answered", answer: "yes" }] },
+  events: { space: "shop", card: "ABC-5", steps: [
+    { run: 1, step: "plan", start: "2026-12-08T09:00:00Z", end: "2026-12-08T09:30:00Z", open: false, recorded: false, events: null },
+    { run: 1, step: "refresh", start: "2026-12-08T10:01:00Z", end: "2026-12-08T10:05:00Z", open: false, recorded: true, events: [
+      { at: "2026-12-08T10:02:00Z", clock: "10:02", kind: "command", text: "Fetch origin" }] },
+    { run: 1, step: "build", start: "2026-12-08T10:05:00Z", end: "2026-12-08T10:50:00Z", open: true, recorded: true, events: [
+      { at: "2026-12-08T10:10:00Z", clock: "10:10", kind: "edit", text: "web/server.mjs", files: ["web/server.mjs"], count: 1 },
+      { at: "2026-12-08T10:35:00Z", clock: "10:35", kind: "test run", text: "npm test -- web: 40 passed", passed: 40, failed: 0, running: false },
+      { at: "2026-12-08T10:45:00Z", clock: "10:45", kind: "commit", text: "abc1234 feat: <x>", hash: "abc1234", subject: "feat: <x>" }] }] },
+  linear: { id: "ABC-5", title: "Five <b>", url: "https://linear.app/acme/issue/ABC-5", status: { name: "In Progress", type: "started" },
+    type: "feat", parent: { id: "ABC-3", title: "Three" }, description: "Line one\n\n**Done when:** <x> & more",
+    comments: [{ author: "Ann", createdAt: "2026-12-08T09:00:00.000Z", body: "Looks <good>" }] } };
+const brief = { space: "shop", card: "ABC-5", phase: "build", at: "2026-12-08T10:41:00Z", kept: true,
+  task: "Build ABC-5 <now>.", so_far: "Built the server.", now: "Running the tests." };
 '
 
 # --- what ocnus web serves, and where ------------------------------------------
@@ -668,6 +743,143 @@ case_web_server_says_what_ocnus_said_when_an_answer_fails() {
   web_cleanup
 }
 
+# GET /api/log runs `ocnus task log --all --json`, and gives what it printed
+# as it is. GET /api/card, for a space `space ls --json` lists and a card's
+# ID, runs `task log <space> <card> --json`, `task events <space> <card>
+# --json` and `linear read <card> --json`, and gives what each printed, as
+# log, events and linear, or for one that failed {"error"} with what ocnus
+# said, so that the page shows the rest. GET /api/brief runs `task brief
+# <space> <card> --json`, adding --refresh for refresh=1 alone, and gives
+# what it printed, or 502 with what ocnus said. A command that exits
+# non-zero with its answer on stdout as JSON, as task brief --json does with
+# why there is no brief, gave that answer, which is passed through as it is,
+# not taken for what went wrong. /order.js is the card list's order.js, as
+# JavaScript, and no other file of herdr/ is served.
+case_web_server_reads_the_cards_and_a_card() {
+  local out item path
+  web_repo || return
+  stub_ocnus_for_web
+  answer_spaces
+  printf '%s\n' '{"spaces":[{"space":"shop","cards":[]}]}' > "$TMP/ocnus-says.task-log"
+  start_server || { web_cleanup; return; }
+
+  out=$(web_ask GET "$SERVER_PORT" /api/log 'X-Ocnus-Web: 1')
+  [ "$(answer_status "$out")" = 200 ] && [ "$(answer_body "$out")" = '{"spaces":[{"space":"shop","cards":[]}]}' ] ||
+    fail "/api/log did not give what ocnus printed: $out"
+  [ "$(ocnus_args)" = '[task][log][--all][--json]' ] || fail "/api/log did not run task log --all --json: $(ocnus_args)"
+
+  printf '%s\n' '{"space":"shop","card":"ABC-3","stand":"build","steps":[]}' > "$TMP/ocnus-says.task-log"
+  printf '%s\n' '{"space":"shop","card":"ABC-3","steps":[{"step":"build","events":[]}]}' > "$TMP/ocnus-says.task-events"
+  printf '%s\n' '{"id":"ABC-3","title":"Notes <b>","description":"Some text"}' > "$TMP/ocnus-says.linear-read"
+  : > "$TMP/ocnus-args.log"
+  out=$(web_ask GET "$SERVER_PORT" '/api/card?space=shop&card=ABC-3' 'X-Ocnus-Web: 1')
+  [ "$(answer_status "$out")" = 200 ] || fail "/api/card did not answer 200: $out"
+  [ "$(answer_body "$out" | jq -c '[.log.stand, .events.steps[0].step, .linear.title]')" = '["build","build","Notes <b>"]' ] ||
+    fail "/api/card did not give what each command printed: $out"
+  case $(answer_headers "$out") in *'"application/json'*) ;; *) fail "/api/card is not JSON: $out" ;; esac
+  [ "$(ocnus_args | sed -n 1p)" = '[space][ls][--json]' ] &&
+    [ "$(ocnus_args | sed -n '2,$p' | sort)" = '[linear][read][ABC-3][--json]
+[task][events][shop][ABC-3][--json]
+[task][log][shop][ABC-3][--json]' ] ||
+    fail "/api/card did not run task log, task events and linear read for the card, once ocnus listed its space: $(ocnus_args)"
+  printf 'ocnus: no Linear key is saved. Run: ocnus linear key\n' > "$TMP/ocnus-fails.linear-read"
+  out=$(web_ask GET "$SERVER_PORT" '/api/card?space=shop&card=ABC-3' 'X-Ocnus-Web: 1')
+  [ "$(answer_status "$out")" = 200 ] &&
+    [ "$(answer_body "$out" | jq -c '[.log.stand, .events.steps[0].step, .linear]')" = '["build","build",{"error":"no Linear key is saved. Run: ocnus linear key"}]' ] ||
+    fail "a card whose Linear text could not be read does not give the rest, with what ocnus said: $out"
+  rm -f "$TMP/ocnus-fails.linear-read"
+
+  printf '%s\n' '{"space":"shop","card":"ABC-3","task":"Notes.","so_far":"Built.","now":"Testing.","kept":true}' > "$TMP/ocnus-says.task-brief"
+  for item in '|' '&refresh=1|[--refresh]' '&refresh=0|' '&refresh=true|' '&refresh=|'; do
+    : > "$TMP/ocnus-args.log"
+    out=$(web_ask GET "$SERVER_PORT" "/api/brief?space=shop&card=ABC-3${item%%|*}" 'X-Ocnus-Web: 1')
+    [ "$(answer_status "$out")" = 200 ] && [ "$(answer_body "$out" | jq -r .now)" = Testing. ] ||
+      fail "/api/brief${item%%|*} did not give what ocnus printed: $out"
+    [ "$(ocnus_args)" = "[space][ls][--json]
+[task][brief][shop][ABC-3][--json]${item#*|}" ] || fail "/api/brief${item%%|*} did not run task brief${item#*|}: $(ocnus_args)"
+  done
+  printf '%s\n' '{"space":"shop","card":"ABC-3","phase":null,"session":null,"at":null,"kept":false,"task":null,"so_far":null,"now":null,"why":"ocnus has recorded no Claude Code session of ABC-3'"'"'s agent."}' \
+    > "$TMP/ocnus-says.task-brief"
+  : > "$TMP/ocnus-exits.task-brief"
+  out=$(web_ask GET "$SERVER_PORT" '/api/brief?space=shop&card=ABC-3' 'X-Ocnus-Web: 1')
+  [ "$(answer_status "$out")" = 200 ] && [ "$(answer_body "$out" | jq -c '[.task, .why]')" = "[null,\"ocnus has recorded no Claude Code session of ABC-3's agent.\"]" ] ||
+    fail "why there is no brief, which task brief --json gives with exit 1, is not passed through: $out"
+  printf '%s\n' '{"space":"shop","card":"ABC-3","steps":[]}' > "$TMP/ocnus-says.task-events"
+  : > "$TMP/ocnus-exits.task-events"
+  out=$(web_ask GET "$SERVER_PORT" '/api/card?space=shop&card=ABC-3' 'X-Ocnus-Web: 1')
+  [ "$(answer_status "$out")" = 200 ] && [ "$(answer_body "$out" | jq -c '.events')" = '{"space":"shop","card":"ABC-3","steps":[]}' ] ||
+    fail "a part of /api/card whose command gave JSON with exit 1 is not passed through: $out"
+  rm -f "$TMP/ocnus-exits.task-brief" "$TMP/ocnus-exits.task-events"
+  printf "ocnus: There is no session of ABC-3's agents to brief.\n" > "$TMP/ocnus-fails.task-brief"
+  out=$(web_ask GET "$SERVER_PORT" '/api/brief?space=shop&card=ABC-3' 'X-Ocnus-Web: 1')
+  [ "$(answer_status "$out")" = 502 ] && [ "$(answer_body "$out" | jq -r .error)" = "There is no session of ABC-3's agents to brief." ] ||
+    fail "a brief ocnus could not give does not say what ocnus said: $out"
+  printf 'not JSON\n' > "$TMP/ocnus-says.task-log"
+  : > "$TMP/ocnus-exits.task-log"
+  out=$(web_ask GET "$SERVER_PORT" '/api/log' 'X-Ocnus-Web: 1')
+  [ "$(answer_status "$out")" = 502 ] && [ "$(answer_body "$out" | jq -r .error)" = 'not JSON' ] ||
+    fail "a command that failed with what is not JSON on stdout does not say what it printed: $out"
+  rm -f "$TMP/ocnus-exits.task-log"
+
+  out=$(web_ask GET "$SERVER_PORT" /order.js)
+  [ "$(answer_status "$out")" = 200 ] && [ "$(answer_body "$out")" = "$(cat "$ROOT/herdr/mods/card-list/order.js")" ] ||
+    fail "/order.js is not the card list's order.js: $(answer_status "$out")"
+  case $(answer_headers "$out") in *'"text/javascript'*) ;; *) fail "/order.js is not served as JavaScript: $out" ;; esac
+  for path in /main.js /show.js /herdr/mods/card-list/order.js /card-list/order.js /order.json /Order.js; do
+    out=$(web_ask GET "$SERVER_PORT" "$path")
+    [ "$(answer_status "$out")" = 404 ] || fail "$path did not get 404: $out"
+  done
+  [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
+  web_cleanup
+}
+
+# GET /api/card and /api/brief refuse, with what was wrong, a card that is
+# not a card's ID, which runs nothing, and a space `space ls --json` does not
+# list, which runs nothing but that space ls. Without the page's header, or
+# as anything but a GET, they are refused and run nothing. When space ls
+# fails, they say what it said, and run nothing more.
+case_web_server_refuses_a_card_it_cannot_read() {
+  local out path q h
+  web_repo || return
+  stub_ocnus_for_web
+  answer_spaces
+  start_server || { web_cleanup; return; }
+
+  for path in /api/card /api/brief; do
+    for q in '?space=shop' '?space=shop&card=' '?space=shop&card=ABC' '?space=shop&card=ABC-3%3Brm' '?space=shop&card=-3' \
+      '?space=shop&card=ABC-3x' '?space=shop&card=%C3%84BC-3'; do
+      : > "$TMP/ocnus-args.log"
+      out=$(web_ask GET "$SERVER_PORT" "$path$q" 'X-Ocnus-Web: 1')
+      [ "$(answer_status "$out")" = 400 ] || fail "$path$q was not refused with 400: $out"
+      case $(answer_body "$out") in *'is not a card ID'*) ;; *) fail "$path$q does not say the card is not a card ID: $out" ;; esac
+      [ -z "$(ocnus_args)" ] || fail "$path$q ran ocnus: $(ocnus_args)"
+    done
+    for q in '?space=nowhere&card=ABC-3|nowhere' '?card=ABC-3|' '?space=shop%2F..&card=ABC-3|shop/..'; do
+      : > "$TMP/ocnus-args.log"
+      out=$(web_ask GET "$SERVER_PORT" "$path${q%%|*}" 'X-Ocnus-Web: 1')
+      [ "$(answer_status "$out")" = 400 ] && [ "$(answer_body "$out" | jq -r .error)" = "there is no ocnus space called '${q#*|}'." ] ||
+        fail "$path${q%%|*} was not refused for its space: $out"
+      [ "$(ocnus_args)" = '[space][ls][--json]' ] || fail "$path${q%%|*} ran more than space ls: $(ocnus_args)"
+    done
+    : > "$TMP/ocnus-args.log"
+    out=$(web_ask GET "$SERVER_PORT" "$path?space=shop&card=ABC-3")
+    [ "$(answer_status "$out")" = 403 ] || fail "$path without the page's header was not refused: $out"
+    for h in POST PUT DELETE; do
+      out=$(web_ask "$h" "$SERVER_PORT" "$path?space=shop&card=ABC-3" 'X-Ocnus-Web: 1')
+      [ "$(answer_status "$out")" = 405 ] || fail "$h $path was not refused with 405: $out"
+    done
+    [ -z "$(ocnus_args)" ] || fail "a refused request to $path ran ocnus: $(ocnus_args)"
+    printf 'ocnus: could not read the spaces\n' > "$TMP/ocnus-fails.space-ls"
+    out=$(web_ask GET "$SERVER_PORT" "$path?space=shop&card=ABC-3" 'X-Ocnus-Web: 1')
+    [ "$(answer_status "$out")" = 502 ] && [ "$(answer_body "$out" | jq -r .error)" = 'could not read the spaces' ] ||
+      fail "$path does not say what a failed space ls said: $out"
+    [ "$(ocnus_args)" = '[space][ls][--json]' ] || fail "$path ran more than space ls once it failed: $(ocnus_args)"
+    rm -f "$TMP/ocnus-fails.space-ls"
+  done
+  [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
+  web_cleanup
+}
+
 # --- what it needs ---------------------------------------------------------------
 
 # With no tailscale on the PATH, and none where the macOS app keeps it, ocnus
@@ -876,10 +1088,11 @@ case_web_page_confirms_a_merge_and_allow_from_now_on() {
 case_web_page_sends_merge_and_allow_from_now_on_only_once_confirmed() {
   local out
   [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
-  # A copy of the page's code, which node reads as the browser does, as
-  # modules, with no warning that the repo's package.json says no type.
+  # A copy of the page's code, with the card list's order.js, which it
+  # imports, which node reads as the browser does, as modules, with no
+  # warning that the repo's package.json says no type.
   mkdir -p "$TMP/page"
-  cp "$WEB/page/app.js" "$WEB/page/view.js" "$TMP/page/"
+  cp "$WEB/page/app.js" "$WEB/page/view.js" "$ROOT/herdr/mods/card-list/order.js" "$TMP/page/"
   printf '{"type": "module"}\n' > "$TMP/page/package.json"
   out=$("$NODE" --input-type=module -e '
     import { pathToFileURL } from "node:url";
@@ -893,7 +1106,7 @@ case_web_page_sends_merge_and_allow_from_now_on_only_once_confirmed() {
     const posts = [];
     globalThis.fetch = async (path, init = {}) => {
       if (path === "/api/answer") posts.push(JSON.parse(init.body));
-      const body = path === "/api/asks" ? asks : path === "/api/cards" ? { spaces: [] } : { said: "Sent." };
+      const body = path === "/api/asks" ? asks : path === "/api/cards" || path === "/api/log" ? { spaces: [] } : { said: "Sent." };
       return { ok: true, status: 200, json: async () => body };
     };
     globalThis.setTimeout = () => 0;
@@ -901,11 +1114,14 @@ case_web_page_sends_merge_and_allow_from_now_on_only_once_confirmed() {
     globalThis.HTMLTextAreaElement = class {};
     const on = {};
     const docOn = {};
-    const el = () => ({ textContent: "", className: "", innerHTML: "", contains: () => false, querySelectorAll: () => [],
-      addEventListener: (type, f) => { on[type] = f; } });
-    const els = { heading: el(), status: el(), list: el() };
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
+      addEventListener: (type, f) => { if (id === "list") on[type] = f; } });
+    const els = Object.fromEntries(["heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
     globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
       addEventListener: (type, f) => { docOn[type] = f; } };
+    globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
+    globalThis.location = { hash: "", pathname: "/", search: "" };
+    globalThis.history = { state: null, pushState: () => {}, replaceState: () => {}, back: () => {} };
     const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
     const article = (card, question) => {
       const a = { dataset: { space: "shop", card, question } };
@@ -1078,17 +1294,26 @@ case_web_page_posts_an_answer_and_reads_again() {
 # at a scale of 1, so it is drawn at that width rather than shrunk, nothing
 # in it is given a width or a least width above nothing, and long words wrap.
 # What answers a question is 16 pixels, so that a phone does not zoom in on
-# the box for the human's own words, and at least 44 pixels high, to tap.
+# the box for the human's own words, and at least 44 pixels high, to tap, and
+# so is a card's row. The cards and a card's view are columns of their own,
+# below the questions, and a part the page hides shows nothing, whatever its
+# rule says.
 case_web_page_fits_a_phone() {
-  local html css
+  local html css rule
   html=$(cat "$WEB/page/index.html")
   case $html in
     *'<meta name="viewport" content="width=device-width, initial-scale=1">'*) ;;
     *) fail "index.html has no viewport at the device's width: $html" ;;
   esac
-  for want in '<link rel="stylesheet" href="style.css">' '<script type="module" src="app.js"></script>' 'id="list"'; do
+  for want in '<link rel="stylesheet" href="style.css">' '<script type="module" src="app.js"></script>' 'id="list"' \
+    '<section id="cards" class="column"' '<div id="card-list" class="space-list"></div>' '<section id="card" class="column" hidden></section>'; do
     case $html in *"$want"*) ;; *) fail "index.html does not have: $want" ;; esac
   done
+  rule=$(awk '/^\.card-row \{/,/^\}/' "$WEB/page/style.css")
+  case $rule in
+    *'font-size: 16px;'*'min-height: 44px;'*) ;;
+    *) fail "a card's row is not 16 pixels, and 44 pixels high at least: $rule" ;;
+  esac
   css=$(grep -nE '(^|[^-])(min-)?width: *[1-9]' "$WEB/page/style.css")
   [ -z "$css" ] || fail "style.css gives something a width: $css"
   grep -q 'overflow-wrap: anywhere' "$WEB/page/style.css" || fail "style.css does not wrap long words"
@@ -1107,11 +1332,225 @@ case_web_page_fits_a_phone() {
   min-height: 44px;'*) ;;
     *) fail "the buttons and the rows are not 44 pixels high at least" ;;
   esac
+  case $css in
+    *'[hidden] {
+  display: none !important;'*) ;;
+    *) fail "a part the page hides is not hidden whatever its rule says" ;;
+  esac
+}
+
+# --- the cards, and a card's view ----------------------------------------------
+
+# Each space's open cards, under its name, in the card list's order: the
+# running and parked cards first, in agentOrder's order of need, a card
+# built on another such card under it, then every other open card that
+# `task ls` lists, highest ID first. Each shows its ID, its title, the step it
+# stands on, its status in the colour of its mark and how long it has been
+# so, as the log gives them, its agent's time first; or its status in Linear
+# when the log has no word for it, with no time when the log has no row for
+# it. A card the log has that is not open, as one merged, has no row. A space
+# whose hand-offs or cards could not be read says what ocnus said, and the
+# rest of what was read shows.
+case_web_page_lists_each_spaces_cards_in_the_card_lists_order() {
+  local out
+  out=$(view_order_js "$CARDS_SAMPLE"'
+    const spaces = cardsBySpace(log, cards, order);
+    console.log(spaces.map((s) => `${s.space}: ${s.rows.map((r) => r.id).join(" ")}`).join(" | "));
+    console.log(JSON.stringify(spaces.map((s) => s.errors)));
+    console.log(spaces[0].rows.map((r) => [r.id, r.stand ?? "-", r.word, r.mark ?? "-", r.time ?? "-", r.depth].join(",")).join(" | "));
+    const html = cardList(spaces);
+    console.log(html.split("\n")[0]);
+    console.log(html.split("\n")[1]);
+    console.log(html.split("\n")[2]);
+    const on = cardsBySpace({ spaces: [{ space: "a", cards: [{ card: "A-2", stand: "build", running: true, word: "Working", mark: "working",
+      need: 3, for: "1m", below: "A-1" }, { card: "A-3", stand: "build", running: true, word: "Odd", mark: "x\" onclick=\"y", need: 3, for: "1m" }] }] },
+      null, order);
+    console.log(cardList(on));
+    console.log(cardsBySpace(null, cards, order).map((s) => `${s.space}: ${s.rows.map((r) => r.id).join(" ")}`).join(" | "));
+    console.log(cardList(cardsBySpace(null, null, order)), cardList(cardsBySpace({ spaces: [{ space: "a", cards: [] }] }, null, order)));') ||
+    { fail "$out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 'shop: ABC-9 ABC-2 ABC-4 ABC-5 ABC-12 ABC-3 ABC-1 | site: WEB-7 | notes: ' ] ||
+    fail "each space's cards are not its open ones, in the card list's order: $(sed -n 1p <<< "$out")"
+  [ "$(sed -n 2p <<< "$out")" = "[[],[\"could not read the hand-offs <here>\"],[\"space 'notes' has no Linear team\"]]" ] ||
+    fail "a space that could not be read does not say what ocnus said: $(sed -n 2p <<< "$out")"
+  [ "$(sed -n 3p <<< "$out")" = 'ABC-9,build,Stuck,stuck,5m,0 | ABC-2,review,Asking,needs-human,40s,0 | ABC-4,pr,Merge?,ready,2h 5m,0 | ABC-5,build,Working,working,12m,1 | ABC-12,-,Todo,-,-,0 | ABC-3,-,Todo,-,-,0 | ABC-1,plan,Todo,-,2d 3h,0' ] ||
+    fail "a card's step, status, mark and time are not the log's, or its status in Linear: $(sed -n 3p <<< "$out")"
+  [ "$(sed -n 4p <<< "$out")" = '<section class="space-cards"><h3 class="space-name">shop</h3><ul class="cards"><li><button type="button" class="card-row" data-space="shop" data-card="ABC-9"><span class="card-name"><span class="id">ABC-9</span> <span class="title">Nine</span></span><span class="line"><span class="stand">build</span> <span class="word stuck">Stuck</span> <span class="for">5m</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-2"><span class="card-name"><span class="id">ABC-2</span> <span class="title">Two</span></span><span class="line"><span class="stand">review</span> <span class="word needs-human">Asking</span> <span class="for">40s</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-4"><span class="card-name"><span class="id">ABC-4</span> <span class="title">Four</span></span><span class="line"><span class="stand">pr</span> <span class="word ready">Merge?</span> <span class="for">2h 5m</span></span></button></li><li><button type="button" class="card-row under" data-space="shop" data-card="ABC-5"><span class="card-name"><span class="id">ABC-5</span> <span class="title">Five</span></span><span class="line"><span class="stand">build</span> <span class="word working">Working</span> <span class="for">12m</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-12"><span class="card-name"><span class="id">ABC-12</span> <span class="title">Twelve</span></span><span class="line"><span class="word">Todo</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-3"><span class="card-name"><span class="id">ABC-3</span> <span class="title">Three</span></span><span class="line"><span class="word">Todo</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-1"><span class="card-name"><span class="id">ABC-1</span> <span class="title">Plan &#60;it&#62;</span></span><span class="line"><span class="stand">plan</span> <span class="word">Todo</span> <span class="for">2d 3h</span></span></button></li></ul></section>' ] ||
+    fail "shop's cards do not show as they should: $(sed -n 4p <<< "$out")"
+  [ "$(sed -n 5p <<< "$out")" = '<section class="space-cards"><h3 class="space-name">site</h3><p class="error">could not read the hand-offs &#60;here&#62;</p><ul class="cards"><li><button type="button" class="card-row" data-space="site" data-card="WEB-7"><span class="card-name"><span class="id">WEB-7</span> <span class="title">Dark mode</span></span><span class="line"><span class="word">Backlog</span></span></button></li></ul></section>' ] ||
+    fail "a space whose hand-offs could not be read does not show its cards with what ocnus said: $(sed -n 5p <<< "$out")"
+  [ "$(sed -n 6p <<< "$out")" = '<section class="space-cards"><h3 class="space-name">notes</h3><p class="error">space &#39;notes&#39; has no Linear team</p></section>' ] ||
+    fail "a space whose cards could not be listed does not say why: $(sed -n 6p <<< "$out")"
+  [ "$(sed -n 7p <<< "$out")" = '<section class="space-cards"><h3 class="space-name">a</h3><ul class="cards"><li><button type="button" class="card-row" data-space="a" data-card="A-2"><span class="card-name"><span class="id">A-2</span></span><span class="line"><span class="stand">build</span> <span class="word working">Working</span> <span class="for">1m</span> <span class="on">on A-1</span></span></button></li><li><button type="button" class="card-row" data-space="a" data-card="A-3"><span class="card-name"><span class="id">A-3</span></span><span class="line"><span class="stand">build</span> <span class="word">Odd</span> <span class="for">1m</span></span></button></li></ul></section>' ] ||
+    fail "a card built on one with no row does not name it, or a mark that is no mark is a class: $(sed -n 7p <<< "$out")"
+  [ "$(sed -n 8p <<< "$out")" = 'shop: ABC-12 ABC-9 ABC-5 ABC-4 ABC-3 ABC-2 ABC-1 | site: WEB-7 | notes: ' ] ||
+    fail "the open cards do not show, highest ID first, before the log is read: $(sed -n 8p <<< "$out")"
+  [ "$(sed -n 9p <<< "$out")" = '<p class="nothing">No open cards.</p> <section class="space-cards"><h3 class="space-name">a</h3><p class="nothing">No open cards.</p></section>' ] ||
+    fail "no cards do not say so: $(sed -n 9p <<< "$out")"
+}
+
+# A card's view: Cards, which goes back to the list; the card's space, ID and
+# title, with its row's step, status and time; its brief, Task, So far and
+# Now, with how long ago it was made and Refresh; what its agent did, step by
+# step, oldest first, each step's events and the hand-offs it recorded in it
+# in the order they came, a step whose events were not recorded saying so;
+# and its text from Linear, its status, type and parent, its description and
+# its comments, with a link to it. Everything ocnus gives shows as text. A
+# part still being read, one ocnus could not give and a brief being made say
+# so, and Refresh takes no tap while a brief is being made.
+case_web_page_shows_a_cards_text_brief_and_what_its_agent_did() {
+  local out
+  out=$(view_order_js "$CARDS_SAMPLE$CARD_SAMPLE"'
+    const now = Date.parse("2026-12-08T10:50:00Z");
+    const row = cardsBySpace(log, cards, order)[0].rows.find((r) => r.id === "ABC-5");
+    const at = { space: "shop", card: "ABC-5" };
+    const html = cardView(at, row, { state: "read", data: card }, { state: "read", data: brief }, now);
+    const part = (cls) => html.slice(html.indexOf(`<section class="box ${cls}">`), html.indexOf("</section>", html.indexOf(`<section class="box ${cls}">`)) + 10);
+    console.log(html.slice(0, html.indexOf("<section")));
+    console.log(part("brief"));
+    console.log(html.slice(html.indexOf("<section class=\"box did\">"), html.indexOf("<section class=\"box linear\">")));
+    console.log(html.slice(html.indexOf("<section class=\"box linear\">")));
+    const reading = cardView(at, null, null, null, now);
+    console.log(reading.includes("<p class=\"note\">Reading the brief…</p>"), (reading.match(/<p class="note">Reading…<\/p>/g) || []).length,
+      reading.includes("data-refresh=\"\" disabled>"), reading.includes("<h2"));
+    const making = cardView(at, row, { state: "reading", data: card }, { state: "reading", refresh: true, data: brief }, now);
+    console.log(making.includes("<p class=\"note\">Making a brief…</p>"), making.includes("Running the tests."), making.includes("Fetch origin"),
+      making.includes("data-refresh=\"\" disabled>"));
+    const failed = cardView(at, row, { state: "read", data: { ...card, linear: { error: "no <key>" }, events: { error: "no store" } } },
+      { state: "failed", error: "There is no session of ABC-5&#39;s agents.", data: null }, now);
+    console.log(failed.includes("<p class=\"said\">no &#60;key&#62;</p>"), failed.includes("<p class=\"said\">no store</p>"),
+      failed.includes("<p class=\"said\">There is no session of ABC-5&#38;#39;s agents.</p>"), failed.includes("data-refresh=\"\">"));
+    const lost = cardView(at, row, { state: "failed", error: "the server answered 502.", data: null }, { state: "read", data: { why: "No session." } }, now);
+    console.log((lost.match(/<p class="said">the server answered 502.<\/p>/g) || []).length, lost.includes("<p class=\"said\">No session.</p>"));
+    const none = cardView(at, row, { state: "read", data: { ...card, events: { steps: [] }, linear: { ...card.linear, url: "javascript:x" } } }, null, now);
+    console.log(none.includes("<p class=\"nothing\">No step has started.</p>"), none.includes("javascript"));
+    console.log(targetOf(hashOf(at)).card, targetOf("#card/a%2Fb/X-1").space, targetOf("#x"), targetOf("#card/%E0%A4%A/X-1"), hashOf({ space: "a/b", card: "X-1" }));') ||
+    { fail "$out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '<div class="opened"><button type="button" class="answer back" data-back="">← Cards</button><header class="card-head"><p class="where"><span class="space">shop</span> <span class="id">ABC-5</span></p><h2 class="card-title">Five &#60;b&#62;</h2><p class="line"><span class="stand">build</span> <span class="word working">Working</span> <span class="for">12m</span></p></header>' ] ||
+    fail "a card's view does not open with Cards, the card and where it stands: $(sed -n 1p <<< "$out")"
+  [ "$(sed -n 2p <<< "$out")" = '<section class="box brief"><div class="box-head"><h3>Brief</h3><button type="button" class="answer" data-refresh="">Refresh</button></div><p class="note">made 9m ago</p><p><span class="label">Task:</span> Build ABC-5 &#60;now&#62;.</p><p><span class="label">So far:</span> Built the server.</p><p><span class="label">Now:</span> Running the tests.</p></section>' ] ||
+    fail "a card's brief does not show as it should: $(sed -n 2p <<< "$out")"
+  [ "$(sed -n 3p <<< "$out")" = '<section class="box did"><h3>What its agent did</h3><section class="step-group"><h4>plan</h4><p class="nothing">Not recorded.</p></section><section class="step-group"><h4>refresh</h4><ol class="events"><li><span class="clock">10:02</span> <span class="kind">command</span> <span class="what">Fetch origin</span></li><li class="handoff"><span class="clock">10:05</span> <span class="kind">refresh done</span> <span class="what">Nothing merged.</span></li></ol></section><section class="step-group"><h4>build <span class="under-way">under way</span></h4><ol class="events"><li><span class="clock">10:10</span> <span class="kind">edit</span> <span class="what">web/server.mjs</span></li><li class="handoff"><span class="clock">10:30</span> <span class="kind">build asked a question</span> <span class="what">Build on &#60;it&#62;?</span></li><li><span class="clock">10:35</span> <span class="kind">test run</span> <span class="what">npm test -- web: 40 passed</span></li><li class="handoff"><span class="clock">10:40</span> <span class="kind">answered</span> <span class="what">yes</span></li><li><span class="clock">10:45</span> <span class="kind">commit</span> <span class="what">abc1234 feat: &#60;x&#62;</span></li></ol></section></section>' ] ||
+    fail "what a card's agent did is not grouped by step, oldest first, with its hand-offs: $(sed -n 3p <<< "$out")"
+  [ "$(sed -n '4,$p' <<< "$out" | sed -n 1,3p)" = '<section class="box linear"><div class="box-head"><h3>In Linear</h3><a class="answer" href="https://linear.app/acme/issue/ABC-5" target="_blank" rel="noopener noreferrer">Open</a></div><p class="line">In Progress · feat · sub-issue of ABC-3 Three</p><div class="body">Line one
+
+**Done when:** &#60;x&#62; &#38; more</div><h4>Comments</h4><ol class="comments"><li><p class="by">Ann · 2026-12-08 09:00 UTC</p><div class="body">Looks &#60;good&#62;</div></li></ol></section></div>' ] ||
+    fail "a card's text from Linear does not show as it should: $(sed -n '4,6p' <<< "$out")"
+  [ "$(sed -n 7p <<< "$out")" = 'true 2 true false' ] || fail "a card still being read does not say so in each part: $out"
+  [ "$(sed -n 8p <<< "$out")" = 'true false true true' ] || fail "a brief being made does not say so, in place of the last, or Refresh takes a tap: $out"
+  [ "$(sed -n 9p <<< "$out")" = 'true true true true' ] || fail "a part ocnus could not give does not say what it said: $out"
+  [ "$(sed -n 10p <<< "$out")" = '2 true' ] || fail "a card that could not be read, or a brief with none, does not say why: $out"
+  [ "$(sed -n 11p <<< "$out")" = 'true false' ] || fail "a card with no steps does not say so, or a link that is not a web address is one: $out"
+  [ "$(sed -n 12p <<< "$out")" = 'ABC-5 a/b null null #card/a%2Fb/X-1' ] || fail "a card's address in the page is not its space and ID: $(sed -n 12p <<< "$out")"
+}
+
+# The page reads the log every 5 seconds or less, so that a card's move to
+# another step shows within 10, with no reload, and orders the cards with
+# the card list's order.js, which it imports from the server.
+case_web_page_reads_the_cards_every_5_seconds() {
+  local out app want
+  out=$(view_js 'console.log(LOG_MS <= 5000);') || { fail "$out"; return; }
+  [ "$out" = true ] || fail "the log is not read every 5 seconds or less: $out"
+  app=$(cat "$WEB/page/app.js")
+  for want in 'import * as order from "./order.js";' 'read("/api/log")' \
+    'logTimer = setTimeout(readLog, Math.max(0, LOG_MS - (Date.now() - start)));' 'cardsBySpace(log, cards, order)'; do
+    case $app in *"$want"*) ;; *) fail "app.js does not have: $want" ;; esac
+  done
+}
+
+# The page's app.js, run in node on a stand-in page and server: it lists the
+# cards from /api/log and /api/cards, and reads the log again within 5
+# seconds, so that a card's move to another step shows; a tap on a card reads
+# /api/card and /api/brief for it, puts its address in the page's history
+# and shows its view in place of the questions and the cards; Refresh reads
+# the card again and asks for a new brief, with refresh=1; Cards goes back to
+# the list; and the browser's going forward to a card's address opens it.
+case_web_page_opens_a_card_and_goes_back() {
+  local out
+  [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
+  mkdir -p "$TMP/page"
+  cp "$WEB/page/app.js" "$WEB/page/view.js" "$ROOT/herdr/mods/card-list/order.js" "$TMP/page/"
+  printf '{"type": "module"}\n' > "$TMP/page/package.json"
+  out=$("$NODE" --input-type=module -e "$CARDS_SAMPLE$CARD_SAMPLE"'
+    import { pathToFileURL } from "node:url";
+    const reads = [];
+    let shown = log;
+    globalThis.fetch = async (path) => {
+      reads.push(path);
+      const body = path === "/api/asks" ? { spaces: [] } : path === "/api/cards" ? cards : path === "/api/log" ? shown
+        : path.startsWith("/api/card?") ? card : path.startsWith("/api/brief?") ? brief : null;
+      return { ok: true, status: 200, json: async () => body };
+    };
+    const timers = [];
+    globalThis.setTimeout = (f, ms) => { timers.push([f, ms]); return timers.length; };
+    globalThis.clearTimeout = () => {};
+    globalThis.HTMLTextAreaElement = class {};
+    const on = {};
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
+      addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
+    const els = Object.fromEntries(["heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    els.card.hidden = true;
+    globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible", addEventListener: () => {} };
+    const winOn = {};
+    globalThis.window = { addEventListener: (type, f) => { winOn[type] = f; }, scrollTo: () => {} };
+    globalThis.location = { hash: "", pathname: "/", search: "" };
+    const pushed = [];
+    globalThis.history = { state: null,
+      pushState: (s, _t, url) => { pushed.push(url); history.state = s; location.hash = url; },
+      replaceState: (s, _t, url) => { history.state = s; location.hash = String(url).startsWith("#") ? url : ""; },
+      back: () => { history.state = null; location.hash = ""; winOn.popstate({}); } };
+    const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+    const click = async (id, data) => {
+      const b = { dataset: data };
+      b.closest = () => b;
+      on[`${id} click`]({ target: b });
+      await settle();
+    };
+    await import(pathToFileURL(process.argv[1]).href);
+    await settle();
+    console.log(reads.filter((p) => p !== "/api/asks").sort().join(" "));
+    const logTimer = timers.find(([f]) => f.name === "readLog");
+    console.log(Boolean(logTimer) && logTimer[1] <= 5000, els["card-list"].innerHTML.includes("data-card=\"ABC-5\""),
+      els.card.hidden, els.list.hidden, els.cards.hidden);
+    shown = { spaces: [{ ...log.spaces[0], cards: log.spaces[0].cards.map((c) => (c.card === "ABC-5" ? { ...c, stand: "review", for: "1s" } : c)) }] };
+    await logTimer[0]();
+    await settle();
+    console.log(els["card-list"].innerHTML.includes("data-card=\"ABC-5\"><span class=\"card-name\"><span class=\"id\">ABC-5</span> <span class=\"title\">Five</span></span><span class=\"line\"><span class=\"stand\">review</span>"));
+    reads.length = 0;
+    await click("card-list", { space: "shop", card: "ABC-5" });
+    console.log(reads.sort().join(" "));
+    console.log(pushed.join(" "), els.card.hidden, els.list.hidden, els.cards.hidden);
+    console.log(["Running the tests.", "Fetch origin", "Line one", "Looks &#60;good&#62;", "data-back", "<span class=\"stand\">review</span>"]
+      .every((t) => els.card.innerHTML.includes(t)));
+    reads.length = 0;
+    await click("card", { refresh: "" });
+    console.log(reads.sort().join(" "));
+    reads.length = 0;
+    await click("card", { back: "" });
+    console.log(els.card.hidden, els.list.hidden, els.cards.hidden, location.hash === "", reads.length);
+    location.hash = "#card/shop/ABC-2";
+    winOn.popstate({});
+    await settle();
+    console.log(reads.sort().join(" "), els.card.hidden);' "$TMP/page/app.js" 2>&1) || { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '/api/cards /api/log' ] || fail "the page does not read the log and the cards: $out"
+  [ "$(sed -n 2p <<< "$out")" = 'true true true false false' ] || fail "the page does not list the cards, or read the log again within 5 seconds: $out"
+  [ "$(sed -n 3p <<< "$out")" = true ] || fail "a card's move to another step does not show at the next read of the log: $out"
+  [ "$(sed -n 4p <<< "$out")" = '/api/brief?space=shop&card=ABC-5 /api/card?space=shop&card=ABC-5' ] || fail "a tap on a card does not read its view: $out"
+  [ "$(sed -n 5p <<< "$out")" = '#card/shop/ABC-5 false true true' ] || fail "a tap on a card does not show its view alone, at its address: $out"
+  [ "$(sed -n 6p <<< "$out")" = true ] || fail "the card's view does not show its brief, events, text and where it stands: $out"
+  [ "$(sed -n 7p <<< "$out")" = '/api/brief?space=shop&card=ABC-5&refresh=1 /api/card?space=shop&card=ABC-5' ] ||
+    fail "Refresh does not read the card again and ask for a new brief: $out"
+  [ "$(sed -n 8p <<< "$out")" = 'true false false true 0' ] || fail "Cards does not go back to the list: $out"
+  [ "$(sed -n 9p <<< "$out")" = '/api/brief?space=shop&card=ABC-2 /api/card?space=shop&card=ABC-2 false' ] ||
+    fail "going forward to a card's address does not open it: $out"
 }
 
 # The npm package has web/, which ocnus web serves from on an install from
-# npm as on a clone.
+# npm as on a clone, and herdr/, whose card list's order.js it serves.
 case_web_ships_in_the_npm_package() {
-  jq -e '.files | index("web/") != null' "$ROOT/package.json" >/dev/null 2>&1 ||
-    fail "the files in package.json do not cover web/: $(jq -c .files "$ROOT/package.json")"
+  local dir
+  for dir in web/ herdr/; do
+    [ "$(jq --arg d "$dir" '.files | index($d) != null' "$ROOT/package.json" 2>/dev/null)" = true ] ||
+      fail "the files in package.json do not cover $dir: $(jq -c .files "$ROOT/package.json")"
+  done
 }

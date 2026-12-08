@@ -218,6 +218,7 @@ more than 10,000 points|first:|question_cost|test/shared/linear.sh|only some|ae8
 holds a send back while the human has a draft|hc|background|aa9fbff|f911e74|f380bd6
 marks text sent from an agent's terminal|HC_TERMINAL_ID|hc_send_command|task answer|ef9df1b|8b40605
 takes a terminal's name of 32 characters at most|hc run --name|brainstorm_name|start_close|ed79baf
+Removing a stand-in from `$TMP/bin`|/usr/bin|ubuntu-latest|hide_cmd|test/helpers/tools.sh|21a5a3c
 .claude/profiles/ocnus-reviewer.md|bash 3.2|declare -A|mapfile|${x,,}|${arr[@]+"${arr[@]}"}
 EOF
   for want in '## Adding a trap' 'adds the trap here, with its commit' 'git cat-file -e'; do

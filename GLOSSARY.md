@@ -218,6 +218,10 @@ Moving a card from the machine it is on to another, so that its work goes on the
 `ocnus task handover` hands a card over: it puts the session of the card's agent away, and releases the card in the ocnus attachment on the card in Linear, which carries the card's whole hand-off log.
 `ocnus task pickup` picks it up on another machine: it holds the card there in the same attachment, adds the log to that machine's hand-offs, and opens the card's tab with a fresh agent, which carries on from the card's latest hand-off.
 The holder is the machine the attachment names, by the name `ocnus install` gives each machine: the one that holds the card, or the one that released it last.
+Every hand-off on a machine with a name and a Linear key writes the attachment too, held by that machine, with the card's whole log, and in the build phase first pushes the card's commits that origin lacks to `refs/ocnus/wip/<branch>`, so that a card has its holder from its first hand-off on.
+Taking a card is a pickup with `--take`, of a card whose holder never released it, as one on a machine that is lost: it goes on from what the holder's last hand-off left in Linear and on origin.
+A machine a card was taken from records the card as handed over once it sees the new holder in Linear, and leaves it alone from then on, with its task left as it was.
+A machine named in the attachment took the card from this one only when the attachment says the card came from here, or its log holds a hand-off this machine recorded: any other holder is left alone with nothing recorded, and a holder whose run of the card has ended holds it for no machine.
 A machine that has handed a card over keeps a row of the card's own, its handover, and leaves the card alone from then on, until it picks the card up again.
 A card is handed over in its write-up phase, a research card among them, whose task is thrown away on the machine that hands it over and made again, from the default branches, on the one that picks it up.
 A card is handed over in its build phase too, while its pull requests wait on their merge as well: the commits origin lacks go to origin under `refs/ocnus/wip/<branch>`, never under the branch's own name, its task is thrown away on the machine that hands it over, and the one that picks it up makes its task again on its branch from those commits, on top of the branch the pr step pushed where there is one.
@@ -338,7 +342,7 @@ task: it runs no phase, records no hand-off, and makes a card only when the
 human asks for one, with `ocnus linear new`.
 A space's chat starts a card only when the human tells it to, with `ocnus task new`, and never by itself, and a Dashboard chat starts none.
 A card a chat starts opens in its space without Herdr showing it, so that Herdr keeps showing the chat.
-Either chat changes a card's type, title or description only when the human asks, and only a card they name, whatever its status, with `ocnus linear type` and `ocnus linear edit`, which keeps a written-up card's sections as they are.
+Either chat changes a card's type, title or description only when the human asks, and only a card they name that is not in flight, one started and not yet done or canceled, whose changes are the Orchestrate chat's, with `ocnus linear type` and `ocnus linear edit`, which keeps a written-up card's sections as they are.
 Either chat comments on a card and relates it to other cards only when the human asks, with `ocnus linear comment` and `ocnus linear relate`, and searches every card, done ones too, with `ocnus linear search`, to find whether one exists already.
 Neither closes, resumes or restarts a card's session, nor answers an agent: the Orchestrate chat beside it does.
 The Dashboard's chats are no space's: `ocnus brainstorm --dashboard` finds or starts them, in the Dashboard's folder and in a tab of its Herdr space, and the `vibe` layout shows them while the Dashboard shows.
@@ -349,11 +353,11 @@ Each knows every space's repos and teams, and asks which space a card belongs to
 A Claude chat of a space's own, or of the Dashboard's, beside its Brainstorm chats, which tells the human what is stuck in the space and why: each card that waits on the human, has failed, has no agent running or has a pull request in conflict, read from `ocnus task log` and `ocnus task asks`.
 It is a second kind of the chats `ocnus brainstorm` runs, which `ocnus orchestrate` finds or starts, and the `vibe` layout shows in the same place, under a pill of its own beside the Brainstorm pill.
 Each space has one or more, named `orchestrate: new` until it has been written to, then `orchestrate:` and what it is about, and told by `prompts/orchestrate.md` what it is.
-It makes and changes cards as a Brainstorm chat does, only when the human asks.
-It starts a card, closes, resumes or restarts its session, and answers its agent only when the human tells it to, with the command the human would run themselves, and asks the human in the chat first, every time, before it merges a card's pull requests or throws a task away.
+It makes and changes cards as a Brainstorm chat does, only when the human asks, and changes cards in flight too, which a Brainstorm chat leaves to it.
+It starts a card, closes, resumes or restarts its session, and answers its agent only when the human tells it to, or says yes to what it offers to unblock a stuck card, with the command the human would run themselves, and asks the human in the chat first, every time, before it merges a card's pull requests or throws a task away.
 The Dashboard has Orchestrate chats of its own, which are no space's: `ocnus orchestrate --dashboard` finds or starts them, each told by `prompts/orchestrate-dashboard.md` what it is, and each says what is stuck in every space, read from `ocnus task log --all` and `ocnus task asks --all`, naming each card's space.
 Like a Brainstorm chat it is neither an agent nor a task.
-It is not the orchestrator, which is the `ocnus` CLI: the chat reads what the orchestrator records, and runs its commands only as the human tells it to, as the human would.
+It is not the orchestrator, which is the `ocnus` CLI: the chat reads what the orchestrator records, and runs its commands only as the human tells it to, or on a yes to what it offered, as the human would.
 
 ## Harness
 

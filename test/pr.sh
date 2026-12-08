@@ -85,13 +85,15 @@ case_pr_check_says_what_to_run_when_github_cannot_be_asked() {
   ! grep -q '^repo view' <<< "$(gh_calls)" || fail "pr check asked about a repo with gh signed out: $(gh_calls)"
 
   gh_reset
-  rm -f "$TMP/bin/gh"
+  # Hidden, not only removed: CI's Linux runner has a real gh in /usr/bin.
+  hide_cmd gh
   out=$("$E" pr check demo ABC-1 2>&1) && fail "pr check exited zero with no gh: $out"
   case $out in
     *'gh is not installed'*'https://cli.github.com'*'gh auth login'*) ;;
     *) fail "pr check does not say where to get gh: $out" ;;
   esac
 
+  export PATH=$TMP/bin:/usr/bin:/bin
   stub_gh
   gh_repo_unknown api
   out=$("$E" pr check demo ABC-1 2>&1) && fail "pr check exited zero for a repo GitHub cannot find: $out"
