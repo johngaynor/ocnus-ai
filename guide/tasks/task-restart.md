@@ -8,6 +8,8 @@ One command ends the card's session in its tab and starts a fresh one there, on 
 ocnus task restart <space> <card>
 ```
 
+The review step names this command when its session cannot start the `ocnus-defects` subagent because its tools were fixed before its profile gave it one: each round checks that first, and stops there with a `failed` hand-off (see [Tasks: the review step](review-step.md)).
+
 - **It restarts the session of the phase the card is in**, as its latest hand-off says, the way [`task resume`](task-resume.md) picks the session it continues.
   Until the work starts, that is the write-up session, or a research card's session, in the tab named after the card, and from `start` on it is the build session, in the task's tab.
 - **It waits for the agent's turn to end**, however long that takes, as [`task close`](task-close.md) does, then ends its Claude Code session with `/exit` and waits for the tab's own shell.

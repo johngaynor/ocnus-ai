@@ -5,6 +5,7 @@ It changes no code, pushes nothing and opens no pull request.
 Each round, it sets the change's risk tier from the files its whole diff touches, never from the card: high when one matches a path the default branch's `REVIEW.md` lists as sensitive, low when every file is documentation, and normal otherwise (see [Tasks: a repo's `REVIEW.md`](review-md.md)).
 The Review names the tier and the paths that set it on its **Risk:** line, and the review step's `done` hand-off records the tier as `risk:`.
 Each round also runs a defect pass: the `ocnus-defects` subagent, which starts with none of the build session's context, reads the round's change against the codebase, in any space's repos, and reports each defect it finds.
+Before anything else in a round, the review step checks that its session can start `ocnus-defects`, and a session whose tools were fixed before an `ocnus update` gave its profile `Agent(ocnus-defects)` stops there, changing nothing, and hands off `failed`, naming [`task restart`](task-restart.md) with the card's space and ID.
 The Review lists each finding under **Findings:**, with its grade, its file and line, its class of bug and a concrete failure scenario.
 A finding is Critical when it breaks a machine, loses data, leaks a secret or fails the tests, Important when it is a real bug or breaks a rule from the repo's docs, and Minor when it harms nothing yet.
 A high-tier change gets a second defect pass, on its sensitive files alone, whose findings the Review lists under **Findings on sensitive files:**, graded and sent back the same way.

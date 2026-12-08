@@ -339,3 +339,117 @@ case_review_md_has_ocnus_review_rules() {
     case $part in *"$want"*) ;; *) fail "REVIEW.md's don't-nitpick list does not say: $want" ;; esac
   done
 }
+
+# The part of sdlc-review's Before you check anything that comes before its
+# first numbered item: the check that the session can start ocnus-defects.
+review_session_check() {
+  awk '/^## / { if (on) exit } /^## Before you check anything$/ { on = 1; next } on && /^1\. / { exit } on' \
+    "$REPO/skills/sdlc-review/SKILL.md"
+}
+
+# The hand-off block in the text $1 whose reason: line holds $2, from its
+# command line to its EOF, or nothing when no block's reason holds it.
+review_block_with_reason() {
+  awk -v want="$2" '
+    /^ocnus task handoff / { on = 1; hit = 0; block = "" }
+    on && /^reason: / && index($0, want) { hit = 1 }
+    on { block = block $0 "\n" }
+    on && /^EOF$/ { on = 0; if (hit) printf "%s", block }
+  ' <<< "$1"
+}
+
+# A review round first checks that its session can start ocnus-defects, in
+# Before you check anything, ahead of its first numbered item and so ahead of
+# the tests and the Done when list. A session whose tools give it the
+# subagent goes on as it does today. One whose tools do not changes nothing
+# and hands off failed, as LAB-336 and LAB-343 needed it to before they ran
+# their tests.
+case_review_checks_its_session_can_start_ocnus_defects_first() {
+  local skill=$REPO/skills/sdlc-review/SKILL.md check want lead item1 tests done_when
+  check=$(review_session_check)
+  case $check in
+    *'**First, check that this session can start `ocnus-defects`.**'*) ;;
+    *) fail "sdlc-review does not check that its session can start ocnus-defects before its first numbered item"; return ;;
+  esac
+  lead=$(grep -nF '**First, check that this session can start `ocnus-defects`.**' "$skill" | head -n 1)
+  item1=$(grep -n '^1\. Get the card' "$skill" | head -n 1)
+  tests=$(grep -n '^## 2\. Run the tests' "$skill" | head -n 1)
+  done_when=$(grep -n '^## 3\. ' "$skill" | head -n 1)
+  [ "${lead%%:*}" -lt "${item1%%:*}" ] && [ "${item1%%:*}" -lt "${tests%%:*}" ] &&
+    [ "${tests%%:*}" -lt "${done_when%%:*}" ] ||
+    fail "sdlc-review's check does not come before item 1, the tests and the Done when list"
+  for want in 'before anything else in the round' 'before item 1 reads the card' \
+      'When you have the Agent tool and it lists `ocnus-defects` among the agent types it can start, go on to item 1.' \
+      'change nothing on the card' 'run neither the tests nor the Done when list' 'hand off as `failed`'; do
+    case $check in *"$want"*) ;; *) fail "sdlc-review's check does not say: $want" ;; esac
+  done
+  [ "$(grep -cx 'status: failed' <<< "$check")" = 2 ] ||
+    fail "sdlc-review's check does not give two failed hand-off blocks"
+}
+
+# An out-of-date session's stop says so, and names the one thing that helps:
+# task restart, with the card's own space and ID, which starts a fresh
+# session on the profile as it is now. It names neither ocnus status nor
+# ocnus update, which cannot help a session whose subagent is linked. It
+# stays failed, so that the restarted session runs the round from its start.
+case_an_out_of_date_session_names_task_restart() {
+  local check block reason want
+  check=$(review_session_check)
+  block=$(review_block_with_reason "$check" 'ocnus task restart <space> <card ID>')
+  [ -n "$block" ] || { fail "sdlc-review's check has no failed block whose reason names ocnus task restart <space> <card ID>"; return; }
+  for want in 'step: review' 'status: failed'; do
+    grep -qxF "$want" <<< "$block" || fail "sdlc-review's out-of-date block does not have: $want"
+  done
+  reason=$(grep '^reason: ' <<< "$block")
+  for want in 'This session is out of date' 'Agent(ocnus-defects)' 'from another terminal' 'from its start'; do
+    case $reason in *"$want"*) ;; *) fail "sdlc-review's out-of-date reason does not say: $want" ;; esac
+  done
+  for want in 'ocnus status' 'ocnus update'; do
+    case $reason in *"$want"*) fail "sdlc-review's out-of-date reason names $want" ;; esac
+  done
+  case $check in *"with the card's own space and ID"*) ;;
+    *) fail "sdlc-review's check does not say to name the card's own space and ID" ;; esac
+}
+
+# When the Agent tool fails to start ocnus-defects later in a round, the row
+# in If something goes wrong checks why the same way, and an out-of-date
+# session hands off the check's reason word for word. A subagent that started
+# but ended without a report keeps its own row, which names no restart.
+case_a_later_failed_start_gives_the_same_words() {
+  local skill=$REPO/skills/sdlc-review/SKILL.md check reason row
+  check=$(review_session_check)
+  reason=$(review_block_with_reason "$check" 'ocnus task restart <space> <card ID>' | grep '^reason: ')
+  reason=${reason#reason: }
+  [ -n "$reason" ] || { fail "sdlc-review's check has no out-of-date reason"; return; }
+  row=$(grep -F '| The Agent tool cannot start `ocnus-defects` |' "$skill")
+  [ -n "$row" ] || { fail "sdlc-review has no row for the Agent tool failing to start ocnus-defects"; return; }
+  case $row in *"$reason"*) ;; *) fail "sdlc-review's row for a failed start does not give the out-of-date reason word for word" ;; esac
+  row=$(grep -F '| `ocnus-defects` ends without a report |' "$skill")
+  [ -n "$row" ] || { fail "sdlc-review has no row of its own for ocnus-defects ending without a report"; return; }
+  case $row in *'with what the Agent tool said in `reason`'*) ;;
+    *) fail "sdlc-review's row for a missing report does not hand off what the Agent tool said" ;; esac
+  case $row in *'ocnus task restart'*) fail "sdlc-review's row for a missing report names ocnus task restart" ;; esac
+}
+
+# On a machine that has not linked ocnus-defects, or whose ocnus-build
+# profile does not give it, a fresh session could not start it either, so the
+# review step points at ocnus status and ocnus update, as it did before, and
+# not at task restart. The two files in the agents folder tell the cases
+# apart, in the check and in the row for a failed start.
+case_an_unlinked_ocnus_defects_still_points_at_ocnus_update() {
+  local skill=$REPO/skills/sdlc-review/SKILL.md check block want row
+  check=$(review_session_check)
+  for want in '${CLAUDE_CONFIG_DIR:-$HOME/.claude}/agents' 'ocnus-defects.md' 'ocnus-build.md' \
+      'the `tools:` line of `ocnus-build.md` names `Agent(ocnus-defects)`' 'When either file is missing'; do
+    case $check in *"$want"*) ;; *) fail "sdlc-review's check does not say: $want" ;; esac
+  done
+  block=$(review_block_with_reason "$check" '`ocnus update`')
+  [ -n "$block" ] || { fail "sdlc-review's check has no failed block whose reason names ocnus update"; return; }
+  grep -qxF 'status: failed' <<< "$block" || fail "sdlc-review's unlinked block is not failed"
+  case $block in *'`ocnus status`'*) ;; *) fail "sdlc-review's unlinked block does not name ocnus status" ;; esac
+  case $block in *'ocnus task restart'*) fail "sdlc-review's unlinked block names ocnus task restart" ;; esac
+  row=$(grep -F '| The Agent tool cannot start `ocnus-defects` |' "$skill")
+  for want in '`ocnus status`' '`ocnus update`' 'ocnus-defects.md' 'ocnus-build.md'; do
+    case $row in *"$want"*) ;; *) fail "sdlc-review's row for a failed start does not say: $want" ;; esac
+  done
+}
