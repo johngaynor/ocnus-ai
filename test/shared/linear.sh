@@ -35,6 +35,19 @@ ONE_TEAM='{"data":{
     {"identifier":"ABC-2","title":"Second \"quoted\" card","url":"https://linear.app/x/issue/ABC-2/second-card","updatedAt":"2024-01-01T00:00:00.000Z","state":{"name":"In Progress","type":"started"}}],
     "pageInfo":{"hasNextPage":false,"endCursor":null}}}}'
 
+# A machine with a key saved, Linear's stand-in that answers by team, and a
+# space for each name given with the team after its colon, as demo:ABC, or
+# with no team for a name alone.
+spaces_with_teams() {
+  local spec
+  saved_key
+  stub_linear_by_team
+  for spec in "$@"; do
+    "$E" space new "${spec%%:*}" >/dev/null || fail "could not make the space ${spec%%:*}"
+    case $spec in *:*) "$E" space team "${spec%%:*}" "${spec#*:}" >/dev/null || fail "could not set ${spec%%:*}'s team" ;; esac
+  done
+}
+
 # --- asking for one card ----------------------------------------------------
 
 # The space "demo" with one repo of one commit, the key saved, and Linear

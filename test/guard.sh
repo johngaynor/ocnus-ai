@@ -111,6 +111,7 @@ case_guard_refuses_linear_changes() {
 2. Staff can edit a note
    A staff member can change a note they wrote."
   refused linear block ABC-122 ABC-121
+  refused linear comment ABC-122 <<< "The CSV export has to cover refunds too."
   refused linear new demo 'Export orders as CSV' <<< "Staff can download the orders they see."
   refused linear new demo --json --team ABC 'Export orders as CSV' <<< "Staff can download the orders they see."
   refused linear edit ABC-122 --title 'Export orders as CSV or Excel'
@@ -131,6 +132,11 @@ case_guard_refuses_linear_changes() {
   refused linear moves ABC prs-open --clear
   refused linear moves ABC prs-open
   refused linear moves
+  # A search only reads, but one with no words is no search, so it is
+  # refused, with a space or --all.
+  refused linear search demo
+  refused linear search --all
+  refused linear search
 }
 
 # Starting a card, starting its task, putting its write-up session away,
@@ -367,15 +373,16 @@ case_guard_knows_a_worktree_git_made() {
 
 # --- what a worktree's copy runs --------------------------------------------
 
-# One team's open statuses and one card in each, as Linear answers `task ls`.
+# One team's open statuses and one card in each, as Linear answers `task ls`,
+# and the two cards, as it answers `linear search`.
 TEAM_CARDS='{"data":{
   "teams":{"nodes":[{"key":"ABC"}]},
   "workflowStates":{"nodes":[
     {"name":"Backlog","type":"backlog","position":0,"team":{"key":"ABC"}},
     {"name":"In Progress","type":"started","position":1,"team":{"key":"ABC"}}]},
   "issues":{"nodes":[
-    {"identifier":"ABC-2","title":"Second card","url":"https://linear.app/x/issue/ABC-2/second-card","updatedAt":"2024-02-01T00:00:00.000Z","state":{"name":"In Progress","type":"started"}},
-    {"identifier":"ABC-1","title":"First card","url":"https://linear.app/x/issue/ABC-1/first-card","updatedAt":"2024-01-01T00:00:00.000Z","state":{"name":"Backlog","type":"backlog"}}],
+    {"identifier":"ABC-2","title":"Second card","url":"https://linear.app/x/issue/ABC-2/second-card","createdAt":"2024-02-01T00:00:00.000Z","updatedAt":"2024-02-01T00:00:00.000Z","state":{"name":"In Progress","type":"started"}},
+    {"identifier":"ABC-1","title":"First card","url":"https://linear.app/x/issue/ABC-1/first-card","createdAt":"2024-01-01T00:00:00.000Z","updatedAt":"2024-01-01T00:00:00.000Z","state":{"name":"Backlog","type":"backlog"}}],
     "pageInfo":{"hasNextPage":false,"endCursor":null}}}}'
 
 # Every command that only reads, one to a line.
@@ -389,6 +396,8 @@ profile ls --json
 linear archive
 linear archive --json
 linear moves ABC
+linear search demo card
+linear search --all card
 tests
 tests --json
 tests ls
@@ -486,6 +495,9 @@ options: CSV | JSON' || fail "could not record a question to start from"
   case $usual in *'ABC-2  Second card'*'build done, then review'*'Built the export.'*) ;; *) fail "the reads did not show the cards and the hand-off: $usual" ;; esac
   case $usual in *'$ ocnus task ls --all'$'\n'"Open cards in 'demo'"*'  demo  ABC-2  Second card'*'"spaces":[{"space":"demo"'*) ;;
     *) fail "task ls --all did not list demo's cards: $usual" ;;
+  esac
+  case $usual in *'$ ocnus linear search demo card'$'\n''ABC-2  In Progress  Second card'*'$ ocnus linear search --all card'$'\n'"Cards in 'demo' with \"card\""$'\n''demo  ABC-2  In Progress  Second card'*) ;;
+    *) fail "linear search did not list demo's cards: $usual" ;;
   esac
   case $usual in *'$ ocnus task log --all'$'\n'"Cards in 'demo' with hand-offs"*'demo  ABC-122 '*'"spaces":[{"space":"demo","cards":[{"space":"demo","card":'*) ;;
     *) fail "task log --all did not list demo's cards: $usual" ;;
