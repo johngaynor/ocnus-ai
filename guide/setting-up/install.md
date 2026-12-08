@@ -39,6 +39,12 @@
    It also makes `~/.config/ocnus/settings.json`, the model and effort each of the five profiles runs on, with every profile on Opus at `xhigh` effort (see [Setting up a machine: the profiles](profiles.md)).
    It is safe to re-run, and it never replaces a real file or someone else's link that is already there, or a settings file that is there.
 
+   The first time, in a terminal, it asks you to name this machine, before anything else, and offers the Mac's own name, which Enter takes.
+   A card handed over to another machine names the machine it came from and the one that holds it by these names (see [Tasks: `task handover` and `task pickup`](../tasks/task-handover.md)).
+   The name is kept in `~/.config/ocnus/machine`, and holds letters, digits, `.`, `_` and `-` alone, at most 40 of them: each run of other characters in what you type becomes one `-`.
+   Run again, `install` keeps the name the machine has, and asks nothing.
+   Piped, or with no terminal, it sets no name, and says that running it in a terminal sets one.
+
    The app does not have to be open.
    With it closed, Herdr reads the links when it starts.
    Before Herdr has been opened, `install` does all of this but the mods and layouts, makes nothing in `~/.config/herdr-app`, and says so on a line of its own:
@@ -114,6 +120,7 @@ It asks herdr-core alone, never the app, so the app being closed is in order:
 
 - `herdr-core not running; ocnus starts it when a task needs it`: `task new` and `task start` start it.
 
+Before herdr-core, under the paths it starts with, it gives this machine's name, or says that it has none yet and that running `ocnus install` in a terminal gives it one, which is in order until a card is handed over.
 Then it lists each mod, layout, skill and phase profile and whether it is linked, and on a clone each dev profile's subagent and whether it is written.
 Before Herdr has been opened, each mod and layout is `waiting`, which is in order too, and a line says to open Herdr once, then run `ocnus update`.
 A settings file that is not valid settings is a problem it names.

@@ -1,0 +1,460 @@
+# Tests for handing a card over from one machine to another: `task
+# handover` on the machine that has the card, and `task pickup` on the one
+# that takes it, the ocnus attachment on the card in Linear that carries its
+# log between them, the fresh agent the pickup starts, and what each
+# refuses. Two homes in one case stand for the two machines: A, mac-a, the
+# case's own ocnus folder, and B, mac-b, another, through OCNUS_HOME. Both
+# ask the same stand-in Linear, which keeps each card's attachment, so what
+# A writes there is what B reads. Sourced by test/run.sh.
+
+# What the task areas share, and what the Linear areas do: the cost of a
+# question, by Linear's rule.
+# shellcheck source=/dev/null
+. "${BASH_SOURCE[0]%/*}/shared/task.sh"
+# shellcheck source=/dev/null
+. "${BASH_SOURCE[0]%/*}/shared/linear.sh"
+
+# --- tasks: handing a card over ---------------------------------------------
+
+# Run the case's copy of ocnus as machine B.
+as_b() { OCNUS_HOME=$TMP/b "$E" "$@"; }
+# One statement against the store of machine A, the case's own, or of B.
+a_q() { store_q "$1"; }
+b_q() { sqlite3 -init /dev/null -batch "$TMP/b/ocnus.db" "$1" 2>&1; }
+# How many rows ABC-122 has on the machine $1, a or b: 0 when it has no
+# store yet, as a machine that has recorded no hand-off has none.
+rows_on() {
+  local db=$HOME/.config/ocnus/ocnus.db
+  [ "$1" = a ] || db=$TMP/b/ocnus.db
+  if [ -f "$db" ]; then sqlite3 -init /dev/null -batch "$db" "select count(*) from handoffs where card = 'ABC-122'" 2>&1
+  else echo 0
+  fi
+}
+
+# Record a hand-off of ABC-122 of demo straight into the store of the ocnus
+# folder $1: the step $2, the status $3, what comes next $4, the summary $5,
+# the question $6 and its options $7, each left empty when it is not given.
+# None of them may hold a '. The first makes the store, with a hand-off of
+# ABC-9 recorded as an agent records one.
+#   handover_row <ocnus folder> <step> <status> [<next>] [<summary>] [<question>] [<options>]
+handover_row() {
+  [ -f "$1/ocnus.db" ] ||
+    printf 'step: define\nstatus: done\nnext: plan\nsummary: Done.\n' | OCNUS_HOME=$1 "$E" task handoff demo ABC-9 >/dev/null ||
+    fail "could not make the hand-off store in $1"
+  sqlite3 -init /dev/null -batch "$1/ocnus.db" "insert into handoffs (at, space, card, step, status, next, summary, question, options)
+    values ('$(date -u +%Y-%m-%dT%H:%M:%SZ)', 'demo', 'ABC-122', '$2', '$3', nullif('${4:-}', ''),
+      nullif('${5:-}', ''), nullif('${6:-}', ''), nullif('${7:-}', ''));" >/dev/null 2>&1 ||
+    fail "could not record ABC-122's $2 row in $1"
+}
+
+# The space demo on machine A, named mac-a, as card_demo sets it up, with a
+# sleep that returns at once and the stand-in Linear that keeps attachments,
+# with a key to ask it with: ABC-122 at plan, done with breakdown next, after
+# its new and define rows. Its write-up tab, ABC-122, is open in the app and
+# in herdr-core, with its agent in t1, whose turn has ended, and /exit
+# leaves t1 with its shell. Machine B, named mac-b, is set up too, with a
+# space demo of its own, and nothing of ABC-122.
+handover_demo() {
+  local a=$HOME/.config/ocnus
+  # The case runs in no terminal of a tab, whatever terminal runs the tests.
+  unset HC_TERMINAL_ID
+  card_demo
+  stub_sleep
+  machine_named mac-a
+  export LINEAR_API_KEY=$KEY
+  stub_linear_holder
+  handover_row "$a" new done define 'Took the full write-up.'
+  handover_row "$a" define done plan 'Wrote the Specification.'
+  handover_row "$a" plan done breakdown 'Wrote the Plan.'
+  core_terminals ABC-122:t1
+  herdr_tabs ABC-122:t1
+  close_term t1 idle; close_term t1 shell after-send
+  app_in_hc_log
+  as_b install >/dev/null || fail "install exited non-zero on B"
+  as_b space new demo >/dev/null || fail "space new exited non-zero on B"
+  machine_named mac-b "$TMP/b"
+  : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
+}
+
+# ABC-122's write-up tab closed, as once its card is parked or its tab was
+# closed by hand: neither herdr-core nor the app has it open.
+tab_closed() {
+  core_terminals
+  herdr_tabs
+}
+
+# ABC-122's rows in the store of A, or with b as $1, of B, oldest first, a
+# line each: each of its lines as the store keeps them, but where it came
+# from. A's handover row is left out, as it is no hand-off of its own.
+rows_of() {
+  local sql="select at, step, status, coalesce(next, '-'), coalesce(summary, '-'), coalesce(flags, '-'),
+      coalesce(question, '-'), coalesce(options, '-'), coalesce(answer, '-'), coalesce(reason, '-')
+    from handoffs where card = 'ABC-122' and step <> 'handover' order by id"
+  if [ "${1:-}" = b ]; then b_q "$sql"; else a_q "$sql"; fi
+}
+
+# The metadata of the ocnus attachment the stand-in Linear keeps for
+# ABC-122, as JSON, or nothing.
+kept() { cat "$TMP/linear/attachment-ABC-122.json" 2>/dev/null; }
+
+# Fail unless `task handover` or `task pickup`, as the machine $1 (a or b),
+# with the arguments after it, exits non-zero, saying $2, with nothing
+# written in Linear, no row recorded for ABC-122 on either machine, no
+# /exit sent and no tab opened.
+#   refused <a|b> <what it says> <command> <card>
+refused() {
+  local who=$1 want=$2 out before_a before_b
+  shift 2
+  before_a=$(rows_on a) before_b=$(rows_on b)
+  rm -f "$TMP/curl-calls.log"
+  : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
+  if [ "$who" = b ]; then out=$(as_b task "$@" 2>&1); else out=$("$E" task "$@" 2>&1); fi &&
+    { fail "task $* on $who exited zero: $out"; return; }
+  case $out in *"$want"*) ;; *) fail "task $* on $who did not say '$want': $out" ;; esac
+  [ -z "$(attachments_sent)" ] || fail "task $* on $who wrote in Linear: $(attachments_sent)"
+  [ "$(rows_on a)" = "$before_a" ] || fail "task $* on $who recorded a row of ABC-122's on A"
+  [ "$(rows_on b)" = "$before_b" ] || fail "task $* on $who recorded a row of ABC-122's on B"
+  [ -z "$(sends)" ] || fail "task $* on $who sent something to a terminal: $(sends)"
+  [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "task $* on $who opened a tab: $(hc_calls)"
+}
+
+# The argv and folder of the tab the app was last asked to open, as one line
+# of JSON, or nothing.
+tab_opened() {
+  grep '^do tab\.new ' "$TMP/herdr-calls.log" 2>/dev/null | tail -n 1 | sed 's/^do tab\.new //' |
+    jq -c '{name, folder, argv}' 2>&1
+}
+
+# A summary of about 1,800 characters, numbered $1, as a step that wrote at
+# length gives one: nine of them make a log of more than 16 KB.
+long_summary() {
+  local n=0 text="Summary $1."
+  while [ "$n" -lt 30 ]; do
+    text="$text The step wrote this sentence at length, so that the log comes to sixteen kilobytes or more."
+    n=$((n + 1))
+  done
+  printf '%s' "${text:0:1800}"
+}
+
+# Without a name, a machine neither hands a card over nor picks one up, and
+# says to run install, with nothing changed.
+case_handover_and_pickup_need_the_machine_named() {
+  handover_demo
+  rm -f "$HOME/.config/ocnus/machine" "$TMP/b/machine"
+  refused a 'Run ocnus install in a terminal to give it one' handover demo ABC-122
+  refused b 'Run ocnus install in a terminal to give it one' pickup demo ABC-122
+  [ -z "$(curl_calls)" ] || fail "asked Linear something: $(curl_calls)"
+}
+
+# A write-up card's handover waits for its agent's turn to end, ends its
+# session with /exit and closes its tab, then writes the attachment once, at
+# ocnus's URL for the card, as released by this machine, with the step its
+# latest hand-off is at, how it ended and the step next, and the card's
+# whole log, and reads it back. The card's latest row here is then its
+# handover, done with no next, which the log shows as handed over.
+case_handover_puts_the_write_up_away_and_releases_the_card() {
+  handover_demo
+  local out sent meta
+  close_term t1 working; close_term t1 idle after-wait
+  out=$("$E" task handover demo abc-122 2>&1) || fail "task handover exited non-zero: $out"
+  [ "$(close_order | grep -E '^(wait|send|app do) ' | uniq)" = "wait t1
+send t1 /exit
+app do tab.close {\"id\":\"tb-ABC-122\"}" ] || fail "did not wait for the turn, end the session, then close the tab: $(close_order)"
+  [ "$(attachments_sent | grep -c '')" = 1 ] || { fail "did not write the attachment once: $(attachments_sent)"; return; }
+  sent=$(attachments_sent)
+  [ "$(jq -r '[.issueId, .url, .title, .subtitle] | join("|")' <<< "$sent")" = \
+    'ABC-122|https://ocnus.invalid/card/ABC-122|ocnus: released by mac-a|plan done, then breakdown' ] ||
+    fail "did not write the attachment at ocnus's URL, released by mac-a, at plan done: $sent"
+  meta=$(jq -c .metadata <<< "$sent")
+  [ "$(jq -c '[.machine, .released, .step, .status, .next, .repos]' <<< "$meta")" = '["mac-a",true,"plan","done","breakdown",[]]' ] ||
+    fail "the metadata does not say mac-a released it at plan done, with breakdown next: $meta"
+  [[ $(jq -r .at <<< "$meta") =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] ||
+    fail "the metadata does not say when, in UTC: $meta"
+  [ "$(jq -r '.log | fromjson | map(.step + " " + .origin + " " + (.id | tostring)) | join(",")' <<< "$meta")" = \
+    "new mac-a $(a_q "select id from handoffs where card = 'ABC-122' and step = 'new'"),define mac-a $(a_q "select id from handoffs where card = 'ABC-122' and step = 'define'"),plan mac-a $(a_q "select id from handoffs where card = 'ABC-122' and step = 'plan'")" ] ||
+    fail "the log is not the card's three rows, each with this machine and its id: $(jq -r .log <<< "$meta")"
+  [ "$(grep -c 'attachments(' "$TMP/curl-calls.log")" = 1 ] || fail "did not read the attachment back once: $(curl_calls)"
+  [ "$(a_q "select step || ' ' || status || ' ' || coalesce(next, '-') from handoffs where card = 'ABC-122' order by id desc limit 1")" = 'handover done -' ] ||
+    fail "the card's latest row is not its handover: $(a_q "select step, status from handoffs where card = 'ABC-122'")"
+  case $(a_q "select summary from handoffs where card = 'ABC-122' and step = 'handover'") in
+    *mac-a*) ;; *) fail "the handover row does not name this machine" ;;
+  esac
+  grep -Eq '  handover +handed over$' <<< "$(log_of ABC-122)" || fail "task log does not show the card handed over: $(log_of ABC-122)"
+  case $out in *'ocnus task pickup <space> ABC-122'*) ;; *) fail "did not say how to pick it up: $out" ;; esac
+}
+
+# Linear refuses a question that would cost more than 10,000 by its rule
+# (question_cost), so the two that handover and pickup ask about the
+# attachment, its write and its read, are within that.
+case_handover_keeps_its_questions_within_linears_cap() {
+  handover_demo
+  local n cost
+  tab_closed
+  rm -f "$TMP/curl-calls.log"
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "task handover exited non-zero"
+  [ "$(curl_count)" = 2 ] || fail "did not ask Linear twice, to write the attachment and read it back: $(curl_calls)"
+  for n in 1 2; do
+    if ! cost=$(sent_body "$n" | question_cost 2>&1); then fail "could not count the cost of question $n: $cost"; continue; fi
+    [ "$cost" -le 10000 ] || fail "question $n would cost $cost, over Linear's cap of 10,000: $(sent_body "$n" | jq -r .query)"
+  done
+}
+
+# A card that is parked, or whose tab is closed, has no session to put
+# away: it is handed over as it is, with nothing sent to a terminal.
+case_handover_takes_a_parked_card_as_it_is() {
+  handover_demo
+  local out
+  tab_closed
+  handover_row "$HOME/.config/ocnus" breakdown needs-human '' '' 'Approve ABC-122?' 'approve | change'
+  out=$("$E" task handover demo ABC-122 2>&1) || fail "task handover exited non-zero: $out"
+  [ -z "$(sends)" ] || fail "sent something to a terminal: $(sends)"
+  case $out in *'Nothing to put away'*) ;; *) fail "did not say there was nothing to put away: $out" ;; esac
+  [ "$(jq -r '.subtitle' <<< "$(attachments_sent)")" = 'breakdown needs-human' ] ||
+    fail "the attachment does not say the card waits at breakdown: $(attachments_sent)"
+  [ "$(a_q "select step from handoffs where card = 'ABC-122' order by id desc limit 1")" = handover ] ||
+    fail "the handover was not recorded"
+}
+
+# A store made before handovers has no columns for where a row came from,
+# and a machine may hand a card over before anything else has added them:
+# handover adds them as it starts, before it puts anything away, and hands
+# the card over with its whole log.
+case_handover_takes_a_store_made_before_it() {
+  handover_demo
+  local out
+  tab_closed
+  a_q "create table old (id integer primary key, at text not null, space text not null, card text not null,
+      step text not null, status text not null, next text, summary text, flags text, question text,
+      options text, answer text, reason text, approved text, closed text, risk text, findings text);
+    insert into old select id, at, space, card, step, status, next, summary, flags, question, options,
+      answer, reason, approved, closed, risk, findings from handoffs;
+    drop table handoffs;
+    alter table old rename to handoffs;" >/dev/null
+  case $(a_q 'select name from pragma_table_info('"'handoffs'"')') in
+    *origin*) fail "could not make a store as it was before handovers" ;;
+  esac
+  out=$("$E" task handover demo ABC-122 2>&1) || fail "task handover exited non-zero on a store made before it: $out"
+  [ "$(jq -r '.metadata.log | fromjson | map(.step) | join(",")' <<< "$(attachments_sent)")" = new,define,plan ] ||
+    fail "the attachment does not carry the card's whole log: $(attachments_sent)"
+  [ "$(a_q "select step from handoffs where card = 'ABC-122' order by id desc limit 1")" = handover ] ||
+    fail "the handover was not recorded"
+}
+
+# The turn handover waits on may move the card on, so the card is read again
+# once it has ended: a hand-off its agent records then is the one the
+# attachment says the card is at, as its log does.
+case_handover_reads_the_card_again_once_the_turn_has_ended() {
+  handover_demo
+  local db=$HOME/.config/ocnus/ocnus.db out
+  # The agent asks for the card's approval as its turn ends.
+  cp "$db" "$TMP/db.before"
+  handover_row "$HOME/.config/ocnus" breakdown needs-human '' '' 'Approve ABC-122?' 'approve | change'
+  mv "$db" "$db.on-wait"
+  mv "$TMP/db.before" "$db"
+  on_wait "$db"
+  close_term t1 working; close_term t1 idle after-wait
+  out=$("$E" task handover demo ABC-122 2>&1) || fail "task handover exited non-zero: $out"
+  [ "$(jq -r '[.subtitle, .metadata.step, .metadata.status, (.metadata.log | fromjson | last | .step + " " + .status)] | join("|")'       <<< "$(attachments_sent)")" = 'breakdown needs-human|breakdown|needs-human|breakdown needs-human' ] ||
+    fail "the attachment does not say the card is at the hand-off its agent recorded as its turn ended: $(attachments_sent)"
+}
+
+# A card whose agent starts its task as the turn handover waits on ends is in
+# its build phase now, so it is not handed over: the session was put away,
+# but nothing is written in Linear or recorded, and it says so.
+case_handover_leaves_a_card_that_started_during_the_turn() {
+  handover_demo
+  local db=$HOME/.config/ocnus/ocnus.db out
+  cp "$db" "$TMP/db.before"
+  handover_row "$HOME/.config/ocnus" breakdown answered
+  handover_row "$HOME/.config/ocnus" start done refresh
+  mv "$db" "$db.on-wait"
+  mv "$TMP/db.before" "$db"
+  on_wait "$db"
+  close_term t1 working; close_term t1 idle after-wait
+  if out=$("$E" task handover demo ABC-122 2>&1); then fail "task handover exited zero for a card that started its build phase: $out"; fi
+  case $out in
+    *'ABC-122 is in its build phase'*"It changed while its agent's turn ended"*'nothing was written in Linear, and ABC-122 stays on this machine.') ;;
+    *) fail "did not say the card moved on while its turn ended, with nothing written in Linear: $out" ;;
+  esac
+  [ -z "$(attachments_sent)" ] || fail "wrote in Linear: $(attachments_sent)"
+  [ "$(a_q "select step || ' ' || status from handoffs where card = 'ABC-122' order by id desc limit 1")" = 'start done' ] ||
+    fail "recorded the handover of a card in its build phase: $(a_q "select step, status from handoffs where card = 'ABC-122'")"
+}
+
+# Handover never kills an agent: one that does not exit, as one that takes
+# /exit as a message, is left running in its tab, and the card is not
+# handed over. Nothing is written in Linear or recorded.
+case_handover_leaves_an_agent_that_does_not_exit() {
+  handover_demo
+  local out
+  : > "$TMP/hc-send-starts"
+  if out=$("$E" task handover demo ABC-122 2>&1); then fail "task handover exited zero: $out"; fi
+  case $out in *'was not handed over'*) ;; *) fail "did not say the card was not handed over: $out" ;; esac
+  ! grep -q '^kill \|^app do tab.close' "$TMP/hc-calls.log" || fail "closed the tab or killed the agent: $(hc_calls)"
+  [ -z "$(attachments_sent)" ] || fail "wrote in Linear: $(attachments_sent)"
+  [ "$(a_q "select count(*) from handoffs where card = 'ABC-122' and step = 'handover'")" = 0 ] ||
+    fail "recorded the handover"
+}
+
+# Handover takes a card in its write-up phase alone, for now: it refuses a
+# card that has ended, one approved and not started, one held on the
+# watch's question, a research card, a card in its build phase, a card
+# handed over already and a card with no hand-offs here, each before it
+# asks Linear or an agent anything.
+case_handover_refuses_a_card_not_in_its_write_up() {
+  handover_demo
+  local a=$HOME/.config/ocnus
+  handover_row "$a" plan done merged
+  refused a 'has ended' handover demo ABC-122
+  handover_row "$a" new done define
+  handover_row "$a" breakdown done start
+  refused a 'is approved and its build phase has not started' handover demo ABC-122
+  handover_row "$a" start needs-human '' '' 'Start it anyway?' 'start | wait'
+  refused a 'is approved and its build phase has not started' handover demo ABC-122
+  handover_row "$a" start done refresh
+  refused a 'is in its build phase' handover demo ABC-122
+  handover_row "$a" new done research
+  refused a 'is a research card' handover demo ABC-122
+  handover_row "$a" handover done
+  refused a 'was handed over already' handover demo ABC-122
+  a_q "delete from handoffs where card = 'ABC-122'" >/dev/null
+  refused a 'has no hand-offs recorded' handover demo ABC-122
+  [ -z "$(curl_calls)" ] || fail "asked Linear something: $(curl_calls)"
+}
+
+# A pickup brings the card's whole log, a 16 KB one too, into the other
+# machine's store, row for row, in order, holds the card there in Linear,
+# and opens its tab in the space's folder, named after the card, running
+# the fresh session of its write-up phase, picked up from mac-a. That
+# session starts with the write-up phase's first message, then
+# task-pickup.md's opening, naming mac-a, and the part for a done hand-off:
+# plan done goes straight on to breakdown.
+case_pickup_brings_the_whole_log_and_starts_a_fresh_agent() {
+  handover_demo
+  local a=$HOME/.config/ocnus n=1 out meta dir msg want
+  tab_closed
+  while [ "$n" -le 9 ]; do
+    handover_row "$a" plan done breakdown "$(long_summary "$n")"
+    n=$((n + 1))
+  done
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "task handover exited non-zero"
+  [ "$(jq -r '.metadata.log | length' <<< "$(attachments_sent)")" -gt 16384 ] ||
+    fail "the log sent is not over 16 KB: $(jq -r '.metadata.log | length' <<< "$(attachments_sent)")"
+  agent_stub claude
+  : > "$TMP/herdr-calls.log"
+  out=$(as_b task pickup demo ABC-122 2>&1) || fail "task pickup exited non-zero: $out"
+  [ "$(rows_of b)" = "$(rows_of)" ] || fail "B's rows of ABC-122 are not A's, in order: $(diff <(rows_of) <(rows_of b))"
+  [ "$(b_q "select count(*) from handoffs where card = 'ABC-122'")" = 12 ] ||
+    fail "B does not have each of the card's 12 rows once: $(b_q "select count(*) from handoffs where card = 'ABC-122'")"
+  grep -Eq '  plan +done, then breakdown' <<< "$(as_b task log demo ABC-122 2>&1)" ||
+    fail "task log on B does not show the card's hand-offs: $(as_b task log demo ABC-122 2>&1)"
+  meta=$(kept)
+  [ "$(jq -c '[.machine, .released]' <<< "$meta")" = '["mac-b",false]' ] || fail "Linear does not have the card held by mac-b: $meta"
+  [ "$(jq -r '.title' <<< "$(attachments_sent | tail -n 1)")" = 'ocnus: held by mac-b' ] ||
+    fail "the attachment's title does not say mac-b holds it: $(attachments_sent | tail -n 1)"
+  dir=$(cd -P "$TMP/b/spaces/demo" && pwd)
+  [ "$(tab_opened)" = "$(jq -cn --arg dir "$dir" --arg e "$REPO/cli/ocnus" \
+      '{name: "ABC-122", folder: $dir, argv: [$e, "task", "restart", "demo", "ABC-122", "--in-tab=write-up", "--picked-up=mac-a"]}')" ] ||
+    fail "did not open ABC-122's tab in B's space, picked up from mac-a: $(tab_opened)"
+
+  # What the tab runs, run as it runs it.
+  (cd "$TMP" && as_b task restart demo ABC-122 --in-tab=write-up --picked-up=mac-a) ||
+    fail "the tab's task restart exited non-zero"
+  agent_ran || { fail "the agent did not start"; return; }
+  [ "$(cat "$TMP/agent-folder")" = "$dir" ] || fail "the agent started in $(cat "$TMP/agent-folder"), not $dir"
+  msg=$(cat "$TMP/agent-message")
+  want=$(sed -e 's/{card}/ABC-122/g' -e 's/{space}/demo/g' -e 's/{machine}/mac-a/g' -e 's/{step}/plan/g' \
+    -e 's/{status}/done/g' "$REPO/prompts/task-pickup.md")
+  case $msg in
+    "$(first_message ABC-122)"$'\n\n'"$want"$'\n\n'*'Its `next` is `breakdown`'*) ;;
+    *) fail "the first message is not task-new.md, then task-pickup.md's opening naming mac-a, then the done part: $msg" ;;
+  esac
+  case $msg in
+    *'started this one in its place'* | *'{card}'* | *'{space}'* | *'{machine}'* | *'{step}'* | *'{status}'* | *'{next}'*)
+      fail "the first message has task-restart.md's opening or a placeholder: $msg" ;;
+  esac
+  [ "$(b_q "select phase || ' ' || harness from sessions where card = 'ABC-122'")" = 'write-up claude' ] ||
+    fail "B did not record the fresh write-up session: $(b_q "select * from sessions")"
+}
+
+# A card that waits on the human's answer is asked again on the machine
+# that picks it up: the fresh agent's first message holds the question and
+# its options.
+case_pickup_asks_the_question_again() {
+  handover_demo
+  tab_closed
+  handover_row "$HOME/.config/ocnus" plan needs-human '' '' 'Which slice comes first?' 'the API | the page'
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "task handover exited non-zero"
+  agent_stub claude
+  as_b task pickup demo ABC-122 >/dev/null 2>&1 || fail "task pickup exited non-zero"
+  (cd "$TMP" && as_b task restart demo ABC-122 --in-tab=write-up --picked-up=mac-a) ||
+    fail "the tab's task restart exited non-zero"
+  case $(cat "$TMP/agent-message" 2>/dev/null) in
+    *'ask me the same question again'*'Question: Which slice comes first?'*'Options: the API | the page'*) ;;
+    *) fail "the first message does not ask the question again: $(cat "$TMP/agent-message" 2>/dev/null)" ;;
+  esac
+}
+
+# A card that goes from A to B and back shows each row once on A, its own
+# rows and B's, after its handover, which stays in its log. B's handover
+# writes the same attachment, at the same URL, released by mac-b, and A's
+# pickup holds it again.
+case_a_card_back_where_it_was_has_each_row_once() {
+  handover_demo
+  local out
+  tab_closed
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "task handover on A exited non-zero"
+  as_b task pickup demo ABC-122 >/dev/null 2>&1 || fail "task pickup on B exited non-zero"
+  handover_row "$TMP/b" breakdown needs-human '' '' 'Approve ABC-122?' 'approve | change'
+  out=$(as_b task handover demo ABC-122 2>&1) || fail "task handover on B exited non-zero: $out"
+  [ "$(attachments_sent | jq -r .url | sort -u)" = 'https://ocnus.invalid/card/ABC-122' ] ||
+    fail "the attachments were not all at the card's one URL: $(attachments_sent | jq -r .url)"
+  [ "$(jq -c '[.machine, .released]' <<< "$(kept)")" = '["mac-b",true]' ] || fail "Linear does not have it released by mac-b: $(kept)"
+  out=$("$E" task pickup demo ABC-122 2>&1) || fail "task pickup on A exited non-zero: $out"
+  [ "$(a_q "select step || ' ' || status from handoffs where card = 'ABC-122' order by id")" = "new done
+define done
+plan done
+handover done
+breakdown needs-human" ] || fail "A does not have its rows, its handover, then B's row, each once: $(a_q "select step, status from handoffs where card = 'ABC-122'")"
+  [ "$(jq -c '[.machine, .released]' <<< "$(kept)")" = '["mac-a",false]' ] || fail "Linear does not have it held by mac-a: $(kept)"
+  # A card that came back with nothing recorded of it elsewhere is this
+  # machine's again: its handover goes, since nothing came after it.
+  tab_closed
+  handover_row "$HOME/.config/ocnus" breakdown answered
+  a_q "update handoffs set answer = 'approve' where card = 'ABC-122' and step = 'breakdown' and status = 'answered'" >/dev/null
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "the second task handover on A exited non-zero"
+  "$E" task pickup demo ABC-122 >/dev/null 2>&1 || fail "the second task pickup on A exited non-zero"
+  [ "$(a_q "select step || ' ' || status from handoffs where card = 'ABC-122' order by id desc limit 1")" = 'breakdown answered' ] ||
+    fail "A's latest row is not its own last hand-off once it picked the card up again: $(a_q "select step, status from handoffs where card = 'ABC-122'")"
+}
+
+# Pickup refuses, changing nothing, a card with no ocnus attachment, which
+# was never handed over, and a card another machine holds and has not
+# released, naming that machine and when it took the card.
+case_pickup_refuses_a_card_it_cannot_take() {
+  handover_demo
+  refused b 'was never handed over' pickup demo ABC-122
+  printf '%s\n' '{"machine":"mac-c","released":false,"at":"2026-12-01T09:30:00Z","step":"plan","status":"done","next":"breakdown","repos":[],"log":"[]"}' \
+    > "$TMP/linear/attachment-ABC-122.json"
+  refused b 'is held by mac-c, which took it at 2026-12-01T09:30:00Z and has not released it' pickup demo ABC-122
+}
+
+# When the card reads back as held by another machine right after the
+# pickup wrote this one in, as when two machines pick it up at once, the
+# pickup stops: no row is added and no tab is opened.
+case_pickup_stops_when_another_machine_holds_it_after_all() {
+  handover_demo
+  local out
+  tab_closed
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "task handover exited non-zero"
+  linear_afresh
+  # Its first call reads the attachment, its second writes it, and its third
+  # reads it back, as held by mac-c.
+  linear_answers '' '' "$(attachment_answer ABC-122 '{"machine":"mac-c","released":false,"at":"2026-12-01T09:30:00Z","step":"plan","status":"done","next":"breakdown","repos":[],"log":"[]"}')"
+  rm -f "$TMP/linear/1.json" "$TMP/linear/2.json"
+  : > "$TMP/herdr-calls.log"
+  if out=$(as_b task pickup demo ABC-122 2>&1); then fail "task pickup exited zero: $out"; fi
+  case $out in *'held by mac-c'*'no tab was opened'*) ;; *) fail "did not say mac-c holds it and no tab was opened: $out" ;; esac
+  [ "$(rows_on b)" = 0 ] || fail "B recorded rows of ABC-122's"
+  [ "$(tab_calls)" = 0 ] || fail "opened a tab: $(cat "$TMP/herdr-calls.log")"
+}

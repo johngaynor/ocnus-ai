@@ -1118,6 +1118,89 @@ case_install_links_mods_with_the_app_closed() {
 # herdr-core runs each agent's terminal, so status asks it whether it is
 # running. Not running is in order, since ocnus starts it when a task
 # needs it.
+# --- the machine's name -----------------------------------------------------
+
+# A stand-in for scutil, which gives the Mac's own name as $1.
+mac_named() {
+  printf '#!/usr/bin/env bash\n[ "$*" = "--get ComputerName" ] || exit 1\nprintf "%%s\\n" %q\n' "$1" > "$TMP/bin/scutil"
+  chmod +x "$TMP/bin/scutil"
+}
+
+# Run install in a terminal, typing the line $1 into it once it asks for the
+# machine's name, as a person answers it: typed sooner, the terminal drops
+# it as it is set up (in_terminal). With nothing asked within ten seconds,
+# the line is typed all the same. The terminal's input then stays open until
+# install has ended, or for ten seconds more: macOS's script, its input at
+# an end, now and then hands install that end in place of the line typed
+# just before it, and install takes the Mac's own name.
+install_answering() {
+  local n=0
+  rm -f "$TMP/terminal.raw" "$TMP/terminal.code"
+  {
+    until grep -q 'Name this machine' "$TMP/terminal.raw" 2>/dev/null || [ "$n" -ge 100 ]; do
+      /bin/sleep 0.1
+      n=$((n + 1))
+    done
+    printf '%s\n' "$1"
+    n=0
+    until [ -e "$TMP/terminal.code" ] || [ "$n" -ge 100 ]; do
+      /bin/sleep 0.1
+      n=$((n + 1))
+    done
+  } | in_terminal 100 40 "$E" install
+}
+
+# In a terminal, install asks for the machine's name before anything else,
+# offering the Mac's own name, made safe, which Enter takes, and keeps it in
+# ocnus's folder. Run again, it keeps that name and asks nothing. status says
+# the name.
+case_install_names_the_machine_in_a_terminal() {
+  local out
+  stub_core
+  stub_sleep
+  mac_named "John's MacBook Pro"
+  install_answering '' || fail "install exited $? in a terminal"
+  grep -q "Name this machine, for the cards handed over to it and from it \[John-s-MacBook-Pro\]: " "$TMP/terminal" ||
+    fail "install did not ask for the name, offering the Mac's own: $(head -n 3 "$TMP/terminal")"
+  [ "$(machine_file)" = John-s-MacBook-Pro ] || fail "Enter did not take the Mac's own name: $(machine_file)"
+  # What it types now is never read: install asks nothing.
+  printf 'studio\n' | in_terminal 100 40 "$E" install || fail "the second install exited $? in a terminal"
+  ! grep -q 'Name this machine' "$TMP/terminal" || fail "the second install asked for a name again"
+  [ "$(machine_file)" = John-s-MacBook-Pro ] || fail "the second install did not keep the name: $(machine_file)"
+  out=$("$E" status) || fail "status exited non-zero: $out"
+  grep -qx 'Machine: John-s-MacBook-Pro' <<< "$out" || fail "status did not say the machine's name: $out"
+}
+
+# The name given is made safe: each run of characters that are not letters,
+# digits, ., _ or - becomes one -, with none at either end, and it is cut to
+# 40 characters.
+case_install_makes_the_name_given_safe() {
+  stub_sleep
+  install_answering '  the studio (upstairs) ' || fail "install exited $? in a terminal"
+  [ "$(machine_file)" = the-studio-upstairs ] || fail "the name was not made safe: $(machine_file)"
+  rm -f "$HOME/.config/ocnus/machine"
+  install_answering "$(printf 'a%.0s' $(seq 1 50))" || fail "install exited $? in a terminal"
+  [ "$(machine_file)" = "$(printf 'a%.0s' $(seq 1 40))" ] || fail "the name was not cut to 40 characters: $(machine_file)"
+}
+
+# Piped, with no terminal to ask in, install sets no name, and says that the
+# machine has none and that install run in a terminal gives it one. So does
+# status, which is still in order.
+case_install_with_no_terminal_sets_no_name() {
+  local out
+  stub_core
+  out=$(printf 'studio\n' | "$E" install 2>&1) || fail "install exited non-zero: $out"
+  [ ! -e "$HOME/.config/ocnus/machine" ] || fail "install set a name with no terminal: $(machine_file)"
+  case $out in
+    *'this machine has no name yet, which task handover and task pickup need: run ocnus install in a terminal to give it one'*) ;;
+    *) fail "install did not say the machine has no name: $out" ;;
+  esac
+  out=$("$E" status) || fail "status exited non-zero: $out"
+  grep -qx 'Machine: no name yet, which task handover and task pickup need: run ocnus install in a terminal to give it one' <<< "$out" ||
+    fail "status did not say the machine has no name: $out"
+  case $out in *"Everything is in order."*) ;; *) fail "status did not say everything is in order: $out" ;; esac
+}
+
 case_status_says_herdr_core_is_running() {
   stub_core
   "$E" install >/dev/null
