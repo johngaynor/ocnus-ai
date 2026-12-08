@@ -2,7 +2,7 @@
 
 - **Breakdown records the cards a card waits on.**
   `sdlc-breakdown` looks for every other card that the card, or one of its slices, needs merged first: in the card's description, Specification and Plan, and among the open cards of the space's teams (`task ls`), a slice of another card too.
-  The Breakdown names them under the slice they block, or below a card of one piece; one the whole card needs goes on its first slice.
+  The Breakdown names them under the slice they block, or below a card of one piece; one the whole card needs goes on each slice that needs no other slice of the card, since those start at once.
   It also looks for cards already approved and not started, in Todo, that need this card's work first, and the summary you approve from names both kinds.
   A card of a team that maps a move may be approved and wait in another status than Todo, so breakdown takes each card `task ls --json` gives `"waits": true`, which for such a team says that ocnus recorded the card's approval and not its start (see [Setting up a machine: team moves](../setting-up/team-moves.md)).
   Nothing is recorded before you approve.

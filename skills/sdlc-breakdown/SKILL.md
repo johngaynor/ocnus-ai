@@ -109,7 +109,7 @@ EOF
 
 The `Needs:` line names the slices of this card that the slice needs merged first, by their numbers, as `Needs: 1, 2`, or says `none, independent` for a slice that needs no other slice of the card. A slice can need only slices before it. A slice that extends the one before it names that slice. A slice that only changes the same files as another, with none of its work to build on, doesn't need it: the two are built side by side, and the later pull request settles any conflict. Every slice has the line, the first slice too, which is always independent. Once the card is approved, `ocnus linear slices` records each slice as blocked by the slices it needs, and an independent slice by none.
 
-The `Blocked by:` line names the other cards it depends on, from Find the cards it depends on above. Leave it out where there are none. A dependency of the whole card goes on its first slice. The slices on its `Needs:` line block it already, so don't name them there.
+The `Blocked by:` line names the other cards it depends on, from Find the cards it depends on above. Leave it out where there are none. A dependency of the whole card goes on each independent slice, whose `Needs:` line says `none, independent`, since each of them starts once the card is approved: a slice that needs another waits for it already. The slices on its `Needs:` line block it already, so don't name them there.
 
 To change a Breakdown that is already on the card, run the same command with `--replace` after the section name.
 
@@ -199,7 +199,7 @@ Do this once the card is approved in this session, by the human or by the settin
    ocnus linear block <card ID> <blocker ID>...
    ```
 
-   When the card is sliced, the card that waits is the slice, by the sub-issue ID `ocnus linear slices` printed for it. A dependency of the whole card goes on its first slice. A blocker that is a slice of another card is given by that slice's own ID, not by the card it was sliced from.
+   When the card is sliced, the card that waits is the slice, by the sub-issue ID `ocnus linear slices` printed for it. A dependency of the whole card goes on each independent slice, with a command for each, since each of them starts once the card is approved. A blocker that is a slice of another card is given by that slice's own ID, not by the card it was sliced from.
 2. **The cards in Todo that need this one first.** For each, record this card as its blocker: the other card first, then this card, or the first of its slices that the other card needs.
 
    ```

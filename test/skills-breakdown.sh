@@ -308,11 +308,17 @@ case_breakdown_finds_the_approved_cards_by_what_task_ls_says_waits() {
 # `ocnus linear block`; nothing is recorded before the approval. The reverse
 # too: a card already approved and in Todo that needs this card first gets
 # this card, or its first slice that it needs, recorded as its blocker, and
-# the summary the human approves from names it. A blocker that cannot be
-# recorded has a row in If something goes wrong, with the Linear tools as the
-# fallback, as for the other writes.
+# the summary the human approves from names it. A dependency of the whole
+# card goes on each independent slice, not only the first, since every
+# independent slice starts at the approval, and the approval's guide says the
+# same. A blocker that cannot be recorded has a row in If something goes
+# wrong, with the Linear tools as the fallback, as for the other writes.
 case_breakdown_records_blockers_across_parents() {
   local skill=$REPO/skills/sdlc-breakdown/SKILL.md before order row
+  ! grep -nF 'goes on its first slice' "$skill" "$ROOT/guide/tasks/approving.md" ||
+    fail "a dependency of the whole card still goes on its first slice alone: $(grep -nF 'goes on its first slice' "$skill" "$ROOT/guide/tasks/approving.md")"
+  grep -qF 'one the whole card needs goes on each slice that needs no other slice of the card' "$ROOT/guide/tasks/approving.md" ||
+    fail "the approval's guide does not put a dependency of the whole card on each slice that needs no other"
   section_says 'Find the cards it depends on' "$(breakdown_section '### Find the cards it depends on')" \
     'ocnus task ls <space> --json' 'Its description, Specification and Plan' \
     'A dependency can be a slice of another card' 'name that slice, by its own ID, not the card it was sliced from' \
@@ -322,7 +328,7 @@ case_breakdown_records_blockers_across_parents() {
   section_says 'Write it to the card' "$(breakdown_section '### Write it to the card')" \
     'Blocked by: <ID and title of each other card it depends on>' \
     '   - Blocked by: <ID and title of each other card this slice depends on>' \
-    'A dependency of the whole card goes on its first slice.'
+    'A dependency of the whole card goes on each independent slice, whose `Needs:` line says `none, independent`, since each of them starts once the card is approved: a slice that needs another waits for it already.'
   section_says 'Ask the human to approve' "$(breakdown_section '### Ask the human to approve')" \
     'The other cards it depends on, by ID and title, for the card or for each slice' \
     'and the cards in Todo that need it first, which it will be recorded as blocking' \
@@ -332,7 +338,7 @@ case_breakdown_records_blockers_across_parents() {
     'Do this once the card is approved in this session, by the human or by the setting, whether it is one piece or sliced' \
     'ocnus linear block <card ID> <blocker ID>...' \
     'ocnus linear block <other card ID> <card ID or slice ID>' \
-    'A dependency of the whole card goes on its first slice.' \
+    'A dependency of the whole card goes on each independent slice, with a command for each, since each of them starts once the card is approved.' \
     'A blocker that is a slice of another card is given by that slice' \
     'Record nothing before the approval'
   # Nothing is recorded before the approval: the command is shown nowhere
