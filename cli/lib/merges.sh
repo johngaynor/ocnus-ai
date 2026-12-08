@@ -136,10 +136,11 @@
 MERGES_TERMINAL=ocnus-merges
 MERGES_USAGE='usage: ocnus task merges [--once | --wake]'
 # The human's answer that the watch records once every pull request of a
-# card has merged: the merge is theirs. It is in GitHub's words, not the
-# forge's (forge.sh), as the sdlc-pr skill names it word for word: another
-# host changes it and the skill together.
-MERGES_ANSWER="merged on GitHub, seen by ocnus's watch"
+# card has merged: the merge is theirs. It names the forge (forge.sh), as
+# the sdlc-pr skill names it, merged on <forge>, by the name `ocnus pr check`
+# prints on its forge line: merged on GitHub, or merged on GitLab.
+#   merges_answer
+merges_answer() { printf "merged on %s, seen by ocnus's watch" "$FORGE_NAME"; }
 # How long to sleep after a pass before the next, in seconds: a minute,
 # however long the pull requests have been open, so that a merge is seen
 # within a minute of it. The launchd agent wakes the watch as often. That is
@@ -460,7 +461,7 @@ merge_record() {
   # rolled back rather than going on without it.
   id=$(store -bail "$STORE" "begin immediate;
     insert into handoffs (at, space, card, step, status, answer)
-      select $(sql_str "$at"), $s, $c, 'pr', 'answered', $(sql_str "$MERGES_ANSWER")
+      select $(sql_str "$at"), $s, $c, 'pr', 'answered', $(sql_str "$(merges_answer)")
       where (select step || ' ' || status from handoffs where space = $s and card = $c
         order by id desc limit 1) = 'pr needs-human';
     insert into handoffs (at, space, card, step, status, next, summary)
@@ -648,13 +649,14 @@ merges_write() {
     say "could not write $f, so task log and status may not say what ocnus's watch saw"
 }
 
-# A pull request's URL as its repo and number: acme/api#7 (forge_pull, in
-# forge.sh). Anything else is left as it is.
+# A pull request's URL as its repo and number, with the forge's mark between
+# them: acme/api#7 on GitHub, group/sub/project!12 on GitLab (forge_pull and
+# FORGE_PULL_MARK, in forge.sh). Anything else is left as it is.
 #   pull_name <URL>
 PULL_NAME=''
 pull_name() {
   if forge_pull "$1"; then
-    PULL_NAME="$FORGE_PULL_REPO#$FORGE_PULL_NUMBER"
+    PULL_NAME="$FORGE_PULL_REPO$FORGE_PULL_MARK$FORGE_PULL_NUMBER"
   else
     PULL_NAME=$1
   fi
@@ -813,8 +815,8 @@ merges_status() {
 agent_saw() {
   local s c said answers answer
   s=$(sql_str "$1") c=$(sql_str "$2")
-  # The answers in GitHub's words, as sdlc-pr names them, as MERGES_ANSWER is.
-  case $3 in closed) said='closed on GitHub' ;; *) said='in conflict on GitHub' ;; esac
+  # The answers naming the forge, as sdlc-pr names them, as merges_answer does.
+  case $3 in closed) said="closed on $FORGE_NAME" ;; *) said="in conflict on $FORGE_NAME" ;; esac
   answers=$(store "$STORE" "select coalesce(answer, '') from handoffs
     where space = $s and card = $c and step = 'pr' and status = 'answered'
       and id > coalesce((select max(id) from handoffs where space = $s and card = $c and step <> 'pr'), 0);") ||

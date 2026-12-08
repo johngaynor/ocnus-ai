@@ -59,3 +59,8 @@ When the watch last looked for ready cards stays, in `~/.config/ocnus/merges/.re
 - **What it asks GitHub.**
   The same call that asks about the pull requests asks whether each can be merged and what its checks came to, which is how a pass knows that a card is ready to merge (see [The Step counts section](../../herdr/guide/mods/step-counts.md#the-step-counts-section)).
 - **A card that was waiting before the watch woke agents** for a closed or conflicting pull request is woken the same way, once `ocnus update` wakes the watch.
+- **On GitLab.**
+  With the forge on GitLab (see [Setting up a machine: the forge](../setting-up/forge.md)), it asks GitLab about the merge requests instead, GitLab's word for pull requests, with `glab api graphql` at gitlab.com, in calls of up to 15 repos, as GitLab caps how much one call may ask.
+  It names each worktree's repo by the full path in its `origin`, with its subgroups, and reads GitLab's states as it reads GitHub's: one GitLab says conflicts is in conflict, one GitLab can merge whose pipeline passed, or that has none, is ready, and one merged into another branch than the default branch counts as merged once its head is in the default branch.
+  With `glab` signed out, or its token refused, it says to run `glab auth login`, and a repo GitLab cannot find, or that `glab`'s sign-in cannot see, leaves only its own card as it is, saying so.
+  The answers it records and knows name GitLab, as `merged on GitLab, seen by ocnus's watch`, and `task log` names a merge request by its repo's full path and number, as `acme/sub/api!12`.

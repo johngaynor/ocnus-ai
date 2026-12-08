@@ -32,7 +32,7 @@ An agent with no question waiting is not in it.
   | `approval` | Approve, Change breakdown, Change plan, Change specification: each option with a capital | the option, such as `approve` |
   | `merge` | Merge | `merge`, which merges the card's pull requests on GitHub |
   | `merge` | Ask for changes | `a change you want made`, which goes to the agent |
-  | `merge` | Open and a pull request's repo and number, such as `Open acme/api#7 ↗`, for each of the card's open pull requests (`pulls`) | nothing: it opens the pull request in your browser |
+  | `merge` | Open and a pull request's repo and number, such as `Open acme/api#7 ↗`, or on GitLab a merge request's repo and number, such as `Open acme/sub/api!12 ↗`, for each of the card's open pull requests (`pulls`) | nothing: it opens the pull request in your browser |
 
   A merge's `stop here` has no button: give it in the agent's tab.
 - **An agent's own list of options is a stack of rows**, in the agent's order, each with its number and the option as the agent wrote it, on as many lines as it needs.
@@ -87,7 +87,7 @@ It is a second view of the `needs-you` mod, so `vibe.json` holds nothing more fo
   For a parked card, each of them resumes the card's agent with `ocnus task resume <space> <card>` first, and opens it once that is done, so that its conversation is the agent's own again.
   A click on another running card opens that one in its place.
   While another space shows, Needs you shows that space's questions.
-- **The header** has `← Needs you`, the card's ID and title, its status as its row in the card list shows it, a link to each of its pull requests, named by its repo and number, such as `acme/api#7 ↗`, which opens it in your browser, or `No PR yet` before it has one, and the eight steps by name, in order: define, plan, breakdown, start, refresh, build, review and pr.
+- **The header** has `← Needs you`, the card's ID and title, its status as its row in the card list shows it, a link to each of its pull requests, named by its repo and number, such as `acme/api#7 ↗`, or on GitLab a merge request by its repo's full path and number, such as `acme/sub/api!12 ↗`, which opens it in your browser, or `No PR yet` before it has one, and the eight steps by name, in order: define, plan, breakdown, start, refresh, build, review and pr.
   The step the card is at, as `ocnus task log` has it, is bright, with a bar in its status's colour, the steps done are grey, and the steps to come, and any its log has nothing for, are dim.
   The title is the one the card list has from `task ls`, kept while the card is open.
 - **The brief** is under the header: Task, So far and Now, as `task brief <space> <card> --json` gives them (see [Tasks: `task brief`](../../../guide/tasks/task-brief.md)), with how long ago it was made.

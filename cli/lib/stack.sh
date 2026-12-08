@@ -159,6 +159,9 @@ stack_show() {
   settings_check
   if [ "$1" = json ]; then
     printf '{"file":"%s","stack":%s}\n' "$(json_str "$SETTINGS")" "$SET_STACK"
+  elif [ "$SET_STACK" = true ] && [ "$FORGE" = gitlab ]; then
+    say "Stacking is on, but slices do not stack on GitLab yet: a slice waits for the slice below it to merge, as a card waits for every card that blocks it."
+    say "Turn it off with: ocnus stack off"
   elif [ "$SET_STACK" = true ]; then
     say "Stacking is on: a slice starts once the slice below it has passed its review step, on a branch cut from that slice's branch, without waiting for its merge. Its $FORGE_PULL goes into the slice below's branch, in a stack on $FORGE_NAME with the one below where the repo lets it, and moves into the default branch once the one below has merged."
     say "Turn it off with: ocnus stack off"
@@ -169,9 +172,13 @@ stack_show() {
 }
 
 # Write "stack": true or false into the settings file. With no file yet, the
-# new one starts from the defaults, so that it names every profile.
+# new one starts from the defaults, so that it names every profile. Turning
+# it on is refused on GitLab, leaving the file as it was, as stacked slices
+# do not work there yet (LAB-429).
 stack_set() {
   local want=$1
+  [ "$want" != true ] || [ "$FORGE" != gitlab ] ||
+    die "stacked slices do not work on GitLab yet, so stacking was left as it was. A slice waits for the slice below it to merge."
   settings_write "$want" '.stack = $on' --argjson on "$want" -- settings_value SET_STACK
   if [ "$want" = true ]; then
     say "Stacking is on now. Once a slice's review step hands on to its $FORGE_PULL, ocnus's watch starts the slice above it, on a branch cut from the slice's branch, puts its $FORGE_PULL in a stack on $FORGE_NAME with the one below where the repo lets it, and has it moved into the default branch once the one below has merged."
@@ -184,11 +191,13 @@ stack_set() {
 
 # The cards past their review step, as one line of JSON: for each space, the
 # cards whose review hand-off there is done with next: pr, like
-# {"demo":["ABC-101"]}. With stacking off, settings that cannot be read, or
-# no store, there are none: {}. So nothing stacks then.
+# {"demo":["ABC-101"]}. With stacking off, the forge on GitLab, where slices
+# do not stack yet, settings that cannot be read, or no store, there are
+# none: {}. So nothing stacks then.
 stack_past() {
   local rows
-  if ! settings_load 2>/dev/null || [ "$SET_STACK" != true ] || ! have_sqlite || [ ! -e "$STORE" ]; then
+  if ! settings_load 2>/dev/null || [ "$SET_STACK" != true ] || [ "$SET_FORGE" = gitlab ] || ! have_sqlite ||
+    [ ! -e "$STORE" ]; then
     printf '{}\n'
     return 0
   fi
@@ -1302,14 +1311,14 @@ stack_pending() {
 }
 
 # Whether a stacked start is due, for merges_wake and task_merges: stacking
-# is on, a Linear key is saved, the forge's tool (forge_cli) and jq are
-# there, as the watch needs both, and a card past its review step waits for
-# the stack pass.
+# is on, the forge is not GitLab, where slices do not stack yet, a Linear key
+# is saved, the forge's tool (forge_cli) and jq are there, as the watch needs
+# both, and a card past its review step waits for the stack pass.
 stack_due() {
   have_sqlite || return 1
   [ -n "${LINEAR_API_KEY:-}" ] || return 1
   forge_cli && command -v jq >/dev/null 2>&1 || return 1
-  settings_load 2>/dev/null && [ "$SET_STACK" = true ] || return 1
+  settings_load 2>/dev/null && [ "$SET_STACK" = true ] && [ "$SET_FORGE" != gitlab ] || return 1
   [ -n "$(stack_pending 2>/dev/null)" ]
 }
 

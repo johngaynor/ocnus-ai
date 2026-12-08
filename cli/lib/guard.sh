@@ -85,7 +85,7 @@ is_read() {
         *) return 1 ;;
       esac
       ;;
-    approval | billing | chain | channel | stack | usage)
+    approval | billing | chain | channel | forge | stack | usage)
       case $# in
         1) return 0 ;;
         2) [ "$2" = --json ] ;;

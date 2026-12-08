@@ -224,6 +224,47 @@ case_stack_off_holds_the_slice_above() {
   [ "$out" = '{"space":"demo","card":"ABC-101","below":null,"repos":[]}' ] || fail "task stack says a stack: $out"
 }
 
+# --- the forge on GitLab ----------------------------------------------------
+
+# Stacked slices do not work on GitLab yet. With the forge on GitLab, stack
+# on is refused, saying so, and the file is left as it was; stack off is
+# not. Stacking turned on before the switch stays on, and stack says that
+# slices do not stack there yet.
+case_stack_on_is_refused_on_gitlab() {
+  "$E" install >/dev/null
+  glab_forge
+  local before out f=$HOME/.config/ocnus/settings.json
+  before=$(cksum < "$f")
+  out=$("$E" stack on 2>&1) && fail "stack on exited zero on GitLab: $out"
+  case $out in *'stacked slices do not work on GitLab yet, so stacking was left as it was'*) ;;
+    *) fail "stack on did not say stacked slices do not work on GitLab yet: $out" ;; esac
+  [ "$(cksum < "$f")" = "$before" ] || fail "stack on changed the file on GitLab: $(cat "$f")"
+  "$E" stack off >/dev/null || fail "stack off was refused on GitLab"
+  "$E" forge github >/dev/null || fail "could not go back to GitHub"
+  "$E" stack on >/dev/null || fail "stack on was refused on GitHub"
+  "$E" forge gitlab >/dev/null || fail "could not switch to GitLab with stacking on and no stack open"
+  out=$("$E" stack 2>&1) || fail "stack exited non-zero on GitLab: $out"
+  case $out in "Stacking is on, but slices do not stack on GitLab yet"*) ;; *) fail "stack did not say slices do not stack on GitLab yet: $out" ;; esac
+}
+
+# The forge is not switched while a stack is open: the slices' branches sit
+# on the slice below's pull request on GitHub. forge gitlab is refused,
+# naming the slice whose stack is open, and the file is left as it was.
+case_forge_is_kept_while_a_stack_is_open() {
+  stacked_demo
+  hand ABC-101 'step: pr' 'status: answered' 'answer: a change you want made'
+  local before out f=$HOME/.config/ocnus/settings.json
+  before=$(cksum < "$f")
+  out=$("$E" forge gitlab 2>&1) && fail "forge gitlab exited zero with a stack open: $out"
+  case $out in
+    *"the forge is still GitHub, since these cards' pull requests are on GitHub"*"  ABC-102 in 'demo' is stacked on the slice below, and its stack is open"*"Switch once each has merged or been closed, and no stack is open."*) ;;
+    *) fail "forge gitlab did not name the slice whose stack is open: $out" ;;
+  esac
+  case $out in *'ABC-101'*) fail "named a card that does not wait on its merge: $out" ;; esac
+  [ "$(cksum < "$f")" = "$before" ] || fail "forge gitlab changed the file with a stack open: $(cat "$f")"
+  "$E" forge github >/dev/null || fail "forge github, the forge that is set, was refused with a stack open"
+}
+
 # --- starting on the slice below --------------------------------------------
 
 # With stacking on, recording the slice below's review hand-off, done with

@@ -1585,9 +1585,169 @@ case_channel_on_a_clone_says_it_has_no_effect() {
   channel_says release
 }
 
+# --- the forge --------------------------------------------------------------
+
+# Whether `ocnus forge` and its --json form both say the forge is $1 (github
+# or gitlab), the JSON naming the settings file and nothing else.
+forge_says() {
+  local want=$1 name=GitHub out
+  [ "$want" = github ] || name=GitLab
+  out=$("$E" forge 2>&1) || { fail "forge exited non-zero: $out"; return; }
+  case $out in "The forge is $name:"*) ;; *) fail "forge did not say the forge is $name: $out" ;; esac
+  out=$("$E" forge --json 2>&1) || { fail "forge --json exited non-zero: $out"; return; }
+  [ "$(printf '%s\n' "$out" | grep -c '')" = 1 ] || fail "forge --json is not one line: $out"
+  jq -e --arg f "$(settings)" --arg v "$want" '.file == $f and .forge == $v and length == 2' <<< "$out" >/dev/null ||
+    fail "forge --json does not say $want for $(settings): $out"
+}
+
+# Run `forge` with the arguments given, which it must refuse with a message
+# holding $1, leaving the settings file byte for byte as it was.
+refuses_forge() {
+  local want=$1 before out
+  shift
+  before=$(file_sum "$(settings)")
+  if out=$("$E" forge "$@" 2>&1); then fail "forge $* exited zero: $out"; fi
+  case $out in *"$want"*) ;; *) fail "forge $* did not say $want: $out" ;; esac
+  [ "$(file_sum "$(settings)")" = "$before" ] || fail "forge $* changed the file: $(cat "$(settings)" 2>&1)"
+}
+
+# The forge is github with no file, and with the file install makes, which
+# has no "forge" in it; update adds none either. So a machine that has never
+# chosen is on GitHub. Before this change there was no forge, and `ocnus
+# forge` printed the help.
+case_forge_is_github_by_default() {
+  forge_says github
+  [ ! -e "$(settings)" ] || fail "forge made the file"
+  "$E" install >/dev/null
+  forge_says github
+  jq -e 'has("forge") | not' "$(settings)" >/dev/null || fail "install wrote \"forge\": $(cat "$(settings)")"
+  "$E" update --no-pull >/dev/null || fail "update exited non-zero"
+  forge_says github
+  jq -e 'has("forge") | not' "$(settings)" >/dev/null || fail "update wrote \"forge\": $(cat "$(settings)")"
+  case $("$E" forge) in
+    *'Switch to GitLab, on gitlab.com, with: ocnus forge gitlab'*) ;;
+    *) fail "forge, on GitHub, does not say how to switch to GitLab: $("$E" forge)" ;;
+  esac
+  case $("$E" help 2>&1) in
+    *'ocnus forge [github|gitlab|--json]'*) ;;
+    *) fail "the help does not name ocnus forge" ;;
+  esac
+}
+
+# gitlab and github set "forge" in the file, and say what ocnus does on it,
+# and every other setting stays as it was. On GitLab, forge names what GitLab
+# needs, glab signed in, what does not work there yet, and how to go back;
+# with stacking on, forge gitlab says slices do not stack there yet.
+# Choosing the forge that is set is no switch, and is not refused.
+case_forge_gitlab_and_github_keep_the_rest() {
+  "$E" install >/dev/null
+  "$E" profile set build effort high >/dev/null || fail "could not set the build's effort to start from"
+  "$E" linear archive on >/dev/null || fail "could not turn archiving on to start from"
+  "$E" tests queue >/dev/null || fail "could not have the test runs queue to start from"
+  "$E" chain off >/dev/null || fail "could not turn the chain off to start from"
+  "$E" stack on >/dev/null || fail "could not turn stacking on to start from"
+  "$E" channel next >/dev/null || fail "could not set the channel to next to start from"
+  local before out
+  before=$(jq -c '{profiles, archive, tests, chain, stack, channel}' "$(settings)")
+  out=$("$E" forge gitlab) || fail "forge gitlab exited non-zero: $out"
+  case $out in "The forge is GitLab now: ocnus opens and watches merge requests on gitlab.com with glab"*'Sign glab in with: glab auth login'*) ;;
+    *) fail "forge gitlab did not say the forge is GitLab, and to sign glab in: $out" ;; esac
+  case $out in *'Stacking is on, but slices do not stack on GitLab yet'*) ;; *) fail "forge gitlab, with stacking on, did not say slices do not stack there yet: $out" ;; esac
+  [ "$(jq -c '.forge' "$(settings)")" = '"gitlab"' ] || fail "the file does not hold \"forge\": \"gitlab\": $(cat "$(settings)")"
+  [ "$(jq -c '{profiles, archive, tests, chain, stack, channel}' "$(settings)")" = "$before" ] || fail "forge gitlab changed the rest: $(cat "$(settings)")"
+  forge_says gitlab
+  out=$("$E" forge)
+  case $out in *'Sign glab in with: glab auth login'*) ;; *) fail "forge, on GitLab, does not say to sign glab in: $out" ;; esac
+  case $out in *"task answer's merge, stacked slices and task replay do not work on GitLab yet"*) ;;
+    *) fail "forge, on GitLab, does not say what does not work there yet: $out" ;; esac
+  case $out in *'Go back to GitHub with: ocnus forge github'*) ;; *) fail "forge, on GitLab, does not say how to go back: $out" ;; esac
+  out=$("$E" forge gitlab) || fail "forge gitlab on GitLab exited non-zero: $out"
+  forge_says gitlab
+  out=$("$E" forge github) || fail "forge github exited non-zero: $out"
+  case $out in "The forge is GitHub now: ocnus opens and watches pull requests on github.com with gh"*) ;;
+    *) fail "forge github did not say the forge is GitHub: $out" ;; esac
+  [ "$(jq -c '.forge' "$(settings)")" = '"github"' ] || fail "the file does not hold \"forge\": \"github\": $(cat "$(settings)")"
+  [ "$(jq -c '{profiles, archive, tests, chain, stack, channel}' "$(settings)")" = "$before" ] || fail "forge github changed the rest: $(cat "$(settings)")"
+  forge_says github
+  "$E" profile ls >/dev/null || fail "profile ls exited non-zero after the changes"
+  archive_says on
+  tests_says queue
+  chain_says off
+  stack_says on
+  channel_says next
+}
+
+# With no file yet, setting it makes one, with every profile on the
+# defaults.
+case_forge_gitlab_makes_a_missing_file() {
+  "$E" forge gitlab >/dev/null || fail "forge gitlab exited non-zero with no file"
+  [ "$(jq -c '.forge' "$(settings)" 2>&1)" = '"gitlab"' ] || fail "the file made does not hold \"forge\": \"gitlab\": $(cat "$(settings)" 2>&1)"
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+    fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
+  forge_says gitlab
+}
+
+# Anything but github, gitlab or --json, or nothing, is refused, naming what
+# it takes, and the file is left as it was.
+case_forge_refuses_anything_else() {
+  "$E" install >/dev/null
+  local takes='github or gitlab' v
+  for v in bitbucket GitLab GITHUB Github gitea on off true '' --gitlab --github json --JSON 'gitlab github'; do refuses_forge "$takes" "$v"; done
+  refuses_forge 'usage: ocnus forge' gitlab github
+  refuses_forge 'usage: ocnus forge' gitlab --json
+  refuses_forge 'usage: ocnus forge' --json gitlab
+  refuses_forge 'usage: ocnus forge' --json --json
+  refuses_forge 'usage: ocnus forge' github extra
+  "$E" forge gitlab >/dev/null
+  refuses_forge "$takes" bitbucket
+  [ "$(jq -c '.forge' "$(settings)")" = '"gitlab"' ] || fail "a refusal undid the setting: $(cat "$(settings)")"
+}
+
+# A "forge" that is not github or gitlab makes the file not valid settings:
+# forge, forge --json and status say so, and nothing mends it on top.
+case_forge_says_a_broken_value() {
+  stub_core
+  "$E" install >/dev/null
+  local body want plain
+  while IFS='|' read -r body want; do
+    settings_file "$body"
+    if out=$("$E" forge 2>&1); then fail "forge exited zero with the file '$body': $out"; continue; fi
+    case $out in *"$(settings) is not valid settings: $want"*) ;; *) fail "the file '$body' did not give '$want': $out" ;; esac
+    plain=$out
+    if out=$("$E" forge --json 2>&1); then fail "forge --json exited zero with the file '$body': $out"; fi
+    [ "$out" = "$plain" ] || fail "forge --json did not refuse the file '$body' as forge does: $out"
+    if out=$("$E" status 2>&1); then fail "status exited zero with the file '$body'"; fi
+    case $out in *"problem    $(settings) is not valid settings: $want"*) ;; *) fail "status did not report '$want': $out" ;; esac
+    refuses_forge "$want" gitlab
+  done <<'EOF'
+{"forge":"bitbucket"}|its "forge" is "bitbucket", which is not github or gitlab
+{"forge":"GitLab","profiles":{}}|its "forge" is "GitLab", which is not github or gitlab
+{"forge":true}|its "forge" is true, which is not github or gitlab
+{"forge":null}|its "forge" is null, which is not github or gitlab
+{"forge":{"host":"gitlab.com"}}|its "forge" is {"host":"gitlab.com"}, which is not github or gitlab
+EOF
+  settings_file '{"forge":"gitlab","channel":"next","stack":true,"chain":false,"archive":true,"tests":"queue","profiles":{"build":{"effort":"high"}}}'
+  "$E" profile ls >/dev/null || fail "profile ls refused a file with \"forge\": \"gitlab\""
+  archive_says on
+  tests_says queue
+  chain_says off
+  channel_says next
+  forge_says gitlab
+}
+
+case_forge_needs_jq() {
+  "$E" install >/dev/null
+  hide_cmd jq
+  out=$("$E" forge 2>&1) && fail "forge exited zero without jq: $out"
+  case $out in *"jq is not installed"*) ;; *) fail "did not say jq is missing: $out" ;; esac
+  out=$("$E" forge --json 2>&1) && fail "forge --json exited zero without jq: $out"
+  case $out in *"jq is not installed"*) ;; *) fail "--json did not say jq is missing: $out" ;; esac
+  refuses_forge 'jq is not installed' gitlab
+}
+
 # --- a write that fails -----------------------------------------------------
 
-# Run each of the nine commands that write the settings file, from the file
+# Run each of the ten commands that write the settings file, from the file
 # `install` made, which holds none of the values they set, and check that
 # each one's write fails as it must: the command exits non-zero, saying
 # "could not change <file>, so it is as it was.", and leaves the file byte
@@ -1596,7 +1756,7 @@ case_channel_on_a_clone_says_it_has_no_effect() {
 every_write_fails() {
   local why=$1 args before out f
   for args in 'approval --breakdown off' 'linear archive on' 'billing api' 'chain off' 'channel next' \
-    'linear moves ABC prs-open leave' 'profile set build effort high' 'stack on' 'tests queue'; do
+    'forge gitlab' 'linear moves ABC prs-open leave' 'profile set build effort high' 'stack on' 'tests queue'; do
     before=$(file_sum "$(settings)")
     # shellcheck disable=SC2086
     if out=$("$E" $args 2>&1); then fail "$args exited zero $why: $out"; fi
@@ -1619,7 +1779,7 @@ case_every_setter_checks_the_file_it_wrote() {
   { printf '#!/usr/bin/env bash\nreal=%q\n' "$(command -v jq)"; cat <<'EOF'; } > "$TMP/bin/jq"
 for a in "$@"; do
   case $a in
-    '.approval.breakdown = $on' | '.archive = $on' | '.billing = $v' | '.chain = $on' | '.channel = $v' | \
+    '.approval.breakdown = $on' | '.archive = $on' | '.billing = $v' | '.chain = $on' | '.channel = $v' | '.forge = $v' | \
       '.profiles[$p][$f] = $v' | '.stack = $on' | '.tests = $v' | *'.teams[$team].moves[$move] = $to'*) exec cat ;;
   esac
 done

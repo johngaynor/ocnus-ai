@@ -25,6 +25,7 @@ ocnus task answer my-space ABC-77 38 merge
   Nothing is forced past what protects a branch, and no auto-merge is turned on.
   It needs `gh`, signed in.
   In a repo whose method is a squash or a rebase, the watch records the merge and leaves the task for you to finish, as when you merge that way on GitHub (see [Tasks: `task finish`](task-finish.md)).
+  With the forge on GitLab, `merge` does not work yet: it merges nothing and asks GitLab nothing, and says to merge on GitLab's own page, which the watch records (see [Setting up a machine: the forge](../setting-up/forge.md)).
 - **The watch's question** about a card it could not start has no agent to take an answer: the card has no task yet.
   Your answer, one of its options or your own words, is recorded as the card's `start` `answered`, which ends its wait in `task log`, and nothing is sent.
   What it says, such as removing a relation in Linear and starting the card, is yours to do.

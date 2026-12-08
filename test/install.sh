@@ -1693,6 +1693,23 @@ answer: stop here'
   case $out in *"gh needs signing in"*) fail "status said gh needs signing in with no card waiting: $out" ;; esac
 }
 
+# With the forge on GitLab, a last pass that found glab's token refused is a
+# problem naming glab auth login, in GitLab's words, and one that could not
+# reach GitLab is a note.
+case_status_names_glab_when_gitlab_refused_its_sign_in() {
+  watch_machine ABC-1
+  glab_forge
+  merges_alive 30
+  merges_gh 30 sign-in 'Invalid token'
+  out=$("$E" status 2>&1) && fail "status exited zero with glab signed out: $out"
+  grep -qxF '  problem    glab needs signing in to GitLab, so the watch cannot see the merge requests of the cards that wait on their merge (Invalid token). Sign in with: glab auth login' <<<"$out" ||
+    fail "did not say glab needs signing in, naming glab auth login: $out"
+  merges_gh 30 failed 'dial tcp: lookup gitlab.com: no such host'
+  out=$("$E" status 2>&1) || fail "status exited non-zero with GitLab out of reach: $out"
+  grep -qxF "  note       the watch's last pass could not ask GitLab (dial tcp: lookup gitlab.com: no such host), and it asks again each minute" <<<"$out" ||
+    fail "did not note that the last pass could not ask GitLab: $out"
+}
+
 # status shows the launchd agent that brings the watch back after a restart:
 # written, when its plist is what update would write, with the PATH the
 # plist has, whatever PATH status runs with. Missing, or changed in any other

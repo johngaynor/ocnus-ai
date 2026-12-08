@@ -82,6 +82,7 @@ Which copy to run for what:
   - `billing` alone or with `--json`
   - `chain` alone or with `--json`
   - `channel` alone or with `--json`
+  - `forge` alone or with `--json`
   - `help`
   - `host` alone or with `--json`
   - `host report`

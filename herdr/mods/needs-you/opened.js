@@ -50,8 +50,12 @@ const CLOSED = "Closed";
 // A word's colour, by its mark, as the card list colours it.
 const marks = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2, working: t.ansi4 });
 
-// A pull request by its repo and number, as acme/api#7.
+// A pull request by its repo and number, as acme/api#7, or a merge request
+// on GitLab by its project's full path and number, as group/sub/project!12.
+// Each link says which host it is on, so no setting is read.
 export function pullName(url) {
+  const gl = url.match(/^https?:\/\/[^/]+\/(.+?)\/-\/merge_requests\/(\d+)/);
+  if (gl) return `${gl[1]}!${gl[2]}`;
   const m = url.match(/^https?:\/\/[^/]+\/(.+?)\/pull\/(\d+)/);
   return m ? `${m[1]}#${m[2]}` : url;
 }
