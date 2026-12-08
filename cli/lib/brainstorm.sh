@@ -118,7 +118,10 @@
 # first message: claude on the human's own model, effort, tools and MCP
 # servers, less the tools that change files, and on the account billing
 # names, as the agents are (account_args, in task.sh), with a session ID of
-# its own. What it is told is prompts/brainstorm.md, added to its system
+# its own. A Brainstorm chat has not got the commands that manage a card's
+# session either, which an Orchestrate chat runs when the human asks. Neither
+# kind runs as an agent: it is started without the variables that would
+# have `task answer` take it for one. What it is told is prompts/brainstorm.md, added to its system
 # prompt, or for the Dashboard's, prompts/brainstorm-dashboard.md, and for an
 # Orchestrate chat prompts/orchestrate.md, or for the Dashboard's
 # prompts/orchestrate-dashboard.md.
@@ -174,6 +177,14 @@ BRAINSTORM_PICKED_BEFORE=''
 BRAINSTORM_UNTITLED='Claude Code'
 # The tools of claude's own that change files, which a chat has not got.
 BRAINSTORM_NO_TOOLS=Edit,Write,NotebookEdit
+# The commands that close or resume a card's session or answer its agent,
+# which only an Orchestrate chat runs, so a Brainstorm chat has not got them
+# either: claude's rules for its Bash tool, each the start of a command line.
+BRAINSTORM_NO_SESSIONS='Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task answer:*)'
+# What would have `task answer` take a chat for an agent ocnus started
+# (answer_from_agent, in asks.sh), which env leaves out of a chat's run, so
+# that an Orchestrate chat answers an agent however it was started.
+BRAINSTORM_NOT_AGENT=(-u CLAUDE_CODE_AGENT -u OCNUS_CARD -u OCNUS_SPACE)
 BRAINSTORM_USAGE='usage: ocnus brainstorm <space> [--new | --close <chat> | --show <chat>] [--json], or: ocnus brainstorm --dashboard [--new | --close <chat> | --show <chat>] [--json]'
 ORCHESTRATE_USAGE='usage: ocnus orchestrate <space> [--new | --close <chat> | --show <chat>] [--json], or: ocnus orchestrate --dashboard [--new | --close <chat> | --show <chat>] [--json]'
 # The seconds --close gives an idle chat to exit from when it starts sending
@@ -1162,16 +1173,18 @@ brainstorm_repo_paths() {
 # The flags the chat's harness starts with, in BRAINSTORM_ARGS, and env's
 # words before it, in AGENT_ENV: claude is told what the chat is, may read
 # each of the space's repos that is on this machine, or for the Dashboard's,
-# each repo of every space, has none of its tools that change files, and runs
-# on the account billing names. Its statusLine saves the usage limits as an
-# agent's does, and records no cost, since it has no card. Each flag holds
-# its value after an =, as profile_args has them, since --add-dir and
-# --disallowedTools take several values. Another harness gets no flags and no
+# each repo of every space, has none of its tools that change files, nor for
+# a Brainstorm chat the commands that manage a card's session, and runs on
+# the account billing names, with none of the variables that make an agent.
+# Its statusLine saves the usage limits as an agent's does, and records no
+# cost, since it has no card. Each flag holds its value after an =, as
+# profile_args has them, since --add-dir and --disallowedTools take several
+# values. Another harness gets no flags and no
 # words, and the settings file is not read.
 #   brainstorm_args <space> <its folder>
 BRAINSTORM_ARGS=()
 brainstorm_args() {
-  local name=$1 dir=$2 repo prompt file
+  local name=$1 dir=$2 repo prompt file no=$BRAINSTORM_NO_TOOLS
   BRAINSTORM_ARGS=() AGENT_ENV=()
   [ "${HARNESS##*/}" = claude ] || return 0
   settings_check
@@ -1182,8 +1195,10 @@ brainstorm_args() {
   while IFS= read -r repo; do
     if is_repo "$repo"; then BRAINSTORM_ARGS+=("--add-dir=$repo"); fi
   done < <(brainstorm_repo_paths "$name" "$dir")
-  BRAINSTORM_ARGS+=("--disallowedTools=$BRAINSTORM_NO_TOOLS")
+  [ "$BRAINSTORM_KIND" = orchestrate ] || no=$no,$BRAINSTORM_NO_SESSIONS
+  BRAINSTORM_ARGS+=("--disallowedTools=$no")
   account_args "$(usage_status_line)"
+  AGENT_ENV+=("${BRAINSTORM_NOT_AGENT[@]}")
   BRAINSTORM_ARGS+=("--settings=$ACCOUNT_SETTINGS")
 }
 

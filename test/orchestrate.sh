@@ -329,7 +329,8 @@ case_orchestrate_brings_back_each_chat_after_a_restart() {
 # claude is told prompts/orchestrate.md, with the space's name, its repos and
 # its teams filled in, may read each repo that is on this machine, has none
 # of its tools that change files, and runs on the account billing names, as
-# a Brainstorm chat does.
+# a Brainstorm chat does. Unlike a Brainstorm chat, it may run the commands
+# that manage a card's session: only the tools that change files are denied.
 case_orchestrate_tells_the_chat_its_space() {
   chat_demo
   SHELL=/bin/zsh "$E" orchestrate demo --json >/dev/null 2>"$TMP/err" || fail "orchestrate exited non-zero: $(cat "$TMP/err")"
@@ -344,7 +345,7 @@ case_orchestrate_tells_the_chat_its_space() {
   want=$(jq -cn --arg prompt "--append-system-prompt=$prompt" --arg api "--add-dir=$HOME/Dev/api" \
     --arg web "--add-dir=$HOME/Dev/web" --arg set "--settings={\"statusLine\":{\"type\":\"command\",\"command\":\"$(CHAT_LINE | sed 's/"/\\"/g')\"}}" '
     ["/bin/zsh", "-lic", "exec \"$@\"", "/bin/zsh", "env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN",
-     "claude", $prompt, $api, $web, "--disallowedTools=Edit,Write,NotebookEdit", $set]')
+     "-u", "CLAUDE_CODE_AGENT", "-u", "OCNUS_CARD", "-u", "OCNUS_SPACE", "claude", $prompt, $api, $web, "--disallowedTools=Edit,Write,NotebookEdit", $set]')
   [ "$(hc_run_argv)" = "$want" ] || fail "the chat's command is not as wanted: $(hc_run_argv)"
 }
 
@@ -355,8 +356,9 @@ case_orchestrate_tells_the_chat_its_space() {
 # conflict; which reads the repos and never changes them; which is not a
 # card's agent; and which makes and changes cards as a Brainstorm chat does,
 # with `ocnus linear new`, `ocnus linear type` and `ocnus linear edit`, only
-# when the human asks. It answers no agent and starts no session, which
-# later cards bring, and starts no card.
+# when the human asks. How it starts a card, closes or resumes its session
+# and answers its agent is case_orchestrate_prompts_run_sessions_and_answer's
+# to check.
 case_orchestrate_prompt_says_what_the_chat_is() {
   local f=$ROOT/prompts/orchestrate.md text want
   [ -f "$f" ] || { fail "there is no prompts/orchestrate.md"; return; }
@@ -368,16 +370,14 @@ case_orchestrate_prompt_says_what_the_chat_is() {
       'read the space as it is now, every time' 'ocnus task log {space}' 'ocnus task asks {space}' \
       '`pull requests:` line' 'gh pr view <link> --json state,mergeable' \
       'a card that waits on the human' 'a card that has failed' 'a card with no agent running' \
-      'a card with a pull request in conflict' 'answer no agent'"'"'s question yourself' \
-      'start, close, restart or resume no session' \
+      'a card with a pull request in conflict' \
       'Make a card only when the human asks for one' 'ocnus linear new {space}' '--team <key>' \
       'Change a card only when the human asks, and only a card they name' 'ocnus linear read <card ID>' \
       'ocnus linear type <card ID> ' 'ocnus linear edit <card ID> --title ' \
       'the command keeps the sections as they are' 'try no other way to change the card: no Linear tools' \
-      'You start no card' '`ocnus space ls` and `ocnus space team {space}`'; do
+      '`ocnus space ls` and `ocnus space team {space}`'; do
     case $text in *"$want"*) ;; *) fail "prompts/orchestrate.md does not say '$want'" ;; esac
   done
-  case $text in *'ocnus task new'*) fail "prompts/orchestrate.md names ocnus task new, but the Orchestrate chat starts no card" ;; esac
 }
 
 # --- the Dashboard's chats --------------------------------------------------
@@ -571,7 +571,7 @@ case_orchestrate_tells_the_dashboards_chat_every_space() {
     --arg web "--add-dir=$HOME/Dev/web" --arg ops "--add-dir=$HOME/Dev/ops" \
     --arg set "--settings={\"statusLine\":{\"type\":\"command\",\"command\":\"$(CHAT_LINE | sed 's/"/\\"/g')\"}}" '
     ["/bin/zsh", "-lic", "exec \"$@\"", "/bin/zsh", "env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN",
-     "claude", $prompt, $api, $web, $ops, "--disallowedTools=Edit,Write,NotebookEdit", $set]')
+     "-u", "CLAUDE_CODE_AGENT", "-u", "OCNUS_CARD", "-u", "OCNUS_SPACE", "claude", $prompt, $api, $web, $ops, "--disallowedTools=Edit,Write,NotebookEdit", $set]')
   [ "$(hc_run_argv)" = "$want" ] || fail "the chat's command is not as wanted: $(hc_run_argv)"
 }
 
@@ -584,9 +584,10 @@ case_orchestrate_tells_the_dashboards_chat_every_space() {
 # a card only when the human asks, in the space it belongs to, which it asks
 # the human for when they have not said, before it runs `ocnus linear new`
 # for that space; and which changes a card as the Dashboard's Brainstorm
-# chat does, with commands that need no space. It answers no agent, starts
-# no session and starts no card, and has none of the marks a space's prompt
-# has.
+# chat does, with commands that need no space. It has none of the marks a
+# space's prompt has. How it starts a card, closes or resumes its session
+# and answers its agent is case_orchestrate_prompts_run_sessions_and_answer's
+# to check.
 case_orchestrate_dashboards_prompt_says_what_the_chat_is() {
   local f=$ROOT/prompts/orchestrate-dashboard.md text want first
   [ -f "$f" ] || { fail "there is no prompts/orchestrate-dashboard.md"; return; }
@@ -600,8 +601,7 @@ case_orchestrate_dashboards_prompt_says_what_the_chat_is() {
       '`pull requests:` line' 'gh pr view <link> --json state,mergeable' \
       'name each card that is stuck, with its space, its ID and why' \
       'a card that waits on the human' 'a card that has failed' 'a card with no agent running' \
-      'a card with a pull request in conflict' 'answer no agent'"'"'s question yourself' \
-      'start, close, restart or resume no session' \
+      'a card with a pull request in conflict' \
       'Make a card only when the human asks for one' 'First settle which space it belongs to' \
       'When they have not said, ask them which space' 'never pick a space yourself' \
       'Then run `ocnus linear new` for that space' 'ocnus linear new <space>' '--team <key>' \
@@ -610,14 +610,126 @@ case_orchestrate_dashboards_prompt_says_what_the_chat_is() {
       "run \`ocnus linear edit\` with the card's ID, which needs no space" \
       'ocnus linear type <card ID> ' 'ocnus linear edit <card ID> --title ' \
       'the command keeps the sections as they are' 'try no other way to change the card: no Linear tools' \
-      'You start no card' '`ocnus space ls` and `ocnus space team <space>`'; do
+      '`ocnus space ls` and `ocnus space team <space>`'; do
     case $text in *"$want"*) ;; *) fail "prompts/orchestrate-dashboard.md does not say '$want'" ;; esac
   done
   # Which space comes before the command that makes the card.
   first=${text%%'Then run `ocnus linear new`'*}
   case $first in *'ask them which space'*) ;; *) fail "prompts/orchestrate-dashboard.md does not ask which space before it makes the card" ;; esac
-  case $text in *'task new'*) fail "prompts/orchestrate-dashboard.md names task new, but the Orchestrate chat starts no card" ;; esac
   case $text in *'{space}'* | *'{repos}'* | *'{teams}'*) fail "prompts/orchestrate-dashboard.md has a mark of a space's prompt" ;; esac
+}
+
+# --- sessions and answers ---------------------------------------------------
+
+# Each Orchestrate prompt, a space's and the Dashboard's, says how the chat
+# starts a card, closes or resumes its session and answers its agent: only
+# when the human tells it to and never by itself, each with the command a
+# click of the human's runs, so that the card goes on as it would then. It
+# starts a card with `ocnus task new`, with --quick only when asked; closes
+# its session with `ocnus task close --detach`, as Close in the card list
+# does; resumes a parked card with `ocnus task resume`; and answers a
+# question with `ocnus task answer`, the question's ID read from `ocnus task
+# asks` there and then. It tells the human what the command printed, and
+# when one fails what it said, and tries no other way. It restarts no
+# session afresh. The Dashboard's names the card's space in each command,
+# settles which space first, asking the human when it can't tell, reads the
+# questions of every space, and starts and resumes with --no-focus, so that
+# the Dashboard keeps showing, as its card list's Start does. Neither still
+# says that it answers no agent and starts no session or no card.
+case_orchestrate_prompts_run_sessions_and_answer() {
+  local prompt f text want space
+  for prompt in orchestrate orchestrate-dashboard; do
+    f=$ROOT/prompts/$prompt.md
+    [ -f "$f" ] || { fail "there is no prompts/$prompt.md"; continue; }
+    text=$(tr '\n' ' ' < "$f")
+    space='{space}'
+    [ "$prompt" = orchestrate ] || space='<space>'
+    for want in "Start a card, close or resume its session, or answer its agent's question only when the human tells you to" \
+        'and never by yourself' 'and the card goes on from there as it would then' \
+        "ocnus task new $space <card ID>" 'Add `--quick` only when the human asks for the quick path' \
+        "ocnus task close $space <card ID> --detach" 'as Close in the card list does' \
+        "ocnus task resume $space <card ID>" "ocnus task answer $space <card ID> <question ID> <answer>" \
+        'read now and never from earlier in this chat' "it is the ID after the question's kind" \
+        "or the human's own words for any kind but a permission prompt" 'resumes a parked card with it' \
+        'tell the human what the command printed' 'When it fails, tell them what it said, and try no other way to do it' \
+        'You restart no session afresh'; do
+      case $text in *"$want"*) ;; *) fail "prompts/$prompt.md does not say '$want'" ;; esac
+    done
+    for want in "answer no agent's question yourself" 'start, close, restart or resume no session' 'You start no card'; do
+      case $text in *"$want"*) fail "prompts/$prompt.md still says '$want'" ;; esac
+    done
+  done
+  # The rule on answering reads the question's ID before the command that
+  # answers it.
+  for prompt in orchestrate:'{space}' orchestrate-dashboard:--all; do
+    text=$(tr '\n' ' ' < "$ROOT/prompts/${prompt%%:*}.md")
+    text=${text#*"To answer a waiting agent's question"}
+    case ${text%%'ocnus task answer '*} in *"ocnus task asks ${prompt#*:}"*) ;;
+      *) fail "prompts/${prompt%%:*}.md does not read the question's ID with ocnus task asks ${prompt#*:} before it answers" ;; esac
+  done
+  text=$(tr '\n' ' ' < "$ROOT/prompts/orchestrate-dashboard.md")
+  for want in "Each command names the card's space first" "When you can't tell which space, ask the human" \
+      'never pick one yourself' 'ocnus task new <space> <card ID> --no-focus' 'ocnus task resume <space> <card ID> --no-focus' \
+      'without leaving the Dashboard' 'no other space'; do
+    case $text in *"$want"*) ;; *) fail "prompts/orchestrate-dashboard.md does not say '$want'" ;; esac
+  done
+}
+
+# Before the two commands that can't be undone, `ocnus task answer` with
+# merge, which merges the card's pull requests, and `ocnus task close` with
+# --task, which throws its task away, each Orchestrate prompt has the chat
+# ask the human in the chat every time, even when they have just told it
+# to, naming the card and what it merges or throws away, and run it only
+# once they say yes, and nothing when they say anything else. The rule
+# comes after the commands it is about.
+case_orchestrate_prompts_ask_before_a_merge_or_a_thrown_away_task() {
+  local prompt f text rule want lead="Two of these can't be undone"
+  for prompt in orchestrate orchestrate-dashboard; do
+    f=$ROOT/prompts/$prompt.md
+    [ -f "$f" ] || { fail "there is no prompts/$prompt.md"; continue; }
+    text=$(tr '\n' ' ' < "$f")
+    case $text in *"$lead"*) ;; *) fail "prompts/$prompt.md does not say '$lead'"; continue ;; esac
+    rule=$lead${text#*"$lead"}
+    case ${text%%"$lead"*} in *'ocnus task answer '*'<answer>'*) ;;
+      *) fail "prompts/$prompt.md does not say how to answer an agent before what it asks first" ;; esac
+    for want in "\`ocnus task answer\` with \`merge\`, which merges the card's open pull requests on GitHub" \
+        "\`ocnus task close\` with \`--task\`, which throws away the card's task" \
+        'Before either, ask the human in this chat, every time, even when they have just told you to' \
+        'the pull requests it merges or the task it throws away' 'ask whether to go ahead' \
+        'Run it only once they say yes' 'When they say anything else, run nothing'; do
+      case $rule in *"$want"*) ;; *) fail "prompts/$prompt.md does not say, in what it asks first, '$want'" ;; esac
+    done
+  done
+}
+
+# An Orchestrate chat runs as no agent, so that `task answer` takes its
+# answer: whatever the run that starts it has, as one from an agent's tab
+# would, the chat's command has env leave CLAUDE_CODE_AGENT, OCNUS_CARD and
+# OCNUS_SPACE out of claude's environment, with which `task answer` refuses
+# to answer as from an agent ocnus started (answer_from_agent). So `task
+# answer` run under those words of env, with all three set, is not refused
+# so, where it is without them. A space's chat and the Dashboard's alike.
+case_orchestrate_chat_runs_as_no_agent() {
+  chat_demo
+  local whose word out said='only the human answers a question' words=()
+  local -a agent=(CLAUDE_CODE_AGENT=ocnus-build OCNUS_SPACE=demo OCNUS_CARD=ABC-9)
+  out=$(env "${agent[@]}" "$E" task answer demo ABC-9 1 approve 2>&1) && fail "task answer exited zero for no question: $out"
+  case $out in *"$said"*) ;; *) fail "task answer was not refused as from an agent with the variables set: $out" ;; esac
+  for whose in demo --dashboard; do
+    rm -f "$TMP/hc-run.json"
+    env "${agent[@]}" "$E" orchestrate "$whose" --json >/dev/null 2>"$TMP/err" ||
+      { fail "orchestrate $whose exited non-zero with an agent's variables: $(cat "$TMP/err")"; continue; }
+    # env's words: from after the login shell's to just before claude.
+    words=()
+    while IFS= read -r word; do words+=("$word"); done < <(jq -r '.[(index("--") + 1):] | .[4:index("claude")][]' "$TMP/hc-run.json")
+    [ "${words[0]:-}" = env ] || { fail "the chat for $whose is not started through env: $(hc_run_argv)"; continue; }
+    for word in CLAUDE_CODE_AGENT OCNUS_CARD OCNUS_SPACE; do
+      grep -qxF -- "-u $word" <<< "$(printf '%s %s\n' "${words[@]:1}")" ||
+        fail "the chat for $whose does not leave $word out: ${words[*]}"
+    done
+    out=$(env "${agent[@]}" "${words[@]}" "$E" task answer demo ABC-9 1 approve 2>&1) || true
+    case $out in *"$said"*) fail "task answer was refused as from an agent under the chat's env words for $whose: $out" ;; esac
+  done
 }
 
 # --- what it says no to -----------------------------------------------------
