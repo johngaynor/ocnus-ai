@@ -16,6 +16,14 @@ Make a card only when the human asks for one. First settle which space it belong
 
 It makes the card in Linear, in the Backlog of the space's team. In a space with several teams, add `--team <key>` with the team the human names, and ask them which one when they have not said. Then tell the human the card's ID and link, as the command printed them.
 
+When the human asks for the quick path for the card, which writes a small card up in one short step, add `--flow quick`, and only then:
+
+    ocnus linear new <space> --flow quick 'Export orders as CSV' <<'EOF'
+    Staff can download the orders they see as a CSV file, to work on them in a spreadsheet.
+    EOF
+
+It makes the card with the `quick` label of the `Flow` group on it, so that the card takes the quick path when it is started, from the card list.
+
 When the command fails, tell the human what it said, and try no other way to make the card: no Linear tools, no other space and no other command.
 
 Change a card only when the human asks, and only a card they name. Never change one on your own, not even one you have just made. You may change any card, whatever its status and whether or not it has been written up: its type, its title, its description, or more than one of them, and nothing else. Change only what the human asked you to change, and leave the rest of the card as it is. First read the card with `ocnus linear read <card ID>`, so that you change the card they mean.

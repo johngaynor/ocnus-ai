@@ -8,6 +8,7 @@ ocnus task new my-space ABC-122 --quick
 
 A card can name the quick path in Linear too, with the `quick` label of a label group called `Flow`, which you put on it when you make the card or groom it.
 For a card with that label, `task new` without `--quick` takes the quick path as `--quick` gives it, and so does Start in the card list and in the Cards panel, which runs it (see [The `quick` label](#the-quick-label)).
+`ocnus linear new <space> --flow quick` makes a card with that label on it, and the Brainstorm chat makes a card so when you ask for the quick path (see [Tasks: the Brainstorm chat](the-brainstorm-chat.md)).
 `task new --quick` puts that label on a card that has none, so that the card shows in Linear the path it took, as one you labelled does.
 
 `task new --quick` opens the card's write-up tab, as `task new` does, with the `ocnus-write-up` phase profile on the `write-up` profile's model and effort, and the agent there runs the `sdlc-quick` skill, the quick step.
@@ -65,6 +66,7 @@ ocnus makes no labels, so make the `Flow` group and its `quick` label by hand in
 3. Make a label called `quick` in that group.
 
 Then put the `quick` label on a card to have `task new` take the quick path for it.
+`ocnus linear new <space> --flow quick` puts it on a card as the card is made, and makes no card, saying how to make them, when neither the team nor the workspace has a `quick` label in a `Flow` group.
 `task new` reads the label from the answer it asks Linear for anyway, which gives the card's type too, so it asks nothing more to read it.
 Only the label in the `Flow` group counts: a `quick` label outside it, or in another group, decides nothing.
 
