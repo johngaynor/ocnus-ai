@@ -935,12 +935,15 @@ summary: Every Done when item is met.'
     fail "with stacking off, the slice above says: $(held_in "$out" ABC-13)"
 }
 
-# A slice that two slices of its parent block has no slice below, with
-# stacking on, since a branch cut from one of them would lack the other's
-# work: ABC-13, blocked by ABC-11, which is done, and by ABC-12, past its
-# review step, is held while ABC-12 is not done, and waits on it, as task
-# start holds it.
-case_task_ls_json_holds_a_slice_two_slices_of_its_parent_block() {
+# With stacking on, the slice below a slice needs every other slice of its
+# parent that blocks the slice, so that its branch holds their work: ABC-13,
+# blocked by ABC-11, which is done, and by ABC-12, past its review step, is
+# not held while ABC-12 needs ABC-11 too, as task start would start it on
+# ABC-12, and nothing more is asked of Linear. While ABC-12 does not need
+# ABC-11, ABC-13 has no slice below and is held, waiting on ABC-12. And while
+# ABC-11 is open and past its review step too, ABC-12, which needs it, is
+# still its slice below, and neither holds it.
+case_task_ls_json_frees_a_slice_whose_slice_below_needs_its_other_slices() {
   local reviewed='step: review
 status: done
 next: pr
@@ -948,13 +951,35 @@ summary: Every Done when item is met.'
   listed_demo
   "$E" stack on >/dev/null || fail "could not turn stacking on"
   printf '%s\n' "$reviewed" | "$E" task handoff demo ABC-12 >/dev/null || fail "could not record the hand-off in demo"
-  linear_answers \
-    "$(detail_page "[$(listed_card ABC-10 'In Progress'),$(listed_card ABC-12 'In Progress' ABC-10 related),$(listed_card ABC-13 Todo ABC-10 related)]")" \
-    "$(subs_page "[$(sub_issue ABC-13 ABC-10 Todo 2024-01-03T00:00:00.000Z),$(sub_issue ABC-12 ABC-10 'In Progress' 2024-01-02T00:00:00.000Z),$(sub_issue ABC-11 ABC-10 Done 2024-01-01T00:00:00.000Z)]")" \
-    "$(blockers_answer "[$(blocked_node ABC-10),$(blocked_node ABC-12 '{"ABC-11":"Done"}'),$(blocked_node ABC-13 '{"ABC-11":"Done","ABC-12":"In Progress"}')]")"
+  two_slices_answers Done '{"ABC-11":"Done"}'
+  out=$("$E" task ls demo --json) || fail "task ls --json exited non-zero: $out"
+  [ "$(held_in "$out" ABC-13)" = '{"held":false,"waitsOn":[]}' ] ||
+    fail "the slice whose slice below needs its other slice says: $(held_in "$out" ABC-13)"
+  [ "$(curl_count)" = 3 ] ||
+    fail "asked Linear $(curl_count) times, not three: the list, the sub-issues and the blockers: $(curl_calls)"
+  rm -f "$TMP/linear/count"
+  two_slices_answers Done '{}'
   out=$("$E" task ls demo --json) || fail "task ls --json exited non-zero: $out"
   [ "$(held_in "$out" ABC-13)" = '{"held":true,"waitsOn":["ABC-12"]}' ] ||
-    fail "the slice two slices of its parent block says: $(held_in "$out" ABC-13)"
+    fail "the slice two slices block, neither needing the other, says: $(held_in "$out" ABC-13)"
+  printf '%s\n' "$reviewed" | "$E" task handoff demo ABC-11 >/dev/null || fail "could not record ABC-11's hand-off in demo"
+  rm -f "$TMP/linear/count"
+  two_slices_answers 'In Progress' '{"ABC-11":"In Progress"}'
+  out=$("$E" task ls demo --json) || fail "task ls --json exited non-zero: $out"
+  [ "$(held_in "$out" ABC-13)" = '{"held":false,"waitsOn":[]}' ] ||
+    fail "the slice whose slice below needs its other open slice says: $(held_in "$out" ABC-13)"
+}
+# The three answers for ABC-10's slices: ABC-11, in the status $1, ABC-12, in
+# progress and blocked by the cards $2, as blocked_node takes them, and
+# ABC-13, in Todo and blocked by ABC-11 and ABC-12.
+two_slices_answers() {
+  local open='' by
+  [ "$1" = Done ] || open="$(listed_card ABC-11 "$1" ABC-10),"
+  by=$(jq -cn --arg now "$1" '{"ABC-11": $now, "ABC-12": "In Progress"}')
+  linear_answers \
+    "$(detail_page "[$(listed_card ABC-10 'In Progress'),$open$(listed_card ABC-12 'In Progress' ABC-10 related),$(listed_card ABC-13 Todo ABC-10 related)]")" \
+    "$(subs_page "[$(sub_issue ABC-13 ABC-10 Todo 2024-01-03T00:00:00.000Z),$(sub_issue ABC-12 ABC-10 'In Progress' 2024-01-02T00:00:00.000Z),$(sub_issue ABC-11 ABC-10 "$1" 2024-01-01T00:00:00.000Z)]")" \
+    "$(blockers_answer "[$(blocked_node ABC-10),$(blocked_node ABC-12 "$2"),$(blocked_node ABC-13 "$by")]")"
 }
 
 # The plain list is as it was, for cards with parents and blockers too: it

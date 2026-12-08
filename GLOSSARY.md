@@ -161,8 +161,9 @@ One of the sub-issues a card was cut into at breakdown, each small enough for on
 ## Stack
 
 Slices of one card built one on another, each started before the slice under it has merged.
-**The slice below** a slice is the one slice of the same parent that blocks it, when no other slice of that parent does, as `ocnus linear slices` has each slice blocked by the slices it needs; a slice that two or more of them block has none, and waits for them all to merge.
+**The slice below** a slice is the slice it needs that itself needs every other slice it needs, as `ocnus linear slices` has each slice blocked by the slices it needs, so that its branch holds all their work; a slice with no such slice has none, and waits for them all to merge.
 With **stacking** on, the `"stack"` setting, the slice below stops holding a slice once its review step has handed off with `next: pr`, and ocnus's watch starts the slice then, so the chain and the catch-up count it as ready once every other card that blocks it is done.
+A slice the slice below needs, which the slice needs too, holds it no more either once it has passed its review step, since the slice below's branch holds its work.
 A **stacked slice** is one that started so: its task's branch was cut from the slice below's branch, and its pull request goes into that branch, which moves into the default branch once the one below has merged.
 Where the repo lets GitHub stack pull requests, ocnus's watch puts that pull request in a **stack on GitHub** with the slice below's, and GitHub moves it into the default branch; elsewhere ocnus's watch moves it.
 A stack on GitHub is one line of pull requests, so of two slices on one slice below, only one is in its stack, and ocnus's watch moves the other.

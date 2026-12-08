@@ -367,11 +367,12 @@ LIST_ASK=$LIST_DEFS'
 #   - held is whether `task start` would hold it, by the test card_branch
 #     applies (task.sh): it waits to start, and a card that
 #     blocks it or its parent is not done (done, in LIST_DEFS). With stacking on, its slice below
-#     holds it no more once its review step has handed on to pr: when one of
-#     its own blockers, done or not, is among its parent's sub-issues, and no
-#     other is, that one, when it is not done yet and is in $past, the cards
-#     past their review step in the space (stack.sh). A card that two or more
-#     of its parent's sub-issues block has none. waitsOn is the cards that hold it, its
+#     holds it no more once its review step has handed on to pr: the one of
+#     its own blockers among its parent's sub-issues, done or not, that
+#     STACK_BELOW_DEF takes, from $past, the cards past their review step in
+#     the space, and the blockers read of each card of the list, nor do those
+#     of them it needs that are past their review step too (stack.sh).
+#     waitsOn is the cards that hold it, its
 #     own blockers and then its parent's, each once, and none when it is not
 #     held.
 #   - blockersCut is true when blockers may be missing from that: the card
@@ -408,7 +409,9 @@ LIST_SHAPE=$LIST_DEFS'
       | from_entries) as $read
   | def none: {by: [], cut: false};
     def read($id): if ($id | type) == "string" and ($read | has($id)) then $read[$id] else {by: [], cut: true} end;
-    def detail:
+    ([$cards[] | select(.identifier | type == "string") | {key: .identifier, value: [read(.id).by[].id]}]
+      | from_entries) as $needs
+    | def detail:
       . as $card
       | (if .parent == null then null
          elif (.parent | type) == "object"
@@ -420,10 +423,9 @@ LIST_SHAPE=$LIST_DEFS'
           or (any($mine[]; .done or (if .id | mapped then .id | recorded("started") else .type == "started" end)) | not))) as $waits
       | (if ((.inverseRelations.nodes? // []) | length) > 0 then read(.id) else none end) as $own
       | (if $parent != null and $waits then read($parent.key) else none end) as $above
-      | ([$own.by[] | select(.id as $b | any($among[]; .id == $b))]
-         | if length == 1 and (.[0] | (done | not) and (.id as $b | any($past[]; . == $b)))
-           then .[0].id else null end) as $below
-      | (reduce ($own.by[], $above.by[] | select((done | not) and .id != $below)) as $by ([];
+      | ([$own.by[] | select(.id as $b | any($among[]; .id == $b)) | {id, done: done}]
+         | freed($past; $needs)) as $freed
+      | (reduce ($own.by[], $above.by[] | select((done | not) and (.id as $b | any($freed[]; . == $b) | not))) as $by ([];
            if any(.[]; .id == $by.id) then . else . + [$by] end)) as $open
       | ($waits and ($open | length) > 0) as $held
       | {parent: (if $parent == null then null
@@ -544,7 +546,7 @@ linear_open_cards() {
   past=$(stack_past | jq -c --arg space "$space" '.[$space] // []' 2>/dev/null) || past='[]'
   list=$(printf '%s\n' "$pages" |
     jq -cs --arg space "$space" --argjson teams "$teams" --argjson types "$OPEN_TYPES" --argjson detail "$detail" \
-      --argjson past "${past:-[]}" --argjson records "$records" "$LIST_SHAPE" 2>/dev/null) ||
+      --argjson past "${past:-[]}" --argjson records "$records" "$STACK_BELOW_DEF$LIST_SHAPE" 2>/dev/null) ||
     die "Linear's answer was not one ocnus can read."
   missing=$(printf '%s' "$list" | jq -r '.missing | join(", ")')
   [ -z "$missing" ] ||
