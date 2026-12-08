@@ -1,5 +1,6 @@
 # Asking GitLab about the merge requests of the cards that wait on their
-# merge, and opening, reading and closing them. Sourced by cli/ocnus.
+# merge, and opening, reading, closing and merging them. Sourced by
+# cli/ocnus.
 #
 # This is GitLab's back end of the forge layer (forge.sh), for an install
 # whose "forge" is gitlab: each forge_<op> there calls gitlab_<op> here,
@@ -58,14 +59,22 @@
 # (gitlab_diff). They open one with the mergeRequestCreate mutation, or
 # update the one open on the branch with mergeRequestUpdate (gitlab_open),
 # and close one with mergeRequestUpdate, which deletes no branch
-# (gitlab_close). Nothing here merges, nothing turns on auto-merge, and
-# nothing else changes anything on GitLab.
+# (gitlab_close).
+#
+# `task answer` merges a card's merge requests here, when the human answers
+# its merge with merge (asks.sh). One call a host, of the watch's shape,
+# asks what the merge of each needs (gitlab_pulls with merge): whether
+# GitLab would merge it as it stands, its detailedMergeStatus, the commit at
+# its head, and whether GitLab squashes it when it merges. Then the
+# mergeRequestAccept mutation merges each (gitlab_merge), only at that
+# commit, by the project's own merge method, with that squash. It never
+# passes a strategy, so it starts no merge train and turns on no auto-merge.
+# Nothing else changes anything on GitLab.
 #
 # What later slices add fails here, saying it does not work on GitLab yet:
-# `task answer`'s merge (gitlab_merge, LAB-428), stacked slices
-# (gitlab_retarget, gitlab_head_ref and gitlab_stacks, LAB-429) and `task
-# replay` (gitlab_merge_commit, LAB-430). Their callers refuse first, where
-# they can (answer_merge, in asks.sh, and stack_set, in stack.sh).
+# stacked slices (gitlab_retarget, gitlab_head_ref and gitlab_stacks,
+# LAB-429) and `task replay` (gitlab_merge_commit, LAB-430). Their callers
+# refuse first, where they can (stack_set, in stack.sh).
 
 # gitlab.com, the GitLab that a plain `glab auth login` signs glab in to,
 # and the one whose version is never asked, as it runs GitLab's newest
@@ -74,9 +83,9 @@ GITLAB_COM=gitlab.com
 
 # The oldest GitLab ocnus works with, as <major>.<minor>: the newest
 # "Introduced in" among the GraphQL fields, arguments, enum values and
-# mutations that gitlab.sh sends, and those LAB-428's merge will send. It is
-# MergeRequest.detailedMergeStatus's, for LAB-428, which came in 15.3 as an
-# Alpha field and was marked stable in 15.6. Each of the others is in
+# mutations that gitlab.sh sends. It is MergeRequest.detailedMergeStatus's,
+# for `task answer`'s merge, which came in 15.3 as an Alpha field and was
+# marked stable in 15.6. Each of the others is in
 # GitLab 15.0 already: mergeRequests(sourceBranches, state, sort:
 # CREATED_DESC), mergeStatusEnum, conflicts, diffHeadSha, targetBranch,
 # headPipeline { status }, repository { rootRef }, mergeRequest(iid),
@@ -246,6 +255,20 @@ gitlab_said() {
 # none. One locked, as while GitLab merges it, is open. An answer that is
 # empty, or holds no data, is an error, so that the whole call counts as
 # failed.
+# With $merge, the answer is to gitlab_pulls with merge, and a merged merge
+# request is merged whatever branch it went into. An open one's line, opened
+# or locked, is open, then what its merge needs, in ocnus's words
+# (forge_pulls): its status, from detailedMergeStatus, the method, its iid
+# and the commit at its head, diffHeadSha, then its URL. MERGEABLE is clean;
+# CONFLICT is dirty, and so is BROKEN_STATUS, which GitLab 15.6 to 16.0,
+# having no CONFLICT, give for a conflict; NEED_REBASE is behind;
+# DRAFT_STATUS is draft; UNCHECKED, CHECKING, PREPARING and
+# APPROVALS_SYNCING, while GitLab works it out, and none, are unknown, and
+# so is one locked, as while GitLab merges it; and any other, such as
+# CI_MUST_PASS, NOT_APPROVED or BLOCKED_STATUS, is blocked. The method is
+# squash when GitLab squashes it when it merges, squashOnMerge, and project
+# otherwise, as GitLab has no method to choose for a merge: the project's
+# own applies, a merge commit, semi-linear or fast-forward.
 GITLAB_READ='input
   | if (.data | type) != "object" then error("no data") else . end
   | . as $all
@@ -259,10 +282,17 @@ GITLAB_READ='input
       | ($project.repository.rootRef // null) as $root
       | if $mr == null then "none"
         elif $mr.state == "closed" then "closed \($mr.webUrl)"
-        elif $mr.state == "merged" and ($root | type) == "string" and ($mr.targetBranch | type) == "string"
-          and $mr.targetBranch != $root
+        elif $mr.state == "merged" and ($merge | not) and ($root | type) == "string"
+          and ($mr.targetBranch | type) == "string" and $mr.targetBranch != $root
           then "below \($mr.diffHeadSha // "-") \($root) \($mr.webUrl)"
         elif $mr.state == "merged" then "merged \($mr.webUrl)"
+        elif $merge then
+          (if $mr.state == "locked" or $mr.detailedMergeStatus == null then "unknown"
+           else {"MERGEABLE": "clean", "CONFLICT": "dirty", "BROKEN_STATUS": "dirty", "NEED_REBASE": "behind",
+             "DRAFT_STATUS": "draft", "UNCHECKED": "unknown", "CHECKING": "unknown", "PREPARING": "unknown",
+             "APPROVALS_SYNCING": "unknown"}[$mr.detailedMergeStatus | tostring] // "blocked" end) as $status
+          | (if $mr.squashOnMerge == true then "squash" else "project" end) as $method
+          | "open \($status) \($method) \($mr.iid // "-") \($mr.diffHeadSha // "-") \($mr.webUrl)"
         elif $mr.state == "opened" and $mr.conflicts == true then "conflict \($mr.webUrl)"
         elif $mr.state == "opened" and $mr.mergeStatusEnum == "CAN_BE_MERGED"
           and ($mr.headPipeline == null or $mr.headPipeline.status == "SUCCESS") then "ready \($mr.webUrl)"
@@ -292,20 +322,24 @@ GITLAB_READ='input
 # GITLAB_MIN_VERSION fails as a whole too, naming its version and the one
 # ocnus needs (gitlab_ask). A project that GitLab answers with an error, or
 # null, fails only its own lines, and is not a call that failed, and a
-# worktree whose origin is not on GitLab is not asked about. With merge, it
-# asks nothing, and fails every line, since `task answer`'s merge does not
-# work on GitLab yet (LAB-428).
+# worktree whose origin is not on GitLab is not asked about.
+# With merge, it asks what the merge of each branch's newest merge request
+# needs instead, in calls of the same shape, and prints the same lines, but
+# for an open merge request's:
+#   <key> open <status> <method> <iid> <head commit> <URL>
+# as GITLAB_READ says with $merge: the status is clean, dirty, blocked,
+# behind, draft or unknown, from what GitLab's detailedMergeStatus says, and
+# the method squash or project.
 #   gitlab_pulls <a folder for glab's answers> [merge]
 gitlab_pulls() {
-  local scratch=$1 sep=$'\x1f' key wt branch keys=() wts=() lines=() asks=() hosts=() mine=() ask host on i n
+  local scratch=$1 merge=false sep=$'\x1f' key wt branch keys=() wts=() lines=() asks=() hosts=() mine=() ask host on i n
+  [ "${2:-}" != merge ] || merge=true
   FORGE_SIGN_IN=0 FORGE_CALL_WHY='' FORGE_SIGN_IN_WITH=''
   while IFS=$sep read -r key wt branch; do
     [ -n "$key" ] || continue
     i=${#keys[@]}
     keys+=("$key") wts+=("$wt") lines+=('')
-    if [ "${2:-}" = merge ]; then
-      lines[i]="failed ${wt##*/}: task answer's merge $GITLAB_NOT_YET, so merge on GitLab's own page"
-    elif gitlab_repo "$wt"; then
+    if gitlab_repo "$wt"; then
       asks+=("$i$sep$GITLAB_REPO_HOST$sep$GITLAB_PATH$sep$branch")
       # A host holds no space (gitlab_host_at), so the list of them is one
       # line of words.
@@ -327,7 +361,7 @@ gitlab_pulls() {
       if [ "$on" = "$host" ]; then mine+=("$ask"); fi
     done
     for ((n = 0; n < ${#mine[@]}; n += GITLAB_BATCH)); do
-      gitlab_ask "$scratch" "$host" "${mine[@]:n:GITLAB_BATCH}"
+      gitlab_ask "$scratch" "$host" "$merge" "${mine[@]:n:GITLAB_BATCH}"
     done
   done
   for ((i = 0; i < ${#keys[@]}; i++)); do
@@ -346,13 +380,16 @@ gitlab_pulls() {
 # that a field or an argument the query names is not in its schema, it asks
 # the host's version, once, and a host older than GITLAB_MIN_VERSION fails
 # every line, naming its version and the one ocnus needs (gitlab_old), so
-# that none is read as what GitLab says of its merge request.
-#   gitlab_ask <a folder for glab's answers> <host> <ask>...
+# that none is read as what GitLab says of its merge request. The third
+# argument is true for gitlab_pulls's call with merge, which asks of each
+# merge request what its merge needs.
+#   gitlab_ask <a folder for glab's answers> <host> <true|false> <ask>...
 gitlab_ask() {
-  local scratch=$1 host=$2 sep=$'\x1f' ask i path branch n=0 at=() paths=() args=() vars='' body='' code=0
+  local scratch=$1 host=$2 merge=$3 sep=$'\x1f' ask i path branch n=0 at=() paths=() args=() vars='' body='' code=0
   local why answer line login=''
   local fields='nodes { webUrl state conflicts mergeStatusEnum diffHeadSha targetBranch headPipeline { status } } } repository { rootRef }'
-  shift 2
+  [ "$merge" != true ] || fields='nodes { iid webUrl state detailedMergeStatus diffHeadSha squashOnMerge } }'
+  shift 3
   for ask in "$@"; do
     IFS=$sep read -r i _ path branch <<< "$ask"
     at+=("$i") paths+=("$path")
@@ -364,7 +401,7 @@ gitlab_ask() {
   done
   glab api graphql --hostname "$host" -f "query=query(${vars#, }) {$body }" "${args[@]}" \
     > "$scratch/answer" 2> "$scratch/err" < /dev/null || code=$?
-  if answer=$(jq -rn --argjson n "$n" "$GITLAB_READ" "$scratch/answer" 2>/dev/null); then
+  if answer=$(jq -rn --argjson n "$n" --argjson merge "$merge" "$GITLAB_READ" "$scratch/answer" 2>/dev/null); then
     n=0
     while IFS= read -r line; do
       [ "$n" -lt "${#at[@]}" ] || break
@@ -730,16 +767,48 @@ gitlab_close() {
   gitlab_changed mergeRequestUpdate
 }
 
-# --- what later slices add ----------------------------------------------------
-
-# `task answer`'s merge (forge_merge): it does not work on GitLab yet
-# (LAB-428), so it merges nothing. answer_merge (asks.sh) refuses before it
-# asks GitLab anything.
-#   gitlab_merge <a folder> <id> <URL> <method> <head commit> [stacked]
+# Merge one merge request, as gitlab_pulls with merge saw it (forge_merge),
+# with the mergeRequestAccept mutation at the host of its link: only while
+# the commit at its head is still the one given, its sha, so that a push
+# since is not merged unseen, and by the project's own merge method, as
+# GitLab has no other to choose, squashing it only for squash. The merge
+# request is the one its link names, whose iid is the id given. It never
+# passes a strategy, so it starts no merge train and turns on no auto-merge.
+# It succeeds only when GitLab answers that the merge request has merged.
+# Else it fails, with why in FORGE_MERGE_WHY: GitLab's own words when it
+# refuses, in the payload's errors, as for a sha that is not the head's any
+# more (gitlab_changed), glab's when the call fails, which name how to sign
+# glab in to the host when it refused glab's sign-in (gitlab_query), and,
+# when GitLab took the merge and left the merge request opened or locked,
+# that it has not merged, as in a project that merges through a merge
+# train. With stacked it fails too, as no merge request is ever in a stack
+# on GitLab, which has none.
+#   gitlab_merge <a folder> <id> <URL> <squash|project> <head commit> [stacked]
 gitlab_merge() {
-  FORGE_MERGE_WHY="task answer's merge $GITLAB_NOT_YET, so merge on GitLab's own page"
+  local url=$3 sha=$5 squash=false state
+  FORGE_MERGE_WHY=''
+  if [ "${6:-}" = stacked ]; then
+    FORGE_MERGE_WHY="$url is not in a stack on GitLab, which has no stacks of merge requests"
+    return 1
+  fi
+  gitlab_pull "$url" || { FORGE_MERGE_WHY="$url is not a merge request on GitLab"; return 1; }
+  [ "$4" != squash ] || squash=true
+  # The squash is one of two words, never what GitLab gave, so it goes in
+  # the mutation's text, where GitLab reads it as a Boolean.
+  if ! gitlab_query "$GITLAB_PULL_HOST" "mutation(\$p: ID!, \$i: String!, \$sha: String!) { mergeRequestAccept(input: {projectPath: \$p, iid: \$i, sha: \$sha, squash: $squash}) { mergeRequest { state } errors } }" \
+    -f "p=$GITLAB_PULL_PATH" -f "i=$GITLAB_PULL_IID" -f "sha=$sha" ||
+    ! gitlab_changed mergeRequestAccept; then
+    FORGE_MERGE_WHY=${FORGE_WHY:-glab failed}
+    return 1
+  fi
+  state=$(jq -r '.data.mergeRequestAccept.mergeRequest.state // empty | strings' <<< "$GITLAB_OUT" 2>/dev/null) || state=''
+  [ "$state" != merged ] || return 0
+  state=${state//[[:cntrl:]]/ }
+  FORGE_MERGE_WHY="GitLab took the merge, but the merge request is still ${state:-not merged}, as in a project that merges through a merge train"
   return 1
 }
+
+# --- what later slices add ----------------------------------------------------
 
 # Moving a merge request into another branch (forge_retarget), as the stack
 # pass does for a stacked slice: stacked slices do not work on GitLab yet

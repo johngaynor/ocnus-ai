@@ -40,6 +40,13 @@
 #     the whole call fails with that code, saying what N.err says, or that
 #     glab could not reach the host; with N.signed-out, GitLab refuses
 #     glab's token, and glab says "Invalid token" (glab_signed_out_at).
+#   - `task answer`'s, before it merges: the same, but asking of each merge
+#     request what its merge needs, detailedMergeStatus, as gitlab_ask
+#     makes it with merge. Each then has its iid, from its webUrl; its
+#     detailedMergeStatus, the answer's own (mr_merge_status), else CONFLICT
+#     for one that conflicts and MERGEABLE for any other; its diffHeadSha,
+#     the answer's own, else head-of-<key>-<iid>; and its squashOnMerge, the
+#     answer's own, else false.
 #   - A project's default branch: project { repository { rootRef } }.
 #   - A branch's newest merge request: project { mergeRequests(...) { nodes
 #     { webUrl } } }, an opened one alone with state: opened.
@@ -58,16 +65,26 @@
 #   - mergeRequestUpdate gives the merge request of that iid the title,
 #     targetBranch and description given, or with state: CLOSED closes it,
 #     keeping its branch, in every answer of the project.
+#   - mergeRequestAccept merges the merge request of that iid, marking it
+#     merged in every answer of the project, and answers its state, merged.
+#     GitLab refuses it, in the payload's errors and in GitLab's words, when
+#     the merge request is not opened, or when the sha given is not the
+#     commit at its head: its diffHeadSha, else head-of-<key>-<iid>, or what
+#     $TMP/glab/<key>/merge.head says, as after a push since GitLab was
+#     asked (glab_head_moved). With $TMP/glab/<key>/merge.train, GitLab
+#     takes the merge and leaves the merge request opened, as in a project
+#     that merges through a merge train (glab_merge_train).
 # A call to a host that refuses glab's token fails with "Invalid token", and
 # one to a host too old fails with GitLab's error for a field it does not
 # have, each once it is logged. Each call goes on a line of glab-calls.log,
 # after --hostname <host> for a host but gitlab.com: graphql, then
-# <path>:<branch> for each project() of the watch's query, in its order;
-# graphql default <path>; graphql newest <path>:<branch>, with :opened for
-# an open one; graphql view <path>!<iid>; graphql create <path>
-# <source>:<target>; graphql update <path>!<iid>; graphql close
-# <path>!<iid>. The text of every query and mutation goes on a line of
-# glab-queries.log.
+# <path>:<branch> for each project() of the watch's query, in its order, or
+# graphql mergeable, then the same, for `task answer`'s; graphql default
+# <path>; graphql newest <path>:<branch>, with :opened for an open one;
+# graphql view <path>!<iid>; graphql create <path> <source>:<target>;
+# graphql update <path>!<iid>; graphql close <path>!<iid>; graphql accept
+# <path>!<iid> <sha> <squash>, the squash the mutation gives, true or false.
+# The text of every query and mutation goes on a line of glab-queries.log.
 #
 # `glab api --hostname <host> user` answers the signed-in user, and `glab
 # api --hostname <host> version` the host's version, 17.0.0 unless
@@ -277,6 +294,32 @@ case $query in
     jq -cn --arg u "$url" '{data: {mergeRequestUpdate: {mergeRequest: {webUrl: $u}, errors: []}}}'
     exit 0
     ;;
+  *mergeRequestAccept*)
+    path=$(var_named projectPath) iid=$(var_named iid) sha=$(var_named sha)
+    squash=$(sed -n 's/.*squash: \([a-z]*\).*/\1/p' <<< "$query")
+    logged "graphql accept $path!$iid $sha ${squash:-none}"
+    host_refuses
+    key=$(key_of "$host" "$path") url=$web://$host/$path/-/merge_requests/$iid
+    mr=$(latest "$key" | jq -c --arg u "$url" 'first(.[] | select(.webUrl == $u)) // empty')
+    [ -n "$mr" ] ||
+      gl_error "The resource that you are attempting to access does not exist or you don't have permission to perform this action"
+    state=$(jq -r '.state' <<< "$mr")
+    # GitLab refuses the merge in the payload's errors, in its own words.
+    refuse() {
+      jq -cn --arg m "$1" --arg s "$state" '{data: {mergeRequestAccept: {mergeRequest: {state: $s}, errors: [$m]}}}'
+      exit 0
+    }
+    [ "$state" = opened ] || refuse 'This branch cannot be merged'
+    head=$(cat "$TMP/glab/$key/merge.head" 2>/dev/null) ||
+      head=$(jq -r --arg id "head-of-$key-$iid" '.diffHeadSha // $id' <<< "$mr")
+    [ "$sha" = "$head" ] || refuse 'The merge-head is not at the anticipated SHA'
+    if [ ! -f "$TMP/glab/$key/merge.train" ]; then
+      state=merged
+      change "$key" 'map(if .webUrl == $u then .state = "merged" else . end)' --arg u "$url"
+    fi
+    jq -cn --arg s "$state" '{data: {mergeRequestAccept: {mergeRequest: {state: $s}, errors: []}}}'
+    exit 0
+    ;;
 esac
 
 # The watch's question: a project() for each branch, p0, p1 and so on.
@@ -288,13 +331,17 @@ while [[ $rest =~ $re ]]; do
   rest=${rest#*"${BASH_REMATCH[0]}"}
 done
 if [ "${#aliases[@]}" -gt 0 ]; then
-  log=graphql
+  # `task answer`'s question, before it merges, asks what GitLab says of
+  # merging each merge request.
+  merging=false log=graphql
+  case $query in *detailedMergeStatus*) merging=true log='graphql mergeable' ;; esac
   for ((i = 0; i < ${#aliases[@]}; i++)); do log="$log ${paths[i]}:${branches[i]}"; done
   logged "$log"
   host_refuses
   # The fields the query asks for of each merge request.
   asked='[]'
-  for f in webUrl state conflicts mergeStatusEnum diffHeadSha targetBranch 'headPipeline { status }'; do
+  for f in iid webUrl state conflicts mergeStatusEnum detailedMergeStatus diffHeadSha targetBranch squashOnMerge \
+    'headPipeline { status }'; do
     case $query in *"$f"*) asked=$(jq -c --arg f "${f%% *}" '. + [$f]' <<< "$asked") ;; esac
   done
   roots=false
@@ -331,10 +378,14 @@ if [ "${#aliases[@]}" -gt 0 ]; then
     fi
     entries+=("$(answer_at "$key" "$n" |
       jq -c --arg a "${aliases[i]}" --arg b "${branches[i]}" --arg default "$(default_of "$key")" \
-        --argjson asked "$asked" --argjson roots "$roots" \
+        --argjson asked "$asked" --argjson roots "$roots" --argjson merging "$merging" --arg key "$key" \
         '[.[] | select((.sourceBranch // $b) == $b)] | sort_by(.createdAt // "") | reverse | .[:1]
-        | map({webUrl, state, conflicts: (.conflicts // false), mergeStatusEnum: (.mergeStatusEnum // "CAN_BE_MERGED"),
-               diffHeadSha: (.diffHeadSha // null), targetBranch: (.targetBranch // $default),
+        | map(([.webUrl // "" | capture("/merge_requests/(?<n>[0-9]+)$") | .n] | .[0]) as $iid
+              | {iid: $iid, webUrl, state, conflicts: (.conflicts // false),
+               mergeStatusEnum: (.mergeStatusEnum // "CAN_BE_MERGED"),
+               detailedMergeStatus: (.detailedMergeStatus // (if (.conflicts // false) then "CONFLICT" else "MERGEABLE" end)),
+               diffHeadSha: (.diffHeadSha // (if $merging then "head-of-\($key)-\($iid)" else null end)),
+               targetBranch: (.targetBranch // $default), squashOnMerge: (.squashOnMerge // false),
                headPipeline: (if has("headPipeline") then .headPipeline else {status: "RUNNING"} end)}
               | with_entries(select(.key as $k | $asked | index($k))))
         | {alias: $a, data: ({mergeRequests: {nodes: .}}
@@ -508,6 +559,31 @@ mr_answer() {
        createdAt: ((now | floor) - $ago | todate),
        headPipeline: (if $pipeline == "none" then null else {status: $pipeline} end)}]'
 }
+
+# The answer $1, as mr_answer makes it, with what GitLab says of merging it:
+# its detailedMergeStatus $2, such as MERGEABLE, CONFLICT or CI_MUST_PASS,
+# the commit at its head $3, when one is given, and whether GitLab squashes
+# it when it merges, its squashOnMerge $4: false when left out, or true.
+#   mr_merge_status <answer> <detailedMergeStatus> [<head commit>] [<squashOnMerge>]
+mr_merge_status() {
+  printf '%s' "$1" | jq -c --arg s "$2" --arg o "${3:-}" --argjson q "${4:-false}" \
+    'map(. + {detailedMergeStatus: $s, squashOnMerge: $q} + (if $o == "" then {} else {diffHeadSha: $o} end))'
+}
+
+# GitLab takes each merge in the project of the key $1 and leaves the merge
+# request opened, as in a project that merges through a merge train.
+#   glab_merge_train <key>
+glab_merge_train() { mkdir -p "$TMP/glab/$1"; : > "$TMP/glab/$1/merge.train"; }
+
+# A push reaches the merge request of the project of the key $1 after GitLab
+# is asked about it and before it is merged: its head commit is $2 by then.
+#   glab_head_moved <key> <head commit>
+glab_head_moved() { mkdir -p "$TMP/glab/$1"; printf '%s\n' "$2" > "$TMP/glab/$1/merge.head"; }
+
+# The merges asked of GitLab, a line each, after --hostname <host> for a
+# host but gitlab.com: the merge request, as <path>!<iid>, the head commit
+# and whether to squash it.
+glab_merges() { glab_calls | sed -n 's/graphql accept //p'; }
 
 # The answer $2, as mr_answer makes it, on the branch $1 alone: the stand-in
 # answers for another branch of the project without it.
