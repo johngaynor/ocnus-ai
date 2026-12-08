@@ -255,6 +255,14 @@ export default class Brainstorm extends View {
     return KINDS.flatMap((k) => this.lists[k]);
   }
 
+  // Whether the chats on hand are the shown space's: an ocnus space's, read
+  // for the folder that shows now. The pills, the tabs, + and × act on a
+  // click only then, so that a click while another space's chats are being
+  // read acts on nothing, never on the space shown before.
+  here() {
+    return this.space !== null && this.folder === selected();
+  }
+
   // Runs the ocnus command. One that cannot run is tried again as the
   // copy this mod is linked from: Herdr may have been started without the
   // user's PATH. A command that could not run did nothing, and `brainstorm`
@@ -374,15 +382,13 @@ export default class Brainstorm extends View {
   pills() {
     if (checking()) return pills(SAMPLE.chats, KINDS[0]);
     if (this.space === DASHBOARD) return null;
-    const here = this.space !== null && this.folder === selected();
-    return pills(here ? this.lists : {}, this.kind);
+    return pills(this.here() ? this.lists : {}, this.kind);
   }
 
   // What the header draws: what line() says, the pills, and the ID and name
   // of each chat in its row of tabs, while the row is the space's.
   drawing() {
-    const here = this.space !== null && this.folder === selected();
-    return [...this.line(), this.pills(), here ? this.chats.map((c) => [c.id, c.name]) : []];
+    return [...this.line(), this.pills(), this.here() ? this.chats.map((c) => [c.id, c.name]) : []];
   }
 
   // Redraw the header when what it draws has changed: its line, as once
@@ -450,7 +456,7 @@ export default class Brainstorm extends View {
   // opened again. A kind with no chat to show has its row shown alone.
   choose(kind, cx) {
     const space = this.space;
-    if (!space || space === DASHBOARD || kind === this.kind || !KINDS.includes(kind)) return;
+    if (!this.here() || space === DASHBOARD || kind === this.kind || !KINDS.includes(kind)) return;
     const n = this.click(false);
     this.pill.set(space, kind);
     this.kind = kind;
@@ -474,7 +480,7 @@ export default class Brainstorm extends View {
   pick(id, cx) {
     const space = this.space;
     const kind = this.kind;
-    if (!space || !this.chats.some((c) => c.id === id)) return;
+    if (!this.here() || !this.chats.some((c) => c.id === id)) return;
     const n = this.click(false);
     this.picked.set(at(kind, space), id);
     this.take(kind, space, this.chats);
@@ -492,7 +498,7 @@ export default class Brainstorm extends View {
   add(cx) {
     const space = this.space;
     const kind = this.kind;
-    if (!space || this.adding) return;
+    if (!this.here() || this.adding) return;
     const before = this.chats;
     this.adding = true;
     const n = this.click(true);
@@ -511,7 +517,7 @@ export default class Brainstorm extends View {
   close(id, cx) {
     const space = this.space;
     const kind = this.kind;
-    if (!space) return;
+    if (!this.here()) return;
     const before = this.chats;
     const n = this.click(true);
     this.closed.add(id);
@@ -717,7 +723,7 @@ export default class Brainstorm extends View {
     this.drawn = JSON.stringify(drawing);
     const block = this.header(t, line, why, shown);
     if (!find(layout(), CHAT)) return block;
-    const here = this.folder === selected() && this.space !== null;
+    const here = this.here();
     return block.child(this.tabs(t, here ? this.chats : [], this.picked.get(at(this.kind, this.space)), here));
   }
 }

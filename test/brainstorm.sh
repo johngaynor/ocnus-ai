@@ -1627,7 +1627,7 @@ case_brainstorm_mod_asks_ocnus_and_shows_the_chat() {
   draw=$(awk '/^  render\(\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' <<< "$code")
   grep -qxF '    this.redraw(cx);' <<< "$look" &&
     grep -qxF '    if (JSON.stringify(this.drawing()) !== this.drawn) cx.notify();' <<< "$code" &&
-    grep -qxF '    return [...this.line(), this.pills(), here ? this.chats.map((c) => [c.id, c.name]) : []];' <<< "$code" &&
+    grep -qxF '    return [...this.line(), this.pills(), this.here() ? this.chats.map((c) => [c.id, c.name]) : []];' <<< "$code" &&
     grep -qxF '    const drawing = this.drawing();' <<< "$draw" &&
     grep -qxF '    this.drawn = JSON.stringify(drawing);' <<< "$draw" ||
     fail "main.js does not redraw the header at a look when its line, a pill, or a chat's name, has changed"
@@ -1672,7 +1672,7 @@ case_brainstorm_mod_asks_ocnus_and_shows_the_chat() {
   # taken from the answers only when they were asked for after the last
   # click; and a click on one shows its kind's row at once, then runs --show
   # with the chat of that kind that showed last.
-  for want in '    if (this.space === DASHBOARD) return null;' '    return pills(here ? this.lists : {}, this.kind);' \
+  for want in '    if (this.space === DASHBOARD) return null;' '    return pills(this.here() ? this.lists : {}, this.kind);' \
       '      .cursor_pointer().on_click((_e, cx) => this.choose(p.kind, cx))' \
       '      .when(p.count !== null, (el) => el.child(div().font_medium().opacity(0.6).child(String(p.count))));' \
       '        .child(shown ? this.pillRow(t, shown)' \
@@ -1725,7 +1725,18 @@ case_brainstorm_mod_asks_ocnus_and_shows_the_chat() {
     grep -qF 'await this.act([kind, whose(space),' <<< "$spawn" ||
       fail "$want() in main.js does not run ocnus in the background"
   done
-  grep -qxF '    if (!space || this.adding) return;' <<< "$code" || fail "main.js runs + again while it runs"
+  grep -qxF '    if (!this.here() || this.adding) return;' <<< "$code" || fail "main.js runs + again while it runs"
+  # A click on a pill, a tab, + or × acts only while the chats on hand are
+  # the shown space's: one made while another space's chats are being read
+  # acts on nothing, never on the space shown before.
+  grep -qxF '    return this.space !== null && this.folder === selected();' <<< "$code" ||
+    fail "main.js does not tell when the chats on hand are the shown space's"
+  for want in choose pick add close; do
+    body=$(awk -v m="$want" '$0 ~ "^  " m "\\(((id|kind), )?cx\\) \\{" { on = 1 } on { print } on && /^  }/{ exit }' <<< "$code")
+    [ "$(grep -m1 -E '^    if \(' <<< "$body")" = "$(grep -m1 -E '^    if \(!this\.here\(\)' <<< "$body")" ] &&
+      grep -qE '^    if \(!this\.here\(\)' <<< "$body" ||
+      fail "$want() in main.js acts on a click while another space's chats are being read: $(grep -m1 -E '^    if \(' <<< "$body")"
+  done
   # `herdr-app check` draws the header with each pill picked in turn, over
   # two Brainstorm chats, one with a topic and one with none, and an
   # Orchestrate chat; and with no block for the chat, the header line is
