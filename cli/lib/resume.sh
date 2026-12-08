@@ -51,7 +51,9 @@
 # in the tab. `task asks` marks its question parked.
 #
 # `task build --continue` continues a build session with the same code
-# (resume_exec), from the task's tab.
+# (resume_exec), from the task's tab. `task restart` finds a card's session
+# the same way (resume_find), but ends it and starts a fresh one in its
+# place, in a tab that is open (restart.sh).
 
 RESUME_USAGE='usage: ocnus task resume <space> <card> [--no-focus] [--] [<message>]'
 
@@ -77,22 +79,30 @@ resume_folder() {
 # Find the session a card is resumed in, and where its tab goes, in the
 # RESUME_* values, or fail, saying why in RESUME_WHY, with nothing changed.
 # It stops nothing, so that `task answer` and ocnus's watch can ask it of a
-# card (card_parked).
-#   resume_find <space> <card ID, in upper case> <the space's folder>
+# card (card_parked). With fresh as $4, as `task restart` asks it
+# (restart.sh), the session is one to end and start afresh, not to
+# continue: whether Claude Code keeps its transcript is not asked, since a
+# fresh session needs none, and why it fails is said for a restart.
+#   resume_find <space> <card ID, in upper case> <the space's folder> [fresh]
 RESUME_WHY=''
 resume_find() {
-  local name=$1 card=$2 dir=$3 phase=write-up newest at kind harness session tdir
+  local name=$1 card=$2 dir=$3 fresh=${4:-} phase=write-up newest at kind harness session tdir verb=continue
   RESUME_KIND='' RESUME_SESSION='' RESUME_FOLDER='' RESUME_TAB='' RESUME_WHY=''
+  [ "$fresh" != fresh ] || verb=restart
   # done with merged next is where a card ends: it merged, or the human
   # closed it before it was built (handoff.sh).
   if have_sqlite && [ -f "$STORE" ] &&
     [ "$(store "$STORE" "select coalesce((select status = 'done' and next = 'merged'
       from handoffs where space = $(sql_str "$name") and card = $(sql_str "$card") order by id desc limit 1), 0);" 2>/dev/null)" = 1 ]; then
-    RESUME_WHY="$card has ended: its work has merged, or it was closed, so there is no session to continue (see: ocnus task log $name $card)."
+    RESUME_WHY="$card has ended: its work has merged, or it was closed, so there is no session to $verb (see: ocnus task log $name $card)."
     return 1
   fi
   [ "${HARNESS##*/}" = claude ] || {
-    RESUME_WHY="task resume continues a Claude Code session, with claude's --resume, and the harness here is '$HARNESS'."
+    if [ "$fresh" = fresh ]; then
+      RESUME_WHY="task restart starts a fresh Claude Code session, with claude's --session-id=, and the harness here is '$HARNESS'."
+    else
+      RESUME_WHY="task resume continues a Claude Code session, with claude's --resume, and the harness here is '$HARNESS'."
+    fi
     return 1
   }
   kind=$(close_kind "$name" "$card")
@@ -102,15 +112,15 @@ resume_find() {
     return 1
   }
   [ -n "$newest" ] || {
-    RESUME_WHY="$card has no $kind session recorded, so there is no session to continue: ocnus records the session of each agent task new or task build starts."
+    RESUME_WHY="$card has no $kind session recorded, so there is no session to $verb: ocnus records the session of each agent task new or task build starts."
     return 1
   }
   IFS=$SESSION_SEP read -r at phase harness session <<< "$newest"
   [ "${harness##*/}" = claude ] && [ -n "$session" ] || {
-    RESUME_WHY="$card's $kind session runs on '$harness', whose sessions ocnus cannot continue."
+    RESUME_WHY="$card's $kind session runs on '$harness', whose sessions ocnus cannot $verb."
     return 1
   }
-  session_transcript "$session" >/dev/null || {
+  [ "$fresh" = fresh ] || session_transcript "$session" >/dev/null || {
     RESUME_WHY="Claude Code no longer keeps the transcript of $card's $kind session, $session, so there is nothing to continue."
     return 1
   }

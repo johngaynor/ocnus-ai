@@ -64,3 +64,42 @@ Blank lines at either end of the comment are dropped.
 It refuses a comment with nothing in it, and a stdin that is a terminal, where it would wait for you to type, before it asks Linear anything.
 It finds the card first, so a card Linear does not have, or has in its trash, gets no comment, and it says so, naming the card.
 It changes a card, so it needs a key with Write permission, and a worktree's copy of ocnus refuses it (see [Tasks: working on ocnus itself](working-on-ocnus.md)).
+
+## Relating cards
+
+To say that a card is about the same thing as other cards that exist already, relate it to them:
+
+```sh
+ocnus linear relate ABC-122 ABC-140 ABC-141
+```
+
+It relates the card to each other card, as `ocnus linear new --related` relates a card as it is made, whatever their status, archived cards too.
+`ocnus linear read` then lists each of them on the card's `Related:` lines, and the card on theirs.
+It prints a line for each other card:
+
+```
+ABC-122 is now related to ABC-140
+ABC-122 is related to ABC-141 already
+```
+
+A card it is related to already, whichever of the two made the link, is skipped, and one given twice is related once.
+
+## Removing a related link
+
+To take back a link made by mistake, remove it:
+
+```sh
+ocnus linear unrelate ABC-122 ABC-140
+```
+
+It removes the link of the kind related between the card and each other card, whichever of the two made it, and then neither card lists the other in `ocnus linear read`.
+It prints `ABC-122 is no longer related to ABC-140` for each, or `ABC-122 is not related to ABC-140` for a card it has no such link with, which changes nothing and exits zero.
+It never removes a blocker, nor a relation of any other kind, so the cards' blockers stay as they are.
+It works on an archived card too.
+
+## What relating and unrelating refuse
+
+Each reads every card it is given before it changes anything, so a card Linear does not have, or has in its trash, changes nothing, and it says so, naming the card.
+It refuses a card given as related to itself, by its ID or by what Linear says it is, and a card with more than 50 relations to or from other cards, which is more than it reads, before it changes anything.
+A run that stops partway, as when Linear goes out of reach, has printed a line for each card it did, and says which cards are left: run it again with the same cards to do the rest.
+Each changes cards, so it needs a key with Write permission, and a worktree's copy of ocnus refuses it (see [Tasks: working on ocnus itself](working-on-ocnus.md)).

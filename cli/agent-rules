@@ -4,8 +4,9 @@
 # hook ocnus gives them with --settings= (rule_hooks):
 #   agent-rules <ocnus's env file>
 # It reads the call on stdin, as Claude Code gives it, and denies three
-# things: merging a pull request, turning on auto-merge, and reading ocnus's
-# env file, the one it is given, which holds the human's keys. A call it
+# things: merging a pull request, or a merge request on GitLab, turning on
+# auto-merge, and reading ocnus's env file, the one it is given, which holds
+# the human's keys. A call it
 # denies gets a deny on stdout, with the rule it broke as the reason, which
 # Claude Code shows the agent; any other call gets nothing, and runs.
 #
@@ -15,14 +16,28 @@
 # run read too, quotes taken off, and the bodies of here-documents skipped as
 # data. A simple command's program is its first word after NAME=value words
 # and the wrappers command, env, exec, nohup, time and xargs, by its base
-# name. What it denies:
+# name: gh, glab or git. gh's and glab's one-letter flags are read as they
+# read them, bundled too, as -iXPUT. What it denies:
 #   - merging: gh pr merge with any flags; gh api on a pull request's merge
 #     path, repos/<owner>/<repo>/pulls/<n>/merge, by any method but GET
 #     (gh's own is GET, or POST once a field is given); gh api graphql with
-#     a word that holds mergePullRequest.
+#     a word that holds mergePullRequest. On GitLab: glab mr merge, or its
+#     alias glab mr accept, with any flags, since it merges at once or turns
+#     on auto-merge, as it does by default; glab api on a merge request's
+#     merge path, projects/<id>/merge_requests/<iid>/merge, by any method but
+#     GET (glab's own is GET, or POST once a field, a form or --input is
+#     given); glab api on GitLab's graphql endpoint with a word that holds
+#     mergeRequestAccept. glab api's endpoint is read as GitLab routes it,
+#     with each %XX decoded, each run of / taken as one, a / at its end
+#     dropped, and a format such as .json after its path.
 #   - auto-merge: gh pr merge --auto; gh repo edit --enable-auto-merge but
 #     =false; gh api graphql with a word that holds enablePullRequestAutoMerge;
-#     gh api with a field allow_auto_merge= that is not false.
+#     gh api with a field allow_auto_merge= that is not false. On GitLab: git
+#     push with the push option merge_request.auto_merge or
+#     merge_request.merge_when_pipeline_succeeds, whatever its value, read as
+#     GitLab reads one, with mr for merge_request and the spaces around its
+#     parts trimmed, and given with -o or --push-option in any form git
+#     takes, after git's own options such as -C.
 #   - the env file: any word that is the file, or a word's value after its
 #     first =, once ~, $HOME, ${HOME}, $OCNUS_HOME and ${OCNUS_HOME} are
 #     expanded where the shell would expand them, and . and .. folded; or a
@@ -30,8 +45,11 @@
 #     notebook_path is held to the same. A ~ in single quotes is not
 #     expanded, so a search for the words '~/.config/ocnus/.env' runs.
 # What it cannot see: a query or field read from a file or a here-document
-# (-F query=@file, --input), gh's aliases, a client other than gh, and a read
-# that does not name the file, such as `cat .env` in ocnus's folder.
+# (-F query=@file, --input), gh's, glab's and git's aliases, push options git
+# takes from its config rather than from the push's command line
+# (push.pushOption, set in a config file or with git -c), a client other
+# than gh, glab and git, and a read that does not name the file, such as
+# `cat .env` in ocnus's folder.
 #
 # It always exits 0, since a PreToolUse hook that exits 2 stops the tool
 # with what it printed to stderr: a fault of its own, such as input that is
@@ -114,8 +132,18 @@ sub judge_command {
     return 'env' if is_env($x) || ($x =~ /\A[^=]*=(.+)\z/s && is_env($1));
   }
   my $i = program_index(@w);
-  return unless defined $i && base($w[$i]) eq 'gh';
+  return unless defined $i;
+  my $b = base($w[$i]);
   my @args = @w[$i + 1 .. $#w];
+  return gh_rules(@args) if $b eq 'gh';
+  return glab_rules(@args) if $b eq 'glab';
+  return git_rules(@args) if $b eq 'git';
+  return;
+}
+
+# The rule a gh command breaks, from its arguments, or nothing.
+sub gh_rules {
+  my @args = @_;
   my @pos = gh_positionals(@args);
   return unless @pos;
   if (@pos >= 2 && $pos[0] eq 'pr' && $pos[1] eq 'merge') {
@@ -134,8 +162,68 @@ sub judge_command {
   return;
 }
 
-# The words of gh's command line that are not flags, such as pr and merge,
-# with the value of -R and --repo, the one flag given before them, skipped.
+# The rule a glab command breaks, from its arguments, or nothing.
+sub glab_rules {
+  my @args = @_;
+  my @pos = gh_positionals(@args);
+  return unless @pos;
+  return 'merge' if @pos >= 2 && $pos[0] eq 'mr' && ($pos[1] eq 'merge' || $pos[1] eq 'accept');
+  if ($pos[0] eq 'api') {
+    my ($at) = grep { $args[$_] eq 'api' } 0 .. $#args;
+    return glab_api(@args[$at + 1 .. $#args]) if defined $at;
+  }
+  return;
+}
+
+# The rule a git command breaks, from its arguments, or nothing: git's own
+# options before the subcommand are skipped, with the values of those that
+# take one.
+sub git_rules {
+  my @args = @_;
+  my %value = map { $_ => 1 } qw(-C -c --git-dir --work-tree --namespace --config-env --attr-source);
+  my $j = 0;
+  $j += $value{$args[$j]} ? 2 : 1 while $j < @args && $args[$j] =~ /\A-/;
+  return unless $j < @args && $args[$j] eq 'push';
+  for (push_options(@args[$j + 1 .. $#args])) {
+    return 'auto' if auto_merge_option($_);
+  }
+  return;
+}
+
+# Whether a push option turns on auto-merge, read as GitLab reads one
+# (Gitlab::PushOptions): its namespace, up to the first dot, and its key, up
+# to an =, each with the spaces around it trimmed, as Ruby's strip trims
+# them, and mr taken for the namespace merge_request. Its value is not read,
+# since GitLab turns auto-merge on for any value it is given.
+sub auto_merge_option {
+  return 0 unless $_[0] =~ /([^.]+)\.([^=]+)/s;
+  my ($ns, $key) = ($1, $2);
+  s/\A[\0\t\n\x0B\f\r ]+|[\0\t\n\x0B\f\r ]+\z//g for $ns, $key;
+  $ns = 'merge_request' if $ns eq 'mr';
+  return $ns eq 'merge_request' && ($key eq 'auto_merge' || $key eq 'merge_when_pipeline_succeeds');
+}
+
+# The push options of a git push, from its arguments after push, up to --:
+# -o X and -oX, -o last in a bundle of push's flag letters such as -fo X,
+# and --push-option X or =X, or a prefix of it down to --pu, which git takes
+# as the option it alone starts.
+sub push_options {
+  my @args = @_;
+  my @opts;
+  for (my $j = 0; $j < @args; $j++) {
+    my $a = $args[$j];
+    last if $a eq '--' || $a eq '--end-of-options';
+    if ($a =~ /\A-[nfuqvd46]*o(.*)\z/s) { push @opts, $1 ne '' ? $1 : $args[++$j] }
+    elsif ($a =~ /\A(--[^=]+)(?:=(.*))?\z/s && length $1 >= 4 && index('--push-option', $1) == 0) {
+      push @opts, defined $2 ? $2 : $args[++$j];
+    }
+  }
+  return grep { defined } @opts;
+}
+
+# The words of gh's or glab's command line that are not flags, such as pr
+# and merge, with the value of -R and --repo, the one flag given before
+# them, skipped.
 sub gh_positionals {
   my @args = @_;
   my @pos;
@@ -149,27 +237,82 @@ sub gh_positionals {
   return @pos;
 }
 
+# An API call, from its arguments after api, as gh's and glab's api read
+# them: its endpoint, the first word that is not a flag or a flag's value;
+# its method; and the values of its fields. $value names the flags that
+# take a value, and $body those that give the call a body, which makes its
+# method POST unless one is given. Nothing when it has no endpoint.
+sub api_call {
+  my ($value, $body, @args) = @_;
+  my ($endpoint, $method, $has_body, @fields, @given);
+  for (my $j = 0; $j < @args; $j++) {
+    my $a = $args[$j];
+    if ($a eq '--') { $endpoint = $args[$j + 1] unless defined $endpoint; last }
+    elsif ($a =~ /\A(--[^=]+)=(.*)\z/s) { push @given, [$1, $2] }
+    elsif ($a =~ /\A--./) { push @given, [$a, $value->{$a} ? $args[++$j] : undef] }
+    elsif ($a =~ /\A-(.+)\z/s) {
+      # One-letter flags, read as pflag reads them: a bundle such as -iXPUT
+      # is a flag for each letter, up to one that takes a value, which is the
+      # rest of the word, or the next word when none is left; and -X=PUT
+      # gives the flag what follows the =.
+      my $rest = $1;
+      while ($rest ne '') {
+        my $flag = '-' . substr($rest, 0, 1, '');
+        if ($rest =~ /\A=(.*)\z/s) { push @given, [$flag, $1]; last }
+        next unless $value->{$flag};
+        push @given, [$flag, $rest ne '' ? $rest : $args[++$j]];
+        last;
+      }
+    }
+    else { $endpoint = $a unless defined $endpoint }
+  }
+  for (@given) {
+    my ($flag, $val) = @$_;
+    next unless defined $val;
+    if ($flag eq '-X' || $flag eq '--method') { $method = $val }
+    elsif ($body->{$flag}) {
+      $has_body = 1;
+      push @fields, $val if $flag =~ /\A(?:-F|--field|-f|--raw-field)\z/;
+    }
+  }
+  return unless defined $endpoint;
+  $method = $has_body ? 'POST' : 'GET' unless defined $method;
+  return ($endpoint, $method, @fields);
+}
+
+# The rule a glab api call breaks, from its arguments after api, or nothing.
+# Its endpoint is read as GitLab routes it: with each %XX decoded, since the
+# routes of GitLab's API match a character in that form too; with each run
+# of / in its path taken as one, and a / at its end dropped, as Rails and
+# Grape normalize a path before they route it; and with a format such as
+# .json after its path, which they take, as does the Rails route of its
+# GraphQL endpoint.
+sub glab_api {
+  my @args = @_;
+  my %value = map { $_ => 1 } qw(-X --method -F --field -f --raw-field --form -H --header --input
+    --hostname --output --placeholder);
+  my %body = map { $_ => 1 } qw(-F --field -f --raw-field --form --input);
+  my ($endpoint, $method) = api_call(\%value, \%body, @args);
+  return unless defined $endpoint;
+  (my $path = $endpoint) =~ s/%([0-9A-Fa-f]{2})/chr hex $1/ge;
+  my ($route, $rest) = $path =~ /\A([^?#]*)(.*)\z/s;
+  $route =~ s{/+}{/}g;
+  $route =~ s{/\z}{};
+  $path = $route . $rest;
+  my $end = qr{(?:\.[^/?#]*)?(?:[?#].*)?\z}s;
+  return 'merge' if $path =~ m{(?:\A|/)graphql$end}i && (join "\n", @args) =~ /mergeRequestAccept/;
+  return 'merge' if uc($method) ne 'GET' && $path =~ m{(?:\A|/)projects/.+/merge_requests/[^/?#]+/merge$end}s;
+  return;
+}
+
 # The rule a gh api call breaks, from its arguments after api, or nothing.
 sub gh_api {
   my @args = @_;
   my %value = map { $_ => 1 } qw(-X --method -F --field -f --raw-field -H --header --input
     -q --jq -t --template --cache -p --preview --hostname);
-  my ($endpoint, $method, $input, @fields);
-  for (my $j = 0; $j < @args; $j++) {
-    my $a = $args[$j];
-    my ($flag, $val);
-    if ($a eq '--') { $endpoint = $args[$j + 1] unless defined $endpoint; last }
-    elsif ($a =~ /\A(--[^=]+)=(.*)\z/s) { ($flag, $val) = ($1, $2) }
-    elsif ($a =~ /\A(-[A-Za-z])(.+)\z/s && $value{$1}) { ($flag, $val) = ($1, $2) }
-    elsif ($a =~ /\A-./) { $flag = $a; $val = $args[++$j] if $value{$a} }
-    else { $endpoint = $a unless defined $endpoint; next }
-    next unless defined $val;
-    if ($flag eq '-X' || $flag eq '--method') { $method = $val }
-    elsif ($flag =~ /\A(?:-F|--field|-f|--raw-field)\z/) { push @fields, $val }
-    elsif ($flag eq '--input') { $input = 1 }
-  }
+  my %body = map { $_ => 1 } qw(-F --field -f --raw-field --input);
+  my ($endpoint, $method, @fields) = api_call(\%value, \%body, @args);
   return unless defined $endpoint;
-  $method = (@fields || $input) ? 'POST' : 'GET' unless defined $method;
   for (@fields) {
     return 'auto' if /\Aallow_auto_merge=(.*)\z/s && $1 ne 'false';
   }

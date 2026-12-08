@@ -1,0 +1,39 @@
+# Tasks: `task restart`
+
+A card's session gets its tools from its phase profile once, when it starts, and keeps them for its whole life, while it reads each skill's text afresh every time.
+So after an `ocnus update` that changed what a phase's skills need, such as a tool the old profile did not give, a session that started before it cannot do what its skills now say, and continuing it keeps the old tools.
+One command ends the card's session in its tab and starts a fresh one there, on the profile, model and effort the card's phase has now, with a first message made from the card's hand-offs, so that the card carries on where it stopped without you writing anything.
+
+```sh
+ocnus task restart <space> <card>
+```
+
+- **It restarts the session of the phase the card is in**, as its latest hand-off says, the way [`task resume`](task-resume.md) picks the session it continues.
+  Until the work starts, that is the write-up session, or a research card's session, in the tab named after the card, and from `start` on it is the build session, in the task's tab.
+- **It waits for the agent's turn to end**, however long that takes, as [`task close`](task-close.md) does, then ends its Claude Code session with `/exit` and waits for the tab's own shell.
+  The old session's transcript is kept, so it can still be opened with `claude --resume`.
+  An agent that does not exit, such as one that takes `/exit` as a message, is left running, and no fresh session is started.
+- **Once the turn has ended, it reads the card again before it types anything**, since the card may have moved on while the turn went on, as when its agent asked you something, which starts the close that parks the card, or started its task, which takes the card to its build session.
+  Then the old session has ended, nothing is typed into the tab, and it says why and exits non-zero.
+- **Then the tab's shell is given `ocnus task restart <space> <card> --in-tab=<phase>`**, which starts `claude` there, in the folder the phase's agent works in, as `task new` and `task build` start it.
+  It names the phase whose session was ended, and starts no session of another phase, nor one a `task close` waits to put away.
+  It runs on the phase's profile, `ocnus-write-up`, `ocnus-research` or `ocnus-build`, with the model and effort the settings file names for it now, and with a new session ID.
+  A build agent is named its space and card, as `task build` names it, so that `ocnus tests run` records its test runs as the card's.
+- **A tab that holds only its shell**, as once its agent has exited there, has nothing to end, and gets the command typed into its shell straight away.
+- **Run in the card's own tab**, in its shell once its agent has exited there, it starts the fresh session in that terminal, in its own place, and types nothing.
+  Run by the card's agent, in its own terminal, it is refused, since it would wait on its own turn.
+- **The first message is the phase's own**, as `task new` or `task build` starts the phase with it: the write-up phase's, the quick path's for a card started with `--quick`, a research card's, or the build phase's.
+- **Then it carries on from the card's latest hand-off**, from `prompts/task-restart.md`: it names the step, how it ended and what comes next, and has the agent read the card and its hand-offs first, since the old conversation is not there.
+  After `done`, the agent goes straight on to the step in `next`.
+  After `failed`, it runs that step again, given the reason it failed.
+  After `needs-human`, it asks you the same question again, with its options, and waits for your answer, without recording the question again.
+  After `answered`, it carries on with the step from your answer.
+- **The fresh session is the card's newest session of its phase**, recorded as `task new` and `task build` record one (see [Hand-offs: Claude Code sessions](../../herdr/guide/hand-offs/sessions.md)).
+  So from then on [`task resume`](task-resume.md), `task build --continue` and [ocnus's watch on the merges](merge-watch.md) continue it, not the old one.
+- **It refuses a card whose tab is closed**, and says to bring it back with `task resume`, which continues its session.
+- **It refuses a card whose session a `task close` still waits to put away**, as the one that parks a card once its agent asks (see [Tasks: `task resume`](task-resume.md#parking-a-card-once-it-asks)), since that close may yet close its tab with the fresh session in it.
+  Run it again once the close has ended.
+- **It refuses a card with no session to restart**: one that has ended, merged or closed; one with no session recorded for its phase; and one whose session ran on a harness other than Claude Code.
+  It refuses too when the harness ocnus starts agents in is not `claude`, for a research card or a card in its build phase with no task on this machine, and for a tab whose terminal runs a program that reports no status.
+- **It checks what the fresh session needs before it ends anything**: the phase's skills, its first message and its profile.
+- **Whatever stops it before the session ends, it says why**, types nothing, starts nothing, records no session, and exits non-zero.
