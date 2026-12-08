@@ -1840,11 +1840,14 @@ case_stack_asks_a_waiting_slice_when_the_pull_request_below_closes() {
   [ "$(resumed_with | grep -c '')" = 1 ] || fail "the pass after it resumed the card again: $(resumed_with)"
 }
 
-# A slice stacked in two repos, api and web, whose slice below changed api
-# alone: the slice below opens no pull request in web, so `pr check` says of
-# web that there is none to wait for there, without asking GitHub about it,
-# and the watch tells the slice's agent once the one pull request below, in
-# api, is open.
+# A space of two repos, api and web, where the slice below changed api
+# alone: `task start` stacks the slice above on it in api, and starts web
+# from the default branch, as a repo the slice below has no worktree of,
+# since no pull request of the slice below's will ever give GitHub its
+# branch there. A task started before that, with web stacked on the slice
+# below's branch too, waits for no pull request there: `pr check` says there
+# is none to wait for, without asking GitHub, and the watch tells the
+# slice's agent once the one pull request below, in api, is open.
 case_stack_waits_only_where_the_slice_below_has_work_of_its_own() {
   stack_demo
   make_repo "$HOME/Dev/web"
@@ -1860,14 +1863,22 @@ case_stack_waits_only_where_the_slice_below_has_work_of_its_own() {
   start_answers ABC-102 'Second slice' "$(slice_below ABC-101)"
   linear_next "${ANSWERS[@]}"
   merges_pass
-  [ -f "$T/abc-102-second-slice/web/.git" ] || { fail "ABC-102 did not start on ABC-101 in web too: $MERGES_OUT"; return; }
+  [ -f "$T/abc-102-second-slice/web/.git" ] || { fail "ABC-102 got no worktree of web: $MERGES_OUT"; return; }
+  [ "$(store_q "select repo || ' ' || base from stacks where card = 'ABC-102' order by repo")" = "api $B1
+web main" ] || fail "ABC-102 was not stacked on ABC-101 in api alone: $(store_q "select repo, base from stacks where card = 'ABC-102'")"
+  [ "$(head_of "$T/abc-102-second-slice/web")" = "$(head_of "$HOME/Dev/web" origin/main)" ] ||
+    fail "ABC-102's web did not start from the default branch"
+  local out
+  out=$("$E" pr check demo ABC-102 2>&1) || fail "pr check exited non-zero: $out"
+  grep -qxF 'web        acme/web, default branch main' <<< "$out" || fail "pr check took web as stacked: $out"
   commit_in "$W2" two.txt
   reviewed ABC-102
   ANSWERS=()
   above_answer ABC-102
   linear_next "${ANSWERS[@]}"
   agent_is idle
-  local out
+  # As a task started before task start left such a repo alone has it.
+  stack_recorded demo ABC-102 ABC-101 web "$B1"
   : > "$TMP/gh-calls.log"
   out=$("$E" pr check demo ABC-102 2>&1) || fail "pr check exited non-zero: $out"
   grep -qxF "web        acme/web, default branch main, stacked on $B1: no pull request to wait for, as ABC-101 has no commits of its own there" <<< "$out" ||

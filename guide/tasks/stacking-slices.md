@@ -8,7 +8,7 @@ The slice below no longer holds it then, nor does a slice it needs that the slic
 Every other card that blocks it still has to be done first, and a card under another parent never stacks: it waits for the cards that block it to be done, with stacking on or off.
 A slice that needs two or more slices, none of which needs all the others, has no slice below, since a branch cut from one of them would lack another's work: it waits for them all to be done, with stacking on or off.
 To tell, `task start` and the watch ask Linear what blocks each slice it needs that has passed its review step, and where Linear cannot be asked, they say so and start nothing, and the watch asks again at a later pass.
-`task start` cuts the slice's branch from the slice below's branch, as the slice below's task has it, in each repo that task has a worktree of, and from the default branch in any other, and records the stack:
+`task start` cuts the slice's branch from the slice below's branch, as the slice below's task has it, in each repo that task has a worktree of where that branch holds work the default branch lacks, and from the default branch in any other, and records the stack:
 
 ```sh
 ocnus task stack my-space ABC-102      # the slice below, and each repo's base and commit (--json for programs)
@@ -30,7 +30,8 @@ When the slice's own branch has moved on GitHub since this machine last saw it, 
 
 A slice starts once the slice below has passed its review step, not once it has opened its pull request, so the slice's pr step may come first.
 `sdlc-pr` then reads the slice below's pull request from `ocnus pr check`, and while it is not open, it pushes nothing, opens no pull request and records a wait, `pr` `waiting`, which asks you nothing: `task asks` does not list it, Needs you does not show it, and the card list does not say Asking for it.
-A repo where the slice below has no commits of its own counts for nothing in the wait, since the slice below opens no pull request there, and `ocnus pr check` says `no pull request to wait for` for it.
+A stacked repo where the slice below has no commits of its own, as where only a slice further down changed it, has no pull request below to wait for, and `ocnus pr check` says `no pull request to wait for` for it.
+GitHub never gets that repo's base either, so when the slice has work of its own there, its pr step pushes nothing and hands off as `failed`, naming the repo.
 The slice's session is put away then, as a parked card's is, and its task stays as it is.
 Once the pull request below shows open, the watch's next pass resumes the slice, once, or tells its agent when it is idle in its tab, and its pr step runs from the top: `task restack`, the push, and a pull request into the slice below's branch that links the one below.
 Once the merge below is recorded, the wait is over too, and the watch runs on until it has woken the slice for it, though no stack is open any more.

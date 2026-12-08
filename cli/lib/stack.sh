@@ -1989,6 +1989,18 @@ stack_below_of() {
 #   stack_waits_on <space> <card ID, in upper case>
 stack_waits_on() { stack_below_of "$1" "$2" 0; }
 
+# Whether the branch <branch> of the repo <repo> holds a commit that the
+# default branch (base_ref) lacks, so that a slice stacked on it has a pull
+# request below to stack on: task_start stacks a repo only then. It is taken
+# to hold one when git cannot tell.
+#   stack_ahead <repo> <branch>
+stack_ahead() {
+  local repo=$1 branch=$2 default='' n=''
+  default=$(base_ref "$repo" 2>/dev/null) || return 0
+  n=$(git -C "$repo" rev-list --count "$default..refs/heads/$branch" 2>/dev/null) || return 0
+  [ "$n" != 0 ]
+}
+
 # Whether the slice below has work of its own on the branch <base> that a
 # card's worktree <wt> of the repo <repo> is stacked on: a commit there that
 # its own base lacks, the base of its stacks row for that repo when that is

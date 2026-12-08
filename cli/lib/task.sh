@@ -1160,8 +1160,13 @@ task_start() {
   task_bases "$branch" "${repos[@]}"
   # A slice stacked on the slice below starts from the slice below's branch,
   # as its task's worktree has it, in each repo that has one (stack.sh), in
-  # place of the default branch task_bases found.
-  local below_dir='' below_wt below_branch base stack_bases=() stack_shas=()
+  # place of the default branch task_bases found; but not in a repo where
+  # that branch holds no commit the default branch lacks (stack_ahead), as
+  # where neither the slice below nor any slice under it changed anything:
+  # the slice below opens no pull request from it, so GitHub never gets the
+  # branch a pull request into it would need, and the repo starts from the
+  # default branch, as one the slice below has no worktree of.
+  local below_dir='' below_wt below_branch='' base stack_bases=() stack_shas=()
   if [ -n "$STACK_BELOW" ]; then
     below_dir=$(task_folder "$dir" "$STACK_BELOW" 2>/dev/null) || below_dir=''
   fi
@@ -1172,6 +1177,8 @@ task_start() {
     if [ -n "$below_dir" ] && [ -f "$below_wt/.git" ]; then
       below_branch=$(git -C "$below_wt" symbolic-ref -q --short HEAD 2>/dev/null) && resolves "$repo" "refs/heads/$below_branch" ||
         die "$STACK_BELOW's worktree of ${repo##*/}, $below_wt, is not on a branch, as while a rebase or a merge is under way there, so $card cannot start on it. Run this again once it is."
+    fi
+    if [ -n "$below_dir" ] && [ -f "$below_wt/.git" ] && stack_ahead "$repo" "$below_branch"; then
       base=$below_branch
       TASK_BASES[$i]=$base
       stack_bases+=("$below_branch")
@@ -1185,7 +1192,7 @@ task_start() {
 
   say "Making task '$task' for $card on branch $branch, in $tdir"
   [ -z "$STACK_BELOW" ] ||
-    say "  stacked   on $STACK_BELOW, which has passed its review step: each repo's branch starts from $STACK_BELOW's branch, where it has one"
+    say "  stacked   on $STACK_BELOW, which has passed its review step: each repo's branch starts from $STACK_BELOW's branch, where that holds work the default branch lacks"
   START_NOTES=()
   for note in ${BRANCH_NOTES[@]+"${BRANCH_NOTES[@]}"}; do start_note "$note"; done
   # Once the worktrees and links are all made, the task is there to keep.
