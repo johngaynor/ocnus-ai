@@ -3,9 +3,10 @@
 #
 # The code that watches and merges pull requests (merges.sh and asks.sh),
 # records misses and replays them (review.sh), reads the log's pull request
-# links (trace.sh), and stacks a slice's pull request on the one below it
-# (stack.sh) asks the forge through the operations here, never the host
-# itself. Each operation is a line that calls the back end of the
+# links (trace.sh), stacks a slice's pull request on the one below it
+# (stack.sh), and the `ocnus pr` commands that the skills and prompts open,
+# read and close pull requests with (pr.sh) ask the forge through the
+# operations here, never the host itself. Each operation is a line that calls the back end of the
 # forge FORGE names, <forge>_<operation>, which sets the operation's FORGE_*
 # results. GitHub's back end, github.sh, is the only one: another host, such
 # as GitLab, is a file of its own beside it, with its own <host>_<operation>
@@ -45,7 +46,7 @@ esac
 FORGE_REPO='' FORGE_WHY='' FORGE_SIGN_IN=0 FORGE_CALL_WHY='' FORGE_MERGE_WHY=''
 FORGE_RETARGET_WHY='' FORGE_PULL_REPO='' FORGE_PULL_NUMBER='' FORGE_MERGE_COMMIT=''
 FORGE_STACK='' FORGE_BASE='' FORGE_BELOW='' FORGE_STACK_KEPT='' FORGE_STACK_WHY=''
-FORGE_STACK_REFUSED=0
+FORGE_STACK_REFUSED=0 FORGE_DEFAULT='' FORGE_URL=''
 
 # Whether the forge's tool, FORGE_CLI, is on the PATH, so that the forge can
 # be asked anything.
@@ -153,3 +154,48 @@ forge_head_ref() { "${FORGE}_head_ref" "$@"; }
 #   forge_stacks add <a file for the forge's answer> <URL> <the number of the one below> <its stack's number, or ->
 #   forge_stacks unstack <a file for the forge's answer> <URL> <the stack's number>
 forge_stacks() { "${FORGE}_stacks" "$@"; }
+
+# Whether the forge's tool, FORGE_CLI, is signed in to the forge. It fails
+# with why in FORGE_WHY, in the tool's own words.
+#   forge_auth
+forge_auth() { "${FORGE}_auth" "$@"; }
+
+# The default branch of a worktree's repo on the forge (forge_repo first): it
+# sets FORGE_DEFAULT to it, or fails with why in FORGE_WHY, as for a repo the
+# forge does not know.
+#   forge_default <worktree>
+forge_default() { "${FORGE}_default" "$@"; }
+
+# The newest pull request from a branch of a worktree's repo on the forge, in
+# any state, or with open only an open one: it sets FORGE_URL to its URL, or
+# to empty when the branch has none, and fails with why in FORGE_WHY.
+#   forge_newest <worktree> <branch> [open]
+forge_newest() { "${FORGE}_newest" "$@"; }
+
+# Open a pull request from a branch of a worktree's repo into the base branch
+# given, with the title given and the description in the file given, never as
+# a draft. When the branch has an open pull request already (forge_newest with
+# open), it updates that one's title, description and base instead, so that a
+# branch never has two. It sets FORGE_URL to the pull request's URL, or fails
+# with why in FORGE_WHY, in the forge's tool's own words.
+#   forge_open <worktree> <base> <head> <title> <a file with the description>
+forge_open() { "${FORGE}_open" "$@"; }
+
+# A pull request as one line of JSON on stdout, the same shape on every forge:
+#   {"url":"<URL>","title":"<title>","body":"<description>","base":"<branch>",
+#    "head":"<branch>","state":"open|merged|closed","conflict":true|false,
+#    "commits":["<sha>",...]}
+# conflict is true for an open one the forge says is in conflict with its
+# base, and commits are its commits, oldest first. It prints nothing and fails
+# with why in FORGE_WHY, as for a URL that is not a pull request on the forge.
+#   forge_view <URL>
+forge_view() { "${FORGE}_view" "$@"; }
+
+# A pull request's diff, on stdout, or it fails with why in FORGE_WHY.
+#   forge_diff <URL>
+forge_diff() { "${FORGE}_diff" "$@"; }
+
+# Close a pull request without merging it, and never delete its branch. It
+# fails with why in FORGE_WHY.
+#   forge_close <URL>
+forge_close() { "${FORGE}_close" "$@"; }

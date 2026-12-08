@@ -2,7 +2,7 @@
 
 - **Breakdown records the cards a card waits on.**
   `sdlc-breakdown` looks for every other card that the card, or one of its slices, needs merged first: in the card's description, Specification and Plan, and among the open cards of the space's teams (`task ls`), a slice of another card too.
-  The Breakdown names them under the slice they block, or below a card of one piece; one the whole card needs goes on its first slice.
+  The Breakdown names them under the slice they block, or below a card of one piece; one the whole card needs goes on each slice that needs no other slice of the card, since those start at once.
   It also looks for cards already approved and not started, in Todo, that need this card's work first, and the summary you approve from names both kinds.
   A card of a team that maps a move may be approved and wait in another status than Todo, so breakdown takes each card `task ls --json` gives `"waits": true`, which for such a team says that ocnus recorded the card's approval and not its start (see [Setting up a machine: team moves](../setting-up/team-moves.md)).
   Nothing is recorded before you approve.
@@ -18,7 +18,8 @@
 - **Your approval starts the build phase.**
   The approval asks `approve`, `change breakdown`, `change plan` or `change specification`.
   Once you approve, the agent records the approval and runs `ocnus task start` itself (see [Tasks: `task start`](task-start.md)), and the task's new tab opens, in the Herdr app, or in herdr-core while the app is closed, as when you run it yourself.
-  For a card that was sliced, it starts the first sub-issue that is not already started, done or canceled.
+  For a card that was sliced, it starts each sub-issue that needs no other slice of the card and is not already started, done or canceled, each in a task and a tab of its own, so that they are built side by side.
+  A slice that needs another waits for it, and ocnus's watch starts it once the slices it needs are done (see [Tasks: the chain](the-chain.md)).
   No approval holds the build phase back: a card you want to hold, leave unapproved, and it stays in Backlog.
   A card that another card blocks needs no holding back, since `task start` holds it by itself, making nothing and leaving it in Todo, until every card that blocks it, or the card it was sliced from, is done; the agent tells you which cards it named, and ocnus's watch starts the card once they are (see [Tasks: the chain](the-chain.md)).
   The agent passes on what `task start` says still needs you, such as a repo Claude Code will ask about trusting.

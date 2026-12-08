@@ -112,7 +112,7 @@ case_pr_waits_without_a_watch_of_its_own() {
     *'record no merge and run no `task finish`'*) ;;
     *) fail "sdlc-pr does not say to record no merge and run no task finish when told it has merged" ;;
   esac
-  case $merged in *'--once'* | *'gh pr view'*) fail "sdlc-pr still checks GitHub when told it has merged: $merged" ;; esac
+  case $merged in *'--once'* | *'ocnus pr view'*) fail "sdlc-pr still checks GitHub when told it has merged: $merged" ;; esac
   grep -qF '`needs-human` again' <<<"$(grep -E '^\| The human says it has merged' "$skill")" ||
     fail "sdlc-pr's 'If something goes wrong' has no row that hands off needs-human again when told it has merged"
 }
@@ -215,15 +215,20 @@ case_pr_takes_a_wake_from_ocnus_watch() {
     fail "ocnus's watch does not know the answers sdlc-pr records for what it was woken for"
 }
 
-# The human merges. No agent does, by hand or by auto-merge.
+# The human merges. No agent does, by any command or by auto-merge, and
+# there is no `ocnus pr merge` for one to run.
 case_no_agent_merges_a_pull_request() {
   local skill=$REPO/skills/sdlc-pr/SKILL.md line
-  grep -qF 'Never run `gh pr merge`' "$skill" || fail "sdlc-pr does not say never to run gh pr merge"
-  grep -qF 'auto-merge' "$skill" || fail "sdlc-pr does not say never to turn on auto-merge"
-  # Any other line that names the command says never to run it.
+  grep -qF 'Never merge a pull request yourself, by any command, and never turn on auto-merge' "$skill" ||
+    fail "sdlc-pr does not say never to merge a pull request by any command, nor to turn on auto-merge"
+  grep -qF 'Never merge a pull request yourself, by any command, never turn on auto-merge' "$skill" ||
+    fail "sdlc-pr's wait for the merge does not say never to merge a pull request by any command"
+  # Any line that names a merge command says never to run it.
   while IFS= read -r line; do
-    case $line in *[Nn]ever*) ;; *) fail "sdlc-pr names gh pr merge without saying never: $line" ;; esac
-  done < <(grep -F 'gh pr merge' "$skill")
+    case $line in *[Nn]ever*) ;; *) fail "sdlc-pr names a merge command without saying never: $line" ;; esac
+  done < <(grep -E 'pr merge|mr merge' "$skill")
+  ! grep -qE '^ +merge\)' "$REPO/cli/lib/pr.sh" || fail "ocnus pr has a merge command"
+  case $(grep -E '^  ocnus pr ' "$REPO/cli/ocnus") in *'pr merge'*) fail "ocnus help lists an ocnus pr merge" ;; esac
 }
 
 # While the pull requests wait to be merged, the human can ask in the tab for a
@@ -240,7 +245,7 @@ case_pr_makes_a_change_asked_for_in_the_tab() {
   section=$(awk '/^## / { if (on) exit } /^## [0-9]+\. Make a change/ { on = 1 } on' "$skill")
   [ -n "$section" ] || fail "sdlc-pr has no section that makes a change asked for in the tab"
   for want in "task's branch" 'whole test suite' 'git commit' 'git push' \
-      'gh pr edit' '--body-file' 'Ask first' 'Done when item' 'new dependency'; do
+      'ocnus pr open' '--body-file' 'ocnus pr view <url> --json' 'Ask first' 'Done when item' 'new dependency'; do
     case $section in
       *"$want"*) ;;
       *) fail "sdlc-pr's section that makes a change does not mention $want" ;;
@@ -557,11 +562,11 @@ case_pr_sends_only_a_merge_with_conflicts_to_review() {
 # the tab, or a branch brought up to date.
 case_pr_checks_it_can_push_before_pushing() {
   local skill=$REPO/skills/sdlc-pr/SKILL.md auth remote push
-  auth=$(grep -nF 'gh auth status' "$skill" | head -n1 | cut -d: -f1)
-  remote=$(grep -nF 'gh repo view' "$skill" | head -n1 | cut -d: -f1)
+  auth=$(grep -nF 'ocnus pr check <space> <card ID>' "$skill" | head -n1 | cut -d: -f1)
+  remote=$(grep -nF 'git remote get-url origin' "$skill" | head -n1 | cut -d: -f1)
   push=$(grep -nF 'git push' "$skill" | head -n1 | cut -d: -f1)
   if [ -z "$auth" ] || [ -z "$remote" ]; then
-    fail "sdlc-pr does not check gh auth status and the remote with gh repo view"
+    fail "sdlc-pr does not check with ocnus pr check and git remote get-url origin"
   elif [ -z "$push" ]; then
     fail "sdlc-pr does not say how to push the branch"
   elif [ "$auth" -ge "$push" ] || [ "$remote" -ge "$push" ]; then
@@ -569,9 +574,9 @@ case_pr_checks_it_can_push_before_pushing() {
   fi
   # The section that checks says to hand off as failed, and pushes nothing.
   local checks
-  checks=$(awk '/^## / { if (s ~ /gh auth status/) exit; s = "" } { s = s $0 "\n" } END { printf "%s", s }' "$skill")
+  checks=$(awk '/^## / { if (s ~ /ocnus pr check/) exit; s = "" } { s = s $0 "\n" } END { printf "%s", s }' "$skill")
   case $checks in
-    *'gh auth status'*'`failed`'* | *'`failed`'*'gh auth status'*) ;;
+    *'ocnus pr check'*'`failed`'* | *'`failed`'*'ocnus pr check'*) ;;
     *) fail "sdlc-pr's checks before the push do not hand off as failed when one fails" ;;
   esac
   case $checks in *'git push'*) fail "sdlc-pr pushes in the section that checks it can" ;; esac
@@ -587,7 +592,7 @@ case_pr_moves_the_card_to_review_once_every_pull_request_is_open() {
   local skill=$REPO/skills/sdlc-pr/SKILL.md section readback last_step move
   section=$(awk '/^## / { if (on) exit } /^## [0-9]+\. Push the branch/ { on = 1 } on' "$skill")
   [ -n "$section" ] || { fail "sdlc-pr has no section that pushes the branch and opens the pull requests"; return; }
-  readback=$(printf '%s\n' "$section" | grep -nF 'gh pr view <url> --json url,title,body,baseRefName,headRefName' | head -n1 | cut -d: -f1)
+  readback=$(printf '%s\n' "$section" | grep -nF 'Read each pull request back with `ocnus pr view <url> --json`' | head -n1 | cut -d: -f1)
   last_step=$(printf '%s\n' "$section" | grep -nE '^[0-9]+\. ' | tail -n1 | cut -d: -f1)
   move=$(printf '%s\n' "$section" | grep -nF 'ocnus linear move <card ID> review' | head -n1 | cut -d: -f1)
   if [ -z "$move" ]; then

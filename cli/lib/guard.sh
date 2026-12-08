@@ -69,6 +69,14 @@ is_read() {
         *) return 1 ;;
       esac
       ;;
+    # check, view and diff only read, from the code host and from here: open
+    # and close change a pull request.
+    pr)
+      case ${2:-} in
+        check | view | diff) return 0 ;;
+        *) return 1 ;;
+      esac
+      ;;
     tests)
       case $# in
         1) return 0 ;;

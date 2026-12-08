@@ -2,13 +2,13 @@
 
 Then the pr step.
 `sdlc-pr` reads the Review on the card and opens nothing unless every item in it is met or left to you.
-Before it pushes anything, it checks that `gh` is signed in and that each repo the work changed has an `origin` GitHub knows; when one is not, it hands off `failed` with the reason and what to run, and pushes nothing.
+Before it pushes anything, it checks with `ocnus pr check` that GitHub's command line tool is signed in and that each repo the work changed has an `origin` GitHub knows; when one is not, it hands off `failed` with the reason and what to run, and pushes nothing.
 Then, in each repo whose branch has commits ahead of its default branch, and no other, it brings the task's branch up to date before GitHub has it, so that each pull request opens with no conflict.
 When the default branch has commits the task's branch lacks, it merges them in, never by a rebase, settles each conflict, keeping both what the card's work does and what the default branch has done since, and runs the whole test suite on the merge, pushing nothing while a test fails; a branch that holds everything already gets no merge and no second test run.
 After a merge with conflicts, it pushes nothing yet: it hands off `done` with `review` next, and the review step checks each Done when item again with the merge before it hands back to `pr`.
 After a merge with none, it goes straight on.
 It asks you, as `needs-human` naming the repo, the branch and the files in conflict, only when it cannot get the tests to pass or when a resolution would change what a Done when item says, and pushes nothing in any repo until you answer.
-Then it pushes the task's branch, never forced, and opens a pull request into the default branch, by the repo's own rules and pull request template.
+Then it pushes the task's branch, never forced, and opens a pull request into the default branch with `ocnus pr open`, by the repo's own rules and pull request template, and reads it back with `ocnus pr view` (see [Tasks: `ocnus pr`](pr-commands.md)).
 Each one links the card and says, for each Done when item, how the review step showed it and what is left to you, and, after a merge with conflicts, which files conflicted and what the fix changed.
 Each one has a **Risk:** line, with the tier the review step set and the paths that set it, which on a high-tier change names the sensitive files and asks you to read their diff in full (see [Tasks: a repo's `REVIEW.md`](review-md.md)).
 Each one has a **How to revert:** line too, with the revert of its merge and anything a revert alone does not undo, such as a release published, a file written on machines or a change made in Linear, or that the revert undoes it all.
