@@ -16,7 +16,7 @@
   | The agent hit an error, on any card | agent hit an error |
   | A step is under way, and the agent's turn has ended without a hand-off | agent stopped without handing off |
   | A step is under way, and the tab is closed, or its shell is back in the foreground: the agent has exited or never started | agent not running |
-  | The card waits on its agent's question, and its tab still reads as working 10 minutes or more after the agent asked, whatever keeps it so, such as a shell its session left running | agent still working since it asked |
+  | The card waits on its agent's question, and its tab has read as working for 10 minutes or more since the agent asked, by when hc says its status last changed, whatever keeps it so, such as a shell its session left running | agent still working since it asked |
   | The pull requests wait on you, ocnus's watch saw one closed without merging, and no agent is running to wake: the tab is closed, or its shell is back in the foreground, and the watch has not resumed the card, as it resumes a parked one | `acme/api#7 closed without merging, no agent running`, naming each one closed |
   | The same, with one in conflict with its default branch | `acme/api#7 in conflict, no agent running`, naming each one in conflict |
   | The pull requests wait on you, and nothing can watch them: ocnus's watch is not running, or it cannot ask GitHub | `nothing watching its pull requests:` and why: `herdr-core not running`, `Herdr's hc not installed`, `ocnus's watch not running`, or what `gh` said, such as that it needs signing in |
@@ -24,7 +24,7 @@
 
   A step is under way when the latest hand-off is an answer, but for an answer to the watch's question, which no agent takes, or `done` with a step an agent runs next.
   A card waiting on you, failed, approved and not yet started, or merged has none, so it shows as before unless its agent is blocked or hit an error.
-  One exception is a card waiting on its agent's question whose agent is still working 10 minutes after it asked, which shows so, even when its pull requests wait on you.
+  One exception is a card waiting on its agent's question whose tab has read as working for 10 minutes since its agent asked, which shows so, even when its pull requests wait on you.
   The other is a card whose pull requests wait on you, its latest hand-off the `pr` step's question: then it shows what can see them, as the closed, conflict and nothing watching rows say.
   That holds with the agent idle in its tab too, except for a pull request closed or in conflict, which ocnus's watch wakes an idle agent for.
   A parked card, which waits on you with no agent running, its tab closed or holding only its shell, and a session ocnus can continue, shows those rows as any card with no agent running does: for one closed or in conflict, until ocnus's watch has resumed it with what it saw, once its agent runs (see [Tasks: ocnus's watch on the merges](../../../guide/tasks/merge-watch.md)), and for as long as the watch has not.

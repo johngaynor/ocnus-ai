@@ -48,12 +48,12 @@
 #     start, the agent is still starting, so it is neither stopped nor not
 #     running yet.
 #   - While a card waits on its agent's question (its latest hand-off is
-#     needs-human, but for the watch's), a tab that still reads as working
-#     10 minutes or more after the question was recorded is busy, whatever
-#     keeps it so, such as a shell its session left running, so that the
-#     stall shows. Its time counts from the question, and it shows before
-#     what can see the pull requests of a card whose pull requests wait on
-#     the human.
+#     needs-human, but for the watch's), a tab that has read as working for
+#     10 minutes or more since the question was recorded, and since hc says
+#     its status last changed, is busy, whatever keeps it so, such as a
+#     shell its session left running, so that the stall shows. Its time
+#     counts from the question, and it shows before what can see the pull
+#     requests of a card whose pull requests wait on the human.
 #   - While a card's pull requests wait on the human (its latest hand-off is
 #     pr needs-human), what can see them shows (merges_seen in merges.sh),
 #     unless its agent is blocked or hit an error:
@@ -369,13 +369,18 @@ card_agent() {
       case $step in new | start) [ "$since" -ge "$AGENT_START_GRACE" ] || state='' ;; esac
       ;;
   esac
-  # An agent that asked the human and still reads as working long after,
-  # whatever keeps it so, before what can see the pull requests. The watch's
-  # question has returned above, so the question is the agent's. It counts
-  # from the question, not from when hc says the status last changed.
+  # An agent that asked the human and whose tab has read as working for
+  # long since, whatever keeps it so, before what can see the pull requests.
+  # The watch's question has returned above, so the question is the agent's.
+  # The tab has read as working since the question or since hc says the
+  # status last changed, whichever is later, so that a turn started since,
+  # as when `task answer` types the answer in, is not taken for a stall. It
+  # counts from the question, not from when hc says the status last changed.
   if [ -z "$state" ] && [ "$status" = needs-human ] && [ "$seen" = working ] &&
     [ "$since" -ge "$AGENT_ASKED_BUSY" ]; then
-    state=busy ms=''
+    local working=$since
+    case $ms in '' | *[!0123456789]*) ;; *) working=$(($(date +%s) - ms / 1000)) ;; esac
+    [ "$working" -lt "$AGENT_ASKED_BUSY" ] || state=busy ms=''
   fi
 
   # What can see the pull requests. One closed or in conflict counts only

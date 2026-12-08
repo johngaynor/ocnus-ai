@@ -560,16 +560,17 @@ case_log_gives_each_card_its_word() {
   herdr_tabs 1:t5;               word_is 'failed, its tab closed' 'Stuck stuck 0'
 }
 
-# A card still waiting on its agent's question, whose tab still reads as
-# working 10 minutes after the agent asked, is Stuck, marked stuck in the
+# A card still waiting on its agent's question, whose tab has read as
+# working for 10 minutes since the agent asked, is Stuck, marked stuck in the
 # counts too, and its row has Close. Under 10 minutes it is Asking, as an
-# agent working on after its question always was, and once answered it is
-# Working.
+# agent working on after its question always was, and so is one whose tab
+# has read as working for under 10 minutes, in a turn that started after the
+# question. Once answered it is Working.
 case_log_words_an_agent_still_working_since_it_asked() {
   planning
   stub_hc_status
   herdr_tabs ABC-122:t1
-  hc_term t1 working
+  hc_term t1 working '' agent 900
   asks_at 2026-01-01T10:02:00Z plan 'show them | hide them'
   latest_ago 540;                word_is 'asked 9 minutes ago, its agent working' 'Asking needs-human 1'
   counts_are 'asked 9 minutes ago, its agent working' 'plan 1 [needs-human]'
@@ -578,6 +579,8 @@ case_log_words_an_agent_still_working_since_it_asked() {
   j_is "$CARD | .agent.state" busy
   counts_are 'asked 11 minutes ago, its agent working' 'plan 1 [stuck]'
   can_close 'asked 11 minutes ago, its agent working' true
+  hc_term t1 working;            word_is 'asked 11 minutes ago, a turn under way for 2 minutes' 'Asking needs-human 1'
+  can_close 'asked 11 minutes ago, a turn under way for 2 minutes' false
   put 2026-01-01T10:03:00Z plan answered '' 'show them'
   latest_ago 60;                 word_is 'answered, its agent working' 'Working working 3'
 }
@@ -798,9 +801,6 @@ case_log_says_which_cards_can_be_closed() {
   herdr_tabs ABC-122:t1
   asks_at 2026-01-01T10:02:00Z plan 'show them | hide them'
   hc_term t1 idle;               can_close 'Asking, its agent idle' true
-  # An agent working on after its question, asked under 10 minutes ago, as
-  # one working on 10 minutes after it is Stuck.
-  latest_ago 60
   hc_term t1 working;            can_close 'Asking, its agent working' false
   asks_at 2026-01-01T10:03:00Z breakdown "$APPROVE"
   hc_term t1 done;               can_close 'Approve?, its agent done' true
@@ -840,7 +840,6 @@ case_log_says_which_cards_can_be_closed() {
   asks_at 2026-01-01T10:10:00Z quick 'approve and start | take the full write-up instead | change something'
   hc_term t1 idle;               can_close 'its quick step, Approve?, its agent idle' true
   j_is "$CARD | .word" 'Approve?'
-  latest_ago 60
   hc_term t1 working;            can_close 'its quick step, Approve?, its agent working' false
   j_is '[.cards[] | (.close | type), (.closing | type)] | unique | join(" ")' boolean
   # Its pull requests wait on the human to merge them, and ocnus's watch is
@@ -857,7 +856,6 @@ case_log_says_which_cards_can_be_closed() {
   hc_term t2 done;               can_close 'Merge?, its build agent done' true
   j_is "$CARD | .word" 'Merge?'
   hc_term t2 idle;               can_close 'Merge?, its build agent idle' true
-  latest_ago 60
   hc_term t2 working;            can_close 'Merge?, its build agent working' false
   hc_term t2 blocked question;   can_close 'its pull requests waiting, its build agent asking in its tab' false
 }
