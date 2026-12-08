@@ -238,9 +238,12 @@ case_linear_edit_refuses_a_description_that_would_change_the_sections() {
     fail "changed a card to a description with its sections twice: $out"
   case $out in *"the new description has a section's heading, +++ ## Specification"*"Give only the text above ABC-122's sections"*'Nothing was changed'*) ;;
     *) fail "did not say the new description has a section's heading: $out" ;; esac
-  # An open section's heading, as linear section finds it, and a folded one
-  # with blank space around it or inside it, which Linear may tidy into one.
-  for heading in '## Breakdown' '## Findings' '+++ ## Specification ' '  >>>  ## Plan' '   ## Breakdown'; do
+  # An open section's heading, as linear section finds it, and one written
+  # in any way Markdown reads as that heading, which Linear may tidy into it:
+  # with blank space around it or inside it, up to three spaces in, or with
+  # a closing run of #.
+  for heading in '## Breakdown' '## Findings' '+++ ## Specification ' '  >>>  ## Plan' '   ## Breakdown' \
+      '## Breakdown ##' '## Findings #' '+++ ## Plan ##'; do
     fresh_answers "$(edit_read_written)"
     out=$(printf '%s\n\n%s\n\nTwo pieces.\n' "$EDIT_NEW_ABOVE" "$heading" | "$E" linear edit ABC-122 --description 2>&1) &&
       fail "changed a card to a description with the heading '$heading': $out"
@@ -248,6 +251,14 @@ case_linear_edit_refuses_a_description_that_would_change_the_sections() {
       *) fail "did not say the new description has the heading '$heading': $out" ;; esac
     [ "$(curl_count)" = 1 ] || fail "changed the card with the heading '$heading': $(curl_calls)"
   done
+  # The name of an open section underlined with dashes, which Markdown reads
+  # as its heading too.
+  fresh_answers "$(edit_read_written)"
+  out=$(printf '%s\n\nBreakdown\n---------\n\nTwo pieces.\n' "$EDIT_NEW_ABOVE" | "$E" linear edit ABC-122 --description 2>&1) &&
+    fail "changed a card to a description with the Breakdown's name underlined: $out"
+  case $out in *"the new description has a section's heading, Breakdown, underlined."*'Nothing was changed'*) ;;
+    *) fail "did not say the new description has the Breakdown's name underlined: $out" ;; esac
+  [ "$(curl_count)" = 1 ] || fail "changed the card with the Breakdown's name underlined: $(curl_calls)"
   fresh_answers "$(edit_read_written)"
   out=$(printf '%s\n\n```\nnpm test\n' "$EDIT_NEW_ABOVE" | "$E" linear edit ABC-122 --description 2>&1) &&
     fail "changed a card to a description with a code block it does not close: $out"
@@ -273,6 +284,16 @@ $EDIT_WRITTEN")"
 $EDIT_WRITTEN")"
   out=$(printf '%s\n' "$EDIT_ABOVE" | "$E" linear edit ABC-122 --description 2>&1) ||
     fail "refused a section's heading in a code block the text closes: $out"
+  # Lines four spaces in are a code block, which Markdown never reads as a
+  # heading, and neither is a section's name with something else after it.
+  for above in "$(printf 'The form a card skill writes:\n\n    +++ ## Specification\n    ...\n    +++')" \
+      "$(printf 'How to split it:\n\n    ## Breakdown')" "$(printf '## Breakdown of the costs\n\nBreakdown: two pieces')"; do
+    fresh_answers "$(edit_read_written)" "$(edit_saved "$EDIT_TITLE" "$above
+
+$EDIT_WRITTEN")"
+    out=$(printf '%s\n' "$above" | "$E" linear edit ABC-122 --description 2>&1) ||
+      fail "refused a line Markdown reads as no section's heading: $out"
+  done
 }
 
 # The card's own text above its sections may show a fence line in a code
@@ -322,6 +343,13 @@ $EDIT_WRITTEN" '.data.issues.nodes[0].description = $d')"
   case $out in *"ABC-122's description has a code block that is never closed, with a section's heading in it"*'Nothing was changed'*) ;;
     *) fail "did not say a code block never closed may hide the sections: $out" ;; esac
   [ "$(curl_count)" = 1 ] || fail "changed the card: $(curl_calls)"
+  # A heading Markdown would read as a section's, with a closing run of #, in
+  # the block never closed, is refused the same way.
+  fresh_answers "$(edit_read | jq -c --arg d "$(printf 'Intro.\n\n```\nnpm test\n\n## Breakdown ##\n\nOne piece.')" '.data.issues.nodes[0].description = $d')"
+  out=$(printf '%s\n' "$EDIT_NEW_ABOVE" | "$E" linear edit ABC-122 --description 2>&1) &&
+    fail "changed a card whose Breakdown, with a closing run of #, a code block never closed may hide: $out"
+  case $out in *"has a code block that is never closed, with a section's heading in it"*) ;;
+    *) fail "did not say a code block never closed may hide the Breakdown: $out" ;; esac
 }
 
 # A card with no sections works as it did: the new description takes the

@@ -29,8 +29,12 @@ LINEAR_EDIT_USAGE='usage: ocnus linear edit <card> [--title <title>] [--descript
 # which these never use: jq wants them given all the same. $sections is
 # CARD_SECTIONS, and $opens is OPEN_SECTIONS.
 #   - is_section: a line that starts a section, as linear section finds it.
-#   - loose_section: a line that would, with the blank space around and
-#     inside it tidied, as Linear may tidy it once saved.
+#   - loose_lines($all): the line of a text where each heading starts that
+#     Markdown reads as a section's, which Linear may tidy into the form
+#     linear section finds once saved: up to three spaces in, with any blank
+#     space inside it and a closing run of #, or an open section's name
+#     underlined with dashes. A line four spaces in is code, never a heading.
+#     Lines in a code block are left out, or with $all, read too.
 #   - sections_from: the description from its first section on, as it is,
 #     or null for one with no section.
 #   - plain: a text with no \r at its lines' ends, which Linear may keep or
@@ -43,7 +47,16 @@ EDIT_SECTIONS='
     | any($sections | split(" ")[];
         . as $n | if any($opens | split(" ")[]; . == $n) then $l == "## " + $n
         else $l == "+++ ## " + $n or $l == ">>> ## " + $n end);
-  def loose_section: gsub("^\\s+|\\s+$"; "") | gsub("\\s+"; " ") | is_section;
+  def heading_form($n): if any($opens | split(" ")[]; . == $n) then "##" else "(\\+\\+\\+|>>>)[ \\t]+##" end;
+  def loose_heading: . as $line
+    | any($sections | split(" ")[]; . as $n | $line | test("^ {0,3}" + heading_form($n) + "[ \\t]+" + $n + "([ \\t]+#+)?[ \\t]*$"));
+  def loose_name: . as $line | any($opens | split(" ")[]; . as $n | $line | test("^ {0,3}" + $n + "[ \\t]*$"));
+  def is_underline: test("^ {0,3}-+[ \\t]*$");
+  def loose_lines($all): (. // "") | split("\n") | map(rtrimstr("\r")) as $l
+    | (if $all then [$l[] | false] else ($l | in_code) end) as $code
+    | [range(0; $l | length) | select(($code[.] | not)
+        and (($l[.] | loose_heading)
+          or (($l[.] | loose_name) and . + 1 < ($l | length) and ($code[. + 1] | not) and ($l[. + 1] | is_underline))))];
   def lines_where(f): (. // "") | split("\n") | map(rtrimstr("\r")) as $l | ($l | in_code) as $code
     | [range(0; $l | length) | select(($code[.] | not) and ($l[.] | f))];
   def section_lines: lines_where(is_section);
@@ -64,8 +77,8 @@ EDIT_SECTIONS='
 #     be there, so none is taken to be missing.
 #   - "none" for a card with no section, whose description the new one takes
 #     the place of whole.
-#   - "section", with the first line of the new text that would start a
-#     section, loosely, since the card's sections stay below it.
+#   - "section", with the first line of the new text that Markdown reads as
+#     a section's heading, since the card's sections stay below it.
 #   - "code" for new text that hides the sections, as a code block it does
 #     not close does.
 #   - "ok" with the new text above the card's sections, kept as they are,
@@ -75,11 +88,13 @@ EDIT_PLACE='
   | (.description // "" | split("\n") | map(rtrimstr("\r"))) as $was
   | ($was | fences | last | .open?) as $unclosed
   | .body as $body
-  | if $kept == null and $unclosed != null and any($was[($unclosed + 1):][]; loose_section) then {state: "hidden"}
+  | if $kept == null and $unclosed != null and ($was[($unclosed + 1):] | join("\n") | loose_lines(true) | length) > 0
+      then {state: "hidden"}
     elif $kept == null then {state: "none", new: $body}
-    elif ($body | lines_where(loose_section) | length) > 0 then
+    elif ($body | loose_lines(false) | length) > 0 then
       ($body | split("\n") | map(rtrimstr("\r"))) as $l
-      | {state: "section", line: $l[($body | lines_where(loose_section) | .[0])]}
+      | $l[($body | loose_lines(false) | .[0])] as $line
+      | {state: "section", line: (if $line | loose_heading then $line else ($line | sub("^ +"; "")) + ", underlined" end)}
     else ([$body, $kept] | join("\n\n")) as $new
       | ($new | sections_from) as $found
       | if $found == null then {state: "code"}
