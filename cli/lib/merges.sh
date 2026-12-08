@@ -126,8 +126,9 @@
 # that could ask GitHub about none of them leaves the file as the last pass
 # that could wrote it. A pass whose call to GitHub failed as a whole writes
 # merges/.gh: the time, sign-in when gh needs signing in or else failed, then
-# gh's words. A pass whose call worked, or that asked GitHub nothing, removes
-# it. All of them go once no card waits, as the watch ends then. They are
+# gh's words, and, on a second line, the command that signs the forge's tool
+# in, when it is not FORGE_LOGIN, as for a GitLab of your own (forge_pulls).
+# A pass whose call worked, or that asked GitHub nothing, removes it. All of them go once no card waits, as the watch ends then. They are
 # files, not rows in the store, and `task log` and `status` read them afresh
 # each time. merges/.ready holds when the last catch-up began, and stays
 # whatever waits. .alive, .gh and .ready start with a dot, so that none is
@@ -740,7 +741,7 @@ merges_fresh() {
 # another reason is a note: it asks again each minute.
 #   merges_status <herdr-core, as status found it: up, down, or none when Herdr is not installed>
 merges_status() {
-  local core=$1 waiting='' line n=0 cards at='' ago how words problems=0
+  local core=$1 waiting='' line n=0 cards at='' ago how words with='' problems=0
   say "Watch on the merges: $MERGES_TERMINAL, in herdr-core"
   if have_sqlite && ! waiting=$(merges_waiting); then
     printf '  %-10s %s\n' note "the hand-offs in $STORE could not be read, so which cards wait on their merge is not known"
@@ -779,13 +780,15 @@ merges_status() {
     printf '  %-10s %s\n' problem "$line"
   fi
   if [ "$n" -gt 0 ]; then
-    at='' how='' words=''
-    { read -r at how words < "$ENT_HOME/merges/.gh"; } 2>/dev/null || at=''
+    at='' how='' words='' with=''
+    # The second line, the command that signs the tool in, is there only when
+    # it is not FORGE_LOGIN.
+    { { read -r at how words; read -r with || with=''; } < "$ENT_HOME/merges/.gh"; } 2>/dev/null || at=''
     if merges_fresh "$at"; then
-      words=${words//[[:cntrl:]]/ }
+      words=${words//[[:cntrl:]]/ } with=${with//[[:cntrl:]]/ }
       if [ "$how" = sign-in ]; then
         problems=$((problems + 1))
-        printf '  %-10s %s\n' problem "$FORGE_CLI needs signing in to $FORGE_NAME, so the watch cannot see the ${FORGE_PULL}s of the cards that wait on their merge${words:+ ($words)}. Sign in with: $FORGE_LOGIN"
+        printf '  %-10s %s\n' problem "$FORGE_CLI needs signing in to $FORGE_NAME, so the watch cannot see the ${FORGE_PULL}s of the cards that wait on their merge${words:+ ($words)}. Sign in with: ${with:-$FORGE_LOGIN}"
       else
         printf '  %-10s %s\n' note "the watch's last pass could not ask $FORGE_NAME${words:+ ($words)}, and it asks again each minute"
       fi
@@ -1080,7 +1083,7 @@ task_merges() {
   [ -n "$waiting" ] || stack_open || return 0
   merges_write .alive "$(date +%s)"
 
-  local scratch sep=$'\x1f' space card last='' dir='' tdir i j how spaces=() cards=() dirs=()
+  local scratch sep=$'\x1f' space card last='' dir='' tdir i j how note spaces=() cards=() dirs=()
   scratch=$(mktemp -d) || die "could not make a folder for ${FORGE_NAME}'s answers."
   # shellcheck disable=SC2064
   trap "rm -rf $(sh_quote "$scratch")" EXIT
@@ -1106,18 +1109,27 @@ task_merges() {
   # The stack pass's part of the call: the branches below each open stack.
   stack_asks "$scratch/below" >> "$scratch/branches"
   : > "$scratch/pulls"
-  FORGE_SIGN_IN=0 FORGE_CALL_WHY=''
+  FORGE_SIGN_IN=0 FORGE_CALL_WHY='' FORGE_SIGN_IN_WITH=''
   if [ -s "$scratch/branches" ]; then
     forge_pulls "$scratch" < "$scratch/branches" > "$scratch/pulls"
-    [ "$FORGE_SIGN_IN" = 0 ] ||
+    if [ "$FORGE_SIGN_IN" = 0 ]; then
+      :
+    elif [ -n "$FORGE_SIGN_IN_WITH" ]; then
+      # One host of the forge's refused its sign-in, as a GitLab of your own:
+      # only the pull requests there cannot be seen.
+      say "ocnus: $FORGE_CLI needs signing in: $FORGE_CALL_WHY, so the ${FORGE_PULL}s there cannot be seen. Sign in with: $FORGE_SIGN_IN_WITH" >&2
+    else
       say "ocnus: $FORGE_CLI needs signing in to $FORGE_NAME: it is signed out, or $FORGE_NAME refused its token, so no card's ${FORGE_PULL}s can be seen. Sign in with: $FORGE_LOGIN" >&2
+    fi
   fi
   # What the call found of the forge's tool, for status: left while a call
   # fails as a whole, and gone once one works or none is made.
   if [ -n "$FORGE_CALL_WHY" ]; then
     how=failed
     [ "$FORGE_SIGN_IN" = 0 ] || how=sign-in
-    merges_write .gh "$(date +%s) $how $(plain_note "$FORGE_CALL_WHY")"
+    note="$(date +%s) $how $(plain_note "$FORGE_CALL_WHY")"
+    [ "$how" != sign-in ] || [ -z "$FORGE_SIGN_IN_WITH" ] || note="$note"$'\n'"$(plain_note "$FORGE_SIGN_IN_WITH")"
+    merges_write .gh "$note"
   else
     rm -f "$ENT_HOME/merges/.gh"
   fi

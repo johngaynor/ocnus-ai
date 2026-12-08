@@ -316,9 +316,10 @@ Usage:
   ocnus channel [release|next|--json]  say whether ocnus update installs the latest release or the
                                        latest merge build on an npm install, or set it (--json for
                                        programs)
-  ocnus forge [github|gitlab|--json]   say whether ocnus works on GitHub, with gh, or on gitlab.com,
-                                       with glab, or choose it, which is refused while a card waits
-                                       on its merge or a stack is open (--json for programs)
+  ocnus forge [github|gitlab|--json]   say whether ocnus works on GitHub, with gh, or on GitLab, on
+                                       gitlab.com or a GitLab of your own, with glab, or choose it,
+                                       which is refused while a card waits on its merge or a stack
+                                       is open (--json for programs)
   ocnus usage [--json]                 say how much of your Claude subscription's five-hour and
                                        weekly usage limits is used, and when each resets, as the
                                        agents ocnus starts last read it, and with billing on api

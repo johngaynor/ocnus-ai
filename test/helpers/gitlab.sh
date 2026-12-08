@@ -3,15 +3,21 @@
 
 # A stand-in for `glab`, for the tests of ocnus with the forge on GitLab
 # (cli/lib/gitlab.sh), built as stub_gh is in test/helpers/github.sh. It
-# answers from the files the case writes for each project, by its key, its
-# full path with / as _, as acme_sub_api for acme/sub/api: the project's Nth
-# call gets $TMP/glab/<key>/N.json, or the last answer there is, and a
-# project with no answers gets []. An answer is a list of merge requests in
-# GitLab's shape (mr_answer). Every call must go to gitlab.com, with
-# --hostname gitlab.com, or name its project by a URL there: any other is
-# refused, as no case means it.
+# answers from the files the case writes for each project, by its key: its
+# full path with / as _, as acme_sub_api for acme/sub/api on gitlab.com, and
+# for a project on a GitLab of your own the host, then _, then that, as
+# gitlab.example.com_team_sub_api. The project's Nth call gets
+# $TMP/glab/<key>/N.json, or the last answer there is, and a project with no
+# answers gets []. An answer is a list of merge requests in GitLab's shape
+# (mr_answer). Every call must name its host, with --hostname <host>, or
+# name its project by a URL there: one that names none is refused, as no
+# case means it. What a host says of itself is in $TMP/glab/hosts/<host>:
+# whether it refuses glab's token (glab_signed_out), its version
+# (glab_version_at), whether it is too old for the fields ocnus asks for
+# (glab_old_at), and whether it serves its pages over http, so that each
+# merge request's webUrl starts http:// (glab_http_at).
 #
-# `glab api --hostname gitlab.com graphql -f query=<query>` with each
+# `glab api --hostname <host> graphql -f query=<query>` with each
 # variable as -f <name>=<text>, or -F <name>=@<file> to read one from a
 # file, as glab takes them, answers these questions, and nothing else. A
 # variable that names a project, as a project()'s fullPath or a mutation's
@@ -32,7 +38,7 @@
 #     N.error, it is null with an error at its alias, saying what the file
 #     says, and glab exits 1 once it has printed the answer. With N.exit,
 #     the whole call fails with that code, saying what N.err says, or that
-#     glab could not reach gitlab.com; with N.signed-out, GitLab refuses
+#     glab could not reach the host; with N.signed-out, GitLab refuses
 #     glab's token, and glab says "Invalid token" (glab_signed_out_at).
 #   - A project's default branch: project { repository { rootRef } }.
 #   - A branch's newest merge request: project { mergeRequests(...) { nodes
@@ -52,7 +58,10 @@
 #   - mergeRequestUpdate gives the merge request of that iid the title,
 #     targetBranch and description given, or with state: CLOSED closes it,
 #     keeping its branch, in every answer of the project.
-# Each call goes on a line of glab-calls.log: graphql, then
+# A call to a host that refuses glab's token fails with "Invalid token", and
+# one to a host too old fails with GitLab's error for a field it does not
+# have, each once it is logged. Each call goes on a line of glab-calls.log,
+# after --hostname <host> for a host but gitlab.com: graphql, then
 # <path>:<branch> for each project() of the watch's query, in its order;
 # graphql default <path>; graphql newest <path>:<branch>, with :opened for
 # an open one; graphql view <path>!<iid>; graphql create <path>
@@ -60,17 +69,21 @@
 # <path>!<iid>. The text of every query and mutation goes on a line of
 # glab-queries.log.
 #
-# `glab api --hostname gitlab.com user` answers the signed-in user, or, once
-# $TMP/glab/signed-out is there (glab_signed_out), fails as GitLab refuses a
-# call with no token: 401 Unauthorized (HTTP 401). `glab mr diff <iid>
-# --repo https://gitlab.com/<path> --raw` prints what
-# $TMP/glab/<key>/<iid>.diff says, and fails without it. Any other command is
-# logged as it is, and fails.
+# `glab api --hostname <host> user` answers the signed-in user, and `glab
+# api --hostname <host> version` the host's version, 17.0.0 unless
+# glab_version_at says otherwise, or, for a host that refuses glab's token
+# (glab_signed_out), each fails as GitLab refuses a call with no token: 401
+# Unauthorized (HTTP 401). `glab mr diff <iid> --repo https://<host>/<path>
+# --raw`, or an http:// URL, prints what $TMP/glab/<key>/<iid>.diff says,
+# and fails without it.
+# Any other command is logged as it is, and fails.
 stub_glab() {
   mkdir -p "$TMP/glab"
   { printf '#!/usr/bin/env bash\nTMP=%q\n' "$TMP"; cat <<'EOF'
-# The key of a project's full path.
-key_of() { printf '%s' "${1//\//_}"; }
+# The key of a project's full path, $2, at the host $1.
+key_of() {
+  if [ "$1" = gitlab.com ]; then printf '%s' "${2//\//_}"; else printf '%s_%s' "$1" "${2//\//_}"; fi
+}
 # The number of this call that names the project of the key $1.
 next_call() {
   local d=$TMP/glab/$1 n
@@ -116,36 +129,57 @@ while [ $# -gt 0 ]; do
 done
 set -- "${args[@]+"${args[@]}"}"
 
-# glab mr diff <iid> --repo https://gitlab.com/<path> --raw
+# glab mr diff <iid> --repo https://<host>/<path> --raw, whose line names
+# its host in its URL.
 if [ "${1:-} ${2:-}" = 'mr diff' ] && [ "$#" = 6 ] && [ "$4 $6" = '--repo --raw' ]; then
   printf '%s\n' "$*" >> "$TMP/glab-calls.log"
   case $5 in
-    https://gitlab.com/*) ;;
-    *) echo "glab stand-in: mr diff names no project on gitlab.com: $5" >&2; exit 2 ;;
+    https://*/* | http://*/*) ;;
+    *) echo "glab stand-in: mr diff names no project by its URL: $5" >&2; exit 2 ;;
   esac
-  f=$TMP/glab/$(key_of "${5#https://gitlab.com/}")/$3.diff
+  where=${5#*://}
+  f=$TMP/glab/$(key_of "${where%%/*}" "${where#*/}")/$3.diff
   [ -f "$f" ] || { echo 'glab: 404 Not found' >&2; exit 1; }
   cat "$f"
   exit 0
 fi
 
-[ "$host" = gitlab.com ] || { echo "glab stand-in: no --hostname gitlab.com in: $*" >&2; exit 2; }
+[ -n "$host" ] || { echo "glab stand-in: no --hostname in: $*" >&2; exit 2; }
+# What the host says of itself, and what goes before each line of the log
+# for a host but gitlab.com.
+at=$TMP/glab/hosts/$host on='' web=https
+[ "$host" = gitlab.com ] || on="--hostname $host "
+# How the host's links start: https://, or http:// for one that serves its
+# pages so.
+[ ! -f "$at/http" ] || web=http
+logged() { printf '%s%s\n' "$on" "$*" >> "$TMP/glab-calls.log"; }
+# Fail as GitLab does when the host refuses glab's token, or is too old for a
+# field the query names.
+host_refuses() {
+  [ ! -f "$at/signed-out" ] || gl_error 'Invalid token'
+  [ ! -f "$at/old" ] || gl_error "Field 'mergeStatusEnum' doesn't exist on type 'MergeRequest'"
+}
 
-# glab api user: the signed-in user, or 401 with no token.
-if [ "$*" = 'api user' ]; then
-  printf '%s\n' "$*" >> "$TMP/glab-calls.log"
-  if [ -f "$TMP/glab/signed-out" ]; then
+# glab api user: the signed-in user; glab api version: the host's version;
+# each 401 with no token.
+if [ "$*" = 'api user' ] || [ "$*" = 'api version' ]; then
+  logged "$*"
+  if [ -f "$at/signed-out" ]; then
     echo '{"message":"401 Unauthorized"}'
     echo 'glab: 401 Unauthorized (HTTP 401)' >&2
     exit 1
   fi
-  echo '{"id":1,"username":"acme"}'
+  if [ "$2" = version ]; then
+    jq -cn --arg v "$(cat "$at/version" 2>/dev/null || echo 17.0.0)" '{version: $v, revision: "0123abcd"}'
+  else
+    echo '{"id":1,"username":"acme"}'
+  fi
   exit 0
 fi
 
 if [ "${1:-} ${2:-}" != 'api graphql' ]; then
-  printf '%s\n' "$*" >> "$TMP/glab-calls.log"
-  echo "glab stand-in: answers only glab api graphql, glab api user and glab mr diff, not: $*" >&2
+  logged "$*"
+  echo "glab stand-in: answers only glab api graphql, glab api user, glab api version and glab mr diff, not: $*" >&2
   exit 2
 fi
 
@@ -205,14 +239,15 @@ case $query in
     path=$(var_named projectPath) source=$(var_named sourceBranch) target=$(var_named targetBranch)
     title=$(var_named title) body=''
     var_into description body || true
-    printf 'graphql create %s %s:%s\n' "$path" "$source" "$target" >> "$TMP/glab-calls.log"
-    key=$(key_of "$path")
+    logged "graphql create $path $source:$target"
+    host_refuses
+    key=$(key_of "$host" "$path")
     if [ -f "$TMP/glab/$key/create.err" ]; then
       jq -cn --arg m "$(cat "$TMP/glab/$key/create.err")" '{data: {mergeRequestCreate: {mergeRequest: null, errors: [$m]}}}'
       exit 0
     fi
     n=$(latest "$key" | jq '[.[].webUrl | capture("/merge_requests/(?<n>[0-9]+)$").n | tonumber] | (max // 0) + 1')
-    url=https://gitlab.com/$path/-/merge_requests/$n
+    url=$web://$host/$path/-/merge_requests/$n
     change "$key" '. + [{webUrl: $u, state: "opened", createdAt: (now | todate), sourceBranch: $s,
         targetBranch: $t, title: $title, description: $d}]' \
       --arg u "$url" --arg s "$source" --arg t "$target" --arg title "$title" --arg d "$body"
@@ -221,16 +256,18 @@ case $query in
     ;;
   *mergeRequestUpdate*)
     path=$(var_named projectPath) iid=$(var_named iid)
-    key=$(key_of "$path") url=https://gitlab.com/$path/-/merge_requests/$iid
+    key=$(key_of "$host" "$path") url=$web://$host/$path/-/merge_requests/$iid
     case $query in
       *'state: CLOSED'*)
-        printf 'graphql close %s!%s\n' "$path" "$iid" >> "$TMP/glab-calls.log"
+        logged "graphql close $path!$iid"
+        host_refuses
         change "$key" 'map(if .webUrl == $u and .state == "opened" then .state = "closed" else . end)' --arg u "$url"
         jq -cn '{data: {mergeRequestUpdate: {mergeRequest: {state: "closed"}, errors: []}}}'
         exit 0
         ;;
     esac
-    printf 'graphql update %s!%s\n' "$path" "$iid" >> "$TMP/glab-calls.log"
+    logged "graphql update $path!$iid"
+    host_refuses
     set_to='{}'
     for f in title targetBranch description; do
       var_into "$f" v || continue
@@ -253,7 +290,8 @@ done
 if [ "${#aliases[@]}" -gt 0 ]; then
   log=graphql
   for ((i = 0; i < ${#aliases[@]}; i++)); do log="$log ${paths[i]}:${branches[i]}"; done
-  printf '%s\n' "$log" >> "$TMP/glab-calls.log"
+  logged "$log"
+  host_refuses
   # The fields the query asks for of each merge request.
   asked='[]'
   for f in webUrl state conflicts mergeStatusEnum diffHeadSha targetBranch 'headPipeline { status }'; do
@@ -264,7 +302,7 @@ if [ "${#aliases[@]}" -gt 0 ]; then
   # Each project named counts this call once; then any of them may fail it.
   keys=() calls=()
   for path in "${paths[@]}"; do
-    key=$(key_of "$path")
+    key=$(key_of "$host" "$path")
     case " ${keys[*]-} " in *" $key "*) continue ;; esac
     keys+=("$key") calls+=("$(next_call "$key")")
   done
@@ -272,7 +310,7 @@ if [ "${#aliases[@]}" -gt 0 ]; then
     d=$TMP/glab/${keys[i]} n=${calls[i]}
     if [ -f "$d/$n.exit" ]; then
       if [ -f "$d/$n.err" ]; then cat "$d/$n.err" >&2; else
-        echo 'glab: Post "https://gitlab.com/api/graphql": dial tcp: lookup gitlab.com: no such host' >&2
+        echo "glab: Post \"https://$host/api/graphql\": dial tcp: lookup $host: no such host" >&2
       fi
       exit "$(cat "$d/$n.exit")"
     fi
@@ -280,7 +318,7 @@ if [ "${#aliases[@]}" -gt 0 ]; then
   done
   entries=()
   for ((i = 0; i < ${#aliases[@]}; i++)); do
-    key=$(key_of "${paths[i]}")
+    key=$(key_of "$host" "${paths[i]}")
     for ((j = 0; j < ${#keys[@]}; j++)); do [ "${keys[j]}" != "$key" ] || n=${calls[j]}; done
     if [ -f "$TMP/glab/$key/$n.missing" ]; then
       entries+=("$(jq -cn --arg a "${aliases[i]}" '{alias: $a, data: null}')")
@@ -313,14 +351,15 @@ fi
 # One project's question: its default branch, a branch's newest merge
 # request, or one merge request.
 path=$(var_named 'project\(fullPath') || { echo "glab stand-in: cannot answer: $query" >&2; exit 2; }
-key=$(key_of "$path")
+key=$(key_of "$host" "$path")
 unknown=false
 [ ! -f "$TMP/glab/$key/unknown" ] || unknown=true
 case $query in
   *'mergeRequest(iid:'*)
     iid=$(var_named 'mergeRequest\(iid')
-    printf 'graphql view %s!%s\n' "$path" "$iid" >> "$TMP/glab-calls.log"
-    latest "$key" | jq -c --arg u "https://gitlab.com/$path/-/merge_requests/$iid" --arg id "head-of-$key-$iid" \
+    logged "graphql view $path!$iid"
+    host_refuses
+    latest "$key" | jq -c --arg u "$web://$host/$path/-/merge_requests/$iid" --arg id "head-of-$key-$iid" \
       --argjson unknown "$unknown" \
       'if $unknown then {data: {project: null}} else
         {data: {project: {mergeRequest: (first(.[] | select(.webUrl == $u)) // null
@@ -335,7 +374,8 @@ case $query in
     if [[ $query =~ $re ]]; then bv=var_${BASH_REMATCH[1]}; branch=${!bv-}; fi
     state=all
     case $query in *'state: opened'*) state=opened ;; esac
-    printf 'graphql newest %s:%s%s\n' "$path" "$branch" "$([ "$state" = all ] || printf ':opened')" >> "$TMP/glab-calls.log"
+    logged "graphql newest $path:$branch$([ "$state" = all ] || printf ':opened')"
+    host_refuses
     latest "$key" | jq -c --arg b "$branch" --arg s "$state" --argjson unknown "$unknown" \
       'if $unknown then {data: {project: null}} else
         {data: {project: {mergeRequests: {nodes: ([.[] | select((.sourceBranch // $b) == $b)
@@ -343,7 +383,8 @@ case $query in
           | map({webUrl}))}}}} end'
     ;;
   *'repository { rootRef }'*)
-    printf 'graphql default %s\n' "$path" >> "$TMP/glab-calls.log"
+    logged "graphql default $path"
+    host_refuses
     jq -cn --arg d "$(default_of "$key")" --argjson unknown "$unknown" \
       'if $unknown then {data: {project: null}} else {data: {project: {repository: {rootRef: $d}}}} end'
     ;;
@@ -366,13 +407,14 @@ glab_forge() {
   fi
 }
 
-# Give the repo $1, made by make_git_repo, the origin
+# Give the repo $1, made by make_git_repo, the origin $2, or
 # https://gitlab.com/acme/sub/<its folder's name>.git, a project in a
-# subgroup, which is what GitLab is asked about. git turns it into the repo's
-# local origin, $1.origin.git (url.<base>.insteadOf), so that it still
-# pushes to and fetches from there.
+# subgroup, when it is left out, which is what GitLab is asked about. git
+# turns it into the repo's local origin, $1.origin.git
+# (url.<base>.insteadOf), so that it still pushes to and fetches from there.
+#   on_gitlab <repo> [<origin>]
 on_gitlab() {
-  local url=https://gitlab.com/acme/sub/${1##*/}.git
+  local url=${2:-https://gitlab.com/acme/sub/${1##*/}.git}
   git -C "$1" config "url.$1.origin.git.insteadOf" "$url"
   git -C "$1" remote set-url origin "$url"
 }
@@ -398,7 +440,7 @@ glab_answers() {
 }
 
 # The Nth call that names the project of the key $1 fails as a whole, as
-# when glab cannot reach gitlab.com.
+# when glab cannot reach its host.
 glab_fails_at() { mkdir -p "$TMP/glab/$1"; echo 1 > "$TMP/glab/$1/$2.exit"; }
 
 # At the Nth call that names the project of the key $1, GitLab refuses
@@ -410,8 +452,27 @@ glab_signed_out_at() { mkdir -p "$TMP/glab/$1"; : > "$TMP/glab/$1/$2.signed-out"
 # cannot see.
 glab_no_project_at() { mkdir -p "$TMP/glab/$1"; : > "$TMP/glab/$1/$2.missing"; }
 
-# glab has no token: `glab api user` fails with 401 Unauthorized.
-glab_signed_out() { mkdir -p "$TMP/glab"; : > "$TMP/glab/signed-out"; }
+# The GitLab at the host $1, gitlab.com when it is left out, refuses glab's
+# token, as with none for it: `glab api user` and `glab api version` fail
+# with 401 Unauthorized, and every GraphQL call with "Invalid token".
+#   glab_signed_out [<host>]
+glab_signed_out() { mkdir -p "$TMP/glab/hosts/${1:-gitlab.com}"; : > "$TMP/glab/hosts/${1:-gitlab.com}/signed-out"; }
+
+# The GitLab at the host $1 is the version $2, as `glab api version` gives
+# it, as 13.12.0 or 16.11.2-ee.
+#   glab_version_at <host> <version>
+glab_version_at() { mkdir -p "$TMP/glab/hosts/$1"; printf '%s\n' "$2" > "$TMP/glab/hosts/$1/version"; }
+
+# The GitLab at the host $1 is too old for the fields ocnus asks for: every
+# GraphQL call to it fails with GitLab's error for a field its schema does
+# not have, once it is logged.
+#   glab_old_at <host>
+glab_old_at() { mkdir -p "$TMP/glab/hosts/$1"; : > "$TMP/glab/hosts/$1/old"; }
+
+# The GitLab at the host $1 serves its pages over plain http, so that each
+# merge request it makes or gives has a webUrl that starts http://.
+#   glab_http_at <host>
+glab_http_at() { mkdir -p "$TMP/glab/hosts/$1"; : > "$TMP/glab/hosts/$1/http"; }
 
 # GitLab cannot find the project of the key $1 when asked for its default
 # branch, a branch's newest merge request, or one merge request.

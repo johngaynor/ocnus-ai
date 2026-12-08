@@ -1,12 +1,12 @@
 # Setting up a machine: the forge
 
-The forge is the code host your repos are on, where ocnus opens each card's pull requests and its watch sees them merge: GitHub, or GitLab on gitlab.com.
+The forge is the code host your repos are on, where ocnus opens each card's pull requests and its watch sees them merge: GitHub, or GitLab, on gitlab.com or a GitLab of your own.
 The [settings file](profiles.md) holds it as `"forge": "github"` or `"gitlab"`, and it is the forge for the whole install, every space and every repo, never both at once.
 It is `github` until you choose otherwise: with no `"forge"` in the file, or no file, and `install` and `update` never write one.
 
 ```sh
 ocnus forge           # say which is set (--json for programs)
-ocnus forge gitlab    # work on gitlab.com, with glab
+ocnus forge gitlab    # work on GitLab, with glab
 ocnus forge github    # work on GitHub, with gh, again
 ```
 
@@ -24,13 +24,31 @@ Switch once each of those cards has merged or been closed, and no stack is open.
 
 On GitLab, ocnus asks with `glab`, GitLab's command line tool, from [gitlab.com/gitlab-org/cli](https://gitlab.com/gitlab-org/cli), in place of `gh`.
 Sign it in to gitlab.com with `glab auth login`: ocnus keeps no token of its own.
-Each repo's `origin` has to be on gitlab.com, as `https://gitlab.com/acme/api.git`, `git@gitlab.com:acme/api.git` or `ssh://git@gitlab.com/acme/api.git`, and a repo in a subgroup, as `acme/sub/api`, is asked about by its full path.
-A repo whose origin is on another host, such as a GitLab of your own, fails its own line, saying that its origin is not on gitlab.com.
+Each repo's `origin` has to be on GitLab, as `https://gitlab.com/acme/api.git`, `git@gitlab.com:acme/api.git` or `ssh://git@gitlab.com/acme/api.git`, and a repo in a subgroup, as `acme/sub/api`, is asked about by its full path.
+A repo whose origin is on github.com, or in none of those forms, fails its own line, saying that its origin is not on GitLab.
 
 When `glab` is not installed, `ocnus pr check` and ocnus's watch say so, with where to get it.
 When it is not signed in, or GitLab refuses its token, they say to run `glab auth login`, and `ocnus status` shows it as a problem while a card waits on its merge.
 When GitLab cannot find a repo, or `glab`'s sign-in cannot see it, that repo's line says so, with how to fix it, and the rest are asked about as usual.
 Whatever GitLab could not answer, the watch marks no merge request as merged or closed, and asks again at its next pass.
+
+## A GitLab of your own
+
+A self-managed GitLab, at a host of its own, works as gitlab.com does.
+ocnus takes each repo's GitLab from the host in its `origin`, as `https://gitlab.example.com/team/api.git`, `git@gitlab.example.com:team/api.git` or `ssh://git@gitlab.example.com:2222/team/api.git`, so one install can hold repos on gitlab.com and on GitLabs of your own.
+An `https` or `http` origin's port is kept, since GitLab's API is there, and an SSH origin's is not, since it is the port of GitLab's SSH alone.
+A GitLab served over plain `http` works too, with an `http://` origin or one over SSH, and its merge requests' `http://` links are taken as GitLab gives them.
+ocnus's watch asks each host in calls of its own, and `ocnus pr` asks the host of the repo or the link it is given.
+
+Sign `glab` in to each host with `glab auth login --hostname <its host>`, as `glab auth login --hostname gitlab.example.com`, adding `--api-protocol http` for a GitLab served over `http`.
+`glab` keeps a sign-in for each host, so with one host signed out, only its repos' lines fail, and the rest are asked about as usual.
+`ocnus pr check`, the watch and `ocnus status` name that host and that command then.
+
+ocnus needs GitLab 15.6 or later, since an older one lacks GraphQL fields that ocnus asks for, or that `task answer`'s merge will ask for.
+`ocnus pr check` asks each host but gitlab.com its version, and stops at an older one, naming its version and the one ocnus needs, as `GitLab at gitlab.example.com is 13.12.0; ocnus needs 15.6 or later`.
+When the watch's call to an older host fails for a field it lacks, the watch asks the host its version, says the same on the line of each of its repos, and marks none of their merge requests as merged or closed.
+
+The host has to be the one in `origin`: an install behind an SSH alias, whose `origin` names a host of `~/.ssh/config`, is not covered yet.
 
 ## A card on GitLab
 
@@ -49,4 +67,3 @@ These say that they do not work on GitLab yet, and change nothing:
   Stacking turned on before the switch stays on, but no slice starts on the slice below's branch.
 - `ocnus task replay`: each miss says it was not replayed, and why.
 
-A self-managed GitLab, with its own host, is not covered yet either.

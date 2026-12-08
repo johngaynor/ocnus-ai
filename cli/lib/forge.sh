@@ -10,8 +10,9 @@
 # calls the back end of the forge FORGE names, <forge>_<operation>, which
 # sets the operation's FORGE_* results. There are two back ends, each a file
 # of its own with a <forge>_<operation> for each: GitHub's, github.sh, on gh,
-# and GitLab's, gitlab.sh, on glab, which works on gitlab.com alone. No
-# caller asks which forge it is on but for what GitLab cannot do yet.
+# and GitLab's, gitlab.sh, on glab, which works on gitlab.com and on a
+# GitLab of your own, each repo's at the host in its origin. No caller asks
+# which forge it is on but for what GitLab cannot do yet.
 #
 # ocnus uses one forge for the whole install, never both at once: "forge" in
 # the settings file, github or gitlab, and github when the file leaves it out
@@ -83,7 +84,7 @@ forge_pick() {
 }
 
 # What the operations set, each one's results as its contract says.
-FORGE_REPO='' FORGE_WHY='' FORGE_SIGN_IN=0 FORGE_CALL_WHY='' FORGE_MERGE_WHY=''
+FORGE_REPO='' FORGE_WHY='' FORGE_SIGN_IN=0 FORGE_CALL_WHY='' FORGE_SIGN_IN_WITH='' FORGE_MERGE_WHY=''
 FORGE_RETARGET_WHY='' FORGE_PULL_REPO='' FORGE_PULL_NUMBER='' FORGE_MERGE_COMMIT=''
 FORGE_STACK='' FORGE_BASE='' FORGE_BELOW='' FORGE_STACK_KEPT='' FORGE_STACK_WHY=''
 FORGE_STACK_REFUSED=0 FORGE_DEFAULT='' FORGE_URL=''
@@ -120,9 +121,12 @@ forge_repo() { "${FORGE}_repo" "$@"; }
 # repo: merge, squash or rebase. The id and the head commit are what
 # forge_merge takes. A call that fails as a whole fails every line it asked
 # about, with why in FORGE_CALL_WHY, and FORGE_SIGN_IN is 1 then when the
-# forge's tool needs signing in. A repo the forge answers with an error fails
-# only its own lines, and a worktree whose origin is not on the forge is not
-# asked about.
+# forge's tool needs signing in. FORGE_SIGN_IN_WITH is the command that
+# signs it in then, when that is not FORGE_LOGIN, as for a GitLab of your
+# own, which glab signs in to by its host, and is empty otherwise: callers
+# name ${FORGE_SIGN_IN_WITH:-$FORGE_LOGIN}. A repo the forge answers with an
+# error fails only its own lines, and a worktree whose origin is not on the
+# forge is not asked about.
 #   forge_pulls <a folder for the forge's answers> [merge]
 forge_pulls() { "${FORGE}_pulls" "$@"; }
 
@@ -196,9 +200,15 @@ forge_head_ref() { "${FORGE}_head_ref" "$@"; }
 #   forge_stacks unstack <a file for the forge's answer> <URL> <the stack's number>
 forge_stacks() { "${FORGE}_stacks" "$@"; }
 
-# Whether the forge's tool, FORGE_CLI, is signed in to the forge. It fails
-# with why in FORGE_WHY, in the tool's own words.
-#   forge_auth
+# Whether the forge's tool, FORGE_CLI, is signed in to the forge, for the
+# worktrees given: on GitHub, to GitHub, whatever they are, and on GitLab, to
+# each host their origins name. It fails with 1 when it is not, with why in
+# FORGE_WHY, in the tool's own words, and the command that signs it in in
+# FORGE_SIGN_IN_WITH, when that is not FORGE_LOGIN, as forge_pulls says. It
+# fails with 2 when the tool is signed in but the forge is of no use to
+# ocnus, with why in FORGE_WHY, as a GitLab of your own older than ocnus
+# needs.
+#   forge_auth [<worktree>...]
 forge_auth() { "${FORGE}_auth" "$@"; }
 
 # The default branch of a worktree's repo on the forge (forge_repo first): it
@@ -271,7 +281,7 @@ cmd_forge() {
 #   forge_said <github|gitlab>
 forge_said() {
   if [ "$1" = gitlab ]; then
-    printf '%s' "ocnus opens and watches merge requests on gitlab.com with glab, and records each merge you make on GitLab's own page"
+    printf '%s' "ocnus opens and watches merge requests on GitLab, on gitlab.com or a GitLab of your own, with glab, and records each merge you make on GitLab's own page"
   else
     printf '%s' "ocnus opens and watches pull requests on github.com with gh, and records each merge you make there"
   fi
@@ -288,12 +298,12 @@ forge_show() {
   if [ "$1" = json ]; then
     printf '{"file":"%s","forge":"%s"}\n' "$(json_str "$SETTINGS")" "$SET_FORGE"
   elif [ "$SET_FORGE" = gitlab ]; then
-    say "The forge is GitLab: $(forge_said gitlab). Sign glab in with: glab auth login"
+    say "The forge is GitLab: $(forge_said gitlab). Sign glab in with: glab auth login, and for a GitLab of your own: glab auth login --hostname <its host>"
     say "$FORGE_GITLAB_NOT_YET"
     say "Go back to GitHub with: ocnus forge github"
   else
     say "The forge is GitHub: $(forge_said github)."
-    say "Switch to GitLab, on gitlab.com, with: ocnus forge gitlab"
+    say "Switch to GitLab, on gitlab.com or a GitLab of your own, with: ocnus forge gitlab"
   fi
 }
 
@@ -337,7 +347,7 @@ Switch once each has merged or been closed, and no stack is open."
   fi
   settings_write "$want" '.forge = $v' --arg v "$want" -- settings_value SET_FORGE
   if [ "$want" = gitlab ]; then
-    say "The forge is GitLab now: $(forge_said gitlab). Sign glab in with: glab auth login"
+    say "The forge is GitLab now: $(forge_said gitlab). Sign glab in with: glab auth login, and for a GitLab of your own: glab auth login --hostname <its host>"
     say "$FORGE_GITLAB_NOT_YET"
     [ "$SET_STACK" != true ] || say "Stacking is on, but slices do not stack on GitLab yet: each waits for the slice below it to merge."
   else
