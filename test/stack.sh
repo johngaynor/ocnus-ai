@@ -375,7 +375,7 @@ case_stack_holds_a_slice_two_slices_block_when_neither_needs_the_other() {
   linear_next "${ANSWERS[@]}"
   rm -f "$TMP/curl-calls.log"
   merges_pass
-  curl_calls | grep -q '"number":{"in":\[101\]}' ||
+  grep -q '"number":{"in":\[101\]}' <<< "$(curl_calls)" ||
     fail "the pass did not ask Linear what blocks ABC-101, past its review step: $(curl_calls)"
   case $MERGES_OUT in
     *'ABC-103 was not started: ABC-101, in In Progress, still blocks it'*) ;;
@@ -385,7 +385,7 @@ case_stack_holds_a_slice_two_slices_block_when_neither_needs_the_other() {
   linear_next "$(blocked_card_answer ABC-103 'Third slice' feat Todo "$both" ABC-100)" "$(needs_answer '{"ABC-101":[]}')"
   rm -f "$TMP/curl-calls.log"
   out=$("$E" task start demo ABC-103 2>&1) && fail "task start exited zero for a slice two slices block: $out"
-  curl_calls | grep -q '"number":{"in":\[101\]}' ||
+  grep -q '"number":{"in":\[101\]}' <<< "$(curl_calls)" ||
     fail "task start did not ask Linear what blocks ABC-101, past its review step: $(curl_calls)"
   case $out in
     *"ABC-103 is held"*"  blocker   ABC-101, in In Progress, blocks ABC-103"*) ;;
@@ -427,7 +427,7 @@ case_stack_starts_a_slice_on_the_slice_it_needs_that_needs_the_other() {
     fail "task stack does not name ABC-102 as ABC-103's slice below: $out"
   n=$(curl_calls | grep -n 'IssueFilter' | head -1 | cut -d: -f1)
   [ -n "$n" ] || fail "the pass did not ask Linear what blocks ABC-101 and ABC-102: $(curl_calls)"
-  curl_calls | sed -n "${n}p" | grep -q '"number":{"in":\[101,102\]}' ||
+  grep -q '"number":{"in":\[101,102\]}' <<< "$(curl_calls | sed -n "${n}p")" ||
     fail "the question did not name ABC-101 and ABC-102: $(curl_calls | sed -n "${n}p")"
   cost=$(sent_body "$n" | question_cost 2>&1) || fail "could not count the question's cost: $cost"
   [ "$cost" -le 10000 ] || fail "the question costs $cost, over Linear's cap of 10,000"
