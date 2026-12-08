@@ -99,8 +99,10 @@ ocnus linear type <card> <feat|fix|chore|research>
   The sections are the card's agent's to write, so when you ask the chat to change one, it changes nothing, and suggests you tell that card's agent instead.
   Both commands need a Linear key with Write permission, and change any card they are given, whatever its status.
   `ocnus linear edit` reads the card first, so that a card Linear does not have changes nothing, and sends only the fields asked for.
-  A section is one the card skills write, folded as `+++ ## <name>` or `>>> ## <name>`, outside a code block, and the first one starts them all: the description from it on is sent back as it was.
-  It changes nothing, and says why, for a new description that has a section's heading in it, or that opens a code block it does not close, which would hide the sections below it.
+  A section is one the card skills write, as `linear section` finds it: folded as `+++ ## <name>` or `>>> ## <name>`, or, for the Breakdown and the Findings, open as `## <name>`, outside a code block, and the first one starts them all: the description from it on is sent back as it was.
+  A code block ends only at a fence of the character it opened with, at least as long, as Markdown has it, so a block that shows a fence of another kind hides no section below it.
+  It changes nothing, and says why, for a new description that has a section's heading in it, even with blank space around it, or that opens a code block it does not close, which would hide the sections below it.
+  It changes nothing either on a card whose description has a code block that is never closed, with a section's heading in it, since the card's sections may be there.
   Then it reads back what Linear saved: the title as it was asked for, a description, whose text above the sections is not compared word for word, since Linear keeps a description in its own form, and the sections as they were, naming any Linear's copy has lost.
   Then it prints what changed, with the title the card had when the title changed, and that the sections were kept, then the card's link, and the chat tells you the card's ID, the link and what changed.
   When a command fails, the chat tells you what it said, and tries no other way: no Linear tools and no other command.

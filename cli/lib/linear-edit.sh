@@ -19,14 +19,18 @@ EDIT_QUERY='query($team: String!, $number: Float!) {
 LINEAR_EDIT_USAGE='usage: ocnus linear edit <card> [--title <title>] [--description], with the new description on stdin for --description: the text above the card'"'"'s sections, which stay as they are'
 
 # A card's sections, in a description: each line that starts one of the
-# sections the card skills write, folded, as "+++ ## <name>" or ">>> ## <name>",
-# and outside a fenced code block, which is the card's text (SECTION_FORMS,
-# as linear section finds them). A card skill writes each section below the
-# ones there, so the first such line starts them all, and everything from it
-# on is the card's sections. These go after SECTION_FORMS where they are
-# used, since this file may load before linear-write.sh does. SECTION_FORMS
-# names $name and $open, which these never use: jq wants them given all the
-# same. $sections is CARD_SECTIONS.
+# sections the card skills write, as linear section finds them
+# (SECTION_FORMS): a folded one as "+++ ## <name>" or ">>> ## <name>", an open
+# one as "## <name>", and either outside a fenced code block, which is the
+# card's text. A card skill writes each section below the ones there, so the
+# first such line starts them all, and everything from it on is the card's
+# sections. These go after SECTION_FORMS where they are used, since this file
+# may load before linear-write.sh does. SECTION_FORMS names $name and $open,
+# which these never use: jq wants them given all the same. $sections is
+# CARD_SECTIONS, and $opens is OPEN_SECTIONS.
+#   - is_section: a line that starts a section, as linear section finds it.
+#   - loose_section: a line that would, with the blank space around and
+#     inside it tidied, as Linear may tidy it once saved.
 #   - sections_from: the description from its first section on, as it is,
 #     or null for one with no section.
 #   - plain: a text with no \r at its lines' ends, which Linear may keep or
@@ -35,33 +39,47 @@ LINEAR_EDIT_USAGE='usage: ocnus linear edit <card> [--title <title>] [--descript
 #     end, for comparing two.
 #   - section_names: the name of each section a text starts, in order.
 EDIT_SECTIONS='
-  def is_section: . as $l | any($sections | split(" ")[]; $l == "+++ ## " + . or $l == ">>> ## " + .);
-  def section_lines: (. // "") | split("\n") | map(rtrimstr("\r")) as $l | ($l | in_code) as $code
-    | [range(0; $l | length) | select(($code[.] | not) and ($l[.] | is_section))];
+  def is_section: . as $l
+    | any($sections | split(" ")[];
+        . as $n | if any($opens | split(" ")[]; . == $n) then $l == "## " + $n
+        else $l == "+++ ## " + $n or $l == ">>> ## " + $n end);
+  def loose_section: gsub("^\\s+|\\s+$"; "") | gsub("\\s+"; " ") | is_section;
+  def lines_where(f): (. // "") | split("\n") | map(rtrimstr("\r")) as $l | ($l | in_code) as $code
+    | [range(0; $l | length) | select(($code[.] | not) and ($l[.] | f))];
+  def section_lines: lines_where(is_section);
   def sections_from: (. // "") as $d | ($d | section_lines | .[0]) as $at
     | if $at == null then null else $d | split("\n") | .[$at:] | join("\n") | trim_end end;
   def plain: split("\n") | map(rtrimstr("\r")) | . as $l | ($l | in_code) as $code
     | [range(0; $l | length) | if ($code[.] | not) and ($l[.] | is_fold) then $l[.] | sub("^>>>"; "+++") else $l[.] end]
     | join("\n") | trim_end;
   def section_names: (. // "") as $d | ($d | split("\n") | map(rtrimstr("\r"))) as $l
-    | [$d | section_lines | .[] | $l[.] | sub("^(\\+\\+\\+|>>>) ## "; "")];
+    | [$d | section_lines | .[] | $l[.] | sub("^((\\+\\+\\+|>>>) )?## "; "")];
   def said: if length == 1 then .[0] else (.[:-1] | join(", ")) + " and " + .[-1] end;'
 
 # The new description, from the card's description and the new text above
 # its sections, on stdin as {description, body}, after EDIT_SECTIONS. Prints
-# {state, new}: "none" for a card with no section, whose description the new
-# one takes the place of whole; "ok" with the new text above the card's
-# sections, kept as they are, which it gives as kept; "section", with the
-# first line of the new text that starts a section, since the card's
-# sections stay below it; or "code" for new text that hides the sections, as
-# a code block it does not close does.
+# {state, new}:
+#   - "hidden" for a card whose description has a code block never closed,
+#     with a line in it that would start a section: the card's sections may
+#     be there, so none is taken to be missing.
+#   - "none" for a card with no section, whose description the new one takes
+#     the place of whole.
+#   - "section", with the first line of the new text that would start a
+#     section, loosely, since the card's sections stay below it.
+#   - "code" for new text that hides the sections, as a code block it does
+#     not close does.
+#   - "ok" with the new text above the card's sections, kept as they are,
+#     which it gives as kept.
 EDIT_PLACE='
   (.description | sections_from) as $kept
+  | (.description // "" | split("\n") | map(rtrimstr("\r"))) as $was
+  | ($was | fences | last | .open?) as $unclosed
   | .body as $body
-  | if $kept == null then {state: "none", new: $body}
-    elif ($body | section_lines | length) > 0 then
+  | if $kept == null and $unclosed != null and any($was[($unclosed + 1):][]; loose_section) then {state: "hidden"}
+    elif $kept == null then {state: "none", new: $body}
+    elif ($body | lines_where(loose_section) | length) > 0 then
       ($body | split("\n") | map(rtrimstr("\r"))) as $l
-      | {state: "section", line: $l[($body | section_lines | .[0])]}
+      | {state: "section", line: $l[($body | lines_where(loose_section) | .[0])]}
     else ([$body, $kept] | join("\n\n")) as $new
       | ($new | sections_from) as $found
       | if $found == null then {state: "code"}
@@ -99,9 +117,10 @@ EDIT_KEPT='
 #   https://linear.app/…
 # It changes nothing, and says why, for a card that is not an ID, no change
 # asked for, an empty title or description, a new description with a
-# section's heading or that would hide the card's sections, and a card Linear
-# does not have, besides what linear_saved_key and linear_ask stop for. When
-# it fails it prints nothing on stdout.
+# section's heading or that would hide the card's sections, a card whose
+# sections a code block never closed may hide, and a card Linear does not
+# have, besides what linear_saved_key and linear_ask stop for. When it fails
+# it prints nothing on stdout.
 #   ocnus linear edit <card> [--title <title>] [--description]
 linear_edit() {
   local card=${1:-} title='' titled=0 described=0 body='' key vars data found input saved what was
@@ -173,11 +192,13 @@ linear_edit() {
   # they were: one that would put a section's heading above them, or hide
   # them in a code block, changes nothing.
   if [ "$described" = 1 ]; then
-    placed=$(printf '%s' "$found" | jq -c --argjson body "$body" --arg sections "$CARD_SECTIONS" --arg name '' --arg open false \
+    placed=$(printf '%s' "$found" | jq -c --argjson body "$body" --arg sections "$CARD_SECTIONS" --arg opens "$OPEN_SECTIONS" \
+      --arg name '' --arg open false \
       "$SECTION_FORMS$EDIT_SECTIONS"' {description, body: $body} | '"$EDIT_PLACE" 2>/dev/null) || placed=
     state=$(printf '%s' "$placed" | jq -r '.state' 2>/dev/null) || state=
     case $state in
       none | ok) body=$(printf '%s' "$placed" | jq -c '.new') ;;
+      hidden) die "$card's description has a code block that is never closed, with a section's heading in it, so ocnus cannot tell whether the card's sections are there. Close the code block in Linear, then run this again. Nothing was changed." ;;
       section) die "the new description has a section's heading, $(printf '%s' "$placed" | jq -r '.line'). Give only the text above $card's sections, which stay as they are, below it. Nothing was changed." ;;
       code) die "the new description opens a code block it does not close, which would hide $card's sections below it. Close it with the line that opened it (\`\`\` or ~~~), then run this again. Nothing was changed." ;;
       *) die "could not put the new description above $card's sections. Nothing was changed." ;;
@@ -205,7 +226,8 @@ linear_edit() {
   esac
   # The card's sections, as they were sent.
   if [ "$state" = ok ]; then
-    saved=$(printf '%s' "$data" | jq -r --argjson kept "$kept" --arg sections "$CARD_SECTIONS" --arg name '' --arg open false \
+    saved=$(printf '%s' "$data" | jq -r --argjson kept "$kept" --arg sections "$CARD_SECTIONS" --arg opens "$OPEN_SECTIONS" \
+      --arg name '' --arg open false \
       "$SECTION_FORMS$EDIT_SECTIONS$EDIT_KEPT" 2>/dev/null) || saved=
     case $saved in
       ok) ;;
