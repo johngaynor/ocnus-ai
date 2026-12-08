@@ -102,8 +102,9 @@ const NO_MATCH = "No card matches the search.";
 // The statuses of a card not approved yet, by their type in Linear: those
 // before its team's first not-started status.
 const NOT_STARTED = new Set(["triage", "backlog"]);
-// Where a held card stands: approved, with its work not started, as
-// `task start` holds it.
+// Where a held card stands once it is approved: with its work not started,
+// as `task start` holds it. A held card not approved yet, in a status of
+// NOT_STARTED, has reached no step.
 const HELD_AT = "start";
 // How much further in a row of Agents starts for each level of its depth,
 // as order.js gives it: a level for each card its row is drawn under.
@@ -124,7 +125,8 @@ const colors = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2,
 // can be closed and one whose close waits, a stack of three running cards,
 // ABC-17 built on ABC-12 and that on ABC-9, ABC-15, built on a card that is
 // not running, and ABC-23, parked, which is not running and has a row. The
-// cards give a card being started, a held card, an approved card in grey, a
+// cards give a card being started, a held card in Todo and one in Backlog,
+// which is not approved yet, an approved card in grey, a
 // running parent, a parent with no agent that is not in the list, a stack of
 // two slices, the lower one that can be merged now, and cards with no
 // parent.
@@ -166,6 +168,7 @@ const SAMPLE_CARDS = {
       sampleCard("ABC-20", "Board keyboard nav"),
       sampleCard("ABC-21", "Toast when an agent blocks", { parent: SAMPLE_PARENT, place: 4 }),
       sampleCard("ABC-22", "Held cards show their blockers", { parent: SAMPLE_PARENT, place: 3 }),
+      sampleCard("ABC-24", "Blocked cards say why", { held: true, waitsOn: [{ id: "ABC-9", title: "Space colors", status: { name: "In Review", type: "started" } }] }),
     ] },
     { name: "Todo", type: "unstarted", cards: [
       sampleCard("ABC-11", "Space marks on the rail", { held: true, waitsOn: [{ id: "ABC-9", title: "Space colors", status: { name: "In Review", type: "started" } }] }),
@@ -348,21 +351,24 @@ function stackLine(k) {
 // lists it, with its status, `c` as the log gives it, or null for a card
 // with no hand-offs, and `place` its place among its parent's sub-issues,
 // undefined for a card with no parent.
-// The first that fits: a running or parked card's row; Not started, with
-// Start, for a card not approved yet; Held, with what it waits on; else its
-// steps and its word, or its status in Linear in grey when it has none.
+// The first that fits: a running or parked card's row; Held, with what it
+// waits on and no Start, whatever its status, its steps at HELD_AT once it
+// is approved and none reached while its status is of NOT_STARTED; Not
+// started, with Start, for a card not approved yet that nothing holds; else
+// its steps and its word, or its status in Linear in grey when it has none.
 // Each has its stack's line under its title, when it is in one.
 function linearRow(k, c, steps, place) {
   if (c?.running === true || c?.parked === true) return { ...runningRow(c, k, steps, false), place, ...stackLine(k) };
   const row = { id: k.id, title: k.title ?? "", parent: null, place, steps, time: null, tok: null, opens: false,
     ...stackLine(k) };
-  if (NOT_STARTED.has(k.status?.type)) {
-    return { ...row, at: -1, box: null, tip: "", word: "Not started", tone: null, start: true };
-  }
   if (k.held === true) {
     const waits = (Array.isArray(k.waitsOn) ? k.waitsOn : []).map((w) => w?.id).filter(Boolean);
-    return { ...row, at: steps.indexOf(HELD_AT), box: null, tip: HELD_AT, word: "Held", tone: null,
-      waits: waits.length ? `waits on ${waits.join(", ")}` : null };
+    const approved = !NOT_STARTED.has(k.status?.type);
+    return { ...row, at: approved ? steps.indexOf(HELD_AT) : -1, box: null, tip: approved ? HELD_AT : "", word: "Held",
+      tone: null, waits: waits.length ? `waits on ${waits.join(", ")}` : null };
+  }
+  if (NOT_STARTED.has(k.status?.type)) {
+    return { ...row, at: -1, box: null, tip: "", word: "Not started", tone: null, start: true };
   }
   return { ...row, at: c ? steps.indexOf(c.stand) : -1, box: c?.word ? c.mark ?? null : null, tip: c?.stand ?? "",
     word: c?.word ?? k.status?.name ?? "", tone: c?.word ? c.mark ?? null : null };

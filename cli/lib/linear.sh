@@ -292,12 +292,13 @@ LIST_BLOCKERS_QUERY='query($ids: [ID!], $first: Int) {
   }
 }'
 
-# What tells whether a card of the list waits to start, for LIST_ASK and
-# LIST_SHAPE: by its status in a team with no map, and in a team with a map
-# by what the store holds of it in the space, since a map can put a card
-# that is not approved in a not-started status and keep an approved one out
-# of it (moves.sh). $records is what moves_records prints, and $space the
-# space. A card is one of the list's, with its identifier and its parent's.
+# What tells whether a card of the list waits to start, or has not started,
+# for LIST_ASK and LIST_SHAPE: by its status in a team with no map, and in a
+# team with a map by what the store holds of it in the space too, since a
+# map can put a card that is not approved in a not-started status and keep
+# an approved one out of it (moves.sh). $records is what moves_records
+# prints, and $space the space. A card is one of the list's, with its
+# identifier and its parent's.
 #   - mapped is whether the team an ID starts with has a map.
 #   - recorded($as) is whether the store has the ID's approval in the space,
 #     for "approved", or its start, for "started".
@@ -305,6 +306,10 @@ LIST_BLOCKERS_QUERY='query($ids: [ID!], $first: Int) {
 #     pages tell: in a team with no map, it is in a not-started status; in a
 #     team with a map, the store has its approval, or that of its parent, the
 #     card it was sliced from, and not its start.
+#   - unbegun is whether the card has not started, approved or not, as far
+#     as the list's own pages tell: it is in a status of type triage, backlog
+#     or unstarted, as Triage, Backlog and Todo are, and, in a team with a
+#     map, the store does not have its start.
 #   - done is whether a card that blocks another, as READ_SHAPE gives it, no
 #     longer holds it: it is in a completed status, or, in a team with a map,
 #     the store has its merge, in any space (CHAIN_VERDICTS, in chain.sh).
@@ -316,20 +321,24 @@ LIST_DEFS='
   def waiting: ((.identifier | strings) // "") as $id
     | ((.parent | objects | .identifier | strings) // "") as $above
     | if $id | mapped then (($id | recorded("approved")) or ($above | recorded("approved"))) and ($id | recorded("started") | not)
-      else .state.type? == "unstarted" end;'
+      else .state.type? == "unstarted" end;
+  def unbegun: ((.identifier | strings) // "") as $id
+    | (.state.type? as $type | any("triage", "backlog", "unstarted"; . == $type))
+      and (($id | mapped | not) or ($id | recorded("started") | not));'
 
 # From the pages of the list (as for LIST_SHAPE, on stdin), what `task ls
 # --json` asks Linear next, by Linear's own ids: parents, the cards whose
 # sub-issues to read, which are the parents the cards name; and ids, the
 # cards whose blockers to read, which are the cards that some card is related
-# to and the parents of the cards that wait to start (LIST_DEFS), since a
-# card that blocks its parent holds such a card too. Each id is there once.
+# to and the parents of the cards that wait to start or have not started
+# (LIST_DEFS), since a card that blocks its parent holds such a card too.
+# Each id is there once.
 LIST_ASK=$LIST_DEFS'
   [.[].list.issues.nodes[]?] as $cards
   | {parents: ([$cards[] | .parent.id? | strings] | unique),
      ids: ([$cards[]
             | (select((.inverseRelations.nodes? // []) | length > 0) | .id?),
-              (select(waiting) | .parent.id?)
+              (select(waiting or unbegun) | .parent.id?)
             | strings] | unique)}'
 
 # Turn what Linear answered (on stdin, a line of JSON for each answer, under
@@ -364,9 +373,13 @@ LIST_ASK=$LIST_DEFS'
 #     and one of its own sub-issues that has started, or is done, has started
 #     it, as a slice's start moves the card it was sliced from. Its
 #     sub-issues are known when a card of the list names it as its parent.
-#   - held is whether `task start` would hold it, by the test card_branch
-#     applies (task.sh): it waits to start, and a card that
-#     blocks it or its parent is not done (done, in LIST_DEFS). With stacking on, its slice below
+#   - held is whether it has not started and a card that blocks it or its
+#     parent is not done (done, in LIST_DEFS), the test card_branch applies
+#     to a card `task start` is given (task.sh). It has not started when it
+#     waits to start, or when it is unbegun (LIST_DEFS), approved or not,
+#     and none of its own sub-issues has started or is done, so a card in
+#     Triage, Backlog or Todo can be held, and a card that has started, as
+#     one in progress, never is. With stacking on, its slice below
 #     holds it no more once its review step has handed on to pr: the one of
 #     its own blockers not done yet that is among its parent's sub-issues and
 #     in $past, the cards past their review step in the space (stack.sh),
@@ -415,16 +428,17 @@ LIST_SHAPE=$LIST_DEFS'
          else error("unreadable") end) as $parent
       | (if $parent == null then [] else $subs[$parent.key] // [] end) as $among
       | (if (.id | type) == "string" then $subs[.id] // [] else [] end) as $mine
-      | (waiting and ((((.identifier | strings) // "") | mapped | not)
-          or (any($mine[]; .done or (if .id | mapped then .id | recorded("started") else .type == "started" end)) | not))) as $waits
+      | any($mine[]; .done or (if .id | mapped then .id | recorded("started") else .type == "started" end)) as $begun
+      | (waiting and ((((.identifier | strings) // "") | mapped | not) or ($begun | not))) as $waits
+      | ($waits or (unbegun and ($begun | not))) as $before
       | (if ((.inverseRelations.nodes? // []) | length) > 0 then read(.id) else none end) as $own
-      | (if $parent != null and $waits then read($parent.key) else none end) as $above
+      | (if $parent != null and $before then read($parent.key) else none end) as $above
       | ([$own.by[] | select(done | not)
           | select(.id as $b | any($among[]; .id == $b) and any($past[]; . == $b))]
          | if length == 1 then .[0].id else null end) as $below
       | (reduce ($own.by[], $above.by[] | select((done | not) and .id != $below)) as $by ([];
            if any(.[]; .id == $by.id) then . else . + [$by] end)) as $open
-      | ($waits and ($open | length) > 0) as $held
+      | ($before and ($open | length) > 0) as $held
       | {parent: (if $parent == null then null
            else {id: $parent.id, title: $parent.title, subIssues: ($among | length),
                  done: ([$among[] | select(.done)] | length)} end),
@@ -503,11 +517,12 @@ linear_pages() {
 # something to ask about: the sub-issues of the parents the cards name, all
 # in one question, paged to its end, and then the blockers of the cards
 # that some card is related to and of the parents of the cards that wait to
-# start, LIST_BLOCKED cards at a time. When one of them fails, or cannot be
-# read to its end, nothing is printed, as for the list itself. Which cards
-# of a team with a map wait to start is told from the store (moves_records,
-# in moves.sh), which is read first, and only for the detail: when a map or
-# the store cannot be read, it stops and says why, before Linear is asked.
+# start or have not started, LIST_BLOCKED cards at a time. When one of them
+# fails, or cannot be read to its end, nothing is printed, as for the list
+# itself. Which cards of a team with a map wait to start, or have started,
+# is told from the store (moves_records, in moves.sh), which is read first,
+# and only for the detail: when a map or the store cannot be read, it stops
+# and says why, before Linear is asked.
 #   linear_open_cards <space> <true, for the detail, or false> <team key>...
 linear_open_cards() {
   local space=$1 detail=$2 key teams pages ask count at=0 vars data list missing past

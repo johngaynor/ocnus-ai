@@ -78,8 +78,10 @@ It shows the cards of the space that is showing in two views, so that you can te
   Cards with no parent come last, under `No parent card`, the highest number first.
   A running or parked card's row shows what its row in Agents shows, but for the line about its parent.
   Any other row is the first of these that fits:
-  - **Not started**, with an empty bar and a Start button, for a card not approved yet: in Backlog, or another status before its team's first not-started one (a status of type `triage` or `backlog`).
-  - **Held**, with its bar on start and each card it waits on, as `waits on LAB-9`, for a card `task ls` says is held (see [Tasks: `task start`](../../../guide/tasks/task-start.md#holding-a-blocked-card)).
+  - **Held**, with each card it waits on, as `waits on LAB-9`, and no Start button, for a card `task ls` says is held, whatever its status (see [Seeing a space's cards](../seeing-a-spaces-cards.md) and [Tasks: `task start`](../../../guide/tasks/task-start.md#holding-a-blocked-card)).
+    Its bar is on start once it is approved, and empty while it is not approved yet, in Triage, Backlog or another status of type `triage` or `backlog`.
+    Once every card that holds it is done, its row is the one it would have had without them, so a card not approved yet is Not started again, with Start, and ocnus's watch does not start it, since you have not approved it.
+  - **Not started**, with an empty bar and a Start button, for a card not approved yet that no card holds: in Backlog, or another status before its team's first not-started one (a status of type `triage` or `backlog`).
   - **Its bar and status as `task log` has them**, such as Stuck when its agent has stopped or Merge? when its pull requests wait on you, or, when no status holds, its status in Linear, such as Todo, in grey.
     A card that is not running is never Working.
 - **A slice in a stack says how its stack stands**, under its title in Linear, whether it is running or not, from the `stack` that `task ls --json` gives it (see [Seeing a space's cards](../seeing-a-spaces-cards.md) and [Tasks: stacking slices](../../../guide/tasks/stacking-slices.md)).

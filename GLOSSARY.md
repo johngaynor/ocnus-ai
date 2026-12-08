@@ -143,6 +143,7 @@ waits, whatever freed it: `ocnus task ready <space>`, which the watch runs
 for every space each half hour. A **held** card is one `task start` made
 nothing for, because a card that blocks it is not done yet.
 So a blocker of a team with a map whose merge ocnus has recorded holds no card, though its map has left it open.
+`ocnus task ls --json` marks held, by the same blockers, any card that has not started, in Triage, Backlog or Todo, so that the card list shows a card not approved yet as held too, and gives it no Start button.
 
 At a merge, the watch tells the human about each card the merge freed in
 part that it did not start, with a comment on the card in Linear. A card

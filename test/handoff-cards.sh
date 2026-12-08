@@ -1198,7 +1198,10 @@ $want"
 # notification in ocnus's words when it fails. It runs task new only in
 # start(), one card at a time, saying Starting… and with a notification
 # when it fails, and offers
-# Start only for a card of a status of type triage or backlog. It offers
+# Start only for a card of a status of type triage or backlog that is not
+# held: a held card is Held, with what it waits on and no Start, whatever
+# its status, its steps at start once it is approved and none reached
+# before. It offers
 # Close only on a row of Agents whose card the log says can be closed, runs
 # task close --detach only in closeCard(), one card at a time, with a
 # notification in ocnus's words when it fails, and once more when a close
@@ -1409,6 +1412,21 @@ case_card_list_mod_asks_ocnus() {
   [ "$(printf '%s\n' "$code" | grep -cF 'start: true')" = 1 ] &&
     printf '%s\n' "$code" | grep -B1 -F 'start: true' | grep -qF 'if (NOT_STARTED.has(k.status?.type)) {' ||
     fail "main.js offers Start for a card other than one whose status is of type triage or backlog"
+  # In Linear, a held card is Held, with no Start, whatever its status: the
+  # held row comes before Not started, and has no start. Its steps are at
+  # HELD_AT once it is approved, and none are reached while its status is of
+  # type triage or backlog, since it is not approved yet.
+  part=$(printf '%s\n' "$code" | awk '/^function linearRow\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  case $part in
+    *'if (k.held === true) {'*'if (NOT_STARTED.has(k.status?.type)) {'*) ;;
+    *) fail "linearRow() does not give a held card its row before Not started: $part" ;;
+  esac
+  rest=$(printf '%s\n' "$part" | awk '/^  if \(k\.held === true\) \{$/{ on = 1 } on { print } on && /^  }$/{ exit }')
+  for want in 'const approved = !NOT_STARTED.has(k.status?.type);' 'at: approved ? steps.indexOf(HELD_AT) : -1' \
+    'tip: approved ? HELD_AT : ""' 'word: "Held"' '`waits on ${'; do
+    case $rest in *"$want"*) ;; *) fail "linearRow()'s held row does not have: $want" ;; esac
+  done
+  case $rest in *'start:'*) fail "linearRow()'s held row has Start: $rest" ;; esac
   part=$(mod_method "$code" 'startButton(')
   case $part in *'"Starting…"'*) ;; *) fail "startButton() does not say Starting…" ;; esac
   # Close: on a row of Agents alone, drawn only from the log's close, and
