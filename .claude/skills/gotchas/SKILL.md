@@ -62,8 +62,8 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
   `hc send` waits as long as a minute after the human's last key before it types, so code that waits for the send in the foreground waits that long, and what it sends lands after the draft.
   Never wait on an `hc send` in the foreground where time matters.
   Send it in the background, give it a time limit, and stop a send still held back once it is no longer wanted, as `brainstorm_close` in `cli/lib/brainstorm.sh` does with `brainstorm_send_exit`.
-  A command held back so is typed after whatever the human sends, so an `/exit` sent to an agent at the end of its turn would end the session that took their answer: `end_agent` in `cli/lib/close.sh` stops it, for the close that parks a card.
-  (aa9fbff, f911e74)
+  A command held back so is typed after whatever the human sends, so an `/exit` sent to an agent at the end of its turn would end the session that took their answer: `end_agent` in `cli/lib/close.sh` looks at the agent every second while hc holds it, and stops it once the agent starts a turn, for the close that parks a card.
+  (aa9fbff, f911e74, f380bd6)
 
 ## Adding a trap
 
