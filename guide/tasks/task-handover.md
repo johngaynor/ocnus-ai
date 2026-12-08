@@ -17,7 +17,7 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
 - **Each hand-off writes the ocnus attachment on the card in Linear**, held by the machine that recorded it, with the card's whole hand-off log: each `task handoff`, the start rows `task new` and `task start` record, and the merge ocnus's watch records.
   It reads the attachment first, and writes nothing when another machine is named there, held or released.
   When that machine took the card from this one, it records the card as moved, as [the machine a card was taken from](#the-machine-a-card-was-taken-from) says, and when it took nothing from here, it records nothing and says how to pick the card up here.
-  But a run of the card that has ended on another machine holds it for no machine: a run that `task new` or `task start` begins here holds the card from then on, as does any hand-off here of a card that machine took nothing from, and the attachment keeps the hand-offs of the run that ended.
+  But a run of the card that has ended on another machine holds it for no machine: a run that `task new` or `task start` begins here holds the card from then on, as does any hand-off here of a card that machine took nothing from, and the attachment carries this machine's log alone, as at any hand-off here.
   Nor does it write when this machine released the card, or when the attachment has hand-offs this machine's log lacks, as once a pickup here stopped part way.
 - **In the build phase, each hand-off pushes the task's commits that origin lacks** to `refs/ocnus/wip/<branch>` on origin first, as a handover pushes them, and names each repo of the task in the attachment, with the commit pushed.
   A worktree whose commits are all in origin's branch of its name, or in its default branch for a branch origin does not have, has nothing to push, and a wip ref an earlier hand-off left for it is deleted from origin.
@@ -117,6 +117,7 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   Ocnus's watch leaves such a card out of its pass, with a note, and asks again at the next.
 - **A run of the card that has ended on another machine holds it for no machine**: its attachment says its work has merged there, or that it was closed.
   `task new`, `task start` and the chain start such a card here, even one taken from here, and the start holds it here in Linear.
+  `task new` and `task start` refuse a card this machine handed over, or recorded as taken, until it is picked up here again, unless Linear says its run there has ended.
   Any other command treats a card whose ended run took nothing from here as this machine's, and one taken from here as moved.
 - **It never throws away what is left**: the task, its worktrees and its branch stay as they are, with any commit that was not pushed, for you to look at and remove yourself.
 - **When Linear cannot be asked, the command goes on as it would have**, with a note, and a machine with no name, or no Linear key, asks Linear nothing.

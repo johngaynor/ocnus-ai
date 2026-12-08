@@ -970,8 +970,9 @@ case_handoff_leaves_a_card_held_elsewhere_alone() {
 
 # A run of a card that ended on mac-b, its merge recorded there, holds the
 # card for no machine: a hand-off of it here, which mac-b took nothing from,
-# holds it in Linear on mac-a, from no machine, with mac-b's rows kept in its
-# log before mac-a's, and nothing here is recorded as handed over.
+# holds it in Linear on mac-a, from no machine, with mac-a's log alone, and
+# nothing here is recorded as handed over. The hand-off after it brings the
+# attachment up to date as any does, with no note.
 case_handoff_holds_a_card_whose_run_ended_elsewhere() {
   holder_demo
   local out
@@ -981,11 +982,14 @@ case_handoff_holds_a_card_whose_run_ended_elsewhere() {
   [ "$out" = "$DONE_BLOCK" ] || fail "said more than the block: $out"
   [ "$(jq -c '[.machine, .released, .step, .status, .next, has("from")]' <<< "$(held)")" = '["mac-a",false,"define","done","plan",false]' ] ||
     fail "Linear does not have the card held by mac-a at its define step: $(held)"
-  [ "$(jq -r '.log | fromjson | map(.origin + " " + .summary) | join("|")' <<< "$(held)")" = \
-    'mac-b Wrote it up on mac-b.|mac-a Set the type to fix.' ] ||
-    fail "the attachment does not keep mac-b's rows before mac-a's: $(held)"
-  [ "$(q "select group_concat(step, ' ') from handoffs where card = 'ABC-122'")" = define ] ||
-    fail "recorded more than the hand-off: $(q "select step, summary from handoffs where card = 'ABC-122'")"
+  [ "$(jq -r '.log | fromjson | map(.origin + " " + .summary) | join("|")' <<< "$(held)")" = 'mac-a Set the type to fix.' ] ||
+    fail "the attachment does not carry mac-a's log alone: $(held)"
+  out=$(hand "$PLAN_BLOCK" 2>&1) || fail "the hand-off after it exited non-zero: $out"
+  [ "$out" = "$PLAN_BLOCK" ] || fail "the hand-off after it said more than the block: $out"
+  [ "$(jq -c '[.machine, .step, (.log | fromjson | map(.step))]' <<< "$(held)")" = '["mac-a","plan",["define","plan"]]' ] ||
+    fail "the hand-off after it did not bring the attachment up to date: $(held)"
+  [ "$(q "select group_concat(step, ' ') from handoffs where card = 'ABC-122'")" = 'define plan' ] ||
+    fail "recorded more than the hand-offs: $(q "select step, summary from handoffs where card = 'ABC-122'")"
 }
 
 # ABC-122 in its build phase, on holder_demo's machine: the repo api, cloned

@@ -112,8 +112,9 @@ case_task_start_refuses_branch_on_origin() {
 # task start asks Linear who holds the card before it puts anything away,
 # fetches or makes anything. A card mac-b holds, which it took nothing from
 # here, is left alone, with nothing recorded of it; one mac-b took from here
-# is recorded as handed over first. Neither gets a task, a tab or a write
-# in Linear.
+# is recorded as handed over first, and then, handed over from here, is
+# refused as such, with nothing more recorded. None gets a task, a tab or a
+# write in Linear.
 case_task_start_stops_at_a_card_another_machine_holds() {
   task_demo api
   local out
@@ -132,12 +133,22 @@ case_task_start_stops_at_a_card_another_machine_holds() {
   case $out in *"ABC-1 was not started: $(taken_says ABC-1) Nothing was made.") ;; *) fail "did not say mac-b took the card: $out" ;; esac
   taken_recorded ABC-1
   [ ! -e "$T/abc-1-x" ] && [ "$(tab_calls)" = 0 ] || fail "made the task or opened its tab"
+  linear_afresh
+  out=$("$E" task start demo ABC-1 2>&1) && fail "task start exited zero for a card handed over from here: $out"
+  case $out in
+    *'ABC-1 was not started: ABC-1 was handed over to another machine, so this machine leaves it alone until it is picked up here again with task pickup (see: ocnus task log demo ABC-1). Nothing was made.') ;;
+    *) fail "did not say the card was handed over: $out" ;;
+  esac
+  [ "$(abc1_rows)" = 'handover done ' ] || fail "recorded more of ABC-1: $(abc1_rows)"
+  [ ! -e "$T/abc-1-x" ] && [ "$(tab_calls)" = 0 ] || fail "made the task or opened its tab"
+  [ -z "$(attachments_sent)" ] || fail "wrote in Linear: $(attachments_sent)"
 }
 
 # A run of the card that ended on mac-b holds it for no machine, even one
-# that took it from here: task start starts the card, and its start row
-# holds it in Linear on mac-a, from no machine, with mac-b's rows kept in
-# its log before mac-a's.
+# that took it from here, so that this machine recorded it as handed over:
+# task start starts the card, and its start row holds it in Linear on
+# mac-a, from no machine, with mac-a's log alone. The hand-off after it
+# brings the attachment up to date as any does.
 case_task_start_starts_a_card_whose_run_ended_elsewhere() {
   task_demo api
   local out
@@ -145,13 +156,19 @@ case_task_start_starts_a_card_whose_run_ended_elsewhere() {
     fail "could not make the hand-off store"
   held_by_b ABC-1
   b_attachment ended | jq -c '. + {from: "mac-a"}' > "$TMP/linear/attachment-ABC-1.json"
+  store_q "insert into handoffs (at, space, card, step, status, summary)
+    values ('2026-12-08T09:00:00Z', 'demo', 'ABC-1', 'handover', 'done', 'Taken by mac-b.')" >/dev/null
   out=$("$E" task start demo ABC-1 2>&1) || fail "task start exited non-zero: $out"
   [ "$(branch_of "$T/abc-1-x/api")" = feat/abc-1-x ] || fail "did not make the task: $out"
-  [ "$(abc1_rows)" = 'start done refresh' ] || fail "did not record the start alone: $(abc1_rows)"
+  [ "$(abc1_rows | tail -n 1)" = 'start done refresh' ] || fail "did not record the start: $(abc1_rows)"
   [ "$(jq -c '[.machine, .released, .step, .next, has("from")]' "$TMP/linear/attachment-ABC-1.json")" = '["mac-a",false,"start","refresh",false]' ] ||
     fail "Linear does not have the card held by mac-a at its start: $(cat "$TMP/linear/attachment-ABC-1.json")"
-  [ "$(jq -r '.log | fromjson | map(.origin + " " + .step) | join("|")' "$TMP/linear/attachment-ABC-1.json")" = 'mac-b define|mac-a start' ] ||
-    fail "the attachment does not keep mac-b's rows before mac-a's: $(cat "$TMP/linear/attachment-ABC-1.json")"
+  [ "$(jq -r '.log | fromjson | map(.origin + " " + .step) | join("|")' "$TMP/linear/attachment-ABC-1.json")" = 'mac-a start' ] ||
+    fail "the attachment does not carry mac-a's log alone: $(cat "$TMP/linear/attachment-ABC-1.json")"
+  out=$(printf 'step: refresh\nstatus: done\nnext: build\nsummary: The Plan stands.\n' | "$E" task handoff demo ABC-1 2>&1) ||
+    fail "the hand-off after the start exited non-zero: $out"
+  [ "$(jq -c '[.machine, .step, (.log | fromjson | map(.step))]' "$TMP/linear/attachment-ABC-1.json")" = '["mac-a","refresh",["start","refresh"]]' ] ||
+    fail "the hand-off after the start did not bring the attachment up to date: $(cat "$TMP/linear/attachment-ABC-1.json") $out"
 }
 
 case_task_start_leaves_the_main_checkout_alone() {

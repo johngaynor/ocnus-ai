@@ -292,8 +292,10 @@ holder_elsewhere() {
 # Linear, and it is noted alone (holder_elsewhere). But for a run of the
 # card that has ended there (holder_ended): a run of it here holds the card
 # from then on, as one that task new or task start began, with --new, does
-# even when the run that ended had taken the card from here, and the
-# attachment's log keeps the rows of the run that ended. Nor does it write
+# even when the run that ended had taken the card from here. The attachment
+# then carries this machine's log alone, as at any hand-off here, since the
+# rows of the run that ended are no part of this run's, and a log with rows
+# this machine lacks would stop each hand-off after it. Nor does it write
 # when this machine released the card, nor when the attachment's log has
 # hand-offs this machine lacks, as once a pickup here stopped part way: the
 # write would lose them. It never fails: each thing that goes wrong is a
@@ -342,17 +344,6 @@ holder_sync() {
   [ -n "$step" ] || return 0
   if ! log=$(log_export "$name" "$card" "$me" 2>/dev/null) || [ -z "$log" ]; then
     holder_note "could not read $card's hand-offs in $STORE, so its attachment in Linear was not brought up to date."
-    return 0
-  fi
-  # The log of a run that ended on another machine stays in the attachment,
-  # with the rows of this one, oldest first: each row by where it was first
-  # recorded and its id there, once.
-  if [ "$claim" = true ] && ! log=$(jq -c --argjson mine "$log" '
-      ((.log // "[]") | (fromjson? // []) | if type == "array" then map(select(type == "object")) else [] end) as $was
-      | ($mine | map({origin, id})) as $have
-      | [$was[] | select({origin, id} as $k | any($have[]; . == $k) | not)] + $mine
-      | sort_by(.at // "")' <<< "$old" 2>/dev/null); then
-    holder_note "could not put $card's attachment together, so it was not brought up to date in Linear."
     return 0
   fi
   # A build card's repos, once its task is made: each with its commits on
@@ -478,16 +469,25 @@ holder_repos() {
 # begins a run of the card, as task new, task start and the chain do, it
 # never stops one, and without it, it stops only a card taken from here.
 # It succeeds asking Linear nothing on a machine with no name or no key
-# (holder_on), and for a card whose latest row here is its handover
-# already, which the command's own checks leave alone; and with a note when
-# Linear cannot be asked, so that the command goes on as it would have.
+# (holder_on), and with a note when Linear cannot be asked, so that the
+# command goes on as it would have. A card whose latest row here is its
+# handover is left to the command's own checks, which refuse it; but with
+# --new, which begins a run of the card whatever its rows say, it stops,
+# as handed over (handed_over_why), unless Linear says the run of it there
+# has ended, asking nothing more and recording nothing.
 #   holder_check <space> <card ID, in upper case> [--new]
 holder_check() {
-  local name=$1 card=$2 new=0 me meta holder
+  local name=$1 card=$2 new=0 me='' meta='' holder=''
   [ "${3:-}" != --new ] || new=1
   HOLDER_WHY=''
+  if handed_over "$name" "$card"; then
+    [ "$new" = 1 ] || return 0
+    HOLDER_WHY="$(handed_over_why "$name" "$card")"
+    holder_on >/dev/null && meta=$(holder_read "$card" 2>/dev/null) && [ -n "$meta" ] && holder_ended "$meta" || return 1
+    HOLDER_WHY=''
+    return 0
+  fi
   me=$(holder_on) || return 0
-  ! handed_over "$name" "$card" || return 0
   if ! meta=$(holder_read "$card" 2>&1); then
     holder_note "could not ask Linear who holds $card, so it is taken to be this machine's still: $(first_sentence "$meta")."
     return 0

@@ -56,7 +56,8 @@ case_task_new_makes_no_task_folder() {
 
 # task new asks Linear who holds the card before it opens anything: a card
 # mac-b holds, which it took nothing from here, gets no tab and no row, and
-# nothing is written in Linear.
+# nothing is written in Linear. Nor does a card handed over from here, which
+# mac-b took, while its run there has not ended.
 case_task_new_stops_at_a_card_another_machine_holds() {
   card_demo
   local out
@@ -69,6 +70,17 @@ case_task_new_stops_at_a_card_another_machine_holds() {
   [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab or started an agent: $(cat "$TMP/herdr-calls.log")"
   [ "$(store_q "select count(*) from handoffs where card = 'ABC-122'")" = 0 ] || fail "recorded a row of ABC-122's"
   [ -z "$(attachments_sent)" ] || fail "wrote in Linear: $(attachments_sent)"
+  store_q "insert into handoffs (at, space, card, step, status, summary)
+    values ('2026-12-08T09:00:00Z', 'demo', 'ABC-122', 'handover', 'done', 'Handed over by mac-a.')" >/dev/null
+  taken_by_b ABC-122
+  linear_afresh
+  out=$("$E" task new demo ABC-122 2>&1) && fail "task new exited zero for a card handed over from here: $out"
+  case $out in
+    *'ABC-122 was handed over to another machine, so this machine leaves it alone until it is picked up here again with task pickup (see: ocnus task log demo ABC-122). Nothing was started.') ;;
+    *) fail "did not say the card was handed over: $out" ;;
+  esac
+  [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab or started an agent for a card handed over: $(cat "$TMP/herdr-calls.log")"
+  [ "$(store_q "select count(*) from handoffs where card = 'ABC-122'")" = 1 ] || fail "recorded more of ABC-122"
 }
 
 case_task_new_selects_an_open_space() {
