@@ -19,7 +19,7 @@ Any other call gets nothing from it, and runs as it would have.
 - **Merging:** `gh pr merge` with any flags, `gh api` on a pull request's merge path, `repos/<owner>/<repo>/pulls/<n>/merge`, with any method but `GET`, and `gh api graphql` with a `mergePullRequest` mutation.
   On GitLab, it denies `glab mr merge` and its alias `glab mr accept` with any flags, since either merges at once or turns on auto-merge, which it does by default.
   It also denies `glab api` on a merge request's merge path, `…/merge_requests/<iid>/merge`, with any method but `GET`, and `glab api` on GitLab's GraphQL endpoint, such as `glab api graphql`, with a `mergeRequestAccept` mutation.
-  It reads the endpoint as GitLab routes it, so it denies a path with a format such as `.json` after it, or with a character written as `%XX`, too.
+  It reads the endpoint as GitLab routes it, so it denies a path with a format such as `.json` after it, with a character written as `%XX`, or with a `/` doubled or at its end, too.
 - **Turning on auto-merge:** `gh pr merge --auto`, `gh repo edit --enable-auto-merge` but `--enable-auto-merge=false`, `gh api graphql` with an `enablePullRequestAutoMerge` mutation, and `gh api` with a field `allow_auto_merge=` that is not `false`.
   On GitLab, where a push can turn on auto-merge, it denies `git push` with the push option `merge_request.auto_merge` or `merge_request.merge_when_pipeline_succeeds`, whatever its value.
   It finds the option given with `-o` or `--push-option` in any form `git` takes, such as `-o merge_request.auto_merge`, `-omerge_request.auto_merge`, `-fo merge_request.auto_merge`, `--push-option=merge_request.auto_merge` or `--push-opt merge_request.auto_merge`.

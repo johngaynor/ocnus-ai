@@ -80,7 +80,9 @@ EOF
 
 # Merging a merge request on GitLab is denied, with glab mr merge, or its
 # alias accept, with any flags and in any form the shell runs it, and with
-# glab api's REST merge or GraphQL's mergeRequestAccept.
+# glab api's REST merge or GraphQL's mergeRequestAccept, its endpoint read as
+# GitLab routes it: with a format such as .json, a %XX, or a / doubled or at
+# its end.
 case_rules_deny_glab_merging() {
   env_file
   local c
@@ -110,6 +112,14 @@ glab api -X PUT projects/7/merge_requests/12/merg%65
 glab api graphql -f query='mutation { mergeRequestAccept(input: {projectPath: "g/p", iid: "12", sha: "abc"}) { errors } }'
 glab api 'https://gitlab.com/api/graphql?x=1' -f query='mutation { mergeRequestAccept(input: {projectPath: "g/p", iid: "12", sha: "abc"}) { errors } }'
 glab api api/graphql.json -f query='mutation { mergeRequestAccept(input: {projectPath: "g/p", iid: "12", sha: "abc"}) { errors } }'
+glab api -X PUT projects/7/merge_requests/12//merge
+glab api -X PUT projects/7/merge_requests//12/merge
+glab api -X PUT projects/7/merge_requests/12/merge//
+glab api -X PUT projects/7/merge_requests/12/merge.json/
+glab api -X PUT projects/7/merge_requests/12/merge%2F
+glab api -X PUT https://gitlab.com/api/v4/projects/7//merge_requests/12//merge
+glab api api/graphql// -f query='mutation { mergeRequestAccept(input: {projectPath: "g/p", iid: "12", sha: "abc"}) { errors } }'
+glab api https://gitlab.com//api//graphql -f query='mutation { mergeRequestAccept(input: {projectPath: "g/p", iid: "12", sha: "abc"}) { errors } }'
 EOF
 }
 
@@ -146,9 +156,10 @@ EOF
 }
 
 # Calls that only come near the GitLab rules run: reading a merge request,
-# opening one, reading one or asking whether it merged with glab api, a
-# note that names mergeRequestAccept, a plain push, a push with any other
-# push option or with the words after --, and a search for the words.
+# opening one, reading one, asking whether it merged or changing its title
+# with glab api, a note that names mergeRequestAccept, a plain push, a push
+# with any other push option or with the words after --, and a search for
+# the words.
 case_rules_let_gitlab_near_misses_run() {
   env_file
   local c
@@ -164,6 +175,8 @@ glab api projects/:id/merge_requests/12/merge
 glab api -X GET projects/:id/merge_requests/12/merge
 glab api -iX GET projects/:id/merge_requests/12/merge
 glab api -X=GET projects/:id/merge_requests/12/merge
+glab api projects/7/merge_requests/12//merge/
+glab api -X PUT projects/7/merge_requests/12// -f title=x
 glab api -X POST projects/:id/merge_requests/12/notes -f body=mergeRequestAccept
 glab api projects/:id/merge_requests/12/merge_ref
 glab api graphql -f query='query { project(fullPath: "g/p") { mergeRequest(iid: "12") { state } } }'

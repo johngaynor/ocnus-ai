@@ -28,7 +28,8 @@
 #     GET (glab's own is GET, or POST once a field, a form or --input is
 #     given); glab api on GitLab's graphql endpoint with a word that holds
 #     mergeRequestAccept. glab api's endpoint is read as GitLab routes it,
-#     with each %XX decoded and a format such as .json after its path.
+#     with each %XX decoded, each run of / taken as one, a / at its end
+#     dropped, and a format such as .json after its path.
 #   - auto-merge: gh pr merge --auto; gh repo edit --enable-auto-merge but
 #     =false; gh api graphql with a word that holds enablePullRequestAutoMerge;
 #     gh api with a field allow_auto_merge= that is not false. On GitLab: git
@@ -281,9 +282,11 @@ sub api_call {
 
 # The rule a glab api call breaks, from its arguments after api, or nothing.
 # Its endpoint is read as GitLab routes it: with each %XX decoded, since the
-# routes of GitLab's API match a character in that form too, and with a
-# format such as .json after its path, which they take, as does the Rails
-# route of its GraphQL endpoint.
+# routes of GitLab's API match a character in that form too; with each run
+# of / in its path taken as one, and a / at its end dropped, as Rails and
+# Grape normalize a path before they route it; and with a format such as
+# .json after its path, which they take, as does the Rails route of its
+# GraphQL endpoint.
 sub glab_api {
   my @args = @_;
   my %value = map { $_ => 1 } qw(-X --method -F --field -f --raw-field --form -H --header --input
@@ -292,7 +295,11 @@ sub glab_api {
   my ($endpoint, $method) = api_call(\%value, \%body, @args);
   return unless defined $endpoint;
   (my $path = $endpoint) =~ s/%([0-9A-Fa-f]{2})/chr hex $1/ge;
-  my $end = qr{(?:\.[^/?#]*)?/?(?:[?#].*)?\z}s;
+  my ($route, $rest) = $path =~ /\A([^?#]*)(.*)\z/s;
+  $route =~ s{/+}{/}g;
+  $route =~ s{/\z}{};
+  $path = $route . $rest;
+  my $end = qr{(?:\.[^/?#]*)?(?:[?#].*)?\z}s;
   return 'merge' if $path =~ m{(?:\A|/)graphql$end}i && (join "\n", @args) =~ /mergeRequestAccept/;
   return 'merge' if uc($method) ne 'GET' && $path =~ m{(?:\A|/)projects/.+/merge_requests/[^/?#]+/merge$end}s;
   return;
