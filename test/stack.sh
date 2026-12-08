@@ -464,6 +464,45 @@ case_stack_starts_a_slice_on_the_slice_it_needs_that_needs_the_other() {
   [ "$cost" -le 10000 ] || fail "the question costs $cost, over Linear's cap of 10,000"
 }
 
+# A slice's slice below needs every other slice that blocks the slice, done
+# or not, and archived or not: ABC-103 needs ABC-101 and ABC-102, ABC-102
+# needs ABC-101 and has passed its review step, and ABC-101 is done and
+# archived, which archives its relations at both ends. Linear leaves an
+# archived relation out of a list that does not ask for archived ones
+# (linear_hides_archived), and stack_needs asks for them, so it reads that
+# ABC-102 needs ABC-101, as the blockers of ABC-103 have it, and as `task ls`
+# does. The watch's pass starts ABC-103 on ABC-102's branch, and the question
+# costs no more than Linear lets one cost. Before this change stack_needs read
+# that ABC-102 needs nothing, so the pass and `task start` held ABC-103 on
+# ABC-102, though `task ls` showed it ready to start.
+case_stack_starts_a_slice_on_the_slice_it_needs_when_the_one_it_needs_is_archived() {
+  local both n cost
+  stacked_demo
+  commit_in "$W2" two.txt
+  git -C "$W2" push -q -u origin "$B2"
+  both=$(slice_below ABC-101 Done | jq -c --argjson two "$(slice_below ABC-102)" '. + $two')
+  ANSWERS=()
+  above_answer ABC-102 "[$(waiting_card ABC-103 Todo "$both" both ABC-100)]"
+  ANSWERS+=("$(needs_answer '{"ABC-102":["ABC-101"]}')"
+    "$(blocked_card_answer ABC-103 'Third slice' feat Todo "$both" ABC-100)"
+    "$(needs_answer '{"ABC-102":["ABC-101"]}')"
+    "$(move_answer ABC-103 Todo)" "$(moved_answer 'In Progress')")
+  linear_next "$(archived_in "${ANSWERS[0]}" ABC-101)" "$(archived_in "${ANSWERS[1]}" ABC-101)" \
+    "$(archived_in "${ANSWERS[2]}" ABC-101)" "$(archived_in "${ANSWERS[3]}" ABC-101)" "${ANSWERS[@]:4}"
+  linear_hides_archived
+  reviewed ABC-102
+  pr_waits ABC-102 "$PR2"
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_of "$B2" "$PR2" OPEN "$B1")"
+  rm -f "$TMP/curl-calls.log"
+  merges_pass
+  case $MERGES_OUT in *'ABC-103 was started'*) ;; *) fail "the pass did not start ABC-103: $MERGES_OUT" ;; esac
+  [ "$(head_of "$W3" 2>&1)" = "$(head_of "$W2")" ] || fail "ABC-103's branch was not cut from ABC-102's: $MERGES_OUT"
+  n=$(curl_calls | grep -n 'IssueFilter' | head -1 | cut -d: -f1)
+  [ -n "$n" ] || fail "the pass did not ask Linear what blocks ABC-102: $(curl_calls)"
+  cost=$(sent_body "$n" | question_cost 2>&1) || fail "could not count the question's cost: $cost"
+  [ "$cost" -le 10000 ] || fail "the question costs $cost, over Linear's cap of 10,000"
+}
+
 # Where Linear cannot say what blocks the slices that may be a slice's slice
 # below, the slice is neither started nor told it is held: ABC-103 needs
 # ABC-101 and ABC-102, both past their review steps, and Linear answers the
