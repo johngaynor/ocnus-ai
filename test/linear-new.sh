@@ -31,12 +31,21 @@ new_team() {
     {data: {teams: {nodes: [{id: ("team-" + ($key | ascii_downcase)), key: $key, states: {nodes: $states}}]}}}'
 }
 # Linear's answer to making the card: ABC-$1, titled $2, in the status
-# whose id is $3 and name $4 (Backlog when they are left out).
+# whose id is $3 and name $4 (Backlog when they are left out or empty), with
+# the labels $5, a JSON list, or none when it is left out.
 new_made() {
-  jq -cn --arg n "$1" --arg title "$2" --arg sid "${3:-s-backlog}" --arg sname "${4:-Backlog}" '
+  jq -cn --arg n "$1" --arg title "$2" --arg sid "${3:-s-backlog}" --arg sname "${4:-Backlog}" --argjson labels "${5:-[]}" '
     {data: {issueCreate: {success: true, issue: {id: ("uuid-" + $n), identifier: ("ABC-" + $n), title: $title,
-      url: ("https://linear.app/x/issue/ABC-" + $n + "/export-orders-as-csv"), state: {id: $sid, name: $sname}}}}}'
+      url: ("https://linear.app/x/issue/ABC-" + $n + "/export-orders-as-csv"), state: {id: $sid, name: $sname},
+      labels: {nodes: $labels}}}}}'
 }
+# Team ABC's quick label in the Flow group, as Linear lists it when asked
+# for the label, and as a card that has it lists it among its labels.
+NEW_QUICK='[{"id":"abc-quick","name":"quick","team":{"key":"ABC"}}]'
+QUICK_ON='[{"id":"abc-quick","name":"quick","parent":{"name":"Flow"}}]'
+# Linear's answer when linear new --flow quick asks for the quick label of
+# the Flow group: the labels $1, a JSON list, NEW_QUICK when it is left out.
+new_flow() { jq -cn --argjson labels "${1:-$NEW_QUICK}" '{data: {issueLabels: {nodes: $labels}}}'; }
 # Every issueCreate sent, one line each: the card's input.
 new_inputs() {
   local n=1 count
@@ -61,7 +70,7 @@ case_linear_new_makes_a_card_in_the_teams_backlog() {
   [ "$(curl_count)" = 2 ] || fail "asked Linear $(curl_count) times, not twice: $(curl_calls)"
   [ "$(sent_body 1 | jq -c '.variables')" = '{"team":"ABC"}' ] || fail "did not ask for the team by its key: $(sent_body 1)"
   # Linear refuses the question as too complex unless it asks for one team.
-  sent_body 1 | jq -r .query | grep -q 'teams(first: 1,' ||
+  grep -q 'teams(first: 1,' <<<"$(sent_body 1 | jq -r .query)" ||
     fail "did not ask for one team, which Linear refuses as too complex: $(sent_body 1 | jq -r .query)"
   [ "$(new_inputs)" = "$(jq -cn --arg title "$NEW_TITLE" --arg body "$NEW_BODY" \
     '{teamId: "team-abc", stateId: "s-backlog", title: $title, description: $body}')" ] ||
@@ -92,24 +101,34 @@ case_linear_new_json_is_one_line_a_program_can_read() {
 # asked for with no page size, counted as 50 teams, each with 250 statuses.
 # The rule is checked first on a question whose cost is worked out here: 50
 # teams, each with 3 statuses of two fields, cost 1 + 50 * (1 + 0.1 + (1 +
-# 3 * (1 + 0.2))), which is 286.
+# 3 * (1 + 0.2))), which is 286. Each question is checked without --flow,
+# then with --flow quick, which asks for the label and the card's labels too.
 case_linear_new_keeps_each_question_within_linears_cap() {
-  local rule='{ teams { nodes { id states(first: 3) { nodes { id name } } } } }' n=1 cost count
+  local rule='{ teams { nodes { id states(first: 3) { nodes { id name } } } } }' n=1 cost count flow=''
   cost=$(jq -cn --arg q "$rule" '{query: $q}' | question_cost 2>&1)
   [ "$cost" = 286 ] || fail "question_cost counts $cost for 50 teams of 3 statuses, not 286: $rule"
   listed_demo
-  linear_answers "$(new_team ABC)" "$(new_made 130 "$NEW_TITLE")"
-  printf '%s\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" >/dev/null 2>"$TMP/err" ||
-    fail "linear new exited non-zero: $(cat "$TMP/err")"
-  count=$(curl_count)
-  [ "$count" -gt 0 ] || fail "asked Linear nothing"
-  while [ "$n" -le "$count" ]; do
-    if ! cost=$(sent_body "$n" | question_cost 2>&1); then
-      fail "could not count the cost of question $n: $cost"
-    elif [ "$cost" -gt 10000 ]; then
-      fail "question $n would cost $cost, over Linear's cap of 10,000: $(sent_body "$n" | jq -r .query)"
+  for flow in '' quick; do
+    if [ -z "$flow" ]; then
+      fresh_answers "$(new_team ABC)" "$(new_made 130 "$NEW_TITLE")"
+      printf '%s\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" >/dev/null 2>"$TMP/err" ||
+        fail "linear new exited non-zero: $(cat "$TMP/err")"
+    else
+      fresh_answers "$(new_flow)" "$(new_team ABC)" "$(new_made 130 "$NEW_TITLE" '' '' "$QUICK_ON")"
+      printf '%s\n' "$NEW_BODY" | "$E" linear new demo --flow quick "$NEW_TITLE" >/dev/null 2>"$TMP/err" ||
+        fail "linear new --flow quick exited non-zero: $(cat "$TMP/err")"
     fi
-    n=$((n + 1))
+    count=$(curl_count)
+    [ "$count" -gt 0 ] || fail "asked Linear nothing${flow:+ with --flow $flow}"
+    n=1
+    while [ "$n" -le "$count" ]; do
+      if ! cost=$(sent_body "$n" | question_cost 2>&1); then
+        fail "could not count the cost of question $n${flow:+ with --flow $flow}: $cost"
+      elif [ "$cost" -gt 10000 ]; then
+        fail "question $n${flow:+ with --flow $flow} would cost $cost, over Linear's cap of 10,000: $(sent_body "$n" | jq -r .query)"
+      fi
+      n=$((n + 1))
+    done
   done
 }
 
@@ -427,4 +446,133 @@ case_linear_new_says_which_relations_are_recorded_when_one_fails() {
     *) fail "did not say the card is in another status, and related to neither card: $out" ;;
   esac
   [ -z "$(sent_inputs issueRelationCreate)" ] || fail "related a card Linear made otherwise than asked: $(sent_inputs issueRelationCreate)"
+}
+
+# --- the quick label: linear new --flow quick -------------------------------
+
+# With --flow quick, the quick label of the Flow group is asked for before
+# anything is made, once the cards given with --related are read: by its
+# name and its group, the team's or the workspace's, with the filter linear
+# type finds a type with. The card is made with it, in labelIds, and the
+# label is read back from Linear's answer. A line after the link says the
+# card has it, and --json gives "flow":"quick", before "related". The value
+# may be in any case. The team's label is taken before the workspace's,
+# another team's never, and the workspace's when the team has none.
+case_linear_new_flow_quick_puts_the_quick_label_on() {
+  local query
+  listed_demo
+  linear_answers "$(new_flow)" "$(new_team ABC)" "$(new_made 130 "$NEW_TITLE" '' '' "$QUICK_ON")"
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --flow quick "$NEW_TITLE" 2>"$TMP/err") ||
+    fail "linear new --flow quick exited non-zero: $(cat "$TMP/err")"
+  [ "$(curl_count)" = 3 ] || fail "asked Linear $(curl_count) times, not 3: $(curl_calls)"
+  [ "$(sent_body 1 | jq -c '.variables')" = '{"team":"ABC","label":"quick","group":"Flow"}' ] ||
+    fail "did not ask for the quick label of the Flow group first: $(sent_body 1)"
+  query=$(sent_body 1 | jq -r .query | tr -s ' \n' '  ')
+  case $query in
+    *'issueLabels(first: 50, filter: {name: {eq: $label}, parent: {name: {eq: $group}}, or: [{team: {key: {eq: $team}}}, {team: {null: true}}]})'*) ;;
+    *) fail "did not ask for the label in the group, the team's or the workspace's alone: $query" ;;
+  esac
+  [ "$(sent_body 2 | jq -c '.variables')" = '{"team":"ABC"}' ] || fail "did not ask for the team next: $(sent_body 2)"
+  [ "$(new_inputs)" = "$(jq -cn --arg title "$NEW_TITLE" --arg body "$NEW_BODY" \
+    '{teamId: "team-abc", stateId: "s-backlog", title: $title, description: $body, labelIds: ["abc-quick"]}')" ] ||
+    fail "did not make the card with the quick label: $(new_inputs)"
+  [ "$out" = "Made ABC-130 in Backlog: $NEW_TITLE
+https://linear.app/x/issue/ABC-130/export-orders-as-csv
+ABC-130 has the quick label of the Flow group" ] || fail "did not say what it made and that it has the label: $out"
+  fresh_answers "$(block_read ABC-1)" "$(new_flow)" "$(new_team ABC)" "$(new_made 130 "$NEW_TITLE" '' '' "$QUICK_ON")" \
+    "$(related_made 130 ABC-1)"
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --json --flow Quick --related ABC-1 "$NEW_TITLE" 2>"$TMP/err") ||
+    fail "linear new --json --flow Quick --related exited non-zero: $(cat "$TMP/err")"
+  [ "$(sent_body 1 | jq -c '.variables')" = '{"team":"ABC","number":1}' ] || fail "did not read the related card first: $(sent_body 1)"
+  [ "$(sent_body 2 | jq -c '.variables')" = '{"team":"ABC","label":"quick","group":"Flow"}' ] ||
+    fail "did not ask for the label once the related card was read: $(sent_body 2)"
+  [ "$out" = "{\"id\":\"ABC-130\",\"title\":\"$NEW_TITLE\",\"status\":\"Backlog\",\"url\":\"https://linear.app/x/issue/ABC-130/export-orders-as-csv\",\"flow\":\"quick\",\"related\":\"ABC-1\"}" ] ||
+    fail "the JSON is: $out"
+  [ ! -s "$TMP/err" ] || fail "said something on stderr: $(cat "$TMP/err")"
+  fresh_answers "$(new_flow '[{"id":"xyz-quick","name":"quick","team":{"key":"XYZ"}},{"id":"ws-quick","name":"quick","team":null},{"id":"abc-quick","name":"quick","team":{"key":"ABC"}}]')" \
+    "$(new_team ABC)" "$(new_made 130 "$NEW_TITLE" '' '' "$QUICK_ON")"
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --flow quick "$NEW_TITLE" 2>&1) ||
+    fail "linear new --flow quick exited non-zero with the team's and the workspace's label: $out"
+  [ "$(new_inputs | jq -c .labelIds)" = '["abc-quick"]' ] || fail "did not take the team's label first: $(new_inputs)"
+  fresh_answers "$(new_flow '[{"id":"xyz-quick","name":"quick","team":{"key":"XYZ"}},{"id":"ws-quick","name":"quick","team":null}]')" \
+    "$(new_team ABC)" "$(new_made 130 "$NEW_TITLE" '' '' '[{"id":"ws-quick","name":"quick","parent":{"name":"Flow"}}]')"
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --flow quick "$NEW_TITLE" 2>&1) ||
+    fail "linear new --flow quick exited non-zero with the workspace's label alone: $out"
+  [ "$(new_inputs | jq -c .labelIds)" = '["ws-quick"]' ] || fail "did not take the workspace's label: $(new_inputs)"
+}
+
+# With no quick label in a Flow group, neither the team's nor the
+# workspace's, as when only another team has one, --flow quick makes
+# nothing: it stops once Linear says so, before it asks for the team, and
+# says how to make the group and its label in Linear. An answer it cannot
+# read makes nothing either.
+case_linear_new_flow_quick_without_a_flow_group_makes_nothing() {
+  local labels
+  listed_demo
+  for labels in '[]' '[{"id":"xyz-quick","name":"quick","team":{"key":"XYZ"}}]'; do
+    fresh_answers "$(new_flow "$labels")"
+    out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --flow quick "$NEW_TITLE" 2>&1) &&
+      fail "made a card with no quick label to put on it, when Linear listed: $labels"
+    case $out in
+      *'neither team ABC nor the workspace has a quick label in a label group called Flow, so the card was not made'*'make a label group called Flow with a label called quick in it'*) ;;
+      *) fail "did not say how to make the Flow group, when Linear listed $labels: $out" ;;
+    esac
+    [ "$(curl_count)" = 1 ] || fail "went on to ask Linear $(curl_count) times with no label: $(curl_calls)"
+    made_nothing "no Flow group, when Linear listed $labels"
+  done
+  fresh_answers '{"data":{"issueLabels":null}}'
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --flow quick "$NEW_TITLE" 2>&1) &&
+    fail "made a card when Linear's answer for the label could not be read: $out"
+  case $out in *"Linear's answer was not one ocnus can read"*'Nothing was made'*) ;; *) fail "did not say the answer could not be read: $out" ;; esac
+  made_nothing "an answer for the label it cannot read"
+}
+
+# --flow takes quick alone, and anything else is refused before Linear is
+# asked: research, a card's type and no label of the Flow group, with how to
+# set that type, a value it does not know, and none at all.
+case_linear_new_refuses_a_flow_other_than_quick() {
+  listed_demo
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --flow research "$NEW_TITLE" 2>&1) && fail "took --flow research: $out"
+  case $out in
+    *"'research' is not a label of the Flow group"*'ocnus linear type <card> research'*'--flow takes quick alone'*'Nothing was made'*) ;;
+    *) fail "did not say research is a type, and how to set it: $out" ;;
+  esac
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --flow slow "$NEW_TITLE" 2>&1) && fail "took --flow slow: $out"
+  case $out in
+    *"'slow' is not a label of the Flow group"*'--flow takes quick alone'*'Nothing was made'*) ;;
+    *) fail "did not say --flow takes quick alone: $out" ;;
+  esac
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" --flow 2>&1) && fail "took --flow with nothing after it: $out"
+  case $out in *'usage: ocnus linear new'*'[--flow quick]'*) ;; *) fail "did not give the usage: $out" ;; esac
+  [ "$(curl_count)" = 0 ] || fail "asked Linear before refusing: $(curl_calls)"
+}
+
+# Once the card is made, an answer that shows it without the quick label of
+# the Flow group, with no labels, another label of the group, or a label
+# called quick that is not the one asked for, says so, with the card's ID
+# and link and that running it again would make it twice, prints nothing on
+# stdout and exits non-zero. A card made so is related to nothing, which it
+# says.
+case_linear_new_says_when_the_card_is_made_without_the_quick_label() {
+  local labels
+  listed_demo
+  for labels in '[]' '[{"id":"abc-slow","name":"slow","parent":{"name":"Flow"}}]' \
+      '[{"id":"other-quick","name":"quick","parent":{"name":"Other"}}]'; do
+    fresh_answers "$(new_flow)" "$(new_team ABC)" "$(new_made 130 "$NEW_TITLE" '' '' "$labels")"
+    out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --json --flow quick "$NEW_TITLE" 2>"$TMP/err") &&
+      fail "exited zero when the card was made with the labels: $labels"
+    [ -z "$out" ] || fail "printed on stdout with the card made without the label: $out"
+    case $(cat "$TMP/err") in
+      *'Linear made ABC-130, but its answer shows it without the quick label of the Flow group'*'https://linear.app/x/issue/ABC-130/export-orders-as-csv'*'twice'*) ;;
+      *) fail "did not say the card was made without the label, with its link, when it had $labels: $(cat "$TMP/err")" ;;
+    esac
+  done
+  fresh_answers "$(block_read ABC-1)" "$(new_flow)" "$(new_team ABC)" "$(new_made 130 "$NEW_TITLE")"
+  out=$(printf '%s\n' "$NEW_BODY" | "$E" linear new demo --flow quick --related ABC-1 "$NEW_TITLE" 2>&1) &&
+    fail "exited zero with the card made without the label: $out"
+  case $out in
+    *'without the quick label of the Flow group'*'twice'*'not related to ABC-1'*) ;;
+    *) fail "did not say the card was made without the label, and not related: $out" ;;
+  esac
+  [ -z "$(sent_inputs issueRelationCreate)" ] || fail "related a card made without the label: $(sent_inputs issueRelationCreate)"
 }

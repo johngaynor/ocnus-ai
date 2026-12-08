@@ -13,12 +13,13 @@
 // sub-issues, whether it is held and its stack, which a slice's row in
 // Linear says under its title. `ocnus task log <space> --json` gives each
 // card with hand-offs the step it stands on, whether it is running or
-// parked, its word, the word's mark, its need, the card it is built on, how
-// long it has been so and what its agents have used in all, and the steps
-// in order, with its counts. This mod joins the two by card ID and draws
-// them. It holds no rules about steps, agents or hand-offs: which cards are
-// running or parked, each one's word and colour, the order of need and the
-// card each is built on all arrive from the command. order.js puts the rows
+// parked, its word, the word's mark, its need, the card it is built on,
+// whether its agent is out of date, how long it has been so and what its
+// agents have used in all, and the steps in order, with its counts. This mod
+// joins the two by card ID and draws them. It holds no rules about steps,
+// agents or hand-offs: which cards are running or parked, each one's word
+// and colour, the order of need, the card each is built on and whether its
+// agent is out of date all arrive from the command. order.js puts the rows
 // of Agents in order from them, a stack together, and says how far in each
 // row starts.
 //
@@ -42,7 +43,10 @@
 // <space> <card>` as the Cards panel's Start does. A row of Agents whose
 // card the log says can be closed has Close, which runs `ocnus task close
 // <space> <card> --detach` to put its agent's session away, and reads
-// Closing… while a close waits for the card.
+// Closing… while a close waits for the card. The row of a running card
+// whose agent the log says is out of date, as it started before its phase's
+// profile last changed, says so under its title, with the command that
+// starts it afresh, `ocnus task restart <space> <card>`.
 //
 // While the Dashboard shows, a Herdr space of its own whose folder `ocnus
 // space ls --json` gives under the key dashboard, the list has every space:
@@ -127,13 +131,12 @@ const colors = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2,
 // that the cards do not list, a row with tokens and rows without, a row that
 // can be closed and one whose close waits, a stack of three running cards,
 // ABC-17 built on ABC-12 and that on ABC-9, ABC-15, built on a card that is
-// not running, and ABC-23, parked, which is not running and has a row. The
-// cards give a card being started, a held card in Todo and one in Backlog,
-// which is not approved yet, an approved card in grey, one a team's map
-// keeps in Backlog, which has no Start, a
-// running parent, a parent with no agent that is not in the list, a stack of
-// two slices, the lower one that can be merged now, and cards with no
-// parent.
+// not running, whose agent is out of date, and ABC-23, parked, which is not
+// running and has a row. The cards give a card being started, a held card in
+// Todo and one in Backlog, which is not approved yet, an approved card in
+// grey, one a team's map keeps in Backlog, which has no Start, a running
+// parent, a parent with no agent that is not in the list, a stack of two
+// slices, the lower one that can be merged now, and cards with no parent.
 const SAMPLE_STEPS = ["define", "plan", "breakdown", "start", "refresh", "build", "review", "pr"];
 const SAMPLE_LOG = {
   steps: SAMPLE_STEPS,
@@ -146,7 +149,7 @@ const SAMPLE_LOG = {
       agent: null, tokens: { total: 1200000, short: "1.2M" } },
     { card: "ABC-15", stand: "review", running: true, below: "ABC-19", word: "Permission", mark: "needs-human", need: 1,
       for: "20m 00s", agent: { state: "blocked", kind: "permission", label: "agent waiting on a permission prompt", for: "1m 10s" },
-      tokens: null },
+      tokens: null, outdated: true },
     { card: "ABC-22", stand: "breakdown", running: true, word: "Approve?", mark: "needs-human", need: 1, for: "3m 05s",
       agent: null, tokens: { total: 640000, short: "640k" } },
     { card: "ABC-14", stand: "plan", running: true, word: "Asking", mark: "needs-human", need: 1, for: "6m 40s",
@@ -325,12 +328,13 @@ function parentLine(k) {
 }
 
 // The row of a running or parked card: its ID and title, with the line
-// about its parent when `withParent`, and its steps, word, time and tokens,
-// as the log gives them. `k` is the card as `task ls` lists it, or null. A
-// parked card's row resumes it before it opens it (openRow).
+// about its parent when `withParent`, whether its agent is out of date, and
+// its steps, word, time and tokens, as the log gives them. `k` is the card as
+// `task ls` lists it, or null. A parked card's row resumes it before it
+// opens it (openRow).
 function runningRow(c, k, steps, withParent) {
   return {
-    id: c.card, title: k?.title ?? "", parent: withParent && k ? parentLine(k) : null,
+    id: c.card, title: k?.title ?? "", parent: withParent && k ? parentLine(k) : null, outdated: c.outdated === true,
     steps, at: steps.indexOf(c.stand), box: c.mark ?? null, tip: c.stand ?? "",
     word: c.word ?? "", tone: c.mark ?? null,
     time: c.agent?.for ?? c.for ?? "", tok: tokens(c), opens: true, resumes: c.parked === true,
@@ -1032,17 +1036,19 @@ export default class CardList extends View {
   // on, which `wide` makes room for in Linear. In Agents, the row of a card
   // drawn under the card it is built on starts further in, by its depth, and
   // is in all else the row it would be alone. The line under the title
-  // starts with the card it is built on when its row is not under that
-  // card's, as `on ABC-9`, before the line about its parent. Only a running
-  // or parked card's row has a click, which opens its agent, a parked card's
-  // once it has resumed it (openRow), and it is drawn selected while its
-  // agent is the one open. A parked card's row has no Close: the log gives
-  // it none. A row that matches the search has a border in the accent colour
-  // (search.js), which the rows shown with it do not.
+  // starts with `out of date: ocnus task restart <space> <card>` when its
+  // card's agent is out of date, then the card it is built on when its row
+  // is not under that card's, as `on ABC-9`, then the line about its
+  // parent. Only a running or parked card's row has a click, which opens its
+  // agent, a parked card's once it has resumed it (openRow), and it is drawn
+  // selected while its agent is the one open. A parked card's row has no
+  // Close: the log gives it none. A row that matches the search has a border
+  // in the accent colour (search.js), which the rows shown with it do not.
   row(r, key, space, open, starting, wide, t) {
     const word = colors(t)[r.tone] ?? t.dim;
     const end = v_flex().w(wide ? 96 : 60).flex_none().items_end().justify_center().text_size(11.5).text_color(t.dim);
-    const under = [r.on ? `on ${r.on}` : null, r.parent].filter(Boolean).join(" · ");
+    const under = [r.outdated ? `out of date: ocnus task restart ${space} ${r.id}` : null, r.on ? `on ${r.on}` : null,
+      r.parent].filter(Boolean).join(" · ");
     return h_flex().id(key).flex_none().min_h(36).px(10).py(4).gap(10).items_center().rounded(8)
       .when(Boolean(r.hit), (el) => el.border_1().border_color(t.accent))
       .when(r.depth > 0, (el) => el.pl(10 + STACK_PX * r.depth))

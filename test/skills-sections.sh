@@ -55,7 +55,7 @@ case_each_skill_revises_its_section_with_replace() {
     esac
     grep -q -- '--replace' "$REPO/skills/$s/SKILL.md" || fail "$s never says how to revise its $section"
   done
-  grep -F '| Change the breakdown |' "$REPO/skills/sdlc-breakdown/SKILL.md" | grep -q -- '--replace' ||
+  grep -q -- '--replace' <<<"$(grep -F '| Change the breakdown |' "$REPO/skills/sdlc-breakdown/SKILL.md")" ||
     fail "sdlc-breakdown's change of the breakdown does not use --replace"
   grep -qF 'ocnus linear section <card ID> Breakdown --replace' "$REPO/skills/sdlc-breakdown/SKILL.md" ||
     fail "sdlc-breakdown does not replace the parent's Breakdown to add the sub-issue IDs"

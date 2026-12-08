@@ -797,9 +797,9 @@ case_runner_lists_the_runs_going() {
       ["b", $b, "wait", "waiting", null, 0, "0/2"]]' <<< "$out" >/dev/null ||
     fail "tests ls --json did not list the run having its turn, then the one waiting: $out"
   out=$("$E" tests ls 2>&1) || fail "tests ls exited non-zero: $out"
-  printf '%s\n' "$out" | grep -qE '^  a +its turn +[0-9][0-9dhms ]* ago +1/2 processors$' ||
+  grep -qE '^  a +its turn +[0-9][0-9dhms ]* ago +1/2 processors$' <<<"$out" ||
     fail "tests ls did not say the first run has its turn: $out"
-  printf '%s\n' "$out" | grep -qE '^  b +waiting +[0-9][0-9dhms ]* ago +0/2 processors$' ||
+  grep -qE '^  b +waiting +[0-9][0-9dhms ]* ago +0/2 processors$' <<<"$out" ||
     fail "tests ls did not say the second run is waiting: $out"
   : > "$FAKE/release"
   end_suite "$a" a

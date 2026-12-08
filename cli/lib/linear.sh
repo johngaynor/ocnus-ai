@@ -381,9 +381,11 @@ LIST_ASK=$LIST_DEFS'
 #     Triage, Backlog or Todo can be held, and a card that has started, as
 #     one in progress, never is. With stacking on, its slice below
 #     holds it no more once its review step has handed on to pr: the one of
-#     its own blockers not done yet that is among its parent's sub-issues and
-#     in $past, the cards past their review step in the space (stack.sh),
-#     when there is one such alone. waitsOn is the cards that hold it, its
+#     its own blockers among its parent's sub-issues, done or not, that
+#     STACK_BELOW_DEF takes, from $past, the cards past their review step in
+#     the space, and the blockers read of each card of the list, nor do those
+#     of them it needs that are past their review step too (stack.sh).
+#     waitsOn is the cards that hold it, its
 #     own blockers and then its parent's, each once, and none when it is not
 #     held.
 #   - blockersCut is true when blockers may be missing from that: the card
@@ -420,7 +422,9 @@ LIST_SHAPE=$LIST_DEFS'
       | from_entries) as $read
   | def none: {by: [], cut: false};
     def read($id): if ($id | type) == "string" and ($read | has($id)) then $read[$id] else {by: [], cut: true} end;
-    def detail:
+    ([$cards[] | select(.identifier | type == "string") | {key: .identifier, value: [read(.id).by[].id]}]
+      | from_entries) as $needs
+    | def detail:
       . as $card
       | (if .parent == null then null
          elif (.parent | type) == "object"
@@ -433,10 +437,9 @@ LIST_SHAPE=$LIST_DEFS'
       | ($waits or (unbegun and ($begun | not))) as $before
       | (if ((.inverseRelations.nodes? // []) | length) > 0 then read(.id) else none end) as $own
       | (if $parent != null and $before then read($parent.key) else none end) as $above
-      | ([$own.by[] | select(done | not)
-          | select(.id as $b | any($among[]; .id == $b) and any($past[]; . == $b))]
-         | if length == 1 then .[0].id else null end) as $below
-      | (reduce ($own.by[], $above.by[] | select((done | not) and .id != $below)) as $by ([];
+      | ([$own.by[] | select(.id as $b | any($among[]; .id == $b)) | {id, done: done}]
+         | freed($past; $needs)) as $freed
+      | (reduce ($own.by[], $above.by[] | select((done | not) and (.id as $b | any($freed[]; . == $b) | not))) as $by ([];
            if any(.[]; .id == $by.id) then . else . + [$by] end)) as $open
       | ($before and ($open | length) > 0) as $held
       | {parent: (if $parent == null then null
@@ -558,7 +561,7 @@ linear_open_cards() {
   past=$(stack_past | jq -c --arg space "$space" '.[$space] // []' 2>/dev/null) || past='[]'
   list=$(printf '%s\n' "$pages" |
     jq -cs --arg space "$space" --argjson teams "$teams" --argjson types "$OPEN_TYPES" --argjson detail "$detail" \
-      --argjson past "${past:-[]}" --argjson records "$records" "$LIST_SHAPE" 2>/dev/null) ||
+      --argjson past "${past:-[]}" --argjson records "$records" "$STACK_BELOW_DEF$LIST_SHAPE" 2>/dev/null) ||
     die "Linear's answer was not one ocnus can read."
   missing=$(printf '%s' "$list" | jq -r '.missing | join(", ")')
   [ -z "$missing" ] ||

@@ -19,7 +19,7 @@ case_handoff_moves_the_card_to_todo_on_approval() {
   [ "$out" = "$APPROVE_BLOCK" ] || fail "did not print the block back as it is: $out"
   [ "$(rows)" = 1 ] || fail "expected one row, got $(rows)"
   [ "$(curl_count)" = 2 ] || fail "asked Linear $(curl_count) times, not 2: $(curl_calls)"
-  curl_calls | head -n 1 | grep -qF 'children' || fail "did not ask Linear for the card's sub-issues: $(curl_calls | head -n 1)"
+  grep -qF 'children' <<<"$(curl_calls | head -n 1)" || fail "did not ask Linear for the card's sub-issues: $(curl_calls | head -n 1)"
   case $(changes_sent) in
     *'"id":"id-ABC-122"'*'"stateId":"s-todo"'*) ;;
     *) fail "did not move the card to Todo: $(changes_sent)" ;;
@@ -136,7 +136,7 @@ ABC-124 $no" ] || fail "did not say what happened to each card: $(cat "$TMP/err"
   [ "$(q 'select count(*) from handoffs where id = 2 and flags is null')" = 1 ] ||
     fail "kept flags for an approval that moved every card: $(q 'select flags from handoffs where id = 2')"
   out=$("$E" task log demo ABC-122) || fail "task log exited non-zero: $out"
-  printf '%s\n' "$out" | sed -n 2p | grep -Eq '  breakdown  done, then start$' ||
+  grep -Eq '  breakdown  done, then start$' <<<"$(sed -n 2p <<<"$out")" ||
     fail "the log does not show the approval: $out"
   [ "$(printf '%s\n' "$out" | sed -n 4p)" = "    flags: $kept" ] ||
     fail "the log does not show the cards not moved under the approval: $out"
@@ -217,7 +217,7 @@ SETTING_LINE='    approved: by the setting (ocnus approval --breakdown off), not
 
 # Does the log in $out have the setting's approval line, as it is?
 log_has_setting_line() {
-  printf '%s\n' "$out" | grep -qxF -- "$SETTING_LINE" || fail "the log does not show the setting's approval: $out"
+  grep -qxF -- "$SETTING_LINE" <<<"$out" || fail "the log does not show the setting's approval: $out"
 }
 
 # Define's and plan's hand-offs for ABC-122, before breakdown's.

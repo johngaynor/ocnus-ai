@@ -6,6 +6,12 @@
 # way on every run, and each reads back what Linear saved before it says it
 # is done. The slices and the blockers are the only things created; nothing
 # else in Linear is changed, and nothing is removed.
+#
+# One more write is here that no skill makes: `task new --quick` puts the
+# quick label of the Flow group on a card that has no Flow label
+# (linear_flow_mark), so that no agent ever sets or changes that label. It
+# finds the label as `linear type` finds a type (label_plan), and reads back
+# what Linear saved too, but it never stops.
 
 # The types a card can have. Each of the branch types is the start of the
 # card's branch name. A research card asks a question instead, which its
@@ -26,10 +32,12 @@ linear_update() {
 }" "$vars"
 }
 
-# The card's own question for linear type: the card, its labels, and the
-# labels of the name asked for in a group of the name asked for, the card's
-# team's and the workspace's only, so that other teams' never crowd them out.
-TYPE_QUERY='query($team: String!, $number: Float!, $type: String!, $group: String!) {
+# The card's own question for a label: the card, its labels, and the labels
+# of the name asked for in a group of the name asked for, the card's team's
+# and the workspace's only, so that other teams' never crowd them out. The
+# name is $type, as linear type, which asked it first, has always sent it,
+# whatever group the label is in.
+LABEL_QUERY='query($team: String!, $number: Float!, $type: String!, $group: String!) {
   issues(first: 1, filter: {team: {key: {eq: $team}}, number: {eq: $number}}) {
     nodes { id identifier labels(first: 100) { nodes { id name parent { name } } } }
   }
@@ -39,12 +47,48 @@ TYPE_QUERY='query($team: String!, $number: Float!, $type: String!, $group: Strin
   }
 }'
 
+# Where a card stands with a label of a group, for linear type and
+# linear_flow_mark: it asks LABEL_QUERY and prints one line of JSON, whose
+# state is none when Linear has no such card, nolabel when neither the card's
+# team nor the workspace has the label in the group, and ok otherwise, with
+#   id      the card's own id, for the change
+#   add     the label's id, or nothing when the card has it already
+#   remove  the ids of the group's other labels on the card
+#   was     their names
+#   keep    the names of the card's labels outside the group
+# The label is the card's team's, or the workspace's when the team has none.
+# It prints nothing when it cannot read Linear's answer. Run it in $( ): it
+# stops, as linear_ask does, saying why on stderr, when it cannot ask.
+#   label_plan <key> <card ID, in upper case> <label> <group>
+label_plan() {
+  local key=$1 card=$2 label=$3 group=$4 vars data
+  vars=$(jq -cn --arg team "${card%-*}" --arg number "${card##*-}" --arg label "$label" --arg group "$group" \
+    '{team: $team, number: ($number | tonumber), type: $label, group: $group}') ||
+    die "'$card' is not a card ID like ABC-122."
+  data=$(linear_ask "$key" "$LABEL_QUERY" "$vars") || exit 1
+  printf '%s' "$data" | jq -c --arg team "${card%-*}" --arg label "$label" --arg group "$group" '
+    if (.issues.nodes | type) != "array" then error("no list of cards")
+    elif (.issues.nodes | length) == 0 then {state: "none"}
+    else .issues.nodes[0] as $card
+      | ([.issueLabels.nodes[]? | select(.name == $label)]) as $named
+      | (([$named[] | select(.team.key? == $team)] + [$named[] | select(.team == null)]) | .[0]) as $found
+      | if $found == null then {state: "nolabel"}
+        else ([$card.labels.nodes[]? | select(.parent.name? == $group)]) as $same
+          | {state: "ok", id: $card.id,
+             add: (if any($same[]; .id == $found.id) then [] else [$found.id] end),
+             remove: [$same[] | select(.id != $found.id) | .id],
+             was: [$same[] | select(.id != $found.id) | .name],
+             keep: [$card.labels.nodes[]? | select(.parent.name? != $group) | .name]}
+        end
+    end' 2>/dev/null || true
+}
+
 # Set a card's type: its one label in the Type group. The label is the card's
 # team's, or the workspace's when the team has none. Any other label of the
 # group comes off; the card's other labels are never sent, so they stay.
 #   ocnus linear type <card> <feat|fix|chore|research>
 linear_type() {
-  local card=${1:-} type=${2:-} key vars data plan add remove was saved lost
+  local card=${1:-} type=${2:-} key data plan add remove was saved lost
   [ "$#" -eq 2 ] || die "usage: ocnus linear type <card> <$(printf '%s' "$CARD_TYPES" | tr ' ' '|')>, like: ocnus linear type ABC-122 feat"
   [[ $card =~ $CARD_RE ]] || die "'$card' is not a card ID like ABC-122."
   card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
@@ -52,26 +96,8 @@ linear_type() {
     die "'$type' is not a card type. A card's type is one of: $CARD_TYPES (each but research starts the card's branch name, see https://conventionalbranch.org)."
   linear_tools
   key=$(linear_saved_key) || exit 1
-  vars=$(jq -cn --arg team "${card%-*}" --arg number "${card##*-}" --arg type "$type" --arg group "$TYPE_GROUP" \
-    '{team: $team, number: ($number | tonumber), type: $type, group: $group}') ||
-    die "'$card' is not a card ID like ABC-122."
-  data=$(linear_ask "$key" "$TYPE_QUERY" "$vars") || exit 1
   # What to add and take off, or why there is nothing to do.
-  plan=$(printf '%s' "$data" | jq -c --arg team "${card%-*}" --arg type "$type" --arg group "$TYPE_GROUP" '
-    if (.issues.nodes | type) != "array" then error("no list of cards")
-    elif (.issues.nodes | length) == 0 then {state: "none"}
-    else .issues.nodes[0] as $card
-      | ([.issueLabels.nodes[]? | select(.name == $type)]) as $named
-      | (([$named[] | select(.team.key? == $team)] + [$named[] | select(.team == null)]) | .[0]) as $label
-      | if $label == null then {state: "nolabel"}
-        else ([$card.labels.nodes[]? | select(.parent.name? == $group)]) as $types
-          | {state: "ok", id: $card.id,
-             add: (if any($types[]; .id == $label.id) then [] else [$label.id] end),
-             remove: [$types[] | select(.id != $label.id) | .id],
-             was: [$types[] | select(.id != $label.id) | .name],
-             keep: [$card.labels.nodes[]? | select(.parent.name? != $group) | .name]}
-        end
-    end' 2>/dev/null) || plan=
+  plan=$(label_plan "$key" "$card" "$type" "$TYPE_GROUP") || exit 1
   case $(printf '%s' "$plan" | jq -r '.state' 2>/dev/null) in
     ok) ;;
     none) die "Linear has no card $card that the saved key can see. Check the ID, then run this again." ;;
@@ -100,6 +126,70 @@ linear_type() {
   [ -z "$lost" ] ||
     die "Linear set $card's type to $type, but its answer shows the card without $lost. Look at the card in Linear."
   say "Set $card's type to $type${was:+ (it was $was)}"
+}
+
+# Put the quick label of the Flow group on a card that has no Flow label, for
+# `task new --quick` (task_new, in task.sh), so that Linear shows the path
+# the human gave the card. The label is found as linear type finds a type
+# (label_plan) and added alone: nothing comes off, a card that has it
+# already is left as it is, and so is one that has another Flow label by
+# then. What Linear saved is read back: the card's Flow label, and its other
+# labels. It never stops, as linear_card_known does not:
+# what it did is in how it returns, and why on stderr, its first line in one
+# sentence. It prints nothing on stdout.
+#   linear_flow_mark <card ID, in upper case>
+# It returns:
+#   0  the card has the label: it was put on, or was there already
+#   2  no key is saved, so nothing was asked
+#   3  Linear could not be asked, or refused the change, as for a key that
+#      can only read, or did not save it
+#   4  neither the card's team nor the workspace has a quick label in a label
+#      group called Flow ($FLOW_GROUP), which ocnus does not make
+linear_flow_mark() {
+  local card=$1 key=${LINEAR_API_KEY:-} tool plan add was data saved lost
+  [ -n "$key" ] || return 2
+  for tool in curl jq; do
+    command -v "$tool" >/dev/null 2>&1 || { printf '%s is not installed\n' "$tool" >&2; return 3; }
+  done
+  [[ $key =~ $KEY_RE ]] || { printf 'LINEAR_API_KEY does not hold a Linear API key\n' >&2; return 3; }
+  # label_plan and linear_update stop with their own message, on stderr, when
+  # they cannot ask, or Linear refuses.
+  plan=$(label_plan "$key" "$card" quick "$FLOW_GROUP") || return 3
+  case $(printf '%s' "$plan" | jq -r '.state' 2>/dev/null) in
+    ok) ;;
+    nolabel)
+      printf 'neither team %s nor the workspace has a quick label in a label group called %s\n' "${card%-*}" "$FLOW_GROUP" >&2
+      return 4 ;;
+    none) printf 'Linear has no card %s that the saved key can see\n' "$card" >&2; return 3 ;;
+    *) printf "Linear's answer was not one ocnus can read\n" >&2; return 3 ;;
+  esac
+  add=$(printf '%s' "$plan" | jq -c '.add')
+  [ "$add" != '[]' ] || return 0
+  # Another label of the group, put on since the card was read, is the
+  # human's: Linear keeps one label of a group on a card, so adding quick
+  # would take it off.
+  was=$(printf '%s' "$plan" | jq -r '.was | join(", ")')
+  [ -z "$was" ] || {
+    printf 'the card has the %s label %s, which ocnus leaves as it is\n' "$FLOW_GROUP" "$was" >&2
+    return 3
+  }
+  data=$(linear_update "$key" "$(printf '%s' "$plan" | jq -r '.id')" \
+    "$(jq -cn --argjson add "$add" '{addedLabelIds: $add}')" \
+    'labels(first: 100) { nodes { name parent { name } } }') || return 3
+  # What Linear says the card now has: the quick label in the Flow group.
+  saved=$(printf '%s' "$data" | jq -r --arg group "$FLOW_GROUP" \
+    '[.issueUpdate.issue.labels.nodes[]? | select(.parent.name? == $group) | .name] | join(", ")' 2>/dev/null) || saved=
+  [ "$saved" = quick ] || {
+    printf "Linear did not save the quick label on %s: its %s labels are now '%s'\n" "$card" "$FLOW_GROUP" "${saved:-none}" >&2
+    return 3
+  }
+  # And the card's other labels are all still there.
+  lost=$(printf '%s' "$data" | jq -r --argjson keep "$(printf '%s' "$plan" | jq -c '.keep')" \
+    '$keep - [.issueUpdate.issue.labels.nodes[]?.name] | join(", ")' 2>/dev/null) || lost='its other labels'
+  [ -z "$lost" ] || {
+    printf "Linear put the quick label on %s, but its answer shows the card without %s\n" "$card" "$lost" >&2
+    return 3
+  }
 }
 
 # The sections the card skills write, in the order they come on a card.
@@ -290,12 +380,18 @@ linear_section() {
 # between two cards, so a blocker added again is the same blocker.
 SLICE_RELATIONS=20
 
-# Read the slices, on stdin, raw: a line "<n>. <name>" for each, and below it
-# its description, indented. Blank lines may come anywhere. Print
-# {"slices": [{n, name, description}]}, the description without the
-# indentation its lines share, or {"bad": <what>, ...} for the first thing
-# wrong: a line in no slice, fewer than two slices, numbers that are not 1, 2,
-# 3 and so on, a name given twice, or a slice with no description.
+# Read the slices, on stdin, raw: a line "<n>. <name>" for each, and below it,
+# indented, a needs: line, then its description. The needs: line is the
+# first line below the name that is not blank, and is "needs: none" for an
+# independent slice, or the numbers of the slices before it that it needs,
+# apart by commas, like "needs: 1, 2". Blank lines may come anywhere. Print
+# {"slices": [{n, name, description, needs}]}, the description without the
+# indentation its lines share and needs the numbers, each once, smallest
+# first, or {"bad": <what>, ...} for the first thing wrong: a line in no
+# slice, fewer than two slices, numbers that are not 1, 2, 3 and so on, a
+# name given twice, a slice with no needs: line, a needs: line that is
+# neither none nor numbers, a slice with no description, or one that needs a
+# number that is not one of the slices, itself or a slice after it.
 SLICES_READ='
   def blank: test("^[ \t]*$");
   def indent: match("^[ \t]*").length;
@@ -305,6 +401,10 @@ SLICES_READ='
     | if length == 0 then ""
       else ([.[] | select(blank | not) | indent] | min) as $cut
         | map(if blank then "" else .[$cut:] end) | join("\n") end;
+  def needs_line: test("^[ \t]*needs:"; "i");
+  def numbers: if ascii_downcase == "none" then []
+    elif test("^[0-9]+([ \t]*,[ \t]*[0-9]+)*$") then [scan("[0-9]+") | tonumber] | unique
+    else null end;
   (split("\n") | map(rtrimstr("\r"))) as $lines
   | (reduce range(0; $lines | length) as $i ({slices: [], bad: null};
       $lines[$i] as $l
@@ -317,14 +417,28 @@ SLICES_READ='
         elif ($l | indent) > 0 and (.slices | length) > 0 then .slices[(.slices | length) - 1].lines += [$l]
         else .bad = {bad: "outside", line: ($i + 1)}
         end)) as $read
-  | ($read.slices | map({n, name, description: (.lines | body)})) as $slices
+  | ($read.slices | map(
+      . as $s
+      | ([range(0; $s.lines | length) | select($s.lines[.] | blank | not)] | first) as $at
+      | if $at != null and ($s.lines[$at] | needs_line) then
+          ($s.lines[$at] | sub("^[ \t]*needs:[ \t]*"; ""; "i") | sub("[ \t]+$"; "")) as $said
+          | {n, name, description: ($s.lines[$at + 1:] | body), said: $said, needs: ($said | numbers)}
+        else {n, name, description: (.lines | body), said: null, needs: null} end)) as $slices
+  | ($slices | length) as $total
+  | ([$slices[] | . as $s | .needs[]? | select(. < 1 or . > $total or . >= $s.n)
+      | {slice: {n: $s.n, name: $s.name}, needs: .}] | first) as $wrong
   | if $read.bad != null then $read.bad
-    elif ($slices | length) < 2 then {bad: "fewer", count: ($slices | length)}
-    elif ([$slices[].n] != [range(1; ($slices | length) + 1)]) then {bad: "order", numbers: ([$slices[].n | tostring] | join(", "))}
-    elif ($slices | map(.name) | unique | length) != ($slices | length) then
+    elif $total < 2 then {bad: "fewer", count: $total}
+    elif ([$slices[].n] != [range(1; $total + 1)]) then {bad: "order", numbers: ([$slices[].n | tostring] | join(", "))}
+    elif ($slices | map(.name) | unique | length) != $total then
       {bad: "twice", name: ($slices | group_by(.name) | map(select(length > 1)) | .[0][0].name)}
+    elif any($slices[]; .said == null) then {bad: "noneeds", slice: first($slices[] | select(.said == null))}
+    elif any($slices[]; .needs == null) then {bad: "needsread", slice: first($slices[] | select(.needs == null))}
     elif any($slices[]; .description == "") then {bad: "nodesc", slice: first($slices[] | select(.description == ""))}
-    else {slices: $slices} end'
+    elif $wrong == null then {slices: [$slices[] | {n, name, description, needs}]}
+    elif $wrong.needs < 1 or $wrong.needs > $total then $wrong + {bad: "notslice", total: $total}
+    elif $wrong.needs == $wrong.slice.n then $wrong + {bad: "self"}
+    else $wrong + {bad: "later"} end'
 
 # Set SLICES_QUERY. It is built from READ_SUBS, which linear-read.sh sets,
 # so it is set here when linear slices runs, not as this file loads, which
@@ -394,6 +508,9 @@ SLICE_BLOCK='mutation($input: IssueRelationCreateInput!) {
   issueRelationCreate(input: $input) { success issueRelation { type issue { id } relatedIssue { id } } }
 }'
 
+# Slices' IDs joined for a sentence, in jq: a, b and c.
+SLICE_WORDS='def words: if length > 1 then (.[:-1] | join(", ")) + " and " + .[-1] else join("") end;'
+
 # Stop linear slices partway, saying why, and that a run again picks up
 # where this one stopped. The slices made so far are on stdout by now.
 #   slices_stopped <what could not be done> <why, as linear_ask said it>
@@ -402,21 +519,24 @@ slices_stopped() {
 }
 
 # Make a card's slices as its sub-issues, in order, from the list on stdin: a
-# line "<n>. <name>" for each, and its description indented below it. Each is
-# made in the card's team with the card's type, the name as its title, and is
-# blocked by the slice before it; the first is blocked by nothing. A slice
+# line "<n>. <name>" for each, and below it, indented, its needs: line and
+# its description (SLICES_READ). Each is made in the card's team with the
+# card's type, the name as its title, and is blocked by each slice it needs,
+# and by no other: an independent slice, "needs: none", by none. A slice
 # whose name a sub-issue of the card has as its title is there already, and
-# only its blocker is added, when it lacks it. So a run that stopped partway
-# is picked up by running it again with the same slices. Every other
-# sub-issue is left alone, and named. Each slice and blocker made is read back
-# before the next is made. It prints one line for each slice:
-#   Slice <n> of <total>: <ID> <name> (made, blocked by <ID>)
+# only the blockers it lacks are added; none is removed. So a run that
+# stopped partway is picked up by running it again with the same slices.
+# Every other sub-issue is left alone, and named. Each slice and blocker made
+# is read back before the next is made. It prints one line for each slice:
+#   Slice <n> of <total>: <ID> <name> (made, independent)
+#   Slice <n> of <total>: <ID> <name> (made, blocked by <ID> and <ID>)
 #   ocnus linear slices <card>
 linear_slices() {
-  local card=${1:-} given slices vars key data plan bad total i n slice name id ident how prev='' prev_ident='' made check
+  local card=${1:-} given slices vars key data plan bad which total i k n slice name id ident how made check
+  local earlier='[]' wants count from from_ident added='[]'
   slices_values
   [ "$#" -eq 1 ] ||
-    die "usage: ocnus linear slices <card>, with the slices on stdin: a line '<n>. <name>' for each, and its description indented below it"
+    die "usage: ocnus linear slices <card>, with the slices on stdin: a line '<n>. <name>' for each, and below it, indented, a line 'needs: none' or 'needs: <the numbers of the slices before it that it needs>', then its description"
   [[ $card =~ $CARD_RE ]] || die "'$card' is not a card ID like ABC-122."
   card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
   [ ! -t 0 ] || die "give the slices on stdin, like: ocnus linear slices $card <<'EOF'"
@@ -425,13 +545,20 @@ linear_slices() {
   given=$(cat | jq -Rsc "$SLICES_READ" 2>/dev/null) || given=
   bad=$(printf '%s' "$given" | jq -r 'if type == "object" then .bad // "" else "unreadable" end' 2>/dev/null) || bad=
   [ -n "$given" ] || bad=unreadable
+  # The slice a refusal names, as "<n>, <name>".
+  which=$(printf '%s' "$given" | jq -r "$PLAIN_DEF"' .slice? // empty | "\(.n), \(.name | plain)"' 2>/dev/null) || which=
   case $bad in
     '') ;;
-    outside) die "line $(printf '%s' "$given" | jq -r '.line') of the slices is neither a slice, '<n>. <name>', nor indented below one as its description. Nothing was made." ;;
+    outside) die "line $(printf '%s' "$given" | jq -r '.line') of the slices is neither a slice, '<n>. <name>', nor indented below one as its needs: line or its description. Nothing was made." ;;
     fewer) die "give two slices or more: a card of one piece has no slices, and its Breakdown says so. Nothing was made." ;;
     order) die "the slices are numbered $(printf '%s' "$given" | jq -r '.numbers'), not 1, 2, 3 and so on in order. Nothing was made." ;;
     twice) die "the slice name '$(printf '%s' "$given" | jq -r "$PLAIN_DEF"' .name | plain')' is given twice, so its sub-issues could not be told apart. Nothing was made." ;;
-    nodesc) die "slice $(printf '%s' "$given" | jq -r "$PLAIN_DEF"' .slice | "\(.n), \(.name | plain)"'), has no description: give one or two sentences on what it delivers, indented below its name. Nothing was made." ;;
+    noneeds) die "slice $which, has no needs: line: give one as the first line below its name, indented, 'needs: none' for an independent slice, or the numbers of the slices before it that it needs, like 'needs: 1, 2'. Nothing was made." ;;
+    needsread) die "slice $which, needs '$(printf '%s' "$given" | jq -r "$PLAIN_DEF"' .slice.said | plain')', which is neither none nor the numbers of slices before it, apart by commas, like 'needs: 1, 2'. Nothing was made." ;;
+    nodesc) die "slice $which, has no description: give one or two sentences on what it delivers, indented below its needs: line. Nothing was made." ;;
+    notslice) die "slice $which, needs slice $(printf '%s' "$given" | jq -r '.needs'), which is not one of the $(printf '%s' "$given" | jq -r '.total') slices given. Nothing was made." ;;
+    self) die "slice $which, needs itself: a slice needs only slices before it. Nothing was made." ;;
+    later) die "slice $which, needs slice $(printf '%s' "$given" | jq -r '.needs'), which comes after it: a slice needs only slices before it, which are made first. Nothing was made." ;;
     *) die "could not read the slices. Nothing was made." ;;
   esac
   slices=$(printf '%s' "$given" | jq -c '.slices')
@@ -489,28 +616,40 @@ linear_slices() {
       id=$(printf '%s' "$check" | jq -r '.id')
       how=made
     fi
-    # Each slice but the first is blocked by the one before it.
-    if [ -n "$prev" ] &&
-      [ "$(printf '%s' "$slice" | jq -r --arg prev "$prev" 'any(.blockers[]; . == $prev)')" != true ]; then
-      vars=$(jq -cn --arg from "$prev" --arg to "$id" '{input: {issueId: $from, relatedIssueId: $to, type: "blocks"}}')
+    # The slices it needs, made by now, each with whether it is one of the
+    # slice's blockers already.
+    wants=$(jq -cn --argjson slice "$slice" --argjson earlier "$earlier" \
+      '[$slice.needs[] as $m | $earlier[$m - 1] | . + {there: (.id as $b | any($slice.blockers[]; . == $b))}]')
+    count=$(printf '%s' "$wants" | jq 'length')
+    added='[]'
+    for ((k = 0; k < count; k++)); do
+      [ "$(printf '%s' "$wants" | jq -r --argjson k "$k" '.[$k].there')" != true ] || continue
+      from=$(printf '%s' "$wants" | jq -r --argjson k "$k" '.[$k].id')
+      from_ident=$(printf '%s' "$wants" | jq -r --argjson k "$k" '.[$k].identifier')
+      vars=$(jq -cn --arg from "$from" --arg to "$id" '{input: {issueId: $from, relatedIssueId: $to, type: "blocks"}}')
       if ! made=$(linear_ask "$key" "$SLICE_BLOCK" "$vars" 2>&1); then
         if [ "$how" = made ]; then
-          slices_stopped "made slice $n of $total, $name, as $ident, but could not mark it as blocked by $prev_ident" "$made"
+          slices_stopped "made slice $n of $total, $name, as $ident, but could not mark it as blocked by $from_ident" "$made"
         else
-          slices_stopped "could not mark slice $n of $total, $ident $name, as blocked by $prev_ident" "$made"
+          slices_stopped "could not mark slice $n of $total, $ident $name, as blocked by $from_ident" "$made"
         fi
       fi
-      [ "$(printf '%s' "$made" | jq -r --arg from "$prev" --arg to "$id" '
+      [ "$(printf '%s' "$made" | jq -r --arg from "$from" --arg to "$id" '
           .issueRelationCreate.issueRelation | type == "object" and .type? == "blocks"
             and .issue.id? == $from and .relatedIssue.id? == $to' 2>/dev/null)" = true ] ||
-        die "Linear did not mark $ident as blocked by $prev_ident, as its answer shows. Look at it in Linear, then run this again with the same slices to add it."
-      if [ "$how" = made ]; then how="made, blocked by $prev_ident"
-      else how="there already, now blocked by $prev_ident"
-      fi
+        die "Linear did not mark $ident as blocked by $from_ident, as its answer shows. Look at it in Linear, then run this again with the same slices to add it."
+      added=$(printf '%s' "$added" | jq -c --arg ident "$from_ident" '. + [$ident]')
+    done
+    # A slice made says what blocks it, or that it is independent; one there
+    # already says which blockers were added, when any were.
+    if [ "$how" = made ]; then
+      how=$(printf '%s' "$wants" | jq -r "$SLICE_WORDS"' if length == 0 then "made, independent"
+        else "made, blocked by \([.[].identifier] | words)" end')
+    elif [ "$added" != '[]' ]; then
+      how="there already, now blocked by $(printf '%s' "$added" | jq -r "$SLICE_WORDS"' words')"
     fi
     say "Slice $n of $total: $ident $name ($how)"
-    prev=$id
-    prev_ident=$ident
+    earlier=$(printf '%s' "$earlier" | jq -c --arg id "$id" --arg ident "$ident" '. + [{id: $id, identifier: $ident}]')
   done
   printf '%s' "$plan" | jq -r --arg card "$card" "$PLAIN_DEF"'
     .others[] | "Left alone: \(.identifier | plain) \(.title | plain), a sub-issue of \($card) that is not one of its slices"'

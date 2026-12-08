@@ -290,8 +290,8 @@ $("$E" task ls demo | sed 's/^  /  demo  /')
 Open cards in 'other'
 $("$E" task ls other | sed 's/^  /  other  /')"
   [ "$out" = "$want" ] || fail "did not list each space as task ls lists it: $out"
-  printf '%s\n' "$out" | grep -qxF '  demo  ABC-2  Second "quoted" card' || fail "ABC-2's line does not start with its space: $out"
-  printf '%s\n' "$out" | grep -qxF '  other  XYZ-3  Third card' || fail "XYZ-3's line does not start with its space: $out"
+  grep -qxF '  demo  ABC-2  Second "quoted" card' <<<"$out" || fail "ABC-2's line does not start with its space: $out"
+  grep -qxF '  other  XYZ-3  Third card' <<<"$out" || fail "XYZ-3's line does not start with its space: $out"
 
   out=$("$E" task ls --all --json) || fail "task ls --all --json exited non-zero"
   [ "$(printf '%s\n' "$out" | grep -c '')" = 1 ] || fail "the JSON is not one line: $out"
@@ -328,9 +328,9 @@ case_task_ls_all_names_a_space_it_cannot_list() {
   case $teamless in *'no Linear team'*) ;; *) fail "task ls teamless does not say it has no team: $teamless" ;; esac
 
   out=$("$E" task ls --all) || fail "task ls --all exited non-zero with a space it cannot list"
-  printf '%s\n' "$out" | grep -qxF "Could not list the cards in 'lost': $lost" ||
+  grep -qxF "Could not list the cards in 'lost': $lost" <<<"$out" ||
     fail "did not name lost with what task ls lost says: $out"
-  printf '%s\n' "$out" | grep -qxF "Could not list the cards in 'teamless': $teamless" ||
+  grep -qxF "Could not list the cards in 'teamless': $teamless" <<<"$out" ||
     fail "did not name teamless with what task ls teamless says: $out"
   [ "$(printf '%s\n' "$out" | sed -n '/^Open cards in .good.$/,/^$/p' | grep -c '^  good  ')" = 3 ] ||
     fail "good's three cards are not listed: $out"
@@ -711,6 +711,28 @@ case_task_ls_json_says_which_cards_are_held() {
     fail "asked for the blockers of: $(sent_vars 3)"
 }
 
+# A slice that needs two slices before it, as `linear slices` records, is
+# blocked by both: ABC-13, the third of ABC-10's slices, by ABC-11, in
+# progress, and ABC-12, in Todo. It keeps its place among its parent's
+# slices, is held, and waits on both, in the order Linear gives them. ABC-12,
+# an independent slice that no card blocks, has its place and is not held.
+case_task_ls_json_holds_a_slice_by_each_sibling_slice_it_needs() {
+  local ten='{"id":"ABC-10","title":"Card ABC-10","subIssues":3,"done":0}'
+  listed_demo
+  linear_answers \
+    "$(detail_page "[$(listed_card ABC-11 'In Progress' ABC-10),$(listed_card ABC-12 Todo ABC-10),$(listed_card ABC-13 Todo ABC-10 related)]")" \
+    "$(subs_page "[$(sub_issue ABC-13 ABC-10 Todo 2024-01-03T00:00:00.000Z),$(sub_issue ABC-11 ABC-10 'In Progress' 2024-01-01T00:00:00.000Z),$(sub_issue ABC-12 ABC-10 Todo 2024-01-02T00:00:00.000Z)]")" \
+    "$(blockers_answer "[$(blocked_node ABC-13 '{"ABC-11":"In Progress","ABC-12":"Todo"}'),$(blocked_node ABC-10)]")"
+  out=$("$E" task ls demo --json) || fail "task ls --json exited non-zero: $out"
+  [ "$(card_in "$out" ABC-13 '{place, parent, held, waitsOn: [.waitsOn[].id]}')" = \
+    "{\"place\":3,\"parent\":$ten,\"held\":true,\"waitsOn\":[\"ABC-11\",\"ABC-12\"]}" ] ||
+    fail "the slice two sibling slices block says: $(card_in "$out" ABC-13 '{place, parent, held, waitsOn}')"
+  [ "$(card_in "$out" ABC-13 .waitsOn)" = "[$(blocker_json ABC-11 'In Progress'),$(blocker_json ABC-12 Todo)]" ] ||
+    fail "the slices it waits on are not given as blockers are: $(card_in "$out" ABC-13 .waitsOn)"
+  [ "$(card_in "$out" ABC-12 '{place, held, waitsOn}')" = '{"place":2,"held":false,"waitsOn":[]}' ] ||
+    fail "the independent slice says: $(card_in "$out" ABC-12 '{place, held, waitsOn}')"
+}
+
 # What task ls --json, whose output is $1, says of whether the card $2 waits
 # to start, and of what holds it.
 waits_in() { card_in "$1" "$2" '{waits, held, waitsOn: [.waitsOn[].id]}'; }
@@ -923,6 +945,53 @@ summary: Every Done when item is met.'
   out=$("$E" task ls demo --json) || fail "task ls --json exited non-zero"
   [ "$(held_in "$out" ABC-13)" = '{"held":true,"waitsOn":["ABC-12"]}' ] ||
     fail "with stacking off, the slice above says: $(held_in "$out" ABC-13)"
+}
+
+# With stacking on, the slice below a slice needs every other slice of its
+# parent that blocks the slice, so that its branch holds their work: ABC-13,
+# blocked by ABC-11, which is done, and by ABC-12, past its review step, is
+# not held while ABC-12 needs ABC-11 too, as task start would start it on
+# ABC-12, and nothing more is asked of Linear. While ABC-12 does not need
+# ABC-11, ABC-13 has no slice below and is held, waiting on ABC-12. And while
+# ABC-11 is open and past its review step too, ABC-12, which needs it, is
+# still its slice below, and neither holds it.
+case_task_ls_json_frees_a_slice_whose_slice_below_needs_its_other_slices() {
+  local reviewed='step: review
+status: done
+next: pr
+summary: Every Done when item is met.'
+  listed_demo
+  "$E" stack on >/dev/null || fail "could not turn stacking on"
+  printf '%s\n' "$reviewed" | "$E" task handoff demo ABC-12 >/dev/null || fail "could not record the hand-off in demo"
+  two_slices_answers Done '{"ABC-11":"Done"}'
+  out=$("$E" task ls demo --json) || fail "task ls --json exited non-zero: $out"
+  [ "$(held_in "$out" ABC-13)" = '{"held":false,"waitsOn":[]}' ] ||
+    fail "the slice whose slice below needs its other slice says: $(held_in "$out" ABC-13)"
+  [ "$(curl_count)" = 3 ] ||
+    fail "asked Linear $(curl_count) times, not three: the list, the sub-issues and the blockers: $(curl_calls)"
+  rm -f "$TMP/linear/count"
+  two_slices_answers Done '{}'
+  out=$("$E" task ls demo --json) || fail "task ls --json exited non-zero: $out"
+  [ "$(held_in "$out" ABC-13)" = '{"held":true,"waitsOn":["ABC-12"]}' ] ||
+    fail "the slice two slices block, neither needing the other, says: $(held_in "$out" ABC-13)"
+  printf '%s\n' "$reviewed" | "$E" task handoff demo ABC-11 >/dev/null || fail "could not record ABC-11's hand-off in demo"
+  rm -f "$TMP/linear/count"
+  two_slices_answers 'In Progress' '{"ABC-11":"In Progress"}'
+  out=$("$E" task ls demo --json) || fail "task ls --json exited non-zero: $out"
+  [ "$(held_in "$out" ABC-13)" = '{"held":false,"waitsOn":[]}' ] ||
+    fail "the slice whose slice below needs its other open slice says: $(held_in "$out" ABC-13)"
+}
+# The three answers for ABC-10's slices: ABC-11, in the status $1, ABC-12, in
+# progress and blocked by the cards $2, as blocked_node takes them, and
+# ABC-13, in Todo and blocked by ABC-11 and ABC-12.
+two_slices_answers() {
+  local open='' by
+  [ "$1" = Done ] || open="$(listed_card ABC-11 "$1" ABC-10),"
+  by=$(jq -cn --arg now "$1" '{"ABC-11": $now, "ABC-12": "In Progress"}')
+  linear_answers \
+    "$(detail_page "[$(listed_card ABC-10 'In Progress'),$open$(listed_card ABC-12 'In Progress' ABC-10 related),$(listed_card ABC-13 Todo ABC-10 related)]")" \
+    "$(subs_page "[$(sub_issue ABC-13 ABC-10 Todo 2024-01-03T00:00:00.000Z),$(sub_issue ABC-12 ABC-10 'In Progress' 2024-01-02T00:00:00.000Z),$(sub_issue ABC-11 ABC-10 "$1" 2024-01-01T00:00:00.000Z)]")" \
+    "$(blockers_answer "[$(blocked_node ABC-10),$(blocked_node ABC-12 "$2"),$(blocked_node ABC-13 "$by")]")"
 }
 
 # The plain list is as it was, for cards with parents and blockers too: it

@@ -13,6 +13,34 @@ The review step changes no code. Push nothing and open no pull request. What fal
 
 ## Before you check anything
 
+**First, check that this session can start `ocnus-defects`.** Every round's defect pass, in section 4, runs in the `ocnus-defects` subagent, which a session can start only when its tools give it that subagent. A session's tools are fixed when it starts, from its profile as it was then, while it reads this skill afresh each time, so a session that started before its profile, `ocnus-build`, gave it `Agent(ocnus-defects)` cannot start the subagent, though the machine has it. Check that before anything else in the round, once you have the card's ID, before item 1 reads the card: look at your own tools. When you have the Agent tool and it lists `ocnus-defects` among the agent types it can start, go on to item 1. When it does not, change nothing on the card, run neither the tests nor the Done when list, and hand off as `failed`, once two files in `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/agents`, the folder ocnus links its agent profiles into, have told you why:
+
+```sh
+agents=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/agents
+ls -l "$agents/ocnus-defects.md" "$agents/ocnus-build.md"
+grep '^tools:' "$agents/ocnus-build.md"
+```
+
+When both files are there and the `tools:` line of `ocnus-build.md` names `Agent(ocnus-defects)`, the machine has the subagent and the profile gives it, so it is this session that is out of date. A fresh session on the profile as it is now can start it, and `ocnus task restart` ends the card's session and starts one. It refuses to run in this session's own terminal, since it would wait for this turn to end, so the human runs it from another. Hand off with the card's own space and ID in the command, and the rest of the reason word for word, which the row for the Agent tool in If something goes wrong gives too:
+
+```
+ocnus task handoff <space> <card ID> <<'EOF'
+step: review
+status: failed
+reason: This session is out of date: its tools were fixed when it started, before its profile, ocnus-build, gave it Agent(ocnus-defects), so it cannot start the ocnus-defects subagent that runs the defect pass. Run `ocnus task restart <space> <card ID>` from another terminal: it ends this session and starts a fresh one on the profile as it is now, which runs the review step again from its start.
+EOF
+```
+
+When either file is missing, or the `tools:` line of `ocnus-build.md` does not name `Agent(ocnus-defects)`, this machine has not linked the subagent for the build phase, and a fresh session could not start it either. Hand off saying which:
+
+```
+ocnus task handoff <space> <card ID> <<'EOF'
+step: review
+status: failed
+reason: This session cannot start the ocnus-defects subagent that runs the defect pass, and a fresh one could not either: <ocnus-defects.md is not in the agents folder, ocnus-build.md is not, or its tools: line does not give Agent(ocnus-defects)>. `ocnus status` shows whether `agents/ocnus-defects.md` is linked, and `ocnus update` links it.
+EOF
+```
+
 1. Get the card. If you weren't given a card ID, ask for one.
 2. Read the card with `ocnus linear read <card ID>`: the original description, the Specification, the Plan, the Breakdown, the Review if an earlier round wrote one, and the comments.
 3. If the card has no Plan, it was not approved to build, so there is nothing to review. Change nothing, and hand off as `failed`, saying so.
@@ -263,7 +291,8 @@ EOF
 | `ocnus linear` says it could not reach Linear | Run it once more. It checks the card before it writes, so it can't add the Review twice. If it then says the card already has a Review, the first try got through |
 | `ocnus linear section` says the text above the section changed | Put it back from what you read at the start of this run, with the Linear tools, and tell the human |
 | The collapsed section shows as plain `>>>` text | Leave the content as it is and tell the human. Don't keep reformatting it |
-| The Agent tool cannot start `ocnus-defects`, or it ends without a report | Hand off as `failed`, with what the Agent tool said in `reason`. `ocnus status` shows whether `agents/ocnus-defects.md` is linked, and `ocnus update` links it. Don't run the defect pass yourself: this session ran the build step |
+| The Agent tool cannot start `ocnus-defects` | Find out why from `ocnus-defects.md` and `ocnus-build.md`, as **First, check that this session can start `ocnus-defects`** at the top of Before you check anything says. When the session is out of date, hand off as `failed` with that check's reason, with the card's own space and ID: This session is out of date: its tools were fixed when it started, before its profile, ocnus-build, gave it Agent(ocnus-defects), so it cannot start the ocnus-defects subagent that runs the defect pass. Run `ocnus task restart <space> <card ID>` from another terminal: it ends this session and starts a fresh one on the profile as it is now, which runs the review step again from its start. Otherwise hand off as `failed`, with what the Agent tool said in `reason`: `ocnus status` shows whether `agents/ocnus-defects.md` is linked, and `ocnus update` links it. Don't run the defect pass yourself: this session ran the build step |
+| `ocnus-defects` ends without a report | Hand off as `failed`, with what the Agent tool said in `reason`. Don't run the defect pass yourself: this session ran the build step |
 
 If something fails that isn't on this list, stop and tell the human what happened. Don't work around it.
 

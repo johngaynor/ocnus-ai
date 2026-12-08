@@ -49,11 +49,11 @@ case_refresh_goes_on_or_rewrites_the_plan() {
   local skill=$REPO/skills/sdlc-refresh/SKILL.md prompt=$REPO/prompts/task-build.md done
   [ -f "$skill" ] || { fail "there is no skills/sdlc-refresh/SKILL.md"; return; }
   done=$(refresh_blocks | grep -E '^step: refresh\|status: done\|') || true
-  printf '%s\n' "$done" | grep -vF 'Rewrote the Plan:' | grep -qF '|next: build|' ||
+  grep -qF '|next: build|' <<<"$(grep -vF 'Rewrote the Plan:' <<<"$done")" ||
     fail "sdlc-refresh shows no done hand-off with next: build for when nothing touches the Plan: $done"
-  printf '%s\n' "$done" | grep -F '|next: build|' | grep -qF '|flags: Rewrote the Plan: ' ||
+  grep -qF '|flags: Rewrote the Plan: ' <<<"$(grep -F '|next: build|' <<<"$done")" ||
     fail "sdlc-refresh shows no done hand-off with next: build that says it rewrote the Plan: $done"
-  ! printf '%s\n' "$done" | grep -qvF '|next: build|' ||
+  ! grep -qvF '|next: build|' <<<"$done" ||
     fail "a done hand-off of sdlc-refresh hands on to another step than build: $done"
   grep -qF "ocnus linear section <card ID> Plan --replace <<'EOF'" "$skill" ||
     fail "sdlc-refresh does not show the command that rewrites the Plan"

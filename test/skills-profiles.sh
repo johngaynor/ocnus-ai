@@ -152,7 +152,7 @@ case_defects_subagent_follows_the_repos_review_md() {
       'whatever grade it would have'; do
     grep -qF -- "$want" "$f" || fail "ocnus-defects.md does not say: $want"
   done
-  profile_field "$f" description | grep -qF 'REVIEW.md' ||
+  grep -qF 'REVIEW.md' <<<"$(profile_field "$f" description)" ||
     fail "ocnus-defects.md's description does not say the review step gives it the repo's REVIEW.md rules"
 }
 
@@ -209,12 +209,12 @@ case_gotchas_skill_names_each_trap_and_its_commit() {
     done
   done <<'EOF'
 declared without a value|bash 5|set -u|Bash 3.2|d33cbbb
-cuts the pipe that feeds it|grep -q|pipefail|here-string|c66ac07
+cuts the pipe that feeds it|`grep -q`|pipefail|here-string|c66ac07|fce0697|66255e0|fc4bfb9|4613ae2|32fe825
 character range|locale|valid_group|85bc7c4
 exits 0 on an empty file|jq 1.6|-e|true|ce1734d
 more than 10,000 points|first:|question_cost|test/shared/linear.sh|only some|ae81dcb|4788730
 holds a send back while the human has a draft|hc|background|aa9fbff|f911e74|f380bd6
-marks text sent from an agent's terminal|HC_TERMINAL_ID|hc_send_command|ef9df1b
+marks text sent from an agent's terminal|HC_TERMINAL_ID|hc_send_command|task answer|ef9df1b|8b40605
 takes a terminal's name of 32 characters at most|hc run --name|brainstorm_name|start_close|ed79baf
 .claude/profiles/ocnus-reviewer.md|bash 3.2|declare -A|mapfile|${x,,}|${arr[@]+"${arr[@]}"}
 EOF

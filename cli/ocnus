@@ -217,7 +217,7 @@ Usage:
   ocnus linear section <card> <Specification|Plan|Breakdown|Review|Question|Findings|Notes> [--replace]
                                        add a section to a card, its body on stdin
   ocnus linear slices <card>           make a card's slices as its sub-issues, each with the card's
-                                       type and blocked by the one before; the slices on stdin,
+                                       type and blocked by the slices it needs; the slices on stdin,
                                        and a run again makes only the ones still missing
   ocnus linear block <card> <blocker>...
                                        record in Linear that each blocker blocks the card, skipping
@@ -231,13 +231,15 @@ Usage:
   ocnus linear unrelate <card> <other>...
                                        remove the "related" link between a card and each other
                                        card, an archived one too; it removes no blocker
-  ocnus linear new <space> [--team <team>] [--related <card>]... [--json] <title>
+  ocnus linear new <space> [--team <team>] [--related <card>]... [--flow quick] [--json] <title>
                                        make a card in the space's Linear team, in its Backlog, with
                                        the title and the description on stdin; in a space with
                                        several teams, --team names the card's, and --related,
                                        which may be given more than once, records it as related
                                        to each card named, which Linear has to have before
-                                       anything is made (--json for programs)
+                                       anything is made; --flow quick puts the quick label of the
+                                       Flow group on it, so that task new takes the quick path for
+                                       it (--json for programs)
   ocnus linear edit <card> [--title <title>] [--description]
                                        change a card's title, its description, on stdin, or both,
                                        whatever its status, and leave the rest of the card as it is:

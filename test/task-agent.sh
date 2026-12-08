@@ -101,7 +101,7 @@ case_task_start_starts_the_agent_in_the_tab() {
   task_demo api
   out=$("$E" task start demo abc-1) || fail "task start exited non-zero"
   [ "$(tab_line)" = "ocnus task build demo ABC-1" ] || fail "wrong line for the tab: $(tab_line)"
-  ! hc_calls | grep -q '^send ' || fail "typed into the tab: $(hc_calls)"
+  ! grep -q '^send ' <<<"$(hc_calls)" || fail "typed into the tab: $(hc_calls)"
   case $out in *"agent     starting in the tab: ocnus task build demo ABC-1"*) ;; *) fail "did not say the agent is starting: $out" ;; esac
 }
 
@@ -160,13 +160,13 @@ case_task_start_follows_breakdown_by_one_name() {
   printf 'step: breakdown\nstatus: done\nnext: start\nsummary: Approved as one piece.\n' |
     "$E" task handoff demo ABC-1 >/dev/null 2>&1 || fail "task handoff refused breakdown with next: start"
   out=$("$E" task log demo) || fail "task log with no card exited non-zero"
-  printf '%s\n' "$out" | grep -Eq '^ABC-1 +breakdown done, then start +for ' ||
+  grep -Eq '^ABC-1 +breakdown done, then start +for ' <<<"$out" ||
     fail "the card list does not show breakdown done, then start: $out"
   "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
   out=$("$E" task log demo ABC-1) || fail "task log exited non-zero"
-  printf '%s\n' "$out" | grep -Eq '  breakdown  done, then start( |$)' ||
+  grep -Eq '  breakdown  done, then start( |$)' <<<"$out" ||
     fail "the log does not show breakdown done, then start: $out"
-  printf '%s\n' "$out" | grep -Eq '  start      done, then refresh$' ||
+  grep -Eq '  start      done, then refresh$' <<<"$out" ||
     fail "the log does not show start done, then refresh: $out"
   [ "$(printf '%s\n' "$out" | grep -Eo '(breakdown|start) +done, then [a-z]+' | tr -s ' ' | tr '\n' '|')" = \
     'breakdown done, then start|start done, then refresh|' ] || fail "not breakdown, then start, in that order: $out"
@@ -505,6 +505,38 @@ case_task_build_continues_the_recorded_session() {
   case $(agent_args) in *--continue*) fail "the agent was given --continue too: $(agent_args)" ;; esac
   [ ! -e "$TMP/agent-session" ] || fail "a continued session was given a new session ID: $(cat "$TMP/agent-session")"
   [ "$(sessions_of ABC-1 | grep -c '^build ')" = 2 ] || fail "--continue recorded a session: $(sessions_of ABC-1)"
+}
+
+# Each agent task new and task build start is recorded with the hash of the
+# profile it starts on, as it is in Claude Code's agents folder then, so
+# that `task log` can tell once the profile has changed since
+# (cli/lib/sessions.sh). task build --continue continues the newest build
+# session on the profile as it is now, so it gives that session's row the
+# hash of the profile now, and records no row of its own. Another harness,
+# which starts with no profile, is recorded with none.
+case_task_records_the_profile_each_agent_starts_on() {
+  build_demo; stub_core
+  local first old
+  "$E" task new demo ABC-122 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
+  [ "$(profiles_of ABC-122)" = "write-up $(profile_sum ocnus-write-up)" ] ||
+    fail "task new did not record the hash of the write-up profile: $(profiles_of ABC-122)"
+  (cd "$WT" && "$E" task build demo ABC-1) || fail "task build exited non-zero"
+  first=$(cat "$TMP/agent-session" 2>/dev/null)
+  old=$(profile_sum ocnus-build)
+  [ "$(profiles_of ABC-1)" = "build $old" ] || fail "task build did not record the hash of the build profile: $(profiles_of ABC-1)"
+  # An update changes the build profile, and --continue continues the
+  # session on the profile as it is now.
+  profile_is ocnus-build 'The build profile, with a tool more.'
+  [ "$(profile_sum ocnus-build)" != "$old" ] || fail "the build profile's hash did not change with its text"
+  write_transcript "$first" "$WT" >/dev/null
+  (cd "$WT" && "$E" task build demo ABC-1 --continue msg) || fail "task build --continue exited non-zero"
+  [ "$(agent_arg 7)" = "--resume=$first" ] || fail "task build --continue did not continue $first: $(agent_args)"
+  [ "$(profiles_of ABC-1)" = "build $(profile_sum ocnus-build)" ] ||
+    fail "task build --continue did not give the session's row the hash of the profile now: $(profiles_of ABC-1)"
+  agent_stub codex
+  (cd "$WT" && OCNUS_HARNESS=codex "$E" task build demo ABC-1) || fail "task build exited non-zero with codex"
+  [ "$(profiles_of ABC-1 | tail -n 1)" = 'build -' ] ||
+    fail "another harness was recorded with a profile: $(profiles_of ABC-1)"
 }
 
 # A session that cannot be recorded never stops the agent: with no sqlite3,

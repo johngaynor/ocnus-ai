@@ -73,7 +73,7 @@ chain_left() {
   [ -z "$(find "$P"/*/tasks -maxdepth 1 -name "$low-*" 2>/dev/null)" ] ||
     fail "$what: made a task for $card: $(ls "$P"/*/tasks 2>&1)"
   [ -z "$(git -C "$API" branch --list "*/$low-*")" ] || fail "$what: made a branch for $card: $(git -C "$API" branch --list)"
-  ! grep "^do tab\.new " "$TMP/herdr-calls.log" 2>/dev/null | grep -qi "\"$low-" || fail "$what: opened a tab for $card"
+  ! grep -qi "\"$low-" <<<"$(grep "^do tab\.new " "$TMP/herdr-calls.log" 2>/dev/null)" || fail "$what: opened a tab for $card"
   ! grep -qi "task build [a-z]* $card\"" "$TMP/hc-runs.jsonl" 2>/dev/null || fail "$what: started $card in herdr-core"
   [ "$(start_rows "$card")" = 0 ] || fail "$what: recorded a start for $card"
   case $(changes_sent) in *"id-$card\""*) fail "$what: asked Linear to change $card: $(changes_sent)" ;; esac
@@ -273,7 +273,7 @@ ABC-14	ABC-1 has merged, but ocnus's watch did not start ABC-14: ${q14% What sho
     fail "the question recorded for ABC-14 is not the one the comment asks: $(store_q "select question, options from handoffs where card = 'ABC-14'")"
   # task log shows the card waiting on the human, with the question.
   out=$("$E" task log demo 2>&1) || fail "task log exited non-zero: $out"
-  printf '%s\n' "$out" | grep -F "waiting on the human: $q12 for " | grep -q '^ABC-12 ' ||
+  grep -q '^ABC-12 ' <<<"$(grep -F "waiting on the human: $q12 for " <<<"$out")" ||
     fail "task log does not show ABC-12 waiting on the human, with the question: $out"
   out=$("$E" task log demo --json 2>&1) || fail "task log --json exited non-zero: $out"
   [ "$(printf '%s' "$out" | jq -c '.cards[] | select(.card == "ABC-12")
@@ -281,11 +281,11 @@ ABC-14	ABC-1 has merged, but ocnus's watch did not start ABC-14: ${q14% What sho
     "$(jq -cn --arg q "waiting on the human: $q12" '["waiting on the human", "start", "needs-human", "asked", $q, null, null, []]')" ] ||
     fail "task log --json does not show ABC-12 waiting on the human, with the question as its agent's label: $out"
   out=$("$E" task log demo ABC-12 2>&1) || fail "task log for ABC-12 exited non-zero: $out"
-  printf '%s\n' "$out" | grep -Eq '^[0-9TZ:-]+  start +needs-human$' || fail "the card's log does not show the question's row: $out"
-  printf '%s\n' "$out" | grep -qxF "    question: $q12" || fail "the card's log does not give the question: $out"
-  printf '%s\n' "$out" | grep -qxF "    options: $ask12" || fail "the card's log does not give the options: $out"
-  printf '%s\n' "$out" | grep -q '^    waiting on the human for ' || fail "the card's log does not say it waits on the human: $out"
-  printf '%s\n' "$out" | tail -n 1 | grep -qF "    now: waiting on the human: $q12, for " ||
+  grep -Eq '^[0-9TZ:-]+  start +needs-human$' <<<"$out" || fail "the card's log does not show the question's row: $out"
+  grep -qxF "    question: $q12" <<<"$out" || fail "the card's log does not give the question: $out"
+  grep -qxF "    options: $ask12" <<<"$out" || fail "the card's log does not give the options: $out"
+  grep -q '^    waiting on the human for ' <<<"$out" || fail "the card's log does not say it waits on the human: $out"
+  grep -qF "    now: waiting on the human: $q12, for " <<<"$(tail -n 1 <<<"$out")" ||
     fail "the card's log does not end with the question: $out"
   out=$("$E" task asks demo --json 2>&1) || fail "task asks exited non-zero: $out"
   [ "$(printf '%s' "$out" | jq -c '.questions[] | select(.card == "ABC-12") | [.kind, .text, .options, .running]')" = \
@@ -322,7 +322,7 @@ case_task_merges_question_waits_until_the_card_starts() {
   chain_started ABC-12 abc-12-held-card 'the card the human started'
   [ "$(rows_of ABC-12)" = 'start needs-human '$'\n''start done refresh' ] || fail "the question and the start are not ABC-12's rows: $(rows_of ABC-12)"
   out=$("$E" task log demo 2>&1) || fail "task log exited non-zero: $out"
-  printf '%s\n' "$out" | grep -Eq '^ABC-12 +started +for ' || fail "task log does not show ABC-12 started: $out"
+  grep -Eq '^ABC-12 +started +for ' <<<"$out" || fail "task log does not show ABC-12 started: $out"
   out=$("$E" task log demo --json 2>&1) || fail "task log --json exited non-zero: $out"
   [ "$(printf '%s' "$out" | jq -c '.cards[] | select(.card == "ABC-12") | [.state, .waiting, (.agent.state // "none") != "asked"]')" = \
     '["started",null,true]' ] || fail "task log --json still shows ABC-12 waiting on the human: $out"
@@ -632,7 +632,7 @@ case_task_merges_starts_what_a_sliced_card_blocks_once_its_last_slice_merges() {
   esac
   [ "$(rows_of ABC-40)" = 'merged done merged' ] || fail "did not record ABC-40's merge once: $(rows_of ABC-40)"
   out=$("$E" task log demo 2>&1)
-  printf '%s\n' "$out" | grep -Eq '^ABC-40 +merged +for ' || fail "the log does not show ABC-40 as merged: $out"
+  grep -Eq '^ABC-40 +merged +for ' <<<"$out" || fail "the log does not show ABC-40 as merged: $out"
   chain_started ABC-50 abc-50-after-parts 'a card a sliced card blocks'
   [ "$(merged_flags)" = 'ABC-50 was started' ] || fail "the merge's flags do not say ABC-50 was started: $(merged_flags)"
   [ "$(curl_count)" = 7 ] ||

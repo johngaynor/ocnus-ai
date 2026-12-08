@@ -49,13 +49,17 @@ HANDOFF_KEYS='step status next summary flags approved closed risk findings quest
 # breakdown, when the human says the card is done before it is built, as
 # when other cards have built what it asks. The log says closed for such an
 # end (log_view), where it says merged for pr's.
-# quick is the step of a card started with `task new --quick`, in the
-# write-up phase's place too (record_start): it writes a short Specification
-# and Plan and asks the human to approve the card, and hands on to start once
-# they have, as breakdown does, or to define, for the full write-up, when the
-# card fails a quick test or the human asks for it. Only the human approves a
-# quick card: quick hands on to start only right after their answer to its
-# question, and the setting's approval is breakdown's alone.
+# quick is the step of a card that takes the quick path, by its quick label
+# in the Flow group or `task new --quick`, both set before its run starts, in
+# the write-up phase's place too (record_start): it writes a short
+# Specification and Plan and asks the human to approve the card, and hands on
+# to start once they have, as breakdown does, or to define, for the full
+# write-up, when the card fails a quick test or the human asks for it. The
+# card keeps its label then. Only the human approves a quick card: quick
+# hands on to start only right after their answer to its question, and the
+# setting's approval is breakdown's alone. No step hands a card on to quick,
+# so no agent chooses the quick path mid-run: define done with quick next is
+# refused (task_handoff).
 # build hands on to review. For a quick card alone, it may hand on to define
 # instead: the change outgrew the card's short Plan, and the human had the
 # card written up in full, so its task is thrown away and a new write-up
@@ -92,7 +96,9 @@ next: merged once the human closes the card as done, which ends it there
 too, as closed. Such an end, or research's, takes closed: done, which moves
 the card to Done, as with no closed line, or closed: canceled, when the human
 said to cancel the card, which moves it to Canceled, never to Done; no other
-block takes the line. quick done needs next: start, right
+block takes the line. define done never names next: quick, since a card
+takes the quick path only by its quick label or task new --quick. quick done
+needs next: start, right
 after the human's answer approved the card, recorded as quick answered, or
 next: define, for the full write-up. build done takes next: define for a
 quick card alone, whose change outgrew its short Plan and which the human
@@ -313,6 +319,11 @@ task_handoff() {
   # A research card has no other step: once the human closes it, it ends.
   [ "$step $status" != 'research done' ] || [ "$next" = merged ] ||
     die "research is a research card's one step, so its done hand-off ends the card: write 'next: merged', not 'next: $next'. Nothing was recorded."
+  # A card takes the quick path only by its quick label in the Flow group or
+  # by `task new --quick`, both set before its run starts, so define hands no
+  # card on to it.
+  [ "$step $status $next" != 'define done quick' ] ||
+    die "define hands no card on to quick: a card takes the quick path only by its quick label in the $FLOW_GROUP group or by \`ocnus task new --quick\`, both set before its run starts. Write 'next: plan' once the Specification is on the card. Nothing was recorded."
   # A quick card goes on to its build phase once the human approves it, or to
   # the full write-up.
   [ "$step $status" != 'quick done' ] || [ "$next" = start ] || [ "$next" = define ] ||
@@ -974,6 +985,9 @@ cards_sql() {
 # in Herdr shows of it, its stand, running, parked, word, mark and need, and
 # whether its row has Close and a close waits for it, close and closing
 # (cards_sql);
+# whether its agent is out of date, outdated, true when an agent in its tab
+# started before its phase's profile last changed (agents_table), which the
+# plain list says after where the card stands, as `, out of date`;
 # the card it is built on, below, the slice below a stacked slice and null
 # for any other card (stack_below_sql, in stack.sh), which the card list
 # draws its row under; and then counts: the eight steps in order, each with
@@ -1002,7 +1016,8 @@ log_cards() {
             'word', s.word, 'mark', s.mark, 'need', s.need,
             'below', $(stack_below_sql "$name" latest.card),
             'close', json(case when s.close then 'true' else 'false' end),
-            'closing', json(case when s.closing then 'true' else 'false' end)) as c
+            'closing', json(case when s.closing then 'true' else 'false' end),
+            'outdated', json(case when coalesce(agents.outdated, 0) <> 0 then 'true' else 'false' end)) as c
           from latest left join agents using (card) join told t on t.part = 2 and t.card = latest.card
             join shows s on s.card = latest.card
           order by at desc, latest.id desc)),
@@ -1017,7 +1032,8 @@ log_cards() {
   local sep=$'\x1f' found='' count=0 card state for total
   if [ -e "$STORE" ]; then
     found=$(log_read "$name" "$list" "
-      select latest.card, coalesce(json_extract(agent, '\$.label'), state),
+      select latest.card, coalesce(json_extract(agent, '\$.label'), state)
+          || case when coalesce(agents.outdated, 0) <> 0 then ', out of date' else '' end,
         coalesce(json_extract(agent, '\$.for'), $(sql_took since)),
         coalesce(t.total_text, 'tokens not recorded')
       from latest left join agents using (card) join told t on t.part = 2 and t.card = latest.card
@@ -1076,8 +1092,10 @@ log_all() {
 # List a card's hand-offs, oldest first, with how long each step took and
 # what its agents used: a tokens line under each row, then what the step the
 # card is in has used so far, and the card in all, which says when it is not
-# the whole card's. A card with nothing recorded says so once. With no card,
-# list the space's cards instead. With --json, the same view as one line of
+# the whole card's, then what its agent is doing, and, when its agent is out
+# of date, a line naming its profile and `ocnus task restart` (agents_table).
+# A card with nothing recorded says so once. With no card, list the space's
+# cards instead. With --json, the same view as one line of
 # JSON: each of steps has tokens and cost, each null when not recorded;
 # current is the step the card is in and what it has used since the latest
 # row, null once the card has merged; spent is the rows' figures and
@@ -1185,7 +1203,7 @@ task_log() {
       die "could not read the hand-offs in $STORE. It may not be ocnus's store."
     # The links of the run's pull requests are read with jq, as hc's answers
     # are (agents.sh): with no jq, there are none.
-    if command -v jq >/dev/null 2>&1 && printf '%s\n' "$out" | jq -c "$TRACE_PULLS" 2>/dev/null; then
+    if command -v jq >/dev/null 2>&1 && printf '%s\n' "$out" | jq -c --arg pull_re "$FORGE_PULL_RE" "$TRACE_PULLS" 2>/dev/null; then
       return 0
     fi
     printf '%s\n' "$out"
@@ -1246,5 +1264,11 @@ task_log() {
   # (agents_table). An agent is only ever worked out with jq to hand.
   if [ "$count" -gt 0 ] && [ -n "$AGENT_NOW" ]; then
     printf '    now: %s\n' "$AGENT_NOW"
+  fi
+  # And whether its agent started on its phase's profile as it was before it
+  # last changed, with the command that starts it afresh on the profile now.
+  if [ "$count" -gt 0 ] && [ -n "$AGENT_OUTDATED" ]; then
+    printf '    out of date: its agent started before the %s profile last changed. For a fresh session on it, run: ocnus task restart %s %s\n' \
+      "$AGENT_OUTDATED" "$name" "$card"
   fi
 }

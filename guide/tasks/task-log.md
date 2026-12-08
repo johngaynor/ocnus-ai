@@ -76,11 +76,26 @@ With `--json`, each card also has what the card list shows of it, among them `cl
 Among them too is its `below`, the card it is built on, which is the slice below a stacked slice (see [Tasks: stacking slices](stacking-slices.md)) and `null` for any other card, so that the card list can draw it under that card.
 And among them is its `parked`, `true` while the card waits on you with no agent running and a session ocnus can continue, as [`task resume`](task-resume.md) continues one, so that the card list keeps its row in Agents, and a click on it resumes the card.
 A parked card is not running, and shows as waiting on you, with the word of its question, Asking, Approve? or Merge?, never as an agent not running, but for its pull requests, as below.
+And among them is its `outdated`, `true` while its agent is out of date, as below, so that the card list can say so on its row.
 
 It also asks Herdr what each card's agent is doing, and says so when the agent needs you or is not getting on with its step: waiting in its tab on a permission prompt, a question or a sign-in, hit an error, stopped without handing off, or not running.
 That shows in place of where the card stands, and as the last line of the card's own log.
 It is read from herdr-core each time and never stored, so it shows with the Herdr app closed too.
 See [herdr/guide/hand-offs/stuck-agents.md](../../herdr/guide/hand-offs/stuck-agents.md).
+
+It also marks a card whose agent is out of date: an agent in its tab, working, waiting on you, idle, done or with an error, whose session started before its phase's profile last changed, as after an `ocnus update` that changed what the profile gives an agent.
+Such an agent keeps the tools its profile gave it as it started, so it may not be able to do what its skills say now.
+The list says `, out of date` after where the card stands, and the card's own log ends with a line that names the profile and the command that starts the card's session afresh on the profile as it is now:
+
+```
+    out of date: its agent started before the ocnus-build profile last changed. For a fresh session on it, run: ocnus task restart my-space ABC-122
+```
+
+The profile is the one of the phase the card is in: `ocnus-write-up` until the work starts, or `ocnus-research` for a research card, then `ocnus-build`.
+Each session is recorded with the hash of its profile's text, not its time, so an `ocnus update` that leaves a profile as it was marks none of its phase's cards.
+A session that [`task restart`](task-restart.md) starts, or that `task resume` or `task build --continue` continues, starts on the profile as it is then, and is not marked.
+A session recorded before ocnus recorded the hash is never marked (see [Hand-offs: Claude Code sessions](../../herdr/guide/hand-offs/sessions.md)).
+Nor is a card that `task restart` would refuse, since the mark names it: one that has merged or that you closed, though its agent is still in its tab, one in its build phase, or a research card, with no task on this machine, one whose session a `task close` still waits to put away, as the card list's Close or the close that parks the card, and any card while `claude` is not on the `PATH` or the skills of its phase are not linked.
 
 A card that ocnus's watch asked you about, because a canceled card holds it (see [Tasks: the chain](the-chain.md)), has no agent: its question shows in place of where it stands, as `waiting on the human:` and the question, in the list, in the card's own log and in the Steps and Cards panels, until the card starts or you answer it.
 
@@ -99,9 +114,11 @@ Its `summary:` says which path it took and what decided it:
 | It says | When |
 |---|---|
 | `Took the quick path, since task new was given --quick.` | `task new` was run with `--quick`. |
+| `Took the quick path, since task new was given --quick. Put the quick label of the Flow group on the card.` | `task new` was run with `--quick` on a card with no label in the `Flow` group, and put the `quick` label on it in Linear (see [Tasks: quick cards](quick-cards.md#the-quick-label)). |
 | `Took the quick path, since task new was given --quick and the card's Flow label is quick.` | `task new` was run with `--quick` on a card with the `quick` label of the `Flow` group. |
 | `Took the quick path, since the card's Flow label is quick.` | The card has the `quick` label of the `Flow` group, and `task new` was run without `--quick`, as Start runs it (see [Tasks: quick cards](quick-cards.md#the-quick-label)). |
 | `Took the full write-up, since its build step handed it back for one.` | The card's build step handed it back for the full write-up, whatever its label says. |
+| `Took the full write-up, since the quick path was taken for it already, and only --quick takes it again.` | The card has the `quick` label of the `Flow` group, and the quick path was taken for it since its last start, which sets the label aside (see [Tasks: quick cards](quick-cards.md#the-quick-label)). |
 | `Took the full write-up, since neither the card's Flow label nor --quick asked for the quick path.` | Neither did. |
 | `Took the research path, since the card is typed research.` | The card is typed `research` in Linear. |
 
@@ -114,5 +131,16 @@ When `task new` could not read the card's labels, the row's `flags:` say why, an
 ```
 
 The reasons are that no Linear key is saved, that Linear rejected the key, or why Linear could not be asked, such as `could not reach Linear` and what `curl` said.
-With no key saved, `task new` prints nothing about it, as before: only the row says so.
+With no key saved, `task new` without `--quick` prints nothing about it, as before: only the row says so.
+
+When `task new --quick` could not put the `quick` label on a card that has no label in the `Flow` group, the row's `flags:` say so and why, after why the card's labels could not be read, when they could not:
+
+```
+2026-12-08T09:14:02Z  new        done, then quick
+    summary: Took the quick path, since task new was given --quick.
+    flags: Could not read the card's labels in Linear: no Linear key is saved. Did not put the quick label of the Flow group on the card: no Linear key is saved.
+```
+
+The reasons are those above, or that Linear refused the change, as for a key that can only read, or that neither the card's team nor the workspace has a `quick` label in a label group called `Flow`, with how to make it.
+The terminal says the same in a note, as `task new` starts the card.
 `--json` gives the same as the entry's `summary` and `flags`.

@@ -91,7 +91,7 @@ git -C "$live" rev-parse -q --verify refs/remotes/origin/main >/dev/null ||
 problems=0
 problem() { printf '%s\n' "$*" >&2; problems=$((problems + 1)); }
 
-if printf '%s' "$entry" | grep -q '^locked\( \|$\)'; then
+if grep -q '^locked\( \|$\)' <<<"$entry"; then
   reason=$(printf '%s' "$entry" | sed -n 's/^locked \{0,1\}//p')
   problem "$rel is locked${reason:+ ($reason)}: a Claude Code session may still be in it. Leave the worktree in that session, or end the session, then run this again."
 fi

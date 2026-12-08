@@ -49,11 +49,11 @@ Permission and safety checks are not something to thin out. They go in the first
 
 Then check the set:
 
-- **The first slice is the thinnest path that works.** Each later slice extends the one before.
+- **The first slice is the thinnest path that works.** Each later slice extends a slice it needs, or is independent.
 - **Nothing is lost.** Every Done when item on the card is covered by a slice, whole or narrowed across more than one.
 - **Nothing is added.** Slices divide the Specification. They don't grow it.
 - **Each slice has its own Done when**, one to four outcomes written by the same rules as the card's.
-- **The slices run in order.** Each builds on the last.
+- **Each slice needs only what it builds on.** It needs each slice before it whose work it can't be built or merged without, and no other: a slice that needs one it doesn't build on waits for it for nothing.
 
 Two to five slices is usual. If you need more than six, the card is probably several cards. Propose what you have and say so when you ask the human to approve.
 
@@ -99,13 +99,17 @@ ocnus linear section <card ID> Breakdown <<'EOF'
 1. **<slice name: a short phrase for the behaviour>**
    - [ ] <its Done when>
    - [ ] …
+   - Needs: none, independent
    - Blocked by: <ID and title of each other card this slice depends on>
 2. **<slice name>**
    - [ ] …
+   - Needs: <the number of each slice before it that it needs, like 1, or 1, 2>
 EOF
 ```
 
-The `Blocked by:` line names the other cards it depends on, from Find the cards it depends on above. Leave it out where there are none. A dependency of the whole card goes on its first slice. The slice before each slice blocks it already, so don't name that one.
+The `Needs:` line names the slices of this card that the slice needs merged first, by their numbers, as `Needs: 1, 2`, or says `none, independent` for a slice that needs no other slice of the card. A slice can need only slices before it. A slice that extends the one before it names that slice. A slice that only changes the same files as another, with none of its work to build on, doesn't need it: the two are built side by side, and the later pull request settles any conflict. Every slice has the line, the first slice too, which is always independent. Once the card is approved, `ocnus linear slices` records each slice as blocked by the slices it needs, and an independent slice by none.
+
+The `Blocked by:` line names the other cards it depends on, from Find the cards it depends on above. Leave it out where there are none. A dependency of the whole card goes on its first slice. The slices on its `Needs:` line block it already, so don't name them there.
 
 To change a Breakdown that is already on the card, run the same command with `--replace` after the section name.
 
@@ -129,7 +133,7 @@ When you ask, give them a summary they can answer from without opening Linear:
 - The type.
 - The Done when list.
 - The approach, in a sentence or two.
-- Whether it is one piece or several, and why. If several, the slice names in order.
+- Whether it is one piece or several, and why. If several, the slice names in order, each with the slices it needs, by their numbers, or independent.
 - The other cards it depends on, by ID and title, for the card or for each slice, and the cards in Todo that need it first, which it will be recorded as blocking. Say so when there are none.
 
 Then ask them to approve or say what to change. Approving the card starts its build phase: once the approval is recorded, you run `task start` on it. Record the ask as a hand-off with this block, then end your message with the summary and, below it, the block the command printed:
@@ -160,18 +164,20 @@ Go by what they mean, not by the exact words: `approve`, `yes` or `go ahead` app
 
 Do this only when the card has been approved in this session, by the human or by the setting, and only when the breakdown has more than one slice.
 
-1. **Make the slices**, all of them with one command. Give it the slices in order on stdin: for each, a line with its number and its name, as the Breakdown has it but without the `**`, and below it, indented, one or two sentences saying what the slice delivers, and nothing else: its sections come next.
+1. **Make the slices**, all of them with one command. Give it the slices in order on stdin: for each, a line with its number and its name, as the Breakdown has it but without the `**`, and below it, indented, first a line `needs:` with what its `Needs:` line says, `none` for an independent slice or the numbers of the slices it needs, as `needs: 1, 2`, then one or two sentences saying what the slice delivers, and nothing else: its sections come next.
 
    ```
    ocnus linear slices <card ID> <<'EOF'
    1. <slice name>
+      needs: none
       <what this slice delivers, in one or two sentences>
    2. <slice name>
+      needs: <the numbers on its Needs: line, like 1, or 1, 2, or none>
       <…>
    EOF
    ```
 
-   It makes each slice a sub-issue of the card, with the slice name as its title and the card's type, since slices don't get a type of their own, and marks it as blocked by the slice before it. The first slice is blocked by no slice. The other cards a slice depends on are recorded in part 3. It reads back each one it makes, then prints a line for each slice, `Slice <n> of <total>: <sub-issue ID> <slice name>`, which gives you each sub-issue's ID. A slice that a run before has made already, a sub-issue of the card with the slice's name as its title, is left as it is, and only its blocker is added when it lacks one. It names any other sub-issue the card has, and leaves it alone.
+   It makes each slice a sub-issue of the card, with the slice name as its title and the card's type, since slices don't get a type of their own, and marks it as blocked by each slice it needs, and an independent slice by none. The other cards a slice depends on are recorded in part 3. It refuses a slice with no `needs:` line, or one that needs itself, a later slice or a slice the list does not have, and makes nothing then. It reads back each one it makes, then prints a line for each slice, `Slice <n> of <total>: <sub-issue ID> <slice name>`, which gives you each sub-issue's ID, and says which slices block it, as `(made, blocked by <ID> and <ID>)`, or `(made, independent)`. A slice that a run before has made already, a sub-issue of the card with the slice's name as its title, is left as it is, and only the blockers it lacks are added. It names any other sub-issue the card has, and leaves it alone.
 2. **Write each sub-issue's sections**, in order, in the same form as any card, each with its own command and the sub-issue's ID, in this order:
    - A Specification, with the parent's Why narrowed to this slice, and the slice's Done when: `ocnus linear section <sub-issue ID> Specification <<'EOF'`.
    - A Plan, with the approach in a sentence or two, only the files this slice touches, and the Tests lines for its Done when items: `ocnus linear section <sub-issue ID> Plan <<'EOF'`.
@@ -179,7 +185,7 @@ Do this only when the card has been approved in this session, by the human or by
 
 A sub-issue has to stand alone. The build step will open it in a fresh session and see only that card, so anything it needs from the parent goes into it.
 
-Then update the parent's Breakdown list so each slice name carries its sub-issue's ID, with `ocnus linear section <card ID> Breakdown --replace`. Keep each slice's `Blocked by:` line as it is. The parent is not built. It stays as the record of the whole.
+Then update the parent's Breakdown list so each slice name carries its sub-issue's ID, with `ocnus linear section <card ID> Breakdown --replace`. Keep each slice's `Needs:` and `Blocked by:` lines as they are. The parent is not built. It stays as the record of the whole.
 
 Read the parent and each sub-issue back, then go on to part 3.
 
@@ -304,7 +310,7 @@ EOF
 |---|---|
 | The card ID doesn't resolve | Ask the human for the ID. Don't pick a card because its title looks similar |
 | The Linear tools aren't available | Stop and say so. Show the finished section in the session so the work isn't lost. Don't save it somewhere else and report the step as done |
-| `ocnus linear` says no Linear key is saved, that Linear rejected the key or that Linear answered with an error, or the command isn't there | Read the card, write the Breakdown, make the slices, write their sections and record the blockers with the Linear tools instead, in the same form: the Breakdown under the heading `## Breakdown`; each slice a sub-issue of the card, with the slice name as its title and the card's type, blocked by the slice before it; a sub-issue's Specification and Plan each between `>>> ## <name>` and a closing `>>>`; and each blocker a relation of the kind blocks, from the card that blocks to the card that waits. Make only the slices the card has no sub-issue for yet. A key with Read permission alone reads the card and gets the error only at a write: make that write and the rest with them then. Say so in `flags` |
+| `ocnus linear` says no Linear key is saved, that Linear rejected the key or that Linear answered with an error, or the command isn't there | Read the card, write the Breakdown, make the slices, write their sections and record the blockers with the Linear tools instead, in the same form: the Breakdown under the heading `## Breakdown`; each slice a sub-issue of the card, with the slice name as its title and the card's type, blocked by each slice its `Needs:` line names, and an independent slice by none; a sub-issue's Specification and Plan each between `>>> ## <name>` and a closing `>>>`; and each blocker a relation of the kind blocks, from the card that blocks to the card that waits. Make only the slices the card has no sub-issue for yet. A key with Read permission alone reads the card and gets the error only at a write: make that write and the rest with them then. Say so in `flags` |
 | `ocnus linear` says it could not reach Linear | Run it once more. It checks the card before it writes, so it can't add the section twice. If it then says the card already has a Breakdown, the first try got through |
 | `ocnus linear section` says the text above the section changed | Put it back from what you read at the start of this run, with the Linear tools, and tell the human |
 | Making the slices stops partway | Don't start over. Run `ocnus linear slices` again with the same list: it finds the slices already made by their names, makes only the missing ones, and adds any blocker that is missing. Then write any section a sub-issue lacks: `ocnus linear section` refuses one that is there |
@@ -332,18 +338,37 @@ ocnus linear section ABC-130 Breakdown <<'EOF'
    - [ ] On an order, a staff member can type a note and save it.
    - [ ] Saved notes show on the order, newest first, with the author and time.
    - [ ] Someone who is not staff can neither add nor see notes.
+   - Needs: none, independent
    - Blocked by: ABC-127 Staff roles
 2. **Staff can edit and delete their own notes**
    - [ ] A staff member can edit a note they wrote, and the note shows it was edited.
    - [ ] A staff member can delete a note they wrote, after confirming.
    - [ ] A staff member cannot edit or delete someone else's note.
+   - Needs: 1
 3. **A note can be shown to the customer**
    - [ ] A staff member can mark a note as visible to the customer.
    - [ ] The customer sees those notes, and only those, on their order page.
+   - Needs: 1
 EOF
 ```
 
-The summary the human approves from names ABC-127 as slice 1's blocker, and ABC-135 as a card in Todo that slice 3 will block. Once the card is approved, and its slices are made as ABC-131, ABC-132 and ABC-133, part 3 records both:
+Slices 2 and 3 each build on the notes slice 1 adds, and neither builds on the other, so each needs slice 1 alone. The summary the human approves from says so, names ABC-127 as slice 1's blocker, and ABC-135 as a card in Todo that slice 3 will block. Once the card is approved, part 2 makes the slices:
+
+```
+ocnus linear slices ABC-130 <<'EOF'
+1. Staff can add a note to an order
+   needs: none
+   Staff can add notes to an order and see them on it.
+2. Staff can edit and delete their own notes
+   needs: 1
+   Staff can change or remove the notes they wrote.
+3. A note can be shown to the customer
+   needs: 1
+   Staff can mark a note as one the customer sees on their order page.
+EOF
+```
+
+It makes them as ABC-131, ABC-132 and ABC-133, ABC-132 and ABC-133 each blocked by ABC-131. Then part 3 records both of the other cards:
 
 ```
 ocnus linear block ABC-131 ABC-127
