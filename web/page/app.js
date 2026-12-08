@@ -31,9 +31,20 @@
 // from Linear, its log and its events, and /api/brief, its brief, as the
 // opened agent does: once as it opens, and again on Refresh, which asks for
 // a new brief, a model call. Cards goes back to the list.
+//
+// Beside a card's row, Start, Resume and Close, where the card list offers
+// them (view.js's actsOf), post the card to /api/start, /api/resume or
+// /api/close, which run `ocnus task new`, `task resume` and `task close` as
+// the card list does on the Dashboard (server.mjs). One runs at a time: from
+// the tap, its button says it is under way, and no button takes a tap, until
+// a read of the log that began after it ended has ended, so that its button
+// does not come back before the log shows what it did. When ocnus refused it
+// or could not do it, the row shows what it said, with its button back. The
+// log and the cards are read again as soon as one has ended.
 import * as order from "./order.js";
 import { ASKS_MS, CARDS_MS, gone, heading, list, titlesOf } from "./view.js";
 import { LOG_MS, cardList, cardView, cardsBySpace, hashOf, targetOf } from "./view.js";
+import { ACTS, actKey, goneActs } from "./view.js";
 
 // Every request to /api/ carries it, or the server refuses it (server.mjs).
 const HEADERS = { "X-Ocnus-Web": "1" };
@@ -65,7 +76,19 @@ let cards = null;
 let logProblem = null;
 let logTimer = null;
 let logBusy = false;
+let logAgain = false; // read the log again once the read under way ends
+let cardsTimer = null;
 let cardsShown = null;
+// How many reads of the log have begun, and how many have ended, which go
+// one at a time, so that the read that began after a start, a resume or a
+// close ended is known by its number.
+let logsBegun = 0;
+let logsEnded = 0;
+// What became of the last start, resume or close tapped of each card, by
+// view.js's actKey: {act, state: "running" | "failed", said, after}. One that
+// ocnus has done stays running, with after the number of the reads of the
+// log begun as it ended, until a read that began after it has ended.
+const acting = new Map();
 // The card whose view is open, {space, card}, or null, and what was read for
 // it, its text, log and events and its brief, each {state, data, error}, as
 // view.js's cardView takes them, and the view's HTML as it was last put in
@@ -159,7 +182,11 @@ async function readAsks() {
   }
 }
 
+// The cards' titles and the open cards, every CARDS_MS from when the last
+// read ended, and at once after a start, a resume or a close, with one timer
+// for the next read however many are under way.
 async function readTitles() {
+  clearTimeout(cardsTimer);
   try {
     cards = await read("/api/cards");
     titles = titlesOf(cards);
@@ -169,7 +196,8 @@ async function readTitles() {
     // The list shows without titles, or with the last ones read, and the
     // cards with the last ones read, or as the log has them.
   }
-  setTimeout(readTitles, CARDS_MS);
+  clearTimeout(cardsTimer);
+  cardsTimer = setTimeout(readTitles, CARDS_MS);
 }
 
 const byId = (id) => document.getElementById(id);
@@ -179,10 +207,11 @@ const byId = (id) => document.getElementById(id);
 // so that a tap is not lost to a redraw.
 function drawCards() {
   const spaces = cardsBySpace(log, cards, order);
+  for (const key of goneActs(spaces, acting)) acting.delete(key);
   const status = byId("cards-status");
   status.textContent = logProblem ? `Could not read where the cards stand: ${logProblem}` : log || cards ? "" : "Reading…";
   status.className = logProblem ? "part-status problem" : "part-status";
-  const html = log || cards ? cardList(spaces) : "";
+  const html = log || cards ? cardList(spaces, acting) : "";
   if (html !== cardsShown) {
     byId("card-list").innerHTML = html;
     cardsShown = html;
@@ -202,13 +231,18 @@ function drawCards() {
 }
 
 // Where the cards stand, every LOG_MS, from when the last read started, or
-// at once when it took longer. A read that fails leaves the cards as they
-// were, and says why above them.
+// at once when it took longer, or when it was asked for while it ran. A read
+// that fails leaves the cards as they were, and says why above them. A
+// start, a resume or a close done before it began is let go once it ends.
 async function readLog() {
-  if (logBusy) return;
+  if (logBusy) {
+    logAgain = true;
+    return;
+  }
   logBusy = true;
   clearTimeout(logTimer);
   const start = Date.now();
+  logsBegun += 1;
   try {
     log = await read("/api/log");
     logProblem = null;
@@ -216,9 +250,42 @@ async function readLog() {
     logProblem = e?.message ?? String(e);
   } finally {
     logBusy = false;
+    logsEnded += 1;
+  }
+  for (const [key, a] of acting) if (a.after !== undefined && logsEnded > a.after) acting.delete(key);
+  drawCards();
+  if (logAgain) {
+    logAgain = false;
+    logTimer = setTimeout(readLog, 0);
+  } else {
+    logTimer = setTimeout(readLog, Math.max(0, LOG_MS - (Date.now() - start)));
+  }
+}
+
+// Start, resume or close the card, `act`, by posting its space and ID to
+// the route of that name, while none is under way. Its button says it is
+// under way from the tap. Once ocnus has done it, it stays so until a read
+// of the log that begins now has ended; when ocnus refused it or could not
+// do it, the row shows what it said, with its button back. Either way the
+// log and the cards are read again at once.
+async function act(kind, space, card) {
+  if (!ACTS.has(kind) || [...acting.values()].some((a) => a.state === "running")) return;
+  const key = actKey(space, card);
+  acting.set(key, { act: kind, state: "running" });
+  drawCards();
+  try {
+    await read(`/api/${kind}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ space, card }),
+    });
+    acting.set(key, { act: kind, state: "running", after: logsBegun });
+  } catch (e) {
+    acting.set(key, { act: kind, state: "failed", said: e?.message ?? String(e) });
   }
   drawCards();
-  logTimer = setTimeout(readLog, Math.max(0, LOG_MS - (Date.now() - start)));
+  readLog();
+  readTitles();
 }
 
 const query = (at) => `space=${encodeURIComponent(at.space)}&card=${encodeURIComponent(at.card)}`;
@@ -344,12 +411,17 @@ listEl.addEventListener("input", (e) => {
   if (e.target instanceof HTMLTextAreaElement && article) drafts.set(keyOfArticle(article), e.target.value);
 });
 
-// A tap on a card opens its view, at its address. In the view, Cards goes
+// A tap on a card opens its view, at its address, and one on Start, Resume
+// or Close beside its row does that to the card. In the view, Cards goes
 // back, and Refresh reads the card again and asks for a new brief, while no
 // brief is being read or made.
 byId("card-list").addEventListener("click", (e) => {
-  const button = e.target.closest("button[data-card]");
+  const button = e.target.closest("button[data-act], button[data-card]");
   if (!button) return;
+  if (button.dataset.act !== undefined) {
+    act(button.dataset.act, button.dataset.space, button.dataset.card);
+    return;
+  }
   const at = { space: button.dataset.space, card: button.dataset.card };
   history.pushState({ card: true }, "", hashOf(at));
   show(at);

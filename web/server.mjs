@@ -55,6 +55,17 @@
 //     take back, only with "confirmed": true, which the page sends once the
 //     human has confirmed what each covers. It refuses anything else wrong
 //     with a 4xx and why, having run no task answer.
+//   - POST /api/start, /api/resume and /api/close, each with the JSON
+//     {space, card}: run the card list's commands on the same copy, as the
+//     card list runs them on the Dashboard, with no shell: `ocnus task new
+//     <space> <card> --no-focus`, `ocnus task resume <space> <card>
+//     --no-focus`, each waited for up to 60 seconds, and `ocnus task close
+//     <space> <card> --detach`, waited for up to 2 minutes. --no-focus leaves
+//     what Herdr shows on the Mac as it is. Each answers 200 and {"said":
+//     "<what ocnus said>"} once ocnus has done it, and 502 with what it said
+//     when it exits non-zero or does not end in time. It takes only a space
+//     that `ocnus space ls --json` lists and a card that is a card's ID, and
+//     refuses anything else wrong with a 4xx and why, having run none of them.
 //   - GET /, and /<name>.html, .js or .css: that file of web/page/, and no
 //     file anywhere else, but for /order.js: the card list's order.js, in
 //     herdr/mods/card-list/, so that the page orders the running and parked
@@ -68,11 +79,11 @@
 //   - A request has to name this server in its Host: the tailnet name it was
 //     given, or 127.0.0.1 or localhost at its port. Another name gets 403,
 //     so that a site whose name is made to lead to 127.0.0.1 cannot reach it.
-//   - An answer has to be sent as JSON, which no form of another site can
-//     send, and its Origin, when it has one, as a browser gives every POST,
-//     has to be this server at the name its Host gives: https at the tailnet
-//     name, or http at 127.0.0.1 or localhost and the port. Another Origin
-//     gets 403 and runs nothing.
+//   - A POST, an answer, a start, a resume or a close, has to be sent as JSON,
+//     which no form of another site can send, and its Origin, when it has
+//     one, as a browser gives every POST, has to be this server at the name
+//     its Host gives: https at the tailnet name, or http at 127.0.0.1 or
+//     localhost and the port. Another Origin gets 403 and runs nothing.
 
 import http from "node:http";
 import { execFile } from "node:child_process";
@@ -111,9 +122,20 @@ const HEADER = "x-ocnus-web";
 const RUN_TIMEOUT_MS = 30000; // task ls waits up to 20s on Linear
 const ANSWER_TIMEOUT_MS = 120000; // as the Needs you mod gives task answer
 const BRIEF_TIMEOUT_MS = 180000; // as the Needs you mod gives task brief, a model call
+const START_TIMEOUT_MS = 60000; // as the card list gives task new and task resume, which open a tab
+const CLOSE_TIMEOUT_MS = 120000; // as the card list gives task close --detach, which gives an agent 30s to exit
 const MAX_BYTES = 16 * 1024 * 1024;
-// The most an answer's request may hold.
+// The most a POST's request may hold.
 const MAX_BODY = 64 * 1024;
+// The routes that start, resume and close a card, as the card list's Start,
+// a click on a parked card's row and Close do on the Dashboard: what each
+// runs for a space and a card, how long it waits for it, and what each is
+// called in what it says.
+const ACTIONS = new Map([
+  ["/api/start", { args: (space, card) => ["task", "new", space, card, "--no-focus"], timeout: START_TIMEOUT_MS, what: "a start" }],
+  ["/api/resume", { args: (space, card) => ["task", "resume", space, card, "--no-focus"], timeout: START_TIMEOUT_MS, what: "a resume" }],
+  ["/api/close", { args: (space, card) => ["task", "close", space, card, "--detach"], timeout: CLOSE_TIMEOUT_MS, what: "a close" }],
+]);
 // A card's ID, as CARD_RE in cli/lib/task.sh has it, and a question's id, as
 // `task asks` gives it: digits, or p and letters and digits for a permission
 // prompt. The letters are spelled out, so that no locale lets more through.
@@ -202,6 +224,7 @@ async function handle(req, res, port, running) {
   if (path.startsWith("/api/")) {
     if (req.headers[HEADER] !== "1") return json(res, 403, { error: "a request to /api/ has to carry the header X-Ocnus-Web: 1." });
     if (path === ANSWER) return answerRoute(req, res, host);
+    if (ACTIONS.has(path)) return actionRoute(req, res, host, path);
     if (!ROUTES.has(path) && path !== CARD_ROUTE && path !== BRIEF) return json(res, 404, { error: `there is no ${path}.` });
     if (req.method !== "GET") return json(res, 405, { error: `${path} answers GET alone.` }, { Allow: "GET" });
     if (path === CARD_ROUTE || path === BRIEF) return cardRoute(req, res, path, running);
@@ -289,17 +312,32 @@ function objectOf(text) {
   }
 }
 
+// The body of a POST to `path`, as text, once it has passed the checks every
+// POST has: that it is a POST, from this server's own page, as its Origin
+// says, sent as JSON and no bigger than MAX_BODY. Else null, once it has
+// answered with why not, calling the request `what`, and ending with
+// `nothing`, which says that nothing was done.
+async function posted(req, res, host, path, what, nothing) {
+  let refused = null;
+  if (req.method !== "POST") refused = [405, `${path} answers POST alone.`, { Allow: "POST" }];
+  else if (!sameSite(req.headers.origin, host)) refused = [403, `${what} from another site's page is refused. ${nothing}`];
+  else if (String(req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase() !== "application/json") {
+    refused = [415, `${path} takes JSON alone. ${nothing}`];
+  }
+  if (refused) {
+    json(res, refused[0], { error: refused[1] }, refused[2]);
+    return null;
+  }
+  const text = await bodyOf(req);
+  if (text === null) json(res, 413, { error: `${what} holds ${MAX_BODY / 1024} KB at most. ${nothing}` });
+  return text;
+}
+
 // POST /api/answer: answer a question with `ocnus task answer`, once the
 // request has passed every check, and say what ocnus said.
 async function answerRoute(req, res, host) {
-  if (req.method !== "POST") return json(res, 405, { error: `${ANSWER} answers POST alone.` }, { Allow: "POST" });
-  if (!sameSite(req.headers.origin, host)) {
-    return json(res, 403, { error: "an answer from another site's page is refused. Nothing was sent." });
-  }
-  const type = String(req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
-  if (type !== "application/json") return json(res, 415, { error: `${ANSWER} takes JSON alone. Nothing was sent.` });
-  const text = await bodyOf(req);
-  if (text === null) return json(res, 413, { error: `an answer holds ${MAX_BODY / 1024} KB at most. Nothing was sent.` });
+  const text = await posted(req, res, host, ANSWER, "an answer", "Nothing was sent.");
+  if (text === null) return;
   const asked = questionOf(text);
   if (typeof asked === "string") return json(res, 400, { error: asked });
   const unknown = await unknownSpace(asked.space, " Nothing was sent.");
@@ -307,6 +345,38 @@ async function answerRoute(req, res, host) {
   const r = await run(["task", "answer", asked.space, asked.card, asked.question, asked.answer], ANSWER_TIMEOUT_MS);
   if (r.error !== undefined) return json(res, 502, { error: r.error });
   return json(res, 200, { said: r.stdout.trim() });
+}
+
+// POST /api/start, /api/resume and /api/close: run what the route runs for
+// the card, once the request has passed every check, and say what ocnus
+// said.
+async function actionRoute(req, res, host, path) {
+  const action = ACTIONS.get(path);
+  const text = await posted(req, res, host, path, action.what, "Nothing was run.");
+  if (text === null) return;
+  const target = targetOf(text);
+  if (typeof target === "string") return json(res, 400, { error: target });
+  const unknown = await unknownSpace(target.space, " Nothing was run.");
+  if (unknown) return json(res, unknown.status, { error: unknown.error });
+  const r = await run(action.args(target.space, target.card), action.timeout);
+  if (r.error !== undefined) return json(res, 502, { error: r.error });
+  return json(res, 200, { said: r.stdout.trim() });
+}
+
+// The space and the card a start's, a resume's or a close's body gives,
+// {space, card}, or what is wrong with it, as text.
+function targetOf(text) {
+  let v;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    return "what was sent is not JSON. Nothing was run.";
+  }
+  if (!v || typeof v !== "object" || Array.isArray(v) || typeof v.space !== "string" || typeof v.card !== "string") {
+    return 'a start, a resume or a close gives "space" and "card", each as text. Nothing was run.';
+  }
+  if (!CARD.test(v.card)) return `'${v.card}' is not a card ID like ABC-122. Nothing was run.`;
+  return { space: v.space, card: v.card };
 }
 
 // Whether `ocnus space ls --json` lists the space: null when it does, else
