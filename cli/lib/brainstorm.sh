@@ -177,10 +177,11 @@ BRAINSTORM_PICKED_BEFORE=''
 BRAINSTORM_UNTITLED='Claude Code'
 # The tools of claude's own that change files, which a chat has not got.
 BRAINSTORM_NO_TOOLS=Edit,Write,NotebookEdit
-# The commands that close or resume a card's session or answer its agent,
-# which only an Orchestrate chat runs, so a Brainstorm chat has not got them
-# either: claude's rules for its Bash tool, each the start of a command line.
-BRAINSTORM_NO_SESSIONS='Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task answer:*)'
+# The commands that close, resume or restart a card's session or answer its
+# agent, which only an Orchestrate chat runs, so a Brainstorm chat has not
+# got them either: claude's rules for its Bash tool, each the start of a
+# command line.
+BRAINSTORM_NO_SESSIONS='Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task restart:*),Bash(ocnus task answer:*)'
 # What would have `task answer` take a chat for an agent ocnus started
 # (answer_from_agent, in asks.sh), which env leaves out of a chat's run, so
 # that an Orchestrate chat answers an agent however it was started.
