@@ -34,7 +34,7 @@ ocnus orchestrate --dashboard [--new | --close <chat> | --show <chat>] [--json]
   It starts with none of `CLAUDE_CODE_AGENT`, `OCNUS_CARD` and `OCNUS_SPACE` in its environment, however it was started, since `task answer` answers nothing from an agent ocnus started, which those name.
   It runs on your own model and effort, and follows the billing setting, as a Brainstorm chat does.
 - **It says what is stuck when you ask.**
-  It reads the space as it is now, every time, with `ocnus task log <space>` and `ocnus task asks <space>`, and asks GitHub with `gh pr view <link> --json state,mergeable` whether each open pull request a merge question lists is in conflict (see [Tasks: `task log`](task-log.md) and [Tasks: `task asks`](task-asks.md)).
+  It reads the space as it is now, every time, with `ocnus task log <space>` and `ocnus task asks <space>`, and asks GitHub with `ocnus pr view <link> --json` whether each open pull request a merge question lists is in conflict (see [Tasks: `task log`](task-log.md), [Tasks: `task asks`](task-asks.md) and [Tasks: `ocnus pr`](pr-commands.md)).
   Then it names each card that waits on you, has failed, has no agent running or whose agent is stuck, or has a pull request in conflict, with its ID and why, the most urgent first, and says when nothing is stuck.
   It tells you what each card needs from you, and answers no question and starts, closes and resumes no session until you tell it to, as below.
 - **It makes and changes cards as a Brainstorm chat does.**

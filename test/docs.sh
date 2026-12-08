@@ -932,7 +932,7 @@ case_the_orchestrate_chat_is_in_the_docs() {
   done
   if text=$(tr '\n' ' ' < "$ROOT/$doc" 2>/dev/null); then
     for want in '# Tasks: the Orchestrate chat' 'ocnus orchestrate <space> [--new | --close <chat> | --show <chat>] [--json]' \
-        '`ocnus task log <space>` and `ocnus task asks <space>`' 'gh pr view <link> --json state,mergeable' \
+        '`ocnus task log <space>` and `ocnus task asks <space>`' 'ocnus pr view <link> --json' \
         '**It starts a card, closes or resumes its session, and answers its agent, when you tell it to.**' \
         '`ocnus task new <space> <card>`' '`ocnus task close <space> <card> --detach`' '`ocnus task resume <space> <card>`' \
         '`ocnus task answer <space> <card> <question> <answer>`' "**It asks you first before what can't be undone.**" \

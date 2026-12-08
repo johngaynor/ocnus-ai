@@ -35,7 +35,7 @@ case_refresh_reads_the_slice_below_for_a_stacked_slice() {
 # A stacked slice's pull request goes into the slice below's branch, as `task
 # stack` names it, and is never a draft. sdlc-pr runs `task stack`, then `task
 # restack`, before anything else; it finds the work against the commit `task
-# stack` names, opens each pull request with gh pr create --base <that base>,
+# stack` names, opens each pull request with ocnus pr open --base <that base>,
 # and brings it up to date with `task restack`, never a merge, also when
 # woken for a conflict, or for a pull request ocnus's watch could not move
 # into the default branch, which it records first as the answer. The message
@@ -50,13 +50,14 @@ case_pr_opens_a_stacked_slice_into_its_base() {
     *'8. Run `ocnus task stack <space> <card ID>`.'*'run `ocnus task restack <space> <card ID>` now'*) ;;
     *) fail "sdlc-pr does not run task stack, then task restack, before it pushes anything" ;;
   esac
-  for want in 'gh pr create --base <the base task stack names> --head <branch> --title <title> --body-file <file>' \
-      'never as a draft' 'never with `--draft`' 'git log --oneline <the commit task stack names>..HEAD' \
+  for want in 'ocnus pr open <space> <card ID> <repo> --base <the base task stack names> --title <title> --body-file <file>' \
+      'never as a draft' 'which never opens a draft' 'which `ocnus pr check` gives on the repo'"'"'s line' \
+      'git log --oneline <the commit task stack names>..HEAD' \
       "in place of section 8's merge" 'never a merge' 'GIT_EDITOR=true git rebase --continue' '`ocnus tests run`' \
       'hand off as `done` with `review` next' '**Brought up to date:**'; do
     case $section in *"$want"*) ;; *) fail "sdlc-pr's section 9 does not say: $want" ;; esac
   done
-  ! grep -qE -- 'gh pr create[^`]*--draft' "$skill" || fail "sdlc-pr opens a pull request as a draft"
+  ! grep -qF -- '--draft' "$skill" || fail "sdlc-pr opens a pull request as a draft: $(grep -nF -- '--draft' "$skill")"
   case $(pr_section 4) in
     *"A stacked repo's goes into its base instead, never as a draft, as section 9 says."*'or into its base for a stacked repo'*) ;;
     *) fail "sdlc-pr's section 4 does not open a stacked repo's pull request into its base and check it there" ;;
@@ -265,7 +266,7 @@ case_build_prompt_rebuilds_then_goes_back_to_the_refresh_step() {
 }
 
 # When the human answers cancel, the agent closes each pull request the card
-# has open with gh pr close, never with --delete-branch, so that its branch
+# has open with ocnus pr close, which never deletes its branch, so that it
 # is kept, moves the card to Canceled with linear move, keeps the task, and
 # ends the run as failed, with why. No other prompt and no skill has an agent
 # close a pull request, and wherever --delete-branch is named, it is to say
@@ -274,7 +275,7 @@ case_build_prompt_cancels_keeping_the_branch() {
   local cancel want f line
   cancel=$(closed_below_item Cancel)
   [ -n "$cancel" ] || { fail "the task-build prompt does not say how a slice is cancelled"; return; }
-  for want in 'close each pull request {card} has open with `gh pr close <its link>`' 'never with `--delete-branch`' \
+  for want in 'close each pull request {card} has open with `ocnus pr close <its link>`' 'which never deletes its branch' \
       'so that its branch is kept' 'only because I said to cancel' 'run `ocnus linear move {card} canceled`' \
       'moves the card to Canceled in Linear' 'Keep the task as it is, and run no `ocnus task finish`' \
       'hand off as `failed`' 'reason: cancelled, as the human said'; do
@@ -284,10 +285,10 @@ case_build_prompt_cancels_keeping_the_branch() {
     while IFS= read -r line; do
       case $line in *[Nn]ever*) ;; *) fail "${f#"$REPO"/} names --delete-branch without saying never: $line" ;; esac
     done < <(grep -F -- '--delete-branch' "$f")
-    [ "$f" = "$REPO/prompts/task-build.md" ] || ! grep -qF 'gh pr close' "$f" ||
-      fail "${f#"$REPO"/} has an agent close a pull request: $(grep -nF 'gh pr close' "$f")"
+    [ "$f" = "$REPO/prompts/task-build.md" ] || ! grep -qF 'ocnus pr close' "$f" ||
+      fail "${f#"$REPO"/} has an agent close a pull request: $(grep -nF 'ocnus pr close' "$f")"
   done
-  [ "$(grep -cF 'gh pr close' "$REPO/prompts/task-build.md")" = 1 ] ||
+  [ "$(grep -cF 'ocnus pr close' "$REPO/prompts/task-build.md")" = 1 ] ||
     fail "the task-build prompt closes a pull request in more places than its cancel"
   # linear move takes the word the prompt gives it.
   grep -qxF "MOVE_WORDS='approved started review done canceled'" "$REPO/cli/lib/linear-move.sh" ||
