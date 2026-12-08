@@ -475,9 +475,10 @@ cmd_linear() {
     edit) shift; linear_edit "$@" ;;
     move) shift; linear_move_cmd "$@" ;;
     read) shift; linear_read "$@" ;;
+    search) shift; linear_search "$@" ;;
     place) shift; linear_place "$@" ;;
     archive) shift; linear_archive_cmd "$@" ;;
     moves) shift; linear_moves_cmd "$@" ;;
-    *) die "usage: ocnus linear key, or: ocnus linear read <card> [--json], or: ocnus linear place <card> [--json], or: ocnus linear type <card> <feat|fix|chore|research>, or: ocnus linear section <card> <Specification|Plan|Breakdown|Review|Question|Findings|Notes> [--replace], or: ocnus linear slices <card>, or: ocnus linear block <card> <blocker>..., or: ocnus linear new <space> [--team <team>] [--related <card>]... [--json] <title>, or: ocnus linear edit <card> [--title <title>] [--description], or: ocnus linear move <card> <approved|started|review|done|canceled>, or: ocnus linear archive [on|off|--json], or: ocnus linear moves <team> [<move> <status|leave|--clear>] (see: ocnus help)" ;;
+    *) die "usage: ocnus linear key, or: ocnus linear read <card> [--json], or: ocnus linear search <space> <word>..., or: ocnus linear search --all <word>..., or: ocnus linear place <card> [--json], or: ocnus linear type <card> <feat|fix|chore|research>, or: ocnus linear section <card> <Specification|Plan|Breakdown|Review|Question|Findings|Notes> [--replace], or: ocnus linear slices <card>, or: ocnus linear block <card> <blocker>..., or: ocnus linear new <space> [--team <team>] [--related <card>]... [--json] <title>, or: ocnus linear edit <card> [--title <title>] [--description], or: ocnus linear move <card> <approved|started|review|done|canceled>, or: ocnus linear archive [on|off|--json], or: ocnus linear moves <team> [<move> <status|leave|--clear>] (see: ocnus help)" ;;
   esac
 }

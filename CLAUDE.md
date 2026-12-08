@@ -87,6 +87,7 @@ Which copy to run for what:
   - `host report`
   - `linear archive` alone or with `--json`
   - `linear moves <team>`
+  - `linear search <space> <word>...` or `linear search --all <word>...`
   - `profile ls`
   - `space ls`
   - `space team <name>` with no teams
