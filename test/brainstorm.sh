@@ -7,205 +7,7 @@
 # a chat starting a card. chat_core stands in for hc, and no case starts a
 # real claude. Sourced by test/run.sh.
 
-# The space demo, with two repos on this machine and one that is not, and
-# the Linear team ABC, on a machine set up by install, with the harness,
-# herdr-core and the machine's boot stood in for and the Herdr app closed.
-# Every call to them so far is forgotten.
-chat_demo() {
-  mkdir -p "$HOME/Dev/api/.git" "$HOME/Dev/web/.git"
-  "$E" install >/dev/null || fail "install exited non-zero"
-  "$E" space new demo "$HOME/Dev/api" "$HOME/Dev/web" >/dev/null 2>&1 || fail "space new exited non-zero"
-  printf '%s\n' '~/Dev/gone' >> "$P/demo/repos"
-  "$E" space team demo ABC >/dev/null || fail "space team exited non-zero"
-  stub claude
-  chat_core
-  chat_boot
-  herdr_as closed
-  rm -f "$TMP/hc-calls.log" "$TMP/herdr-calls.log" "$TMP/hc-env.log" "$TMP/herdr-env.log"
-}
-
-# A stand-in for sysctl, which `ocnus brainstorm` reads the machine's boot
-# from, before Linux's /proc: whatever it is asked, it prints what
-# $TMP/boot holds, boot-1 to begin with, so that a case restarts the machine
-# by writing another boot there (restart).
-chat_boot() {
-  echo boot-1 > "$TMP/boot"
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/sysctl"
-printf '%s\n' "$*" >> "$T/sysctl-calls.log"
-cat "$T/boot"
-EOF
-  chmod +x "$TMP/bin/sysctl"
-}
-
-# The machine restarts: its boot is the next one, and no chat runs, since
-# each chat's terminal ends with it, and none comes back.
-restart() {
-  local n
-  n=$(sed 's/^boot-//' "$TMP/boot")
-  echo "boot-$((n + 1))" > "$TMP/boot"
-  rm -f "$TMP/hc-ls.json"
-}
-
-# Record session $2 for the chat with ID $1, as `brainstorm --new` records
-# the one it starts claude with, and with kept, the transcript Claude Code
-# keeps of that session, in a folder of its own, whose name starts with a -.
-chat_session() {
-  sqlite3 "$HOME/.config/ocnus/ocnus.db" "update brainstorm set session = '$2' where id = '$1';"
-  if [ "${3:-}" = kept ]; then
-    mkdir -p "$HOME/.claude/projects/-Users-me-demo"
-    : > "$HOME/.claude/projects/-Users-me-demo/$2.jsonl"
-  fi
-}
-
-# The ID of the chat that shows, as `brainstorm $1 --json` says.
-showing() { jq -r '.showing' <<< "$(chat_json "$1")" 2>&1; }
-
-# hc's runs, each given a terminal of its own, t11, then t12 and so on, in
-# place of the t9 stub_core gives every one, by a stand-in put in front.
-hc_numbers_runs() {
-  mv "$TMP/bin/hc" "$TMP/hc-core"
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/hc"
-if [ "$1" = run ]; then
-  "$T/hc-core" "$@" >/dev/null || exit
-  n=$(cat "$T/hc-run-number" 2>/dev/null || echo 10)
-  n=$((n + 1))
-  echo "$n" > "$T/hc-run-number"
-  printf '{"address":"t%s","state":"live"}\n' "$n"
-  exit 0
-fi
-exec "$T/hc-core" "$@"
-EOF
-  chmod +x "$TMP/bin/hc"
-}
-
-# stub_core's hc, moved to $TMP/hc-stub, behind one that keeps what
-# herdr-core keeps once a call has worked: the labels `hc label <t> k=v...`
-# sets, in the terminal's `hc get` file and on its line of hc-ls.json, and
-# the end of a terminal that `hc kill` ends, or that is sent /exit while
-# $TMP/hc-ignores-exit-<t> is not there. A terminal that has ended is
-# finished in its `hc get` file and exited in hc-ls.json. Once a send to
-# terminal <t> has worked, it makes $TMP/hc-sent-<t>. A case that puts a
-# stand-in of its own in front moves this one to $TMP/hc-core.
-chat_core() {
-  stub_core
-  mv "$TMP/bin/hc" "$TMP/hc-stub"
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/hc"
-"$T/hc-stub" "$@" || exit
-t=${2:-}
-# Run the jq program $2 on the JSON file $1, when it is there, with $t the
-# terminal and the rest jq's arguments, and keep what it prints.
-edit() {
-  local f=$1 program=$2
-  shift 2
-  [ ! -f "$f" ] || { jq -c --arg t "$t" "$@" "$program" "$f" > "$f.next" && mv "$f.next" "$f"; }
-}
-ends() {
-  edit "$T/hc-get-$t.json" '.state = "finished"'
-  edit "$T/hc-ls.json" '.terminals |= map(if .address == $t then .state = "exited" else . end)'
-}
-case ${1:-} in
-  label)
-    shift 2
-    for kv in "$@"; do
-      edit "$T/hc-get-$t.json" '.labels[$k] = $v' --arg k "${kv%%=*}" --arg v "${kv#*=}"
-      edit "$T/hc-ls.json" '.terminals |= map(if .address == $t then .labels[$k] = $v else . end)' \
-        --arg k "${kv%%=*}" --arg v "${kv#*=}"
-    done ;;
-  kill) ends ;;
-  send)
-    [ "${3:-}" != /exit ] || [ -e "$T/hc-ignores-exit-$t" ] || ends
-    : > "$T/hc-sent-$t" ;;
-esac
-exit 0
-EOF
-  chmod +x "$TMP/bin/hc"
-}
-
-# The terminals herdr-core lists, one argument each, as
-# <address>:<space>:<state>[:<chat ID>[:<title>]]: a terminal labelled as a
-# Brainstorm chat of that space, live or not, with the chat label of the
-# chat it is when an ID is given, as `ocnus brainstorm` labels each chat it
-# starts. `hc get` gives each one those labels and the labels of its tab,
-# in demo's Herdr space, with ocnus.tab=Brainstorm, as a chat started before
-# chats were named brainstorm: has, its keep off, no status, and the title
-# given, which may hold a colon, or else the empty title hc gives a terminal
-# no program has titled. With none, it lists no terminals.
-chats() {
-  local spec t space state id title labels terms='[]'
-  for spec in "$@"; do
-    IFS=: read -r t space state id title <<< "$spec"
-    labels=$(jq -cn --arg space "$space" --arg id "$id" \
-      '{"ocnus.brainstorm": $space} + (if $id == "" then {} else {"ocnus.brainstorm.chat": $id} end)')
-    terms=$(jq -c --arg t "$t" --arg state "$state" --argjson labels "$labels" \
-      '. + [{address: $t, agent: "claude-code", state: $state, labels: $labels}]' <<< "$terms")
-    jq -cn --arg t "$t" --arg state "$state" --arg title "$title" --argjson labels "$labels" \
-      '{address: $t, pid: 4300, state: (if $state == "live" then "live" else "finished" end), keep: false,
-        title: $title, labels: ($labels + {"ocnus.tab": "Brainstorm", "herdr.space": "sp-demo", "herdr.tab": ("tb-" + $t)})}' \
-      > "$TMP/hc-get-$t.json"
-  done
-  jq -n --argjson terms "$terms" '{terminals: $terms}' > "$TMP/hc-ls.json"
-}
-
-# What hc says the chat in terminal $1 is doing: $2, one of working,
-# blocked, error, idle or done, as Claude Code reports it.
-chat_doing() {
-  jq -c --arg s "$2" '.status = {app: "claude-code", state: $s}' "$TMP/hc-get-$1.json" > "$TMP/hc-get-$1.next"
-  mv "$TMP/hc-get-$1.next" "$TMP/hc-get-$1.json"
-}
-
-# A stand-in for `sleep` that logs the seconds it was given, as stub_sleep's
-# does, then waits until there is a file $TMP/$1, for five seconds at most.
-# --close sends a chat /exit in the background, and a second is long enough
-# for that send to get as far as making the file, such as chat_core's
-# hc-sent-<t>.
-sleep_until() {
-  { printf '#!/usr/bin/env bash\nT=%q\nF=%q\n' "$TMP" "$TMP/$1"; cat <<'EOF'; } > "$TMP/bin/sleep"
-echo "$*" >> "$T/sleep-calls.log"
-n=0
-while [ ! -e "$F" ] && [ "$n" -lt 100 ]; do
-  PATH=/usr/bin:/bin sleep 0.05
-  n=$((n + 1))
-done
-EOF
-  chmod +x "$TMP/bin/sleep"
-}
-
-# The record of the chats of space $1 (demo when left out), a line each, in
-# the order of their tabs: ID, number, whether it is being closed, and its
-# Claude session ID, with a | between.
-chat_rows() {
-  sqlite3 "$HOME/.config/ocnus/ocnus.db" \
-    "select id, number, closing, coalesce(session, '') from brainstorm where space = '${1:-demo}' order by rowid;" 2>&1
-}
-
-# The chats an answer of `brainstorm --json` lists, in order, on one line,
-# each as its ID, terminal and name: [["chA","t4","brainstorm: new"]].
-listed() { jq -c '[.chats[]? | [.id, .terminal, .name]]' <<< "$1" 2>&1; }
-
-# `brainstorm <space> --json`, which must exit zero, and print one line.
-chat_json() {
-  local out
-  out=$("$E" brainstorm "$1" --json 2>"$TMP/err") || fail "brainstorm $1 --json exited non-zero: $(cat "$TMP/err")"
-  printf '%s' "$out"
-}
-
-# The --name the last hc run gave, and its option $1's value.
-run_opt() { jq -r --arg o "$1" '.[:index("--")] as $a | ($a | index($o)) as $i | if $i == null then "" else $a[$i + 1] end' "$TMP/hc-run.json"; }
-
-# The prompt the chat's claude was given, from the last hc run.
-chat_prompt() {
-  jq -r '.[(index("--") + 1):][] | select(startswith("--append-system-prompt=")) | ltrimstr("--append-system-prompt=")' \
-    "$TMP/hc-run.json"
-}
-
-# The statusLine command of the --settings= the last hc run gave claude.
-settings_of_run() {
-  jq -r '.[(index("--") + 1):][] | select(startswith("--settings=")) | ltrimstr("--settings=")' "$TMP/hc-run.json"
-}
-
-# What the chat's statusLine runs: the case's copy of ocnus, told where its
-# folder is, with `usage record` and nothing after it.
-CHAT_LINE() { printf "OCNUS_HOME='%s' '%s' usage record" "$HOME/.config/ocnus" "$REPO/cli/ocnus"; }
+. "${BASH_SOURCE[0]%/*}/shared/chats.sh"
 
 # --- starting the chat ------------------------------------------------------
 
@@ -218,15 +20,16 @@ CHAT_LINE() { printf "OCNUS_HOME='%s' '%s' usage record" "$HOME/.config/ocnus" "
 # It has neither ocnus.space nor ocnus.card. It runs the harness in the
 # human's login shell, which exec hands it over to, with a Claude session ID
 # of its own, which is recorded with the chat, with the machine's boot, and
-# as the chat that shows. The command lists the chat, as the one that shows,
-# as one line of JSON with --json, or as lines to read.
+# not as shown in the space: a chat that starts by itself picks no pill, so
+# none is picked yet. The command lists the chat, as the one that shows, as
+# one line of JSON with --json, or as lines to read.
 case_brainstorm_starts_a_chat_in_a_space_with_none() {
   chat_demo
   local out want got id
   out=$(SHELL=/bin/zsh "$E" brainstorm demo --json 2>"$TMP/err") || fail "brainstorm exited non-zero: $(cat "$TMP/err")"
   id=$(jq -r '.chats[0].id' <<< "$out" 2>&1)
   printf '%s\n' "$id" | grep -Eqx 'ch[0-9a-f]{32}' &&
-    [ "$out" = "{\"space\":\"demo\",\"showing\":\"$id\",\"chats\":[{\"id\":\"$id\",\"terminal\":\"t9\",\"name\":\"brainstorm: new\"}]}" ] ||
+    [ "$out" = "{\"space\":\"demo\",\"kind\":\"brainstorm\",\"picked\":null,\"showing\":\"$id\",\"chats\":[{\"id\":\"$id\",\"terminal\":\"t9\",\"name\":\"brainstorm: new\"}]}" ] ||
     fail "did not say it started a chat named brainstorm: new in t9, with a new ID, as the one that shows: $out"
   [ "$(hc_runs)" = 1 ] || fail "expected one hc run, got $(hc_runs): $(hc_calls)"
   [ "$(hc_calls | grep -v '^server ' | head -n 1)" = 'ls --json --label ocnus.brainstorm=demo' ] ||
@@ -245,8 +48,8 @@ case_brainstorm_starts_a_chat_in_a_space_with_none() {
   grep -Eqx '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}' "$TMP/hc-session" ||
     fail "claude was not given a session ID of its own: $(jq -c . "$TMP/hc-run.json")"
   [ "$(chat_rows)" = "$id|1|0|$(cat "$TMP/hc-session")" ] || fail "did not record chat 1 with its session: $(chat_rows)"
-  [ "$(sqlite3 "$HOME/.config/ocnus/ocnus.db" 'select boot, shown from brainstorm;' 2>&1)" = 'boot-1|1' ] ||
-    fail "did not record chat 1 under the machine's boot, as the chat that shows: $(chat_rows)"
+  [ "$(sqlite3 "$HOME/.config/ocnus/ocnus.db" 'select boot, shown from brainstorm;' 2>&1)" = 'boot-1|' ] ||
+    fail "did not record chat 1 under the machine's boot, and not as shown in the space: $(chat_rows)"
   [ -z "$(cat "$TMP/claude-calls.log" 2>/dev/null)" ] || fail "ran claude itself, not in herdr-core"
   out=$("$E" brainstorm demo 2>&1) || fail "brainstorm exited non-zero: $out"
   case $out in
@@ -342,7 +145,7 @@ case_brainstorm_finds_the_chat_that_is_running() {
   chats t4:demo:live:chA
   local out
   out=$(chat_json demo)
-  [ "$out" = '{"space":"demo","showing":"chA","chats":[{"id":"chA","terminal":"t4","name":"brainstorm: new"}]}' ] ||
+  [ "$out" = '{"space":"demo","kind":"brainstorm","picked":null,"showing":"chA","chats":[{"id":"chA","terminal":"t4","name":"brainstorm: new"}]}' ] ||
     fail "did not give the chat that runs: $out"
   [ "$(chat_json demo)" = "$out" ] || fail "a second call gave another answer"
   [ "$(hc_runs)" = 0 ] || fail "started a chat with one running: $(hc_calls)"
@@ -353,7 +156,7 @@ case_brainstorm_finds_the_chat_that_is_running() {
   # Once it has a topic.
   chats 't4:demo:live:chA:Card naming'
   out=$(chat_json demo)
-  [ "$out" = '{"space":"demo","showing":"chA","chats":[{"id":"chA","terminal":"t4","name":"brainstorm: Card naming"}]}' ] ||
+  [ "$out" = '{"space":"demo","kind":"brainstorm","picked":null,"showing":"chA","chats":[{"id":"chA","terminal":"t4","name":"brainstorm: Card naming"}]}' ] ||
     fail "did not give the chat that runs by brainstorm: and its topic: $out"
   [ "$(hc_runs)" = 0 ] || fail "started a chat with one running: $(hc_calls)"
   ! hc_calls | grep -Eq '^(label|keep|kill|send) ' || fail "changed the chat that runs: $(hc_calls)"
@@ -478,7 +281,7 @@ case_brainstorm_keeps_each_spaces_chat_apart() {
   [ "$(run_opt --name)" = brainstorm-demo ] || fail "the chat is not named for demo: $(hc_run_opts)"
   [ "$(hc_run_label ocnus.brainstorm)" = demo ] || fail "the chat is not labelled as demo's: $(hc_run_opts)"
   out=$(chat_json other)
-  [ "$out" = '{"space":"other","showing":"chO","chats":[{"id":"chO","terminal":"t5","name":"brainstorm: new"}]}' ] || fail "did not find other's chat: $out"
+  [ "$out" = '{"space":"other","kind":"brainstorm","picked":null,"showing":"chO","chats":[{"id":"chO","terminal":"t5","name":"brainstorm: new"}]}' ] || fail "did not find other's chat: $out"
   [ "$(hc_runs)" = 1 ] || fail "started a chat for other, which has one: $(hc_calls)"
   "$E" space new a-space-with-a-very-long-name-one >/dev/null || fail "space new exited non-zero"
   "$E" space new a-space-with-a-very-long-name-two >/dev/null || fail "space new exited non-zero"
@@ -576,7 +379,7 @@ case_brainstorm_keeps_the_dashboards_chats_apart() {
   [ "$(listed "$out" | jq -c 'map(.[:2])')" = '[["chA","t4"],["chB","t5"]]' ] || fail "brainstorm demo listed another's chat: $out"
   "$E" brainstorm demo --show chB --json >/dev/null 2>"$TMP/err" || fail "brainstorm demo --show exited non-zero: $(cat "$TMP/err")"
   out=$(chat_json --dashboard)
-  [ "$out" = '{"dashboard":true,"showing":"chD","chats":[{"id":"chD","terminal":"t6","name":"brainstorm: new"}]}' ] ||
+  [ "$out" = '{"dashboard":true,"kind":"brainstorm","picked":null,"showing":"chD","chats":[{"id":"chD","terminal":"t6","name":"brainstorm: new"}]}' ] ||
     fail "brainstorm --dashboard did not list its own chat alone: $out"
   [ "$(hc_runs)" = 0 ] || fail "started a chat where one runs: $(hc_calls)"
   "$E" brainstorm --dashboard --new --json >/dev/null 2>"$TMP/err" || fail "brainstorm --dashboard --new exited non-zero: $(cat "$TMP/err")"
@@ -647,7 +450,7 @@ case_brainstorm_lists_each_chat_of_the_space() {
   chat_demo
   "$E" space new other >/dev/null || fail "space new other exited non-zero"
   chats t4:demo:live:chA t5:demo:live:chB t6:other:live:chO
-  local out want='{"space":"demo","showing":"chA","chats":[{"id":"chA","terminal":"t4","name":"brainstorm: new"},{"id":"chB","terminal":"t5","name":"brainstorm: new"}]}'
+  local out want='{"space":"demo","kind":"brainstorm","picked":null,"showing":"chA","chats":[{"id":"chA","terminal":"t4","name":"brainstorm: new"},{"id":"chB","terminal":"t5","name":"brainstorm: new"}]}'
   out=$(chat_json demo)
   [ "$out" = "$want" ] || fail "did not list demo's two chats, in order: $out"
   [ "$(chat_rows)" = 'chA|1|0|
@@ -1070,7 +873,7 @@ case_brainstorm_brings_back_each_chat_after_a_restart() {
   restart
   rm -f "$TMP/hc-calls.log" "$TMP/hc-runs.jsonl"
   local out want got
-  want='{"space":"demo","showing":"chB","chats":[{"id":"chA","terminal":"t11","name":"brainstorm: Linear research bots"},{"id":"chB","terminal":"t12","name":"brainstorm: Orders export"}]}'
+  want='{"space":"demo","kind":"brainstorm","picked":"brainstorm","showing":"chB","chats":[{"id":"chA","terminal":"t11","name":"brainstorm: Linear research bots"},{"id":"chB","terminal":"t12","name":"brainstorm: Orders export"}]}'
   out=$(chat_json demo)
   [ "$out" = "$want" ] || fail "did not bring back the two chats it can, in order, with their names, and chat 2 showing: $out"
   got=$(jq -c '.[:index("--")] as $o | .[(index("--") + 1):] as $c
@@ -1575,15 +1378,6 @@ case_every_space_reads_the_same_with_a_dashboard_chat_running() {
 
 # --- when there is no chat --------------------------------------------------
 
-# Fail unless the last run exited non-zero, printed nothing on stdout, said
-# why on one line that has $1, and started nothing. $2 says which run it was.
-said_why() {
-  [ ! -s "$TMP/out" ] || fail "printed on stdout ($2): $(cat "$TMP/out")"
-  [ "$(grep -c '' "$TMP/err")" = 1 ] || fail "did not say why on one line ($2): $(cat "$TMP/err")"
-  grep -qF -- "$1" "$TMP/err" || fail "did not say '$1' ($2): $(cat "$TMP/err")"
-  [ ! -e "$TMP/hc-run.json" ] || fail "started a terminal ($2): $(cat "$TMP/hc-run.json")"
-}
-
 # No such space, a herdr-core that will not start, a harness that is not on
 # PATH, and a herdr-core that will not run the chat, each exit non-zero with
 # one line saying why, run nothing, and print nothing on stdout with --json.
@@ -1629,59 +1423,160 @@ EOF
 
 # --- the mod ----------------------------------------------------------------
 
-# The mod asks `ocnus brainstorm <space> --json` for the chats, has the agent
-# block show the one picked with agent.focus, and shows and hides the
-# brainstorm-chat block. It looks for that block in the layout before it runs
-# anything, and runs no command of the machine's but ocnus, from ocnus(). Why
-# there is no chat is drawn in the header: a space that is not ocnus's, or
-# the command's words, through failure. The header draws the space's line
+# The brainstorm mod's folder, and node, which runs its pills.js: the binary
+# of the one on the PATH the run starts with, as test/layout-switch.sh finds
+# it. setup narrows the PATH to /usr/bin and /bin, where node rarely is.
+# Empty when there is no node.
+BRAINSTORM_MOD=$ROOT/herdr/mods/brainstorm
+NODE=$(node -p 'process.execPath' 2>/dev/null) || NODE=
+
+# pills_js <checks>: what node prints for the checks, which are JavaScript
+# run after pills.js as one module, so they call what it exports by name.
+# Fails, saying why, when there is no node or no pills.js.
+pills_js() {
+  [ -n "$NODE" ] ||
+    { echo "there is no node on the PATH the tests started with, and it takes one to run pills.js"; return 1; }
+  [ -f "$BRAINSTORM_MOD/pills.js" ] || { echo "there is no herdr/mods/brainstorm/pills.js"; return 1; }
+  { cat "$BRAINSTORM_MOD/pills.js"; printf '\n%s\n' "$1"; } | "$NODE" --input-type=module 2>&1
+}
+
+# The pills, as pills.js works them out. Which is picked, from the two
+# kinds' answers: the kind they say is picked, or the one that says one when
+# the other is missing or says none; when they say different kinds, as two
+# answers read a moment apart may, Orchestrate's, the one read last; and
+# when neither says one, as before any chat has shown, the one picked now,
+# or else Brainstorm, a kind it does not know being none. Each pill, Brainstorm
+# then Orchestrate, says its kind's name, counts its kind's open chats, with
+# no count, null, for a kind whose chats are not known, and is on when its
+# kind is picked. The line beside
+# them is the space's name, then what the picked kind may do: a Brainstorm
+# chat thinks out loud and makes, changes and starts cards, and an
+# Orchestrate chat says what is stuck and why, and makes and changes cards.
+case_brainstorm_pills_pick_count_and_say() {
+  local out want
+  out=$(pills_js '
+    const b = (p) => ({ kind: "brainstorm", picked: p, chats: [] });
+    const o = (p) => ({ kind: "orchestrate", picked: p, chats: [] });
+    console.log(JSON.stringify(KINDS));
+    for (const [answers, now] of [
+      [{ brainstorm: b("orchestrate"), orchestrate: o("orchestrate") }, null],
+      [{ brainstorm: b("brainstorm"), orchestrate: o("brainstorm") }, "orchestrate"],
+      [{ brainstorm: b(null), orchestrate: o(null) }, null],
+      [{ brainstorm: b(null), orchestrate: o(null) }, "orchestrate"],
+      [{ brainstorm: b("brainstorm"), orchestrate: o("orchestrate") }, "brainstorm"],
+      [{ brainstorm: b("orchestrate"), orchestrate: o("brainstorm") }, "orchestrate"],
+      [{ brainstorm: null, orchestrate: o("orchestrate") }, null],
+      [{ brainstorm: b("orchestrate") }, null],
+      [{ brainstorm: b("brainstorm"), orchestrate: o(null) }, "orchestrate"],
+      [{ brainstorm: b("nonsense"), orchestrate: o(null) }, "orchestrate"],
+      [{}, "nonsense"],
+      [null, null],
+    ]) console.log(picked(answers, now));
+    const two = [{ id: "ch1" }, { id: "ch2" }];
+    console.log(JSON.stringify(pills({ brainstorm: two, orchestrate: [{ id: "ch3" }] }, "brainstorm")));
+    console.log(JSON.stringify(pills({ brainstorm: two }, "orchestrate")));
+    console.log(JSON.stringify(pills({}, "brainstorm").map((p) => [p.count, p.on])));
+    console.log(JSON.stringify(pills({ brainstorm: [], orchestrate: [] }, "brainstorm").map((p) => [p.count, p.on])));
+    console.log(about("demo", "brainstorm"));
+    console.log(about("demo", "orchestrate"));
+    console.log(about("demo", "nonsense"));') || { fail "$out"; return; }
+  want='["brainstorm","orchestrate"]
+orchestrate
+brainstorm
+brainstorm
+orchestrate
+orchestrate
+brainstorm
+orchestrate
+orchestrate
+brainstorm
+orchestrate
+brainstorm
+brainstorm
+[{"kind":"brainstorm","label":"Brainstorm","count":2,"on":true},{"kind":"orchestrate","label":"Orchestrate","count":1,"on":false}]
+[{"kind":"brainstorm","label":"Brainstorm","count":2,"on":false},{"kind":"orchestrate","label":"Orchestrate","count":null,"on":true}]
+[[null,true],[null,false]]
+[[0,true],[0,false]]
+demo · Claude · thinks out loud, makes, changes and starts cards
+demo · Claude · says what is stuck and why, makes and changes cards
+demo · Claude · thinks out loud, makes, changes and starts cards'
+  [ "$out" = "$want" ] || fail "pills.js did not pick, count and say as wanted (< wanted, > got):
+$(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
+  ! grep -Eq '^import |require\(' "$BRAINSTORM_MOD/pills.js" || fail "pills.js imports something, so node cannot run it alone"
+  grep -qxF 'import { KINDS, picked, pills, about } from "./pills.js";' "$BRAINSTORM_MOD/main.js" ||
+    fail "main.js does not take the pills from pills.js"
+}
+
+# The mod asks `ocnus brainstorm <space> --json` and `ocnus orchestrate
+# <space> --json` for the chats of each kind, at each look, but only the
+# first for the Dashboard, has the agent block show the picked kind's chat
+# that shows with agent.focus, and shows and hides the brainstorm-chat
+# block. It looks for that block in the layout before it runs anything, and
+# runs no command of the machine's but ocnus, from ocnus(). Why there is no
+# chat is drawn in the header: a space that is not ocnus's, or the picked
+# kind's command's words, through failure. The header draws the space's line
 # only while the agent block shows the chat. Until then it says the chat is
 # opening, and once 6 seconds have passed without it, why, naming the
 # terminal and how to see it: Herdr has put it in no tab, as no pane holds
-# it, or its agent block does not show it. Each look redraws the header
-# when what it draws has changed, its line or the name of a chat in its row,
-# as it does then with no change of Herdr's, and asks again at once when one
-# of the chats' terminals is no longer live.
+# it, or its agent block does not show it. Each look redraws the header when
+# what it draws has changed, its line, a pill's count, or the name of a chat
+# in its row, as it does then with no change of Herdr's, and asks again at
+# once when one of the chats' terminals, of either kind, is no longer live.
 #
-# Under the header line, the chats are a row of tabs 36 pixels high, the
-# block 80 on vibe: a strip that scrolls across, of a tab for each chat, its
-# name cut short and an ×, the one showing marked as the opened agent's
-# Conversation tab is, then +. A click on a tab shows its chat at once; + and
-# ×, and a click, run --new, --close <chat> and --show <chat> through
-# ocnus(), in the background, each once the one clicked before it has
-# answered. The chat that shows is the one the command's answer says, which
-# is the new one after +, and the tab beside it, to its right or else to its
-# left, once it has ended; otherwise the one the mod picked, or the first.
-# An answer asked for before + or × is not taken, a closed tab is not drawn
-# again, and no chat is asked for until ocnus has answered each click, nor
-# is which chat shows taken from an answer asked for before a click.
-# `herdr-app check` draws two chats, brainstorm: card naming and brainstorm:
-# new, and a layout with no block for the chat gets the header line alone.
+# The header line has two pills, Brainstorm and Orchestrate, from pills.js,
+# in place of its title, each a click that runs choose(): its kind's row
+# shows at once, at its chat that showed last, and `<kind> <space> --show
+# <chat>` runs in the background. The line beside them says what the picked
+# kind may do. The pill picked is the one the answers say, through picked(),
+# unless they were asked for before a click.
 #
-# While the Dashboard shows, the place has its own chats: the mod keeps the
-# folder `space ls --json` gives under dashboard, takes the shown folder for
-# the Dashboard's when it is that one, keeps which chat shows under the
-# Dashboard's key, DASHBOARD, which no space's name can be, and runs every
-# `ocnus brainstorm` through whose(), which gives --dashboard for it, so
+# Under the header line, the picked kind's chats are a row of tabs 36 pixels
+# high, the block 80 on vibe: a strip that scrolls across, of a tab for each
+# chat, its name cut short and an ×, the one showing marked as the opened
+# agent's Conversation tab is, then +. A click on a tab shows its chat at
+# once; + and ×, and a click, run the picked kind's --new, --close <chat> and
+# --show <chat> through ocnus(), in the background, each once the one
+# clicked before it has answered. The chat that shows is the one the
+# command's answer says, which is the new one after +, and the tab beside
+# it, to its right or else to its left, once it has ended; otherwise the one
+# the mod picked, or the first. An answer asked for before + or × is not
+# taken, a closed tab is not drawn again, and no chat is asked for until
+# ocnus has answered each click, nor is which chat shows taken from an
+# answer asked for before a click. `herdr-app check` draws the header with
+# each pill picked in turn, over two Brainstorm chats, brainstorm: card
+# naming and brainstorm: new, and an Orchestrate chat, and a layout with no
+# block for the chat gets the header line alone.
+#
+# While the Dashboard shows, the place has its own Brainstorm chats and no
+# pills: the mod keeps the folder `space ls --json` gives under dashboard,
+# takes the shown folder for the Dashboard's when it is that one, keeps
+# which chat shows under the Dashboard's key, DASHBOARD, which no space's
+# name can be, runs `ocnus brainstorm` alone for it, through kindsOf(), and
+# runs every command through whose(), which gives --dashboard for it, so
 # with --new, --close and --show too. The header names it Dashboard, where
-# it names a space.
+# it names a space, after its title, Brainstorm.
 #
-# Each chat's Herdr tab, which Herdr's tab bar shows, and Herdr mobile under
-# the space's name, is named as the chat is: sync() renames, through ask(),
-# the tab of each chat of the space that shows, the one its terminal's
-# herdr.tab label names, whenever its name is not the chat's, and not once
-# per tab as the names mod does, so the tab follows the chat's name as it
-# changes, and a name given by hand is put back. A tab that holds two chats
-# is named after the first.
+# Each chat's Herdr tab, of either kind, which Herdr's tab bar shows, and
+# Herdr mobile under the space's name, is named as the chat is: sync()
+# renames, through ask(), the tab of each chat of the space that shows, the
+# one its terminal's herdr.tab label names, whenever its name is not the
+# chat's, and not once per tab as the names mod does, so the tab follows
+# the chat's name as it changes, and a name given by hand is put back. A
+# tab that holds two chats is named after the first.
 case_brainstorm_mod_asks_ocnus_and_shows_the_chat() {
-  local f=$ROOT/herdr/mods/brainstorm/main.js code runner rest runs want row look draw pick body spawn sync sample
+  local f=$BRAINSTORM_MOD/main.js code runner rest runs want row look draw pick body spawn sync sample choose
   [ -f "$f" ] || { fail "there is no herdr/mods/brainstorm/main.js"; return; }
-  grep -qF '["brainstorm", whose(space), "--json"]' "$f" || fail "main.js does not run brainstorm <space> --json"
-  grep -qF '["brainstorm", whose(space), "--new", "--json"]' "$f" || fail "main.js does not run brainstorm <space> --new --json"
-  grep -qF '["brainstorm", whose(space), "--close", id, "--json"]' "$f" ||
-    fail "main.js does not run brainstorm <space> --close <chat> --json"
-  grep -qF '["brainstorm", whose(space), "--show", id, "--json"]' "$f" ||
-    fail "main.js does not run brainstorm <space> --show <chat> --json"
+  grep -qF 'answers[kind] = answerOf(await this.ocnus([kind, whose(space), "--json"]), `ocnus ${kind}`);' "$f" ||
+    fail "main.js does not run <kind> <space> --json"
+  grep -qxF 'const kindsOf = (space) => (space === DASHBOARD ? ["brainstorm"] : KINDS);' "$f" ||
+    fail "main.js does not run both kinds for a space, and brainstorm alone for the Dashboard"
+  grep -qxF '        for (const kind of !error && space ? kindsOf(space) : []) {' "$f" ||
+    fail "main.js does not run each kind of the space at each look"
+  grep -qF '[kind, whose(space), "--new", "--json"]' "$f" || fail "main.js does not run <kind> <space> --new --json"
+  grep -qF '[kind, whose(space), "--close", id, "--json"]' "$f" ||
+    fail "main.js does not run <kind> <space> --close <chat> --json"
+  [ "$(grep -cF '[kind, whose(space), "--show", id, "--json"]' "$f")" = 2 ] ||
+    fail "main.js does not run <kind> <space> --show <chat> --json for a tab and for a pill"
   grep -qxF 'const DASHBOARD = "Dashboard";' "$f" || fail "main.js does not name the Dashboard's key Dashboard"
   grep -qxF 'const whose = (space) => (space === DASHBOARD ? "--dashboard" : space);' "$f" ||
     fail "main.js does not run brainstorm --dashboard for the Dashboard's chats"
@@ -1690,7 +1585,7 @@ case_brainstorm_mod_asks_ocnus_and_shows_the_chat() {
   grep -qF 'this.ask("layout.show", { id: CHAT })' "$f" || fail "main.js does not show the block"
   grep -qF 'this.ask("layout.hide", { id: CHAT })' "$f" || fail "main.js does not hide the block"
   grep -qF '"This space is not an ocnus space."' "$f" || fail "main.js does not say when a space is not ocnus's"
-  grep -qF ': failure(r, "ocnus brainstorm")' "$f" || fail "main.js does not draw the command's words through failure"
+  grep -qF ': failure(r, what)' "$f" || fail "main.js does not draw the command's words through failure"
   grep -qE '^const REREAD_MS = 6000;' "$f" || fail "main.js does not ask again every 6 seconds"
   grep -qF 'const LINKED_AT = "/herdr/mods/brainstorm";' "$f" || fail "main.js does not find the copy it is linked from"
   grep -qF 'The chat shows on the vibe layout.' "$f" || fail "main.js does not say where the chat shows"
@@ -1702,60 +1597,63 @@ case_brainstorm_mod_asks_ocnus_and_shows_the_chat() {
   grep -qF 'const NOT_SHOWN = (t) => `Herdr'"'"'s agent block does not show the chat, ${t}. To see it: hc attach ${t}`;' "$f" ||
     fail "main.js does not say when the agent block does not show the chat"
   # Its code, without comments or the sample `herdr-app check` draws.
-  code=$(awk '/^const SAMPLE = /{ skip = 1 } !skip && !/^ *\/\//{ print } skip && /;$/{ skip = 0 }' "$f")
-  # Each run of brainstorm says whose chats through whose(), and the Dashboard
-  # shows when the shown folder is the one space ls gave under dashboard.
-  ! grep -F '"brainstorm", space' <<< "$code" || fail "main.js runs brainstorm for a space without whose()"
+  code=$(awk '/^const SAMPLE = /{ skip = 1 } !skip && !/^ *\/\//{ print } skip && /^};$/{ skip = 0 }' "$f")
+  # Each run says whose chats through whose(), and the Dashboard shows when
+  # the shown folder is the one space ls gave under dashboard.
+  ! grep -E '"(brainstorm|orchestrate)", space' <<< "$code" || fail "main.js runs a command for a space without whose()"
   grep -qxF '            this.dashboard = typeof got.dashboard?.folder === "string" ? got.dashboard.folder : null;' <<< "$code" ||
     fail "main.js does not keep the Dashboard's folder from space ls --json"
-  grep -A2 -xF '        space = folder !== null && folder === this.dashboard' <<< "$code" | tr -d '\n' | tr -s ' ' |
-    grep -qxF ' space = folder !== null && folder === this.dashboard ? DASHBOARD : (this.listed ?? []).find((s) => s.folder === folder)?.name ?? null;' ||
+  grep -qxF ' space = folder !== null && folder === this.dashboard ? DASHBOARD : (this.listed ?? []).find((s) => s.folder === folder)?.name ?? null;' \
+    <<< "$(grep -A2 -xF '        space = folder !== null && folder === this.dashboard' <<< "$code" | tr -d '\n' | tr -s ' ')" ||
     fail "main.js does not take the Dashboard's folder for the Dashboard's chats, and any other for its space's"
   # The space's line is drawn in one place, while the agent block shows the
   # chat; until then the chat is opening, and once REREAD_MS has passed, a
-  # pane holding the chat tells which reason is drawn.
-  # shellcheck disable=SC2016
-  [ "$(printf '%s\n' "$code" | grep -cF '`${this.space} · ${ABOUT}`')" = 1 ] &&
-    printf '%s\n' "$code" | grep -qxF '    if (this.shows()) return [`${this.space} · ${ABOUT}`, false];' &&
-    printf '%s\n' "$code" | grep -qxF '    return chat !== null && herdrSees(chat) && focused()?.agent === chat;' ||
+  # pane holding the chat tells which reason is drawn. Why the picked kind
+  # has no chats is drawn while its pill is picked.
+  grep -qxF '    if (this.shows()) return [this.about(), false];' <<< "$code" &&
+    grep -qxF '    return this.space === DASHBOARD ? `${this.space} · ${ABOUT}` : about(this.space, this.kind);' <<< "$code" &&
+    grep -qxF '    return chat !== null && herdrSees(chat) && focused()?.agent === chat;' <<< "$code" ||
     fail "main.js draws the space's line while the agent block does not show the chat"
-  printf '%s\n' "$code" | grep -qxF '    if (this.waiting === null || Date.now() - this.waiting < REREAD_MS) return [OPENING, false];' ||
+  grep -qxF '    if (this.errors[this.kind]) return [this.errors[this.kind], true];' <<< "$code" ||
+    fail "main.js does not draw why the picked kind has no chats"
+  grep -qxF '    if (this.waiting === null || Date.now() - this.waiting < REREAD_MS) return [OPENING, false];' <<< "$code" ||
     fail "main.js does not say the chat is opening until 6 seconds have passed without it"
-  printf '%s\n' "$code" | grep -qxF '    if (!panes().some((p) => p.terminal === this.chat)) return [NO_TAB(this.chat), true];' &&
-    printf '%s\n' "$code" | grep -qxF '    return [NOT_SHOWN(this.chat), true];' ||
+  grep -qxF '    if (!panes().some((p) => p.terminal === this.chat)) return [NO_TAB(this.chat), true];' <<< "$code" &&
+    grep -qxF '    return [NOT_SHOWN(this.chat), true];' <<< "$code" ||
     fail "main.js does not tell a chat in no tab from one the agent block does not show"
-  # Each look redraws the header when what it draws has changed: its line, or
-  # a chat in its row, as when a chat takes its topic's name.
+  # Each look redraws the header when what it draws has changed: its line, a
+  # pill, or a chat in its row, as when a chat takes its topic's name.
   look=$(awk '/^  look\(cx\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' <<< "$code")
   draw=$(awk '/^  render\(\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' <<< "$code")
   grep -qxF '    this.redraw(cx);' <<< "$look" &&
     grep -qxF '    if (JSON.stringify(this.drawing()) !== this.drawn) cx.notify();' <<< "$code" &&
-    grep -qxF '    return [...this.line(), here ? this.chats.map((c) => [c.id, c.name]) : []];' <<< "$code" &&
+    grep -qxF '    return [...this.line(), this.pills(), this.here() ? this.chats.map((c) => [c.id, c.name]) : []];' <<< "$code" &&
     grep -qxF '    const drawing = this.drawing();' <<< "$draw" &&
     grep -qxF '    this.drawn = JSON.stringify(drawing);' <<< "$draw" ||
-    fail "main.js does not redraw the header at a look when its line, or a chat's name, has changed"
-  runner=$(printf '%s\n' "$code" | awk '/^  async ocnus\(args\) \{/{ on = 1 } on { print } on && /^  }/{ exit }')
+    fail "main.js does not redraw the header at a look when its line, a pill, or a chat's name, has changed"
+  runner=$(awk '/^  async ocnus\(args\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' <<< "$code")
   [ -n "$runner" ] || { fail "main.js has no ocnus(args)"; return; }
-  rest=$(printf '%s\n' "$code" | awk '/^  async ocnus\(args\) \{/{ on = 1 } !on { print } on && /^  }/{ on = 0 }')
+  rest=$(awk '/^  async ocnus\(args\) \{/{ on = 1 } !on { print } on && /^  }/{ on = 0 }' <<< "$code")
   case $rest in *'exec('*) fail "main.js runs a command outside ocnus(): $(printf '%s\n' "$rest" | grep -F 'exec(')" ;; esac
-  runs=$(printf '%s\n' "$runner" | grep -o 'exec([^,]*' | grep -vx 'exec(this\.cmd' | grep -vx 'exec("readlink"')
+  runs=$(grep -o 'exec([^,]*' <<< "$runner" | grep -vx 'exec(this\.cmd' | grep -vx 'exec("readlink"')
   [ -z "$runs" ] || fail "ocnus() runs something other than ocnus: $runs"
   # Herdr's commands are run through ask() alone, and the block is looked
   # for before anything is run.
-  runs=$(printf '%s\n' "$code" | grep -n 'run(' | grep -v 'run(command, args)' || true)
+  runs=$(grep -n 'run(' <<< "$code" | grep -v 'run(command, args)' || true)
   [ -z "$runs" ] || fail "main.js runs a Herdr command outside ask(): $runs"
   # In each of look() and sync(), nothing is run before the block is found.
-  printf '%s\n' "$code" | awk '
+  awk '
     /^  (look\(cx\)|sync\(\)) \{/ { on = 1; found = 0; n++; next }
     on && /find\(layout\(\), CHAT\)/ { found = 1 }
     on && /this\.(ask|ocnus|sync)\(|cx\.spawn\(/ { if (!found) bad = 1 }
     on && /^  }/ { on = 0; if (!found) bad = 1 }
-    END { exit (bad || n != 2) }' || fail "look() and sync() do not look for the block before they run anything"
-  # sync() names each chat's Herdr tab as the chat is, whenever they differ,
-  # and a tab that holds two chats after the first, so that the two never
-  # rename it in turn.
+    END { exit (bad || n != 2) }' <<< "$code" || fail "look() and sync() do not look for the block before they run anything"
+  # sync() names each chat's Herdr tab, of either kind, as the chat is,
+  # whenever they differ, and a tab that holds two chats after the first, so
+  # that the two never rename it in turn.
   sync=$(awk '/^  sync\(\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' <<< "$code")
-  grep -qxF '    for (const c of here ? this.chats : []) {' <<< "$sync" &&
+  grep -qxF '    for (const c of here ? this.all() : []) {' <<< "$sync" &&
+    grep -qxF '    return KINDS.flatMap((k) => this.lists[k]);' <<< "$code" &&
     grep -qxF '      const tab = tabOf(c.terminal);' <<< "$sync" &&
     grep -qxF '      if (!tab || named.has(tab.id)) continue;' <<< "$sync" &&
     grep -qxF '      named.add(tab.id);' <<< "$sync" &&
@@ -1763,11 +1661,29 @@ case_brainstorm_mod_asks_ocnus_and_shows_the_chat() {
     fail "sync() in main.js does not rename each chat's Herdr tab to the chat's name whenever they differ"
   grep -qxF '  const id = terminals().find((t) => t.address === terminal)?.labels?.["herdr.tab"];' <<< "$code" ||
     fail "main.js does not find a chat's Herdr tab by its terminal's herdr.tab label"
-  jq -e '.place == "none" and .title == "Brainstorm"' "$ROOT/herdr/mods/brainstorm/mod.json" >/dev/null 2>&1 ||
+  jq -e '.place == "none" and .title == "Brainstorm"' "$BRAINSTORM_MOD/mod.json" >/dev/null 2>&1 ||
     fail "herdr/mods/brainstorm/mod.json is not titled Brainstorm and placed by the layouts alone"
   # A look asks again at once when one of the chats' terminals is gone.
-  grep -qxF '    const gone = this.chats.some((c) => this.seen.has(c.terminal) && !herdrSees(c.terminal));' <<< "$look" ||
+  grep -qxF '    const gone = this.all().some((c) => this.seen.has(c.terminal) && !herdrSees(c.terminal));' <<< "$look" ||
     fail "main.js does not ask again when one of the chats' terminals is gone"
+  # The pills: one for each kind, from pills.js, each with its count once
+  # its kind's chats are known, and a click that runs choose(), in place of
+  # the title but on the Dashboard; the pill picked
+  # taken from the answers only when they were asked for after the last
+  # click; and a click on one shows its kind's row at once, then runs --show
+  # with the chat of that kind that showed last.
+  for want in '    if (this.space === DASHBOARD) return null;' '    return pills(this.here() ? this.lists : {}, this.kind);' \
+      '      .cursor_pointer().on_click((_e, cx) => this.choose(p.kind, cx))' \
+      '      .when(p.count !== null, (el) => el.child(div().font_medium().opacity(0.6).child(String(p.count))));' \
+      '        .child(shown ? this.pillRow(t, shown)' \
+      '      const pill = space === DASHBOARD || !space ? KINDS[0] : n > this.clicked ? picked({' \
+      '      }, now) : now ?? KINDS[0];'; do
+    grep -qxF -- "$want" <<< "$code" || fail "main.js does not have the line '$want'"
+  done
+  choose=$(awk '/^  choose\(kind, cx\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' <<< "$code" | tr -d ' \n')
+  grep -qF 'constn=this.click(false);this.pill.set(space,kind);this.kind=kind;this.settle();this.sync();cx.notify();constid=this.picked.get(at(kind,space));' <<< "$choose" &&
+    grep -qF 'awaitthis.act([kind,whose(space),"--show",id,"--json"]' <<< "$choose" ||
+    fail "a click on a pill in main.js does not show its kind's row at once, then run --show with its chat"
   # The row of tabs: a strip that scrolls across, of a tab for each chat, each
   # with its name cut short and an × that is not a click on its tab, the one
   # showing marked as opened.js marks its tab, then + after the strip.
@@ -1787,10 +1703,10 @@ case_brainstorm_mod_asks_ocnus_and_shows_the_chat() {
   # else to its left; or else the first. A click on a tab shows its chat at
   # once. No chat is asked for until ocnus has answered each click, which
   # runs once the one before it has answered.
-  for want in '    const was = list.some((c) => c.id === showing) ? showing : this.picked.get(space);' \
-      '      if (chats) this.take(space, chats, n > this.clicked ? showing : null);' \
-      '      this.take(space, chats ?? before, n === this.clicked ? showing : null);' \
-      '      id = (before.slice(at + 1).find(listed) ?? before.slice(0, at).reverse().find(listed))?.id ?? null;' \
+  for want in '    const was = list.some((c) => c.id === showing) ? showing : this.picked.get(key);' \
+      '        if (got?.chats) this.take(kind, space, got.chats, n > this.clicked ? got.showing : null);' \
+      '      this.take(kind, space, got.chats ?? before, n === this.clicked ? got.showing : null);' \
+      '      id = (before.slice(i + 1).find(listed) ?? before.slice(0, i).reverse().find(listed))?.id ?? null;' \
       '    id ??= list[0]?.id ?? null;' '    const list = chats.filter((c) => !this.closed.has(c.id));' \
       '      if (n < this.acted) return;' '    if (n >= this.acted && space === this.space) {' \
       '    if (this.busy || this.acting > 0 || this.told < this.clicked || window()?.visible === false) return;' \
@@ -1798,23 +1714,41 @@ case_brainstorm_mod_asks_ocnus_and_shows_the_chat() {
     grep -qxF -- "$want" <<< "$code" || fail "main.js does not have the line '$want'"
   done
   pick=$(awk '/^  pick\(id, cx\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' <<< "$code" | tr -d ' \n')
-  grep -qF 'this.picked.set(space,id);this.take(space,this.chats);this.sync();cx.notify();' <<< "$pick" ||
+  grep -qF 'this.picked.set(at(kind,space),id);this.take(kind,space,this.chats);this.settle();this.sync();cx.notify();' <<< "$pick" ||
     fail "a click on a tab in main.js does not show its chat at once"
-  # +, × and a click run ocnus in the background, and + is not run again
-  # while it runs.
+  # +, × and a click run ocnus in the background, for the picked kind, and +
+  # is not run again while it runs.
   for want in add close pick; do
     body=$(awk -v m="$want" '$0 ~ "^  " m "\\((id, )?cx\\) \\{" { on = 1 } on { print } on && /^  }/{ exit }' <<< "$code")
+    grep -qxF '    const kind = this.kind;' <<< "$body" || fail "$want() in main.js does not act on the picked kind"
     spawn=$(grep -A1 -F 'cx.spawn(async (cx) => {' <<< "$body")
-    grep -qF 'await this.act(["brainstorm", whose(space),' <<< "$spawn" ||
+    grep -qF 'await this.act([kind, whose(space),' <<< "$spawn" ||
       fail "$want() in main.js does not run ocnus in the background"
   done
-  grep -qxF '    if (!space || this.adding) return;' <<< "$code" || fail "main.js runs + again while it runs"
-  # `herdr-app check` draws two chats, one with a topic and one with none,
-  # and with no block for the chat, the header line is alone.
-  sample=$(awk '/^const SAMPLE = /{ on = 1 } on { print } on && /;$/{ exit }' "$f")
-  [ "$(grep -cE '\{ id: "ch[0-9]+", terminal: "t[0-9]+", name: "brainstorm: [^"]+" \}' <<< "$sample")" = 2 ] &&
-    grep -qF 'name: "brainstorm: card naming" }' <<< "$sample" && grep -qF 'name: "brainstorm: new" }' <<< "$sample" ||
-    fail "the sample herdr-app check draws does not hold two chats, brainstorm: card naming and brainstorm: new"
+  grep -qxF '    if (!this.here() || this.adding) return;' <<< "$code" || fail "main.js runs + again while it runs"
+  # A click on a pill, a tab, + or × acts only while the chats on hand are
+  # the shown space's: one made while another space's chats are being read
+  # acts on nothing, never on the space shown before.
+  grep -qxF '    return this.space !== null && this.folder === selected();' <<< "$code" ||
+    fail "main.js does not tell when the chats on hand are the shown space's"
+  for want in choose pick add close; do
+    body=$(awk -v m="$want" '$0 ~ "^  " m "\\(((id|kind), )?cx\\) \\{" { on = 1 } on { print } on && /^  }/{ exit }' <<< "$code")
+    [ "$(grep -m1 -E '^    if \(' <<< "$body")" = "$(grep -m1 -E '^    if \(!this\.here\(\)' <<< "$body")" ] &&
+      grep -qE '^    if \(!this\.here\(\)' <<< "$body" ||
+      fail "$want() in main.js acts on a click while another space's chats are being read: $(grep -m1 -E '^    if \(' <<< "$body")"
+  done
+  # `herdr-app check` draws the header with each pill picked in turn, over
+  # two Brainstorm chats, one with a topic and one with none, and an
+  # Orchestrate chat; and with no block for the chat, the header line is
+  # alone.
+  sample=$(awk '/^const SAMPLE = /{ on = 1 } on { print } on && /^};$/{ exit }' "$f")
+  [ "$(grep -cE '\{ id: "ch[0-9]+", terminal: "t[0-9]+", name: "(brainstorm|orchestrate): [^"]+" \}' <<< "$sample")" = 3 ] &&
+    grep -qF 'name: "brainstorm: card naming" }' <<< "$sample" && grep -qF 'name: "brainstorm: new" }' <<< "$sample" &&
+    grep -qF 'name: "orchestrate: what is stuck" }' <<< "$sample" ||
+    fail "the sample herdr-app check draws does not hold two Brainstorm chats and an Orchestrate chat"
+  grep -qxF '    if (checking()) return this.checked(t);' <<< "$draw" &&
+    grep -qxF '    return v_flex().size_full().min_w(0).children(KINDS.map((kind) => {' <<< "$code" ||
+    fail "main.js does not draw the header with each pill picked in turn under herdr-app check"
   grep -qxF '    if (!find(layout(), CHAT)) return block;' <<< "$code" ||
     fail "main.js does not draw its header alone on a layout with no block for the chat"
 }

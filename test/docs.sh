@@ -907,6 +907,41 @@ case_the_dashboards_brainstorm_chat_is_in_the_docs() {
   done
 }
 
+# The Orchestrate chat has its one file, guide/tasks/the-orchestrate-chat.md,
+# which README.md's index links from the Tasks group and herdr/README.md's
+# from The Brainstorm chat group, beside the Brainstorm chat's. It says how
+# the chat is run, where it reads what is stuck, that it starts no card,
+# and that the Dashboard has none yet. The brainstorm mod's file names both
+# pills, and the glossary has an Orchestrate chat entry, which tells it
+# apart from the orchestrator.
+case_the_orchestrate_chat_is_in_the_docs() {
+  local doc=guide/tasks/the-orchestrate-chat.md text glossary want readme group
+  for readme in README.md:Tasks 'herdr/README.md:The Brainstorm chat'; do
+    group=${readme#*:} readme=${readme%%:*}
+    want="- [Tasks: the Orchestrate chat]($(readme_link "$readme" "$doc"))"
+    grep -qxF -- "$want" <<< "$(group_lines "$ROOT/$readme" "$group")" ||
+      fail "$readme's $group group does not have the line: $want"
+  done
+  if text=$(tr '\n' ' ' < "$ROOT/$doc" 2>/dev/null); then
+    for want in '# Tasks: the Orchestrate chat' 'ocnus orchestrate <space> [--new | --close <chat> | --show <chat>] [--json]' \
+        '`ocnus task log <space>` and `ocnus task asks <space>`' 'gh pr view <link> --json state,mergeable' \
+        '**It starts no card.**' '**The Dashboard has none yet.**' '`ocnus.brainstorm.kind=orchestrate`' \
+        '`prompts/orchestrate.md`' '**It changes nothing in the space'"'"'s repos.**'; do
+      case $text in *"$want"*) ;; *) fail "$doc does not say: $want" ;; esac
+    done
+  else
+    fail "there is no $doc"
+  fi
+  text=$(tr '\n' ' ' < "$ROOT/herdr/guide/mods/brainstorm.md")
+  case $text in *'two pills, `Brainstorm` and `Orchestrate`'*) ;;
+    *) fail "herdr/guide/mods/brainstorm.md does not name the two pills" ;; esac
+  glossary=$(awk '/^## / { on = ($0 == "## Orchestrate chat") } on' "$ROOT/GLOSSARY.md" | tr '\n' ' ')
+  [ -n "$glossary" ] || { fail "the glossary has no Orchestrate chat entry"; return; }
+  for want in 'what is stuck in the space and why' '`ocnus orchestrate`' 'It is not the orchestrator'; do
+    case $glossary in *"$want"*) ;; *) fail "the glossary's Orchestrate chat does not say '$want': $glossary" ;; esac
+  done
+}
+
 # `ocnus help` prints the command list, then a blank line and one line that
 # points to the guides: the index in the README.md that came with this
 # install, by its full path. Nothing comes after that line, since the prose

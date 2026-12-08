@@ -296,6 +296,29 @@ case_guard_refuses_brainstorm() {
   refused brainstorm --dashboard --show chA --json
 }
 
+# Finding a space's Orchestrate chats starts one when none is running, as
+# for its Brainstorm chats, and records the chats it finds, and may make
+# the record again with a kind for each row, so `orchestrate` is refused,
+# with --json or without, and for a space whose chat runs too, and so are
+# --new, --close and --show. So is --dashboard, which it refuses itself.
+case_guard_refuses_orchestrate() {
+  guard_machine
+  refused orchestrate demo
+  refused orchestrate demo --json
+  refused orchestrate demo --new
+  refused orchestrate demo --close chO --json
+  refused orchestrate demo --show chO
+  stub_core
+  printf '%s\n' '{"terminals":[{"address":"t7","state":"live","labels":{"ocnus.brainstorm":"demo","ocnus.brainstorm.chat":"chO","ocnus.brainstorm.kind":"orchestrate"}}]}' > "$TMP/hc-ls.json"
+  rm -f "$TMP/hc-calls.log"
+  refused orchestrate demo --json
+  refused orchestrate demo --new --json
+  refused orchestrate demo --close chO
+  refused orchestrate demo --show chO --json
+  refused orchestrate nope
+  refused orchestrate --dashboard --json
+}
+
 # Saving a usage reading changes the usage file, and with its agent's words
 # the cost file too, so `usage record`, which only an agent's statusLine
 # runs, is refused, with the words or without, whatever is on stdin, and so

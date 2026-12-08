@@ -184,7 +184,11 @@ Usage:
                                        the same for the Dashboard's own Brainstorm chats, which are
                                        no space's: each knows every space's repos and teams, and
                                        asks which space a card belongs to before it makes one
-  ocnus linear key                    save your Linear API key, so ocnus can read and write Linear cards
+  ocnus orchestrate <space> [--new | --close <chat> | --show <chat>] [--json]
+                                       the same for the space's Orchestrate chats, beside its
+                                       Brainstorm chats, which say what is stuck in the space and
+                                       why, and make and change cards as a Brainstorm chat does
+  ocnus linear key                   save your Linear API key, so ocnus can read and write Linear cards
                                        (it says when the key can read cards but not change them)
   ocnus linear read <card> [--json]    print a card whole: its head, with the cards that block it,
                                        that it blocks and that it is related to, description,
@@ -459,6 +463,7 @@ case ${1:-help} in
   usage) shift; cmd_usage "$@" ;;
   host) shift; cmd_host "$@" ;;
   brainstorm) shift; cmd_brainstorm "$@" ;;
+  orchestrate) shift; cmd_orchestrate "$@" ;;
   dashboard) shift; cmd_dashboard "$@" ;;
   help | -h | --help) banner; usage ;;
   *) usage >&2; exit 2 ;;

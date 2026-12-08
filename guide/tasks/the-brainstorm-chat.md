@@ -1,7 +1,8 @@
 # Tasks: the Brainstorm chat
 
 Each space has one or more Brainstorm chats: Claude chats of its own, each its own conversation, outside the card flow, where you think out loud, ask about the space's code, have an idea made into a Linear card, have any card changed, and have a card started.
-On the `vibe` layout they are in the Brainstorm place, under the card list, as a row of tabs, and you type to the one that shows and read its answers there.
+On the `vibe` layout they are in the chat place, under the card list, as a row of tabs, and you type to the one that shows and read its answers there.
+Beside them, each space has one or more Orchestrate chats, which say what is stuck in the space and why, and two pills over the row, Brainstorm and Orchestrate, pick which kind's row shows (see [Tasks: the Orchestrate chat](the-orchestrate-chat.md)).
 The Dashboard has Brainstorm chats of its own, which are no space's: each knows every space, and makes a card in the space you say (see [The Dashboard's chats](#the-dashboards-chats)).
 
 ```sh
@@ -13,19 +14,21 @@ ocnus linear type <card> <feat|fix|chore|research>
 ```
 
 - **It starts by itself.**
-  The `brainstorm` mod draws the place's header, `Brainstorm`, then, while the chat shows under it, the space and `Claude · not in the card flow`.
-  For the space that is showing, it runs `ocnus brainstorm <space> --json`, which finds the space's chats in herdr-core, or starts one there when none is running, and lists each, in the order of their tabs, with its ID, its terminal and its name, and which one shows, as `{"space":"demo","showing":"ch…","chats":[{"id":"ch…","terminal":"t9","name":"brainstorm: new"}]}`.
+  The `brainstorm` mod draws the place's header: its two pills, `Brainstorm` and `Orchestrate`, then, while the chat shows under them, the space and what the picked kind may do, for Brainstorm `Claude · thinks out loud, makes, changes and starts cards`.
+  For the space that is showing, it runs `ocnus brainstorm <space> --json`, which finds the space's chats in herdr-core, or starts one there when none is running, and lists each, in the order of their tabs, with its ID, its terminal and its name, and which one shows, as `{"space":"demo","kind":"brainstorm","picked":"brainstorm","showing":"ch…","chats":[{"id":"ch…","terminal":"t9","name":"brainstorm: new"}]}`.
+  `kind` is the kind of chat it lists, and `picked` the kind whose pill is picked, or `null` before any of the space's chats has shown.
+  Then it runs `ocnus orchestrate <space> --json`, which does the same for the space's Orchestrate chats.
   The mod asks again when another space is shown, every 6 seconds after, and at once when Herdr no longer lists one of the chats' terminals live.
   So a chat starts the first time the space is shown, with no command or click, and again within seconds once the last one has ended, such as when you `/exit` it.
 - **Several chats, in tabs.**
-  Under the header line, the mod draws the space's chats as a row of tabs, in the order they started, each with its name and an ×, the one that shows marked, and `+` after them.
+  Under the header line, the mod draws the picked kind's chats as a row of tabs, in the order they started, each with its name and an ×, the one that shows marked, and `+` after them.
   The tabs are in a strip that scrolls across, so `+` stays in view however many there are, and on `vibe` the header is 80px: its line over the row of tabs.
   Each chat is named `brainstorm: new` until you have written to it, and a chat's name always starts with `brainstorm:`, which sets it apart from the cards' agents, whose tabs are named after their cards.
   Then it is named `brainstorm:` and what it is about: Claude Code titles the chat's terminal `Claude Code`, then after its topic, such as `Linear research bots`, and `ocnus brainstorm` gives `brainstorm: Linear research bots` as the chat's name, which its tab shows, cut short, from the mod's next ask for the chats.
   Each control character in a title becomes a space, since a title is the program's text.
   `ocnus brainstorm` records the topic's title, so a chat keeps that name while its terminal's title gives it none, as when Claude Code titles a chat it has just started again `Claude Code`, or hc cannot say more of its terminal.
   A chat another harness runs, set with `OCNUS_HARNESS`, stays `brainstorm: new`, since its title may be anything.
-  Each chat also has the lowest number no other open chat of the space has, so the chat started beside chats 1 and 3 is chat 2, but no name you see holds the number: only its terminal's name in herdr-core does, as below.
+  Each chat also has the lowest number no other open chat of the space and its kind has, so the chat started beside chats 1 and 3 is chat 2, but no name you see holds the number: only its terminal's name in herdr-core does, as below.
   A click on a tab shows its chat at once, with its conversation as you left it, and what you type goes to the chat that shows.
   The mod then runs `ocnus brainstorm <space> --show <chat>`, with the chat's ID, which records it as the chat that shows.
   `+` runs `ocnus brainstorm <space> --new`, which starts another chat beside the ones running and lists them all, the new one last, and the new chat shows.
@@ -33,10 +36,16 @@ ocnus linear type <card> <feat|fix|chore|research>
   A draft you have not sent does not hold × up: hc holds `/exit` back while the chat's input has one, as long as a minute after your last key, and the chat is killed once its 5 seconds are up, draft and all.
   Its tab goes at once, and when it was the chat that showed, the tab beside it shows, to its right or else to its left, as it does for a chat that has ended another way, by `/exit` or with its Herdr tab closed.
   Closing the last chat starts a new one, `brainstorm: new`, in its place within seconds.
-  Which chat shows is the one shown last in the space: the one you clicked, or the one `+` started; once it has ended, the one beside it, to its right or else to its left; and the first, in a space where none has shown yet.
+  Which chat shows is the one of its kind shown last in the space: the one you clicked, or the one `+` started; once it has ended, the one beside it, to its right or else to its left; and the first, in a space where none has shown yet.
   `ocnus brainstorm` records it, and each answer says which, as `showing`, so coming back to a space, opening Herdr again, switching back to `vibe` or restarting the machine shows the chat that showed there.
   An answer the mod asked for before a click does not undo it, and the mod runs `--show`, `--new` and `--close` in the order they were clicked.
   `--close` refuses a chat that is not the space's, and one that will not end, which is listed again, and says why.
+- **Two pills, one for each kind.**
+  The pills take the place of the header's title, each with how many of its kind's chats are open, and the one picked is filled.
+  A click on a pill shows its kind's row at once, at the chat of that kind that showed last, and the mod runs `--show` with that chat, of `ocnus brainstorm` or `ocnus orchestrate`, so that the pill stays picked.
+  `+`, × and a click on a tab run the picked kind's command, so `+` starts a chat of that kind, and closing its last chat starts a new one of that kind.
+  The pill picked is the kind of the chat shown last in the space, of either kind, which both commands' answers say as `picked`, so opening Herdr again, switching back to `vibe` or restarting the machine shows the same pill, at the same chat.
+  A chat that starts by itself, as one does where its kind has none running, picks no pill, and a chat that ends leaves the pill as it was, so the pill never moves without a click: until you have clicked in a space, Brainstorm is picked.
   `--show` refuses a chat that is not the space's, and says why.
 - **Each chat stays.**
   Each chat is the harness, run in herdr-core, in the space's folder, named `brainstorm-<space>` for chat 1 and `brainstorm-<space>-<n>` for chat n after it, so that `hc attach <name>` shows it in a terminal too, and labelled `ocnus.brainstorm=<space>` and `ocnus.brainstorm.chat=<ID>`, with its own ID.
@@ -45,7 +54,9 @@ ocnus linear type <card> <feat|fix|chore|research>
   It runs in your login shell, which hands over to it, and without `--keep`, so its terminal ends when it does, and a live terminal with its label is always the chat.
   Herdr turns core keep on for a terminal it takes into a tab, which would bring a bare shell back under the chat's label after a restart, so `ocnus brainstorm` turns it off again each time it finds the chat.
   A chat that has ended, with ×, with `/exit` or with its Herdr tab closed, is gone with its conversation, and the one started in its place is new.
-  `ocnus brainstorm` keeps a record of each space's open chats in its hand-off store, in the order they started, with each one's number, the Claude session it started with, the boot of the machine it last ran under and its topic's title, and which chat was shown last, so that each answer lists the same chats, in the same order, with the same numbers and names and the same one showing.
+  `ocnus brainstorm` keeps a record of each space's open chats in its hand-off store, in the order they started, with each one's kind, its number, the Claude session it started with, the boot of the machine it last ran under and its topic's title, and which chat was shown last, so that each answer lists the same chats, in the same order, with the same numbers and names and the same one showing.
+  `ocnus orchestrate` keeps its chats in the same record, each with its kind, and its chats' terminals have the same labels, with `ocnus.brainstorm.kind=orchestrate` beside them, which tells the kinds apart: a chat whose terminal has no kind label is a Brainstorm chat, as each was before there were kinds.
+  A record made before there were kinds is made again the first time either command reads it, with each of its rows as a Brainstorm chat's, in its place.
   A chat is started before it is recorded, so a record whose chat no longer runs is of one that has ended, and is dropped, unless a restart of the machine ended it.
 - **It comes back after a restart.**
   A restart of the machine ends every chat's terminal, and the first `ocnus brainstorm` after it, as the mod runs when it shows the space, starts again each chat that ran when the machine restarted.
@@ -58,7 +69,7 @@ ocnus linear type <card> <feat|fix|chore|research>
   Each chat's tab is new, in the open Herdr space whose folder is the space's, or, with none open, in the one the space's terminals are in already, or else in a new one.
   The label `ocnus.tab=brainstorm: new` has the `names` mod name a new chat's tab `brainstorm: new`.
   While `vibe` shows the space, the `brainstorm` mod keeps each chat's tab named as the chat is: whenever a tab's name is not its chat's, as when the chat has just taken its topic, it renames the tab with `tab.rename`.
-  So Herdr's tab bar shows each chat's name, and so does Herdr mobile, which shows under the space's name the name of the tab each terminal is in: a card's agent's tab is named after its card, and a chat's starts with `brainstorm:`.
+  So Herdr's tab bar shows each chat's name, and so does Herdr mobile, which shows under the space's name the name of the tab each terminal is in: a card's agent's tab is named after its card, and a chat's starts with `brainstorm:`, or an Orchestrate chat's with `orchestrate:`.
   The app keeps that line on each terminal as the label `where`, `<space> / <tab>`, which `hc get <terminal> --json` shows.
   A name you give a chat's tab by hand is put back the same way, and so is `Brainstorm`, the name of the tab of a chat started before chats were named `brainstorm:`, which keeps running with its conversation.
   A chat that runs in no tab, as one started before the chat had a tab, is moved into one with its conversation: each time `ocnus brainstorm` finds it so, it gives it the labels of a new tab.
@@ -123,17 +134,18 @@ ocnus linear type <card> <feat|fix|chore|research>
   Until then it says `Opening the chat…`, and once 6 seconds have passed without the chat, why, naming the chat's terminal and `hc attach <terminal>`, which shows it: that Herdr has not put the chat in a tab of this space, or that Herdr's agent block does not show it.
   The rest of the layout works as before.
 - **A worktree's copy of ocnus refuses each of these commands**: `brainstorm` starts a chat and records the chats it finds, with `--new` or `--close` starts or ends one, and with `--show` records which one shows, `linear new` makes a card, `linear edit` changes one, and `linear type` sets one's type.
-  It refuses `brainstorm --dashboard` too, with each of those.
+  It refuses `brainstorm --dashboard` too, with each of those, and `orchestrate`, as it refuses `brainstorm`.
 
 ## The Dashboard's chats
 
-While the Dashboard shows on `vibe`, the Brainstorm place has the Dashboard's own chats in its row of tabs, and the header says `Dashboard` where it says a space's name (see [The Dashboard](../../herdr/guide/the-dashboard.md)).
+While the Dashboard shows on `vibe`, the chat place has the Dashboard's own chats in its row of tabs, and the header says `Dashboard` where it says a space's name (see [The Dashboard](../../herdr/guide/the-dashboard.md)).
+The Dashboard has no Orchestrate chat yet, so its header has its title, `Brainstorm`, in place of the pills, and `ocnus orchestrate --dashboard` says so and starts nothing.
 They work as a space's do: one starts by itself when none is running, a click on a tab shows its chat, `+` starts another, and × ends one for good.
 
 - **The mod runs `ocnus brainstorm --dashboard`.**
   It tells that the Dashboard shows as the other panels do, by the folder of the space Herdr shows, which `ocnus space ls --json` gives under `dashboard`.
   Then it runs `ocnus brainstorm --dashboard --json` where it runs `ocnus brainstorm <space> --json`, and `--new`, `--close <chat>` and `--show <chat>` after `--dashboard` as after a space.
-  The answer has `"dashboard":true` in place of the space, as `{"dashboard":true,"showing":"ch…","chats":[{"id":"ch…","terminal":"t9","name":"brainstorm: new"}]}`.
+  The answer has `"dashboard":true` in place of the space, as `{"dashboard":true,"kind":"brainstorm","picked":"brainstorm","showing":"ch…","chats":[{"id":"ch…","terminal":"t9","name":"brainstorm: new"}]}`.
 - **They are no space's.**
   `ocnus brainstorm` keeps them under the key `_dashboard`, which no space can have, since a space's name has no underscore: in its record, in their label `ocnus.brainstorm=_dashboard`, and in their names in herdr-core, `brainstorm-_dashboard` for chat 1 and `brainstorm-_dashboard-<n>` after it.
   So `ocnus brainstorm <space>` lists none of them, no space's row of tabs shows one, and `ocnus brainstorm --dashboard` lists none of a space's.
