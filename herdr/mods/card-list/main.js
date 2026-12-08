@@ -103,8 +103,9 @@ const NO_MATCH = "No card matches the search.";
 // before its team's first not-started status.
 const NOT_STARTED = new Set(["triage", "backlog"]);
 // Where a held card stands once it is approved: with its work not started,
-// as `task start` holds it. A held card not approved yet, in a status of
-// NOT_STARTED, has reached no step.
+// as `task start` holds it. A held card not approved yet has reached no
+// step. Whether it is approved is task ls's waits, not its status, which a
+// team's map can put an unapproved card in or keep an approved one out of.
 const HELD_AT = "start";
 // How much further in a row of Agents starts for each level of its depth,
 // as order.js gives it: a level for each card its row is drawn under.
@@ -159,7 +160,7 @@ const SAMPLE_LOG = {
 };
 const SAMPLE_PARENT = { id: "ABC-30", title: "Vibe layout in Herdr", subIssues: 4, done: 0 };
 const SAMPLE_OTHER = { id: "ABC-8", title: "Sidebar polish", subIssues: 3, done: 1 };
-const sampleCard = (id, title, more = {}) => ({ id, title, url: "", parent: null, place: null, held: false, waitsOn: [],
+const sampleCard = (id, title, more = {}) => ({ id, title, url: "", parent: null, place: null, waits: false, held: false, waitsOn: [],
   stack: null, ...more });
 const SAMPLE_CARDS = {
   space: "sample",
@@ -171,7 +172,7 @@ const SAMPLE_CARDS = {
       sampleCard("ABC-24", "Blocked cards say why", { held: true, waitsOn: [{ id: "ABC-9", title: "Space colors", status: { name: "In Review", type: "started" } }] }),
     ] },
     { name: "Todo", type: "unstarted", cards: [
-      sampleCard("ABC-11", "Space marks on the rail", { held: true, waitsOn: [{ id: "ABC-9", title: "Space colors", status: { name: "In Review", type: "started" } }] }),
+      sampleCard("ABC-11", "Space marks on the rail", { waits: true, held: true, waitsOn: [{ id: "ABC-9", title: "Space colors", status: { name: "In Review", type: "started" } }] }),
       sampleCard("ABC-13", "Idle section remembers fold"),
     ] },
     { name: "In Progress", type: "started", cards: [
@@ -353,7 +354,7 @@ function stackLine(k) {
 // undefined for a card with no parent.
 // The first that fits: a running or parked card's row; Held, with what it
 // waits on and no Start, whatever its status, its steps at HELD_AT once it
-// is approved and none reached while its status is of NOT_STARTED; Not
+// is approved, as its waits says, and none reached before; Not
 // started, with Start, for a card not approved yet that nothing holds; else
 // its steps and its word, or its status in Linear in grey when it has none.
 // Each has its stack's line under its title, when it is in one.
@@ -363,7 +364,7 @@ function linearRow(k, c, steps, place) {
     ...stackLine(k) };
   if (k.held === true) {
     const waits = (Array.isArray(k.waitsOn) ? k.waitsOn : []).map((w) => w?.id).filter(Boolean);
-    const approved = !NOT_STARTED.has(k.status?.type);
+    const approved = k.waits === true;
     return { ...row, at: approved ? steps.indexOf(HELD_AT) : -1, box: null, tip: approved ? HELD_AT : "", word: "Held",
       tone: null, waits: waits.length ? `waits on ${waits.join(", ")}` : null };
   }

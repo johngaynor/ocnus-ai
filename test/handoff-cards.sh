@@ -1414,19 +1414,22 @@ case_card_list_mod_asks_ocnus() {
     fail "main.js offers Start for a card other than one whose status is of type triage or backlog"
   # In Linear, a held card is Held, with no Start, whatever its status: the
   # held row comes before Not started, and has no start. Its steps are at
-  # HELD_AT once it is approved, and none are reached while its status is of
-  # type triage or backlog, since it is not approved yet.
+  # HELD_AT once it is approved, which task ls's waits says, in a team with
+  # a map too, and none are reached before, whatever its status: not its
+  # status, which a team's map can put an unapproved card in or keep an
+  # approved one out of.
   part=$(printf '%s\n' "$code" | awk '/^function linearRow\(/{ on = 1 } on { print } on && /^}$/{ exit }')
   case $part in
     *'if (k.held === true) {'*'if (NOT_STARTED.has(k.status?.type)) {'*) ;;
     *) fail "linearRow() does not give a held card its row before Not started: $part" ;;
   esac
   rest=$(printf '%s\n' "$part" | awk '/^  if \(k\.held === true\) \{$/{ on = 1 } on { print } on && /^  }$/{ exit }')
-  for want in 'const approved = !NOT_STARTED.has(k.status?.type);' 'at: approved ? steps.indexOf(HELD_AT) : -1' \
+  for want in 'const approved = k.waits === true;' 'at: approved ? steps.indexOf(HELD_AT) : -1' \
     'tip: approved ? HELD_AT : ""' 'word: "Held"' '`waits on ${'; do
     case $rest in *"$want"*) ;; *) fail "linearRow()'s held row does not have: $want" ;; esac
   done
   case $rest in *'start:'*) fail "linearRow()'s held row has Start: $rest" ;; esac
+  case $rest in *NOT_STARTED*) fail "linearRow()'s held row tells whether its card is approved by its status: $rest" ;; esac
   part=$(mod_method "$code" 'startButton(')
   case $part in *'"Starting…"'*) ;; *) fail "startButton() does not say Starting…" ;; esac
   # Close: on a row of Agents alone, drawn only from the log's close, and
@@ -1508,7 +1511,7 @@ case_card_list_mod_asks_ocnus() {
   # The sample: every word and mark, and the rows it is to have.
   sample=$(awk '/^const (SAMPLE[A-Z_]*|sampleCard) = /{ on = 1 } on { print } on && /;$/{ on = 0 }' "$f")
   for want in '"Working"' '"Stuck"' '"Permission"' '"Approve?"' '"Asking"' '"Merge?"' '"working"' '"stuck"' \
-    '"needs-human"' '"ready"' 'running: false' 'held: true' 'tokens: null' 'tokens: { total: 0' \
+    '"needs-human"' '"ready"' 'running: false' 'held: true' 'waits: true' 'tokens: null' 'tokens: { total: 0' \
     'const SAMPLE_STARTING = ' 'type: "backlog"' 'type: "unstarted"' 'SAMPLE_OTHER' 'SAMPLE_LINES' \
     'close: true, closing: false' 'close: true, closing: true' 'const SAMPLE_BOARD = ' \
     'stack: { below: null, inGitHubStack: true, changeComing: false, canMerge: true }' \
