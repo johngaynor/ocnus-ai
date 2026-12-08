@@ -18,6 +18,7 @@ ocnus task ready <space>
   Its team is in a space's teams (`ocnus space team`).
   Its description has a Specification and a Plan, as `ocnus linear section` writes them; a heading inside a code block does not count.
   And every card that blocks it, or the card it was sliced from, is in a completed status: a canceled blocker still holds it.
+  A blocker is judged by its status whether or not it is archived, so a merge that archives its card still starts what it frees, and a canceled blocker still holds the card once archiving has archived it (see [Setting up a machine: archiving](../setting-up/archiving.md)).
   A card under another parent card is ready by the same four.
   In a team that maps a move, the first goes by what ocnus recorded on this machine, not by the card's status: your approval of the card, or of the card it was sliced from, is recorded, and the card's start is not, whatever status the team's map has put it in (see [Setting up a machine: team moves](../setting-up/team-moves.md)).
   So a card of such a team in Todo with no approval recorded is never started, and its line says that no approval of it is recorded, while an approved one that its map left in Backlog is.

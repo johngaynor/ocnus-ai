@@ -308,6 +308,37 @@ case_stack_leaves_what_another_card_holds() {
   [ ! -e "$T/abc-102-second-slice" ] && [ ! -e "$T/abc-110-not-sliced" ] || fail "made a task: $(ls "$T")"
 }
 
+# A canceled card that blocks the slice above, archived, holds it as one that
+# is not archived does, though the slice below has passed its review step:
+# the watch's pass asks Linear once for the cards ABC-101 blocks, reads
+# ABC-4 among ABC-102's blockers, and leaves ABC-102, naming ABC-4. Linear
+# leaves an archived card's relations out of a list that does not ask for
+# archived ones (linear_hides_archived). Before this change ABC-4 was not
+# read, and the pass started ABC-102 on the slice below, with the answers
+# given for its start.
+case_stack_holds_the_slice_above_on_an_archived_canceled_blocker() {
+  stack_demo
+  local held
+  start_slice ABC-101 'First slice'
+  commit_in "$W1" one.txt
+  reviewed ABC-101
+  held=$(slice_below ABC-101 | jq -c '. + {"ABC-4": "Canceled"}')
+  ANSWERS=()
+  above_answer ABC-101 "[$(waiting_card ABC-102 Todo "$held" both ABC-100)]"
+  start_answers ABC-102 'Second slice' "$held"
+  linear_next "$(archived_in "${ANSWERS[0]}" ABC-4)" "$(archived_in "${ANSWERS[1]}" ABC-4)" "${ANSWERS[@]:2}"
+  linear_hides_archived
+  merges_pass
+  case $MERGES_OUT in
+    *'ABC-102 was not started: ABC-4, in Canceled, still blocks it'*) ;;
+    *) fail "the pass did not leave the slice above for its canceled, archived blocker: $MERGES_OUT" ;;
+  esac
+  [ "$(start_rows ABC-102)" = 0 ] || fail "recorded a start of the slice above: $MERGES_OUT"
+  [ ! -e "$T/abc-102-second-slice" ] || fail "made a task for the slice above: $(ls "$T")"
+  [ -z "$(git -C "$API" branch --list "$B2")" ] || fail "made a branch for the slice above"
+  [ "$(curl_count)" = 1 ] || fail "asked Linear $(curl_count) times, not once for the cards ABC-101 blocks: $(curl_calls)"
+}
+
 # --- the slice's own commits ------------------------------------------------
 
 # A stacked slice's branch holds the slice below's commits and its own on

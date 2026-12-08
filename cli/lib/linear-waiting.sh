@@ -7,6 +7,19 @@
 # and for the cards of the teams among them that have a map, which wait by
 # what the store holds of them, whatever status they are in (moves.sh).
 # Neither changes anything in Linear.
+#
+# Linear leaves an archived card out of a list unless that list asks for
+# archived ones, with includeArchived: true, and archiving a card archives
+# its relations with it, which each list of relations leaves out the same
+# way, at both ends. With archiving on, a merge archives its card, and the
+# last open slice's its whole family, before the chain asks what it frees
+# (archive.sh), and canceled cards are archived too. So each list the chain
+# reads a card or a blocker through asks for archived ones: the card that
+# has merged (BLOCKS_QUERY), the cards it blocks (CHAIN_BLOCKS_READ), and the
+# cards that block a card that waits (CHAIN_BLOCKERS_READ). A blocker is
+# judged by its status, archived or not, so a canceled one still holds the
+# card (CHAIN_VERDICTS, in chain.sh). The lists of the cards that wait
+# (WAITING_QUERY, WAITING_NAMED_QUERY) do not ask: a card that waits is open.
 
 # How much of each list the two questions read. Linear caps what one question
 # may cost, and counts a list inside a list again for every card of the outer
@@ -29,8 +42,9 @@ WAITING_PAGE=20
 WAITING_TYPES='["unstarted"]'
 
 # A card's relations of every kind that name it as the related card, each
-# with the card its blocker was sliced from (CARD_BLOCKERS_READ).
-CHAIN_BLOCKERS_READ='inverseRelations(first: '$CHAIN_BLOCKERS') {
+# with the card its blocker was sliced from (CARD_BLOCKERS_READ), archived
+# or not: an archived blocker is judged by its status.
+CHAIN_BLOCKERS_READ='inverseRelations(first: '$CHAIN_BLOCKERS', includeArchived: true) {
             nodes { type issue { identifier state { name type } parent { identifier } } } pageInfo { hasNextPage } }'
 # A card that waits, as both questions read it: its status, its description,
 # which holds its sections, the cards that block it and those that block the
@@ -42,16 +56,20 @@ CHAIN_CARD='identifier description state { name type }
             '$CHAIN_BLOCKERS_READ' }
           children(first: '$CHAIN_SUBS') {
             nodes { identifier createdAt description state { name type } } pageInfo { hasNextPage } }'
-# A card's relations of every kind that it is the first card of. Those of the
-# kind "blocks" name a card it blocks, as their relatedIssue.
-CHAIN_BLOCKS_READ='relations(first: '$CHAIN_RELATIONS') {
+# A card's relations of every kind that it is the first card of, archived or
+# not, since those of a card that was archived at its merge are archived
+# with it. Those of the kind "blocks" name a card it blocks, as their
+# relatedIssue.
+CHAIN_BLOCKS_READ='relations(first: '$CHAIN_RELATIONS', includeArchived: true) {
         nodes { type relatedIssue {
           '$CHAIN_CARD' } }
         pageInfo { hasNextPage } }'
 # The question for linear_blocks: a card, the card it was sliced from, and
-# the cards each of the two blocks.
+# the cards each of the two blocks. The card is asked for archived or not,
+# since a merge with archiving on has archived it by then. Linear gives an
+# archived card's parent as it gives any card's, with no argument.
 BLOCKS_QUERY='query($team: String!, $number: Float!) {
-  issues(first: 1, filter: {team: {key: {eq: $team}}, number: {eq: $number}}) {
+  issues(first: 1, includeArchived: true, filter: {team: {key: {eq: $team}}, number: {eq: $number}}) {
     nodes { identifier state { name type }
       '$CHAIN_BLOCKS_READ'
       parent { identifier state { name type }

@@ -558,8 +558,11 @@ CARD_RELATIONS=50
 # A card's relations of every kind that name it as the related card. Those of
 # the kind "blocks" name a card that blocks it, its blocker, as their issue,
 # with the card that blocker was sliced from, which says whether it is the
-# slice below a slice (stack.sh).
-CARD_BLOCKERS_READ='inverseRelations(first: '$CARD_RELATIONS') {
+# slice below a slice (stack.sh). They are read archived or not: Linear
+# leaves an archived card's relations out of a list that does not ask for
+# them, and an archived blocker is judged by its status, so that a canceled
+# one still holds the card (linear-waiting.sh).
+CARD_BLOCKERS_READ='inverseRelations(first: '$CARD_RELATIONS', includeArchived: true) {
         nodes { type issue { identifier state { name type } parent { identifier } } } pageInfo { hasNextPage } }'
 # Find a card by its team's key and its number, as Linear keeps them: ABC-122
 # is team ABC, number 122. Its title, its status, its labels, the card it was

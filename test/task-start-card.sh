@@ -511,6 +511,29 @@ case_task_start_holds_a_card_whose_parent_is_blocked() {
   made_nothing ABC-122
 }
 
+# A blocker that is archived is judged by its status, as one that is not:
+# ABC-121, canceled and archived, holds ABC-122, and so does ABC-90,
+# canceled and archived, which blocks ABC-100, the card it was sliced from.
+# ABC-120, done and archived, holds nothing. Linear leaves an archived card's
+# relations out of a list that does not ask for archived ones
+# (linear_hides_archived), and the chain starts every card through `task
+# start`, which alone reads a slice's own blockers. Before this change it
+# read none of them, and started ABC-122.
+case_task_start_holds_a_card_whose_canceled_blocker_is_archived() {
+  task_demo api
+  linear_answers "$(archived_in "$(blocked_card_answer ABC-122 'Insert task here' feat Todo \
+      '{"ABC-121":"Canceled","ABC-120":"Done"}' ABC-100 '{"ABC-90":"Canceled"}')" ABC-121 ABC-120 ABC-90)" \
+    "$(move_answer ABC-122 Todo)" "$(moved_answer 'In Progress')"
+  linear_hides_archived
+  out=$("$E" task start demo ABC-122 2>&1) && fail "task start exited zero for a card a canceled, archived card holds: $out"
+  case $out in
+    *"ABC-122 is held"*"  blocker   ABC-121, in Canceled, blocks ABC-122"$'\n'*"  blocker   ABC-90, in Canceled, blocks ABC-100, the card ABC-122 was sliced from"$'\n'*"ABC-122 stays in Todo."*) ;;
+    *) fail "did not hold ABC-122, naming each canceled, archived blocker: $out" ;;
+  esac
+  case $out in *ABC-120*) fail "named a blocker that is done: $out" ;; esac
+  made_nothing ABC-122
+}
+
 # A card whose blockers, and whose parent's, are all done starts as before,
 # with no note about them, and moves to In Progress. After it, a second
 # card's answers.

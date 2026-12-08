@@ -188,7 +188,9 @@ blocks_pass() {
 # looked up: each one's status, its description, which holds its sections,
 # the cards that block it and those that block the card it was sliced from,
 # each with the card it was sliced from, and its sub-issues, and the same for
-# the cards its own parent blocks. The key goes to curl on stdin, and the
+# the cards its own parent blocks. The card, its relations and the relations
+# of the cards it blocks are asked for archived or not, since archiving a
+# card archives its relations with it. The key goes to curl on stdin, and the
 # question changes nothing.
 case_linear_blocks_asks_for_the_cards_a_card_blocks() {
   blocks_demo "$(blocks_answer ABC-1 Done)"
@@ -198,15 +200,15 @@ case_linear_blocks_asks_for_the_cards_a_card_blocks() {
   [ "$(curl_calls | grep -c relatedIssue)" = 1 ] || fail "did not ask once for the cards ABC-1 blocks: $(curl_calls)"
   [ "$(curl_calls | grep -n relatedIssue | cut -d: -f1)" = 3 ] || fail "did not ask after the card's move: $(curl_calls)"
   case $asked in *'"variables":{"team":"ABC","number":1}'*) ;; *) fail "did not ask by ABC-1's team and number: $asked" ;; esac
-  for want in 'issues(first: 1, filter: {team: {key: {eq: $team}}, number: {eq: $number}})' \
-    'nodes { identifier state { name type }' 'relations(first: 10) {' 'nodes { type relatedIssue {' \
-    'identifier description state { name type }' 'inverseRelations(first: 20) {' \
+  for want in 'issues(first: 1, includeArchived: true, filter: {team: {key: {eq: $team}}, number: {eq: $number}})' \
+    'nodes { identifier state { name type }' 'relations(first: 10, includeArchived: true) {' 'nodes { type relatedIssue {' \
+    'identifier description state { name type }' 'inverseRelations(first: 20, includeArchived: true) {' \
     'nodes { type issue { identifier state { name type } parent { identifier } } } pageInfo { hasNextPage } }' \
     'children(first: 20) {' 'nodes { identifier createdAt description state { name type } } pageInfo { hasNextPage } }' \
     'parent { identifier state { name type }'; do
     case $asked in *"$want"*) ;; *) fail "the question does not hold '$want': $asked" ;; esac
   done
-  [ "$(printf '%s' "$asked" | grep -o 'relations(first: 10)' | grep -c '')" = 2 ] ||
+  [ "$(printf '%s' "$asked" | grep -o 'relations(first: 10, includeArchived: true)' | grep -c '')" = 2 ] ||
     fail "did not ask for the cards the card it was sliced from blocks too: $asked"
   case $asked in *mutation*) fail "the question changes something: $asked" ;; esac
   [ "$(key_given_to_curl)" = "$KEY" ] || fail "curl was not given the key on stdin"
