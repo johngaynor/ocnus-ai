@@ -1,6 +1,6 @@
 # Tasks: the web page
 
-To see the questions that wait on you from your phone, or any other device on your tailnet, away from the Mac that runs Herdr, serve the web page from the Mac:
+To see and answer the questions that wait on you from your phone, or any other device on your tailnet, away from the Mac that runs Herdr, serve the web page from the Mac:
 
 ```sh
 ocnus web
@@ -12,11 +12,31 @@ Serving the questions that wait on you at https://mac.example.ts.net/, for the d
 
 Open that address on the phone.
 The page lists the questions that wait on you in every space, the ones `ocnus task asks --all` lists (see [Tasks: `task asks`](task-asks.md)), in one list, most urgent first, as [the Needs you mod](../../herdr/guide/mods/needs-you.md) orders them: every question but the merges, oldest first, then the merges, oldest first.
-Each shows its space, its card's ID and title, its kind, the step its agent is at, how long it has waited, its text, the summary its agent recorded with it, when there is one, and its options.
+Each shows its space, its card's ID and title, its kind, the step its agent is at, how long it has waited, its text, the summary its agent recorded with it, when there is one, and what answers it.
 A space whose questions could not be listed shows what ocnus said for it.
 The page reads the questions again every 5 seconds, and at once when it shows again, as when the phone is woken, so a question asked or answered anywhere shows within 10 seconds, with no reload.
 It reads the cards' titles every minute.
-For now it only shows them: answer a question in Herdr, or with [`task answer`](task-answer.md).
+
+## Answering a question
+
+A tap answers a question as [`task answer`](task-answer.md) does, and as the Needs you mod does with a click, with nothing typed in the agent's tab.
+
+- **An approval's options are buttons,** each with a capital, such as Approve and Change plan, the first standing out.
+- **A permission prompt's allow and refuse are buttons,** Yes and No.
+- **An agent's own options are numbered rows,** in its order.
+  An own last option that reads Something else has no row: the box below takes its place.
+- **A question that takes your own words has a box for them,** with Send under it, as every question but a permission prompt does.
+  What you type goes to the agent as one answer, line breaks and all, in place of an option.
+  It is kept while the page reads the questions again, until it is sent.
+- **A merge and a permission prompt's allow from now on have no button yet.**
+  Each question that offers one says to answer it at the Mac for now, in Herdr or with `task answer`, and the page's server refuses either answer.
+  A merge has its options as text and its box, so you can still ask for a change in your own words.
+
+From the tap, the question shows the choice as sending, in place of its buttons, rows and box, and takes no second answer.
+Once `task answer` exits zero, which is once ocnus says the agent, the prompt's hook or ocnus's own record took the answer, it shows `✓ Sent:` and the choice until ocnus no longer lists the question.
+When ocnus refuses the answer or cannot deliver it, as for a question answered already in the tab or with Herdr not running, the question shows what ocnus said, with its buttons, rows and box back, so you can answer it again.
+So does a server out of reach, and a `task answer` that has not ended after 2 minutes, which may have answered all the same.
+Each question has its own state, so one being sent holds no other, and the page reads the questions again as soon as an answer has ended.
 
 The address serves the page only while `ocnus web` runs, until you stop it with Ctrl-C.
 It is not a service that starts with the Mac, so run it in a terminal you leave open, such as a tab of its own in Herdr.
@@ -39,8 +59,9 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
 - **The tailnet can, through `tailscale serve`.**
   It puts the server at `https://<the Mac's name on the tailnet>/`, which only devices on the tailnet reach.
 - **Another site cannot have the server run anything.**
-  A site open in a browser on a device of the tailnet can send it requests, but each request the page makes for what it shows carries a header of its own, which another site's page cannot send, and the server answers no request without it and runs nothing for one.
+  A site open in a browser on a device of the tailnet can send it requests, but each request the page makes carries a header of its own, which another site's page cannot send, and the server answers no request without it and runs nothing for one.
   A request has to name the server, by the Mac's name on the tailnet or as 127.0.0.1 or localhost at its port, so a site whose own name is made to lead to 127.0.0.1 is refused too.
+  An answer has to come as JSON, which no form of another site can send, and from the page's own address, as the `Origin` a browser sends with it says, so no other site can answer a question through the address.
 
 ## In detail
 
@@ -66,11 +87,17 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
   | `/` | The page, from `web/page/`, which is all it serves of the files on the Mac |
   | `/api/asks` | What `ocnus task asks --all --json` prints, as it is |
   | `/api/cards` | What `ocnus task ls --all --json` prints, as it is, for the cards' titles |
+  | `/api/answer` | A `POST` of `{"space", "card", "question", "answer"}`, which runs `ocnus task answer <space> <card> <question> <answer>` and answers `{"said": "<what ocnus said>"}` |
 
   - `/api/`: Each request has to carry the header `X-Ocnus-Web: 1`, and the server sends no CORS headers, so a page of another site cannot send it.
     A request without it gets 403, and so does one whose `Host` names another server, and neither runs anything.
     When ocnus fails, the answer is 502, with what it said as `{"error": "<what it said>"}`.
     Requests that come while ocnus runs for a path share that run.
+  - `/api/answer`: The answer goes to `task answer` as one argument, with no shell, and the server waits for it up to 2 minutes, as Needs you does.
+    It takes a space only when `ocnus space ls --json` lists it, a card only when it is a card's ID, such as `ABC-122`, and a question only when it is an id of letters and digits.
+    It refuses, with 4xx and why, and runs no `task answer` for: an answer that is empty or has a control character in it, `merge` and `allow from now on`, which the page does not give yet, a body that is not JSON or over 64 KB, and an `Origin` that is not the page's own.
+    When `task answer` refuses the answer or cannot deliver it, the answer is 502, with what it said.
 - **The page, in `web/page/`, is one column, for a phone first.**
   It reads at 390 pixels wide without zooming or scrolling sideways, and follows the device's light or dark mode.
-  It has no build step and no framework: `view.js` makes the list's HTML from what ocnus prints, and `app.js` reads it from the server and draws it.
+  It has no build step and no framework: `view.js` makes the list's HTML from what ocnus prints, with what answers each question, and `app.js` reads it from the server, draws it and sends the answers.
+  The buttons and rows are at least 44 pixels high, and the box's text is 16 pixels, so that the phone does not zoom in on it.
