@@ -2,9 +2,12 @@
 # and the tasks it finishes, how it asks GitHub once a pass, and what it
 # leaves for task log. Sourced by test/run.sh.
 
-# What the task areas share.
+# What the task areas share, and what the Linear areas do: the cost of a
+# question, by Linear's rule.
 # shellcheck source=/dev/null
 . "${BASH_SOURCE[0]%/*}/shared/task.sh"
+# shellcheck source=/dev/null
+. "${BASH_SOURCE[0]%/*}/shared/linear.sh"
 
 # --- tasks: watching the pull requests --------------------------------------
 
@@ -96,6 +99,65 @@ case_task_merges_leaves_a_handed_over_card_alone() {
   [ "$(store_q "select count(*) from handoffs where card = 'ABC-1'")" = "$before" ] ||
     fail "the pass recorded something of a handed-over card: $(abc1_rows)"
   [ -z "$(sends)" ] || fail "the pass typed into a terminal: $(sends)"
+}
+
+# A card another machine has taken since, as with task pickup --take, is
+# that machine's to watch: a pass asks Linear once who holds the cards that
+# wait, within Linear's cap, records each that mac-b holds as handed over
+# here, naming its task and the commit origin lacks, and asks GitHub nothing
+# about it, records no merge though its pull requests have merged, and
+# leaves its task as it was. The next pass finds it handed over, and asks
+# Linear nothing.
+case_task_merges_leaves_a_card_another_machine_took() {
+  merges_demo api web
+  local cost
+  commit_in "$T/abc-1-x/api" orders.csv
+  # No canned answers: the stand-in answers from the attachments it keeps.
+  rm -rf "$TMP/linear"
+  taken_by_b ABC-1
+  both_merged
+  rm -f "$TMP/gh-calls.log" "$TMP/curl-calls.log"
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "the pass exited $MERGES_CODE: $MERGES_OUT"
+  [ "$(curl_count)" = 1 ] || fail "did not ask Linear once: $(curl_calls)"
+  [ "$(sent_body 1 | jq -c '.variables | [.first, .urls, .filter]')" = \
+    '[1,["https://ocnus.invalid/card/ABC-1"],{"or":[{"team":{"key":{"eq":"ABC"}},"number":{"in":[1]}}]}]' ] ||
+    fail "did not ask for ABC-1's attachment by its team and number: $(sent_body 1)"
+  if ! cost=$(sent_body 1 | question_cost 2>&1); then fail "could not count the question's cost: $cost"
+  elif [ "$cost" -gt 10000 ]; then fail "the question costs $cost points, over Linear's cap"
+  fi
+  [ "$(gh_count)" = 0 ] || fail "the pass asked GitHub about a card mac-b took: $(gh_calls)"
+  taken_recorded ABC-1 "$(taken_left "$T/abc-1-x")"
+  [ "$(abc1_rows | grep -c '^pr done merged$')" = 0 ] || fail "recorded the merge of a card mac-b took: $(abc1_rows)"
+  task_whole 'a card mac-b took'
+  case $MERGES_OUT in *"$(taken_says ABC-1)"*) ;; *) fail "the pass did not say mac-b took ABC-1: $MERGES_OUT" ;; esac
+  rm -f "$TMP/curl-calls.log"
+  merges --once
+  [ "$(curl_count)" = 0 ] && [ "$(gh_count)" = 0 ] || fail "the next pass asked about the card: $(curl_calls) $(gh_calls)"
+}
+
+# A card that mac-b holds in Linear, which it took nothing from here, as
+# once mac-b wrote it up, is left out of a pass, with a note, and nothing of
+# it is recorded here, so the next pass asks again. Once mac-b's run of it
+# has ended, it holds the card for no machine, and the pass watches it: its
+# merge is recorded here.
+case_task_merges_leaves_out_a_card_held_elsewhere_and_records_nothing() {
+  merges_demo api web
+  # No canned answers: the stand-in answers from the attachments it keeps.
+  rm -rf "$TMP/linear"
+  held_by_b ABC-1
+  both_merged
+  rm -f "$TMP/gh-calls.log"
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "the pass exited $MERGES_CODE: $MERGES_OUT"
+  [ "$(gh_count)" = 0 ] || fail "the pass asked GitHub about a card mac-b holds: $(gh_calls)"
+  case $MERGES_OUT in *"$(held_says ABC-1)"*) ;; *) fail "the pass did not say mac-b holds ABC-1: $MERGES_OUT" ;; esac
+  [ "$(abc1_rows | grep -c '^handover ')" = 0 ] || fail "recorded a card mac-b holds as handed over: $(abc1_rows)"
+  task_whole 'a card mac-b holds'
+  b_attachment ended > "$TMP/linear/attachment-ABC-1.json"
+  merges --once
+  [ "$(abc1_rows | grep -c '^pr done merged$')" = 1 ] ||
+    fail "did not record the merge of a card whose run ended on mac-b: $(abc1_rows) $MERGES_OUT"
 }
 
 # Fail unless ABC-1's task is gone, as `task finish` removes it: its folder,

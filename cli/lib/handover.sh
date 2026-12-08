@@ -62,8 +62,13 @@
 # left.
 #
 # `task pickup <space> <card>` reads the attachment, and refuses a card that
-# has none, which was never handed over, and one another machine holds and
-# has not released, naming that machine and when it took the card. A card
+# has none, which was never handed over, one that has ended, and one another
+# machine holds and has not released, naming that machine and when it last
+# wrote the attachment. With --take, it takes such a card all the same, as
+# from a machine that is lost, saying what stays there: each hand-off on
+# that machine wrote the attachment, with the card's whole log, and pushed a
+# build card's commits to the wip refs (holder_sync, in linear-holder.sh), so
+# the pickup goes on from that machine's last hand-off. A card
 # the attachment says this machine holds already is picked up again only
 # when this machine's log of it lacks rows the attachment has, or still ends
 # with its own handover: a pickup that stopped part way. Then it writes the
@@ -131,7 +136,7 @@ HANDOVER_USAGE='usage: ocnus task handover <space> <card>'
 # A commit's full name, as git gives it, SHA-1 or SHA-256: each digit
 # spelled out, since a range lets other characters through in some locales.
 HANDOVER_COMMIT_RE='^[0123456789abcdef]{40}([0123456789abcdef]{24})?$'
-PICKUP_USAGE='usage: ocnus task pickup <space> <card>'
+PICKUP_USAGE='usage: ocnus task pickup <space> <card> [--take]'
 
 # Whether the card's latest row here is the one a handover recorded: the
 # card was handed over, and this machine leaves it alone until it is picked
@@ -254,16 +259,18 @@ handover_stacked() {
 # task's folder, HANDOVER_BRANCH, the branch, and one place for each
 # worktree in HANDOVER_WTS, HANDOVER_REPOS and HANDOVER_HEADS, its path, its
 # repo and its commit, in HANDOVER_ON, 1 when origin has its branch, else 0,
-# and in HANDOVER_PUSH, 1 when it has commits that origin lacks, which go to
+# in HANDOVER_PUSH, 1 when it has commits that origin lacks, which go to
 # origin, else 0: commits its default branch lacks, or where origin has its
-# branch, commits that branch lacks. When the card cannot be handed over, it
-# fails, saying why in HANDOVER_WHY, each problem of each worktree named.
-# It changes nothing, and asks origin only with ls-remote.
+# branch, commits that branch lacks, and in HANDOVER_WIPS, the commit
+# origin's refs/ocnus/wip/<branch> is at, as an earlier hand-off pushed it
+# (holder_sync, in linear-holder.sh), or nothing. When the card cannot be
+# handed over, it fails, saying why in HANDOVER_WHY, each problem of each
+# worktree named. It changes nothing, and asks origin only with ls-remote.
 #   handover_build_check <space> <the space's folder> <card ID, in upper case>
-HANDOVER_TASK='' HANDOVER_BRANCH='' HANDOVER_WTS=() HANDOVER_REPOS=() HANDOVER_HEADS=() HANDOVER_ON=() HANDOVER_PUSH=()
+HANDOVER_TASK='' HANDOVER_BRANCH='' HANDOVER_WTS=() HANDOVER_REPOS=() HANDOVER_HEADS=() HANDOVER_ON=() HANDOVER_PUSH=() HANDOVER_WIPS=()
 handover_build_check() {
-  local name=$1 dir=$2 card=$3 tdir task f repo record branch head base out onorigin problems='' n=0
-  HANDOVER_TASK='' HANDOVER_BRANCH='' HANDOVER_WTS=() HANDOVER_REPOS=() HANDOVER_HEADS=() HANDOVER_ON=() HANDOVER_PUSH=() HANDOVER_WHY=''
+  local name=$1 dir=$2 card=$3 tdir task f repo record branch head base out onorigin wip problems='' n=0
+  HANDOVER_TASK='' HANDOVER_BRANCH='' HANDOVER_WTS=() HANDOVER_REPOS=() HANDOVER_HEADS=() HANDOVER_ON=() HANDOVER_PUSH=() HANDOVER_WIPS=() HANDOVER_WHY=''
   ! handover_stacked "$name" "$card" || return 1
   task_folders "$dir" "$card" folder
   case ${#TASK_FOLDERS[@]} in
@@ -316,14 +323,16 @@ handover_build_check() {
     elif [ -n "$out" ]; then
       problems=$problems"  ${f##*/}: changes that are not committed, which do not travel: commit them or remove them first:"$'\n'$(listed <<< "$out")$'\n'
     fi
-    # origin's commit of the branch, where the pr step has pushed it.
-    onorigin=''
+    # origin's commit of the branch, where the pr step has pushed it, and of
+    # its wip ref, where an earlier hand-off pushed one.
+    onorigin='' wip=''
     if ! has_origin "$repo"; then
       problems=$problems"  ${f##*/}: ${repo##*/} has no origin to put its work on"$'\n'
-    elif ! out=$(git -C "$repo" ls-remote origin "refs/heads/$branch" 2>&1); then
+    elif ! out=$(git -C "$repo" ls-remote origin "refs/heads/$branch" "refs/ocnus/wip/$branch" 2>&1); then
       problems=$problems"  ${f##*/}: origin could not be asked whether it has the branch $branch:"$'\n'$(listed <<< "$out")$'\n'
     else
       onorigin=$(awk -v ref="refs/heads/$branch" '$2 == ref { print $1; exit }' <<< "$out")
+      wip=$(awk -v ref="refs/ocnus/wip/$branch" '$2 == ref { print $1; exit }' <<< "$out")
       # Beside origin's branch, or ahead of a commit of it that is not here,
       # its commits and origin's cannot be carried as one line of work.
       if [ -n "$onorigin" ] && ! git -C "$repo" merge-base --is-ancestor "$onorigin" "$head" 2>/dev/null &&
@@ -331,7 +340,7 @@ handover_build_check() {
         problems=$problems"  ${f##*/}: origin's branch $branch has commits it does not have, so its work and origin's do not travel as one: bring them in, with git pull, then run this again"$'\n'
       fi
     fi
-    HANDOVER_WTS+=("$f") HANDOVER_REPOS+=("$repo") HANDOVER_HEADS+=("$head")
+    HANDOVER_WTS+=("$f") HANDOVER_REPOS+=("$repo") HANDOVER_HEADS+=("$head") HANDOVER_WIPS+=("$wip")
     if [ -n "$onorigin" ]; then
       # The commits origin's branch lacks go to origin: none when its HEAD is
       # there already, as once the pr step has pushed it.
@@ -363,10 +372,34 @@ handover_build_check() {
   HANDOVER_TASK=$tdir
 }
 
-# Hand a card over to another machine: check it, put its session away,
-# check a build card's task again and push its work to origin's wip refs,
-# write the attachment as released by this machine, read it back, record the
-# card's handover row, and throw a research or build card's task away.
+# Push the commit $4, the HEAD of the worktree $1 on the branch $2, to
+# refs/ocnus/wip/<branch> on origin, where it was at the commit $3, or was
+# not there when $3 is empty, as ls-remote found it. The wip ref is ocnus's
+# own, and only the machine that holds the card writes it, so it is pushed
+# with a lease on what was found, which git forces past a branch rebased
+# since an earlier push and refuses when the ref has moved since: then it
+# fails, git saying why on stderr. task_handover pushes with it, and
+# holder_sync at each hand-off of a card in its build phase
+# (linear-holder.sh).
+#   wip_push <worktree> <branch> <origin's commit there, or ''> <the commit to push>
+wip_push() {
+  git -C "$1" push -q --force-with-lease="refs/ocnus/wip/$2:$3" origin "$4:refs/ocnus/wip/$2"
+}
+
+# Delete refs/ocnus/wip/<branch>, the branch $2, from origin, through the
+# worktree $1, while it is still at the commit $3: a wip ref that origin's
+# branches have every commit of, as once the pr step has pushed the card's
+# branch, holds nothing of its own.
+#   wip_drop <worktree> <branch> <origin's commit there>
+wip_drop() {
+  git -C "$1" push -q --force-with-lease="refs/ocnus/wip/$2:$3" origin ":refs/ocnus/wip/$2"
+}
+
+# Hand a card over to another machine: check it, and that no other machine
+# has taken it in Linear, put its session away, check both again and push a
+# build card's work to origin's wip refs, write the attachment as released
+# by this machine, read it back, record the card's handover row, and throw a
+# research or build card's task away.
 task_handover() {
   local name=${1:-} card=${2:-} dir me low step='' status='' next='' kind='' at log meta back
   local repos='[]' i=0 f='' branch='' wip='' on=''
@@ -394,6 +427,11 @@ task_handover() {
     [ "$AGENTS_ON" != 1 ] || ! session_closing "$name" "$card" "$low" fresh ||
       die "$(resume_closing_why "$card" "$kind") Nothing was changed."
   fi
+
+  # A card another machine has taken since is that machine's now: releasing
+  # it would write over its hold. It is recorded as handed over here, and
+  # nothing is put away, pushed or written (linear-holder.sh).
+  holder_check "$name" "$card" || die "$HOLDER_WHY Nothing was handed over."
 
   say "Handing $card over from $me"
   # The session goes as task close puts it away, in the foreground: it waits
@@ -424,6 +462,9 @@ task_handover() {
   # pushed its branch.
   [ "$kind" != build ] || handover_build_check "$name" "$dir" "$card" ||
     die "$HANDOVER_WHY"$'\n'"It changed while its agent's turn ended: its build session was put away, as said above, but nothing was pushed or written in Linear, and $card stays on this machine."
+  # Another machine may have taken it while the turn ended.
+  holder_check "$name" "$card" ||
+    die "$HOLDER_WHY It was taken while its agent's turn ended: its $kind session was put away, as said above, but nothing was pushed or written in Linear."
 
   # A build card's commits go to origin, under refs/ocnus/wip/<branch>,
   # never under the branch's own name, which the pr step pushes. Each repo of
@@ -436,8 +477,11 @@ task_handover() {
     for ((i = 0; i < ${#HANDOVER_WTS[@]}; i++)); do
       f=${HANDOVER_WTS[$i]} on=false
       [ "${HANDOVER_ON[$i]}" != 1 ] || on=true
-      if [ "${HANDOVER_PUSH[$i]}" = 1 ]; then
-        git -C "$f" push -q origin "refs/heads/$branch:refs/ocnus/wip/$branch" ||
+      if [ "${HANDOVER_PUSH[$i]}" = 1 ] && [ "${HANDOVER_WIPS[$i]}" = "${HANDOVER_HEADS[$i]}" ]; then
+        say "  ${f##*/}: nothing to push, as origin's refs/ocnus/wip/$branch is at its commit already, pushed at an earlier hand-off"
+        wip=true
+      elif [ "${HANDOVER_PUSH[$i]}" = 1 ]; then
+        wip_push "$f" "$branch" "${HANDOVER_WIPS[$i]}" "${HANDOVER_HEADS[$i]}" ||
           die "could not push ${f##*/}'s commits to refs/ocnus/wip/$branch on origin (git says why above), so $card was not handed over. Its build session was put away, as said above, nothing was written in Linear, and $card stays on this machine: run this again."
         say "  ${f##*/}: pushed $branch to refs/ocnus/wip/$branch on origin"
         wip=true
@@ -495,10 +539,21 @@ task_handover() {
 # does not have, delete a build card's wip refs from origin, and open the
 # card's tab with a fresh agent.
 task_pickup() {
-  local name=${1:-} card=${2:-} dir me meta from released took at log back n=0 held
+  local name='' card='' take=0 a dir me meta from released took at log back n=0 held
   local kind='' task='' tdir='' folder='' tab='' repo='' repos=() sep=$'\x1f' wips='[]' branch='' i=0 got=''
   local rname='' rbranch='' rwip='' rhead='' ron='' path='' found='' names=() wipped=() heads=() ons=() gone=() keep=() onany=0 out='' rc=0
-  [ "$#" -le 2 ] || die "$PICKUP_USAGE"
+  for a in "$@"; do
+    case $a in
+      --take) take=1 ;;
+      -*) die "unknown option for task pickup: $a. $PICKUP_USAGE" ;;
+      *)
+        if [ -z "$name" ]; then name=$a
+        elif [ -z "$card" ]; then card=$a
+        else die "$PICKUP_USAGE"
+        fi
+        ;;
+    esac
+  done
   dir=$(space_dir "$name")
   card=$(handoff_card "$name" "$card" pickup) || exit 1
   me=$(handover_machine) || exit 1
@@ -526,9 +581,17 @@ task_pickup() {
     die "$card's attachment in Linear names no machine ocnus can read. Look at $card in Linear. Nothing was changed."
   [ "$(printf '%s' "$log" | jq -r 'type == "array"' 2>/dev/null)" = true ] ||
     die "$card's attachment in Linear holds no log ocnus can read. Look at $card in Linear. Nothing was changed."
-  if [ "$released" != true ]; then
-    [ "$from" = "$me" ] ||
-      die "$card is held by $from, which took it at $took and has not released it. Hand it over there first, with: ocnus task handover <space> $card. Nothing was changed."
+  # Nor is a card that has ended, which no machine goes on with.
+  [ "$(printf '%s' "$meta" | jq -r '.status + " " + (.next // "")' 2>/dev/null)" != 'done merged' ] ||
+    die "$card has ended: its work has merged, or it was closed, so there is nothing to pick up (see its hand-offs on $from). Nothing was changed."
+  if [ "$released" != true ] && [ "$from" != "$me" ]; then
+    [ "$take" = 1 ] ||
+      die "$card is held by $from, which has not released it: Linear has it as $from wrote it at $took. Hand it over there first, with: ocnus task handover <space> $card. Or, should $from be lost, take it from there with: ocnus task pickup $name $card --take. Nothing was changed."
+    # Taken from a machine that never released it: its attachment holds the
+    # log as of that machine's last hand-off, and its wip refs the commits
+    # pushed then, so what came after either stays there.
+    say "Taking $card from $from, which holds it and has not released it: what $from recorded of it after its last hand-off, at $took, and any commits of it that $from had not pushed by then, stay on $from"
+  elif [ "$released" != true ]; then
     # This machine holds it: a pickup here stopped part way, or it is done.
     n=$(log_missing "$name" "$card" "$log" "$me") ||
       die "could not read the hand-offs in $STORE. It may not be ocnus's store. Nothing was changed."
