@@ -53,9 +53,9 @@ A research card, one typed `research`, asks a question instead of asking for a c
 Its research step names merged next once the human closes the card, which moves the card to Done in Linear, and `task log` shows that end as closed, since nothing merged.
 Define, plan and breakdown name merged next the same way when the human says the card is done before it is built, as when other cards have built what it asks, and `task log` shows that end as closed too.
 When the human says at one of those steps, or at research, to cancel the card instead, the end says so in its `closed:` line, and the card moves to Canceled in Linear, never to Done.
-A quick card, one started with `task new --quick` or one define hands on to the quick step, goes through quick in the place of define, plan and breakdown, then start and the steps after it.
+A quick card, one started with `task new --quick` or one with the `quick` label of the `Flow` group, goes through quick in the place of define, plan and breakdown, then start and the steps after it.
 Its quick step writes a short Specification and Plan and names start next once the human approves the card, or names define next when the card gets the full write-up instead.
-Define hands on a card that looks small enough, in a write-up started without `--quick`: it names quick next before it sets the card's type, and only once, so a card that comes back from quick is defined in full.
+Define never names quick next: the human chooses the quick path before the card's run starts, so a card started with neither `--quick` nor the label is defined in full.
 A quick card's build step names define next when the change outgrows the card's short Plan and the human has the card written up in full: its task is thrown away, and the card goes through define, plan and breakdown in a new write-up session, whose approval starts a new task.
 
 A hand-off names its step on its `step:` line, as in `step: define`.
@@ -70,7 +70,7 @@ The steps one agent runs. There are two:
   no doubt about.
   It also ends when the human closes the card as done, or cancels it, at define, plan or breakdown, which ends the card there.
   For a research card, it is the research step alone, run by the agent `task new` starts for it in the write-up agent's place, and it ends when the human closes the card.
-  For a quick card, it is the quick step, run by the write-up agent, with define's hand-off before it when define handed the card on, and it ends when the human approves the card, which no setting does, unless the card gets the full write-up, which goes on with define, plan and breakdown in the same session.
+  For a quick card, it is the quick step, run by the write-up agent, and it ends when the human approves the card, which no setting does, unless the card gets the full write-up, which goes on with define, plan and breakdown in the same session.
 - **The build phase**: refresh, build, review and pr, run by the agent
   `task build` starts. It ends when the pull requests have merged.
 
@@ -153,13 +153,21 @@ records the same question as the card's hand-off, so that the card shows as
 waiting on the human until it starts or the human answers. Nothing removes
 a relation. The catch-up comments on nothing and asks nothing.
 
+## Slice
+
+One of the sub-issues a card was cut into at breakdown, each small enough for one pull request and working end to end.
+**The slices it needs** are the other slices of its card whose work it builds on, all before it, which its `Needs:` line in the Breakdown names by their numbers, and which `ocnus linear slices` records as the cards that block it.
+**An independent slice** needs no other slice of its card, so its `Needs:` line says `none, independent`, and no slice blocks it.
+
 ## Stack
 
 Slices of one card built one on another, each started before the slice under it has merged.
-**The slice below** a slice is the slice before it under the same parent, which blocks it, as `ocnus linear slices` has each slice blocked by the one before it.
+**The slice below** a slice is the slice it needs that itself needs every other slice it needs, as `ocnus linear slices` has each slice blocked by the slices it needs, so that its branch holds all their work; a slice with no such slice has none, and waits for them all to merge.
 With **stacking** on, the `"stack"` setting, the slice below stops holding a slice once its review step has handed off with `next: pr`, and ocnus's watch starts the slice then, so the chain and the catch-up count it as ready once every other card that blocks it is done.
+A slice the slice below needs, which the slice needs too, holds it no more either once it has passed its review step, since the slice below's branch holds its work.
 A **stacked slice** is one that started so: its task's branch was cut from the slice below's branch, and its pull request goes into that branch, which moves into the default branch once the one below has merged.
 Where the repo lets GitHub stack pull requests, ocnus's watch puts that pull request in a **stack on GitHub** with the slice below's, and GitHub moves it into the default branch; elsewhere ocnus's watch moves it.
+A stack on GitHub is one line of pull requests, so of two slices on one slice below, only one is in its stack, and ocnus's watch moves the other.
 The **bottom slice** of a stack on GitHub is the slice whose pull request there goes into the default branch: it is not stacked, but its branch is brought up to date with the default branch by a rebase, as a stack on GitHub merges only while each branch in it sits on the newest commit of the one below.
 Its **base**, in each repo, is the branch its branch sits on, which `ocnus task stack` names: the slice below's branch, or the default branch once the slice has moved there.
 `ocnus task restack` brings a stacked slice, or the bottom slice of a stack on GitHub, up to date by a rebase onto its base, and pushes it with lease, the only push ocnus ever forces.

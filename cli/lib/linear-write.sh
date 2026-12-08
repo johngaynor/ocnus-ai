@@ -380,12 +380,18 @@ linear_section() {
 # between two cards, so a blocker added again is the same blocker.
 SLICE_RELATIONS=20
 
-# Read the slices, on stdin, raw: a line "<n>. <name>" for each, and below it
-# its description, indented. Blank lines may come anywhere. Print
-# {"slices": [{n, name, description}]}, the description without the
-# indentation its lines share, or {"bad": <what>, ...} for the first thing
-# wrong: a line in no slice, fewer than two slices, numbers that are not 1, 2,
-# 3 and so on, a name given twice, or a slice with no description.
+# Read the slices, on stdin, raw: a line "<n>. <name>" for each, and below it,
+# indented, a needs: line, then its description. The needs: line is the
+# first line below the name that is not blank, and is "needs: none" for an
+# independent slice, or the numbers of the slices before it that it needs,
+# apart by commas, like "needs: 1, 2". Blank lines may come anywhere. Print
+# {"slices": [{n, name, description, needs}]}, the description without the
+# indentation its lines share and needs the numbers, each once, smallest
+# first, or {"bad": <what>, ...} for the first thing wrong: a line in no
+# slice, fewer than two slices, numbers that are not 1, 2, 3 and so on, a
+# name given twice, a slice with no needs: line, a needs: line that is
+# neither none nor numbers, a slice with no description, or one that needs a
+# number that is not one of the slices, itself or a slice after it.
 SLICES_READ='
   def blank: test("^[ \t]*$");
   def indent: match("^[ \t]*").length;
@@ -395,6 +401,10 @@ SLICES_READ='
     | if length == 0 then ""
       else ([.[] | select(blank | not) | indent] | min) as $cut
         | map(if blank then "" else .[$cut:] end) | join("\n") end;
+  def needs_line: test("^[ \t]*needs:"; "i");
+  def numbers: if ascii_downcase == "none" then []
+    elif test("^[0-9]+([ \t]*,[ \t]*[0-9]+)*$") then [scan("[0-9]+") | tonumber] | unique
+    else null end;
   (split("\n") | map(rtrimstr("\r"))) as $lines
   | (reduce range(0; $lines | length) as $i ({slices: [], bad: null};
       $lines[$i] as $l
@@ -407,14 +417,28 @@ SLICES_READ='
         elif ($l | indent) > 0 and (.slices | length) > 0 then .slices[(.slices | length) - 1].lines += [$l]
         else .bad = {bad: "outside", line: ($i + 1)}
         end)) as $read
-  | ($read.slices | map({n, name, description: (.lines | body)})) as $slices
+  | ($read.slices | map(
+      . as $s
+      | ([range(0; $s.lines | length) | select($s.lines[.] | blank | not)] | first) as $at
+      | if $at != null and ($s.lines[$at] | needs_line) then
+          ($s.lines[$at] | sub("^[ \t]*needs:[ \t]*"; ""; "i") | sub("[ \t]+$"; "")) as $said
+          | {n, name, description: ($s.lines[$at + 1:] | body), said: $said, needs: ($said | numbers)}
+        else {n, name, description: (.lines | body), said: null, needs: null} end)) as $slices
+  | ($slices | length) as $total
+  | ([$slices[] | . as $s | .needs[]? | select(. < 1 or . > $total or . >= $s.n)
+      | {slice: {n: $s.n, name: $s.name}, needs: .}] | first) as $wrong
   | if $read.bad != null then $read.bad
-    elif ($slices | length) < 2 then {bad: "fewer", count: ($slices | length)}
-    elif ([$slices[].n] != [range(1; ($slices | length) + 1)]) then {bad: "order", numbers: ([$slices[].n | tostring] | join(", "))}
-    elif ($slices | map(.name) | unique | length) != ($slices | length) then
+    elif $total < 2 then {bad: "fewer", count: $total}
+    elif ([$slices[].n] != [range(1; $total + 1)]) then {bad: "order", numbers: ([$slices[].n | tostring] | join(", "))}
+    elif ($slices | map(.name) | unique | length) != $total then
       {bad: "twice", name: ($slices | group_by(.name) | map(select(length > 1)) | .[0][0].name)}
+    elif any($slices[]; .said == null) then {bad: "noneeds", slice: first($slices[] | select(.said == null))}
+    elif any($slices[]; .needs == null) then {bad: "needsread", slice: first($slices[] | select(.needs == null))}
     elif any($slices[]; .description == "") then {bad: "nodesc", slice: first($slices[] | select(.description == ""))}
-    else {slices: $slices} end'
+    elif $wrong == null then {slices: [$slices[] | {n, name, description, needs}]}
+    elif $wrong.needs < 1 or $wrong.needs > $total then $wrong + {bad: "notslice", total: $total}
+    elif $wrong.needs == $wrong.slice.n then $wrong + {bad: "self"}
+    else $wrong + {bad: "later"} end'
 
 # Set SLICES_QUERY. It is built from READ_SUBS, which linear-read.sh sets,
 # so it is set here when linear slices runs, not as this file loads, which
@@ -484,6 +508,9 @@ SLICE_BLOCK='mutation($input: IssueRelationCreateInput!) {
   issueRelationCreate(input: $input) { success issueRelation { type issue { id } relatedIssue { id } } }
 }'
 
+# Slices' IDs joined for a sentence, in jq: a, b and c.
+SLICE_WORDS='def words: if length > 1 then (.[:-1] | join(", ")) + " and " + .[-1] else join("") end;'
+
 # Stop linear slices partway, saying why, and that a run again picks up
 # where this one stopped. The slices made so far are on stdout by now.
 #   slices_stopped <what could not be done> <why, as linear_ask said it>
@@ -492,21 +519,24 @@ slices_stopped() {
 }
 
 # Make a card's slices as its sub-issues, in order, from the list on stdin: a
-# line "<n>. <name>" for each, and its description indented below it. Each is
-# made in the card's team with the card's type, the name as its title, and is
-# blocked by the slice before it; the first is blocked by nothing. A slice
+# line "<n>. <name>" for each, and below it, indented, its needs: line and
+# its description (SLICES_READ). Each is made in the card's team with the
+# card's type, the name as its title, and is blocked by each slice it needs,
+# and by no other: an independent slice, "needs: none", by none. A slice
 # whose name a sub-issue of the card has as its title is there already, and
-# only its blocker is added, when it lacks it. So a run that stopped partway
-# is picked up by running it again with the same slices. Every other
-# sub-issue is left alone, and named. Each slice and blocker made is read back
-# before the next is made. It prints one line for each slice:
-#   Slice <n> of <total>: <ID> <name> (made, blocked by <ID>)
+# only the blockers it lacks are added; none is removed. So a run that
+# stopped partway is picked up by running it again with the same slices.
+# Every other sub-issue is left alone, and named. Each slice and blocker made
+# is read back before the next is made. It prints one line for each slice:
+#   Slice <n> of <total>: <ID> <name> (made, independent)
+#   Slice <n> of <total>: <ID> <name> (made, blocked by <ID> and <ID>)
 #   ocnus linear slices <card>
 linear_slices() {
-  local card=${1:-} given slices vars key data plan bad total i n slice name id ident how prev='' prev_ident='' made check
+  local card=${1:-} given slices vars key data plan bad which total i k n slice name id ident how made check
+  local earlier='[]' wants count from from_ident added='[]'
   slices_values
   [ "$#" -eq 1 ] ||
-    die "usage: ocnus linear slices <card>, with the slices on stdin: a line '<n>. <name>' for each, and its description indented below it"
+    die "usage: ocnus linear slices <card>, with the slices on stdin: a line '<n>. <name>' for each, and below it, indented, a line 'needs: none' or 'needs: <the numbers of the slices before it that it needs>', then its description"
   [[ $card =~ $CARD_RE ]] || die "'$card' is not a card ID like ABC-122."
   card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
   [ ! -t 0 ] || die "give the slices on stdin, like: ocnus linear slices $card <<'EOF'"
@@ -515,13 +545,20 @@ linear_slices() {
   given=$(cat | jq -Rsc "$SLICES_READ" 2>/dev/null) || given=
   bad=$(printf '%s' "$given" | jq -r 'if type == "object" then .bad // "" else "unreadable" end' 2>/dev/null) || bad=
   [ -n "$given" ] || bad=unreadable
+  # The slice a refusal names, as "<n>, <name>".
+  which=$(printf '%s' "$given" | jq -r "$PLAIN_DEF"' .slice? // empty | "\(.n), \(.name | plain)"' 2>/dev/null) || which=
   case $bad in
     '') ;;
-    outside) die "line $(printf '%s' "$given" | jq -r '.line') of the slices is neither a slice, '<n>. <name>', nor indented below one as its description. Nothing was made." ;;
+    outside) die "line $(printf '%s' "$given" | jq -r '.line') of the slices is neither a slice, '<n>. <name>', nor indented below one as its needs: line or its description. Nothing was made." ;;
     fewer) die "give two slices or more: a card of one piece has no slices, and its Breakdown says so. Nothing was made." ;;
     order) die "the slices are numbered $(printf '%s' "$given" | jq -r '.numbers'), not 1, 2, 3 and so on in order. Nothing was made." ;;
     twice) die "the slice name '$(printf '%s' "$given" | jq -r "$PLAIN_DEF"' .name | plain')' is given twice, so its sub-issues could not be told apart. Nothing was made." ;;
-    nodesc) die "slice $(printf '%s' "$given" | jq -r "$PLAIN_DEF"' .slice | "\(.n), \(.name | plain)"'), has no description: give one or two sentences on what it delivers, indented below its name. Nothing was made." ;;
+    noneeds) die "slice $which, has no needs: line: give one as the first line below its name, indented, 'needs: none' for an independent slice, or the numbers of the slices before it that it needs, like 'needs: 1, 2'. Nothing was made." ;;
+    needsread) die "slice $which, needs '$(printf '%s' "$given" | jq -r "$PLAIN_DEF"' .slice.said | plain')', which is neither none nor the numbers of slices before it, apart by commas, like 'needs: 1, 2'. Nothing was made." ;;
+    nodesc) die "slice $which, has no description: give one or two sentences on what it delivers, indented below its needs: line. Nothing was made." ;;
+    notslice) die "slice $which, needs slice $(printf '%s' "$given" | jq -r '.needs'), which is not one of the $(printf '%s' "$given" | jq -r '.total') slices given. Nothing was made." ;;
+    self) die "slice $which, needs itself: a slice needs only slices before it. Nothing was made." ;;
+    later) die "slice $which, needs slice $(printf '%s' "$given" | jq -r '.needs'), which comes after it: a slice needs only slices before it, which are made first. Nothing was made." ;;
     *) die "could not read the slices. Nothing was made." ;;
   esac
   slices=$(printf '%s' "$given" | jq -c '.slices')
@@ -579,28 +616,40 @@ linear_slices() {
       id=$(printf '%s' "$check" | jq -r '.id')
       how=made
     fi
-    # Each slice but the first is blocked by the one before it.
-    if [ -n "$prev" ] &&
-      [ "$(printf '%s' "$slice" | jq -r --arg prev "$prev" 'any(.blockers[]; . == $prev)')" != true ]; then
-      vars=$(jq -cn --arg from "$prev" --arg to "$id" '{input: {issueId: $from, relatedIssueId: $to, type: "blocks"}}')
+    # The slices it needs, made by now, each with whether it is one of the
+    # slice's blockers already.
+    wants=$(jq -cn --argjson slice "$slice" --argjson earlier "$earlier" \
+      '[$slice.needs[] as $m | $earlier[$m - 1] | . + {there: (.id as $b | any($slice.blockers[]; . == $b))}]')
+    count=$(printf '%s' "$wants" | jq 'length')
+    added='[]'
+    for ((k = 0; k < count; k++)); do
+      [ "$(printf '%s' "$wants" | jq -r --argjson k "$k" '.[$k].there')" != true ] || continue
+      from=$(printf '%s' "$wants" | jq -r --argjson k "$k" '.[$k].id')
+      from_ident=$(printf '%s' "$wants" | jq -r --argjson k "$k" '.[$k].identifier')
+      vars=$(jq -cn --arg from "$from" --arg to "$id" '{input: {issueId: $from, relatedIssueId: $to, type: "blocks"}}')
       if ! made=$(linear_ask "$key" "$SLICE_BLOCK" "$vars" 2>&1); then
         if [ "$how" = made ]; then
-          slices_stopped "made slice $n of $total, $name, as $ident, but could not mark it as blocked by $prev_ident" "$made"
+          slices_stopped "made slice $n of $total, $name, as $ident, but could not mark it as blocked by $from_ident" "$made"
         else
-          slices_stopped "could not mark slice $n of $total, $ident $name, as blocked by $prev_ident" "$made"
+          slices_stopped "could not mark slice $n of $total, $ident $name, as blocked by $from_ident" "$made"
         fi
       fi
-      [ "$(printf '%s' "$made" | jq -r --arg from "$prev" --arg to "$id" '
+      [ "$(printf '%s' "$made" | jq -r --arg from "$from" --arg to "$id" '
           .issueRelationCreate.issueRelation | type == "object" and .type? == "blocks"
             and .issue.id? == $from and .relatedIssue.id? == $to' 2>/dev/null)" = true ] ||
-        die "Linear did not mark $ident as blocked by $prev_ident, as its answer shows. Look at it in Linear, then run this again with the same slices to add it."
-      if [ "$how" = made ]; then how="made, blocked by $prev_ident"
-      else how="there already, now blocked by $prev_ident"
-      fi
+        die "Linear did not mark $ident as blocked by $from_ident, as its answer shows. Look at it in Linear, then run this again with the same slices to add it."
+      added=$(printf '%s' "$added" | jq -c --arg ident "$from_ident" '. + [$ident]')
+    done
+    # A slice made says what blocks it, or that it is independent; one there
+    # already says which blockers were added, when any were.
+    if [ "$how" = made ]; then
+      how=$(printf '%s' "$wants" | jq -r "$SLICE_WORDS"' if length == 0 then "made, independent"
+        else "made, blocked by \([.[].identifier] | words)" end')
+    elif [ "$added" != '[]' ]; then
+      how="there already, now blocked by $(printf '%s' "$added" | jq -r "$SLICE_WORDS"' words')"
     fi
     say "Slice $n of $total: $ident $name ($how)"
-    prev=$id
-    prev_ident=$ident
+    earlier=$(printf '%s' "$earlier" | jq -c --arg id "$id" --arg ident "$ident" '. + [{id: $id, identifier: $ident}]')
   done
   printf '%s' "$plan" | jq -r --arg card "$card" "$PLAIN_DEF"'
     .others[] | "Left alone: \(.identifier | plain) \(.title | plain), a sub-issue of \($card) that is not one of its slices"'

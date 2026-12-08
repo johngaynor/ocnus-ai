@@ -697,7 +697,7 @@ task_slug() {
 BRANCH='' BRANCH_NOTES=() CARD_PARENT='' CARD_STATUS='' CARD_OPEN=''
 card_branch() {
   local name=$1 card=$2 given_type=${3:-} given_title=${4:-} found out rc=0 type title branch parent records
-  BRANCH='' BRANCH_NOTES=() CARD_PARENT='' CARD_STATUS='' CARD_OPEN='' STACK_BELOW=''
+  BRANCH='' BRANCH_NOTES=() CARD_PARENT='' CARD_STATUS='' CARD_OPEN='' STACK_BELOW='' STACK_UNASKED=''
   if [ -z "$given_type" ]; then
     [ -n "${LINEAR_API_KEY:-}" ] ||
       die "no Linear key is saved, so ocnus cannot read $card's type and title in Linear. Save a key with ocnus linear key (make one in $KEY_PLACE), or give the type and title: ocnus task start $name $card --type <type> --title '<title>'"
@@ -1145,6 +1145,8 @@ task_start() {
   # blockers, and the watch opens a new build tab when it starts it, so its
   # write-up session is put away now, as it is once a build tab opens.
   local writeup
+  # Not held: Linear could not say whether one of them is its slice below.
+  [ -z "$STACK_UNASKED" ] || die "$card was not started: $STACK_UNASKED. Run this again once Linear answers."
   if [ -n "$CARD_OPEN" ]; then
     printf 'ocnus: %s\n' "$(held_message "$card")" >&2
     writeups_open "$name" "$dir" "$card"

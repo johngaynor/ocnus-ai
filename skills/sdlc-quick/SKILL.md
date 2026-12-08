@@ -1,6 +1,6 @@
 ---
 name: sdlc-quick
-description: Write a small Linear card up in one short step, the quick path, in place of define, plan and breakdown, by checking it against the five quick tests, setting its type, writing a short Specification and a short Plan, and asking the human once to approve it and start its build phase. Use this when `ocnus task new <space> <card> --quick` starts a card, and whenever asked to take the quick path on a card or to write a small card up quickly, even if the request only says "quick ABC-123". A card that fails a quick test, or that the human wants in full, goes on to the full write-up in the same session, starting with sdlc-define.
+description: Write a small Linear card up in one short step, the quick path, in place of define, plan and breakdown, by checking it against the five quick tests, setting its type, writing a short Specification and a short Plan, and asking the human once to approve it and start its build phase. Use this when `ocnus task new <space> <card> --quick` starts a card, or `ocnus task new` starts one that has the `quick` label of the `Flow` group, and whenever asked to take the quick path on a card or to write a small card up quickly, even if the request only says "quick ABC-123". A card that fails a quick test, or that the human wants in full, goes on to the full write-up in the same session, starting with sdlc-define.
 ---
 
 # Write a card up on the quick path
@@ -14,6 +14,7 @@ The human reads the short sections to approve the card, and the build step build
 - **The card gets no Breakdown.** It is one piece, so neither slice it nor look for the cards it waits on: make no sub-issue, and record no blocker in Linear.
 - **No setting approves a quick card.** The human approves every one. Whatever the breakdown approval says, ask them, as section 5 shows, and wait for their answer.
 - **Change nothing in Linear but this card's type and its two sections**, written with the commands below. Leave the card's description, at the top, and every other card as they are.
+- **Leave the card's Flow label as it is.** Never set, change or remove its label in the `Flow` group, also when the card goes on to the full write-up: the label is the path the human chose, and a card that fails a quick test keeps it. `ocnus linear type` keeps it too, as it keeps every label but the card's type.
 - **Write no code.** Make no branch, worktree or task of your own: `ocnus task start` makes the task once the card is approved.
 
 ## Before you write anything
@@ -26,7 +27,7 @@ The human reads the short sections to approve the card, and the build step build
 
 ## 1. Apply the quick tests
 
-A card takes the quick path only when it passes all five quick tests:
+A card comes to the quick step only by the path the human chose before its run started: its `quick` label in the `Flow` group, or `ocnus task new --quick`. No step hands a card on to it. A card takes the quick path only when it passes all five quick tests:
 
 1. **One repo.** The change is in one of the space's repos.
 2. **Nothing new.** It adds no command, setting or schema.

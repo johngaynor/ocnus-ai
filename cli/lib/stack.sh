@@ -2,16 +2,24 @@
 # than waiting for its merge. Sourced by cli/ocnus.
 #
 # sdlc-breakdown cuts a card into slices, each a sub-issue of the card, and
-# `linear slices` has each slice blocked by the one before it, the slice
-# below. A slice waits for the slice below to merge, as a card waits for every
-# card that blocks it (task.sh, chain.sh). With stacking on, the slice below
-# stops holding it once the store has the slice below's review hand-off done
-# with next: pr, in the same space: its work has passed the review step, and
-# its pull request is about to open. Only that blocker stops holding it: one
-# that blocks the slice itself, not done yet, a sub-issue of the same parent,
-# and the only such blocker past its review step. Any other blocker still
-# holds it. card_branch (task.sh), CHAIN_VERDICTS (chain.sh) and LIST_SHAPE
-# (linear.sh) all judge it so, from the cards stack_past lists.
+# `linear slices` has each slice blocked by the slices of the card it needs.
+# Of the slices of its parent that block a slice, done or not, the one that
+# itself needs each other one is its slice below, as the one that blocks it
+# alone is. A slice waits for the slices that block it to merge, as a card
+# waits for every card that blocks it (task.sh, chain.sh). With stacking on,
+# the slice below stops holding it once the store has the slice below's
+# review hand-off done with next: pr, in the same space: its work has passed
+# the review step, and its pull request is about to open, and its branch
+# holds the work of each slice it needs, which it waited for or was stacked
+# on. Only that blocker stops holding it, when it is not done yet and is past
+# its review step. A slice that two or more slices of its parent block, none
+# of which needs all the others, has no slice below, since a branch cut from
+# one would lack another's work: it waits for them all, with stacking on or
+# off. Nor does a slice of its parent that the slice below needs and that is
+# past its review step hold it, since the slice below's branch holds its work.
+# Any other blocker still holds it. card_branch (task.sh), CHAIN_VERDICTS
+# (chain.sh) and LIST_SHAPE (linear.sh) all judge it so, by STACK_BELOW_DEF,
+# from the cards stack_past lists.
 #
 # A slice that starts so is stacked: `task start` cuts each repo's branch
 # from the slice below's branch, as its task's worktree has it, or from the
@@ -191,32 +199,125 @@ stack_past() {
       | reduce .[] as $r ({}; .[$r[0]] += [$r[1]])' 2>/dev/null || printf '{}\n'
 }
 
+# The slice below a slice, by one rule for card_branch, CHAIN_VERDICTS and
+# LIST_SHAPE, each of which adds it to its own jq. Given the slices of its
+# parent that block the slice, done or not, each as {id, done}, it is the one
+# of them that is not done, is one of $past, the cards past their review step,
+# and needs each other one, as $needs has the cards that block each card,
+# {"ABC-102":["ABC-101"]}. A card $needs does not have is taken to need none.
+# It is null when no one of them is that, or more than one is. freed is the
+# slices that hold the slice no more: the slice below, and each of them that
+# the slice below needs and that is past its review step too, whose work its
+# branch holds; none when it has no slice below.
+#   [{"id":"ABC-101","done":true},{"id":"ABC-102","done":false}] | below($past; $needs)
+STACK_BELOW_DEF='
+  def below($past; $needs):
+    . as $sib
+    | [$sib[] | . as $a
+       | select(($a.done | not) and any($past[]; . == $a.id)
+           and all($sib[] | select(.id != $a.id); .id as $b | any(($needs[$a.id] // [])[]; . == $b)))
+       | .id]
+    | if length == 1 then .[0] else null end;
+  def freed($past; $needs):
+    . as $sib
+    | below($past; $needs) as $below
+    | if $below == null then []
+      else [$below] + [$sib[] | .id as $b
+        | select($b != $below and any($past[]; . == $b) and any(($needs[$below] // [])[]; . == $b)) | $b]
+      end;'
+
+# Some card IDs, as a JSON list, in words: "ABC-101", or "ABC-101 and ABC-102".
+#   stack_ids_said <the card IDs, as a JSON list>
+stack_ids_said() {
+  jq -r 'if length > 1 then (.[:-1] | join(", ")) + " and " + .[-1] else join("") end' <<< "$1" 2>/dev/null
+}
+
+# How many of a card's relations stack_needs reads, and of how many cards.
+# A card with more relations than that is taken to need only those read, so
+# that a slice it needs among the rest holds the slice above it, as the
+# slices beyond the cards read do.
+STACK_NEEDS_RELATIONS=50
+STACK_NEEDS_CARDS=20
+STACK_NEEDS_QUERY='query($filter: IssueFilter, $first: Int) {
+  issues(first: $first, filter: $filter) {
+    nodes { identifier
+      inverseRelations(first: '$STACK_NEEDS_RELATIONS') { nodes { type issue { identifier } } } }
+  }
+}'
+# The cards that block each of some cards, as $needs is for STACK_BELOW_DEF,
+# or a failure, saying why on stderr, when Linear cannot be asked or its
+# answer read. It asks Linear once, for no more than STACK_NEEDS_CARDS of
+# them, and leaves out an ID that is not a card ID.
+#   stack_needs <the card IDs, as a JSON list>
+stack_needs() {
+  local key vars data
+  key=$(linear_saved_key) || return 1
+  vars=$(jq -c --argjson first "$STACK_NEEDS_CARDS" '
+    [.[] | strings | ascii_upcase | select(test("^[A-Z][A-Z0-9]*-[0-9]+$"))] | unique | .[:$first]
+    | select(length > 0)
+    | {first: $first,
+       filter: {or: (group_by(sub("-[0-9]+$"; ""))
+         | map({team: {key: {eq: (.[0] | sub("-[0-9]+$"; ""))}},
+                number: {in: map(sub("^.*-"; "") | tonumber)}}))}}' <<< "$1" 2>/dev/null) || return 1
+  [ -n "$vars" ] || { printf '{}\n'; return 0; }
+  data=$(linear_ask "$key" "$STACK_NEEDS_QUERY" "$vars") || return 1
+  printf '%s' "$data" | jq -ce '
+    [.issues.nodes[] | select(.identifier | type == "string")
+     | {key: .identifier,
+        value: [.inverseRelations.nodes[]? | select(.type? == "blocks") | .issue.identifier? | strings]}]
+    | from_entries' 2>/dev/null
+}
+
 # The slice below of the card card_branch has read, as STACK_BELOW, with it
-# taken out of CARD_OPEN: of the cards that block the card itself, are not
-# done yet and are sub-issues of its parent, the one past its review step in
-# the space (stack_past). Nothing when stacking is off, when no blocker is
-# open, or when none or more than one is such a card: the card is held as
-# before then.
+# taken out of CARD_OPEN with the slices of its parent that the slice below
+# needs and that are past their review step, as STACK_BELOW_DEF judges it,
+# from the cards that block the card itself and are sub-issues of its parent,
+# and the cards past their review step in the space (stack_past). When two or
+# more of them block it, Linear is asked what blocks each of those past their
+# review step (stack_needs). Nothing when stacking is off, when no blocker is
+# open, or when none of them is the slice below: the card is held as before
+# then. When Linear cannot be asked, and nothing but the slices it was asked
+# about holds the card, STACK_UNASKED says so, for `task start` to stop with
+# rather than hold the card, since one of them may be its slice below.
 #   stack_below <space> <the card, as linear_card prints it>
-STACK_BELOW=''
+STACK_BELOW='' STACK_UNASKED=''
 stack_below() {
-  local name=$1 found=$2 past below
-  STACK_BELOW=''
+  local name=$1 found=$2 past freed ask needs='{}' out
+  STACK_BELOW='' STACK_UNASKED=''
   [ -n "$CARD_OPEN" ] || return 0
   past=$(stack_past)
   [ "$past" != '{}' ] || return 0
-  below=$(printf '%s' "$found" | jq -r --arg space "$name" --argjson past "$past" '
+  ask=$(printf '%s' "$found" | jq -c --arg space "$name" --argjson past "$past" '
+    ($past[$space] // []) as $done
+    | .id as $id | .parent as $parent
+    | [if $parent == null then empty else .blockers[]? | select(.of == $id and .parent == $parent) end]
+    | if length > 1
+      then [.[] | select(.type != "completed" and (.id as $b | any($done[]; . == $b))) | .id]
+      else [] end' 2>/dev/null) || ask='[]'
+  if [ "$ask" != '[]' ]; then
+    if out=$(stack_needs "$ask" 2>&1); then
+      needs=${out##*$'\n'}
+    elif [ -z "$(printf '%s' "$CARD_OPEN" | jq -c --argjson ask "$ask" \
+        '[.[] | select(.id as $id | any($ask[]; . == $id) | not)] | select(length > 0)' 2>/dev/null)" ]; then
+      out=$(first_sentence "$out")
+      STACK_UNASKED="Linear could not be asked what blocks $(stack_ids_said "$ask"), which tells whether one of them is its slice below${out:+: $out}"
+      return 0
+    fi
+  fi
+  freed=$(printf '%s' "$found" | jq -r --arg space "$name" --argjson past "$past" --argjson needs "$needs" \
+    "$STACK_BELOW_DEF"'
     ($past[$space] // []) as $done
     | .id as $id | .parent as $parent
     | if $parent == null then empty
-      else [.blockers[]? | select(.type != "completed" and .of == $id and .parent == $parent
-          and (.id as $b | any($done[]; . == $b)))]
-        | if length == 1 then .[0].id else empty end
-      end' 2>/dev/null) || below=''
-  [[ $below =~ $CARD_RE ]] || return 0
-  STACK_BELOW=$(printf '%s' "$below" | tr '[:lower:]' '[:upper:]')
-  CARD_OPEN=$(printf '%s' "$CARD_OPEN" |
-    jq -c --arg below "$STACK_BELOW" '[.[] | select(.id != $below)] | select(length > 0)')
+      else [.blockers[]? | select(.of == $id and .parent == $parent) | {id, done: (.type == "completed")}]
+        | freed($done; $needs) | select(length > 0) | join(" ")
+      end' 2>/dev/null) || freed=''
+  # The slice below first, then the slices it needs that hold the card no more.
+  [[ ${freed%% *} =~ $CARD_RE ]] || return 0
+  STACK_BELOW=$(printf '%s' "${freed%% *}" | tr '[:lower:]' '[:upper:]')
+  CARD_OPEN=$(printf '%s' "$CARD_OPEN" | jq -c --arg freed "$freed" '
+    ($freed | ascii_upcase | split(" ")) as $freed
+    | [.[] | select(.id as $id | any($freed[]; . == $id) | not)] | select(length > 0)')
 }
 
 # --- the record -------------------------------------------------------------
