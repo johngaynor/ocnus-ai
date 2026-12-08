@@ -310,6 +310,15 @@ Either chat changes a card's type, title or description only when the human asks
 The Dashboard's chats are no space's: `ocnus brainstorm --dashboard` finds or starts them, in the Dashboard's folder and in a tab of its Herdr space, and the `vibe` layout shows them while the Dashboard shows.
 Each knows every space's repos and teams, and asks which space a card belongs to before it makes one.
 
+## Orchestrate chat
+
+A Claude chat of a space's own, beside its Brainstorm chats, which tells the human what is stuck in the space and why: each card that waits on the human, has failed, has no agent running or has a pull request in conflict, read from `ocnus task log` and `ocnus task asks`.
+It is a second kind of the chats `ocnus brainstorm` runs, which `ocnus orchestrate` finds or starts, and the `vibe` layout shows in the same place, under a pill of its own beside the Brainstorm pill.
+Each space has one or more, named `orchestrate: new` until it has been written to, then `orchestrate:` and what it is about, and told by `prompts/orchestrate.md` what it is.
+It makes and changes cards as a Brainstorm chat does, only when the human asks, starts no card, and answers no agent.
+Like a Brainstorm chat it is neither an agent nor a task.
+It is not the orchestrator, which is the `ocnus` CLI: the chat reads what the orchestrator records and runs nothing of it.
+
 ## Harness
 
 The program an agent runs in: `claude` unless `OCNUS_HARNESS` names
