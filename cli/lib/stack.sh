@@ -226,6 +226,12 @@ STACK_BELOW_DEF='
         | select($b != $below and any($past[]; . == $b) and any(($needs[$below] // [])[]; . == $b)) | $b]
       end;'
 
+# Some card IDs, as a JSON list, in words: "ABC-101", or "ABC-101 and ABC-102".
+#   stack_ids_said <the card IDs, as a JSON list>
+stack_ids_said() {
+  jq -r 'if length > 1 then (.[:-1] | join(", ")) + " and " + .[-1] else join("") end' <<< "$1" 2>/dev/null
+}
+
 # How many of a card's relations stack_needs reads, and of how many cards.
 # A card with more relations than that is taken to need only those read, so
 # that a slice it needs among the rest holds the slice above it, as the
@@ -270,12 +276,14 @@ stack_needs() {
 # more of them block it, Linear is asked what blocks each of those past their
 # review step (stack_needs). Nothing when stacking is off, when no blocker is
 # open, or when none of them is the slice below: the card is held as before
-# then, as it is when Linear cannot be asked.
+# then. When Linear cannot be asked, and nothing but the slices it was asked
+# about holds the card, STACK_UNASKED says so, for `task start` to stop with
+# rather than hold the card, since one of them may be its slice below.
 #   stack_below <space> <the card, as linear_card prints it>
-STACK_BELOW=''
+STACK_BELOW='' STACK_UNASKED=''
 stack_below() {
-  local name=$1 found=$2 past freed ask needs='{}'
-  STACK_BELOW=''
+  local name=$1 found=$2 past freed ask needs='{}' out
+  STACK_BELOW='' STACK_UNASKED=''
   [ -n "$CARD_OPEN" ] || return 0
   past=$(stack_past)
   [ "$past" != '{}' ] || return 0
@@ -286,7 +294,16 @@ stack_below() {
     | if length > 1
       then [.[] | select(.type != "completed" and (.id as $b | any($done[]; . == $b))) | .id]
       else [] end' 2>/dev/null) || ask='[]'
-  [ "$ask" = '[]' ] || needs=$(stack_needs "$ask" 2>/dev/null) || needs='{}'
+  if [ "$ask" != '[]' ]; then
+    if out=$(stack_needs "$ask" 2>&1); then
+      needs=${out##*$'\n'}
+    elif [ -z "$(printf '%s' "$CARD_OPEN" | jq -c --argjson ask "$ask" \
+        '[.[] | select(.id as $id | any($ask[]; . == $id) | not)] | select(length > 0)' 2>/dev/null)" ]; then
+      out=$(first_sentence "$out")
+      STACK_UNASKED="Linear could not be asked what blocks $(stack_ids_said "$ask"), which tells whether one of them is its slice below${out:+: $out}"
+      return 0
+    fi
+  fi
   freed=$(printf '%s' "$found" | jq -r --arg space "$name" --argjson past "$past" --argjson needs "$needs" \
     "$STACK_BELOW_DEF"'
     ($past[$space] // []) as $done

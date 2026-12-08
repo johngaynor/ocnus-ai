@@ -433,6 +433,55 @@ case_stack_starts_a_slice_on_the_slice_it_needs_that_needs_the_other() {
   [ "$cost" -le 10000 ] || fail "the question costs $cost, over Linear's cap of 10,000"
 }
 
+# Where Linear cannot say what blocks the slices that may be a slice's slice
+# below, the slice is neither started nor told it is held: ABC-103 needs
+# ABC-101 and ABC-102, both past their review steps, and Linear answers the
+# question about them with an error. The watch's pass says so, starts
+# nothing and leaves no note that it looked above ABC-102, and task start
+# stops saying so, rather than holding the card. The next pass asks again,
+# and starts ABC-103 on ABC-102 once Linear answers.
+case_stack_asks_again_when_linear_cannot_say_what_blocks_a_slice() {
+  local out both two
+  stacked_demo
+  commit_in "$W2" two.txt
+  git -C "$W2" push -q -u origin "$B2"
+  both=$(slice_below ABC-101 | jq -c --argjson two "$(slice_below ABC-102)" '. + $two')
+  two=$(needs_answer '{"ABC-101":[],"ABC-102":["ABC-101"]}')
+  ANSWERS=()
+  above_answer ABC-102 "[$(waiting_card ABC-103 Todo "$both" both ABC-100)]"
+  linear_next "${ANSWERS[@]}" "$two"
+  linear_status_at 2 500
+  reviewed ABC-102
+  pr_waits ABC-102 "$PR2"
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_of "$B2" "$PR2" OPEN "$B1")"
+  merges_pass
+  case $MERGES_OUT in
+    *'Linear could not be asked what blocks ABC-101 and ABC-102: Linear answered with HTTP status 500'*'ABC-103 was not started: Linear could not be asked what blocks ABC-101 and ABC-102, which tells whether one of them is its slice below'*) ;;
+    *) fail "the pass did not say Linear could not be asked: $MERGES_OUT" ;;
+  esac
+  case $MERGES_OUT in *'still blocks'*) fail "the pass said a slice still blocks ABC-103: $MERGES_OUT" ;; esac
+  [ ! -e "$T/abc-103-third-slice" ] || fail "made a task for ABC-103: $MERGES_OUT"
+  [ ! -e "$HOME/.config/ocnus/merges/demo/ABC-102.above" ] ||
+    fail "noted that the slice above ABC-102 was looked for, so no pass asks again: $MERGES_OUT"
+  linear_next "$(blocked_card_answer ABC-103 'Third slice' feat Todo "$both" ABC-100)" "$two"
+  linear_status_at 2 500
+  out=$("$E" task start demo ABC-103 2>&1) && fail "task start exited zero though Linear could not be asked: $out"
+  case $out in
+    *'ocnus: ABC-103 was not started: Linear could not be asked what blocks ABC-101 and ABC-102, which tells whether one of them is its slice below: Linear answered with HTTP status 500 and no result. Run this again once Linear answers.'*) ;;
+    *) fail "task start did not say Linear could not be asked: $out" ;;
+  esac
+  case $out in *'is held'*) fail "task start held the card: $out" ;; esac
+  [ ! -e "$T/abc-103-third-slice" ] || fail "task start made a task for ABC-103: $out"
+  ANSWERS=()
+  above_answer ABC-102 "[$(waiting_card ABC-103 Todo "$both" both ABC-100)]"
+  ANSWERS+=("$two" "$(blocked_card_answer ABC-103 'Third slice' feat Todo "$both" ABC-100)" "$two"
+    "$(move_answer ABC-103 Todo)" "$(moved_answer 'In Progress')")
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  case $MERGES_OUT in *'ABC-103 was started'*) ;; *) fail "the next pass did not start ABC-103: $MERGES_OUT" ;; esac
+  [ "$(head_of "$W3" 2>&1)" = "$(head_of "$W2")" ] || fail "ABC-103's branch was not cut from ABC-102's: $MERGES_OUT"
+}
+
 # --- the slice's own commits ------------------------------------------------
 
 # A stacked slice's branch holds the slice below's commits and its own on

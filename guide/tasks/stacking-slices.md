@@ -7,7 +7,7 @@ Once the slice below's review step hands off with `next: pr`, recording the hand
 The slice below no longer holds it then, nor does a slice it needs that the slice below needs too and that has passed its review step, whose work the slice below's branch holds.
 Every other card that blocks it still has to be done first, and a card under another parent never stacks: it waits for the cards that block it to be done, with stacking on or off.
 A slice that needs two or more slices, none of which needs all the others, has no slice below, since a branch cut from one of them would lack another's work: it waits for them all to be done, with stacking on or off.
-To tell, `task start` and the watch ask Linear what blocks each slice it needs that has passed its review step, and where Linear cannot be asked, the slice waits.
+To tell, `task start` and the watch ask Linear what blocks each slice it needs that has passed its review step, and where Linear cannot be asked, they say so and start nothing, and the watch asks again at a later pass.
 `task start` cuts the slice's branch from the slice below's branch, as the slice below's task has it, in each repo that task has a worktree of, and from the default branch in any other, and records the stack:
 
 ```sh
