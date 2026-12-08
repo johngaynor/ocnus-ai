@@ -225,3 +225,55 @@ said_why() {
   grep -qF -- "$1" "$TMP/err" || fail "did not say '$1' ($2): $(cat "$TMP/err")"
   [ ! -e "$TMP/hc-run.json" ] || fail "started a terminal ($2): $(cat "$TMP/hc-run.json")"
 }
+
+# Fail for each thing a chat's prompt, prompts/$1.md, leaves out of how the
+# chat comments on a card, relates it to other cards and searches every card,
+# with the commands `ocnus linear comment`, `ocnus linear relate` and
+# `ocnus linear search` give it. Comment and relate are in its rule for
+# changing a card, from `Change a card only when the human asks` to the
+# rule that starts a card or the end of the prompt, which lists them among
+# what it may change, after `ocnus linear read`, which reads the card first,
+# and names them where a command fails, so that it tries no other way. A
+# comment goes on the card as a comment and never into its description, and
+# the chat tells the human what each command printed. The search, which
+# changes nothing, comes before how it makes a card: every card, whatever
+# its status, by words, when the human asks, and before it makes a card,
+# with no other way when it fails. $2 is what the search names in place of
+# a space: {space} in a space's prompt, and --all in the Dashboard's, which
+# names each card's space, and where comment and relate need no space.
+comment_relate_search_said() {
+  local f=$ROOT/prompts/$1.md text rule before want cmd space=''
+  [ -f "$f" ] || { fail "there is no prompts/$1.md"; return; }
+  if [ "$2" = --all ]; then space=', which needs no space'; fi
+  text=$(tr '\n' ' ' < "$f")
+  case $text in *'Change a card only when the human asks'*) ;;
+    *) fail "prompts/$1.md does not say 'Change a card only when the human asks'"; return ;; esac
+  rule='Change a card only when the human asks'${text#*'Change a card only when the human asks'}
+  rule=${rule%%'Start a card'*}
+  for want in 'set its type, change its title or its description, comment on it, or relate it to other cards, or more than one of these, and nothing else' \
+      "To comment on a card, run \`ocnus linear comment\` with the card's ID$space, and the comment on stdin" \
+      'ocnus linear comment <card ID> <<' 'never in its description' 'Then tell the human what `ocnus linear comment` printed' \
+      "To relate a card to other cards, run \`ocnus linear relate\` with the card's ID$space, then the ID of each card the human named" \
+      'ocnus linear relate <card ID> <other card ID>...' 'Then tell the human what `ocnus linear relate` printed' \
+      'When `ocnus linear type`, `ocnus linear edit`, `ocnus linear comment` or `ocnus linear relate` fails, tell the human what it said' \
+      'try no other way to change the card: no Linear tools'; do
+    case $rule in *"$want"*) ;; *) fail "prompts/$1.md does not say, in how it changes a card, '$want'" ;; esac
+  done
+  for cmd in 'ocnus linear comment' 'ocnus linear relate'; do
+    before=${rule%%"$cmd"*}
+    case $before in *'ocnus linear read <card ID>'*) ;; *) fail "prompts/$1.md does not name ocnus linear read before $cmd" ;; esac
+  done
+  case $text in *'Make a card only when the human asks for one'*) ;;
+    *) fail "prompts/$1.md does not say 'Make a card only when the human asks for one'"; return ;; esac
+  before=${text%%'Make a card only when the human asks for one'*}
+  for want in "ocnus linear search $2 export 'order list'" 'whatever its status, done, canceled and archived ones too' \
+      'each word one argument, and a phrase in quotes one word' 'lists each card that has every word' \
+      'Search when the human asks you to' 'before you make a card, to check whether one exists already' \
+      'ask them whether to make the new card all the same' \
+      'try no other way to search: no Linear tools'; do
+    case $before in *"$want"*) ;; *) fail "prompts/$1.md does not say, before how it makes a card, '$want'" ;; esac
+  done
+  if [ "$2" = --all ]; then
+    case $before in *"It names each card's space"*) ;; *) fail "prompts/$1.md does not say the search names each card's space" ;; esac
+  fi
+}

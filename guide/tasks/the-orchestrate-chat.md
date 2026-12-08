@@ -39,6 +39,8 @@ ocnus orchestrate --dashboard [--new | --close <chat> | --show <chat>] [--json]
   It tells you what each card needs from you, and answers no question and starts, closes, resumes and restarts no session until you tell it to, as below.
 - **It makes and changes cards as a Brainstorm chat does.**
   It makes a card only when you ask for one, with `ocnus linear new <space>`, and changes a card's type, title or description only when you ask, and only a card you name, with `ocnus linear type <card> <type>` and `ocnus linear edit <card>`, which keeps the card's sections as they are.
+  It comments on a card and relates it to other cards only when you ask, and only a card you name, with `ocnus linear comment <card>` and `ocnus linear relate <card> <other>...`, and never puts a comment in a card's description (see [Tasks: cards from the command line](cards-from-the-command-line.md)).
+  It searches every card of the space, done ones too, with `ocnus linear search <space> <word>...`, when you ask, and may search before it makes a card, to tell you of one that may be the same.
   When a command fails, it tells you what it said, and tries no other way.
 - **It starts a card, closes, resumes or restarts its session, and answers its agent, when you tell it to.**
   It does so only then, never by itself, not even for a card it has just found stuck, and with the command a click of yours runs, or for a restart the one the card list names, so that the card goes on as it would then.
@@ -81,6 +83,8 @@ They work as a space's do: one starts by itself when none is running, a click on
 - **It makes and changes cards in the space they belong to.**
   It makes a card only when you ask for one, in the space you name, and asks you which space when you have not said, before it runs `ocnus linear new <space>`, as the Dashboard's Brainstorm chat does.
   It changes a card's type, title or description only when you ask, and only a card you name, with `ocnus linear type <card> <type>` and `ocnus linear edit <card>`, which need no space.
+  It comments on a card and relates it to other cards only when you ask, with `ocnus linear comment <card>` and `ocnus linear relate <card> <other>...`, which need no space.
+  It searches every space at once, with `ocnus linear search --all <word>...`, which names each card's space.
 - **It starts a card, closes, resumes or restarts its session, and answers its agent, in the card's space**, as a space's Orchestrate chat does, when you tell it to, and asks you first before a merge or a thrown-away task.
   Each command names the card's space: the one whose line names the card in `ocnus task log --all` or `ocnus task asks --all`, or for a card not started yet, the one whose Linear teams have the card's team, and it asks you when it can't tell.
   It starts a card with `ocnus task new <space> <card> --no-focus`, and resumes one with `ocnus task resume <space> <card> --no-focus`, so that the Dashboard keeps showing, as it does when the card list's Start starts a card there.
