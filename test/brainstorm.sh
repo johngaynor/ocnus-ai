@@ -1132,10 +1132,16 @@ case_brainstorm_docs_say_the_chat_starts_a_card() {
 # making a card to add --flow quick to `ocnus linear new` when the human asks
 # for the quick path, and only then, with the command as it runs then, and
 # that the card has the quick label of the Flow group, so that it takes the
-# quick path when it is started. A space's prompt still says, in its rule on
-# starting a card, to add --quick beside --no-focus when the human asks for
-# the quick path, and that a card it made with --flow quick takes that path
-# without it.
+# quick path when it is started. When the command makes no card for want of
+# a quick label in a Flow group, the chat tells the human what it said and
+# asks whether to make the card without the label, and makes it so only when
+# they say yes: the quick path never leaves the human with no card for want
+# of a label group ocnus does not make. The Dashboard's prompt says Start in
+# the card list then writes such a card up in full. A space's prompt still
+# says, in its rule on starting a card, to add --quick beside --no-focus when
+# the human asks for the quick path, for a card it made with --flow quick
+# too, so that the card takes the quick path even when `task new` cannot read
+# its labels, and no longer that --flow quick alone is enough.
 case_brainstorm_prompts_say_to_make_a_quick_card_with_flow_quick() {
   local prompt f text rule want command
   for prompt in brainstorm brainstorm-dashboard; do
@@ -1150,22 +1156,32 @@ case_brainstorm_prompts_say_to_make_a_quick_card_with_flow_quick() {
     command='ocnus linear new {space} --flow quick '
     [ "$prompt" = brainstorm ] || command='ocnus linear new <space> --flow quick '
     for want in 'When the human asks for the quick path for the card' 'add `--flow quick`' 'and only then' \
-        'the `quick` label of the `Flow` group' 'takes the quick path when it is started' "$command"; do
+        'the `quick` label of the `Flow` group' 'takes the quick path when it is started' "$command" \
+        'When `--flow quick` makes no card because neither the team nor the workspace has a `quick` label in a label group called `Flow`' \
+        'ask them whether to make the card without the label' \
+        'Only when they say yes, run `ocnus linear new` again without `--flow quick`'; do
       case $rule in *"$want"*) ;; *) fail "prompts/$prompt.md does not say, in how it makes a card, '$want'" ;; esac
     done
   done
+  text=$(tr '\n' ' ' < "$ROOT/prompts/brainstorm-dashboard.md")
+  case $text in *'Start in the card list then writes it up in full'*) ;;
+    *) fail "prompts/brainstorm-dashboard.md does not say Start writes a card made without the label up in full" ;; esac
   text=$(tr '\n' ' ' < "$ROOT/prompts/brainstorm.md")
   rule=${text#*'Start a card only when the human tells you to'}
   for want in 'Add `--quick` only when the human asks for the quick path' 'keep `--no-focus` beside it' \
-      'A card you made with `--flow quick` takes the quick path without it'; do
+      'Add it for a card you made with `--flow quick` too' 'even when `ocnus task new` cannot read its labels'; do
     case $rule in *"$want"*) ;; *) fail "prompts/brainstorm.md does not say, in how it starts a card, '$want'" ;; esac
   done
+  case $rule in *'takes the quick path without it'* | *'is enough'*)
+    fail "prompts/brainstorm.md still says a card made with --flow quick needs no --quick" ;; esac
 }
 
 # The docs say the chat makes a quick card so: the Brainstorm chat's one
 # file, guide/tasks/the-brainstorm-chat.md, gives linear new's usage with
 # --flow quick, and says the chat adds it when you ask for the quick path,
-# a space's chat and the Dashboard's; and the quick cards' file,
+# a space's chat and the Dashboard's, asks you before it makes the card
+# without the label when the team has no Flow group, and still adds --quick
+# when it starts a card it made so; and the quick cards' file,
 # guide/tasks/quick-cards.md, says a card can be made with the label by
 # `ocnus linear new --flow quick`, and that the chat does so when asked. The
 # case's copy of the repo has no docs, so they are read where the tests
@@ -1177,9 +1193,13 @@ case_brainstorm_docs_say_the_chat_makes_a_quick_card_with_flow_quick() {
     text=$(tr '\n' ' ' < "$ROOT/$doc")
     for want in 'ocnus linear new <space> [--team <team>] [--flow quick] [--json] <title>' \
         'It adds `--flow quick` when you ask for the quick path for the card' \
-        'adds `--flow quick` when you ask for the quick path, as a space'"'"'s chat does'; do
+        'adds `--flow quick` when you ask for the quick path, as a space'"'"'s chat does' \
+        'asks you whether to make the card without the label, and makes it so only when you say yes' \
+        'It adds `--quick` for a card it made with `--flow quick` too'; do
       case $text in *"$want"*) ;; *) fail "$doc does not say '$want'" ;; esac
     done
+    case $text in *'A card it made with `--flow quick` takes the quick path without it'*)
+      fail "$doc still says a card made with --flow quick needs no --quick" ;; esac
   else
     fail "there is no $doc"
   fi

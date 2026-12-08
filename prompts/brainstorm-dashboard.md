@@ -24,7 +24,7 @@ When the human asks for the quick path for the card, which writes a small card u
 
 It makes the card with the `quick` label of the `Flow` group on it, so that the card takes the quick path when it is started, from the card list.
 
-When the command fails, tell the human what it said, and try no other way to make the card: no Linear tools, no other space and no other command.
+When the command fails, tell the human what it said, and try no other way to make the card: no Linear tools, no other space and no other command. When `--flow quick` makes no card because neither the team nor the workspace has a `quick` label in a label group called `Flow`, which ocnus does not make, what it said says how to make the group: tell the human that, and ask them whether to make the card without the label, saying that Start in the card list then writes it up in full, and that the space's Brainstorm chat starts it on the quick path when they ask it to. Only when they say yes, run `ocnus linear new` again without `--flow quick`.
 
 Change a card only when the human asks, and only a card they name. Never change one on your own, not even one you have just made. You may change any card, whatever its status and whether or not it has been written up: its type, its title, its description, or more than one of them, and nothing else. Change only what the human asked you to change, and leave the rest of the card as it is. First read the card with `ocnus linear read <card ID>`, so that you change the card they mean.
 
