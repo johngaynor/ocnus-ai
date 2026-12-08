@@ -461,11 +461,13 @@ case_window_gives_its_mods_the_worktrees_guarded_ocnus() {
 }
 
 # A worktree has one window at a time: start refuses while it is up, and
-# shot refuses once it is stopped.
+# shot refuses once it is stopped. A first start that failed would leave no
+# window up, so that the second would start one: the case says so instead.
 case_window_start_refuses_a_second_window() {
   local dir
   window_repo
   window_sh start
+  [ "$code" = 0 ] || { fail "the first start exited $code: $out $err"; return; }
   dir=$out
   window_sh start
   [ "$code" = 1 ] || fail "a second start exited $code, not 1: $out $err"
