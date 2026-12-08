@@ -44,8 +44,9 @@ ocnus orchestrate --dashboard [--new | --close <chat> | --show <chat>] [--json]
   Anything else runs nothing.
   It never offers `merge` or `allow from now on`, or to throw a card's task away, among other offers, since each is hard to take back.
   It asks `allow from now on` in a message that asks nothing else, naming the card and the rules it would allow from now on, from the prompt's `from now on:` line, as it asks before a merge or a thrown-away task, below.
-- **It makes and changes cards as a Brainstorm chat does.**
+- **It makes and changes cards as a Brainstorm chat does, and changes cards in flight too.**
   It makes a card only when you ask for one, with `ocnus linear new <space>`, and changes a card's type, title or description only when you ask, and only a card you name, with `ocnus linear type <card> <type>` and `ocnus linear edit <card>`, which keeps the card's sections as they are.
+  Changes to a card in flight, one that has been started and is not yet done or canceled, are its own: the Brainstorm chat makes none, and sends you here for them (see [Tasks: the Brainstorm chat](the-brainstorm-chat.md)).
   It comments on a card and relates it to other cards only when you ask, and only a card you name, with `ocnus linear comment <card>` and `ocnus linear relate <card> <other>...`, and never puts a comment in a card's description (see [Tasks: cards from the command line](cards-from-the-command-line.md)).
   It searches every card of the space, done ones too, with `ocnus linear search <space> <word>...`, when you ask, and may search before it makes a card, to tell you of one that may be the same.
   When a command fails, it tells you what it said, and tries no other way.

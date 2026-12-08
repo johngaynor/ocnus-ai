@@ -1,6 +1,6 @@
 # Tasks: the Brainstorm chat
 
-Each space has one or more Brainstorm chats: Claude chats of its own, each its own conversation, outside the card flow, where you think out loud, ask about the space's code, have every card searched for one that exists already, have an idea made into a Linear card, have any card changed, commented on or related to others, and have a card started.
+Each space has one or more Brainstorm chats: Claude chats of its own, each its own conversation, outside the card flow, where you think out loud, ask about the space's code, have every card searched for one that exists already, have an idea made into a Linear card, have any card not in flight changed, commented on or related to others, and have a card started.
 On the `vibe` layout they are in the chat place, under the card list, as a row of tabs, and you type to the one that shows and read its answers there.
 Beside them, each space has one or more Orchestrate chats, which say what is stuck in the space and why, and close, resume or restart a card's session and answer its agent when you tell them to or say yes to what they offer, and two pills over the row, Brainstorm and Orchestrate, pick which kind's row shows (see [Tasks: the Orchestrate chat](the-orchestrate-chat.md)).
 The Dashboard has Brainstorm chats of its own, which are no space's: each knows every space, and makes a card in the space you say (see [The Dashboard's chats](#the-dashboards-chats)).
@@ -113,7 +113,7 @@ ocnus linear search --all <word>...
   The chat then tells you what it said, and tries no other way.
   For a team with no such label, it asks you whether to make the card without the label, and makes it so only when you say yes: such a card takes the quick path when the chat starts it with `--quick`.
   When you asked only for a card, the card it made is like any card nobody has started: `task ls` lists it under Backlog, and the Cards panel shows it with Start the next time it reads the cards.
-- **It changes a card only when you ask it to**, and only a card you name, never one on its own, not even one it has just made, but any card, whatever its status and whether or not it has been written up.
+- **It changes a card only when you ask it to**, and only a card you name, never one on its own, not even one it has just made, but any card that is not in flight, whether or not it has been written up.
   It sets the card's type with `ocnus linear type <card> <feat|fix|chore|research>`, and changes its title or its description with `ocnus linear edit <card>`: `--title` with the new title as one argument, `--description` with the new description on stdin, or both.
   It changes only what you asked it to change, and the rest of the card, its status, its labels and the fields you did not name, stay as they were.
   First it reads the card with `ocnus linear read`, so that it changes the card you mean.
@@ -130,11 +130,17 @@ ocnus linear search --all <word>...
   Then it reads back what Linear saved: the title as it was asked for, a description, whose text above the sections is not compared word for word, since Linear keeps a description in its own form, and the sections as they were, naming any Linear's copy has lost.
   Then it prints what changed, with the title the card had when the title changed, and that the sections were kept, then the card's link, and the chat tells you the card's ID, the link and what changed.
   When a command fails, the chat tells you what it said, and tries no other way: no Linear tools and no other command.
-- **It comments on a card and relates it to other cards only when you ask**, and only a card you name, whatever its status, an archived one too (see [Tasks: cards from the command line](cards-from-the-command-line.md)).
+- **It comments on a card and relates it to other cards only when you ask**, and only a card you name that is not in flight, a done, canceled or archived one too (see [Tasks: cards from the command line](cards-from-the-command-line.md)).
   It comments with `ocnus linear comment <card>`, with the comment on stdin, in Markdown, which adds it to the card as a comment, so that `ocnus linear read` lists it under the card's comments, and leaves the rest of the card as it is.
   A comment goes on a card so, and never in its description.
   It relates a card to the other cards you name with `ocnus linear relate <card> <other>...`, which says that they are about the same thing, and skips a card it is related to already.
   It tells you what the command printed, and when one fails, what it said, and tries no other way: no Linear tools and no other command.
+- **It leaves changes to a card in flight to the Orchestrate chat**, even when you ask it for one.
+  A card is in flight from when it is started until it is done or canceled: `ocnus task log <space>` lists it as neither merged nor closed, or `ocnus linear read` shows it in a started status, such as In Progress or In Review, and not in a done or canceled one.
+  Before it sets a card's type, edits it, comments on it or relates it, the chat reads `ocnus task log <space>` as well as the card, and for a card in flight it changes nothing and tells you that the Orchestrate chat beside it, under the Orchestrate pill, makes that change (see [Tasks: the Orchestrate chat](the-orchestrate-chat.md)).
+  It still changes a card that has not been started, such as one in Triage, Backlog or Todo, and still comments on a card that is done or canceled and relates it to others.
+  It relates a card it has made to a card in flight when you ask, with `ocnus linear relate <the card it made> <the card in flight>`, since the change is to the card it made, and relates no other card to one in flight.
+  The rule is its prompt's, as the rest of what it may change is, since no rule of Claude Code's can tell a card in flight from any other.
 - **It starts a card only when you tell it to**, as in "start ABC-122", and never by itself, with `ocnus task new <space> <card> --no-focus`, the command Start in the card list runs, with `--no-focus` added (see [Tasks: `task new`](task-new.md)).
   The card's tab opens in its space, and Herdr keeps showing the chat, so that you are not pulled out of it.
   Should the chat leave `--no-focus` out, ocnus keeps Herdr on the chat all the same, since `task new` run in a chat's terminal opens the tab as `--no-focus` does.
@@ -182,7 +188,7 @@ They work as a space's do: one starts by itself when none is running, a click on
 - **What each is told.**
   It starts with `prompts/brainstorm-dashboard.md` added to its system prompt, with every space filled in, in the order `ocnus space ls` lists them: its name, its repos with their paths, naming one that is not on this machine, and its Linear teams, or that it has none yet.
   A space whose teams file cannot be read is named all the same, with why, so it keeps no other space from the chat.
-  That says it is the Dashboard's Brainstorm chat, no one space's; that it reads the repos and never changes them; that it is not a card's agent; how it searches every space's cards; how it makes a card; how it changes one, comments on it or relates it to other cards; that it starts, closes, resumes, restarts and answers nothing, which the Dashboard's Orchestrate chat does; and that `ocnus space ls` and `ocnus space team <space>` give the spaces as they are now.
+  That says it is the Dashboard's Brainstorm chat, no one space's; that it reads the repos and never changes them; that it is not a card's agent; how it searches every space's cards; how it makes a card; how it changes one, comments on it or relates it to other cards, and that it leaves changes to a card in flight to the Dashboard's Orchestrate chat; that it starts, closes, resumes, restarts and answers nothing, which the Dashboard's Orchestrate chat does; and that `ocnus space ls` and `ocnus space team <space>` give the spaces as they are now.
   It may read each repo of every space that is on this machine (`--add-dir=`), once, though two spaces share it, and has none of Claude Code's tools that change files, nor the commands that close, resume or restart a card's session or answer its agent (`--disallowedTools=Edit,Write,NotebookEdit,Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task restart:*),Bash(ocnus task answer:*)`).
 - **It searches every space at once when you ask**, with `ocnus linear search --all <word>...`, which names each card's space, as a space's chat searches its own.
 - **It makes a card only when you ask for one**, in the space it belongs to.
@@ -191,9 +197,10 @@ They work as a space's do: one starts by itself when none is running, a click on
   It adds `--flow quick` when you ask for the quick path, as a space's chat does, so that the card takes the quick path when you start it from the card list.
   For a team with no `quick` label in a `Flow` group, it asks you whether to make the card without the label, and makes it so only when you say yes: Start in the card list then writes it up in full, and a space's chat starts it on the quick path when you ask it to.
   When the command fails, it tells you what it said, and tries no other way: no Linear tools, no other space and no other command.
-- **It changes a card only when you ask it to**, as a space's chat does, any card, whatever its status, with `ocnus linear type <card> <type>` and `ocnus linear edit <card>`, which need no space.
+- **It changes a card only when you ask it to**, as a space's chat does, any card that is not in flight, with `ocnus linear type <card> <type>` and `ocnus linear edit <card>`, which need no space.
   A new description takes the place of the text above the card's sections, which stay as they are.
   It comments on a card and relates it to other cards only when you ask, as a space's chat does, with `ocnus linear comment <card>` and `ocnus linear relate <card> <other>...`, which need no space.
+  It leaves changes to a card in flight to the Dashboard's Orchestrate chat beside it, as a space's chat leaves them to the space's, and tells a card in flight from `ocnus task log --all`, whose lines each start with their space's name, and `ocnus linear read`.
 - **It starts no card.**
   What this page says of a chat starting a card is a space's chat's alone: the Dashboard's chat never runs `ocnus task new`, and you start a card from the card list, which the Dashboard shows for every space, or have the Dashboard's Orchestrate chat start it.
 - **It closes, resumes, restarts and answers nothing either**, as a space's Brainstorm chat: the Dashboard's Orchestrate chat does (see [The Dashboard's Orchestrate chats](the-orchestrate-chat.md#the-dashboards-orchestrate-chats)).
