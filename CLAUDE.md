@@ -88,6 +88,9 @@ Which copy to run for what:
   - `linear archive` alone or with `--json`
   - `linear moves <team>`
   - `linear search <space> <word>...` or `linear search --all <word>...`
+  - `pr check <space> <card>`
+  - `pr diff <url>`
+  - `pr view <url>` alone or with `--json`
   - `profile ls`
   - `space ls`
   - `space team <name>` with no teams

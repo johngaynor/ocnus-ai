@@ -55,8 +55,17 @@
 # (github_merge_commit). `task restack --onto-default`, which rebuilds
 # a slice without the work of a slice below whose pull request was closed
 # without merging, first has GitHub take the slice's pull request off its
-# stack (github_stacks, by github_unstack). Nothing else here changes
-# anything on GitHub, and nothing turns on auto-merge.
+# stack (github_stacks, by github_unstack).
+#
+# The `ocnus pr` commands (pr.sh), which the skills and prompts run in place
+# of gh, ask with gh's own commands: `gh auth status` whether gh is signed in
+# (github_auth), `gh repo view` a repo's default branch (github_default), `gh
+# pr list` a branch's newest pull request (github_newest), `gh pr view` and
+# `gh pr diff` one pull request (github_view and github_diff), `gh pr create`
+# or `gh pr edit` to open one or update it (github_open), and `gh pr close` to
+# close one, never with --delete-branch (github_close). Nothing else here
+# changes anything on GitHub, nothing merges but github_merge, and nothing
+# turns on auto-merge.
 #
 # The same call says what became of the pull request below each stacked
 # slice: the stack pass adds the branch each one sits on to the branches of
@@ -552,4 +561,125 @@ github_retarget() {
   out=$(printf '%s' "$out" | sed -n '/[^[:space:]]/{p;q;}')
   FORGE_RETARGET_WHY=${out:-gh failed}
   return 1
+}
+
+# Run gh with the arguments given, with nothing on its stdin: what it prints
+# goes into GITHUB_OUT, but with --print first it goes straight to stdout.
+# When gh fails, FORGE_WHY is the first line it said that is not blank,
+# without gh's own "gh: " before it, or gh failed when it said nothing.
+#   github_gh [--print] <gh's arguments>...
+GITHUB_OUT=''
+github_gh() {
+  local err print=0
+  GITHUB_OUT='' FORGE_WHY=''
+  if [ "${1:-}" = --print ]; then print=1; shift; fi
+  err=$(mktemp) || { FORGE_WHY='could not make a file for what gh says'; return 1; }
+  if [ "$print" = 1 ]; then
+    if gh "$@" 2>"$err" </dev/null; then rm -f "$err"; return 0; fi
+  elif GITHUB_OUT=$(gh "$@" 2>"$err" </dev/null); then
+    rm -f "$err"
+    return 0
+  fi
+  FORGE_WHY=$(sed -n '/[^[:space:]]/{s/^[[:space:]]*//;s/^gh: //;p;q;}' "$err" 2>/dev/null) || FORGE_WHY=''
+  rm -f "$err"
+  FORGE_WHY=${FORGE_WHY//[[:cntrl:]]/ }
+  FORGE_WHY=${FORGE_WHY:-gh failed}
+  return 1
+}
+
+# Whether gh is signed in, by `gh auth status`, which fails when it is not, as
+# when no account is signed in or the token GitHub had for one is no longer
+# good (forge_auth). FORGE_WHY is the first line it said that is a sentence,
+# such as "You are not logged into any GitHub hosts", not a host's name alone,
+# else its first line that is not blank.
+#   github_auth
+github_auth() {
+  local out
+  FORGE_WHY=''
+  out=$(gh auth status 2>&1 </dev/null) && return 0
+  FORGE_WHY=$(sed -n '/[^[:space:]][[:space:]][^[:space:]]/{s/^[[:space:]]*//;s/^X //;p;q;}' <<< "$out")
+  [ -n "$FORGE_WHY" ] || FORGE_WHY=$(sed -n '/[^[:space:]]/{s/^[[:space:]]*//;p;q;}' <<< "$out")
+  FORGE_WHY=${FORGE_WHY//[[:cntrl:]]/ }
+  FORGE_WHY=${FORGE_WHY:-gh is not signed in}
+  return 1
+}
+
+# The default branch of a worktree's repo on GitHub, by `gh repo view` of the
+# repo its origin names (github_repo), for forge_default.
+#   github_default <worktree>
+github_default() {
+  FORGE_DEFAULT=''
+  github_repo "$1" || return 1
+  github_gh repo view "$FORGE_REPO" --json defaultBranchRef --jq .defaultBranchRef.name || return 1
+  FORGE_DEFAULT=$GITHUB_OUT
+  [ -n "$FORGE_DEFAULT" ] || { FORGE_WHY="GitHub gave no default branch for $FORGE_REPO"; return 1; }
+}
+
+# The newest pull request from a branch of a worktree's repo on GitHub, by
+# `gh pr list`, which lists the newest first: in any state, or with open only
+# an open one (forge_newest).
+#   github_newest <worktree> <branch> [open]
+github_newest() {
+  local state=all
+  FORGE_URL=''
+  [ "${3:-}" != open ] || state=open
+  github_repo "$1" || return 1
+  github_gh pr list --repo "$FORGE_REPO" --head "$2" --state "$state" --limit 1 --json url --jq '.[0].url // empty' ||
+    return 1
+  FORGE_URL=$GITHUB_OUT
+}
+
+# Open a pull request on GitHub, or update the one open on the branch, for
+# forge_open: `gh pr edit` gives the open one the title, the description and
+# the base, and else `gh pr create` opens one, which is never a draft without
+# --draft. gh prints the new one's URL last.
+#   github_open <worktree> <base> <head> <title> <a file with the description>
+github_open() {
+  local base=$2 head=$3 title=$4 body=$5 url line
+  github_newest "$1" "$head" open || return 1
+  url=$FORGE_URL FORGE_URL=''
+  if [ -n "$url" ]; then
+    github_gh pr edit "$url" --title "$title" --body-file "$body" --base "$base" || return 1
+    FORGE_URL=$url
+    return 0
+  fi
+  github_gh pr create --repo "$FORGE_REPO" --base "$base" --head "$head" --title "$title" --body-file "$body" ||
+    return 1
+  while IFS= read -r line; do
+    if github_pull "$line"; then FORGE_URL=$line; fi
+  done <<< "$GITHUB_OUT"
+  [ -n "$FORGE_URL" ] || { FORGE_WHY="gh opened a pull request on $head, but gave no link to it"; return 1; }
+}
+
+# One pull request by `gh pr view`, in forge_view's shape: its state in lower
+# case, conflict for one GitHub says is CONFLICTING, and the oid of each of
+# its commits.
+#   github_view <URL>
+github_view() {
+  local line
+  FORGE_WHY=''
+  github_pull "$1" || { FORGE_WHY="$1 is not a pull request on GitHub"; return 1; }
+  github_gh pr view "$1" --json url,title,body,baseRefName,headRefName,state,mergeable,commits || return 1
+  line=$(jq -c '{url, title, body, base: .baseRefName, head: .headRefName,
+      state: (.state | ascii_downcase), conflict: (.mergeable == "CONFLICTING"),
+      commits: [.commits[]?.oid]}' <<< "$GITHUB_OUT" 2>/dev/null) || line=''
+  [ -n "$line" ] || { FORGE_WHY="GitHub's answer for $1 could not be read"; return 1; }
+  printf '%s\n' "$line"
+}
+
+# A pull request's diff, by `gh pr diff` (forge_diff).
+#   github_diff <URL>
+github_diff() {
+  FORGE_WHY=''
+  github_pull "$1" || { FORGE_WHY="$1 is not a pull request on GitHub"; return 1; }
+  github_gh --print pr diff "$1"
+}
+
+# Close a pull request without merging it, by `gh pr close`, never with
+# --delete-branch, so that its branch is kept (forge_close).
+#   github_close <URL>
+github_close() {
+  FORGE_WHY=''
+  github_pull "$1" || { FORGE_WHY="$1 is not a pull request on GitHub"; return 1; }
+  github_gh pr close "$1"
 }

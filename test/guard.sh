@@ -197,6 +197,22 @@ case_guard_refuses_task_changes() {
   refused task build demo ABC-122
 }
 
+# Opening a pull request, updating one and closing one change it on the code
+# host, so `pr open` and `pr close` are refused before gh is asked anything,
+# and so is `pr` alone, or with any other word after it, such as merge, which
+# ocnus has no command for. `pr check`, `pr view` and `pr diff` only read:
+# case_guard_runs_the_pr_reads runs them.
+case_guard_refuses_pr_open_and_close() {
+  guard_machine
+  stub_gh
+  echo 'Builds ABC-122.' > "$TMP/body.md"
+  refused pr open demo ABC-122 api --base main --title 'feat: x' --body-file "$TMP/body.md"
+  refused pr close https://github.com/acme/api/pull/7
+  refused pr merge https://github.com/acme/api/pull/7
+  refused pr
+  [ "$(gh_count)" = 0 ] || fail "a refused pr command asked gh: $(gh_calls)"
+}
+
 # Setting how the test runs use the processors changes the settings file, so
 # `tests share` and `tests queue` are refused, and so is anything else after
 # it. Only `tests` and `tests ls`, each alone or with --json, read. `tests
@@ -622,6 +638,37 @@ case_guard_runs_the_space_reads() {
   [ "$(machine_snapshot)" = "$before" ] || fail "the reads changed the machine"
   [ ! -s "$TMP/herdr-calls.log" ] || fail "a read called Herdr: $(cat "$TMP/herdr-calls.log")"
   refused space new other
+}
+
+# `pr check`, `pr view` and `pr diff` only read, from GitHub and from the
+# store, which a worktree's copy opens read-only, so a worktree's copy runs
+# them, prints what the usual copy prints, and leaves the machine as it was.
+case_guard_runs_the_pr_reads() {
+  guard_machine
+  stub_gh
+  local url=https://github.com/acme/api/pull/7 reads usual worktree before
+  git -C "$HOME/Dev/api" remote add origin https://github.com/acme/api.git
+  mkdir -p "$P/demo/tasks/abc-122-insert-task-here"
+  git -C "$HOME/Dev/api" worktree add -q -b feat/abc-122-insert-task-here \
+    "$P/demo/tasks/abc-122-insert-task-here/api" 2>/dev/null || { fail "could not make ABC-122's task"; return; }
+  gh_answers api "$(pr_on feat/abc-122-insert-task-here "$(pr_answer OPEN "$url" 60)")"
+  printf '%s\n' 'diff --git a/x b/x' '+y' > "$TMP/gh/api/7.diff"
+  reads="pr check demo ABC-122
+pr view $url
+pr view $url --json
+pr diff $url"
+  usual=$(all_reads "$reads")
+  as_worktree
+  before=$(machine_snapshot)
+  worktree=$(all_reads "$reads")
+  [ "$(machine_snapshot)" = "$before" ] ||
+    fail "the pr reads changed the machine: $(diff <(printf '%s\n' "$before") <(machine_snapshot))"
+  [ "$worktree" = "$usual" ] ||
+    fail "a worktree's copy read otherwise: $(diff <(printf '%s\n' "$usual") <(printf '%s\n' "$worktree"))"
+  case $usual in
+    *'$ ocnus pr check demo ABC-122'$'\n''forge      GitHub, gh is signed in'$'\n''api        acme/api, default branch main'$'\n''[exit 0]'*'"state":"open","conflict":false'*'+y'$'\n''[exit 0]') ;;
+    *) fail "the pr reads did not give what GitHub has: $usual" ;;
+  esac
 }
 
 # A stand-in for sqlite3 that passes each call on to the real one, and notes

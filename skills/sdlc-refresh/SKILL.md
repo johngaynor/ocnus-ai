@@ -47,7 +47,7 @@ A repo whose base is the default branch, and every other card that blocks the sl
 **What the blockers changed.** Read these first, and most closely: the card waited for these cards because its work builds on theirs. They are the cards on the card's `Blocked by:` lines and, for a slice, those on its parent's, which `ocnus linear read <parent ID>` gives, since they held every slice. For each one:
 
 1. Find its pull requests. Its `pr` hand-off that is `done` with `next: merged`, in `ocnus task log <space> <blocker ID>`, names each of them in its summary: `Merged on GitHub: <each pull request>.` When its log has none, as for a card built outside ocnus, find what it merged in each worktree: `git log --first-parent -i -E --grep='<blocker ID>([^0-9]|$)' --format='%h %s' origin/<branch>` lists the commits that reached the default branch naming the card, as GitHub's merge commit does by the name of the branch it merged. The pattern leaves out a card whose ID only starts the same, as ABC-1234 does for ABC-123.
-2. Read all of what each one changed, with `gh pr diff <pull request>`, or `git show <commit>` for a commit `git log` found. Put a long one in a file, and read it in parts.
+2. Read all of what each one changed, with `ocnus pr diff <pull request>`, or `git show <commit>` for a commit `git log` found. Put a long one in a file, and read it in parts.
 
 A blocker that was canceled merged nothing: say so in `flags`.
 
@@ -57,7 +57,7 @@ A blocker that was canceled merged nothing: say so in `flags`.
 git log --first-parent --since=<the Plan's time> --format='%h %cI %s' --name-only origin/<branch>
 ```
 
-The blockers' changes are among them. For each of the others, compare its files with the Plan's. The paths in the Plan's Changes start with the repo's name, which is the name of that repo's worktree in the task. Where a change touches a file the Plan names, or one the Plan relies on without naming it, such as a helper it reuses, the test file it adds a case to, or a doc that holds the repo's rules for a change like this one, read what it did there: `git diff <commit>^ <commit> -- <file>...`, or the whole pull request with `gh pr diff <number>` when the commit's subject names one, as `Merge pull request #57` does.
+The blockers' changes are among them. For each of the others, compare its files with the Plan's. The paths in the Plan's Changes start with the repo's name, which is the name of that repo's worktree in the task. Where a change touches a file the Plan names, or one the Plan relies on without naming it, such as a helper it reuses, the test file it adds a case to, or a doc that holds the repo's rules for a change like this one, read what it did there: `git diff <commit>^ <commit> -- <file>...`, or the whole of it with `git diff <commit>^ <commit>`, which for a merge commit, as one whose subject is `Merge pull request #57` is, shows all that its pull request changed.
 
 When no blocker has a pull request to read, and nothing has reached any default branch since the Plan's time, nothing can have changed what the Plan describes: hand off as `done` straight away, as section 5 says.
 
@@ -197,7 +197,7 @@ EOF
 | `ocnus task stack` fails | Read every repo as for a card that is not stacked, and say in `flags` that the slice below's branch was not read |
 | `ocnus task log` can't read the hand-offs | Find each blocker's merges with `git log`, as section 2 says, and read those alone. Say in `flags` that the rest of what has merged was not read |
 | A blocker's pull requests can't be found, in its log or on any default branch | Say so in `flags`, naming the blocker, and go on with what you could read |
-| `gh` is missing or not signed in, so it can't show a pull request's changes | Read the change with `git show` on the commit that merged it instead. Name in `flags` each pull request you could not read either way |
+| `ocnus pr diff` fails, as when GitHub's command line tool is missing or not signed in, so it can't show a pull request's changes | Read the change with `git show` on the commit that merged it instead. Name in `flags` each pull request you could not read either way |
 | A repo the Plan changes has no worktree in the task | Ask the human. The task may have been started with targets that left it out |
 | A change that merged would make a Done when item change | Ask the human, as section 5 says. Don't change the Specification on your own, and don't rewrite the Plan around the item |
 
