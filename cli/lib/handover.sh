@@ -11,24 +11,27 @@
 # machine has a name for this (machine.sh), which `ocnus install` sets.
 #
 # A card is handed over in its write-up phase or in its build phase, until
-# its pull requests open. A write-up card has no branch and no task. A
-# research card's task is a worktree of each repo on no branch, which its
-# agent runs code in and which is thrown away once the card closes, so that
-# nothing in it has to travel. A card in its build phase has its work in its
-# task's worktrees, on its branch, and that work goes to origin under
-# refs/ocnus/wip/<branch>, never under the branch's own name: the pr step,
-# `task_bases`, `discard_task`, the build step's restack and the stack pass
-# all read a branch GitHub has as one the pr step pushed, and a ref outside
-# refs/heads/ is none of theirs. A card that has ended, one approved but not
-# started yet, a card whose branch GitHub has, as once its pull requests are
-# open, and a card in a stack of slices are refused.
+# it ends, while its pull requests wait on their merge too. A write-up card
+# has no branch and no task. A research card's task is a worktree of each
+# repo on no branch, which its agent runs code in and which is thrown away
+# once the card closes, so that nothing in it has to travel. A card in its
+# build phase has its work in its task's worktrees, on its branch, and the
+# commits origin lacks go to origin under refs/ocnus/wip/<branch>, never
+# under the branch's own name: the pr step, `task_bases`, `discard_task`,
+# the build step's restack and the stack pass all read a branch GitHub has
+# as one the pr step pushed, and a ref outside refs/heads/ is none of
+# theirs. Once the pr step has pushed the branch, as once the card waits on
+# its merge, origin has its commits there, and the wip ref holds only those
+# made since. A card that has ended, one approved but not started yet, and
+# a card in a stack of slices are refused.
 #
 # `task handover <space> <card>` checks everything before it changes
 # anything: this machine's name, the Linear key, and the card's latest
 # hand-off here, which says the card's phase (close_kind, in close.sh), and
 # for a card in its build phase, its task (handover_build_check): each
-# worktree clean and on the task's branch, and the card in no stack with
-# another card. Then it puts the card's session away in the foreground, as
+# worktree clean and on the task's branch, at, behind or ahead of origin's
+# branch where origin has it, and the card in no stack with another card.
+# Then it puts the card's session away in the foreground, as
 # `task close` does: it waits for the agent's turn to end, ends its Claude
 # Code session with /exit, and closes its tab, the one named after the card
 # for a write-up or research session, or the task's for a build session. It
@@ -39,13 +42,15 @@
 # the card over as it is now, or refuses it as it would have before, or when
 # the card is in another phase than the session it put away. A build card's
 # task is checked again too, as the agent may have left a change in it. Then
-# it pushes each worktree's commits that its default branch lacks to
+# it pushes each worktree's commits that origin lacks, in its default
+# branch or in the card's branch where origin has it, to
 # refs/ocnus/wip/<branch> on origin, writes the attachment as released by
 # this machine, with each repo of the task and the card's whole log, reads
 # it back, and records a row of the card's own here, its step handover, done
 # with no next, which says where the card went. As the card's latest row, it
 # takes the card out of everything here that goes by the latest row: ocnus's
-# watch, `task asks` and `task answer`, parking, `task resume` and `task
+# watch, which wakes no agent for the card's pull requests and records no
+# merge of them, `task asks` and `task answer`, parking, `task resume` and `task
 # restart`, and the chain all leave the card alone, and `task log` shows it
 # handed over. Last, it throws the card's task away. A research card's goes
 # as `task close` throws it away once a research card ends (throw_task_away,
@@ -92,9 +97,16 @@
 # and made, before Linear is written, as a research card's is, and the wip
 # refs are deleted from origin only once the card is held here and its
 # hand-offs are imported, so that a pickup that stops before then leaves
-# the work on origin. No branch is pushed under its own name and none gets
-# an upstream, so the pr step merges the default branch in before its first
-# push, as it would have on the machine the card came from. Its tab is
+# the work on origin. Where the handover found no branch of the card's name
+# on origin, none is pushed under that name and none gets an upstream, so
+# the pr step merges the default branch in before its first push, as it
+# would have on the machine the card came from. A repo whose entry says
+# onOrigin, as once the card waits on its merge, starts from the card's
+# branch on origin, fetched by its name, or from the commit pushed to the
+# wip ref on top of it, and its branch tracks origin's, as the pr step's push
+# left it. The card's latest row, pr needs-human, comes with its log, so
+# ocnus's watch here watches its pull requests from then on, and the one on
+# the machine it came from no longer does. Its tab is
 # named after the task's folder, as `task start` names it, and runs `ocnus
 # task restart <space> <card> --in-tab=build --picked-up=<the machine it
 # came from>`, on the build profile.
@@ -225,19 +237,24 @@ handover_stacked() {
 # one task here, a folder that is not a link, and each worktree in it is one
 # git can read, not locked, on the task's branch, the same branch in each,
 # with nothing changed, staged or untracked, and in a repo whose origin can
-# be asked for that branch and does not have it, as it would once the pr
-# step has pushed it. What it finds goes in HANDOVER_TASK, the task's
-# folder, HANDOVER_BRANCH, the branch, and one place for each worktree in
-# HANDOVER_WTS, HANDOVER_REPOS and HANDOVER_HEADS, its path, its repo and
-# its commit, and in HANDOVER_PUSH, 1 when it has commits its default branch
-# lacks, which go to origin, else 0. When the card cannot be handed over, it
+# be asked for that branch. Where origin has the branch, as once the pr step
+# has pushed it and the card waits on its merge, the worktree's HEAD has to
+# be at origin's commit, behind it or ahead of it, never beside it: the
+# machine that picks the card up starts from origin's branch, and from the
+# commits pushed here on top of it. What it finds goes in HANDOVER_TASK, the
+# task's folder, HANDOVER_BRANCH, the branch, and one place for each
+# worktree in HANDOVER_WTS, HANDOVER_REPOS and HANDOVER_HEADS, its path, its
+# repo and its commit, in HANDOVER_ON, 1 when origin has its branch, else 0,
+# and in HANDOVER_PUSH, 1 when it has commits that origin lacks, which go to
+# origin, else 0: commits its default branch lacks, or where origin has its
+# branch, commits that branch lacks. When the card cannot be handed over, it
 # fails, saying why in HANDOVER_WHY, each problem of each worktree named.
 # It changes nothing, and asks origin only with ls-remote.
 #   handover_build_check <space> <the space's folder> <card ID, in upper case>
-HANDOVER_TASK='' HANDOVER_BRANCH='' HANDOVER_WTS=() HANDOVER_REPOS=() HANDOVER_HEADS=() HANDOVER_PUSH=()
+HANDOVER_TASK='' HANDOVER_BRANCH='' HANDOVER_WTS=() HANDOVER_REPOS=() HANDOVER_HEADS=() HANDOVER_ON=() HANDOVER_PUSH=()
 handover_build_check() {
-  local name=$1 dir=$2 card=$3 tdir task f repo record branch head base out problems='' n=0
-  HANDOVER_TASK='' HANDOVER_BRANCH='' HANDOVER_WTS=() HANDOVER_REPOS=() HANDOVER_HEADS=() HANDOVER_PUSH=() HANDOVER_WHY=''
+  local name=$1 dir=$2 card=$3 tdir task f repo record branch head base out onorigin problems='' n=0
+  HANDOVER_TASK='' HANDOVER_BRANCH='' HANDOVER_WTS=() HANDOVER_REPOS=() HANDOVER_HEADS=() HANDOVER_ON=() HANDOVER_PUSH=() HANDOVER_WHY=''
   ! handover_stacked "$name" "$card" || return 1
   task_folders "$dir" "$card" folder
   case ${#TASK_FOLDERS[@]} in
@@ -290,17 +307,37 @@ handover_build_check() {
     elif [ -n "$out" ]; then
       problems=$problems"  ${f##*/}: changes that are not committed, which do not travel: commit them or remove them first:"$'\n'$(listed <<< "$out")$'\n'
     fi
+    # origin's commit of the branch, where the pr step has pushed it.
+    onorigin=''
     if ! has_origin "$repo"; then
       problems=$problems"  ${f##*/}: ${repo##*/} has no origin to put its work on"$'\n'
     elif ! out=$(git -C "$repo" ls-remote origin "refs/heads/$branch" 2>&1); then
       problems=$problems"  ${f##*/}: origin could not be asked whether it has the branch $branch:"$'\n'$(listed <<< "$out")$'\n'
-    elif [ -n "$out" ]; then
-      problems=$problems"  ${f##*/}: origin has its branch $branch, as once the pr step has pushed it, and task handover does not hand over a card waiting on its merge, for now"$'\n'
+    else
+      onorigin=$(awk -v ref="refs/heads/$branch" '$2 == ref { print $1; exit }' <<< "$out")
+      # Beside origin's branch, or ahead of a commit of it that is not here,
+      # its commits and origin's cannot be carried as one line of work.
+      if [ -n "$onorigin" ] && ! git -C "$repo" merge-base --is-ancestor "$onorigin" "$head" 2>/dev/null &&
+          ! git -C "$repo" merge-base --is-ancestor "$head" "$onorigin" 2>/dev/null; then
+        problems=$problems"  ${f##*/}: origin's branch $branch has commits it does not have, so its work and origin's do not travel as one: bring them in, with git pull, then run this again"$'\n'
+      fi
+    fi
+    HANDOVER_WTS+=("$f") HANDOVER_REPOS+=("$repo") HANDOVER_HEADS+=("$head")
+    if [ -n "$onorigin" ]; then
+      # The commits origin's branch lacks go to origin: none when its HEAD is
+      # there already, as once the pr step has pushed it.
+      HANDOVER_ON+=(1)
+      if git -C "$repo" merge-base --is-ancestor "$head" "$onorigin" 2>/dev/null; then
+        HANDOVER_PUSH+=(0)
+      else
+        HANDOVER_PUSH+=(1)
+      fi
+      continue
     fi
     # The commits its default branch lacks go to origin: none when its HEAD
     # is in the default branch, as for a task with nothing committed yet.
+    HANDOVER_ON+=(0)
     base=$(base_ref "$repo" 2>/dev/null) || base=''
-    HANDOVER_WTS+=("$f") HANDOVER_REPOS+=("$repo") HANDOVER_HEADS+=("$head")
     if [ -n "$base" ] && [ "$base" != "$branch" ] && resolves "$repo" "$base" &&
         git -C "$repo" merge-base --is-ancestor "$head" "$base" 2>/dev/null; then
       HANDOVER_PUSH+=(0)
@@ -323,7 +360,7 @@ handover_build_check() {
 # card's handover row, and throw a research or build card's task away.
 task_handover() {
   local name=${1:-} card=${2:-} dir me low step='' status='' next='' kind='' at log meta back
-  local repos='[]' i=0 f='' branch='' wip=''
+  local repos='[]' i=0 f='' branch='' wip='' on=''
   [ "$#" -le 2 ] || die "$HANDOVER_USAGE"
   dir=$(space_dir "$name")
   card=$(handoff_card "$name" "$card" handover) || exit 1
@@ -381,22 +418,29 @@ task_handover() {
 
   # A build card's commits go to origin, under refs/ocnus/wip/<branch>,
   # never under the branch's own name, which the pr step pushes. Each repo of
-  # the task goes in the attachment, with the commit pushed, or none.
+  # the task goes in the attachment, with the commit pushed, or none, and
+  # onOrigin where origin has its branch, as once the card waits on its
+  # merge, which the pickup starts from.
   if [ "$kind" = build ]; then
     branch=$HANDOVER_BRANCH
     for ((i = 0; i < ${#HANDOVER_WTS[@]}; i++)); do
-      f=${HANDOVER_WTS[$i]}
+      f=${HANDOVER_WTS[$i]} on=false
+      [ "${HANDOVER_ON[$i]}" != 1 ] || on=true
       if [ "${HANDOVER_PUSH[$i]}" = 1 ]; then
         git -C "$f" push -q origin "refs/heads/$branch:refs/ocnus/wip/$branch" ||
           die "could not push ${f##*/}'s commits to refs/ocnus/wip/$branch on origin (git says why above), so $card was not handed over. Its build session was put away, as said above, nothing was written in Linear, and $card stays on this machine: run this again."
         say "  ${f##*/}: pushed $branch to refs/ocnus/wip/$branch on origin"
         wip=true
+      elif [ "$on" = true ]; then
+        say "  ${f##*/}: nothing to push, as origin's $branch has every commit of it"
+        wip=false
       else
         say "  ${f##*/}: nothing to push, as its default branch has every commit of $branch"
         wip=false
       fi
       repos=$(jq -c --arg repo "${f##*/}" --arg branch "$branch" --arg head "${HANDOVER_HEADS[$i]}" --argjson wip "$wip" \
-        '. + [{repo: $repo, branch: $branch} + (if $wip then {head: $head} else {} end) + {wip: $wip}]' <<< "$repos") ||
+        --argjson on "$on" '. + [{repo: $repo, branch: $branch} + (if $wip then {head: $head} else {} end) + {wip: $wip}
+          + (if $on then {onOrigin: true} else {} end)]' <<< "$repos") ||
         die "could not put $card's attachment together, so $card was not handed over. Its build session was put away, as said above: run this again."
     done
   fi
@@ -443,7 +487,7 @@ task_handover() {
 task_pickup() {
   local name=${1:-} card=${2:-} dir me meta from released took at log back n=0 held
   local kind='' task='' tdir='' folder='' tab='' repo='' repos=() sep=$'\x1f' wips='[]' branch='' i=0 got=''
-  local rname='' rbranch='' rwip='' rhead='' path='' found='' names=() wipped=() heads=()
+  local rname='' rbranch='' rwip='' rhead='' ron='' path='' found='' names=() wipped=() heads=() ons=() onany=0
   [ "$#" -le 2 ] || die "$PICKUP_USAGE"
   dir=$(space_dir "$name")
   card=$(handoff_card "$name" "$card" pickup) || exit 1
@@ -501,10 +545,13 @@ task_pickup() {
   # A build card's task is made again on its branch, as task start makes it,
   # with each repo's worktree at the commit its handover pushed to
   # refs/ocnus/wip/<branch>, or at its default branch where it pushed none.
-  # All of it is checked, and the commits fetched, before anything is made,
-  # and the task is made before the card is held, as a research card's is.
+  # A repo whose branch origin has, onOrigin in the attachment, as once the
+  # card waits on its merge, starts from origin's branch, or from the commit
+  # pushed on top of it, and its branch tracks origin's. All of it is
+  # checked, and the commits fetched, before anything is made, and the task
+  # is made before the card is held, as a research card's is.
   if [ "$kind" = build ]; then
-    while IFS=$sep read -r rname rbranch rwip rhead; do
+    while IFS=$sep read -r rname rbranch rwip rhead ron; do
       case $rname in
         '' | . | .. | */*) die "$card's attachment in Linear names a repo ocnus cannot read, '$rname'. Look at $card in Linear. Nothing was changed." ;;
       esac
@@ -526,9 +573,11 @@ task_pickup() {
       [ -n "$found" ] ||
         die "$card's work is in the repo $rname, and the space '$name' here has no repo $rname. Add it to the space with: ocnus space add $name <its folder>, then run this again. Nothing was changed."
       is_repo "$found" || die "$found is missing or is not a git repo (see: ocnus status). Nothing was changed."
-      names+=("$rname") repos+=("$found") wipped+=("$rwip") heads+=("$rhead")
+      names+=("$rname") repos+=("$found") wipped+=("$rwip") heads+=("$rhead") ons+=("$ron")
+      [ "$ron" != 1 ] || onany=1
     done < <(printf '%s' "$wips" | jq -r '.[] | [(.repo // "" | tostring), (.branch // "" | tostring),
-      (if .wip == true then "1" else "0" end), (.head // "" | tostring)] | join("\u001f")' 2>/dev/null)
+      (if .wip == true then "1" else "0" end), (.head // "" | tostring),
+      (if .onOrigin == true then "1" else "0" end)] | join("\u001f")' 2>/dev/null)
     [ "${#repos[@]}" = "$(printf '%s' "$wips" | jq length)" ] ||
       die "$card's attachment in Linear holds repos ocnus cannot read. Look at $card in Linear. Nothing was changed."
     task_folders "$dir" "$card" any
@@ -536,22 +585,52 @@ task_pickup() {
       die "$card has a task here already, at ${TASK_FOLDERS[0]}, and a card picked up in its build phase gets its task made again, from its work on origin. Look at what is there, then remove it yourself, and run this again. Nothing was changed."
     task=$(task_name "$branch")
     tdir=$dir/tasks/$task
-    # Fetches each repo, and stops at a branch of the card's name here or on
-    # origin, which task_make's undo would delete.
-    task_bases "$branch" "${repos[@]}"
+    # Fetches each repo, then stops at a branch of the card's name here,
+    # which task_make's undo would delete, and on origin in a repo whose
+    # entry has no onOrigin, where the card's branch was never pushed. In a
+    # repo whose entry has onOrigin, origin's branch is the card's own, and
+    # it is fetched by its name, so that one deleted on origin since, as
+    # once its pull request has merged, stops the pickup.
+    task_bases '' "${repos[@]}"
     for ((i = 0; i < ${#repos[@]}; i++)); do
+      ! resolves "${repos[$i]}" "refs/heads/$branch" || die "branch '$branch' already exists in ${names[$i]}"
+      if [ "${ons[$i]}" != 1 ]; then
+        ! resolves "${repos[$i]}" "refs/remotes/origin/$branch" || die "branch '$branch' already exists in ${names[$i]}"
+        continue
+      fi
+      git -C "${repos[$i]}" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" ||
+        die "could not fetch $card's branch $branch in ${names[$i]} from origin (git says why above), where $from left it waiting on its merge: its pull request may have merged since, and its branch been deleted. Look at it on GitHub. Nothing was changed."
+    done
+    for ((i = 0; i < ${#repos[@]}; i++)); do
+      [ "${ons[$i]}" != 1 ] || TASK_BASES[$i]=origin/$branch
       [ "${wipped[$i]}" = 1 ] || continue
       git -C "${repos[$i]}" fetch -q origin "refs/ocnus/wip/$branch" ||
         die "could not fetch $card's work in ${names[$i]} from refs/ocnus/wip/$branch on origin (git says why above). Nothing was changed."
       got=$(git -C "${repos[$i]}" rev-parse -q --verify 'FETCH_HEAD^{commit}') || got=''
       [ "$got" = "${heads[$i]}" ] ||
         die "origin's refs/ocnus/wip/$branch in ${names[$i]} is not at the commit $from pushed, ${heads[$i]}, but at ${got:-no commit}, so $card's work there is not as it was handed over. Look at it on origin. Nothing was changed."
+      # The commits pushed go on top of origin's branch, as a fast-forward
+      # would take them, or not at all.
+      [ "${ons[$i]}" != 1 ] || git -C "${repos[$i]}" merge-base --is-ancestor "refs/remotes/origin/$branch" "$got" 2>/dev/null ||
+        die "origin's $branch in ${names[$i]} has commits that the commit $from pushed to refs/ocnus/wip/$branch does not have, so $card's work there does not go on top of it: its branch changed on origin since $card was handed over. Look at it on GitHub. Nothing was changed."
       TASK_BASES[$i]=$got
     done
     # Until the card's hand-offs are here, any failure removes the task and
     # its branch again (task_make), and the work stays on origin.
-    say "Making task '$task' for $card on branch $branch, in $tdir, with the commits $from pushed"
+    if [ "$onany" = 1 ]; then
+      say "Making task '$task' for $card on branch $branch, in $tdir, from its branch on origin and the commits $from pushed"
+    else
+      say "Making task '$task' for $card on branch $branch, in $tdir, with the commits $from pushed"
+    fi
     task_make "$tdir" "$branch" "${repos[@]}"
+    # task_make makes each branch with no upstream, as task start does. One
+    # origin has tracks it, as the pr step's push would have set it.
+    for ((i = 0; i < ${#repos[@]}; i++)); do
+      [ "${ons[$i]}" = 1 ] || continue
+      git -C "${repos[$i]}" branch -q --set-upstream-to="origin/$branch" "$branch" ||
+        die "could not set $branch in ${names[$i]} to track origin/$branch (git says why above); the task was not made"
+      say "  upstream  ${names[$i]}: $branch tracks origin/$branch"
+    done
   elif [ "$kind" = research ]; then
     # Its task is checked, and its repos fetched, before anything is made, as
     # task new does it: anything at one of the card's names in the space's

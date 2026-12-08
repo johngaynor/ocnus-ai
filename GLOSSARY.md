@@ -212,7 +212,8 @@ Moving a card from the machine it is on to another, so that its work goes on the
 The holder is the machine the attachment names, by the name `ocnus install` gives each machine: the one that holds the card, or the one that released it last.
 A machine that has handed a card over keeps a row of the card's own, its handover, and leaves the card alone from then on, until it picks the card up again.
 A card is handed over in its write-up phase, a research card among them, whose task is thrown away on the machine that hands it over and made again, from the default branches, on the one that picks it up.
-A card is handed over in its build phase too, until its pull requests open: its commits go to origin under `refs/ocnus/wip/<branch>`, never under the branch's own name, its task is thrown away on the machine that hands it over, and the one that picks it up makes its task again on its branch from those commits.
+A card is handed over in its build phase too, while its pull requests wait on their merge as well: the commits origin lacks go to origin under `refs/ocnus/wip/<branch>`, never under the branch's own name, its task is thrown away on the machine that hands it over, and the one that picks it up makes its task again on its branch from those commits, on top of the branch the pr step pushed where there is one.
+A card waiting on its merge is watched by the machine that holds it alone: only that machine's watch wakes its agent for a pull request in conflict or closed without merging, records its merge and finishes its task.
 
 ## Brief
 
