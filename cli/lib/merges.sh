@@ -445,8 +445,9 @@ merge_finish() {
 # and only while the card's latest row is still pr needs-human. Then the
 # card moves to Done in Linear, or where its team's map puts it at merged,
 # and with archiving on what is closed is archived (merge_linear), and what
-# that said is printed. Last, the task is
-# finished (merge_finish). No one reads this
+# that said is printed. Then the task is
+# finished (merge_finish), and last the card's attachment in Linear is
+# brought up to date (holder_sync). No one reads this
 # watch's output, so what still needs the human goes on the merged row's
 # flags, which `task log` shows under it: a card that was not moved, then
 # what kept the task from being finished, as `task not finished: …`. They are
@@ -494,6 +495,9 @@ merge_record() {
   [ -z "$kept" ] ||
     store "$STORE" "update handoffs set flags = coalesce(flags || '; ', '') || $(sql_str "$kept") where id = $id;" ||
     say "could not add to the merge what still needs the human, so task log does not show it: $kept"
+  # The card's attachment in Linear, with its merge in its log, as at any
+  # hand-off (holder_sync, in linear-holder.sh).
+  holder_sync "$space" "$card"
 }
 
 # What ocnus's watch woke a card's agent for, a line each: closed or
@@ -1073,6 +1077,10 @@ task_merges() {
 
   local waiting
   waiting=$(merges_waiting) || die "could not read the hand-offs in $STORE. It may not be ocnus's store."
+  # A card another machine has taken since is that machine's to watch: one
+  # question to Linear for every card, and each another machine holds is
+  # recorded as handed over here and left out (linear-holder.sh).
+  [ -z "$waiting" ] || waiting=$(holder_watch "$waiting")
   merges_tidy "$waiting"
   stack_tidy "$waiting"
   # The catch-up, when one is due, whether or not a card waits on its merge.

@@ -349,6 +349,33 @@ case_task_resume_leaves_a_handed_over_card_alone() {
   resume_refused 'ABC-122 was handed over to another machine' ABC-122 --in-tab
 }
 
+# A card another machine has taken since, as with task pickup --take, is
+# that machine's: task resume asks Linear who holds it, records it as
+# handed over here, naming its task and the commit origin lacks, and stops,
+# resuming nothing and leaving the task as it was. A second resume finds
+# it handed over, as one handed over from here, and asks Linear nothing.
+case_task_resume_stops_at_a_card_another_machine_took() {
+  resume_demo
+  local out tdir=$P/demo/tasks/abc-1-x
+  make_git_repo "$HOME/Dev/api"
+  "$E" space add demo "$HOME/Dev/api" >/dev/null || fail "space add exited non-zero"
+  git -C "$HOME/Dev/api" worktree add -q --no-track -b feat/abc-1-x "$tdir/api" main || fail "could not make the task"
+  commit_in "$tdir/api" orders.csv
+  resume_row ABC-1 start done build
+  resume_row ABC-1 build needs-human
+  taken_by_b ABC-1
+  : > "$TMP/herdr-calls.log"
+  out=$("$E" task resume demo ABC-1 2>&1) && fail "task resume exited zero for a card mac-b took: $out"
+  case $out in *"$(taken_says ABC-1) Nothing was resumed.") ;; *) fail "did not say mac-b took the card: $out" ;; esac
+  taken_recorded ABC-1 "$(taken_left "$tdir")"
+  [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] && [ -z "$(sends)" ] || fail "opened, started or typed something: $(hc_calls)"
+  agent_ran && fail "started an agent"
+  [ -f "$tdir/api/orders.csv" ] && has_branch "$HOME/Dev/api" feat/abc-1-x || fail "did not leave the task as it was"
+  rm -f "$TMP/curl-calls.log"
+  resume_refused 'ABC-1 was handed over to another machine' ABC-1
+  [ "$(curl_count)" = 0 ] || fail "asked Linear again for a card recorded as handed over: $(curl_calls)"
+}
+
 # Anything but one card, one message and the two options is refused with
 # the usage, before anything is asked of Herdr.
 case_task_resume_refuses_a_bad_line() {
