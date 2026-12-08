@@ -88,7 +88,7 @@ spec_diff() {
 }
 
 # What spec-diff printed has the line $1, or, with a third argument, err has.
-said_line() { printf '%s\n' "${3:-$out}" | grep -qxF -- "$1" || fail "${2:-spec-diff} printed no line '$1': ${3:-$out}"; }
+said_line() { grep -qxF -- "$1" <<<"${3:-$out}" || fail "${2:-spec-diff} printed no line '$1': ${3:-$out}"; }
 
 # The skill's SKILL.md, and the section of CLAUDE.md from its heading $1 to
 # the next heading of its level.

@@ -322,7 +322,7 @@ case_log_shows_the_watchs_question_about_a_held_card() {
       hc_term t1 done
     fi
     out=$("$E" task log demo) || fail "task log exited non-zero, with Herdr's tabs $tabs"
-    printf '%s\n' "$out" | grep -F "$label for " | grep -Eq '^ABC-122 .* for [0-9]+d [0-9]{2}h, tokens not recorded$' ||
+    grep -Eq '^ABC-122 .* for [0-9]+d [0-9]{2}h, tokens not recorded$' <<<"$(grep -F "$label for " <<<"$out")" ||
       fail "with Herdr's tabs $tabs, the list does not show the question in place of where the card stands: $out"
     out=$("$E" task log demo --json) || fail "task log --json exited non-zero, with Herdr's tabs $tabs"
     j_is "$CARD | .state" 'waiting on the human'
@@ -340,7 +340,7 @@ case_log_shows_the_watchs_question_about_a_held_card() {
   log_has '^2026-01-01T11:00:00Z  start +needs-human$'
   log_has "^    question: ABC-4, which blocks ABC-122, was canceled"
   log_has '^    waiting on the human for '
-  printf '%s\n' "$out" | tail -n 1 | grep -qF "    now: $label, for " || fail "the card's log does not end with the question: $out"
+  grep -qF "    now: $label, for " <<<"$(tail -n 1 <<<"$out")" || fail "the card's log does not end with the question: $out"
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json for the card exited non-zero"
   j_is '.steps[1].kind' step; j_is '.steps[1].label' 'start asked a question'
   j_is '.steps[1].seconds' null; j_is '.steps[1].took' ''; j_is '.steps[1].question' "$question"
@@ -431,7 +431,7 @@ case_log_gives_the_step_each_card_stands_on() {
   put 2026-01-01T10:12:00Z build done review
   put 2026-01-01T10:16:00Z review done pr;         stands_on 'review done' pr
   put 2026-01-01T10:17:00Z pr needs-human;         stands_on 'its pull requests open' pr
-  j "$CARD | .for" | grep -Eq '^[0-9]+d [0-9]{2}h$' || fail "ABC-122 has stood there for '$(j "$CARD | .for")'"
+  grep -Eq '^[0-9]+d [0-9]{2}h$' <<<"$(j "$CARD | .for")" || fail "ABC-122 has stood there for '$(j "$CARD | .for")'"
   put 2026-01-01T10:19:00Z pr done merged;         stands_on 'merged' null
   j_is "$CARD | .state" merged; j_is "$CARD | has(\"stand\")" true
   q 'delete from handoffs'
@@ -1297,7 +1297,7 @@ case_card_list_mod_asks_ocnus() {
   from=$(grep -v '^ *//' "$f" | sed -n 's/^import .* from "\(.*\)";$/\1/p' | LC_ALL=C sort | tr '\n' ' ')
   [ "$from" = './order.js ./search.js ./show.js gpui-base gpui-kit herdr ' ] ||
     fail "main.js imports from something other than Herdr's modules, order.js, search.js and show.js: $from"
-  [ -f "$CARD_LIST/search.js" ] && ! grep -v '^ *//' "$CARD_LIST/search.js" | grep -qE '^import |require\(|process\.' ||
+  [ -f "$CARD_LIST/search.js" ] && ! grep -qE '^import |require\(|process\.' <<<"$(grep -v '^ *//' "$CARD_LIST/search.js")" ||
     fail "there is no search.js, or it imports something or reads the process it runs in, so node cannot run it as Herdr does"
   # The log's below, the card a running card is built on, is order.js's to
   # read. stackLine() reads another: the below of the stack that task ls
@@ -1355,8 +1355,8 @@ case_card_list_mod_asks_ocnus() {
     fail "main.js opens a card other than from openRow() and resumeAgent(): $(printf '%s\n' "$code" | grep -F -e 'openAgent(' -e 'resumeAgent(')"
   # A row resumes its card only when the log gives it parked.
   [ "$(printf '%s\n' "$code" | grep -cF 'resumes:')" = 2 ] &&
-    printf '%s\n' "$code" | grep -qF 'opens: true, resumes: c.parked === true,' &&
-    printf '%s\n' "$code" | grep -qF 'resumes: c?.parked === true });' ||
+    grep -qF 'opens: true, resumes: c.parked === true,' <<<"$code" &&
+    grep -qF 'resumes: c?.parked === true });' <<<"$code" ||
     fail "a row resumes its card other than when the log gives it parked: $(printf '%s\n' "$code" | grep -F 'resumes:')"
   # resumeAgent(): task resume, one card at a time, with --no-focus on the
   # Dashboard and no fallback, and ocnus.open set only once it has exited 0.
@@ -1379,7 +1379,7 @@ case_card_list_mod_asks_ocnus() {
     *) fail "parts() does not draw each space's rows with its space and none selected, or its one line: $part" ;;
   esac
   [ "$(printf '%s\n' "$code" | grep -cE 'opens: (true|live|false)')" = 3 ] &&
-    printf '%s\n' "$code" | grep -qxF '    const live = c?.running === true || c?.parked === true;' ||
+    grep -qxF '    const live = c?.running === true || c?.parked === true;' <<<"$code" ||
     fail "a row opens other than when its card is running or parked: $(printf '%s\n' "$code" | grep -F -e 'opens:' -e 'const live')"
   grep -qF 'const opened = shared(OPEN);' "$f" || fail "main.js does not draw the selected row from shared(\"ocnus.open\")"
   # openAgent() sets ocnus.open, and then shows the card's space while the
@@ -1407,7 +1407,7 @@ case_card_list_mod_asks_ocnus() {
   done
   [ "$(printf '%s\n' "$code" | grep -cF '"new"')" = 1 ] || fail "main.js runs task new other than in start()"
   [ "$(printf '%s\n' "$code" | grep -cF 'start: true')" = 1 ] &&
-    printf '%s\n' "$code" | grep -B1 -F 'start: true' | grep -qF 'if (NOT_STARTED.has(k.status?.type)) {' ||
+    grep -qF 'if (NOT_STARTED.has(k.status?.type)) {' <<<"$(grep -B1 -F 'start: true' <<<"$code")" ||
     fail "main.js offers Start for a card other than one whose status is of type triage or backlog"
   part=$(mod_method "$code" 'startButton(')
   case $part in *'"Starting…"'*) ;; *) fail "startButton() does not say Starting…" ;; esac
@@ -1420,7 +1420,7 @@ case_card_list_mod_asks_ocnus() {
   [ "$(printf '%s\n' "$code" | grep -cF 'c.close === true')" = 1 ] ||
     fail "main.js offers Close other than from the log's close on a row of Agents: $(printf '%s\n' "$code" | grep -F 'c.close')"
   [ "$(printf '%s\n' "$code" | grep -cF 'this.closeButton(')" = 1 ] &&
-    printf '%s\n' "$code" | grep -F 'this.closeButton(' | grep -qF '.when(r.close, ' ||
+    grep -qF '.when(r.close, ' <<<"$(grep -F 'this.closeButton(' <<<"$code")" ||
     fail "main.js draws Close other than on a row whose close is true: $(printf '%s\n' "$code" | grep -F 'closeButton(')"
   part=$(mod_method "$code" 'closeCard(space, id, cx')
   for want in 'if (this.closing) return;' '["task", "close", space, id, "--detach"]' 'notify({' 'said(r)' \
@@ -1443,7 +1443,7 @@ case_card_list_mod_asks_ocnus() {
     case $part in *"$want"*) ;; *) fail "closeButton() does not have: $want" ;; esac
   done
   [ "$(printf '%s\n' "$part" | grep -cF 'on_click(')" = 1 ] &&
-    printf '%s\n' "$part" | grep -F 'on_click(' | grep -qF '.when(!busy && !waiting, ' ||
+    grep -qF '.when(!busy && !waiting, ' <<<"$(grep -F 'on_click(' <<<"$part")" ||
     fail "closeButton() has a click other than when no close runs or waits: $(printf '%s\n' "$part" | grep -F 'on_click(')"
   # In Linear, each row has its stack's line, from task ls's stack field.
   part=$(printf '%s\n' "$code" | awk '/^function stackLine\(/{ on = 1 } on { print } on && /^}$/{ exit }')
