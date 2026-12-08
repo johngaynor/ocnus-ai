@@ -13,7 +13,7 @@
 // lists the question; and when ocnus refused it, or it could not be sent,
 // what was said, with its buttons, rows or box back. The questions are read
 // again as soon as an answer has ended.
-import { ASKS_MS, CARDS_MS, heading, keyOf, list, questionsOf, titlesOf } from "./view.js";
+import { ASKS_MS, CARDS_MS, gone, heading, list, titlesOf } from "./view.js";
 
 // Every request to /api/ carries it, or the server refuses it (server.mjs).
 const HEADERS = { "X-Ocnus-Web": "1" };
@@ -80,13 +80,13 @@ function draw() {
   if (asks) drawList();
 }
 
-// A question ocnus no longer lists takes what became of its answer, and its
-// own words, with it. One still being sent keeps it until its answer has
-// ended.
+// A question ocnus no longer lists, in a space whose questions it read, takes
+// what became of its answer, and its own words, with it (view.js's gone). One
+// still being sent keeps it until its answer has ended, and so does each
+// question of a space ocnus could not list this time, which may still wait.
 function forget() {
-  const listed = new Set(questionsOf(asks).map(keyOf));
-  for (const [key, st] of given) if (st.state !== "sending" && !listed.has(key)) given.delete(key);
-  for (const key of drafts.keys()) if (!listed.has(key)) drafts.delete(key);
+  for (const key of gone(asks, given.keys())) if (given.get(key).state !== "sending") given.delete(key);
+  for (const key of gone(asks, drafts.keys())) drafts.delete(key);
 }
 
 async function readAsks() {

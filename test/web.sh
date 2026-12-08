@@ -793,6 +793,26 @@ case_web_page_shows_what_became_of_an_answer() {
   [ "$(sed -n 5p <<< "$out")" = '1 false true' ] || fail "the list does not show each question's own answer alone: $out"
 }
 
+# What became of an answer, and the words typed in a box, are forgotten once
+# ocnus no longer lists the question, in a space whose questions it read. A
+# space it could not list this time, as when its store is busy, keeps its
+# questions' keys, since they may still wait: so a question answered shows
+# ✓ Sent still, and its words are kept, when the next read lists it again.
+case_web_page_keeps_an_answer_while_its_space_cannot_be_listed() {
+  local out
+  out=$(view_js "$VIEW_SAMPLE"'
+    const keys = ["shop/ABC-3/43", "shop/ABC-9/90", "notes/N-1/5", "site/WEB-7/pa1b2c3d4", "site/WEB-7/pold", "elsewhere/E-1/1"];
+    console.log(gone(asks, keys).join(" "));
+    console.log(gone(asks, new Map(keys.map((k) => [k, 1])).keys()).join(" "));
+    console.log(gone({ spaces: [{ space: "notes", questions: [] }] }, ["notes/N-1/5"]).join(" "));
+    console.log(gone({ spaces: [{ space: "notes", error: "busy" }] }, ["notes/N-1/5"]).length);') ||
+    { fail "$out"; return; }
+  [ "$out" = 'shop/ABC-9/90 site/WEB-7/pold elsewhere/E-1/1
+shop/ABC-9/90 site/WEB-7/pold elsewhere/E-1/1
+notes/N-1/5
+0' ] || fail "the questions gone are not those of a space read and no longer listed: $out"
+}
+
 # Most urgent first, as the Needs you mod has them: every question but the
 # merges, then the merges, each group oldest first across every space, and
 # two that waited as long in the order ocnus gives them.
@@ -844,13 +864,15 @@ case_web_page_reads_the_questions_every_5_seconds() {
 case_web_page_posts_an_answer_and_reads_again() {
   local app want
   app=$(cat "$WEB/page/app.js")
-  for want in 'keyOf, list, questionsOf, titlesOf } from "./view.js"' 'read("/api/answer", {' 'method: "POST"' \
+  for want in 'gone, heading, list, titlesOf } from "./view.js"' 'read("/api/answer", {' 'method: "POST"' \
     'headers: { "Content-Type": "application/json" }' 'headers: { ...HEADERS, ...init.headers }' \
     'space: article.dataset.space, card: article.dataset.card, question: article.dataset.question, answer: value' \
     'if (was === "sending" || was === "sent") return;' 'given.set(key, { state: "sending", label });' \
     'given.set(key, { state: "sent", label });' 'given.set(key, { state: "failed", label, said: e?.message ?? String(e) });' \
     'list(asks, titles, given)' 'button[data-answer]' 'addEventListener("submit"' 'e.preventDefault();' \
-    'drafts.set(keyOfArticle(article), e.target.value)' 'timer = setTimeout(readAsks, 0);'; do
+    'drafts.set(keyOfArticle(article), e.target.value)' 'timer = setTimeout(readAsks, 0);' \
+    'for (const key of gone(asks, given.keys())) if (given.get(key).state !== "sending") given.delete(key);' \
+    'for (const key of gone(asks, drafts.keys())) drafts.delete(key);'; do
     case $app in *"$want"*) ;; *) fail "app.js does not have: $want" ;; esac
   done
   case $app in

@@ -92,6 +92,17 @@ const titleOf = (titles, q) => titles?.get(`${q.space}/${String(q.card ?? "").to
 // what became of its answer.
 export const keyOf = (q) => `${q.space}/${q.card}/${q.id}`;
 
+// The keys, of those given, whose question ocnus no longer lists: each of a
+// space whose questions it read, and not among them. A space it could not
+// list this time keeps its keys, since its questions may still wait, as the
+// Needs you mod keeps them. A key's space is what comes before its first
+// slash, which no space's name has.
+export function gone(asks, keys) {
+  const listed = new Set(questionsOf(asks).map(keyOf));
+  const unread = new Set(failedOf(asks).map((p) => p.space));
+  return [...keys].filter((k) => !listed.has(k) && !unread.has(k.slice(0, k.indexOf("/"))));
+}
+
 // A question's options, as ocnus gives them.
 const optionsOf = (q) => (Array.isArray(q.options) ? q.options.filter((o) => typeof o === "string") : []);
 
