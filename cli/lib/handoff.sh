@@ -49,13 +49,17 @@ HANDOFF_KEYS='step status next summary flags approved closed risk findings quest
 # breakdown, when the human says the card is done before it is built, as
 # when other cards have built what it asks. The log says closed for such an
 # end (log_view), where it says merged for pr's.
-# quick is the step of a card started with `task new --quick`, in the
-# write-up phase's place too (record_start): it writes a short Specification
-# and Plan and asks the human to approve the card, and hands on to start once
-# they have, as breakdown does, or to define, for the full write-up, when the
-# card fails a quick test or the human asks for it. Only the human approves a
-# quick card: quick hands on to start only right after their answer to its
-# question, and the setting's approval is breakdown's alone.
+# quick is the step of a card that takes the quick path, by its quick label
+# in the Flow group or `task new --quick`, both set before its run starts, in
+# the write-up phase's place too (record_start): it writes a short
+# Specification and Plan and asks the human to approve the card, and hands on
+# to start once they have, as breakdown does, or to define, for the full
+# write-up, when the card fails a quick test or the human asks for it. The
+# card keeps its label then. Only the human approves a quick card: quick
+# hands on to start only right after their answer to its question, and the
+# setting's approval is breakdown's alone. No step hands a card on to quick,
+# so no agent chooses the quick path mid-run: define done with quick next is
+# refused (task_handoff).
 # build hands on to review. For a quick card alone, it may hand on to define
 # instead: the change outgrew the card's short Plan, and the human had the
 # card written up in full, so its task is thrown away and a new write-up
@@ -92,7 +96,9 @@ next: merged once the human closes the card as done, which ends it there
 too, as closed. Such an end, or research's, takes closed: done, which moves
 the card to Done, as with no closed line, or closed: canceled, when the human
 said to cancel the card, which moves it to Canceled, never to Done; no other
-block takes the line. quick done needs next: start, right
+block takes the line. define done never names next: quick, since a card
+takes the quick path only by its quick label or task new --quick. quick done
+needs next: start, right
 after the human's answer approved the card, recorded as quick answered, or
 next: define, for the full write-up. build done takes next: define for a
 quick card alone, whose change outgrew its short Plan and which the human
@@ -313,6 +319,11 @@ task_handoff() {
   # A research card has no other step: once the human closes it, it ends.
   [ "$step $status" != 'research done' ] || [ "$next" = merged ] ||
     die "research is a research card's one step, so its done hand-off ends the card: write 'next: merged', not 'next: $next'. Nothing was recorded."
+  # A card takes the quick path only by its quick label in the Flow group or
+  # by `task new --quick`, both set before its run starts, so define hands no
+  # card on to it.
+  [ "$step $status $next" != 'define done quick' ] ||
+    die "define hands no card on to quick: a card takes the quick path only by its quick label in the $FLOW_GROUP group or by \`ocnus task new --quick\`, both set before its run starts. Write 'next: plan' once the Specification is on the card. Nothing was recorded."
   # A quick card goes on to its build phase once the human approves it, or to
   # the full write-up.
   [ "$step $status" != 'quick done' ] || [ "$next" = start ] || [ "$next" = define ] ||

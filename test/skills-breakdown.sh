@@ -223,12 +223,10 @@ case_breakdown_hands_off_the_settings_approval() {
 
 # With it off, breakdown still asks, and waits, when it has a doubt to raise:
 # each doubt the skill says to raise when it asks. The questions define and
-# plan ask are theirs, and the setting is not theirs to read: plan never
-# names it, and define names it only to say that it does not count where it
-# hands a card that looks quick on to the quick step, and never the command
-# that reads it.
+# plan ask are theirs, and the setting is not theirs to read: neither names
+# it, nor the command that reads it.
 case_breakdown_still_asks_a_doubt_with_the_approval_off() {
-  local skill=$REPO/skills/sdlc-breakdown/SKILL.md define=$REPO/skills/sdlc-define/SKILL.md want said=''
+  local skill=$REPO/skills/sdlc-breakdown/SKILL.md define=$REPO/skills/sdlc-define/SKILL.md want
   section_says 'Ask the human to approve' "$(breakdown_section '### Ask the human to approve')" \
     '**`"breakdown": false`, and you have a doubt to raise**: ask the human, as below, and put the doubt in the summary.' \
     'a sub-issue that looks too big to stay one piece' 'more than six slices' \
@@ -241,11 +239,8 @@ case_breakdown_still_asks_a_doubt_with_the_approval_off() {
   done
   ! grep -qiE 'ocnus approval|breakdown approval' "$REPO/skills/sdlc-plan/SKILL.md" ||
     fail "sdlc-plan mentions the breakdown approval, which is breakdown's alone"
-  ! grep -qiF 'ocnus approval' "$define" ||
-    fail "sdlc-define names the command that reads the breakdown approval, which is breakdown's alone to read"
-  said=$(grep -i 'breakdown approval' "$define")
-  [ -z "$said" ] || ! grep -qvF 'whatever the breakdown approval says' <<<"$said" ||
-    fail "sdlc-define mentions the breakdown approval elsewhere than where it hands a card on to the quick step: $(grep -n -i 'breakdown approval' "$define")"
+  ! grep -qiE 'ocnus approval|breakdown approval' "$define" ||
+    fail "sdlc-define mentions the breakdown approval, which is breakdown's alone: $(grep -n -i -E 'ocnus approval|breakdown approval' "$define")"
 }
 
 # Breakdown's search for the cards already approved and not started goes by

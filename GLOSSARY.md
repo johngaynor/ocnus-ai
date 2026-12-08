@@ -53,9 +53,9 @@ A research card, one typed `research`, asks a question instead of asking for a c
 Its research step names merged next once the human closes the card, which moves the card to Done in Linear, and `task log` shows that end as closed, since nothing merged.
 Define, plan and breakdown name merged next the same way when the human says the card is done before it is built, as when other cards have built what it asks, and `task log` shows that end as closed too.
 When the human says at one of those steps, or at research, to cancel the card instead, the end says so in its `closed:` line, and the card moves to Canceled in Linear, never to Done.
-A quick card, one started with `task new --quick` or one define hands on to the quick step, goes through quick in the place of define, plan and breakdown, then start and the steps after it.
+A quick card, one started with `task new --quick` or one with the `quick` label of the `Flow` group, goes through quick in the place of define, plan and breakdown, then start and the steps after it.
 Its quick step writes a short Specification and Plan and names start next once the human approves the card, or names define next when the card gets the full write-up instead.
-Define hands on a card that looks small enough, in a write-up started without `--quick`: it names quick next before it sets the card's type, and only once, so a card that comes back from quick is defined in full.
+Define never names quick next: the human chooses the quick path before the card's run starts, so a card started with neither `--quick` nor the label is defined in full.
 A quick card's build step names define next when the change outgrows the card's short Plan and the human has the card written up in full: its task is thrown away, and the card goes through define, plan and breakdown in a new write-up session, whose approval starts a new task.
 
 A hand-off names its step on its `step:` line, as in `step: define`.
@@ -70,7 +70,7 @@ The steps one agent runs. There are two:
   no doubt about.
   It also ends when the human closes the card as done, or cancels it, at define, plan or breakdown, which ends the card there.
   For a research card, it is the research step alone, run by the agent `task new` starts for it in the write-up agent's place, and it ends when the human closes the card.
-  For a quick card, it is the quick step, run by the write-up agent, with define's hand-off before it when define handed the card on, and it ends when the human approves the card, which no setting does, unless the card gets the full write-up, which goes on with define, plan and breakdown in the same session.
+  For a quick card, it is the quick step, run by the write-up agent, and it ends when the human approves the card, which no setting does, unless the card gets the full write-up, which goes on with define, plan and breakdown in the same session.
 - **The build phase**: refresh, build, review and pr, run by the agent
   `task build` starts. It ends when the pull requests have merged.
 
