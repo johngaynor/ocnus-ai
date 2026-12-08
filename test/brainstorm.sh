@@ -1222,17 +1222,19 @@ case_brainstorm_docs_say_the_chat_makes_a_quick_card_with_flow_quick() {
 # card, in a rule that comes after the one on making a card, and in a
 # space's prompt before the one on starting a card: only when the human asks,
 # only a card they name, never one on its own, not even one it has just
-# made, and only what they asked to change. It changes any card, whatever
-# its status and whether or not it has been written up, so it no longer
-# refuses one that has left Backlog or has a Specification. It reads the
-# card first with `ocnus linear read`, sets its type with `ocnus linear
-# type`, and changes its title or its description with `ocnus linear edit`,
-# with --title, with --description or with both. A new description is the
-# text above the card's sections alone, which the command keeps, and never a
-# section or its heading; a section the human asks to change is left to the
-# card's agent. It tells the human the card's ID, its link and what changed,
-# and when a command fails says what it said and tries no other way: no
-# Linear tools.
+# made, and only what they asked to change: its type, title or description,
+# a comment or its relations, whose own commands
+# case_brainstorm_prompts_comment_relate_and_search checks. It changes any
+# card, whatever its status and whether or not it has been written up, so it
+# no longer refuses one that has left Backlog or has a Specification. It
+# reads the card first with `ocnus linear read`, sets its type with `ocnus
+# linear type`, and changes its title or its description with `ocnus linear
+# edit`, with --title, with --description or with both. A new description is
+# the text above the card's sections alone, which the command keeps, and
+# never a section or its heading; a section the human asks to change is left
+# to the card's agent. It tells the human the card's ID, its link and what
+# changed, and when a command fails, any of the four, says what it said and
+# tries no other way: no Linear tools.
 case_brainstorm_prompts_say_how_the_chat_changes_a_card() {
   local prompt f text rule before want
   for prompt in brainstorm brainstorm-dashboard; do
@@ -1253,7 +1255,7 @@ case_brainstorm_prompts_say_how_the_chat_changes_a_card() {
     fi
     for want in 'only a card they name' 'Never change one on your own, not even one you have just made' \
         'You may change any card, whatever its status and whether or not it has been written up' \
-        'its type, its title, its description, or more than one of them, and nothing else' \
+        'set its type, change its title or its description, comment on it, or relate it to other cards, or more than one of these, and nothing else' \
         'Change only what the human asked you to change, and leave the rest of the card as it is' \
         'ocnus linear read <card ID>' 'ocnus linear type <card ID> ' '`feat`, `fix`, `chore` or `research`' \
         'ocnus linear edit <card ID> --title ' ' --description <<' '`--title` with the new title as one argument' \
@@ -1262,7 +1264,7 @@ case_brainstorm_prompts_say_how_the_chat_changes_a_card() {
         "never a section or a section's heading" 'A card with no sections has its whole description replaced' \
         "When the human asks you to change one of a card's sections, change nothing" \
         "suggest they tell that card's agent instead" "tell the human the card's ID and link" 'and what changed' \
-        'When `ocnus linear type` or `ocnus linear edit` fails, tell the human what it said' \
+        'When `ocnus linear type`, `ocnus linear edit`, `ocnus linear comment` or `ocnus linear relate` fails, tell the human what it said' \
         'try no other way to change the card: no Linear tools'; do
       case $rule in *"$want"*) ;; *) fail "prompts/$prompt.md does not say, in how it changes a card, '$want'" ;; esac
     done
@@ -1326,6 +1328,51 @@ case_brainstorm_docs_say_the_chat_changes_a_card() {
     case $glossary in *"$want"*) ;; *) fail "the glossary's Brainstorm chat does not say '$want': $glossary" ;; esac
   done
   case $glossary in *'still in Backlog'*) fail "the glossary's Brainstorm chat still keeps it to a card in Backlog: $glossary" ;; esac
+}
+
+# --- comments, relations and the search -------------------------------------
+
+# Each Brainstorm prompt, a space's and the Dashboard's, says how the chat
+# comments on a card, relates it to other cards and searches every card, as
+# comment_relate_search_said checks: a space's chat searches its space's
+# cards, and the Dashboard's every space's.
+case_brainstorm_prompts_comment_relate_and_search() {
+  comment_relate_search_said brainstorm '{space}'
+  comment_relate_search_said brainstorm-dashboard --all
+}
+
+# The docs say so too: the Brainstorm chat's one file, that it searches
+# every card, done ones too, when you ask, and comments on a card and
+# relates it to others only when you ask, a comment never in the card's
+# description, with each command's usage and a link to what the commands
+# do; that a worktree's copy refuses comment and relate but runs the
+# search, which only reads; and that the Dashboard's chat searches every
+# space and comments and relates with no space. The glossary's Brainstorm
+# chat entry says the same of either chat. Each is read as one line, since
+# a phrase may wrap onto the next.
+case_brainstorm_docs_say_the_chat_comments_relates_and_searches() {
+  local doc=guide/tasks/the-brainstorm-chat.md text want glossary
+  if [ -f "$ROOT/$doc" ]; then
+    text=$(tr '\n' ' ' < "$ROOT/$doc")
+    for want in 'ocnus linear comment <card>' 'ocnus linear relate <card> <other>...' \
+        'ocnus linear search <space> <word>...' 'ocnus linear search --all <word>...' \
+        '**It searches every card when you ask**' 'whatever its status, done, canceled and archived ones too' \
+        '**It comments on a card and relates it to other cards only when you ask**' 'never in its description' \
+        '[Tasks: cards from the command line](cards-from-the-command-line.md)' \
+        '`linear comment` comments on one, and `linear relate` relates one to others' 'It runs `linear search`, which only reads' \
+        "\`ocnus linear search --all <word>...\`, which names each card's space" \
+        '`ocnus linear comment <card>` and `ocnus linear relate <card> <other>...`, which need no space'; do
+      case $text in *"$want"*) ;; *) fail "$doc does not say '$want'" ;; esac
+    done
+  else
+    fail "there is no $doc"
+  fi
+  glossary=$(awk '/^## / { on = ($0 == "## Brainstorm chat") } on' "$ROOT/GLOSSARY.md" | tr '\n' ' ')
+  [ -n "$glossary" ] || { fail "the glossary has no Brainstorm chat entry"; return; }
+  for want in 'Either chat comments on a card and relates it to other cards only when the human asks' \
+      '`ocnus linear comment`' '`ocnus linear relate`' 'searches every card, done ones too, with `ocnus linear search`'; do
+    case $glossary in *"$want"*) ;; *) fail "the glossary's Brainstorm chat does not say '$want': $glossary" ;; esac
+  done
 }
 
 # --- sessions are the Orchestrate chat's ------------------------------------

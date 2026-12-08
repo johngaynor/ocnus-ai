@@ -619,6 +619,35 @@ case_orchestrate_dashboards_prompt_says_what_the_chat_is() {
   case $text in *'{space}'* | *'{repos}'* | *'{teams}'*) fail "prompts/orchestrate-dashboard.md has a mark of a space's prompt" ;; esac
 }
 
+# --- comments, relations and the search -------------------------------------
+
+# Each Orchestrate prompt, a space's and the Dashboard's, says how the chat
+# comments on a card, relates it to other cards and searches every card, as
+# a Brainstorm chat does and comment_relate_search_said checks: a space's
+# chat searches its space's cards, and the Dashboard's every space's.
+case_orchestrate_prompts_comment_relate_and_search() {
+  comment_relate_search_said orchestrate '{space}'
+  comment_relate_search_said orchestrate-dashboard --all
+}
+
+# The Orchestrate chat's one file says so too: a space's chat comments on a
+# card and relates it to others only when you ask, and searches every card
+# of the space, done ones too, as a Brainstorm chat does, and the
+# Dashboard's searches every space and comments and relates with no space.
+# It is read as one line, since a phrase may wrap onto the next.
+case_orchestrate_docs_say_the_chat_comments_relates_and_searches() {
+  local doc=guide/tasks/the-orchestrate-chat.md text want
+  [ -f "$ROOT/$doc" ] || { fail "there is no $doc"; return; }
+  text=$(tr '\n' ' ' < "$ROOT/$doc")
+  for want in 'It comments on a card and relates it to other cards only when you ask' \
+      'with `ocnus linear comment <card>` and `ocnus linear relate <card> <other>...`' \
+      'It searches every card of the space, done ones too, with `ocnus linear search <space> <word>...`' \
+      "\`ocnus linear search --all <word>...\`, which names each card's space" \
+      '`ocnus linear comment <card>` and `ocnus linear relate <card> <other>...`, which need no space'; do
+    case $text in *"$want"*) ;; *) fail "$doc does not say '$want'" ;; esac
+  done
+}
+
 # --- sessions and answers ---------------------------------------------------
 
 # Each Orchestrate prompt, a space's and the Dashboard's, says how the chat
