@@ -224,16 +224,28 @@ case_research_makes_a_project_only_for_three_or_more_or_the_one_there() {
 }
 
 # A project that is not made leaves the cards made and related, and the
-# hand-off's flags say the project is missing. A card not put in the
-# project is put there with the Linear tools, or named in the flags, and the
-# command is never run again for it.
+# hand-off's flags say the project is missing. The command is never run
+# again then, since the research agent's Linear tools cannot tell whether
+# Linear made it all the same. A card not put in the project is put there
+# with the Linear tools, which can change a card, or named in the flags, and
+# the command is never run again for it. With no key, no tool of the agent's
+# makes a project, so the flags say it is missing.
 case_research_keeps_the_cards_when_the_project_fails() {
   local row
   row=$(grep -E '^\| `ocnus linear project` says it could not make the Linear project' "$REPO/skills/sdlc-research/SKILL.md")
   [ -n "$row" ] || { fail "sdlc-research has no row for a project not made"; return; }
   case $row in
-    *'made and related'*'make none of them again'*'`flags`'*'the Linear project is missing'*) ;;
-    *) fail "sdlc-research's row for a project not made does not keep the cards and flag it: $row" ;;
+    *'made and related'*'make none of them again'*"Don't run the command again"*'`flags`'*'the Linear project is missing'*) ;;
+    *) fail "sdlc-research's row for a project not made does not keep the cards, run nothing again and flag it: $row" ;;
+  esac
+  case $row in
+    *'with the Linear tools'*) fail "sdlc-research's row for a project not made has the agent look for it with Linear tools that cannot list projects: $row" ;;
+  esac
+  row=$(grep -E '^\| `ocnus linear` says no Linear key is saved' "$REPO/skills/sdlc-research/SKILL.md")
+  [ -n "$row" ] || { fail "sdlc-research has no row for no Linear key saved"; return; }
+  case $row in
+    *'None of your Linear tools makes a Linear project'*'`flags`'*'the Linear project is missing'*) ;;
+    *) fail "sdlc-research's row for no Linear key does not say the Linear project is missing then: $row" ;;
   esac
   row=$(grep -E '^\| `ocnus linear project` says it made the Linear project' "$REPO/skills/sdlc-research/SKILL.md")
   [ -n "$row" ] || { fail "sdlc-research has no row for a card not put in the project"; return; }
