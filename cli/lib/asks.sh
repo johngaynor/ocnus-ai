@@ -745,7 +745,11 @@ answer_send() {
   # ended, or before the close left it as it was.
   [ "$n" = 0 ] && [ "$c" = 0 ] || answer_waits "$name" "$card" "$id"
 
-  why=$(hc_cmd send "$t" "$answer" 2>&1 >/dev/null) || {
+  # The answer goes as typed in the agent's tab, without the terminal this
+  # runs in, such as an Orchestrate chat's, which hc would name as its
+  # sender, so that the agent takes it for the human's own answer and not
+  # for a message from that terminal (hc_send_command, in common.sh).
+  why=$(hc_send_command "$t" "$answer" 2>&1 >/dev/null) || {
     why=$(printf '%s' "$why" | tr -s '\n' ' ')
     die "hc did not send the answer to $card's agent in $t${why:+ (${why% })}. Nothing was sent."
   }
