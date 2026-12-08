@@ -136,6 +136,13 @@ Usage:
                                        YYYY-MM-DD, or <day>..<day>
   ocnus task report --all [<period>] [--json]
                                        the same for every space at once, each card with its space
+  ocnus task digest <space> [<day>] [--json]
+                                       list what shipped on the day: each card whose merge was
+                                       recorded that day, newest first, with its title and the
+                                       links to its pull requests, whoever merged them: a day
+                                       YYYY-MM-DD, today so far when none is given
+  ocnus task digest --all [<day>] [--json]
+                                       the same for every space at once, each card with its space
   ocnus task findings <space> <repo>   list the findings the review step recorded on the space's
                                        cards in the repo, newest first, each with its card, its
                                        round's time, its grade and its class of bug

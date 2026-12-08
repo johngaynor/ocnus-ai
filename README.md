@@ -58,6 +58,7 @@ The words these docs use, such as step, phase and harness, are in [GLOSSARY.md](
 - [Tasks: `task brief`](guide/tasks/task-brief.md)
 - [Tasks: `task build`](guide/tasks/task-build.md)
 - [Tasks: `task close`](guide/tasks/task-close.md)
+- [Tasks: `task digest`](guide/tasks/task-digest.md)
 - [Tasks: `task events`](guide/tasks/task-events.md)
 - [Tasks: `task findings`](guide/tasks/task-findings.md)
 - [Tasks: `task finish`](guide/tasks/task-finish.md)

@@ -98,6 +98,7 @@ Which copy to run for what:
   - `stack` alone or with `--json`
   - `status`
   - `task asks <space>` or `task asks --all`, alone or with `--json`
+  - `task digest <space>` or `task digest --all`, alone or with a day or `--json`
   - `task events`
   - `task findings <space> <repo>`
   - `task flags <space>` alone or with `--json`
