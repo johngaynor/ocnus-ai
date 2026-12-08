@@ -4,13 +4,13 @@
 #
 # It serves nothing until it has found what it needs: Tailscale, running and
 # signed in, with a name for this machine on the tailnet, and node. Then it
-# starts web/server.js, bound to 127.0.0.1 alone, so that no other machine on
+# starts web/server.mjs, bound to 127.0.0.1 alone, so that no other machine on
 # the local network can reach it, and `tailscale serve` in the foreground as
 # its child, which puts the server at https://<this machine's name on the
 # tailnet>/ for the tailnet's devices alone. A foreground serve's config is
 # Tailscale's for as long as the serve runs, so once it ends the address
 # serves nothing. Ctrl-C, or the end of either process, ends both. The page
-# itself, and what the server runs, are in web/ (see web/server.js).
+# itself, and what the server runs, are in web/ (see web/server.mjs).
 #
 # A worktree's copy refuses it, as it does any command that changes the
 # machine (guard.sh): it starts a server and changes what the tailnet serves.
@@ -126,8 +126,8 @@ cmd_web() {
   name=$(web_name "$ts") || exit 1
   node=$(command -v node) ||
     die "node is not installed, and ocnus web needs it to serve the page, so it served nothing. Install Node, then run ocnus web again."
-  [ -f "$REPO/web/server.js" ] ||
-    die "this copy of ocnus has no web/server.js, so ocnus web served nothing. Run: ocnus update"
+  [ -f "$REPO/web/server.mjs" ] ||
+    die "this copy of ocnus has no web/server.mjs, so ocnus web served nothing. Run: ocnus update"
   url="https://$name/"
 
   trap web_stop EXIT
@@ -138,7 +138,7 @@ cmd_web() {
   # The server says on its first line that it listens, and on which port, or
   # why it could not. It writes nothing more there, and the pipe is kept
   # open until the end, so that it never writes to a closed one.
-  "$node" "$REPO/web/server.js" --port "$port" --ocnus "$REPO/cli/ocnus" --host "$name" > "$WEB_SCRATCH/said" &
+  "$node" "$REPO/web/server.mjs" --port "$port" --ocnus "$REPO/cli/ocnus" --host "$name" > "$WEB_SCRATCH/said" &
   WEB_SERVER=$!
   exec 3< "$WEB_SCRATCH/said"
   IFS= read -r -t "$WEB_START_S" line <&3 || true

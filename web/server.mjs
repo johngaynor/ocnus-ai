@@ -3,9 +3,13 @@
 // the Herdr mods read it. It holds no rules about questions or cards. It is
 // bound to 127.0.0.1 alone, so no other machine on the local network reaches
 // it, and `tailscale serve` puts it on the tailnet. It uses Node's own
-// modules alone, so it needs nothing installed.
+// modules alone, so it needs nothing installed, and Node 16 or later. It is
+// an .mjs file, so that Node loads it as an ES module whatever the
+// package.json above it says, or none: a .js file with import in it fails on
+// a Node before 20.19 or 22.7 and warns on a later one, from a clone, whose
+// package.json has no "type".
 //
-//   node web/server.js --port <port> --ocnus <path of cli/ocnus> --host <this machine's name on the tailnet>
+//   node web/server.mjs --port <port> --ocnus <path of cli/ocnus> --host <this machine's name on the tailnet>
 //
 // Port 0 takes any free port. Its first line of output is
 // `listening 127.0.0.1 <port>` once it listens, or `failed <why>` when it
@@ -86,7 +90,7 @@ function first(line, code) {
 }
 
 if (!Number.isInteger(PORT) || PORT < 0 || PORT > 65535 || !OCNUS || !NAME) {
-  first("failed usage: node web/server.js --port <port> --ocnus <path of cli/ocnus> --host <name>", 2);
+  first("failed usage: node web/server.mjs --port <port> --ocnus <path of cli/ocnus> --host <name>", 2);
 } else {
   serve();
 }

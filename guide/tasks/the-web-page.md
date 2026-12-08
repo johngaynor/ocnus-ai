@@ -24,7 +24,7 @@ It is not a service that starts with the Mac, so run it in a terminal you leave 
 ## What it needs
 
 - [Tailscale](https://tailscale.com/download) on the Mac, running and signed in, with MagicDNS and HTTPS turned on for the tailnet, and on each device that opens the page.
-- Node, which runs the page's server, as it runs ocnus's install.
+- Node 16 or later, which runs the page's server, as it runs ocnus's install.
 
 When Tailscale is not installed, not running or not signed in, `ocnus web` says which, serves nothing and exits non-zero.
 It finds Tailscale as `tailscale` on your `PATH`, or else as the macOS app's own command, `/Applications/Tailscale.app/Contents/MacOS/Tailscale`, or where `OCNUS_TAILSCALE_APP` says it is.
@@ -51,14 +51,15 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
   ```
 
   - It checks first that Tailscale is running and signed in, with a name for the Mac on the tailnet, as `tailscale status --json` says, and that `node` is on your `PATH`, and serves nothing when one is not.
-  - It starts the page's server, `web/server.js`, on 127.0.0.1 at the port: 4317 when none is given, and any free one for 0.
+  - It starts the page's server, `web/server.mjs`, on 127.0.0.1 at the port: 4317 when none is given, and any free one for 0.
   - Once the server listens, it runs `tailscale serve --https=443 http://127.0.0.1:<port>` in the foreground, as its child, and prints the address.
     Tailscale keeps what a serve in the foreground serves for as long as it runs, and drops it once it ends.
   - Ctrl-C ends the serve, then the server, and says that the address serves the page no more, and so does the end of either of them, with what it said above.
     A serve already on port 443 of the Mac, or HTTPS not turned on for the tailnet, ends the serve with what Tailscale says of it.
   - A worktree's copy of ocnus refuses it, as it does every command that changes the machine (see [Tasks: working on ocnus itself](working-on-ocnus.md)).
-- **The page's server, `web/server.js`, runs the ocnus that started it.**
+- **The page's server, `web/server.mjs`, runs the ocnus that started it.**
   It uses Node's own modules alone, so it needs nothing installed.
+  It is an `.mjs` file, so that every Node from 16 on loads it as a module, from a clone as from npm.
 
   | Path | What it answers |
   |---|---|

@@ -1,7 +1,7 @@
 # Tests for `ocnus web` (cli/lib/web.sh): what it needs before it serves
 # anything, the server it starts on 127.0.0.1 and the tailscale serve in
 # front of it, and that Ctrl-C ends both; the server's routes
-# (web/server.js); and what the page shows (web/page/). What the page shows
+# (web/server.mjs); and what the page shows (web/page/). What the page shows
 # is worked out in view.js, which imports nothing, so node runs it here. No
 # case reaches Tailscale: a stand-in tailscale answers status from a file,
 # and its serve logs its arguments and runs until it is killed. The whole
@@ -20,14 +20,16 @@ NODE=$(node -p 'process.execPath' 2>/dev/null) || NODE=
 WEB_PID=''
 SERVER_PORT=''
 
-# web_repo: the case's repo with web/, the real node on the case's PATH, and
-# OCNUS_TAILSCALE_APP at a place in the case's folder with nothing there, so
-# that no case finds the Tailscale app of the machine the tests run on. Fails
-# the case, saying why, when there is no node.
+# web_repo: the case's repo with web/ and the repo's package.json, as a clone
+# has them, so that node reads the server as it does there, the real node on
+# the case's PATH, and OCNUS_TAILSCALE_APP at a place in the case's folder
+# with nothing there, so that no case finds the Tailscale app of the machine
+# the tests run on. Fails the case, saying why, when there is no node.
 web_repo() {
   [ -n "$NODE" ] ||
     { fail "there is no node on the PATH the tests started with, and it takes one to run ocnus web's server"; return 1; }
   cp -R "$WEB" "$REPO/web"
+  cp "$ROOT/package.json" "$REPO/package.json"
   ln -s "$NODE" "$TMP/bin/node"
   export OCNUS_TAILSCALE_APP=$TMP/no-app/Tailscale
 }
@@ -195,14 +197,14 @@ EOF
 }
 ocnus_calls() { cat "$TMP/ocnus-calls.log" 2>/dev/null; }
 
-# start_server: web/server.js, started on its own on any free port, running the
+# start_server: web/server.mjs, started on its own on any free port, running the
 # stand-in ocnus, for the tailnet name mac.example.ts.net. Its process is in
 # $TMP/server.pid and its port in $SERVER_PORT. Fails the case, saying why,
 # when it does not say it listens within 10 seconds. Not in a subshell: the
 # server ends once the process that started it has, as it does once ocnus
 # web has.
 start_server() {
-  "$NODE" "$REPO/web/server.js" --port 0 --ocnus "$TMP/bin/ocnus-for-web" --host mac.example.ts.net \
+  "$NODE" "$REPO/web/server.mjs" --port 0 --ocnus "$TMP/bin/ocnus-for-web" --host mac.example.ts.net \
     > "$TMP/server.out" 2> "$TMP/server.err" &
   echo "$!" > "$TMP/server.pid"
   web_waits 100 grep -q '^listening ' "$TMP/server.out" ||
@@ -252,9 +254,9 @@ const cards = { spaces: [
 # 127.0.0.1 on the tailnet, at 443. The server answers there, with the page,
 # and nowhere else: a connection to any other address of the machine is
 # refused, so no other machine on the local network reaches it. An /api/
-# request without the page's header is refused. Ctrl-C ends ocnus web, the
-# serve and the server, so that the address serves the page no more, and
-# says so.
+# request without the page's header is refused. Node starts the server, from
+# a clone's layout, with no warning. Ctrl-C ends ocnus web, the serve and the
+# server, so that the address serves the page no more, and says so.
 case_web_serves_the_page_at_the_tailnet_address_until_stopped() {
   local port out line
   web_repo || return
@@ -269,6 +271,7 @@ case_web_serves_the_page_at_the_tailnet_address_until_stopped() {
   [ "$(grep -c '^serve' "$TMP/tailscale-calls.log")" = 1 ] || fail "ran serve other than once: $(tailscale_calls)"
   grep -qx 'status --json' "$TMP/tailscale-calls.log" || fail "did not ask tailscale for its status: $(tailscale_calls)"
   web_said "127.0.0.1:$port" || fail "did not say where on this machine it serves: $(cat "$TMP/web.out")"
+  ! web_said Warning || fail "node warned as it started the server: $(cat "$TMP/web.out")"
 
   out=$(web_ask GET "$port" /)
   [ "$(answer_status "$out")" = 200 ] || fail "the page did not answer on 127.0.0.1:$port: $out"
@@ -309,7 +312,7 @@ case_web_runs_the_server_on_the_port_it_is_given() {
     if [ "$port" = 4317 ]; then start_web; else start_web --port "$port"; fi
     web_waits 100 web_said 'https://mac.example.ts.net/' ||
       { fail "did not print the address for $port: $(cat "$TMP/web.out")"; web_cleanup; return; }
-    [ "$(node_calls)" = "$REPO/web/server.js --port $port --ocnus $REPO/cli/ocnus --host mac.example.ts.net" ] ||
+    [ "$(node_calls)" = "$REPO/web/server.mjs --port $port --ocnus $REPO/cli/ocnus --host mac.example.ts.net" ] ||
       fail "did not start the server with port $port, its ocnus and the tailnet name: $(node_calls)"
     grep -qx "serve --https=443 http://127.0.0.1:$port" "$TMP/tailscale-calls.log" ||
       fail "tailscale serve was not given port $port: $(tailscale_calls)"
@@ -333,7 +336,8 @@ case_web_runs_the_server_on_the_port_it_is_given() {
 # another server in its Host, and one that is not a GET, are refused and run
 # nothing, and no answer has a CORS header. When ocnus fails, or prints what
 # is not JSON, the answer is 502 with what it said, as JSON. Only the files
-# of web/page/ are served.
+# of web/page/ are served. The server, beside the repo's package.json as on
+# a clone, prints nothing on stderr, such as node's warning on how it read it.
 case_web_server_runs_ocnus_for_the_page_alone() {
   local out want='{"spaces":[{"space":"shop","questions":[]}]}' path h
   web_repo || return
@@ -389,10 +393,11 @@ case_web_server_runs_ocnus_for_the_page_alone() {
   case $(answer_headers "$(web_ask GET "$SERVER_PORT" /view.js)") in
     *'"text/javascript'*) ;; *) fail "view.js is not served as JavaScript" ;;
   esac
-  for path in /server.js /../server.js /%2e%2e/server.js /page/view.js /web/server.js /..%2fserver.js /Index.html /.hidden.js; do
+  for path in /server.mjs /server.js /../server.mjs /%2e%2e/server.mjs /page/view.js /web/server.mjs /..%2fserver.js /Index.html /.hidden.js; do
     out=$(web_ask GET "$SERVER_PORT" "$path")
     [ "$(answer_status "$out")" = 404 ] || fail "$path did not get 404: $out"
   done
+  [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
   web_cleanup
 }
 

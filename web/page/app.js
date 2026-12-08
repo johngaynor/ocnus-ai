@@ -6,7 +6,7 @@
 // A read that fails leaves the list as it was, and says why above it.
 import { ASKS_MS, CARDS_MS, heading, list, titlesOf } from "./view.js";
 
-// Every request to /api/ carries it, or the server refuses it (server.js).
+// Every request to /api/ carries it, or the server refuses it (server.mjs).
 const HEADERS = { "X-Ocnus-Web": "1" };
 
 let asks = null;
