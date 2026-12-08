@@ -44,7 +44,7 @@ Sign `glab` in to each host with `glab auth login --hostname <its host>`, as `gl
 `glab` keeps a sign-in for each host, so with one host signed out, only its repos' lines fail, and the rest are asked about as usual.
 `ocnus pr check`, the watch and `ocnus status` name that host and that command then.
 
-ocnus needs GitLab 15.6 or later, since an older one lacks GraphQL fields that ocnus asks for, or that `task answer`'s merge will ask for.
+ocnus needs GitLab 15.6 or later, since an older one lacks GraphQL fields that ocnus asks for, such as `detailedMergeStatus`, which `task answer`'s merge reads.
 `ocnus pr check` asks each host but gitlab.com its version, and stops at an older one, naming its version and the one ocnus needs, as `GitLab at gitlab.example.com is 13.12.0; ocnus needs 15.6 or later`.
 When the watch's call to an older host fails for a field it lacks, the watch asks the host its version, says the same on the line of each of its repos, and marks none of their merge requests as merged or closed.
 
@@ -55,14 +55,14 @@ The host has to be the one in `origin`: an install behind an SSH alias, whose `o
 A card goes from `ocnus task start` to merged on GitLab as it does on GitHub.
 The pr step opens a merge request, GitLab's word for a pull request, into each repo's default branch with `ocnus pr open`, and the watch shows each as ready, open, in conflict, closed or merged, as GitLab has it.
 One is ready once GitLab says it can be merged and its pipeline passed, or it has none, and open while its pipeline runs or failed.
-You merge each merge request on GitLab's own page, and the watch's next pass records the merge, as `merged on GitLab, seen by ocnus's watch`, and finishes the task.
+You merge each merge request on GitLab's own page, or with `task answer`'s `merge`, as the Needs you mod's Merge button runs it, and the watch's next pass records the merge, as `merged on GitLab, seen by ocnus's watch`, and finishes the task.
+`task answer`'s `merge` merges each at the commit GitLab was asked about, by the merge method its repo has there, squashing only one that GitLab squashes when it merges, and starts no merge train (see [Tasks: `task answer`](../tasks/task-answer.md)).
 What ocnus prints, and the Needs you mod, say GitLab and merge request, and name a merge request by its repo's full path and number, as `acme/sub/api!12`.
 
 ## What does not work on GitLab yet
 
 These say that they do not work on GitLab yet, and change nothing:
 
-- `ocnus task answer` with `merge`: merge on GitLab's own page instead, and the watch records it.
 - `ocnus stack on`: a slice waits for the slice below it to merge, as a card waits for every card that blocks it.
   Stacking turned on before the switch stays on, but no slice starts on the slice below's branch.
 - `ocnus task replay`: each miss says it was not replayed, and why.

@@ -823,12 +823,14 @@ answer_resume() {
   say "$how, and the agent took it: $answer"
 }
 
-# How a merge method reads in a sentence.
-#   merge_how <merge|squash|rebase>
+# How a merge method reads in a sentence: project is GitLab's, whose
+# project's own method applies, a merge commit, semi-linear or fast-forward.
+#   merge_how <merge|squash|rebase|project>
 merge_how() {
   case $1 in
     squash) printf 'by squash' ;;
     rebase) printf 'by rebase' ;;
+    project) printf "by its project's merge method" ;;
     *) printf 'with a merge commit' ;;
   esac
 }
@@ -839,21 +841,19 @@ merge_how() {
 # every open one as it stands, clean, or with checks that are not required
 # still to pass, is each merged, by the method the forge's merge button would
 # use for the human in its repo and at the commit that call saw
-# (forge_merge). One closed without merging, in conflict, blocked, behind, a
-# draft, or not worked out yet stops it with none merged, naming it and why.
+# (forge_merge): on GitLab, by its project's own method, or by squash where
+# GitLab says it squashes that merge request when it merges. One closed
+# without merging, in conflict, blocked, behind, a draft, or not worked out
+# yet stops it with none merged, naming it and why.
 # One in a stack on the forge (stack_linked, in stack.sh) is merged as a
 # stacked one instead, which merges every open one below it in the stack with
 # it, waiting for the forge to say it merged (forge_merge with stacked). Then
 # the watch is woken to record the merge, of each card the merge brought in.
 # It merges whatever the agent is doing, running or not: the merge is the
-# human's own. On GitLab it merges nothing and asks GitLab nothing, as the
-# merge does not work there yet (LAB-428): the human merges on GitLab's own
-# page, and ocnus's watch records it.
+# human's own.
 #   answer_merge <space> <the space's folder> <card>
 answer_merge() {
   local name=$1 dir=$2 card=$3 tdir sep=$'\x1f' j
-  [ "$FORGE" != gitlab ] ||
-    die "task answer's merge does not work on GitLab yet, so nothing was merged. Merge $card's merge requests on GitLab's own page, and ocnus's watch records the merge within a minute."
   forge_cli ||
     die "$FORGE_CLI is not installed, so $card's ${FORGE_PULL}s could not be merged. Install it ($FORGE_CLI_URL), sign in with: $FORGE_LOGIN. Nothing was merged."
   command -v jq >/dev/null 2>&1 || die "jq is not installed, so ${FORGE_NAME}'s answers cannot be read. Nothing was merged."
@@ -865,7 +865,7 @@ answer_merge() {
   for ((j = 0; j < ${#TASK_WTS[@]}; j++)); do
     printf '%s\n' "$j$sep${TASK_WTS[j]}$sep${TASK_BRANCHES[j]}" >> "$scratch/branches"
   done
-  FORGE_SIGN_IN=0 FORGE_CALL_WHY=''
+  FORGE_SIGN_IN=0 FORGE_CALL_WHY='' FORGE_SIGN_IN_WITH=''
   forge_pulls "$scratch" merge < "$scratch/branches" > "$scratch/pulls"
 
   # What the forge said of each worktree's branch: the open pull requests it
@@ -899,7 +899,7 @@ answer_merge() {
     [ -z "$why" ] || problems="$problems"$'\n'"  $url: $why"
   done < "$scratch/pulls"
   [ "$FORGE_SIGN_IN" = 0 ] ||
-    problems="$problems"$'\n'"  $FORGE_CLI needs signing in to $FORGE_NAME: it is signed out, or $FORGE_NAME refused its token. Sign in with: $FORGE_LOGIN"
+    problems="$problems"$'\n'"  $FORGE_CLI needs signing in to $FORGE_NAME: it is signed out, or $FORGE_NAME refused its token. Sign in with: ${FORGE_SIGN_IN_WITH:-$FORGE_LOGIN}"
   [ -z "$problems" ] ||
     die "$card's ${FORGE_PULL}s were not merged, since $FORGE_NAME would not merge every one of them as it stands:$problems
 None was merged, nothing was forced and no auto-merge was turned on."
