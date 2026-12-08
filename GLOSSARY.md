@@ -211,7 +211,8 @@ Moving a card from the machine it is on to another, so that its work goes on the
 `ocnus task pickup` picks it up on another machine: it holds the card there in the same attachment, adds the log to that machine's hand-offs, and opens the card's tab with a fresh agent, which carries on from the card's latest hand-off.
 The holder is the machine the attachment names, by the name `ocnus install` gives each machine: the one that holds the card, or the one that released it last.
 A machine that has handed a card over keeps a row of the card's own, its handover, and leaves the card alone from then on, until it picks the card up again.
-For now only a card in its write-up phase is handed over.
+A card is handed over in its write-up phase, a research card among them, whose task is thrown away on the machine that hands it over and made again, from the default branches, on the one that picks it up.
+A card is handed over in its build phase too, until its pull requests open: its commits go to origin under `refs/ocnus/wip/<branch>`, never under the branch's own name, its task is thrown away on the machine that hands it over, and the one that picks it up makes its task again on its branch from those commits.
 
 ## Brief
 
@@ -329,6 +330,7 @@ human asks for one, with `ocnus linear new`.
 A space's chat starts a card only when the human tells it to, with `ocnus task new`, and never by itself, and a Dashboard chat starts none.
 A card a chat starts opens in its space without Herdr showing it, so that Herdr keeps showing the chat.
 Either chat changes a card's type, title or description only when the human asks, and only a card they name, whatever its status, with `ocnus linear type` and `ocnus linear edit`, which keeps a written-up card's sections as they are.
+Either chat comments on a card and relates it to other cards only when the human asks, with `ocnus linear comment` and `ocnus linear relate`, and searches every card, done ones too, with `ocnus linear search`, to find whether one exists already.
 Neither closes, resumes or restarts a card's session, nor answers an agent: the Orchestrate chat beside it does.
 The Dashboard's chats are no space's: `ocnus brainstorm --dashboard` finds or starts them, in the Dashboard's folder and in a tab of its Herdr space, and the `vibe` layout shows them while the Dashboard shows.
 Each knows every space's repos and teams, and asks which space a card belongs to before it makes one.

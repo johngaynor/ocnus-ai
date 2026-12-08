@@ -24,9 +24,10 @@ ocnus task ready <space>
   In a team that maps a move, the first goes by what ocnus recorded on this machine, not by the card's status: your approval of the card, or of the card it was sliced from, is recorded, and the card's start is not, whatever status the team's map has put it in (see [Setting up a machine: team moves](../setting-up/team-moves.md)).
   So a card of such a team in Todo with no approval recorded is never started, and its line says that no approval of it is recorded, while an approved one that its map left in Backlog is.
   A card of such a team that blocks another is done once ocnus has recorded its merge, too, wherever its map has put it, such as Ready to Deploy, and a sliced card once the merge of its last open slice is recorded.
-- **A sliced card starts through a slice.**
-  A ready card that has sub-issues starts through the first one, in the order they were made, that is not started, done or canceled, as breakdown picks one.
-  That slice has to be approved, with a Specification and a Plan of its own, and `task start` still holds it while a card that blocks it is not done.
+- **A sliced card starts through its slices.**
+  A ready card that has sub-issues starts through each one that is not started, done or canceled, in the order they were made, each in a task of its own, as breakdown starts them.
+  Each slice has to be approved, with a Specification and a Plan of its own, and `task start` still holds it while a card that blocks it is not done, such as a slice of the same card that it needs.
+  A slice that is not approved, or lacks a section, is named as a slice of the card, and the others still start.
   A slice that waits in its own right is judged as a card of its own, so the watch runs no `task start` for one it can see is not ready.
 - **It starts in the space of its team**: the merged card's own space when that space's teams hold the card's team, or else the one space that lists the team.
   A card whose team more than one other space lists is left, since the watch cannot tell which one you mean.
@@ -40,7 +41,7 @@ ocnus task ready <space>
   ```
   2026-03-02T10:14:09Z  pr         done, then merged      0s
       summary: Merged on GitHub: https://github.com/acme/api/pull/7. Recorded by ocnus's watch.
-      flags: ABC-123 was started; ABC-131 was started, the first open slice of ABC-130; ABC-124 was not started: ABC-121, in In Review, still blocks it (a comment on it in Linear says so); ABC-125 was not started: it has no Plan
+      flags: ABC-123 was started; ABC-131 was started, a slice of ABC-130; ABC-132 was not started, a slice of ABC-130: ABC-131, in Todo, blocks ABC-132; ABC-124 was not started: ABC-121, in In Review, still blocks it (a comment on it in Linear says so); ABC-125 was not started: it has no Plan
   ```
 
   A card that is started, done or canceled already does not wait, so it is not named.
@@ -60,7 +61,7 @@ ocnus task ready <space>
 
   Nothing is needed from you.
   A card that a canceled card blocks can never start by itself, since a canceled card is never done, so the comment asks you what to do.
-  It names the canceled card and how to go on: remove the relation in Linear, then start the card, through its first open slice when it was sliced, or cancel it.
+  It names the canceled card and how to go on: remove the relation in Linear, then start the card, through each of its open slices when it was sliced, or cancel it.
   Each card not done yet that blocks it too is named.
 
   ```

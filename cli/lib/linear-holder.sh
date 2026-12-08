@@ -21,7 +21,12 @@
 #   step, status, next
 #             the card's newest hand-off, which the subtitle says too
 #   repos     the repos the card's work is in, none for a card that has no
-#             branch, such as a write-up card
+#             branch, such as a write-up or research card: for a card
+#             handed over in its build phase, one for each worktree of its
+#             task, as {repo, branch, head, wip: true} for one whose commits
+#             the handover pushed to refs/ocnus/wip/<branch> on origin,
+#             head being the commit pushed, or {repo, branch, wip: false}
+#             for one with nothing its default branch lacks (handover.sh)
 #   log       the card's hand-offs, oldest first, as one string of JSON
 #             (log_export), so that Linear keeps it as it was given
 #

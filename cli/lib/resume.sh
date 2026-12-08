@@ -87,7 +87,9 @@ resume_folder() {
 # picked-up as $5 too, as the tab `task pickup` opens asks it (restart.sh),
 # the card has just come from another machine, whose sessions it did not
 # bring, so no session recorded here is asked for: the fresh one is the
-# card's first here. A card handed over to another machine, whose latest
+# card's first here. A research card's agent is in the task `task pickup`
+# made again for it, and a build agent in the build card's, on its branch,
+# found as for any card. A card handed over to another machine, whose latest
 # row here is its handover, is refused either way.
 #   resume_find <space> <card ID, in upper case> <the space's folder> [fresh [picked-up]]
 RESUME_WHY=''
@@ -118,31 +120,26 @@ resume_find() {
   kind=$(close_kind "$name" "$card")
   [ "$kind" != build ] || phase=build
   if [ "$picked" = picked-up ]; then
-    RESUME_KIND=$kind RESUME_SESSION='' RESUME_FOLDER=$dir RESUME_TAB=$card
-    [ "$kind" = write-up ] || {
-      RESUME_WHY="$card's session to start is its $kind session, and a card picked up from another machine starts in its write-up phase alone, for now."
-      RESUME_KIND='' RESUME_FOLDER='' RESUME_TAB=''
+    session=''
+  else
+    newest=$(newest_session "$name" "$card" "$phase") || {
+      RESUME_WHY="could not read the sessions recorded in $STORE, so $card's session could not be found."
       return 1
     }
-    return 0
+    [ -n "$newest" ] || {
+      RESUME_WHY="$card has no $kind session recorded, so there is no session to $verb: ocnus records the session of each agent task new or task build starts."
+      return 1
+    }
+    IFS=$SESSION_SEP read -r at phase harness session <<< "$newest"
+    [ "${harness##*/}" = claude ] && [ -n "$session" ] || {
+      RESUME_WHY="$card's $kind session runs on '$harness', whose sessions ocnus cannot $verb."
+      return 1
+    }
+    [ "$fresh" = fresh ] || session_transcript "$session" >/dev/null || {
+      RESUME_WHY="Claude Code no longer keeps the transcript of $card's $kind session, $session, so there is nothing to continue."
+      return 1
+    }
   fi
-  newest=$(newest_session "$name" "$card" "$phase") || {
-    RESUME_WHY="could not read the sessions recorded in $STORE, so $card's session could not be found."
-    return 1
-  }
-  [ -n "$newest" ] || {
-    RESUME_WHY="$card has no $kind session recorded, so there is no session to $verb: ocnus records the session of each agent task new or task build starts."
-    return 1
-  }
-  IFS=$SESSION_SEP read -r at phase harness session <<< "$newest"
-  [ "${harness##*/}" = claude ] && [ -n "$session" ] || {
-    RESUME_WHY="$card's $kind session runs on '$harness', whose sessions ocnus cannot $verb."
-    return 1
-  }
-  [ "$fresh" = fresh ] || session_transcript "$session" >/dev/null || {
-    RESUME_WHY="Claude Code no longer keeps the transcript of $card's $kind session, $session, so there is nothing to continue."
-    return 1
-  }
   RESUME_KIND=$kind RESUME_SESSION=$session RESUME_FOLDER=$dir RESUME_TAB=$card
   [ "$kind" != write-up ] || return 0
   # A research card's agent works in its task, and a build agent in the

@@ -3,15 +3,18 @@
 
 # Whether a path in the repo is still something ocnus links: a mod
 # folder while it holds a mod.json, a skill folder while it holds a SKILL.md,
-# and anything else, such as a layout or a profile, while it is there. On a
-# clone, git leaves a removed mod's folder behind when it still holds the
-# files herdr-app check writes, which herdr/.gitignore ignores. A path deeper
-# in a mod or skill folder is neither, so it only has to be there.
+# a layout or its picture while it is there and the layout is not left out
+# (layout_left_out, in layouts.sh), and anything else, such as a profile,
+# while it is there. On a clone, git leaves a removed mod's folder behind
+# when it still holds the files herdr-app check writes, which
+# herdr/.gitignore ignores. A path deeper in a mod or skill folder is
+# neither, so it only has to be there.
 is_linkable() {
   case $1 in
     "$REPO"/herdr/mods/*/* | "$REPO"/skills/*/*) [ -e "$1" ] ;;
     "$REPO"/herdr/mods/*) [ -f "$1/mod.json" ] ;;
     "$REPO"/skills/*) [ -f "$1/SKILL.md" ] ;;
+    "$REPO"/herdr/layouts/*.json | "$REPO"/herdr/layouts/*.svg) [ -e "$1" ] && ! layout_left_out "$(layout_of "$1")" ;;
     *) [ -e "$1" ] ;;
   esac
 }
@@ -20,7 +23,7 @@ is_linkable() {
 # tab-separated. They go in Herdr's folder. A layout's picture goes with it:
 # the .svg beside it that its "preview" names, which Herdr's Settings shows
 # for the layout and looks for in its own layouts folder. Nothing else in
-# herdr/layouts is linked.
+# herdr/layouts is linked, and neither is a layout left out, nor its picture.
 herdr_wanted() {
   local m l
   for m in "$REPO"/herdr/mods/*/; do
@@ -30,6 +33,7 @@ herdr_wanted() {
   done
   for l in "$REPO"/herdr/layouts/*.json "$REPO"/herdr/layouts/*.svg; do
     [ -f "$l" ] || continue
+    is_linkable "$l" || continue
     printf '%s\t%s\n' "$l" "$APP_HOME/layouts/${l##*/}"
   done
 }
@@ -94,10 +98,10 @@ link_all() {
 }
 
 # Remove links that point into this repo at something it no longer links (a
-# mod, layout, skill or profile that was deleted or renamed upstream). A
-# folder left behind stays in the repo; only its link goes. Before Herdr's
-# first run its folder is not there: its patterns match nothing, which is no
-# link, so only the skills and profiles are looked at.
+# mod, layout, skill or profile that was deleted or renamed upstream, or a
+# layout left out). A folder left behind stays in the repo; only its link
+# goes. Before Herdr's first run its folder is not there: its patterns match
+# nothing, which is no link, so only the skills and profiles are looked at.
 prune() {
   local dst target why
   for dst in "$APP_HOME"/mods/* "$APP_HOME"/layouts/* "$SKILLS_HOME"/* "$AGENTS_HOME"/*; do
@@ -107,6 +111,8 @@ prune() {
     is_linkable "$target" && continue
     if [ ! -e "$target" ]; then
       why="no longer in the repo"
+    elif [[ $target == "$REPO"/herdr/layouts/* ]]; then
+      why="left out: ocnus install chooses the layouts"
     else
       # Only a mod or a skill folder can be there and not be linked.
       case $target in "$REPO"/skills/*) why=SKILL.md ;; *) why=mod.json ;; esac
@@ -158,6 +164,9 @@ unlink_all() {
 # switches to Herdr's own main layout and stays there, since switching back
 # to a layout that is gone would fail. Any other is switched away and back,
 # so that Herdr drops ocnus's mods from it.
+# Without leave, a layout showing that is left out, and has no file in
+# Herdr's layouts folder any more, as when install has just left it out, is
+# switched to default for the same reason: default is never left out.
 #   refresh_herdr [leave]
 refresh_herdr() {
   local leave=${1:-} current file
@@ -176,6 +185,14 @@ refresh_herdr() {
       say "  switched Herdr to its own layout, main, since '$current' was ocnus's"
     else
       note "  could not switch Herdr away from '$current', which was ocnus's; pick another layout with ctrl-shift-l"
+    fi
+    return 0
+  fi
+  if [ -z "$leave" ] && [ ! -e "$file" ] && [ ! -L "$file" ] && layout_left_out "$current"; then
+    if herdr_app do layout.switch "{\"name\":\"$LAYOUT_ALWAYS\"}" >/dev/null 2>&1; then
+      say "  switched Herdr to $LAYOUT_ALWAYS, since '$current' is left out"
+    else
+      note "  could not switch Herdr away from '$current', which is left out; pick $LAYOUT_ALWAYS from the Layout dropdown or press ctrl-shift-l"
     fi
     return 0
   fi

@@ -12,7 +12,10 @@ usage() {
 ocnus: set up and maintain this machine from the ocnus repo
 
 Usage:
-  ocnus install            first-time setup: link everything into the tools on this machine
+  ocnus install [--leave-out <layout>,...|none]
+                                       first-time setup: link everything into the tools on this
+                                       machine, but the Herdr layouts left out, which it keeps for
+                                       update and status (--leave-out none: link every layout)
   ocnus update [--next] [--no-pull]
                                        get the latest ocnus, link anything new, drop stale links,
                                        refresh Herdr: on an npm install, what the channel says
@@ -91,13 +94,18 @@ Usage:
   ocnus task restart <space> <card>    end the card's Claude Code session in its tab once its agent's
                                        turn has ended, and start a fresh session there on the
                                        profile its phase has now, carrying on from its latest hand-off
-  ocnus task handover <space> <card>   hand a card in its write-up phase over to another machine:
-                                       put its agent's session away once its turn ends, and write
-                                       the card's whole hand-off log into an ocnus attachment on the
-                                       card in Linear, released by this machine
-  ocnus task pickup <space> <card>     pick up a card another machine handed over: hold it here in
-                                       Linear, add its hand-offs to this machine's, and open its tab
-                                       with a fresh agent that carries on from its latest hand-off
+  ocnus task handover <space> <card>   hand a card over to another machine, in its write-up phase
+                                       or in its build phase until its pull requests open: put its
+                                       agent's session away once its turn ends, push a build card's
+                                       commits to refs/ocnus/wip/<branch> on origin, write the
+                                       card's whole hand-off log into an ocnus attachment on the
+                                       card in Linear, released by this machine, and throw a
+                                       research or build card's task away
+  ocnus task pickup <space> <card>     pick up a card another machine handed over: make a research
+                                       card's task again, or a build card's on its branch from
+                                       origin, hold it here in Linear, add its hand-offs to this
+                                       machine's, and open its tab with a fresh agent that carries
+                                       on from its latest hand-off
   ocnus task finish <space> <card>     end a task whose work has merged: remove its worktrees,
                                        its branch in each repo and its folder, and close its tab
   ocnus task merges [--once | --wake]  ocnus's watch on the merges: record the merge of each card
@@ -182,6 +190,18 @@ Usage:
                                        off its stack on GitHub, rebase its own commits onto the
                                        default branch, push a branch GitHub has, with lease, move
                                        its pull request there, and drop its stack record
+  ocnus pr check <space> <card>        say whether GitHub can be asked, with gh signed in, and give
+                                       each repo of the card's task on GitHub, its default branch,
+                                       and for a stacked repo the slice below's pull request
+  ocnus pr open <space> <card> <repo> --base <branch> --title <title> --body-file <file>
+                                       open a pull request from the branch of the task's worktree
+                                       <repo> into the base, never as a draft, or update the one
+                                       open on that branch, and print its link
+  ocnus pr view <url> [--json]         show a pull request: its title, state, branches, whether it
+                                       is in conflict, its commits and its description (--json
+                                       for programs)
+  ocnus pr diff <url>                  print a pull request's diff
+  ocnus pr close <url>                 close a pull request without merging it, keeping its branch
   ocnus brainstorm <space> [--new | --close <chat> | --show <chat>] [--json]
                                        find the space's Brainstorm chats, Claude chats outside the
                                        card flow that the vibe layout shows as tabs, or start one
@@ -485,6 +505,7 @@ case ${1:-help} in
   uninstall) shift; cmd_uninstall "$@" ;;
   space) shift; cmd_space "$@" ;;
   task) shift; cmd_task "$@" ;;
+  pr) shift; cmd_pr "$@" ;;
   linear) shift; cmd_linear "$@" ;;
   profile) shift; cmd_profile "$@" ;;
   tests) shift; cmd_tests "$@" ;;

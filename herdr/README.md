@@ -32,6 +32,7 @@ Shared setup for the [Herdr](https://herdr.dev) desktop app: mods (panels) and l
 - [How it works](guide/how-it-works.md)
 - [ocnus's variables](guide/ocnuss-variables.md)
 - [Setting up a machine](../guide/setting-up/install.md)
+- [Setting up a machine: the layouts](../guide/setting-up/layouts.md)
 - [What a repo provides](guide/what-a-repo-provides.md)
 
 ## Tasks
