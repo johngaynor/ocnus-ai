@@ -169,7 +169,7 @@ WRITE_QUERY='mutation { issueUpdate(id: "00000000-0000-0000-0000-000000000000", 
 
 # What is said of a key that can read cards but not change them, by `status`
 # as a problem and by `linear key` once it has saved such a key.
-NO_WRITE_WHY="The key can read cards but not change them, so linear type, linear section, linear slices, linear block, linear move and linear comment fail with it. Make a key with Write permission in $KEY_PLACE, then save it with: ocnus linear key"
+NO_WRITE_WHY="The key can read cards but not change them, so linear type, linear section, linear slices, linear block, linear move, linear comment, linear relate and linear unrelate fail with it. Make a key with Write permission in $KEY_PLACE, then save it with: ocnus linear key"
 
 # How Linear's answer to WRITE_QUERY reads, as one word and what follows it:
 #   cannot  a refusal: an error of type or code forbidden, or one whose

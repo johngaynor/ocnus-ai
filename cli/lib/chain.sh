@@ -52,9 +52,10 @@
 #     records its start, or the human's answer, which `task answer` records
 #     as start answered (asks.sh), ends the wait.
 #
-# Nothing removes a relation: ocnus has no way to. The catch-up comments on
-# nothing and records nothing, so that a card that waits is not told the same
-# every half hour.
+# Nothing removes a blocker: ocnus has no way to, and `linear unrelate`
+# (linear-relate.sh) removes only a link of the kind related. The catch-up
+# comments on nothing and records nothing, so that a card that waits is not
+# told the same every half hour.
 #
 # The chain is on unless the settings file says "chain": false (settings.sh),
 # which `ocnus chain off` writes. Off, the watch starts no card, at a merge
