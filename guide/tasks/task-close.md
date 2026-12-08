@@ -38,16 +38,22 @@ ocnus task close <space> <card> --task
   While it is blocked on a person or hit an error, it checks every 5 seconds.
   It waits however long that takes.
 - **Then it ends the session with `/exit`**, sent with `hc send`, and checks every second, for up to 30 seconds, until the tab's own shell is back in the foreground with no status.
+  It sends `/exit` without `$HC_TERMINAL_ID`, the terminal it runs in, so that Claude Code reads it as the command whatever terminal runs `task close`, such as a Brainstorm chat's.
+  hc marks text sent from an agent's terminal as a message from that terminal, as `<hc from="t6">/exit</hc>`, which Claude Code answers in words instead of exiting.
+  When the agent begins a turn on `/exit` all the same, as one that took it as a message does, it says so at once, without the 30 seconds.
+  When hc refuses `/exit`, it says hc's reason.
   The tab's command is the login-shell wrapper that `task new` gives it, so a shell is left there once the agent exits.
 - **Then it closes the tab**, as `task finish` closes a task's: with the app open, the tab of that name, with `tab.close`; then, with the app open or closed, each terminal still labelled for it in herdr-core, with `hc kill`, which covers a tab the app shows under another name.
   Opening the app after that shows no tab for it.
 - **A build session's task stays as it was.**
   Its folder, its worktrees and its branch are left for `task finish`, or for you, and nothing is recorded, so the card stays where it is in Linear and in `task log`.
-  With its task's tab closed the card is no longer running, so its row leaves Agents.
+  With its task's tab closed the card is no longer running, so its row leaves Agents, unless the card is then parked.
 - **The clean exit archives the session in the Claude app.**
   With Remote Control on, Claude Code archives its session in the Claude app's list as it exits.
-  `hc kill` hangs up and then escalates, which can skip that, so it never ends a live agent: when the agent has not exited 30 seconds after `/exit`, or a terminal in the tab runs a program that reports no status, or that hc cannot answer for, it ends nothing and leaves the tab open, saying so, and exits non-zero.
+  `hc kill` hangs up and then escalates, which can skip that, so it never ends a live agent: when the agent has not exited 30 seconds after `/exit`, has begun a turn on it or was not sent it, or a terminal in the tab runs a program that reports no status, or that hc cannot answer for, it ends nothing and leaves the tab open, saying so, and exits non-zero.
   The session's transcript is not touched, so `claude --resume` still opens it.
+- **A card that waits on you is parked once its tab has closed**, as one waiting on your answer, your approval or your merge, since ocnus can continue the session put away (see [Tasks: `task resume`](task-resume.md)).
+  Its row stays in Agents in the card list, with its word and without Close, and `task answer`, `task resume`, ocnus's watch or a click on its row brings the session back.
 - **Only the session's own tab** is put away.
   For a write-up session, the build tab, other cards' write-up tabs and the terminal `task start` was run in stay open, and a card with no write-up tab open starts as before.
   For a build session, the card's write-up tab, when it is still open, and every other card's tabs stay open.

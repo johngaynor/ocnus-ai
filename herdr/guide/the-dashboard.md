@@ -48,13 +48,13 @@ In the card list and Needs you, only a click that opens a card's agent leaves th
 - **The Step counts section** has each space's name over its eight steps, with their dots and counts (see [The `step-counts` mod](mods/step-counts.md)).
   The layouts give the section room for one space, so on the Dashboard it scrolls.
 - **The card list**, on `vibe` and `showcase`, has each space's cards under its name, as that space's own card list has them (see [The `card-list` mod](mods/card-list.md)).
-  Agents has the cards running in each space, and leaves out a space with none; Linear has each space's open cards, or why they could not be listed, in the words of `task ls`.
+  Agents has the cards running or parked in each space, and leaves out a space with none; Linear has each space's open cards, or why they could not be listed, in the words of `task ls`.
   The toggle's counts are every space's added up.
   Start starts a card in its own space and Close puts its session away there.
-  A click on a running card's row shows the card's space with its agent opened.
+  A click on a running card's row shows the card's space with its agent opened, and a click on a parked card's row resumes its agent first.
 - **Needs you**, on `vibe` and `showcase`, has the questions that wait on you in every space, from `ocnus task asks --all --json`, each space's under its name, as that space's own Needs you has them, and leaves out a space with none (see [The `needs-you` mod](mods/needs-you.md)).
   A click on an option answers the question in its own space and shows `✓ Sent:` as it does there.
-  `Brief me & open →` and Something else show the card's space with its agent opened.
+  `Brief me & open →` and Something else show the card's space with its agent opened, a parked card's resumed first.
   The heading counts every space's questions.
 - **Brainstorm**, on `vibe`, has the Dashboard's own Brainstorm chats in its row of tabs, which are no space's, with `+` and × as in a space, from `ocnus brainstorm --dashboard --json` (see [The Dashboard's chats](../../guide/tasks/the-brainstorm-chat.md#the-dashboards-chats)).
   Each knows every space's repos and teams, and asks which space a card belongs to before it makes one.
@@ -64,11 +64,12 @@ In the card list and Needs you, only a click that opens a card's agent leaves th
 
 In the card list and Needs you, three clicks leave the Dashboard for a card's own space, with the card's agent opened there, as the same click opens it in that space:
 
-- **A click on a running card's row in the card list**, on `vibe` and `showcase`, or on the row of a parent card that is running.
+- **A click on a running or parked card's row in the card list**, on `vibe` and `showcase`, or on the row of a parent card that is running or parked.
 - **`Brief me & open →`** on a question in Needs you.
 - **Something else** on a question in Needs you.
 
 Each sets the card as the one whose agent is open, then shows its space the way a click on that space in the Ocnus spaces panel does, so on `vibe` the Brainstorm chat's block is hidden first and the space stays (see [The `ocnus-spaces` mod](mods/ocnus-spaces.md)).
+For a parked card, which waits on you with no agent running, each first runs `ocnus task resume <space> <card> --no-focus`, which opens the card's tab without Herdr showing it, and leaves the Dashboard only once that is done; when ocnus cannot resume it, the Dashboard stays, with what ocnus said.
 There, Needs you shows the opened agent, and `← Needs you` or Esc goes back to that space's own list.
 A space that is not open in Herdr is opened first, with `ocnus space open`, and shown a moment after the command has answered.
 When it cannot be opened, a notification says what ocnus said, and the Dashboard stays.

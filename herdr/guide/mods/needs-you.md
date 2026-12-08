@@ -40,6 +40,12 @@ An agent with no question waiting is not in it.
   A click on it answers nothing and runs no command: it sets Herdr's shared value `ocnus.open` to `{space, card}`, which opens that agent on its conversation, where you answer in your own words (see [The opened agent](#the-opened-agent)).
   When the agent's own last option is Something else, in any case, it shows once, as that row.
 - **Each question has `Brief me & open →`** under it, which opens its agent as Something else does, and answers nothing.
+- **A parked card's agent is resumed first.**
+  A card is parked when it waits on you with no agent running, its tab closed or holding only its own shell, and ocnus can continue its agent's Claude Code session, as `task asks --json` gives it in `parked` (see [Tasks: `task asks`](../../../guide/tasks/task-asks.md)).
+  For a question of such a card, Something else and `Brief me & open →` run `ocnus task resume <space> <card>` first, which opens the card's tab again and continues its agent's session there (see [Tasks: `task resume`](../../../guide/tasks/task-resume.md)), and open the agent once that is done, so that you answer it in your own words in its conversation.
+  One card resumes at a time.
+  When ocnus cannot resume the card, as when Claude Code no longer keeps its session's transcript, the question shows what `task resume` said, with its buttons or rows under it, as a refused answer does, and nothing opens.
+  An option's button or row answers a parked card as it answers any other, and `task answer` resumes the card with the answer (see [Tasks: `task answer`](../../../guide/tasks/task-answer.md)).
 - **A click on any other button or row answers its question,** with `ocnus task answer <space> <card> <question> <option>`.
   From the click, the question shows the choice beside a spinner in place of its buttons or rows, and takes no second answer.
   Once the command exits zero, which is once ocnus says the agent, the prompt's hook or GitHub took the answer, it shows `✓ Sent:` and the choice until ocnus no longer lists the question.
@@ -78,6 +84,7 @@ It is a second view of the `needs-you` mod, so `vibe.json` holds nothing more fo
 
 - **Open an agent** with a click on a running card in the card list, with `Brief me & open →` under a question in Needs you, or with Something else on an agent's own list of options.
   Each sets Herdr's shared value `ocnus.open` to `{space, card}`, and the opened agent shows the card it names while it is a card of the space that is showing.
+  For a parked card, each of them resumes the card's agent with `ocnus task resume <space> <card>` first, and opens it once that is done, so that its conversation is the agent's own again.
   A click on another running card opens that one in its place.
   While another space shows, Needs you shows that space's questions.
 - **The header** has `← Needs you`, the card's ID and title, its status as its row in the card list shows it, a link to each of its pull requests, named by its repo and number, such as `acme/api#7 ↗`, which opens it in your browser, or `No PR yet` before it has one, and the eight steps by name, in order: define, plan, breakdown, start, refresh, build, review and pr.
@@ -236,6 +243,7 @@ While the Dashboard shows, Needs you has the questions that wait on you in every
 - **A click on an option answers the question in its own space**, with `ocnus task answer <space> <card> <question> <option>`, and shows `✓ Sent:` as it does there, with the Dashboard still showing.
 - **`Brief me & open →` and Something else show the card's space**, with its agent opened, as they open it there (see [Opening an agent from it](../the-dashboard.md#opening-an-agent-from-it)).
   Each sets the card as the one whose agent is open, then shows its space as a click on that space in the Ocnus spaces panel does, with `ocnus space open` first for a space that is not open in Herdr.
+  For a parked card, each runs `ocnus task resume <space> <card> --no-focus` first, which opens the card's tab without Herdr showing it, and shows its space once that is done.
   No other click leaves the Dashboard, and the opened agent never shows on the Dashboard itself.
 - **The heading counts every space's questions.**
 - **It tells the Dashboard by its folder**, the one `ocnus space ls --json` gives under the key `dashboard`, as it tells a space by the space's folder.

@@ -56,15 +56,21 @@ EOF
 #                    .after-wait.json, over $TMP/hc-get-<t>.json when it is
 #                    there: what hc shows once the agent has exited, or once
 #                    its turn has ended. A send fails, as hc refusing it,
-#                    while $TMP/hc-send-fails exists.
+#                    with hc's reason, while $TMP/hc-send-fails exists.
+#                    Otherwise it prints hc's result, whose started, whether
+#                    the agent began a turn on the text, is true while
+#                    $TMP/hc-send-starts exists, as when it took /exit as a
+#                    message, and false otherwise.
 #   label, keep, kill
 #                    by doing nothing
 # and fails as hc does for anything else. The environment each call sees goes
-# in hc-env.log (see in_claude_session).
+# in hc-env.log (see in_claude_session), and the HC_TERMINAL_ID it sees on a
+# line of hc-callers.log (hc_callers).
 stub_core() {
   { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/hc"
 printf '%s\n' "$*" >> "$T/hc-calls.log"
 { printf '@@ %s\n' "${*:1:2}"; env; } >> "$T/hc-env.log"
+printf '%s %s\n' "${*:1:2}" "${HC_TERMINAL_ID:--}" >> "$T/hc-callers.log"
 case $1 in
   server)
     case ${2:-} in
@@ -122,6 +128,11 @@ case $1 in
       exit 1
     fi
     [ ! -f "$T/hc-get-${2:-}.after-$1.json" ] || mv "$T/hc-get-$2.after-$1.json" "$T/hc-get-$2.json"
+    if [ "$1" = send ]; then
+      started=false
+      [ ! -e "$T/hc-send-starts" ] || started=true
+      printf '{"turn":1,"status":"idle","started":%s}\n' "$started"
+    fi
     exit 0 ;;
   label | keep | kill) exit 0 ;;
 esac
@@ -155,6 +166,19 @@ hc_run_label() {
   jq -r --arg k "$1" '. as $a | [range(0; index("--")) | select($a[.] == "--label") | $a[. + 1]]
     | map(select(startswith($k + "="))) | (.[0] // "") | ltrimstr($k + "=")' "$TMP/hc-run.json" 2>/dev/null
 }
+# Each call stub_core's hc was given, in order, a line each: its first two
+# arguments, then the HC_TERMINAL_ID it saw, or - for none. hc marks text
+# sent from the terminal that variable names as a message from that
+# terminal, so a send that must be read as a command sees none. A line of
+# its own for each call, since hc-env.log mixes up the blocks of two calls
+# made at once, as a send in the background and a get are.
+hc_callers() { cat "$TMP/hc-callers.log" 2>/dev/null; }
+# The terminal each send went to, and the HC_TERMINAL_ID it saw, or - for
+# none, a line each, as hc_callers prints them.
+send_callers() { hc_callers | grep '^send ' || true; }
+# Start hc_callers afresh.
+callers_afresh() { rm -f "$TMP/hc-callers.log"; }
+
 # The calls that started ocnus's watch on the merges, from every `hc run`
 # made, one line each, as JSON lists of their arguments.
 merges_runs() { grep -F '"ocnus-merges"' "$TMP/hc-runs.jsonl" 2>/dev/null || true; }

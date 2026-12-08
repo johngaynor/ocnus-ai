@@ -631,6 +631,116 @@ case_log_gives_no_word_to_a_card_that_is_not_running() {
   shows_are 'its pull requests waiting, no hc' ABC-6 'pr false Stuck stuck 0'
 }
 
+# The session IDs of ABC-122's write-up agent and of its build agent, as
+# `task new` and `task build` would have chosen them.
+PARKED_WRITE=44444444-4444-4444-8444-444444444444
+PARKED_BUILD=55555555-5555-4555-8555-555555555555
+
+# Read demo's list again, into $out, and fail unless ABC-122's parked, the
+# state of its agent, null with none, and its close are $2, a space between.
+# $1 says what the case is.
+parked_is() {
+  out=$("$E" task log demo --json) || { fail "$1: task log --json exited non-zero: $out"; return; }
+  local got
+  got=$(j "$CARD | \"\(.parked) \(.agent.state // null) \(.close)\"")
+  [ "$got" = "$2" ] || fail "$1: ABC-122's parked, agent state and close are '$got', not '$2'"
+}
+
+# A parked card, whose question waits with no agent running and whose
+# session ocnus can continue (card_parked, in resume.sh), is parked in the
+# list's JSON: not running, with no agent state and no Close, and with its
+# question's word, Asking or Approve?, so that the card list keeps it in
+# Agents and resumes it with a click. Its tab is closed, or holds only its
+# own shell, which once made the card running with Close. The plain list
+# says it waits on the human. A card whose agent is in its tab, whose
+# session's transcript Claude Code no longer keeps, with no claude to
+# continue it in, or with Herdr's tabs not read, is not parked, and shows as
+# before. Before this change the list had no parked.
+case_log_gives_a_parked_card_its_question_word() {
+  planning
+  stub claude
+  stub_hc_status
+  asks_at 2026-01-01T10:02:00Z plan 'show them | hide them'
+  session_at ABC-122 write-up "$PARKED_WRITE" 10:00:00
+  local kept
+  kept=$(write_transcript "$PARKED_WRITE" "$P/demo")
+  herdr_tabs 1:t5
+  parked_is 'a question, its tab closed' 'true null false'
+  shows_are 'a question, its tab closed' ABC-122 'plan false Asking needs-human 1'
+  j_is '[.cards[] | .parked | type] | unique | join(" ")' boolean
+  herdr_tabs ABC-122:t1
+  hc_term t1 none '' shell
+  parked_is 'a question, its own shell in its tab' 'true null false'
+  shows_are 'a question, its own shell in its tab' ABC-122 'plan false Asking needs-human 1'
+  hc_term t1 idle
+  parked_is 'a question, its agent idle in its tab' 'false null true'
+  shows_are 'a question, its agent idle in its tab' ABC-122 'plan true Asking needs-human 1'
+  herdr_tabs 1:t5
+  asks_at 2026-01-01T10:03:00Z breakdown "$APPROVE"
+  parked_is 'the approval, its tab closed' 'true null false'
+  shows_are 'the approval, its tab closed' ABC-122 'breakdown false Approve? needs-human 1'
+  out=$("$E" task log demo) || fail "task log exited non-zero: $out"
+  log_has '^ABC-122 +waiting on the human +for '
+  rm -f "$TMP/bin/claude"
+  parked_is 'no claude on the PATH' 'false null false'
+  stub claude
+  rm -f "$TMP/bin/hc"
+  parked_is "Herdr's tabs not read" 'false null false'
+  stub_hc_status
+  parked_is 'its tabs read again' 'true null false'
+  rm -f "$kept"
+  parked_is 'its transcript gone' 'false null false'
+  shows_are 'its transcript gone' ABC-122 'breakdown false Approve? needs-human 1'
+}
+
+# A parked card whose pull requests wait on the human is parked with Merge?,
+# and no agent state, while they are open or ready to merge, as ocnus's
+# watch says, with its tab closed or holding only its own shell: the plain
+# list and its own log say it waits on the human. While the watch saw one
+# closed without merging or in conflict, it is Stuck, closed or in conflict
+# with no agent running, as any card with no agent running is, though still
+# parked, until the watch has resumed it; so is it with nothing watching
+# them. A card whose session cannot be continued is not parked: one closed
+# is Stuck, as before. The profiles are linked, so that nothing stops the
+# watch from resuming it.
+case_log_words_a_parked_cards_pull_requests_that_wait_on_the_human() {
+  pr_waits
+  "$E" install >/dev/null || fail "install exited non-zero"
+  stub claude
+  q "update handoffs set options = '$MERGE' where card = 'ABC-122' and step = 'pr' and status = 'needs-human';"
+  mkdir -p "$P/demo/tasks/abc-122-fix-it"
+  session_at ABC-122 build "$PARKED_BUILD" 11:00:00
+  local kept
+  kept=$(write_transcript "$PARKED_BUILD" "$P/demo/tasks/abc-122-fix-it")
+  merges_alive 10
+  local tab
+  for tab in closed shell; do
+    pr_tab "$tab"
+    merges_file demo ABC-122 10 open
+    parked_is "open, tab $tab" 'true null false'
+    shows_are "open, tab $tab" ABC-122 'pr false Merge? needs-human 2'
+    pr_as_today "open, tab $tab"
+    merges_file demo ABC-122 10 ready
+    parked_is "ready, tab $tab" 'true null false'
+    shows_are "ready, tab $tab" ABC-122 'pr false Merge? ready 2'
+    merges_file demo ABC-122 10 "closed $API7"
+    parked_is "closed, tab $tab" 'true closed false'
+    shows_are "closed, tab $tab" ABC-122 'pr false Stuck stuck 0'
+    merges_file demo ABC-122 10 "conflict $API7"
+    parked_is "in conflict, tab $tab" 'true conflict false'
+    shows_are "in conflict, tab $tab" ABC-122 'pr false Stuck stuck 0'
+  done
+  pr_tab closed
+  merges_alive 600
+  parked_is 'ready, the watch stopped' 'true unwatched false'
+  shows_are 'ready, the watch stopped' ABC-122 'pr false Stuck stuck 0'
+  merges_alive 10
+  merges_file demo ABC-122 10 "closed $API7"
+  rm -f "$kept"
+  parked_is 'closed, its transcript gone' 'false closed false'
+  shows_are 'closed, its transcript gone' ABC-122 'pr false Stuck stuck 0'
+}
+
 # Read demo's list again, into $out, and fail unless ABC-122's closing and
 # close are $2, a space between. $1 says what the case is.
 closes_are() {
@@ -930,6 +1040,38 @@ and not:
 $want"
 }
 
+# Agents has a row for a parked card too, which waits on the human with no
+# agent running and a session ocnus can continue, as `task log --json` gives
+# it parked: order.js gives it in its order of need among the running cards,
+# under the card it is built on, and with a card built on it under it, as it
+# gives a running card. A card neither running nor parked, and one whose
+# parked is anything but true, has none. Before this change only a running
+# card had a row.
+case_card_list_lists_a_parked_card_in_agents() {
+  local out want
+  out=$(order_js '
+    const card = (card, need, how = "running", below = null) =>
+      ({ card, need, below, running: how === "running", parked: how === "parked" });
+    const show = (cards) => agentOrder(cards)
+      .map((r) => r.c.card + "@" + r.depth + (r.on === null ? "" : "(on " + r.on + ")")).join(" ");
+    console.log("need:", show([card("ABC-1", 3), card("ABC-2", 1, "parked"), card("ABC-3", 2, "parked"), card("ABC-4", 0),
+      card("ABC-5", 1, "neither")]));
+    console.log("stack:", [
+      [card("ABC-11", 3), card("ABC-12", 1, "parked", "ABC-11")],
+      [card("ABC-11", 1, "parked"), card("ABC-12", 3, "running", "ABC-11")],
+      [card("ABC-11", 1, "neither"), card("ABC-12", 1, "parked", "ABC-11")],
+    ].map(show).join(" | "));
+    console.log("not parked:", show([{ card: "ABC-7", need: 1, running: false, parked: "yes" },
+      { card: "ABC-8", need: 1, running: false }]) || "none");') || { fail "$out"; return; }
+  want='need: ABC-4@0 ABC-2@0 ABC-3@0 ABC-1@0
+stack: ABC-11@0 ABC-12@1 | ABC-11@0 ABC-12@1 | ABC-12@0(on ABC-11)
+not parked: none'
+  [ "$out" = "$want" ] || fail "order.js did not give a parked card its row in Agents. It gave:
+$out
+and not:
+$want"
+}
+
 # The card list draws what `ocnus task ls <space> --json` and `ocnus task
 # log <space> --json` give for the space that is showing, joined by card ID,
 # and holds no rules of its own: outside the sample `herdr-app check` draws,
@@ -945,10 +1087,15 @@ $want"
 # and it imports nothing; the mod runs no stack command for it. The card
 # list looks every 2 seconds, reads the log again every 6 and at once when
 # Herdr's tabs in the space have changed, the cards every 60 and for another
-# space, and nothing while the window is hidden. Only a running card's row
-# has a click, which sets the shared value ocnus.open, and the selected row
-# is the one that value names. It runs task new only in start(), one card at
-# a time, saying Starting… and with a notification when it fails, and offers
+# space, and nothing while the window is hidden. Only a running or parked
+# card's row has a click, which sets the shared value ocnus.open, and the
+# selected row is the one that value names. A parked card's row, which the
+# log gives parked, runs `task resume` for its card first, in resumeAgent()
+# alone, one card at a time, with --no-focus on the Dashboard and no
+# fallback, and sets ocnus.open only once it has exited 0, with a
+# notification in ocnus's words when it fails. It runs task new only in
+# start(), one card at a time, saying Starting… and with a notification
+# when it fails, and offers
 # Start only for a card of a status of type triage or backlog. It offers
 # Close only on a row of Agents whose card the log says can be closed, runs
 # task close --detach only in closeCard(), one card at a time, with a
@@ -959,8 +1106,12 @@ $want"
 # for a space that is not an ocnus space, an ocnus too old, no card running
 # and no open card, and when task ls fails, Linear shows what it said and
 # Agents still draws. Each mark has the colour the Step counts section gives
-# it. The sample holds every word and mark, the rows the README names, a
-# stack of three and a card built on one that is not running.
+# it. In Linear, a slice's row, running or not, has its stack's line from
+# task ls's stack field under its title: the slice it is built on, whether
+# its pull request is in a stack on GitHub, a change on its way up, and, in
+# green, that it can be merged now. The sample holds every word and mark,
+# the rows the README names, a stack of three, a card built on one that is
+# not running, a parked card and a stack in Linear.
 # While the Dashboard shows, which it tells by the folder `space ls --json`
 # gives under the key dashboard, it reads `task ls --all --json` and `task
 # log --all --json`, on the same timers, and at once when Herdr's tabs in
@@ -973,7 +1124,8 @@ $want"
 # Dashboard with two spaces and one whose cards could not be listed.
 #
 # A click on a running card's row, or on a running parent's, runs
-# openAgent(), which sets ocnus.open first and then, only while the
+# openAgent(), as a parked card's does once its resume has exited 0, which
+# sets ocnus.open first and then, only while the
 # Dashboard shows, shows the card's space as the Ocnus spaces panel's pick()
 # shows a space: the commands show.js gives for the Herdr space at the
 # space's folder, or, when Herdr has none, `ocnus space open` and, once it
@@ -1022,8 +1174,8 @@ case_card_list_mod_asks_ocnus() {
   # nothing. main.js makes a row for each card it gives, and drops none.
   order=$(grep -v '^ *//' "$CARD_LIST/order.js")
   part=$(printf '%s\n' "$order" | awk '/^export function agentOrder\(/{ on = 1 } on { print } on && /^}$/{ exit }')
-  for want in 'c?.running === true' '.sort((a, b) => (a.need ?? 9) - (b.need ?? 9) || idOrder(a.card, b.card))' \
-    'c.below'; do
+  for want in '(c?.running === true || c?.parked === true)' \
+    '.sort((a, b) => (a.need ?? 9) - (b.need ?? 9) || idOrder(a.card, b.card))' 'c.below'; do
     case $part in *"$want"*) ;; *) fail "order.js's agentOrder() does not have: $want" ;; esac
   done
   ! grep -qE '^import |require\(|process\.' <<< "$order" ||
@@ -1031,7 +1183,11 @@ case_card_list_mod_asks_ocnus() {
   from=$(grep -v '^ *//' "$f" | sed -n 's/^import .* from "\(.*\)";$/\1/p' | LC_ALL=C sort | tr '\n' ' ')
   [ "$from" = './order.js ./show.js gpui-base gpui-kit herdr ' ] ||
     fail "main.js imports from something other than Herdr's modules, order.js and show.js: $from"
-  case $code in *below*) fail "main.js reads a card's below itself, which is order.js's to read: $(printf '%s\n' "$code" | grep -F below)" ;; esac
+  # The log's below, the card a running card is built on, is order.js's to
+  # read. stackLine() reads another: the below of the stack that task ls
+  # gives a card, which a slice's row in Linear names.
+  part=$(printf '%s\n' "$code" | awk '/^function stackLine\(/{ skip = 1 } !skip { print } skip && /^}$/{ skip = 0 }')
+  case $part in *below*) fail "main.js reads a card's below itself, which is order.js's to read: $(printf '%s\n' "$part" | grep -F below)" ;; esac
   case "$code$order" in *'"stack"'*) fail "the card list runs a stack command: the card each is built on is task log's to give" ;; esac
   part=$(printf '%s\n' "$code" | awk '/^function agentRows\(/{ on = 1 } on { print } on && /^}$/{ exit }')
   for want in 'return agentOrder(log.cards).map(({ c, depth, on }) => ({' \
@@ -1070,17 +1226,45 @@ case_card_list_mod_asks_ocnus() {
   done
   part=$(mod_method "$code" 'readCards(cx)')
   case $part in *'found.dashboard ? await this.readList(null)'*) ;; *) fail "readCards() does not read every space's cards on the Dashboard" ;; esac
-  # Only a running card's row has a click, and it opens the card's agent, on
-  # the Dashboard too.
-  [ "$(printf '%s\n' "$code" | grep -cxF '      .when(r.opens, (el) => el.on_click((_e, cx) => this.openAgent(space, r.id, cx)))')" = 2 ] &&
-    [ "$(printf '%s\n' "$code" | grep -cF 'this.openAgent(')" = 2 ] ||
-    fail "main.js does not open a card from its row and its parent's row alone: $(printf '%s\n' "$code" | grep -F 'openAgent(')"
+  # Only a running or parked card's row has a click, and it opens the card's
+  # agent, on the Dashboard too: a parked card's once `task resume` has
+  # resumed it.
+  [ "$(printf '%s\n' "$code" | grep -cxF '      .when(r.opens, (el) => el.on_click((_e, cx) => this.openRow(space, r, cx)))')" = 2 ] &&
+    [ "$(printf '%s\n' "$code" | grep -cF 'this.openRow(')" = 2 ] ||
+    fail "main.js does not open a card from its row and its parent's row alone: $(printf '%s\n' "$code" | grep -F 'openRow(')"
+  part=$(mod_method "$code" 'openRow(space, r, cx)')
+  [ "$(tr -d ' \n' <<<"$part")" = 'openRow(space,r,cx){if(r.resumes)this.resumeAgent(space,r.id,cx);elsethis.openAgent(space,r.id,cx);}' ] ||
+    fail "openRow() does not resume a parked card's row and open any other's: $part"
+  [ "$(printf '%s\n' "$code" | grep -cF 'this.openAgent(')" = 2 ] && [ "$(printf '%s\n' "$code" | grep -cF 'this.resumeAgent(')" = 1 ] ||
+    fail "main.js opens a card other than from openRow() and resumeAgent(): $(printf '%s\n' "$code" | grep -F -e 'openAgent(' -e 'resumeAgent(')"
+  # A row resumes its card only when the log gives it parked.
+  [ "$(printf '%s\n' "$code" | grep -cF 'resumes:')" = 2 ] &&
+    printf '%s\n' "$code" | grep -qF 'opens: true, resumes: c.parked === true,' &&
+    printf '%s\n' "$code" | grep -qF 'resumes: c?.parked === true });' ||
+    fail "a row resumes its card other than when the log gives it parked: $(printf '%s\n' "$code" | grep -F 'resumes:')"
+  # resumeAgent(): task resume, one card at a time, with --no-focus on the
+  # Dashboard and no fallback, and ocnus.open set only once it has exited 0.
+  part=$(mod_method "$code" 'resumeAgent(space, id, cx)')
+  for want in 'if (this.resuming) return;' 'this.resuming = cardKey(space, id);' \
+    'const stay = this.onDashboard() ? ["--no-focus"] : [];' \
+    'const r = await this.ocnus(["task", "resume", space, id, ...stay], { timeout: RESUME_TIMEOUT_MS });' \
+    'if (r.code !== 0) failed = said(r)' 'failed = `Could not run ocnus: ' 'this.resuming = null;' \
+    'if (failed !== null) notify({ title: `Could not resume ${id}`, body: failed, level: "error" });' \
+    'else this.openAgent(space, id, cx);' 'this.logAgain = true;'; do
+    case $part in *"$want"*) ;; *) fail "resumeAgent() does not have: $want" ;; esac
+  done
+  case $part in *fallback*) fail "resumeAgent() runs task resume with a fallback: $part" ;; esac
+  case $part in *'"task", "resume"'*'this.openAgent('*) ;; *) fail "resumeAgent() opens the agent before task resume has run: $part" ;; esac
+  [ "$(printf '%s\n' "$code" | grep -cF '"resume"')" = 1 ] ||
+    fail "main.js runs task resume other than in resumeAgent(): $(printf '%s\n' "$code" | grep -F '"resume"')"
+  grep -qE '^const RESUME_TIMEOUT_MS = 60000;' "$f" || fail "resumeAgent() does not give task resume 60 seconds"
   part=$(mod_method "$code" 'parts(v, view, starting, t)')
   case $part in *'this.items(p.rows, view, p.space, null, starting, t)'*'this.line(p, t)'*) ;;
     *) fail "parts() does not draw each space's rows with its space and none selected, or its one line: $part" ;;
   esac
-  [ "$(printf '%s\n' "$code" | grep -cE 'opens: (true|running|false)')" = 3 ] ||
-    fail "a row opens other than when its card is running: $(printf '%s\n' "$code" | grep -F 'opens:')"
+  [ "$(printf '%s\n' "$code" | grep -cE 'opens: (true|live|false)')" = 3 ] &&
+    printf '%s\n' "$code" | grep -qxF '    const live = c?.running === true || c?.parked === true;' ||
+    fail "a row opens other than when its card is running or parked: $(printf '%s\n' "$code" | grep -F -e 'opens:' -e 'const live')"
   grep -qF 'const opened = shared(OPEN);' "$f" || fail "main.js does not draw the selected row from shared(\"ocnus.open\")"
   # openAgent() sets ocnus.open, and then shows the card's space while the
   # Dashboard shows, and nothing else sets it or shows a space.
@@ -1145,6 +1329,21 @@ case_card_list_mod_asks_ocnus() {
   [ "$(printf '%s\n' "$part" | grep -cF 'on_click(')" = 1 ] &&
     printf '%s\n' "$part" | grep -F 'on_click(' | grep -qF '.when(!busy && !waiting, ' ||
     fail "closeButton() has a click other than when no close runs or waits: $(printf '%s\n' "$part" | grep -F 'on_click(')"
+  # In Linear, each row has its stack's line, from task ls's stack field.
+  part=$(printf '%s\n' "$code" | awk '/^function stackLine\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  for want in 'const s = k?.stack;' '`built on ${s.below}`' 's.inGitHubStack === true' '"in a stack on GitHub"' \
+    's.inGitHubStack === false' '"not in a stack on GitHub"' 's.changeComing === true' '"a change on its way up"' \
+    's.canMerge === true' '"can be merged now"' 'mergeNow: s.canMerge === true'; do
+    case $part in *"$want"*) ;; *) fail "stackLine() does not have: $want" ;; esac
+  done
+  part=$(printf '%s\n' "$code" | awk '/^function linearRow\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  [ "$(printf '%s\n' "$part" | grep -cF '...stackLine(k)')" = 2 ] ||
+    fail "linearRow() does not give both a running row and any other its stack's line"
+  part=$(mod_method "$code" 'row(r, key, space, open, starting, wide, t)')
+  case $part in
+    *'.when(Boolean(r.stack), '*'.text_color(r.mergeNow ? t.ansi2 : t.dim).child(r.stack)'*) ;;
+    *) fail "row() does not draw the stack's line under the title, green when it can be merged now" ;;
+  esac
   # When task ls fails, Linear shows what it said, and Agents still draws.
   part=$(printf '%s\n' "$code" | awk '/^function shape\(/{ on = 1 } on { print } on && /^}$/{ exit }')
   for want in 'else if (got.error) linear = line(got.error, true);' 'const rows = agentRows(log, listed);'; do
@@ -1178,6 +1377,8 @@ case_card_list_mod_asks_ocnus() {
     '"needs-human"' '"ready"' 'running: false' 'held: true' 'tokens: null' 'tokens: { total: 0' \
     'const SAMPLE_STARTING = ' 'type: "backlog"' 'type: "unstarted"' 'SAMPLE_OTHER' 'SAMPLE_LINES' \
     'close: true, closing: false' 'close: true, closing: true' 'const SAMPLE_BOARD = ' \
+    'stack: { below: null, inGitHubStack: true, changeComing: false, canMerge: true }' \
+    'stack: { below: "ABC-9", inGitHubStack: null, changeComing: true, canMerge: false }' \
     '{ space: "shop", statuses: [' '{ space: "site", statuses: [' "{ space: \"notes\", error: \"space 'notes' has no Linear team"; do
     case $sample in *"$want"*) ;; *) fail "main.js's sample does not have: $want" ;; esac
   done
@@ -1187,7 +1388,8 @@ case_card_list_mod_asks_ocnus() {
     '{ card: "ABC-12", stand: "build", running: true, below: "ABC-9", ' \
     '{ card: "ABC-17", stand: "build", running: true, below: "ABC-12", ' \
     '{ card: "ABC-15", stand: "review", running: true, below: "ABC-19", ' \
-    '{ card: "ABC-19", stand: "pr", running: false, '; do
+    '{ card: "ABC-19", stand: "pr", running: false, ' \
+    '{ card: "ABC-23", stand: "review", running: false, parked: true, '; do
     case $sample in *"$want"*) ;; *) fail "main.js's sample does not have: $want" ;; esac
   done
   for want in '...this.parts(b.agents, "agents", SAMPLE_STARTING, t),' '...this.parts(b.linear, "linear", SAMPLE_STARTING, t),'; do

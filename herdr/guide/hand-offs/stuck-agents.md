@@ -25,7 +25,7 @@
   A card waiting on you, failed, approved and not yet started, or merged has none, so it shows as before unless its agent is blocked or hit an error.
   The exception is a card whose pull requests wait on you, its latest hand-off the `pr` step's question: then it shows what can see them, as the last three rows say.
   That holds with the agent idle in its tab too, except for a pull request closed or in conflict, which ocnus's watch wakes an idle agent for.
-  For one closed or in conflict, the watch also resumes a parked card, whose tab is closed or holds only its shell and whose session can be continued, so the card shows that row only until the watch's next pass has resumed it (see [Tasks: ocnus's watch on the merges](../../../guide/tasks/merge-watch.md)).
+  A parked card, which waits on you with no agent running, its tab closed or holding only its shell, and a session ocnus can continue, shows those rows as any card with no agent running does: for one closed or in conflict, until ocnus's watch has resumed it with what it saw, once its agent runs (see [Tasks: ocnus's watch on the merges](../../../guide/tasks/merge-watch.md)), and for as long as the watch has not.
   While ocnus's watch is watching and no pull request is closed or in conflict, it shows as before.
   `task log` learns what ocnus's watch saw from the files each pass leaves: `~/.config/ocnus/merges/.alive`, the time its latest pass began, and `~/.config/ocnus/merges/<space>/<card>`, the time and what it saw of the card's pull requests: `closed` or `conflict` with each such pull request's URL, `failed` and why GitHub could not be asked, `ready` once every one of them is open and ready to merge, `open` while one is open and that does not hold, `merged`, or `none`.
   For `task asks`, a pass also keeps each pull request it saw, a line each, its state then its link, in `~/.config/ocnus/merges/<space>/<card>.pulls`, which goes with the others once the card no longer waits.
@@ -46,6 +46,7 @@
   |---|---|
   | `stand` | The step the card stands on, as the counts place it, so the card's row and its dot are on the same step: the step that comes next after one that is done, or the step that asked, was answered or failed |
   | `running` | `true` while a tab ocnus opened for the card is open for the phase going on: the tab its agent is looked for in, until the card has merged |
+  | `parked` | `true` while the card waits on you with no agent running and a session ocnus can continue, as `ocnus task resume` continues one: its latest hand-off is a question of its agent's, and the tab its agent is looked for in is closed or holds only its own shell |
   | `word` | Its status in the card list, the first of these that holds: `Stuck` (any agent state but `blocked` and `asked`, or a step that failed), `Permission` (`blocked` on a permission prompt), `Approve?` (breakdown's question for the approval), `Asking` (`blocked` otherwise, or any other question but the wait for the merge, the watch's among them), `Merge?` (the pr step's wait for the merge) and `Working` (the card is running) |
   | `mark` | The word's colour, as the marks of `counts` name them: `stuck` for Stuck, `ready` for a Merge? that is ready to merge, `working` for Working, and `needs-human` for the rest; `null` with no word |
   | `need` | The word's place in the order of need: 0 for Stuck, 1 for Permission, Approve? and Asking, 2 for Merge? and 3 for Working; `null` with no word |
@@ -58,6 +59,10 @@
   - `running`: At `start`, the card is approved, and it is running only while its write-up agent is working, blocked or has hit an error.
     `false` with no tab to look in.
     A research card is running while its write-up tab is open, until the card is closed.
+    `false` for a parked card, though its tab may hold its own shell.
+  - `parked`: A parked card has no agent state but for its pull requests, as for any card with no agent running, `unwatched`, `closed` or `conflict`, so its `word` is otherwise its question's, Asking, Approve? or Merge?, and it has no Close.
+    Agents in the card list keeps its row, and a click on it resumes the card with `ocnus task resume` (see [The card list](../mods/card-list.md#the-card-list)).
+    `false` with no tab to look in, for the watch's question, which no agent takes, and when Claude Code no longer keeps the session's transcript, or `claude` is not on the `PATH`.
   - `word`: `null` when none holds.
     The approval and the merge are told as `task asks` tells them.
   - `below`: `null` for a card that is not stacked, and for the bottom slice of a stack on GitHub.

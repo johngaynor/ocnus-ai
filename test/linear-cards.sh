@@ -34,7 +34,7 @@ case_task_ls_json_is_one_line_a_program_can_read() {
   # come first, as they always have. What --json says of a card comes after
   # them, which for these cards, with no parent and no card related to them,
   # is that they have neither. SLICED_WANT pins a card that has both.
-  local none='"parent":null,"place":null,"blockedBy":[],"blockersCut":false,"waits":false,"held":false,"waitsOn":[]'
+  local none='"parent":null,"place":null,"blockedBy":[],"blockersCut":false,"waits":false,"held":false,"waitsOn":[],"stack":null'
   want='{"space":"demo","teams":["ABC"],"statuses":[{"name":"Triage","type":"triage","cards":[]},{"name":"Backlog","type":"backlog","cards":[{"id":"ABC-1","title":"First card","url":"https://linear.app/x/issue/ABC-1/first-card",'"$none"'}]},{"name":"Ready for Dev","type":"unstarted","cards":[]},{"name":"In Progress","type":"started","cards":[{"id":"ABC-2","title":"Second \"quoted\" card","url":"https://linear.app/x/issue/ABC-2/second-card",'"$none"'}]},{"name":"In Review","type":"started","cards":[{"id":"ABC-3","title":"Third card","url":"https://linear.app/x/issue/ABC-3/third-card",'"$none"'}]}]}'
   [ "$out" = "$want" ] || fail "the JSON is: $out"
   # With no parent to count under and no relation to read, the list is all
@@ -867,7 +867,7 @@ sliced_card_answers() {
 }
 # What task ls --json prints for them, the whole document. Every key it gives
 # for a card is in it, so the README is checked against it below.
-SLICED_WANT='{"space":"demo","teams":["ABC"],"statuses":[{"name":"Triage","type":"triage","cards":[]},{"name":"Backlog","type":"backlog","cards":[]},{"name":"Todo","type":"unstarted","cards":[{"id":"ABC-13","title":"Card ABC-13","url":"https://linear.app/x/issue/ABC-13","parent":{"id":"ABC-10","title":"Card ABC-10","subIssues":3,"done":1},"place":3,"blockedBy":[{"id":"ABC-12","title":"Card ABC-12","status":{"name":"In Progress","type":"started"}}],"blockersCut":false,"waits":true,"held":true,"waitsOn":[{"id":"ABC-12","title":"Card ABC-12","status":{"name":"In Progress","type":"started"}}]}]},{"name":"In Progress","type":"started","cards":[{"id":"ABC-10","title":"Card ABC-10","url":"https://linear.app/x/issue/ABC-10","parent":null,"place":null,"blockedBy":[],"blockersCut":false,"waits":false,"held":false,"waitsOn":[]},{"id":"ABC-12","title":"Card ABC-12","url":"https://linear.app/x/issue/ABC-12","parent":{"id":"ABC-10","title":"Card ABC-10","subIssues":3,"done":1},"place":2,"blockedBy":[{"id":"ABC-11","title":"Card ABC-11","status":{"name":"Done","type":"completed"}}],"blockersCut":false,"waits":false,"held":false,"waitsOn":[]}]},{"name":"In Review","type":"started","cards":[]}]}'
+SLICED_WANT='{"space":"demo","teams":["ABC"],"statuses":[{"name":"Triage","type":"triage","cards":[]},{"name":"Backlog","type":"backlog","cards":[]},{"name":"Todo","type":"unstarted","cards":[{"id":"ABC-13","title":"Card ABC-13","url":"https://linear.app/x/issue/ABC-13","parent":{"id":"ABC-10","title":"Card ABC-10","subIssues":3,"done":1},"place":3,"blockedBy":[{"id":"ABC-12","title":"Card ABC-12","status":{"name":"In Progress","type":"started"}}],"blockersCut":false,"waits":true,"held":true,"waitsOn":[{"id":"ABC-12","title":"Card ABC-12","status":{"name":"In Progress","type":"started"}}],"stack":null}]},{"name":"In Progress","type":"started","cards":[{"id":"ABC-10","title":"Card ABC-10","url":"https://linear.app/x/issue/ABC-10","parent":null,"place":null,"blockedBy":[],"blockersCut":false,"waits":false,"held":false,"waitsOn":[],"stack":null},{"id":"ABC-12","title":"Card ABC-12","url":"https://linear.app/x/issue/ABC-12","parent":{"id":"ABC-10","title":"Card ABC-10","subIssues":3,"done":1},"place":2,"blockedBy":[{"id":"ABC-11","title":"Card ABC-11","status":{"name":"Done","type":"completed"}}],"blockersCut":false,"waits":false,"held":false,"waitsOn":[],"stack":null}]},{"name":"In Review","type":"started","cards":[]}]}'
 
 # The whole document for a card with a parent and a blocker, keys in order,
 # on one line: the ID, title and URL first, then the rest.
@@ -1058,7 +1058,7 @@ case_task_ls_readme_names_every_key_of_a_card() {
       *) fail "the --json bullet in herdr/guide/seeing-a-spaces-cards.md does not name the key \`$key\` that a card has" ;;
     esac
   done
-  # The keys this checks for are the ones a card has: all fifteen of them.
-  [ "$(printf '%s' "$SLICED_WANT" | jq -c '[.statuses[].cards[] | paths | .[] | strings] | unique')" = '["blockedBy","blockersCut","done","held","id","name","parent","place","status","subIssues","title","type","url","waits","waitsOn"]' ] ||
+  # The keys this checks for are the ones a card has: all sixteen of them.
+  [ "$(printf '%s' "$SLICED_WANT" | jq -c '[.statuses[].cards[] | paths | .[] | strings] | unique')" = '["blockedBy","blockersCut","done","held","id","name","parent","place","stack","status","subIssues","title","type","url","waits","waitsOn"]' ] ||
     fail "the pinned document's cards have the keys: $(printf '%s' "$SLICED_WANT" | jq -c '[.statuses[].cards[] | paths | .[] | strings] | unique')"
 }

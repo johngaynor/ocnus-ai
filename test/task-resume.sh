@@ -250,9 +250,13 @@ case_task_resume_types_into_a_tab_that_holds_only_its_shell() {
   herdr_tabs ABC-122:t1
   hc_term t1 none '' shell
   local out
-  out=$("$E" task resume demo ABC-122 "It's the first option." 2>&1) || fail "task resume exited non-zero: $out"
+  # Run from an agent's terminal, t6, the command goes without that
+  # terminal's identity, which hc would mark it with as a message from t6.
+  callers_afresh
+  out=$(HC_TERMINAL_ID=t6 "$E" task resume demo ABC-122 "It's the first option." 2>&1) || fail "task resume exited non-zero: $out"
   [ "$(sends)" = "send t1 '$REPO/cli/ocnus' task resume 'demo' ABC-122 --in-tab -- 'It'\\''s the first option.'" ] ||
     fail "did not type the command into the tab's shell: $(sends)"
+  [ "$(send_callers)" = 'send t1 -' ] || fail "typed the command with the identity of the terminal it ran in: $(send_callers)"
   [ "$(tab_calls)" = 0 ] || fail "opened a tab: $(cat "$TMP/herdr-calls.log")"
   [ "$(hc_runs)" = 0 ] || fail "started a terminal in herdr-core: $(hc_calls)"
   case $out in *"Resumed ABC-122's write-up session in its tab ABC-122, in t1"*) ;; *) fail "did not say where it resumed it: $out" ;; esac
@@ -260,7 +264,7 @@ case_task_resume_types_into_a_tab_that_holds_only_its_shell() {
   : > "$TMP/hc-send-fails"
   : > "$TMP/herdr-calls.log"; rm -f "$TMP/hc-calls.log"
   out=$("$E" task resume demo ABC-122 2>&1) && fail "task resume exited zero when hc refused the text: $out"
-  case $out in "ocnus: could not type the command into t1, in ABC-122's tab ABC-122. Nothing was changed.") ;;
+  case $out in "ocnus: could not type the command into t1, in ABC-122's tab ABC-122: the terminal did not take the text. Nothing was changed.") ;;
     *) fail "did not say the command could not be typed: $out" ;; esac
   [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab or started a terminal once hc refused the text: $(hc_calls)"
 }

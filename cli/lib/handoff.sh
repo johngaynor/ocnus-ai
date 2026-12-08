@@ -844,7 +844,7 @@ counts_none() {
 }
 
 # What the card list in Herdr shows of each card, for the list's JSON: SQL
-# for the table shows (card, stand, running, word, mark, need, close,
+# for the table shows (card, stand, running, parked, word, mark, need, close,
 # closing), a row for each card. It reads the tables latest and agents, as
 # counts_sql does, and the card list draws it, holding no rules of its own.
 #
@@ -855,7 +855,13 @@ counts_none() {
 # is not closed), and the card stands on a step, so not once it has merged.
 # At start the card is approved, and its write-up agent's turn there is over
 # but for the `task start` it runs, so only an agent working, blocked or with
-# an error counts there.
+# an error counts there. A parked card is not running, though its tab may
+# hold its own shell.
+#
+# parked is 1 for a card that waits on the human with no agent running and a
+# session ocnus can continue (the agents table's parked, from card_parked in
+# resume.sh): its word is its question's, and the card list keeps its row in
+# Agents, whose click resumes it with `task resume`.
 #
 # word is the card's status in the list, the first of these that holds, with
 # its mark, the colour the counts give it, and its need, its place in the
@@ -888,7 +894,7 @@ counts_none() {
 # the card list's Close reads Closing….
 cards_sql() {
   printf "shows as (
-      select card, stand, running, word,
+      select card, stand, running, parked, word,
         case when word is null then null when word = 'Stuck' then 'stuck'
           when word = 'Working' then 'working' when word = 'Merge?' and ready = 1 then 'ready'
           else 'needs-human' end as mark,
@@ -909,7 +915,8 @@ cards_sql() {
             json_extract(agent, '\$.state') as doing, json_extract(agent, '\$.kind') as prompt,
             case when status = 'needs-human' then %s end as asked,
             coalesce(seen, 'closed') as seen, coalesce(closing, 0) <> 0 as closing,
-            coalesce(seen, 'closed') <> 'closed' and stand is not null
+            coalesce(parked, 0) <> 0 as parked,
+            coalesce(parked, 0) = 0 and coalesce(seen, 'closed') <> 'closed' and stand is not null
               and (stand <> 'start' or seen in ('working', 'blocked', 'error')) as running
           from latest left join agents using (card))))" "$(ask_kind_sql step options)"
 }
@@ -921,8 +928,9 @@ cards_sql() {
 # as one line of JSON, with the agent beside where the card stands, and the
 # card's total as tokens and cost, each null when nothing is recorded, and
 # partial, true when a step of the card is not recorded; what the card list
-# in Herdr shows of it, its stand, running, word, mark and need, and whether
-# its row has Close and a close waits for it, close and closing (cards_sql);
+# in Herdr shows of it, its stand, running, parked, word, mark and need, and
+# whether its row has Close and a close waits for it, close and closing
+# (cards_sql);
 # the card it is built on, below, the slice below a stacked slice and null
 # for any other card (stack_below_sql, in stack.sh), which the card list
 # draws its row under; and then counts: the eight steps in order, each with
@@ -947,6 +955,7 @@ log_cards() {
             'agent', json(agent), 'tokens', json(t.tokens), 'cost', json(t.cost),
             'partial', json(case when t.missing > 0 then 'true' else 'false' end),
             'stand', s.stand, 'running', json(case when s.running then 'true' else 'false' end),
+            'parked', json(case when s.parked then 'true' else 'false' end),
             'word', s.word, 'mark', s.mark, 'need', s.need,
             'below', $(stack_below_sql "$name" latest.card),
             'close', json(case when s.close then 'true' else 'false' end),
