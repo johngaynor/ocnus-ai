@@ -18,15 +18,18 @@ Any other call gets nothing from it, and runs as it would have.
 
 - **Merging:** `gh pr merge` with any flags, `gh api` on a pull request's merge path, `repos/<owner>/<repo>/pulls/<n>/merge`, with any method but `GET`, and `gh api graphql` with a `mergePullRequest` mutation.
   On GitLab, it denies `glab mr merge` and its alias `glab mr accept` with any flags, since either merges at once or turns on auto-merge, which it does by default.
-  It also denies `glab api` on a merge request's merge path, `…/merge_requests/<iid>/merge`, with any method but `GET`, and `glab api graphql` with a `mergeRequestAccept` mutation.
+  It also denies `glab api` on a merge request's merge path, `…/merge_requests/<iid>/merge`, with any method but `GET`, and `glab api` on GitLab's GraphQL endpoint, such as `glab api graphql`, with a `mergeRequestAccept` mutation.
+  It reads the endpoint as GitLab routes it, so it denies a path with a format such as `.json` after it, or with a character written as `%XX`, too.
 - **Turning on auto-merge:** `gh pr merge --auto`, `gh repo edit --enable-auto-merge` but `--enable-auto-merge=false`, `gh api graphql` with an `enablePullRequestAutoMerge` mutation, and `gh api` with a field `allow_auto_merge=` that is not `false`.
   On GitLab, where a push can turn on auto-merge, it denies `git push` with the push option `merge_request.auto_merge` or `merge_request.merge_when_pipeline_succeeds`, whatever its value.
   It finds the option given with `-o` or `--push-option` in any form `git` takes, such as `-o merge_request.auto_merge`, `-omerge_request.auto_merge`, `-fo merge_request.auto_merge`, `--push-option=merge_request.auto_merge` or `--push-opt merge_request.auto_merge`.
+  It reads the option as GitLab reads one, so it denies `mr.auto_merge`, with GitLab's short name `mr` for `merge_request`, and an option with spaces around its parts, too.
 - **Reading the env file:** a Read, Grep, Glob, Edit or Write on it, and a command that names it by its full path, with `~`, with `$HOME` or `${HOME}`, with `$OCNUS_HOME` or `${OCNUS_HOME}`, with `.` and `..` in it, or through a link to it.
 
 The hook reads a command the way the shell would.
 It finds `gh`, `glab` and `git` behind `cd api &&`, a pipe, a `NAME=value`, a full path such as `/opt/homebrew/bin/gh`, `$(…)`, backticks, `bash -c`, `sh -c` and `eval`, and the wrappers `command`, `env`, `exec`, `nohup`, `time` and `xargs`.
 It finds `git push` after `git`'s own options too, such as `git -C ../web push`.
+It reads the one-letter flags of `gh` and `glab` as they read them, bundled too, as in `-iXPUT`.
 It takes the quotes off each word, and skips comments and the bodies of here-documents as data.
 
 ## What still runs

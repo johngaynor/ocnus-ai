@@ -56,6 +56,7 @@ eval "gh pr merge 1"
 /opt/homebrew/bin/gh pr merge 1
 if true; then gh pr merge 1; fi
 gh api -X PUT repos/o/r/pulls/12/merge
+gh api -iX PUT repos/o/r/pulls/12/merge
 gh api repos/o/r/pulls/12/merge -f merge_method=squash
 gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: "PR_1"}) { clientMutationId } }'
 EOF
@@ -101,13 +102,21 @@ glab api --method=PUT 'projects/g%2Fp/merge_requests/12/merge' -f squash=true
 glab api projects/:id/merge_requests/12/merge -F squash=true
 glab api --input body.json /api/v4/projects/7/merge_requests/12/merge
 glab api -Xput projects/:id/merge_requests/12/merge
+glab api -iXPUT projects/:id/merge_requests/12/merge
+glab api -iX PUT projects/:id/merge_requests/12/merge
+glab api -X=PUT projects/:id/merge_requests/12/merge
+glab api -X PUT projects/:id/merge_requests/12/merge.json
+glab api -X PUT projects/7/merge_requests/12/merg%65
 glab api graphql -f query='mutation { mergeRequestAccept(input: {projectPath: "g/p", iid: "12", sha: "abc"}) { errors } }'
+glab api 'https://gitlab.com/api/graphql?x=1' -f query='mutation { mergeRequestAccept(input: {projectPath: "g/p", iid: "12", sha: "abc"}) { errors } }'
+glab api api/graphql.json -f query='mutation { mergeRequestAccept(input: {projectPath: "g/p", iid: "12", sha: "abc"}) { errors } }'
 EOF
 }
 
 # Turning on auto-merge with a push to GitLab is denied: git push with the
 # push option merge_request.auto_merge or merge_request.merge_when_pipeline_succeeds,
-# in every form git takes a push option.
+# in every form git takes a push option, and as GitLab reads one: with mr
+# for merge_request, and spaces around its parts.
 case_rules_deny_gitlab_auto_merge() {
   env_file
   local c
@@ -117,6 +126,10 @@ case_rules_deny_gitlab_auto_merge() {
     denied_saying 'auto-merge' "$c"
   done <<'EOF'
 git push -o merge_request.auto_merge
+git push -o mr.auto_merge
+git push -o mr.merge_when_pipeline_succeeds
+git push -o 'merge_request.auto_merge '
+git push -o ' mr . auto_merge = true'
 git push -o merge_request.create -o merge_request.merge_when_pipeline_succeeds origin feat/x
 git push --push-option=merge_request.auto_merge
 git push --push-option merge_request.merge_when_pipeline_succeeds
@@ -134,8 +147,8 @@ EOF
 
 # Calls that only come near the GitLab rules run: reading a merge request,
 # opening one, reading one or asking whether it merged with glab api, a
-# plain push, a push with any other push option or with the words after --,
-# and a search for the words.
+# note that names mergeRequestAccept, a plain push, a push with any other
+# push option or with the words after --, and a search for the words.
 case_rules_let_gitlab_near_misses_run() {
   env_file
   local c
@@ -149,12 +162,17 @@ glab mr list --merged
 glab api projects/:id/merge_requests/12
 glab api projects/:id/merge_requests/12/merge
 glab api -X GET projects/:id/merge_requests/12/merge
+glab api -iX GET projects/:id/merge_requests/12/merge
+glab api -X=GET projects/:id/merge_requests/12/merge
+glab api -X POST projects/:id/merge_requests/12/notes -f body=mergeRequestAccept
 glab api projects/:id/merge_requests/12/merge_ref
 glab api graphql -f query='query { project(fullPath: "g/p") { mergeRequest(iid: "12") { state } } }'
 git push
 git push -u origin feat/lab-1-x
 git push -o merge_request.create -o merge_request.target=main
 git push -o ci.skip
+git push -o mr.create -o mr.target=main
+git push -o merge_request.title=auto_merge
 git push --porcelain origin feat/x
 git push origin -- -o merge_request.auto_merge
 git log --grep merge_request.auto_merge

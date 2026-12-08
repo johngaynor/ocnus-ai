@@ -16,7 +16,8 @@
 # run read too, quotes taken off, and the bodies of here-documents skipped as
 # data. A simple command's program is its first word after NAME=value words
 # and the wrappers command, env, exec, nohup, time and xargs, by its base
-# name: gh, glab or git. What it denies:
+# name: gh, glab or git. gh's and glab's one-letter flags are read as they
+# read them, bundled too, as -iXPUT. What it denies:
 #   - merging: gh pr merge with any flags; gh api on a pull request's merge
 #     path, repos/<owner>/<repo>/pulls/<n>/merge, by any method but GET
 #     (gh's own is GET, or POST once a field is given); gh api graphql with
@@ -25,14 +26,17 @@
 #     on auto-merge, as it does by default; glab api on a merge request's
 #     merge path, projects/<id>/merge_requests/<iid>/merge, by any method but
 #     GET (glab's own is GET, or POST once a field, a form or --input is
-#     given); glab api graphql with a word that holds mergeRequestAccept.
+#     given); glab api on GitLab's graphql endpoint with a word that holds
+#     mergeRequestAccept. glab api's endpoint is read as GitLab routes it,
+#     with each %XX decoded and a format such as .json after its path.
 #   - auto-merge: gh pr merge --auto; gh repo edit --enable-auto-merge but
 #     =false; gh api graphql with a word that holds enablePullRequestAutoMerge;
 #     gh api with a field allow_auto_merge= that is not false. On GitLab: git
 #     push with the push option merge_request.auto_merge or
-#     merge_request.merge_when_pipeline_succeeds, whatever its value, given
-#     with -o or --push-option in any form git takes, after git's own
-#     options such as -C.
+#     merge_request.merge_when_pipeline_succeeds, whatever its value, read as
+#     GitLab reads one, with mr for merge_request and the spaces around its
+#     parts trimmed, and given with -o or --push-option in any form git
+#     takes, after git's own options such as -C.
 #   - the env file: any word that is the file, or a word's value after its
 #     first =, once ~, $HOME, ${HOME}, $OCNUS_HOME and ${OCNUS_HOME} are
 #     expanded where the shell would expand them, and . and .. folded; or a
@@ -180,10 +184,22 @@ sub git_rules {
   $j += $value{$args[$j]} ? 2 : 1 while $j < @args && $args[$j] =~ /\A-/;
   return unless $j < @args && $args[$j] eq 'push';
   for (push_options(@args[$j + 1 .. $#args])) {
-    my ($name) = /\A([^=]*)/s;
-    return 'auto' if $name eq 'merge_request.auto_merge' || $name eq 'merge_request.merge_when_pipeline_succeeds';
+    return 'auto' if auto_merge_option($_);
   }
   return;
+}
+
+# Whether a push option turns on auto-merge, read as GitLab reads one
+# (Gitlab::PushOptions): its namespace, up to the first dot, and its key, up
+# to an =, each with the spaces around it trimmed, as Ruby's strip trims
+# them, and mr taken for the namespace merge_request. Its value is not read,
+# since GitLab turns auto-merge on for any value it is given.
+sub auto_merge_option {
+  return 0 unless $_[0] =~ /([^.]+)\.([^=]+)/s;
+  my ($ns, $key) = ($1, $2);
+  s/\A[\0\t\n\x0B\f\r ]+|[\0\t\n\x0B\f\r ]+\z//g for $ns, $key;
+  $ns = 'merge_request' if $ns eq 'mr';
+  return $ns eq 'merge_request' && ($key eq 'auto_merge' || $key eq 'merge_when_pipeline_succeeds');
 }
 
 # The push options of a git push, from its arguments after push, up to --:
@@ -227,15 +243,30 @@ sub gh_positionals {
 # method POST unless one is given. Nothing when it has no endpoint.
 sub api_call {
   my ($value, $body, @args) = @_;
-  my ($endpoint, $method, $has_body, @fields);
+  my ($endpoint, $method, $has_body, @fields, @given);
   for (my $j = 0; $j < @args; $j++) {
     my $a = $args[$j];
-    my ($flag, $val);
     if ($a eq '--') { $endpoint = $args[$j + 1] unless defined $endpoint; last }
-    elsif ($a =~ /\A(--[^=]+)=(.*)\z/s) { ($flag, $val) = ($1, $2) }
-    elsif ($a =~ /\A(-[A-Za-z])(.+)\z/s && $value->{$1}) { ($flag, $val) = ($1, $2) }
-    elsif ($a =~ /\A-./) { $flag = $a; $val = $args[++$j] if $value->{$a} }
-    else { $endpoint = $a unless defined $endpoint; next }
+    elsif ($a =~ /\A(--[^=]+)=(.*)\z/s) { push @given, [$1, $2] }
+    elsif ($a =~ /\A--./) { push @given, [$a, $value->{$a} ? $args[++$j] : undef] }
+    elsif ($a =~ /\A-(.+)\z/s) {
+      # One-letter flags, read as pflag reads them: a bundle such as -iXPUT
+      # is a flag for each letter, up to one that takes a value, which is the
+      # rest of the word, or the next word when none is left; and -X=PUT
+      # gives the flag what follows the =.
+      my $rest = $1;
+      while ($rest ne '') {
+        my $flag = '-' . substr($rest, 0, 1, '');
+        if ($rest =~ /\A=(.*)\z/s) { push @given, [$flag, $1]; last }
+        next unless $value->{$flag};
+        push @given, [$flag, $rest ne '' ? $rest : $args[++$j]];
+        last;
+      }
+    }
+    else { $endpoint = $a unless defined $endpoint }
+  }
+  for (@given) {
+    my ($flag, $val) = @$_;
     next unless defined $val;
     if ($flag eq '-X' || $flag eq '--method') { $method = $val }
     elsif ($body->{$flag}) {
@@ -249,6 +280,10 @@ sub api_call {
 }
 
 # The rule a glab api call breaks, from its arguments after api, or nothing.
+# Its endpoint is read as GitLab routes it: with each %XX decoded, since the
+# routes of GitLab's API match a character in that form too, and with a
+# format such as .json after its path, which they take, as does the Rails
+# route of its GraphQL endpoint.
 sub glab_api {
   my @args = @_;
   my %value = map { $_ => 1 } qw(-X --method -F --field -f --raw-field --form -H --header --input
@@ -256,9 +291,10 @@ sub glab_api {
   my %body = map { $_ => 1 } qw(-F --field -f --raw-field --form --input);
   my ($endpoint, $method) = api_call(\%value, \%body, @args);
   return unless defined $endpoint;
-  return 'merge' if $endpoint =~ m{(?:\A|/)graphql/?\z}i && (join "\n", @args) =~ /mergeRequestAccept/;
-  return 'merge' if uc($method) ne 'GET' &&
-    $endpoint =~ m{(?:\A|/)projects/.+/merge_requests/[^/?#]+/merge/?(?:[?#].*)?\z}s;
+  (my $path = $endpoint) =~ s/%([0-9A-Fa-f]{2})/chr hex $1/ge;
+  my $end = qr{(?:\.[^/?#]*)?/?(?:[?#].*)?\z}s;
+  return 'merge' if $path =~ m{(?:\A|/)graphql$end}i && (join "\n", @args) =~ /mergeRequestAccept/;
+  return 'merge' if uc($method) ne 'GET' && $path =~ m{(?:\A|/)projects/.+/merge_requests/[^/?#]+/merge$end}s;
   return;
 }
 
