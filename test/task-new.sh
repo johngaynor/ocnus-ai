@@ -119,6 +119,78 @@ EOF
   case $call in *sdlc-quick*) ;; *) fail "--quick was lost beside --no-focus: $call" ;; esac
 }
 
+# Herdr has the space's Herdr space open, spcmine, listed on several lines,
+# as the app lists it, and the stand-in hc says the terminal tc, which
+# HC_TERMINAL_ID names to every command run in it, has the labels $1, a JSON
+# object, or knows no tc with none.
+#   from_terminal [<labels>]
+from_terminal() {
+  cat > "$TMP/herdr-ls.json" <<EOF
+{
+  "spaces": [
+    {
+      "id": "spcmine",
+      "name": "demo",
+      "folder": "$P/demo",
+      "tabs": []
+    }
+  ],
+  "recent": []
+}
+EOF
+  rm -f "$TMP/hc-get-tc.json"
+  [ -z "${1:-}" ] || printf '{"address":"tc","state":"live","labels":%s}\n' "$1" > "$TMP/hc-get-tc.json"
+  : > "$TMP/herdr-calls.log"
+}
+
+# Run in a chat's terminal, as a chat runs it, `task new` opens the tab as
+# --no-focus does, though the chat left the option out: nothing is selected
+# or made, and the tab opens in the space's own Herdr space with focus false.
+# A chat is any terminal labelled ocnus.brainstorm, whatever its value: a
+# space's chat, the Dashboard's, and an Orchestrate chat (LAB-379), which
+# keeps the label and adds its kind. --quick is kept beside it.
+case_task_new_from_a_chat_keeps_the_shown_space() {
+  card_demo
+  local labels card call shown quick
+  for labels in \
+      '{"ocnus.brainstorm":"demo","ocnus.brainstorm.chat":"ch1","ocnus.tab":"brainstorm: new"}' \
+      '{"ocnus.brainstorm":"_dashboard","ocnus.brainstorm.chat":"ch2","ocnus.tab":"brainstorm: new"}' \
+      '{"ocnus.brainstorm":"demo","ocnus.brainstorm.kind":"orchestrate","ocnus.brainstorm.chat":"ch3"}'; do
+    case $labels in *_dashboard*) card=ABC-123 quick=--quick ;; *orchestrate*) card=ABC-124 quick='' ;; *) card=ABC-122 quick='' ;; esac
+    from_terminal "$labels"
+    out=$(HC_TERMINAL_ID=tc "$E" task new demo "$card" $quick 2>&1) || { fail "task new from $labels exited non-zero: $out"; continue; }
+    ! grep -q 'space\.\(select\|new\)' "$TMP/herdr-calls.log" ||
+      fail "selected or made a space from the chat $labels: $(cat "$TMP/herdr-calls.log")"
+    call=$(last_call)
+    case $call in "do tab.new "*) ;; *) fail "the tab was not opened last from $labels: $call"; continue ;; esac
+    shown=$(printf '%s' "${call#do tab.new }" | jq -c '[.name, .space, .focus]' 2>&1)
+    [ "$shown" = "[\"$card\",\"spcmine\",false]" ] ||
+      fail "did not open the tab in the space's Herdr space with focus false from $labels: $call"
+    [ -z "$quick" ] || case $call in *sdlc-quick*) ;; *) fail "--quick was lost from the chat: $call" ;; esac
+    case $out in *"Started $card in the space for 'demo'"*) ;; *) fail "did not say it started $card: $out" ;; esac
+  done
+}
+
+# Run anywhere but a chat, `task new` without --no-focus has Herdr show the
+# new tab, as it always has: in a card's agent's terminal, labelled with its
+# space and card, and in a terminal hc does not know, it selects the space's
+# Herdr space and opens the tab with no focus false.
+case_task_new_from_an_agent_shows_the_tab() {
+  card_demo
+  local labels card call
+  for labels in '{"ocnus.space":"demo","ocnus.card":"ABC-100","ocnus.tab":"abc-100-fix-it"}' ''; do
+    card=ABC-122
+    [ -n "$labels" ] || card=ABC-123
+    from_terminal "$labels"
+    out=$(HC_TERMINAL_ID=tc "$E" task new demo "$card" 2>&1) || { fail "task new from '$labels' exited non-zero: $out"; continue; }
+    grep -qxF 'do space.select {"id":"spcmine"}' "$TMP/herdr-calls.log" ||
+      fail "did not select the space from '$labels': $(cat "$TMP/herdr-calls.log")"
+    call=$(last_call)
+    case $call in "do tab.new "*) ;; *) fail "the tab was not opened last from '$labels': $call"; continue ;; esac
+    case $call in *'"focus":false'*) fail "opened the tab with focus false from '$labels': $call" ;; esac
+  done
+}
+
 # Nothing is started for any of these. The last is a branch, which is what
 # `task start` takes, so the message points there.
 case_task_new_refuses_a_bad_card() {

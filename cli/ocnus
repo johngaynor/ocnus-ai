@@ -53,7 +53,8 @@ Usage:
                                        write a card up: an agent defines, plans and breaks it down,
                                        or for a research card answers its question on the card
                                        (--quick: write a small card up in one short step instead;
-                                       --no-focus: open its tab without Herdr showing it)
+                                       --no-focus: open its tab without Herdr showing it, as a
+                                       start from a chat does without it)
   ocnus task start <space> <card> [--type <type> --title <title>] [<repo>[:<group>[,<group>...]] ...]
                                        start the work: a worktree per repo, opened as a tab
                                        where the agent builds the card

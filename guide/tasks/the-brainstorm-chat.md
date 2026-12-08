@@ -117,9 +117,12 @@ ocnus linear type <card> <feat|fix|chore|research>
   Then it reads back what Linear saved: the title as it was asked for, a description, whose text above the sections is not compared word for word, since Linear keeps a description in its own form, and the sections as they were, naming any Linear's copy has lost.
   Then it prints what changed, with the title the card had when the title changed, and that the sections were kept, then the card's link, and the chat tells you the card's ID, the link and what changed.
   When a command fails, the chat tells you what it said, and tries no other way: no Linear tools and no other command.
-- **It starts a card only when you tell it to**, as in "start ABC-122", and never by itself, with `ocnus task new <space> <card>`, the command Start in the card list runs (see [Tasks: `task new`](task-new.md)).
+- **It starts a card only when you tell it to**, as in "start ABC-122", and never by itself, with `ocnus task new <space> <card> --no-focus`, the command Start in the card list runs, with `--no-focus` added (see [Tasks: `task new`](task-new.md)).
+  The card's tab opens in its space, and Herdr keeps showing the chat, so that you are not pulled out of it.
+  Should the chat leave `--no-focus` out, ocnus keeps Herdr on the chat all the same, since `task new` run in a chat's terminal opens the tab as `--no-focus` does.
+  You open the card's tab yourself when you want it.
   The card is one you name by its ID, or the one the chat has just made: when you asked for a card to be made and started, as in "make it and start it", it runs `ocnus task new` straight after `ocnus linear new`, with the ID that command printed, and when you asked only for a card, it starts nothing.
-  It adds `--quick` when you ask for the quick path, and only then (see [Tasks: quick cards](quick-cards.md)).
+  It adds `--quick` beside `--no-focus` when you ask for the quick path, and only then (see [Tasks: quick cards](quick-cards.md)).
   It tells you what the command printed, and when the command fails, what it said, and tries no other way to start the card.
   It runs neither `ocnus task start` nor any step of the build phase: a card is written up and built by its own agents.
 - **It is no task and no agent.**

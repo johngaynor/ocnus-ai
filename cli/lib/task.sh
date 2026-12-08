@@ -222,6 +222,19 @@ herdr_space_of() {
   printf '%s\n' "$id"
 }
 
+# Whether this runs in a chat ocnus runs: herdr-core names the terminal of
+# every command it runs in HC_TERMINAL_ID, and every chat `ocnus brainstorm`
+# starts is labelled $BRAINSTORM_LABEL (brainstorm_start, in brainstorm.sh),
+# with its space's name or the Dashboard's key, whatever kind of chat it is.
+# It fails with no terminal, no answer from hc, or no such label.
+in_chat() {
+  local chat=''
+  [ -n "${HC_TERMINAL_ID:-}" ] || return 1
+  chat=$(hc_cmd get "$HC_TERMINAL_ID" --json 2>/dev/null |
+    jq -r --arg k "$BRAINSTORM_LABEL" '.labels[$k] // empty' 2>/dev/null) || return 1
+  [ -n "$chat" ]
+}
+
 # Print the id of the Herdr space that a space's new agent terminal goes in,
 # for its herdr.space label: the one the space's terminals are already in, so
 # that the Herdr app shows them together. It is the herdr.space of a live
@@ -374,7 +387,9 @@ open_agent_tab() {
 # With --no-focus, the card's tab opens without Herdr showing it, nor the
 # space it is in, and Herdr keeps showing what it shows (open_agent_tab):
 # the card list and the Cards panel start a card so while the Dashboard
-# shows, so that it stays.
+# shows, so that it stays. Run in a chat's terminal (in_chat), as a chat
+# runs it, the tab opens so with or without --no-focus, so that Herdr keeps
+# showing the chat. Run anywhere else, the tab opens without it as before.
 TASK_NEW_USAGE='ocnus task new <space> <card> [--quick] [--no-focus]'
 task_new() {
   local name=${1:-} card='' quick=0 dir skill prompt skills=$CARD_SKILLS first=$CARD_PROMPT profile=$CARD_PROFILE kind=''
@@ -408,6 +423,9 @@ task_new() {
   # The agent runs in a herdr-core terminal, with the Herdr app open or not,
   # so herdr-core has to be running before anything is opened.
   core_ready
+  # A chat that starts a card keeps Herdr on the chat, though it left
+  # --no-focus out. hc is asked once herdr-core runs.
+  if [ "$AGENT_FOCUS" = 1 ] && in_chat; then AGENT_FOCUS=0; fi
   command -v "$HARNESS" >/dev/null 2>&1 ||
     die "'$HARNESS' is not on your PATH, so there is no harness to start the agent in. Install it, or set OCNUS_HARNESS to the one you use."
   # The card's type picks the agent, so Linear is asked before the skills and
