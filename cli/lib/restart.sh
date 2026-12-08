@@ -4,12 +4,14 @@
 # card's phase has now, whose first message carries the card on from its
 # latest hand-off. Sourced by cli/ocnus.
 #
-# A session gets its tools from its phase profile once, as it starts, and
-# keeps them for its whole life, while it reads each skill's text afresh
-# every time. So once `ocnus update` installs skills that need a tool the
-# old profile did not give, the session cannot do what they say, and
-# continuing it, as `task resume` and `task build --continue` do, keeps the
-# old tools. A fresh session starts on the profile as it is now.
+# A session gets its tools from its phase profile as claude starts, and
+# keeps them while that claude runs, while it reads each skill's text
+# afresh every time. So once `ocnus update` installs skills that need a
+# tool the old profile did not give, the session cannot do what they say
+# until claude starts again. Continuing it, as `task resume` and `task
+# build --continue` do once its agent has exited, starts claude on the
+# profile as it is now, and so does a fresh session, which this starts in
+# place of an agent still at work in the card's tab.
 #
 # The session is the one of the phase the card is in, as `task resume` finds
 # it (resume_find, in resume.sh, with fresh): its write-up session, or a
