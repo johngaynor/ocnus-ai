@@ -180,8 +180,11 @@ asks_tidy() { rmdir "$1" "${1%/*}" "$ASKS_DIR" 2>/dev/null || true; }
 # The question file of the hook that is running, for hold_done.
 HOLD_FILE=''
 # Remove the hook's question as it ends, however it ends. An option it took
-# stays, as <id>.taken, for the answer that left it to see.
+# stays, as <id>.taken, for the answer that left it to see. It ignores the
+# signals first: one that came while it runs would run the hook's trap, whose
+# exit would end the hook there, before the folders were tidied.
 hold_done() {
+  trap '' HUP INT TERM
   [ -n "$HOLD_FILE" ] || return 0
   rm -f "$HOLD_FILE" "$HOLD_FILE.new" 2>/dev/null || true
   asks_tidy "${HOLD_FILE%/*}"

@@ -849,6 +849,35 @@ case_hold_removes_what_a_killed_hook_left() {
   hold_stop "$HOOK_PID"
 }
 
+# A hook stopped as it ends still removes its folders. Here the hook ends by
+# itself, as the prompt goes, and is sent a TERM while it removes its
+# question, as when it is stopped just as it ends: the stand-in for rm sends
+# it once it is given the question and its .new, which only the hook's
+# clean-up gives it, and the signal waits for the rm to end. The TERM's trap
+# exits the hook, which once cut the clean-up short before the folders the
+# question was in were removed.
+case_hold_tidies_its_folders_when_stopped_as_it_ends() {
+  asks_demo
+  core_terminals abc-4-x:t4
+  hc_term t4 blocked permission
+  hold_start ABC-4 t4 "$(permission_input 'npm test')"
+  [ -n "$HOOK_ID" ] || { hold_stop "$HOOK_PID"; return; }
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/rm"
+if [ "$#" = 3 ] && [ "$1" = -f ] && [ "$3" = "$2.new" ]; then
+  echo "$PPID ${2##*/}" >> "$T/rm-terms.log"
+  kill -TERM "$PPID"
+fi
+PATH=/usr/bin:/bin exec rm "$@"
+EOF
+  chmod +x "$TMP/bin/rm"
+  hc_term t4 working
+  hold_ends 'stopped as it ends'
+  [ "$(cat "$TMP/rm-terms.log" 2>/dev/null)" = "$HOOK_PID $HOOK_ID.json" ] ||
+    fail "the hook was not sent a TERM as it removed its question: $(cat "$TMP/rm-terms.log" 2>/dev/null)"
+  [ -z "$HOOK_OUT" ] && [ "$HOOK_CODE" = 0 ] || fail "the hook decided, or failed, as it was stopped: exit $HOOK_CODE, $HOOK_OUT"
+  [ ! -e "$ASKS_HOME" ] || fail "the folder of questions is left behind: $(asks_files)"
+}
+
 # --- answering ---------------------------------------------------------------
 
 # `task answer` takes a space, a card, a question's id and an answer, and

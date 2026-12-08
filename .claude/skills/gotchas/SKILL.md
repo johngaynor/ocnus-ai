@@ -25,6 +25,13 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
   Give a `local` a value whenever it may be read before it is set, as in `local view=''`.
   (d33cbbb)
 
+- **A signal whose trap calls `exit` ends the shell part-way through an EXIT trap's clean-up.**
+  With `trap clean_up EXIT` and `trap 'exit 0' TERM`, a TERM that comes while the clean-up runs a command is trapped once that command ends, and its `exit` ends the shell there, so the rest of the clean-up never runs.
+  It fails only now and then, when the signal comes just as the shell ends: `task hold`'s hook, sent a TERM while it removed its question, left the emptied folders of questions behind, and `case_asks_lists_a_permission_prompt` failed on CI in some runs and passed in the others.
+  Ignore the signals as the clean-up's first act, as `hold_done` in `cli/lib/asks.sh` does with `trap '' HUP INT TERM`.
+  `case_hold_tidies_its_folders_when_stopped_as_it_ends` in `test/asks.sh` forces that timing with a stand-in for `rm` that sends the hook a TERM.
+  (afe5a2f)
+
 - **Bash 3.2 has no `declare -A`, `mapfile` or `${x,,}`, and stops on `"${arr[@]}"` of an empty array under `set -u`.**
   These are the bash 3.2 rules of `.claude/profiles/ocnus-reviewer.md`, the reviewer's profile.
   Code that uses them passes on bash 5 and fails on a Mac's `/bin/bash`.
