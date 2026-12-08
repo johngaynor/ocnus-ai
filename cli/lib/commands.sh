@@ -16,11 +16,14 @@ link_line() {
 # clone only, and refreshing Herdr once Herdr has been opened. What says
 # that something was skipped, is waiting, could not be done or is left for
 # the human to do is a note, which install prints below the picture once
-# the bar is full.
+# the bar is full. Before any of it, a machine with no name yet is asked for
+# one (machine_ask, in machine.sh), since the picture would hide the
+# question, and what came of it is said with the settings file.
 cmd_install() {
   local steps=3
   if is_clone; then steps=$((steps + 2)); fi
   if herdr_opened; then steps=$((steps + 1)); fi
+  machine_ask
   progress_begin install "$steps"
   require_herdr
   CHANGED=0 SKIPPED=0
@@ -32,6 +35,10 @@ cmd_install() {
   herdr_opened || note "  waiting  $HERDR_WAITS"
   progress_next "Checking the settings file"
   settings_init
+  case $MACHINE_SAID in
+    '  note'*) note "$MACHINE_SAID" ;;
+    ?*) say "$MACHINE_SAID" ;;
+  esac
   if is_clone; then progress_next "Writing the dev profiles"; fi
   write_review_profiles
 
@@ -137,6 +144,12 @@ cmd_status() {
   say "Herdr: $APP_HOME"
   say "Skills: $SKILLS_HOME"
   say "Agents: $AGENTS_HOME"
+  # This machine's name, which a card handed over names (machine.sh). A
+  # machine with none is in order until a card is handed over.
+  local machine=''
+  if machine=$(machine_name); then say "Machine: $machine"
+  else say "Machine: no name yet, which task handover and task pickup need: run ocnus install in a terminal to give it one"
+  fi
   local src dst s problems=0 herdr_problems=0 settings_problems=0 unread='' core=none
   # herdr-core runs each agent's terminal, so whether it is running is what
   # matters, not whether the app's window is open. Not running is in order: task new and

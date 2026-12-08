@@ -34,5 +34,5 @@
   On a card the agent has no doubt about, it gives the approval this page describes: the blockers are recorded, the card moves, and the build phase starts, with no question asked.
   [Setting up a machine: the breakdown approval](../setting-up/breakdown-approval.md) says what the setting is, when it is read, how its approval is told from yours, and which cards still wait for you.
   The summary you approve such a card from names the doubt that kept it waiting.
-- **A quick card is approved by you alone**, at the quick step: one started with `task new --quick`, or one define hands on to the quick step because it looks small enough (see [Tasks: quick cards](quick-cards.md)).
+- **A quick card is approved by you alone**, at the quick step: one started with `task new --quick`, or one with the `quick` label of the `Flow` group (see [Tasks: quick cards](quick-cards.md)).
   Your `approve and start` moves the card in Linear and runs `task start`, as an approval at breakdown does.

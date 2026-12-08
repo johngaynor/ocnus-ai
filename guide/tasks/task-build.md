@@ -9,7 +9,7 @@ ocnus task build my-space ABC-122
 `task build` starts the agent for the build phase in the harness, `claude` unless `OCNUS_HARNESS` names another, with the `ocnus-build` phase profile on the `build` profile's model and effort, and a first message that has it check the card's Plan against what has merged since it was written with the `sdlc-refresh` skill, build the card with the `sdlc-build` skill, check that work with the `sdlc-review` skill, and then put it up as a pull request with the `sdlc-pr` skill.
 If the agent stops, run the same command again in the tab.
 It runs only in the card's own task folder.
-With `--continue <message>` after the card, it continues the card's build session instead, with that message, on the same profile, model and effort, which a bare `claude --continue` would not give it.
+With `--continue <message>` after the card, it continues the card's build session instead, with that message, on the build profile, model and effort as they are now, which a bare `claude --continue` would not give it.
 That is the session of the build agent `task build` started last, by the ID it gave `claude`, or `claude`'s last session in the task when none is recorded, as for an agent started before ocnus recorded sessions.
 It starts `claude` with the same code as [`task resume`](task-resume.md), which opens a card's tab again and continues the session of the phase the card is in, write-up or build.
 ocnus's watch runs it to wake an agent that has exited (see [Tasks: ocnus's watch on the merges](merge-watch.md)).

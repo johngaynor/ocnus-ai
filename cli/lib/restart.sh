@@ -4,12 +4,14 @@
 # card's phase has now, whose first message carries the card on from its
 # latest hand-off. Sourced by cli/ocnus.
 #
-# A session gets its tools from its phase profile once, as it starts, and
-# keeps them for its whole life, while it reads each skill's text afresh
-# every time. So once `ocnus update` installs skills that need a tool the
-# old profile did not give, the session cannot do what they say, and
-# continuing it, as `task resume` and `task build --continue` do, keeps the
-# old tools. A fresh session starts on the profile as it is now.
+# A session gets its tools from its phase profile as claude starts, and
+# keeps them while that claude runs, while it reads each skill's text
+# afresh every time. So once `ocnus update` installs skills that need a
+# tool the old profile did not give, the session cannot do what they say
+# until claude starts again. Continuing it, as `task resume` and `task
+# build --continue` do once its agent has exited, starts claude on the
+# profile as it is now, and so does a fresh session, which this starts in
+# place of an agent still at work in the card's tab.
 #
 # The session is the one of the phase the card is in, as `task resume` finds
 # it (resume_find, in resume.sh, with fresh): its write-up session, or a
@@ -56,8 +58,18 @@
 # session is recorded as the card's newest of its phase (sessions.sh), so
 # `task resume`, `task build --continue` and ocnus's watch continue it from
 # then on.
+#
+# The tab `task pickup` opens for a card picked up from another machine
+# runs `task restart --in-tab=write-up --picked-up=<that machine>`
+# (handover.sh). Its fresh session is the card's first on this machine, so
+# no session recorded here is asked for (resume_find, with picked-up), and
+# its carry-on part opens with task-pickup.md, which names the machine the
+# card came from, in place of task-restart.md's shared part.
 
 RESTART_USAGE='usage: ocnus task restart <space> <card>'
+# What the carry-on part opens with for a card picked up from another
+# machine, in place of the shared part of RESTART_PROMPT.
+PICKUP_PROMPT=$REPO/prompts/task-pickup.md
 # The carry-on part of the fresh session's first message: what every status
 # shares, then, under a heading `## <status>` for each, what to do after a
 # hand-off of that status. The headings are not given to the agent.
@@ -69,13 +81,15 @@ RESTART_PROMPT=$REPO/prompts/task-restart.md
 # profile and the profile's name in the settings file, in RESTART_PROFILE
 # and RESTART_SETTINGS, and the phase its session is recorded in, in
 # RESTART_PHASE. A research card's session is recorded as a write-up
-# session, as `task new` records it. It stops, saying why, when a skill the
-# prompt names is not linked or a prompt is missing.
-#   restart_phase <space> <card ID, in upper case>
-RESTART_FIRST='' RESTART_PROFILE='' RESTART_SETTINGS='' RESTART_PHASE=''
+# session, as `task new` records it. It fails, saying why in RESTART_WHY,
+# when a skill the prompt names is not linked or a prompt is missing,
+# task-pickup.md among them for a card picked up from the machine $3.
+#   restart_phase <space> <card ID, in upper case> [<the machine it was picked up from>]
+RESTART_FIRST='' RESTART_PROFILE='' RESTART_SETTINGS='' RESTART_PHASE='' RESTART_WHY=''
 restart_phase() {
   local next='' skills=$CARD_SKILLS skill
   RESTART_FIRST=$CARD_PROMPT RESTART_PROFILE=$CARD_PROFILE RESTART_SETTINGS=$CARD_SETTINGS RESTART_PHASE=write-up
+  RESTART_WHY=''
   case $RESUME_KIND in
     build)
       RESTART_FIRST=$BUILD_PROMPT RESTART_PROFILE=$BUILD_PROFILE RESTART_SETTINGS=$BUILD_SETTINGS RESTART_PHASE=build
@@ -96,11 +110,39 @@ restart_phase() {
       ;;
   esac
   for skill in $skills; do
-    [ -f "$SKILLS_HOME/$skill/SKILL.md" ] ||
-      die "the $skill skill is not in $SKILLS_HOME, so a fresh session could not use it. Run: ocnus update. Nothing was changed."
+    [ -f "$SKILLS_HOME/$skill/SKILL.md" ] || {
+      RESTART_WHY="the $skill skill is not in $SKILLS_HOME, so a fresh session could not use it. Run: ocnus update."
+      return 1
+    }
   done
-  [ -f "$RESTART_FIRST" ] || die "the agent's first message is missing from $RESTART_FIRST. Nothing was changed."
-  [ -f "$RESTART_PROMPT" ] || die "the fresh session's message is missing from $RESTART_PROMPT. Nothing was changed."
+  [ -f "$RESTART_FIRST" ] || { RESTART_WHY="the agent's first message is missing from $RESTART_FIRST."; return 1; }
+  [ -f "$RESTART_PROMPT" ] || { RESTART_WHY="the fresh session's message is missing from $RESTART_PROMPT."; return 1; }
+  [ -z "${3:-}" ] || [ -f "$PICKUP_PROMPT" ] ||
+    { RESTART_WHY="the picked-up session's message is missing from $PICKUP_PROMPT."; return 1; }
+}
+
+# Whether `task restart` would start a card's session afresh, as far as the
+# store, the space's folder and this machine can tell, without Herdr: the
+# checks it makes on the card before it asks herdr-core anything
+# (task_restart), so that `task log` never marks a card out of date with a
+# command that would refuse it (agents_table, in agents.sh). It is false for
+# a card that has ended, merged or closed, one with no session of its phase
+# recorded, or one on another harness, a research card or a build phase with
+# no task on this machine (resume_find, with fresh), with no harness on the
+# PATH, with the phase's skills or first message missing (restart_phase),
+# and while a `task close` waits to put its session away, as the card list's
+# Close or the one that parks the card (session_closing, in agents.sh, read
+# with the space's tabs). The profile is left to profile_hash, which hashes
+# nothing when it is not there, and what profile_args reads beside it, the
+# settings file and the API key, to the command, which says what to do.
+#   restart_ready <space> <card ID, in upper case> <the space's folder>
+restart_ready() {
+  local low=''
+  resume_find "$1" "$2" "$3" fresh || return 1
+  command -v "$HARNESS" >/dev/null 2>&1 || return 1
+  restart_phase "$1" "$2" || return 1
+  low=$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')
+  ! session_closing "$1" "$2" "$low"
 }
 
 # Print the text $1 with the value $3 in place of each {$2} in it. It goes
@@ -120,13 +162,15 @@ restart_fill() {
 # task-restart.md's shared part and the part for the status of the card's
 # latest hand-off, filled in from that hand-off: its step, its status and
 # the step next, the skill of a step that has one, and its reason, question,
-# options or answer, each on one line. It is empty when the card has no
-# hand-off, or the store cannot be read, so that the phase's own message
-# starts the card from its first step.
-#   restart_carry_on <space> <card ID, in upper case>
+# options or answer, each on one line. For a card picked up from the machine
+# $3, task-pickup.md takes the shared part's place, filled in the same way
+# and with that machine. It is empty when the card has no hand-off, or the
+# store cannot be read, so that the phase's own message starts the card
+# from its first step.
+#   restart_carry_on <space> <card ID, in upper case> [<the machine it was picked up from>]
 RESTART_CARRY=''
 restart_carry_on() {
-  local name=$1 card=$2 sep=$'\x1f' row='' step='' status='' next='' question='' options='' answer='' reason='' skill='' text=''
+  local name=$1 card=$2 from=${3:-} sep=$'\x1f' row='' step='' status='' next='' question='' options='' answer='' reason='' skill='' text=''
   RESTART_CARRY=''
   have_sqlite && [ -f "$STORE" ] || return 0
   row=$(store -separator "$sep" "$STORE" "select step, status, coalesce(next, ''),
@@ -136,9 +180,16 @@ restart_carry_on() {
   [ -n "$row" ] || return 0
   IFS=$sep read -r step status next question options answer reason <<< "$row"
   ! in_list "sdlc-$step" "$QUICK_SKILLS $BUILD_SKILLS $RESEARCH_SKILLS" || skill=" with the sdlc-$step skill"
-  # The shared part, before the first heading, then the status's part,
-  # without its heading, with the blank lines around it made one.
-  text=$(LC_ALL=C awk -v s="$status" '/^## / { part = substr($0, 4); next } part == "" || part == s' "$RESTART_PROMPT" | cat -s)
+  # The shared part, before the first heading, or task-pickup.md in its
+  # place, then the status's part, without its heading, with the blank lines
+  # around it made one.
+  if [ -n "$from" ]; then
+    text=$({ cat "$PICKUP_PROMPT"; printf '\n'
+      LC_ALL=C awk -v s="$status" '/^## / { part = substr($0, 4); next } part == s' "$RESTART_PROMPT"; } | cat -s)
+    text=$(restart_fill "$text" machine "$from")
+  else
+    text=$(LC_ALL=C awk -v s="$status" '/^## / { part = substr($0, 4); next } part == "" || part == s' "$RESTART_PROMPT" | cat -s)
+  fi
   text=$(restart_fill "$text" card "$card")
   text=$(restart_fill "$text" space "$name")
   text=$(restart_fill "$text" step "$step")
@@ -162,13 +213,15 @@ restart_carry_on() {
 # its build session. So all of it is asked again once the turn has ended,
 # before anything is typed into the tab, and again in the tab, before the
 # fresh session starts. The closes are read afresh, after the space's tabs
-# when they have not been read, since they are read only then.
-#   restart_still <space> <card ID, in upper case> <the space's folder> [<write-up|research|build>]
+# when they have not been read, since they are read only then. With
+# picked-up as $5, as for a card `task pickup` brought from another
+# machine, no session recorded here is asked for (resume_find).
+#   restart_still <space> <card ID, in upper case> <the space's folder> [<write-up|research|build>] [picked-up]
 RESTART_WHY=''
 restart_still() {
-  local name=$1 card=$2 dir=$3 kind=${4:-} low=''
+  local name=$1 card=$2 dir=$3 kind=${4:-} picked=${5:-} low=''
   RESTART_WHY=''
-  resume_find "$name" "$card" "$dir" fresh || { RESTART_WHY=$RESUME_WHY; return 1; }
+  resume_find "$name" "$card" "$dir" fresh "$picked" || { RESTART_WHY=$RESUME_WHY; return 1; }
   [ -z "$kind" ] || [ "$RESUME_KIND" = "$kind" ] || {
     RESTART_WHY="$card's session to restart is its $RESUME_KIND session now, not its $kind session, as the card moved on while its agent's turn went on, so no fresh $kind session was started."
     return 1
@@ -189,24 +242,29 @@ restart_still() {
 # moves to the folder the phase's agent works in, and
 # starts claude there, in place of this command, as `task new` and `task
 # build` start it: on the phase's profile, model and effort as they are now,
-# with a new session ID, recorded as the card's newest session of the phase,
-# and the first message made from the phase's prompt and the card's latest
-# hand-off. A build agent is named its space and card, as `task build` names
-# it, so that `ocnus tests run` records its test runs as the card's.
+# with a new session ID, recorded as the card's newest session of the phase
+# with the hash of the profile it starts on, so that `task log` marks it out
+# of date no more (sessions.sh), and the first message made from the phase's
+# prompt and the card's latest hand-off. A build agent is named its space
+# and card, as `task build` names it, so that `ocnus tests run` records its
+# test runs as the card's.
 # Recording, when it is on, starts, and so does ocnus's watch on the
-# merges, while a card waits on one, as when an agent starts.
-#   restart_in_tab <space> <card ID, in upper case> <the space's folder> [<write-up|research|build>]
+# merges, while a card waits on one, as when an agent starts. With the
+# machine a card was picked up from as $5, as the tab `task pickup` opens
+# gives it (--picked-up=<machine>), no session recorded here is asked for,
+# and the carry-on part opens with task-pickup.md (restart_carry_on).
+#   restart_in_tab <space> <card ID, in upper case> <the space's folder> [<write-up|research|build>] [<the machine it was picked up from>]
 restart_in_tab() {
-  local name=$1 card=$2 dir=$3 kind=${4:-} prompt
-  restart_still "$name" "$card" "$dir" "$kind" || die "$RESTART_WHY Nothing was changed."
+  local name=$1 card=$2 dir=$3 kind=${4:-} from=${5:-} prompt
+  restart_still "$name" "$card" "$dir" "$kind" ${from:+picked-up} || die "$RESTART_WHY Nothing was changed."
   command -v "$HARNESS" >/dev/null 2>&1 ||
     die "'$HARNESS' is not on your PATH, so there is no harness to start the agent in. Install it, or set OCNUS_HARNESS to the one you use. Nothing was changed."
-  restart_phase "$name" "$card"
+  restart_phase "$name" "$card" "$from" || die "$RESTART_WHY Nothing was changed."
   cd "$RESUME_FOLDER" 2>/dev/null ||
     die "could not go to $RESUME_FOLDER, where $card's $RESUME_KIND session starts. Nothing was changed."
   profile_args "$RESTART_PROFILE" "$RESTART_SETTINGS" "$name" "$card" "$RESTART_PHASE"
   prompt=$(sed -e "s/{card}/$card/g" -e "s/{space}/$name/g" "$RESTART_FIRST")
-  restart_carry_on "$name" "$card"
+  restart_carry_on "$name" "$card" "$from"
   [ -z "$RESTART_CARRY" ] || prompt=$prompt$'\n\n'$RESTART_CARRY
   # claude is told the ID of its session, so that ocnus knows the fresh
   # session is the card's (sessions.sh).
@@ -218,7 +276,7 @@ restart_in_tab() {
   # after it. The first message goes last, after the profile's flags and the
   # session's, and claude starts through env's words, without the variables
   # that would put it on the API (profile_args).
-  session_record "$name" "$card" "$RESTART_PHASE" "$HARNESS" "$SESSION"
+  session_record "$name" "$card" "$RESTART_PHASE" "$HARNESS" "$SESSION" "$(profile_hash "$RESTART_PROFILE")"
   exec ${AGENT_ENV[@]+"${AGENT_ENV[@]}"} "$HARNESS" ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"} \
     ${SESSION_ARGS[@]+"${SESSION_ARGS[@]}"} "$prompt"
 }
@@ -226,9 +284,11 @@ restart_in_tab() {
 # End a card's session in its tab once its agent's turn has ended, and start
 # a fresh one there, or with --in-tab, start the fresh one in this terminal,
 # as the tab does (restart_in_tab): of the phase it names, as
-# --in-tab=<write-up|research|build>, or of the phase the card is in.
+# --in-tab=<write-up|research|build>, or of the phase the card is in. With
+# --picked-up=<machine> too, as the tab `task pickup` opens runs it, the card
+# came from that machine (handover.sh).
 task_restart() {
-  local name=${1:-} card='' intab=0 kind='' dir low step seen t rc text why=''
+  local name=${1:-} card='' intab=0 kind='' from='' dir low step seen t rc text why=''
   [ "$#" -eq 0 ] || shift
   while [ "$#" -gt 0 ]; do
     case $1 in
@@ -239,6 +299,10 @@ task_restart() {
           write-up | research | build) ;;
           *) die "unknown phase for task restart --in-tab: '$kind'. $RESTART_USAGE" ;;
         esac
+        ;;
+      --picked-up=*)
+        from=${1#--picked-up=}
+        machine_valid "$from" || die "'$from' is not the name of a machine, for task restart --picked-up. $RESTART_USAGE"
         ;;
       -*) die "unknown option for task restart: $1. $RESTART_USAGE" ;;
       *) [ -z "$card" ] || die "task restart takes one card. $RESTART_USAGE"
@@ -253,16 +317,19 @@ task_restart() {
   card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
   low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
   if [ "$intab" = 1 ]; then
-    restart_in_tab "$name" "$card" "$dir" "$kind"
+    [ -z "$from" ] || [ "$kind" = write-up ] ||
+      die "task restart --picked-up starts a card's write-up session alone, so it goes with --in-tab=write-up. $RESTART_USAGE"
+    restart_in_tab "$name" "$card" "$dir" "$kind" "$from"
     return
   fi
+  [ -z "$from" ] || die "task restart --picked-up is for the tab task pickup opens, so it goes with --in-tab=write-up. $RESTART_USAGE"
 
   # What needs no Herdr is checked before herdr-core is asked anything, and
   # all of it before a session is ended.
   resume_find "$name" "$card" "$dir" fresh || die "$RESUME_WHY Nothing was changed."
   command -v "$HARNESS" >/dev/null 2>&1 ||
     die "'$HARNESS' is not on your PATH, so there is no harness to start the agent in. Install it, or set OCNUS_HARNESS to the one you use. Nothing was changed."
-  restart_phase "$name" "$card"
+  restart_phase "$name" "$card" || die "$RESTART_WHY Nothing was changed."
   resume_profile "$name" "$card" || die "$RESUME_WHY Nothing was changed."
   # The tab is a herdr-core terminal, with the Herdr app open or not.
   core_ready

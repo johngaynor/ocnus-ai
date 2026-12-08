@@ -32,6 +32,7 @@
 #
 # It refuses, saying why and changing nothing: a card whose agent still runs
 # in its tab, whatever it is doing; a card that has ended, merged or closed;
+# a card handed over to another machine (handover.sh);
 # a phase with no session recorded, or whose session runs on another harness;
 # a session whose transcript Claude Code no longer keeps; a harness here
 # other than claude, since --resume is Claude Code's; a research card or a
@@ -82,11 +83,16 @@ resume_folder() {
 # card (card_parked). With fresh as $4, as `task restart` asks it
 # (restart.sh), the session is one to end and start afresh, not to
 # continue: whether Claude Code keeps its transcript is not asked, since a
-# fresh session needs none, and why it fails is said for a restart.
-#   resume_find <space> <card ID, in upper case> <the space's folder> [fresh]
+# fresh session needs none, and why it fails is said for a restart. With
+# picked-up as $5 too, as the tab `task pickup` opens asks it (restart.sh),
+# the card has just come from another machine, whose sessions it did not
+# bring, so no session recorded here is asked for: the fresh one is the
+# card's first here. A card handed over to another machine, whose latest
+# row here is its handover, is refused either way.
+#   resume_find <space> <card ID, in upper case> <the space's folder> [fresh [picked-up]]
 RESUME_WHY=''
 resume_find() {
-  local name=$1 card=$2 dir=$3 fresh=${4:-} phase=write-up newest at kind harness session tdir verb=continue
+  local name=$1 card=$2 dir=$3 fresh=${4:-} picked=${5:-} phase=write-up newest at kind harness session tdir verb=continue
   RESUME_KIND='' RESUME_SESSION='' RESUME_FOLDER='' RESUME_TAB='' RESUME_WHY=''
   [ "$fresh" != fresh ] || verb=restart
   # done with merged next is where a card ends: it merged, or the human
@@ -95,6 +101,10 @@ resume_find() {
     [ "$(store "$STORE" "select coalesce((select status = 'done' and next = 'merged'
       from handoffs where space = $(sql_str "$name") and card = $(sql_str "$card") order by id desc limit 1), 0);" 2>/dev/null)" = 1 ]; then
     RESUME_WHY="$card has ended: its work has merged, or it was closed, so there is no session to $verb (see: ocnus task log $name $card)."
+    return 1
+  fi
+  if handed_over "$name" "$card"; then
+    RESUME_WHY="$(handed_over_why "$name" "$card") There is no session here to $verb."
     return 1
   fi
   [ "${HARNESS##*/}" = claude ] || {
@@ -107,6 +117,15 @@ resume_find() {
   }
   kind=$(close_kind "$name" "$card")
   [ "$kind" != build ] || phase=build
+  if [ "$picked" = picked-up ]; then
+    RESUME_KIND=$kind RESUME_SESSION='' RESUME_FOLDER=$dir RESUME_TAB=$card
+    [ "$kind" = write-up ] || {
+      RESUME_WHY="$card's session to start is its $kind session, and a card picked up from another machine starts in its write-up phase alone, for now."
+      RESUME_KIND='' RESUME_FOLDER='' RESUME_TAB=''
+      return 1
+    }
+    return 0
+  fi
   newest=$(newest_session "$name" "$card" "$phase") || {
     RESUME_WHY="could not read the sessions recorded in $STORE, so $card's session could not be found."
     return 1
@@ -322,6 +341,12 @@ resume_exec() {
   host_wake
   merges_wake
   [ "$phase" != build ] || export OCNUS_SPACE=$name OCNUS_CARD=$card
+  # The session continues on the profile as it is now, so its row is given
+  # that profile's hash, and `task log` marks it out of date no more
+  # (sessions.sh). Claude's own --continue names no session, so no row is.
+  case $flag in
+    --resume=*) session_profile_set "$name" "$card" "${flag#--resume=}" "$(profile_hash "$profile")" ;;
+  esac
   # Through env's words, without the variables that would put claude on the
   # API (profile_args). The message goes after --, so that one that starts
   # with -, such as an answer written as a list, is not read as an option.

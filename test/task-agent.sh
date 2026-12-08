@@ -507,6 +507,38 @@ case_task_build_continues_the_recorded_session() {
   [ "$(sessions_of ABC-1 | grep -c '^build ')" = 2 ] || fail "--continue recorded a session: $(sessions_of ABC-1)"
 }
 
+# Each agent task new and task build start is recorded with the hash of the
+# profile it starts on, as it is in Claude Code's agents folder then, so
+# that `task log` can tell once the profile has changed since
+# (cli/lib/sessions.sh). task build --continue continues the newest build
+# session on the profile as it is now, so it gives that session's row the
+# hash of the profile now, and records no row of its own. Another harness,
+# which starts with no profile, is recorded with none.
+case_task_records_the_profile_each_agent_starts_on() {
+  build_demo; stub_core
+  local first old
+  "$E" task new demo ABC-122 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
+  [ "$(profiles_of ABC-122)" = "write-up $(profile_sum ocnus-write-up)" ] ||
+    fail "task new did not record the hash of the write-up profile: $(profiles_of ABC-122)"
+  (cd "$WT" && "$E" task build demo ABC-1) || fail "task build exited non-zero"
+  first=$(cat "$TMP/agent-session" 2>/dev/null)
+  old=$(profile_sum ocnus-build)
+  [ "$(profiles_of ABC-1)" = "build $old" ] || fail "task build did not record the hash of the build profile: $(profiles_of ABC-1)"
+  # An update changes the build profile, and --continue continues the
+  # session on the profile as it is now.
+  profile_is ocnus-build 'The build profile, with a tool more.'
+  [ "$(profile_sum ocnus-build)" != "$old" ] || fail "the build profile's hash did not change with its text"
+  write_transcript "$first" "$WT" >/dev/null
+  (cd "$WT" && "$E" task build demo ABC-1 --continue msg) || fail "task build --continue exited non-zero"
+  [ "$(agent_arg 7)" = "--resume=$first" ] || fail "task build --continue did not continue $first: $(agent_args)"
+  [ "$(profiles_of ABC-1)" = "build $(profile_sum ocnus-build)" ] ||
+    fail "task build --continue did not give the session's row the hash of the profile now: $(profiles_of ABC-1)"
+  agent_stub codex
+  (cd "$WT" && OCNUS_HARNESS=codex "$E" task build demo ABC-1) || fail "task build exited non-zero with codex"
+  [ "$(profiles_of ABC-1 | tail -n 1)" = 'build -' ] ||
+    fail "another harness was recorded with a profile: $(profiles_of ABC-1)"
+}
+
 # A session that cannot be recorded never stops the agent: with no sqlite3,
 # or a store that cannot be written, task build says so and starts it all the
 # same, with its session ID.

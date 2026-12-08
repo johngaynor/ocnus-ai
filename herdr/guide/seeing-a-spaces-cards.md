@@ -55,7 +55,7 @@ ocnus task ls <space> [--json]
   | `place` | Where the card comes among its parent's sub-issues, from 1, in the order they were made. |
   | `blockedBy` | The cards that block it, each with its `id`, its `title` and its `status`, which is the `name` and the `type` of the status it is in: `[{"id", "title", "status": {"name", "type"}}]`, the form `linear read --json` gives them in. |
   | `waits` | `true` when the card waits to start: it is approved, and has not started. |
-  | `held` | `true` when the card waits to start, and a card that blocks it, or that blocks its parent, is not done. |
+  | `held` | `true` when the card has not started, and a card that blocks it, or that blocks its parent, is not done. |
   | `waitsOn` | For a card that is held, the blockers that are not done, its own and then its parent's, each once, in the form of `blockedBy`. |
   | `blockersCut` | `true` when the card may have blockers that were not read, so that `blockedBy` and `waitsOn` may not be all of them and `held` goes by the ones that were read. |
   | `stack` | Where the card stands in a stack of slices, as `{"below", "inGitHubStack", "changeComing", "canMerge"}`, or `null` for a card in none. |
@@ -73,10 +73,13 @@ ocnus task ls <space> [--json]
   - `waits`: In a team that maps no move, that is a card in a not-started status, such as Todo, which is where your approval puts it.
     In a team that maps a move, the status does not tell, so it goes by what ocnus recorded in the space, on this machine: your approval of the card, or of its parent, is recorded, and the card's start is not, whatever status the team's map has put it in (see [Setting up a machine: team moves](../../guide/setting-up/team-moves.md)).
     A sliced card of such a team waits no more once one of its sub-issues has started or is done.
-  - `held`: That is when `task start` holds a card (see [Tasks: `task start`](../../guide/tasks/task-start.md#holding-a-blocked-card)): a blocker that is canceled holds it, and one that is done does not.
-    A card that does not wait to start is never held, whatever blocks it.
+  - `held`: A card has not started while it waits to start, and while it is in Triage, Backlog or Todo, or another status of type `triage`, `backlog` or `unstarted`, whether it is approved or not.
+    In a team that maps a move, a card whose start ocnus has recorded has started, whatever status the team's map has put it in.
+    A sliced card that does not wait to start has started once one of its sub-issues has started or is done.
+    A card that has started, such as one In Progress or In Review, is never held, whatever blocks it.
+    A blocker that is canceled holds a card, and one that is done does not, as when `task start` holds a card (see [Tasks: `task start`](../../guide/tasks/task-start.md#holding-a-blocked-card)).
   - `waitsOn`: Empty for a card that is not held.
-  - `blockersCut`: That is so when Linear has more than 20 relations from other cards to the card, or to the parent of a card that waits to start, or when Linear's answer left the card or that parent out.
+  - `blockersCut`: That is so when Linear has more than 20 relations from other cards to the card, or to the parent of a card that has not started, or when Linear's answer left the card or that parent out.
   - `stack`: It comes from what this machine has recorded of its stacks (see [Tasks: stacking slices](../../guide/tasks/stacking-slices.md)), with no question to Linear or GitHub.
     A card is in a stack once it has started on the slice below's branch, and so is the slice below it, until its merge is recorded.
     `below` is the slice the card is built on, and `null` for the slice at the bottom of a stack, or once the slice below has merged.
@@ -89,7 +92,7 @@ ocnus task ls <space> [--json]
   To say this, `--json` asks Linear up to two more questions after the list, each only when the list has something to ask about.
   The first is for the sub-issues of every parent the cards name, all in one question.
   It is read page by page to the last sub-issue, so a place or a count never stops short.
-  The second is for the blockers of the cards that another card is related to, and of the parents of the cards that wait to start, 50 cards at a time.
+  The second is for the blockers of the cards that another card is related to, and of the parents of the cards that have not started, 50 cards at a time.
   When either fails, or cannot be read to its end, the command fails rather than print a list without it.
   When it fails it prints nothing on stdout.
 - **Two teams' cards share a group when their statuses have the same name and the same type**, such as a Backlog of type `backlog` in each.

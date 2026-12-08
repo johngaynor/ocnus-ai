@@ -13,12 +13,13 @@
 // sub-issues, whether it is held and its stack, which a slice's row in
 // Linear says under its title. `ocnus task log <space> --json` gives each
 // card with hand-offs the step it stands on, whether it is running or
-// parked, its word, the word's mark, its need, the card it is built on, how
-// long it has been so and what its agents have used in all, and the steps
-// in order, with its counts. This mod joins the two by card ID and draws
-// them. It holds no rules about steps, agents or hand-offs: which cards are
-// running or parked, each one's word and colour, the order of need and the
-// card each is built on all arrive from the command. order.js puts the rows
+// parked, its word, the word's mark, its need, the card it is built on,
+// whether its agent is out of date, how long it has been so and what its
+// agents have used in all, and the steps in order, with its counts. This mod
+// joins the two by card ID and draws them. It holds no rules about steps,
+// agents or hand-offs: which cards are running or parked, each one's word
+// and colour, the order of need, the card each is built on and whether its
+// agent is out of date all arrive from the command. order.js puts the rows
 // of Agents in order from them, a stack together, and says how far in each
 // row starts.
 //
@@ -42,7 +43,10 @@
 // <space> <card>` as the Cards panel's Start does. A row of Agents whose
 // card the log says can be closed has Close, which runs `ocnus task close
 // <space> <card> --detach` to put its agent's session away, and reads
-// Closing… while a close waits for the card.
+// Closing… while a close waits for the card. The row of a running card
+// whose agent the log says is out of date, as it started before its phase's
+// profile last changed, says so under its title, with the command that
+// starts it afresh, `ocnus task restart <space> <card>`.
 //
 // While the Dashboard shows, a Herdr space of its own whose folder `ocnus
 // space ls --json` gives under the key dashboard, the list has every space:
@@ -99,11 +103,15 @@ const READING = "Reading…";
 const NONE_RUNNING = "No card is running.";
 const NONE_OPEN = "No open card.";
 const NO_MATCH = "No card matches the search.";
-// The statuses of a card not approved yet, by their type in Linear: those
-// before its team's first not-started status.
+// The statuses of a card not started yet, by their type in Linear: those
+// before its team's first not-started status. A card there is not approved
+// yet unless task ls's waits says it is, as a team's map can keep an
+// approved card in Backlog.
 const NOT_STARTED = new Set(["triage", "backlog"]);
-// Where a held card stands: approved, with its work not started, as
-// `task start` holds it.
+// Where a held card stands once it is approved: with its work not started,
+// as `task start` holds it. A held card not approved yet has reached no
+// step. Whether it is approved is task ls's waits, not its status, which a
+// team's map can put an unapproved card in or keep an approved one out of.
 const HELD_AT = "start";
 // How much further in a row of Agents starts for each level of its depth,
 // as order.js gives it: a level for each card its row is drawn under.
@@ -123,11 +131,12 @@ const colors = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2,
 // that the cards do not list, a row with tokens and rows without, a row that
 // can be closed and one whose close waits, a stack of three running cards,
 // ABC-17 built on ABC-12 and that on ABC-9, ABC-15, built on a card that is
-// not running, and ABC-23, parked, which is not running and has a row. The
-// cards give a card being started, a held card, an approved card in grey, a
-// running parent, a parent with no agent that is not in the list, a stack of
-// two slices, the lower one that can be merged now, and cards with no
-// parent.
+// not running, whose agent is out of date, and ABC-23, parked, which is not
+// running and has a row. The cards give a card being started, a held card in
+// Todo and one in Backlog, which is not approved yet, an approved card in
+// grey, one a team's map keeps in Backlog, which has no Start, a running
+// parent, a parent with no agent that is not in the list, a stack of two
+// slices, the lower one that can be merged now, and cards with no parent.
 const SAMPLE_STEPS = ["define", "plan", "breakdown", "start", "refresh", "build", "review", "pr"];
 const SAMPLE_LOG = {
   steps: SAMPLE_STEPS,
@@ -140,7 +149,7 @@ const SAMPLE_LOG = {
       agent: null, tokens: { total: 1200000, short: "1.2M" } },
     { card: "ABC-15", stand: "review", running: true, below: "ABC-19", word: "Permission", mark: "needs-human", need: 1,
       for: "20m 00s", agent: { state: "blocked", kind: "permission", label: "agent waiting on a permission prompt", for: "1m 10s" },
-      tokens: null },
+      tokens: null, outdated: true },
     { card: "ABC-22", stand: "breakdown", running: true, word: "Approve?", mark: "needs-human", need: 1, for: "3m 05s",
       agent: null, tokens: { total: 640000, short: "640k" } },
     { card: "ABC-14", stand: "plan", running: true, word: "Asking", mark: "needs-human", need: 1, for: "6m 40s",
@@ -153,11 +162,12 @@ const SAMPLE_LOG = {
     { card: "ABC-19", stand: "pr", running: false, word: "Merge?", mark: "needs-human", need: 2, for: "2h 00m", agent: null, tokens: null },
     { card: "ABC-11", stand: "start", running: false, word: null, mark: null, need: null, for: "1d 02h", agent: null, tokens: null },
     { card: "ABC-13", stand: "start", running: false, word: null, mark: null, need: null, for: "3d 04h", agent: null, tokens: null },
+    { card: "ABC-25", stand: "start", running: false, word: null, mark: null, need: null, for: "5h 20m", agent: null, tokens: null },
   ],
 };
 const SAMPLE_PARENT = { id: "ABC-30", title: "Vibe layout in Herdr", subIssues: 4, done: 0 };
 const SAMPLE_OTHER = { id: "ABC-8", title: "Sidebar polish", subIssues: 3, done: 1 };
-const sampleCard = (id, title, more = {}) => ({ id, title, url: "", parent: null, place: null, held: false, waitsOn: [],
+const sampleCard = (id, title, more = {}) => ({ id, title, url: "", parent: null, place: null, waits: false, held: false, waitsOn: [],
   stack: null, ...more });
 const SAMPLE_CARDS = {
   space: "sample",
@@ -166,9 +176,11 @@ const SAMPLE_CARDS = {
       sampleCard("ABC-20", "Board keyboard nav"),
       sampleCard("ABC-21", "Toast when an agent blocks", { parent: SAMPLE_PARENT, place: 4 }),
       sampleCard("ABC-22", "Held cards show their blockers", { parent: SAMPLE_PARENT, place: 3 }),
+      sampleCard("ABC-25", "Approved cards keep their place", { waits: true }),
+      sampleCard("ABC-24", "Blocked cards say why", { held: true, waitsOn: [{ id: "ABC-9", title: "Space colors", status: { name: "In Review", type: "started" } }] }),
     ] },
     { name: "Todo", type: "unstarted", cards: [
-      sampleCard("ABC-11", "Space marks on the rail", { held: true, waitsOn: [{ id: "ABC-9", title: "Space colors", status: { name: "In Review", type: "started" } }] }),
+      sampleCard("ABC-11", "Space marks on the rail", { waits: true, held: true, waitsOn: [{ id: "ABC-9", title: "Space colors", status: { name: "In Review", type: "started" } }] }),
       sampleCard("ABC-13", "Idle section remembers fold"),
     ] },
     { name: "In Progress", type: "started", cards: [
@@ -316,12 +328,13 @@ function parentLine(k) {
 }
 
 // The row of a running or parked card: its ID and title, with the line
-// about its parent when `withParent`, and its steps, word, time and tokens,
-// as the log gives them. `k` is the card as `task ls` lists it, or null. A
-// parked card's row resumes it before it opens it (openRow).
+// about its parent when `withParent`, whether its agent is out of date, and
+// its steps, word, time and tokens, as the log gives them. `k` is the card as
+// `task ls` lists it, or null. A parked card's row resumes it before it
+// opens it (openRow).
 function runningRow(c, k, steps, withParent) {
   return {
-    id: c.card, title: k?.title ?? "", parent: withParent && k ? parentLine(k) : null,
+    id: c.card, title: k?.title ?? "", parent: withParent && k ? parentLine(k) : null, outdated: c.outdated === true,
     steps, at: steps.indexOf(c.stand), box: c.mark ?? null, tip: c.stand ?? "",
     word: c.word ?? "", tone: c.mark ?? null,
     time: c.agent?.for ?? c.for ?? "", tok: tokens(c), opens: true, resumes: c.parked === true,
@@ -348,21 +361,26 @@ function stackLine(k) {
 // lists it, with its status, `c` as the log gives it, or null for a card
 // with no hand-offs, and `place` its place among its parent's sub-issues,
 // undefined for a card with no parent.
-// The first that fits: a running or parked card's row; Not started, with
-// Start, for a card not approved yet; Held, with what it waits on; else its
-// steps and its word, or its status in Linear in grey when it has none.
+// The first that fits: a running or parked card's row; Held, with what it
+// waits on and no Start, whatever its status, its steps at HELD_AT once it
+// is approved, as its waits says, and none reached before; Not
+// started, with Start, for a card of a status of NOT_STARTED that nothing
+// holds and that its waits does not say is approved, since Start would
+// write an approved card up again; else its steps and its word, or its
+// status in Linear in grey when it has none.
 // Each has its stack's line under its title, when it is in one.
 function linearRow(k, c, steps, place) {
   if (c?.running === true || c?.parked === true) return { ...runningRow(c, k, steps, false), place, ...stackLine(k) };
   const row = { id: k.id, title: k.title ?? "", parent: null, place, steps, time: null, tok: null, opens: false,
     ...stackLine(k) };
-  if (NOT_STARTED.has(k.status?.type)) {
-    return { ...row, at: -1, box: null, tip: "", word: "Not started", tone: null, start: true };
-  }
   if (k.held === true) {
     const waits = (Array.isArray(k.waitsOn) ? k.waitsOn : []).map((w) => w?.id).filter(Boolean);
-    return { ...row, at: steps.indexOf(HELD_AT), box: null, tip: HELD_AT, word: "Held", tone: null,
-      waits: waits.length ? `waits on ${waits.join(", ")}` : null };
+    const approved = k.waits === true;
+    return { ...row, at: approved ? steps.indexOf(HELD_AT) : -1, box: null, tip: approved ? HELD_AT : "", word: "Held",
+      tone: null, waits: waits.length ? `waits on ${waits.join(", ")}` : null };
+  }
+  if (NOT_STARTED.has(k.status?.type) && k.waits !== true) {
+    return { ...row, at: -1, box: null, tip: "", word: "Not started", tone: null, start: true };
   }
   return { ...row, at: c ? steps.indexOf(c.stand) : -1, box: c?.word ? c.mark ?? null : null, tip: c?.stand ?? "",
     word: c?.word ?? k.status?.name ?? "", tone: c?.word ? c.mark ?? null : null };
@@ -1018,17 +1036,19 @@ export default class CardList extends View {
   // on, which `wide` makes room for in Linear. In Agents, the row of a card
   // drawn under the card it is built on starts further in, by its depth, and
   // is in all else the row it would be alone. The line under the title
-  // starts with the card it is built on when its row is not under that
-  // card's, as `on ABC-9`, before the line about its parent. Only a running
-  // or parked card's row has a click, which opens its agent, a parked card's
-  // once it has resumed it (openRow), and it is drawn selected while its
-  // agent is the one open. A parked card's row has no Close: the log gives
-  // it none. A row that matches the search has a border in the accent colour
-  // (search.js), which the rows shown with it do not.
+  // starts with `out of date: ocnus task restart <space> <card>` when its
+  // card's agent is out of date, then the card it is built on when its row
+  // is not under that card's, as `on ABC-9`, then the line about its
+  // parent. Only a running or parked card's row has a click, which opens its
+  // agent, a parked card's once it has resumed it (openRow), and it is drawn
+  // selected while its agent is the one open. A parked card's row has no
+  // Close: the log gives it none. A row that matches the search has a border
+  // in the accent colour (search.js), which the rows shown with it do not.
   row(r, key, space, open, starting, wide, t) {
     const word = colors(t)[r.tone] ?? t.dim;
     const end = v_flex().w(wide ? 96 : 60).flex_none().items_end().justify_center().text_size(11.5).text_color(t.dim);
-    const under = [r.on ? `on ${r.on}` : null, r.parent].filter(Boolean).join(" · ");
+    const under = [r.outdated ? `out of date: ocnus task restart ${space} ${r.id}` : null, r.on ? `on ${r.on}` : null,
+      r.parent].filter(Boolean).join(" · ");
     return h_flex().id(key).flex_none().min_h(36).px(10).py(4).gap(10).items_center().rounded(8)
       .when(Boolean(r.hit), (el) => el.border_1().border_color(t.accent))
       .when(r.depth > 0, (el) => el.pl(10 + STACK_PX * r.depth))

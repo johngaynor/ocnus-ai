@@ -1,0 +1,3 @@
+This session is a fresh one, on another machine than the one {card} was on. It was handed over from the machine `{machine}` with `ocnus task handover`, and picked up on this one with `ocnus task pickup {space} {card}`, which brought its hand-offs here and started this session in its tab. The conversation of the session that worked on it there is not here, but the card and its hand-offs are: read the card with `ocnus linear read {card}` and its hand-offs with `ocnus task log {space} {card}` before you go on.
+
+The card is under way, so don't start with the first skill named above: carry on from where it stopped, as its latest hand-off says. There, the `{step}` step ended `{status}`.

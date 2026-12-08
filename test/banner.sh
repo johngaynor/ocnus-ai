@@ -120,6 +120,8 @@ nothing_moved_after_the_letters() {
 # six hold the OCNUS letters with the drawing beside them.
 case_the_banner_tops_install_and_help() {
   local args first line i=0
+  # Named, so that install asks for no name in a terminal (machine.sh).
+  machine_named test-mac
   stub_sleep
   banner_parts
   [ "$(grep -c '' "$TMP/art")" = 23 ] || fail "the banner is $(grep -c '' "$TMP/art") lines, not 23"
@@ -189,6 +191,8 @@ case_no_color_gets_the_still_banner_without_colour() {
 # terminal is, and none with NO_COLOR set.
 case_a_smaller_terminal_gets_the_letters_alone() {
   local size
+  # Named, so that install asks for no name in a terminal (machine.sh).
+  machine_named test-mac
   stub_sleep
   banner_parts
   "$E" help > "$TMP/piped" || fail "help exited non-zero piped"
@@ -221,6 +225,8 @@ case_a_smaller_terminal_gets_the_letters_alone() {
 # narrower than 44 columns, where help prints exactly what a pipe gets.
 case_piped_or_too_narrow_shows_no_banner() {
   local out
+  # Named, so that install asks for no name in a terminal (machine.sh).
+  machine_named test-mac
   stub_sleep
   out=$("$E" help) || fail "help exited non-zero piped"
   case $out in "$HELP_FIRST"$'\n'*) ;; *) fail "help, piped, did not start with its own first line: ${out%%$'\n'*}" ;; esac
@@ -307,6 +313,8 @@ bytes_in() { cat "$@" 2>/dev/null | LC_ALL=C tr -d '\r' | wc -c | tr -d ' '; }
 # machine is as it was, and nothing was asked of Herdr or launchd.
 case_ctrl_c_stops_ocnus_and_leaves_the_terminal_usable() {
   local before code printed n=0
+  # Named, so that install asks for no name in a terminal (machine.sh).
+  machine_named test-mac
   stub_sleep_holds_the_first
   banner_parts
   before=$(machine_snapshot)
@@ -343,6 +351,8 @@ case_ctrl_c_stops_ocnus_and_leaves_the_terminal_usable() {
 # test/install.sh. The package npm publishes holds the banner: its files
 # cover cli/lib/, where banner.sh is.
 case_an_npm_install_shows_the_banner_too() {
+  # Named, so that install asks for no name in a terminal (machine.sh).
+  machine_named test-mac
   stub_sleep
   rmdir "$REPO/.git"
   banner_parts

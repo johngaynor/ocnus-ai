@@ -72,26 +72,6 @@ restart_build_card() {
 #   typed_restart <card> <terminal> <write-up|research|build>
 typed_restart() { printf "send %s '%s' task restart 'demo' %s --in-tab=%s" "$2" "$REPO/cli/ocnus" "$1" "$3"; }
 
-# What happens while the agent's turn goes on: once `hc wait` is called,
-# the stand-in hc first puts each file given in place from <file>.on-wait,
-# such as the list of herdr-core's terminals with a close that started, or
-# a store with a hand-off recorded. Only the first wait after it does.
-#   on_wait <file>...
-on_wait() {
-  printf '%s\n' "$@" >> "$TMP/hc-on-wait"
-  [ ! -f "$TMP/bin/hc-until-wait" ] || return 0
-  mv "$TMP/bin/hc" "$TMP/bin/hc-until-wait"
-  cat > "$TMP/bin/hc" <<EOF
-#!/usr/bin/env bash
-if [ "\$1" = wait ] && [ -f '$TMP/hc-on-wait' ]; then
-  while IFS= read -r f; do [ ! -f "\$f.on-wait" ] || mv "\$f.on-wait" "\$f"; done < '$TMP/hc-on-wait'
-  rm -f '$TMP/hc-on-wait'
-fi
-exec '$TMP/bin/hc-until-wait' "\$@"
-EOF
-  chmod +x "$TMP/bin/hc"
-}
-
 # Fail unless the agent was started fresh in the folder $1, on the profile
 # $2 with the model $3 and the effort $4 and the settings of the card $5 in
 # the phase $6: given a new session ID, which is the card's newest session
@@ -403,6 +383,26 @@ case_task_restart_is_the_newest_session_of_its_phase() {
   [ "$(agent_arg 7)" = "--resume=$id" ] || fail "task build --continue did not continue the fresh session, $id: $(agent_args)"
 }
 
+# The fresh session is recorded with the hash of the profile it starts on,
+# as it is now, so that `task log` marks its card out of date no more
+# (cli/lib/sessions.sh), and a session `task resume` continues gets the hash
+# of the profile as it is now on its row, since claude starts on it then
+# too, and no row of its own.
+case_task_restart_records_the_profile_it_starts_on() {
+  restart_demo
+  restart_build_card
+  profile_is ocnus-build 'The build profile, with a tool more.'
+  (cd "$TMP" && "$E" task restart demo ABC-1 --in-tab) || fail "task restart --in-tab exited non-zero"
+  [ "$(profiles_of ABC-1)" = "build -
+build $(profile_sum ocnus-build)" ] ||
+    fail "the fresh session was not recorded with the hash of the build profile now: $(profiles_of ABC-1)"
+  profile_is ocnus-write-up 'The write-up profile, with a tool more.'
+  (cd "$TMP" && "$E" task resume demo ABC-122 --in-tab -- 'Go on.') || fail "task resume --in-tab exited non-zero"
+  [ "$(agent_arg 7)" = "--resume=$RR_WRITE" ] || fail "task resume did not continue $RR_WRITE: $(agent_args)"
+  [ "$(profiles_of ABC-122)" = "write-up $(profile_sum ocnus-write-up)" ] ||
+    fail "task resume did not give the session's row the hash of the write-up profile now: $(profiles_of ABC-122)"
+}
+
 # A card with no session to restart is refused, and so is one whose tab is
 # closed, with a pointer to `task resume`, and one whose tab runs a program
 # that reports no status: a card that has ended, merged or closed, one with
@@ -450,6 +450,17 @@ case_task_restart_refuses_what_it_cannot_restart() {
   restart_refused "ABC-1's build $closing" ABC-1
 }
 
+# A card handed over to another machine is that machine's now: task restart
+# refuses it here, in its tab or not, picked up or not, saying so, with
+# nothing typed into its tab, until it is picked up here again.
+case_task_restart_leaves_a_handed_over_card_alone() {
+  restart_demo
+  restart_row ABC-122 handover done
+  restart_refused 'ABC-122 was handed over to another machine, so this machine leaves it alone until it is picked up here again with task pickup' ABC-122
+  restart_refused 'ABC-122 was handed over to another machine' ABC-122 --in-tab
+  restart_refused 'ABC-122 was handed over to another machine' ABC-122 --in-tab=write-up --picked-up=mac-b
+}
+
 # An agent that does not exit on /exit, as one that takes it as a message,
 # is left running, and no fresh session is started or typed.
 case_task_restart_starts_nothing_when_the_agent_does_not_exit() {
@@ -467,7 +478,9 @@ case_task_restart_starts_nothing_when_the_agent_does_not_exit() {
 case_task_restart_refuses_a_bad_line() {
   restart_demo
   local args out
-  for args in '' 'ABC-122 ABC-123' 'ABC-122 --focus' 'ABC-122 --in-tab=review' 'not-a-card'; do
+  for args in '' 'ABC-122 ABC-123' 'ABC-122 --focus' 'ABC-122 --in-tab=review' 'not-a-card' \
+    'ABC-122 --picked-up=mac-a' 'ABC-122 --in-tab --picked-up=mac-a' 'ABC-122 --in-tab=build --picked-up=mac-a' \
+    "ABC-122 --in-tab=write-up '--picked-up=mac a'" 'ABC-122 --in-tab=write-up --picked-up='; do
     eval "set -- $args"
     : > "$TMP/herdr-calls.log"
     rm -f "$TMP/hc-calls.log"

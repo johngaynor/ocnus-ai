@@ -49,13 +49,17 @@ HANDOFF_KEYS='step status next summary flags approved closed risk findings quest
 # breakdown, when the human says the card is done before it is built, as
 # when other cards have built what it asks. The log says closed for such an
 # end (log_view), where it says merged for pr's.
-# quick is the step of a card started with `task new --quick`, in the
-# write-up phase's place too (record_start): it writes a short Specification
-# and Plan and asks the human to approve the card, and hands on to start once
-# they have, as breakdown does, or to define, for the full write-up, when the
-# card fails a quick test or the human asks for it. Only the human approves a
-# quick card: quick hands on to start only right after their answer to its
-# question, and the setting's approval is breakdown's alone.
+# quick is the step of a card that takes the quick path, by its quick label
+# in the Flow group or `task new --quick`, both set before its run starts, in
+# the write-up phase's place too (record_start): it writes a short
+# Specification and Plan and asks the human to approve the card, and hands on
+# to start once they have, as breakdown does, or to define, for the full
+# write-up, when the card fails a quick test or the human asks for it. The
+# card keeps its label then. Only the human approves a quick card: quick
+# hands on to start only right after their answer to its question, and the
+# setting's approval is breakdown's alone. No step hands a card on to quick,
+# so no agent chooses the quick path mid-run: define done with quick next is
+# refused (task_handoff).
 # build hands on to review. For a quick card alone, it may hand on to define
 # instead: the change outgrew the card's short Plan, and the human had the
 # card written up in full, so its task is thrown away and a new write-up
@@ -92,7 +96,9 @@ next: merged once the human closes the card as done, which ends it there
 too, as closed. Such an end, or research's, takes closed: done, which moves
 the card to Done, as with no closed line, or closed: canceled, when the human
 said to cancel the card, which moves it to Canceled, never to Done; no other
-block takes the line. quick done needs next: start, right
+block takes the line. define done never names next: quick, since a card
+takes the quick path only by its quick label or task new --quick. quick done
+needs next: start, right
 after the human's answer approved the card, recorded as quick answered, or
 next: define, for the full write-up. build done takes next: define for a
 quick card alone, whose change outgrew its short Plan and which the human
@@ -130,8 +136,12 @@ sql_str() {
 
 # The lines that came after the store was first made, each with a column of
 # its own: a store made before a line has no column for it until a hand-off
-# is recorded in it.
-STORE_ADDED='approved closed risk findings'
+# is recorded in it. Two more are no lines of a block but say where a row
+# came from, for a card handed over from another machine (handover.sh):
+# origin, the name of the machine the row was first recorded on, and
+# origin_id, its id there. A row recorded here leaves both empty, which
+# means this machine and the row's own id.
+STORE_ADDED='approved closed risk findings origin origin_id'
 
 # Which of STORE_ADDED the store's table has, on one line, in one call.
 store_added() {
@@ -141,9 +151,10 @@ store_added() {
 }
 
 # Make the store if this is its first use, and give a store made before the
-# approved line, the closed line, the risk line or the findings line the
-# column for it. Two hand-offs at once may both find one missing: when adding
-# it fails, it is there all the same if the other added it.
+# approved line, the closed line, the risk line, the findings line or the
+# origin of a row the column for it. Two hand-offs at once may both find one
+# missing: when adding it fails, it is there all the same if the other
+# added it.
 store_ready() {
   local column have
   mkdir -p "$ENT_HOME"
@@ -151,7 +162,8 @@ store_ready() {
     id integer primary key, at text not null, space text not null,
     card text not null, step text not null, status text not null,
     next text, summary text, flags text, question text, options text,
-    answer text, reason text, approved text, closed text, risk text, findings text);' || return 1
+    answer text, reason text, approved text, closed text, risk text, findings text,
+    origin text, origin_id text);' || return 1
   have=$(store_added) || have=''
   for column in $STORE_ADDED; do
     case " $have " in *" $column "*) continue ;; esac
@@ -313,6 +325,11 @@ task_handoff() {
   # A research card has no other step: once the human closes it, it ends.
   [ "$step $status" != 'research done' ] || [ "$next" = merged ] ||
     die "research is a research card's one step, so its done hand-off ends the card: write 'next: merged', not 'next: $next'. Nothing was recorded."
+  # A card takes the quick path only by its quick label in the Flow group or
+  # by `task new --quick`, both set before its run starts, so define hands no
+  # card on to it.
+  [ "$step $status $next" != 'define done quick' ] ||
+    die "define hands no card on to quick: a card takes the quick path only by its quick label in the $FLOW_GROUP group or by \`ocnus task new --quick\`, both set before its run starts. Write 'next: plan' once the Specification is on the card. Nothing was recorded."
   # A quick card goes on to its build phase once the human approves it, or to
   # the full write-up.
   [ "$step $status" != 'quick done' ] || [ "$next" = start ] || [ "$next" = define ] ||
@@ -647,6 +664,9 @@ sql_took() {
 # space, as the table `shown`. Each card's rows are worked out on their own.
 # prev is the id of the row before each row, which the row's figures are
 # read by (cost_view, in cost.sh), and after the id of the row after it.
+# A card handed over to another machine has a row of its own here, its step
+# handover, done with no next (handover.sh): it is no step's work, so it has
+# no time, and it reads as handed over, where the card stands on no step.
 # A start row, of `task new` or `task start`, is no step's work, so it has no
 # time and reads as started. The question ocnus's watch asks about a card it
 # could not start (chain.sh), start needs-human, is no work either, so it has
@@ -675,7 +695,7 @@ log_view() {
       window w as (partition by card order by id)),
     timed as (
       select *,
-        case when step in ('new', 'merged') or (step = 'start' and status <> 'answered') or prev_at is null then null
+        case when step in ('new', 'merged', 'handover') or (step = 'start' and status <> 'answered') or prev_at is null then null
           else max(cast(strftime('%%s', at) - strftime('%%s', prev_at) as integer), 0) end as seconds,
         case when after is null and status = 'needs-human'
           then max(cast(strftime('%%s', 'now') - strftime('%%s', at) as integer), 0) end as open_seconds
@@ -686,11 +706,13 @@ log_view() {
           when status = 'answered' and before = 'needs-human' then 'wait'
           else 'step' end as kind,
         case when step = 'merged' then 'its last slice merged'
+          when step = 'handover' then 'handed over'
           else status || case when next is null then ''
             when step in ($CLOSED_STEPS_SQL) and status = 'done' and next = 'merged' then ', then closed'
             else ', then ' || next end end as what,
         case when step = 'new' or (step = 'start' and status = 'done') then 'started'
           when step = 'merged' then 'merged'
+          when step = 'handover' then 'handed over'
           when status = 'done' then step || ' done'
           when status = 'needs-human' then step || ' asked a question'
           when status = 'answered' then 'answered'
@@ -708,6 +730,7 @@ log_view() {
       select *,
         case when status = 'needs-human' then 'waiting on the human'
           when step = 'new' or (step = 'start' and status = 'done') then 'started'
+          when step = 'handover' then 'handed over'
           when step in ($CLOSED_STEPS_SQL) and status = 'done' and next = 'merged' then 'closed'
           when status = 'done' and next = 'merged' then 'merged'
           else label || substr(what, length(status) + 1) end as state
@@ -727,7 +750,7 @@ log_view() {
 # A step is each time the card was in it: hand-offs of one step in a row,
 # from the hand-off before the first to the last, so the time it waited on
 # the human is inside it. A `new` or a `start` row has no time in the view,
-# so it has no step. Nor has the start step at all: no agent runs it, so the
+# so it has no step, and nor has the row of a card handed over. Nor has the start step at all: no agent runs it, so the
 # question ocnus's watch asks about a card it could not start, and the
 # human's answer to it, are no step's time either. The step under way runs
 # to <now> and is open: the one the log counts as under way (card_agent in
@@ -754,7 +777,7 @@ log_steps() {
         sum(first) over (order by id rows between unbounded preceding and current row)
       from flagged),
     spans(g, first_id, last_id) as (
-      select g, min(id), max(id) from grouped where kind != 'start' and step != 'start' group by g),
+      select g, min(id), max(id) from grouped where kind != 'start' and step not in ('start', 'handover') group by g),
     latest(run, step, t, under) as (
       select run, step, t, case when step = 'start' and status <> 'done' then null
         when status in ('answered', 'needs-human') then step
@@ -800,13 +823,14 @@ COUNT_STEPS='define plan breakdown start refresh build review pr'
 # the step that comes next when that hand-off is done, with setup, start's
 # old name, counted as start, and that hand-off's own step otherwise: the
 # step that asked, was answered or failed. A card whose next step is merged
-# stands on no step, and this is null for it. The counts and the card list
+# stands on no step, and this is null for it, as it is for a card handed
+# over to another machine, whose latest row here is handover (handover.sh). The counts and the card list
 # both place a card by it, as the column stand of the table latest
 # (log_cards), so a card's dot in the Step counts section and its row in the
 # card list are on the same step. `task asks` gives a permission prompt
 # the step its card stands on by it too (asks_stands, in asks.sh).
 stand_sql() {
-  printf '%s' "case when status = 'done'
+  printf '%s' "case when step = 'handover' then null when status = 'done'
       then case next when 'setup' then 'start' when 'merged' then null else next end
     else step end"
 }
@@ -974,6 +998,9 @@ cards_sql() {
 # in Herdr shows of it, its stand, running, parked, word, mark and need, and
 # whether its row has Close and a close waits for it, close and closing
 # (cards_sql);
+# whether its agent is out of date, outdated, true when an agent in its tab
+# started before its phase's profile last changed (agents_table), which the
+# plain list says after where the card stands, as `, out of date`;
 # the card it is built on, below, the slice below a stacked slice and null
 # for any other card (stack_below_sql, in stack.sh), which the card list
 # draws its row under; and then counts: the eight steps in order, each with
@@ -1002,7 +1029,8 @@ log_cards() {
             'word', s.word, 'mark', s.mark, 'need', s.need,
             'below', $(stack_below_sql "$name" latest.card),
             'close', json(case when s.close then 'true' else 'false' end),
-            'closing', json(case when s.closing then 'true' else 'false' end)) as c
+            'closing', json(case when s.closing then 'true' else 'false' end),
+            'outdated', json(case when coalesce(agents.outdated, 0) <> 0 then 'true' else 'false' end)) as c
           from latest left join agents using (card) join told t on t.part = 2 and t.card = latest.card
             join shows s on s.card = latest.card
           order by at desc, latest.id desc)),
@@ -1017,7 +1045,8 @@ log_cards() {
   local sep=$'\x1f' found='' count=0 card state for total
   if [ -e "$STORE" ]; then
     found=$(log_read "$name" "$list" "
-      select latest.card, coalesce(json_extract(agent, '\$.label'), state),
+      select latest.card, coalesce(json_extract(agent, '\$.label'), state)
+          || case when coalesce(agents.outdated, 0) <> 0 then ', out of date' else '' end,
         coalesce(json_extract(agent, '\$.for'), $(sql_took since)),
         coalesce(t.total_text, 'tokens not recorded')
       from latest left join agents using (card) join told t on t.part = 2 and t.card = latest.card
@@ -1076,8 +1105,10 @@ log_all() {
 # List a card's hand-offs, oldest first, with how long each step took and
 # what its agents used: a tokens line under each row, then what the step the
 # card is in has used so far, and the card in all, which says when it is not
-# the whole card's. A card with nothing recorded says so once. With no card,
-# list the space's cards instead. With --json, the same view as one line of
+# the whole card's, then what its agent is doing, and, when its agent is out
+# of date, a line naming its profile and `ocnus task restart` (agents_table).
+# A card with nothing recorded says so once. With no card, list the space's
+# cards instead. With --json, the same view as one line of
 # JSON: each of steps has tokens and cost, each null when not recorded;
 # current is the step the card is in and what it has used since the latest
 # row, null once the card has merged; spent is the rows' figures and
@@ -1246,5 +1277,11 @@ task_log() {
   # (agents_table). An agent is only ever worked out with jq to hand.
   if [ "$count" -gt 0 ] && [ -n "$AGENT_NOW" ]; then
     printf '    now: %s\n' "$AGENT_NOW"
+  fi
+  # And whether its agent started on its phase's profile as it was before it
+  # last changed, with the command that starts it afresh on the profile now.
+  if [ "$count" -gt 0 ] && [ -n "$AGENT_OUTDATED" ]; then
+    printf '    out of date: its agent started before the %s profile last changed. For a fresh session on it, run: ocnus task restart %s %s\n' \
+      "$AGENT_OUTDATED" "$name" "$card"
   fi
 }
