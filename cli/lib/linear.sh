@@ -367,10 +367,11 @@ LIST_ASK=$LIST_DEFS'
 #   - held is whether `task start` would hold it, by the test card_branch
 #     applies (task.sh): it waits to start, and a card that
 #     blocks it or its parent is not done (done, in LIST_DEFS). With stacking on, its slice below
-#     holds it no more once its review step has handed on to pr: the one of
-#     its own blockers not done yet that is among its parent's sub-issues and
-#     in $past, the cards past their review step in the space (stack.sh),
-#     when there is one such alone. waitsOn is the cards that hold it, its
+#     holds it no more once its review step has handed on to pr: when one of
+#     its own blockers, done or not, is among its parent's sub-issues, and no
+#     other is, that one, when it is not done yet and is in $past, the cards
+#     past their review step in the space (stack.sh). A card that two or more
+#     of its parent's sub-issues block has none. waitsOn is the cards that hold it, its
 #     own blockers and then its parent's, each once, and none when it is not
 #     held.
 #   - blockersCut is true when blockers may be missing from that: the card
@@ -419,9 +420,9 @@ LIST_SHAPE=$LIST_DEFS'
           or (any($mine[]; .done or (if .id | mapped then .id | recorded("started") else .type == "started" end)) | not))) as $waits
       | (if ((.inverseRelations.nodes? // []) | length) > 0 then read(.id) else none end) as $own
       | (if $parent != null and $waits then read($parent.key) else none end) as $above
-      | ([$own.by[] | select(done | not)
-          | select(.id as $b | any($among[]; .id == $b) and any($past[]; . == $b))]
-         | if length == 1 then .[0].id else null end) as $below
+      | ([$own.by[] | select(.id as $b | any($among[]; .id == $b))]
+         | if length == 1 and (.[0] | (done | not) and (.id as $b | any($past[]; . == $b)))
+           then .[0].id else null end) as $below
       | (reduce ($own.by[], $above.by[] | select((done | not) and .id != $below)) as $by ([];
            if any(.[]; .id == $by.id) then . else . + [$by] end)) as $open
       | ($waits and ($open | length) > 0) as $held

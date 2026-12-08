@@ -308,6 +308,75 @@ case_stack_leaves_what_another_card_holds() {
   [ ! -e "$T/abc-102-second-slice" ] && [ ! -e "$T/abc-110-not-sliced" ] || fail "made a task: $(ls "$T")"
 }
 
+# ABC-101 started, with a commit of its own, past its review step, its branch
+# pushed and its pull request open; then a pass of the watch that starts
+# ABC-102 and ABC-103, two slices that each need ABC-101 alone, so that each
+# is blocked by it and by no other slice, with Linear's answers for all
+# three.
+fork_demo() {
+  stack_demo
+  start_slice ABC-101 'First slice'
+  commit_in "$W1" one.txt
+  reviewed ABC-101
+  git -C "$W1" push -q -u origin "$B1"
+  pr_waits ABC-101 "$PR1"
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)"
+  ANSWERS=()
+  above_answer ABC-101 "[$(waiting_card ABC-102 Todo "$(slice_below ABC-101)" both ABC-100), $(waiting_card ABC-103 Todo "$(slice_below ABC-101)" both ABC-100)]"
+  start_answers ABC-102 'Second slice' "$(slice_below ABC-101)"
+  start_answers ABC-103 'Third slice' "$(slice_below ABC-101)"
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+}
+
+# A slice's slice below is the one slice of its parent that blocks it, which
+# need not be the slice before it: ABC-103, which needs ABC-101 alone, starts
+# on ABC-101's branch, as ABC-102 does, once ABC-101 has passed its review
+# step, and `task stack` names ABC-101 as its slice below.
+case_stack_starts_a_slice_on_the_one_slice_that_blocks_it() {
+  local out
+  fork_demo
+  case $MERGES_OUT in *'ABC-102 was started'*'ABC-103 was started'*) ;; *) fail "the pass did not start both slices: $MERGES_OUT" ;; esac
+  [ "$(head_of "$W2" 2>&1)" = "$(head_of "$W1")" ] || fail "ABC-102's branch was not cut from ABC-101's: $MERGES_OUT"
+  [ "$(head_of "$W3" 2>&1)" = "$(head_of "$W1")" ] || fail "ABC-103's branch was not cut from ABC-101's: $MERGES_OUT"
+  out=$("$E" task stack demo ABC-103 --json 2>&1) || fail "task stack --json exited non-zero: $out"
+  [ "$(printf '%s' "$out" | jq -c '{below, base: .repos[0].base}')" = "{\"below\":\"ABC-101\",\"base\":\"$B1\"}" ] ||
+    fail "task stack does not name ABC-101 as ABC-103's slice below: $out"
+}
+
+# A slice that two slices of its parent block has no slice below, with
+# stacking on, since a branch cut from one of them would lack the other's
+# work: ABC-103 needs ABC-101 and ABC-102. ABC-102 has merged, and ABC-101 has
+# passed its review step, but ABC-101 still holds ABC-103: the watch's pass
+# leaves it and task start holds it, each naming ABC-101, and nothing is
+# stacked.
+case_stack_holds_a_slice_two_slices_of_its_parent_block() {
+  stack_demo
+  local out both
+  start_slice ABC-101 'First slice'
+  commit_in "$W1" one.txt
+  reviewed ABC-101
+  both=$(slice_below ABC-101 | jq -c --argjson merged "$(slice_below ABC-102 Done)" '. + $merged')
+  ANSWERS=()
+  above_answer ABC-101 "[$(waiting_card ABC-103 Todo "$both" both ABC-100)]"
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  case $MERGES_OUT in
+    *'ABC-103 was not started: ABC-101, in In Progress, still blocks it'*) ;;
+    *) fail "the pass did not leave the slice two slices block: $MERGES_OUT" ;;
+  esac
+  [ "$(start_rows ABC-103)" = 0 ] || fail "recorded a start of the slice two slices block: $MERGES_OUT"
+  linear_next "$(blocked_card_answer ABC-103 'Third slice' feat Todo "$both" ABC-100)"
+  out=$("$E" task start demo ABC-103 2>&1) && fail "task start exited zero for a slice two slices block: $out"
+  case $out in
+    *"ABC-103 is held"*"  blocker   ABC-101, in In Progress, blocks ABC-103"*) ;;
+    *) fail "did not hold the slice, naming the slice past its review step: $out" ;;
+  esac
+  [ ! -e "$T/abc-103-third-slice" ] || fail "made a task for the slice two slices block: $(ls "$T")"
+  out=$("$E" task stack demo ABC-103 --json 2>&1) || fail "task stack exited non-zero: $out"
+  [ "$out" = '{"space":"demo","card":"ABC-103","below":null,"repos":[]}' ] || fail "task stack says a stack: $out"
+}
+
 # --- the slice's own commits ------------------------------------------------
 
 # A stacked slice's branch holds the slice below's commits and its own on
@@ -1004,6 +1073,45 @@ case_stack_links_the_pull_requests_into_a_stack_on_github() {
   linear_next
   merges_pass
   [ -z "$(gh_rest)" ] || fail "asked GitHub about the stack again: $(gh_rest)"
+}
+
+# A stack on GitHub is one line of pull requests, each into the branch of
+# the one below it, so two slices on one slice below cannot both be in its
+# stack: ABC-102 and ABC-103 each need ABC-101 alone. ABC-102's pull request
+# opens first and goes in a stack with ABC-101's. ABC-103's opens next, and
+# GitHub refuses it a place on top of ABC-102's: the pass says it goes into
+# ABC-101's branch as it is, notes why under merges/, and asks GitHub about
+# it no more.
+case_stack_puts_one_slice_on_a_slice_below_in_its_stack_on_github() {
+  gh_stacks_on api
+  fork_demo
+  commit_in "$W2" two.txt
+  git -C "$W2" push -q -u origin "$B2"
+  reviewed ABC-102
+  pr_waits ABC-102 "$PR2"
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_of "$B2" "$PR2" OPEN "$B1")"
+  linear_next "$(blocks_answer ABC-102 'In Progress')"
+  merges_pass
+  [ "$(gh_stacks api)" = '1 7 8' ] || fail "did not put ABC-102's pull request in a stack with ABC-101's: '$(gh_stacks api)' $MERGES_OUT"
+  commit_in "$W3" three.txt
+  git -C "$W3" push -q -u origin "$B3"
+  reviewed ABC-103
+  pr_waits ABC-103 "$PR3"
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_of "$B2" "$PR2" OPEN "$B1")" "$(pr_of "$B3" "$PR3" OPEN "$B1")"
+  linear_next "$(blocks_answer ABC-103 'In Progress')"
+  rm -f "$TMP/gh-calls.log"
+  merges_pass
+  [ "$(gh_stacks api)" = '1 7 8' ] || fail "put ABC-103's pull request in the stack too: '$(gh_stacks api)' $(gh_rest)"
+  case $MERGES_OUT in
+    *"ABC-103 in 'demo': $PR3 was not put in a stack on GitHub: GitHub would not stack it on $PR1: "*"It goes into $B1 as it is."*) ;;
+    *) fail "the pass did not say why ABC-103's pull request is in no stack: $MERGES_OUT" ;;
+  esac
+  grep -q '^api GitHub would not stack it on ' "$HOME/.config/ocnus/merges/demo/ABC-103.unstacked" 2>/dev/null ||
+    fail "did not note under merges/ why ABC-103's pull request is in no stack: $(cat "$HOME/.config/ocnus/merges/demo/ABC-103.unstacked" 2>&1)"
+  rm -f "$TMP/gh-calls.log"
+  linear_next
+  merges_pass
+  [ -z "$(gh_rest)" ] || fail "asked GitHub about a stack for ABC-103 again: $(gh_rest)"
 }
 
 # Where GitHub does not let the repo stack pull requests, as where stacks

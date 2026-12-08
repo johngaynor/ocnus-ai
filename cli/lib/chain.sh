@@ -143,10 +143,11 @@ chain_teams() {
 # teams hold the card's team, or '' when there is none. $merged is the card
 # whose merge freed them, or '' at the catch-up. $past is the cards past
 # their review step in each space, as stack_past prints them, which is {}
-# with stacking off: of the blockers of a slice, the one that blocks the
-# slice itself, is a sub-issue of the same parent and is past its review
-# step in the slice's space, when there is one such alone, is its slice
-# below, which holds it no more (stack.sh). $records is what moves_records
+# with stacking off: when one sub-issue of the same parent blocks the slice
+# itself, done or not, and no other does, that one, when it is not done and
+# is past its review step in the slice's space, is its slice below, which
+# holds it no more (stack.sh). A slice that two or more of them block has
+# none. $records is what moves_records
 # prints: the teams with a map, and what the store holds of each card's
 # approval and its start (moves.sh). It prints a line for each
 # card that is ready and each that is not, its fields separated by the unit
@@ -256,9 +257,9 @@ CHAIN_VERDICTS='
   | ((if $space == null then $spaces else [$space] end)
      | {approved: [.[] | $records.spaces[.].approved[]?], started: [.[] | $records.spaces[.].started[]?]}) as $rec
   | (if $space == null then [] else $past[$space] // [] end) as $done
-  | ([.blockers[] | select((done | not) and .of == $c.id and $c.parent != null
-        and .parent == $c.parent and (.id as $b | any($done[]; . == $b)))]
-     | if length == 1 then .[0].id else null end) as $below
+  | ([.blockers[] | select(.of == $c.id and $c.parent != null and .parent == $c.parent)]
+     | if length == 1 and (.[0] | (done | not) and (.id as $b | any($done[]; . == $b)))
+       then .[0].id else null end) as $below
   | [.blockers[] | select((done | not) and .id != $below)] as $open
   | [$open[] | select(.type == "canceled")] as $gone
   | [$open[] | select(.type != "canceled")] as $waits

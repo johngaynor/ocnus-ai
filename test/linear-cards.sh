@@ -935,6 +935,28 @@ summary: Every Done when item is met.'
     fail "with stacking off, the slice above says: $(held_in "$out" ABC-13)"
 }
 
+# A slice that two slices of its parent block has no slice below, with
+# stacking on, since a branch cut from one of them would lack the other's
+# work: ABC-13, blocked by ABC-11, which is done, and by ABC-12, past its
+# review step, is held while ABC-12 is not done, and waits on it, as task
+# start holds it.
+case_task_ls_json_holds_a_slice_two_slices_of_its_parent_block() {
+  local reviewed='step: review
+status: done
+next: pr
+summary: Every Done when item is met.'
+  listed_demo
+  "$E" stack on >/dev/null || fail "could not turn stacking on"
+  printf '%s\n' "$reviewed" | "$E" task handoff demo ABC-12 >/dev/null || fail "could not record the hand-off in demo"
+  linear_answers \
+    "$(detail_page "[$(listed_card ABC-10 'In Progress'),$(listed_card ABC-12 'In Progress' ABC-10 related),$(listed_card ABC-13 Todo ABC-10 related)]")" \
+    "$(subs_page "[$(sub_issue ABC-13 ABC-10 Todo 2024-01-03T00:00:00.000Z),$(sub_issue ABC-12 ABC-10 'In Progress' 2024-01-02T00:00:00.000Z),$(sub_issue ABC-11 ABC-10 Done 2024-01-01T00:00:00.000Z)]")" \
+    "$(blockers_answer "[$(blocked_node ABC-10),$(blocked_node ABC-12 '{"ABC-11":"Done"}'),$(blocked_node ABC-13 '{"ABC-11":"Done","ABC-12":"In Progress"}')]")"
+  out=$("$E" task ls demo --json) || fail "task ls --json exited non-zero: $out"
+  [ "$(held_in "$out" ABC-13)" = '{"held":true,"waitsOn":["ABC-12"]}' ] ||
+    fail "the slice two slices of its parent block says: $(held_in "$out" ABC-13)"
+}
+
 # The plain list is as it was, for cards with parents and blockers too: it
 # says nothing of them, and asks Linear for the list alone.
 case_task_ls_plain_asks_for_the_list_alone() {

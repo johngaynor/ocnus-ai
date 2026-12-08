@@ -2,16 +2,20 @@
 # than waiting for its merge. Sourced by cli/ocnus.
 #
 # sdlc-breakdown cuts a card into slices, each a sub-issue of the card, and
-# `linear slices` has each slice blocked by the one before it, the slice
-# below. A slice waits for the slice below to merge, as a card waits for every
-# card that blocks it (task.sh, chain.sh). With stacking on, the slice below
-# stops holding it once the store has the slice below's review hand-off done
-# with next: pr, in the same space: its work has passed the review step, and
-# its pull request is about to open. Only that blocker stops holding it: one
-# that blocks the slice itself, not done yet, a sub-issue of the same parent,
-# and the only such blocker past its review step. Any other blocker still
-# holds it. card_branch (task.sh), CHAIN_VERDICTS (chain.sh) and LIST_SHAPE
-# (linear.sh) all judge it so, from the cards stack_past lists.
+# `linear slices` has each slice blocked by the slices of the card it needs.
+# A slice that one slice blocks, and no other, has that slice as its slice
+# below. A slice waits for the slices that block it to merge, as a card waits
+# for every card that blocks it (task.sh, chain.sh). With stacking on, the
+# slice below stops holding it once the store has the slice below's review
+# hand-off done with next: pr, in the same space: its work has passed the
+# review step, and its pull request is about to open. Only that blocker stops
+# holding it: the one sub-issue of the same parent that blocks the slice
+# itself, done or not, when it is not done yet and is past its review step.
+# A slice that two or more slices of its parent block has no slice below,
+# since a branch cut from one would lack the others' work: it waits for them
+# all, with stacking on or off. Any other blocker still holds it.
+# card_branch (task.sh), CHAIN_VERDICTS (chain.sh) and LIST_SHAPE (linear.sh)
+# all judge it so, from the cards stack_past lists.
 #
 # A slice that starts so is stacked: `task start` cuts each repo's branch
 # from the slice below's branch, as its task's worktree has it, or from the
@@ -192,11 +196,13 @@ stack_past() {
 }
 
 # The slice below of the card card_branch has read, as STACK_BELOW, with it
-# taken out of CARD_OPEN: of the cards that block the card itself, are not
-# done yet and are sub-issues of its parent, the one past its review step in
-# the space (stack_past). Nothing when stacking is off, when no blocker is
-# open, or when none or more than one is such a card: the card is held as
-# before then.
+# taken out of CARD_OPEN: the one card that blocks the card itself and is a
+# sub-issue of its parent, done or not, when it is not done yet and is past
+# its review step in the space (stack_past). Nothing when stacking is off,
+# when no blocker is open, when two or more of its parent's sub-issues block
+# it, since a branch cut from one of them would lack the others' work, or
+# when the one that does is done or not past its review step: the card is
+# held as before then.
 #   stack_below <space> <the card, as linear_card prints it>
 STACK_BELOW=''
 stack_below() {
@@ -209,9 +215,9 @@ stack_below() {
     ($past[$space] // []) as $done
     | .id as $id | .parent as $parent
     | if $parent == null then empty
-      else [.blockers[]? | select(.type != "completed" and .of == $id and .parent == $parent
-          and (.id as $b | any($done[]; . == $b)))]
-        | if length == 1 then .[0].id else empty end
+      else [.blockers[]? | select(.of == $id and .parent == $parent)]
+        | if length == 1 and .[0].type != "completed" and (.[0].id as $b | any($done[]; . == $b))
+          then .[0].id else empty end
       end' 2>/dev/null) || below=''
   [[ $below =~ $CARD_RE ]] || return 0
   STACK_BELOW=$(printf '%s' "$below" | tr '[:lower:]' '[:upper:]')
