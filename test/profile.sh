@@ -1374,6 +1374,46 @@ case_stack_needs_jq() {
   refuses_stack 'jq is not installed' on
 }
 
+# --- the layouts left out ---------------------------------------------------
+
+# A "layouts" that is not an object whose "off" is a list of strings makes
+# the file not valid settings: profile ls and status say so, and install
+# --leave-out leaves the file as it was. install with no flag notes it, and
+# links every layout, as it would with no choice kept. A list of strings is
+# valid, whatever layouts it names.
+case_layouts_says_a_broken_value() {
+  stub_core
+  "$E" install >/dev/null
+  local body want before
+  while IFS='|' read -r body want; do
+    settings_file "$body"
+    before=$(cksum < "$(settings)")
+    if out=$("$E" profile ls 2>&1); then fail "profile ls exited zero with the file '$body': $out"; continue; fi
+    case $out in *"$(settings) is not valid settings: $want"*) ;; *) fail "the file '$body' did not give '$want': $out" ;; esac
+    if out=$("$E" status 2>&1); then fail "status exited zero with the file '$body'"; fi
+    case $out in *"problem    $(settings) is not valid settings: $want"*) ;; *) fail "status did not report '$want': $out" ;; esac
+    if out=$("$E" install --leave-out test < /dev/null 2>&1); then fail "install --leave-out test exited zero with the file '$body': $out"; fi
+    case $out in *"$(settings) is not valid settings: $want"*) ;; *) fail "install --leave-out test with the file '$body' did not give '$want': $out" ;; esac
+    [ "$(cksum < "$(settings)")" = "$before" ] || fail "install --leave-out test changed the file '$body': $(cat "$(settings)")"
+    [ -L "$HOME/.config/herdr-app/layouts/test.json" ] || fail "install --leave-out test with the file '$body' removed the test layout's link"
+    out=$("$E" install < /dev/null 2>&1) || fail "install exited non-zero with the file '$body': $out"
+    case $out in *"every layout is linked"*"$want"*) ;; *) fail "install with the file '$body' did not note that every layout is linked: $out" ;; esac
+  done <<'EOF'
+{"layouts":"vibe"}|its "layouts" is "vibe", which is not an object like {"off":["vibe"]}
+{"layouts":null}|its "layouts" is null, which is not an object like {"off":["vibe"]}
+{"layouts":{}}|its "layouts" is {}, which is not an object like {"off":["vibe"]}
+{"layouts":{"off":"vibe"}}|its "layouts" is {"off":"vibe"}, which is not an object like {"off":["vibe"]}
+{"layouts":{"off":["vibe",1]}}|its "layouts" is {"off":["vibe",1]}, which is not an object like {"off":["vibe"]}
+EOF
+  settings_file '{"layouts":{"off":["nope","default"]},"stack":true,"profiles":{"build":{"effort":"high"}}}'
+  "$E" status >/dev/null || fail "status reported a file whose \"layouts\" leaves out a list of strings"
+  "$E" profile ls >/dev/null || fail "profile ls refused a file whose \"layouts\" leaves out a list of strings"
+  stack_says on
+  out=$("$E" install < /dev/null 2>&1) || fail "install exited non-zero with a file that names default: $out"
+  [ -L "$HOME/.config/herdr-app/layouts/default.json" ] || fail "install with a file that names default left default unlinked: $out"
+  case $out in *"left out"*) fail "install with a file that names default and nope said a layout is left out: $out" ;; esac
+}
+
 # --- the update channel -----------------------------------------------------
 
 # Whether `ocnus channel` and its --json form both say the channel is $1

@@ -12,7 +12,10 @@ usage() {
 ocnus: set up and maintain this machine from the ocnus repo
 
 Usage:
-  ocnus install            first-time setup: link everything into the tools on this machine
+  ocnus install [--leave-out <layout>,...|none]
+                                       first-time setup: link everything into the tools on this
+                                       machine, but the Herdr layouts left out, which it keeps for
+                                       update and status (--leave-out none: link every layout)
   ocnus update [--next] [--no-pull]
                                        get the latest ocnus, link anything new, drop stale links,
                                        refresh Herdr: on an npm install, what the channel says
