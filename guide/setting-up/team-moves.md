@@ -86,7 +86,7 @@ That changes three things for such a team's cards, and nothing for the cards of 
   The watch and `task ready` never start a card because of its status, and start an approved one wherever the map has put it, once the cards that block it are done (see [Tasks: the chain](../tasks/the-chain.md)).
   `task ready` asks Linear for the team's waiting cards by their numbers, from the records, in place of its cards in a not-started status.
 - **`task ls --json` says which cards wait to start.**
-  Each card has `"waits"`, which is true for a card that is approved and not started, and such a team's card is held only while it waits (see [Tasks: `task ls`](../tasks/task-ls.md)).
+  Each card has `"waits"`, which is true for a card that is approved and not started, and such a team's card is held only while it has not started, until `task start` has recorded its start (see [Tasks: `task ls`](../tasks/task-ls.md)).
 - **sdlc-breakdown finds the approved cards by `"waits"`.**
   Its search for the approved cards that need a card first takes each card with `"waits": true`, in whatever status it is.
 
