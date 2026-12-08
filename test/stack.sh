@@ -1680,6 +1680,163 @@ case_stack_asks_again_above_a_slice_that_is_cancelled() {
     fail "did not tell the agent of a pull request closed again: $(sends) $MERGES_OUT"
 }
 
+# --- a slice that waits for the pull request below to open -----------------
+
+# ABC-101 past its review step, its branch pushed but no pull request opened
+# for it yet, and ABC-102 started on it by a pass of the watch, with a commit
+# of its own and past its review step. Linear has the answer to the stack
+# pass's question about ABC-102, which blocks nothing.
+waiting_demo() {
+  stack_demo
+  start_slice ABC-101 'First slice'
+  commit_in "$W1" one.txt
+  reviewed ABC-101
+  git -C "$W1" push -q -u origin "$B1"
+  gh_now '[]'
+  ANSWERS=()
+  above_answer ABC-101 "[$(waiting_card ABC-102 Todo "$(slice_below ABC-101)" both ABC-100)]"
+  start_answers ABC-102 'Second slice' "$(slice_below ABC-101)"
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(head_of "$W2" 2>&1)" = "$(head_of "$W1")" ] || fail "the second slice did not start on the first: $MERGES_OUT"
+  commit_in "$W2" two.txt
+  reviewed ABC-102
+  ANSWERS=()
+  above_answer ABC-102
+  linear_next "${ANSWERS[@]}"
+}
+# ABC-102's pr step finds ABC-101's pull request not open, and waits for it.
+waits_below() {
+  hand ABC-102 'step: pr' 'status: waiting' \
+    'summary: The pull request of ABC-101, the slice below, is not open yet, so nothing was pushed.'
+}
+# What the watch tells ABC-102's agent once ABC-101's pull request is open.
+OPENED_BELOW="ocnus-merges: $PR1, the pull request of ABC-101, the slice below ABC-102, is open. Run the pr step from the top, as sdlc-pr says."
+# What it tells it once ABC-101's pull request was closed without merging,
+# as for any slice above a closed one.
+CLOSED_BELOW="ocnus-merges: $PR1, the pull request of ABC-101, the slice below ABC-102, was closed without merging. Stop where you are and ask the human whether to rebuild ABC-102 on the default branch, without ABC-101's work, or to cancel it, as this session's first message says."
+# The session ID of ABC-102's build agent, as `task build` would have chosen
+# it.
+SLICE_BUILD=77777777-7777-4777-8777-777777777777
+# ABC-102's build session recorded, with the transcript Claude Code keeps of
+# it in its worktree, where its agent runs, so that the wait parks the card,
+# and no tab open for it. ocnus is installed, so that the build profile is
+# linked, and claude is on the PATH.
+slice_session_kept() {
+  "$E" install >/dev/null || fail "install exited non-zero"
+  stub claude
+  session_at ABC-102 build "$SLICE_BUILD" 10:00:00
+  write_transcript "$SLICE_BUILD" "$W2" >/dev/null
+  rm -f "$TMP/hc-ls.json"
+}
+# The messages ABC-102's agent was resumed with, a line each: each tab the
+# Herdr app was asked to open for its task, which resumes it with the
+# message as its task, and, with the app closed, the last word of each run
+# herdr-core was asked for of `task resume demo ABC-102 --in-tab`.
+resumed_with() {
+  grep '^do tab\.new ' "$TMP/herdr-calls.log" 2>/dev/null | sed 's/^do tab\.new //' |
+    jq -r 'select(.name == "abc-102-second-slice") | .task' || true
+  [ ! -s "$TMP/hc-runs.jsonl" ] ||
+    jq -r 'select(index("resume") != null and index("ABC-102") != null) | .[-1]' "$TMP/hc-runs.jsonl"
+}
+
+# A slice whose pr step waits for the pull request below to open asks the
+# human nothing, and wakes the watch. A pass that sees no pull request below
+# tells its agent nothing. Once the pull request below is open, the next
+# pass tells its agent idle in its tab, once, to run the pr step from the
+# top, and notes it; the pass after it tells it nothing. A wait recorded
+# again, as when the step ran from the top too soon, is told again, but not
+# while the agent is at work: once its turn has ended.
+case_stack_tells_a_waiting_slice_once_the_pull_request_below_opens() {
+  waiting_demo
+  agent_is idle
+  rm -f "$TMP/hc-runs.jsonl"
+  waits_below
+  [ "$(merges_runs | grep -c '')" = 1 ] || fail "the wait did not wake the watch: $(merges_runs)"
+  merges_pass
+  [ -z "$(sends)" ] || fail "told the agent before the pull request below was open: $(sends) $MERGES_OUT"
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)"
+  linear_next
+  merges_pass
+  [ "$(sends)" = "send t1 $OPENED_BELOW" ] || fail "did not tell the agent once that the pull request below is open: $(sends) $MERGES_OUT"
+  case $MERGES_OUT in
+    *"ABC-102 in 'demo': $PR1, the pull request of ABC-101 below it, is open, so its agent is told in t1"*) ;;
+    *) fail "the watch did not say whom it told: $MERGES_OUT" ;;
+  esac
+  grep -qxF "$(store_q "select max(id) from handoffs where card = 'ABC-102'")" "$HOME/.config/ocnus/merges/demo/ABC-102.opened" 2>/dev/null ||
+    fail "did not note under merges/ the wait it told the agent of: $(ls "$HOME/.config/ocnus/merges/demo" 2>&1)"
+  linear_next
+  merges_pass
+  [ "$(sends | grep -c '')" = 1 ] || fail "the pass after it told the agent again: $(sends)"
+  hand ABC-102 'step: pr' 'status: answered' "answer: open below, seen by ocnus's watch, $PR1"
+  waits_below
+  agent_is working
+  linear_next
+  merges_pass
+  [ "$(sends | grep -c '')" = 1 ] || fail "told an agent at work: $(sends)"
+  case $MERGES_OUT in
+    *"ABC-102 in 'demo': $PR1, the pull request of ABC-101 below it, is open, but its agent is at work, so it is told at a later pass"*) ;;
+    *) fail "the watch did not say it leaves it for a later pass: $MERGES_OUT" ;;
+  esac
+  agent_is idle
+  linear_next
+  merges_pass
+  [ "$(sends | grep -c '')" = 2 ] && [ "$(sends | tail -n 1)" = "send t1 $OPENED_BELOW" ] ||
+    fail "did not tell the agent of the second wait once its turn had ended: $(sends) $MERGES_OUT"
+}
+
+# A slice whose pr step waits for the pull request below is parked once its
+# turn has ended, its tab closed. Once the pull request below is open, the
+# watch resumes it once, opening its task's tab again with its message, and
+# types into no terminal; the pass after it resumes nothing.
+case_stack_resumes_a_parked_slice_once_the_pull_request_below_opens() {
+  waiting_demo
+  slice_session_kept
+  waits_below
+  rm -f "$TMP/hc-runs.jsonl" "$TMP/hc-calls.log" "$TMP/herdr-calls.log"
+  merges_pass
+  [ -z "$(resumed_with)" ] || fail "resumed the card before the pull request below was open: $(resumed_with)"
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)"
+  linear_next
+  merges_pass
+  [ "$(resumed_with)" = "$OPENED_BELOW" ] || fail "did not resume the parked slice once with the watch's message: $(resumed_with) $MERGES_OUT"
+  [ -z "$(sends)" ] || fail "typed into a terminal: $(sends)"
+  case $MERGES_OUT in
+    *"ABC-102 in 'demo': $PR1, the pull request of ABC-101 below it, is open, so its agent is resumed"*) ;;
+    *) fail "the watch did not say it resumed the agent: $MERGES_OUT" ;;
+  esac
+  linear_next
+  merges_pass
+  [ "$(resumed_with | grep -c '')" = 1 ] || fail "the pass after it resumed the card again: $(resumed_with)"
+}
+
+# A slice that waits for the pull request below, closed without merging, gets
+# the question any slice above a closed one gets: its agent idle in its tab
+# is told to stop and ask the human whether to rebuild it or to cancel it,
+# and not that the pull request below is open. A parked one, its tab closed,
+# is resumed with that message, which before this change waited until its
+# tab was open.
+case_stack_asks_a_waiting_slice_when_the_pull_request_below_closes() {
+  waiting_demo
+  agent_is idle
+  waits_below
+  gh_now "$(pr_of "$B1" "$PR1" CLOSED)"
+  linear_next
+  merges_pass
+  [ "$(sends)" = "send t1 $CLOSED_BELOW" ] || fail "did not tell the waiting agent once to ask the human: $(sends) $MERGES_OUT"
+  # The same wait, parked, and told of nothing yet.
+  rm -rf "$HOME/.config/ocnus/merges/demo/ABC-102.closed"
+  slice_session_kept
+  rm -f "$TMP/hc-runs.jsonl" "$TMP/hc-calls.log" "$TMP/herdr-calls.log"
+  linear_next
+  merges_pass
+  [ "$(resumed_with)" = "$CLOSED_BELOW" ] || fail "did not resume the parked slice once to ask the human: $(resumed_with) $MERGES_OUT"
+  [ -z "$(sends)" ] || fail "typed into a terminal: $(sends)"
+  linear_next
+  merges_pass
+  [ "$(resumed_with | grep -c '')" = 1 ] || fail "the pass after it resumed the card again: $(resumed_with)"
+}
+
 # The human answers rebuild for the slice right above the closed one, and its
 # agent runs `task restack --onto-default`. Where its pull request is in a
 # stack on GitHub, it is taken off the stack first, which GitHub would not do

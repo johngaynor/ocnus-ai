@@ -1230,6 +1230,10 @@ stack_tries() { printf '%s/merges/%s/%s.restack' "$ENT_HOME" "$1" "$2"; }
 # merging, that it told the card's agent of, a line each: its URL
 # (stack_closed).
 stack_told() { printf '%s/merges/%s/%s.closed' "$ENT_HOME" "$1" "$2"; }
+# The note it keeps of the wait for the pull request below that it woke a
+# card's agent for, once that one opened: the id of the card's pr waiting
+# hand-off (stack_waits).
+stack_opened() { printf '%s/merges/%s/%s.opened' "$ENT_HOME" "$1" "$2"; }
 
 # Whether the stack pass tried a repo of a card at this commit before.
 #   stack_tried <space> <card> <repo> <commit>
@@ -1875,8 +1879,10 @@ stack_asks() {
 # further below it: it stays on the slice below it, and loses the closed
 # slice's work once that slice is rebuilt (stack_follow), or is asked again
 # once that slice is cancelled, as its pull request is closed then. An agent
-# whose tab is closed is told once it is open. With stacking off the file is
-# empty, and it does nothing.
+# whose tab is closed is told once it is open, but for a card whose pr step
+# waits for the pull request below to open (stack_waiting), which is parked
+# once its turn has ended, and is resumed with the message (agent_wake). With
+# stacking off the file is empty, and it does nothing.
 #   stack_closed <stack_asks's file> <forge_pulls's lines>
 stack_closed() {
   local map=$1 pulls=$2 sep=$'\x1f' space card level under key state url last='' dir='' line list=()
@@ -1934,7 +1940,7 @@ stack_closed() {
     card_seen "$card" "$low" build
     case $AGENT_SEEN in
       idle | done | none) ;;
-      closed) continue ;;
+      closed) stack_waiting "$space" "$card" || continue ;;
       *)
         say "$card in '$space': $target, the $FORGE_PULL of $nearunder below it, was closed without merging, but its agent is at work, so it is told at a later pass"
         continue
@@ -1960,21 +1966,133 @@ stack_closed() {
   return 0
 }
 
+# The slice below that a card's pr step may wait for, for task_handoff: the
+# slice below of the card's stack, whose merge is not recorded, printed. It
+# fails for a card that is not stacked, or whose slice below has merged, as
+# for one rebuilt on its default branch, whose stack is dropped.
+#   stack_waits_on <space> <card ID, in upper case>
+stack_waits_on() {
+  local below
+  stack_has_table || return 1
+  below=$(store "$STORE" "select s.below from stacks s
+    where s.space = $(sql_str "$1") and s.card = $(sql_str "$2") and s.below <> ''
+      and coalesce((select h.status = 'done' and h.next = 'merged' from handoffs h
+        where h.space = s.space and h.card = s.below order by h.id desc limit 1), 0) = 0
+    order by s.repo limit 1;") || return 1
+  [ -n "$below" ] || return 1
+  printf '%s\n' "$below"
+}
+
+# Whether a card's pr step waits for the pull request of the slice below to
+# open: its latest hand-off is pr waiting (task_handoff).
+#   stack_waiting <space> <card ID, in upper case>
+stack_waiting() {
+  have_sqlite && [ -e "$STORE" ] || return 1
+  [ "$(store "$STORE" "select step || ' ' || status from handoffs
+    where space = $(sql_str "$1") and card = $(sql_str "$2") order by id desc limit 1;" 2>/dev/null)" = 'pr waiting' ]
+}
+
+# The stack pass's wake of each card whose pr step waits for the pull
+# request of the slice below to open, as it records with pr waiting
+# (task_handoff): after stack_closed, from what the pass's call said of the
+# branches stack_asks asked about. A card's stack is open while it waits
+# (stack_cards), so stack_asks asks about the branch it sits on in each
+# stacked repo, the slice right below's. Once each of them has a pull
+# request open, ready, in conflict, below or merged, the card's agent is
+# woken (agent_wake) and told so, and to run its pr step from the top, as
+# sdlc-pr says: `task restack`, the push, and its pull request into the
+# slice below's branch, which links the one below. A card with a pull
+# request closed below it, at any slice, is stack_closed's, which has its
+# agent ask the human whether to rebuild it or to cancel it, and one whose
+# branch below has no pull request yet, or that GitHub could not be asked
+# about, is looked at again at the next pass. An agent idle or done in its
+# tab is told; a parked card, as a wait parks it once its turn has ended
+# (handoff_park, in handoff.sh), is resumed with the message; an agent at
+# work is told at a later pass. A wait wakes the agent once, which is noted
+# in the card's .opened note, by the wait's id, once the wake is taken, so
+# that a later wait of the card's wakes it again. With stacking off the file
+# is empty, and it does nothing.
+#   stack_waits <stack_asks's file> <forge_pulls's lines>
+stack_waits() {
+  local map=$1 pulls=$2 sep=$'\x1f' rows space card id note line level under key state url
+  local below shut ready target tstate last='' dir='' low msg how
+  [ -s "$map" ] || return 0
+  rows=$(store -separator "$sep" "$STORE" "select space, card, id from (
+      select space, card, step, status, id,
+        row_number() over (partition by space, card order by id desc) as nth
+      from handoffs)
+    where nth = 1 and step = 'pr' and status = 'waiting' order by space, card;" 2>/dev/null) || return 0
+  while IFS=$sep read -r space card id; do
+    [ -n "$id" ] || continue
+    note=$(stack_opened "$space" "$card")
+    ! grep -qxF "$id" "$note" 2>/dev/null || continue
+    # What the call said of each branch below the card: every one of the
+    # slice right below has a pull request that is not closed, and none
+    # below the card is closed.
+    below='' shut=0 ready=1 target='' tstate=''
+    while IFS= read -r line; do
+      case $line in "$space$sep$card$sep"*) ;; *) continue ;; esac
+      IFS=$sep read -r _ _ level under key <<< "$line"
+      state='' url=''
+      read -r state url < <(awk -v k="$key" '$1 == k { $1 = ""; sub(/^ /, ""); print; exit }' "$pulls" 2>/dev/null) || true
+      [ "$state" != closed ] || shut=1
+      [ "$level" = 0 ] || continue
+      below=$under
+      case $state in
+        open | ready | conflict | below)
+          [ -n "$url" ] || { ready=0; continue; }
+          [ "$tstate" = open ] || target=$url tstate=open
+          ;;
+        merged)
+          [ -n "$url" ] || { ready=0; continue; }
+          [ -n "$target" ] || target=$url tstate=merged
+          ;;
+        *) ready=0 ;;
+      esac
+    done < "$map"
+    [ -n "$below" ] && [ "$shut" = 0 ] && [ "$ready" = 1 ] && [ -n "$target" ] || continue
+    # The space's tabs, read once for its cards.
+    if [ "$space" != "$last" ]; then
+      last=$space dir=''
+      [ ! -d "$SPACES/$space" ] || dir=$(cd -P "$SPACES/$space" && pwd) || dir=''
+      [ -z "$dir" ] || agents_read "$space" "$dir"
+    fi
+    [ -n "$dir" ] && [ "$AGENTS_ON" = 1 ] || continue
+    low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
+    how='is open'
+    [ "$tstate" = open ] || how='has merged'
+    card_seen "$card" "$low" pr
+    case $AGENT_SEEN in
+      idle | done | none | closed) ;;
+      *)
+        say "$card in '$space': $target, the $FORGE_PULL of $below below it, $how, but its agent is at work, so it is told at a later pass"
+        continue
+        ;;
+    esac
+    msg="ocnus-merges: $target, the $FORGE_PULL of $below, the slice below $card, $how. Run the pr step from the top, as sdlc-pr says."
+    agent_wake "$space" "$card" "$low" "$msg" || continue
+    say "$card in '$space': $target, the $FORGE_PULL of $below below it, $how, so its agent is $WAKE_HOW"
+    mkdir -p "${note%/*}" && printf '%s\n' "$id" > "$note" ||
+      say "could not note in $note that $card's agent was woken for $target, so it is woken again at the next pass"
+  done <<< "$rows"
+  return 0
+}
+
 # Remove the notes of the stack pass that are of no more use: a card's
-# .above note once its merge is recorded, and its .restack, .unstacked and
-# .closed notes once it neither waits on its merge nor has its stack open
-# (stack_cards). While the open stacks cannot be read, every .restack,
-# .unstacked and .closed note stays.
+# .above note once its merge is recorded, and its .restack, .unstacked,
+# .closed and .opened notes once it neither waits on its merge nor has its
+# stack open (stack_cards). While the open stacks cannot be read, every
+# .restack, .unstacked, .closed and .opened note stays.
 #   stack_tidy <the cards that wait, as merges_waiting prints them>
 stack_tidy() {
   local waiting=$1 f space card sep=$'\x1f' open='' got=0
   for f in "$ENT_HOME"/merges/*/*.above "$ENT_HOME"/merges/*/*.restack "$ENT_HOME"/merges/*/*.unstacked \
-    "$ENT_HOME"/merges/*/*.closed; do
+    "$ENT_HOME"/merges/*/*.closed "$ENT_HOME"/merges/*/*.opened; do
     [ -f "$f" ] || continue
     card=${f##*/} card=${card%.*}
     space=${f%/*} space=${space##*/}
     case $f in
-      *.restack | *.unstacked | *.closed)
+      *.restack | *.unstacked | *.closed | *.opened)
         if [ "$got" = 0 ]; then
           open=$(stack_cards 2>/dev/null) && got=1 || got=2
         fi

@@ -80,7 +80,10 @@
 # after the cards' turns the stack pass wakes the agent of each slice above a
 # pull request closed without merging, whose branch stays as it is: it stops
 # and asks the human whether to rebuild its slice or to cancel it
-# (stack_closed).
+# (stack_closed). Then it wakes, or resumes, the agent of each slice whose
+# pr step waits for the pull request of the slice below to open, as pr
+# waiting, once that one is open, to run its pr step from the top
+# (stack_waits).
 # A pull request merged into another branch
 # than its default branch counts as merged only once its head is in the
 # default branch (forge_pulls, in forge.sh). A pass also runs the chain's
@@ -101,8 +104,8 @@
 # `ocnus update`. It exits once no card waits and no stack is open, having
 # run a catch-up that was due. --once makes one pass.
 #
-# `task handoff` wakes it once it has recorded a pr needs-human, or with
-# stacking on a review done with next: pr, and `task
+# `task handoff` wakes it once it has recorded a pr needs-human or a pr
+# waiting, or with stacking on a review done with next: pr, and `task
 # new`, `task start` and `task build` wake it next to the host recorder, as
 # `ocnus update` does, for the cards that were waiting before (merges_wake).
 # The launchd agent that install and update write wakes it every minute too,
@@ -1044,8 +1047,10 @@ merges_check() {
 # waits on its merge, and about the branches below each open stack
 # (stack_asks, in stack.sh), in one call (forge_pulls), then checks each
 # card in turn, then wakes the agent of each slice above a pull request
-# closed without merging (stack_closed), then brings each stacked slice onto
-# a change pushed below it (stack_follow); then it sleeps a minute and runs
+# closed without merging (stack_closed), then the agent of each slice that
+# waits for the pull request below to open, once it is (stack_waits), then
+# brings each stacked slice onto a change pushed below it (stack_follow);
+# then it sleeps a minute and runs
 # itself again, until no card waits and no stack is open (stack_open).
 # Before that, a pass runs the chain's catch-up when one is due (ready_pass),
 # then the stack pass's starts (stack_starts, in stack.sh).
@@ -1131,6 +1136,8 @@ task_merges() {
   done
   # The agent of each slice above a pull request closed without merging.
   stack_closed "$scratch/below" "$scratch/pulls"
+  # The agent of each slice that waits for the pull request below to open.
+  stack_waits "$scratch/below" "$scratch/pulls"
   rm -rf "$scratch"
   trap - EXIT
   # Each stacked slice onto a change pushed below it, the slice below first,

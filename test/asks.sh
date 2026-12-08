@@ -900,6 +900,28 @@ case_answer_is_sent_as_typed_from_any_terminal() {
     fail "the answer was sent as from the terminal task answer ran in: $(send_callers)"
 }
 
+# A stacked slice whose pr step waits for the pull request below to open, as
+# pr waiting, asks the human nothing: `task asks` lists no question for it,
+# in words or in JSON, and `task answer` refuses an answer to the wait,
+# typing nothing into its tab.
+case_asks_lists_no_wait_for_the_pull_request_below() {
+  asks_demo
+  tabs_open
+  stack_recorded demo ABC-2 ABC-1 api feat/abc-1-first
+  hand ABC-2 'step: pr
+status: waiting
+summary: The pull request of ABC-1, the slice below, is not open yet, so nothing was pushed.'
+  local out w
+  w=$(row_id ABC-2)
+  out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero: $out"
+  [ "$out" = "No questions waiting on you in 'demo'." ] || fail "listed the wait as a question: $out"
+  asks_json
+  [ "$ASKS" = '{"space":"demo","questions":[]}' ] || fail "the JSON lists the wait as a question: $ASKS"
+  answer demo ABC-2 "$w" 'go on'
+  refused_with 'an answer to a wait' "ABC-2 has no question $w"
+  [ -z "$(hc_typed)" ] || fail "something was typed into a terminal: $(hc_typed)"
+}
+
 # An approval and a choice are answered with one of their options: the
 # option goes to the agent's terminal with one `hc send`, as if typed in its
 # tab, the write-up tab for an approval and the task's tab for a choice, and

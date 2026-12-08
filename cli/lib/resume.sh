@@ -44,12 +44,16 @@
 # latest hand-off is a needs-human question, its tab is closed or holds only
 # its shell, its session can be continued, and no `task close` still waits
 # to put it away (card_parked). `task handoff` parks a card once its agent
-# asks, by starting that close (handoff_park, in handoff.sh). `task answer`
-# resumes one with the answer (answer_send, in asks.sh), and ocnus's watch
-# on the merges with its message (agent_wake, in merges.sh), the same way
-# (resume_card): its tab opens without Herdr showing it, as with --no-focus,
-# or its shell is typed into, and the message goes to the agent as if typed
-# in the tab. `task asks` marks its question parked.
+# asks, by starting that close (handoff_park, in handoff.sh). A stacked
+# slice whose pr step waits for the pull request below to open, as pr
+# waiting, is parked the same way, though no question waits on the human,
+# and ocnus's watch resumes it once that one opens (stack_waits, in
+# stack.sh). `task answer` resumes one with the answer (answer_send, in
+# asks.sh), and ocnus's watch on the merges with its message (agent_wake,
+# in merges.sh), the same way (resume_card): its tab opens without Herdr
+# showing it, as with --no-focus, or its shell is typed into, and the
+# message goes to the agent as if typed in the tab. `task asks` marks its
+# question parked.
 #
 # `task build --continue` continues a build session with the same code
 # (resume_exec), from the task's tab. `task restart` finds a card's session
@@ -167,7 +171,8 @@ resume_pick() {
 
 # Whether a card is parked: it waits on the human with no agent running, and
 # can be resumed. Its latest hand-off is a needs-human question of its
-# agent's, and not ocnus's watch's question about a card it could not start
+# agent's, or the pr step's wait for the pull request below, pr waiting,
+# and not ocnus's watch's question about a card it could not start
 # (chain.sh), which has no agent. Herdr's tabs of the space were read
 # (agents_read), and card_seen, run last for the card, found its tab closed,
 # or holding only its own shell, as once its agent has exited there. And the
@@ -199,7 +204,7 @@ card_parked() {
   fi
   case $last in
     'start needs-human') RESUME_WHY="$card waits on the question of ocnus's watch, which no agent takes, so there is no agent to resume." ;;
-    *' needs-human') ;;
+    *' needs-human' | 'pr waiting') ;;
     *) RESUME_WHY="$card waits on no question of its agent's, so it is not parked." ;;
   esac
   [ -z "$RESUME_WHY" ] || return 1

@@ -495,6 +495,43 @@ reason: gh is not signed in, so nothing was pushed. Run: gh auth login' \
     'pr         failed' '    reason: gh is not signed in, so nothing was pushed. Run: gh auth login'
 }
 
+# The pr step of a slice stacked on a slice below whose merge is not
+# recorded, whose pull request below is not open yet, records a wait: pr
+# waiting, with a summary alone, which is no question. It is printed back
+# and kept as it is. A wait is refused, saying why and recording nothing,
+# for another step, without its summary or with a question, for a card that
+# is not stacked, and for one whose slice below has merged.
+case_handoff_records_a_wait_for_the_pull_request_below() {
+  demo
+  local out wait='step: pr
+status: waiting
+summary: The pull request of ABC-121, the slice below, is not open yet, so nothing was pushed.'
+  refused "$wait" "ABC-122 is not stacked on a slice below whose merge is not recorded, so its pr step has no pull request below to wait for"
+  stack_recorded demo ABC-121 ABC-120 api feat/abc-120-first
+  refused "$wait" "ABC-122 is not stacked on a slice below whose merge is not recorded, so its pr step has no pull request below to wait for"
+  stack_recorded demo ABC-122 ABC-121 api feat/abc-121-first
+  refused 'step: build
+status: waiting
+summary: Waits.' 'waiting is for the pr step alone'
+  refused 'step: pr
+status: waiting' "a hand-off with status waiting needs a 'summary:' line"
+  refused "$wait
+question: Open it?" "a hand-off with status waiting has no 'question:' line"
+  refused 'step: pr
+status: paused
+summary: Waits.' 'Use done, needs-human, waiting, answered or failed.'
+  out=$(hand "$wait") || fail "task handoff refused the wait: $out"
+  [ "$out" = "$wait" ] || fail "did not print the wait back: $out"
+  [ "$(q "select step || '|' || status || '|' || coalesce(next, '') || '|' || summary || '|' || coalesce(question, '') from handoffs")" = \
+    'pr|waiting||The pull request of ABC-121, the slice below, is not open yet, so nothing was pushed.|' ] ||
+    fail "wrong row: $(q 'select * from handoffs')"
+  put_for ABC-121 2026-01-01T12:00:00Z pr done merged
+  out=$(hand "$wait" 2>&1) && fail "recorded a wait once the slice below had merged: $out"
+  case $out in *'ABC-122 is not stacked on a slice below whose merge is not recorded'*) ;;
+    *) fail "did not say the slice below has merged: $out" ;; esac
+  [ "$(q "select count(*) from handoffs where card = 'ABC-122'")" = 1 ] || fail "recorded a refused wait: $(q 'select * from handoffs')"
+}
+
 # The review step's done block carries the risk tier it set from the files
 # the change touches, high, normal or low, with pr next or build next. It is
 # recorded in its own column, printed back after the summary and the flags,
