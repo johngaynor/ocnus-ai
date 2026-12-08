@@ -18,7 +18,8 @@
 - **Your approval starts the build phase.**
   The approval asks `approve`, `change breakdown`, `change plan` or `change specification`.
   Once you approve, the agent records the approval and runs `ocnus task start` itself (see [Tasks: `task start`](task-start.md)), and the task's new tab opens, in the Herdr app, or in herdr-core while the app is closed, as when you run it yourself.
-  For a card that was sliced, it starts the first sub-issue that is not already started, done or canceled.
+  For a card that was sliced, it starts each sub-issue that needs no other slice of the card and is not already started, done or canceled, each in a task and a tab of its own, so that they are built side by side.
+  A slice that needs another waits for it, and ocnus's watch starts it once the slices it needs are done (see [Tasks: the chain](the-chain.md)).
   No approval holds the build phase back: a card you want to hold, leave unapproved, and it stays in Backlog.
   A card that another card blocks needs no holding back, since `task start` holds it by itself, making nothing and leaving it in Todo, until every card that blocks it, or the card it was sliced from, is done; the agent tells you which cards it named, and ocnus's watch starts the card once they are (see [Tasks: the chain](the-chain.md)).
   The agent passes on what `task start` says still needs you, such as a repo Claude Code will ask about trusting.

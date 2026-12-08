@@ -37,7 +37,7 @@ case_approval_starts_the_build() {
   done
   section=$(sed -n '/^### Start the build phase/,/^## /p' "$skill")
   [ -n "$section" ] || { fail "sdlc-breakdown has no Start the build phase section"; return; }
-  for want in 'the first sub-issue in order that is not already started, done or canceled' \
+  for want in 'each sub-issue whose `Needs:` line says `none, independent` and that is not already started, done or canceled' \
       'Whoever approved the card, the human or the setting, run that command yourself, once, after the hand-off above is recorded' \
       'every `agent` and `note` line' "If it stops, don't run it again." \
       'It held the card: it says `<ID> is held`' 'waits for those cards in Todo, with nothing made for it' \
@@ -102,7 +102,7 @@ case_breakdown_gives_the_type_and_title_without_a_key() {
   section=$(sed -n '/^### Start the build phase/,/^## /p' "$skill")
   [ -n "$section" ] || { fail "sdlc-breakdown has no Start the build phase section"; return; }
   for want in "ocnus task start <space> <ID> --type <type> --title '<title>'" \
-      'no Linear key is saved' 'Linear rejected the key' 'first sub-issue' "'\\''" \
+      'no Linear key is saved' 'Linear rejected the key' 'each sub-issue as above' "'\\''" \
       'whether you run it or give it' 'the plain `ocnus task start <space> <ID>`'; do
     case $section in
       *"$want"*) ;;
@@ -134,6 +134,35 @@ case_breakdown_says_when_the_write_up_session_is_put_away() {
       *"$want"*) ;;
       *) fail "sdlc-breakdown's Start the build phase does not say: $want" ;;
     esac
+  done
+}
+
+# A sliced card's build phase starts every slice that needs no other slice of
+# the card, not only the first: Start the build phase runs `task start` once
+# for each open sub-issue whose `Needs:` line says it is independent, in
+# order, each with its own ID, goes on to the next whatever came of the one
+# before, and leaves each slice that needs another to ocnus's watch. It says
+# what to tell the human of each slice, the one `task start` holds among them
+# too, and the prompts that run it say to run it once for each such slice.
+case_breakdown_starts_every_slice_that_needs_no_other() {
+  local want
+  section_says 'Start the build phase' "$(breakdown_section '### Start the build phase')" \
+    'each sub-issue whose `Needs:` line says `none, independent` and that is not already started, done or canceled, one at a time, in order' \
+    'each in a task and a tab of its own' \
+    "Don't start a slice whose \`Needs:\` line names other slices: ocnus's watch starts it once the slices it needs are done" \
+    'If every independent sub-issue is started, done or canceled already, start nothing and tell the human so.' \
+    "For a sliced card, run it once for each sub-issue it takes, one after the other, with that sub-issue's ID" \
+    'go on to the next one whatever came of the one before' \
+    "the tab each sub-issue's start opened" \
+    'the start of each slice after it finds this session already waiting to be put away' \
+    'tell them what came of each sub-issue you started' \
+    'waits in Todo for the cards it named while the others are built'
+  ! grep -qF 'the first sub-issue' "$REPO/skills/sdlc-breakdown/SKILL.md" ||
+    fail "sdlc-breakdown still starts the first sub-issue alone: $(grep -nF 'the first sub-issue' "$REPO/skills/sdlc-breakdown/SKILL.md")"
+  for want in "$REPO/prompts/task-new.md" "$REPO/prompts/task-quick.md"; do
+    grep -qF "once for each slice that needs no other, with that sub-issue's ID in place of {card}" "$want" ||
+      fail "${want##*/} does not say to run task start once for each slice that needs no other"
+    ! grep -qF "takes a sub-issue's ID in place of {card}" "$want" || fail "${want##*/} still starts one sub-issue alone"
   done
 }
 

@@ -30,8 +30,10 @@
 # `task start <space> <card>`, the command the human would run, so it gets
 # what any card gets: a branch cut from each repo's default branch as it is on
 # origin now, which is after the merge, a tab that runs its build phase, and a
-# start row. A ready card that was sliced starts through its first sub-issue
-# that is not started, done or canceled, as sdlc-breakdown picks one.
+# start row. A ready card that was sliced starts through each of its
+# sub-issues that is not started, done or canceled, as sdlc-breakdown starts
+# them, and `task start` holds each one that a card not done yet blocks, such
+# as a slice it needs, which starts once that card is done.
 #
 # Every other card that waits is named, with why it was not started. At a
 # merge, each start and each card not started goes on the merge's flags, so
@@ -160,11 +162,13 @@ chain_teams() {
 # separator:
 #   start <card> <the card to start> <its space>
 #   skip  <card> <>                  <>          <why it was not started>
+#   skip  <card> <the slice>         <>          <why the slice was not started>
 #   skip  <card> <>                  <its space> <why> <held> <comment> <question> <options>
-# The card to start is the card itself, or its first open slice when it was
-# sliced. A card that is started, done or canceled already does not wait, so
-# it gets no line; neither does a sliced card with every slice started or
-# closed.
+# The card to start is the card itself, or, when it was sliced, each of its
+# open slices, a line each: one that is not approved or lacks a section has a
+# skip line that names it, and the others start. A card that is started, done
+# or canceled already does not wait, so it gets no line; neither does a
+# sliced card with every slice started or closed.
 #
 # A card that another card still blocks is held: open when each of them is
 # not done yet, and canceled when one of them was canceled, which no merge
@@ -172,7 +176,7 @@ chain_teams() {
 # says of it, each on one line: the comment to make on it, and for a card
 # a canceled card holds, the question to ask the human and its options. They
 # name the command that starts it once the relation is gone: `task start`,
-# of the card itself, or of its first open slice when it was sliced.
+# of the card itself, or of each of its open slices when it was sliced.
 #
 # The space is $home when its teams hold the card's team, or else the one
 # space that lists the team. A card's team is what its ID starts with. The
@@ -224,7 +228,8 @@ CHAIN_VERDICTS='
     else null end;
   def blocks($card): "\(.id), \(in_status), still blocks "
     + (if .of == $card then "it" else "\(.of), the card it was sliced from" end);
-  def first_open($rec): [.subs[] | select(over($rec) | not)] | .[0];
+  def open_subs($rec): [.subs[] | select(over($rec) | not)];
+  def and_list: if length > 1 then (.[:-1] | join(", ")) + " and " + .[-1] else .[0] end;
   def still($c; $why): "\($merged) has merged, but \($watch) did not start \($c.id): \($why). "
     + "\($watch) starts \($c.id) once every card that blocks it"
     + (if $c.parent == null then "" else ", or the card it was sliced from," end) + " is done.";
@@ -237,21 +242,21 @@ CHAIN_VERDICTS='
         + ", \(if $n == 1 then "was" else "were" end) canceled, so \($id) cannot start while "
         + (if $n == 1 then "that relation stays." else "those relations stay." end)) as $why
     | "What should happen to \($id)?" as $ask
-    | ($c | first_open($rec)) as $sub
-    | (if $sub == null then "start \($id)" else "start \($sub.id), its first open slice," end) as $how
-    | "ocnus task start \($space) \($sub.id // $id)" as $cmd
+    | [$c | open_subs($rec)[] | .id] as $subs
+    | (if ($subs | length) == 0 then "start \($id)"
+       elif ($subs | length) == 1 then "start its open slice, \($subs[0]),"
+       else "start its open slices, \($subs | and_list)," end) as $how
+    | [(if ($subs | length) == 0 then [$id] else $subs end)[] | "ocnus task start \($space) \(.)"] as $cmds
     | {question: "\($why) \($ask)",
-       options: "remove \($rel) in Linear, then \($how) with: \($cmd) | cancel \($id) in Linear",
+       options: "remove \($rel) in Linear, then \($how) with: \($cmds | join(" and ")) | cancel \($id) in Linear",
        comment: ("\($merged) has merged, but \($watch) did not start \($id): \($why) "
          + (if ($open | length) > 0 then ($open | map(blocks($id)) | join(", and ")) + ", too. " else "" end)
-         + "\($ask) Remove \($rel) in Linear, then \($how) with: `\($cmd)`. Or cancel \($id).")};
+         + "\($ask) Remove \($rel) in Linear, then \($how) with: \($cmds | map("`\(.)`") | join(" and ")). Or cancel \($id).")};
   def sliced($rec): .id as $above
-    | first_open($rec) as $sub
-    | if $sub == null then empty
-      elif ($sub | unapproved($rec; $above)) != null then
-        {kind: "skip", why: "its first open slice, \($sub.id), is \($sub | unapproved($rec; $above))"}
-      elif ($sub | lacks) != null then {kind: "skip", why: "its first open slice, \($sub.id), has \($sub | lacks)"}
-      else {kind: "start", start: $sub.id}
+    | open_subs($rec)[]
+    | if unapproved($rec; $above) != null then {kind: "skip", start: .id, why: "it is \(unapproved($rec; $above))"}
+      elif lacks != null then {kind: "skip", start: .id, why: "it has \(lacks)"}
+      else {kind: "start", start: .id}
       end;
   .cards[]
   | . as $c
@@ -290,7 +295,7 @@ CHAIN_VERDICTS='
      elif .cut then
        {kind: "skip", why: "it, or the card it was sliced from, has more relations in Linear than ocnus reads, so a card that blocks it may be among the rest"}
      elif .subsCut then
-       {kind: "skip", why: "it has more sub-issues in Linear than ocnus reads, so its first open slice may be among the rest"}
+       {kind: "skip", why: "it has more sub-issues in Linear than ocnus reads, so some of its open slices may be among the rest"}
      elif (.subs | length) > 0 then sliced($rec)
      else {kind: "start", start: .id}
      end) as $v
@@ -319,7 +324,8 @@ chain_merged() {
 # Start each ready card among the cards given, and print a line, on stdout,
 # for each card started and each card not started:
 #   ABC-123 was started
-#   ABC-131 was started, the first open slice of ABC-130
+#   ABC-131 was started, a slice of ABC-130
+#   ABC-132 was not started, a slice of ABC-130: it has no Plan
 #   ABC-124 was not started: ABC-122, in In Review, still blocks it
 # Given the card whose merge freed them, it tells the human about each card
 # another card still holds (chain_tell), and says so at the end of its line:
@@ -392,6 +398,8 @@ chain_start() {
       skip)
         if [ -n "$merged" ] && [ -n "$hold" ] && [ -n "$comment" ]; then
           say "$card was not started: $why$(chain_tell "$merged" "$space" "$card" "$why" "$hold" "$comment" "$question" "$options")"
+        elif [ -n "$start" ]; then
+          say "$start was not started, a slice of $card: $why"
         else
           say "$card was not started: $why"
         fi
@@ -406,7 +414,7 @@ chain_start() {
     case $left in *" $start "*) continue ;; esac
     tried+="$start "
     of=''
-    [ "$start" = "$card" ] || of=", the first open slice of $card"
+    [ "$start" = "$card" ] || of=", a slice of $card"
     if ! dir=$(space_dir "$space" 2>/dev/null); then
       say "$start was not started: there is no space called '$space'"
       continue

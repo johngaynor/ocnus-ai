@@ -105,15 +105,18 @@ chain_pass() {
 # slice of another parent, gets a task, a tab and a start row, and its
 # worktree is cut from origin's default branch as it is after the merge, with
 # a commit pushed since this machine last fetched. ABC-30, which was sliced,
-# starts through ABC-32, the first of its slices, in the order they were
-# made, that is not started, done or canceled. A card ABC-1 is only related
-# to is not started, though it is ready. The merge's flags name each card
-# started, so `task log` shows them. Before this change nothing started them.
+# starts through each of its slices that is not started, done or canceled,
+# in the order they were made: ABC-32 starts, and `task start` holds ABC-33,
+# which ABC-32 blocks, and names the card that holds it. A card ABC-1 is
+# only related to is not started, though it is ready. The merge's flags name
+# each card started, so `task log` shows them. Before this change nothing
+# started them.
 case_task_merges_starts_the_cards_the_merge_frees() {
   local card
   STARTS=()
   start_answers ABC-5 'Next slice' '{"ABC-1":"Done","ABC-3":"Done"}' ABC-200 '{"ABC-2":"Done"}'
   start_answers ABC-32 'Second part' '{"ABC-31":"Done"}' ABC-30 '{"ABC-1":"Done"}'
+  STARTS+=("$(blocked_card_answer ABC-33 'Third part' feat Todo '{"ABC-32":"Todo"}' ABC-30 '{"ABC-1":"Done"}')")
   chain_demo "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-5 Todo '{"ABC-1":"Done","ABC-3":"Done"}' shown ABC-200 '{"ABC-2":"Done"}'),
     $(waiting_card ABC-30 Todo '{"ABC-1":"Done"}' both '' '' \
       '[["ABC-33","Todo","both",3],["ABC-32","Todo","both",2],["ABC-31","Done","both",1]]')]")" "${STARTS[@]}"
@@ -126,23 +129,55 @@ case_task_merges_starts_the_cards_the_merge_frees() {
   chain_started ABC-5 abc-5-next-slice 'a slice of another parent'
   [ "$(head_of "$T/abc-5-next-slice/api")" = "$(head_of "$TMP/other")" ] ||
     fail "ABC-5 was not cut from origin's default branch as it is after the merge: $(git -C "$T/abc-5-next-slice/api" log --oneline -n 2 2>&1)"
-  chain_started ABC-32 abc-32-second-part 'the first open slice of a sliced card'
+  chain_started ABC-32 abc-32-second-part 'an open slice of a sliced card'
   chain_left ABC-30 'a sliced card'
   chain_left ABC-31 'a slice that is done'
-  chain_left ABC-33 'a later slice'
+  chain_left ABC-33 'a slice its sibling still blocks'
   chain_left ABC-998 'a card that is only related'
-  [ "$(curl_count)" = 9 ] ||
-    fail "asked Linear $(curl_count) times, not 9: two for the move, one for the cards ABC-1 blocks, three for each start: $(curl_calls)"
+  [ "$(curl_count)" = 10 ] ||
+    fail "asked Linear $(curl_count) times, not 10: two for the move, one for the cards ABC-1 blocks, three for each start, one for the slice task start holds: $(curl_calls)"
   [ "$(curl_calls | grep -c 'relatedIssue')" = 1 ] || fail "did not ask once for the cards ABC-1 blocks: $(curl_calls)"
   flag_says 'ABC-5 was started'
-  flag_says 'ABC-32 was started, the first open slice of ABC-30'
-  [ "$(merged_flags)" = 'ABC-5 was started; ABC-32 was started, the first open slice of ABC-30' ] ||
-    fail "the merge's flags are not the two starts, in order: $(merged_flags)"
-  for card in ABC-31 ABC-33 ABC-998 ABC-999; do flag_leaves_out "$card"; done
+  flag_says 'ABC-32 was started, a slice of ABC-30'
+  flag_says 'ABC-33 was not started, a slice of ABC-30: ABC-32, in Todo, blocks ABC-33'
+  [ "$(merged_flags)" = 'ABC-5 was started; ABC-32 was started, a slice of ABC-30; ABC-33 was not started, a slice of ABC-30: ABC-32, in Todo, blocks ABC-33' ] ||
+    fail "the merge's flags are not the two starts and the slice held, in order: $(merged_flags)"
+  for card in ABC-31 ABC-998 ABC-999; do flag_leaves_out "$card"; done
   case $("$E" task log demo ABC-1 2>&1) in
     *"flags: "*"ABC-5 was started"*) ;;
     *) fail "task log does not show what was started: $("$E" task log demo ABC-1 2>&1)" ;;
   esac
+}
+
+# A merge that frees a sliced card starts every open slice of it that no card
+# holds, each in a task of its own, not only the first: ABC-1 blocked ABC-40,
+# which was sliced into ABC-41, ABC-42 and ABC-43. ABC-41 and ABC-43 need no
+# other slice, so both start, each with a task, a tab and a start row of its
+# own. ABC-42 needs ABC-41, which blocks it, so `task start` holds it, and
+# the merge's flags name it with that card; the chain starts it once ABC-41
+# is done, as it starts any card. The slice held in the middle stops neither
+# the slice before it nor the one after it. Before this change only ABC-41
+# started.
+case_task_merges_starts_every_open_slice_nothing_holds() {
+  local done='{"ABC-1":"Done"}'
+  STARTS=()
+  start_answers ABC-41 'First part' '' ABC-40 "$done"
+  STARTS+=("$(blocked_card_answer ABC-42 'Second part' feat Todo '{"ABC-41":"Todo"}' ABC-40 "$done")")
+  start_answers ABC-43 'Third part' '' ABC-40 "$done"
+  chain_demo "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-40 Todo "$done" both '' '' \
+      '[["ABC-43","Todo","both",3],["ABC-41","Todo","both",1],["ABC-42","Todo","both",2]]')]")" "${STARTS[@]}"
+  chain_pass 'a merge that frees a sliced card'
+  chain_started ABC-41 abc-41-first-part 'a slice that needs no other'
+  chain_started ABC-43 abc-43-third-part 'a later slice that needs no other'
+  [ "$(find "$T" -mindepth 1 -maxdepth 1 -name 'abc-4*' | sort | sed 's|.*/||' | tr '\n' ' ')" = 'abc-41-first-part abc-43-third-part ' ] ||
+    fail "the two slices nothing holds do not have a task each: $(ls "$T")"
+  chain_left ABC-42 'a slice its sibling still blocks'
+  chain_left ABC-40 'a sliced card'
+  flag_says 'ABC-42 was not started, a slice of ABC-40: ABC-41, in Todo, blocks ABC-42'
+  [ "$(merged_flags)" = 'ABC-41 was started, a slice of ABC-40; ABC-42 was not started, a slice of ABC-40: ABC-41, in Todo, blocks ABC-42; ABC-43 was started, a slice of ABC-40' ] ||
+    fail "the merge's flags do not name each slice, in the order they were made: $(merged_flags)"
+  [ "$(curl_count)" = 10 ] ||
+    fail "asked Linear $(curl_count) times, not 10: two for the move, one for the cards ABC-1 blocks, three for each start, one for the slice task start holds: $(curl_calls)"
 }
 
 # The watch starts no card that is not ready, and the merge's flags name each
@@ -228,15 +263,15 @@ ABC-12	ABC-1 has merged, but ocnus's watch did not start ABC-12: ABC-3, in Todo,
 # human what to do about it. A comment on it in Linear names each canceled
 # card, says the card cannot start while that relation stays, names each
 # card not done yet that blocks it too, and says what to do: remove the
-# relation in Linear, then start the card, through its first open slice when
-# it was sliced, or cancel it. No relation is removed. The same question is
-# recorded as a hand-off of the card's, start needs-human, so that `task log`
-# shows the card waiting on the human, its JSON gives the question as an
-# agent state the Cards panel marks, and `task asks` lists it. The merge's
-# flags say both. A later merge that frees it in part again comments again,
-# and says when Linear does not make the comment, but does not record the
-# question twice. Before this change only the merge's flags named such a
-# card.
+# relation in Linear, then start the card, through each of its open slices
+# when it was sliced, or cancel it. No relation is removed. The same
+# question is recorded as a hand-off of the card's, start needs-human, so
+# that `task log` shows the card waiting on the human, its JSON gives the
+# question as an agent state the Cards panel marks, and `task asks` lists
+# it. The merge's flags say both. A later merge that frees it in part again
+# comments again, and says when Linear does not make the comment, but does
+# not record the question twice. Before this change only the merge's flags
+# named such a card.
 case_task_merges_asks_about_a_card_whose_blocker_was_canceled() {
   local q12 q13 q14 out card ask12
   q12='ABC-4, which blocks ABC-12, was canceled, so ABC-12 cannot start while that relation stays. What should happen to ABC-12?'
@@ -246,13 +281,13 @@ case_task_merges_asks_about_a_card_whose_blocker_was_canceled() {
   chain_demo "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-12 Todo '{"ABC-1":"Done","ABC-4":"Canceled"}'),
     $(waiting_card ABC-13 Todo '{"ABC-1":"Done"}' both ABC-200 '{"ABC-5":"Duplicate","ABC-6":"In Progress"}'),
     $(waiting_card ABC-14 Todo '{"ABC-1":"Done","ABC-7":"Canceled","ABC-8":"Canceled"}' both '' '' \
-      '[["ABC-141","Done","both",1],["ABC-142","Todo","both",2]]')]")" \
+      '[["ABC-141","Done","both",1],["ABC-142","Todo","both",2],["ABC-143","Todo","both",3]]')]")" \
     "$(comment_answer ABC-12)" "$(comment_answer ABC-13)" "$(comment_answer ABC-14)"
   chain_pass 'cards a canceled card blocks'
-  for card in ABC-12 ABC-13 ABC-14 ABC-142; do chain_left "$card" "a card a canceled card holds, $card"; done
+  for card in ABC-12 ABC-13 ABC-14 ABC-142 ABC-143; do chain_left "$card" "a card a canceled card holds, $card"; done
   [ "$(comments_sent)" = "ABC-12	ABC-1 has merged, but ocnus's watch did not start ABC-12: ${q12% What should*} What should happen to ABC-12? Remove the relation in Linear, then start ABC-12 with: \`ocnus task start demo ABC-12\`. Or cancel ABC-12.
 ABC-13	ABC-1 has merged, but ocnus's watch did not start ABC-13: ${q13% What should*} ABC-6, in In Progress, still blocks ABC-200, the card it was sliced from, too. What should happen to ABC-13? Remove the relation in Linear, then start ABC-13 with: \`ocnus task start demo ABC-13\`. Or cancel ABC-13.
-ABC-14	ABC-1 has merged, but ocnus's watch did not start ABC-14: ${q14% What should*} What should happen to ABC-14? Remove those relations in Linear, then start ABC-142, its first open slice, with: \`ocnus task start demo ABC-142\`. Or cancel ABC-14." ] ||
+ABC-14	ABC-1 has merged, but ocnus's watch did not start ABC-14: ${q14% What should*} What should happen to ABC-14? Remove those relations in Linear, then start its open slices, ABC-142 and ABC-143, with: \`ocnus task start demo ABC-142\` and \`ocnus task start demo ABC-143\`. Or cancel ABC-14." ] ||
     fail "did not ask the human about each card, naming what was canceled: $(comments_sent)"
   [ "$(curl_count)" = 6 ] ||
     fail "asked Linear $(curl_count) times, not 6: two for the move, one for the cards ABC-1 blocks, one for each comment: $(curl_calls)"
@@ -269,7 +304,7 @@ ABC-14	ABC-1 has merged, but ocnus's watch did not start ABC-14: ${q14% What sho
   [ "$(store_q "select question from handoffs where card = 'ABC-13'")" = "$q13" ] ||
     fail "the question recorded for ABC-13 is not the one the comment asks: $(store_q "select question from handoffs where card = 'ABC-13'")"
   [ "$(store_q "select question || '|' || options from handoffs where card = 'ABC-14'")" = \
-    "$q14|remove those relations in Linear, then start ABC-142, its first open slice, with: ocnus task start demo ABC-142 | cancel ABC-14 in Linear" ] ||
+    "$q14|remove those relations in Linear, then start its open slices, ABC-142 and ABC-143, with: ocnus task start demo ABC-142 and ocnus task start demo ABC-143 | cancel ABC-14 in Linear" ] ||
     fail "the question recorded for ABC-14 is not the one the comment asks: $(store_q "select question, options from handoffs where card = 'ABC-14'")"
   # task log shows the card waiting on the human, with the question.
   out=$("$E" task log demo 2>&1) || fail "task log exited non-zero: $out"
@@ -360,8 +395,8 @@ case_task_merges_frees_what_the_card_it_closed_blocks() {
 # else: the merge stays recorded, and the next ready card still starts. Here
 # ABC-5's branch is in the repo already, so `task start` refuses it. A card
 # that `task start` holds, because it reads a blocker the watch did not, is
-# named with the cards that hold it: ABC-32, the first open slice of ABC-30,
-# which ABC-31 still blocks.
+# named with the cards that hold it: ABC-32, a slice of ABC-30, which ABC-31
+# still blocks.
 case_task_merges_says_when_a_start_stops() {
   STARTS=("$(blocked_card_answer ABC-5 'Next slice' feat Todo '{"ABC-1":"Done"}')")
   STARTS+=("$(blocked_card_answer ABC-32 'Second part' feat Todo '{"ABC-31":"In Progress"}' ABC-30 '{"ABC-1":"Done"}')")
@@ -375,7 +410,7 @@ case_task_merges_says_when_a_start_stops() {
   [ "$(start_rows ABC-5)" = 0 ] || fail "recorded a start for a card whose start stopped"
   flag_says "ABC-5 was not started: task start stopped: branch 'feat/abc-5-next-slice' already exists in"
   chain_left ABC-32 'a slice task start holds'
-  flag_says 'ABC-32 was not started, the first open slice of ABC-30: ABC-31, in In Progress, blocks ABC-32'
+  flag_says 'ABC-32 was not started, a slice of ABC-30: ABC-31, in In Progress, blocks ABC-32'
   chain_started ABC-6 abc-6-another-slice 'the card after a start that stopped'
   flag_says 'ABC-6 was started'
 }
@@ -410,14 +445,14 @@ case_task_merges_says_when_linear_cannot_say_what_the_merge_frees() {
 
 # A card whose relations were not all read may have a blocker among the
 # rest, so it is not started, and neither is a sliced card whose sub-issues
-# were not all read, a sliced card whose first open slice is not approved or
-# has no Plan, or a card that has a task already or whose merge is recorded
-# here, whatever Linear says of it. A sliced card with every slice started
-# or closed does not wait, so it is not named.
+# were not all read, a slice that is not approved or has no Plan, named as a
+# slice of the card it was sliced from, or a card that has a task already or
+# whose merge is recorded here, whatever Linear says of it. A sliced card
+# with every slice started or closed does not wait, so it is not named.
 case_task_merges_starts_nothing_it_cannot_be_sure_of() {
   local card done='{"ABC-1":"Done"}'
   chain_demo "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-5 Todo "$done" both '' '' '[]' cut),
-    $(waiting_card ABC-30 Todo "$done" both '' '' '[["ABC-31","Done","both",1],["ABC-32","Backlog","both",2],["ABC-33","Todo","both",3]]'),
+    $(waiting_card ABC-30 Todo "$done" both '' '' '[["ABC-31","Done","both",1],["ABC-32","Backlog","both",2]]'),
     $(waiting_card ABC-40 Todo "$done" both '' '' '[["ABC-41","Canceled","both",1],["ABC-42","Todo","spec",2]]'),
     $(waiting_card ABC-60 Todo "$done" both '' '' '[["ABC-61","Done","both",1],["ABC-62","In Progress","both",2]]'),
     $(waiting_card ABC-7 Todo "$done"), $(waiting_card ABC-8 Todo "$done")]" |
@@ -427,16 +462,16 @@ case_task_merges_starts_nothing_it_cannot_be_sure_of() {
   store_q "insert into handoffs (at, space, card, step, status, next)
     values ('2026-01-01T00:00:00Z', 'demo', 'ABC-8', 'pr', 'done', 'merged');" >/dev/null
   chain_pass 'cards the watch cannot be sure of'
-  for card in ABC-5 ABC-30 ABC-31 ABC-32 ABC-33 ABC-40 ABC-41 ABC-42 ABC-60 ABC-61 ABC-62 ABC-70 ABC-8; do
+  for card in ABC-5 ABC-30 ABC-31 ABC-32 ABC-40 ABC-41 ABC-42 ABC-60 ABC-61 ABC-62 ABC-70 ABC-8; do
     chain_left "$card" "a card the watch cannot be sure of, $card"
   done
   [ "$(start_rows ABC-7)" = 0 ] || fail "recorded a start for a card that has a task already"
   flag_says 'ABC-5 was not started: it, or the card it was sliced from, has more relations in Linear than ocnus reads, so a card that blocks it may be among the rest'
-  flag_says 'ABC-30 was not started: its first open slice, ABC-32, is in Backlog, so it is not approved yet'
-  flag_says 'ABC-40 was not started: its first open slice, ABC-42, has no Plan'
+  flag_says 'ABC-32 was not started, a slice of ABC-30: it is in Backlog, so it is not approved yet'
+  flag_says 'ABC-42 was not started, a slice of ABC-40: it has no Plan'
   flag_says "ABC-7 was not started: it has a task in 'demo' already, though Linear has it as a card that waits"
   flag_says "ABC-8 was not started: its merge is recorded in 'demo', though Linear has it as a card that waits"
-  flag_says 'ABC-70 was not started: it has more sub-issues in Linear than ocnus reads, so its first open slice may be among the rest'
+  flag_says 'ABC-70 was not started: it has more sub-issues in Linear than ocnus reads, so some of its open slices may be among the rest'
   flag_leaves_out ABC-60
   [ "$(curl_count)" = 3 ] || fail "asked Linear $(curl_count) times, not 3: $(curl_calls)"
 }
@@ -512,7 +547,9 @@ case_task_merges_looks_for_no_card_without_a_key() {
 # so of each. ABC-6, whose approval is recorded, starts from Backlog, where
 # its team's map left it. ABC-7, whose start is recorded too, is not started
 # again, and is not named. ABC-40, approved and sliced, starts through
-# ABC-41, its first slice not started, which is approved as its parent is.
+# ABC-41 and ABC-42, its slices not started, which are approved as their
+# parent is: ABC-41 starts, and `task start` holds ABC-42, which ABC-41
+# blocks.
 # ABC-50, one of whose slices has started, has started with it, so no other
 # slice starts through it. Before this change a card started for being in a
 # not-started status, and one a map left in Backlog never did.
@@ -522,6 +559,7 @@ case_task_merges_goes_by_the_records_in_a_team_with_a_map() {
   STARTS=()
   start_answers ABC-6 'Left in backlog' "$done"
   start_answers ABC-41 'First part' '' ABC-40 "$done"
+  STARTS+=("$(blocked_card_answer ABC-42 'Second part' feat Backlog '{"ABC-41":"Backlog"}' ABC-40 "$done")")
   chain_demo "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-5 Todo "$done"), $(waiting_card ABC-6 Backlog "$done"),
     $(waiting_card ABC-7 Backlog "$done"), $(waiting_card ABC-8 'In Progress' "$done"),
     $(waiting_card ABC-9 Done "$done"),
@@ -534,16 +572,16 @@ case_task_merges_goes_by_the_records_in_a_team_with_a_map() {
   start_recorded ABC-51
   chain_pass 'cards of a team with a map'
   chain_started ABC-6 abc-6-left-in-backlog 'an approved card its map left in Backlog'
-  chain_started ABC-41 abc-41-first-part 'the first slice of an approved card'
+  chain_started ABC-41 abc-41-first-part 'a slice of an approved card'
   for card in ABC-5 ABC-8 ABC-9 ABC-40 ABC-42 ABC-50 ABC-52; do chain_left "$card" "a card that is not ready, $card"; done
   [ -z "$(find "$T" -maxdepth 1 \( -name 'abc-7-*' -o -name 'abc-51-*' \) 2>/dev/null)" ] ||
     fail "made a task for a card whose start is recorded: $(ls "$T")"
   [ "$(start_rows ABC-7)" = 1 ] || fail "ABC-7 has $(start_rows ABC-7) start rows, not the one it had"
-  [ "$(merged_flags)" = "ABC-5 was not started: it is in Todo, $no; ABC-6 was started; ABC-8 was not started: it is in In Progress, $no; ABC-41 was started, the first open slice of ABC-40" ] ||
+  [ "$(merged_flags)" = "ABC-5 was not started: it is in Todo, $no; ABC-6 was started; ABC-8 was not started: it is in In Progress, $no; ABC-41 was started, a slice of ABC-40; ABC-42 was not started, a slice of ABC-40: ABC-41, in Backlog, blocks ABC-42" ] ||
     fail "the merge's flags do not say what became of each card, by the records: $(merged_flags)"
   for card in ABC-7 ABC-9 ABC-50 ABC-51 ABC-52; do flag_leaves_out "$card"; done
-  [ "$(curl_count)" = 9 ] ||
-    fail "asked Linear $(curl_count) times, not 9: two for the move, one for the cards ABC-1 blocks, three for each start: $(curl_calls)"
+  [ "$(curl_count)" = 10 ] ||
+    fail "asked Linear $(curl_count) times, not 10: two for the move, one for the cards ABC-1 blocks, three for each start, one for the slice task start holds: $(curl_calls)"
 }
 
 # A team with no map goes by the status, as before, though another team has
@@ -673,8 +711,9 @@ waiting_asked() { curl_calls | grep -F 'query($teams' || true; }
 # wait, and starts each one that is ready, whatever freed it: ABC-5's
 # blocker was moved to Done by hand, with no merge recorded here, and ABC-8
 # has no blocker at all. Each gets a task, a tab and a start row, as from
-# `task start`. A sliced card starts through its first open slice, once,
-# though that slice is on the list itself. It says what became of every card
+# `task start`. A sliced card starts through each of its open slices: ABC-32
+# once, though it is on the list itself, and ABC-33 not at all, since its
+# own line says ABC-32 still blocks it. It says what became of every card
 # that waits, a line each, in the order Linear gave them. Before this change
 # there was no `task ready`.
 case_task_ready_starts_each_card_that_is_ready() {
@@ -696,11 +735,11 @@ case_task_ready_starts_each_card_that_is_ready() {
   [ "$READY_OUT" = "ABC-5 was started
 ABC-6 was not started: ABC-2, in In Review, still blocks it
 ABC-7 was not started: it has no Plan
-ABC-32 was started, the first open slice of ABC-30
+ABC-32 was started, a slice of ABC-30
 ABC-33 was not started: ABC-32, in Todo, still blocks it
 ABC-8 was started" ] || fail "did not say what became of each card that waits: $READY_OUT"
   chain_started ABC-5 abc-5-next-slice 'a card whose blocker was closed by hand'
-  chain_started ABC-32 abc-32-second-part 'the first open slice of a sliced card'
+  chain_started ABC-32 abc-32-second-part 'an open slice of a sliced card'
   chain_started ABC-8 abc-8-alone 'a card nothing blocks'
   for card in ABC-6 ABC-7 ABC-30 ABC-31 ABC-33 ABC-999; do chain_left "$card" "a card that is not ready, $card"; done
   [ "$(waiting_asked | grep -c '')" = 1 ] || fail "did not ask once for the cards that wait: $(curl_calls)"
@@ -717,10 +756,10 @@ ABC-8 was started" ] || fail "did not say what became of each card that waits: $
 # for each: one that is not approved, one with no Specification or no Plan,
 # one a card still blocks, one whose relations or sub-issues were not all
 # read, one with a task already, and one whose merge is recorded here. A
-# sliced card whose first open slice waits in its own right, and is not
-# ready, is left to that slice's own line: no `task start` is run for it. Its
-# space is the one named, so a card whose team another space lists too still
-# starts in it.
+# slice that is not ready is named as a slice of the card it was sliced
+# from, and one that waits in its own right, and is not ready, is left to
+# its own line: no `task start` is run for it. Its space is the one named, so
+# a card whose team another space lists too still starts in it.
 case_task_ready_leaves_what_the_watch_leaves() {
   local card done='{"ABC-4":"Done"}'
   STARTS=()
@@ -752,7 +791,7 @@ ABC-9 was not started: ABC-3, in In Progress, still blocks ABC-200, the card it 
 ABC-10 was not started: it, or the card it was sliced from, has more relations in Linear than ocnus reads, so a card that blocks it may be among the rest
 ABC-11 was not started: it has a task in 'demo' already, though Linear has it as a card that waits
 ABC-12 was not started: its merge is recorded in 'demo', though Linear has it as a card that waits
-ABC-40 was not started: its first open slice, ABC-42, has no Specification
+ABC-42 was not started, a slice of ABC-40: it has no Specification
 ABC-51 was not started: ABC-3, in In Progress, still blocks it
 ABC-20 was started" ] || fail "did not say why each card was left: $READY_OUT"
   for card in ABC-5 ABC-6 ABC-7 ABC-9 ABC-10 ABC-12 ABC-40 ABC-41 ABC-42 ABC-50 ABC-51; do chain_left "$card" "a card that is left, $card"; done
@@ -846,7 +885,7 @@ case_task_ready_asks_for_each_team_its_own_way() {
   ready demo
   [ "$READY_CODE" = 0 ] || fail "exited $READY_CODE: $READY_ALL"
   [ "$READY_OUT" = "XYZ-5 was started
-ABC-31 was started, the first open slice of ABC-30
+ABC-31 was started, a slice of ABC-30
 ABC-32 was not started: ABC-31, in Todo, still blocks it" ] || fail "did not say what became of each team's cards: $READY_OUT"
   case $(curl_calls | sed -n 1p) in
     *'"variables":{"teams":["XYZ"],"types":["unstarted"],"first":20,"after":null}'*) ;;
