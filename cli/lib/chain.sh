@@ -150,8 +150,9 @@ chain_teams() {
 # or not, and the cards past their review step in its space, holds it no
 # more, nor do those of them it needs that are past their review step too
 # (stack.sh). $unasked is the slices Linear could not be asked about: a card
-# that only they hold is not told it is held, since one of them may be its
-# slice below. $records is what moves_records
+# that only those of them hold that are its own, sub-issues of its parent
+# past their review step in its space, is not told it is held, since one of
+# them may be its slice below. $records is what moves_records
 # prints: the teams with a map, and what the store holds of each card's
 # approval and its start (moves.sh). It prints a line for each
 # card that is ready and each that is not, its fields separated by the unit
@@ -264,6 +265,8 @@ CHAIN_VERDICTS='
   | ([.blockers[] | select(.of == $c.id and $c.parent != null and .parent == $c.parent) | {id, done: done}]
      | freed($done; $needs)) as $freed
   | [.blockers[] | select((done | not) and (.id as $b | any($freed[]; . == $b) | not))] as $open
+  | [.blockers[] | select(.of == $c.id and $c.parent != null and .parent == $c.parent and (done | not))
+     | .id | select(. as $b | any($done[]; . == $b) and any($unasked[]; . == $b))] as $unknown
   | [$open[] | select(.type == "canceled")] as $gone
   | [$open[] | select(.type != "canceled")] as $waits
   | (if mapped and ($spaces | length) == 0 then null else unapproved($rec; .parent) end) as $not
@@ -273,7 +276,7 @@ CHAIN_VERDICTS='
      elif ($spaces | length) == 0 then {kind: "skip", why: "its team, \($team), is in the teams of no space"}
      elif $space == null then
        {kind: "skip", why: "its team, \($team), is in the teams of more than one space (\($spaces | join(", "))), so ocnus cannot tell which one to start it in"}
-     elif ($open | length) > 0 and all($open[]; .id as $b | any($unasked[]; . == $b)) then
+     elif ($open | length) > 0 and all($open[]; .id as $b | any($unknown[]; . == $b)) then
        {kind: "skip", why: ("Linear could not be asked what blocks "
          + ($open | map(.id) | if length > 1 then (.[:-1] | join(", ")) + " and " + .[-1] else .[0] end)
          + ", which tells whether one of them is its slice below")}

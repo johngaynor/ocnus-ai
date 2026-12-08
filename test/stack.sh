@@ -438,8 +438,10 @@ case_stack_starts_a_slice_on_the_slice_it_needs_that_needs_the_other() {
 # ABC-101 and ABC-102, both past their review steps, and Linear answers the
 # question about them with an error. The watch's pass says so, starts
 # nothing and leaves no note that it looked above ABC-102, and task start
-# stops saying so, rather than holding the card. The next pass asks again,
-# and starts ABC-103 on ABC-102 once Linear answers.
+# stops saying so, rather than holding the card. ABC-110, which has no
+# parent and which ABC-102 alone blocks, could never be stacked on it, so the
+# pass says ABC-102 still blocks it, as ever. The next pass asks again, and
+# starts ABC-103 on ABC-102 once Linear answers.
 case_stack_asks_again_when_linear_cannot_say_what_blocks_a_slice() {
   local out both two
   stacked_demo
@@ -448,7 +450,7 @@ case_stack_asks_again_when_linear_cannot_say_what_blocks_a_slice() {
   both=$(slice_below ABC-101 | jq -c --argjson two "$(slice_below ABC-102)" '. + $two')
   two=$(needs_answer '{"ABC-101":[],"ABC-102":["ABC-101"]}')
   ANSWERS=()
-  above_answer ABC-102 "[$(waiting_card ABC-103 Todo "$both" both ABC-100)]"
+  above_answer ABC-102 "[$(waiting_card ABC-103 Todo "$both" both ABC-100), $(waiting_card ABC-110 Todo "$(slice_below ABC-102)")]"
   linear_next "${ANSWERS[@]}" "$two"
   linear_status_at 2 500
   reviewed ABC-102
@@ -459,7 +461,11 @@ case_stack_asks_again_when_linear_cannot_say_what_blocks_a_slice() {
     *'Linear could not be asked what blocks ABC-101 and ABC-102: Linear answered with HTTP status 500'*'ABC-103 was not started: Linear could not be asked what blocks ABC-101 and ABC-102, which tells whether one of them is its slice below'*) ;;
     *) fail "the pass did not say Linear could not be asked: $MERGES_OUT" ;;
   esac
-  case $MERGES_OUT in *'still blocks'*) fail "the pass said a slice still blocks ABC-103: $MERGES_OUT" ;; esac
+  case $MERGES_OUT in *'ABC-103 was not started: ABC-10'*'still blocks'*) fail "the pass said a slice still blocks ABC-103: $MERGES_OUT" ;; esac
+  case $MERGES_OUT in
+    *'ABC-110 was not started: ABC-102, in In Progress, still blocks it'*) ;;
+    *) fail "the pass did not say ABC-102 still blocks ABC-110, which has no parent: $MERGES_OUT" ;;
+  esac
   [ ! -e "$T/abc-103-third-slice" ] || fail "made a task for ABC-103: $MERGES_OUT"
   [ ! -e "$HOME/.config/ocnus/merges/demo/ABC-102.above" ] ||
     fail "noted that the slice above ABC-102 was looked for, so no pass asks again: $MERGES_OUT"
