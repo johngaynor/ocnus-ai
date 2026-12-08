@@ -1106,9 +1106,12 @@ $want"
 # for a space that is not an ocnus space, an ocnus too old, no card running
 # and no open card, and when task ls fails, Linear shows what it said and
 # Agents still draws. Each mark has the colour the Step counts section gives
-# it. The sample holds every word and mark, the rows the README names, a
-# stack of three, a card built on one that is not running and a parked
-# card.
+# it. In Linear, a slice's row, running or not, has its stack's line from
+# task ls's stack field under its title: the slice it is built on, whether
+# its pull request is in a stack on GitHub, a change on its way up, and, in
+# green, that it can be merged now. The sample holds every word and mark,
+# the rows the README names, a stack of three, a card built on one that is
+# not running, a parked card and a stack in Linear.
 # While the Dashboard shows, which it tells by the folder `space ls --json`
 # gives under the key dashboard, it reads `task ls --all --json` and `task
 # log --all --json`, on the same timers, and at once when Herdr's tabs in
@@ -1180,7 +1183,11 @@ case_card_list_mod_asks_ocnus() {
   from=$(grep -v '^ *//' "$f" | sed -n 's/^import .* from "\(.*\)";$/\1/p' | LC_ALL=C sort | tr '\n' ' ')
   [ "$from" = './order.js ./show.js gpui-base gpui-kit herdr ' ] ||
     fail "main.js imports from something other than Herdr's modules, order.js and show.js: $from"
-  case $code in *below*) fail "main.js reads a card's below itself, which is order.js's to read: $(printf '%s\n' "$code" | grep -F below)" ;; esac
+  # The log's below, the card a running card is built on, is order.js's to
+  # read. stackLine() reads another: the below of the stack that task ls
+  # gives a card, which a slice's row in Linear names.
+  part=$(printf '%s\n' "$code" | awk '/^function stackLine\(/{ skip = 1 } !skip { print } skip && /^}$/{ skip = 0 }')
+  case $part in *below*) fail "main.js reads a card's below itself, which is order.js's to read: $(printf '%s\n' "$part" | grep -F below)" ;; esac
   case "$code$order" in *'"stack"'*) fail "the card list runs a stack command: the card each is built on is task log's to give" ;; esac
   part=$(printf '%s\n' "$code" | awk '/^function agentRows\(/{ on = 1 } on { print } on && /^}$/{ exit }')
   for want in 'return agentOrder(log.cards).map(({ c, depth, on }) => ({' \
@@ -1322,6 +1329,21 @@ case_card_list_mod_asks_ocnus() {
   [ "$(printf '%s\n' "$part" | grep -cF 'on_click(')" = 1 ] &&
     printf '%s\n' "$part" | grep -F 'on_click(' | grep -qF '.when(!busy && !waiting, ' ||
     fail "closeButton() has a click other than when no close runs or waits: $(printf '%s\n' "$part" | grep -F 'on_click(')"
+  # In Linear, each row has its stack's line, from task ls's stack field.
+  part=$(printf '%s\n' "$code" | awk '/^function stackLine\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  for want in 'const s = k?.stack;' '`built on ${s.below}`' 's.inGitHubStack === true' '"in a stack on GitHub"' \
+    's.inGitHubStack === false' '"not in a stack on GitHub"' 's.changeComing === true' '"a change on its way up"' \
+    's.canMerge === true' '"can be merged now"' 'mergeNow: s.canMerge === true'; do
+    case $part in *"$want"*) ;; *) fail "stackLine() does not have: $want" ;; esac
+  done
+  part=$(printf '%s\n' "$code" | awk '/^function linearRow\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  [ "$(printf '%s\n' "$part" | grep -cF '...stackLine(k)')" = 2 ] ||
+    fail "linearRow() does not give both a running row and any other its stack's line"
+  part=$(mod_method "$code" 'row(r, key, space, open, starting, wide, t)')
+  case $part in
+    *'.when(Boolean(r.stack), '*'.text_color(r.mergeNow ? t.ansi2 : t.dim).child(r.stack)'*) ;;
+    *) fail "row() does not draw the stack's line under the title, green when it can be merged now" ;;
+  esac
   # When task ls fails, Linear shows what it said, and Agents still draws.
   part=$(printf '%s\n' "$code" | awk '/^function shape\(/{ on = 1 } on { print } on && /^}$/{ exit }')
   for want in 'else if (got.error) linear = line(got.error, true);' 'const rows = agentRows(log, listed);'; do
@@ -1355,6 +1377,8 @@ case_card_list_mod_asks_ocnus() {
     '"needs-human"' '"ready"' 'running: false' 'held: true' 'tokens: null' 'tokens: { total: 0' \
     'const SAMPLE_STARTING = ' 'type: "backlog"' 'type: "unstarted"' 'SAMPLE_OTHER' 'SAMPLE_LINES' \
     'close: true, closing: false' 'close: true, closing: true' 'const SAMPLE_BOARD = ' \
+    'stack: { below: null, inGitHubStack: true, changeComing: false, canMerge: true }' \
+    'stack: { below: "ABC-9", inGitHubStack: null, changeComing: true, canMerge: false }' \
     '{ space: "shop", statuses: [' '{ space: "site", statuses: [' "{ space: \"notes\", error: \"space 'notes' has no Linear team"; do
     case $sample in *"$want"*) ;; *) fail "main.js's sample does not have: $want" ;; esac
   done

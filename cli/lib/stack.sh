@@ -452,6 +452,114 @@ task_stack() {
   done <<< "$rows"
 }
 
+# --- the card list ----------------------------------------------------------
+
+# How each card of a space stands in its stack, for `task ls --json`
+# (task.sh), which the card list shows, as one line of JSON keyed by card:
+#   {"ABC-102":{"below":"ABC-101","inGitHubStack":true,"changeComing":false,"canMerge":false}}
+# A card is in a stack while it has a row in the stacks table, or is the
+# slice below a card that has, and its merge is not recorded. Each says:
+#   - below: the slice it is built on, while that slice's merge is not
+#     recorded, else null, as for the slice at the bottom of a stack.
+#   - inGitHubStack: true while github_stacks has its pull request
+#     (stack_link), false once GitHub would not stack it, as its .unstacked
+#     note says (stack_unstacked), and null while neither is known, as before
+#     it has a pull request.
+#   - changeComing: true while a change below has not reached it yet: in a
+#     repo still on the slice below's branch, that branch, as stack_restack
+#     takes it, on GitHub as last fetched or else here, has a commit the
+#     commit recorded does not hold; or the slice below has merged, and the
+#     repo is still to move onto its default branch.
+#   - canMerge: true for the lowest open pull request of its stack: the card
+#     waits on its merge (merges_waiting), has no slice below whose merge is
+#     not recorded, and each repo's pull request goes into its default
+#     branch, as the record says, and ocnus's watch last saw its pull
+#     requests open, ready to merge or not, and none closed without merging.
+#     A card with no pull request yet, as when its pr step asks the human
+#     something before its first push, is not one, nor is a slice above one
+#     whose pull request was closed without merging, as it is on that
+#     slice's branch until it is rebuilt.
+# It reads, and changes nothing. With no stacks table, or a store it cannot
+# read, it prints {}.
+#   stack_fields <space> <the space's folder>
+stack_fields() {
+  local name=$1 dir=$2 sep=$'\x1f' rows latest cards card repo below base sha line under unmerged
+  local members=() tdir wt default tip at seen coming ondefault can github out=''
+  if ! stack_has_table; then
+    printf '{}\n'
+    return 0
+  fi
+  rows=$(store -separator "$sep" "$STORE" "select card, repo, below, base, sha from stacks
+    where space = $(sql_str "$name") order by card, repo;") || { printf '{}\n'; return 0; }
+  # Each card's latest hand-off in the space: the card, its step, its status
+  # and its next.
+  latest=$(store -separator "$sep" "$STORE" "select card, step, status, coalesce(next, '') from (
+      select card, step, status, next, row_number() over (partition by card order by id desc) as nth
+      from handoffs where space = $(sql_str "$name"))
+    where nth = 1;") || latest=''
+  # The cards in a stack: each with a row, and the slice below each.
+  cards=$(printf '%s\n' "$rows" | awk -F "$sep" 'NF >= 3 { print $1; if ($3 != "") print $3 }' | sort -u)
+  while IFS= read -r card; do
+    [ -n "$card" ] || continue
+    stack_fields_merged "$latest" "$card" || members+=("$card")
+  done <<< "$cards"
+  for card in ${members[@]+"${members[@]}"}; do
+    under=$(printf '%s\n' "$rows" | awk -F "$sep" -v c="$card" '$1 == c && $3 != "" { print $3; exit }')
+    unmerged=0
+    [ -z "$under" ] || stack_fields_merged "$latest" "$under" || unmerged=1
+    github=null
+    if [ -n "$(stack_links "$name" "$card" 2>/dev/null)" ]; then
+      github=true
+    elif [ -s "$(stack_unstacked "$name" "$card")" ]; then
+      github=false
+    fi
+    tdir=$(task_folder "$dir" "$card" 2>/dev/null) || tdir=''
+    coming=false ondefault=1
+    while IFS=$sep read -r at repo below base sha; do
+      [ "$at" = "$card" ] || continue
+      wt=$tdir/$repo
+      if [ -z "$tdir" ] || [ ! -e "$wt/.git" ]; then
+        ondefault=0
+        continue
+      fi
+      default=$(stack_default "$wt")
+      [ "$base" != "$default" ] || continue
+      ondefault=0
+      [ -n "$below" ] || continue
+      if [ "$unmerged" = 0 ]; then
+        coming=true
+        continue
+      fi
+      tip=$(git -C "$wt" rev-parse -q --verify "refs/remotes/origin/$base^{commit}" 2>/dev/null) ||
+        tip=$(git -C "$wt" rev-parse -q --verify "refs/heads/$base^{commit}" 2>/dev/null) || continue
+      [ "$tip" = "$sha" ] || git -C "$wt" merge-base --is-ancestor "$tip" "$sha" 2>/dev/null || coming=true
+    done <<< "$rows"
+    # What ocnus's watch last saw of the card's pull requests, as it writes
+    # it for each card that waits on its merge (merges_saw): a time, then
+    # ready, open or conflict while one is open and none closed, or else
+    # closed, failed, merged or none, as for a card with no pull request.
+    at='' seen=''
+    { read -r at seen _ < "$ENT_HOME/merges/$name/$card"; } 2>/dev/null || true
+    can=false
+    if [ "$unmerged" = 0 ] && [ "$ondefault" = 1 ] &&
+      case $seen in ready | open | conflict) true ;; *) false ;; esac &&
+      printf '%s\n' "$latest" | awk -F "$sep" -v c="$card" '$1 == c && $2 == "pr" && $3 == "needs-human" { found = 1 } END { exit !found }'; then
+      can=true
+    fi
+    line="\"$(json_str "$card")\":{\"below\":"
+    if [ "$unmerged" = 1 ]; then line="$line\"$(json_str "$under")\""; else line="${line}null"; fi
+    out="$out${out:+,}$line,\"inGitHubStack\":$github,\"changeComing\":$coming,\"canMerge\":$can}"
+  done
+  printf '{%s}\n' "$out"
+}
+
+# Whether the latest hand-off of a card, among stack_fields's, records its
+# merge, as chain_merged reads it.
+#   stack_fields_merged <the latest hand-offs> <card>
+stack_fields_merged() {
+  printf '%s\n' "$1" | awk -F $'\x1f' -v c="$2" '$1 == c && $3 == "done" && $4 == "merged" { found = 1 } END { exit !found }'
+}
+
 # --- bringing a stack up to date --------------------------------------------
 
 # The newest pull request of each branch of a task's worktrees, as

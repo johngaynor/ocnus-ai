@@ -12,7 +12,10 @@
 # outlives the turn of the agent that ran `task start`. `task close` waits for
 # that turn to end, ends the agent's Claude session with /exit, waits for the
 # tab's own shell to come back, then closes the tab, as `task finish` closes a
-# task's.
+# task's. /exit is sent as a command, without the identity of the terminal
+# `task close` runs in (hc_send_command, in common.sh), since hc marks what
+# is sent from an agent's terminal, such as a Brainstorm chat's, as a message
+# from it, which Claude Code answers in words instead of exiting.
 #
 # `task close` picks the session by the card's latest hand-off, as `task log`
 # picks the tab it looks for the card's agent in (close_kind, and card_seen
@@ -130,12 +133,24 @@ terminal_doing() {
 
 # Send /exit to the terminal $1 as hc itself, in place of this shell, so
 # that $! names the hc that waits, and stopping that stops the send, as
-# brainstorm_send_exit does for a chat. It is only for the background:
+# brainstorm_send_exit does for a chat. It goes as a command, without the
+# terminal this runs in, as hc_send_command sends one (common.sh). It is
+# only for the background:
 #   close_send_exit <terminal> &
 close_send_exit() {
   without_claude_session
+  unset HC_TERMINAL_ID
   if command -v hc >/dev/null 2>&1; then exec hc send "$1" /exit; fi
   exec "$BIN_DIR/hc" send "$1" /exit
+}
+
+# Stop the send close_send_exit runs in the background as the process $1,
+# and remove the file $2 that keeps what it says.
+#   close_send_stop <process> <file>
+close_send_stop() {
+  # Bash says a job it killed was terminated on stderr: not this one.
+  { kill "$1" || true; wait "$1" || true; } 2>/dev/null
+  [ "$2" = /dev/null ] || rm -f "$2"
 }
 
 # Whether a card still waits on the question the close that parks it was
@@ -180,7 +195,10 @@ close_wanted() {
 # End the agent in a terminal of a card's tab once its turn has ended: wait
 # while it works, or waits on a person, then send /exit and wait for its
 # shell. It returns 0 once no agent runs there, 2 when what the terminal runs
-# is not known, and 1 when the agent did not exit. With nowait, an agent
+# is not known, and 1 when the agent did not exit: at once, saying why, when
+# hc refused /exit or the agent began a turn on it, as one that took it as a
+# message does, and otherwise once it has not exited CLOSE_EXIT_WAIT
+# seconds after it. With nowait, an agent
 # whose turn goes on is not waited for: it returns 1 at once, and the agent
 # is left running. ocnus's watch on the merges passes it (merges.sh), so
 # that a pass never waits on a turn, and so does `task close --detach`, which
@@ -200,7 +218,7 @@ close_wanted() {
 # 3, with the agent left running.
 #   end_agent <terminal> [nowait] [<space> <card ID, in upper case> <the question's id> <the other close's name>]
 end_agent() {
-  local t=$1 nowait=${2:-} space=${3:-} card=${4:-} asked=${5:-} other=${6:-} doing='' said=0 n=0 sender='' sent=0 gone=0
+  local t=$1 nowait=${2:-} space=${3:-} card=${4:-} asked=${5:-} other=${6:-} doing='' said=0 n=0 sender='' sent=0 gone=0 out='' kept=''
   while :; do
     doing=$(terminal_doing "$t")
     case $doing in
@@ -229,12 +247,14 @@ end_agent() {
       return 3
     }
     say "  agent     ending the session in $t with /exit"
-    close_send_exit "$t" >/dev/null 2>&1 &
+    # What hc says of the send, kept in a file, since it runs in the
+    # background.
+    kept=$(mktemp) || kept=/dev/null
+    close_send_exit "$t" >"$kept" 2>&1 &
     sender=$!
     while kill -0 "$sender" 2>/dev/null; do
       if [ "$n" -ge "$CLOSE_SEND_WAIT" ]; then
-        # Bash says a job it killed was terminated on stderr: not this one.
-        { kill "$sender" || true; wait "$sender" || true; } 2>/dev/null
+        close_send_stop "$sender" "$kept"
         say "  agent     hc still held /exit back after $CLOSE_SEND_WAIT seconds, as it does while someone writes in $t, so the session there is left as it is"
         return 3
       fi
@@ -245,36 +265,54 @@ end_agent() {
       doing=$(terminal_doing "$t")
       case $doing in
         none)
-          # The agent has exited without it, so it is not to be typed.
-          { kill "$sender" || true; wait "$sender" || true; } 2>/dev/null
+          # The agent has exited, so nothing more is to be typed.
+          close_send_stop "$sender" "$kept"
           gone=1
           break
           ;;
         idle | done)
           if close_wanted "$space" "$card" "$asked" "$other"; then continue; fi
-          { kill "$sender" || true; wait "$sender" || true; } 2>/dev/null
+          close_send_stop "$sender" "$kept"
           say "  agent     $CLOSE_WHY while hc held /exit back, so the session in $t is left as it is"
           return 3
           ;;
       esac
-      { kill "$sender" || true; wait "$sender" || true; } 2>/dev/null
+      close_send_stop "$sender" "$kept"
       say "  agent     $t is $doing while hc held /exit back, as once someone sends something there, so the session there is left as it is"
       return 3
     done
     sent=0
-    [ "$gone" = 1 ] || wait "$sender" || sent=$?
+    if [ "$gone" = 0 ]; then
+      wait "$sender" || sent=$?
+      out=$(cat "$kept" 2>/dev/null) || out=''
+      [ "$kept" = /dev/null ] || rm -f "$kept"
+    fi
     n=0
     if [ "$sent" != 0 ]; then
-      say "  agent     could not send /exit to $t, so it is left running"
+      out=$(hc_reason "$out")
+      say "  agent     could not send /exit to $t${out:+ ($out)}, so it is left running"
       return 1
     fi
   else
     say "  agent     ending the session in $t with /exit"
-    if ! hc_cmd send "$t" /exit >/dev/null 2>&1; then
-      say "  agent     could not send /exit to $t, so it is left running"
+    # Sent as a command (hc_send_command), so that it is read as one whatever
+    # terminal this runs in.
+    if ! out=$(hc_send_command "$t" /exit 2>&1); then
+      out=$(hc_reason "$out")
+      say "  agent     could not send /exit to $t${out:+ ($out)}, so it is left running"
       return 1
     fi
   fi
+  # hc says whether the agent went to work within a few seconds of /exit: an
+  # agent that read it as the command exits without a turn, and one that took
+  # it as a message answers it, and will not exit however long it is waited
+  # for.
+  case $out in
+    *'"started":true'* | *'"started": true'*)
+      say "  agent     $t took /exit as a message, not as the command, and began a turn on it, so it is left running"
+      return 1
+      ;;
+  esac
   while :; do
     [ "$(terminal_doing "$t")" != none ] || return 0
     if [ "$n" -ge "$CLOSE_EXIT_WAIT" ]; then

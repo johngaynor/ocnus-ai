@@ -903,13 +903,13 @@ merge_wake_agent() {
 # resumes the card it parked, or wakes the agent it left. The closes are
 # read afresh for it, since one may have started since the pass read them,
 # as once the card's agent has asked the human.
-# It fails when the agent was not woken, saying so when hc refused the send,
-# the card could not be resumed or its session is being put away, and says
-# how it was in WAKE_HOW when it was.
+# It fails when the agent was not woken, saying so, with hc's reason, when hc
+# refused the send, or when the card could not be resumed or its session is
+# being put away, and says how it was in WAKE_HOW when it was.
 #   agent_wake <space> <card ID, in upper case> <the card in lower case> <message>
 WAKE_HOW=''
 agent_wake() {
-  local space=$1 card=$2 low=$3 msg=$4 t text dir=''
+  local space=$1 card=$2 low=$3 msg=$4 t text dir='' why=''
   WAKE_HOW=''
   if session_closing "$space" "$card" "$low" fresh; then
     say "$card in '$space': its session is being put away; trying again at the next pass"
@@ -933,12 +933,18 @@ agent_wake() {
     *) return 1 ;;
   esac
   text=$msg WAKE_HOW="told in $t"
-  [ "$AGENT_SEEN" != none ] || {
+  if [ "$AGENT_SEEN" != none ]; then
+    why=$(hc_cmd send "$t" "$text" 2>&1 >/dev/null) && return 0
+  else
+    # A command typed into the tab's shell is sent as one, so that the shell
+    # gets it as typed, though the watch runs in a terminal of its own
+    # (hc_send_command).
     text="ocnus task build $space $card --continue $(sh_quote "$msg")"
     WAKE_HOW="started again in $t with claude --continue"
-  }
-  hc_cmd send "$t" "$text" >/dev/null 2>&1 && return 0
-  say "$card in '$space': could not wake its agent in $t; trying again at the next pass"
+    why=$(hc_send_command "$t" "$text" 2>&1 >/dev/null) && return 0
+  fi
+  why=$(hc_reason "$why")
+  say "$card in '$space': could not wake its agent in $t${why:+ ($why)}; trying again at the next pass"
   WAKE_HOW=''
   return 1
 }

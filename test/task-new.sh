@@ -804,8 +804,11 @@ case_task_close_throws_away_the_task_of_a_card_handed_back() {
   close_term t1 working; close_term t1 done after-wait; close_term t1 shell after-send
   close_term t2 working; close_term t3 done
   app_in_hc_log
-  : > "$TMP/hc-calls.log"
-  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --task 2>&1) || fail "task close --task exited non-zero: $out"
+  : > "$TMP/hc-calls.log"; callers_afresh
+  # Run as herdr-core runs it, in a terminal of its own, whose identity /exit
+  # goes without, since hc would mark it as a message from that terminal.
+  out=$(HC_TERMINAL_ID=c-ocnus-close-task-abc-1 "$E" task close demo ABC-1 --task 2>&1) || fail "task close --task exited non-zero: $out"
+  [ "$(send_callers)" = 'send t1 -' ] || fail "sent /exit with the identity of the terminal it ran in: $(send_callers)"
   [ "$(close_order)" = 'get t1 --json
 wait t1
 get t1 --json

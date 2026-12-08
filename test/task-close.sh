@@ -92,7 +92,7 @@ case_task_start_puts_the_write_up_away() {
   task_demo api
   linear_answers "$(card_answer ABC-122 'Insert task here' feat)"
   write_up_tabs working
-  local run out
+  local run out a given=()
   out=$(HC_TERMINAL_ID=t1 "$E" task start demo ABC-122 2>"$TMP/err") || fail "task start exited non-zero: $(cat "$TMP/err")"
   run=$(close_run ABC-122)
   [ -n "$run" ] || { fail "did not start task close for ABC-122: $(cat "$TMP/hc-runs.jsonl" 2>&1)"; return; }
@@ -111,6 +111,17 @@ case_task_start_puts_the_write_up_away() {
   [ "$(sed -n 1p "$TMP/hc-runs.jsonl" | jq -r '.[-1]')" = 'ocnus task build demo ABC-122' ] ||
     fail "the build tab was not started first: $(cat "$TMP/hc-runs.jsonl")"
   close_started "$(sed -n 2p "$TMP/hc-runs.jsonl")" ABC-122
+  # What herdr-core was given, run as it runs it, in a terminal of its own,
+  # once the write-up agent's turn ends: /exit goes without that terminal's
+  # identity, which hc would mark it with as a message, and the tab ends.
+  while IFS= read -r a; do given+=("$a"); done < <(sed -n 2p "$TMP/hc-runs.jsonl" | jq -r '.[(index("--") + 1):][]')
+  stub_sleep
+  close_term t1 done after-wait; close_term t1 shell after-send
+  : > "$TMP/hc-calls.log"; callers_afresh
+  out=$(HC_TERMINAL_ID=c-$(close_name ABC-122) "${given[@]}" 2>&1) || fail "the close herdr-core was given exited non-zero: $out"
+  [ "$(send_callers)" = 'send t1 -' ] ||
+    fail "the close herdr-core was given sent /exit with the identity of its terminal: $(send_callers)"
+  grep -qx 'kill t1' "$TMP/hc-calls.log" || fail "the close herdr-core was given did not end the write-up tab: $(hc_calls)"
 }
 
 # When `task start` stopped before it opened the build tab, for anything but
@@ -307,6 +318,64 @@ case_task_close_ends_nothing_while_the_agent_runs() {
   esac
   ! grep -Eq '^(send |wait |kill |keys |interrupt |run |app do )' "$TMP/hc-calls.log" ||
     fail "asked something of a terminal or tab, or started something: $(hc_calls)"
+}
+
+# Run from an agent's terminal outside the card's tab, such as a Brainstorm
+# chat's, t6, `task close` sends /exit without that terminal's identity,
+# HC_TERMINAL_ID, which hc would mark it with as a message from t6, so that
+# Claude Code reads it as the command. Then the tab closes. Its other calls
+# to hc still carry t6. With --detach too. Before this change, /exit carried
+# t6.
+case_task_close_sends_exit_bare_from_an_agents_terminal() {
+  close_demo idle
+  local flag out others
+  for flag in '' --detach; do
+    write_up_tabs idle
+    close_term t1 shell after-send
+    : > "$TMP/hc-calls.log"; callers_afresh
+    out=$(HC_TERMINAL_ID=t6 "$E" task close demo ABC-122 $flag 2>&1) || fail "task close $flag exited non-zero: $out"
+    [ "$(send_callers)" = 'send t1 -' ] ||
+      fail "task close $flag sent /exit with the identity of the terminal it ran in: $(send_callers)"
+    others=$(hc_callers | grep -v '^send ') || true
+    [ -n "$others" ] && ! grep -vq ' t6$' <<< "$others" ||
+      fail "task close $flag ran another hc call without the identity of the terminal it ran in: $others"
+    [ "$(close_order)" = 'get t1 --json
+send t1 /exit
+get t1 --json
+app do tab.close {"id":"tb-ABC-122"}
+kill t1' ] || fail "task close $flag did not send /exit, wait for the shell, then close the tab: $(close_order)"
+    close_left_the_rest
+  done
+}
+
+# When the agent begins a turn on /exit, as one does that takes it as a
+# message and not as the command, `task close` says so at once, with no
+# checks for 30 seconds, ends nothing and leaves the tab open. When hc
+# refuses /exit, it says hc's reason, and ends nothing either. With
+# --detach too.
+case_task_close_says_at_once_when_exit_is_not_read_as_the_command() {
+  close_demo idle
+  local flag out
+  for flag in '' --detach; do
+    rm -f "$TMP/hc-send-fails"; : > "$TMP/hc-send-starts"; : > "$TMP/hc-calls.log"
+    out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 $flag 2>&1) &&
+      fail "task close $flag exited zero when the agent took /exit as a message: $out"
+    [ "$(grep -c '^send t1 /exit$' "$TMP/hc-calls.log")" = 1 ] || fail "task close $flag did not send /exit once: $(hc_calls)"
+    [ -z "$(sleeps)" ] || fail "task close $flag waited for an agent that took /exit as a message: $(sleeps)"
+    ! grep -Eq '^(kill |app do )' "$TMP/hc-calls.log" || fail "task close $flag ended something while the agent ran: $(close_order)"
+    case $out in
+      *"t1 took /exit as a message, not as the command, and began a turn on it, so it is left running"*"left ABC-122's write-up tab open"*) ;;
+      *) fail "task close $flag did not say at once that the agent took /exit as a message: $out" ;;
+    esac
+    rm "$TMP/hc-send-starts"; : > "$TMP/hc-send-fails"; : > "$TMP/hc-calls.log"
+    out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 $flag 2>&1) && fail "task close $flag exited zero when hc refused /exit: $out"
+    [ -z "$(sleeps)" ] || fail "task close $flag waited for an agent hc did not send /exit to: $(sleeps)"
+    ! grep -Eq '^(kill |app do )' "$TMP/hc-calls.log" || fail "task close $flag ended something hc did not send /exit to: $(close_order)"
+    case $out in
+      *"could not send /exit to t1 (the terminal did not take the text), so it is left running"*"left ABC-122's write-up tab open"*) ;;
+      *) fail "task close $flag did not say hc's reason for refusing /exit: $out" ;;
+    esac
+  done
 }
 
 # With --detach, as the card list's Close runs it, an agent whose turn has

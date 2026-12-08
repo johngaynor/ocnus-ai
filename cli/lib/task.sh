@@ -1227,7 +1227,9 @@ task_build() {
 # --json asks for the detail, where each card stands: its parent and its
 # place among the parent's sub-issues, the cards that block it, and whether
 # it is held. That costs up to two more questions to Linear, and the plain
-# list shows none of it, so the plain list asks for the list alone.
+# list shows none of it, so the plain list asks for the list alone. --json
+# also gives each card its stack, which the card list shows, from what this
+# machine has recorded (stack_fields, in stack.sh).
 #
 # With --all in the space's place, it lists every space at once (ls_all).
 TASK_LS_USAGE='usage: ocnus task ls <space> [--json], or: ocnus task ls --all [--json]'
@@ -1250,7 +1252,7 @@ task_ls() {
 # with the space's name.
 #   ls_space <space> <json: 1 or 0> <all: 1 or 0>
 ls_space() {
-  local name=$1 json=$2 all=$3 detail=false dir team keys list
+  local name=$1 json=$2 all=$3 detail=false dir team keys list stacks
   local -a teams=()
   dir=$(space_dir "$name")
   [ "$json" = 0 ] || detail=true
@@ -1262,7 +1264,11 @@ ls_space() {
     die "space '$name' has no Linear team, so there are no cards to list. Set it with: ocnus space team $name <team key>, like: ocnus space team $name ABC"
   list=$(linear_open_cards "$name" "$detail" "${teams[@]}") || exit 1
   if [ "$json" = 1 ]; then
-    printf '%s\n' "$list"
+    # Each card's stack, from what this machine has recorded of it
+    # (stack_fields, in stack.sh), or null for a card in none.
+    stacks=$(stack_fields "$name" "$dir" 2>/dev/null) || stacks=''
+    printf '%s' "$stacks" | jq -e 'type == "object"' >/dev/null 2>&1 || stacks='{}'
+    printf '%s' "$list" | jq -c --argjson stacks "$stacks" '.statuses[].cards[] |= . + {stack: ($stacks[.id] // null)}'
     return
   fi
   [ "$all" = 0 ] || say "Open cards in '$name'"

@@ -43,6 +43,29 @@ hc_cmd() {
   fi
 }
 
+# Send text that has to be read as a command, such as /exit to an agent or a
+# line typed into a tab's shell: `hc send <terminal> <text>`, as hc_cmd runs
+# it, but without HC_TERMINAL_ID, the terminal this runs in. hc names the
+# sender by it, and text sent from an agent's terminal, such as a Brainstorm
+# chat's, reaches an agent marked as a message from that terminal, as
+# <hc from="t6">/exit</hc>, which Claude Code takes for words and not for its
+# /exit. Sent without it, as from a plain herdr-core terminal, it arrives as
+# typed. It prints what hc prints: its result, with started true when the
+# program began a turn on the text, or on stderr why it refused it
+# (hc_reason). A message in words keeps hc_cmd send.
+#   hc_send_command <terminal> <text>
+hc_send_command() { (unset HC_TERMINAL_ID; hc_cmd send "$@"); }
+
+# Why hc refused a call, from what it said on stderr: the message of its
+# JSON error, or else what it said, on one line.
+#   hc_reason <what hc said>
+hc_reason() {
+  local why
+  why=$(json_value message "$1") || why=''
+  [ -n "$why" ] || why=$(printf '%s' "$1" | tr -s '\n' ' ')
+  printf '%s\n' "${why% }"
+}
+
 have_hc() { command -v hc >/dev/null 2>&1 || [ -x "$BIN_DIR/hc" ]; }
 
 # herdr-core runs every terminal, an agent's among them, whether or not the
