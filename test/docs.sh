@@ -912,8 +912,11 @@ case_the_dashboards_brainstorm_chat_is_in_the_docs() {
 # from The Brainstorm chat group, beside the Brainstorm chat's. It says how
 # the chat is run, where it reads what is stuck, how it starts a card,
 # closes, resumes or restarts its session and answers its agent when you
-# tell it to, that a restart waits for the agent's turn to end, and that it
-# asks you first before a merge or a thrown-away task, and in a section of
+# tell it to or say yes to what it offers, that it offers what would
+# unblock each card it names stuck, that a restart waits for the agent's
+# turn to end, and that it asks you first before a merge or a thrown-away
+# task, offering either in a message of its own, as it does allow from
+# now on, naming the rules it would allow, and in a section of
 # its own, what the Dashboard's Orchestrate chats are: how to list them,
 # that they read every space with --all, naming each card's space, what
 # they are told, and that they do the same in each card's space, keeping the
@@ -922,8 +925,8 @@ case_the_dashboards_brainstorm_chat_is_in_the_docs() {
 # pills, and says the Dashboard's Orchestrate chats are under its own, as
 # the Dashboard's file does. The glossary has an Orchestrate chat entry,
 # which tells it apart from the orchestrator, covers the Dashboard's, and
-# says what it does with sessions, restarting included, and what it asks
-# first, and its Dashboard entry names them.
+# says what it does with sessions, restarting included, on a yes to its
+# offer too, and what it asks first, and its Dashboard entry names them.
 case_the_orchestrate_chat_is_in_the_docs() {
   local doc=guide/tasks/the-orchestrate-chat.md text glossary want readme group
   for readme in README.md:Tasks 'herdr/README.md:The Brainstorm chat'; do
@@ -935,7 +938,13 @@ case_the_orchestrate_chat_is_in_the_docs() {
   if text=$(tr '\n' ' ' < "$ROOT/$doc" 2>/dev/null); then
     for want in '# Tasks: the Orchestrate chat' 'ocnus orchestrate <space> [--new | --close <chat> | --show <chat>] [--json]' \
         '`ocnus task log <space>` and `ocnus task asks <space>`' 'ocnus pr view <link> --json' \
-        '**It starts a card, closes, resumes or restarts its session, and answers its agent, when you tell it to.**' \
+        '**It starts a card, closes, resumes or restarts its session, and answers its agent, when you tell it to or say yes to what it offers.**' \
+        '**It says what is stuck when you ask, and offers what would unblock it.**' \
+        'it says too what it would do to unblock it, with the command it would run, and asks you whether to do it' \
+        'A plain yes runs every offer of the message it answers' 'Anything else runs nothing.' \
+        'When it offers either, as for a card whose agent asks whether to merge, it asks in a message that asks nothing else' \
+        'It never offers `merge` or `allow from now on`, or to throw a card'"'"'s task away, among other offers' \
+        'naming the card and the rules it would allow from now on' \
         '`ocnus task new <space> <card>`' '`ocnus task close <space> <card> --detach`' '`ocnus task resume <space> <card>`' \
         '`ocnus task restart <space> <card>`' "which waits for the agent's turn to end, however long that takes" \
         '`ocnus task answer <space> <card> <question> <answer>`' "**It asks you first before what can't be undone.**" \
@@ -949,6 +958,7 @@ case_the_orchestrate_chat_is_in_the_docs() {
       case $text in *"$want"*) ;; *) fail "$doc does not say: $want" ;; esac
     done
     case $text in *'It restarts no session afresh'*) fail "$doc still says the chat restarts no session afresh" ;; esac
+    case $text in *'not even for a card it has just found stuck'*) fail "$doc still says the chat does nothing for a card it has just found stuck" ;; esac
   else
     fail "there is no $doc"
   fi
@@ -963,7 +973,7 @@ case_the_orchestrate_chat_is_in_the_docs() {
   [ -n "$glossary" ] || { fail "the glossary has no Orchestrate chat entry"; return; }
   for want in 'what is stuck in the space and why' '`ocnus orchestrate`' 'It is not the orchestrator' \
       "or of the Dashboard's" 'ocnus orchestrate --dashboard' 'what is stuck in every space' \
-      'It starts a card, closes, resumes or restarts its session, and answers its agent only when the human tells it to' \
+      'It starts a card, closes, resumes or restarts its session, and answers its agent only when the human tells it to, or says yes to what it offers to unblock a stuck card' \
       'asks the human in the chat first, every time, before it merges a card'"'"'s pull requests or throws a task away'; do
     case $glossary in *"$want"*) ;; *) fail "the glossary's Orchestrate chat does not say '$want': $glossary" ;; esac
   done
