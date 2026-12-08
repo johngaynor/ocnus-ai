@@ -152,6 +152,12 @@ records the same question as the card's hand-off, so that the card shows as
 waiting on the human until it starts or the human answers. Nothing removes
 a relation. The catch-up comments on nothing and asks nothing.
 
+## Slice
+
+One of the sub-issues a card was cut into at breakdown, each small enough for one pull request and working end to end.
+**The slices it needs** are the other slices of its card whose work it builds on, all before it, which its `Needs:` line in the Breakdown names by their numbers, and which `ocnus linear slices` records as the cards that block it.
+**An independent slice** needs no other slice of its card, so its `Needs:` line says `none, independent`, and no slice blocks it.
+
 ## Stack
 
 Slices of one card built one on another, each started before the slice under it has merged.

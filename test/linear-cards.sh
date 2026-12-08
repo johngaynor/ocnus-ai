@@ -712,6 +712,28 @@ case_task_ls_json_says_which_cards_are_held() {
     fail "asked for the blockers of: $(sent_vars 3)"
 }
 
+# A slice that needs two slices before it, as `linear slices` records, is
+# blocked by both: ABC-13, the third of ABC-10's slices, by ABC-11, in
+# progress, and ABC-12, in Todo. It keeps its place among its parent's
+# slices, is held, and waits on both, in the order Linear gives them. ABC-12,
+# an independent slice that no card blocks, has its place and is not held.
+case_task_ls_json_holds_a_slice_by_each_sibling_slice_it_needs() {
+  local ten='{"id":"ABC-10","title":"Card ABC-10","subIssues":3,"done":0}'
+  listed_demo
+  linear_answers \
+    "$(detail_page "[$(listed_card ABC-11 'In Progress' ABC-10),$(listed_card ABC-12 Todo ABC-10),$(listed_card ABC-13 Todo ABC-10 related)]")" \
+    "$(subs_page "[$(sub_issue ABC-13 ABC-10 Todo 2024-01-03T00:00:00.000Z),$(sub_issue ABC-11 ABC-10 'In Progress' 2024-01-01T00:00:00.000Z),$(sub_issue ABC-12 ABC-10 Todo 2024-01-02T00:00:00.000Z)]")" \
+    "$(blockers_answer "[$(blocked_node ABC-13 '{"ABC-11":"In Progress","ABC-12":"Todo"}'),$(blocked_node ABC-10)]")"
+  out=$("$E" task ls demo --json) || fail "task ls --json exited non-zero: $out"
+  [ "$(card_in "$out" ABC-13 '{place, parent, held, waitsOn: [.waitsOn[].id]}')" = \
+    "{\"place\":3,\"parent\":$ten,\"held\":true,\"waitsOn\":[\"ABC-11\",\"ABC-12\"]}" ] ||
+    fail "the slice two sibling slices block says: $(card_in "$out" ABC-13 '{place, parent, held, waitsOn}')"
+  [ "$(card_in "$out" ABC-13 .waitsOn)" = "[$(blocker_json ABC-11 'In Progress'),$(blocker_json ABC-12 Todo)]" ] ||
+    fail "the slices it waits on are not given as blockers are: $(card_in "$out" ABC-13 .waitsOn)"
+  [ "$(card_in "$out" ABC-12 '{place, held, waitsOn}')" = '{"place":2,"held":false,"waitsOn":[]}' ] ||
+    fail "the independent slice says: $(card_in "$out" ABC-12 '{place, held, waitsOn}')"
+}
+
 # What task ls --json, whose output is $1, says of whether the card $2 waits
 # to start, and of what holds it.
 waits_in() { card_in "$1" "$2" '{waits, held, waitsOn: [.waitsOn[].id]}'; }

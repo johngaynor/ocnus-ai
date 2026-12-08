@@ -10,7 +10,7 @@
   | `ocnus linear read <card> [--json]` | Prints the card whole: its ID and title, then its status, labels and parent, a line for each card that blocks it, `Blocked by: <ID>  <status>  <title>`, for each card it blocks, `Blocks: <ID>  <status>  <title>`, and for each card it is related to, `Related: <ID>  <status>  <title>`, done or not, then its Linear project (each when it has one) and URL, the description with its sections as written, each comment with who wrote it and when, oldest first, and each sub-issue with its ID, status and title, oldest first, in the order they were made, which is the order `linear slices` makes a card's slices in. |
   | `ocnus linear type <card> <feat\|fix\|chore\|research>` | Sets the card's type: its one label in the `Type` label group, the team's or else the workspace's. |
   | `ocnus linear section <card> <Specification\|Plan\|Breakdown\|Review\|Question\|Findings\|Notes> [--replace]` | Adds the section, its body on stdin, below the description. |
-  | `ocnus linear slices <card>` | Makes the card's slices, given on stdin, as its sub-issues, in order: for each slice a line `<n>. <name>`, and its description indented below it. |
+  | `ocnus linear slices <card>` | Makes the card's slices, given on stdin, as its sub-issues, in order: for each slice a line `<n>. <name>`, and below it, indented, a line `needs: none` or `needs:` with the numbers of the slices before it that it needs, then its description. |
   | `ocnus linear block <card> <blocker>...` | Records in Linear that each blocker given blocks the card: a relation of the kind blocks, from the blocker to the card, as `linear slices` makes between slices. |
   | `ocnus linear move <card> <approved\|started\|review\|done\|canceled>` | Moves the card forward to its team's first not-started status (Todo in Lab, Ready for Dev in PHY), its first started status (In Progress), its last started one (In Review), or its first completed one (Done), or cancels a card that is still open, to its first canceled status (Canceled), each picked by its kind and its place in the team's order, not by its name. |
 
@@ -32,12 +32,13 @@
     A section of that name already there is refused, unless `--replace` puts the new one in its place; `--replace` with none there is refused too.
     A body is refused when a line in it would end the section early or start a second one: a fold line, and in the Breakdown a `#` or `##` heading.
     A line inside a fenced code block is never taken for a section.
-  - `ocnus linear slices <card>`: Each is made in the card's team, with the name as its title, the description, and the card's type, its one label in the `Type` group; each but the first is marked as blocked by the slice before it.
-    It prints a line for each slice, `Slice <n> of <total>: <ID> <name>`, saying whether it was made or was there already.
-    A slice is there already when the card has a sub-issue with its name as its title, exactly: it is left as it is, and only its blocker is added when it lacks one.
+  - `ocnus linear slices <card>`: Each is made in the card's team, with the name as its title, the description, and the card's type, its one label in the `Type` group; each is marked as blocked by each slice its `needs:` line names, as `needs: 1, 2`, and by no other, so an independent slice, `needs: none`, is blocked by none.
+    The `needs:` line is the first line below the slice's name, and the description is the lines after it.
+    It prints a line for each slice, `Slice <n> of <total>: <ID> <name>`, saying whether it was made or was there already, and which slices block it, as `(made, blocked by ABC-123 and ABC-124)` or `(made, independent)`.
+    A slice is there already when the card has a sub-issue with its name as its title, exactly: it is left as it is, and only the blockers it lacks are added, and none is removed.
     So a run that stopped partway, which says what it made and why it stopped, is finished by running it again with the same slices, and no slice is made twice.
     Any other sub-issue of the card is named, and left alone.
-    It makes nothing when the slices are fewer than two, numbered out of order, of one name twice or without a description, or when the card has no type or more than one, is itself a sub-issue, has more than 50 sub-issues, or has two sub-issues of one slice's name.
+    It makes nothing when the slices are fewer than two, numbered out of order, of one name twice or without a description, when a slice has no `needs:` line, or needs itself, a slice after it or a number that is not one of the slices, or when the card has no type or more than one, is itself a sub-issue, has more than 50 sub-issues, or has two sub-issues of one slice's name.
   - `ocnus linear block <card> <blocker>...`: Every card is read first, so an ID Linear does not have records nothing.
     A blocker the card has already is skipped, one given twice is recorded once, and nothing is ever removed.
     It prints a line for each blocker, `<card> is now blocked by <blocker>` or `<card> is blocked by <blocker> already`.

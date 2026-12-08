@@ -254,14 +254,19 @@ case_linear_place_is_in_the_docs() {
 # --- making a card's slices: linear slices ----------------------------------
 
 # The slices sdlc-breakdown gives for card ABC-122: a line "<n>. <name>" for
-# each, and its description indented below it, here with a blank line
-# between two slices and a description of two lines.
+# each, and below it, indented, a needs: line, with none or the numbers of
+# the slices before it that it needs, then its description, here with a
+# blank line between two slices and a description of two lines. Slice 1
+# needs none, slice 2 needs slice 1, and slice 3 needs both.
 SLICES='1. Staff can add a note to an order
+   needs: none
    A staff member can add a note to an order and see the notes on it.
 2. Staff can edit and delete their own notes
+   needs: 1
    A staff member can change or remove a note they wrote.
 
 3. A note can be shown to the customer
+   needs: 1, 2
    A staff member can mark a note as one the customer sees,
    and the customer sees it on their order page.'
 SLICE_1='Staff can add a note to an order'
@@ -306,16 +311,18 @@ slice_blocked() {
 }
 
 # Each slice is made under the card, in order: the card's team, its type
-# alone of its labels, the slice's name and description. Each but the first
-# is then marked as blocked by the slice before it.
+# alone of its labels, the slice's name and description, without its needs:
+# line. Each is then marked as blocked by each slice it needs, and by no
+# other: an independent slice by none.
 case_linear_slices_makes_each_slice_under_the_card() {
+  local four
   saved_key; stub_linear
   linear_answers "$(slices_answer)" \
     "$(slice_made 123 "$SLICE_1")" \
     "$(slice_made 124 "$SLICE_2")" "$(slice_blocked 123 124)" \
-    "$(slice_made 125 "$SLICE_3")" "$(slice_blocked 124 125)"
+    "$(slice_made 125 "$SLICE_3")" "$(slice_blocked 123 125)" "$(slice_blocked 124 125)"
   out=$(printf '%s\n' "$SLICES" | "$E" linear slices abc-122) || fail "linear slices exited non-zero: $out"
-  [ "$(curl_count)" = 6 ] || fail "asked Linear $(curl_count) times, not 6: $(curl_calls)"
+  [ "$(curl_count)" = 7 ] || fail "asked Linear $(curl_count) times, not 7: $(curl_calls)"
   [ "$(sent_body 1 | jq -c '.variables')" = '{"team":"ABC","number":122}' ] ||
     fail "did not ask for the card by its team and number: $(sent_body 1)"
   got=$(sent_inputs issueCreate)
@@ -323,41 +330,88 @@ case_linear_slices_makes_each_slice_under_the_card() {
 {\"teamId\":\"team-abc\",\"parentId\":\"uuid-122\",\"labelIds\":[\"abc-feat\"],\"title\":\"$SLICE_2\",\"description\":\"A staff member can change or remove a note they wrote.\"}
 {\"teamId\":\"team-abc\",\"parentId\":\"uuid-122\",\"labelIds\":[\"abc-feat\"],\"title\":\"$SLICE_3\",\"description\":\"A staff member can mark a note as one the customer sees,\\nand the customer sees it on their order page.\"}"
   [ "$got" = "$want" ] || fail "made the slices with: $got"
-  # The first slice is blocked by nothing; each later one by the one before.
+  # Slice 1 needs none, so nothing blocks it; slice 2 is blocked by slice 1,
+  # and slice 3 by slices 1 and 2.
   got=$(sent_inputs issueRelationCreate)
   want='{"issueId":"uuid-123","relatedIssueId":"uuid-124","type":"blocks"}
+{"issueId":"uuid-123","relatedIssueId":"uuid-125","type":"blocks"}
 {"issueId":"uuid-124","relatedIssueId":"uuid-125","type":"blocks"}'
   [ "$got" = "$want" ] || fail "set the blockers: $got"
-  # A slice is blocked only once the slice before it is made.
+  # A slice is blocked only once it is made, right after.
   case $(curl_calls | sed -n '4p') in *issueRelationCreate*) ;; *) fail "did not block slice 2 right after making it: $(curl_calls)" ;; esac
-  [ "$out" = "Slice 1 of 3: ABC-123 $SLICE_1 (made)
+  [ "$out" = "Slice 1 of 3: ABC-123 $SLICE_1 (made, independent)
 Slice 2 of 3: ABC-124 $SLICE_2 (made, blocked by ABC-123)
-Slice 3 of 3: ABC-125 $SLICE_3 (made, blocked by ABC-124)" ] || fail "did not say what it made: $out"
+Slice 3 of 3: ABC-125 $SLICE_3 (made, blocked by ABC-123 and ABC-124)" ] || fail "did not say what it made: $out"
+  # A later slice can be independent too, and a slice can need slices other
+  # than the one before it, given in any order: slice 2 needs none, slice 3
+  # needs slice 2, and slice 4 needs all three before it.
+  four="1. $SLICE_1
+   needs: none
+   First.
+2. $SLICE_2
+   needs: none
+   Second.
+3. $SLICE_3
+   needs: 2
+   Third.
+4. Staff are told of a note on their order
+   needs: 3, 1, 2
+   Fourth."
+  fresh_answers "$(slices_answer)" "$(slice_made 123 "$SLICE_1")" "$(slice_made 124 "$SLICE_2")" \
+    "$(slice_made 125 "$SLICE_3")" "$(slice_blocked 124 125)" \
+    "$(slice_made 126 'Staff are told of a note on their order')" \
+    "$(slice_blocked 123 126)" "$(slice_blocked 124 126)" "$(slice_blocked 125 126)"
+  out=$(printf '%s\n' "$four" | "$E" linear slices ABC-122) || fail "linear slices exited non-zero for four slices: $out"
+  [ "$(curl_count)" = 9 ] || fail "asked Linear $(curl_count) times for four slices, not 9: $(curl_calls)"
+  got=$(sent_inputs issueRelationCreate)
+  want='{"issueId":"uuid-124","relatedIssueId":"uuid-125","type":"blocks"}
+{"issueId":"uuid-123","relatedIssueId":"uuid-126","type":"blocks"}
+{"issueId":"uuid-124","relatedIssueId":"uuid-126","type":"blocks"}
+{"issueId":"uuid-125","relatedIssueId":"uuid-126","type":"blocks"}'
+  [ "$got" = "$want" ] || fail "set the blockers of four slices: $got"
+  [ "$out" = "Slice 1 of 4: ABC-123 $SLICE_1 (made, independent)
+Slice 2 of 4: ABC-124 $SLICE_2 (made, independent)
+Slice 3 of 4: ABC-125 $SLICE_3 (made, blocked by ABC-124)
+Slice 4 of 4: ABC-126 Staff are told of a note on their order (made, blocked by ABC-123, ABC-124 and ABC-125)" ] ||
+    fail "did not say what it made of four slices: $out"
 }
 
 # A run that stopped partway left slices 1 and 2, but not 2's blocker, and
 # someone has made a sub-issue by hand. A run again makes slice 3 alone, adds
-# the blocker, and names the other sub-issue, which it leaves alone. A run
-# when all are there makes nothing.
+# the blockers, and names the other sub-issue, which it leaves alone. A run
+# with every slice there, and slice 3 blocked by slice 2 and not yet by slice
+# 1, adds that blocker alone. A run when all are there makes nothing.
 case_linear_slices_makes_only_the_missing_slices() {
   saved_key; stub_linear
   linear_answers "$(slices_answer feat "[$(slice_child 123 "$SLICE_1"),$(slice_child 130 'Fix the notes font'),$(slice_child 124 "$SLICE_2")]")" \
-    "$(slice_blocked 123 124)" "$(slice_made 125 "$SLICE_3")" "$(slice_blocked 124 125)"
+    "$(slice_blocked 123 124)" "$(slice_made 125 "$SLICE_3")" "$(slice_blocked 123 125)" "$(slice_blocked 124 125)"
   out=$(printf '%s\n' "$SLICES" | "$E" linear slices ABC-122) || fail "linear slices exited non-zero: $out"
-  [ "$(curl_count)" = 4 ] || fail "asked Linear $(curl_count) times, not 4: $(curl_calls)"
+  [ "$(curl_count)" = 5 ] || fail "asked Linear $(curl_count) times, not 5: $(curl_calls)"
   got=$(sent_inputs issueCreate | jq -r '.title')
   [ "$got" = "$SLICE_3" ] || fail "made slices other than slice 3: $got"
   got=$(sent_inputs issueRelationCreate)
   want='{"issueId":"uuid-123","relatedIssueId":"uuid-124","type":"blocks"}
+{"issueId":"uuid-123","relatedIssueId":"uuid-125","type":"blocks"}
 {"issueId":"uuid-124","relatedIssueId":"uuid-125","type":"blocks"}'
   [ "$got" = "$want" ] || fail "set the blockers: $got"
   ! curl_calls | grep -q 'uuid-130' || fail "changed the sub-issue made by hand: $(curl_calls)"
   [ "$out" = "Slice 1 of 3: ABC-123 $SLICE_1 (there already)
 Slice 2 of 3: ABC-124 $SLICE_2 (there already, now blocked by ABC-123)
-Slice 3 of 3: ABC-125 $SLICE_3 (made, blocked by ABC-124)
+Slice 3 of 3: ABC-125 $SLICE_3 (made, blocked by ABC-123 and ABC-124)
 Left alone: ABC-130 Fix the notes font, a sub-issue of ABC-122 that is not one of its slices" ] ||
     fail "did not say what it made and what it left: $out"
-  fresh_answers "$(slices_answer feat "[$(slice_child 123 "$SLICE_1"),$(slice_child 124 "$SLICE_2" 123),$(slice_child 125 "$SLICE_3" 124)]")"
+  fresh_answers "$(slices_answer feat "[$(slice_child 123 "$SLICE_1"),$(slice_child 124 "$SLICE_2" 123),$(slice_child 125 "$SLICE_3" 124)]")" \
+    "$(slice_blocked 123 125)"
+  out=$(printf '%s\n' "$SLICES" | "$E" linear slices ABC-122) || fail "linear slices exited non-zero with a blocker missing: $out"
+  [ "$(curl_count)" = 2 ] || fail "asked Linear $(curl_count) times with a blocker missing, not twice: $(curl_calls)"
+  got=$(sent_inputs issueRelationCreate)
+  [ "$got" = '{"issueId":"uuid-123","relatedIssueId":"uuid-125","type":"blocks"}' ] ||
+    fail "with a blocker missing, set the blockers: $got"
+  [ "$out" = "Slice 1 of 3: ABC-123 $SLICE_1 (there already)
+Slice 2 of 3: ABC-124 $SLICE_2 (there already)
+Slice 3 of 3: ABC-125 $SLICE_3 (there already, now blocked by ABC-123)" ] ||
+    fail "did not say which blocker it added: $out"
+  fresh_answers "$(slices_answer feat "[$(slice_child 123 "$SLICE_1"),$(slice_child 124 "$SLICE_2" 123),$(slice_child 125 "$SLICE_3" '124 123')]")"
   out=$(printf '%s\n' "$SLICES" | "$E" linear slices ABC-122) || fail "linear slices exited non-zero with every slice there: $out"
   [ "$(curl_count)" = 1 ] || fail "changed something with every slice there: $(curl_calls)"
   [ "$out" = "Slice 1 of 3: ABC-123 $SLICE_1 (there already)
@@ -373,7 +427,7 @@ case_linear_slices_says_what_it_made_when_linear_goes_partway() {
   linear_answers "$(slices_answer)" "$(slice_made 123 "$SLICE_1")" "$(slice_made 124 "$SLICE_2")"
   linear_gone_from 4
   out=$(printf '%s\n' "$SLICES" | "$E" linear slices ABC-122 2>"$TMP/err") && fail "exited zero when Linear went partway"
-  [ "$out" = "Slice 1 of 3: ABC-123 $SLICE_1 (made)" ] || fail "did not say what it made: $out"
+  [ "$out" = "Slice 1 of 3: ABC-123 $SLICE_1 (made, independent)" ] || fail "did not say what it made: $out"
   case $(cat "$TMP/err") in
     *"made slice 2 of 3, $SLICE_2, as ABC-124, but could not mark it as blocked by ABC-123: could not reach Linear (curl: (6) Could not resolve host: api.linear.app)"*"Run this again with the same slices"*) ;;
     *) fail "did not say where it stopped, and to run it again: $(cat "$TMP/err")" ;;
@@ -381,10 +435,10 @@ case_linear_slices_says_what_it_made_when_linear_goes_partway() {
   # Linear is back.
   rm -f "$TMP/linear/exit-from"
   fresh_answers "$(slices_answer feat "[$(slice_child 123 "$SLICE_1"),$(slice_child 124 "$SLICE_2")]")" \
-    "$(slice_blocked 123 124)" "$(slice_made 125 "$SLICE_3")" "$(slice_blocked 124 125)"
+    "$(slice_blocked 123 124)" "$(slice_made 125 "$SLICE_3")" "$(slice_blocked 123 125)" "$(slice_blocked 124 125)"
   out=$(printf '%s\n' "$SLICES" | "$E" linear slices ABC-122) || fail "the run again exited non-zero: $out"
   [ "$(sent_inputs issueCreate | jq -r '.title')" = "$SLICE_3" ] || fail "the run again made: $(sent_inputs issueCreate)"
-  case $out in *"Slice 3 of 3: ABC-125 $SLICE_3 (made, blocked by ABC-124)") ;; *) fail "the run again did not make slice 3: $out" ;; esac
+  case $out in *"Slice 3 of 3: ABC-125 $SLICE_3 (made, blocked by ABC-123 and ABC-124)") ;; *) fail "the run again did not make slice 3: $out" ;; esac
 }
 
 # A key with Read permission alone reads the card, and is refused the first
@@ -403,36 +457,102 @@ case_linear_slices_with_a_key_without_write_says_so() {
   [ "$(curl_count)" = 2 ] || fail "went on after Linear refused the first slice: $(curl_calls)"
 }
 
-# Every slice's name and description are checked before Linear is asked.
+# Every slice's name, needs: line and description are checked before Linear
+# is asked.
 case_linear_slices_refuses_what_is_not_a_list_of_slices() {
   saved_key; stub_linear
   local bad
   for bad in "1. $SLICE_1
+   needs: none
    One slice alone." \
     "1. $SLICE_1
+   needs: none
    First.
 3. $SLICE_3
+   needs: 1
    Third." \
     "1. $SLICE_1
+   needs: none
    First.
 2. $SLICE_1
+   needs: 1
    The same name." \
     "1. $SLICE_1
+   needs: none
    First.
-2. $SLICE_2" \
+2. $SLICE_2
+   needs: 1" \
     "1. $SLICE_1
+   needs: none
    First.
 This line is in no slice.
 2. $SLICE_2
+   needs: 1
    Second." \
     "Slices:
 1. $SLICE_1
+   needs: none
+   First.
+2. $SLICE_2
+   needs: 1
+   Second." \
+    "1.
+   needs: none
+   First.
+2. $SLICE_2
+   needs: 1
+   Second." \
+    "1. $SLICE_1
    First.
 2. $SLICE_2
    Second." \
-    "1.
+    "1. $SLICE_1
+   needs: none
+   First.
+needs: 1
+2. $SLICE_2
+   Second." \
+    "1. $SLICE_1
+   needs: none
    First.
 2. $SLICE_2
+   Second.
+   needs: 1" \
+    "1. $SLICE_1
+   needs: none
+   First.
+2. $SLICE_2
+   needs: 2
+   Second." \
+    "1. $SLICE_1
+   needs: 2
+   First.
+2. $SLICE_2
+   needs: none
+   Second." \
+    "1. $SLICE_1
+   needs: none
+   First.
+2. $SLICE_2
+   needs: 1, 3
+   Second." \
+    "1. $SLICE_1
+   needs: none
+   First.
+2. $SLICE_2
+   needs: 0
+   Second." \
+    "1. $SLICE_1
+   needs: none
+   First.
+2. $SLICE_2
+   needs: 1 and none
+   Second." \
+    "1. $SLICE_1
+   needs:
+   First.
+2. $SLICE_2
+   needs: 1
    Second." \
     ''; do
     out=$(printf '%s\n' "$bad" | "$E" linear slices ABC-122 2>&1) && fail "accepted the slices: $bad"
@@ -444,19 +564,44 @@ This line is in no slice.
   [ "$(curl_count)" = 0 ] || fail "asked Linear before refusing: $(curl_calls)"
 }
 
-# Each refusal names what is wrong.
+# Each refusal names what is wrong: for a needs: line, the slice, and the
+# slice it names that it cannot need.
 case_linear_slices_says_what_is_wrong_with_the_slices() {
+  local none='   needs: none' one='   needs: 1'
   saved_key; stub_linear
-  out=$(printf '%s\n' "1. $SLICE_1" '   First.' | "$E" linear slices ABC-122 2>&1)
+  out=$(printf '%s\n' "1. $SLICE_1" "$none" '   First.' | "$E" linear slices ABC-122 2>&1)
   case $out in *"two slices or more"*) ;; *) fail "did not ask for two slices or more: $out" ;; esac
-  out=$(printf '%s\n' "1. $SLICE_1" '   First.' "3. $SLICE_3" '   Third.' | "$E" linear slices ABC-122 2>&1)
+  out=$(printf '%s\n' "1. $SLICE_1" "$none" '   First.' "3. $SLICE_3" "$one" '   Third.' | "$E" linear slices ABC-122 2>&1)
   case $out in *"numbered 1, 3"*) ;; *) fail "did not give the numbers out of order: $out" ;; esac
-  out=$(printf '%s\n' "1. $SLICE_1" '   First.' "2. $SLICE_1" '   Again.' | "$E" linear slices ABC-122 2>&1)
+  out=$(printf '%s\n' "1. $SLICE_1" "$none" '   First.' "2. $SLICE_1" "$one" '   Again.' | "$E" linear slices ABC-122 2>&1)
   case $out in *"'$SLICE_1' is given twice"*) ;; *) fail "did not name the slice given twice: $out" ;; esac
-  out=$(printf '%s\n' "1. $SLICE_1" '   First.' "2. $SLICE_2" | "$E" linear slices ABC-122 2>&1)
+  out=$(printf '%s\n' "1. $SLICE_1" "$none" '   First.' "2. $SLICE_2" "$one" | "$E" linear slices ABC-122 2>&1)
   case $out in *"slice 2, $SLICE_2, has no description"*) ;; *) fail "did not name the slice with no description: $out" ;; esac
-  out=$(printf '%s\n' "1. $SLICE_1" '   First.' 'Stray.' "2. $SLICE_2" '   Second.' | "$E" linear slices ABC-122 2>&1)
-  case $out in *"line 3 "*) ;; *) fail "did not name the line in no slice: $out" ;; esac
+  out=$(printf '%s\n' "1. $SLICE_1" "$none" '   First.' 'Stray.' "2. $SLICE_2" "$one" '   Second.' | "$E" linear slices ABC-122 2>&1)
+  case $out in *"line 4 "*) ;; *) fail "did not name the line in no slice: $out" ;; esac
+  out=$(printf '%s\n' "1. $SLICE_1" "$none" '   First.' "2. $SLICE_2" '   Second.' | "$E" linear slices ABC-122 2>&1)
+  case $out in
+    *"slice 2, $SLICE_2, has no needs: line"*"needs: none"*"needs: 1, 2"*"Nothing was made"*) ;;
+    *) fail "did not name the slice with no needs: line, and say how to write one: $out" ;;
+  esac
+  out=$(printf '%s\n' "1. $SLICE_1" "$none" '   First.' "2. $SLICE_2" '   needs: the first one' '   Second.' | "$E" linear slices ABC-122 2>&1)
+  case $out in
+    *"slice 2, $SLICE_2, needs 'the first one'"*"neither none nor"*"Nothing was made"*) ;;
+    *) fail "did not name the needs: line it could not read: $out" ;;
+  esac
+  out=$(printf '%s\n' "1. $SLICE_1" "$none" '   First.' "2. $SLICE_2" '   needs: 1, 2' '   Second.' | "$E" linear slices ABC-122 2>&1)
+  case $out in *"slice 2, $SLICE_2, needs itself"*"Nothing was made"*) ;; *) fail "did not say slice 2 needs itself: $out" ;; esac
+  out=$(printf '%s\n' "1. $SLICE_1" '   needs: 3' '   First.' "2. $SLICE_2" "$none" '   Second.' "3. $SLICE_3" "$one" '   Third.' |
+    "$E" linear slices ABC-122 2>&1)
+  case $out in
+    *"slice 1, $SLICE_1, needs slice 3, which comes after it"*"Nothing was made"*) ;;
+    *) fail "did not say slice 1 needs a later slice: $out" ;;
+  esac
+  out=$(printf '%s\n' "1. $SLICE_1" "$none" '   First.' "2. $SLICE_2" '   needs: 1, 7' '   Second.' | "$E" linear slices ABC-122 2>&1)
+  case $out in
+    *"slice 2, $SLICE_2, needs slice 7, which is not one of the 2 slices"*"Nothing was made"*) ;;
+    *) fail "did not say slice 2 needs a slice the card does not have: $out" ;;
+  esac
   [ "$(curl_count)" = 0 ] || fail "asked Linear before refusing: $(curl_calls)"
 }
 
