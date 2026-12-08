@@ -21,8 +21,10 @@
 # never lists them. Each runs in a tab of the Dashboard's Herdr space, in
 # its folder: on vibe Herdr keeps showing the space of the terminal its agent
 # block shows, so a chat in any other space's tab would leave the Dashboard.
-# Each is told prompts/brainstorm-dashboard.md, with every space's repos and
-# teams, and may read every repo of every space that is on this machine.
+# Each may read every repo of every space that is on this machine, and is
+# told every space's repos and teams: a Brainstorm chat of the Dashboard's
+# in prompts/brainstorm-dashboard.md, and an Orchestrate chat of its own in
+# prompts/orchestrate-dashboard.md.
 #
 # A space has chats of two kinds, each always running: the Brainstorm
 # chats, and the Orchestrate chats, which say what is stuck in the space and
@@ -41,8 +43,9 @@
 # Brainstorm chat's terminal has no kind label, as none had before there
 # were kinds. Which chat of each kind shows is the one of that kind shown
 # last, and which kind shows, the pill the brainstorm mod has picked, is the
-# kind of the chat shown last of the space. The Dashboard's chats are all
-# Brainstorm chats, until it has an Orchestrate chat of its own.
+# kind of the chat shown last of the space. The Dashboard has chats of both
+# kinds, as a space has, which `ocnus orchestrate --dashboard` and
+# `ocnus brainstorm --dashboard` run.
 #
 # Each chat runs in a tab of the space, since Herdr's agent block shows
 # only a terminal the Herdr app shows. Its terminal has Herdr's own labels,
@@ -116,7 +119,9 @@
 # servers, less the tools that change files, and on the account billing
 # names, as the agents are (account_args, in task.sh), with a session ID of
 # its own. What it is told is prompts/brainstorm.md, added to its system
-# prompt, or for the Dashboard's, prompts/brainstorm-dashboard.md.
+# prompt, or for the Dashboard's, prompts/brainstorm-dashboard.md, and for an
+# Orchestrate chat prompts/orchestrate.md, or for the Dashboard's
+# prompts/orchestrate-dashboard.md.
 #
 # It runs in the human's login shell, which takes its place (exec), so the
 # terminal ends when the chat does. It has no --keep either, so a restart
@@ -130,10 +135,14 @@
 
 # What each chat is told. {space}, {repos} and {teams} are filled in.
 BRAINSTORM_PROMPT=$REPO/prompts/brainstorm.md
-# What each of the Dashboard's chats is told. {spaces} is filled in.
+# What each of the Dashboard's Brainstorm chats is told. {spaces} is filled
+# in.
 BRAINSTORM_DASHBOARD_PROMPT=$REPO/prompts/brainstorm-dashboard.md
 # What each Orchestrate chat is told, filled in as a Brainstorm chat's is.
 ORCHESTRATE_PROMPT=$REPO/prompts/orchestrate.md
+# What each of the Dashboard's Orchestrate chats is told, filled in as its
+# Brainstorm chats' is.
+ORCHESTRATE_DASHBOARD_PROMPT=$REPO/prompts/orchestrate-dashboard.md
 # The key the Dashboard's chats go by where a space's go by the space's
 # name. No space can be called it, since a space's name has no underscore
 # (valid_name, in space.sh).
@@ -166,7 +175,7 @@ BRAINSTORM_UNTITLED='Claude Code'
 # The tools of claude's own that change files, which a chat has not got.
 BRAINSTORM_NO_TOOLS=Edit,Write,NotebookEdit
 BRAINSTORM_USAGE='usage: ocnus brainstorm <space> [--new | --close <chat> | --show <chat>] [--json], or: ocnus brainstorm --dashboard [--new | --close <chat> | --show <chat>] [--json]'
-ORCHESTRATE_USAGE='usage: ocnus orchestrate <space> [--new | --close <chat> | --show <chat>] [--json]'
+ORCHESTRATE_USAGE='usage: ocnus orchestrate <space> [--new | --close <chat> | --show <chat>] [--json], or: ocnus orchestrate --dashboard [--new | --close <chat> | --show <chat>] [--json]'
 # The seconds --close gives an idle chat to exit from when it starts sending
 # it /exit, however long hc holds the send back, checking every second,
 # before it kills it.
@@ -1095,11 +1104,15 @@ brainstorm_spaces() {
 }
 
 # The file that says what the chat is told: prompts/brainstorm.md, or for an
-# Orchestrate chat prompts/orchestrate.md, or for the Dashboard's chats
-# prompts/brainstorm-dashboard.md.
+# Orchestrate chat prompts/orchestrate.md, and for the Dashboard's chats
+# prompts/brainstorm-dashboard.md, or for an Orchestrate chat
+# prompts/orchestrate-dashboard.md.
 #   brainstorm_prompt_file <space>
 brainstorm_prompt_file() {
-  if [ "$1" = "$BRAINSTORM_DASHBOARD" ]; then printf '%s\n' "$BRAINSTORM_DASHBOARD_PROMPT"
+  if [ "$1" = "$BRAINSTORM_DASHBOARD" ]; then
+    if [ "$BRAINSTORM_KIND" = orchestrate ]; then printf '%s\n' "$ORCHESTRATE_DASHBOARD_PROMPT"
+    else printf '%s\n' "$BRAINSTORM_DASHBOARD_PROMPT"
+    fi
   elif [ "$BRAINSTORM_KIND" = orchestrate ]; then printf '%s\n' "$ORCHESTRATE_PROMPT"
   else printf '%s\n' "$BRAINSTORM_PROMPT"
   fi
@@ -1109,7 +1122,8 @@ brainstorm_prompt_file() {
 # prompts/orchestrate.md, with the space's name, its repos, each with its
 # path, and its teams filled in. A repo the repos file names that is not on
 # this machine is named as such. What each of the Dashboard's chats is told
-# is prompts/brainstorm-dashboard.md, with every space filled in
+# is prompts/brainstorm-dashboard.md, or for an Orchestrate chat
+# prompts/orchestrate-dashboard.md, with every space filled in
 # (brainstorm_spaces).
 #   brainstorm_prompt <space> <its folder>
 brainstorm_prompt() {
@@ -1117,8 +1131,8 @@ brainstorm_prompt() {
   file=$(brainstorm_prompt_file "$name")
   if [ "$name" = "$BRAINSTORM_DASHBOARD" ]; then
     spaces=$(brainstorm_spaces) || exit 1
-    jq -Rrs --arg spaces "$spaces" 'gsub("\\{spaces\\}"; $spaces)' "$BRAINSTORM_DASHBOARD_PROMPT" ||
-      die "could not read what the Dashboard's Brainstorm chat is told, in $BRAINSTORM_DASHBOARD_PROMPT"
+    jq -Rrs --arg spaces "$spaces" 'gsub("\\{spaces\\}"; $spaces)' "$file" ||
+      die "could not read what the Dashboard's $BRAINSTORM_WORD chat is told, in $file"
     return
   fi
   repos=$(brainstorm_repos "$name" "$dir")
@@ -1296,7 +1310,7 @@ cmd_brainstorm() {
           chat=$2
           shift
         fi ;;
-      --dashboard) die "brainstorm takes one space, or --dashboard in its place. $BRAINSTORM_USAGE" ;;
+      --dashboard) die "$BRAINSTORM_KIND takes one space, or --dashboard in its place. $BRAINSTORM_USAGE" ;;
       *) die "unknown option for $BRAINSTORM_KIND: $1. $BRAINSTORM_USAGE" ;;
     esac
     shift
@@ -1329,14 +1343,13 @@ cmd_brainstorm() {
 # change cards as a Brainstorm chat does. Each is a chat of the other kind
 # `ocnus brainstorm` runs, so this is that command for that kind: the same
 # options, the same record, labels and restart, each chat named
-# orchestrate: and told prompts/orchestrate.md. The Dashboard has none yet.
+# orchestrate: and told prompts/orchestrate.md. With --dashboard in the
+# space's place, it does the same for the Dashboard's Orchestrate chats,
+# which say what is stuck in every space, each told
+# prompts/orchestrate-dashboard.md.
 #   ocnus orchestrate <space> [--new | --close <chat> | --show <chat>] [--json]
+#   ocnus orchestrate --dashboard [--new | --close <chat> | --show <chat>] [--json]
 cmd_orchestrate() {
-  local arg
   brainstorm_kind orchestrate
-  for arg in "$@"; do
-    [ "$arg" != --dashboard ] ||
-      die "the Dashboard has no Orchestrate chat yet: its Brainstorm chats are listed by: ocnus brainstorm --dashboard"
-  done
   cmd_brainstorm "$@"
 }

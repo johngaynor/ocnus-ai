@@ -910,10 +910,14 @@ case_the_dashboards_brainstorm_chat_is_in_the_docs() {
 # The Orchestrate chat has its one file, guide/tasks/the-orchestrate-chat.md,
 # which README.md's index links from the Tasks group and herdr/README.md's
 # from The Brainstorm chat group, beside the Brainstorm chat's. It says how
-# the chat is run, where it reads what is stuck, that it starts no card,
-# and that the Dashboard has none yet. The brainstorm mod's file names both
-# pills, and the glossary has an Orchestrate chat entry, which tells it
-# apart from the orchestrator.
+# the chat is run, where it reads what is stuck, and that it starts no card,
+# and in a section of its own, what the Dashboard's Orchestrate chats are:
+# how to list them, that they read every space with --all, naming each
+# card's space, and what they are told. The brainstorm mod's file names both
+# pills, and says the Dashboard's Orchestrate chats are under its own, as
+# the Dashboard's file does. The glossary has an Orchestrate chat entry,
+# which tells it apart from the orchestrator and covers the Dashboard's, and
+# its Dashboard entry names them.
 case_the_orchestrate_chat_is_in_the_docs() {
   local doc=guide/tasks/the-orchestrate-chat.md text glossary want readme group
   for readme in README.md:Tasks 'herdr/README.md:The Brainstorm chat'; do
@@ -925,8 +929,12 @@ case_the_orchestrate_chat_is_in_the_docs() {
   if text=$(tr '\n' ' ' < "$ROOT/$doc" 2>/dev/null); then
     for want in '# Tasks: the Orchestrate chat' 'ocnus orchestrate <space> [--new | --close <chat> | --show <chat>] [--json]' \
         '`ocnus task log <space>` and `ocnus task asks <space>`' 'gh pr view <link> --json state,mergeable' \
-        '**It starts no card.**' '**The Dashboard has none yet.**' '`ocnus.brainstorm.kind=orchestrate`' \
-        '`prompts/orchestrate.md`' '**It changes nothing in the space'"'"'s repos.**'; do
+        '**It starts no card.**' '`ocnus.brainstorm.kind=orchestrate`' \
+        '`prompts/orchestrate.md`' '**It changes nothing in the space'"'"'s repos.**' \
+        "## The Dashboard's Orchestrate chats" \
+        'ocnus orchestrate --dashboard [--new | --close <chat> | --show <chat>] [--json]' \
+        '`ocnus task log --all` and `ocnus task asks --all`' 'with its space, its ID and why' \
+        '`prompts/orchestrate-dashboard.md`' '`orchestrate-_dashboard`'; do
       case $text in *"$want"*) ;; *) fail "$doc does not say: $want" ;; esac
     done
   else
@@ -935,11 +943,19 @@ case_the_orchestrate_chat_is_in_the_docs() {
   text=$(tr '\n' ' ' < "$ROOT/herdr/guide/mods/brainstorm.md")
   case $text in *'two pills, `Brainstorm` and `Orchestrate`'*) ;;
     *) fail "herdr/guide/mods/brainstorm.md does not name the two pills" ;; esac
+  case $text in *"the row has the Dashboard's own Orchestrate chats, which \`ocnus orchestrate --dashboard\` finds or starts"*) ;;
+    *) fail "herdr/guide/mods/brainstorm.md does not say the Dashboard has Orchestrate chats" ;; esac
+  grep -qF "the \`Orchestrate\` pill has the Dashboard's own Orchestrate chats" "$ROOT/herdr/guide/the-dashboard.md" ||
+    fail "herdr/guide/the-dashboard.md does not say what the Orchestrate pill shows on the Dashboard"
   glossary=$(awk '/^## / { on = ($0 == "## Orchestrate chat") } on' "$ROOT/GLOSSARY.md" | tr '\n' ' ')
   [ -n "$glossary" ] || { fail "the glossary has no Orchestrate chat entry"; return; }
-  for want in 'what is stuck in the space and why' '`ocnus orchestrate`' 'It is not the orchestrator'; do
+  for want in 'what is stuck in the space and why' '`ocnus orchestrate`' 'It is not the orchestrator' \
+      "or of the Dashboard's" 'ocnus orchestrate --dashboard' 'what is stuck in every space'; do
     case $glossary in *"$want"*) ;; *) fail "the glossary's Orchestrate chat does not say '$want': $glossary" ;; esac
   done
+  glossary=$(awk '/^## / { on = ($0 == "## Dashboard") } on' "$ROOT/GLOSSARY.md" | tr '\n' ' ')
+  case $glossary in *'ocnus orchestrate --dashboard'*) ;;
+    *) fail "the glossary's Dashboard does not name its Orchestrate chats: $glossary" ;; esac
 }
 
 # `ocnus help` prints the command list, then a blank line and one line that

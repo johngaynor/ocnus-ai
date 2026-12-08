@@ -9,5 +9,6 @@ It names each chat's Herdr tab the same, of either kind, which Herdr's tab bar s
 A click on a tab has the agent block show its chat.
 The pill picked and the chat that shows are the ones the two commands say, so they are the same when Herdr is opened again or the machine restarts.
 On a layout with no block for the chat, the header alone, with a line saying the chat shows on `vibe`.
-While the Dashboard shows, the header has its title, `Brainstorm`, in place of the pills, and says `Dashboard` where it says a space's name, and the row has the Dashboard's own chats, which `ocnus brainstorm --dashboard` finds or starts, and which are no space's (see [The Dashboard's chats](../../../guide/tasks/the-brainstorm-chat.md#the-dashboards-chats)).
+While the Dashboard shows, the header has the same two pills, and says `Dashboard` where it says a space's name, then what the Dashboard's chats are, whichever pill is picked, and the row has the Dashboard's own chats, which `ocnus brainstorm --dashboard` finds or starts, and which are no space's (see [The Dashboard's chats](../../../guide/tasks/the-brainstorm-chat.md#the-dashboards-chats)).
+Under its `Orchestrate` pill, the row has the Dashboard's own Orchestrate chats, which `ocnus orchestrate --dashboard` finds or starts (see [The Dashboard's Orchestrate chats](../../../guide/tasks/the-orchestrate-chat.md#the-dashboards-orchestrate-chats)).
 See [Tasks: the Brainstorm chat](../../../guide/tasks/the-brainstorm-chat.md) and [Tasks: the Orchestrate chat](../../../guide/tasks/the-orchestrate-chat.md).

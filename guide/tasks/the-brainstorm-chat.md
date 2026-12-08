@@ -4,6 +4,7 @@ Each space has one or more Brainstorm chats: Claude chats of its own, each its o
 On the `vibe` layout they are in the chat place, under the card list, as a row of tabs, and you type to the one that shows and read its answers there.
 Beside them, each space has one or more Orchestrate chats, which say what is stuck in the space and why, and two pills over the row, Brainstorm and Orchestrate, pick which kind's row shows (see [Tasks: the Orchestrate chat](the-orchestrate-chat.md)).
 The Dashboard has Brainstorm chats of its own, which are no space's: each knows every space, and makes a card in the space you say (see [The Dashboard's chats](#the-dashboards-chats)).
+It has Orchestrate chats of its own beside them, under the same two pills, which say what is stuck in every space (see [The Dashboard's Orchestrate chats](the-orchestrate-chat.md#the-dashboards-orchestrate-chats)).
 
 ```sh
 ocnus brainstorm <space> [--new | --close <chat> | --show <chat>] [--json]
@@ -142,7 +143,7 @@ ocnus linear type <card> <feat|fix|chore|research>
 ## The Dashboard's chats
 
 While the Dashboard shows on `vibe`, the chat place has the Dashboard's own chats in its row of tabs, and the header says `Dashboard` where it says a space's name (see [The Dashboard](../../herdr/guide/the-dashboard.md)).
-The Dashboard has no Orchestrate chat yet, so its header has its title, `Brainstorm`, in place of the pills, and `ocnus orchestrate --dashboard` says so and starts nothing.
+Its header has the same two pills as a space's, `Brainstorm` over the Dashboard's Brainstorm chats, which this section is about, and `Orchestrate` over its Orchestrate chats (see [The Dashboard's Orchestrate chats](the-orchestrate-chat.md#the-dashboards-orchestrate-chats)).
 They work as a space's do: one starts by itself when none is running, a click on a tab shows its chat, `+` starts another, and × ends one for good.
 
 - **The mod runs `ocnus brainstorm --dashboard`.**
