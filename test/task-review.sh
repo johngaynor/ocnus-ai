@@ -127,7 +127,7 @@ report_run() {
 }
 
 # Fail unless the report in out has the line $1, as it is.
-report_has() { printf '%s\n' "$out" | grep -qxF -- "$1" || fail "no line '$1' in: $out"; }
+report_has() { grep -qxF -- "$1" <<<"$out" || fail "no line '$1' in: $out"; }
 
 # Fail unless the JSON in out holds, by the jq test $1, saying $2.
 report_holds() { jq -e "$1" <<< "$out" >/dev/null 2>&1 || fail "$2: $out"; }
