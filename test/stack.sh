@@ -1840,14 +1840,11 @@ case_stack_asks_a_waiting_slice_when_the_pull_request_below_closes() {
   [ "$(resumed_with | grep -c '')" = 1 ] || fail "the pass after it resumed the card again: $(resumed_with)"
 }
 
-# A space of two repos, api and web, where the slice below changed api
-# alone: `task start` stacks the slice above on it in api, and starts web
-# from the default branch, as a repo the slice below has no worktree of,
-# since no pull request of the slice below's will ever give GitHub its
-# branch there. A task started before that, with web stacked on the slice
-# below's branch too, waits for no pull request there: `pr check` says there
-# is none to wait for, without asking GitHub, and the watch tells the
-# slice's agent once the one pull request below, in api, is open.
+# A slice stacked in two repos, api and web, whose slice below changed api
+# alone: the slice below opens no pull request in web, so `pr check` says of
+# web that there is none to wait for there, without asking GitHub about it,
+# and the watch tells the slice's agent once the one pull request below, in
+# api, is open.
 case_stack_waits_only_where_the_slice_below_has_work_of_its_own() {
   stack_demo
   make_repo "$HOME/Dev/web"
@@ -1863,22 +1860,14 @@ case_stack_waits_only_where_the_slice_below_has_work_of_its_own() {
   start_answers ABC-102 'Second slice' "$(slice_below ABC-101)"
   linear_next "${ANSWERS[@]}"
   merges_pass
-  [ -f "$T/abc-102-second-slice/web/.git" ] || { fail "ABC-102 got no worktree of web: $MERGES_OUT"; return; }
-  [ "$(store_q "select repo || ' ' || base from stacks where card = 'ABC-102' order by repo")" = "api $B1
-web main" ] || fail "ABC-102 was not stacked on ABC-101 in api alone: $(store_q "select repo, base from stacks where card = 'ABC-102'")"
-  [ "$(head_of "$T/abc-102-second-slice/web")" = "$(head_of "$HOME/Dev/web" origin/main)" ] ||
-    fail "ABC-102's web did not start from the default branch"
-  local out
-  out=$("$E" pr check demo ABC-102 2>&1) || fail "pr check exited non-zero: $out"
-  grep -qxF 'web        acme/web, default branch main' <<< "$out" || fail "pr check took web as stacked: $out"
+  [ -f "$T/abc-102-second-slice/web/.git" ] || { fail "ABC-102 did not start on ABC-101 in web too: $MERGES_OUT"; return; }
   commit_in "$W2" two.txt
   reviewed ABC-102
   ANSWERS=()
   above_answer ABC-102
   linear_next "${ANSWERS[@]}"
   agent_is idle
-  # As a task started before task start left such a repo alone has it.
-  stack_recorded demo ABC-102 ABC-101 web "$B1"
+  local out
   : > "$TMP/gh-calls.log"
   out=$("$E" pr check demo ABC-102 2>&1) || fail "pr check exited non-zero: $out"
   grep -qxF "web        acme/web, default branch main, stacked on $B1: no pull request to wait for, as ABC-101 has no commits of its own there" <<< "$out" ||
@@ -1894,53 +1883,6 @@ web main" ] || fail "ABC-102 was not stacked on ABC-101 in api alone: $(store_q 
   merges_pass
   [ "$(sends)" = "send t1 $OPENED_BELOW" ] ||
     fail "did not tell the agent once the one pull request ABC-101 opens is open: $(sends) $MERGES_OUT"
-}
-
-# A space of two repos, api and web, where the slice below changed api
-# alone, so that `task start` started the slice above's web on the default
-# branch: once the slice below commits a change in web, as one the human
-# asked for in its tab, and pushes it, the watch's next pass stacks the
-# slice's web on the slice below's branch, its own commit rebased onto the
-# change, records it, and says so; the pass after it does nothing more.
-case_stack_stacks_a_repo_once_the_slice_below_changes_it() {
-  stack_demo
-  make_repo "$HOME/Dev/web"
-  "$E" space add demo "$HOME/Dev/web" >/dev/null || fail "could not add web to demo"
-  start_slice ABC-101 'First slice'
-  commit_in "$W1" one.txt
-  reviewed ABC-101
-  git -C "$W1" push -q -u origin "$B1"
-  gh_now '[]'
-  ANSWERS=()
-  above_answer ABC-101 "[$(waiting_card ABC-102 Todo "$(slice_below ABC-101)" both ABC-100)]"
-  start_answers ABC-102 'Second slice' "$(slice_below ABC-101)"
-  linear_next "${ANSWERS[@]}"
-  merges_pass
-  local web1=$T/abc-101-first-slice/web web2=$T/abc-102-second-slice/web
-  [ -f "$web2/.git" ] || { fail "ABC-102 got no worktree of web: $MERGES_OUT"; return; }
-  [ "$(store_q "select base from stacks where card = 'ABC-102' and repo = 'web'")" = main ] ||
-    { fail "ABC-102's web was stacked though ABC-101 had changed nothing there"; return; }
-  commit_in "$web2" two-web.txt
-  commit_in "$web1" one-web.txt
-  git -C "$web1" push -q -u origin "$B1"
-  agent_is idle
-  linear_next
-  merges_pass
-  [ "$(store_q "select base from stacks where card = 'ABC-102' and repo = 'web'")" = "$B1" ] ||
-    fail "ABC-102's web was not stacked on ABC-101's branch once that changed web: $MERGES_OUT"
-  git -C "$web2" merge-base --is-ancestor "$(head_of "$web1")" HEAD ||
-    fail "ABC-102's web does not hold ABC-101's change: $MERGES_OUT"
-  [ "$(own_commits "$web2" "$(head_of "$web1")")" = 'change two-web.txt' ] ||
-    fail "ABC-102's web did not keep its own commit on top of ABC-101's change: $(own_commits "$web2" "$(head_of "$web1")")"
-  case $MERGES_OUT in
-    *"ABC-102 in 'demo': ABC-101's branch has moved, so web: on $B1 at "*", rebased"*) ;;
-    *) fail "the watch did not say it stacked ABC-102's web: $MERGES_OUT" ;;
-  esac
-  linear_next
-  merges_pass
-  case $MERGES_OUT in
-    *"ABC-102 in 'demo'"*"web"*) fail "the pass after it moved web again: $MERGES_OUT" ;;
-  esac
 }
 
 # A slice that waits for the pull request below, whose agent is at work at

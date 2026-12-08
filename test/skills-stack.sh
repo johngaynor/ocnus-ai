@@ -174,8 +174,7 @@ case_pr_waits_for_the_pull_request_below() {
   [ -n "$bullet" ] || { fail "sdlc-pr's section 9 does not say to wait for the pull request below"; return; }
   for want in 'once `task restack` has run, and before section 1, run `ocnus pr check <space> <card ID>`' \
       '`stacked on <the base task stack names>:`' '`no pull request yet`' \
-      '`no pull request to wait for` where the slice below has no commits of its own on that branch, and so opens no pull request from it. Such a repo has nothing to wait for' \
-      'when this slice has commits of its own there, as **The work is what its base lacks** finds them, push nothing, in any repo, and hand off as `failed`, naming the repo and the slice below.' \
+      '`no pull request to wait for` where the slice below has no commits of its own on that branch, and so opens no pull request from it: such a repo counts for nothing here.' \
       '`ocnus pr view <its link> --json`' 'once the pull request below is open, or once the slice below has merged' \
       'When each is `open` or `merged`, go straight on to section 1, and record nothing for it.' \
       "or its pull request's state is \`closed\`, push nothing, in any repo, open no pull request, and record the wait" \
