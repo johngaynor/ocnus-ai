@@ -622,20 +622,24 @@ case_orchestrate_dashboards_prompt_says_what_the_chat_is() {
 # --- sessions and answers ---------------------------------------------------
 
 # Each Orchestrate prompt, a space's and the Dashboard's, says how the chat
-# starts a card, closes or resumes its session and answers its agent: only
-# when the human tells it to and never by itself, each with the command a
-# click of the human's runs, so that the card goes on as it would then. It
-# starts a card with `ocnus task new`, with --quick only when asked; closes
-# its session with `ocnus task close --detach`, as Close in the card list
-# does; resumes a parked card with `ocnus task resume`; and answers a
-# question with `ocnus task answer`, the question's ID read from `ocnus task
-# asks` there and then. It tells the human what the command printed, and
-# when one fails what it said, and tries no other way. It restarts no
-# session afresh. The Dashboard's names the card's space in each command,
-# settles which space first, asking the human when it can't tell, reads the
-# questions of every space, and starts and resumes with --no-focus, so that
-# the Dashboard keeps showing, as its card list's Start does. Neither still
-# says that it answers no agent and starts no session or no card.
+# starts a card, closes, resumes or restarts its session and answers its
+# agent: only when the human tells it to and never by itself, each with the
+# command a click of the human's runs, so that the card goes on as it would
+# then. It starts a card with `ocnus task new`, with --quick only when
+# asked; closes its session with `ocnus task close --detach`, as Close in
+# the card list does; resumes a parked card with `ocnus task resume`;
+# restarts its session fresh with `ocnus task restart`, the command the card
+# list names for a card whose agent is out of date, run in the background,
+# since it waits for the agent's turn to end however long that takes; and
+# answers a question with `ocnus task answer`, the question's ID read from
+# `ocnus task asks` there and then. It tells the human what the command
+# printed, and when one fails what it said, and tries no other way. The
+# Dashboard's names the card's space in each command, settles which space
+# first, asking the human when it can't tell, reads the questions of every
+# space, and starts and resumes with --no-focus, so that the Dashboard keeps
+# showing, as its card list's Start does, but restarts with none, since a
+# restart opens no tab. Neither still says that it answers no agent, starts
+# no session or no card, or restarts no session afresh.
 case_orchestrate_prompts_run_sessions_and_answer() {
   local prompt f text want space
   for prompt in orchestrate orchestrate-dashboard; do
@@ -644,20 +648,29 @@ case_orchestrate_prompts_run_sessions_and_answer() {
     text=$(tr '\n' ' ' < "$f")
     space='{space}'
     [ "$prompt" = orchestrate ] || space='<space>'
-    for want in "Start a card, close or resume its session, or answer its agent's question only when the human tells you to" \
+    for want in "Start a card, close, resume or restart its session, or answer its agent's question only when the human tells you to" \
         'and never by yourself' 'and the card goes on from there as it would then' \
+        "Answer no agent's question, and start, close, resume or restart no session, until the human tells you to" \
         "ocnus task new $space <card ID>" 'Add `--quick` only when the human asks for the quick path' \
         "ocnus task close $space <card ID> --detach" 'as Close in the card list does' \
         "ocnus task resume $space <card ID>" "ocnus task answer $space <card ID> <question ID> <answer>" \
+        "To restart a card's session fresh" "ocnus task restart $space <card ID>" \
+        'the command the card list names for a card whose agent is out of date' \
+        "It waits for the agent's turn to end, however long that takes" \
+        "run it in the background, with the Bash tool's \`run_in_background\`" \
         'read now and never from earlier in this chat' "it is the ID after the question's kind" \
         "or the human's own words for any kind but a permission prompt" 'resumes a parked card with it' \
-        'tell the human what the command printed' 'When it fails, tell them what it said, and try no other way to do it' \
-        'You restart no session afresh'; do
+        'tell the human what the command printed' 'When it fails, tell them what it said, and try no other way to do it'; do
       case $text in *"$want"*) ;; *) fail "prompts/$prompt.md does not say '$want'" ;; esac
     done
-    for want in "answer no agent's question yourself" 'start, close, restart or resume no session' 'You start no card'; do
+    for want in "answer no agent's question yourself" 'start, close, restart or resume no session' 'You start no card' \
+        'You restart no session afresh' "tell them you can't yet"; do
       case $text in *"$want"*) fail "prompts/$prompt.md still says '$want'" ;; esac
     done
+    # The rule on restarting comes before what the chat tells the human
+    # once a command has ended, as the other commands' rules do.
+    case ${text%%'Then tell the human what the command printed'*} in *"ocnus task restart $space <card ID>"*) ;;
+      *) fail "prompts/$prompt.md does not say how to restart a session among the other commands" ;; esac
   done
   # The rule on answering reads the question's ID before the command that
   # answers it.
@@ -670,9 +683,10 @@ case_orchestrate_prompts_run_sessions_and_answer() {
   text=$(tr '\n' ' ' < "$ROOT/prompts/orchestrate-dashboard.md")
   for want in "Each command names the card's space first" "When you can't tell which space, ask the human" \
       'never pick one yourself' 'ocnus task new <space> <card ID> --no-focus' 'ocnus task resume <space> <card ID> --no-focus' \
-      'without leaving the Dashboard' 'no other space'; do
+      'without leaving the Dashboard' 'no other space' 'It needs no `--no-focus`'; do
     case $text in *"$want"*) ;; *) fail "prompts/orchestrate-dashboard.md does not say '$want'" ;; esac
   done
+  case $text in *'ocnus task restart <space> <card ID> --'*) fail "prompts/orchestrate-dashboard.md restarts a session with an option" ;; esac
 }
 
 # Before the two commands that can't be undone, `ocnus task answer` with
