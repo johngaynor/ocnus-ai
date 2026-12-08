@@ -102,6 +102,7 @@ It shows the cards of the space that is showing in two views, so that you can te
 - **A row says when its card's agent is out of date**, in either view: its agent is in its tab and started before its phase's profile last changed, as after an `ocnus update` that changed what the profile gives an agent.
   The line under its title then starts with `out of date: ocnus task restart <space> <card>`, the command that starts the card's session afresh on the profile as it is now (see [Tasks: `task restart`](../../../guide/tasks/task-restart.md)), before the note naming the card it is built on and the line about its parent.
   An update that leaves the profile as it was marks no row, and the mark goes once a fresh session starts, or the session is continued, on the profile as it is now, as `task log` tells it (see [Tasks: `task log`](../../../guide/tasks/task-log.md)).
+  A card that `task restart` would refuse, such as one that has merged with its agent still in its tab, is not marked.
 - **A row with no button is not one to start here**: a card that is approved or further on never has Start, and a parent's row has none.
   Starting again a card whose agent has stopped is for its tab, or for `task build --continue` (see [Tasks: `task start`](../../../guide/tasks/task-start.md#the-tab-and-the-agent)).
 - **Close puts away a session with nothing left to do**, from the card's row in Agents.

@@ -95,6 +95,7 @@ The profile is the one of the phase the card is in: `ocnus-write-up` until the w
 Each session is recorded with the hash of its profile's text, not its time, so an `ocnus update` that leaves a profile as it was marks none of its phase's cards.
 A session that [`task restart`](task-restart.md) starts, or that `task resume` or `task build --continue` continues, starts on the profile as it is then, and is not marked.
 A session recorded before ocnus recorded the hash is never marked (see [Hand-offs: Claude Code sessions](../../herdr/guide/hand-offs/sessions.md)).
+Nor is a card that `task restart` would refuse, since the mark names it: one that has merged or that you closed, though its agent is still in its tab, one in its build phase, or a research card, with no task on this machine, and any card while `claude` is not on the `PATH` or the skills of its phase are not linked.
 
 A card that ocnus's watch asked you about, because a canceled card holds it (see [Tasks: the chain](the-chain.md)), has no agent: its question shows in place of where it stands, as `waiting on the human:` and the question, in the list, in the card's own log and in the Steps and Cards panels, until the card starts or you answer it.
 

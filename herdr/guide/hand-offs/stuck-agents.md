@@ -74,6 +74,7 @@
     The close `task start` starts for a card's write-up session is not the card's once its build phase has started, so it does not make `closing` `true` then.
   - `outdated`: Read from the hash of the profile each session is recorded with (see [Hand-offs: Claude Code sessions](sessions.md)), so a profile written again as it was, and a session recorded with no hash, give `false`.
     `false` with no tab to look in, or with no agent in it.
+    `false` too for a card that `ocnus task restart` would refuse, such as one that has merged with its agent still in its tab, or one in its build phase with no task on this machine.
 
   A card's own view, `task log <space> <card> --json`, gives its `stand`, `word` and `mark` too, from the same reading as the list's, so that the opened agent's header and the card's row in the card list agree, but for the `word` of a card whose merge is recorded, which is `Merged`, with no `mark`.
   A card you closed before it was built, a research card or one closed during its write-up, has `Closed` for its `word` in the same way once its end is recorded, since nothing merged.

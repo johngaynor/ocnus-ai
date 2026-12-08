@@ -881,6 +881,16 @@ case_log_says_which_cards_are_closing() {
 
 # --- whether a card's agent is out of date ---------------------------------
 
+# demo as planning leaves it, on a machine where `task restart` would start
+# a card's session afresh: its skills linked, an agent on PATH, and hc
+# saying what each terminal is doing.
+outdated_demo() {
+  "$E" install >/dev/null
+  planning
+  stub claude
+  stub_hc_status
+}
+
 # Read demo's list again, into $out, and fail unless the card $2's outdated
 # is $3. $1 says what the case is.
 #   outdated_is <what> <card> <true or false>
@@ -921,8 +931,7 @@ marked_in_log() {
 # as `task restart` records one. Every card's outdated is true or false.
 # Before this change the list had no outdated, and nothing marked a card.
 case_log_marks_a_card_whose_agent_is_out_of_date() {
-  planning
-  stub_hc_status
+  outdated_demo
   herdr_tabs ABC-122:t1
   hc_term t1 working
   profile_is ocnus-write-up 'The write-up profile, as the agent started on it.'
@@ -958,10 +967,10 @@ case_log_marks_a_card_whose_agent_is_out_of_date() {
 # build profile. A build phase with no build session recorded is not out of
 # date, however old its write-up session's profile, and nor is one whose
 # newest build session has no profile, as a row recorded before profiles
-# were, or by another harness, has none.
+# were, or by another harness, has none. A card in its build phase, and a
+# research card, have their task.
 case_log_marks_out_of_date_by_the_phase_the_card_is_in() {
-  planning
-  stub_hc_status
+  outdated_demo
   profile_is ocnus-write-up 'The write-up profile.'
   profile_is ocnus-build 'The build profile.'
   profile_is ocnus-research 'The research profile.'
@@ -972,6 +981,7 @@ case_log_marks_out_of_date_by_the_phase_the_card_is_in() {
   put 2026-01-01T10:04:00Z plan done breakdown
   put 2026-01-01T10:05:00Z breakdown done start
   put 2026-01-01T11:00:00Z start done refresh
+  mkdir -p "$P/demo/tasks/abc-122-fix-it"
   herdr_tabs abc-122-fix-it:t2
   hc_term t2 working;  outdated_is 'its build phase, with no build session' ABC-122 false
   session_at ABC-122 build sess-2 11:00:00 "$(profile_sum ocnus-build)"
@@ -984,6 +994,7 @@ case_log_marks_out_of_date_by_the_phase_the_card_is_in() {
   # A research card, on the research profile, which a change to the
   # write-up profile leaves as it was.
   put_for ABC-2 2026-01-01T10:00:00Z new done research
+  mkdir -p "$P/demo/tasks/abc-2-how-are-orders-exported"
   herdr_tabs abc-122-fix-it:t2 ABC-2:t3
   hc_term t3 working
   session_at ABC-2 write-up sess-3 10:00:00 "$(profile_sum ocnus-research)"
@@ -994,12 +1005,57 @@ case_log_marks_out_of_date_by_the_phase_the_card_is_in() {
   marked_in_log 'a research card on the research profile as it was' ABC-2 ocnus-research
 }
 
+# A card is marked out of date only when `task restart`, which the mark
+# names, would start its session afresh: not once it has merged, or been
+# closed before it was built, though an agent is still in its tab, nor in
+# its build phase with no task on this machine, nor with no harness on the
+# PATH, nor with its phase's skills not linked. Each says why it refuses,
+# and the log names a command for none of them. Before this change the log
+# told the human to run `task restart` for a card it refuses.
+case_log_marks_no_card_that_task_restart_would_refuse() {
+  outdated_demo
+  herdr_tabs ABC-122:t1
+  hc_term t1 idle
+  profile_is ocnus-write-up 'The write-up profile.'
+  profile_is ocnus-build 'The build profile.'
+  session_at ABC-122 write-up sess-1 10:00:00 "$(profile_sum ocnus-write-up)"
+  profile_is ocnus-write-up 'The write-up profile, changed.'
+  outdated_is 'its write-up phase, on the profile as it was' ABC-122 true
+  put 2026-01-01T10:02:00Z define done merged
+  outdated_is 'closed before it was built, its agent still in its tab' ABC-122 false
+  marked_in_log 'closed before it was built, its agent still in its tab' ABC-122 none
+  q "delete from handoffs where card = 'ABC-122' and next = 'merged'"
+  # Its build phase, on the build profile as it was.
+  put 2026-01-01T10:04:00Z plan done breakdown
+  put 2026-01-01T10:05:00Z breakdown done start
+  put 2026-01-01T11:00:00Z start done refresh
+  herdr_tabs abc-122-fix-it:t2
+  hc_term t2 working
+  session_at ABC-122 build sess-2 11:00:00 "$(profile_sum ocnus-build)"
+  profile_is ocnus-build 'The build profile, changed.'
+  outdated_is 'its build phase, with no task on this machine' ABC-122 false
+  marked_in_log 'its build phase, with no task on this machine' ABC-122 none
+  mkdir -p "$P/demo/tasks/abc-122-fix-it"
+  outdated_is 'its build phase, its task there' ABC-122 true
+  put 2026-01-01T12:00:00Z pr done merged
+  hc_term t2 idle
+  outdated_is 'merged, its build agent still in its tab' ABC-122 false
+  marked_in_log 'merged, its build agent still in its tab' ABC-122 none
+  q "delete from handoffs where card = 'ABC-122' and next = 'merged'"
+  outdated_is 'its build phase again' ABC-122 true
+  rm -f "$TMP/bin/claude"
+  outdated_is 'no claude on the PATH' ABC-122 false
+  stub claude
+  rm -f "$HOME/.claude/skills/sdlc-build"
+  outdated_is 'the sdlc-build skill not linked' ABC-122 false
+  marked_in_log 'the sdlc-build skill not linked' ABC-122 none
+}
+
 # An `ocnus update` that leaves a phase's profile as it was marks none of
 # that phase's cards: the profile written again with the same text, as npm
 # writes every file of ocnus again, is newer, but its hash is the same.
 case_log_marks_nothing_when_an_update_leaves_the_profile_as_it_was() {
-  planning
-  stub_hc_status
+  outdated_demo
   herdr_tabs ABC-122:t1
   hc_term t1 working
   profile_is ocnus-write-up 'The write-up profile.'
@@ -1015,8 +1071,7 @@ case_log_marks_nothing_when_an_update_leaves_the_profile_as_it_was() {
 # profile column: no card in it is out of date, and reading the log adds no
 # column, since it reads a store it cannot write too.
 case_log_marks_nothing_in_a_store_made_before_profiles() {
-  planning
-  stub_hc_status
+  outdated_demo
   herdr_tabs ABC-122:t1
   hc_term t1 working
   profile_is ocnus-write-up 'The write-up profile.'

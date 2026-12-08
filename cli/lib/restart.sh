@@ -69,13 +69,14 @@ RESTART_PROMPT=$REPO/prompts/task-restart.md
 # profile and the profile's name in the settings file, in RESTART_PROFILE
 # and RESTART_SETTINGS, and the phase its session is recorded in, in
 # RESTART_PHASE. A research card's session is recorded as a write-up
-# session, as `task new` records it. It stops, saying why, when a skill the
-# prompt names is not linked or a prompt is missing.
+# session, as `task new` records it. It fails, saying why in RESTART_WHY,
+# when a skill the prompt names is not linked or a prompt is missing.
 #   restart_phase <space> <card ID, in upper case>
-RESTART_FIRST='' RESTART_PROFILE='' RESTART_SETTINGS='' RESTART_PHASE=''
+RESTART_FIRST='' RESTART_PROFILE='' RESTART_SETTINGS='' RESTART_PHASE='' RESTART_WHY=''
 restart_phase() {
   local next='' skills=$CARD_SKILLS skill
   RESTART_FIRST=$CARD_PROMPT RESTART_PROFILE=$CARD_PROFILE RESTART_SETTINGS=$CARD_SETTINGS RESTART_PHASE=write-up
+  RESTART_WHY=''
   case $RESUME_KIND in
     build)
       RESTART_FIRST=$BUILD_PROMPT RESTART_PROFILE=$BUILD_PROFILE RESTART_SETTINGS=$BUILD_SETTINGS RESTART_PHASE=build
@@ -96,11 +97,32 @@ restart_phase() {
       ;;
   esac
   for skill in $skills; do
-    [ -f "$SKILLS_HOME/$skill/SKILL.md" ] ||
-      die "the $skill skill is not in $SKILLS_HOME, so a fresh session could not use it. Run: ocnus update. Nothing was changed."
+    [ -f "$SKILLS_HOME/$skill/SKILL.md" ] || {
+      RESTART_WHY="the $skill skill is not in $SKILLS_HOME, so a fresh session could not use it. Run: ocnus update."
+      return 1
+    }
   done
-  [ -f "$RESTART_FIRST" ] || die "the agent's first message is missing from $RESTART_FIRST. Nothing was changed."
-  [ -f "$RESTART_PROMPT" ] || die "the fresh session's message is missing from $RESTART_PROMPT. Nothing was changed."
+  [ -f "$RESTART_FIRST" ] || { RESTART_WHY="the agent's first message is missing from $RESTART_FIRST."; return 1; }
+  [ -f "$RESTART_PROMPT" ] || { RESTART_WHY="the fresh session's message is missing from $RESTART_PROMPT."; return 1; }
+}
+
+# Whether `task restart` would start a card's session afresh, as far as the
+# store, the space's folder and this machine can tell, without Herdr: the
+# checks it makes on the card before it asks herdr-core anything
+# (task_restart), so that `task log` never marks a card out of date with a
+# command that would refuse it (agents_table, in agents.sh). It is false for
+# a card that has ended, merged or closed, one with no session of its phase
+# recorded, or one on another harness, a research card or a build phase with
+# no task on this machine (resume_find, with fresh), with no harness on the
+# PATH, and with the phase's skills or first message missing
+# (restart_phase). The profile is left to profile_hash, which hashes nothing
+# when it is not there, and what profile_args reads beside it, the settings
+# file and the API key, to the command, which says what to do.
+#   restart_ready <space> <card ID, in upper case> <the space's folder>
+restart_ready() {
+  resume_find "$1" "$2" "$3" fresh || return 1
+  command -v "$HARNESS" >/dev/null 2>&1 || return 1
+  restart_phase "$1" "$2"
 }
 
 # Print the text $1 with the value $3 in place of each {$2} in it. It goes
@@ -203,7 +225,7 @@ restart_in_tab() {
   restart_still "$name" "$card" "$dir" "$kind" || die "$RESTART_WHY Nothing was changed."
   command -v "$HARNESS" >/dev/null 2>&1 ||
     die "'$HARNESS' is not on your PATH, so there is no harness to start the agent in. Install it, or set OCNUS_HARNESS to the one you use. Nothing was changed."
-  restart_phase "$name" "$card"
+  restart_phase "$name" "$card" || die "$RESTART_WHY Nothing was changed."
   cd "$RESUME_FOLDER" 2>/dev/null ||
     die "could not go to $RESUME_FOLDER, where $card's $RESUME_KIND session starts. Nothing was changed."
   profile_args "$RESTART_PROFILE" "$RESTART_SETTINGS" "$name" "$card" "$RESTART_PHASE"
@@ -264,7 +286,7 @@ task_restart() {
   resume_find "$name" "$card" "$dir" fresh || die "$RESUME_WHY Nothing was changed."
   command -v "$HARNESS" >/dev/null 2>&1 ||
     die "'$HARNESS' is not on your PATH, so there is no harness to start the agent in. Install it, or set OCNUS_HARNESS to the one you use. Nothing was changed."
-  restart_phase "$name" "$card"
+  restart_phase "$name" "$card" || die "$RESTART_WHY Nothing was changed."
   resume_profile "$name" "$card" || die "$RESUME_WHY Nothing was changed."
   # The tab is a herdr-core terminal, with the Herdr app open or not.
   core_ready

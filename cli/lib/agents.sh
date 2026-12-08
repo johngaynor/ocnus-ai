@@ -88,10 +88,12 @@
 #     card, named after its question (closes_read). The list's JSON reads it
 #     to say that a Close in the card list is under way.
 #   - So is whether the card's agent is out of date, as outdated: an agent
-#     is in its tab, working, blocked, idle, done or with an error, and the
+#     is in its tab, working, blocked, idle, done or with an error, the
 #     session of the card's phase started on its phase's profile as it was
-#     before it last changed (session_outdated, in sessions.sh). The list
-#     and the log of one card mark it, naming `ocnus task restart`.
+#     before it last changed (session_outdated, in sessions.sh), and `task
+#     restart` would start it afresh: the card has not ended, and has its
+#     task where its phase needs one (restart_ready, in restart.sh). The
+#     list and the log of one card mark it, naming `ocnus task restart`.
 
 # The seconds after a start row in which the agent is still starting.
 AGENT_START_GRACE=15
@@ -439,8 +441,9 @@ card_agent() {
 # close of its build session. So the close `task start` starts for a card's
 # write-up session does not show the card, by then in its build phase, as
 # closing. outdated is 1 when an agent is in the card's tab, seen working,
-# blocked, idle, done or error, and the session of its phase started before
-# the phase's profile last changed (session_outdated, in sessions.sh), and 0
+# blocked, idle, done or error, the session of its phase started before the
+# phase's profile last changed (session_outdated, in sessions.sh), and `task
+# restart` would start it afresh (restart_ready, in restart.sh), and 0
 # otherwise. A card with no row has no agent state, its tab is closed, no
 # close waits for it, and it is not out of date.
 # The space's tabs are read here, once, and the closes that wait. AGENT_NOW
@@ -481,11 +484,14 @@ agents_table() {
     closing=0 waits=ocnus-close-build-$low
     ! write_up_step "$step" || waits=ocnus-close-$low
     case " $AGENT_CLOSING " in *" $waits "* | *" $waits-asked "*) closing=1 ;; esac
-    # An agent in its tab that started on the profile as it was.
+    # An agent in its tab that started on the profile as it was, on a card
+    # that `task restart` would start afresh, since the mark names it.
     outdated=0
     case $AGENT_SEEN in
       working | blocked | idle | done | error)
-        if session_outdated "$name" "$card" "$step"; then outdated=1 AGENT_OUTDATED=$SESSION_PROFILE; fi
+        if session_outdated "$name" "$card" "$step" && restart_ready "$name" "$card" "$dir"; then
+          outdated=1 AGENT_OUTDATED=$SESSION_PROFILE
+        fi
         ;;
     esac
     if [ "$AGENT_JSON" != null ]; then
