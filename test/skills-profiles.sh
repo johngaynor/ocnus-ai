@@ -209,7 +209,7 @@ case_gotchas_skill_names_each_trap_and_its_commit() {
     done
   done <<'EOF'
 declared without a value|bash 5|set -u|Bash 3.2|d33cbbb
-cuts the pipe that feeds it|`grep -q`|pipefail|here-string|c66ac07|fce0697|66255e0|fc4bfb9|4613ae2
+cuts the pipe that feeds it|`grep -q`|pipefail|here-string|c66ac07|fce0697|66255e0|fc4bfb9|4613ae2|32fe825
 character range|locale|valid_group|85bc7c4
 exits 0 on an empty file|jq 1.6|-e|true|ce1734d
 more than 10,000 points|first:|question_cost|test/shared/linear.sh|only some|ae81dcb|4788730
