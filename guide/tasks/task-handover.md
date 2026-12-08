@@ -35,7 +35,7 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   Nothing in ocnus that looks for a pushed branch takes the wip ref for one: `task start`, `task close --task`, the build step's restack and the stack pass all leave it alone.
 - **Then it writes the ocnus attachment on the card in Linear**, released by this machine, and reads it back.
   The attachment says which machine released the card, when, the step its latest hand-off is at and how that step ended, and it carries the card's whole hand-off log.
-  For a build card, it also names each repo of the card's task, with its branch and the commit pushed, or that it had none to push, and whether origin has the branch.
+  For a build card, it also names each repo of the card's task, with its branch and the commit pushed, or that it had none to push, and whether origin has the branch, with the worktree's commit, which the pickup fetches by its hash should GitHub delete the branch.
   A card has one such attachment, at an address of ocnus's own that leads nowhere, so handing the card over again, from any machine, updates it.
 - **Then it records the card's handover on this machine**, a row of the card's own, which `task log` shows as handed over.
   From then on this machine leaves the card alone: `task resume`, `task restart` and `task answer` refuse it, `task asks` no longer lists its question, and neither ocnus's watch on the merges nor the chain starts or wakes anything for it.
@@ -60,10 +60,16 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   It tells such a card by the repos the attachment names.
   Each repo's worktree starts at the commit the handover pushed to `refs/ocnus/wip/<branch>`, fetched from origin, or at its default branch for a repo with nothing pushed.
   A repo whose branch origin has, as once the card waits on its merge, starts from that branch, fetched by its name, or from the commit pushed to the wip ref on top of it, and its branch tracks origin's, as the pr step's push left it.
-  It refuses, changing nothing, a repo the space here does not have, a wip ref that is not at the commit the handover pushed, a branch of the card's name here, or on origin where the handover found none there, and anything at one of the card's names in the space's `tasks/` folder.
-  For a card waiting on its merge, it refuses a branch that origin no longer has, as once its pull request has merged and GitHub deleted the branch, and one that the commit pushed to the wip ref does not go on top of, as once another machine pushed to it.
+  It refuses, changing nothing, a repo the space here does not have, a branch of the card's name here, or on origin where the handover found none there, and anything at one of the card's names in the space's `tasks/` folder.
+  A wip ref moved or deleted by hand since the handover is left as it is, and the worktree starts from the commit the handover pushed, fetched by its hash from wherever origin still has it.
+  When origin has that commit nowhere, it refuses, changing nothing, and says how to push it back from the machine the card came from, whose repo may have it still.
+  What GitHub did to the card's branch since the handover never stops the pickup, since no machine could take the card then.
+  A branch that has moved under the commit pushed to the wip ref, as once its pull request was brought up to date on GitHub, is tracked all the same, and `git pull` brings its commits in.
+  A branch that origin no longer has, as once its pull request has merged and GitHub deleted the branch, leaves the card's branch here tracking nothing, from the commit pushed to the wip ref, or from the commit the handover found on origin's branch, fetched by its hash, which origin keeps in its default branch once the pull request has merged, or in the pull request's own ref.
+  When origin has that commit nowhere, the worktree starts from the default branch, without the card's commits.
+  It says what it found either way, and this machine's watch records the merge once GitHub says it has merged.
   It makes the task before it holds the card in Linear, and removes it, with its branch, when the pickup stops before the card's hand-offs are here.
-  Once the card is held here and its hand-offs are added, it deletes each wip ref from origin, so that a pickup that stops before then leaves the commits there.
+  Once the card is held here and its hand-offs are added, it deletes from origin each wip ref it took its commit from, so that a pickup that stops before then leaves the commits there.
 - **It holds the card on this machine in Linear**: it writes the attachment as held by this machine, and reads it back.
   When the card reads back as held by another machine, as when two machines pick it up at once, it stops, with nothing recorded, no tab opened and no task kept.
 - **It adds the card's hand-offs to this machine's**, in order and each once, so that `task log` shows every hand-off the other machine had.

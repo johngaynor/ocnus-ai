@@ -97,19 +97,28 @@
 # and made, before Linear is written, as a research card's is, and the wip
 # refs are deleted from origin only once the card is held here and its
 # hand-offs are imported, so that a pickup that stops before then leaves
-# the work on origin. Where the handover found no branch of the card's name
+# the work on origin. A wip ref moved or deleted by hand since is left
+# alone, and the commit handed over is taken from wherever origin still has
+# it, by its hash: only one origin has nowhere stops the pickup, saying how
+# to push it back from the machine the card came from, which may have it
+# still. Where the handover found no branch of the card's name
 # on origin, none is pushed under that name and none gets an upstream, so
 # the pr step merges the default branch in before its first push, as it
 # would have on the machine the card came from. A repo whose entry says
 # onOrigin, as once the card waits on its merge, starts from the card's
 # branch on origin, fetched by its name, or from the commit pushed to the
 # wip ref on top of it, and its branch tracks origin's, as the pr step's push
-# left it. The card's latest row, pr needs-human, comes with its log, so
-# ocnus's watch here watches its pull requests from then on, and the one on
-# the machine it came from no longer does. Its tab is
-# named after the task's folder, as `task start` names it, and runs `ocnus
-# task restart <space> <card> --in-tab=build --picked-up=<the machine it
-# came from>`, on the build profile.
+# left it. What GitHub did to that branch since never stops the pickup,
+# which would leave the card where no machine could take it: one moved
+# under the wip commit is tracked all the same, and one deleted, as once
+# its pull request merged, leaves the branch tracking nothing, from the
+# wip commit or from the commit the handover found there, fetched by its
+# hash, with a note. The card's latest row, pr needs-human, comes with its
+# log, so ocnus's watch here watches its pull requests from then on, and the
+# one on the machine it came from no longer does. Its tab is named after the
+# task's folder, as `task start` names it, and runs `ocnus task restart
+# <space> <card> --in-tab=build --picked-up=<the machine it came from>`, on
+# the build profile.
 #
 # The agent's conversation does not travel: the new machine starts a new
 # Claude Code session, which reads the card and its hand-offs. Nor does a
@@ -420,7 +429,8 @@ task_handover() {
   # never under the branch's own name, which the pr step pushes. Each repo of
   # the task goes in the attachment, with the commit pushed, or none, and
   # onOrigin where origin has its branch, as once the card waits on its
-  # merge, which the pickup starts from.
+  # merge, which the pickup starts from, with the worktree's commit, which
+  # the pickup fetches by its hash should GitHub delete the branch.
   if [ "$kind" = build ]; then
     branch=$HANDOVER_BRANCH
     for ((i = 0; i < ${#HANDOVER_WTS[@]}; i++)); do
@@ -439,7 +449,7 @@ task_handover() {
         wip=false
       fi
       repos=$(jq -c --arg repo "${f##*/}" --arg branch "$branch" --arg head "${HANDOVER_HEADS[$i]}" --argjson wip "$wip" \
-        --argjson on "$on" '. + [{repo: $repo, branch: $branch} + (if $wip then {head: $head} else {} end) + {wip: $wip}
+        --argjson on "$on" '. + [{repo: $repo, branch: $branch} + (if $wip or $on then {head: $head} else {} end) + {wip: $wip}
           + (if $on then {onOrigin: true} else {} end)]' <<< "$repos") ||
         die "could not put $card's attachment together, so $card was not handed over. Its build session was put away, as said above: run this again."
     done
@@ -487,7 +497,7 @@ task_handover() {
 task_pickup() {
   local name=${1:-} card=${2:-} dir me meta from released took at log back n=0 held
   local kind='' task='' tdir='' folder='' tab='' repo='' repos=() sep=$'\x1f' wips='[]' branch='' i=0 got=''
-  local rname='' rbranch='' rwip='' rhead='' ron='' path='' found='' names=() wipped=() heads=() ons=() onany=0
+  local rname='' rbranch='' rwip='' rhead='' ron='' path='' found='' names=() wipped=() heads=() ons=() gone=() keep=() onany=0 out='' rc=0
   [ "$#" -le 2 ] || die "$PICKUP_USAGE"
   dir=$(space_dir "$name")
   card=$(handoff_card "$name" "$card" pickup) || exit 1
@@ -563,7 +573,7 @@ task_pickup() {
       [ -z "$branch" ] || [ "$rbranch" = "$branch" ] ||
         die "$card's attachment in Linear names two branches, $branch and $rbranch, where a task has one. Look at $card in Linear. Nothing was changed."
       branch=$rbranch
-      if [ "$rwip" = 1 ] && ! [[ $rhead =~ $HANDOVER_COMMIT_RE ]]; then
+      if { [ "$rwip" = 1 ] || [ "$ron" = 1 ]; } && ! [[ $rhead =~ $HANDOVER_COMMIT_RE ]]; then
         die "$card's attachment in Linear names no commit ocnus can read for $rname. Look at $card in Linear. Nothing was changed."
       fi
       found=''
@@ -589,31 +599,79 @@ task_pickup() {
     # which task_make's undo would delete, and on origin in a repo whose
     # entry has no onOrigin, where the card's branch was never pushed. In a
     # repo whose entry has onOrigin, origin's branch is the card's own, and
-    # it is fetched by its name, so that one deleted on origin since, as
-    # once its pull request has merged, stops the pickup.
+    # it is fetched by its name. What happened to it on GitHub since the
+    # handover never stops the pickup, since no machine could take the card
+    # then, and no watch would record its merge: only a repo whose origin
+    # cannot be asked does, which a pickup run again gets past.
     task_bases '' "${repos[@]}"
     for ((i = 0; i < ${#repos[@]}; i++)); do
+      gone[$i]=0 keep[$i]=0
       ! resolves "${repos[$i]}" "refs/heads/$branch" || die "branch '$branch' already exists in ${names[$i]}"
       if [ "${ons[$i]}" != 1 ]; then
         ! resolves "${repos[$i]}" "refs/remotes/origin/$branch" || die "branch '$branch' already exists in ${names[$i]}"
         continue
       fi
+      out=$(git -C "${repos[$i]}" ls-remote origin "refs/heads/$branch" 2>&1) ||
+        die "could not ask origin in ${names[$i]} whether it still has $card's branch $branch: $out. Nothing was changed: run this again."
+      if [ -z "$(awk -v ref="refs/heads/$branch" '$2 == ref { print $1; exit }' <<< "$out")" ]; then
+        gone[$i]=1
+        continue
+      fi
       git -C "${repos[$i]}" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" ||
-        die "could not fetch $card's branch $branch in ${names[$i]} from origin (git says why above), where $from left it waiting on its merge: its pull request may have merged since, and its branch been deleted. Look at it on GitHub. Nothing was changed."
+        die "could not fetch $card's branch $branch in ${names[$i]} from origin (git says why above). Nothing was changed: run this again."
     done
+    # Each repo's base: the commit pushed to the wip ref, where there is
+    # one; else, where origin has the card's branch, that branch; else, where
+    # GitHub deleted it, as once its pull request merged, the commit the
+    # handover found there, fetched by its hash, which origin still has in
+    # its default branch once the pull request merged, or in the pull
+    # request's own ref; else the default branch, which task_bases found.
     for ((i = 0; i < ${#repos[@]}; i++)); do
-      [ "${ons[$i]}" != 1 ] || TASK_BASES[$i]=origin/$branch
-      [ "${wipped[$i]}" = 1 ] || continue
-      git -C "${repos[$i]}" fetch -q origin "refs/ocnus/wip/$branch" ||
-        die "could not fetch $card's work in ${names[$i]} from refs/ocnus/wip/$branch on origin (git says why above). Nothing was changed."
-      got=$(git -C "${repos[$i]}" rev-parse -q --verify 'FETCH_HEAD^{commit}') || got=''
-      [ "$got" = "${heads[$i]}" ] ||
-        die "origin's refs/ocnus/wip/$branch in ${names[$i]} is not at the commit $from pushed, ${heads[$i]}, but at ${got:-no commit}, so $card's work there is not as it was handed over. Look at it on origin. Nothing was changed."
-      # The commits pushed go on top of origin's branch, as a fast-forward
-      # would take them, or not at all.
-      [ "${ons[$i]}" != 1 ] || git -C "${repos[$i]}" merge-base --is-ancestor "refs/remotes/origin/$branch" "$got" 2>/dev/null ||
-        die "origin's $branch in ${names[$i]} has commits that the commit $from pushed to refs/ocnus/wip/$branch does not have, so $card's work there does not go on top of it: its branch changed on origin since $card was handed over. Look at it on GitHub. Nothing was changed."
-      TASK_BASES[$i]=$got
+      if [ "${wipped[$i]}" = 1 ]; then
+        got='' rc=0
+        if git -C "${repos[$i]}" fetch -q origin "refs/ocnus/wip/$branch" 2>/dev/null; then
+          got=$(git -C "${repos[$i]}" rev-parse -q --verify 'FETCH_HEAD^{commit}') || got=''
+        else
+          # A wip ref origin no longer has is one deleted by hand; any other
+          # failure is origin's, which a pickup run again gets past.
+          git -C "${repos[$i]}" ls-remote --exit-code origin "refs/ocnus/wip/$branch" >/dev/null || rc=$?
+          [ "$rc" = 2 ] ||
+            die "could not fetch $card's work in ${names[$i]} from refs/ocnus/wip/$branch on origin (git says why above). Nothing was changed: run this again."
+        fi
+        # A wip ref moved or deleted by hand since the handover would leave
+        # the card where no machine could take it, so the commit handed over
+        # is taken from wherever origin still has it, by its hash, and the
+        # ref, which holds no handover of this card's now, is left alone.
+        # Where origin has it nowhere, the machine it came from may have it
+        # still, and the pickup stops, saying how to push it back.
+        if [ "$got" != "${heads[$i]}" ]; then
+          resolves "${repos[$i]}" "${heads[$i]}" ||
+            { git -C "${repos[$i]}" fetch -q origin "${heads[$i]}" 2>/dev/null && resolves "${repos[$i]}" "${heads[$i]}"; } ||
+            die "origin's refs/ocnus/wip/$branch in ${names[$i]} is not at the commit $from pushed, ${heads[$i]}, but at ${got:-no commit}, and origin has that commit nowhere else, so $card's work there is not on origin. On $from, its repo may have it still: push it back there with git push origin ${heads[$i]}:refs/ocnus/wip/$branch, then run this again. Nothing was changed."
+          say "  note      ${names[$i]}: origin's refs/ocnus/wip/$branch is at ${got:-no commit}, not at the commit $from pushed, ${heads[$i]}, which origin still has elsewhere: $branch here starts from it, and the wip ref is left as it is"
+          got=${heads[$i]} keep[$i]=1
+        fi
+        TASK_BASES[$i]=$got
+        # The commits pushed go on top of origin's branch. Where it has moved
+        # since, as once its pull request was brought up to date on GitHub,
+        # the branch here starts from them all the same and tracks origin's,
+        # and git pull brings origin's in.
+        if [ "${ons[$i]}" = 1 ] && [ "${gone[$i]}" = 0 ] &&
+            ! git -C "${repos[$i]}" merge-base --is-ancestor "refs/remotes/origin/$branch" "$got" 2>/dev/null; then
+          say "  note      ${names[$i]}: origin's $branch has commits that the commit $from pushed does not have, as once its pull request was brought up to date on GitHub: $branch here starts from $from's commit and tracks origin's, and git pull brings them in"
+        fi
+      elif [ "${ons[$i]}" = 1 ] && [ "${gone[$i]}" = 0 ]; then
+        TASK_BASES[$i]=origin/$branch
+      elif [ "${ons[$i]}" = 1 ]; then
+        if resolves "${repos[$i]}" "${heads[$i]}" ||
+            { git -C "${repos[$i]}" fetch -q origin "${heads[$i]}" 2>/dev/null && resolves "${repos[$i]}" "${heads[$i]}"; }; then
+          TASK_BASES[$i]=${heads[$i]}
+        else
+          say "  note      ${names[$i]}: origin has neither $branch nor $from's commit of it, ${heads[$i]}, so its worktree starts from ${TASK_BASES[$i]}, without $card's commits: its pull request on GitHub, or $from's repo, may have them still"
+        fi
+      fi
+      [ "${gone[$i]}" = 0 ] ||
+        say "  note      ${names[$i]}: origin no longer has $branch, as once its pull request has merged and GitHub deleted the branch, so $branch here tracks nothing, and ocnus's watch here records the merge once GitHub says it has merged"
     done
     # Until the card's hand-offs are here, any failure removes the task and
     # its branch again (task_make), and the work stays on origin.
@@ -626,7 +684,7 @@ task_pickup() {
     # task_make makes each branch with no upstream, as task start does. One
     # origin has tracks it, as the pr step's push would have set it.
     for ((i = 0; i < ${#repos[@]}; i++)); do
-      [ "${ons[$i]}" = 1 ] || continue
+      [ "${ons[$i]}" = 1 ] && [ "${gone[$i]}" = 0 ] || continue
       git -C "${repos[$i]}" branch -q --set-upstream-to="origin/$branch" "$branch" ||
         die "could not set $branch in ${names[$i]} to track origin/$branch (git says why above); the task was not made"
       say "  upstream  ${names[$i]}: $branch tracks origin/$branch"
@@ -685,7 +743,7 @@ task_pickup() {
   # here either way.
   if [ "$kind" = build ]; then
     for ((i = 0; i < ${#repos[@]}; i++)); do
-      [ "${wipped[$i]}" = 1 ] || continue
+      [ "${wipped[$i]}" = 1 ] && [ "${keep[$i]}" = 0 ] || continue
       if git -C "${repos[$i]}" push -q origin ":refs/ocnus/wip/$branch"; then
         say "  ${names[$i]}: deleted refs/ocnus/wip/$branch on origin, as its commits are on $branch here"
       else
