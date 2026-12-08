@@ -88,6 +88,9 @@ Usage:
                                        card is in, and continue its agent's Claude Code session there,
                                        with the message when one is given (--no-focus: open its tab
                                        without Herdr showing it)
+  ocnus task restart <space> <card>    end the card's Claude Code session in its tab once its agent's
+                                       turn has ended, and start a fresh session there on the
+                                       profile its phase has now, carrying on from its latest hand-off
   ocnus task finish <space> <card>     end a task whose work has merged: remove its worktrees,
                                        its branch in each repo and its folder, and close its tab
   ocnus task merges [--once | --wake]  ocnus's watch on the merges: record the merge of each card
