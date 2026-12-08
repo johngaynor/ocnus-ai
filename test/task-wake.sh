@@ -190,6 +190,7 @@ case_task_merges_starts_an_exited_agent_again() {
   for api in CONFLICTING CLOSED; do
     forget_wakes
     agent_in_tab shell
+    callers_afresh
     wake_pass "$api"
     want=$WAKE_CONFLICT
     [ "$api" = CONFLICTING ] || want=$WAKE_CLOSED
@@ -198,6 +199,10 @@ case_task_merges_starts_an_exited_agent_again() {
       "send t1 ocnus task build demo ABC-1 --continue '"*) ;;
       *) fail "with api $api, did not start the agent again with task build --continue: $sent $MERGES_OUT"; continue ;;
     esac
+    # The watch runs in a terminal of its own, t9, whose identity the command
+    # goes without, since hc would mark it as a message from t9.
+    [ "$(send_callers)" = 'send t1 -' ] ||
+      fail "with api $api, typed the command with the identity of the watch's terminal: $(send_callers)"
     # What the shell runs, word by word.
     got=$(ocnus() { printf '%s\n' "$@"; }; eval "${sent#send t1 }")
     [ "$got" = "$(printf '%s\n' task build demo ABC-1 --continue "$want")" ] ||
@@ -210,13 +215,15 @@ case_task_merges_starts_an_exited_agent_again() {
     forget_wakes
     agent_in_tab shell
     hc_forget
-    : > "$TMP/herdr-calls.log"
+    : > "$TMP/herdr-calls.log"; callers_afresh
     wake_pass "$api"
     want=$WAKE_CONFLICT
     [ "$api" = CONFLICTING ] || want=$WAKE_CLOSED
     sent=$(sends)
     [ "$sent" = "send t1 '$REPO/cli/ocnus' task resume 'demo' ABC-1 --in-tab -- '$want'" ] ||
       fail "with api $api, did not resume the parked card in its tab's shell: $sent $MERGES_OUT"
+    [ "$(send_callers)" = 'send t1 -' ] ||
+      fail "parked, with api $api, typed the command with the identity of the watch's terminal: $(send_callers)"
     [ -z "$(resume_runs)" ] && [ -z "$(tabs_asked)" ] || fail "with api $api, opened a tab for a card whose tab is open: $(tabs_asked) $(resume_runs)"
     case $MERGES_OUT in *"so its agent is resumed in its tab abc-1-x, in t1, where only its shell was running"*) ;;
       *) fail "with api $api, did not say it resumed the agent in the tab's shell: $MERGES_OUT" ;; esac
@@ -301,7 +308,8 @@ case_task_merges_wakes_again_when_hc_refuses_the_send() {
   : > "$TMP/hc-send-fails"
   wake_pass CONFLICTING
   [ "$(sends)" = "send t1 $WAKE_CONFLICT" ] || fail "did not try to wake the agent: $(sends) $MERGES_OUT"
-  case $MERGES_OUT in *'could not wake'*) ;; *) fail "did not say it could not wake the agent: $MERGES_OUT" ;; esac
+  case $MERGES_OUT in *'could not wake its agent in t1 (the terminal did not take the text)'*) ;;
+    *) fail "did not say it could not wake the agent, and hc's reason: $MERGES_OUT" ;; esac
   [ ! -e "$(abc1_woke)" ] || fail "noted a wake hc refused: $(cat "$(abc1_woke)")"
   rm "$TMP/hc-send-fails"
   wake_pass CONFLICTING

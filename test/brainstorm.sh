@@ -851,10 +851,13 @@ case_brainstorm_close_ends_a_chat_for_good() {
   [ "$(chat_rows | grep -c chB)" = 1 ] || fail "recorded a chat being closed again: $(chat_rows)"
   ! hc_calls | grep -Eq '^(label|keep) t5( |$)' || fail "changed a chat being closed: $(hc_calls)"
   sqlite3 "$HOME/.config/ocnus/ocnus.db" "update brainstorm set closing = 0 where id = 'chB';"
-  # Idle: /exit, and no kill.
+  # Idle: /exit, and no kill. Run from another chat, t6, /exit goes without
+  # that chat's identity, which hc would mark it with as a message from t6.
   sleep_until hc-sent-t4
-  out=$("$E" brainstorm demo --close chA --json 2>"$TMP/err") || fail "brainstorm --close exited non-zero: $(cat "$TMP/err")"
+  callers_afresh
+  out=$(HC_TERMINAL_ID=t6 "$E" brainstorm demo --close chA --json 2>"$TMP/err") || fail "brainstorm --close exited non-zero: $(cat "$TMP/err")"
   hc_calls | grep -qx 'send t4 /exit' || fail "did not send the idle chat /exit: $(hc_calls)"
+  [ "$(send_callers)" = 'send t4 -' ] || fail "sent /exit with the identity of the chat it ran in: $(send_callers)"
   ! hc_calls | grep -q '^kill t4' || fail "killed an idle chat that exited: $(hc_calls)"
   [ "$(listed "$out")" = '[["chB","t5","brainstorm: new"],["chC","t6","brainstorm: new"]]' ] || fail "did not answer with the chats left: $out"
   [ "$(chat_rows | cut -d '|' -f 1 | tr '\n' ' ')" = 'chB chC ' ] || fail "did not forget the chat it closed: $(chat_rows)"

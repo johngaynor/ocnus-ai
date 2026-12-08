@@ -828,12 +828,15 @@ brainstorm_new() {
 
 # --- ending a chat ------------------------------------------------------------
 
-# Send the chat in terminal $1 /exit, as hc_cmd would, but as hc itself and
-# not a shell that runs it, so that $! names the hc that waits, and stopping
-# that stops the send. It takes this shell's place (exec), so it is only for
-# the background: brainstorm_send_exit <terminal> &
+# Send the chat in terminal $1 /exit, as hc_send_command would, as a command,
+# without HC_TERMINAL_ID, so that Claude Code reads it as /exit and not as
+# a message from the terminal this runs in, such as another chat's. It runs
+# hc itself and not a shell that runs it, so that $! names the hc that
+# waits, and stopping that stops the send. It takes this shell's place
+# (exec), so it is only for the background: brainstorm_send_exit <terminal> &
 brainstorm_send_exit() {
   without_claude_session
+  unset HC_TERMINAL_ID
   if command -v hc >/dev/null 2>&1; then exec hc send "$1" /exit; fi
   exec "$BIN_DIR/hc" send "$1" /exit
 }

@@ -203,7 +203,7 @@ resume_profile() {
 #   resume_open <space> <card ID, in upper case> <the space's folder> <message>
 RESUME_TERMINAL='' RESUME_HOW=''
 resume_open() {
-  local name=$1 card=$2 dir=$3 msg=$4 t text
+  local name=$1 card=$2 dir=$3 msg=$4 t text why=''
   RESUME_TERMINAL='' RESUME_HOW='' RESUME_WHY=''
   case $AGENT_SEEN in
     closed)
@@ -228,8 +228,11 @@ resume_open() {
       }
       text="$(sh_quote "$REPO/cli/ocnus") task resume $(sh_quote "$name") $card --in-tab --"
       [ -z "$msg" ] || text="$text $(sh_quote "$msg")"
-      hc_cmd send "$t" "$text" >/dev/null 2>&1 || {
-        RESUME_WHY="could not type the command into $t, in $card's tab $AGENT_TAB."
+      # As a command, so that the shell gets it as typed whatever terminal
+      # this runs in (hc_send_command).
+      why=$(hc_send_command "$t" "$text" 2>&1 >/dev/null) || {
+        why=$(hc_reason "$why")
+        RESUME_WHY="could not type the command into $t, in $card's tab $AGENT_TAB${why:+: $why}."
         return 1
       }
       RESUME_TERMINAL=$t RESUME_HOW="in its tab $AGENT_TAB, in $t, where only its shell was running"
