@@ -850,8 +850,9 @@ stand_sql() {
 #     whatever the agent of its write-up phase is doing
 #   - needs-human  its agent is blocked on a prompt in its tab
 #   - stuck        its agent has any other state, as the log says it: it hit
-#                  an error, stopped without handing off or is not running,
-#                  or a pull request of the card's is closed, in conflict or
+#                  an error, stopped without handing off, is not running or
+#                  is still working 10 minutes after it asked, or a pull
+#                  request of the card's is closed, in conflict or
 #                  unwatched; or its step failed
 #   - ready        it waits on the human at pr, and ocnus's watch says its
 #                  pull requests are ready to merge (the agents table's ready)
