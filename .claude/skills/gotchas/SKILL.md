@@ -96,6 +96,16 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
   The hc stand-in in `test/helpers/herdr.sh` refuses such a name as hc does, so a case that starts one fails.
   (ed79baf)
 
+## Tests
+
+- **Removing a stand-in from `$TMP/bin` leaves a real command of that name in `/usr/bin` or `/bin` on the case's PATH.**
+  A case's PATH is `$TMP/bin:/usr/bin:/bin`, so `rm -f "$TMP/bin/gh"` means that gh is not installed only on a machine with no `gh` there.
+  On a Mac, `gh` is in `/opt/homebrew/bin`, off that PATH, so `case_pr_check_says_what_to_run_when_github_cannot_be_asked` passed there.
+  CI's `ubuntu-latest` runner has a real, signed-out `gh` in `/usr/bin`, so `pr check` found it and said gh was not signed in, the test job failed, and no merge build was published.
+  A stand-in removed for a tool the runner does not ship yet, as `glab` is today, passes only until it does.
+  Hide the command with `hide_cmd` from `test/helpers/tools.sh`, which leaves it off the PATH even when it is in `/usr/bin` or `/bin`, and put the PATH back to `$TMP/bin:/usr/bin:/bin` before a stand-in of that name comes back, as that case in `test/pr.sh` does.
+  (21a5a3c)
+
 ## Adding a trap
 
 A commit that fixes a bug caused by a trap of this kind adds the trap here, with its commit: a bug in code that works on one bash, jq, locale or machine and fails on another, or that `pipefail`, Linear's cap or hc turns into a failure.
