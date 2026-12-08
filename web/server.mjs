@@ -23,16 +23,18 @@
 //     Each runs the copy of cli/ocnus that --ocnus names, with no shell, and
 //     one run answers every request for its route that comes while it runs.
 //     When ocnus fails, the answer is 502 and {"error": "<what it said>"}.
-//   - POST /api/answer, with the JSON {space, card, question, answer}: runs
+//   - POST /api/answer, with the JSON {space, card, question, answer}, and
+//     "confirmed": true for an answer the page asks to confirm: runs
 //     `ocnus task answer <space> <card> <question> <answer>` on the same
 //     copy, with no shell and the answer as one argument, and waits for it
 //     as the Needs you mod does, up to 2 minutes. It answers 200 and
 //     {"said": "<what ocnus said>"} once ocnus has taken the answer, and 502
 //     with what it said when ocnus refused it or could not deliver it. It
 //     takes only a space that `ocnus space ls --json` lists and a card that
-//     is a card's ID, and refuses merge and allow from now on, which the page
-//     does not give yet, and anything else wrong with a 4xx and why, having
-//     run no task answer.
+//     is a card's ID, and merge and allow from now on, which are hard to
+//     take back, only with "confirmed": true, which the page sends once the
+//     human has confirmed what each covers. It refuses anything else wrong
+//     with a 4xx and why, having run no task answer.
 //   - GET /, and /<name>.html, .js or .css: that file of web/page/, and no
 //     file anywhere else.
 //
@@ -85,9 +87,11 @@ const MAX_BODY = 64 * 1024;
 // prompt. The letters are spelled out, so that no locale lets more through.
 const CARD = /^[A-Za-z][A-Za-z0-9]*-[0-9]+$/;
 const QUESTION = /^[A-Za-z0-9]+$/;
-// The answers the page does not give yet, which wait for a confirm: a merge,
-// and a permission prompt's allow from now on. view.js has them too.
-const LATER = new Set(["merge", "allow from now on"]);
+// The answers taken only with "confirmed": true, which the page sends once
+// the human has confirmed what each covers: a merge, which merges each of
+// the card's open pull requests, and a permission prompt's allow from now
+// on, which adds the rules its suggestions name. view.js has them too.
+const CONFIRM = new Set(["merge", "allow from now on"]);
 // A control character `task answer` refuses: any but a tab or a line break.
 const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/;
 // How often to see whether `ocnus web` is still there, to end with it.
@@ -288,7 +292,9 @@ function bodyOf(req) {
 
 // The question and the answer a request's body gives,
 // {space, card, question, answer}, with the spaces around the answer left
-// out, or what is wrong with it, as text.
+// out, or what is wrong with it, as text. An answer of CONFIRM, however it is
+// spaced or capitalized, is taken only with "confirmed": true, and goes to
+// task answer as CONFIRM has it.
 function questionOf(text) {
   let v;
   try {
@@ -302,11 +308,15 @@ function questionOf(text) {
   }
   if (!CARD.test(v.card)) return `'${v.card}' is not a card ID like ABC-122. Nothing was sent.`;
   if (!QUESTION.test(v.question)) return `'${v.question}' is not a question's id. Nothing was sent.`;
-  const answer = v.answer.trim();
+  let answer = v.answer.trim();
   if (!answer) return "the answer is empty. Nothing was sent.";
   if (CONTROL.test(answer)) return "the answer has a control character in it. Give plain text. Nothing was sent.";
-  if (LATER.has(answer.replace(/\s+/g, " ").toLowerCase())) {
-    return `the page does not answer ${answer} yet: answer it at the Mac, in Herdr or with ocnus task answer. Nothing was sent.`;
+  const plain = answer.replace(/\s+/g, " ").toLowerCase();
+  if (CONFIRM.has(plain)) {
+    if (v.confirmed !== true) {
+      return `${answer} is taken only once it is confirmed, with "confirmed": true, as the page sends it once you confirm what it covers. Nothing was sent.`;
+    }
+    answer = plain;
   }
   return { space: v.space, card: v.card, question: v.question, answer };
 }

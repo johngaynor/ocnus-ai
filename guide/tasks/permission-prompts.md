@@ -24,7 +24,7 @@ One of them answered in the tab stays in the list until the other is answered to
 - **The hook.**
   `task new` and `task build` give it as a `PermissionRequest` hook for every tool, in the one `--settings=` they give `claude`, with a week to wait.
   Claude Code runs it with the tool and its input on stdin, and takes the decision it prints as the prompt's answer.
-  The question's file holds its id, the card, when it was asked, the tool, the text, whether the prompt came with suggestions for allowing it from now on, the hook's own process and its terminal, from `HC_TERMINAL_ID`.
+  The question's file holds its id, the card, when it was asked, the tool, the text, whether the prompt came with suggestions for allowing it from now on, the rules those would add, as text, as [`task asks`](task-asks.md) gives them, the hook's own process and its terminal, from `HC_TERMINAL_ID`.
   The file is readable by you alone, since the text copies a command.
   Then the hook looks every second: at `hc`, for whether its terminal is still blocked, and for an answer.
   `task answer` leaves the option as `<id>.answer`.

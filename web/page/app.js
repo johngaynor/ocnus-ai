@@ -13,6 +13,12 @@
 // lists the question; and when ocnus refused it, or it could not be sent,
 // what was said, with its buttons, rows or box back. The questions are read
 // again as soon as an answer has ended.
+//
+// Merge and allow from now on are hard to take back, so their buttons send
+// nothing: each opens a confirm in place of the question's buttons, which
+// names what it covers (view.js). Confirm there sends the answer with
+// "confirmed": true, which the server needs for either, and Cancel puts the
+// buttons back and sends nothing.
 import { ASKS_MS, CARDS_MS, gone, heading, list, titlesOf } from "./view.js";
 
 // Every request to /api/ carries it, or the server refuses it (server.mjs).
@@ -32,6 +38,9 @@ const given = new Map();
 // The own words typed in each question's box and not sent yet, by keyOf, so
 // that a redraw keeps them.
 const drafts = new Map();
+// The answer whose confirm is open for each question, by keyOf: merge or
+// allow from now on, until it is confirmed or cancelled.
+const confirming = new Map();
 
 // What the server answers at path, as JSON, or an Error with what it said.
 async function read(path, init = {}) {
@@ -53,7 +62,7 @@ const keyOfArticle = (a) => `${a.dataset.space}/${a.dataset.card}/${a.dataset.qu
 // typed in is left alone. When it has, each box gets its own words back, and
 // the one being typed in its caret.
 function drawList() {
-  const html = list(asks, titles, given);
+  const html = list(asks, titles, given, confirming);
   if (html === shown) return;
   const el = document.getElementById("list");
   const active = document.activeElement;
@@ -87,6 +96,7 @@ function draw() {
 function forget() {
   for (const key of gone(asks, given.keys())) if (given.get(key).state !== "sending") given.delete(key);
   for (const key of gone(asks, drafts.keys())) drafts.delete(key);
+  for (const key of gone(asks, confirming.keys())) confirming.delete(key);
 }
 
 async function readAsks() {
@@ -127,12 +137,13 @@ async function readTitles() {
 }
 
 // Answer the question of the article with the answer, shown as label, by
-// posting it to /api/answer. A question being sent, or sent, takes no second
-// answer.
-async function answer(article, value, label) {
+// posting it to /api/answer, with "confirmed": true when it comes from a
+// confirm. A question being sent, or sent, takes no second answer.
+async function answer(article, value, label, confirmed = false) {
   const key = keyOfArticle(article);
   const was = given.get(key)?.state;
   if (was === "sending" || was === "sent") return;
+  confirming.delete(key);
   given.set(key, { state: "sending", label });
   draw();
   try {
@@ -141,6 +152,7 @@ async function answer(article, value, label) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         space: article.dataset.space, card: article.dataset.card, question: article.dataset.question, answer: value,
+        ...(confirmed ? { confirmed: true } : {}),
       }),
     });
     given.set(key, { state: "sent", label });
@@ -153,10 +165,22 @@ async function answer(article, value, label) {
 }
 
 const listEl = document.getElementById("list");
+// A button that answers sends its answer, and one of a confirm's Confirm
+// sends it confirmed. Merge and Allow from now on open their confirm, and
+// Cancel closes it, each sending nothing.
 listEl.addEventListener("click", (e) => {
-  const button = e.target.closest("button[data-answer]");
+  const button = e.target.closest("button[data-answer], button[data-confirm], button[data-cancel]");
   const article = button?.closest("article");
-  if (article) answer(article, button.dataset.answer, button.dataset.label);
+  if (!article) return;
+  if (button.dataset.confirm !== undefined) {
+    confirming.set(keyOfArticle(article), button.dataset.confirm);
+    draw();
+  } else if (button.dataset.cancel !== undefined) {
+    confirming.delete(keyOfArticle(article));
+    draw();
+  } else {
+    answer(article, button.dataset.answer, button.dataset.label, button.dataset.confirmed === "true");
+  }
 });
 listEl.addEventListener("submit", (e) => {
   e.preventDefault();

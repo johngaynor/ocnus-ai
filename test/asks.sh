@@ -302,9 +302,11 @@ case_asks_lists_each_question() {
   [ "$secs" -ge 600 ] && [ "$secs" -lt 660 ] || fail "the approval was asked 10 minutes ago, not $secs seconds"
   secs=$(ask_of ABC-2 .seconds)
   [ "$secs" -ge 7200 ] && [ "$secs" -lt 7260 ] || fail "the choice was asked 2 hours ago, not $secs seconds"
-  # Only a permission prompt names a tool, and only a merge its pull requests.
-  [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | [has("tool"), has("pulls")]]')" = '[[false,false],[false,false],[false,true]]' ] ||
-    fail "a question has a tool or pull requests that is not its kind's: $ASKS"
+  # Only a permission prompt names a tool and its rules, and only a merge its
+  # pull requests.
+  [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | [has("tool"), has("rules"), has("pulls")]]')" = \
+    '[[false,false,false],[false,false,false],[false,false,true]]' ] ||
+    fail "a question has a tool, rules or pull requests that is not its kind's: $ASKS"
 
   out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero: $out"
   case $out in "Questions waiting on you in 'demo', oldest first"*) ;; *) fail "no heading: $out" ;; esac
@@ -466,7 +468,7 @@ case_asks_lists_a_permission_prompt() {
   [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | has("pulls")]')" = '[false,false]' ] ||
     fail "a permission prompt has pull requests: $ASKS"
   [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | keys] | add | unique')" = \
-    '["at","card","id","kind","options","parked","running","seconds","step","summary","text","tool","words"]' ] ||
+    '["at","card","id","kind","options","parked","rules","running","seconds","step","summary","text","tool","words"]' ] ||
     fail "a permission prompt has other fields than the list's: $ASKS"
   [[ $with =~ ^p[0-9a-f]{8}$ ]] || fail "the prompt's id is not p and eight hex digits: $with"
   # The question copies a command, so only the human can read it.
@@ -510,6 +512,57 @@ case_asks_lists_a_permission_prompt() {
   [ "$ASKS" = '{"space":"demo","questions":[]}' ] || fail "lists a prompt whose terminal is not blocked: $ASKS"
   hold_stop "$pid5"
   [ ! -e "$ASKS_HOME" ] || fail "the folder of questions is left behind: $(asks_files)"
+}
+
+# A permission prompt keeps the rules its suggestions would add, as text, for
+# a confirm to show before allow from now on: a rule as its tool and what it
+# covers, or its tool alone, a mode as `mode <mode>`, a folder as
+# `folder <path>`, a rule that would be denied or asked about with that
+# word first, and a suggestion of any other kind with its kind first, as
+# none is left out. --json gives them as rules, empty for a prompt that came
+# with no suggestions, and the text lists them in a from now on: line under
+# the options. What Claude Code suggested is still not kept as it was.
+case_asks_gives_a_prompts_rules() {
+  asks_demo
+  core_terminals abc-4-x:t4 abc-5-x:t5 abc-6-x:t6
+  hc_term t4 blocked permission
+  hc_term t5 blocked permission
+  hc_term t6 blocked permission
+  local one many none pids out
+  hold_start ABC-4 t4 "$(permission_input 'npm test -- asks' "$SUGGESTIONS")"
+  one=$HOOK_ID pids=$HOOK_PID
+  hold_start ABC-5 t5 "$(permission_input 'npm test' '[
+    {"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"npm test:*"},{"toolName":"WebFetch"},
+      {"toolName":"Read","ruleContent":""},"not a rule",{"ruleContent":"no tool"}],"behavior":"allow","destination":"localSettings"},
+    {"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"rm -rf:*"}],"behavior":"deny","destination":"session"},
+    {"type":"setMode","mode":"acceptEdits","destination":"session"},
+    {"type":"addDirectories","directories":["/tmp/build","/tmp/out"],"destination":"session"},
+    {"type":"removeDirectories","directories":["/tmp/old"],"destination":"session"},
+    {"type":"replaceRules","destination":"session"},
+    "not a suggestion"]')"
+  many=$HOOK_ID pids="$pids $HOOK_PID"
+  hold_start ABC-6 t6 "$(permission_input 'git status')"
+  none=$HOOK_ID pids="$pids $HOOK_PID"
+  # shellcheck disable=SC2086
+  [ -n "$one" ] && [ -n "$many" ] && [ -n "$none" ] || { hold_stop $pids; return; }
+  asks_json
+  [ "$(ask_of ABC-4 '[.options, .rules]')" = '[["allow","refuse","allow from now on"],["Bash(npm test:*)"]]' ] ||
+    fail "a prompt's rule is not given as text: $(ask_of ABC-4 .)"
+  [ "$(ask_of ABC-5 .rules)" = '["Bash(npm test:*)","WebFetch","Read","deny Bash(rm -rf:*)","mode acceptEdits","folder /tmp/build","folder /tmp/out","removeDirectories /tmp/old","replaceRules"]' ] ||
+    fail "a prompt's suggestions of each kind are not given as text: $(ask_of ABC-5 .rules)"
+  [ "$(ask_of ABC-6 '[.options, .rules]')" = '[["allow","refuse"],[]]' ] ||
+    fail "a prompt with no suggestions does not give an empty list of rules: $(ask_of ABC-6 .)"
+
+  out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero: $out"
+  [ "$(grep -A3 -F "ABC-4  permission  $one" <<<"$out" | sed -n 3,4p)" = '    options: allow | refuse | allow from now on
+    from now on: Bash(npm test:*)' ] || fail "the from now on: line is not under the options: $out"
+  grep -qxF '    from now on: Bash(npm test:*), WebFetch, Read, deny Bash(rm -rf:*), mode acceptEdits, folder /tmp/build, folder /tmp/out, removeDirectories /tmp/old, replaceRules' <<<"$out" ||
+    fail "the text does not list every rule of a prompt: $out"
+  [ "$(grep -c 'from now on:' <<<"$out")" = 2 ] || fail "a prompt with no suggestions has a from now on: line: $out"
+  ! grep -rqE 'transcript|session_id|permission_suggestions|destination|localSettings|Run the tests' "$ASKS_HOME" ||
+    fail "the hook kept more than the question and its rules: $(cat "$ASKS_HOME"/demo/*/*.json)"
+  # shellcheck disable=SC2086
+  hold_stop $pids
 }
 
 # What the list says a prompt would do, for tools other than Bash: the file

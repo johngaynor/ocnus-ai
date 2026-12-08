@@ -2,8 +2,9 @@
 # anything, the server it starts on 127.0.0.1 and the tailscale serve in
 # front of it, and that Ctrl-C ends both; the server's routes
 # (web/server.mjs); and what the page shows (web/page/). What the page shows
-# is worked out in view.js, which imports nothing, so node runs it here. No
-# case reaches Tailscale: a stand-in tailscale answers status from a file,
+# is worked out in view.js, which imports nothing, so node runs it here, and
+# app.js, which opens a confirm and sends an answer, runs in node on a
+# stand-in page and server. No case reaches Tailscale: a stand-in tailscale answers status from a file,
 # and its serve logs its arguments and runs until it is killed. The whole
 # suite runs with no tailscale on its PATH, so the other areas show that
 # every other command works without it. Sourced by test/run.sh.
@@ -503,10 +504,8 @@ and ship it]' ] || fail "words with a line break did not go as one argument: $(o
 # request: without the page's header; from another site's page, whose Origin
 # names another server, or none; that is not JSON, or does not give the
 # space, the card, the question and the answer, each as text; whose card is
-# not a card's ID, or question not a question's id; whose answer is empty or
-# has a control character in it; or whose answer is merge or allow from now
-# on, which the page does not give yet, however it is spaced or capitalized.
-# None of these runs ocnus at all. A space ocnus does not list is refused too,
+# not a card's ID, or question not a question's id; or whose answer is empty
+# or has a control character in it. None of these runs ocnus at all. A space ocnus does not list is refused too,
 # once `space ls` has said so. Any method but POST gets 405, and no answer
 # has a CORS header.
 case_web_server_refuses_an_answer_it_cannot_take() {
@@ -555,11 +554,7 @@ case_web_server_refuses_an_answer_it_cannot_take() {
     '{"space":"shop","card":"ABC-3","question":"","answer":"approve"}|is not a question'"'"'s id' \
     '{"space":"shop","card":"ABC-3","question":"43","answer":"   "}|the answer is empty' \
     '{"space":"shop","card":"ABC-3","question":"43","answer":"ok\u001b[2J"}|control character' \
-    '{"space":"shop","card":"ABC-3","question":"43","answer":"ok\u0000"}|control character' \
-    '{"space":"shop","card":"ABC-1","question":"41","answer":"merge"}|at the Mac' \
-    '{"space":"shop","card":"ABC-1","question":"41","answer":" Merge "}|at the Mac' \
-    '{"space":"site","card":"WEB-7","question":"pa1b2c3d4","answer":"allow from now on"}|at the Mac' \
-    '{"space":"site","card":"WEB-7","question":"pa1b2c3d4","answer":"Allow  from now   on"}|at the Mac'; do
+    '{"space":"shop","card":"ABC-3","question":"43","answer":"ok\u0000"}|control character'; do
     body=${item%%|*}
     want=${item#*|}
     out=$(post_answer "$body")
@@ -584,6 +579,59 @@ case_web_server_refuses_an_answer_it_cannot_take() {
   [ "$(answer_body "$out" | jq -r .error)" = "there is no ocnus space called 'garden'. Nothing was sent." ] ||
     fail "the refusal of a space ocnus does not list does not say so: $out"
   [ "$(ocnus_args)" = '[space][ls][--json]' ] || fail "a space ocnus does not list ran more than space ls: $(ocnus_args)"
+  [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
+  web_cleanup
+}
+
+# Merge and allow from now on, which are hard to take back, are taken only
+# with "confirmed": true, which the page sends once the human has confirmed
+# what each covers: then POST /api/answer runs `ocnus task answer <space>
+# <card> <question> merge`, or allow from now on, as task answer has them,
+# however the answer is spaced or capitalized. Without it, or with anything
+# but true, it refuses either answer with 400, saying it was not confirmed
+# and that nothing was sent, and runs no ocnus at all. Any other answer
+# goes as it did, with "confirmed" or without it.
+case_web_server_answers_merge_and_allow_from_now_on_once_confirmed() {
+  local out item body want
+  web_repo || return
+  stub_ocnus_for_web
+  answer_spaces
+  start_server || { web_cleanup; return; }
+
+  for body in \
+    '{"space":"shop","card":"ABC-1","question":"41","answer":"merge"}' \
+    '{"space":"shop","card":"ABC-1","question":"41","answer":" Merge "}' \
+    '{"space":"shop","card":"ABC-1","question":"41","answer":"merge","confirmed":false}' \
+    '{"space":"shop","card":"ABC-1","question":"41","answer":"merge","confirmed":"true"}' \
+    '{"space":"shop","card":"ABC-1","question":"41","answer":"merge","confirmed":1}' \
+    '{"space":"site","card":"WEB-7","question":"pa1b2c3d4","answer":"allow from now on"}' \
+    '{"space":"site","card":"WEB-7","question":"pa1b2c3d4","answer":"Allow  from now   on","confirmed":null}' \
+    '{"space":"site","card":"WEB-7","question":"pa1b2c3d4","answer":"allow from now on","confirmed":[true]}'; do
+    out=$(post_answer "$body")
+    [ "$(answer_status "$out")" = 400 ] || { fail "$body was not refused with 400: $out"; continue; }
+    case $(answer_body "$out" | jq -r .error) in
+      *'only once it is confirmed'*'Nothing was sent.') ;;
+      *) fail "the refusal of $body does not say it was not confirmed and that nothing was sent: $out" ;;
+    esac
+  done
+  [ -z "$(ocnus_calls)" ] || fail "an answer not confirmed ran ocnus: $(ocnus_calls)"
+
+  for item in \
+    '{"space":"shop","card":"ABC-1","question":"41","answer":"merge","confirmed":true}|[shop][ABC-1][41][merge]' \
+    '{"space":"shop","card":"ABC-1","question":"41","answer":" Merge ","confirmed":true}|[shop][ABC-1][41][merge]' \
+    '{"space":"site","card":"WEB-7","question":"pa1b2c3d4","answer":"allow from now on","confirmed":true}|[site][WEB-7][pa1b2c3d4][allow from now on]' \
+    '{"space":"site","card":"WEB-7","question":"pa1b2c3d4","answer":"Allow  from now   on","confirmed":true}|[site][WEB-7][pa1b2c3d4][allow from now on]' \
+    '{"space":"site","card":"WEB-7","question":"pa1b2c3d4","answer":"allow","confirmed":true}|[site][WEB-7][pa1b2c3d4][allow]' \
+    '{"space":"shop","card":"ABC-1","question":"41","answer":"merge it after lunch","confirmed":false}|[shop][ABC-1][41][merge it after lunch]'; do
+    body=${item%%|*}
+    want=${item#*|}
+    : > "$TMP/ocnus-args.log"
+    out=$(post_answer "$body")
+    [ "$(answer_status "$out")" = 200 ] || { fail "$body was not answered with 200: $out"; continue; }
+    [ "$(answer_body "$out" | jq -r .said)" = 'Sent your answer to the agent.' ] || fail "$body did not give what ocnus said: $out"
+    [ "$(ocnus_args)" = "[space][ls][--json]
+[task][answer]$want" ] || fail "$body did not run task answer with $want, once ocnus listed its space: $(ocnus_args)"
+  done
   [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
   web_cleanup
 }
@@ -731,38 +779,183 @@ case_web_page_shows_each_question_with_its_fields() {
 # prompt's allow and refuse as Yes and No; an agent's own options as numbered
 # rows, without an own last option that reads Something else, in any case.
 # The box for the human's own words shows where the question's words is
-# true, and nowhere else. Merge and allow from now on have no button or row,
-# and say they are answered at the Mac for now, so a merge has its options as
-# text and its box alone.
+# true, and nowhere else. A merge's merge and a permission prompt's allow
+# from now on answer nothing: each is a button that opens its confirm, Merge
+# or Allow from now on, after the others, when ocnus says what it covers,
+# and with nothing for the confirm to name, has no button and says to answer
+# it at the Mac. A merge has the options it has no button for as text, and
+# its box.
 case_web_page_answers_each_kind_as_needs_you_does() {
   local out
   out=$(view_js '
     const qs = [
       { id: "43", space: "shop", card: "ABC-3", kind: "approval", options: ["approve", "change plan"], words: true },
-      { id: "pa1", space: "site", card: "WEB-7", kind: "permission", options: ["allow", "refuse", "allow from now on"], words: false },
+      { id: "pa1", space: "site", card: "WEB-7", kind: "permission", options: ["allow", "refuse", "allow from now on"], words: false,
+        rules: ["Bash(npm test:*)"] },
       { id: "44", space: "shop", card: "ABC-4", kind: "choice", options: ["keep it", "drop \"it\"", "Something Else"], words: true },
       { id: "45", space: "shop", card: "ABC-5", kind: "choice", options: ["one", "two"] },
-      { id: "41", space: "shop", card: "ABC-1", kind: "merge", options: ["merge", "a change you want made", "stop here"], words: true },
+      { id: "41", space: "shop", card: "ABC-1", kind: "merge", options: ["merge", "a change you want made", "stop here"], words: true,
+        pulls: ["https://github.com/acme/api/pull/7"] },
+      { id: "pa2", space: "site", card: "WEB-8", kind: "permission", options: ["allow", "refuse", "allow from now on"], words: false, rules: [] },
+      { id: "42", space: "shop", card: "ABC-2", kind: "merge", options: ["merge", "stop here"], words: true, pulls: [] },
     ];
     for (const q of qs) console.log(JSON.stringify(controls(q)));
     console.log(qs.map((q) => entry(q, null).includes("<textarea")).join(" "));
     console.log(qs.some((q) => /data-answer="(merge|allow from now on)"/.test(entry(q, null))));
-    console.log(entry(qs[2], null).replace(/^.*<p class="text">[^<]*<\/p>/, ""));
-    console.log(entry(qs[4], null).replace(/^.*<p class="text">[^<]*<\/p>/, ""));
-    console.log(entry(qs[1], null).includes("<p class=\"later\">Answer “allow from now on” at the Mac for now: in Herdr, or with ocnus task answer.</p>"));') ||
+    for (const i of [2, 4, 1, 5, 6]) console.log(entry(qs[i], null).replace(/^.*<p class="text">[^<]*<\/p>/, ""));') ||
     { fail "$out"; return; }
-  [ "$(sed -n 1,5p <<< "$out")" = '{"buttons":[["Approve","approve"],["Change plan","change plan"]],"rows":[],"words":true}
-{"buttons":[["Yes","allow"],["No","refuse"]],"rows":[],"words":false}
-{"buttons":[],"rows":["keep it","drop \"it\""],"words":true}
-{"buttons":[],"rows":["one","two"],"words":false}
-{"buttons":[],"rows":[],"words":true}' ] || fail "the kinds do not get the buttons, rows and box they should: $(sed -n 1,5p <<< "$out")"
-  [ "$(sed -n 6p <<< "$out")" = 'true false true false true' ] || fail "the box does not show where words is true alone: $(sed -n 6p <<< "$out")"
-  [ "$(sed -n 7p <<< "$out")" = false ] || fail "merge or allow from now on has a button or a row"
-  [ "$(sed -n 8p <<< "$out")" = '<ol class="rows"><li><button type="button" class="row" data-answer="keep it" data-label="keep it"><span class="n">1</span><span class="option">keep it</span></button></li><li><button type="button" class="row" data-answer="drop &#34;it&#34;" data-label="drop &#34;it&#34;"><span class="n">2</span><span class="option">drop &#34;it&#34;</span></button></li></ol><form class="words"><textarea name="words" rows="2" aria-label="Your own words" placeholder="Or in your own words"></textarea><button type="submit" class="answer">Send</button></form></article>' ] ||
-    fail "an agent's choice does not show its numbered rows and the box: $(sed -n 8p <<< "$out")"
-  [ "$(sed -n 9p <<< "$out")" = '<ul class="options"><li>merge</li><li>a change you want made</li><li>stop here</li></ul><form class="words"><textarea name="words" rows="2" aria-label="Your own words" placeholder="Or in your own words"></textarea><button type="submit" class="answer">Send</button></form><p class="later">Answer “merge” at the Mac for now: in Herdr, or with ocnus task answer.</p></article>' ] ||
-    fail "a merge does not show its options as text, its box and where to merge: $(sed -n 9p <<< "$out")"
-  [ "$(sed -n 10p <<< "$out")" = true ] || fail "a permission prompt does not say where allow from now on is answered"
+  [ "$(sed -n 1,7p <<< "$out")" = '{"buttons":[["Approve","approve"],["Change plan","change plan"]],"confirms":[],"rows":[],"words":true}
+{"buttons":[["Yes","allow"],["No","refuse"]],"confirms":[["Allow from now on","allow from now on"]],"rows":[],"words":false}
+{"buttons":[],"confirms":[],"rows":["keep it","drop \"it\""],"words":true}
+{"buttons":[],"confirms":[],"rows":["one","two"],"words":false}
+{"buttons":[],"confirms":[["Merge","merge"]],"rows":[],"words":true}
+{"buttons":[["Yes","allow"],["No","refuse"]],"confirms":[],"rows":[],"words":false}
+{"buttons":[],"confirms":[],"rows":[],"words":true}' ] || fail "the kinds do not get the buttons, confirms, rows and box they should: $(sed -n 1,7p <<< "$out")"
+  [ "$(sed -n 8p <<< "$out")" = 'true false true false true false true' ] || fail "the box does not show where words is true alone: $(sed -n 8p <<< "$out")"
+  [ "$(sed -n 9p <<< "$out")" = false ] || fail "merge or allow from now on has a button or a row that answers"
+  [ "$(sed -n 10p <<< "$out")" = '<ol class="rows"><li><button type="button" class="row" data-answer="keep it" data-label="keep it"><span class="n">1</span><span class="option">keep it</span></button></li><li><button type="button" class="row" data-answer="drop &#34;it&#34;" data-label="drop &#34;it&#34;"><span class="n">2</span><span class="option">drop &#34;it&#34;</span></button></li></ol><form class="words"><textarea name="words" rows="2" aria-label="Your own words" placeholder="Or in your own words"></textarea><button type="submit" class="answer">Send</button></form></article>' ] ||
+    fail "an agent's choice does not show its numbered rows and the box: $(sed -n 10p <<< "$out")"
+  [ "$(sed -n 11p <<< "$out")" = '<div class="buttons"><button type="button" class="answer primary" data-confirm="merge" data-label="Merge">Merge</button></div><ul class="options"><li>a change you want made</li><li>stop here</li></ul><form class="words"><textarea name="words" rows="2" aria-label="Your own words" placeholder="Or in your own words"></textarea><button type="submit" class="answer">Send</button></form></article>' ] ||
+    fail "a merge does not show its Merge button, its other options as text and its box: $(sed -n 11p <<< "$out")"
+  [ "$(sed -n 12p <<< "$out")" = '<div class="buttons"><button type="button" class="answer primary" data-answer="allow" data-label="Yes">Yes</button><button type="button" class="answer" data-answer="refuse" data-label="No">No</button><button type="button" class="answer" data-confirm="allow from now on" data-label="Allow from now on">Allow from now on</button></div></article>' ] ||
+    fail "a permission prompt does not show Yes, No and Allow from now on: $(sed -n 12p <<< "$out")"
+  [ "$(sed -n 13p <<< "$out")" = '<div class="buttons"><button type="button" class="answer primary" data-answer="allow" data-label="Yes">Yes</button><button type="button" class="answer" data-answer="refuse" data-label="No">No</button></div><p class="later">Answer “allow from now on” at the Mac, in Herdr or with ocnus task answer: ocnus did not say what it covers, so the page cannot confirm it.</p></article>' ] ||
+    fail "a permission prompt with no rules has Allow from now on, or does not say where to answer it: $(sed -n 13p <<< "$out")"
+  [ "$(sed -n 14p <<< "$out")" = '<ul class="options"><li>merge</li><li>stop here</li></ul><form class="words"><textarea name="words" rows="2" aria-label="Your own words" placeholder="Or in your own words"></textarea><button type="submit" class="answer">Send</button></form><p class="later">Answer “merge” at the Mac, in Herdr or with ocnus task answer: ocnus did not say what it covers, so the page cannot confirm it.</p></article>' ] ||
+    fail "a merge with no pull requests has Merge, or does not say where to merge: $(sed -n 14p <<< "$out")"
+}
+
+# The confirm of a merge names each of its pull requests, by its repo and
+# number, linking to it, or as it is when it is not a web address, and the
+# confirm of allow from now on each rule, as ocnus gives it, HTML in either
+# shown as text. It shows in place of the question's buttons, confirms, rows
+# and box, with Confirm, which answers with data-confirmed, and Cancel, which
+# answers nothing. A confirm the question has no button for does not open,
+# nor does one for a question whose answer is being sent or was sent, and
+# each question's confirm is its own.
+case_web_page_confirms_a_merge_and_allow_from_now_on() {
+  local out
+  out=$(view_js '
+    const merge = { id: "41", space: "shop", card: "ABC-1", kind: "merge", options: ["merge", "a change you want made", "stop here"],
+      words: true, pulls: ["https://github.com/acme/api/pull/7", "https://github.com/acme/web/pull/3", "javascript:alert(1)"] };
+    const prompt = { id: "pa1", space: "site", card: "WEB-7", kind: "permission", options: ["allow", "refuse", "allow from now on"],
+      words: false, rules: ["Bash(npm test:*)", "Bash(cat <x> | grep \"y\")"] };
+    const after = (html) => html.replace(/^.*<p class="text">[^<]*<\/p>/, "");
+    console.log(after(entry(merge, null, null, "merge")));
+    console.log(after(entry(prompt, null, null, "allow from now on")));
+    console.log(after(entry({ ...merge, pulls: [merge.pulls[0]] }, null, null, "merge")).replace(/<\/p>.*/, ""));
+    console.log(after(entry({ ...prompt, rules: ["WebFetch"] }, null, null, "allow from now on")).replace(/<\/p>.*/, ""));
+    console.log(entry(prompt, null, null, null) === entry(prompt, null), entry(merge, null, null, null) === entry(merge, null));
+    console.log(entry(prompt, null, null, "merge") === entry(prompt, null), entry({ ...prompt, rules: [] }, null, null, "allow from now on") === entry({ ...prompt, rules: [] }, null));
+    console.log(entry(merge, null, { state: "sending", label: "Merge" }, "merge").includes("class=\"confirm\""),
+      entry(merge, null, { state: "failed", label: "Merge", said: "no" }, "merge").includes("<p class=\"said\">no</p><div class=\"confirm\">"));
+    const asks = { spaces: [{ space: "shop", questions: [merge, { ...merge, id: "42", card: "ABC-2" }] }] };
+    const html = list(asks, new Map(), new Map(), new Map([["shop/ABC-2/42", "merge"]]));
+    console.log((html.match(/class="confirm"/g) || []).length, html.indexOf("class=\"confirm\"") > html.indexOf(">ABC-2<"));
+    console.log(covers(merge, "allow from now on").length, covers(prompt, "merge").length, pullName("https://gitlab.example/a/b"));') ||
+    { fail "$out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '<div class="confirm"><p class="confirming">Merge these 3 pull requests?</p><ul class="covers"><li><a href="https://github.com/acme/api/pull/7" target="_blank" rel="noopener noreferrer">acme/api#7</a></li><li><a href="https://github.com/acme/web/pull/3" target="_blank" rel="noopener noreferrer">acme/web#3</a></li><li>javascript:alert(1)</li></ul><div class="buttons"><button type="button" class="answer primary" data-answer="merge" data-label="Merge" data-confirmed="true">Confirm</button><button type="button" class="answer" data-cancel="merge">Cancel</button></div></div></article>' ] ||
+    fail "a merge's confirm does not name each of its pull requests, in place of its buttons and box: $(sed -n 1p <<< "$out")"
+  [ "$(sed -n 2p <<< "$out")" = '<div class="confirm"><p class="confirming">Allow it from now on, adding these 2 rules?</p><ul class="covers"><li><code>Bash(npm test:*)</code></li><li><code>Bash(cat &#60;x&#62; | grep &#34;y&#34;)</code></li></ul><div class="buttons"><button type="button" class="answer primary" data-answer="allow from now on" data-label="Allow from now on" data-confirmed="true">Confirm</button><button type="button" class="answer" data-cancel="allow from now on">Cancel</button></div></div></article>' ] ||
+    fail "allow from now on's confirm does not show each of its rules, in place of its buttons: $(sed -n 2p <<< "$out")"
+  [ "$(sed -n 3p <<< "$out")" = '<div class="confirm"><p class="confirming">Merge this pull request?' ] || fail "one pull request does not read as one: $(sed -n 3p <<< "$out")"
+  [ "$(sed -n 4p <<< "$out")" = '<div class="confirm"><p class="confirming">Allow it from now on, adding this rule?' ] || fail "one rule does not read as one: $(sed -n 4p <<< "$out")"
+  [ "$(sed -n 5p <<< "$out")" = 'true true' ] || fail "with no confirm open, the question's buttons do not show as they do with none: $out"
+  [ "$(sed -n 6p <<< "$out")" = 'true true' ] || fail "a confirm the question has no button for opens: $out"
+  [ "$(sed -n 7p <<< "$out")" = 'false true' ] || fail "a confirm opens over an answer being sent, or hides what ocnus said of a refused one: $out"
+  [ "$(sed -n 8p <<< "$out")" = '1 true' ] || fail "a confirm opens for another question than its own: $out"
+  [ "$(sed -n 9p <<< "$out")" = '0 0 https://gitlab.example/a/b' ] || fail "an answer covers what is not its own, or a link not a pull request is named otherwise: $out"
+}
+
+# The page's app.js, run in node on a stand-in page and server: Merge and
+# Allow from now on each open their confirm, which names what it covers, and
+# send nothing; the confirm stays open while the questions are read again;
+# Cancel puts the buttons back as they were and sends nothing; Confirm sends
+# the answer with "confirmed": true; and any other button sends its answer
+# with no "confirmed".
+case_web_page_sends_merge_and_allow_from_now_on_only_once_confirmed() {
+  local out
+  [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
+  # A copy of the page's code, which node reads as the browser does, as
+  # modules, with no warning that the repo's package.json says no type.
+  mkdir -p "$TMP/page"
+  cp "$WEB/page/app.js" "$WEB/page/view.js" "$TMP/page/"
+  printf '{"type": "module"}\n' > "$TMP/page/package.json"
+  out=$("$NODE" --input-type=module -e '
+    import { pathToFileURL } from "node:url";
+    const pulls = ["https://github.com/acme/api/pull/7", "https://github.com/acme/web/pull/3"];
+    const asks = { spaces: [{ space: "shop", questions: [
+      { id: "41", card: "ABC-1", kind: "merge", seconds: 300, text: "Merge it.", options: ["merge", "stop here"], words: true, pulls },
+      { id: "pa1", card: "ABC-2", kind: "permission", seconds: 200, text: "Allow Bash to run: npm test", words: false,
+        options: ["allow", "refuse", "allow from now on"], rules: ["Bash(npm test:*)"] },
+      { id: "pa2", card: "ABC-3", kind: "permission", seconds: 100, text: "Allow Bash to run: ls", words: false,
+        options: ["allow", "refuse", "allow from now on"], rules: ["Bash(ls:*)"] } ] }] };
+    const posts = [];
+    globalThis.fetch = async (path, init = {}) => {
+      if (path === "/api/answer") posts.push(JSON.parse(init.body));
+      const body = path === "/api/asks" ? asks : path === "/api/cards" ? { spaces: [] } : { said: "Sent." };
+      return { ok: true, status: 200, json: async () => body };
+    };
+    globalThis.setTimeout = () => 0;
+    globalThis.clearTimeout = () => {};
+    globalThis.HTMLTextAreaElement = class {};
+    const on = {};
+    const docOn = {};
+    const el = () => ({ textContent: "", className: "", innerHTML: "", contains: () => false, querySelectorAll: () => [],
+      addEventListener: (type, f) => { on[type] = f; } });
+    const els = { heading: el(), status: el(), list: el() };
+    globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
+      addEventListener: (type, f) => { docOn[type] = f; } };
+    const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+    const article = (card, question) => {
+      const a = { dataset: { space: "shop", card, question } };
+      a.closest = (s) => (s === "article" ? a : null);
+      return a;
+    };
+    const click = async (a, data) => {
+      const b = { dataset: data };
+      b.closest = (s) => (s === "article" ? a : b);
+      on.click({ target: b });
+      await settle();
+    };
+    const html = () => els.list.innerHTML;
+    const of = (card) => html().split("<article").find((p) => p.includes(`data-card="${card}"`)) ?? "";
+    await import(pathToFileURL(process.argv[1]).href);
+    await settle();
+    const merge = article("ABC-1", "41");
+    const prompt = article("ABC-2", "pa1");
+    const other = article("ABC-3", "pa2");
+    const first = html();
+    console.log(first.includes("data-confirm=\"merge\""), first.includes("data-confirm=\"allow from now on\""), first.includes("class=\"confirm\""));
+    await click(merge, { confirm: "merge", label: "Merge" });
+    console.log(of("ABC-1").includes("<p class=\"confirming\">Merge these 2 pull requests?</p>"), of("ABC-1").includes(">acme/api#7</a>"),
+      of("ABC-1").includes(">acme/web#3</a>"), of("ABC-2").includes("class=\"confirm\""), posts.length);
+    docOn.visibilitychange();
+    await settle();
+    console.log(of("ABC-1").includes("class=\"confirm\""), posts.length);
+    await click(merge, { cancel: "merge" });
+    console.log(html() === first, posts.length);
+    await click(merge, { confirm: "merge", label: "Merge" });
+    await click(merge, { answer: "merge", label: "Merge", confirmed: "true" });
+    console.log(JSON.stringify(posts), of("ABC-1").includes("✓ Sent: Merge"));
+    await click(prompt, { confirm: "allow from now on", label: "Allow from now on" });
+    console.log(of("ABC-2").includes("<li><code>Bash(npm test:*)</code></li>"), posts.length);
+    await click(prompt, { cancel: "allow from now on" });
+    console.log(of("ABC-2").includes("class=\"confirm\""), of("ABC-2").includes("data-confirm=\"allow from now on\""), posts.length);
+    await click(prompt, { confirm: "allow from now on", label: "Allow from now on" });
+    await click(prompt, { answer: "allow from now on", label: "Allow from now on", confirmed: "true" });
+    await click(other, { answer: "allow", label: "Yes" });
+    console.log(JSON.stringify(posts.slice(1)));' "$TMP/page/app.js" 2>&1) || { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 'true true false' ] || fail "the page does not open with Merge and Allow from now on, and no confirm: $out"
+  [ "$(sed -n 2p <<< "$out")" = 'true true true false 0' ] || fail "Merge does not open its confirm alone, naming each pull request, with nothing sent: $out"
+  [ "$(sed -n 3p <<< "$out")" = 'true 0' ] || fail "the confirm does not stay open while the questions are read again: $out"
+  [ "$(sed -n 4p <<< "$out")" = 'true 0' ] || fail "Cancel does not put the buttons back as they were, or sent something: $out"
+  [ "$(sed -n 5p <<< "$out")" = '[{"space":"shop","card":"ABC-1","question":"41","answer":"merge","confirmed":true}] true' ] ||
+    fail "Confirm does not send the merge confirmed: $out"
+  [ "$(sed -n 6p <<< "$out")" = 'true 1' ] || fail "Allow from now on does not open its confirm with its rule, with nothing sent: $out"
+  [ "$(sed -n 7p <<< "$out")" = 'false true 1' ] || fail "Cancel does not put Allow from now on back, or sent something: $out"
+  [ "$(sed -n 8p <<< "$out")" = '[{"space":"shop","card":"ABC-2","question":"pa1","answer":"allow from now on","confirmed":true},{"space":"shop","card":"ABC-3","question":"pa2","answer":"allow"}]' ] ||
+    fail "Confirm does not send allow from now on confirmed, or another answer is sent confirmed: $out"
 }
 
 # What became of an answer, by the question's space, card and id: while it is
@@ -869,7 +1062,7 @@ case_web_page_posts_an_answer_and_reads_again() {
     'space: article.dataset.space, card: article.dataset.card, question: article.dataset.question, answer: value' \
     'if (was === "sending" || was === "sent") return;' 'given.set(key, { state: "sending", label });' \
     'given.set(key, { state: "sent", label });' 'given.set(key, { state: "failed", label, said: e?.message ?? String(e) });' \
-    'list(asks, titles, given)' 'button[data-answer]' 'addEventListener("submit"' 'e.preventDefault();' \
+    'list(asks, titles, given, confirming)' 'button[data-answer]' 'addEventListener("submit"' 'e.preventDefault();' \
     'drafts.set(keyOfArticle(article), e.target.value)' 'timer = setTimeout(readAsks, 0);' \
     'for (const key of gone(asks, given.keys())) if (given.get(key).state !== "sending") given.delete(key);' \
     'for (const key of gone(asks, drafts.keys())) drafts.delete(key);'; do
