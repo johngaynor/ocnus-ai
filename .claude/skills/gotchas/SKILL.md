@@ -52,10 +52,10 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
 - **Linear leaves archived cards and their relations out of a list unless that list asks for them.**
   A list such as `issues`, `relations` or `inverseRelations` gives no archived card or relation without `includeArchived: true`, and archiving a card archives its relations with it, at both ends.
   So a question that works on an open card finds nothing once the card is archived: with archiving on, the chain asked for a merged card after the merge had archived it, found no card and started nothing, and a canceled blocker that was archived held nothing.
-  Give `includeArchived: true` to each list that may hold an archived card or relation, the card's own list and each list of relations, as `BLOCKS_QUERY` in `cli/lib/linear-waiting.sh` does, and to every other list of the same cards, so that two commands do not disagree, as `task start` and `task ls` did.
+  Give `includeArchived: true` to each list that may hold an archived card or relation, the card's own list and each list of relations, as `BLOCKS_QUERY` in `cli/lib/linear-waiting.sh` does, and to every other list of the same cards, so that two commands do not disagree, as `task start` and `task ls` did, and as `stack_needs` and `task ls` did on a slice whose needed slice was archived.
   A card in Linear's trash has been deleted, and is archived too, so such a list gives it back: ask for `trashed` on each card it returns and leave out one that is, as `CHAIN_DEFS`' `live` does.
   `linear_hides_archived`, in `test/helpers/linear.sh`, has the stand-in for Linear leave them out as Linear does, `archived_in` marks what is archived, and `trashed_in` what is in the trash.
-  (9890f84, 42e6e29)
+  (9890f84, 42e6e29, b432196)
 
 - **Linear refuses a question that costs more than 10,000 points.**
   Linear counts a question's cost before it answers: 0.1 a field, 1 an object, and a list's contents once for each item its `first:` asks for, or 50 times when it gives none, however few the list holds.
