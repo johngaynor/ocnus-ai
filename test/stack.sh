@@ -1241,7 +1241,7 @@ case_stack_records_each_slice_a_merge_in_ocnus_brings_in() {
     [ "$(merged_rows "$card")" = 1 ] || fail "did not record $card's merge in the pass: $MERGES_OUT"
   done
   [ "$(changes_sent | grep -c '')" = 3 ] || fail "did not move each of the three to Done: $(changes_sent)"
-  gh_rest | grep -qx 'GET repos/acme/api/pulls/8' && gh_rest | grep -qx 'GET repos/acme/api/pulls/9' ||
+  grep -qx 'GET repos/acme/api/pulls/8' <<<"$(gh_rest)" && grep -qx 'GET repos/acme/api/pulls/9' <<<"$(gh_rest)" ||
     fail "did not ask GitHub whether the pull requests above the bottom one merged in a stack: $(gh_rest)"
   for card in abc-101-first-slice abc-102-second-slice abc-103-third-slice; do
     [ -e "$T/$card" ] || fail "finished $card's task, though no commit of it is in main: $MERGES_OUT"
@@ -1820,17 +1820,17 @@ case_stack_forces_only_with_lease() {
   hits=$(cd "$ROOT" && grep -n -- '--force' cli/lib/*.sh | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#')
   own=$(printf '%s\n' "$hits" | grep '^cli/lib/uninstall\.sh:' | grep -E '(^|[^[:alnum:]])git ' || true)
   [ "$(printf '%s\n' "$own" | grep -c '')" = 1 ] &&
-    printf '%s\n' "$own" | grep -q '^cli/lib/uninstall\.sh:[0-9]*:.*git -C "\$repo" worktree remove --force "\$wt"' ||
+    grep -q '^cli/lib/uninstall\.sh:[0-9]*:.*git -C "\$repo" worktree remove --force "\$wt"' <<<"$own" ||
     fail "uninstall.sh gives --force to git other than in its one worktree remove --force: $own"
   hits=$(printf '%s\n' "$hits" | grep -v '^cli/lib/uninstall\.sh:' || true)
   [ "$(printf '%s\n' "$hits" | grep -c '')" = 5 ] || fail "--force is in more or fewer places than five: $hits"
-  printf '%s\n' "$hits" | grep -q '^cli/lib/stack\.sh:[0-9]*:.*git -C "\$wt" push -q --force-with-lease="\$branch:\$lease" origin "\$branch"' ||
+  grep -q '^cli/lib/stack\.sh:[0-9]*:.*git -C "\$wt" push -q --force-with-lease="\$branch:\$lease" origin "\$branch"' <<<"$hits" ||
     fail "stack.sh does not push with lease, against the commit it last saw: $hits"
-  printf '%s\n' "$hits" | grep -q '^cli/lib/task\.sh:[0-9]*:.*git -C "\$repo" worktree remove --force ' ||
+  grep -q '^cli/lib/task\.sh:[0-9]*:.*git -C "\$repo" worktree remove --force ' <<<"$hits" ||
     fail "task.sh's worktree remove --force is not one of the others: $hits"
   [ "$(printf '%s\n' "$hits" | grep -c '^cli/lib/finish\.sh:[0-9]*:.*git -C "\$repo" worktree remove --force ')" = 2 ] ||
     fail "finish.sh's two worktree remove --force, which throw away a research card's task and the task of a quick card handed back, are not two of the others: $hits"
-  printf '%s\n' "$hits" | grep -q '^cli/lib/review\.sh:[0-9]*:.*git -C "\$REPLAY_REPO" worktree remove --force "\$REPLAY_WT"' ||
+  grep -q '^cli/lib/review\.sh:[0-9]*:.*git -C "\$REPLAY_REPO" worktree remove --force "\$REPLAY_WT"' <<<"$hits" ||
     fail "review.sh's worktree remove --force, which throws away a replay's worktree, is not one of the others: $hits"
   hits=$(cd "$ROOT" && grep -nE 'git( -C [^ ]+)? push' cli/lib/*.sh | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#')
   printf '%s\n' "$hits" | grep -E -- ' -f( |$)|origin \+|\+refs/' && fail "a push is forced without lease: $hits"

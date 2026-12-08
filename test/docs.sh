@@ -629,7 +629,7 @@ case_pointers_into_a_readme_name_its_headings() {
     heading=${heading%%'"'*}
     heading=${heading%'\'}
     readme=${match##* in }
-    headings_of "$ROOT/$readme" | grep -qxF -- "$heading" ||
+    grep -qxF -- "$heading" <<<"$(headings_of "$ROOT/$readme")" ||
       fail "$file:$line points to \"$heading\" in $readme, which has no such heading"
   done < "$TMP/to-readmes"
   (cd "$ROOT" && grep -rnoE '(herdr/)?guide/[A-Za-z0-9._/-]+\.md' $POINTER_PLACES) > "$TMP/to-guides"

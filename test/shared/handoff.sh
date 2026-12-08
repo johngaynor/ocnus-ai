@@ -92,7 +92,7 @@ seven_rows() {
 }
 make_store() { printf '%s\n' "$DONE_BLOCK" | "$E" task handoff demo ABC-1 >/dev/null; }
 # Does the log in $out have a line matching the extended regex in $1?
-log_has() { printf '%s\n' "$out" | grep -Eq -- "$1" || fail "the log has no line like '$1': $out"; }
+log_has() { grep -Eq -- "$1" <<<"$out" || fail "the log has no line like '$1': $out"; }
 
 # --- the view as JSON, for Herdr --------------------------------------------
 
@@ -153,7 +153,7 @@ pr_is() { [ "$(j "$2")" = "$3" ] || fail "$1: $2 is '$(j "$2")', not '$3'"; }
 pr_as_today() {
   local got
   got=$("$E" task log demo | grep '^ABC-122 ')
-  printf '%s\n' "$got" | grep -Eq '^ABC-122 +waiting on the human +for ' ||
+  grep -Eq '^ABC-122 +waiting on the human +for ' <<<"$got" ||
     fail "$1: the list does not show the card as waiting on the human: $got"
   got=$("$E" task log demo ABC-122)
   case $got in *'now:'*) fail "$1: the card's log says what its agent is doing: $got" ;; esac

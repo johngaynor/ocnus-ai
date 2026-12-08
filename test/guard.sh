@@ -849,7 +849,7 @@ EOF
     read -ra words <<< "$line"
     guard_allows "${words[@]}" || continue
     allowed=$((allowed + 1))
-    cut -f1 <<< "$listed" | grep -qxF -- "$name" || problems="$problems
+    grep -qxF -- "$name" <<<"$(cut -f1 <<< "$listed")" || problems="$problems
   \`$line\` runs, though no item of CLAUDE.md's list names \`$name\`"
   done <<EOF
 $usage

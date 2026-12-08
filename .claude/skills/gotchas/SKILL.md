@@ -33,9 +33,11 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
 - **`grep -q` cuts the pipe that feeds it, and `pipefail` then fails the command.**
   `grep -q` stops reading at its first match, so the command writing into the pipe, such as `printf`, is killed as it writes the rest, and under `pipefail` the whole pipe fails though the line was there.
   It fails only now and then, when the writer is still writing as grep exits: 12 of 2000 runs of one test case did.
+  Even a few lines are cut, since bash writes a builtin's output a line at a time: a 4-line answer was cut 3 times in 3000 runs.
   An awk that exits before the end of its input does the same (aa9fbff), and so does `head`.
   Give such a command its text from a here-string, as in `grep -q x <<< "$text"`, or from a file, never from a pipe.
-  (c66ac07)
+  `test/gotchas.sh` fails on each pipe into `grep -q` in the shell code, naming its file and line.
+  (c66ac07, fce0697, 66255e0, fc4bfb9, 4613ae2, 32fe825)
 
 ## jq
 

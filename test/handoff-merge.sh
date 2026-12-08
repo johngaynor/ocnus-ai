@@ -104,7 +104,7 @@ case_handoff_closes_a_written_up_card() {
     out=$(closed_end "$step" | "$E" task handoff demo "$card" 2>"$TMP/err") ||
       { fail "task handoff exited non-zero at $step: $(cat "$TMP/err")"; continue; }
     [ "$out" = "$(closed_end "$step")" ] || fail "did not print the block back as it is at $step: $out"
-    changes_sent | grep -F "\"id\":\"id-$card\"" | grep -qF '"stateId":"s-done"' ||
+    grep -qF '"stateId":"s-done"' <<<"$(changes_sent | grep -F "\"id\":\"id-$card\"")" ||
       fail "did not move $card to Done at $step: $(changes_sent)"
     grep -qxF "$card moved to Done in Linear (it was Backlog)" "$TMP/err" ||
       fail "did not say $card moved at $step: $(cat "$TMP/err")"
@@ -165,7 +165,7 @@ flags: LAB-280 built what it asks."
   [ "$(q "select flags from handoffs where card = 'ABC-122'")" = "$kept" ] ||
     fail "did not keep the card not moved: $(q "select flags from handoffs where card = 'ABC-122'")"
   out=$("$E" task log demo ABC-122) || fail "task log exited non-zero: $out"
-  printf '%s\n' "$out" | sed -n 2p | grep -Eq '^[0-9T:Z-]+  plan +done, then closed$' || fail "the log does not show the end as closed: $out"
+  grep -Eq '^[0-9T:Z-]+  plan +done, then closed$' <<<"$(sed -n 2p <<<"$out")" || fail "the log does not show the end as closed: $out"
   [ "$(printf '%s\n' "$out" | sed -n 4p)" = "    flags: $kept" ] ||
     fail "the log does not show the card not moved under the end: $out"
   # A research card's end.
@@ -176,7 +176,7 @@ flags: LAB-280 built what it asks."
   [ "$(q "select flags from handoffs where card = 'ABC-123'")" = "ABC-123 $no" ] ||
     fail "did not keep the research card not moved: $(q "select flags from handoffs where card = 'ABC-123'")"
   out=$("$E" task log demo ABC-123) || fail "task log exited non-zero for the research card: $out"
-  printf '%s\n' "$out" | grep -qxF "    flags: ABC-123 $no" || fail "the log does not show the research card not moved: $out"
+  grep -qxF "    flags: ABC-123 $no" <<<"$out" || fail "the log does not show the research card not moved: $out"
   [ "$(rows)" = 2 ] || fail "expected two rows, got $(rows)"
 }
 
@@ -230,7 +230,7 @@ case_handoff_cancels_a_written_up_card() {
     out=$(canceled_end "$step" | "$E" task handoff demo "$card" 2>"$TMP/err") ||
       { fail "task handoff exited non-zero at $step: $(cat "$TMP/err")"; continue; }
     [ "$out" = "$(canceled_end "$step")" ] || fail "did not print the block back as it is at $step: $out"
-    changes_sent | grep -F "\"id\":\"id-$card\"" | grep -qF '"stateId":"s-canceled"' ||
+    grep -qF '"stateId":"s-canceled"' <<<"$(changes_sent | grep -F "\"id\":\"id-$card\"")" ||
       fail "did not move $card to Canceled at $step: $(changes_sent)"
     grep -qxF "$card moved to Canceled in Linear (it was ${was[$i]})" "$TMP/err" ||
       fail "did not say $card moved to Canceled at $step: $(cat "$TMP/err")"
@@ -250,18 +250,18 @@ case_handoff_cancels_a_written_up_card() {
       "$card is not shown as closed, and canceled, at $step" '{state, word, stand, steps: [.steps[] | .closed]}'
     out=$("$E" task log demo "$card") || { fail "task log exited non-zero at $step"; continue; }
     log_has "^[0-9T:Z-]+  $step +done, then closed"
-    printf '%s\n' "$out" | grep -qxF '    closed: canceled' ||
+    grep -qxF '    closed: canceled' <<<"$out" ||
       fail "the log does not show closed: canceled under the end at $step: $out"
     case $out in *merged*) fail "the log says merged for $card, canceled at $step: $out" ;; esac
   done
-  ! changes_sent | grep -qF '"stateId":"s-done"' || fail "moved a canceled card to Done: $(changes_sent)"
+  ! grep -qF '"stateId":"s-done"' <<<"$(changes_sent)" || fail "moved a canceled card to Done: $(changes_sent)"
   # closed: done is the end slice 3 records without the line.
   block="$(closed_end plan)
 closed: done"
   out=$(printf '%s\n' "$block" | "$E" task handoff demo ABC-125 2>"$TMP/err") ||
     fail "task handoff exited non-zero for closed: done: $(cat "$TMP/err")"
   [ "$out" = "$block" ] || fail "did not print the closed: done block back as it is: $out"
-  changes_sent | grep -F '"id":"id-ABC-125"' | grep -qF '"stateId":"s-done"' ||
+  grep -qF '"stateId":"s-done"' <<<"$(changes_sent | grep -F '"id":"id-ABC-125"')" ||
     fail "closed: done did not move ABC-125 to Done: $(changes_sent)"
   [ "$(q "select closed from handoffs where card = 'ABC-125'")" = done ] ||
     fail "did not keep closed: done: $(q "select * from handoffs where card = 'ABC-125'")"
@@ -296,7 +296,7 @@ closed: canceled'
   [ "$(q "select flags || '|' || closed from handoffs where card = 'ABC-122'")" = "$kept|canceled" ] ||
     fail "did not keep the card not moved, and the closed line: $(q "select * from handoffs where card = 'ABC-122'")"
   out=$("$E" task log demo ABC-122) || fail "task log exited non-zero: $out"
-  printf '%s\n' "$out" | sed -n 2p | grep -Eq '^[0-9T:Z-]+  plan +done, then closed$' || fail "the log does not show the end as closed: $out"
+  grep -Eq '^[0-9T:Z-]+  plan +done, then closed$' <<<"$(sed -n 2p <<<"$out")" || fail "the log does not show the end as closed: $out"
   [ "$(printf '%s\n' "$out" | sed -n 4,5p)" = "    flags: $kept
     closed: canceled" ] || fail "the log does not show the card not moved, then closed: canceled, under the end: $out"
   # A research card's cancel, in a team with no canceled status.
@@ -307,7 +307,7 @@ closed: canceled'
   [ "$(q "select flags from handoffs where card = 'ABC-123'")" = "ABC-123 $none" ] ||
     fail "did not keep the research card not moved: $(q "select flags from handoffs where card = 'ABC-123'")"
   [ "$(curl_count)" = 3 ] || fail "asked Linear $(curl_count) times, not 3: $(curl_calls)"
-  [ "$(changes_sent | grep -c '' || true)" = 1 ] && changes_sent | grep -qF '"stateId":"s-canceled"' ||
+  [ "$(changes_sent | grep -c '' || true)" = 1 ] && grep -qF '"stateId":"s-canceled"' <<<"$(changes_sent)" ||
     fail "asked Linear for a change other than ABC-122's cancel: $(changes_sent)"
   [ "$(rows)" = 2 ] || fail "expected two rows, got $(rows)"
 }
@@ -443,7 +443,7 @@ case_handoff_leaves_a_parent_with_open_slices_on_the_merge() {
       '{"ABC-122":"In Review","ABC-123":"In Progress","ABC-124":"Todo"}')" "$(moved_answer Done)"
   merge_recorded
   [ "$(curl_count)" = 2 ] || fail "asked Linear $(curl_count) times, not 2: $(curl_calls)"
-  ! changes_sent | grep -qF 'id-ABC-100' || fail "moved the parent of open slices: $(changes_sent)"
+  ! grep -qF 'id-ABC-100' <<<"$(changes_sent)" || fail "moved the parent of open slices: $(changes_sent)"
   grep -qxF 'ABC-100 stays in In Progress: 2 of its 3 slices are still open (ABC-123, ABC-124)' "$TMP/err" ||
     fail "did not say which slices are open: $(cat "$TMP/err")"
 }
@@ -512,7 +512,7 @@ case_handoff_archives_the_merged_card() {
   [ "$(curl_count)" = 5 ] || fail "asked Linear $(curl_count) times, not 5: $(curl_calls)"
   [ "$(archived_ids)" = id-ABC-122 ] || fail "did not archive the card alone: $(archives_sent)"
   case $(archives_sent) in *trash*) fail "asked Linear to put the card in the trash: $(archives_sent)" ;; esac
-  curl_calls | sed -n 3p | grep -qF '"variables":{"team":"ABC","number":122}' ||
+  grep -qF '"variables":{"team":"ABC","number":122}' <<<"$(curl_calls | sed -n 3p)" ||
     fail "did not ask Linear about ABC-122: $(curl_calls | sed -n 3p)"
   [ "$(cat "$TMP/err")" = 'ABC-122 moved to Done in Linear (it was In Review)
 ABC-122 archived in Linear
@@ -552,7 +552,7 @@ case_handoff_archives_the_teams_other_closed_cards() {
     *'"teams":["ABC","XYZ"]'*'"types":["completed","canceled"]'*'"after":null'*) ;;
     *) fail "the first page did not ask for the closed cards of ABC and XYZ: $page" ;;
   esac
-  curl_calls | sed -n 6p | grep -qF '"after":"cursor-1"' || fail "did not ask for the second page: $(curl_calls | sed -n 6p)"
+  grep -qF '"after":"cursor-1"' <<<"$(curl_calls | sed -n 6p)" || fail "did not ask for the second page: $(curl_calls | sed -n 6p)"
   said 'ABC-122 archived in Linear'
   said 'Archived 4 other closed cards of ABC, XYZ in Linear'
 }
@@ -693,7 +693,7 @@ case_handoff_archives_a_closed_parent_with_its_slices() {
   [ "$(curl_count)" = 10 ] || fail "asked Linear $(curl_count) times, not 10: $(curl_calls)"
   [ "$(archived_ids)" = 'id-ABC-122 id-ABC-123 id-ABC-124 id-ABC-100' ] ||
     fail "did not archive the slices, then their parent: $(archived_ids)"
-  curl_calls | sed -n 5p | grep -qF '"variables":{"team":"ABC","number":100}' ||
+  grep -qF '"variables":{"team":"ABC","number":100}' <<<"$(curl_calls | sed -n 5p)" ||
     fail "did not ask Linear about ABC-100's family: $(curl_calls | sed -n 5p)"
   [ "$(cat "$TMP/err")" = 'ABC-122 moved to Done in Linear (it was In Review)
 ABC-100 moved to Done in Linear (it was In Progress)
@@ -751,9 +751,9 @@ case_handoff_archives_closed_families_in_the_sweep() {
   [ "$(archived_ids)" = 'id-ABC-122 id-ABC-8 id-ABC-9 id-ABC-7 id-ABC-10' ] ||
     fail "did not archive ABC-7's family, then ABC-10: $(archived_ids)"
   [ "$(families_asked)" = 2 ] || fail "did not ask about each family once: $(curl_calls)"
-  curl_calls | sed -n 6p | grep -qF '"variables":{"team":"ABC","number":7}' ||
+  grep -qF '"variables":{"team":"ABC","number":7}' <<<"$(curl_calls | sed -n 6p)" ||
     fail "did not ask Linear about ABC-7's family: $(curl_calls | sed -n 6p)"
-  curl_calls | sed -n 10p | grep -qF '"variables":{"team":"ABC","number":20}' ||
+  grep -qF '"variables":{"team":"ABC","number":20}' <<<"$(curl_calls | sed -n 10p)" ||
     fail "did not ask Linear about ABC-20's family: $(curl_calls | sed -n 10p)"
   [ "$(cat "$TMP/err")" = 'ABC-122 moved to Done in Linear (it was In Review)
 ABC-122 archived in Linear

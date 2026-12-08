@@ -224,7 +224,7 @@ pr now now 0 [work:now@3420]' ] || fail "the trace with pr under way is wrong: $
   # from its row to its row, at the offset where it falls.
   j_is '.trace.steps[1].passes[0].start' "$(ago 9940)"; j_is '.trace.steps[1].passes[0].end' "$(ago 9400)"
   j_is '.trace.steps[1].passes[0].took' '9m 00s'
-  j '.trace.steps[1].passes[0].clock' | grep -Eq '^[0-9]{2}:[0-9]{2}$' ||
+  grep -Eq '^[0-9]{2}:[0-9]{2}$' <<<"$(j '.trace.steps[1].passes[0].clock')" ||
     fail "plan's pass has the clock '$(j '.trace.steps[1].passes[0].clock')'"
   j_is '.trace.steps[3].passes[0] | [.start, .end, .seconds, .offset, .open] | tojson' \
     "[\"$(ago 6000)\",\"$(ago 6000)\",0,600,false]"
@@ -393,7 +393,7 @@ $trace"
   done
   # needs-human is named once, as a mark's colour, as the card list names it.
   [ "$(printf '%s\n' "$both" | grep -c '"needs-human"')" = 1 ] &&
-    printf '%s\n' "$opened" | grep -qF 'const marks = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2, working: t.ansi4 });' ||
+    grep -qF 'const marks = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2, working: t.ansi4 });' <<<"$opened" ||
     fail "opened.js or trace.js names needs-human other than as a mark's colour"
   grep -qF 'const colors = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2, working: t.ansi4 });' \
     "$ROOT/herdr/mods/card-list/main.js" || fail "the card list colours its marks other than as the opened agent does"
@@ -729,7 +729,7 @@ false
 true
 false
 false' ] || fail "stillFolded() does not keep the box minimized only while every question listed was in it: $out"
-  ! grep -v '^ *//' "$ROOT/herdr/mods/needs-you/fold.js" | grep -qE '^import |require\(|process\.' ||
+  ! grep -qE '^import |require\(|process\.' <<<"$(grep -v '^ *//' "$ROOT/herdr/mods/needs-you/fold.js")" ||
     fail "fold.js imports something, or reads the process it runs in, so node cannot run it as Herdr does"
   main=$(needs_you_main)
   grep -qxF 'import { stillFolded } from "./fold.js";' <<<"$main" || fail "main.js does not import stillFolded from fold.js"

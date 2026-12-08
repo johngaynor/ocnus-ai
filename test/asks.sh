@@ -307,17 +307,17 @@ case_asks_lists_each_question() {
 
   out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero: $out"
   case $out in "Questions waiting on you in 'demo', oldest first"*) ;; *) fail "no heading: $out" ;; esac
-  printf '%s\n' "$out" | grep -Eq "^ABC-2  choice  $c  asked [0-9T:Z-]+, 2h 00m ago\$" || fail "no line for the choice: $out"
-  printf '%s\n' "$out" | grep -Eq "^ABC-1  approval  $a  asked [0-9T:Z-]+, 10m [0-9]{2}s ago\$" || fail "no line for the approval: $out"
-  printf '%s\n' "$out" | grep -Eq "^ABC-3  merge  $m  asked [0-9T:Z-]+, [0-9]+s ago, agent not running\$" || fail "no line for the merge: $out"
-  printf '%s\n' "$out" | grep -qxF '    Approve ABC-1 as specified, planned and broken down, and start its build phase?' ||
+  grep -Eq "^ABC-2  choice  $c  asked [0-9T:Z-]+, 2h 00m ago\$" <<<"$out" || fail "no line for the choice: $out"
+  grep -Eq "^ABC-1  approval  $a  asked [0-9T:Z-]+, 10m [0-9]{2}s ago\$" <<<"$out" || fail "no line for the approval: $out"
+  grep -Eq "^ABC-3  merge  $m  asked [0-9T:Z-]+, [0-9]+s ago, agent not running\$" <<<"$out" || fail "no line for the merge: $out"
+  grep -qxF '    Approve ABC-1 as specified, planned and broken down, and start its build phase?' <<<"$out" ||
     fail "the approval's text is not listed: $out"
-  printf '%s\n' "$out" | grep -qxF '    options: approve | change breakdown | change plan | change specification' ||
+  grep -qxF '    options: approve | change breakdown | change plan | change specification' <<<"$out" ||
     fail "the approval's options are not listed: $out"
-  printf '%s\n' "$out" | grep -qxF '    summary: The tests fail after the merge of main.' || fail "the choice's summary is not listed: $out"
-  printf '%s\n' "$out" | grep -qxF "    options: keep both exports | keep main's | stop here" || fail "the choice's options are not listed: $out"
-  printf '%s\n' "$out" | grep -qxF "    pull requests: $API_PR $WEB_PR" || fail "the merge's pull requests are not listed: $out"
-  printf '%s\n' "$out" | grep -qxF '    options: merge | a change you want made | stop here' || fail "the merge's options are not listed: $out"
+  grep -qxF '    summary: The tests fail after the merge of main.' <<<"$out" || fail "the choice's summary is not listed: $out"
+  grep -qxF "    options: keep both exports | keep main's | stop here" <<<"$out" || fail "the choice's options are not listed: $out"
+  grep -qxF "    pull requests: $API_PR $WEB_PR" <<<"$out" || fail "the merge's pull requests are not listed: $out"
+  grep -qxF '    options: merge | a change you want made | stop here' <<<"$out" || fail "the merge's options are not listed: $out"
   case $out in *"ocnus task answer demo <card> <question> <answer>"*) ;; *) fail "does not say how to answer one: $out" ;; esac
   # The cards come in the same order as in the JSON.
   [ "$(printf '%s\n' "$out" | grep -E '^ABC-[0-9]+  ' | cut -d' ' -f1 | tr '\n' ' ')" = 'ABC-2 ABC-1 ABC-3 ' ] ||
@@ -374,8 +374,8 @@ $("$E" task asks other | sed -E -e 's/^XYZ-/other  XYZ-/' -e '/^Answer one with/
 Answer one with: ocnus task answer <space> <card> <question> <answer>, where <space> and <card> start its line, <question> is the id after its kind, and <answer> is one of its options, or your own words for any kind but a permission prompt."
   [ "$(printf '%s\n' "$text" | asked_untimed)" = "$(printf '%s\n' "$want" | asked_untimed)" ] ||
     fail "did not list each space where a question waits as task asks lists it: $text"
-  printf '%s\n' "$text" | grep -Eq "^demo  ABC-1  approval  $(row_id ABC-1)  asked " || fail "ABC-1's line does not start with its space: $text"
-  printf '%s\n' "$text" | grep -Eq '^other  XYZ-4  choice  [0-9]+  asked .*, agent not running$' || fail "XYZ-4's line does not start with its space: $text"
+  grep -Eq "^demo  ABC-1  approval  $(row_id ABC-1)  asked " <<<"$text" || fail "ABC-1's line does not start with its space: $text"
+  grep -Eq '^other  XYZ-4  choice  [0-9]+  asked .*, agent not running$' <<<"$text" || fail "XYZ-4's line does not start with its space: $text"
   case $text in *quiet*) fail "listed quiet, where no question waits: $text" ;; esac
 
   out=$("$E" task asks --all --json) || fail "task asks --all --json exited non-zero"
@@ -480,12 +480,12 @@ case_asks_lists_a_permission_prompt() {
     fail "a narrow terminal hides a prompt: $out"
 
   out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero: $out"
-  printf '%s\n' "$out" | grep -Eq "^ABC-4  permission  $with  asked [0-9T:Z-]+, [0-9]+s ago\$" || fail "no line for the prompt: $out"
-  printf '%s\n' "$out" | grep -qxF '    Allow Bash to run: npm test -- asks' || fail "the tool and its command are not listed: $out"
-  printf '%s\n' "$out" | grep -qxF '    options: allow | refuse | allow from now on' || fail "the three options are not listed: $out"
+  grep -Eq "^ABC-4  permission  $with  asked [0-9T:Z-]+, [0-9]+s ago\$" <<<"$out" || fail "no line for the prompt: $out"
+  grep -qxF '    Allow Bash to run: npm test -- asks' <<<"$out" || fail "the tool and its command are not listed: $out"
+  grep -qxF '    options: allow | refuse | allow from now on' <<<"$out" || fail "the three options are not listed: $out"
   # A command of two lines is one line of the list.
-  printf '%s\n' "$out" | grep -qxF '    Allow Bash to run: git status git diff' || fail "the second prompt's command is not listed on one line: $out"
-  printf '%s\n' "$out" | grep -qxF '    options: allow | refuse' || fail "the two options are not listed: $out"
+  grep -qxF '    Allow Bash to run: git status git diff' <<<"$out" || fail "the second prompt's command is not listed on one line: $out"
+  grep -qxF '    options: allow | refuse' <<<"$out" || fail "the two options are not listed: $out"
   # The hook keeps the question and nothing else of what it was handed, and
   # has decided nothing.
   ! grep -rqE 'transcript|session_id|permission_suggestions|Run the tests' "$ASKS_HOME" ||
@@ -586,9 +586,9 @@ answer: build again'
     '["at","card","id","kind","options","parked","pulls","running","seconds","step","summary","text","used","words"]' ] ||
     fail "a hand-off's question has other fields than the list's: $ASKS"
   out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero: $out"
-  printf '%s\n' "$out" | grep -Eq '^ABC-4  permission  p[0-9a-f]{8}  asked [0-9T:Z-]+, [0-9]+s ago$' ||
+  grep -Eq '^ABC-4  permission  p[0-9a-f]{8}  asked [0-9T:Z-]+, [0-9]+s ago$' <<<"$out" ||
     fail "the plain list's line for a prompt changed: $out"
-  ! printf '%s\n' "$out" | grep -Eq 'step|review' || fail "the plain list shows the step: $out"
+  ! grep -Eq 'step|review' <<<"$out" || fail "the plain list shows the step: $out"
   # shellcheck disable=SC2086
   hold_stop $pids
 }
@@ -679,7 +679,7 @@ case_asks_gives_a_merge_its_cards_cost() {
   local out
   out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero: $out"
   case $out in *tokens* | *'API prices'* | *'This card used'*) fail "the plain list gives the merge's cost: $out" ;; esac
-  printf '%s\n' "$out" | grep -qxF '    options: merge | a change you want made | stop here' || fail "the plain list's merge changed: $out"
+  grep -qxF '    options: merge | a change you want made | stop here' <<<"$out" || fail "the plain list's merge changed: $out"
   # The agent goes on while the merge waits: its turns count on the step the
   # card is in, and the merge's cost grows with the card's total.
   turn_of ABC-3 2026-01-01T11:05:00Z 0 2000 98000 0 subscription 3.60
@@ -966,8 +966,8 @@ case_answer_sends_a_quick_cards_approval_to_its_tab() {
     "[\"$a\",\"approval\",\"Approve ABC-1 on the quick path, and start its build phase?\",[\"approve and start\",\"take the full write-up instead\",\"change something\"],true,true]" ] ||
     fail "the quick card's question is not an approval its agent waits on: $(ask_of ABC-1 .)"
   out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero: $out"
-  printf '%s\n' "$out" | grep -Eq "^ABC-1  approval  $a  asked " || fail "no line for the approval: $out"
-  printf '%s\n' "$out" | grep -qxF '    options: approve and start | take the full write-up instead | change something' ||
+  grep -Eq "^ABC-1  approval  $a  asked " <<<"$out" || fail "no line for the approval: $out"
+  grep -qxF '    options: approve and start | take the full write-up instead | change something' <<<"$out" ||
     fail "the approval's options are not listed: $out"
   out=$("$E" task log demo --json 2>&1) || fail "task log --json exited non-zero: $out"
   [ "$(printf '%s' "$out" | jq -c '[.cards[] | select(.card == "ABC-1") | [.stand, .word]]')" = '[["quick","Approve?"]]' ] ||
@@ -1463,9 +1463,9 @@ case_asks_marks_a_parked_card() {
   [ "$(ask_of ABC-3 '[.running, .parked]')" = '[false,false]' ] ||
     fail "the question of a card with no session to continue is parked: $(ask_of ABC-3 .)"
   out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero: $out"
-  printf '%s\n' "$out" | grep -Eq "^ABC-1  approval  $a  asked .* ago, parked: an answer resumes it\$" ||
+  grep -Eq "^ABC-1  approval  $a  asked .* ago, parked: an answer resumes it\$" <<<"$out" ||
     fail "the list does not mark the parked card's question: $out"
-  printf '%s\n' "$out" | grep -Eq "^ABC-3  merge  $m  asked .* ago, agent not running\$" ||
+  grep -Eq "^ABC-3  merge  $m  asked .* ago, agent not running\$" <<<"$out" ||
     fail "the list does not mark the question whose agent is not running: $out"
   [ "$(tabs_opened)" = 0 ] && [ "$(hc_runs)" = 0 ] && [ -z "$(hc_typed)" ] ||
     fail "task asks opened, started or typed something: $(hc_calls) $(cat "$TMP/herdr-calls.log")"
@@ -1660,8 +1660,8 @@ case_answer_needs_a_running_agent_or_a_parked_card() {
   [ "$(ask_of ABC-1 '[.running, .parked]')" = '[false,false]' ] && [ "$(ask_of ABC-2 '[.running, .parked]')" = '[true,false]' ] ||
     fail "the list does not mark the question whose agent is not running: $ASKS"
   out=$("$E" task asks demo 2>&1)
-  printf '%s\n' "$out" | grep -Eq "^ABC-1  approval  $a  asked .* ago, agent not running\$" || fail "the list's text does not mark it: $out"
-  printf '%s\n' "$out" | grep -Eq "^ABC-2  choice  $c  asked .* ago\$" || fail "the list's text marks a running agent: $out"
+  grep -Eq "^ABC-1  approval  $a  asked .* ago, agent not running\$" <<<"$out" || fail "the list's text does not mark it: $out"
+  grep -Eq "^ABC-2  choice  $c  asked .* ago\$" <<<"$out" || fail "the list's text marks a running agent: $out"
   # At a prompt, with an error, and running a program that reports nothing.
   hc_term t2 blocked permission
   answer demo ABC-2 "$c" 'stop here'
@@ -1807,7 +1807,7 @@ merged $WEB_PR" ] || fail "the pass did not keep the pull requests it saw: $(cat
   asks_json
   [ "$(ask_of ABC-3 .pulls)" = "[\"$API_PR\"]" ] || fail "the list does not give the open pull request alone: $ASKS"
   out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero: $out"
-  printf '%s\n' "$out" | grep -qxF "    pull requests: $API_PR" || fail "the list's text does not give the open pull request alone: $out"
+  grep -qxF "    pull requests: $API_PR" <<<"$out" || fail "the list's text does not give the open pull request alone: $out"
   # A pass that cannot ask GitHub leaves the file as it was.
   gh_reset
   gh_fails_at api 1
@@ -1858,7 +1858,7 @@ case_answer_records_an_answer_to_the_watchs_question() {
   [ "$(ask_of ABC-2 .running)" = false ] || fail "the list marks ABC-2's agent as running, with no tab open: $ASKS"
   [ "$(ask_of ABC-12 .step)" = '"start"' ] || fail "the list does not give the watch's question the step of its hand-off: $ASKS"
   out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero: $out"
-  printf '%s\n' "$out" | grep -Eq "^ABC-12  choice  $id  asked .* ago\$" || fail "the list's text marks the watch's question as having no agent running: $out"
+  grep -Eq "^ABC-12  choice  $id  asked .* ago\$" <<<"$out" || fail "the list's text marks the watch's question as having no agent running: $out"
   answer demo ABC-12 "$id" 'cancel ABC-12 in Linear'
   [ "$CODE" = 0 ] || fail "task answer exited $CODE: $OUT"
   case $OUT in *"Recorded your answer to ABC-12's question: cancel ABC-12 in Linear"*) ;; *) fail "did not say the answer was recorded: $OUT" ;; esac
@@ -2221,7 +2221,7 @@ case_needs_you_mod_asks_ocnus() {
   case $(needs_you_method 'render(') in *'...this.boardItems(SAMPLE.board, '*) ;; *) fail "the check does not draw the Dashboard's sample" ;; esac
   [ "$(printf '%s\n' "$sample" | grep -o 'kind: "[a-z]*"' | head -n 1)" = 'kind: "merge"' ] ||
     fail "the sample's first question is not a merge, for the order to move"
-  printf '%s\n' "$sample" | grep -qE 'pulls: \["[^"]+", "[^"]+"\]' || fail "the sample has no merge with two pull requests"
+  grep -qE 'pulls: \["[^"]+", "[^"]+"\]' <<<"$sample" || fail "the sample has no merge with two pull requests"
   cards=$(printf '%s\n' "$sample" | grep -oE 'card: "[A-Z]+-[0-9]+"' | sed 's/^card: //' | LC_ALL=C sort -u)
   titled=$(printf '%s\n' "$sample" | grep -oE '^    "[A-Z]+-[0-9]+": "' | sed -E 's/^    ("[^"]+").*/\1/' | LC_ALL=C sort -u)
   [ -n "$(LC_ALL=C comm -23 <(printf '%s\n' "$cards") <(printf '%s\n' "$titled"))" ] || fail "the sample has no card without a title"
@@ -2299,9 +2299,9 @@ case_needs_you_shows_a_merges_cost() {
   [ "$(printf '%s\n' "$sample" | awk '/^  board: \[/{ exit } /\{ id: "/ { match($0, /card: "[A-Z]+-[0-9]+"/); card = substr($0, RSTART + 7, RLENGTH - 8) }
       /used: / { u = $0; sub(/.*used: /, "", u); split(u, w, /[ ,}]/); print card, w[1] }')" = 'ABC-1 {
 ABC-10 null' ] || fail "the sample's merges are not ABC-1 with a cost and ABC-10 with none: $sample"
-  printf '%s\n' "$sample" | grep -qF 'text: "1.2M tokens, ≈$3.10 at API prices"' || fail "the sample's cost is not the card's example"
+  grep -qF 'text: "1.2M tokens, ≈$3.10 at API prices"' <<<"$sample" || fail "the sample's cost is not the card's example"
   log=$(printf '%s\n' "$sample" | sed -n 's/^    { card: "ABC-1", log: "\([a-z]*\)", tab: "conversation".*/\1/p' | head -n 1)
   [ -n "$log" ] || fail "the sample does not open ABC-1 on Conversation"
-  [ -z "$log" ] || printf '%s\n' "$sample" | grep -qE "^    $log: \\{ stand: \"pr\", word: \"Merge\\?\"" ||
+  [ -z "$log" ] || grep -qE "^    $log: \\{ stand: \"pr\", word: \"Merge\\?\"" <<<"$sample" ||
     fail "the sample has no log of its own for ABC-1, waiting on its merge: $log"
 }

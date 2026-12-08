@@ -180,7 +180,7 @@ case_recorder_reads_the_host() {
   [ "$got" = "$want" ] || fail "wrong reading: got $got, want $want"
   # The recorder's own CPU, every tool it ran included, as a share of both
   # cores: what the case's own run took, so a number between none and all.
-  host_sql "select typeof(cpu_self) = 'real' and cpu_self >= 0 and cpu_self <= 100 from readings;" | grep -qx 1 ||
+  grep -qx 1 <<<"$(host_sql "select typeof(cpu_self) = 'real' and cpu_self >= 0 and cpu_self <= 100 from readings;")" ||
     fail "cpu_self is not a share of the cores: $(host_row cpu_self)"
 }
 
@@ -254,7 +254,7 @@ case_recorder_leaves_the_brainstorm_chat_out() {
   record
   [ "$(host_sql 'select agents from readings;')" = 1 ] ||
     fail "did not count one agent beside the chats: $(host_sql 'select * from readings;')"
-  ! hc_calls | grep -Eq 't[78]' || fail "asked about a chat's terminal: $(hc_calls)"
+  ! grep -Eq 't[78]' <<<"$(hc_calls)" || fail "asked about a chat's terminal: $(hc_calls)"
 }
 
 case_recorder_counts_a_tab_with_only_its_shell_as_closed() {
@@ -547,7 +547,7 @@ case_recorder_never_asks_for_the_network_name() {
   local jxa
   jxa=$(sed -n "/^HOST_JXA='/,/^}'/p" "$REPO/cli/lib/host.sh")
   case $jxa in *CWWiFiClient*) ;; *) fail "found no JXA that reads the Wi-Fi in cli/lib/host.sh: $jxa" ;; esac
-  ! printf '%s\n' "$jxa" | grep -qi ssid || fail "the JXA asks for the network's name: $(printf '%s\n' "$jxa" | grep -i ssid)"
+  ! grep -qi ssid <<<"$jxa" || fail "the JXA asks for the network's name: $(printf '%s\n' "$jxa" | grep -i ssid)"
 }
 
 # With an agent tied to its card's step, which the recorder reads from the

@@ -84,7 +84,7 @@ case_task_new_makes_a_research_task_of_detached_worktrees() {
     [ -f "$wt/.git" ] || { fail "the task has no worktree of $repo: $(ls -A "$RT" 2>&1)"; continue; }
     [ -z "$(git -C "$wt" branch --show-current)" ] || fail "the worktree of $repo is on a branch: $(git -C "$wt" branch --show-current)"
     [ "$(head_of "$wt")" = "$(head_of "$HOME/Dev/$repo" origin/main)" ] || fail "the worktree of $repo is not at origin's default branch"
-    git -C "$HOME/Dev/$repo" worktree list | grep -F "$wt " | grep -q '(detached HEAD)' ||
+    grep -q '(detached HEAD)' <<<"$(git -C "$HOME/Dev/$repo" worktree list | grep -F "$wt ")" ||
       fail "git does not list the worktree of $repo as detached: $(git -C "$HOME/Dev/$repo" worktree list)"
   done
   [ "$(head_of "$RT/api")" = "$(head_of "$TMP/other")" ] || fail "api's worktree did not start from the fetched commit"

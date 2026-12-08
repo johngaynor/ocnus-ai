@@ -291,7 +291,7 @@ case_task_finish_knows_every_pattern_herdr_ignores() {
   while IFS= read -r line || [ -n "$line" ]; do
     case ${line//[[:space:]]/} in '' | '#'*) continue ;; esac
     n=$((n + 1))
-    printf '%s\n' "$made" | grep -qxF -- "herdr/$line" ||
+    grep -qxF -- "herdr/$line" <<<"$made" ||
       fail "made-by-setup does not print herdr/$line, as herdr/.gitignore has it: $made"
   done < "$ROOT/herdr/.gitignore"
   [ "$n" -gt 0 ] || fail "found no pattern in herdr/.gitignore"
@@ -374,7 +374,7 @@ case_task_finish_kills_the_terminals_with_the_app_closed() {
   out=$(HC_TERMINAL_ID=t1 "$E" task finish demo ABC-1 2>&1) || fail "task finish exited non-zero: $out"
   [ ! -e "$T/abc-1-x" ] || fail "the task folder is still there"
   has_branch "$API" feat/abc-1-x && fail "the branch is still there"
-  hc_calls | grep -qx 'ls --json --label ocnus.space=demo --label ocnus.tab=abc-1-x' ||
+  grep -qx 'ls --json --label ocnus.space=demo --label ocnus.tab=abc-1-x' <<<"$(hc_calls)" ||
     fail "did not ask herdr-core for the task's terminals by their labels: $(hc_calls)"
   [ "$(hc_calls | grep '^kill ' | tr '\n' ' ')" = 'kill t2 kill t1 ' ] ||
     fail "did not end the task's two terminals, its own last: $(hc_calls)"

@@ -76,7 +76,7 @@ setting_sentence() { "$E" tests 2>&1 | sed -n 1p; }
 # Whether tests ls has a line for a run matching the pattern $1, an extended
 # regular expression from the name to the processors.
 has_run_line() {
-  printf '%s\n' "$2" | grep -qE "^  $1\$" || fail "tests ls has no line like '$1': $2"
+  grep -qE "^  $1\$" <<<"$2" || fail "tests ls has no line like '$1': $2"
 }
 
 # A stand-in for ps that answers `ps -o pid=,etime= -p <pid>,<pid>...` as ps
