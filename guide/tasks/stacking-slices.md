@@ -30,8 +30,10 @@ When the slice's own branch has moved on GitHub since this machine last saw it, 
 
 A slice starts once the slice below has passed its review step, not once it has opened its pull request, so the slice's pr step may come first.
 `sdlc-pr` then reads the slice below's pull request from `ocnus pr check`, and while it is not open, it pushes nothing, opens no pull request and records a wait, `pr` `waiting`, which asks you nothing: `task asks` does not list it, Needs you does not show it, and the card list does not say Asking for it.
+A repo where the slice below has no commits of its own counts for nothing in the wait, since the slice below opens no pull request there, and `ocnus pr check` says `no pull request to wait for` for it.
 The slice's session is put away then, as a parked card's is, and its task stays as it is.
 Once the pull request below shows open, the watch's next pass resumes the slice, once, or tells its agent when it is idle in its tab, and its pr step runs from the top: `task restack`, the push, and a pull request into the slice below's branch that links the one below.
+Once the merge below is recorded, the wait is over too, and the watch runs on until it has woken the slice for it, though no stack is open any more.
 While the slice waits, a pull request below closed without merging gets you the question below, whether to rebuild the slice or to cancel it, the watch resuming the slice to ask it.
 
 Once the pull request below has merged and the watch has recorded its merge, the watch rebases each stacked branch above it onto the default branch, pushes it with lease, and moves its pull request into the default branch with `gh pr edit --base`, at that pass or the next, but for one in a stack on GitHub, as below.

@@ -43,7 +43,7 @@ ocnus task resume <space> <card> [--no-focus] [--] [<message>]
 An agent that has asked you something has nothing to do until you answer, so ocnus puts its session away and parks the card until then, and your answer brings the session back.
 
 - **`task handoff` parks the card once it has recorded the agent's `needs-human` hand-off**, in the write-up phase, on a research card and in the build phase.
-  It parks a stacked slice the same way once its pr step records a wait for the pull request of the slice below to open, `waiting`, though that asks you nothing, and [ocnus's watch on the merges](merge-watch.md) brings it back once that pull request is open (see [Tasks: stacking slices](stacking-slices.md)).
+  It parks a stacked slice the same way once its pr step records a wait for the pull request of the slice below to open, `waiting`, though that asks you nothing, and [ocnus's watch on the merges](merge-watch.md) brings it back once that pull request is open, or the slice below has merged (see [Tasks: stacking slices](stacking-slices.md)).
   It starts [`task close`](task-close.md) for the session of the phase the card is in, detached in herdr-core, as `task start` starts it for a write-up session, and says so on its error output.
   That waits for the turn in which the agent asked to end, ends the session with `/exit`, waits for the tab's own shell, and closes the tab, or ends its terminal in herdr-core with the Herdr app closed.
 - **It puts the session away only while the card still waits on that question**, checked once the turn has ended, just before `/exit`.

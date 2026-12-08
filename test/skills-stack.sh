@@ -173,7 +173,9 @@ case_pr_waits_for_the_pull_request_below() {
   bullet=$(awk '/^- \*\*/ { on = 0 } /^- \*\*Wait for the pull request below\.\*\*/ { on = 1 } on' <<< "$section")
   [ -n "$bullet" ] || { fail "sdlc-pr's section 9 does not say to wait for the pull request below"; return; }
   for want in 'once `task restack` has run, and before section 1, run `ocnus pr check <space> <card ID>`' \
-      '`stacked on <the base task stack names>:`' '`no pull request yet`' '`ocnus pr view <its link> --json`' \
+      '`stacked on <the base task stack names>:`' '`no pull request yet`' \
+      '`no pull request to wait for` where the slice below has no commits of its own on that branch, and so opens no pull request from it: such a repo counts for nothing here.' \
+      '`ocnus pr view <its link> --json`' 'once the pull request below is open, or once the slice below has merged' \
       'When each is `open` or `merged`, go straight on to section 1, and record nothing for it.' \
       "or its pull request's state is \`closed\`, push nothing, in any repo, open no pull request, and record the wait" \
       'It is no question to the human' 'step: pr' 'status: waiting' 'summary: <' \
@@ -181,11 +183,11 @@ case_pr_waits_for_the_pull_request_below() {
     case $bullet in *"$want"*) ;; *) fail "sdlc-pr's wait for the pull request below does not say: $want" ;; esac
   done
   case $bullet in *'question:'* | *'options:'*) fail "sdlc-pr's wait asks the human something: $bullet" ;; esac
-  grep -qF -- "| A message from \`ocnus-merges\` says the pull request of the slice below is open, or has merged, while this step waits for it | Record it first, as the answer: \`open below, seen by ocnus's watch, <its link>\`. Then run this step again from the top" "$skill" ||
+  grep -qF -- "| A message from \`ocnus-merges\` says the pull request of the slice below is open or has merged, or that the slice below has merged, while this step waits for it | Record it first, as the answer: \`open below, seen by ocnus's watch, <its link, or the slice below>\`. Then run this step again from the top" "$skill" ||
     fail "sdlc-pr's 'If something goes wrong' has no row for the pull request below once it is open"
   grep -qF -- '- `waiting`: only the sdlc-pr skill records it' "$REPO/prompts/task-build.md" ||
     fail "the task-build prompt does not say what a waiting hand-off is"
-  grep -qF '. Run the pr step from the top, as sdlc-pr says."' "$REPO/cli/lib/stack.sh" ||
+  grep -qF 'msg="$msg Run the pr step from the top, as sdlc-pr says."' "$REPO/cli/lib/stack.sh" ||
     fail "ocnus's watch does not send the message sdlc-pr takes up once the pull request below is open"
 }
 

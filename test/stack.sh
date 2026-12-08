@@ -1712,6 +1712,9 @@ waits_below() {
 }
 # What the watch tells ABC-102's agent once ABC-101's pull request is open.
 OPENED_BELOW="ocnus-merges: $PR1, the pull request of ABC-101, the slice below ABC-102, is open. Run the pr step from the top, as sdlc-pr says."
+# What it tells it once ABC-101's merge is recorded, which closes ABC-102's
+# stack, so that the pass's call asks about no branch below it.
+MERGED_BELOW="ocnus-merges: ABC-101, the slice below ABC-102, has merged. Run the pr step from the top, as sdlc-pr says."
 # What it tells it once ABC-101's pull request was closed without merging,
 # as for any slice above a closed one.
 CLOSED_BELOW="ocnus-merges: $PR1, the pull request of ABC-101, the slice below ABC-102, was closed without merging. Stop where you are and ask the human whether to rebuild ABC-102 on the default branch, without ABC-101's work, or to cancel it, as this session's first message says."
@@ -1835,6 +1838,92 @@ case_stack_asks_a_waiting_slice_when_the_pull_request_below_closes() {
   linear_next
   merges_pass
   [ "$(resumed_with | grep -c '')" = 1 ] || fail "the pass after it resumed the card again: $(resumed_with)"
+}
+
+# A slice stacked in two repos, api and web, whose slice below changed api
+# alone: the slice below opens no pull request in web, so `pr check` says of
+# web that there is none to wait for there, without asking GitHub about it,
+# and the watch tells the slice's agent once the one pull request below, in
+# api, is open.
+case_stack_waits_only_where_the_slice_below_has_work_of_its_own() {
+  stack_demo
+  make_repo "$HOME/Dev/web"
+  "$E" space add demo "$HOME/Dev/web" >/dev/null || fail "could not add web to demo"
+  start_slice ABC-101 'First slice'
+  [ -f "$T/abc-101-first-slice/web/.git" ] || { fail "ABC-101 got no worktree of web: $(ls -A "$T/abc-101-first-slice" 2>&1)"; return; }
+  commit_in "$W1" one.txt
+  reviewed ABC-101
+  git -C "$W1" push -q -u origin "$B1"
+  gh_now '[]'
+  ANSWERS=()
+  above_answer ABC-101 "[$(waiting_card ABC-102 Todo "$(slice_below ABC-101)" both ABC-100)]"
+  start_answers ABC-102 'Second slice' "$(slice_below ABC-101)"
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ -f "$T/abc-102-second-slice/web/.git" ] || { fail "ABC-102 did not start on ABC-101 in web too: $MERGES_OUT"; return; }
+  commit_in "$W2" two.txt
+  reviewed ABC-102
+  ANSWERS=()
+  above_answer ABC-102
+  linear_next "${ANSWERS[@]}"
+  agent_is idle
+  local out
+  : > "$TMP/gh-calls.log"
+  out=$("$E" pr check demo ABC-102 2>&1) || fail "pr check exited non-zero: $out"
+  grep -qxF "web        acme/web, default branch main, stacked on $B1: no pull request to wait for, as ABC-101 has no commits of its own there" <<< "$out" ||
+    fail "pr check did not say there is no pull request to wait for in web: $out"
+  grep -qxF "api        acme/api, default branch main, stacked on $B1: no pull request yet" <<< "$out" ||
+    fail "pr check did not say api has no pull request below yet: $out"
+  ! grep -qF 'pr list --repo acme/web' <<< "$(gh_calls)" || fail "pr check asked GitHub about web's branch below: $(gh_calls)"
+  waits_below
+  merges_pass
+  [ -z "$(sends)" ] || fail "told the agent before the pull request below was open: $(sends) $MERGES_OUT"
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)"
+  linear_next
+  merges_pass
+  [ "$(sends)" = "send t1 $OPENED_BELOW" ] ||
+    fail "did not tell the agent once the one pull request ABC-101 opens is open: $(sends) $MERGES_OUT"
+}
+
+# A slice that waits for the pull request below, whose agent is at work at
+# the pass that records the merge below, which closes its stack: the pass
+# puts the wake off, `task merges --wake` still starts the watch for it, and
+# the next pass, its agent idle, tells it once that the slice below has
+# merged, though the call asks about no branch below it. The pass after
+# that keeps the note of the wake, while the card's latest hand-off is still
+# the wait, and tells it nothing more.
+case_stack_wakes_a_waiting_slice_once_the_merge_below_is_recorded() {
+  waiting_demo
+  pr_waits ABC-101 "$PR1"
+  agent_is working
+  waits_below
+  gh_now "$(pr_of "$B1" "$PR1" MERGED)"
+  ANSWERS=()
+  merge_answers ABC-101
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(merged_rows ABC-101)" = 1 ] || { fail "the merge of ABC-101 was not recorded: $MERGES_OUT"; return; }
+  [ -z "$(sends)" ] || fail "told an agent at work: $(sends)"
+  case $MERGES_OUT in
+    *"ABC-102 in 'demo': ABC-101 below it has merged, but its agent is at work, so it is told at a later pass"*) ;;
+    *) fail "the watch did not say it leaves it for a later pass: $MERGES_OUT" ;;
+  esac
+  rm -f "$TMP/hc-runs.jsonl"
+  "$E" task merges --wake || fail "task merges --wake exited non-zero"
+  [ "$(merges_runs | grep -c '')" = 1 ] || fail "the watch was not started again for the wait it put off: $(merges_runs)"
+  agent_is idle
+  linear_next
+  merges_pass
+  [ "$(sends)" = "send t1 $MERGED_BELOW" ] || fail "did not tell the agent once that the slice below has merged: $(sends) $MERGES_OUT"
+  case $MERGES_OUT in
+    *"ABC-102 in 'demo': ABC-101 below it has merged, so its agent is told in t1"*) ;;
+    *) fail "the watch did not say whom it told: $MERGES_OUT" ;;
+  esac
+  linear_next
+  merges_pass
+  [ "$(sends | grep -c '')" = 1 ] || fail "the pass after it told the agent again: $(sends) $MERGES_OUT"
+  grep -qxF "$(store_q "select max(id) from handoffs where card = 'ABC-102'")" "$HOME/.config/ocnus/merges/demo/ABC-102.opened" 2>/dev/null ||
+    fail "removed the note of the wake while the card still waits: $(ls -A "$HOME/.config/ocnus/merges/demo" 2>&1)"
 }
 
 # The human answers rebuild for the slice right above the closed one, and its

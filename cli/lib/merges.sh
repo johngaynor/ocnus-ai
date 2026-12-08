@@ -82,8 +82,10 @@
 # and asks the human whether to rebuild its slice or to cancel it
 # (stack_closed). Then it wakes, or resumes, the agent of each slice whose
 # pr step waits for the pull request of the slice below to open, as pr
-# waiting, once that one is open, to run its pr step from the top
-# (stack_waits).
+# waiting, once that one is open, or once the merge below is recorded, to run
+# its pr step from the top (stack_waits). The watch runs on until each such
+# wait has woken its agent (stack_waits_left), though no stack is open any
+# more once the merge below is recorded.
 # A pull request merged into another branch
 # than its default branch counts as merged only once its head is in the
 # default branch (forge_pulls, in forge.sh). A pass also runs the chain's
@@ -101,8 +103,9 @@
 #
 # After a pass it sleeps MERGES_PAUSE, a minute, then runs itself again with
 # exec, so that each pass runs the code the machine has then, even after
-# `ocnus update`. It exits once no card waits and no stack is open, having
-# run a catch-up that was due. --once makes one pass.
+# `ocnus update`. It exits once no card waits, no stack is open and no wait
+# for the pull request below is left to wake, having run a catch-up that was
+# due. --once makes one pass.
 #
 # `task handoff` wakes it once it has recorded a pr needs-human or a pr
 # waiting, or with stacking on a review done with next: pr, and `task
@@ -197,7 +200,7 @@ task_worktrees() {
 # OCNUS_HOME, so that it reads the same store.
 merges_wake() {
   have_hc && have_sqlite || return 0
-  [ -n "$(merges_waiting 2>/dev/null)" ] || ready_due || stack_due || stack_open || return 0
+  [ -n "$(merges_waiting 2>/dev/null)" ] || ready_due || stack_due || stack_open || stack_waits_left || return 0
   hc_cmd server status --json >/dev/null 2>&1 || return 0
   local env=(PATH="$PATH")
   [ -z "${OCNUS_HOME:-}" ] || env+=(OCNUS_HOME="$OCNUS_HOME")
@@ -214,8 +217,9 @@ merges_wake() {
 # it into the user's own domain, gui/<uid>. launchd runs it once it is
 # loaded, as at login, and every MERGES_PAUSE, a minute, after that. It runs
 # `ocnus task merges --wake` (merges_wake), which starts the watch only
-# while a card waits on its merge or a stack is open, or once its catch-up
-# or a stacked start is due, and
+# while a card waits on its merge, a stack is open or a slice's wait for the
+# pull request below is left to wake, or once its catch-up or a stacked
+# start is due, and
 # herdr-core runs, so the watch is back within a minute of herdr-core
 # starting. It never starts herdr-core.
 MERGES_LABEL=com.johngaynor.ocnus.merges
@@ -1051,7 +1055,8 @@ merges_check() {
 # waits for the pull request below to open, once it is (stack_waits), then
 # brings each stacked slice onto a change pushed below it (stack_follow);
 # then it sleeps a minute and runs
-# itself again, until no card waits and no stack is open (stack_open).
+# itself again, until no card waits, no stack is open (stack_open) and no
+# slice's wait for the pull request below is left to wake (stack_waits_left).
 # Before that, a pass runs the chain's catch-up when one is due (ready_pass),
 # then the stack pass's starts (stack_starts, in stack.sh).
 # With --wake it only wakes the watch, as the launchd agent has it do every
@@ -1079,8 +1084,9 @@ task_merges() {
   ! ready_due || ready_pass
   # The slices that start on a slice past its review step, with stacking on.
   ! stack_due || stack_starts
-  # With no card waiting on its merge, it runs on while a stack is open.
-  [ -n "$waiting" ] || stack_open || return 0
+  # With no card waiting on its merge, it runs on while a stack is open, or
+  # a slice's wait for the pull request below has not woken its agent yet.
+  [ -n "$waiting" ] || stack_open || stack_waits_left || return 0
   merges_write .alive "$(date +%s)"
 
   local scratch sep=$'\x1f' space card last='' dir='' tdir i j how spaces=() cards=() dirs=()
@@ -1137,7 +1143,7 @@ task_merges() {
   # The agent of each slice above a pull request closed without merging.
   stack_closed "$scratch/below" "$scratch/pulls"
   # The agent of each slice that waits for the pull request below to open.
-  stack_waits "$scratch/below" "$scratch/pulls"
+  stack_waits "$scratch/below" "$scratch/pulls" "$scratch/branches"
   rm -rf "$scratch"
   trap - EXIT
   # Each stacked slice onto a change pushed below it, the slice below first,
