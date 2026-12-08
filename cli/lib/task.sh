@@ -599,7 +599,7 @@ task_new() {
   # were not read, after it.
   [ -z "$unmarked" ] || unread="${unread:+$unread }Did not put the quick label of the $FLOW_GROUP group on the card: $unmarked."
   record_start "$name" "$card" "${kind:-define}" "$how" "$unread"
-  session_record "$name" "$card" write-up "$HARNESS" "$SESSION"
+  session_record "$name" "$card" write-up "$HARNESS" "$SESSION" "$(profile_hash "$profile")"
   # An agent is open now, so recording, when it is on, starts (host.sh), and
   # ocnus's watch on the merges, while a card waits on one or its catch-up
   # is due (merges.sh).
@@ -697,7 +697,7 @@ task_slug() {
 BRANCH='' BRANCH_NOTES=() CARD_PARENT='' CARD_STATUS='' CARD_OPEN=''
 card_branch() {
   local name=$1 card=$2 given_type=${3:-} given_title=${4:-} found out rc=0 type title branch parent records
-  BRANCH='' BRANCH_NOTES=() CARD_PARENT='' CARD_STATUS='' CARD_OPEN='' STACK_BELOW=''
+  BRANCH='' BRANCH_NOTES=() CARD_PARENT='' CARD_STATUS='' CARD_OPEN='' STACK_BELOW='' STACK_UNASKED=''
   if [ -z "$given_type" ]; then
     [ -n "${LINEAR_API_KEY:-}" ] ||
       die "no Linear key is saved, so ocnus cannot read $card's type and title in Linear. Save a key with ocnus linear key (make one in $KEY_PLACE), or give the type and title: ocnus task start $name $card --type <type> --title '<title>'"
@@ -1145,6 +1145,8 @@ task_start() {
   # blockers, and the watch opens a new build tab when it starts it, so its
   # write-up session is put away now, as it is once a build tab opens.
   local writeup
+  # Not held: Linear could not say whether one of them is its slice below.
+  [ -z "$STACK_UNASKED" ] || die "$card was not started: $STACK_UNASKED. Run this again once Linear answers."
   if [ -n "$CARD_OPEN" ]; then
     printf 'ocnus: %s\n' "$(held_message "$card")" >&2
     writeups_open "$name" "$dir" "$card"
@@ -1337,7 +1339,7 @@ task_build() {
   # it on the API (profile_args).
   # Recorded before the agent takes this command's place, since nothing runs
   # after it.
-  session_record "$name" "$card" build "$HARNESS" "$SESSION"
+  session_record "$name" "$card" build "$HARNESS" "$SESSION" "$(profile_hash "$BUILD_PROFILE")"
   exec ${AGENT_ENV[@]+"${AGENT_ENV[@]}"} "$HARNESS" ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"} \
     ${SESSION_ARGS[@]+"${SESSION_ARGS[@]}"} "$prompt"
 }

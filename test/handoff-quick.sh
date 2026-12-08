@@ -1,6 +1,6 @@
 # Tests for a quick card's hand-offs: where the quick step hands on, the
-# human's approval and the card's move on it, and define handing a card on to
-# the quick step. Sourced by test/run.sh.
+# human's approval and the card's move on it, and define, which hands no card
+# on to the quick step. Sourced by test/run.sh.
 
 # What the hand-off areas share.
 # shellcheck source=/dev/null
@@ -105,46 +105,35 @@ answer: change the Done when item' >/dev/null && hand "$QUICK_ASK" >/dev/null ||
   [ "$(q "select count(*) from handoffs where approved is not null")" = 0 ] || fail "recorded an approved line"
 }
 
-# sdlc-define hands a card that looks quick on to the quick step, before it
-# sets the card's type: define done with quick next is recorded as any done
-# block is, and the card then stands on quick, in its own JSON and in the
-# list's, counted on none of the eight steps, and its log says define is
-# done, then quick. Handing on approves nothing: with the breakdown approval
-# off too, quick hands on to start only after the quick step's question and
-# the human's answer, as for a card started with --quick, and the card stands
-# on quick until then, waiting on an approval once the quick step has asked.
-case_handoff_takes_define_on_to_quick() {
+# A card takes the quick path only by its quick label in the Flow group or by
+# task new --quick, set before its run starts, so no agent chooses that path
+# mid-run: define done with quick next is refused, saying how a card takes
+# the quick path, with nothing recorded, and with a row before it too. Define
+# done with plan next is recorded as before.
+case_handoff_refuses_define_on_to_quick() {
   demo
-  approval_off
   local block='step: define
 status: done
 next: quick
 summary: ABC-122 looks quick: one line in web, nothing new, one Done when item, one new test case. It goes on to the quick path.'
-  out=$(hand "$block" 2>&1) || fail "task handoff refused define done with next: quick: $out"
-  [ "$out" = "$block" ] || fail "did not print the block back as it is: $out"
-  [ "$(q "select step || ' ' || status || ' ' || next from handoffs")" = 'define done quick' ] ||
-    fail "wrong row: $(q 'select step, status, next from handoffs')"
-  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
-  j_is .stand quick
-  out=$("$E" task log demo --json) || fail "task log --json exited non-zero: $out"
-  j_is "$CARD | .stand" quick
-  j_is '[.counts[] | select(.count > 0) | .step] | join(" ")' ''
-  out=$("$E" task log demo ABC-122) || fail "task log exited non-zero: $out"
-  log_has '^[0-9T:Z-]+  define +done, then quick'
-  out=$("$E" task log demo) || fail "task log exited non-zero: $out"
-  log_has '^ABC-122 +define done, then quick +for '
-  out=$(hand "$QUICK_APPROVE" 2>&1) && fail "took a quick approval right after define handed the card on: $out"
-  case $out in *'only the human approves a quick card'*) ;; *) fail "did not say the human approves a quick card: $out" ;; esac
-  [ "$(rows)" = 1 ] || fail "recorded a refused approval: $(rows) rows, not 1"
-  hand "$QUICK_ASK" >/dev/null || fail "task handoff refused the quick question after define's hand-off"
-  out=$("$E" task log demo --json) || fail "task log --json exited non-zero: $out"
-  j_is "$CARD | .stand" quick
-  j_is "$CARD | .word" 'Approve?'
-  hand "$QUICK_ANSWER" >/dev/null && hand "$QUICK_APPROVE" >/dev/null 2>&1 ||
-    fail "task handoff refused the approval right after the human's answer"
-  out=$("$E" task log demo --json) || fail "task log --json exited non-zero: $out"
-  j_is "$CARD | .stand" start
-  [ "$(q "select count(*) from handoffs where approved is not null")" = 0 ] || fail "recorded an approved line"
+  refused "$block" 'takes the quick path only by its quick label'
+  out=$(hand "$block" 2>&1)
+  case $out in
+    *'define hands no card on to quick'*'--quick'*'Nothing was recorded'*) ;;
+    *) fail "did not say define hands no card on to quick, nor how a card takes the quick path: $out" ;;
+  esac
+  hand 'step: define
+status: needs-human
+question: Is the export for managers alone?
+options: managers alone | everyone' >/dev/null || fail "task handoff refused define's question"
+  out=$(hand "$block" 2>&1) && fail "took define done with next: quick after a row: $out"
+  [ "$(rows)" = 1 ] || fail "recorded a refused hand-off: $(rows) rows, not 1"
+  hand 'step: define
+status: done
+next: plan
+summary: feat, one Done when item.' >/dev/null || fail "task handoff refused define done with next: plan"
+  [ "$(q "select step || ' ' || status || ' ' || next from handoffs order by id desc limit 1")" = 'define done plan' ] ||
+    fail "wrong last row: $(q 'select step, status, next from handoffs order by id desc limit 1')"
 }
 
 # The hand-off sdlc-build records on a quick card whose change outgrew its

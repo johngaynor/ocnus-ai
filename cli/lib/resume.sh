@@ -322,6 +322,12 @@ resume_exec() {
   host_wake
   merges_wake
   [ "$phase" != build ] || export OCNUS_SPACE=$name OCNUS_CARD=$card
+  # The session continues on the profile as it is now, so its row is given
+  # that profile's hash, and `task log` marks it out of date no more
+  # (sessions.sh). Claude's own --continue names no session, so no row is.
+  case $flag in
+    --resume=*) session_profile_set "$name" "$card" "${flag#--resume=}" "$(profile_hash "$profile")" ;;
+  esac
   # Through env's words, without the variables that would put claude on the
   # API (profile_args). The message goes after --, so that one that starts
   # with -, such as an answer written as a list, is not read as an option.

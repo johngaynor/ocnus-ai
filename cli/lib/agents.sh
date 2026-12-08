@@ -87,6 +87,13 @@
 #     then ocnus-close-build-<the card in lower case>, or one that parks the
 #     card, named after its question (closes_read). The list's JSON reads it
 #     to say that a Close in the card list is under way.
+#   - So is whether the card's agent is out of date, as outdated: an agent
+#     is in its tab, working, blocked, idle, done or with an error, the
+#     session of the card's phase started on its phase's profile as it was
+#     before it last changed (session_outdated, in sessions.sh), and `task
+#     restart` would start it afresh: the card has not ended, and has its
+#     task where its phase needs one (restart_ready, in restart.sh). The
+#     list and the log of one card mark it, naming `ocnus task restart`.
 
 # The seconds after a start row in which the agent is still starting.
 AGENT_START_GRACE=15
@@ -415,7 +422,7 @@ card_agent() {
 
 # Work out the agent of every card in a view of the log, as AGENTS_SQL: the
 # SQL for the table agents (card, agent, ready, seen, terminal, closing,
-# parked) that the log's query joins, with each card whose agent has
+# parked, outdated) that the log's query joins, with each card whose agent has
 # something to say and its JSON, with ready 0; each card ready to merge,
 # which has no agent state: its agent is null and its ready 1, for the list's
 # counts (counts_sql in handoff.sh); and each other card whose tab is open,
@@ -433,20 +440,28 @@ card_agent() {
 # close of its write-up or research session until the work starts, then the
 # close of its build session. So the close `task start` starts for a card's
 # write-up session does not show the card, by then in its build phase, as
-# closing. A card with no row has no agent state, its tab is closed, and no
-# close waits for it.
+# closing. outdated is 1 when an agent is in the card's tab, seen working,
+# blocked, idle, done or error, the session of its phase started before the
+# phase's profile last changed (session_outdated, in sessions.sh), and `task
+# restart` would start it afresh (restart_ready, in restart.sh), and 0
+# otherwise. A card with no row has no agent state, its tab is closed, no
+# close waits for it, and it is not out of date.
 # The space's tabs are read here, once, and the closes that wait. AGENT_NOW
 # is the last agent's label and how long it has been so, as the list shows
-# them, for the `now:` line of the log of one card. Nothing is worked out
-# without jq, which reads hc's answers, as ocnus's watch on the merges needs
-# it to run. With no tabs read, only the cards whose pull requests wait on
-# the human, and those the watch asked the human about, are looked at.
+# them, for the `now:` line of the log of one card, and AGENT_OUTDATED the
+# profile of the last card that is out of date, for its `out of date:` line.
+# Nothing is worked out without jq, which reads hc's answers, as ocnus's
+# watch on the merges needs it to run. With no tabs read, only the cards
+# whose pull requests wait on the human, and those the watch asked the human
+# about, are looked at.
 #   agents_table <view> <space> <the space's folder>
-AGENTS_SQL='agents (card, agent, ready, seen, terminal, closing, parked) as (select null, null, null, null, null, null, null where 0)'
-AGENT_NOW=''
+AGENTS_SQL='agents (card, agent, ready, seen, terminal, closing, parked, outdated) as (select null, null, null, null, null, null, null, null where 0)'
+AGENT_NOW='' AGENT_OUTDATED=''
 agents_table() {
-  local view=$1 name=$2 dir=$3 rows sep=$'\x1f' card low step status next since question values='' only='' term closing waits
-  AGENTS_SQL='agents (card, agent, ready, seen, terminal, closing, parked) as (select null, null, null, null, null, null, null where 0)' AGENT_NOW=''
+  local view=$1 name=$2 dir=$3 rows sep=$'\x1f' card low step status next since question values='' only='' term closing waits outdated
+  AGENTS_SQL='agents (card, agent, ready, seen, terminal, closing, parked, outdated) as (select null, null, null, null, null, null, null, null where 0)' AGENT_NOW='' AGENT_OUTDATED=''
+  # The profiles and sessions as they are now, read afresh for each table.
+  PROFILE_HASHES='' SESSION_ROWS='' SESSION_ROWS_READ=''
   [ -n "$view" ] || return 0
   command -v jq >/dev/null 2>&1 || return 0
   agents_read "$name" "$dir"
@@ -469,14 +484,24 @@ agents_table() {
     closing=0 waits=ocnus-close-build-$low
     ! write_up_step "$step" || waits=ocnus-close-$low
     case " $AGENT_CLOSING " in *" $waits "* | *" $waits-asked "*) closing=1 ;; esac
+    # An agent in its tab that started on the profile as it was, on a card
+    # that `task restart` would start afresh, since the mark names it.
+    outdated=0
+    case $AGENT_SEEN in
+      working | blocked | idle | done | error)
+        if session_outdated "$name" "$card" "$step" && restart_ready "$name" "$card" "$dir"; then
+          outdated=1 AGENT_OUTDATED=$SESSION_PROFILE
+        fi
+        ;;
+    esac
     if [ "$AGENT_JSON" != null ]; then
-      values="$values${values:+, }($(sql_str "$card"), $(sql_str "$AGENT_JSON"), 0, $(sql_str "$AGENT_SEEN"), $term, $closing, $AGENT_PARKED)"
+      values="$values${values:+, }($(sql_str "$card"), $(sql_str "$AGENT_JSON"), 0, $(sql_str "$AGENT_SEEN"), $term, $closing, $AGENT_PARKED, $outdated)"
       AGENT_NOW="$AGENT_LABEL, for $AGENT_FOR"
     elif [ "$AGENT_READY" = 1 ] || [ "$AGENT_SEEN" != closed ] || [ "$AGENT_PARKED" = 1 ]; then
-      values="$values${values:+, }($(sql_str "$card"), null, $AGENT_READY, $(sql_str "$AGENT_SEEN"), $term, $closing, $AGENT_PARKED)"
+      values="$values${values:+, }($(sql_str "$card"), null, $AGENT_READY, $(sql_str "$AGENT_SEEN"), $term, $closing, $AGENT_PARKED, $outdated)"
     fi
   done <<< "$rows"
-  [ -z "$values" ] || AGENTS_SQL="agents (card, agent, ready, seen, terminal, closing, parked) as (values $values)"
+  [ -z "$values" ] || AGENTS_SQL="agents (card, agent, ready, seen, terminal, closing, parked, outdated) as (values $values)"
 }
 
 # The `task close` runs that wait in herdr-core for an agent's turn to end, as

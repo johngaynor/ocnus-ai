@@ -19,7 +19,7 @@ A card that fails a quick test, or that you want in full, gets the full write-up
 A card with the `quick` label of the `Flow` group in Linear takes the quick path without `--quick`, as `--quick` gives it, but for a card its build step handed back for the full write-up, or one the quick path was taken for already, which is written up in full (see [Tasks: quick cards](quick-cards.md#the-quick-label)).
 `--quick` puts that label on a card that has no label in the `Flow` group, in Linear, before the agent starts, and when it cannot, as with no Linear key saved, the card takes the quick path all the same, with a note saying why the label was not written.
 `task log` says under the card's `new` row which path it took and what decided it (see [Tasks: `task log`](task-log.md#the-new-row)).
-Without `--quick` or the label, `sdlc-define`, the first of the three skills, offers the quick path itself: it hands a card that looks small enough on to the quick step, which writes it up and asks you to approve it the same way, whatever the breakdown approval says.
+Without `--quick` or the label, the card gets the full write-up, however small it is: `sdlc-define`, the first of the three skills, hands no card on to the quick step.
 
 With `--no-focus`, the card's tab opens in the space's Herdr space without Herdr showing it, so Herdr keeps showing what it shows:
 

@@ -223,12 +223,10 @@ case_breakdown_hands_off_the_settings_approval() {
 
 # With it off, breakdown still asks, and waits, when it has a doubt to raise:
 # each doubt the skill says to raise when it asks. The questions define and
-# plan ask are theirs, and the setting is not theirs to read: plan never
-# names it, and define names it only to say that it does not count where it
-# hands a card that looks quick on to the quick step, and never the command
-# that reads it.
+# plan ask are theirs, and the setting is not theirs to read: neither names
+# it, nor the command that reads it.
 case_breakdown_still_asks_a_doubt_with_the_approval_off() {
-  local skill=$REPO/skills/sdlc-breakdown/SKILL.md define=$REPO/skills/sdlc-define/SKILL.md want said=''
+  local skill=$REPO/skills/sdlc-breakdown/SKILL.md define=$REPO/skills/sdlc-define/SKILL.md want
   section_says 'Ask the human to approve' "$(breakdown_section '### Ask the human to approve')" \
     '**`"breakdown": false`, and you have a doubt to raise**: ask the human, as below, and put the doubt in the summary.' \
     'a sub-issue that looks too big to stay one piece' 'more than six slices' \
@@ -241,11 +239,8 @@ case_breakdown_still_asks_a_doubt_with_the_approval_off() {
   done
   ! grep -qiE 'ocnus approval|breakdown approval' "$REPO/skills/sdlc-plan/SKILL.md" ||
     fail "sdlc-plan mentions the breakdown approval, which is breakdown's alone"
-  ! grep -qiF 'ocnus approval' "$define" ||
-    fail "sdlc-define names the command that reads the breakdown approval, which is breakdown's alone to read"
-  said=$(grep -i 'breakdown approval' "$define")
-  [ -z "$said" ] || ! grep -qvF 'whatever the breakdown approval says' <<<"$said" ||
-    fail "sdlc-define mentions the breakdown approval elsewhere than where it hands a card on to the quick step: $(grep -n -i 'breakdown approval' "$define")"
+  ! grep -qiE 'ocnus approval|breakdown approval' "$define" ||
+    fail "sdlc-define mentions the breakdown approval, which is breakdown's alone: $(grep -n -i -E 'ocnus approval|breakdown approval' "$define")"
 }
 
 # Breakdown's search for the cards already approved and not started goes by
@@ -328,4 +323,51 @@ case_breakdown_records_blockers_across_parents() {
   esac
   row=$(grep -E '^\| `ocnus linear` says no Linear key is saved' "$skill")
   case $row in *'record the blockers'*) ;; *) fail "sdlc-breakdown does not record the blockers with the Linear tools when ocnus cannot: $row" ;; esac
+}
+
+# Each slice in the Breakdown names the other slices of the card it needs, on
+# a Needs: line beside its Blocked by: line, or says it is independent, and
+# the summary the human approves from lists them. A later slice may be
+# independent, and one that extends the one before it names it. Part 2 gives
+# each slice's needs to `ocnus linear slices`, which blocks each slice by the
+# slices it needs alone, and the parent's Breakdown keeps the lines. With the
+# Linear tools, each slice is blocked the same way. The example shows it,
+# with two slices that each need the first and not each other.
+case_breakdown_says_which_slices_each_slice_needs() {
+  local skill=$REPO/skills/sdlc-breakdown/SKILL.md row want
+  section_says 'Write it to the card' "$(breakdown_section '### Write it to the card')" \
+    '   - Needs: none, independent' \
+    '   - Needs: <the number of each slice before it that it needs, like 1, or 1, 2>' \
+    'The `Needs:` line names the slices of this card that the slice needs merged first, by their numbers' \
+    'or says `none, independent` for a slice that needs no other slice of the card' \
+    'A slice can need only slices before it.' \
+    'A slice that extends the one before it names that slice.' \
+    'Every slice has the line, the first slice too, which is always independent.' \
+    'The slices on its `Needs:` line block it already, so don'"'"'t name them there.'
+  section_says 'Part 1' "$(breakdown_section '## Part 1: Propose')" \
+    'Each later slice extends a slice it needs, or is independent.' \
+    '**Each slice needs only what it builds on.**'
+  for want in 'Each later slice extends the one before.' 'Each builds on the last.' \
+      'The slice before each slice blocks it already' 'blocked by the slice before it' 'The first slice is blocked by no slice.'; do
+    ! grep -qF -- "$want" "$skill" || fail "sdlc-breakdown still says: $want"
+  done
+  section_says 'Ask the human to approve' "$(breakdown_section '### Ask the human to approve')" \
+    'If several, the slice names in order, each with the slices it needs, by their numbers, or independent.'
+  section_says 'Part 2' "$(breakdown_section '## Part 2: Create the sub-issues')" \
+    '   needs: none' \
+    '   needs: <the numbers on its Needs: line, like 1, or 1, 2, or none>' \
+    'first a line `needs:` with what its `Needs:` line says' \
+    'marks it as blocked by each slice it needs, and an independent slice by none' \
+    'It refuses a slice with no `needs:` line, or one that needs itself, a later slice or a slice the list does not have, and makes nothing then.' \
+    '`(made, independent)`' '`(made, blocked by <ID> and <ID>)`' \
+    'only the blockers it lacks are added' \
+    "Keep each slice's \`Needs:\` and \`Blocked by:\` lines as they are."
+  row=$(grep -E '^\| `ocnus linear` says no Linear key is saved' "$skill")
+  case $row in
+    *'blocked by each slice its `Needs:` line names, and an independent slice by none'*) ;;
+    *) fail "sdlc-breakdown's Linear tools fallback does not block each slice by the slices it needs: $row" ;;
+  esac
+  section_says 'Examples' "$(breakdown_section '## Examples')" \
+    '   - Needs: none, independent' '   - Needs: 1' '   needs: 1' \
+    'ABC-132 and ABC-133 each blocked by ABC-131'
 }
