@@ -54,6 +54,23 @@ case_task_new_makes_no_task_folder() {
   [ ! -e "$P/demo/tasks" ] || fail "made a tasks folder"
 }
 
+# task new asks Linear who holds the card before it opens anything: a card
+# mac-b holds, which it took nothing from here, gets no tab and no row, and
+# nothing is written in Linear.
+case_task_new_stops_at_a_card_another_machine_holds() {
+  card_demo
+  local out
+  printf 'step: define\nstatus: done\nnext: plan\nsummary: Done.\n' | "$E" task handoff demo ABC-9 >/dev/null ||
+    fail "could not make the hand-off store"
+  held_by_b ABC-122
+  linear_answers "$(card_answer ABC-122 X feat)"
+  out=$("$E" task new demo ABC-122 2>&1) && fail "task new exited zero for a card mac-b holds: $out"
+  case $out in *"$(held_says ABC-122) Nothing was started.") ;; *) fail "did not say mac-b holds the card: $out" ;; esac
+  [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab or started an agent: $(cat "$TMP/herdr-calls.log")"
+  [ "$(store_q "select count(*) from handoffs where card = 'ABC-122'")" = 0 ] || fail "recorded a row of ABC-122's"
+  [ -z "$(attachments_sent)" ] || fail "wrote in Linear: $(attachments_sent)"
+}
+
 case_task_new_selects_an_open_space() {
   card_demo
   cat > "$TMP/herdr-ls.json" <<EOF

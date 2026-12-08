@@ -213,7 +213,8 @@ plain_note() { printf '%s' "${1//[[:cntrl:]]/ }"; }
 # the human. Either way `task log` shows them under the row; a row with none
 # has no summary or no flags. Then the card's attachment in Linear is
 # brought up to date with it, as at any hand-off (holder_sync, in
-# linear-holder.sh), on stderr.
+# linear-holder.sh), on stderr, as a row that begins a run of the card, which
+# holds it from a run that has ended on another machine (--new).
 # Neither command is ever failed by it: it only says when it could not record.
 #   record_start <space> <card> [start [<flags>] | define|research|quick [<summary> [<flags>]]]
 record_start() {
@@ -227,7 +228,7 @@ record_start() {
     return 0
   fi
   if { store_ready && store_handoff "$1" "$2" "$step" done "$next" "$(plain_note "$summary")" "$(plain_note "$flags")" '' '' '' '' '' '' '' '' >/dev/null; }; then
-    holder_sync "$1" "$2" >&2
+    holder_sync "$1" "$2" --new >&2
   else
     say "  note      could not record the start in $STORE"
   fi

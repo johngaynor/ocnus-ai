@@ -395,10 +395,11 @@ wip_drop() {
   git -C "$1" push -q --force-with-lease="refs/ocnus/wip/$2:$3" origin ":refs/ocnus/wip/$2"
 }
 
-# Hand a card over to another machine: check it, put its session away,
-# check a build card's task again and push its work to origin's wip refs,
-# write the attachment as released by this machine, read it back, record the
-# card's handover row, and throw a research or build card's task away.
+# Hand a card over to another machine: check it, and that no other machine
+# has taken it in Linear, put its session away, check both again and push a
+# build card's work to origin's wip refs, write the attachment as released
+# by this machine, read it back, record the card's handover row, and throw a
+# research or build card's task away.
 task_handover() {
   local name=${1:-} card=${2:-} dir me low step='' status='' next='' kind='' at log meta back
   local repos='[]' i=0 f='' branch='' wip='' on=''
@@ -426,6 +427,11 @@ task_handover() {
     [ "$AGENTS_ON" != 1 ] || ! session_closing "$name" "$card" "$low" fresh ||
       die "$(resume_closing_why "$card" "$kind") Nothing was changed."
   fi
+
+  # A card another machine has taken since is that machine's now: releasing
+  # it would write over its hold. It is recorded as handed over here, and
+  # nothing is put away, pushed or written (linear-holder.sh).
+  holder_check "$name" "$card" || die "$HOLDER_WHY Nothing was handed over."
 
   say "Handing $card over from $me"
   # The session goes as task close puts it away, in the foreground: it waits
@@ -456,6 +462,9 @@ task_handover() {
   # pushed its branch.
   [ "$kind" != build ] || handover_build_check "$name" "$dir" "$card" ||
     die "$HANDOVER_WHY"$'\n'"It changed while its agent's turn ended: its build session was put away, as said above, but nothing was pushed or written in Linear, and $card stays on this machine."
+  # Another machine may have taken it while the turn ended.
+  holder_check "$name" "$card" ||
+    die "$HOLDER_WHY It was taken while its agent's turn ended: its $kind session was put away, as said above, but nothing was pushed or written in Linear."
 
   # A build card's commits go to origin, under refs/ocnus/wip/<branch>,
   # never under the branch's own name, which the pr step pushes. Each repo of

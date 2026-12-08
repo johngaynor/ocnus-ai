@@ -58,3 +58,37 @@ taken_left() {
   printf 'Its task is left here as it was, at %s. api has 1 commit that origin lacks, %s.' \
     "$dir" "$(git -C "$1/api" rev-parse --short HEAD)"
 }
+
+# --- a card another machine holds, which it took nothing from here ---------
+
+# The metadata of an attachment that has a card held by mac-b, which wrote it
+# at 2026-12-08T10:00:00Z, as once mac-b wrote the card up: it names no
+# machine it came from, and its log is one row that mac-b recorded, at
+# 2026-01-01T09:00:00Z. At plan, done with breakdown next; or with ended as
+# $1, at pr, done with merged next, as once its merge was recorded there.
+#   b_attachment [ended]
+b_attachment() {
+  jq -cn --arg ended "${1:-}" '{machine: "mac-b", released: false, at: "2026-12-08T10:00:00Z",
+    step: "plan", status: "done", next: "breakdown", repos: [],
+    log: ([{origin: "mac-b", id: 1, at: "2026-01-01T09:00:00Z", step: "define", status: "done",
+      next: "plan", summary: "Wrote it up on mac-b."}] | tojson)}
+    + (if $ended == "ended" then {step: "pr", next: "merged"} else {} end)'
+}
+# This machine named mac-a, with a key, and the stand-in Linear that keeps
+# attachments (stub_linear_holder), which has each card given held by mac-b
+# as b_attachment has it: mac-b took nothing from mac-a, which never held
+# the card in Linear.
+#   held_by_b <card>...
+held_by_b() {
+  local card
+  machine_named mac-a
+  export LINEAR_API_KEY=$KEY
+  stub_linear_holder
+  for card in "$@"; do b_attachment > "$TMP/linear/attachment-$card.json"; done
+}
+# What a command says of the card $1 of demo once it finds mac-b holds it, as
+# held_by_b leaves it, recording nothing.
+held_says() {
+  printf '%s is held by mac-b in Linear, which has not released it, and this machine never held it there, so this machine leaves it alone. To go on with it here, hand it over on mac-b with: ocnus task handover <space> %s, then pick it up here with: ocnus task pickup demo %s.' \
+    "$1" "$1" "$1"
+}

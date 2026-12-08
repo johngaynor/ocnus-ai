@@ -199,12 +199,16 @@ log_import() {
 # task as a handover names it. So a machine that is lost loses nothing of a
 # card up to its last hand-off: another machine takes the card with `task
 # pickup --take` (handover.sh), from the attachment and the wip refs. The
-# machine it was taken from learns it from the attachment as it next acts on
-# the card (holder_check, and holder_watch for ocnus's watch), records the
-# card as handed over (holder_moved), and from then on leaves it alone, as it
-# leaves a card it handed over, with its task left as it is. None of them
-# ever fails what called it: what went wrong is a note on stderr, and a
-# machine with no name, or no Linear key, asks Linear nothing.
+# machine it was taken from learns it from the attachment before it next
+# acts on the card (holder_check, and holder_watch for ocnus's watch), or as
+# it next records a row (holder_sync), records the card as handed over
+# (holder_moved), and from then on leaves it alone, as it leaves a card it
+# handed over, with its task left as it is. A machine that never held the
+# card in Linear leaves a card another machine holds alone too, but records
+# nothing of it (holder_elsewhere), and a run of the card that has ended
+# holds it for no machine (holder_ended). None of them ever fails what
+# called it, but holder_check, which stops it: what went wrong is a note on
+# stderr, and a machine with no name, or no Linear key, asks Linear nothing.
 
 # How many cards ocnus's watch asks Linear about in one question
 # (holder_read_many).
@@ -237,21 +241,69 @@ holder_on() {
   printf '%s\n' "$me"
 }
 
+# Whether the run of the card that the attachment's metadata $1 holds has
+# ended: its work merged, or the card was closed, as task pickup reads it.
+# An ended run holds the card for no machine, so a run started on another
+# machine since holds it from its first row there (holder_sync --new).
+#   holder_ended <the attachment's metadata>
+holder_ended() {
+  [ "$(jq -r '(.status // "") + " " + (.next // "")' <<< "$1" 2>/dev/null)" = 'done merged' ]
+}
+
+# Whether the machine the attachment's metadata $1 names took the card from
+# this one, named $2, or from a machine that had it from this one: the
+# attachment says it came from here, or its log holds a row first recorded
+# here, as a take carries the whole log of the machine it took the card
+# from. A machine named in an attachment that holds neither had the card
+# from somewhere else, as one that wrote it up while this one never held it
+# in Linear, and took nothing from here.
+#   holder_took <the attachment's metadata> <this machine's name>
+holder_took() {
+  [ "$(jq -r --arg me "$2" '.from == $me
+    or ((.log // "[]") | (fromjson? // []) | if type == "array" then any(.[]; type == "object" and .origin == $me) else false end)' \
+    <<< "$1" 2>/dev/null)" = true ]
+}
+
+# Why a command leaves alone a card that another machine holds in Linear, or
+# released there, and that took nothing from this one (holder_took), as
+# HOLDER_WHY, from the attachment's metadata $3. This machine never held the
+# card there, so nothing of it is recorded here as handed over, and the
+# card goes on here only once it is picked up here.
+#   holder_elsewhere <space> <card ID, in upper case> <the attachment's metadata>
+holder_elsewhere() {
+  local name=$1 card=$2 holder
+  holder=$(jq -r '.machine // ""' <<< "$3" 2>/dev/null) || holder=''
+  machine_valid "$holder" || holder='another machine'
+  if [ "$(jq -r '.released' <<< "$3" 2>/dev/null)" = true ]; then
+    HOLDER_WHY="$card is released by $holder in Linear, and this machine never held it there, so this machine leaves it alone. To go on with it here, pick it up with: ocnus task pickup $name $card."
+  else
+    HOLDER_WHY="$card is held by $holder in Linear, which has not released it, and this machine never held it there, so this machine leaves it alone. To go on with it here, hand it over on $holder with: ocnus task handover <space> $card, then pick it up here with: ocnus task pickup $name $card."
+  fi
+}
+
 # Bring the card's attachment up to date once a row of it is recorded here:
 # held by this machine, at the card's latest hand-off, with its whole log
 # (log_export), and in the build phase with each repo of its task, its
 # commits that origin lacks pushed to the wip ref first (holder_repos). It
 # reads the attachment first, and writes nothing when another machine is
-# named there, held or released: that machine took the card, so it is
-# recorded as handed over here (holder_moved). Nor when this machine
-# released it, nor when the attachment's log has hand-offs this machine
-# lacks, as once a pickup here stopped part way: the write would lose them.
-# It never fails: each thing that goes wrong is a note on stderr, and a
-# machine with no name or no key (holder_on) asks Linear nothing.
-#   holder_sync <space> <card ID, in upper case>
+# named there, held or released: when that machine took the card from here
+# (holder_took), the card is recorded as handed over here (holder_moved),
+# and when it took nothing from here, this machine never held the card in
+# Linear, and it is noted alone (holder_elsewhere). But for a run of the
+# card that has ended there (holder_ended): a run of it here holds the card
+# from then on, as one that task new or task start began, with --new, does
+# even when the run that ended had taken the card from here, and the
+# attachment's log keeps the rows of the run that ended. Nor does it write
+# when this machine released the card, nor when the attachment's log has
+# hand-offs this machine lacks, as once a pickup here stopped part way: the
+# write would lose them. It never fails: each thing that goes wrong is a
+# note on stderr, and a machine with no name or no key (holder_on) asks
+# Linear nothing.
+#   holder_sync <space> <card ID, in upper case> [--new]
 holder_sync() {
-  local name=$1 card=$2 me old='' holder='' released='' n row step='' status='' next='' log at meta said
-  local repos='[]' kind sep=$'\x1f'
+  local name=$1 card=$2 new=0 me old='' holder='' released='' n row step='' status='' next='' log at meta said
+  local repos='[]' kind sep=$'\x1f' claim=false
+  [ "${3:-}" != --new ] || new=1
   me=$(holder_on) || return 0
   ! handed_over "$name" "$card" || return 0
   if ! old=$(holder_read "$card" 2>&1); then
@@ -262,17 +314,25 @@ holder_sync() {
     holder=$(jq -r '.machine' <<< "$old" 2>/dev/null) || holder=''
     released=$(jq -r '.released' <<< "$old" 2>/dev/null) || released=''
     if [ "$holder" != "$me" ]; then
-      holder_moved "$name" "$card" "$old"
-      return 0
-    fi
-    if [ "$released" = true ]; then
+      if holder_ended "$old" && { [ "$new" = 1 ] || ! holder_took "$old" "$me"; }; then
+        claim=true
+      elif holder_took "$old" "$me"; then
+        holder_moved "$name" "$card" "$old"
+        return 0
+      else
+        holder_elsewhere "$name" "$card" "$old"
+        holder_note "$HOLDER_WHY"
+        return 0
+      fi
+    elif [ "$released" = true ]; then
       holder_note "$card is released by $me in Linear, so its attachment there was left as it is. To go on with it here, pick it up again with: ocnus task pickup $name $card"
       return 0
-    fi
-    n=$(log_missing "$name" "$card" "$(jq -r '.log' <<< "$old")" "$me" 2>/dev/null) || n=''
-    if [ "$n" != 0 ]; then
-      holder_note "$card's attachment in Linear has hand-offs that this machine's log lacks, as when a pickup here stopped part way, so it was left as it is. Add them with: ocnus task pickup $name $card"
-      return 0
+    else
+      n=$(log_missing "$name" "$card" "$(jq -r '.log' <<< "$old")" "$me" 2>/dev/null) || n=''
+      if [ "$n" != 0 ]; then
+        holder_note "$card's attachment in Linear has hand-offs that this machine's log lacks, as when a pickup here stopped part way, so it was left as it is. Add them with: ocnus task pickup $name $card"
+        return 0
+      fi
     fi
   fi
   row=$(store -separator "$sep" "$STORE" "select step, status, coalesce(next, '') from handoffs
@@ -284,13 +344,25 @@ holder_sync() {
     holder_note "could not read $card's hand-offs in $STORE, so its attachment in Linear was not brought up to date."
     return 0
   fi
+  # The log of a run that ended on another machine stays in the attachment,
+  # with the rows of this one, oldest first: each row by where it was first
+  # recorded and its id there, once.
+  if [ "$claim" = true ] && ! log=$(jq -c --argjson mine "$log" '
+      ((.log // "[]") | (fromjson? // []) | if type == "array" then map(select(type == "object")) else [] end) as $was
+      | ($mine | map({origin, id})) as $have
+      | [$was[] | select({origin, id} as $k | any($have[]; . == $k) | not)] + $mine
+      | sort_by(.at // "")' <<< "$old" 2>/dev/null); then
+    holder_note "could not put $card's attachment together, so it was not brought up to date in Linear."
+    return 0
+  fi
   # A build card's repos, once its task is made: each with its commits on
   # origin, which a take makes the task again from. A card in its write-up
   # phase, a research card among them, has none, and a card that has ended
   # keeps those its attachment named, since its task is gone.
   kind=$(close_kind "$name" "$card")
   if [ "$kind" = build ]; then
-    [ -z "$old" ] || repos=$(jq -c '.repos // [] | if type == "array" then . else [] end' <<< "$old" 2>/dev/null) || repos='[]'
+    [ -z "$old" ] || [ "$claim" = true ] ||
+      repos=$(jq -c '.repos // [] | if type == "array" then . else [] end' <<< "$old" 2>/dev/null) || repos='[]'
     if [ "$status $next" != 'done merged' ]; then
       if holder_repos "$name" "$card"; then
         repos=$HOLDER_REPOS
@@ -300,9 +372,10 @@ holder_sync() {
     fi
   fi
   at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  # A run that took the card over from one that ended comes from nowhere.
   if ! meta=$(jq -cn --argjson old "${old:-null}" --arg machine "$me" --arg at "$at" --arg step "$step" \
-      --arg status "$status" --arg next "$next" --argjson repos "$repos" --arg log "$log" '
-      ($old // {}) + {machine: $machine, released: false, at: $at, step: $step, status: $status,
+      --arg status "$status" --arg next "$next" --argjson repos "$repos" --arg log "$log" --argjson claim "$claim" '
+      ($old // {} | if $claim then del(.from) else . end) + {machine: $machine, released: false, at: $at, step: $step, status: $status,
         next: (if $next == "" then null else $next end), repos: $repos, log: $log}' 2>/dev/null); then
     holder_note "could not put $card's attachment together, so it was not brought up to date in Linear."
     return 0
@@ -395,16 +468,23 @@ holder_repos() {
   HOLDER_REPOS=$repos
 }
 
-# Whether this machine may act on the card, as far as Linear says: it fails
-# once the attachment names another machine, having recorded the card as
-# handed over here (holder_moved), with why the command stops in HOLDER_WHY.
+# Whether this machine may act on the card, as far as Linear says, before
+# the command does anything: it fails once the attachment names another
+# machine, with why the command stops in HOLDER_WHY. When that machine took
+# the card from here (holder_took), the card is recorded as handed over
+# here first (holder_moved); when it took nothing from here, nothing is
+# recorded (holder_elsewhere). A run of the card that has ended there
+# (holder_ended) holds it for no machine: with --new, for a command that
+# begins a run of the card, as task new, task start and the chain do, it
+# never stops one, and without it, it stops only a card taken from here.
 # It succeeds asking Linear nothing on a machine with no name or no key
 # (holder_on), and for a card whose latest row here is its handover
 # already, which the command's own checks leave alone; and with a note when
 # Linear cannot be asked, so that the command goes on as it would have.
-#   holder_check <space> <card ID, in upper case>
+#   holder_check <space> <card ID, in upper case> [--new]
 holder_check() {
-  local name=$1 card=$2 me meta holder
+  local name=$1 card=$2 new=0 me meta holder
+  [ "${3:-}" != --new ] || new=1
   HOLDER_WHY=''
   me=$(holder_on) || return 0
   ! handed_over "$name" "$card" || return 0
@@ -415,14 +495,23 @@ holder_check() {
   [ -n "$meta" ] || return 0
   holder=$(jq -r '.machine' <<< "$meta" 2>/dev/null) || holder=''
   [ "$holder" != "$me" ] || return 0
-  holder_moved "$name" "$card" "$meta"
+  if holder_ended "$meta" && { [ "$new" = 1 ] || ! holder_took "$meta" "$me"; }; then
+    return 0
+  elif holder_took "$meta" "$me"; then
+    holder_moved "$name" "$card" "$meta"
+  else
+    holder_elsewhere "$name" "$card" "$meta"
+  fi
   return 1
 }
 
 # The cards of a pass of ocnus's watch, as merges_waiting prints them, but
 # each that another machine holds now: one question to Linear for them all
 # (holder_read_many), and each card whose attachment names another machine
-# is recorded as handed over here (holder_moved), and left out. All of them,
+# is left out, as holder_check leaves it alone: recorded as handed over here
+# when that machine took it from here (holder_moved), and with a note alone
+# when it took nothing from here (holder_elsewhere). A card whose run there
+# has ended, and that took nothing from here, is watched. All of them,
 # asking nothing, on a machine with no name or no key (holder_on), and with a
 # note when Linear cannot be asked.
 #   holder_watch <the cards, as merges_waiting prints them>
@@ -444,8 +533,14 @@ holder_watch() {
     meta=$(jq -c --arg c "$card" '.[$c] // empty' <<< "$metas" 2>/dev/null) || meta=''
     holder=''
     [ -z "$meta" ] || holder=$(jq -r '.machine' <<< "$meta" 2>/dev/null) || holder=''
-    if [ -n "$meta" ] && [ "$holder" != "$me" ] && ! handed_over "$space" "$card"; then
-      holder_moved "$space" "$card" "$meta"
+    if [ -n "$meta" ] && [ "$holder" != "$me" ] && ! handed_over "$space" "$card" &&
+        ! { holder_ended "$meta" && ! holder_took "$meta" "$me"; }; then
+      if holder_took "$meta" "$me"; then
+        holder_moved "$space" "$card" "$meta"
+      else
+        holder_elsewhere "$space" "$card" "$meta"
+        holder_note "$HOLDER_WHY"
+      fi
       continue
     fi
     printf '%s\n' "$space$sep$card"

@@ -136,6 +136,30 @@ case_task_merges_leaves_a_card_another_machine_took() {
   [ "$(curl_count)" = 0 ] && [ "$(gh_count)" = 0 ] || fail "the next pass asked about the card: $(curl_calls) $(gh_calls)"
 }
 
+# A card that mac-b holds in Linear, which it took nothing from here, as
+# once mac-b wrote it up, is left out of a pass, with a note, and nothing of
+# it is recorded here, so the next pass asks again. Once mac-b's run of it
+# has ended, it holds the card for no machine, and the pass watches it: its
+# merge is recorded here.
+case_task_merges_leaves_out_a_card_held_elsewhere_and_records_nothing() {
+  merges_demo api web
+  # No canned answers: the stand-in answers from the attachments it keeps.
+  rm -rf "$TMP/linear"
+  held_by_b ABC-1
+  both_merged
+  rm -f "$TMP/gh-calls.log"
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "the pass exited $MERGES_CODE: $MERGES_OUT"
+  [ "$(gh_count)" = 0 ] || fail "the pass asked GitHub about a card mac-b holds: $(gh_calls)"
+  case $MERGES_OUT in *"$(held_says ABC-1)"*) ;; *) fail "the pass did not say mac-b holds ABC-1: $MERGES_OUT" ;; esac
+  [ "$(abc1_rows | grep -c '^handover ')" = 0 ] || fail "recorded a card mac-b holds as handed over: $(abc1_rows)"
+  task_whole 'a card mac-b holds'
+  b_attachment ended > "$TMP/linear/attachment-ABC-1.json"
+  merges --once
+  [ "$(abc1_rows | grep -c '^pr done merged$')" = 1 ] ||
+    fail "did not record the merge of a card whose run ended on mac-b: $(abc1_rows) $MERGES_OUT"
+}
+
 # Fail unless ABC-1's task is gone, as `task finish` removes it: its folder,
 # and its worktree and branch in each repo. $1 says what the case is.
 task_finished() {

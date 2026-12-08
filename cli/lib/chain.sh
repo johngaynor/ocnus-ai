@@ -439,8 +439,9 @@ chain_start() {
       continue
     fi
     # Nor one that another machine holds in Linear, as one that started it:
-    # it is recorded as handed over here (linear-holder.sh).
-    if ! holder_check "$space" "$start" 2>/dev/null; then
+    # it is recorded as handed over here when it was taken from here, as
+    # task start checks it too (linear-holder.sh).
+    if ! holder_check "$space" "$start" --new 2>/dev/null; then
       say "$start was not started: $HOLDER_WHY"
       continue
     fi

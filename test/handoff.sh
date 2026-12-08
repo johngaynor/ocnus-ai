@@ -948,6 +948,46 @@ case_handoff_asks_linear_nothing_without_a_name_and_notes_a_failure() {
   [ "$(q "select count(*) from handoffs where card = 'ABC-122'")" = 4 ] || fail "did not record each hand-off: $(q 'select * from handoffs')"
 }
 
+# A hand-off of a card that mac-b holds in Linear, as once mac-b wrote it up,
+# and that this machine never held there: it is recorded here, but nothing
+# is written in Linear, nor is the card recorded as handed over, since mac-b
+# took nothing from here. A note says how to go on with it here.
+case_handoff_leaves_a_card_held_elsewhere_alone() {
+  holder_demo
+  local out
+  held_by_b ABC-122
+  out=$(hand "$DONE_BLOCK" 2>"$TMP/err") || fail "the hand-off exited non-zero: $out"
+  [ "$out" = "$DONE_BLOCK" ] || fail "did not print the block alone: $out"
+  case $(cat "$TMP/err") in
+    *"note      $(held_says ABC-122)"*) ;;
+    *) fail "did not note that mac-b holds the card: $(cat "$TMP/err")" ;;
+  esac
+  [ -z "$(attachments_sent)" ] || fail "wrote the attachment of a card mac-b holds: $(attachments_sent)"
+  [ "$(held)" = "$(b_attachment)" ] || fail "changed the attachment mac-b wrote: $(held)"
+  [ "$(q "select group_concat(step, ' ') from handoffs where card = 'ABC-122'")" = define ] ||
+    fail "did not record the hand-off alone: $(q "select step, summary from handoffs where card = 'ABC-122'")"
+}
+
+# A run of a card that ended on mac-b, its merge recorded there, holds the
+# card for no machine: a hand-off of it here, which mac-b took nothing from,
+# holds it in Linear on mac-a, from no machine, with mac-b's rows kept in its
+# log before mac-a's, and nothing here is recorded as handed over.
+case_handoff_holds_a_card_whose_run_ended_elsewhere() {
+  holder_demo
+  local out
+  held_by_b ABC-122
+  b_attachment ended > "$TMP/linear/attachment-ABC-122.json"
+  out=$(hand "$DONE_BLOCK" 2>&1) || fail "the hand-off exited non-zero: $out"
+  [ "$out" = "$DONE_BLOCK" ] || fail "said more than the block: $out"
+  [ "$(jq -c '[.machine, .released, .step, .status, .next, has("from")]' <<< "$(held)")" = '["mac-a",false,"define","done","plan",false]' ] ||
+    fail "Linear does not have the card held by mac-a at its define step: $(held)"
+  [ "$(jq -r '.log | fromjson | map(.origin + " " + .summary) | join("|")' <<< "$(held)")" = \
+    'mac-b Wrote it up on mac-b.|mac-a Set the type to fix.' ] ||
+    fail "the attachment does not keep mac-b's rows before mac-a's: $(held)"
+  [ "$(q "select group_concat(step, ' ') from handoffs where card = 'ABC-122'")" = define ] ||
+    fail "recorded more than the hand-off: $(q "select step, summary from handoffs where card = 'ABC-122'")"
+}
+
 # ABC-122 in its build phase, on holder_demo's machine: the repo api, cloned
 # from a bare origin at $HOME/Dev/api.origin.git and added to demo, and the
 # task ABC-122's start made, a worktree of api, $WT, on feat/abc-122-x from

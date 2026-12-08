@@ -491,6 +491,10 @@ task_new() {
   # The card's type picks the agent, so Linear is asked before the skills and
   # the profile of the agent are checked.
   check_card "$card"
+  # Nor is anything started for a card another machine holds in Linear: one
+  # taken from here is recorded as handed over here first, and a run of it
+  # that has ended there holds it for no machine (linear-holder.sh).
+  holder_check "$name" "$card" --new || die "$HOLDER_WHY Nothing was started."
   # The label set aside decides nothing.
   [ "$CARD_FLOW" != quick ] || ! quick_ran "$name" "$card" || aside=1
   if [ "$CARD_TYPE" = research ]; then
@@ -1147,6 +1151,11 @@ task_start() {
   local writeup
   # Not held: Linear could not say whether one of them is its slice below.
   [ -z "$STACK_UNASKED" ] || die "$card was not started: $STACK_UNASKED. Run this again once Linear answers."
+  # Nor is a card another machine holds in Linear, before anything is put
+  # away, fetched or made: one taken from here is recorded as handed over
+  # here first, and a run of it that has ended there holds it for no machine
+  # (linear-holder.sh).
+  holder_check "$name" "$card" --new || die "$card was not started: $HOLDER_WHY Nothing was made."
   if [ -n "$CARD_OPEN" ]; then
     printf 'ocnus: %s\n' "$(held_message "$card")" >&2
     writeups_open "$name" "$dir" "$card"

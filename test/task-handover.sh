@@ -179,7 +179,8 @@ case_handover_and_pickup_need_the_machine_named() {
 # session with /exit and closes its tab, then writes the attachment once, at
 # ocnus's URL for the card, as released by this machine, with the step its
 # latest hand-off is at, how it ended and the step next, and the card's
-# whole log, and reads it back. The card's latest row here is then its
+# whole log, and reads it back, having read it twice before, to see that no
+# other machine took the card. The card's latest row here is then its
 # handover, done with no next, which the log shows as handed over.
 case_handover_puts_the_write_up_away_and_releases_the_card() {
   handover_demo
@@ -202,7 +203,8 @@ app do tab.close {\"id\":\"tb-ABC-122\"}" ] || fail "did not wait for the turn, 
   [ "$(jq -r '.log | fromjson | map(.step + " " + .origin + " " + (.id | tostring)) | join(",")' <<< "$meta")" = \
     "new mac-a $(a_q "select id from handoffs where card = 'ABC-122' and step = 'new'"),define mac-a $(a_q "select id from handoffs where card = 'ABC-122' and step = 'define'"),plan mac-a $(a_q "select id from handoffs where card = 'ABC-122' and step = 'plan'")" ] ||
     fail "the log is not the card's three rows, each with this machine and its id: $(jq -r .log <<< "$meta")"
-  [ "$(grep -c 'attachments(' "$TMP/curl-calls.log")" = 1 ] || fail "did not read the attachment back once: $(curl_calls)"
+  [ "$(grep -c 'attachments(' "$TMP/curl-calls.log")" = 3 ] ||
+    fail "did not read the attachment before it acted, before it wrote, and back once: $(curl_calls)"
   [ "$(a_q "select step || ' ' || status || ' ' || coalesce(next, '-') from handoffs where card = 'ABC-122' order by id desc limit 1")" = 'handover done -' ] ||
     fail "the card's latest row is not its handover: $(a_q "select step, status from handoffs where card = 'ABC-122'")"
   case $(a_q "select summary from handoffs where card = 'ABC-122' and step = 'handover'") in
@@ -213,16 +215,19 @@ app do tab.close {\"id\":\"tb-ABC-122\"}" ] || fail "did not wait for the turn, 
 }
 
 # Linear refuses a question that would cost more than 10,000 by its rule
-# (question_cost), so the two that handover and pickup ask about the
-# attachment, its write and its read, are within that.
+# (question_cost), so the questions that handover and pickup ask about the
+# attachment, its write and its read, are within that: a handover reads it
+# before it acts and again before it writes, to see that no other machine
+# took the card, then writes it and reads it back.
 case_handover_keeps_its_questions_within_linears_cap() {
   handover_demo
   local n cost
   tab_closed
   rm -f "$TMP/curl-calls.log"
   "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "task handover exited non-zero"
-  [ "$(curl_count)" = 2 ] || fail "did not ask Linear twice, to write the attachment and read it back: $(curl_calls)"
-  for n in 1 2; do
+  [ "$(curl_count)" = 4 ] ||
+    fail "did not ask Linear four times, to read the attachment before it acts and before it writes, to write it and to read it back: $(curl_calls)"
+  for n in 1 2 3 4; do
     if ! cost=$(sent_body "$n" | question_cost 2>&1); then fail "could not count the cost of question $n: $cost"; continue; fi
     [ "$cost" -le 10000 ] || fail "question $n would cost $cost, over Linear's cap of 10,000: $(sent_body "$n" | jq -r .query)"
   done
@@ -1257,4 +1262,47 @@ summary: Built the export.'
   [ "$(jq -c '[.machine, .released]' <<< "$(kept)")" = '["mac-b",false]' ] || fail "A wrote in Linear: $(kept)"
   out=$("$E" task resume demo ABC-122 2>&1) && fail "A's second resume exited zero: $out"
   case $out in *'ABC-122 was handed over to another machine'*) ;; *) fail "A's second resume did not find the card handed over: $out" ;; esac
+}
+
+# A card B took from A while A still had it, as once A was thought lost: A's
+# handover finds that mac-b holds it before it puts anything away, records
+# the card as handed over, and stops, so that mac-b's hold stands. No /exit
+# is sent, nothing is written in Linear or pushed to origin, and A's task is
+# left as it is. B goes on with the card as its own.
+case_handover_stops_at_a_card_another_machine_took() {
+  build_handover_demo
+  local out
+  tab_closed
+  a_hands 'step: build
+status: done
+next: review
+summary: Built the export.'
+  out=$(as_b task pickup demo ABC-122 --take 2>&1) || fail "B's take exited non-zero: $out"
+  # A's build tab is open again, with its agent's turn ended.
+  core_terminals abc-122-export-orders:t1
+  herdr_tabs abc-122-export-orders:t1
+  close_term t1 idle; close_term t1 shell after-send
+  : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
+  rm -f "$TMP/curl-calls.log"
+  out=$("$E" task handover demo ABC-122 2>&1) && fail "A's handover exited zero once mac-b took the card: $out"
+  case $out in
+    *'ABC-122 was taken by mac-b at '*', and Linear has it held by mac-b now, so this machine leaves it alone: it is recorded here as handed over'*'Nothing was handed over.') ;;
+    *) fail "A's handover did not say mac-b took the card: $out" ;;
+  esac
+  [ -z "$(sends)" ] || fail "A's handover put the build session away: $(sends)"
+  [ -z "$(attachments_sent)" ] || fail "A's handover wrote in Linear: $(attachments_sent)"
+  [ "$(jq -c '[.machine, .released, .from]' <<< "$(kept)")" = '["mac-b",false,"mac-a"]' ] ||
+    fail "Linear no longer has the card held by mac-b, from mac-a: $(kept)"
+  [ -z "$(origin_refs refs/ocnus)" ] || fail "A's handover pushed to origin: $(origin_refs refs/ocnus)"
+  case $(a_q "select step || ' ' || status || ' ' || summary from handoffs where card = 'ABC-122' order by id desc limit 1") in
+    'handover done Taken by mac-b at '*) ;;
+    *) fail "A did not record the card as handed over: $(a_q "select step, status, summary from handoffs where card = 'ABC-122'")" ;;
+  esac
+  [ -f "$BA/api/orders.csv" ] && has_branch "$HOME/Dev/api" "$BRANCH" || fail "A's task was not left as it was"
+  printf 'step: review\nstatus: done\nnext: pr\nsummary: Reviewed it on B.\n' | as_b task handoff demo ABC-122 >/dev/null 2>&1 ||
+    fail "B's hand-off exited non-zero"
+  [ "$(b_q "select step from handoffs where card = 'ABC-122' order by id desc limit 1")" = review ] ||
+    fail "B recorded the card as handed over: $(b_q "select step, summary from handoffs where card = 'ABC-122'")"
+  [ "$(jq -c '[.machine, .released, .step]' <<< "$(kept)")" = '["mac-b",false,"review"]' ] ||
+    fail "B's hand-off did not hold the card on mac-b: $(kept)"
 }
