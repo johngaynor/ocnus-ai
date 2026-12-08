@@ -1429,7 +1429,11 @@ $want"
 # notification in ocnus's words when it fails. It runs task new only in
 # start(), one card at a time, saying Starting… and with a notification
 # when it fails, and offers
-# Start only for a card of a status of type triage or backlog. It offers
+# Start only for a card of a status of type triage or backlog that is not
+# held and that task ls's waits does not say is approved, so that a card a
+# team's map keeps in Backlog once it is approved has none: a held card is
+# Held, with what it waits on and no Start, whatever its status, its steps
+# at start once it is approved and none reached before. It offers
 # Close only on a row of Agents whose card the log says can be closed, runs
 # task close --detach only in closeCard(), one card at a time, with a
 # notification in ocnus's words when it fails, and once more when a close
@@ -1645,8 +1649,26 @@ case_card_list_mod_asks_ocnus() {
   done
   [ "$(printf '%s\n' "$code" | grep -cF '"new"')" = 1 ] || fail "main.js runs task new other than in start()"
   [ "$(printf '%s\n' "$code" | grep -cF 'start: true')" = 1 ] &&
-    grep -qF 'if (NOT_STARTED.has(k.status?.type)) {' <<<"$(grep -B1 -F 'start: true' <<<"$code")" ||
-    fail "main.js offers Start for a card other than one whose status is of type triage or backlog"
+    grep -qF 'if (NOT_STARTED.has(k.status?.type) && k.waits !== true) {' <<<"$(grep -B1 -F 'start: true' <<<"$code")" ||
+    fail "main.js offers Start for a card other than one whose status is of type triage or backlog and that is not approved"
+  # In Linear, a held card is Held, with no Start, whatever its status: the
+  # held row comes before Not started, and has no start. Its steps are at
+  # HELD_AT once it is approved, which task ls's waits says, in a team with
+  # a map too, and none are reached before, whatever its status: not its
+  # status, which a team's map can put an unapproved card in or keep an
+  # approved one out of.
+  part=$(printf '%s\n' "$code" | awk '/^function linearRow\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  case $part in
+    *'if (k.held === true) {'*'if (NOT_STARTED.has(k.status?.type) && k.waits !== true) {'*) ;;
+    *) fail "linearRow() does not give a held card its row before Not started: $part" ;;
+  esac
+  rest=$(printf '%s\n' "$part" | awk '/^  if \(k\.held === true\) \{$/{ on = 1 } on { print } on && /^  }$/{ exit }')
+  for want in 'const approved = k.waits === true;' 'at: approved ? steps.indexOf(HELD_AT) : -1' \
+    'tip: approved ? HELD_AT : ""' 'word: "Held"' '`waits on ${'; do
+    case $rest in *"$want"*) ;; *) fail "linearRow()'s held row does not have: $want" ;; esac
+  done
+  case $rest in *'start:'*) fail "linearRow()'s held row has Start: $rest" ;; esac
+  case $rest in *NOT_STARTED*) fail "linearRow()'s held row tells whether its card is approved by its status: $rest" ;; esac
   part=$(mod_method "$code" 'startButton(')
   case $part in *'"Starting…"'*) ;; *) fail "startButton() does not say Starting…" ;; esac
   # Close: on a row of Agents alone, drawn only from the log's close, and
@@ -1728,7 +1750,7 @@ case_card_list_mod_asks_ocnus() {
   # The sample: every word and mark, and the rows it is to have.
   sample=$(awk '/^const (SAMPLE[A-Z_]*|sampleCard) = /{ on = 1 } on { print } on && /;$/{ on = 0 }' "$f")
   for want in '"Working"' '"Stuck"' '"Permission"' '"Approve?"' '"Asking"' '"Merge?"' '"working"' '"stuck"' \
-    '"needs-human"' '"ready"' 'running: false' 'held: true' 'tokens: null' 'tokens: { total: 0' 'tokens: null, outdated: true' \
+    '"needs-human"' '"ready"' 'running: false' 'held: true' 'waits: true' 'tokens: null' 'tokens: { total: 0' 'tokens: null, outdated: true' \
     'const SAMPLE_STARTING = ' 'type: "backlog"' 'type: "unstarted"' 'SAMPLE_OTHER' 'SAMPLE_LINES' \
     'close: true, closing: false' 'close: true, closing: true' 'const SAMPLE_BOARD = ' \
     'stack: { below: null, inGitHubStack: true, changeComing: false, canMerge: true }' \

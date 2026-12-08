@@ -1,6 +1,6 @@
 # Tasks: the Orchestrate chat
 
-Each space has one or more Orchestrate chats beside its Brainstorm chats: Claude chats of its own, each its own conversation, outside the card flow, which tell you what is stuck in the space and why, make and change cards when you ask, and start a card, close or resume its session and answer its agent when you tell them to.
+Each space has one or more Orchestrate chats beside its Brainstorm chats: Claude chats of its own, each its own conversation, outside the card flow, which tell you what is stuck in the space and why, make and change cards when you ask, and start a card, close, resume or restart its session and answer its agent when you tell them to.
 On the `vibe` layout they are in the chat place, under the card list, under the `Orchestrate` pill, beside the `Brainstorm` pill of the space's Brainstorm chats (see [Tasks: the Brainstorm chat](the-brainstorm-chat.md)).
 A click on a pill shows that kind's row of tabs, at the chat of that kind that showed last, and you type to the chat that shows and read its answers there.
 The Dashboard has Orchestrate chats of its own, which are no space's: each tells you what is stuck in every space, makes a card in the space you say, and does the rest for a card of any space (see [The Dashboard's Orchestrate chats](#the-dashboards-orchestrate-chats)).
@@ -30,24 +30,25 @@ ocnus orchestrate --dashboard [--new | --close <chat> | --show <chat>] [--json]
 - **What it is told.**
   It starts with no first message, and with `prompts/orchestrate.md` added to its system prompt (`--append-system-prompt=`), with the space's name, its repos and their paths, and its teams filled in.
   It may read each of the space's repos that is on this machine (`--add-dir=`), and has none of Claude Code's tools that change files (`--disallowedTools=Edit,Write,NotebookEdit`).
-  Unlike a Brainstorm chat, it may run `ocnus task close`, `ocnus task resume` and `ocnus task answer`.
+  Unlike a Brainstorm chat, it may run `ocnus task close`, `ocnus task resume`, `ocnus task restart` and `ocnus task answer`.
   It starts with none of `CLAUDE_CODE_AGENT`, `OCNUS_CARD` and `OCNUS_SPACE` in its environment, however it was started, since `task answer` answers nothing from an agent ocnus started, which those name.
   It runs on your own model and effort, and follows the billing setting, as a Brainstorm chat does.
 - **It says what is stuck when you ask.**
   It reads the space as it is now, every time, with `ocnus task log <space>` and `ocnus task asks <space>`, and asks GitHub with `ocnus pr view <link> --json` whether each open pull request a merge question lists is in conflict (see [Tasks: `task log`](task-log.md), [Tasks: `task asks`](task-asks.md) and [Tasks: `ocnus pr`](pr-commands.md)).
   Then it names each card that waits on you, has failed, has no agent running or whose agent is stuck, or has a pull request in conflict, with its ID and why, the most urgent first, and says when nothing is stuck.
-  It tells you what each card needs from you, and answers no question and starts, closes and resumes no session until you tell it to, as below.
+  It tells you what each card needs from you, and answers no question and starts, closes, resumes and restarts no session until you tell it to, as below.
 - **It makes and changes cards as a Brainstorm chat does.**
   It makes a card only when you ask for one, with `ocnus linear new <space>`, and changes a card's type, title or description only when you ask, and only a card you name, with `ocnus linear type <card> <type>` and `ocnus linear edit <card>`, which keeps the card's sections as they are.
   When a command fails, it tells you what it said, and tries no other way.
-- **It starts a card, closes or resumes its session, and answers its agent, when you tell it to.**
-  It does so only then, never by itself, not even for a card it has just found stuck, and with the command a click of yours runs, so that the card goes on as it would then.
+- **It starts a card, closes, resumes or restarts its session, and answers its agent, when you tell it to.**
+  It does so only then, never by itself, not even for a card it has just found stuck, and with the command a click of yours runs, or for a restart the one the card list names, so that the card goes on as it would then.
   It starts a card with `ocnus task new <space> <card>`, as Start in the card list does, with `--quick` only when you ask for the quick path (see [Tasks: `task new`](task-new.md)).
   It closes a card's session with `ocnus task close <space> <card> --detach`, as Close in the card list does, which puts the session away once its agent's turn has ended and parks a card that waits on you (see [Tasks: `task close`](task-close.md)).
   It resumes a parked card with `ocnus task resume <space> <card>` (see [Tasks: `task resume`](task-resume.md)).
+  It restarts a card's session fresh with `ocnus task restart <space> <card>`, the command the card list names for a card whose agent is out of date, which waits for the agent's turn to end, however long that takes, then starts a fresh session in the card's tab, on the profile its phase has now, that carries the card on from its latest hand-off (see [Tasks: `task restart`](task-restart.md)).
+  Since that wait can be long, it runs the command in the background, so that the chat is not held while it waits, tells you it waits for the agent's turn, and tells you what it printed once it has ended.
   It answers a waiting agent with `ocnus task answer <space> <card> <question> <answer>`, the question's id read from `ocnus task asks <space>` there and then, and the answer one of its options or your own words (see [Tasks: `task answer`](task-answer.md)).
   It tells you what the command printed, and when one fails, what it said, and tries no other way.
-  It restarts no session afresh, with a new conversation in place of the card's.
 - **It asks you first before what can't be undone.**
   Before `ocnus task answer` with `merge`, which merges the card's open pull requests, and before `ocnus task close` with `--task`, which throws away the card's task with the work in it, it asks you in the chat, every time, even when you have just told it to, naming the card and what it merges or throws away.
   It runs the command only once you say yes, and nothing when you say anything else.
@@ -80,7 +81,8 @@ They work as a space's do: one starts by itself when none is running, a click on
 - **It makes and changes cards in the space they belong to.**
   It makes a card only when you ask for one, in the space you name, and asks you which space when you have not said, before it runs `ocnus linear new <space>`, as the Dashboard's Brainstorm chat does.
   It changes a card's type, title or description only when you ask, and only a card you name, with `ocnus linear type <card> <type>` and `ocnus linear edit <card>`, which need no space.
-- **It starts a card, closes or resumes its session, and answers its agent, in the card's space**, as a space's Orchestrate chat does, when you tell it to, and asks you first before a merge or a thrown-away task.
+- **It starts a card, closes, resumes or restarts its session, and answers its agent, in the card's space**, as a space's Orchestrate chat does, when you tell it to, and asks you first before a merge or a thrown-away task.
   Each command names the card's space: the one whose line names the card in `ocnus task log --all` or `ocnus task asks --all`, or for a card not started yet, the one whose Linear teams have the card's team, and it asks you when it can't tell.
   It starts a card with `ocnus task new <space> <card> --no-focus`, and resumes one with `ocnus task resume <space> <card> --no-focus`, so that the Dashboard keeps showing, as it does when the card list's Start starts a card there.
-  The Dashboard's Brainstorm chat starts, closes, resumes and answers nothing (see [The Dashboard's chats](the-brainstorm-chat.md#the-dashboards-chats)).
+  It restarts one with `ocnus task restart <space> <card>`, which needs no `--no-focus`, since it starts the fresh session in the card's open tab and opens none.
+  The Dashboard's Brainstorm chat starts, closes, resumes, restarts and answers nothing (see [The Dashboard's chats](the-brainstorm-chat.md#the-dashboards-chats)).
