@@ -23,7 +23,12 @@
 # where the approval puts it; its team is in a space's teams; its description
 # has a Specification and a Plan; and every card that blocks it, or the card
 # it was sliced from, is in a completed status. A blocker that was canceled
-# is not completed, so it still holds the card. With stacking on, the slice
+# is not completed, so it still holds the card. A blocker is judged by its
+# status whether or not it is archived, which archiving does to canceled
+# cards too (archive.sh): the chain reads archived cards and their relations
+# (linear-waiting.sh), so a canceled blocker still holds the card once it is
+# archived, and a merge that archives its card still frees what it was
+# blocking. With stacking on, the slice
 # below a slice holds it no more once its review step has handed on to pr
 # (stack.sh): the slice is ready then, and starts on the slice below's
 # branch. A ready card starts with

@@ -83,6 +83,15 @@ case_guard_refuses_space_changes() {
   refused dashboard
 }
 
+# Serving the web page starts a server and changes what this machine serves
+# to the tailnet, with any port or none.
+case_guard_refuses_web() {
+  guard_machine
+  refused web
+  refused web --port 4318
+  refused web --port 0
+}
+
 # Setting a profile changes the settings file, and the reviewer's file in
 # Claude Code's agents folder. Only profile ls reads.
 case_guard_refuses_profile_changes() {

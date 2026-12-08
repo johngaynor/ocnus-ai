@@ -26,8 +26,11 @@ READ_RELATIONS=50
 # leaves an archived card out of its lists unless asked for it, so it is
 # asked for archived cards, with when the card was archived, and its
 # sub-issues are too, since archiving a card archives its sub-issues with it
-# (archive.sh). A card in Linear's trash has been deleted, and is archived
-# too, so each says whether it is there.
+# (archive.sh). Its relations are too, each way, since archiving a card
+# archives its relations with it, so that the cards that block it are the
+# ones `task start` reads (CARD_BLOCKERS_READ, in linear.sh). A card in
+# Linear's trash has been deleted, and is archived too, so each says whether
+# it is there.
 READ_QUERY='query($team: String!, $number: Float!) {
   issues(first: 1, includeArchived: true, filter: {team: {key: {eq: $team}}, number: {eq: $number}}) {
     nodes {
@@ -38,8 +41,8 @@ READ_QUERY='query($team: String!, $number: Float!) {
       project { name }
       comments(first: '$READ_COMMENTS') { nodes { body createdAt user { name } botActor { name } } pageInfo { hasNextPage } }
       children(first: '$READ_SUBS', includeArchived: true) { nodes { identifier title createdAt trashed state { name type } } pageInfo { hasNextPage } }
-      relations(first: '$READ_RELATIONS') { nodes { type relatedIssue { identifier title state { name type } } } pageInfo { hasNextPage } }
-      inverseRelations(first: '$READ_RELATIONS') { nodes { type issue { identifier title state { name type } } } pageInfo { hasNextPage } }
+      relations(first: '$READ_RELATIONS', includeArchived: true) { nodes { type relatedIssue { identifier title trashed state { name type } } } pageInfo { hasNextPage } }
+      inverseRelations(first: '$READ_RELATIONS', includeArchived: true) { nodes { type issue { identifier title trashed state { name type } } } pageInfo { hasNextPage } }
     }
   }
 }'
@@ -49,7 +52,8 @@ READ_QUERY='query($team: String!, $number: Float!) {
 # comments, sub-issues, labels or relations than were asked for, or
 # {"card": <the card>}, the card as linear read --json prints it. archived is
 # whether Linear has archived the card, and a sub-issue in the trash is left
-# out. A comment's author is the app Linear credits with it, or else the
+# out, and so is a card in the trash that it blocks, is blocked by or is
+# related to. A comment's author is the app Linear credits with it, or else the
 # user who wrote it. Comments come oldest first, and so
 # do sub-issues, in the order they were made, which is the order linear
 # slices makes a card's slices in, whatever order Linear lists them in; when
@@ -67,6 +71,7 @@ READ_SHAPE='
   def status: if type == "object" then {name: (.name | text), type: (.type | text)} else error("unreadable") end;
   def other: if type == "object" then {id: (.identifier | text), title: (.title | text), status: (.state | status)}
     else error("unreadable") end;
+  def live: select(type != "object" or .trashed != true);
   if (.issues.nodes | type) != "array" then error("no list of cards")
   elif (.issues.nodes | length) == 0 or .issues.nodes[0].trashed? == true then "none"
   else .issues.nodes[0]
@@ -84,10 +89,10 @@ READ_SHAPE='
         type: ([.labels | list | select(.parent.name? == $group) | .name] | first),
         labels: [.labels | list | .name | text],
         parent: (if .parent == null then null else {id: (.parent.identifier | text), title: (.parent.title | text)} end),
-        blockedBy: [.inverseRelations | list | select((.type | text) == "blocks") | .issue | other],
-        blocks: [.relations | list | select((.type | text) == "blocks") | .relatedIssue | other],
-        related: (reduce ((.relations | list | select((.type | text) == "related") | .relatedIssue | other),
-            (.inverseRelations | list | select((.type | text) == "related") | .issue | other)) as $r
+        blockedBy: [.inverseRelations | list | select((.type | text) == "blocks") | .issue | live | other],
+        blocks: [.relations | list | select((.type | text) == "blocks") | .relatedIssue | live | other],
+        related: (reduce ((.relations | list | select((.type | text) == "related") | .relatedIssue | live | other),
+            (.inverseRelations | list | select((.type | text) == "related") | .issue | live | other)) as $r
           ([]; if any(.[]; .id == $r.id) then . else . + [$r] end)),
         project: (if .project == null then null else {name: (.project.name | text)} end),
         description: (.description // "" | text),

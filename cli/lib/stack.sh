@@ -244,13 +244,19 @@ stack_ids_said() {
 # How many of a card's relations stack_needs reads, and of how many cards.
 # A card with more relations than that is taken to need only those read, so
 # that a slice it needs among the rest holds the slice above it, as the
-# slices beyond the cards read do.
+# slices beyond the cards read do. The relations are read archived or not,
+# as the blockers STACK_BELOW_DEF is given are (CARD_BLOCKERS_READ,
+# CHAIN_BLOCKERS_READ and LIST_BLOCKERS_QUERY), since archiving a card
+# archives its relations at both ends: a slice that needs a done slice that
+# was archived still needs it. A card in Linear's trash is archived too, so
+# such a list gives it back, and it is left out, as a card that blocks
+# nothing.
 STACK_NEEDS_RELATIONS=50
 STACK_NEEDS_CARDS=20
 STACK_NEEDS_QUERY='query($filter: IssueFilter, $first: Int) {
   issues(first: $first, filter: $filter) {
     nodes { identifier
-      inverseRelations(first: '$STACK_NEEDS_RELATIONS') { nodes { type issue { identifier } } } }
+      inverseRelations(first: '$STACK_NEEDS_RELATIONS', includeArchived: true) { nodes { type issue { identifier trashed } } } }
   }
 }'
 # The cards that block each of some cards, as $needs is for STACK_BELOW_DEF,
@@ -273,7 +279,8 @@ stack_needs() {
   printf '%s' "$data" | jq -ce '
     [.issues.nodes[] | select(.identifier | type == "string")
      | {key: .identifier,
-        value: [.inverseRelations.nodes[]? | select(.type? == "blocks") | .issue.identifier? | strings]}]
+        value: [.inverseRelations.nodes[]? | select(.type? == "blocks") | .issue
+          | select(type == "object" and .trashed != true) | .identifier | strings]}]
     | from_entries' 2>/dev/null
 }
 
