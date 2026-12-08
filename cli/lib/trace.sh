@@ -167,10 +167,12 @@ trace_json() {
 # hand-offs and, in each, of its lines, summary to reason. So it holds the
 # links the pr step's question names, and those its answers and the merge
 # name, once the watch has recorded it. A link is one that `task asks` takes
-# from a question's text (ask_pulls, in asks.sh).
+# from a question's text (ask_pulls, in asks.sh): one that the forge's
+# FORGE_PULL_RE matches (forge.sh), which jq is given as $pull_re, as in
+# jq --arg pull_re "$FORGE_PULL_RE" "$TRACE_PULLS".
 # shellcheck disable=SC2016
 TRACE_PULLS='.run as $run
   | .pulls = (reduce ([.steps[] | select(.run == $run and .step == "pr")
       | (.summary, .flags, .question, .options, .answer, .reason) | strings
-      | scan("https?://[A-Za-z0-9.-]+(?:/[A-Za-z0-9._~-]+)+/pull/[0-9]+")][]) as $u
+      | match($pull_re; "g").string][]) as $u
     ([]; if any(.[]; . == $u) then . else . + [$u] end))'
