@@ -398,18 +398,20 @@ discard_task() {
 #
 # Like discard_task, it removes commits that are not merged, but only those
 # origin has, at refs/ocnus/wip/<branch>, where the handover pushed them
-# and the pickup takes them from. So it checks each worktree before it
-# removes anything, and removes nothing when one is not a clean worktree on
-# the task's branch whose HEAD is in its default branch or is what origin's
-# wip ref names: one git cannot read, locked, on no branch or on another
-# one, with changes not committed, or with commits origin does not have
-# there. Then it says why, and fails, leaving the task as it was. A worktree
-# is removed without --force, so that git refuses one that has changed since
-# the check, and only the links to the space's doc are removed beside them:
-# anything else left in the folder is kept, with the folder.
+# and the pickup takes them from, or on the card's branch, where the pr step
+# pushed them, as once the card waits on its merge. So it checks each
+# worktree before it removes anything, and removes nothing when one is not a
+# clean worktree on the task's branch whose HEAD is in its default branch,
+# is what origin's wip ref names, or is in origin's branch of that name: one
+# git cannot read, locked, on no branch or on another one, with changes not
+# committed, or with commits origin does not have there. Then it says why,
+# and fails, leaving the task as it was. A worktree is removed without
+# --force, so that git refuses one that has changed since the check, and
+# only the links to the space's doc are removed beside them: anything else
+# left in the folder is kept, with the folder.
 #   handover_throw <the space's folder> <card ID, in upper case>
 handover_throw() {
-  local dir=$1 card=$2 tdir task f repo record branch head='' base out wip problems='' i left=''
+  local dir=$1 card=$2 tdir task f repo record branch head='' base out wip onorigin problems='' i left=''
   task_to_throw_away "$dir" "$card" || return 1
   [ -n "$THROW_DIR" ] || return 0
   tdir=$THROW_DIR task=${THROW_DIR##*/}
@@ -430,10 +432,12 @@ handover_throw() {
       base=$(base_ref "$repo" 2>/dev/null) || base=''
       if [ -z "$base" ] || [ "$base" = "$branch" ] || ! resolves "$repo" "$base" ||
           ! git -C "$repo" merge-base --is-ancestor "$head" "$base" 2>/dev/null; then
-        out=$(git -C "$repo" ls-remote origin "refs/ocnus/wip/$branch" 2>/dev/null) || out=''
-        wip=${out%%[[:space:]]*}
-        [ -n "$head" ] && [ "$wip" = "$head" ] ||
-          problems=$problems"  ${f##*/}: origin does not have its commits at refs/ocnus/wip/$branch"$'\n'
+        out=$(git -C "$repo" ls-remote origin "refs/ocnus/wip/$branch" "refs/heads/$branch" 2>/dev/null) || out=''
+        wip=$(awk -v ref="refs/ocnus/wip/$branch" '$2 == ref { print $1; exit }' <<< "$out")
+        onorigin=$(awk -v ref="refs/heads/$branch" '$2 == ref { print $1; exit }' <<< "$out")
+        [ -n "$head" ] && { [ "$wip" = "$head" ] || { [ -n "$onorigin" ] &&
+            git -C "$repo" merge-base --is-ancestor "$head" "$onorigin" 2>/dev/null; }; } ||
+          problems=$problems"  ${f##*/}: origin does not have its commits at refs/ocnus/wip/$branch or on its branch $branch"$'\n'
       fi
     fi
   done
