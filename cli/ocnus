@@ -105,12 +105,16 @@ Usage:
                                        on origin, write the card's whole hand-off log into an
                                        ocnus attachment on the card in Linear, released by this
                                        machine, and throw a research or build card's task away
-  ocnus task pickup <space> <card>     pick up a card another machine handed over: make a research
+  ocnus task pickup <space> <card> [--take]
+                                       pick up a card another machine handed over: make a research
                                        card's task again, or a build card's on its branch from
                                        origin, tracking the branch there once it waits on its
                                        merge, hold it here in Linear, add its hand-offs to this
                                        machine's, and open its tab with a fresh agent that carries
-                                       on from its latest hand-off
+                                       on from its latest hand-off (--take: take it from a machine
+                                       that holds it and never released it, as one that is lost,
+                                       with what that machine's last hand-off left in Linear and
+                                       on origin)
   ocnus task finish <space> <card>     end a task whose work has merged: remove its worktrees,
                                        its branch in each repo and its folder, and close its tab
   ocnus task merges [--once | --wake]  ocnus's watch on the merges: record the merge of each card

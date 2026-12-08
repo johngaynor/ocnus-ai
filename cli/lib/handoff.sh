@@ -211,7 +211,9 @@ plain_note() { printf '%s' "${1//[[:cntrl:]]/ }"; }
 # phase, next: it starts no run, so the write-up phase and the build phase
 # are one run of the card. Its flags are the notes it printed that still need
 # the human. Either way `task log` shows them under the row; a row with none
-# has no summary or no flags.
+# has no summary or no flags. Then the card's attachment in Linear is
+# brought up to date with it, as at any hand-off (holder_sync, in
+# linear-holder.sh), on stderr.
 # Neither command is ever failed by it: it only says when it could not record.
 #   record_start <space> <card> [start [<flags>] | define|research|quick [<summary> [<flags>]]]
 record_start() {
@@ -224,8 +226,11 @@ record_start() {
     say "  note      $SQLITE is not installed, so hand-offs are not recorded"
     return 0
   fi
-  { store_ready && store_handoff "$1" "$2" "$step" done "$next" "$(plain_note "$summary")" "$(plain_note "$flags")" '' '' '' '' '' '' '' '' >/dev/null; } ||
+  if { store_ready && store_handoff "$1" "$2" "$step" done "$next" "$(plain_note "$summary")" "$(plain_note "$flags")" '' '' '' '' '' '' '' '' >/dev/null; }; then
+    holder_sync "$1" "$2" >&2
+  else
     say "  note      could not record the start in $STORE"
+  fi
 }
 
 # Is $1 one of the words in $2? A value with a space in it never is, so
@@ -500,6 +505,12 @@ task_handoff() {
   elif [ "$step $status $next" = 'review done pr' ] && settings_load 2>/dev/null && [ "$SET_STACK" = true ]; then
     merges_wake
   fi
+  # The card's attachment in Linear, held by this machine with this row in
+  # its log, and in the build phase its commits on origin, so that another
+  # machine can take the card should this one be lost (holder_sync, in
+  # linear-holder.sh). Last, as it asks Linear and origin, and on stderr, so
+  # that stdout is the block as it was recorded. It never fails the hand-off.
+  holder_sync "$name" "$card" >&2
 }
 
 # Park a card once its agent has asked the human, from task_handoff once it

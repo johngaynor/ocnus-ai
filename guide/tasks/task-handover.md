@@ -4,12 +4,24 @@ A card's state lives on the machine it was started on: its hand-offs are in that
 Two commands move a card to another machine, with its whole hand-off log, so that you can go on with it there: a card in its write-up phase, a research card among them, or a card in its build phase, with its commits, while its pull requests wait on their merge too.
 
 ```sh
-ocnus task handover <space> <card>   # on the machine that has the card
-ocnus task pickup <space> <card>     # on the machine that takes it
+ocnus task handover <space> <card>       # on the machine that has the card
+ocnus task pickup <space> <card>         # on the machine that takes it
+ocnus task pickup <space> <card> --take  # on another machine, once the one that has it is lost
 ```
 
 Each machine needs a name for this, which `ocnus install` asks for in a terminal (see [Setting up a machine](../setting-up/install.md)), and a Linear key that can change cards.
 On a machine with no name, both refuse the card and say to run `ocnus install`.
+
+## The card in Linear at every hand-off
+
+- **Each hand-off writes the ocnus attachment on the card in Linear**, held by the machine that recorded it, with the card's whole hand-off log: each `task handoff`, the start rows `task new` and `task start` record, and the merge ocnus's watch records.
+  It reads the attachment first, and writes nothing when another machine is named there, held or released, since that machine has taken the card: it records the card as moved, as [the machine a card was taken from](#the-machine-a-card-was-taken-from) says.
+  Nor does it write when this machine released the card, or when the attachment has hand-offs this machine's log lacks, as once a pickup here stopped part way.
+- **In the build phase, each hand-off pushes the task's commits that origin lacks** to `refs/ocnus/wip/<branch>` on origin first, as a handover pushes them, and names each repo of the task in the attachment, with the commit pushed.
+  A worktree whose commits are all in origin's branch of its name, or in its default branch for a branch origin does not have, has nothing to push, and a wip ref an earlier hand-off left for it is deleted from origin.
+  A wip ref is pushed in place of the one an earlier hand-off pushed, though the branch was rebased since, but not of one that has moved since that machine last saw it.
+- **It never fails the hand-off**: what goes wrong, such as a Linear that cannot be asked or a push origin refuses, is a note on stderr, and the attachment keeps what an earlier hand-off left there.
+- **A machine with no name, or no Linear key, writes nothing**, and asks Linear nothing.
 
 ## Handing a card over
 
@@ -51,7 +63,7 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
 
 ## Picking a card up
 
-- **It reads the attachment first**, and refuses, changing nothing, a card that has none, which was never handed over, and a card another machine holds and has not released, naming that machine and when it took the card.
+- **It reads the attachment first**, and refuses, changing nothing, a card that has none, which was never handed over, a card that has ended, and a card another machine holds and has not released, naming that machine and when it last wrote the attachment, and saying how to take it with `--take`.
 - **For a research card, it makes the card's task again**, as [`task new`](task-new.md) makes it: a worktree of each of the space's repos, on no branch, from its default branch after a fetch, in a folder named after the card and its title in Linear.
   It tells a research card by the hand-offs the attachment carries, whose latest start names research next.
   It refuses, changing nothing, while anything is at one of the card's names in the space's `tasks/` folder.
@@ -83,6 +95,22 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   The fresh agent asks you to merge them again, and runs no watch of its own.
 - **A pickup that stopped part way can be run again**: while the attachment says this machine holds the card, a pickup goes on when this machine's log lacks hand-offs the attachment has, and refuses once it has them all.
 
+## Taking a card from a machine that is lost
+
+- **`task pickup <space> <card> --take` takes a card another machine holds and never released**, as one that is lost, or left at home with the card on it.
+  It says what may be lost first: what that machine recorded of the card after its last hand-off, and any commits of the card that it had not pushed by then, stay on that machine.
+  Then it goes on as a pickup does, from the attachment that machine's last hand-off wrote: the card's whole log up to that hand-off, and for a card in its build phase, its task made again from the commits that hand-off pushed to the wip refs.
+  It writes the attachment as held by this machine, and reads it back, so that two machines that take the card at once do not both go on.
+  For a card another machine released, `--take` changes nothing: the pickup is a pickup.
+
+## The machine a card was taken from
+
+- **The machine a card was taken from sees the new holder in Linear the next time it acts on the card**: when `task resume`, `task answer` or `task restart` is run for it, when it records a hand-off of it, when the chain would start it, and at each pass of ocnus's watch, which asks Linear once for every card that waits on its merge.
+  It records the card as moved, a row of the card's own, its handover, whose summary names the machine that took it and when, and whose flags name what of it is left here: the task's folder, and in each worktree the commits origin lacks and the changes not committed.
+  Then the command stops, saying where the card is now, and from then on this machine leaves the card alone, as it leaves a card it handed over, until it is picked up here again.
+- **It never throws away what is left**: the task, its worktrees and its branch stay as they are, with any commit that was not pushed, for you to look at and remove yourself.
+- **When Linear cannot be asked, the command goes on as it would have**, with a note, and a machine with no name, or no Linear key, asks Linear nothing.
+
 ## What travels and what does not
 
 - **The card's whole hand-off log travels**, in the attachment: every hand-off, with its time and its lines.
@@ -93,4 +121,5 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
 - **A build card's commits travel**, through the wip refs on origin, and for a card waiting on its merge, through its branch there too.
   Nothing in its worktrees that is not committed does: handover refuses a change or an untracked file, and an ignored file, such as a `.env` file the tests read, stays behind and is removed with the task.
 - **What the agents used does not**: the tokens and dollars that `task log` shows come from each machine's own records, so a picked-up card's earlier steps show none on the new machine.
+- **A taken card travels as its last hand-off left it**: what the machine it was taken from did after that hand-off stays there, and its flags name it once that machine sees the card was taken.
 - **Nothing else on the card changes**: no comment is made, and the card does not move in Linear.
