@@ -28,9 +28,15 @@ A tap answers a question as [`task answer`](task-answer.md) does, and as the Nee
 - **A question that takes your own words has a box for them,** with Send under it, as every question but a permission prompt does.
   What you type goes to the agent as one answer, line breaks and all, in place of an option.
   It is kept while the page reads the questions again, until it is sent.
-- **A merge and a permission prompt's allow from now on have no button yet.**
-  Each question that offers one says to answer it at the Mac for now, in Herdr or with `task answer`, and the page's server refuses either answer.
-  A merge has its options as text and its box, so you can still ask for a change in your own words.
+- **A merge has a Merge button, and a permission prompt that offers allow from now on an Allow from now on button, after Yes and No.**
+  Both are hard to take back, so neither sends anything: each opens a confirm in place of the question's buttons, rows and box, which names what it covers.
+  A merge's confirm lists each of its open pull requests by its repo and number, such as `acme/api#7`, each a link to the pull request.
+  Allow from now on's lists each rule it would add, as [`task asks`](task-asks.md) gives them, such as `Bash(npm test:*)`.
+  Confirm sends the answer, and Cancel puts the buttons back and sends nothing.
+  The confirm stays open while the page reads the questions again, and shows what they cover as ocnus last listed it.
+  A merge has its other options as text and its box, so you can still ask for a change in your own words.
+- **A merge or an allow from now on that ocnus names nothing for has no button.**
+  With no pull request to name, or no rule, as for a prompt asked before ocnus kept them, there is nothing to confirm, so the question says to answer it at the Mac, in Herdr or with `task answer`.
 
 From the tap, the question shows the choice as sending, in place of its buttons, rows and box, and takes no second answer.
 Once `task answer` exits zero, which is once ocnus says the agent, the prompt's hook or ocnus's own record took the answer, it shows `✓ Sent:` and the choice until ocnus no longer lists the question.
@@ -87,7 +93,7 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
   | `/` | The page, from `web/page/`, which is all it serves of the files on the Mac |
   | `/api/asks` | What `ocnus task asks --all --json` prints, as it is |
   | `/api/cards` | What `ocnus task ls --all --json` prints, as it is, for the cards' titles |
-  | `/api/answer` | A `POST` of `{"space", "card", "question", "answer"}`, which runs `ocnus task answer <space> <card> <question> <answer>` and answers `{"said": "<what ocnus said>"}` |
+  | `/api/answer` | A `POST` of `{"space", "card", "question", "answer"}`, with `"confirmed": true` for `merge` and `allow from now on`, which runs `ocnus task answer <space> <card> <question> <answer>` and answers `{"said": "<what ocnus said>"}` |
 
   - `/api/`: Each request has to carry the header `X-Ocnus-Web: 1`, and the server sends no CORS headers, so a page of another site cannot send it.
     A request without it gets 403, and so does one whose `Host` names another server, and neither runs anything.
@@ -95,9 +101,10 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
     Requests that come while ocnus runs for a path share that run.
   - `/api/answer`: The answer goes to `task answer` as one argument, with no shell, and the server waits for it up to 2 minutes, as Needs you does.
     It takes a space only when `ocnus space ls --json` lists it, a card only when it is a card's ID, such as `ABC-122`, and a question only when it is an id of letters and digits.
-    It refuses, with 4xx and why, and runs no `task answer` for: an answer that is empty or has a control character in it, `merge` and `allow from now on`, which the page does not give yet, a body that is not JSON or over 64 KB, and an `Origin` that is not the page's own.
+    It refuses, with 4xx and why, and runs no `task answer` for: an answer that is empty or has a control character in it, `merge` or `allow from now on` without `"confirmed": true`, which the page sends only once you confirm, a body that is not JSON or over 64 KB, and an `Origin` that is not the page's own.
+    It sends `merge` and `allow from now on` to `task answer` in those words, however they were spaced or capitalized.
     When `task answer` refuses the answer or cannot deliver it, the answer is 502, with what it said.
 - **The page, in `web/page/`, is one column, for a phone first.**
   It reads at 390 pixels wide without zooming or scrolling sideways, and follows the device's light or dark mode.
-  It has no build step and no framework: `view.js` makes the list's HTML from what ocnus prints, with what answers each question, and `app.js` reads it from the server, draws it and sends the answers.
+  It has no build step and no framework: `view.js` makes the list's HTML from what ocnus prints, with what answers each question and each confirm, and `app.js` reads it from the server, draws it, opens and closes the confirms and sends the answers.
   The buttons and rows are at least 44 pixels high, and the box's text is 16 pixels, so that the phone does not zoom in on it.

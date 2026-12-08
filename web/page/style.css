@@ -256,6 +256,59 @@ main li {
   color: var(--muted);
 }
 
+/* The confirm of a merge or of allow from now on, in place of the
+   question's buttons: what it would do, then each pull request or rule it
+   covers, a line each, then Confirm and Cancel. One column, as wide as the
+   question, with long links and rules wrapping, and each link at least 44
+   pixels high, to tap. */
+
+.confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--blocked);
+  border-radius: 8px;
+}
+
+.ask .confirm p {
+  margin: 0;
+}
+
+.confirming {
+  font-weight: 600;
+}
+
+.covers {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.covers a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--fg);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.covers code {
+  font: 14px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.confirm .buttons {
+  margin: 4px 0 0;
+}
+
 .ask .later {
   margin: 8px 0 0;
 }
