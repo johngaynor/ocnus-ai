@@ -1,7 +1,9 @@
 # Tests for the banner the CLI opens with (cli/lib/banner.sh): which commands
 # show it, what a terminal of each size gets, NO_COLOR and a dumb terminal,
 # piped output, Ctrl-C while it moves, and an npm install. A case runs
-# ocnus in a terminal with in_terminal, unless it says piped. Sourced by
+# ocnus in a terminal with in_terminal, unless it says piped. There install
+# is given --leave-out none, or a repo with no layout but default, so that it
+# shows no checklist of layouts before its banner (layouts.sh). Sourced by
 # test/run.sh.
 
 # The byte that every code for a colour, the cursor or a movement starts with.
@@ -132,9 +134,9 @@ case_the_banner_tops_install_and_help() {
       *) fail "line $i of the banner does not hold the OCNUS letters with the drawing beside them" ;;
     esac
   done <<< "$LETTERS"
-  for args in install '' help -h --help; do
+  for args in 'install --leave-out none' '' help -h --help; do
     first=$HELP_FIRST
-    [ "$args" != install ] || first=$(install_first)
+    case $args in install*) first=$(install_first) ;; esac
     # shellcheck disable=SC2086
     in_terminal 79 24 "$E" $args || fail "\`ocnus $args\` exited $? in a terminal"
     opens_with_the_banner "\`ocnus $args\`"
@@ -211,7 +213,7 @@ case_a_smaller_terminal_gets_the_letters_alone() {
   nothing_moved_after_the_letters "help with NO_COLOR set" "$TMP/piped"
   ! grep -q "$ESC" "$TMP/terminal" || fail "help printed an escape code with NO_COLOR set"
   # install opens with them too, above its own first line.
-  in_terminal 78 24 "$E" install || fail "install exited $? in a terminal of 78 24"
+  in_terminal 78 24 "$E" install --leave-out none || fail "install exited $? in a terminal of 78 24"
   opens_with_the_letters "install in a terminal of 78 24"
   [ "$(head -n 1 "$TMP/rest")" = "$(install_first)" ] ||
     fail "install did not go on, below the letters, with its own first line: $(shown "$TMP/rest" 1)"
@@ -236,7 +238,7 @@ case_piped_or_too_narrow_shows_no_banner() {
   in_terminal 43 40 "$E" help || fail "help exited $? in a terminal of 43 columns"
   cmp -s "$TMP/terminal" "$TMP/piped" ||
     fail "help, in a terminal of 43 columns, did not print exactly what it prints piped: $(shown "$TMP/terminal")"
-  in_terminal 43 40 "$E" install || fail "install exited $? in a terminal of 43 columns"
+  in_terminal 43 40 "$E" install --leave-out none || fail "install exited $? in a terminal of 43 columns"
   [ "$(head -n 1 "$TMP/terminal")" = "$(install_first)" ] ||
     fail "install, in a terminal of 43 columns, did not start with its own first line: $(shown "$TMP/terminal" 1)"
   ! grep -q "$ESC" "$TMP/terminal" || fail "install, in a terminal of 43 columns, printed an escape code"
@@ -313,8 +315,12 @@ bytes_in() { cat "$@" 2>/dev/null | LC_ALL=C tr -d '\r' | wc -c | tr -d ' '; }
 # machine is as it was, and nothing was asked of Herdr or launchd.
 case_ctrl_c_stops_ocnus_and_leaves_the_terminal_usable() {
   local before code printed n=0
-  # Named, so that install asks for no name in a terminal (machine.sh).
+  # Named, so that install asks for no name in a terminal (machine.sh), and
+  # with no layout but default, so that it shows no checklist of layouts
+  # (layouts.sh): --leave-out none would change the settings file before
+  # the banner.
   machine_named test-mac
+  rm "$REPO/herdr/layouts/test.json"
   stub_sleep_holds_the_first
   banner_parts
   before=$(machine_snapshot)
@@ -356,7 +362,7 @@ case_an_npm_install_shows_the_banner_too() {
   stub_sleep
   rmdir "$REPO/.git"
   banner_parts
-  in_terminal 79 24 "$E" install || fail "install exited $? in a terminal"
+  in_terminal 79 24 "$E" install --leave-out none || fail "install exited $? in a terminal"
   opens_with_the_banner "install from an npm install"
   [ "$(head -n 1 "$TMP/rest")" = "$(install_first)" ] ||
     fail "install from an npm install did not go on, below the banner, with its own first line: $(shown "$TMP/rest" 1)"

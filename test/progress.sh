@@ -3,7 +3,9 @@
 # the line under the bar, in a terminal that can show all of it; what each
 # command prints below it; a step that fails; Ctrl-C; an npm install; and the
 # terminals that do not show it. A case runs ocnus in a terminal with
-# in_terminal, unless it says piped. Sourced by test/run.sh.
+# in_terminal, unless it says piped. There install is given --leave-out
+# none, so that it shows no checklist of layouts before its picture
+# (layouts.sh). Sourced by test/run.sh.
 
 # The byte that every code for a colour, the cursor or a movement starts with.
 ESC=$'\033'
@@ -206,7 +208,7 @@ case_status_and_install_show_the_picture() {
   held_at status "$((79 * 6 / 8))" "Checking the Linear key"
   [ -e "$TMP/curl-held" ] || fail "status did not ask Linear about the key"
   hold_tool launchctl 4
-  in_terminal 79 25 "$E" install || fail "install exited $? in a terminal of 79 25"
+  in_terminal 79 25 "$E" install --leave-out none || fail "install exited $? in a terminal of 79 25"
   picture_events install
   opens_with_the_picture install
   held_at install "$((79 * 4 / 6))" "Loading the launchd agent"
@@ -247,7 +249,7 @@ case_an_npm_install_shows_the_picture_too() {
   whole_steps "status from an npm install" 7
   held_at "status from an npm install" "$((79 * 5 / 7))" "Checking the Linear key"
   hold_tool launchctl 4
-  in_terminal 79 25 "$E" install || fail "install exited $? in a terminal from an npm install"
+  in_terminal 79 25 "$E" install --leave-out none || fail "install exited $? in a terminal from an npm install"
   picture_events "install from an npm install"
   opens_with_the_picture "install from an npm install"
   whole_steps "install from an npm install" 4
@@ -310,7 +312,7 @@ case_install_plays_the_banner_once_while_it_works() {
   local want='' i=1 n ms
   picture_case
   stub_sleep_waits_for_the_end
-  in_terminal 79 25 "$E" install || fail "install exited $? in a terminal of 79 25"
+  in_terminal 79 25 "$E" install --leave-out none || fail "install exited $? in a terminal of 79 25"
   picture_events install
   opens_with_the_picture install
   while [ "$i" -le 28 ]; do want="${want}frame $i "; i=$((i + 1)); done
@@ -340,7 +342,7 @@ case_install_goes_round_the_loop_while_a_step_runs() {
   picture_case
   stub_sleep_briefly
   hold_tool launchctl 40
-  in_terminal 79 25 "$E" install || fail "install exited $? in a terminal of 79 25"
+  in_terminal 79 25 "$E" install --leave-out none || fail "install exited $? in a terminal of 79 25"
   picture_events install
   whole_steps install 6
   held_at install "$((79 * 4 / 6))" "Loading the launchd agent"
@@ -351,7 +353,7 @@ case_install_goes_round_the_loop_while_a_step_runs() {
   nothing_left install
   rm -rf "$APP"
   hold_tool launchctl 4
-  in_terminal 79 25 "$E" install || fail "install exited $? in a terminal before Herdr's first run"
+  in_terminal 79 25 "$E" install --leave-out none || fail "install exited $? in a terminal before Herdr's first run"
   picture_events "install before Herdr's first run"
   whole_steps "install before Herdr's first run" 5
   held_at "install before Herdr's first run" "$((79 * 4 / 5))" "Loading the launchd agent"
@@ -369,7 +371,7 @@ case_install_prints_its_notes_below_the_picture() {
   mkdir -p "$SK"
   echo mine > "$SK/sdlc-plan"
   hide_cmd launchctl
-  in_terminal 79 25 "$E" install || fail "install exited $? in a terminal of 79 25"
+  in_terminal 79 25 "$E" install --leave-out none || fail "install exited $? in a terminal of 79 25"
   picture_events install
   "$E" install > "$TMP/piped" 2>&1 || fail "install exited non-zero piped: $(cat "$TMP/piped")"
   : > "$TMP/want"
@@ -406,7 +408,7 @@ case_a_step_that_fails_stops_the_picture() {
   "$E" install > "$TMP/piped" 2>&1 && code=0 || code=$?
   [ "$code" != 0 ] || fail "install exited zero piped with ln failing"
   grep -q '^ln: ' "$TMP/piped" || fail "install, piped, did not print what ln said: $(cat "$TMP/piped")"
-  in_terminal 79 25 "$E" install && got=0 || got=$?
+  in_terminal 79 25 "$E" install --leave-out none && got=0 || got=$?
   [ "$got" = "$code" ] || fail "install exited $got in a terminal with ln failing, and $code piped"
   picture_events "install with ln failing"
   opens_with_the_picture "install with ln failing"
@@ -429,7 +431,7 @@ case_ctrl_c_stops_install_and_leaves_the_terminal_usable() {
   picture_case
   stub_sleep_holds_once_held launchctl
   hold_tool launchctl 100000
-  ctrl_c_once_held | in_terminal 79 25 "$E" install
+  ctrl_c_once_held | in_terminal 79 25 "$E" install --leave-out none
   code=${PIPESTATUS[1]}
   [ -e "$TMP/sleep-holding" ] || fail "the banner never paused while launchctl was held, so Ctrl-C was typed at another time"
   [ "$code" = 130 ] || fail "install exited $code, not 130 as a command that Ctrl-C stopped does"
@@ -510,7 +512,7 @@ case_a_terminal_that_cannot_show_it_gets_no_picture() {
     esac > "$TMP/want"
     cat "$TMP/install-piped" >> "$TMP/want"
     # shellcheck disable=SC2086
-    in_terminal $size "$E" install || fail "install exited $? in a terminal of $size ($run)"
+    in_terminal $size "$E" install --leave-out none || fail "install exited $? in a terminal of $size ($run)"
     cmp -s "$TMP/terminal" "$TMP/want" ||
       fail "install did not print in a terminal of $size ($run) the banner it had there, then what it prints piped: $(cmp "$TMP/terminal" "$TMP/want" 2>&1)"
     unset NO_COLOR TERM

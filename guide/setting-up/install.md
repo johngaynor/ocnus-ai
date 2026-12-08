@@ -36,15 +36,18 @@
    ```
 
    It links every mod and layout into Herdr, every skill into `~/.claude/skills` and the three phase profiles in [agents/](../../agents/) into `~/.claude/agents`, and refreshes Herdr if the app is open.
-   You can leave out the layouts you do not use, as in `ocnus install --leave-out vibe`, and it keeps that choice for `update` and `status` (see [Setting up a machine: the layouts](layouts.md)).
+   You can leave out the layouts you do not use, from the checklist it shows in a terminal or with `--leave-out`, as in `ocnus install --leave-out vibe`, and it keeps that choice for `update` and `status` (see [Setting up a machine: the layouts](layouts.md)).
    It also makes `~/.config/ocnus/settings.json`, the model and effort each of the five profiles runs on, with every profile on Opus at `xhigh` effort (see [Setting up a machine: the profiles](profiles.md)).
    It is safe to re-run, and it never replaces a real file or someone else's link that is already there, or a settings file that is there.
 
    The first time, in a terminal, it asks you to name this machine, before anything else, and offers the Mac's own name, which Enter takes.
    A card handed over to another machine names the machine it came from and the one that holds it by these names (see [Tasks: `task handover` and `task pickup`](../tasks/task-handover.md)).
    The name is kept in `~/.config/ocnus/machine`, and holds letters, digits, `.`, `_` and `-` alone, at most 40 of them: each run of other characters in what you type becomes one `-`.
-   Run again, `install` keeps the name the machine has, and asks nothing.
+   Run again, `install` keeps the name the machine has, and does not ask for one.
    Piped, or with no terminal, it sets no name, and says that running it in a terminal sets one.
+
+   Then, in a terminal, it shows a checklist of ocnus's layouts, each ticked unless you left it out, and once you press Enter it links the ones ticked.
+   It shows the checklist each time it runs in a terminal, with the choice kept ticked, so running `install` again is how you change which layouts it links (see [Setting up a machine: the layouts](layouts.md)).
 
    The app does not have to be open.
    With it closed, Herdr reads the links when it starts.
@@ -104,7 +107,7 @@ ocnus update
 This reinstalls ocnus through npm, from the update channel: the latest release on `release`, the default, or the latest merge build on `next`, which `ocnus update --next` installs for one run too (see [Setting up a machine: the update channel](channel.md)).
 A clone pulls with git instead, whatever the channel.
 Then it links any mod, layout, skill or phase profile that is new, removes links to ones that were deleted or renamed, makes the settings file if it is missing, and writes the dev profiles' subagents again on a clone (see [Setting up a machine: the profiles](profiles.md)).
-It links no layout you left out with `install --leave-out` (see [Setting up a machine: the layouts](layouts.md)).
+It links no layout you left out with `install`, and shows no checklist of them (see [Setting up a machine: the layouts](layouts.md)).
 It writes the launchd agent again when what it would write has changed, such as after a change to your `PATH`, and loads it again, as it loads one that was booted out.
 Then it refreshes Herdr so it re-reads everything, when the app is open.
 As `install` does, it leaves the mods and layouts waiting before Herdr has been opened, and links them with the app open or closed once it has.
