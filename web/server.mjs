@@ -19,10 +19,27 @@
 // What it answers:
 //   - GET /api/asks: what `ocnus task asks --all --json` prints, as it is.
 //   - GET /api/cards: what `ocnus task ls --all --json` prints, for the
-//     cards' titles.
+//     cards' titles and the open cards.
+//   - GET /api/log: what `ocnus task log --all --json` prints, for where
+//     each card stands.
 //     Each runs the copy of cli/ocnus that --ocnus names, with no shell, and
 //     one run answers every request for its route that comes while it runs.
 //     When ocnus fails, the answer is 502 and {"error": "<what it said>"}.
+//   - GET /api/card?space=<space>&card=<card>: runs `ocnus task log <space>
+//     <card> --json`, `ocnus task events <space> <card> --json` and `ocnus
+//     linear read <card> --json` on the same copy, side by side, and answers
+//     {"log", "events", "linear"}, each what its command printed, or
+//     {"error": "<what it said>"} for one that failed, so that the page
+//     shows the rest.
+//   - GET /api/brief?space=<space>&card=<card>: what `ocnus task brief
+//     <space> <card> --json` prints, with --refresh only for refresh=1, which
+//     makes a new brief, a model call, and waits for it up to 3 minutes, as
+//     the Needs you mod does. When ocnus fails, 502 and what it said.
+//     Both take only a space that `ocnus space ls --json` lists and a card
+//     that is a card's ID, and refuse anything else with a 4xx and why,
+//     having run nothing but that space ls. One run of each, for a card and
+//     for a refresh or not, answers every request for it that comes while it
+//     runs.
 //   - POST /api/answer, with the JSON {space, card, question, answer}, and
 //     "confirmed": true for an answer the page asks to confirm: runs
 //     `ocnus task answer <space> <card> <question> <answer>` on the same
@@ -36,7 +53,9 @@
 //     human has confirmed what each covers. It refuses anything else wrong
 //     with a 4xx and why, having run no task answer.
 //   - GET /, and /<name>.html, .js or .css: that file of web/page/, and no
-//     file anywhere else.
+//     file anywhere else, but for /order.js: the card list's order.js, in
+//     herdr/mods/card-list/, so that the page orders the running and parked
+//     cards as the card list does, with the same code.
 //
 // The tailnet is the only gate, so the server keeps any other site out:
 //   - Every /api/ request has to carry the header X-Ocnus-Web: 1, and the
@@ -59,7 +78,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HOST = "127.0.0.1";
-const PAGE = join(dirname(fileURLToPath(import.meta.url)), "page");
+const HERE = dirname(fileURLToPath(import.meta.url));
+const PAGE = join(HERE, "page");
+// The card list's order.js, which the page imports as /order.js.
+const ORDER = "/order.js";
+const ORDER_FILE = join(HERE, "..", "herdr", "mods", "card-list", "order.js");
 // A file of the page: a name of plain letters, digits and dashes, so that
 // nothing outside web/page/ can be named.
 const FILE = /^\/([a-z0-9-]+)\.(html|js|css)$/;
@@ -72,13 +95,19 @@ const TYPES = new Map([
 const ROUTES = new Map([
   ["/api/asks", ["task", "asks", "--all", "--json"]],
   ["/api/cards", ["task", "ls", "--all", "--json"]],
+  ["/api/log", ["task", "log", "--all", "--json"]],
 ]);
 // The route that answers a question, with `ocnus task answer`.
 const ANSWER = "/api/answer";
+// The routes of one card, which name its space and its card in the query:
+// what the card's view reads, and its brief.
+const CARD_ROUTE = "/api/card";
+const BRIEF = "/api/brief";
 // The header every /api/ request carries, as Node names it, and its value.
 const HEADER = "x-ocnus-web";
 const RUN_TIMEOUT_MS = 30000; // task ls waits up to 20s on Linear
 const ANSWER_TIMEOUT_MS = 120000; // as the Needs you mod gives task answer
+const BRIEF_TIMEOUT_MS = 180000; // as the Needs you mod gives task brief, a model call
 const MAX_BYTES = 16 * 1024 * 1024;
 // The most an answer's request may hold.
 const MAX_BODY = 64 * 1024;
@@ -170,18 +199,24 @@ async function handle(req, res, port, running) {
   if (path.startsWith("/api/")) {
     if (req.headers[HEADER] !== "1") return json(res, 403, { error: "a request to /api/ has to carry the header X-Ocnus-Web: 1." });
     if (path === ANSWER) return answerRoute(req, res, host);
-    if (!ROUTES.has(path)) return json(res, 404, { error: `there is no ${path}.` });
+    if (!ROUTES.has(path) && path !== CARD_ROUTE && path !== BRIEF) return json(res, 404, { error: `there is no ${path}.` });
     if (req.method !== "GET") return json(res, 405, { error: `${path} answers GET alone.` }, { Allow: "GET" });
-    const { status, body } = await ocnus(path, running);
+    if (path === CARD_ROUTE || path === BRIEF) return cardRoute(req, res, path, running);
+    const { status, body } = await once(path, running, () => run(ROUTES.get(path), RUN_TIMEOUT_MS).then(jsonOf));
     res.writeHead(status, { ...SAFE, "Content-Type": "application/json; charset=utf-8" });
     return res.end(body);
   }
   if (req.method !== "GET" && req.method !== "HEAD") return json(res, 405, { error: `${path} answers GET alone.` }, { Allow: "GET, HEAD" });
-  const file = FILE.exec(path === "/" ? "/index.html" : path);
-  let data = null;
-  if (file) data = await readFile(join(PAGE, `${file[1]}.${file[2]}`)).catch(() => null);
+  let at = null;
+  let type = null;
+  if (path === ORDER) [at, type] = [ORDER_FILE, "js"];
+  else {
+    const file = FILE.exec(path === "/" ? "/index.html" : path);
+    if (file) [at, type] = [join(PAGE, `${file[1]}.${file[2]}`), file[2]];
+  }
+  const data = at ? await readFile(at).catch(() => null) : null;
   if (!data) return json(res, 404, { error: `there is no ${path}.` });
-  res.writeHead(200, { ...SAFE, "Content-Type": TYPES.get(file[2]) });
+  res.writeHead(200, { ...SAFE, "Content-Type": TYPES.get(type) });
   return res.end(data);
 }
 
@@ -190,16 +225,16 @@ function json(res, status, value, more = {}) {
   res.end(`${JSON.stringify(value)}\n`);
 }
 
-// What the route's command answers: {status, body}. A run under way answers
-// every request for the route that comes before it ends.
-function ocnus(route, running) {
-  if (!running.has(route)) {
-    running.set(route, run(ROUTES.get(route), RUN_TIMEOUT_MS).then((r) => {
-      running.delete(route);
-      return jsonOf(r);
+// What `work` answers, as {status, body}, run once for every request with
+// the same key that comes before it ends: a route's, or a card's view's.
+function once(key, running, work) {
+  if (!running.has(key)) {
+    running.set(key, work().then((r) => {
+      running.delete(key);
+      return r;
     }));
   }
-  return running.get(route);
+  return running.get(key);
 }
 
 // ocnus's output as it is, when it ended well with JSON, or what it said.
@@ -247,18 +282,59 @@ async function answerRoute(req, res, host) {
   if (text === null) return json(res, 413, { error: `an answer holds ${MAX_BODY / 1024} KB at most. Nothing was sent.` });
   const asked = questionOf(text);
   if (typeof asked === "string") return json(res, 400, { error: asked });
+  const unknown = await unknownSpace(asked.space, " Nothing was sent.");
+  if (unknown) return json(res, unknown.status, { error: unknown.error });
+  const r = await run(["task", "answer", asked.space, asked.card, asked.question, asked.answer], ANSWER_TIMEOUT_MS);
+  if (r.error !== undefined) return json(res, 502, { error: r.error });
+  return json(res, 200, { said: r.stdout.trim() });
+}
+
+// Whether `ocnus space ls --json` lists the space: null when it does, else
+// {status, error} with why not, which ends with `after`.
+async function unknownSpace(space, after = "") {
   const spaces = await run(["space", "ls", "--json"], RUN_TIMEOUT_MS);
-  if (spaces.error !== undefined) return json(res, 502, { error: spaces.error });
+  if (spaces.error !== undefined) return { status: 502, error: spaces.error };
   let names;
   try {
     names = JSON.parse(spaces.stdout).spaces.map((p) => p?.name);
   } catch {
-    return json(res, 502, { error: "ocnus did not list its spaces as JSON. Nothing was sent." });
+    return { status: 502, error: `ocnus did not list its spaces as JSON.${after}` };
   }
-  if (!names.includes(asked.space)) return json(res, 400, { error: `there is no ocnus space called '${asked.space}'. Nothing was sent.` });
-  const r = await run(["task", "answer", asked.space, asked.card, asked.question, asked.answer], ANSWER_TIMEOUT_MS);
-  if (r.error !== undefined) return json(res, 502, { error: r.error });
-  return json(res, 200, { said: r.stdout.trim() });
+  if (!names.includes(space)) return { status: 400, error: `there is no ocnus space called '${space}'.${after}` };
+  return null;
+}
+
+// GET /api/card and /api/brief: what the card's view reads, or its brief,
+// once the card is a card's ID and `space ls` lists the space. /api/card
+// answers 200 with each command's output, or what it said, by its name.
+async function cardRoute(req, res, path, running) {
+  const query = new URLSearchParams(String(req.url ?? "").split("?").slice(1).join("?"));
+  const space = query.get("space") ?? "";
+  const card = query.get("card") ?? "";
+  if (!CARD.test(card)) return json(res, 400, { error: `'${card}' is not a card ID like ABC-122.` });
+  const unknown = await unknownSpace(space);
+  if (unknown) return json(res, unknown.status, { error: unknown.error });
+  let key;
+  let work;
+  if (path === BRIEF) {
+    const refresh = query.get("refresh") === "1";
+    key = `${path} ${space} ${card}${refresh ? " refresh" : ""}`;
+    const args = ["task", "brief", space, card, "--json", ...(refresh ? ["--refresh"] : [])];
+    work = () => run(args, BRIEF_TIMEOUT_MS).then(jsonOf);
+  } else {
+    key = `${path} ${space} ${card}`;
+    work = () => Promise.all([
+      run(["task", "log", space, card, "--json"], RUN_TIMEOUT_MS),
+      run(["task", "events", space, card, "--json"], RUN_TIMEOUT_MS),
+      run(["linear", "read", card, "--json"], RUN_TIMEOUT_MS),
+    ]).then((parts) => {
+      const [log, events, linear] = parts.map((r) => jsonOf(r).body.trim());
+      return { status: 200, body: `{"log":${log},"events":${events},"linear":${linear}}\n` };
+    });
+  }
+  const { status, body } = await once(key, running, work);
+  res.writeHead(status, { ...SAFE, "Content-Type": "application/json; charset=utf-8" });
+  return res.end(body);
 }
 
 // Whether a request's Origin, when it has one, is this server at the name
