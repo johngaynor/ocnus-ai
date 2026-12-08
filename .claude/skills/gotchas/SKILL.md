@@ -69,8 +69,9 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
   hc names the sender of `hc send` by `HC_TERMINAL_ID`, so text sent from a terminal that runs an agent, such as a Brainstorm chat's, reaches a Claude Code session as `<hc from="t6">/exit</hc>`, which it takes for words.
   `task close` run from a chat never ended the session it closed: the agent answered that it could not end its own session, and the close waited 30 seconds for nothing.
   It works from a plain herdr-core terminal, as the close that `task start` starts runs, so it passes until an agent runs it.
-  Send text that has to be read as a command, such as `/exit` or a line typed into a tab's shell, with `hc_send_command` in `cli/lib/common.sh`, which drops `HC_TERMINAL_ID`, and keep `hc_cmd send` for a message in words.
-  (ef9df1b)
+  `task answer` run from an Orchestrate chat, or from a shell tab, gave the agent the human's answer as another terminal's message, not as typed in its tab.
+  Send text that has to arrive as typed, such as `/exit`, a line typed into a tab's shell or the human's answer, with `hc_send_command` in `cli/lib/common.sh`, which drops `HC_TERMINAL_ID`, and keep `hc_cmd send` for a message in words from ocnus itself.
+  (ef9df1b, 8b40605)
 
 - **hc takes a terminal's name of 32 characters at most.**
   `hc run --name` refuses a longer name, or one with other characters than a-z, 0-9, `-`, `_` and `.`, so a name built from a card's ID or a space's name works for a short one and fails for a long one, and what it was to start never starts.
