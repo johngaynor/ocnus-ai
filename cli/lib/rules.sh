@@ -7,7 +7,8 @@
 # Claude Code runs before each call, and whose deny stops the call and tells
 # the agent the rule it broke. The hook is cli/agent-rules, which says what
 # it denies, how it reads a command, and what it cannot see: a query or field
-# read from a file or a here-document, gh's aliases, a client other than gh,
+# read from a file or a here-document, gh's, glab's and git's aliases, push
+# options git takes from its config, a client other than gh, glab and git,
 # and a read that does not name the file.
 #
 # It is given with --settings= by profile_args (task.sh), beside the
