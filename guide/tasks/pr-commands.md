@@ -5,7 +5,7 @@ The skills and the prompts open, read and close a card's pull requests with `ocn
 Each command asks the code host through ocnus's forge layer, `cli/lib/forge.sh`, whose back end for GitHub, `cli/lib/github.sh`, runs `gh`, so another code host needs a back end of its own and no change to any skill or prompt.
 There is no `ocnus pr merge`: the human merges.
 
-Each command reaches the code host, so a worktree's copy of the CLI runs none of them (see [Tasks: working on ocnus itself](working-on-ocnus.md)).
+`pr check`, `pr view` and `pr diff` only read, so a worktree's copy of the CLI runs them, as it runs the other reads, and it refuses `pr open` and `pr close`, which change a pull request (see [Tasks: working on ocnus itself](working-on-ocnus.md)).
 A usage error, a repo the task has no worktree of, or a description that cannot be read is refused before the code host is asked anything.
 
 ## `pr check`

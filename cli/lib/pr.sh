@@ -10,8 +10,9 @@
 #
 # Merging stays the human's: there is no `ocnus pr merge`. A usage error, a
 # repo the task has no worktree of, or a file that cannot be read is refused
-# before the forge is asked anything. Each reaches the forge, so the guard
-# keeps a worktree's copy from running any of them (guard.sh).
+# before the forge is asked anything. check, view and diff only read, so a
+# worktree's copy runs them, as it runs the other reads, and the guard
+# refuses open and close there, which change a pull request (guard.sh).
 
 PR_USAGE='usage: ocnus pr check <space> <card>
        ocnus pr open <space> <card> <repo> --base <branch> --title <title> --body-file <file>
