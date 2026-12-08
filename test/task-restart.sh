@@ -72,26 +72,6 @@ restart_build_card() {
 #   typed_restart <card> <terminal> <write-up|research|build>
 typed_restart() { printf "send %s '%s' task restart 'demo' %s --in-tab=%s" "$2" "$REPO/cli/ocnus" "$1" "$3"; }
 
-# What happens while the agent's turn goes on: once `hc wait` is called,
-# the stand-in hc first puts each file given in place from <file>.on-wait,
-# such as the list of herdr-core's terminals with a close that started, or
-# a store with a hand-off recorded. Only the first wait after it does.
-#   on_wait <file>...
-on_wait() {
-  printf '%s\n' "$@" >> "$TMP/hc-on-wait"
-  [ ! -f "$TMP/bin/hc-until-wait" ] || return 0
-  mv "$TMP/bin/hc" "$TMP/bin/hc-until-wait"
-  cat > "$TMP/bin/hc" <<EOF
-#!/usr/bin/env bash
-if [ "\$1" = wait ] && [ -f '$TMP/hc-on-wait' ]; then
-  while IFS= read -r f; do [ ! -f "\$f.on-wait" ] || mv "\$f.on-wait" "\$f"; done < '$TMP/hc-on-wait'
-  rm -f '$TMP/hc-on-wait'
-fi
-exec '$TMP/bin/hc-until-wait' "\$@"
-EOF
-  chmod +x "$TMP/bin/hc"
-}
-
 # Fail unless the agent was started fresh in the folder $1, on the profile
 # $2 with the model $3 and the effort $4 and the settings of the card $5 in
 # the phase $6: given a new session ID, which is the card's newest session

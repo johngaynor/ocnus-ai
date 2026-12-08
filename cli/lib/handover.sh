@@ -22,9 +22,11 @@
 # close` does: it waits for the agent's turn to end, ends its Claude Code
 # session with /exit, and closes its tab. It never kills an agent: one that
 # does not exit is left in its tab, and the card is not handed over. A card
-# that is parked, or whose tab is closed, has nothing to put away. Then it
-# writes the attachment as released by this machine, with the card's whole
-# log, reads it back, and records a row of the card's own here, its step
+# that is parked, or whose tab is closed, has nothing to put away. The turn
+# it waited on may have moved the card on, so it reads the card's latest
+# hand-off again (handover_state), and hands the card over as it is now, or
+# refuses it as it would have before. Then it writes the attachment as
+# released by this machine, with the card's whole log, reads it back, and records a row of the card's own here, its step
 # handover, done with no next, which says where the card went. As the card's
 # latest row, it takes the card out of everything here that goes by the
 # latest row: ocnus's watch, `task asks` and `task answer`, parking, `task
@@ -77,11 +79,64 @@ handover_machine() {
     die "this machine has no name yet, and a card handed over names the machine it goes from and the one it goes to. Run ocnus install in a terminal to give it one, then run this again. Nothing was changed."
 }
 
+# Read the card's latest hand-off here, and say whether the card can be
+# handed over as it stands: it has hand-offs on this machine, was not handed
+# over already, has not ended, is not approved and waiting for its build
+# phase, and is in its write-up phase, not a research card or one in its
+# build phase (close_kind, in close.sh). Its step, status and next are left
+# in HANDOVER_STEP, HANDOVER_STATUS and HANDOVER_NEXT, and its phase in
+# HANDOVER_KIND; when it cannot be, it fails, saying why in HANDOVER_WHY.
+# task_handover asks it before it puts the agent away, and again after, as
+# the turn it waited on may have moved the card on.
+#   handover_state <space> <card ID, in upper case>
+HANDOVER_STEP='' HANDOVER_STATUS='' HANDOVER_NEXT='' HANDOVER_KIND='' HANDOVER_WHY=''
+handover_state() {
+  local name=$1 card=$2 sep=$'\x1f' row=''
+  HANDOVER_STEP='' HANDOVER_STATUS='' HANDOVER_NEXT='' HANDOVER_KIND='' HANDOVER_WHY=''
+  if [ -f "$STORE" ]; then
+    if ! row=$(store -separator "$sep" "$STORE" "select step, status, coalesce(next, '') from handoffs
+        where space = $(sql_str "$name") and card = $(sql_str "$card") order by id desc limit 1;"); then
+      HANDOVER_WHY="could not read the hand-offs in $STORE. It may not be ocnus's store."
+      return 1
+    fi
+  fi
+  if [ -z "$row" ]; then
+    HANDOVER_WHY="$card has no hand-offs recorded in '$name' on this machine, so there is nothing to hand over."
+    return 1
+  fi
+  IFS=$sep read -r HANDOVER_STEP HANDOVER_STATUS HANDOVER_NEXT <<< "$row"
+  if [ "$HANDOVER_STEP" = handover ]; then
+    HANDOVER_WHY="$card was handed over already (see: ocnus task log $name $card). To hand it over again, pick it up here first, with: ocnus task pickup $name $card."
+    return 1
+  fi
+  if [ "$HANDOVER_STATUS $HANDOVER_NEXT" = 'done merged' ]; then
+    HANDOVER_WHY="$card has ended: its work has merged, or it was closed, so there is nothing to hand over (see: ocnus task log $name $card)."
+    return 1
+  fi
+  case "$HANDOVER_STEP $HANDOVER_STATUS $HANDOVER_NEXT" in
+    'breakdown done start' | 'quick done start' | 'start needs-human '* | 'start answered '*)
+      HANDOVER_WHY="$card is approved and its build phase has not started, so it is not handed over: task handover hands over a card in its write-up phase alone, for now. Hand it over once its build phase can be, or start it here with: ocnus task start $name $card."
+      return 1
+      ;;
+  esac
+  HANDOVER_KIND=$(close_kind "$name" "$card")
+  case $HANDOVER_KIND in
+    research)
+      HANDOVER_WHY="$card is a research card, whose agent works in a task of its own, and task handover hands over a card in its write-up phase alone, for now."
+      return 1
+      ;;
+    build)
+      HANDOVER_WHY="$card is in its build phase, with its work in its task's worktrees, and task handover hands over a card in its write-up phase alone, for now."
+      return 1
+      ;;
+  esac
+}
+
 # Hand a write-up card over to another machine: check it, put its write-up
 # session away, write the attachment as released by this machine, read it
 # back, and record the card's handover row.
 task_handover() {
-  local name=${1:-} card=${2:-} dir me low sep=$'\x1f' row='' step='' status='' next='' kind at log meta back
+  local name=${1:-} card=${2:-} dir me low step='' status='' next='' kind='' at log meta back
   [ "$#" -le 2 ] || die "$HANDOVER_USAGE"
   dir=$(space_dir "$name")
   card=$(handoff_card "$name" "$card" handover) || exit 1
@@ -90,30 +145,12 @@ task_handover() {
   linear_tools
   linear_saved_key >/dev/null || exit 1
   have_sqlite || die "$SQLITE is not installed, so $card has no hand-offs on this machine to hand over. Nothing was changed."
-  if [ -f "$STORE" ]; then
-    row=$(store -separator "$sep" "$STORE" "select step, status, coalesce(next, '') from handoffs
-      where space = $(sql_str "$name") and card = $(sql_str "$card") order by id desc limit 1;") ||
-      die "could not read the hand-offs in $STORE. It may not be ocnus's store. Nothing was changed."
-  fi
-  [ -n "$row" ] ||
-    die "$card has no hand-offs recorded in '$name' on this machine, so there is nothing to hand over. Nothing was changed."
-  IFS=$sep read -r step status next <<< "$row"
-
-  # The card's phase, as its latest hand-off says.
-  [ "$step" != handover ] ||
-    die "$card was handed over already (see: ocnus task log $name $card). To hand it over again, pick it up here first, with: ocnus task pickup $name $card. Nothing was changed."
-  [ "$status $next" != 'done merged' ] ||
-    die "$card has ended: its work has merged, or it was closed, so there is nothing to hand over (see: ocnus task log $name $card). Nothing was changed."
-  case "$step $status $next" in
-    'breakdown done start' | 'quick done start' | 'start needs-human '* | 'start answered '*)
-      die "$card is approved and its build phase has not started, so it is not handed over: task handover hands over a card in its write-up phase alone, for now. Hand it over once its build phase can be, or start it here with: ocnus task start $name $card. Nothing was changed."
-      ;;
-  esac
-  kind=$(close_kind "$name" "$card")
-  case $kind in
-    research) die "$card is a research card, whose agent works in a task of its own, and task handover hands over a card in its write-up phase alone, for now. Nothing was changed." ;;
-    build) die "$card is in its build phase, with its work in its task's worktrees, and task handover hands over a card in its write-up phase alone, for now. Nothing was changed." ;;
-  esac
+  handover_state "$name" "$card" || die "$HANDOVER_WHY Nothing was changed."
+  kind=$HANDOVER_KIND
+  # The log the attachment carries is read from columns a store made before
+  # handovers has only once store_ready has added them.
+  store_ready ||
+    die "could not open the hand-off store, $STORE, to read $card's hand-offs. Nothing was changed."
   # A close that still waits to put the session away would send /exit too.
   if command -v jq >/dev/null 2>&1 && have_hc; then
     agents_read "$name" "$dir"
@@ -127,6 +164,13 @@ task_handover() {
   # subshell, since task close stops with die when it leaves the tab open.
   ( task_close "$name" "$card" --write-up ) ||
     die "$card was not handed over, since its write-up session was not put away, as said above. Nothing was written in Linear, and $card stays on this machine. Once its agent has exited, run this again."
+  # The turn waited on may have moved the card on: its agent may have
+  # recorded a hand-off, started its task, or ended it. So the card is read
+  # again, now that no agent can move it, and handed over as it is now, or
+  # not at all.
+  handover_state "$name" "$card" ||
+    die "$HANDOVER_WHY It changed while its agent's turn ended: its write-up session was put away, as said above, but nothing was written in Linear, and $card stays on this machine."
+  step=$HANDOVER_STEP status=$HANDOVER_STATUS next=$HANDOVER_NEXT
 
   at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   log=$(log_export "$name" "$card" "$me") && [ -n "$log" ] ||

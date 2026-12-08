@@ -98,6 +98,11 @@ holder_read() {
 }
 
 # --- the log ----------------------------------------------------------------
+#
+# Each of the three that read the store, log_export, log_missing and
+# log_import, readies it first (store_ready, in handoff.sh): they read the
+# columns origin and origin_id, which a store made before handovers has
+# only once store_ready has added them.
 
 # Print the card's hand-offs in the space, oldest first, as one line of JSON:
 # a list with an object for each, whose origin and id say where it was first
@@ -110,6 +115,7 @@ holder_read() {
 log_export() {
   local s c
   s=$(sql_str "$1") c=$(sql_str "$2")
+  store_ready || return 1
   store "$STORE" "select coalesce((select json_group_array(json(r)) from (
       select json_object('origin', coalesce(origin, $(sql_str "$3")),
         'id', cast(coalesce(origin_id, id) as integer), 'at', at, 'step', step, 'status', status,
@@ -145,6 +151,7 @@ log_missing_sql() {
 # have yet (log_missing_sql), or fail when the store cannot be read.
 #   log_missing <space> <card ID, in upper case> <the log> <this machine's name>
 log_missing() {
+  store_ready || return 1
   printf '%s\n' "with $(log_missing_sql "$@") select count(*) from missing;" | store "$STORE"
 }
 
@@ -160,6 +167,7 @@ log_missing() {
 log_import() {
   local s c
   s=$(sql_str "$1") c=$(sql_str "$2")
+  store_ready || return 1
   printf '%s\n' "begin immediate;
     with $(log_missing_sql "$@")
     insert into handoffs (at, space, card, step, status, next, summary, flags, question, options,

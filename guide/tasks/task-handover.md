@@ -17,6 +17,7 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   It refuses, changing nothing and saying why, a card that has ended, a card approved whose build phase has not started, a research card, a card in its build phase, a card it has handed over already, and a card with no hand-offs on this machine.
 - **It puts the card's agent away first**, as [`task close`](task-close.md) does: it waits for the agent's turn to end, however long that takes, ends its Claude Code session with `/exit`, and closes its tab.
   It never kills an agent: one that does not exit, such as one that takes `/exit` as a message, is left running in its tab, and the card is not handed over.
+  The turn it waits on may move the card on, so once it has ended the card's latest hand-off is read again, and the card is handed over as it is then, or refused as above, with nothing written in Linear.
   A card that is parked, or whose tab is closed, has no agent to put away, and is handed over as it is.
   Run it in another terminal than the card's tab, where it would wait on its own turn.
 - **Then it writes the ocnus attachment on the card in Linear**, released by this machine, and reads it back.

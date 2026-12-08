@@ -236,6 +236,28 @@ give_setup() {
 # it on.
 setup_on() { export OCNUS_SETUP=1; }
 
+# --- tasks: the agent's turn ------------------------------------------------
+
+# What happens while the agent's turn goes on: once `hc wait` is called,
+# the stand-in hc first puts each file given in place from <file>.on-wait,
+# such as the list of herdr-core's terminals with a close that started, or
+# a store with a hand-off recorded. Only the first wait after it does.
+#   on_wait <file>...
+on_wait() {
+  printf '%s\n' "$@" >> "$TMP/hc-on-wait"
+  [ ! -f "$TMP/bin/hc-until-wait" ] || return 0
+  mv "$TMP/bin/hc" "$TMP/bin/hc-until-wait"
+  cat > "$TMP/bin/hc" <<EOF
+#!/usr/bin/env bash
+if [ "\$1" = wait ] && [ -f '$TMP/hc-on-wait' ]; then
+  while IFS= read -r f; do [ ! -f "\$f.on-wait" ] || mv "\$f.on-wait" "\$f"; done < '$TMP/hc-on-wait'
+  rm -f '$TMP/hc-on-wait'
+fi
+exec '$TMP/bin/hc-until-wait' "\$@"
+EOF
+  chmod +x "$TMP/bin/hc"
+}
+
 # --- tasks: the agent in the task's tab -------------------------------------
 
 # The space "demo" as task start leaves it for the card ABC-1: skills

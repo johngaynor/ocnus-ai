@@ -215,6 +215,72 @@ case_handover_takes_a_parked_card_as_it_is() {
     fail "the handover was not recorded"
 }
 
+# A store made before handovers has no columns for where a row came from,
+# and a machine may hand a card over before anything else has added them:
+# handover adds them as it starts, before it puts anything away, and hands
+# the card over with its whole log.
+case_handover_takes_a_store_made_before_it() {
+  handover_demo
+  local out
+  tab_closed
+  a_q "create table old (id integer primary key, at text not null, space text not null, card text not null,
+      step text not null, status text not null, next text, summary text, flags text, question text,
+      options text, answer text, reason text, approved text, closed text, risk text, findings text);
+    insert into old select id, at, space, card, step, status, next, summary, flags, question, options,
+      answer, reason, approved, closed, risk, findings from handoffs;
+    drop table handoffs;
+    alter table old rename to handoffs;" >/dev/null
+  case $(a_q 'select name from pragma_table_info('"'handoffs'"')') in
+    *origin*) fail "could not make a store as it was before handovers" ;;
+  esac
+  out=$("$E" task handover demo ABC-122 2>&1) || fail "task handover exited non-zero on a store made before it: $out"
+  [ "$(jq -r '.metadata.log | fromjson | map(.step) | join(",")' <<< "$(attachments_sent)")" = new,define,plan ] ||
+    fail "the attachment does not carry the card's whole log: $(attachments_sent)"
+  [ "$(a_q "select step from handoffs where card = 'ABC-122' order by id desc limit 1")" = handover ] ||
+    fail "the handover was not recorded"
+}
+
+# The turn handover waits on may move the card on, so the card is read again
+# once it has ended: a hand-off its agent records then is the one the
+# attachment says the card is at, as its log does.
+case_handover_reads_the_card_again_once_the_turn_has_ended() {
+  handover_demo
+  local db=$HOME/.config/ocnus/ocnus.db out
+  # The agent asks for the card's approval as its turn ends.
+  cp "$db" "$TMP/db.before"
+  handover_row "$HOME/.config/ocnus" breakdown needs-human '' '' 'Approve ABC-122?' 'approve | change'
+  mv "$db" "$db.on-wait"
+  mv "$TMP/db.before" "$db"
+  on_wait "$db"
+  close_term t1 working; close_term t1 idle after-wait
+  out=$("$E" task handover demo ABC-122 2>&1) || fail "task handover exited non-zero: $out"
+  [ "$(jq -r '[.subtitle, .metadata.step, .metadata.status, (.metadata.log | fromjson | last | .step + " " + .status)] | join("|")'       <<< "$(attachments_sent)")" = 'breakdown needs-human|breakdown|needs-human|breakdown needs-human' ] ||
+    fail "the attachment does not say the card is at the hand-off its agent recorded as its turn ended: $(attachments_sent)"
+}
+
+# A card whose agent starts its task as the turn handover waits on ends is in
+# its build phase now, so it is not handed over: the session was put away,
+# but nothing is written in Linear or recorded, and it says so.
+case_handover_leaves_a_card_that_started_during_the_turn() {
+  handover_demo
+  local db=$HOME/.config/ocnus/ocnus.db out
+  cp "$db" "$TMP/db.before"
+  handover_row "$HOME/.config/ocnus" breakdown answered
+  handover_row "$HOME/.config/ocnus" start done refresh
+  mv "$db" "$db.on-wait"
+  mv "$TMP/db.before" "$db"
+  on_wait "$db"
+  close_term t1 working; close_term t1 idle after-wait
+  if out=$("$E" task handover demo ABC-122 2>&1); then fail "task handover exited zero for a card that started its build phase: $out"; fi
+  case $out in
+    *'ABC-122 is in its build phase'*"It changed while its agent's turn ended"*'nothing was written in Linear, and ABC-122 stays on this machine.') ;;
+    *) fail "did not say the card moved on while its turn ended, with nothing written in Linear: $out" ;;
+  esac
+  [ -z "$(attachments_sent)" ] || fail "wrote in Linear: $(attachments_sent)"
+  [ "$(a_q "select step || ' ' || status from handoffs where card = 'ABC-122' order by id desc limit 1")" = 'start done' ] ||
+    fail "recorded the handover of a card in its build phase: $(a_q "select step, status from handoffs where card = 'ABC-122'")"
+}
+
 # Handover never kills an agent: one that does not exit, as one that takes
 # /exit as a message, is left running in its tab, and the card is not
 # handed over. Nothing is written in Linear or recorded.
