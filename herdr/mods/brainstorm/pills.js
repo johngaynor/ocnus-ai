@@ -1,8 +1,10 @@
 // The pills of a space's chat place: Brainstorm and Orchestrate, one for each
-// kind of chat the space always runs, which take the place of its title. It
-// is apart from main.js, and imports nothing, so that the tests can run it
-// with node (test/brainstorm.sh). So it uses only what any JavaScript has:
-// nothing of Herdr's, and nothing of node's.
+// kind of chat the space always runs, which take the place of its title, and
+// the line beside them, or on a layout with no block for the chat, the line
+// that says where the chat shows. It is apart from main.js, and imports
+// nothing, so that the tests can run it with node (test/brainstorm.sh). So it
+// uses only what any JavaScript has: nothing of Herdr's, and nothing of
+// node's.
 
 // The kinds of chat, in the order their pills are drawn, each the command
 // that lists its chats: `ocnus brainstorm` and `ocnus orchestrate`.
@@ -50,4 +52,16 @@ export function pills(chats, kind) {
 // may do.
 export function about(space, kind) {
   return `${space} · ${ABOUT[KINDS.includes(kind) ? kind : KINDS[0]]}`;
+}
+
+// The line the header draws on a layout with no block for the chat, from the
+// names of Herdr's layouts, as layouts() gives them: that the chat shows on
+// the vibe layout, where vibe is one of them, and that this layout has no
+// place for the chat where it is not, as on a machine whose install left it
+// out, so that it never names a layout the machine does not have. Anything
+// that is not a list of names has no vibe in it.
+export function elsewhere(names) {
+  return Array.isArray(names) && names.includes("vibe")
+    ? "The chat shows on the vibe layout."
+    : "This layout has no place for the chat.";
 }
