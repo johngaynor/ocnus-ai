@@ -1129,16 +1129,24 @@ mac_named() {
 # Run install in a terminal, typing the line $1 into it once it asks for the
 # machine's name, as a person answers it: typed sooner, the terminal drops
 # it as it is set up (in_terminal). With nothing asked within ten seconds,
-# the line is typed all the same.
+# the line is typed all the same. The terminal's input then stays open until
+# install has ended, or for ten seconds more: macOS's script, its input at
+# an end, now and then hands install that end in place of the line typed
+# just before it, and install takes the Mac's own name.
 install_answering() {
   local n=0
-  rm -f "$TMP/terminal.raw"
+  rm -f "$TMP/terminal.raw" "$TMP/terminal.code"
   {
     until grep -q 'Name this machine' "$TMP/terminal.raw" 2>/dev/null || [ "$n" -ge 100 ]; do
       /bin/sleep 0.1
       n=$((n + 1))
     done
     printf '%s\n' "$1"
+    n=0
+    until [ -e "$TMP/terminal.code" ] || [ "$n" -ge 100 ]; do
+      /bin/sleep 0.1
+      n=$((n + 1))
+    done
   } | in_terminal 100 40 "$E" install
 }
 
