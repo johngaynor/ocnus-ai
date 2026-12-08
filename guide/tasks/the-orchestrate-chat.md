@@ -42,6 +42,8 @@ ocnus orchestrate --dashboard [--new | --close <chat> | --show <chat>] [--json]
   When none of these would clear what holds a card, it says so, and what the card needs from you.
   A plain yes runs every offer of the message it answers, and a yes that names cards, such as `yes to ABC-122`, runs only theirs, each with the command below, and it tells you what each command printed.
   Anything else runs nothing.
+  It never offers `merge` or `allow from now on`, or to throw a card's task away, among other offers, since each is hard to take back.
+  It asks `allow from now on` in a message that asks nothing else, naming the card and the rules it would allow from now on, from the prompt's `from now on:` line, as it asks before a merge or a thrown-away task, below.
 - **It makes and changes cards as a Brainstorm chat does.**
   It makes a card only when you ask for one, with `ocnus linear new <space>`, and changes a card's type, title or description only when you ask, and only a card you name, with `ocnus linear type <card> <type>` and `ocnus linear edit <card>`, which keeps the card's sections as they are.
   It comments on a card and relates it to other cards only when you ask, and only a card you name, with `ocnus linear comment <card>` and `ocnus linear relate <card> <other>...`, and never puts a comment in a card's description (see [Tasks: cards from the command line](cards-from-the-command-line.md)).

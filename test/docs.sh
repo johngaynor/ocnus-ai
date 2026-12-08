@@ -915,7 +915,8 @@ case_the_dashboards_brainstorm_chat_is_in_the_docs() {
 # tell it to or say yes to what it offers, that it offers what would
 # unblock each card it names stuck, that a restart waits for the agent's
 # turn to end, and that it asks you first before a merge or a thrown-away
-# task, offering either in a message of its own, and in a section of
+# task, offering either in a message of its own, as it does allow from
+# now on, naming the rules it would allow, and in a section of
 # its own, what the Dashboard's Orchestrate chats are: how to list them,
 # that they read every space with --all, naming each card's space, what
 # they are told, and that they do the same in each card's space, keeping the
@@ -942,6 +943,8 @@ case_the_orchestrate_chat_is_in_the_docs() {
         'it says too what it would do to unblock it, with the command it would run, and asks you whether to do it' \
         'A plain yes runs every offer of the message it answers' 'Anything else runs nothing.' \
         'When it offers either, as for a card whose agent asks whether to merge, it asks in a message that asks nothing else' \
+        'It never offers `merge` or `allow from now on`, or to throw a card'"'"'s task away, among other offers' \
+        'naming the card and the rules it would allow from now on' \
         '`ocnus task new <space> <card>`' '`ocnus task close <space> <card> --detach`' '`ocnus task resume <space> <card>`' \
         '`ocnus task restart <space> <card>`' "which waits for the agent's turn to end, however long that takes" \
         '`ocnus task answer <space> <card> <question> <answer>`' "**It asks you first before what can't be undone.**" \

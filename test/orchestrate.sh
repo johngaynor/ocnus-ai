@@ -734,8 +734,11 @@ case_orchestrate_prompts_run_sessions_and_answer() {
 # stopped without handing off, and `ocnus task close --detach`. A plain yes
 # covers every offer of the message it answers, a yes that names cards
 # only theirs, the chat runs each as the rules after it say and tells the
-# human what each command printed, and anything else runs nothing. A merge
-# answer or a thrown-away task is never offered among the rest.
+# human what each command printed, and anything else runs nothing. An
+# answer hard to take back, merge, allow from now on or a thrown-away task,
+# is never offered among the rest: allow from now on is a question of its
+# own, naming the card and the rules it would allow, from the prompt's
+# from now on: line, and only a yes to that question runs it.
 case_orchestrate_prompts_offer_how_to_unblock_a_card() {
   local prompt f text offer want space='' resume='' lead='Whenever you name a card as stuck, say too what you would do to unblock it'
   for prompt in orchestrate orchestrate-dashboard; do
@@ -761,7 +764,10 @@ case_orchestrate_prompts_offer_how_to_unblock_a_card() {
         "a yes that names cards, such as \"yes to ABC-122\", covers those cards' offers alone" \
         'Run each offer a yes covers, as the rules below say' 'tell the human what each command printed' \
         'When they say anything else, run nothing' \
-        "Never offer to answer \`merge\`, or to throw a card's task away, among other offers"; do
+        "Never offer to answer \`merge\` or \`allow from now on\`, or to throw a card's task away, among other offers" \
+        'each is hard to take back' \
+        "Offer \`allow from now on\` only as a question of its own, in a message that asks nothing else, naming the card and the rules it would allow from now on" \
+        "the prompt's \`from now on:\` line" 'Only a yes to that question runs it'; do
       case $offer in *"$want"*) ;; *) fail "prompts/$prompt.md does not say, in what it offers, '$want'" ;; esac
     done
   done
