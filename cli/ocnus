@@ -42,6 +42,10 @@ Usage:
   ocnus space team <name> [<team>...]   set the Linear teams whose cards are the space's, or print them
   ocnus dashboard                      show the Dashboard in Herdr: a space of its own, where the
                                        sidebar's panels show every space at once
+  ocnus web [--port <port>]            serve a page that lists the questions that wait on you in
+                                       every space, on 127.0.0.1 at the port (4317 when none is
+                                       given), and with tailscale serve to the devices on your
+                                       tailnet, at the address it prints, until Ctrl-C
   ocnus profile ls [--json]             show the model and effort each agent profile runs on
                                        (--json for programs)
   ocnus profile set <profile> <model|effort> <value>
@@ -500,6 +504,7 @@ case ${1:-help} in
   brainstorm) shift; cmd_brainstorm "$@" ;;
   orchestrate) shift; cmd_orchestrate "$@" ;;
   dashboard) shift; cmd_dashboard "$@" ;;
+  web) shift; cmd_web "$@" ;;
   help | -h | --help) banner; usage ;;
   *) usage >&2; exit 2 ;;
 esac
