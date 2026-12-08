@@ -12,29 +12,6 @@ Test runs going at the same time on one machine share its processors, through `t
 Once a pull request merges, `scripts/after-merge <name>`, run from the clone, removes the Claude Code worktree under `.claude/worktrees/` that the work was done in, deletes its branch and updates the clone; see [CLAUDE.md](../../CLAUDE.md#after-a-pull-request-merges).
 
 A git worktree of the repo, such as the one `task start` makes for one of ocnus's own cards, holds a copy of the CLI that is a change being built.
-Its `./cli/ocnus` runs only the commands that read:
-
-- `approval` alone or with `--json`
-- `billing` alone or with `--json`
-- `chain` alone or with `--json`
-- `help`
-- `host`
-- `host report`
-- `linear archive` alone or with `--json`
-- `linear moves <team>`
-- `profile ls`
-- `space ls`
-- `space team <name>`
-- `stack` alone or with `--json`
-- `status`
-- `task asks`
-- `task events`
-- `task log`
-- `task ls`
-- `task stack` alone or with `--json`
-- `tests` alone or with `--json`
-- `tests ls` alone or with `--json`
-- `usage` alone or with `--json`
-
-Any other command stops before it does anything, says that it is a worktree's copy, and gives the command that runs it for real: `OCNUS_LIVE=1 ./cli/ocnus …`, for that one run.
+Its `./cli/ocnus` runs only the commands that read, which [CLAUDE.md's Working in a worktree](../../CLAUDE.md#working-in-a-worktree) lists.
+Any other command stops before it does anything, says that it is a worktree's copy, and says to run plain `ocnus` for a card's own steps, to write a test case to try the command, or to run it for real, for that one run, with `OCNUS_LIVE=1 ./cli/ocnus …`.
 The installed `ocnus` is never stopped, whatever folder it is run from, so an agent in the worktree records its hand-offs with it.

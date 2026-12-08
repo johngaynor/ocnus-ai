@@ -2,19 +2,19 @@
 # archived, how the runs of ocnus's own tests use the processors,
 # whether breakdown asks the human to approve a card, which account the
 # agents run on, whether the watch starts the cards a merge frees,
-# whether a slice starts on the slice below's pull request, and where each
-# team's cards go in Linear at ocnus's moves, kept in ocnus's settings
-# file. Sourced by cli/ocnus.
+# whether a slice starts on the slice below's pull request, what
+# `ocnus update` installs, and where each team's cards go in Linear at
+# ocnus's moves, kept in ocnus's settings file. Sourced by cli/ocnus.
 
 # The file is $SETTINGS, ~/.config/ocnus/settings.json, beside the
 # spaces. It is JSON, not lines of the env file: the settings button in
 # Herdr, the agent-settings mod, reads and changes it through `ocnus
-# profile`, `approval`, `linear archive`, `tests`, `billing`, `chain` and
-# `stack`, and the env file holds the keys. `linear moves` changes each
-# team's map, which the settings button does not show.
+# profile`, `approval`, `linear archive`, `tests`, `billing`, `chain`,
+# `stack` and `channel`, and the env file holds the keys. `linear moves`
+# changes each team's map, which the settings button does not show.
 #   {"profiles": {"write-up": {"model": "opus", "effort": "xhigh"}, ...},
 #    "archive": true, "tests": "queue", "approval": {"breakdown": false},
-#    "billing": "api", "chain": false, "stack": true,
+#    "billing": "api", "chain": false, "stack": true, "channel": "next",
 #    "teams": {"ACME": {"moves": {"prs-open": "Code Review"}}}}
 # `install` and `update` make it when it is missing, and never change one
 # that is there. A profile or a value the file leaves out is the default.
@@ -36,10 +36,13 @@
 # the human sets it with `ocnus chain off` (chain.sh). "stack" is true or
 # false, and off when the file leaves it out; neither writes it, so a slice
 # starts on the slice below's pull request only once the human turns it on
-# with `ocnus stack on` (stack.sh). "teams" maps each team's key to the
-# moves it maps, each to a status's name or to leave, and no team maps any
-# when the file leaves it out; neither writes it, so a team's cards move by
-# ocnus's own rule until the human maps a move with `ocnus linear moves`
+# with `ocnus stack on` (stack.sh). "channel" is release or next, and
+# release when the file leaves it out; neither writes it, so `update`
+# installs the latest merge build on an npm install only once the human sets
+# it with `ocnus channel next` (channel.sh). "teams" maps each team's key
+# to the moves it maps, each to a status's name or to leave, and no team maps
+# any when the file leaves it out; neither writes it, so a team's cards move
+# by ocnus's own rule until the human maps a move with `ocnus linear moves`
 # (moves.sh). Any other value makes the file not valid settings.
 #
 # Each profile's values reach claude in their own way:
@@ -111,18 +114,20 @@ profile_for() {
 # true or false, how the test runs use the processors, share or queue,
 # whether the breakdown approval is on, true or false, which account the
 # agents run on, subscription or api, whether the chain is on, true or
-# false, and whether stacking is on, true or false. When the file cannot be
-# read, SETTINGS_WHY says why, as a message that stops a command.
+# false, whether stacking is on, true or false, and what `update`
+# installs, release or next. When the file cannot be read, SETTINGS_WHY says
+# why, as a message that stops a command.
 SET_MODELS=() SET_EFFORTS=() SET_ARCHIVE=false SET_TESTS=share SET_APPROVAL_BREAKDOWN=true SET_BILLING=subscription
-SET_CHAIN=true SET_STACK=false
+SET_CHAIN=true SET_STACK=false SET_CHANNEL=release
 SETTINGS_WHY='' SETTINGS_LOADED=0
 
 # Every value the file holds, read with jq: one line for each profile it
 # names, holding the profile, what its value is, its model and its effort,
 # each as JSON and separated by tabs, so that no text in the file can add a
 # line or a field. When the file has an "archive", a "tests", a "billing", a
-# "chain" or a "stack", a line @archive, @tests, @billing, @chain or @stack
-# and its value, as JSON, comes first: a profile's name is a JSON string, so
+# "chain", a "stack" or a "channel", a line @archive, @tests, @billing,
+# @chain, @stack or @channel and its value, as JSON, comes first: a
+# profile's name is a JSON string, so
 # it never starts with @. When it has an "approval" that is
 # an object, a line @approval, the approval's name and its value, each as
 # JSON, comes next for each approval it names. A line starting with ! says
@@ -143,6 +148,7 @@ SETTINGS_JQ='
       (if has("billing") then "@billing\t" + (.billing | tojson) else empty end),
       (if has("chain") then "@chain\t" + (.chain | tojson) else empty end),
       (if has("stack") then "@stack\t" + (.stack | tojson) else empty end),
+      (if has("channel") then "@channel\t" + (.channel | tojson) else empty end),
       (if has("approval") | not then empty
        elif (.approval | type) != "object"
          then "!its \"approval\" is " + (.approval | tojson) + ", which is not an object like {\"breakdown\":false}"
@@ -169,13 +175,13 @@ json_plain() {
 }
 
 # Read the settings file into SET_MODELS, SET_EFFORTS, SET_ARCHIVE,
-# SET_TESTS, SET_APPROVAL_BREAKDOWN, SET_BILLING, SET_CHAIN and SET_STACK, or
-# return 1 with SETTINGS_WHY saying what is wrong. With no file there is nothing to read,
-# and no jq is needed.
+# SET_TESTS, SET_APPROVAL_BREAKDOWN, SET_BILLING, SET_CHAIN, SET_STACK and
+# SET_CHANNEL, or return 1 with SETTINGS_WHY saying what is wrong. With no
+# file there is nothing to read, and no jq is needed.
 settings_load() {
   local out name kind model effort p i why=''
   SET_MODELS=() SET_EFFORTS=() SET_ARCHIVE=false SET_TESTS=share SET_APPROVAL_BREAKDOWN=true SET_BILLING=subscription
-  SET_CHAIN=true SET_STACK=false
+  SET_CHAIN=true SET_STACK=false SET_CHANNEL=release
   SETTINGS_WHY='' SETTINGS_LOADED=0
   for p in $PROFILES; do SET_MODELS+=("$DEFAULT_MODEL"); SET_EFFORTS+=("$DEFAULT_EFFORT"); done
   if [ ! -e "$SETTINGS" ] && [ ! -L "$SETTINGS" ]; then SETTINGS_LOADED=1; return 0; fi
@@ -229,6 +235,13 @@ settings_load() {
         case $kind in
           true | false) SET_STACK=$kind ;;
           *) why="its \"stack\" is $kind, which is not true or false"; break ;;
+        esac
+        continue
+      fi
+      if [ "$name" = @channel ]; then
+        case $kind in
+          '"release"' | '"next"') SET_CHANNEL=$(json_plain "$kind") ;;
+          *) why="its \"channel\" is $kind, which is not release or next"; break ;;
         esac
         continue
       fi
@@ -305,6 +318,45 @@ settings_init() {
   fi
 }
 
+# Change the settings file, as every command that sets a value in it does:
+# run the file through a jq filter into a new file beside it, check the new
+# file, and only then move it into the old one's place, so that a failure
+# leaves the file as it was. With no file yet, the new one starts from the
+# defaults, so that it names every profile. The filter's own jq args, such
+# as --arg, come after it, and after -- comes the setter's own check: a
+# command and its args that print what the new file holds, which runs with
+# the new file loaded as the settings and must print <want>. Once the new
+# file is in place, the settings are read from it, so that what the setter
+# says next reads the new values.
+#   settings_write <want> <jq filter> [<jq arg>...] -- <check> [<check arg>...]
+# as in: settings_write true '.chain = $on' --argjson on true -- settings_value SET_CHAIN
+settings_write() {
+  local want=$1 filter=$2 tmp ok=0
+  local -a args=()
+  shift 2
+  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do args+=("$1"); shift; done
+  [ "$#" -gt 1 ] || die "settings_write takes a check after --, so $SETTINGS was not changed."
+  shift
+  need_jq
+  settings_check
+  mkdir -p "${SETTINGS%/*}"
+  tmp=$SETTINGS.ocnus.$$
+  if { if [ -e "$SETTINGS" ]; then cat "$SETTINGS"; else settings_default; fi; } |
+      jq "$filter" ${args[@]+"${args[@]}"} > "$tmp" 2>/dev/null &&
+    [ "$(SETTINGS=$tmp; settings_load && "$@")" = "$want" ] &&
+    mv -f "$tmp" "$SETTINGS"; then
+    ok=1
+  fi
+  rm -f "$tmp"
+  [ "$ok" = 1 ] || die "could not change $SETTINGS, so it is as it was."
+  settings_check
+}
+
+# The value of the variable named $1: the check settings_write runs for a
+# setting that settings_load reads into a variable of its own, such as
+# SET_CHAIN.
+settings_value() { printf '%s' "${!1}"; }
+
 need_jq() {
   command -v jq >/dev/null 2>&1 ||
     die "jq is not installed, and ocnus reads and changes $SETTINGS with it. Install it, then run this again."
@@ -346,11 +398,11 @@ profile_ls() {
 }
 
 # ocnus profile set <profile> <model|effort> <value>: change one value in
-# the settings file. Everything is checked before the file is touched, and the
-# new file is checked before it takes the old one's place, so a refusal or a
-# failure leaves the file as it was.
+# the settings file, with settings_write. Everything is checked before the
+# file is touched, and the new file is checked before it takes the old one's
+# place, so a refusal or a failure leaves the file as it was.
 profile_set() {
-  local p=${1:-} field=${2:-} value=${3:-} tmp ok=0
+  local p=${1:-} field=${2:-} value=${3:-}
   [ "$#" -eq 3 ] ||
     die "usage: ocnus profile set <profile> <model|effort> <value>, like: ocnus profile set build effort high"
   is_profile "$p" || die "'$p' is not a profile. It takes $TAKES_PROFILE."
@@ -359,21 +411,7 @@ profile_set() {
     effort) is_effort "$value" || die "'$value' is not an effort. An effort is $TAKES_EFFORT." ;;
     *) die "'$field' is not something a profile sets. It takes model or effort, like: ocnus profile set $p effort high" ;;
   esac
-  need_jq
-  settings_check
-  mkdir -p "${SETTINGS%/*}"
-  tmp=$SETTINGS.ocnus.$$
-  # With no file yet, the new one starts from the defaults, so that it names
-  # every profile.
-  if { if [ -e "$SETTINGS" ]; then cat "$SETTINGS"; else settings_default; fi; } |
-      jq --arg p "$p" --arg f "$field" --arg v "$value" '.profiles[$p][$f] = $v' > "$tmp" 2>/dev/null &&
-    [ "$(SETTINGS=$tmp; settings_load && "profile_$field" "$p")" = "$value" ] &&
-    mv -f "$tmp" "$SETTINGS"; then
-    ok=1
-  fi
-  rm -f "$tmp"
-  [ "$ok" = 1 ] || die "could not change $SETTINGS, so it is as it was."
-  settings_check
+  settings_write "$value" '.profiles[$p][$f] = $v' --arg p "$p" --arg f "$field" --arg v "$value" -- "profile_$field" "$p"
   say "The $p profile's $field is $value now."
   case $p in
     write-up) say "The next ocnus task new for a card to write up starts with it." ;;
@@ -496,6 +534,32 @@ write_review_profiles() {
     rm -f "$dst"
     say "  removed  $(label "$dst") (no longer in the repo)"
   done
+}
+
+# Each review subagent in $AGENTS_HOME that this ocnus wrote, a line each,
+# for uninstall: a file whose mark names a source in $REVIEW_SOURCES. A file
+# with no mark, a link, and one written from another clone's sources are
+# someone else's, and are not listed.
+our_review_profiles() {
+  local dst
+  for dst in "$AGENTS_HOME"/*.md; do
+    case $(review_source_of "$dst") in "$REVIEW_SOURCES"/*) printf '%s\n' "$dst" ;; esac
+  done
+}
+
+# Undo write_review_profiles, for uninstall: remove each review subagent
+# our_review_profiles lists, saying each one.
+remove_review_profiles() {
+  local dst removed=0
+  while IFS= read -r dst; do
+    if rm -f "$dst" 2>/dev/null; then
+      say "  removed  $(label "$dst")"
+      removed=$((removed + 1))
+    else
+      note "  problem  could not remove $(label "$dst"). Remove it yourself."
+    fi
+  done < <(our_review_profiles)
+  [ "$removed" -gt 0 ] || say "  no dev profile of this ocnus is there"
 }
 
 cmd_profile() {

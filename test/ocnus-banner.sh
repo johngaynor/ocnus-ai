@@ -89,24 +89,25 @@ $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
 # --- what it draws ----------------------------------------------------------
 
 # main.js draws the banner pick.js picks for the theme, with image(), which
-# Herdr reads from its own folder: 120px tall, which is vibe's strip of 121px
-# less the line under it, and as wide as the GIF's own ratio makes that, about
-# 200px, so that it is neither stretched nor cropped, flush left. It draws it
-# on the theme's chrome with the border's line under it, as the settings
-# button beside it draws itself, so that the strip reads as one bar. render()
-# reads the theme each time it draws, and Herdr draws the mod again when the
-# theme changes, so switching the theme switches the banner. Herdr's image()
-# plays a GIF on its own, so the mod starts no timer and runs nothing: any
-# motion is Herdr playing the GIF. A check by `herdr-app check` draws both
-# banners.
+# Herdr reads from its own folder: 104px tall with 8px around it, which is
+# vibe's strip of 121px less the line under it, and as wide as the GIF's own
+# ratio makes that, about 174px, so that it is neither stretched nor cropped,
+# at the left. vibe's block for it is that width and 8px on each side,
+# rounded up, 190px. It draws it on the theme's chrome with the border's line
+# under it, as the settings mod's strip beside it draws itself, so that the
+# strip reads as one bar. render() reads the theme each time it draws, and
+# Herdr draws the mod again when the theme changes, so switching the theme
+# switches the banner. Herdr's image() plays a GIF on its own, so the mod
+# starts no timer and runs nothing: any motion is Herdr playing the GIF. A
+# check by `herdr-app check` draws both banners.
 case_banner_mod_draws_the_banner_it_picks() {
   local f=$OCNUS_BANNER/main.js code render want gif size px from
   [ -f "$f" ] || { fail "there is no herdr/mods/ocnus-banner/main.js"; return; }
   [ -f "$OCNUS_BANNER/pick.js" ] || { fail "there is no herdr/mods/ocnus-banner/pick.js"; return; }
   code=$(ocnus_banner_code main.js)
-  for want in 'const GIF_WIDTH = 822;' 'const GIF_HEIGHT = 492;' 'const HEIGHT = 120;' \
+  for want in 'const GIF_WIDTH = 822;' 'const GIF_HEIGHT = 492;' 'const HEIGHT = 104;' 'const PAD = 8;' \
     'const WIDTH = (HEIGHT * GIF_WIDTH) / GIF_HEIGHT;' 'image(gif).w(WIDTH).h(HEIGHT).flex_none()' \
-    'h_flex().size_full().justify_start().bg(t.chrome).border_b(1).border_color(t.border)'; do
+    'h_flex().size_full().p(PAD).justify_start().bg(t.chrome).border_b(1).border_color(t.border)'; do
     grep -qF -- "$want" <<<"$code" || fail "main.js does not have: $want"
   done
   # The GIFs are the size main.js says they are.
@@ -115,12 +116,17 @@ case_banner_mod_draws_the_banner_it_picks() {
     size=$(gif_size "$OCNUS_BANNER/$gif")
     [ "$size" = '822 492' ] || fail "herdr/mods/ocnus-banner/$gif is not 822 by 492 px, as main.js says: $size"
   done
-  # vibe's strip is the banner's height and the line under it.
+  # vibe's strip is the banner's height, the room above and below it, and the
+  # line under it. Its block is the banner's width and the room on each side,
+  # rounded up.
   px=$(jq '[.. | objects | select(.id? == "banner-strip")][0].size.px' "$ROOT/herdr/layouts/vibe.json" 2>&1)
-  [ "$px" = 121 ] || fail "vibe.json's banner-strip is not 121px, the banner's 120 and the line under it: $px"
-  # Nothing pads the banner or moves it from the left edge of its block.
-  ! grep -qE '\.(p|px|pl|pt|py|m|mx|ml|mt|my)\(' <<<"$code" ||
-    fail "main.js pads or moves the banner: $(grep -oE '\.(p|px|pl|pt|py|m|mx|ml|mt|my)\([^)]*\)' <<<"$code" | tr '\n' ' ')"
+  [ "$px" = 121 ] || fail "vibe.json's banner-strip is not 121px, the banner's 104, 8px above and below it and the line under it: $px"
+  want=$(awk 'BEGIN { w = 104 * 822 / 492 + 2 * 8; print (w == int(w)) ? w : int(w) + 1 }')
+  px=$(jq '[.. | objects | select(.content.mod? == "ocnus-banner")][0].size.px' "$ROOT/herdr/layouts/vibe.json" 2>&1)
+  [ "$px" = "$want" ] || fail "vibe.json's ocnus-banner block is not ${want}px, the banner's width and 8px on each side, rounded up: $px"
+  # Nothing pads the banner or moves it but the room around it.
+  px=$(grep -oE '\.(p|px|pl|pr|pt|pb|py|m|mx|ml|mr|mt|mb|my)\([^)]*\)' <<<"$code" | tr '\n' ' ')
+  [ "$px" = '.p(PAD) ' ] || fail "main.js pads or moves the banner other than by PAD all round: $px"
   render=$(awk '/^  render\(\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' <<<"$code")
   [ -n "$render" ] || { fail "main.js has no render()"; return; }
   case $render in *'const t = theme();'*'this.strip(t, pick(t))'*) ;;
@@ -140,18 +146,16 @@ case_banner_mod_draws_the_banner_it_picks() {
 
 # --- the GIFs it holds ------------------------------------------------------
 
-# The mod's folder holds the two banners README.md opens with, byte for byte
-# the same as assets/'s, so the banner in Herdr is README.md's. The folder is
-# linked into Herdr's own folder, where image() reads, as every mod's folder
-# is, and the npm package ships herdr/ whole, though it leaves assets/ out
-# (case_package_leaves_out_the_banner in test/release.sh), so a machine installed
-# through npm has them too.
+# The mod's folder holds the two banners README.md opens with, the repo's one
+# copy of each, so the banner in Herdr is README.md's
+# (case_readme_opens_with_the_banner in test/install.sh). The folder is linked
+# into Herdr's own folder, where image() reads, as every mod's folder is, and
+# the npm package ships herdr/ whole, so a machine installed through npm has
+# them too.
 case_banner_mod_holds_the_readme_banners() {
   local gif
   for gif in banner-dark.gif banner-light.gif; do
-    [ -f "$OCNUS_BANNER/$gif" ] || { fail "there is no herdr/mods/ocnus-banner/$gif"; continue; }
-    cmp -s "$OCNUS_BANNER/$gif" "$ROOT/assets/$gif" ||
-      fail "herdr/mods/ocnus-banner/$gif is not the same, byte for byte, as assets/$gif, the banner README.md opens with"
+    [ -f "$OCNUS_BANNER/$gif" ] || fail "there is no herdr/mods/ocnus-banner/$gif"
   done
   jq -e '(.files | type) == "array" and any(.files[]; sub("^(\\./|/)+"; "") | sub("/+$"; "") == "herdr")' \
     "$ROOT/package.json" >/dev/null 2>&1 ||
@@ -163,9 +167,8 @@ case_banner_mod_holds_the_readme_banners() {
 # herdr/README.md's What's here has a row for the mod, which links to its docs
 # file. That file says where it shows, on vibe beside the settings button and
 # on the showcase, which banner each theme gets, that it moves as its GIF
-# does, and that its GIFs are copies of assets/'s, which a test keeps the
-# same. A sentence may wrap onto the next line, so each docs file is read as
-# one.
+# does, and that README.md shows its GIFs from its folder. A sentence may wrap
+# onto the next line, so each docs file is read as one.
 case_readmes_describe_the_banner_mod() {
   local f=$ROOT/herdr/guide/mods/ocnus-banner.md text want
   grep -qF '| [`mods/ocnus-banner/`](guide/mods/ocnus-banner.md) |' "$ROOT/herdr/README.md" ||
@@ -173,7 +176,7 @@ case_readmes_describe_the_banner_mod() {
   [ -f "$f" ] || { fail "there is no herdr/guide/mods/ocnus-banner.md"; return; }
   text=$(tr '\n' ' ' < "$f")
   for want in '`vibe`' 'banner strip' 'settings button' '`showcase`' 'dark theme' 'light theme' \
-    '`banner-dark.gif`' '`banner-light.gif`' '`assets/`' 'byte for byte' 'loops'; do
+    '`banner-dark.gif`' '`banner-light.gif`' '`README.md` shows them from this folder' 'loops'; do
     case $text in *"$want"*) ;; *) fail "herdr/guide/mods/ocnus-banner.md does not say: $want" ;; esac
   done
 }

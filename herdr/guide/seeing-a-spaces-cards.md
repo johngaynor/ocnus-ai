@@ -16,7 +16,7 @@ ocnus task ls <space> [--json]
   | Your Linear API key | `ocnus linear key` | Make the key in Linear, under Settings, Account, Security & access, Personal API keys. |
   | The space's teams | `ocnus space team <space> <team>...` | A team's key is what its cards' IDs start with: `ABC` for `ABC-122`. |
 
-  - Your Linear API key: Read permission is enough to list cards and to read one with `ocnus linear read`; the card skills' writes need Write too (see [Writing the card up](writing-the-card-up/the-skills-and-linear.md)), and so do the card's moves (see [Starting the work](starting-the-work/moving-the-card.md)).
+  - Your Linear API key: Read permission is enough to list cards and to read one with `ocnus linear read`; the card skills' writes need Write too (see [Tasks: the skills and Linear](../../guide/tasks/the-skills-and-linear.md)), and so do the card's moves (see [Tasks: `task start`](../../guide/tasks/task-start.md#moving-the-card)).
     The command asks for it without showing it, checks it with Linear, and saves it.
     It also checks whether the key can change cards, as `ocnus status` does: a key that cannot is still saved, and a note after it says so, and that a key with Write permission fixes it.
     A note says too when that could not be checked.
@@ -34,7 +34,7 @@ ocnus task ls <space> [--json]
   It says when the key works, when none is saved, when Linear rejects it, and when it could not be checked.
   For a key that works, it also checks whether the key can change cards, with a change that changes nothing.
   A rejected key and a key that cannot change cards make it exit non-zero.
-  See [Keeping a machine up to date](keeping-a-machine-up-to-date.md).
+  See [Setting up a machine: checking a machine](../../guide/setting-up/install.md#checking-a-machine).
 - **When it cannot list, it says which thing is wrong:** no key saved, a key Linear rejects, Linear out of reach, something between this machine and Linear answering for it (a proxy's or a firewall's page), a space with no team, a `teams` file it cannot read, a line of that file that is not a team key, or a team key Linear does not have.
 - **The `teams` file can be edited by hand.**
   Keys may be in lower case, a `#` starts a comment, and blank lines and white space are skipped.
@@ -54,7 +54,8 @@ ocnus task ls <space> [--json]
   | `parent` | The card it is a sub-issue of, as `{"id", "title", "subIssues", "done"}`, or `null` for a card with none. |
   | `place` | Where the card comes among its parent's sub-issues, from 1, in the order they were made. |
   | `blockedBy` | The cards that block it, each with its `id`, its `title` and its `status`, which is the `name` and the `type` of the status it is in: `[{"id", "title", "status": {"name", "type"}}]`, the form `linear read --json` gives them in. |
-  | `held` | `true` when the card is in a not-started status, such as Todo, and a card that blocks it, or that blocks its parent, is not done. |
+  | `waits` | `true` when the card waits to start: it is approved, and has not started. |
+  | `held` | `true` when the card waits to start, and a card that blocks it, or that blocks its parent, is not done. |
   | `waitsOn` | For a card that is held, the blockers that are not done, its own and then its parent's, each once, in the form of `blockedBy`. |
   | `blockersCut` | `true` when the card may have blockers that were not read, so that `blockedBy` and `waitsOn` may not be all of them and `held` goes by the ones that were read. |
   | `stack` | Where the card stands in a stack of slices, as `{"below", "inGitHubStack", "changeComing", "canMerge"}`, or `null` for a card in none. |
@@ -69,10 +70,13 @@ ocnus task ls <space> [--json]
   - `blockedBy`: A blocker is listed done or not, and whatever team it is in.
     A card that is only related to it is not a blocker.
     A card nothing blocks has an empty list.
-  - `held`: That is when `task start` holds a card (see [Starting the work](starting-the-work/holding-a-blocked-card.md)): a blocker that is canceled holds it, and one that is done does not.
-    A card in any other status is never held, whatever blocks it.
+  - `waits`: In a team that maps no move, that is a card in a not-started status, such as Todo, which is where your approval puts it.
+    In a team that maps a move, the status does not tell, so it goes by what ocnus recorded in the space, on this machine: your approval of the card, or of its parent, is recorded, and the card's start is not, whatever status the team's map has put it in (see [Setting up a machine: team moves](../../guide/setting-up/team-moves.md)).
+    A sliced card of such a team waits no more once one of its sub-issues has started or is done.
+  - `held`: That is when `task start` holds a card (see [Tasks: `task start`](../../guide/tasks/task-start.md#holding-a-blocked-card)): a blocker that is canceled holds it, and one that is done does not.
+    A card that does not wait to start is never held, whatever blocks it.
   - `waitsOn`: Empty for a card that is not held.
-  - `blockersCut`: That is so when Linear has more than 20 relations from other cards to the card, or to the parent of a card in a not-started status, or when Linear's answer left the card or that parent out.
+  - `blockersCut`: That is so when Linear has more than 20 relations from other cards to the card, or to the parent of a card that waits to start, or when Linear's answer left the card or that parent out.
   - `stack`: It comes from what this machine has recorded of its stacks (see [Tasks: stacking slices](../../guide/tasks/stacking-slices.md)), with no question to Linear or GitHub.
     A card is in a stack once it has started on the slice below's branch, and so is the slice below it, until its merge is recorded.
     `below` is the slice the card is built on, and `null` for the slice at the bottom of a stack, or once the slice below has merged.
@@ -85,7 +89,7 @@ ocnus task ls <space> [--json]
   To say this, `--json` asks Linear up to two more questions after the list, each only when the list has something to ask about.
   The first is for the sub-issues of every parent the cards name, all in one question.
   It is read page by page to the last sub-issue, so a place or a count never stops short.
-  The second is for the blockers of the cards that another card is related to, and of the parents of the cards in a not-started status, 50 cards at a time.
+  The second is for the blockers of the cards that another card is related to, and of the parents of the cards that wait to start, 50 cards at a time.
   When either fails, or cannot be read to its end, the command fails rather than print a list without it.
   When it fails it prints nothing on stdout.
 - **Two teams' cards share a group when their statuses have the same name and the same type**, such as a Backlog of type `backlog` in each.

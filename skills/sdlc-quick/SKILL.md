@@ -22,7 +22,7 @@ The human reads the short sections to approve the card, and the build step build
 2. Read the card with `ocnus linear read <card ID>`: title, description, labels and comments.
 3. If the card is typed `research`, it asks a question instead of a change, and has no write-up: do as the row for it in If something goes wrong says.
 4. If the card has a Specification, a Plan or a Breakdown already, it was written up before, and the quick path is for a card that has none: do as the row for it in If something goes wrong says.
-5. Read the space's `SPACE.md`, or its `PROJECT.md` on a machine set up before (the space's `CLAUDE.md` links to whichever it has), to know the space's repos and what each one owns. Then read the code only as far as the quick tests and the Plan need: the file the change is in, the guidance above it, such as the repo's `CLAUDE.md`, and the tests that cover it.
+5. Read the space's `SPACE.md` (the space's `CLAUDE.md` links to it), to know the space's repos and what each one owns. Then read the code only as far as the quick tests and the Plan need: the file the change is in, the guidance above it, such as the repo's `CLAUDE.md`, and the tests that cover it.
 
 ## 1. Apply the quick tests
 
@@ -117,6 +117,8 @@ options: approve and start | take the full write-up instead | change something
 EOF
 ```
 
+When the card's team maps the written-up move with `ocnus linear moves`, recording this ask moves the card in Linear to the status the team's map names, where it waits for the answer, and below the block the command says what happened to the card. When it says the card was not moved, tell the human in your message, and why. The ask is recorded either way, so don't record it again.
+
 Wait for their answer, and record it first, as the handoff block section says. Then:
 
 | The human says | Then |
@@ -142,7 +144,7 @@ summary: Approved by the human on the quick path. <the type, and the change in o
 EOF
 ```
 
-The command records it only right after the human's answer to the question in section 5, recorded as `quick answered`, and refuses it otherwise, recording nothing. Recording it moves the card in Linear to its team's first not-started status, Todo in Lab or Ready for Dev in PHY, as the approval at breakdown does. A card already further along, done or canceled stays where it is. Below the block, the command says what happened to the card. When it says the card was not moved, tell the human in your message, and why, such as no Linear key saved or a key without Write permission: they can move it in Linear, or run `ocnus linear move <card ID> approved` once what stopped it is fixed. The hand-off is recorded either way, so don't record it again.
+The command records it only right after the human's answer to the question in section 5, recorded as `quick answered`, and refuses it otherwise, recording nothing. Recording it moves the card in Linear to its team's first not-started status, Todo in Lab or Ready for Dev in PHY, as the approval at breakdown does. A card whose team maps the approved move with `ocnus linear moves` goes to the status its team's map names instead, or stays where it is when the map says `leave`. A card already further along, done or canceled stays where it is. Below the block, the command says what happened to the card. When it says the card was not moved, tell the human in your message, and why, such as no Linear key saved or a key without Write permission: they can move it in Linear, or run `ocnus linear move <card ID> approved` once what stopped it is fixed. The hand-off is recorded either way, so don't record it again.
 
 When the human took the full write-up instead:
 

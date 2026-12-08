@@ -1,9 +1,9 @@
 # Tests for the Memory mod (herdr/mods/memory): the reading it works out from
 # what macOS's tools print, what it runs and draws, and what the docs say of
 # it. The reading is worked out in reading.js, which imports nothing, so node
-# runs it here on canned text: no case runs sysctl, vm_stat or ps. What
-# main.js runs and draws is read from its source, since only Herdr can run
-# it. Sourced by test/run.sh.
+# runs it here on canned text: no case runs sysctl, vm_stat, ps or perl.
+# What main.js runs and draws is read from its source, since only Herdr can
+# run it. Sourced by test/run.sh.
 
 MEMORY=$ROOT/herdr/mods/memory
 
@@ -23,33 +23,45 @@ sysctl_out() {
   printf 'hw.memsize: %s\nkern.memorystatus_vm_pressure_level: %s\nvm.swapusage: total = 8192.00M  used = %s  free = 1024.00M  (encrypted)\n' "$1" "$2" "$3"
 }
 
-# The vm_stat that case_recorder_reads_the_host, in test/host.sh, gives the
-# recorder for the reading it checks: 156048 pages of 16 KB in use, which the
-# recorder writes down as 2438 MB.
+# The vm_stat that case_recorder_reads_the_host, in test/host-recorder.sh,
+# gives the recorder for the reading it checks: 156048 pages of 16 KB in use,
+# which the recorder writes down as 2438 MB.
 vm_out() { vm_stat_out 100000 4000 50000 10048 1012 503; }
 
-# What `ps -axc -o rss=,comm=` prints: each process's resident memory in KB,
-# then its command's name, which can hold spaces. Two of these are claude.
-PS_OUT=' 18672 launchd
-346400 claude
-243328 Claude
-377792 Claude Helper (Renderer)
- 51200 claude-x
- 99999 node
-466128 claude'
+# What `ps -axc -o pid=,comm=` prints: each process's pid, then its
+# command's name, which can hold spaces. Two of these are claude.
+PS_OUT='    1 launchd
+  501 claude
+  502 Claude
+  503 Claude Helper (Renderer)
+  504 claude-x
+  505 node
+  506 claude'
 
-# reading_js <sysctl> <vm_stat> <ps> <checks>: what node prints for the
-# checks, which are JavaScript run after reading.js as one module, so they
-# call what it exports by name. r is the reading of the three texts. Fails,
-# saying why, when there is no node or no reading.js.
+# What the mod's perl read prints: `<pid> <bytes>`, each process's physical
+# footprint, for every pid in PS_OUT. The two claude processes' are 700 MB
+# and 900 MB, 1600 MB in all, which reads as 1.6 GB.
+FOOT_OUT='1 19120128
+501 734003200
+502 249167872
+503 386859008
+504 52428800
+505 102398976
+506 943718400'
+
+# reading_js <sysctl> <vm_stat> <ps> <footprints> <checks>: what node prints
+# for the checks, which are JavaScript run after reading.js as one module, so
+# they call what it exports by name. r is the reading of the four texts.
+# Fails, saying why, when there is no node or no reading.js.
 reading_js() {
   [ -n "$NODE" ] ||
     { echo "there is no node on the PATH the tests started with, and it takes one to run reading.js"; return 1; }
   [ -f "$MEMORY/reading.js" ] || { echo "there is no herdr/mods/memory/reading.js"; return 1; }
   {
     cat "$MEMORY/reading.js"
-    printf '\n%s\n%s\n' 'const r = reading(process.env.MEM_SYSCTL, process.env.MEM_VM_STAT, process.env.MEM_PS);' "$4"
-  } | MEM_SYSCTL=$1 MEM_VM_STAT=$2 MEM_PS=$3 "$NODE" --input-type=module 2>&1
+    printf '\n%s\n%s\n' \
+      'const r = reading(process.env.MEM_SYSCTL, process.env.MEM_VM_STAT, process.env.MEM_PS, process.env.MEM_FOOT);' "$5"
+  } | MEM_SYSCTL=$1 MEM_VM_STAT=$2 MEM_PS=$3 MEM_FOOT=$4 "$NODE" --input-type=module 2>&1
 }
 
 # The mod's code in the files named, without the lines that are comments.
@@ -65,12 +77,12 @@ memory_code() {
 # is 2438 MB here, and reads 2.4 of the 16 GB.
 case_memory_used_is_what_the_recorder_records() {
   local out
-  out=$(reading_js "$(sysctl_out "$GB16" 1 0.00M)" "$(vm_out)" "$PS_OUT" \
+  out=$(reading_js "$(sysctl_out "$GB16" 1 0.00M)" "$(vm_out)" "$PS_OUT" "$FOOT_OUT" \
     'console.log(Math.round(r.used / 1048576), r.total, gb(r.used), outOf(r.total));') || { fail "$out"; return; }
   [ "$out" = "2438 $GB16 2.4 / 16 GB" ] ||
     fail "the recorder's 2438 MB of a 16 GB Mac is not 2438 MB, read as 2.4 and / 16 GB: $out"
   # The card's own example, and a total that is not a whole number of GB.
-  out=$(reading_js '' '' '' \
+  out=$(reading_js '' '' '' '' \
     'console.log(gb(9.4 * 1024 ** 3), outOf(16 * 1024 ** 3) + ",", gb(10 * 1024 ** 3), outOf(6.5 * 1024 ** 3));') ||
     { fail "$out"; return; }
   [ "$out" = '9.4 / 16 GB, 10.0 / 6.5 GB' ] || fail "9.4 of 16 GB and 10 of 6.5 GB do not read as that: $out"
@@ -83,17 +95,17 @@ case_memory_used_is_what_the_recorder_records() {
 # the window, as the CPU mod does.
 case_memory_bar_is_the_share_in_use_coloured_by_pressure() {
   local out level f=$MEMORY/main.js want sample
-  out=$(reading_js "$(sysctl_out "$GB16" 1 0.00M)" "$(vm_out)" "$PS_OUT" \
+  out=$(reading_js "$(sysctl_out "$GB16" 1 0.00M)" "$(vm_out)" "$PS_OUT" "$FOOT_OUT" \
     'console.log(share(r).toFixed(4), r.pressure);') || { fail "$out"; return; }
   [ "$out" = '0.1488 normal' ] || fail "156048 pages of 16 KB are not 0.1488 of 16 GB, at normal pressure: $out"
   # More in use than the Mac has, as its total read wrongly would give: a
   # bar as high as the history, and no higher.
-  out=$(reading_js "$(sysctl_out 1073741824 1 0.00M)" "$(vm_out)" "$PS_OUT" 'console.log(share(r));') ||
+  out=$(reading_js "$(sysctl_out 1073741824 1 0.00M)" "$(vm_out)" "$PS_OUT" "$FOOT_OUT" 'console.log(share(r));') ||
     { fail "$out"; return; }
   [ "$out" = 1 ] || fail "2.4 GB in use of 1 GB is a share of $out, not 1"
   # A level macOS does not have, or none, is no pressure the mod can name.
   for level in '2 warning' '4 critical' '3 null' ' null'; do
-    out=$(reading_js "$(sysctl_out "$GB16" "${level%% *}" 0.00M)" "$(vm_out)" "$PS_OUT" 'console.log(r.pressure);') ||
+    out=$(reading_js "$(sysctl_out "$GB16" "${level%% *}" 0.00M)" "$(vm_out)" "$PS_OUT" "$FOOT_OUT" 'console.log(r.pressure);') ||
       { fail "$out"; return; }
     [ "$out" = "${level#* }" ] || fail "pressure level '${level%% *}' is $out, not ${level#* }"
   done
@@ -109,26 +121,43 @@ case_memory_bar_is_the_share_in_use_coloured_by_pressure() {
   done
 }
 
-# What the claude processes hold is the resident memory of every process
-# whose command is exactly claude: not the Claude app or its helpers, and not
-# a command that only starts with it. With none, and with no swap in use,
-# the figure is 0. Swap is read as vm.swapusage writes it, in M, G or K.
+# What the claude processes hold is the sum of the physical footprints of
+# every process whose command is exactly claude, matched by pid: not the
+# Claude app or its helpers, not a command that only starts with it, and not
+# what an agent runs, such as node, though perl printed a footprint for each.
+# ps lists an agent as claude where top lists it by its version. With none,
+# and with no swap in use, the figure is 0. Swap is read as vm.swapusage
+# writes it, in M, G or K.
 case_memory_counts_claude_and_swap() {
   local out swap
-  out=$(reading_js "$(sysctl_out "$GB16" 1 512.00M)" "$(vm_out)" "$PS_OUT" \
-    'console.log(r.claude / 1024, gb(r.claude), r.swap, gb(r.swap));') || { fail "$out"; return; }
-  [ "$out" = '812528 0.8 536870912 0.5' ] ||
-    fail "the two claude processes do not hold 812528 KB, read as 0.8, beside 512 MB of swap, read as 0.5: $out"
-  out=$(reading_js "$(sysctl_out "$GB16" 1 0.00M)" "$(vm_out)" "$(printf '%s\n' "$PS_OUT" | grep -v ' claude$')" \
-    'console.log(r.claude, gb(r.claude), r.swap, gb(r.swap));') || { fail "$out"; return; }
-  [ "$out" = '0 0 0 0' ] || fail "no claude process and no swap in use are not 0, read as 0: $out"
+  out=$(reading_js "$(sysctl_out "$GB16" 1 512.00M)" "$(vm_out)" "$PS_OUT" "$FOOT_OUT" \
+    'console.log(r.claude / 1048576, gb(r.claude), r.swap, gb(r.swap), JSON.stringify(claudePids(process.env.MEM_PS)));') ||
+    { fail "$out"; return; }
+  [ "$out" = '1600 1.6 536870912 0.5 ["501","506"]' ] ||
+    fail "the two claude processes, pids 501 and 506, do not hold 1600 MB, read as 1.6, beside 512 MB of swap, read as 0.5: $out"
+  out=$(reading_js "$(sysctl_out "$GB16" 1 0.00M)" "$(vm_out)" "$(printf '%s\n' "$PS_OUT" | grep -v ' claude$')" "$FOOT_OUT" \
+    'console.log(r.claude, gb(r.claude), r.swap, gb(r.swap), JSON.stringify(claudePids(process.env.MEM_PS)));') ||
+    { fail "$out"; return; }
+  [ "$out" = '0 0 0 0 []' ] || fail "no claude process and no swap in use are not 0, read as 0: $out"
   for swap in '1.50G 1610612736 1.5' '2048.00K 2097152 0.0' '0.00M 0 0'; do
     # shellcheck disable=SC2086
     set -- $swap
-    out=$(reading_js "$(sysctl_out "$GB16" 1 "$1")" "$(vm_out)" "$PS_OUT" 'console.log(r.swap, gb(r.swap));') ||
+    out=$(reading_js "$(sysctl_out "$GB16" 1 "$1")" "$(vm_out)" "$PS_OUT" "$FOOT_OUT" 'console.log(r.swap, gb(r.swap));') ||
       { fail "$out"; return; }
     [ "$out" = "$2 $3" ] || fail "swap of $1 is not $2 bytes, read as $3: $out"
   done
+}
+
+# A claude process counts at its physical footprint, which holds what macOS
+# has compressed or swapped out of it, and not at its resident memory, which
+# does not. The card's own example: an idle agent with 33 MB resident and a
+# 181 MB footprint, 174 MB of it compressed, counts as 181 MB.
+case_memory_counts_claude_at_its_footprint() {
+  local out
+  out=$(reading_js "$(sysctl_out "$GB16" 2 0.00M)" "$(vm_out)" "$(printf '%s\n' '    1 launchd' ' 4242 claude')" \
+    "$(printf '%s\n' '1 19120128' "4242 $((181 * 1048576))")" 'console.log(r.claude / 1048576);') ||
+    { fail "$out"; return; }
+  [ "$out" = 181 ] || fail "a claude process with a 181 MB footprint does not count as 181 MB: $out"
 }
 
 # Without the Mac's total, or without one of vm_stat's counts, there is no
@@ -142,7 +171,7 @@ case_memory_without_a_reading_gives_a_reason() {
   # sysctl printed nothing, as where it is not macOS's, the other two values
   # alone, or a total that is no amount of memory.
   for text in '' "$(printf '%s\n' "$sysctl" | grep -v '^hw\.memsize')" "$(sysctl_out 0 1 0.00M)" "$(sysctl_out '' 1 0.00M)"; do
-    out=$(reading_js "$text" "$vm" "$PS_OUT" "$show") || { fail "$out"; return; }
+    out=$(reading_js "$text" "$vm" "$PS_OUT" "$FOOT_OUT" "$show") || { fail "$out"; return; }
     [ "$out" = '{"reason":"no reading from sysctl"} false' ] ||
       fail "sysctl without the Mac's total gave something other than a reason: $out, from: $text"
   done
@@ -151,17 +180,27 @@ case_memory_without_a_reading_gives_a_reason() {
   for text in '' "$(printf '%s\n' "$vm" | head -n 1)" "$(printf '%s\n' "$vm" | sed 1d)" \
     "$(printf '%s\n' "$vm" | grep -v '^Anonymous pages')" "$(printf '%s\n' "$vm" | grep -v '^Pages purgeable')" \
     "$(printf '%s\n' "$vm" | grep -v '^Pages wired down')" "$(printf '%s\n' "$vm" | grep -v '^Pages occupied by compressor')"; do
-    out=$(reading_js "$sysctl" "$text" "$PS_OUT" "$show") || { fail "$out"; return; }
+    out=$(reading_js "$sysctl" "$text" "$PS_OUT" "$FOOT_OUT" "$show") || { fail "$out"; return; }
     [ "$out" = '{"reason":"no reading from vm_stat"} false' ] ||
       fail "vm_stat without a count gave something other than a reason: $out, from: $text"
   done
   # The total alone from sysctl, and nothing from ps: memory used is known,
   # and the pressure, the swap and what claude holds are not.
-  out=$(reading_js "hw.memsize: $GB16" "$vm" '' \
+  out=$(reading_js "hw.memsize: $GB16" "$vm" '' "$FOOT_OUT" \
     'console.log(JSON.stringify(r), Object.values(r).some(Number.isNaN), gb(r.used), gb(r.swap), gb(r.claude));') ||
     { fail "$out"; return; }
   [ "$out" = "{\"total\":$GB16,\"used\":2556690432,\"pressure\":null,\"swap\":null,\"claude\":null} false 2.4 – –" ] ||
     fail "a reading without the pressure, the swap and ps did not keep the rest, with the unknown as –: $out"
+  # ps listed claude processes, but no footprint could be read for them,
+  # whether perl printed nothing or only other processes': what claude holds
+  # is not known, and the bar, memory used, the pressure and the swap are kept.
+  for text in '' "$(printf '%s\n' "$FOOT_OUT" | grep -v '^50[16] ')"; do
+    out=$(reading_js "$(sysctl_out "$GB16" 2 512.00M)" "$vm" "$PS_OUT" "$text" \
+      'console.log(JSON.stringify(r), share(r).toFixed(4), gb(r.used), gb(r.swap), gb(r.claude));') ||
+      { fail "$out"; return; }
+    [ "$out" = "{\"total\":$GB16,\"used\":2556690432,\"pressure\":\"warning\",\"swap\":536870912,\"claude\":null} 0.1488 2.4 0.5 –" ] ||
+      fail "a reading with no footprint for the claude processes did not keep the rest, with claude as –: $out, from: $text"
+  done
   # main.js draws the reason where the claude and swap figures go, as the CPU
   # mod draws its error, with – for memory used.
   [ -f "$MEMORY/main.js" ] || { fail "there is no herdr/mods/memory/main.js"; return; }
@@ -172,9 +211,11 @@ case_memory_without_a_reading_gives_a_reason() {
 # --- what it runs -----------------------------------------------------------
 
 # The mod reads macOS itself, so it shows the same whether recording is on or
-# off: its code runs sysctl, vm_stat and ps, each by its full path, and
-# nothing else, and it names nothing of ocnus's or of the recorder's.
-# reading.js imports nothing, which is what lets node run it here.
+# off: its code runs sysctl, vm_stat, ps and perl, each by its full path, and
+# nothing else, and it names nothing of ocnus's or of the recorder's. Neither
+# top nor footprint, which read the footprints too, is run, since either
+# costs several times the CPU a reading may take. reading.js imports
+# nothing, which is what lets node run it here.
 case_memory_mod_reads_macos_alone() {
   local f code runs want from
   for f in main.js reading.js; do
@@ -182,9 +223,9 @@ case_memory_mod_reads_macos_alone() {
   done
   code=$(memory_code main.js reading.js)
   runs=$(grep -o 'exec([^,)]*' <<< "$code" | LC_ALL=C sort | tr '\n' ' ')
-  [ "$runs" = 'exec("/bin/ps" exec("/usr/bin/vm_stat" exec("/usr/sbin/sysctl" ' ] ||
-    fail "the mod does not run sysctl, vm_stat and ps alone, once each: $runs"
-  for want in '"hw.memsize", "kern.memorystatus_vm_pressure_level", "vm.swapusage"' '"-axc", "-o", "rss=,comm="'; do
+  [ "$runs" = 'exec("/bin/ps" exec("/usr/bin/perl" exec("/usr/bin/vm_stat" exec("/usr/sbin/sysctl" ' ] ||
+    fail "the mod does not run sysctl, vm_stat, ps and perl alone, once each: $runs"
+  for want in '"hw.memsize", "kern.memorystatus_vm_pressure_level", "vm.swapusage"' '"-axc", "-o", "pid=,comm="'; do
     grep -qF -- "$want" "$MEMORY/main.js" || fail "main.js does not ask for: $want"
   done
   for want in ocnus readings.db sqlite3 herdr-app; do
@@ -201,8 +242,9 @@ case_memory_mod_reads_macos_alone() {
 # --- the docs ---------------------------------------------------------------
 
 # herdr/README.md's What's here has a row for the mod, which links to its
-# docs file, and that file says which processes count as claude and that it
-# is for macOS only. The default layout's docs file names the mod. The
+# docs file, and that file says which processes count as claude, that the
+# figure is their footprint, with compressed and swapped memory, and not
+# their resident memory, and that it is for macOS only. The default layout's docs file names the mod. The
 # sentence on Linux in guide/what-is-still-off.md names it with the CPU mod.
 # A sentence may wrap onto the next line, so each docs file is read as one.
 case_readmes_describe_the_memory_mod() {
@@ -213,6 +255,12 @@ case_readmes_describe_the_memory_mod() {
   text=$(tr '\n' ' ' < "$f")
   case $text in *'every process whose command is `claude`'*) ;;
     *) fail "herdr/guide/mods/memory.md does not say which processes count as claude" ;; esac
+  case $text in *'`claude` is the physical footprint of every process'*) ;;
+    *) fail "herdr/guide/mods/memory.md does not say the claude figure is the processes' physical footprint" ;; esac
+  case $text in *'compressed'*'swapped'*) ;;
+    *) fail "herdr/guide/mods/memory.md does not say the footprint includes compressed and swapped memory" ;; esac
+  case $text in *[Rr]esident*) fail "herdr/guide/mods/memory.md still speaks of resident memory" ;; esac
+  case $text in *'`perl`'*) ;; *) fail "herdr/guide/mods/memory.md does not name perl among what the mod reads" ;; esac
   case $text in *'macOS only'*) ;; *) fail "herdr/guide/mods/memory.md does not say it is for macOS only" ;; esac
   text=$(tr '\n' ' ' < "$ROOT/herdr/guide/layouts/default.md")
   case $text in *'the Memory mod'*) ;; *) fail "herdr/guide/layouts/default.md does not name the Memory mod" ;; esac

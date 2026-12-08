@@ -11,6 +11,7 @@ If the agent stops, run the same command again in the tab.
 It runs only in the card's own task folder.
 With `--continue <message>` after the card, it continues the card's build session instead, with that message, on the same profile, model and effort, which a bare `claude --continue` would not give it.
 That is the session of the build agent `task build` started last, by the ID it gave `claude`, or `claude`'s last session in the task when none is recorded, as for an agent started before ocnus recorded sessions.
+It starts `claude` with the same code as [`task resume`](task-resume.md), which opens a card's tab again and continues the session of the phase the card is in, write-up or build.
 ocnus's watch runs it to wake an agent that has exited (see [Tasks: ocnus's watch on the merges](merge-watch.md)).
 Another harness refuses `--continue`.
 When a phase profile is not linked, `task new` and `task build` stop before they start anything, and say to run `ocnus update`.

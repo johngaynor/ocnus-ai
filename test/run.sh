@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
 # Tests for cli/ocnus. With no arguments every area runs; name areas to
 # run only those:
-#   test/run.sh            everything
-#   test/run.sh task       only test/task.sh
-#   npm test -- space      the same, through npm
+#   test/run.sh             everything
+#   test/run.sh task-start  only test/task-start.sh
+#   npm test -- space       the same, through npm
 # Each area is a file in test/, which the run finds as it starts, so a new
 # area needs no change here. Its cases are the functions it defines whose
 # names start with case_, which the run finds by their names too, so a new
 # case needs no line but its own. Any other function an area's file defines
 # is a helper, and the run refuses to start, naming it, while nothing in
 # test/ uses it: a case named without case_ would never run, and nothing
-# else would say so.
+# else would say so. The helpers every case has are in test/helpers/, a file
+# for each concern. The run sources every file there for every case, so a new
+# one needs no change here either, and takes none of them for an area. What
+# the areas of one family share, such as the task-* areas, is in
+# test/shared/, a file for each family, which each of those areas sources
+# itself.
 #
 # Cases run side by side, each in a process of its own. A case that fails is
 # shown with all it printed, and a case that passes is only counted. Both go
@@ -72,18 +77,23 @@
 set -uo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-# The areas, in the order of their names: the files here but this one and
-# helpers.sh, each named as its file is without .sh, as test/task.sh is the
-# task area.
+# The areas, in the order of their names: the files here but this one, each
+# named as its file is without .sh, as test/task-start.sh is the task-start
+# area. A file in a folder here is not an area.
 AREAS=
 for area in "$HERE"/*.sh; do
   area=${area##*/}
   area=${area%.sh}
-  case $area in run | helpers) ;; *) AREAS="$AREAS${AREAS:+ }$area" ;; esac
+  case $area in run) ;; *) AREAS="$AREAS${AREAS:+ }$area" ;; esac
 done
 unset area
-# shellcheck source=/dev/null
-. "$HERE/helpers.sh"
+# The helpers every case has: each file in helpers/, which holds those of
+# one concern.
+for helpers in "$HERE"/helpers/*.sh; do
+  # shellcheck source=/dev/null
+  . "$helpers"
+done
+unset helpers
 
 # --- one case ---------------------------------------------------------------
 
@@ -276,8 +286,8 @@ trap 'exit 143' TERM
 # The cases to run. Each area's file is loaded in a subshell of its own, so
 # that no area's functions are taken for another's and nothing a file sets
 # reaches the run, and what it prints as it loads is left out. The functions
-# it defines are those it adds to the run's own and helpers.sh's, which are
-# in $OUT/known.
+# it defines are those it adds to the run's own and those of the files in
+# helpers/, which are in $OUT/known.
 mkdir "$OUT/functions"
 compgen -A function > "$OUT/known"
 files=("$OUT/known")
@@ -290,12 +300,14 @@ for area in "$@"; do
 done
 # An area's cases are the functions it defines whose names start with case_,
 # and any other function it defines is a helper. One awk reads each area's
-# functions, then every line of test/*.sh that is not a comment, noting the
-# helpers each line uses, though not the one a line defines. It writes each
-# case after its area's place among those named. It refuses, naming each, an
-# area with no cases, which would otherwise run nothing and count as passing,
-# and a helper that no line uses, which is likely a case named without case_
-# that would never run.
+# functions, then every line that is not a comment of test/*.sh and of the
+# files in its folders, test/helpers/ and test/shared/, noting the helpers
+# each line uses, though not the one a line defines: a helper that the areas
+# of a family share may be used only by another, in test/shared/. It writes
+# each case after its area's place among those named. It refuses, naming
+# each, an area with no cases, which would otherwise run nothing and count as
+# passing, and a helper that no line uses, which is likely a case named
+# without case_ that would never run.
 awk -v areas="$*" -v known="$OUT/known" -v functions="$OUT/functions/" '
   BEGIN { a = split(areas, area, " "); for (i = 1; i <= a; i++) place[area[i]] = i }
   FILENAME == known { had[$0] = 1; next }
@@ -322,7 +334,7 @@ awk -v areas="$*" -v known="$OUT/known" -v functions="$OUT/functions/" '
       refused = 1
     }
     exit refused
-  }' "${files[@]}" "$HERE"/*.sh > "$OUT/cases" || exit 1
+  }' "${files[@]}" "$HERE"/*.sh "$HERE"/*/*.sh > "$OUT/cases" || exit 1
 # The list is one case per line: its number, its area, its name. The areas
 # go in the order named, and each area's cases in the order of their names.
 LC_ALL=C sort -k1,1n -k3,3 -o "$OUT/cases" "$OUT/cases"

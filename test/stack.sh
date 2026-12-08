@@ -1,7 +1,8 @@
 # Tests for stacking slices (cli/lib/stack.sh): a slice that starts on the
 # slice below's branch once that slice has passed its review step, `task
-# stack`, `task restack`, and ocnus's watch moving a stacked slice's pull
-# request into the default branch once the one below has merged. They run on
+# stack`, `task restack`, the slice below that `task log` gives each card,
+# and ocnus's watch moving a stacked slice's pull request into the default
+# branch once the one below has merged. They run on
 # a real git repo whose origin, a bare repo, stands in for GitHub, with
 # stand-ins for gh, Linear, Herdr and herdr-core. Sourced by test/run.sh.
 
@@ -21,8 +22,6 @@ make_repo() {
   git -C "$1" config "url.$1.origin.git.insteadOf" "$url"
   git -C "$1" remote set-url origin "$url"
 }
-branch_of() { git -C "$1" rev-parse --abbrev-ref HEAD; }
-head_of() { git -C "$1" rev-parse "${2:-HEAD}"; }
 # Commit the file $2 on the branch of the worktree $1, holding $3, or its own
 # name when left out.
 commit_in() {
@@ -58,10 +57,7 @@ commit_on_origin() {
   git -C "$TMP/elsewhere" push -q origin "$2"
 }
 
-# One statement against the hand-off store.
-store_q() { sqlite3 -init /dev/null -batch "$HOME/.config/ocnus/ocnus.db" "$1" 2>&1; }
-# How many start rows the card $1 has, and how many merges.
-start_rows() { store_q "select count(*) from handoffs where card = '$1' and step = 'start' and status = 'done'"; }
+# How many merges the card $1 has.
 merged_rows() { store_q "select count(*) from handoffs where card = '$1' and step = 'pr' and status = 'done' and next = 'merged'"; }
 # Record the card $1's hand-off, a line of the block for each argument after.
 hand() {
@@ -162,10 +158,6 @@ merges_pass() {
   MERGES_OUT=$(HC_TERMINAL_ID=t9 "$E" task merges --once 2>&1) || MERGES_CODE=$?
   [ "$MERGES_CODE" = 0 ] || fail "the watch's pass exited $MERGES_CODE: $MERGES_OUT"
 }
-# The calls that started ocnus's watch, from every `hc run` made.
-merges_runs() { grep -F '"ocnus-merges"' "$TMP/hc-runs.jsonl" 2>/dev/null || true; }
-# What was sent to a terminal, as hc logs it, a line each.
-sends() { grep '^send ' "$TMP/hc-calls.log" 2>/dev/null || true; }
 
 # ABC-101 started, with a commit of its own, past its review step, its
 # branch pushed and its pull request open, checks pending; then a pass of the
@@ -916,6 +908,48 @@ case_stack_keeps_the_watch_running_while_a_stack_is_open() {
   [ -z "$(sleeps)" ] || fail "the watch slept with no card waiting and no stack open: $(sleeps)"
 }
 
+# --- the slice below, in the log --------------------------------------------
+
+# What demo's list gives each of the three slices as the card it is built
+# on, from `task log demo --json`: one line of JSON, the slices in order,
+# like {"ABC-101":null,"ABC-102":"ABC-101","ABC-103":"ABC-102"}. A card whose
+# JSON has no below is left out.
+log_belows() {
+  "$E" task log demo --json | jq -cS '[.cards[] | select(has("below")) | {(.card): .below}] | add' 2>&1
+}
+
+# `task log <space> --json` gives each card its below: the slice below it, as
+# `task stack` names it, for a card stacked on another, and null for a card
+# built on none, so that the card list can draw a stacked slice under the
+# slice below. It is kept once the slice below has merged and the slice has
+# moved onto the default branch, though the slice below is running no more:
+# the card list then notes it on the slice's own row.
+case_log_names_the_slice_below() {
+  three_slices_demo
+  local out card
+  out=$(log_belows)
+  [ "$out" = '{"ABC-101":null,"ABC-102":"ABC-101","ABC-103":"ABC-102"}' ] ||
+    fail "task log --json does not give each slice the slice below it, and none to the first: $out"
+  for card in ABC-101 ABC-102 ABC-103; do
+    [ "$(printf '%s' "$out" | jq -c --arg c "$card" '.[$c]')" = "$("$E" task stack demo "$card" --json | jq -c .below)" ] ||
+      fail "task log --json gives $card another slice below than task stack does: $out, and $("$E" task stack demo "$card" --json)"
+  done
+  # The first merges: the second moves onto main, and is still built on it.
+  merge_on_origin "$API" "$B1"
+  gh_now "$(pr_of "$B1" "$PR1" MERGED)" "$(pr_of "$B2" "$PR2" OPEN "$B1")"
+  ANSWERS=()
+  merge_answers ABC-101
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(merged_rows ABC-101)" = 1 ] || fail "did not record the merge below: $MERGES_OUT"
+  [ "$("$E" task stack demo ABC-102 --json | jq -r '.repos[0].base')" = main ] || fail "the second slice did not move onto main: $MERGES_OUT"
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero once the slice below merged: $out"
+  [ "$(printf '%s' "$out" | jq -c '[.cards[] | select(.card == "ABC-102") | .below, .running]')" = '["ABC-101",true]' ] ||
+    fail "once the slice below merged, the running slice above no longer has it as its below: $out"
+  [ "$(printf '%s' "$out" | jq -c '[.cards[] | select(.card == "ABC-101") | .below, .running, .state]')" = '[null,false,"merged"]' ] ||
+    fail "the merged slice below is not a card built on none that is running no more: $out"
+}
+
 # --- a stack on GitHub ------------------------------------------------------
 
 # Where GitHub lets the repo stack pull requests, a stacked slice's pull
@@ -946,6 +980,10 @@ case_stack_links_the_pull_requests_into_a_stack_on_github() {
     "ABC-101's pull request is at the bottom of a stack on GitHub"*$'\n'"  api        main at "*", in a stack on GitHub") ;;
     *) fail "task stack does not say the first slice is at the bottom of a stack on GitHub: $("$E" task stack demo ABC-101)" ;;
   esac
+  # The slice at the bottom has a row in the stacks table that names no slice
+  # below, so the log gives it none, as it does a card with no row.
+  [ "$(log_belows)" = '{"ABC-101":null,"ABC-102":"ABC-101","ABC-103":"ABC-102"}' ] ||
+    fail "task log --json does not give the slice at the bottom of a stack on GitHub a null below: $(log_belows)"
   # The third slice's pull request opens: it goes on top of the stack.
   git -C "$W3" push -q -u origin "$B3"
   linear_next "$(blocks_answer ABC-103 'In Progress')"
@@ -1768,21 +1806,32 @@ case_stack_shows_in_task_ls_that_a_slice_with_no_pull_request_cannot_be_merged()
 }
 
 # In ocnus's own code, --force is only ever given to git with lease, to push
-# a stacked slice's own branch, once, in stack.sh, beside three worktree
+# a stacked slice's own branch, once, in stack.sh, beside five worktree
 # remove --force: task.sh's, which it had before it, for a half-made task,
-# and finish.sh's two, which throw a research card's task away, and the task
-# of a quick card that its build step handed back for the full write-up. No
-# push names a + refspec or -f.
+# finish.sh's two, which throw a research card's task away, and the task
+# of a quick card that its build step handed back for the full write-up,
+# review.sh's, which throws away the worktree `task replay` made at a miss's
+# merge, whatever the defect pass left in it, and uninstall.sh's, which
+# `ocnus uninstall --purge --force` asks for. The rest of uninstall.sh's
+# lines with --force are that option's own, and give git nothing. No push
+# names a + refspec or -f.
 case_stack_forces_only_with_lease() {
-  local hits
+  local hits own
   hits=$(cd "$ROOT" && grep -n -- '--force' cli/lib/*.sh | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#')
-  [ "$(printf '%s\n' "$hits" | grep -c '')" = 4 ] || fail "--force is in more or fewer places than four: $hits"
+  own=$(printf '%s\n' "$hits" | grep '^cli/lib/uninstall\.sh:' | grep -E '(^|[^[:alnum:]])git ' || true)
+  [ "$(printf '%s\n' "$own" | grep -c '')" = 1 ] &&
+    printf '%s\n' "$own" | grep -q '^cli/lib/uninstall\.sh:[0-9]*:.*git -C "\$repo" worktree remove --force "\$wt"' ||
+    fail "uninstall.sh gives --force to git other than in its one worktree remove --force: $own"
+  hits=$(printf '%s\n' "$hits" | grep -v '^cli/lib/uninstall\.sh:' || true)
+  [ "$(printf '%s\n' "$hits" | grep -c '')" = 5 ] || fail "--force is in more or fewer places than five: $hits"
   printf '%s\n' "$hits" | grep -q '^cli/lib/stack\.sh:[0-9]*:.*git -C "\$wt" push -q --force-with-lease="\$branch:\$lease" origin "\$branch"' ||
     fail "stack.sh does not push with lease, against the commit it last saw: $hits"
   printf '%s\n' "$hits" | grep -q '^cli/lib/task\.sh:[0-9]*:.*git -C "\$repo" worktree remove --force ' ||
     fail "task.sh's worktree remove --force is not one of the others: $hits"
   [ "$(printf '%s\n' "$hits" | grep -c '^cli/lib/finish\.sh:[0-9]*:.*git -C "\$repo" worktree remove --force ')" = 2 ] ||
     fail "finish.sh's two worktree remove --force, which throw away a research card's task and the task of a quick card handed back, are not two of the others: $hits"
+  printf '%s\n' "$hits" | grep -q '^cli/lib/review\.sh:[0-9]*:.*git -C "\$REPLAY_REPO" worktree remove --force "\$REPLAY_WT"' ||
+    fail "review.sh's worktree remove --force, which throws away a replay's worktree, is not one of the others: $hits"
   hits=$(cd "$ROOT" && grep -nE 'git( -C [^ ]+)? push' cli/lib/*.sh | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#')
   printf '%s\n' "$hits" | grep -E -- ' -f( |$)|origin \+|\+refs/' && fail "a push is forced without lease: $hits"
   return 0

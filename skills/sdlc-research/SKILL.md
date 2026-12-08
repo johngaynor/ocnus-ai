@@ -22,7 +22,7 @@ The human reads the card, not the session. So everything they need goes on the c
 2. Read the card with `ocnus linear read <card ID>`: its title, description, labels and comments, and any Question, Findings and Notes already on it.
 3. If the card is not typed `research`, this skill is not for it. Change nothing, and hand off as `failed`, saying so: `ocnus task new` writes up a card of any other type.
 4. If the card has a Question already, an earlier session began on it. Read its Findings and Notes too: go on from them, and write each section again in its place, with `--replace`, as section 5 shows. The cards an earlier session made are related to the card, on its `Related:` lines: never make one of those again.
-5. Read the space's `SPACE.md`, or its `PROJECT.md` on a machine set up before (the space's `CLAUDE.md` links to whichever it has), to know the space's repos and what each one owns. Read and run each repo in its worktree in the card's task, the folder you start in: with one repo it is that repo's worktree, and with several, it holds a worktree of each, named after the repo.
+5. Read the space's `SPACE.md` (the space's `CLAUDE.md` links to it), to know the space's repos and what each one owns. Read and run each repo in its worktree in the card's task, the folder you start in: with one repo it is that repo's worktree, and with several, it holds a worktree of each, named after the repo.
 
 ## 1. Write the Question
 
@@ -120,6 +120,7 @@ When they answer, record their answer first, as the handoff block section says. 
   ```
 
   Then ask again, the same way. There can be any number of rounds, and each one ends with the question.
+- **They say to cancel the card**, as when the question is not wanted any more. Make no card, and hand off as `done` with the line `closed: canceled`, as section 7 shows: the card moves to Canceled in Linear, never to Done.
 - **They say to stop without closing it.** Hand off as `failed`, with what they said in `reason`, and leave the card as it is.
 
 ## 6. Make the approved cards
@@ -151,18 +152,19 @@ EOF
 
 ## 7. Close the card
 
-Once the cards the human approved are made and the Findings name each one by its ID, or once they approved none, record the hand-off. The step is not finished until it is recorded:
+Once the cards the human approved are made and the Findings name each one by its ID, or once they approved none, or once they said to cancel the card, record the hand-off. The step is not finished until it is recorded:
 
 ```
 ocnus task handoff <space> <card ID> <<'EOF'
 step: research
 status: done
 next: merged
-summary: <the answer in a sentence, the cards made, by their IDs, and how many rounds it took>
+summary: <the answer in a sentence, the cards made, by their IDs, and how many rounds it took, or that the human canceled the card, and why>
+closed: <done, or canceled when the human said to cancel the card>
 EOF
 ```
 
-`merged` is where a card ends. A research card merged nothing, so `ocnus task log` shows its end as closed. Recording it moves the card to Done in Linear, its team's first completed status, and puts this session away once your turn ends: the agent ends, the card's task is thrown away, with whatever your runs left in it, and its tab closes. So say what you have to say in the same turn, ask nothing after it, and run nothing more. When ocnus says the card could not be moved, tell the human, with why: the card stays where it is until they move it.
+`merged` is where a card ends. A research card merged nothing, so `ocnus task log` shows its end as closed. Recording it moves the card to Done in Linear, its team's first completed status, or with `closed: canceled` to its team's first canceled status, never to Done, and puts this session away once your turn ends: the agent ends, the card's task is thrown away, with whatever your runs left in it, and its tab closes. So say what you have to say in the same turn, ask nothing after it, and run nothing more. When ocnus says the card could not be moved, tell the human, with why: the card stays where it is until they move it.
 
 ## The handoff block
 

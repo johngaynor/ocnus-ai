@@ -4,8 +4,6 @@
 # They run against the real sqlite3, jq and git, with stand-ins for hc, gh
 # and sleep. Sourced by test/run.sh.
 
-# One statement against the hand-off store.
-store_q() { sqlite3 -init /dev/null -batch "$HOME/.config/ocnus/ocnus.db" "$1" 2>&1; }
 # The id of the latest hand-off of the card $1 in demo: a question's id, while
 # that hand-off is one.
 row_id() { store_q "select id from handoffs where space = 'demo' and card = '$1' order by id desc limit 1"; }
@@ -467,7 +465,7 @@ case_asks_lists_a_permission_prompt() {
   [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | has("pulls")]')" = '[false,false]' ] ||
     fail "a permission prompt has pull requests: $ASKS"
   [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | keys] | add | unique')" = \
-    '["at","card","id","kind","options","running","seconds","step","summary","text","tool","words"]' ] ||
+    '["at","card","id","kind","options","parked","running","seconds","step","summary","text","tool","words"]' ] ||
     fail "a permission prompt has other fields than the list's: $ASKS"
   [[ $with =~ ^p[0-9a-f]{8}$ ]] || fail "the prompt's id is not p and eight hex digits: $with"
   # The question copies a command, so only the human can read it.
@@ -585,7 +583,7 @@ answer: build again'
   # Only the step is new, and a merge's used: what only task answer reads is
   # still left out.
   [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | select(.kind != "permission") | keys] | add | unique')" = \
-    '["at","card","id","kind","options","pulls","running","seconds","step","summary","text","used","words"]' ] ||
+    '["at","card","id","kind","options","parked","pulls","running","seconds","step","summary","text","used","words"]' ] ||
     fail "a hand-off's question has other fields than the list's: $ASKS"
   out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero: $out"
   printf '%s\n' "$out" | grep -Eq '^ABC-4  permission  p[0-9a-f]{8}  asked [0-9T:Z-]+, [0-9]+s ago$' ||
@@ -1414,29 +1412,198 @@ EOF
   [ ! -e "$ASKS_HOME" ] || fail "a refused answer left a file: $(asks_files)"
 }
 
-# An answer goes to a running agent. With the tab closed, or its own shell
-# in the foreground, the list marks the question, and an answer is refused.
-# So is one for an agent at a prompt, with an error, or whose state is not
-# known. The command exits non-zero when hc refuses the send, and when the
-# agent does not start on what it was sent.
-case_answer_needs_a_running_agent() {
+# The session IDs of the parked cards' agents, as `task new` and `task
+# build` would have chosen them.
+PARKED_WRITE=44444444-4444-4444-8444-444444444444
+PARKED_BUILD=55555555-5555-4555-8555-555555555555
+
+# ABC-1's write-up session and ABC-2's build session recorded, each with the
+# transcript Claude Code keeps of it, so that each card can be resumed while
+# its question waits with no agent running: ABC-2's in its task,
+# abc-2-fix-it, which holds a worktree of api. ocnus is installed, so that
+# the phase profiles are linked, and claude is on PATH, a stand-in that logs
+# how it was started. Run it once the cards' hand-offs are recorded.
+sessions_kept() {
+  "$E" install >/dev/null || fail "install exited non-zero"
+  stub claude
+  mkdir -p "$T/abc-2-fix-it/api"
+  : > "$T/abc-2-fix-it/api/.git"
+  session_at ABC-1 write-up "$PARKED_WRITE" 10:00:00
+  write_transcript "$PARKED_WRITE" "$P/demo" >/dev/null
+  session_at ABC-2 build "$PARKED_BUILD" 10:00:00
+  write_transcript "$PARKED_BUILD" "$T/abc-2-fix-it/api" >/dev/null
+}
+# How many tabs the app was asked to open, and the last of them, as the
+# JSON it was given.
+tabs_opened() { grep -c '^do tab\.new ' "$TMP/herdr-calls.log" 2>/dev/null || true; }
+tab_opened() { grep '^do tab\.new ' "$TMP/herdr-calls.log" 2>/dev/null | tail -n 1 | sed 's/^do tab\.new //'; }
+# Forget what was asked of Herdr and of herdr-core.
+herdr_forget() { : > "$TMP/herdr-calls.log"; rm -f "$TMP/hc-calls.log"; }
+
+# A question whose card is parked, with no agent running and a session that
+# can be continued, is listed as one that an answer resumes, in place of
+# agent not running, and has parked true in the JSON. A card whose agent
+# runs, or whose session cannot be continued, is not parked. The list only
+# reads: it opens, starts and types nothing. Before this change a parked
+# card's question was listed as one whose agent is not running.
+case_asks_marks_a_parked_card() {
+  asks_demo
+  approval_waits
+  choice_waits
+  merge_waits
+  sessions_kept
+  core_terminals abc-2-fix-it:t2
+  hc_term t2 idle
+  local a m out
+  a=$(row_id ABC-1) m=$(row_id ABC-3)
+  herdr_forget
+  asks_json
+  [ "$(ask_of ABC-1 '[.running, .parked]')" = '[false,true]' ] || fail "the parked card's question is not parked: $(ask_of ABC-1 .)"
+  [ "$(ask_of ABC-2 '[.running, .parked]')" = '[true,false]' ] || fail "the question of a card whose agent runs is parked: $(ask_of ABC-2 .)"
+  [ "$(ask_of ABC-3 '[.running, .parked]')" = '[false,false]' ] ||
+    fail "the question of a card with no session to continue is parked: $(ask_of ABC-3 .)"
+  out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero: $out"
+  printf '%s\n' "$out" | grep -Eq "^ABC-1  approval  $a  asked .* ago, parked: an answer resumes it\$" ||
+    fail "the list does not mark the parked card's question: $out"
+  printf '%s\n' "$out" | grep -Eq "^ABC-3  merge  $m  asked .* ago, agent not running\$" ||
+    fail "the list does not mark the question whose agent is not running: $out"
+  [ "$(tabs_opened)" = 0 ] && [ "$(hc_runs)" = 0 ] && [ -z "$(hc_typed)" ] ||
+    fail "task asks opened, started or typed something: $(hc_calls) $(cat "$TMP/herdr-calls.log")"
+}
+
+# A parked card, whose question waits with no agent running and whose
+# session can be continued, is resumed with the answer, as `task resume
+# --no-focus` resumes one. With its tab closed, the app opens the tab again
+# without showing it, running `task resume --in-tab` with the answer as its
+# message, which continues the card's session by its ID with the answer, as
+# if typed in the tab. The command waits for claude to start, and exits zero
+# once the new terminal says the agent is working. With only its own shell
+# in its tab, that shell is given the command, and no tab is opened. Nothing
+# is recorded: the agent records the answer. One that does not start within
+# a minute is said, and the command exits non-zero. Before this change the
+# answer was refused, since no agent was running.
+case_answer_resumes_a_parked_card() {
+  asks_demo
+  approval_waits
+  choice_waits
+  sessions_kept
+  local a c want dash=$'- approve\n- and split the last slice'
+  a=$(row_id ABC-1) c=$(row_id ABC-2)
+  # ABC-1's tab is closed. The app opens the tab in t9, whose agent is
+  # working once claude has started, after the second look.
+  hc_term t9 none '' shell
+  hc_after t9 started working
+  cat > "$TMP/bin/sleep" <<EOF
+#!/usr/bin/env bash
+echo "\$*" >> "$TMP/sleep-calls.log"
+[ "\$(grep -c '' "$TMP/sleep-calls.log")" != 2 ] || mv "$TMP/hc-get-t9.after-started.json" "$TMP/hc-get-t9.json"
+EOF
+  rm -f "$TMP/sleep-calls.log"
+  herdr_forget
+  answer demo ABC-1 "$a" approve
+  [ "$CODE" = 0 ] || fail "answering a parked card exited $CODE: $OUT"
+  [ "$(tabs_opened)" = 1 ] || fail "did not open one tab: $(cat "$TMP/herdr-calls.log")"
+  want=$(jq -cn --arg f "$(cd -P "$P/demo" && pwd)" --arg e "$REPO/cli/ocnus" \
+    '["ABC-1", $f, [$e, "task", "resume", "demo", "ABC-1", "--in-tab", "--"], "approve", false]')
+  [ "$(tab_opened | jq -c '[.name, .folder, .argv, .task, .focus]' 2>&1)" = "$want" ] ||
+    fail "did not open ABC-1's write-up tab, behind what Herdr shows, resuming it with the answer: $(tab_opened)"
+  ! grep -q 'space\.select' "$TMP/herdr-calls.log" || fail "showed the space: $(cat "$TMP/herdr-calls.log")"
+  [ "$(sleeps)" = '1 1' ] || fail "did not wait for the resumed agent to start: $(sleeps)"
+  case $OUT in
+    *"ABC-1's agent was not running, so its write-up session was resumed with the answer, in its tab ABC-1, in the space for 'demo', and the agent took it: approve"*) ;;
+    *) fail "did not say it resumed the card with the answer: $OUT" ;;
+  esac
+  [ -z "$(hc_typed)" ] || fail "typed into a terminal: $(hc_typed)"
+  # In the tab, that continues ABC-1's write-up session by its ID, with the
+  # answer as its message.
+  (cd "$TMP" && "$E" task resume demo ABC-1 --in-tab -- approve) || fail "the tab's command exited non-zero"
+  case $(tail -n 1 "$TMP/claude-calls.log" 2>/dev/null) in
+    *" --resume=$PARKED_WRITE -- approve") ;;
+    *) fail "the tab did not continue ABC-1's session with the answer: $(cat "$TMP/claude-calls.log" 2>&1)" ;;
+  esac
+
+  # ABC-2's tab holds only its own shell: the command goes to that shell.
+  core_terminals abc-2-fix-it:t2
+  hc_term t2 none '' shell
+  hc_after t2 send working
+  rm -f "$TMP/sleep-calls.log"
+  herdr_forget
+  answer demo ABC-2 "$c" "keep main's"
+  [ "$CODE" = 0 ] || fail "answering a parked card whose tab holds its shell exited $CODE: $OUT"
+  [ "$(hc_sends)" = "t2 '$REPO/cli/ocnus' task resume 'demo' ABC-2 --in-tab -- 'keep main'\\''s'" ] ||
+    fail "did not give the tab's shell the command that resumes ABC-2 with the answer: $(hc_calls)"
+  [ "$(tabs_opened)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab or started a terminal: $(hc_calls)"
+  case $OUT in
+    *"ABC-2's agent was not running, so its build session was resumed with the answer, in its tab abc-2-fix-it, in t2, where only its shell was running, and the agent took it: keep main's"*) ;;
+    *) fail "did not say it resumed the card in its tab's shell: $OUT" ;;
+  esac
+  (cd "$TMP" && "$E" task resume demo ABC-2 --in-tab -- "keep main's") || fail "the shell's command exited non-zero"
+  case $(tail -n 1 "$TMP/claude-calls.log" 2>/dev/null) in
+    *" --resume=$PARKED_BUILD -- keep main's") ;;
+    *) fail "the shell did not continue ABC-2's build session with the answer: $(cat "$TMP/claude-calls.log" 2>&1)" ;;
+  esac
+  [ "$(store_q 'select count(*) from handoffs')" = 2 ] || fail "task answer recorded a row: $(store_q 'select step, status from handoffs')"
+  [ ! -e "$ASKS_HOME" ] || fail "an answer left a file behind: $(asks_files)"
+
+  # An answer that starts with -, as one written as a list does, is still
+  # the answer: it comes after the -- that ends the options of the tab's
+  # command, and in the tab, claude is given it after -- too.
+  rm -f "$TMP/sleep-calls.log" "$TMP/hc-ls.json"
+  herdr_forget
+  hc_term t9 none '' shell
+  hc_after t9 started working
+  answer demo ABC-1 "$a" "$dash"
+  [ "$CODE" = 0 ] || fail "answering a parked card with an answer that starts with - exited $CODE: $OUT"
+  [ "$(tab_opened | jq -c '[.argv[-1], .task]' 2>&1)" = "$(jq -cn --arg d "$dash" '["--", $d]')" ] ||
+    fail "did not give the tab the answer after --: $(tab_opened)"
+  (cd "$TMP" && "$E" task resume demo ABC-1 --in-tab -- "$dash") || fail "the tab's command took the answer for an option"
+  # claude-calls.log holds a call a line, and the answer is two lines.
+  case $(tail -n 2 "$TMP/claude-calls.log" 2>/dev/null) in
+    *" --resume=$PARKED_WRITE -- $dash") ;;
+    *) fail "the tab did not continue ABC-1's session with the answer after --: $(cat "$TMP/claude-calls.log" 2>&1)" ;;
+  esac
+
+  # A resumed agent that has not started within a minute.
+  stub_short_sleep
+  rm -f "$TMP/sleep-calls.log" "$TMP/hc-ls.json"
+  hc_term t9 none '' shell
+  answer demo ABC-1 "$a" approve
+  refused_with 'a resumed agent that does not start' "ABC-1's agent was not running, so its write-up session was resumed with the answer, in its tab ABC-1, in the space for 'demo', but the agent has not started on it after 60 seconds"
+  [ "$(grep -c '' "$TMP/sleep-calls.log")" = 60 ] || fail "did not wait a minute for the agent to start: $(sleeps)"
+}
+
+# An answer goes to a running agent, or resumes a parked card. With the tab
+# closed, or its own shell in the foreground, a card that cannot be resumed,
+# as with no session recorded, is refused, saying why, with nothing opened,
+# started or typed, and the list marks its question as one whose agent is
+# not running. So is an answer for an agent at a prompt, with an error, or
+# whose state is not known. The command exits non-zero when hc refuses the
+# send, and when the agent does not start on what it was sent.
+case_answer_needs_a_running_agent_or_a_parked_card() {
   asks_demo
   approval_waits
   choice_waits
   local a c out
   a=$(row_id ABC-1) c=$(row_id ABC-2)
-  # No tab is open.
+  # No tab is open, and no session is recorded.
+  herdr_forget
   answer demo ABC-1 "$a" approve
   refused_with 'a closed tab' "ABC-1's agent is not running"
-  case $OUT in *'nothing was sent'*) ;; *) fail "did not say that nothing was sent: $OUT" ;; esac
+  case $OUT in
+    *'ABC-1 has no write-up session recorded, so there is no session to continue'*'Nothing was sent.') ;;
+    *) fail "did not say why it could not be resumed, and that nothing was sent: $OUT" ;;
+  esac
+  [ "$(tabs_opened)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab or started a terminal: $(hc_calls) $(cat "$TMP/herdr-calls.log")"
   # The tab holds its own shell alone: the agent has exited.
   core_terminals ABC-1:t1 abc-2-fix-it:t2
   hc_term t1 none '' shell
   hc_term t2 idle
   answer demo ABC-1 "$a" approve
   refused_with "the tab's own shell" "ABC-1's agent is not running"
+  [ -z "$(hc_typed)" ] || fail "typed into the tab's shell: $(hc_typed)"
   asks_json
-  [ "$(ask_of ABC-1 .running)" = false ] && [ "$(ask_of ABC-2 .running)" = true ] || fail "the list does not mark the question whose agent is not running: $ASKS"
+  [ "$(ask_of ABC-1 '[.running, .parked]')" = '[false,false]' ] && [ "$(ask_of ABC-2 '[.running, .parked]')" = '[true,false]' ] ||
+    fail "the list does not mark the question whose agent is not running: $ASKS"
   out=$("$E" task asks demo 2>&1)
   printf '%s\n' "$out" | grep -Eq "^ABC-1  approval  $a  asked .* ago, agent not running\$" || fail "the list's text does not mark it: $out"
   printf '%s\n' "$out" | grep -Eq "^ABC-2  choice  $c  asked .* ago\$" || fail "the list's text marks a running agent: $out"
@@ -1744,10 +1911,10 @@ needs_you_rest() {
 # shows its card's title from `task ls <space> --json`, and its kind's word.
 # Its buttons answer with a permission prompt's options as asks.sh has them,
 # and a merge's with sdlc-pr's change. Open PR opens the pull request and
-# runs nothing, and so does Something else, which sets ocnus.open for the
-# opened agent. task answer runs only in answer(), with the question's card,
-# its id and the option and no fallback, and the mod runs nothing but ocnus
-# and readlink. ✓ Sent comes from exit 0 alone, and a refusal shows what
+# runs nothing, and Something else answers nothing: it sets ocnus.open for
+# the opened agent. task answer runs only in answer(), with the question's
+# card, its id and the option and no fallback, and the mod runs nothing but
+# ocnus and readlink. ✓ Sent comes from exit 0 alone, and a refusal shows what
 # ocnus said and puts the buttons back. It looks every second, reads every 4
 # seconds, at once when Herdr's tabs change and once an answer has ended, and
 # not while the window is hidden. It has a line for each thing that stands in
@@ -1762,6 +1929,32 @@ needs_you_rest() {
 # there, every 6 seconds and at once when Herdr's tabs change, from the look
 # that stops while the window is hidden. Escape on its root goes back. Its
 # sample has an opened agent too.
+#
+# While the Dashboard shows, which it tells by the folder `space ls --json`
+# gives under the key dashboard, it reads `task asks --all --json` and the
+# titles from `task ls --all --json`, on the same timers, at once when
+# Herdr's tabs in any space change. It draws each space's entries under its
+# name, in ordered()'s order, with "Brief me & open →" and Something else as
+# in the space, leaves out a space with none, says why for one it could not
+# read, answers with the question's own space, and counts every space's
+# questions in its heading. Its sample has the Dashboard, with two spaces'
+# questions and one that could not be read.
+#
+# "Brief me & open →" and Something else run open(), which sets ocnus.open
+# first and then, only while the Dashboard shows, shows the card's space as
+# the Ocnus spaces panel's pick() shows a space, with the commands of the
+# mod's own copy of show.js, for the Herdr space at the folder `space ls`
+# gave for the space, or once `ocnus space open` has opened it. Nothing else
+# sets ocnus.open but going back and Next in the opened agent, and nothing
+# else shows a space, so an answer stays on the Dashboard.
+#
+# For a question whose card is parked, as `task asks --json` gives it,
+# open() first runs resume(), which runs `task resume` for the card, in
+# resume() alone, one card at a time, with --no-focus on the Dashboard and
+# no fallback, and opens the card as open() does for any other only once it
+# has exited 0. When it fails, the question shows what ocnus said, as a
+# refused answer does, and nothing opens. The sample has a parked
+# question.
 case_needs_you_mod_asks_ocnus() {
   local dir=$ROOT/herdr/mods/needs-you f sample body runner rest runs want allow refuse always change cards titled
   f=$dir/main.js
@@ -1772,7 +1965,9 @@ case_needs_you_mod_asks_ocnus() {
   NEEDS_YOU_CODE=$(awk '/^const SAMPLE = /{ skip = 1 } !skip && !/^ *\/\//{ print } skip && /^};/{ skip = 0 }' "$f")
   for want in '["space", "ls", "--json"]' '["task", "asks", space, "--json"]' '["task", "ls", space, "--json"]' \
     'const LINKED_AT = "/herdr/mods/needs-you";' '${appHome()}/mods/needs-you' 'cx.timer.every(LOOK_MS, ' \
-    '`Needs you · ${questions.length}`' 'ordered(questions).map((q) => this.entry(' \
+    '`Needs you · ${waiting}`' 'ordered(questions).map((q) => this.entry(' \
+    '["task", "asks", "--all", "--json"]' '["task", "ls", "--all", "--json"]' 'folder === this.dashboard' \
+    'board.reduce((n, p) => n + (p.questions?.length ?? 0), 0)' \
     '["permission", "Permission"]' '["approval", "Approve?"]' '["choice", "Asking"]' '["merge", "Merge?"]' \
     'q.kind === "merge" ? t.done : t.blocked' \
     'const NOT_A_SPACE = "This space is not an ocnus space.";' \
@@ -1831,7 +2026,7 @@ case_needs_you_mod_asks_ocnus() {
     '["merge", "Merge"]' "[\"$change\", \"Ask for changes\"]" 'o.charAt(0).toUpperCase() + o.slice(1)'; do
     case $NEEDS_YOU_CODE in *"$want"*) ;; *) fail "main.js does not have: $want" ;; esac
   done
-  # Open PR, and Something else, answer nothing and run no command.
+  # Open PR, and Something else, answer nothing, and Open PR runs no command.
   body=$(needs_you_method 'buttons(')
   case $body in *'q.kind === "merge" && Array.isArray(q.pulls)'*'this.pull('*) ;;
     *) fail "a merge has no Open PR button for each of its pull requests: $body" ;; esac
@@ -1840,14 +2035,46 @@ case_needs_you_mod_asks_ocnus() {
   for want in 'this.ocnus(' 'exec(' 'this.answer(' 'setShared('; do
     case $body in *"$want"*) fail "Open PR does more than open the pull request: $want" ;; esac
   done
-  body=$(needs_you_method 'open(')
-  case $body in *'setShared(OPEN, { space, card: q.card })'*) ;;
-    *) fail "Something else does not set ocnus.open to the card: $body" ;; esac
-  for want in 'this.ocnus(' 'exec(' 'this.answer('; do
-    case $body in *"$want"*) fail "Something else does more than open the agent: $want" ;; esac
+  # Something else sets ocnus.open, and then shows the card's space while the
+  # Dashboard shows, but for a parked card, which it resumes first.
+  body=$(needs_you_method 'open(space, q, cx)')
+  [ "$(tr -d ' \n' <<<"$body")" = 'open(space,q,cx){if(q.parked===true){this.resume(space,q,cx);return;}constdashboard=this.onDashboard();setShared(OPEN,{space,card:q.card});if(dashboard)this.showSpace(space,cx);}' ] ||
+    fail "Something else does not resume a parked card first, or does not set ocnus.open to the card and then, on the Dashboard alone, show the card's space: $body"
+  # resume(): task resume, one card at a time, with --no-focus on the
+  # Dashboard and no fallback, then open() as for any card only once it has
+  # exited 0, or what ocnus said on the question.
+  body=$(needs_you_method 'resume(space, q, cx)')
+  [ -n "$body" ] || { fail "main.js has no resume()"; return; }
+  for want in 'if (this.resuming) return;' 'const key = keyOf(space, q);' 'this.resuming = key;' \
+    'const stay = this.onDashboard() ? ["--no-focus"] : [];' \
+    'const r = await this.ocnus(["task", "resume", space, q.card, ...stay], { timeout: RESUME_TIMEOUT_MS });' \
+    'if (r.code !== 0) failed = said(r)' 'failed = `Could not run ocnus: ' 'this.resuming = null;' \
+    'if (failed !== null) this.answers.set(key, { state: "failed", label: SOMETHING_ELSE, said: failed });' \
+    'this.open(space, { ...q, parked: false }, cx);' 'this.again = true;' 'this.look(cx);'; do
+    case $body in *"$want"*) ;; *) fail "resume() does not have: $want" ;; esac
   done
+  case $body in *fallback*) fail "resume() runs task resume with a fallback: $body" ;; esac
+  case $body in *'"task", "resume"'*'this.open('*) ;; *) fail "resume() opens the card before task resume has run: $body" ;; esac
+  [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -cF '"resume"')" = 1 ] && [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -cF 'this.resume(')" = 1 ] ||
+    fail "main.js runs task resume other than in resume(), from open(): $(printf '%s\n' "$NEEDS_YOU_CODE" | grep -F -e '"resume"' -e 'this.resume(')"
+  grep -qE '^const RESUME_TIMEOUT_MS = 60000;' "$f" || fail "resume() does not give task resume 60 seconds"
+  case $(needs_you_method 'onDashboard(') in *'return folder !== null && folder === this.key && folder === this.dashboard;'*) ;;
+    *) fail "onDashboard() does not tell the Dashboard by the folder space ls gives under the key dashboard" ;; esac
+  case $(needs_you_method 'showSpace(name, cx)') in
+    *'const folder = (this.listed ?? []).find((s) => s.name === name)?.folder ?? null;'*) ;;
+    *) fail "showSpace() does not take the space's folder from what space ls gave" ;;
+  esac
+  [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -cF 'this.showSpace(')" = 1 ] ||
+    fail "main.js shows a space other than from open(): $(printf '%s\n' "$NEEDS_YOU_CODE" | grep -F 'showSpace(')"
+  [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -F 'setShared(' | LC_ALL=C sort | tr -s ' ')" = \
+    "$(printf '%s\n' ' setShared(OPEN, null);' ' setShared(OPEN, { space, card: q.card });' ' setShared(OPEN, { space: this.space, card });' | LC_ALL=C sort)" ] ||
+    fail "main.js sets ocnus.open other than in open(), back() and openNext(): $(printf '%s\n' "$NEEDS_YOU_CODE" | grep -F 'setShared(')"
+  [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -cF 'this.open(space, q, cx)')" = 2 ] ||
+    fail "main.js opens a card other than from Something else and Brief me & open →: $(printf '%s\n' "$NEEDS_YOU_CODE" | grep -F 'this.open(')"
+  dashboard_shows_a_space needs-you spaceOpened
   body=$(needs_you_method 'rows(')
-  for want in '(_e, cx) => this.answer(space, q, o, o, cx)' 'options.length + 1, SOMETHING_ELSE, t, () => this.open(space, q))'; do
+  for want in '(_e, cx) => this.answer(space, q, o, o, cx)' \
+    '.child(this.row(`ask-${q.id}-else`, options.length + 1, SOMETHING_ELSE, t, (_e, cx) => this.open(space, q, cx)));'; do
     case $body in *"$want"*) ;; *) fail "rows() does not have: $want" ;; esac
   done
   for want in 'const SOMETHING_ELSE = "Something else";' '.toLowerCase() === SOMETHING_ELSE.toLowerCase()'; do
@@ -1876,15 +2103,30 @@ case_needs_you_mod_asks_ocnus() {
     '.when(taken, (el) => el.child(this.status(st, t)))' '.when(!inOpened, (el) => el.child(this.openLink(space, q, t)))'; do
     case $body in *"$want"*) ;; *) fail "entry() does not have: $want" ;; esac
   done
-  # Brief me & open: sets ocnus.open, as Something else does, and nothing else.
+  # On the Dashboard: each space's entries under its name, in ordered()'s
+  # order, with its own space, drawn as in that space.
+  body=$(needs_you_method 'boardItems(')
+  [ -n "$body" ] || { fail "main.js has no boardItems()"; return; }
+  for want in 'if (!p.error && !p.questions.length) continue;' '.child(p.space)' 'items.push(line(p.error, t.blocked));' \
+    'for (const q of ordered(p.questions)) {' 'this.entry(p.space, q, ' 'answers.get(keyOf(p.space, q)) ?? null, t));' \
+    'return items.length ? items : [line(NOTHING, t.dim)];'; do
+    case $body in *"$want"*) ;; *) fail "boardItems() does not have: $want" ;; esac
+  done
+  case $(needs_you_method 'render(') in *'else if (board) items = this.boardItems(board, '*) ;; *) fail "render() does not draw the Dashboard with boardItems()" ;; esac
+  case $(needs_you_method 'foldersOf(') in *'folder === this.dashboard ? (this.listed ?? []).map((s) => s.folder) : [folder]'*) ;;
+    *) fail "foldersOf() does not watch every space's tabs on the Dashboard" ;; esac
+  case $(needs_you_method 'lookTitles(') in *'const space = this.board ? ALL : this.space;'*'this.readTitles(space === ALL ? null : space)'*) ;;
+    *) fail "lookTitles() does not read every space's titles on the Dashboard" ;; esac
+  # Brief me & open: opens the card's agent as Something else does, and
+  # nothing else.
   body=$(needs_you_method 'openLink(')
-  case $body in *'.on_click(() => this.open(space, q))'*'"Brief me & open →"'*) ;;
+  case $body in *'.on_click((_e, cx) => this.open(space, q, cx))'*'"Brief me & open →"'*) ;;
     *) fail "an entry has no Brief me & open → that opens the card's agent: $body" ;; esac
   for want in 'this.ocnus(' 'exec(' 'this.answer('; do
     case $body in *"$want"*) fail "Brief me & open → does more than open the agent: $want" ;; esac
   done
   # One function draws an entry, in the list and in the opened agent.
-  [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -c 'this\.entry(')" = 3 ] ||
+  [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -c 'this\.entry(')" = 4 ] ||
     fail "main.js draws a question other than by entry(): $(printf '%s\n' "$NEEDS_YOU_CODE" | grep 'this\.entry(')"
   case $(needs_you_method 'status(') in *'`✓ Sent: ${st.label}`'*) ;; *) fail "status() does not show ✓ Sent and the choice" ;; esac
   [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -c '✓ Sent')" = 1 ] || fail "main.js shows ✓ Sent outside status()"
@@ -1895,8 +2137,9 @@ case_needs_you_mod_asks_ocnus() {
   [ "$(printf '%s\n' "$body" | sed -n 2p)" = '    if (window()?.visible === false) return;' ] ||
     fail "look() does not stop first while the window is hidden: $body"
   # A read is due 4 seconds after the last one began, not after it ended.
-  for want in 'herdrSees(' 'seen !== this.seen' 'Date.now() - this.readAt >= DUE_MS' 'this.again ||' \
-    'const started = Date.now();' 'this.readAt = started;' 'this.lookOpen(cx);'; do
+  for want in 'herdrSees(this.foldersOf(folder))' 'seen !== this.seen' 'Date.now() - this.readAt >= DUE_MS' 'this.again ||' \
+    'const stale = this.space || this.board || this.error' 'const started = Date.now();' 'this.readAt = started;' \
+    'this.lookOpen(cx);' 'this.board = board;'; do
     case $body in *"$want"*) ;; *) fail "look() does not have: $want" ;; esac
   done
   # It runs a command only in ocnus(): ocnus, and readlink to find the copy
@@ -1914,10 +2157,13 @@ case_needs_you_mod_asks_ocnus() {
   sample=$(awk '/^const SAMPLE = /{ on = 1 } on { print } on && /^};/{ exit }' "$f")
   for want in 'kind: "permission"' 'kind: "approval"' 'kind: "choice"' 'kind: "merge"' \
     'options: ["allow", "refuse"]' 'options: ["allow", "refuse", "allow from now on"]' '"something else"]' \
-    'state: "sending"' 'state: "sent"' 'state: "failed"' 'opened: [' 'tab: "conversation"' 'tab: "trace"' \
-    'word: "Merged"' 'making: true' 'error: "'; do
+    'state: "sending"' 'state: "sent"' 'state: "failed"' 'running: false, parked: true }' \
+    'opened: [' 'tab: "conversation"' 'tab: "trace"' \
+    'word: "Merged"' 'making: true' 'error: "' 'board: [' '{ space: "shop", questions: [' '{ space: "site", questions: [' \
+    '{ space: "quiet", questions: [] }' '{ space: "notes", error: "' 'boardTitles: {'; do
     case $sample in *"$want"*) ;; *) fail "main.js's sample does not have: $want" ;; esac
   done
+  case $(needs_you_method 'render(') in *'...this.boardItems(SAMPLE.board, '*) ;; *) fail "the check does not draw the Dashboard's sample" ;; esac
   [ "$(printf '%s\n' "$sample" | grep -o 'kind: "[a-z]*"' | head -n 1)" = 'kind: "merge"' ] ||
     fail "the sample's first question is not a merge, for the order to move"
   printf '%s\n' "$sample" | grep -qE 'pulls: \["[^"]+", "[^"]+"\]' || fail "the sample has no merge with two pull requests"
@@ -1933,11 +2179,13 @@ case_needs_you_mod_asks_ocnus() {
 # question whose used has no text, as when it is null or missing. opened.js
 # draws no cost of its own, so Conversation shows the entry's line. redraw()
 # compares used's text, so a change in the cost redraws, and the cost comes
-# with the questions, so main.js runs no command for it. The
+# with the questions, so main.js runs no command for it: on the Dashboard
+# too, where it reads every space's questions and titles with --all. The
 # mod words nothing of the cost itself: its labels, not the whole card, and
 # when there is none are ocnus's to say. Its sample, which `herdr-app check`
 # draws, has a merge with a cost, ABC-1, which it also opens on
-# Conversation, and one with none, ABC-10.
+# Conversation, and one with none, ABC-10, among the questions of its space,
+# above the Dashboard's.
 case_needs_you_shows_a_merges_cost() {
   local dir=$ROOT/herdr/mods/needs-you f body sample want style at_summary at_used at_buttons other log
   f=$dir/main.js
@@ -1977,18 +2225,23 @@ case_needs_you_shows_a_merges_cost() {
   # A change in the cost redraws.
   case $(needs_you_method 'redraw(') in *'q.used?.text'*) ;; *) fail "redraw() does not compare the merge's cost" ;; esac
   # The cost comes with the questions, from task asks: main.js runs no command
-  # for it, only these, of which linear place is the opened agent's slices.
+  # for it, only these, of which linear place is the opened agent's slices,
+  # the --all reads the Dashboard's, space open shows a card's space from
+  # the Dashboard, and task resume resumes a parked card before it opens.
   [ "$(printf '%s\n' "$NEEDS_YOU_CODE" | grep -oE 'this\.ocnus\((\[[^]]*\]|refresh)' | LC_ALL=C sort)" = \
     "$(printf '%s\n' 'this.ocnus(["space", "ls", "--json"]' 'this.ocnus(["task", "answer", space, q.card, q.id, option]' \
       'this.ocnus(["task", "asks", space, "--json"]' 'this.ocnus(["task", "log", open.space, open.card, "--json"]' \
       'this.ocnus(["task", "ls", space, "--json"]' 'this.ocnus(["linear", "place", open.card, "--json"]' \
-      'this.ocnus(refresh' | LC_ALL=C sort)" ] ||
+      'this.ocnus(["task", "asks", "--all", "--json"]' 'this.ocnus(["task", "ls", "--all", "--json"]' \
+      'this.ocnus(["space", "open", name]' 'this.ocnus(refresh' \
+      'this.ocnus(["task", "resume", space, q.card, ...stay]' | LC_ALL=C sort)" ] ||
     fail "main.js runs other commands than these: $(printf '%s\n' "$NEEDS_YOU_CODE" | grep -oE 'this\.ocnus\((\[[^]]*\]|refresh)')"
 
   # The sample: ABC-1's merge has a cost, as the card's own example words it,
   # ABC-10's has none, and ABC-1 opens on Conversation, with a log of its own.
+  # The merges are its space's questions', above the Dashboard's board.
   sample=$(awk '/^const SAMPLE = /{ on = 1 } on { print } on && /^};/{ exit }' "$f")
-  [ "$(printf '%s\n' "$sample" | awk '/\{ id: "/ { match($0, /card: "[A-Z]+-[0-9]+"/); card = substr($0, RSTART + 7, RLENGTH - 8) }
+  [ "$(printf '%s\n' "$sample" | awk '/^  board: \[/{ exit } /\{ id: "/ { match($0, /card: "[A-Z]+-[0-9]+"/); card = substr($0, RSTART + 7, RLENGTH - 8) }
       /used: / { u = $0; sub(/.*used: /, "", u); split(u, w, /[ ,}]/); print card, w[1] }')" = 'ABC-1 {
 ABC-10 null' ] || fail "the sample's merges are not ABC-1 with a cost and ABC-10 with none: $sample"
   printf '%s\n' "$sample" | grep -qF 'text: "1.2M tokens, ≈$3.10 at API prices"' || fail "the sample's cost is not the card's example"

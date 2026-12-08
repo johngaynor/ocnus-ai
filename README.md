@@ -1,8 +1,8 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.gif">
-    <source media="(prefers-color-scheme: light)" srcset="assets/banner-light.gif">
-    <img src="https://raw.githubusercontent.com/johngaynor/ocnus-ai/main/assets/banner-light.gif" width="822" alt="OCNUS in block letters, beside Ocnus on his rock plaiting a rope that his donkey eats as fast as he makes it">
+    <source media="(prefers-color-scheme: dark)" srcset="herdr/mods/ocnus-banner/banner-dark.gif">
+    <source media="(prefers-color-scheme: light)" srcset="herdr/mods/ocnus-banner/banner-light.gif">
+    <img src="https://raw.githubusercontent.com/johngaynor/ocnus-ai/main/herdr/mods/ocnus-banner/banner-light.gif" width="822" alt="OCNUS in block letters, beside Ocnus on his rock plaiting a rope that his donkey eats as fast as he makes it">
   </picture>
 </p>
 
@@ -29,6 +29,8 @@ The words these docs use, such as step, phase and harness, are in [GLOSSARY.md](
 - [Setting up a machine: the breakdown approval](guide/setting-up/breakdown-approval.md)
 - [Setting up a machine: the chain](guide/setting-up/chain.md)
 - [Setting up a machine: the profiles](guide/setting-up/profiles.md)
+- [Setting up a machine: the update channel](guide/setting-up/channel.md)
+- [Setting up a machine: uninstalling](guide/setting-up/uninstall.md)
 - [Setting up a machine: usage](guide/setting-up/usage.md)
 
 ## Spaces
@@ -38,7 +40,9 @@ The words these docs use, such as step, phase and harness, are in [GLOSSARY.md](
 ## Tasks
 
 - [Tasks](guide/tasks/overview.md)
+- [Tasks: a repo's `REVIEW.md`](guide/tasks/review-md.md)
 - [Tasks: every space at once](guide/tasks/every-space-at-once.md)
+- [Tasks: keeping the Mac awake through a test run](guide/tasks/keeping-the-mac-awake.md)
 - [Tasks: ocnus's watch on the merges](guide/tasks/merge-watch.md)
 - [Tasks: permission prompts](guide/tasks/permission-prompts.md)
 - [Tasks: quick cards](guide/tasks/quick-cards.md)
@@ -51,25 +55,50 @@ The words these docs use, such as step, phase and harness, are in [GLOSSARY.md](
 - [Tasks: `task build`](guide/tasks/task-build.md)
 - [Tasks: `task close`](guide/tasks/task-close.md)
 - [Tasks: `task events`](guide/tasks/task-events.md)
+- [Tasks: `task findings`](guide/tasks/task-findings.md)
 - [Tasks: `task finish`](guide/tasks/task-finish.md)
+- [Tasks: `task flags`](guide/tasks/task-flags.md)
 - [Tasks: `task log`](guide/tasks/task-log.md)
 - [Tasks: `task ls`](guide/tasks/task-ls.md)
+- [Tasks: `task miss`](guide/tasks/task-miss.md)
 - [Tasks: `task new`](guide/tasks/task-new.md)
+- [Tasks: `task replay`](guide/tasks/task-replay.md)
+- [Tasks: `task report`](guide/tasks/task-report.md)
+- [Tasks: `task resume`](guide/tasks/task-resume.md)
 - [Tasks: `task start`](guide/tasks/task-start.md)
 - [Tasks: the approval](guide/tasks/approving.md)
 - [Tasks: the Brainstorm chat](guide/tasks/the-brainstorm-chat.md)
-- [Tasks: the card list](guide/tasks/card-list.md)
 - [Tasks: the chain](guide/tasks/the-chain.md)
-- [Tasks: the opened agent](guide/tasks/opened-agent.md)
 - [Tasks: the pr step](guide/tasks/pr-step.md)
 - [Tasks: the refresh step](guide/tasks/refresh-step.md)
 - [Tasks: the review step](guide/tasks/review-step.md)
-- [Tasks: the Step counts section](guide/tasks/step-counts.md)
+- [Tasks: the rules hook](guide/tasks/rules-hook.md)
+- [Tasks: the skills and Linear](guide/tasks/the-skills-and-linear.md)
 - [Tasks: working on ocnus itself](guide/tasks/working-on-ocnus.md)
+- [The `card-list` mod](herdr/guide/mods/card-list.md)
+- [The `needs-you` mod](herdr/guide/mods/needs-you.md)
+- [The `step-counts` mod](herdr/guide/mods/step-counts.md)
 
 ## Recording the host
 
 - [Recording the host](guide/recording-the-host.md)
+- [Recording the host: a reading every 10 seconds](guide/recording-the-host/readings.md)
+- [Recording the host: each agent's share, and its work](guide/recording-the-host/agent-shares.md)
+- [Recording the host: each agent's time, split in three](guide/recording-the-host/time-splits.md)
+- [Recording the host: each test run](guide/recording-the-host/test-runs.md)
+- [Recording the host: each test run's share](guide/recording-the-host/test-run-shares.md)
+- [Recording the host: each wait on the model](guide/recording-the-host/model-waits.md)
+- [Recording the host: `host report`](guide/recording-the-host/host-report.md)
+- [Recording the host: `host report --card`](guide/recording-the-host/card-report.md)
+- [Recording the host: in a worktree](guide/recording-the-host/in-a-worktree.md)
+- [Recording the host: nothing starts with the machine](guide/recording-the-host/nothing-starts-with-the-machine.md)
+- [Recording the host: ocnus's agents apart from the rest](guide/recording-the-host/agents-apart-from-the-rest.md)
+- [Recording the host: on and off](guide/recording-the-host/on-and-off.md)
+- [Recording the host: only while an agent is open](guide/recording-the-host/only-while-an-agent-is-open.md)
+- [Recording the host: safe on a work computer](guide/recording-the-host/safe-on-a-work-computer.md)
+- [Recording the host: the recorder](guide/recording-the-host/the-recorder.md)
+- [Recording the host: what a reading never holds](guide/recording-the-host/what-a-reading-never-holds.md)
+- [Recording the host: working or waiting](guide/recording-the-host/working-or-waiting.md)
 
 ## Releasing
 

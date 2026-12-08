@@ -6,7 +6,7 @@ See [Needs you](#needs-you) and [The opened agent](#the-opened-agent).
 
 ## Needs you
 
-On the `vibe` layout, the right column is Needs you, under the banner strip: the questions that wait on you in the space that is showing, as `task asks` lists them (see [Hand-offs](../hand-offs/task-asks.md)), each answered with a click and with nothing typed in the agent's tab.
+On the `vibe` layout, the right column is Needs you, under the banner strip: the questions that wait on you in the space that is showing, as `task asks` lists them (see [Tasks: `task asks`](../../../guide/tasks/task-asks.md)), each answered with a click and with nothing typed in the agent's tab.
 An agent with no question waiting is not in it.
 
 - **It lists what `task asks <space> --json` lists, most urgent first:** permission prompts, approvals and the agents' own lists of options, then merges, and within each of those two groups the question that has waited longest first.
@@ -40,17 +40,23 @@ An agent with no question waiting is not in it.
   A click on it answers nothing and runs no command: it sets Herdr's shared value `ocnus.open` to `{space, card}`, which opens that agent on its conversation, where you answer in your own words (see [The opened agent](#the-opened-agent)).
   When the agent's own last option is Something else, in any case, it shows once, as that row.
 - **Each question has `Brief me & open →`** under it, which opens its agent as Something else does, and answers nothing.
+- **A parked card's agent is resumed first.**
+  A card is parked when it waits on you with no agent running, its tab closed or holding only its own shell, and ocnus can continue its agent's Claude Code session, as `task asks --json` gives it in `parked` (see [Tasks: `task asks`](../../../guide/tasks/task-asks.md)).
+  For a question of such a card, Something else and `Brief me & open →` run `ocnus task resume <space> <card>` first, which opens the card's tab again and continues its agent's session there (see [Tasks: `task resume`](../../../guide/tasks/task-resume.md)), and open the agent once that is done, so that you answer it in your own words in its conversation.
+  One card resumes at a time.
+  When ocnus cannot resume the card, as when Claude Code no longer keeps its session's transcript, the question shows what `task resume` said, with its buttons or rows under it, as a refused answer does, and nothing opens.
+  An option's button or row answers a parked card as it answers any other, and `task answer` resumes the card with the answer (see [Tasks: `task answer`](../../../guide/tasks/task-answer.md)).
 - **A click on any other button or row answers its question,** with `ocnus task answer <space> <card> <question> <option>`.
   From the click, the question shows the choice beside a spinner in place of its buttons or rows, and takes no second answer.
   Once the command exits zero, which is once ocnus says the agent, the prompt's hook or GitHub took the answer, it shows `✓ Sent:` and the choice until ocnus no longer lists the question.
   Each question has its own state, so one being sent holds no other.
   The questions are read again as soon as an answer has ended.
-- **The question ocnus's watch asks about a card a canceled card holds** (see [The chain](../the-chain.md)) shows as Asking, at `start`, with the watch's two options as rows.
+- **The question ocnus's watch asks about a card a canceled card holds** (see [Tasks: the chain](../../../guide/tasks/the-chain.md)) shows as Asking, at `start`, with the watch's two options as rows.
   It has no agent: a click on one has `task answer` record it as your answer, which ends the card's wait, and shows `✓ Sent:` once that is recorded.
   What it says, such as removing the relation in Linear and starting the card, is yours to do.
   Its Something else has no agent to open: give your own words with `ocnus task answer <space> <card> <question> <answer>` instead.
 - **When ocnus refuses the answer or cannot deliver it,** the question shows what `task answer` said, with its buttons or rows back under it, and nothing reads as sent, so a question that still waits can be answered again.
-  That is so for a question answered already in the tab, one whose agent is not running, a pull request GitHub will not merge as it stands, and each of the other refusals under [Hand-offs](../hand-offs/task-answer.md), and for a command that cannot start or has not ended after 2 minutes.
+  That is so for a question answered already in the tab, one whose agent is not running and whose card is not parked, so that it cannot be resumed with the answer, a pull request GitHub will not merge as it stands, and each of the other refusals under [Tasks: `task answer`](../../../guide/tasks/task-answer.md), and for a command that cannot start or has not ended after 2 minutes.
 - **It keeps up on its own** while Herdr's window is visible.
   It looks every second, and reads the questions again every 4 seconds, at once when Herdr's tabs in the space open, close, are renamed or report another status, and once an answer has ended.
   So a question shows within 5 seconds of ocnus listing it, and goes within 5 seconds of ocnus no longer listing it, however it was answered: by a click, in the agent's tab or by a merge on GitHub, which ocnus records within a minute.
@@ -78,12 +84,13 @@ It is a second view of the `needs-you` mod, so `vibe.json` holds nothing more fo
 
 - **Open an agent** with a click on a running card in the card list, with `Brief me & open →` under a question in Needs you, or with Something else on an agent's own list of options.
   Each sets Herdr's shared value `ocnus.open` to `{space, card}`, and the opened agent shows the card it names while it is a card of the space that is showing.
+  For a parked card, each of them resumes the card's agent with `ocnus task resume <space> <card>` first, and opens it once that is done, so that its conversation is the agent's own again.
   A click on another running card opens that one in its place.
   While another space shows, Needs you shows that space's questions.
 - **The header** has `← Needs you`, the card's ID and title, its status as its row in the card list shows it, a link to each of its pull requests, named by its repo and number, such as `acme/api#7 ↗`, which opens it in your browser, or `No PR yet` before it has one, and the eight steps by name, in order: define, plan, breakdown, start, refresh, build, review and pr.
   The step the card is at, as `ocnus task log` has it, is bright, with a bar in its status's colour, the steps done are grey, and the steps to come, and any its log has nothing for, are dim.
   The title is the one the card list has from `task ls`, kept while the card is open.
-- **The brief** is under the header: Task, So far and Now, as `task brief <space> <card> --json` gives them (see [Hand-offs](../hand-offs/task-brief.md)), with how long ago it was made.
+- **The brief** is under the header: Task, So far and Now, as `task brief <space> <card> --json` gives them (see [Tasks: `task brief`](../../../guide/tasks/task-brief.md)), with how long ago it was made.
   It is asked for when the card is opened, which gives the brief ocnus keeps when the card has no hand-off since it was made, and makes a new one otherwise.
   Refresh makes a new one.
   A new brief is a model call on a copy of the agent's session, so an agent at work keeps going, and a question it waits on stays unanswered.
@@ -94,19 +101,26 @@ It is a second view of the `needs-you` mod, so `vibe.json` holds nothing more fo
   They come from Linear, with `ocnus linear place <card> --json`, not from the model, so they are whole and name the parent's title whatever the brief's Task line says.
   They are read when the card is opened, apart from the brief, so they show while one is being made and when none can be made, and again on Refresh.
   When Linear cannot be read, as with no key saved or Linear out of reach, a dim line in their place says why, as `linear place` says it, so a slice never looks like a card with no parent.
+  `Minimize`, at the end of the brief's heading, shrinks the brief to that one line: `Brief`, how long ago it was made or `Making a brief…`, Refresh, which still makes a new one, and `Expand` in place of `Minimize`.
+  Task, So far, Now, why there is no brief and the slices are hidden until you click `Expand`.
 - **Conversation** is the tab it opens on.
   While the agent asks, its question shows first, as its entry in Needs you shows it, with the same buttons or rows, which do what they do there and show what was sent.
   The questions show in a box as tall as they are, up to 320 px, which, when they are taller, scrolls with the wheel and shows a scrollbar.
+  Each question has `Minimize` at the end of its header row, whatever its kind, which shrinks the box to one line: the card's ID, the question's kind in its colour, the start of its text, and `Expand`, which shows the whole box again, with its buttons or rows.
+  When the box holds more than one question, the line shows the first, in the order Needs you lists them.
+  A new question from the agent opens the box again, so a minimized box never hides a question you have not seen.
+  The box and the brief are open each time an agent is opened: what you minimize is kept for the open card alone, and not once you leave it, with `← Needs you`, Esc, `Next needing you →` or a click on another card.
   Under it is the agent's own terminal, live, not a copy of it: a Herdr window with no frame, holding the terminal that `task log` gives as the card's `terminal`, laid over the rest of the column, to the window's right and bottom edges.
+  It takes the room that minimizing the box or the brief frees, and gives it back when you expand them.
   What the agent prints shows as it does in its tab, and what you type there goes to the agent.
   When the card's work starts and the build phase's agent takes over from the write-up phase's, the new agent's terminal shows, with no need to open the card again.
   With no terminal a line takes its place, once the card has merged:
 
   `Session ended: the card merged and ocnus's watch finished its task.`
 
-  once a research card has been closed, which ends it with nothing merged:
+  once you have closed the card before it was built, a research card or one closed as done during its write-up, which ends it with nothing merged:
 
-  `Session ended: the research card was closed, and ocnus put its tab away.`
+  `Session ended: the card was closed, and ocnus put its tab away.`
 
   and otherwise:
 
@@ -157,7 +171,7 @@ A merged card stands on no step.
 
 A pass is one time the card was in a step: its hand-offs of that step in a row, as `host report --card` counts a step.
 The step under way has a pass from the hand-off before it, before it hands off itself.
-`start` has a pass with no time, since its row has none, but for the wait on you when ocnus's watch asks about a card it could not start (see [The chain](../the-chain.md)): the question waits in `start`'s pass, and your answer ends the wait with nothing under way after it.
+`start` has a pass with no time, since its row has none, but for the wait on you when ocnus's watch asks about a card it could not start (see [Tasks: the chain](../../../guide/tasks/the-chain.md)): the question waits in `start`'s pass, and your answer ends the wait with nothing under way after it.
 `new` is no step, so it has none.
 Each of `passes`:
 
@@ -217,3 +231,19 @@ Each of `slices`:
 | `id`, `title` | The slice's ID and title, as Linear has them |
 | `status` | Its status in Linear, as its `name` and its `type`, such as `In Progress` and `started` |
 | `current` | `true` on the card's own row, and `false` on every other |
+
+## On the Dashboard
+
+While the Dashboard shows, Needs you has the questions that wait on you in every space, each space's under a line with its name, each drawn as that space's own Needs you draws it (see [The Dashboard](../the-dashboard.md)).
+
+- **Its reads are every space's**: `ocnus task asks --all --json` for the questions and `ocnus task ls --all --json` for the cards' titles, as often as it reads one space's.
+  A question shows within 5 seconds of ocnus listing it, and goes within 5 seconds of ocnus no longer listing it, and it reads again at once when a tab changes in any space.
+- **Each space's questions come in the order its own list has them**, the merges after the rest, and a space with none is left out.
+  When none waits in any space, one line says so, and a space whose questions could not be listed says why under its name.
+- **A click on an option answers the question in its own space**, with `ocnus task answer <space> <card> <question> <option>`, and shows `✓ Sent:` as it does there, with the Dashboard still showing.
+- **`Brief me & open →` and Something else show the card's space**, with its agent opened, as they open it there (see [Opening an agent from it](../the-dashboard.md#opening-an-agent-from-it)).
+  Each sets the card as the one whose agent is open, then shows its space as a click on that space in the Ocnus spaces panel does, with `ocnus space open` first for a space that is not open in Herdr.
+  For a parked card, each runs `ocnus task resume <space> <card> --no-focus` first, which opens the card's tab without Herdr showing it, and shows its space once that is done.
+  No other click leaves the Dashboard, and the opened agent never shows on the Dashboard itself.
+- **The heading counts every space's questions.**
+- **It tells the Dashboard by its folder**, the one `ocnus space ls --json` gives under the key `dashboard`, as it tells a space by the space's folder.

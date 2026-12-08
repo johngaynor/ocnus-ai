@@ -52,7 +52,8 @@
 #     unless its agent is blocked or hit an error:
 #       - closed or conflict: ocnus's watch is running and saw one closed
 #         without merging or in conflict, and no agent runs to be woken for
-#         it: the tab is closed, or its own shell is in the foreground.
+#         it: the tab is closed, or its own shell is in the foreground. So
+#         a parked card shows it too, until the watch has resumed it.
 #       - unwatched: nothing can watch them: hc is not installed, herdr-core
 #         is not running, ocnus's watch is not running, or gh could not
 #         ask GitHub. That holds whatever the agent in the tab is doing.
@@ -73,11 +74,18 @@
 #     in. It is not an agent state either: the list's JSON reads it to say
 #     whether the card is running, as the card list in Herdr shows it
 #     (cards_sql in handoff.sh).
+#   - So is whether the card is parked, as parked: it waits on the human
+#     with no agent running, its tab closed or holding only its own shell,
+#     and a session ocnus can continue (card_parked, in resume.sh). A parked
+#     card has no agent state but for its pull requests, as for any card
+#     with no agent running, and is not running: the card list's click
+#     resumes it (`task resume`).
 #   - So is whether a `task close` waits in herdr-core for the turn of the
-#     card's agent to end, as closing: while a live terminal is named
-#     ocnus-close-<the card in lower case>, as start_close names it
-#     (close.sh). The list's JSON reads it to say that a Close in the card
-#     list is under way.
+#     card's agent to end, as closing: while a live terminal has the name
+#     start_close gives the close of the session of the card's phase
+#     (close.sh), ocnus-close-<the card in lower case> until the work starts,
+#     then ocnus-close-build-<the card in lower case>. The list's JSON reads
+#     it to say that a Close in the card list is under way.
 
 # The seconds after a start row in which the agent is still starting.
 AGENT_START_GRACE=15
@@ -146,6 +154,20 @@ agents_read() {
   AGENTS_ON=1
 }
 
+# Whether a card whose latest hand-off's step is $1 has its agent in its
+# write-up tab, the one `task new` named after the card: at new, which starts
+# the write-up phase, at its steps, define, plan and breakdown, and at the
+# two steps in its place, a research card's research and a quick card's
+# quick. At any later step, from start on, the work has started, and its
+# agent is in its task's tab. The tab the agent is looked for in goes by it
+# (card_seen), and so do the close that waits for the card (agents_table)
+# and the session `task close` puts away (close_kind, in close.sh).
+#   write_up_step <step>
+write_up_step() {
+  case $1 in new | define | plan | breakdown | research | quick) return 0 ;; esac
+  return 1
+}
+
 # Set TOOK to a number of seconds as text, as sql_took words it: 50s,
 # 1m 44s, 1h 02m, 3d 04h.
 took_text() {
@@ -189,9 +211,10 @@ card_seen() {
   # The write-up phase's tab until the work starts, then the task's, named
   # after its folder: the card in lower case, alone or before a dash. A
   # research card's one step, research, is in the write-up phase's place,
-  # and its agent in that tab, as is a quick card's step, quick.
+  # and its agent in that tab, as is a quick card's step, quick
+  # (write_up_step).
   local writeup=0 sep=$'\x1f' name terms tabs=() termlists=()
-  case $step in new | define | plan | breakdown | research | quick) writeup=1 ;; esac
+  ! write_up_step "$step" || writeup=1
   while IFS=$sep read -r name terms; do
     [ -n "$name" ] || continue
     if [ "$writeup" = 1 ]; then
@@ -265,12 +288,21 @@ card_seen() {
 # (merges_seen). It is 0 for any other card, and AGENT_JSON is null with it.
 # AGENT_SEEN and AGENT_TERMINAL are left as card_seen saw the card's tab, and
 # are closed and empty when it did not look, whatever AGENT_JSON is.
+#
+# AGENT_PARKED is 1 for a parked card: its latest hand-off is a question of
+# its agent's, card_seen found its tab closed or holding only its own shell,
+# and its session can be continued (card_parked, in resume.sh), which is
+# asked only with the space's folder given. Its agent has no state then but
+# for its pull requests, as for any card with no agent running: nothing can
+# watch them, or one is closed or in conflict, until ocnus's watch has
+# resumed the card for it. It is 0 for any other card.
 #   card_agent <card> <the card in lower case> <step> <status> <next>
 #              <seconds since the hand-off> <space> [<the hand-off's question>]
-AGENT_JSON=null AGENT_LABEL='' AGENT_FOR='' AGENT_READY=0
+#              [<the space's folder>]
+AGENT_JSON=null AGENT_LABEL='' AGENT_FOR='' AGENT_READY=0 AGENT_PARKED=0
 card_agent() {
-  local card=$1 low=$2 step=$3 status=$4 next=$5 since=$6 space=$7 question=${8:-}
-  AGENT_JSON=null AGENT_LABEL='' AGENT_FOR='' AGENT_READY=0 AGENT_SEEN=closed AGENT_TERMINAL=''
+  local card=$1 low=$2 step=$3 status=$4 next=$5 since=$6 space=$7 question=${8:-} dir=${9:-}
+  AGENT_JSON=null AGENT_LABEL='' AGENT_FOR='' AGENT_READY=0 AGENT_PARKED=0 AGENT_SEEN=closed AGENT_TERMINAL=''
   # The watch's question about a card it could not start: the question shows.
   if [ "$step $status" = 'start needs-human' ]; then
     AGENT_LABEL="waiting on the human: $question"
@@ -293,6 +325,14 @@ card_agent() {
   esac
 
   card_seen "$card" "$low" "$step"
+  # A question with no agent running to take it: the card is parked when
+  # ocnus can bring its agent back. card_parked reads only the store and the
+  # session's transcript, and leaves what card_seen saw as it was.
+  if [ "$status" = needs-human ] && [ -n "$dir" ]; then
+    case $AGENT_SEEN in
+      closed | none) ! card_parked "$space" "$card" "$dir" || AGENT_PARKED=1 ;;
+    esac
+  fi
   # With no tab open, only a step under way, or pull requests waiting on the
   # human, have anything to say.
   [ "$AGENT_SEEN" != closed ] || [ "$under" = 1 ] || [ "$waits" = 1 ] || return 0
@@ -313,7 +353,8 @@ card_agent() {
 
   # What can see the pull requests. One closed or in conflict counts only
   # with no agent running to wake: the tab closed, or its own shell in the
-  # foreground. An agent idle there is ocnus's watch to wake.
+  # foreground, a parked card's among them, until the watch has resumed it.
+  # An agent idle there is ocnus's watch to wake.
   local pulls=() u names=''
   if [ -z "$state" ] && [ "$waits" = 1 ]; then
     merges_seen "$space" "$card"
@@ -372,18 +413,27 @@ card_agent() {
 }
 
 # Work out the agent of every card in a view of the log, as AGENTS_SQL: the
-# SQL for the table agents (card, agent, ready, seen, terminal, closing) that
-# the log's query joins, with each card whose agent has something to say and
-# its JSON, with ready 0; each card ready to merge, which has no agent state:
-# its agent is null and its ready 1, for the list's counts (counts_sql in
-# handoff.sh); and each other card whose tab is open, with its agent null and
-# its ready 0. seen is what card_seen saw in the card's tab, closed when it is
-# not open, for whether the card is running (cards_sql in handoff.sh), and
-# terminal the address of the terminal it saw the agent in, or null, for a
-# card's own JSON. closing is 1 while a `task close` waits in herdr-core for
+# SQL for the table agents (card, agent, ready, seen, terminal, closing,
+# parked) that the log's query joins, with each card whose agent has
+# something to say and its JSON, with ready 0; each card ready to merge,
+# which has no agent state: its agent is null and its ready 1, for the list's
+# counts (counts_sql in handoff.sh); and each other card whose tab is open,
+# or that is parked, with its agent null and its ready 0. seen is what
+# card_seen saw in the card's tab, closed when it is not open, for whether
+# the card is running (cards_sql in handoff.sh), and terminal the address of
+# the terminal it saw the agent in, or null, for a card's own JSON. parked is
+# 1 for a parked card (AGENT_PARKED, from card_agent), and 0 otherwise, for
+# whether it is parked and so not running (cards_sql). A card's question is
+# asked about, to tell whether it is parked, only with Herdr's tabs read.
+# closing is 1 while a `task close` waits in herdr-core for
 # the card's agent (closes_read), and 0 otherwise, for whether the card list
-# shows its Close as under way (cards_sql). A card with no row has no agent
-# state, its tab is closed, and no close waits for it.
+# shows its Close as under way (cards_sql). The close that counts is the one
+# of the session of the card's phase, as its step says (write_up_step): the
+# close of its write-up or research session until the work starts, then the
+# close of its build session. So the close `task start` starts for a card's
+# write-up session does not show the card, by then in its build phase, as
+# closing. A card with no row has no agent state, its tab is closed, and no
+# close waits for it.
 # The space's tabs are read here, once, and the closes that wait. AGENT_NOW
 # is the last agent's label and how long it has been so, as the list shows
 # them, for the `now:` line of the log of one card. Nothing is worked out
@@ -391,11 +441,11 @@ card_agent() {
 # it to run. With no tabs read, only the cards whose pull requests wait on
 # the human, and those the watch asked the human about, are looked at.
 #   agents_table <view> <space> <the space's folder>
-AGENTS_SQL='agents (card, agent, ready, seen, terminal, closing) as (select null, null, null, null, null, null where 0)'
+AGENTS_SQL='agents (card, agent, ready, seen, terminal, closing, parked) as (select null, null, null, null, null, null, null where 0)'
 AGENT_NOW=''
 agents_table() {
-  local view=$1 name=$2 dir=$3 rows sep=$'\x1f' card low step status next since question values='' only='' term closing
-  AGENTS_SQL='agents (card, agent, ready, seen, terminal, closing) as (select null, null, null, null, null, null where 0)' AGENT_NOW=''
+  local view=$1 name=$2 dir=$3 rows sep=$'\x1f' card low step status next since question values='' only='' term closing waits
+  AGENTS_SQL='agents (card, agent, ready, seen, terminal, closing, parked) as (select null, null, null, null, null, null, null where 0)' AGENT_NOW=''
   [ -n "$view" ] || return 0
   command -v jq >/dev/null 2>&1 || return 0
   agents_read "$name" "$dir"
@@ -409,28 +459,31 @@ agents_table() {
     from shown where after is null $only order by id;") || return 0
   while IFS=$sep read -r card low step status next since question; do
     [ -n "$card" ] || continue
-    card_agent "$card" "$low" "$step" "$status" "$next" "$since" "$name" "$question" ||
-      AGENT_JSON=null AGENT_READY=0 AGENT_SEEN=closed AGENT_TERMINAL=''
+    card_agent "$card" "$low" "$step" "$status" "$next" "$since" "$name" "$question" "$dir" ||
+      AGENT_JSON=null AGENT_READY=0 AGENT_PARKED=0 AGENT_SEEN=closed AGENT_TERMINAL=''
     term=null
     [ -z "$AGENT_TERMINAL" ] || term=$(sql_str "$AGENT_TERMINAL")
-    closing=0
-    case " $AGENT_CLOSING " in *" ocnus-close-$low "*) closing=1 ;; esac
+    # The close of the session of the card's phase, as start_close names it.
+    closing=0 waits=ocnus-close-build-$low
+    ! write_up_step "$step" || waits=ocnus-close-$low
+    case " $AGENT_CLOSING " in *" $waits "*) closing=1 ;; esac
     if [ "$AGENT_JSON" != null ]; then
-      values="$values${values:+, }($(sql_str "$card"), $(sql_str "$AGENT_JSON"), 0, $(sql_str "$AGENT_SEEN"), $term, $closing)"
+      values="$values${values:+, }($(sql_str "$card"), $(sql_str "$AGENT_JSON"), 0, $(sql_str "$AGENT_SEEN"), $term, $closing, $AGENT_PARKED)"
       AGENT_NOW="$AGENT_LABEL, for $AGENT_FOR"
-    elif [ "$AGENT_READY" = 1 ] || [ "$AGENT_SEEN" != closed ]; then
-      values="$values${values:+, }($(sql_str "$card"), null, $AGENT_READY, $(sql_str "$AGENT_SEEN"), $term, $closing)"
+    elif [ "$AGENT_READY" = 1 ] || [ "$AGENT_SEEN" != closed ] || [ "$AGENT_PARKED" = 1 ]; then
+      values="$values${values:+, }($(sql_str "$card"), null, $AGENT_READY, $(sql_str "$AGENT_SEEN"), $term, $closing, $AGENT_PARKED)"
     fi
   done <<< "$rows"
-  [ -z "$values" ] || AGENTS_SQL="agents (card, agent, ready, seen, terminal, closing) as (values $values)"
+  [ -z "$values" ] || AGENTS_SQL="agents (card, agent, ready, seen, terminal, closing, parked) as (values $values)"
 }
 
 # The `task close` runs that wait in herdr-core for an agent's turn to end, as
 # AGENT_CLOSING: the names of its live terminals that start_close named
-# ocnus-close-<a card in lower case> (close.sh), a space between, read with
-# one `hc ls --json`, since such a terminal has no labels to find it by.
-# Empty when the space's tabs were not read (agents_read), or hc cannot list
-# its terminals.
+# (close.sh), ocnus-close-<a card in lower case> for the close of a write-up
+# or research session and ocnus-close-build-<a card in lower case> for the
+# close of a build session, a space between, read with one `hc ls --json`,
+# since such a terminal has no labels to find it by. Empty when the space's
+# tabs were not read (agents_read), or hc cannot list its terminals.
 AGENT_CLOSING=''
 closes_read() {
   local out

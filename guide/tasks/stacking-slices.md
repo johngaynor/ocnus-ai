@@ -12,6 +12,8 @@ ocnus task restack my-space ABC-102    # rebase each stacked branch onto the new
 ocnus task restack my-space ABC-102 --onto-default   # rebuild the slice on its default branch, without the slice below's work
 ```
 
+On the `vibe` layout, the card list's Agents view draws a running stacked slice under the slice below it while that slice is running too, and names the slice below on its row otherwise, so that you can see which agents a change to a slice reaches (see [The card list](../../herdr/guide/mods/card-list.md#the-card-list)).
+
 The slice's refresh step checks its Plan against the slice below's branch, and its pull request goes into that branch, not as a draft, so that it shows only the slice's own commits.
 `task restack` brings its branches up to date by a rebase, never a merge: the slice's own commits go on top of the newest commit of its base, the slice below's branch on GitHub, or the default branch once the slice below has merged.
 It pushes a branch GitHub has with `--force-with-lease`, against the commit this machine last saw there, so GitHub refuses the push when the branch has moved there since: the only push ocnus ever forces.
@@ -53,7 +55,7 @@ When you answer rebuild for a slice further up, it stays on the slice below it, 
 When you answer cancel, the agent closes the slice's pull request with `gh pr close`, keeping its branch, moves the card to Canceled in Linear with `ocnus linear move <card> canceled`, and ends its run, and the slice's task stays.
 The cancelled slice's pull request is closed then, so the watch asks the slice above it in turn.
 
-The card list shows each stack in its Linear view: each slice's row says which slice it is built on, whether its pull request is in a stack on GitHub and whether a change below is on its way up, and the row of the slice whose pull request can be merged now, the lowest open one of the stack, says so (see [Tasks: the card list](card-list.md)).
+The card list shows each stack in its Linear view: each slice's row says which slice it is built on, whether its pull request is in a stack on GitHub and whether a change below is on its way up, and the row of the slice whose pull request can be merged now, the lowest open one of the stack, says so (see [The card list](../../herdr/guide/mods/card-list.md#the-card-list)).
 It reads them from the `stack` that `task ls --json` gives each card (see [Tasks: `task ls`](task-ls.md)).
 
 `ocnus stack off` turns stacking off: a slice already started on the slice below's branch stays there, and `task restack` still brings it up to date.

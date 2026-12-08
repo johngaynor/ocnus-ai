@@ -177,10 +177,12 @@ case_profile_set_refuses_an_unknown_model() {
   done
 }
 
+# The defect pass's subagent is no profile to set either: it runs on Opus,
+# as its source says.
 case_profile_set_refuses_an_unknown_profile() {
   "$E" install >/dev/null
   local p
-  for p in planner Build '' 'write-up build' ocnus-build Research ocnus-research; do
+  for p in planner Build '' 'write-up build' ocnus-build Research ocnus-research defects ocnus-defects; do
     refuses_set 'write-up, build, research, reviewer or verifier' "$p" effort high
   done
   refuses_set 'model or effort' build temperature high
@@ -359,23 +361,91 @@ case_linear_moves_shows_the_seven_moves() {
   [ ! -e "$(settings)" ] || fail "linear moves made the file"
   [ "$(printf '%s\n' "$out" | head -n 1)" = "Where team ABC's cards go in Linear at each move:" ] || fail "did not open with the team: $out"
   local move
-  for move in written-up approved started merged; do
-    printf '%s\n' "$out" | grep -Eq "^  $move +.* \(ocnus's own rule; a team cannot map it yet\)$" ||
-      fail "no line for $move on ocnus's own rule, which a team cannot map yet: $out"
-  done
-  for move in built reviewed; do
+  printf '%s\n' "$out" | grep -Eq "^  merged +the team's first completed status, such as Done \(ocnus's own rule\)$" ||
+    fail "no line for merged on ocnus's own rule: $out"
+  ! printf '%s\n' "$out" | grep -q 'cannot map' || fail "says of a move that a team cannot map it: $out"
+  for move in written-up built reviewed; do
     printf '%s\n' "$out" | grep -Eq "^  $move +where it is \(ocnus's own rule\)$" || fail "no line for $move staying where it is: $out"
   done
+  printf '%s\n' "$out" | grep -Eq "^  approved +the team's first not-started status, such as Todo \(ocnus's own rule\)$" ||
+    fail "no line for approved on the team's first not-started status: $out"
+  printf '%s\n' "$out" | grep -Eq "^  started +the team's first started status, such as In Progress \(ocnus's own rule\)$" ||
+    fail "no line for started on the team's first started status: $out"
   printf '%s\n' "$out" | grep -Eq "^  prs-open +the team's last started status, such as In Review \(ocnus's own rule\)$" ||
     fail "no line for prs-open on the team's last started status: $out"
   [ "$(printf '%s\n' "$out" | grep -c '^  [a-z-]* ')" = 7 ] || fail "did not show seven moves: $out"
-  team_map ABC built 'Code Review' prs-open leave
+  case $out in
+    *'A team can map each of these moves: ocnus linear moves ABC <move> <status|leave> sets one'*) ;;
+    *) fail "did not say a team can map each move: $out" ;;
+  esac
+  team_map ABC built 'Code Review' prs-open leave merged 'Ready to Deploy'
+  team_map ABC written-up 'Needs Approval' approved 'Ready for Dev' started leave
   team_map XYZ reviewed QA
   out=$("$E" linear moves ABC) || fail "linear moves exited non-zero with a map: $out"
+  printf '%s\n' "$out" | grep -Eq "^  written-up +Needs Approval \(ABC's map\)$" || fail "did not show written-up going to Needs Approval: $out"
+  printf '%s\n' "$out" | grep -Eq "^  approved +Ready for Dev \(ABC's map\)$" || fail "did not show approved going to Ready for Dev: $out"
+  printf '%s\n' "$out" | grep -Eq "^  started +where it is \(ABC's map: leave\)$" || fail "did not show started on leave: $out"
   printf '%s\n' "$out" | grep -Eq "^  built +Code Review \(ABC's map\)$" || fail "did not show built going to Code Review: $out"
   printf '%s\n' "$out" | grep -Eq "^  prs-open +where it is \(ABC's map: leave\)$" || fail "did not show prs-open on leave: $out"
+  printf '%s\n' "$out" | grep -Eq "^  merged +Ready to Deploy \(ABC's map\)$" || fail "did not show merged going to Ready to Deploy: $out"
   printf '%s\n' "$out" | grep -Eq "^  reviewed +where it is \(ocnus's own rule\)$" || fail "took another team's map for reviewed: $out"
   [ "$(curl_count)" = 0 ] || fail "asked Linear: $(curl_calls)"
+}
+
+# A team maps the three moves from the write-up to the start as it maps the
+# others: written-up and approved to a status, by its name, checked with
+# Linear and saved as Linear spells it, and started to leave, which asks
+# Linear nothing. --clear puts one back to ocnus's own rule, which the
+# command names.
+case_linear_moves_sets_the_moves_from_the_write_up_to_the_start() {
+  "$E" install >/dev/null
+  linear_for_moves "$(team_states_answer ABC "$GATED_STATUSES")"
+  out=$("$E" linear moves ABC written-up 'needs approval') || fail "linear moves exited non-zero for written-up: $out"
+  [ "$out" = "Team ABC's cards go to Needs Approval now once the write-up phase asks you to approve the card (written-up)." ] ||
+    fail "did not say where the cards go once written up: $out"
+  out=$("$E" linear moves ABC approved 'Ready for Dev') || fail "linear moves exited non-zero for approved: $out"
+  [ "$out" = "Team ABC's cards go to Ready for Dev now once your approval is recorded (approved)." ] ||
+    fail "did not say where the cards go once approved: $out"
+  [ "$(curl_count)" = 2 ] || fail "asked Linear $(curl_count) times, not 2: $(curl_calls)"
+  out=$("$E" linear moves ABC started leave) || fail "linear moves exited non-zero for started: $out"
+  [ "$out" = "Team ABC's cards stay where they are now once task start has opened its tab (started)." ] ||
+    fail "did not say the cards stay where they are once started: $out"
+  [ "$(curl_count)" = 2 ] || fail "asked Linear for leave: $(curl_calls)"
+  [ "$(jq -c '.teams' "$(settings)")" = '{"ABC":{"moves":{"written-up":"Needs Approval","approved":"Ready for Dev","started":"leave"}}}' ] ||
+    fail "did not save the three moves: $(cat "$(settings)")"
+  out=$("$E" linear moves ABC approved --clear) || fail "linear moves exited non-zero for --clear: $out"
+  [ "$out" = "Team ABC's cards go where ocnus's own rule puts them again once your approval is recorded (approved): the team's first not-started status, such as Todo." ] ||
+    fail "did not say the cards go by ocnus's own rule again: $out"
+  [ "$(jq -c '.teams' "$(settings)")" = '{"ABC":{"moves":{"written-up":"Needs Approval","started":"leave"}}}' ] ||
+    fail "did not clear approved alone: $(cat "$(settings)")"
+  [ -z "$(changes_sent)" ] || fail "asked Linear to change something: $(changes_sent)"
+}
+
+# A team maps merged, the move once a card's merge is recorded, as it maps
+# the others: to a status, by its name, checked with Linear and saved as
+# Linear spells it, such as Ready to Deploy, which is not a completed status,
+# or to leave, which asks Linear nothing. --clear puts it back to ocnus's own
+# rule, the team's first completed status.
+case_linear_moves_sets_merged() {
+  "$E" install >/dev/null
+  linear_for_moves "$(team_states_answer ABC)"
+  out=$("$E" linear moves ABC merged 'ready to deploy') || fail "linear moves exited non-zero for merged: $out"
+  [ "$out" = "Team ABC's cards go to Ready to Deploy now once its merge is recorded (merged)." ] ||
+    fail "did not say where the cards go once merged: $out"
+  [ "$(jq -c '.teams' "$(settings)")" = '{"ABC":{"moves":{"merged":"Ready to Deploy"}}}' ] ||
+    fail "did not save Ready to Deploy as Linear spells it: $(cat "$(settings)")"
+  out=$("$E" linear moves ABC) || fail "linear moves exited non-zero: $out"
+  printf '%s\n' "$out" | grep -Eq "^  merged +Ready to Deploy \(ABC's map\)$" || fail "does not show merged going to Ready to Deploy: $out"
+  out=$("$E" linear moves ABC merged leave) || fail "linear moves exited non-zero for leave: $out"
+  [ "$out" = "Team ABC's cards stay where they are now once its merge is recorded (merged)." ] ||
+    fail "did not say the cards stay where they are once merged: $out"
+  [ "$(jq -c '.teams' "$(settings)")" = '{"ABC":{"moves":{"merged":"leave"}}}' ] || fail "did not save leave: $(cat "$(settings)")"
+  out=$("$E" linear moves ABC merged --clear) || fail "linear moves exited non-zero for --clear: $out"
+  [ "$out" = "Team ABC's cards go where ocnus's own rule puts them again once its merge is recorded (merged): the team's first completed status, such as Done." ] ||
+    fail "did not say the cards go by ocnus's own rule again: $out"
+  jq -e 'has("teams") | not' "$(settings)" >/dev/null || fail "left \"teams\" in the file: $(cat "$(settings)")"
+  [ "$(curl_count)" = 1 ] || fail "asked Linear $(curl_count) times, not 1: $(curl_calls)"
+  [ -z "$(changes_sent)" ] || fail "asked Linear to change something: $(changes_sent)"
 }
 
 # A status is set by its name, checked with Linear and saved as Linear spells
@@ -449,17 +519,15 @@ case_linear_moves_refuses_a_status_the_team_lacks() {
   [ -z "$(changes_sent)" ] || fail "asked Linear to change something: $(changes_sent)"
 }
 
-# A team maps built, reviewed and prs-open so far: the other four moves are
-# refused, and so are a word that is not a move, a team key that is not one,
-# and any other number of words, each naming what is wrong, with the file as
-# it was and no question to Linear.
+# A team maps every move, so what it cannot map is a word that is not a
+# move: that is refused, naming the moves, and so are a team key that is not
+# one, and any other number of words, each naming what is wrong, with the
+# file as it was and no question to Linear. completed, where a card that
+# merged nothing goes, is no move.
 case_linear_moves_refuses_what_a_team_cannot_map() {
   "$E" install >/dev/null
   saved_key; stub_linear
-  local move
-  for move in written-up approved started merged; do
-    refuses_moves "a team cannot map $move yet" ABC "$move" leave
-  done
+  refuses_moves "'completed' is not a move" ABC completed leave
   refuses_moves "'todo' is not a move" ABC todo leave
   refuses_moves 'The moves are written-up, approved, started, built, reviewed, prs-open and merged' ABC todo leave
   refuses_moves "'ABC-1' is not a Linear team key" ABC-1 prs-open leave
@@ -494,11 +562,12 @@ case_linear_moves_says_a_broken_map() {
 {"teams":{"ABC":{"colour":"red"}}}|its "teams" gives ABC "colour", which a team does not have: a team has "moves" alone
 {"teams":{"ABC":{"moves":"QA"}}}|its "teams" has ABC's "moves" as "QA", which is not an object like {"prs-open":"leave"}
 {"teams":{"ABC":{"moves":{"todo":"QA"}}}}|its "teams" maps ABC's "todo", which is not a move: the moves are written-up, approved, started, built, reviewed, prs-open and merged
-{"teams":{"ABC":{"moves":{"approved":"QA"}}}}|its "teams" maps ABC's approved, which a team cannot map yet: it can map built, reviewed and prs-open
+{"teams":{"ABC":{"moves":{"completed":"QA"}}}}|its "teams" maps ABC's "completed", which is not a move: the moves are written-up, approved, started, built, reviewed, prs-open and merged
 {"teams":{"ABC":{"moves":{"prs-open":5}}}}|its "teams" maps ABC's prs-open to 5, which is not the name of a status or leave
 {"teams":{"ABC":{"moves":{"prs-open":" "}}}}|its "teams" maps ABC's prs-open to " ", which is not the name of a status or leave
+{"teams":{"ABC":{"moves":{"approved":["Todo"]}}}}|its "teams" maps ABC's approved to ["Todo"], which is not the name of a status or leave
 EOF
-  settings_file '{"teams":{"ABC":{"moves":{"built":"Code Review","prs-open":"leave"}}},"profiles":{"build":{"effort":"high"}}}'
+  settings_file '{"teams":{"ABC":{"moves":{"written-up":"Needs Approval","approved":"Ready for Dev","started":"leave","built":"Code Review","prs-open":"leave"}}},"profiles":{"build":{"effort":"high"}}}'
   "$E" status >/dev/null || fail "status reported a file with a good map"
   "$E" profile ls >/dev/null || fail "profile ls refused a file with a good map"
 }
@@ -1305,6 +1374,232 @@ case_stack_needs_jq() {
   refuses_stack 'jq is not installed' on
 }
 
+# --- the update channel -----------------------------------------------------
+
+# Whether `ocnus channel` and its --json form both say the channel is $1
+# (release or next), the JSON naming the settings file and nothing else.
+channel_says() {
+  local want=$1 out
+  out=$("$E" channel 2>&1) || { fail "channel exited non-zero: $out"; return; }
+  case $out in "The channel is $want:"*) ;; *) fail "channel did not say the channel is $want: $out" ;; esac
+  out=$("$E" channel --json 2>&1) || { fail "channel --json exited non-zero: $out"; return; }
+  [ "$(printf '%s\n' "$out" | grep -c '')" = 1 ] || fail "channel --json is not one line: $out"
+  printf '%s' "$out" | jq -e --arg f "$(settings)" --arg v "$want" '.file == $f and .channel == $v and length == 2' >/dev/null ||
+    fail "channel --json does not say $want for $(settings): $out"
+}
+
+# Run `channel` with the arguments given, which it must refuse with a message
+# holding $1, leaving the settings file byte for byte as it was.
+refuses_channel() {
+  local want=$1 before out
+  shift
+  before=$(cksum < "$(settings)")
+  if out=$("$E" channel "$@" 2>&1); then fail "channel $* exited zero: $out"; fi
+  case $out in *"$want"*) ;; *) fail "channel $* did not say $want: $out" ;; esac
+  [ "$(cksum < "$(settings)")" = "$before" ] || fail "channel $* changed the file: $(cat "$(settings)")"
+}
+
+# The channel is release with no file, and with the file install makes,
+# which has no "channel" in it; update adds none either. Before this change
+# there was no channel, and `ocnus channel` printed the help.
+case_channel_is_release_by_default() {
+  channel_says release
+  [ ! -e "$(settings)" ] || fail "channel made the file"
+  "$E" install >/dev/null
+  channel_says release
+  jq -e 'has("channel") | not' "$(settings)" >/dev/null || fail "install wrote \"channel\": $(cat "$(settings)")"
+  "$E" update --no-pull >/dev/null || fail "update exited non-zero"
+  channel_says release
+  jq -e 'has("channel") | not' "$(settings)" >/dev/null || fail "update wrote \"channel\": $(cat "$(settings)")"
+  case $("$E" help 2>&1) in
+    *'ocnus channel [release|next|--json]'*) ;;
+    *) fail "the help does not name ocnus channel" ;;
+  esac
+}
+
+# next and release set "channel" in the file, and say what update installs
+# now, and every other setting stays as it was.
+case_channel_next_and_release_keep_the_rest() {
+  "$E" install >/dev/null
+  "$E" profile set build effort high >/dev/null || fail "could not set the build's effort to start from"
+  "$E" linear archive on >/dev/null || fail "could not turn archiving on to start from"
+  "$E" tests queue >/dev/null || fail "could not have the test runs queue to start from"
+  "$E" approval --breakdown off >/dev/null || fail "could not turn the breakdown approval off to start from"
+  "$E" chain off >/dev/null || fail "could not turn the chain off to start from"
+  "$E" stack on >/dev/null || fail "could not turn stacking on to start from"
+  "$E" billing api >/dev/null || fail "could not set billing to api to start from"
+  local before
+  before=$(jq -c '{profiles, archive, tests, approval, chain, stack, billing}' "$(settings)")
+  out=$("$E" channel next) || fail "channel next exited non-zero: $out"
+  case $out in "The channel is next now. The next ocnus update installs the latest merge build, @johngaynor/ocnus@next."*) ;; *) fail "channel next did not say the channel is next: $out" ;; esac
+  [ "$(jq -c '.channel' "$(settings)")" = '"next"' ] || fail "the file does not hold \"channel\": \"next\": $(cat "$(settings)")"
+  [ "$(jq -c '{profiles, archive, tests, approval, chain, stack, billing}' "$(settings)")" = "$before" ] || fail "channel next changed the rest: $(cat "$(settings)")"
+  channel_says next
+  case $("$E" channel) in *'Go back to the latest release with: ocnus channel release'*) ;; *) fail "channel, on next, does not say how to go back: $("$E" channel)" ;; esac
+  out=$("$E" channel release) || fail "channel release exited non-zero: $out"
+  case $out in "The channel is release now. The next ocnus update installs the latest release, @johngaynor/ocnus@latest"*) ;; *) fail "channel release did not say the channel is release: $out" ;; esac
+  [ "$(jq -c '.channel' "$(settings)")" = '"release"' ] || fail "the file does not hold \"channel\": \"release\": $(cat "$(settings)")"
+  [ "$(jq -c '{profiles, archive, tests, approval, chain, stack, billing}' "$(settings)")" = "$before" ] || fail "channel release changed the rest: $(cat "$(settings)")"
+  channel_says release
+  case $("$E" channel) in *'Switch to the latest merge build with: ocnus channel next'*'once, without changing the channel: ocnus update --next'*) ;;
+    *) fail "channel, on release, does not say how to switch, or how to take one merge build: $("$E" channel)" ;; esac
+  "$E" profile ls >/dev/null || fail "profile ls exited non-zero after the changes"
+  archive_says on
+  tests_says queue
+  approval_says off
+  chain_says off
+  stack_says on
+  billing_says api
+}
+
+# With no file yet, setting it makes one, with every profile on the
+# defaults.
+case_channel_next_makes_a_missing_file() {
+  "$E" channel next >/dev/null || fail "channel next exited non-zero with no file"
+  [ "$(jq -c '.channel' "$(settings)" 2>&1)" = '"next"' ] || fail "the file made does not hold \"channel\": \"next\": $(cat "$(settings)" 2>&1)"
+  [ "$(all_values)" = "$(printf '%s\n' 'build opus xhigh' 'research opus xhigh' 'reviewer opus xhigh' 'verifier opus xhigh' 'write-up opus xhigh')" ] ||
+    fail "the file made does not name every profile on the defaults: $(cat "$(settings)" 2>&1)"
+  channel_says next
+}
+
+# Anything but release, next or --json, or nothing, is refused, naming what
+# it takes, and the file is left as it was.
+case_channel_refuses_anything_else() {
+  "$E" install >/dev/null
+  local takes='release or next' v
+  for v in Next NEXT Release latest beta stable on off true '' --next --release json --JSON 'next release'; do refuses_channel "$takes" "$v"; done
+  refuses_channel 'usage: ocnus channel' next release
+  refuses_channel 'usage: ocnus channel' next --json
+  refuses_channel 'usage: ocnus channel' --json next
+  refuses_channel 'usage: ocnus channel' --json --json
+  refuses_channel 'usage: ocnus channel' release extra
+  "$E" channel next >/dev/null
+  refuses_channel "$takes" yes
+  [ "$(jq -c '.channel' "$(settings)")" = '"next"' ] || fail "a refusal undid the setting: $(cat "$(settings)")"
+}
+
+# A "channel" that is not release or next makes the file not valid
+# settings: channel, channel --json and status say so, and nothing mends it
+# on top.
+case_channel_says_a_broken_value() {
+  stub_core
+  "$E" install >/dev/null
+  local body want plain
+  while IFS='|' read -r body want; do
+    settings_file "$body"
+    if out=$("$E" channel 2>&1); then fail "channel exited zero with the file '$body': $out"; continue; fi
+    case $out in *"$(settings) is not valid settings: $want"*) ;; *) fail "the file '$body' did not give '$want': $out" ;; esac
+    plain=$out
+    if out=$("$E" channel --json 2>&1); then fail "channel --json exited zero with the file '$body': $out"; fi
+    [ "$out" = "$plain" ] || fail "channel --json did not refuse the file '$body' as channel does: $out"
+    if out=$("$E" status 2>&1); then fail "status exited zero with the file '$body'"; fi
+    case $out in *"problem    $(settings) is not valid settings: $want"*) ;; *) fail "status did not report '$want': $out" ;; esac
+    refuses_channel "$want" next
+  done <<'EOF'
+{"channel":"Next"}|its "channel" is "Next", which is not release or next
+{"channel":"latest","profiles":{}}|its "channel" is "latest", which is not release or next
+{"channel":true}|its "channel" is true, which is not release or next
+{"channel":null}|its "channel" is null, which is not release or next
+{"channel":{"tag":"next"}}|its "channel" is {"tag":"next"}, which is not release or next
+EOF
+  settings_file '{"channel":"next","stack":true,"chain":false,"archive":true,"tests":"queue","profiles":{"build":{"effort":"high"}}}'
+  "$E" status >/dev/null || fail "status reported a file with \"channel\": \"next\""
+  "$E" profile ls >/dev/null || fail "profile ls refused a file with \"channel\": \"next\""
+  archive_says on
+  tests_says queue
+  chain_says off
+  stack_says on
+  channel_says next
+}
+
+case_channel_needs_jq() {
+  "$E" install >/dev/null
+  hide_cmd jq
+  out=$("$E" channel 2>&1) && fail "channel exited zero without jq: $out"
+  case $out in *"jq is not installed"*) ;; *) fail "did not say jq is missing: $out" ;; esac
+  out=$("$E" channel --json 2>&1) && fail "channel --json exited zero without jq: $out"
+  case $out in *"jq is not installed"*) ;; *) fail "--json did not say jq is missing: $out" ;; esac
+  refuses_channel 'jq is not installed' next
+}
+
+# A clone updates with git pull, so the channel has no effect there:
+# channel, and channel next and release, still show and set it, and say so.
+# An npm install, which has no .git, says nothing of a clone. --json says the
+# same either way.
+case_channel_on_a_clone_says_it_has_no_effect() {
+  local clone='a clone of ocnus, which ocnus update pulls with git, so the channel has no effect here' args
+  "$E" install >/dev/null
+  for args in '' next release; do
+    # shellcheck disable=SC2086
+    out=$("$E" channel $args 2>&1) || fail "channel $args exited non-zero on a clone: $out"
+    case $out in *"$clone"*) ;; *) fail "channel $args did not say it has no effect on a clone: $out" ;; esac
+  done
+  out=$("$E" channel --json 2>&1)
+  case $out in *clone*) fail "channel --json spoke of a clone: $out" ;; esac
+  rmdir "$REPO/.git"
+  for args in '' next release; do
+    # shellcheck disable=SC2086
+    out=$("$E" channel $args 2>&1) || fail "channel $args exited non-zero on an npm install: $out"
+    case $out in *clone*) fail "channel $args spoke of a clone on an npm install: $out" ;; esac
+  done
+  channel_says release
+}
+
+# --- a write that fails -----------------------------------------------------
+
+# Run each of the nine commands that write the settings file, from the file
+# `install` made, which holds none of the values they set, and check that
+# each one's write fails as it must: the command exits non-zero, saying
+# "could not change <file>, so it is as it was.", and leaves the file byte
+# for byte as it was, with no temporary file beside it. $1 says what made
+# the writes fail, for the messages.
+every_write_fails() {
+  local why=$1 args before out f
+  for args in 'approval --breakdown off' 'linear archive on' 'billing api' 'chain off' 'channel next' \
+    'linear moves ABC prs-open leave' 'profile set build effort high' 'stack on' 'tests queue'; do
+    before=$(file_sum "$(settings)")
+    # shellcheck disable=SC2086
+    if out=$("$E" $args 2>&1); then fail "$args exited zero $why: $out"; fi
+    case $out in
+      *"could not change $(settings), so it is as it was."*) ;;
+      *) fail "$args did not say it could not change the file $why: $out" ;;
+    esac
+    [ "$(file_sum "$(settings)")" = "$before" ] || fail "$args changed the file $why: $(cat "$(settings)" 2>&1)"
+    for f in "$(settings)".ocnus.*; do [ ! -e "$f" ] || fail "$args left $f behind $why"; done
+  done
+}
+
+# Each setter checks what the new file holds, with a check of its own,
+# before it takes the old one's place. A jq that hands the file back as it
+# was for each command's change, and is the real jq for every other call,
+# makes a new file that still holds the old value, which each check must
+# catch.
+case_every_setter_checks_the_file_it_wrote() {
+  "$E" install >/dev/null
+  { printf '#!/usr/bin/env bash\nreal=%q\n' "$(command -v jq)"; cat <<'EOF'; } > "$TMP/bin/jq"
+for a in "$@"; do
+  case $a in
+    '.approval.breakdown = $on' | '.archive = $on' | '.billing = $v' | '.chain = $on' | '.channel = $v' | \
+      '.profiles[$p][$f] = $v' | '.stack = $on' | '.tests = $v' | *'.teams[$team].moves[$move] = $to'*) exec cat ;;
+  esac
+done
+exec "$real" "$@"
+EOF
+  chmod +x "$TMP/bin/jq"
+  every_write_fails 'with a change that changed nothing'
+}
+
+# A new file that cannot be written beside the settings file, as in a folder
+# that cannot be written, fails each write the same way.
+case_every_setter_leaves_the_file_when_it_cannot_write() {
+  "$E" install >/dev/null
+  chmod 500 "$HOME/.config/ocnus"
+  # As root the folder can still be written, so there is nothing to test.
+  if [ -w "$HOME/.config/ocnus" ]; then chmod 700 "$HOME/.config/ocnus"; return; fi
+  every_write_fails 'in a folder it cannot write'
+  chmod 700 "$HOME/.config/ocnus"
+}
+
 # --- in Herdr ---------------------------------------------------------------
 
 # The default layout puts the settings button at the right end of the tab
@@ -1328,9 +1623,10 @@ case_layouts_place_agent_settings() {
 }
 
 # The mod holds no rules: it reads what ocnus lists, choices included,
-# and the breakdown approval, the chain, archiving, the tests setting, billing
-# and stacking, each with its own --json, and changes a value with ocnus. It reads no file: the
-# settings file is ocnus's to read and write.
+# and the breakdown approval, the chain, archiving, the tests setting, billing,
+# stacking, host recording and the update channel, each with its own --json,
+# and changes a value with ocnus. It reads no file: the settings file is
+# ocnus's to read and write.
 case_agent_settings_mod_asks_ocnus() {
   local f=$ROOT/herdr/mods/agent-settings/main.js want
   [ -f "$f" ] || { fail "there is no herdr/mods/agent-settings/main.js"; return; }
@@ -1341,7 +1637,9 @@ case_agent_settings_mod_asks_ocnus() {
     '["tests", "share"]' '["tests", "queue"]' \
     '["billing", "--json"]' '["billing", "api"]' '["billing", "subscription"]' \
     '["chain", "--json"]' '["chain", "on"]' '["chain", "off"]' \
-    '["stack", "--json"]' '["stack", "on"]' '["stack", "off"]'; do
+    '["stack", "--json"]' '["stack", "on"]' '["stack", "off"]' \
+    '["host", "--json"]' '["host", "on"]' '["host", "off"]' \
+    '["channel", "--json"]' '["channel", "release"]' '["channel", "next"]'; do
     grep -qF -- "$want" "$f" || fail "main.js does not use $want"
   done
   # Its code, without comments or the sample `herdr-app check` draws.
@@ -1353,12 +1651,132 @@ case_agent_settings_mod_asks_ocnus() {
   # It runs a command only in ocnus(): ocnus, and readlink to find
   # the copy it is linked from, and nothing else.
   local runner rest runs
-  runner=$(printf '%s\n' "$code" | awk '/^  async ocnus\(args\) \{/{ on = 1 } on { print } on && /^  }/{ exit }')
+  runner=$(printf '%s\n' "$code" | awk '/^  async ocnus\(args[,)]/{ on = 1 } on { print } on && /^  }/{ exit }')
   [ -n "$runner" ] || { fail "main.js has no ocnus(args)"; return; }
-  rest=$(printf '%s\n' "$code" | awk '/^  async ocnus\(args\) \{/{ on = 1 } !on { print } on && /^  }/{ on = 0 }')
+  rest=$(printf '%s\n' "$code" | awk '/^  async ocnus\(args[,)]/{ on = 1 } !on { print } on && /^  }/{ on = 0 }')
   case $rest in *'exec('*) fail "main.js runs a command outside ocnus(): $(printf '%s\n' "$rest" | grep -F 'exec(')" ;; esac
   runs=$(printf '%s\n' "$runner" | grep -o 'exec([^,]*' | grep -vx 'exec(tried' | grep -vx 'exec(this\.cmd' | grep -vx 'exec("readlink"')
   [ -z "$runs" ] || fail "ocnus() runs something other than ocnus: $runs"
+}
+
+# The entry of SETTINGS in the agent settings mod whose key is $1, from its
+# key to the line that closes it.
+setting_entry() {
+  awk -v key="$1" '
+    /^const SETTINGS = \[/ { in_settings = 1; next }
+    in_settings && /^\];/ { exit }
+    in_settings && $0 ~ "^    key: \"" key "\"," { on = 1 }
+    on { print }
+    on && /^  },?$/ { exit }' "$ROOT/herdr/mods/agent-settings/main.js"
+}
+
+# `host off` waits for a running recorder to stop for longer than the mod
+# gives a command by default, so the host row carries a timeout of its own,
+# longer than that wait, and toggle() hands it to ocnus(), which runs the
+# command with it. The wait is read from host_stop in cli/lib/host.sh, which
+# host_off calls: its number of tries times the sleep between them.
+case_agent_settings_host_row_waits_for_host_off() {
+  local f=$ROOT/herdr/mods/agent-settings/main.js entry off tries pause wait timeout runner toggle
+  [ -f "$f" ] || { fail "there is no herdr/mods/agent-settings/main.js"; return; }
+  entry=$(setting_entry host)
+  [ -n "$entry" ] || { fail "main.js's SETTINGS has no host entry"; return; }
+  off=$(awk '/^host_off\(\) \{/{ on = 1 } on { print } on && /^}/{ exit }' "$ROOT/cli/lib/host.sh")
+  printf '%s\n' "$off" | grep -q '^ *host_stop ||' || { fail "host off does not stop the recorder with host_stop: $off"; return; }
+  off=$(awk '/^host_stop\(\) \{/{ on = 1 } on { print } on && /^}/{ exit }' "$ROOT/cli/lib/host.sh")
+  tries=$(printf '%s\n' "$off" | sed -n 's/.*"$tries" -le \([0-9][0-9]*\).*/\1/p')
+  pause=$(printf '%s\n' "$off" | sed -n 's/^ *sleep \([0-9.][0-9.]*\)$/\1/p')
+  [ -n "$tries" ] && [ -n "$pause" ] || { fail "could not read how long host off waits for the recorder: $off"; return; }
+  wait=$(awk -v n="$tries" -v s="$pause" 'BEGIN { printf "%d", n * s * 1000 }')
+  timeout=$(printf '%s\n' "$entry" | sed -n 's/^ *timeout: \([0-9][0-9]*\),$/\1/p')
+  [ -n "$timeout" ] || { fail "the host entry carries no timeout: $entry"; return; }
+  [ "$timeout" -gt "$wait" ] || fail "the host entry's timeout, ${timeout}ms, is not longer than host off's wait, ${wait}ms"
+  runner=$(awk '/^  async ocnus\(args[,)]/{ on = 1 } on { print } on && /^  }/{ exit }' "$f")
+  case $runner in "  async ocnus(args, timeout = TIMEOUT_MS) {"*) ;; *) fail "ocnus() takes no timeout, with TIMEOUT_MS when none is given: $runner" ;; esac
+  [ "$(printf '%s\n' "$runner" | grep -c 'exec(tried, args, { timeout })\|exec(this\.cmd, args, { timeout })')" = 2 ] ||
+    fail "ocnus() does not run ocnus with the timeout it was given: $runner"
+  toggle=$(awk '/^  toggle\(setting, to, cx\) \{/{ on = 1 } on { print } on && /^  }/{ exit }' "$f")
+  case $toggle in *'this.ocnus(to.set, setting.timeout)'*) ;; *) fail "toggle() does not hand the setting's timeout to ocnus(): $toggle" ;; esac
+}
+
+# The host row marks what `host --json` says: its value() reads the one key
+# that JSON has, and the value whose `is` is what it prints, off and then
+# on, is the one labelled so and set with the command of that name. So the
+# row shows off before `host on`, on after it, and off after `host off`.
+case_agent_settings_host_row_marks_what_host_json_says() {
+  local entry out key state
+  entry=$(setting_entry host)
+  [ -n "$entry" ] || { fail "main.js's SETTINGS has no host entry"; return; }
+  rm -rf "$(host_dir)"
+  for state in off on; do
+    [ "$state" = off ] || mkdir -p "$(host_dir)"
+    out=$("$E" host --json 2>&1) || { fail "host --json exited non-zero: $out"; return; }
+    key=$(printf '%s' "$out" | jq -r 'keys | join(" ")' 2>&1)
+    [ "$key" = host ] || { fail "host --json has keys '$key', not host alone: $out"; return; }
+    case $entry in *"value: (got) => got?.$key,"*) ;; *) fail "the host entry's value() does not read .$key from host --json: $entry" ;; esac
+    [ "$(printf '%s' "$out" | jq -r '.host')" = "$state" ] || fail "host --json did not say $state: $out"
+    case $entry in
+      *"{ is: \"$state\", label: \"$state\", set: [\"host\", \"$state\"] },"*) ;;
+      *) fail "the host entry has no value whose is is \"$state\", what host --json says, labelled $state and set with host $state: $entry" ;;
+    esac
+  done
+}
+
+# The channel row marks what `channel --json` says: its value() reads the
+# channel from that JSON, and the value whose `is` is what it prints, release
+# with no file and then next, is the one labelled so and set with the command
+# of that name. A click on a value runs that command, and `ocnus channel` then
+# says the same as the row marks: release, next once it is set, and release
+# again. The row is named Update channel, its chip Channel.
+case_agent_settings_channel_row_marks_what_channel_json_says() {
+  local entry out state line
+  entry=$(setting_entry channel)
+  [ -n "$entry" ] || { fail "main.js's SETTINGS has no channel entry"; return; }
+  case $entry in *'name: "Update channel",'*'chip: "Channel",'*) ;; *) fail "the channel entry is not named Update channel, with the chip Channel: $entry" ;; esac
+  case $entry in *'read: ["channel", "--json"],'*'value: (got) => got?.channel,'*) ;;
+    *) fail "the channel entry does not read .channel from channel --json: $entry" ;; esac
+  for state in release next release; do
+    if [ -e "$(settings)" ]; then
+      "$E" channel "$state" >/dev/null || { fail "channel $state exited non-zero"; return; }
+    fi
+    out=$("$E" channel --json 2>&1) || { fail "channel --json exited non-zero: $out"; return; }
+    [ "$(printf '%s' "$out" | jq -r '.channel')" = "$state" ] || fail "channel --json did not say $state: $out"
+    case $("$E" channel 2>&1) in "The channel is $state:"*) ;; *) fail "channel did not say $state, as the row marks: $("$E" channel 2>&1)" ;; esac
+    line=$(printf '%s\n' "$entry" | grep -F "{ is: \"$state\", label: \"$state\",")
+    case $line in *"set: [\"channel\", \"$state\"] },") ;;
+      *) fail "the channel entry has no value whose is is \"$state\", what channel --json says, labelled $state and set with channel $state: $entry" ;; esac
+    # The first pass reads the default, with no file; the next ones set it.
+    [ -e "$(settings)" ] || "$E" install >/dev/null
+  done
+  # The last setting in the popup, and the last chip on the strip.
+  [ "$(awk '/^const SETTINGS = \[/{ on = 1; next } on && /^\];/{ exit } on && /^    key: "/{ k = $0 } END { print k }' "$ROOT/herdr/mods/agent-settings/main.js")" = '    key: "channel",' ] ||
+    fail "the channel is not the last entry of SETTINGS"
+}
+
+# The host row's name says, on hover, that turning recording off deletes
+# every reading, since `host off` deletes the host folder.
+case_agent_settings_host_row_warns_off_deletes_every_reading() {
+  local entry hint
+  entry=$(setting_entry host)
+  [ -n "$entry" ] || { fail "main.js's SETTINGS has no host entry"; return; }
+  hint=$(printf '%s\n' "$entry" | sed -n 's/^ *hint: "\(.*\)",$/\1/p')
+  [ -n "$hint" ] || { fail "the host entry has no hint: $entry"; return; }
+  case $hint in *[Tt]urning\ it\ off\ deletes\ every\ reading*) ;; *) fail "the host entry's hint does not say turning it off deletes every reading: $hint" ;; esac
+  case $entry in *'name: "Host recording",'*) ;; *) fail "the host entry is not named Host recording: $entry" ;; esac
+}
+
+# The popup is tall enough for every row without scrolling: HEIGHT counts
+# the header, a row for each profile in SAMPLE and one for each entry of
+# SETTINGS, and a 1px gap between each two of the body's children, which are
+# those rows but the header, the divider and the line of error.
+case_agent_settings_popup_fits_every_row() {
+  local f=$ROOT/herdr/mods/agent-settings/main.js profiles settings rows want
+  [ -f "$f" ] || { fail "there is no herdr/mods/agent-settings/main.js"; return; }
+  profiles=$(awk '/^const SAMPLE = /{ on = 1 } on && /^  profiles: \[/{ p = 1; next } p && /^  \],/{ exit } p && /^    \{ name: "/{ n++ } END { print n + 0 }' "$f")
+  settings=$(awk '/^const SETTINGS = \[/{ on = 1; next } on && /^\];/{ exit } on && /^    key: "/{ n++ } END { print n + 0 }' "$f")
+  [ "$profiles" -gt 0 ] && [ "$settings" -gt 0 ] || { fail "could not count SAMPLE's profiles ($profiles) or SETTINGS ($settings)"; return; }
+  rows=$((1 + profiles + settings))
+  want="const HEIGHT = $rows * ROW + DIVIDER + $rows * 1 + ERROR_LINE + 2 * 4;"
+  grep -qxF -- "$want" "$f" || fail "HEIGHT does not count $rows rows, $profiles profiles and $settings settings with the header, and their gaps: want '$want', have '$(grep '^const HEIGHT' "$f")'"
 }
 
 # The button is a cog, not the word "Agents": an SVG of the mod's own, with
@@ -1382,4 +1800,296 @@ case_agent_settings_button_is_a_cog() {
   jq -e '.title == "Ocnus settings"' "$dir/mod.json" >/dev/null 2>&1 ||
     fail "mod.json is not titled Ocnus settings: $(cat "$dir/mod.json" 2>&1)"
   grep -qF '"Ocnus settings"' "$dir/main.js" || fail "the popup's header does not read Ocnus settings"
+}
+
+# --- the strip on vibe ------------------------------------------------------
+
+# The settings mod's strip, vibe's banner strip right of the Ocnus banner,
+# which shows a row for each profile where it has room. Which face it shows
+# is worked out in fit.js, which imports nothing, so node runs it here. What
+# main.js draws is read from its source, since only Herdr can run it.
+AGENT_SETTINGS=$ROOT/herdr/mods/agent-settings
+
+# node, which runs fit.js: the binary of the one on the PATH the run starts
+# with, as test/memory.sh finds it, since setup narrows the PATH to /usr/bin
+# and /bin. Empty when there is no node.
+NODE=$(node -p 'process.execPath' 2>/dev/null) || NODE=
+
+# strip_fit_js <checks>: what node prints for the checks, which are
+# JavaScript run after the settings mod's fit.js as one module, so they call
+# what it exports by name. vibe.json is in them as layout. Fails, saying why,
+# when there is no node or no fit.js.
+strip_fit_js() {
+  [ -n "$NODE" ] ||
+    { echo "there is no node on the PATH the tests started with, and it takes one to run fit.js"; return 1; }
+  [ -f "$AGENT_SETTINGS/fit.js" ] || { echo "there is no herdr/mods/agent-settings/fit.js"; return 1; }
+  {
+    cat "$AGENT_SETTINGS/fit.js"
+    printf '\n%s\n%s\n' 'const layout = JSON.parse(process.env.FIT_LAYOUT);' "$1"
+  } | FIT_LAYOUT=$(cat "$ROOT/herdr/layouts/vibe.json") "$NODE" --input-type=module 2>&1
+}
+
+# The function $2 of the mod's main.js, from its first line, which reads $1,
+# to the line that closes it, without the lines that are comments.
+settings_function() {
+  awk -v head="$1" 'index($0, head) == 1 { on = 1 } on && !/^ *\/\// { print } on && /^  }$/ { exit }' "$AGENT_SETTINGS/main.js"
+}
+
+# The strip shows the rows and the cog where it has room for them, and the
+# cog alone where it has not: medium from the least width medium needs, and
+# narrow below it, so that a column dragged wider or narrower steps up or
+# down there, and only there. What medium needs is the sum of what the strip
+# draws: the line after the banner and 8px after it, each row's name, model
+# and effort, 62, 112 and 70px with 6px between, 8px, the cog's 44px and the
+# 10px after it, 327px. With vibe's 190px banner, the right column shows the
+# rows from 517px. Narrow needs the cog and the room after it. A width not
+# known yet is narrow. The five rows, 20px with 2px between, are 108px,
+# which fits the strip's 121px less the line under it. Wide, the chips'
+# face, comes after medium, from the width the case after this one checks.
+case_agent_settings_strip_fits_its_width() {
+  local out want
+  out=$(strip_fit_js '
+    const s = STRIP;
+    console.log(JSON.stringify(s));
+    const sum = s.line + s.margin + s.name + s.gap + s.model + s.gap + s.effort + s.margin + s.cog + s.end;
+    console.log(need("medium"), need("medium") === sum, need("narrow"), need("narrow") === s.cog + s.end, need("bigger"));
+    console.log(face(need("medium")), face(need("medium") - 0.5), face(need("narrow")), face(0), face(null), face(undefined), face(NaN), face(need("wide") - 0.5));
+    let last = 0, steps = [];
+    for (let w = 0; w <= 1200; w += 0.5) {
+      const at = FACES.indexOf(face(w));
+      if (at < last) steps.push(`down at ${w}`);
+      if (at > last) steps.push(`${face(w)} at ${w}`);
+      last = at;
+    }
+    console.log(steps.join(" "));
+    const nodes = (n) => [n, ...(n.children ?? []).flatMap(nodes)];
+    const banner = nodes(layout).find((n) => n.id === "ocnus-banner");
+    console.log(tall(5), tall(5) <= 121 - 1, tall(1), tall(0), banner.size.px + need("medium"));') ||
+    { fail "$out"; return; }
+  want='{"line":1,"margin":8,"row":20,"rowGap":2,"name":62,"model":112,"effort":70,"gap":6,"cog":44,"end":10,"chip":88,"chipRow":30,"chipGap":4,"columns":3,"chipRows":3}
+327 true 54 true Infinity
+medium narrow narrow narrow narrow narrow narrow medium
+medium at 327 wide at 564
+108 true 20 0 517'
+  [ "$out" = "$want" ] || fail "fit.js does not pick the strip's face as it should (< is wanted, > is what it gave):
+$(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
+  ! grep -qE '^import |require\(|process\.' <<<"$(grep -v '^ *//' "$AGENT_SETTINGS/fit.js")" ||
+    fail "fit.js imports something, or reads the process it runs in, so node cannot run it as Herdr does"
+}
+
+# Where the strip has room for the rows and the chips, it shows both, and no
+# cog: wide, from the least width wide needs, which is the sum of what it
+# draws: medium's line, rows and room around them, a second line with 8px
+# after it, the grid of chips, and the 10px at the right end, 564px. The grid
+# is 3 columns of 88px chips with 4px between, 272px, and 3 rows of 30px
+# with 4px between, 98px, which fits the strip's 121px less the line under
+# it. Its 9 places hold a chip for each of the settings main.js lists, eight
+# today. With vibe's 190px banner, the right column shows the chips from
+# 754px, which is about the 750px LAB-313 asks for.
+case_agent_settings_strip_wide_fits_its_width() {
+  local count out want
+  count=$(awk '/^const SETTINGS = \[/{ on = 1; next } on && /^\];/{ exit } on && /^    key: "/{ n++ } END { print n + 0 }' "$AGENT_SETTINGS/main.js")
+  out=$(strip_fit_js "
+    const s = STRIP, count = $count;
+    const grid = s.columns * s.chip + (s.columns - 1) * s.chipGap;
+    const high = s.chipRows * s.chipRow + (s.chipRows - 1) * s.chipGap;
+    const sum = s.line + s.margin + ROWS + s.margin + s.line + s.margin + grid + s.end;
+    console.log(GRID, GRID === grid, GRID_TALL, GRID_TALL === high, GRID_TALL <= 121 - 1);
+    console.log(need('wide'), need('wide') === sum, need('wide') > need('medium'));
+    console.log(face(need('wide')), face(need('wide') - 0.5), face(need('wide') + 1000));
+    console.log(count, s.columns * s.chipRows >= count, s.columns * (s.chipRows - 1) < count);
+    const nodes = (n) => [n, ...(n.children ?? []).flatMap(nodes)];
+    const banner = nodes(layout).find((n) => n.id === 'ocnus-banner');
+    console.log(banner.size.px + need('wide'));") ||
+    { fail "$out"; return; }
+  want='272 true 98 true true
+564 true true
+wide medium wide
+8 true true
+754'
+  [ "$out" = "$want" ] || fail "fit.js does not fit the chips as it should (< is wanted, > is what it gave):
+$(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
+}
+
+# vibe gives the mod props { strip: true }, and the strip draws the face
+# fit.js gives for its width, which it measures on its root: Herdr gives it
+# in window px, which the zoom turns into the layout's. On medium, the cog
+# opens the popup with the settings alone, which has no profile rows and is
+# shorter; on narrow, as on default, it opens the whole popup, at its whole
+# height. The popup's header has no hint of a profile's columns over the
+# settings alone.
+case_agent_settings_strip_picks_its_face() {
+  local f=$AGENT_SETTINGS/main.js part want from
+  [ -f "$f" ] || { fail "there is no herdr/mods/agent-settings/main.js"; return; }
+  from=$(grep -v '^ *//' "$f" | sed -n 's/^import .* from "\(.*\)";$/\1/p' | LC_ALL=C sort | tr '\n' ' ')
+  [ "$from" = './fit.js gpui-base gpui-kit herdr ' ] ||
+    fail "main.js imports from something other than Herdr's modules and fit.js: $from"
+  part=$(settings_function '  render() {')
+  case $part in *'if (given.menu) return this.menu(this, "menu");'*'if (given.strip) return this.strip({ list: this.list, values: this.values, busy: this.changing, error: this.unlisted }, face(this.width), "strip");'*'return this.bar();'*) ;;
+    *) fail "render() does not draw the popup for props.menu, the strip at the face its width gives for props.strip, and the tab bar's button otherwise: $part" ;; esac
+  part=$(settings_function '  strip(s, shown, key) {')
+  [ -n "$part" ] || { fail "main.js has no strip(s, shown, key)"; return; }
+  for want in '.on_size_change((size, cx) => {' 'const width = size.width / (Number(settings().zoom) || 1);' \
+    'if (face(width) !== was) cx.notify();' '.when(!wide, (el) => el.child(this.button()));' '.bg(t.chrome).border_b(1).border_color(t.border)'; do
+    case $part in *"$want"*) ;; *) fail "strip() does not have: $want" ;; esac
+  done
+  part=$(settings_function '  popup() {')
+  case $part in *'if (props()?.strip && face(this.width) === "medium") {'*'height: SETTINGS_HEIGHT, props: { menu: true, only: "settings" } };'*'height: HEIGHT, props: { menu: true } };'*) ;;
+    *) fail "popup() does not open the settings alone on a medium strip, and the whole popup at HEIGHT otherwise: $part" ;; esac
+  grep -qF '.on_click(() => openOverlay(this.popup()))' <<<"$(settings_function '  button() {')" ||
+    fail "the cog does not open the popup popup() gives"
+  grep -qF 'const SETTINGS_HEIGHT = (1 + SETTINGS.length) * ROW + SETTINGS.length * 1 + ERROR_LINE + 2 * 4;' "$f" ||
+    fail "the popup with the settings alone is not as tall as its header and its rows"
+  part=$(settings_function '  menu(s, key) {')
+  case $part in *'const alone = s.only === "settings";'*'if (!alone) {'*'items.push(this.row(p, s.busy, key, t));'*'}'*'this.settingRow('*) ;;
+    *) fail "menu() does not leave the profile rows out of the settings alone: $part" ;; esac
+  case $part in *'picked || alone ? "" : "model · effort"'*) ;; *) fail "menu()'s header hints at a profile's columns over the settings alone" ;; esac
+  grep -qF 'this.only = given.menu && given.only === "settings" ? "settings" : null;' "$f" ||
+    fail "init() does not take only from the popup's props"
+}
+
+# The strip has a row for each profile ocnus lists, in its order, and names
+# none itself: 20px tall with 2px between them, the name, which says on
+# hover what starts on it, as in the popup, then the model and the effort.
+# A click on either opens the popup at the pointer with its choices, which
+# the popup reads with `profile ls --json` and sets with `profile set`, as it
+# does from its own rows. A pick closes it, and a refusal shows in it, in
+# ocnus's words, with the choices still there. Each change, from any copy,
+# adds one to a shared value, and the strip reads again when it sees a new
+# one, and every 30 seconds while the window can be seen, so it and `ocnus
+# profile ls` agree. When ocnus cannot read the profiles, what it said is in
+# place of the rows, on one line.
+case_agent_settings_strip_rows_set_a_profile() {
+  local f=$AGENT_SETTINGS/main.js part want
+  [ -f "$f" ] || { fail "there is no herdr/mods/agent-settings/main.js"; return; }
+  part=$(settings_function '  strip(s, shown, key) {')
+  for want in 'const profiles = s.list?.profiles ?? [];' \
+    'v_flex().w(ROWS).flex_none().gap(STRIP.rowGap).children(profiles.map((p) => this.stripRow(p, key, t)))' \
+    '.truncate().text_color(t.blocked).tooltip(s.error).child(line);' 'const line = s.error.split("\n").join(" ");'; do
+    case $part in *"$want"*) ;; *) fail "strip() does not have: $want" ;; esac
+  done
+  part=$(settings_function '  stripRow(p, key, t) {')
+  [ -n "$part" ] || { fail "main.js has no stripRow(p, key, t)"; return; }
+  for want in '.h(STRIP.row).flex_none().gap(STRIP.gap)' '.w(STRIP.name)' '.tooltip(p.for ? `Runs ${p.for}` : p.name)' \
+    'this.box(p, "model", STRIP.model, STRIP.row, false, key, t, () => this.pick(p, "model"))' \
+    'this.box(p, "effort", STRIP.effort, STRIP.row, false, key, t, () => this.pick(p, "effort"))'; do
+    case $part in *"$want"*) ;; *) fail "stripRow() does not have: $want" ;; esac
+  done
+  grep -qF '.tooltip(p.for ? `Runs ${p.for}` : p.name)' <<<"$(settings_function '  row(p, busy, key, t) {')" ||
+    fail "the popup's row no longer has the hover text the strip's row repeats"
+  part=$(settings_function '  pick(p, field) {')
+  case $part in *'mod: "agent-settings", kind: "popup"'*'props: { menu: true, picking: { profile: p.name, field } },'*) ;;
+    *) fail "pick() does not open the popup with the choices for the value clicked: $part" ;; esac
+  case $part in *'at:'*) fail "pick() opens the popup somewhere other than at the pointer: $part" ;; esac
+  part=$(settings_function '  set(profile, field, value, cx) {')
+  for want in 'if (!this.picker) this.picking = null;' 'if (this.picker && !this.busy) closeOverlay(this.overlay);' \
+    'if (!failed) this.changed();' 'if (!failed && this.picker) {' 'closeOverlay(this.overlay);' 'this.error = failed ?? unread;'; do
+    case $part in *"$want"*) ;; *) fail "set() does not have: $want" ;; esac
+  done
+  grep -qF 'if (!failed) this.changed();' <<<"$(settings_function '  toggle(setting, to, cx) {')" ||
+    fail "toggle() does not tell the other copies of a change"
+  grep -qF '.when(Boolean(picked) && !s.picker, ' <<<"$(settings_function '  menu(s, key) {')" ||
+    fail "the popup the strip opens for one value has a way back to a list it does not show"
+  for want in 'const STAMP = "agent-settings";' 'const LOOK_MS = 1000;' 'const READ_MS = 30000;' \
+    'setShared(STAMP, (Number(shared(STAMP)) || 0) + 1);' 'cx.timer.every(LOOK_MS, (cx) => this.look(cx));' \
+    'if (this.busy || window()?.visible === false) return;' \
+    'if (stamp === this.seen && Date.now() - this.readAt < READ_MS) return;' \
+    'this.unlisted = profiles.error ?? null;' \
+    'this.picker = Boolean(pick?.profile);'; do
+    grep -qF -- "$want" "$f" || fail "main.js does not have: $want"
+  done
+}
+
+# On wide, the strip has a chip for each setting, in SETTINGS' order, in
+# rows of three: Approval, Chain, Archiving, Tests, Billing, Stacking, Host
+# and Channel, each with its short name, and no cog after them, since every
+# setting is in the strip. A chip shows the value its setting is set to, in
+# a label of five letters at most, the short one where its label is longer,
+# and says what it does on hover, with the setting's hint, as the popup's
+# row does. A click calls toggle() with its other value, which runs its
+# command and reads everything again, so the chip shows what ocnus says.
+case_agent_settings_strip_chips_flip_a_setting() {
+  local f=$AGENT_SETTINGS/main.js names long part want
+  [ -f "$f" ] || { fail "there is no herdr/mods/agent-settings/main.js"; return; }
+  names=$(awk '/^const SETTINGS = \[/{ on = 1; next } on && /^\];/{ exit } on && /^    chip: "/{ sub(/^    chip: "/, ""); sub(/",$/, ""); print }' "$f" | tr '\n' ' ')
+  [ "$names" = 'Approval Chain Archiving Tests Billing Stacking Host Channel ' ] ||
+    fail "SETTINGS' entries do not have the chip names Approval, Chain, Archiving, Tests, Billing, Stacking, Host and Channel, in that order: $names"
+  long=$(awk '/^const SETTINGS = \[/{ on = 1; next } on && /^\];/{ exit }
+    on && /^      \{ is: / {
+      shown = $0
+      if (shown ~ /short: "/) { sub(/.*short: "/, "", shown) } else { sub(/.*label: "/, "", shown) }
+      sub(/".*/, "", shown)
+      if (length(shown) > 5) print shown
+    }' "$f")
+  [ -z "$long" ] || fail "a value a chip shows is longer than five letters: $long"
+  for want in '{ is: "subscription", label: "subscription", short: "sub",' '{ is: "api", label: "API key", short: "API",' \
+    '{ is: "release", label: "release", short: "rel",' '{ is: "next", label: "next", set:'; do
+    grep -qF -- "$want" "$f" || fail "SETTINGS does not have: $want"
+  done
+  part=$(settings_function '  chip(setting, current, busy, key, t) {')
+  [ -n "$part" ] || { fail "main.js has no chip(setting, current, busy, key, t)"; return; }
+  for want in '.w(STRIP.chip).h(STRIP.chipRow).flex_none()' '.tooltip(setting.hint)' \
+    'const now = setting.values.find((v) => v.is === current);' \
+    'const other = setting.values.find((v) => v.is !== current);' \
+    '.on_click((_e, cx) => this.toggle(setting, other, cx))' '.child(setting.chip)' 'now.short ?? now.label'; do
+    case $part in *"$want"*) ;; *) fail "chip() does not have: $want" ;; esac
+  done
+  part=$(settings_function '  grid(s, key, t) {')
+  [ -n "$part" ] || { fail "main.js has no grid(s, key, t)"; return; }
+  for want in 'SETTINGS.map((setting) => this.chip(setting, s.values?.[setting.key], s.busy, key, t))' \
+    '.w(GRID).h(GRID_TALL).flex_none().gap(STRIP.chipGap)' 'chips.slice(i * STRIP.columns, (i + 1) * STRIP.columns)'; do
+    case $part in *"$want"*) ;; *) fail "grid() does not have: $want" ;; esac
+  done
+  part=$(settings_function '  strip(s, shown, key) {')
+  for want in 'const wide = shown === "wide";' '.when(medium || wide, (el) => el' \
+    '.child(div().w(STRIP.line).h(GRID_TALL).flex_none().bg(t.border))' '.child(this.grid(s, key, t)))' \
+    '.when(!wide, (el) => el.child(this.button()));'; do
+    case $part in *"$want"*) ;; *) fail "strip() does not have: $want" ;; esac
+  done
+  [ "$(grep -c 'this.button()' <<<"$part")" = 1 ] || fail "strip() draws the cog other than on a face that is not wide: $part"
+  part=$(settings_function '  toggle(setting, to, cx) {')
+  for want in 'this.changing = true;' 'this.changing = false;'; do
+    case $part in *"$want"*) ;; *) fail "toggle() does not have: $want" ;; esac
+  done
+}
+
+# What ocnus refuses from a chip shows in its words, in a notification,
+# since the strip has no room for the popup's line of error: toggle() posts
+# what failure() made of it, or that ocnus could not run, on the strip. A
+# setting ocnus could not read shows "—", dimmed, with no click, and a
+# check draws it so, on a wide strip with the tests setting unread.
+case_agent_settings_strip_chip_says_a_refusal() {
+  local f=$AGENT_SETTINGS/main.js part want
+  [ -f "$f" ] || { fail "there is no herdr/mods/agent-settings/main.js"; return; }
+  part=$(settings_function '  toggle(setting, to, cx) {')
+  for want in 'if (r.code !== 0) failed = failure(r, `ocnus ${to.set.join(" ")}`);' \
+    'if (failed && props()?.strip) notify({ title: "Ocnus settings", body: failed, level: "error" });'; do
+    case $part in *"$want"*) ;; *) fail "toggle() does not have: $want" ;; esac
+  done
+  grep -qE '^import \{[^}]*\bnotify\b[^}]*\} from "herdr";$' "$f" || fail "main.js does not import notify from herdr"
+  part=$(settings_function '  chip(setting, current, busy, key, t) {')
+  for want in 'const known = Boolean(now);' '.when(busy || !known, (el) => el.opacity(0.5))' \
+    '.when(known && !busy, (el) => el.cursor_pointer()' 'known ? now.short ?? now.label : "—"'; do
+    case $part in *"$want"*) ;; *) fail "chip() does not have: $want" ;; esac
+  done
+  [ "$(grep -c 'on_click' <<<"$part")" = 1 ] || fail "chip() has a click outside the one it has when its value is known: $part"
+  part=$(settings_function '  render() {')
+  for want in 'strip({ list: SAMPLE, values: SAMPLE.values, busy: false, error: null }, "wide", "strip-wide")' \
+    'strip({ list: SAMPLE, values: some, busy: false, error: null }, "wide", "strip-unread")'; do
+    case $part in *"$want"*) ;; *) fail "render() does not draw for a check: $want" ;; esac
+  done
+}
+
+# The strip, its rows and its chips take every colour from Herdr's theme, by
+# name, so they read in a light theme and a dark one: no colour is written
+# out.
+case_agent_settings_strip_takes_theme_colours() {
+  local part head bad
+  for head in '  strip(s, shown, key) {' '  stripRow(p, key, t) {' '  box(p, field, width, height, busy, key, t, open) {' '  button() {' \
+    '  grid(s, key, t) {' '  chip(setting, current, busy, key, t) {'; do
+    part=$(settings_function "$head")
+    [ -n "$part" ] || { fail "main.js has no ${head#  }"; continue; }
+    bad=$(grep -oE "#[0-9a-fA-F]{3,8}\\b|rgba?\\(|hsla?\\(|0x[0-9a-fA-F]+|\\.(bg|text_color|border_color)\\([^t][^)]*\\)" <<<"$part")
+    [ -z "$bad" ] || fail "${head#  } writes out a colour, not one of the theme's: $bad"
+  done
 }

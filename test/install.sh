@@ -228,12 +228,13 @@ case_default_layout_places_ocnus_panels() {
 # that shows the chat picked, Herdr's agent block, hidden until the mod
 # shows it. The right one starts with the banner strip, a row of 121px whose
 # boundaries do not move, nor does the one under it: the ocnus-banner mod's
-# block, which takes the room, then the settings button, the agent-settings
-# block that default has in its tab bar, with the same content, 76px wide.
-# Under the strip is Needs you, a block of the needs-you mod, which turns into
-# the opened agent while one is open, so the strip stays above it; the
-# column holds nothing else. So vibe names no mod that is not here, which
-# Herdr would count as missing. It has no Files panel, no Changes panel, no
+# block, 190px wide, the banner's width and 8px on each side, rounded up,
+# then the settings mod's strip, the agent-settings block that default has in
+# its tab bar, with the same content but for props { strip: true }, which
+# takes the rest. Under the strip is Needs you, a block of the needs-you
+# mod, which turns into the opened agent while one is open, so the strip
+# stays above it; the column holds nothing else. So vibe names no mod that
+# is not here, which Herdr would count as missing. It has no Files panel, no Changes panel, no
 # tab bar and no block for a tab's
 # terminals, shown or hidden. Its picture for Herdr's Settings is the .svg
 # beside it.
@@ -308,17 +309,18 @@ case_vibe_layout_places_ocnus_mods() {
     .children[2] | .resizable == false and (.children | length == 2)
       and (.children[0] | .id == "banner-strip" and .type == "row" and .size == {px: 121} and .resizable == false
         and (.hidden | not) and ([.children[] | [.id, .type, .content, .size, (.hidden | not)]] == [
-          ["ocnus-banner", "block", {mod: "ocnus-banner"}, {weight: 1}, true],
-          ["agent-settings", "block", {mod: "agent-settings"}, {px: 76}, true]]))
+          ["ocnus-banner", "block", {mod: "ocnus-banner"}, {px: 190}, true],
+          ["agent-settings", "block", {mod: "agent-settings", props: {strip: true}}, {weight: 1}, true]]))
       and (.children[1] | .id == "needs-you" and .type == "block" and .content == {mod: "needs-you"}
         and .size == {weight: 1} and (.hidden | not))' \
     "$layout" >/dev/null ||
-    fail "vibe.json's right is not a column whose boundaries do not move, of the row banner-strip, 121px and its boundaries fixed too, of the ocnus-banner block, weight 1, then the agent-settings block, 76px, over needs-you, a shown block of the needs-you mod, weight 1: $(jq -c '.children[2]' "$layout")"
-  # The settings button is default's: the same mod, with the same content.
+    fail "vibe.json's right is not a column whose boundaries do not move, of the row banner-strip, 121px and its boundaries fixed too, of the ocnus-banner block, 190px, then the agent-settings block, with props { strip: true }, weight 1, over needs-you, a shown block of the needs-you mod, weight 1: $(jq -c '.children[2]' "$layout")"
+  # The settings button is default's: the same mod, with the same content,
+  # but for the prop that makes it the strip.
   block=$(jq -c '[.. | objects | select(.content.mod? == "agent-settings")][0].content' "$default")
   [ "$block" = '{"mod":"agent-settings"}' ] &&
-    [ "$(jq -c '[.. | objects | select(.content.mod? == "agent-settings")] | map(.content)' "$layout")" = "[$block]" ] ||
-    fail "vibe.json does not place the settings button once, with the content default.json gives it, $block: $(jq -c '[.. | objects | select(.content.mod? == "agent-settings")]' "$layout")"
+    [ "$(jq -c '[.. | objects | select(.content.mod? == "agent-settings")] | map(.content | del(.props.strip) | if .props == {} then del(.props) else . end)' "$layout")" = "[$block]" ] ||
+    fail "vibe.json does not place the settings button once, with the content default.json gives it, $block, but for props { strip: true }: $(jq -c '[.. | objects | select(.content.mod? == "agent-settings")]' "$layout")"
   jq -e '.place == "none" and .title == "Ocnus banner"' "$ROOT/herdr/mods/ocnus-banner/mod.json" >/dev/null 2>&1 ||
     fail "herdr/mods/ocnus-banner/mod.json is not titled Ocnus banner and placed by the layouts alone: $(cat "$ROOT/herdr/mods/ocnus-banner/mod.json" 2>&1)"
   jq -e '.place == "none" and .title == "Needs you"' "$ROOT/herdr/mods/needs-you/mod.json" >/dev/null 2>&1 ||
@@ -410,7 +412,8 @@ case_install_links_a_layouts_picture() {
 # draws are where image() reads them, in Herdr's own folder under
 # mods/ocnus-banner. On a machine installed before the mod, update links it
 # and says so, and install links it too, and says so. Both GIFs read through
-# the link as README.md's, and status lists the mod as linked.
+# the link as the mod's own, which README.md shows too, and status lists the
+# mod as linked.
 case_install_and_update_link_the_banner_mod() {
   local out gif
   [ -f "$ROOT/herdr/mods/ocnus-banner/mod.json" ] || { fail "there is no herdr/mods/ocnus-banner/mod.json"; return; }
@@ -427,8 +430,8 @@ case_install_and_update_link_the_banner_mod() {
   is_link_to "$APP/mods/ocnus-banner" "$REPO/herdr/mods/ocnus-banner" || fail "install did not link the banner mod: $out"
   case $out in *"  linked   mods/ocnus-banner"*) ;; *) fail "install did not say it linked mods/ocnus-banner: $out" ;; esac
   for gif in banner-dark.gif banner-light.gif; do
-    cmp -s "$APP/mods/ocnus-banner/$gif" "$ROOT/assets/$gif" ||
-      fail "mods/ocnus-banner/$gif in Herdr's folder does not read through the link as assets/$gif"
+    cmp -s "$APP/mods/ocnus-banner/$gif" "$ROOT/herdr/mods/ocnus-banner/$gif" ||
+      fail "mods/ocnus-banner/$gif in Herdr's folder does not read through the link as herdr/mods/ocnus-banner/$gif"
   done
   out=$("$E" status 2>&1)
   grep -qx '  linked     mods/ocnus-banner' <<<"$out" || fail "status does not list mods/ocnus-banner as linked: $out"
@@ -455,8 +458,7 @@ case_install_says_to_pick_default() {
 
 # The docs describe ocnus's layouts, default, showcase and vibe: nothing
 # says ocnus has one layout, and nothing names the test layout, which is gone.
-# The set-up steps of guide/setting-up/install.md and
-# herdr/guide/set-up-a-clean-machine.md send the human to default.
+# The set-up steps of guide/setting-up/install.md send the human to default.
 # herdr/README.md's What's here has a row for each layout, which links to its
 # docs file: the showcase's says it places every mod, and vibe's names what
 # its columns hold: the Ocnus spaces panel, and the places for the card
@@ -483,8 +485,6 @@ case_readmes_name_the_layouts() {
   text=$(tr '\n' ' ' <"$ROOT/herdr/guide/layouts/showcase.md")
   case $text in *'every mod'*) ;; *) fail "herdr/guide/layouts/showcase.md does not say it places every mod" ;; esac
   # No pipe: grep -q stops at its match, and under pipefail the cut pipe fails the case.
-  grep -qF '`default`' "$ROOT/herdr/guide/set-up-a-clean-machine.md" ||
-    fail "herdr/guide/set-up-a-clean-machine.md does not name the default layout"
   grep -qF '`default`' "$ROOT/guide/setting-up/install.md" ||
     fail "guide/setting-up/install.md does not name the default layout"
   # A row of a table is one line.
@@ -537,14 +537,14 @@ gif_frames() {
 
 # README.md opens with the banner of Ocnus and his donkey, above its title and
 # everything else: a <picture> whose <source>s give GitHub the dark GIF for a
-# reader on a dark theme and the light GIF for one on a light theme. Their
-# paths are relative, so GitHub shows the GIFs of the branch it is showing.
-# npmjs.com shows the README too, and the package leaves assets/ out
-# (case_package_leaves_out_the_banner in test/release.sh), so the <img>, which is
-# what is left where the <source>s are dropped, names the light GIF by where
-# GitHub serves it from main. The banner moves, so each GIF has more than one
-# frame. The <img>'s alt text is what a screen reader gets of the banner, and
-# a reader whose images do not load.
+# reader on a dark theme and the light GIF for one on a light theme, each the
+# Ocnus banner mod's own, in herdr/mods/ocnus-banner/, the repo's one copy of
+# it. Their paths are relative, so GitHub shows the GIFs of the branch it is
+# showing. npmjs.com shows the README too, so the <img>, which is what is
+# left where the <source>s are dropped, names the light GIF in the mod's
+# folder by where GitHub serves it from main. The banner moves, so each GIF
+# has more than one frame. The <img>'s alt text is what a screen reader gets
+# of the banner, and a reader whose images do not load.
 case_readme_opens_with_the_banner() {
   local readme=$ROOT/README.md top tags names theme tag gif frames img repo want
   grep -qx '# ocnus' "$readme" || { fail "README.md has no '# ocnus' title"; return; }
@@ -559,14 +559,14 @@ case_readme_opens_with_the_banner() {
 
   for theme in dark light; do
     tag=$(printf '%s\n' "$tags" | grep '^<source ' | grep -F "media=\"(prefers-color-scheme: $theme)\"")
-    [ "$(tag_attr "$tag" srcset)" = "assets/banner-$theme.gif" ] ||
-      fail "README.md's banner does not give a reader on a $theme theme assets/banner-$theme.gif, in one <source> of its own: $(printf '%s\n' "$tags" | grep '^<source ' | tr '\n' ' ')"
-    gif=$ROOT/assets/banner-$theme.gif
-    [ -f "$gif" ] || { fail "there is no assets/banner-$theme.gif"; continue; }
+    [ "$(tag_attr "$tag" srcset)" = "herdr/mods/ocnus-banner/banner-$theme.gif" ] ||
+      fail "README.md's banner does not give a reader on a $theme theme herdr/mods/ocnus-banner/banner-$theme.gif, in one <source> of its own: $(printf '%s\n' "$tags" | grep '^<source ' | tr '\n' ' ')"
+    gif=$ROOT/herdr/mods/ocnus-banner/banner-$theme.gif
+    [ -f "$gif" ] || { fail "there is no herdr/mods/ocnus-banner/banner-$theme.gif"; continue; }
     frames=$(gif_frames "$gif")
     case $frames in
-      '' | *[!0-9]*) fail "assets/banner-$theme.gif is not a whole GIF: $frames" ;;
-      0 | 1) fail "assets/banner-$theme.gif does not move: it has no second frame" ;;
+      '' | *[!0-9]*) fail "herdr/mods/ocnus-banner/banner-$theme.gif is not a whole GIF: $frames" ;;
+      0 | 1) fail "herdr/mods/ocnus-banner/banner-$theme.gif does not move: it has no second frame" ;;
     esac
   done
 
@@ -580,9 +580,9 @@ case_readme_opens_with_the_banner() {
     https://github.com/*/*) ;;
     *) fail "package.json's repository is not a repo on GitHub: $repo"; return ;;
   esac
-  want=https://raw.githubusercontent.com/${repo#https://github.com/}/main/assets/banner-light.gif
+  want=https://raw.githubusercontent.com/${repo#https://github.com/}/main/herdr/mods/ocnus-banner/banner-light.gif
   [ "$(tag_attr "$img" src)" = "$want" ] ||
-    fail "README.md's banner <img> does not name the light GIF by where GitHub serves it from main, $want, which npmjs.com needs: $img"
+    fail "README.md's banner <img> does not name the light GIF in the mod's folder by where GitHub serves it from main, $want, which npmjs.com needs: $img"
 }
 
 # The default layout places the names mod, which runs only while a layout
@@ -1368,6 +1368,153 @@ case_npm_update_failure_changes_nothing() {
   [ ! -e "$APP/mods/cpu" ] || fail "linked after a failed npm install"
 }
 
+# --- update: the channel ----------------------------------------------------
+
+# The settings file the channel is kept in.
+channel_settings() { printf '%s' "$HOME/.config/ocnus/settings.json"; }
+
+# Run `update` with the arguments given on an npm install, whose npm and
+# new copy are stand-ins, and check that npm was asked to install exactly $1
+# and nothing else, and that update said what it installs, and why, holding
+# $2. The calls are forgotten after.
+npm_update_installs() {
+  local want=$1 why=$2 out
+  shift 2
+  rm -f "$TMP/npm-calls.log" "$TMP/ocnus-calls.log"
+  out=$("$E" update "$@" 2>&1) || { fail "update $* exited non-zero: $out"; return; }
+  [ "$(cat "$TMP/npm-calls.log" 2>&1)" = "install -g $want" ] ||
+    fail "update $* did not have npm install exactly $want: $(cat "$TMP/npm-calls.log" 2>&1)"
+  case $out in *"Updating ocnus with npm ($want, since $why)"*) ;; *) fail "update $* did not say it installs $want since $why: $out" ;; esac
+  [ "$(cat "$TMP/ocnus-calls.log" 2>&1)" = 'update --no-pull' ] || fail "update $* did not hand over to the new copy: $(cat "$TMP/ocnus-calls.log" 2>&1)"
+}
+
+# On an npm install, update installs from the channel's npm tag: the latest
+# release, by its tag, with no file, with one that has no "channel" and on
+# release, so that npm goes back to it from a newer merge build, and the
+# latest merge build on next.
+case_npm_update_follows_the_channel() {
+  rmdir "$REPO/.git"
+  stub npm; stub ocnus
+  npm_update_installs @johngaynor/ocnus@latest 'the channel is release'
+  [ ! -e "$(channel_settings)" ] || fail "update made the settings file before the new copy ran"
+  "$E" install >/dev/null || fail "install exited non-zero"
+  npm_update_installs @johngaynor/ocnus@latest 'the channel is release'
+  "$E" channel next >/dev/null || fail "channel next exited non-zero"
+  npm_update_installs @johngaynor/ocnus@next 'the channel is next'
+  "$E" channel release >/dev/null || fail "channel release exited non-zero"
+  npm_update_installs @johngaynor/ocnus@latest 'the channel is release'
+}
+
+# OCNUS_NPM_SPEC, when set, still decides what update installs, whatever
+# the channel and with --next too, and `channel` says so. Set but empty, it
+# counts as not set.
+case_npm_update_takes_ocnus_npm_spec_over_the_channel() {
+  rmdir "$REPO/.git"
+  stub npm; stub ocnus
+  "$E" install >/dev/null || fail "install exited non-zero"
+  local ch spec=/tmp/johngaynor-ocnus-0.9.0.tgz
+  for ch in release next; do
+    "$E" channel "$ch" >/dev/null || fail "channel $ch exited non-zero"
+    OCNUS_NPM_SPEC=$spec npm_update_installs "$spec" 'OCNUS_NPM_SPEC is set'
+    OCNUS_NPM_SPEC=$spec npm_update_installs "$spec" 'OCNUS_NPM_SPEC is set' --next
+    out=$(OCNUS_NPM_SPEC=$spec "$E" channel 2>&1) || fail "channel exited non-zero with OCNUS_NPM_SPEC set: $out"
+    case $out in *"OCNUS_NPM_SPEC is set, to $spec, so ocnus update installs that, whatever the channel"*) ;;
+      *) fail "channel on $ch did not say OCNUS_NPM_SPEC decides: $out" ;; esac
+  done
+  OCNUS_NPM_SPEC='' npm_update_installs @johngaynor/ocnus@next 'the channel is next'
+  out=$("$E" channel 2>&1)
+  case $out in *OCNUS_NPM_SPEC*) fail "channel spoke of OCNUS_NPM_SPEC with none set: $out" ;; esac
+}
+
+# A settings file that is not valid settings stops an npm update before npm
+# runs, saying what in it is wrong, since update cannot tell which channel
+# it is on, and going back to the latest release would quietly undo next.
+# OCNUS_NPM_SPEC and --next each name what to install, so with either it
+# goes on.
+case_npm_update_stops_on_a_broken_channel() {
+  rmdir "$REPO/.git"
+  stub npm; stub ocnus
+  mkdir -p "${HOME}/.config/ocnus"
+  echo '{"channel":"beta"}' > "$(channel_settings)"
+  out=$("$E" update 2>&1) && fail "update exited zero with a channel it does not take: $out"
+  case $out in *"$(channel_settings) is not valid settings: its \"channel\" is \"beta\", which is not release or next"*) ;;
+    *) fail "update did not say what is wrong with the file: $out" ;; esac
+  [ ! -e "$TMP/npm-calls.log" ] || fail "update ran npm with a broken file: $(cat "$TMP/npm-calls.log")"
+  [ ! -e "$TMP/ocnus-calls.log" ] || fail "update handed over with a broken file: $(cat "$TMP/ocnus-calls.log")"
+  [ "$(cat "$(channel_settings)")" = '{"channel":"beta"}' ] || fail "update changed the file: $(cat "$(channel_settings)")"
+  npm_update_installs @johngaynor/ocnus@next '--next asks for the latest merge build, for this run only' --next
+  OCNUS_NPM_SPEC=@johngaynor/ocnus@0.9.0 npm_update_installs @johngaynor/ocnus@0.9.0 'OCNUS_NPM_SPEC is set'
+}
+
+# --next installs the latest merge build for that run alone: the settings
+# file is not touched, `channel` says what it said before, and a plain update
+# follows the channel again. It is taken before or after --no-pull, and
+# anything else is refused.
+case_npm_update_next_is_for_one_run() {
+  rmdir "$REPO/.git"
+  stub npm; stub ocnus
+  "$E" install >/dev/null || fail "install exited non-zero"
+  local before said args
+  before=$(cksum < "$(channel_settings)")
+  said=$("$E" channel 2>&1)
+  npm_update_installs @johngaynor/ocnus@next '--next asks for the latest merge build, for this run only' --next
+  [ "$(cksum < "$(channel_settings)")" = "$before" ] || fail "update --next changed the settings file: $(cat "$(channel_settings)")"
+  [ "$("$E" channel 2>&1)" = "$said" ] || fail "channel says otherwise after update --next: $("$E" channel 2>&1)"
+  npm_update_installs @johngaynor/ocnus@latest 'the channel is release'
+  # With no file, --next makes none.
+  rm -f "$(channel_settings)"
+  npm_update_installs @johngaynor/ocnus@next '--next asks for the latest merge build, for this run only' --next
+  [ ! -e "$(channel_settings)" ] || fail "update --next made the settings file"
+  for args in '--nxt' 'next' '--next extra' '--no-pull --next --json'; do
+    rm -f "$TMP/npm-calls.log"
+    # shellcheck disable=SC2086
+    out=$("$E" update $args 2>&1) && fail "update $args exited zero: $out"
+    case $out in *'unknown option for update'*) ;; *) fail "update $args did not say what it does not take: $out" ;; esac
+    [ ! -e "$TMP/npm-calls.log" ] || fail "update $args ran npm: $(cat "$TMP/npm-calls.log")"
+  done
+}
+
+# A clone updates with git pull, whatever the channel: with the channel on
+# next, update and update --next pull, and never call npm, and --next says
+# it has no effect there. --no-pull pulls nothing, and --next still says so.
+case_clone_update_ignores_the_channel() {
+  stub npm; stub git
+  "$E" install >/dev/null || fail "install exited non-zero"
+  "$E" channel next >/dev/null || fail "channel next exited non-zero"
+  local note='--next has no effect on a clone of ocnus, which ocnus update pulls with git, whatever the channel'
+  out=$("$E" update 2>&1) || fail "update exited non-zero on a clone: $out"
+  case $out in *"Pulling $REPO"*) ;; *) fail "update did not pull the clone: $out" ;; esac
+  case $out in *'--next'*) fail "update without --next spoke of it: $out" ;; esac
+  grep -qx -- "-C $REPO pull --ff-only" "$TMP/git-calls.log" 2>/dev/null || fail "update did not git pull: $(cat "$TMP/git-calls.log" 2>&1)"
+  rm -f "$TMP/git-calls.log"
+  out=$("$E" update --next 2>&1) || fail "update --next exited non-zero on a clone: $out"
+  case $out in *"$note"*) ;; *) fail "update --next did not say it has no effect on a clone: $out" ;; esac
+  case $out in *"Pulling $REPO"*) ;; *) fail "update --next did not pull the clone: $out" ;; esac
+  grep -qx -- "-C $REPO pull --ff-only" "$TMP/git-calls.log" 2>/dev/null || fail "update --next did not git pull: $(cat "$TMP/git-calls.log" 2>&1)"
+  rm -f "$TMP/git-calls.log"
+  out=$("$E" update --no-pull --next 2>&1) || fail "update --no-pull --next exited non-zero on a clone: $out"
+  case $out in *"$note"*) ;; *) fail "update --no-pull --next did not say --next has no effect on a clone: $out" ;; esac
+  ! grep -q 'pull' "$TMP/git-calls.log" 2>/dev/null || fail "update --no-pull --next pulled: $(cat "$TMP/git-calls.log")"
+  [ ! -e "$TMP/npm-calls.log" ] || fail "update on a clone called npm: $(cat "$TMP/npm-calls.log")"
+  [ "$(jq -c '.channel' "$(channel_settings)")" = '"next"' ] || fail "update changed the channel: $(cat "$(channel_settings)")"
+}
+
+# The help names `ocnus channel` and `update --next`, and the releasing
+# guide and CLAUDE.md say to stay on next with the setting, not with
+# OCNUS_NPM_SPEC.
+case_update_channel_is_in_the_help_and_the_docs() {
+  local help f
+  help=$("$E" help 2>&1)
+  case $help in *'ocnus channel [release|next|--json]'*) ;; *) fail "the help does not name ocnus channel" ;; esac
+  case $help in *'ocnus update [--next'*) ;; *) fail "the help does not name ocnus update --next" ;; esac
+  for f in guide/releasing.md CLAUDE.md; do
+    grep -qF 'ocnus channel next' "$ROOT/$f" || fail "$f does not say to stay on next with: ocnus channel next"
+    grep -qF 'ocnus update --next' "$ROOT/$f" || fail "$f does not say to take one merge build with: ocnus update --next"
+    ! grep -qF 'OCNUS_NPM_SPEC=@johngaynor/ocnus@next ocnus update' "$ROOT/$f" ||
+      fail "$f still holds the OCNUS_NPM_SPEC recipe"
+  done
+}
+
 case_honors_herdr_app_home() {
   export HERDR_APP_HOME=$TMP/custom
   mkdir -p "$HERDR_APP_HOME"
@@ -1380,7 +1527,7 @@ case_honors_herdr_app_home() {
 
 case_install_links_skills() {
   "$E" install >/dev/null || fail "install exited non-zero"
-  for s in sdlc-define sdlc-plan sdlc-breakdown sdlc-refresh sdlc-build sdlc-review sdlc-pr sdlc-research sdlc-quick brief; do
+  for s in sdlc-define sdlc-plan sdlc-breakdown sdlc-refresh sdlc-build sdlc-review sdlc-pr sdlc-research sdlc-quick brief sweep-flags; do
     is_link_to "$SK/$s" "$REPO/skills/$s" || fail "$s not linked"
     [ -f "$SK/$s/SKILL.md" ] || fail "$s has no SKILL.md through the link"
   done
@@ -1445,7 +1592,7 @@ case_honors_claude_config_dir() {
 
 case_install_links_the_profiles() {
   "$E" install >/dev/null || fail "install exited non-zero"
-  for a in ocnus-write-up.md ocnus-build.md ocnus-research.md; do
+  for a in ocnus-write-up.md ocnus-build.md ocnus-research.md ocnus-defects.md; do
     is_link_to "$AG/$a" "$REPO/agents/$a" || fail "$a not linked into $AG"
     [ -f "$AG/$a" ] || fail "$a cannot be read through the link"
   done
@@ -1602,7 +1749,7 @@ case_a_persons_reviewer_file_is_left_alone() {
   out=$("$E" install) || fail "install exited non-zero: $out"
   "$E" update --no-pull >/dev/null || fail "update exited non-zero"
   "$E" profile set reviewer effort low >/dev/null || fail "profile set exited non-zero"
-  [ "$(machine_snapshot | grep '/\.claude/agents/' | grep -v 'ocnus-build\|ocnus-research\|ocnus-write-up')" = "$before" ] ||
+  [ "$(machine_snapshot | grep '/\.claude/agents/' | grep -v 'ocnus-build\|ocnus-defects\|ocnus-research\|ocnus-write-up')" = "$before" ] ||
     fail "a person's file was changed: $(machine_snapshot | grep '/\.claude/agents/')"
   case $out in *"skipped  agents/ocnus-reviewer.md (a file of your own is there"*) ;; *) fail "did not say the reviewer was skipped: $out" ;; esac
   case $out in *"skipped  agents/ocnus-verifier.md (a file of your own is there"*) ;; *) fail "did not say the verifier was skipped: $out" ;; esac

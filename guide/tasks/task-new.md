@@ -1,19 +1,89 @@
 # Tasks: `task new`
 
-`task new` writes the card up.
-It opens a tab in the space, in Herdr, and starts an agent there for the write-up phase, with the `ocnus-write-up` phase profile on the `write-up` profile's model and effort.
-The agent runs the phase's three skills on the card and then asks you to approve it, unless the breakdown approval is off (see [Tasks: the approval](approving.md)):
+`task new` writes the card up:
 
 ```sh
 ocnus task new my-space ABC-122
 ```
 
+- **The card is its ID**, like `ABC-122`.
+  Upper or lower case both work.
+- **It opens a tab named after the card** in the space, in the space's folder, and starts an agent in it for the write-up phase.
+  The harness is `claude`; `OCNUS_HARNESS` picks another command.
+  The agent runs the phase's three skills on the card and then asks you to approve it, unless the breakdown approval is off (see [Tasks: the approval](approving.md)).
+- **It makes no branch, worktree or task folder.**
+  The card has no type until the agent has defined it, and the type is the start of the branch name.
+
 With `--quick`, the agent writes a small card up in one short step, the quick step, in place of the three skills, and then always asks you to approve it, whatever the breakdown approval says (see [Tasks: quick cards](quick-cards.md)).
 A card that fails a quick test, or that you want in full, gets the full write-up in the same tab.
 Without `--quick`, `sdlc-define`, the first of the three skills, offers the quick path itself: it hands a card that looks small enough on to the quick step, which writes it up and asks you to approve it the same way, whatever the breakdown approval says.
 
-The Herdr app does not have to be open.
-The agent runs in a herdr-core terminal either way: with the app open, the app opens its tab, as it always has; with the app closed, `task new` starts the terminal in herdr-core itself and says how to attach to it, and opening Herdr later shows it as a tab named after the card, in a space named after the space.
-Closing or quitting the app stops no agent, and opening it again shows them again.
-When herdr-core is not running, `task new` starts it, without the variables of a Claude Code session it was run from, so that a `claude` in its terminals still saves its transcript.
-See [herdr/guide/writing-the-card-up/the-tab-and-its-terminal.md](../../herdr/guide/writing-the-card-up/the-tab-and-its-terminal.md).
+With `--no-focus`, the card's tab opens in the space's Herdr space without Herdr showing it, so Herdr keeps showing what it shows:
+
+```sh
+ocnus task new my-space ABC-122 --no-focus
+```
+
+Without it, Herdr shows the space and the new tab, as it always has.
+When Herdr has no space open for the space, it makes one without showing it either.
+The card list and the Cards panel start a card this way while the Dashboard shows, so that the Dashboard stays (see [The Dashboard](../../herdr/guide/the-dashboard.md)).
+
+## The checks
+
+- **`task new` checks first.**
+  An unknown space, something that is not a card ID, Herdr not installed, herdr-core not running and not starting (see [The tab and its terminal](#the-tab-and-its-terminal)), no harness on your `PATH`, the skills not linked into `~/.claude/skills`, or, for `claude`, the write-up phase profile not linked into `~/.claude/agents` stops it before anything is opened.
+  Run `ocnus update` to link them.
+  So does a settings file that is not valid settings, for `claude`, saying what in it is wrong.
+  For a research card, the skill and the phase profile it checks are `sdlc-research` and the research one, once Linear has said the card's type (see [Tasks: research cards](research-cards.md)).
+- **With a Linear key saved, it checks that Linear has the card**, so a mistyped ID stops it before an agent starts.
+  It looks the card up by its team's key and number, so it does not check that the card is one of the space's teams.
+  Only a definite no stops it: with no key saved, Linear is not asked, and when Linear cannot be asked (the network, a rejected key, no `curl` or `jq`), the card starts as before, with a note saying why.
+  The same answer gives the card's type, which picks the agent: a card typed `research` gets the research agent (see [Tasks: research cards](research-cards.md)), and any other card, or one whose type Linear did not give, is written up.
+
+## The tab and its terminal
+
+- **The Herdr app does not have to be open.**
+  The tab is a terminal in herdr-core, which runs it whether or not the app's window is open:
+  - **With the app open**, the app opens the tab, as it always has.
+  - **With the app closed**, `task new` starts the terminal in herdr-core itself, with `hc run --bg --keep --no-parent`, in the space's folder, and prints its address and `hc attach <address>`, which shows it in the terminal you run that in.
+    Its command is the one a tab the app opens has: your login shell (`$SHELL`, else `/bin/sh`) runs the agent, then takes its place, so the terminal is left with a shell when the agent ends.
+    `--no-parent` keeps the agent running when the terminal you ran `task new` in is closed.
+  - **Opening the app shows it as a tab**, since the terminal carries Herdr's own labels, `herdr.space=<id>` and `herdr.tab=<id>`.
+    The space's id is the one a terminal of the space already has: first one labelled `ocnus.space=<space>`, then one whose folder is in the space's folder, as the app's own tabs there are.
+    A space with neither gets a new id, which the app shows as a new space.
+    The tab's id is always new.
+    Finding the space's id needs `jq`; without it, the id is new.
+  - **The `names` mod names them**, once the app has taken them in.
+    The app calls a space or tab it makes of an id it does not know by its own names: a space after where its first terminal is, a tab after its place.
+    The mod renames such a tab to its terminal's `ocnus.tab` label, the card, and such a space to its `ocnus.space` label, the space's name.
+    It renames only a space or tab nobody has named, so a name you give stays, and asks for each name once while it runs, so one you give Herdr's own name again keeps it.
+    It runs while a layout places it, and all three of ocnus's layouts do: `default` in the tab bar and `vibe` beside the brand at the top of the sidebar, each in a block 1px wide, and `showcase` in its bottom row, where it draws a note saying what it does.
+    The Cards panel finds a card's tab in the Herdr space whose folder is the space's, as it always has.
+  - **Closing or quitting the app stops no agent.**
+    herdr-core keeps the terminal running, and opening the app again shows the tab again, in the same space.
+- **Each agent's terminal is labelled**, however it was opened: `ocnus.space=<space>`, `ocnus.card=<card>` and `ocnus.tab=<card>`, the tab's name.
+  `hc ls --label ocnus.space=<space>` lists a space's agents.
+  When the app opens the tab and its terminal cannot be labelled, a note says so, and the agent runs as it is.
+- **herdr-core is started when it is not running**, with `hc server start`, and `task new` says so and goes on.
+  It starts without the variables of a Claude Code session that `task new` was run from, so that a `claude` in its terminals still saves its transcript (see [ocnus's variables](../../herdr/guide/ocnuss-variables.md)).
+  When Herdr is not installed, which is `herdr-app` or `hc` not found, it stops with Herdr's install line.
+  When herdr-core does not start, it stops with what `hc` said, and says to run `hc server start`.
+  Either way it stops before anything is opened.
+
+## The write-up agent
+
+- **`claude` starts with the write-up phase profile**, [../agents/ocnus-write-up.md](../../agents/ocnus-write-up.md), linked into `~/.claude/agents`, on the `write-up` profile's model and effort: `env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN claude --agent=ocnus-write-up --strict-mcp-config --mcp-config=<repo>/agents/linear-mcp.json --model=opus --effort=xhigh`.
+  `env` keeps the two variables out, so the agent runs on your Claude subscription (see [ocnus's variables](../../herdr/guide/ocnuss-variables.md)), and `--settings=` with a `statusLine` comes after `--effort=`, which saves the subscription's usage limits for the Usage section and records what the agent's session uses as the card's (see [The Usage section](../../herdr/guide/mods/usage.md#the-usage-section)).
+  With billing on `api`, that `--settings=` holds an `apiKeyHelper` too, and the agent runs on the Anthropic API key you saved (see [Setting up a machine: billing](../setting-up/billing.md)).
+  The profile gives the session only the tools the write-up phase uses, the MCP config gives it Linear's server alone, whatever your own sessions have, and the model and effort are the ones `~/.config/ocnus/settings.json` names for the `write-up` profile, which beat your own Claude Code settings (see [Setting up a machine: the profiles](../setting-up/profiles.md)).
+  Claude Code asks once to sign in to Linear as `linear-server` on a machine where it is not signed in under that name.
+  Another harness starts as it is, with no profile, model or effort.
+- **The space's folder is trusted first.**
+  Claude Code asks "do you trust this folder?" the first time it starts somewhere, which would leave the agent waiting.
+  So `space new`, and `task new` before it opens the tab, mark the space's folder as trusted in Claude Code's own file (`~/.claude.json`).
+  Only a space folder ocnus made is marked: never a repo, and not a space folder you linked in from somewhere else.
+  Where it cannot be done (no `jq`, or Claude Code has never run on the machine), ocnus says so and Claude Code asks once.
+- **The agent's first message** is [prompts/task-new.md](../../prompts/task-new.md) with the card and space filled in.
+  It tells the agent to start with `sdlc-define` and follow each skill's handoff block to the next (`sdlc-plan`, then `sdlc-breakdown`), in that one session, and to wait for your approval at the end, then start the build phase.
+  With the breakdown approval off, it tells the agent that `sdlc-breakdown` approves a card it has no doubt about by itself, and that the agent then runs `task start` as for your approval (see [Setting up a machine: the breakdown approval](../setting-up/breakdown-approval.md)).
+  Edit that file to change what the agent is told.

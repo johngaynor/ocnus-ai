@@ -2,8 +2,7 @@
 # by cli/ocnus.
 
 # A space is a folder in $SPACES:
-#   SPACE.md     what the space is and what belongs in each repo ($SPACE_DOC:
-#                PROJECT.md on a machine set up before, see cli/ocnus)
+#   SPACE.md     what the space is and what belongs in each repo
 #   repos        one repo path per line (~/ for the home folder, # for comments)
 #   teams        the keys of the space's Linear teams, like ABC, one per line
 #   links/       generated: a link to each repo, named after its folder
@@ -70,7 +69,7 @@ sync_links() {
     case $names in *$'\n'"${dst##*/}"$'\n'*) ;; *) rm "$dst" ;; esac
   done
   for base in CLAUDE.md AGENTS.md; do
-    [ -e "$dir/$base" ] || [ -L "$dir/$base" ] || ln -s "$SPACE_DOC" "$dir/$base"
+    [ -e "$dir/$base" ] || [ -L "$dir/$base" ] || ln -s SPACE.md "$dir/$base"
   done
 }
 
@@ -114,7 +113,7 @@ space_new() {
     repos+=("$abs")
   done
   mkdir -p "$dir"
-  sed "s/__NAME__/$name/" "$TEMPLATE/SPACE.md" > "$dir/$SPACE_DOC"
+  sed "s/__NAME__/$name/" "$TEMPLATE/SPACE.md" > "$dir/SPACE.md"
   : > "$dir/repos"
   for abs in ${repos[@]+"${repos[@]}"}; do store_repo "$dir" "$abs"; done
   sync_links "$dir"
@@ -123,7 +122,7 @@ space_new() {
   for abs in ${repos[@]+"${repos[@]}"}; do say "  added ${abs##*/}"; done
   say "Next:"
   [ "${#repos[@]}" -gt 0 ] || say "  ocnus space add $name <path to a repo>"
-  say "  fill in $dir/$SPACE_DOC"
+  say "  fill in $dir/SPACE.md"
   say "  ocnus space open $name"
 }
 
@@ -140,7 +139,7 @@ space_add() {
   store_repo "$dir" "$abs"
   sync_links "$dir"
   say "Added ${abs##*/} to space '$name'"
-  say "Describe what it owns in $dir/$SPACE_DOC"
+  say "Describe what it owns in $dir/SPACE.md"
 }
 
 # Print the id of the open Herdr space that holds a terminal herdr-core labels
@@ -174,15 +173,23 @@ herdr_space_at() {
                           if (f == want) { print id; exit } }' || true
 }
 
+# Print the id of the open Herdr space for a space, or nothing when Herdr
+# has none open: the one whose folder is the space's, or else the one holding
+# the space's agents, which the app took in from herdr-core, so that the
+# space does not get a second one.
+#   open_herdr_space <space> <folder> <what herdr-app ls printed>
+open_herdr_space() {
+  local id
+  id=$(herdr_space_at "$2" "$3")
+  [ -n "$id" ] || id=$(space_of_terminals "$1" "$3") || id=''
+  printf '%s\n' "$id"
+}
+
 # Show a space in Herdr, making Herdr's space for it if it is not open.
 show_space() {
   local name=$1 dir=$2 listed id
   listed=$(herdr_app ls 2>/dev/null) || true
-  # An open Herdr space whose folder is this space's.
-  id=$(herdr_space_at "$dir" "$listed")
-  # Else the one holding the space's agents, which the app took in from
-  # herdr-core, so that the space does not get a second one.
-  [ -n "$id" ] || id=$(space_of_terminals "$name" "$listed") || id=''
+  id=$(open_herdr_space "$name" "$dir" "$listed")
   if [ -n "$id" ]; then
     herdr_app do space.select "{\"id\":\"$id\"}" >/dev/null 2>&1 ||
       die "could not show the space for '$name'. Is Herdr open?"
@@ -192,6 +199,27 @@ show_space() {
       die "could not make a space for '$name'. Is Herdr open?"
     say "Opened a space for '$name' in $dir"
   fi
+}
+
+# Find Herdr's space for a space without showing it, for a tab opened behind
+# what Herdr shows, as `task new --no-focus` opens one: the open one, as
+# show_space finds it, or else one made with focus false, which keeps the
+# space Herdr shows. Its id is left in HERDR_SPACE. `herdr-app do` prints
+# the id of the space it made, and when it does not, the space is found by
+# its folder. Fails, leaving HERDR_SPACE empty, when Herdr cannot make one.
+#   herdr_space_behind <space> <folder>
+HERDR_SPACE=''
+herdr_space_behind() {
+  local name=$1 dir=$2 listed out
+  listed=$(herdr_app ls 2>/dev/null) || true
+  HERDR_SPACE=$(open_herdr_space "$name" "$dir" "$listed")
+  [ -z "$HERDR_SPACE" ] || return 0
+  out=$(herdr_app do space.new "{\"name\":\"$(json_str "$name")\",\"folder\":\"$(json_str "$dir")\",\"focus\":false}" 2>/dev/null) ||
+    return 1
+  HERDR_SPACE=$(json_value space "$out") || HERDR_SPACE=''
+  [ -n "$HERDR_SPACE" ] || HERDR_SPACE=$(herdr_space_at "$dir" "$(herdr_app ls 2>/dev/null)")
+  [ -n "$HERDR_SPACE" ] || return 1
+  say "Opened a space for '$name' in $dir, behind the one Herdr shows"
 }
 
 # Showing a space needs the app's window. With it closed, nothing is changed:
@@ -439,10 +467,10 @@ check_spaces() {
     [ -d "$d" ] || continue
     d=${d%/}
     bad=0
-    if [ ! -f "$d/$SPACE_DOC" ]; then
-      say "  problem    ${d##*/}: $SPACE_DOC is missing"; bad=$((bad + 1))
-    elif grep -qF -- "$TEMPLATE_MARK" "$d/$SPACE_DOC"; then
-      say "  problem    ${d##*/}: $SPACE_DOC is still the template; fill it in and delete its first line"; bad=$((bad + 1))
+    if [ ! -f "$d/SPACE.md" ]; then
+      say "  problem    ${d##*/}: SPACE.md is missing"; bad=$((bad + 1))
+    elif grep -qF -- "$TEMPLATE_MARK" "$d/SPACE.md"; then
+      say "  problem    ${d##*/}: SPACE.md is still the template; fill it in and delete its first line"; bad=$((bad + 1))
     fi
     while IFS= read -r repo; do
       is_repo "$repo" || { say "  problem    ${d##*/}: $repo is missing or is not a git repo"; bad=$((bad + 1)); }

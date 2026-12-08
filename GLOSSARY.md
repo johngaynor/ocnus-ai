@@ -23,17 +23,19 @@ moves the card in Linear.
 ## Space
 
 A group of repos that belong together, with a `SPACE.md` saying what each
-repo is for. Its folder is in `~/.config/ocnus/spaces`, though a machine
-set up before keeps `projects/` and `PROJECT.md`. It opens in Herdr as one
+repo is for.
+Its folder is in `~/.config/ocnus/spaces`.
+It opens in Herdr as one
 space, the word Herdr uses for it too, and each of its cards' tabs is there.
 The `ocnus space` commands make, open and list them, and the first argument of every `task` command names one, but for `task ls`, `task log` and `task asks`, where `--all` can stand in its place for every space at once.
 Project means only a Linear project.
 
 ## Dashboard
 
-A Herdr space of its own where the sidebar's panels show every space at once, each space's part under its name.
+A Herdr space of its own where ocnus's panels show every space at once, each space's part under its name.
 Its folder is `~/.config/ocnus/dashboard`, beside the spaces folder, so it is no space, and no `task` command names it.
 `ocnus dashboard` shows it, and so does the Dashboard button above the Ocnus spaces panel's heading.
+It has Brainstorm chats of its own, which `ocnus brainstorm --dashboard` names in a space's place.
 
 ## Step
 
@@ -48,6 +50,8 @@ asks the human about it, `start` `needs-human`, and the human's answer,
 ends: it is only ever named as the next step.
 A research card, one typed `research`, asks a question instead of asking for a change, and its one step, research, answers the question on the card.
 Its research step names merged next once the human closes the card, which moves the card to Done in Linear, and `task log` shows that end as closed, since nothing merged.
+Define, plan and breakdown name merged next the same way when the human says the card is done before it is built, as when other cards have built what it asks, and `task log` shows that end as closed too.
+When the human says at one of those steps, or at research, to cancel the card instead, the end says so in its `closed:` line, and the card moves to Canceled in Linear, never to Done.
 A quick card, one started with `task new --quick` or one define hands on to the quick step, goes through quick in the place of define, plan and breakdown, then start and the steps after it.
 Its quick step writes a short Specification and Plan and names start next once the human approves the card, or names define next when the card gets the full write-up instead.
 Define hands on a card that looks small enough, in a write-up started without `--quick`: it names quick next before it sets the card's type, and only once, so a card that comes back from quick is defined in full.
@@ -63,6 +67,7 @@ The steps one agent runs. There are two:
   `task new` starts. It ends when the card is approved: by the human, or,
   with the breakdown approval off, by the setting, on a card breakdown has
   no doubt about.
+  It also ends when the human closes the card as done, or cancels it, at define, plan or breakdown, which ends the card there.
   For a research card, it is the research step alone, run by the agent `task new` starts for it in the write-up agent's place, and it ends when the human closes the card.
   For a quick card, it is the quick step, run by the write-up agent, with define's hand-off before it when define handed the card on, and it ends when the human approves the card, which no setting does, unless the card gets the full write-up, which goes on with define, plan and breakdown in the same session.
 - **The build phase**: refresh, build, review and pr, run by the agent
@@ -106,6 +111,19 @@ Review is never a noun on its own either:
 What the `ocnus-reviewer` subagent finds is called by its name: what the
 reviewer found.
 
+**The defect pass** is the part of the review step that the `ocnus-defects` subagent runs, each round, with none of the build session's context: it reads the round's change against the codebase and reports each defect it finds.
+**A finding**, in lower case, is one defect it reports, graded Critical, Important or Minor, which the Review lists under **Findings:**.
+A Critical or Important finding sends the work back to the build step, as a Done when item not met does, and a Minor one sends nothing back.
+The Findings, with a capital F, are something else: the section the research step writes on a research card.
+
+**The risk tier** is high, normal or low: how much care a change calls for, which the review step sets each round from the files the change touches, never from the card.
+It is high when a file matches a path the repo's `REVIEW.md` lists as sensitive, low when every file is documentation, and normal otherwise.
+A high-tier change gets a second defect pass on its sensitive files alone, and its pull request asks the human to read their diff in full.
+
+**A miss** is a card whose merged work turned out to need a fix or a revert: a bug the review step let through.
+The human records it with `ocnus task miss`, with the card that fixed it or the commit that reverted it, and the file and line of the bug.
+`task report` gives each merged card's misses, as the guardrail beside the time the review step saves.
+
 ## Chain
 
 What starts a card once the cards that block it are done, so that the human
@@ -116,11 +134,14 @@ team of a space, with a Specification and a Plan, whose blockers, and those
 of the card it was sliced from, are all done. The `"chain"` setting turns it
 off, `ocnus chain` says which it is, and the settings button calls it
 Start blocked cards.
+In a team with a map, which is a team that maps a move with `ocnus linear moves`, a card's status does not tell whether it is approved, so a ready card there is one whose approval ocnus has recorded, or that of the card it was sliced from, and whose start it has not, wherever the team's map has put it.
+A card of such a team that blocks another is done once it is closed, or once ocnus has recorded its merge, wherever the team's map has put it at the merge, such as Ready to Deploy; a card that was sliced has its merge recorded once the merge of its last open slice is.
 
 **The catch-up** is the same check for every card of a space's teams that
 waits, whatever freed it: `ocnus task ready <space>`, which the watch runs
 for every space each half hour. A **held** card is one `task start` made
 nothing for, because a card that blocks it is not done yet.
+So a blocker of a team with a map whose merge ocnus has recorded holds no card, though its map has left it open.
 
 At a merge, the watch tells the human about each card the merge freed in
 part that it did not start, with a comment on the card in Linear. A card
@@ -155,10 +176,21 @@ requests have merged. So a held card whose write-up tab is still open is not
 running once its agent's turn there has ended, and neither is a merged card
 whose tab has not closed yet, nor a card whose tab was closed with its step
 under way. A running card's agent
-may still be stuck, as when it has exited in a tab that is open. The card
-list's Agents view lists the running cards, and `task log <space> --json`
-says which they are.
+may still be stuck, as when it has exited in a tab that is open.
+The card list's Agents view lists the running cards, and the parked ones, and `task log <space> --json` says which they are.
+A parked card is not running, though its tab may still hold its own shell.
 A research card's tab is its write-up tab, and the card is running while that tab is open, until the human closes the card.
+A card the human closes as done during its write-up is not running once that end is recorded, though its write-up tab is still open until its agent's turn ends.
+
+## Parked
+
+Said of a card, not of an agent: it waits on the human with no agent running, and ocnus can bring its agent back.
+Its latest hand-off is a `needs-human` question of its agent's, its tab is closed or holds only its own shell, and the Claude Code session of the phase it is in can be continued, as `ocnus task resume` continues one.
+An answer given with `ocnus task answer`, or with an option in Needs you, resumes a parked card with that answer, and ocnus's watch on the merges resumes one with its message when a pull request of the card is closed without merging or comes into conflict, so that its agent carries on as if the answer or the message had been typed in its tab.
+`task asks` marks a parked card's question `parked: an answer resumes it`, where it marks the question of any other card whose agent is not running `agent not running`.
+In Herdr, `Brief me & open →` and Something else in Needs you, and a click on the card's row in the card list, resume a parked card with no message and then open its agent, so that the human answers it in their own words.
+`task log` shows a parked card as waiting on the human, gives it `parked: true` in its JSON, and the card list keeps its row in Agents with the word of its question, Asking, Approve? or Merge?, not as stuck for having no agent running.
+Its pull requests show as stuck all the same, as any card's with no agent running do, while one is closed or in conflict, until ocnus's watch has resumed it, and while nothing can watch them.
 
 ## Brief
 
@@ -250,6 +282,9 @@ tools. There are two kinds:
   are the `ocnus-reviewer` and `ocnus-verifier` subagents, for work on
   ocnus itself.
 
+`agents/` also holds `ocnus-defects`, the subagent the review step starts for its defect pass.
+It is no phase profile, since no phase starts with it, and `ocnus profile set` does not name it.
+
 `ocnus profile set` gives each of the five it names, `write-up`, `build`, `research`, `reviewer` and `verifier`, the model and effort it runs on.
 
 ## Agent
@@ -264,13 +299,16 @@ Nor is the Brainstorm chat, which has no card and no first message.
 
 ## Brainstorm chat
 
-A space's own Claude chat, outside the card flow, where the human thinks out
-loud, asks about the space's code and has ideas made into cards.
+A Claude chat of a space's own, or of the Dashboard's, outside the card flow, where the human thinks out loud, asks about the code and has ideas made into cards.
 It is the harness, run in herdr-core in the space's folder and in a tab of the space named as the chat is, with no first message, told by `prompts/brainstorm.md` what it is.
 Each space has one or more, each its own conversation, named `brainstorm: new` until it has been written to, then `brainstorm:` and what it is about: `ocnus brainstorm` finds them, or starts one when none is running, and the `vibe` layout shows them under the card list, as a row of tabs.
 It is neither an agent nor a
 task: it runs no phase, records no hand-off, and makes a card only when the
 human asks for one, with `ocnus linear new`.
+A space's chat starts a card only when the human tells it to, with `ocnus task new`, and never by itself, and a Dashboard chat starts none.
+Either chat changes a card's title or description only when the human asks, and only a card they name that is still in Backlog with no Specification, with `ocnus linear edit`.
+The Dashboard's chats are no space's: `ocnus brainstorm --dashboard` finds or starts them, in the Dashboard's folder and in a tab of its Herdr space, and the `vibe` layout shows them while the Dashboard shows.
+Each knows every space's repos and teams, and asks which space a card belongs to before it makes one.
 
 ## Harness
 
@@ -305,8 +343,8 @@ time on the host and the rest.
 
 ## Test run
 
-One run of a repo's tests, whole suite or part, such as `npm test` or
-`npm test -- task`. The ones an agent starts through `ocnus tests run`
+One run of a repo's tests, whole suite or part, such as `npm test` or `npm test -- task-start`.
+The ones an agent starts through `ocnus tests run`
 go in the host's readings, named by their card and repo. A test run is not
 a test case, one of the cases a run runs, and not an entry in the
 `test-runs` pool, through which the runs of ocnus's own tests share the

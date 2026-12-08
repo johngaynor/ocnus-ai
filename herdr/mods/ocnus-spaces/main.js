@@ -16,10 +16,10 @@
 // list asks for a repo's folder with the system's picker, then opens the
 // dialog on it. The dialog makes the space with the command too.
 //
-// Above the heading, the Dashboard button shows the Dashboard, a Herdr space
-// of its own whose folder the listing gives, where the sidebar's panels show
-// every space at once. It is drawn only on a layout with no card list, since
-// the card list and Needs you do not cover the Dashboard yet.
+// Above the heading, on every layout, the Dashboard button shows the
+// Dashboard, a Herdr space of its own whose folder the listing gives, where
+// the panels show every space at once: the Cards and Steps panels and the
+// Step counts section, and on vibe and showcase the card list and Needs you.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import {
@@ -73,13 +73,6 @@ function find(node, id) {
 
 // The sidebar's rail goes by its width, as in Herdr's own lists.
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
-
-// Whether the layout places the mod `mod` in a block, anywhere in it.
-function places(node, mod) {
-  if (!node || typeof node !== "object") return false;
-  if (node.mod === mod) return true;
-  return Object.values(node).some((child) => places(child, mod));
-}
 
 // The listing, or null when the output is not the JSON this mod reads: an
 // older ocnus prints the plain list whatever the option, or lists the
@@ -308,7 +301,7 @@ export default class OcnusSpaces extends View {
         .border_1().border_color(on ? t.selected : t.input)
         .when(on, (el) => el.bg(t.selected).text_color(t.foreground))
         .when(!on, (el) => el.bg(t.raised).text_color(t.muted).hover((st) => st.bg(t.hover).text_color(t.foreground)))
-        .tooltip("Every space's cards, steps and counts at once")
+        .tooltip("Every space at once")
         .on_click((_e, cx) => this.showDashboard(open, cx))
         .child(div().flex_1().min_w(0).truncate().font_medium().child(DASHBOARD))
         .when(opening === DASHBOARD, (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child("Opening…"))));
@@ -350,9 +343,9 @@ export default class OcnusSpaces extends View {
     const opening = sample ? SAMPLE_OPENING : this.opening;
     // A space is open when Herdr has a space on this computer with its folder.
     const local = sample ? SAMPLE_OPEN : spaces().filter((h) => !h.machine);
-    // The Dashboard, by its folder alone, on a layout with no card list.
+    // The Dashboard, by its folder alone, from an ocnus that has one.
     const dashboard = sample ? SAMPLE_DASHBOARD : this.dashboard;
-    const button = Boolean(dashboard) && (sample || !places(layout(), "card-list"));
+    const button = Boolean(dashboard);
     const board = button ? local.find((h) => h.folder === dashboard) ?? null : null;
     const note = (text, color) => div().px(8).py(6).text_size(12).text_color(color).child(text);
     const items = [];

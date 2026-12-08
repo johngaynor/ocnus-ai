@@ -313,7 +313,7 @@ case_task_brief_is_of_the_newest_agent() {
   run_brief
   brief_given "--resume=$second" || fail "after a second task build, claude did not resume the second session: $(brief_argv)"
   (cd "$WT" && "$E" task build demo ABC-122 --continue msg >/dev/null 2>"$TMP/err") || fail "task build --continue exited non-zero: $(cat "$TMP/err")"
-  [ "$(tail -n 1 "$TMP/agent-calls.jsonl" | jq -c '.[-2:]')" = "[\"--resume=$second\",\"msg\"]" ] ||
+  [ "$(tail -n 1 "$TMP/agent-calls.jsonl" | jq -c '.[-3:]')" = "[\"--resume=$second\",\"--\",\"msg\"]" ] ||
     fail "task build --continue did not continue the second session with the message: $(tail -n 1 "$TMP/agent-calls.jsonl")"
   run_brief --refresh
   [ "$code" = 0 ] || fail "task brief exited $code after task build --continue: $err"
@@ -574,9 +574,10 @@ case_task_brief_keeps_a_brief_whose_transcript_has_gone() {
 
 # The help, and the task docs in their file guide/tasks/task-brief.md, say
 # how to get an agent's brief from outside its tab, that a new one is a
-# model call, when the kept one is given again, and --refresh. Hand-offs names each key of task brief's JSON, read from the JSON
-# itself, in its file herdr/guide/hand-offs/task-brief.md. The glossary's Brief covers a brief made this way, and no longer
-# says a brief is in the session only.
+# model call, when the kept one is given again, and --refresh. The same file
+# names each key of task brief's JSON, read from the JSON itself, in its
+# part In detail. The glossary's Brief covers a brief made this way, and no
+# longer says a brief is in the session only.
 case_task_brief_is_in_the_docs() {
   local help tasks key glossary doc=guide/tasks/task-brief.md
   help=$("$E" help) || fail "help exited non-zero"
@@ -589,8 +590,7 @@ case_task_brief_is_in_the_docs() {
   run_brief --json
   [ "$code" = 0 ] || { fail "task brief --json exited $code: $err"; return; }
   for key in $(bj 'keys[]'); do
-    grep -qF "\`$key\`" "$ROOT/herdr/guide/hand-offs/task-brief.md" ||
-      fail "herdr/guide/hand-offs/task-brief.md does not name task brief's key \`$key\`"
+    grep -qF "\`$key\`" "$ROOT/$doc" || fail "$doc does not name task brief's key \`$key\`"
   done
   glossary=$(awk '/^## / { on = ($0 == "## Brief") } on' "$ROOT/GLOSSARY.md")
   case $glossary in *'ocnus task brief'*) ;; *) fail "the glossary's Brief does not name ocnus task brief: $glossary" ;; esac

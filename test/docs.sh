@@ -14,25 +14,25 @@
 ONE_SENTENCE_PER_LINE='
 CLAUDE.md
 README.md
+REVIEW.md
 herdr/README.md
 '
 
 # Text that the line before each list cards add to holds, which finds it.
-TOOLS_LIST='use the real tools listed after each area'
-COMMANDS_LIST='so it runs only the commands that read:'
 WHATS_HERE="## What's here"
 SETTING_UP_GROUP='## Setting up'
 TASKS_GROUP='## Tasks'
 BRAINSTORM_GROUP='## The Brainstorm chat'
 SETTINGS_GROUP='## Agent settings'
 HOST_GROUP='## Recording the host'
-CHANGING_THINGS_LIST='runs only the commands that read:'
 STATUS_GROUP='## Status'
 SETTING_UP_A_MACHINE_GROUP='## Setting up a machine'
 SPACES_GROUP='## Spaces'
 RELEASING_GROUP='## Releasing'
-WORKING_ON_OCNUS_LIST='runs only the commands that read:'
-WORKING_ON_OCNUS=guide/tasks/working-on-ocnus.md
+SENSITIVE_PATHS='## Sensitive paths'
+IGNORED_PATHS='## Ignore'
+# COMMANDS_LIST, which finds CLAUDE.md's list of the commands a worktree's
+# copy may run, is in test/helpers/docs.sh, since test/guard.sh reads it too.
 
 # sorted_lists: the lists that cards add to, a line each: the doc it is in,
 # from the repo's root, a tab, text that the line before the list holds, a
@@ -43,7 +43,6 @@ WORKING_ON_OCNUS=guide/tasks/working-on-ocnus.md
 # rows, under its head. A card that makes another such list adds it here.
 sorted_lists() {
   printf '%s\t%s\t%s\n' \
-    CLAUDE.md "$TOOLS_LIST" code \
     CLAUDE.md "$COMMANDS_LIST" code \
     README.md "$STATUS_GROUP" title \
     README.md "$SETTING_UP_A_MACHINE_GROUP" title \
@@ -51,14 +50,14 @@ sorted_lists() {
     README.md "$TASKS_GROUP" title \
     README.md "$HOST_GROUP" title \
     README.md "$RELEASING_GROUP" title \
-    "$WORKING_ON_OCNUS" "$WORKING_ON_OCNUS_LIST" code \
+    REVIEW.md "$IGNORED_PATHS" code \
+    REVIEW.md "$SENSITIVE_PATHS" code \
     herdr/README.md "$WHATS_HERE" code \
     herdr/README.md "$SETTING_UP_GROUP" title \
     herdr/README.md "$TASKS_GROUP" title \
     herdr/README.md "$BRAINSTORM_GROUP" title \
     herdr/README.md "$SETTINGS_GROUP" title \
-    herdr/README.md "$HOST_GROUP" title \
-    herdr/guide/changing-things.md "$CHANGING_THINGS_LIST" code
+    herdr/README.md "$HOST_GROUP" title
 }
 
 # The awk function sortkey(s): what the item s sorts by, as the awk
@@ -210,7 +209,7 @@ $problems"
 # each, sorted by path: a link over the path to the docs file of the mod or
 # layout. Each folder in herdr/mods with a mod.json is a mod, as install
 # links it, and each .json in herdr/layouts a layout. spaces/template/, the
-# one other row, links to the docs on spaces, herdr/guide/spaces.md.
+# one other row, links across to the docs on spaces, guide/spaces.md.
 whats_here_paths() {
   local d name
   {
@@ -225,7 +224,7 @@ whats_here_paths() {
       name=${name##*/}
       printf '[`mods/%s/`](guide/mods/%s.md)\n' "$name" "$name"
     done
-    printf '%s\n' '[`spaces/template/`](guide/spaces.md)'
+    printf '%s\n' '[`spaces/template/`](../guide/spaces.md)'
   } | LC_ALL=C sort
 }
 
@@ -272,20 +271,6 @@ $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$got"))"
 $problems"
 }
 
-# list_items <file> <text>: the items of the list just after the first line
-# of the file that holds <text>, a line each, as list_problems reads them: a
-# table's are its rows, under its head and the line below that.
-list_items() {
-  LC_ALL=C awk -v text="$2" '
-    state == 0 { if (index($0, text)) state = 1; next }
-    state == 3 { next }
-    /^[ \t]*$/ { if (state == 2) state = 3; next }
-    state == 1 { state = 2; if ($0 ~ /^[ \t]*\|/) head = 2 }
-    head { head--; next }
-    { print }
-  ' "$1"
-}
-
 # The awk program that prints the text of each heading of the Markdown files
 # it reads, outside code blocks, without its #s, a line each; and
 # headings_of <file>..., which runs it.
@@ -301,9 +286,13 @@ headings_of() { awk "$HEADINGS" "$@"; }
 # sorted_lists names in it: by the first link of a row of What's here, or of
 # a line of another group, such as the Tasks group. A line of those groups
 # is a link to its file over the file's title, the text of its # heading,
-# and nothing else. No heading of a README but those of its groups is a
-# heading of a file under its guide folder, so none of the sections those
-# files hold is left in the README.
+# and nothing else. A group's line may link across to a file under the other
+# README's guide folder, as herdr/README.md's Tasks group links the files of
+# guide/tasks that merged_docs names, and README.md's links the mods' files
+# in herdr/guide/mods: it is checked for its title, and is no link to a file
+# of the README's own. No heading of a README but those of its
+# groups is a heading of a file under its guide folder, so none of the
+# sections those files hold is left in the README.
 case_readme_index_links_every_guide_file() {
   local readme guide h doc text by group line path title want got twice groups left
   for readme in README.md herdr/README.md; do
@@ -346,6 +335,125 @@ $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$got"))"
     [ -z "$left" ] || fail "$readme still has these headings of sections that files under $guide hold:
 $left"
   done
+}
+
+# merged_docs: the topics whose two files, one under guide/ and one under
+# herdr/guide, a card has made one, a line each, sorted: the one file, from
+# the repo's root, under either tree, a tab, the file it replaced, a tab,
+# then the group of README.md's index and the group of herdr/README.md's
+# that link to it, each a tab apart, or - for a README that links it from
+# What's here, as herdr/README.md links a mod's file and the docs on
+# spaces. A card that makes another pair one adds it here, at its sorted
+# place.
+merged_docs() {
+  printf '%s\t%s\t%s\t%s\n' \
+    guide/recording-the-host.md herdr/guide/recording-the-host/overview.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/agent-shares.md herdr/guide/recording-the-host/agent-shares.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/agents-apart-from-the-rest.md herdr/guide/recording-the-host/agents-apart-from-the-rest.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/card-report.md herdr/guide/recording-the-host/card-report.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/host-report.md herdr/guide/recording-the-host/host-report.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/in-a-worktree.md herdr/guide/recording-the-host/in-a-worktree.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/model-waits.md herdr/guide/recording-the-host/model-waits.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/nothing-starts-with-the-machine.md herdr/guide/recording-the-host/nothing-starts-with-the-machine.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/on-and-off.md herdr/guide/recording-the-host/on-and-off.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/only-while-an-agent-is-open.md herdr/guide/recording-the-host/only-while-an-agent-is-open.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/readings.md herdr/guide/recording-the-host/readings.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/safe-on-a-work-computer.md herdr/guide/recording-the-host/safe-on-a-work-computer.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/test-run-shares.md herdr/guide/recording-the-host/test-run-shares.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/test-runs.md herdr/guide/recording-the-host/test-runs.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/the-recorder.md herdr/guide/recording-the-host/the-recorder.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/time-splits.md herdr/guide/recording-the-host/time-splits.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/what-a-reading-never-holds.md herdr/guide/recording-the-host/what-a-reading-never-holds.md 'Recording the host' 'Recording the host' \
+    guide/recording-the-host/working-or-waiting.md herdr/guide/recording-the-host/working-or-waiting.md 'Recording the host' 'Recording the host' \
+    guide/setting-up/archiving.md herdr/guide/archiving-merged-cards.md 'Setting up a machine' 'Agent settings' \
+    guide/setting-up/billing.md herdr/guide/billing.md 'Setting up a machine' 'Agent settings' \
+    guide/setting-up/breakdown-approval.md herdr/guide/the-breakdown-approval.md 'Setting up a machine' 'Agent settings' \
+    guide/setting-up/chain.md herdr/guide/starting-blocked-cards.md 'Setting up a machine' 'Agent settings' \
+    guide/setting-up/install.md herdr/guide/keeping-a-machine-up-to-date.md 'Setting up a machine' 'Setting up' \
+    guide/setting-up/install.md herdr/guide/set-up-a-clean-machine.md 'Setting up a machine' 'Setting up' \
+    guide/setting-up/profiles.md herdr/guide/agent-settings.md 'Setting up a machine' 'Agent settings' \
+    guide/setting-up/test-runs.md herdr/guide/test-runs-one-at-a-time.md 'Setting up a machine' 'Agent settings' \
+    guide/spaces.md herdr/guide/spaces.md Spaces - \
+    guide/tasks/approving.md herdr/guide/writing-the-card-up/the-approval.md Tasks Tasks \
+    guide/tasks/merge-watch.md herdr/guide/hand-offs/merge-watch.md Tasks Tasks \
+    guide/tasks/overview.md herdr/guide/tasks.md Tasks Tasks \
+    guide/tasks/permission-prompts.md herdr/guide/hand-offs/permission-prompts.md Tasks Tasks \
+    guide/tasks/research-cards.md herdr/guide/research-cards.md Tasks Tasks \
+    guide/tasks/targets-and-branches.md herdr/guide/starting-the-work/setup.md Tasks Tasks \
+    guide/tasks/targets-and-branches.md herdr/guide/starting-the-work/targets-and-worktrees.md Tasks Tasks \
+    guide/tasks/targets-and-branches.md herdr/guide/starting-the-work/the-branch-name.md Tasks Tasks \
+    guide/tasks/task-answer.md herdr/guide/hand-offs/task-answer.md Tasks Tasks \
+    guide/tasks/task-asks.md herdr/guide/hand-offs/task-asks.md Tasks Tasks \
+    guide/tasks/task-brief.md herdr/guide/hand-offs/task-brief.md Tasks Tasks \
+    guide/tasks/task-close.md herdr/guide/putting-the-write-up-away.md Tasks Tasks \
+    guide/tasks/task-events.md herdr/guide/hand-offs/task-events.md Tasks Tasks \
+    guide/tasks/task-finish.md herdr/guide/finishing-a-task.md Tasks Tasks \
+    guide/tasks/task-log.md herdr/guide/hand-offs/task-log.md Tasks Tasks \
+    guide/tasks/task-new.md herdr/guide/writing-the-card-up/overview.md Tasks Tasks \
+    guide/tasks/task-new.md herdr/guide/writing-the-card-up/the-checks.md Tasks Tasks \
+    guide/tasks/task-new.md herdr/guide/writing-the-card-up/the-tab-and-its-terminal.md Tasks Tasks \
+    guide/tasks/task-new.md herdr/guide/writing-the-card-up/the-write-up-agent.md Tasks Tasks \
+    guide/tasks/task-start.md herdr/guide/starting-the-work/holding-a-blocked-card.md Tasks Tasks \
+    guide/tasks/task-start.md herdr/guide/starting-the-work/moving-the-card.md Tasks Tasks \
+    guide/tasks/task-start.md herdr/guide/starting-the-work/overview.md Tasks Tasks \
+    guide/tasks/task-start.md herdr/guide/starting-the-work/the-tab-and-agent.md Tasks Tasks \
+    guide/tasks/the-brainstorm-chat.md herdr/guide/the-brainstorm-chat.md Tasks 'The Brainstorm chat' \
+    guide/tasks/the-chain.md herdr/guide/the-chain.md Tasks Tasks \
+    guide/tasks/the-skills-and-linear.md herdr/guide/writing-the-card-up/the-skills-and-linear.md Tasks Tasks \
+    herdr/guide/mods/card-list.md guide/tasks/card-list.md Tasks - \
+    herdr/guide/mods/needs-you.md guide/tasks/opened-agent.md Tasks - \
+    herdr/guide/mods/step-counts.md guide/tasks/step-counts.md Tasks -
+}
+
+# group_lines <file> <group>: the lines of the group the README <file> has
+# under the heading "## <group>", that heading alone, up to the next heading.
+group_lines() {
+  awk -v head="## $2" '/^#/ { on = ($0 == head); next } on && /^- /' "$1"
+}
+
+# readme_link <readme> <file>: the link to <file>, a path from the repo's
+# root, as the README <readme> writes it: as it is from README.md, and from
+# herdr/README.md with herdr/ taken off a file under herdr/guide, or ../
+# before any other.
+readme_link() {
+  case $1:$2 in
+    herdr/README.md:herdr/*) printf '%s' "${2#herdr/}" ;;
+    herdr/README.md:*) printf '../%s' "$2" ;;
+    *) printf '%s' "$2" ;;
+  esac
+}
+
+# Each topic merged_docs names has one file, under guide/ or herdr/guide,
+# and the file it replaced is gone. Both READMEs' indexes link to the one
+# file, as readme_link writes the link from each: over its title, from the
+# group merged_docs names in each, or, where it names -, from a row of
+# What's here, as herdr/README.md links a mod's file, which
+# case_every_mod_and_layout_has_its_file checks the rest of.
+case_merged_docs_are_one_file_linked_from_both_readmes() {
+  local one gone group herdr_group title list readme by link lines
+  list=$(merged_docs)
+  [ "$list" = "$(printf '%s\n' "$list" | LC_ALL=C sort)" ] || fail "merged_docs is not sorted"
+  while IFS=$'\t' read -r one gone group herdr_group; do
+    [ -f "$ROOT/$one" ] || { fail "$one, the one file of its topic, is not there"; continue; }
+    [ ! -e "$ROOT/$gone" ] || fail "$gone is still there, though $one took its place"
+    case $one in guide/* | herdr/guide/*) ;; *) fail "$one, the one file of its topic, is under neither guide/ nor herdr/guide/" ;; esac
+    title=$(sed -n '1s/^# //p' "$ROOT/$one")
+    [ -n "$title" ] || { fail "$one does not open with its title"; continue; }
+    for readme in README.md herdr/README.md; do
+      by=$group
+      [ "$readme" = README.md ] || by=$herdr_group
+      link=$(readme_link "$readme" "$one")
+      if [ "$by" = - ]; then
+        lines=$(awk -v head="$WHATS_HERE" '/^## / { on = ($0 == head) } on && /^\|/' "$ROOT/$readme")
+        grep -qF -- "]($link)" <<< "$lines" || fail "$readme's What's here has no row that links $link"
+      else
+        lines=$(group_lines "$ROOT/$readme" "$by")
+        grep -qxF -- "- [$title]($link)" <<< "$lines" || fail "$readme's $by group has no line '- [$title]($link)'"
+      fi
+    done
+  done <<EOF
+$list
+EOF
 }
 
 # Each README holds its # title, the paragraph that opens it, and its index,
@@ -541,8 +649,8 @@ case_pointers_into_a_readme_name_its_headings() {
     done
     [ -n "$shipped" ] || fail "$file:$line points to $path, which the package npm installs leaves out"
   done < "$TMP/to-guides"
-  grep -qF 'herdr/guide/finishing-a-task.md' "$ROOT/cli/lib/finish.sh" ||
-    fail "the message task finish prints when it removes nothing does not point to herdr/guide/finishing-a-task.md"
+  grep -qF 'guide/tasks/task-finish.md' "$ROOT/cli/lib/finish.sh" ||
+    fail "the message task finish prints when it removes nothing does not point to guide/tasks/task-finish.md"
 }
 
 # Each list that cards add to is one item per line, sorted.
@@ -572,12 +680,11 @@ feature_link() { printf '[The `%s` feature](guide/%s.md)' "$1" "$1"; }
 # guide/tasks, whose title names the group as the others there do.
 readme_feature_link() { printf '[Tasks: the `%s` feature](guide/tasks/%s.md)' "$1" "$1"; }
 
-# add_a_card <branch> <area> <tool>: on a branch of its own off main, do
-# what a card that adds a test area does: add the area's file, with one case
-# that passes, its line in CLAUDE.md's list of the real tools each area
-# uses, saying it uses <tool>, and a command of the area's name to the lists
-# of those a worktree's copy may run, in CLAUDE.md, in Changing things and in
-# the task docs' part on working on ocnus itself, each at its sorted place.
+# add_a_card <branch> <area>: on a branch of its own off main, do what a
+# card that adds a test area does: add the area's file, with one case that
+# passes, which needs no line in any doc. Then do what a card that adds a
+# command of the area's name does: add it to CLAUDE.md's list of those a
+# worktree's copy may run, at its sorted place.
 # Then do what a card that adds a mod of the area's name does for its docs:
 # add its docs file in herdr/guide/mods, and its row in What's here at its
 # sorted place. Then do what a card that adds a feature of that name to the
@@ -587,11 +694,8 @@ readme_feature_link() { printf '[Tasks: the `%s` feature](guide/tasks/%s.md)' "$
 add_a_card() {
   cards_git checkout -q -b "$1" main
   printf 'case_in_%s() { :; }\n' "$2" > "$CARDS/test/$2.sh"
-  add_sorted "$CARDS/CLAUDE.md" "$TOOLS_LIST" "\`$2\`: \`$3\`"
   add_sorted "$CARDS/CLAUDE.md" "$COMMANDS_LIST" "\`$2\`"
-  add_sorted "$CARDS/herdr/guide/changing-things.md" "$CHANGING_THINGS_LIST" "\`$2\`"
-  add_sorted "$CARDS/$WORKING_ON_OCNUS" "$WORKING_ON_OCNUS_LIST" "\`$2\`"
-  mkdir -p "$CARDS/herdr/guide/mods"
+  mkdir -p "$CARDS/herdr/guide/mods" "$CARDS/guide/tasks"
   printf '# The `%s` mod\n\nA mod a card adds.\n' "$2" > "$CARDS/herdr/guide/mods/$2.md"
   add_sorted "$CARDS/herdr/README.md" "$WHATS_HERE" "$(mod_row "$2")"
   printf '# The `%s` feature\n\nA feature a card adds.\n' "$2" > "$CARDS/herdr/guide/$2.md"
@@ -606,53 +710,42 @@ add_a_card() {
 # a mod's docs and a feature's docs merge into each other with no conflict,
 # when their items sort apart: one card's sort first in each list, and the
 # other's last, but in the Tasks groups. In herdr/README.md's, one card's
-# line sorts just before The chain's and the other's just after it, and in
+# line sorts just before The Dashboard's and the other's just after it, and in
 # README.md's, one card's just after `task start`'s and the other's just
-# after the Step counts section's. Neither changes test/run.sh, and the
-# merged one finds and runs both areas.
+# after the rules hook's, before the lines that link across to the mods'
+# files. Neither changes test/run.sh, and the merged one finds and runs both
+# areas.
 case_two_cards_adding_merge_clean() {
-  local tree out problems M=$TMP/merged C=herdr/guide/changing-things.md W=$WORKING_ON_OCNUS d
+  local tree out problems M=$TMP/merged d
   CARDS=$TMP/cards
   git init -q -b main "$CARDS"
   mkdir -p "$CARDS/test" "$CARDS/herdr/guide" "$CARDS/guide/tasks" "$M"
   cp "$ROOT/CLAUDE.md" "$CARDS/CLAUDE.md"
   cp "$ROOT/README.md" "$CARDS/README.md"
   cp "$ROOT/herdr/README.md" "$CARDS/herdr/README.md"
-  cp "$ROOT/$C" "$CARDS/$C"
-  cp "$ROOT/$W" "$CARDS/$W"
-  cp "$ROOT/test/run.sh" "$ROOT/test/helpers.sh" "$CARDS/test/"
+  cp -R "$ROOT/test/run.sh" "$ROOT/test/helpers" "$CARDS/test/"
   cards_git add -A
   cards_git commit -q -m 'the docs and the runner'
-  add_a_card first aaa git
-  add_a_card last zzz jq
+  add_a_card first aaa
+  add_a_card last zzz
   [ "$(cards_git diff --name-only main first)" = "CLAUDE.md
 README.md
 guide/tasks/aaa.md
-guide/tasks/working-on-ocnus.md
 herdr/README.md
 herdr/guide/aaa.md
-herdr/guide/changing-things.md
 herdr/guide/mods/aaa.md
 test/aaa.sh" ] || fail "the first card changed other files: $(cards_git diff --name-only main first)"
   [ "$(cards_git diff --name-only main last)" = "CLAUDE.md
 README.md
-guide/tasks/working-on-ocnus.md
 guide/tasks/zzz.md
 herdr/README.md
-herdr/guide/changing-things.md
 herdr/guide/mods/zzz.md
 herdr/guide/zzz.md
 test/zzz.sh" ] || fail "the last card changed other files: $(cards_git diff --name-only main last)"
   tree=$(cards_git merge-tree --write-tree first last 2>&1) || { fail "the two cards conflict: $tree"; return; }
   cards_git archive "$tree" | tar -x -C "$M" || { fail "could not write out the merge"; return; }
-  for d in '- `aaa`: `git`' '- `zzz`: `jq`' '  - `aaa`' '  - `zzz`'; do
-    grep -qxF -- "$d" "$M/CLAUDE.md" || fail "the merged CLAUDE.md has no line '$d'"
-  done
   for d in '  - `aaa`' '  - `zzz`'; do
-    grep -qxF -- "$d" "$M/$C" || fail "the merged $C has no line '$d'"
-  done
-  for d in '- `aaa`' '- `zzz`'; do
-    grep -qxF -- "$d" "$M/$W" || fail "the merged $W has no line '$d'"
+    grep -qxF -- "$d" "$M/CLAUDE.md" || fail "the merged CLAUDE.md has no line '$d'"
   done
   for d in aaa zzz; do
     grep -qxF -- "$(mod_row "$d")" "$M/herdr/README.md" || fail "the merged What's here has no row for mods/$d/"
@@ -662,12 +755,10 @@ test/zzz.sh" ] || fail "the last card changed other files: $(cards_git diff --na
     grep -qxF -- "- $(readme_feature_link "$d")" "$M/README.md" || fail "the merged README.md's Tasks group has no line for the $d feature"
     [ -f "$M/guide/tasks/$d.md" ] || fail "the merge has no guide/tasks/$d.md"
   done
-  problems=$(list_problems "$M/CLAUDE.md" CLAUDE.md "$TOOLS_LIST"; list_problems "$M/CLAUDE.md" CLAUDE.md "$COMMANDS_LIST"
+  problems=$(list_problems "$M/CLAUDE.md" CLAUDE.md "$COMMANDS_LIST"
     list_problems "$M/herdr/README.md" herdr/README.md "$WHATS_HERE"
     list_problems "$M/herdr/README.md" herdr/README.md "$TASKS_GROUP" title
-    list_problems "$M/$C" "$C" "$CHANGING_THINGS_LIST"
-    list_problems "$M/README.md" README.md "$TASKS_GROUP" title
-    list_problems "$M/$W" "$W" "$WORKING_ON_OCNUS_LIST")
+    list_problems "$M/README.md" README.md "$TASKS_GROUP" title)
   [ -z "$problems" ] || fail "the merged lists are not sorted, one item per line:
 $problems"
   # The merged runner's cases copy these from beside it, as fake_suite's do.
@@ -680,10 +771,13 @@ $problems"
 # sentence per table cell, an item at its sorted place in a list that other
 # cards add to, What's here and the Tasks group among them, and how to find
 # the tests that read a doc, the ones that call docs_files among them. It
-# says that a new feature's docs go in a file of their own, in guide/ or in
-# herdr/guide, with a line in a group of its README's index at its sorted
-# place, and which group is for what in README.md's index and in
-# herdr/README.md's, a group's lines sorting by title, which
+# says that a new feature's docs go in a file of their own, with a line in a
+# group of its README's index at its sorted place, and which tree a topic
+# belongs in: guide/ for the ocnus CLI, and herdr/guide only for what the
+# Herdr setup provides, its mods, its layouts and how the app shows ocnus.
+# A topic has one file, which the other README's index links across to. It
+# says which group is for what in README.md's index and in herdr/README.md's,
+# a group's lines sorting by title, which
 # case_readme_index_links_every_guide_file checks. Beside the rule for a new
 # mod's block in the showcase, it says that the mod gets a docs file of its
 # own in herdr/guide/mods, and a row in What's here at its sorted place.
@@ -694,6 +788,9 @@ case_claude_md_gives_the_docs_rule() {
   for want in 'one sentence per line' 'one sentence per table cell' 'its sorted place' \
     "What's here in \`herdr/README.md\`" 'Tasks group' "search \`test/\` for the file's path" '`docs_files`' \
     "A new feature's docs go in a file of their own" '`guide/`' '`herdr/guide/`' "its README's index" \
+    'A topic about the ocnus CLI, such as its commands, its settings and its steps, goes in `guide/`' \
+    '`herdr/guide/` holds only what the Herdr setup provides' 'its mods, its layouts and how the app shows ocnus' \
+    'A topic has one file, never a copy in each tree' 'links across to the file, over its title' \
     "\`README.md\`'s index" "\`herdr/README.md\`'s index" 'sort by title' \
     '`case_readme_index_links_every_guide_file`'; do
     case $section in *"$want"*) ;; *) fail "CLAUDE.md's Docs section does not say '$want'" ;; esac
@@ -702,6 +799,23 @@ case_claude_md_gives_the_docs_rule() {
   for want in 'A new mod' '`herdr/guide/mods/<mod>.md`' "What's here" 'its sorted place'; do
     case $line in *"$want"*) ;; *) fail "CLAUDE.md does not say beside the showcase's rule that a new mod gets its docs file and its row, '$want': $line" ;; esac
   done
+}
+
+# CLAUDE.md names the real tools the tests use in one sentence, which says
+# that they have to be in /usr/bin or /bin, so that a card that adds a test
+# area changes no line of it: no other line speaks of real tools, and no
+# line is an area's item in a list of the tools each area uses.
+case_claude_md_names_the_tools_the_tests_use() {
+  local line tool items
+  [ "$(grep -c 'real tools' "$ROOT/CLAUDE.md")" = 1 ] ||
+    { fail "CLAUDE.md does not speak of real tools on one line alone: $(grep -n 'real tools' "$ROOT/CLAUDE.md")"; return; }
+  line=$(grep 'real tools' "$ROOT/CLAUDE.md")
+  for tool in git jq perl ps script shasum sqlite3 stty /usr/bin /bin; do
+    case $line in *"\`$tool\`"*) ;; *) fail "CLAUDE.md's sentence on the real tools does not name \`$tool\`: $line" ;; esac
+  done
+  items=$(grep -nE '^[ ]*- `[^`]+`: `' "$ROOT/CLAUDE.md")
+  [ -z "$items" ] || fail "CLAUDE.md still lists the tools each test area uses:
+$items"
 }
 
 # The guide says how to list every space at once, in its file
@@ -718,15 +832,18 @@ case_every_space_at_once_is_in_the_docs() {
 }
 
 # The guide says what the Dashboard is, in its file
-# herdr/guide/the-dashboard.md: how to show it, with the Dashboard button or
-# `ocnus dashboard`, and what each of the sidebar's panels shows on it, the
-# Cards panel, the Steps panel and the Step counts section. `ocnus help`
-# lists `ocnus dashboard`, and the glossary says what the Dashboard is.
+# herdr/guide/the-dashboard.md: how to show it, with the Dashboard button on
+# every layout or `ocnus dashboard`, and what each panel shows on it, the
+# Cards panel, the Steps panel and the Step counts section, and on vibe and
+# showcase the card list and Needs you, with a card started there by `task
+# new --no-focus`. `ocnus help` lists `ocnus dashboard`, and the glossary
+# says what the Dashboard is.
 case_the_dashboard_is_in_the_docs() {
   local doc=herdr/guide/the-dashboard.md text help want glossary
   text=$(cat "$ROOT/$doc" 2>/dev/null) || { fail "there is no $doc"; return; }
-  for want in 'a button that says Dashboard' 'ocnus dashboard' \
-    '**The Cards panel**' '**The Steps panel**' '**The Step counts section**'; do
+  for want in 'a button that says Dashboard' 'On every layout' 'ocnus dashboard' \
+    '**The Cards panel**' '**The Steps panel**' '**The Step counts section**' '**The card list**' '**Needs you**' \
+    'ocnus task new <space> <card> --no-focus'; do
     case $text in *"$want"*) ;; *) fail "$doc does not name: $want" ;; esac
   done
   help=$("$E" help) || fail "help exited non-zero"
@@ -734,4 +851,89 @@ case_the_dashboard_is_in_the_docs() {
   glossary=$(awk '/^## / { on = ($0 == "## Dashboard") } on' "$ROOT/GLOSSARY.md")
   [ -n "$glossary" ] || { fail "the glossary has no Dashboard"; return; }
   case $glossary in *'ocnus dashboard'*) ;; *) fail "the glossary's Dashboard does not name ocnus dashboard: $glossary" ;; esac
+}
+
+# The guide says which clicks leave the Dashboard for a card's own space, in
+# the section Opening an agent from it of herdr/guide/the-dashboard.md: a
+# click on a running or parked card's row in the card list, and `Brief me &
+# open →` and Something else in Needs you, with a space not open in Herdr
+# opened first by `ocnus space open`, and a parked card resumed first by
+# `ocnus task resume`; and that every other click in those two
+# stays on the Dashboard, an answer, Start and Close among them. The card
+# list's and Needs you's own files say so too, and link to that section.
+case_the_dashboard_says_which_clicks_leave_it() {
+  local doc=herdr/guide/the-dashboard.md section want mod
+  section=$(awk '/^## / { on = ($0 == "## Opening an agent from it") } on' "$ROOT/$doc" 2>/dev/null)
+  [ -n "$section" ] || { fail "$doc has no section Opening an agent from it"; return; }
+  for want in "**A click on a running or parked card's row in the card list**" '**`Brief me & open →`**' '**Something else**' \
+    'ocnus space open' 'ocnus task resume <space> <card> --no-focus' \
+    'Every other click in the card list and Needs you stays on the Dashboard' \
+    'an option that answers a question, Start, Close'; do
+    case $section in *"$want"*) ;; *) fail "$doc's Opening an agent from it does not name: $want" ;; esac
+  done
+  for mod in card-list needs-you; do
+    grep -qF '](../the-dashboard.md#opening-an-agent-from-it)' "$ROOT/herdr/guide/mods/$mod.md" ||
+      fail "herdr/guide/mods/$mod.md does not link to Opening an agent from it in $doc"
+  done
+}
+
+# The guide says what the Dashboard's Brainstorm chats are and how to list
+# them: the Brainstorm chat's one file, guide/tasks/the-brainstorm-chat.md,
+# names `ocnus brainstorm --dashboard` and says a Dashboard chat starts no
+# card, the Dashboard's own file and the brainstorm mod's say Brainstorm has
+# the Dashboard's own chats there, and `ocnus help` lists the form. The
+# glossary's Brainstorm chat entry covers the Dashboard's chats, and its
+# sentence on starting a card says a Dashboard chat starts none.
+case_the_dashboards_brainstorm_chat_is_in_the_docs() {
+  local doc=guide/tasks/the-brainstorm-chat.md text glossary want
+  if text=$(tr '\n' ' ' < "$ROOT/$doc" 2>/dev/null); then
+    for want in 'ocnus brainstorm --dashboard' 'It starts no card' "a space's chat's alone"; do
+      case $text in *"$want"*) ;; *) fail "$doc does not say: $want" ;; esac
+    done
+  else
+    fail "there is no $doc"
+  fi
+  grep -qF '**Brainstorm**, on `vibe`, has the Dashboard'"'"'s own Brainstorm chats' "$ROOT/herdr/guide/the-dashboard.md" ||
+    fail "herdr/guide/the-dashboard.md does not say what Brainstorm shows on the Dashboard"
+  grep -qF "the row has the Dashboard's own chats, which \`ocnus brainstorm --dashboard\` finds or starts" \
+    "$ROOT/herdr/guide/mods/brainstorm.md" || fail "herdr/guide/mods/brainstorm.md does not say what it shows on the Dashboard"
+  case $("$E" help) in *'  ocnus brainstorm --dashboard [--new | --close <chat> | --show <chat>] [--json]'*) ;;
+    *) fail "ocnus help does not list ocnus brainstorm --dashboard" ;; esac
+  glossary=$(awk '/^## / { on = ($0 == "## Brainstorm chat") } on' "$ROOT/GLOSSARY.md" | tr '\n' ' ')
+  [ -n "$glossary" ] || { fail "the glossary has no Brainstorm chat entry"; return; }
+  for want in "or of the Dashboard's" "The Dashboard's chats are no space's" 'ocnus brainstorm --dashboard' \
+      'a Dashboard chat starts none'; do
+    case $glossary in *"$want"*) ;; *) fail "the glossary's Brainstorm chat does not say '$want': $glossary" ;; esac
+  done
+}
+
+# `ocnus help` prints the command list, then a blank line and one line that
+# points to the guides: the index in the README.md that came with this
+# install, by its full path. Nothing comes after that line, since the prose
+# that once followed the list is in the guides. `ocnus` alone, `-h` and
+# `--help` print the same, and an unknown command prints it on stderr alone
+# and exits 2. The case's copy of the repo has no docs, so the README's
+# index is read where the tests run from.
+case_help_lists_the_commands_then_points_to_the_guides() {
+  local tail pointer args code
+  "$E" help > "$TMP/help" || fail "help exited non-zero"
+  grep -qx '  ocnus help' "$TMP/help" || { fail "help does not list ocnus help: $(cat "$TMP/help")"; return; }
+  tail=$(sed -n '/^  ocnus help$/,$p' "$TMP/help" | sed 's/$/|/')
+  [ "$(sed -n '/^  ocnus help$/,$p' "$TMP/help" | grep -c '')" = 3 ] ||
+    fail "help does not end with ocnus help, a blank line and the pointer line, each line ending at |: $tail"
+  [ -z "$(sed -n '/^  ocnus help$/{n;p;}' "$TMP/help")" ] || fail "no blank line follows ocnus help: $tail"
+  pointer=$(sed -n '/^  ocnus help$/{n;n;p;}' "$TMP/help")
+  case $pointer in *" $REPO/README.md"*) ;; *) fail "the pointer line does not give $REPO/README.md: $pointer" ;; esac
+  case $pointer in *index*) ;; *) fail "the pointer line does not point to the index: $pointer" ;; esac
+  grep -qx '## Tasks' "$ROOT/README.md" || fail "README.md has no index group called Tasks"
+  for args in '' -h --help; do
+    # shellcheck disable=SC2086
+    "$E" $args > "$TMP/same" || fail "ocnus ${args:-alone} exited non-zero"
+    cmp -s "$TMP/same" "$TMP/help" || fail "ocnus ${args:-alone} does not print what help prints: $(diff "$TMP/help" "$TMP/same")"
+  done
+  code=0
+  "$E" nonsense > "$TMP/out" 2> "$TMP/err" || code=$?
+  [ "$code" = 2 ] || fail "an unknown command exited $code, not 2"
+  [ ! -s "$TMP/out" ] || fail "an unknown command printed on stdout: $(cat "$TMP/out")"
+  cmp -s "$TMP/err" "$TMP/help" || fail "an unknown command does not print on stderr what help prints: $(diff "$TMP/help" "$TMP/err")"
 }

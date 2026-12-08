@@ -2,13 +2,15 @@
 // Needs you mod in the right column of the vibe layout in place of its list,
 // while Herdr's shared value ocnus.open names the card. The card list's click
 // on a running card sets it, and so do an entry's "Brief me & open →" and
-// Something else.
+// Something else, and each of them on a parked card once `task resume` has
+// resumed it.
 //
 // Its header has the card's ID and title, its word in its mark's colour, a
 // link to each of its pull requests and the eight steps. Under it are the
 // card's brief, with where the card sits among slices under it, then two
 // tabs: Conversation, the agent's own terminal, and Trace, the card's latest
-// run on one timeline (trace.js).
+// run on one timeline (trace.js). The brief, and Conversation's question box,
+// can each be minimized to one line, which gives the terminal the room.
 //
 // What it draws arrives from the ocnus command, which main.js runs: the card's
 // JSON from `ocnus task log <space> <card> --json`, with where the card
@@ -35,12 +37,13 @@ import { trace } from "./trace.js";
 export const NO_PR = "No PR yet";
 export const MAKING = "Making a brief…";
 export const ENDED = "Session ended: the card merged and ocnus's watch finished its task.";
-export const CLOSED_ENDED = "Session ended: the research card was closed, and ocnus put its tab away.";
+export const CLOSED_ENDED = "Session ended: the card was closed, and ocnus put its tab away.";
 export const NO_AGENT = "No agent is running for this card.";
 const READING = "Reading…";
 const OPENING = "Opening the agent's terminal…";
-// The word a card whose merge is recorded has, and a research card's once it
-// is closed (task log's word).
+// The word a card whose merge is recorded has, and a card's that the human
+// closed before it was built, a research card or one closed during its
+// write-up, once its end is recorded (task log's word).
 const MERGED = "Merged";
 const CLOSED = "Closed";
 
@@ -91,6 +94,9 @@ const has = (v) => typeof v === "string" && v.trim() !== "";
 //                        before the first read, and what linear place said
 //                        when it could not say
 //   entries              its questions, as the list draws them
+//   folded, line         whether its question box is minimized, and the one
+//                        line it is then, drawn by entryLine() in main.js
+//   briefFolded          whether its brief is minimized to its heading
 //   next                 the card Next needing you opens, or null
 //   tab, chosen          the tab showing, and the step chosen in the Trace
 //   measure              whether to measure the slot for the terminal's
@@ -163,19 +169,24 @@ function step(s, color, t) {
 // Refresh, which makes a new one. While one is being made it says so, and
 // with none it says why in a line. Where the card sits among slices comes
 // last, outside both, so that it shows whether or not there is a brief, and
-// while one is being made.
+// while one is being made. Minimize, at the end of its heading, leaves the
+// heading alone, with Refresh, which still works, and Expand in its place.
 function briefOf(view, o, t) {
   const b = o.brief;
   let note = "";
   if (o.making) note = MAKING;
   else if (b) note = `from a copy of the session · the agent keeps going · made ${ago(b.at)}`;
   const parts = [["Task", b?.task], ["So far", b?.so_far], ["Now", b?.now]];
-  return v_flex().flex_none().px(20).py(12).gap(6).border_b(1).border_color(t.border)
+  const block = v_flex().flex_none().px(20).py(12).gap(6).border_b(1).border_color(t.border)
     .child(h_flex().gap(8).items_center()
       .child(div().flex_none().text_size(11).font_semibold().text_color(t.muted).child("Brief"))
       .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(note))
       .child(link("opened-refresh", "Refresh", o.making ? t.dim : t.muted,
-        (_e, cx) => { if (!o.making) view.refreshBrief(cx); })))
+        (_e, cx) => { if (!o.making) view.refreshBrief(cx); }))
+      .child(link("opened-brief-fold", o.briefFolded ? "Expand" : "Minimize", t.muted,
+        (_e, cx) => view.foldBrief(!o.briefFolded, cx))));
+  if (o.briefFolded) return block;
+  return block
     .when(Boolean(b) && !o.making, (el) => el.children(parts.map(([label, text]) =>
       div().text_size(12.5).whitespace_normal().text_color(t.foreground).child(`${label}: ${text ?? ""}`))))
     .when(!b && !o.making && has(o.why), (el) => el.child(div().text_size(12).whitespace_normal()
@@ -233,9 +244,11 @@ function tabs(view, o, t) {
 // holds a plain scroll area, round a column that keeps the entries' height:
 // overflow_y_scrollbar() wraps the element it is called on, so a cap there
 // never reaches the layout, and a long question was cut off with nothing to
-// scroll. The slot reaches the right and bottom edges of the block, and so
-// of the app window, and takes what the box leaves, so the terminal's
-// window follows the box. With no terminal it holds a line.
+// scroll. Minimized, the box holds the one line main.js gives in place of
+// the scroll area. The slot reaches the right and bottom edges of the block,
+// and so of the app window, and takes what the box leaves, so the terminal's
+// window follows the box as it grows and shrinks. With no terminal it holds
+// a line.
 function conversation(view, o, t) {
   const log = o.log;
   const terminal = has(log?.terminal) ? log.terminal : null;
@@ -244,9 +257,11 @@ function conversation(view, o, t) {
   else if (terminal === null) line = log.word === MERGED ? ENDED : log.word === CLOSED ? CLOSED_ENDED : NO_AGENT;
   return v_flex().flex_1().min_h(0)
     .when(o.entries.length > 0, (el) => el.child(div().relative().flex_none().border_b(1).border_color(t.border)
-      .child(v_flex().id("opened-entries").max_h(320).overflow_y_scroll()
-        .child(v_flex().flex_none().px(20).py(12).gap(10).children(o.entries)))
-      .child(Scrollbar.vertical("opened-entries").mode("always").absolute().inset_0())))
+      .when(o.folded, (box) => box.child(o.line))
+      .when(!o.folded, (box) => box
+        .child(v_flex().id("opened-entries").max_h(320).overflow_y_scroll()
+          .child(v_flex().flex_none().px(20).py(12).gap(10).children(o.entries)))
+        .child(Scrollbar.vertical("opened-entries").mode("always").absolute().inset_0()))))
     .child(v_flex().id("opened-slot").flex_1().min_h(0).w_full().px(20).py(14)
       .when(o.measure, (el) => el.on_size_change((size, cx) => view.slotSized(size, cx)))
       .child(div().text_size(12.5).text_color(t.dim).whitespace_normal().child(line)));

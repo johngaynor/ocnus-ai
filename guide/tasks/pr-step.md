@@ -10,6 +10,8 @@ After a merge with none, it goes straight on.
 It asks you, as `needs-human` naming the repo, the branch and the files in conflict, only when it cannot get the tests to pass or when a resolution would change what a Done when item says, and pushes nothing in any repo until you answer.
 Then it pushes the task's branch, never forced, and opens a pull request into the default branch, by the repo's own rules and pull request template.
 Each one links the card and says, for each Done when item, how the review step showed it and what is left to you, and, after a merge with conflicts, which files conflicted and what the fix changed.
+Each one has a **Risk:** line, with the tier the review step set and the paths that set it, which on a high-tier change names the sensitive files and asks you to read their diff in full (see [Tasks: a repo's `REVIEW.md`](review-md.md)).
+Each one has a **How to revert:** line too, with the revert of its merge and anything a revert alone does not undo, such as a release published, a file written on machines or a change made in Linear, or that the revert undoes it all.
 When the refresh step rewrote the Plan, each one says so, and what changed in it, under **Plan refreshed:**, so that you never review the code against a Plan you have not seen.
 Once every one is open, it moves the card in Linear to In Review, the team's last started status, with `ocnus linear move <card> review`; in a team with one started status the card stays in it.
 When the card's team maps this move, prs-open, the card goes to the status the map names instead, or stays where it is at `leave` (see [Setting up a machine: team moves](../setting-up/team-moves.md)).
@@ -22,6 +24,7 @@ Once every one has merged, it records the merge, as your answer, so `task log` s
 A sliced card follows its slices: the first slice's `task start` moves it to In Progress, and a slice's merge moves it to Done once every one of its sub-issues is closed (done, canceled or a duplicate).
 While any is still open it stays where it is, and the note says so, such as `ABC-100 stays in In Progress: 2 of its 3 slices are still open (ABC-123, ABC-124)`.
 It is checked only when a slice's merge is recorded, so one whose last open slice is canceled or closed by hand stays for you to move.
+When the card's team maps this move, merged, recording the merge moves the card to the status the map names instead, such as Ready to Deploy, or leaves it where it is at `leave`, and a sliced card of a team with a map counts a slice whose merge is recorded as closed, and has its own merge recorded once none is open (see [Setting up a machine: team moves](../setting-up/team-moves.md)).
 Each move picks the team's own status of that kind, or the one its team's map names, goes only forward, never touches a card that is done or canceled, and needs your Linear key to have Write permission.
 A move that cannot be made is a note saying why, and the step goes on.
 With archiving on (`ocnus linear archive on`, see [Setting up a machine: archiving](../setting-up/archiving.md)), recording the merge then archives the card in Linear, and every other done, canceled or duplicate card of the space's teams.

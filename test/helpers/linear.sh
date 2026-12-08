@@ -1,0 +1,469 @@
+# Linear: the key, a stand-in curl that answers as Linear does, from canned
+# files, and the answers a case gives it. No case reaches Linear. Sourced by
+# test/run.sh.
+
+# A Linear API key for tests. No test reaches Linear, so it opens nothing.
+KEY=lin_api_Test0123456789
+
+# ocnus's own environment file in the throwaway HOME.
+env_file() { printf '%s' "$HOME/.config/ocnus/.env"; }
+
+# A machine where the key is already saved, as `linear key` leaves it.
+saved_key() {
+  mkdir -p "$HOME/.config/ocnus"
+  printf 'LINEAR_API_KEY=%s\n' "${1:-$KEY}" > "$(env_file)"
+  chmod 600 "$(env_file)"
+}
+
+# The key the environment file holds, or nothing.
+key_in_file() { sed -n 's/^LINEAR_API_KEY=//p' "$(env_file)" 2>/dev/null; }
+
+# The key curl was last handed on stdin, or nothing.
+key_given_to_curl() { sed -n 's/^header = "Authorization: \(.*\)"$/\1/p' "$TMP/curl-stdin.log" 2>/dev/null | tail -n 1; }
+
+# A stand-in for `curl`, for tests that ask Linear something. Each call's
+# arguments go on one line of curl-calls.log, and what it was given on stdin
+# goes in curl-stdin.log. It answers its Nth call with $TMP/linear/N.json, or
+# with the last answer there is, and then a line holding the HTTP status
+# ($TMP/linear/N.status, else $TMP/linear/status, else 200), as the real one
+# does for --write-out '\n%{http_code}'. With $TMP/linear/exit it answers
+# nothing and exits with that code, as curl does when it cannot reach the
+# server; with $TMP/linear/exit-from, it does that from the call it names on.
+stub_linear() {
+  mkdir -p "$TMP/linear"
+  cat > "$TMP/bin/curl" <<EOF
+#!/usr/bin/env bash
+d="$TMP/linear"
+printf '%s\n' "\$*" >> "$TMP/curl-calls.log"
+cat >> "$TMP/curl-stdin.log"
+n=\$(( \$(cat "\$d/count" 2>/dev/null || echo 0) + 1 ))
+echo "\$n" > "\$d/count"
+if [ -f "\$d/exit" ] || { [ -f "\$d/exit-from" ] && [ "\$n" -ge "\$(cat "\$d/exit-from")" ]; }; then
+  echo "curl: (6) Could not resolve host: api.linear.app" >&2
+  exit "\$(cat "\$d/exit" 2>/dev/null || echo 6)"
+fi
+status=\$(cat "\$d/\$n.status" 2>/dev/null || cat "\$d/status" 2>/dev/null || echo 200)
+while [ ! -f "\$d/\$n.json" ] && [ "\$n" -gt 1 ]; do n=\$((n - 1)); done
+[ ! -f "\$d/\$n.json" ] || cat "\$d/\$n.json"
+printf '\n%s' "\$status"
+EOF
+  chmod +x "$TMP/bin/curl"
+}
+
+# A stand-in for `curl` that answers by the Linear teams a question asks
+# about, for reads made at once, such as `task ls --all`'s, which
+# stub_linear's answers by the number of the call cannot serve. It logs each
+# call as stub_linear does, reads the teams from the request it is given,
+# the variables' teams of --data-binary's body, and answers with
+# $TMP/linear/team-<the teams, a comma between>.json (linear_team_answers),
+# or for teams it has no answer for, with none of them in Linear's teams,
+# then a line holding the HTTP status, 200. While $TMP/linear/wait holds a
+# number of seconds, it waits that long before it answers, with the real
+# sleep (linear_waits).
+stub_linear_by_team() {
+  mkdir -p "$TMP/linear"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/curl"
+printf '%s\n' "$*" >> "$T/curl-calls.log"
+cat >> "$T/curl-stdin.log"
+body=''
+while [ "$#" -gt 0 ]; do
+  [ "$1" != --data-binary ] || body=${2:-}
+  shift
+done
+teams=$(printf '%s' "$body" | jq -r '.variables.teams // [] | join(",")' 2>/dev/null)
+[ ! -f "$T/linear/wait" ] || /bin/sleep "$(cat "$T/linear/wait")"
+cat "$T/linear/team-$teams.json" 2>/dev/null ||
+  printf '%s' '{"data":{"teams":{"nodes":[]},"workflowStates":{"nodes":[]},"issues":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}'
+printf '\n200'
+EOF
+  chmod +x "$TMP/bin/curl"
+}
+
+# What the stand-in that answers by team answers a question about the teams
+# $1, a comma between, such as ABC or ABC,XYZ: $2.
+linear_team_answers() { printf '%s\n' "$2" > "$TMP/linear/team-$1.json"; }
+
+# Linear slow to answer: $1 seconds before each of the stand-in's answers.
+linear_waits() { echo "$1" > "$TMP/linear/wait"; }
+
+# What Linear answers next: one argument for each call, in order.
+linear_answers() {
+  local n=0 answer
+  for answer in "$@"; do n=$((n + 1)); printf '%s\n' "$answer" > "$TMP/linear/$n.json"; done
+}
+
+# A Linear that answers with what is given, one answer for each call, and a
+# key to ask it with.
+linear_for_moves() { export LINEAR_API_KEY=$KEY; stub_linear; linear_answers "$@"; }
+
+# The HTTP status of every answer from now on.
+linear_status() { echo "$1" > "$TMP/linear/status"; }
+# The HTTP status of the Nth answer alone: linear_status_at <N> <status>.
+linear_status_at() { echo "$2" > "$TMP/linear/$1.status"; }
+# Linear out of reach from the Nth call on, as when the network goes.
+linear_gone_from() { echo "$1" > "$TMP/linear/exit-from"; }
+
+# Linear's answer when asked for one card: the card $1, titled $2, with $3 as
+# its label in the Type group, or with no labels when $3 is empty, and $4 as
+# the card it was sliced from, or no parent when $4 is left out. The title
+# goes into the JSON as it is, so keep quotes and backslashes out of it.
+card_answer() {
+  local labels='[]' parent=null
+  [ -z "${3:-}" ] || labels="[{\"name\":\"$3\",\"parent\":{\"name\":\"Type\"}}]"
+  [ -z "${4:-}" ] || parent="{\"identifier\":\"$4\"}"
+  printf '{"data":{"issues":{"nodes":[{"identifier":"%s","title":"%s","labels":{"nodes":%s},"parent":%s}]}}}' \
+    "$1" "$2" "$labels" "$parent"
+}
+# Linear's answer when it has no such card.
+NO_CARD='{"data":{"issues":{"nodes":[]}}}'
+
+# Linear's answer when asked for one card, with the cards that block it: the
+# card $1, titled $2, of the type $3, in Lab's status named $4, and blocked
+# by the cards $5, given with their statuses, as JSON in Linear's order, like
+# {"ABC-121":"In Progress","ABC-120":"Done"}, or each with the card it was
+# sliced from too, like {"ABC-121":{"status":"In Progress","parent":"ABC-100"}}:
+# a blocker given its status alone has no parent. $6 is the card it was sliced
+# from, or none when empty, blocked by the cards $7, given the same way. $8,
+# when it is cut, says Linear has more of the card's relations than it sent.
+# Each card is also related to ABC-999, which is not done, as a card that
+# does not block it.
+blocked_card_answer() {
+  local none='{}'
+  jq -cn --arg card "$1" --arg title "$2" --arg type "$3" --arg now "$4" --argjson blockers "${5:-$none}" \
+    --arg parent "${6:-}" --argjson above "${7:-$none}" --arg cut "${8:-}" --argjson states "$CARD_STATUSES" '
+    def status($name): $states[] | select(.name == $name) | {name, type};
+    def relations($by; $more): {nodes: ([{type: "related", issue: {identifier: "ABC-999", state: status("Todo")}}]
+        + [$by | to_entries[] | (.value | if type == "object" then . else {status: .} end) as $v
+           | {type: "blocks", issue: ({identifier: .key, state: status($v.status)}
+               + (if $v.parent == null then {} else {parent: {identifier: $v.parent}} end))}]),
+      pageInfo: {hasNextPage: $more}};
+    {data: {issues: {nodes: [{identifier: $card, title: $title, state: {name: $now},
+      labels: {nodes: [{name: $type, parent: {name: "Type"}}]},
+      inverseRelations: relations($blockers; $cut == "cut"),
+      parent: (if $parent == "" then null
+        else {identifier: $parent, inverseRelations: relations($above; false)} end)}]}}}'
+}
+
+# A Linear that has the card $1, titled $2, of the type $3, and a key to ask
+# it with. The key is exported, so it is found wherever ocnus's home is
+# and whatever a case writes in the env file.
+linear_has_card() {
+  export LINEAR_API_KEY=$KEY
+  stub_linear
+  linear_answers "$(card_answer "$@")"
+}
+
+# A team's statuses as Linear keeps them, each with its kind and its place in
+# the team's order, listed out of that order as Linear may send them. Lab's
+# and PHY's, with two started statuses:
+LAB_STATUSES='[{"id":"s-review","name":"In Review","type":"started","position":4},
+  {"id":"s-done","name":"Done","type":"completed","position":5},
+  {"id":"s-progress","name":"In Progress","type":"started","position":3},
+  {"id":"s-todo","name":"Todo","type":"unstarted","position":2},
+  {"id":"s-backlog","name":"Backlog","type":"backlog","position":1},
+  {"id":"s-triage","name":"Triage","type":"triage","position":0},
+  {"id":"s-canceled","name":"Canceled","type":"canceled","position":6},
+  {"id":"s-duplicate","name":"Duplicate","type":"canceled","position":7}]'
+# Lab's statuses and Ready to Deploy, a started status after In Review, where
+# a team's map can put a card at its merge. The cards the chain's questions
+# list (waiting_card, blocks_answer) and the cards that block a card
+# (blocked_card_answer) may be in any of them.
+CARD_STATUSES=${LAB_STATUSES%]}',
+  {"id":"s-deploy","name":"Ready to Deploy","type":"started","position":4.5}]'
+# And a team that calls them something else.
+OTHER_STATUSES='[{"id":"o-shipped","name":"Shipped","type":"completed","position":40},
+  {"id":"o-checking","name":"Checking","type":"started","position":30},
+  {"id":"o-doing","name":"Doing","type":"started","position":20},
+  {"id":"o-waiting","name":"Waiting","type":"unstarted","position":10}]'
+# A team like PHY's, whose cards start in Triage and whose first not-started
+# status is Ready for Dev. It has two, listed out of their order.
+PHY_STATUSES='[{"id":"p-triage","name":"Triage","type":"triage","position":0},
+  {"id":"p-backlog","name":"Backlog","type":"backlog","position":1},
+  {"id":"p-next","name":"Up Next","type":"unstarted","position":3},
+  {"id":"p-ready","name":"Ready for Dev","type":"unstarted","position":2},
+  {"id":"p-progress","name":"In Progress","type":"started","position":4},
+  {"id":"p-done","name":"Done","type":"completed","position":5}]'
+# A team with a longer board, whose cards go through Code Review, QA and
+# Ready to Deploy after In Progress, listed out of their order. Its last
+# started status by place is Ready to Deploy.
+LONG_STATUSES='[{"id":"l-review","name":"Code Review","type":"started","position":4},
+  {"id":"l-deploy","name":"Ready to Deploy","type":"started","position":6},
+  {"id":"l-qa","name":"QA","type":"started","position":5},
+  {"id":"l-progress","name":"In Progress","type":"started","position":3},
+  {"id":"l-todo","name":"Todo","type":"unstarted","position":2},
+  {"id":"l-backlog","name":"Backlog","type":"backlog","position":1},
+  {"id":"l-done","name":"Done","type":"completed","position":7},
+  {"id":"l-canceled","name":"Canceled","type":"canceled","position":8}]'
+# A team whose cards wait for the human's approval in a status of their own,
+# Needs Approval, which is its first not-started status by place, before
+# Ready for Dev, its second, listed out of their order. So ocnus's own rule
+# would put an approved card in Needs Approval, and a card written up and not
+# approved yet is in a not-started status.
+GATED_STATUSES='[{"id":"g-ready","name":"Ready for Dev","type":"unstarted","position":3},
+  {"id":"g-approval","name":"Needs Approval","type":"unstarted","position":2},
+  {"id":"g-backlog","name":"Backlog","type":"backlog","position":1},
+  {"id":"g-review","name":"In Review","type":"started","position":5},
+  {"id":"g-progress","name":"In Progress","type":"started","position":4},
+  {"id":"g-done","name":"Done","type":"completed","position":6},
+  {"id":"g-canceled","name":"Canceled","type":"canceled","position":7}]'
+
+# A card as a move's answer lists it: the card $1, in its team's status
+# named $2, with the team's statuses ($3 as JSON, or Lab's).
+move_card() {
+  jq -cn --arg card "$1" --arg now "$2" --argjson states "${3:-$LAB_STATUSES}" \
+    '{id: ("id-" + $card), identifier: $card,
+      state: ($states[] | select(.name == $now)), team: {states: {nodes: $states}}}'
+}
+# Linear's answer to a move's question: the card $1, in its team's status
+# named $2, with the team's statuses ($3 as JSON, or Lab's), and its
+# sub-issues ($4, a JSON list of move_card's, or none). For a slice, the card
+# it was sliced from: $5 its ID, $6 its status, by name, in the same team's
+# statuses, and $7 its sub-issues with their statuses, as JSON in Linear's
+# order, like {"ABC-122":"Done","ABC-123":"In Progress"}. With no $5 the card
+# has no parent.
+move_answer() {
+  local parent=null none='{}'
+  [ -z "${5:-}" ] || parent=$(jq -cn --argjson card "$(move_card "$5" "$6" "${3:-}")" \
+    --argjson subs "${7:-$none}" --argjson states "${3:-$LAB_STATUSES}" \
+    '$card + {children: {nodes: [$subs | to_entries[]
+       | {identifier: .key, state: (.value as $now | $states[] | select(.name == $now) | {type})}],
+     pageInfo: {hasNextPage: false}}}')
+  jq -cn --argjson card "$(move_card "$1" "$2" "${3:-}")" --argjson subs "${4:-[]}" --argjson parent "$parent" \
+    '{data: {issues: {nodes: [$card + {children: {nodes: $subs}, parent: $parent}]}}}'
+}
+# Linear's answer to the move itself: the card now in the status named $1
+# ($2 the team's statuses as JSON, or Lab's).
+moved_answer() {
+  jq -cn --arg now "$1" --argjson states "${2:-$LAB_STATUSES}" \
+    '{data: {issueUpdate: {success: true, issue: {state: ($states[] | select(.name == $now))}}}}'
+}
+# Linear's answer when asked for a team's statuses, as `linear moves` asks
+# before it saves a status's name: the team $1 with the statuses $2 (JSON, or
+# the long board's), or no such team when $1 is empty.
+team_states_answer() {
+  jq -cn --arg team "$1" --argjson states "${2:-$LONG_STATUSES}" '
+    {data: {teams: {nodes: (if $team == "" then [] else [{key: $team}] end)},
+      workflowStates: {nodes: (if $team == "" then [] else [$states[] | {name, type, position}] end)}}}'
+}
+# Map team $1's moves in the settings file, as `linear moves` writes them:
+# each pair after it a move and where the team's cards go then, a status's
+# name or leave. The rest of the file is left as it is, and the file is made
+# when there is none.
+#   team_map <team> <move> <status|leave> [<move> <status|leave>]...
+team_map() {
+  local team=$1 file=$HOME/.config/ocnus/settings.json moves='{}'
+  shift
+  while [ "$#" -ge 2 ]; do
+    moves=$(jq -cn --argjson m "$moves" --arg k "$1" --arg v "$2" '$m + {($k): $v}')
+    shift 2
+  done
+  mkdir -p "${file%/*}"
+  [ -f "$file" ] || printf '{}\n' > "$file"
+  jq --arg t "$team" --argjson m "$moves" '.teams[$t].moves = ((.teams[$t].moves // {}) + $m)' "$file" > "$file.new" &&
+    mv "$file.new" "$file"
+}
+# Linear's answer to a change that a key with Read permission alone may not
+# make, at HTTP 400.
+NO_WRITE='{"errors":[{"message":"Invalid scope: `write` required","extensions":{"type":"forbidden","code":"FORBIDDEN","statusCode":403,"userError":true,"userPresentableMessage":"You need the write scope to make this change."}}]}'
+# Linear's answer to a change of a card it does not have, which `status` and
+# `linear key` ask for to learn whether a key may change cards.
+NO_SUCH_CARD='{"errors":[{"message":"Entity not found: Issue","path":["issueUpdate"],"locations":[{"line":1,"column":12}],"extensions":{"type":"invalid input","code":"INPUT_ERROR","statusCode":400,"userError":true,"userPresentableMessage":"Could not find referenced Issue."}}],"data":null}'
+
+# The calls that asked Linear to change a card, one line each.
+changes_sent() { curl_calls | grep issueUpdate || true; }
+
+# Linear's answer to a comment made on the card $1: the comment, on that card.
+comment_answer() {
+  jq -cn --arg card "$1" '{data: {commentCreate: {success: true,
+    comment: {id: "comment-1", body: "What the comment says.", issue: {identifier: $card}}}}}'
+}
+# The comments Linear was asked to make, one line each: the card the comment
+# is on, a tab, then its text.
+comments_sent() {
+  curl_calls | grep -F commentCreate | sed 's/.*--data-binary \(.*\) --write-out .*/\1/' |
+    jq -r '.variables.input | "\(.issueId)\t\(.body)"' 2>/dev/null || true
+}
+# The calls that asked Linear to remove or change a relation between two
+# cards, one line each. Nothing in ocnus does either.
+relations_changed() { curl_calls | grep -E 'issueRelation(Delete|Update)' || true; }
+
+# --- the chain --------------------------------------------------------------
+
+# A card that waits to start, as the chain's questions list it: the card $1,
+# in Lab's status named $2, blocked by the cards $3, given with their
+# statuses, as JSON in Linear's order, like {"ABC-1":"Done"}, or each with the
+# card it was sliced from too, as blocked_card_answer takes them, or by none
+# when empty. $4 says which sections its description has: both, when left out,
+# spec or plan for that one alone, none, shown for both in the form Linear's
+# own tools write, with \r at the end of each line, or fenced for both inside
+# a code block alone, which are the card's text and no sections. $5 is the
+# card it was sliced from, or none when empty, blocked by the cards $6, given
+# as $3 is. $7 is its sub-issues, a JSON list in the order Linear sends them,
+# each [<ID>, <status>, <sections>, <n>]: n is its place in the order they
+# were made, 1 when left out, and its sections both when left out. $8, when
+# it is cut, says Linear has more of the card's relations than it sent. Each
+# card is also related to ABC-999, which is not done, as a card that does not
+# block it.
+waiting_card() {
+  local none='{}'
+  jq -cn --arg card "$1" --arg now "$2" --argjson blockers "${3:-$none}" --arg sections "${4:-both}" \
+    --arg parent "${5:-}" --argjson above "${6:-$none}" --argjson subs "${7:-[]}" --arg cut "${8:-}" \
+    --argjson states "$CARD_STATUSES" '
+    def status($name): $states[] | select(.name == $name) | {name, type};
+    def text($s): "What is wanted.\n\n" + (
+      if $s == "both" then "+++ ## Specification\n\n**Why:** x\n\n+++\n\n+++ ## Plan\n\n**Approach:** y\n\n+++"
+      elif $s == "spec" then "+++ ## Specification\n\n**Why:** x\n\n+++"
+      elif $s == "plan" then "+++ ## Plan\n\n**Approach:** y\n\n+++"
+      elif $s == "shown" then ">>> ## Specification\r\n\r\n**Why:** x\r\n\r\n>>>\r\n\r\n>>> ## Plan\r\n\r\n**Approach:** y\r\n\r\n>>>\r"
+      elif $s == "fenced" then "```\n+++ ## Specification\n+++\n+++ ## Plan\n+++\n```"
+      else "" end) + "\n\n## Breakdown\n\nOne piece.";
+    def relations($by; $more): {nodes: ([{type: "related", issue: {identifier: "ABC-999", state: status("Todo")}}]
+        + [$by | to_entries[] | (.value | if type == "object" then . else {status: .} end) as $v
+           | {type: "blocks", issue: ({identifier: .key, state: status($v.status)}
+               + (if $v.parent == null then {} else {parent: {identifier: $v.parent}} end))}]),
+      pageInfo: {hasNextPage: $more}};
+    {identifier: $card, description: text($sections), state: status($now),
+     inverseRelations: relations($blockers; $cut == "cut"),
+     parent: (if $parent == "" then null else {identifier: $parent, inverseRelations: relations($above; false)} end),
+     children: {nodes: [$subs[] | {identifier: .[0], state: status(.[1]), description: text(.[2] // "both"),
+         createdAt: ("2026-01-0\(.[3] // 1)T00:00:00.000Z")}],
+       pageInfo: {hasNextPage: false}}}'
+}
+# Linear's answer to the chain's question about a merged card: the card $1, in
+# Lab's status named $2, which blocks the cards $3, a JSON list of
+# waiting_card's, or none when left out. $4 is the card it was sliced from,
+# or none when empty, in the status named $5, which blocks the cards $6,
+# given as $3 is. $7, when it is cut, says Linear has more of the card's
+# relations than it sent. Each of the two is also related to ABC-998, a card
+# that is ready but that it does not block.
+blocks_answer() {
+  jq -cn --arg card "$1" --arg now "$2" --argjson waits "${3:-[]}" --arg parent "${4:-}" --arg then "${5:-}" \
+    --argjson above "${6:-[]}" --arg cut "${7:-}" --argjson related "$(waiting_card ABC-998 Todo)" \
+    --argjson states "$CARD_STATUSES" '
+    def status($name): $states[] | select(.name == $name) | {name, type};
+    def relations($cards; $more): {nodes: ([{type: "related", relatedIssue: $related}]
+        + [$cards[] | {type: "blocks", relatedIssue: .}]), pageInfo: {hasNextPage: $more}};
+    {data: {issues: {nodes: [{identifier: $card, state: status($now), relations: relations($waits; $cut == "cut"),
+      parent: (if $parent == "" then null
+        else {identifier: $parent, state: status($then), relations: relations($above; false)} end)}]}}}'
+}
+# Linear's answer with one page of the cards that wait to start: $1, a JSON
+# list of waiting_card's, and $2, where the next page starts, or nothing when
+# this page is the last.
+waiting_page() {
+  jq -cn --argjson cards "$1" --arg next "${2:-}" \
+    '{data: {issues: {nodes: $cards,
+       pageInfo: {hasNextPage: ($next != ""), endCursor: (if $next == "" then null else $next end)}}}}'
+}
+# The watch's catch-up last ran $1 seconds ago, as a pass notes it.
+#   ready_ran <age>
+ready_ran() {
+  mkdir -p "$HOME/.config/ocnus/merges"
+  printf '%s\n' "$(($(date +%s) - $1))" > "$HOME/.config/ocnus/merges/.ready"
+}
+
+# --- what the store holds of a card -----------------------------------------
+#
+# For a card of a team with a map, ocnus tells that it is approved, and that
+# it has started, from the hand-offs it recorded (moves_records in moves.sh).
+# These put such a hand-off straight into the store, so that Linear is asked
+# nothing and no card is moved, as recording one with `task handoff` or
+# starting the card with `task start` would.
+
+# One statement against the hand-off store of the case, and its answer.
+records_q() { sqlite3 -init /dev/null -batch "$HOME/.config/ocnus/ocnus.db" "$1" 2>&1; }
+# Make the store, as ocnus makes it, when the case has none yet: a hand-off
+# of a card of no team, in the space $1, is recorded and taken out again, so
+# that the store has the table and no row of it.
+records_store() {
+  local out
+  [ ! -f "$HOME/.config/ocnus/ocnus.db" ] || return 0
+  out=$(printf 'step: define\nstatus: done\nnext: plan\nsummary: Made the store.\n' |
+    "$E" task handoff "$1" ZZZ-0 2>&1) || fail "could not make the hand-off store in '$1': $out"
+  records_q "delete from handoffs where card = 'ZZZ-0';" >/dev/null
+}
+# Put the row given into the store: the card $1, in the space $2, with its
+# step, its status and what comes next.
+records_row() {
+  local out
+  records_store "$2"
+  out=$(records_q "insert into handoffs (at, space, card, step, status, next)
+    values (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), '$2', '$1', '$3', '$4', '$5');") && [ -z "$out" ] ||
+    fail "could not put the $3 row of $1 in the store of '$2': $out"
+}
+# The card $1's approval is recorded in the space $2, demo when left out, as
+# breakdown's done hand-off with start next records it.
+#   approval_recorded <card> [<space>]
+approval_recorded() { records_row "$1" "${2:-demo}" breakdown done start; }
+# `task start` has recorded the card $1's start in the space $2, demo when
+# left out.
+#   start_recorded <card> [<space>]
+start_recorded() { records_row "$1" "${2:-demo}" start done refresh; }
+# `task new` has begun another run of the card $1 in the space $2, demo when
+# left out: what was recorded of it before belongs to the run before.
+#   run_begun <card> [<space>]
+run_begun() { records_row "$1" "${2:-demo}" new done define; }
+# The card $1's merge is recorded in the space $2, demo when left out, as
+# ocnus's watch or a hand-off records it: pr done with merged next.
+#   merged_in_store <card> [<space>]
+merged_in_store() { records_row "$1" "${2:-demo}" pr done merged; }
+
+# --- archiving --------------------------------------------------------------
+
+# A card as the archive's questions list it: the card $1, in Lab's status
+# named $2, with the parent card $3 (an ID, or none when empty) in Lab's
+# status named $4, and the sub-issues $5 (a JSON list of IDs, or none).
+archive_node() {
+  jq -cn --arg card "$1" --arg now "$2" --arg parent "${3:-}" --arg then "${4:-}" --argjson kids "${5:-[]}" \
+    --argjson states "$LAB_STATUSES" \
+    '{id: ("id-" + $card), identifier: $card,
+      state: ($states[] | select(.name == $now) | {name, type}),
+      parent: (if $parent == "" then null
+        else {identifier: $parent, state: ($states[] | select(.name == $then) | {name, type})} end),
+      children: {nodes: [$kids[] | {identifier: .}]}}'
+}
+# Linear's answer to the archive's question about the merged card: the card
+# $1, in Lab's status named $2, with the parent card $3 (an ID, or none when
+# empty) in Lab's status named $4, and the sub-issues $5 (a JSON list of IDs,
+# or none).
+archive_card_answer() {
+  jq -cn --argjson card "$(archive_node "$@")" '{data: {issues: {nodes: [$card]}}}'
+}
+# A card as a page of closed cards lists it, with the same arguments.
+closed_card() { archive_node "$@"; }
+# Linear's answer to the archive's question about a family: the parent card
+# $1, in Lab's status named $2, and its sub-issues $3 with their statuses, as
+# JSON in Linear's order, like {"ABC-122":"Done","ABC-123":"Canceled"}. $4 is
+# a JSON list of the sub-issues that have sub-issues of their own, or none;
+# $5 is true when Linear has more sub-issues than it was asked for; and $6 is
+# the parent's own parent, or none.
+family_answer() {
+  local none='{}'
+  jq -cn --arg card "$1" --arg now "$2" --argjson subs "${3:-$none}" --argjson deep "${4:-[]}" \
+    --argjson more "${5:-false}" --arg parent "${6:-}" --argjson states "$LAB_STATUSES" \
+    'def status($name): $states[] | select(.name == $name) | {name, type};
+     {data: {issues: {nodes: [{id: ("id-" + $card), identifier: $card, state: status($now),
+       parent: (if $parent == "" then null else {identifier: $parent} end),
+       children: {nodes: [$subs | to_entries[]
+           | .key as $sub
+           | {id: ("id-" + $sub), identifier: $sub, state: status(.value),
+              children: {nodes: (if any($deep[]; . == $sub) then [{identifier: ($sub + "0")}] else [] end)}}],
+         pageInfo: {hasNextPage: $more}}}]}}}'
+}
+# Linear's answer with one page of closed cards: $1, a JSON list of
+# closed_card's, and $2, where the next page starts, or nothing when this
+# page is the last.
+closed_page() {
+  jq -cn --argjson cards "$1" --arg next "${2:-}" \
+    '{data: {issues: {nodes: $cards,
+       pageInfo: {hasNextPage: ($next != ""), endCursor: (if $next == "" then null else $next end)}}}}'
+}
+# Linear's answer to archiving a card.
+ARCHIVED='{"data":{"issueArchive":{"success":true}}}'
+
+# The calls that asked Linear to archive a card, one line each.
+archives_sent() { curl_calls | grep issueArchive || true; }
+
+# Every call made to curl, one line each, and how many there were.
+curl_calls() { cat "$TMP/curl-calls.log" 2>/dev/null; }
+curl_count() { curl_calls | grep -c '' || true; }

@@ -28,10 +28,18 @@
 # the card's agent with `hc send`, as if typed in its tab: to the terminal of
 # its tab whose turn has ended, found as ocnus's watch on the merges finds
 # one (card_seen, in agents.sh). An agent still ending its turn is waited
-# for, ANSWER_TURN_WAIT seconds, and one that is not running takes no answer:
-# starting an agent again is `task build`'s. The answer counts as taken once
-# hc has sent it and the terminal says the agent is working, or at a prompt
-# it has come to since.
+# for, ANSWER_TURN_WAIT seconds. The answer counts as taken once hc has sent
+# it and the terminal says the agent is working, or at a prompt it has come
+# to since.
+#
+# A parked card, whose tab is closed or holds only its shell, with a session
+# that can be continued (card_parked, in resume.sh), is resumed with the
+# answer as its message, as `task resume --no-focus` resumes one
+# (resume_card): its agent takes it as if typed in its tab. The answer counts
+# as taken once the terminal the session continues in says the agent is
+# working, or at a prompt, within ANSWER_RESUME_WAIT seconds, since claude
+# has to start first. A card whose agent is not running and that cannot be
+# resumed takes no answer, and the command says why.
 #
 # A question ocnus's watch on the merges asked about a card it could not
 # start, as a canceled card holds it (chain.sh), has no agent: it is a start
@@ -93,9 +101,11 @@ HOLD_GRACE=10
 # Seconds Claude Code lets the hook wait before it ends it: a week.
 HOLD_TIMEOUT=604800
 # Seconds an answer waits for an agent that is still ending its turn, for the
-# agent to start on what it was sent, and for a hook to take an option.
+# agent to start on what it was sent, for a parked card's agent to start
+# with it, claude first, and for a hook to take an option.
 ANSWER_TURN_WAIT=30
 ANSWER_START_WAIT=15
+ANSWER_RESUME_WAIT=60
 ANSWER_HOOK_WAIT=15
 
 # --- the hook behind a permission prompt ------------------------------------
@@ -277,7 +287,8 @@ task_hold() {
 
 # The kind of a needs-human hand-off, as ASK_KIND, from its step and its
 # options: the option lines sdlc-breakdown, sdlc-quick and sdlc-pr record
-# are pinned in test/skills.sh.
+# are pinned in test/skills-breakdown.sh, test/skills-quick.sh and
+# test/skills-pr.sh.
 #   ask_kind <step> <options>
 ASK_KIND=choice
 ask_kind() {
@@ -375,12 +386,13 @@ asks_stands() {
 # hooks' files and hc, and changes nothing. The space's tabs are read only
 # when an agent's hand-off waits, and a hand-off's agent counts as not
 # running when its tab is closed or holds its own shell alone, as it is with
-# no tab to look in. The watch's question has no agent, and counts as
-# running: `task answer` records its answer.
+# no tab to look in. Such a question is parked when its card can be resumed
+# with the answer (card_parked, in resume.sh). The watch's question has no
+# agent, and counts as running: `task answer` records its answer.
 #   asks_collect <space> <the space's folder>
 asks_collect() {
   local space=$1 dir=$2 sep=$'\x1f' rows='' tabs=0 now
-  local id card step at asked seconds text options summary running pulls used
+  local id card step at asked seconds text options summary running parked pulls used
   if [ -e "$STORE" ]; then
     rows=$(store -separator "$sep" "$STORE" "select id, card, step, at,
         coalesce(cast(strftime('%s', at) as integer), 0),
@@ -393,11 +405,12 @@ asks_collect() {
   fi
   while IFS=$sep read -r id card step at asked seconds text options summary; do
     [ -n "$id" ] || continue
-    running=true
+    running=true parked=false
     if [ "$step" != start ]; then
       [ "$tabs" = 1 ] || { agents_read "$space" "$dir"; tabs=1; }
       card_seen "$card" "$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')" "$step"
       case $AGENT_SEEN in closed | none) running=false ;; esac
+      [ "$running" = true ] || ! card_parked "$space" "$card" "$dir" || parked=true
     fi
     ask_kind "$step" "$options"
     pulls='' used=null
@@ -409,12 +422,12 @@ asks_collect() {
     # object is null and never stops the list.
     jq -cn --arg id "$id" --arg card "$card" --arg kind "$ASK_KIND" --arg step "$step" --arg text "$text" \
       --arg options "$options" --arg at "$at" --argjson asked "$asked" --argjson seconds "$seconds" \
-      --arg summary "$summary" --argjson running "$running" --arg pulls "$pulls" --arg used "$used" '
+      --arg summary "$summary" --argjson running "$running" --argjson parked "$parked" --arg pulls "$pulls" --arg used "$used" '
       {id: $id, card: $card, kind: $kind, text: $text,
        options: ($options | split(" | ") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != ""))
          | if $kind == "merge" and length > 0 then .[0] = "merge" else . end),
        at: $at, seconds: $seconds, summary: (if $summary == "" then null else $summary end),
-       words: true, running: $running}
+       words: true, running: $running, parked: $parked}
       + (if $kind == "merge" then {pulls: ($pulls | split("\n") | map(select(. != ""))),
           used: ($used | try fromjson catch null | if type == "object" then . else null end)} else {} end)
       + {asked: $asked, step: $step}' ||
@@ -436,7 +449,7 @@ asks_collect() {
       | {id, card, kind: "permission", text: (.text | if type == "string" then . else "" end),
          options: ([$allow, $refuse] + (if .always == true then [$always] else [] end)),
          at: (.at | if type == "string" then . else ($asked | todate) end),
-         seconds: ([$now - $asked, 0] | max), summary: null, words: false, running: true,
+         seconds: ([$now - $asked, 0] | max), summary: null, words: false, running: true, parked: false,
          tool: (.tool | if type == "string" then . else null end), step: ($stands[.card] // null),
          asked: $asked, terminal, pid}' || true
   done
@@ -449,9 +462,10 @@ ASK_PUBLIC='del(.asked, .terminal, .pid)'
 # List the questions that wait on the human in a space, oldest first: each
 # with its card, its kind, its id, when it was asked, its text, any summary,
 # its options, and for a merge its open pull requests. One whose agent is not
-# running says so. With --json, the same as one line of JSON, for programs,
-# and for a merge what its card's agents have used in all too. With --all in
-# the space's place, it lists every space's questions at once (asks_all).
+# running says so, and one that is parked says that an answer resumes it.
+# With --json, the same as one line of JSON, for programs, and for a merge
+# what its card's agents have used in all too. With --all in the space's
+# place, it lists every space's questions at once (asks_all).
 task_asks() {
   local json=0 all=0 a
   local args=()
@@ -504,21 +518,26 @@ asks_space() {
   # Text is anyone's: a newline in a command would start what looks like
   # another line of the list, and an escape sequence would reach the
   # terminal, so each control character becomes a space (PLAIN_DEF, in
-  # linear.sh). --json keeps the text as it is.
-  local sep=$'\x1f' rows count=0 card kind id at seconds running text summary options pulls line lead=''
+  # linear-read.sh). --json keeps the text as it is.
+  local sep=$'\x1f' rows count=0 card kind id at seconds running parked text summary options pulls line lead=''
   [ "$all" = 0 ] || lead="$name  "
   rows=$(printf '%s' "$list" | jq -r "$PLAIN_DEF"'
     .questions[] | [(.card | plain), .kind, (.id | plain), (.at | plain), (.seconds | tostring),
-      (.running | tostring), (.text | plain), (.summary // "" | plain), (.options | join(" | ") | plain),
-      ((.pulls // []) | join(" ") | plain)]
+      (.running | tostring), (.parked | tostring), (.text | plain), (.summary // "" | plain),
+      (.options | join(" | ") | plain), ((.pulls // []) | join(" ") | plain)]
     | join("\u001f")') || die "could not put the questions together with jq."
-  while IFS=$sep read -r card kind id at seconds running text summary options pulls; do
+  while IFS=$sep read -r card kind id at seconds running parked text summary options pulls; do
     [ -n "$card" ] || continue
     [ "$count" -gt 0 ] || say "Questions waiting on you in '$name', oldest first"
     count=$((count + 1))
     took_text "$seconds"
     line="$lead$card  $kind  $id  asked $at, $TOOK ago"
-    [ "$running" != false ] || line="$line, agent not running"
+    # A parked card's agent is not running either, but an answer resumes it.
+    if [ "$parked" = true ]; then
+      line="$line, parked: an answer resumes it"
+    elif [ "$running" = false ]; then
+      line="$line, agent not running"
+    fi
     say "$line"
     say "    $text"
     [ -z "$summary" ] || say "    summary: $summary"
@@ -658,7 +677,8 @@ answer_terminal() {
 # tab, and stop unless the agent starts on it. It goes only to a terminal
 # whose turn has ended, so the answer counts as taken once that terminal says
 # the agent is working, or blocked, as one that has come to a prompt in the
-# turn the answer began.
+# turn the answer began. An agent that is not running is resumed with the
+# answer, when its card is parked (answer_resume).
 #   answer_send <space> <the space's folder> <card> <question> <step> <answer>
 answer_send() {
   local name=$1 dir=$2 card=$3 id=$4 step=$5 answer=$6 low t='' n=0 why
@@ -677,7 +697,11 @@ answer_send() {
         ;;
       working) ;;
       closed | none)
-        die "$card's agent is not running: its tab is closed, or holds its own shell alone. An answer goes to a running agent, so nothing was sent. Start it again in its tab first, or answer there."
+        # The agent may have recorded an answer, or asked again, before it
+        # exited.
+        [ "$n" = 0 ] || answer_waits "$name" "$card" "$id"
+        answer_resume "$name" "$dir" "$card" "$answer"
+        return 0
         ;;
       blocked)
         die "$card's agent waits on a prompt in its tab, so it cannot take the answer yet, and nothing was sent. Answer that prompt first: ocnus task asks $name"
@@ -711,6 +735,34 @@ answer_send() {
     n=$((n + 1))
   done
   say "$card's agent, in $t, took the answer: $answer"
+}
+
+# Answer a card whose agent is not running, as answer_send found it, by
+# resuming it with the answer when it is parked (card_parked and resume_card,
+# in resume.sh), and stop unless its agent starts on it: the terminal the
+# session continues in says the agent is working, or at a prompt, within
+# ANSWER_RESUME_WAIT seconds, since claude starts first. A card that is not
+# parked takes no answer, and the command says why, with nothing sent.
+#   answer_resume <space> <the space's folder> <card> <answer>
+answer_resume() {
+  local name=$1 dir=$2 card=$3 answer=$4 t n=0 how
+  card_parked "$name" "$card" "$dir" ||
+    die "$card's agent is not running: its tab is closed, or holds its own shell alone, and it cannot be resumed with the answer: $RESUME_WHY Nothing was sent."
+  resume_card "$name" "$card" "$dir" "$answer" ||
+    die "$card's agent is not running, and its session could not be resumed with the answer: $RESUME_WHY Nothing was sent."
+  how="$card's agent was not running, so its $RESUME_KIND session was resumed with the answer, $RESUME_HOW"
+  t=$RESUME_TERMINAL
+  [ -n "$t" ] ||
+    die "$how, but which terminal it runs in is not known, so whether the agent started on it could not be told. Look in its tab."
+  while :; do
+    case $(terminal_doing "$t") in working | blocked) break ;; esac
+    [ "$n" -lt "$ANSWER_RESUME_WAIT" ] ||
+      die "$how, but the agent has not started on it after $ANSWER_RESUME_WAIT seconds. Look in its tab."
+    [ "$n" -gt 0 ] || say "$how: waiting up to $ANSWER_RESUME_WAIT seconds for it to start on it"
+    sleep 1 || die "stopped while waiting for $card's resumed agent to start on the answer. Look in its tab."
+    n=$((n + 1))
+  done
+  say "$how, and the agent took it: $answer"
 }
 
 # How a merge method reads in a sentence.

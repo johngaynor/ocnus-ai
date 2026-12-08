@@ -113,6 +113,9 @@ case_guard_refuses_linear_changes() {
   refused linear block ABC-122 ABC-121
   refused linear new demo 'Export orders as CSV' <<< "Staff can download the orders they see."
   refused linear new demo --json --team ABC 'Export orders as CSV' <<< "Staff can download the orders they see."
+  refused linear edit ABC-122 --title 'Export orders as CSV or Excel'
+  refused linear edit ABC-122 --description <<< "Staff can download the orders they see."
+  refused linear edit ABC-122 --title 'Export orders as CSV or Excel' --description <<< "Staff can download the orders they see."
   refused linear move ABC-122 review
   refused linear move ABC-122 started
   refused linear move ABC-122 done
@@ -136,8 +139,11 @@ case_guard_refuses_linear_changes() {
 # with, ocnus's watch on the merges, which records them, answering a question,
 # which types into an agent's terminal or merges on GitHub, the hook behind a
 # permission prompt, which writes its question, the brief of a card's agent,
-# which is a model call and keeps the brief it makes, and starting the task's
-# agent, from the task's folder, as its tab does.
+# which is a model call and keeps the brief it makes, recording a miss, which
+# writes it to the store, replaying the misses, which fetches into the
+# space's repos, makes worktrees there and makes model calls, recording a
+# sweep of the space's flags, and starting the task's agent, from the
+# task's folder, as its tab does.
 case_guard_refuses_task_changes() {
   guard_machine
   refused task new demo ABC-122
@@ -160,6 +166,14 @@ case_guard_refuses_task_changes() {
   refused task brief demo ABC-122 --json
   refused task brief demo ABC-122 --refresh
   refused task brief demo ABC-122 --json --refresh
+  refused task miss demo ABC-122 --at api/app/orders.py:31 --fix ABC-123
+  refused task miss demo ABC-122 --at api/app/orders.py:31 --revert 1a2b3c4
+  refused task miss
+  refused task replay demo
+  refused task replay demo ABC-122 --json
+  refused task replay --all
+  refused task swept demo 1
+  refused task swept demo
   [ "$(handoff_rows)" = 1 ] || fail "the store has $(handoff_rows) hand-offs, not the one it started with"
   mkdir -p "$P/demo/tasks/abc-122-insert-task-here"
   cd "$P/demo/tasks/abc-122-insert-task-here" || return
@@ -220,6 +234,19 @@ case_stack_is_refused_in_a_worktree() {
   refused stack nonsense
 }
 
+# Setting the update channel changes the settings file, so `channel release`
+# and `channel next` are refused, and so is anything else after it. Only
+# `channel` alone, or with --json, reads.
+case_channel_is_refused_in_a_worktree() {
+  guard_machine
+  refused channel release
+  refused channel next
+  refused channel next --json
+  refused channel --json release
+  refused channel --json --json
+  refused channel nonsense
+}
+
 # Setting the billing changes the settings file, and saving a key the env
 # file, so `billing api`, `billing subscription` and `billing key` are
 # refused, and so is anything else after it. `billing key --print` changes
@@ -242,7 +269,9 @@ case_billing_is_refused_in_a_worktree() {
 # links the space's repos and trusts its folder first, and records the chats
 # it finds, so `brainstorm` is refused, with --json or without, and for a
 # space whose chat runs too. So are --new, which starts another chat,
-# --close, which ends one, and --show, which records which one shows.
+# --close, which ends one, and --show, which records which one shows. So is
+# each of them with --dashboard in the space's place, for the Dashboard's
+# chats, which makes the Dashboard's folder and trusts it.
 case_guard_refuses_brainstorm() {
   guard_machine
   refused brainstorm demo
@@ -258,6 +287,13 @@ case_guard_refuses_brainstorm() {
   refused brainstorm demo --close chA
   refused brainstorm demo --show chA --json
   refused brainstorm nope
+  # The Dashboard's chats, which --dashboard starts, records and ends as
+  # demo's are.
+  refused brainstorm --dashboard
+  refused brainstorm --dashboard --json
+  refused brainstorm --dashboard --new --json
+  refused brainstorm --dashboard --close chA
+  refused brainstorm --dashboard --show chA --json
 }
 
 # Saving a usage reading changes the usage file, and with its agent's words
@@ -340,6 +376,8 @@ billing
 billing --json
 chain
 chain --json
+channel
+channel --json
 stack
 stack --json
 usage
@@ -354,6 +392,13 @@ task log demo ABC-122
 task log demo ABC-122 --json
 task log --all
 task log --all --json
+task report demo 2026-11-01..2026-11-29
+task report demo 2026-11-01..2026-11-29 --json
+task report --all 2026-11-01..2026-11-29
+task report --all 2026-11-01..2026-11-29 --json
+task findings demo ocnus
+task flags demo
+task flags demo --json
 task asks demo
 task asks demo --json
 task asks --all
@@ -422,6 +467,18 @@ options: CSV | JSON' || fail "could not record a question to start from"
   case $usual in *'$ ocnus task log --all'$'\n'"Cards in 'demo' with hand-offs"*'demo  ABC-122 '*'"spaces":[{"space":"demo","cards":[{"space":"demo","card":'*) ;;
     *) fail "task log --all did not list demo's cards: $usual" ;;
   esac
+  case $usual in *'$ ocnus task report demo 2026-11-01..2026-11-29'$'\n'"No card merged in 'demo' from 2026-11-01 00:00 to 2026-11-30 00:00 (2026-11-01..2026-11-29)."*'"spaces":["demo"],"period":"2026-11-01..2026-11-29"'*'"cards":[]'*) ;;
+    *) fail "task report did not say no card merged in demo: $usual" ;;
+  esac
+  case $usual in *'$ ocnus task report --all 2026-11-01..2026-11-29'$'\n'"No card merged in any space from 2026-11-01 00:00"*) ;;
+    *) fail "task report --all did not say no card merged in any space: $usual" ;;
+  esac
+  case $usual in *'$ ocnus task findings demo ocnus'$'\n'"No findings recorded on any card in the repo ocnus of 'demo'."$'\n''[exit 0]'*) ;;
+    *) fail "task findings did not say no finding is recorded in demo's ocnus: $usual" ;;
+  esac
+  case $usual in *'$ ocnus task flags demo'$'\n'"No flags in 'demo', from every hand-off, since it has never been swept: nothing to propose."*'"space":"demo","since":null,"through":'*'"flags":[]'*) ;;
+    *) fail "task flags did not say demo has no flags: $usual" ;;
+  esac
   case $usual in *'$ ocnus task asks --all'$'\n'"Questions waiting on you in 'demo'"*'demo  ABC-7  choice  '*'"spaces":[{"space":"demo","questions":[{"space":"demo","id":'*) ;;
     *) fail "task asks --all did not list demo's question: $usual" ;;
   esac
@@ -435,6 +492,7 @@ options: CSV | JSON' || fail "could not record a question to start from"
   case $usual in *'$ ocnus approval'$'\n''The breakdown approval is on'*'"approval":{"breakdown":true}'*) ;; *) fail "approval did not say the breakdown approval is on: $usual" ;; esac
   case $usual in *'$ ocnus billing'$'\n''Billing is on the subscription'*'"billing":"subscription","key":false'*) ;; *) fail "billing did not say it is on the subscription: $usual" ;; esac
   case $usual in *'$ ocnus chain'$'\n''The chain is on'*'"chain":true'*) ;; *) fail "chain did not say the chain is on: $usual" ;; esac
+  case $usual in *'$ ocnus channel'$'\n''The channel is release'*'"channel":"release"'*) ;; *) fail "channel did not say the channel is release: $usual" ;; esac
   case $usual in *'$ ocnus stack'$'\n''Stacking is off'*'"stack":false'*) ;; *) fail "stack did not say stacking is off: $usual" ;; esac
   case $usual in *'$ ocnus task stack demo ABC-122'$'\n''ABC-122 is not stacked'*'"card":"ABC-122","below":null,"repos":[]'*) ;;
     *) fail "task stack did not say ABC-122 is not stacked: $usual" ;;
@@ -541,9 +599,9 @@ case_guard_opens_the_store_read_only() {
   ! grep -qx rw "$TMP/sqlite3-calls.log" || fail "a worktree's copy opened the store to write: $(cat "$TMP/sqlite3-calls.log")"
 }
 
-# Whether the host is recorded, and the report on its readings, are read in a
-# worktree as the usual copy reads them, and the readings are left as they
-# were.
+# Whether the host is recorded, plain and with --json, and the report on its
+# readings, are read in a worktree as the usual copy reads them, and the
+# readings are left as they were.
 case_guard_lets_host_report_run() {
   guard_machine
   # Now is the same for both copies, so that their reports are too.
@@ -555,13 +613,14 @@ case_guard_lets_host_report_run() {
     insert into readings values (1795953540, 10, 1, 95, 1, 50, 0.3);" ||
     fail "could not make readings to start from"
   local usual worktree before
-  usual=$("$E" host 2>&1; "$E" host report 2>&1; "$E" host report 1h 2>&1)
+  usual=$("$E" host 2>&1; "$E" host --json 2>&1; "$E" host report 2>&1; "$E" host report 1h 2>&1)
   as_worktree
   before=$(machine_snapshot)
-  worktree=$("$E" host 2>&1; "$E" host report 2>&1; "$E" host report 1h 2>&1) || fail "a worktree's host report exited non-zero: $worktree"
+  worktree=$("$E" host 2>&1 && "$E" host --json 2>&1 && "$E" host report 2>&1 && "$E" host report 1h 2>&1) ||
+    fail "a worktree's host reads exited non-zero: $worktree"
   [ "$(machine_snapshot)" = "$before" ] || fail "the host's reads changed the machine: $(diff <(printf '%s\n' "$before") <(machine_snapshot))"
   [ "$worktree" = "$usual" ] || fail "a worktree's copy read otherwise: $(diff <(printf '%s\n' "$usual") <(printf '%s\n' "$worktree"))"
-  case $usual in "Recording is on"*'  recorded   10s of 7d 00h'*'  recorded   10s of 1h 00m'*) ;; *) fail "the reads did not show the reading: $usual" ;; esac
+  case $usual in "Recording is on"*'{"host":"on"}'*'  recorded   10s of 7d 00h'*'  recorded   10s of 1h 00m'*) ;; *) fail "the reads did not show the reading: $usual" ;; esac
 }
 
 # A card's readings, step by step, are read in a worktree as the usual copy
@@ -627,9 +686,131 @@ case_guard_refuses_host_on() {
   guard_machine
   refused host on
   refused host off
+  refused host --json on
+  refused host on --json
   refused host record
   refused host report 7d 1h
   refused host nonsense
+}
+
+# --- what CLAUDE.md lists is what a worktree's copy runs --------------------
+
+# CLAUDE.md's Working in a worktree lists the commands a worktree's copy may
+# run, and is_read in cli/lib/guard.sh decides which it runs. The case below
+# checks each against the other, so that neither changes alone.
+
+# The awk function name(s): the name of the command line s, its words up to
+# the first that starts with <, [ or -, as `task asks` is of `task asks
+# <space>` and of `task asks --all`.
+COMMAND_NAME='
+    function name(s,   n, w, i, out) {
+      n = split(s, w, " ")
+      for (i = 1; i <= n && w[i] !~ /^[<[-]/; i++) out = out (i > 1 ? " " : "") w[i]
+      return out
+    }'
+
+# listed_forms: each command line an item of CLAUDE.md's list allows, a line
+# each: its name, a tab, then the line. An item's forms are its code spans
+# before "alone or with", each allowed alone and with each code span after
+# that added, as `tests ls` and `tests ls --json` are of "`tests ls` alone or
+# with `--json`". Each <word> is filled with demo.
+listed_forms() {
+  list_items "$ROOT/CLAUDE.md" "$COMMANDS_LIST" | LC_ALL=C awk "$COMMAND_NAME"'
+    # The code spans of s, into the array out, and how many there are.
+    function spans(s, out,   n) {
+      n = 0
+      while (match(s, /`[^`]*`/)) {
+        out[++n] = substr(s, RSTART + 1, RLENGTH - 2)
+        s = substr(s, RSTART + RLENGTH)
+      }
+      return n
+    }
+    function form(s,   nm) {
+      nm = name(s)
+      gsub(/<[^>]*>/, "demo", s)
+      printf "%s\t%s\n", nm, s
+    }
+    BEGIN { split("", forms); split("", extras) }
+    {
+      i = index($0, "alone or with")
+      f = spans(i ? substr($0, 1, i - 1) : $0, forms)
+      x = i ? spans(substr($0, i), extras) : 0
+      for (j = 1; j <= f; j++) {
+        form(forms[j])
+        for (k = 1; k <= x; k++) form(forms[j] " " extras[k])
+      }
+    }'
+}
+
+# usage_probes: each command of the Usage list `ocnus help` prints, its lines
+# indented two spaces that start with ocnus, a line each: its name, a tab,
+# then a command line that runs it. That is the name, then the placeholders
+# and flags after it, each <word> filled with demo and the bracketed parts
+# dropped, up to the first other word, as `linear archive` is of `linear
+# archive [on|off|--json] say whether…`. A usage ends at a run of two spaces,
+# where what it does starts.
+usage_probes() {
+  "$E" help | LC_ALL=C awk "$COMMAND_NAME"'
+    # s without its bracketed parts, the brackets in them too.
+    function unbracketed(s,   i, c, d, out) {
+      for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (c == "[") d++
+        else if (c == "]") { if (d) d-- }
+        else if (!d) out = out c
+      }
+      return out
+    }
+    /^  ocnus / {
+      s = substr($0, 9)
+      if ((i = index(s, "  ")) > 0) s = substr(s, 1, i - 1)
+      nm = name(s)
+      if (nm == "") next
+      probe = nm
+      n = split(unbracketed(substr(s, length(nm) + 1)), w, " ")
+      for (i = 1; i <= n; i++) {
+        if (w[i] ~ /^</) probe = probe " demo"
+        else if (w[i] ~ /^-/) probe = probe " " w[i]
+        else break
+      }
+      printf "%s\t%s\n", nm, probe
+    }'
+}
+
+# guard_allows <word>...: whether is_read, in the case's copy of
+# cli/lib/guard.sh, lets a worktree's copy run the command line. The file
+# defines functions alone, so a subshell sources it by itself.
+guard_allows() { ( . "$REPO/cli/lib/guard.sh" && is_read "$@" ); }
+
+# Each command line an item of CLAUDE.md's list allows is one the guard runs,
+# and each command of `ocnus help` that the guard runs has an item of the
+# list that names it. The second way checks names alone: the cases above
+# that refuse what changes the machine, one for each branch of is_read, pin
+# the forms the guard refuses, such as `tests queue`.
+case_guard_allows_what_claude_md_lists_and_nothing_more() {
+  local listed usage name line words problems='' allowed=0
+  listed=$(listed_forms)
+  [ -n "$listed" ] || { fail "found no list of the commands a worktree's copy may run in CLAUDE.md"; return; }
+  usage=$(usage_probes)
+  [ -n "$usage" ] || { fail "found no Usage list in ocnus help"; return; }
+  while IFS=$'\t' read -r name line; do
+    read -ra words <<< "$line"
+    guard_allows "${words[@]}" || problems="$problems
+  \`$line\` is refused, though CLAUDE.md lists it"
+  done <<EOF
+$listed
+EOF
+  while IFS=$'\t' read -r name line; do
+    read -ra words <<< "$line"
+    guard_allows "${words[@]}" || continue
+    allowed=$((allowed + 1))
+    cut -f1 <<< "$listed" | grep -qxF -- "$name" || problems="$problems
+  \`$line\` runs, though no item of CLAUDE.md's list names \`$name\`"
+  done <<EOF
+$usage
+EOF
+  [ "$allowed" -gt 0 ] || fail "the guard runs no command of the Usage list ocnus help prints: $usage"
+  [ -z "$problems" ] || fail "CLAUDE.md's list of the commands a worktree's copy may run and the guard differ:$problems"
 }
 
 # --- asked, a worktree's copy acts on the machine ---------------------------
@@ -736,4 +917,19 @@ case_guard_quotes_the_command_it_gives() {
   local out
   out=$("$E" space add demo "$HOME/My repos/web" 2>&1)
   case $out in *"OCNUS_LIVE=1 $REPO/cli/ocnus space add demo '$HOME/My repos/web'") ;; *) fail "did not quote the path: $out" ;; esac
+}
+
+# It points to the list of the commands it runs, in CLAUDE.md's Working in a
+# worktree, and lists none of them itself.
+case_guard_points_to_claude_mds_list() {
+  local out want
+  as_worktree
+  out=$("$E" space new other 2>&1) && fail "\`space new other\` exited zero: $out"
+  for want in CLAUDE.md 'Working in a worktree'; do
+    case $out in *"$want"*) ;; *) fail "the message does not name '$want': $out" ;; esac
+  done
+  grep -qxF '## Working in a worktree' "$ROOT/CLAUDE.md" || fail "CLAUDE.md has no heading '## Working in a worktree'"
+  for want in 'task stack' 'space team <name>' 'host --json'; do
+    case $out in *"$want"*) fail "the message still lists '$want': $out" ;; esac
+  done
 }

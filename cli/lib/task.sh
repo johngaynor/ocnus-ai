@@ -74,12 +74,14 @@ PROFILE_MCP=$REPO/agents/linear-mcp.json
 # One --settings= holds everything else claude is given, as one object. It
 # always has the hook behind the agent's permission prompts (ask_hooks, in
 # asks.sh), which lets the human see a prompt with `task asks` and answer it
-# with `task answer`. While recording is on, it has the hooks that mark the
+# with `task answer`, and the rules hook (rule_hooks, in rules.sh), which
+# denies merging, turning on auto-merge and reading ocnus's env file, on a
+# machine with perl. While recording is on, it has the hooks that mark the
 # time of the agent of that card's phase too (host_hooks, in host.sh), the
-# permission hook beside theirs; when they cannot be given, the agent starts
-# without them. They are put together with jq, which those hooks need
-# anyway; the rest needs no jq, so an agent starts on a machine that has
-# none.
+# permission hook and the rules hook beside theirs; when they cannot be
+# given, the agent starts without them. They are put together with jq, which
+# those hooks need anyway; the rest needs no jq, so an agent starts on a
+# machine that has none.
 #
 # The object also puts the session on the account billing names, and gives it
 # the statusLine that goes with it (account_args, below). The profile's model
@@ -88,7 +90,7 @@ PROFILE_MCP=$REPO/agents/linear-mcp.json
 #   $3 the space     $4 the card   $5 the phase, write-up or build
 PROFILE_ARGS=() AGENT_ENV=()
 profile_args() {
-  local profile=$1 settings=$2 hooks ask more both
+  local profile=$1 settings=$2 hooks ask rule more both one
   PROFILE_ARGS=() AGENT_ENV=()
   [ "${HARNESS##*/}" = claude ] || return 0
   [ -f "$AGENTS_HOME/$profile.md" ] ||
@@ -99,16 +101,23 @@ profile_args() {
   account_args "$(usage_status_line "$3" "$4" "$5")"
   more=$ACCOUNT_SETTINGS
   ask=$(ask_hooks "$3" "$4") || ask=''
+  rule=$(rule_hooks) || rule=''
   hooks=$(host_hooks "$3" "$4" "$5") || hooks=''
-  if [ -n "$hooks" ] && both=$(jq -c --argjson ask "${ask:-null}" --argjson more "$more" '
-      (if $ask == null then . else .hooks.PermissionRequest += $ask.hooks.PermissionRequest end) + $more' \
+  if [ -n "$hooks" ] && both=$(jq -c --argjson ask "${ask:-null}" --argjson rule "${rule:-null}" --argjson more "$more" '
+      (if $ask == null then . else .hooks.PermissionRequest += $ask.hooks.PermissionRequest end)
+      | (if $rule == null then . else .hooks.PreToolUse += $rule.hooks.PreToolUse end) + $more' \
       <<< "$hooks" 2>/dev/null) && [ -n "$both" ]; then
     hooks=$both
-  elif [ -n "$ask" ]; then
-    # Each is one object on a line, so the two are joined as one, without jq.
-    hooks="${ask%\}},${more#\{}"
   else
-    hooks=$more
+    # Each is one object on a line, {"hooks":{...}}, so their hooks are
+    # joined into one hooks object without jq, and the rest put after it.
+    hooks=''
+    for one in "$ask" "$rule"; do
+      [ -n "$one" ] || continue
+      one=${one#'{"hooks":{'}
+      hooks=${hooks:+$hooks,}${one%'}}'}
+    done
+    if [ -n "$hooks" ]; then hooks="{\"hooks\":{$hooks},${more#\{}"; else hooks=$more; fi
   fi
   PROFILE_ARGS+=("--settings=$hooks")
 }
@@ -256,33 +265,44 @@ json_value() {
 #
 # While the app answers, the app opens the tab, as it always has: show_space
 # selects or makes the space, tab.new opens the tab there, and hc puts
-# ocnus's labels on the terminal tab.new names. While it does not,
-# herdr-core starts the terminal itself, with ocnus's labels and Herdr's
-# own two, herdr.space and herdr.tab, which make the app show it as a tab of
-# that space once it is opened (see Herdr's AGENTS.md). Its command is the
+# ocnus's labels on the terminal tab.new names. With AGENT_FOCUS 0, as
+# `task new --no-focus` sets it, Herdr keeps showing what it shows: the
+# space is found, or made with focus false (herdr_space_behind, in
+# space.sh), and tab.new opens the tab in it, named by its id, with focus
+# false too. While the app does not answer, herdr-core starts the terminal
+# itself, with ocnus's labels and Herdr's own two, herdr.space and
+# herdr.tab, which make the app show it as a tab of that space once it is
+# opened (see Herdr's AGENTS.md). Its command is the
 # wrapper Herdr's tab.new puts around an argv, as `hc get` shows for a tab the
 # app opened: the login shell runs the argv, then takes its place, so that the
 # tab is left with a shell when the agent ends. --no-parent keeps the agent
 # running when the terminal that started it ends, since hc otherwise ends a
 # terminal with the one it was started from.
-AGENT_TERMINAL='' AGENT_IN_APP=0 AGENT_ERROR=''
+AGENT_TERMINAL='' AGENT_IN_APP=0 AGENT_ERROR='' AGENT_FOCUS=1
 open_agent_tab() {
-  local name=$1 dir=$2 folder=$3 tab=$4 card=$5 message=$6 out arg argv='' task='' shell space_id tab_id label
+  local name=$1 dir=$2 folder=$3 tab=$4 card=$5 message=$6 out arg argv='' task='' behind='' shell space_id tab_id label
   local run=()
   shift 6
   AGENT_TERMINAL='' AGENT_IN_APP=0 AGENT_ERROR=''
   agent_labels "$name" "$card" "$tab"
   if herdr_running; then
-    if ! (show_space "$name" "$dir"); then
+    if [ "$AGENT_FOCUS" = 0 ]; then
+      if ! herdr_space_behind "$name" "$dir"; then
+        AGENT_ERROR="could not find or make the space for '$name' in Herdr, so no agent was started."
+        return 1
+      fi
+      behind=",\"space\":\"$(json_str "$HERDR_SPACE")\",\"focus\":false"
+    elif ! (show_space "$name" "$dir"); then
       AGENT_ERROR="could not show the space for '$name', so no agent was started."
       return 1
     fi
-    # No `space` argument: the tab goes in the selected space, which
-    # show_space has just selected or made. The first message is tab.new's
-    # task, which Herdr puts at the end of the argv; with none there is no task.
+    # No `space` argument but with AGENT_FOCUS 0: the tab goes in the
+    # selected space, which show_space has just selected or made. The first
+    # message is tab.new's task, which Herdr puts at the end of the argv; with
+    # none there is no task.
     for arg in "$@"; do argv=${argv:+$argv,}"\"$(json_str "$arg")\""; done
     [ -z "$message" ] || task=",\"task\":\"$(json_str "$message")\""
-    if ! out=$(herdr_app do tab.new "{\"name\":\"$(json_str "$tab")\",\"folder\":\"$(json_str "$folder")\",\"argv\":[$argv]$task}" 2>/dev/null); then
+    if ! out=$(herdr_app do tab.new "{\"name\":\"$(json_str "$tab")\",\"folder\":\"$(json_str "$folder")\",\"argv\":[$argv]$task$behind}" 2>/dev/null); then
       AGENT_ERROR="could not open a tab for $card. Is Herdr open?"
       return 1
     fi
@@ -350,15 +370,21 @@ open_agent_tab() {
 # this, to end. Before anything is opened, the task is checked: one that
 # cannot be thrown away, as when its branch was pushed, stops this, saying
 # why, with nothing changed (discard_task, in finish.sh).
-TASK_NEW_USAGE='ocnus task new <space> <card> [--quick]'
+#
+# With --no-focus, the card's tab opens without Herdr showing it, nor the
+# space it is in, and Herdr keeps showing what it shows (open_agent_tab):
+# the card list and the Cards panel start a card so while the Dashboard
+# shows, so that it stays.
+TASK_NEW_USAGE='ocnus task new <space> <card> [--quick] [--no-focus]'
 task_new() {
   local name=${1:-} card='' quick=0 dir skill prompt skills=$CARD_SKILLS first=$CARD_PROMPT profile=$CARD_PROFILE kind=''
-  local settings=$CARD_SETTINGS folder repos=() repo task tdir='' f low back=0 why
+  local settings=$CARD_SETTINGS folder repos=() repo task tdir='' back=0 why
   dir=$(space_dir "$name")
   [ "$#" -eq 0 ] || shift
   while [ "$#" -gt 0 ]; do
     case $1 in
       --quick) quick=1 ;;
+      --no-focus) AGENT_FOCUS=0 ;;
       -*) die "unknown option for task new: $1. Usage: $TASK_NEW_USAGE" ;;
       *) [ -z "$card" ] || die "task new takes one card. Usage: $TASK_NEW_USAGE"
          card=$1 ;;
@@ -366,7 +392,7 @@ task_new() {
     shift
   done
   [ -n "$card" ] ||
-    die "which card? Usage: ocnus task new $name <card> [--quick], like: ocnus task new $name ABC-122"
+    die "which card? Usage: ocnus task new $name <card> [--quick] [--no-focus], like: ocnus task new $name ABC-122"
   [[ $card =~ $CARD_RE ]] ||
     die "'$card' is not a card ID like ABC-122. Give the card's ID: once it is written up, ocnus task start $name <card> names its branch."
   card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
@@ -376,7 +402,7 @@ task_new() {
     back=1
     why=$(discard_task --check "$dir" "$card" 2>&1) || {
       [ -z "$why" ] || printf '%s\n' "$why" >&2
-      die "$card's build step handed it back for the full write-up, but its task cannot be thrown away, as said above, so no write-up tab was opened. Look at what is there, then finish that work another way or remove the task yourself (see herdr/guide/finishing-a-task.md), and run this again. Nothing was changed."
+      die "$card's build step handed it back for the full write-up, but its task cannot be thrown away, as said above, so no write-up tab was opened. Look at what is there, then finish that work another way or remove the task yourself (see guide/tasks/task-finish.md), and run this again. Nothing was changed."
     }
   fi
   # The agent runs in a herdr-core terminal, with the Herdr app open or not,
@@ -407,14 +433,14 @@ task_new() {
   [ -z "$CARD_NOTE" ] || say "$CARD_NOTE"
   # A research card's task is checked, and its repos fetched, before
   # anything is made. Its name is the one a branch of the card would end in,
-  # and any folder of the card's in the space's tasks is its task, as
-  # task_folder (finish.sh) finds one.
+  # and anything at one of the card's names in the space's tasks is its task:
+  # a folder, a link or a plain file, even a link that leads nowhere
+  # (task_folders' any rule, in finish.sh), so that nothing there is in the
+  # way of the task made here.
   if [ "$kind" = research ]; then
-    low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
-    for f in "$dir/tasks/$low" "$dir/tasks/$low-"*; do
-      [ -e "$f" ] || [ -L "$f" ] || continue
-      die "$card has a task already, at $f, so no second agent was started. Its agent works there, or stopped before the card was closed and left it: go on in its tab, $card, or throw the task away and run this again (see herdr/guide/research-cards.md). Nothing was changed."
-    done
+    task_folders "$dir" "$card" any
+    [ "${#TASK_FOLDERS[@]}" = 0 ] ||
+      die "$card has a task already, at ${TASK_FOLDERS[0]}, so no second agent was started. Its agent works there, or stopped before the card was closed and left it: go on in its tab, $card, or throw the task away and run this again (see guide/tasks/research-cards.md). Nothing was changed."
     while IFS= read -r repo; do repos+=("$repo"); done < <(space_repos "$dir")
     for repo in ${repos[@]+"${repos[@]}"}; do
       is_repo "$repo" || die "$repo is missing or is not a git repo (see: ocnus status)"
@@ -529,7 +555,11 @@ task_slug() {
 # Linear was not asked, and in CARD_STATUS the name of the card's status in
 # Linear, or nothing. CARD_OPEN is the cards that block it or its parent and
 # are not done yet, as a JSON list of {id, status, of} (CARD_SHAPE), or
-# nothing when every one is done or Linear was not asked. With stacking on,
+# nothing when every one is done or Linear was not asked. Done is in a
+# completed status, or for a card of a team with a map, its merge recorded
+# in any space too, wherever its map has put it (moves_records, in
+# moves.sh); when a map or the store cannot be read, a blocker goes by its
+# status alone, so that it still holds the card. With stacking on,
 # the slice below, once its review step has handed on to pr, is not among
 # them, but in STACK_BELOW (stack_below, in stack.sh), which is empty
 # otherwise. It runs in the main shell, not in $( ), so that it can leave
@@ -545,7 +575,7 @@ task_slug() {
 # the blockers were not checked.
 BRANCH='' BRANCH_NOTES=() CARD_PARENT='' CARD_STATUS='' CARD_OPEN=''
 card_branch() {
-  local name=$1 card=$2 given_type=${3:-} given_title=${4:-} found out rc=0 type title branch parent
+  local name=$1 card=$2 given_type=${3:-} given_title=${4:-} found out rc=0 type title branch parent records
   BRANCH='' BRANCH_NOTES=() CARD_PARENT='' CARD_STATUS='' CARD_OPEN='' STACK_BELOW=''
   if [ -z "$given_type" ]; then
     [ -n "${LINEAR_API_KEY:-}" ] ||
@@ -579,8 +609,12 @@ card_branch() {
     # Linear's text, made plain, as task ls makes it, for task start to say.
     CARD_STATUS=$(printf '%s' "$found" | jq -r "$PLAIN_DEF"' .status // empty | plain')
     # A blocker not done yet holds the card. One that is done holds nothing.
+    records=$(moves_records 2>/dev/null) || records='{"teams":[],"spaces":{}}'
     CARD_OPEN=$(printf '%s' "$found" |
-      jq -c "$PLAIN_DEF"' [.blockers[]? | select(.type != "completed")
+      jq -c --argjson records "$records" "$PLAIN_DEF"'
+        def landed: (((.id | strings) // "") | ascii_upcase) as $id | ($id | sub("-[0-9]+$"; "")) as $team
+          | any($records.teams[]; . == $team) and any($records.spaces[]?.merged[]?; . == $id);
+        [.blockers[]? | select(.type != "completed" and (landed | not))
         | {id: (.id | plain), status: (.status | plain), of: (.of | plain)}] | select(length > 0)')
     # With stacking on, the slice below holds it no more once its review
     # step has handed on to pr.
@@ -722,8 +756,8 @@ task_make() {
   # With several repos, or none, the session starts in the task folder, so
   # the space's doc is linked there for an agent to read.
   if [ "$#" -ne 1 ]; then
-    ln -s "../../$SPACE_DOC" "$tdir/CLAUDE.md"
-    ln -s "../../$SPACE_DOC" "$tdir/AGENTS.md"
+    ln -s ../../SPACE.md "$tdir/CLAUDE.md"
+    ln -s ../../SPACE.md "$tdir/AGENTS.md"
   fi
 }
 
@@ -1119,7 +1153,9 @@ task_start() {
 # ID, with --resume=<ID>, while Claude Code keeps its transcript. With none
 # recorded, as for an agent started before sessions were, it is claude's
 # last session in this folder, with claude's own --continue. Either way it is
-# the same conversation, so no session is recorded for it.
+# the same conversation, so no session is recorded for it. It starts claude
+# as `task resume` does (resume_exec, in resume.sh), which continues a card's
+# session in the phase it is in, write-up or build, by its ID.
 TASK_BUILD_USAGE='usage: ocnus task build <space> <card> [--continue <message>]'
 task_build() {
   local name=${1:-} card=${2:-} dir here low skill prompt again='' resume=--continue newest
@@ -1152,17 +1188,20 @@ task_build() {
     [ -f "$SKILLS_HOME/$skill/SKILL.md" ] ||
       die "the $skill skill is not in $SKILLS_HOME, so the agent could not use it. Run: ocnus update"
   done
-  profile_args "$BUILD_PROFILE" "$BUILD_SETTINGS" "$name" "$card" build
-  if [ -z "$again" ]; then
-    [ -f "$BUILD_PROMPT" ] || die "the agent's first message is missing from $BUILD_PROMPT"
-    prompt=$(sed -e "s/{card}/$card/g" -e "s/{space}/$name/g" "$BUILD_PROMPT")
-    session_new
-  else
-    # The session ID is the last value of the card's newest build row.
+  if [ -n "$again" ]; then
+    # The session ID is the last value of the card's newest build row. The
+    # session is continued as `task resume` continues one (resume_exec, in
+    # resume.sh): the message goes last, after the profile's flags and
+    # --continue or --resume=<ID>.
     newest=$(newest_session "$name" "$card" build 2>/dev/null) || newest=''
     newest=${newest##*"$SESSION_SEP"}
     [ -z "$newest" ] || ! session_transcript "$newest" >/dev/null || resume="--resume=$newest"
+    resume_exec "$name" "$card" build "$resume" "$again"
   fi
+  profile_args "$BUILD_PROFILE" "$BUILD_SETTINGS" "$name" "$card" build
+  [ -f "$BUILD_PROMPT" ] || die "the agent's first message is missing from $BUILD_PROMPT"
+  prompt=$(sed -e "s/{card}/$card/g" -e "s/{space}/$name/g" "$BUILD_PROMPT")
+  session_new
   # The agent is about to start in this tab, so recording, when it is on,
   # starts too, as it does when the build agent is started again here, and
   # so does ocnus's watch on the merges, while a card waits on one or its
@@ -1172,12 +1211,9 @@ task_build() {
   # Every command the agent runs is named its space and card, so that
   # `ocnus tests run` records its test runs as this card's (tests.sh).
   export OCNUS_SPACE=$name OCNUS_CARD=$card
-  # The first message goes last, after the profile's flags and the session's,
-  # and so does the message a session continued with, after --continue or
-  # --resume=<ID>. Either way claude starts through env's words, without the
-  # variables that would put it on the API (profile_args).
-  [ -z "$again" ] ||
-    exec ${AGENT_ENV[@]+"${AGENT_ENV[@]}"} "$HARNESS" ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"} "$resume" "$again"
+  # The first message goes last, after the profile's flags and the session's.
+  # claude starts through env's words, without the variables that would put
+  # it on the API (profile_args).
   # Recorded before the agent takes this command's place, since nothing runs
   # after it.
   session_record "$name" "$card" build "$HARNESS" "$SESSION"
@@ -1239,7 +1275,7 @@ ls_space() {
   # Titles and status names are anyone's text. In the list, a newline would
   # start what looks like another card, and an escape sequence would reach the
   # terminal, so every control character becomes a space (PLAIN_DEF, in
-  # linear.sh, which `linear read` uses too). --json above keeps the text as
+  # linear-read.sh, which `linear read` uses too). --json above keeps the text as
   # it is.
   printf '%s' "$list" |
     jq -r --arg space "$([ "$all" = 0 ] || printf '%s  ' "$name")" "$PLAIN_DEF"'
@@ -1287,6 +1323,12 @@ cmd_task() {
     merges) shift; task_merges "$@" ;;
     handoff) shift; task_handoff "$@" ;;
     log) shift; task_log "$@" ;;
+    report) shift; task_report "$@" ;;
+    findings) shift; task_findings "$@" ;;
+    miss) shift; task_miss "$@" ;;
+    replay) shift; task_replay "$@" ;;
+    flags) shift; task_flags "$@" ;;
+    swept) shift; task_swept "$@" ;;
     asks) shift; task_asks "$@" ;;
     answer) shift; task_answer "$@" ;;
     # The hook behind a permission prompt, which Claude Code runs (asks.sh).
@@ -1296,6 +1338,7 @@ cmd_task() {
     events) shift; task_events "$@" ;;
     stack) shift; task_stack "$@" ;;
     restack) shift; task_restack "$@" ;;
-    *) die "usage: ocnus task ls <space> [--json], or: ocnus task ls --all [--json], or: ocnus task new <space> <card> [--quick], or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card> [--task], or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json], or: ocnus task asks <space> [--json], or: ocnus task asks --all [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json], or: ocnus task stack <space> <card> [--json], or: ocnus task restack <space> <card> (see: ocnus help)" ;;
+    resume) shift; task_resume "$@" ;;
+    *) die "usage: ocnus task ls <space> [--json], or: ocnus task ls --all [--json], or: ocnus task new <space> <card> [--quick] [--no-focus], or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task, or: ocnus task resume <space> <card> [--no-focus] [--] [<message>], or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json], or: ocnus task report <space> [<period>] [--json], or: ocnus task report --all [<period>] [--json], or: ocnus task findings <space> <repo>, or: ocnus task miss <space> <card> --at <repo>/<path>:<line> (--fix <card> | --revert <commit>), or: ocnus task replay <space> [<card>] [--json], or: ocnus task replay --all [<card>] [--json], or: ocnus task flags <space> [--json], or: ocnus task swept <space> <through>, or: ocnus task asks <space> [--json], or: ocnus task asks --all [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json], or: ocnus task stack <space> <card> [--json], or: ocnus task restack <space> <card> [--onto-default] (see: ocnus help)" ;;
   esac
 }

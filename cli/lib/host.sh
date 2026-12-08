@@ -3,7 +3,9 @@
 #
 # Recording is off until the human turns it on with `host on`, and it is on
 # while the host folder is there. `host off` stops the recorder and deletes
-# the folder, every reading with it. While it is on, the recorder is one
+# the folder, every reading with it. `host --json` says which as one line
+# for programs, such as the settings button, which turns it on and off with
+# `host on` and `host off`. While it is on, the recorder is one
 # terminal in herdr-core, named ocnus-host, running `ocnus host
 # record`. `task new`, `task start` and `task build` wake it (host_wake), so
 # it starts with the first agent. It takes a reading every 10 seconds while
@@ -214,7 +216,7 @@ host_table() {
   [ -z "$sql" ] || store "$HOST_DB" "begin; ${sql}commit;"
 }
 
-HOST_USAGE='usage: ocnus host [on|off|report [<period>]|report --card <space> <card> --json] (see: ocnus help)'
+HOST_USAGE='usage: ocnus host [--json|on|off|report [<period>]|report --card <space> <card> --json] (see: ocnus help)'
 HOST_PERIODS='a period is <n>d or <n>h back from now, like 7d or 12h; a day, like 2026-11-29; or two days and every day between, like 2026-11-01..2026-11-29'
 
 # --- on and off -------------------------------------------------------------
@@ -242,6 +244,14 @@ host_show() {
   esac
   say "  report    ocnus host report [<period>]"
   say "  off       ocnus host off, which deletes every reading"
+}
+
+# Say whether recording is on as one line of JSON for programs, such as the
+# settings button: {"host":"on"} while the host folder is there, as
+# host_show tells it, and {"host":"off"} while it is not. It reads nothing
+# else, so it says the same with no sqlite3, jq or hc.
+host_json() {
+  if [ -d "$HOST_DIR" ]; then say '{"host":"on"}'; else say '{"host":"off"}'; fi
 }
 
 host_on() {
@@ -275,26 +285,33 @@ host_on() {
 }
 
 host_off() {
-  local tries=0
   [ "$#" -eq 0 ] || die "$HOST_USAGE"
   if [ ! -d "$HOST_DIR" ]; then
     say "Recording is already off: ocnus keeps no readings of this machine."
     return 0
   fi
   # Stop the recorder before its folder goes, so that it writes nothing more.
-  # hc kill hangs it up; --rm removes its terminal once it has exited.
-  if have_hc; then
-    hc_cmd kill "$HOST_TERMINAL" >/dev/null 2>&1 || true
-    while host_recording; do
-      tries=$((tries + 1))
-      [ "$tries" -le 50 ] ||
-        die "the recorder, the terminal $HOST_TERMINAL in herdr-core, did not stop, so recording is still on. Stop it with: hc kill $HOST_TERMINAL, then run this again."
-      sleep 0.2
-    done
-  fi
+  host_stop ||
+    die "the recorder, the terminal $HOST_TERMINAL in herdr-core, did not stop, so recording is still on. Stop it with: hc kill $HOST_TERMINAL, then run this again."
   rm -rf "$HOST_DIR" 2>/dev/null || rm -rf "$HOST_DIR" 2>/dev/null || true
   [ ! -e "$HOST_DIR" ] || die "could not delete $HOST_DIR, so its readings are still there. Delete it, then run this again."
   say "Recording is off, and every reading is deleted."
+}
+
+# Stop the recorder, for `host off` and uninstall, and wait until its
+# terminal is no longer live: hc kill hangs it up, and --rm removes its
+# terminal once it has exited. It fails when the recorder is still live after
+# ten seconds. It leaves $HOST_DIR as it is, so that uninstall keeps
+# recording on, and the next agent after an install wakes the recorder again.
+host_stop() {
+  local tries=0
+  have_hc || return 0
+  hc_cmd kill "$HOST_TERMINAL" >/dev/null 2>&1 || true
+  while host_recording; do
+    tries=$((tries + 1))
+    [ "$tries" -le 50 ] || return 1
+    sleep 0.2
+  done
 }
 
 # Whether the recorder's terminal is live in herdr-core.
@@ -1215,6 +1232,41 @@ host_day() {
   [ "$ok" = 1 ] && [ -n "$DAY_START" ] && [ -n "$DAY_END" ]
 }
 
+# Set PERIOD_START to the first second of the period $1, as HOST_PERIODS
+# says it: <n>d or <n>h back from now, a local day, or two days and every day
+# between. PERIOD_END is the first second after it, which is now for a
+# period back from now, and PERIOD_NOW the now it was measured from. A
+# period it cannot read stops it, saying why. `host report` reads the
+# readings over a period, and `task report` the cards merged in one
+# (review.sh).
+#   period_bounds <period>
+PERIOD_START='' PERIOD_END='' PERIOD_NOW=''
+period_bounds() {
+  local period=$1 n first last
+  PERIOD_NOW=$(date +%s)
+  case $period in
+    *d | *h)
+      n=${period%?}
+      case $n in '' | 0* | *[!0-9]*) die "'$period' is not a period: $HOST_PERIODS." ;; esac
+      [ "${#n}" -le 6 ] || die "'$period' is not a period: $HOST_PERIODS."
+      if [ "${period#"$n"}" = d ]; then PERIOD_START=$((PERIOD_NOW - n * 86400)); else PERIOD_START=$((PERIOD_NOW - n * 3600)); fi
+      PERIOD_END=$PERIOD_NOW
+      ;;
+    *..*)
+      first=${period%%..*} last=${period#*..}
+      host_day "$first" || die "'$first' is not a date like 2026-11-29: $HOST_PERIODS."
+      PERIOD_START=$DAY_START
+      host_day "$last" || die "'$last' is not a date like 2026-11-29: $HOST_PERIODS."
+      PERIOD_END=$DAY_END
+      [ "$PERIOD_START" -lt "$PERIOD_END" ] || die "'$period' ends before it starts: give the earlier day first."
+      ;;
+    *)
+      host_day "$period" || die "'$period' is not a period: $HOST_PERIODS."
+      PERIOD_START=$DAY_START PERIOD_END=$DAY_END
+      ;;
+  esac
+}
+
 # How the host worked over a period, in its numbers alone: how much of the
 # period was recorded, in all and on each day, with time with no reading
 # shown as missing, never as idle (host_report_sql). Then the host's numbers
@@ -1222,34 +1274,14 @@ host_day() {
 # repo (host_work_sql), and it ends with where the steps' time went, by step
 # (host_split_sql). It ranks nothing, and names no card.
 host_report() {
-  local period=${1:-7d} now start end n first last row have
+  local period=${1:-7d} now start end n row have
   # A card's readings, as JSON, are a form of their own.
   for n in "$@"; do
     case $n in --card | --json) host_card "$@"; return ;; esac
   done
   [ "$#" -le 1 ] || die "$HOST_USAGE"
-  now=$(date +%s)
-  case $period in
-    *d | *h)
-      n=${period%?}
-      case $n in '' | 0* | *[!0-9]*) die "'$period' is not a period: $HOST_PERIODS." ;; esac
-      [ "${#n}" -le 6 ] || die "'$period' is not a period: $HOST_PERIODS."
-      if [ "${period#"$n"}" = d ]; then start=$((now - n * 86400)); else start=$((now - n * 3600)); fi
-      end=$now
-      ;;
-    *..*)
-      first=${period%%..*} last=${period#*..}
-      host_day "$first" || die "'$first' is not a date like 2026-11-29: $HOST_PERIODS."
-      start=$DAY_START
-      host_day "$last" || die "'$last' is not a date like 2026-11-29: $HOST_PERIODS."
-      end=$DAY_END
-      [ "$start" -lt "$end" ] || die "'$period' ends before it starts: give the earlier day first."
-      ;;
-    *)
-      host_day "$period" || die "'$period' is not a period: $HOST_PERIODS."
-      start=$DAY_START end=$DAY_END
-      ;;
-  esac
+  period_bounds "$period"
+  now=$PERIOD_NOW start=$PERIOD_START end=$PERIOD_END
   [ "$start" -lt "$now" ] || die "'$period' has not started yet, so it has no readings."
   [ "$end" -le "$now" ] || end=$now
   if [ ! -d "$HOST_DIR" ]; then
@@ -1629,15 +1661,9 @@ EOF
 # refused on stderr, with nothing on stdout, so that a program never reads
 # words as JSON.
 #
-# A step is each time the card was in it: hand-offs of one step in a row,
-# from the hand-off before the first to the last, so the time it waited on
-# the human is inside it. The times are log_view's, as `task log` shows
-# them, so the two cannot disagree. A `new` or a `start` row has no time
-# there, so it has no entry here. Nor has the start step at all: no agent
-# runs it, so the question ocnus's watch asks about a card it could not
-# start, and the human's answer to it, are no step's time either. The step
-# under way runs to now and is open: the one the log counts as under way
-# (card_agent in agents.sh), or one whose question still waits.
+# The steps are log_steps' (handoff.sh), as `task events` has them, and
+# their times are log_view's, as `task log` shows them, so none of the
+# three can disagree. The step under way runs to now and is open.
 #
 # A reading counts for its seconds inside the step, as the report counts
 # one in a period. A step with more than HOST_CARD_POINTS readings is cut
@@ -1697,11 +1723,8 @@ host_card() {
     attach="attach $(sql_str "file:$uri?mode=ro") as host;"
     readings=host.readings
   fi
-  # Each table is worked out once, whatever the card's length:
-  #   flagged, grouped  the card's rows, numbered by the time it was in a step
-  #   spans, latest     each of those times' first and last row, and the
-  #                     card's latest row with the step under way, if any
-  #   ended, steps      the steps, in order, the one under way running to now
+  # The steps come from log_steps (handoff.sh). Each table after them is
+  # worked out once, whatever the card's length:
   #   inside, counts    each reading's seconds inside each step, and how
   #                     many readings a step has
   #   spread, pieces    for a step to thin, each reading's seconds in each of
@@ -1711,31 +1734,7 @@ host_card() {
   #   points, drawn     each step's points, and all of them as one array
   # SQLite builds the JSON, so no value is escaped by hand.
   out=$(store "$STORE" "$attach
-    $(log_view "$name" "$card"),
-    flagged(id, run, step, kind, status, next, after, t, prev_t, first) as (
-      select id, run, step, kind, status, next, after,
-        cast(strftime('%s', at) as integer), cast(strftime('%s', prev_at) as integer),
-        case when lag(step) over (order by id) is step then 0 else 1 end
-      from shown),
-    grouped(id, run, step, kind, status, next, after, t, prev_t, g) as (
-      select id, run, step, kind, status, next, after, t, prev_t,
-        sum(first) over (order by id rows between unbounded preceding and current row)
-      from flagged),
-    spans(g, first_id, last_id) as (
-      select g, min(id), max(id) from grouped where kind != 'start' and step != 'start' group by g),
-    latest(run, step, t, under) as (
-      select run, step, t, case when step = 'start' and status <> 'done' then null
-        when status in ('answered', 'needs-human') then step
-        when status = 'done' and coalesce(next, '') not in ('', 'start', 'setup', 'merged') then next end
-      from grouped where after is null),
-    ended(o, run, step, s, e, open) as (
-      select sp.g, l.run, l.step, coalesce(f.prev_t, f.t), l.t, l.after is null and l.step is u.under
-      from spans sp join grouped f on f.id = sp.first_id join grouped l on l.id = sp.last_id left join latest u on 1
-      union all
-      select (select max(g) from grouped) + 1, run, under, t, t, 1 from latest
-      where under is not null and under is not step),
-    steps(n, run, step, s, e, open) as (
-      select row_number() over (order by o), run, step, s, case when open then max($now, e) else e end, open from ended),
+    $(log_steps "$name" "$card" "$now"),
     inside(n, at, a, b, cpu, mem, pressure) as (
       select st.n, g.at, max(g.at - g.secs, st.s), min(g.at, st.e), g.cpu_busy, g.mem_used_mb, g.mem_pressure
       from steps st cross join $readings g
@@ -1792,6 +1791,7 @@ host_card() {
 cmd_host() {
   case ${1:-} in
     '') [ "$#" -le 1 ] || die "$HOST_USAGE"; host_show ;;
+    --json) [ "$#" -eq 1 ] || die "$HOST_USAGE"; host_json ;;
     on) shift; host_on "$@" ;;
     off) shift; host_off "$@" ;;
     report) shift; host_report "$@" ;;

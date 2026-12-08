@@ -1,0 +1,295 @@
+# Tests for what the skills and the task-build prompt say of a stacked slice:
+# the refresh step's read of the slice below, its pull request into its base,
+# task restack and the one forced push, a change below that conflicts, a
+# stack on GitHub, and a pull request below closed without merging.
+# No agent runs here: these only read the text. Sourced by test/run.sh.
+
+# What the skills areas share.
+# shellcheck source=/dev/null
+. "${BASH_SOURCE[0]%/*}/shared/skills.sh"
+
+# --- a stacked slice --------------------------------------------------------
+
+# With stacking on, a slice starts on the slice below's branch before that
+# slice has merged, so the refresh step checks the Plan against that branch,
+# in place of what has merged: `task stack` names each repo's base and the
+# commit it sits on, and the refresh step reads all the slice below changed,
+# against the default branch, what else reached its branch since the Plan's
+# time, and the code at that commit.
+case_refresh_reads_the_slice_below_for_a_stacked_slice() {
+  local skill=$REPO/skills/sdlc-refresh/SKILL.md section want
+  section=$(awk '/^## / { if (on) exit } /^## 2\. / { on = 1 } on' "$skill")
+  [ -n "$section" ] || { fail "sdlc-refresh has no section 2"; return; }
+  for want in '**A stacked slice.**' 'ocnus task stack <space> <card ID>' 'whose base is not the default branch' \
+      'read that branch in place of what has merged' 'git diff origin/<branch>...<the commit>' \
+      "git log --first-parent --since=<the Plan's time> --format='%h %cI %s' --name-only <the commit>" \
+      'git show <the commit>:<path>' 'When `ocnus task stack` fails'; do
+    case $section in *"$want"*) ;; *) fail "sdlc-refresh's section 2 does not say, for a stacked slice: $want" ;; esac
+  done
+  case $(profile_field "$skill" description) in
+    *"for a slice stacked on the slice below, what that slice's branch holds"*) ;;
+    *) fail "sdlc-refresh's description does not say it reads the slice below's branch for a stacked slice" ;;
+  esac
+}
+
+# A stacked slice's pull request goes into the slice below's branch, as `task
+# stack` names it, and is never a draft. sdlc-pr runs `task stack`, then `task
+# restack`, before anything else; it finds the work against the commit `task
+# stack` names, opens each pull request with gh pr create --base <that base>,
+# and brings it up to date with `task restack`, never a merge, also when
+# woken for a conflict, or for a pull request ocnus's watch could not move
+# into the default branch, which it records first as the answer. The message
+# it takes up is the one stack.sh sends.
+case_pr_opens_a_stacked_slice_into_its_base() {
+  local skill=$REPO/skills/sdlc-pr/SKILL.md section first want
+  section=$(pr_section 9)
+  [ -n "$section" ] || { fail "sdlc-pr has no section 9 for a stacked slice"; return; }
+  case $section in '## 9. A stacked slice'*) ;; *) fail "sdlc-pr's section 9 is not A stacked slice" ;; esac
+  first=$(awk '/^## / { if (on) exit; on = 1 } on' "$skill")
+  case $first in
+    *'8. Run `ocnus task stack <space> <card ID>`.'*'run `ocnus task restack <space> <card ID>` now'*) ;;
+    *) fail "sdlc-pr does not run task stack, then task restack, before it pushes anything" ;;
+  esac
+  for want in 'gh pr create --base <the base task stack names> --head <branch> --title <title> --body-file <file>' \
+      'never as a draft' 'never with `--draft`' 'git log --oneline <the commit task stack names>..HEAD' \
+      "in place of section 8's merge" 'never a merge' 'GIT_EDITOR=true git rebase --continue' '`ocnus tests run`' \
+      'hand off as `done` with `review` next' '**Brought up to date:**'; do
+    case $section in *"$want"*) ;; *) fail "sdlc-pr's section 9 does not say: $want" ;; esac
+  done
+  ! grep -qE -- 'gh pr create[^`]*--draft' "$skill" || fail "sdlc-pr opens a pull request as a draft"
+  case $(pr_section 4) in
+    *"A stacked repo's goes into its base instead, never as a draft, as section 9 says."*'or into its base for a stacked repo'*) ;;
+    *) fail "sdlc-pr's section 4 does not open a stacked repo's pull request into its base and check it there" ;;
+  esac
+  case $(pr_before_the_first_push_part) in
+    *'A stacked repo is left out too'*) ;;
+    *) fail "sdlc-pr merges the default branch into a stacked repo before its first push" ;;
+  esac
+  case $(pr_up_to_date_section) in
+    *'bring its pull request up to date as section 9 says, by `ocnus task restack`, and never by a merge'*) ;;
+    *) fail "sdlc-pr's section 8 does not send a stacked repo to section 9" ;;
+  esac
+  case $(pr_wait_section) in
+    *"\`could not be moved into its default branch, seen by ocnus's watch, <its link>\`"*'- **A stacked pull request that could not be moved into its default branch.** Bring it up to date with `ocnus task restack`'*) ;;
+    *) fail "sdlc-pr's wait does not record and take up a pull request ocnus's watch could not move" ;;
+  esac
+  grep -qE '^\| A message from `ocnus-merges` says a stacked pull request could not be moved' "$skill" ||
+    fail "sdlc-pr's 'If something goes wrong' has no row for a pull request ocnus's watch could not move"
+  grep -qF 'msg="ocnus-merges: $url could not be moved into its default branch once the pull request below it merged: ' "$REPO/cli/lib/stack.sh" ||
+    fail "ocnus's watch does not send the message sdlc-pr takes up for a pull request it could not move"
+}
+
+# The one forced push is `task restack`'s, of a stacked slice's own branch,
+# with lease. sdlc-pr shows no forced git push, says never to force one
+# yourself, and each of its lines that names --force names `task restack`,
+# or says never. Every push it has the agent make is never forced: the
+# first, in section 4, and a change asked for, in section 6.
+case_pr_keeps_every_other_push_never_forced() {
+  local skill=$REPO/skills/sdlc-pr/SKILL.md line
+  ! grep -qE -- 'git push[^`]*(--force|-f( |`)|[+])' "$skill" || fail "sdlc-pr shows a forced push: $(grep -E -- 'git push[^`]*(--force|-f( |`)|[+])' "$skill")"
+  while IFS= read -r line; do
+    case $line in
+      *'task restack'* | *[Nn]ever*) ;;
+      *) fail "sdlc-pr names a forced push without task restack or never: $line" ;;
+    esac
+  done < <(grep -F -- '--force' "$skill")
+  grep -qF "Push the task's branch and nothing else, and never forced. The one forced push is \`ocnus task restack\`'s, of a stacked slice's own branch once it is rebased, with lease, as section 9 says: never force a push yourself." "$skill" ||
+    fail "sdlc-pr does not say the one forced push is task restack's, and never to force one yourself"
+  case $(pr_section 9) in
+    *'It is the only push ever forced. Never force a push yourself'*'push every other branch never forced'*) ;;
+    *) fail "sdlc-pr's section 9 does not keep every other push never forced" ;;
+  esac
+  pr_section 4 | grep -E "^1\. Push the task's branch" | grep -qF 'never forced' ||
+    fail "sdlc-pr's first push is not never forced"
+  pr_section 6 | grep -E '^4\. ' | grep -F 'git push' | grep -qF 'never forced' ||
+    fail "sdlc-pr's push of a change asked for is not never forced"
+}
+
+# A stacked task's build step and review step begin with `task restack`, as
+# the pr step does, so that an agent at work when a change below reached the
+# slice below's branch takes it in its own turn, where ocnus's watch left it.
+# Neither pushes: once GitHub has the task's branch, the pr step brings it up
+# to date. Each settles a rebase that conflicts as sdlc-pr's section 9 says,
+# asking the human when a resolution would change a Done when item, and takes
+# up ocnus's watch's wake for a change below that conflicts, recording what
+# it saw first, as the answer.
+case_build_and_review_begin_with_task_restack() {
+  local s first want
+  for s in sdlc-build sdlc-review; do
+    first=$(awk '/^## / { if (on) exit; on = 1 } on' "$REPO/skills/$s/SKILL.md")
+    for want in '8. Run `ocnus task stack <space> <card ID>`.' 'run `ocnus task restack <space> <card ID>`' \
+        "unless GitHub has the task's branch already" 'as section 9 of the `sdlc-pr` skill says' \
+        'when a resolution would change what a Done when item says' 'starts with `ocnus-merges:`' \
+        "\`a change below conflicts, seen by ocnus's watch, <the slice below>\`"; do
+      case $first in *"$want"*) ;; *) fail "$s's first section does not say: $want" ;; esac
+    done
+  done
+}
+
+# ocnus's watch brings a change below into a stacked slice by itself, and
+# wakes its agent only for one that conflicts with the card's work. sdlc-pr
+# records that wake first, as the answer, then brings the slice up to date
+# with `task restack`, as section 9 says, asking the human only when section
+# 8 would, as when a resolution would change what a Done when item says. Its
+# 'If something goes wrong' has the row, and the watch sends the message the
+# skills take up.
+case_pr_takes_a_change_below_that_conflicts() {
+  local wait want
+  wait=$(pr_wait_section)
+  for want in "\`a change below conflicts, seen by ocnus's watch, <the slice below>\`" \
+      '- **A change below that conflicts.** Bring it up to date with `ocnus task restack`, as section 9 says' \
+      'Ask the human only when section 8 would' 'when a resolution would change what a Done when item says'; do
+    case $wait in *"$want"*) ;; *) fail "sdlc-pr's wait does not say: $want" ;; esac
+  done
+  case $(pr_section 9) in
+    *'**A change below reaches it by itself.**'*'wakes you only for one that conflicts with the card'"'"'s work'*) ;;
+    *) fail "sdlc-pr's section 9 does not say a change below reaches the slice by itself" ;;
+  esac
+  grep -qE '^\| A message from `ocnus-merges` says a change below conflicts' "$REPO/skills/sdlc-pr/SKILL.md" ||
+    fail "sdlc-pr's 'If something goes wrong' has no row for a change below that conflicts"
+  grep -qF 'as the sdlc skills say for a change below that conflicts."' "$REPO/cli/lib/stack.sh" ||
+    fail "ocnus's watch does not send the message the skills take up for a change below that conflicts"
+}
+
+# Where the repo lets GitHub stack pull requests, ocnus's watch puts a
+# stacked slice's pull request in a stack on GitHub with the slice below's,
+# and GitHub moves it into the default branch once that has merged. The
+# bottom slice of a stack on GitHub is brought up to date with its default
+# branch by a rebase, never a merge, by ocnus's watch, or else by `task
+# restack`: sdlc-pr runs it before it pushes anything, as it does for a
+# stacked slice, and when the watch wakes it for one it could not bring up
+# to date, which it records first, as the answer. The message it takes up is
+# the one stack.sh sends.
+case_pr_brings_the_bottom_of_a_stack_on_github_up_to_date() {
+  local skill=$REPO/skills/sdlc-pr/SKILL.md first section want
+  first=$(awk '/^## / { if (on) exit; on = 1 } on' "$skill")
+  case $first in
+    *"When it says instead that the card's pull request is at the bottom of a stack on GitHub, run \`ocnus task restack <space> <card ID>\` now too"*) ;;
+    *) fail "sdlc-pr does not run task restack for the bottom of a stack on GitHub before it pushes anything" ;;
+  esac
+  section=$(pr_section 9)
+  for want in '- **A stack on GitHub.**' 'GitHub rebases this slice'"'"'s branch onto the default branch' \
+      'Where GitHub would not stack it, the pull request stays into the slice below'"'"'s branch' \
+      'ocnus'"'"'s watch records the merge of each card it brought in' '- **The bottom slice of a stack on GitHub.**' \
+      'by a rebase, never a merge' 'each time the default branch moves ahead' 'pushes it with lease' \
+      '`ocnus task restack <space> <card ID>` brings it up to date then'; do
+    case $section in *"$want"*) ;; *) fail "sdlc-pr's section 9 does not say: $want" ;; esac
+  done
+  case $(pr_up_to_date_section) in
+    *'and so is the bottom slice of a stack on GitHub'*'by `ocnus task restack`, and never by a merge'*) ;;
+    *) fail "sdlc-pr's section 8 does not bring the bottom of a stack on GitHub up to date with task restack" ;;
+  esac
+  case $(pr_wait_section) in
+    *"\`behind its default branch in a stack on GitHub, seen by ocnus's watch, <its link>\`"*'- **The bottom of a stack on GitHub that could not be brought up to date.** Bring it up to date with `ocnus task restack`'*) ;;
+    *) fail "sdlc-pr's wait does not record and take up the bottom of a stack on GitHub that could not be brought up to date" ;;
+  esac
+  grep -qE '^\| A message from `ocnus-merges` says the bottom of a stack on GitHub could not be brought up to date' "$skill" ||
+    fail "sdlc-pr's 'If something goes wrong' has no row for the bottom of a stack on GitHub"
+  grep -qF 'msg="ocnus-merges: $url is at the bottom of a stack on GitHub, which merges only once it is up to date with its default branch' "$REPO/cli/lib/stack.sh" ||
+    fail "ocnus's watch does not send the message sdlc-pr takes up for the bottom of a stack on GitHub"
+}
+
+# --- a pull request below closed without merging ----------------------------
+
+# What the task-build prompt says of a pull request below closed without
+# merging: its paragraph, and the list of what to do for each answer.
+closed_below_part() {
+  awk '/^Do every step yourself/ { on = 0 }
+    /the pull request of a slice below it was closed without merging/ { on = 1 } on' "$REPO/prompts/task-build.md"
+}
+
+# One item of that list, by the words in bold it starts with.
+closed_below_item() { closed_below_part | grep -F -- "- **$1:**" || true; }
+
+# ocnus's watch tells the agent of a stacked slice when the pull request of
+# a slice below it was closed without merging, in whatever step the agent
+# is. The task-build prompt says what that message is, that it is not the
+# human's answer, and what to do then: record what the watch saw, stop, and
+# ask the human whether to rebuild the slice or to cancel it. The message is
+# the one the stack pass sends, for the slice right above the closed one and
+# for one further up, and it points at the prompt.
+case_build_prompt_asks_when_a_slice_below_was_closed() {
+  local part want sent stack=$REPO/cli/lib/stack.sh
+  part=$(closed_below_part)
+  [ -n "$part" ] || { fail "the task-build prompt says nothing of a pull request below closed without merging"; return; }
+  for want in 'When {card} is stacked on a slice below it' 'in whatever step you are' '`ocnus-merges:`' \
+      'It is not my answer' 'as a hand-off of the step you are in' '`status: answered`' \
+      "\`answer: closed below, seen by ocnus's watch, <its link>\`" 'Then stop where you are, changing nothing more' \
+      'ask me, as `needs-human` in that step' "whether to rebuild {card} without the closed slice's work or to cancel it" \
+      'When I answer, record my answer, then do as I said'; do
+    case $part in *"$want"*) ;; *) fail "the task-build prompt does not say: $want" ;; esac
+  done
+  [ "$(printf '%s\n' "$part" | grep -c -- '^- \*\*')" = 3 ] ||
+    fail "the task-build prompt does not say what to do for each of three answers: $(printf '%s\n' "$part" | grep -- '^- \*\*' | cut -c1-80)"
+  sent=$(grep -F 'msg="ocnus-merges: $target, the pull request of $nearunder, ' "$stack") || sent=''
+  [ "$(printf '%s\n' "$sent" | grep -c 'was closed without merging\. Stop where you are and ask the human whether to rebuild \$card')" = 2 ] ||
+    fail "the stack pass does not send a stop-and-ask message for the slice right above and for one further up: $sent"
+  [ "$(printf '%s\n' "$sent" | grep -c "or to cancel it, as this session's first message says\\.\"\$")" = 2 ] ||
+    fail "the stack pass's message does not point at the session's first message, the task-build prompt: $sent"
+  printf '%s\n' "$sent" | grep -qF 'the slice below $card' || fail "no message is for the slice right above the closed one: $sent"
+  printf '%s\n' "$sent" | grep -qF 'a slice further below $card' || fail "no message is for a slice further up: $sent"
+}
+
+# When the human answers rebuild, the agent of the slice right above the
+# closed one runs task restack --onto-default, and no rebase or push of its
+# own. A rebase that conflicts is settled as sdlc-pr's section 9 says, then
+# task restack takes it up. Then the agent goes back to the refresh step,
+# since its Plan was written for work built on the closed slice's, and on
+# through the build step and the review step to the pr step. The agent of a
+# slice further up runs nothing: its slice stays on the slice below it.
+case_build_prompt_rebuilds_then_goes_back_to_the_refresh_step() {
+  local right further want
+  right=$(closed_below_item 'Rebuild, when the closed slice is the one right below {card}')
+  [ -n "$right" ] || { fail "the task-build prompt does not say how the slice right above a closed one is rebuilt"; return; }
+  for want in 'run `ocnus task restack {space} {card} --onto-default`' "off its stack on GitHub" \
+      "onto the default branch, without the closed slice's" 'with lease' 'moves its pull request into the default branch' \
+      'stacked no more' 'Never rebase or push the branch yourself' 'section 9 of the sdlc-pr skill' \
+      'then run `ocnus task restack {space} {card}`' 'hand off as `failed`' \
+      'Then go back to the refresh step: start again with the sdlc-refresh skill' \
+      'through the build step and the review step to the pr step'; do
+    case $right in *"$want"*) ;; *) fail "the task-build prompt's rebuild does not say: $want" ;; esac
+  done
+  case $(pr_section 9) in
+    *'GIT_EDITOR=true git rebase --continue'*) ;;
+    *) fail "sdlc-pr's section 9 does not say how a rebase that conflicts is settled, as the task-build prompt has it" ;;
+  esac
+  grep -qF -- '--onto-default) mode=rebuild ;;' "$REPO/cli/lib/stack.sh" ||
+    fail "task restack does not take --onto-default, which the task-build prompt runs"
+  further=$(closed_below_item 'Rebuild, when the closed slice is further below')
+  [ -n "$further" ] || { fail "the task-build prompt does not say what a slice further up does on rebuild"; return; }
+  for want in 'run nothing' '{card} stays on the slice below it' 'once that slice is rebuilt' \
+      "holds the closed slice's work no more" 'Go on where you were' 'ask the same question again'; do
+    case $further in *"$want"*) ;; *) fail "the task-build prompt's rebuild of a slice further up does not say: $want" ;; esac
+  done
+  case $further in *'ocnus task restack'*) fail "the task-build prompt has a slice further up run task restack: $further" ;; esac
+}
+
+# When the human answers cancel, the agent closes each pull request the card
+# has open with gh pr close, never with --delete-branch, so that its branch
+# is kept, moves the card to Canceled with linear move, keeps the task, and
+# ends the run as failed, with why. No other prompt and no skill has an agent
+# close a pull request, and wherever --delete-branch is named, it is to say
+# never.
+case_build_prompt_cancels_keeping_the_branch() {
+  local cancel want f line
+  cancel=$(closed_below_item Cancel)
+  [ -n "$cancel" ] || { fail "the task-build prompt does not say how a slice is cancelled"; return; }
+  for want in 'close each pull request {card} has open with `gh pr close <its link>`' 'never with `--delete-branch`' \
+      'so that its branch is kept' 'only because I said to cancel' 'run `ocnus linear move {card} canceled`' \
+      'moves the card to Canceled in Linear' 'Keep the task as it is, and run no `ocnus task finish`' \
+      'hand off as `failed`' 'reason: cancelled, as the human said'; do
+    case $cancel in *"$want"*) ;; *) fail "the task-build prompt's cancel does not say: $want" ;; esac
+  done
+  for f in "$REPO"/skills/*/SKILL.md "$REPO"/prompts/*.md; do
+    while IFS= read -r line; do
+      case $line in *[Nn]ever*) ;; *) fail "${f#"$REPO"/} names --delete-branch without saying never: $line" ;; esac
+    done < <(grep -F -- '--delete-branch' "$f")
+    [ "$f" = "$REPO/prompts/task-build.md" ] || ! grep -qF 'gh pr close' "$f" ||
+      fail "${f#"$REPO"/} has an agent close a pull request: $(grep -nF 'gh pr close' "$f")"
+  done
+  [ "$(grep -cF 'gh pr close' "$REPO/prompts/task-build.md")" = 1 ] ||
+    fail "the task-build prompt closes a pull request in more places than its cancel"
+  # linear move takes the word the prompt gives it.
+  grep -qxF "MOVE_WORDS='approved started review done canceled'" "$REPO/cli/lib/linear-move.sh" ||
+    fail "linear move does not take canceled, which the task-build prompt runs"
+}

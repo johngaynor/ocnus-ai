@@ -39,8 +39,8 @@ BILLING_NO_KEY="billing is on api, and no Anthropic API key is saved, so no agen
 # ocnus billing [--json | api | subscription | key | key --print]: say
 # which account the agents run on, set it, or save the key. --json prints it
 # as one line for programs, with the file it is kept in and whether a key is
-# saved. api and subscription write "billing" into the settings file as
-# approval_set writes "approval": everything is checked before the file is
+# saved. api and subscription write "billing" into the settings file with
+# settings_write (settings.sh): everything is checked before the file is
 # touched, and the new file is checked before it takes the old one's place,
 # so a refusal or a failure leaves the file as it was. `key --print` is for
 # claude's apiKeyHelper alone.
@@ -100,20 +100,8 @@ billing_show() {
 # the rest of it as it is. With no file yet, the new one starts from the
 # defaults, so that it names every profile.
 billing_set() {
-  local want=$1 tmp ok=0
-  need_jq
-  settings_check
-  mkdir -p "${SETTINGS%/*}"
-  tmp=$SETTINGS.ocnus.$$
-  if { if [ -e "$SETTINGS" ]; then cat "$SETTINGS"; else settings_default; fi; } |
-      jq --arg v "$want" '.billing = $v' > "$tmp" 2>/dev/null &&
-    [ "$(SETTINGS=$tmp; settings_load && printf '%s' "$SET_BILLING")" = "$want" ] &&
-    mv -f "$tmp" "$SETTINGS"; then
-    ok=1
-  fi
-  rm -f "$tmp"
-  [ "$ok" = 1 ] || die "could not change $SETTINGS, so it is as it was."
-  settings_check
+  local want=$1
+  settings_write "$want" '.billing = $v' --arg v "$want" -- settings_value SET_BILLING
   if [ "$want" = api ]; then
     say "Billing is on the API now. The next agent task new or task build starts runs on the saved Anthropic API key; an agent already running keeps the account it started on."
     [ -n "$SAVED_ANTHROPIC_KEY" ] ||

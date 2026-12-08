@@ -16,8 +16,19 @@ SQLITE=${OCNUS_SQLITE:-sqlite3}
 # breakdown's done block with start next alone, as `approved: setting`, when
 # the setting approved the card with the breakdown approval off (approval.sh),
 # so that the log can tell it from the human's approval, which is their
-# answered row.
-HANDOFF_KEYS='step status next summary flags approved question options answer reason'
+# answered row. closed is on the end of a card the human closed before it
+# was built, done with merged next at one of CLOSED_STEPS, as `closed: done`
+# when they said the card is done or `closed: canceled` when they said to
+# cancel it: the card moves to Done, as with no closed line, or to Canceled
+# (task_handoff). risk is on the review step's done block alone, as high,
+# normal or low: the tier the review step set from the files the change
+# touches and the sensitive paths of the repo's REVIEW.md (sdlc-review),
+# which `task report` gives for each card (review.sh). findings is on the
+# review step's done block alone too: each finding its defect passes
+# reported that round, as <Grade> <repo>: <class of bug>, separated by |,
+# which `task findings` lists for the cards after it (review.sh), so that
+# the review step can tell a finding seen on an earlier card.
+HANDOFF_KEYS='step status next summary flags approved closed risk findings question options answer reason'
 # The steps a block can name as its step or as what comes next. start is the
 # step after breakdown: `ocnus task start`, which records its own row as
 # start (record_start). Breakdown hands on to it once the human approves the
@@ -34,8 +45,10 @@ HANDOFF_KEYS='step status next summary flags approved question options answer re
 # research is the one step of a card typed research, which `task new` starts
 # in the write-up phase's place (record_start): it answers the card's
 # question on the card, and once the human closes the card it hands on to
-# merged, where the card ends, with nothing merged. The log says closed for
-# that end (log_view).
+# merged, where the card ends, with nothing merged. So do define, plan and
+# breakdown, when the human says the card is done before it is built, as
+# when other cards have built what it asks. The log says closed for such an
+# end (log_view), where it says merged for pr's.
 # quick is the step of a card started with `task new --quick`, in the
 # write-up phase's place too (record_start): it writes a short Specification
 # and Plan and asks the human to approve the card, and hands on to start once
@@ -48,6 +61,13 @@ HANDOFF_KEYS='step status next summary flags approved question options answer re
 # card written up in full, so its task is thrown away and a new write-up
 # session starts at define (`task new`, in task.sh, and close.sh).
 HANDOFF_STEPS='define plan breakdown research quick start refresh build review pr merged'
+# The steps whose done hand-off with merged next ends the card with nothing
+# merged, once the human has closed it: the write-up phase's, when the human
+# says the card is done, and a research card's. The card is closed then, not
+# merged, and its session is put away (task_handoff). CLOSED_STEPS_SQL is the
+# same list for SQL's in.
+CLOSED_STEPS='define plan breakdown research'
+CLOSED_STEPS_SQL="'define', 'plan', 'breakdown', 'research'"
 # A block is a summary. A line longer than this is not one, and a very long
 # line is slow to check and too big to hand to sqlite3 as an argument.
 HANDOFF_LINE_MAX=2000
@@ -67,13 +87,23 @@ human replied to a needs-human hand-off) or failed (needs reason). step and
 next are one of: $HANDOFF_STEPS.
 start and merged are only ever next: \`ocnus task start\` records start,
 and merged is where a card ends. research done needs next: merged, since a
-research card ends once it is closed. quick done needs next: start, right
+research card ends once it is closed. define, plan or breakdown done names
+next: merged once the human closes the card as done, which ends it there
+too, as closed. Such an end, or research's, takes closed: done, which moves
+the card to Done, as with no closed line, or closed: canceled, when the human
+said to cancel the card, which moves it to Canceled, never to Done; no other
+block takes the line. quick done needs next: start, right
 after the human's answer approved the card, recorded as quick answered, or
 next: define, for the full write-up. build done takes next: define for a
 quick card alone, whose change outgrew its short Plan and which the human
 had written up fully. approved: setting goes on breakdown's done
 block with next: start alone, when the setting approved the card, and is
 refused while the breakdown approval is on: the human approves the card then.
+risk: goes on review's done block alone, as high, normal or low: the tier the
+review step set from the files the change touches. findings: goes on review's
+done block alone too: each finding of the round, as <Grade> <repo>: <class of
+bug>, its grade Critical, Important or Minor, separated by ' | ', as in
+'findings: Important ocnus: unquoted variable | Minor web: typo'.
 Every value goes on one line."
 
 have_sqlite() { command -v "$SQLITE" >/dev/null 2>&1; }
@@ -98,25 +128,36 @@ sql_str() {
   printf "'%s'" "$(printf '%s' "$1" | LC_ALL=C sed "s/'/''/g")"
 }
 
-# Whether the store's table has the approved column. A store made before the
-# approved line has none, until a hand-off is recorded in it.
-store_has_approved() {
-  [ "$(store "$STORE" "select count(*) from pragma_table_info('handoffs') where name = 'approved';")" = 1 ]
+# The lines that came after the store was first made, each with a column of
+# its own: a store made before a line has no column for it until a hand-off
+# is recorded in it.
+STORE_ADDED='approved closed risk findings'
+
+# Which of STORE_ADDED the store's table has, on one line, in one call.
+store_added() {
+  local in='' column
+  for column in $STORE_ADDED; do in="$in${in:+, }'$column'"; done
+  store "$STORE" "select group_concat(name, ' ') from pragma_table_info('handoffs') where name in ($in);"
 }
 
 # Make the store if this is its first use, and give a store made before the
-# approved line its column. Two hand-offs at once may both find it missing:
-# when adding it fails, it is there all the same if the other added it.
+# approved line, the closed line, the risk line or the findings line the
+# column for it. Two hand-offs at once may both find one missing: when adding
+# it fails, it is there all the same if the other added it.
 store_ready() {
+  local column have
   mkdir -p "$ENT_HOME"
   store "$STORE" 'create table if not exists handoffs (
     id integer primary key, at text not null, space text not null,
     card text not null, step text not null, status text not null,
     next text, summary text, flags text, question text, options text,
-    answer text, reason text, approved text);' || return 1
-  store_has_approved ||
-    store "$STORE" 'alter table handoffs add column approved text;' ||
-    store_has_approved
+    answer text, reason text, approved text, closed text, risk text, findings text);' || return 1
+  have=$(store_added) || have=''
+  for column in $STORE_ADDED; do
+    case " $have " in *" $column "*) continue ;; esac
+    store "$STORE" "alter table handoffs add column $column text;" && continue
+    case " $(store_added) " in *" $column "*) ;; *) return 1 ;; esac
+  done
 }
 
 # Record one hand-off, timed now in UTC, and print the new row's id, read in
@@ -126,7 +167,7 @@ store_ready() {
 # prints merged in place of an id. The check is in the insert itself, so
 # nothing can record between them. `task new` and `task start` record their
 # rows without it: `task new` starts a new run of the card.
-#   store_handoff [--unless-merged] <space> <card> <step> <status> <next> <summary> <flags> <question> <options> <answer> <reason> <approved>
+#   store_handoff [--unless-merged] <space> <card> <step> <status> <next> <summary> <flags> <question> <options> <answer> <reason> <approved> <closed> <risk> <findings>
 store_handoff() {
   local at values='' v guard=1
   if [ "$1" = --unless-merged ]; then
@@ -137,7 +178,7 @@ store_handoff() {
   at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   for v in "$at" "$@"; do values="$values${values:+, }$(sql_str "$v")"; done
   store "$STORE" "insert into handoffs
-    (at, space, card, step, status, next, summary, flags, question, options, answer, reason, approved)
+    (at, space, card, step, status, next, summary, flags, question, options, answer, reason, approved, closed, risk, findings)
     select $values where $guard;
     select case when changes() = 1 then last_insert_rowid() else 'merged' end;"
 }
@@ -170,7 +211,7 @@ record_start() {
     say "  note      $SQLITE is not installed, so hand-offs are not recorded"
     return 0
   fi
-  { store_ready && store_handoff "$1" "$2" "$step" done "$next" '' "$(plain_note "${4:-}")" '' '' '' '' '' >/dev/null; } ||
+  { store_ready && store_handoff "$1" "$2" "$step" done "$next" '' "$(plain_note "${4:-}")" '' '' '' '' '' '' '' '' >/dev/null; } ||
     say "  note      could not record the start in $STORE"
 }
 
@@ -215,7 +256,7 @@ task_handoff() {
   [ "$#" -le 2 ] || die "$HANDOFF_USAGE"
   [ ! -t 0 ] || die "$HANDOFF_USAGE"
 
-  local step='' status='' next='' summary='' flags='' approved='' question='' options='' answer='' reason=''
+  local step='' status='' next='' summary='' flags='' approved='' closed='' risk='' findings='' question='' options='' answer='' reason=''
   local line key value n=0 seen=' '
   local re='^[[:space:]]*([a-z]+):[[:space:]]*(.*)$' blank='^[[:space:]]*$' hint='^<.*>$'
   while IFS= read -r line || [ -n "$line" ]; do
@@ -288,6 +329,41 @@ task_handoff() {
     [ "$SET_APPROVAL_BREAKDOWN" = false ] ||
       die "the breakdown approval is on, so the setting cannot approve the card: the human approves the card then. Ask them, with the 'approved:' line out. Nothing was recorded."
   fi
+  # How the human closed a card before it was built: done or canceled. Only
+  # the block that ends such a card says so, done with merged next at one of
+  # CLOSED_STEPS; pr's merge never does, since its card is done once it has
+  # merged.
+  if [ -n "$closed" ]; then
+    [ "$status $next" = 'done merged' ] && in_list "$step" "$CLOSED_STEPS" ||
+      die "'closed:' goes only on the done block with next: merged of define, plan, breakdown or research, which ends a card the human closed before it was built: closed: done when they said the card is done, or closed: canceled when they said to cancel it. Take the line out. Nothing was recorded."
+    [ "$closed" = done ] || [ "$closed" = canceled ] ||
+      die "'closed:' can only be 'done' or 'canceled': done when the human said the card is done, which moves it to Done, or canceled when they said to cancel it, which moves it to Canceled. Nothing was recorded."
+  fi
+  # The risk tier the review step set from the files the change touches
+  # (sdlc-review): only its done block says it, with pr next or build next.
+  if [ -n "$risk" ]; then
+    [ "$step $status" = 'review done' ] ||
+      die "'risk:' goes only on the review step's done block, with the tier it set from the files the change touches: take the line out. Nothing was recorded."
+    case $risk in
+      high | normal | low) ;;
+      *) die "'risk:' can only be high, normal or low: the tier the review step set from the files the change touches. The paths that set it go on the Review's Risk line, not here. Nothing was recorded." ;;
+    esac
+  fi
+  # The findings of the review step's round (sdlc-review): only its done
+  # block gives them, each as <Grade> <repo>: <class of bug>, separated by
+  # |, so that `task findings` can tell each one's grade, repo and class. A
+  # repo is a folder's name, with no space, colon or slash in it.
+  if [ -n "$findings" ]; then
+    [ "$step $status" = 'review done' ] ||
+      die "'findings:' goes only on the review step's done block, with the findings of its round: take the line out. Nothing was recorded."
+    local item rest="$findings|" finding_re='^(Critical|Important|Minor) [A-Za-z0-9._-]+: [^[:space:]]'
+    while [ -n "$rest" ]; do
+      item=${rest%%|*} rest=${rest#*|}
+      item=${item#"${item%%[![:space:]]*}"} item=${item%"${item##*[![:space:]]}"}
+      [[ $item =~ $finding_re ]] ||
+        die "'findings:' has an item that is not a finding: '$item'. Each is a finding's grade, Critical, Important or Minor, then its repo's name, a colon and its class of bug, as in 'Important ocnus: unquoted variable', and the items are separated by ' | '. Its file and line go in the Review, not here. Nothing was recorded."
+    done
+  fi
 
   have_sqlite ||
     die "$SQLITE is not installed, so the hand-off was not recorded. Write the block in your message instead."
@@ -311,22 +387,35 @@ task_handoff() {
       die "build hands on to define only for a quick card, whose change outgrew its short Plan and which the human had written up fully. $card was not approved on the quick path (see: ocnus task log $name $card), so its build step hands on to review: write 'next: review' once the work is done, or ask the human. Nothing was recorded."
   fi
   local id
-  { store_ready && id=$(store_handoff --unless-merged "$name" "$card" "$step" "$status" "$next" "$summary" "$flags" "$question" "$options" "$answer" "$reason" "$approved"); } ||
+  { store_ready && id=$(store_handoff --unless-merged "$name" "$card" "$step" "$status" "$next" "$summary" "$flags" "$question" "$options" "$answer" "$reason" "$approved" "$closed" "$risk" "$findings"); } ||
     die "the hand-off was not recorded: could not write to $STORE. Write the block in your message instead."
   # Once every pull request for the card has merged and that is recorded, by
   # ocnus's watch on the merges (merges.sh) or by a hand-off, the card's
   # run is over: a second record of the merge, or anything after it, would
   # make the log say it twice.
-  [ "$id" != merged ] || [ "$step" != research ] ||
-    die "$card is closed already, so this hand-off was not recorded. Its research has ended, and task log shows $card as closed, so there is nothing more to record for it."
-  [ "$id" != merged ] ||
+  # A card the human closed before it was built has nothing merged: it is
+  # told by the step that ended it, or by this block's when the store cannot
+  # say.
+  if [ "$id" = merged ]; then
+    local ended
+    ended=$(store "$STORE" "select step from handoffs where space = $(sql_str "$name") and card = $(sql_str "$card")
+      order by id desc limit 1;") || ended=''
+    [ -n "$ended" ] || ended=$step
+    ! in_list "$ended" "$CLOSED_STEPS" ||
+      die "$card is closed already, so this hand-off was not recorded. Its run ended at $ended once the human closed it, and task log shows $card as closed, so there is nothing more to record for it."
     die "$card's merge is recorded already, so this hand-off was not recorded. Every pull request for $card has merged, and task log shows $card as merged, so there is nothing more to record for it."
+  fi
   for key in $HANDOFF_KEYS; do
     [ -z "${!key}" ] || printf '%s: %s\n' "$key" "${!key}"
   done
-  # The card moves in Linear at four hand-offs. The hand-off is recorded by
+  # The card moves in Linear at six hand-offs. The hand-off is recorded by
   # now, so a card that cannot be moved is a note, never a failure. It goes to
   # stderr, so that stdout is the block as it was recorded.
+  #   - The write-up phase asks the human to approve the card: a needs-human
+  #     hand-off whose kind is an approval, breakdown's or the quick step's
+  #     (ask_kind, in asks.sh). That is written-up, which only a team's map
+  #     moves a card at (moves.sh), as at built and reviewed below: the card
+  #     alone, since its sub-issues are made once it is approved.
   #   - The human has approved the card, and its sub-issues exist when it was
   #     sliced: sdlc-breakdown records this only then. The card, and each of
   #     its sub-issues, moves to its team's first not-started status. Each
@@ -334,7 +423,8 @@ task_handoff() {
   #     agent gave, so that `task log` shows it under the row once the tab
   #     that said so has gone (handoff_move). sdlc-quick's approval of a
   #     quick card, quick done with start next, moves it the same way: it has
-  #     no sub-issues.
+  #     no sub-issues. Each card goes by its own team's map for approved,
+  #     when it has one, and to the status above when it has none.
   #   - The build step has handed off done, or the review step has handed on
   #     to pr: built and reviewed. Only a team's map moves a card then
   #     (moves.sh), so the card moves only when its team maps the move, and
@@ -343,23 +433,41 @@ task_handoff() {
   #     as the approval's are.
   #   - Every pull request for the card has merged, so its work is finished.
   #     Whatever records the merge, ocnus's watch on the merges or a
-  #     hand-off, moves the card to Done, and a slice's parent once its
-  #     slices are closed, and archives what is closed (merge_linear).
-  #     A research card's end, research done with merged next, moves it the
-  #     same way. Its task, on no branch, merged nothing, so there is no
-  #     task to finish: its session, which recorded the end, is put away
-  #     once its turn ends, as `task start` puts a write-up session away,
-  #     and its task is thrown away before its tab closes (start_close and
-  #     task_close, in close.sh).
+  #     hand-off, moves the card to Done, or where its team's map puts it at
+  #     merged, and a slice's parent once its slices are closed, and
+  #     archives what is closed (merge_linear).
+  #   - The human has closed the card before it was built: a research
+  #     card's end, research done with merged next, or define, plan or
+  #     breakdown done with merged next, once the human said the card is
+  #     done or said to cancel it (CLOSED_STEPS). It moves the card to Done
+  #     the same way, whatever its team's map says for merged, since nothing
+  #     merged, or, with closed: canceled, to its team's first canceled
+  #     status, and never to Done then, not even when that move fails. It
+  #     keeps each card that was not moved on the row's flags, as the
+  #     approval does (handoff_move), and archives what is closed. Nothing
+  #     merged, so there is no task to finish: its session, which recorded
+  #     the end, is put away once its turn ends, as `task start` puts a
+  #     write-up session away, in the tab named after the card (start_close
+  #     and task_close, in close.sh). A research card's task is thrown away
+  #     before its tab closes; a card closed during its write-up has none.
   if [ "$status" = done ] && [ "$next" = start ] && { [ "$step" = breakdown ] || [ "$step" = quick ]; }; then
     handoff_move "$card" approved "$id"
+  elif [ "$status" = done ] && [ "$next" = merged ] && in_list "$step" "$CLOSED_STEPS"; then
+    local session=write-up to=completed
+    [ "$step" != research ] || session=research
+    [ "$closed" != canceled ] || to=canceled
+    handoff_move "$card" "$to" "$id"
+    linear_archive_note "$name" "$card" >&2 || true
+    start_close "$name" "$card" "$(cd -P "$SPACES/$name" && pwd)" "$session" >&2
   elif [ "$status" = done ] && [ "$next" = merged ]; then
     merge_linear "$name" "$card" >&2
-    [ "$step" != research ] || start_close "$name" "$card" "$(cd -P "$SPACES/$name" && pwd)" research >&2
   elif [ "$step $status $next" = 'build done review' ]; then
     ! moves_mapped "$card" built || handoff_move "$card" built "$id"
   elif [ "$step $status $next" = 'review done pr' ]; then
     ! moves_mapped "$card" reviewed || handoff_move "$card" reviewed "$id"
+  elif [ "$status" = needs-human ]; then
+    ask_kind "$step" "$options"
+    [ "$ASK_KIND" != approval ] || ! moves_mapped "$card" written-up || handoff_move "$card" written-up "$id"
   fi
   # The pull requests wait on the human now, so ocnus's watch on the
   # merges runs, to record their merge, or to wake the agent for one closed
@@ -376,7 +484,7 @@ task_handoff() {
 # does, saying on stderr what happened to each card, and add each card that
 # was not moved to the row's flags, after any the agent gave, so that
 # `task log` shows it under the row once the tab that said so has gone.
-#   handoff_move <card ID, in upper case> <approved|built|reviewed> <the row's id>
+#   handoff_move <card ID, in upper case> <written-up|approved|built|reviewed|completed|canceled> <the row's id>
 handoff_move() {
   local card=$1 to=$2 id=$3 moves line kept=''
   moves=$(linear_move_note "$card" "$to") || true
@@ -394,21 +502,48 @@ handoff_move() {
 
 # Once every pull request for a card has merged and that is recorded, by
 # ocnus's watch on the merges or by a hand-off, its work is
-# finished: move the card to its team's first completed status, and for a
-# slice, the card it was sliced from too, once every one of that card's
-# sub-issues is closed; while any is open, the note names them. Then, with
-# archiving on, archive the card, and every other closed card of the space's
-# teams (archive.sh); with it off, Linear is asked nothing more. A card with
-# a parent or sub-issues is archived with its family, the parent and its
-# slices, once all of them are closed. The moves come first, so the merge of
-# a parent's last open slice finds the family closed, and archives all of it.
-# It says one line for each thing done or not done. A card that cannot be
-# moved or archived is a note, never a failure, since the merge is recorded
-# by now.
+# finished: move the card to its team's first completed status, or where its
+# team's map puts it at merged, and for a slice, the card it was sliced from
+# too, by its own team's map, once every one of that card's sub-issues is
+# closed; while any is open, the note names them. For a sliced card of a
+# team with a map, a slice whose merge is recorded counts as closed, and once
+# none is open the sliced card's own merge is recorded in the space too
+# (linear_move). A card the human closed merged nothing, so it is moved by
+# completed instead (handoff_move, in task_handoff), to the first completed
+# status, whatever the map says. Then, with archiving on, archive the card, and every other closed card of
+# the space's teams (archive.sh); with it off, Linear is asked nothing more.
+# A card with a parent or sub-issues is archived with its family, the parent
+# and its slices, once all of them are closed. The moves come first, so the
+# merge of a parent's last open slice finds the family closed, and archives
+# all of it. It says one line for each thing done or not done. A card that
+# cannot be moved or archived is a note, never a failure, since the merge is
+# recorded by now.
 #   merge_linear <space> <card ID, in upper case>
 merge_linear() {
-  linear_move_note "$2" completed || true
+  linear_move_note "$2" merged "$1" || true
   linear_archive_note "$1" "$2" || true
+}
+
+# Record the merge of a sliced card of a team with a map once the merge of
+# its last open slice is recorded, in the space that merge was recorded in:
+# a row of the card's own, whose step is merged, done with merged next, as a
+# merge is, and naming that slice. No step recorded it and no time went into
+# it, so the log gives it none (log_view). Nothing is recorded when the
+# card's merge is its latest row already. It says what became of it, and
+# never stops: the slice's merge is recorded by now.
+#   merge_whole <space> <the sliced card> <its slice whose merge was recorded>
+merge_whole() {
+  local space=$1 card=$2 slice=$3 id=''
+  if have_sqlite && store_ready; then
+    id=$(store_handoff --unless-merged "$space" "$card" merged done merged \
+      "$slice, the last of $card's slices that was open, has merged, so $card counts as merged. Recorded by ocnus." \
+      '' '' '' '' '' '' '' '' '') || id=''
+  fi
+  case $id in
+    merged) ;;
+    '' | *[!0-9]*) say "$card's merge could not be recorded in '$space', though none of its slices is open" ;;
+    *) say "$card's merge is recorded in '$space': none of its slices is open" ;;
+  esac
 }
 
 # --- the log ----------------------------------------------------------------
@@ -428,9 +563,14 @@ merge_linear() {
 # run: the time before it was the human's, and the build phase's first step,
 # refresh, is timed from it.
 # A card whose row is done with merged next stands at merged: its pull
-# requests have merged, and nothing comes after. A research card's end is
-# the same row from research, with nothing merged, so it is told as closed:
-# in what, in state, and as the card's word in its own JSON, Closed.
+# requests have merged, and nothing comes after. A card the human closed
+# before it was built ends with the same row from research, define, plan or
+# breakdown (CLOSED_STEPS), with nothing merged, so it is told as closed: in
+# what, in state, and as the card's word in its own JSON, Closed. A sliced
+# card of a team with a map has a merge of its own once its last open slice
+# has merged, a row whose step is merged (merge_whole): ocnus recorded it,
+# no step, so like a start row it has no time, and it reads as merged, its
+# what saying its last slice merged.
 #
 # What Herdr says about each card's agent (agents.sh) is read for each run of
 # the log and never stored: it is joined onto the view, as the table agents,
@@ -469,17 +609,22 @@ sql_took() {
 # could not start (chain.sh), start needs-human, is no work either, so it has
 # no time, and reads as a question; the human's answer to it is timed as the
 # wait on them it ends.
-# A store made before the approved line has no column for it until a
-# hand-off is recorded in it, and the log never adds one, since it reads a
-# store it cannot write too: its rows are read with approved null.
+# A store made before the approved line, the closed line, the risk line or
+# the findings line has no column for it until a hand-off is recorded in it,
+# and the log never adds one,
+# since it reads a store it cannot write too: its rows are read with that
+# line null.
 #   log_view <space> <card, or empty for all>
 log_view() {
-  local cards='' approved='null as approved'
+  local cards='' added='' column have
   [ -z "$2" ] || cards="and card = $(sql_str "$2")"
-  ! store_has_approved || approved=approved
+  have=$(store_added) || have=''
+  for column in $STORE_ADDED; do
+    case " $have " in *" $column "*) added="$added, $column" ;; *) added="$added, null as $column" ;; esac
+  done
   printf "with base as (
       select id, at, card, step, status, next, summary, flags, question, options,
-        answer, reason, %s,
+        answer, reason%s,
         lag(at) over w as prev_at, lag(status) over w as before, lead(id) over w as after,
         lag(id) over w as prev,
         sum(case when step = 'new' then 1 else 0 end) over w as run
@@ -487,7 +632,7 @@ log_view() {
       window w as (partition by card order by id)),
     timed as (
       select *,
-        case when step = 'new' or (step = 'start' and status <> 'answered') or prev_at is null then null
+        case when step in ('new', 'merged') or (step = 'start' and status <> 'answered') or prev_at is null then null
           else max(cast(strftime('%%s', at) - strftime('%%s', prev_at) as integer), 0) end as seconds,
         case when after is null and status = 'needs-human'
           then max(cast(strftime('%%s', 'now') - strftime('%%s', at) as integer), 0) end as open_seconds
@@ -497,10 +642,12 @@ log_view() {
         case when step = 'new' or (step = 'start' and status = 'done') then 'start'
           when status = 'answered' and before = 'needs-human' then 'wait'
           else 'step' end as kind,
-        status || case when next is null then ''
-          when step = 'research' and status = 'done' and next = 'merged' then ', then closed'
-          else ', then ' || next end as what,
+        case when step = 'merged' then 'its last slice merged'
+          else status || case when next is null then ''
+            when step in ($CLOSED_STEPS_SQL) and status = 'done' and next = 'merged' then ', then closed'
+            else ', then ' || next end end as what,
         case when step = 'new' or (step = 'start' and status = 'done') then 'started'
+          when step = 'merged' then 'merged'
           when status = 'done' then step || ' done'
           when status = 'needs-human' then step || ' asked a question'
           when status = 'answered' then 'answered'
@@ -518,13 +665,66 @@ log_view() {
       select *,
         case when status = 'needs-human' then 'waiting on the human'
           when step = 'new' or (step = 'start' and status = 'done') then 'started'
-          when step = 'research' and status = 'done' and next = 'merged' then 'closed'
+          when step in ($CLOSED_STEPS_SQL) and status = 'done' and next = 'merged' then 'closed'
           when status = 'done' and next = 'merged' then 'merged'
           else label || substr(what, length(status) + 1) end as state
       from labeled)" \
-    "$approved" "$(sql_str "$1")" "$cards" \
+    "$added" "$(sql_str "$1")" "$cards" \
     "$(sql_took seconds)" "$(sql_took seconds)" "$(sql_took seconds)" "$(sql_took seconds)" \
     "$(sql_took open_seconds)"
+}
+
+# SQL that starts a query on one card's view (log_view) and goes on to the
+# card's steps, as the table `steps`: each with its number n, its run, the
+# step, the seconds it started and ended, s and e, and whether it is open.
+# `task events` (events_base, in events.sh) and `host report --card`
+# (host_card, in host.sh) both read their steps from it, so that a step in
+# one is the step in the other, and their times are the log's, as `task log`
+# shows them.
+# A step is each time the card was in it: hand-offs of one step in a row,
+# from the hand-off before the first to the last, so the time it waited on
+# the human is inside it. A `new` or a `start` row has no time in the view,
+# so it has no step. Nor has the start step at all: no agent runs it, so the
+# question ocnus's watch asks about a card it could not start, and the
+# human's answer to it, are no step's time either. The step under way runs
+# to <now> and is open: the one the log counts as under way (card_agent in
+# agents.sh), or one whose question still waits.
+# Each table is worked out once, whatever the card's length:
+#   flagged, grouped  the card's rows, numbered by the time it was in a step
+#   spans, latest     each of those times' first and last row, and the
+#                     card's latest row with the step under way, if any
+#   ended, steps      the steps, in order, the one under way running to <now>
+# It ends after `steps`, so the caller goes on with its own tables or its
+# select. The tables are printed as they are, not as a format, so that
+# strftime's %s is not read as one.
+#   log_steps <space> <card> <now, in seconds>
+log_steps() {
+  log_view "$1" "$2"
+  printf '%s' ",
+    flagged(id, run, step, kind, status, next, after, t, prev_t, first) as (
+      select id, run, step, kind, status, next, after,
+        cast(strftime('%s', at) as integer), cast(strftime('%s', prev_at) as integer),
+        case when lag(step) over (order by id) is step then 0 else 1 end
+      from shown),
+    grouped(id, run, step, kind, status, next, after, t, prev_t, g) as (
+      select id, run, step, kind, status, next, after, t, prev_t,
+        sum(first) over (order by id rows between unbounded preceding and current row)
+      from flagged),
+    spans(g, first_id, last_id) as (
+      select g, min(id), max(id) from grouped where kind != 'start' and step != 'start' group by g),
+    latest(run, step, t, under) as (
+      select run, step, t, case when step = 'start' and status <> 'done' then null
+        when status in ('answered', 'needs-human') then step
+        when status = 'done' and coalesce(next, '') not in ('', 'start', 'setup', 'merged') then next end
+      from grouped where after is null),
+    ended(o, run, step, s, e, open) as (
+      select sp.g, l.run, l.step, coalesce(f.prev_t, f.t), l.t, l.after is null and l.step is u.under
+      from spans sp join grouped f on f.id = sp.first_id join grouped l on l.id = sp.last_id left join latest u on 1
+      union all
+      select (select max(g) from grouped) + 1, run, under, t, t, 1 from latest
+      where under is not null and under is not step),
+    steps(n, run, step, s, e, open) as (
+      select row_number() over (order by o), run, step, s, case when open then max($3, e) else e end, open from ended)"
 }
 
 LOG_USAGE='usage: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json]'
@@ -644,7 +844,7 @@ counts_none() {
 }
 
 # What the card list in Herdr shows of each card, for the list's JSON: SQL
-# for the table shows (card, stand, running, word, mark, need, close,
+# for the table shows (card, stand, running, parked, word, mark, need, close,
 # closing), a row for each card. It reads the tables latest and agents, as
 # counts_sql does, and the card list draws it, holding no rules of its own.
 #
@@ -655,7 +855,13 @@ counts_none() {
 # is not closed), and the card stands on a step, so not once it has merged.
 # At start the card is approved, and its write-up agent's turn there is over
 # but for the `task start` it runs, so only an agent working, blocked or with
-# an error counts there.
+# an error counts there. A parked card is not running, though its tab may
+# hold its own shell.
+#
+# parked is 1 for a card that waits on the human with no agent running and a
+# session ocnus can continue (the agents table's parked, from card_parked in
+# resume.sh): its word is its question's, and the card list keeps its row in
+# Agents, whose click resumes it with `task resume`.
 #
 # word is the card's status in the list, the first of these that holds, with
 # its mark, the colour the counts give it, and its need, its place in the
@@ -679,22 +885,22 @@ counts_none() {
 #
 # close is 1 when the card list offers Close on the card's row, which puts
 # its agent's session away (`task close --detach`, in close.sh): the card is
-# running in its write-up phase or for research, its agent looked for in the
-# tab named after the card (card_seen, in agents.sh), and it is Stuck, or its
-# agent's turn has ended there, idle or done, or no agent runs there, or a
+# running, in its write-up phase, for research or in its build phase, its
+# agent looked for in the tab its step says (card_seen, in agents.sh), and it
+# is Stuck, or its agent's turn has ended there, idle or done, as while its
+# pull requests wait on the human to merge them, or no agent runs there, or a
 # close already waits for it. closing is 1 while such a close waits in
 # herdr-core for the agent's turn to end (the agents table's closing), when
 # the card list's Close reads Closing….
 cards_sql() {
   printf "shows as (
-      select card, stand, running, word,
+      select card, stand, running, parked, word,
         case when word is null then null when word = 'Stuck' then 'stuck'
           when word = 'Working' then 'working' when word = 'Merge?' and ready = 1 then 'ready'
           else 'needs-human' end as mark,
         case word when 'Stuck' then 0 when 'Permission' then 1 when 'Approve?' then 1
           when 'Asking' then 1 when 'Merge?' then 2 when 'Working' then 3 end as need,
-        coalesce(running and step in ('new', 'define', 'plan', 'breakdown', 'research')
-          and (word = 'Stuck' or seen in ('idle', 'done', 'none') or closing), 0) as close,
+        coalesce(running and (word = 'Stuck' or seen in ('idle', 'done', 'none') or closing), 0) as close,
         closing
       from (
         select *,
@@ -705,11 +911,12 @@ cards_sql() {
             when asked = 'merge' then 'Merge?'
             when running then 'Working' end as word
         from (
-          select latest.card as card, latest.step as step, stand, status, coalesce(ready, 0) as ready,
+          select latest.card as card, stand, status, coalesce(ready, 0) as ready,
             json_extract(agent, '\$.state') as doing, json_extract(agent, '\$.kind') as prompt,
             case when status = 'needs-human' then %s end as asked,
             coalesce(seen, 'closed') as seen, coalesce(closing, 0) <> 0 as closing,
-            coalesce(seen, 'closed') <> 'closed' and stand is not null
+            coalesce(parked, 0) <> 0 as parked,
+            coalesce(parked, 0) = 0 and coalesce(seen, 'closed') <> 'closed' and stand is not null
               and (stand <> 'start' or seen in ('working', 'blocked', 'error')) as running
           from latest left join agents using (card))))" "$(ask_kind_sql step options)"
 }
@@ -721,10 +928,13 @@ cards_sql() {
 # as one line of JSON, with the agent beside where the card stands, and the
 # card's total as tokens and cost, each null when nothing is recorded, and
 # partial, true when a step of the card is not recorded; what the card list
-# in Herdr shows of it, its stand, running, word, mark and need, and whether
-# its row has Close and a close waits for it, close and closing (cards_sql);
-# and then counts: the eight steps in order, each with how many cards stand
-# on it, a mark for each card and its text (counts_sql).
+# in Herdr shows of it, its stand, running, parked, word, mark and need, and
+# whether its row has Close and a close waits for it, close and closing
+# (cards_sql);
+# the card it is built on, below, the slice below a stacked slice and null
+# for any other card (stack_below_sql, in stack.sh), which the card list
+# draws its row under; and then counts: the eight steps in order, each with
+# how many cards stand on it, a mark for each card and its text (counts_sql).
 # With all 1, as `task log --all` lists the space: each card's line starts
 # with the space's name, and with no card it prints nothing.
 #   log_cards <space> <json: 1 or 0> <view> [<all: 1 or 0>]
@@ -745,7 +955,9 @@ log_cards() {
             'agent', json(agent), 'tokens', json(t.tokens), 'cost', json(t.cost),
             'partial', json(case when t.missing > 0 then 'true' else 'false' end),
             'stand', s.stand, 'running', json(case when s.running then 'true' else 'false' end),
+            'parked', json(case when s.parked then 'true' else 'false' end),
             'word', s.word, 'mark', s.mark, 'need', s.need,
+            'below', $(stack_below_sql "$name" latest.card),
             'close', json(case when s.close then 'true' else 'false' end),
             'closing', json(case when s.closing then 'true' else 'false' end)) as c
           from latest left join agents using (card) join told t on t.part = 2 and t.card = latest.card
@@ -890,7 +1102,8 @@ task_log() {
     # gives the same entries (trace.sh). Where the card stands, and its word
     # and mark, are what the card list shows of it, from the same SQL as the
     # list's (latest_sql, cards_sql), but for the word of a card whose merge
-    # is recorded, which is Merged, or Closed for a research card's end. Its
+    # is recorded, which is Merged, or Closed for the end of a card the human
+    # closed before it was built (CLOSED_STEPS). Its
     # terminal is the one Herdr shows its agent in (card_seen, in agents.sh),
     # and none once it has merged.
     local out
@@ -899,7 +1112,8 @@ task_log() {
         select shown.id as id, json_object('run', run, 'at', at, 'clock', strftime('%H:%M', at, 'localtime'),
           'step', shown.step, 'status', status, 'next', next, 'kind', kind, 'label', label,
           'took', took, 'short', shown.short, 'seconds', seconds, 'waiting', nullif(waiting, ''),
-          'summary', summary, 'flags', flags, 'approved', approved,
+          'summary', summary, 'flags', flags, 'approved', approved, 'closed', closed, 'risk', risk,
+          'findings', findings,
           'question', question, 'options', options,
           'answer', answer, 'reason', reason,
           'tokens', json(t.tokens), 'cost', json(t.cost)) as entry
@@ -912,7 +1126,7 @@ task_log() {
         'agent', json((select agent from agents limit 1)),
         'stand', (select stand from latest),
         'word', (select case when l.status = 'done' and l.next = 'merged'
-            then case when l.step = 'research' then 'Closed' else 'Merged' end else s.word end
+            then case when l.step in ($CLOSED_STEPS_SQL) then 'Closed' else 'Merged' end else s.word end
           from latest l left join shows s using (card)),
         'mark', (select mark from shows),
         'terminal', (select a.terminal from latest l join agents a using (card) where l.stand is not null),
@@ -938,7 +1152,7 @@ task_log() {
   # The unit separator: no value can hold it, and unlike a tab it does not let
   # `read` run two empty fields together.
   local sep=$'\x1f' count=0 key
-  local at step what took summary flags approved question options answer reason waiting
+  local at step what took summary flags approved closed risk findings question options answer reason waiting
   # What the agents used: tokens is each row's line, sofar that of the step
   # the card is in, with the step, and inall the card's. sofar is empty once
   # the card has merged, and inall when nothing is recorded for the card.
@@ -946,7 +1160,8 @@ task_log() {
   if [ -e "$STORE" ]; then
     found=$(log_read "$name" "$view" "
       select shown.at, shown.step, what, took, coalesce(summary, ''), coalesce(flags, ''),
-        coalesce(approved, ''), coalesce(question, ''), coalesce(options, ''),
+        coalesce(approved, ''), coalesce(closed, ''), coalesce(risk, ''), coalesce(findings, ''),
+        coalesce(question, ''), coalesce(options, ''),
         coalesce(answer, ''), coalesce(reason, ''), waiting, t.line,
         coalesce((select 'so far in ' || step || ': ' || line from told where part = 1), ''),
         coalesce((select case when recorded then line || case when missing = 0 then ''
@@ -956,7 +1171,7 @@ task_log() {
       from shown join told t on t.part = 0 and t.id = shown.id order by shown.id;" -separator "$sep") ||
       die "could not read the hand-offs in $STORE. It may not be ocnus's store."
   fi
-  while IFS=$sep read -r at step what took summary flags approved question options answer reason waiting tokens sofar inall; do
+  while IFS=$sep read -r at step what took summary flags approved closed risk findings question options answer reason waiting tokens sofar inall; do
     [ -n "$at" ] || continue
     so_far=$sofar in_all=$inall
     [ "$count" -gt 0 ] || say "$card in '$name'"
@@ -967,7 +1182,7 @@ task_log() {
     # The setting's approval, so that it is not taken for the human's.
     [ "$approved" != setting ] ||
       approved='by the setting (ocnus approval --breakdown off), not the human'
-    for key in summary flags approved question options answer reason; do
+    for key in summary flags approved closed risk findings question options answer reason; do
       [ -z "${!key}" ] || printf '    %s: %s\n' "$key" "${!key}"
     done
     # With nothing recorded for the card, that is said once, below.

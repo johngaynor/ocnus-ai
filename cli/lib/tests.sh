@@ -27,9 +27,9 @@ TESTS_LS_USAGE='usage: ocnus tests ls [--json]: it lists the test runs going on 
 # ocnus tests [share|queue|--json]: say how test runs use the
 # processors, or set it. --json prints it as one line for programs, with the
 # file it is kept in, for a Herdr mod. share and queue write "tests" into the
-# settings file as archive_set writes "archive": everything is checked before
-# the file is touched, and the new file is checked before it takes the old
-# one's place, so a refusal or a failure leaves the file as it was.
+# settings file with settings_write (settings.sh): everything is checked
+# before the file is touched, and the new file is checked before it takes the
+# old one's place, so a refusal or a failure leaves the file as it was.
 # ocnus tests ls [--json] lists the test runs going (tests_ls), and
 # ocnus tests run <command> runs a test command (tests_run).
 cmd_tests() {
@@ -93,20 +93,8 @@ tests_show() {
 # Write "tests": "share" or "queue" into the settings file. With no file yet,
 # the new one starts from the defaults, so that it names every profile.
 tests_set() {
-  local want=$1 tmp ok=0
-  need_jq
-  settings_check
-  mkdir -p "${SETTINGS%/*}"
-  tmp=$SETTINGS.ocnus.$$
-  if { if [ -e "$SETTINGS" ]; then cat "$SETTINGS"; else settings_default; fi; } |
-      jq --arg v "$want" '.tests = $v' > "$tmp" 2>/dev/null &&
-    [ "$(SETTINGS=$tmp; settings_load && printf '%s' "$SET_TESTS")" = "$want" ] &&
-    mv -f "$tmp" "$SETTINGS"; then
-    ok=1
-  fi
-  rm -f "$tmp"
-  [ "$ok" = 1 ] || die "could not change $SETTINGS, so it is as it was."
-  settings_check
+  local want=$1
+  settings_write "$want" '.tests = $v' --arg v "$want" -- settings_value SET_TESTS
   if [ "$want" = queue ]; then
     say "Test runs go one at a time now. The next one to start while another is going waits its turn."
   else
@@ -412,10 +400,19 @@ etime_secs() {
 # as recording's own CPU, the fingerprint's shasum included. On INT, TERM or
 # HUP, the signal goes on to the command, the row gets its end at once, then
 # its figures once the job has ended.
+#
+# On macOS, every run keeps the Mac awake, recorded or not (tests_awake): a
+# hold that stops idle sleep is taken before anything else, and lasts as
+# long as this command's process. Unrecorded, that process becomes the
+# command, so the hold lasts as long as the command; recorded, it is the
+# shell that waits for the job and writes its row. Either way it covers the
+# command's wait for its turn in the test queue, which test/run.sh waits
+# inside the command.
 TESTS_JOB='' TESTS_ID='' TESTS_GOT=''
 tests_run() {
   local out started ended sampler='' code again figures secs cpu peak watch cmd
   [ "$#" -gt 0 ] || die "$TESTS_RUN_USAGE"
+  tests_awake
   tests_run_repo || exec "$@"
   host_table >/dev/null 2>&1 || true
   # time writes into this file. Made here, just before the job starts, so
@@ -500,6 +497,24 @@ tests_run() {
   fi
   rm -f "$out"
   exit "$code"
+}
+
+# Keep the Mac awake while a test run goes (tests_run): on macOS, as `host
+# on` tells it, with caffeinate on the PATH, start `caffeinate -i -w <this
+# process>`, which holds off idle sleep until this process has ended, the
+# command it may become with exec included. It is held by the process, not
+# run around the command, so the command runs, exits and gets its signals as
+# it would without it. It is started from a subshell that exits at once, so
+# it is not a child of this process, nor of the command it becomes: a command
+# that waits for all its children does not wait for it, and its CPU is not in
+# the run's watch_secs. It gets no stdin and prints nothing. On any other
+# machine, or with no caffeinate, the command runs as it would without it.
+tests_awake() {
+  local os
+  os=$(uname -s 2>/dev/null) || os=
+  [ "$os" = Darwin ] || return 0
+  type -P caffeinate >/dev/null 2>&1 || return 0
+  (caffeinate -i -w "$$" </dev/null >/dev/null 2>&1 &)
 }
 
 # Set TESTS_CARD and TESTS_REPO to the card and repo a test run run here is

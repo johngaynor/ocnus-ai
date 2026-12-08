@@ -246,19 +246,18 @@ case_tests_ls_marks_a_run_from_before_the_switch() {
   end_runs
 }
 
-# herdr/guide/test-runs-one-at-a-time.md names `ocnus tests ls` and says
-# what old mode means, and guide/setting-up/test-runs.md names it with the
-# other `ocnus tests` commands. The case's copy of the repo has no docs, so they are read where
-# the tests are.
+# guide/setting-up/test-runs.md, the one file of the tests setting, names
+# `ocnus tests ls` with the other `ocnus tests` commands, in its block of
+# them, and says what old mode means. The case's copy of the repo has no
+# docs, so it is read where the tests are.
 case_readmes_describe_tests_ls() {
-  local f=herdr/guide/test-runs-one-at-a-time.md part
+  local f=guide/setting-up/test-runs.md part
   part=$(cat "$ROOT/$f" 2>/dev/null)
   [ -n "$part" ] || { fail "there is no $f"; return; }
-  case $part in *'ocnus tests ls'*) ;; *) fail "$f does not name ocnus tests ls" ;; esac
+  grep -qE '^ocnus tests ls +#' <<< "$part" ||
+    fail "$f's block of ocnus tests commands does not name ocnus tests ls"
   grep -qE '`old mode`.{0,200}started before the switch' <<< "$(printf '%s' "$part" | tr '\n' ' ')" ||
     fail "$f does not say that old mode marks a run started before the switch"
-  grep -qE '^ocnus tests ls +#' "$ROOT/guide/setting-up/test-runs.md" ||
-    fail "guide/setting-up/test-runs.md's block of ocnus tests commands does not name ocnus tests ls"
 }
 
 # --- no run, and what it cannot read ----------------------------------------

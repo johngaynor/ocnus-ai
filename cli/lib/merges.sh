@@ -29,14 +29,19 @@
 # A pull request closed without merging, or in conflict with its default
 # branch, wakes the card's agent (merge_wake_agent). An agent idle in the
 # task's tab is told what was seen, and to bring it up to date or to ask the
-# human whether to stop; one that has exited, with the tab's own shell in the
-# foreground, is started again with `task build --continue` and that
-# message. The agent then brings the pull request up to date, or asks the
-# human about the closed one, as sdlc-pr says; this watch records and pushes
-# nothing for it. A busy agent, or a closed tab, is not woken: the next pass
-# looks again. It wakes the agent once for each closed or conflicting pull
-# request, which it notes in the card's .woke file, and never for one the
-# agent has recorded itself and is asking the human about.
+# human whether to stop. A parked card, whose tab is closed or holds only its
+# shell, with a session that can be continued (card_parked, in resume.sh),
+# is resumed with that message, with the Herdr app open or closed, its tab
+# opened again without Herdr showing it. Another whose agent has exited, with
+# the tab's own shell in the foreground, is started again with `task build
+# --continue` and that message. The agent then brings the pull request up to
+# date, or asks the human about the closed one, as sdlc-pr says; this watch
+# records and pushes nothing for it. A busy agent, or a closed tab with no
+# session to resume, is not woken: the next pass looks again. When every pull
+# request has merged, a parked card is not resumed: its merge is recorded and
+# its task finished, as below. It wakes the agent once for each closed or
+# conflicting pull request, which it notes in the card's .woke file, and never
+# for one the agent has recorded itself and is asking the human about.
 # When every pull request has merged and the agent is not running, with its
 # tab closed or its own shell in the foreground, or idle, its turn over, the
 # watch records the merge (merge_record): the human's answer, then pr done
@@ -212,9 +217,10 @@ MERGES_LABEL=com.johngaynor.ocnus.merges
 MERGES_PLIST=$HOME/Library/LaunchAgents/$MERGES_LABEL.plist
 # What launchd runs, with /bin/sh: the ocnus that wrote it is $0, the
 # plist $1 and its service $2. Once that ocnus is gone, as after `npm
-# uninstall`, the launchd agent removes its plist and boots itself out of
-# launchd, so that no uninstall command is needed. They are arguments, never
-# part of the line, so that nothing in a path is read by sh.
+# uninstall` alone, the launchd agent removes its plist and boots itself out
+# of launchd, at its next run. `ocnus uninstall` boots it out and removes its
+# plist itself (merges_unload). They are arguments, never part of the line,
+# so that nothing in a path is read by sh.
 MERGES_SH='if [ -e "$0" ]; then exec "$0" task merges --wake; else rm -f "$1"; exec launchctl bootout "$2"; fi'
 
 # A string as the text of a plist's <string>: &, < and > escaped. Most have
@@ -325,6 +331,58 @@ merges_launchd() {
   fi
 }
 
+# Undo merges_launchd, for uninstall: boot the launchd agent out of launchd,
+# so that it wakes the watch no more, then remove its plist. A bootout that
+# fails because nothing is loaded still removes the plist, and one that
+# leaves the agent loaded is said. A machine with no launchctl has no
+# launchd, and only its plist, if any, is removed. Nothing here stops
+# uninstall: what could not be done is said.
+merges_unload() {
+  local service why
+  if command -v launchctl >/dev/null 2>&1; then
+    service=gui/$(id -u)/$MERGES_LABEL
+    if why=$(launchctl bootout "$service" 2>&1); then
+      say "  booted out $service"
+    elif launchctl print "$service" >/dev/null 2>&1; then
+      why=$(printf '%s' "$why" | tr -s '\n' ' ')
+      why=${why% }
+      note "  problem  launchctl could not boot out $service${why:+ ($why)}, so it still wakes ocnus's watch on the merges. Run: launchctl bootout $service"
+    fi
+  fi
+  if [ -e "$MERGES_PLIST" ] || [ -L "$MERGES_PLIST" ]; then
+    if rm -f "$MERGES_PLIST" 2>/dev/null; then
+      say "  removed  $MERGES_PLIST"
+    else
+      note "  problem  could not remove $MERGES_PLIST. Remove it yourself."
+    fi
+  else
+    say "  no launchd agent at $MERGES_PLIST"
+  fi
+}
+
+# Whether ocnus's watch on the merges is live in herdr-core.
+merges_live() {
+  local state
+  state=$(hc_cmd get "$MERGES_TERMINAL" --json 2>/dev/null) || return 1
+  case $state in *'"state":"live"'* | *'"state": "live"'*) return 0 ;; *) return 1 ;; esac
+}
+
+# Stop ocnus's watch on the merges, for uninstall, and wait until its
+# terminal is no longer live, as host_stop waits for the recorder: hc kill
+# hangs it up, and --rm removes its terminal once it has exited. It fails
+# when the watch is still live after ten seconds. Call it only while
+# herdr-core runs, since an hc command starts herdr-core when it does not.
+merges_stop() {
+  local tries=0
+  have_hc || return 0
+  hc_cmd kill "$MERGES_TERMINAL" >/dev/null 2>&1 || true
+  while merges_live; do
+    tries=$((tries + 1))
+    [ "$tries" -le 50 ] || return 1
+    sleep 0.2
+  done
+}
+
 # Finish a card's task once its merge is recorded, which no agent does. The
 # tab is the one merges_check found with card_seen. An
 # agent idle in it is ended first, as `task close` ends one: /exit, then up to
@@ -381,8 +439,9 @@ merge_finish() {
 # Record a card's merge: the human's answer, then pr done with merged next,
 # naming each pull request. Both go in one transaction,
 # and only while the card's latest row is still pr needs-human. Then the
-# card moves to Done in Linear, and with archiving on what is closed is
-# archived (merge_linear), and what that said is printed. Last, the task is
+# card moves to Done in Linear, or where its team's map puts it at merged,
+# and with archiving on what is closed is archived (merge_linear), and what
+# that said is printed. Last, the task is
 # finished (merge_finish). No one reads this
 # watch's output, so what still needs the human goes on the merged row's
 # flags, which `task log` shows under it: a card that was not moved, then
@@ -786,9 +845,12 @@ wake_terminal() {
 # closed one comes first: while one is closed, the human is asked about it
 # before any conflict. It wakes the agent for the first one it has not woken
 # it for already (.woke) and that the agent has not seen itself (agent_saw),
-# by what card_seen finds in the task's tab (agent_wake): an agent busy, not
-# known or with its tab closed is not woken this pass. A wake is noted in the .woke file only once hc has taken it, so that a send
-# hc refuses is made again at the next pass. It records and pushes nothing.
+# by what card_seen finds in the task's tab (agent_wake): an agent busy or
+# not known, or a closed tab whose card is not parked, is not woken this
+# pass, and a parked card is resumed with the message. A wake is noted in
+# the .woke file only once hc has taken it, or the card was resumed, so that
+# a send hc refuses, or a resume that fails, is made again at the next pass.
+# It records and pushes nothing.
 #   merge_wake_agent <space> <card ID, in upper case> <the check's lines> <the card's .woke file>
 merge_wake_agent() {
   local space=$1 card=$2 check=$3 woke=$4 want=closed state url target='' low t msg text how
@@ -820,30 +882,58 @@ merge_wake_agent() {
 # Wake a card's agent with a message, by what card_seen last found in the
 # task's tab:
 #   idle or done  its turn has ended: the message is sent to it, as if typed
-#   none          the agent has exited, and the tab's own shell is in the
-#                 foreground: it is started again there with `task build
-#                 --continue` and the message. The shell is in the task's
-#                 folder, where `task build` runs.
-#   anything else busy, not known, or the tab closed: it is not woken
-# It fails when the agent was not woken, saying so when hc refused the send,
-# and says how it was in WAKE_HOW when it was.
+#   closed or none
+#                 no agent runs there: a parked card, which waits on the
+#                 human with a session that can be continued (card_parked,
+#                 in resume.sh), is resumed with the message, as `task
+#                 resume --no-focus` resumes one (resume_card), with the
+#                 Herdr app open or closed: its tab opens again without
+#                 Herdr showing it, or with only its own shell in the
+#                 foreground, the shell is given `task resume --in-tab`.
+#                 Another card whose agent has exited there, with the tab's
+#                 own shell in the foreground, is started again with `task
+#                 build --continue` and the message. The shell is in the
+#                 task's folder, where `task build` runs. Another card whose
+#                 tab is closed is not woken.
+#   anything else busy or not known: it is not woken
+# It fails when the agent was not woken, saying so, with hc's reason, when hc
+# refused the send, or when the card could not be resumed, and says how it
+# was in WAKE_HOW when it was.
 #   agent_wake <space> <card ID, in upper case> <the card in lower case> <message>
 WAKE_HOW=''
 agent_wake() {
-  local space=$1 card=$2 low=$3 msg=$4 t text
+  local space=$1 card=$2 low=$3 msg=$4 t text dir='' why=''
   WAKE_HOW=''
   case $AGENT_SEEN in
     idle | done) t=$(wake_terminal "$low" idle done) || return 1 ;;
-    none) t=$(wake_terminal "$low" none) || return 1 ;;
+    closed | none)
+      [ ! -d "$SPACES/$space" ] || dir=$(cd -P "$SPACES/$space" && pwd) || dir=''
+      if [ -n "$dir" ] && card_parked "$space" "$card" "$dir"; then
+        if resume_card "$space" "$card" "$dir" "$msg"; then
+          WAKE_HOW="resumed $RESUME_HOW"
+          return 0
+        fi
+        say "$card in '$space': could not resume its agent: $RESUME_WHY Trying again at the next pass."
+        return 1
+      fi
+      [ "$AGENT_SEEN" = none ] || return 1
+      t=$(wake_terminal "$low" none) || return 1
+      ;;
     *) return 1 ;;
   esac
   text=$msg WAKE_HOW="told in $t"
-  [ "$AGENT_SEEN" != none ] || {
+  if [ "$AGENT_SEEN" != none ]; then
+    why=$(hc_cmd send "$t" "$text" 2>&1 >/dev/null) && return 0
+  else
+    # A command typed into the tab's shell is sent as one, so that the shell
+    # gets it as typed, though the watch runs in a terminal of its own
+    # (hc_send_command).
     text="ocnus task build $space $card --continue $(sh_quote "$msg")"
     WAKE_HOW="started again in $t with claude --continue"
-  }
-  hc_cmd send "$t" "$text" >/dev/null 2>&1 && return 0
-  say "$card in '$space': could not wake its agent in $t; trying again at the next pass"
+    why=$(hc_send_command "$t" "$text" 2>&1 >/dev/null) && return 0
+  fi
+  why=$(hc_reason "$why")
+  say "$card in '$space': could not wake its agent in $t${why:+ ($why)}; trying again at the next pass"
   WAKE_HOW=''
   return 1
 }

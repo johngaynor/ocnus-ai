@@ -15,7 +15,7 @@
 # only once all of it is closed, since archiving a card archives its
 # sub-issues with it: each slice, and then the parent. A family that is open
 # anywhere, or deeper than a parent and its slices, is left as it is. The
-# merge of a parent's last open slice closes the parent (linear.sh), so that
+# merge of a parent's last open slice closes the parent (linear-move.sh), so that
 # merge archives the whole family.
 
 # What `linear archive` takes after it.
@@ -26,9 +26,9 @@ TAKES_ARCHIVE='on or off, or nothing to say whether archiving is on (--json for 
 # ocnus linear archive [on|off] [--json]: say whether archiving is on, or
 # turn it on or off. --json prints it as one line for programs, with the file
 # it is kept in, for a Herdr mod. on and off write "archive" into the
-# settings file as profile_set writes a profile: everything is checked before
-# the file is touched, and the new file is checked before it takes the old
-# one's place, so a refusal or a failure leaves the file as it was.
+# settings file with settings_write (settings.sh): everything is checked
+# before the file is touched, and the new file is checked before it takes the
+# old one's place, so a refusal or a failure leaves the file as it was.
 linear_archive_cmd() {
   local usage="usage: ocnus linear archive [on|off|--json]: it takes $TAKES_ARCHIVE"
   case $# in
@@ -63,20 +63,8 @@ archive_show() {
 # Write "archive": true or false into the settings file. With no file yet,
 # the new one starts from the defaults, so that it names every profile.
 archive_set() {
-  local want=$1 tmp ok=0
-  need_jq
-  settings_check
-  mkdir -p "${SETTINGS%/*}"
-  tmp=$SETTINGS.ocnus.$$
-  if { if [ -e "$SETTINGS" ]; then cat "$SETTINGS"; else settings_default; fi; } |
-      jq --argjson on "$want" '.archive = $on' > "$tmp" 2>/dev/null &&
-    [ "$(SETTINGS=$tmp; settings_load && printf '%s' "$SET_ARCHIVE")" = "$want" ] &&
-    mv -f "$tmp" "$SETTINGS"; then
-    ok=1
-  fi
-  rm -f "$tmp"
-  [ "$ok" = 1 ] || die "could not change $SETTINGS, so it is as it was."
-  settings_check
+  local want=$1
+  settings_write "$want" '.archive = $on' --argjson on "$want" -- settings_value SET_ARCHIVE
   if [ "$want" = true ]; then
     say "Archiving is on now. The next merge recorded archives its card in Linear, and every other closed card of the space's teams."
   else

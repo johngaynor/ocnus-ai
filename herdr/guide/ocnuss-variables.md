@@ -6,16 +6,17 @@ Each can be exported in your shell, or written as a `NAME=value` line in ocnus's
 | Variable | What it sets |
 |---|---|
 | `LINEAR_API_KEY` | Your Linear API key. |
-| `ANTHROPIC_API_KEY` | The Anthropic API key every agent runs on with billing on `api` (see [Billing](billing.md)). |
+| `ANTHROPIC_API_KEY` | The Anthropic API key every agent runs on with billing on `api` (see [Setting up a machine: billing](../../guide/setting-up/billing.md)). |
 | `OCNUS_HARNESS` | The harness: the command `task new` and `task build` start the agent with. |
 | `OCNUS_SQLITE` | The command that records hand-offs. |
 | `OCNUS_BRIEF_MODEL` | The model `task brief` has `claude` make a new brief on, at low effort. |
 | `OCNUS_SETUP` | `1` makes `task start` run each repo's `setup` recipe. |
+| `OCNUS_NPM_SPEC` | What `ocnus update` installs on a machine installed through npm, whatever the channel, such as a version or a tarball (see [Setting up a machine: the update channel](../../guide/setting-up/channel.md)). |
 | `HERDR_APP_HOME` | Herdr's folder. |
 | `CLAUDE_CONFIG_DIR` | Claude Code's folder, where skills and phase profiles are linked and the dev profiles written, and where `task brief` finds the transcript of an agent's session. |
 | `OCNUS_HOME` | ocnus's own folder. |
 | `OCNUS_LIVE` | `1` lets the copy of ocnus in a git worktree of its repo change the machine, for that run (see [Changing things](changing-things.md)). |
-| `OCNUS_SPACE`, `OCNUS_CARD` | The space and the card `task build` names to its agent, so that every command the agent runs has them, and `ocnus tests run` records its test runs as that card's (see [Recording the host](recording-the-host/test-runs.md)). |
+| `OCNUS_SPACE`, `OCNUS_CARD` | The space and the card `task build` names to its agent, so that every command the agent runs has them, and `ocnus tests run` records its test runs as that card's (see [Recording the host](../../guide/recording-the-host/test-runs.md)). |
 
 - `LINEAR_API_KEY`: `ocnus linear key` writes this line for you.
 - `ANTHROPIC_API_KEY`: `ocnus billing key` writes this line for you.
@@ -26,6 +27,8 @@ Each can be exported in your shell, or written as a `NAME=value` line in ocnus's
 - `OCNUS_BRIEF_MODEL`: `haiku` when it is not set.
   A value that is not a model stops `task brief` before any model call.
 - `OCNUS_SETUP`: Off when it is not set, for now.
+- `OCNUS_NPM_SPEC`: Not set by default, so the update channel decides what `ocnus update` installs.
+  When it is set, it wins over the channel and over `--next`, on every `update` until you remove it, so it is for trying a package, and `ocnus channel` says when it is set.
 - `HERDR_APP_HOME`: `~/.config/herdr-app` when it is not set.
 - `CLAUDE_CONFIG_DIR`: `~/.claude` when it is not set.
 - `OCNUS_HOME`: `~/.config/ocnus` when it is not set.
@@ -47,7 +50,7 @@ Each can be exported in your shell, or written as a `NAME=value` line in ocnus's
   The other variables are passed on to the programs ocnus starts, so they find the same folders it does.
   The Linear key from the file is not: it reaches only `curl`, on its stdin.
   Nor is the Anthropic key: it reaches only Claude Code, from `ocnus billing key --print`, which an agent's `apiKeyHelper` runs.
-- **An agent's `claude` runs on your Claude subscription**, unless billing is on `api` (see [Billing](billing.md)).
+- **An agent's `claude` runs on your Claude subscription**, unless billing is on `api` (see [Setting up a machine: billing](../../guide/setting-up/billing.md)).
   `task new` and `task build` start `claude` through `env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN`.
   Either variable, exported in your shell, would put the agent on the API instead of the subscription you signed in to with `/login`, since Claude Code takes them before that sign-in.
   They are taken out as `claude` starts, not by ocnus: `task new`'s agent starts in a login shell that reads your shell profile again, and that profile may export them.
