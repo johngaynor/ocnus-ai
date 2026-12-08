@@ -39,9 +39,10 @@ picture_parts() {
   ) || fail "could not read the banner from cli/lib/banner.sh"
 }
 
-# Each case: the picture's folder in the case's own folder, and the parts
-# the picture is made of.
-picture_case() { picture_tmp; picture_parts; }
+# Each case: the picture's folder in the case's own folder, the parts the
+# picture is made of, and a name for the machine, so that install, run in a
+# terminal, asks for none before its picture (machine.sh).
+picture_case() { picture_tmp; picture_parts; machine_named test-mac; }
 
 # Read a terminal's output as what the drawing process and the command
 # printed, from its start until the code that shows the cursor again, as one
@@ -187,9 +188,6 @@ machine_in_order() {
   saved_key
   linear_answers "$KEY_OWNER" "$NO_SUCH_CARD"
 }
-# Linear answers the next status as it answered the first: from its first
-# answer again.
-linear_afresh() { rm -f "$TMP/linear/count"; }
 
 # --- the picture ------------------------------------------------------------
 

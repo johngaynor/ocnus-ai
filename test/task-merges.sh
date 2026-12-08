@@ -75,6 +75,29 @@ case_task_merges_records_a_merge_no_agent_watches() {
   esac
 }
 
+# A card handed over to another machine is that machine's now: its
+# handover is the last thing recorded of it here, so the watch waits on
+# nothing of it, whatever it waited on before. `task merges --wake` starts no
+# watch for it, and a pass asks GitHub nothing about it and records nothing,
+# though its pull requests have merged.
+case_task_merges_leaves_a_handed_over_card_alone() {
+  merges_demo api web
+  local out before
+  record_handover demo ABC-1
+  before=$(store_q "select count(*) from handoffs where card = 'ABC-1'")
+  hc_forget
+  out=$("$E" task merges --wake 2>&1) || fail "--wake exited non-zero: $out"
+  [ -z "$(merges_runs)" ] || fail "started the watch for a handed-over card: $(merges_runs)"
+  both_merged
+  rm -f "$TMP/gh-calls.log"
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "the pass exited $MERGES_CODE: $MERGES_OUT"
+  [ "$(gh_count)" = 0 ] || fail "the pass asked GitHub about a handed-over card: $(gh_calls)"
+  [ "$(store_q "select count(*) from handoffs where card = 'ABC-1'")" = "$before" ] ||
+    fail "the pass recorded something of a handed-over card: $(abc1_rows)"
+  [ -z "$(sends)" ] || fail "the pass typed into a terminal: $(sends)"
+}
+
 # Fail unless ABC-1's task is gone, as `task finish` removes it: its folder,
 # and its worktree and branch in each repo. $1 says what the case is.
 task_finished() {

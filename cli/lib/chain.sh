@@ -321,6 +321,8 @@ chain_merged() {
 # never started twice in one run, nor when it has a task on this machine
 # already, nor when its merge is the last thing recorded of it here: Linear
 # may still have such a card where it was, when it could not be moved. Nor
+# when it was handed over to another machine, its handover the last thing
+# recorded of it here (handover.sh): that machine has it now. Nor
 # is a slice started through the card it was sliced from when it is among
 # the cards given and not ready itself: its own line says why, and a `task
 # start` that could only hold it would ask Linear for nothing.
@@ -387,6 +389,10 @@ chain_start() {
     fi
     if chain_merged "$space" "$start"; then
       say "$start was not started: its merge is recorded in '$space', though Linear has it as a card that waits"
+      continue
+    fi
+    if handed_over "$space" "$start"; then
+      say "$start was not started: it was handed over from '$space' to another machine, which has it now"
       continue
     fi
     say "Starting $start in '$space'$of" >&2

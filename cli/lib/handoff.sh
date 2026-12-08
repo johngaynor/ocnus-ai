@@ -130,8 +130,12 @@ sql_str() {
 
 # The lines that came after the store was first made, each with a column of
 # its own: a store made before a line has no column for it until a hand-off
-# is recorded in it.
-STORE_ADDED='approved closed risk findings'
+# is recorded in it. Two more are no lines of a block but say where a row
+# came from, for a card handed over from another machine (handover.sh):
+# origin, the name of the machine the row was first recorded on, and
+# origin_id, its id there. A row recorded here leaves both empty, which
+# means this machine and the row's own id.
+STORE_ADDED='approved closed risk findings origin origin_id'
 
 # Which of STORE_ADDED the store's table has, on one line, in one call.
 store_added() {
@@ -141,9 +145,10 @@ store_added() {
 }
 
 # Make the store if this is its first use, and give a store made before the
-# approved line, the closed line, the risk line or the findings line the
-# column for it. Two hand-offs at once may both find one missing: when adding
-# it fails, it is there all the same if the other added it.
+# approved line, the closed line, the risk line, the findings line or the
+# origin of a row the column for it. Two hand-offs at once may both find one
+# missing: when adding it fails, it is there all the same if the other
+# added it.
 store_ready() {
   local column have
   mkdir -p "$ENT_HOME"
@@ -151,7 +156,8 @@ store_ready() {
     id integer primary key, at text not null, space text not null,
     card text not null, step text not null, status text not null,
     next text, summary text, flags text, question text, options text,
-    answer text, reason text, approved text, closed text, risk text, findings text);' || return 1
+    answer text, reason text, approved text, closed text, risk text, findings text,
+    origin text, origin_id text);' || return 1
   have=$(store_added) || have=''
   for column in $STORE_ADDED; do
     case " $have " in *" $column "*) continue ;; esac
@@ -647,6 +653,9 @@ sql_took() {
 # space, as the table `shown`. Each card's rows are worked out on their own.
 # prev is the id of the row before each row, which the row's figures are
 # read by (cost_view, in cost.sh), and after the id of the row after it.
+# A card handed over to another machine has a row of its own here, its step
+# handover, done with no next (handover.sh): it is no step's work, so it has
+# no time, and it reads as handed over, where the card stands on no step.
 # A start row, of `task new` or `task start`, is no step's work, so it has no
 # time and reads as started. The question ocnus's watch asks about a card it
 # could not start (chain.sh), start needs-human, is no work either, so it has
@@ -675,7 +684,7 @@ log_view() {
       window w as (partition by card order by id)),
     timed as (
       select *,
-        case when step in ('new', 'merged') or (step = 'start' and status <> 'answered') or prev_at is null then null
+        case when step in ('new', 'merged', 'handover') or (step = 'start' and status <> 'answered') or prev_at is null then null
           else max(cast(strftime('%%s', at) - strftime('%%s', prev_at) as integer), 0) end as seconds,
         case when after is null and status = 'needs-human'
           then max(cast(strftime('%%s', 'now') - strftime('%%s', at) as integer), 0) end as open_seconds
@@ -686,11 +695,13 @@ log_view() {
           when status = 'answered' and before = 'needs-human' then 'wait'
           else 'step' end as kind,
         case when step = 'merged' then 'its last slice merged'
+          when step = 'handover' then 'handed over'
           else status || case when next is null then ''
             when step in ($CLOSED_STEPS_SQL) and status = 'done' and next = 'merged' then ', then closed'
             else ', then ' || next end end as what,
         case when step = 'new' or (step = 'start' and status = 'done') then 'started'
           when step = 'merged' then 'merged'
+          when step = 'handover' then 'handed over'
           when status = 'done' then step || ' done'
           when status = 'needs-human' then step || ' asked a question'
           when status = 'answered' then 'answered'
@@ -708,6 +719,7 @@ log_view() {
       select *,
         case when status = 'needs-human' then 'waiting on the human'
           when step = 'new' or (step = 'start' and status = 'done') then 'started'
+          when step = 'handover' then 'handed over'
           when step in ($CLOSED_STEPS_SQL) and status = 'done' and next = 'merged' then 'closed'
           when status = 'done' and next = 'merged' then 'merged'
           else label || substr(what, length(status) + 1) end as state
@@ -727,7 +739,7 @@ log_view() {
 # A step is each time the card was in it: hand-offs of one step in a row,
 # from the hand-off before the first to the last, so the time it waited on
 # the human is inside it. A `new` or a `start` row has no time in the view,
-# so it has no step. Nor has the start step at all: no agent runs it, so the
+# so it has no step, and nor has the row of a card handed over. Nor has the start step at all: no agent runs it, so the
 # question ocnus's watch asks about a card it could not start, and the
 # human's answer to it, are no step's time either. The step under way runs
 # to <now> and is open: the one the log counts as under way (card_agent in
@@ -754,7 +766,7 @@ log_steps() {
         sum(first) over (order by id rows between unbounded preceding and current row)
       from flagged),
     spans(g, first_id, last_id) as (
-      select g, min(id), max(id) from grouped where kind != 'start' and step != 'start' group by g),
+      select g, min(id), max(id) from grouped where kind != 'start' and step not in ('start', 'handover') group by g),
     latest(run, step, t, under) as (
       select run, step, t, case when step = 'start' and status <> 'done' then null
         when status in ('answered', 'needs-human') then step
@@ -800,13 +812,14 @@ COUNT_STEPS='define plan breakdown start refresh build review pr'
 # the step that comes next when that hand-off is done, with setup, start's
 # old name, counted as start, and that hand-off's own step otherwise: the
 # step that asked, was answered or failed. A card whose next step is merged
-# stands on no step, and this is null for it. The counts and the card list
+# stands on no step, and this is null for it, as it is for a card handed
+# over to another machine, whose latest row here is handover (handover.sh). The counts and the card list
 # both place a card by it, as the column stand of the table latest
 # (log_cards), so a card's dot in the Step counts section and its row in the
 # card list are on the same step. `task asks` gives a permission prompt
 # the step its card stands on by it too (asks_stands, in asks.sh).
 stand_sql() {
-  printf '%s' "case when status = 'done'
+  printf '%s' "case when step = 'handover' then null when status = 'done'
       then case next when 'setup' then 'start' when 'merged' then null else next end
     else step end"
 }

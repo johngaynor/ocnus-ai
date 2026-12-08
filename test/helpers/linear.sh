@@ -285,6 +285,68 @@ comments_sent() {
   curl_calls | grep -F commentCreate | sed 's/.*--data-binary \(.*\) --write-out .*/\1/' |
     jq -r '.variables.input | "\(.issueId)\t\(.body)"' 2>/dev/null || true
 }
+# A stand-in for `curl` that keeps the ocnus attachment of each card, as
+# Linear keeps it, for the cases that hand a card over: it logs each call as
+# stub_linear does, and answers attachmentCreate by keeping the metadata it
+# was given in $TMP/linear/attachment-<card>.json, in place of any kept
+# before, and a question about a card's
+# attachments with the metadata kept for that card, as attachment_answer
+# gives it, or with none. Both homes of a case ask the same stand-in, so what
+# one writes is what the other reads. A canned answer for the Nth call,
+# $TMP/linear/N.json, is given in its place, as stub_linear gives one,
+# counting from the case's first call, or from the last linear_afresh.
+stub_linear_holder() {
+  mkdir -p "$TMP/linear"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'STUB'; } > "$TMP/bin/curl"
+printf '%s\n' "$*" >> "$T/curl-calls.log"
+cat >> "$T/curl-stdin.log"
+body=''
+while [ "$#" -gt 0 ]; do
+  [ "$1" != --data-binary ] || body=${2:-}
+  shift
+done
+n=$(( $(cat "$T/linear/count" 2>/dev/null || echo 0) + 1 ))
+echo "$n" > "$T/linear/count"
+if [ -f "$T/linear/$n.json" ]; then
+  cat "$T/linear/$n.json"
+  printf '\n200'
+  exit 0
+fi
+card=$(printf '%s' "$body" | jq -r '.variables.input.issueId // .variables.card // ""')
+case $body in
+  *attachmentCreate*)
+    printf '%s' "$body" | jq -c '.variables.input.metadata' > "$T/linear/attachment-$card.json"
+    jq -cn --arg card "$card" '{data: {attachmentCreate: {success: true,
+      attachment: {url: ("https://ocnus.invalid/card/" + $card), issue: {identifier: $card}}}}}'
+    ;;
+  *attachments*)
+    jq -cn --arg card "$card" --slurpfile kept <(cat "$T/linear/attachment-$card.json" 2>/dev/null) '
+      {data: {issue: {identifier: $card, attachments: {nodes:
+        [$kept[] | {url: ("https://ocnus.invalid/card/" + $card), metadata: .}]}}}}'
+    ;;
+  *) printf '{"errors":[{"message":"the stand-in knows no such question"}]}' ;;
+esac
+printf '\n200'
+STUB
+  chmod +x "$TMP/bin/curl"
+}
+# Count the stand-in's calls afresh, from its first answer again: the
+# next call is its first, for stub_linear and stub_linear_holder alike.
+linear_afresh() { rm -f "$TMP/linear/count"; }
+
+# Linear's answer when asked for the ocnus attachment on the card $1: the
+# card, with the attachment at ocnus's URL holding the metadata $2, as
+# JSON, or with no such attachment when $2 is left out.
+attachment_answer() {
+  jq -cn --arg card "$1" --argjson meta "${2:-null}" '{data: {issue: {identifier: $card, attachments: {nodes:
+    (if $meta == null then [] else [{url: ("https://ocnus.invalid/card/" + $card), metadata: $meta}] end)}}}}'
+}
+# The attachments Linear was asked to write, one line each: what was asked,
+# as JSON, with the card, its URL, title, subtitle and metadata.
+attachments_sent() {
+  curl_calls | grep -F attachmentCreate | sed 's/.*--data-binary \(.*\) --write-out .*/\1/' |
+    jq -c '.variables.input' 2>/dev/null || true
+}
 # The calls that asked Linear to remove or change a relation between two
 # cards, one line each. Only linear unrelate removes one, of the kind related
 # alone, and nothing in ocnus changes one.

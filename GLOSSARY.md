@@ -195,6 +195,15 @@ In Herdr, `Brief me & open →` and Something else in Needs you, and a click on 
 `task log` shows a parked card as waiting on the human, gives it `parked: true` in its JSON, and the card list keeps its row in Agents with the word of its question, Asking, Approve? or Merge?, not as stuck for having no agent running.
 Its pull requests show as stuck all the same, as any card's with no agent running do, while one is closed or in conflict, until ocnus's watch has resumed it, and while nothing can watch them.
 
+## Handover, pickup and holder
+
+Moving a card from the machine it is on to another, so that its work goes on there.
+`ocnus task handover` hands a card over: it puts the session of the card's agent away, and releases the card in the ocnus attachment on the card in Linear, which carries the card's whole hand-off log.
+`ocnus task pickup` picks it up on another machine: it holds the card there in the same attachment, adds the log to that machine's hand-offs, and opens the card's tab with a fresh agent, which carries on from the card's latest hand-off.
+The holder is the machine the attachment names, by the name `ocnus install` gives each machine: the one that holds the card, or the one that released it last.
+A machine that has handed a card over keeps a row of the card's own, its handover, and leaves the card alone from then on, until it picks the card up again.
+For now only a card in its write-up phase is handed over.
+
 ## Brief
 
 The short catch-up the `brief` skill gives in a Claude Code session, in no

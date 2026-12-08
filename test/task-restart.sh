@@ -450,6 +450,17 @@ case_task_restart_refuses_what_it_cannot_restart() {
   restart_refused "ABC-1's build $closing" ABC-1
 }
 
+# A card handed over to another machine is that machine's now: task restart
+# refuses it here, in its tab or not, picked up or not, saying so, with
+# nothing typed into its tab, until it is picked up here again.
+case_task_restart_leaves_a_handed_over_card_alone() {
+  restart_demo
+  restart_row ABC-122 handover done
+  restart_refused 'ABC-122 was handed over to another machine, so this machine leaves it alone until it is picked up here again with task pickup' ABC-122
+  restart_refused 'ABC-122 was handed over to another machine' ABC-122 --in-tab
+  restart_refused 'ABC-122 was handed over to another machine' ABC-122 --in-tab=write-up --picked-up=mac-b
+}
+
 # An agent that does not exit on /exit, as one that takes it as a message,
 # is left running, and no fresh session is started or typed.
 case_task_restart_starts_nothing_when_the_agent_does_not_exit() {
@@ -467,7 +478,9 @@ case_task_restart_starts_nothing_when_the_agent_does_not_exit() {
 case_task_restart_refuses_a_bad_line() {
   restart_demo
   local args out
-  for args in '' 'ABC-122 ABC-123' 'ABC-122 --focus' 'ABC-122 --in-tab=review' 'not-a-card'; do
+  for args in '' 'ABC-122 ABC-123' 'ABC-122 --focus' 'ABC-122 --in-tab=review' 'not-a-card' \
+    'ABC-122 --picked-up=mac-a' 'ABC-122 --in-tab --picked-up=mac-a' 'ABC-122 --in-tab=build --picked-up=mac-a' \
+    "ABC-122 --in-tab=write-up '--picked-up=mac a'" 'ABC-122 --in-tab=write-up --picked-up='; do
     eval "set -- $args"
     : > "$TMP/herdr-calls.log"
     rm -f "$TMP/hc-calls.log"

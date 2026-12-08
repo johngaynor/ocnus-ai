@@ -441,6 +441,17 @@ case_task_merges_starts_nothing_it_cannot_be_sure_of() {
   [ "$(curl_count)" = 3 ] || fail "asked Linear $(curl_count) times, not 3: $(curl_calls)"
 }
 
+# A card handed over to another machine is that machine's now: its handover
+# is the last thing recorded of it here, so the watch does not start it at a
+# merge, whatever Linear says of it, and says why.
+case_task_merges_leaves_a_handed_over_card_to_its_machine() {
+  chain_demo "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-8 Todo '{"ABC-1":"Done"}')]")"
+  record_handover demo ABC-8
+  chain_pass 'a handed-over card'
+  chain_left ABC-8 'a handed-over card'
+  flag_says "ABC-8 was not started: it was handed over from 'demo' to another machine, which has it now"
+}
+
 # A card starts in the merged card's own space when its teams hold the
 # card's team, or else in the one space that lists the team: XYZ-5 starts in
 # other, whose team is XYZ, and ABC-5 in demo, though both spaces list ABC. A

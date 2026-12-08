@@ -1471,6 +1471,31 @@ case_asks_marks_a_parked_card() {
     fail "task asks opened, started or typed something: $(hc_calls) $(cat "$TMP/herdr-calls.log")"
 }
 
+# A card handed over to another machine waits there, not here: task asks no
+# longer lists its question, and task answer refuses it, saying so, with
+# nothing sent, opened or resumed, even though it is parked.
+case_asks_and_answer_leave_a_handed_over_card_alone() {
+  asks_demo
+  approval_waits
+  choice_waits
+  sessions_kept
+  core_terminals abc-2-fix-it:t2
+  hc_term t2 idle
+  local a
+  a=$(row_id ABC-1)
+  record_handover demo ABC-1
+  herdr_forget
+  asks_json
+  [ "$(printf '%s' "$ASKS" | jq -c '[.questions[].card]')" = '["ABC-2"]' ] ||
+    fail "the list still shows the handed-over card's question: $ASKS"
+  answer demo ABC-1 "$a" approve
+  refused_with 'a handed-over card' "ABC-1's question $a no longer waits here: ABC-1 was handed over to another machine, so this machine leaves it alone until it is picked up here again with task pickup"
+  case $OUT in *'Nothing was sent or merged.') ;; *) fail "did not say nothing was sent: $OUT" ;; esac
+  [ "$(tabs_opened)" = 0 ] && [ "$(hc_runs)" = 0 ] && [ -z "$(hc_typed)" ] ||
+    fail "task answer opened, started or typed something: $(hc_calls) $(cat "$TMP/herdr-calls.log")"
+  [ ! -e "$ASKS_HOME" ] || fail "a refused answer left a file: $(asks_files)"
+}
+
 # A parked card, whose question waits with no agent running and whose
 # session can be continued, is resumed with the answer, as `task resume
 # --no-focus` resumes one. With its tab closed, the app opens the tab again

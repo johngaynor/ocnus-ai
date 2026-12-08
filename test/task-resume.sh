@@ -339,6 +339,16 @@ case_task_resume_refuses_what_it_cannot_resume() {
   resume_refused 'ABC-125 has no task on this machine' ABC-125
 }
 
+# A card handed over to another machine is that machine's now: task resume
+# refuses it here, in its tab or not, saying so, until it is picked up here
+# again.
+case_task_resume_leaves_a_handed_over_card_alone() {
+  resume_demo
+  resume_row ABC-122 handover done
+  resume_refused 'ABC-122 was handed over to another machine, so this machine leaves it alone until it is picked up here again with task pickup (see: ocnus task log demo ABC-122)' ABC-122
+  resume_refused 'ABC-122 was handed over to another machine' ABC-122 --in-tab
+}
+
 # Anything but one card, one message and the two options is refused with
 # the usage, before anything is asked of Herdr.
 case_task_resume_refuses_a_bad_line() {

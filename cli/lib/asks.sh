@@ -654,6 +654,9 @@ answer_waits() {
   [ "$status" = needs-human ] ||
     die "$card has no question $id in '$name', so nothing was sent or merged. See what waits with: ocnus task asks $name"
   [ "$last" != "$id" ] || return 0
+  # A card handed over waits on the machine that picks it up (handover.sh).
+  ! handed_over "$name" "$card" ||
+    die "$card's question $id no longer waits here: $(handed_over_why "$name" "$card") Nothing was sent or merged."
   [ "$last_status" != needs-human ] ||
     die "$card's question $id no longer waits: its agent has asked another since, question $last. Nothing was sent or merged. See it with: ocnus task asks $name"
   die "$card's question $id no longer waits: it was answered already, in the tab or by an earlier answer. Nothing was sent or merged."
