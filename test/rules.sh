@@ -77,6 +77,92 @@ gh api -X PATCH repos/o/r -F allow_auto_merge=true
 EOF
 }
 
+# Merging a merge request on GitLab is denied, with glab mr merge, or its
+# alias accept, with any flags and in any form the shell runs it, and with
+# glab api's REST merge or GraphQL's mergeRequestAccept.
+case_rules_deny_glab_merging() {
+  env_file
+  local c
+  while IFS= read -r c; do
+    rules_on_bash "$c"
+    denied_saying "$HUMAN_MERGES" "$c"
+  done <<'EOF'
+glab mr merge 12
+glab mr merge --auto-merge=false --squash 12
+glab mr accept 12
+glab mr merge -R g/p 12
+glab mr -R g/p merge 12
+cd api && glab mr merge 12
+/opt/homebrew/bin/glab mr merge 1
+bash -c 'glab mr merge 1'
+eval "glab mr merge 1"
+glab api -X PUT projects/:id/merge_requests/12/merge
+glab api --method=PUT 'projects/g%2Fp/merge_requests/12/merge' -f squash=true
+glab api projects/:id/merge_requests/12/merge -F squash=true
+glab api --input body.json /api/v4/projects/7/merge_requests/12/merge
+glab api -Xput projects/:id/merge_requests/12/merge
+glab api graphql -f query='mutation { mergeRequestAccept(input: {projectPath: "g/p", iid: "12", sha: "abc"}) { errors } }'
+EOF
+}
+
+# Turning on auto-merge with a push to GitLab is denied: git push with the
+# push option merge_request.auto_merge or merge_request.merge_when_pipeline_succeeds,
+# in every form git takes a push option.
+case_rules_deny_gitlab_auto_merge() {
+  env_file
+  local c
+  while IFS= read -r c; do
+    rules_on_bash "$c"
+    denied_saying "$HUMAN_MERGES" "$c"
+    denied_saying 'auto-merge' "$c"
+  done <<'EOF'
+git push -o merge_request.auto_merge
+git push -o merge_request.create -o merge_request.merge_when_pipeline_succeeds origin feat/x
+git push --push-option=merge_request.auto_merge
+git push --push-option merge_request.merge_when_pipeline_succeeds
+git push -omerge_request.auto_merge
+git push -fo merge_request.auto_merge
+git push -uomerge_request.auto_merge origin feat/x
+git push --push-opt=merge_request.auto_merge
+git push --pu merge_request.auto_merge
+git push origin feat/x -o merge_request.auto_merge=true
+git -C ../web push -o merge_request.auto_merge
+git -c core.quotepath=off --no-pager push -o merge_request.auto_merge
+cd web && git push -o merge_request.auto_merge
+EOF
+}
+
+# Calls that only come near the GitLab rules run: reading a merge request,
+# opening one, reading one or asking whether it merged with glab api, a
+# plain push, a push with any other push option or with the words after --,
+# and a search for the words.
+case_rules_let_gitlab_near_misses_run() {
+  env_file
+  local c
+  while IFS= read -r c; do
+    rules_on_bash "$c"
+    let_run "$c"
+  done <<'EOF'
+glab mr view 12
+glab mr create --fill
+glab mr list --merged
+glab api projects/:id/merge_requests/12
+glab api projects/:id/merge_requests/12/merge
+glab api -X GET projects/:id/merge_requests/12/merge
+glab api projects/:id/merge_requests/12/merge_ref
+glab api graphql -f query='query { project(fullPath: "g/p") { mergeRequest(iid: "12") { state } } }'
+git push
+git push -u origin feat/lab-1-x
+git push -o merge_request.create -o merge_request.target=main
+git push -o ci.skip
+git push --porcelain origin feat/x
+git push origin -- -o merge_request.auto_merge
+git log --grep merge_request.auto_merge
+git commit -m 'never git push -o merge_request.auto_merge'
+grep -rn 'glab mr merge' skills
+EOF
+}
+
 # Reading ocnus's env file is denied: with Read or Grep on it, and with a
 # command that names it by its full path, with ~, with $HOME or with
 # ${HOME}, with . and .. in it or through a link.

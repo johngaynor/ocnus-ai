@@ -17,11 +17,16 @@ Any other call gets nothing from it, and runs as it would have.
 ## What it denies
 
 - **Merging:** `gh pr merge` with any flags, `gh api` on a pull request's merge path, `repos/<owner>/<repo>/pulls/<n>/merge`, with any method but `GET`, and `gh api graphql` with a `mergePullRequest` mutation.
+  On GitLab, it denies `glab mr merge` and its alias `glab mr accept` with any flags, since either merges at once or turns on auto-merge, which it does by default.
+  It also denies `glab api` on a merge request's merge path, `…/merge_requests/<iid>/merge`, with any method but `GET`, and `glab api graphql` with a `mergeRequestAccept` mutation.
 - **Turning on auto-merge:** `gh pr merge --auto`, `gh repo edit --enable-auto-merge` but `--enable-auto-merge=false`, `gh api graphql` with an `enablePullRequestAutoMerge` mutation, and `gh api` with a field `allow_auto_merge=` that is not `false`.
+  On GitLab, where a push can turn on auto-merge, it denies `git push` with the push option `merge_request.auto_merge` or `merge_request.merge_when_pipeline_succeeds`, whatever its value.
+  It finds the option given with `-o` or `--push-option` in any form `git` takes, such as `-o merge_request.auto_merge`, `-omerge_request.auto_merge`, `-fo merge_request.auto_merge`, `--push-option=merge_request.auto_merge` or `--push-opt merge_request.auto_merge`.
 - **Reading the env file:** a Read, Grep, Glob, Edit or Write on it, and a command that names it by its full path, with `~`, with `$HOME` or `${HOME}`, with `$OCNUS_HOME` or `${OCNUS_HOME}`, with `.` and `..` in it, or through a link to it.
 
 The hook reads a command the way the shell would.
-It finds `gh` behind `cd api &&`, a pipe, a `NAME=value`, a full path such as `/opt/homebrew/bin/gh`, `$(…)`, backticks, `bash -c`, `sh -c` and `eval`, and the wrappers `command`, `env`, `exec`, `nohup`, `time` and `xargs`.
+It finds `gh`, `glab` and `git` behind `cd api &&`, a pipe, a `NAME=value`, a full path such as `/opt/homebrew/bin/gh`, `$(…)`, backticks, `bash -c`, `sh -c` and `eval`, and the wrappers `command`, `env`, `exec`, `nohup`, `time` and `xargs`.
+It finds `git push` after `git`'s own options too, such as `git -C ../web push`.
 It takes the quotes off each word, and skips comments and the bodies of here-documents as data.
 
 ## What still runs
@@ -29,7 +34,9 @@ It takes the quotes off each word, and skips comments and the bodies of here-doc
 Calls that only come near the rules run as they did:
 
 - `gh pr view`, `gh pr create`, and `gh api` reads of a pull request, such as `gh api repos/<owner>/<repo>/pulls/<n>/merge`, which asks whether it has merged.
-- A search of the repo's files for the words `gh pr merge`, and a commit or a hand-off whose here-document names them or the env file.
+- `glab mr view`, `glab mr create`, and `glab api` reads of a merge request, such as a `GET` of `…/merge_requests/<iid>` or of its merge path.
+- A plain `git push`, and a `git push` with any other push option, such as `merge_request.create`, `merge_request.target=main` or `ci.skip`.
+- A search of the repo's files for the words `gh pr merge` or `glab mr merge`, and a commit or a hand-off whose here-document names them or the env file.
 - ocnus's own commands that read the env file themselves, such as `ocnus linear read`.
 
 A `~` in single quotes is not expanded, as the shell would not expand it, so `grep -rn '~/.config/ocnus/.env' cli` runs.
@@ -37,8 +44,9 @@ A search for the file's full path, or for it with `$HOME` in double quotes, name
 
 ## What it cannot see
 
-- A query or field read from a file or a here-document, as `-F query=@file` or `--input` gives `gh api`.
-- `gh`'s aliases, a script that runs `gh`, and any client other than `gh`, such as `curl`.
+- A query or field read from a file or a here-document, as `-F query=@file` or `--input` gives `gh api` and `glab api`.
+- The aliases of `gh`, `glab` and `git`, a script that runs one of them, and any client other than `gh`, `glab` and `git`, such as `curl`.
+- A push option that `git` takes from its config rather than from the push's command line, such as `push.pushOption` set in a repo's config, or with `git -c push.pushOption=merge_request.auto_merge push`.
 - A read of the env file by a command that does not name it, such as `cat .env` run in ocnus's folder, or a script that reads it.
 - The agents that were started before the hook was there, until they are started again, your own Claude Code sessions, the Brainstorm chats, and agents in a harness other than `claude`.
 
