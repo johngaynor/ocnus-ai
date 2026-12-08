@@ -35,6 +35,7 @@ ocnus task resume <space> <card> [--no-focus] [--] [<message>]
   Run it again once the close has ended.
 - **Whatever stops it, it says why**, opens no tab, starts no terminal, types nothing, and exits non-zero.
 - **`task build --continue` continues a build session with the same code**, from the task's tab (see [Tasks: `task build`](task-build.md)).
+- **For a fresh session instead**, on the profile its phase has now, as after an `ocnus update` that changed what its skills need, run [`task restart`](task-restart.md), which ends the session in the card's open tab and starts a new one there that carries on from the card's hand-offs.
 
 ## Parking a card once it asks
 
