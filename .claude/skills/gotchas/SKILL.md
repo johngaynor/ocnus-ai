@@ -35,7 +35,7 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
   It fails only now and then, when the writer is still writing as grep exits: 12 of 2000 runs of one test case did.
   An awk that exits before the end of its input does the same (aa9fbff), and so does `head`.
   Give such a command its text from a here-string, as in `grep -q x <<< "$text"`, or from a file, never from a pipe.
-  (c66ac07)
+  (c66ac07, fce0697, 66255e0)
 
 ## jq
 
