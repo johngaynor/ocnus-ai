@@ -67,6 +67,7 @@ Cards, at its top, goes back too.
 - **Its brief:** the task, what has happened so far and what its agent is doing now, as [`task brief`](task-brief.md) gives it, with how long ago it was made.
   The page asks for it as the card opens, which gives the brief ocnus kept, when there is one.
   Refresh makes a new one, a model call that can take a minute, and reads the rest of the view again.
+  A card with no brief, such as one no agent has worked on, says why.
 - **What its agent did:** each step the card was in, oldest first, with what its agent did there, as [`task events`](task-events.md) lists it, and each hand-off recorded in it, in the order they came.
   A step whose events were not recorded says so.
 - **Its text from Linear:** its status, type and parent, its description and its comments, as `ocnus linear read` gives them, with Open, which opens the card in Linear.
@@ -129,6 +130,7 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
   - `/api/`: Each request has to carry the header `X-Ocnus-Web: 1`, and the server sends no CORS headers, so a page of another site cannot send it.
     A request without it gets 403, and so does one whose `Host` names another server, and neither runs anything.
     When ocnus fails, the answer is 502, with what it said as `{"error": "<what it said>"}`.
+    A command that exits non-zero with its answer on stdout as JSON all the same, as `task brief --json` does with why there is no brief, gave that answer, which the server passes through as it is.
     Requests that come while ocnus runs for a path, or for a card, share that run.
   - `/api/card` and `/api/brief`: Each takes a space only when `ocnus space ls --json` lists it, and a card only when it is a card's ID, and refuses anything else with 400 and why, having run nothing more.
     `/api/card` runs its three commands side by side, and gives `{"error": "<what it said>"}` in place of what one printed when it failed, so that the page shows the rest.

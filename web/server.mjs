@@ -35,6 +35,9 @@
 //     <space> <card> --json` prints, with --refresh only for refresh=1, which
 //     makes a new brief, a model call, and waits for it up to 3 minutes, as
 //     the Needs you mod does. When ocnus fails, 502 and what it said.
+//     A command that exits non-zero with its answer on stdout as a JSON
+//     object, as task brief --json does with why there is no brief, gave
+//     that answer, which is passed through, here and in /api/card's parts.
 //     Both take only a space that `ocnus space ls --json` lists and a card
 //     that is a card's ID, and refuse anything else with a 4xx and why,
 //     having run nothing but that space ls. One run of each, for a card and
@@ -238,8 +241,12 @@ function once(key, running, work) {
 }
 
 // ocnus's output as it is, when it ended well with JSON, or what it said.
+// A command that exits non-zero with its answer on stdout as a JSON object,
+// as `task brief --json` does with why there is no brief, gave that answer,
+// which is passed through as it is, as the Needs you mod reads it, and not
+// taken for what went wrong.
 function jsonOf(r) {
-  if (r.error !== undefined) return failed(r.error);
+  if (r.error !== undefined) return r.answer !== undefined ? { status: 200, body: r.answer } : failed(r.error);
   try {
     JSON.parse(r.stdout);
     return { status: 200, body: r.stdout };
@@ -252,7 +259,8 @@ const failed = (error) => ({ status: 502, body: `${JSON.stringify({ error })}\n`
 
 // Run the copy of cli/ocnus with the arguments, with no shell, for at most
 // `timeout` ms: {stdout} when it ends well, or {error} with what it said,
-// without the name it starts its errors with.
+// without the name it starts its errors with, and answer, its stdout, when
+// that is a JSON object all the same (objectOf).
 function run(args, timeout) {
   return new Promise((resolve) => {
     try {
@@ -261,12 +269,24 @@ function run(args, timeout) {
         if (err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return resolve({ error: `ocnus answered with more than ${MAX_BYTES / 1024 / 1024} MB.` });
         if (err.killed) return resolve({ error: `ocnus did not answer within ${timeout / 1000}s.` });
         const said = (String(stderr ?? "").trim() || String(stdout ?? "").trim()).replace(/^ocnus: /, "");
-        return resolve({ error: said || `ocnus could not be run: ${err.message}` });
+        const answer = objectOf(stdout) ? String(stdout) : undefined;
+        return resolve({ error: said || `ocnus could not be run: ${err.message}`, answer });
       });
     } catch (e) {
       resolve({ error: `ocnus could not be run: ${e?.message ?? e}` });
     }
   });
+}
+
+// Whether ocnus's output is one JSON object, as a command's answer with
+// --json is.
+function objectOf(text) {
+  try {
+    const v = JSON.parse(String(text ?? ""));
+    return Boolean(v) && typeof v === "object" && !Array.isArray(v);
+  } catch {
+    return false;
+  }
 }
 
 // POST /api/answer: answer a question with `ocnus task answer`, once the

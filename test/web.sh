@@ -223,7 +223,9 @@ post_answer() {
 # $TMP/ocnus-says.<its first two arguments joined by a dash>, such as
 # ocnus-says.space-ls, when there is one, and $TMP/ocnus-says otherwise; or,
 # while $TMP/ocnus-fails.<the same> or $TMP/ocnus-fails exists, prints that
-# file on stderr and exits 1.
+# file on stderr and exits 1. While $TMP/ocnus-exits.<the same> exists, it
+# prints what it prints otherwise, then exits 1, as `task brief --json` does
+# when there is no brief to give.
 stub_ocnus_for_web() {
   { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/ocnus-for-web"
 printf '%s\n' "$*" >> "$T/ocnus-calls.log"
@@ -233,6 +235,7 @@ for f in "$T/ocnus-fails.$k" "$T/ocnus-fails"; do
   if [ -f "$f" ]; then cat "$f" >&2; exit 1; fi
 done
 if [ -f "$T/ocnus-says.$k" ]; then cat "$T/ocnus-says.$k"; else cat "$T/ocnus-says"; fi
+[ ! -f "$T/ocnus-exits.$k" ] || exit 1
 EOF
   chmod +x "$TMP/bin/ocnus-for-web"
 }
@@ -747,8 +750,11 @@ case_web_server_says_what_ocnus_said_when_an_answer_fails() {
 # log, events and linear, or for one that failed {"error"} with what ocnus
 # said, so that the page shows the rest. GET /api/brief runs `task brief
 # <space> <card> --json`, adding --refresh for refresh=1 alone, and gives
-# what it printed, or 502 with what ocnus said. /order.js is the card list's
-# order.js, as JavaScript, and no other file of herdr/ is served.
+# what it printed, or 502 with what ocnus said. A command that exits
+# non-zero with its answer on stdout as JSON, as task brief --json does with
+# why there is no brief, gave that answer, which is passed through as it is,
+# not taken for what went wrong. /order.js is the card list's order.js, as
+# JavaScript, and no other file of herdr/ is served.
 case_web_server_reads_the_cards_and_a_card() {
   local out item path
   web_repo || return
@@ -792,10 +798,28 @@ case_web_server_reads_the_cards_and_a_card() {
     [ "$(ocnus_args)" = "[space][ls][--json]
 [task][brief][shop][ABC-3][--json]${item#*|}" ] || fail "/api/brief${item%%|*} did not run task brief${item#*|}: $(ocnus_args)"
   done
+  printf '%s\n' '{"space":"shop","card":"ABC-3","phase":null,"session":null,"at":null,"kept":false,"task":null,"so_far":null,"now":null,"why":"ocnus has recorded no Claude Code session of ABC-3'"'"'s agent."}' \
+    > "$TMP/ocnus-says.task-brief"
+  : > "$TMP/ocnus-exits.task-brief"
+  out=$(web_ask GET "$SERVER_PORT" '/api/brief?space=shop&card=ABC-3' 'X-Ocnus-Web: 1')
+  [ "$(answer_status "$out")" = 200 ] && [ "$(answer_body "$out" | jq -c '[.task, .why]')" = "[null,\"ocnus has recorded no Claude Code session of ABC-3's agent.\"]" ] ||
+    fail "why there is no brief, which task brief --json gives with exit 1, is not passed through: $out"
+  printf '%s\n' '{"space":"shop","card":"ABC-3","steps":[]}' > "$TMP/ocnus-says.task-events"
+  : > "$TMP/ocnus-exits.task-events"
+  out=$(web_ask GET "$SERVER_PORT" '/api/card?space=shop&card=ABC-3' 'X-Ocnus-Web: 1')
+  [ "$(answer_status "$out")" = 200 ] && [ "$(answer_body "$out" | jq -c '.events')" = '{"space":"shop","card":"ABC-3","steps":[]}' ] ||
+    fail "a part of /api/card whose command gave JSON with exit 1 is not passed through: $out"
+  rm -f "$TMP/ocnus-exits.task-brief" "$TMP/ocnus-exits.task-events"
   printf "ocnus: There is no session of ABC-3's agents to brief.\n" > "$TMP/ocnus-fails.task-brief"
   out=$(web_ask GET "$SERVER_PORT" '/api/brief?space=shop&card=ABC-3' 'X-Ocnus-Web: 1')
   [ "$(answer_status "$out")" = 502 ] && [ "$(answer_body "$out" | jq -r .error)" = "There is no session of ABC-3's agents to brief." ] ||
     fail "a brief ocnus could not give does not say what ocnus said: $out"
+  printf 'not JSON\n' > "$TMP/ocnus-says.task-log"
+  : > "$TMP/ocnus-exits.task-log"
+  out=$(web_ask GET "$SERVER_PORT" '/api/log' 'X-Ocnus-Web: 1')
+  [ "$(answer_status "$out")" = 502 ] && [ "$(answer_body "$out" | jq -r .error)" = 'not JSON' ] ||
+    fail "a command that failed with what is not JSON on stdout does not say what it printed: $out"
+  rm -f "$TMP/ocnus-exits.task-log"
 
   out=$(web_ask GET "$SERVER_PORT" /order.js)
   [ "$(answer_status "$out")" = 200 ] && [ "$(answer_body "$out")" = "$(cat "$ROOT/herdr/mods/card-list/order.js")" ] ||
