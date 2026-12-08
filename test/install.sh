@@ -1710,6 +1710,20 @@ case_status_names_glab_when_gitlab_refused_its_sign_in() {
     fail "did not note that the last pass could not ask GitLab: $out"
 }
 
+# With the forge on GitLab, a last pass that found a GitLab of your own
+# refusing glab's token is a problem naming that host and the command that
+# signs glab in to it, glab auth login --hostname <host>, which the pass left
+# on the second line of what it left for status.
+case_status_names_the_sign_in_of_a_gitlab_of_your_own() {
+  watch_machine ABC-1
+  glab_forge
+  merges_alive 30
+  merges_gh 30 sign-in "GitLab at gitlab.example.com refused glab's sign-in: Invalid token" 'glab auth login --hostname gitlab.example.com'
+  out=$("$E" status 2>&1) && fail "status exited zero with that host signed out: $out"
+  grep -qxF "  problem    glab needs signing in to GitLab, so the watch cannot see the merge requests of the cards that wait on their merge (GitLab at gitlab.example.com refused glab's sign-in: Invalid token). Sign in with: glab auth login --hostname gitlab.example.com" <<<"$out" ||
+    fail "did not say glab needs signing in to that host, naming glab auth login --hostname gitlab.example.com: $out"
+}
+
 # status shows the launchd agent that brings the watch back after a restart:
 # written, when its plist is what update would write, with the PATH the
 # plist has, whatever PATH status runs with. Missing, or changed in any other

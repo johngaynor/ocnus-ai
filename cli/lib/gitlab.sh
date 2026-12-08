@@ -5,12 +5,23 @@
 # whose "forge" is gitlab: each forge_<op> there calls gitlab_<op> here,
 # which sets the operation's FORGE_* results, in ocnus's words, as forge.sh's
 # contract for it says, as github.sh does for GitHub. A merge request is
-# what ocnus calls a pull request on GitHub. Every call goes to gitlab.com,
-# GITLAB_HOST, with --hostname, whatever folder ocnus runs in: a repo on
-# another GitLab is not asked about (LAB-427).
+# what ocnus calls a pull request on GitHub.
 #
-# It asks with glab, GitLab's command line tool, signed in with `glab auth
-# login`, as github.sh asks with gh: ocnus keeps no token of its own. Every
+# A repo's GitLab is the host in its origin: gitlab.com, or a GitLab of your
+# own, self-managed, at a host of its own (gitlab_repo). A link to a merge
+# request names its host too (gitlab_pull). Each call goes to the host of the
+# repo or the link it is about, with --hostname, whatever folder ocnus runs
+# in, and the watch asks each host in calls of its own (gitlab_pulls).
+# Nothing else about GitLab belongs to gitlab.com: only the words that say
+# how to sign glab in, which need no --hostname there (gitlab_login), and its
+# version, which is never asked, since gitlab.com runs GitLab's newest
+# release. Another host older than GITLAB_MIN_VERSION lacks fields ocnus
+# asks for, so ocnus names its version and the one it needs (gitlab_old).
+#
+# It asks with glab, GitLab's command line tool, signed in to each host with
+# `glab auth login`, as github.sh asks with gh: ocnus keeps no token of its
+# own. glab keeps a sign-in for each host, so one host can be signed out
+# while another is signed in, and only the first host's lines fail. Every
 # question is `glab api graphql`, whose -f fields are GraphQL variables, so
 # that nothing in a path, a branch, a title or a description is read as
 # GraphQL. glab prints GitLab's answer even when it names an error, and then
@@ -22,8 +33,9 @@
 # (gitlab_signed_out).
 #
 # ocnus's watch on the merges (merges.sh) asks about the merge requests of
-# every card that waits on its merge in one GraphQL call a pass, of up to
-# GITLAB_BATCH projects, rather than once for each worktree (gitlab_pulls):
+# every card that waits on its merge in one GraphQL call a pass for each
+# host, of up to GITLAB_BATCH projects, rather than once for each worktree
+# (gitlab_pulls):
 # for each worktree, its project, from its origin (gitlab_repo), and its
 # branch, that branch's newest merge request, and the project's default
 # branch. Its answer is read by these rules (GITLAB_READ): only the newest
@@ -38,8 +50,10 @@
 # merges it is.
 #
 # The `ocnus pr` commands (pr.sh) ask with the same GraphQL: whether glab is
-# signed in, by `glab api user` (gitlab_auth), a project's default branch
-# (gitlab_default), a branch's newest merge request (gitlab_newest), one
+# signed in to each host, by `glab api user`, and whether each host but
+# gitlab.com is new enough, by `glab api version` (gitlab_auth), a
+# project's default branch (gitlab_default), a branch's newest merge request
+# (gitlab_newest), one
 # merge request (gitlab_view), and its diff, by `glab mr diff --raw`
 # (gitlab_diff). They open one with the mergeRequestCreate mutation, or
 # update the one open on the branch with mergeRequestUpdate (gitlab_open),
@@ -53,8 +67,26 @@
 # replay` (gitlab_merge_commit, LAB-430). Their callers refuse first, where
 # they can (answer_merge, in asks.sh, and stack_set, in stack.sh).
 
-# The GitLab every call goes to.
-GITLAB_HOST=gitlab.com
+# gitlab.com, the GitLab that a plain `glab auth login` signs glab in to,
+# and the one whose version is never asked, as it runs GitLab's newest
+# release.
+GITLAB_COM=gitlab.com
+
+# The oldest GitLab ocnus works with, as <major>.<minor>: the newest
+# "Introduced in" among the GraphQL fields, arguments, enum values and
+# mutations that gitlab.sh sends, and those LAB-428's merge will send. It is
+# MergeRequest.detailedMergeStatus's, for LAB-428, which came in 15.3 as an
+# Alpha field and was marked stable in 15.6. Each of the others is in
+# GitLab 15.0 already: mergeRequests(sourceBranches, state, sort:
+# CREATED_DESC), mergeStatusEnum, conflicts, diffHeadSha, targetBranch,
+# headPipeline { status }, repository { rootRef }, mergeRequest(iid),
+# commits, squashOnMerge, mergeRequestCreate, mergeRequestUpdate(state:
+# CLOSED, targetBranch) and mergeRequestAccept(sha, squash). Read from
+# GitLab's GraphQL API reference, doc/api/graphql/reference/index.md in
+# gitlab-org/gitlab, at the tags v15.0.0-ee, v15.2.0-ee, v15.3.0-ee and
+# v15.6.0-ee (LAB-427). LAB-378 put it near 15.6, from REST's
+# detailed_merge_status.
+GITLAB_MIN_VERSION=15.6
 
 # The most worktrees one call asks about. GitLab caps a query's complexity
 # at 250 for a signed-in user, and one project's part costs 16, plus 3 for
@@ -69,36 +101,103 @@ GITLAB_NOT_YET='does not work on GitLab yet'
 #   gitlab_cli
 gitlab_cli() { command -v glab >/dev/null 2>&1; }
 
-# A worktree's project on gitlab.com, from the URL of its origin as git keeps
-# it, before any url.<base>.insteadOf rewrites it:
-# https://gitlab.com/<path>, git@gitlab.com:<path> or
-# ssh://git@gitlab.com/<path>, each with or without .git, where the path is
-# the project's full path, which may hold subgroups, as group/sub/project. It
-# sets GITLAB_PATH and FORGE_REPO to the path (forge_repo), or fails with why
-# in GITLAB_WHY and FORGE_WHY: the worktree has no origin, or its origin is
-# not on gitlab.com.
+# A worktree's project on GitLab, from the URL of its origin as git keeps
+# it, before any url.<base>.insteadOf rewrites it, on gitlab.com or on a
+# GitLab of your own: https://<host>[:<port>]/<path>, git@<host>:<path> or
+# ssh://git@<host>[:<port>]/<path>, each with or without .git, where the path
+# is the project's full path, which may hold subgroups, as group/sub/project.
+# It sets GITLAB_PATH and FORGE_REPO to the path (forge_repo), and
+# GITLAB_REPO_HOST to the host, in lower case, with the port of an https
+# origin, which is where GitLab's API is, but without an SSH origin's, which
+# is the port of GitLab's SSH alone. It fails with why in GITLAB_WHY and
+# FORGE_WHY: the worktree has no origin, or its origin is not on GitLab, as
+# one on github.com.
 #   gitlab_repo <worktree>
-GITLAB_PATH='' GITLAB_WHY=''
+GITLAB_PATH='' GITLAB_REPO_HOST='' GITLAB_WHY=''
 gitlab_repo() {
-  local url path re='^(https://gitlab\.com/|git@gitlab\.com:|ssh://git@gitlab\.com/)([^[:space:]]+)$'
-  GITLAB_PATH='' GITLAB_WHY='' FORGE_REPO='' FORGE_WHY=''
+  local url
+  GITLAB_PATH='' GITLAB_REPO_HOST='' GITLAB_WHY='' FORGE_REPO='' FORGE_WHY=''
   url=$(git -C "$1" config --get remote.origin.url 2>/dev/null) || url=''
   if [ -z "$url" ]; then
     GITLAB_WHY='it has no origin, so GitLab cannot be asked about it'
     FORGE_WHY=$GITLAB_WHY
     return 1
   fi
-  if [[ $url =~ $re ]]; then
-    path=${BASH_REMATCH[2]%/}
-    path=${path%.git}
-    if gitlab_path_ok "$path"; then
-      GITLAB_PATH=$path FORGE_REPO=$path
-      return 0
-    fi
+  if gitlab_origin "$url"; then
+    GITLAB_PATH=$GITLAB_ORIGIN_PATH GITLAB_REPO_HOST=$GITLAB_ORIGIN_HOST FORGE_REPO=$GITLAB_ORIGIN_PATH
+    return 0
   fi
-  GITLAB_WHY="its origin, $url, is not on $GITLAB_HOST"
+  GITLAB_WHY="its origin, $url, is not on GitLab"
   FORGE_WHY=$GITLAB_WHY
   return 1
+}
+
+# The host and the project's full path in an origin's URL, as gitlab_repo
+# takes it, in GITLAB_ORIGIN_HOST and GITLAB_ORIGIN_PATH, or fail for a URL
+# of another form, or on github.com, which is GitHub's, not a GitLab.
+#   gitlab_origin <URL>
+GITLAB_ORIGIN_HOST='' GITLAB_ORIGIN_PATH=''
+gitlab_origin() {
+  local https='^https://([^/@[:space:]]+)/([^[:space:]]+)$' ssh='^ssh://git@([^/@[:space:]]+)/([^[:space:]]+)$'
+  local scp='^git@([^/:@[:space:]]+):([^[:space:]]+)$' where path
+  GITLAB_ORIGIN_HOST='' GITLAB_ORIGIN_PATH=''
+  if [[ $1 =~ $https ]]; then
+    where=${BASH_REMATCH[1]} path=${BASH_REMATCH[2]}
+  elif [[ $1 =~ $ssh ]]; then
+    where=${BASH_REMATCH[1]} path=${BASH_REMATCH[2]}
+    # The port of GitLab's SSH, which is not where its API is, goes once it
+    # is checked.
+    gitlab_host_at "$where" || return 1
+    where=${where%%:*}
+  elif [[ $1 =~ $scp ]]; then
+    where=${BASH_REMATCH[1]} path=${BASH_REMATCH[2]}
+  else
+    return 1
+  fi
+  gitlab_host_at "$where" || return 1
+  [ "$GITLAB_AT" != github.com ] || return 1
+  path=${path%/}
+  path=${path%.git}
+  gitlab_path_ok "$path" || return 1
+  GITLAB_ORIGIN_HOST=$GITLAB_AT GITLAB_ORIGIN_PATH=$path
+}
+
+# Whether the text is a host, with or without a port after a colon, as
+# gitlab.example.com or gitlab.example.com:8443: names of letters, digits
+# and -, none starting or ending with -, with a dot between each, and a port
+# of digits alone. GITLAB_AT is it in lower case, since a host's name is the
+# same in any case, so that two origins on one host are asked in one call.
+# Each character is spelled out, as a range takes others in some locales.
+#   gitlab_host_at <host>[:<port>]
+GITLAB_AT=''
+gitlab_host_at() {
+  local host=${1%%:*} port=''
+  GITLAB_AT=''
+  [ "$host" = "$1" ] || port=${1#*:}
+  case $host in
+    '' | .* | *. | *..* | -* | *- | *.-* | *-.*) return 1 ;;
+    *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-]*) return 1 ;;
+  esac
+  if [ "$host" != "$1" ]; then
+    case $port in '' | *[!0123456789]*) return 1 ;; esac
+  fi
+  GITLAB_AT=$(printf '%s' "$host" | tr ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz)${port:+:$port}
+}
+
+# The words that name the GitLab at a host: GitLab for gitlab.com, and
+# GitLab at <host> for any other, so that what ocnus says on gitlab.com
+# reads as it always has.
+#   gitlab_at <host>
+gitlab_at() {
+  if [ "$1" = "$GITLAB_COM" ]; then printf GitLab; else printf 'GitLab at %s' "$1"; fi
+}
+
+# The command that signs glab in to a host: glab auth login for gitlab.com,
+# whose host glab takes when none is given, and glab auth login --hostname
+# <host> for any other.
+#   gitlab_login <host>
+gitlab_login() {
+  if [ "$1" = "$GITLAB_COM" ]; then printf 'glab auth login'; else printf 'glab auth login --hostname %s' "$1"; fi
 }
 
 # Whether the text is a project's full path on GitLab: two or more names
@@ -170,27 +269,35 @@ GITLAB_READ='input
     end
   | split("\r") | join(" ") | split("\n") | join(" ")'
 
-# Ask GitLab for the newest merge request of each branch given, in one call,
-# or in calls of GITLAB_BATCH when more are given (forge_pulls). Each line on
-# stdin is a key, which holds no space, the worktree, and its branch, with
-# the unit separator between them. It prints a line for each, in the same
-# order:
+# Ask GitLab for the newest merge request of each branch given, in one call
+# for each host, or in calls of GITLAB_BATCH when more on one host are given
+# (forge_pulls). Each line on stdin is a key, which holds no space, the
+# worktree, and its branch, with the unit separator between them. It prints
+# a line for each, in the same order:
 #   <key> merged|ready|open|closed|conflict|below <the merge request's URL>
 #   <key> none                       the branch has no merge request
 #   <key> failed <the worktree's folder>: <why>
-# as GITLAB_READ reads GitLab's answer. A call that fails as a whole, such as
-# with GitLab out of reach, fails every line it asked about, with glab's
-# words, which FORGE_CALL_WHY keeps: the first such call's, or empty when
-# none did. FORGE_SIGN_IN is 1 then when GitLab refused glab's sign-in
-# (gitlab_signed_out). A project that GitLab answers with an error, or
+# as GITLAB_READ reads GitLab's answer. Each worktree is asked about at the
+# host of its origin (gitlab_repo), and a call goes to one host alone, so a
+# worktree on gitlab.com and one on a GitLab of your own are asked in two
+# calls. A call that fails as a whole, such as with its host out of reach,
+# fails every line it asked about, with glab's words, which FORGE_CALL_WHY
+# keeps: the first such call's, or empty when none did. FORGE_SIGN_IN is 1
+# then when a host refused glab's sign-in (gitlab_signed_out), and
+# FORGE_CALL_WHY is the first such call's words then. When that host is not
+# gitlab.com, its words name the host, and FORGE_SIGN_IN_WITH is the command
+# that signs glab in to it, glab auth login --hostname <host>; it is empty
+# when FORGE_LOGIN does, as for gitlab.com. A call to a GitLab older than
+# GITLAB_MIN_VERSION fails as a whole too, naming its version and the one
+# ocnus needs (gitlab_ask). A project that GitLab answers with an error, or
 # null, fails only its own lines, and is not a call that failed, and a
-# worktree whose origin is not on gitlab.com is not asked about. With merge,
-# it asks nothing, and fails every line, since `task answer`'s merge does
-# not work on GitLab yet (LAB-428).
+# worktree whose origin is not on GitLab is not asked about. With merge, it
+# asks nothing, and fails every line, since `task answer`'s merge does not
+# work on GitLab yet (LAB-428).
 #   gitlab_pulls <a folder for glab's answers> [merge]
 gitlab_pulls() {
-  local scratch=$1 sep=$'\x1f' key wt branch keys=() wts=() lines=() asks=() i n
-  FORGE_SIGN_IN=0 FORGE_CALL_WHY=''
+  local scratch=$1 sep=$'\x1f' key wt branch keys=() wts=() lines=() asks=() hosts=() mine=() ask host on i n
+  FORGE_SIGN_IN=0 FORGE_CALL_WHY='' FORGE_SIGN_IN_WITH=''
   while IFS=$sep read -r key wt branch; do
     [ -n "$key" ] || continue
     i=${#keys[@]}
@@ -198,34 +305,55 @@ gitlab_pulls() {
     if [ "${2:-}" = merge ]; then
       lines[i]="failed ${wt##*/}: task answer's merge $GITLAB_NOT_YET, so merge on GitLab's own page"
     elif gitlab_repo "$wt"; then
-      asks+=("$i$sep$GITLAB_PATH$sep$branch")
+      asks+=("$i$sep$GITLAB_REPO_HOST$sep$GITLAB_PATH$sep$branch")
+      # A host holds no space (gitlab_host_at), so the list of them is one
+      # line of words.
+      case " ${hosts[*]-} " in
+        *" $GITLAB_REPO_HOST "*) ;;
+        *) hosts+=("$GITLAB_REPO_HOST") ;;
+      esac
     else
       lines[i]="failed ${wt##*/}: $GITLAB_WHY"
     fi
   done
   [ "${#keys[@]}" -gt 0 ] || return 0
-  for ((n = 0; n < ${#asks[@]}; n += GITLAB_BATCH)); do
-    gitlab_ask "$scratch" "${asks[@]:n:GITLAB_BATCH}"
+  # Each host's asks, in the order its first worktree came in, in calls of
+  # GITLAB_BATCH.
+  for host in ${hosts[@]+"${hosts[@]}"}; do
+    mine=()
+    for ask in "${asks[@]}"; do
+      IFS=$sep read -r i on _ <<< "$ask"
+      if [ "$on" = "$host" ]; then mine+=("$ask"); fi
+    done
+    for ((n = 0; n < ${#mine[@]}; n += GITLAB_BATCH)); do
+      gitlab_ask "$scratch" "$host" "${mine[@]:n:GITLAB_BATCH}"
+    done
   done
   for ((i = 0; i < ${#keys[@]}; i++)); do
     printf '%s %s\n' "${keys[i]}" "${lines[i]}"
   done
 }
 
-# One call to GitLab, for the branches given, as gitlab_pulls's asks: the
-# line's number, the project's full path and the branch, with the unit
-# separator between them. Each branch is a project() of its own in the
-# query, p0, p1 and so on, with its path and branch passed as variables, so
-# that nothing in them is read as GraphQL. It sets gitlab_pulls's line for
-# each, in its lines, reading its wts for the worktree's folder, and
-# FORGE_SIGN_IN and FORGE_CALL_WHY when the call fails as a whole.
-#   gitlab_ask <a folder for glab's answers> <ask>...
+# One call to the GitLab at the host given, for the branches given, as
+# gitlab_pulls's asks: the line's number, the host, the project's full path
+# and the branch, with the unit separator between them. Each branch is a
+# project() of its own in the query, p0, p1 and so on, with its path and
+# branch passed as variables, so that nothing in them is read as GraphQL.
+# It sets gitlab_pulls's line for each, in its lines, reading its wts for
+# the worktree's folder, and FORGE_SIGN_IN, FORGE_CALL_WHY and
+# FORGE_SIGN_IN_WITH when the call fails as a whole. When GitLab answers
+# that a field or an argument the query names is not in its schema, it asks
+# the host's version, once, and a host older than GITLAB_MIN_VERSION fails
+# every line, naming its version and the one ocnus needs (gitlab_old), so
+# that none is read as what GitLab says of its merge request.
+#   gitlab_ask <a folder for glab's answers> <host> <ask>...
 gitlab_ask() {
-  local scratch=$1 sep=$'\x1f' ask i path branch n=0 at=() paths=() args=() vars='' body='' code=0 why answer line
+  local scratch=$1 host=$2 sep=$'\x1f' ask i path branch n=0 at=() paths=() args=() vars='' body='' code=0
+  local why answer line login=''
   local fields='nodes { webUrl state conflicts mergeStatusEnum diffHeadSha targetBranch headPipeline { status } } } repository { rootRef }'
-  shift
+  shift 2
   for ask in "$@"; do
-    IFS=$sep read -r i path branch <<< "$ask"
+    IFS=$sep read -r i _ path branch <<< "$ask"
     at+=("$i") paths+=("$path")
     lines[i]="failed ${wts[i]##*/}: its answer could not be read"
     vars="$vars, \$p$n: ID!, \$b$n: String!"
@@ -233,7 +361,7 @@ gitlab_ask() {
     args+=(-f "p$n=$path" -f "b$n=$branch")
     n=$((n + 1))
   done
-  glab api graphql --hostname "$GITLAB_HOST" -f "query=query(${vars#, }) {$body }" "${args[@]}" \
+  glab api graphql --hostname "$host" -f "query=query(${vars#, }) {$body }" "${args[@]}" \
     > "$scratch/answer" 2> "$scratch/err" < /dev/null || code=$?
   if answer=$(jq -rn --argjson n "$n" "$GITLAB_READ" "$scratch/answer" 2>/dev/null); then
     n=0
@@ -241,7 +369,7 @@ gitlab_ask() {
       [ "$n" -lt "${#at[@]}" ] || break
       i=${at[n]}
       case $line in
-        missing) lines[i]="failed ${wts[i]##*/}: GitLab cannot find ${paths[n]}, or glab's sign-in cannot see it. Check the repo's path in the worktree's origin, or sign glab in with: glab auth login" ;;
+        missing) lines[i]="failed ${wts[i]##*/}: $(gitlab_at "$host") cannot find ${paths[n]}, or glab's sign-in cannot see it. Check the repo's path in the worktree's origin, or sign glab in with: $(gitlab_login "$host")" ;;
         'failed '*) lines[i]="failed ${wts[i]##*/}: ${line#failed }" ;;
         'below '*) lines[i]=$(gitlab_landed "${wts[i]}" ${line#below }) ;;
         *) lines[i]=$line ;;
@@ -252,9 +380,78 @@ gitlab_ask() {
   fi
   why=$(gitlab_said "$scratch/err")
   [ "$code" != 0 ] || why='its answer could not be read'
-  if gitlab_signed_out "$scratch/err"; then FORGE_SIGN_IN=1; fi
+  if gitlab_signed_out "$scratch/err"; then
+    if [ "$host" != "$GITLAB_COM" ]; then
+      why="$(gitlab_at "$host") refused glab's sign-in: $why"
+      login=$(gitlab_login "$host")
+    fi
+    # The first refused sign-in is the one status names, whatever failed
+    # before it.
+    if [ "$FORGE_SIGN_IN" = 0 ]; then
+      FORGE_SIGN_IN=1 FORGE_CALL_WHY=$why FORGE_SIGN_IN_WITH=$login
+    fi
+    [ -z "$login" ] || why="$why. Sign glab in with: $login"
+  elif gitlab_unknown "$scratch/err" "$scratch/answer" && gitlab_old "$host"; then
+    why=$GITLAB_OLD_WHY
+  fi
   [ -n "$FORGE_CALL_WHY" ] || FORGE_CALL_WHY=$why
   for i in "${at[@]}"; do lines[i]="failed ${wts[i]##*/}: $why"; done
+}
+
+# Whether GitLab answered, in the files given, what glab said and the
+# answer it printed, that the query names a field, an argument or a value
+# its schema does not have, as an older GitLab does: Field '<name>' doesn't
+# exist on type '<type>', Field '<name>' doesn't accept argument '<name>',
+# or Argument '<name>' on Field '<name>' has an invalid value.
+#   gitlab_unknown <file>...
+gitlab_unknown() {
+  grep -qE "doesn't exist on type|doesn't accept argument|has an invalid value" "$@" 2>/dev/null
+}
+
+# The version of the GitLab at the host given, in GITLAB_VERSION, as GitLab
+# gives it, such as 16.11.2-ee, by `glab api --hostname <host> version`,
+# GitLab's REST /version, which answers {"version":"16.11.2-ee",...}. It
+# fails when glab fails, or the answer holds no version that starts with
+# <major>.<minor>.
+#   gitlab_version <host>
+GITLAB_VERSION=''
+gitlab_version() {
+  local out re='^[0123456789]{1,6}\.[0123456789]{1,6}'
+  GITLAB_VERSION=''
+  out=$(glab api --hostname "$1" version 2>/dev/null </dev/null) || return 1
+  GITLAB_VERSION=$(jq -r '.version // empty | strings' <<< "$out" 2>/dev/null) || GITLAB_VERSION=''
+  GITLAB_VERSION=${GITLAB_VERSION//[[:cntrl:]]/ }
+  [[ $GITLAB_VERSION =~ $re ]] || { GITLAB_VERSION=''; return 1; }
+}
+
+# Whether a version, as GitLab gives it, is older than GITLAB_MIN_VERSION, by
+# its major and minor version. It fails for one that does not start with
+# <major>.<minor>.
+#   gitlab_older <version>
+gitlab_older() {
+  local re='^([0123456789]{1,6})\.([0123456789]{1,6})' major minor least_major least_minor
+  [[ $GITLAB_MIN_VERSION =~ $re ]] || return 1
+  least_major=$((10#${BASH_REMATCH[1]})) least_minor=$((10#${BASH_REMATCH[2]}))
+  [[ $1 =~ $re ]] || return 1
+  major=$((10#${BASH_REMATCH[1]})) minor=$((10#${BASH_REMATCH[2]}))
+  if [ "$major" -ne "$least_major" ]; then
+    [ "$major" -lt "$least_major" ]
+    return
+  fi
+  [ "$minor" -lt "$least_minor" ]
+}
+
+# Whether the GitLab at the host given is older than ocnus needs, by its
+# version (gitlab_version): GITLAB_OLD_WHY says so then, naming its version
+# and the one ocnus needs. It fails when the host is new enough, or its
+# version cannot be read, so that a host is never held to be old on a guess.
+#   gitlab_old <host>
+GITLAB_OLD_WHY=''
+gitlab_old() {
+  GITLAB_OLD_WHY=''
+  gitlab_version "$1" || return 1
+  gitlab_older "$GITLAB_VERSION" || return 1
+  GITLAB_OLD_WHY="GitLab at $1 is $GITLAB_VERSION; ocnus needs $GITLAB_MIN_VERSION or later"
 }
 
 # A merge request merged into another branch than the default branch, as
@@ -275,34 +472,40 @@ gitlab_landed() {
   fi
 }
 
-# A merge request's URL, https://gitlab.com/<path>/-/merge_requests/<iid>:
-# GITLAB_PULL_PATH and FORGE_PULL_REPO are the project's full path, and
-# GITLAB_PULL_IID and FORGE_PULL_NUMBER its iid, its number in the project
-# (forge_pull). It fails for any other URL.
+# A merge request's URL, https://<host>[:<port>]/<path>/-/merge_requests/<iid>,
+# on gitlab.com or on a GitLab of your own: GITLAB_PULL_HOST is its host, in
+# lower case, with its port (gitlab_host_at), which every operation that
+# takes the URL asks, GITLAB_PULL_PATH and FORGE_PULL_REPO are the project's
+# full path, and GITLAB_PULL_IID and FORGE_PULL_NUMBER its iid, its number
+# in the project (forge_pull). It fails for any other URL.
 #   gitlab_pull <URL>
-GITLAB_PULL_PATH='' GITLAB_PULL_IID=''
+GITLAB_PULL_HOST='' GITLAB_PULL_PATH='' GITLAB_PULL_IID=''
 gitlab_pull() {
-  local re='^https://gitlab\.com/([^[:space:]]+)/-/merge_requests/([0-9]+)$' path iid
-  GITLAB_PULL_PATH='' GITLAB_PULL_IID='' FORGE_PULL_REPO='' FORGE_PULL_NUMBER=''
+  local re='^https://([^/@[:space:]]+)/([^[:space:]]+)/-/merge_requests/([0123456789]+)$' where path iid
+  GITLAB_PULL_HOST='' GITLAB_PULL_PATH='' GITLAB_PULL_IID='' FORGE_PULL_REPO='' FORGE_PULL_NUMBER=''
   [[ $1 =~ $re ]] || return 1
   # Kept before gitlab_path_ok, whose own match sets BASH_REMATCH again.
-  path=${BASH_REMATCH[1]} iid=${BASH_REMATCH[2]}
+  where=${BASH_REMATCH[1]} path=${BASH_REMATCH[2]} iid=${BASH_REMATCH[3]}
+  gitlab_host_at "$where" || return 1
   gitlab_path_ok "$path" || return 1
-  GITLAB_PULL_PATH=$path GITLAB_PULL_IID=$iid
+  GITLAB_PULL_HOST=$GITLAB_AT GITLAB_PULL_PATH=$path GITLAB_PULL_IID=$iid
   FORGE_PULL_REPO=$GITLAB_PULL_PATH FORGE_PULL_NUMBER=$GITLAB_PULL_IID
 }
 
-# Run glab with the arguments given, with nothing on its stdin: what it
-# prints goes into GITLAB_OUT, but with --print first it goes straight to
-# stdout. When glab fails, FORGE_WHY is the first line it said that is not
-# blank (gitlab_said), and how to sign glab in when GitLab refused its
-# sign-in (gitlab_signed_out).
-#   gitlab_glab [--print] <glab's arguments>...
+# Run glab with the arguments given, for the GitLab at the host given, with
+# nothing on its stdin: what it prints goes into GITLAB_OUT, but with
+# --print first it goes straight to stdout. When glab fails, FORGE_WHY is
+# the first line it said that is not blank (gitlab_said), and how to sign
+# glab in to that host when it refused glab's sign-in (gitlab_signed_out).
+# The host is for those words alone: the arguments name it to glab.
+#   gitlab_glab [--print] <host> <glab's arguments>...
 GITLAB_OUT=''
 gitlab_glab() {
-  local err print=0
+  local err print=0 host
   GITLAB_OUT='' FORGE_WHY=''
   if [ "${1:-}" = --print ]; then print=1; shift; fi
+  host=$1
+  shift
   err=$(mktemp) || { FORGE_WHY='could not make a file for what glab says'; return 1; }
   if [ "$print" = 1 ]; then
     if glab "$@" 2>"$err" </dev/null; then rm -f "$err"; return 0; fi
@@ -312,51 +515,83 @@ gitlab_glab() {
   fi
   FORGE_WHY=$(gitlab_said "$err")
   if gitlab_signed_out "$err"; then
-    FORGE_WHY="$FORGE_WHY: GitLab refused glab's sign-in. Sign glab in with: glab auth login"
+    FORGE_WHY="$FORGE_WHY: $(gitlab_at "$host") refused glab's sign-in. Sign glab in with: $(gitlab_login "$host")"
   fi
   rm -f "$err"
   return 1
 }
 
-# One GraphQL call to GitLab, by `glab api graphql`: the query, then its
-# variables, each as glab takes it, -f <name>=<text>, or -F <name>=@<file>
-# for one read from a file. GitLab's answer goes into GITLAB_OUT. It fails
-# with why in FORGE_WHY, glab's words, when glab fails, as when GitLab
-# answers with an error, which glab prints as its words, or when the answer
-# holds no data.
-#   gitlab_query <query> [-f <name>=<text> | -F <name>=@<file>]...
+# One GraphQL call to the GitLab at the host given, by `glab api graphql
+# --hostname <host>`: the query, then its variables, each as glab takes it,
+# -f <name>=<text>, or -F <name>=@<file> for one read from a file. GitLab's
+# answer goes into GITLAB_OUT. It fails with why in FORGE_WHY, glab's words,
+# when glab fails, as when GitLab answers with an error, which glab prints
+# as its words, or when the answer holds no data.
+#   gitlab_query <host> <query> [-f <name>=<text> | -F <name>=@<file>]...
 gitlab_query() {
-  local query=$1
-  shift
-  gitlab_glab api graphql --hostname "$GITLAB_HOST" -f "query=$query" "$@" || return 1
+  local host=$1 query=$2
+  shift 2
+  gitlab_glab "$host" api graphql --hostname "$host" -f "query=$query" "$@" || return 1
   if [ "$(jq -r '.data | type' <<< "$GITLAB_OUT" 2>/dev/null)" != object ]; then
     FORGE_WHY="GitLab's answer could not be read"
     return 1
   fi
 }
 
-# Why a project GitLab answered null for failed, as GITLAB_READ's missing.
-#   gitlab_missing <path>
+# Why a project the GitLab at a host answered null for failed, as
+# GITLAB_READ's missing.
+#   gitlab_missing <path> <host>
 gitlab_missing() {
-  FORGE_WHY="GitLab cannot find $1, or glab's sign-in cannot see it. Check the repo's path in its origin, or sign glab in with: glab auth login"
+  FORGE_WHY="$(gitlab_at "$2") cannot find $1, or glab's sign-in cannot see it. Check the repo's path in its origin, or sign glab in with: $(gitlab_login "$2")"
 }
 
-# Whether glab is signed in to gitlab.com, by `glab api user`, which GitLab
-# refuses with 401 Unauthorized when glab has no token or GitLab refuses the
-# one it has (forge_auth). FORGE_WHY is the first line glab said that is not
-# blank, as "401 Unauthorized (HTTP 401)".
-#   gitlab_auth
+# Whether glab is signed in to the GitLab of each worktree given, the host
+# of its origin (gitlab_repo), each host once, by `glab api --hostname <host>
+# user`, which GitLab refuses with 401 Unauthorized when glab has no token
+# for it or GitLab refuses the one it has (forge_auth). A worktree whose
+# origin is not on GitLab is left for forge_repo to name, and with none on
+# GitLab it asks gitlab.com. It fails at the first host that is not signed
+# in, with FORGE_WHY the first line glab said that is not blank, as "401
+# Unauthorized (HTTP 401)": for a host but gitlab.com, it names the host,
+# and FORGE_SIGN_IN_WITH is the command that signs glab in to it, glab auth
+# login --hostname <host>. Each host but gitlab.com, signed in, is asked its
+# version too (gitlab_old), and one older than GITLAB_MIN_VERSION fails it
+# with 2, FORGE_WHY naming its version and the one ocnus needs.
+#   gitlab_auth [<worktree>...]
 gitlab_auth() {
-  local err
-  FORGE_WHY=''
-  err=$(mktemp) || { FORGE_WHY='could not make a file for what glab says'; return 1; }
-  if glab api --hostname "$GITLAB_HOST" user >/dev/null 2>"$err" </dev/null; then
+  local wt err host hosts=()
+  FORGE_WHY='' FORGE_SIGN_IN_WITH=''
+  for wt in "$@"; do
+    gitlab_repo "$wt" || continue
+    # A host holds no space (gitlab_host_at).
+    case " ${hosts[*]-} " in
+      *" $GITLAB_REPO_HOST "*) ;;
+      *) hosts+=("$GITLAB_REPO_HOST") ;;
+    esac
+  done
+  [ "${#hosts[@]}" -gt 0 ] || hosts=("$GITLAB_COM")
+  for host in "${hosts[@]}"; do
+    err=$(mktemp) || { FORGE_WHY='could not make a file for what glab says'; return 1; }
+    if ! glab api --hostname "$host" user >/dev/null 2>"$err" </dev/null; then
+      FORGE_WHY=$(gitlab_said "$err")
+      if [ "$host" != "$GITLAB_COM" ]; then
+        if gitlab_signed_out "$err"; then
+          FORGE_WHY="$(gitlab_at "$host") refused glab's sign-in: $FORGE_WHY"
+        else
+          FORGE_WHY="$(gitlab_at "$host") could not be asked: $FORGE_WHY"
+        fi
+        FORGE_SIGN_IN_WITH=$(gitlab_login "$host")
+      fi
+      rm -f "$err"
+      return 1
+    fi
     rm -f "$err"
-    return 0
-  fi
-  FORGE_WHY=$(gitlab_said "$err")
-  rm -f "$err"
-  return 1
+    [ "$host" != "$GITLAB_COM" ] || continue
+    if gitlab_old "$host"; then
+      FORGE_WHY=$GITLAB_OLD_WHY
+      return 2
+    fi
+  done
 }
 
 # The default branch of a worktree's project on GitLab, its repository's
@@ -366,14 +601,16 @@ gitlab_auth() {
 gitlab_default() {
   FORGE_DEFAULT=''
   gitlab_repo "$1" || return 1
-  gitlab_query 'query($p: ID!) { project(fullPath: $p) { repository { rootRef } } }' -f "p=$GITLAB_PATH" || return 1
+  gitlab_query "$GITLAB_REPO_HOST" 'query($p: ID!) { project(fullPath: $p) { repository { rootRef } } }' -f "p=$GITLAB_PATH" ||
+    return 1
   if [ "$(jq -r '.data.project | type' <<< "$GITLAB_OUT" 2>/dev/null)" != object ]; then
-    gitlab_missing "$GITLAB_PATH"
+    gitlab_missing "$GITLAB_PATH" "$GITLAB_REPO_HOST"
     return 1
   fi
   FORGE_DEFAULT=$(jq -r '.data.project.repository.rootRef // empty | strings' <<< "$GITLAB_OUT" 2>/dev/null) ||
     FORGE_DEFAULT=''
-  [ -n "$FORGE_DEFAULT" ] || { FORGE_WHY="GitLab gave no default branch for $GITLAB_PATH, as for a project with no commits"; return 1; }
+  [ -n "$FORGE_DEFAULT" ] ||
+    { FORGE_WHY="$(gitlab_at "$GITLAB_REPO_HOST") gave no default branch for $GITLAB_PATH, as for a project with no commits"; return 1; }
 }
 
 # The newest merge request from a branch of a worktree's project on GitLab,
@@ -385,10 +622,10 @@ gitlab_newest() {
   FORGE_URL=''
   [ "${3:-}" != open ] || state=' state: opened,'
   gitlab_repo "$1" || return 1
-  gitlab_query "query(\$p: ID!, \$b: String!) { project(fullPath: \$p) { mergeRequests(sourceBranches: [\$b],$state sort: CREATED_DESC, first: 1) { nodes { webUrl } } } }" \
+  gitlab_query "$GITLAB_REPO_HOST" "query(\$p: ID!, \$b: String!) { project(fullPath: \$p) { mergeRequests(sourceBranches: [\$b],$state sort: CREATED_DESC, first: 1) { nodes { webUrl } } } }" \
     -f "p=$GITLAB_PATH" -f "b=$2" || return 1
   if [ "$(jq -r '.data.project | type' <<< "$GITLAB_OUT" 2>/dev/null)" != object ]; then
-    gitlab_missing "$GITLAB_PATH"
+    gitlab_missing "$GITLAB_PATH" "$GITLAB_REPO_HOST"
     return 1
   fi
   FORGE_URL=$(jq -r '.data.project.mergeRequests.nodes[0].webUrl // empty | strings' <<< "$GITLAB_OUT" 2>/dev/null) ||
@@ -416,25 +653,28 @@ gitlab_changed() {
 # description and the target branch, and else mergeRequestCreate opens one,
 # which is not a draft unless its title says so. The description is read
 # from its file by glab (-F), so that the shell runs nothing in it.
+# Both go to the host of the worktree's origin.
 #   gitlab_open <worktree> <base> <head> <title> <a file with the description>
 gitlab_open() {
-  local base=$2 head=$3 title=$4 body=$5 url path
+  local base=$2 head=$3 title=$4 body=$5 url path host
   gitlab_newest "$1" "$head" open || return 1
-  url=$FORGE_URL path=$GITLAB_PATH FORGE_URL=''
+  url=$FORGE_URL path=$GITLAB_PATH host=$GITLAB_REPO_HOST FORGE_URL=''
   if [ -n "$url" ]; then
-    gitlab_pull "$url" || { FORGE_WHY="GitLab gave $url for the open merge request on $head, which is not a merge request's link"; return 1; }
-    gitlab_query 'mutation($p: ID!, $i: String!, $t: String!, $b: String!, $d: String!) { mergeRequestUpdate(input: {projectPath: $p, iid: $i, title: $t, targetBranch: $b, description: $d}) { mergeRequest { webUrl } errors } }' \
+    gitlab_pull "$url" ||
+      { FORGE_WHY="$(gitlab_at "$host") gave $url for the open merge request on $head, which is not a merge request's link"; return 1; }
+    gitlab_query "$host" 'mutation($p: ID!, $i: String!, $t: String!, $b: String!, $d: String!) { mergeRequestUpdate(input: {projectPath: $p, iid: $i, title: $t, targetBranch: $b, description: $d}) { mergeRequest { webUrl } errors } }' \
       -f "p=$path" -f "i=$GITLAB_PULL_IID" -f "t=$title" -f "b=$base" -F "d=@$body" || return 1
     gitlab_changed mergeRequestUpdate || return 1
     FORGE_URL=$url
     return 0
   fi
-  gitlab_query 'mutation($p: ID!, $s: String!, $b: String!, $t: String!, $d: String!) { mergeRequestCreate(input: {projectPath: $p, sourceBranch: $s, targetBranch: $b, title: $t, description: $d}) { mergeRequest { webUrl } errors } }' \
+  gitlab_query "$host" 'mutation($p: ID!, $s: String!, $b: String!, $t: String!, $d: String!) { mergeRequestCreate(input: {projectPath: $p, sourceBranch: $s, targetBranch: $b, title: $t, description: $d}) { mergeRequest { webUrl } errors } }' \
     -f "p=$path" -f "s=$head" -f "b=$base" -f "t=$title" -F "d=@$body" || return 1
   gitlab_changed mergeRequestCreate || return 1
   FORGE_URL=$(jq -r '.data.mergeRequestCreate.mergeRequest.webUrl // empty | strings' <<< "$GITLAB_OUT" 2>/dev/null) ||
     FORGE_URL=''
-  gitlab_pull "$FORGE_URL" || { FORGE_URL=''; FORGE_WHY="GitLab opened a merge request on $head, but gave no link to it"; return 1; }
+  gitlab_pull "$FORGE_URL" ||
+    { FORGE_URL=''; FORGE_WHY="$(gitlab_at "$host") opened a merge request on $head, but gave no link to it"; return 1; }
 }
 
 # One merge request, in forge_view's shape: its state, open for opened and
@@ -446,14 +686,14 @@ gitlab_view() {
   local line
   FORGE_WHY=''
   gitlab_pull "$1" || { FORGE_WHY="$1 is not a merge request on GitLab"; return 1; }
-  gitlab_query 'query($p: ID!, $i: String!) { project(fullPath: $p) { mergeRequest(iid: $i) { webUrl title description targetBranch sourceBranch state conflicts commits { nodes { sha } } } } }' \
+  gitlab_query "$GITLAB_PULL_HOST" 'query($p: ID!, $i: String!) { project(fullPath: $p) { mergeRequest(iid: $i) { webUrl title description targetBranch sourceBranch state conflicts commits { nodes { sha } } } } }' \
     -f "p=$GITLAB_PULL_PATH" -f "i=$GITLAB_PULL_IID" || return 1
   if [ "$(jq -r '.data.project | type' <<< "$GITLAB_OUT" 2>/dev/null)" != object ]; then
-    gitlab_missing "$GITLAB_PULL_PATH"
+    gitlab_missing "$GITLAB_PULL_PATH" "$GITLAB_PULL_HOST"
     return 1
   fi
   if [ "$(jq -r '.data.project.mergeRequest | type' <<< "$GITLAB_OUT" 2>/dev/null)" != object ]; then
-    FORGE_WHY="GitLab has no merge request $GITLAB_PULL_IID in $GITLAB_PULL_PATH that glab's sign-in can see"
+    FORGE_WHY="$(gitlab_at "$GITLAB_PULL_HOST") has no merge request $GITLAB_PULL_IID in $GITLAB_PULL_PATH that glab's sign-in can see"
     return 1
   fi
   line=$(jq -c '.data.project.mergeRequest
@@ -466,13 +706,14 @@ gitlab_view() {
 }
 
 # A merge request's diff, as git makes a patch, by `glab mr diff --raw` of
-# its project, named by its whole URL, so that its subgroups are read as
-# GitLab has them (forge_diff).
+# its project, named by its whole URL on the link's host, which is how glab
+# mr takes a host, so that its subgroups are read as GitLab has them
+# (forge_diff).
 #   gitlab_diff <URL>
 gitlab_diff() {
   FORGE_WHY=''
   gitlab_pull "$1" || { FORGE_WHY="$1 is not a merge request on GitLab"; return 1; }
-  gitlab_glab --print mr diff "$GITLAB_PULL_IID" --repo "https://$GITLAB_HOST/$GITLAB_PULL_PATH" --raw
+  gitlab_glab --print "$GITLAB_PULL_HOST" mr diff "$GITLAB_PULL_IID" --repo "https://$GITLAB_PULL_HOST/$GITLAB_PULL_PATH" --raw
 }
 
 # Close a merge request without merging it, by mergeRequestUpdate with
@@ -481,7 +722,7 @@ gitlab_diff() {
 gitlab_close() {
   FORGE_WHY=''
   gitlab_pull "$1" || { FORGE_WHY="$1 is not a merge request on GitLab"; return 1; }
-  gitlab_query 'mutation($p: ID!, $i: String!) { mergeRequestUpdate(input: {projectPath: $p, iid: $i, state: CLOSED}) { mergeRequest { state } errors } }' \
+  gitlab_query "$GITLAB_PULL_HOST" 'mutation($p: ID!, $i: String!) { mergeRequestUpdate(input: {projectPath: $p, iid: $i, state: CLOSED}) { mergeRequest { state } errors } }' \
     -f "p=$GITLAB_PULL_PATH" -f "i=$GITLAB_PULL_IID" || return 1
   gitlab_changed mergeRequestUpdate
 }

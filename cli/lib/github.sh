@@ -591,8 +591,9 @@ github_gh() {
 # when no account is signed in or the token GitHub had for one is no longer
 # good (forge_auth). FORGE_WHY is the first line it said that is a sentence,
 # such as "You are not logged into any GitHub hosts", not a host's name alone,
-# else its first line that is not blank.
-#   github_auth
+# else its first line that is not blank. The worktrees forge_auth gives are
+# not read: gh signs in to GitHub, whatever repo it is asked about.
+#   github_auth [<worktree>...]
 github_auth() {
   local out
   FORGE_WHY=''

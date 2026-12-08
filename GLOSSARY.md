@@ -22,7 +22,7 @@ moves the card in Linear.
 
 ## Forge
 
-The code host the repos are on, where ocnus opens each card's pull requests and its watch sees them merge: GitHub, or GitLab on gitlab.com.
+The code host the repos are on, where ocnus opens each card's pull requests and its watch sees them merge: GitHub, or GitLab, on gitlab.com or a GitLab of your own.
 `ocnus forge` chooses it for the whole install, never both at once, and it is GitHub until chosen otherwise.
 **A pull request** on GitLab is a merge request, GitLab's word for it, which is what ocnus prints there, naming one by its repo's full path and number, as `acme/sub/api!12`.
 The docs, the skills and the prompts say pull request for either.

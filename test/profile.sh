@@ -1625,7 +1625,7 @@ case_forge_is_github_by_default() {
   forge_says github
   jq -e 'has("forge") | not' "$(settings)" >/dev/null || fail "update wrote \"forge\": $(cat "$(settings)")"
   case $("$E" forge) in
-    *'Switch to GitLab, on gitlab.com, with: ocnus forge gitlab'*) ;;
+    *'Switch to GitLab, on gitlab.com or a GitLab of your own, with: ocnus forge gitlab'*) ;;
     *) fail "forge, on GitHub, does not say how to switch to GitLab: $("$E" forge)" ;;
   esac
   case $("$E" help 2>&1) in
@@ -1650,7 +1650,7 @@ case_forge_gitlab_and_github_keep_the_rest() {
   local before out
   before=$(jq -c '{profiles, archive, tests, chain, stack, channel}' "$(settings)")
   out=$("$E" forge gitlab) || fail "forge gitlab exited non-zero: $out"
-  case $out in "The forge is GitLab now: ocnus opens and watches merge requests on gitlab.com with glab"*'Sign glab in with: glab auth login'*) ;;
+  case $out in "The forge is GitLab now: ocnus opens and watches merge requests on GitLab, on gitlab.com or a GitLab of your own, with glab"*'Sign glab in with: glab auth login, and for a GitLab of your own: glab auth login --hostname <its host>'*) ;;
     *) fail "forge gitlab did not say the forge is GitLab, and to sign glab in: $out" ;; esac
   case $out in *'Stacking is on, but slices do not stack on GitLab yet'*) ;; *) fail "forge gitlab, with stacking on, did not say slices do not stack there yet: $out" ;; esac
   [ "$(jq -c '.forge' "$(settings)")" = '"gitlab"' ] || fail "the file does not hold \"forge\": \"gitlab\": $(cat "$(settings)")"

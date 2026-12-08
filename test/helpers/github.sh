@@ -833,9 +833,13 @@ merges_alive() {
 }
 # The watch's pass $1 seconds ago could not ask GitHub: $2 is sign-in when gh
 # needs signing in, else failed, and $3 is gh's words, as a pass leaves them
-# in merges/.gh for `status`.
-#   merges_gh <age> <sign-in|failed> <gh's words>
+# in merges/.gh for `status`, with $4, when it is given, on the line after:
+# the command that signs the forge's tool in, as for a GitLab of your own.
+#   merges_gh <age> <sign-in|failed> <gh's words> [<the command that signs it in>]
 merges_gh() {
   mkdir -p "$HOME/.config/ocnus/merges"
-  printf '%s %s %s\n' "$(($(date +%s) - $1))" "$2" "$3" > "$HOME/.config/ocnus/merges/.gh"
+  {
+    printf '%s %s %s\n' "$(($(date +%s) - $1))" "$2" "$3"
+    if [ -n "${4:-}" ]; then printf '%s\n' "$4"; fi
+  } > "$HOME/.config/ocnus/merges/.gh"
 }

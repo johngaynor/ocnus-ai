@@ -1110,9 +1110,9 @@ case_task_merges_asks_about_15_worktrees_a_call_on_gitlab() {
 # a sign-in for status, naming glab auth login. A project GitLab answers
 # null for, as one it cannot find or glab's sign-in cannot see, fails that
 # project's line alone, saying so, and how to fix it, and another card is
-# seen as GitLab has it. A worktree whose origin is not on gitlab.com fails
-# its own line, saying so. None of them is marked merged or closed, and
-# nothing is recorded.
+# seen as GitLab has it. A worktree whose origin is not on GitLab, as one on
+# github.com, fails its own line, saying so. None of them is marked merged or
+# closed, and nothing is recorded.
 case_task_merges_says_what_gitlab_could_not_answer() {
   gitlab_demo api web
   herdr_as stopped
@@ -1148,14 +1148,147 @@ case_task_merges_says_what_gitlab_could_not_answer() {
   abc1_saw "failed web: GitLab cannot find acme/sub/web, or glab's sign-in cannot see it. Check the repo's path in the worktree's origin, or sign glab in with: glab auth login" 'no project'
   card_saw demo ABC-2 open 'ABC-2, beside a project GitLab cannot find'
   no_gh_left 'no project'
-  git -C "$HOME/Dev/web" remote set-url origin https://gitlab.example.com/acme/web.git
+  git -C "$HOME/Dev/web" remote set-url origin https://github.com/acme/web.git
   merges_reset
   glab_reset
   merges --once
-  abc1_saw 'failed web: its origin, https://gitlab.example.com/acme/web.git, is not on gitlab.com' 'not on gitlab.com'
+  abc1_saw 'failed web: its origin, https://github.com/acme/web.git, is not on GitLab' 'not on GitLab'
   [ "$(glab_calls)" = 'graphql acme/sub/api:feat/abc-1-x acme/sub/api:feat/abc-2-y' ] ||
-    fail "asked GitLab about a worktree whose origin is not on gitlab.com: $(glab_calls)"
+    fail "asked GitLab about a worktree whose origin is not on GitLab: $(glab_calls)"
   nothing_recorded 'what GitLab could not answer' "$before"
+}
+
+# --- tasks: ocnus's watch on a GitLab of your own -----------------------------
+
+GL_OWN_API=https://gitlab.example.com/team/sub/api/-/merge_requests/7
+GL_OWN_WEB=https://gitlab.example.com/team/sub/web/-/merge_requests/8
+
+# With the forge on GitLab, a card in a repo whose origin is on a GitLab of
+# your own, over SSH, as git@gitlab.example.com:team/sub/api.git, goes from
+# open to merged as on gitlab.com. Each call goes to that host, with
+# --hostname gitlab.example.com, asking about the project by its full path,
+# and the pass that sees its merge request merged records the merge, as
+# merged on GitLab, seen by ocnus's watch, and finishes the task.
+case_task_merges_records_a_merge_on_a_gitlab_of_your_own() {
+  gitlab_demo api
+  herdr_as stopped
+  on_gitlab "$HOME/Dev/api" git@gitlab.example.com:team/sub/api.git
+  local before
+  before=$(abc1_rows)
+  glab_reset
+  glab_answers gitlab.example.com_team_sub_api \
+    "$(mr_answer opened "$GL_OWN_API" 600 false SUCCESS)" "$(mr_answer merged "$GL_OWN_API" 600)"
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "with it opened, exited $MERGES_CODE: $MERGES_OUT"
+  abc1_saw ready 'opened, its pipeline passed'
+  nothing_recorded 'opened' "$before"
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "with it merged, exited $MERGES_CODE: $MERGES_OUT"
+  merge_recorded_once 'merged on a GitLab of your own'
+  [ "$(store_q "select answer from handoffs where card = 'ABC-1' and status = 'answered'")" = \
+    "merged on GitLab, seen by ocnus's watch" ] || fail "recorded another answer: $(store_q 'select * from handoffs')"
+  [ "$(store_q "select summary from handoffs where card = 'ABC-1' and next = 'merged'")" = \
+    "Merged on GitLab: $GL_OWN_API. Recorded by ocnus's watch." ] ||
+    fail "the merge does not name the merge request on its host: $(store_q "select summary from handoffs where next = 'merged'")"
+  task_finished 'merged on a GitLab of your own'
+  [ "$(glab_calls)" = '--hostname gitlab.example.com graphql team/sub/api:feat/abc-1-x
+--hostname gitlab.example.com graphql team/sub/api:feat/abc-1-x' ] ||
+    fail "did not ask the GitLab of the repo's origin alone: $(glab_calls)"
+}
+
+# With the forge on GitLab, worktrees on gitlab.com and on a GitLab of your
+# own are asked in a call for each host: gitlab.com's as it always was, and
+# the other's with --hostname. With that host refusing glab's token, its
+# lines alone fail, naming the host and the command that signs glab in to
+# it, glab auth login --hostname <host>, and so does the pass, and what it
+# leaves for status: a card on gitlab.com in the same pass is seen as GitLab
+# has it. Nothing is recorded.
+case_task_merges_asks_each_gitlab_in_calls_of_its_own() {
+  gitlab_demo api web
+  herdr_as stopped
+  on_gitlab "$HOME/Dev/web" https://gitlab.example.com/team/sub/web.git
+  card_waits_in demo ABC-2 abc-2-y api
+  local before answer
+  before=$(abc1_rows)
+  answer=$(mr_on feat/abc-1-x "$(mr_answer opened "$GL_API" 600 false SUCCESS)" |
+    jq -c --argjson c "$(mr_on feat/abc-2-y "$(mr_answer opened https://gitlab.com/acme/sub/api/-/merge_requests/9 600)")" '. + $c')
+  glab_reset
+  glab_answers acme_sub_api "$answer"
+  glab_answers gitlab.example.com_team_sub_web "$(mr_answer opened "$GL_OWN_WEB" 600 false SUCCESS)"
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "with both hosts answering, exited $MERGES_CODE: $MERGES_OUT"
+  [ "$(glab_calls)" = 'graphql acme/sub/api:feat/abc-1-x acme/sub/api:feat/abc-2-y
+--hostname gitlab.example.com graphql team/sub/web:feat/abc-1-x' ] ||
+    fail "did not ask each host in a call of its own: $(glab_calls)"
+  abc1_saw ready 'ABC-1, on both hosts'
+  card_saw demo ABC-2 open 'ABC-2, on gitlab.com'
+  no_gh_left 'both hosts answered'
+
+  merges_reset
+  glab_reset
+  glab_answers acme_sub_api "$answer"
+  glab_answers gitlab.example.com_team_sub_web "$(mr_answer merged "$GL_OWN_WEB" 600)"
+  glab_signed_out gitlab.example.com
+  merges --once
+  abc1_saw "failed web: GitLab at gitlab.example.com refused glab's sign-in: Invalid token. Sign glab in with: glab auth login --hostname gitlab.example.com" \
+    'that host signed out'
+  card_saw demo ABC-2 open 'ABC-2, on gitlab.com, beside a host signed out'
+  gh_left sign-in "GitLab at gitlab.example.com refused glab's sign-in: Invalid token" 'that host signed out'
+  [ "$(sed -n 2p "$HOME/.config/ocnus/merges/.gh")" = 'glab auth login --hostname gitlab.example.com' ] ||
+    fail "did not leave status the command that signs glab in to that host: $(cat "$HOME/.config/ocnus/merges/.gh")"
+  case $MERGES_OUT in
+    *"ocnus: glab needs signing in: GitLab at gitlab.example.com refused glab's sign-in: Invalid token, so the merge requests there cannot be seen. Sign in with: glab auth login --hostname gitlab.example.com"*) ;;
+    *) fail "the pass did not say to sign glab in to that host: $MERGES_OUT" ;;
+  esac
+  nothing_recorded 'that host signed out' "$before"
+}
+
+# With the forge on GitLab, a GitLab of your own older than ocnus needs
+# answers the watch's query with an error for a field its schema does not
+# have. The pass then asks the host its version, once, and fails each line
+# of that call, naming the version and the one ocnus needs, whatever it says
+# of the merge requests: none is marked merged or closed, even one merged
+# there, and the merge requests the last pass saw, for task asks, are kept.
+# A GitLab new enough that fails so all the same keeps GitLab's words. An
+# SSH origin's port is not the host's: both repos are asked in one call.
+case_task_merges_names_the_version_a_gitlab_of_your_own_needs() {
+  gitlab_demo api web
+  herdr_as stopped
+  on_gitlab "$HOME/Dev/api" git@gitlab.example.com:team/sub/api.git
+  on_gitlab "$HOME/Dev/web" ssh://git@GitLab.Example.com:2222/team/sub/web.git
+  local before pulls f=$HOME/.config/ocnus/merges/demo/ABC-1.pulls
+  before=$(abc1_rows)
+  glab_reset
+  glab_answers gitlab.example.com_team_sub_api "$(mr_answer opened "$GL_OWN_API" 600)"
+  glab_answers gitlab.example.com_team_sub_web "$(mr_answer opened "$GL_OWN_WEB" 600)"
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "with both opened, exited $MERGES_CODE: $MERGES_OUT"
+  abc1_saw open 'both opened, on a GitLab new enough'
+  [ "$(glab_calls)" = '--hostname gitlab.example.com graphql team/sub/api:feat/abc-1-x team/sub/web:feat/abc-1-x' ] ||
+    fail "did not ask both repos in one call to their host, and nothing else: $(glab_calls)"
+  pulls=$(cat "$f" 2>/dev/null) || fail "left no merge requests for task asks"
+
+  merges_reset
+  glab_reset
+  glab_answers gitlab.example.com_team_sub_api "$(mr_answer merged "$GL_OWN_API" 600)"
+  glab_answers gitlab.example.com_team_sub_web "$(mr_answer closed "$GL_OWN_WEB" 600)"
+  glab_old_at gitlab.example.com
+  glab_version_at gitlab.example.com 13.12.0
+  merges --once
+  abc1_saw 'failed api: GitLab at gitlab.example.com is 13.12.0; ocnus needs 15.6 or later' 'a GitLab too old'
+  [ "$(glab_calls)" = '--hostname gitlab.example.com graphql team/sub/api:feat/abc-1-x team/sub/web:feat/abc-1-x
+--hostname gitlab.example.com api version' ] || fail "did not ask the host's version once: $(glab_calls)"
+  [ "$(cat "$f" 2>/dev/null)" = "$pulls" ] || fail "changed the merge requests the last pass saw: $(cat "$f" 2>/dev/null)"
+  gh_left failed 'GitLab at gitlab.example.com is 13.12.0; ocnus needs 15.6 or later' 'a GitLab too old'
+  nothing_recorded 'a GitLab too old' "$before"
+
+  merges_reset
+  glab_reset
+  glab_old_at gitlab.example.com
+  glab_version_at gitlab.example.com 16.11.2-ee
+  merges --once
+  abc1_saw "failed api: Field 'mergeStatusEnum' doesn't exist on type 'MergeRequest'" 'a GitLab new enough, failing all the same'
+  nothing_recorded 'a GitLab new enough, failing all the same' "$before"
 }
 
 # The forge is not switched while a card waits on its merge: ocnus's watch
