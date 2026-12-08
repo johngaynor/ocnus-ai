@@ -2,7 +2,7 @@
 
 Each space has one or more Brainstorm chats: Claude chats of its own, each its own conversation, outside the card flow, where you think out loud, ask about the space's code, have every card searched for one that exists already, have an idea made into a Linear card, have any card changed, commented on or related to others, and have a card started.
 On the `vibe` layout they are in the chat place, under the card list, as a row of tabs, and you type to the one that shows and read its answers there.
-Beside them, each space has one or more Orchestrate chats, which say what is stuck in the space and why, and close, resume or restart a card's session and answer its agent when you tell them to, and two pills over the row, Brainstorm and Orchestrate, pick which kind's row shows (see [Tasks: the Orchestrate chat](the-orchestrate-chat.md)).
+Beside them, each space has one or more Orchestrate chats, which say what is stuck in the space and why, and close, resume or restart a card's session and answer its agent when you tell them to or say yes to what they offer, and two pills over the row, Brainstorm and Orchestrate, pick which kind's row shows (see [Tasks: the Orchestrate chat](the-orchestrate-chat.md)).
 The Dashboard has Brainstorm chats of its own, which are no space's: each knows every space, and makes a card in the space you say (see [The Dashboard's chats](#the-dashboards-chats)).
 It has Orchestrate chats of its own beside them, under the same two pills, which say what is stuck in every space (see [The Dashboard's Orchestrate chats](the-orchestrate-chat.md#the-dashboards-orchestrate-chats)).
 

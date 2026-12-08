@@ -12,6 +12,7 @@
   --blocked: #9a6700;
   --done: #1a7f37;
   --problem: #d1242f;
+  --working: #0969da;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -24,11 +25,18 @@
     --blocked: #d29922;
     --done: #3fb950;
     --problem: #f85149;
+    --working: #4493f8;
   }
 }
 
 * {
   box-sizing: border-box;
+}
+
+/* A part the page hides, such as the questions and the cards while a card's
+   view is open, shows nothing, whatever display its own rule gives it. */
+[hidden] {
+  display: none !important;
 }
 
 html {
@@ -66,7 +74,8 @@ h1 {
   color: var(--problem);
 }
 
-main {
+main,
+.column {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -76,11 +85,14 @@ main {
 }
 
 main p,
-main li {
+main li,
+.column p,
+.column li {
   overflow-wrap: anywhere;
 }
 
-.ask {
+.ask,
+.box {
   min-width: 0;
   padding: 12px;
   background: var(--box);
@@ -88,7 +100,8 @@ main li {
   border-radius: 10px;
 }
 
-.ask p {
+.ask p,
+.box p {
   margin: 0 0 6px;
 }
 
@@ -152,4 +165,423 @@ main li {
 .nothing {
   margin: 0;
   color: var(--muted);
+}
+
+/* What answers a question: buttons that wrap onto as many lines as they
+   need, numbered rows and the box for your own words, each as wide as the
+   question, at least 44 pixels high to tap, and at 16 pixels, so that a phone
+   does not zoom in on the box. */
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 0;
+}
+
+.answer,
+.row,
+.words textarea {
+  font: inherit;
+  font-size: 16px;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.answer,
+.row {
+  min-height: 44px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.answer {
+  padding: 8px 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.answer.primary {
+  color: var(--bg);
+  background: var(--fg);
+  border-color: var(--fg);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rows li {
+  display: flex;
+  flex-direction: column;
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px;
+  text-align: left;
+}
+
+.row .n {
+  flex: none;
+  padding: 0 7px;
+  font-size: 14px;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.row .option {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.words {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0 0;
+}
+
+.words textarea {
+  min-height: 64px;
+  padding: 8px 10px;
+  resize: vertical;
+}
+
+.words .answer {
+  align-self: flex-end;
+}
+
+.later {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* The confirm of a merge or of allow from now on, in place of the
+   question's buttons: what it would do, then each pull request or rule it
+   covers, a line each, then Confirm and Cancel. One column, as wide as the
+   question, with long links and rules wrapping, and each link at least 44
+   pixels high, to tap. */
+
+.confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--blocked);
+  border-radius: 8px;
+}
+
+.ask .confirm p {
+  margin: 0;
+}
+
+.confirming {
+  font-weight: 600;
+}
+
+.covers {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.covers a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--fg);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.covers code {
+  font: 14px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.confirm .buttons {
+  margin: 4px 0 0;
+}
+
+.ask .later {
+  margin: 8px 0 0;
+}
+
+.said {
+  color: var(--problem);
+  white-space: pre-wrap;
+}
+
+.status {
+  font-weight: 600;
+}
+
+.status.sending {
+  color: var(--muted);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.status.sent {
+  color: var(--done);
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status.sending {
+    animation: none;
+  }
+}
+
+/* The cards, below the questions: each space under its name, and each card
+   a row as wide as the column, at least 44 pixels high to tap, with its ID
+   and title, then its step, its status in the colour of its mark and how
+   long it has been so. A card built on the card above it starts further
+   in. */
+
+.column h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.part-status {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.part-status.problem {
+  color: var(--problem);
+}
+
+.space-list,
+.space-cards,
+.cards {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.space-list {
+  gap: 16px;
+}
+
+.space-name {
+  margin: 0;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.space-cards p {
+  margin: 0;
+}
+
+.cards {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cards li {
+  display: flex;
+  flex-direction: column;
+}
+
+.card-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font: inherit;
+  font-size: 16px;
+  min-height: 44px;
+  padding: 10px 12px;
+  color: var(--fg);
+  text-align: left;
+  background: var(--box);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.card-row.under {
+  margin-left: 16px;
+}
+
+.card-name,
+.line {
+  overflow-wrap: anywhere;
+}
+
+.card-name .id {
+  font-weight: 600;
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.line .word {
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.word.stuck {
+  color: var(--problem);
+}
+
+.word.needs-human {
+  color: var(--blocked);
+}
+
+.word.ready {
+  color: var(--done);
+}
+
+.word.working {
+  color: var(--working);
+}
+
+/* A card's view, in place of the questions and the cards: Cards, which goes
+   back, the card and where it stands, then a box each for its brief, what
+   its agent did, step by step, and its text from Linear, which keeps its
+   line breaks and wraps long words. */
+
+.opened {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.back {
+  align-self: flex-start;
+}
+
+.answer:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.card-head p,
+.card-title {
+  margin: 0 0 4px;
+}
+
+.card-head .where .space {
+  color: var(--muted);
+}
+
+.card-head .where .id {
+  font-weight: 600;
+}
+
+.card-title {
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+
+.box h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.box h4 {
+  margin: 12px 0 4px;
+  font-size: 15px;
+}
+
+.box-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 6px;
+}
+
+.box-head .answer {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.note {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.label {
+  font-weight: 600;
+}
+
+.under-way {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--working);
+}
+
+.events,
+.comments {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+
+.events .clock,
+.by {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.events .kind {
+  font-weight: 600;
+}
+
+.events .handoff .kind {
+  color: var(--done);
+}
+
+.body {
+  font-size: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.comments {
+  gap: 10px;
+}
+
+.comments .by {
+  margin: 0;
+  font-size: 13px;
 }
