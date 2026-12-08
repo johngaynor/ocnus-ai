@@ -133,7 +133,10 @@ needs_answer() {
 # running, stand-ins for gh and Linear, a Linear key, git's own name and
 # address for the rebases ocnus makes, a catch-up of the watch that has just
 # run, and stacking on, unless $1 is off. ABC-100 was sliced into ABC-101,
-# ABC-102 and ABC-103, each blocked by the one before it.
+# ABC-102 and ABC-103, each blocked by the slices of ABC-100 it needs, as
+# each case's answers from Linear give them: in most, each slice needs the
+# one before it, and in others ABC-103 needs ABC-101 alone, or ABC-101 and
+# ABC-102, or a slice needs none.
 stack_demo() {
   git config --global user.name t
   git config --global user.email t@t
@@ -384,7 +387,9 @@ fork_demo() {
 # A slice's slice below is the one slice of its parent that blocks it, which
 # need not be the slice before it: ABC-103, which needs ABC-101 alone, starts
 # on ABC-101's branch, as ABC-102 does, once ABC-101 has passed its review
-# step, and `task stack` names ABC-101 as its slice below.
+# step. `task stack` names ABC-101 as its slice below, and ABC-101's branch
+# as its base, which its pull request goes into, and `task log --json` gives
+# ABC-101 as its below, which the card list draws it under.
 case_stack_starts_a_slice_on_the_one_slice_that_blocks_it() {
   local out
   fork_demo
@@ -394,6 +399,29 @@ case_stack_starts_a_slice_on_the_one_slice_that_blocks_it() {
   out=$("$E" task stack demo ABC-103 --json 2>&1) || fail "task stack --json exited non-zero: $out"
   [ "$(printf '%s' "$out" | jq -c '{below, base: .repos[0].base}')" = "{\"below\":\"ABC-101\",\"base\":\"$B1\"}" ] ||
     fail "task stack does not name ABC-101 as ABC-103's slice below: $out"
+  out=$(log_belows)
+  [ "$out" = '{"ABC-101":null,"ABC-102":"ABC-101","ABC-103":"ABC-101"}' ] ||
+    fail "task log --json does not give ABC-101 as the below of ABC-103, which the card list draws it under: $out"
+}
+
+# A slice of a parent that no slice of it blocks, an independent slice,
+# stacks on nothing, with stacking on, though another slice of the parent
+# has passed its review step: ABC-102, which needs no slice, starts from the
+# default branch, not from ABC-101's branch, with no row in the stacks
+# table, and `task stack` and `task log --json` name no slice below it.
+case_stack_starts_an_independent_slice_from_the_default_branch() {
+  stack_demo
+  local out
+  start_slice ABC-101 'First slice'
+  commit_in "$W1" one.txt
+  reviewed ABC-101
+  start_slice ABC-102 'Second slice'
+  [ "$(head_of "$W2" 2>&1)" = "$(on_origin "$API" main)" ] || fail "the independent slice's branch was not cut from main"
+  [ "$(head_of "$W2")" != "$(head_of "$W1")" ] || fail "the independent slice's branch was cut from ABC-101's"
+  out=$("$E" task stack demo ABC-102 --json 2>&1) || fail "task stack exited non-zero: $out"
+  [ "$out" = '{"space":"demo","card":"ABC-102","below":null,"repos":[]}' ] || fail "recorded a stack for the independent slice: $out"
+  out=$(log_belows)
+  [ "$out" = '{"ABC-101":null,"ABC-102":null}' ] || fail "task log --json gives the independent slice a slice below: $out"
 }
 
 # A slice that two slices of its parent block, neither of which needs the
@@ -402,10 +430,11 @@ case_stack_starts_a_slice_on_the_one_slice_that_blocks_it() {
 # ABC-101, which needs nothing, has passed its review step, while ABC-102 has
 # merged. Linear is asked what blocks ABC-101, and ABC-101 still holds
 # ABC-103: the watch's pass leaves it and task start holds it, each naming
-# ABC-101, and nothing is stacked.
+# ABC-101, and nothing is stacked. Once ABC-101 is done too, task start
+# starts ABC-103 from the default branch, stacked on nothing.
 case_stack_holds_a_slice_two_slices_block_when_neither_needs_the_other() {
   stack_demo
-  local out both
+  local out both merged
   start_slice ABC-101 'First slice'
   commit_in "$W1" one.txt
   reviewed ABC-101
@@ -435,6 +464,18 @@ case_stack_holds_a_slice_two_slices_block_when_neither_needs_the_other() {
   [ ! -e "$T/abc-103-third-slice" ] || fail "made a task for the slice two slices block: $(ls "$T")"
   out=$("$E" task stack demo ABC-103 --json 2>&1) || fail "task stack exited non-zero: $out"
   [ "$out" = '{"space":"demo","card":"ABC-103","below":null,"repos":[]}' ] || fail "task stack says a stack: $out"
+  # ABC-101 merges, so that both slices ABC-103 needs are done: nothing holds
+  # it, and it starts from the default branch, which holds ABC-101's work.
+  git -C "$W1" push -q -u origin "$B1"
+  merge_on_origin "$API" "$B1"
+  merged=$(slice_below ABC-101 Done | jq -c --argjson two "$(slice_below ABC-102 Done)" '. + $two')
+  ANSWERS=()
+  start_answers ABC-103 'Third slice' "$merged"
+  linear_next "${ANSWERS[@]}"
+  out=$("$E" task start demo ABC-103 2>&1) || fail "task start exited non-zero once both slices were done: $out"
+  [ "$(head_of "$W3" 2>&1)" = "$(on_origin "$API" main)" ] || fail "ABC-103's branch was not cut from main once both slices were done: $out"
+  out=$("$E" task stack demo ABC-103 --json 2>&1) || fail "task stack exited non-zero once both slices were done: $out"
+  [ "$out" = '{"space":"demo","card":"ABC-103","below":null,"repos":[]}' ] || fail "recorded a stack once both slices were done: $out"
 }
 
 # A slice's slice below needs every other slice that the slice needs, so its
