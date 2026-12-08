@@ -880,6 +880,26 @@ case_answer_checks_its_arguments() {
   [ ! -e "$ASKS_HOME" ] || fail "a refused answer left a file: $(asks_files)"
 }
 
+# An answer reaches the agent as if typed in its tab, whatever terminal
+# `task answer` runs in. Run in a Herdr terminal, as from an Orchestrate
+# chat's Bash tool or a shell tab, it is sent without HC_TERMINAL_ID, which
+# hc names as the sender, so that the agent gets the human's own answer and
+# not a message from that terminal, as <hc from="t9">approve</hc>.
+case_answer_is_sent_as_typed_from_any_terminal() {
+  asks_demo
+  approval_waits
+  tabs_open
+  local a
+  a=$(row_id ABC-1)
+  hc_after t1 send working
+  CODE=0
+  OUT=$(HC_TERMINAL_ID=t9 "$E" task answer demo ABC-1 "$a" approve 2>&1) || CODE=$?
+  [ "$CODE" = 0 ] || fail "answering from terminal t9 exited $CODE: $OUT"
+  [ "$(hc_sends)" = 't1 approve' ] || fail "the approval's option was not sent once to t1: $(hc_calls)"
+  [ "$(send_callers)" = 'send t1 -' ] ||
+    fail "the answer was sent as from the terminal task answer ran in: $(send_callers)"
+}
+
 # An approval and a choice are answered with one of their options: the
 # option goes to the agent's terminal with one `hc send`, as if typed in its
 # tab, the write-up tab for an approval and the task's tab for a choice, and

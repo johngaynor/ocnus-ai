@@ -43,16 +43,19 @@ hc_cmd() {
   fi
 }
 
-# Send text that has to be read as a command, such as /exit to an agent or a
-# line typed into a tab's shell: `hc send <terminal> <text>`, as hc_cmd runs
-# it, but without HC_TERMINAL_ID, the terminal this runs in. hc names the
-# sender by it, and text sent from an agent's terminal, such as a Brainstorm
-# chat's, reaches an agent marked as a message from that terminal, as
-# <hc from="t6">/exit</hc>, which Claude Code takes for words and not for its
-# /exit. Sent without it, as from a plain herdr-core terminal, it arrives as
-# typed. It prints what hc prints: its result, with started true when the
-# program began a turn on the text, or on stderr why it refused it
-# (hc_reason). A message in words keeps hc_cmd send.
+# Send text that has to arrive as typed in the terminal's tab: a command,
+# such as /exit to an agent or a line typed into a tab's shell, or the
+# human's own answer to an agent's question (answer_send, in asks.sh).
+# `hc send <terminal> <text>`, as hc_cmd runs it, but without HC_TERMINAL_ID,
+# the terminal this runs in. hc names the sender by it, and text sent from
+# an agent's terminal, such as an Orchestrate chat's, reaches an agent
+# marked as a message from that terminal, as <hc from="t6">/exit</hc>, which
+# Claude Code takes for words and not for its /exit, and an agent takes for
+# another terminal's words and not for the human's answer. Sent without it,
+# as from a plain herdr-core terminal, it arrives as typed. It prints what
+# hc prints: its result, with started true when the program began a turn on
+# the text, or on stderr why it refused it (hc_reason). A message in words
+# from ocnus itself keeps hc_cmd send.
 #   hc_send_command <terminal> <text>
 hc_send_command() { (unset HC_TERMINAL_ID; hc_cmd send "$@"); }
 

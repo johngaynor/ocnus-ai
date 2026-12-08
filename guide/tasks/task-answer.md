@@ -11,6 +11,7 @@ ocnus task answer my-space ABC-77 38 merge
 
 - **An approval, a choice or a merge** takes one of its options, or your own words in place of one.
   Either goes to the card's agent as if you had typed it in its tab, and the agent goes on as it does when you answer there: it records your answer and carries on.
+  It goes without the terminal `task answer` runs in, such as an Orchestrate chat's or a shell tab's, which `hc` would name as its sender, so that the agent gets it as yours and not as a message from that terminal.
   Words after the first are joined, so they need no quotes.
 - **A permission prompt** takes only one of its options.
   `allow` and `refuse` close the prompt as the same choice in the tab does, and a refusal does not interrupt the agent.
