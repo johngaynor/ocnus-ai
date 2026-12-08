@@ -448,6 +448,51 @@ case_stack_tries_a_move_gitlab_refuses_again() {
   [ -z "$(sends)" ] || fail "woke the agent: $(sends)"
 }
 
+# A move that GitLab refuses after the branch was rebased and pushed leaves
+# the branch recorded at the commit it sits on now, on the slice below's
+# branch still, so that the move is made again from there. Here the merge
+# request below merged by squash, so the rebased branch no longer holds the
+# commit it sat on, and the default branch moves ahead before the next pass:
+# that pass rebases the slice's own commit alone onto it, pushes it and
+# moves the merge request, and no agent is woken.
+case_stack_moves_a_refused_merge_request_after_a_squash_below() {
+  gitlab_stacked_demo
+  commit_in "$W2" two.txt
+  git -C "$W2" push -q -u origin "$B2"
+  reviewed ABC-102
+  pr_waits ABC-102 "$MR2"
+  elsewhere "$API" main
+  git -C "$TMP/elsewhere" merge -q --squash "origin/$B1" >/dev/null
+  git -C "$TMP/elsewhere" commit -q -m "Squash $B1"
+  git -C "$TMP/elsewhere" push -q origin main
+  gl_now "$(gl_mr "$B1" "$MR1" merged)" "$(gl_mr "$B2" "$MR2" opened "$B1")"
+  echo 'Another open merge request already exists for this source branch: !9' > "$TMP/glab/acme_sub_api/update.err"
+  agent_is idle
+  ANSWERS=()
+  above_answer ABC-102
+  merge_answers ABC-101
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  [ "$(merged_rows ABC-101)" = 1 ] || fail "did not record the merge below: $MERGES_OUT"
+  [ "$(gl_target "$MR2")" = "$B1" ] || fail "the merge request goes into $(gl_target "$MR2") though GitLab refused"
+  [ "$(on_origin "$API" "$B2")" = "$(head_of "$W2")" ] || fail "did not push the rebased branch"
+  [ "$("$E" task stack demo ABC-102 --json | jq -r '.repos[0] | "\(.base) \(.commit)"')" = "$B1 $(git -C "$W2" rev-parse origin/main)" ] ||
+    fail "did not record the branch at the commit it sits on now, on the slice below's branch: $("$E" task stack demo ABC-102 --json)"
+  rm -f "$TMP/glab/acme_sub_api/update.err"
+  commit_on_origin "$API" main three.txt three
+  linear_next
+  glab_reset_calls
+  merges_pass
+  [ "$(gl_retargets)" = "graphql retarget acme/sub/api!8 main" ] || fail "did not move the merge request at the next pass: $MERGES_OUT"
+  [ "$(gl_target "$MR2")" = main ] || fail "GitLab has the merge request going into $(gl_target "$MR2")"
+  git -C "$W2" fetch -q origin
+  [ "$(own_commits "$W2" origin/main)" = 'change two.txt' ] ||
+    fail "the slice above holds other commits than its own on main: $(own_commits "$W2" origin/main)"
+  [ "$(on_origin "$API" "$B2")" = "$(head_of "$W2")" ] || fail "did not push the branch rebased onto main's new commit"
+  [ "$("$E" task stack demo ABC-102 --json | jq -r '.repos[0].base')" = main ] || fail "task stack does not say api is on main: $MERGES_OUT"
+  [ -z "$(sends)" ] || fail "woke the agent: $(sends)"
+}
+
 # A rebase onto the default branch that conflicts, once the merge request
 # below has merged on GitLab, leaves the worktree as it was and the merge
 # request where it goes, and wakes the agent once, in GitLab's words, as on

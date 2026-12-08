@@ -1077,6 +1077,18 @@ stack_restack() {
       esac
       return 1
     fi
+    # A branch on the default branch now, rebased and pushed, or holding its
+    # newest commit already, is recorded at that commit before its pull
+    # request is moved, still on its base, so that a move that fails below,
+    # or a forge that cannot be asked, leaves it to be moved at the next
+    # try, which rebases only its own commits: once the slice below merged
+    # by squash, the branch no longer holds the commit it sat on.
+    if [ "$newbase" != "$base" ] && [ "$tip" != "$sha" ] &&
+      ! stack_record "$name" "$card" "$below" "$repo" "$base" "$tip"; then
+      STACK_WHY="$repo's $branch is on $newbase now, but that could not be recorded in $STORE."
+      [ -z "$scratch" ] || rm -rf "$scratch"
+      return 1
+    fi
     # A pull request moved onto the default branch moves there on GitHub too,
     # but for one in a stack on GitHub, which GitHub moves. So does that of a
     # repo that is being rebuilt, which is recorded on the default branch
