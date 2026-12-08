@@ -66,14 +66,26 @@
 #     targetBranch and description given, or with state: CLOSED closes it,
 #     keeping its branch, in every answer of the project.
 #   - mergeRequestAccept merges the merge request of that iid, marking it
-#     merged in every answer of the project, and answers its state, merged.
-#     GitLab refuses it, in the payload's errors and in GitLab's words, when
-#     the merge request is not opened, or when the sha given is not the
-#     commit at its head: its diffHeadSha, else head-of-<key>-<iid>, or what
-#     $TMP/glab/<key>/merge.head says, as after a push since GitLab was
-#     asked (glab_head_moved). With $TMP/glab/<key>/merge.train, GitLab
-#     takes the merge and leaves the merge request opened, as in a project
-#     that merges through a merge train (glab_merge_train).
+#     merged in every answer of the project, and answers its state, merged,
+#     and its mergeError, null, as GitLab before 16.5 merges, within the
+#     mutation. GitLab refuses it, in the payload's errors and in GitLab's
+#     words, when the merge request is not opened, or when the sha given is
+#     not the commit at its head: its diffHeadSha, else
+#     head-of-<key>-<iid>, or what $TMP/glab/<key>/merge.head says, as after
+#     a push since GitLab was asked (glab_head_moved). With
+#     $TMP/glab/<key>/merge.async, GitLab takes the merge and answers the
+#     merge request opened, as GitLab from 16.5 does, merging it in the
+#     background: the first N looks at it after, N being what that file
+#     says, see it locked, and the one after that sees it merged
+#     (glab_merge_async). With $TMP/glab/<key>/merge.fails, the merge fails
+#     inside GitLab, once it is made: the merge request stays opened, with
+#     that file's words as its mergeError (glab_merge_fails). With
+#     $TMP/glab/<key>/merge.train, GitLab takes the merge and leaves the
+#     merge request opened, with no mergeError, however often it is looked
+#     at, as in a project that merges through a merge train
+#     (glab_merge_train).
+#   - A look at one merge request's state and mergeError, as after its
+#     merge: project { mergeRequest(iid:) { state mergeError } }.
 # A call to a host that refuses glab's token fails with "Invalid token", and
 # one to a host too old fails with GitLab's error for a field it does not
 # have, each once it is logged. Each call goes on a line of glab-calls.log,
@@ -83,8 +95,9 @@
 # <path>; graphql newest <path>:<branch>, with :opened for an open one;
 # graphql view <path>!<iid>; graphql create <path> <source>:<target>;
 # graphql update <path>!<iid>; graphql close <path>!<iid>; graphql accept
-# <path>!<iid> <sha> <squash>, the squash the mutation gives, true or false.
-# The text of every query and mutation goes on a line of glab-queries.log.
+# <path>!<iid> <sha> <squash>, the squash the mutation gives, true or false;
+# graphql state <path>!<iid>. The text of every query and mutation goes on a
+# line of glab-queries.log.
 #
 # `glab api --hostname <host> user` answers the signed-in user, and `glab
 # api --hostname <host> version` the host's version, 17.0.0 unless
@@ -136,6 +149,16 @@ gl_error() {
   exit 1
 }
 default_of() { cat "$TMP/glab/$1/default" 2>/dev/null || echo main; }
+# The merge of the merge request $2 of the project of the key $1, whose URL
+# is $3, as GitLab makes it: it fails with the words of merge.fails, as its
+# mergeError, or marks the merge request merged in every answer.
+merge_done() {
+  if [ -f "$TMP/glab/$1/merge.fails" ]; then
+    cp "$TMP/glab/$1/merge.fails" "$TMP/glab/$1/$2.error"
+  else
+    change "$1" 'map(if .webUrl == $u then .state = "merged" else . end)' --arg u "$3"
+  fi
+}
 
 host='' args=()
 while [ $# -gt 0 ]; do
@@ -313,11 +336,18 @@ case $query in
     head=$(cat "$TMP/glab/$key/merge.head" 2>/dev/null) ||
       head=$(jq -r --arg id "head-of-$key-$iid" '.diffHeadSha // $id' <<< "$mr")
     [ "$sha" = "$head" ] || refuse 'The merge-head is not at the anticipated SHA'
-    if [ ! -f "$TMP/glab/$key/merge.train" ]; then
-      state=merged
-      change "$key" 'map(if .webUrl == $u then .state = "merged" else . end)' --arg u "$url"
+    d=$TMP/glab/$key
+    rm -f "$d/$iid.error"
+    if [ -f "$d/merge.train" ]; then
+      :
+    elif [ -f "$d/merge.async" ]; then
+      cp "$d/merge.async" "$d/$iid.merging"
+    else
+      merge_done "$key" "$iid" "$url"
     fi
-    jq -cn --arg s "$state" '{data: {mergeRequestAccept: {mergeRequest: {state: $s}, errors: []}}}'
+    state=$(latest "$key" | jq -r --arg u "$url" 'first(.[] | select(.webUrl == $u)) | .state')
+    jq -cn --arg s "$state" --arg e "$(cat "$d/$iid.error" 2>/dev/null)" \
+      '{data: {mergeRequestAccept: {mergeRequest: {state: $s, mergeError: (if $e == "" then null else $e end)}, errors: []}}}'
     exit 0
     ;;
 esac
@@ -406,6 +436,26 @@ key=$(key_of "$host" "$path")
 unknown=false
 [ ! -f "$TMP/glab/$key/unknown" ] || unknown=true
 case $query in
+  *'mergeRequest(iid:'*'mergeError'*)
+    iid=$(var_named 'mergeRequest\(iid')
+    logged "graphql state $path!$iid"
+    host_refuses
+    d=$TMP/glab/$key url=$web://$host/$path/-/merge_requests/$iid state=''
+    if [ -f "$d/$iid.merging" ]; then
+      n=$(cat "$d/$iid.merging")
+      if [ "$n" -gt 0 ]; then
+        echo $((n - 1)) > "$d/$iid.merging"
+        state=locked
+      else
+        rm -f "$d/$iid.merging"
+        merge_done "$key" "$iid" "$url"
+      fi
+    fi
+    latest "$key" | jq -c --arg u "$url" --arg s "$state" --arg e "$(cat "$d/$iid.error" 2>/dev/null)" \
+      '{data: {project: {mergeRequest: (first(.[] | select(.webUrl == $u)) // null
+        | if . == null then null else
+            {state: (if $s == "" then .state else $s end), mergeError: (if $e == "" then null else $e end)} end)}}}'
+    ;;
   *'mergeRequest(iid:'*)
     iid=$(var_named 'mergeRequest\(iid')
     logged "graphql view $path!$iid"
@@ -574,6 +624,19 @@ mr_merge_status() {
 # request opened, as in a project that merges through a merge train.
 #   glab_merge_train <key>
 glab_merge_train() { mkdir -p "$TMP/glab/$1"; : > "$TMP/glab/$1/merge.train"; }
+
+# GitLab merges in the background in the project of the key $1, as from
+# 16.5: mergeRequestAccept answers the merge request opened, the first $2
+# looks at it after see it locked, 1 when it is left out, and the one after
+# that sees what came of the merge.
+#   glab_merge_async <key> [<looks>]
+glab_merge_async() { mkdir -p "$TMP/glab/$1"; printf '%s\n' "${2:-1}" > "$TMP/glab/$1/merge.async"; }
+
+# Each merge in the project of the key $1 fails inside GitLab, once GitLab
+# makes it: the merge request stays opened, with the words $2 as its
+# mergeError.
+#   glab_merge_fails <key> <GitLab's words>
+glab_merge_fails() { mkdir -p "$TMP/glab/$1"; printf '%s\n' "$2" > "$TMP/glab/$1/merge.fails"; }
 
 # A push reaches the merge request of the project of the key $1 after GitLab
 # is asked about it and before it is merged: its head commit is $2 by then.

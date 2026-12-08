@@ -1372,7 +1372,10 @@ mr_merge_waits() { hand ABC-3 "$(skill_block sdlc-pr merged "$1" | sed 's/ on Gi
 # card's open merge requests, each on the GitLab of its repo's origin, with
 # one call a host that asks and one mutation each: at the commit GitLab gave
 # for its head, and by its project's own merge method, or by squash where
-# GitLab says it squashes the merge request when it merges. No call names a
+# GitLab says it squashes the merge request when it merges. A GitLab that
+# merges in the background, as gitlab.com does, answers the mutation with
+# the merge request opened: the answer looks at it once a second until
+# GitLab says it merged, and only then merges the next. No call names a
 # strategy, so no merge train is started and no auto-merge is turned on.
 # The watch is woken, and its next pass records the merge, as it does when
 # the human merges on GitLab's own page. Nothing is sent to an agent.
@@ -1386,14 +1389,17 @@ case_answer_merges_on_gitlab() {
   m=$(row_id ABC-3)
   glab_answers acme_sub_api "$(mr_merge_status "$(mr_answer opened "$API_MR" 600)" MERGEABLE aaa111)"
   glab_answers gitlab.example.com_team_web "$(mr_merge_status "$(mr_answer opened "$OWN_MR" 600)" MERGEABLE bbb222 true)"
+  glab_merge_async acme_sub_api
   wakes=$(watch_wakes)
   answer demo ABC-3 "$m" merge
   [ "$CODE" = 0 ] || fail "answering the merge exited $CODE: $OUT"
   [ "$(glab_calls)" = "graphql mergeable acme/sub/api:feat/abc-3-x
 --hostname gitlab.example.com graphql mergeable team/web:feat/abc-3-x
 graphql accept acme/sub/api!7 aaa111 false
+graphql state acme/sub/api!7
+graphql state acme/sub/api!7
 --hostname gitlab.example.com graphql accept team/web!8 bbb222 true" ] ||
-    fail "did not ask each host once, then merge each at its head, squashing only where GitLab says to: $(glab_calls)"
+    fail "did not ask each host once, then merge each at its head, squashing only where GitLab says to, waiting for the merge GitLab made in the background: $(glab_calls)"
   case $OUT in
     *"merged   $API_MR by its project's merge method"*"merged   $OWN_MR by squash"*) ;;
     *) fail "did not say what it merged, and how: $OUT" ;;
@@ -1491,12 +1497,14 @@ EOF
   [ ! -e "$ASKS_HOME" ] || fail "a refused merge left a file behind: $(asks_files)"
 }
 
-# When GitLab refuses a merge, as for a push since it was asked, or takes it
-# and leaves the merge request opened, as a project that merges through a
-# merge train does, the answer stops there with GitLab's words, naming the
-# merge requests merged before it. A GitLab of its own that refuses glab's
-# sign-in merges nothing, and the answer says to sign glab in to that host.
-# Nothing is forced, and no call names a strategy or auto-merge.
+# When GitLab refuses a merge, as for a push since it was asked, or its merge
+# fails inside GitLab, whether GitLab merges in the background or within the
+# mutation, the answer stops there with GitLab's words, naming the merge
+# requests merged before it. So it does, saying it has not merged, when the
+# merge request is still opened after a minute of looks, as in a project
+# that merges through a merge train. A GitLab of its own that refuses
+# glab's sign-in merges nothing, and the answer says to sign glab in to that
+# host. Nothing is forced, and no call names a strategy or auto-merge.
 case_answer_stops_where_gitlab_does_not_merge() {
   asks_demo
   merge_task api web
@@ -1513,16 +1521,39 @@ case_answer_stops_where_gitlab_does_not_merge() {
   refused_with 'a head commit that moved' "GitLab did not merge $API_MR: The merge-head is not at the anticipated SHA. Nothing was forced, and no auto-merge was turned on."
   [ "$(glab_merges)" = 'acme/sub/api!7 aaa111 false' ] || fail "did not ask for the merge at the commit GitLab gave: $(glab_calls)"
   [ "$(watch_wakes)" = "$wakes" ] || fail "woke the watch with nothing merged"
-  # A merge train: GitLab takes the second merge and leaves it opened, so it
-  # has not merged, and the first has.
+  # A merge GitLab makes in the background fails: GitLab's words, from the
+  # merge request's mergeError, and nothing after it.
+  glab_reset
+  glab_answers acme_sub_api "$(mr_merge_status "$(mr_answer opened "$API_MR" 600)" MERGEABLE aaa111)"
+  glab_answers acme_sub_web "$(mr_merge_status "$(mr_answer opened "$WEB_MR" 600)" MERGEABLE bbb222)"
+  glab_merge_async acme_sub_api 2
+  glab_merge_fails acme_sub_api 'Something went wrong during merge pre-receive hook'
+  answer demo ABC-3 "$m" merge
+  refused_with 'a background merge that failed' "GitLab did not merge $API_MR: GitLab took the merge, but it failed: Something went wrong during merge pre-receive hook. Nothing was forced"
+  [ "$(glab_merges)" = 'acme/sub/api!7 aaa111 false' ] || fail "asked for another merge after one that failed: $(glab_calls)"
+  [ "$(glab_calls | grep -c 'graphql state acme/sub/api!7')" = 3 ] ||
+    fail "did not look at the merge request until its merge had failed: $(glab_calls)"
+  # A merge GitLab makes within the mutation fails, as before 16.5: the
+  # mutation's own answer gives GitLab's words, and the one before it merged.
+  glab_reset
+  glab_answers acme_sub_api "$(mr_merge_status "$(mr_answer opened "$API_MR" 600)" MERGEABLE aaa111)"
+  glab_answers acme_sub_web "$(mr_merge_status "$(mr_answer opened "$WEB_MR" 600)" MERGEABLE bbb222)"
+  glab_merge_fails acme_sub_web '3:Rebase failed'
+  answer demo ABC-3 "$m" merge
+  refused_with 'a merge that failed' "GitLab did not merge $WEB_MR: GitLab took the merge, but it failed: 3:Rebase failed. Merged before it: $API_MR. Nothing was forced"
+  case $(glab_calls) in *'graphql state'*) fail "looked again at a merge whose failure the mutation gave: $(glab_calls)" ;; esac
+  # A merge train: GitLab takes the second merge and leaves it opened, look
+  # after look, so it has not merged, and the first has.
   glab_reset
   glab_answers acme_sub_api "$(mr_merge_status "$(mr_answer opened "$API_MR" 600)" MERGEABLE aaa111)"
   glab_answers acme_sub_web "$(mr_merge_status "$(mr_answer opened "$WEB_MR" 600)" MERGEABLE bbb222)"
   glab_merge_train acme_sub_web
-  answer demo ABC-3 "$m" merge
-  refused_with 'a merge train' "GitLab did not merge $WEB_MR: GitLab took the merge, but the merge request is still opened, as in a project that merges through a merge train. Merged before it: $API_MR. Nothing was forced"
+  ASKS_PAUSE=0 answer demo ABC-3 "$m" merge
+  refused_with 'a merge train' "GitLab did not merge $WEB_MR: GitLab took the merge, but the merge request was still opened after 60 seconds, as in a project that merges through a merge train, so look on GitLab whether it merged. Merged before it: $API_MR. Nothing was forced"
   [ "$(glab_merges)" = 'acme/sub/api!7 aaa111 false
 acme/sub/web!8 bbb222 false' ] || fail "did not merge the first, then ask for the second: $(glab_calls)"
+  [ "$(glab_calls | grep -c 'graphql state acme/sub/web!8')" = 60 ] ||
+    fail "did not look at the merge request once a second for a minute: $(glab_calls | grep -c 'graphql state')"
   # A GitLab of its own that refuses glab's sign-in.
   glab_reset
   on_gitlab "$HOME/Dev/web" https://gitlab.example.com/team/web.git

@@ -67,8 +67,10 @@
 # GitLab would merge it as it stands, its detailedMergeStatus, the commit at
 # its head, and whether GitLab squashes it when it merges. Then the
 # mergeRequestAccept mutation merges each (gitlab_merge), only at that
-# commit, by the project's own merge method, with that squash. It never
-# passes a strategy, so it starts no merge train and turns on no auto-merge.
+# commit, by the project's own merge method, with that squash, and waits
+# for GitLab to say it merged, as GitLab from 16.5 merges in the background.
+# It never passes a strategy, so it starts no merge train and turns on no
+# auto-merge.
 # Nothing else changes anything on GitLab.
 #
 # What later slices add fails here, saying it does not work on GitLab yet:
@@ -89,8 +91,9 @@ GITLAB_COM=gitlab.com
 # GitLab 15.0 already: mergeRequests(sourceBranches, state, sort:
 # CREATED_DESC), mergeStatusEnum, conflicts, diffHeadSha, targetBranch,
 # headPipeline { status }, repository { rootRef }, mergeRequest(iid),
-# commits, squashOnMerge, mergeRequestCreate, mergeRequestUpdate(state:
-# CLOSED, targetBranch) and mergeRequestAccept(sha, squash). Read from
+# commits, squashOnMerge, mergeError, mergeRequestCreate,
+# mergeRequestUpdate(state: CLOSED, targetBranch) and
+# mergeRequestAccept(sha, squash). Read from
 # GitLab's GraphQL API reference, doc/api/graphql/reference/index.md in
 # gitlab-org/gitlab, at the tags v15.0.0-ee, v15.2.0-ee, v15.3.0-ee and
 # v15.6.0-ee (LAB-427). LAB-378 put it near 15.6, from REST's
@@ -768,44 +771,82 @@ gitlab_close() {
 }
 
 # Merge one merge request, as gitlab_pulls with merge saw it (forge_merge),
-# with the mergeRequestAccept mutation at the host of its link: only while
+# with the mutation mergeRequestAccept at the host of its link: only while
 # the commit at its head is still the one given, its sha, so that a push
 # since is not merged unseen, and by the project's own merge method, as
 # GitLab has no other to choose, squashing it only for squash. The merge
 # request is the one its link names, whose iid is the id given. It never
 # passes a strategy, so it starts no merge train and turns on no auto-merge.
-# It succeeds only when GitLab answers that the merge request has merged.
-# Else it fails, with why in FORGE_MERGE_WHY: GitLab's own words when it
-# refuses, in the payload's errors, as for a sha that is not the head's any
-# more (gitlab_changed), glab's when the call fails, which name how to sign
-# glab in to the host when it refused glab's sign-in (gitlab_query), and,
-# when GitLab took the merge and left the merge request opened or locked,
-# that it has not merged, as in a project that merges through a merge
-# train. With stacked it fails too, as no merge request is ever in a stack
-# on GitLab, which has none.
+# GitLab before 16.5 merges within the mutation, and answers the merge
+# request merged, or opened with why its merge failed in mergeError. From
+# 16.5, as on gitlab.com, GitLab only takes the merge and makes it in the
+# background, answering the merge request opened: it is looked at once a
+# second, GITLAB_MERGE_WAIT times at most, while it is opened or locked
+# with no mergeError, until GitLab says it merged. It succeeds only once
+# GitLab says merged. Else it fails, with why in FORGE_MERGE_WHY: GitLab's
+# own words when it refuses, in the payload's errors, as for a sha that is
+# not the head's any more (gitlab_changed), or when its merge failed, its
+# mergeError; glab's when the call fails, which name how to sign glab in to
+# the host when it refused glab's sign-in (gitlab_query); and that it has
+# not merged when the merge request is still opened after the wait, as in a
+# project that merges through a merge train, or was closed, or could not
+# be looked at. With stacked it fails too, as no merge request is ever in a
+# stack on GitLab, which has none.
 #   gitlab_merge <a folder> <id> <URL> <squash|project> <head commit> [stacked]
+GITLAB_MERGE_WAIT=60
 gitlab_merge() {
-  local url=$3 sha=$5 squash=false state
+  local url=$3 sha=$5 squash=false state='' error='' host='' n=0
   FORGE_MERGE_WHY=''
   if [ "${6:-}" = stacked ]; then
     FORGE_MERGE_WHY="$url is not in a stack on GitLab, which has no stacks of merge requests"
     return 1
   fi
   gitlab_pull "$url" || { FORGE_MERGE_WHY="$url is not a merge request on GitLab"; return 1; }
+  host=$GITLAB_PULL_HOST
   [ "$4" != squash ] || squash=true
   # The squash is one of two words, never what GitLab gave, so it goes in
   # the mutation's text, where GitLab reads it as a Boolean.
-  if ! gitlab_query "$GITLAB_PULL_HOST" "mutation(\$p: ID!, \$i: String!, \$sha: String!) { mergeRequestAccept(input: {projectPath: \$p, iid: \$i, sha: \$sha, squash: $squash}) { mergeRequest { state } errors } }" \
+  if ! gitlab_query "$host" "mutation(\$p: ID!, \$i: String!, \$sha: String!) { mergeRequestAccept(input: {projectPath: \$p, iid: \$i, sha: \$sha, squash: $squash}) { mergeRequest { state mergeError } errors } }" \
     -f "p=$GITLAB_PULL_PATH" -f "i=$GITLAB_PULL_IID" -f "sha=$sha" ||
     ! gitlab_changed mergeRequestAccept; then
     FORGE_MERGE_WHY=${FORGE_WHY:-glab failed}
     return 1
   fi
   state=$(jq -r '.data.mergeRequestAccept.mergeRequest.state // empty | strings' <<< "$GITLAB_OUT" 2>/dev/null) || state=''
-  [ "$state" != merged ] || return 0
-  state=${state//[[:cntrl:]]/ }
-  FORGE_MERGE_WHY="GitLab took the merge, but the merge request is still ${state:-not merged}, as in a project that merges through a merge train"
-  return 1
+  error=$(jq -r '.data.mergeRequestAccept.mergeRequest.mergeError // empty | strings' <<< "$GITLAB_OUT" 2>/dev/null) || error=''
+  while :; do
+    state=${state//[[:cntrl:]]/ } error=${error//[[:cntrl:]]/ }
+    case $state in
+      merged) return 0 ;;
+      closed)
+        FORGE_MERGE_WHY="GitLab took the merge, but the merge request was closed without merging"
+        return 1
+        ;;
+    esac
+    # A merge request locked is still being merged, so its mergeError does
+    # not say yet what came of this merge.
+    if [ -n "$error" ] && [ "$state" != locked ]; then
+      FORGE_MERGE_WHY="GitLab took the merge, but it failed: $error"
+      return 1
+    fi
+    if [ "$n" -ge "$GITLAB_MERGE_WAIT" ]; then
+      FORGE_MERGE_WHY="GitLab took the merge, but the merge request was still ${state:-not merged} after $GITLAB_MERGE_WAIT seconds, as in a project that merges through a merge train, so look on GitLab whether it merged"
+      return 1
+    fi
+    sleep 1 || { FORGE_MERGE_WHY="stopped while waiting for GitLab's merge, so look on GitLab whether it merged"; return 1; }
+    n=$((n + 1))
+    if ! gitlab_query "$host" 'query($p: ID!, $i: String!) { project(fullPath: $p) { mergeRequest(iid: $i) { state mergeError } } }' \
+      -f "p=$GITLAB_PULL_PATH" -f "i=$GITLAB_PULL_IID"; then
+      FORGE_MERGE_WHY="GitLab took the merge, but could not be asked what came of it ($FORGE_WHY), so look on GitLab whether it merged"
+      return 1
+    fi
+    if [ "$(jq -r '.data.project.mergeRequest | type' <<< "$GITLAB_OUT" 2>/dev/null)" != object ]; then
+      FORGE_MERGE_WHY="GitLab took the merge, but no longer gives the merge request, so look on GitLab whether it merged"
+      return 1
+    fi
+    state=$(jq -r '.data.project.mergeRequest.state // empty | strings' <<< "$GITLAB_OUT" 2>/dev/null) || state=''
+    error=$(jq -r '.data.project.mergeRequest.mergeError // empty | strings' <<< "$GITLAB_OUT" 2>/dev/null) || error=''
+  done
 }
 
 # --- what later slices add ----------------------------------------------------
