@@ -109,7 +109,7 @@ EOF
 
 The `Needs:` line names the slices of this card that the slice needs merged first, by their numbers, as `Needs: 1, 2`, or says `none, independent` for a slice that needs no other slice of the card. A slice can need only slices before it. A slice that extends the one before it names that slice. A slice that only changes the same files as another, with none of its work to build on, doesn't need it: the two are built side by side, and the later pull request settles any conflict. Every slice has the line, the first slice too, which is always independent. Once the card is approved, `ocnus linear slices` records each slice as blocked by the slices it needs, and an independent slice by none.
 
-The `Blocked by:` line names the other cards it depends on, from Find the cards it depends on above. Leave it out where there are none. A dependency of the whole card goes on its first slice. The slices on its `Needs:` line block it already, so don't name them there.
+The `Blocked by:` line names the other cards it depends on, from Find the cards it depends on above. Leave it out where there are none. A dependency of the whole card goes on each independent slice, whose `Needs:` line says `none, independent`, since each of them starts once the card is approved: a slice that needs another waits for it already. The slices on its `Needs:` line block it already, so don't name them there.
 
 To change a Breakdown that is already on the card, run the same command with `--replace` after the section name.
 
@@ -199,7 +199,7 @@ Do this once the card is approved in this session, by the human or by the settin
    ocnus linear block <card ID> <blocker ID>...
    ```
 
-   When the card is sliced, the card that waits is the slice, by the sub-issue ID `ocnus linear slices` printed for it. A dependency of the whole card goes on its first slice. A blocker that is a slice of another card is given by that slice's own ID, not by the card it was sliced from.
+   When the card is sliced, the card that waits is the slice, by the sub-issue ID `ocnus linear slices` printed for it. A dependency of the whole card goes on each independent slice, with a command for each, since each of them starts once the card is approved. A blocker that is a slice of another card is given by that slice's own ID, not by the card it was sliced from.
 2. **The cards in Todo that need this one first.** For each, record this card as its blocker: the other card first, then this card, or the first of its slices that the other card needs.
 
    ```
@@ -245,9 +245,9 @@ Recording this hand-off moves the card in Linear to its team's first not-started
 
 ### Start the build phase
 
-Start is not a skill. It is the `ocnus task start` command, which makes the task's branch and worktrees, opens its tab in the space and starts an agent there for the build phase. It takes one card: the card itself when it is one piece, or, when it was sliced, the first sub-issue in order that is not already started, done or canceled. If every sub-issue is, start nothing and tell the human so.
+Start is not a skill. It is the `ocnus task start` command, which makes the task's branch and worktrees, opens its tab in the space and starts an agent there for the build phase. It takes one card at a time: the card itself when it is one piece, or, when the card was sliced, each sub-issue whose `Needs:` line says `none, independent` and that is not already started, done or canceled, one at a time, in order, so that the slices that need no other slice of the card are built side by side, each in a task and a tab of its own. Don't start a slice whose `Needs:` line names other slices: ocnus's watch starts it once the slices it needs are done, as it starts any card that waits, or, with stacking on, once its slice below has passed its review step. If every independent sub-issue is started, done or canceled already, start nothing and tell the human so.
 
-When the note below the hand-off says the card was not moved because no Linear key is saved, or because Linear rejected the key, `task start` can't read the card's type and title from Linear either. So the command carries them, whether you run it or give it. Take the type and title of the card it takes, the card itself or the first sub-issue as above, from what this run read and made, and put them after the ID. A slice has the card's type, and its name as its title:
+When the note below the hand-off says the card was not moved because no Linear key is saved, or because Linear rejected the key, `task start` can't read the card's type and title from Linear either. So the command carries them, whether you run it or give it. Take the type and title of each card it takes, the card itself or each sub-issue as above, from what this run read and made, and put them after its ID. A slice has the card's type, and its name as its title:
 
 ```
 ocnus task start <space> <ID> --type <type> --title '<title>'
@@ -255,11 +255,11 @@ ocnus task start <space> <ID> --type <type> --title '<title>'
 
 Put the title between single quotes as Linear has it, and write each `'` in it as `'\''`, so the command runs as pasted whatever the title holds: `Ada's export` is `--title 'Ada'\''s export'`. With any other note, or none, the command is the plain `ocnus task start <space> <ID>`.
 
-Once `task start` has opened the build tab, it puts this write-up session away: once this session's turn has ended, it ends the Claude session with `/exit` and closes this tab, which archives the session in the Claude app's list. For a sliced card it does the same once a sub-issue is started, since this tab is named after the card the sub-issue was sliced from. It puts this session away in the same way when it holds the card: the card waits in Linear, and ocnus's watch opens its build tab once it starts it.
+Once `task start` has opened the build tab, it puts this write-up session away: once this session's turn has ended, it ends the Claude session with `/exit` and closes this tab, which archives the session in the Claude app's list. For a sliced card it does the same once a sub-issue is started, since this tab is named after the card the sub-issue was sliced from, and the start of each slice after it finds this session already waiting to be put away, and says so. It puts this session away in the same way when it holds the card: the card waits in Linear, and ocnus's watch opens its build tab once it starts it.
 
-Whoever approved the card, the human or the setting, run that command yourself, once, after the hand-off above is recorded, or written in your message when it could not be recorded. Then tell the human the tab it opened, and pass on every `agent` and `note` line it printed: those say what still needs them, such as an agent it could not start, a repo Claude Code will ask about trusting, or a card it did not move in Linear. Its `write-up` line says this session is put away once this turn ends. So say everything in this turn and ask nothing after it: once the turn ends, this session is gone.
+Whoever approved the card, the human or the setting, run that command yourself, once, after the hand-off above is recorded, or written in your message when it could not be recorded. For a sliced card, run it once for each sub-issue it takes, one after the other, with that sub-issue's ID, and go on to the next one whatever came of the one before. Then tell the human the tab it opened, or for a sliced card the tab each sub-issue's start opened, and pass on every `agent` and `note` line it printed: those say what still needs them, such as an agent it could not start, a repo Claude Code will ask about trusting, or a card it did not move in Linear. Its `write-up` line says this session is put away once this turn ends. So say everything in this turn and ask nothing after it: once the turn ends, this session is gone.
 
-If it stops, don't run it again. Unless it held the card, this session stays open, since `task start` puts it away only once it has opened the build tab or held the card. Tell the human what it said, and what to do next:
+If it stops, don't run it again. Unless it held the card, this session stays open, since `task start` puts it away only once it has opened the build tab or held the card. For a sliced card, that is once it has opened the build tab of any sub-issue, or held one. Tell the human what it said, and what to do next. For a sliced card, tell them what came of each sub-issue you started: the tab of each one that started, and for each one that stopped, what the row below for how it stopped says, with that sub-issue's ID. A sub-issue it held, such as one that a card on its `Blocked by:` line blocks, waits in Todo for the cards it named while the others are built, and ocnus's watch starts it once they are done:
 
 | It stopped | Then tell the human |
 |---|---|

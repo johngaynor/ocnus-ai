@@ -37,7 +37,7 @@ case_approval_starts_the_build() {
   done
   section=$(sed -n '/^### Start the build phase/,/^## /p' "$skill")
   [ -n "$section" ] || { fail "sdlc-breakdown has no Start the build phase section"; return; }
-  for want in 'the first sub-issue in order that is not already started, done or canceled' \
+  for want in 'each sub-issue whose `Needs:` line says `none, independent` and that is not already started, done or canceled' \
       'Whoever approved the card, the human or the setting, run that command yourself, once, after the hand-off above is recorded' \
       'every `agent` and `note` line' "If it stops, don't run it again." \
       'It held the card: it says `<ID> is held`' 'waits for those cards in Todo, with nothing made for it' \
@@ -102,7 +102,7 @@ case_breakdown_gives_the_type_and_title_without_a_key() {
   section=$(sed -n '/^### Start the build phase/,/^## /p' "$skill")
   [ -n "$section" ] || { fail "sdlc-breakdown has no Start the build phase section"; return; }
   for want in "ocnus task start <space> <ID> --type <type> --title '<title>'" \
-      'no Linear key is saved' 'Linear rejected the key' 'first sub-issue' "'\\''" \
+      'no Linear key is saved' 'Linear rejected the key' 'each sub-issue as above' "'\\''" \
       'whether you run it or give it' 'the plain `ocnus task start <space> <ID>`'; do
     case $section in
       *"$want"*) ;;
@@ -134,6 +134,35 @@ case_breakdown_says_when_the_write_up_session_is_put_away() {
       *"$want"*) ;;
       *) fail "sdlc-breakdown's Start the build phase does not say: $want" ;;
     esac
+  done
+}
+
+# A sliced card's build phase starts every slice that needs no other slice of
+# the card, not only the first: Start the build phase runs `task start` once
+# for each open sub-issue whose `Needs:` line says it is independent, in
+# order, each with its own ID, goes on to the next whatever came of the one
+# before, and leaves each slice that needs another to ocnus's watch. It says
+# what to tell the human of each slice, the one `task start` holds among them
+# too, and the prompts that run it say to run it once for each such slice.
+case_breakdown_starts_every_slice_that_needs_no_other() {
+  local want
+  section_says 'Start the build phase' "$(breakdown_section '### Start the build phase')" \
+    'each sub-issue whose `Needs:` line says `none, independent` and that is not already started, done or canceled, one at a time, in order' \
+    'each in a task and a tab of its own' \
+    "Don't start a slice whose \`Needs:\` line names other slices: ocnus's watch starts it once the slices it needs are done" \
+    'If every independent sub-issue is started, done or canceled already, start nothing and tell the human so.' \
+    "For a sliced card, run it once for each sub-issue it takes, one after the other, with that sub-issue's ID" \
+    'go on to the next one whatever came of the one before' \
+    "the tab each sub-issue's start opened" \
+    'the start of each slice after it finds this session already waiting to be put away' \
+    'tell them what came of each sub-issue you started' \
+    'waits in Todo for the cards it named while the others are built'
+  ! grep -qF 'the first sub-issue' "$REPO/skills/sdlc-breakdown/SKILL.md" ||
+    fail "sdlc-breakdown still starts the first sub-issue alone: $(grep -nF 'the first sub-issue' "$REPO/skills/sdlc-breakdown/SKILL.md")"
+  for want in "$REPO/prompts/task-new.md" "$REPO/prompts/task-quick.md"; do
+    grep -qF "once for each slice that needs no other, with that sub-issue's ID in place of {card}" "$want" ||
+      fail "${want##*/} does not say to run task start once for each slice that needs no other"
+    ! grep -qF "takes a sub-issue's ID in place of {card}" "$want" || fail "${want##*/} still starts one sub-issue alone"
   done
 }
 
@@ -279,11 +308,17 @@ case_breakdown_finds_the_approved_cards_by_what_task_ls_says_waits() {
 # `ocnus linear block`; nothing is recorded before the approval. The reverse
 # too: a card already approved and in Todo that needs this card first gets
 # this card, or its first slice that it needs, recorded as its blocker, and
-# the summary the human approves from names it. A blocker that cannot be
-# recorded has a row in If something goes wrong, with the Linear tools as the
-# fallback, as for the other writes.
+# the summary the human approves from names it. A dependency of the whole
+# card goes on each independent slice, not only the first, since every
+# independent slice starts at the approval, and the approval's guide says the
+# same. A blocker that cannot be recorded has a row in If something goes
+# wrong, with the Linear tools as the fallback, as for the other writes.
 case_breakdown_records_blockers_across_parents() {
   local skill=$REPO/skills/sdlc-breakdown/SKILL.md before order row
+  ! grep -nF 'goes on its first slice' "$skill" "$ROOT/guide/tasks/approving.md" ||
+    fail "a dependency of the whole card still goes on its first slice alone: $(grep -nF 'goes on its first slice' "$skill" "$ROOT/guide/tasks/approving.md")"
+  grep -qF 'one the whole card needs goes on each slice that needs no other slice of the card' "$ROOT/guide/tasks/approving.md" ||
+    fail "the approval's guide does not put a dependency of the whole card on each slice that needs no other"
   section_says 'Find the cards it depends on' "$(breakdown_section '### Find the cards it depends on')" \
     'ocnus task ls <space> --json' 'Its description, Specification and Plan' \
     'A dependency can be a slice of another card' 'name that slice, by its own ID, not the card it was sliced from' \
@@ -293,7 +328,7 @@ case_breakdown_records_blockers_across_parents() {
   section_says 'Write it to the card' "$(breakdown_section '### Write it to the card')" \
     'Blocked by: <ID and title of each other card it depends on>' \
     '   - Blocked by: <ID and title of each other card this slice depends on>' \
-    'A dependency of the whole card goes on its first slice.'
+    'A dependency of the whole card goes on each independent slice, whose `Needs:` line says `none, independent`, since each of them starts once the card is approved: a slice that needs another waits for it already.'
   section_says 'Ask the human to approve' "$(breakdown_section '### Ask the human to approve')" \
     'The other cards it depends on, by ID and title, for the card or for each slice' \
     'and the cards in Todo that need it first, which it will be recorded as blocking' \
@@ -303,7 +338,7 @@ case_breakdown_records_blockers_across_parents() {
     'Do this once the card is approved in this session, by the human or by the setting, whether it is one piece or sliced' \
     'ocnus linear block <card ID> <blocker ID>...' \
     'ocnus linear block <other card ID> <card ID or slice ID>' \
-    'A dependency of the whole card goes on its first slice.' \
+    'A dependency of the whole card goes on each independent slice, with a command for each, since each of them starts once the card is approved.' \
     'A blocker that is a slice of another card is given by that slice' \
     'Record nothing before the approval'
   # Nothing is recorded before the approval: the command is shown nowhere
