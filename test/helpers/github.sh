@@ -8,8 +8,9 @@
 # answer per call that names the repo: the repo's Nth call gets
 # $TMP/gh/<repo>/N.json, or the last answer there is, and a repo with no
 # answers gets []. An answer is a list of pull requests (pr_answer). It
-# answers `gh api graphql`, as `task merges` calls it, and `gh pr edit
-# --base` and `gh pr close`, below, and nothing else: each repository() of the query, by the
+# answers `gh api graphql`, as `task merges` calls it, `gh auth status`, `gh
+# repo view` and the `gh pr` commands that `ocnus pr` runs, below, and
+# nothing else: each repository() of the query, by the
 # owner, name and branch passed for it with -f, from the answers of the repo
 # of that name: its pull requests on
 # that branch, or on any branch when they name none (pr_on), newest first and
@@ -34,10 +35,30 @@
 # line of gh-calls.log: graphql, then <owner>/<name>:<branch> for each
 # repository() of the query, in its order.
 #
-# `gh pr edit <URL> --base <branch>` moves the pull request of that URL into
-# the branch given, as the stack pass does once the one below has merged: it
-# is logged as it is, and from then on every answer of its repo gives it that
-# baseRefName. With $TMP/gh/<repo>/edit.err, it fails, saying what that file
+# `gh auth status` says gh is signed in, unless $TMP/gh/signed-out is there
+# (gh_signed_out), when it fails as gh does with no account signed in. `gh
+# repo view <owner>/<name> --json defaultBranchRef --jq
+# .defaultBranchRef.name` prints the repo's default branch, what
+# $TMP/gh/<repo>/default says, or main, or fails as for a repo GitHub cannot
+# find with $TMP/gh/<repo>/unknown (gh_repo_unknown). `gh pr list --repo
+# <owner>/<name> --head <branch> --state all|open --limit 1 --json url --jq
+# '.[0].url // empty'` prints the URL of the newest pull request of the
+# repo's latest answer on that branch, an open one with open, or nothing. `gh
+# pr create --repo <owner>/<name> --base --head --title --body-file` adds an
+# OPEN pull request to every answer of the repo, numbered one after its
+# highest, with that base, head, title and description, and prints its URL;
+# with $TMP/gh/<repo>/create.err it fails, saying what that file says. `gh pr
+# view <URL> --json <fields>` prints the fields asked for of the pull request
+# of that URL in the repo's latest answer: its url, title, body,
+# baseRefName, headRefName, state, mergeable and commits, a list of {oid}, of
+# its own commits, else its headRefOid alone. `gh pr diff <URL>` prints what
+# $TMP/gh/<repo>/<number>.diff says, and fails without it.
+#
+# `gh pr edit <URL>` with --base, --title or --body-file gives the pull
+# request of that URL each one, as the stack pass moves one into another
+# branch with --base once the one below has merged: it is logged as it is,
+# and from then on every answer of its repo gives it that baseRefName, title
+# or body. With $TMP/gh/<repo>/edit.err, it fails, saying what that file
 # says. `gh pr close <URL>` closes the pull request of that URL without
 # merging it, as the human does on GitHub, or an agent they had cancel a
 # slice: it is logged as it is, and from then on every answer of its repo
@@ -129,19 +150,137 @@ answer_at() {
   if [ -f "$d/$n.json" ]; then cat "$d/$n.json"; else echo '[]'; fi
 }
 
-# gh pr edit <URL> --base <branch>: the pull request goes into that branch.
-if [ "${1:-} ${2:-}" = 'pr edit' ] && [ "$#" = 5 ] && [ "$4" = --base ]; then
+# The pull requests of the repo $1 now: its latest answer, as `gh api` has it.
+latest() { answer_at "$1" "$(cat "$TMP/gh/$1/count" 2>/dev/null || echo 1)"; }
+# Change every answer of the repo $1 by the jq program $2, given its
+# arguments after it, or start its first answer from [] when it has none.
+change() {
+  local repo=$1 prog=$2 f
+  shift 2
+  mkdir -p "$TMP/gh/$repo"
+  [ -n "$(ls "$TMP/gh/$repo"/*.json 2>/dev/null)" ] || echo '[]' > "$TMP/gh/$repo/1.json"
+  for f in "$TMP/gh/$repo"/*.json; do
+    jq -c "$@" "$prog" "$f" > "$f.new" && mv "$f.new" "$f"
+  done
+}
+# The repo of a pull request's URL, by its name.
+repo_of() { local r=${1%/pull/*}; printf '%s' "${r##*/}"; }
+
+# gh auth status: signed in, unless the case said gh is signed out.
+if [ "${1:-} ${2:-}" = 'auth status' ]; then
   printf '%s\n' "$*" >> "$TMP/gh-calls.log"
-  url=$3 base=$5
-  repo=${url%/pull/*} repo=${repo##*/}
-  d=$TMP/gh/$repo
-  if [ -f "$d/edit.err" ]; then cat "$d/edit.err" >&2; exit 1; fi
-  for f in "$d"/*.json; do
+  if [ -f "$TMP/gh/signed-out" ]; then
+    echo 'You are not logged into any GitHub hosts. To log in, run: gh auth login' >&2
+    exit 1
+  fi
+  printf '%s\n' github.com '  Logged in to github.com account acme (keyring)'
+  exit 0
+fi
+
+# gh repo view <owner>/<name> --json defaultBranchRef --jq .defaultBranchRef.name
+if [ "${1:-} ${2:-}" = 'repo view' ] && [ "$#" = 7 ] && [ "$4 $5 $6" = '--json defaultBranchRef --jq' ]; then
+  printf '%s\n' "$*" >> "$TMP/gh-calls.log"
+  repo=${3##*/}
+  if [ -f "$TMP/gh/$repo/unknown" ]; then
+    echo "GraphQL: Could not resolve to a Repository with the name '$3'. (repository)" >&2
+    exit 1
+  fi
+  cat "$TMP/gh/$repo/default" 2>/dev/null || echo main
+  exit 0
+fi
+
+# gh pr list --repo <owner>/<name> --head <branch> --state all|open --limit 1
+# --json url --jq '.[0].url // empty': the newest from that branch.
+if [ "${1:-} ${2:-}" = 'pr list' ] && [ "$#" = 14 ] && [ "$3 $5 $7 $9 ${11} ${13}" = '--repo --head --state --limit --json --jq' ]; then
+  printf '%s\n' "$*" >> "$TMP/gh-calls.log"
+  latest "${4##*/}" | jq -r --arg b "$6" --arg s "$8" '[.[] | select((.headRefName // $b) == $b)
+      | select($s == "all" or .state == "OPEN")] | sort_by(.createdAt // "") | reverse | .[0].url // empty'
+  exit 0
+fi
+
+# gh pr create --repo <owner>/<name> --base <branch> --head <branch> --title
+# <title> --body-file <file>: a new open pull request, the repo's next number.
+if [ "${1:-} ${2:-}" = 'pr create' ]; then
+  printf '%s\n' "$*" >> "$TMP/gh-calls.log"
+  shift 2
+  owner='' repo='' base='' head='' title='' body=''
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --repo) owner=${2%%/*} repo=${2##*/} ;;
+      --base) base=$2 ;;
+      --head) head=$2 ;;
+      --title) title=$2 ;;
+      --body-file) body=$(cat "$2") || exit 1 ;;
+      *) echo "gh stand-in: pr create cannot read $1" >&2; exit 2 ;;
+    esac
+    shift 2
+  done
+  if [ -f "$TMP/gh/$repo/create.err" ]; then cat "$TMP/gh/$repo/create.err" >&2; exit 1; fi
+  n=$(latest "$repo" | jq '[.[].url | capture("/pull/(?<n>[0-9]+)$").n | tonumber] | (max // 0) + 1')
+  url=https://github.com/$owner/$repo/pull/$n
+  change "$repo" '. + [{url: $u, state: "OPEN", mergeable: "MERGEABLE", createdAt: (now | todate),
+      baseRefName: $b, headRefName: $h, title: $t, body: $d}]' \
+    --arg u "$url" --arg b "$base" --arg h "$head" --arg t "$title" --arg d "$body"
+  printf '%s\n' "$url"
+  exit 0
+fi
+
+# gh pr edit <URL> [--title <title>] [--body-file <file>] [--base <branch>]:
+# the pull request of that URL gets each that is given. With
+# $TMP/gh/<repo>/edit.err, it fails, saying what that file says.
+if [ "${1:-} ${2:-}" = 'pr edit' ] && [ "$#" -ge 5 ]; then
+  printf '%s\n' "$*" >> "$TMP/gh-calls.log"
+  url=$3
+  shift 3
+  set_to='{}'
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --base) set_to=$(jq -c --arg v "$2" '. + {baseRefName: $v}' <<< "$set_to") ;;
+      --title) set_to=$(jq -c --arg v "$2" '. + {title: $v}' <<< "$set_to") ;;
+      --body-file) set_to=$(jq -c --arg v "$(cat "$2")" '. + {body: $v}' <<< "$set_to") ;;
+      *) echo "gh stand-in: pr edit cannot read $1" >&2; exit 2 ;;
+    esac
+    shift 2
+  done
+  repo=$(repo_of "$url")
+  if [ -f "$TMP/gh/$repo/edit.err" ]; then cat "$TMP/gh/$repo/edit.err" >&2; exit 1; fi
+  for f in "$TMP/gh/$repo"/*.json; do
     [ -f "$f" ] || continue
-    jq -c --arg u "$url" --arg b "$base" 'map(if .url == $u then .baseRefName = $b else . end)' "$f" > "$f.new" &&
+    jq -c --arg u "$url" --argjson s "$set_to" 'map(if .url == $u then . + $s else . end)' "$f" > "$f.new" &&
       mv "$f.new" "$f"
   done
   printf '%s\n' "$url"
+  exit 0
+fi
+
+# gh pr view <URL> --json <fields>: the fields asked for of the pull request
+# of that URL, from the repo's latest answer.
+if [ "${1:-} ${2:-}" = 'pr view' ] && [ "$#" = 5 ] && [ "$4" = --json ]; then
+  printf '%s\n' "$*" >> "$TMP/gh-calls.log"
+  repo=$(repo_of "$3")
+  pr=$(latest "$repo" | jq -c --arg u "$3" 'first(.[] | select(.url == $u)) // empty')
+  if [ -z "$pr" ]; then
+    echo "GraphQL: Could not resolve to a PullRequest with the number of ${3##*/}. (repository.pullRequest)" >&2
+    exit 1
+  fi
+  default=$(cat "$TMP/gh/$repo/default" 2>/dev/null || echo main)
+  jq -c --arg d "$default" --arg id "PR_${repo}_${3##*/}" --arg want "$5" \
+    '{url, title: (.title // ""), body: (.body // ""), baseRefName: (.baseRefName // $d),
+      headRefName: (.headRefName // ""), state, mergeable: (.mergeable // "MERGEABLE"),
+      commits: (.commits // [.headRefOid // ("head-of-" + $id)] | map({oid: .}))}
+    | with_entries(select(.key as $k | $want | split(",") | index($k)))' <<< "$pr"
+  exit 0
+fi
+
+# gh pr diff <URL>: what $TMP/gh/<repo>/<number>.diff says.
+if [ "${1:-} ${2:-}" = 'pr diff' ] && [ "$#" = 3 ]; then
+  printf '%s\n' "$*" >> "$TMP/gh-calls.log"
+  f=$TMP/gh/$(repo_of "$3")/${3##*/}.diff
+  if [ ! -f "$f" ]; then
+    echo "GraphQL: Could not resolve to a PullRequest with the number of ${3##*/}. (repository.pullRequest)" >&2
+    exit 1
+  fi
+  cat "$f"
   exit 0
 fi
 
@@ -352,7 +491,7 @@ fi
 
 if [ "${1:-} ${2:-}" != 'api graphql' ]; then
   printf '%s\n' "$*" >> "$TMP/gh-calls.log"
-  echo "gh stand-in: answers only gh api graphql and GitHub's REST API, not: $*" >&2
+  echo "gh stand-in: answers only gh api, auth status, repo view and the pr commands above, not: $*" >&2
   exit 2
 fi
 
@@ -528,6 +667,12 @@ gh_answer_at() { mkdir -p "$TMP/gh/$1"; printf '%s\n' "$3" > "$TMP/gh/$1/$2.json
 # repo that is not there or that gh's token cannot see: for `gh api graphql`,
 # that repo's part of the answer is null, with an error, and gh exits 1.
 gh_no_repo_at() { mkdir -p "$TMP/gh/$1"; : > "$TMP/gh/$1/$2.missing"; }
+
+# gh is signed out: `gh auth status` fails, as with no account signed in.
+gh_signed_out() { mkdir -p "$TMP/gh"; : > "$TMP/gh/signed-out"; }
+
+# GitHub cannot find the repo $1 when `gh repo view` asks for it.
+gh_repo_unknown() { mkdir -p "$TMP/gh/$1"; : > "$TMP/gh/$1/unknown"; }
 
 # Forget every call to gh and to sleep, and every answer given so far, for a
 # second pass in the same case.

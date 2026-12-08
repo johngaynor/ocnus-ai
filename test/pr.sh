@@ -1,0 +1,259 @@
+# Tests for `ocnus pr`, the commands that the skills and prompts open, read
+# and close pull requests with, through the forge layer, in place of the
+# host's own command line tool, and that no skill, prompt or skill test names
+# that tool. Each case asks the stand-in gh (test/helpers/github.sh). Sourced
+# by test/run.sh.
+
+# What the task areas share.
+# shellcheck source=/dev/null
+. "${BASH_SOURCE[0]%/*}/shared/task.sh"
+
+# Record the repo $1 of ABC-1's task as stacked on the branch $2, with the
+# slice below ABC-0, as a stacked start records it, by the CLI's own
+# stack_record.
+stacked_on() {
+  sed '/^# --- the rest of the CLI/,$d' "$E" > "$REPO/cli/head"
+  {
+    cat "$REPO/cli/head"
+    # shellcheck disable=SC2016
+    printf 'for part in "$REPO"/cli/lib/*.sh; do . "$part"; done\n'
+    printf 'stack_record demo ABC-1 ABC-0 %q %q 0000000\n' "$1" "$2"
+  } > "$REPO/cli/call"
+  bash "$REPO/cli/call" || fail "could not record ABC-1's $1 as stacked on $2"
+}
+
+# --- pr check -----------------------------------------------------------------
+
+# pr check says that gh is signed in, then gives each worktree of the card's
+# task, by its folder, with its repo on GitHub and the default branch GitHub
+# gives for it, which need not be main.
+case_pr_check_names_the_forge_and_each_repo() {
+  watch_demo api web
+  mkdir -p "$TMP/gh/web"
+  echo trunk > "$TMP/gh/web/default"
+  local out calls repo
+  out=$("$E" pr check demo abc-1 2>&1) || fail "pr check exited non-zero: $out"
+  [ "$out" = "forge      GitHub, gh is signed in
+api        acme/api, default branch main
+web        acme/web, default branch trunk" ] || fail "pr check printed: $out"
+  calls=$(gh_calls)
+  [ "$(sed -n 1p <<< "$calls")" = 'auth status' ] || fail "pr check did not ask whether gh is signed in first: $calls"
+  for repo in api web; do
+    grep -qxF "repo view acme/$repo --json defaultBranchRef --jq .defaultBranchRef.name" <<< "$calls" ||
+      fail "pr check did not ask GitHub for the default branch of acme/$repo: $calls"
+  done
+}
+
+# A repo stacked on the slice below's branch gets the newest pull request
+# from that branch, the slice below's, or says it has none yet. A repo whose
+# base is its default branch, as at the bottom of a stack on GitHub, is not
+# stacked on another branch, and GitHub is not asked for one.
+case_pr_check_gives_a_stacked_repos_slice_below() {
+  watch_demo api docs web
+  stacked_on api feat/abc-0-below
+  stacked_on docs main
+  stacked_on web feat/abc-0-below
+  gh_answers api "$(pr_all "$(pr_on feat/abc-0-below "$(pr_answer OPEN https://github.com/acme/api/pull/6 600)")" \
+    "$(pr_on feat/abc-1-x "$(pr_answer OPEN "$API_PR" 60)")")"
+  local out calls repo
+  out=$("$E" pr check demo ABC-1 2>&1) || fail "pr check exited non-zero: $out"
+  [ "$out" = "forge      GitHub, gh is signed in
+api        acme/api, default branch main, stacked on feat/abc-0-below: https://github.com/acme/api/pull/6
+docs       acme/docs, default branch main
+web        acme/web, default branch main, stacked on feat/abc-0-below: no pull request yet" ] ||
+    fail "pr check printed: $out"
+  calls=$(gh_calls)
+  grep -qxF 'pr list --repo acme/api --head feat/abc-0-below --state all --limit 1 --json url --jq .[0].url // empty' \
+    <<< "$calls" || fail "pr check did not ask for the newest pull request of the slice below's branch: $calls"
+  ! grep -qF 'pr list --repo acme/docs' <<< "$calls" || fail "pr check asked for a slice below of a repo on its default branch: $calls"
+}
+
+# pr check stops at the first thing that fails, exits 1, and says what to
+# run: with gh signed out, gh auth login, before it asks about any repo; with
+# no gh, where to get it; for a repo GitHub cannot find, the worktree and
+# gh's words; and for a worktree with no origin, how to give it one.
+case_pr_check_says_what_to_run_when_github_cannot_be_asked() {
+  watch_demo api
+  local out
+  gh_signed_out
+  out=$("$E" pr check demo ABC-1 2>&1) && fail "pr check exited zero with gh signed out: $out"
+  case $out in
+    *'gh is not signed in to GitHub: You are not logged into any GitHub hosts.'*'Sign in with: gh auth login'*) ;;
+    *) fail "pr check does not say gh is signed out and to run gh auth login: $out" ;;
+  esac
+  case $out in *'gh is signed in'*) fail "pr check printed the forge line with gh signed out: $out" ;; esac
+  ! grep -q '^repo view' <<< "$(gh_calls)" || fail "pr check asked about a repo with gh signed out: $(gh_calls)"
+
+  gh_reset
+  rm -f "$TMP/bin/gh"
+  out=$("$E" pr check demo ABC-1 2>&1) && fail "pr check exited zero with no gh: $out"
+  case $out in
+    *'gh is not installed'*'https://cli.github.com'*'gh auth login'*) ;;
+    *) fail "pr check does not say where to get gh: $out" ;;
+  esac
+
+  stub_gh
+  gh_repo_unknown api
+  out=$("$E" pr check demo ABC-1 2>&1) && fail "pr check exited zero for a repo GitHub cannot find: $out"
+  case $out in
+    *"api: GitHub could not give the default branch of acme/api: GraphQL: Could not resolve to a Repository with the name 'acme/api'."*) ;;
+    *) fail "pr check does not name the worktree and what gh said for a repo GitHub cannot find: $out" ;;
+  esac
+
+  git -C "$HOME/Dev/api" remote remove origin
+  out=$("$E" pr check demo ABC-1 2>&1) && fail "pr check exited zero for a worktree with no origin: $out"
+  case $out in
+    *'api: it has no origin'*"git -C $T/abc-1-x/api remote add origin"*) ;;
+    *) fail "pr check does not say how to give a worktree with no origin one: $out" ;;
+  esac
+}
+
+# --- pr open ------------------------------------------------------------------
+
+# pr open opens a pull request from the worktree's branch when it has none
+# open, and updates the open one when it has, its title, description and
+# base, rather than opening a second. It prints the link either way. A
+# closed one does not count. No call has --draft.
+case_pr_open_opens_one_or_updates_the_open_one() {
+  watch_demo api
+  local out calls body=$TMP/body.md url=https://github.com/acme/api/pull/1 view
+  # shellcheck disable=SC2016
+  printf '%s\n' 'Builds ABC-1.' '' 'Names `ocnus pr open` between backticks.' > "$body"
+  out=$("$E" pr open demo ABC-1 api --base main --title 'feat: x' --body-file "$body" 2>&1) ||
+    fail "pr open exited non-zero: $out"
+  [ "$out" = "$url" ] || fail "pr open did not print the new pull request's link: $out"
+  calls=$(gh_calls)
+  grep -qxF 'pr list --repo acme/api --head feat/abc-1-x --state open --limit 1 --json url --jq .[0].url // empty' \
+    <<< "$calls" || fail "pr open did not look for an open pull request on the branch first: $calls"
+  grep -qxF "pr create --repo acme/api --base main --head feat/abc-1-x --title feat: x --body-file $body" <<< "$calls" ||
+    fail "pr open did not open the pull request with gh pr create: $calls"
+  view=$("$E" pr view "$url" --json 2>&1) || fail "pr view exited non-zero: $view"
+  [ "$(jq -r '.title' <<< "$view")" = 'feat: x' ] && [ "$(jq -r '.body' <<< "$view")" = "$(cat "$body")" ] &&
+    [ "$(jq -r '.base' <<< "$view")" = main ] || fail "the pull request is not as pr open gave it: $view"
+
+  rm -f "$TMP/gh-calls.log"
+  printf '%s\n' 'Builds ABC-1, on the slice below.' > "$body"
+  out=$("$E" pr open demo ABC-1 api --base feat/abc-0-below --title 'feat: y' --body-file "$body" 2>&1) ||
+    fail "pr open of a branch with an open pull request exited non-zero: $out"
+  [ "$out" = "$url" ] || fail "pr open did not print the open pull request's link: $out"
+  calls=$(gh_calls)
+  grep -qxF "pr edit $url --title feat: y --body-file $body --base feat/abc-0-below" <<< "$calls" ||
+    fail "pr open did not update the open pull request with gh pr edit: $calls"
+  ! grep -q '^pr create' <<< "$calls" || fail "pr open opened a second pull request on the branch: $calls"
+  view=$("$E" pr view "$url" --json 2>&1) || fail "pr view exited non-zero: $view"
+  [ "$(jq -r '.title' <<< "$view")" = 'feat: y' ] && [ "$(jq -r '.body' <<< "$view")" = 'Builds ABC-1, on the slice below.' ] &&
+    [ "$(jq -r '.base' <<< "$view")" = feat/abc-0-below ] || fail "pr open did not update the pull request: $view"
+
+  "$E" pr close "$url" >/dev/null 2>&1 || fail "pr close exited non-zero"
+  out=$("$E" pr open demo ABC-1 api --base main --title 'feat: z' --body-file "$body" 2>&1) ||
+    fail "pr open after a close exited non-zero: $out"
+  [ "$out" = https://github.com/acme/api/pull/2 ] || fail "pr open took a closed pull request for an open one: $out"
+  ! grep -qF -- '--draft' <<< "$(gh_calls)" || fail "pr open opened a draft: $(gh_calls)"
+}
+
+# Fail unless `pr open demo ABC-1` with the arguments after $1 is refused,
+# saying $1, before GitHub is asked anything.
+open_refused() {
+  local want=$1 out
+  shift
+  rm -f "$TMP/gh-calls.log"
+  out=$("$E" pr open demo "$@" 2>&1) && fail "pr open $* exited zero: $out"
+  case $out in *"$want"*) ;; *) fail "pr open $* does not say '$want': $out" ;; esac
+  [ "$(gh_count)" = 0 ] || fail "pr open $* asked GitHub: $(gh_calls)"
+}
+
+# A usage error, a repo the task has no worktree of, or a description that
+# cannot be read is refused before GitHub is asked.
+case_pr_open_refuses_before_asking_github() {
+  watch_demo api
+  local body=$TMP/body.md
+  echo 'Builds ABC-1.' > "$body"
+  open_refused "ABC-1's task has no worktree called 'nope'. Its worktrees: api." ABC-1 nope --base main --title t --body-file "$body"
+  open_refused "ABC-1's task has no worktree called '../abc-1-x'." ABC-1 ../abc-1-x --base main --title t --body-file "$body"
+  open_refused 'cannot read the description in' ABC-1 api --base main --title t --body-file "$TMP/missing.md"
+  open_refused 'pr open needs --base, --title and --body-file' ABC-1 api --base main --body-file "$body"
+  open_refused 'unknown option for pr open: --draft' ABC-1 api --base main --title t --body-file "$body" --draft
+  open_refused '--title needs a value' ABC-1 api --base main --title
+  open_refused "'nope' is not a card ID like ABC-122" nope api --base main --title t --body-file "$body"
+}
+
+# --- pr view, diff and close ----------------------------------------------------
+
+# pr view --json gives one shape, whatever the forge: an open, a merged and a
+# conflicting pull request, each with its branches and commits. Plain, it
+# gives a line each. A link that is not a pull request's is refused before
+# GitHub is asked, and one GitHub cannot find fails with what gh said.
+case_pr_view_gives_one_shape_for_open_merged_and_conflict() {
+  watch_demo api
+  local out u=https://github.com/acme/api/pull
+  gh_answers api "$(pr_all "$(pr_on feat/abc-1-x "$(pr_answer OPEN "$u/7" 60)")" \
+    "$(pr_on feat/abc-2-y "$(pr_answer MERGED "$u/8" 600)")" \
+    "$(pr_base feat/abc-0-below "$(pr_on feat/abc-3-z "$(pr_answer OPEN "$u/9" 60 CONFLICTING)")" abc123 |
+      jq -c 'map(. + {title: "feat: z", body: "Builds ABC-3."})')")"
+  out=$("$E" pr view "$u/7" --json 2>&1) || fail "pr view of an open one exited non-zero: $out"
+  [ "$out" = '{"url":"'"$u"'/7","title":"","body":"","base":"main","head":"feat/abc-1-x","state":"open","conflict":false,"commits":["head-of-PR_api_7"]}' ] ||
+    fail "pr view --json of an open pull request gave: $out"
+  out=$("$E" pr view "$u/8" --json 2>&1) || fail "pr view of a merged one exited non-zero: $out"
+  [ "$out" = '{"url":"'"$u"'/8","title":"","body":"","base":"main","head":"feat/abc-2-y","state":"merged","conflict":false,"commits":["head-of-PR_api_8"]}' ] ||
+    fail "pr view --json of a merged pull request gave: $out"
+  out=$("$E" pr view "$u/9" --json 2>&1) || fail "pr view of a conflicting one exited non-zero: $out"
+  [ "$out" = '{"url":"'"$u"'/9","title":"feat: z","body":"Builds ABC-3.","base":"feat/abc-0-below","head":"feat/abc-3-z","state":"open","conflict":true,"commits":["abc123"]}' ] ||
+    fail "pr view --json of a conflicting pull request gave: $out"
+  grep -qxF "pr view $u/9 --json url,title,body,baseRefName,headRefName,state,mergeable,commits" <<< "$(gh_calls)" ||
+    fail "pr view did not ask gh pr view for the fields it gives: $(gh_calls)"
+  out=$("$E" pr view "$u/9" 2>&1) || fail "pr view exited non-zero: $out"
+  [ "$out" = "$u/9
+feat: z
+state     open
+branches  feat/abc-0-below <- feat/abc-3-z
+conflict  yes
+commits   1
+
+Builds ABC-3." ] || fail "pr view printed: $out"
+
+  rm -f "$TMP/gh-calls.log"
+  out=$("$E" pr view https://github.com/acme/api/issues/9 2>&1) && fail "pr view of an issue exited zero: $out"
+  case $out in *"'https://github.com/acme/api/issues/9' is not a link to a pull request on GitHub"*) ;; *) fail "pr view of an issue said: $out" ;; esac
+  [ "$(gh_count)" = 0 ] || fail "pr view of an issue asked GitHub: $(gh_calls)"
+  out=$("$E" pr view "$u/99" --json 2>&1) && fail "pr view of a pull request GitHub cannot find exited zero: $out"
+  case $out in *'Could not resolve to a PullRequest with the number of 99'*) ;; *) fail "pr view of a missing pull request said: $out" ;; esac
+}
+
+# pr diff prints the pull request's diff as gh gives it, and fails with gh's
+# words for one GitHub cannot find.
+case_pr_diff_prints_the_diff() {
+  watch_demo api
+  local out
+  mkdir -p "$TMP/gh/api"
+  printf '%s\n' 'diff --git a/x b/x' '--- a/x' '+++ b/x' '@@ -1 +1 @@' '-old' '+new' > "$TMP/gh/api/7.diff"
+  out=$("$E" pr diff "$API_PR" 2>&1) || fail "pr diff exited non-zero: $out"
+  [ "$out" = "$(cat "$TMP/gh/api/7.diff")" ] || fail "pr diff printed: $out"
+  [ "$(gh_calls)" = "pr diff $API_PR" ] || fail "pr diff did not ask gh pr diff alone: $(gh_calls)"
+  out=$("$E" pr diff https://github.com/acme/api/pull/99 2>&1) && fail "pr diff of a missing pull request exited zero: $out"
+  case $out in *'Could not resolve to a PullRequest with the number of 99'*) ;; *) fail "pr diff of a missing pull request said: $out" ;; esac
+}
+
+# pr close closes the pull request with gh pr close and nothing after it, so
+# that its branch is kept, and it reads as closed after.
+case_pr_close_closes_without_deleting_the_branch() {
+  watch_demo api
+  gh_answers api "$(pr_answer OPEN "$API_PR" 60)"
+  local out
+  out=$("$E" pr close "$API_PR" 2>&1) || fail "pr close exited non-zero: $out"
+  case $out in *'without merging it. Its branch is kept.'*) ;; *) fail "pr close said: $out" ;; esac
+  [ "$(gh_calls)" = "pr close $API_PR" ] || fail "pr close did not run gh pr close with nothing after the link: $(gh_calls)"
+  [ "$(jq -r .state <<< "$("$E" pr view "$API_PR" --json 2>&1)")" = closed ] || fail "the pull request is not closed"
+}
+
+# --- the skills and prompts -------------------------------------------------------
+
+# No skill, prompt or skill test names a host's command line tool, gh or
+# glab, as a word: they open, read and close pull requests through `ocnus
+# pr`, so that another forge needs no change to any of them.
+case_no_skill_or_prompt_names_a_host_cli() {
+  local found
+  [ -d "$ROOT/skills" ] && [ -d "$ROOT/prompts" ] || { fail "there is no skills or prompts folder in $ROOT"; return; }
+  if found=$(cd "$ROOT" && grep -rnwE 'gh|glab' skills prompts test/skills-*.sh); then
+    fail "a skill, prompt or skill test names a host's command line tool: $found"
+  fi
+}

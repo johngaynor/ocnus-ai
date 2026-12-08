@@ -184,6 +184,18 @@ Usage:
                                        off its stack on GitHub, rebase its own commits onto the
                                        default branch, push a branch GitHub has, with lease, move
                                        its pull request there, and drop its stack record
+  ocnus pr check <space> <card>        say whether GitHub can be asked, with gh signed in, and give
+                                       each repo of the card's task on GitHub, its default branch,
+                                       and for a stacked repo the slice below's pull request
+  ocnus pr open <space> <card> <repo> --base <branch> --title <title> --body-file <file>
+                                       open a pull request from the branch of the task's worktree
+                                       <repo> into the base, never as a draft, or update the one
+                                       open on that branch, and print its link
+  ocnus pr view <url> [--json]         show a pull request: its title, state, branches, whether it
+                                       is in conflict, its commits and its description (--json
+                                       for programs)
+  ocnus pr diff <url>                  print a pull request's diff
+  ocnus pr close <url>                 close a pull request without merging it, keeping its branch
   ocnus brainstorm <space> [--new | --close <chat> | --show <chat>] [--json]
                                        find the space's Brainstorm chats, Claude chats outside the
                                        card flow that the vibe layout shows as tabs, or start one
@@ -487,6 +499,7 @@ case ${1:-help} in
   uninstall) shift; cmd_uninstall "$@" ;;
   space) shift; cmd_space "$@" ;;
   task) shift; cmd_task "$@" ;;
+  pr) shift; cmd_pr "$@" ;;
   linear) shift; cmd_linear "$@" ;;
   profile) shift; cmd_profile "$@" ;;
   tests) shift; cmd_tests "$@" ;;

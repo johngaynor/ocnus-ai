@@ -57,7 +57,7 @@ GitHub takes every pull request that has not merged off a stack at once, so the 
 A rebase that conflicts stops there, under way, for the agent to settle, and `task restack` then takes it up, pushes the branch and moves its pull request.
 The agent then goes back to the refresh step, since the slice's Plan was written for work built on the closed slice's.
 When you answer rebuild for a slice further up, it stays on the slice below it, and the watch brings it onto that slice's rebuilt branch, as it does any change pushed below, so that it loses the closed slice's work then.
-When you answer cancel, the agent closes the slice's pull request with `gh pr close`, keeping its branch, moves the card to Canceled in Linear with `ocnus linear move <card> canceled`, and ends its run, and the slice's task stays.
+When you answer cancel, the agent closes the slice's pull request with `ocnus pr close`, keeping its branch, moves the card to Canceled in Linear with `ocnus linear move <card> canceled`, and ends its run, and the slice's task stays.
 The cancelled slice's pull request is closed then, so the watch asks the slice above it in turn.
 
 The card list shows each stack in its Linear view: each slice's row says which slice it is built on, whether its pull request is in a stack on GitHub and whether a change below is on its way up, and the row of the slice whose pull request can be merged now, the lowest open one of the stack, says so (see [The card list](../../herdr/guide/mods/card-list.md#the-card-list)).
