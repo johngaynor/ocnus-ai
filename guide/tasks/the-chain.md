@@ -69,7 +69,7 @@ ocnus task ready <space>
   Only the watch records a `start` that is not `done`; `task handoff` refuses one.
   The wait ends when the card starts, since `task start` records its start, or when you answer it with `ocnus task answer <space> <card> <question> <answer>`, which records your answer as `start` `answered`, sends it to no agent, and leaves what it says for you to do.
   A later merge that frees the card in part again comments again, and does not record the question twice.
-  Nothing removes a relation: ocnus has no way to.
+  Nothing removes a blocker: ocnus has no way to, and `ocnus linear unrelate` removes only a link of the kind related (see [Tasks: cards from the command line](cards-from-the-command-line.md)).
   The merge's flags end each such card's line with what came of it: `(a comment on it in Linear says so)`, `(a comment on it in Linear asks you what to do, and task log shows it waiting on you)`, or why the comment was not made, as when the key cannot write.
   The merge stays recorded either way.
   Each comment is one question to Linear more.

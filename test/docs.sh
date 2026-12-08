@@ -629,7 +629,7 @@ case_pointers_into_a_readme_name_its_headings() {
     heading=${heading%%'"'*}
     heading=${heading%'\'}
     readme=${match##* in }
-    headings_of "$ROOT/$readme" | grep -qxF -- "$heading" ||
+    grep -qxF -- "$heading" <<<"$(headings_of "$ROOT/$readme")" ||
       fail "$file:$line points to \"$heading\" in $readme, which has no such heading"
   done < "$TMP/to-readmes"
   (cd "$ROOT" && grep -rnoE '(herdr/)?guide/[A-Za-z0-9._/-]+\.md' $POINTER_PLACES) > "$TMP/to-guides"
@@ -905,6 +905,67 @@ case_the_dashboards_brainstorm_chat_is_in_the_docs() {
       'a Dashboard chat starts none'; do
     case $glossary in *"$want"*) ;; *) fail "the glossary's Brainstorm chat does not say '$want': $glossary" ;; esac
   done
+}
+
+# The Orchestrate chat has its one file, guide/tasks/the-orchestrate-chat.md,
+# which README.md's index links from the Tasks group and herdr/README.md's
+# from The Brainstorm chat group, beside the Brainstorm chat's. It says how
+# the chat is run, where it reads what is stuck, how it starts a card,
+# closes or resumes its session and answers its agent when you tell it to,
+# and that it asks you first before a merge or a thrown-away task, and in a
+# section of its own, what the Dashboard's Orchestrate chats are: how to
+# list them, that they read every space with --all, naming each card's
+# space, what they are told, and that they do the same in each card's
+# space, keeping the Dashboard showing. The brainstorm mod's file names both
+# pills, and says the Dashboard's Orchestrate chats are under its own, as
+# the Dashboard's file does. The glossary has an Orchestrate chat entry,
+# which tells it apart from the orchestrator, covers the Dashboard's, and
+# says what it does with sessions and what it asks first, and its Dashboard
+# entry names them.
+case_the_orchestrate_chat_is_in_the_docs() {
+  local doc=guide/tasks/the-orchestrate-chat.md text glossary want readme group
+  for readme in README.md:Tasks 'herdr/README.md:The Brainstorm chat'; do
+    group=${readme#*:} readme=${readme%%:*}
+    want="- [Tasks: the Orchestrate chat]($(readme_link "$readme" "$doc"))"
+    grep -qxF -- "$want" <<< "$(group_lines "$ROOT/$readme" "$group")" ||
+      fail "$readme's $group group does not have the line: $want"
+  done
+  if text=$(tr '\n' ' ' < "$ROOT/$doc" 2>/dev/null); then
+    for want in '# Tasks: the Orchestrate chat' 'ocnus orchestrate <space> [--new | --close <chat> | --show <chat>] [--json]' \
+        '`ocnus task log <space>` and `ocnus task asks <space>`' 'gh pr view <link> --json state,mergeable' \
+        '**It starts a card, closes or resumes its session, and answers its agent, when you tell it to.**' \
+        '`ocnus task new <space> <card>`' '`ocnus task close <space> <card> --detach`' '`ocnus task resume <space> <card>`' \
+        '`ocnus task answer <space> <card> <question> <answer>`' "**It asks you first before what can't be undone.**" \
+        'every time, even when you have just told it to' '`ocnus.brainstorm.kind=orchestrate`' \
+        '`prompts/orchestrate.md`' '**It changes nothing in the space'"'"'s repos.**' \
+        "## The Dashboard's Orchestrate chats" \
+        'ocnus orchestrate --dashboard [--new | --close <chat> | --show <chat>] [--json]' \
+        '`ocnus task log --all` and `ocnus task asks --all`' 'with its space, its ID and why' \
+        '`prompts/orchestrate-dashboard.md`' '`orchestrate-_dashboard`' "**It starts a card, closes or resumes its session, and answers its agent, in the card's space**" \
+        '`ocnus task new <space> <card> --no-focus`' '`ocnus task resume <space> <card> --no-focus`'; do
+      case $text in *"$want"*) ;; *) fail "$doc does not say: $want" ;; esac
+    done
+  else
+    fail "there is no $doc"
+  fi
+  text=$(tr '\n' ' ' < "$ROOT/herdr/guide/mods/brainstorm.md")
+  case $text in *'two pills, `Brainstorm` and `Orchestrate`'*) ;;
+    *) fail "herdr/guide/mods/brainstorm.md does not name the two pills" ;; esac
+  case $text in *"the row has the Dashboard's own Orchestrate chats, which \`ocnus orchestrate --dashboard\` finds or starts"*) ;;
+    *) fail "herdr/guide/mods/brainstorm.md does not say the Dashboard has Orchestrate chats" ;; esac
+  grep -qF "the \`Orchestrate\` pill has the Dashboard's own Orchestrate chats" "$ROOT/herdr/guide/the-dashboard.md" ||
+    fail "herdr/guide/the-dashboard.md does not say what the Orchestrate pill shows on the Dashboard"
+  glossary=$(awk '/^## / { on = ($0 == "## Orchestrate chat") } on' "$ROOT/GLOSSARY.md" | tr '\n' ' ')
+  [ -n "$glossary" ] || { fail "the glossary has no Orchestrate chat entry"; return; }
+  for want in 'what is stuck in the space and why' '`ocnus orchestrate`' 'It is not the orchestrator' \
+      "or of the Dashboard's" 'ocnus orchestrate --dashboard' 'what is stuck in every space' \
+      'It starts a card, closes or resumes its session, and answers its agent only when the human tells it to' \
+      'asks the human in the chat first, every time, before it merges a card'"'"'s pull requests or throws a task away'; do
+    case $glossary in *"$want"*) ;; *) fail "the glossary's Orchestrate chat does not say '$want': $glossary" ;; esac
+  done
+  glossary=$(awk '/^## / { on = ($0 == "## Dashboard") } on' "$ROOT/GLOSSARY.md" | tr '\n' ' ')
+  case $glossary in *'ocnus orchestrate --dashboard'*) ;;
+    *) fail "the glossary's Dashboard does not name its Orchestrate chats: $glossary" ;; esac
 }
 
 # `ocnus help` prints the command list, then a blank line and one line that

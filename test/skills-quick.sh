@@ -101,6 +101,25 @@ case_quick_hands_a_card_that_fails_a_test_on_to_define() {
   done
 }
 
+# A card the quick step refuses, as one with a Specification already or one
+# typed research, is started again with a plain task new, which sets the
+# card's quick label of the Flow group aside once a quick step has run, until
+# the card's task starts. So each of the two rows says to start it so, and
+# neither asks the human to take the label off in Linear.
+case_quick_says_a_plain_task_new_sets_the_quick_label_aside() {
+  local text row line
+  text=$(quick_skill)
+  [ -n "$text" ] || { fail "there is no skills/sdlc-quick/SKILL.md"; return; }
+  for row in '| The card is typed `research` |' '| The card has a Specification, a Plan or a Breakdown already |'; do
+    line=$(grep -F -- "$row" <<< "$text")
+    case $line in
+      *'without `--quick`'*'sets the card'"'"'s `quick` label aside until the card'"'"'s task starts'*) ;;
+      *) fail "sdlc-quick's row '$row' does not say a plain task new sets the quick label aside" ;;
+    esac
+    case $line in *'label off'*) fail "sdlc-quick's row '$row' still says to take the quick label off" ;; esac
+  done
+}
+
 # It asks the human one question, an approval, with three answers, and its
 # options line is the only one it shows but the shared block's. Approve and
 # start hands on to start, the full write-up to define, and a change rewrites

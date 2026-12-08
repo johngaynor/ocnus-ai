@@ -100,16 +100,22 @@ own_core() {
 core_status() { in_window "$1" 20 hc server status --json 2>/dev/null; }
 
 # Whether the pid in the file $1 is a herdr-app still running, and not some
-# other process that has its number now.
+# other process that has its number now. It and answers read what the
+# command printed whole before grep looks at it: piped into grep -q, the
+# command would be cut off as it wrote once grep had found its line, and
+# under pipefail a window that is up would seem not to be.
 app_alive() {
-  local pid
+  local pid='' cmd=''
   pid=$(cat "$1" 2>/dev/null) && [ -n "$pid" ] || return 1
   kill -0 "$pid" 2>/dev/null || return 1
-  ps -o command= -p "$pid" 2>/dev/null | grep -q 'herdr-app\|Herdr\.app'
+  cmd=$(ps -o command= -p "$pid" 2>/dev/null) && grep -q 'herdr-app\|Herdr\.app' <<<"$cmd"
 }
 
 # The window answers, with a layout shown.
-answers() { in_window "$1" 5 herdr-app status 2>/dev/null | grep -q '"layout": *"'; }
+answers() {
+  local status=''
+  status=$(in_window "$1" 5 herdr-app status 2>/dev/null) && grep -q '"layout": *"' <<<"$status"
+}
 
 start() {
   local folder=${1:-} dir home m l version i ours id

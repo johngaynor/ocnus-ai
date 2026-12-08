@@ -171,7 +171,7 @@ case_task_brief_gives_the_agents_brief() {
   run_brief
   [ "$code" = 0 ] || { fail "task brief exited $code: $err"; return; }
   [ "$(printf '%s\n' "$out" | grep -c '')" = 4 ] || fail "it did not give a first line and the three parts: $out"
-  printf '%s\n' "$out" | sed -n 1p | grep -Eq "^Brief of ABC-122's build agent, made [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" ||
+  grep -Eq "^Brief of ABC-122's build agent, made [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" <<<"$(sed -n 1p <<<"$out")" ||
     fail "the first line does not name the card, its agent's phase and when the brief was made: $out"
   [ "$(printf '%s\n' "$out" | sed -n 2p)" = "Task: $BRIEF_TASK" ] || fail "the second line is not the task: $out"
   [ "$(printf '%s\n' "$out" | sed -n 3p)" = "So far: $BRIEF_SO_FAR" ] || fail "the third line is not what has happened so far, on one line: $out"
@@ -193,7 +193,7 @@ case_task_brief_gives_the_agents_brief() {
     fail "the prompt does not start with the brief skill and ocnus task brief: $(head -n 1 "$TMP/brief-prompt")"
   local part
   part=$(prompt_part 'ocnus task log demo ABC-122')
-  printf '%s\n' "$part" | grep -Eq '  new +done, then define$' && printf '%s\n' "$part" | grep -Eq '  start +done, then refresh$' ||
+  grep -Eq '  new +done, then define$' <<<"$part" && grep -Eq '  start +done, then refresh$' <<<"$part" ||
     fail "the prompt does not hold the card's log: $part"
   part=$(prompt_part 'ocnus linear read ABC-122')
   case $part in
@@ -219,7 +219,7 @@ case_task_brief_takes_a_space_and_a_card() {
   local args
   BRIEF_CARD=abc-122 run_brief
   [ "$code" = 0 ] || fail "a card in lower case was refused: $err"
-  printf '%s\n' "$out" | sed -n 1p | grep -q "^Brief of ABC-122's build agent" || fail "the card is not in its usual form: $out"
+  grep -q "^Brief of ABC-122's build agent" <<<"$(sed -n 1p <<<"$out")" || fail "the card is not in its usual form: $out"
   rm -f "$TMP/brief-runs"
   for args in '' 'demo' 'demo abc' 'nope ABC-122' 'demo ABC-122 --yaml' 'demo ABC-122 ABC-123' 'demo ABC-122 -r'; do
     # shellcheck disable=SC2086
@@ -271,7 +271,7 @@ case_task_brief_changes_nothing_but_the_kept_brief() {
     --arg s "$BUILD" "$TMP/brief-argv.json" >/dev/null || fail "claude was given another session to run: $(brief_argv)"
   [ "$(hc_calls | sort -u)" = "$asked" ] ||
     fail "hc was asked more than task log asks it: $(diff <(printf '%s\n' "$asked") <(hc_calls | sort -u))"
-  ! hc_calls | grep -q '^send ' || fail "something was sent to the agent's tab: $(hc_calls)"
+  ! grep -q '^send ' <<<"$(hc_calls)" || fail "something was sent to the agent's tab: $(hc_calls)"
   [ -z "$(changes_sent)" ] || fail "Linear was asked to change a card: $(changes_sent)"
   [ "$(brief_q 'select * from handoffs order by id')" = "$rows" ] || fail "the hand-offs changed: $(brief_q 'select * from handoffs')"
   [ "$(brief_q 'select * from sessions order by id')" = "$sessions" ] || fail "a session was recorded: $(brief_q 'select * from sessions')"
@@ -299,14 +299,14 @@ case_task_brief_is_of_the_newest_agent() {
   run_brief
   [ "$code" = 0 ] || fail "task brief exited $code after task new: $err"
   brief_given "--resume=$WRITEUP" || fail "after task new, claude did not resume the write-up session: $(brief_argv)"
-  printf '%s\n' "$out" | sed -n 1p | grep -q "^Brief of ABC-122's write-up agent" || fail "it did not name the write-up agent: $out"
+  grep -q "^Brief of ABC-122's write-up agent" <<<"$(sed -n 1p <<<"$out")" || fail "it did not name the write-up agent: $out"
   brief_started
   brief_built
   local first=$BUILD second
   run_brief
   [ "$code" = 0 ] || fail "task brief exited $code after task build: $err"
   brief_given "--resume=$first" || fail "after task build, claude did not resume the build session: $(brief_argv)"
-  printf '%s\n' "$out" | sed -n 1p | grep -q "^Brief of ABC-122's build agent" || fail "it did not name the build agent: $out"
+  grep -q "^Brief of ABC-122's build agent" <<<"$(sed -n 1p <<<"$out")" || fail "it did not name the build agent: $out"
   brief_built
   second=$BUILD
   [ "$second" != "$first" ] || fail "the build agent started again has the session of the one before"
@@ -362,7 +362,7 @@ case_task_brief_gives_a_merged_cards_brief() {
   [ "$code" = 0 ] || { fail "task brief exited $code for a merged card: $err"; return; }
   brief_given "--resume=$BUILD" || fail "claude did not resume the build session: $(brief_argv)"
   [ "$(printf '%s\n' "$out" | sed -n 4p)" = "Now: $BRIEF_NOW" ] || fail "no brief was given: $out"
-  prompt_part 'ocnus task log demo ABC-122' | grep -v '^ ' | tail -n 1 | grep -Eq '  pr +done, then merged( |$)' ||
+  grep -Eq '  pr +done, then merged( |$)' <<<"$(prompt_part 'ocnus task log demo ABC-122' | grep -v '^ ' | tail -n 1)" ||
     fail "the last row of the prompt's log is not the merge: $(prompt_part 'ocnus task log demo ABC-122')"
   case $(prompt_part "The commits on the task's branch") in
     *'ABC-122 has no task on this machine'*) ;;
@@ -561,7 +561,7 @@ case_task_brief_keeps_a_brief_whose_transcript_has_gone() {
   rm -f "$BUILD_FILE"
   run_brief
   [ "$code" = 0 ] || fail "task brief exited $code with a brief kept and no transcript: $err"
-  printf '%s\n' "$out" | sed -n 1p | grep -q ', kept from ' || fail "it did not give the kept brief: $out"
+  grep -q ', kept from ' <<<"$(sed -n 1p <<<"$out")" || fail "it did not give the kept brief: $out"
   printf 'step: build\nstatus: done\nnext: review\nsummary: Built the export.\n' | "$E" task handoff demo ABC-122 >/dev/null ||
     fail "could not record a hand-off"
   run_brief

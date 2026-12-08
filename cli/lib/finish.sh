@@ -149,7 +149,7 @@ check_worktree() {
   WT_HEAD=$(printf '%s\n' "$record" | sed -n 's/^HEAD //p')
   WT_BRANCH=$(printf '%s\n' "$record" | sed -n 's|^branch refs/heads/||p')
 
-  if printf '%s\n' "$record" | grep -q '^locked\( \|$\)'; then
+  if grep -q '^locked\( \|$\)' <<<"$record"; then
     why=$(printf '%s\n' "$record" | sed -n 's/^locked \{0,1\}//p')
     add_problem "  it is locked${why:+ ($why)}: something may still be working in it"
   fi
@@ -277,9 +277,9 @@ throw_task_away() {
     f=${THROW_WTS[$i]} record=${THROW_RECORDS[$i]} branch=${THROW_BRANCHES[$i]}
     if [ -n "${THROW_PROBLEMS[$i]}" ]; then
       problems=$problems${THROW_PROBLEMS[$i]}$'\n'
-    elif printf '%s\n' "$record" | grep -q '^branch '; then
+    elif grep -q '^branch ' <<<"$record"; then
       problems=$problems"  ${f##*/}: it is on the branch ${branch:-that git names}, not detached as task new made it"$'\n'
-    elif printf '%s\n' "$record" | grep -q '^locked\( \|$\)'; then
+    elif grep -q '^locked\( \|$\)' <<<"$record"; then
       problems=$problems"  ${f##*/}: it is locked, so something may still be working in it"$'\n'
     fi
   done
@@ -341,7 +341,7 @@ discard_task() {
     f=${THROW_WTS[$i]} repo=${THROW_REPOS[$i]} record=${THROW_RECORDS[$i]} branch=${THROW_BRANCHES[$i]}
     if [ -n "${THROW_PROBLEMS[$i]}" ]; then
       problems=$problems${THROW_PROBLEMS[$i]}$'\n'
-    elif printf '%s\n' "$record" | grep -q '^locked\( \|$\)'; then
+    elif grep -q '^locked\( \|$\)' <<<"$record"; then
       problems=$problems"  ${f##*/}: it is locked, so something may still be working in it"$'\n'
     elif [ -z "$branch" ]; then
       problems=$problems"  ${f##*/}: it is not on a branch, so it is not on the task's branch"$'\n'

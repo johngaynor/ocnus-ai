@@ -6,6 +6,12 @@
 # way on every run, and each reads back what Linear saved before it says it
 # is done. The slices and the blockers are the only things created; nothing
 # else in Linear is changed, and nothing is removed.
+#
+# One more write is here that no skill makes: `task new --quick` puts the
+# quick label of the Flow group on a card that has no Flow label
+# (linear_flow_mark), so that no agent ever sets or changes that label. It
+# finds the label as `linear type` finds a type (label_plan), and reads back
+# what Linear saved too, but it never stops.
 
 # The types a card can have. Each of the branch types is the start of the
 # card's branch name. A research card asks a question instead, which its
@@ -26,10 +32,12 @@ linear_update() {
 }" "$vars"
 }
 
-# The card's own question for linear type: the card, its labels, and the
-# labels of the name asked for in a group of the name asked for, the card's
-# team's and the workspace's only, so that other teams' never crowd them out.
-TYPE_QUERY='query($team: String!, $number: Float!, $type: String!, $group: String!) {
+# The card's own question for a label: the card, its labels, and the labels
+# of the name asked for in a group of the name asked for, the card's team's
+# and the workspace's only, so that other teams' never crowd them out. The
+# name is $type, as linear type, which asked it first, has always sent it,
+# whatever group the label is in.
+LABEL_QUERY='query($team: String!, $number: Float!, $type: String!, $group: String!) {
   issues(first: 1, filter: {team: {key: {eq: $team}}, number: {eq: $number}}) {
     nodes { id identifier labels(first: 100) { nodes { id name parent { name } } } }
   }
@@ -39,12 +47,48 @@ TYPE_QUERY='query($team: String!, $number: Float!, $type: String!, $group: Strin
   }
 }'
 
+# Where a card stands with a label of a group, for linear type and
+# linear_flow_mark: it asks LABEL_QUERY and prints one line of JSON, whose
+# state is none when Linear has no such card, nolabel when neither the card's
+# team nor the workspace has the label in the group, and ok otherwise, with
+#   id      the card's own id, for the change
+#   add     the label's id, or nothing when the card has it already
+#   remove  the ids of the group's other labels on the card
+#   was     their names
+#   keep    the names of the card's labels outside the group
+# The label is the card's team's, or the workspace's when the team has none.
+# It prints nothing when it cannot read Linear's answer. Run it in $( ): it
+# stops, as linear_ask does, saying why on stderr, when it cannot ask.
+#   label_plan <key> <card ID, in upper case> <label> <group>
+label_plan() {
+  local key=$1 card=$2 label=$3 group=$4 vars data
+  vars=$(jq -cn --arg team "${card%-*}" --arg number "${card##*-}" --arg label "$label" --arg group "$group" \
+    '{team: $team, number: ($number | tonumber), type: $label, group: $group}') ||
+    die "'$card' is not a card ID like ABC-122."
+  data=$(linear_ask "$key" "$LABEL_QUERY" "$vars") || exit 1
+  printf '%s' "$data" | jq -c --arg team "${card%-*}" --arg label "$label" --arg group "$group" '
+    if (.issues.nodes | type) != "array" then error("no list of cards")
+    elif (.issues.nodes | length) == 0 then {state: "none"}
+    else .issues.nodes[0] as $card
+      | ([.issueLabels.nodes[]? | select(.name == $label)]) as $named
+      | (([$named[] | select(.team.key? == $team)] + [$named[] | select(.team == null)]) | .[0]) as $found
+      | if $found == null then {state: "nolabel"}
+        else ([$card.labels.nodes[]? | select(.parent.name? == $group)]) as $same
+          | {state: "ok", id: $card.id,
+             add: (if any($same[]; .id == $found.id) then [] else [$found.id] end),
+             remove: [$same[] | select(.id != $found.id) | .id],
+             was: [$same[] | select(.id != $found.id) | .name],
+             keep: [$card.labels.nodes[]? | select(.parent.name? != $group) | .name]}
+        end
+    end' 2>/dev/null || true
+}
+
 # Set a card's type: its one label in the Type group. The label is the card's
 # team's, or the workspace's when the team has none. Any other label of the
 # group comes off; the card's other labels are never sent, so they stay.
 #   ocnus linear type <card> <feat|fix|chore|research>
 linear_type() {
-  local card=${1:-} type=${2:-} key vars data plan add remove was saved lost
+  local card=${1:-} type=${2:-} key data plan add remove was saved lost
   [ "$#" -eq 2 ] || die "usage: ocnus linear type <card> <$(printf '%s' "$CARD_TYPES" | tr ' ' '|')>, like: ocnus linear type ABC-122 feat"
   [[ $card =~ $CARD_RE ]] || die "'$card' is not a card ID like ABC-122."
   card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
@@ -52,26 +96,8 @@ linear_type() {
     die "'$type' is not a card type. A card's type is one of: $CARD_TYPES (each but research starts the card's branch name, see https://conventionalbranch.org)."
   linear_tools
   key=$(linear_saved_key) || exit 1
-  vars=$(jq -cn --arg team "${card%-*}" --arg number "${card##*-}" --arg type "$type" --arg group "$TYPE_GROUP" \
-    '{team: $team, number: ($number | tonumber), type: $type, group: $group}') ||
-    die "'$card' is not a card ID like ABC-122."
-  data=$(linear_ask "$key" "$TYPE_QUERY" "$vars") || exit 1
   # What to add and take off, or why there is nothing to do.
-  plan=$(printf '%s' "$data" | jq -c --arg team "${card%-*}" --arg type "$type" --arg group "$TYPE_GROUP" '
-    if (.issues.nodes | type) != "array" then error("no list of cards")
-    elif (.issues.nodes | length) == 0 then {state: "none"}
-    else .issues.nodes[0] as $card
-      | ([.issueLabels.nodes[]? | select(.name == $type)]) as $named
-      | (([$named[] | select(.team.key? == $team)] + [$named[] | select(.team == null)]) | .[0]) as $label
-      | if $label == null then {state: "nolabel"}
-        else ([$card.labels.nodes[]? | select(.parent.name? == $group)]) as $types
-          | {state: "ok", id: $card.id,
-             add: (if any($types[]; .id == $label.id) then [] else [$label.id] end),
-             remove: [$types[] | select(.id != $label.id) | .id],
-             was: [$types[] | select(.id != $label.id) | .name],
-             keep: [$card.labels.nodes[]? | select(.parent.name? != $group) | .name]}
-        end
-    end' 2>/dev/null) || plan=
+  plan=$(label_plan "$key" "$card" "$type" "$TYPE_GROUP") || exit 1
   case $(printf '%s' "$plan" | jq -r '.state' 2>/dev/null) in
     ok) ;;
     none) die "Linear has no card $card that the saved key can see. Check the ID, then run this again." ;;
@@ -102,6 +128,70 @@ linear_type() {
   say "Set $card's type to $type${was:+ (it was $was)}"
 }
 
+# Put the quick label of the Flow group on a card that has no Flow label, for
+# `task new --quick` (task_new, in task.sh), so that Linear shows the path
+# the human gave the card. The label is found as linear type finds a type
+# (label_plan) and added alone: nothing comes off, a card that has it
+# already is left as it is, and so is one that has another Flow label by
+# then. What Linear saved is read back: the card's Flow label, and its other
+# labels. It never stops, as linear_card_known does not:
+# what it did is in how it returns, and why on stderr, its first line in one
+# sentence. It prints nothing on stdout.
+#   linear_flow_mark <card ID, in upper case>
+# It returns:
+#   0  the card has the label: it was put on, or was there already
+#   2  no key is saved, so nothing was asked
+#   3  Linear could not be asked, or refused the change, as for a key that
+#      can only read, or did not save it
+#   4  neither the card's team nor the workspace has a quick label in a label
+#      group called Flow ($FLOW_GROUP), which ocnus does not make
+linear_flow_mark() {
+  local card=$1 key=${LINEAR_API_KEY:-} tool plan add was data saved lost
+  [ -n "$key" ] || return 2
+  for tool in curl jq; do
+    command -v "$tool" >/dev/null 2>&1 || { printf '%s is not installed\n' "$tool" >&2; return 3; }
+  done
+  [[ $key =~ $KEY_RE ]] || { printf 'LINEAR_API_KEY does not hold a Linear API key\n' >&2; return 3; }
+  # label_plan and linear_update stop with their own message, on stderr, when
+  # they cannot ask, or Linear refuses.
+  plan=$(label_plan "$key" "$card" quick "$FLOW_GROUP") || return 3
+  case $(printf '%s' "$plan" | jq -r '.state' 2>/dev/null) in
+    ok) ;;
+    nolabel)
+      printf 'neither team %s nor the workspace has a quick label in a label group called %s\n' "${card%-*}" "$FLOW_GROUP" >&2
+      return 4 ;;
+    none) printf 'Linear has no card %s that the saved key can see\n' "$card" >&2; return 3 ;;
+    *) printf "Linear's answer was not one ocnus can read\n" >&2; return 3 ;;
+  esac
+  add=$(printf '%s' "$plan" | jq -c '.add')
+  [ "$add" != '[]' ] || return 0
+  # Another label of the group, put on since the card was read, is the
+  # human's: Linear keeps one label of a group on a card, so adding quick
+  # would take it off.
+  was=$(printf '%s' "$plan" | jq -r '.was | join(", ")')
+  [ -z "$was" ] || {
+    printf 'the card has the %s label %s, which ocnus leaves as it is\n' "$FLOW_GROUP" "$was" >&2
+    return 3
+  }
+  data=$(linear_update "$key" "$(printf '%s' "$plan" | jq -r '.id')" \
+    "$(jq -cn --argjson add "$add" '{addedLabelIds: $add}')" \
+    'labels(first: 100) { nodes { name parent { name } } }') || return 3
+  # What Linear says the card now has: the quick label in the Flow group.
+  saved=$(printf '%s' "$data" | jq -r --arg group "$FLOW_GROUP" \
+    '[.issueUpdate.issue.labels.nodes[]? | select(.parent.name? == $group) | .name] | join(", ")' 2>/dev/null) || saved=
+  [ "$saved" = quick ] || {
+    printf "Linear did not save the quick label on %s: its %s labels are now '%s'\n" "$card" "$FLOW_GROUP" "${saved:-none}" >&2
+    return 3
+  }
+  # And the card's other labels are all still there.
+  lost=$(printf '%s' "$data" | jq -r --argjson keep "$(printf '%s' "$plan" | jq -c '.keep')" \
+    '$keep - [.issueUpdate.issue.labels.nodes[]?.name] | join(", ")' 2>/dev/null) || lost='its other labels'
+  [ -z "$lost" ] || {
+    printf "Linear put the quick label on %s, but its answer shows the card without %s\n" "$card" "$lost" >&2
+    return 3
+  }
+}
+
 # The sections the card skills write, in the order they come on a card.
 # Specification, Plan and Review are folded away; the human reads the
 # Breakdown to approve the card, so it is left open. The Review, which
@@ -111,6 +201,8 @@ linear_type() {
 # away, and the Findings left open, since the human reads them to close the
 # card. The open Findings end at the Notes' fold.
 CARD_SECTIONS='Specification Plan Breakdown Review Question Findings Notes'
+# The sections left open, headed "## <name>"; the rest are folded.
+OPEN_SECTIONS='Breakdown Findings'
 
 # The question for linear section: the card and its description.
 SECTION_QUERY='query($team: String!, $number: Float!) {
@@ -128,7 +220,14 @@ SECTION_QUERY='query($team: String!, $number: Float!) {
 # $replace: "true" or "false". Linear's own copy of a description can end its
 # lines with \r and its sections with blank lines, so both are allowed for.
 #   - A line inside a fenced code block is the card's text, never a section:
-#     a card about ocnus itself may show these forms as examples.
+#     a card about ocnus itself may show these forms as examples. A fence is
+#     up to three spaces, then three or more backticks, with no backtick
+#     after them, or three or more tildes. Only a fence of the same
+#     character, at least as long, with nothing after it but blank space,
+#     closes the block, as CommonMark has it, so a block may show a fence of
+#     another kind or a shorter one; a block never closed runs to the end.
+#     fences gives each line's {out: in code, or a fence, open: the line the
+#     block still open there started at, or null}.
 #   - An open section ends at the next heading of level 1 or 2, or the next
 #     fold. A folded one ends at its closing line, and only there: a folded
 #     section that meets another fold before it is closed cannot be told
@@ -141,11 +240,17 @@ SECTION_FORMS='
   def is_close: . == "+++" or . == ">>>";
   def is_fold: test("^(\\+\\+\\+|>>>)( |$)");
   def ends_open: is_fold or test("^##? ");
-  def is_fence: test("^ {0,3}(```|~~~)");
-  def in_code: . as $l
-    | [foreach range(0; $l | length) as $i ({in: false, out: false};
-        if ($l[$i] | is_fence) then {in: (.in | not), out: true} else {in: .in, out: .in} end;
-        .out)];'
+  def fence_open: [capture("^ {0,3}(?<f>`{3,}|~{3,})(?<rest>.*)$")
+    | select((.f | startswith("~")) or (.rest | contains("`") | not))
+    | {c: .f[0:1], n: (.f | length)}] | .[0];
+  def fence_closes($f): test("^ {0,3}" + (if $f.c == "`" then "`" else "~" end) + "{" + ($f.n | tostring) + ",}[ \\t]*$");
+  def fences: . as $l
+    | [foreach range(0; $l | length) as $i ({fence: null, at: null, out: false};
+        if .fence == null then ($l[$i] | fence_open) as $o | {fence: $o, at: $i, out: ($o != null)}
+        else .fence as $f | if ($l[$i] | fence_closes($f)) then {fence: null, at: null, out: true} else . + {out: true} end
+        end;
+        {out, open: (if .fence != null then .at else null end)})];
+  def in_code: fences | map(.out);'
 SECTION_PLACE=$SECTION_FORMS'
   def section: if $open == "true" then "## " + $name + "\n" + $body
     else "+++ ## " + $name + "\n" + $body + "\n+++" end;
@@ -213,7 +318,7 @@ linear_section() {
   card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
   in_list "$name" "$CARD_SECTIONS" ||
     die "'$name' is not a section ocnus writes. The sections are: $CARD_SECTIONS."
-  case $name in Breakdown | Findings) open=true ;; esac
+  ! in_list "$name" "$OPEN_SECTIONS" || open=true
   [ ! -t 0 ] || die "give the section's body on stdin, like: ocnus linear section $card $name <<'EOF'"
   # jq reads the body, so it is checked for before the body is.
   linear_tools

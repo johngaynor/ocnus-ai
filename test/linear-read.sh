@@ -199,7 +199,7 @@ case_linear_read_says_when_linear_has_more_than_it_read() {
     case $(cat "$TMP/err") in *"more than"*"$more"*) ;; *) fail "did not say Linear has more $more: $(cat "$TMP/err")" ;; esac
   done
   case $(sent_body 1 | jq -r '.query') in
-    *'comments(first: 100)'*'children(first: 50)'*) ;;
+    *'comments(first: 100)'*'children(first: 50, includeArchived: true)'*) ;;
     *) fail "did not ask for 100 comments and 50 sub-issues: $(sent_body 1 | jq -r '.query')" ;;
   esac
 }
@@ -244,7 +244,7 @@ case_linear_read_json_is_one_line_a_program_can_read() {
   card=$(jq -cn --arg description "$READ_DESCRIPTION" '{
     id: "ABC-122", title: "Export orders\nas CSV",
     url: "https://linear.app/x/issue/ABC-122/export-orders-as-csv",
-    status: {name: "In Progress", type: "started"}, type: "feat", labels: ["feat", "urgent"],
+    status: {name: "In Progress", type: "started"}, archived: false, type: "feat", labels: ["feat", "urgent"],
     parent: {id: "ABC-100", title: "Orders"}, blockedBy: [], blocks: [], related: [], project: {name: "Shop"},
     description: $description,
     comments: [
@@ -294,7 +294,7 @@ case_linear_read_lists_sub_issues_in_the_order_they_were_made() {
   [ "$(printf '%s' "$out" | jq -c '[.subIssues[] | keys_unsorted] | unique')" = '[["id","title","status"]]' ] ||
     fail "the JSON's sub-issues have other keys than id, title and status: $out"
   case $(sent_body 1 | jq -r '.query') in
-    *'children(first: 50) { nodes { '*createdAt*'} pageInfo'*) ;;
+    *'children(first: 50, includeArchived: true) { nodes { '*createdAt*'} pageInfo'*) ;;
     *) fail "did not ask when each sub-issue was made: $(sent_body 1 | jq -r '.query')" ;;
   esac
 }
@@ -435,6 +435,55 @@ case_linear_read_refuses_a_blocker_it_cannot_read() {
     [ -z "$out" ] || fail "printed on the answer $answer: $out"
     grep -q 'not one ocnus can read' "$TMP/err" || fail "did not say the answer cannot be read: $(cat "$TMP/err")"
   done
+}
+
+# Linear leaves an archived card out of its lists unless asked for it, so the
+# read asks for archived cards, and for archived sub-issues, since archiving
+# a card archives its sub-issues with it. An archived card is printed as any
+# other, with (archived) after its status, and archived true in --json. A
+# card in Linear's trash has been deleted, so the read says Linear has no such
+# card, as it did before it asked for archived cards, and a sub-issue in the
+# trash is left out.
+case_linear_read_shows_an_archived_card() {
+  local archived query
+  saved_key; stub_linear
+  archived='.archivedAt = "2024-04-01T00:00:00.000Z" | .state = {name: "Done", type: "completed"}
+    | .children.nodes[0].trashed = true | .children.nodes[1].trashed = null'
+  linear_answers "$(read_answer "$archived")" "$(read_answer "$archived")"
+  out=$("$E" linear read ABC-122) || fail "linear read exited non-zero: $out"
+  [ "$(printf '%s\n' "$out" | sed -n 2p)" = 'Status: Done (archived)' ] || fail "did not show the card is archived: $out"
+  [ "$(printf '%s\n' "$out" | sed -n '/^Sub-issues/,$p')" = 'Sub-issues (1)
+  ABC-124  Backlog  Slice two' ] || fail "did not leave out the sub-issue in the trash alone: $out"
+  out=$("$E" linear read ABC-122 --json) || fail "linear read --json exited non-zero: $out"
+  [ "$(printf '%s' "$out" | jq -c '[.archived, .status.name, [.subIssues[].id]]')" = '[true,"Done",["ABC-124"]]' ] ||
+    fail "the JSON does not say the card is archived: $out"
+  query=$(sent_body 1 | jq -r '.query' | tr -s ' \n' ' ')
+  case $query in
+    *'issues(first: 1, includeArchived: true, filter: {team: {key: {eq: $team}}, number: {eq: $number}})'*) ;;
+    *) fail "did not ask for archived cards: $query" ;;
+  esac
+  case $query in *'archivedAt trashed'*) ;; *) fail "did not ask whether the card is archived or in the trash: $query" ;; esac
+  case $query in
+    *'children(first: 50, includeArchived: true) { nodes { identifier title createdAt trashed '*) ;;
+    *) fail "did not ask for archived sub-issues: $query" ;;
+  esac
+  fresh_answers "$(read_answer '.archivedAt = "2024-04-01T00:00:00.000Z" | .trashed = true')"
+  out=$("$E" linear read ABC-122 2>"$TMP/err") && fail "exited zero for a card in Linear's trash"
+  [ -z "$out" ] || fail "printed a card in Linear's trash: $out"
+  grep -q 'Linear has no card ABC-122' "$TMP/err" || fail "did not say Linear has no such card: $(cat "$TMP/err")"
+  fresh_answers "$(read_answer '.archivedAt = 7')"
+  out=$("$E" linear read ABC-122 2>"$TMP/err") && fail "exited zero when archivedAt is not a time"
+  grep -q 'not one ocnus can read' "$TMP/err" || fail "did not say the answer cannot be read: $(cat "$TMP/err")"
+}
+
+# Linear refuses a question that would cost more than 10,000 by its rule
+# (question_cost), so the read's question is within that.
+case_linear_read_keeps_its_question_within_linears_cap() {
+  local cost
+  saved_key; stub_linear; linear_answers "$(read_answer)"
+  "$E" linear read ABC-122 >/dev/null 2>"$TMP/err" || fail "linear read exited non-zero: $(cat "$TMP/err")"
+  cost=$(sent_body 1 | question_cost 2>&1) || fail "could not count the cost of the question: $cost"
+  [ "$cost" -le 10000 ] || fail "the question would cost $cost, over Linear's cap of 10,000: $(sent_body 1 | jq -r .query)"
 }
 
 # The skills fall back to the Linear tools on the words these two say.

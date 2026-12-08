@@ -3,8 +3,10 @@
 The card list, at the top of the `vibe` layout's middle column, and in a column of its own beside the terminals on `showcase`: the cards of the space that is showing, in two views.
 Agents lists the cards running now, and the parked ones, which wait on you with no agent running, the ones that need you first; Linear lists every open card under its parent card, with Start for a card not approved yet.
 In Agents, a card built on another running card, as a stacked slice is on the slice below, is drawn under it.
+In Linear, a slice in a stack says how its stack stands, and the one that can be merged now says so.
 A row in Agents has Close once the card's session has nothing left to do, in its write-up phase, for research or in its build phase.
 A click on a running card opens its agent on the right, and a click on a parked card resumes its agent first.
+A search box at its top narrows the view to the cards whose ID, title or row has what you type.
 See [The card list](#the-card-list).
 
 ## The card list
@@ -16,6 +18,20 @@ It shows the cards of the space that is showing in two views, so that you can te
   The list shows Agents until you click Linear, and a click on either side shows that view.
   Herdr starts it on Agents again.
   A list too long for its place scrolls there, and Brainstorm's place below it stays as it is.
+- **A search box beside the toggle narrows the view to the cards you look for**, as you type.
+  While it is empty, it shows what the view lists: `running now · needs you first` in Agents and `every open card · by parent` in Linear.
+  A card shows when what you type is anywhere in its ID, its title or the rest of what its row shows: its parent and its place under it, the card it is built on, its stack's line, its status and what it waits on, and on a parent's row how many of its sub-issues have merged.
+  Casing does not count: `lab-297`, `LAB-297` and `Lab-297` find the same card.
+  Spaces before or after what you type are left out.
+  A card's time and tokens are not searched, since they change every few seconds.
+  In Linear, a card that matches shows with its parent's row and that parent's other sub-issues, and one with no parent under `No parent card`, without the cards there that do not match.
+  In Agents, a card that matches shows with the rest of its stack, the cards it is built on and the ones built on it.
+  Each card that matches has a border round its row, which the rows shown with it have not, and every row keeps its click, Start and Close.
+  When no card in the view matches, `No card matches the search.` stands in place of the rows.
+  The search holds as the list updates, so a card that starts running, changes status or is added shows or stays hidden by it.
+  Both views share the search, which stays when you switch views or another space shows, and Herdr starts with it empty.
+  Escape in the box, or the `×` at its end, empties it, and the view shows as it does with no search.
+  The toggle's counts go on counting every card.
 - **Agents lists the cards that are running, and the parked ones**, and no others, one row each however many tabs a card has.
   A card is running while a tab ocnus opened for it is open and the phase that tab is for is still going on: its write-up tab until the card is approved and its agent's turn there has ended, then its task's tab, from when `task start` records the start until its pull requests have merged.
   So when the build phase starts, the card's row goes on with the newer agent.
@@ -66,8 +82,22 @@ It shows the cards of the space that is showing in two views, so that you can te
   - **Held**, with its bar on start and each card it waits on, as `waits on LAB-9`, for a card `task ls` says is held (see [Tasks: `task start`](../../../guide/tasks/task-start.md#holding-a-blocked-card)).
   - **Its bar and status as `task log` has them**, such as Stuck when its agent has stopped or Merge? when its pull requests wait on you, or, when no status holds, its status in Linear, such as Todo, in grey.
     A card that is not running is never Working.
+- **A slice in a stack says how its stack stands**, under its title in Linear, whether it is running or not, from the `stack` that `task ls --json` gives it (see [Seeing a space's cards](../seeing-a-spaces-cards.md) and [Tasks: stacking slices](../../../guide/tasks/stacking-slices.md)).
+  The line is made of what holds of these, with `·` between them:
+
+  | It says | When |
+  |---|---|
+  | `built on LAB-9` | The slice was started on LAB-9's branch, and LAB-9 has not merged. |
+  | `in a stack on GitHub` | Its pull request is in a stack on GitHub with the one below it. |
+  | `not in a stack on GitHub` | GitHub would not stack its pull request, as where stacks are not turned on for the repo, so it goes into the slice below's branch as it is. |
+  | `a change on its way up` | A change pushed to the slice below's branch, or the slice below's merge, has not reached the slice's branch yet, which ocnus's watch brings there once its agent is not at work. |
+  | `can be merged now` | Its pull request is the lowest open one of its stack, as ocnus's watch last saw it, waits on you to merge it and goes into the default branch, and the line is green. |
+
+  So a stack shows from its parent's rows: the slice at the bottom, which is built on no slice, says it can be merged now once its pull request is open and waits on you, and each slice above it says which slice it is built on.
+  A card in no stack has no such line, nor has a slice of which none of these holds, such as the slice at the bottom before its pull request opens.
 - **Start runs `ocnus task new <space> <card>`**, as Start does in the Cards panel: one card starts at a time, the button reads Starting… until the command is done, and if it fails, a notification shows what it said.
   Once the card's tab is open, its row is a running one.
+  A card with the `quick` label of the `Flow` group in Linear takes the quick path then, as `task new --quick` gives it, so the label you put on the card when you make it or groom it picks its path (see [Tasks: quick cards](../../../guide/tasks/quick-cards.md#the-quick-label)).
 - **A row with no button is not one to start here**: a card that is approved or further on never has Start, and a parent's row has none.
   Starting again a card whose agent has stopped is for its tab, or for `task build --continue` (see [Tasks: `task start`](../../../guide/tasks/task-start.md#the-tab-and-the-agent)).
 - **Close puts away a session with nothing left to do**, from the card's row in Agents.
@@ -97,8 +127,8 @@ It shows the cards of the space that is showing in two views, so that you can te
 - **One line stands in place of the rows** when the space that is showing is not an ocnus space, when the `ocnus` on the machine is too old to say which cards are running, when `task log` fails, in which case it is what `ocnus` said, with no card running, in Agents, and with no open card, in Linear.
   When the cards cannot be read from Linear, Linear says why in the words of `task ls`, such as no Linear key saved or Linear out of reach, and Agents still lists the running cards, each with its ID, its bar, its status and its time.
 - **It works nothing out itself.**
-  The space comes from `ocnus space ls --json`, the cards, with their parents, places and blockers, from `ocnus task ls <space> --json`, and where each card stands, whether it is running or parked, its status, its colour and its place in the order of need, with its time and its tokens, from `ocnus task log <space> --json` (see [Hand-offs](../hand-offs/stuck-agents.md)), joined by card ID.
-  The card each card is built on comes from `task log` too, as its `below`: the card list draws a stack, and the note on a card whose slice below is not in Agents, from that alone, and runs no other command for it.
+  The space comes from `ocnus space ls --json`, the cards, with their parents, places, blockers and stacks, from `ocnus task ls <space> --json`, and where each card stands, whether it is running or parked, its status, its colour and its place in the order of need, with its time and its tokens, from `ocnus task log <space> --json` (see [Hand-offs](../hand-offs/stuck-agents.md)), joined by card ID.
+  The card each card is built on comes from `task log` too, as its `below`: the card list draws a stack in Agents, and the note on a card whose slice below is not in Agents, from that alone, and runs no other command for it.
   Whether a row has Close, and whether a close waits for its card, come from `task log` too, which reads them from herdr-core each time, as it reads the tabs.
   When `ocnus` is not on Herdr's `PATH`, it runs the copy the mod is linked from.
 
@@ -111,6 +141,7 @@ While the Dashboard shows, the card list has every space's cards, each space's u
 - **Agents has the cards running or parked in each space**, in order of need within the space, and leaves out a space with none.
   When no card runs or is parked in any space, one line says so.
 - **Linear has every space's open cards**, each space's under its parents as in its own list, or, for a space whose cards could not be listed, why, in the words of `task ls`, such as a space with no Linear team, and every other space's part shows.
+- **The search narrows every space's cards**, as it narrows one space's, and leaves out a space with no card that matches, as it does a space whose cards could not be listed.
 - **The toggle's counts are every space's added up**.
 - **Start and Close act in the card's own space**, and the Dashboard stays.
   Start runs `ocnus task new <space> <card> --no-focus`, which opens the card's tab in its space without Herdr showing it.

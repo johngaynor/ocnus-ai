@@ -16,7 +16,7 @@
 # Each pass reads the store for every card, in every space, whose latest
 # hand-off is pr needs-human, however long ago: its pull requests wait on the
 # human. It asks GitHub about the pull requests of all of them at once, in
-# one call (github_pulls, in github.sh), however many cards wait, in however
+# one call (forge_pulls, in forge.sh), however many cards wait, in however
 # many spaces and repos, rather than once for each worktree of each card.
 # Then it takes each card in turn, with what that call saw of its own. It
 # leaves a card alone while:
@@ -83,7 +83,7 @@
 # (stack_closed).
 # A pull request merged into another branch
 # than its default branch counts as merged only once its head is in the
-# default branch (GITHUB_READ, in github.sh). A pass also runs the chain's
+# default branch (forge_pulls, in forge.sh). A pass also runs the chain's
 # catch-up, `task ready` for every space that has a Linear team, once the
 # last one is READY_EVERY seconds old, half an hour, whether or not a card
 # waits on its merge (ready_due, ready_pass): it starts the ready cards that
@@ -136,7 +136,9 @@
 MERGES_TERMINAL=ocnus-merges
 MERGES_USAGE='usage: ocnus task merges [--once | --wake]'
 # The human's answer that the watch records once every pull request of a
-# card has merged: the merge is theirs.
+# card has merged: the merge is theirs. It is in GitHub's words, not the
+# forge's (forge.sh), as the sdlc-pr skill names it word for word: another
+# host changes it and the skill together.
 MERGES_ANSWER="merged on GitHub, seen by ocnus's watch"
 # How long to sleep after a pass before the next, in seconds: a minute,
 # however long the pull requests have been open, so that a merge is seen
@@ -169,13 +171,13 @@ task_worktrees() {
   for f in "$tdir"/*; do
     [ -f "$f/.git" ] && [ ! -L "$f" ] || continue
     if ! branch=$(git -C "$f" symbolic-ref -q --short HEAD 2>/dev/null); then
-      TASK_WHY="the worktree ${f#"$dir"/} is not on a branch, so it has no pull request to watch."
+      TASK_WHY="the worktree ${f#"$dir"/} is not on a branch, so it has no $FORGE_PULL to watch."
       return 1
     fi
     TASK_WTS+=("$f") TASK_BRANCHES+=("$branch")
   done
   [ "${#TASK_WTS[@]}" -gt 0 ] || {
-    TASK_WHY="$card's task, ${tdir#"$dir"/}, has no worktrees, so it has no pull request to watch."
+    TASK_WHY="$card's task, ${tdir#"$dir"/}, has no worktrees, so it has no $FORGE_PULL to watch."
     return 1
   }
 }
@@ -453,7 +455,7 @@ merge_record() {
   local space=$1 card=$2 urls=$3 at s c summary id notes line kept='' chain
   at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   s=$(sql_str "$space") c=$(sql_str "$card")
-  summary="Merged on GitHub: ${urls// /, }. Recorded by ocnus's watch."
+  summary="Merged on $FORGE_NAME: ${urls// /, }. Recorded by ocnus's watch."
   # -bail: a statement that fails ends the run, so that the transaction is
   # rolled back rather than going on without it.
   id=$(store -bail "$STORE" "begin immediate;
@@ -467,7 +469,7 @@ merge_record() {
     select case when changes() = 1 then last_insert_rowid() else '' end;
     commit;") || return 1
   case $id in '' | *[!0-9]*) return 1 ;; esac
-  say "$card in '$space': every pull request has merged, so the merge is recorded"
+  say "$card in '$space': every $FORGE_PULL has merged, so the merge is recorded"
   notes=$(merge_linear "$space" "$card" 2>&1)
   [ -z "$notes" ] || printf '%s\n' "$notes"
   while IFS= read -r line; do
@@ -573,7 +575,7 @@ ready_due() {
       ;;
   esac
   [ -n "${LINEAR_API_KEY:-}" ] || return 1
-  command -v gh >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || return 1
+  forge_cli && command -v jq >/dev/null 2>&1 || return 1
   settings_load 2>/dev/null && [ "$SET_CHAIN" = true ] || return 1
   for d in "$SPACES"/*/; do
     [ -d "$d" ] || continue
@@ -609,7 +611,7 @@ ready_pass() {
 # file: closed and the URL of each closed without merging, as a closed one
 # comes first; else conflict and each in conflict; else failed and why
 # GitHub could not be asked about one; else ready when every pull request of
-# the card is open and ready to merge, as GitHub said of each (GITHUB_READ),
+# the card is open and ready to merge, as GitHub said of each (forge_pulls),
 # or open while one is open and that does not hold, as when another has
 # merged, or one is merged into another branch whose head is not in the
 # default branch yet; else merged once all have, or none when the card has
@@ -646,14 +648,13 @@ merges_write() {
     say "could not write $f, so task log and status may not say what ocnus's watch saw"
 }
 
-# A pull request's URL as its repo and number: acme/api#7. Anything else is
-# left as it is.
+# A pull request's URL as its repo and number: acme/api#7 (forge_pull, in
+# forge.sh). Anything else is left as it is.
 #   pull_name <URL>
 PULL_NAME=''
 pull_name() {
-  local re='^https?://[^/]+/([^/]+)/([^/]+)/pull/([0-9]+)'
-  if [[ $1 =~ $re ]]; then
-    PULL_NAME="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}#${BASH_REMATCH[3]}"
+  if forge_pull "$1"; then
+    PULL_NAME="$FORGE_PULL_REPO#$FORGE_PULL_NUMBER"
   else
     PULL_NAME=$1
   fi
@@ -782,9 +783,9 @@ merges_status() {
       words=${words//[[:cntrl:]]/ }
       if [ "$how" = sign-in ]; then
         problems=$((problems + 1))
-        printf '  %-10s %s\n' problem "gh needs signing in to GitHub, so the watch cannot see the pull requests of the cards that wait on their merge${words:+ ($words)}. Sign in with: gh auth login"
+        printf '  %-10s %s\n' problem "$FORGE_CLI needs signing in to $FORGE_NAME, so the watch cannot see the ${FORGE_PULL}s of the cards that wait on their merge${words:+ ($words)}. Sign in with: $FORGE_LOGIN"
       else
-        printf '  %-10s %s\n' note "the watch's last pass could not ask GitHub${words:+ ($words)}, and it asks again each minute"
+        printf '  %-10s %s\n' note "the watch's last pass could not ask $FORGE_NAME${words:+ ($words)}, and it asks again each minute"
       fi
     fi
   fi
@@ -812,6 +813,7 @@ merges_status() {
 agent_saw() {
   local s c said answers answer
   s=$(sql_str "$1") c=$(sql_str "$2")
+  # The answers in GitHub's words, as sdlc-pr names them, as MERGES_ANSWER is.
   case $3 in closed) said='closed on GitHub' ;; *) said='in conflict on GitHub' ;; esac
   answers=$(store "$STORE" "select coalesce(answer, '') from handoffs
     where space = $s and card = $c and step = 'pr' and status = 'answered'
@@ -896,14 +898,25 @@ merge_wake_agent() {
 #                 task's folder, where `task build` runs. Another card whose
 #                 tab is closed is not woken.
 #   anything else busy or not known: it is not woken
+# While a `task close` waits to put the card's session away, as the one that
+# parks a card once its agent asks (session_closing, in agents.sh), it is
+# not woken either, whatever card_seen found: the close may yet end the
+# agent it would tell, or close the tab it would type into. A later pass
+# resumes the card it parked, or wakes the agent it left. The closes are
+# read afresh for it, since one may have started since the pass read them,
+# as once the card's agent has asked the human.
 # It fails when the agent was not woken, saying so, with hc's reason, when hc
-# refused the send, or when the card could not be resumed, and says how it
-# was in WAKE_HOW when it was.
+# refused the send, or when the card could not be resumed or its session is
+# being put away, and says how it was in WAKE_HOW when it was.
 #   agent_wake <space> <card ID, in upper case> <the card in lower case> <message>
 WAKE_HOW=''
 agent_wake() {
   local space=$1 card=$2 low=$3 msg=$4 t text dir='' why=''
   WAKE_HOW=''
+  if session_closing "$space" "$card" "$low" fresh; then
+    say "$card in '$space': its session is being put away; trying again at the next pass"
+    return 1
+  fi
   case $AGENT_SEEN in
     idle | done) t=$(wake_terminal "$low" idle done) || return 1 ;;
     closed | none)
@@ -939,7 +952,7 @@ agent_wake() {
 }
 
 # What GitHub said of a card's pull requests, from the card's lines of
-# github_pulls: a line for each pull request, merged, open, closed or
+# forge_pulls: a line for each pull request, merged, open, closed or
 # conflict, then its URL, and the CHECK_* counts. An open one that GitHub
 # called ready is open here too, and is counted in CHECK_READY as well. One
 # merged into another branch whose head is not in the default branch yet is
@@ -948,7 +961,7 @@ agent_wake() {
 # did not change that repo. One that GitHub could not be asked about is
 # counted in CHECK_FAILED, with the first why in CHECK_WHY, and said on
 # stderr; CHECK_SIGN_IN is 1 for it when gh needs signing in.
-#   merges_pulls <the card's lines of github_pulls>
+#   merges_pulls <the card's lines of forge_pulls>
 merges_pulls() {
   local key state rest
   CHECK_OPEN=0 CHECK_CLOSED=0 CHECK_MERGED=0 CHECK_CONFLICT=0 CHECK_FAILED=0
@@ -965,8 +978,8 @@ merges_pulls() {
       *)
         CHECK_FAILED=$((CHECK_FAILED + 1))
         [ -n "$CHECK_WHY" ] || CHECK_WHY=$rest
-        [ "$GITHUB_SIGN_IN" = 0 ] || CHECK_SIGN_IN=1
-        printf 'ocnus: could not ask GitHub for the pull request of %s. Trying again at the next pass.\n' "$rest" >&2
+        [ "$FORGE_SIGN_IN" = 0 ] || CHECK_SIGN_IN=1
+        printf 'ocnus: could not ask %s for the %s of %s. Trying again at the next pass.\n' "$FORGE_NAME" "$FORGE_PULL" "$rest" >&2
         ;;
     esac
   done < "$1"
@@ -983,10 +996,10 @@ merges_pulls() {
 # the stack pass brings in, or wakes its agent for (stack_follow). So is the
 # bottom slice of a stack on GitHub behind its default branch, which the
 # stack pass brings up to date with it, or wakes its agent to. A card
-# with no lines of github_pulls is one that GitHub was not asked about, as
+# with no lines of forge_pulls is one that GitHub was not asked about, as
 # one with no task on this machine. MERGES_SAW is what it saw, for the
 # card's file.
-#   merges_check <space> <card> <the card's lines of github_pulls> <a folder for its check> <the space's folder>
+#   merges_check <space> <card> <the card's lines of forge_pulls> <a folder for its check> <the space's folder>
 merges_check() {
   local space=$1 card=$2 pulls=$3 scratch=$4 dir=$5 low state url urls='' woke
   MERGES_SAW=none
@@ -1029,7 +1042,7 @@ merges_check() {
 # ocnus's watch on the merges: `task merges`, which merges_wake starts in
 # its terminal. A pass asks GitHub about the pull requests of every card that
 # waits on its merge, and about the branches below each open stack
-# (stack_asks, in stack.sh), in one call (github_pulls), then checks each
+# (stack_asks, in stack.sh), in one call (forge_pulls), then checks each
 # card in turn, then wakes the agent of each slice above a pull request
 # closed without merging (stack_closed), then brings each stacked slice onto
 # a change pushed below it (stack_follow); then it sleeps a minute and runs
@@ -1048,9 +1061,9 @@ task_merges() {
     *) die "$MERGES_USAGE" ;;
   esac
   have_sqlite || die "$SQLITE is not installed, so no hand-offs are recorded on this machine."
-  command -v gh >/dev/null 2>&1 ||
-    die "gh is not installed, so GitHub cannot be asked about the pull requests. Install it (https://cli.github.com), sign in with: gh auth login"
-  command -v jq >/dev/null 2>&1 || die "jq is not installed, so GitHub's answers cannot be read. Install it."
+  forge_cli ||
+    die "$FORGE_CLI is not installed, so $FORGE_NAME cannot be asked about the ${FORGE_PULL}s. Install it ($FORGE_CLI_URL), sign in with: $FORGE_LOGIN"
+  command -v jq >/dev/null 2>&1 || die "jq is not installed, so ${FORGE_NAME}'s answers cannot be read. Install it."
   trap 'exit 0' HUP TERM
 
   local waiting
@@ -1066,7 +1079,7 @@ task_merges() {
   merges_write .alive "$(date +%s)"
 
   local scratch sep=$'\x1f' space card last='' dir='' tdir i j how spaces=() cards=() dirs=()
-  scratch=$(mktemp -d) || die "could not make a folder for GitHub's answers."
+  scratch=$(mktemp -d) || die "could not make a folder for ${FORGE_NAME}'s answers."
   # shellcheck disable=SC2064
   trap "rm -rf $(sh_quote "$scratch")" EXIT
   # The branch of each worktree of each card's task, a line each, keyed by
@@ -1091,18 +1104,18 @@ task_merges() {
   # The stack pass's part of the call: the branches below each open stack.
   stack_asks "$scratch/below" >> "$scratch/branches"
   : > "$scratch/pulls"
-  GITHUB_SIGN_IN=0 GITHUB_CALL_WHY=''
+  FORGE_SIGN_IN=0 FORGE_CALL_WHY=''
   if [ -s "$scratch/branches" ]; then
-    github_pulls "$scratch" < "$scratch/branches" > "$scratch/pulls"
-    [ "$GITHUB_SIGN_IN" = 0 ] ||
-      say "ocnus: gh needs signing in to GitHub: it is signed out, or GitHub refused its token, so no card's pull requests can be seen. Sign in with: gh auth login" >&2
+    forge_pulls "$scratch" < "$scratch/branches" > "$scratch/pulls"
+    [ "$FORGE_SIGN_IN" = 0 ] ||
+      say "ocnus: $FORGE_CLI needs signing in to $FORGE_NAME: it is signed out, or $FORGE_NAME refused its token, so no card's ${FORGE_PULL}s can be seen. Sign in with: $FORGE_LOGIN" >&2
   fi
-  # What the call found of gh, for status: left while a call fails as a
-  # whole, and gone once one works or none is made.
-  if [ -n "$GITHUB_CALL_WHY" ]; then
+  # What the call found of the forge's tool, for status: left while a call
+  # fails as a whole, and gone once one works or none is made.
+  if [ -n "$FORGE_CALL_WHY" ]; then
     how=failed
-    [ "$GITHUB_SIGN_IN" = 0 ] || how=sign-in
-    merges_write .gh "$(date +%s) $how $(plain_note "$GITHUB_CALL_WHY")"
+    [ "$FORGE_SIGN_IN" = 0 ] || how=sign-in
+    merges_write .gh "$(date +%s) $how $(plain_note "$FORGE_CALL_WHY")"
   else
     rm -f "$ENT_HOME/merges/.gh"
   fi

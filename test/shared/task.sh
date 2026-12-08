@@ -149,7 +149,7 @@ nothing_started() {
   # notes under it would close the pipe on them, and the check would pass.
   local log
   log=$("$E" task log demo ABC-1 2>/dev/null) || true
-  ! printf '%s\n' "$log" | grep -q 'start      done' || fail "recorded a start ($1)"
+  ! grep -q 'start      done' <<<"$log" || fail "recorded a start ($1)"
 }
 
 # --- tasks: waking the recorder ---------------------------------------------
@@ -380,7 +380,8 @@ close_order() {
 
 # The hc run that started `task close` for the card $1, as a JSON list, or
 # nothing: the one for its write-up or research session, or, with build as
-# $2, the one for its build session (close_name).
+# $2, the one for its build session, or, with a question's id as $3, the one
+# that parks the card for that question (close_name).
 close_run() { grep -F "\"$(close_name "$@")\"" "$TMP/hc-runs.jsonl" 2>/dev/null; }
 
 # --- tasks: watching the pull requests --------------------------------------
@@ -464,11 +465,11 @@ merge_recorded_once() {
   [ "$(abc1_rows | grep -c '^pr done merged$')" = 1 ] ||
     fail "$1: the merge is not recorded once: $(abc1_rows) $MERGES_OUT"
   out=$("$E" task log demo 2>&1)
-  printf '%s\n' "$out" | grep -Eq '^ABC-1 +merged +for ' || fail "$1: the log does not show ABC-1 as merged: $out"
+  grep -Eq '^ABC-1 +merged +for ' <<<"$out" || fail "$1: the log does not show ABC-1 as merged: $out"
   out=$("$E" task log demo ABC-1 2>&1)
-  printf '%s\n' "$out" | grep -Eq '  pr +answered +waited 10m [0-9]{2}s$' ||
+  grep -Eq '  pr +answered +waited 10m [0-9]{2}s$' <<<"$out" ||
     fail "$1: the card's log does not show how long the pull requests waited on the human: $out"
-  printf '%s\n' "$out" | grep -Eq '  pr +done, then merged( |$)' || fail "$1: the card's log has no merge: $out"
+  grep -Eq '  pr +done, then merged( |$)' <<<"$out" || fail "$1: the card's log has no merge: $out"
   case $(changes_sent) in
     *'"id":"id-ABC-1"'*'"stateId":"s-done"'*) ;;
     *) fail "$1: did not move the card to Done: $(changes_sent)" ;;

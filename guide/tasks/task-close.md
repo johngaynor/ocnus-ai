@@ -8,11 +8,13 @@ The card list's Close runs it too, with `--detach`, for a card that is Stuck or 
 For a card in its build phase, that is its build session, in its task's tab: the command ends it and closes that tab the same way, and leaves the task as it is.
 A research card's session, in a tab of the same name, has nothing left to do once you have closed the card, so `task handoff` runs the same command the same way once it has recorded the card's end, and the command calls it the research session (see [Tasks: research cards](research-cards.md)).
 Nor has a write-up session once you have told its agent at define, plan or breakdown that the card is done, or to cancel it, so `task handoff` runs the command with `--write-up`, the same way, once it has recorded that end (see [Hand-offs: cards closed before they are built](../../herdr/guide/hand-offs/closed-cards.md)).
+Nor has any agent once it has asked you something, in any phase, until you answer, so `task handoff` runs the command the same way once it has recorded the agent's `needs-human` hand-off, for the session of the phase the card is in, and the card is parked until your answer brings the session back (see [Tasks: `task resume`](task-resume.md#parking-a-card-once-it-asks)).
 For a research card that has ended, the command also throws away the task `task new` made for it, once the research agent has exited and before it closes the tab, or at once when no tab of the card's is open.
 
 ```sh
 ocnus task close <space> <card> [--write-up] [--detach]
 ocnus task close <space> <card> --task
+ocnus task close <space> <card> [--write-up] --asked <question>
 ```
 
 - **`task start` runs it detached**, as `hc run --bg --no-parent --rm --name ocnus-close-<card> -- ocnus task close <space> <card> --write-up`, with the card in lower case in the name, as `ocnus-close-abc-122`, in the space's folder, once the build tab is open, or once it has held the card and said so.
@@ -53,6 +55,7 @@ ocnus task close <space> <card> --task
   `hc kill` hangs up and then escalates, which can skip that, so it never ends a live agent: when the agent has not exited 30 seconds after `/exit`, has begun a turn on it or was not sent it, or a terminal in the tab runs a program that reports no status, or that hc cannot answer for, it ends nothing and leaves the tab open, saying so, and exits non-zero.
   The session's transcript is not touched, so `claude --resume` still opens it.
 - **A card that waits on you is parked once its tab has closed**, as one waiting on your answer, your approval or your merge, since ocnus can continue the session put away (see [Tasks: `task resume`](task-resume.md)).
+  `task handoff` puts the session away at every such stop, once the agent has recorded its `needs-human` hand-off and its turn has ended, when ocnus can continue the session.
   Its row stays in Agents in the card list, with its word and without Close, and `task answer`, `task resume`, ocnus's watch or a click on its row brings the session back.
 - **Only the session's own tab** is put away.
   For a write-up session, the build tab, other cards' write-up tabs and the terminal `task start` was run in stay open, and a card with no write-up tab open starts as before.
@@ -75,6 +78,12 @@ ocnus task close <space> <card> --task
   It is refused for a card whose build step has not handed it back, since such a card's task holds the work its pull requests come from.
   It is refused with `--detach` too, since it waits for the build agent's turn.
   It is refused with `--write-up` as well, which keeps `task close` to the tab named after the card.
+- **With `--asked` and a question's id, it is the close that parks a card**, as `task handoff` starts it once the agent has recorded that question (see [Tasks: `task resume`](task-resume.md#parking-a-card-once-it-asks)).
+  It puts the session away only while the card still waits on that question once the turn has ended, or the card has been closed, and no `task close` of the same session without `--asked` waits in herdr-core, which it gives way to.
+  While `hc` holds its `/exit` back, as it does while someone writes in the tab, it looks at the agent every second, and stops the send once the agent starts a turn, the card moves on, or 10 seconds have passed.
+  Otherwise it leaves the session as it is, its tab open, says why and exits 0.
+  herdr-core runs it under a name of its own, after the question alone, `ocnus-close-asked-<id>`, or `ocnus-close-build-asked-<id>` for a build session, so that a close started while it waits, such as the card list's Close, never finds its name taken.
+  It is never given with `--detach` or `--task`.
 - **It refuses to run in the tab it would close** (`$HC_TERMINAL_ID` is one of its terminals), where it would wait on its own turn.
   It changes nothing then.
 - **It needs `jq` and `hc`**, and stops before it changes anything without either, or when neither herdr-core nor the app can list the space's tabs.

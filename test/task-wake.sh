@@ -174,6 +174,49 @@ case_task_merges_resumes_a_parked_card() {
   [ "$(git -C "$API" ls-remote origin)" = "$origin" ] || fail "changed what origin has: $(git -C "$API" ls-remote origin)"
 }
 
+# While a `task close` waits to put the card's build session away, as the
+# one `task handoff` starts once its agent asks, the watch wakes nothing for
+# a pull request in conflict or closed: not an agent idle in its tab, which
+# the close may yet send /exit, nor a parked card whose tab is closed, which
+# the close may yet close again. It says so, and the next pass once the
+# close has ended wakes the agent. Before this change the watch told an
+# agent the close was about to end.
+case_task_merges_wakes_no_agent_whose_session_is_put_away() {
+  merges_demo api web
+  build_session_kept
+  herdr_as running
+  herdr_tabs abc-1-x:t1
+  local before
+  before=$(abc1_rows)
+  agent_in_tab idle
+  # The close that parks the card for its question at pr.
+  close_waits ABC-1 build "$(store_q "select max(id) from handoffs where card = 'ABC-1'")"
+  hc_forget
+  : > "$TMP/herdr-calls.log"
+  wake_pass CONFLICTING
+  [ -z "$(sends)" ] && [ -z "$(resume_runs)" ] && [ -z "$(tabs_asked)" ] ||
+    fail "woke the agent while its session was being put away: $(sends) $(resume_runs) $(tabs_asked) $MERGES_OUT"
+  case $MERGES_OUT in *"ABC-1 in 'demo': its session is being put away; trying again at the next pass"*) ;;
+    *) fail "did not say the session is being put away: $MERGES_OUT" ;; esac
+  # The tab is closed, as once the close has put the session away, but the
+  # close has not ended yet.
+  app_lists_demo
+  rm -f "$TMP/hc-ls.json"
+  close_waits ABC-1 build
+  hc_forget
+  : > "$TMP/herdr-calls.log"
+  wake_pass CONFLICTING
+  [ -z "$(sends)" ] && [ -z "$(resume_runs)" ] && [ -z "$(tabs_asked)" ] ||
+    fail "resumed the card while its session was being put away: $(sends) $(resume_runs) $(tabs_asked) $MERGES_OUT"
+  nothing_recorded 'while the close waited' "$before"
+  # The close has ended, and the agent is idle in its tab.
+  herdr_tabs abc-1-x:t1
+  agent_in_tab idle
+  hc_forget
+  wake_pass CONFLICTING
+  [ "$(sends)" = "send t1 $WAKE_CONFLICT" ] || fail "did not wake the agent once the close had ended: $(sends) $MERGES_OUT"
+}
+
 # An agent that has exited, with the tab's own shell in the foreground, is
 # started again there: the shell is given `ocnus task build demo ABC-1
 # --continue` and the message, quoted, so that the shell reads it back as

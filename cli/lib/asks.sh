@@ -50,7 +50,7 @@
 # the card, is the human's to do.
 #
 # A merge answered with merge is not sent to the agent: it merges each of the
-# card's open pull requests on GitHub (github.sh), by the method GitHub's own
+# card's open pull requests on GitHub (forge.sh), by the method GitHub's own
 # merge button would use for the human in that repo, and only when GitHub
 # would merge every one of them as it stands. Then ocnus's watch on the
 # merges (merges.sh) records the merge and finishes the task, as it does when
@@ -107,6 +107,14 @@ ANSWER_TURN_WAIT=30
 ANSWER_START_WAIT=15
 ANSWER_RESUME_WAIT=60
 ANSWER_HOOK_WAIT=15
+# Seconds an answer waits for a `task close` that puts the agent's session
+# away to end first, as the one that parks a card once its agent asks: it
+# waits for the turn to end, then sends /exit, which the agent takes at
+# once, and closes the tab (close.sh). They count by the clock as well as by
+# passes, each a second's sleep and a look at the tabs, so that this wait
+# and the longest after it, ANSWER_RESUME_WAIT, fit in the 2 minutes Herdr's
+# Needs you gives the command (ANSWER_TIMEOUT_MS, in its main.js).
+ANSWER_CLOSE_WAIT=30
 
 # --- the hook behind a permission prompt ------------------------------------
 
@@ -318,18 +326,18 @@ ask_kind_sql() {
 # The links of the open pull requests of a card that waits on its merge, a
 # line each: the ones ocnus's watch on the merges last saw open, one in
 # conflict among them, from the card's .pulls file (merges_check, in
-# merges.sh), or before its first pass the links in the question's own text.
+# merges.sh), or before its first pass the links in the question's own text,
+# those that FORGE_PULL_RE matches (forge.sh).
 #   ask_pulls <space> <card> <the question>
 ask_pulls() {
   local file=$ENT_HOME/merges/$1/$2.pulls text=$3 state url
-  local re='https?://[A-Za-z0-9.-]+(/[A-Za-z0-9._~-]+)+/pull/[0-9]+'
   if [ -f "$file" ]; then
     while read -r state url; do
       case $state in open | conflict) [ -z "$url" ] || printf '%s\n' "$url" ;; esac
     done < "$file"
     return 0
   fi
-  while [[ $text =~ $re ]]; do
+  while [[ $text =~ $FORGE_PULL_RE ]]; do
     printf '%s\n' "${BASH_REMATCH[0]}"
     text=${text#*"${BASH_REMATCH[0]}"}
   done
@@ -541,7 +549,7 @@ asks_space() {
     say "$line"
     say "    $text"
     [ -z "$summary" ] || say "    summary: $summary"
-    [ -z "$pulls" ] || say "    pull requests: $pulls"
+    [ -z "$pulls" ] || say "    ${FORGE_PULL}s: $pulls"
     say "    options: $options"
   done <<< "$rows"
   [ "$all" = 0 ] || return 0
@@ -678,10 +686,14 @@ answer_terminal() {
 # whose turn has ended, so the answer counts as taken once that terminal says
 # the agent is working, or blocked, as one that has come to a prompt in the
 # turn the answer began. An agent that is not running is resumed with the
-# answer, when its card is parked (answer_resume).
+# answer, when its card is parked (answer_resume). While a `task close`
+# waits to put the agent's session away, as the one that parks a card once
+# its agent asks (session_closing, in agents.sh), nothing is typed or
+# resumed: the answer waits up to ANSWER_CLOSE_WAIT seconds for it to end,
+# then goes to the agent it left, or resumes the card it parked.
 #   answer_send <space> <the space's folder> <card> <question> <step> <answer>
 answer_send() {
-  local name=$1 dir=$2 card=$3 id=$4 step=$5 answer=$6 low t='' n=0 why
+  local name=$1 dir=$2 card=$3 id=$4 step=$5 answer=$6 low t='' n=0 c=0 since=0 why
   low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
   command -v jq >/dev/null 2>&1 ||
     die "jq is not installed, so $card's agent could not be found. Nothing was sent."
@@ -690,6 +702,16 @@ answer_send() {
     die "another answer to $card's question $id is being given now. Nothing was sent."
   agents_read "$name" "$dir"
   while :; do
+    if session_closing "$name" "$card" "$low" fresh; then
+      [ "$c" -gt 0 ] || since=$SECONDS
+      [ "$c" -lt "$ANSWER_CLOSE_WAIT" ] && [ $((SECONDS - since)) -lt "$ANSWER_CLOSE_WAIT" ] ||
+        die "$(resume_closing_why "$card" "$(close_kind "$name" "$card")") It has not ended after $ANSWER_CLOSE_WAIT seconds, so nothing was sent."
+      [ "$c" -gt 0 ] || say "$card's session is being put away: waiting up to $ANSWER_CLOSE_WAIT seconds for that to end"
+      sleep 1 || die "stopped while waiting for $card's session to be put away. Nothing was sent."
+      c=$((c + 1))
+      agents_read "$name" "$dir"
+      continue
+    fi
     card_seen "$card" "$low" "$step"
     case $AGENT_SEEN in
       idle | done)
@@ -699,7 +721,7 @@ answer_send() {
       closed | none)
         # The agent may have recorded an answer, or asked again, before it
         # exited.
-        [ "$n" = 0 ] || answer_waits "$name" "$card" "$id"
+        [ "$n" = 0 ] && [ "$c" = 0 ] || answer_waits "$name" "$card" "$id"
         answer_resume "$name" "$dir" "$card" "$answer"
         return 0
         ;;
@@ -719,10 +741,15 @@ answer_send() {
     sleep 1 || die "stopped while waiting for $card's agent. Nothing was sent."
     n=$((n + 1))
   done
-  # The agent may have recorded an answer, or asked again, while its turn ended.
-  [ "$n" = 0 ] || answer_waits "$name" "$card" "$id"
+  # The agent may have recorded an answer, or asked again, while its turn
+  # ended, or before the close left it as it was.
+  [ "$n" = 0 ] && [ "$c" = 0 ] || answer_waits "$name" "$card" "$id"
 
-  why=$(hc_cmd send "$t" "$answer" 2>&1 >/dev/null) || {
+  # The answer goes as typed in the agent's tab, without the terminal this
+  # runs in, such as an Orchestrate chat's, which hc would name as its
+  # sender, so that the agent takes it for the human's own answer and not
+  # for a message from that terminal (hc_send_command, in common.sh).
+  why=$(hc_send_command "$t" "$answer" 2>&1 >/dev/null) || {
     why=$(printf '%s' "$why" | tr -s '\n' ' ')
     die "hc did not send the answer to $card's agent in $t${why:+ (${why% })}. Nothing was sent."
   }
@@ -766,48 +793,47 @@ answer_resume() {
 }
 
 # How a merge method reads in a sentence.
-#   merge_how <MERGE|SQUASH|REBASE>
+#   merge_how <merge|squash|rebase>
 merge_how() {
   case $1 in
-    SQUASH) printf 'by squash' ;;
-    REBASE) printf 'by rebase' ;;
+    squash) printf 'by squash' ;;
+    rebase) printf 'by rebase' ;;
     *) printf 'with a merge commit' ;;
   esac
 }
 
 # Answer a merge with merge: merge each open pull request of the card's task
-# on GitHub. One call asks what the merge of each branch's newest pull
-# request needs (github_mergeable). Only when GitHub would merge every open
-# one as it stands, clean, or with checks that are not required still to
-# pass, is each merged, by the method GitHub's merge button would use for the
-# human in its repo and at the commit that call saw (github_merge). One
-# closed without merging, in conflict, blocked, behind, a draft, or not
-# worked out yet stops it with none merged, naming it and why. One in a
-# stack on GitHub (stack_linked, in stack.sh) is merged with GitHub's
-# asynchronous merge instead, which GitHub asks for to merge a stacked pull
-# request, and which merges every open one below it in the stack with it,
-# waiting for GitHub to say it merged (github_merge_async). Then the
-# watch is woken to record the merge, of each card the merge brought in. It
-# merges whatever the agent is doing, running or not: the merge is the
+# on the forge. One call asks what the merge of each branch's newest pull
+# request needs (forge_pulls with merge). Only when the forge would merge
+# every open one as it stands, clean, or with checks that are not required
+# still to pass, is each merged, by the method the forge's merge button would
+# use for the human in its repo and at the commit that call saw
+# (forge_merge). One closed without merging, in conflict, blocked, behind, a
+# draft, or not worked out yet stops it with none merged, naming it and why.
+# One in a stack on the forge (stack_linked, in stack.sh) is merged as a
+# stacked one instead, which merges every open one below it in the stack with
+# it, waiting for the forge to say it merged (forge_merge with stacked). Then
+# the watch is woken to record the merge, of each card the merge brought in.
+# It merges whatever the agent is doing, running or not: the merge is the
 # human's own.
 #   answer_merge <space> <the space's folder> <card>
 answer_merge() {
   local name=$1 dir=$2 card=$3 tdir sep=$'\x1f' j
-  command -v gh >/dev/null 2>&1 ||
-    die "gh is not installed, so $card's pull requests could not be merged. Install it (https://cli.github.com), sign in with: gh auth login. Nothing was merged."
-  command -v jq >/dev/null 2>&1 || die "jq is not installed, so GitHub's answers cannot be read. Nothing was merged."
+  forge_cli ||
+    die "$FORGE_CLI is not installed, so $card's ${FORGE_PULL}s could not be merged. Install it ($FORGE_CLI_URL), sign in with: $FORGE_LOGIN. Nothing was merged."
+  command -v jq >/dev/null 2>&1 || die "jq is not installed, so ${FORGE_NAME}'s answers cannot be read. Nothing was merged."
   tdir=$(task_folder "$dir" "$card") || exit 1
   task_worktrees "$dir" "$tdir" "$card" || die "$TASK_WHY Nothing was merged."
-  ANSWER_SCRATCH=$(mktemp -d) || die "could not make a folder for GitHub's answers. Nothing was merged."
+  ANSWER_SCRATCH=$(mktemp -d) || die "could not make a folder for ${FORGE_NAME}'s answers. Nothing was merged."
   local scratch=$ANSWER_SCRATCH
   : > "$scratch/branches"
   for ((j = 0; j < ${#TASK_WTS[@]}; j++)); do
     printf '%s\n' "$j$sep${TASK_WTS[j]}$sep${TASK_BRANCHES[j]}" >> "$scratch/branches"
   done
-  GITHUB_SIGN_IN=0 GITHUB_CALL_WHY=''
-  github_mergeable "$scratch" < "$scratch/branches" > "$scratch/pulls"
+  FORGE_SIGN_IN=0 FORGE_CALL_WHY=''
+  forge_pulls "$scratch" merge < "$scratch/branches" > "$scratch/pulls"
 
-  # What GitHub said of each worktree's branch: the open pull requests it
+  # What the forge said of each worktree's branch: the open pull requests it
   # would merge as they stand, and what stands in the way of any other.
   local key state rest status method pull oid url why merged=0 problems=''
   local ids=() methods=() oids=() urls=() repos=()
@@ -820,52 +846,52 @@ answer_merge() {
       open)
         read -r status method pull oid url <<< "$rest"
         case $status in
-          CLEAN | HAS_HOOKS | UNSTABLE)
+          clean)
             ids+=("$pull") methods+=("$method") oids+=("$oid") urls+=("$url") repos+=("${TASK_WTS[key]##*/}")
             ;;
-          DIRTY) why='it is in conflict with its base branch' ;;
-          BLOCKED) why='GitHub blocks its merge, as with a required check not passed or a required review missing' ;;
-          BEHIND) why='it is behind its base branch, and its repo wants it up to date first' ;;
-          DRAFT) why='it is a draft' ;;
-          *) why='GitHub has not worked out yet whether it can be merged; try again in a moment' ;;
+          dirty) why='it is in conflict with its base branch' ;;
+          blocked) why="$FORGE_NAME blocks its merge, as with a required check not passed or a required review missing" ;;
+          behind) why='it is behind its base branch, and its repo wants it up to date first' ;;
+          draft) why='it is a draft' ;;
+          *) why="$FORGE_NAME has not worked out yet whether it can be merged; try again in a moment" ;;
         esac
         ;;
       *)
         # failed <the worktree's folder>: <why>
-        url="the pull request of ${rest%%: *}" why="GitHub could not be asked about it (${rest#*: })"
+        url="the $FORGE_PULL of ${rest%%: *}" why="$FORGE_NAME could not be asked about it (${rest#*: })"
         ;;
     esac
     [ -z "$why" ] || problems="$problems"$'\n'"  $url: $why"
   done < "$scratch/pulls"
-  [ "$GITHUB_SIGN_IN" = 0 ] ||
-    problems="$problems"$'\n'"  gh needs signing in to GitHub: it is signed out, or GitHub refused its token. Sign in with: gh auth login"
+  [ "$FORGE_SIGN_IN" = 0 ] ||
+    problems="$problems"$'\n'"  $FORGE_CLI needs signing in to $FORGE_NAME: it is signed out, or $FORGE_NAME refused its token. Sign in with: $FORGE_LOGIN"
   [ -z "$problems" ] ||
-    die "$card's pull requests were not merged, since GitHub would not merge every one of them as it stands:$problems
+    die "$card's ${FORGE_PULL}s were not merged, since $FORGE_NAME would not merge every one of them as it stands:$problems
 None was merged, nothing was forced and no auto-merge was turned on."
   if [ "${#ids[@]}" = 0 ]; then
-    [ "$merged" -gt 0 ] || die "$card has no pull request to merge: GitHub has none on its task's branch. Nothing was merged."
+    [ "$merged" -gt 0 ] || die "$card has no $FORGE_PULL to merge: $FORGE_NAME has none on its task's branch. Nothing was merged."
     merges_wake
-    die "$card's pull requests have merged already, so nothing was merged. ocnus's watch records the merge within a minute."
+    die "$card's ${FORGE_PULL}s have merged already, so nothing was merged. ocnus's watch records the merge within a minute."
   fi
 
   local done_urls='' link
   for ((j = 0; j < ${#ids[@]}; j++)); do
     link=$(stack_linked "$name" "$card" "${repos[j]}" 2>/dev/null) || link=''
     if [ -n "$link" ]; then
-      if ! github_merge_async "$scratch" "${urls[j]}" "${methods[j]}" "${oids[j]}"; then
-        die "GitHub did not merge ${urls[j]}: $GITHUB_MERGE_WHY${done_urls:+. Merged before it:$done_urls}. Nothing was forced, and no auto-merge was turned on."
+      if ! forge_merge "$scratch" "${ids[j]}" "${urls[j]}" "${methods[j]}" "${oids[j]}" stacked; then
+        die "$FORGE_NAME did not merge ${urls[j]}: $FORGE_MERGE_WHY${done_urls:+. Merged before it:$done_urls}. Nothing was forced, and no auto-merge was turned on."
       fi
-      say "merged   ${urls[j]} $(merge_how "${methods[j]}"), with each open pull request below it in its stack on GitHub"
+      say "merged   ${urls[j]} $(merge_how "${methods[j]}"), with each open $FORGE_PULL below it in its stack on $FORGE_NAME"
     else
-      if ! github_merge "$scratch" "${ids[j]}" "${methods[j]}" "${oids[j]}"; then
-        die "GitHub did not merge ${urls[j]}: $GITHUB_MERGE_WHY${done_urls:+. Merged before it:$done_urls}. Nothing was forced, and no auto-merge was turned on."
+      if ! forge_merge "$scratch" "${ids[j]}" "${urls[j]}" "${methods[j]}" "${oids[j]}"; then
+        die "$FORGE_NAME did not merge ${urls[j]}: $FORGE_MERGE_WHY${done_urls:+. Merged before it:$done_urls}. Nothing was forced, and no auto-merge was turned on."
       fi
       say "merged   ${urls[j]} $(merge_how "${methods[j]}")"
     fi
     done_urls="$done_urls ${urls[j]}"
   done
   merges_wake
-  say "Every open pull request of $card has merged. ocnus's watch records the merge and finishes the task, within a minute."
+  say "Every open $FORGE_PULL of $card has merged. ocnus's watch records the merge and finishes the task, within a minute."
 }
 
 # Answer a permission prompt with one of its options: leave the option beside

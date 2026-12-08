@@ -32,11 +32,11 @@ refuses_set() {
 case_profile_ls_shows_each_profile() {
   "$E" install >/dev/null
   out=$("$E" profile ls) || fail "profile ls exited non-zero: $out"
-  printf '%s\n' "$out" | grep -Eq '^write-up +opus +xhigh +task new$' || fail "no line for the write-up: $out"
-  printf '%s\n' "$out" | grep -Eq '^build +opus +xhigh +task build$' || fail "no line for the build: $out"
-  printf '%s\n' "$out" | grep -Eq '^research +opus +xhigh +task new, for a research card$' || fail "no line for the research: $out"
-  printf '%s\n' "$out" | grep -Eq '^reviewer +opus +xhigh +the ocnus-reviewer subagent$' || fail "no line for the reviewer: $out"
-  printf '%s\n' "$out" | grep -Eq '^verifier +opus +xhigh +the ocnus-verifier subagent$' || fail "no line for the verifier: $out"
+  grep -Eq '^write-up +opus +xhigh +task new$' <<<"$out" || fail "no line for the write-up: $out"
+  grep -Eq '^build +opus +xhigh +task build$' <<<"$out" || fail "no line for the build: $out"
+  grep -Eq '^research +opus +xhigh +task new, for a research card$' <<<"$out" || fail "no line for the research: $out"
+  grep -Eq '^reviewer +opus +xhigh +the ocnus-reviewer subagent$' <<<"$out" || fail "no line for the reviewer: $out"
+  grep -Eq '^verifier +opus +xhigh +the ocnus-verifier subagent$' <<<"$out" || fail "no line for the verifier: $out"
   [ "$(printf '%s\n' "$out" | grep -c '')" = 5 ] || fail "expected five lines: $out"
 }
 
@@ -72,11 +72,11 @@ case_profile_ls_defaults_with_no_file() {
 case_profile_ls_defaults_a_missing_field() {
   settings_file '{"profiles":{"build":{"effort":"high"},"reviewer":{"model":"sonnet"}}}'
   out=$("$E" profile ls) || fail "profile ls exited non-zero: $out"
-  printf '%s\n' "$out" | grep -Eq '^build +opus +high ' || fail "the build is not on opus at high: $out"
-  printf '%s\n' "$out" | grep -Eq '^reviewer +sonnet +xhigh ' || fail "the reviewer is not on sonnet at xhigh: $out"
-  printf '%s\n' "$out" | grep -Eq '^write-up +opus +xhigh ' || fail "the write-up is not on the defaults: $out"
-  printf '%s\n' "$out" | grep -Eq '^research +opus +xhigh ' || fail "the research is not on the defaults: $out"
-  printf '%s\n' "$out" | grep -Eq '^verifier +opus +xhigh ' || fail "the verifier is not on the defaults: $out"
+  grep -Eq '^build +opus +high ' <<<"$out" || fail "the build is not on opus at high: $out"
+  grep -Eq '^reviewer +sonnet +xhigh ' <<<"$out" || fail "the reviewer is not on sonnet at xhigh: $out"
+  grep -Eq '^write-up +opus +xhigh ' <<<"$out" || fail "the write-up is not on the defaults: $out"
+  grep -Eq '^research +opus +xhigh ' <<<"$out" || fail "the research is not on the defaults: $out"
+  grep -Eq '^verifier +opus +xhigh ' <<<"$out" || fail "the verifier is not on the defaults: $out"
   settings_file '{}'
   out=$("$E" profile ls) || fail "profile ls exited non-zero with {}: $out"
   [ "$(printf '%s\n' "$out" | grep -Ec '^[a-z-]+ +opus +xhigh ')" = 5 ] || fail "{} is not every profile on the defaults: $out"
@@ -115,11 +115,11 @@ case_profile_set_changes_one_value() {
   want=$(printf '%s\n' "$before" | sed 's/^build opus xhigh$/build opus high/')
   [ "$(all_values)" = "$want" ] || fail "the file is not the build at high with the rest as it was: $(cat "$(settings)")"
   out=$("$E" profile ls)
-  printf '%s\n' "$out" | grep -Eq '^build +opus +high +task build$' || fail "profile ls does not show the change: $out"
+  grep -Eq '^build +opus +high +task build$' <<<"$out" || fail "profile ls does not show the change: $out"
   "$E" profile set write-up model sonnet >/dev/null || fail "profile set of the write-up's model exited non-zero"
   out=$("$E" profile ls)
-  printf '%s\n' "$out" | grep -Eq '^write-up +sonnet +xhigh ' || fail "profile ls does not show the write-up on sonnet: $out"
-  printf '%s\n' "$out" | grep -Eq '^build +opus +high ' || fail "the second change undid the first: $out"
+  grep -Eq '^write-up +sonnet +xhigh ' <<<"$out" || fail "profile ls does not show the write-up on sonnet: $out"
+  grep -Eq '^build +opus +high ' <<<"$out" || fail "the second change undid the first: $out"
 }
 
 # The research profile changes as the others do, and only it, and the
@@ -137,9 +137,9 @@ The next ocnus task new for a research card starts with it."
   [ "$(all_values)" = "$want" ] || fail "the file is not the research on sonnet with the rest as it was: $(cat "$(settings)")"
   "$E" profile set research effort high >/dev/null || fail "profile set of the research's effort exited non-zero"
   out=$("$E" profile ls)
-  printf '%s\n' "$out" | grep -Eq '^research +sonnet +high +task new, for a research card$' ||
+  grep -Eq '^research +sonnet +high +task new, for a research card$' <<<"$out" ||
     fail "profile ls does not show the research on sonnet at high: $out"
-  printf '%s\n' "$out" | grep -Eq '^write-up +opus +xhigh +task new$' || fail "the write-up changed with the research: $out"
+  grep -Eq '^write-up +opus +xhigh +task new$' <<<"$out" || fail "the write-up changed with the research: $out"
   out=$("$E" profile ls --json)
   printf '%s' "$out" | jq -e '[.profiles[] | select(.name == "research") | .model + " " + .effort] == ["sonnet high"]' >/dev/null ||
     fail "profile ls --json does not show the research on sonnet at high: $out"
@@ -361,17 +361,17 @@ case_linear_moves_shows_the_seven_moves() {
   [ ! -e "$(settings)" ] || fail "linear moves made the file"
   [ "$(printf '%s\n' "$out" | head -n 1)" = "Where team ABC's cards go in Linear at each move:" ] || fail "did not open with the team: $out"
   local move
-  printf '%s\n' "$out" | grep -Eq "^  merged +the team's first completed status, such as Done \(ocnus's own rule\)$" ||
+  grep -Eq "^  merged +the team's first completed status, such as Done \(ocnus's own rule\)$" <<<"$out" ||
     fail "no line for merged on ocnus's own rule: $out"
-  ! printf '%s\n' "$out" | grep -q 'cannot map' || fail "says of a move that a team cannot map it: $out"
+  ! grep -q 'cannot map' <<<"$out" || fail "says of a move that a team cannot map it: $out"
   for move in written-up built reviewed; do
-    printf '%s\n' "$out" | grep -Eq "^  $move +where it is \(ocnus's own rule\)$" || fail "no line for $move staying where it is: $out"
+    grep -Eq "^  $move +where it is \(ocnus's own rule\)$" <<<"$out" || fail "no line for $move staying where it is: $out"
   done
-  printf '%s\n' "$out" | grep -Eq "^  approved +the team's first not-started status, such as Todo \(ocnus's own rule\)$" ||
+  grep -Eq "^  approved +the team's first not-started status, such as Todo \(ocnus's own rule\)$" <<<"$out" ||
     fail "no line for approved on the team's first not-started status: $out"
-  printf '%s\n' "$out" | grep -Eq "^  started +the team's first started status, such as In Progress \(ocnus's own rule\)$" ||
+  grep -Eq "^  started +the team's first started status, such as In Progress \(ocnus's own rule\)$" <<<"$out" ||
     fail "no line for started on the team's first started status: $out"
-  printf '%s\n' "$out" | grep -Eq "^  prs-open +the team's last started status, such as In Review \(ocnus's own rule\)$" ||
+  grep -Eq "^  prs-open +the team's last started status, such as In Review \(ocnus's own rule\)$" <<<"$out" ||
     fail "no line for prs-open on the team's last started status: $out"
   [ "$(printf '%s\n' "$out" | grep -c '^  [a-z-]* ')" = 7 ] || fail "did not show seven moves: $out"
   case $out in
@@ -382,13 +382,13 @@ case_linear_moves_shows_the_seven_moves() {
   team_map ABC written-up 'Needs Approval' approved 'Ready for Dev' started leave
   team_map XYZ reviewed QA
   out=$("$E" linear moves ABC) || fail "linear moves exited non-zero with a map: $out"
-  printf '%s\n' "$out" | grep -Eq "^  written-up +Needs Approval \(ABC's map\)$" || fail "did not show written-up going to Needs Approval: $out"
-  printf '%s\n' "$out" | grep -Eq "^  approved +Ready for Dev \(ABC's map\)$" || fail "did not show approved going to Ready for Dev: $out"
-  printf '%s\n' "$out" | grep -Eq "^  started +where it is \(ABC's map: leave\)$" || fail "did not show started on leave: $out"
-  printf '%s\n' "$out" | grep -Eq "^  built +Code Review \(ABC's map\)$" || fail "did not show built going to Code Review: $out"
-  printf '%s\n' "$out" | grep -Eq "^  prs-open +where it is \(ABC's map: leave\)$" || fail "did not show prs-open on leave: $out"
-  printf '%s\n' "$out" | grep -Eq "^  merged +Ready to Deploy \(ABC's map\)$" || fail "did not show merged going to Ready to Deploy: $out"
-  printf '%s\n' "$out" | grep -Eq "^  reviewed +where it is \(ocnus's own rule\)$" || fail "took another team's map for reviewed: $out"
+  grep -Eq "^  written-up +Needs Approval \(ABC's map\)$" <<<"$out" || fail "did not show written-up going to Needs Approval: $out"
+  grep -Eq "^  approved +Ready for Dev \(ABC's map\)$" <<<"$out" || fail "did not show approved going to Ready for Dev: $out"
+  grep -Eq "^  started +where it is \(ABC's map: leave\)$" <<<"$out" || fail "did not show started on leave: $out"
+  grep -Eq "^  built +Code Review \(ABC's map\)$" <<<"$out" || fail "did not show built going to Code Review: $out"
+  grep -Eq "^  prs-open +where it is \(ABC's map: leave\)$" <<<"$out" || fail "did not show prs-open on leave: $out"
+  grep -Eq "^  merged +Ready to Deploy \(ABC's map\)$" <<<"$out" || fail "did not show merged going to Ready to Deploy: $out"
+  grep -Eq "^  reviewed +where it is \(ocnus's own rule\)$" <<<"$out" || fail "took another team's map for reviewed: $out"
   [ "$(curl_count)" = 0 ] || fail "asked Linear: $(curl_calls)"
 }
 
@@ -435,7 +435,7 @@ case_linear_moves_sets_merged() {
   [ "$(jq -c '.teams' "$(settings)")" = '{"ABC":{"moves":{"merged":"Ready to Deploy"}}}' ] ||
     fail "did not save Ready to Deploy as Linear spells it: $(cat "$(settings)")"
   out=$("$E" linear moves ABC) || fail "linear moves exited non-zero: $out"
-  printf '%s\n' "$out" | grep -Eq "^  merged +Ready to Deploy \(ABC's map\)$" || fail "does not show merged going to Ready to Deploy: $out"
+  grep -Eq "^  merged +Ready to Deploy \(ABC's map\)$" <<<"$out" || fail "does not show merged going to Ready to Deploy: $out"
   out=$("$E" linear moves ABC merged leave) || fail "linear moves exited non-zero for leave: $out"
   [ "$out" = "Team ABC's cards stay where they are now once its merge is recorded (merged)." ] ||
     fail "did not say the cards stay where they are once merged: $out"
@@ -464,14 +464,14 @@ case_linear_moves_sets_a_status_by_its_name() {
     fail "did not save Code Review as Linear spells it: $(cat "$(settings)")"
   [ "$(jq -cS 'del(.teams)' "$(settings)")" = "$rest" ] || fail "changed the rest of the file: $(cat "$(settings)")"
   [ "$(curl_count)" = 1 ] || fail "asked Linear $(curl_count) times, not 1: $(curl_calls)"
-  curl_calls | grep -qF '"variables":{"team":"ABC"}' || fail "did not ask for team ABC's statuses: $(curl_calls)"
+  grep -qF '"variables":{"team":"ABC"}' <<<"$(curl_calls)" || fail "did not ask for team ABC's statuses: $(curl_calls)"
   [ -z "$(changes_sent)" ] || fail "asked Linear to change something: $(changes_sent)"
   out=$("$E" linear moves abc built qa) || fail "linear moves exited non-zero for a team in lower case: $out"
   [ "$(jq -c '.teams' "$(settings)")" = '{"ABC":{"moves":{"prs-open":"Code Review","built":"QA"}}}' ] ||
     fail "did not save QA for built beside Code Review for prs-open: $(cat "$(settings)")"
   out=$("$E" linear moves ABC) || fail "linear moves exited non-zero: $out"
-  printf '%s\n' "$out" | grep -Eq "^  prs-open +Code Review \(ABC's map\)$" || fail "does not show prs-open going to Code Review: $out"
-  printf '%s\n' "$out" | grep -Eq "^  built +QA \(ABC's map\)$" || fail "does not show built going to QA: $out"
+  grep -Eq "^  prs-open +Code Review \(ABC's map\)$" <<<"$out" || fail "does not show prs-open going to Code Review: $out"
+  grep -Eq "^  built +QA \(ABC's map\)$" <<<"$out" || fail "does not show built going to QA: $out"
 }
 
 # leave sets a move to leave the cards where they are, with no question to
@@ -1681,7 +1681,7 @@ case_agent_settings_host_row_waits_for_host_off() {
   entry=$(setting_entry host)
   [ -n "$entry" ] || { fail "main.js's SETTINGS has no host entry"; return; }
   off=$(awk '/^host_off\(\) \{/{ on = 1 } on { print } on && /^}/{ exit }' "$ROOT/cli/lib/host.sh")
-  printf '%s\n' "$off" | grep -q '^ *host_stop ||' || { fail "host off does not stop the recorder with host_stop: $off"; return; }
+  grep -q '^ *host_stop ||' <<<"$off" || { fail "host off does not stop the recorder with host_stop: $off"; return; }
   off=$(awk '/^host_stop\(\) \{/{ on = 1 } on { print } on && /^}/{ exit }' "$ROOT/cli/lib/host.sh")
   tries=$(printf '%s\n' "$off" | sed -n 's/.*"$tries" -le \([0-9][0-9]*\).*/\1/p')
   pause=$(printf '%s\n' "$off" | sed -n 's/^ *sleep \([0-9.][0-9.]*\)$/\1/p')

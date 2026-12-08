@@ -21,8 +21,31 @@
 # never lists them. Each runs in a tab of the Dashboard's Herdr space, in
 # its folder: on vibe Herdr keeps showing the space of the terminal its agent
 # block shows, so a chat in any other space's tab would leave the Dashboard.
-# Each is told prompts/brainstorm-dashboard.md, with every space's repos and
-# teams, and may read every repo of every space that is on this machine.
+# Each may read every repo of every space that is on this machine, and is
+# told every space's repos and teams: a Brainstorm chat of the Dashboard's
+# in prompts/brainstorm-dashboard.md, and an Orchestrate chat of its own in
+# prompts/orchestrate-dashboard.md.
+#
+# A space has chats of two kinds, each always running: the Brainstorm
+# chats, and the Orchestrate chats, which say what is stuck in the space and
+# make and change cards as a Brainstorm chat does. `ocnus orchestrate
+# <space>` is this command for the Orchestrate chats (cmd_orchestrate): it
+# sets the kind (brainstorm_kind), and the rest is the same code, so the two
+# kinds share the record, the labels, the restart and the close. The kind
+# sets each chat's name in herdr-core, orchestrate-<space> where a
+# Brainstorm chat's is brainstorm-<space>, its name, orchestrate: new and
+# then orchestrate: and its topic, and its prompt, prompts/orchestrate.md.
+# Each of its rows has its kind, and its number is its kind's own, so the
+# first chat of each kind is Chat 1. Its terminal has
+# ocnus.brainstorm=<space>, as a Brainstorm chat's has, so everything that
+# leaves the chats out of the agents leaves both kinds out, and
+# ocnus.brainstorm.kind=orchestrate, which tells the kinds apart. A
+# Brainstorm chat's terminal has no kind label, as none had before there
+# were kinds. Which chat of each kind shows is the one of that kind shown
+# last, and which kind shows, the pill the brainstorm mod has picked, is the
+# kind of the chat shown last of the space. The Dashboard has chats of both
+# kinds, as a space has, which `ocnus orchestrate --dashboard` and
+# `ocnus brainstorm --dashboard` run.
 #
 # Each chat runs in a tab of the space, since Herdr's agent block shows
 # only a terminal the Herdr app shows. Its terminal has Herdr's own labels,
@@ -95,8 +118,13 @@
 # first message: claude on the human's own model, effort, tools and MCP
 # servers, less the tools that change files, and on the account billing
 # names, as the agents are (account_args, in task.sh), with a session ID of
-# its own. What it is told is prompts/brainstorm.md, added to its system
-# prompt, or for the Dashboard's, prompts/brainstorm-dashboard.md.
+# its own. A Brainstorm chat has not got the commands that manage a card's
+# session either, which an Orchestrate chat runs when the human asks. Neither
+# kind runs as an agent: it is started without the variables that would
+# have `task answer` take it for one. What it is told is prompts/brainstorm.md, added to its system
+# prompt, or for the Dashboard's, prompts/brainstorm-dashboard.md, and for an
+# Orchestrate chat prompts/orchestrate.md, or for the Dashboard's
+# prompts/orchestrate-dashboard.md.
 #
 # It runs in the human's login shell, which takes its place (exec), so the
 # terminal ends when the chat does. It has no --keep either, so a restart
@@ -110,8 +138,14 @@
 
 # What each chat is told. {space}, {repos} and {teams} are filled in.
 BRAINSTORM_PROMPT=$REPO/prompts/brainstorm.md
-# What each of the Dashboard's chats is told. {spaces} is filled in.
+# What each of the Dashboard's Brainstorm chats is told. {spaces} is filled
+# in.
 BRAINSTORM_DASHBOARD_PROMPT=$REPO/prompts/brainstorm-dashboard.md
+# What each Orchestrate chat is told, filled in as a Brainstorm chat's is.
+ORCHESTRATE_PROMPT=$REPO/prompts/orchestrate.md
+# What each of the Dashboard's Orchestrate chats is told, filled in as its
+# Brainstorm chats' is.
+ORCHESTRATE_DASHBOARD_PROMPT=$REPO/prompts/orchestrate-dashboard.md
 # The key the Dashboard's chats go by where a space's go by the space's
 # name. No space can be called it, since a space's name has no underscore
 # (valid_name, in space.sh).
@@ -122,15 +156,37 @@ BRAINSTORM_LABEL=ocnus.brainstorm
 # The label that ties a chat's terminal to its row, with the chat's ID as its
 # value.
 BRAINSTORM_CHAT_LABEL=ocnus.brainstorm.chat
+# The label of an Orchestrate chat's terminal, with orchestrate as its value.
+# A Brainstorm chat's has none, as it had none before there were kinds.
+BRAINSTORM_KIND_LABEL=ocnus.brainstorm.kind
+# The kinds of chat, and the kind this run is for (brainstorm_kind):
+# brainstorm, or orchestrate for `ocnus orchestrate`.
+BRAINSTORM_KINDS='brainstorm orchestrate'
+BRAINSTORM_KIND=brainstorm
+# The kind's word in what a run says: Brainstorm or Orchestrate.
+BRAINSTORM_WORD=Brainstorm
 # The name of a chat that has no topic yet, and the ocnus.tab label each
-# chat's terminal is given, so that the names mod names a new chat's tab so.
+# chat's terminal is given, so that the names mod names a new chat's tab so:
+# brainstorm: new, or orchestrate: new.
 BRAINSTORM_NEW='brainstorm: new'
+# The kind whose chat was shown last in the space when this run began
+# (brainstorm_picked), or empty when none of the space's chats has shown.
+BRAINSTORM_PICKED_BEFORE=''
 # The title Claude Code gives a chat's terminal until the chat has a topic,
 # which is no name for it.
 BRAINSTORM_UNTITLED='Claude Code'
 # The tools of claude's own that change files, which a chat has not got.
 BRAINSTORM_NO_TOOLS=Edit,Write,NotebookEdit
+# The commands that close or resume a card's session or answer its agent,
+# which only an Orchestrate chat runs, so a Brainstorm chat has not got them
+# either: claude's rules for its Bash tool, each the start of a command line.
+BRAINSTORM_NO_SESSIONS='Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task answer:*)'
+# What would have `task answer` take a chat for an agent ocnus started
+# (answer_from_agent, in asks.sh), which env leaves out of a chat's run, so
+# that an Orchestrate chat answers an agent however it was started.
+BRAINSTORM_NOT_AGENT=(-u CLAUDE_CODE_AGENT -u OCNUS_CARD -u OCNUS_SPACE)
 BRAINSTORM_USAGE='usage: ocnus brainstorm <space> [--new | --close <chat> | --show <chat>] [--json], or: ocnus brainstorm --dashboard [--new | --close <chat> | --show <chat>] [--json]'
+ORCHESTRATE_USAGE='usage: ocnus orchestrate <space> [--new | --close <chat> | --show <chat>] [--json], or: ocnus orchestrate --dashboard [--new | --close <chat> | --show <chat>] [--json]'
 # The seconds --close gives an idle chat to exit from when it starts sending
 # it /exit, however long hc holds the send back, checking every second,
 # before it kills it.
@@ -154,8 +210,25 @@ BRAINSTORM_LIVE=0
 # cannot be read.
 BRAINSTORM_BOOT=''
 
+# Set the kind of chat this run is for, and what it sets: the kind's word,
+# the name of a new chat of the kind, and the usage that says how to run it.
+# Its prompt is brainstorm_args's to pick, and its name in herdr-core
+# brainstorm_name's.
+#   brainstorm_kind <brainstorm|orchestrate>
+brainstorm_kind() {
+  BRAINSTORM_KIND=$1
+  BRAINSTORM_NEW="$1: new"
+  case $1 in
+    orchestrate)
+      BRAINSTORM_WORD=Orchestrate
+      BRAINSTORM_USAGE=$ORCHESTRATE_USAGE ;;
+    *) BRAINSTORM_WORD=Brainstorm ;;
+  esac
+}
+
 # The name of the space's chat number n in herdr-core: brainstorm-<space> for
-# Chat 1, and brainstorm-<space>-<n> after that. hc lets one live terminal
+# Chat 1, and brainstorm-<space>-<n> after that, or for an Orchestrate chat
+# orchestrate-<space> and orchestrate-<space>-<n>. hc lets one live terminal
 # hold a name, so two runs at once start one chat between them, and
 # `hc attach <name>` shows it. hc takes 32 characters at most, so the name of
 # a long space is cut, and ends with a checksum of the whole name, which
@@ -164,13 +237,13 @@ BRAINSTORM_BOOT=''
 brainstorm_name() {
   local suffix='' name sum
   [ "${2:-1}" = 1 ] || suffix="-$2"
-  name="brainstorm-$1$suffix"
+  name="$BRAINSTORM_KIND-$1$suffix"
   if [ "${#name}" -le 32 ]; then
     printf '%s\n' "$name"
     return
   fi
   sum=$(printf '%s' "$1" | cksum | cut -d ' ' -f 1)
-  printf 'brainstorm-%s-%s%s\n' "${1:0:$((20 - ${#sum} - ${#suffix}))}" "$sum" "$suffix"
+  printf '%s-%s-%s%s\n' "$BRAINSTORM_KIND" "${1:0:$((30 - ${#BRAINSTORM_KIND} - ${#sum} - ${#suffix}))}" "$sum" "$suffix"
 }
 
 # Whose chats they are, in the words that say so: 'demo' for a space's, in
@@ -180,39 +253,64 @@ brainstorm_of() {
   if [ "$1" = "$BRAINSTORM_DASHBOARD" ]; then printf 'the Dashboard\n'; else printf "'%s'\n" "$1"; fi
 }
 
-# The command that lists them: ocnus brainstorm demo, or ocnus brainstorm
-# --dashboard.
+# The command that lists them: ocnus brainstorm demo, ocnus orchestrate demo,
+# or ocnus brainstorm --dashboard.
 #   brainstorm_cmd <space>
 brainstorm_cmd() {
   if [ "$1" = "$BRAINSTORM_DASHBOARD" ]; then
-    printf 'ocnus brainstorm --dashboard\n'
+    printf 'ocnus %s --dashboard\n' "$BRAINSTORM_KIND"
   else
-    printf 'ocnus brainstorm %s\n' "$1"
+    printf 'ocnus %s %s\n' "$BRAINSTORM_KIND" "$1"
   fi
+}
+
+# A chat of this run's kind, in the words that say so: a Brainstorm chat, or
+# an Orchestrate chat.
+brainstorm_a() {
+  if [ "$BRAINSTORM_KIND" = orchestrate ]; then printf 'an Orchestrate chat\n'; else printf 'a Brainstorm chat\n'; fi
 }
 
 # --- the record ---------------------------------------------------------------
 
 # Make the record on its first use, in a store that has the hand-offs' table
 # too (store_ready), as sessions_ready makes the sessions table. A number is
-# the space's own, so two runs at once cannot give one number twice. A
-# record made before the chats came back after a restart is given the
-# columns for it, boot, title and shown, as store_ready gives the hand-offs'
-# table its approved column: two runs at once may both find one missing, and
-# when adding it fails, it is there all the same if the other added it.
+# the space's own for each kind, so two runs at once cannot give one number
+# twice. A record made before the chats came back after a restart is given
+# the columns for it, boot, title and shown, as store_ready gives the
+# hand-offs' table its approved column: two runs at once may both find one
+# missing, and when adding it fails, it is there all the same if the other
+# added it. A record made before there were kinds is given its kind column,
+# each row a Brainstorm chat's, and is made again, in one transaction, with
+# each row where it was, so that its numbers are each kind's own: SQLite
+# cannot change what a table holds unique in place. The column is added
+# first, so that of two runs at once, the second fails on it, changing
+# nothing, and finds it there.
 brainstorm_ready() {
   local have col
   store_ready &&
     store "$STORE" 'create table if not exists brainstorm (
-      id text primary key, space text not null, number integer not null,
-      session text, at text not null, closing integer not null default 0,
-      boot text, title text, shown integer, unique (space, number));' || return 1
+      id text primary key, space text not null, kind text not null default '"'brainstorm'"',
+      number integer not null, session text, at text not null, closing integer not null default 0,
+      boot text, title text, shown integer, unique (space, kind, number));' || return 1
   have=$(brainstorm_columns) || return 1
   for col in 'boot text' 'title text' 'shown integer'; do
     case " $have " in *" ${col%% *} "*) continue ;; esac
     store "$STORE" "alter table brainstorm add column $col;" && continue
     case " $(brainstorm_columns) " in *" ${col%% *} "*) ;; *) return 1 ;; esac
   done
+  case " $have " in *' kind '*) return 0 ;; esac
+  store "$STORE" "begin immediate;
+    alter table brainstorm add column kind text not null default 'brainstorm';
+    create table brainstorm_kinds (
+      id text primary key, space text not null, kind text not null default 'brainstorm',
+      number integer not null, session text, at text not null, closing integer not null default 0,
+      boot text, title text, shown integer, unique (space, kind, number));
+    insert into brainstorm_kinds (rowid, id, space, kind, number, session, at, closing, boot, title, shown)
+      select rowid, id, space, kind, number, session, at, closing, boot, title, shown from brainstorm;
+    drop table brainstorm;
+    alter table brainstorm_kinds rename to brainstorm;
+    commit;" && return 0
+  case " $(brainstorm_columns) " in *' kind '*) ;; *) return 1 ;; esac
 }
 
 # Print the names of the record's columns, on one line.
@@ -220,16 +318,26 @@ brainstorm_columns() {
   store "$STORE" "select group_concat(name, ' ') from pragma_table_info('brainstorm');"
 }
 
-# Print the space's rows, in the order of their tabs, a line each: the
-# chat's ID, its number, 1 while it is being closed or else 0, its session
-# and the boot it last ran under, each empty when it has none, when it was
-# last shown, 0 when never, and the title of its topic, empty when it has
-# none, with BRAINSTORM_SEP between. Fails when the store cannot be read.
+# Print the rows of the space's chats of this run's kind, in the order of
+# their tabs, a line each: the chat's ID, its number, 1 while it is being
+# closed or else 0, its session and the boot it last ran under, each empty
+# when it has none, when it was last shown, 0 when never, and the title of
+# its topic, empty when it has none, with BRAINSTORM_SEP between. Fails when
+# the store cannot be read.
 #   brainstorm_rows <space>
 brainstorm_rows() {
   store -separator "$BRAINSTORM_SEP" "$STORE" "select id, number, closing, coalesce(session, ''),
       coalesce(boot, ''), coalesce(shown, 0), coalesce(title, '') from brainstorm
-    where space = $(sql_str "$1") order by rowid;"
+    where space = $(sql_str "$1") and kind = $(sql_str "$BRAINSTORM_KIND") order by rowid;"
+}
+
+# Print the kind whose chat was shown last in the space, of any kind, which
+# is the pill the brainstorm mod has picked, or nothing when none of the
+# space's chats has shown. Fails when the store cannot be read.
+#   brainstorm_picked <space>
+brainstorm_picked() {
+  store "$STORE" "select kind from brainstorm where space = $(sql_str "$1") and shown is not null
+    order by shown desc limit 1;"
 }
 
 # Read the rows brainstorm_rows printed into the r_* arrays of the function
@@ -251,36 +359,38 @@ brainstorm_take_rows() {
 }
 
 # Print the lowest number above <above>, 0 when left out, that no row of the
-# space has. Fails when the store cannot be read.
+# space's chats of this run's kind has. Fails when the store cannot be read.
 #   brainstorm_free <space> [<above>]
 brainstorm_free() {
   local space above=${2:-0}
-  space=$(sql_str "$1")
+  space="space = $(sql_str "$1") and kind = $(sql_str "$BRAINSTORM_KIND")"
   store "$STORE" "select min(n) from (select $above + 1 as n union all
-      select number + 1 from brainstorm where space = $space)
-    where n > $above and n not in (select number from brainstorm where space = $space);"
+      select number + 1 from brainstorm where $space)
+    where n > $above and n not in (select number from brainstorm where $space);"
 }
 
-# Record a chat that runs, timed now in UTC, under this run's boot, with its
-# session when it has one, and print its number: n when the chat was started
-# as Chat n and no row has taken n since, or else the lowest number free.
-# With show, it is the chat that shows, shown after every other of the
-# space. A chat recorded already, as by a run that found it from its label
-# while it was being started, or one started again after a restart, keeps
-# its row, and is given the session, the boot and, with show, the showing.
-# Fails, printing nothing, when the store cannot be written.
+# Record a chat of this run's kind that runs, timed now in UTC, under this
+# run's boot, with its session when it has one, and print its number: n when
+# the chat was started as Chat n and no row of its kind has taken n since, or
+# else the lowest number free. With show, it is the chat that shows, shown
+# after every other of the space, of either kind, so that its kind is the
+# pill picked. A chat recorded already, as by a run that found it from its
+# label while it was being started, or one started again after a restart,
+# keeps its row, and is given the session, the boot and, with show, the
+# showing. Fails, printing nothing, when the store cannot be written.
 #   brainstorm_record <space> <ID> <n, or 0 for the lowest free> [<session> [show]]
 brainstorm_record() {
-  local space id n=$3 at shown=NULL
-  space=$(sql_str "$1") id=$(sql_str "$2")
+  local space id n=$3 at shown=NULL kind mine
+  space=$(sql_str "$1") id=$(sql_str "$2") kind=$(sql_str "$BRAINSTORM_KIND")
+  mine="space = $space and kind = $kind"
   at=$(sql_str "$(date -u +%Y-%m-%dT%H:%M:%SZ)")
   [ "${5:-}" != show ] || shown="(select coalesce(max(shown), 0) + 1 from brainstorm where space = $space)"
   store "$STORE" "begin immediate;
-    insert into brainstorm (id, space, number, session, at, boot, shown)
-      select $id, $space,
-        case when $n > 0 and not exists (select 1 from brainstorm where space = $space and number = $n) then $n
-        else (select min(k) from (select 1 as k union all select number + 1 from brainstorm where space = $space)
-          where k not in (select number from brainstorm where space = $space)) end,
+    insert into brainstorm (id, space, kind, number, session, at, boot, shown)
+      select $id, $space, $kind,
+        case when $n > 0 and not exists (select 1 from brainstorm where $mine and number = $n) then $n
+        else (select min(k) from (select 1 as k union all select number + 1 from brainstorm where $mine)
+          where k not in (select number from brainstorm where $mine)) end,
         $(sql_str "${4:-}"), $at, $(sql_str "$BRAINSTORM_BOOT"), $shown
       where true
       on conflict (id) do update set session = coalesce(excluded.session, session),
@@ -289,43 +399,47 @@ brainstorm_record() {
     commit;"
 }
 
-# Forget the space's chats with these IDs. When the chat shown last is one of
-# them, the one beside it shows from now on: of the chats kept and not being
-# closed, the first after it in the order of the tabs, or else the last
-# before it. Fails when the store cannot be written.
+# Forget the space's chats of this run's kind with these IDs. When the chat
+# of the kind shown last is one of them, the one beside it shows from now
+# on: of the kind's chats kept and not being closed, the first after it in
+# the order of the tabs, or else the last before it. It takes the place of
+# the chat that ended in the order they were shown, so that when that chat's
+# kind was the pill picked, it still is, and when it was not, the other kind
+# still is. Fails when the store cannot be written.
 #   brainstorm_drop <space> <ID>...
 brainstorm_drop() {
-  local space ids='' id last
-  space=$(sql_str "$1")
+  local mine ids='' id last shown
+  mine="space = $(sql_str "$1") and kind = $(sql_str "$BRAINSTORM_KIND")"
   shift
   [ "$#" -gt 0 ] || return 0
   for id in "$@"; do ids="$ids${ids:+, }$(sql_str "$id")"; done
-  # Where the chat shown last is, when it is one of them; otherwise null,
-  # which no chat is beside.
-  last="(select rowid from brainstorm where space = $space and id in ($ids)
-    and shown = (select max(shown) from brainstorm where space = $space))"
+  # When the kind's chat shown last is one of them, when it was shown and
+  # where it is; otherwise null, which no chat is beside.
+  shown="(select max(shown) from brainstorm where $mine)"
+  last="(select rowid from brainstorm where $mine and id in ($ids) and shown = $shown)"
   store "$STORE" "begin immediate;
-    update brainstorm set shown = (select max(shown) + 1 from brainstorm where space = $space)
-      where space = $space and id = coalesce(
-        (select id from brainstorm where space = $space and closing = 0 and id not in ($ids) and rowid > $last
+    update brainstorm set shown = $shown
+      where $mine and id = coalesce(
+        (select id from brainstorm where $mine and closing = 0 and id not in ($ids) and rowid > $last
           order by rowid limit 1),
-        (select id from brainstorm where space = $space and closing = 0 and id not in ($ids) and rowid < $last
+        (select id from brainstorm where $mine and closing = 0 and id not in ($ids) and rowid < $last
           order by rowid desc limit 1));
-    delete from brainstorm where space = $space and id in ($ids);
+    delete from brainstorm where $mine and id in ($ids);
     commit;"
 }
 
-# Have the space's chat with this ID be the one that shows: it is shown after
-# every other of the space. It refuses a chat that is not the space's,
-# changing nothing.
+# Have the space's chat of this run's kind with this ID be the one that
+# shows: it is shown after every other of the space, of either kind, so its
+# kind is the pill picked. It refuses a chat that is not the space's, or not
+# of the kind, changing nothing.
 #   brainstorm_show <space> <ID>
 brainstorm_show() {
   local space id n
   space=$(sql_str "$1") id=$(sql_str "$2")
   n=$(store "$STORE" "update brainstorm set shown = (select coalesce(max(shown), 0) + 1 from brainstorm where space = $space)
-    where space = $space and id = $id; select changes();") ||
-    die "could not record which Brainstorm chat of $(brainstorm_of "$1") shows in $STORE."
-  [ "$n" = 1 ] || die "'$2' is not a Brainstorm chat of $(brainstorm_of "$1"). Its chats are listed by: $(brainstorm_cmd "$1")"
+    where space = $space and kind = $(sql_str "$BRAINSTORM_KIND") and id = $id; select changes();") ||
+    die "could not record which $BRAINSTORM_WORD chat of $(brainstorm_of "$1") shows in $STORE."
+  [ "$n" = 1 ] || die "'$2' is not $(brainstorm_a) of $(brainstorm_of "$1"). Its chats are listed by: $(brainstorm_cmd "$1")"
 }
 
 # Print the boot of the machine: what stays the same while it runs, and is
@@ -372,33 +486,60 @@ brainstorm_closing() {
 
 # --- the chats in herdr-core --------------------------------------------------
 
-# Print each live terminal herdr-core labels as a chat of the space, in the
-# order hc lists them, a line each, with BRAINSTORM_SEP between its values:
-# its address; known, or unknown when hc cannot say more of it; its chat ID,
-# empty for a terminal with no chat label; for brainstorm_settle, whether it
-# is in a tab, with a herdr.space label, and whether its keep is on, each
-# true or false; and its title, which names the chat (brainstorm_chat_name),
-# empty when it has none. A title is the program's text, so each control
-# character in it becomes a space (PLAIN_DEF, in linear-read.sh), which keeps it
-# on its line and out of the terminal's control, and a title of spaces alone
-# is none. Fails when herdr-core cannot be asked, or its answer cannot be
-# read.
+# Print the addresses of the live terminals herdr-core lists with every
+# label given, as k=v, a line each, in the order hc lists them. Fails when
+# herdr-core cannot be asked, or its answer cannot be read.
+#   brainstorm_live <k=v>...
+brainstorm_live() {
+  local out
+  local -a labels=()
+  while [ "$#" -gt 0 ]; do labels+=(--label "$1"); shift; done
+  out=$(hc_cmd ls --json ${labels[@]+"${labels[@]}"} 2>/dev/null) || return 1
+  printf '%s' "$out" | jq -r '.terminals[]? | select((.state // "live") == "live") | .address | strings' 2>/dev/null
+}
+
+# Print each live terminal herdr-core labels as a chat of the space of this
+# run's kind, in the order hc lists them, a line each, with BRAINSTORM_SEP
+# between its values: its address; known, or unknown when hc cannot say more
+# of it; its chat ID, empty for a terminal with no chat label; for
+# brainstorm_settle, whether it is in a tab, with a herdr.space label, and
+# whether its keep is on, each true or false; and its title, which names the
+# chat (brainstorm_chat_name), empty when it has none. A title is the
+# program's text, so each control character in it becomes a space
+# (PLAIN_DEF, in linear-read.sh), which keeps it on its line and out of the
+# terminal's control, and a title of spaces alone is none. Every chat of the
+# space has its label, so the kind tells them apart: hc lists only the
+# Orchestrate chats when asked for that kind's label too, and a Brainstorm
+# chat has no kind label, as one had none before there were kinds. So for
+# the Brainstorm chats, a terminal whose kind label is another kind's is
+# left out, and one hc cannot say more of is left out when hc lists it as
+# an Orchestrate chat. Fails when herdr-core cannot be asked, or its answer
+# cannot be read.
 #   brainstorm_find <space>
 brainstorm_find() {
-  local out t got
-  out=$(hc_cmd ls --json --label "$BRAINSTORM_LABEL=$1" 2>/dev/null) || return 1
-  out=$(printf '%s' "$out" |
-    jq -r '.terminals[]? | select((.state // "live") == "live") | .address | strings' 2>/dev/null) || return 1
+  local out t got kind='' others=''
+  local -a labels=("$BRAINSTORM_LABEL=$1")
+  [ "$BRAINSTORM_KIND" = brainstorm ] || labels+=("$BRAINSTORM_KIND_LABEL=$BRAINSTORM_KIND")
+  out=$(brainstorm_live "${labels[@]}") || return 1
   for t in $out; do
     if got=$(hc_cmd get "$t" --json 2>/dev/null) &&
-      got=$(printf '%s' "$got" | jq -r --arg k "$BRAINSTORM_CHAT_LABEL" --arg sep "$BRAINSTORM_SEP" "$PLAIN_DEF"'
-        [((.labels | objects | .[$k] | strings) // ""),
+      got=$(printf '%s' "$got" | jq -r --arg k "$BRAINSTORM_CHAT_LABEL" --arg kind "$BRAINSTORM_KIND_LABEL" \
+        --arg sep "$BRAINSTORM_SEP" "$PLAIN_DEF"'
+        [((.labels | objects | .[$kind] | strings) // "brainstorm"),
+          ((.labels | objects | .[$k] | strings) // ""),
           ((.labels | objects | .["herdr.space"] | strings | length > 0) // false | tostring),
           (.keep == true | tostring),
           ((.title | strings | plain | select(explode | any(. != 32))) // "")] | join($sep)' 2>/dev/null) &&
       [ -n "$got" ]; then
-      printf '%s%sknown%s%s\n' "$t" "$BRAINSTORM_SEP" "$BRAINSTORM_SEP" "$got"
+      kind=${got%%"$BRAINSTORM_SEP"*}
+      [ "$kind" = "$BRAINSTORM_KIND" ] || continue
+      printf '%s%sknown%s%s\n' "$t" "$BRAINSTORM_SEP" "$BRAINSTORM_SEP" "${got#*"$BRAINSTORM_SEP"}"
     else
+      if [ "$BRAINSTORM_KIND" = brainstorm ]; then
+        [ -n "$others" ] || others=" $(brainstorm_live "$BRAINSTORM_LABEL=$1" "$BRAINSTORM_KIND_LABEL=orchestrate" |
+          tr '\n' ' ')" || return 1
+        case $others in *" $t "*) continue ;; esac
+      fi
       printf '%s%sunknown%s%s%s%s\n' "$t" "$BRAINSTORM_SEP" "$BRAINSTORM_SEP" "$BRAINSTORM_SEP" "$BRAINSTORM_SEP" \
         "$BRAINSTORM_SEP"
     fi
@@ -507,9 +648,9 @@ brainstorm_sync() {
   # The record is read before herdr-core is asked, so that a row another run
   # writes in between is not dropped: its terminal may have started after
   # herdr-core answered.
-  rows=$(brainstorm_rows "$name") || die "could not read the record of the Brainstorm chats in $STORE."
+  rows=$(brainstorm_rows "$name") || die "could not read the record of the $BRAINSTORM_WORD chats in $STORE."
   found=$(brainstorm_find "$name") ||
-    die "could not ask herdr-core for the Brainstorm chats of $(brainstorm_of "$name"). Check it with: hc server status, then run this again."
+    die "could not ask herdr-core for the $BRAINSTORM_WORD chats of $(brainstorm_of "$name"). Check it with: hc server status, then run this again."
   brainstorm_take_rows "$rows"
   # On a descriptor of its own, so that nothing the loop runs reads the list.
   while IFS=$BRAINSTORM_SEP read -r t state id intab keep title <&3; do
@@ -568,19 +709,19 @@ brainstorm_sync() {
       i=$((i + 1))
     done
     if [ "${#gone[@]}" -gt 0 ]; then
-      brainstorm_drop "$name" "${gone[@]}" || die "could not forget the Brainstorm chats that ended in $STORE."
+      brainstorm_drop "$name" "${gone[@]}" || die "could not forget the $BRAINSTORM_WORD chats that ended in $STORE."
       changed=1
     fi
   fi
   i=0
   while [ "$i" -lt "${#new_id[@]}" ]; do
     brainstorm_record "$name" "${new_id[$i]}" 0 >/dev/null ||
-      die "could not record the Brainstorm chat in ${new_t[$i]} in $STORE."
+      die "could not record the $BRAINSTORM_WORD chat in ${new_t[$i]} in $STORE."
     changed=1
     i=$((i + 1))
   done
   if [ "$changed" = 1 ]; then
-    rows=$(brainstorm_rows "$name") || die "could not read the record of the Brainstorm chats in $STORE."
+    rows=$(brainstorm_rows "$name") || die "could not read the record of the $BRAINSTORM_WORD chats in $STORE."
     brainstorm_take_rows "$rows"
   fi
   # Each chat the machine's restart ended, started again in its place, as it
@@ -639,7 +780,7 @@ brainstorm_sync() {
   fi
   if [ -n "$sql" ]; then
     store "$STORE" "begin immediate;$sql commit;" ||
-      die "could not record the Brainstorm chats of $(brainstorm_of "$name") in $STORE."
+      die "could not record the $BRAINSTORM_WORD chats of $(brainstorm_of "$name") in $STORE."
   fi
   # Each row not being closed, in order, with its live terminal and its
   # title, or with a terminal hc cannot say more of, which may be its.
@@ -680,7 +821,7 @@ brainstorm_sync() {
   i=0
   while [ "$i" -lt "${#t_id[@]}" ]; do
     number=$(brainstorm_free "$name" "$number") && [ -n "$number" ] ||
-      die "could not read the record of the Brainstorm chats in $STORE."
+      die "could not read the record of the $BRAINSTORM_WORD chats in $STORE."
     BS_IDS+=("${t_id[$i]}")
     BS_TERMS+=("${t_t[$i]}")
     BS_NUMS+=("$number")
@@ -722,15 +863,15 @@ brainstorm_prepare() {
   local name=$1 dir=$2 json=$3
   [ "$BRAINSTORM_PREPARED" = 0 ] || return 0
   command -v "$HARNESS" >/dev/null 2>&1 ||
-    die "'$HARNESS' is not on your PATH, so there is no harness to start the Brainstorm chat in. Install it, or set OCNUS_HARNESS to the one you use."
+    die "'$HARNESS' is not on your PATH, so there is no harness to start the $BRAINSTORM_WORD chat in. Install it, or set OCNUS_HARNESS to the one you use."
   brainstorm_args "$name" "$dir"
   if [ "$name" = "$BRAINSTORM_DASHBOARD" ]; then
     mkdir -p "$dir" 2>/dev/null ||
-      die "could not make the Dashboard's folder, $dir, so the Brainstorm chat was not started. Check its parent folder, then run this again."
+      die "could not make the Dashboard's folder, $dir, so the $BRAINSTORM_WORD chat was not started. Check its parent folder, then run this again."
     if [ "$json" = 1 ]; then trust_folder "$dir" >/dev/null 2>&1; else trust_folder "$dir"; fi
   elif [ "$json" = 1 ]; then
     (sync_links "$dir" && trust_space "$name") >/dev/null 2>&1 ||
-      die "could not link the repos of space '$name' in $dir/links, so the Brainstorm chat was not started. Check that folder, then run this again."
+      die "could not link the repos of space '$name' in $dir/links, so the $BRAINSTORM_WORD chat was not started. Check that folder, then run this again."
   else
     sync_links "$dir"
     trust_space "$name"
@@ -739,9 +880,11 @@ brainstorm_prepare() {
 }
 
 # Start the space's chat number n in herdr-core, in a new tab of the space,
-# named brainstorm: new, with a new ID as its chat label and, for claude, a
-# new session ID; record it as the chat that shows, and list it last in
-# BS_*, with no title, since nobody has written to it yet. Given the ID and
+# named brainstorm: new, or orchestrate: new, with a new ID as its chat
+# label and, for claude, a new session ID; record it as the chat of its kind
+# that shows, and with BRAINSTORM_SHOW_NEW 1, as the chat of the space that
+# shows, so that its kind is the pill picked; and list it last in BS_*, with
+# no title, since nobody has written to it yet. Given the ID and
 # session of a chat the machine's restart ended, it starts that chat again
 # instead, with its ID as its chat label and --resume= in place of
 # --session-id=, which carries its conversation on, keeping its row, in
@@ -751,9 +894,9 @@ brainstorm_prepare() {
 # will not run it, it fails, leaving what hc said in BRAINSTORM_WHY, and in
 # BRAINSTORM_HELD 1 when hc said a live terminal holds the chat's name.
 #   brainstorm_start <space> <its folder> <n> [<ID> <session to resume>]
-BRAINSTORM_WHY='' BRAINSTORM_HELD=0 BRAINSTORM_TERM=''
+BRAINSTORM_WHY='' BRAINSTORM_HELD=0 BRAINSTORM_TERM='' BRAINSTORM_SHOW_NEW=1
 brainstorm_start() {
-  local name=$1 dir=$2 n=$3 id=${4:-} resume=${5:-} space tab shell out chat number
+  local name=$1 dir=$2 n=$3 id=${4:-} resume=${5:-} space tab shell out chat number shows=''
   local -a run=()
   BRAINSTORM_WHY='' BRAINSTORM_HELD=0 BRAINSTORM_TERM=''
   if [ -n "$resume" ]; then
@@ -769,8 +912,9 @@ brainstorm_start() {
   tab=$(new_herdr_id tb) || exit 1
   shell=${SHELL:-/bin/sh}
   run=(run --bg --json --no-parent --name "$(brainstorm_name "$name" "$n")" --cwd "$dir"
-    --label "$BRAINSTORM_LABEL=$name" --label "$BRAINSTORM_CHAT_LABEL=$id"
-    --label "herdr.space=$space" --label "herdr.tab=$tab" --label "ocnus.tab=$BRAINSTORM_NEW")
+    --label "$BRAINSTORM_LABEL=$name" --label "$BRAINSTORM_CHAT_LABEL=$id")
+  [ "$BRAINSTORM_KIND" = brainstorm ] || run+=(--label "$BRAINSTORM_KIND_LABEL=$BRAINSTORM_KIND")
+  run+=(--label "herdr.space=$space" --label "herdr.tab=$tab" --label "ocnus.tab=$BRAINSTORM_NEW")
   # shellcheck disable=SC2016
   if ! out=$(hc_cmd "${run[@]}" -- "$shell" -lic 'exec "$@"' "$shell" ${AGENT_ENV[@]+"${AGENT_ENV[@]}"} \
       "$HARNESS" ${BRAINSTORM_ARGS[@]+"${BRAINSTORM_ARGS[@]}"} ${SESSION_ARGS[@]+"${SESSION_ARGS[@]}"} 2>&1); then
@@ -791,7 +935,9 @@ brainstorm_start() {
       die "started Chat $n of $(brainstorm_of "$name") again in terminal $chat, but could not record it in $STORE. Run this again to record it."
     return 0
   fi
-  number=$(brainstorm_record "$name" "$id" "$n" "$SESSION" show) && [ -n "$number" ] ||
+  shows=''
+  [ "$BRAINSTORM_SHOW_NEW" != 1 ] || shows=show
+  number=$(brainstorm_record "$name" "$id" "$n" "$SESSION" $shows) && [ -n "$number" ] ||
     die "started Chat $n of $(brainstorm_of "$name") in terminal $chat, but could not record it in $STORE. Run this again to record it."
   BS_IDS+=("$id")
   BS_TERMS+=("$chat")
@@ -802,27 +948,33 @@ brainstorm_start() {
   BS_SHOWING=$id
 }
 
-# Start a chat, as brainstorm_start does, with the lowest number free. When
-# hc will not run it, the record is brought up to date again (brainstorm_sync),
-# since hc lets one live terminal hold a name and another run may have just
-# started that chat. Then with plain, as a plain run starts a chat only
-# where none runs, a chat that runs now is the answer. Otherwise, when a
-# live terminal holds the name, the next number free is tried, three in all.
-# When hc will not run it for another reason, it says what hc said, and
-# exits.
+# Start a chat, as brainstorm_start does, with the lowest number free. With
+# new, as + asks for it, it is the chat of the space that shows, and its kind
+# the pill picked. With plain, as a run starts one where none of its kind
+# runs, it is only when its kind was the pill picked as the run began, as
+# when the last chat of that kind has just ended: a chat starting by itself
+# never moves the pill. When hc will not run it, the record is brought up to
+# date again (brainstorm_sync), since hc lets one live terminal hold a name
+# and another run may have just started that chat. Then with plain, as a
+# plain run starts a chat only where none runs, a chat that runs now is the
+# answer. Otherwise, when a live terminal holds the name, the next number
+# free is tried, three in all. When hc will not run it for another reason,
+# it says what hc said, and exits.
 #   brainstorm_new <space> <its folder> <plain|new> <1 for --json>
 brainstorm_new() {
   local name=$1 dir=$2 how=$3 json=$4 n=0 tries=0
+  BRAINSTORM_SHOW_NEW=1
+  [ "$how" = new ] || [ "$BRAINSTORM_PICKED_BEFORE" = "$BRAINSTORM_KIND" ] || BRAINSTORM_SHOW_NEW=0
   brainstorm_prepare "$name" "$dir" "$json"
   while :; do
     n=$(brainstorm_free "$name" "$n") && [ -n "$n" ] ||
-      die "could not read the record of the Brainstorm chats in $STORE."
+      die "could not read the record of the $BRAINSTORM_WORD chats in $STORE."
     brainstorm_start "$name" "$dir" "$n" && return 0
     tries=$((tries + 1))
     brainstorm_sync "$name" "$dir" "$json"
     if [ "$how" = plain ] && [ "$BRAINSTORM_LIVE" -gt 0 ]; then return 0; fi
     [ "$BRAINSTORM_HELD" = 1 ] && [ "$tries" -lt 3 ] ||
-      die "could not start the Brainstorm chat of $(brainstorm_of "$name") in herdr-core${BRAINSTORM_WHY:+: $BRAINSTORM_WHY}"
+      die "could not start the $BRAINSTORM_WORD chat of $(brainstorm_of "$name") in herdr-core${BRAINSTORM_WHY:+: $BRAINSTORM_WHY}"
   done
 }
 
@@ -860,7 +1012,7 @@ brainstorm_send_exit() {
 BRAINSTORM_CLOSED=''
 brainstorm_close() {
   local name=$1 id=$2 rows rid number closing session boot shown title found='' t why='' n=0 sender='' sent ended=0
-  rows=$(brainstorm_rows "$name") || die "could not read the record of the Brainstorm chats in $STORE."
+  rows=$(brainstorm_rows "$name") || die "could not read the record of the $BRAINSTORM_WORD chats in $STORE."
   while IFS=$BRAINSTORM_SEP read -r rid number closing session boot shown title; do
     if [ "$rid" = "$id" ]; then
       found=$number
@@ -868,7 +1020,7 @@ brainstorm_close() {
     fi
   done <<< "$rows"
   [ -n "$found" ] ||
-    die "'$id' is not a Brainstorm chat of $(brainstorm_of "$name"). Its chats are listed by: $(brainstorm_cmd "$name")"
+    die "'$id' is not $(brainstorm_a) of $(brainstorm_of "$name"). Its chats are listed by: $(brainstorm_cmd "$name")"
   BRAINSTORM_CLOSED="Chat $found"
   brainstorm_closing "$name" "$id" 1 || die "could not mark $BRAINSTORM_CLOSED of $(brainstorm_of "$name") as being closed in $STORE."
   if ! t=$(brainstorm_terminal "$id"); then
@@ -962,18 +1114,36 @@ brainstorm_spaces() {
   printf '%s\n' "$out"
 }
 
-# What the chat is told: prompts/brainstorm.md, with the space's name, its
-# repos, each with its path, and its teams filled in. A repo the repos file
-# names that is not on this machine is named as such. What each of the
-# Dashboard's chats is told is prompts/brainstorm-dashboard.md, with every
-# space filled in (brainstorm_spaces).
+# The file that says what the chat is told: prompts/brainstorm.md, or for an
+# Orchestrate chat prompts/orchestrate.md, and for the Dashboard's chats
+# prompts/brainstorm-dashboard.md, or for an Orchestrate chat
+# prompts/orchestrate-dashboard.md.
+#   brainstorm_prompt_file <space>
+brainstorm_prompt_file() {
+  if [ "$1" = "$BRAINSTORM_DASHBOARD" ]; then
+    if [ "$BRAINSTORM_KIND" = orchestrate ]; then printf '%s\n' "$ORCHESTRATE_DASHBOARD_PROMPT"
+    else printf '%s\n' "$BRAINSTORM_DASHBOARD_PROMPT"
+    fi
+  elif [ "$BRAINSTORM_KIND" = orchestrate ]; then printf '%s\n' "$ORCHESTRATE_PROMPT"
+  else printf '%s\n' "$BRAINSTORM_PROMPT"
+  fi
+}
+
+# What the chat is told: prompts/brainstorm.md, or for an Orchestrate chat
+# prompts/orchestrate.md, with the space's name, its repos, each with its
+# path, and its teams filled in. A repo the repos file names that is not on
+# this machine is named as such. What each of the Dashboard's chats is told
+# is prompts/brainstorm-dashboard.md, or for an Orchestrate chat
+# prompts/orchestrate-dashboard.md, with every space filled in
+# (brainstorm_spaces).
 #   brainstorm_prompt <space> <its folder>
 brainstorm_prompt() {
-  local name=$1 dir=$2 repos teams spaces
+  local name=$1 dir=$2 repos teams spaces file
+  file=$(brainstorm_prompt_file "$name")
   if [ "$name" = "$BRAINSTORM_DASHBOARD" ]; then
     spaces=$(brainstorm_spaces) || exit 1
-    jq -Rrs --arg spaces "$spaces" 'gsub("\\{spaces\\}"; $spaces)' "$BRAINSTORM_DASHBOARD_PROMPT" ||
-      die "could not read what the Dashboard's Brainstorm chat is told, in $BRAINSTORM_DASHBOARD_PROMPT"
+    jq -Rrs --arg spaces "$spaces" 'gsub("\\{spaces\\}"; $spaces)' "$file" ||
+      die "could not read what the Dashboard's $BRAINSTORM_WORD chat is told, in $file"
     return
   fi
   repos=$(brainstorm_repos "$name" "$dir")
@@ -981,8 +1151,8 @@ brainstorm_prompt() {
   # One pass, so that nothing filled in is read for a mark again.
   jq -Rrs --arg space "$name" --arg repos "$repos" --arg teams "$teams" '
     {space: $space, repos: $repos, teams: $teams} as $fill
-    | gsub("\\{(?<k>space|repos|teams)\\}"; $fill[.k])' "$BRAINSTORM_PROMPT" ||
-    die "could not read what the Brainstorm chat is told, in $BRAINSTORM_PROMPT"
+    | gsub("\\{(?<k>space|repos|teams)\\}"; $fill[.k])' "$file" ||
+    die "could not read what the $BRAINSTORM_WORD chat is told, in $file"
 }
 
 # The paths of the repos a chat may read: the space's, or, for the
@@ -1003,28 +1173,32 @@ brainstorm_repo_paths() {
 # The flags the chat's harness starts with, in BRAINSTORM_ARGS, and env's
 # words before it, in AGENT_ENV: claude is told what the chat is, may read
 # each of the space's repos that is on this machine, or for the Dashboard's,
-# each repo of every space, has none of its tools that change files, and runs
-# on the account billing names. Its statusLine saves the usage limits as an
-# agent's does, and records no cost, since it has no card. Each flag holds
-# its value after an =, as profile_args has them, since --add-dir and
-# --disallowedTools take several values. Another harness gets no flags and no
+# each repo of every space, has none of its tools that change files, nor for
+# a Brainstorm chat the commands that manage a card's session, and runs on
+# the account billing names, with none of the variables that make an agent.
+# Its statusLine saves the usage limits as an agent's does, and records no
+# cost, since it has no card. Each flag holds its value after an =, as
+# profile_args has them, since --add-dir and --disallowedTools take several
+# values. Another harness gets no flags and no
 # words, and the settings file is not read.
 #   brainstorm_args <space> <its folder>
 BRAINSTORM_ARGS=()
 brainstorm_args() {
-  local name=$1 dir=$2 repo prompt file=$BRAINSTORM_PROMPT
+  local name=$1 dir=$2 repo prompt file no=$BRAINSTORM_NO_TOOLS
   BRAINSTORM_ARGS=() AGENT_ENV=()
   [ "${HARNESS##*/}" = claude ] || return 0
   settings_check
-  [ "$name" != "$BRAINSTORM_DASHBOARD" ] || file=$BRAINSTORM_DASHBOARD_PROMPT
-  [ -f "$file" ] || die "what the Brainstorm chat is told is missing from $file"
+  file=$(brainstorm_prompt_file "$name")
+  [ -f "$file" ] || die "what the $BRAINSTORM_WORD chat is told is missing from $file"
   prompt=$(brainstorm_prompt "$name" "$dir") || exit 1
   BRAINSTORM_ARGS=("--append-system-prompt=$prompt")
   while IFS= read -r repo; do
     if is_repo "$repo"; then BRAINSTORM_ARGS+=("--add-dir=$repo"); fi
   done < <(brainstorm_repo_paths "$name" "$dir")
-  BRAINSTORM_ARGS+=("--disallowedTools=$BRAINSTORM_NO_TOOLS")
+  [ "$BRAINSTORM_KIND" = orchestrate ] || no=$no,$BRAINSTORM_NO_SESSIONS
+  BRAINSTORM_ARGS+=("--disallowedTools=$no")
   account_args "$(usage_status_line)"
+  AGENT_ENV+=("${BRAINSTORM_NOT_AGENT[@]}")
   BRAINSTORM_ARGS+=("--settings=$ACCOUNT_SETTINGS")
 }
 
@@ -1038,37 +1212,42 @@ brainstorm_topic() {
   [ "${HARNESS##*/}" = claude ] && [ -n "$1" ] && [ "$1" != "$BRAINSTORM_UNTITLED" ]
 }
 
-# Print a chat's name, which starts with brainstorm:, as no card's agent's
-# tab does: once it has been written to, brainstorm: and what it is about,
-# the title Claude Code gives its terminal (brainstorm_topic). While the
-# title gives it no name, as Claude Code titles a chat it has just started
-# again Claude Code, or hc cannot say more of its terminal, it is
-# brainstorm: and the topic's title its row recorded, and until it has one,
-# brainstorm: new. A chat another harness runs is always brainstorm: new,
-# since its title may be anything, such as a folder.
+# Print a chat's name, which starts with its kind, brainstorm: or
+# orchestrate:, as no card's agent's tab does: once it has been written to,
+# brainstorm: and what it is about, the title Claude Code gives its terminal
+# (brainstorm_topic). While the title gives it no name, as Claude Code
+# titles a chat it has just started again Claude Code, or hc cannot say more
+# of its terminal, it is brainstorm: and the topic's title its row recorded,
+# and until it has one, brainstorm: new. A chat another harness runs is
+# always brainstorm: new, since its title may be anything, such as a folder.
+# An Orchestrate chat is named the same, with orchestrate: in place of
+# brainstorm:.
 #   brainstorm_chat_name <title> [<the title its row recorded>]
 brainstorm_chat_name() {
   if brainstorm_topic "$1"; then
-    printf 'brainstorm: %s\n' "$1"
+    printf '%s: %s\n' "$BRAINSTORM_KIND" "$1"
   elif brainstorm_topic "${2:-}"; then
-    printf 'brainstorm: %s\n' "$2"
+    printf '%s: %s\n' "$BRAINSTORM_KIND" "$2"
   else
     printf '%s\n' "$BRAINSTORM_NEW"
   fi
 }
 
-# Say which chats the space has, from BS_*, in the order of their tabs, each
-# by its name (brainstorm_chat_name), and which one shows: as one line of
-# JSON with --json, for the brainstorm mod, as
-#   {"space":"demo","showing":"ch…","chats":[{"id":"ch…","terminal":"t9","name":"brainstorm: new"}]}
-# with showing null when no chat is listed, and for the Dashboard's chats
-# "dashboard":true in place of the space; or as a line for each chat, with
+# Say which chats of this run's kind the space has, from BS_*, in the order
+# of their tabs, each by its name (brainstorm_chat_name), and which one
+# shows: as one line of JSON with --json, for the brainstorm mod, as
+#   {"space":"demo","kind":"brainstorm","picked":"brainstorm","showing":"ch…","chats":[{"id":"ch…","terminal":"t9","name":"brainstorm: new"}]}
+# with the kind, picked the kind of the chat shown last in the space, of
+# either kind, which is the pill picked, the same in both kinds' answers, or
+# else null (brainstorm_picked), showing null
+# when no chat is listed, and for the Dashboard's chats "dashboard":true in
+# place of the space; or as a line for each chat, with
 # its name and terminal, and how to see it, after a line saying what --close
 # ended, and then a line naming the one that shows, with its terminal, since
 # several chats may have one name, brainstorm: new.
 #   brainstorm_say <space> <1 for --json>
 brainstorm_say() {
-  local name=$1 json=$2 i=0 out='' word shows='' chat whose where='the space'
+  local name=$1 json=$2 i=0 out='' word shows='' chat whose where='the space' picked=null kind=''
   if [ "$json" = 1 ]; then
     while [ "$i" -lt "${#BS_IDS[@]}" ]; do
       chat=$(brainstorm_chat_name "${BS_TITLES[$i]}" "${BS_SAVED[$i]}")
@@ -1080,16 +1259,18 @@ brainstorm_say() {
     [ -z "$BS_SHOWING" ] || shows="\"$(json_str "$BS_SHOWING")\""
     whose="\"space\":\"$(json_str "$name")\""
     [ "$name" != "$BRAINSTORM_DASHBOARD" ] || whose='"dashboard":true'
-    printf '{%s,"showing":%s,"chats":[%s]}\n' "$whose" "$shows" "$out"
+    kind=$(brainstorm_picked "$name") || kind=''
+    [ -z "$kind" ] || picked="\"$(json_str "$kind")\""
+    printf '{%s,"kind":"%s","picked":%s,"showing":%s,"chats":[%s]}\n' "$whose" "$BRAINSTORM_KIND" "$picked" "$shows" "$out"
     return
   fi
   [ -z "$BRAINSTORM_CLOSED" ] || say "Closed $BRAINSTORM_CLOSED of $(brainstorm_of "$name")."
   if [ "${#BS_IDS[@]}" = 0 ]; then
-    say "No Brainstorm chat of $(brainstorm_of "$name") can be listed now: herdr-core runs one that is being closed, or that it cannot say more of. Run this again in a few seconds."
+    say "No $BRAINSTORM_WORD chat of $(brainstorm_of "$name") can be listed now: herdr-core runs one that is being closed, or that it cannot say more of. Run this again in a few seconds."
     return
   fi
   [ "$name" != "$BRAINSTORM_DASHBOARD" ] || where='the Dashboard'
-  say "The Brainstorm chats of $(brainstorm_of "$name"), each in a tab of $where named after it, which the vibe layout shows as tabs:"
+  say "The $BRAINSTORM_WORD chats of $(brainstorm_of "$name"), each in a tab of $where named after it, which the vibe layout shows as tabs:"
   while [ "$i" -lt "${#BS_IDS[@]}" ]; do
     word=''
     case " ${BS_NEW[*]-} " in *" ${BS_IDS[$i]} "*) word='Started ' ;; esac
@@ -1113,7 +1294,10 @@ brainstorm_say() {
 # dashboard.sh). With --json it prints only that line on stdout, so that a
 # program never reads words as JSON, and says nothing on the way. When it
 # cannot do what it was asked it says why in one line, on stderr, and exits
-# non-zero.
+# non-zero. It acts on the chats of this run's kind (brainstorm_kind),
+# Brainstorm's unless cmd_orchestrate set it, and notes first which kind's
+# chat was shown last in the space, so that a chat it starts by itself
+# moves no pill (brainstorm_new).
 #   ocnus brainstorm <space> [--new | --close <chat> | --show <chat>] [--json]
 #   ocnus brainstorm --dashboard [--new | --close <chat> | --show <chat>] [--json]
 cmd_brainstorm() {
@@ -1133,7 +1317,7 @@ cmd_brainstorm() {
     case $1 in
       --json) json=1 ;;
       --new | --close | --show)
-        [ -z "$action" ] || die "brainstorm does one of --new, --close and --show at a time. $BRAINSTORM_USAGE"
+        [ -z "$action" ] || die "$BRAINSTORM_KIND does one of --new, --close and --show at a time. $BRAINSTORM_USAGE"
         action=${1#--}
         if [ "$action" != new ]; then
           [ "$#" -ge 2 ] && [ -n "$2" ] && [ "${2#--}" = "$2" ] ||
@@ -1141,21 +1325,23 @@ cmd_brainstorm() {
           chat=$2
           shift
         fi ;;
-      --dashboard) die "brainstorm takes one space, or --dashboard in its place. $BRAINSTORM_USAGE" ;;
-      *) die "unknown option for brainstorm: $1. $BRAINSTORM_USAGE" ;;
+      --dashboard) die "$BRAINSTORM_KIND takes one space, or --dashboard in its place. $BRAINSTORM_USAGE" ;;
+      *) die "unknown option for $BRAINSTORM_KIND: $1. $BRAINSTORM_USAGE" ;;
     esac
     shift
   done
   if [ "$dashboard" = 1 ]; then dir=$(dashboard_dir); else dir=$(space_dir "$name"); fi
   command -v jq >/dev/null 2>&1 ||
-    die "jq is not installed, and ocnus reads herdr-core's list of terminals with it to find the Brainstorm chats. Install it, then run this again."
+    die "jq is not installed, and ocnus reads herdr-core's list of terminals with it to find the $BRAINSTORM_WORD chats. Install it, then run this again."
   have_sqlite ||
-    die "$SQLITE is not installed, and ocnus keeps its record of the Brainstorm chats with it. Install it, then run this again."
+    die "$SQLITE is not installed, and ocnus keeps its record of the $BRAINSTORM_WORD chats with it. Install it, then run this again."
   # The chats run in herdr-core terminals, with the Herdr app open or not.
   # With --json, nothing but why it stopped goes on stderr.
   if [ "$json" = 1 ]; then core_ready >/dev/null; else core_ready; fi
-  brainstorm_ready || die "could not make the record of the Brainstorm chats in $STORE. It may not be ocnus's store."
+  brainstorm_ready || die "could not make the record of the $BRAINSTORM_WORD chats in $STORE. It may not be ocnus's store."
   BRAINSTORM_BOOT=$(brainstorm_boot) || BRAINSTORM_BOOT=''
+  BRAINSTORM_PICKED_BEFORE=$(brainstorm_picked "$name") ||
+    die "could not read the record of the $BRAINSTORM_WORD chats in $STORE."
   [ "$action" != close ] || brainstorm_close "$name" "$chat"
   [ "$action" != show ] || brainstorm_show "$name" "$chat"
   brainstorm_sync "$name" "$dir" "$json"
@@ -1165,4 +1351,20 @@ cmd_brainstorm() {
     brainstorm_new "$name" "$dir" plain "$json"
   fi
   brainstorm_say "$name" "$json"
+}
+
+# The space's Orchestrate chats: Claude chats of the space's own, beside its
+# Brainstorm chats, that say what is stuck in the space and why, and make and
+# change cards as a Brainstorm chat does. Each is a chat of the other kind
+# `ocnus brainstorm` runs, so this is that command for that kind: the same
+# options, the same record, labels and restart, each chat named
+# orchestrate: and told prompts/orchestrate.md. With --dashboard in the
+# space's place, it does the same for the Dashboard's Orchestrate chats,
+# which say what is stuck in every space, each told
+# prompts/orchestrate-dashboard.md.
+#   ocnus orchestrate <space> [--new | --close <chat> | --show <chat>] [--json]
+#   ocnus orchestrate --dashboard [--new | --close <chat> | --show <chat>] [--json]
+cmd_orchestrate() {
+  brainstorm_kind orchestrate
+  cmd_brainstorm "$@"
 }

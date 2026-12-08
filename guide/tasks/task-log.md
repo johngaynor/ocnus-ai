@@ -8,6 +8,8 @@ It also shows what still needs you from `task start` and from your approval, suc
 ocnus task log my-space ABC-122
 ```
 
+Under the `new` row, which `task new` records, it says which path the card's write-up took and what decided it (see [The `new` row](#the-new-row)).
+
 A card the setting approved, with the breakdown approval off, has no question or answer for the approval, since no one was asked.
 Its breakdown row has a line under it that says the setting approved it:
 
@@ -88,3 +90,42 @@ A parked card says so too, until ocnus's watch has resumed it with what it saw.
 When nothing can watch them, because herdr-core is not running, Herdr's `hc` is not installed, ocnus's watch is not running, or `gh` cannot ask GitHub, such as when it is signed out, it says `nothing watching its pull requests:` and why.
 That shows in the list, in the card's own log and in the Steps and Cards panels, which draw what `task log` says.
 While ocnus's watch (see [Tasks: ocnus's watch on the merges](merge-watch.md)) is watching and no pull request is closed or in conflict, the card shows as waiting on you, as before.
+
+## The `new` row
+
+`task new` records a `new` row when it starts the card's write-up, with the step it starts next: `define` for the full write-up, `quick` for the quick path, or `research` for a research card.
+Its `summary:` says which path it took and what decided it:
+
+| It says | When |
+|---|---|
+| `Took the quick path, since task new was given --quick.` | `task new` was run with `--quick`. |
+| `Took the quick path, since task new was given --quick. Put the quick label of the Flow group on the card.` | `task new` was run with `--quick` on a card with no label in the `Flow` group, and put the `quick` label on it in Linear (see [Tasks: quick cards](quick-cards.md#the-quick-label)). |
+| `Took the quick path, since task new was given --quick and the card's Flow label is quick.` | `task new` was run with `--quick` on a card with the `quick` label of the `Flow` group. |
+| `Took the quick path, since the card's Flow label is quick.` | The card has the `quick` label of the `Flow` group, and `task new` was run without `--quick`, as Start runs it (see [Tasks: quick cards](quick-cards.md#the-quick-label)). |
+| `Took the full write-up, since its build step handed it back for one.` | The card's build step handed it back for the full write-up, whatever its label says. |
+| `Took the full write-up, since the quick path was taken for it already, and only --quick takes it again.` | The card has the `quick` label of the `Flow` group, and the quick path was taken for it since its last start, which sets the label aside (see [Tasks: quick cards](quick-cards.md#the-quick-label)). |
+| `Took the full write-up, since neither the card's Flow label nor --quick asked for the quick path.` | Neither did. |
+| `Took the research path, since the card is typed research.` | The card is typed `research` in Linear. |
+
+When `task new` could not read the card's labels, the row's `flags:` say why, and its label decided nothing:
+
+```
+2026-12-08T09:12:40Z  new        done, then define
+    summary: Took the full write-up, since neither the card's Flow label nor --quick asked for the quick path.
+    flags: Could not read the card's labels in Linear: no Linear key is saved.
+```
+
+The reasons are that no Linear key is saved, that Linear rejected the key, or why Linear could not be asked, such as `could not reach Linear` and what `curl` said.
+With no key saved, `task new` without `--quick` prints nothing about it, as before: only the row says so.
+
+When `task new --quick` could not put the `quick` label on a card that has no label in the `Flow` group, the row's `flags:` say so and why, after why the card's labels could not be read, when they could not:
+
+```
+2026-12-08T09:14:02Z  new        done, then quick
+    summary: Took the quick path, since task new was given --quick.
+    flags: Could not read the card's labels in Linear: no Linear key is saved. Did not put the quick label of the Flow group on the card: no Linear key is saved.
+```
+
+The reasons are those above, or that Linear refused the change, as for a key that can only read, or that neither the card's team nor the workspace has a `quick` label in a label group called `Flow`, with how to make it.
+The terminal says the same in a note, as `task new` starts the card.
+`--json` gives the same as the entry's `summary` and `flags`.

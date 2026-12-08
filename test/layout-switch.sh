@@ -114,7 +114,7 @@ case_layout_switch_shows_a_current_win98_and_switches_away_from_it() {
     fail "button() does not take the current layout from shared(\"layout\"): $button"
   grep -qF '.child(String(current))' <<<"$button" ||
     fail "button() does not name the current layout as it is: $button"
-  ! grep -F 'current' <<<"$button" | grep -qE 'shown|HIDDEN' ||
+  ! grep -qE 'shown|HIDDEN' <<<"$(grep -F 'current' <<<"$button")" ||
     fail "button() passes the current layout through shown.js, so a current win98 would not show: $button"
   grep -qF 'const current = shared("layout") ?? "main";' <<<"$menu" ||
     fail "menu() does not take the current layout from shared(\"layout\"): $menu"

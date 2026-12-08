@@ -104,18 +104,36 @@ linear_status_at() { echo "$2" > "$TMP/linear/$1.status"; }
 linear_gone_from() { echo "$1" > "$TMP/linear/exit-from"; }
 
 # Linear's answer when asked for one card: the card $1, titled $2, with $3 as
-# its label in the Type group, or with no labels when $3 is empty, and $4 as
-# the card it was sliced from, or no parent when $4 is left out. The title
-# goes into the JSON as it is, so keep quotes and backslashes out of it.
+# its label in the Type group, or none there when $3 is empty, $4 as the card
+# it was sliced from, or no parent when $4 is empty or left out, and $5 as its
+# label in the Flow group, or none there when $5 is left out. The title goes
+# into the JSON as it is, so keep quotes and backslashes out of it.
 card_answer() {
-  local labels='[]' parent=null
-  [ -z "${3:-}" ] || labels="[{\"name\":\"$3\",\"parent\":{\"name\":\"Type\"}}]"
+  local labels='' parent=null
+  [ -z "${3:-}" ] || labels="{\"name\":\"$3\",\"parent\":{\"name\":\"Type\"}}"
+  [ -z "${5:-}" ] || labels="${labels:+$labels,}{\"name\":\"$5\",\"parent\":{\"name\":\"Flow\"}}"
   [ -z "${4:-}" ] || parent="{\"identifier\":\"$4\"}"
-  printf '{"data":{"issues":{"nodes":[{"identifier":"%s","title":"%s","labels":{"nodes":%s},"parent":%s}]}}}' \
+  printf '{"data":{"issues":{"nodes":[{"identifier":"%s","title":"%s","labels":{"nodes":[%s]},"parent":%s}]}}}' \
     "$1" "$2" "$labels" "$parent"
 }
 # Linear's answer when it has no such card.
 NO_CARD='{"data":{"issues":{"nodes":[]}}}'
+
+# Linear's answer when asked for the card $1's labels and its team's quick
+# label in the Flow group, as `task new --quick` asks before it puts that
+# label on the card: the card, whose id is uuid-<card>, with $2 as its
+# labels, as JSON objects, or none when $2 is empty or left out, and team
+# ABC's quick label of the Flow group, abc-quick, or no such label anywhere
+# when $3 is none.
+flow_read() {
+  local found='{"id":"abc-quick","name":"quick","team":{"key":"ABC"}}'
+  [ "${3:-}" != none ] || found=''
+  printf '{"data":{"issues":{"nodes":[{"id":"uuid-%s","identifier":"%s","labels":{"nodes":[%s]}}]},"issueLabels":{"nodes":[%s]}}}' \
+    "$1" "$1" "${2:-}" "$found"
+}
+# Linear's answer to the change that puts the label on: the card's labels as
+# they are now, $1, as JSON objects.
+flow_saved() { printf '{"data":{"issueUpdate":{"success":true,"issue":{"labels":{"nodes":[%s]}}}}}' "$1"; }
 
 # Linear's answer when asked for one card, with the cards that block it: the
 # card $1, titled $2, of the type $3, in Lab's status named $4, and blocked
@@ -284,7 +302,8 @@ comments_sent() {
     jq -r '.variables.input | "\(.issueId)\t\(.body)"' 2>/dev/null || true
 }
 # The calls that asked Linear to remove or change a relation between two
-# cards, one line each. Nothing in ocnus does either.
+# cards, one line each. Only linear unrelate removes one, of the kind related
+# alone, and nothing in ocnus changes one.
 relations_changed() { curl_calls | grep -E 'issueRelation(Delete|Update)' || true; }
 
 # --- the chain --------------------------------------------------------------

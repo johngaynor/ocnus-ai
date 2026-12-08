@@ -43,16 +43,19 @@ hc_cmd() {
   fi
 }
 
-# Send text that has to be read as a command, such as /exit to an agent or a
-# line typed into a tab's shell: `hc send <terminal> <text>`, as hc_cmd runs
-# it, but without HC_TERMINAL_ID, the terminal this runs in. hc names the
-# sender by it, and text sent from an agent's terminal, such as a Brainstorm
-# chat's, reaches an agent marked as a message from that terminal, as
-# <hc from="t6">/exit</hc>, which Claude Code takes for words and not for its
-# /exit. Sent without it, as from a plain herdr-core terminal, it arrives as
-# typed. It prints what hc prints: its result, with started true when the
-# program began a turn on the text, or on stderr why it refused it
-# (hc_reason). A message in words keeps hc_cmd send.
+# Send text that has to arrive as typed in the terminal's tab: a command,
+# such as /exit to an agent or a line typed into a tab's shell, or the
+# human's own answer to an agent's question (answer_send, in asks.sh).
+# `hc send <terminal> <text>`, as hc_cmd runs it, but without HC_TERMINAL_ID,
+# the terminal this runs in. hc names the sender by it, and text sent from
+# an agent's terminal, such as an Orchestrate chat's, reaches an agent
+# marked as a message from that terminal, as <hc from="t6">/exit</hc>, which
+# Claude Code takes for words and not for its /exit, and an agent takes for
+# another terminal's words and not for the human's answer. Sent without it,
+# as from a plain herdr-core terminal, it arrives as typed. It prints what
+# hc prints: its result, with started true when the program began a turn on
+# the text, or on stderr why it refused it (hc_reason). A message in words
+# from ocnus itself keeps hc_cmd send.
 #   hc_send_command <terminal> <text>
 hc_send_command() { (unset HC_TERMINAL_ID; hc_cmd send "$@"); }
 
@@ -104,7 +107,10 @@ new_herdr_id() {
 sh_quote() { printf "'%s'" "$(printf '%s' "$1" | LC_ALL=C sed "s/'/'\\\\''/g")"; }
 
 # Herdr answers `status` with the layout it shows only while its window is open.
-herdr_running() { herdr_app status 2>/dev/null | grep -q '"layout"'; }
+# The answer is read whole before grep looks at it: piped into grep -q, the
+# app would be cut off as it wrote, and under pipefail a Herdr that is
+# running would seem closed. A status that fails still counts as closed.
+herdr_running() { local s=''; s=$(herdr_app status 2>/dev/null) && grep -q '"layout"' <<<"$s"; }
 
 # Only that Herdr is installed: install and update link what they can before
 # its first run, and space open asks the app itself whether it is open.

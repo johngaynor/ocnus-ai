@@ -170,7 +170,7 @@ EOF
   chmod +x "$TMP/bin/hc"
   out=$("$E" task start demo ABC-1) || fail "task start exited non-zero when hc could not label the terminal"
   [ -d "$T/abc-1-x/api" ] || fail "no worktree"
-  hc_calls | grep -qx "label t9 $TASK_LABELS" || fail "did not try to label the terminal: $(hc_calls)"
+  grep -qx "label t9 $TASK_LABELS" <<<"$(hc_calls)" || fail "did not try to label the terminal: $(hc_calls)"
   case $out in *"could not label the tab's terminal"*) ;; *) fail "did not say the terminal is not labelled: $out" ;; esac
   case $out in *"setup     api (running in the tab)"*"agent     starting in the tab"*) ;; *) fail "did not say setup and the agent are running: $out" ;; esac
   case $out in *"Opened task 'abc-1-x'"*) ;; *) fail "did not say the task was opened: $out" ;; esac

@@ -101,7 +101,7 @@ case_task_start_starts_the_agent_in_the_tab() {
   task_demo api
   out=$("$E" task start demo abc-1) || fail "task start exited non-zero"
   [ "$(tab_line)" = "ocnus task build demo ABC-1" ] || fail "wrong line for the tab: $(tab_line)"
-  ! hc_calls | grep -q '^send ' || fail "typed into the tab: $(hc_calls)"
+  ! grep -q '^send ' <<<"$(hc_calls)" || fail "typed into the tab: $(hc_calls)"
   case $out in *"agent     starting in the tab: ocnus task build demo ABC-1"*) ;; *) fail "did not say the agent is starting: $out" ;; esac
 }
 
@@ -160,13 +160,13 @@ case_task_start_follows_breakdown_by_one_name() {
   printf 'step: breakdown\nstatus: done\nnext: start\nsummary: Approved as one piece.\n' |
     "$E" task handoff demo ABC-1 >/dev/null 2>&1 || fail "task handoff refused breakdown with next: start"
   out=$("$E" task log demo) || fail "task log with no card exited non-zero"
-  printf '%s\n' "$out" | grep -Eq '^ABC-1 +breakdown done, then start +for ' ||
+  grep -Eq '^ABC-1 +breakdown done, then start +for ' <<<"$out" ||
     fail "the card list does not show breakdown done, then start: $out"
   "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
   out=$("$E" task log demo ABC-1) || fail "task log exited non-zero"
-  printf '%s\n' "$out" | grep -Eq '  breakdown  done, then start( |$)' ||
+  grep -Eq '  breakdown  done, then start( |$)' <<<"$out" ||
     fail "the log does not show breakdown done, then start: $out"
-  printf '%s\n' "$out" | grep -Eq '  start      done, then refresh$' ||
+  grep -Eq '  start      done, then refresh$' <<<"$out" ||
     fail "the log does not show start done, then refresh: $out"
   [ "$(printf '%s\n' "$out" | grep -Eo '(breakdown|start) +done, then [a-z]+' | tr -s ' ' | tr '\n' '|')" = \
     'breakdown done, then start|start done, then refresh|' ] || fail "not breakdown, then start, in that order: $out"

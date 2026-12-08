@@ -322,7 +322,7 @@ case_log_shows_the_watchs_question_about_a_held_card() {
       hc_term t1 done
     fi
     out=$("$E" task log demo) || fail "task log exited non-zero, with Herdr's tabs $tabs"
-    printf '%s\n' "$out" | grep -F "$label for " | grep -Eq '^ABC-122 .* for [0-9]+d [0-9]{2}h, tokens not recorded$' ||
+    grep -Eq '^ABC-122 .* for [0-9]+d [0-9]{2}h, tokens not recorded$' <<<"$(grep -F "$label for " <<<"$out")" ||
       fail "with Herdr's tabs $tabs, the list does not show the question in place of where the card stands: $out"
     out=$("$E" task log demo --json) || fail "task log --json exited non-zero, with Herdr's tabs $tabs"
     j_is "$CARD | .state" 'waiting on the human'
@@ -340,7 +340,7 @@ case_log_shows_the_watchs_question_about_a_held_card() {
   log_has '^2026-01-01T11:00:00Z  start +needs-human$'
   log_has "^    question: ABC-4, which blocks ABC-122, was canceled"
   log_has '^    waiting on the human for '
-  printf '%s\n' "$out" | tail -n 1 | grep -qF "    now: $label, for " || fail "the card's log does not end with the question: $out"
+  grep -qF "    now: $label, for " <<<"$(tail -n 1 <<<"$out")" || fail "the card's log does not end with the question: $out"
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json for the card exited non-zero"
   j_is '.steps[1].kind' step; j_is '.steps[1].label' 'start asked a question'
   j_is '.steps[1].seconds' null; j_is '.steps[1].took' ''; j_is '.steps[1].question' "$question"
@@ -431,7 +431,7 @@ case_log_gives_the_step_each_card_stands_on() {
   put 2026-01-01T10:12:00Z build done review
   put 2026-01-01T10:16:00Z review done pr;         stands_on 'review done' pr
   put 2026-01-01T10:17:00Z pr needs-human;         stands_on 'its pull requests open' pr
-  j "$CARD | .for" | grep -Eq '^[0-9]+d [0-9]{2}h$' || fail "ABC-122 has stood there for '$(j "$CARD | .for")'"
+  grep -Eq '^[0-9]+d [0-9]{2}h$' <<<"$(j "$CARD | .for")" || fail "ABC-122 has stood there for '$(j "$CARD | .for")'"
   put 2026-01-01T10:19:00Z pr done merged;         stands_on 'merged' null
   j_is "$CARD | .state" merged; j_is "$CARD | has(\"stand\")" true
   q 'delete from handoffs'
@@ -964,6 +964,16 @@ order_js() {
   { cat "$CARD_LIST/order.js"; printf '\n%s\n' "$1"; } | "$NODE" --input-type=module 2>&1
 }
 
+# search_js <checks>: what node prints for the checks, run after search.js
+# as order_js runs them after order.js. Fails, saying why, when there is no
+# node or no search.js.
+search_js() {
+  [ -n "$NODE" ] ||
+    { echo "there is no node on the PATH the tests started with, and it takes one to run search.js"; return 1; }
+  [ -f "$CARD_LIST/search.js" ] || { echo "there is no herdr/mods/card-list/search.js"; return 1; }
+  { cat "$CARD_LIST/search.js"; printf '\n%s\n' "$1"; } | "$NODE" --input-type=module 2>&1
+}
+
 # Agents draws a card that is built on another running card, as a stacked
 # slice is on the slice below, under that card's row, a level further in for
 # each card its row is drawn under. order.js gives the running cards in the
@@ -1072,6 +1082,98 @@ and not:
 $want"
 }
 
+# The search box at the top of the card list narrows the view that shows to
+# the cards that match it, which search.js works out from the rows main.js
+# makes, and imports nothing, so node runs it here:
+#   - A row matches when the search, without the spaces round it and
+#     whatever its casing, is in its ID, its title, its parent line, its
+#     place and its parent's ID and title in Linear (of), the card it is
+#     built on (on), its stack's line, its word, what it waits on, or a
+#     parent's merged count, but not across two of them, and not in its
+#     time or its tokens, which change as its clock ticks.
+#   - In Linear, a matching card shows with its parent's row and that
+#     parent's other sub-issues, and a matching card with no parent under
+#     the line No parent card, without the parentless cards that do not
+#     match; the line is dropped when none does.
+#   - In Agents, a matching card shows with the rest of its stack: a stack
+#     of three shows whole when the card on top matches, and so does one
+#     whose bottom card does.
+#   - Only a matching row has hit, the rows shown with it for context have
+#     none, and the rows given are left as they were.
+#   - A search no row matches gives no row, and an empty or all-space one
+#     gives the rows back as they were, in their order, with no hit.
+case_card_list_narrows_rows_to_a_search() {
+  local out want
+  out=$(search_js '
+    const ids = (rows) => rows.map((r) => (r.loose ? "loose" : r.id) + (r.hit ? "*" : "")).join(" ") || "none";
+    const row = (id, more = {}) => ({ id, title: "", parent: null, word: "", time: "", tok: null, ...more });
+    const card = row("LAB-297", { title: "Search the card list", word: "Working" });
+    console.log("casing:", ["lab-297", "LAB-297", "Lab-297", "  lab-297 ", "SEARCH the"].map((q) => matches(card, q)).join(" "));
+    const each = [
+      ["id", row("ABC-1"), "abc-1"],
+      ["title", row("ABC-1", { title: "Toast when an agent blocks" }), "agent block"],
+      ["parent", row("ABC-1", { parent: "2/4 of ABC-30 Vibe layout in Herdr" }), "vibe layout"],
+      ["place", row("ABC-1", { place: "2/4" }), "2/4"],
+      ["of", row("ABC-1", { of: "ABC-30 Vibe layout in Herdr" }), "abc-30"],
+      ["on", row("ABC-1", { on: "ABC-9" }), "on abc-9"],
+      ["stack", row("ABC-1", { stack: "built on ABC-9 · a change on its way up" }), "its way"],
+      ["word", row("ABC-1", { word: "Merge?" }), "merge?"],
+      ["status", row("ABC-1", { word: "In Review" }), "in review"],
+      ["waits", row("ABC-1", { waits: "waits on ABC-9, ABC-10" }), "abc-10"],
+      ["merged", { head: true, id: "ABC-30", title: "Vibe", word: "no agent", merged: "1/4 merged" }, "1/4 merged"],
+      ["no agent", { head: true, id: "ABC-30", title: "Vibe", word: "no agent", merged: "1/4 merged" }, "NO AGENT"],
+    ];
+    console.log("matches:", each.map(([what, r, q]) => what + "=" + matches(r, q)).join(" "));
+    const not = [
+      ["time", row("ABC-1", { time: "14m 02s" }), "14m"],
+      ["tokens", row("ABC-1", { tok: "640k tok" }), "640k"],
+      ["across", row("ABC-1", { title: "Toast" }), "abc-1 toast"],
+      ["other", row("ABC-1", { title: "Toast" }), "lab-297"],
+    ];
+    console.log("not:", not.map(([what, r, q]) => what + "=" + matches(r, q)).join(" "));
+    const linear = [
+      { head: true, id: "ABC-30", title: "Vibe layout", word: "no agent", merged: "0/3 merged" },
+      row("ABC-15", { title: "Brainstorm pane", place: "1/3", of: "ABC-30 Vibe layout" }),
+      row("ABC-16", { title: "Agent board mod", place: "2/3", of: "ABC-30 Vibe layout" }),
+      row("ABC-21", { title: "Toast", place: "3/3", of: "ABC-30 Vibe layout" }),
+      { head: true, id: "ABC-8", title: "Sidebar polish", word: "Working", merged: "1/2 merged" },
+      row("ABC-9", { title: "Space colors", place: "1/2", of: "ABC-8 Sidebar polish" }),
+      row("ABC-12", { title: "Steps timeline", place: "2/2", of: "ABC-8 Sidebar polish" }),
+      { loose: true },
+      row("ABC-20", { title: "Board keyboard nav" }),
+      row("ABC-13", { title: "Idle section" }),
+      row("ABC-11", { title: "Space marks", waits: "waits on ABC-9" }),
+    ];
+    const kept = JSON.stringify(linear);
+    console.log("linear:", ["board mod", "space", "keyboard", "sidebar", "nothing like it"]
+      .map((q) => ids(narrowLinear(linear, q))).join(" | "));
+    const agents = [
+      row("ABC-5", { title: "Alone", depth: 0, on: null }),
+      row("ABC-9", { title: "Space colors", depth: 0, on: null }),
+      row("ABC-12", { title: "Steps timeline", depth: 1, on: null }),
+      row("ABC-17", { title: "Retry sync", depth: 2, on: null }),
+      row("ABC-15", { title: "Brainstorm pane", depth: 0, on: "ABC-19" }),
+    ];
+    console.log("agents:", ["retry", "space colors", "abc-19", "alone", "nothing like it"]
+      .map((q) => ids(narrowAgents(agents, q))).join(" | "));
+    console.log("left as they were:", JSON.stringify(linear) === kept);
+    console.log("empty:", ["", "   ", null, undefined].map((q) => [narrowLinear(linear, q), narrowAgents(agents, q)]
+      .every((rows, i) => JSON.stringify(rows) === JSON.stringify([linear, agents][i]))).join(" "),
+      ids(narrowAgents(agents, "")), JSON.stringify(narrowLinear(undefined, "x")), JSON.stringify(narrowAgents(null, "x")));') ||
+    { fail "$out"; return; }
+  want='casing: true true true true true
+matches: id=true title=true parent=true place=true of=true on=true stack=true word=true status=true waits=true merged=true no agent=true
+not: time=false tokens=false across=false other=false
+linear: ABC-30 ABC-15 ABC-16* ABC-21 | ABC-8 ABC-9* ABC-12 loose ABC-11* | loose ABC-20* | ABC-8* ABC-9* ABC-12* | none
+agents: ABC-9 ABC-12 ABC-17* | ABC-9* ABC-12 ABC-17 | ABC-15* | ABC-5* | none
+left as they were: true
+empty: true true true true ABC-5 ABC-9 ABC-12 ABC-17 ABC-15 [] []'
+  [ "$out" = "$want" ] || fail "search.js did not narrow the card list's rows to a search as it should. It gave:
+$out
+and not:
+$want"
+}
+
 # The card list draws what `ocnus task ls <space> --json` and `ocnus task
 # log <space> --json` give for the space that is showing, joined by card ID,
 # and holds no rules of its own: outside the sample `herdr-app check` draws,
@@ -1106,9 +1208,12 @@ $want"
 # for a space that is not an ocnus space, an ocnus too old, no card running
 # and no open card, and when task ls fails, Linear shows what it said and
 # Agents still draws. Each mark has the colour the Step counts section gives
-# it. The sample holds every word and mark, the rows the README names, a
-# stack of three, a card built on one that is not running and a parked
-# card.
+# it. In Linear, a slice's row, running or not, has its stack's line from
+# task ls's stack field under its title: the slice it is built on, whether
+# its pull request is in a stack on GitHub, a change on its way up, and, in
+# green, that it can be merged now. The sample holds every word and mark,
+# the rows the README names, a stack of three, a card built on one that is
+# not running, a parked card and a stack in Linear.
 # While the Dashboard shows, which it tells by the folder `space ls --json`
 # gives under the key dashboard, it reads `task ls --all --json` and `task
 # log --all --json`, on the same timers, and at once when Herdr's tabs in
@@ -1132,6 +1237,18 @@ $want"
 # list in order with nothing awaited between two, and names no command that
 # selects a space or hides a block: those are show.js's. Nothing else sets
 # ocnus.open or shows a space, so Start and Close stay on the Dashboard.
+#
+# Where each view's description was, a search box has it as its placeholder:
+# init() makes a box for each view before checking() returns, and an empty
+# search, which search() alone sets, putting it in both boxes, so that it
+# stays when the other view shows. Escape round the box, and the × drawn
+# only while there is a search, empty it. render() narrows what shown()
+# gives each time it draws, with searched(), which runs search.js on each
+# view's rows, or each space's on the Dashboard, leaving out a space with
+# none, gives the line NO_MATCH when no card is left, and leaves the counts.
+# A sub-issue's row in Linear has its parent's ID and title for the search
+# to find, and row() and head() draw a row that matches with a border in the
+# accent colour. Its sample has the views and the Dashboard searched.
 case_card_list_mod_asks_ocnus() {
   local f=$CARD_LIST/main.js code sample part runner rest runs want order from
   [ -f "$f" ] || { fail "there is no herdr/mods/card-list/main.js"; return; }
@@ -1178,9 +1295,15 @@ case_card_list_mod_asks_ocnus() {
   ! grep -qE '^import |require\(|process\.' <<< "$order" ||
     fail "order.js imports something, or reads the process it runs in, so node cannot run it as Herdr does"
   from=$(grep -v '^ *//' "$f" | sed -n 's/^import .* from "\(.*\)";$/\1/p' | LC_ALL=C sort | tr '\n' ' ')
-  [ "$from" = './order.js ./show.js gpui-base gpui-kit herdr ' ] ||
-    fail "main.js imports from something other than Herdr's modules, order.js and show.js: $from"
-  case $code in *below*) fail "main.js reads a card's below itself, which is order.js's to read: $(printf '%s\n' "$code" | grep -F below)" ;; esac
+  [ "$from" = './order.js ./search.js ./show.js gpui-base gpui-kit herdr ' ] ||
+    fail "main.js imports from something other than Herdr's modules, order.js, search.js and show.js: $from"
+  [ -f "$CARD_LIST/search.js" ] && ! grep -qE '^import |require\(|process\.' <<<"$(grep -v '^ *//' "$CARD_LIST/search.js")" ||
+    fail "there is no search.js, or it imports something or reads the process it runs in, so node cannot run it as Herdr does"
+  # The log's below, the card a running card is built on, is order.js's to
+  # read. stackLine() reads another: the below of the stack that task ls
+  # gives a card, which a slice's row in Linear names.
+  part=$(printf '%s\n' "$code" | awk '/^function stackLine\(/{ skip = 1 } !skip { print } skip && /^}$/{ skip = 0 }')
+  case $part in *below*) fail "main.js reads a card's below itself, which is order.js's to read: $(printf '%s\n' "$part" | grep -F below)" ;; esac
   case "$code$order" in *'"stack"'*) fail "the card list runs a stack command: the card each is built on is task log's to give" ;; esac
   part=$(printf '%s\n' "$code" | awk '/^function agentRows\(/{ on = 1 } on { print } on && /^}$/{ exit }')
   for want in 'return agentOrder(log.cards).map(({ c, depth, on }) => ({' \
@@ -1232,8 +1355,8 @@ case_card_list_mod_asks_ocnus() {
     fail "main.js opens a card other than from openRow() and resumeAgent(): $(printf '%s\n' "$code" | grep -F -e 'openAgent(' -e 'resumeAgent(')"
   # A row resumes its card only when the log gives it parked.
   [ "$(printf '%s\n' "$code" | grep -cF 'resumes:')" = 2 ] &&
-    printf '%s\n' "$code" | grep -qF 'opens: true, resumes: c.parked === true,' &&
-    printf '%s\n' "$code" | grep -qF 'resumes: c?.parked === true });' ||
+    grep -qF 'opens: true, resumes: c.parked === true,' <<<"$code" &&
+    grep -qF 'resumes: c?.parked === true });' <<<"$code" ||
     fail "a row resumes its card other than when the log gives it parked: $(printf '%s\n' "$code" | grep -F 'resumes:')"
   # resumeAgent(): task resume, one card at a time, with --no-focus on the
   # Dashboard and no fallback, and ocnus.open set only once it has exited 0.
@@ -1256,7 +1379,7 @@ case_card_list_mod_asks_ocnus() {
     *) fail "parts() does not draw each space's rows with its space and none selected, or its one line: $part" ;;
   esac
   [ "$(printf '%s\n' "$code" | grep -cE 'opens: (true|live|false)')" = 3 ] &&
-    printf '%s\n' "$code" | grep -qxF '    const live = c?.running === true || c?.parked === true;' ||
+    grep -qxF '    const live = c?.running === true || c?.parked === true;' <<<"$code" ||
     fail "a row opens other than when its card is running or parked: $(printf '%s\n' "$code" | grep -F -e 'opens:' -e 'const live')"
   grep -qF 'const opened = shared(OPEN);' "$f" || fail "main.js does not draw the selected row from shared(\"ocnus.open\")"
   # openAgent() sets ocnus.open, and then shows the card's space while the
@@ -1284,7 +1407,7 @@ case_card_list_mod_asks_ocnus() {
   done
   [ "$(printf '%s\n' "$code" | grep -cF '"new"')" = 1 ] || fail "main.js runs task new other than in start()"
   [ "$(printf '%s\n' "$code" | grep -cF 'start: true')" = 1 ] &&
-    printf '%s\n' "$code" | grep -B1 -F 'start: true' | grep -qF 'if (NOT_STARTED.has(k.status?.type)) {' ||
+    grep -qF 'if (NOT_STARTED.has(k.status?.type)) {' <<<"$(grep -B1 -F 'start: true' <<<"$code")" ||
     fail "main.js offers Start for a card other than one whose status is of type triage or backlog"
   part=$(mod_method "$code" 'startButton(')
   case $part in *'"Starting…"'*) ;; *) fail "startButton() does not say Starting…" ;; esac
@@ -1297,7 +1420,7 @@ case_card_list_mod_asks_ocnus() {
   [ "$(printf '%s\n' "$code" | grep -cF 'c.close === true')" = 1 ] ||
     fail "main.js offers Close other than from the log's close on a row of Agents: $(printf '%s\n' "$code" | grep -F 'c.close')"
   [ "$(printf '%s\n' "$code" | grep -cF 'this.closeButton(')" = 1 ] &&
-    printf '%s\n' "$code" | grep -F 'this.closeButton(' | grep -qF '.when(r.close, ' ||
+    grep -qF '.when(r.close, ' <<<"$(grep -F 'this.closeButton(' <<<"$code")" ||
     fail "main.js draws Close other than on a row whose close is true: $(printf '%s\n' "$code" | grep -F 'closeButton(')"
   part=$(mod_method "$code" 'closeCard(space, id, cx')
   for want in 'if (this.closing) return;' '["task", "close", space, id, "--detach"]' 'notify({' 'said(r)' \
@@ -1320,8 +1443,23 @@ case_card_list_mod_asks_ocnus() {
     case $part in *"$want"*) ;; *) fail "closeButton() does not have: $want" ;; esac
   done
   [ "$(printf '%s\n' "$part" | grep -cF 'on_click(')" = 1 ] &&
-    printf '%s\n' "$part" | grep -F 'on_click(' | grep -qF '.when(!busy && !waiting, ' ||
+    grep -qF '.when(!busy && !waiting, ' <<<"$(grep -F 'on_click(' <<<"$part")" ||
     fail "closeButton() has a click other than when no close runs or waits: $(printf '%s\n' "$part" | grep -F 'on_click(')"
+  # In Linear, each row has its stack's line, from task ls's stack field.
+  part=$(printf '%s\n' "$code" | awk '/^function stackLine\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  for want in 'const s = k?.stack;' '`built on ${s.below}`' 's.inGitHubStack === true' '"in a stack on GitHub"' \
+    's.inGitHubStack === false' '"not in a stack on GitHub"' 's.changeComing === true' '"a change on its way up"' \
+    's.canMerge === true' '"can be merged now"' 'mergeNow: s.canMerge === true'; do
+    case $part in *"$want"*) ;; *) fail "stackLine() does not have: $want" ;; esac
+  done
+  part=$(printf '%s\n' "$code" | awk '/^function linearRow\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  [ "$(printf '%s\n' "$part" | grep -cF '...stackLine(k)')" = 2 ] ||
+    fail "linearRow() does not give both a running row and any other its stack's line"
+  part=$(mod_method "$code" 'row(r, key, space, open, starting, wide, t)')
+  case $part in
+    *'.when(Boolean(r.stack), '*'.text_color(r.mergeNow ? t.ansi2 : t.dim).child(r.stack)'*) ;;
+    *) fail "row() does not draw the stack's line under the title, green when it can be merged now" ;;
+  esac
   # When task ls fails, Linear shows what it said, and Agents still draws.
   part=$(printf '%s\n' "$code" | awk '/^function shape\(/{ on = 1 } on { print } on && /^}$/{ exit }')
   for want in 'else if (got.error) linear = line(got.error, true);' 'const rows = agentRows(log, listed);'; do
@@ -1355,6 +1493,8 @@ case_card_list_mod_asks_ocnus() {
     '"needs-human"' '"ready"' 'running: false' 'held: true' 'tokens: null' 'tokens: { total: 0' \
     'const SAMPLE_STARTING = ' 'type: "backlog"' 'type: "unstarted"' 'SAMPLE_OTHER' 'SAMPLE_LINES' \
     'close: true, closing: false' 'close: true, closing: true' 'const SAMPLE_BOARD = ' \
+    'stack: { below: null, inGitHubStack: true, changeComing: false, canMerge: true }' \
+    'stack: { below: "ABC-9", inGitHubStack: null, changeComing: true, canMerge: false }' \
     '{ space: "shop", statuses: [' '{ space: "site", statuses: [' "{ space: \"notes\", error: \"space 'notes' has no Linear team"; do
     case $sample in *"$want"*) ;; *) fail "main.js's sample does not have: $want" ;; esac
   done
@@ -1370,6 +1510,66 @@ case_card_list_mod_asks_ocnus() {
   done
   for want in '...this.parts(b.agents, "agents", SAMPLE_STARTING, t),' '...this.parts(b.linear, "linear", SAMPLE_STARTING, t),'; do
     grep -qF -- "$want" "$f" || fail "the check does not draw the Dashboard's sample: $want"
+  done
+  # The search: a box for each view, with what it lists as its placeholder,
+  # in place of that text, sharing one search, empty as Herdr starts, which
+  # search() puts in both boxes.
+  part=$(mod_method "$code" 'init(')
+  for want in 'this.query = "";' 'for (const name of Object.keys(VIEWS)) {' \
+    'const box = InputState.new({ placeholder: VIEWS[name] });' 'box.on("change", (_e, cx) => this.search(box.value(), cx));' \
+    'this.handle = cx.focus_handle();'; do
+    case $part in *"$want"*) ;; *) fail "init() does not have: $want" ;; esac
+  done
+  case $part in *'this.query = "";'*'if (checking()) return;'*) ;; *) fail "init() does not make the search before checking() returns" ;; esac
+  part=$(mod_method "$code" 'search(text, cx)')
+  for want in 'this.query = text;' 'for (const box of Object.values(this.boxes)) if (box.value() !== text) box.set_value(text);' \
+    'cx.notify();'; do
+    case $part in *"$want"*) ;; *) fail "search() does not have: $want" ;; esac
+  done
+  [ "$(printf '%s\n' "$code" | grep -cF 'this.query = ')" = 2 ] ||
+    fail "main.js sets the search other than in init() and search(): $(printf '%s\n' "$code" | grep -F 'this.query = ')"
+  # Escape round the box and its ×, drawn only while there is a search, both
+  # empty it.
+  part=$(mod_method "$code" 'header(view, counts, query, t)')
+  for want in '.track_focus(this.handle)' 'if (e.key !== "escape" || this.query === "") return;' 'this.search("", cx);' \
+    '.child(Input.new(this.boxes[view])' '.when(query !== "", (el) => el.child(div().id("card-list-clear")' \
+    '.on_click((_e, cx) => this.search("", cx))' '.child("×")'; do
+    case $part in *"$want"*) ;; *) fail "header() does not have: $want" ;; esac
+  done
+  case $part in *'VIEWS[view]'*) fail "header() still draws what the view lists as text, not as the search box's placeholder" ;; esac
+  # The list narrows what shown() gives each time it is drawn, so the
+  # search holds as the list updates, and the toggle's counts stay.
+  part=$(mod_method "$code" 'render()')
+  case $part in *'const s = searched(this.shown(), this.query);'*'.child(this.header(this.view, s.counts, this.query, t))'*) ;;
+    *) fail "render() does not narrow what shown() gives to the search" ;;
+  esac
+  grep -qxF 'const NO_MATCH = "No card matches the search.";' "$f" || fail "main.js has no line for a search no card matches"
+  part=$(printf '%s\n' "$code" | awk '/^function searched\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  for want in 'const narrow = { agents: narrowAgents, linear: narrowLinear };' \
+    'out[name] = rows.length ? { rows } : { line: NO_MATCH, error: false };' '.filter((p) => p.rows.length);' \
+    'out[name] = parts.length ? { parts } : { line: NO_MATCH, error: false };'; do
+    case $part in *"$want"*) ;; *) fail "searched() does not have: $want" ;; esac
+  done
+  case $part in *counts*) fail "searched() changes the toggle's counts: $part" ;; esac
+  part=$(printf '%s\n' "$code" | awk '/^function linearRows\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  case $part in *'const of = `${g.parent.id} ${g.parent.title ?? ""}`.trim();'*', of });'*) ;;
+    *) fail "linearRows() does not give a sub-issue's row its parent's ID and title, for the search" ;;
+  esac
+  # A row that matches has a border in the accent colour, and keeps its
+  # click, Start and Close, which the checks above find unchanged.
+  for want in 'row(r, key, space, open, starting, wide, t)' 'head(r, key, space, open, t)'; do
+    case $(mod_method "$code" "$want") in *'.when(Boolean(r.hit), (el) => el.border_1().border_color(t.accent))'*) ;;
+      *) fail "${want%%(*}() does not draw a row that matches the search with a border in the accent colour" ;;
+    esac
+  done
+  # The sample has a search, its × and its line, with the views and the
+  # Dashboard searched.
+  for want in 'const SAMPLE_QUERY = ' 'const SAMPLE_BOARD_QUERY = ' '{ line: NO_MATCH }'; do
+    case $sample in *"$want"*) ;; *) fail "main.js's sample does not have: $want" ;; esac
+  done
+  for want in 'const q = searched(s, SAMPLE_QUERY);' 'const qb = searched(b, SAMPLE_BOARD_QUERY);' \
+    '.child(this.header("linear", s.counts, SAMPLE_QUERY, t))' '...found(qb.agents, "agents"),' '...found(qb.linear, "linear"),'; do
+    grep -qF -- "$want" "$f" || fail "the check does not draw the searched sample: $want"
   done
 }
 

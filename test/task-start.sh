@@ -20,14 +20,15 @@ case_task_usage_on_unknown_subcommand() {
 }
 
 # The usage of `ocnus task` gives task close and task restack as the help
-# does: task close with --write-up and --detach, or with --task, and task
-# restack with --onto-default.
+# does: task close with --write-up and --detach, with --task, or with
+# --asked, and task restack with --onto-default.
 case_task_usage_gives_close_and_restack_as_help_does() {
   local out help form
   out=$("$E" task frob 2>&1) && fail "'task frob' exited zero"
   help=$("$E" help 2>&1) || fail "help exited non-zero"
   for form in 'ocnus task close <space> <card> [--write-up] [--detach]' \
     'ocnus task close <space> <card> --task' \
+    'ocnus task close <space> <card> [--write-up] --asked <question>' \
     'ocnus task restack <space> <card> [--onto-default]'; do
     case $out in *"$form"*) ;; *) fail "the usage of task does not give: $form" ;; esac
     case $help in *"$form"*) ;; *) fail "the help does not give: $form" ;; esac
@@ -153,7 +154,7 @@ case_task_start_opens_a_tab_one_repo() {
   task_demo api
   "$E" task start demo ABC-1 >/dev/null || fail "task start exited non-zero"
   [ "$(last_call)" = "$(start_tab abc-1-x "$T/abc-1-x/api")" ] || fail "wrong last call: $(last_call)"
-  sed '$d' "$TMP/herdr-calls.log" | grep -qF "do space.new {\"name\":\"demo\",\"folder\":\"$P/demo\"}" ||
+  grep -qF "do space.new {\"name\":\"demo\",\"folder\":\"$P/demo\"}" <<<"$(sed '$d' "$TMP/herdr-calls.log")" ||
     fail "did not make the space before the tab: $(cat "$TMP/herdr-calls.log")"
   opened_by_the_app
 }
@@ -170,7 +171,7 @@ case_task_start_opens_a_tab_several_repos() {
 opened_by_the_app() {
   [ "$(tab_calls)" = 1 ] || fail "expected one tab.new, got $(tab_calls)"
   [ "$(hc_calls | grep '^label ')" = "label t9 $TASK_LABELS" ] || fail "did not label the tab's terminal once: $(hc_calls)"
-  ! hc_calls | grep -q '^send ' || fail "typed into the tab: $(hc_calls)"
+  ! grep -q '^send ' <<<"$(hc_calls)" || fail "typed into the tab: $(hc_calls)"
   [ "$(hc_runs)" = 0 ] || fail "started a terminal in herdr-core too: $(hc_calls)"
 }
 
@@ -269,8 +270,8 @@ case_task_start_starts_in_herdr_core() {
   for want in ocnus.space=demo ocnus.card=ABC-122 "ocnus.tab=$task"; do
     [ "$(hc_run_label "${want%%=*}")" = "${want#*=}" ] || fail "no label $want: $opts"
   done
-  hc_run_label herdr.space | grep -Eqx "sp$HEX32" || fail "herdr.space is not an id of Herdr's form: $opts"
-  hc_run_label herdr.tab | grep -Eqx "tb$HEX32" || fail "herdr.tab is not an id of Herdr's form: $opts"
+  grep -Eqx "sp$HEX32" <<<"$(hc_run_label herdr.space)" || fail "herdr.space is not an id of Herdr's form: $opts"
+  grep -Eqx "tb$HEX32" <<<"$(hc_run_label herdr.tab)" || fail "herdr.tab is not an id of Herdr's form: $opts"
   want=$(jq -cn '["/bin/zsh", "-lic", "\"$@\"; exec \"$0\" -li", "/bin/zsh", "/bin/sh", "-c", "ocnus task build demo ABC-122"]')
   [ "$(hc_run_argv)" = "$want" ] || fail "wrong command: $(hc_run_argv)"
   case $out in *"agent     starting in the tab: ocnus task build demo ABC-122"*) ;; *) fail "did not say the agent is starting: $out" ;; esac
@@ -280,7 +281,7 @@ case_task_start_starts_in_herdr_core() {
   # The log is read whole before grep: grep -q stops at the start row, and the
   # notes under it would then find the pipe closed.
   out=$("$E" task log demo ABC-122 2>&1) || fail "task log exited non-zero: $out"
-  printf '%s\n' "$out" | grep -q 'start      done, then refresh' || fail "the start was not recorded: $out"
+  grep -q 'start      done, then refresh' <<<"$out" || fail "the start was not recorded: $out"
 }
 
 # With several repos the terminal is in the task folder, as the app's tab is,
@@ -306,7 +307,7 @@ case_task_start_starts_herdr_core() {
   task_demo api; : > "$TMP/core-stopped"
   linear_answers "$(card_answer ABC-1 X feat)" "$(card_answer ABC-2 Y feat)"
   out=$("$E" task start demo ABC-1 2>"$TMP/err") || fail "task start exited non-zero: $(cat "$TMP/err")"
-  hc_calls | grep -qx 'server start' || fail "did not start herdr-core: $(hc_calls)"
+  grep -qx 'server start' <<<"$(hc_calls)" || fail "did not start herdr-core: $(hc_calls)"
   [ ! -e "$TMP/core-stopped" ] || fail "herdr-core is still stopped"
   [ -d "$T/abc-1-x/api" ] || fail "made no task once herdr-core was started"
   [ "$(tab_calls)" = 1 ] || fail "opened no tab once herdr-core was started"

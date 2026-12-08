@@ -34,7 +34,7 @@ case_task_ls_json_is_one_line_a_program_can_read() {
   # come first, as they always have. What --json says of a card comes after
   # them, which for these cards, with no parent and no card related to them,
   # is that they have neither. SLICED_WANT pins a card that has both.
-  local none='"parent":null,"place":null,"blockedBy":[],"blockersCut":false,"waits":false,"held":false,"waitsOn":[]'
+  local none='"parent":null,"place":null,"blockedBy":[],"blockersCut":false,"waits":false,"held":false,"waitsOn":[],"stack":null'
   want='{"space":"demo","teams":["ABC"],"statuses":[{"name":"Triage","type":"triage","cards":[]},{"name":"Backlog","type":"backlog","cards":[{"id":"ABC-1","title":"First card","url":"https://linear.app/x/issue/ABC-1/first-card",'"$none"'}]},{"name":"Ready for Dev","type":"unstarted","cards":[]},{"name":"In Progress","type":"started","cards":[{"id":"ABC-2","title":"Second \"quoted\" card","url":"https://linear.app/x/issue/ABC-2/second-card",'"$none"'}]},{"name":"In Review","type":"started","cards":[{"id":"ABC-3","title":"Third card","url":"https://linear.app/x/issue/ABC-3/third-card",'"$none"'}]}]}'
   [ "$out" = "$want" ] || fail "the JSON is: $out"
   # With no parent to count under and no relation to read, the list is all
@@ -268,19 +268,6 @@ case_task_ls_never_lists_a_closed_status() {
 
 # --- every space's open cards at once ---------------------------------------
 
-# A machine with a key saved, Linear's stand-in that answers by team, and a
-# space for each name given with the team after its colon, as demo:ABC, or
-# with no team for a name alone.
-spaces_with_teams() {
-  local spec
-  saved_key
-  stub_linear_by_team
-  for spec in "$@"; do
-    "$E" space new "${spec%%:*}" >/dev/null || fail "could not make the space ${spec%%:*}"
-    case $spec in *:*) "$E" space team "${spec%%:*}" "${spec#*:}" >/dev/null || fail "could not set ${spec%%:*}'s team" ;; esac
-  done
-}
-
 # `task ls --all` lists each space's open cards as `task ls <space>` lists
 # them, under a line that names the space, each card's line starting with
 # its space, in the order `space ls` lists the spaces. With --json, each
@@ -303,8 +290,8 @@ $("$E" task ls demo | sed 's/^  /  demo  /')
 Open cards in 'other'
 $("$E" task ls other | sed 's/^  /  other  /')"
   [ "$out" = "$want" ] || fail "did not list each space as task ls lists it: $out"
-  printf '%s\n' "$out" | grep -qxF '  demo  ABC-2  Second "quoted" card' || fail "ABC-2's line does not start with its space: $out"
-  printf '%s\n' "$out" | grep -qxF '  other  XYZ-3  Third card' || fail "XYZ-3's line does not start with its space: $out"
+  grep -qxF '  demo  ABC-2  Second "quoted" card' <<<"$out" || fail "ABC-2's line does not start with its space: $out"
+  grep -qxF '  other  XYZ-3  Third card' <<<"$out" || fail "XYZ-3's line does not start with its space: $out"
 
   out=$("$E" task ls --all --json) || fail "task ls --all --json exited non-zero"
   [ "$(printf '%s\n' "$out" | grep -c '')" = 1 ] || fail "the JSON is not one line: $out"
@@ -341,9 +328,9 @@ case_task_ls_all_names_a_space_it_cannot_list() {
   case $teamless in *'no Linear team'*) ;; *) fail "task ls teamless does not say it has no team: $teamless" ;; esac
 
   out=$("$E" task ls --all) || fail "task ls --all exited non-zero with a space it cannot list"
-  printf '%s\n' "$out" | grep -qxF "Could not list the cards in 'lost': $lost" ||
+  grep -qxF "Could not list the cards in 'lost': $lost" <<<"$out" ||
     fail "did not name lost with what task ls lost says: $out"
-  printf '%s\n' "$out" | grep -qxF "Could not list the cards in 'teamless': $teamless" ||
+  grep -qxF "Could not list the cards in 'teamless': $teamless" <<<"$out" ||
     fail "did not name teamless with what task ls teamless says: $out"
   [ "$(printf '%s\n' "$out" | sed -n '/^Open cards in .good.$/,/^$/p' | grep -c '^  good  ')" = 3 ] ||
     fail "good's three cards are not listed: $out"
@@ -889,7 +876,7 @@ sliced_card_answers() {
 }
 # What task ls --json prints for them, the whole document. Every key it gives
 # for a card is in it, so the README is checked against it below.
-SLICED_WANT='{"space":"demo","teams":["ABC"],"statuses":[{"name":"Triage","type":"triage","cards":[]},{"name":"Backlog","type":"backlog","cards":[]},{"name":"Todo","type":"unstarted","cards":[{"id":"ABC-13","title":"Card ABC-13","url":"https://linear.app/x/issue/ABC-13","parent":{"id":"ABC-10","title":"Card ABC-10","subIssues":3,"done":1},"place":3,"blockedBy":[{"id":"ABC-12","title":"Card ABC-12","status":{"name":"In Progress","type":"started"}}],"blockersCut":false,"waits":true,"held":true,"waitsOn":[{"id":"ABC-12","title":"Card ABC-12","status":{"name":"In Progress","type":"started"}}]}]},{"name":"In Progress","type":"started","cards":[{"id":"ABC-10","title":"Card ABC-10","url":"https://linear.app/x/issue/ABC-10","parent":null,"place":null,"blockedBy":[],"blockersCut":false,"waits":false,"held":false,"waitsOn":[]},{"id":"ABC-12","title":"Card ABC-12","url":"https://linear.app/x/issue/ABC-12","parent":{"id":"ABC-10","title":"Card ABC-10","subIssues":3,"done":1},"place":2,"blockedBy":[{"id":"ABC-11","title":"Card ABC-11","status":{"name":"Done","type":"completed"}}],"blockersCut":false,"waits":false,"held":false,"waitsOn":[]}]},{"name":"In Review","type":"started","cards":[]}]}'
+SLICED_WANT='{"space":"demo","teams":["ABC"],"statuses":[{"name":"Triage","type":"triage","cards":[]},{"name":"Backlog","type":"backlog","cards":[]},{"name":"Todo","type":"unstarted","cards":[{"id":"ABC-13","title":"Card ABC-13","url":"https://linear.app/x/issue/ABC-13","parent":{"id":"ABC-10","title":"Card ABC-10","subIssues":3,"done":1},"place":3,"blockedBy":[{"id":"ABC-12","title":"Card ABC-12","status":{"name":"In Progress","type":"started"}}],"blockersCut":false,"waits":true,"held":true,"waitsOn":[{"id":"ABC-12","title":"Card ABC-12","status":{"name":"In Progress","type":"started"}}],"stack":null}]},{"name":"In Progress","type":"started","cards":[{"id":"ABC-10","title":"Card ABC-10","url":"https://linear.app/x/issue/ABC-10","parent":null,"place":null,"blockedBy":[],"blockersCut":false,"waits":false,"held":false,"waitsOn":[],"stack":null},{"id":"ABC-12","title":"Card ABC-12","url":"https://linear.app/x/issue/ABC-12","parent":{"id":"ABC-10","title":"Card ABC-10","subIssues":3,"done":1},"place":2,"blockedBy":[{"id":"ABC-11","title":"Card ABC-11","status":{"name":"Done","type":"completed"}}],"blockersCut":false,"waits":false,"held":false,"waitsOn":[],"stack":null}]},{"name":"In Review","type":"started","cards":[]}]}'
 
 # The whole document for a card with a parent and a blocker, keys in order,
 # on one line: the ID, title and URL first, then the rest.
@@ -1127,7 +1114,7 @@ case_task_ls_readme_names_every_key_of_a_card() {
       *) fail "the --json bullet in herdr/guide/seeing-a-spaces-cards.md does not name the key \`$key\` that a card has" ;;
     esac
   done
-  # The keys this checks for are the ones a card has: all fifteen of them.
-  [ "$(printf '%s' "$SLICED_WANT" | jq -c '[.statuses[].cards[] | paths | .[] | strings] | unique')" = '["blockedBy","blockersCut","done","held","id","name","parent","place","status","subIssues","title","type","url","waits","waitsOn"]' ] ||
+  # The keys this checks for are the ones a card has: all sixteen of them.
+  [ "$(printf '%s' "$SLICED_WANT" | jq -c '[.statuses[].cards[] | paths | .[] | strings] | unique')" = '["blockedBy","blockersCut","done","held","id","name","parent","place","stack","status","subIssues","title","type","url","waits","waitsOn"]' ] ||
     fail "the pinned document's cards have the keys: $(printf '%s' "$SLICED_WANT" | jq -c '[.statuses[].cards[] | paths | .[] | strings] | unique')"
 }

@@ -61,7 +61,7 @@ case_task_merges_records_a_merge_no_agent_watches() {
       merges --once
       [ "$MERGES_CODE" = 0 ] || fail "agent $agent, Herdr $herdr: exited $MERGES_CODE: $MERGES_OUT"
       merge_recorded_once "agent $agent, Herdr $herdr"
-      abc1_rows | tail -n 2 | tr '\n' ' ' | grep -qx 'pr answered  pr done merged ' ||
+      grep -qx 'pr answered  pr done merged ' <<<"$(abc1_rows | tail -n 2 | tr '\n' ' ')" ||
         fail "agent $agent, Herdr $herdr: did not record the answer, then the merge: $(abc1_rows)"
     done
   done
@@ -201,7 +201,7 @@ case_task_merges_leaves_a_task_it_cannot_finish() {
     ! grep -q '^kill ' "$TMP/hc-calls.log" || fail "$what: killed a terminal: $(hc_calls)"
     ! grep -q 'tab\.close' "$TMP/herdr-calls.log" || fail "$what: closed the tab: $(cat "$TMP/herdr-calls.log")"
     out=$("$E" task log demo ABC-1 2>&1)
-    printf '%s\n' "$out" | grep -qxF '    flags: task not finished: its agent did not exit' ||
+    grep -qxF '    flags: task not finished: its agent did not exit' <<<"$out" ||
       fail "$what: the log does not say what is in the way: $out"
   done
 
@@ -227,7 +227,7 @@ EOF
   ! grep -Eq '^(send|wait|kill) ' "$TMP/hc-calls.log" || fail "$what: asked the agent something: $(hc_calls)"
   [ -z "$(sleeps)" ] || fail "$what: waited on its turn: $(sleeps)"
   out=$("$E" task log demo ABC-1 2>&1)
-  printf '%s\n' "$out" | grep -qxF '    flags: task not finished: its agent did not exit' ||
+  grep -qxF '    flags: task not finished: its agent did not exit' <<<"$out" ||
     fail "$what: the log does not say what is in the way: $out"
 
   # Beside the idle agent, a program in the tab that reports no status: the
@@ -243,7 +243,7 @@ EOF
   task_whole "$what"
   ! grep -Eq '^(send|wait|kill) ' "$TMP/hc-calls.log" || fail "$what: asked a terminal something: $(hc_calls)"
   out=$("$E" task log demo ABC-1 2>&1)
-  printf '%s\n' "$out" | grep -qxF '    flags: task not finished: t2, in its tab, runs a program that reports no status, so it is left running' ||
+  grep -qxF '    flags: task not finished: t2, in its tab, runs a program that reports no status, so it is left running' <<<"$out" ||
     fail "$what: the log does not say what is in the way: $out"
 
   what='a file not committed'
@@ -259,7 +259,7 @@ EOF
   [ "$(cat "$T/abc-1-x/api/notes.txt" 2>/dev/null)" = notes ] || fail "$what: the file is gone"
   ! grep -q 'tab\.close' "$TMP/herdr-calls.log" || fail "$what: closed the tab: $(cat "$TMP/herdr-calls.log")"
   out=$("$E" task log demo ABC-1 2>&1)
-  printf '%s\n' "$out" | grep -Eq '^    flags: task not finished: .*api.*notes\.txt' ||
+  grep -Eq '^    flags: task not finished: .*api.*notes\.txt' <<<"$out" ||
     fail "$what: the log does not name the file: $out"
 }
 # The block an agent records once the pull requests are open.
@@ -313,7 +313,7 @@ summary: Merged.'; do
   : > "$TMP/core-stopped"
   out=$(printf '%s\n' "$PR_WAITS" | "$E" task handoff demo ABC-1 2>&1) || fail "with herdr-core stopped, task handoff exited non-zero: $out"
   [ -z "$(merges_runs)" ] || fail "woke the watch with herdr-core stopped: $(merges_runs)"
-  ! hc_calls | grep -q '^server start' || fail "started herdr-core: $(hc_calls)"
+  ! grep -q '^server start' <<<"$(hc_calls)" || fail "started herdr-core: $(hc_calls)"
   [ "$(store_q "select count(*) from handoffs where card = 'ABC-1' and status = 'needs-human'")" = 2 ] ||
     fail "did not record both hand-offs: $(abc1_rows)"
 }
@@ -347,7 +347,7 @@ case_task_merges_wake_starts_the_watch_only_when_needed() {
   : > "$TMP/hc-live-ocnus-merges"
   out=$("$E" task merges --wake 2>&1) || fail "exited non-zero with a watch running: $out"
   [ -z "$out" ] || fail "said something with a watch running: $out"
-  hc_calls | grep -q -- '^run .*--name ocnus-merges' || fail "did not ask hc for the watch by its name: $(hc_calls)"
+  grep -q -- '^run .*--name ocnus-merges' <<<"$(hc_calls)" || fail "did not ask hc for the watch by its name: $(hc_calls)"
   [ -z "$(merges_runs)" ] || fail "started a second watch: $(merges_runs)"
 
   rm -f "$TMP/hc-live-ocnus-merges"
@@ -356,7 +356,7 @@ case_task_merges_wake_starts_the_watch_only_when_needed() {
   out=$("$E" task merges --wake 2>&1) || fail "exited non-zero with herdr-core stopped: $out"
   [ -z "$out" ] || fail "said something with herdr-core stopped: $out"
   [ -z "$(merges_runs)" ] || fail "started the watch with herdr-core stopped: $(merges_runs)"
-  ! hc_calls | grep -q '^server start' || fail "started herdr-core: $(hc_calls)"
+  ! grep -q '^server start' <<<"$(hc_calls)" || fail "started herdr-core: $(hc_calls)"
 
   out=$("$E" task merges --wake --once 2>&1) && fail "took --once after --wake: $out"
   case $out in *'usage: ocnus task merges [--once | --wake]'*) ;; *) fail "did not give the usage: $out" ;; esac
@@ -785,7 +785,7 @@ case_task_merges_leaves_what_it_saw_for_task_log() {
   abc1_saw "conflict $API_PR" 'in conflict'
   no_gh_left 'in conflict'
   out=$("$E" task log demo 2>&1)
-  printf '%s\n' "$out" | grep -Eq '^ABC-1 +acme/api#7 in conflict, no agent running +for ' ||
+  grep -Eq '^ABC-1 +acme/api#7 in conflict, no agent running +for ' <<<"$out" ||
     fail "task log does not name the pull request in conflict: $out"
   wake_pass CLOSED
   abc1_saw "closed $API_PR" 'closed'
@@ -801,8 +801,7 @@ case_task_merges_leaves_what_it_saw_for_task_log() {
   abc1_saw 'failed api: To get started with GitHub CLI, please run:  gh auth login' 'gh signed out'
   gh_left sign-in 'To get started with GitHub CLI, please run:  gh auth login' 'gh signed out'
   out=$("$E" task log demo ABC-1 2>&1)
-  printf '%s\n' "$out" | tail -n 1 |
-    grep -Eq '^    now: nothing watching its pull requests: api: To get started with GitHub CLI, please run:  gh auth login, for ' ||
+  grep -Eq '^    now: nothing watching its pull requests: api: To get started with GitHub CLI, please run:  gh auth login, for ' <<<"$(tail -n 1 <<<"$out")" ||
     fail "task log does not say that nothing is watching them: $out"
   wake_pass OPEN
   abc1_saw open 'open'
@@ -857,7 +856,7 @@ case_task_merges_says_when_a_card_is_ready_to_merge() {
   abc1_saw ready 'both passed'
   [ "$(pr_marks)" = ready ] || fail "with both passed, task log marks the card: $(pr_marks)"
   out=$("$E" task log demo 2>&1)
-  printf '%s\n' "$out" | grep -Eq '^ABC-1 +waiting on the human +for ' ||
+  grep -Eq '^ABC-1 +waiting on the human +for ' <<<"$out" ||
     fail "the list does not show the ready card as waiting on the human: $out"
   nothing_recorded 'both passed' "$before"
   [ "$(gh_calls)" = 'graphql acme/api:feat/abc-1-x acme/web:feat/abc-1-x' ] ||
