@@ -75,8 +75,10 @@ ocnus task close <space> <card> [--write-up] --asked <question>
   It is refused with `--detach` too, since it waits for the build agent's turn.
   It is refused with `--write-up` as well, which keeps `task close` to the tab named after the card.
 - **With `--asked` and a question's id, it is the close that parks a card**, as `task handoff` starts it once the agent has recorded that question (see [Tasks: `task resume`](task-resume.md#parking-a-card-once-it-asks)).
-  It puts the session away only while the card still waits on that question once the turn has ended, or the card has been closed, and stops its `/exit` when `hc` still holds it back after 10 seconds, as it does while someone writes in the tab.
+  It puts the session away only while the card still waits on that question once the turn has ended, or the card has been closed, and no `task close` of the same session without `--asked` waits in herdr-core, which it gives way to.
+  While `hc` holds its `/exit` back, as it does while someone writes in the tab, it looks at the agent every second, and stops the send once the agent starts a turn, the card moves on, or 10 seconds have passed.
   Otherwise it leaves the session as it is, its tab open, says why and exits 0.
+  herdr-core runs it under a name of its own, which ends with `-asked-` and the question's id, so that a close started while it waits, such as the card list's Close, never finds its name taken.
   It is never given with `--detach` or `--task`.
 - **It refuses to run in the tab it would close** (`$HC_TERMINAL_ID` is one of its terminals), where it would wait on its own turn.
   It changes nothing then.

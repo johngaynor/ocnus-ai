@@ -228,18 +228,20 @@ hc_term() {
 # The name start_close gives the terminal that runs `task close` for the card
 # $1: ocnus-close-<the card in lower case> for its write-up or research
 # session, or, with build as $2, ocnus-close-build-<the card in lower case>
-# for its build session.
-#   close_name <card> [build]
-close_name() { printf 'ocnus-close-%s%s\n' "${2:+$2-}" "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"; }
+# for its build session, followed, with a question's id as $3, by -asked-
+# and that id, for the close that parks the card once its agent asked it.
+#   close_name <card> [build] [<the question's id>]
+close_name() { printf 'ocnus-close-%s%s%s\n' "${2:+$2-}" "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" "${3:+-asked-$3}"; }
 
 # herdr-core runs a `task close` for the card $1 that waits for its agent's
 # turn to end, as start_close starts it: a live terminal named as close_name
-# names it, the close of its build session with build as $2, with no labels,
+# names it, the close of its build session with build as $2, the one that
+# parks the card for the question whose id is $3, with no labels,
 # which `hc ls --json` lists with its name, `hc get` answers for by that
 # name, and whose name hc refuses to another run (stub_core). Run it after
 # core_terminals, which writes the list afresh. close_ends takes it away
 # again, as once it has ended.
-#   close_waits <card> [build]
+#   close_waits <card> [build] [<the question's id>]
 close_waits() {
   local name
   name=$(close_name "$@")
@@ -250,7 +252,7 @@ close_waits() {
     > "$TMP/hc-get-$name.json"
   : > "$TMP/hc-live-$name"
 }
-#   close_ends <card> [build]
+#   close_ends <card> [build] [<the question's id>]
 close_ends() {
   local name
   name=$(close_name "$@")

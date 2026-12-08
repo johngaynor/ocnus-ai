@@ -109,9 +109,12 @@ ANSWER_RESUME_WAIT=60
 ANSWER_HOOK_WAIT=15
 # Seconds an answer waits for a `task close` that puts the agent's session
 # away to end first, as the one that parks a card once its agent asks: it
-# waits for the turn to end, then up to CLOSE_SEND_WAIT seconds to send
-# /exit and CLOSE_EXIT_WAIT for the agent to exit (close.sh).
-ANSWER_CLOSE_WAIT=120
+# waits for the turn to end, then sends /exit, which the agent takes at
+# once, and closes the tab (close.sh). They count by the clock as well as by
+# passes, each a second's sleep and a look at the tabs, so that this wait
+# and the longest after it, ANSWER_RESUME_WAIT, fit in the 2 minutes Herdr's
+# Needs you gives the command (ANSWER_TIMEOUT_MS, in its main.js).
+ANSWER_CLOSE_WAIT=30
 
 # --- the hook behind a permission prompt ------------------------------------
 
@@ -690,7 +693,7 @@ answer_terminal() {
 # then goes to the agent it left, or resumes the card it parked.
 #   answer_send <space> <the space's folder> <card> <question> <step> <answer>
 answer_send() {
-  local name=$1 dir=$2 card=$3 id=$4 step=$5 answer=$6 low t='' n=0 c=0 why
+  local name=$1 dir=$2 card=$3 id=$4 step=$5 answer=$6 low t='' n=0 c=0 since=0 why
   low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
   command -v jq >/dev/null 2>&1 ||
     die "jq is not installed, so $card's agent could not be found. Nothing was sent."
@@ -700,7 +703,8 @@ answer_send() {
   agents_read "$name" "$dir"
   while :; do
     if session_closing "$name" "$card" "$low" fresh; then
-      [ "$c" -lt "$ANSWER_CLOSE_WAIT" ] ||
+      [ "$c" -gt 0 ] || since=$SECONDS
+      [ "$c" -lt "$ANSWER_CLOSE_WAIT" ] && [ $((SECONDS - since)) -lt "$ANSWER_CLOSE_WAIT" ] ||
         die "$(resume_closing_why "$card" "$(close_kind "$name" "$card")") It has not ended after $ANSWER_CLOSE_WAIT seconds, so nothing was sent."
       [ "$c" -gt 0 ] || say "$card's session is being put away: waiting up to $ANSWER_CLOSE_WAIT seconds for that to end"
       sleep 1 || die "stopped while waiting for $card's session to be put away. Nothing was sent."

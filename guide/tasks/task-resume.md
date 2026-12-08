@@ -46,8 +46,11 @@ An agent that has asked you something has nothing to do until you answer, so ocn
 - **It puts the session away only while the card still waits on that question**, checked once the turn has ended, just before `/exit`.
   An answer you type in the tab before then is taken by the agent, which records it, so the session is left as it is, its tab open.
   So is a session whose agent has asked again since, which that question's close puts away, while a card you close meanwhile has its session put away all the same.
+- **Each question's close has a name of its own**, `ocnus-close-<card>-asked-<id>`, or `ocnus-close-build-<card>-asked-<id>` in the build phase, so that it never stops another close from starting.
+  The close of a question asked again, `task start`'s, the card list's Close and a research card's end each start beside it, and it gives way to any of the last three, which puts the session away instead.
 - **`/exit` never comes after what you write in the tab.**
-  `hc` holds a send back while you have a draft in the tab's input, and types it after what you send, so when it still holds `/exit` back after 10 seconds, the close stops it and leaves the session as it is.
+  `hc` holds a send back while you have a draft in the tab's input, and types it after what you send, so while it holds `/exit` back, the close looks at the agent every second.
+  Once what you send starts the agent's turn, or the card no longer waits on the question, it stops the send and leaves the session as it is, and it stops one still held back after 10 seconds the same way.
 - **Until that close has ended, the card is not parked yet**, so that nothing types into a tab it may still close.
   [`task answer`](task-answer.md) waits for it to end, then resumes the card it parked, or gives the answer to the agent it left, and this command and ocnus's watch on the merges leave the card alone until then.
 - **The card stays where it is.**

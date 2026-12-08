@@ -104,6 +104,8 @@ CLOSE_EVERY=5
 # back while someone has a draft in the tab's input, as long as a minute
 # after their last key, and then types it after what they send: a send still
 # held back after this long is stopped, since someone is answering there.
+# What they send starts the agent's turn within that quiet, which the check
+# every second sees first, and stops the send then (end_agent).
 CLOSE_SEND_WAIT=10
 
 # Print what a terminal is doing, as one word: working, blocked, error, idle
@@ -152,6 +154,29 @@ close_asks() {
     from handoffs where space = $(sql_str "$1") and card = $(sql_str "$2") order by id desc limit 1), 0);" 2>/dev/null)" = 1 ]
 }
 
+# Whether the close that parks a card is to put its session away now: the
+# card still waits on its question (close_asks), and no other `task close`
+# of the same session waits in herdr-core, by the name $4 that start_close
+# gives it without a question, as the one `task start` starts, the card
+# list's Close, or the one a research card's end starts. That one puts the
+# session away, so this one gives way to it, rather than send a second /exit
+# into the shell the first leaves. Otherwise CLOSE_WHY says why not.
+#   close_wanted <space> <card ID, in upper case> <the question's id> <the other close's name>
+CLOSE_WHY=''
+close_wanted() {
+  if ! close_asks "$1" "$2" "$3"; then
+    CLOSE_WHY="$2 no longer waits on its question $3"
+    return 1
+  fi
+  case $(hc_cmd get "$4" --json 2>/dev/null) in
+    *'"state":"live"'* | *'"state": "live"'*)
+      CLOSE_WHY="another task close, $4, puts $2's session away"
+      return 1
+      ;;
+  esac
+  CLOSE_WHY=''
+}
+
 # End the agent in a terminal of a card's tab once its turn has ended: wait
 # while it works, or waits on a person, then send /exit and wait for its
 # shell. It returns 0 once no agent runs there, 2 when what the terminal runs
@@ -161,17 +186,21 @@ close_asks() {
 # that a pass never waits on a turn, and so does `task close --detach`, which
 # leaves such a turn to herdr-core; `task close` alone passes nothing.
 #
-# The close that parks a card gives the card and its question too, and the
-# session is put away only while the card still waits on that question
-# (close_asks), checked once the turn has ended, just before /exit: an answer
-# typed in the tab, or any other turn, is waited for first, and the session
-# that took it is left as it is. Its /exit is sent in the background and
-# stopped when hc still holds it back after CLOSE_SEND_WAIT seconds, as hc
-# does while someone writes in the tab, so that it is never typed after
-# their answer. Either way it returns 3, with the agent left running.
-#   end_agent <terminal> [nowait] [<space> <card ID, in upper case> <the question's id>]
+# The close that parks a card gives the card, its question and the name of
+# the session's close without a question too, and the session is put away
+# only while the card still waits on that question and no such close waits
+# (close_wanted), checked once the turn has ended, just before /exit: an
+# answer typed in the tab, or any other turn, is waited for first, and the
+# session that took it is left as it is. Its /exit is sent in the
+# background, and while hc holds it back, as it does while someone writes in
+# the tab, the same is checked every second, with the agent still idle or
+# done: once what they send starts its turn, or the card moves on, the send
+# is stopped, so that it is never typed after their answer, and so is a
+# send still held back after CLOSE_SEND_WAIT seconds. Either way it returns
+# 3, with the agent left running.
+#   end_agent <terminal> [nowait] [<space> <card ID, in upper case> <the question's id> <the other close's name>]
 end_agent() {
-  local t=$1 nowait=${2:-} space=${3:-} card=${4:-} asked=${5:-} doing='' said=0 n=0 sender='' sent=0
+  local t=$1 nowait=${2:-} space=${3:-} card=${4:-} asked=${5:-} other=${6:-} doing='' said=0 n=0 sender='' sent=0 gone=0
   while :; do
     doing=$(terminal_doing "$t")
     case $doing in
@@ -195,8 +224,8 @@ end_agent() {
     esac
   done
   if [ -n "$asked" ]; then
-    close_asks "$space" "$card" "$asked" || {
-      say "  agent     $card no longer waits on its question $asked, so the session in $t is left as it is"
+    close_wanted "$space" "$card" "$asked" "$other" || {
+      say "  agent     $CLOSE_WHY, so the session in $t is left as it is"
       return 3
     }
     say "  agent     ending the session in $t with /exit"
@@ -211,9 +240,29 @@ end_agent() {
       fi
       sleep 1
       n=$((n + 1))
+      # Once hc's send has ended, /exit is typed.
+      kill -0 "$sender" 2>/dev/null || break
+      doing=$(terminal_doing "$t")
+      case $doing in
+        none)
+          # The agent has exited without it, so it is not to be typed.
+          { kill "$sender" || true; wait "$sender" || true; } 2>/dev/null
+          gone=1
+          break
+          ;;
+        idle | done)
+          if close_wanted "$space" "$card" "$asked" "$other"; then continue; fi
+          { kill "$sender" || true; wait "$sender" || true; } 2>/dev/null
+          say "  agent     $CLOSE_WHY while hc held /exit back, so the session in $t is left as it is"
+          return 3
+          ;;
+      esac
+      { kill "$sender" || true; wait "$sender" || true; } 2>/dev/null
+      say "  agent     $t is $doing while hc held /exit back, as once someone sends something there, so the session there is left as it is"
+      return 3
     done
     sent=0
-    wait "$sender" || sent=$?
+    [ "$gone" = 1 ] || wait "$sender" || sent=$?
     n=0
     if [ "$sent" != 0 ]; then
       say "  agent     could not send /exit to $t, so it is left running"
@@ -427,9 +476,10 @@ start_close_task() {
 # With --asked and the id of a question, it is the close `task handoff`
 # starts to park a card once its agent has asked the human (handoff_park, in
 # handoff.sh): each agent is put away only while the card still waits on
-# that question, and its /exit is stopped while hc holds it back (end_agent).
-# A session that has moved on is left as it is, its tab open, and this says
-# so and returns 0. It waits for the turn that asked, so it is never given
+# that question, and no close of the same session without one waits, and
+# its /exit is stopped once the agent takes something sent while hc holds it
+# back (end_agent). A session that has moved on is left as it is, its tab
+# open, and this says so and returns 0. It waits for the turn that asked, so it is never given
 # with --detach, nor with --task.
 task_close() {
   local detach=0 task=0 pin='' asked='' args=()
@@ -449,7 +499,7 @@ task_close() {
     shift
   done
   set -- ${args[@]+"${args[@]}"}
-  local name=${1:-} card=${2:-} dir low sep=$'\x1f' tab list t i n rc kind ended=0 thrown=0 busy=0 left=0 kept=0 nowait='' named
+  local name=${1:-} card=${2:-} dir low sep=$'\x1f' tab list t i n rc kind ended=0 thrown=0 busy=0 left=0 kept=0 nowait='' named other=''
   local tabs=() terms=() intab=()
   [ "$task" = 0 ] || { [ "$detach" = 0 ] && [ -z "$pin" ]; } || die "$CLOSE_USAGE"
   # The question's id goes into SQL (close_asks): its digits are spelt out,
@@ -533,10 +583,14 @@ task_close() {
     fi
     nowait=nowait
   fi
+  # The close of the same session without a question, as start_close names
+  # it, which the close that parks a card gives way to.
+  other=ocnus-close-$low
+  [ "$kind" != build ] || other=ocnus-close-build-$low
   i=0
   while [ "$i" -lt "$n" ]; do
     rc=0
-    end_agent "${terms[$i]}" "$nowait" ${asked:+"$name" "$card" "$asked"} || rc=$?
+    end_agent "${terms[$i]}" "$nowait" ${asked:+"$name" "$card" "$asked" "$other"} || rc=$?
     case $rc in
       0) ;;
       3) kept=1 ;;
@@ -614,7 +668,10 @@ CLOSE_USAGE='usage: ocnus task close <space> <card> [--write-up] [--detach], or:
 # card's write-up session, which may still wait. The close that parks a card
 # gives its question's id as $6, which its `task close` is run with, after
 # --asked, so that it puts the session away only while the card still waits
-# on that question (end_agent).
+# on that question (end_agent). Its name ends with -asked- and that id, so
+# that it holds no name another close needs: the close of a question asked
+# again while it waits, `task start`'s, the card list's Close, or a research
+# card's end each start beside it, and it then gives way (close_wanted).
 #   start_close <space> <card> <the space's folder> [research | write-up | build] [detach] [<the question's id>]
 start_close() {
   local name=$1 card=$2 dir=$3 kind=${4:-write-up} detach=${5:-} asked=${6:-} low run out state tag why pin=()
@@ -625,7 +682,7 @@ start_close() {
     build) run=ocnus-close-build-$low ;;
     write-up) pin=(--write-up) ;;
   esac
-  [ -z "$asked" ] || pin+=(--asked "$asked")
+  [ -z "$asked" ] || { pin+=(--asked "$asked"); run=$run-asked-$asked; }
   tag=$(printf '%-8s' "$kind")
   if out=$(hc_cmd run --bg --no-parent --rm --name "$run" --cwd "$dir" \
       -- "$REPO/cli/ocnus" task close "$name" "$card" ${pin[@]+"${pin[@]}"} </dev/null 2>&1); then

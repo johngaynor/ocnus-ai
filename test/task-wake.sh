@@ -189,7 +189,8 @@ case_task_merges_wakes_no_agent_whose_session_is_put_away() {
   local before
   before=$(abc1_rows)
   agent_in_tab idle
-  close_waits ABC-1 build
+  # The close that parks the card for its question at pr.
+  close_waits ABC-1 build "$(store_q "select max(id) from handoffs where card = 'ABC-1'")"
   hc_forget
   : > "$TMP/herdr-calls.log"
   wake_pass CONFLICTING

@@ -227,9 +227,10 @@ resume_open() {
   RESUME_TERMINAL='' RESUME_HOW='' RESUME_WHY=''
   # A session a close still waits to put away is left to it: a tab opened
   # now would be a second one, and a command typed into its shell would be
-  # ended with its tab.
+  # ended with its tab. The closes are read afresh, as one may have started
+  # since they were read.
   low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
-  if session_closing "$name" "$card" "$low"; then
+  if session_closing "$name" "$card" "$low" fresh; then
     RESUME_WHY=$(resume_closing_why "$card" "$RESUME_KIND")
     return 1
   fi
@@ -437,7 +438,7 @@ task_resume() {
   seen=$AGENT_SEEN
   # A close that still waits to put the session away would end what is
   # continued in its tab, here as anywhere.
-  ! session_closing "$name" "$card" "$low" || die "$(resume_closing_why "$card" "$RESUME_KIND") Nothing was changed."
+  ! session_closing "$name" "$card" "$low" fresh || die "$(resume_closing_why "$card" "$RESUME_KIND") Nothing was changed."
   # Run in the card's own tab, as in its shell once its agent has exited,
   # with no agent in the tab's other terminals: the session is continued
   # here, in place of this command, as the tab's own command would.

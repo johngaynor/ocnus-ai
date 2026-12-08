@@ -900,7 +900,9 @@ merge_wake_agent() {
 # parks a card once its agent asks (session_closing, in agents.sh), it is
 # not woken either, whatever card_seen found: the close may yet end the
 # agent it would tell, or close the tab it would type into. A later pass
-# resumes the card it parked, or wakes the agent it left.
+# resumes the card it parked, or wakes the agent it left. The closes are
+# read afresh for it, since one may have started since the pass read them,
+# as once the card's agent has asked the human.
 # It fails when the agent was not woken, saying so when hc refused the send,
 # the card could not be resumed or its session is being put away, and says
 # how it was in WAKE_HOW when it was.
@@ -909,7 +911,7 @@ WAKE_HOW=''
 agent_wake() {
   local space=$1 card=$2 low=$3 msg=$4 t text dir=''
   WAKE_HOW=''
-  if session_closing "$space" "$card" "$low"; then
+  if session_closing "$space" "$card" "$low" fresh; then
     say "$card in '$space': its session is being put away; trying again at the next pass"
     return 1
   fi
