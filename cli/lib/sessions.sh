@@ -12,14 +12,15 @@
 # profile the agent started on (profile_hash). A session ocnus did not start
 # has no row.
 #
-# A session gets its tools from its profile once, as it starts, so once the
-# profile has changed, as after an `ocnus update` that changed what a
-# phase's skills need, the agent runs on the profile as it was: `task log`
-# marks its card out of date (session_outdated), and `task restart` starts it
-# afresh. `task resume` and `task build --continue` continue a session on
-# the profile as it is now, so they set its row's profile to that one
-# (session_profile_set). A row recorded before profiles were, with none, is
-# never marked.
+# A session gets its tools from its profile as claude starts, and keeps them
+# while that claude runs, so once the profile has changed, as after an
+# `ocnus update` that changed what a phase's skills need, its agent runs on
+# the profile as it was until claude starts again: `task log` marks its card
+# out of date (session_outdated), and `task restart` starts it afresh.
+# `task resume` and `task build --continue` start claude again, continuing
+# the session on the profile as it is now, so they set its row's profile to
+# that one (session_profile_set). A row recorded before profiles were, with
+# none, is never marked.
 
 # Where Claude Code keeps its transcripts: a folder for each folder a session
 # was started in, holding <session ID>.jsonl for each session there.
