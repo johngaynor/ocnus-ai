@@ -184,9 +184,10 @@ Usage:
                                        off its stack on GitHub, rebase its own commits onto the
                                        default branch, push a branch GitHub has, with lease, move
                                        its pull request there, and drop its stack record
-  ocnus pr check <space> <card>        say whether GitHub can be asked, with gh signed in, and give
-                                       each repo of the card's task on GitHub, its default branch,
-                                       and for a stacked repo the slice below's pull request
+  ocnus pr check <space> <card>        say whether the forge can be asked, with its tool signed in,
+                                       and give each repo of the card's task on the forge, its
+                                       default branch, and for a stacked repo the slice below's pull
+                                       request
   ocnus pr open <space> <card> <repo> --base <branch> --title <title> --body-file <file>
                                        open a pull request from the branch of the task's worktree
                                        <repo> into the base, never as a draft, or update the one
@@ -305,6 +306,9 @@ Usage:
   ocnus channel [release|next|--json]  say whether ocnus update installs the latest release or the
                                        latest merge build on an npm install, or set it (--json for
                                        programs)
+  ocnus forge [github|gitlab|--json]   say whether ocnus works on GitHub, with gh, or on gitlab.com,
+                                       with glab, or choose it, which is refused while a card waits
+                                       on its merge or a stack is open (--json for programs)
   ocnus usage [--json]                 say how much of your Claude subscription's five-hour and
                                        weekly usage limits is used, and when each resets, as the
                                        agents ocnus starts last read it, and with billing on api
@@ -488,6 +492,9 @@ done
 # A worktree's copy runs only the commands that read, unless asked (guard.sh).
 guard_worktree "$@"
 
+# The forge, GitHub or GitLab, as the settings file says (forge.sh).
+forge_pick
+
 # help opens with the banner, in a terminal that can show it (banner.sh),
 # and so does install, from progress_begin, where the picture it shows while
 # it works cannot show (progress.sh). The usage an unknown command gets
@@ -508,6 +515,7 @@ case ${1:-help} in
   chain) shift; cmd_chain "$@" ;;
   stack) shift; cmd_stack "$@" ;;
   channel) shift; cmd_channel "$@" ;;
+  forge) shift; cmd_forge "$@" ;;
   usage) shift; cmd_usage "$@" ;;
   host) shift; cmd_host "$@" ;;
   brainstorm) shift; cmd_brainstorm "$@" ;;

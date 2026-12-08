@@ -124,8 +124,8 @@ case_pr_asks_when_a_pull_request_is_closed() {
   local wait closed
   wait=$(pr_wait_section)
   case $wait in
-    *'status: answered'*"\`closed on GitHub, seen by ocnus's watch, <its link>\`"*) ;;
-    *) fail "sdlc-pr does not record answered, closed on GitHub, when ocnus's watch wakes it for a closed one" ;;
+    *'status: answered'*"\`closed on <forge>, seen by ocnus's watch, <its link>\`"*) ;;
+    *) fail "sdlc-pr does not record answered, closed on the forge, when ocnus's watch wakes it for a closed one" ;;
   esac
   # What to do for it, from its bullet to the next one or the paragraph after.
   closed=$(printf '%s\n' "$wait" | awk '/^- \*\*A pull request closed without merging/ { on = 1; print; next }
@@ -185,8 +185,8 @@ case_pr_takes_a_wake_from_ocnus_watch() {
   for want in '`ocnus-merges:`' 'ocnus task build <space> <card ID> --continue' \
     'When this session was parked' 'ocnus task resume <space> <card ID> --in-tab' \
     'not the human'\''s answer' 'status: answered' \
-    "answer: in conflict on GitHub, seen by ocnus's watch, <its link>" \
-    "\`closed on GitHub, seen by ocnus's watch, <its link>\`" \
+    "answer: in conflict on <forge>, seen by ocnus's watch, <its link>" \
+    "\`closed on <forge>, seen by ocnus's watch, <its link>\`" \
     'Then take it up, starting no watch' \
     '- **A pull request in conflict.** Bring it up to date as section 8' \
     '- **A pull request closed without merging.** Ask the human whether to stop'; do
@@ -199,8 +199,8 @@ case_pr_takes_a_wake_from_ocnus_watch() {
   case $wake in *'background'* | *'watch again'*) fail "sdlc-pr still starts a watch when woken: $wake" ;; esac
   row=$(grep -E '^\| A message from `ocnus-merges` in the tab' "$skill")
   [ -n "$row" ] || { fail "sdlc-pr's 'If something goes wrong' has no row for a message from ocnus-merges"; return; }
-  for want in "\`in conflict on GitHub, seen by ocnus's watch, <its link>\`" \
-    "\`closed on GitHub, seen by ocnus's watch, <its link>\`" \
+  for want in "\`in conflict on <forge>, seen by ocnus's watch, <its link>\`" \
+    "\`closed on <forge>, seen by ocnus's watch, <its link>\`" \
     'section 8' 'ask the human whether to stop' 'Start no watch'; do
     case $row in *"$want"*) ;; *) fail "sdlc-pr's row for a message from ocnus-merges does not say: $want" ;; esac
   done
@@ -211,8 +211,13 @@ case_pr_takes_a_wake_from_ocnus_watch() {
     fail "ocnus's watch does not send a message that starts with ocnus-merges:, as sdlc-pr expects"
   ! grep -qF 'watch' <<<"$(grep -F 'msg="ocnus-merges: ' "$REPO/cli/lib/merges.sh")" ||
     fail "ocnus's watch sends a message that names a watch: $(grep -F 'msg="ocnus-merges: ' "$REPO/cli/lib/merges.sh")"
-  grep -qF "said='in conflict on GitHub'" "$REPO/cli/lib/merges.sh" && grep -qF "said='closed on GitHub'" "$REPO/cli/lib/merges.sh" ||
+  # Each names the forge, as the skill's <forge> does: the name forge.sh
+  # gives it, which `ocnus pr check` prints on its forge line.
+  grep -qF 'said="in conflict on $FORGE_NAME"' "$REPO/cli/lib/merges.sh" &&
+    grep -qF 'said="closed on $FORGE_NAME"' "$REPO/cli/lib/merges.sh" ||
     fail "ocnus's watch does not know the answers sdlc-pr records for what it was woken for"
+  grep -qF 'printf '"'"'%-10s %s\n'"'"' forge "$FORGE_NAME, $FORGE_CLI is signed in"' "$REPO/cli/lib/pr.sh" ||
+    fail "ocnus pr check does not name the forge on its first line, as sdlc-pr reads <forge> from it"
 }
 
 # The human merges. No agent does, by any command or by auto-merge, and
@@ -276,10 +281,10 @@ case_pr_leaves_the_merge_to_ocnus_watch() {
   grep -qx 'next: merged' <<<"$(grep -A1 -x 'status: done' <<<"$section")" ||
     fail "sdlc-pr's section 7 does not show the watch's done hand-off with next: merged"
   case $section in
-    *"merged on GitHub, seen by ocnus's watch"*) ;;
+    *"merged on <forge>, seen by ocnus's watch"*) ;;
     *) fail "sdlc-pr's section 7 does not name the answer ocnus's watch records" ;;
   esac
-  grep -qF "MERGES_ANSWER=\"merged on GitHub, seen by ocnus's watch\"" "$REPO/cli/lib/merges.sh" ||
+  grep -qF "merges_answer() { printf \"merged on %s, seen by ocnus's watch\" \"\$FORGE_NAME\"; }" "$REPO/cli/lib/merges.sh" ||
     fail "ocnus's watch does not record the answer sdlc-pr names"
   case $section in
     *'the watch finishes the task, with `ocnus task finish <space> <card ID>`'*) ;;
@@ -345,7 +350,7 @@ case_pr_brings_a_conflicting_branch_up_to_date() {
   ended=$(printf '%s\n' "$wait" | awk '/^- \*\*A pull request in conflict/ { on = 1; print; next } on && (/^- \*\*/ || /^$/) { exit } on')
   [ -n "$ended" ] || fail "sdlc-pr does not say what to do when ocnus's watch wakes it for a conflict"
   case $wait in
-    *'status: answered'*'answer: in conflict on GitHub'*'- **A pull request in conflict.**'*'Bring a pull request up to date'*) ;;
+    *'status: answered'*'answer: in conflict on <forge>'*'- **A pull request in conflict.**'*'Bring a pull request up to date'*) ;;
     *) fail "sdlc-pr does not record a conflict ocnus's watch sees as the answer, then bring the pull request up to date" ;;
   esac
   case $ended in *'without asking the human'*) ;; *) fail "sdlc-pr asks the human before it brings a pull request up to date" ;; esac

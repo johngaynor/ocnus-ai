@@ -245,6 +245,178 @@ case_pr_close_closes_without_deleting_the_branch() {
   [ "$(jq -r .state <<< "$("$E" pr view "$API_PR" --json 2>&1)")" = closed ] || fail "the pull request is not closed"
 }
 
+# --- on GitLab ------------------------------------------------------------------
+
+# With the forge on GitLab, pr check says that glab is signed in, asking
+# GitLab for the signed-in user at gitlab.com, then gives each worktree's
+# project by its full path, in a subgroup, and the default branch GitLab
+# gives for it. GitHub is asked nothing.
+case_pr_check_names_gitlab_and_each_project() {
+  watch_demo api web
+  gitlab_repos api web
+  mkdir -p "$TMP/glab/acme_sub_web"
+  echo trunk > "$TMP/glab/acme_sub_web/default"
+  local out
+  out=$("$E" pr check demo abc-1 2>&1) || fail "pr check exited non-zero: $out"
+  [ "$out" = "forge      GitLab, glab is signed in
+api        acme/sub/api, default branch main
+web        acme/sub/web, default branch trunk" ] || fail "pr check printed: $out"
+  [ "$(glab_calls)" = 'api user
+graphql default acme/sub/api
+graphql default acme/sub/web' ] || fail "pr check did not ask whether glab is signed in, then each project's default branch: $(glab_calls)"
+  [ "$(gh_count)" = 0 ] || fail "pr check asked GitHub with the forge on GitLab: $(gh_calls)"
+}
+
+# With the forge on GitLab, pr check stops at the first thing that fails,
+# exits 1, and says what to run: with glab signed out, glab auth login,
+# before it asks about any project; with no glab, where to get it; for a
+# project GitLab cannot find, or glab's sign-in cannot see, the worktree and
+# how to fix it; and for a worktree whose origin is not on gitlab.com, that
+# it is not.
+case_pr_check_says_what_to_run_when_gitlab_cannot_be_asked() {
+  watch_demo api
+  gitlab_repos api
+  local out
+  glab_signed_out
+  out=$("$E" pr check demo ABC-1 2>&1) && fail "pr check exited zero with glab signed out: $out"
+  case $out in
+    *'glab is not signed in to GitLab: 401 Unauthorized (HTTP 401). Sign in with: glab auth login'*) ;;
+    *) fail "pr check does not say glab is signed out and to run glab auth login: $out" ;;
+  esac
+  [ "$(glab_calls)" = 'api user' ] || fail "pr check asked about a project with glab signed out: $(glab_calls)"
+
+  glab_reset
+  rm -f "$TMP/bin/glab"
+  out=$("$E" pr check demo ABC-1 2>&1) && fail "pr check exited zero with no glab: $out"
+  case $out in
+    *'glab is not installed, so GitLab cannot be asked about merge requests. Install it (https://gitlab.com/gitlab-org/cli), then sign in with: glab auth login'*) ;;
+    *) fail "pr check does not say where to get glab: $out" ;;
+  esac
+
+  stub_glab
+  glab_unknown acme_sub_api
+  out=$("$E" pr check demo ABC-1 2>&1) && fail "pr check exited zero for a project GitLab cannot find: $out"
+  case $out in
+    *"api: GitLab could not give the default branch of acme/sub/api: GitLab cannot find acme/sub/api, or glab's sign-in cannot see it. Check the repo's path in its origin, or sign glab in with: glab auth login"*) ;;
+    *) fail "pr check does not name the worktree, and how to fix it, for a project GitLab cannot find: $out" ;;
+  esac
+
+  git -C "$HOME/Dev/api" remote set-url origin https://github.com/acme/api.git
+  out=$("$E" pr check demo ABC-1 2>&1) && fail "pr check exited zero for a worktree whose origin is not on gitlab.com: $out"
+  case $out in
+    *'api: its origin, https://github.com/acme/api.git, is not on gitlab.com'*) ;;
+    *) fail "pr check does not say the worktree's origin is not on gitlab.com: $out" ;;
+  esac
+}
+
+# With the forge on GitLab, pr open opens a merge request from the
+# worktree's branch into the base given, with mergeRequestCreate, when the
+# branch has none open, and updates the open one, its title, description
+# and target branch, with mergeRequestUpdate, rather than opening a second.
+# It prints the link either way. The description goes to glab as a file,
+# so that nothing in it is run. pr close closes it with mergeRequestUpdate,
+# keeping its branch, and a closed one does not count: the next pr open
+# opens another.
+case_pr_open_and_close_on_gitlab() {
+  watch_demo api
+  gitlab_repos api
+  local out view body=$TMP/body.md url=https://gitlab.com/acme/sub/api/-/merge_requests/1
+  # shellcheck disable=SC2016
+  printf '%s\n' 'Builds ABC-1.' '' 'Names `ocnus pr open` and $(id) between backticks.' > "$body"
+  out=$("$E" pr open demo ABC-1 api --base main --title 'feat: x' --body-file "$body" 2>&1) ||
+    fail "pr open exited non-zero: $out"
+  [ "$out" = "$url" ] || fail "pr open did not print the new merge request's link: $out"
+  [ "$(glab_calls)" = 'graphql newest acme/sub/api:feat/abc-1-x:opened
+graphql create acme/sub/api feat/abc-1-x:main' ] ||
+    fail "pr open did not look for an open merge request on the branch, then open one: $(glab_calls)"
+  view=$("$E" pr view "$url" --json 2>&1) || fail "pr view exited non-zero: $view"
+  [ "$(jq -c '{title, body, base, head, state, conflict}' <<< "$view")" = \
+    "$(jq -cn --rawfile b "$body" '{title: "feat: x", body: $b, base: "main", head: "feat/abc-1-x", state: "open", conflict: false}')" ] ||
+    fail "the merge request is not as pr open gave it: $view"
+
+  glab_reset_calls
+  printf '%s\n' 'Builds ABC-1, on the slice below.' > "$body"
+  out=$("$E" pr open demo ABC-1 api --base feat/abc-0-below --title 'feat: y' --body-file "$body" 2>&1) ||
+    fail "pr open of a branch with an open merge request exited non-zero: $out"
+  [ "$out" = "$url" ] || fail "pr open did not print the open merge request's link: $out"
+  [ "$(glab_calls)" = 'graphql newest acme/sub/api:feat/abc-1-x:opened
+graphql update acme/sub/api!1' ] || fail "pr open did not update the open merge request alone: $(glab_calls)"
+  view=$("$E" pr view "$url" --json 2>&1) || fail "pr view exited non-zero: $view"
+  [ "$(jq -c '{title, body, base}' <<< "$view")" = \
+    "$(jq -cn --rawfile b "$body" '{title: "feat: y", body: $b, base: "feat/abc-0-below"}')" ] ||
+    fail "pr open did not give the open merge request the new title, description and target branch: $view"
+
+  glab_reset_calls
+  out=$("$E" pr close "$url" 2>&1) || fail "pr close exited non-zero: $out"
+  [ "$out" = "Closed $url without merging it. Its branch is kept." ] || fail "pr close said: $out"
+  [ "$(glab_calls)" = 'graphql close acme/sub/api!1' ] || fail "pr close did not close the merge request alone: $(glab_calls)"
+  [ "$(jq -r .state <<< "$("$E" pr view "$url" --json 2>&1)")" = closed ] || fail "the merge request is not closed"
+  out=$("$E" pr open demo ABC-1 api --base main --title 'feat: x' --body-file "$body" 2>&1) ||
+    fail "pr open after a close exited non-zero: $out"
+  [ "$out" = https://gitlab.com/acme/sub/api/-/merge_requests/2 ] || fail "pr open after a close did not open another: $out"
+
+  mkdir -p "$TMP/glab/acme_sub_api"
+  echo 'Source branch does not exist' > "$TMP/glab/acme_sub_api/create.err"
+  glab_reset_calls
+  "$E" pr close https://gitlab.com/acme/sub/api/-/merge_requests/2 >/dev/null 2>&1 || fail "could not close the second merge request"
+  out=$("$E" pr open demo ABC-1 api --base main --title 'feat: x' --body-file "$body" 2>&1) &&
+    fail "pr open exited zero when GitLab would not open the merge request: $out"
+  case $out in *'api: Source branch does not exist'*) ;; *) fail "pr open did not give GitLab's words: $out" ;; esac
+  [ "$(gh_count)" = 0 ] || fail "asked GitHub with the forge on GitLab: $(gh_calls)"
+}
+
+# With the forge on GitLab, pr view --json gives the shape it gives on
+# GitHub: an opened or a locked merge request is open, one GitLab says
+# conflicts is in conflict only while it is open, and its commits, which
+# GitLab gives newest first, come oldest first. A GitHub link is not a
+# merge request's, and is refused before GitLab is asked. pr diff prints the
+# diff glab gives, of the project the link names.
+case_pr_view_and_diff_on_gitlab() {
+  watch_demo api
+  gitlab_repos api
+  local out u=https://gitlab.com/acme/sub/api/-/merge_requests
+  glab_answers acme_sub_api "$(jq -cn --arg u "$u" '[
+    {webUrl: "\($u)/7", state: "opened", sourceBranch: "feat/abc-1-x", targetBranch: "main", commits: ["aaa111", "bbb222"]},
+    {webUrl: "\($u)/8", state: "merged", sourceBranch: "feat/abc-2-y", targetBranch: "main", conflicts: true},
+    {webUrl: "\($u)/9", state: "opened", sourceBranch: "feat/abc-3-z", targetBranch: "feat/abc-0-below", conflicts: true,
+     title: "feat: z", description: "Builds ABC-3.", diffHeadSha: "abc123"},
+    {webUrl: "\($u)/10", state: "locked", sourceBranch: "feat/abc-4-w", targetBranch: "main"}]')"
+  out=$("$E" pr view "$u/7" --json 2>&1) || fail "pr view of an opened one exited non-zero: $out"
+  [ "$out" = '{"url":"'"$u"'/7","title":"","body":"","base":"main","head":"feat/abc-1-x","state":"open","conflict":false,"commits":["aaa111","bbb222"]}' ] ||
+    fail "pr view --json of an opened merge request gave: $out"
+  out=$("$E" pr view "$u/8" --json 2>&1) || fail "pr view of a merged one exited non-zero: $out"
+  [ "$(jq -c '{state, conflict}' <<< "$out")" = '{"state":"merged","conflict":false}' ] ||
+    fail "pr view --json of a merged merge request gave: $out"
+  out=$("$E" pr view "$u/10" --json 2>&1) || fail "pr view of a locked one exited non-zero: $out"
+  [ "$(jq -c '{state, conflict}' <<< "$out")" = '{"state":"open","conflict":false}' ] ||
+    fail "pr view --json of a locked merge request gave: $out"
+  out=$("$E" pr view "$u/9" 2>&1) || fail "pr view exited non-zero: $out"
+  [ "$out" = "$u/9
+feat: z
+state     open
+branches  feat/abc-0-below <- feat/abc-3-z
+conflict  yes
+commits   1
+
+Builds ABC-3." ] || fail "pr view printed: $out"
+
+  glab_reset_calls
+  out=$("$E" pr view "$API_PR" 2>&1) && fail "pr view of a GitHub link exited zero: $out"
+  case $out in *"'$API_PR' is not a link to a merge request on GitLab"*) ;; *) fail "pr view of a GitHub link said: $out" ;; esac
+  [ "$(glab_count)" = 0 ] || fail "pr view of a GitHub link asked GitLab: $(glab_calls)"
+  out=$("$E" pr view "$u/99" --json 2>&1) && fail "pr view of a merge request GitLab cannot find exited zero: $out"
+  case $out in *'GitLab has no merge request 99 in acme/sub/api'*) ;; *) fail "pr view of a missing merge request said: $out" ;; esac
+
+  printf '%s\n' 'diff --git a/x b/x' '--- a/x' '+++ b/x' '@@ -1 +1 @@' '-old' '+new' > "$TMP/glab/acme_sub_api/7.diff"
+  glab_reset_calls
+  out=$("$E" pr diff "$u/7" 2>&1) || fail "pr diff exited non-zero: $out"
+  [ "$out" = "$(cat "$TMP/glab/acme_sub_api/7.diff")" ] || fail "pr diff printed: $out"
+  [ "$(glab_calls)" = 'mr diff 7 --repo https://gitlab.com/acme/sub/api --raw' ] || fail "pr diff did not ask glab mr diff alone: $(glab_calls)"
+  out=$("$E" pr diff "$u/99" 2>&1) && fail "pr diff of a missing merge request exited zero: $out"
+  case $out in *'404 Not found'*) ;; *) fail "pr diff of a missing merge request said: $out" ;; esac
+  [ "$(gh_count)" = 0 ] || fail "asked GitHub with the forge on GitLab: $(gh_calls)"
+}
+
 # --- the skills and prompts -------------------------------------------------------
 
 # No skill, prompt or skill test names a host's command line tool, gh or

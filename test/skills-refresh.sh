@@ -29,7 +29,7 @@ refresh_blocks() {
 case_refresh_reads_what_merged_since_the_plan() {
   local skill=$REPO/skills/sdlc-refresh/SKILL.md want
   [ -f "$skill" ] || { fail "there is no skills/sdlc-refresh/SKILL.md"; return; }
-  for want in '`Blocked by:`' 'ocnus task log <space> <blocker ID>' '`Merged on GitHub: <each pull request>.`' \
+  for want in '`Blocked by:`' 'ocnus task log <space> <blocker ID>' '`Merged on <forge>: <each pull request>.`' \
       "git log --first-parent -i -E --grep='<blocker ID>([^0-9]|\$)'" 'ocnus pr diff <pull request>' \
       'last `plan` hand-off that is `done`' 'ocnus task log <space> <parent ID>' \
       'the `breakdown` hand-off that is `done` with `next: start`' \

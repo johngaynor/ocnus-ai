@@ -271,6 +271,19 @@ case_channel_is_refused_in_a_worktree() {
   refused channel nonsense
 }
 
+# Choosing the forge changes the settings file, so `forge github` and
+# `forge gitlab` are refused, and so is anything else after it. Only `forge`
+# alone, or with --json, reads.
+case_forge_is_refused_in_a_worktree() {
+  guard_machine
+  refused forge gitlab
+  refused forge github
+  refused forge gitlab --json
+  refused forge --json github
+  refused forge --json --json
+  refused forge nonsense
+}
+
 # Setting the billing changes the settings file, and saving a key the env
 # file, so `billing api`, `billing subscription` and `billing key` are
 # refused, and so is anything else after it. `billing key --print` changes
@@ -436,6 +449,8 @@ chain
 chain --json
 channel
 channel --json
+forge
+forge --json
 stack
 stack --json
 usage
@@ -554,6 +569,7 @@ options: CSV | JSON' || fail "could not record a question to start from"
   case $usual in *'$ ocnus billing'$'\n''Billing is on the subscription'*'"billing":"subscription","key":false'*) ;; *) fail "billing did not say it is on the subscription: $usual" ;; esac
   case $usual in *'$ ocnus chain'$'\n''The chain is on'*'"chain":true'*) ;; *) fail "chain did not say the chain is on: $usual" ;; esac
   case $usual in *'$ ocnus channel'$'\n''The channel is release'*'"channel":"release"'*) ;; *) fail "channel did not say the channel is release: $usual" ;; esac
+  case $usual in *'$ ocnus forge'$'\n''The forge is GitHub'*'"forge":"github"'*) ;; *) fail "forge did not say the forge is GitHub: $usual" ;; esac
   case $usual in *'$ ocnus stack'$'\n''Stacking is off'*'"stack":false'*) ;; *) fail "stack did not say stacking is off: $usual" ;; esac
   case $usual in *'$ ocnus task stack demo ABC-122'$'\n''ABC-122 is not stacked'*'"card":"ABC-122","below":null,"repos":[]'*) ;;
     *) fail "task stack did not say ABC-122 is not stacked: $usual" ;;
