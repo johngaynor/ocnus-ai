@@ -83,7 +83,7 @@ case_linear_move_takes_started_and_done() {
   esac
   # Only the approval moves a card's sub-issues, so these never ask for the
   # card's own: only for its parent's, which the merge reads.
-  ! curl_calls | grep -v issueUpdate | sed 's/parent {.*//' | grep -qF children ||
+  ! grep -qF children <<<"$(curl_calls | grep -v issueUpdate | sed 's/parent {.*//')" ||
     fail "asked Linear for the card's own sub-issues: $(curl_calls)"
 }
 
@@ -148,7 +148,7 @@ case_linear_move_leaves_a_parent_with_open_slices() {
     "$(moved_answer Done)"
   out=$("$E" linear move ABC-122 done 2>&1) || fail "linear move exited non-zero: $out"
   [ "$(curl_count)" = 2 ] || fail "asked Linear $(curl_count) times, not 2: $(curl_calls)"
-  ! changes_sent | grep -qF 'id-ABC-100' || fail "moved the parent of open slices: $(changes_sent)"
+  ! grep -qF 'id-ABC-100' <<<"$(changes_sent)" || fail "moved the parent of open slices: $(changes_sent)"
   [ "$out" = 'ABC-122 moved to Done in Linear (it was In Review)
 ABC-100 stays in In Progress: 2 of its 3 slices are still open (ABC-123, ABC-124)' ] ||
     fail "did not say which slices are open: $out"
@@ -182,7 +182,7 @@ case_linear_move_moves_no_parent_back() {
   out=$("$E" linear move ABC-122 done) || fail "linear move done exited non-zero for a parent that is done: $out"
   case $out in *$'\nABC-100 is in Done already') ;; *) fail "did not say the parent is done already: $out" ;; esac
   [ "$(curl_count)" = 10 ] || fail "asked Linear $(curl_count) times, not 10: $(curl_calls)"
-  ! changes_sent | grep -qF 'id-ABC-100' || fail "asked Linear to change the parent: $(changes_sent)"
+  ! grep -qF 'id-ABC-100' <<<"$(changes_sent)" || fail "asked Linear to change the parent: $(changes_sent)"
 }
 
 # The parent moves only once its slice is closed, so a slice Linear refused
@@ -194,7 +194,7 @@ case_linear_move_leaves_the_parent_of_a_slice_it_could_not_move() {
   linear_status_at 2 400
   out=$("$E" linear move ABC-122 done 2>"$TMP/err") && fail "exited zero when the slice was not moved"
   [ "$(curl_count)" = 2 ] || fail "asked Linear $(curl_count) times, not 2: $(curl_calls)"
-  ! changes_sent | grep -qF 'id-ABC-100' || fail "tried to move the parent: $(changes_sent)"
+  ! grep -qF 'id-ABC-100' <<<"$(changes_sent)" || fail "tried to move the parent: $(changes_sent)"
   [ "$(cat "$TMP/err")" = 'ocnus: ABC-122 was not moved in Linear: Linear answered with an error: Invalid scope: `write` required
 ocnus: ABC-100 was not moved in Linear: its slice ABC-122 was not moved' ] ||
     fail "did not say why neither was moved: $(cat "$TMP/err")"
@@ -539,7 +539,7 @@ ABC-123 moved to Todo in Linear (it was Backlog)' ] || fail "did not move the ca
     "ocnus: XYZ-8 was not moved in Linear: $HOME/.config/ocnus/settings.json is not valid settings: its \"teams\" maps XYZ's approved to 5"*) ;;
     *) fail "did not say why the sub-issue was not moved: $(cat "$TMP/err")" ;;
   esac
-  ! changes_sent | grep -qF 'id-XYZ-8' || fail "asked Linear to change the sub-issue: $(changes_sent)"
+  ! grep -qF 'id-XYZ-8' <<<"$(changes_sent)" || fail "asked Linear to change the sub-issue: $(changes_sent)"
 }
 
 # Linear's answer to a start's question about the slice $1, in the status

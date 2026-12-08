@@ -75,7 +75,7 @@ $(cat "$TMP/out")"; }
 
 has_worktree() {
   [ -d "$(wt "$1")" ] || fail "the worktree's folder is gone"
-  live_git worktree list --porcelain | grep -qxF "worktree $(wt "$1")" ||
+  grep -qxF "worktree $(wt "$1")" <<<"$(live_git worktree list --porcelain)" ||
     fail "git no longer lists the worktree"
 }
 
@@ -92,7 +92,7 @@ changed_nothing() {
 
 worktree_is_gone() {
   [ ! -e "$(wt "$1")" ] || fail "the worktree's folder is still there"
-  ! live_git worktree list --porcelain | grep -qF "$(wt "$1")" ||
+  ! grep -qF "$(wt "$1")" <<<"$(live_git worktree list --porcelain)" ||
     fail "git still lists the worktree"
 }
 
@@ -220,7 +220,7 @@ case_after_merge_leaves_a_locked_worktree_alone() {
   changed_nothing w1 feat/w1 "$head"
   out_has 'locked'
   out_has 'claude session 1234'
-  live_git worktree list --porcelain | grep -qx 'locked claude session 1234' ||
+  grep -qx 'locked claude session 1234' <<<"$(live_git worktree list --porcelain)" ||
     fail "the worktree is no longer locked"
 }
 

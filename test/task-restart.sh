@@ -383,6 +383,26 @@ case_task_restart_is_the_newest_session_of_its_phase() {
   [ "$(agent_arg 7)" = "--resume=$id" ] || fail "task build --continue did not continue the fresh session, $id: $(agent_args)"
 }
 
+# The fresh session is recorded with the hash of the profile it starts on,
+# as it is now, so that `task log` marks its card out of date no more
+# (cli/lib/sessions.sh), and a session `task resume` continues gets the hash
+# of the profile as it is now on its row, since claude starts on it then
+# too, and no row of its own.
+case_task_restart_records_the_profile_it_starts_on() {
+  restart_demo
+  restart_build_card
+  profile_is ocnus-build 'The build profile, with a tool more.'
+  (cd "$TMP" && "$E" task restart demo ABC-1 --in-tab) || fail "task restart --in-tab exited non-zero"
+  [ "$(profiles_of ABC-1)" = "build -
+build $(profile_sum ocnus-build)" ] ||
+    fail "the fresh session was not recorded with the hash of the build profile now: $(profiles_of ABC-1)"
+  profile_is ocnus-write-up 'The write-up profile, with a tool more.'
+  (cd "$TMP" && "$E" task resume demo ABC-122 --in-tab -- 'Go on.') || fail "task resume --in-tab exited non-zero"
+  [ "$(agent_arg 7)" = "--resume=$RR_WRITE" ] || fail "task resume did not continue $RR_WRITE: $(agent_args)"
+  [ "$(profiles_of ABC-122)" = "write-up $(profile_sum ocnus-write-up)" ] ||
+    fail "task resume did not give the session's row the hash of the write-up profile now: $(profiles_of ABC-122)"
+}
+
 # A card with no session to restart is refused, and so is one whose tab is
 # closed, with a pointer to `task resume`, and one whose tab runs a program
 # that reports no status: a card that has ended, merged or closed, one with

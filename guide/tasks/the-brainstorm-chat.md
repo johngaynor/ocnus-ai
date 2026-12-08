@@ -2,14 +2,14 @@
 
 Each space has one or more Brainstorm chats: Claude chats of its own, each its own conversation, outside the card flow, where you think out loud, ask about the space's code, have an idea made into a Linear card, have any card changed, and have a card started.
 On the `vibe` layout they are in the chat place, under the card list, as a row of tabs, and you type to the one that shows and read its answers there.
-Beside them, each space has one or more Orchestrate chats, which say what is stuck in the space and why, and two pills over the row, Brainstorm and Orchestrate, pick which kind's row shows (see [Tasks: the Orchestrate chat](the-orchestrate-chat.md)).
+Beside them, each space has one or more Orchestrate chats, which say what is stuck in the space and why, and close and resume a card's session and answer its agent when you tell them to, and two pills over the row, Brainstorm and Orchestrate, pick which kind's row shows (see [Tasks: the Orchestrate chat](the-orchestrate-chat.md)).
 The Dashboard has Brainstorm chats of its own, which are no space's: each knows every space, and makes a card in the space you say (see [The Dashboard's chats](#the-dashboards-chats)).
 It has Orchestrate chats of its own beside them, under the same two pills, which say what is stuck in every space (see [The Dashboard's Orchestrate chats](the-orchestrate-chat.md#the-dashboards-orchestrate-chats)).
 
 ```sh
 ocnus brainstorm <space> [--new | --close <chat> | --show <chat>] [--json]
 ocnus brainstorm --dashboard [--new | --close <chat> | --show <chat>] [--json]
-ocnus linear new <space> [--team <team>] [--json] <title>   # the description on stdin
+ocnus linear new <space> [--team <team>] [--flow quick] [--json] <title>   # the description on stdin
 ocnus linear edit <card> [--title <title>] [--description]  # the new text above the card's sections on stdin
 ocnus linear type <card> <feat|fix|chore|research>
 ```
@@ -85,8 +85,8 @@ ocnus linear type <card> <feat|fix|chore|research>
   On a layout with no `brainstorm-chat` block, such as `showcase`, the mod draws its header alone, with a line saying the chat shows on the `vibe` layout, and runs neither `ocnus brainstorm` nor any Herdr command.
 - **What it is told.**
   It starts with no first message, and with `prompts/brainstorm.md` added to its system prompt (`--append-system-prompt=`), with the space's name, its repos and their paths, and its teams filled in.
-  That says it is the space's Brainstorm chat, where you think out loud; that it reads the repos and never changes them, since they are the copies every task's worktree is made from; that it is not a card's agent, so it has no card, records no hand-off, runs no `sdlc-` skill, and never runs `ocnus task start` or any step of the build phase; how it makes a card; how it changes one, and that it does so only when you ask; how it starts one, and that it does so only when you tell it to; and that `ocnus space ls` and `ocnus space team <space>` give the repos and teams as they are now.
-  It may read each of the space's repos that is on this machine (`--add-dir=`), and has none of Claude Code's tools that change files (`--disallowedTools=Edit,Write,NotebookEdit`).
+  That says it is the space's Brainstorm chat, where you think out loud; that it reads the repos and never changes them, since they are the copies every task's worktree is made from; that it is not a card's agent, so it has no card, records no hand-off, runs no `sdlc-` skill, and never runs `ocnus task start` or any step of the build phase; how it makes a card; how it changes one, and that it does so only when you ask; how it starts one, and that it does so only when you tell it to; that it closes, resumes and answers nothing, which the Orchestrate chat does; and that `ocnus space ls` and `ocnus space team <space>` give the repos and teams as they are now.
+  It may read each of the space's repos that is on this machine (`--add-dir=`), and has none of Claude Code's tools that change files, nor the commands that close or resume a card's session or answer its agent (`--disallowedTools=Edit,Write,NotebookEdit,Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task answer:*)`).
 - **It makes a card only when you ask for one**, with `ocnus linear new`: the title is one argument, and the description, of what is wanted and why, is on stdin.
 
   ```sh
@@ -98,8 +98,12 @@ ocnus linear type <card> <feat|fix|chore|research>
   The card goes in the space's team, or, in a space with several, in the one you name, which the chat passes with `--team`, and in its Backlog: the status of the backlog kind that comes first in the team's order.
   The command needs a Linear key with Write permission, saved with `ocnus linear key`.
   It reads back what Linear made, then prints the card's ID, status, title and link, or with `--json` one line, `{"id":"ABC-130","title":"…","status":"Backlog","url":"…"}`, and the chat gives you the ID and the link.
+  It adds `--flow quick` when you ask for the quick path for the card, and only then: the card is made with the `quick` label of the `Flow` group on it, so that it takes the quick path when it is started, Start in the card list among them (see [Tasks: quick cards](quick-cards.md#the-quick-label)).
+  The command reads the label back from what Linear made, prints a line after the link saying the card has it, and with `--json` adds `"flow":"quick"`.
   It makes nothing, and says why, for a space with no team, one with several and none named, a team that is not the space's, no title or no description, a team with no status of the backlog kind, no key, or Linear out of reach.
+  With `--flow quick`, it makes nothing either when neither the team nor the workspace has a `quick` label in a label group called `Flow`, which ocnus does not make, and says how to make them.
   The chat then tells you what it said, and tries no other way.
+  For a team with no such label, it asks you whether to make the card without the label, and makes it so only when you say yes: such a card takes the quick path when the chat starts it with `--quick`.
   When you asked only for a card, the card it made is like any card nobody has started: `task ls` lists it under Backlog, and the Cards panel shows it with Start the next time it reads the cards.
 - **It changes a card only when you ask it to**, and only a card you name, never one on its own, not even one it has just made, but any card, whatever its status and whether or not it has been written up.
   It sets the card's type with `ocnus linear type <card> <feat|fix|chore|research>`, and changes its title or its description with `ocnus linear edit <card>`: `--title` with the new title as one argument, `--description` with the new description on stdin, or both.
@@ -124,8 +128,11 @@ ocnus linear type <card> <feat|fix|chore|research>
   You open the card's tab yourself when you want it.
   The card is one you name by its ID, or the one the chat has just made: when you asked for a card to be made and started, as in "make it and start it", it runs `ocnus task new` straight after `ocnus linear new`, with the ID that command printed, and when you asked only for a card, it starts nothing.
   It adds `--quick` beside `--no-focus` when you ask for the quick path, and only then (see [Tasks: quick cards](quick-cards.md)).
+  It adds `--quick` for a card it made with `--flow quick` too, so that the card takes the quick path even when `task new` cannot read its labels in Linear.
   It tells you what the command printed, and when the command fails, what it said, and tries no other way to start the card.
   It runs neither `ocnus task start` nor any step of the build phase: a card is written up and built by its own agents.
+- **It closes, resumes and answers nothing**, even when you tell it to: closing or resuming a card's session and answering a waiting agent are the Orchestrate chat's, under the pill beside it (see [Tasks: the Orchestrate chat](the-orchestrate-chat.md)).
+  It tells you so, and Claude Code refuses it `ocnus task close`, `ocnus task resume` and `ocnus task answer` all the same, so that the chat where you think out loud never ends or moves work that is running by mistake.
 - **It is no task and no agent.**
   It has no card, records no hand-off and no start, and its terminal has neither of the labels that make an agent's: `ocnus.space` and `ocnus.card`.
   Everything that lists or counts agents asks herdr-core for a space's terminals by `ocnus.space`, or finds a card's tab among the space's tabs by the card's ID, which Brainstorm never is, so `task log`, the card list, Needs you, Steps, the Step counts section, the Cards panel and `ocnus host` read the same with it running, and the recorder does not count it.
@@ -161,14 +168,17 @@ They work as a space's do: one starts by itself when none is running, a click on
 - **What each is told.**
   It starts with `prompts/brainstorm-dashboard.md` added to its system prompt, with every space filled in, in the order `ocnus space ls` lists them: its name, its repos with their paths, naming one that is not on this machine, and its Linear teams, or that it has none yet.
   A space whose teams file cannot be read is named all the same, with why, so it keeps no other space from the chat.
-  That says it is the Dashboard's Brainstorm chat, no one space's; that it reads the repos and never changes them; that it is not a card's agent; how it makes a card; how it changes one; and that `ocnus space ls` and `ocnus space team <space>` give the spaces as they are now.
-  It may read each repo of every space that is on this machine (`--add-dir=`), once, though two spaces share it, and has none of Claude Code's tools that change files (`--disallowedTools=Edit,Write,NotebookEdit`).
+  That says it is the Dashboard's Brainstorm chat, no one space's; that it reads the repos and never changes them; that it is not a card's agent; how it makes a card; how it changes one; that it starts, closes, resumes and answers nothing, which the Dashboard's Orchestrate chat does; and that `ocnus space ls` and `ocnus space team <space>` give the spaces as they are now.
+  It may read each repo of every space that is on this machine (`--add-dir=`), once, though two spaces share it, and has none of Claude Code's tools that change files, nor the commands that close or resume a card's session or answer its agent (`--disallowedTools=Edit,Write,NotebookEdit,Bash(ocnus task close:*),Bash(ocnus task resume:*),Bash(ocnus task answer:*)`).
 - **It makes a card only when you ask for one**, in the space it belongs to.
   When you have not said which space, it asks you, naming the one it thinks fits, and never picks one itself.
   Then it runs `ocnus linear new <space>` for that space, with `--team` in a space with several teams, and tells you the card's ID and link.
+  It adds `--flow quick` when you ask for the quick path, as a space's chat does, so that the card takes the quick path when you start it from the card list.
+  For a team with no `quick` label in a `Flow` group, it asks you whether to make the card without the label, and makes it so only when you say yes: Start in the card list then writes it up in full, and a space's chat starts it on the quick path when you ask it to.
   When the command fails, it tells you what it said, and tries no other way: no Linear tools, no other space and no other command.
 - **It changes a card only when you ask it to**, as a space's chat does, any card, whatever its status, with `ocnus linear type <card> <type>` and `ocnus linear edit <card>`, which need no space.
   A new description takes the place of the text above the card's sections, which stay as they are.
 - **It starts no card.**
-  What this page says of a chat starting a card is a space's chat's alone: the Dashboard's chat never runs `ocnus task new`, and you start a card from the card list, which the Dashboard shows for every space.
+  What this page says of a chat starting a card is a space's chat's alone: the Dashboard's chat never runs `ocnus task new`, and you start a card from the card list, which the Dashboard shows for every space, or have the Dashboard's Orchestrate chat start it.
+- **It closes, resumes and answers nothing either**, as a space's Brainstorm chat: the Dashboard's Orchestrate chat does (see [The Dashboard's Orchestrate chats](the-orchestrate-chat.md#the-dashboards-orchestrate-chats)).
 - **It is no task and no agent**, as a space's chat is: its terminal has neither `ocnus.space` nor `ocnus.card`, so `ocnus task log --all` and `ocnus task asks --all`, which the Dashboard's panels read, read the same with it running, and it is in no list of cards, agents or questions.

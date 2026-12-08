@@ -352,6 +352,24 @@ open_agent_tab() {
   AGENT_TERMINAL=$(json_value address "$out")
 }
 
+# Whether the quick path has been taken for a card since its last start: a
+# new row with quick next, or a row of the quick step, whatever it said, is
+# later than the card's latest start row, when it has one. The quick step's
+# rows say it asked, refused the card, or handed it on to the full write-up,
+# and a new row with quick next alone says its tab was closed before it
+# recorded anything. Whichever, the quick step may have written its
+# sections, and refuses a card that has them. The start of the task the
+# card's approval makes ends it, as for a build step's hand-back
+# (handed_back, in close.sh). Without the store, it has not.
+#   quick_ran <space> <card ID, in upper case>
+quick_ran() {
+  have_sqlite && [ -f "$STORE" ] || return 1
+  [ "$(store "$STORE" "select coalesce((select step != 'start'
+    from handoffs where space = $(sql_str "$1") and card = $(sql_str "$2")
+      and (step in ('quick', 'start') or (step = 'new' and next = 'quick'))
+    order by id desc limit 1), 0);" 2>/dev/null)" = 1 ]
+}
+
 # Start writing a card up: a tab in the space, in the space's folder, running
 # an agent whose first message names the card and the skills. The tab is a
 # terminal in herdr-core, opened by the Herdr app while it is open, and by
@@ -386,10 +404,22 @@ open_agent_tab() {
 # --quick, or the quick label, is refused on a card Linear says is typed
 # research, before anything is made.
 #
+# --quick on a card with no label in the Flow group puts its quick label on
+# the card in Linear, with the saved key (linear_flow_mark, in
+# linear-write.sh), so that the card shows the path it took, as one labelled
+# by hand does, and no agent ever sets the label. It is written once every
+# check that can stop this has passed, just before the tab is opened. It
+# never stops the card: when the label cannot be written, as with no key
+# saved, a key that can only read, Linear out of reach or a team with no
+# Flow group, or when the card's labels could not be read, a note says why,
+# and the card takes the quick path anyway.
+#
 # The new row it records says which path it took and what decided it, as its
 # summary: --quick, the card's Flow label, the build step's hand-back, the
-# research type, or none of them. When the card's labels were not read, its
-# flags say why, such as no Linear key saved (record_start, in handoff.sh).
+# research type, or none of them, and that it put the quick label on the
+# card, when it did. Its flags say why the card's labels were not read, when
+# they were not, such as no Linear key saved, and why the quick label was
+# not written, when it was not (record_start, in handoff.sh).
 #
 # A quick card whose build step handed it back for the full write-up, its
 # latest hand-off being build done with define next (handed_back, in
@@ -405,6 +435,15 @@ open_agent_tab() {
 # run again before then, as when its tab was closed, writes it up in full
 # too, though its latest row is then a new one (handed_back without latest).
 #
+# Once the quick path has been taken for a card, its Flow label is set
+# aside until the approval at the end of its write-up starts its task
+# (quick_ran): without --quick, the card is written up in full, or gets the
+# research agent when it is typed research by then, whatever the label says.
+# So a quick label, the human's or the one --quick put on, never sends a
+# card back to the quick step, which would refuse it for the sections the
+# first quick step or the full write-up has made, and only --quick runs the
+# quick step again.
+#
 # With --no-focus, the card's tab opens without Herdr showing it, nor the
 # space it is in, and Herdr keeps showing what it shows (open_agent_tab):
 # the card list and the Cards panel start a card so while the Dashboard
@@ -414,7 +453,7 @@ open_agent_tab() {
 TASK_NEW_USAGE='ocnus task new <space> <card> [--quick] [--no-focus]'
 task_new() {
   local name=${1:-} card='' quick=0 dir skill prompt skills=$CARD_SKILLS first=$CARD_PROMPT profile=$CARD_PROFILE kind=''
-  local settings=$CARD_SETTINGS folder repos=() repo task tdir='' back=0 why how='' unread=''
+  local settings=$CARD_SETTINGS folder repos=() repo task tdir='' back=0 why how='' unread='' unmarked='' out='' rc=0 aside=0
   dir=$(space_dir "$name")
   [ "$#" -eq 0 ] || shift
   while [ "$#" -gt 0 ]; do
@@ -452,10 +491,12 @@ task_new() {
   # The card's type picks the agent, so Linear is asked before the skills and
   # the profile of the agent are checked.
   check_card "$card"
+  # The label set aside decides nothing.
+  [ "$CARD_FLOW" != quick ] || ! quick_ran "$name" "$card" || aside=1
   if [ "$CARD_TYPE" = research ]; then
     [ "$quick" = 0 ] ||
       die "$card is a research card, which asks a question and has no write-up, so it takes no quick path. Start it with: ocnus task new $name $card. Nothing was changed."
-    [ "$CARD_FLOW" != quick ] ||
+    [ "$CARD_FLOW" != quick ] || [ "$aside" = 1 ] ||
       die "$card is a research card, which asks a question and has no write-up, so it takes no quick path, but it has the quick label of the $FLOW_GROUP group. Take that label off the card in Linear, then start it with: ocnus task new $name $card. Nothing was changed."
     skills=$RESEARCH_SKILLS first=$RESEARCH_PROMPT profile=$RESEARCH_PROFILE settings=$RESEARCH_SETTINGS kind=research
     how="Took the research path, since the card is typed research."
@@ -466,6 +507,8 @@ task_new() {
       how="Took the quick path, since task new was given --quick and the card's $FLOW_GROUP label is quick."
   elif [ "$back" = 1 ] || handed_back "$name" "$card"; then
     how="Took the full write-up, since its build step handed it back for one."
+  elif [ "$aside" = 1 ]; then
+    how="Took the full write-up, since the quick path was taken for it already, and only --quick takes it again."
   elif [ "$CARD_FLOW" = quick ]; then
     skills=$QUICK_SKILLS first=$QUICK_PROMPT kind=quick
     how="Took the quick path, since the card's $FLOW_GROUP label is quick."
@@ -521,6 +564,28 @@ task_new() {
     folder=$tdir
     [ "${#repos[@]}" -ne 1 ] || folder=$tdir/${repos[0]##*/}
   fi
+  # --quick puts the quick label on a card with none in the Flow group, now
+  # that nothing but the tab can stop this, and the card starts whether or
+  # not it could. A card whose labels were not read is not asked again.
+  if [ "$quick" = 1 ] && [ -z "$CARD_FLOW" ]; then
+    if [ -n "$CARD_UNREAD" ]; then
+      unmarked=$CARD_UNREAD
+    else
+      rc=0
+      out=$(linear_flow_mark "$card" 2>&1) || rc=$?
+      case $rc in
+        0) how="$how Put the quick label of the $FLOW_GROUP group on the card." ;;
+        2) unmarked='no Linear key is saved' ;;
+        # Only the first sentence of why, as check_card keeps it.
+        *) out=$(first_sentence "$out")
+           unmarked=${out:-Linear could not be asked}
+           [ "$rc" != 4 ] ||
+             unmarked="$unmarked. Make a label group called $FLOW_GROUP with a label called quick in it, among team ${card%-*}'s labels or the workspace's in Linear's settings" ;;
+      esac
+    fi
+    [ -z "$unmarked" ] ||
+      say "  note      did not put the quick label of the $FLOW_GROUP group on $card in Linear: $unmarked. It takes the quick path anyway."
+  fi
   # The tab is named after the card. The argv is env's words, the harness
   # and its profile's flags, the session's flag, then the agent's first
   # message.
@@ -530,8 +595,11 @@ task_new() {
   UNDO_DIR=''
   trap - EXIT INT TERM
   [ "$kind" != research ] || [ "${#repos[@]}" -ne 1 ] || repo_trust_note "${repos[0]}"
+  # Why the quick label was not written goes on the row with why the labels
+  # were not read, after it.
+  [ -z "$unmarked" ] || unread="${unread:+$unread }Did not put the quick label of the $FLOW_GROUP group on the card: $unmarked."
   record_start "$name" "$card" "${kind:-define}" "$how" "$unread"
-  session_record "$name" "$card" write-up "$HARNESS" "$SESSION"
+  session_record "$name" "$card" write-up "$HARNESS" "$SESSION" "$(profile_hash "$profile")"
   # An agent is open now, so recording, when it is on, starts (host.sh), and
   # ocnus's watch on the merges, while a card waits on one or its catch-up
   # is due (merges.sh).
@@ -1269,7 +1337,7 @@ task_build() {
   # it on the API (profile_args).
   # Recorded before the agent takes this command's place, since nothing runs
   # after it.
-  session_record "$name" "$card" build "$HARNESS" "$SESSION"
+  session_record "$name" "$card" build "$HARNESS" "$SESSION" "$(profile_hash "$BUILD_PROFILE")"
   exec ${AGENT_ENV[@]+"${AGENT_ENV[@]}"} "$HARNESS" ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"} \
     ${SESSION_ARGS[@]+"${SESSION_ARGS[@]}"} "$prompt"
 }

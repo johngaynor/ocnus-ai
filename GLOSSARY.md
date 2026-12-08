@@ -53,9 +53,9 @@ A research card, one typed `research`, asks a question instead of asking for a c
 Its research step names merged next once the human closes the card, which moves the card to Done in Linear, and `task log` shows that end as closed, since nothing merged.
 Define, plan and breakdown name merged next the same way when the human says the card is done before it is built, as when other cards have built what it asks, and `task log` shows that end as closed too.
 When the human says at one of those steps, or at research, to cancel the card instead, the end says so in its `closed:` line, and the card moves to Canceled in Linear, never to Done.
-A quick card, one started with `task new --quick` or one define hands on to the quick step, goes through quick in the place of define, plan and breakdown, then start and the steps after it.
+A quick card, one started with `task new --quick` or one with the `quick` label of the `Flow` group, goes through quick in the place of define, plan and breakdown, then start and the steps after it.
 Its quick step writes a short Specification and Plan and names start next once the human approves the card, or names define next when the card gets the full write-up instead.
-Define hands on a card that looks small enough, in a write-up started without `--quick`: it names quick next before it sets the card's type, and only once, so a card that comes back from quick is defined in full.
+Define never names quick next: the human chooses the quick path before the card's run starts, so a card started with neither `--quick` nor the label is defined in full.
 A quick card's build step names define next when the change outgrows the card's short Plan and the human has the card written up in full: its task is thrown away, and the card goes through define, plan and breakdown in a new write-up session, whose approval starts a new task.
 
 A hand-off names its step on its `step:` line, as in `step: define`.
@@ -70,7 +70,7 @@ The steps one agent runs. There are two:
   no doubt about.
   It also ends when the human closes the card as done, or cancels it, at define, plan or breakdown, which ends the card there.
   For a research card, it is the research step alone, run by the agent `task new` starts for it in the write-up agent's place, and it ends when the human closes the card.
-  For a quick card, it is the quick step, run by the write-up agent, with define's hand-off before it when define handed the card on, and it ends when the human approves the card, which no setting does, unless the card gets the full write-up, which goes on with define, plan and breakdown in the same session.
+  For a quick card, it is the quick step, run by the write-up agent, and it ends when the human approves the card, which no setting does, unless the card gets the full write-up, which goes on with define, plan and breakdown in the same session.
 - **The build phase**: refresh, build, review and pr, run by the agent
   `task build` starts. It ends when the pull requests have merged.
 
@@ -320,6 +320,7 @@ human asks for one, with `ocnus linear new`.
 A space's chat starts a card only when the human tells it to, with `ocnus task new`, and never by itself, and a Dashboard chat starts none.
 A card a chat starts opens in its space without Herdr showing it, so that Herdr keeps showing the chat.
 Either chat changes a card's type, title or description only when the human asks, and only a card they name, whatever its status, with `ocnus linear type` and `ocnus linear edit`, which keeps a written-up card's sections as they are.
+Neither closes or resumes a card's session, nor answers an agent: the Orchestrate chat beside it does.
 The Dashboard's chats are no space's: `ocnus brainstorm --dashboard` finds or starts them, in the Dashboard's folder and in a tab of its Herdr space, and the `vibe` layout shows them while the Dashboard shows.
 Each knows every space's repos and teams, and asks which space a card belongs to before it makes one.
 
@@ -328,10 +329,11 @@ Each knows every space's repos and teams, and asks which space a card belongs to
 A Claude chat of a space's own, or of the Dashboard's, beside its Brainstorm chats, which tells the human what is stuck in the space and why: each card that waits on the human, has failed, has no agent running or has a pull request in conflict, read from `ocnus task log` and `ocnus task asks`.
 It is a second kind of the chats `ocnus brainstorm` runs, which `ocnus orchestrate` finds or starts, and the `vibe` layout shows in the same place, under a pill of its own beside the Brainstorm pill.
 Each space has one or more, named `orchestrate: new` until it has been written to, then `orchestrate:` and what it is about, and told by `prompts/orchestrate.md` what it is.
-It makes and changes cards as a Brainstorm chat does, only when the human asks, starts no card, and answers no agent.
+It makes and changes cards as a Brainstorm chat does, only when the human asks.
+It starts a card, closes or resumes its session, and answers its agent only when the human tells it to, with the command the human's own click runs, and asks the human in the chat first, every time, before it merges a card's pull requests or throws a task away.
 The Dashboard has Orchestrate chats of its own, which are no space's: `ocnus orchestrate --dashboard` finds or starts them, each told by `prompts/orchestrate-dashboard.md` what it is, and each says what is stuck in every space, read from `ocnus task log --all` and `ocnus task asks --all`, naming each card's space.
 Like a Brainstorm chat it is neither an agent nor a task.
-It is not the orchestrator, which is the `ocnus` CLI: the chat reads what the orchestrator records and runs nothing of it.
+It is not the orchestrator, which is the `ocnus` CLI: the chat reads what the orchestrator records, and runs its commands only as the human tells it to, as the human would.
 
 ## Harness
 

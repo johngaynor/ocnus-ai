@@ -24,7 +24,7 @@ ocnus approval --breakdown on    # have it ask you again
   Recording it moves the card as your approval does.
   `task handoff` refuses that line while the approval is on, so a card the setting did not approve cannot be logged as one.
 - **It is for breakdown alone.**
-  The quick step, of a card started with `task new --quick` or of one define hands on to it because it looks small enough, asks you to approve the card whether it is on or off, since no setting approves a quick card (see [Tasks: quick cards](../tasks/quick-cards.md)).
+  The quick step, of a card started with `task new --quick` or of one with the `quick` label of the `Flow` group, asks you to approve the card whether it is on or off, since no setting approves a quick card (see [Tasks: quick cards](../tasks/quick-cards.md)).
 - **A doubt still waits for you.**
   With it off, breakdown still asks, and waits, when it has a doubt to raise: a card it cannot cut that is large, one with more than six slices, which looks like several cards, a sub-issue that looks too big to stay one piece, or a card it cannot tell whether to record as a blocker of this one or as blocked by it.
   The questions define and plan ask earlier in the write-up wait for you too.

@@ -871,7 +871,7 @@ options: yes | no'
   : > "$TMP/hc-calls.log"
   "$E" update --no-pull >/dev/null 2>&1 || fail "update exited non-zero with herdr-core stopped"
   [ -z "$(hc_starts)" ] || fail "started a terminal with herdr-core stopped: $(hc_calls)"
-  ! hc_calls | grep -q '^server start' || fail "started herdr-core: $(hc_calls)"
+  ! grep -q '^server start' <<<"$(hc_calls)" || fail "started herdr-core: $(hc_calls)"
 }
 
 # --- the launchd agent that wakes ocnus's watch ---------------------------
@@ -1197,7 +1197,7 @@ case_status_says_herdr_core_is_running() {
   stub_core
   "$E" install >/dev/null
   out=$("$E" status) || fail "status exited non-zero with herdr-core running: $out"
-  printf '%s\n' "$out" | grep -qx '  herdr-core running' || fail "status did not say herdr-core is running: $out"
+  grep -qx '  herdr-core running' <<<"$out" || fail "status did not say herdr-core is running: $out"
   case $out in *"Everything is in order."*) ;; *) fail "status did not say everything is in order: $out" ;; esac
   grep -qx 'server status --json' "$TMP/hc-calls.log" || fail "status did not ask herdr-core: $(hc_calls)"
 }
@@ -1207,7 +1207,7 @@ case_status_says_herdr_core_is_not_running() {
   "$E" install >/dev/null
   : > "$TMP/core-stopped"
   out=$("$E" status) || fail "status exited non-zero with herdr-core not running: $out"
-  printf '%s\n' "$out" | grep -qx '  herdr-core not running; ocnus starts it when a task needs it' ||
+  grep -qx '  herdr-core not running; ocnus starts it when a task needs it' <<<"$out" ||
     fail "status did not say herdr-core is not running: $out"
   case $out in *"Everything is in order."*) ;; *) fail "status did not say everything is in order: $out" ;; esac
   [ -e "$TMP/core-stopped" ] && ! grep -q 'server start' "$TMP/hc-calls.log" || fail "status started herdr-core: $(hc_calls)"
@@ -1258,7 +1258,7 @@ case_status_in_order_before_herdr_first_run() {
   case $out in *"Herdr has not been opened yet, so the mods and layouts wait. Open it once, then run: ocnus update"*) ;;
     *) fail "status did not say why they wait: $out" ;; esac
   case $out in *"missing    mods/"* | *"not linked or not up to date"*) fail "status counted a waiting mod as a problem: $out" ;; esac
-  printf '%s\n' "$out" | grep -qx '  herdr-core running' || fail "status did not say herdr-core is running: $out"
+  grep -qx '  herdr-core running' <<<"$out" || fail "status did not say herdr-core is running: $out"
   case $out in *"Everything is in order."*) ;; *) fail "status did not say everything is in order: $out" ;; esac
   [ ! -e "$APP" ] || fail "status made Herdr's folder"
 }
@@ -1286,8 +1286,8 @@ launchd_line() { printf '%s\n' "$1" | sed -n '/^Watch on the merges: /,/^[^ ]/{/
 # Fail unless status started nothing: no terminal in herdr-core, nor
 # herdr-core itself, nor the launchd agent. $1 says what the case is.
 status_started_nothing() {
-  ! hc_calls | grep -Eq '^(run|server start)( |$)' || fail "$1: status started something in herdr-core: $(hc_calls)"
-  ! launchctl_calls | grep -q '^bootstrap' || fail "$1: status loaded the launchd agent: $(launchctl_calls)"
+  ! grep -Eq '^(run|server start)( |$)' <<<"$(hc_calls)" || fail "$1: status started something in herdr-core: $(hc_calls)"
+  ! grep -q '^bootstrap' <<<"$(launchctl_calls)" || fail "$1: status loaded the launchd agent: $(launchctl_calls)"
 }
 
 # status shows ocnus's watch on the merges, under a heading of its own,
@@ -1308,7 +1308,7 @@ case_status_shows_the_merges_watch() {
   merges_alive 30
   : > "$TMP/hc-calls.log"
   out=$("$E" status 2>&1) || fail "status exited non-zero with the watch running: $out"
-  watch_line "$out" | grep -Eqx '  watch      running: its last pass began 3[0-2]s ago, and 2 cards wait on their merge' ||
+  grep -Eqx '  watch      running: its last pass began 3[0-2]s ago, and 2 cards wait on their merge' <<<"$(watch_line "$out")" ||
     fail "did not say the watch is running, when its last pass began and that 2 cards wait: $out"
   case $out in *"Everything is in order."*) ;; *) fail "status did not say everything is in order with the watch running: $out" ;; esac
   status_started_nothing 'the watch running'
@@ -1317,7 +1317,7 @@ case_status_shows_the_merges_watch() {
 status: answered
 answer: stop here'
   out=$("$E" status 2>&1) || fail "status exited non-zero with one card waiting: $out"
-  watch_line "$out" | grep -Eqx '  watch      running: its last pass began 3[0-2]s ago, and 1 card waits on its merge' ||
+  grep -Eqx '  watch      running: its last pass began 3[0-2]s ago, and 1 card waits on its merge' <<<"$(watch_line "$out")" ||
     fail "did not say that 1 card waits: $out"
 }
 
@@ -1338,12 +1338,12 @@ case_status_says_when_the_merges_watch_is_a_problem() {
 
   merges_alive 240
   out=$("$E" status 2>&1) && fail "status exited zero with the last pass begun 4 minutes ago: $out"
-  watch_line "$out" | grep -Eqx '  problem    the watch has not begun a pass for 4m 0[0-2]s, and 2 cards wait on their merge. Run: ocnus update' ||
+  grep -Eqx '  problem    the watch has not begun a pass for 4m 0[0-2]s, and 2 cards wait on their merge. Run: ocnus update' <<<"$(watch_line "$out")" ||
     fail "did not say the watch has not begun a pass for 4 minutes, naming ocnus update: $out"
 
   merges_alive 120
   out=$("$E" status 2>&1) || fail "status exited non-zero with the last pass begun 2 minutes ago: $out"
-  watch_line "$out" | grep -Eqx '  watch      running: its last pass began 2m 0[0-2]s ago, and 2 cards wait on their merge' ||
+  grep -Eqx '  watch      running: its last pass began 2m 0[0-2]s ago, and 2 cards wait on their merge' <<<"$(watch_line "$out")" ||
     fail "did not say the watch is running with its last pass 2 minutes ago: $out"
 
   : > "$TMP/core-stopped"
@@ -1357,13 +1357,13 @@ case_status_says_when_the_merges_watch_is_a_problem() {
   merges_alive 30
   merges_gh 30 sign-in 'To get started with GitHub CLI, please run:  gh auth login'
   out=$("$E" status 2>&1) && fail "status exited zero with gh signed out: $out"
-  printf '%s\n' "$out" | grep -qxF '  problem    gh needs signing in to GitHub, so the watch cannot see the pull requests of the cards that wait on their merge (To get started with GitHub CLI, please run:  gh auth login). Sign in with: gh auth login' ||
+  grep -qxF '  problem    gh needs signing in to GitHub, so the watch cannot see the pull requests of the cards that wait on their merge (To get started with GitHub CLI, please run:  gh auth login). Sign in with: gh auth login' <<<"$out" ||
     fail "did not say gh needs signing in, naming gh auth login: $out"
-  watch_line "$out" | grep -q '^  watch      running: ' || fail "did not say the watch is running with gh signed out: $out"
+  grep -q '^  watch      running: ' <<<"$(watch_line "$out")" || fail "did not say the watch is running with gh signed out: $out"
 
   merges_gh 30 failed 'error connecting to api.github.com'
   out=$("$E" status 2>&1) || fail "status exited non-zero with GitHub out of reach: $out"
-  printf '%s\n' "$out" | grep -qxF "  note       the watch's last pass could not ask GitHub (error connecting to api.github.com), and it asks again each minute" ||
+  grep -qxF "  note       the watch's last pass could not ask GitHub (error connecting to api.github.com), and it asks again each minute" <<<"$out" ||
     fail "did not note that the last pass could not ask GitHub: $out"
 
   # What a pass more than 3 minutes ago found is not counted.
@@ -1776,9 +1776,9 @@ case_install_writes_the_review_profiles() {
     [ "$(body "$dst")" = "$(body "$src")" ] || fail "ocnus-$p.md does not have its source's instructions"
     [ -n "$(body "$dst")" ] || fail "ocnus-$p.md has no instructions"
     fm=$(front "$dst")
-    printf '%s\n' "$fm" | grep -qx "model: $model" || fail "ocnus-$p.md is not on $model: $fm"
-    printf '%s\n' "$fm" | grep -qx "effort: $effort" || fail "ocnus-$p.md is not at $effort: $fm"
-    printf '%s\n' "$fm" | grep -qxF "# Written by ocnus from $src" || fail "ocnus-$p.md does not name its source: $fm"
+    grep -qx "model: $model" <<<"$fm" || fail "ocnus-$p.md is not on $model: $fm"
+    grep -qx "effort: $effort" <<<"$fm" || fail "ocnus-$p.md is not at $effort: $fm"
+    grep -qxF "# Written by ocnus from $src" <<<"$fm" || fail "ocnus-$p.md does not name its source: $fm"
     [ "$(printf '%s\n' "$fm" | grep -v -e '^model: ' -e '^effort: ' -e '^#')" = "$(front "$src")" ] ||
       fail "ocnus-$p.md does not keep its source's frontmatter: $fm"
     [ "$(printf '%s\n' "$fm" | grep -A1 '^tools:' | tail -n 1)" = "model: $model" ] || fail "the model does not come after the tools: $fm"
@@ -1887,7 +1887,7 @@ STATUS_ANTHROPIC_KEY=sk-ant-api03-Status0123456789_abc-DEF
 
 # Fail unless status printed the line $2, whole, saying $1 is missing.
 status_said() {
-  printf '%s\n' "$out" | grep -qxF -- "$2" || fail "status did not say $1: $out"
+  grep -qxF -- "$2" <<<"$out" || fail "status did not say $1: $out"
 }
 
 # status says which account the agents run on, below the Linear key, and

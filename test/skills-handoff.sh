@@ -33,8 +33,7 @@ case_handoff_block_names_every_status() {
 case_each_skill_hands_off_as_itself() {
   local s
   for s in $CARD_SKILL_NAMES; do
-    grep -A1 -F "ocnus task handoff <space> <card ID> <<'EOF'" "$REPO/skills/$s/SKILL.md" |
-      grep -qx "step: ${s#sdlc-}" ||
+    grep -qx "step: ${s#sdlc-}" <<<"$(grep -A1 -F "ocnus task handoff <space> <card ID> <<'EOF'" "$REPO/skills/$s/SKILL.md")" ||
       fail "$s does not show the command for handing off with step: ${s#sdlc-}"
   done
 }
@@ -98,7 +97,7 @@ case_a_done_block_is_written_before_the_next_step() {
 # Two real runs showed that an agent chaining skills writes no block between
 # them, whatever the wording. So the hand-off is a command it runs.
 case_handoffs_are_recorded_with_the_command() {
-  local s
+  local s shown=''
   case $(handoff_section sdlc-define) in
     *"ocnus task handoff <space> <card ID> <<'EOF'"*) ;;
     *) fail "the handoff block section does not show the command to run" ;;
@@ -106,7 +105,8 @@ case_handoffs_are_recorded_with_the_command() {
   # The quotes in <<'EOF' are what stop the shell running backticks and $()
   # in a value. Every place a skill shows the command has to keep them.
   for s in $CARD_SKILL_NAMES; do
-    ! grep -F 'ocnus task handoff <' "$REPO/skills/$s/SKILL.md" | grep -qv "<<'EOF'\$" ||
+    shown=$(grep -F 'ocnus task handoff <' "$REPO/skills/$s/SKILL.md")
+    [ -z "$shown" ] || ! grep -qv "<<'EOF'\$" <<<"$shown" ||
       fail "$s shows the command without the quoted <<'EOF'"
   done
   grep -qF 'ocnus task handoff {space} {card}' "$REPO/prompts/task-new.md" ||

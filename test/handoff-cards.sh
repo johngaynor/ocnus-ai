@@ -322,7 +322,7 @@ case_log_shows_the_watchs_question_about_a_held_card() {
       hc_term t1 done
     fi
     out=$("$E" task log demo) || fail "task log exited non-zero, with Herdr's tabs $tabs"
-    printf '%s\n' "$out" | grep -F "$label for " | grep -Eq '^ABC-122 .* for [0-9]+d [0-9]{2}h, tokens not recorded$' ||
+    grep -Eq '^ABC-122 .* for [0-9]+d [0-9]{2}h, tokens not recorded$' <<<"$(grep -F "$label for " <<<"$out")" ||
       fail "with Herdr's tabs $tabs, the list does not show the question in place of where the card stands: $out"
     out=$("$E" task log demo --json) || fail "task log --json exited non-zero, with Herdr's tabs $tabs"
     j_is "$CARD | .state" 'waiting on the human'
@@ -340,7 +340,7 @@ case_log_shows_the_watchs_question_about_a_held_card() {
   log_has '^2026-01-01T11:00:00Z  start +needs-human$'
   log_has "^    question: ABC-4, which blocks ABC-122, was canceled"
   log_has '^    waiting on the human for '
-  printf '%s\n' "$out" | tail -n 1 | grep -qF "    now: $label, for " || fail "the card's log does not end with the question: $out"
+  grep -qF "    now: $label, for " <<<"$(tail -n 1 <<<"$out")" || fail "the card's log does not end with the question: $out"
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json for the card exited non-zero"
   j_is '.steps[1].kind' step; j_is '.steps[1].label' 'start asked a question'
   j_is '.steps[1].seconds' null; j_is '.steps[1].took' ''; j_is '.steps[1].question' "$question"
@@ -431,7 +431,7 @@ case_log_gives_the_step_each_card_stands_on() {
   put 2026-01-01T10:12:00Z build done review
   put 2026-01-01T10:16:00Z review done pr;         stands_on 'review done' pr
   put 2026-01-01T10:17:00Z pr needs-human;         stands_on 'its pull requests open' pr
-  j "$CARD | .for" | grep -Eq '^[0-9]+d [0-9]{2}h$' || fail "ABC-122 has stood there for '$(j "$CARD | .for")'"
+  grep -Eq '^[0-9]+d [0-9]{2}h$' <<<"$(j "$CARD | .for")" || fail "ABC-122 has stood there for '$(j "$CARD | .for")'"
   put 2026-01-01T10:19:00Z pr done merged;         stands_on 'merged' null
   j_is "$CARD | .state" merged; j_is "$CARD | has(\"stand\")" true
   q 'delete from handoffs'
@@ -879,6 +879,237 @@ case_log_says_which_cards_are_closing() {
   closes_are 'its close waiting, no hc' 'false false'
 }
 
+# --- whether a card's agent is out of date ---------------------------------
+
+# demo as planning leaves it, on a machine where `task restart` would start
+# a card's session afresh: its skills linked, an agent on PATH, and hc
+# saying what each terminal is doing.
+outdated_demo() {
+  "$E" install >/dev/null
+  planning
+  stub claude
+  stub_hc_status
+}
+
+# Read demo's list again, into $out, and fail unless the card $2's outdated
+# is $3. $1 says what the case is.
+#   outdated_is <what> <card> <true or false>
+outdated_is() {
+  out=$("$E" task log demo --json) || { fail "$1: task log --json exited non-zero: $out"; return; }
+  local got
+  got=$(j ".cards[] | select(.card == \"$2\") | .outdated")
+  [ "$got" = "$3" ] || fail "$1: $2's outdated is '$got', not $3"
+}
+# Fail unless the log of the card $2 ends with the line that marks it out of
+# date, naming the profile $3 and the command that starts it afresh, or,
+# with none as $3, has no such line. The list's line for it says so too, or
+# does not. $1 says what the case is.
+#   marked_in_log <what> <card> <profile, or none>
+marked_in_log() {
+  local log line
+  log=$("$E" task log demo "$2" 2>&1) || { fail "$1: task log demo $2 exited non-zero: $log"; return; }
+  line=$("$E" task log demo 2>&1 | grep "^$2 ")
+  if [ "$3" = none ]; then
+    case $log in *'out of date'*) fail "$1: $2's log marks it out of date: $log" ;; esac
+    case $line in *'out of date'*) fail "$1: the list marks $2 out of date: $line" ;; esac
+    return 0
+  fi
+  [ "$(printf '%s\n' "$log" | tail -n 1)" = "    out of date: its agent started before the $3 profile last changed. For a fresh session on it, run: ocnus task restart demo $2" ] ||
+    fail "$1: $2's log does not end with the line that marks it out of date, naming $3: $log"
+  grep -Eq "^$2 +[^ ].*, out of date +for " <<< "$line" ||
+    fail "$1: the list does not say $2 is out of date after where it stands: $line"
+}
+
+# A card whose agent is in its tab, working, blocked, idle, done or with an
+# error, is out of date when the session of its phase was recorded with the
+# hash of its phase's profile as it was before an update changed it: the
+# list's JSON gives it outdated true, the plain list says `, out of date`
+# after where it stands, and its own log ends with a line naming the profile
+# and `ocnus task restart`. It is not out of date on the profile as it is,
+# with no agent in its tab, its tab closed or a program there that reports
+# nothing, nor once a fresh session is recorded on the profile as it is now,
+# as `task restart` records one. Every card's outdated is true or false.
+# Before this change the list had no outdated, and nothing marked a card.
+case_log_marks_a_card_whose_agent_is_out_of_date() {
+  outdated_demo
+  herdr_tabs ABC-122:t1
+  hc_term t1 working
+  profile_is ocnus-write-up 'The write-up profile, as the agent started on it.'
+  session_at ABC-122 write-up sess-1 10:00:00 "$(profile_sum ocnus-write-up)"
+  outdated_is 'started on the profile as it is' ABC-122 false
+  marked_in_log 'started on the profile as it is' ABC-122 none
+  # An update changes the profile, as when a skill comes to need a tool.
+  profile_is ocnus-write-up 'The write-up profile, with a tool more.'
+  local state
+  for state in working idle done error; do
+    hc_term t1 "$state"; outdated_is "its agent $state" ABC-122 true
+  done
+  hc_term t1 blocked permission; outdated_is 'its agent blocked' ABC-122 true
+  j_is '[.cards[] | .outdated | type] | unique | join(" ")' boolean
+  marked_in_log 'its agent blocked, on the profile as it was' ABC-122 ocnus-write-up
+  hc_term t1 working
+  marked_in_log 'its agent working, on the profile as it was' ABC-122 ocnus-write-up
+  hc_term t1 none '' shell; outdated_is 'no agent in its tab' ABC-122 false
+  marked_in_log 'no agent in its tab' ABC-122 none
+  hc_term t1 none;          outdated_is 'a program that reports nothing' ABC-122 false
+  herdr_tabs 1:t5;          outdated_is 'its tab closed' ABC-122 false
+  herdr_tabs ABC-122:t1
+  hc_term t1 working;       outdated_is 'its agent working again' ABC-122 true
+  # A fresh session, on the profile as it is now.
+  session_at ABC-122 write-up sess-2 11:00:00 "$(profile_sum ocnus-write-up)"
+  outdated_is 'a fresh session on the profile as it is' ABC-122 false
+  marked_in_log 'a fresh session on the profile as it is' ABC-122 none
+}
+
+# Which session and which profile count go by the phase the card is in: its
+# write-up session and the write-up profile until the work starts, or the
+# research profile for a research card, then its build session and the
+# build profile. A build phase with no build session recorded is not out of
+# date, however old its write-up session's profile, and nor is one whose
+# newest build session has no profile, as a row recorded before profiles
+# were, or by another harness, has none. A card in its build phase, and a
+# research card, have their task.
+case_log_marks_out_of_date_by_the_phase_the_card_is_in() {
+  outdated_demo
+  profile_is ocnus-write-up 'The write-up profile.'
+  profile_is ocnus-build 'The build profile.'
+  profile_is ocnus-research 'The research profile.'
+  session_at ABC-122 write-up sess-1 10:00:00 "$(profile_sum ocnus-write-up)"
+  profile_is ocnus-write-up 'The write-up profile, changed.'
+  herdr_tabs ABC-122:t1
+  hc_term t1 working;  outdated_is 'its write-up phase, on the write-up profile as it was' ABC-122 true
+  put 2026-01-01T10:04:00Z plan done breakdown
+  put 2026-01-01T10:05:00Z breakdown done start
+  put 2026-01-01T11:00:00Z start done refresh
+  mkdir -p "$P/demo/tasks/abc-122-fix-it"
+  herdr_tabs abc-122-fix-it:t2
+  hc_term t2 working;  outdated_is 'its build phase, with no build session' ABC-122 false
+  session_at ABC-122 build sess-2 11:00:00 "$(profile_sum ocnus-build)"
+  outdated_is 'its build phase, on the build profile as it is' ABC-122 false
+  profile_is ocnus-build 'The build profile, changed.'
+  outdated_is 'its build phase, on the build profile as it was' ABC-122 true
+  marked_in_log 'its build phase, on the build profile as it was' ABC-122 ocnus-build
+  session_at ABC-122 build '' 12:00:00
+  outdated_is 'its newest build session with no profile' ABC-122 false
+  # A research card, on the research profile, which a change to the
+  # write-up profile leaves as it was.
+  put_for ABC-2 2026-01-01T10:00:00Z new done research
+  mkdir -p "$P/demo/tasks/abc-2-how-are-orders-exported"
+  herdr_tabs abc-122-fix-it:t2 ABC-2:t3
+  hc_term t3 working
+  session_at ABC-2 write-up sess-3 10:00:00 "$(profile_sum ocnus-research)"
+  profile_is ocnus-write-up 'The write-up profile, changed again.'
+  outdated_is 'a research card on the research profile as it is' ABC-2 false
+  profile_is ocnus-research 'The research profile, changed.'
+  outdated_is 'a research card on the research profile as it was' ABC-2 true
+  marked_in_log 'a research card on the research profile as it was' ABC-2 ocnus-research
+}
+
+# A card is marked out of date only when `task restart`, which the mark
+# names, would start its session afresh: not once it has merged, or been
+# closed before it was built, though an agent is still in its tab, nor in
+# its build phase with no task on this machine, nor with no harness on the
+# PATH, nor with its phase's skills not linked. Each says why it refuses,
+# and the log names a command for none of them. Before this change the log
+# told the human to run `task restart` for a card it refuses.
+case_log_marks_no_card_that_task_restart_would_refuse() {
+  outdated_demo
+  herdr_tabs ABC-122:t1
+  hc_term t1 idle
+  profile_is ocnus-write-up 'The write-up profile.'
+  profile_is ocnus-build 'The build profile.'
+  session_at ABC-122 write-up sess-1 10:00:00 "$(profile_sum ocnus-write-up)"
+  profile_is ocnus-write-up 'The write-up profile, changed.'
+  outdated_is 'its write-up phase, on the profile as it was' ABC-122 true
+  put 2026-01-01T10:02:00Z define done merged
+  outdated_is 'closed before it was built, its agent still in its tab' ABC-122 false
+  marked_in_log 'closed before it was built, its agent still in its tab' ABC-122 none
+  q "delete from handoffs where card = 'ABC-122' and next = 'merged'"
+  # Its build phase, on the build profile as it was.
+  put 2026-01-01T10:04:00Z plan done breakdown
+  put 2026-01-01T10:05:00Z breakdown done start
+  put 2026-01-01T11:00:00Z start done refresh
+  herdr_tabs abc-122-fix-it:t2
+  hc_term t2 working
+  session_at ABC-122 build sess-2 11:00:00 "$(profile_sum ocnus-build)"
+  profile_is ocnus-build 'The build profile, changed.'
+  outdated_is 'its build phase, with no task on this machine' ABC-122 false
+  marked_in_log 'its build phase, with no task on this machine' ABC-122 none
+  mkdir -p "$P/demo/tasks/abc-122-fix-it"
+  outdated_is 'its build phase, its task there' ABC-122 true
+  put 2026-01-01T12:00:00Z pr done merged
+  hc_term t2 idle
+  outdated_is 'merged, its build agent still in its tab' ABC-122 false
+  marked_in_log 'merged, its build agent still in its tab' ABC-122 none
+  q "delete from handoffs where card = 'ABC-122' and next = 'merged'"
+  outdated_is 'its build phase again' ABC-122 true
+  rm -f "$TMP/bin/claude"
+  outdated_is 'no claude on the PATH' ABC-122 false
+  stub claude
+  rm -f "$HOME/.claude/skills/sdlc-build"
+  outdated_is 'the sdlc-build skill not linked' ABC-122 false
+  marked_in_log 'the sdlc-build skill not linked' ABC-122 none
+}
+
+# Nor is a card whose session a `task close` still waits to put away, the
+# card list's Close or the close that parks the card once its agent asks,
+# which `task restart` refuses too: the close may yet end the fresh session
+# with its tab. Once the close has ended, the card is marked again.
+case_log_marks_no_card_whose_close_waits() {
+  "$E" install >/dev/null
+  planning
+  stub claude
+  stub_core
+  core_terminals ABC-122:t1
+  hc_term t1 working
+  profile_is ocnus-write-up 'The write-up profile.'
+  session_at ABC-122 write-up sess-1 10:00:00 "$(profile_sum ocnus-write-up)"
+  profile_is ocnus-write-up 'The write-up profile, changed.'
+  outdated_is 'no close waiting' ABC-122 true
+  close_waits ABC-122
+  outdated_is "the card list's Close waiting" ABC-122 false
+  marked_in_log "the card list's Close waiting" ABC-122 none
+  close_ends ABC-122
+  outdated_is 'its close ended' ABC-122 true
+  put 2026-01-01T10:01:00Z define needs-human
+  hc_term t1 blocked question
+  close_waits ABC-122 '' "$(store_q "select max(id) from handoffs where card = 'ABC-122'")"
+  outdated_is 'the close that parks it waiting' ABC-122 false
+  marked_in_log 'the close that parks it waiting' ABC-122 none
+}
+
+# An `ocnus update` that leaves a phase's profile as it was marks none of
+# that phase's cards: the profile written again with the same text, as npm
+# writes every file of ocnus again, is newer, but its hash is the same.
+case_log_marks_nothing_when_an_update_leaves_the_profile_as_it_was() {
+  outdated_demo
+  herdr_tabs ABC-122:t1
+  hc_term t1 working
+  profile_is ocnus-write-up 'The write-up profile.'
+  touch -t 202601010000 "$HOME/.claude/agents/ocnus-write-up.md" "$TMP/then"
+  session_at ABC-122 write-up sess-1 10:00:00 "$(profile_sum ocnus-write-up)"
+  profile_is ocnus-write-up 'The write-up profile.'
+  [ "$HOME/.claude/agents/ocnus-write-up.md" -nt "$TMP/then" ] || fail "the profile written again is not newer than it was"
+  outdated_is 'its profile written again as it was' ABC-122 false
+  marked_in_log 'its profile written again as it was' ABC-122 none
+}
+
+# A store made before profiles were recorded has a sessions table with no
+# profile column: no card in it is out of date, and reading the log adds no
+# column, since it reads a store it cannot write too.
+case_log_marks_nothing_in_a_store_made_before_profiles() {
+  outdated_demo
+  herdr_tabs ABC-122:t1
+  hc_term t1 working
+  profile_is ocnus-write-up 'The write-up profile.'
+  outdated_is 'a store with no sessions table' ABC-122 false
+  session_at ABC-122 write-up sess-1 10:00:00
+  outdated_is 'a sessions table with no profile column' ABC-122 false
+  marked_in_log 'a sessions table with no profile column' ABC-122 none
+  [ "$(q "select count(*) from pragma_table_info('sessions') where name = 'profile'")" = 0 ] ||
+    fail "reading the log gave the sessions table a profile column"
+}
+
 # The Step counts section draws the counts that `ocnus task log <space>
 # --json` gives, for the space that is showing, and holds no rules of its
 # own: it names no step, no status and no agent state outside the sample
@@ -1297,7 +1528,7 @@ case_card_list_mod_asks_ocnus() {
   from=$(grep -v '^ *//' "$f" | sed -n 's/^import .* from "\(.*\)";$/\1/p' | LC_ALL=C sort | tr '\n' ' ')
   [ "$from" = './order.js ./search.js ./show.js gpui-base gpui-kit herdr ' ] ||
     fail "main.js imports from something other than Herdr's modules, order.js, search.js and show.js: $from"
-  [ -f "$CARD_LIST/search.js" ] && ! grep -v '^ *//' "$CARD_LIST/search.js" | grep -qE '^import |require\(|process\.' ||
+  [ -f "$CARD_LIST/search.js" ] && ! grep -qE '^import |require\(|process\.' <<<"$(grep -v '^ *//' "$CARD_LIST/search.js")" ||
     fail "there is no search.js, or it imports something or reads the process it runs in, so node cannot run it as Herdr does"
   # The log's below, the card a running card is built on, is order.js's to
   # read. stackLine() reads another: the below of the stack that task ls
@@ -1316,14 +1547,21 @@ case_card_list_mod_asks_ocnus() {
     *) fail "shape() does not count every row of Agents on the toggle" ;;
   esac
   # A row starts further in by its depth alone, and the line under its title
-  # starts with the card it is built on, from its on alone.
+  # starts with the mark of a card whose agent is out of date, naming the
+  # command that starts it afresh, from the log's outdated alone, then the
+  # card it is built on, from its on alone.
   grep -qE '^const STACK_PX = 20;' "$f" || fail "main.js does not start a row 20px further in for each level of its depth"
   part=$(mod_method "$code" 'row(r, key, space, open, starting, wide, t)')
   for want in '.when(r.depth > 0, (el) => el.pl(10 + STACK_PX * r.depth))' \
-    'const under = [r.on ? `on ${r.on}` : null, r.parent].filter(Boolean).join(" · ");' \
+    'const under = [r.outdated ? `out of date: ocnus task restart ${space} ${r.id}` : null, r.on ? `on ${r.on}` : null,' \
+    'r.parent].filter(Boolean).join(" · ");' \
     '.when(under !== "", (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(under)))'; do
     case $part in *"$want"*) ;; *) fail "row() does not have: $want" ;; esac
   done
+  [ "$(printf '%s\n' "$code" | grep -cF 'c.outdated === true')" = 1 ] &&
+    grep -qF 'parent: withParent && k ? parentLine(k) : null, outdated: c.outdated === true,' <<< "$code" &&
+    [ "$(printf '%s\n' "$code" | grep -cF 'out of date')" = 1 ] ||
+    fail "main.js marks a row out of date other than in runningRow() from the log's outdated: $(printf '%s\n' "$code" | grep -F -e outdated -e 'out of date')"
   [ "$(printf '%s\n' "$code" | grep -cF '.pl(')" = 1 ] && [ "$(printf '%s\n' "$code" | grep -cF 'STACK_PX')" = 2 ] ||
     fail "main.js starts a row further in other than by its depth: $(printf '%s\n' "$code" | grep -F -e '.pl(' -e STACK_PX)"
   [ "$(printf '%s\n' "$code" | grep -cF '`on ${')" = 1 ] ||
@@ -1355,8 +1593,8 @@ case_card_list_mod_asks_ocnus() {
     fail "main.js opens a card other than from openRow() and resumeAgent(): $(printf '%s\n' "$code" | grep -F -e 'openAgent(' -e 'resumeAgent(')"
   # A row resumes its card only when the log gives it parked.
   [ "$(printf '%s\n' "$code" | grep -cF 'resumes:')" = 2 ] &&
-    printf '%s\n' "$code" | grep -qF 'opens: true, resumes: c.parked === true,' &&
-    printf '%s\n' "$code" | grep -qF 'resumes: c?.parked === true });' ||
+    grep -qF 'opens: true, resumes: c.parked === true,' <<<"$code" &&
+    grep -qF 'resumes: c?.parked === true });' <<<"$code" ||
     fail "a row resumes its card other than when the log gives it parked: $(printf '%s\n' "$code" | grep -F 'resumes:')"
   # resumeAgent(): task resume, one card at a time, with --no-focus on the
   # Dashboard and no fallback, and ocnus.open set only once it has exited 0.
@@ -1379,7 +1617,7 @@ case_card_list_mod_asks_ocnus() {
     *) fail "parts() does not draw each space's rows with its space and none selected, or its one line: $part" ;;
   esac
   [ "$(printf '%s\n' "$code" | grep -cE 'opens: (true|live|false)')" = 3 ] &&
-    printf '%s\n' "$code" | grep -qxF '    const live = c?.running === true || c?.parked === true;' ||
+    grep -qxF '    const live = c?.running === true || c?.parked === true;' <<<"$code" ||
     fail "a row opens other than when its card is running or parked: $(printf '%s\n' "$code" | grep -F -e 'opens:' -e 'const live')"
   grep -qF 'const opened = shared(OPEN);' "$f" || fail "main.js does not draw the selected row from shared(\"ocnus.open\")"
   # openAgent() sets ocnus.open, and then shows the card's space while the
@@ -1407,7 +1645,7 @@ case_card_list_mod_asks_ocnus() {
   done
   [ "$(printf '%s\n' "$code" | grep -cF '"new"')" = 1 ] || fail "main.js runs task new other than in start()"
   [ "$(printf '%s\n' "$code" | grep -cF 'start: true')" = 1 ] &&
-    printf '%s\n' "$code" | grep -B1 -F 'start: true' | grep -qF 'if (NOT_STARTED.has(k.status?.type)) {' ||
+    grep -qF 'if (NOT_STARTED.has(k.status?.type)) {' <<<"$(grep -B1 -F 'start: true' <<<"$code")" ||
     fail "main.js offers Start for a card other than one whose status is of type triage or backlog"
   part=$(mod_method "$code" 'startButton(')
   case $part in *'"Starting…"'*) ;; *) fail "startButton() does not say Starting…" ;; esac
@@ -1420,7 +1658,7 @@ case_card_list_mod_asks_ocnus() {
   [ "$(printf '%s\n' "$code" | grep -cF 'c.close === true')" = 1 ] ||
     fail "main.js offers Close other than from the log's close on a row of Agents: $(printf '%s\n' "$code" | grep -F 'c.close')"
   [ "$(printf '%s\n' "$code" | grep -cF 'this.closeButton(')" = 1 ] &&
-    printf '%s\n' "$code" | grep -F 'this.closeButton(' | grep -qF '.when(r.close, ' ||
+    grep -qF '.when(r.close, ' <<<"$(grep -F 'this.closeButton(' <<<"$code")" ||
     fail "main.js draws Close other than on a row whose close is true: $(printf '%s\n' "$code" | grep -F 'closeButton(')"
   part=$(mod_method "$code" 'closeCard(space, id, cx')
   for want in 'if (this.closing) return;' '["task", "close", space, id, "--detach"]' 'notify({' 'said(r)' \
@@ -1443,7 +1681,7 @@ case_card_list_mod_asks_ocnus() {
     case $part in *"$want"*) ;; *) fail "closeButton() does not have: $want" ;; esac
   done
   [ "$(printf '%s\n' "$part" | grep -cF 'on_click(')" = 1 ] &&
-    printf '%s\n' "$part" | grep -F 'on_click(' | grep -qF '.when(!busy && !waiting, ' ||
+    grep -qF '.when(!busy && !waiting, ' <<<"$(grep -F 'on_click(' <<<"$part")" ||
     fail "closeButton() has a click other than when no close runs or waits: $(printf '%s\n' "$part" | grep -F 'on_click(')"
   # In Linear, each row has its stack's line, from task ls's stack field.
   part=$(printf '%s\n' "$code" | awk '/^function stackLine\(/{ on = 1 } on { print } on && /^}$/{ exit }')
@@ -1490,7 +1728,7 @@ case_card_list_mod_asks_ocnus() {
   # The sample: every word and mark, and the rows it is to have.
   sample=$(awk '/^const (SAMPLE[A-Z_]*|sampleCard) = /{ on = 1 } on { print } on && /;$/{ on = 0 }' "$f")
   for want in '"Working"' '"Stuck"' '"Permission"' '"Approve?"' '"Asking"' '"Merge?"' '"working"' '"stuck"' \
-    '"needs-human"' '"ready"' 'running: false' 'held: true' 'tokens: null' 'tokens: { total: 0' \
+    '"needs-human"' '"ready"' 'running: false' 'held: true' 'tokens: null' 'tokens: { total: 0' 'tokens: null, outdated: true' \
     'const SAMPLE_STARTING = ' 'type: "backlog"' 'type: "unstarted"' 'SAMPLE_OTHER' 'SAMPLE_LINES' \
     'close: true, closing: false' 'close: true, closing: true' 'const SAMPLE_BOARD = ' \
     'stack: { below: null, inGitHubStack: true, changeComing: false, canMerge: true }' \

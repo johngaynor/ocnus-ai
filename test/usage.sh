@@ -76,9 +76,9 @@ case_usage_record_saves_both_limits() {
     fail "usage --json does not give both limits as recorded: $view"
   out=$("$E" usage 2>&1) || fail "usage exited non-zero: $out"
   case $out in *"Claude usage limits, read "*" ago:"*) ;; *) fail "usage does not say when it was read: $out" ;; esac
-  printf '%s\n' "$out" | grep -qx "  five-hour  42% used, resets $(jq -r '.five_hour.resets' <<< "$view")" ||
+  grep -qx "  five-hour  42% used, resets $(jq -r '.five_hour.resets' <<< "$view")" <<<"$out" ||
     fail "usage does not give the five-hour limit: $out"
-  printf '%s\n' "$out" | grep -qx "  weekly     18% used, resets $(jq -r '.seven_day.resets' <<< "$view")" ||
+  grep -qx "  weekly     18% used, resets $(jq -r '.seven_day.resets' <<< "$view")" <<<"$out" ||
     fail "usage does not give the weekly limit: $out"
 }
 
@@ -186,9 +186,9 @@ case_usage_shows_a_reset_limit_as_reset() {
     and .seven_day.reset == false and .seven_day.used == 12' <<< "$view" >/dev/null ||
     fail "usage --json does not show the five-hour limit as reset: $view"
   out=$("$E" usage 2>&1) || fail "usage exited non-zero: $out"
-  printf '%s\n' "$out" | grep -qx "  five-hour  reset at $(jq -r '.five_hour.resets' <<< "$view"), no reading since" ||
+  grep -qx "  five-hour  reset at $(jq -r '.five_hour.resets' <<< "$view"), no reading since" <<<"$out" ||
     fail "usage does not say the five-hour limit has reset: $out"
-  printf '%s\n' "$out" | grep -qx "  weekly     12% used, resets $(jq -r '.seven_day.resets' <<< "$view")" ||
+  grep -qx "  weekly     12% used, resets $(jq -r '.seven_day.resets' <<< "$view")" <<<"$out" ||
     fail "usage does not give the weekly limit: $out"
   put_reading 60 33 $((now - 120)) 12 "$now"
   view=$(usage_json)
@@ -203,7 +203,7 @@ case_usage_shows_a_reset_limit_as_reset() {
   jq -e '.five_hour == null and .seven_day.used == 12 and .note == null' <<< "$view" >/dev/null ||
     fail "usage --json with one limit read: $view"
   out=$("$E" usage 2>&1)
-  printf '%s\n' "$out" | grep -qx '  five-hour  no reading' || fail "usage does not say the five-hour limit has no reading: $out"
+  grep -qx '  five-hour  no reading' <<<"$out" || fail "usage does not say the five-hour limit has no reading: $out"
 }
 
 # A reading says how old it is, and is stale once older than ten minutes.
@@ -357,7 +357,7 @@ case_usage_record_counts_a_session_from_its_first_reading() {
   reading ABC-1 build subscription s1 2.50
   [ "$(cost_q "select id || '|' || space || '|' || card || '|' || phase || '|' || transcript || '|' || cost || '|' || readings from sessions;")" = \
     "s1|demo|ABC-1|build|$t|2500000|1" ] || fail "the first reading did not save the session: $(cost_q 'select * from sessions;')"
-  cost_q 'select first_at from sessions;' | grep -Eqx '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' ||
+  grep -Eqx '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' <<<"$(cost_q 'select first_at from sessions;')" ||
     fail "the first reading is not timed in UTC as a hand-off is: $(cost_q 'select first_at from sessions;')"
   spent_is s1 '0 0 0 0 0' 'the first reading'
   [ "$(cost_q "select count(*) from files where bytes > 0;")" = 2 ] ||
@@ -371,7 +371,7 @@ case_usage_record_counts_a_session_from_its_first_reading() {
   spent_is s1 '60 600 6000 500 100000' 'the second reading'
   [ "$(cost_q "select account || '|' || handoff from spent;")" = 'subscription|0' ] ||
     fail "the turns are not kept by the account, with no hand-off to follow: $(cost_q 'select * from spent;')"
-  cost_q 'select day from spent;' | grep -Eqx '[0-9]{4}-[0-9]{2}-[0-9]{2}' || fail "the day is not a date: $(cost_q 'select day from spent;')"
+  grep -Eqx '[0-9]{4}-[0-9]{2}-[0-9]{2}' <<<"$(cost_q 'select day from spent;')" || fail "the day is not a date: $(cost_q 'select day from spent;')"
   # The count began again.
   reading ABC-1 build subscription s1 0.03
   spent_is s1 '60 600 6000 500 130000' 'a total below the last seen'
@@ -544,9 +544,9 @@ case_usage_gives_the_spend_on_the_api_key() {
     == {usd: ($week / 100), text: $weektext, from: $monday, cards: $cards, merged: 1}' <<< "$view" >/dev/null ||
     fail "in $TZ on weekday $wd, the week's spend is not $(dollars "$week") from $monday for $cards cards, 1 merged: $(jq -c .spend.week <<< "$view")"
   out=$("$E" usage 2>&1) || fail "usage exited non-zero: $out"
-  printf '%s\n' "$out" | grep -qxF "Spent on the API key today: $(dollars "$day"), most of it on ABC-1 in demo (\$3.10)" ||
+  grep -qxF "Spent on the API key today: $(dollars "$day"), most of it on ABC-1 in demo (\$3.10)" <<<"$out" ||
     fail "usage does not give today's spend: $out"
-  printf '%s\n' "$out" | grep -qxF "Spent on the API key this week, from Monday $monday: $(dollars "$week"), on $cards cards, 1 of them merged" ||
+  grep -qxF "Spent on the API key this week, from Monday $monday: $(dollars "$week"), on $cards cards, 1 of them merged" <<<"$out" ||
     fail "usage does not give the week's spend: $out"
   # On the subscription there is none, whatever the cost file holds.
   "$E" billing subscription >/dev/null || fail "billing subscription exited non-zero"

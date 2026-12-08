@@ -290,8 +290,8 @@ $("$E" task ls demo | sed 's/^  /  demo  /')
 Open cards in 'other'
 $("$E" task ls other | sed 's/^  /  other  /')"
   [ "$out" = "$want" ] || fail "did not list each space as task ls lists it: $out"
-  printf '%s\n' "$out" | grep -qxF '  demo  ABC-2  Second "quoted" card' || fail "ABC-2's line does not start with its space: $out"
-  printf '%s\n' "$out" | grep -qxF '  other  XYZ-3  Third card' || fail "XYZ-3's line does not start with its space: $out"
+  grep -qxF '  demo  ABC-2  Second "quoted" card' <<<"$out" || fail "ABC-2's line does not start with its space: $out"
+  grep -qxF '  other  XYZ-3  Third card' <<<"$out" || fail "XYZ-3's line does not start with its space: $out"
 
   out=$("$E" task ls --all --json) || fail "task ls --all --json exited non-zero"
   [ "$(printf '%s\n' "$out" | grep -c '')" = 1 ] || fail "the JSON is not one line: $out"
@@ -328,9 +328,9 @@ case_task_ls_all_names_a_space_it_cannot_list() {
   case $teamless in *'no Linear team'*) ;; *) fail "task ls teamless does not say it has no team: $teamless" ;; esac
 
   out=$("$E" task ls --all) || fail "task ls --all exited non-zero with a space it cannot list"
-  printf '%s\n' "$out" | grep -qxF "Could not list the cards in 'lost': $lost" ||
+  grep -qxF "Could not list the cards in 'lost': $lost" <<<"$out" ||
     fail "did not name lost with what task ls lost says: $out"
-  printf '%s\n' "$out" | grep -qxF "Could not list the cards in 'teamless': $teamless" ||
+  grep -qxF "Could not list the cards in 'teamless': $teamless" <<<"$out" ||
     fail "did not name teamless with what task ls teamless says: $out"
   [ "$(printf '%s\n' "$out" | sed -n '/^Open cards in .good.$/,/^$/p' | grep -c '^  good  ')" = 3 ] ||
     fail "good's three cards are not listed: $out"

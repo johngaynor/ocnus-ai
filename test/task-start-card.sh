@@ -192,7 +192,7 @@ case_task_start_keeps_its_notes_in_the_log() {
     case $out in *"note      $want"$'\n'*) ;; *) fail "task start did not say: $want: $out" ;; esac
   done
   out=$("$E" task log demo ABC-1) || fail "task log exited non-zero: $out"
-  printf '%s\n' "$out" | sed -n 2p | grep -Eq '  start      done, then refresh$' ||
+  grep -Eq '  start      done, then refresh$' <<<"$(sed -n 2p <<<"$out")" ||
     fail "the log does not show the start: $out"
   [ "$(printf '%s\n' "$out" | sed -n 3p)" = "    flags: $trust; $moved" ] ||
     fail "the log does not show task start's notes under its row: $out"

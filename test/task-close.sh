@@ -37,14 +37,17 @@ close_demo() {
 # abc-122-x, that is put away, and t1, its write-up, that is left with the
 # rest.
 close_left_the_rest() {
-  local t left='t2 t3 tx ty' tab=ABC-122 what="ABC-122's write-up"
+  local t left='t2 t3 tx ty' tab=ABC-122 what="ABC-122's write-up" asked=''
   [ "${1:-}" != build ] || left='t1 t2 tx ty' tab=abc-122-x what="ABC-122's build tab"
   for t in $left; do
     ! grep -Eq "^(wait|send|kill|keys|interrupt) $t( |\$)" "$TMP/hc-calls.log" ||
       fail "asked something of $t, which is not $what: $(cat "$TMP/hc-calls.log")"
   done
-  ! grep '^app do ' "$TMP/hc-calls.log" | grep -vqxF "app do tab.close {\"id\":\"tb-$tab\"}" ||
-    fail "asked the app to do more than close $what: $(grep '^app do ' "$TMP/hc-calls.log")"
+  # No line asked of the app, or none but the close: a here-string of no
+  # lines still gives grep -v an empty one.
+  asked=$(grep '^app do ' "$TMP/hc-calls.log")
+  [ -z "$asked" ] || ! grep -vqxF "app do tab.close {\"id\":\"tb-$tab\"}" <<<"$asked" ||
+    fail "asked the app to do more than close $what: $asked"
 }
 
 # Make the step $1, with the status $2 and what comes next $3, ABC-122's
@@ -196,7 +199,7 @@ case_task_start_that_holds_puts_the_write_up_away() {
   ! grep -Eq '^(send|wait|kill) ' "$TMP/hc-calls.log" || fail "task start itself asked an agent something: $(hc_calls)"
   [ "$(curl_count)" = 1 ] || fail "asked Linear $(curl_count) times, not once for the card: $(curl_calls)"
   [ -z "$(changes_sent)" ] || fail "asked Linear to change a held card: $(changes_sent)"
-  ! "$E" task log demo ABC-122 2>/dev/null | grep -q '  start ' || fail "recorded a start for a held card"
+  ! grep -q '  start ' <<<"$("$E" task log demo ABC-122 2>/dev/null)" || fail "recorded a start for a held card"
 
   # A sub-issue was written up in the tab of the card it was sliced from.
   rm -f "$TMP/hc-runs.jsonl"
@@ -285,7 +288,7 @@ case_task_close_ends_the_terminals_with_the_app_closed() {
 send t1 /exit
 get t1 --json
 kill t1' ] || fail "did not send /exit at once, then end the terminal once its shell was back: $(close_order)"
-  ! grep -v '^status' "$TMP/herdr-calls.log" | grep -q . || fail "asked the closed app something: $(cat "$TMP/herdr-calls.log")"
+  ! grep -q . <<<"$(grep -v '^status' "$TMP/herdr-calls.log")" || fail "asked the closed app something: $(cat "$TMP/herdr-calls.log")"
   close_left_the_rest
   case $out in *"ending t1 in herdr-core"*) ;; *) fail "did not say it ended t1: $out" ;; esac
 }
@@ -573,7 +576,7 @@ kill t3' ] || fail "did not send /exit to the build agent at once, wait for its 
 send t3 /exit
 get t3 --json
 kill t3' ] || fail "with the app closed, did not send /exit, then end the build tab's terminal once its shell was back: $(close_order t3)"
-  ! grep -v '^status' "$TMP/herdr-calls.log" | grep -q . || fail "asked the closed app something: $(cat "$TMP/herdr-calls.log")"
+  ! grep -q . <<<"$(grep -v '^status' "$TMP/herdr-calls.log")" || fail "asked the closed app something: $(cat "$TMP/herdr-calls.log")"
   close_left_the_rest build
   [ "$(machine_snapshot)" = "$before" ] || fail "changed a file on the machine with the app closed"
 }
@@ -853,7 +856,7 @@ get t1 --json
 send t1 /exit
 get t1 --json
 kill t1' ] || fail "with the app closed, did not wait for the turn, send /exit, then end the terminal once its shell was back: $(close_order)"
-  ! grep -v '^status' "$TMP/herdr-calls.log" | grep -q . || fail "asked the closed app something: $(cat "$TMP/herdr-calls.log")"
+  ! grep -q . <<<"$(grep -v '^status' "$TMP/herdr-calls.log")" || fail "asked the closed app something: $(cat "$TMP/herdr-calls.log")"
   close_left_the_rest
   # An agent that does not exit.
   rm -f "$TMP/herdr-closed"

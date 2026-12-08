@@ -33,9 +33,11 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
 - **`grep -q` cuts the pipe that feeds it, and `pipefail` then fails the command.**
   `grep -q` stops reading at its first match, so the command writing into the pipe, such as `printf`, is killed as it writes the rest, and under `pipefail` the whole pipe fails though the line was there.
   It fails only now and then, when the writer is still writing as grep exits: 12 of 2000 runs of one test case did.
+  Even a few lines are cut, since bash writes a builtin's output a line at a time: a 4-line answer was cut 3 times in 3000 runs.
   An awk that exits before the end of its input does the same (aa9fbff), and so does `head`.
   Give such a command its text from a here-string, as in `grep -q x <<< "$text"`, or from a file, never from a pipe.
-  (c66ac07)
+  `test/gotchas.sh` fails on each pipe into `grep -q` in the shell code, naming its file and line.
+  (c66ac07, fce0697, 66255e0, fc4bfb9, 4613ae2, 32fe825)
 
 ## jq
 
@@ -69,8 +71,9 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
   hc names the sender of `hc send` by `HC_TERMINAL_ID`, so text sent from a terminal that runs an agent, such as a Brainstorm chat's, reaches a Claude Code session as `<hc from="t6">/exit</hc>`, which it takes for words.
   `task close` run from a chat never ended the session it closed: the agent answered that it could not end its own session, and the close waited 30 seconds for nothing.
   It works from a plain herdr-core terminal, as the close that `task start` starts runs, so it passes until an agent runs it.
-  Send text that has to be read as a command, such as `/exit` or a line typed into a tab's shell, with `hc_send_command` in `cli/lib/common.sh`, which drops `HC_TERMINAL_ID`, and keep `hc_cmd send` for a message in words.
-  (ef9df1b)
+  `task answer` run from an Orchestrate chat, or from a shell tab, gave the agent the human's answer as another terminal's message, not as typed in its tab.
+  Send text that has to arrive as typed, such as `/exit`, a line typed into a tab's shell or the human's answer, with `hc_send_command` in `cli/lib/common.sh`, which drops `HC_TERMINAL_ID`, and keep `hc_cmd send` for a message in words from ocnus itself.
+  (ef9df1b, 8b40605)
 
 - **hc takes a terminal's name of 32 characters at most.**
   `hc run --name` refuses a longer name, or one with other characters than a-z, 0-9, `-`, `_` and `.`, so a name built from a card's ID or a space's name works for a short one and fails for a long one, and what it was to start never starts.

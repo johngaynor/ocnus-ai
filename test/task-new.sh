@@ -7,6 +7,10 @@
 # What the task areas share.
 # shellcheck source=/dev/null
 . "${BASH_SOURCE[0]%/*}/shared/task.sh"
+# And what the Linear areas share, for the change task new --quick sends:
+# sent_body, fresh_answers, question_cost, REJECTED.
+# shellcheck source=/dev/null
+. "${BASH_SOURCE[0]%/*}/shared/linear.sh"
 
 # --- tasks: writing a card up -----------------------------------------------
 
@@ -29,7 +33,7 @@ case_task_new_starts_an_agent() {
     case $call in *"$want"*) ;; *) fail "the first message does not mention '$want': $call" ;; esac
   done
   case $call in *"{card}"* | *"{space}"*) fail "a placeholder was left in the first message: $call" ;; esac
-  sed '$d' "$TMP/herdr-calls.log" | grep -qF "do space.new {\"name\":\"demo\",\"folder\":\"$P/demo\"}" ||
+  grep -qF "do space.new {\"name\":\"demo\",\"folder\":\"$P/demo\"}" <<<"$(sed '$d' "$TMP/herdr-calls.log")" ||
     fail "did not make the space before the tab: $(cat "$TMP/herdr-calls.log")"
   # The app opened the tab, so herdr-core starts no agent of its own, and the
   # tab's terminal, which tab.new names, gets ocnus's labels once.
@@ -281,8 +285,8 @@ case_task_new_starts_in_herdr_core() {
   for want in ocnus.space=demo ocnus.card=ABC-122 ocnus.tab=ABC-122; do
     [ "$(hc_run_label "${want%%=*}")" = "${want#*=}" ] || fail "no label $want: $opts"
   done
-  hc_run_label herdr.space | grep -Eqx "sp$HEX32" || fail "herdr.space is not an id of Herdr's form: $opts"
-  hc_run_label herdr.tab | grep -Eqx "tb$HEX32" || fail "herdr.tab is not an id of Herdr's form: $opts"
+  grep -Eqx "sp$HEX32" <<<"$(hc_run_label herdr.space)" || fail "herdr.space is not an id of Herdr's form: $opts"
+  grep -Eqx "tb$HEX32" <<<"$(hc_run_label herdr.tab)" || fail "herdr.tab is not an id of Herdr's form: $opts"
   # The wrapper Herdr's tab.new puts around an argv, then env's words, the
   # harness, its profile's flags, the settings and the first message, as
   # case_task_new_starts_an_agent has them.
@@ -371,12 +375,12 @@ case_task_new_reuses_the_spaces_herdr_id() {
   "$E" task new demo ABC-123 >/dev/null || fail "task new exited non-zero"
   [ "$(hc_run_label herdr.space)" = "$mine" ] ||
     fail "did not take the Herdr space of the terminal labelled for demo: $(hc_run_label herdr.space)"
-  hc_calls | grep -qx 'ls --json --label ocnus.space=demo' || fail "did not ask for demo's terminals by label: $(hc_calls)"
+  grep -qx 'ls --json --label ocnus.space=demo' <<<"$(hc_calls)" || fail "did not ask for demo's terminals by label: $(hc_calls)"
   # With none, the id is a new one.
   rm "$TMP/hc-ls.json"
   "$E" task new demo ABC-124 >/dev/null || fail "task new exited non-zero"
   case $(hc_run_label herdr.space) in "$mine" | "$inside" | "$near" | "$other") fail "reused an id with no terminals" ;; esac
-  hc_run_label herdr.space | grep -Eqx "sp$HEX32" || fail "the new herdr.space is not of Herdr's form: $(hc_run_label herdr.space)"
+  grep -Eqx "sp$HEX32" <<<"$(hc_run_label herdr.space)" || fail "the new herdr.space is not of Herdr's form: $(hc_run_label herdr.space)"
 }
 
 # herdr-core stopped: task new starts it, then goes on, with the app open or
@@ -384,7 +388,7 @@ case_task_new_reuses_the_spaces_herdr_id() {
 case_task_new_starts_herdr_core() {
   card_demo; : > "$TMP/core-stopped"
   out=$("$E" task new demo ABC-122 2>"$TMP/err") || fail "task new exited non-zero: $(cat "$TMP/err")"
-  hc_calls | grep -qx 'server start' || fail "did not start herdr-core: $(hc_calls)"
+  grep -qx 'server start' <<<"$(hc_calls)" || fail "did not start herdr-core: $(hc_calls)"
   [ ! -e "$TMP/core-stopped" ] || fail "herdr-core is still stopped"
   [ "$(tab_calls)" = 1 ] || fail "opened no tab once herdr-core was started"
   case $out in *"Started herdr-core"*) ;; *) fail "did not say it started herdr-core: $out" ;; esac
@@ -749,18 +753,21 @@ new_row() { "$E" task log demo "$1" --json | jq -r --arg f "$2" '[.steps[] | sel
 # The new row says which path task new took and what decided it, in the
 # log under the row and in --json: the card's Flow label, --quick, or
 # neither. A quick label outside the Flow group, or another label in it,
-# decides nothing. With the labels read, the row has no flags.
+# decides nothing. --quick on a card with no Flow label puts the quick label
+# on it, which the summary says too. With the labels read, the row has no
+# flags.
 case_task_new_says_on_its_row_what_decided_the_path() {
   card_demo
   local card want summary
   linear_has_card ABC-1 X feat
   for card in ABC-1 ABC-2 ABC-3 ABC-4 ABC-5 ABC-6; do
     case $card in
-      ABC-1) linear_answers "$(card_answer ABC-1 X feat '' quick)" ;;
-      ABC-2 | ABC-3) linear_answers "$(card_answer "$card" X feat)" ;;
-      ABC-4) linear_answers "$(card_answer ABC-4 X feat '' quick)" ;;
-      ABC-5) linear_answers '{"data":{"issues":{"nodes":[{"identifier":"ABC-5","title":"X","labels":{"nodes":[{"name":"quick","parent":null},{"name":"quick","parent":{"name":"Speed"}}]},"parent":null}]}}}' ;;
-      ABC-6) linear_answers "$(card_answer ABC-6 X feat '' slow)" ;;
+      ABC-1) fresh_answers "$(card_answer ABC-1 X feat '' quick)" ;;
+      ABC-2) fresh_answers "$(card_answer ABC-2 X feat)" "$(flow_read ABC-2)" "$(flow_saved '{"name":"quick","parent":{"name":"Flow"}}')" ;;
+      ABC-3) fresh_answers "$(card_answer ABC-3 X feat)" ;;
+      ABC-4) fresh_answers "$(card_answer ABC-4 X feat '' quick)" ;;
+      ABC-5) fresh_answers '{"data":{"issues":{"nodes":[{"identifier":"ABC-5","title":"X","labels":{"nodes":[{"name":"quick","parent":null},{"name":"quick","parent":{"name":"Speed"}}]},"parent":null}]}}}' ;;
+      ABC-6) fresh_answers "$(card_answer ABC-6 X feat '' slow)" ;;
     esac
     case $card in
       ABC-2 | ABC-4) "$E" task new demo "$card" --quick >/dev/null 2>"$TMP/err" ;;
@@ -768,7 +775,7 @@ case_task_new_says_on_its_row_what_decided_the_path() {
     esac || fail "task new $card exited non-zero: $(cat "$TMP/err")"
     case $card in
       ABC-1) want="Took the quick path, since the card's Flow label is quick." ;;
-      ABC-2) want="Took the quick path, since task new was given --quick." ;;
+      ABC-2) want="Took the quick path, since task new was given --quick. Put the quick label of the Flow group on the card." ;;
       ABC-4) want="Took the quick path, since task new was given --quick and the card's Flow label is quick." ;;
       *) want="Took the full write-up, since neither the card's Flow label nor --quick asked for the quick path." ;;
     esac
@@ -791,8 +798,9 @@ case_task_new_says_on_its_row_what_decided_the_path() {
 # When task new could not read the card's labels, its new row says why in
 # its flags: no Linear key saved, a key Linear rejects, or Linear out of
 # reach. The card takes the full write-up then, or the quick path with
-# --quick, as its summary says. With no key saved, the terminal stays as
-# quiet as before: only the row says so.
+# --quick, as its summary says, and with --quick the flags say too that the
+# quick label was not written. With no key saved, the terminal stays as
+# quiet as before, but for --quick: only the row says so.
 case_task_new_says_on_its_row_why_it_could_not_read_the_labels() {
   card_demo
   local out flags
@@ -809,7 +817,7 @@ case_task_new_says_on_its_row_why_it_could_not_read_the_labels() {
   "$E" task new demo ABC-2 --quick >/dev/null 2>&1 || fail "task new --quick exited non-zero with no key saved"
   [ "$(new_row ABC-2 summary)" = "Took the quick path, since task new was given --quick." ] ||
     fail "the row does not say --quick decided it: $(new_row ABC-2 summary)"
-  [ "$(new_row ABC-2 flags)" = "Could not read the card's labels in Linear: no Linear key is saved." ] ||
+  [ "$(new_row ABC-2 flags)" = "Could not read the card's labels in Linear: no Linear key is saved. Did not put the quick label of the Flow group on the card: no Linear key is saved." ] ||
     fail "the --quick row does not say no key is saved: $(new_row ABC-2 flags)"
   saved_key; stub_linear
   linear_answers '{"errors":[{"message":"Authentication required, not authenticated","extensions":{"type":"authentication error"}}]}'
@@ -831,6 +839,158 @@ case_task_new_says_on_its_row_why_it_could_not_read_the_labels() {
   for out in ABC-1 ABC-3 ABC-4; do
     start_logged "$out" || fail "$out did not take the full write-up: $(log_of "$out")"
   done
+}
+
+# What task new --quick says of a quick label it did not write, for the
+# reason $1: on the terminal, for the card $2, and on the card's new row.
+unmarked_note() { printf '  note      did not put the quick label of the Flow group on %s in Linear: %s. It takes the quick path anyway.' "$2" "$1"; }
+unmarked_flag() { printf 'Did not put the quick label of the Flow group on the card: %s.' "$1"; }
+
+# task new --quick on a card with no Flow label puts the quick label of the
+# Flow group on it in Linear, with the saved key, before the tab is asked
+# for: the team's label, added alone, so that nothing comes off. The tab
+# opens on the quick path, with no note on the label, and the new row's
+# summary says the label was put on. Each question is within what Linear
+# allows one to cost (question_cost). A card that has the label already is
+# not changed, whether task new read it there or found it there as it went
+# to put it on.
+case_task_new_quick_puts_the_quick_label_on_the_card() {
+  card_demo
+  local fix='{"id":"abc-fix","name":"fix","parent":{"name":"Type"}}' n cost got
+  linear_has_card ABC-1 X fix
+  linear_answers "$(card_answer ABC-1 X fix)" "$(flow_read ABC-1 "$fix")" \
+    "$(flow_saved '{"name":"fix","parent":{"name":"Type"}},{"name":"quick","parent":{"name":"Flow"}}')"
+  # The stand-in app notes how many changes Linear had been sent when the
+  # tab was asked for.
+  mv "$TMP/bin/herdr-app" "$TMP/bin/herdr-app-stub"
+  cat > "$TMP/bin/herdr-app" <<EOF
+#!/usr/bin/env bash
+[ "\${2:-}" != tab.new ] || grep -c issueUpdate "$TMP/curl-calls.log" > "$TMP/changes-at-tab"
+exec "$TMP/bin/herdr-app-stub" "\$@"
+EOF
+  chmod +x "$TMP/bin/herdr-app"
+  "$E" task new demo ABC-1 --quick >"$TMP/out" 2>&1 || fail "task new --quick exited non-zero: $(cat "$TMP/out")"
+  [ "$(tab_calls)" = 1 ] || fail "expected one tab, got $(tab_calls)"
+  [ "$(last_call | sed 's/^do tab\.new //' | jq -r '.task')" = "$(quick_message ABC-1)" ] ||
+    fail "the first message is not the quick path's: $(last_call)"
+  grep -Eq '  new +done, then quick$' <<< "$(log_of ABC-1)" || fail "the log does not start with quick next: $(log_of ABC-1)"
+  [ "$(curl_count)" = 3 ] || fail "asked Linear $(curl_count) times, not 3: $(curl_calls)"
+  got=$(sent_body 2 | jq -c '.variables | {type, group}' 2>&1)
+  [ "$got" = '{"type":"quick","group":"Flow"}' ] || fail "did not look up the quick label of the Flow group: $(sent_body 2)"
+  got=$(sent_body 3 | jq -c '.variables | {id, input}' 2>&1)
+  [ "$got" = '{"id":"uuid-ABC-1","input":{"addedLabelIds":["abc-quick"]}}' ] ||
+    fail "did not add the quick label alone: $got (all of it: $(sent_body 3))"
+  [ "$(cat "$TMP/changes-at-tab" 2>/dev/null)" = 1 ] ||
+    fail "the label was not written before the tab was asked for: $(cat "$TMP/changes-at-tab" 2>&1)"
+  [ "$(new_row ABC-1 summary)" = "Took the quick path, since task new was given --quick. Put the quick label of the Flow group on the card." ] ||
+    fail "the row does not say the label was put on: $(new_row ABC-1 summary)"
+  [ -z "$(new_row ABC-1 flags)" ] || fail "the row has flags: $(new_row ABC-1 flags)"
+  case $(cat "$TMP/out") in *'did not put the quick label'*) fail "said the label was not written: $(cat "$TMP/out")" ;; esac
+  for n in 2 3; do
+    if ! cost=$(sent_body "$n" | question_cost 2>&1); then
+      fail "could not count what question $n costs: $cost"
+    elif [ "$cost" -gt 10000 ]; then
+      fail "question $n costs $cost points, over Linear's cap of 10000"
+    fi
+  done
+  fresh_answers "$(card_answer ABC-2 X fix '' quick)"
+  "$E" task new demo ABC-2 --quick >/dev/null 2>"$TMP/err" || fail "task new --quick exited non-zero for a card labelled quick: $(cat "$TMP/err")"
+  [ "$(curl_count)" = 1 ] || fail "asked Linear more than for the card, which has the label: $(curl_calls)"
+  fresh_answers "$(card_answer ABC-3 X fix)" "$(flow_read ABC-3 '{"id":"abc-quick","name":"quick","parent":{"name":"Flow"}}')"
+  "$E" task new demo ABC-3 --quick >/dev/null 2>"$TMP/err" || fail "task new --quick exited non-zero: $(cat "$TMP/err")"
+  [ -z "$(changes_sent)" ] || fail "changed a card that had the label by then: $(changes_sent)"
+  [ -z "$(new_row ABC-3 flags)" ] || fail "ABC-3's row has flags: $(new_row ABC-3 flags)"
+  grep -Eq '  new +done, then quick$' <<< "$(log_of ABC-3)" || fail "ABC-3 did not take the quick path: $(log_of ABC-3)"
+}
+
+# When task new --quick cannot put the quick label on the card, the card
+# takes the quick path all the same, and the terminal's note and the new
+# row's flags both say the label was not written, and why: no key saved,
+# when Linear is asked nothing, a key Linear rejects at the change, a key
+# that can only read, Linear out of reach by then, or no quick label in a
+# Flow group, the team's or the workspace's, when they say how to make it.
+# The summary does not say the label was put on.
+case_task_new_quick_starts_when_the_label_cannot_be_written() {
+  card_demo
+  local card why out flags want
+  out=$("$E" task new demo ABC-1 --quick 2>&1) || fail "task new --quick exited non-zero with no key saved: $out"
+  [ "$(curl_count)" = 0 ] || fail "asked Linear with no key saved: $(curl_calls)"
+  case $out in *"$(unmarked_note 'no Linear key is saved' ABC-1)"*) ;; *) fail "did not say the label was not written with no key: $out" ;; esac
+  [ "$(new_row ABC-1 flags)" = "Could not read the card's labels in Linear: no Linear key is saved. $(unmarked_flag 'no Linear key is saved')" ] ||
+    fail "the row does not say the label was not written with no key: $(new_row ABC-1 flags)"
+  linear_has_card ABC-2 X fix
+  for card in ABC-2 ABC-3 ABC-4 ABC-5; do
+    rm -f "$TMP/linear/"*.status "$TMP/linear/exit-from"
+    case $card in
+      ABC-2) fresh_answers "$(card_answer ABC-2 X fix)" "$(flow_read ABC-2)" "$REJECTED"
+             linear_status_at 3 401
+             why='Linear rejected the key' ;;
+      ABC-3) fresh_answers "$(card_answer ABC-3 X fix)" "$(flow_read ABC-3)" "$NO_WRITE"
+             linear_status_at 3 400
+             why='Linear answered with an error: Invalid scope: `write` required' ;;
+      ABC-4) fresh_answers "$(card_answer ABC-4 X fix)" "$(flow_read ABC-4)"
+             linear_gone_from 3
+             why='could not reach Linear (curl: (6) Could not resolve host: api.linear.app)' ;;
+      ABC-5) fresh_answers "$(card_answer ABC-5 X fix)" "$(flow_read ABC-5 '' none)"
+             why="neither team ABC nor the workspace has a quick label in a label group called Flow. Make a label group called Flow with a label called quick in it, among team ABC's labels or the workspace's in Linear's settings" ;;
+    esac
+    : > "$TMP/herdr-calls.log"
+    out=$("$E" task new demo "$card" --quick 2>&1) || fail "task new --quick exited non-zero for $card: $out"
+    [ "$(tab_calls)" = 1 ] || fail "$card: expected one tab, got $(tab_calls)"
+    [ "$(last_call | sed 's/^do tab\.new //' | jq -r '.task')" = "$(quick_message "$card")" ] ||
+      fail "$card: the first message is not the quick path's: $(last_call)"
+    grep -Eq '  new +done, then quick$' <<< "$(log_of "$card")" || fail "$card did not take the quick path: $(log_of "$card")"
+    case $out in *"$(unmarked_note "$why" "$card")"*) ;; *) fail "$card: the note does not say the label was not written, and why: $out" ;; esac
+    flags=$(new_row "$card" flags)
+    [ "$flags" = "$(unmarked_flag "$why")" ] || fail "$card's row does not say the label was not written, and why: $flags"
+    [ "$(new_row "$card" summary)" = "Took the quick path, since task new was given --quick." ] ||
+      fail "$card's row says '$(new_row "$card" summary)'"
+    case $out$flags in *"$KEY"* | *"run this again"*) fail "$card: said the key or advice to run it again: $out $flags" ;; esac
+  done
+  [ "$(curl_count)" = 2 ] || fail "asked Linear $(curl_count) times for a team with no quick label, not twice: $(curl_calls)"
+}
+
+# The first message of the last tab task new opened.
+last_task() { last_call | sed 's/^do tab\.new //' | jq -r '.task'; }
+
+# Once the quick path has been taken for a card labelled quick, a plain
+# task new, as Start runs it, writes the card up in full, whatever its label
+# says, and its new row says why: after a start of the quick path that
+# recorded nothing, as when its tab was closed at once, after the quick step
+# asked and its tab was closed, after it refused the card, and after it
+# handed the card on to the full write-up. So is it by each task new run
+# again before the card is approved, though the write-up's own rows come
+# between. --quick still takes the quick path, and the start of the task the
+# approval makes ends it: the label picks the quick path again.
+case_task_new_writes_up_in_full_a_card_the_quick_path_was_taken_for() {
+  card_demo
+  local card want="Took the full write-up, since the quick path was taken for it already, and only --quick takes it again."
+  linear_has_card ABC-1 X feat '' quick
+  "$E" task new demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
+  [ "$(last_task)" = "$(quick_message ABC-1)" ] || fail "the label did not pick the quick path the first time: $(log_of ABC-1)"
+  for card in ABC-2 ABC-3 ABC-4; do records_row "$card" demo new done quick; done
+  records_row ABC-2 demo quick needs-human ''
+  records_row ABC-3 demo quick failed ''
+  records_row ABC-4 demo quick done define
+  records_row ABC-4 demo define done plan
+  for card in ABC-1 ABC-2 ABC-3 ABC-4; do
+    fresh_answers "$(card_answer "$card" X feat '' quick)"
+    "$E" task new demo "$card" >/dev/null 2>"$TMP/err" || fail "task new $card exited non-zero: $(cat "$TMP/err")"
+    [ "$(last_task)" = "$(first_message "$card")" ] ||
+      fail "$card took the quick path though it was taken already: $(log_of "$card")"
+    [ "$(new_row "$card" summary)" = "$want" ] || fail "$card's new row says '$(new_row "$card" summary)', not '$want'"
+    start_logged "$card" || fail "$card's log does not start the full write-up: $(log_of "$card")"
+  done
+  "$E" task new demo ABC-4 >/dev/null 2>"$TMP/err" || fail "task new run again exited non-zero: $(cat "$TMP/err")"
+  [ "$(last_task)" = "$(first_message ABC-4)" ] ||
+    fail "task new run again before the card was approved took the quick path: $(log_of ABC-4)"
+  "$E" task new demo ABC-4 --quick >/dev/null 2>"$TMP/err" || fail "task new --quick exited non-zero: $(cat "$TMP/err")"
+  [ "$(last_task)" = "$(quick_message ABC-4)" ] || fail "--quick did not take the quick path: $(last_call)"
+  records_row ABC-4 demo quick done start
+  start_recorded ABC-4
+  "$E" task new demo ABC-4 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
+  [ "$(last_task)" = "$(quick_message ABC-4)" ] ||
+    fail "the label did not pick the quick path once the card's task had started: $(log_of ABC-4)"
 }
 
 # A research card has no write-up, so it takes no quick path: task new
@@ -856,7 +1016,10 @@ case_task_new_refuses_the_quick_path_for_a_research_card() {
 
 # The quick label of the Flow group stops a plain task new on a research
 # card as --quick does: before anything is made, naming the label and saying
-# to take it off in Linear, with no tab, no task and no start recorded.
+# to take it off in Linear, with no tab, no task and no start recorded. Once
+# the quick path has been taken for the card, as when it was retyped
+# research after its quick step, the label is set aside, and the card gets
+# the research agent.
 case_task_new_refuses_a_research_card_labelled_quick() {
   research_demo api
   linear_answers "$(card_answer ABC-1 'How are orders exported' research '' quick)"
@@ -870,6 +1033,10 @@ case_task_new_refuses_a_research_card_labelled_quick() {
   [ ! -e "$RT" ] || fail "made the research card's task: $(ls -A "$RT" 2>&1)"
   [ "$(worktrees_of "$API")" = 1 ] || fail "made a worktree: $(git -C "$API" worktree list)"
   ! grep -Eq '  new +done' <<< "$(log_of ABC-1)" || fail "recorded a start: $(log_of ABC-1)"
+  records_row ABC-1 demo quick failed ''
+  out=$("$E" task new demo ABC-1 2>&1) || fail "refused a research card whose quick path was taken: $out"
+  [ "$(new_row ABC-1 summary)" = "Took the research path, since the card is typed research." ] ||
+    fail "did not take the research path once the label was set aside: $(new_row ABC-1 summary)"
 }
 
 # task new --quick starts only with sdlc-quick linked, and says what to run,
@@ -1009,7 +1176,7 @@ new done, then define' ] || fail "the log does not end with build done, then def
 # away.
 case_task_close_throws_away_the_task_of_a_card_handed_back() {
   quick_task_demo api web
-  local out
+  local out asked=''
   commit_in "$BT/api" f.txt 'feat: half of it'
   echo changed > "$BT/api/f.txt"
   echo mine > "$BT/web/untracked.txt"
@@ -1048,8 +1215,9 @@ kill t1' ] || fail "did not wait for the turn, send /exit, wait for the shell, t
     [ "$(git -C "$WEB.origin.git" for-each-ref --format='%(refname)')" = refs/heads/main ] ||
     fail "something was pushed: $(git -C "$API.origin.git" for-each-ref; git -C "$WEB.origin.git" for-each-ref)"
   ! grep -Eq '^(wait|send|kill) t[23]' "$TMP/hc-calls.log" || fail "asked something of the write-up tab, or of another card's: $(hc_calls)"
-  ! grep '^app do ' "$TMP/hc-calls.log" | grep -vqxF 'app do tab.close {"id":"tb-abc-1-x"}' ||
-    fail "asked the app to do more than close the task's tab: $(grep '^app do ' "$TMP/hc-calls.log")"
+  asked=$(grep '^app do ' "$TMP/hc-calls.log")
+  [ -z "$asked" ] || ! grep -vqxF 'app do tab.close {"id":"tb-abc-1-x"}' <<<"$asked" ||
+    fail "asked the app to do more than close the task's tab: $asked"
   out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --task 2>&1) || fail "task close --task exited non-zero with the task gone: $out"
   case $out in *'Nothing to throw away: ABC-1 has no task on this machine'*) ;; *) fail "did not say there is nothing to throw away: $out" ;; esac
   # The approval at the end of the full write-up starts a new task, on a

@@ -207,7 +207,7 @@ case_log_lists_the_spaces_cards_newest_first() {
   printf '%s' "$out" | jq -e . >/dev/null || fail "not JSON: $out"
   j_is .space demo; j_is '[.cards[].card] | join(" ")' 'ABC-3 ABC-2 ABC-1'
   j_is '.cards[0].state' 'waiting on the human'; j_is '.cards[0].status' needs-human
-  j .cards[0].waiting | grep -Eq '^waiting on the human for 2m [0-5][0-9]s$' || fail "wrong waiting line: $(j .cards[0].waiting)"
+  grep -Eq '^waiting on the human for 2m [0-5][0-9]s$' <<<"$(j .cards[0].waiting)" || fail "wrong waiting line: $(j .cards[0].waiting)"
   j_is '.cards[1].state' 'define failed';        j_is '.cards[1].waiting' null
   j_is '.cards[1] | has("waiting")' true
   j_is '.cards[2].state' 'plan done, then breakdown'; j_is '.cards[2].next' breakdown
@@ -216,14 +216,14 @@ case_log_lists_the_spaces_cards_newest_first() {
   [ "$(j '.cards[2].seconds')" -gt 86400 ] 2>/dev/null || fail "ABC-1 has stood there for $(j '.cards[2].seconds') seconds"
   # How long, as the plain list words it. Each time is still running, so one
   # read is not compared with another's.
-  j '.cards[0].for' | grep -Eq '^2m [0-5][0-9]s$' || fail "ABC-3 has stood there for '$(j '.cards[0].for')'"
-  j '.cards[2].for' | grep -Eq '^[0-9]+d [0-9]{2}h$' || fail "ABC-1 has stood there for '$(j '.cards[2].for')'"
+  grep -Eq '^2m [0-5][0-9]s$' <<<"$(j '.cards[0].for')" || fail "ABC-3 has stood there for '$(j '.cards[0].for')'"
+  grep -Eq '^[0-9]+d [0-9]{2}h$' <<<"$(j '.cards[2].for')" || fail "ABC-1 has stood there for '$(j '.cards[2].for')'"
   # The plain list says where each card stands as the JSON does, and that
   # is what the card's own view says.
   local i card
   for i in 0 1 2; do
     card=$(j ".cards[$i].card")
-    printf '%s\n' "$text" | grep -Eq "^$card +$(j ".cards[$i].state") +for " ||
+    grep -Eq "^$card +$(j ".cards[$i].state") +for " <<<"$text" ||
       fail "the plain list does not say $card is '$(j ".cards[$i].state")': $text"
     [ "$("$E" task log demo "$card" --json | jq -r .state)" = "$(j ".cards[$i].state")" ] ||
       fail "$card's own view does not say '$(j ".cards[$i].state")'"
@@ -378,10 +378,10 @@ case_log_shows_a_blocked_agent() {
     j_is "$CARD | .agent.label" "$label"
     j_is "$CARD | .agent.tab" ABC-122
     j_is "$CARD | .state" 'define done, then plan'
-    j "$CARD | .agent.for" | grep -Eq '^2m [0-5][0-9]s$' || fail "the agent has been blocked for '$(j "$CARD | .agent.for")'"
+    grep -Eq '^2m [0-5][0-9]s$' <<<"$(j "$CARD | .agent.for")" || fail "the agent has been blocked for '$(j "$CARD | .agent.for")'"
     [ "$(j "$CARD | .agent.seconds")" -ge 125 ] 2>/dev/null || fail "the agent has been blocked for $(j "$CARD | .agent.seconds") seconds"
     out=$("$E" task log demo ABC-122) || fail "task log for the card exited non-zero"
-    printf '%s\n' "$out" | tail -n 1 | grep -Eq "^    now: $label, for 2m [0-5][0-9]s$" ||
+    grep -Eq "^    now: $label, for 2m [0-5][0-9]s$" <<<"$(tail -n 1 <<<"$out")" ||
       fail "the card's log does not end with what its agent is doing: $out"
     log_has 'define +done, then plan +50s$'
     out=$("$E" task log demo ABC-122 --json) || fail "task log --json for the card exited non-zero"
@@ -413,7 +413,7 @@ case_log_shows_an_agent_that_hit_an_error() {
     log_has '^    waiting on the human for '
     label='agent hit an error'
     [ "$state" = error ] || label=$(blocked_label question)
-    printf '%s\n' "$out" | tail -n 1 | grep -Eq "^    now: $label, for 2m [0-5][0-9]s$" ||
+    grep -Eq "^    now: $label, for 2m [0-5][0-9]s$" <<<"$(tail -n 1 <<<"$out")" ||
       fail "the log of a card waiting on the human does not end with its agent: $out"
     out=$("$E" task log demo --json)
     j_is "$CARD | .state" 'waiting on the human'; j_is "$CARD | .agent.state" "$state"
@@ -487,9 +487,9 @@ case_log_shows_an_agent_that_is_not_running() {
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero"
   j_is .agent.state 'not running'; j_is .agent.tab null; j_is .agent.kind null
   j_is .agent.label 'agent not running'
-  j .agent.for | grep -Eq '^[0-9]+d [0-9]{2}h$' || fail "not running for '$(j .agent.for)'"
+  grep -Eq '^[0-9]+d [0-9]{2}h$' <<<"$(j .agent.for)" || fail "not running for '$(j .agent.for)'"
   out=$("$E" task log demo ABC-122) || fail "task log exited non-zero"
-  printf '%s\n' "$out" | tail -n 1 | grep -Eq '^    now: agent not running, for [0-9]+d [0-9]{2}h$' ||
+  grep -Eq '^    now: agent not running, for [0-9]+d [0-9]{2}h$' <<<"$(tail -n 1 <<<"$out")" ||
     fail "the card's log does not end with its agent: $out"
   # The tab is open, but its shell is in the foreground with no status: the
   # agent has exited, or never started.
@@ -655,7 +655,7 @@ open_then_closed() {
 }
 
 # Does the list in $closed have a line matching the extended regex in $1?
-closed_has() { printf '%s\n' "$closed" | grep -Eq -- "$1" || fail "with the app closed, no line like '$1': $closed"; }
+closed_has() { grep -Eq -- "$1" <<<"$closed" || fail "with the app closed, no line like '$1': $closed"; }
 
 # With the Herdr app closed, each card's agent is read from herdr-core: its
 # terminals labelled with the space, in the tab each one's label names. The
@@ -675,13 +675,13 @@ case_log_reads_agents_from_herdr_core() {
     j_is .agent.state blocked; j_is .agent.kind "${kind:-null}"; j_is .agent.label "$label"
     j_is .agent.tab ABC-122
     out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero"
-    j .agent.for | grep -Eq '^2m [0-5][0-9]s$' || fail "the agent has been blocked for '$(j .agent.for)'"
+    grep -Eq '^2m [0-5][0-9]s$' <<<"$(j .agent.for)" || fail "the agent has been blocked for '$(j .agent.for)'"
     closed_has "^ABC-122 +$label +for \(time\), tokens not recorded$"
     closed_has "^    now: $label, for \(time\)$"
   done
-  hc_calls | grep -qx 'ls --json --label ocnus.space=demo' ||
+  grep -qx 'ls --json --label ocnus.space=demo' <<<"$(hc_calls)" ||
     fail "never asked herdr-core for the space's terminals: $(hc_calls)"
-  ! hc_calls | grep -Eq '(^| )ty( |$)' || fail "asked hc about another space's terminal: $(hc_calls)"
+  ! grep -Eq '(^| )ty( |$)' <<<"$(hc_calls)" || fail "asked hc about another space's terminal: $(hc_calls)"
   # Stopped, or working, as in case_log_shows_an_agent_that_stopped.
   core_terminals ABC-122:t1
   for state in done idle; do
@@ -727,7 +727,7 @@ case_log_reads_agents_from_herdr_core() {
   hc_term t1 working
   open_then_closed ABC-122:t1
   j_is .agent.state 'not running'; j_is .agent.tab null
-  ! hc_calls | grep -Eq '(^| )ty( |$)' || fail "asked hc about another space's terminal: $(hc_calls)"
+  ! grep -Eq '(^| )ty( |$)' <<<"$(hc_calls)" || fail "asked hc about another space's terminal: $(hc_calls)"
 }
 
 # While the Herdr app is open, its tabs in the space are read as well, so an
@@ -742,7 +742,7 @@ case_log_reads_an_unlabelled_tab_while_the_app_is_open() {
   out=$("$E" task log demo) || fail "task log exited non-zero"
   log_has '^ABC-122 +agent waiting on a permission prompt +for 2m [0-5][0-9]s, tokens not recorded$'
   out=$("$E" task log demo ABC-122) || fail "task log for the card exited non-zero"
-  printf '%s\n' "$out" | tail -n 1 | grep -Eq '^    now: agent waiting on a permission prompt, for 2m [0-5][0-9]s$' ||
+  grep -Eq '^    now: agent waiting on a permission prompt, for 2m [0-5][0-9]s$' <<<"$(tail -n 1 <<<"$out")" ||
     fail "the card's log does not end with what its agent is doing: $out"
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero"
   j_is .agent.state blocked; j_is .agent.kind permission; j_is .agent.tab ABC-122
@@ -928,7 +928,7 @@ case_log_shows_a_watched_pull_request_as_today() {
   log=$("$E" task log demo ABC-122)
   json=$("$E" task log demo ABC-122 --json)
   export PATH=$TMP/bin:/usr/bin:/bin
-  printf '%s\n' "$list" | grep -Eq '^ABC-122 +waiting on the human +for ' ||
+  grep -Eq '^ABC-122 +waiting on the human +for ' <<<"$list" ||
     fail "with no jq, the list does not show the card as waiting on the human: $list"
   case $log in *'now:'*) fail "with no jq, the card's log says what its agent is doing: $log" ;; esac
   out=$json; pr_is 'no jq' .agent null

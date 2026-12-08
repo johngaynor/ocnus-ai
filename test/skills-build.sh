@@ -20,7 +20,7 @@ case_build_pushes_nothing() {
 # A build is done only when the tests pass, and review comes after it.
 case_build_is_done_only_when_the_tests_pass() {
   local skill=$REPO/skills/sdlc-build/SKILL.md
-  grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" "$skill" | grep -qx 'next: review' ||
+  grep -qx 'next: review' <<<"$(grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" "$skill")" ||
     fail "sdlc-build does not show its done hand-off with next: review"
   grep -qF 'only when the tests pass' "$skill" ||
     fail "sdlc-build does not say it is done only when the tests pass"

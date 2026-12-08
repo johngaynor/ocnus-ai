@@ -101,7 +101,7 @@ linear_block() {
   for blocker in $blockers; do
     id=$1
     shift
-    if printf '%s\n' "$had" | grep -qxF -- "$id"; then
+    if grep -qxF -- "$id" <<<"$had"; then
       say "$card is blocked by $blocker already"
       continue
     fi

@@ -157,7 +157,7 @@ report_demo() {
   host_tool 1 date "$NOW"
 }
 # Fail unless the report $1 has the line $2.
-has_line() { printf '%s\n' "$1" | grep -qxF -- "$2" || fail "no line '$2' in: $1"; }
+has_line() { grep -qxF -- "$2" <<<"$1" || fail "no line '$2' in: $1"; }
 
 # --- the work, by step, phase and repo --------------------------------------
 

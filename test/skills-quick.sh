@@ -1,6 +1,7 @@
-# Tests for the quick path: sdlc-quick and the task-quick prompt, define's
-# offer of the quick path, the short sections that define and plan replace,
-# and the build step's stop on a quick card that outgrows its Plan.
+# Tests for the quick path: sdlc-quick and the task-quick prompt, define
+# handing no card on to it, the Flow label no step skill changes, the short
+# sections that define and plan replace, and the build step's stop on a
+# quick card that outgrows its Plan.
 # No agent runs here: these only read the text. Sourced by test/run.sh.
 
 # What the skills areas share.
@@ -102,29 +103,38 @@ case_quick_hands_a_card_that_fails_a_test_on_to_define() {
 }
 
 # A card the quick step refuses, as one with a Specification already or one
-# typed research, is started again with a plain task new, which takes the
-# quick path again while the card has the quick label of the Flow group. So
-# each of the two rows says to take that label off in Linear first.
-case_quick_says_to_take_the_quick_label_off_before_starting_again() {
-  local text row
+# typed research, is started again with a plain task new, which sets the
+# card's quick label of the Flow group aside once a quick step has run, until
+# the card's task starts. So each of the two rows says to start it so, and
+# neither asks the human to take the label off in Linear.
+case_quick_says_a_plain_task_new_sets_the_quick_label_aside() {
+  local text row line
   text=$(quick_skill)
   [ -n "$text" ] || { fail "there is no skills/sdlc-quick/SKILL.md"; return; }
   for row in '| The card is typed `research` |' '| The card has a Specification, a Plan or a Breakdown already |'; do
-    case $(grep -F -- "$row" <<< "$text") in
-      *'take its `quick` label off in Linear'*'without `--quick`'*) ;;
-      *) fail "sdlc-quick's row '$row' does not say to take the quick label off in Linear before starting the card again" ;;
+    line=$(grep -F -- "$row" <<< "$text")
+    case $line in
+      *'without `--quick`'*'sets the card'"'"'s `quick` label aside until the card'"'"'s task starts'*) ;;
+      *) fail "sdlc-quick's row '$row' does not say a plain task new sets the quick label aside" ;;
     esac
+    case $line in *'label off'*) fail "sdlc-quick's row '$row' still says to take the quick label off" ;; esac
   done
 }
 
 # It asks the human one question, an approval, with three answers, and its
-# options line is the only one it shows but the shared block's. Approve and
-# start hands on to start, the full write-up to define, and a change rewrites
-# a section in its place, applies the tests again and asks again.
+# options line is the only one it shows but the shared block's. It gives the
+# short sections with it, in its message, so that the human approves from
+# them without opening Linear. Approve and start hands on to start, the full
+# write-up to define, and a change rewrites a section in its place, applies
+# the tests again and asks again.
 case_quick_asks_the_human_once_with_three_answers() {
   local text row want
   text=$(quick_skill)
   [ -n "$text" ] || { fail "there is no skills/sdlc-quick/SKILL.md"; return; }
+  for want in 'Give the human what they approve from, without opening Linear: the type, the Specification and the Plan, as they are on the card' \
+      'end your message with the sections and, below them, the block the command printed'; do
+    case $text in *"$want"*) ;; *) fail "sdlc-quick does not say, of the question it asks: $want" ;; esac
+  done
   case $text in
     *"ocnus task handoff <space> <card ID> <<'EOF'"$'\n'"step: quick"$'\n'"status: needs-human"$'\n'*$'\n'"question: Approve <card ID> on the quick path, and start its build phase?"$'\n'"options: approve and start | take the full write-up instead | change something"$'\n'"EOF"*) ;;
     *) fail "sdlc-quick does not show the needs-human block it asks with" ;;
@@ -148,6 +158,28 @@ case_quick_asks_the_human_once_with_three_answers() {
     case $row in *"$want"*) ;; *) fail "a change does not say: $want: $row" ;; esac
   done
   case $row in *'apply the quick tests again'*'ask again'*) ;; *) fail "a change is not followed by the question again: $row" ;; esac
+}
+
+# The human chooses the quick path, by the card's quick label in the Flow
+# group or by task new --quick, so no step skill sets, changes or removes the
+# label. sdlc-quick's description names both ways in, and the skill says it
+# never changes the label, also when the card goes on to the full write-up,
+# which keeps the label. No skill gives linear new's --flow, which makes a
+# card with it.
+case_quick_leaves_the_flow_label_as_it_is() {
+  local text skills
+  text=$(quick_skill)
+  [ -n "$text" ] || { fail "there is no skills/sdlc-quick/SKILL.md"; return; }
+  case $(profile_field "$REPO/skills/sdlc-quick/SKILL.md" description) in
+    *'--quick`'*'the `quick` label of the `Flow` group'*) ;;
+    *) fail "sdlc-quick's description does not name --quick and the quick label of the Flow group" ;;
+  esac
+  case $(tr '\n' ' ' <<< "$text") in
+    *"**Leave the card's Flow label as it is.** Never set, change or remove its label in the \`Flow\` group"*'also when the card goes on to the full write-up'*) ;;
+    *) fail "sdlc-quick does not say it never sets, changes or removes the card's Flow label, also when the card goes on to the full write-up" ;;
+  esac
+  skills=$(grep -l -F -- '--flow' "$REPO"/skills/*/SKILL.md 2>/dev/null | sed "s|^$REPO/||")
+  [ -z "$skills" ] || fail "a skill gives --flow, which sets a card's Flow label: $skills"
 }
 
 # The full write-up that follows the quick step replaces the short sections
@@ -190,82 +222,41 @@ case_task_quick_prompt_drives_the_quick_path() {
 # lines that open with a test's name in bold.
 quick_tests_of() { grep -E '^[1-5]\. \*\*[^*]+\.\*\* ' "$REPO/skills/$1/SKILL.md" 2>/dev/null; }
 
-# What sdlc-define says before it sets the type, on one line: its Before you
-# write anything section, down to the heading of Set the type.
-define_before_the_type() {
-  sed -n '/^## Before you write anything$/,/^## 1\. Set the type$/p' "$REPO/skills/sdlc-define/SKILL.md" 2>/dev/null | tr '\n' ' '
+# The lines of the docs, the glossary among them, that say define hands a
+# card on to the quick step, or offers it the quick path: define judging that
+# a card looks quick or small enough, define handing it on, or the quick path
+# offered, with the file and line of each.
+docs_on_defines_offer() {
+  grep -rn -i -E 'define hand(s|ed)|offer(s|ing)? the quick path|looks (quick|small enough)' \
+    "$ROOT/guide" "$ROOT/herdr/guide" "$ROOT/GLOSSARY.md" 2>/dev/null | sed "s|^$ROOT/||"
 }
 
-# sdlc-define offers the quick path on a card started without --quick. A card
-# looks quick by the five quick tests, which it lists as sdlc-quick does, word
-# for word, and judges from the card's text and the space's doc, reading no
-# code: a test left in doubt is not passed. It hands such a card on to the
-# quick step with next: quick, in a block it shows, whose summary says why
-# the card looks quick, before it sets the type, so in Before you write
-# anything, and changes nothing on the card. The human's one question is then
-# the quick step's, whatever the breakdown approval says: sdlc-quick gives
-# the short sections with it, in its message, and its three answers are the
-# ones case_quick_asks_the_human_once_with_three_answers pins. The first
-# message of task new says what quick is, that sdlc-quick always asks the
-# human, and to run task start once it hands off with next: start.
-case_define_hands_a_card_that_looks_quick_on_to_the_quick_step() {
-  local skill=$REPO/skills/sdlc-define/SKILL.md prompt=$REPO/prompts/task-new.md text before tests want
+# A card takes the quick path only by its quick label in the Flow group or by
+# task new --quick, which the human sets before its run starts, so sdlc-define
+# hands no card on to the quick step, nor to the research step: a card that
+# comes to it gets the full write-up, however small it looks. So define has
+# no quick tests of its own, no The quick path part and no block with next:
+# quick, and says it hands no card on to either step. The first message of
+# task new, which starts define, names neither quick nor sdlc-quick, and no
+# doc or glossary line says define hands a card on to the quick step.
+case_define_hands_no_card_on_to_the_quick_or_research_step() {
+  local skill=$REPO/skills/sdlc-define/SKILL.md prompt=$REPO/prompts/task-new.md text docs
   [ -f "$skill" ] || { fail "there is no skills/sdlc-define/SKILL.md"; return; }
-  text=$(cat "$skill")
-  tests=$(quick_tests_of sdlc-quick)
-  [ "$(grep -c '' <<< "$tests")" = 5 ] || { fail "sdlc-quick does not list its five quick tests, a numbered line each: $tests"; return; }
-  [ "$(quick_tests_of sdlc-define)" = "$tests" ] ||
-    fail "sdlc-define does not name the five quick tests as sdlc-quick lists them: $(quick_tests_of sdlc-define)"
+  text=$(tr '\n' ' ' < "$skill")
+  ! grep -q '^next: quick$' "$skill" || fail "sdlc-define still shows a block with next: quick"
+  ! grep -q '^#* *The quick path$' "$skill" || fail "sdlc-define still has The quick path"
+  [ -z "$(quick_tests_of sdlc-define)" ] || fail "sdlc-define still lists quick tests: $(quick_tests_of sdlc-define)"
+  case $text in *'looks quick'* | *'Offer the quick path'*) fail "sdlc-define still judges whether a card looks quick, or offers the quick path" ;; esac
   case $text in
-    *"ocnus task handoff <space> <card ID> <<'EOF'"$'\n'"step: define"$'\n'"status: done"$'\n'"next: quick"$'\n'"summary: <card ID> looks quick: <why, by the five quick tests>. It goes on to the quick path."$'\n'"EOF"*) ;;
-    *) fail "sdlc-define does not show the block that hands a card that looks quick on to the quick step, saying why it looks quick" ;;
+    *'Define hands no card on to the quick step or to the research step, however small the card looks'*"A card's path is set before its run starts"*) ;;
+    *) fail "sdlc-define does not say it hands no card on to the quick step or the research step, since a card's path is set before its run starts" ;;
   esac
-  [ "$(grep -c '^next: quick$' "$skill")" = 1 ] || fail "sdlc-define shows next: quick $(grep -c '^next: quick$' "$skill") times, not once"
-  before=$(define_before_the_type)
-  for want in 'step: define status: done next: quick' 'See whether the card looks quick' \
-      "The one question the human answers is then the quick step's: it carries the short sections, and their approval there both takes the quick path and approves the card" \
-      'A card looks quick when it passes all five quick tests' \
-      "Judge them from what you have read by now, the card's text and the space's doc, and read no code for it" \
-      'the quick step reads the code and applies the tests again' \
-      'When what you have read leaves a test in doubt, the card does not look quick' \
-      'Hand a card that looks quick on before you set its type, and change nothing on the card' \
-      'The step that follows is the quick step: go straight on with the `sdlc-quick` skill, in this session' \
-      'It always asks the human to approve the card, whatever the breakdown approval says: no setting approves a quick card'; do
-    case $before in *"$want"*) ;; *) fail "sdlc-define does not say, before it sets the type: $want" ;; esac
-  done
-  for want in 'Give the human what they approve from, without opening Linear: the type, the Specification and the Plan, as they are on the card' \
-      'end your message with the sections and, below them, the block the command printed'; do
-    case $(quick_skill) in *"$want"*) ;; *) fail "sdlc-quick does not say, of the question it asks: $want" ;; esac
-  done
-  for want in '`quick` is the sdlc-quick skill, which always asks me to approve the card itself' \
-      'sdlc-define hands a card that looks small enough on to the quick path, with `next: quick`' \
-      'No setting approves a quick card: sdlc-quick always asks me, and waits for my answer, whatever the breakdown approval says' \
-      'When sdlc-quick hands off with `next: start`, I have approved the card: run `ocnus task start {space} {card}` yourself, once, as soon as that hand-off is recorded'; do
-    grep -qF -- "$want" "$prompt" || fail "the task-new prompt does not say: $want"
-  done
-}
-
-# Define offers the quick path once, and only on a card with nothing written
-# up yet. In a session that has run sdlc-quick the quick path has ended for
-# the card, because the quick step refused it or the human took the full
-# write-up instead, so define hands nothing on and writes the card up as it
-# does without the offer. So does it for a card that does not look quick, and
-# for one with a section already, which the quick step would refuse. The
-# first message of task new says to go on with sdlc-define, which writes the
-# card up in full, once sdlc-quick hands off with next: define.
-case_define_offers_the_quick_path_once() {
-  local prompt=$REPO/prompts/task-new.md before want
-  before=$(define_before_the_type)
-  [ -n "$before" ] || { fail "sdlc-define has no Before you write anything section above Set the type"; return; }
-  for want in 'Offer the quick path once, and only on a card that has nothing written up yet' \
-      '**The card has a Specification, a Plan or a Breakdown section.** It was written up before, and the quick step refuses such a card. Hand nothing on.' \
-      '**This session has run the `sdlc-quick` skill.** The quick path has ended for the card: the quick step refused it, or the human took the full write-up instead.' \
-      'Hand nothing on in a session that has run the `sdlc-quick` skill: define the card as the sections below say, without offering the quick path again' \
-      'the card does not look quick: define it as the sections below say'; do
-    case $before in *"$want"*) ;; *) fail "sdlc-define does not say, before it sets the type: $want" ;; esac
-  done
-  grep -qF -- 'When sdlc-quick hands off with `next: define`, the card gets the full write-up instead: go on with sdlc-define, which writes the card up in full without offering the quick path again' "$prompt" ||
-    fail "the task-new prompt does not say to go on with sdlc-define, which writes the card up in full, after sdlc-quick's next: define"
+  [ -f "$prompt" ] || { fail "there is no prompts/task-new.md"; return; }
+  ! grep -qF 'sdlc-quick' "$prompt" || fail "the task-new prompt still names sdlc-quick: $(grep -nF 'sdlc-quick' "$prompt")"
+  ! grep -qF '`quick`' "$prompt" || fail "the task-new prompt still names the quick step: $(grep -nF '`quick`' "$prompt")"
+  [ -f "$ROOT/guide/tasks/quick-cards.md" ] && [ -f "$ROOT/GLOSSARY.md" ] || { fail "there is no guide/tasks/quick-cards.md or GLOSSARY.md to read"; return; }
+  docs=$(docs_on_defines_offer)
+  [ -z "$docs" ] || fail "the docs still say define hands a card on to the quick step: $docs"
 }
 
 # sdlc-build's part on a quick card that outgrows its Plan: from its heading
@@ -364,9 +355,8 @@ case_build_hands_a_quick_card_back_for_the_full_write_up() {
 # short sections too, without asking, though another session wrote them:
 # define the Specification and plan the Plan, each telling the card by its
 # log, where the row just before the run's start is build done, then define.
-# Define offers no quick path then: it hands nothing on for such a card.
 case_define_and_plan_replace_the_quick_sections_of_a_card_sent_back() {
-  local skill text before
+  local skill text
   for skill in sdlc-define sdlc-plan; do
     text=$(tr '\n' ' ' < "$REPO/skills/$skill/SKILL.md")
     case $text in
@@ -374,9 +364,4 @@ case_define_and_plan_replace_the_quick_sections_of_a_card_sent_back() {
       *) fail "$skill does not replace, without asking, the short section of a quick card its build step sent back, told by its log" ;;
     esac
   done
-  before=$(define_before_the_type)
-  case $before in
-    *'Offer the quick path once'*"**The card's build step sent it back for the full write-up.** In \`ocnus task log <space> <card ID>\`, the row just before this run's start, the last \`new\` row, is \`build\` \`done, then define\`."*'Hand nothing on: define the card as the sections below say, without offering the quick path again.'*) ;;
-    *) fail "sdlc-define does not say, before it sets the type, that it offers no quick path on a card its build step sent back" ;;
-  esac
 }

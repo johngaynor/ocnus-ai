@@ -98,9 +98,9 @@ ABC-100's merge is recorded in 'demo': none of its slices is open" ] || fail "di
     *) fail "ABC-100's merge does not name its last slice: $(q "select summary from handoffs where card = 'ABC-100'")" ;;
   esac
   out=$("$E" task log demo 2>&1)
-  printf '%s\n' "$out" | grep -Eq '^ABC-100 +merged +for ' || fail "the log does not show ABC-100 as merged: $out"
+  grep -Eq '^ABC-100 +merged +for ' <<<"$out" || fail "the log does not show ABC-100 as merged: $out"
   out=$("$E" task log demo ABC-100 2>&1)
-  printf '%s\n' "$out" | grep -Eq '^[0-9TZ:-]+  merged +its last slice merged$' ||
+  grep -Eq '^[0-9TZ:-]+  merged +its last slice merged$' <<<"$out" ||
     fail "ABC-100's log does not show its merge, with no time of its own: $out"
   [ "$(jq -r '.state' <<< "$("$E" task log demo ABC-100 --json)")" = merged ] ||
     fail "ABC-100's JSON does not stand at merged: $("$E" task log demo ABC-100 --json)"
@@ -122,7 +122,7 @@ case_handoff_records_no_merge_of_a_sliced_card_with_a_slice_open() {
         '{"ABC-123":"Ready to Deploy","ABC-122":"Code Review"}')" \
       "$(moved_answer "$([ "$map" = ABC ] && echo 'Ready to Deploy' || echo Done)" "$LONG_STATUSES")"
     out=$(hand "$MERGE_BLOCK" 2>"$TMP/err") || fail "task handoff exited non-zero with $map mapped: $(cat "$TMP/err")"
-    ! changes_sent | grep -qF 'id-ABC-100' || fail "moved the parent of an open slice with $map mapped: $(changes_sent)"
+    ! grep -qF 'id-ABC-100' <<<"$(changes_sent)" || fail "moved the parent of an open slice with $map mapped: $(changes_sent)"
     grep -qxF 'ABC-100 stays in In Progress: 1 of its 2 slices is still open (ABC-123)' "$TMP/err" ||
       fail "did not say which slice is open with $map mapped: $(cat "$TMP/err")"
     [ "$(q "select count(*) from handoffs where card = 'ABC-100'")" = 0 ] ||
@@ -265,7 +265,7 @@ case_handoff_moves_the_card_when_the_write_up_asks_for_approval() {
   [ "$(cat "$TMP/err")" = 'ABC-122 moved to Needs Approval in Linear (it was Backlog)' ] ||
     fail "did not say the card moved to Needs Approval: $(cat "$TMP/err")"
   [ "$(curl_count)" = 2 ] || fail "asked Linear $(curl_count) times, not 2: $(curl_calls)"
-  ! curl_calls | head -n 1 | grep -qF 'children' || fail "asked Linear for sub-issues the card does not have yet: $(curl_calls | head -n 1)"
+  ! grep -qF 'children' <<<"$(curl_calls | head -n 1)" || fail "asked Linear for sub-issues the card does not have yet: $(curl_calls | head -n 1)"
   case $(changes_sent) in
     *'"id":"id-ABC-122"'*'"stateId":"g-approval"'*) ;;
     *) fail "did not move the card to Needs Approval: $(changes_sent)" ;;
