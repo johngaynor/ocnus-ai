@@ -479,7 +479,7 @@ case_task_restart_refuses_a_bad_line() {
   restart_demo
   local args out
   for args in '' 'ABC-122 ABC-123' 'ABC-122 --focus' 'ABC-122 --in-tab=review' 'not-a-card' \
-    'ABC-122 --picked-up=mac-a' 'ABC-122 --in-tab --picked-up=mac-a' 'ABC-122 --in-tab=build --picked-up=mac-a' \
+    'ABC-122 --picked-up=mac-a' 'ABC-122 --in-tab --picked-up=mac-a' \
     "ABC-122 --in-tab=write-up '--picked-up=mac a'" 'ABC-122 --in-tab=write-up --picked-up='; do
     eval "set -- $args"
     : > "$TMP/herdr-calls.log"

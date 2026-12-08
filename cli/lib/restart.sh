@@ -61,8 +61,8 @@
 #
 # The tab `task pickup` opens for a card picked up from another machine
 # runs `task restart --in-tab=write-up --picked-up=<that machine>`, or
-# --in-tab=research for a research card, in the task the pickup made for it
-# (handover.sh). Its fresh session is the card's first on this machine, so
+# --in-tab=research for a research card, or --in-tab=build for a card in its
+# build phase, in the task the pickup made for it (handover.sh). Its fresh session is the card's first on this machine, so
 # no session recorded here is asked for (resume_find, with picked-up), and
 # its carry-on part opens with task-pickup.md, which names the machine the
 # card came from, in place of task-restart.md's shared part.
@@ -318,12 +318,12 @@ task_restart() {
   card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
   low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
   if [ "$intab" = 1 ]; then
-    [ -z "$from" ] || [ "$kind" = write-up ] || [ "$kind" = research ] ||
-      die "task restart --picked-up starts a card's write-up or research session alone, so it goes with --in-tab=write-up or --in-tab=research. $RESTART_USAGE"
+    [ -z "$from" ] || [ -n "$kind" ] ||
+      die "task restart --picked-up starts the session of the phase the pickup found the card in, so it goes with --in-tab=write-up, --in-tab=research or --in-tab=build. $RESTART_USAGE"
     restart_in_tab "$name" "$card" "$dir" "$kind" "$from"
     return
   fi
-  [ -z "$from" ] || die "task restart --picked-up is for the tab task pickup opens, so it goes with --in-tab=write-up or --in-tab=research. $RESTART_USAGE"
+  [ -z "$from" ] || die "task restart --picked-up is for the tab task pickup opens, so it goes with --in-tab=write-up, --in-tab=research or --in-tab=build. $RESTART_USAGE"
 
   # What needs no Herdr is checked before herdr-core is asked anything, and
   # all of it before a session is ended.

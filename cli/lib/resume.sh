@@ -87,10 +87,10 @@ resume_folder() {
 # picked-up as $5 too, as the tab `task pickup` opens asks it (restart.sh),
 # the card has just come from another machine, whose sessions it did not
 # bring, so no session recorded here is asked for: the fresh one is the
-# card's first here. Such a card is in its write-up phase, a research
-# card's agent in the task `task pickup` made again for it. A card handed
-# over to another machine, whose latest row here is its handover, is
-# refused either way.
+# card's first here. A research card's agent is in the task `task pickup`
+# made again for it, and a build agent in the build card's, on its branch,
+# found as for any card. A card handed over to another machine, whose latest
+# row here is its handover, is refused either way.
 #   resume_find <space> <card ID, in upper case> <the space's folder> [fresh [picked-up]]
 RESUME_WHY=''
 resume_find() {
@@ -120,10 +120,6 @@ resume_find() {
   kind=$(close_kind "$name" "$card")
   [ "$kind" != build ] || phase=build
   if [ "$picked" = picked-up ]; then
-    [ "$kind" != build ] || {
-      RESUME_WHY="$card's session to start is its build session, and a card picked up from another machine starts in its write-up phase alone, for now."
-      return 1
-    }
     session=''
   else
     newest=$(newest_session "$name" "$card" "$phase") || {
