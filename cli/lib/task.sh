@@ -383,10 +383,14 @@ open_agent_tab() {
 # close.sh), is written up in full as any card is, whatever its Flow label
 # says, in a new write-up tab, and its task is thrown away: once the tab is
 # open, `task close --task` is started for it, detached, as `task start`
-# starts the put-away of a write-up session (start_close). It waits for the turn of the build agent, which ran
-# this, to end. Before anything is opened, the task is checked: one that
-# cannot be thrown away, as when its branch was pushed, stops this, saying
-# why, with nothing changed (discard_task, in finish.sh).
+# starts the put-away of a write-up session (start_close). It waits for the
+# turn of the build agent, which ran this, to end. Before anything is
+# opened, the task is checked: one that cannot be thrown away, as when its
+# branch was pushed, stops this, saying why, with nothing changed
+# (discard_task, in finish.sh). Its Flow label stays set aside until the
+# approval at the end of that write-up starts a new task, so a `task new`
+# run again before then, as when its tab was closed, writes it up in full
+# too, though its latest row is then a new one (handed_back without latest).
 #
 # With --no-focus, the card's tab opens without Herdr showing it, nor the
 # space it is in, and Herdr keeps showing what it shows (open_agent_tab):
@@ -442,7 +446,7 @@ task_new() {
     how="Took the quick path, since task new was given --quick."
     [ "$CARD_FLOW" != quick ] ||
       how="Took the quick path, since task new was given --quick and the card's $FLOW_GROUP label is quick."
-  elif [ "$back" = 1 ]; then
+  elif [ "$back" = 1 ] || handed_back "$name" "$card"; then
     how="Took the full write-up, since its build step handed it back for one."
   elif [ "$CARD_FLOW" = quick ]; then
     skills=$QUICK_SKILLS first=$QUICK_PROMPT kind=quick

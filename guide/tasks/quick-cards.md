@@ -68,6 +68,8 @@ Then put the `quick` label on a card to have `task new` take the quick path for 
 Only the label in the `Flow` group counts: a `quick` label outside it, or in another group, decides nothing.
 
 - **A card its build step handed back for the full write-up** is written up in full by the `task new` that follows, whatever its label says.
+  So is it by each `task new` run again before you approve that write-up, as when its tab was closed: only the task your approval starts ends the hand-back.
+- **A card that has a Specification, a Plan or a Breakdown already** is refused by the quick step, which changes nothing and says to take its `quick` label off in Linear and start it again, for the full write-up: with the label on, `task new` would take the quick path again.
 - **A card typed `research`** with the label is refused, as `--quick` is on it, before anything is made: `task new` names the label and says to take it off in Linear, and changes nothing.
 - **A card that fails a quick test** gets the full write-up, as any card does, and keeps its label.
 - **When `task new` cannot read the card's labels**, with no Linear key saved, a key Linear rejects or Linear out of reach, the label decides nothing, so the card takes the full write-up, or the quick path with `--quick`.

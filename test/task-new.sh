@@ -874,7 +874,10 @@ discard_run() { grep -F "\"ocnus-close-task-$(printf '%s' "$1" | tr '[:upper:]' 
 # is still there. A card whose build step has not handed it back gets no
 # such thing started. The card's quick label in the Flow group does not
 # change that: a card handed back is written up in full whatever its label,
-# and its new row says the hand-back decided it.
+# and its new row says the hand-back decided it. So is it by a task new run
+# again before that write-up is approved, as when its tab was closed, though
+# the latest row is then the first write-up's new row: only the task its
+# approval starts ends the hand-back.
 case_task_new_writes_up_in_full_a_card_its_build_step_handed_back() {
   quick_task_demo api
   local out call run want
@@ -914,6 +917,12 @@ new done, then define' ] || fail "the log does not end with build done, then def
     fail "task new itself removed part of the task: $(ls -A "$BT/api" 2>&1)"
   [ "$(new_row ABC-1 summary)" = "Took the full write-up, since its build step handed it back for one." ] ||
     fail "the new row does not say the hand-back decided the path: $(new_row ABC-1 summary)"
+  : > "$TMP/herdr-calls.log"
+  "$E" task new demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task new run again exited non-zero: $(cat "$TMP/err")"
+  [ "$(grep '^do tab\.new ' "$TMP/herdr-calls.log" | sed 's/^do tab\.new //' | jq -r '.task')" = "$(first_message ABC-1)" ] ||
+    fail "task new run again before the write-up was approved took the quick path: $(log_of ABC-1)"
+  [ "$(new_row ABC-1 summary)" = "Took the full write-up, since its build step handed it back for one." ] ||
+    fail "the second new row does not say the hand-back decided the path: $(new_row ABC-1 summary)"
 }
 
 # `task close --task` waits for the build agent's turn to end, in the tab
