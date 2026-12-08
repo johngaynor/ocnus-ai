@@ -29,6 +29,9 @@ key_given_to_curl() { sed -n 's/^header = "Authorization: \(.*\)"$/\1/p' "$TMP/c
 # does for --write-out '\n%{http_code}'. With $TMP/linear/exit it answers
 # nothing and exits with that code, as curl does when it cannot reach the
 # server; with $TMP/linear/exit-from, it does that from the call it names on.
+# With $TMP/linear/hide-archived.jq, it leaves out of each answer what Linear
+# leaves out of it for the question in --data-binary's body
+# (linear_hides_archived).
 stub_linear() {
   mkdir -p "$TMP/linear"
   cat > "$TMP/bin/curl" <<EOF
@@ -36,6 +39,11 @@ stub_linear() {
 d="$TMP/linear"
 printf '%s\n' "\$*" >> "$TMP/curl-calls.log"
 cat >> "$TMP/curl-stdin.log"
+body=''
+while [ "\$#" -gt 0 ]; do
+  [ "\$1" != --data-binary ] || body=\${2:-}
+  shift
+done
 n=\$(( \$(cat "\$d/count" 2>/dev/null || echo 0) + 1 ))
 echo "\$n" > "\$d/count"
 if [ -f "\$d/exit" ] || { [ -f "\$d/exit-from" ] && [ "\$n" -ge "\$(cat "\$d/exit-from")" ]; }; then
@@ -44,7 +52,12 @@ if [ -f "\$d/exit" ] || { [ -f "\$d/exit-from" ] && [ "\$n" -ge "\$(cat "\$d/exi
 fi
 status=\$(cat "\$d/\$n.status" 2>/dev/null || cat "\$d/status" 2>/dev/null || echo 200)
 while [ ! -f "\$d/\$n.json" ] && [ "\$n" -gt 1 ]; do n=\$((n - 1)); done
-[ ! -f "\$d/\$n.json" ] || cat "\$d/\$n.json"
+if [ -f "\$d/\$n.json" ] && [ -f "\$d/hide-archived.jq" ] &&
+  shown=\$(jq -c --arg body "\$body" -f "\$d/hide-archived.jq" "\$d/\$n.json" 2>/dev/null); then
+  printf '%s\n' "\$shown"
+else
+  [ ! -f "\$d/\$n.json" ] || cat "\$d/\$n.json"
+fi
 printf '\n%s' "\$status"
 EOF
   chmod +x "$TMP/bin/curl"
@@ -550,6 +563,73 @@ closed_page() {
 }
 # Linear's answer to archiving a card.
 ARCHIVED='{"data":{"issueArchive":{"success":true}}}'
+
+# From now on, Linear leaves out what is archived, as the real one does: the
+# stand-in curl (stub_linear) leaves out of an answer's list of cards each
+# card marked archived, unless the question's issues(...) asks for archived
+# cards with includeArchived: true, and out of each card's relations and
+# inverseRelations each relation marked archived, unless that list asks for
+# archived ones. Archiving a card archives its relations with it, so a list
+# of an archived card's relations that does not ask for them is empty, and so
+# is the relation to it in another card's list. archived_in marks them. Call
+# it after whatever starts Linear's answers again, which removes it.
+linear_hides_archived() {
+  mkdir -p "$TMP/linear"
+  cat > "$TMP/linear/hide-archived.jq" <<'EOF'
+def asks($q; $list): $q | test("(^|[^A-Za-z])" + $list + "\\([^)]*includeArchived: *true");
+def archived: type == "object" and .archivedAt != null;
+def hide($list; $keep):
+  if $keep or type != "object" or (.[$list].nodes | type) != "array" then .
+  else .[$list].nodes |= map(select(archived | not)) end;
+def sweep($rel; $inv):
+  if type == "object" then map_values(sweep($rel; $inv)) | hide("relations"; $rel) | hide("inverseRelations"; $inv)
+  elif type == "array" then map(sweep($rel; $inv))
+  else . end;
+(($body | fromjson? | .query? | strings) // "") as $q
+| sweep(asks($q; "relations"); asks($q; "inverseRelations"))
+| if (.data.issues.nodes | type) == "array" and (asks($q; "issues") | not)
+  then .data.issues.nodes |= map(select(archived | not)) else . end
+EOF
+}
+# Linear's answer $1, with the cards $2 and after archived: each of them,
+# wherever the answer has it, is marked archived, and so is each relation
+# that names one of them, at either end: every relation in such a card's own
+# lists, and in another card's, each one whose other card is one of them.
+#   archived_in <answer> <card>...
+archived_in() {
+  local answer=$1
+  shift
+  jq -c --argjson ids "$(printf '%s\n' "$@" | jq -Rcn '[inputs]')" '
+    def marked: . + {archivedAt: "2026-12-08T13:42:00.000Z"};
+    def named: type == "object" and ((.identifier? // null) as $id | any($ids[]; . == $id));
+    def ends($all): .nodes |= map(if type == "object" and ($all or ((.issue // .relatedIssue) | named))
+      then marked else . end);
+    def mark:
+      if type == "array" then map(mark)
+      elif type == "object" then
+        named as $self
+        | map_values(mark)
+        | (if $self then marked else . end)
+        | (if (.relations.nodes | type) == "array" then .relations |= ends($self) else . end)
+        | (if (.inverseRelations.nodes | type) == "array" then .inverseRelations |= ends($self) else . end)
+      else . end;
+    mark' <<< "$answer"
+}
+# Linear's answer $1, with the cards $2 and after in Linear's trash: deleted,
+# which archives them too, as archived_in marks them, and each of them,
+# wherever the answer has it, says it is trashed.
+#   trashed_in <answer> <card>...
+trashed_in() {
+  local answer=$1
+  shift
+  archived_in "$(jq -c --argjson ids "$(printf '%s\n' "$@" | jq -Rcn '[inputs]')" '
+    def mark:
+      if type == "array" then map(mark)
+      elif type == "object" then map_values(mark)
+        | (if (.identifier? // null) as $id | any($ids[]; . == $id) then . + {trashed: true} else . end)
+      else . end;
+    mark' <<< "$answer")" "$@"
+}
 
 # The calls that asked Linear to archive a card, one line each.
 archives_sent() { curl_calls | grep issueArchive || true; }
