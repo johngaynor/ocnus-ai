@@ -75,7 +75,7 @@ case_pr_opens_a_stacked_slice_into_its_base() {
   esac
   grep -qE '^\| A message from `ocnus-merges` says a stacked pull request could not be moved' "$skill" ||
     fail "sdlc-pr's 'If something goes wrong' has no row for a pull request ocnus's watch could not move"
-  grep -qF 'msg="ocnus-merges: $url could not be moved into its default branch once the pull request below it merged: ' "$REPO/cli/lib/stack.sh" ||
+  grep -qF 'msg="ocnus-merges: $url could not be moved into its default branch once the $FORGE_PULL below it merged: ' "$REPO/cli/lib/stack.sh" ||
     fail "ocnus's watch does not send the message sdlc-pr takes up for a pull request it could not move"
 }
 
@@ -185,7 +185,7 @@ case_pr_brings_the_bottom_of_a_stack_on_github_up_to_date() {
   esac
   grep -qE '^\| A message from `ocnus-merges` says the bottom of a stack on GitHub could not be brought up to date' "$skill" ||
     fail "sdlc-pr's 'If something goes wrong' has no row for the bottom of a stack on GitHub"
-  grep -qF 'msg="ocnus-merges: $url is at the bottom of a stack on GitHub, which merges only once it is up to date with its default branch' "$REPO/cli/lib/stack.sh" ||
+  grep -qF 'msg="ocnus-merges: $url is at the bottom of a stack on $FORGE_NAME, which merges only once it is up to date with its default branch' "$REPO/cli/lib/stack.sh" ||
     fail "ocnus's watch does not send the message sdlc-pr takes up for the bottom of a stack on GitHub"
 }
 
@@ -221,7 +221,7 @@ case_build_prompt_asks_when_a_slice_below_was_closed() {
   done
   [ "$(printf '%s\n' "$part" | grep -c -- '^- \*\*')" = 3 ] ||
     fail "the task-build prompt does not say what to do for each of three answers: $(printf '%s\n' "$part" | grep -- '^- \*\*' | cut -c1-80)"
-  sent=$(grep -F 'msg="ocnus-merges: $target, the pull request of $nearunder, ' "$stack") || sent=''
+  sent=$(grep -F 'msg="ocnus-merges: $target, the $FORGE_PULL of $nearunder, ' "$stack") || sent=''
   [ "$(printf '%s\n' "$sent" | grep -c 'was closed without merging\. Stop where you are and ask the human whether to rebuild \$card')" = 2 ] ||
     fail "the stack pass does not send a stop-and-ask message for the slice right above and for one further up: $sent"
   [ "$(printf '%s\n' "$sent" | grep -c "or to cancel it, as this session's first message says\\.\"\$")" = 2 ] ||

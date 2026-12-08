@@ -2,9 +2,10 @@
 # forge. Sourced by cli/ocnus.
 #
 # The code that watches and merges pull requests (merges.sh and asks.sh),
-# records misses and replays them (review.sh), and reads the log's pull
-# request links (trace.sh) asks the forge through the operations here, never
-# the host itself. Each operation is a line that calls the back end of the
+# records misses and replays them (review.sh), reads the log's pull request
+# links (trace.sh), and stacks a slice's pull request on the one below it
+# (stack.sh) asks the forge through the operations here, never the host
+# itself. Each operation is a line that calls the back end of the
 # forge FORGE names, <forge>_<operation>, which sets the operation's FORGE_*
 # results. GitHub's back end, github.sh, is the only one: another host, such
 # as GitLab, is a file of its own beside it, with its own <host>_<operation>
@@ -42,7 +43,9 @@ esac
 
 # What the operations set, each one's results as its contract says.
 FORGE_REPO='' FORGE_WHY='' FORGE_SIGN_IN=0 FORGE_CALL_WHY='' FORGE_MERGE_WHY=''
-FORGE_PULL_REPO='' FORGE_PULL_NUMBER='' FORGE_MERGE_COMMIT=''
+FORGE_RETARGET_WHY='' FORGE_PULL_REPO='' FORGE_PULL_NUMBER='' FORGE_MERGE_COMMIT=''
+FORGE_STACK='' FORGE_BASE='' FORGE_BELOW='' FORGE_STACK_KEPT='' FORGE_STACK_WHY=''
+FORGE_STACK_REFUSED=0
 
 # Whether the forge's tool, FORGE_CLI, is on the PATH, so that the forge can
 # be asked anything.
@@ -91,6 +94,12 @@ forge_pulls() { "${FORGE}_pulls" "$@"; }
 #   forge_merge <a folder for the forge's answers> <id> <URL> <method> <head commit> [stacked]
 forge_merge() { "${FORGE}_merge" "$@"; }
 
+# Move a pull request into another base branch, as the stack pass moves a
+# stacked slice's into its default branch once the slice below has merged
+# (stack.sh). It fails with why in FORGE_RETARGET_WHY.
+#   forge_retarget <URL> <the base branch>
+forge_retarget() { "${FORGE}_retarget" "$@"; }
+
 # A link to a pull request on the forge, whole: it sets FORGE_PULL_REPO to
 # its repo, <owner>/<name>, and FORGE_PULL_NUMBER to its number, and fails
 # for any other text.
@@ -104,3 +113,43 @@ forge_pull() { "${FORGE}_pull" "$@"; }
 # on it.
 #   forge_merge_commit <a file for the forge's answer> <URL>
 forge_merge_commit() { "${FORGE}_merge_commit" "$@"; }
+
+# The ref where the forge keeps the head of a pull request, as it merged it,
+# for a fetch from the repo's origin: stack_finish (stack.sh) brings a
+# worktree in line with it. It prints the ref, and fails for any text that is
+# not a link to a pull request on the forge.
+#   forge_head_ref <URL>
+forge_head_ref() { "${FORGE}_head_ref" "$@"; }
+
+# The forge's stacks of pull requests, in which each goes into the branch of
+# the one below it, and the forge moves each into the default branch as the
+# one below it merges (stack.sh). The pull request is the URL's, and the
+# forge's answer goes into the file given. Each way first empties the results
+# it sets and FORGE_STACK_WHY, and fails with why in FORGE_STACK_WHY, as when
+# the URL is not a pull request on the forge, or the forge cannot be asked or
+# answers with an error:
+#   of       FORGE_STACK is the number of the stack the pull request is in, as
+#            the forge gives it, or empty when it is in none, and FORGE_BASE
+#            the branch it goes into.
+#   below    the newest pull request from the branch given, in any state, in
+#            the pull request's repo: the one below it. FORGE_BELOW is a line
+#            of its number, its URL, its state, open or closed, when it
+#            merged, or - while it has not, the branch it goes into, and its
+#            stack's number, or - when it is in none, a space between each,
+#            or empty when the branch has none.
+#   add      the pull request goes on top of the stack of the one below, given
+#            by its number and its stack's, or in a new stack with it when
+#            that one's stack is -. FORGE_STACK is the stack's number, as the
+#            forge gives it, else the one given. FORGE_STACK_REFUSED is 1
+#            when the forge would not stack it, as where stacks are not turned
+#            on for the repo, or the one below was closed, and 0 when it
+#            failed otherwise, as when the forge could not be asked.
+#   unstack  every pull request that has not merged is taken off the stack
+#            given, as the forge has no call for one alone. FORGE_STACK_KEPT
+#            is the link of each it left in the stack, a line each, as one
+#            queued to merge, or empty.
+#   forge_stacks of <a file for the forge's answer> <URL>
+#   forge_stacks below <a file for the forge's answer> <URL> <branch>
+#   forge_stacks add <a file for the forge's answer> <URL> <the number of the one below> <its stack's number, or ->
+#   forge_stacks unstack <a file for the forge's answer> <URL> <the stack's number>
+forge_stacks() { "${FORGE}_stacks" "$@"; }

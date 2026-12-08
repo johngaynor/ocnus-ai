@@ -3,9 +3,7 @@
 #
 # This is GitHub's back end of the forge layer (forge.sh): each forge_<op>
 # there calls github_<op> here, which sets the operation's FORGE_* results,
-# in ocnus's words, as forge.sh's contract for it says. stack.sh still calls
-# github_pulls, github_pull, github_rest, github_unstack and github_retarget
-# itself, and reads the GITHUB_* values they set.
+# in ocnus's words, as forge.sh's contract for it says.
 #
 # ocnus's watch on the merges (merges.sh) asks GitHub about the pull
 # requests of every card that waits on its merge at once, in one GraphQL call
@@ -42,22 +40,23 @@
 # mutation merges each (github_merge), by that method and only at that
 # commit. The stack pass moves
 # a stacked slice's pull request into its default branch once the slice below
-# has merged (github_retarget).
+# has merged (github_retarget). Once one merges in a stack, its head, as
+# GitHub merged it, is fetched from GitHub's ref for it (github_head_ref).
 #
 # Stacks on GitHub, in which each pull request goes into the branch of the
 # one below it and GitHub moves each into the default branch as the one below
 # it merges, are asked for with GitHub's REST API, as GraphQL cannot make
 # them: `gh api`, with the version of the API that has them (github_rest).
 # The stack pass links a stacked slice's pull request into a stack with the
-# one below it (stack.sh), and `task answer` merges one in a stack with
-# GitHub's asynchronous merge, which GitHub asks for to merge a stacked pull
-# request (github_merge with stacked, by github_merge_async). `task replay`
-# asks it for the commit a miss's pull request merged as
+# one below it (stack.sh, by github_stacks), and `task answer` merges one in
+# a stack with GitHub's asynchronous merge, which GitHub asks for to merge a
+# stacked pull request (github_merge with stacked, by github_merge_async).
+# `task replay` asks it for the commit a miss's pull request merged as
 # (github_merge_commit). `task restack --onto-default`, which rebuilds
 # a slice without the work of a slice below whose pull request was closed
 # without merging, first has GitHub take the slice's pull request off its
-# stack (github_unstack). Nothing else here changes anything on GitHub, and
-# nothing turns on auto-merge.
+# stack (github_stacks, by github_unstack). Nothing else here changes
+# anything on GitHub, and nothing turns on auto-merge.
 #
 # The same call says what became of the pull request below each stacked
 # slice: the stack pass adds the branch each one sits on to the branches of
@@ -359,6 +358,85 @@ github_merge_commit() {
 #   github_unstack <a file for GitHub's answer> <repos/<owner>/<repo>> <the stack's number>
 github_unstack() { github_rest "$1" POST "$2/stacks/$3/unstack"; }
 
+# The ref GitHub keeps the head of a pull request at, refs/pull/<number>/head,
+# which a fetch from the repo's origin takes (forge_head_ref). It fails for a
+# URL that is not one of a pull request on GitHub (github_pull).
+#   github_head_ref <URL>
+github_head_ref() {
+  github_pull "$1" || return 1
+  printf 'refs/pull/%s/head\n' "$GITHUB_PULL_NUMBER"
+}
+
+# Stacks on GitHub, with its REST API (github_rest), for forge_stacks, which
+# says what each way sets. of reads the pull request, and below the newest
+# of the branch given in its repo, by its owner, with state=all and
+# per_page=1. add posts the pull request to stacks/<number>/add, the stack
+# of the one below, or the one below and the pull request, in that order, to
+# stacks, which makes a new stack of the two. unstack takes the stack apart
+# (github_unstack). Each fails with why in FORGE_STACK_WHY: that the URL is
+# not one of a pull request on GitHub (github_pull), or GitHub's message, or
+# gh's words, as github_rest has them. add sets FORGE_STACK_REFUSED to 1 when
+# GitHub answers 404 or 422, as where stacks are not turned on for the repo.
+#   github_stacks of|below|add|unstack <a file for GitHub's answer> <URL> [...]
+github_stacks() {
+  local way=${1:-} file=${2:-} url=${3:-} path='' body=''
+  FORGE_STACK_WHY=''
+  case $way in
+    of) FORGE_STACK='' FORGE_BASE='' ;;
+    below) FORGE_BELOW='' ;;
+    add) FORGE_STACK='' FORGE_STACK_REFUSED=0 ;;
+    unstack) FORGE_STACK_KEPT='' ;;
+    *)
+      FORGE_STACK_WHY="github_stacks takes of, below, add or unstack, not '$way'"
+      return 1
+      ;;
+  esac
+  if ! github_pull "$url"; then
+    FORGE_STACK_WHY="$url is not a pull request on GitHub"
+    return 1
+  fi
+  case $way in
+    of)
+      if ! github_rest "$file" GET "$GITHUB_PULL"; then
+        FORGE_STACK_WHY=$GITHUB_REST_WHY
+        return 1
+      fi
+      FORGE_STACK=$(jq -r '.stack.number // empty' "$file" 2>/dev/null) || FORGE_STACK=''
+      FORGE_BASE=$(jq -r '.base.ref // empty | strings' "$file" 2>/dev/null) || FORGE_BASE=''
+      ;;
+    below)
+      if ! github_rest "$file" GET "$GITHUB_PULL_REPO/pulls?head=$GITHUB_PULL_OWNER:${4:-}&state=all&per_page=1"; then
+        FORGE_STACK_WHY=$GITHUB_REST_WHY
+        return 1
+      fi
+      FORGE_BELOW=$(jq -r '.[0] // empty
+          | [.number, .html_url, .state, (.merged_at // "-"), .base.ref, (.stack.number // "-")]
+          | map(tostring) | join(" ")' "$file" 2>/dev/null) || FORGE_BELOW=''
+      ;;
+    add)
+      if [ "${5:-}" != - ]; then
+        path=$GITHUB_PULL_REPO/stacks/${5:-}/add body="{\"pull_requests\":[$GITHUB_PULL_NUMBER]}"
+      else
+        path=$GITHUB_PULL_REPO/stacks body="{\"pull_requests\":[${4:-},$GITHUB_PULL_NUMBER]}"
+      fi
+      if ! github_rest "$file" POST "$path" "$body"; then
+        FORGE_STACK_WHY=$GITHUB_REST_WHY
+        case $GITHUB_REST_CODE in 404 | 422) FORGE_STACK_REFUSED=1 ;; esac
+        return 1
+      fi
+      FORGE_STACK=$(jq -r '.number // empty' "$file" 2>/dev/null) || FORGE_STACK=''
+      [ -n "$FORGE_STACK" ] || FORGE_STACK=${5:-}
+      ;;
+    unstack)
+      if ! github_unstack "$file" "$GITHUB_PULL_REPO" "${4:-}"; then
+        FORGE_STACK_WHY=$GITHUB_REST_WHY
+        return 1
+      fi
+      FORGE_STACK_KEPT=$(jq -r '.pull_requests[]?.html_url // empty | strings' "$file" 2>/dev/null) || FORGE_STACK_KEPT=''
+      ;;
+  esac
+}
+
 # Merge one pull request, as GitHub's merge button does (forge_merge): by
 # the method given, merge, squash or rebase, which GitHub names in upper
 # case, and only while the commit at its head is still the one given, so that
@@ -462,17 +540,16 @@ github_merge_async() {
   return 1
 }
 
-# Move a pull request into another base branch, as `gh pr edit --base` does:
-# the stack pass moves a stacked slice's into its default branch once the
-# slice below has merged (stack.sh). It fails with gh's words in
-# GITHUB_RETARGET_WHY.
+# Move a pull request into another base branch, as `gh pr edit --base` does
+# (forge_retarget): the stack pass moves a stacked slice's into its default
+# branch once the slice below has merged (stack.sh). It fails with gh's words
+# in FORGE_RETARGET_WHY.
 #   github_retarget <the pull request's URL> <the base branch>
-GITHUB_RETARGET_WHY=''
 github_retarget() {
   local out
-  GITHUB_RETARGET_WHY=''
+  FORGE_RETARGET_WHY=''
   out=$(gh pr edit "$1" --base "$2" 2>&1 >/dev/null) && return 0
   out=$(printf '%s' "$out" | sed -n '/[^[:space:]]/{p;q;}')
-  GITHUB_RETARGET_WHY=${out:-gh failed}
+  FORGE_RETARGET_WHY=${out:-gh failed}
   return 1
 }
