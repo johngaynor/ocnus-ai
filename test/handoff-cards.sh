@@ -916,7 +916,7 @@ marked_in_log() {
   fi
   [ "$(printf '%s\n' "$log" | tail -n 1)" = "    out of date: its agent started before the $3 profile last changed. For a fresh session on it, run: ocnus task restart demo $2" ] ||
     fail "$1: $2's log does not end with the line that marks it out of date, naming $3: $log"
-  printf '%s\n' "$line" | grep -Eq "^$2 +[^ ].*, out of date +for " ||
+  grep -Eq "^$2 +[^ ].*, out of date +for " <<< "$line" ||
     fail "$1: the list does not say $2 is out of date after where it stands: $line"
 }
 
@@ -1559,7 +1559,7 @@ case_card_list_mod_asks_ocnus() {
     case $part in *"$want"*) ;; *) fail "row() does not have: $want" ;; esac
   done
   [ "$(printf '%s\n' "$code" | grep -cF 'c.outdated === true')" = 1 ] &&
-    printf '%s\n' "$code" | grep -qF 'parent: withParent && k ? parentLine(k) : null, outdated: c.outdated === true,' &&
+    grep -qF 'parent: withParent && k ? parentLine(k) : null, outdated: c.outdated === true,' <<< "$code" &&
     [ "$(printf '%s\n' "$code" | grep -cF 'out of date')" = 1 ] ||
     fail "main.js marks a row out of date other than in runningRow() from the log's outdated: $(printf '%s\n' "$code" | grep -F -e outdated -e 'out of date')"
   [ "$(printf '%s\n' "$code" | grep -cF '.pl(')" = 1 ] && [ "$(printf '%s\n' "$code" | grep -cF 'STACK_PX')" = 2 ] ||
