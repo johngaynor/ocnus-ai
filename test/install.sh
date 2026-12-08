@@ -659,12 +659,16 @@ case_install_shows_a_checklist_of_the_layouts() {
 }
 
 # Confirming the checklist leaves out the layouts unticked, as --leave-out
-# does: neither vibe nor its picture is linked, and the settings file keeps
-# vibe as left out.
+# does: with vibe linked by an install before, unticking it removes the
+# links of vibe and its picture, and the settings file keeps vibe as left
+# out.
 case_the_checklist_leaves_out_what_is_unticked() {
   local vibe l
   stub_sleep
   ship_layouts
+  "$E" install < /dev/null >/dev/null || fail "install exited non-zero"
+  is_link_to "$APP/layouts/vibe.json" "$REPO/herdr/layouts/vibe.json" || fail "install did not link vibe to start from"
+  is_link_to "$APP/layouts/vibe.svg" "$REPO/herdr/layouts/vibe.svg" || fail "install did not link vibe's picture to start from"
   vibe=$(checklist_number vibe)
   install_ticking "$vibe" '' || fail "install exited $? in a terminal"
   grep -qE "^ +$vibe \[ \] vibe$" "$TMP/terminal" || fail "the checklist did not show vibe unticked once its number was typed: $(cat "$TMP/terminal")"
