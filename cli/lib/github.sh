@@ -1,6 +1,12 @@
 # Asking GitHub about the pull requests of the cards that wait on their
 # merge. Sourced by cli/ocnus.
 #
+# This is GitHub's back end of the forge layer (forge.sh): each forge_<op>
+# there calls github_<op> here, which sets the operation's FORGE_* results,
+# in ocnus's words, as forge.sh's contract for it says. stack.sh still calls
+# github_pulls, github_pull, github_rest, github_unstack and github_retarget
+# itself, and reads the GITHUB_* values they set.
+#
 # ocnus's watch on the merges (merges.sh) asks GitHub about the pull
 # requests of every card that waits on its merge at once, in one GraphQL call
 # a pass, with `gh api graphql` (github_pulls), rather than with one `gh pr
@@ -30,10 +36,11 @@
 #
 # `task answer` merges a card's pull requests here too, when the human
 # answers its merge with merge (asks.sh). One call of the same shape asks
-# what the merge of each needs (github_mergeable): whether GitHub would merge
-# it as it stands, the commit at its head, and the method GitHub's merge
-# button would use for the human in its repo. Then one mutation merges each
-# (github_merge), by that method and only at that commit. The stack pass moves
+# what the merge of each needs (github_pulls with merge): whether GitHub
+# would merge it as it stands, the commit at its head, and the method
+# GitHub's merge button would use for the human in its repo. Then one
+# mutation merges each (github_merge), by that method and only at that
+# commit. The stack pass moves
 # a stacked slice's pull request into its default branch once the slice below
 # has merged (github_retarget).
 #
@@ -44,7 +51,9 @@
 # The stack pass links a stacked slice's pull request into a stack with the
 # one below it (stack.sh), and `task answer` merges one in a stack with
 # GitHub's asynchronous merge, which GitHub asks for to merge a stacked pull
-# request (github_merge_async). `task restack --onto-default`, which rebuilds
+# request (github_merge with stacked, by github_merge_async). `task replay`
+# asks it for the commit a miss's pull request merged as
+# (github_merge_commit). `task restack --onto-default`, which rebuilds
 # a slice without the work of a slice below whose pull request was closed
 # without merging, first has GitHub take the slice's pull request off its
 # stack (github_unstack). Nothing else here changes anything on GitHub, and
@@ -59,27 +68,34 @@
 # this many, so the common case stays one call.
 GITHUB_BATCH=100
 
+# Whether gh is on the PATH (forge_cli).
+#   github_cli
+github_cli() { command -v gh >/dev/null 2>&1; }
+
 # A worktree's repo on GitHub, from the URL of its origin as git keeps it,
 # before any url.<base>.insteadOf rewrites it:
 # https://github.com/<owner>/<name> or git@github.com:<owner>/<name>, each
-# with or without .git. It sets GITHUB_OWNER and GITHUB_NAME, or fails with
-# why in GITHUB_WHY: the worktree has no origin, or its origin is not on
-# GitHub.
+# with or without .git. It sets GITHUB_OWNER and GITHUB_NAME, and FORGE_REPO
+# to <owner>/<name> (forge_repo), or fails with why in GITHUB_WHY and
+# FORGE_WHY: the worktree has no origin, or its origin is not on GitHub.
 #   github_repo <worktree>
 GITHUB_OWNER='' GITHUB_NAME='' GITHUB_WHY=''
 github_repo() {
   local url re='^(https://github\.com/|git@github\.com:)([^/[:space:]]+)/([^/[:space:]]+)/?$'
-  GITHUB_OWNER='' GITHUB_NAME='' GITHUB_WHY=''
+  GITHUB_OWNER='' GITHUB_NAME='' GITHUB_WHY='' FORGE_REPO='' FORGE_WHY=''
   url=$(git -C "$1" config --get remote.origin.url 2>/dev/null) || url=''
   if [ -z "$url" ]; then
     GITHUB_WHY='it has no origin, so GitHub cannot be asked about it'
+    FORGE_WHY=$GITHUB_WHY
     return 1
   fi
   if [[ $url =~ $re ]] && [ -n "${BASH_REMATCH[3]%.git}" ]; then
     GITHUB_OWNER=${BASH_REMATCH[2]} GITHUB_NAME=${BASH_REMATCH[3]%.git}
+    FORGE_REPO=$GITHUB_OWNER/$GITHUB_NAME
     return 0
   fi
   GITHUB_WHY="its origin, $url, is not on GitHub"
+  FORGE_WHY=$GITHUB_WHY
   return 1
 }
 
@@ -96,10 +112,15 @@ github_repo() {
 # nothing: the pull request is read without them, so an open one is open,
 # never ready, and a merged one is still merged. An answer that is empty, or
 # holds no data, is an error, so that the whole call counts as failed. With
-# $merge, the answer is github_mergeable's, and an open pull request's line
-# is open, then GitHub's mergeStateStatus for it, the repo's
-# viewerDefaultMergeMethod, the pull request's id, the commit at its head,
-# and its URL: never ready or conflict, which mergeStateStatus says better.
+# $merge, the answer is to github_pulls with merge, and an open pull
+# request's line is open, then what GitHub's mergeStateStatus for it says,
+# the repo's viewerDefaultMergeMethod, the pull request's id, the commit at
+# its head, and its URL: never ready or conflict, which mergeStateStatus says
+# better. The status and the method are in ocnus's words (forge_pulls):
+# CLEAN, and HAS_HOOKS and UNSTABLE, which GitHub merges too, are clean,
+# DIRTY, BLOCKED, BEHIND and DRAFT are dirty, blocked, behind and draft, and
+# any other, as UNKNOWN while GitHub works it out, is unknown. MERGE, SQUASH
+# and REBASE are merge, squash and rebase, and none is merge.
 GITHUB_READ='input
   | if (.data | type) != "object" then error("no data") else . end
   | . as $all
@@ -119,7 +140,10 @@ GITHUB_READ='input
         elif $pr.state == "MERGED" then "merged \($pr.url)"
         elif $pr.state == "CLOSED" then "closed \($pr.url)"
         elif $merge then
-          "open \($pr.mergeStateStatus // "UNKNOWN") \($repo.viewerDefaultMergeMethod // "MERGE") \($pr.id // "-") \($pr.headRefOid // "-") \($pr.url)"
+          ({"CLEAN": "clean", "HAS_HOOKS": "clean", "UNSTABLE": "clean", "DIRTY": "dirty", "BLOCKED": "blocked",
+            "BEHIND": "behind", "DRAFT": "draft"}[$pr.mergeStateStatus // "" | tostring] // "unknown") as $status
+          | ($repo.viewerDefaultMergeMethod // "MERGE" | tostring | ascii_downcase) as $method
+          | "open \($status) \($method) \($pr.id // "-") \($pr.headRefOid // "-") \($pr.url)"
         elif $pr.state == "OPEN" and $pr.mergeable == "CONFLICTING" then "conflict \($pr.url)"
         elif $pr.state == "OPEN" and $pr.mergeable == "MERGEABLE" and ($unchecked | not)
           and ($pr.statusCheckRollup == null or $pr.statusCheckRollup.state == "SUCCESS") then "ready \($pr.url)"
@@ -127,18 +151,11 @@ GITHUB_READ='input
     end
   | split("\r") | join(" ") | split("\n") | join(" ")'
 
-# Whether gh needs signing in, as the last github_pulls found: 1 when a call
-# failed because gh is signed out, or GitHub refused its token.
-GITHUB_SIGN_IN=0
-# gh's words when a call of the last github_pulls failed as a whole, the
-# first such call's, or empty when none did. A repo that GitHub answered with
-# an error is not a call that failed.
-GITHUB_CALL_WHY=''
-
 # Ask GitHub for the newest pull request of each branch given, in one call,
-# or in calls of GITHUB_BATCH when more are given. Each line on stdin is a
-# key, which holds no space, the worktree, and its branch, with the unit
-# separator between them. It prints a line for each, in the same order:
+# or in calls of GITHUB_BATCH when more are given (forge_pulls). Each line on
+# stdin is a key, which holds no space, the worktree, and its branch, with
+# the unit separator between them. It prints a line for each, in the same
+# order:
 #   <key> merged|ready|open|closed|conflict|below <the pull request's URL>
 #   <key> none                       the branch has no pull request
 #   <key> failed <the worktree's folder>: <why>
@@ -146,17 +163,26 @@ GITHUB_CALL_WHY=''
 # and below one merged into another branch than the default branch, whose
 # head is not in it yet (GITHUB_READ). A call that fails as a whole, such as with GitHub out of
 # reach, fails every line it asked about, with gh's words, which
-# GITHUB_CALL_WHY keeps.
-# GITHUB_SIGN_IN is 1 then when gh needs signing in: it exits 4 when it has
+# FORGE_CALL_WHY keeps: the first such call's, or empty when none did.
+# FORGE_SIGN_IN is 1 then when gh needs signing in: it exits 4 when it has
 # no sign-in (gh help exit-codes), and names HTTP 401 when GitHub refuses its
 # token. A repo that GitHub answers with an error fails only its own lines,
-# with GitHub's words, and a worktree whose origin is not on GitHub is not
-# asked about. With merge, it asks what github_mergeable does instead.
+# with GitHub's words, and is not a call that failed, and a worktree whose
+# origin is not on GitHub is not asked about.
+# With merge, it asks what the merge of each branch's newest pull request
+# needs instead, and prints the same lines, but for an open pull request's:
+#   <key> open <status> <method> <id> <head commit> <URL>
+# The status is what GitHub's mergeStateStatus says, whether it would merge
+# it as it stands, in ocnus's words (GITHUB_READ): clean, or why not, dirty
+# for a conflict, blocked for a required check or review, behind, draft, or
+# unknown while GitHub works that out. The method is the repo's
+# viewerDefaultMergeMethod, the one GitHub's merge button would use for the
+# human, in ocnus's words: merge, squash or rebase.
 #   github_pulls <a folder for gh's answers> [merge]
 github_pulls() {
   local scratch=$1 merge=false sep=$'\x1f' key wt branch keys=() wts=() lines=() asks=() i n
   [ "${2:-}" != merge ] || merge=true
-  GITHUB_SIGN_IN=0 GITHUB_CALL_WHY=''
+  FORGE_SIGN_IN=0 FORGE_CALL_WHY=''
   while IFS=$sep read -r key wt branch; do
     [ -n "$key" ] || continue
     i=${#keys[@]}
@@ -182,9 +208,9 @@ github_pulls() {
 # query, p0, p1 and so on, with its owner, name and branch passed as
 # variables, so that nothing in them is read as GraphQL. It sets
 # github_pulls's line for each, in its lines, reading its wts for the
-# worktree's folder, and GITHUB_SIGN_IN and GITHUB_CALL_WHY when the call
-# fails as a whole. The second argument is true for github_mergeable's call,
-# which asks of each pull request what its merge needs, and of each repo the
+# worktree's folder, and FORGE_SIGN_IN and FORGE_CALL_WHY when the call
+# fails as a whole. The second argument is true for github_pulls's call with
+# merge, which asks of each pull request what its merge needs, and of each repo the
 # method GitHub's merge button would use for the human.
 #   github_ask <a folder for gh's answers> <true|false> <ask>...
 github_ask() {
@@ -221,8 +247,8 @@ github_ask() {
   fi
   why=$(sed -n '/[^[:space:]]/{p;q;}' "$scratch/err" 2>/dev/null) || why=''
   [ "$code" != 0 ] || why='its answer could not be read'
-  if [ "$code" = 4 ] || grep -qF 'HTTP 401' "$scratch/err" 2>/dev/null; then GITHUB_SIGN_IN=1; fi
-  [ -n "$GITHUB_CALL_WHY" ] || GITHUB_CALL_WHY=${why:-gh failed}
+  if [ "$code" = 4 ] || grep -qF 'HTTP 401' "$scratch/err" 2>/dev/null; then FORGE_SIGN_IN=1; fi
+  [ -n "$FORGE_CALL_WHY" ] || FORGE_CALL_WHY=${why:-gh failed}
   for i in "${at[@]}"; do lines[i]="failed ${wts[i]##*/}: ${why:-gh failed}"; done
 }
 
@@ -282,16 +308,43 @@ github_rest() {
 # A pull request's URL, https://github.com/<owner>/<repo>/pull/<number>, as
 # GitHub's REST API names it: GITHUB_PULL is repos/<owner>/<repo>/pulls/<number>,
 # GITHUB_PULL_REPO repos/<owner>/<repo>, GITHUB_PULL_OWNER the owner, and
-# GITHUB_PULL_NUMBER the number. It fails for any other URL.
+# GITHUB_PULL_NUMBER the number. FORGE_PULL_REPO is <owner>/<repo>, and
+# FORGE_PULL_NUMBER the number (forge_pull). It fails for any other URL.
 #   github_pull <URL>
 GITHUB_PULL='' GITHUB_PULL_REPO='' GITHUB_PULL_OWNER='' GITHUB_PULL_NUMBER=''
 github_pull() {
   local re='^https://github\.com/([^/[:space:]]+)/([^/[:space:]]+)/pull/([0-9]+)$'
   GITHUB_PULL='' GITHUB_PULL_REPO='' GITHUB_PULL_OWNER='' GITHUB_PULL_NUMBER=''
+  FORGE_PULL_REPO='' FORGE_PULL_NUMBER=''
   [[ $1 =~ $re ]] || return 1
   GITHUB_PULL_OWNER=${BASH_REMATCH[1]} GITHUB_PULL_NUMBER=${BASH_REMATCH[3]}
   GITHUB_PULL_REPO=repos/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}
   GITHUB_PULL=$GITHUB_PULL_REPO/pulls/$GITHUB_PULL_NUMBER
+  FORGE_PULL_REPO=${BASH_REMATCH[1]}/${BASH_REMATCH[2]} FORGE_PULL_NUMBER=$GITHUB_PULL_NUMBER
+}
+
+# The commit a pull request merged as, from GitHub's REST API (github_rest),
+# for forge_merge_commit: FORGE_MERGE_COMMIT is its merge_commit_sha once it
+# has merged, open while it has not, or empty when GitHub gives none.
+# GitHub's answer goes into the file given. It fails with why in FORGE_WHY
+# when the URL is not one of a pull request on GitHub (github_pull), or when
+# GitHub answers with an error or cannot be reached: GitHub's message, or
+# gh's words.
+#   github_merge_commit <a file for GitHub's answer> <URL>
+github_merge_commit() {
+  FORGE_MERGE_COMMIT='' FORGE_WHY=''
+  if ! github_pull "$2"; then
+    FORGE_WHY="$2 is not a pull request on GitHub"
+    return 1
+  fi
+  if ! github_rest "$1" GET "$GITHUB_PULL"; then
+    FORGE_WHY=$GITHUB_REST_WHY
+    return 1
+  fi
+  FORGE_MERGE_COMMIT=$(jq -r 'if type != "object" then ""
+      elif .merged_at == null then "open"
+      elif (.merge_commit_sha | type) == "string" then .merge_commit_sha
+      else "" end' "$1" 2>/dev/null) || FORGE_MERGE_COMMIT=''
 }
 
 # Take the pull requests that have not merged off a stack on GitHub, with
@@ -306,40 +359,34 @@ github_pull() {
 #   github_unstack <a file for GitHub's answer> <repos/<owner>/<repo>> <the stack's number>
 github_unstack() { github_rest "$1" POST "$2/stacks/$3/unstack"; }
 
-# Ask GitHub what the merge of each branch's newest pull request needs, in
-# one call, as github_pulls asks for each one's state: the same lines on
-# stdin, and the same lines printed, but for an open pull request, whose line
-# is:
-#   <key> open <mergeStateStatus> <method> <id> <head commit> <URL>
-# mergeStateStatus is GitHub's word for whether it would merge it as it
-# stands: CLEAN, or HAS_HOOKS or UNSTABLE, which it merges too, or why not,
-# as DIRTY for a conflict, BLOCKED for a required check or review, BEHIND,
-# DRAFT, or UNKNOWN while it works that out. The method is the repo's
-# viewerDefaultMergeMethod, the one GitHub's merge button would use for the
-# human: MERGE, SQUASH or REBASE.
-#   github_mergeable <a folder for gh's answers>
-github_mergeable() { github_pulls "$1" merge; }
-
-# Merge one pull request, as GitHub's merge button does: by the method given,
-# and only while the commit at its head is still the one given, so that a
-# push since github_mergeable asked is not merged unseen. The id, the method
-# and the commit are passed as variables, so that nothing in them is read as
-# GraphQL. It succeeds only when GitHub answers that the pull request has
-# merged. Else it fails, with why in GITHUB_MERGE_WHY: GitHub's own words
-# when it refuses, as for a required check that has not passed, or gh's when
-# the call fails. GitHub is asked for the merge as it stands and no more:
-# nothing is forced past what protects the branch, and no auto-merge is
+# Merge one pull request, as GitHub's merge button does (forge_merge): by
+# the method given, merge, squash or rebase, which GitHub names in upper
+# case, and only while the commit at its head is still the one given, so that
+# a push since github_pulls asked is not merged unseen. One in a stack on
+# GitHub, with stacked, is merged by its URL with GitHub's asynchronous merge
+# (github_merge_async), which GitHub asks for to merge a stacked pull
+# request. Any other is merged by its id with one GraphQL mutation: the id,
+# the method and the commit are passed as variables, so that nothing in them
+# is read as GraphQL. It succeeds only when GitHub answers that the pull
+# request has merged. Else it fails, with why in FORGE_MERGE_WHY: GitHub's
+# own words when it refuses, as for a required check that has not passed, or
+# gh's when the call fails. GitHub is asked for the merge as it stands and no
+# more: nothing is forced past what protects the branch, and no auto-merge is
 # turned on.
-#   github_merge <a folder for gh's answers> <the pull request's id> <MERGE|SQUASH|REBASE> <head commit>
-GITHUB_MERGE_WHY=''
+#   github_merge <a folder for gh's answers> <the pull request's id> <its URL> <merge|squash|rebase> <head commit> [stacked]
 github_merge() {
-  local scratch=$1 state why
-  GITHUB_MERGE_WHY=''
+  local scratch=$1 id=$2 url=$3 method oid=$5 state why
+  FORGE_MERGE_WHY=''
+  method=$(printf '%s' "$4" | tr '[:lower:]' '[:upper:]')
+  if [ "${6:-}" = stacked ]; then
+    github_merge_async "$scratch" "$url" "$method" "$oid" || return 1
+    return 0
+  fi
   # gh prints GitHub's answer even when it refuses, and then exits 1, so the
   # answer is read whatever gh exits with.
   gh api graphql \
     -f 'query=mutation($id: ID!, $method: PullRequestMergeMethod!, $oid: GitObjectID!) { mergePullRequest(input: {pullRequestId: $id, mergeMethod: $method, expectedHeadOid: $oid}) { pullRequest { url state } } }' \
-    -f "id=$2" -f "method=$3" -f "oid=$4" > "$scratch/merged" 2> "$scratch/err" || true
+    -f "id=$id" -f "method=$method" -f "oid=$oid" > "$scratch/merged" 2> "$scratch/err" || true
   state=$(jq -r '.data.mergePullRequest.pullRequest.state // empty' "$scratch/merged" 2>/dev/null) || state=''
   [ "$state" != MERGED ] || return 0
   why=$(jq -r '[.errors[]?.message | strings] | first // empty' "$scratch/merged" 2>/dev/null) || why=''
@@ -347,7 +394,7 @@ github_merge() {
   [ -z "$state" ] ||
     why="GitHub took the merge, but the pull request is still $state, as in a repo that merges through a queue"
   why=${why//[[:cntrl:]]/ }
-  GITHUB_MERGE_WHY=${why:-gh failed}
+  FORGE_MERGE_WHY=${why:-gh failed}
   return 1
 }
 
@@ -361,16 +408,17 @@ github_merge() {
 # way already, and merges in the background: what came of it is asked once
 # a second, GITHUB_ASYNC_WAIT times at most, until it is no longer pending.
 # It succeeds only once GitHub says merged. Else it fails, with why in
-# GITHUB_MERGE_WHY, as github_merge does: GitHub's own words when it refuses
-# the merge or it failed, and for one that went into the merge queue, or
-# was still under way after the wait, that it has not merged yet.
+# FORGE_MERGE_WHY, as github_merge's GraphQL merge does: GitHub's own words
+# when it refuses the merge or it failed, and for one that went into the
+# merge queue, or was still under way after the wait, that it has not merged
+# yet. github_merge, with stacked, merges by it.
 #   github_merge_async <a folder for gh's answers> <the pull request's URL> <MERGE|SQUASH|REBASE> <head commit>
 GITHUB_ASYNC_WAIT=120
 github_merge_async() {
   local scratch=$1 url=$2 method body path status uuid n=0
-  GITHUB_MERGE_WHY=''
+  FORGE_MERGE_WHY=''
   if ! github_pull "$url"; then
-    GITHUB_MERGE_WHY="$url is not a pull request of GitHub's"
+    FORGE_MERGE_WHY="$url is not a pull request of GitHub's"
     return 1
   fi
   path=$GITHUB_PULL/merge-async
@@ -378,7 +426,7 @@ github_merge_async() {
   body=$(jq -cn --arg sha "$4" --arg m "$method" '{sha: $sha, merge_method: $m, merge_action: "default"}')
   # 409: a merge of it is under way already, and GitHub gives its uuid.
   if ! github_rest "$scratch/merged" PUT "$path" "$body" && [ "$GITHUB_REST_CODE" != 409 ]; then
-    GITHUB_MERGE_WHY=$GITHUB_REST_WHY
+    FORGE_MERGE_WHY=$GITHUB_REST_WHY
     return 1
   fi
   status=$(jq -r '.status // empty | strings' "$scratch/merged" 2>/dev/null) || status=''
@@ -386,31 +434,31 @@ github_merge_async() {
   [ "$GITHUB_REST_CODE" != 409 ] || status=pending
   while [ "$status" = pending ]; do
     if [ -z "$uuid" ]; then
-      GITHUB_MERGE_WHY="GitHub took the merge, but gave no uuid to ask what came of it, so look on GitHub whether it merged"
+      FORGE_MERGE_WHY="GitHub took the merge, but gave no uuid to ask what came of it, so look on GitHub whether it merged"
       return 1
     fi
     if [ "$n" -ge "$GITHUB_ASYNC_WAIT" ]; then
-      GITHUB_MERGE_WHY="GitHub took the merge, but it was still under way after $GITHUB_ASYNC_WAIT seconds, so look on GitHub whether it merged"
+      FORGE_MERGE_WHY="GitHub took the merge, but it was still under way after $GITHUB_ASYNC_WAIT seconds, so look on GitHub whether it merged"
       return 1
     fi
-    sleep 1 || { GITHUB_MERGE_WHY="stopped while waiting for GitHub's merge, so look on GitHub whether it merged"; return 1; }
+    sleep 1 || { FORGE_MERGE_WHY="stopped while waiting for GitHub's merge, so look on GitHub whether it merged"; return 1; }
     n=$((n + 1))
     if ! github_rest "$scratch/merged" GET "$path/$uuid"; then
-      GITHUB_MERGE_WHY="GitHub took the merge, but could not be asked what came of it ($GITHUB_REST_WHY), so look on GitHub whether it merged"
+      FORGE_MERGE_WHY="GitHub took the merge, but could not be asked what came of it ($GITHUB_REST_WHY), so look on GitHub whether it merged"
       return 1
     fi
     status=$(jq -r '.status // empty | strings' "$scratch/merged" 2>/dev/null) || status=''
   done
   case $status in
     merged) return 0 ;;
-    enqueued) GITHUB_MERGE_WHY="GitHub took the merge, but put the pull request in the merge queue, so it has not merged yet" ;;
+    enqueued) FORGE_MERGE_WHY="GitHub took the merge, but put the pull request in the merge queue, so it has not merged yet" ;;
     failed)
-      GITHUB_MERGE_WHY=$(jq -r '.details.message // empty | strings' "$scratch/merged" 2>/dev/null) || GITHUB_MERGE_WHY=''
-      GITHUB_MERGE_WHY=${GITHUB_MERGE_WHY:-GitHub says the merge failed}
+      FORGE_MERGE_WHY=$(jq -r '.details.message // empty | strings' "$scratch/merged" 2>/dev/null) || FORGE_MERGE_WHY=''
+      FORGE_MERGE_WHY=${FORGE_MERGE_WHY:-GitHub says the merge failed}
       ;;
-    *) GITHUB_MERGE_WHY="GitHub's answer could not be read, so look on GitHub whether it merged" ;;
+    *) FORGE_MERGE_WHY="GitHub's answer could not be read, so look on GitHub whether it merged" ;;
   esac
-  GITHUB_MERGE_WHY=${GITHUB_MERGE_WHY//[[:cntrl:]]/ }
+  FORGE_MERGE_WHY=${FORGE_MERGE_WHY//[[:cntrl:]]/ }
   return 1
 }
 
