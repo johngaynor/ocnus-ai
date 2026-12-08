@@ -34,12 +34,16 @@
 # in its tab, whatever it is doing; a card that has ended, merged or closed;
 # a phase with no session recorded, or whose session runs on another harness;
 # a session whose transcript Claude Code no longer keeps; a harness here
-# other than claude, since --resume is Claude Code's; and a research card or
-# a build phase with no task to open the tab in.
+# other than claude, since --resume is Claude Code's; a research card or a
+# build phase with no task to open the tab in; and a session a `task close`
+# still waits to put away (session_closing, in agents.sh), whose tab may yet
+# close with whatever runs in it.
 #
 # A parked card is one that waits on the human with no agent running: its
 # latest hand-off is a needs-human question, its tab is closed or holds only
-# its shell, and its session can be continued (card_parked). `task answer`
+# its shell, its session can be continued, and no `task close` still waits
+# to put it away (card_parked). `task handoff` parks a card once its agent
+# asks, by starting that close (handoff_park, in handoff.sh). `task answer`
 # resumes one with the answer (answer_send, in asks.sh), and ocnus's watch
 # on the merges with its message (agent_wake, in merges.sh), the same way
 # (resume_card): its tab opens without Herdr showing it, as with --no-focus,
@@ -138,11 +142,15 @@ resume_pick() {
 # (agents_read), and card_seen, run last for the card, found its tab closed,
 # or holding only its own shell, as once its agent has exited there. And the
 # session of the phase it is in can be continued (resume_find), with the
-# harness on the PATH to continue it in. It leaves the RESUME_* values as
-# resume_find found them, and says why it is not in RESUME_WHY.
+# harness on the PATH to continue it in. While a `task close` still waits to
+# put that session away, as the one `task handoff` starts once the agent
+# asks, the card is closing, not parked yet (session_closing, in agents.sh):
+# its tab may close yet, with whatever was typed into it. It leaves the
+# RESUME_* values as resume_find found them, and says why it is not in
+# RESUME_WHY.
 #   card_parked <space> <card ID, in upper case> <the space's folder>
 card_parked() {
-  local name=$1 card=$2 dir=$3 last=''
+  local name=$1 card=$2 dir=$3 last='' low
   RESUME_WHY=''
   [ "$AGENTS_ON" = 1 ] || {
     RESUME_WHY="neither herdr-core nor the Herdr app could list the tabs of the space for '$name', so whether $card's agent still runs could not be told."
@@ -170,6 +178,18 @@ card_parked() {
     RESUME_WHY="'$HARNESS' is not on your PATH, so there is no harness to continue the session in. Install it, or set OCNUS_HARNESS to the one you use."
     return 1
   }
+  low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
+  ! session_closing "$name" "$card" "$low" || {
+    RESUME_WHY=$(resume_closing_why "$card" "$RESUME_KIND")
+    return 1
+  }
+}
+
+# Why a card's session cannot be resumed while a `task close` waits to put
+# it away (session_closing, in agents.sh).
+#   resume_closing_why <card ID, in upper case> <write-up|research|build>
+resume_closing_why() {
+  printf "%s's %s session is being put away: a task close waits in herdr-core for its agent's turn to end, and its tab may close yet. Try again once it has ended." "$1" "$2"
 }
 
 # Check, before any tab opens, the profile the session comes back on, as
@@ -203,8 +223,16 @@ resume_profile() {
 #   resume_open <space> <card ID, in upper case> <the space's folder> <message>
 RESUME_TERMINAL='' RESUME_HOW=''
 resume_open() {
-  local name=$1 card=$2 dir=$3 msg=$4 t text
+  local name=$1 card=$2 dir=$3 msg=$4 t text low
   RESUME_TERMINAL='' RESUME_HOW='' RESUME_WHY=''
+  # A session a close still waits to put away is left to it: a tab opened
+  # now would be a second one, and a command typed into its shell would be
+  # ended with its tab.
+  low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
+  if session_closing "$name" "$card" "$low"; then
+    RESUME_WHY=$(resume_closing_why "$card" "$RESUME_KIND")
+    return 1
+  fi
   case $AGENT_SEEN in
     closed)
       if ! open_agent_tab "$name" "$dir" "$RESUME_FOLDER" "$RESUME_TAB" "$card" "$msg" \
@@ -407,6 +435,9 @@ task_resume() {
   resume_leave_here "$card" "$low" "$RESUME_KIND"
   card_seen "$card" "$low" "$step"
   seen=$AGENT_SEEN
+  # A close that still waits to put the session away would end what is
+  # continued in its tab, here as anywhere.
+  ! session_closing "$name" "$card" "$low" || die "$(resume_closing_why "$card" "$RESUME_KIND") Nothing was changed."
   # Run in the card's own tab, as in its shell once its agent has exited,
   # with no agent in the tab's other terminals: the session is continued
   # here, in place of this command, as the tab's own command would.

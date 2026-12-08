@@ -14,6 +14,7 @@ For a research card that has ended, the command also throws away the task `task 
 ```sh
 ocnus task close <space> <card> [--write-up] [--detach]
 ocnus task close <space> <card> --task
+ocnus task close <space> <card> [--write-up] --asked <question>
 ```
 
 - **`task start` runs it detached**, as `hc run --bg --no-parent --rm --name ocnus-close-<card> -- ocnus task close <space> <card> --write-up`, with the card in lower case in the name, as `ocnus-close-abc-122`, in the space's folder, once the build tab is open, or once it has held the card and said so.
@@ -73,6 +74,10 @@ ocnus task close <space> <card> --task
   It is refused for a card whose build step has not handed it back, since such a card's task holds the work its pull requests come from.
   It is refused with `--detach` too, since it waits for the build agent's turn.
   It is refused with `--write-up` as well, which keeps `task close` to the tab named after the card.
+- **With `--asked` and a question's id, it is the close that parks a card**, as `task handoff` starts it once the agent has recorded that question (see [Tasks: `task resume`](task-resume.md#parking-a-card-once-it-asks)).
+  It puts the session away only while the card still waits on that question once the turn has ended, or the card has been closed, and stops its `/exit` when `hc` still holds it back after 10 seconds, as it does while someone writes in the tab.
+  Otherwise it leaves the session as it is, its tab open, says why and exits 0.
+  It is never given with `--detach` or `--task`.
 - **It refuses to run in the tab it would close** (`$HC_TERMINAL_ID` is one of its terminals), where it would wait on its own turn.
   It changes nothing then.
 - **It needs `jq` and `hc`**, and stops before it changes anything without either, or when neither herdr-core nor the app can list the space's tabs.

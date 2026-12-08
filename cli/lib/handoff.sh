@@ -471,7 +471,7 @@ task_handoff() {
   elif [ "$status" = needs-human ]; then
     ask_kind "$step" "$options"
     [ "$ASK_KIND" != approval ] || ! moves_mapped "$card" written-up || handoff_move "$card" written-up "$id"
-    handoff_park "$name" "$card"
+    handoff_park "$name" "$card" "$id"
   fi
   # The pull requests wait on the human now, so ocnus's watch on the
   # merges runs, to record their merge, or to wake the agent for one closed
@@ -488,9 +488,16 @@ task_handoff() {
 # has recorded a needs-human hand-off: start `task close` for the session of
 # the phase the card is in, detached in herdr-core, as `task start` starts it
 # for a write-up session (start_close, in close.sh), with the kind close_kind
-# gives, write-up, research or build. It waits for the turn that asked to
-# end, ends the session with /exit, waits for the tab's shell and closes the
-# tab, or ends its terminals with the app closed. It leaves the task, its
+# gives, write-up, research or build, and with the question's id, after
+# --asked. It waits for the turn that asked to end, ends the session with
+# /exit, waits for the tab's shell and closes the tab, or ends its terminals
+# with the app closed. It does so only while the card still waits on that
+# question once the turn has ended, so that a session that took an answer
+# typed in its tab meanwhile is left as it is, and stops its /exit while hc
+# holds it back for someone writing in the tab (end_agent, in close.sh).
+# While it waits, the card is not parked yet, so that nothing resumes it or
+# types into its tab (card_parked and resume_open, in resume.sh, answer_send
+# in asks.sh and agent_wake in merges.sh). It leaves the task, its
 # worktrees and its branch as they are, records nothing, and never kills an
 # agent that does not exit: its tab stays open. The card is parked then,
 # and `task answer`, `task resume`, ocnus's watch or Herdr brings the
@@ -503,14 +510,16 @@ task_handoff() {
 # is still in its tab as it records the hand-off. Any other agent stays open
 # in its tab, as does any agent with no hc to put it away. What start_close
 # says goes to stderr, so that stdout is the block as it was recorded.
-#   handoff_park <space> <card ID, in upper case>
+#   handoff_park <space> <card ID, in upper case> <the question's id>
 handoff_park() {
-  local name=$1 card=$2 dir
+  local name=$1 card=$2 asked=$3 dir
+  # The id is this row's, from sqlite3 itself; anything else parks nothing.
+  case $asked in '' | *[!0123456789]*) return 0 ;; esac
   have_hc || return 0
   dir=$(cd -P "$SPACES/$name" 2>/dev/null && pwd) || return 0
   resume_find "$name" "$card" "$dir" || return 0
   command -v "$HARNESS" >/dev/null 2>&1 || return 0
-  start_close "$name" "$card" "$dir" "$RESUME_KIND" >&2
+  start_close "$name" "$card" "$dir" "$RESUME_KIND" '' "$asked" >&2
 }
 
 # Move the card in Linear as a hand-off is recorded, as linear_move_note

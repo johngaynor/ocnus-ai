@@ -67,13 +67,15 @@ close_row() {
 # phase has started; with research as $3, `task close demo <card>`, named
 # ocnus-close-<card>, for a research card's session; or, with build as $3,
 # `task close demo <card>`, named ocnus-close-build-<card>, for its build
-# session.
-#   close_started <run> <card> [research | build]
+# session. With a question's id as $4, as the close that parks a card is
+# started, the command ends with --asked and that id.
+#   close_started <run> <card> [research | build] [<the question's id>]
 close_started() {
-  local run=$1 card=$2 kind=${3:-} name want
+  local run=$1 card=$2 kind=${3:-} asked=${4:-} name want
   if [ "$kind" = build ]; then name=$(close_name "$card" build); else name=$(close_name "$card"); fi
-  want=$(jq -cn --arg e "$REPO/cli/ocnus" --arg c "$card" --arg kind "$kind" \
-    '[$e, "task", "close", "demo", $c] + (if $kind == "" then ["--write-up"] else [] end)')
+  want=$(jq -cn --arg e "$REPO/cli/ocnus" --arg c "$card" --arg kind "$kind" --arg asked "$asked" \
+    '[$e, "task", "close", "demo", $c] + (if $kind == "" then ["--write-up"] else [] end)
+      + (if $asked == "" then [] else ["--asked", $asked] end)')
   [ "$(jq -c '.[(index("--") + 1):]' <<< "$run")" = "$want" ] ||
     fail "did not start $(jq -r '.[1:] | join(" ")' <<< "$want"): $run"
   jq -e --arg n "$name" '.[:index("--")] as $o
@@ -696,15 +698,17 @@ asks_at() { printf 'step: %s\nstatus: needs-human\nquestion: Which way?\noptions
 
 # Record asks_at's question at the step $1 for the card $2 of demo, as its
 # agent records it, run in the terminal $3 of its tab, with what it says on
-# its error output in $TMP/err. Fail unless it is recorded and printed back
-# as it is.
+# its error output in $TMP/err, and its id in PARK_ID. Fail unless it is
+# recorded and printed back as it is.
 #   park_ask <step> <card> <terminal>
+PARK_ID=''
 park_ask() {
   local out
   : > "$TMP/err"
   out=$(asks_at "$1" | HC_TERMINAL_ID=$3 "$E" task handoff demo "$2" 2>"$TMP/err") ||
     { fail "task handoff exited non-zero for $2's question at $1: $(cat "$TMP/err")"; return; }
   [ "$out" = "$(asks_at "$1")" ] || fail "did not print $2's question at $1 back as it is: $out"
+  PARK_ID=$(store_q "select max(id) from handoffs where space = 'demo' and card = '$2'")
 }
 
 # Run the `task close` that the hc run $1 gave herdr-core, as herdr-core runs
@@ -745,7 +749,7 @@ case_a_question_parks_the_write_up_session() {
   park_ask define ABC-122 t1
   run=$(close_run ABC-122)
   [ -n "$run" ] || { fail "did not start task close for ABC-122: $(cat "$TMP/hc-runs.jsonl" 2>&1) $(cat "$TMP/err")"; return; }
-  close_started "$run" ABC-122
+  close_started "$run" ABC-122 '' "$PARK_ID"
   [ "$(grep -c '' "$TMP/hc-runs.jsonl")" = 1 ] || fail "started more than task close: $(cat "$TMP/hc-runs.jsonl")"
   grep -qF "write-up  ABC-122's write-up session is put away once its agent's turn ends" "$TMP/err" ||
     fail "did not say the write-up session is put away: $(cat "$TMP/err")"
@@ -812,7 +816,7 @@ case_a_question_parks_a_research_session() {
   park_ask research ABC-1 t4
   run=$(close_run ABC-1)
   [ -n "$run" ] || { fail "did not start task close for ABC-1: $(cat "$TMP/hc-runs.jsonl" 2>&1) $(cat "$TMP/err")"; return; }
-  close_started "$run" ABC-1 research
+  close_started "$run" ABC-1 research "$PARK_ID"
   grep -qF "research  ABC-1's research session is put away once its agent's turn ends" "$TMP/err" ||
     fail "did not say the research session is put away: $(cat "$TMP/err")"
   close_term t4 done after-wait; close_term t4 shell after-send
@@ -854,7 +858,7 @@ case_a_question_parks_the_build_session() {
   [ -z "$(close_run ABC-122)" ] || fail "started task close for ABC-122's write-up session: $(cat "$TMP/hc-runs.jsonl")"
   run=$(close_run ABC-122 build)
   [ -n "$run" ] || { fail "did not start task close for ABC-122's build session: $(cat "$TMP/hc-runs.jsonl" 2>&1) $(cat "$TMP/err")"; return; }
-  close_started "$run" ABC-122 build
+  close_started "$run" ABC-122 build "$PARK_ID"
   grep -qF "ABC-122's build session is put away once its agent's turn ends" "$TMP/err" ||
     fail "did not say the build session is put away: $(cat "$TMP/err")"
   before=$(machine_snapshot)
@@ -954,5 +958,204 @@ case_a_resumed_card_stays_open_until_it_asks_again() {
   case $out in *'put away'*) fail "the done hand-off said the session is put away: $out" ;; esac
   park_ask plan ABC-122 t1
   [ "$(park_closes ABC-122)" = 2 ] || fail "the next question did not park the card again: $(cat "$TMP/hc-runs.jsonl")"
-  close_started "$(close_run ABC-122 | tail -n 1)" ABC-122
+  close_started "$(close_run ABC-122 | tail -n 1)" ABC-122 '' "$PARK_ID"
+}
+
+# ABC-122 of demo waiting on its question at define, asked in its write-up
+# tab, t1, whose agent's turn goes on, for the parking cases that run the
+# close it started: the space as close_demo makes it, claude on the PATH,
+# the card's write-up session recorded with its transcript, and the
+# question's close in PARK_RUN, its id in PARK_ID.
+park_demo() {
+  close_demo working
+  stub claude
+  close_row new done define
+  session_at ABC-122 write-up "$PARK_WRITE" 10:00:00
+  write_transcript "$PARK_WRITE" "$P/demo" >/dev/null
+  rm -f "$TMP/hc-runs.jsonl"
+  park_ask define ABC-122 t1
+  PARK_RUN=$(close_run ABC-122)
+  [ -n "$PARK_RUN" ] || fail "did not start task close for ABC-122: $(cat "$TMP/hc-runs.jsonl" 2>&1) $(cat "$TMP/err")"
+}
+PARK_RUN=''
+
+# The close that parks a card puts the session away only while the card
+# still waits on its question once the turn has ended. An answer typed in
+# the tab before then is taken by the agent, which records it: the close
+# waits for that turn, sends no /exit, closes nothing, says why and exits 0.
+# So does a close whose question the agent has asked again since: the
+# second question's close puts the session away. A card the human closed
+# meanwhile, as done at plan, is put away all the same, as the close its
+# end started would have put it away had this one not held its name.
+# Before this change the close sent /exit to the agent that took the answer.
+case_a_parking_close_leaves_a_session_that_has_moved_on() {
+  park_demo
+  [ -n "$PARK_RUN" ] || return
+  local out q=$PARK_ID
+  printf 'step: define\nstatus: answered\nanswer: this way\n' | HC_TERMINAL_ID=t1 "$E" task handoff demo ABC-122 >/dev/null 2>&1 ||
+    fail "could not record the agent's answered hand-off"
+  close_term t1 done after-wait
+  : > "$TMP/hc-calls.log"
+  out=$(park_close_runs "$PARK_RUN") || fail "the close exited non-zero once the question was answered: $out"
+  grep -qx 'wait t1' "$TMP/hc-calls.log" || fail "did not wait for the turn that took the answer: $(close_order)"
+  ! grep -Eq '^(send |kill )|^app do ' "$TMP/hc-calls.log" || fail "sent /exit or closed the tab of a session that took an answer: $(close_order)"
+  case $out in
+    *"ABC-122 no longer waits on its question $q, so the session in t1 is left as it is"*"Left ABC-122's write-up session as it is, and its tab open") ;;
+    *) fail "did not say it left the session that took an answer: $out" ;;
+  esac
+  # The same question asked again.
+  park_ask plan ABC-122 t1
+  write_up_tabs done
+  : > "$TMP/hc-calls.log"
+  out=$(park_close_runs "$PARK_RUN") || fail "the first question's close exited non-zero once another was asked: $out"
+  ! grep -Eq '^(send |kill )|^app do ' "$TMP/hc-calls.log" || fail "the first question's close put the session away: $(close_order)"
+  case $out in *"no longer waits on its question $q"*) ;; *) fail "did not say the first question no longer waits: $out" ;; esac
+  # The card closed meanwhile.
+  close_row plan done merged
+  write_up_tabs done
+  close_term t1 shell after-send
+  : > "$TMP/hc-calls.log"
+  out=$(park_close_runs "$PARK_RUN") || fail "the close exited non-zero once the card was closed: $out"
+  [ "$(close_order)" = 'get t1 --json
+send t1 /exit
+get t1 --json
+app do tab.close {"id":"tb-ABC-122"}
+kill t1' ] || fail "did not put away the session of a card closed meanwhile: $(close_order)"
+}
+
+# A research card closed while the close that parks it waits, here as the
+# turn that asked goes on, has that close put its session away, and its task
+# thrown away once the agent has exited, as the close its end started would
+# have done: the end's own close found that name taken, and started none.
+# Before this change the close told whether the card had ended as it
+# started, and kept the task.
+case_a_parking_close_throws_away_a_research_card_closed_meanwhile() {
+  research_demo api
+  "$E" task new demo ABC-1 >/dev/null 2>&1 || fail "task new exited non-zero for a research card"
+  [ -f "$RT/api/.git" ] || { fail "task new made no task: $(ls -A "$T" 2>&1)"; return; }
+  local session run out
+  session=$(sessions_of ABC-1 | awk '$1 == "write-up" && $2 == "claude" { s = $3 } END { print s }')
+  write_transcript "$session" "$RT/api" >/dev/null
+  stub_sleep
+  core_terminals ABC-1:t4
+  herdr_tabs ABC-1:t4
+  close_term t4 working
+  app_in_hc_log
+  rm -f "$TMP/hc-runs.jsonl"
+  park_ask research ABC-1 t4
+  run=$(close_run ABC-1)
+  [ -n "$run" ] || { fail "did not start task close for ABC-1: $(cat "$TMP/err")"; return; }
+  # The human closes the card while the close waits on the turn.
+  mv "$TMP/bin/hc" "$TMP/hc-core"
+  { printf '#!/usr/bin/env bash\nT=%q\nDB=%q\n' "$TMP" "$HOME/.config/ocnus/ocnus.db"; cat <<'HC'; } > "$TMP/bin/hc"
+if [ "$1" = wait ]; then
+  PATH=/usr/bin:/bin sqlite3 -init /dev/null -batch "$DB" "insert into handoffs (at, space, card, step, status, next)
+    values (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'demo', 'ABC-1', 'research', 'done', 'merged');" >/dev/null 2>&1
+fi
+exec "$T/hc-core" "$@"
+HC
+  chmod +x "$TMP/bin/hc"
+  close_term t4 done after-wait; close_term t4 shell after-send
+  : > "$TMP/hc-calls.log"
+  out=$(park_close_runs "$run") || fail "the close exited non-zero: $out"
+  grep -qx 'app do tab.close {"id":"tb-ABC-1"}' "$TMP/hc-calls.log" || fail "did not close the research card's tab: $(close_order t4)"
+  [ ! -e "$RT" ] || fail "kept the task of a research card that ended while the close waited: $out"
+}
+
+# hc holds a send back while someone has a draft in the tab's input, and
+# types it after what they send. The close that parks a card gives hc 10
+# seconds to type /exit, then stops the send, so that it is never typed
+# after their answer, closes nothing, and says why, exiting 0.
+case_a_parking_close_stops_an_exit_hc_holds_back() {
+  park_demo
+  [ -n "$PARK_RUN" ] || return
+  # A send waits for the draft to be sent, which it never is, for a minute
+  # at most, then types.
+  mv "$TMP/bin/hc" "$TMP/hc-core"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'HC'; } > "$TMP/bin/hc"
+if [ "$1" = send ]; then
+  printf '%s\n' "$$" > "$T/send-held"
+  n=0
+  while [ ! -e "$T/draft-sent" ] && [ "$n" -lt 1200 ]; do
+    PATH=/usr/bin:/bin sleep 0.05
+    n=$((n + 1))
+  done
+  : > "$T/send-typed"
+fi
+exec "$T/hc-core" "$@"
+HC
+  chmod +x "$TMP/bin/hc"
+  local out
+  close_term t1 done after-wait
+  : > "$TMP/hc-calls.log"; rm -f "$TMP/sleep-calls.log"
+  out=$(park_close_runs "$PARK_RUN") || fail "the close exited non-zero with /exit held back: $out"
+  [ "$(sleeps)" = '1 1 1 1 1 1 1 1 1 1' ] || fail "did not give hc 10 seconds to send /exit: $(sleeps)"
+  [ ! -e "$TMP/send-typed" ] || fail "waited for the send held back"
+  [ ! -e "$TMP/send-held" ] || ! kill -0 "$(cat "$TMP/send-held")" 2>/dev/null || fail "left the send held back running"
+  ! grep -Eq '^kill |^app do ' "$TMP/hc-calls.log" || fail "closed the tab with /exit held back: $(close_order)"
+  case $out in
+    *"hc still held /exit back after 10 seconds, as it does while someone writes in t1, so the session there is left as it is"*"Left ABC-122's write-up session as it is, and its tab open") ;;
+    *) fail "did not say it left the session with /exit held back: $out" ;;
+  esac
+}
+
+# While the close that parks a card waits, the card is closing, not parked:
+# its tab may yet close, with whatever runs in it. `task resume` refuses it,
+# saying why, whether its tab is closed or holds only its shell, and opens,
+# starts and types nothing, and `task log` gives it parked false. Once the
+# close has ended, the card is parked, and `task resume` brings it back.
+case_nothing_resumes_a_card_while_its_session_is_put_away() {
+  park_demo
+  [ -n "$PARK_RUN" ] || return
+  "$E" install >/dev/null || fail "install exited non-zero"
+  agent_stub claude
+  local out
+  # The agent has exited, and the tab is closed.
+  core_terminals
+  herdr_tabs
+  close_waits ABC-122
+  : > "$TMP/herdr-calls.log"; : > "$TMP/hc-calls.log"
+  out=$(unset HC_TERMINAL_ID; "$E" task resume demo ABC-122 2>&1) && fail "task resume exited zero while the close waited: $out"
+  case $out in
+    *"ABC-122's write-up session is being put away: a task close waits in herdr-core for its agent's turn to end, and its tab may close yet. Try again once it has ended. Nothing was changed.") ;;
+    *) fail "task resume did not say the session is being put away: $out" ;;
+  esac
+  [ "$(tab_calls)" = 0 ] && ! grep -Eq '^(run|send) ' "$TMP/hc-calls.log" || fail "task resume opened, started or typed something: $(hc_calls)"
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero"
+  [ "$(jq -c '[.cards[] | select(.card == "ABC-122") | .parked]' <<< "$out" 2>&1)" = '[false]' ] ||
+    fail "task log gives the card as parked while the close waits: $(jq -c '.cards[] | select(.card == "ABC-122")' <<< "$out" 2>&1)"
+  # The tab holds only its shell.
+  core_terminals ABC-122:t1
+  herdr_tabs ABC-122:t1
+  close_term t1 shell
+  close_waits ABC-122
+  : > "$TMP/hc-calls.log"
+  out=$(unset HC_TERMINAL_ID; "$E" task resume demo ABC-122 2>&1) && fail "task resume exited zero with its shell in the tab while the close waited: $out"
+  ! grep -Eq '^(run|send) ' "$TMP/hc-calls.log" || fail "task resume typed into the tab's shell: $(hc_calls)"
+  # The close has ended.
+  close_ends ABC-122
+  core_terminals
+  herdr_tabs
+  : > "$TMP/herdr-calls.log"
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero"
+  [ "$(jq -c '[.cards[] | select(.card == "ABC-122") | .parked]' <<< "$out" 2>&1)" = '[true]' ] ||
+    fail "task log does not give the card as parked once the close ended: $(jq -c '.cards[] | select(.card == "ABC-122")' <<< "$out" 2>&1)"
+  out=$(unset HC_TERMINAL_ID; "$E" task resume demo ABC-122 2>&1) || fail "task resume exited non-zero once the close ended: $out"
+  [ "$(tab_calls)" = 1 ] || fail "task resume did not open the card's tab: $(cat "$TMP/herdr-calls.log")"
+}
+
+# --asked takes a question's id, in digits, and is never given with
+# --detach or --task: anything else gives the usage, with nothing asked of
+# a terminal or tab.
+case_task_close_asked_takes_a_question_id() {
+  close_demo idle
+  local args out
+  for args in '--asked' '--asked x1' "--asked 1'" '--asked 1 --detach' '--asked 1 --task'; do
+    : > "$TMP/hc-calls.log"
+    # shellcheck disable=SC2086
+    out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 $args 2>&1) && fail "task close $args exited zero: $out"
+    case $out in *'or: ocnus task close <space> <card> [--write-up] --asked <question>'*) ;; *) fail "task close $args did not give its usage: $out" ;; esac
+    ! grep -Eq '^(send|wait|kill|run) |^app do ' "$TMP/hc-calls.log" || fail "task close $args did something: $(hc_calls)"
+  done
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --asked '' 2>&1) && fail "task close with an empty --asked exited zero: $out"
 }

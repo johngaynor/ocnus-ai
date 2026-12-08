@@ -77,6 +77,11 @@ Usage:
   ocnus task close <space> <card> --task
                                        throw away the task of a quick card its build step handed
                                        back, and put its build session away
+  ocnus task close <space> <card> [--write-up] --asked <question>
+                                       park the card, as task handoff runs it once an agent asks:
+                                       put its session away only while the card still waits on
+                                       that question once the turn ends, and leave it be when hc
+                                       holds /exit back for someone writing in the tab
   ocnus task resume <space> <card> [--no-focus] [--] [<message>]
                                        open the tab of a card whose tab is closed, in the phase the
                                        card is in, and continue its agent's Claude Code session there,

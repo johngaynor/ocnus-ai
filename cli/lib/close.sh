@@ -99,6 +99,12 @@ CLOSE_EXIT_WAIT=30
 # The seconds between checks on an agent that waits on a person, blocked or
 # hit an error, since `hc wait` comes back at once for it.
 CLOSE_EVERY=5
+# The seconds the close that parks a card gives hc to type /exit, checking
+# every second. hc types a send after about 3 seconds of quiet, but holds it
+# back while someone has a draft in the tab's input, as long as a minute
+# after their last key, and then types it after what they send: a send still
+# held back after this long is stopped, since someone is answering there.
+CLOSE_SEND_WAIT=10
 
 # Print what a terminal is doing, as one word: working, blocked, error, idle
 # or done, as its program last reported; none for its own shell in the
@@ -120,6 +126,32 @@ terminal_doing() {
       else "unknown" end' 2>/dev/null || printf 'unknown\n'
 }
 
+# Send /exit to the terminal $1 as hc itself, in place of this shell, so
+# that $! names the hc that waits, and stopping that stops the send, as
+# brainstorm_send_exit does for a chat. It is only for the background:
+#   close_send_exit <terminal> &
+close_send_exit() {
+  without_claude_session
+  if command -v hc >/dev/null 2>&1; then exec hc send "$1" /exit; fi
+  exec "$BIN_DIR/hc" send "$1" /exit
+}
+
+# Whether a card still waits on the question the close that parks it was
+# started for: its latest hand-off is that question, by its id, or the end
+# of a card the human closed before it was built, done with merged next at
+# one of CLOSED_STEPS (handoff.sh), whose session is put away all the same,
+# as the close the end started would have put it away had this one not
+# held its name. Anything else, such as the agent's answered or done
+# hand-off, a question asked again, or a merge, means the session has moved
+# on, and it is not. Without the store, it is not.
+#   close_asks <space> <card ID, in upper case> <the question's id>
+close_asks() {
+  have_sqlite && [ -f "$STORE" ] || return 1
+  [ "$(store "$STORE" "select coalesce((select id = $3
+      or (status = 'done' and next = 'merged' and step in ($CLOSED_STEPS_SQL))
+    from handoffs where space = $(sql_str "$1") and card = $(sql_str "$2") order by id desc limit 1), 0);" 2>/dev/null)" = 1 ]
+}
+
 # End the agent in a terminal of a card's tab once its turn has ended: wait
 # while it works, or waits on a person, then send /exit and wait for its
 # shell. It returns 0 once no agent runs there, 2 when what the terminal runs
@@ -128,9 +160,18 @@ terminal_doing() {
 # is left running. ocnus's watch on the merges passes it (merges.sh), so
 # that a pass never waits on a turn, and so does `task close --detach`, which
 # leaves such a turn to herdr-core; `task close` alone passes nothing.
-#   end_agent <terminal> [nowait]
+#
+# The close that parks a card gives the card and its question too, and the
+# session is put away only while the card still waits on that question
+# (close_asks), checked once the turn has ended, just before /exit: an answer
+# typed in the tab, or any other turn, is waited for first, and the session
+# that took it is left as it is. Its /exit is sent in the background and
+# stopped when hc still holds it back after CLOSE_SEND_WAIT seconds, as hc
+# does while someone writes in the tab, so that it is never typed after
+# their answer. Either way it returns 3, with the agent left running.
+#   end_agent <terminal> [nowait] [<space> <card ID, in upper case> <the question's id>]
 end_agent() {
-  local t=$1 nowait=${2:-} doing said=0 n=0
+  local t=$1 nowait=${2:-} space=${3:-} card=${4:-} asked=${5:-} doing='' said=0 n=0 sender='' sent=0
   while :; do
     doing=$(terminal_doing "$t")
     case $doing in
@@ -153,10 +194,37 @@ end_agent() {
         ;;
     esac
   done
-  say "  agent     ending the session in $t with /exit"
-  if ! hc_cmd send "$t" /exit >/dev/null 2>&1; then
-    say "  agent     could not send /exit to $t, so it is left running"
-    return 1
+  if [ -n "$asked" ]; then
+    close_asks "$space" "$card" "$asked" || {
+      say "  agent     $card no longer waits on its question $asked, so the session in $t is left as it is"
+      return 3
+    }
+    say "  agent     ending the session in $t with /exit"
+    close_send_exit "$t" >/dev/null 2>&1 &
+    sender=$!
+    while kill -0 "$sender" 2>/dev/null; do
+      if [ "$n" -ge "$CLOSE_SEND_WAIT" ]; then
+        # Bash says a job it killed was terminated on stderr: not this one.
+        { kill "$sender" || true; wait "$sender" || true; } 2>/dev/null
+        say "  agent     hc still held /exit back after $CLOSE_SEND_WAIT seconds, as it does while someone writes in $t, so the session there is left as it is"
+        return 3
+      fi
+      sleep 1
+      n=$((n + 1))
+    done
+    sent=0
+    wait "$sender" || sent=$?
+    n=0
+    if [ "$sent" != 0 ]; then
+      say "  agent     could not send /exit to $t, so it is left running"
+      return 1
+    fi
+  else
+    say "  agent     ending the session in $t with /exit"
+    if ! hc_cmd send "$t" /exit >/dev/null 2>&1; then
+      say "  agent     could not send /exit to $t, so it is left running"
+      return 1
+    fi
   fi
   while :; do
     [ "$(terminal_doing "$t")" != none ] || return 0
@@ -356,21 +424,38 @@ start_close_task() {
 # (close_task). That one waits for the build agent's turn, so the two are
 # never given together, and it picks the session itself, the one in the
 # task's tab, so it is never given with --write-up either.
+# With --asked and the id of a question, it is the close `task handoff`
+# starts to park a card once its agent has asked the human (handoff_park, in
+# handoff.sh): each agent is put away only while the card still waits on
+# that question, and its /exit is stopped while hc holds it back (end_agent).
+# A session that has moved on is left as it is, its tab open, and this says
+# so and returns 0. It waits for the turn that asked, so it is never given
+# with --detach, nor with --task.
 task_close() {
-  local detach=0 task=0 pin='' a args=()
-  for a in "$@"; do
-    case $a in
+  local detach=0 task=0 pin='' asked='' args=()
+  while [ "$#" -gt 0 ]; do
+    case $1 in
       --detach) detach=1 ;;
       --task) task=1 ;;
       --write-up) pin=write-up ;;
+      --asked)
+        [ "$#" -ge 2 ] && [ -n "$2" ] || die "$CLOSE_USAGE"
+        asked=$2
+        shift
+        ;;
       -*) die "$CLOSE_USAGE" ;;
-      *) args+=("$a") ;;
+      *) args+=("$1") ;;
     esac
+    shift
   done
   set -- ${args[@]+"${args[@]}"}
-  local name=${1:-} card=${2:-} dir low sep=$'\x1f' tab list t i n rc kind ended=0 thrown=0 busy=0 left=0 nowait='' named
+  local name=${1:-} card=${2:-} dir low sep=$'\x1f' tab list t i n rc kind ended=0 thrown=0 busy=0 left=0 kept=0 nowait='' named
   local tabs=() terms=() intab=()
   [ "$task" = 0 ] || { [ "$detach" = 0 ] && [ -z "$pin" ]; } || die "$CLOSE_USAGE"
+  # The question's id goes into SQL (close_asks): its digits are spelt out,
+  # since a range lets other characters through in some locales.
+  case $asked in *[!0123456789]*) die "$CLOSE_USAGE" ;; esac
+  [ -z "$asked" ] || { [ "$task" = 0 ] && [ "$detach" = 0 ]; } || die "$CLOSE_USAGE"
   dir=$(space_dir "$name")
   [ -n "$card" ] ||
     die "which card? Usage: ocnus task close $name <card>, like: ocnus task close $name ABC-122"
@@ -451,10 +536,19 @@ task_close() {
   i=0
   while [ "$i" -lt "$n" ]; do
     rc=0
-    end_agent "${terms[$i]}" "$nowait" || rc=$?
-    [ "$rc" = 0 ] || left=1
+    end_agent "${terms[$i]}" "$nowait" ${asked:+"$name" "$card" "$asked"} || rc=$?
+    case $rc in
+      0) ;;
+      3) kept=1 ;;
+      *) left=1 ;;
+    esac
     i=$((i + 1))
   done
+  # The close that parks a card leaves a session that has moved on as it is.
+  if [ "$kept" != 0 ]; then
+    say "Left $card's $kind session as it is, and its tab open"
+    return 0
+  fi
   if [ "$left" != 0 ]; then
     # The session's tabs by name, for the human to close: one, as a rule, or
     # each with "and" between.
@@ -466,7 +560,9 @@ task_close() {
     done
     die "left $card's $kind tab open, since what runs there has not ended. Close the tab $named yourself once it has."
   fi
-  # No agent runs in the tab now, so nothing works in the task any more.
+  # No agent runs in the tab now, so nothing works in the task any more. A
+  # research card may have ended while the turn went on.
+  [ "$kind" = build ] || ! research_ended "$name" "$card" || ended=1
   [ "$ended" = 0 ] || throw_task_away "$dir" "$card" || thrown=1
   # The app's tab first, then whatever herdr-core still has labelled for it,
   # which covers a tab the app shows under another name.
@@ -488,7 +584,7 @@ task_close() {
 # whole, after throw_task_away has said why.
 THROW_LEFT='the task was left as said above. Look at what is there, then remove it yourself (see guide/tasks/research-cards.md).'
 
-CLOSE_USAGE='usage: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task'
+CLOSE_USAGE='usage: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task, or: ocnus task close <space> <card> [--write-up] --asked <question>'
 
 # Start `task close` for a card's write-up session, from `task start` once the
 # build tab is open, or once it has held the card, or from `task handoff`
@@ -515,10 +611,13 @@ CLOSE_USAGE='usage: ocnus task close <space> <card> [--write-up] [--detach], or:
 # card in its build phase still, and has a name of its own,
 # ocnus-close-build-<the card in lower case>, so that it is never taken for
 # the ocnus-close-<the card in lower case> that `task start` started for the
-# card's write-up session, which may still wait.
-#   start_close <space> <card> <the space's folder> [research | write-up | build] [detach]
+# card's write-up session, which may still wait. The close that parks a card
+# gives its question's id as $6, which its `task close` is run with, after
+# --asked, so that it puts the session away only while the card still waits
+# on that question (end_agent).
+#   start_close <space> <card> <the space's folder> [research | write-up | build] [detach] [<the question's id>]
 start_close() {
-  local name=$1 card=$2 dir=$3 kind=${4:-write-up} detach=${5:-} low run out state tag why pin=()
+  local name=$1 card=$2 dir=$3 kind=${4:-write-up} detach=${5:-} asked=${6:-} low run out state tag why pin=()
   low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
   [ "$kind" != task ] || { start_close_task "$name" "$card" "$dir" "ocnus-close-task-$low"; return 0; }
   run=ocnus-close-$low
@@ -526,6 +625,7 @@ start_close() {
     build) run=ocnus-close-build-$low ;;
     write-up) pin=(--write-up) ;;
   esac
+  [ -z "$asked" ] || pin+=(--asked "$asked")
   tag=$(printf '%-8s' "$kind")
   if out=$(hc_cmd run --bg --no-parent --rm --name "$run" --cwd "$dir" \
       -- "$REPO/cli/ocnus" task close "$name" "$card" ${pin[@]+"${pin[@]}"} </dev/null 2>&1); then

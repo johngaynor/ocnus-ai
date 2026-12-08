@@ -103,7 +103,7 @@ AGENT_TABS=''
 #   agents_read <space> <the space's folder>
 agents_read() {
   local name=$1 dir=$2 out t terms gets='' core='' app='' got=0
-  AGENTS_ON=0 AGENT_TABS=''
+  AGENTS_ON=0 AGENT_TABS='' AGENT_CLOSING_READ=0
   command -v jq >/dev/null 2>&1 || return 0
   have_hc || return 0
 
@@ -484,12 +484,32 @@ agents_table() {
 # close of a build session, a space between, read with one `hc ls --json`,
 # since such a terminal has no labels to find it by. Empty when the space's
 # tabs were not read (agents_read), or hc cannot list its terminals.
-AGENT_CLOSING=''
+# AGENT_CLOSING_READ is 1 once they have been read since the space's tabs
+# were (agents_read), so that session_closing asks hc once for every card.
+AGENT_CLOSING='' AGENT_CLOSING_READ=0
 closes_read() {
   local out
-  AGENT_CLOSING=''
+  AGENT_CLOSING='' AGENT_CLOSING_READ=1
   [ "$AGENTS_ON" = 1 ] || return 0
   out=$(hc_cmd ls --json 2>/dev/null) || return 0
   AGENT_CLOSING=$(printf '%s' "$out" | jq -r '[.terminals[]? | select((.state // "live") == "live")
     | .name | strings | select(startswith("ocnus-close-"))] | join(" ")' 2>/dev/null) || AGENT_CLOSING=''
+}
+
+# Whether a `task close` waits in herdr-core to put away the session of the
+# phase a card is in, as start_close names it: ocnus-close-build-<the card
+# in lower case> for its build session, and ocnus-close-<the card in lower
+# case> for its write-up or research session, as close_kind picks the
+# session. Until it has ended, the session is closing: it may yet get /exit,
+# and its tab may yet close, so nothing should type into it or resume it,
+# and a card whose agent asked the human is not parked yet (card_parked, in
+# resume.sh). The closes are read once after the space's tabs (closes_read),
+# or afresh with fresh as $4. Without the tabs read, none is known.
+#   session_closing <space> <card ID, in upper case> <the card in lower case> [fresh]
+session_closing() {
+  local want=ocnus-close-$3
+  [ "$(close_kind "$1" "$2")" != build ] || want=ocnus-close-build-$3
+  [ "${4:-}" != fresh ] && [ "$AGENT_CLOSING_READ" = 1 ] || closes_read
+  case " $AGENT_CLOSING " in *" $want "*) return 0 ;; esac
+  return 1
 }

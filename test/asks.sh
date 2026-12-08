@@ -1572,6 +1572,60 @@ EOF
   [ "$(grep -c '' "$TMP/sleep-calls.log")" = 60 ] || fail "did not wait a minute for the agent to start: $(sleeps)"
 }
 
+# While a `task close` waits to put a card's session away, as the one `task
+# handoff` starts once its agent asks, an answer neither types into its tab
+# nor resumes it: it waits for the close to end, saying so, then resumes the
+# card the close parked, as it resumes any parked card. A close that has not
+# ended after 120 seconds has the answer refused, saying why, with nothing
+# opened, started or typed. Before this change the answer went to the agent
+# as the close sent it /exit, or resumed it in a tab the close then closed.
+case_answer_waits_for_a_close_that_puts_the_session_away() {
+  asks_demo
+  approval_waits
+  sessions_kept
+  local a
+  a=$(row_id ABC-1)
+  # ABC-1's tab is closed, but the close that parks it still waits. It ends
+  # at the first look, and the app opens the tab in t9, whose agent is
+  # working once claude has started, at the second.
+  close_waits ABC-1
+  hc_term t9 none '' shell
+  hc_after t9 started working
+  cat > "$TMP/bin/sleep" <<EOF
+#!/usr/bin/env bash
+echo "\$*" >> "$TMP/sleep-calls.log"
+case \$(grep -c '' "$TMP/sleep-calls.log") in
+  1)
+    PATH=/usr/bin:/bin jq -c '.terminals |= map(select(.name != "ocnus-close-abc-1"))' "$TMP/hc-ls.json" > "$TMP/hc-ls.next"
+    mv "$TMP/hc-ls.next" "$TMP/hc-ls.json"
+    rm -f "$TMP/hc-get-ocnus-close-abc-1.json" "$TMP/hc-live-ocnus-close-abc-1" ;;
+  2) mv "$TMP/hc-get-t9.after-started.json" "$TMP/hc-get-t9.json" ;;
+esac
+EOF
+  chmod +x "$TMP/bin/sleep"
+  rm -f "$TMP/sleep-calls.log"
+  herdr_forget
+  answer demo ABC-1 "$a" approve
+  [ "$CODE" = 0 ] || fail "answering a card whose session was being put away exited $CODE: $OUT"
+  [ "$(sleeps)" = '1 1' ] || fail "did not wait for the close to end, then for the resumed agent: $(sleeps)"
+  [ "$(tabs_opened)" = 1 ] || fail "did not open one tab once the close ended: $(cat "$TMP/herdr-calls.log")"
+  [ -z "$(hc_typed)" ] || fail "typed into a terminal: $(hc_typed)"
+  case $OUT in
+    *"ABC-1's session is being put away: waiting up to 120 seconds for that to end"*"ABC-1's agent was not running, so its write-up session was resumed with the answer"*"and the agent took it: approve"*) ;;
+    *) fail "did not say it waited for the close, then resumed the card with the answer: $OUT" ;;
+  esac
+  # A close that does not end.
+  stub_sleep
+  close_waits ABC-1
+  rm -f "$TMP/sleep-calls.log"
+  herdr_forget
+  answer demo ABC-1 "$a" approve
+  refused_with 'a close that does not end' "ABC-1's write-up session is being put away: a task close waits in herdr-core for its agent's turn to end, and its tab may close yet. Try again once it has ended. It has not ended after 120 seconds, so nothing was sent."
+  [ "$(grep -c '' "$TMP/sleep-calls.log")" = 120 ] || fail "did not wait 120 seconds for the close: $(grep -c '' "$TMP/sleep-calls.log") sleeps"
+  [ "$(tabs_opened)" = 0 ] && [ "$(hc_runs)" = 0 ] && [ -z "$(hc_typed)" ] ||
+    fail "opened, started or typed something while the close waited: $(hc_calls) $(cat "$TMP/herdr-calls.log")"
+}
+
 # An answer goes to a running agent, or resumes a parked card. With the tab
 # closed, or its own shell in the foreground, a card that cannot be resumed,
 # as with no session recorded, is refused, saying why, with nothing opened,

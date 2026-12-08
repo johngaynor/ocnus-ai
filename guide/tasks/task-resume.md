@@ -31,6 +31,8 @@ ocnus task resume <space> <card> [--no-focus] [--] [<message>]
   Go on in that tab instead.
 - **It refuses a card with no session to continue**: one that has ended, merged or closed; one with no session recorded for its phase; one whose session ran on a harness other than Claude Code, whose sessions ocnus cannot continue; and one whose transcript Claude Code no longer keeps.
   It refuses too when the harness ocnus starts agents in is not `claude`, since `--resume` is Claude Code's, and for a research card or a card in its build phase with no task on this machine to open the tab in.
+- **It refuses a card whose session a `task close` still waits to put away**, as the one that parks a card (see [Parking a card once it asks](#parking-a-card-once-it-asks)), since that close may yet close its tab with whatever runs in it.
+  Run it again once the close has ended.
 - **Whatever stops it, it says why**, opens no tab, starts no terminal, types nothing, and exits non-zero.
 - **`task build --continue` continues a build session with the same code**, from the task's tab (see [Tasks: `task build`](task-build.md)).
 
@@ -41,6 +43,13 @@ An agent that has asked you something has nothing to do until you answer, so ocn
 - **`task handoff` parks the card once it has recorded the agent's `needs-human` hand-off**, in the write-up phase, on a research card and in the build phase.
   It starts [`task close`](task-close.md) for the session of the phase the card is in, detached in herdr-core, as `task start` starts it for a write-up session, and says so on its error output.
   That waits for the turn in which the agent asked to end, ends the session with `/exit`, waits for the tab's own shell, and closes the tab, or ends its terminal in herdr-core with the Herdr app closed.
+- **It puts the session away only while the card still waits on that question**, checked once the turn has ended, just before `/exit`.
+  An answer you type in the tab before then is taken by the agent, which records it, so the session is left as it is, its tab open.
+  So is a session whose agent has asked again since, which that question's close puts away, while a card you close meanwhile has its session put away all the same.
+- **`/exit` never comes after what you write in the tab.**
+  `hc` holds a send back while you have a draft in the tab's input, and types it after what you send, so when it still holds `/exit` back after 10 seconds, the close stops it and leaves the session as it is.
+- **Until that close has ended, the card is not parked yet**, so that nothing types into a tab it may still close.
+  [`task answer`](task-answer.md) waits for it to end, then resumes the card it parked, or gives the answer to the agent it left, and this command and ocnus's watch on the merges leave the card alone until then.
 - **The card stays where it is.**
   Its task, its worktrees and its branch are left as they are, a research card's task among them, nothing more is recorded, and the card stays where it is in Linear.
 - **An agent that does not exit is never killed.**

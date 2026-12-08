@@ -35,6 +35,7 @@ Its tab opens again without Herdr showing it, or its shell is given the command,
 One that cannot be resumed, such as one with no session recorded, which the list marks `agent not running`, takes no answer: nothing is sent, and the command says why.
 A merge answered with `merge` needs no agent, and nor does the watch's question.
 An agent still ending its turn is waited for, for half a minute, and a resumed one for a minute, since `claude` starts first.
+While a `task close` waits to put the agent's session away, as the one that parks a card once its agent asks (see [Tasks: `task resume`](task-resume.md#parking-a-card-once-it-asks)), nothing is sent or resumed: the command waits up to 2 minutes for it to end, saying so, then resumes the card it parked, or gives the answer to the agent it left.
 The command exits zero only once the agent has taken the answer, which is once `hc` has sent it and Herdr shows the agent working again, or at a prompt it has come to since, once a parked card's resumed agent is working, or at a prompt, once the hook of a permission prompt has taken the option, once every open pull request has merged, or, for the watch's question, once the answer is recorded.
 
 Only you answer.
@@ -77,6 +78,7 @@ See [herdr/guide/mods/needs-you.md](../../herdr/guide/mods/needs-you.md#needs-yo
   | `hc` refuses the send, or the agent does not start on the answer within 15 seconds | that; in the second case the text may still be in its prompt box |
   | A parked card's tab cannot be opened, or its shell cannot be given the command | why |
   | A parked card's resumed agent does not start on the answer within a minute | that, and where its session was resumed, so that you can look in its tab |
+  | A `task close` still waits to put the agent's session away after 2 minutes | that the session is being put away |
   | A permission prompt's terminal is no longer blocked, or its hook has gone | that it no longer waits |
   | A permission prompt's hook does not take the option within 15 seconds | that the option was withdrawn, so nothing is allowed or refused later |
 
