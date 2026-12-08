@@ -1,6 +1,7 @@
 # Tasks: stacking slices
 
 With stacking on, a slice does not wait for the slice below it to merge.
+Slices do not stack on GitLab yet: with the forge on GitLab, `ocnus stack on` is refused, and no slice starts on the slice below's branch (see [Setting up a machine: the forge](../setting-up/forge.md)).
 The slice below is the slice it needs that itself needs every other slice it needs, since `ocnus linear slices` has each slice blocked by the slices it needs, which need not be the slice before it.
 A slice waits for each slice it needs, or is stacked on it, so the slice below's branch holds the work of every slice the slice above needs.
 Once the slice below's review step hands off with `next: pr`, recording the hand-off wakes the watch, which asks Linear for the cards that slice blocks, and starts the slice above with `task start`, as the chain starts a card, whether the chain is on or off.

@@ -41,13 +41,14 @@ hand() { printf '%s\n' "$2" | "$E" task handoff demo "$1" >/dev/null 2>&1 || fai
 
 # The block a skill records, read from the skill itself: the first one in
 # skills/$1/SKILL.md whose options line starts with $2, from its step line
-# to its options line, with each hint in angle brackets on the question line
-# put in place by $3, and no summary line.
+# to its options line, with <forge> on the question line put as GitHub, the
+# forge with no setting, and each other hint in angle brackets there put in
+# place by $3, and no summary line.
 skill_block() {
   awk -v first="options: $2" -v put="$3" '
     /^step: / { block = ""; on = 1 }
     on && /^summary: / { next }
-    on && /^question: / { gsub(/<[^>]*>/, put) }
+    on && /^question: / { gsub(/<forge>/, "GitHub"); gsub(/<[^>]*>/, put) }
     on { block = block $0 "\n" }
     on && /^options: / { if (index($0, first) == 1) { printf "%s", block; exit } on = 0 }' \
     "$REPO/skills/$1/SKILL.md"
@@ -1383,6 +1384,26 @@ case_answer_merge_needs_gh() {
   answer demo ABC-3 "$(row_id ABC-3)" merge
   refused_with 'no gh' 'gh is not installed'
   case $OUT in *'Nothing was merged'*) ;; *) fail "did not say that nothing was merged: $OUT" ;; esac
+}
+
+# With the forge on GitLab, answering a merge with merge merges nothing, and
+# asks GitLab nothing, as the merge does not work there yet: the command
+# says so, and to merge on GitLab's own page, which ocnus's watch records.
+# Nothing is recorded, sent or typed, and the watch is not woken.
+case_answer_merge_on_gitlab_says_to_merge_on_its_page() {
+  asks_demo
+  merge_task api web
+  gitlab_repos api web
+  merge_waits
+  local wakes
+  wakes=$(watch_wakes)
+  answer demo ABC-3 "$(row_id ABC-3)" merge
+  refused_with 'the forge on GitLab' "task answer's merge does not work on GitLab yet, so nothing was merged. Merge ABC-3's merge requests on GitLab's own page, and ocnus's watch records the merge within a minute."
+  [ "$(glab_count)" = 0 ] || fail "asked GitLab: $(glab_calls)"
+  [ "$(gh_count)" = 0 ] || fail "asked GitHub with the forge on GitLab: $(gh_calls)"
+  [ "$(card_rows ABC-3)" = 'pr needs-human ' ] || fail "task answer recorded a row: $(card_rows ABC-3)"
+  [ "$(watch_wakes)" = "$wakes" ] || fail "woke the watch with nothing merged"
+  [ -z "$(hc_typed)" ] || fail "typed into a terminal: $(hc_typed)"
 }
 
 # --- one question, still waiting ---------------------------------------------

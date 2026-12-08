@@ -126,8 +126,9 @@
 # that could ask GitHub about none of them leaves the file as the last pass
 # that could wrote it. A pass whose call to GitHub failed as a whole writes
 # merges/.gh: the time, sign-in when gh needs signing in or else failed, then
-# gh's words. A pass whose call worked, or that asked GitHub nothing, removes
-# it. All of them go once no card waits, as the watch ends then. They are
+# gh's words, and, on a second line, the command that signs the forge's tool
+# in, when it is not FORGE_LOGIN, as for a GitLab of your own (forge_pulls).
+# A pass whose call worked, or that asked GitHub nothing, removes it. All of them go once no card waits, as the watch ends then. They are
 # files, not rows in the store, and `task log` and `status` read them afresh
 # each time. merges/.ready holds when the last catch-up began, and stays
 # whatever waits. .alive, .gh and .ready start with a dot, so that none is
@@ -136,10 +137,11 @@
 MERGES_TERMINAL=ocnus-merges
 MERGES_USAGE='usage: ocnus task merges [--once | --wake]'
 # The human's answer that the watch records once every pull request of a
-# card has merged: the merge is theirs. It is in GitHub's words, not the
-# forge's (forge.sh), as the sdlc-pr skill names it word for word: another
-# host changes it and the skill together.
-MERGES_ANSWER="merged on GitHub, seen by ocnus's watch"
+# card has merged: the merge is theirs. It names the forge (forge.sh), as
+# the sdlc-pr skill names it, merged on <forge>, by the name `ocnus pr check`
+# prints on its forge line: merged on GitHub, or merged on GitLab.
+#   merges_answer
+merges_answer() { printf "merged on %s, seen by ocnus's watch" "$FORGE_NAME"; }
 # How long to sleep after a pass before the next, in seconds: a minute,
 # however long the pull requests have been open, so that a merge is seen
 # within a minute of it. The launchd agent wakes the watch as often. That is
@@ -460,7 +462,7 @@ merge_record() {
   # rolled back rather than going on without it.
   id=$(store -bail "$STORE" "begin immediate;
     insert into handoffs (at, space, card, step, status, answer)
-      select $(sql_str "$at"), $s, $c, 'pr', 'answered', $(sql_str "$MERGES_ANSWER")
+      select $(sql_str "$at"), $s, $c, 'pr', 'answered', $(sql_str "$(merges_answer)")
       where (select step || ' ' || status from handoffs where space = $s and card = $c
         order by id desc limit 1) = 'pr needs-human';
     insert into handoffs (at, space, card, step, status, next, summary)
@@ -648,13 +650,14 @@ merges_write() {
     say "could not write $f, so task log and status may not say what ocnus's watch saw"
 }
 
-# A pull request's URL as its repo and number: acme/api#7 (forge_pull, in
-# forge.sh). Anything else is left as it is.
+# A pull request's URL as its repo and number, with the forge's mark between
+# them: acme/api#7 on GitHub, group/sub/project!12 on GitLab (forge_pull and
+# FORGE_PULL_MARK, in forge.sh). Anything else is left as it is.
 #   pull_name <URL>
 PULL_NAME=''
 pull_name() {
   if forge_pull "$1"; then
-    PULL_NAME="$FORGE_PULL_REPO#$FORGE_PULL_NUMBER"
+    PULL_NAME="$FORGE_PULL_REPO$FORGE_PULL_MARK$FORGE_PULL_NUMBER"
   else
     PULL_NAME=$1
   fi
@@ -738,7 +741,7 @@ merges_fresh() {
 # another reason is a note: it asks again each minute.
 #   merges_status <herdr-core, as status found it: up, down, or none when Herdr is not installed>
 merges_status() {
-  local core=$1 waiting='' line n=0 cards at='' ago how words problems=0
+  local core=$1 waiting='' line n=0 cards at='' ago how words with='' problems=0
   say "Watch on the merges: $MERGES_TERMINAL, in herdr-core"
   if have_sqlite && ! waiting=$(merges_waiting); then
     printf '  %-10s %s\n' note "the hand-offs in $STORE could not be read, so which cards wait on their merge is not known"
@@ -777,13 +780,15 @@ merges_status() {
     printf '  %-10s %s\n' problem "$line"
   fi
   if [ "$n" -gt 0 ]; then
-    at='' how='' words=''
-    { read -r at how words < "$ENT_HOME/merges/.gh"; } 2>/dev/null || at=''
+    at='' how='' words='' with=''
+    # The second line, the command that signs the tool in, is there only when
+    # it is not FORGE_LOGIN.
+    { { read -r at how words; read -r with || with=''; } < "$ENT_HOME/merges/.gh"; } 2>/dev/null || at=''
     if merges_fresh "$at"; then
-      words=${words//[[:cntrl:]]/ }
+      words=${words//[[:cntrl:]]/ } with=${with//[[:cntrl:]]/ }
       if [ "$how" = sign-in ]; then
         problems=$((problems + 1))
-        printf '  %-10s %s\n' problem "$FORGE_CLI needs signing in to $FORGE_NAME, so the watch cannot see the ${FORGE_PULL}s of the cards that wait on their merge${words:+ ($words)}. Sign in with: $FORGE_LOGIN"
+        printf '  %-10s %s\n' problem "$FORGE_CLI needs signing in to $FORGE_NAME, so the watch cannot see the ${FORGE_PULL}s of the cards that wait on their merge${words:+ ($words)}. Sign in with: ${with:-$FORGE_LOGIN}"
       else
         printf '  %-10s %s\n' note "the watch's last pass could not ask $FORGE_NAME${words:+ ($words)}, and it asks again each minute"
       fi
@@ -813,8 +818,8 @@ merges_status() {
 agent_saw() {
   local s c said answers answer
   s=$(sql_str "$1") c=$(sql_str "$2")
-  # The answers in GitHub's words, as sdlc-pr names them, as MERGES_ANSWER is.
-  case $3 in closed) said='closed on GitHub' ;; *) said='in conflict on GitHub' ;; esac
+  # The answers naming the forge, as sdlc-pr names them, as merges_answer does.
+  case $3 in closed) said="closed on $FORGE_NAME" ;; *) said="in conflict on $FORGE_NAME" ;; esac
   answers=$(store "$STORE" "select coalesce(answer, '') from handoffs
     where space = $s and card = $c and step = 'pr' and status = 'answered'
       and id > coalesce((select max(id) from handoffs where space = $s and card = $c and step <> 'pr'), 0);") ||
@@ -1078,7 +1083,7 @@ task_merges() {
   [ -n "$waiting" ] || stack_open || return 0
   merges_write .alive "$(date +%s)"
 
-  local scratch sep=$'\x1f' space card last='' dir='' tdir i j how spaces=() cards=() dirs=()
+  local scratch sep=$'\x1f' space card last='' dir='' tdir i j how note spaces=() cards=() dirs=()
   scratch=$(mktemp -d) || die "could not make a folder for ${FORGE_NAME}'s answers."
   # shellcheck disable=SC2064
   trap "rm -rf $(sh_quote "$scratch")" EXIT
@@ -1104,18 +1109,27 @@ task_merges() {
   # The stack pass's part of the call: the branches below each open stack.
   stack_asks "$scratch/below" >> "$scratch/branches"
   : > "$scratch/pulls"
-  FORGE_SIGN_IN=0 FORGE_CALL_WHY=''
+  FORGE_SIGN_IN=0 FORGE_CALL_WHY='' FORGE_SIGN_IN_WITH=''
   if [ -s "$scratch/branches" ]; then
     forge_pulls "$scratch" < "$scratch/branches" > "$scratch/pulls"
-    [ "$FORGE_SIGN_IN" = 0 ] ||
+    if [ "$FORGE_SIGN_IN" = 0 ]; then
+      :
+    elif [ -n "$FORGE_SIGN_IN_WITH" ]; then
+      # One host of the forge's refused its sign-in, as a GitLab of your own:
+      # only the pull requests there cannot be seen.
+      say "ocnus: $FORGE_CLI needs signing in: $FORGE_CALL_WHY, so the ${FORGE_PULL}s there cannot be seen. Sign in with: $FORGE_SIGN_IN_WITH" >&2
+    else
       say "ocnus: $FORGE_CLI needs signing in to $FORGE_NAME: it is signed out, or $FORGE_NAME refused its token, so no card's ${FORGE_PULL}s can be seen. Sign in with: $FORGE_LOGIN" >&2
+    fi
   fi
   # What the call found of the forge's tool, for status: left while a call
   # fails as a whole, and gone once one works or none is made.
   if [ -n "$FORGE_CALL_WHY" ]; then
     how=failed
     [ "$FORGE_SIGN_IN" = 0 ] || how=sign-in
-    merges_write .gh "$(date +%s) $how $(plain_note "$FORGE_CALL_WHY")"
+    note="$(date +%s) $how $(plain_note "$FORGE_CALL_WHY")"
+    [ "$how" != sign-in ] || [ -z "$FORGE_SIGN_IN_WITH" ] || note="$note"$'\n'"$(plain_note "$FORGE_SIGN_IN_WITH")"
+    merges_write .gh "$note"
   else
     rm -f "$ENT_HOME/merges/.gh"
   fi

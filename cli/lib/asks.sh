@@ -821,10 +821,14 @@ merge_how() {
 # it, waiting for the forge to say it merged (forge_merge with stacked). Then
 # the watch is woken to record the merge, of each card the merge brought in.
 # It merges whatever the agent is doing, running or not: the merge is the
-# human's own.
+# human's own. On GitLab it merges nothing and asks GitLab nothing, as the
+# merge does not work there yet (LAB-428): the human merges on GitLab's own
+# page, and ocnus's watch records it.
 #   answer_merge <space> <the space's folder> <card>
 answer_merge() {
   local name=$1 dir=$2 card=$3 tdir sep=$'\x1f' j
+  [ "$FORGE" != gitlab ] ||
+    die "task answer's merge does not work on GitLab yet, so nothing was merged. Merge $card's merge requests on GitLab's own page, and ocnus's watch records the merge within a minute."
   forge_cli ||
     die "$FORGE_CLI is not installed, so $card's ${FORGE_PULL}s could not be merged. Install it ($FORGE_CLI_URL), sign in with: $FORGE_LOGIN. Nothing was merged."
   command -v jq >/dev/null 2>&1 || die "jq is not installed, so ${FORGE_NAME}'s answers cannot be read. Nothing was merged."

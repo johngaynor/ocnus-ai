@@ -805,3 +805,24 @@ case_herdr_readme_says_what_the_opened_agent_shows() {
     case $part in *"\`$want\`"*) ;; *) fail "The opened agent in $doc does not name the key \`$want\`" ;; esac
   done
 }
+
+# A pull request's link shows by its short name: on GitHub its repo and
+# number, as acme/api#7, unchanged, and on GitLab a merge request's
+# project, by its full path with its subgroups, and its number, as
+# acme/sub/api!12. Any other link shows whole. pullName reads no setting,
+# since each link says which host it is on.
+case_opened_pull_name_names_github_and_gitlab_links() {
+  local body out
+  [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run pullName"; return; }
+  body=$(mod_function "$(cat "$ROOT/herdr/mods/needs-you/opened.js")" 'export function pullName(')
+  [ -n "$body" ] || { fail "opened.js has no pullName"; return; }
+  out=$({
+    printf '%s\n' "$body"
+    printf '%s\n' 'for (const u of ["https://github.com/acme/api/pull/7", "https://gitlab.com/acme/sub/api/-/merge_requests/12",' \
+      '  "https://gitlab.com/acme/api/-/merge_requests/3", "https://example.com/acme/api"]) console.log(pullName(u));'
+  } | "$NODE" --input-type=module 2>&1)
+  [ "$out" = 'acme/api#7
+acme/sub/api!12
+acme/api!3
+https://example.com/acme/api' ] || fail "pullName gave: $out"
+}

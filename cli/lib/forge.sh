@@ -1,49 +1,90 @@
 # The code host that ocnus asks about pull requests and merges them on, its
-# forge. Sourced by cli/ocnus.
+# forge, and `ocnus forge`, which chooses it. Sourced by cli/ocnus.
 #
 # The code that watches and merges pull requests (merges.sh and asks.sh),
 # records misses and replays them (review.sh), reads the log's pull request
 # links (trace.sh), stacks a slice's pull request on the one below it
 # (stack.sh), and the `ocnus pr` commands that the skills and prompts open,
 # read and close pull requests with (pr.sh) ask the forge through the
-# operations here, never the host itself. Each operation is a line that calls the back end of the
-# forge FORGE names, <forge>_<operation>, which sets the operation's FORGE_*
-# results. GitHub's back end, github.sh, is the only one: another host, such
-# as GitLab, is a file of its own beside it, with its own <host>_<operation>
-# for each, and a case of its own below for its words.
+# operations here, never the host itself. Each operation is a line that
+# calls the back end of the forge FORGE names, <forge>_<operation>, which
+# sets the operation's FORGE_* results. There are two back ends, each a file
+# of its own with a <forge>_<operation> for each: GitHub's, github.sh, on gh,
+# and GitLab's, gitlab.sh, on glab, which works on gitlab.com and on a
+# GitLab of your own, each repo's at the host in its origin. No caller asks
+# which forge it is on but for what GitLab cannot do yet.
 #
-# This file sets only variables as it loads, so that it loads alone, before
-# its back end does (case_each_lib_loads_alone, in test/install.sh).
+# ocnus uses one forge for the whole install, never both at once: "forge" in
+# the settings file, github or gitlab, and github when the file leaves it out
+# (settings.sh). forge_pick reads it once a run, as cli/ocnus starts. A
+# switch is refused while a card waits on its merge or a stack is open,
+# since ocnus's watch would then ask one forge about the other's pull
+# requests (forge_set).
+#
+# This file sets only variables as it loads, by forge_words, so that it loads
+# alone, before its back ends do (case_each_lib_loads_alone, in
+# test/install.sh).
 
-# The forge, set once here: the back end every operation calls.
+# The forge, github until forge_pick reads the settings: the back end every
+# operation calls.
 FORGE=github
 
 # The forge's words, for the messages that name it, its pull requests, its
 # command line tool and how to sign in, so that on GitHub each reads as it
-# always has:
-#   FORGE_NAME      the host, as in "merged on GitHub"
-#   FORGE_PULL      what it calls a pull request
-#   FORGE_LOGIN     the command that signs its tool in
-#   FORGE_CLI       its command line tool
-#   FORGE_CLI_URL   where that tool is to be had
-#   FORGE_PULL_RE   an extended regular expression that a link to one of its
-#                   pull requests matches in any text, for bash's =~ and jq's
-#                   match: the links `task asks` and `task log` take from a
-#                   hand-off's text (ask_pulls, in asks.sh, and TRACE_PULLS,
-#                   in trace.sh)
-case "$FORGE" in
-  github)
-    FORGE_NAME=GitHub
-    FORGE_PULL='pull request'
-    FORGE_LOGIN='gh auth login'
-    FORGE_CLI=gh
-    FORGE_CLI_URL=https://cli.github.com
-    FORGE_PULL_RE='https?://[A-Za-z0-9.-]+(/[A-Za-z0-9._~-]+)+/pull/[0-9]+'
-    ;;
-esac
+# always has, and on GitLab in GitLab's words:
+#   FORGE_NAME       the host, as in "merged on GitHub"
+#   FORGE_PULL       what it calls a pull request: a merge request on GitLab
+#   FORGE_PULL_MARK  what goes between a repo and a number in a pull
+#                    request's short name: acme/api#7, group/project!12
+#   FORGE_LOGIN      the command that signs its tool in
+#   FORGE_CLI        its command line tool
+#   FORGE_CLI_URL    where that tool is to be had
+#   FORGE_PULL_RE    an extended regular expression that a link to one of its
+#                    pull requests matches in any text, for bash's =~ and
+#                    jq's match: the links `task asks` and `task log` take
+#                    from a hand-off's text (ask_pulls, in asks.sh, and
+#                    TRACE_PULLS, in trace.sh). A GitLab project's path may
+#                    hold subgroups, and its merge requests are under /-/.
+#   forge_words
+forge_words() {
+  case "$FORGE" in
+    gitlab)
+      FORGE_NAME=GitLab
+      FORGE_PULL='merge request'
+      FORGE_PULL_MARK='!'
+      FORGE_LOGIN='glab auth login'
+      FORGE_CLI=glab
+      FORGE_CLI_URL=https://gitlab.com/gitlab-org/cli
+      FORGE_PULL_RE='https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~-]+)+/-/merge_requests/[0-9]+'
+      ;;
+    *)
+      FORGE_NAME=GitHub
+      FORGE_PULL='pull request'
+      FORGE_PULL_MARK='#'
+      FORGE_LOGIN='gh auth login'
+      FORGE_CLI=gh
+      FORGE_CLI_URL=https://cli.github.com
+      FORGE_PULL_RE='https?://[A-Za-z0-9.-]+(/[A-Za-z0-9._~-]+)+/pull/[0-9]+'
+      ;;
+  esac
+}
+forge_words
+
+# The forge the settings file names (settings.sh), as FORGE, with its words:
+# github when the file leaves it out, and when it cannot be read, as with no
+# jq or a file that is not valid settings. cli/ocnus runs it once, before it
+# runs the command. With the forge left on github so, a worktree whose origin
+# is on GitLab fails its own line in the watch's call, since its origin is
+# not on GitHub, and is never taken for merged or closed.
+#   forge_pick
+forge_pick() {
+  FORGE=github
+  if settings_load 2>/dev/null; then FORGE=$SET_FORGE; fi
+  forge_words
+}
 
 # What the operations set, each one's results as its contract says.
-FORGE_REPO='' FORGE_WHY='' FORGE_SIGN_IN=0 FORGE_CALL_WHY='' FORGE_MERGE_WHY=''
+FORGE_REPO='' FORGE_WHY='' FORGE_SIGN_IN=0 FORGE_CALL_WHY='' FORGE_SIGN_IN_WITH='' FORGE_MERGE_WHY=''
 FORGE_RETARGET_WHY='' FORGE_PULL_REPO='' FORGE_PULL_NUMBER='' FORGE_MERGE_COMMIT=''
 FORGE_STACK='' FORGE_BASE='' FORGE_BELOW='' FORGE_STACK_KEPT='' FORGE_STACK_WHY=''
 FORGE_STACK_REFUSED=0 FORGE_DEFAULT='' FORGE_URL=''
@@ -54,7 +95,8 @@ FORGE_STACK_REFUSED=0 FORGE_DEFAULT='' FORGE_URL=''
 forge_cli() { "${FORGE}_cli" "$@"; }
 
 # A worktree's repo on the forge, from its origin: it sets FORGE_REPO to
-# <owner>/<name>, or fails with why in FORGE_WHY, as for a worktree with no
+# its path there, <owner>/<name> on GitHub, or a project's full path on
+# GitLab, which may hold subgroups, as group/sub/project, or fails with why in FORGE_WHY, as for a worktree with no
 # origin, or one whose origin is not on the forge.
 #   forge_repo <worktree>
 forge_repo() { "${FORGE}_repo" "$@"; }
@@ -79,9 +121,12 @@ forge_repo() { "${FORGE}_repo" "$@"; }
 # repo: merge, squash or rebase. The id and the head commit are what
 # forge_merge takes. A call that fails as a whole fails every line it asked
 # about, with why in FORGE_CALL_WHY, and FORGE_SIGN_IN is 1 then when the
-# forge's tool needs signing in. A repo the forge answers with an error fails
-# only its own lines, and a worktree whose origin is not on the forge is not
-# asked about.
+# forge's tool needs signing in. FORGE_SIGN_IN_WITH is the command that
+# signs it in then, when that is not FORGE_LOGIN, as for a GitLab of your
+# own, which glab signs in to by its host, and is empty otherwise: callers
+# name ${FORGE_SIGN_IN_WITH:-$FORGE_LOGIN}. A repo the forge answers with an
+# error fails only its own lines, and a worktree whose origin is not on the
+# forge is not asked about.
 #   forge_pulls <a folder for the forge's answers> [merge]
 forge_pulls() { "${FORGE}_pulls" "$@"; }
 
@@ -102,8 +147,8 @@ forge_merge() { "${FORGE}_merge" "$@"; }
 forge_retarget() { "${FORGE}_retarget" "$@"; }
 
 # A link to a pull request on the forge, whole: it sets FORGE_PULL_REPO to
-# its repo, <owner>/<name>, and FORGE_PULL_NUMBER to its number, and fails
-# for any other text.
+# its repo's path, as forge_repo gives it, and FORGE_PULL_NUMBER to its
+# number, and fails for any other text.
 #   forge_pull <URL>
 forge_pull() { "${FORGE}_pull" "$@"; }
 
@@ -155,9 +200,15 @@ forge_head_ref() { "${FORGE}_head_ref" "$@"; }
 #   forge_stacks unstack <a file for the forge's answer> <URL> <the stack's number>
 forge_stacks() { "${FORGE}_stacks" "$@"; }
 
-# Whether the forge's tool, FORGE_CLI, is signed in to the forge. It fails
-# with why in FORGE_WHY, in the tool's own words.
-#   forge_auth
+# Whether the forge's tool, FORGE_CLI, is signed in to the forge, for the
+# worktrees given: on GitHub, to GitHub, whatever they are, and on GitLab, to
+# each host their origins name. It fails with 1 when it is not, with why in
+# FORGE_WHY, in the tool's own words, and the command that signs it in in
+# FORGE_SIGN_IN_WITH, when that is not FORGE_LOGIN, as forge_pulls says. It
+# fails with 2 when the tool is signed in but the forge is of no use to
+# ocnus, with why in FORGE_WHY, as a GitLab of your own older than ocnus
+# needs.
+#   forge_auth [<worktree>...]
 forge_auth() { "${FORGE}_auth" "$@"; }
 
 # The default branch of a worktree's repo on the forge (forge_repo first): it
@@ -199,3 +250,107 @@ forge_diff() { "${FORGE}_diff" "$@"; }
 # fails with why in FORGE_WHY.
 #   forge_close <URL>
 forge_close() { "${FORGE}_close" "$@"; }
+
+# --- ocnus forge --------------------------------------------------------------
+
+# What `ocnus forge` takes after it.
+TAKES_FORGE='github or gitlab, or nothing to say which is set (--json for programs)'
+FORGE_USAGE="usage: ocnus forge [--json | github | gitlab]: it takes $TAKES_FORGE"
+
+# ocnus forge [--json | github | gitlab]: say which forge ocnus works on, or
+# choose it. --json prints it as one line for programs, with the file it is
+# kept in. github and gitlab write "forge" into the settings file with
+# settings_write (settings.sh), which leaves the file as it was on a refusal
+# or a failure.
+cmd_forge() {
+  case $# in
+    0) forge_show plain ;;
+    1)
+      case $1 in
+        --json) forge_show json ;;
+        github | gitlab) forge_set "$1" ;;
+        *) die "'$1' is not github or gitlab. ocnus forge takes $TAKES_FORGE." ;;
+      esac
+      ;;
+    *) die "$FORGE_USAGE" ;;
+  esac
+}
+
+# What a forge is, in a line: the host, what ocnus opens there, and the tool
+# it asks with.
+#   forge_said <github|gitlab>
+forge_said() {
+  if [ "$1" = gitlab ]; then
+    printf '%s' "ocnus opens and watches merge requests on GitLab, on gitlab.com or a GitLab of your own, with glab, and records each merge you make on GitLab's own page"
+  else
+    printf '%s' "ocnus opens and watches pull requests on github.com with gh, and records each merge you make there"
+  fi
+}
+
+# What does not work on GitLab yet, for forge_show and forge_set.
+FORGE_GITLAB_NOT_YET="task answer's merge, stacked slices and task replay do not work on GitLab yet, and say so: merge on GitLab's own page."
+
+# Say which forge ocnus works on: plain, for a person, or json, for programs,
+# as {"file":…,"forge":"github"}.
+forge_show() {
+  need_jq
+  settings_check
+  if [ "$1" = json ]; then
+    printf '{"file":"%s","forge":"%s"}\n' "$(json_str "$SETTINGS")" "$SET_FORGE"
+  elif [ "$SET_FORGE" = gitlab ]; then
+    say "The forge is GitLab: $(forge_said gitlab). Sign glab in with: glab auth login, and for a GitLab of your own: glab auth login --hostname <its host>"
+    say "$FORGE_GITLAB_NOT_YET"
+    say "Go back to GitHub with: ocnus forge github"
+  else
+    say "The forge is GitHub: $(forge_said github)."
+    say "Switch to GitLab, on gitlab.com or a GitLab of your own, with: ocnus forge gitlab"
+  fi
+}
+
+# The cards that hold the forge where it is, a line each, as "<card> in
+# '<space>' <why>": each that waits on its merge (merges_waiting, in
+# merges.sh), whose pull requests ocnus's watch asks the forge about, and
+# each whose stack is open (stack_cards, in stack.sh), whose branches sit on
+# the slice below's pull request there. It fails when the hand-offs cannot be
+# read.
+forge_held() {
+  local sep=$'\x1f' rows space card
+  rows=$(merges_waiting) || return 1
+  while IFS=$sep read -r space card; do
+    [ -n "$card" ] || continue
+    printf "%s in '%s' waits on its merge\n" "$card" "$space"
+  done <<< "$rows"
+  rows=$(stack_cards) || return 1
+  while IFS=$sep read -r space card; do
+    [ -n "$card" ] || continue
+    printf "%s in '%s' is stacked on the slice below, and its stack is open\n" "$card" "$space"
+  done <<< "$rows"
+}
+
+# Write "forge": "github" or "gitlab" into the settings file, leaving the rest
+# of it as it is. A switch is refused, and the file left as it was, while
+# forge_held names a card: the watch would ask the new forge about the old
+# one's pull requests. Choosing the forge that is set already is no switch.
+# With no file yet, the new one starts from the defaults, so that it names
+# every profile.
+forge_set() {
+  local want=$1 held name
+  need_jq
+  settings_check
+  if [ "$want" != "$SET_FORGE" ]; then
+    name=$FORGE_NAME
+    held=$(forge_held) ||
+      die "could not read the hand-offs in $STORE, so the forge is still $name: a switch waits until no card waits on its merge and no stack is open."
+    [ -z "$held" ] || die "the forge is still $name, since these cards' ${FORGE_PULL}s are on $name, and ocnus's watch would ask the other forge about them:
+$(printf '%s\n' "$held" | sed 's/^/  /')
+Switch once each has merged or been closed, and no stack is open."
+  fi
+  settings_write "$want" '.forge = $v' --arg v "$want" -- settings_value SET_FORGE
+  if [ "$want" = gitlab ]; then
+    say "The forge is GitLab now: $(forge_said gitlab). Sign glab in with: glab auth login, and for a GitLab of your own: glab auth login --hostname <its host>"
+    say "$FORGE_GITLAB_NOT_YET"
+    [ "$SET_STACK" != true ] || say "Stacking is on, but slices do not stack on GitLab yet: each waits for the slice below it to merge."
+  else
+    say "The forge is GitHub now: $(forge_said github)."
+  fi
+}

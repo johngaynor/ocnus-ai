@@ -20,7 +20,10 @@ link_line() {
 # layouts it leaves out are kept in the settings file (layouts.sh), so that a
 # refusal changes nothing, and a machine with no name yet is asked for one
 # (machine_ask, in machine.sh), since the picture would hide the question,
-# and what came of it is said with the settings file.
+# and what came of it is said with the settings file. Then, in a terminal
+# and with no --leave-out, a checklist asks which layouts to link, and keeps
+# what the person confirms as --leave-out does (layouts_ask, in layouts.sh),
+# before anything is linked.
 #   install [--leave-out <layout>[,<layout>...]|none]
 cmd_install() {
   local steps=3
@@ -29,6 +32,7 @@ cmd_install() {
   if is_clone; then steps=$((steps + 2)); fi
   if herdr_opened; then steps=$((steps + 1)); fi
   machine_ask
+  layouts_ask
   progress_begin install "$steps"
   require_herdr
   CHANGED=0 SKIPPED=0

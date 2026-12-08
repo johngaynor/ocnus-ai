@@ -713,9 +713,11 @@ case_handover_takes_a_build_card_with_nothing_to_push() {
 # Handover refuses a build card it cannot carry whole, before it puts the
 # session away, changing nothing and naming what it found: a worktree with
 # an untracked file or a change not committed, a card stacked on the slice
-# below, a card another card is stacked on, a card whose branch GitHub has,
-# as once its pull request is open, and a card with no task here. Nothing is
-# pushed, and the task's tab is left open.
+# below, a card another card is stacked on, a card whose branch GitHub has
+# at a commit the worktree does not have, as once another machine pushed to
+# it, and a card with no task here. Nothing is pushed, and the task's tab is
+# left open. Before a card waiting on its merge could be handed over, it
+# refused any card whose branch GitHub has.
 case_handover_refuses_a_build_card_it_cannot_carry() {
   build_handover_demo
   echo notes > "$BA/api/notes.txt"
@@ -733,8 +735,10 @@ case_handover_refuses_a_build_card_it_cannot_carry() {
   a_q "update stacks set card = 'ABC-123', below = 'ABC-122'" >/dev/null
   refused a 'ABC-123 is stacked on it' handover demo ABC-122
   a_q "delete from stacks" >/dev/null
-  git -C "$BA/api" push -q origin "$BRANCH" 2>/dev/null || fail "could not push the branch"
-  refused a "origin has its branch $BRANCH" handover demo ABC-122
+  git clone -q "$ORIGIN" "$TMP/other"
+  git -C "$TMP/other" -c user.name=t -c user.email=t@t commit -q --allow-empty -m 'elsewhere'
+  git -C "$TMP/other" push -q origin "HEAD:refs/heads/$BRANCH" || fail "could not push the branch"
+  refused a "origin's branch $BRANCH has commits it does not have" handover demo ABC-122
   git -C "$ORIGIN" update-ref -d "refs/heads/$BRANCH"
   git -C "$HOME/Dev/api" worktree remove -q --force "$BA/api"
   rm -rf "$BA"
@@ -832,23 +836,54 @@ case_a_picked_up_build_card_has_no_branch_on_origin() {
 
 # Pickup refuses a build card whose repo the space here lacks, naming it,
 # before it makes anything or holds the card in Linear, and one whose wip
-# ref on origin is not at the commit the handover pushed.
+# ref on origin is not at the commit the handover pushed, where origin has
+# that commit nowhere else, as once git's gc has removed it, saying how to
+# push it back from mac-a.
 case_pickup_refuses_a_build_card_it_cannot_make_again() {
   build_handover_demo
-  local before
+  local before head
   tab_closed
+  head=$(git -C "$BA/api" rev-parse HEAD)
   "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "task handover exited non-zero"
   before=$(kept)
   jq -c '.repos[0].repo = "web"' <<< "$before" > "$TMP/linear/attachment-ABC-122.json"
   refused b "the space 'demo' here has no repo web" pickup demo ABC-122
   printf '%s\n' "$before" > "$TMP/linear/attachment-ABC-122.json"
   git clone -q "$ORIGIN" "$TMP/other"
+  git -C "$TMP/other" -c user.name=t -c user.email=t@t commit -q --allow-empty -m elsewhere
+  git -C "$TMP/other" push -q -f origin "HEAD:refs/ocnus/wip/$BRANCH"
+  git -C "$ORIGIN" gc -q --prune=now
+  refused b "is not at the commit mac-a pushed, $head, but at $(git -C "$TMP/other" rev-parse HEAD), and origin has that commit nowhere else" pickup demo ABC-122
+  refused b "push it back there with git push origin $head:refs/ocnus/wip/$BRANCH" pickup demo ABC-122
+  [ "$(kept)" = "$before" ] || fail "changed the attachment: $(kept)"
+  [ ! -e "$BB" ] && [ "$(worktrees_of "$TMP/b-dev/api")" = 1 ] || fail "made a task: $(git -C "$TMP/b-dev/api" worktree list)"
+}
+
+# A wip ref moved by hand since the handover, as by a push on top of it,
+# would leave the card where no machine could take it, so the pickup takes
+# the commit mac-a pushed, which origin still has under the moved ref, by its
+# hash, says so, and leaves the wip ref as it is, since it holds no handover
+# of this card's now.
+case_pickup_takes_the_commit_handed_over_when_its_wip_ref_moved() {
+  build_handover_demo
+  local out head later
+  tab_closed
+  head=$(git -C "$BA/api" rev-parse HEAD)
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "task handover exited non-zero"
+  git clone -q "$ORIGIN" "$TMP/other"
   git -C "$TMP/other" fetch -q origin "refs/ocnus/wip/$BRANCH" && git -C "$TMP/other" checkout -q FETCH_HEAD
   git -C "$TMP/other" -c user.name=t -c user.email=t@t commit -q --allow-empty -m later
   git -C "$TMP/other" push -q origin "HEAD:refs/ocnus/wip/$BRANCH"
-  refused b "is not at the commit mac-a pushed" pickup demo ABC-122
-  [ "$(kept)" = "$before" ] || fail "changed the attachment: $(kept)"
-  [ ! -e "$BB" ] && [ "$(worktrees_of "$TMP/b-dev/api")" = 1 ] || fail "made a task: $(git -C "$TMP/b-dev/api" worktree list)"
+  later=$(git -C "$TMP/other" rev-parse HEAD)
+  agent_stub claude
+  out=$(as_b task pickup demo ABC-122 2>&1) || { fail "task pickup exited non-zero: $out"; return; }
+  [ "$(git -C "$BB/api" rev-parse HEAD 2>&1)" = "$head" ] || fail "B's worktree is not at the commit mac-a pushed: $out"
+  [ "$(origin_refs refs/ocnus)" = "refs/ocnus/wip/$BRANCH $later" ] || fail "did not leave the moved wip ref as it is: $(origin_refs refs/ocnus)"
+  case $out in
+    *"api: origin's refs/ocnus/wip/$BRANCH is at $later, not at the commit mac-a pushed, $head"*'the wip ref is left as it is'*'Picked up ABC-122 from mac-a'*) ;;
+    *) fail "did not say the wip ref moved and it took mac-a's commit, then pick the card up: $out" ;;
+  esac
+  case $out in *"deleted refs/ocnus/wip/$BRANCH"*) fail "said it deleted the moved wip ref: $out" ;; esac
 }
 
 # The task is made before the card is held, so a pickup that finds the card
@@ -874,4 +909,271 @@ case_pickup_leaves_the_work_on_origin_when_another_machine_holds_it() {
   [ -n "$(origin_refs refs/ocnus)" ] || fail "deleted the wip ref from origin"
   [ "$(rows_on b)" = 0 ] || fail "B recorded rows of ABC-122's"
   [ "$(tab_calls)" = 0 ] || fail "opened a tab: $(cat "$TMP/herdr-calls.log")"
+}
+
+# ABC-122 waiting on its merge, on A and B as build_handover_demo sets them
+# up: the pr step pushed its branch to origin, with its upstream set, as
+# sdlc-pr pushes it, and asked the human to merge its pull request, the
+# card's latest row. ORIGIN_HEAD is the commit origin has on the branch.
+# Each machine's api has the origin https://github.com/acme/api.git, which
+# git turns into ORIGIN, so that the stand-in gh is asked about it. Its tab
+# is closed.
+merge_wait_demo() {
+  local a=$HOME/.config/ocnus
+  build_handover_demo
+  on_github "$HOME/Dev/api"
+  git -C "$TMP/b-dev/api" config "url.$ORIGIN.insteadOf" https://github.com/acme/api.git
+  git -C "$TMP/b-dev/api" remote set-url origin https://github.com/acme/api.git
+  stub_gh
+  git -C "$BA/api" push -q -u origin "$BRANCH" || fail "could not push the branch"
+  ORIGIN_HEAD=$(git -C "$BA/api" rev-parse HEAD)
+  handover_row "$a" review done pr 'Reviewed it.'
+  handover_row "$a" pr needs-human '' 'Opened the pull request.' 'Merge it?' 'merged | stop here'
+  tab_closed
+}
+
+# A card waiting on its merge is handed over with its branch on origin: the
+# commit made since the pr step pushed it goes to the wip ref, origin's
+# branch is left as it is, the attachment names the repo as on origin, and
+# A's task goes, as origin has every commit of it. B makes its task from
+# origin's branch, with the wip ref's commit on top, on the card's branch,
+# which tracks origin's, deletes the wip ref, and opens the task's tab,
+# whose fresh build session asks the merge question again.
+case_pickup_makes_a_merge_waiting_cards_task_from_github() {
+  merge_wait_demo
+  local out dir head
+  commit_in "$BA/api" late.csv 'fix: a change asked for on the pull request'
+  head=$(git -C "$BA/api" rev-parse HEAD)
+  out=$("$E" task handover demo ABC-122 2>&1) || fail "task handover exited non-zero: $out"
+  [ "$(origin_refs refs/ocnus)" = "refs/ocnus/wip/$BRANCH $head" ] ||
+    fail "origin does not have the commit made since the push at refs/ocnus/wip/$BRANCH: $(origin_refs refs/ocnus)"
+  [ "$(origin_refs "refs/heads/$BRANCH")" = "refs/heads/$BRANCH $ORIGIN_HEAD" ] ||
+    fail "the handover moved origin's branch: $(origin_refs refs/heads)"
+  [ "$(jq -c '.metadata | [.step, .status, .repos]' <<< "$(attachments_sent)")" = \
+    "$(jq -cn --arg b "$BRANCH" --arg h "$head" '["pr", "needs-human", [{repo: "api", branch: $b, head: $h, wip: true, onOrigin: true}]]')" ] ||
+    fail "the attachment does not name the repo as on origin, with the commit pushed: $(attachments_sent)"
+  [ ! -e "$BA" ] || fail "A's task is still there: $out"
+  agent_stub claude
+  : > "$TMP/herdr-calls.log"
+  out=$(as_b task pickup demo ABC-122 2>&1) || fail "task pickup exited non-zero: $out"
+  dir=$(cd -P "$BB" 2>/dev/null && pwd) || { fail "B has no task for ABC-122: $out"; return; }
+  [ -f "$dir/api/.git" ] || { fail "B's task has no worktree of api: $(ls -A "$dir" 2>&1)"; return; }
+  [ "$(git -C "$dir/api" branch --show-current)" = "$BRANCH" ] ||
+    fail "B's worktree is not on $BRANCH: $(git -C "$dir/api" branch --show-current)"
+  [ "$(git -C "$dir/api" rev-parse HEAD)" = "$head" ] || fail "B's worktree is not at the wip ref's commit: $(git -C "$dir/api" log --oneline -3)"
+  [ "$(git -C "$dir/api" config --get "branch.$BRANCH.remote")" = origin ] &&
+    [ "$(git -C "$dir/api" config --get "branch.$BRANCH.merge")" = "refs/heads/$BRANCH" ] ||
+    fail "B's branch does not track origin's: $(git -C "$dir/api" config --get-regexp '^branch\.')"
+  [ "$(git -C "$dir/api" rev-parse '@{upstream}')" = "$ORIGIN_HEAD" ] ||
+    fail "B's upstream is not at origin's commit: $(git -C "$dir/api" rev-parse '@{upstream}' 2>&1)"
+  [ -z "$(origin_refs refs/ocnus)" ] || fail "the wip ref is still on origin: $(origin_refs refs/ocnus)"
+  [ "$(origin_refs "refs/heads/$BRANCH")" = "refs/heads/$BRANCH $ORIGIN_HEAD" ] ||
+    fail "the pickup moved origin's branch: $(origin_refs refs/heads)"
+  [ "$(b_q "select step || ' ' || status from handoffs where card = 'ABC-122' order by id desc limit 1")" = 'pr needs-human' ] ||
+    fail "B's latest row of ABC-122 is not its question to merge: $(rows_of b)"
+  [ "$(tab_opened)" = "$(jq -cn --arg dir "$dir/api" --arg e "$REPO/cli/ocnus" \
+      '{name: "abc-122-export-orders", folder: $dir, argv: [$e, "task", "restart", "demo", "ABC-122", "--in-tab=build", "--picked-up=mac-a"]}')" ] ||
+    fail "did not open the task's tab in B's task, picked up from mac-a: $(tab_opened)"
+  case $out in
+    *"Making task 'abc-122-export-orders' for ABC-122 on branch $BRANCH"*'from its branch on origin and the commits mac-a pushed'*"upstream  api: $BRANCH tracks origin/$BRANCH"*'Picked up ABC-122 from mac-a'*"api: deleted refs/ocnus/wip/$BRANCH"*) ;;
+    *) fail "did not say it made the task from origin's branch, set its upstream, picked the card up, then deleted the wip ref: $out" ;;
+  esac
+
+  # What the tab runs, run as it runs it.
+  (cd "$TMP" && as_b task restart demo ABC-122 --in-tab=build --picked-up=mac-a) ||
+    fail "the tab's task restart exited non-zero"
+  [ "$(cat "$TMP/agent-folder" 2>/dev/null)" = "$dir/api" ] || fail "the agent did not start in $dir/api: $(cat "$TMP/agent-folder" 2>&1)"
+  case $(cat "$TMP/agent-message" 2>/dev/null) in
+    *'ask me the same question again'*'Question: Merge it?'*'Options: merged | stop here'*) ;;
+    *) fail "the first message does not ask the merge question again: $(cat "$TMP/agent-message" 2>/dev/null)" ;;
+  esac
+}
+
+# With nothing committed since the pr step pushed its branch, a card
+# waiting on its merge pushes nothing: the attachment names the repo as on
+# origin, with its commit and no wip ref, and A's task goes all the same, as
+# origin has its HEAD on the card's branch. B's worktree is at origin's
+# commit, tracking it.
+case_handover_takes_a_merge_waiting_card_with_nothing_to_push() {
+  merge_wait_demo
+  local out
+  out=$("$E" task handover demo ABC-122 2>&1) || fail "task handover exited non-zero: $out"
+  [ -z "$(origin_refs refs/ocnus)" ] || fail "pushed a wip ref with nothing to push: $(origin_refs refs/ocnus)"
+  [ "$(jq -c '.metadata.repos' <<< "$(attachments_sent)")" = \
+    "$(jq -cn --arg b "$BRANCH" --arg h "$ORIGIN_HEAD" '[{repo: "api", branch: $b, head: $h, wip: false, onOrigin: true}]')" ] ||
+    fail "the attachment does not name the repo as on origin, with its commit and no wip ref: $(attachments_sent)"
+  case $out in
+    *"api: nothing to push, as origin's $BRANCH has every commit of it"*'Throwing away ABC-122'*'folder    tasks/abc-122-export-orders removed'*) ;;
+    *) fail "did not say there was nothing to push, then throw the task away: $out" ;;
+  esac
+  [ ! -e "$BA" ] || fail "A's task is still there: $(ls -A "$BA" 2>&1)"
+  ! has_branch "$HOME/Dev/api" "$BRANCH" || fail "A still has the task's branch"
+  agent_stub claude
+  out=$(as_b task pickup demo ABC-122 2>&1) || fail "task pickup exited non-zero: $out"
+  [ "$(git -C "$BB/api" rev-parse HEAD 2>&1)" = "$ORIGIN_HEAD" ] || fail "B's worktree is not at origin's commit: $out"
+  [ "$(git -C "$BB/api" rev-parse '@{upstream}' 2>&1)" = "$ORIGIN_HEAD" ] ||
+    fail "B's branch does not track origin's: $(git -C "$BB/api" rev-parse '@{upstream}' 2>&1)"
+}
+
+# Make a commit on main in a clone of ORIGIN, and push it to origin's
+# branch of the card, so that origin's branch is at a commit the card's work
+# does not have, as once its pull request was brought up to date on GitHub.
+# The commit goes in MOVED.
+branch_moved() {
+  git clone -q "$ORIGIN" "$TMP/other" && git -C "$TMP/other" fetch -q origin "$BRANCH" &&
+    git -C "$TMP/other" checkout -q FETCH_HEAD &&
+    git -C "$TMP/other" -c user.name=t -c user.email=t@t commit -q --allow-empty -m 'Merge main into the branch' &&
+    git -C "$TMP/other" push -q origin "HEAD:refs/heads/$BRANCH" || fail "could not move origin's branch"
+  MOVED=$(git -C "$TMP/other" rev-parse HEAD)
+}
+
+# Put B back as it was before it picked ABC-122 up, and the attachment as
+# A's handover left it, $1, for another pickup in the same case.
+b_forget() {
+  git -C "$TMP/b-dev/api" worktree remove --force "$BB/api" 2>/dev/null || true
+  rm -rf "$BB"
+  git -C "$TMP/b-dev/api" worktree prune
+  git -C "$TMP/b-dev/api" branch -q -D "$BRANCH" 2>/dev/null || true
+  b_q "delete from handoffs where card = 'ABC-122'" >/dev/null
+  printf '%s\n' "$1" > "$TMP/linear/attachment-ABC-122.json"
+}
+
+# What GitHub does to a card's branch while it waits on its merge never
+# stops its pickup, which would leave it where no machine could take it.
+# With origin's branch moved since the handover pushed a commit on top of
+# it, as once the pull request was brought up to date on GitHub, B starts
+# from the commit pushed, tracking origin's branch, and says git pull brings
+# origin's commits in.
+case_pickup_takes_a_card_whose_branch_moved_on_origin() {
+  merge_wait_demo
+  local out head
+  commit_in "$BA/api" late.csv 'fix: a change asked for on the pull request'
+  head=$(git -C "$BA/api" rev-parse HEAD)
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "task handover exited non-zero"
+  branch_moved
+  agent_stub claude
+  out=$(as_b task pickup demo ABC-122 2>&1) || { fail "task pickup exited non-zero: $out"; return; }
+  [ "$(git -C "$BB/api" rev-parse HEAD 2>&1)" = "$head" ] || fail "B's worktree is not at the commit A pushed: $out"
+  [ "$(git -C "$BB/api" rev-parse '@{upstream}' 2>&1)" = "$MOVED" ] ||
+    fail "B's branch does not track origin's, where it is now: $(git -C "$BB/api" rev-parse '@{upstream}' 2>&1)"
+  case $out in
+    *"api: origin's $BRANCH has commits that the commit mac-a pushed does not have"*'git pull brings them in'*'Picked up ABC-122 from mac-a'*) ;;
+    *) fail "did not say origin's branch has commits B's lacks, and how to bring them in: $out" ;;
+  esac
+  [ -z "$(origin_refs refs/ocnus)" ] || fail "the wip ref is still on origin: $(origin_refs refs/ocnus)"
+}
+
+# With origin's branch deleted since the handover, as once its pull request
+# has merged and GitHub deleted the branch, B picks the card up all the
+# same, from the commit A pushed to the wip ref, on a branch that tracks
+# nothing, saying so, and holds the card, so that its watch can record the
+# merge.
+case_pickup_takes_a_card_whose_branch_is_gone_from_origin() {
+  merge_wait_demo
+  local out head
+  commit_in "$BA/api" late.csv 'fix: a change asked for on the pull request'
+  head=$(git -C "$BA/api" rev-parse HEAD)
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "task handover exited non-zero"
+  git -C "$ORIGIN" update-ref -d "refs/heads/$BRANCH"
+  agent_stub claude
+  out=$(as_b task pickup demo ABC-122 2>&1) || { fail "task pickup exited non-zero: $out"; return; }
+  [ "$(git -C "$BB/api" branch --show-current 2>&1)" = "$BRANCH" ] || fail "B's worktree is not on $BRANCH: $out"
+  [ "$(git -C "$BB/api" rev-parse HEAD 2>&1)" = "$head" ] || fail "B's worktree is not at the commit A pushed: $out"
+  [ -z "$(git -C "$BB/api" config --get "branch.$BRANCH.remote")" ] ||
+    fail "B's branch tracks a branch origin does not have: $(git -C "$BB/api" config --get-regexp '^branch\.')"
+  [ "$(jq -c '[.machine, .released]' <<< "$(kept)")" = '["mac-b",false]' ] || fail "Linear does not have the card held by mac-b: $(kept)"
+  case $out in
+    *"api: origin no longer has $BRANCH"*'tracks nothing'*'Picked up ABC-122 from mac-a'*) ;;
+    *) fail "did not say origin no longer has the branch, then pick the card up: $out" ;;
+  esac
+}
+
+# With nothing pushed to a wip ref, and origin's branch deleted since the
+# handover, B starts from the commit A's handover found on origin's
+# branch, fetched by its hash: from the pull request's own ref, which GitHub
+# keeps, and from origin's main once the pull request has merged there,
+# where B's watch then records the merge and finishes the task. Where origin
+# has the commit nowhere, as once git's gc has removed it, B starts from
+# origin's main, without the card's commits, saying so.
+case_pickup_finds_the_commit_of_a_card_whose_branch_is_gone() {
+  merge_wait_demo
+  local out before pr=https://github.com/acme/api/pull/7
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "task handover exited non-zero"
+  before=$(kept)
+  git -C "$ORIGIN" update-ref -d "refs/heads/$BRANCH"
+  git -C "$ORIGIN" gc -q --prune=now
+  agent_stub claude
+  out=$(as_b task pickup demo ABC-122 2>&1) || { fail "with the commit nowhere, task pickup exited non-zero: $out"; return; }
+  [ "$(git -C "$BB/api" rev-parse HEAD 2>&1)" = "$(git -C "$ORIGIN" rev-parse main)" ] ||
+    fail "with the commit nowhere, B's worktree is not at origin's main: $out"
+  case $out in
+    *"api: origin has neither $BRANCH nor mac-a's commit of it, $ORIGIN_HEAD"*'without ABC-122'"'"'s commits'*) ;;
+    *) fail "with the commit nowhere, did not say B's worktree lacks the card's commits: $out" ;;
+  esac
+
+  b_forget "$before"
+  git -C "$HOME/Dev/api" push -q origin "$ORIGIN_HEAD:refs/pull/7/head" || fail "could not give origin the pull request's ref"
+  out=$(as_b task pickup demo ABC-122 2>&1) || { fail "with the pull request's ref, task pickup exited non-zero: $out"; return; }
+  [ "$(git -C "$BB/api" rev-parse HEAD 2>&1)" = "$ORIGIN_HEAD" ] ||
+    fail "with the pull request's ref, B's worktree is not at A's commit: $out"
+  case $out in *'neither'*) fail "with the pull request's ref, said the commit was nowhere: $out" ;; esac
+
+  b_forget "$before"
+  git -C "$ORIGIN" update-ref -d refs/pull/7/head
+  git -C "$ORIGIN" update-ref refs/heads/main "$ORIGIN_HEAD"
+  out=$(as_b task pickup demo ABC-122 2>&1) || { fail "merged into main, task pickup exited non-zero: $out"; return; }
+  [ "$(git -C "$BB/api" rev-parse HEAD 2>&1)" = "$ORIGIN_HEAD" ] || fail "merged into main, B's worktree is not at A's commit: $out"
+  herdr_as stopped
+  core_terminals
+  gh_answers api "$(pr_answer MERGED "$pr" 600)"
+  out=$(HC_TERMINAL_ID=t9 as_b task merges --once 2>&1) || fail "B's pass exited non-zero: $out"
+  [ "$(b_q "select step || ' ' || status || ' ' || coalesce(next, '') from handoffs where card = 'ABC-122' order by id desc limit 1")" = 'pr done merged' ] ||
+    fail "B's watch did not record the merge: $(rows_of b) $out"
+  [ ! -e "$BB" ] || fail "B's task is still there: $out"
+}
+
+# Once a card waiting on its merge is picked up, only the machine that has
+# it watches its pull request. With it in conflict, A's watch asks GitHub
+# nothing and wakes no agent, and B's wakes the card's agent in its tab
+# there. Once it has merged, A's watch still asks nothing and records
+# nothing, and B's records the merge and finishes the task.
+case_only_the_machine_that_picked_a_card_up_watches_its_merge() {
+  merge_wait_demo
+  local pr=https://github.com/acme/api/pull/7 out rows
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "task handover exited non-zero"
+  agent_stub claude
+  as_b task pickup demo ABC-122 >/dev/null 2>&1 || fail "task pickup exited non-zero"
+  [ -d "$BB/api" ] || { fail "B has no task for ABC-122"; return; }
+  rows=$(a_q "select count(*) from handoffs where card = 'ABC-122'")
+  # The fresh agent in the task's tab on B, its turn ended, seen through
+  # herdr-core with the app closed.
+  herdr_as stopped
+  core_terminals abc-122-export-orders:t2
+  hc_term t2 idle
+
+  gh_answers api "$(pr_answer OPEN "$pr" 600 CONFLICTING)"
+  : > "$TMP/hc-calls.log"; rm -f "$TMP/gh-calls.log"
+  out=$(HC_TERMINAL_ID=t9 "$E" task merges --once 2>&1) || fail "A's pass exited non-zero: $out"
+  [ "$(gh_count)" = 0 ] || fail "A's pass asked GitHub about the card: $(gh_calls)"
+  [ -z "$(sends)" ] || fail "A's pass woke an agent: $(sends)"
+  out=$(HC_TERMINAL_ID=t9 as_b task merges --once 2>&1) || fail "B's pass exited non-zero: $out"
+  [ "$(gh_count)" = 1 ] || fail "B's pass did not ask GitHub once: $(gh_calls)"
+  [ "$(sends)" = "send t2 ocnus-merges: $pr is in conflict with its default branch. Bring it up to date, as sdlc-pr says." ] ||
+    fail "B's pass did not wake the card's agent: $(sends) $out"
+
+  # GitHub merges it, as the human does: origin's main has its commits.
+  git -C "$BB/api" push -q origin HEAD:main || fail "could not merge the branch into main"
+  gh_reset
+  gh_answers api "$(pr_answer MERGED "$pr" 600)"
+  core_terminals
+  : > "$TMP/hc-calls.log"
+  out=$(HC_TERMINAL_ID=t9 "$E" task merges --once 2>&1) || fail "A's pass exited non-zero: $out"
+  [ "$(gh_count)" = 0 ] || fail "A's pass asked GitHub about the card: $(gh_calls)"
+  [ "$(a_q "select count(*) from handoffs where card = 'ABC-122'")" = "$rows" ] || fail "A's pass recorded something: $(rows_of)"
+  out=$(HC_TERMINAL_ID=t9 as_b task merges --once 2>&1) || fail "B's pass exited non-zero: $out"
+  [ "$(b_q "select step || ' ' || status || ' ' || coalesce(next, '') from handoffs where card = 'ABC-122' order by id desc limit 2")" = \
+    "pr done merged
+pr answered " ] || fail "B did not record the answer, then the merge: $(rows_of b) $out"
+  [ ! -e "$BB" ] || fail "B's task is still there: $out"
+  ! has_branch "$TMP/b-dev/api" "$BRANCH" || fail "B still has the task's branch: $out"
 }

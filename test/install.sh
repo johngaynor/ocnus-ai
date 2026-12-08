@@ -571,6 +571,135 @@ EOF
   case $out in *"'nope' is not a layout ocnus ships"*) ;; *) fail "install --leave-out nope did not say nope is not a layout ocnus ships: $out" ;; esac
 }
 
+# --- the checklist of layouts -----------------------------------------------
+
+# How many times the checklist of layouts has shown in the terminal so far:
+# it asks once each time it shows.
+checklist_shown() {
+  grep -o 'press Enter to link the ticked ones' "$TMP/terminal.raw" 2>/dev/null | wc -l | tr -d ' '
+}
+
+# The number of the layout $1 on the checklist, for the layouts in the
+# case's repo: default first, then the rest in the order of their names, as
+# layout_names lists them.
+checklist_number() {
+  local f n i=1
+  if [ "$1" = default ]; then echo 1; return 0; fi
+  for f in "$REPO"/herdr/layouts/*.json; do
+    n=${f##*/}
+    n=${n%.json}
+    [ "$n" != default ] || continue
+    i=$((i + 1))
+    if [ "$n" = "$1" ]; then echo "$i"; return 0; fi
+  done
+}
+
+# Run install in a terminal, on a machine with a name so that it asks for
+# none, typing each line given into the checklist of layouts, one each time
+# the checklist shows, as a person types it: typed sooner, the terminal drops
+# it as it is set up (in_terminal). With the checklist not shown within ten
+# seconds, the line is typed all the same, and once install has ended, none
+# is: the terminal is gone, so typing would fail. Before it types the line
+# for the checklist's nth showing, it notes what Herdr's layouts folder holds
+# then in $TMP/layouts-at-<n>. The terminal's input then stays open until
+# install has ended, or for ten seconds more, as install_answering's does.
+install_ticking() {
+  local n line shown=0
+  machine_named test-mac
+  rm -f "$TMP/terminal.raw" "$TMP/terminal.code"
+  {
+    for line in "$@"; do
+      shown=$((shown + 1))
+      n=0
+      until [ "$(checklist_shown)" -ge "$shown" ] || [ -e "$TMP/terminal.code" ] || [ "$n" -ge 100 ]; do
+        /bin/sleep 0.1
+        n=$((n + 1))
+      done
+      [ ! -e "$TMP/terminal.code" ] || break
+      herdr_layouts > "$TMP/layouts-at-$shown"
+      printf '%s\n' "$line"
+    done
+    n=0
+    until [ -e "$TMP/terminal.code" ] || [ "$n" -ge 100 ]; do
+      /bin/sleep 0.1
+      n=$((n + 1))
+    done
+  } | in_terminal 100 40 "$E" install
+}
+
+# In a terminal, install with no flag shows a checklist of ocnus's layouts,
+# each ticked, with default always installed, and links nothing until it is
+# confirmed. default's number is refused, and so is any other answer, each
+# saying what the checklist takes, and the checklist shows again as it was.
+# Enter links the ticked layouts, and with nothing changed, the settings file
+# keeps no choice.
+case_install_shows_a_checklist_of_the_layouts() {
+  local l i
+  stub_sleep
+  ship_layouts
+  install_ticking "$(checklist_number default)" nope '' || fail "install exited $? in a terminal"
+  [ "$(checklist_shown)" = 3 ] || fail "the checklist did not show three times: $(cat "$TMP/terminal")"
+  [ "$(grep -cE "^ +$(checklist_number default) \[x\] default \(always installed: it holds ocnus's panels\)$" "$TMP/terminal")" = 3 ] ||
+    fail "the checklist did not show default ticked and always installed each time: $(cat "$TMP/terminal")"
+  for l in showcase vibe; do
+    [ "$(grep -cE "^ +$(checklist_number "$l") \[x\] $l$" "$TMP/terminal")" = 3 ] ||
+      fail "the checklist did not show $l ticked each time: $(cat "$TMP/terminal")"
+  done
+  for i in 1 2 3; do
+    [ ! -s "$TMP/layouts-at-$i" ] || fail "install linked a layout before the checklist was confirmed: $(cat "$TMP/layouts-at-$i")"
+  done
+  grep -qF "default is always installed, since it holds ocnus's panels, so it cannot be unticked." "$TMP/terminal" ||
+    fail "the checklist did not refuse default's number: $(cat "$TMP/terminal")"
+  grep -qF "'nope' is not a layout's number. The checklist takes a number from 1 to 3, or Enter." "$TMP/terminal" ||
+    fail "the checklist did not refuse an answer that is not a number, saying what it takes: $(cat "$TMP/terminal")"
+  for l in default.json showcase.json vibe.json vibe.svg; do
+    is_link_to "$APP/layouts/$l" "$REPO/herdr/layouts/$l" || fail "the checklist confirmed did not link layouts/$l: $(cat "$TMP/terminal")"
+  done
+  [ "$(layouts_off)" = null ] || fail "a checklist confirmed as it showed kept a choice: $(layouts_off)"
+}
+
+# Confirming the checklist leaves out the layouts unticked, as --leave-out
+# does: with vibe linked by an install before, unticking it removes the
+# links of vibe and its picture, and the settings file keeps vibe as left
+# out.
+case_the_checklist_leaves_out_what_is_unticked() {
+  local vibe l
+  stub_sleep
+  ship_layouts
+  "$E" install < /dev/null >/dev/null || fail "install exited non-zero"
+  is_link_to "$APP/layouts/vibe.json" "$REPO/herdr/layouts/vibe.json" || fail "install did not link vibe to start from"
+  is_link_to "$APP/layouts/vibe.svg" "$REPO/herdr/layouts/vibe.svg" || fail "install did not link vibe's picture to start from"
+  vibe=$(checklist_number vibe)
+  install_ticking "$vibe" '' || fail "install exited $? in a terminal"
+  grep -qE "^ +$vibe \[ \] vibe$" "$TMP/terminal" || fail "the checklist did not show vibe unticked once its number was typed: $(cat "$TMP/terminal")"
+  not_in_herdr vibe.json "the checklist with vibe unticked"
+  not_in_herdr vibe.svg "the checklist with vibe unticked"
+  for l in default.json showcase.json; do
+    is_link_to "$APP/layouts/$l" "$REPO/herdr/layouts/$l" || fail "the checklist with vibe unticked did not link layouts/$l"
+  done
+  [ "$(layouts_off)" = '["vibe"]' ] || fail "the checklist with vibe unticked did not keep vibe as left out: $(layouts_off)"
+}
+
+# Run again, install shows the checklist with the kept choice: vibe, left
+# out, is unticked. Ticking it links vibe and its picture again, and the
+# settings file leaves no layout out.
+case_the_checklist_shows_the_kept_choice() {
+  local vibe got
+  stub_sleep
+  ship_layouts
+  "$E" install --leave-out vibe < /dev/null >/dev/null || fail "install --leave-out vibe exited non-zero"
+  vibe=$(checklist_number vibe)
+  install_ticking "$vibe" '' || fail "install exited $? in a terminal"
+  got=$(grep -E "^ +$vibe \[[ x]\] vibe$" "$TMP/terminal" | sed 's/^ *//' | tr '\n' '|')
+  [ "$got" = "$vibe [ ] vibe|$vibe [x] vibe|" ] ||
+    fail "the checklist did not show vibe unticked, then ticked once its number was typed: $(cat "$TMP/terminal")"
+  [ "$(grep -cE "^ +$(checklist_number showcase) \[x\] showcase$" "$TMP/terminal")" = 2 ] ||
+    fail "the checklist did not show showcase ticked each time: $(cat "$TMP/terminal")"
+  is_link_to "$APP/layouts/vibe.json" "$REPO/herdr/layouts/vibe.json" || fail "ticking vibe did not link it again"
+  is_link_to "$APP/layouts/vibe.svg" "$REPO/herdr/layouts/vibe.svg" || fail "ticking vibe did not link its picture again"
+  [ "$(layouts_off)" = '[]' ] || fail "ticking vibe did not keep no layout left out: $(layouts_off)"
+}
+
 # The banner mod is linked as every mod is, its folder whole, so the GIFs it
 # draws are where image() reads them, in Herdr's own folder under
 # mods/ocnus-banner. On a machine installed before the mod, update links it
@@ -1292,10 +1421,13 @@ mac_named() {
 # Run install in a terminal, typing the line $1 into it once it asks for the
 # machine's name, as a person answers it: typed sooner, the terminal drops
 # it as it is set up (in_terminal). With nothing asked within ten seconds,
-# the line is typed all the same. The terminal's input then stays open until
-# install has ended, or for ten seconds more: macOS's script, its input at
-# an end, now and then hands install that end in place of the line typed
-# just before it, and install takes the Mac's own name.
+# the line is typed all the same. Once the checklist of layouts shows, it
+# presses Enter, which links them as they are ticked, and with no checklist
+# within ten seconds, it presses it all the same, unless install has ended,
+# as install_ticking types nothing then. The terminal's input then
+# stays open until install has ended, or for ten seconds more: macOS's
+# script, its input at an end, now and then hands install that end in place
+# of the line typed just before it, and install takes the Mac's own name.
 install_answering() {
   local n=0
   rm -f "$TMP/terminal.raw" "$TMP/terminal.code"
@@ -1305,6 +1437,12 @@ install_answering() {
       n=$((n + 1))
     done
     printf '%s\n' "$1"
+    n=0
+    until [ "$(checklist_shown)" -ge 1 ] || [ -e "$TMP/terminal.code" ] || [ "$n" -ge 100 ]; do
+      /bin/sleep 0.1
+      n=$((n + 1))
+    done
+    [ -e "$TMP/terminal.code" ] || printf '\n'
     n=0
     until [ -e "$TMP/terminal.code" ] || [ "$n" -ge 100 ]; do
       /bin/sleep 0.1
@@ -1326,8 +1464,9 @@ case_install_names_the_machine_in_a_terminal() {
   grep -q "Name this machine, for the cards handed over to it and from it \[John-s-MacBook-Pro\]: " "$TMP/terminal" ||
     fail "install did not ask for the name, offering the Mac's own: $(head -n 3 "$TMP/terminal")"
   [ "$(machine_file)" = John-s-MacBook-Pro ] || fail "Enter did not take the Mac's own name: $(machine_file)"
-  # What it types now is never read: install asks nothing.
-  printf 'studio\n' | in_terminal 100 40 "$E" install || fail "the second install exited $? in a terminal"
+  # What it types now is never read: install asks nothing, and with
+  # --leave-out, it shows no checklist of layouts.
+  printf 'studio\n' | in_terminal 100 40 "$E" install --leave-out none || fail "the second install exited $? in a terminal"
   ! grep -q 'Name this machine' "$TMP/terminal" || fail "the second install asked for a name again"
   [ "$(machine_file)" = John-s-MacBook-Pro ] || fail "the second install did not keep the name: $(machine_file)"
   out=$("$E" status) || fail "status exited non-zero: $out"
@@ -1552,6 +1691,37 @@ status: answered
 answer: stop here'
   out=$("$E" status 2>&1) || fail "status exited non-zero with no card waiting: $out"
   case $out in *"gh needs signing in"*) fail "status said gh needs signing in with no card waiting: $out" ;; esac
+}
+
+# With the forge on GitLab, a last pass that found glab's token refused is a
+# problem naming glab auth login, in GitLab's words, and one that could not
+# reach GitLab is a note.
+case_status_names_glab_when_gitlab_refused_its_sign_in() {
+  watch_machine ABC-1
+  glab_forge
+  merges_alive 30
+  merges_gh 30 sign-in 'Invalid token'
+  out=$("$E" status 2>&1) && fail "status exited zero with glab signed out: $out"
+  grep -qxF '  problem    glab needs signing in to GitLab, so the watch cannot see the merge requests of the cards that wait on their merge (Invalid token). Sign in with: glab auth login' <<<"$out" ||
+    fail "did not say glab needs signing in, naming glab auth login: $out"
+  merges_gh 30 failed 'dial tcp: lookup gitlab.com: no such host'
+  out=$("$E" status 2>&1) || fail "status exited non-zero with GitLab out of reach: $out"
+  grep -qxF "  note       the watch's last pass could not ask GitLab (dial tcp: lookup gitlab.com: no such host), and it asks again each minute" <<<"$out" ||
+    fail "did not note that the last pass could not ask GitLab: $out"
+}
+
+# With the forge on GitLab, a last pass that found a GitLab of your own
+# refusing glab's token is a problem naming that host and the command that
+# signs glab in to it, glab auth login --hostname <host>, which the pass left
+# on the second line of what it left for status.
+case_status_names_the_sign_in_of_a_gitlab_of_your_own() {
+  watch_machine ABC-1
+  glab_forge
+  merges_alive 30
+  merges_gh 30 sign-in "GitLab at gitlab.example.com refused glab's sign-in: Invalid token" 'glab auth login --hostname gitlab.example.com'
+  out=$("$E" status 2>&1) && fail "status exited zero with that host signed out: $out"
+  grep -qxF "  problem    glab needs signing in to GitLab, so the watch cannot see the merge requests of the cards that wait on their merge (GitLab at gitlab.example.com refused glab's sign-in: Invalid token). Sign in with: glab auth login --hostname gitlab.example.com" <<<"$out" ||
+    fail "did not say glab needs signing in to that host, naming glab auth login --hostname gitlab.example.com: $out"
 }
 
 # status shows the launchd agent that brings the watch back after a restart:

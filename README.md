@@ -28,6 +28,7 @@ The words these docs use, such as step, phase and harness, are in [GLOSSARY.md](
 - [Setting up a machine: test runs](guide/setting-up/test-runs.md)
 - [Setting up a machine: the breakdown approval](guide/setting-up/breakdown-approval.md)
 - [Setting up a machine: the chain](guide/setting-up/chain.md)
+- [Setting up a machine: the forge](guide/setting-up/forge.md)
 - [Setting up a machine: the layouts](guide/setting-up/layouts.md)
 - [Setting up a machine: the profiles](guide/setting-up/profiles.md)
 - [Setting up a machine: the update channel](guide/setting-up/channel.md)
