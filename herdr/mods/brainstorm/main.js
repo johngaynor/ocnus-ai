@@ -12,8 +12,9 @@
 // the picked kind may do. Under it is the picked kind's row of chats. A
 // click on a pill shows that kind's row, at the chat of that kind that
 // showed last. Which pills there are, which one is picked from the answers,
-// their counts and the line are worked out in pills.js, which imports
-// nothing, so that the tests can run it.
+// their counts and the line, and the line on a layout with no block for the
+// chat, are worked out in pills.js, which imports nothing, so that the tests
+// can run it.
 //
 // Which terminals are the space's chats of a kind, in the order of their
 // tabs, and the name of each, is worked out by `ocnus brainstorm <space>
@@ -66,12 +67,14 @@
 // the commands' answer.
 //
 // On a layout with no brainstorm-chat block, it draws its header alone, with
-// a line saying the chat shows on the vibe layout, and runs neither command
-// nor any Herdr command.
+// a line saying the chat shows on the vibe layout, where vibe is one of
+// Herdr's layouts, or that this layout has no place for the chat, where it is
+// not, as on a machine whose install left vibe out. It takes the names of the
+// layouts from layouts(), and runs neither command nor any Herdr command.
 import { View, div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { exec, run, spaces, panes, terminals, focused, theme, layout, window, checking, appHome } from "herdr";
-import { KINDS, picked, pills, about } from "./pills.js";
+import { exec, run, spaces, panes, terminals, focused, theme, layout, layouts, window, checking, appHome } from "herdr";
+import { KINDS, picked, pills, about, elsewhere } from "./pills.js";
 
 // How often to see whether another space is shown, or a chat has ended,
 // and to have the block show the chat. Each Herdr command is run at most once
@@ -110,7 +113,6 @@ const DASHBOARD = "Dashboard";
 const whose = (space) => (space === DASHBOARD ? "--dashboard" : space);
 // The key the chat of a kind that shows in a space is kept under.
 const at = (kind, space) => `${kind} ${space}`;
-const ELSEWHERE = "The chat shows on the vibe layout.";
 const LOADING = "Loading…";
 // What the header says while the block does not show the chat it was given:
 // that the chat is opening, and once REREAD_MS has passed so, why. Either no
@@ -123,10 +125,14 @@ const NOT_SHOWN = (t) => `Herdr's agent block does not show the chat, ${t}. To s
 // `herdr-app check` draws the mod once, with nothing read. It is given this
 // to draw: a space's chats of each kind, two Brainstorm chats, one with a
 // topic and one with none yet, and an Orchestrate chat with a topic, the
-// first of each kind showing. checked() draws the header with each pill
-// picked in turn, then the Dashboard's, with its Orchestrate pill picked.
+// first of each kind showing, and the names of Herdr's layouts on a machine
+// with vibe and on one without it. checked() draws the header with each pill
+// picked in turn, then the Dashboard's, with its Orchestrate pill picked,
+// then the header alone, as on a layout with no block for the chat, on each
+// of those machines.
 const SAMPLE = {
   space: "demo",
+  layouts: [["main", "default", "vibe"], ["main", "default", "showcase"]],
   chats: {
     brainstorm: [
       { id: "ch1", terminal: "t1", name: "brainstorm: card naming" },
@@ -362,7 +368,7 @@ export default class Brainstorm extends View {
   // place. Why the picked kind has no chats is said while its pill is.
   line() {
     if (checking()) return [about(SAMPLE.space, KINDS[0]), false];
-    if (!find(layout(), CHAT)) return [ELSEWHERE, false];
+    if (!find(layout(), CHAT)) return [elsewhere(layouts()), false];
     if (this.folder !== selected()) return [LOADING, false];
     if (this.errors[this.kind]) return [this.errors[this.kind], true];
     if (!this.space) return [NOT_OURS, false];
@@ -697,14 +703,17 @@ export default class Brainstorm extends View {
 
   // What `herdr-app check` draws: the header with each pill picked in turn,
   // over that kind's row of chats, from SAMPLE, then the Dashboard's, with
-  // its Orchestrate pill picked and its own line, so that each face is in
-  // the spec and a mistake in any fails the check.
+  // its Orchestrate pill picked and its own line, then the header alone, as
+  // on a layout with no block for the chat, with its pills and no counts, on
+  // a machine with vibe and on one without it, so that each face is in the
+  // spec and a mistake in any fails the check.
   checked(t) {
     const face = (line, kind) => this.header(t, line, false, pills(SAMPLE.chats, kind))
       .child(this.tabs(t, SAMPLE.chats[kind], SAMPLE.chats[kind][0].id, true));
     return v_flex().size_full().min_w(0)
       .children(KINDS.map((kind) => face(about(SAMPLE.space, kind), kind)))
-      .child(face(`${DASHBOARD} · ${ABOUT}`, "orchestrate"));
+      .child(face(`${DASHBOARD} · ${ABOUT}`, "orchestrate"))
+      .children(SAMPLE.layouts.map((names) => this.header(t, elsewhere(names), false, pills({}, KINDS[0]))));
   }
 
   // The header: the pills, then the space, or the Dashboard, and what the

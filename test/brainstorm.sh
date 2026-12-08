@@ -1716,8 +1716,46 @@ demo · Claude · thinks out loud, makes, changes and starts cards'
   [ "$out" = "$want" ] || fail "pills.js did not pick, count and say as wanted (< wanted, > got):
 $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
   ! grep -Eq '^import |require\(' "$BRAINSTORM_MOD/pills.js" || fail "pills.js imports something, so node cannot run it alone"
-  grep -qxF 'import { KINDS, picked, pills, about } from "./pills.js";' "$BRAINSTORM_MOD/main.js" ||
+  grep -qxF 'import { KINDS, picked, pills, about, elsewhere } from "./pills.js";' "$BRAINSTORM_MOD/main.js" ||
     fail "main.js does not take the pills from pills.js"
+}
+
+# The line the header draws on a layout with no block for the chat, as
+# pills.js works it out from the names of Herdr's layouts, as layouts()
+# gives them: that the chat shows on the vibe layout where vibe is one of
+# them, and that this layout has no place for the chat where it is not, as
+# on a machine whose install left vibe out, so that it never names a layout
+# the machine does not have. A name that only looks like vibe's is not
+# vibe, and anything that is not a list of names has no vibe in it.
+case_brainstorm_pills_say_where_the_chat_shows() {
+  local out want line
+  out=$(pills_js '
+    for (const names of [
+      ["main", "default", "vibe"],
+      ["vibe"],
+      ["main", "default", "showcase"],
+      ["main", "vibes", "vibe.json", "Vibe"],
+      [],
+      null,
+      undefined,
+      "vibe",
+      { vibe: true },
+    ]) console.log(elsewhere(names));') || { fail "$out"; return; }
+  want='The chat shows on the vibe layout.
+The chat shows on the vibe layout.
+This layout has no place for the chat.
+This layout has no place for the chat.
+This layout has no place for the chat.
+This layout has no place for the chat.
+This layout has no place for the chat.
+This layout has no place for the chat.
+This layout has no place for the chat.'
+  [ "$out" = "$want" ] || fail "pills.js did not say where the chat shows as wanted (< wanted, > got):
+$(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
+  # Without vibe, no line names it.
+  while IFS= read -r line; do
+    case $line in *vibe*) fail "pills.js names vibe on a machine without it: $line" ;; esac
+  done <<< "$(sed -n '3,$p' <<< "$out")"
 }
 
 # The mod asks `ocnus brainstorm <space> --json` and `ocnus orchestrate
@@ -1758,8 +1796,10 @@ $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
 # answer asked for before a click. `herdr-app check` draws the header with
 # each pill picked in turn, over two Brainstorm chats, brainstorm: card
 # naming and brainstorm: new, and an Orchestrate chat, then the Dashboard's
-# header, with its Orchestrate pill picked, and a layout with no block for
-# the chat gets the header line alone.
+# header, with its Orchestrate pill picked, then the header line alone on a
+# machine with vibe and on one without it. A layout with no block for the
+# chat gets the header line alone, whose line pills.js gives from the names
+# of Herdr's layouts.
 #
 # While the Dashboard shows, the place has its own chats of both kinds,
 # under the same two pills: the mod keeps the folder `space ls --json` gives
@@ -1803,7 +1843,7 @@ case_brainstorm_mod_asks_ocnus_and_shows_the_chat() {
   grep -qF ': failure(r, what)' "$f" || fail "main.js does not draw the command's words through failure"
   grep -qE '^const REREAD_MS = 6000;' "$f" || fail "main.js does not ask again every 6 seconds"
   grep -qF 'const LINKED_AT = "/herdr/mods/brainstorm";' "$f" || fail "main.js does not find the copy it is linked from"
-  grep -qF 'The chat shows on the vibe layout.' "$f" || fail "main.js does not say where the chat shows"
+  grep -qF 'The chat shows on the vibe layout.' "$BRAINSTORM_MOD/pills.js" || fail "pills.js does not say where the chat shows"
   grep -qF 'const OPENING = "Opening the chat…";' "$f" || fail "main.js does not say the chat is opening"
   # shellcheck disable=SC2016
   grep -qF 'const NO_TAB = (t) => `Herdr has not put the chat, ${t}, in a tab of this space. To see it: hc attach ${t}`;' "$f" ||
@@ -1959,8 +1999,10 @@ case_brainstorm_mod_asks_ocnus_and_shows_the_chat() {
   done
   # `herdr-app check` draws the header with each pill picked in turn, over
   # two Brainstorm chats, one with a topic and one with none, and an
-  # Orchestrate chat; and with no block for the chat, the header line is
-  # alone.
+  # Orchestrate chat; then the header line alone, as with no block for the
+  # chat, where the line is the one pills.js gives for the names of Herdr's
+  # layouts, as layouts() gives them, on a machine with vibe and on one
+  # without it.
   sample=$(awk '/^const SAMPLE = /{ on = 1 } on { print } on && /^};$/{ exit }' "$f")
   [ "$(grep -cE '\{ id: "ch[0-9]+", terminal: "t[0-9]+", name: "(brainstorm|orchestrate): [^"]+" \}' <<< "$sample")" = 3 ] &&
     grep -qF 'name: "brainstorm: card naming" }' <<< "$sample" && grep -qF 'name: "brainstorm: new" }' <<< "$sample" &&
@@ -1970,8 +2012,13 @@ case_brainstorm_mod_asks_ocnus_and_shows_the_chat() {
     grep -qxF '      .children(KINDS.map((kind) => face(about(SAMPLE.space, kind), kind)))' <<< "$code" ||
     fail "main.js does not draw the header with each pill picked in turn under herdr-app check"
   # shellcheck disable=SC2016
-  grep -qxF '      .child(face(`${DASHBOARD} · ${ABOUT}`, "orchestrate"));' <<< "$code" ||
+  grep -qxF '      .child(face(`${DASHBOARD} · ${ABOUT}`, "orchestrate"))' <<< "$code" ||
     fail "main.js does not draw the Dashboard's header, with its pills, under herdr-app check"
+  grep -qxF '  layouts: [["main", "default", "vibe"], ["main", "default", "showcase"]],' <<< "$sample" &&
+    grep -qxF '      .children(SAMPLE.layouts.map((names) => this.header(t, elsewhere(names), false, pills({}, KINDS[0]))));' <<< "$code" ||
+    fail "main.js does not draw the header alone, on a machine with vibe and on one without, under herdr-app check"
   grep -qxF '    if (!find(layout(), CHAT)) return block;' <<< "$code" ||
     fail "main.js does not draw its header alone on a layout with no block for the chat"
+  grep -qxF '    if (!find(layout(), CHAT)) return [elsewhere(layouts()), false];' <<< "$code" ||
+    fail "main.js does not say where the chat shows, from the names of Herdr's layouts, on a layout with no block for it"
 }
