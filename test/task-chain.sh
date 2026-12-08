@@ -5,6 +5,9 @@
 # What the task areas share.
 # shellcheck source=/dev/null
 . "${BASH_SOURCE[0]%/*}/shared/task.sh"
+# What the Linear areas share, for what a question to Linear costs.
+# shellcheck source=/dev/null
+. "${BASH_SOURCE[0]%/*}/shared/linear.sh"
 
 # --- tasks: ocnus's watch starts the cards a merge frees --------------------
 
@@ -688,6 +691,145 @@ case_task_merges_starts_what_a_sliced_card_blocks_once_its_last_slice_merges() {
     fail "asked Linear $(curl_count) times, not 7: three for the moves, one for the cards ABC-1 blocks and three for the start: $(curl_calls)"
 }
 
+# --- tasks: the chain with archiving on -------------------------------------
+
+# Archiving on, and a Linear that leaves out what is archived, as the real
+# one does (linear_hides_archived), from the answers given already on.
+archive_on() {
+  "$E" linear archive on >/dev/null || fail "could not turn archiving on"
+  linear_hides_archived
+}
+# What Linear answers a `task start` of the card $1, titled $2, of the type
+# feat, in Todo, blocked by the cards $3, as start_answers has it, with the
+# cards after them archived (archived_in). They are added to STARTS.
+#   archived_start <card> <title> <blockers> <archived card>...
+archived_start() {
+  local card=$1 title=$2 by=$3
+  shift 3
+  STARTS+=("$(archived_in "$(blocked_card_answer "$card" "$title" feat Todo "$by")" "$@")"
+    "$(move_answer "$card" Todo)" "$(moved_answer 'In Progress')")
+}
+
+# With archiving on, recording ABC-1's merge archives it before the chain
+# asks for the cards it was blocking, and Linear leaves an archived card,
+# and its relations at both ends, out of a list that does not ask for
+# archived ones. The chain asks for them, so it finds ABC-1 and the cards it
+# was blocking: ABC-5, which ABC-1 alone blocked, starts, and ABC-6, which
+# ABC-3 still blocks, gets the comment it gets with archiving off. The
+# merge's flags are those two lines alone, with none saying the cards ABC-1
+# was blocking were not looked for, and the chain's question costs no more
+# than Linear lets one cost. Before this change Linear had no card ABC-1 for
+# the chain, and ABC-5 waited for the catch-up.
+case_task_merges_starts_what_an_archived_card_frees() {
+  local blocks cost
+  STARTS=()
+  archived_start ABC-5 'Next slice' '{"ABC-1":"Done"}' ABC-1
+  blocks=$(archived_in "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-5 Todo '{"ABC-1":"Done"}'),
+    $(waiting_card ABC-6 Todo '{"ABC-1":"Done","ABC-3":"In Progress"}')]")" ABC-1)
+  chain_demo "$(archive_card_answer ABC-1 Done)" "$ARCHIVED" "$(closed_page '[]')" "$blocks" "${STARTS[@]}" \
+    "$(comment_answer ABC-6)"
+  archive_on
+  chain_pass 'a merge that archives its card'
+  case $(archives_sent) in *'"id":"id-ABC-1"'*) ;; *) fail "the merge did not archive ABC-1: $(curl_calls)" ;; esac
+  chain_started ABC-5 abc-5-next-slice 'a card an archived card freed'
+  chain_left ABC-6 'a card another card still blocks, beside an archived one'
+  [ "$(comments_sent)" = "ABC-6	ABC-1 has merged, but ocnus's watch did not start ABC-6: ABC-3, in In Progress, still blocks it. ocnus's watch starts ABC-6 once every card that blocks it is done." ] ||
+    fail "did not comment on ABC-6 as with archiving off: $(comments_sent)"
+  [ "$(merged_flags)" = 'ABC-5 was started; ABC-6 was not started: ABC-3, in In Progress, still blocks it (a comment on it in Linear says so)' ] ||
+    fail "the merge's flags do not say what became of each card, and that alone: $(merged_flags)"
+  [ "$(curl_count)" = 10 ] ||
+    fail "asked Linear $(curl_count) times, not 10: two for the move, three for the archive, one for the cards ABC-1 blocks, three for the start and one for the comment: $(curl_calls)"
+  case $(curl_calls | sed -n 6p) in *relatedIssue*) ;; *) fail "the sixth question is not the chain's: $(curl_calls)" ;; esac
+  cost=$(sent_body 6 | question_cost) || fail "could not count what the chain's question costs: $(sent_body 6)"
+  [ "${cost:-10001}" -le 10000 ] || fail "the chain's question costs $cost points, more than the 10,000 Linear lets one cost"
+}
+
+# With archiving on, the merge of ABC-1, the last open slice of ABC-40,
+# closes ABC-40 and archives the whole family: ABC-1, ABC-2 and then
+# ABC-40. The chain still finds ABC-1, the card it was sliced from, and the
+# cards each was blocking: ABC-5, which ABC-1 blocks, and ABC-50, which
+# ABC-40 blocks, both start. Before this change Linear had no card ABC-1 for
+# the chain, and neither started.
+case_task_merges_starts_what_an_archived_family_frees() {
+  local blocks
+  merges_demo api
+  "$E" space team demo ABC >/dev/null || fail "could not set demo's team"
+  STARTS=()
+  archived_start ABC-5 'Next slice' '{"ABC-1":"Done"}' ABC-1
+  archived_start ABC-50 'After the parts' '{"ABC-40":"Done"}' ABC-40
+  blocks=$(archived_in "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-5 Todo '{"ABC-1":"Done"}')]" \
+    ABC-40 Done "[$(waiting_card ABC-50 Todo '{"ABC-40":"Done"}')]")" ABC-1 ABC-2 ABC-40)
+  ready_ran 0
+  gh_answers api "$(pr_answer MERGED "$API_PR" 600)"
+  linear_answers "$(move_answer ABC-1 'In Review' '' '' ABC-40 'In Progress' '{"ABC-1":"In Review","ABC-2":"Done"}')" \
+    "$(moved_answer Done)" "$(moved_answer Done)" \
+    "$(archive_card_answer ABC-1 Done ABC-40 Done)" "$(family_answer ABC-40 Done '{"ABC-1":"Done","ABC-2":"Done"}')" \
+    "$ARCHIVED" "$ARCHIVED" "$ARCHIVED" "$(closed_page '[]')" "$blocks" "${STARTS[@]}"
+  archive_on
+  chain_pass 'a merge that archives its family'
+  [ "$(archives_sent | grep -c '')" = 3 ] || fail "the merge did not archive ABC-1, ABC-2 and ABC-40: $(curl_calls)"
+  chain_started ABC-5 abc-5-next-slice 'a card the archived slice freed'
+  chain_started ABC-50 abc-50-after-parts 'a card the archived card it was sliced from freed'
+  [ "$(merged_flags)" = 'ABC-5 was started; ABC-50 was started' ] ||
+    fail "the merge's flags do not say both were started, and that alone: $(merged_flags)"
+  [ "$(curl_count)" = 16 ] ||
+    fail "asked Linear $(curl_count) times, not 16: three for the moves, six for the archive, one for the cards ABC-1 blocks, three for each start: $(curl_calls)"
+}
+
+# A canceled card that blocks another still holds it once it is archived,
+# as it does before: the merge of ABC-1, which archiving archives too, frees
+# ABC-12 in part, and ABC-4, canceled and archived, still blocks it. So the
+# watch asks the human about ABC-12, on the card in Linear and as a start
+# needs-human hand-off, as it does for a canceled blocker that is not
+# archived. Before this change Linear had no card ABC-1 for the chain, and
+# had it had one, it would have left ABC-4 out of ABC-12's blockers.
+case_task_merges_asks_about_a_card_whose_canceled_blocker_is_archived() {
+  local q12='ABC-4, which blocks ABC-12, was canceled, so ABC-12 cannot start while that relation stays. What should happen to ABC-12?'
+  chain_demo "$(archive_card_answer ABC-1 Done)" "$ARCHIVED" "$(closed_page '[]')" \
+    "$(archived_in "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-12 Todo '{"ABC-1":"Done","ABC-4":"Canceled"}')]")" \
+      ABC-1 ABC-4)" "$(comment_answer ABC-12)"
+  archive_on
+  chain_pass 'a card a canceled, archived card holds'
+  chain_left ABC-12 'a card a canceled, archived card holds'
+  [ "$(comments_sent)" = "ABC-12	ABC-1 has merged, but ocnus's watch did not start ABC-12: ${q12% What should*} What should happen to ABC-12? Remove the relation in Linear, then start ABC-12 with: \`ocnus task start demo ABC-12\`. Or cancel ABC-12." ] ||
+    fail "did not ask the human about ABC-12 on the card, naming the canceled card: $(comments_sent)"
+  flag_says 'ABC-12 was not started: ABC-4, in Canceled, still blocks it (a comment on it in Linear asks you what to do, and task log shows it waiting on you)'
+  [ "$(rows_of ABC-12)" = 'start needs-human ' ] || fail "did not record one question for ABC-12: $(rows_of ABC-12)"
+  [ "$(store_q "select question from handoffs where card = 'ABC-12'")" = "$q12" ] ||
+    fail "the question recorded for ABC-12 is not the one the comment asks: $(store_q "select question from handoffs where card = 'ABC-12'")"
+}
+
+# A card in Linear's trash has been deleted, and is archived too, so the
+# chain's lists, which ask for archived cards, give it back. The chain takes
+# it for no card at all: ABC-5, deleted, which ABC-1 alone blocked, is
+# neither started nor named, and ABC-6, blocked by ABC-1 and by ABC-9,
+# deleted while in Todo, starts, since a deleted card blocks nothing. A
+# merged card in the trash is one Linear does not have, so the merge of
+# ABC-1 deleted looks for no card. Before this change the chain ran `task
+# start` on ABC-5, which stopped, and ABC-9 held ABC-6.
+case_task_merges_leaves_out_cards_in_linears_trash() {
+  STARTS=("$(trashed_in "$(archived_in "$(blocked_card_answer ABC-6 'Next slice' feat Todo '{"ABC-1":"Done","ABC-9":"Todo"}')" \
+      ABC-1)" ABC-9)" "$(move_answer ABC-6 Todo)" "$(moved_answer 'In Progress')")
+  chain_demo "$(archive_card_answer ABC-1 Done)" "$ARCHIVED" "$(closed_page '[]')" \
+    "$(trashed_in "$(archived_in "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-5 Todo '{"ABC-1":"Done"}'),
+      $(waiting_card ABC-6 Todo '{"ABC-1":"Done","ABC-9":"Todo"}')]")" ABC-1)" ABC-5 ABC-9)" "${STARTS[@]}"
+  archive_on
+  chain_pass 'a merge that blocked a deleted card, and a card a deleted card blocks'
+  chain_left ABC-5 'a deleted card'
+  chain_started ABC-6 abc-6-next-slice 'a card a deleted card blocks'
+  [ "$(merged_flags)" = 'ABC-6 was started' ] ||
+    fail "the merge's flags do not say ABC-6 was started, and that alone: $(merged_flags)"
+  [ "$(curl_count)" = 9 ] ||
+    fail "asked Linear $(curl_count) times, not 9: two for the move, three for the archive, one for the cards ABC-1 blocks and three for the start: $(curl_calls)"
+
+  chain_again "$(archive_card_answer ABC-1 Done)" "$ARCHIVED" "$(closed_page '[]')" \
+    "$(trashed_in "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-7 Todo '{"ABC-1":"Done"}')]")" ABC-1)"
+  archive_on
+  chain_pass 'the merge of a deleted card'
+  flag_says 'the cards ABC-1 was blocking were not looked for: Linear has no card ABC-1 that the saved key can see'
+  chain_left ABC-7 'a card a deleted card blocked'
+}
+
 # --- tasks: the catch-up, task ready ----------------------------------------
 
 # The space demo, whose team is ABC, on the repo api, with herdr-core running
@@ -809,6 +951,31 @@ ABC-20 was started" ] || fail "did not say why each card was left: $READY_OUT"
   [ "$(curl_count)" = 4 ] || fail "asked Linear $(curl_count) times, not 4: once for the cards, three for the one start: $(curl_calls)"
   chain_started ABC-20 abc-20-shared-team 'a card of a team another space lists too'
   [ ! -e "$P/other/tasks" ] || fail "started a card in the space that was not named: $(ls "$P/other/tasks")"
+}
+
+# The catch-up reads a card's blockers that are archived too, and judges
+# each by its status, as one that is not archived: ABC-12 is blocked by
+# ABC-1, done, and ABC-4, canceled, both archived, so `task ready` does not
+# start it, and says that ABC-4 still blocks it. Linear is asked once, for
+# the cards that wait, which costs no more than Linear lets one question
+# cost. Before this change Linear left both out of ABC-12's blockers, and
+# `task ready` started it.
+case_task_ready_holds_a_card_whose_canceled_blocker_is_archived() {
+  local by='{"ABC-1":"Done","ABC-4":"Canceled"}' cost
+  STARTS=()
+  archived_start ABC-12 'Held card' "$by" ABC-1 ABC-4
+  ready_demo "$(archived_in "$(waiting_page "[$(waiting_card ABC-12 Todo "$by")]")" ABC-1 ABC-4)" "${STARTS[@]}"
+  linear_hides_archived
+  # The store, so that a start would be counted.
+  records_store demo
+  ready demo
+  [ "$READY_CODE" = 0 ] || fail "exited $READY_CODE: $READY_ALL"
+  [ "$READY_OUT" = 'ABC-12 was not started: ABC-4, in Canceled, still blocks it' ] ||
+    fail "did not say the canceled, archived card still blocks ABC-12: $READY_OUT"
+  chain_left ABC-12 'a card a canceled, archived card holds, at the catch-up'
+  [ "$(curl_count)" = 1 ] || fail "asked Linear $(curl_count) times, not once for the cards that wait: $(curl_calls)"
+  cost=$(sent_body 1 | question_cost) || fail "could not count what the question for the cards that wait costs: $(sent_body 1)"
+  [ "${cost:-10001}" -le 10000 ] || fail "the question for the cards that wait costs $cost points, more than the 10,000 Linear lets one cost"
 }
 
 # The questions that asked Linear for the cards of a team with a map that

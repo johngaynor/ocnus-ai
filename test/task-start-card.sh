@@ -6,6 +6,9 @@
 # What the task areas share.
 # shellcheck source=/dev/null
 . "${BASH_SOURCE[0]%/*}/shared/task.sh"
+# What the Linear areas share, for what a question to Linear costs.
+# shellcheck source=/dev/null
+. "${BASH_SOURCE[0]%/*}/shared/linear.sh"
 
 # --- tasks: the card a task is started from ---------------------------------
 
@@ -509,6 +512,49 @@ case_task_start_holds_a_card_whose_parent_is_blocked() {
   esac
   case $out in *ABC-121* | *ABC-91*) fail "named a blocker that is done: $out" ;; esac
   made_nothing ABC-122
+}
+
+# A blocker that is archived is judged by its status, as one that is not:
+# ABC-121, canceled and archived, holds ABC-122, and so does ABC-90,
+# canceled and archived, which blocks ABC-100, the card it was sliced from.
+# ABC-120, done and archived, holds nothing. Linear leaves an archived card's
+# relations out of a list that does not ask for archived ones
+# (linear_hides_archived), and the chain starts every card through `task
+# start`, which alone reads a slice's own blockers. The question costs no
+# more than Linear lets one cost. Before this change it read none of them,
+# and started ABC-122.
+case_task_start_holds_a_card_whose_canceled_blocker_is_archived() {
+  local cost
+  task_demo api
+  linear_answers "$(archived_in "$(blocked_card_answer ABC-122 'Insert task here' feat Todo \
+      '{"ABC-121":"Canceled","ABC-120":"Done"}' ABC-100 '{"ABC-90":"Canceled"}')" ABC-121 ABC-120 ABC-90)" \
+    "$(move_answer ABC-122 Todo)" "$(moved_answer 'In Progress')"
+  linear_hides_archived
+  out=$("$E" task start demo ABC-122 2>&1) && fail "task start exited zero for a card a canceled, archived card holds: $out"
+  case $out in
+    *"ABC-122 is held"*"  blocker   ABC-121, in Canceled, blocks ABC-122"$'\n'*"  blocker   ABC-90, in Canceled, blocks ABC-100, the card ABC-122 was sliced from"$'\n'*"ABC-122 stays in Todo."*) ;;
+    *) fail "did not hold ABC-122, naming each canceled, archived blocker: $out" ;;
+  esac
+  case $out in *ABC-120*) fail "named a blocker that is done: $out" ;; esac
+  made_nothing ABC-122
+  cost=$(sent_body 1 | question_cost) || fail "could not count what the question for the card costs: $(sent_body 1)"
+  [ "${cost:-10001}" -le 10000 ] || fail "the question for the card costs $cost points, more than the 10,000 Linear lets one cost"
+}
+
+# A blocker in Linear's trash has been deleted, and blocks nothing, though a
+# list that asks for archived cards gives it back: ABC-121, deleted while in
+# Todo, and ABC-90, deleted while In Progress, which blocked ABC-100, the card
+# ABC-122 was sliced from, hold nothing, so ABC-122 starts, and neither is
+# named. Before this change both held it.
+case_task_start_leaves_out_a_blocker_in_linears_trash() {
+  task_demo api
+  linear_answers "$(trashed_in "$(blocked_card_answer ABC-122 'Insert task here' feat Todo '{"ABC-121":"Todo"}' \
+      ABC-100 '{"ABC-90":"In Progress"}')" ABC-121 ABC-90)" "$(move_answer ABC-122 Todo)" "$(moved_answer 'In Progress')"
+  linear_hides_archived
+  out=$("$E" task start demo ABC-122 2>&1) || fail "task start exited non-zero for a card only deleted cards block: $out"
+  [ "$(branch_of "$T/abc-122-insert-task-here/api" 2>&1)" = feat/abc-122-insert-task-here ] ||
+    fail "no task on feat/abc-122-insert-task-here: $(ls "$T" 2>&1)"
+  case $out in *held* | *blocker* | *ABC-121* | *ABC-90*) fail "spoke of a deleted blocker: $out" ;; esac
 }
 
 # A card whose blockers, and whose parent's, are all done starts as before,

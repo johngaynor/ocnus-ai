@@ -1,0 +1,155 @@
+/* The web page: one column, phone first, which reads at 390 pixels wide
+   without zooming or scrolling sideways. Nothing has a fixed width, and long
+   words, such as a link in a question, wrap. */
+
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --fg: #1f2328;
+  --muted: #59636e;
+  --border: #d1d9e0;
+  --box: #f6f8fa;
+  --blocked: #9a6700;
+  --done: #1a7f37;
+  --problem: #d1242f;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0d1117;
+    --fg: #e6edf3;
+    --muted: #9198a1;
+    --border: #3d444d;
+    --box: #151b23;
+    --blocked: #d29922;
+    --done: #3fb950;
+    --problem: #f85149;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+
+.top {
+  position: sticky;
+  top: 0;
+  padding: 12px 16px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+
+h1 {
+  margin: 0;
+  font-size: 18px;
+}
+
+#status {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+#status.problem {
+  color: var(--problem);
+}
+
+main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 12px 16px 32px;
+}
+
+main p,
+main li {
+  overflow-wrap: anywhere;
+}
+
+.ask {
+  min-width: 0;
+  padding: 12px;
+  background: var(--box);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.ask p {
+  margin: 0 0 6px;
+}
+
+.where .space {
+  color: var(--muted);
+}
+
+.where .card {
+  font-weight: 600;
+}
+
+.meta {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.meta .kind {
+  font-weight: 600;
+  color: var(--blocked);
+}
+
+.merge .meta .kind {
+  color: var(--done);
+}
+
+.text {
+  white-space: pre-wrap;
+}
+
+.summary {
+  font-size: 14px;
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+
+.options {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.options li {
+  padding: 2px 10px;
+  font-size: 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+.error {
+  margin: 0;
+  color: var(--problem);
+}
+
+.error .space {
+  font-weight: 600;
+}
+
+.nothing {
+  margin: 0;
+  color: var(--muted);
+}
