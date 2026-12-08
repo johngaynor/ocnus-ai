@@ -1077,15 +1077,25 @@ stack_restack() {
       esac
       return 1
     fi
-    # A branch on the default branch now, rebased and pushed, or holding its
-    # newest commit already, is recorded at that commit before its pull
-    # request is moved, still on its base, so that a move that fails below,
-    # or a forge that cannot be asked, leaves it to be moved at the next
-    # try, which rebases only its own commits: once the slice below merged
-    # by squash, the branch no longer holds the commit it sat on.
-    if [ "$newbase" != "$base" ] && [ "$tip" != "$sha" ] &&
-      ! stack_record "$name" "$card" "$below" "$repo" "$base" "$tip"; then
-      STACK_WHY="$repo's $branch is on $newbase now, but that could not be recorded in $STORE."
+    # What is recorded of a branch is made true before its pull request is
+    # moved, so that a move that fails below, or a forge that cannot be
+    # asked, leaves it to be moved at the next try, which rebases only its
+    # own commits and pushes them with what the forge has now as the lease.
+    # One on the default branch now, rebased and pushed, or holding its
+    # newest commit already, is recorded at that commit, still on its base:
+    # once the slice below merged by squash, the branch no longer holds the
+    # commit it sat on. A rebase left to settle, settled, is held no more,
+    # since the lease noted when it began is stale once the branch is
+    # pushed; one that is being rebuilt keeps the commit recorded, which
+    # marks it as being rebuilt until it is moved.
+    if [ "$newbase" != "$base" ] && { [ "$tip" != "$sha" ] || [ "$settled" = 1 ]; }; then
+      if ! stack_record "$name" "$card" "$below" "$repo" "$base" "$tip"; then
+        STACK_WHY="$repo's $branch is on $newbase now, but that could not be recorded in $STORE."
+        [ -z "$scratch" ] || rm -rf "$scratch"
+        return 1
+      fi
+    elif [ "$settled" = 1 ] && ! stack_hold "$name" "$card" "$repo" '' ''; then
+      STACK_WHY="$repo's $branch is on $newbase now, but that its rebase is settled could not be recorded in $STORE."
       [ -z "$scratch" ] || rm -rf "$scratch"
       return 1
     fi

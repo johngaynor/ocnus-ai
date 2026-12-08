@@ -493,6 +493,49 @@ case_stack_moves_a_refused_merge_request_after_a_squash_below() {
   [ -z "$(sends)" ] || fail "woke the agent: $(sends)"
 }
 
+# A rebase onto the default branch that task restack left to settle, once
+# settled and pushed, is held no more, though GitLab then refuses the move:
+# the lease noted when it began is not what GitLab has once the branch is
+# pushed. So once the default branch moves ahead, the watch's next pass
+# rebases the slice's own commits onto it, pushes them with what GitLab has
+# now as the lease, and moves the merge request.
+case_stack_moves_a_refused_merge_request_after_a_settled_rebase() {
+  gitlab_below_merges_demo
+  commit_on_origin "$API" main two.txt 'not what the slice wrote'
+  agent_is idle
+  ANSWERS=()
+  above_answer ABC-102
+  merge_answers ABC-101
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  local out
+  out=$("$E" task restack demo ABC-102 2>&1) && fail "exited zero at a conflict: $out"
+  rebasing "$W2" || fail "left no rebase under way: $out"
+  printf 'settled\n' > "$W2/two.txt"
+  git -C "$W2" add two.txt
+  GIT_EDITOR=true git -C "$W2" rebase --continue >/dev/null 2>&1 || fail "could not settle the rebase"
+  echo 'Another open merge request already exists for this source branch: !9' > "$TMP/glab/acme_sub_api/update.err"
+  out=$("$E" task restack demo ABC-102 2>&1) && fail "exited zero though GitLab refused the move: $out"
+  case $out in *"api's $B2 is on main now, but GitLab did not move its merge request, $MR2, there"*) ;;
+    *) fail "did not say GitLab refused the move: $out" ;; esac
+  [ "$(on_origin "$API" "$B2")" = "$(head_of "$W2")" ] || fail "did not push the settled branch: $out"
+  [ "$(store_q "select coalesce(onto, '') || coalesce(lease, '') from stacks where card = 'ABC-102'")" = '' ] ||
+    fail "still holds the rebase it pushed: $(store_q "select onto, lease from stacks where card = 'ABC-102'")"
+  rm -f "$TMP/glab/acme_sub_api/update.err"
+  commit_on_origin "$API" main three.txt three
+  linear_next
+  glab_reset_calls
+  merges_pass
+  [ "$(gl_retargets)" = "graphql retarget acme/sub/api!8 main" ] || fail "did not move the merge request at the next pass: $MERGES_OUT"
+  [ "$(gl_target "$MR2")" = main ] || fail "GitLab has the merge request going into $(gl_target "$MR2")"
+  git -C "$W2" fetch -q origin
+  [ "$(own_commits "$W2" origin/main)" = 'change two.txt' ] ||
+    fail "the slice above holds other commits than its own on main: $(own_commits "$W2" origin/main)"
+  [ "$(cat "$W2/two.txt")" = settled ] || fail "the slice above lost what the agent settled"
+  [ "$(on_origin "$API" "$B2")" = "$(head_of "$W2")" ] || fail "did not push the branch rebased onto main's new commit: $MERGES_OUT"
+  [ "$("$E" task stack demo ABC-102 --json | jq -r '.repos[0].base')" = main ] || fail "task stack does not say api is on main: $MERGES_OUT"
+}
+
 # A rebase onto the default branch that conflicts, once the merge request
 # below has merged on GitLab, leaves the worktree as it was and the merge
 # request where it goes, and wakes the agent once, in GitLab's words, as on
@@ -2276,6 +2319,46 @@ case_stack_leaves_a_rebuild_that_conflicts_to_settle() {
   [ "$(own_commits "$W2" origin/main)" = 'change one.txt
 change two.txt' ] || fail "the rebuilt slice does not hold its own commits alone: $(own_commits "$W2" origin/main)"
   [ "$(cat "$W2/one.txt")" = 'kept by the slice above' ] || fail "the rebuilt slice does not hold what the agent settled"
+  [ "$(retargets)" = "pr edit $PR2 --base main" ] || fail "did not move the pull request into main: $(retargets)"
+  [ "$(store_q "select count(*) from stacks where card = 'ABC-102'")" = 0 ] || fail "kept the stack record: $(store_q 'select * from stacks')"
+}
+
+# A rebuild that was settled and pushed, but whose pull request GitHub then
+# would not move, is held no more and is still being rebuilt: once the
+# default branch moves ahead, the next task restack rebases its own commits
+# onto it, pushes them with what GitHub has now as the lease, moves the pull
+# request into the default branch and drops the stack record.
+case_stack_moves_a_refused_rebuild_once_it_is_settled() {
+  two_waiting_demo
+  local out
+  commit_in "$W2" one.txt 'what the slice above made of it'
+  git -C "$W2" push -q origin "$B2"
+  closes "$PR1"
+  merges_pass
+  out=$("$E" task restack demo ABC-102 --onto-default 2>&1) && fail "task restack --onto-default exited zero at a conflict: $out"
+  rebasing "$W2" || fail "did not leave the rebase under way: $out"
+  printf 'kept by the slice above\n' > "$W2/one.txt"
+  git -C "$W2" add one.txt
+  GIT_EDITOR=true git -C "$W2" rebase --continue >/dev/null 2>&1 || fail "could not settle the rebase"
+  echo 'GraphQL: Head sha can not be updated' > "$TMP/gh/api/edit.err"
+  out=$("$E" task restack demo ABC-102 2>&1) && fail "exited zero though GitHub would not move the pull request: $out"
+  case $out in *"api's $B2 is on main now, but GitHub did not move its pull request, $PR2, there"*) ;;
+    *) fail "did not say GitHub would not move the pull request: $out" ;; esac
+  [ "$(on_origin "$API" "$B2")" = "$(head_of "$W2")" ] || fail "did not push the settled branch: $out"
+  [ "$(store_q "select coalesce(onto, '') || coalesce(lease, '') from stacks where card = 'ABC-102'")" = '' ] ||
+    fail "still holds the rebase it pushed: $(store_q "select onto, lease from stacks where card = 'ABC-102'")"
+  rm -f "$TMP/gh/api/edit.err" "$TMP/gh-calls.log"
+  commit_on_origin "$API" main three.txt three
+  out=$("$E" task restack demo ABC-102 2>&1) || fail "task restack exited non-zero once GitHub would move the pull request: $out"
+  case $out in
+    *"ABC-102 is rebuilt on its default branch, without ABC-101's work, and is stacked no more:"*"api: on main at "*", rebased and pushed, and its pull request moved into main"*) ;;
+    *) fail "task restack did not finish the rebuild: $out" ;;
+  esac
+  git -C "$W2" fetch -q origin
+  [ "$(own_commits "$W2" origin/main)" = 'change one.txt
+change two.txt' ] || fail "the rebuilt slice does not hold its own commits alone: $(own_commits "$W2" origin/main)"
+  [ "$(cat "$W2/one.txt")" = 'kept by the slice above' ] || fail "the rebuilt slice does not hold what the agent settled"
+  [ "$(on_origin "$API" "$B2")" = "$(head_of "$W2")" ] || fail "did not push the branch rebased onto main's new commit: $out"
   [ "$(retargets)" = "pr edit $PR2 --base main" ] || fail "did not move the pull request into main: $(retargets)"
   [ "$(store_q "select count(*) from stacks where card = 'ABC-102'")" = 0 ] || fail "kept the stack record: $(store_q 'select * from stacks')"
 }
