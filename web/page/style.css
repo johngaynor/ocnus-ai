@@ -153,3 +153,192 @@ main li {
   margin: 0;
   color: var(--muted);
 }
+
+/* What answers a question: buttons that wrap onto as many lines as they
+   need, numbered rows and the box for your own words, each as wide as the
+   question, at least 44 pixels high to tap, and at 16 pixels, so that a phone
+   does not zoom in on the box. */
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 0;
+}
+
+.answer,
+.row,
+.words textarea {
+  font: inherit;
+  font-size: 16px;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.answer,
+.row {
+  min-height: 44px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.answer {
+  padding: 8px 16px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.answer.primary {
+  color: var(--bg);
+  background: var(--fg);
+  border-color: var(--fg);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rows li {
+  display: flex;
+  flex-direction: column;
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px;
+  text-align: left;
+}
+
+.row .n {
+  flex: none;
+  padding: 0 7px;
+  font-size: 14px;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.row .option {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.words {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0 0;
+}
+
+.words textarea {
+  min-height: 64px;
+  padding: 8px 10px;
+  resize: vertical;
+}
+
+.words .answer {
+  align-self: flex-end;
+}
+
+.later {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+/* The confirm of a merge or of allow from now on, in place of the
+   question's buttons: what it would do, then each pull request or rule it
+   covers, a line each, then Confirm and Cancel. One column, as wide as the
+   question, with long links and rules wrapping, and each link at least 44
+   pixels high, to tap. */
+
+.confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--blocked);
+  border-radius: 8px;
+}
+
+.ask .confirm p {
+  margin: 0;
+}
+
+.confirming {
+  font-weight: 600;
+}
+
+.covers {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.covers a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--fg);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.covers code {
+  font: 14px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.confirm .buttons {
+  margin: 4px 0 0;
+}
+
+.ask .later {
+  margin: 8px 0 0;
+}
+
+.said {
+  color: var(--problem);
+  white-space: pre-wrap;
+}
+
+.status {
+  font-weight: 600;
+}
+
+.status.sending {
+  color: var(--muted);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.status.sent {
+  color: var(--done);
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status.sending {
+    animation: none;
+  }
+}

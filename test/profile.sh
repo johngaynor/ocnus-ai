@@ -1658,8 +1658,9 @@ case_forge_gitlab_and_github_keep_the_rest() {
   forge_says gitlab
   out=$("$E" forge)
   case $out in *'Sign glab in with: glab auth login'*) ;; *) fail "forge, on GitLab, does not say to sign glab in: $out" ;; esac
-  case $out in *"task answer's merge, stacked slices and task replay do not work on GitLab yet"*) ;;
+  case $out in *'Stacked slices and task replay do not work on GitLab yet, and say so.'*) ;;
     *) fail "forge, on GitLab, does not say what does not work there yet: $out" ;; esac
+  case $out in *"task answer"*) fail "forge, on GitLab, says task answer's merge does not work there: $out" ;; esac
   case $out in *'Go back to GitHub with: ocnus forge github'*) ;; *) fail "forge, on GitLab, does not say how to go back: $out" ;; esac
   out=$("$E" forge gitlab) || fail "forge gitlab on GitLab exited non-zero: $out"
   forge_says gitlab

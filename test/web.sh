@@ -2,8 +2,9 @@
 # anything, the server it starts on 127.0.0.1 and the tailscale serve in
 # front of it, and that Ctrl-C ends both; the server's routes
 # (web/server.mjs); and what the page shows (web/page/). What the page shows
-# is worked out in view.js, which imports nothing, so node runs it here. No
-# case reaches Tailscale: a stand-in tailscale answers status from a file,
+# is worked out in view.js, which imports nothing, so node runs it here, and
+# app.js, which opens a confirm and sends an answer, runs in node on a
+# stand-in page and server. No case reaches Tailscale: a stand-in tailscale answers status from a file,
 # and its serve logs its arguments and runs until it is killed. The whole
 # suite runs with no tailscale on its PATH, so the other areas show that
 # every other command works without it. Sourced by test/run.sh.
@@ -183,19 +184,65 @@ web_elsewhere() {
     Promise.all(tries).then((lines) => lines.forEach((l) => console.log(l)));' "$1"
 }
 
+# web_post <port> <path> <body> [<header>...]: send the body as a POST to
+# 127.0.0.1:<port>, as web_ask sends a request, with only the headers given.
+# Prints what web_ask prints.
+web_post() {
+  "$NODE" -e '
+    const http = require("node:http");
+    const [port, path, body, ...given] = process.argv.slice(1);
+    const headers = {};
+    for (const h of given) headers[h.slice(0, h.indexOf(":")).trim()] = h.slice(h.indexOf(":") + 1).trim();
+    const req = http.request({ host: "127.0.0.1", port: Number(port), path, method: "POST", headers }, (res) => {
+      let text = "";
+      res.setEncoding("utf8");
+      res.on("data", (d) => (text += d));
+      res.on("end", () => process.stdout.write(`${res.statusCode}\n${JSON.stringify(res.headers)}\n${text}`));
+    });
+    req.on("error", (e) => console.log(e.code === "ECONNREFUSED" ? "refused" : `error ${e.code}`));
+    req.end(body);' "$@"
+}
+
+# post_answer <body> [<header>...]: the body as the page posts an answer, to
+# /api/answer of the server start_server started, with the page's header and
+# as JSON, and any other header given.
+post_answer() {
+  local body=$1
+  shift
+  web_post "$SERVER_PORT" /api/answer "$body" 'X-Ocnus-Web: 1' 'Content-Type: application/json' "$@"
+}
+
 # stub_ocnus_for_web: a stand-in for cli/ocnus, at $TMP/bin/ocnus-for-web,
-# for a server started on its own: it logs its arguments, a line each call, in
-# $TMP/ocnus-calls.log, and prints $TMP/ocnus-says, or, while $TMP/ocnus-fails
-# exists, prints that file on stderr and exits 1.
+# for a server started on its own. It logs its arguments, a line each call,
+# in $TMP/ocnus-calls.log, and again in $TMP/ocnus-args.log, each in square
+# brackets, so that one argument with spaces in it is told from several, as
+# [task][answer][shop][ABC-3][43][my own words]. It prints
+# $TMP/ocnus-says.<its first two arguments joined by a dash>, such as
+# ocnus-says.space-ls, when there is one, and $TMP/ocnus-says otherwise; or,
+# while $TMP/ocnus-fails.<the same> or $TMP/ocnus-fails exists, prints that
+# file on stderr and exits 1.
 stub_ocnus_for_web() {
   { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/ocnus-for-web"
 printf '%s\n' "$*" >> "$T/ocnus-calls.log"
-if [ -f "$T/ocnus-fails" ]; then cat "$T/ocnus-fails" >&2; exit 1; fi
-cat "$T/ocnus-says"
+{ printf '[%s]' "$@"; printf '\n'; } >> "$T/ocnus-args.log"
+k=${1:-}-${2:-}
+for f in "$T/ocnus-fails.$k" "$T/ocnus-fails"; do
+  if [ -f "$f" ]; then cat "$f" >&2; exit 1; fi
+done
+if [ -f "$T/ocnus-says.$k" ]; then cat "$T/ocnus-says.$k"; else cat "$T/ocnus-says"; fi
 EOF
   chmod +x "$TMP/bin/ocnus-for-web"
 }
 ocnus_calls() { cat "$TMP/ocnus-calls.log" 2>/dev/null; }
+ocnus_args() { cat "$TMP/ocnus-args.log" 2>/dev/null; }
+
+# What `space ls --json` gives for the spaces shop and site, which the
+# stand-in ocnus prints for it, and what it prints for `task answer`.
+answer_spaces() {
+  printf '%s\n' '{"spaces":[{"name":"shop","folder":"/s/shop","repos":["api"]},{"name":"site","folder":"/s/site","repos":[]}],"dashboard":{"folder":"/s/dashboard"}}' \
+    > "$TMP/ocnus-says.space-ls"
+  printf 'Sent your answer to the agent.\n' > "$TMP/ocnus-says.task-answer"
+}
 
 # start_server: web/server.mjs, started on its own on any free port, running the
 # stand-in ocnus, for the tailnet name mac.example.ts.net. Its process is in
@@ -234,10 +281,10 @@ const asks = { spaces: [
     { id: "41", space: "shop", card: "ABC-1", kind: "merge", step: "pr", seconds: 7300,
       text: "Merge https://github.com/acme/api/pull/7.", summary: null, options: ["merge", "a change you want made", "stop here"] },
     { id: "43", space: "shop", card: "ABC-3", kind: "approval", step: "breakdown", seconds: 200,
-      text: "Approve ABC-3 as specified?", summary: "Sliced in two.", options: ["approve", "change plan"] } ] },
+      text: "Approve ABC-3 as specified?", summary: "Sliced in two.", options: ["approve", "change plan"], words: true } ] },
   { space: "site", questions: [
     { id: "pa1b2c3d4", space: "site", card: "WEB-7", kind: "permission", step: "build", seconds: 90000,
-      text: "Allow Bash to run: <script>alert(1)</script> & more", summary: null, options: ["allow", "refuse"] },
+      text: "Allow Bash to run: <script>alert(1)</script> & more", summary: null, options: ["allow", "refuse"], words: false },
     { id: "50", space: "site", card: "WEB-9", kind: "merge", step: "pr", seconds: 9000,
       text: "Merge it.", summary: null, options: ["merge"] } ] },
   { space: "notes", error: "space '"'"'notes'"'"' has no Linear team, so there are no cards to list." } ] };
@@ -401,6 +448,226 @@ case_web_server_runs_ocnus_for_the_page_alone() {
   web_cleanup
 }
 
+# POST /api/answer runs `ocnus task answer <space> <card> <question>
+# <answer>` on the ocnus it was given, once `space ls --json` lists the space,
+# with the answer as one argument, whatever spaces or line breaks are in it,
+# and the spaces around it left out. It answers 200 with what ocnus said. So
+# the page answers an approval, an agent's choice, the human's own words and
+# a permission prompt's allow or refuse, as task answer does. An Origin, as a
+# browser sends with every POST, is let through when it names the server the
+# request names in its Host: the tailnet name at https, or 127.0.0.1 at its
+# port.
+case_web_server_answers_a_question_with_task_answer() {
+  local out item body want
+  web_repo || return
+  stub_ocnus_for_web
+  answer_spaces
+  start_server || { web_cleanup; return; }
+
+  for item in \
+    '{"space":"shop","card":"ABC-3","question":"43","answer":"approve"}|[shop][ABC-3][43][approve]' \
+    '{"space":"shop","card":"abc-4","question":"44","answer":"keep the old export"}|[shop][abc-4][44][keep the old export]' \
+    '{"space":"site","card":"WEB-9","question":"50","answer":"  call it Orders, not Sales  "}|[site][WEB-9][50][call it Orders, not Sales]' \
+    '{"space":"site","card":"WEB-7","question":"pa1b2c3d4","answer":"allow"}|[site][WEB-7][pa1b2c3d4][allow]' \
+    '{"space":"site","card":"WEB-7","question":"pa1b2c3d4","answer":"refuse","more":1}|[site][WEB-7][pa1b2c3d4][refuse]'; do
+    body=${item%%|*}
+    want=${item#*|}
+    : > "$TMP/ocnus-args.log"
+    out=$(post_answer "$body")
+    [ "$(answer_status "$out")" = 200 ] || { fail "$body was not answered with 200: $out"; continue; }
+    [ "$(answer_body "$out" | jq -r .said)" = 'Sent your answer to the agent.' ] || fail "$body did not give what ocnus said: $out"
+    case $(answer_headers "$out") in *'"application/json'*) ;; *) fail "the answer to $body is not JSON: $out" ;; esac
+    [ "$(ocnus_args)" = "[space][ls][--json]
+[task][answer]$want" ] || fail "$body did not run task answer with $want, once ocnus listed its space: $(ocnus_args)"
+  done
+
+  : > "$TMP/ocnus-args.log"
+  out=$(post_answer '{"space":"shop","card":"ABC-3","question":"43","answer":"rename it\nand ship it"}')
+  [ "$(answer_status "$out")" = 200 ] || fail "words with a line break in them were not answered: $out"
+  [ "$(ocnus_args | sed -n '2,$p')" = '[task][answer][shop][ABC-3][43][rename it
+and ship it]' ] || fail "words with a line break did not go as one argument: $(ocnus_args)"
+
+  for want in "https://mac.example.ts.net|Host: mac.example.ts.net" "https://mac.example.ts.net|Host: mac.example.ts.net:443" \
+    "http://127.0.0.1:$SERVER_PORT|" "http://localhost:$SERVER_PORT|Host: localhost:$SERVER_PORT"; do
+    if [ -n "${want#*|}" ]; then
+      out=$(post_answer '{"space":"shop","card":"ABC-3","question":"43","answer":"approve"}' "Origin: ${want%%|*}" "${want#*|}")
+    else
+      out=$(post_answer '{"space":"shop","card":"ABC-3","question":"43","answer":"approve"}' "Origin: ${want%%|*}")
+    fi
+    [ "$(answer_status "$out")" = 200 ] || fail "the server's own Origin ${want%%|*} (${want#*|}) was refused: $out"
+  done
+  [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
+  web_cleanup
+}
+
+# POST /api/answer refuses, with what was wrong, and runs no task answer, a
+# request: without the page's header; from another site's page, whose Origin
+# names another server, or none; that is not JSON, or does not give the
+# space, the card, the question and the answer, each as text; whose card is
+# not a card's ID, or question not a question's id; or whose answer is empty
+# or has a control character in it. None of these runs ocnus at all. A space ocnus does not list is refused too,
+# once `space ls` has said so. Any method but POST gets 405, and no answer
+# has a CORS header.
+case_web_server_refuses_an_answer_it_cannot_take() {
+  local out item body want h ok='{"space":"shop","card":"ABC-3","question":"43","answer":"approve"}'
+  web_repo || return
+  stub_ocnus_for_web
+  answer_spaces
+  start_server || { web_cleanup; return; }
+
+  for h in '' 'X-Ocnus-Web: 0'; do
+    if [ -z "$h" ]; then
+      out=$(web_post "$SERVER_PORT" /api/answer "$ok" 'Content-Type: application/json')
+    else
+      out=$(web_post "$SERVER_PORT" /api/answer "$ok" 'Content-Type: application/json' "$h")
+    fi
+    [ "$(answer_status "$out")" = 403 ] || fail "an answer with '${h:-no header}' was not refused: $out"
+  done
+  for h in 'https://evil.example' 'https://mac.example.ts.net.evil.example' 'null' 'http://mac.example.ts.net' \
+    "http://127.0.0.1:$((SERVER_PORT + 1))" 'not a url'; do
+    out=$(post_answer "$ok" "Origin: $h" 'Host: mac.example.ts.net')
+    [ "$(answer_status "$out")" = 403 ] || fail "an answer from the Origin $h was not refused: $out"
+    case $(answer_body "$out" | jq -r .error) in *'another site'*'Nothing was sent.'*) ;; *) fail "the refusal of the Origin $h does not say why: $out" ;; esac
+    case $(answer_headers "$out") in *access-control*) fail "the refusal of $h has a CORS header: $out" ;; esac
+  done
+  out=$(post_answer "$ok" "Origin: http://127.0.0.1:$SERVER_PORT" 'Host: mac.example.ts.net')
+  [ "$(answer_status "$out")" = 403 ] || fail "an Origin that is not the Host the request names was not refused: $out"
+  for h in '' 'Content-Type: text/plain' 'Content-Type: application/x-www-form-urlencoded'; do
+    if [ -z "$h" ]; then
+      out=$(web_post "$SERVER_PORT" /api/answer "$ok" 'X-Ocnus-Web: 1')
+    else
+      out=$(web_post "$SERVER_PORT" /api/answer "$ok" 'X-Ocnus-Web: 1' "$h")
+    fi
+    [ "$(answer_status "$out")" = 415 ] || fail "an answer sent with '${h:-no Content-Type}' was not refused with 415: $out"
+  done
+
+  for item in \
+    'not json|is not JSON' \
+    '["shop","ABC-3","43","approve"]|"space", "card", "question" and "answer"' \
+    '{"space":"shop","card":"ABC-3","question":"43"}|"space", "card", "question" and "answer"' \
+    '{"space":"shop","card":"ABC-3","question":43,"answer":"approve"}|"space", "card", "question" and "answer"' \
+    '{"space":"shop","card":"ABC","question":"43","answer":"approve"}|'"'ABC' is not a card ID" \
+    '{"space":"shop","card":"-ABC-3","question":"43","answer":"approve"}|is not a card ID' \
+    '{"space":"shop","card":"ABC-3 ABC-4","question":"43","answer":"approve"}|is not a card ID' \
+    '{"space":"shop","card":"../ABC-3","question":"43","answer":"approve"}|is not a card ID' \
+    '{"space":"shop","card":"ABC-3","question":"--json","answer":"approve"}|is not a question'"'"'s id' \
+    '{"space":"shop","card":"ABC-3","question":"","answer":"approve"}|is not a question'"'"'s id' \
+    '{"space":"shop","card":"ABC-3","question":"43","answer":"   "}|the answer is empty' \
+    '{"space":"shop","card":"ABC-3","question":"43","answer":"ok\u001b[2J"}|control character' \
+    '{"space":"shop","card":"ABC-3","question":"43","answer":"ok\u0000"}|control character'; do
+    body=${item%%|*}
+    want=${item#*|}
+    out=$(post_answer "$body")
+    [ "$(answer_status "$out")" = 400 ] || { fail "$body was not refused with 400: $out"; continue; }
+    case $(answer_body "$out" | jq -r .error) in
+      *"$want"*'Nothing was sent.') ;;
+      *) fail "the refusal of $body does not say '$want' and that nothing was sent: $out" ;;
+    esac
+  done
+  out=$(web_post "$SERVER_PORT" /api/answer "$(printf '{"space":"shop","card":"ABC-3","question":"43","answer":"%070000d"}' 0)" \
+    'X-Ocnus-Web: 1' 'Content-Type: application/json')
+  [ "$(answer_status "$out")" = 413 ] || fail "an answer of 70 KB was not refused with 413: $(answer_status "$out")"
+  for h in GET PUT DELETE; do
+    out=$(web_ask "$h" "$SERVER_PORT" /api/answer 'X-Ocnus-Web: 1')
+    [ "$(answer_status "$out")" = 405 ] || fail "$h /api/answer was not refused with 405: $out"
+    case $(answer_headers "$out") in *'"allow":"POST"'*) ;; *) fail "the 405 to $h does not say POST is allowed: $out" ;; esac
+  done
+  [ -z "$(ocnus_calls)" ] || fail "a refused answer ran ocnus: $(ocnus_calls)"
+
+  out=$(post_answer '{"space":"garden","card":"ABC-3","question":"43","answer":"approve"}')
+  [ "$(answer_status "$out")" = 400 ] || fail "a space ocnus does not list was not refused with 400: $out"
+  [ "$(answer_body "$out" | jq -r .error)" = "there is no ocnus space called 'garden'. Nothing was sent." ] ||
+    fail "the refusal of a space ocnus does not list does not say so: $out"
+  [ "$(ocnus_args)" = '[space][ls][--json]' ] || fail "a space ocnus does not list ran more than space ls: $(ocnus_args)"
+  [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
+  web_cleanup
+}
+
+# Merge and allow from now on, which are hard to take back, are taken only
+# with "confirmed": true, which the page sends once the human has confirmed
+# what each covers: then POST /api/answer runs `ocnus task answer <space>
+# <card> <question> merge`, or allow from now on, as task answer has them,
+# however the answer is spaced or capitalized. Without it, or with anything
+# but true, it refuses either answer with 400, saying it was not confirmed
+# and that nothing was sent, and runs no ocnus at all. Any other answer
+# goes as it did, with "confirmed" or without it.
+case_web_server_answers_merge_and_allow_from_now_on_once_confirmed() {
+  local out item body want
+  web_repo || return
+  stub_ocnus_for_web
+  answer_spaces
+  start_server || { web_cleanup; return; }
+
+  for body in \
+    '{"space":"shop","card":"ABC-1","question":"41","answer":"merge"}' \
+    '{"space":"shop","card":"ABC-1","question":"41","answer":" Merge "}' \
+    '{"space":"shop","card":"ABC-1","question":"41","answer":"merge","confirmed":false}' \
+    '{"space":"shop","card":"ABC-1","question":"41","answer":"merge","confirmed":"true"}' \
+    '{"space":"shop","card":"ABC-1","question":"41","answer":"merge","confirmed":1}' \
+    '{"space":"site","card":"WEB-7","question":"pa1b2c3d4","answer":"allow from now on"}' \
+    '{"space":"site","card":"WEB-7","question":"pa1b2c3d4","answer":"Allow  from now   on","confirmed":null}' \
+    '{"space":"site","card":"WEB-7","question":"pa1b2c3d4","answer":"allow from now on","confirmed":[true]}'; do
+    out=$(post_answer "$body")
+    [ "$(answer_status "$out")" = 400 ] || { fail "$body was not refused with 400: $out"; continue; }
+    case $(answer_body "$out" | jq -r .error) in
+      *'only once it is confirmed'*'Nothing was sent.') ;;
+      *) fail "the refusal of $body does not say it was not confirmed and that nothing was sent: $out" ;;
+    esac
+  done
+  [ -z "$(ocnus_calls)" ] || fail "an answer not confirmed ran ocnus: $(ocnus_calls)"
+
+  for item in \
+    '{"space":"shop","card":"ABC-1","question":"41","answer":"merge","confirmed":true}|[shop][ABC-1][41][merge]' \
+    '{"space":"shop","card":"ABC-1","question":"41","answer":" Merge ","confirmed":true}|[shop][ABC-1][41][merge]' \
+    '{"space":"site","card":"WEB-7","question":"pa1b2c3d4","answer":"allow from now on","confirmed":true}|[site][WEB-7][pa1b2c3d4][allow from now on]' \
+    '{"space":"site","card":"WEB-7","question":"pa1b2c3d4","answer":"Allow  from now   on","confirmed":true}|[site][WEB-7][pa1b2c3d4][allow from now on]' \
+    '{"space":"site","card":"WEB-7","question":"pa1b2c3d4","answer":"allow","confirmed":true}|[site][WEB-7][pa1b2c3d4][allow]' \
+    '{"space":"shop","card":"ABC-1","question":"41","answer":"merge it after lunch","confirmed":false}|[shop][ABC-1][41][merge it after lunch]'; do
+    body=${item%%|*}
+    want=${item#*|}
+    : > "$TMP/ocnus-args.log"
+    out=$(post_answer "$body")
+    [ "$(answer_status "$out")" = 200 ] || { fail "$body was not answered with 200: $out"; continue; }
+    [ "$(answer_body "$out" | jq -r .said)" = 'Sent your answer to the agent.' ] || fail "$body did not give what ocnus said: $out"
+    [ "$(ocnus_args)" = "[space][ls][--json]
+[task][answer]$want" ] || fail "$body did not run task answer with $want, once ocnus listed its space: $(ocnus_args)"
+  done
+  [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
+  web_cleanup
+}
+
+# When task answer fails, as when the question no longer waits or Herdr is
+# not running, /api/answer answers 502 with what ocnus said, without the name
+# it starts its errors with, so the page shows it. When space ls fails, it
+# answers so with what that said, and runs no task answer.
+case_web_server_says_what_ocnus_said_when_an_answer_fails() {
+  local out ok='{"space":"shop","card":"ABC-3","question":"43","answer":"approve"}'
+  web_repo || return
+  stub_ocnus_for_web
+  answer_spaces
+  start_server || { web_cleanup; return; }
+
+  printf "ocnus: ABC-3's question 43 no longer waits: it was answered already. Nothing was sent.\n" > "$TMP/ocnus-fails.task-answer"
+  out=$(post_answer "$ok")
+  [ "$(answer_status "$out")" = 502 ] || fail "a refused task answer did not give 502: $out"
+  [ "$(answer_body "$out" | jq -r .error)" = "ABC-3's question 43 no longer waits: it was answered already. Nothing was sent." ] ||
+    fail "the 502 does not say what ocnus said: $out"
+  printf 'ocnus: herdr-core is not running, so nothing could be sent to the agent.\n' > "$TMP/ocnus-fails.task-answer"
+  out=$(post_answer "$ok")
+  [ "$(answer_status "$out")" = 502 ] && [ "$(answer_body "$out" | jq -r .error)" = 'herdr-core is not running, so nothing could be sent to the agent.' ] ||
+    fail "an answer that could not be delivered does not say what ocnus said: $out"
+
+  rm -f "$TMP/ocnus-fails.task-answer"
+  : > "$TMP/ocnus-args.log"
+  printf 'ocnus: could not read the spaces\n' > "$TMP/ocnus-fails.space-ls"
+  out=$(post_answer "$ok")
+  [ "$(answer_status "$out")" = 502 ] && [ "$(answer_body "$out" | jq -r .error)" = 'could not read the spaces' ] ||
+    fail "a failed space ls does not give what it said: $out"
+  [ "$(ocnus_args)" = '[space][ls][--json]' ] || fail "ran task answer when space ls failed: $(ocnus_args)"
+  [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
+  web_cleanup
+}
+
 # --- what it needs ---------------------------------------------------------------
 
 # With no tailscale on the PATH, and none where the macOS app keeps it, ocnus
@@ -473,10 +740,11 @@ case_web_needs_node() {
 
 # Each question shows its space, its card's ID and title, its kind in the
 # Needs you mod's word, its step, how long it has waited, its text, its
-# summary when it has one, and its options, each as text, HTML in any of
-# them shown as text. A question of every space is in the one list, under a
-# heading that counts them all, and a space whose questions could not be
-# listed shows what ocnus said for it.
+# summary when it has one, and what answers it, each as text, HTML in any of
+# them shown as text, and its article carries its space, card and id. A
+# question of every space is in the one list, under a heading that counts
+# them all, and a space whose questions could not be listed shows what ocnus
+# said for it.
 case_web_page_shows_each_question_with_its_fields() {
   local out
   out=$(view_js "$VIEW_SAMPLE"'
@@ -490,9 +758,9 @@ case_web_page_shows_each_question_with_its_fields() {
     console.log(titlesOf(cards).get("shop/ABC-1"), titlesOf(cards).get("site/WEB-7"), titlesOf(cards).get("shop/WEB-7"));') ||
     { fail "$out"; return; }
   [ "$(sed -n 1p <<< "$out")" = '4 questions wait on you' ] || fail "the heading does not count every space's questions: $out"
-  [ "$(sed -n 2p <<< "$out")" = '<article class="ask approval"><p class="where"><span class="space">shop</span> <span class="card">ABC-3</span> <span class="title">Notes &#60;b&#62;bold&#60;/b&#62;</span></p><p class="meta"><span class="kind">Approve?</span> <span class="step">breakdown</span> <span class="waited">waited 3m</span></p><p class="text">Approve ABC-3 as specified?</p><p class="summary">Sliced in two.</p><ul class="options"><li>approve</li><li>change plan</li></ul></article>' ] ||
+  [ "$(sed -n 2p <<< "$out")" = '<article class="ask approval" data-space="shop" data-card="ABC-3" data-question="43"><p class="where"><span class="space">shop</span> <span class="card">ABC-3</span> <span class="title">Notes &#60;b&#62;bold&#60;/b&#62;</span></p><p class="meta"><span class="kind">Approve?</span> <span class="step">breakdown</span> <span class="waited">waited 3m</span></p><p class="text">Approve ABC-3 as specified?</p><p class="summary">Sliced in two.</p><div class="buttons"><button type="button" class="answer primary" data-answer="approve" data-label="Approve">Approve</button><button type="button" class="answer" data-answer="change plan" data-label="Change plan">Change plan</button></div><form class="words"><textarea name="words" rows="2" aria-label="Your own words" placeholder="Or in your own words"></textarea><button type="submit" class="answer">Send</button></form></article>' ] ||
     fail "an approval does not show each of its fields: $(sed -n 2p <<< "$out")"
-  [ "$(sed -n 3p <<< "$out")" = '<article class="ask permission"><p class="where"><span class="space">site</span> <span class="card">WEB-7</span></p><p class="meta"><span class="kind">Permission</span> <span class="step">build</span> <span class="waited">waited 1d</span></p><p class="text">Allow Bash to run: &#60;script&#62;alert(1)&#60;/script&#62; &#38; more</p><ul class="options"><li>allow</li><li>refuse</li></ul></article>' ] ||
+  [ "$(sed -n 3p <<< "$out")" = '<article class="ask permission" data-space="site" data-card="WEB-7" data-question="pa1b2c3d4"><p class="where"><span class="space">site</span> <span class="card">WEB-7</span></p><p class="meta"><span class="kind">Permission</span> <span class="step">build</span> <span class="waited">waited 1d</span></p><p class="text">Allow Bash to run: &#60;script&#62;alert(1)&#60;/script&#62; &#38; more</p><div class="buttons"><button type="button" class="answer primary" data-answer="allow" data-label="Yes">Yes</button><button type="button" class="answer" data-answer="refuse" data-label="No">No</button></div></article>' ] ||
     fail "a permission prompt with no title or summary does not show as it should: $(sed -n 3p <<< "$out")"
   [ "$(sed -n 4p <<< "$out")" = true ] || fail "the list does not have a question of each space: $out"
   [ "$(sed -n 5p <<< "$out")" = 'false false' ] || fail "the list has HTML from a question or a title: $out"
@@ -504,6 +772,238 @@ case_web_page_shows_each_question_with_its_fields() {
     { fail "$out"; return; }
   [ "$out" = 'Nothing needs you | <p class="nothing">Nothing needs you.</p>
 1 question waits on you' ] || fail "nothing waiting, or one question, does not show as it should: $out"
+}
+
+# Each kind is answered as the Needs you mod answers it: an approval's
+# options as buttons, with a capital, the first standing out; a permission
+# prompt's allow and refuse as Yes and No; an agent's own options as numbered
+# rows, without an own last option that reads Something else, in any case.
+# The box for the human's own words shows where the question's words is
+# true, and nowhere else. A merge's merge and a permission prompt's allow
+# from now on answer nothing: each is a button that opens its confirm, Merge
+# or Allow from now on, after the others, when ocnus says what it covers,
+# and with nothing for the confirm to name, has no button and says to answer
+# it at the Mac. A merge has the options it has no button for as text, and
+# its box.
+case_web_page_answers_each_kind_as_needs_you_does() {
+  local out
+  out=$(view_js '
+    const qs = [
+      { id: "43", space: "shop", card: "ABC-3", kind: "approval", options: ["approve", "change plan"], words: true },
+      { id: "pa1", space: "site", card: "WEB-7", kind: "permission", options: ["allow", "refuse", "allow from now on"], words: false,
+        rules: ["Bash(npm test:*)"] },
+      { id: "44", space: "shop", card: "ABC-4", kind: "choice", options: ["keep it", "drop \"it\"", "Something Else"], words: true },
+      { id: "45", space: "shop", card: "ABC-5", kind: "choice", options: ["one", "two"] },
+      { id: "41", space: "shop", card: "ABC-1", kind: "merge", options: ["merge", "a change you want made", "stop here"], words: true,
+        pulls: ["https://github.com/acme/api/pull/7"] },
+      { id: "pa2", space: "site", card: "WEB-8", kind: "permission", options: ["allow", "refuse", "allow from now on"], words: false, rules: [] },
+      { id: "42", space: "shop", card: "ABC-2", kind: "merge", options: ["merge", "stop here"], words: true, pulls: [] },
+    ];
+    for (const q of qs) console.log(JSON.stringify(controls(q)));
+    console.log(qs.map((q) => entry(q, null).includes("<textarea")).join(" "));
+    console.log(qs.some((q) => /data-answer="(merge|allow from now on)"/.test(entry(q, null))));
+    for (const i of [2, 4, 1, 5, 6]) console.log(entry(qs[i], null).replace(/^.*<p class="text">[^<]*<\/p>/, ""));') ||
+    { fail "$out"; return; }
+  [ "$(sed -n 1,7p <<< "$out")" = '{"buttons":[["Approve","approve"],["Change plan","change plan"]],"confirms":[],"rows":[],"words":true}
+{"buttons":[["Yes","allow"],["No","refuse"]],"confirms":[["Allow from now on","allow from now on"]],"rows":[],"words":false}
+{"buttons":[],"confirms":[],"rows":["keep it","drop \"it\""],"words":true}
+{"buttons":[],"confirms":[],"rows":["one","two"],"words":false}
+{"buttons":[],"confirms":[["Merge","merge"]],"rows":[],"words":true}
+{"buttons":[["Yes","allow"],["No","refuse"]],"confirms":[],"rows":[],"words":false}
+{"buttons":[],"confirms":[],"rows":[],"words":true}' ] || fail "the kinds do not get the buttons, confirms, rows and box they should: $(sed -n 1,7p <<< "$out")"
+  [ "$(sed -n 8p <<< "$out")" = 'true false true false true false true' ] || fail "the box does not show where words is true alone: $(sed -n 8p <<< "$out")"
+  [ "$(sed -n 9p <<< "$out")" = false ] || fail "merge or allow from now on has a button or a row that answers"
+  [ "$(sed -n 10p <<< "$out")" = '<ol class="rows"><li><button type="button" class="row" data-answer="keep it" data-label="keep it"><span class="n">1</span><span class="option">keep it</span></button></li><li><button type="button" class="row" data-answer="drop &#34;it&#34;" data-label="drop &#34;it&#34;"><span class="n">2</span><span class="option">drop &#34;it&#34;</span></button></li></ol><form class="words"><textarea name="words" rows="2" aria-label="Your own words" placeholder="Or in your own words"></textarea><button type="submit" class="answer">Send</button></form></article>' ] ||
+    fail "an agent's choice does not show its numbered rows and the box: $(sed -n 10p <<< "$out")"
+  [ "$(sed -n 11p <<< "$out")" = '<div class="buttons"><button type="button" class="answer primary" data-confirm="merge" data-label="Merge">Merge</button></div><ul class="options"><li>a change you want made</li><li>stop here</li></ul><form class="words"><textarea name="words" rows="2" aria-label="Your own words" placeholder="Or in your own words"></textarea><button type="submit" class="answer">Send</button></form></article>' ] ||
+    fail "a merge does not show its Merge button, its other options as text and its box: $(sed -n 11p <<< "$out")"
+  [ "$(sed -n 12p <<< "$out")" = '<div class="buttons"><button type="button" class="answer primary" data-answer="allow" data-label="Yes">Yes</button><button type="button" class="answer" data-answer="refuse" data-label="No">No</button><button type="button" class="answer" data-confirm="allow from now on" data-label="Allow from now on">Allow from now on</button></div></article>' ] ||
+    fail "a permission prompt does not show Yes, No and Allow from now on: $(sed -n 12p <<< "$out")"
+  [ "$(sed -n 13p <<< "$out")" = '<div class="buttons"><button type="button" class="answer primary" data-answer="allow" data-label="Yes">Yes</button><button type="button" class="answer" data-answer="refuse" data-label="No">No</button></div><p class="later">Answer “allow from now on” at the Mac, in Herdr or with ocnus task answer: ocnus did not say what it covers, so the page cannot confirm it.</p></article>' ] ||
+    fail "a permission prompt with no rules has Allow from now on, or does not say where to answer it: $(sed -n 13p <<< "$out")"
+  [ "$(sed -n 14p <<< "$out")" = '<ul class="options"><li>merge</li><li>stop here</li></ul><form class="words"><textarea name="words" rows="2" aria-label="Your own words" placeholder="Or in your own words"></textarea><button type="submit" class="answer">Send</button></form><p class="later">Answer “merge” at the Mac, in Herdr or with ocnus task answer: ocnus did not say what it covers, so the page cannot confirm it.</p></article>' ] ||
+    fail "a merge with no pull requests has Merge, or does not say where to merge: $(sed -n 14p <<< "$out")"
+}
+
+# The confirm of a merge names each of its pull requests, by its repo and
+# number, linking to it, or as it is when it is not a web address, and the
+# confirm of allow from now on each rule, as ocnus gives it, HTML in either
+# shown as text. It shows in place of the question's buttons, confirms, rows
+# and box, with Confirm, which answers with data-confirmed, and Cancel, which
+# answers nothing. A confirm the question has no button for does not open,
+# nor does one for a question whose answer is being sent or was sent, and
+# each question's confirm is its own.
+case_web_page_confirms_a_merge_and_allow_from_now_on() {
+  local out
+  out=$(view_js '
+    const merge = { id: "41", space: "shop", card: "ABC-1", kind: "merge", options: ["merge", "a change you want made", "stop here"],
+      words: true, pulls: ["https://github.com/acme/api/pull/7", "https://github.com/acme/web/pull/3", "javascript:alert(1)"] };
+    const prompt = { id: "pa1", space: "site", card: "WEB-7", kind: "permission", options: ["allow", "refuse", "allow from now on"],
+      words: false, rules: ["Bash(npm test:*)", "Bash(cat <x> | grep \"y\")"] };
+    const after = (html) => html.replace(/^.*<p class="text">[^<]*<\/p>/, "");
+    console.log(after(entry(merge, null, null, "merge")));
+    console.log(after(entry(prompt, null, null, "allow from now on")));
+    console.log(after(entry({ ...merge, pulls: [merge.pulls[0]] }, null, null, "merge")).replace(/<\/p>.*/, ""));
+    console.log(after(entry({ ...prompt, rules: ["WebFetch"] }, null, null, "allow from now on")).replace(/<\/p>.*/, ""));
+    console.log(entry(prompt, null, null, null) === entry(prompt, null), entry(merge, null, null, null) === entry(merge, null));
+    console.log(entry(prompt, null, null, "merge") === entry(prompt, null), entry({ ...prompt, rules: [] }, null, null, "allow from now on") === entry({ ...prompt, rules: [] }, null));
+    console.log(entry(merge, null, { state: "sending", label: "Merge" }, "merge").includes("class=\"confirm\""),
+      entry(merge, null, { state: "failed", label: "Merge", said: "no" }, "merge").includes("<p class=\"said\">no</p><div class=\"confirm\">"));
+    const asks = { spaces: [{ space: "shop", questions: [merge, { ...merge, id: "42", card: "ABC-2" }] }] };
+    const html = list(asks, new Map(), new Map(), new Map([["shop/ABC-2/42", "merge"]]));
+    console.log((html.match(/class="confirm"/g) || []).length, html.indexOf("class=\"confirm\"") > html.indexOf(">ABC-2<"));
+    console.log(covers(merge, "allow from now on").length, covers(prompt, "merge").length, pullName("https://gitlab.example/a/b"));') ||
+    { fail "$out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '<div class="confirm"><p class="confirming">Merge these 3 pull requests?</p><ul class="covers"><li><a href="https://github.com/acme/api/pull/7" target="_blank" rel="noopener noreferrer">acme/api#7</a></li><li><a href="https://github.com/acme/web/pull/3" target="_blank" rel="noopener noreferrer">acme/web#3</a></li><li>javascript:alert(1)</li></ul><div class="buttons"><button type="button" class="answer primary" data-answer="merge" data-label="Merge" data-confirmed="true">Confirm</button><button type="button" class="answer" data-cancel="merge">Cancel</button></div></div></article>' ] ||
+    fail "a merge's confirm does not name each of its pull requests, in place of its buttons and box: $(sed -n 1p <<< "$out")"
+  [ "$(sed -n 2p <<< "$out")" = '<div class="confirm"><p class="confirming">Allow it from now on, adding these 2 rules?</p><ul class="covers"><li><code>Bash(npm test:*)</code></li><li><code>Bash(cat &#60;x&#62; | grep &#34;y&#34;)</code></li></ul><div class="buttons"><button type="button" class="answer primary" data-answer="allow from now on" data-label="Allow from now on" data-confirmed="true">Confirm</button><button type="button" class="answer" data-cancel="allow from now on">Cancel</button></div></div></article>' ] ||
+    fail "allow from now on's confirm does not show each of its rules, in place of its buttons: $(sed -n 2p <<< "$out")"
+  [ "$(sed -n 3p <<< "$out")" = '<div class="confirm"><p class="confirming">Merge this pull request?' ] || fail "one pull request does not read as one: $(sed -n 3p <<< "$out")"
+  [ "$(sed -n 4p <<< "$out")" = '<div class="confirm"><p class="confirming">Allow it from now on, adding this rule?' ] || fail "one rule does not read as one: $(sed -n 4p <<< "$out")"
+  [ "$(sed -n 5p <<< "$out")" = 'true true' ] || fail "with no confirm open, the question's buttons do not show as they do with none: $out"
+  [ "$(sed -n 6p <<< "$out")" = 'true true' ] || fail "a confirm the question has no button for opens: $out"
+  [ "$(sed -n 7p <<< "$out")" = 'false true' ] || fail "a confirm opens over an answer being sent, or hides what ocnus said of a refused one: $out"
+  [ "$(sed -n 8p <<< "$out")" = '1 true' ] || fail "a confirm opens for another question than its own: $out"
+  [ "$(sed -n 9p <<< "$out")" = '0 0 https://gitlab.example/a/b' ] || fail "an answer covers what is not its own, or a link not a pull request is named otherwise: $out"
+}
+
+# The page's app.js, run in node on a stand-in page and server: Merge and
+# Allow from now on each open their confirm, which names what it covers, and
+# send nothing; the confirm stays open while the questions are read again;
+# Cancel puts the buttons back as they were and sends nothing; Confirm sends
+# the answer with "confirmed": true; and any other button sends its answer
+# with no "confirmed".
+case_web_page_sends_merge_and_allow_from_now_on_only_once_confirmed() {
+  local out
+  [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
+  # A copy of the page's code, which node reads as the browser does, as
+  # modules, with no warning that the repo's package.json says no type.
+  mkdir -p "$TMP/page"
+  cp "$WEB/page/app.js" "$WEB/page/view.js" "$TMP/page/"
+  printf '{"type": "module"}\n' > "$TMP/page/package.json"
+  out=$("$NODE" --input-type=module -e '
+    import { pathToFileURL } from "node:url";
+    const pulls = ["https://github.com/acme/api/pull/7", "https://github.com/acme/web/pull/3"];
+    const asks = { spaces: [{ space: "shop", questions: [
+      { id: "41", card: "ABC-1", kind: "merge", seconds: 300, text: "Merge it.", options: ["merge", "stop here"], words: true, pulls },
+      { id: "pa1", card: "ABC-2", kind: "permission", seconds: 200, text: "Allow Bash to run: npm test", words: false,
+        options: ["allow", "refuse", "allow from now on"], rules: ["Bash(npm test:*)"] },
+      { id: "pa2", card: "ABC-3", kind: "permission", seconds: 100, text: "Allow Bash to run: ls", words: false,
+        options: ["allow", "refuse", "allow from now on"], rules: ["Bash(ls:*)"] } ] }] };
+    const posts = [];
+    globalThis.fetch = async (path, init = {}) => {
+      if (path === "/api/answer") posts.push(JSON.parse(init.body));
+      const body = path === "/api/asks" ? asks : path === "/api/cards" ? { spaces: [] } : { said: "Sent." };
+      return { ok: true, status: 200, json: async () => body };
+    };
+    globalThis.setTimeout = () => 0;
+    globalThis.clearTimeout = () => {};
+    globalThis.HTMLTextAreaElement = class {};
+    const on = {};
+    const docOn = {};
+    const el = () => ({ textContent: "", className: "", innerHTML: "", contains: () => false, querySelectorAll: () => [],
+      addEventListener: (type, f) => { on[type] = f; } });
+    const els = { heading: el(), status: el(), list: el() };
+    globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
+      addEventListener: (type, f) => { docOn[type] = f; } };
+    const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+    const article = (card, question) => {
+      const a = { dataset: { space: "shop", card, question } };
+      a.closest = (s) => (s === "article" ? a : null);
+      return a;
+    };
+    const click = async (a, data) => {
+      const b = { dataset: data };
+      b.closest = (s) => (s === "article" ? a : b);
+      on.click({ target: b });
+      await settle();
+    };
+    const html = () => els.list.innerHTML;
+    const of = (card) => html().split("<article").find((p) => p.includes(`data-card="${card}"`)) ?? "";
+    await import(pathToFileURL(process.argv[1]).href);
+    await settle();
+    const merge = article("ABC-1", "41");
+    const prompt = article("ABC-2", "pa1");
+    const other = article("ABC-3", "pa2");
+    const first = html();
+    console.log(first.includes("data-confirm=\"merge\""), first.includes("data-confirm=\"allow from now on\""), first.includes("class=\"confirm\""));
+    await click(merge, { confirm: "merge", label: "Merge" });
+    console.log(of("ABC-1").includes("<p class=\"confirming\">Merge these 2 pull requests?</p>"), of("ABC-1").includes(">acme/api#7</a>"),
+      of("ABC-1").includes(">acme/web#3</a>"), of("ABC-2").includes("class=\"confirm\""), posts.length);
+    docOn.visibilitychange();
+    await settle();
+    console.log(of("ABC-1").includes("class=\"confirm\""), posts.length);
+    await click(merge, { cancel: "merge" });
+    console.log(html() === first, posts.length);
+    await click(merge, { confirm: "merge", label: "Merge" });
+    await click(merge, { answer: "merge", label: "Merge", confirmed: "true" });
+    console.log(JSON.stringify(posts), of("ABC-1").includes("✓ Sent: Merge"));
+    await click(prompt, { confirm: "allow from now on", label: "Allow from now on" });
+    console.log(of("ABC-2").includes("<li><code>Bash(npm test:*)</code></li>"), posts.length);
+    await click(prompt, { cancel: "allow from now on" });
+    console.log(of("ABC-2").includes("class=\"confirm\""), of("ABC-2").includes("data-confirm=\"allow from now on\""), posts.length);
+    await click(prompt, { confirm: "allow from now on", label: "Allow from now on" });
+    await click(prompt, { answer: "allow from now on", label: "Allow from now on", confirmed: "true" });
+    await click(other, { answer: "allow", label: "Yes" });
+    console.log(JSON.stringify(posts.slice(1)));' "$TMP/page/app.js" 2>&1) || { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 'true true false' ] || fail "the page does not open with Merge and Allow from now on, and no confirm: $out"
+  [ "$(sed -n 2p <<< "$out")" = 'true true true false 0' ] || fail "Merge does not open its confirm alone, naming each pull request, with nothing sent: $out"
+  [ "$(sed -n 3p <<< "$out")" = 'true 0' ] || fail "the confirm does not stay open while the questions are read again: $out"
+  [ "$(sed -n 4p <<< "$out")" = 'true 0' ] || fail "Cancel does not put the buttons back as they were, or sent something: $out"
+  [ "$(sed -n 5p <<< "$out")" = '[{"space":"shop","card":"ABC-1","question":"41","answer":"merge","confirmed":true}] true' ] ||
+    fail "Confirm does not send the merge confirmed: $out"
+  [ "$(sed -n 6p <<< "$out")" = 'true 1' ] || fail "Allow from now on does not open its confirm with its rule, with nothing sent: $out"
+  [ "$(sed -n 7p <<< "$out")" = 'false true 1' ] || fail "Cancel does not put Allow from now on back, or sent something: $out"
+  [ "$(sed -n 8p <<< "$out")" = '[{"space":"shop","card":"ABC-2","question":"pa1","answer":"allow from now on","confirmed":true},{"space":"shop","card":"ABC-3","question":"pa2","answer":"allow"}]' ] ||
+    fail "Confirm does not send allow from now on confirmed, or another answer is sent confirmed: $out"
+}
+
+# What became of an answer, by the question's space, card and id: while it is
+# sent, the choice as sending, and once ocnus has taken it, ✓ Sent and the
+# choice, each in place of what answers the question, so it takes no second
+# answer. When ocnus refused it, or it could not be sent, what was said shows
+# above the question's buttons, rows or box, back so it can be answered
+# again. Another question's answer has no part in it.
+case_web_page_shows_what_became_of_an_answer() {
+  local out
+  out=$(view_js "$VIEW_SAMPLE"'
+    const q = questionsOf(asks).find((q) => q.card === "ABC-3");
+    console.log(keyOf(q));
+    const sending = entry(q, null, { state: "sending", label: "Approve" });
+    console.log(sending.includes("<p class=\"status sending\">Sending: Approve</p></article>"), /<button|<textarea/.test(sending));
+    const sent = entry(q, null, { state: "sent", label: "Approve" });
+    console.log(sent.includes("<p class=\"status sent\">✓ Sent: Approve</p></article>"), /<button|<textarea/.test(sent));
+    const failed = entry(q, null, { state: "failed", label: "Approve", said: "ABC-3'"'"'s question 43 no longer waits <b>" });
+    console.log(failed.includes("<p class=\"summary\">Sliced in two.</p><p class=\"said\">ABC-3&#39;s question 43 no longer waits &#60;b&#62;</p><div class=\"buttons\">"),
+      failed.includes("<textarea"), failed.includes("Sent"));
+    const html = list(asks, new Map(), new Map([["shop/ABC-3/43", { state: "sent", label: "Approve" }], ["site/ABC-3/43", { state: "sending", label: "x" }]]));
+    console.log((html.match(/✓ Sent: Approve/g) || []).length, html.includes("Sending"), html.includes("data-answer=\"allow\""));') ||
+    { fail "$out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = 'shop/ABC-3/43' ] || fail "a question's key is not its space, card and id: $out"
+  [ "$(sed -n 2p <<< "$out")" = 'true false' ] || fail "an answer being sent does not show as sending in place of the buttons: $out"
+  [ "$(sed -n 3p <<< "$out")" = 'true false' ] || fail "an answer taken does not show ✓ Sent in place of the buttons: $out"
+  [ "$(sed -n 4p <<< "$out")" = 'true true false' ] || fail "a refused answer does not show what ocnus said with the buttons and the box back: $out"
+  [ "$(sed -n 5p <<< "$out")" = '1 false true' ] || fail "the list does not show each question's own answer alone: $out"
+}
+
+# What became of an answer, and the words typed in a box, are forgotten once
+# ocnus no longer lists the question, in a space whose questions it read. A
+# space it could not list this time, as when its store is busy, keeps its
+# questions' keys, since they may still wait: so a question answered shows
+# ✓ Sent still, and its words are kept, when the next read lists it again.
+case_web_page_keeps_an_answer_while_its_space_cannot_be_listed() {
+  local out
+  out=$(view_js "$VIEW_SAMPLE"'
+    const keys = ["shop/ABC-3/43", "shop/ABC-9/90", "notes/N-1/5", "site/WEB-7/pa1b2c3d4", "site/WEB-7/pold", "elsewhere/E-1/1"];
+    console.log(gone(asks, keys).join(" "));
+    console.log(gone(asks, new Map(keys.map((k) => [k, 1])).keys()).join(" "));
+    console.log(gone({ spaces: [{ space: "notes", questions: [] }] }, ["notes/N-1/5"]).join(" "));
+    console.log(gone({ spaces: [{ space: "notes", error: "busy" }] }, ["notes/N-1/5"]).length);') ||
+    { fail "$out"; return; }
+  [ "$out" = 'shop/ABC-9/90 site/WEB-7/pold elsewhere/E-1/1
+shop/ABC-9/90 site/WEB-7/pold elsewhere/E-1/1
+notes/N-1/5
+0' ] || fail "the questions gone are not those of a space read and no longer listed: $out"
 }
 
 # Most urgent first, as the Needs you mod has them: every question but the
@@ -547,9 +1047,38 @@ case_web_page_reads_the_questions_every_5_seconds() {
   done
 }
 
+# A click on a button or a row, or Send under the box, posts the answer to
+# /api/answer as JSON, with the page's header, and the question's space, card
+# and id, which its article carries. A question being sent, or sent, takes
+# no second answer, and what became of it is kept by question, from view.js's
+# keyOf, with the words typed in each box. The questions are read again as
+# soon as an answer has ended, and once a read under way has ended when one
+# is.
+case_web_page_posts_an_answer_and_reads_again() {
+  local app want
+  app=$(cat "$WEB/page/app.js")
+  for want in 'gone, heading, list, titlesOf } from "./view.js"' 'read("/api/answer", {' 'method: "POST"' \
+    'headers: { "Content-Type": "application/json" }' 'headers: { ...HEADERS, ...init.headers }' \
+    'space: article.dataset.space, card: article.dataset.card, question: article.dataset.question, answer: value' \
+    'if (was === "sending" || was === "sent") return;' 'given.set(key, { state: "sending", label });' \
+    'given.set(key, { state: "sent", label });' 'given.set(key, { state: "failed", label, said: e?.message ?? String(e) });' \
+    'list(asks, titles, given, confirming)' 'button[data-answer]' 'addEventListener("submit"' 'e.preventDefault();' \
+    'drafts.set(keyOfArticle(article), e.target.value)' 'timer = setTimeout(readAsks, 0);' \
+    'for (const key of gone(asks, given.keys())) if (given.get(key).state !== "sending") given.delete(key);' \
+    'for (const key of gone(asks, drafts.keys())) drafts.delete(key);'; do
+    case $app in *"$want"*) ;; *) fail "app.js does not have: $want" ;; esac
+  done
+  case $app in
+    *'given.set(key, { state: "failed"'*'draw();'*'readAsks();'*'const listEl'*) ;;
+    *) fail "app.js does not read the questions again once an answer has ended" ;;
+  esac
+}
+
 # The page fits a phone 390 pixels wide: its viewport is the device's width
 # at a scale of 1, so it is drawn at that width rather than shrunk, nothing
 # in it is given a width or a least width above nothing, and long words wrap.
+# What answers a question is 16 pixels, so that a phone does not zoom in on
+# the box for the human's own words, and at least 44 pixels high, to tap.
 case_web_page_fits_a_phone() {
   local html css
   html=$(cat "$WEB/page/index.html")
@@ -563,6 +1092,21 @@ case_web_page_fits_a_phone() {
   css=$(grep -nE '(^|[^-])(min-)?width: *[1-9]' "$WEB/page/style.css")
   [ -z "$css" ] || fail "style.css gives something a width: $css"
   grep -q 'overflow-wrap: anywhere' "$WEB/page/style.css" || fail "style.css does not wrap long words"
+  css=$(cat "$WEB/page/style.css")
+  case $css in
+    *'.answer,
+.row,
+.words textarea {
+  font: inherit;
+  font-size: 16px;'*) ;;
+    *) fail "the buttons, the rows and the box are not 16 pixels" ;;
+  esac
+  case $css in
+    *'.answer,
+.row {
+  min-height: 44px;'*) ;;
+    *) fail "the buttons and the rows are not 44 pixels high at least" ;;
+  esac
 }
 
 # The npm package has web/, which ocnus web serves from on an install from

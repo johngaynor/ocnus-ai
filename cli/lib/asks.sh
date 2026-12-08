@@ -18,7 +18,9 @@
 #               in all too, as `task log` gives the card's total (asks_used)
 #   choice      any other needs-human hand-off: the agent's own list of
 #               options
-#   permission  Claude Code asking to allow a tool
+#   permission  Claude Code asking to allow a tool. It is listed with the
+#               rules that allowing it from now on would add, as text, from
+#               the suggestions Claude Code made with it (ASK_RULES_DEF)
 #
 # An approval, a choice or a merge is a card's latest hand-off, for as long as
 # that is needs-human, read from the store as `task log` reads it. The row's
@@ -148,6 +150,26 @@ ASK_TEXT_DEF='def ask_text:
       | "Allow \($tool) with: \(if ($json | length) > 2000 then $json[0:2000] + " ..." else $json end)"
     end;'
 
+# jq: what allowing a permission prompt from now on would add, from the
+# hook's input: its permission_suggestions, the updatedPermissions that
+# hold_decide gives back, as a list of text, for a confirm to show. A rule is
+# its tool and what it covers, as Bash(npm test:*), or its tool alone, with
+# deny or ask first when it is not to allow; a mode is `mode <mode>`, and a
+# folder `folder <path>`. A suggestion of any other kind is its kind, then
+# each rule or folder it names, so that none is left out of what is shown.
+ASK_RULES_DEF='def ask_rules:
+  def rule: select(type == "object" and (.toolName | type) == "string" and .toolName != "")
+    | if (.ruleContent | type) == "string" and .ruleContent != "" then "\(.toolName)(\(.ruleContent))" else .toolName end;
+  [.permission_suggestions | if type == "array" then .[] else empty end | select(type == "object")
+   | (.behavior | if type == "string" and . != "allow" then "\(.) " else "" end) as $how
+   | if .type == "addRules" then .rules | arrays | .[] | rule | $how + .
+     elif .type == "setMode" then .mode | strings | "mode \(.)"
+     elif .type == "addDirectories" then .directories | arrays | .[] | strings | "folder \(.)"
+     else (.type | if type == "string" and . != "" then . else "a suggestion" end) as $type
+       | [(.rules | arrays | .[] | rule), (.directories | arrays | .[] | strings), (.mode | strings)]
+       | if length == 0 then $type else .[] | "\($type) \(.)" end
+     end];'
+
 # Print what became of the hook of a permission prompt, from its pid: alive,
 # while its process is there and is `task hold`; gone, when there is no such
 # process, or it is another program that has been given the pid since;
@@ -259,10 +281,10 @@ task_hold() {
   trap hold_done EXIT
   trap 'exit 0' HUP INT TERM
   printf '%s' "$input" | jq -c --arg id "$id" --arg space "$space" --arg card "$card" --arg terminal "$term" \
-    --argjson pid "$$" --argjson asked "$(date +%s)" "$ASK_TEXT_DEF"'
+    --argjson pid "$$" --argjson asked "$(date +%s)" "$ASK_TEXT_DEF$ASK_RULES_DEF"'
     {id: $id, space: $space, card: $card, at: ($asked | todate), asked: $asked, pid: $pid,
      terminal: $terminal, tool: .tool_name, text: ask_text,
-     always: (.permission_suggestions | type == "array" and length > 0)}' > "$file.new" 2>/dev/null &&
+     always: (.permission_suggestions | type == "array" and length > 0), rules: ask_rules}' > "$file.new" 2>/dev/null &&
     mv -f "$file.new" "$file" 2>/dev/null || return 0
 
   local seen=0 misses=0 option
@@ -461,7 +483,8 @@ asks_collect() {
          options: ([$allow, $refuse] + (if .always == true then [$always] else [] end)),
          at: (.at | if type == "string" then . else ($asked | todate) end),
          seconds: ([$now - $asked, 0] | max), summary: null, words: false, running: true, parked: false,
-         tool: (.tool | if type == "string" then . else null end), step: ($stands[.card] // null),
+         tool: (.tool | if type == "string" then . else null end),
+         rules: (.rules | if type == "array" then map(strings) else [] end), step: ($stands[.card] // null),
          asked: $asked, terminal, pid}' || true
   done
 }
@@ -472,7 +495,8 @@ ASK_PUBLIC='del(.asked, .terminal, .pid)'
 
 # List the questions that wait on the human in a space, oldest first: each
 # with its card, its kind, its id, when it was asked, its text, any summary,
-# its options, and for a merge its open pull requests. One whose agent is not
+# its options, for a merge its open pull requests, and for a permission
+# prompt the rules allowing it from now on would add. One whose agent is not
 # running says so, and one that is parked says that an answer resumes it.
 # With --json, the same as one line of JSON, for programs, and for a merge
 # what its card's agents have used in all too. With --all in the space's
@@ -530,14 +554,14 @@ asks_space() {
   # another line of the list, and an escape sequence would reach the
   # terminal, so each control character becomes a space (PLAIN_DEF, in
   # linear-read.sh). --json keeps the text as it is.
-  local sep=$'\x1f' rows count=0 card kind id at seconds running parked text summary options pulls line lead=''
+  local sep=$'\x1f' rows count=0 card kind id at seconds running parked text summary options pulls rules line lead=''
   [ "$all" = 0 ] || lead="$name  "
   rows=$(printf '%s' "$list" | jq -r "$PLAIN_DEF"'
     .questions[] | [(.card | plain), .kind, (.id | plain), (.at | plain), (.seconds | tostring),
       (.running | tostring), (.parked | tostring), (.text | plain), (.summary // "" | plain),
-      (.options | join(" | ") | plain), ((.pulls // []) | join(" ") | plain)]
+      (.options | join(" | ") | plain), ((.pulls // []) | join(" ") | plain), ((.rules // []) | join(", ") | plain)]
     | join("\u001f")') || die "could not put the questions together with jq."
-  while IFS=$sep read -r card kind id at seconds running parked text summary options pulls; do
+  while IFS=$sep read -r card kind id at seconds running parked text summary options pulls rules; do
     [ -n "$card" ] || continue
     [ "$count" -gt 0 ] || say "Questions waiting on you in '$name', oldest first"
     count=$((count + 1))
@@ -554,6 +578,7 @@ asks_space() {
     [ -z "$summary" ] || say "    summary: $summary"
     [ -z "$pulls" ] || say "    ${FORGE_PULL}s: $pulls"
     say "    options: $options"
+    [ -z "$rules" ] || say "    from now on: $rules"
   done <<< "$rows"
   [ "$all" = 0 ] || return 0
   if [ "$count" = 0 ]; then
@@ -798,12 +823,14 @@ answer_resume() {
   say "$how, and the agent took it: $answer"
 }
 
-# How a merge method reads in a sentence.
-#   merge_how <merge|squash|rebase>
+# How a merge method reads in a sentence: project is GitLab's, whose
+# project's own method applies, a merge commit, semi-linear or fast-forward.
+#   merge_how <merge|squash|rebase|project>
 merge_how() {
   case $1 in
     squash) printf 'by squash' ;;
     rebase) printf 'by rebase' ;;
+    project) printf "by its project's merge method" ;;
     *) printf 'with a merge commit' ;;
   esac
 }
@@ -814,21 +841,19 @@ merge_how() {
 # every open one as it stands, clean, or with checks that are not required
 # still to pass, is each merged, by the method the forge's merge button would
 # use for the human in its repo and at the commit that call saw
-# (forge_merge). One closed without merging, in conflict, blocked, behind, a
-# draft, or not worked out yet stops it with none merged, naming it and why.
+# (forge_merge): on GitLab, by its project's own method, or by squash where
+# GitLab says it squashes that merge request when it merges. One closed
+# without merging, in conflict, blocked, behind, a draft, or not worked out
+# yet stops it with none merged, naming it and why.
 # One in a stack on the forge (stack_linked, in stack.sh) is merged as a
 # stacked one instead, which merges every open one below it in the stack with
 # it, waiting for the forge to say it merged (forge_merge with stacked). Then
 # the watch is woken to record the merge, of each card the merge brought in.
 # It merges whatever the agent is doing, running or not: the merge is the
-# human's own. On GitLab it merges nothing and asks GitLab nothing, as the
-# merge does not work there yet (LAB-428): the human merges on GitLab's own
-# page, and ocnus's watch records it.
+# human's own.
 #   answer_merge <space> <the space's folder> <card>
 answer_merge() {
   local name=$1 dir=$2 card=$3 tdir sep=$'\x1f' j
-  [ "$FORGE" != gitlab ] ||
-    die "task answer's merge does not work on GitLab yet, so nothing was merged. Merge $card's merge requests on GitLab's own page, and ocnus's watch records the merge within a minute."
   forge_cli ||
     die "$FORGE_CLI is not installed, so $card's ${FORGE_PULL}s could not be merged. Install it ($FORGE_CLI_URL), sign in with: $FORGE_LOGIN. Nothing was merged."
   command -v jq >/dev/null 2>&1 || die "jq is not installed, so ${FORGE_NAME}'s answers cannot be read. Nothing was merged."
@@ -840,7 +865,7 @@ answer_merge() {
   for ((j = 0; j < ${#TASK_WTS[@]}; j++)); do
     printf '%s\n' "$j$sep${TASK_WTS[j]}$sep${TASK_BRANCHES[j]}" >> "$scratch/branches"
   done
-  FORGE_SIGN_IN=0 FORGE_CALL_WHY=''
+  FORGE_SIGN_IN=0 FORGE_CALL_WHY='' FORGE_SIGN_IN_WITH=''
   forge_pulls "$scratch" merge < "$scratch/branches" > "$scratch/pulls"
 
   # What the forge said of each worktree's branch: the open pull requests it
@@ -874,7 +899,7 @@ answer_merge() {
     [ -z "$why" ] || problems="$problems"$'\n'"  $url: $why"
   done < "$scratch/pulls"
   [ "$FORGE_SIGN_IN" = 0 ] ||
-    problems="$problems"$'\n'"  $FORGE_CLI needs signing in to $FORGE_NAME: it is signed out, or $FORGE_NAME refused its token. Sign in with: $FORGE_LOGIN"
+    problems="$problems"$'\n'"  $FORGE_CLI needs signing in to $FORGE_NAME: it is signed out, or $FORGE_NAME refused its token. Sign in with: ${FORGE_SIGN_IN_WITH:-$FORGE_LOGIN}"
   [ -z "$problems" ] ||
     die "$card's ${FORGE_PULL}s were not merged, since $FORGE_NAME would not merge every one of them as it stands:$problems
 None was merged, nothing was forced and no auto-merge was turned on."

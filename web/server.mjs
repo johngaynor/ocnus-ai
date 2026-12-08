@@ -23,6 +23,18 @@
 //     Each runs the copy of cli/ocnus that --ocnus names, with no shell, and
 //     one run answers every request for its route that comes while it runs.
 //     When ocnus fails, the answer is 502 and {"error": "<what it said>"}.
+//   - POST /api/answer, with the JSON {space, card, question, answer}, and
+//     "confirmed": true for an answer the page asks to confirm: runs
+//     `ocnus task answer <space> <card> <question> <answer>` on the same
+//     copy, with no shell and the answer as one argument, and waits for it
+//     as the Needs you mod does, up to 2 minutes. It answers 200 and
+//     {"said": "<what ocnus said>"} once ocnus has taken the answer, and 502
+//     with what it said when ocnus refused it or could not deliver it. It
+//     takes only a space that `ocnus space ls --json` lists and a card that
+//     is a card's ID, and merge and allow from now on, which are hard to
+//     take back, only with "confirmed": true, which the page sends once the
+//     human has confirmed what each covers. It refuses anything else wrong
+//     with a 4xx and why, having run no task answer.
 //   - GET /, and /<name>.html, .js or .css: that file of web/page/, and no
 //     file anywhere else.
 //
@@ -34,6 +46,11 @@
 //   - A request has to name this server in its Host: the tailnet name it was
 //     given, or 127.0.0.1 or localhost at its port. Another name gets 403,
 //     so that a site whose name is made to lead to 127.0.0.1 cannot reach it.
+//   - An answer has to be sent as JSON, which no form of another site can
+//     send, and its Origin, when it has one, as a browser gives every POST,
+//     has to be this server at the name its Host gives: https at the tailnet
+//     name, or http at 127.0.0.1 or localhost and the port. Another Origin
+//     gets 403 and runs nothing.
 
 import http from "node:http";
 import { execFile } from "node:child_process";
@@ -56,10 +73,27 @@ const ROUTES = new Map([
   ["/api/asks", ["task", "asks", "--all", "--json"]],
   ["/api/cards", ["task", "ls", "--all", "--json"]],
 ]);
+// The route that answers a question, with `ocnus task answer`.
+const ANSWER = "/api/answer";
 // The header every /api/ request carries, as Node names it, and its value.
 const HEADER = "x-ocnus-web";
 const RUN_TIMEOUT_MS = 30000; // task ls waits up to 20s on Linear
+const ANSWER_TIMEOUT_MS = 120000; // as the Needs you mod gives task answer
 const MAX_BYTES = 16 * 1024 * 1024;
+// The most an answer's request may hold.
+const MAX_BODY = 64 * 1024;
+// A card's ID, as CARD_RE in cli/lib/task.sh has it, and a question's id, as
+// `task asks` gives it: digits, or p and letters and digits for a permission
+// prompt. The letters are spelled out, so that no locale lets more through.
+const CARD = /^[A-Za-z][A-Za-z0-9]*-[0-9]+$/;
+const QUESTION = /^[A-Za-z0-9]+$/;
+// The answers taken only with "confirmed": true, which the page sends once
+// the human has confirmed what each covers: a merge, which merges each of
+// the card's open pull requests, and a permission prompt's allow from now
+// on, which adds the rules its suggestions name. view.js has them too.
+const CONFIRM = new Set(["merge", "allow from now on"]);
+// A control character `task answer` refuses: any but a tab or a line break.
+const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f]/;
 // How often to see whether `ocnus web` is still there, to end with it.
 const PARENT_MS = 2000;
 // Sent with every answer: nothing is kept, sniffed, framed or loaded from
@@ -135,6 +169,7 @@ async function handle(req, res, port, running) {
   const path = String(req.url ?? "").split("?")[0];
   if (path.startsWith("/api/")) {
     if (req.headers[HEADER] !== "1") return json(res, 403, { error: "a request to /api/ has to carry the header X-Ocnus-Web: 1." });
+    if (path === ANSWER) return answerRoute(req, res, host);
     if (!ROUTES.has(path)) return json(res, 404, { error: `there is no ${path}.` });
     if (req.method !== "GET") return json(res, 405, { error: `${path} answers GET alone.` }, { Allow: "GET" });
     const { status, body } = await ocnus(path, running);
@@ -159,31 +194,129 @@ function json(res, status, value, more = {}) {
 // every request for the route that comes before it ends.
 function ocnus(route, running) {
   if (!running.has(route)) {
-    running.set(route, new Promise((resolve) => {
-      execFile(OCNUS, ROUTES.get(route), { timeout: RUN_TIMEOUT_MS, maxBuffer: MAX_BYTES, encoding: "utf8" },
-        (err, stdout, stderr) => {
-          running.delete(route);
-          resolve(answer(err, stdout, stderr));
-        });
+    running.set(route, run(ROUTES.get(route), RUN_TIMEOUT_MS).then((r) => {
+      running.delete(route);
+      return jsonOf(r);
     }));
   }
   return running.get(route);
 }
 
 // ocnus's output as it is, when it ended well with JSON, or what it said.
-function answer(err, stdout, stderr) {
-  if (!err) {
-    try {
-      JSON.parse(stdout);
-      return { status: 200, body: stdout };
-    } catch {
-      return failed("ocnus did not answer with JSON.");
-    }
+function jsonOf(r) {
+  if (r.error !== undefined) return failed(r.error);
+  try {
+    JSON.parse(r.stdout);
+    return { status: 200, body: r.stdout };
+  } catch {
+    return failed("ocnus did not answer with JSON.");
   }
-  if (err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return failed(`ocnus answered with more than ${MAX_BYTES / 1024 / 1024} MB.`);
-  if (err.killed) return failed(`ocnus did not answer within ${RUN_TIMEOUT_MS / 1000}s.`);
-  const said = String(stderr ?? "").trim().replace(/^ocnus: /, "");
-  return failed(said || `ocnus could not be run: ${err.message}`);
 }
 
 const failed = (error) => ({ status: 502, body: `${JSON.stringify({ error })}\n` });
+
+// Run the copy of cli/ocnus with the arguments, with no shell, for at most
+// `timeout` ms: {stdout} when it ends well, or {error} with what it said,
+// without the name it starts its errors with.
+function run(args, timeout) {
+  return new Promise((resolve) => {
+    try {
+      execFile(OCNUS, args, { timeout, maxBuffer: MAX_BYTES, encoding: "utf8" }, (err, stdout, stderr) => {
+        if (!err) return resolve({ stdout });
+        if (err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return resolve({ error: `ocnus answered with more than ${MAX_BYTES / 1024 / 1024} MB.` });
+        if (err.killed) return resolve({ error: `ocnus did not answer within ${timeout / 1000}s.` });
+        const said = (String(stderr ?? "").trim() || String(stdout ?? "").trim()).replace(/^ocnus: /, "");
+        return resolve({ error: said || `ocnus could not be run: ${err.message}` });
+      });
+    } catch (e) {
+      resolve({ error: `ocnus could not be run: ${e?.message ?? e}` });
+    }
+  });
+}
+
+// POST /api/answer: answer a question with `ocnus task answer`, once the
+// request has passed every check, and say what ocnus said.
+async function answerRoute(req, res, host) {
+  if (req.method !== "POST") return json(res, 405, { error: `${ANSWER} answers POST alone.` }, { Allow: "POST" });
+  if (!sameSite(req.headers.origin, host)) {
+    return json(res, 403, { error: "an answer from another site's page is refused. Nothing was sent." });
+  }
+  const type = String(req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
+  if (type !== "application/json") return json(res, 415, { error: `${ANSWER} takes JSON alone. Nothing was sent.` });
+  const text = await bodyOf(req);
+  if (text === null) return json(res, 413, { error: `an answer holds ${MAX_BODY / 1024} KB at most. Nothing was sent.` });
+  const asked = questionOf(text);
+  if (typeof asked === "string") return json(res, 400, { error: asked });
+  const spaces = await run(["space", "ls", "--json"], RUN_TIMEOUT_MS);
+  if (spaces.error !== undefined) return json(res, 502, { error: spaces.error });
+  let names;
+  try {
+    names = JSON.parse(spaces.stdout).spaces.map((p) => p?.name);
+  } catch {
+    return json(res, 502, { error: "ocnus did not list its spaces as JSON. Nothing was sent." });
+  }
+  if (!names.includes(asked.space)) return json(res, 400, { error: `there is no ocnus space called '${asked.space}'. Nothing was sent.` });
+  const r = await run(["task", "answer", asked.space, asked.card, asked.question, asked.answer], ANSWER_TIMEOUT_MS);
+  if (r.error !== undefined) return json(res, 502, { error: r.error });
+  return json(res, 200, { said: r.stdout.trim() });
+}
+
+// Whether a request's Origin, when it has one, is this server at the name
+// its Host gives, as the page's own is: https at the tailnet name, which
+// tailscale serve answers at, or http at 127.0.0.1 or localhost and the
+// port. "null" and anything that is not a URL are not.
+function sameSite(origin, host) {
+  if (origin === undefined) return true;
+  const own = host === NAME || host === `${NAME}:443` ? `https://${NAME}` : `http://${host}`;
+  try {
+    return new URL(String(origin)).origin === own;
+  } catch {
+    return false;
+  }
+}
+
+// The request's body as text, or null when it holds more than MAX_BODY,
+// which is read to its end and dropped.
+function bodyOf(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size <= MAX_BODY) chunks.push(chunk);
+    });
+    req.on("end", () => resolve(size > MAX_BODY ? null : Buffer.concat(chunks).toString("utf8")));
+    req.on("error", reject);
+  });
+}
+
+// The question and the answer a request's body gives,
+// {space, card, question, answer}, with the spaces around the answer left
+// out, or what is wrong with it, as text. An answer of CONFIRM, however it is
+// spaced or capitalized, is taken only with "confirmed": true, and goes to
+// task answer as CONFIRM has it.
+function questionOf(text) {
+  let v;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    return "what was sent is not JSON. Nothing was sent.";
+  }
+  const fields = ["space", "card", "question", "answer"];
+  if (!v || typeof v !== "object" || Array.isArray(v) || !fields.every((f) => typeof v[f] === "string")) {
+    return 'an answer gives "space", "card", "question" and "answer", each as text. Nothing was sent.';
+  }
+  if (!CARD.test(v.card)) return `'${v.card}' is not a card ID like ABC-122. Nothing was sent.`;
+  if (!QUESTION.test(v.question)) return `'${v.question}' is not a question's id. Nothing was sent.`;
+  let answer = v.answer.trim();
+  if (!answer) return "the answer is empty. Nothing was sent.";
+  if (CONTROL.test(answer)) return "the answer has a control character in it. Give plain text. Nothing was sent.";
+  const plain = answer.replace(/\s+/g, " ").toLowerCase();
+  if (CONFIRM.has(plain)) {
+    if (v.confirmed !== true) {
+      return `${answer} is taken only once it is confirmed, with "confirmed": true, as the page sends it once you confirm what it covers. Nothing was sent.`;
+    }
+    answer = plain;
+  }
+  return { space: v.space, card: v.card, question: v.question, answer };
+}
