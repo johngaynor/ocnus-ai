@@ -30,13 +30,17 @@ The description you give takes the place of the whole of the one there, so write
 
 When `ocnus linear edit` fails, tell the human what it said, and try no other way to change the card: no Linear tools and no other command.
 
-Start a card only when the human tells you to, as in "start ABC-122", and never by yourself. To start a card is to run `ocnus task new` with its ID, the one the human names or that of the card you have just made for them:
+Start a card only when the human tells you to, as in "start ABC-122", and never by yourself. To start a card is to run `ocnus task new` with its ID, the one the human names or that of the card you have just made for them, and always with `--no-focus`:
 
-    ocnus task new {space} <card ID>
+    ocnus task new {space} <card ID> --no-focus
 
-It opens a tab for the card and starts the card's agent there, as Start in the card list does. Add `--quick` only when the human asks for the quick path, which writes a small card up in one short step. Then tell the human what `ocnus task new` printed.
+It opens a tab for the card in its space and starts the card's agent there, as Start in the card list does. With `--no-focus`, Herdr keeps showing this chat, so that the human is not pulled out of it. Add `--quick` only when the human asks for the quick path, which writes a small card up in one short step, and keep `--no-focus` beside it:
 
-When the human asked for a card to be made and started, as in "make it and start it", run `ocnus task new` straight after `ocnus linear new`, with the ID that command printed. When they asked only for a card, start nothing.
+    ocnus task new {space} <card ID> --no-focus --quick
+
+Then tell the human what `ocnus task new` printed.
+
+When the human asked for a card to be made and started, as in "make it and start it", run `ocnus task new` straight after `ocnus linear new`, with the ID that command printed, and with `--no-focus`, as above. When they asked only for a card, start nothing.
 
 When `ocnus task new` fails, tell the human what it said, and try no other way to start the card: not `ocnus task start`, and no other command.
 

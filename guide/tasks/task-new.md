@@ -28,6 +28,10 @@ Without it, Herdr shows the space and the new tab, as it always has.
 When Herdr has no space open for the space, it makes one without showing it either.
 The card list and the Cards panel start a card this way while the Dashboard shows, so that the Dashboard stays (see [The Dashboard](../../herdr/guide/the-dashboard.md)).
 
+Run in a chat's terminal, as a Brainstorm chat runs it, `task new` opens the tab as `--no-focus` does, with the option or without it, so that Herdr keeps showing the chat (see [Tasks: the Brainstorm chat](the-brainstorm-chat.md)).
+It knows a chat's terminal by its `ocnus.brainstorm` label, which herdr-core shows it for the terminal `HC_TERMINAL_ID` names, so any chat ocnus runs, a space's or the Dashboard's, keeps Herdr where it is.
+Run anywhere else, as in a terminal of your own, in a card's agent's tab or by Start in a space's card list, it is as above: without `--no-focus`, Herdr shows the new tab.
+
 ## The checks
 
 - **`task new` checks first.**
