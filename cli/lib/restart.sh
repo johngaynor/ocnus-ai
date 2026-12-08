@@ -189,10 +189,12 @@ restart_still() {
 # moves to the folder the phase's agent works in, and
 # starts claude there, in place of this command, as `task new` and `task
 # build` start it: on the phase's profile, model and effort as they are now,
-# with a new session ID, recorded as the card's newest session of the phase,
-# and the first message made from the phase's prompt and the card's latest
-# hand-off. A build agent is named its space and card, as `task build` names
-# it, so that `ocnus tests run` records its test runs as the card's.
+# with a new session ID, recorded as the card's newest session of the phase
+# with the hash of the profile it starts on, so that `task log` marks it out
+# of date no more (sessions.sh), and the first message made from the phase's
+# prompt and the card's latest hand-off. A build agent is named its space
+# and card, as `task build` names it, so that `ocnus tests run` records its
+# test runs as the card's.
 # Recording, when it is on, starts, and so does ocnus's watch on the
 # merges, while a card waits on one, as when an agent starts.
 #   restart_in_tab <space> <card ID, in upper case> <the space's folder> [<write-up|research|build>]
@@ -218,7 +220,7 @@ restart_in_tab() {
   # after it. The first message goes last, after the profile's flags and the
   # session's, and claude starts through env's words, without the variables
   # that would put it on the API (profile_args).
-  session_record "$name" "$card" "$RESTART_PHASE" "$HARNESS" "$SESSION"
+  session_record "$name" "$card" "$RESTART_PHASE" "$HARNESS" "$SESSION" "$(profile_hash "$RESTART_PROFILE")"
   exec ${AGENT_ENV[@]+"${AGENT_ENV[@]}"} "$HARNESS" ${PROFILE_ARGS[@]+"${PROFILE_ARGS[@]}"} \
     ${SESSION_ARGS[@]+"${SESSION_ARGS[@]}"} "$prompt"
 }

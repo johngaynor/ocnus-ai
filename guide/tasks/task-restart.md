@@ -3,6 +3,7 @@
 A card's session gets its tools from its phase profile once, when it starts, and keeps them for its whole life, while it reads each skill's text afresh every time.
 So after an `ocnus update` that changed what a phase's skills need, such as a tool the old profile did not give, a session that started before it cannot do what its skills now say, and continuing it keeps the old tools.
 One command ends the card's session in its tab and starts a fresh one there, on the profile, model and effort the card's phase has now, with a first message made from the card's hand-offs, so that the card carries on where it stopped without you writing anything.
+[`task log`](task-log.md) and the card list mark each card whose session started before its phase's profile last changed, naming this command, and mark it no more once the fresh session has started.
 
 ```sh
 ocnus task restart <space> <card>

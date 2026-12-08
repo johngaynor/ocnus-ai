@@ -44,20 +44,54 @@ tx_time() { local s; s=$(tx_second "$1"); printf '%s.250Z' "${s%Z}"; }
 # Record the session $3 of the card $1 of demo, in the phase $2, started at
 # $4, as `task new` and `task build` record one (cli/lib/sessions.sh): a row
 # of the sessions table in the case's hand-off store, which it makes when it
-# is not there. An empty $3 is an agent started in another harness, whose
-# row has no session.
-#   session_at <card> <phase> <session ID, or empty> <time>
+# is not there, as a store made before profiles were recorded has it, with
+# no profile column. An empty $3 is an agent started in another harness,
+# whose row has no session. With $5, the hash of the profile the agent
+# started on, as profile_sum gives it, the table gets the profile column,
+# as ocnus gives it one, and the row that hash.
+#   session_at <card> <phase> <session ID, or empty> <time> [<profile hash>]
 session_at() {
-  local harness=claude
+  local harness=claude db=$HOME/.config/ocnus/ocnus.db
   [ -n "$3" ] || harness=codex
   mkdir -p "$HOME/.config/ocnus"
-  sqlite3 -init /dev/null -batch "$HOME/.config/ocnus/ocnus.db" "create table if not exists sessions (
+  sqlite3 -init /dev/null -batch "$db" "create table if not exists sessions (
       id integer primary key, at text not null, space text not null,
       card text not null, phase text not null, harness text not null,
       session text);
     insert into sessions (at, space, card, phase, harness, session)
       values ('$(tx_second "$4")', 'demo', '$1', '$2', '$harness', nullif('$3', ''));" >/dev/null ||
     fail "could not record the session $3 of $1"
+  [ -n "${5:-}" ] || return 0
+  [ "$(sqlite3 -init /dev/null -batch "$db" "select count(*) from pragma_table_info('sessions') where name = 'profile'")" = 1 ] ||
+    sqlite3 -init /dev/null -batch "$db" 'alter table sessions add column profile text;' >/dev/null ||
+    fail "could not give the sessions table its profile column"
+  sqlite3 -init /dev/null -batch "$db" "update sessions set profile = '$5' where id = (select max(id) from sessions);" >/dev/null ||
+    fail "could not record the profile of the session $3 of $1"
+}
+
+# Write the phase profile $1 into Claude Code's agents folder in the
+# throwaway HOME, as `ocnus update` leaves it, holding the text $2, in place
+# of a link ocnus made there.
+#   profile_is <profile> <text>
+profile_is() {
+  mkdir -p "$HOME/.claude/agents"
+  rm -f "$HOME/.claude/agents/$1.md"
+  printf '%s\n' "$2" > "$HOME/.claude/agents/$1.md"
+}
+
+# The hash ocnus records of the phase profile $1 as it is now, in Claude
+# Code's agents folder in the throwaway HOME (profile_hash, in
+# cli/lib/sessions.sh): its SHA-256, from the real shasum.
+profile_sum() { /usr/bin/shasum -a 256 < "$HOME/.claude/agents/$1.md" | cut -d' ' -f1; }
+
+# The profiles of the sessions recorded for the card $1 of demo, oldest
+# first, a line each: the phase and the hash, or - for a row with none.
+# Nothing when the store, or its sessions table, is not there.
+profiles_of() {
+  local db=$HOME/.config/ocnus/ocnus.db
+  [ -e "$db" ] || return 0
+  sqlite3 -init /dev/null -batch "$db" \
+    "select phase || ' ' || coalesce(profile, '-') from sessions where card = '$1' order by id" 2>/dev/null
 }
 
 # Start the transcript Claude Code keeps of the session $1, which runs in the

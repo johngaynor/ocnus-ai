@@ -53,6 +53,7 @@
   | `below` | The ID of the card it is built on, the slice below a stacked slice, as `ocnus task stack` names it, which Agents draws the card's row under while both are running (see [Stacking slices](../../../guide/tasks/stacking-slices.md)); `null` for a card built on no other |
   | `close` | `true` when the card's row in Agents has Close: the card is running, in its write-up phase, for research or in its build phase, and it is Stuck, or its agent's turn has ended in the tab it is looked for in (`idle` or `done`, or no agent running in the tab), or `closing` is `true` |
   | `closing` | `true` while a `task close` that ocnus started in herdr-core waits for the card's agent's turn to end: a live terminal named `ocnus-close-<card>` for a card in its write-up phase or for research, or `ocnus-close-build-<card>` for a card in its build phase, with the card in lower case, or `ocnus-close-asked-<id>` or `ocnus-close-build-asked-<id>` for the one that parks the card once its agent asks the question with that id (see [Tasks: `task close`](../../../guide/tasks/task-close.md)) |
+  | `outdated` | `true` while an agent is in the tab the card's agent is looked for in, `working`, `blocked`, `idle`, `done` or with an `error`, and the session of the card's phase started before its phase's profile last changed, so that its row in the card list names `ocnus task restart` (see [Tasks: `task log`](../../../guide/tasks/task-log.md)) |
 
   - `stand`: `null` once its pull requests have merged, or once you have closed the card before it was built, a research card or one closed during its write-up (see [Hand-offs: cards closed before they are built](closed-cards.md)).
     A research card stands on `research`, which is none of the eight steps, so it is in no count.
@@ -71,6 +72,8 @@
     `false` for a card that is not running, as once its tab has closed.
   - `closing`: Read with one `hc ls --json` each time, since that terminal has no labels; `false` with no tab to look in.
     The close `task start` starts for a card's write-up session is not the card's once its build phase has started, so it does not make `closing` `true` then.
+  - `outdated`: Read from the hash of the profile each session is recorded with (see [Hand-offs: Claude Code sessions](sessions.md)), so a profile written again as it was, and a session recorded with no hash, give `false`.
+    `false` with no tab to look in, or with no agent in it.
 
   A card's own view, `task log <space> <card> --json`, gives its `stand`, `word` and `mark` too, from the same reading as the list's, so that the opened agent's header and the card's row in the card list agree, but for the `word` of a card whose merge is recorded, which is `Merged`, with no `mark`.
   A card you closed before it was built, a research card or one closed during its write-up, has `Closed` for its `word` in the same way once its end is recorded, since nothing merged.
