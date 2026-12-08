@@ -177,9 +177,9 @@ requests have merged. So a held card whose write-up tab is still open is not
 running once its agent's turn there has ended, and neither is a merged card
 whose tab has not closed yet, nor a card whose tab was closed with its step
 under way. A running card's agent
-may still be stuck, as when it has exited in a tab that is open. The card
-list's Agents view lists the running cards, and `task log <space> --json`
-says which they are.
+may still be stuck, as when it has exited in a tab that is open.
+The card list's Agents view lists the running cards, and the parked ones, and `task log <space> --json` says which they are.
+A parked card is not running, though its tab may still hold its own shell.
 A research card's tab is its write-up tab, and the card is running while that tab is open, until the human closes the card.
 A card the human closes as done during its write-up is not running once that end is recorded, though its write-up tab is still open until its agent's turn ends.
 
@@ -189,6 +189,9 @@ Said of a card, not of an agent: it waits on the human with no agent running, an
 Its latest hand-off is a `needs-human` question of its agent's, its tab is closed or holds only its own shell, and the Claude Code session of the phase it is in can be continued, as `ocnus task resume` continues one.
 An answer given with `ocnus task answer`, or with an option in Needs you, resumes a parked card with that answer, and ocnus's watch on the merges resumes one with its message when a pull request of the card is closed without merging or comes into conflict, so that its agent carries on as if the answer or the message had been typed in its tab.
 `task asks` marks a parked card's question `parked: an answer resumes it`, where it marks the question of any other card whose agent is not running `agent not running`.
+In Herdr, `Brief me & open →` and Something else in Needs you, and a click on the card's row in the card list, resume a parked card with no message and then open its agent, so that the human answers it in their own words.
+`task log` shows a parked card as waiting on the human, gives it `parked: true` in its JSON, and the card list keeps its row in Agents with the word of its question, Asking, Approve? or Merge?, not as stuck for having no agent running.
+Its pull requests show as stuck all the same, as any card's with no agent running do, while one is closed or in conflict, until ocnus's watch has resumed it, and while nothing can watch them.
 
 ## Brief
 
