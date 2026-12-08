@@ -38,9 +38,12 @@
 # a phase with no session recorded, or whose session runs on another
 # harness; a harness here other than claude, since the fresh session is
 # given its ID with claude's --session-id=; a research card or a build phase
-# with no task; and a phase whose skills or first message are missing, or
-# whose profile cannot be read, so that a session is never ended that could
-# not be started again.
+# with no task; a session a `task close` still waits to put away, as the
+# one that parks the card once its agent asks (session_closing, in
+# agents.sh), since its tab may yet close with the fresh session in it; and
+# a phase whose skills or first message are missing, or whose profile
+# cannot be read, so that a session is never ended that could not be
+# started again.
 #
 # The fresh session's first message is in two parts. First the phase's own,
 # filled in for the card, as `task new` and `task build` start the phase
@@ -240,6 +243,11 @@ task_restart() {
   fi
   card_seen "$card" "$low" "$step"
   seen=$AGENT_SEEN
+  # A close that still waits to put the session away, as the one that parks
+  # the card once its agent asks, would end the fresh session with its tab,
+  # here as anywhere.
+  ! session_closing "$name" "$card" "$low" fresh ||
+    die "$(resume_closing_why "$card" "$RESUME_KIND") Nothing was changed."
   # Run in the card's own tab, in its shell once its agent has exited, with
   # no agent in the tab's other terminals: the fresh session starts here, in
   # place of this command, as the command typed into the tab would start it.

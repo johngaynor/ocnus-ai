@@ -28,6 +28,8 @@ ocnus task restart <space> <card>
 - **The fresh session is the card's newest session of its phase**, recorded as `task new` and `task build` record one (see [Hand-offs: Claude Code sessions](../../herdr/guide/hand-offs/sessions.md)).
   So from then on [`task resume`](task-resume.md), `task build --continue` and [ocnus's watch on the merges](merge-watch.md) continue it, not the old one.
 - **It refuses a card whose tab is closed**, and says to bring it back with `task resume`, which continues its session.
+- **It refuses a card whose session a `task close` still waits to put away**, as the one that parks a card once its agent asks (see [Tasks: `task resume`](task-resume.md#parking-a-card-once-it-asks)), since that close may yet close its tab with the fresh session in it.
+  Run it again once the close has ended.
 - **It refuses a card with no session to restart**: one that has ended, merged or closed; one with no session recorded for its phase; and one whose session ran on a harness other than Claude Code.
   It refuses too when the harness ocnus starts agents in is not `claude`, for a research card or a card in its build phase with no task on this machine, and for a tab whose terminal runs a program that reports no status.
 - **It checks what the fresh session needs before it ends anything**: the phase's skills, its first message and its profile.

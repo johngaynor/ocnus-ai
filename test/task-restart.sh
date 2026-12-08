@@ -329,10 +329,21 @@ case_task_restart_is_the_newest_session_of_its_phase() {
 # that reports no status: a card that has ended, merged or closed, one with
 # no session recorded for its phase, one whose session ran on another
 # harness, a harness here other than claude, and a build phase with no task.
-# Each says why, and nothing is typed, opened, started or recorded. In the
-# tab, the same checks stop `--in-tab` before any agent starts.
+# So is one whose session a `task close` still waits to put away, as the one
+# that parks the card for its question, or the card list's Close, since its
+# tab may yet close with the fresh session in it. Each says why, and nothing
+# is typed, opened, started or recorded. In the tab, the same checks stop
+# `--in-tab` before any agent starts.
 case_task_restart_refuses_what_it_cannot_restart() {
+  local asked closing="session is being put away: a task close waits in herdr-core for its agent's turn to end, and its tab may close yet. Try again once it has ended."
   restart_demo
+  asked=$(store_q "select max(id) from handoffs where card = 'ABC-122'")
+  close_waits ABC-122 '' "$asked"
+  restart_refused "ABC-122's write-up $closing" ABC-122
+  close_ends ABC-122 '' "$asked"
+  close_waits ABC-122
+  restart_refused "ABC-122's write-up $closing" ABC-122
+  close_ends ABC-122
   close_term t1 program
   restart_refused "ABC-122's tab ABC-122 runs a program that reports no status" ABC-122
   rm -f "$TMP/hc-ls.json" "$TMP/herdr-ls.json"
@@ -353,6 +364,11 @@ case_task_restart_refuses_what_it_cannot_restart() {
   restart_row ABC-122 define done merged
   restart_refused 'ABC-122 has ended' ABC-122
   restart_refused 'ABC-122 has ended' ABC-122 --in-tab
+
+  # The close of a build session, in its task's tab.
+  restart_build_card
+  close_waits ABC-1 build
+  restart_refused "ABC-1's build $closing" ABC-1
 }
 
 # An agent that does not exit on /exit, as one that takes it as a message,
