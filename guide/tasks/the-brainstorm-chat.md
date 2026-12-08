@@ -1,6 +1,6 @@
 # Tasks: the Brainstorm chat
 
-Each space has one or more Brainstorm chats: Claude chats of its own, each its own conversation, outside the card flow, where you think out loud, ask about the space's code, have an idea made into a Linear card, have a card not yet written up changed, and have a card started.
+Each space has one or more Brainstorm chats: Claude chats of its own, each its own conversation, outside the card flow, where you think out loud, ask about the space's code, have an idea made into a Linear card, have any card changed, and have a card started.
 On the `vibe` layout they are in the Brainstorm place, under the card list, as a row of tabs, and you type to the one that shows and read its answers there.
 The Dashboard has Brainstorm chats of its own, which are no space's: each knows every space, and makes a card in the space you say (see [The Dashboard's chats](#the-dashboards-chats)).
 
@@ -8,7 +8,8 @@ The Dashboard has Brainstorm chats of its own, which are no space's: each knows 
 ocnus brainstorm <space> [--new | --close <chat> | --show <chat>] [--json]
 ocnus brainstorm --dashboard [--new | --close <chat> | --show <chat>] [--json]
 ocnus linear new <space> [--team <team>] [--json] <title>   # the description on stdin
-ocnus linear edit <card> [--title <title>] [--description]  # the new description on stdin
+ocnus linear edit <card> [--title <title>] [--description]  # the new text above the card's sections on stdin
+ocnus linear type <card> <feat|fix|chore|research>
 ```
 
 - **It starts by itself.**
@@ -88,14 +89,23 @@ ocnus linear edit <card> [--title <title>] [--description]  # the new descriptio
   It makes nothing, and says why, for a space with no team, one with several and none named, a team that is not the space's, no title or no description, a team with no status of the backlog kind, no key, or Linear out of reach.
   The chat then tells you what it said, and tries no other way.
   When you asked only for a card, the card it made is like any card nobody has started: `task ls` lists it under Backlog, and the Cards panel shows it with Start the next time it reads the cards.
-- **It changes a card only when you ask it to**, and only a card you name, never one on its own, not even one it has just made, with `ocnus linear edit <card>`: `--title` with the new title as one argument, `--description` with the new description on stdin, or both.
-  It changes only what you asked it to change, and the rest of the card, its status, its labels and the field you did not name, stay as they were.
-  First it reads the card with `ocnus linear read`, and changes nothing on a card that has left Backlog or has a Specification: such a card belongs to its own agent and the write-up steps, so the chat says so and suggests you tell that card's agent instead.
-  The new description takes the place of the whole of the one there, so the chat writes all of it, with your change.
-  The command needs a Linear key with Write permission, and changes any card it is given, whatever its status: only the chat's instructions keep the chat away from a card that has been written up.
-  It reads the card first, so that a card Linear does not have changes nothing, sends only the fields asked for, and reads back what Linear saved: the title as it was asked for, and a description, which is not compared word for word, since Linear keeps a description in its own form.
-  Then it prints what changed, with the title the card had when the title changed, and the card's link, and the chat tells you the card's ID, the link and what changed.
-  When the command fails, the chat tells you what it said, and tries no other way: no Linear tools and no other command.
+- **It changes a card only when you ask it to**, and only a card you name, never one on its own, not even one it has just made, but any card, whatever its status and whether or not it has been written up.
+  It sets the card's type with `ocnus linear type <card> <feat|fix|chore|research>`, and changes its title or its description with `ocnus linear edit <card>`: `--title` with the new title as one argument, `--description` with the new description on stdin, or both.
+  It changes only what you asked it to change, and the rest of the card, its status, its labels and the fields you did not name, stay as they were.
+  First it reads the card with `ocnus linear read`, so that it changes the card you mean.
+  A card that has been written up has sections in its description, such as its Specification, its Plan and its Breakdown, below the text the card started with.
+  The new description takes the place of that text alone, so the chat writes all of it, with your change, and `ocnus linear edit` keeps the sections as they are, below it.
+  A card with no sections has its whole description replaced.
+  The sections are the card's agent's to write, so when you ask the chat to change one, it changes nothing, and suggests you tell that card's agent instead.
+  Both commands need a Linear key with Write permission, and change any card they are given, whatever its status.
+  `ocnus linear edit` reads the card first, so that a card Linear does not have changes nothing, and sends only the fields asked for.
+  A section is one the card skills write, as `linear section` finds it: folded as `+++ ## <name>` or `>>> ## <name>`, or, for the Breakdown and the Findings, open as `## <name>`, outside a code block, and the first one starts them all: the description from it on is sent back as it was.
+  A code block ends only at a fence of the character it opened with, at least as long, as Markdown has it, so a block that shows a fence of another kind hides no section below it.
+  It changes nothing, and says why, for a new description that has a section's heading in it, written in any way Markdown reads as that heading, such as with a closing run of `#` or as the name underlined with dashes, or that opens a code block it does not close, which would hide the sections below it.
+  It changes nothing either on a card whose description has a code block that is never closed, with a section's heading in it, since the card's sections may be there.
+  Then it reads back what Linear saved: the title as it was asked for, a description, whose text above the sections is not compared word for word, since Linear keeps a description in its own form, and the sections as they were, naming any Linear's copy has lost.
+  Then it prints what changed, with the title the card had when the title changed, and that the sections were kept, then the card's link, and the chat tells you the card's ID, the link and what changed.
+  When a command fails, the chat tells you what it said, and tries no other way: no Linear tools and no other command.
 - **It starts a card only when you tell it to**, as in "start ABC-122", and never by itself, with `ocnus task new <space> <card>`, the command Start in the card list runs (see [Tasks: `task new`](task-new.md)).
   The card is one you name by its ID, or the one the chat has just made: when you asked for a card to be made and started, as in "make it and start it", it runs `ocnus task new` straight after `ocnus linear new`, with the ID that command printed, and when you asked only for a card, it starts nothing.
   It adds `--quick` when you ask for the quick path, and only then (see [Tasks: quick cards](quick-cards.md)).
@@ -112,7 +122,7 @@ ocnus linear edit <card> [--title <title>] [--description]  # the new descriptio
   The header shows the space's line only while the block shows the chat.
   Until then it says `Opening the chat…`, and once 6 seconds have passed without the chat, why, naming the chat's terminal and `hc attach <terminal>`, which shows it: that Herdr has not put the chat in a tab of this space, or that Herdr's agent block does not show it.
   The rest of the layout works as before.
-- **A worktree's copy of ocnus refuses each of these commands**: `brainstorm` starts a chat and records the chats it finds, with `--new` or `--close` starts or ends one, and with `--show` records which one shows, `linear new` makes a card, and `linear edit` changes one.
+- **A worktree's copy of ocnus refuses each of these commands**: `brainstorm` starts a chat and records the chats it finds, with `--new` or `--close` starts or ends one, and with `--show` records which one shows, `linear new` makes a card, `linear edit` changes one, and `linear type` sets one's type.
   It refuses `brainstorm --dashboard` too, with each of those.
 
 ## The Dashboard's chats
@@ -141,8 +151,8 @@ They work as a space's do: one starts by itself when none is running, a click on
   When you have not said which space, it asks you, naming the one it thinks fits, and never picks one itself.
   Then it runs `ocnus linear new <space>` for that space, with `--team` in a space with several teams, and tells you the card's ID and link.
   When the command fails, it tells you what it said, and tries no other way: no Linear tools, no other space and no other command.
-- **It changes a card only when you ask it to**, as a space's chat does, with `ocnus linear edit <card>`, which needs no space.
-  It changes nothing on a card that has left Backlog or has a Specification, and suggests you tell that card's agent instead.
+- **It changes a card only when you ask it to**, as a space's chat does, any card, whatever its status, with `ocnus linear type <card> <type>` and `ocnus linear edit <card>`, which need no space.
+  A new description takes the place of the text above the card's sections, which stay as they are.
 - **It starts no card.**
   What this page says of a chat starting a card is a space's chat's alone: the Dashboard's chat never runs `ocnus task new`, and you start a card from the card list, which the Dashboard shows for every space.
 - **It is no task and no agent**, as a space's chat is: its terminal has neither `ocnus.space` nor `ocnus.card`, so `ocnus task log --all` and `ocnus task asks --all`, which the Dashboard's panels read, read the same with it running, and it is in no list of cards, agents or questions.

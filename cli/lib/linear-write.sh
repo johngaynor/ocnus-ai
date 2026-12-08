@@ -111,6 +111,8 @@ linear_type() {
 # away, and the Findings left open, since the human reads them to close the
 # card. The open Findings end at the Notes' fold.
 CARD_SECTIONS='Specification Plan Breakdown Review Question Findings Notes'
+# The sections left open, headed "## <name>"; the rest are folded.
+OPEN_SECTIONS='Breakdown Findings'
 
 # The question for linear section: the card and its description.
 SECTION_QUERY='query($team: String!, $number: Float!) {
@@ -128,7 +130,14 @@ SECTION_QUERY='query($team: String!, $number: Float!) {
 # $replace: "true" or "false". Linear's own copy of a description can end its
 # lines with \r and its sections with blank lines, so both are allowed for.
 #   - A line inside a fenced code block is the card's text, never a section:
-#     a card about ocnus itself may show these forms as examples.
+#     a card about ocnus itself may show these forms as examples. A fence is
+#     up to three spaces, then three or more backticks, with no backtick
+#     after them, or three or more tildes. Only a fence of the same
+#     character, at least as long, with nothing after it but blank space,
+#     closes the block, as CommonMark has it, so a block may show a fence of
+#     another kind or a shorter one; a block never closed runs to the end.
+#     fences gives each line's {out: in code, or a fence, open: the line the
+#     block still open there started at, or null}.
 #   - An open section ends at the next heading of level 1 or 2, or the next
 #     fold. A folded one ends at its closing line, and only there: a folded
 #     section that meets another fold before it is closed cannot be told
@@ -141,11 +150,17 @@ SECTION_FORMS='
   def is_close: . == "+++" or . == ">>>";
   def is_fold: test("^(\\+\\+\\+|>>>)( |$)");
   def ends_open: is_fold or test("^##? ");
-  def is_fence: test("^ {0,3}(```|~~~)");
-  def in_code: . as $l
-    | [foreach range(0; $l | length) as $i ({in: false, out: false};
-        if ($l[$i] | is_fence) then {in: (.in | not), out: true} else {in: .in, out: .in} end;
-        .out)];'
+  def fence_open: [capture("^ {0,3}(?<f>`{3,}|~{3,})(?<rest>.*)$")
+    | select((.f | startswith("~")) or (.rest | contains("`") | not))
+    | {c: .f[0:1], n: (.f | length)}] | .[0];
+  def fence_closes($f): test("^ {0,3}" + (if $f.c == "`" then "`" else "~" end) + "{" + ($f.n | tostring) + ",}[ \\t]*$");
+  def fences: . as $l
+    | [foreach range(0; $l | length) as $i ({fence: null, at: null, out: false};
+        if .fence == null then ($l[$i] | fence_open) as $o | {fence: $o, at: $i, out: ($o != null)}
+        else .fence as $f | if ($l[$i] | fence_closes($f)) then {fence: null, at: null, out: true} else . + {out: true} end
+        end;
+        {out, open: (if .fence != null then .at else null end)})];
+  def in_code: fences | map(.out);'
 SECTION_PLACE=$SECTION_FORMS'
   def section: if $open == "true" then "## " + $name + "\n" + $body
     else "+++ ## " + $name + "\n" + $body + "\n+++" end;
@@ -213,7 +228,7 @@ linear_section() {
   card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
   in_list "$name" "$CARD_SECTIONS" ||
     die "'$name' is not a section ocnus writes. The sections are: $CARD_SECTIONS."
-  case $name in Breakdown | Findings) open=true ;; esac
+  ! in_list "$name" "$OPEN_SECTIONS" || open=true
   [ ! -t 0 ] || die "give the section's body on stdin, like: ocnus linear section $card $name <<'EOF'"
   # jq reads the body, so it is checked for before the body is.
   linear_tools
