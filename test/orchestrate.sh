@@ -368,7 +368,7 @@ case_orchestrate_prompt_says_what_the_chat_is() {
       'you record no hand-off with `ocnus task handoff`' 'you run no `sdlc-` skill' \
       'you never run `ocnus task start` or any step of the build phase' \
       'read the space as it is now, every time' 'ocnus task log {space}' 'ocnus task asks {space}' \
-      '`pull requests:` line' 'gh pr view <link> --json state,mergeable' \
+      '`pull requests:` line' 'ocnus pr view <link> --json' 'its `conflict` is `true`' \
       'a card that waits on the human' 'a card that has failed' 'a card with no agent running' \
       'a card with a pull request in conflict' \
       'Make a card only when the human asks for one' 'ocnus linear new {space}' '--team <key>' \
@@ -598,7 +598,7 @@ case_orchestrate_dashboards_prompt_says_what_the_chat_is() {
       'you never run `ocnus task start` or any step of the build phase' \
       'read every space as it is now, every time' 'ocnus task log --all' 'ocnus task asks --all' \
       "each card's and each question's line starts with its space's name" 'ocnus task log <space> <card ID>' \
-      '`pull requests:` line' 'gh pr view <link> --json state,mergeable' \
+      '`pull requests:` line' 'ocnus pr view <link> --json' 'its `conflict` is `true`' \
       'name each card that is stuck, with its space, its ID and why' \
       'a card that waits on the human' 'a card that has failed' 'a card with no agent running' \
       'a card with a pull request in conflict' \
@@ -617,6 +617,35 @@ case_orchestrate_dashboards_prompt_says_what_the_chat_is() {
   first=${text%%'Then run `ocnus linear new`'*}
   case $first in *'ask them which space'*) ;; *) fail "prompts/orchestrate-dashboard.md does not ask which space before it makes the card" ;; esac
   case $text in *'{space}'* | *'{repos}'* | *'{teams}'*) fail "prompts/orchestrate-dashboard.md has a mark of a space's prompt" ;; esac
+}
+
+# --- comments, relations and the search -------------------------------------
+
+# Each Orchestrate prompt, a space's and the Dashboard's, says how the chat
+# comments on a card, relates it to other cards and searches every card, as
+# a Brainstorm chat does and comment_relate_search_said checks: a space's
+# chat searches its space's cards, and the Dashboard's every space's.
+case_orchestrate_prompts_comment_relate_and_search() {
+  comment_relate_search_said orchestrate '{space}'
+  comment_relate_search_said orchestrate-dashboard --all
+}
+
+# The Orchestrate chat's one file says so too: a space's chat comments on a
+# card and relates it to others only when you ask, and searches every card
+# of the space, done ones too, as a Brainstorm chat does, and the
+# Dashboard's searches every space and comments and relates with no space.
+# It is read as one line, since a phrase may wrap onto the next.
+case_orchestrate_docs_say_the_chat_comments_relates_and_searches() {
+  local doc=guide/tasks/the-orchestrate-chat.md text want
+  [ -f "$ROOT/$doc" ] || { fail "there is no $doc"; return; }
+  text=$(tr '\n' ' ' < "$ROOT/$doc")
+  for want in 'It comments on a card and relates it to other cards only when you ask' \
+      'with `ocnus linear comment <card>` and `ocnus linear relate <card> <other>...`' \
+      'It searches every card of the space, done ones too, with `ocnus linear search <space> <word>...`' \
+      "\`ocnus linear search --all <word>...\`, which names each card's space" \
+      '`ocnus linear comment <card>` and `ocnus linear relate <card> <other>...`, which need no space'; do
+    case $text in *"$want"*) ;; *) fail "$doc does not say '$want'" ;; esac
+  done
 }
 
 # --- sessions and answers ---------------------------------------------------
