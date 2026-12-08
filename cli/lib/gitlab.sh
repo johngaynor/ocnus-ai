@@ -103,13 +103,14 @@ gitlab_cli() { command -v glab >/dev/null 2>&1; }
 
 # A worktree's project on GitLab, from the URL of its origin as git keeps
 # it, before any url.<base>.insteadOf rewrites it, on gitlab.com or on a
-# GitLab of your own: https://<host>[:<port>]/<path>, git@<host>:<path> or
+# GitLab of your own: https://<host>[:<port>]/<path>, or http:// for a GitLab
+# served over plain http, git@<host>:<path> or
 # ssh://git@<host>[:<port>]/<path>, each with or without .git, where the path
 # is the project's full path, which may hold subgroups, as group/sub/project.
 # It sets GITLAB_PATH and FORGE_REPO to the path (forge_repo), and
-# GITLAB_REPO_HOST to the host, in lower case, with the port of an https
-# origin, which is where GitLab's API is, but without an SSH origin's, which
-# is the port of GitLab's SSH alone. It fails with why in GITLAB_WHY and
+# GITLAB_REPO_HOST to the host, in lower case, with the port of an https or
+# http origin, which is where GitLab's API is, but without an SSH origin's,
+# which is the port of GitLab's SSH alone. It fails with why in GITLAB_WHY and
 # FORGE_WHY: the worktree has no origin, or its origin is not on GitLab, as
 # one on github.com.
 #   gitlab_repo <worktree>
@@ -138,10 +139,10 @@ gitlab_repo() {
 #   gitlab_origin <URL>
 GITLAB_ORIGIN_HOST='' GITLAB_ORIGIN_PATH=''
 gitlab_origin() {
-  local https='^https://([^/@[:space:]]+)/([^[:space:]]+)$' ssh='^ssh://git@([^/@[:space:]]+)/([^[:space:]]+)$'
+  local web='^https?://([^/@[:space:]]+)/([^[:space:]]+)$' ssh='^ssh://git@([^/@[:space:]]+)/([^[:space:]]+)$'
   local scp='^git@([^/:@[:space:]]+):([^[:space:]]+)$' where path
   GITLAB_ORIGIN_HOST='' GITLAB_ORIGIN_PATH=''
-  if [[ $1 =~ $https ]]; then
+  if [[ $1 =~ $web ]]; then
     where=${BASH_REMATCH[1]} path=${BASH_REMATCH[2]}
   elif [[ $1 =~ $ssh ]]; then
     where=${BASH_REMATCH[1]} path=${BASH_REMATCH[2]}
@@ -473,22 +474,24 @@ gitlab_landed() {
 }
 
 # A merge request's URL, https://<host>[:<port>]/<path>/-/merge_requests/<iid>,
-# on gitlab.com or on a GitLab of your own: GITLAB_PULL_HOST is its host, in
-# lower case, with its port (gitlab_host_at), which every operation that
-# takes the URL asks, GITLAB_PULL_PATH and FORGE_PULL_REPO are the project's
-# full path, and GITLAB_PULL_IID and FORGE_PULL_NUMBER its iid, its number
-# in the project (forge_pull). It fails for any other URL.
+# or http:// on a GitLab served over plain http, whose merge requests' links
+# GitLab gives so, on gitlab.com or on a GitLab of your own:
+# GITLAB_PULL_SCHEME is https or http, GITLAB_PULL_HOST its host, in lower
+# case, with its port (gitlab_host_at), which every operation that takes the
+# URL asks, GITLAB_PULL_PATH and FORGE_PULL_REPO the project's full path,
+# and GITLAB_PULL_IID and FORGE_PULL_NUMBER its iid, its number in the
+# project (forge_pull). It fails for any other URL.
 #   gitlab_pull <URL>
-GITLAB_PULL_HOST='' GITLAB_PULL_PATH='' GITLAB_PULL_IID=''
+GITLAB_PULL_SCHEME='' GITLAB_PULL_HOST='' GITLAB_PULL_PATH='' GITLAB_PULL_IID=''
 gitlab_pull() {
-  local re='^https://([^/@[:space:]]+)/([^[:space:]]+)/-/merge_requests/([0123456789]+)$' where path iid
-  GITLAB_PULL_HOST='' GITLAB_PULL_PATH='' GITLAB_PULL_IID='' FORGE_PULL_REPO='' FORGE_PULL_NUMBER=''
+  local re='^(https?)://([^/@[:space:]]+)/([^[:space:]]+)/-/merge_requests/([0123456789]+)$' scheme where path iid
+  GITLAB_PULL_SCHEME='' GITLAB_PULL_HOST='' GITLAB_PULL_PATH='' GITLAB_PULL_IID='' FORGE_PULL_REPO='' FORGE_PULL_NUMBER=''
   [[ $1 =~ $re ]] || return 1
   # Kept before gitlab_path_ok, whose own match sets BASH_REMATCH again.
-  where=${BASH_REMATCH[1]} path=${BASH_REMATCH[2]} iid=${BASH_REMATCH[3]}
+  scheme=${BASH_REMATCH[1]} where=${BASH_REMATCH[2]} path=${BASH_REMATCH[3]} iid=${BASH_REMATCH[4]}
   gitlab_host_at "$where" || return 1
   gitlab_path_ok "$path" || return 1
-  GITLAB_PULL_HOST=$GITLAB_AT GITLAB_PULL_PATH=$path GITLAB_PULL_IID=$iid
+  GITLAB_PULL_SCHEME=$scheme GITLAB_PULL_HOST=$GITLAB_AT GITLAB_PULL_PATH=$path GITLAB_PULL_IID=$iid
   FORGE_PULL_REPO=$GITLAB_PULL_PATH FORGE_PULL_NUMBER=$GITLAB_PULL_IID
 }
 
@@ -706,14 +709,14 @@ gitlab_view() {
 }
 
 # A merge request's diff, as git makes a patch, by `glab mr diff --raw` of
-# its project, named by its whole URL on the link's host, which is how glab
-# mr takes a host, so that its subgroups are read as GitLab has them
-# (forge_diff).
+# its project, named by its whole URL on the link's host, with the link's
+# scheme, which is how glab mr takes a host, so that its subgroups are read
+# as GitLab has them (forge_diff).
 #   gitlab_diff <URL>
 gitlab_diff() {
   FORGE_WHY=''
   gitlab_pull "$1" || { FORGE_WHY="$1 is not a merge request on GitLab"; return 1; }
-  gitlab_glab --print "$GITLAB_PULL_HOST" mr diff "$GITLAB_PULL_IID" --repo "https://$GITLAB_PULL_HOST/$GITLAB_PULL_PATH" --raw
+  gitlab_glab --print "$GITLAB_PULL_HOST" mr diff "$GITLAB_PULL_IID" --repo "$GITLAB_PULL_SCHEME://$GITLAB_PULL_HOST/$GITLAB_PULL_PATH" --raw
 }
 
 # Close a merge request without merging it, by mergeRequestUpdate with

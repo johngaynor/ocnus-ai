@@ -36,10 +36,11 @@ Whatever GitLab could not answer, the watch marks no merge request as merged or 
 
 A self-managed GitLab, at a host of its own, works as gitlab.com does.
 ocnus takes each repo's GitLab from the host in its `origin`, as `https://gitlab.example.com/team/api.git`, `git@gitlab.example.com:team/api.git` or `ssh://git@gitlab.example.com:2222/team/api.git`, so one install can hold repos on gitlab.com and on GitLabs of your own.
-An `https` origin's port is kept, since GitLab's API is there, and an SSH origin's is not, since it is the port of GitLab's SSH alone.
+An `https` or `http` origin's port is kept, since GitLab's API is there, and an SSH origin's is not, since it is the port of GitLab's SSH alone.
+A GitLab served over plain `http` works too, with an `http://` origin or one over SSH, and its merge requests' `http://` links are taken as GitLab gives them.
 ocnus's watch asks each host in calls of its own, and `ocnus pr` asks the host of the repo or the link it is given.
 
-Sign `glab` in to each host with `glab auth login --hostname <its host>`, as `glab auth login --hostname gitlab.example.com`.
+Sign `glab` in to each host with `glab auth login --hostname <its host>`, as `glab auth login --hostname gitlab.example.com`, adding `--api-protocol http` for a GitLab served over `http`.
 `glab` keeps a sign-in for each host, so with one host signed out, only its repos' lines fail, and the rest are asked about as usual.
 `ocnus pr check`, the watch and `ocnus status` name that host and that command then.
 

@@ -461,6 +461,54 @@ mr diff 1 --repo https://gitlab.example.com/team/sub/api --raw
   [ "$(gh_count)" = 0 ] || fail "asked GitHub with the forge on GitLab: $(gh_calls)"
 }
 
+# With the forge on GitLab, a GitLab of your own that serves its pages over
+# plain http works as one over https: an origin on it, http:// or over SSH,
+# names its host, and a merge request's link there starts http://. pr check
+# asks that host once for both repos. pr open prints the link GitLab gives,
+# and run again finds that merge request and updates it, rather than
+# failing or opening a second. pr view, diff and close take the link, diff
+# naming the project by an http:// URL.
+case_pr_commands_on_a_gitlab_served_over_http() {
+  watch_demo api web
+  gitlab_repos api web
+  on_gitlab "$HOME/Dev/api" git@gitlab.internal:team/api.git
+  on_gitlab "$HOME/Dev/web" http://gitlab.internal/team/web.git
+  glab_http_at gitlab.internal
+  local out body=$TMP/body.md url=http://gitlab.internal/team/api/-/merge_requests/1
+  out=$("$E" pr check demo ABC-1 2>&1) || fail "pr check exited non-zero: $out"
+  [ "$out" = "forge      GitLab, glab is signed in
+api        team/api, default branch main
+web        team/web, default branch main" ] || fail "pr check printed: $out"
+  [ "$(glab_calls)" = '--hostname gitlab.internal api user
+--hostname gitlab.internal api version
+--hostname gitlab.internal graphql default team/api
+--hostname gitlab.internal graphql default team/web' ] ||
+    fail "pr check did not ask the one host of both origins: $(glab_calls)"
+
+  printf '%s\n' 'Builds ABC-1.' > "$body"
+  out=$("$E" pr open demo ABC-1 api --base main --title 'feat: x' --body-file "$body" 2>&1) ||
+    fail "pr open exited non-zero: $out"
+  [ "$out" = "$url" ] || fail "pr open did not print the http:// link GitLab gave: $out"
+  glab_reset_calls
+  out=$("$E" pr open demo ABC-1 api --base main --title 'feat: y' --body-file "$body" 2>&1) ||
+    fail "pr open of a branch with an open merge request exited non-zero: $out"
+  [ "$out" = "$url" ] || fail "pr open did not print the open merge request's link: $out"
+  [ "$(glab_calls)" = '--hostname gitlab.internal graphql newest team/api:feat/abc-1-x:opened
+--hostname gitlab.internal graphql update team/api!1' ] || fail "pr open did not update the open merge request: $(glab_calls)"
+
+  glab_reset_calls
+  out=$("$E" pr view "$url" --json 2>&1) || fail "pr view exited non-zero: $out"
+  [ "$(jq -r '.url + " " + .title' <<< "$out")" = "$url feat: y" ] || fail "pr view --json gave: $out"
+  printf '%s\n' 'diff --git a/x b/x' > "$TMP/glab/gitlab.internal_team_api/1.diff"
+  out=$("$E" pr diff "$url" 2>&1) || fail "pr diff exited non-zero: $out"
+  [ "$out" = 'diff --git a/x b/x' ] || fail "pr diff printed: $out"
+  out=$("$E" pr close "$url" 2>&1) || fail "pr close exited non-zero: $out"
+  [ "$(glab_calls)" = '--hostname gitlab.internal graphql view team/api!1
+mr diff 1 --repo http://gitlab.internal/team/api --raw
+--hostname gitlab.internal graphql close team/api!1' ] ||
+    fail "pr view, diff and close did not ask the link's host: $(glab_calls)"
+}
+
 # With the forge on GitLab, pr check asks whether glab is signed in to each
 # host its worktrees' origins name, each once, before it asks about any
 # project. With a GitLab of your own signed out, it stops, exiting 1, naming

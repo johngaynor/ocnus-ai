@@ -1196,6 +1196,28 @@ case_task_merges_records_a_merge_on_a_gitlab_of_your_own() {
     fail "did not ask the GitLab of the repo's origin alone: $(glab_calls)"
 }
 
+# With the forge on GitLab, a card in a repo whose origin is on a GitLab of
+# your own served over plain http, http://gitlab.internal/team/api.git, is
+# asked about at that host, and its merge request's http:// link is read as
+# GitLab gives it: task log names one in conflict by its short name.
+case_task_merges_reads_a_gitlab_served_over_http() {
+  gitlab_demo api
+  herdr_as stopped
+  on_gitlab "$HOME/Dev/api" http://gitlab.internal/team/api.git
+  local out url=http://gitlab.internal/team/api/-/merge_requests/7
+  glab_reset
+  glab_http_at gitlab.internal
+  glab_answers gitlab.internal_team_api "$(mr_answer opened "$url" 600 true SUCCESS)"
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "exited $MERGES_CODE: $MERGES_OUT"
+  abc1_saw "conflict $url" 'in conflict, on a GitLab served over http'
+  [ "$(glab_calls)" = '--hostname gitlab.internal graphql team/api:feat/abc-1-x' ] ||
+    fail "did not ask the host of the http:// origin: $(glab_calls)"
+  out=$("$E" task log demo 2>&1)
+  grep -Eq '^ABC-1 +team/api!7 in conflict, no agent running +for ' <<<"$out" ||
+    fail "task log does not name the merge request in conflict by its short name: $out"
+}
+
 # With the forge on GitLab, worktrees on gitlab.com and on a GitLab of your
 # own are asked in a call for each host: gitlab.com's as it always was, and
 # the other's with --hostname. With that host refusing glab's token, its

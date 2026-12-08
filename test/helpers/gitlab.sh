@@ -13,8 +13,9 @@
 # name its project by a URL there: one that names none is refused, as no
 # case means it. What a host says of itself is in $TMP/glab/hosts/<host>:
 # whether it refuses glab's token (glab_signed_out), its version
-# (glab_version_at), and whether it is too old for the fields ocnus asks for
-# (glab_old_at).
+# (glab_version_at), whether it is too old for the fields ocnus asks for
+# (glab_old_at), and whether it serves its pages over http, so that each
+# merge request's webUrl starts http:// (glab_http_at).
 #
 # `glab api --hostname <host> graphql -f query=<query>` with each
 # variable as -f <name>=<text>, or -F <name>=@<file> to read one from a
@@ -73,7 +74,8 @@
 # glab_version_at says otherwise, or, for a host that refuses glab's token
 # (glab_signed_out), each fails as GitLab refuses a call with no token: 401
 # Unauthorized (HTTP 401). `glab mr diff <iid> --repo https://<host>/<path>
-# --raw` prints what $TMP/glab/<key>/<iid>.diff says, and fails without it.
+# --raw`, or an http:// URL, prints what $TMP/glab/<key>/<iid>.diff says,
+# and fails without it.
 # Any other command is logged as it is, and fails.
 stub_glab() {
   mkdir -p "$TMP/glab"
@@ -132,10 +134,10 @@ set -- "${args[@]+"${args[@]}"}"
 if [ "${1:-} ${2:-}" = 'mr diff' ] && [ "$#" = 6 ] && [ "$4 $6" = '--repo --raw' ]; then
   printf '%s\n' "$*" >> "$TMP/glab-calls.log"
   case $5 in
-    https://*/*) ;;
+    https://*/* | http://*/*) ;;
     *) echo "glab stand-in: mr diff names no project by its URL: $5" >&2; exit 2 ;;
   esac
-  where=${5#https://}
+  where=${5#*://}
   f=$TMP/glab/$(key_of "${where%%/*}" "${where#*/}")/$3.diff
   [ -f "$f" ] || { echo 'glab: 404 Not found' >&2; exit 1; }
   cat "$f"
@@ -145,8 +147,11 @@ fi
 [ -n "$host" ] || { echo "glab stand-in: no --hostname in: $*" >&2; exit 2; }
 # What the host says of itself, and what goes before each line of the log
 # for a host but gitlab.com.
-at=$TMP/glab/hosts/$host on=''
+at=$TMP/glab/hosts/$host on='' web=https
 [ "$host" = gitlab.com ] || on="--hostname $host "
+# How the host's links start: https://, or http:// for one that serves its
+# pages so.
+[ ! -f "$at/http" ] || web=http
 logged() { printf '%s%s\n' "$on" "$*" >> "$TMP/glab-calls.log"; }
 # Fail as GitLab does when the host refuses glab's token, or is too old for a
 # field the query names.
@@ -242,7 +247,7 @@ case $query in
       exit 0
     fi
     n=$(latest "$key" | jq '[.[].webUrl | capture("/merge_requests/(?<n>[0-9]+)$").n | tonumber] | (max // 0) + 1')
-    url=https://$host/$path/-/merge_requests/$n
+    url=$web://$host/$path/-/merge_requests/$n
     change "$key" '. + [{webUrl: $u, state: "opened", createdAt: (now | todate), sourceBranch: $s,
         targetBranch: $t, title: $title, description: $d}]' \
       --arg u "$url" --arg s "$source" --arg t "$target" --arg title "$title" --arg d "$body"
@@ -251,7 +256,7 @@ case $query in
     ;;
   *mergeRequestUpdate*)
     path=$(var_named projectPath) iid=$(var_named iid)
-    key=$(key_of "$host" "$path") url=https://$host/$path/-/merge_requests/$iid
+    key=$(key_of "$host" "$path") url=$web://$host/$path/-/merge_requests/$iid
     case $query in
       *'state: CLOSED'*)
         logged "graphql close $path!$iid"
@@ -354,7 +359,7 @@ case $query in
     iid=$(var_named 'mergeRequest\(iid')
     logged "graphql view $path!$iid"
     host_refuses
-    latest "$key" | jq -c --arg u "https://$host/$path/-/merge_requests/$iid" --arg id "head-of-$key-$iid" \
+    latest "$key" | jq -c --arg u "$web://$host/$path/-/merge_requests/$iid" --arg id "head-of-$key-$iid" \
       --argjson unknown "$unknown" \
       'if $unknown then {data: {project: null}} else
         {data: {project: {mergeRequest: (first(.[] | select(.webUrl == $u)) // null
@@ -463,6 +468,11 @@ glab_version_at() { mkdir -p "$TMP/glab/hosts/$1"; printf '%s\n' "$2" > "$TMP/gl
 # not have, once it is logged.
 #   glab_old_at <host>
 glab_old_at() { mkdir -p "$TMP/glab/hosts/$1"; : > "$TMP/glab/hosts/$1/old"; }
+
+# The GitLab at the host $1 serves its pages over plain http, so that each
+# merge request it makes or gives has a webUrl that starts http://.
+#   glab_http_at <host>
+glab_http_at() { mkdir -p "$TMP/glab/hosts/$1"; : > "$TMP/glab/hosts/$1/http"; }
 
 # GitLab cannot find the project of the key $1 when asked for its default
 # branch, a branch's newest merge request, or one merge request.
