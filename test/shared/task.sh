@@ -380,7 +380,8 @@ close_order() {
 
 # The hc run that started `task close` for the card $1, as a JSON list, or
 # nothing: the one for its write-up or research session, or, with build as
-# $2, the one for its build session (close_name).
+# $2, the one for its build session, or, with a question's id as $3, the one
+# that parks the card for that question (close_name).
 close_run() { grep -F "\"$(close_name "$@")\"" "$TMP/hc-runs.jsonl" 2>/dev/null; }
 
 # --- tasks: watching the pull requests --------------------------------------
