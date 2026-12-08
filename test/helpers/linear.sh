@@ -104,14 +104,16 @@ linear_status_at() { echo "$2" > "$TMP/linear/$1.status"; }
 linear_gone_from() { echo "$1" > "$TMP/linear/exit-from"; }
 
 # Linear's answer when asked for one card: the card $1, titled $2, with $3 as
-# its label in the Type group, or with no labels when $3 is empty, and $4 as
-# the card it was sliced from, or no parent when $4 is left out. The title
-# goes into the JSON as it is, so keep quotes and backslashes out of it.
+# its label in the Type group, or none there when $3 is empty, $4 as the card
+# it was sliced from, or no parent when $4 is empty or left out, and $5 as its
+# label in the Flow group, or none there when $5 is left out. The title goes
+# into the JSON as it is, so keep quotes and backslashes out of it.
 card_answer() {
-  local labels='[]' parent=null
-  [ -z "${3:-}" ] || labels="[{\"name\":\"$3\",\"parent\":{\"name\":\"Type\"}}]"
+  local labels='' parent=null
+  [ -z "${3:-}" ] || labels="{\"name\":\"$3\",\"parent\":{\"name\":\"Type\"}}"
+  [ -z "${5:-}" ] || labels="${labels:+$labels,}{\"name\":\"$5\",\"parent\":{\"name\":\"Flow\"}}"
   [ -z "${4:-}" ] || parent="{\"identifier\":\"$4\"}"
-  printf '{"data":{"issues":{"nodes":[{"identifier":"%s","title":"%s","labels":{"nodes":%s},"parent":%s}]}}}' \
+  printf '{"data":{"issues":{"nodes":[{"identifier":"%s","title":"%s","labels":{"nodes":[%s]},"parent":%s}]}}}' \
     "$1" "$2" "$labels" "$parent"
 }
 # Linear's answer when it has no such card.
