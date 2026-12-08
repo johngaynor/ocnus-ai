@@ -101,20 +101,272 @@ case_linear_edit_changes_the_title_and_the_description() {
 $EDIT_URL" ] || fail "did not say what changed: $out"
 }
 
-# The command changes any card it is given, whatever its status and its
-# sections: it asks Linear for neither, and a card in In Progress with a
-# Specification is changed like any other. Only the chats' prompts keep them
-# to cards not yet written up. The change names no field but the title, so
-# the card's status, labels and the rest stay as they are.
+# The command changes any card it is given, whatever its status: it asks
+# Linear for none, and a card in In Progress with a Specification is changed
+# like any other. It reads the card's description, to keep its sections, but
+# a change of title alone sends no field but the title, so the card's status,
+# labels, description and the rest stay as they are. The question it asks is
+# within what Linear allows one to cost (question_cost).
 case_linear_edit_changes_a_card_in_any_status() {
+  local query cost
   saved_key; stub_linear
   linear_answers "$(edit_read '. + {state: {name: "In Progress", type: "started"},
       description: "+++ ## Specification\n**Why:** A manager can download the order list.\n+++"}')" \
     "$(edit_saved "$EDIT_NEW_TITLE" "$ORIGINAL")"
   out=$("$E" linear edit ABC-122 --title "$EDIT_NEW_TITLE" 2>&1 < /dev/null) || fail "linear edit exited non-zero: $out"
-  ! sent_body 1 | jq -r .query | grep -Eq 'state|description' ||
-    fail "asked Linear for the card's status or description: $(sent_body 1 | jq -r .query)"
+  query=$(sent_body 1 | jq -r .query)
+  ! grep -q state <<< "$query" || fail "asked Linear for the card's status: $query"
+  grep -q description <<< "$query" || fail "did not ask Linear for the card's description, to keep its sections: $query"
   [ "$(edit_sent | jq -c '.input | keys')" = '["title"]' ] || fail "sent more than the title: $(edit_sent)"
+  if ! cost=$(sent_body 1 | question_cost 2>&1); then
+    fail "could not count what the question costs: $cost"
+  elif [ "$cost" -gt 10000 ]; then
+    fail "the question costs $cost points, over Linear's cap of 10000"
+  fi
+}
+
+# --- keeping a card's sections ----------------------------------------------
+
+# A card that has been written up, as Linear keeps it: the text above its
+# sections, which shows a fold in a code block, the card's text and no
+# section, then its Specification and Plan, folded, and its open Breakdown,
+# with a line that ends with \r, as Linear's copy may.
+EDIT_ABOVE='Managers keep asking for the order list.
+
+```
++++ ## Plan
+```'
+EDIT_WRITTEN=$'+++ ## Specification\r
+**Why:** A manager can download the order list.
++++
+
++++ ## Plan
+**Approach:** A button on the orders page.
++++
+
+## Breakdown
+
+One piece.'
+# The new text above the sections, as the chat gives it.
+EDIT_NEW_ABOVE='Managers keep asking for the order list, as a CSV or an Excel file.'
+# Linear's answer when the written-up card is read, in status In Progress.
+edit_read_written() {
+  edit_read '. + {state: {name: "In Progress", type: "started"}}' |
+    jq -c --arg d "$EDIT_ABOVE
+
+$EDIT_WRITTEN" '.data.issues.nodes[0].description = $d'
+}
+
+# A description change to a written-up card takes the place of the text
+# above its first section alone, a fold in a code block being the card's
+# text: the Specification, the Plan and the Breakdown below it are sent back
+# word for word, \r and all. Linear's copy may drop the \r, which leaves
+# them as they were. It says the description changed and the sections were
+# kept, then the link, and with the title too, both.
+case_linear_edit_keeps_the_cards_sections() {
+  local want
+  saved_key; stub_linear
+  want="$EDIT_NEW_ABOVE
+
+$EDIT_WRITTEN"
+  linear_answers "$(edit_read_written)" "$(edit_saved "$EDIT_TITLE" "$(printf '%s' "$want" | tr -d '\r')")"
+  out=$(printf '\n%s\n\n' "$EDIT_NEW_ABOVE" | "$E" linear edit ABC-122 --description 2>"$TMP/err") ||
+    fail "linear edit exited non-zero: $(cat "$TMP/err")"
+  [ "$(edit_sent)" = "$(jq -cn --arg d "$want" '{id: "uuid-122", input: {description: $d}}')" ] ||
+    fail "did not send the new text above the card's sections, with the sections as they were: $(edit_sent)"
+  [ "$out" = "Changed ABC-122's description, and kept its sections as they were
+$EDIT_URL" ] || fail "did not say what changed: $out"
+  [ ! -s "$TMP/err" ] || fail "said something on stderr: $(cat "$TMP/err")"
+  fresh_answers "$(edit_read_written)" "$(edit_saved "$EDIT_NEW_TITLE" "$want")"
+  out=$(printf '%s\n' "$EDIT_NEW_ABOVE" | "$E" linear edit ABC-122 --title "$EDIT_NEW_TITLE" --description 2>&1) ||
+    fail "linear edit with a title exited non-zero: $out"
+  [ "$(edit_sent)" = "$(jq -cn --arg t "$EDIT_NEW_TITLE" --arg d "$want" '{id: "uuid-122", input: {title: $t, description: $d}}')" ] ||
+    fail "did not send the new title, and the new text above the sections with them: $(edit_sent)"
+  [ "$out" = "Changed ABC-122's title and description (the title was: $EDIT_TITLE), and kept its sections as they were
+$EDIT_URL" ] || fail "did not say what changed: $out"
+}
+
+# A card whose sections are written as >>>, as Linear's own tools show them,
+# keeps them as well.
+case_linear_edit_keeps_sections_written_as_its_own_tools_show_them() {
+  local written want
+  saved_key; stub_linear
+  written=$(printf '%s' "$EDIT_WRITTEN" | tr -d '\r' | sed 's/^+++/>>>/')
+  want="$EDIT_NEW_ABOVE
+
+$written"
+  linear_answers "$(edit_read | jq -c --arg d "$EDIT_ABOVE
+
+$written" '.data.issues.nodes[0].description = $d')" "$(edit_saved "$EDIT_TITLE" "$want")"
+  out=$(printf '%s\n' "$EDIT_NEW_ABOVE" | "$E" linear edit ABC-122 --description 2>&1) ||
+    fail "linear edit exited non-zero: $out"
+  [ "$(edit_sent | jq -r .input.description)" = "$want" ] ||
+    fail "did not keep the sections written as >>>: $(edit_sent)"
+}
+
+# What Linear saved is read back: when its copy has lost a section, folded or
+# open, it says which, and when its sections are not as they were, it says
+# that, each with what to look at, and prints nothing on stdout.
+case_linear_edit_says_when_linear_loses_a_section() {
+  local sent
+  saved_key; stub_linear
+  sent="$EDIT_BODY
+
+$EDIT_WRITTEN"
+  linear_answers "$(edit_read_written)" "$(edit_saved "$EDIT_TITLE" "${sent%%+++ ## Plan*}")"
+  edit_fails 'a Plan Linear lost' "*Linear changed ABC-122's description, but its copy has lost the card's Plan*Look at the card in Linear*" \
+    --description
+  fresh_answers "$(edit_read_written)" "$(edit_saved "$EDIT_TITLE" "$EDIT_NEW_ABOVE")"
+  edit_fails 'every section lost' "*but its copy has lost the card's Specification, Plan and Breakdown,*" --description
+  fresh_answers "$(edit_read_written)" "$(edit_saved "$EDIT_TITLE" "${sent%%## Breakdown*}")"
+  edit_fails 'the Breakdown lost' "*but its copy has lost the card's Breakdown,*" --description
+  fresh_answers "$(edit_read_written)" "$(edit_saved "$EDIT_TITLE" "${sent/One piece./Two pieces.}")"
+  edit_fails 'a section changed' "*Linear changed ABC-122's description, but its copy does not have the card's sections as they were*Look at the card in Linear*" \
+    --description
+}
+
+# A new description with a section's heading in it, which would put that
+# section on the card twice, or with a code block it does not close, which
+# would hide the sections below it, changes nothing on a card with sections,
+# and says why: Linear is asked for the card alone. A section's heading in a
+# code block the text closes is the card's text, and is sent.
+case_linear_edit_refuses_a_description_that_would_change_the_sections() {
+  local heading
+  saved_key; stub_linear
+  linear_answers "$(edit_read_written)"
+  out=$(printf '%s\n\n%s\n' "$EDIT_NEW_ABOVE" "$EDIT_WRITTEN" | "$E" linear edit ABC-122 --description 2>&1) &&
+    fail "changed a card to a description with its sections twice: $out"
+  case $out in *"the new description has a section's heading, +++ ## Specification"*"Give only the text above ABC-122's sections"*'Nothing was changed'*) ;;
+    *) fail "did not say the new description has a section's heading: $out" ;; esac
+  # An open section's heading, as linear section finds it, and one written
+  # in any way Markdown reads as that heading, which Linear may tidy into it:
+  # with blank space around it or inside it, up to three spaces in, or with
+  # a closing run of #.
+  for heading in '## Breakdown' '## Findings' '+++ ## Specification ' '  >>>  ## Plan' '   ## Breakdown' \
+      '## Breakdown ##' '## Findings #' '+++ ## Plan ##'; do
+    fresh_answers "$(edit_read_written)"
+    out=$(printf '%s\n\n%s\n\nTwo pieces.\n' "$EDIT_NEW_ABOVE" "$heading" | "$E" linear edit ABC-122 --description 2>&1) &&
+      fail "changed a card to a description with the heading '$heading': $out"
+    case $out in *"the new description has a section's heading, $heading."*'Nothing was changed'*) ;;
+      *) fail "did not say the new description has the heading '$heading': $out" ;; esac
+    [ "$(curl_count)" = 1 ] || fail "changed the card with the heading '$heading': $(curl_calls)"
+  done
+  # The name of an open section underlined with dashes, which Markdown reads
+  # as its heading too.
+  fresh_answers "$(edit_read_written)"
+  out=$(printf '%s\n\nBreakdown\n---------\n\nTwo pieces.\n' "$EDIT_NEW_ABOVE" | "$E" linear edit ABC-122 --description 2>&1) &&
+    fail "changed a card to a description with the Breakdown's name underlined: $out"
+  case $out in *"the new description has a section's heading, Breakdown, underlined."*'Nothing was changed'*) ;;
+    *) fail "did not say the new description has the Breakdown's name underlined: $out" ;; esac
+  [ "$(curl_count)" = 1 ] || fail "changed the card with the Breakdown's name underlined: $(curl_calls)"
+  fresh_answers "$(edit_read_written)"
+  out=$(printf '%s\n\n```\nnpm test\n' "$EDIT_NEW_ABOVE" | "$E" linear edit ABC-122 --description 2>&1) &&
+    fail "changed a card to a description with a code block it does not close: $out"
+  case $out in *"the new description opens a code block it does not close, which would hide ABC-122's sections"*'Nothing was changed'*) ;;
+    *) fail "did not say the new description opens a code block it does not close: $out" ;; esac
+  [ "$(curl_count)" = 1 ] || fail "changed the card with a code block it does not close: $(curl_calls)"
+  # A block opened with three backticks closes only on backticks: tildes are
+  # its text, so the sections below would be in it.
+  fresh_answers "$(edit_read_written)"
+  out=$(printf '%s\n\n```\nnpm test\n~~~\n' "$EDIT_NEW_ABOVE" | "$E" linear edit ABC-122 --description 2>&1) &&
+    fail "changed a card to a description whose code block a fence of tildes does not close: $out"
+  case $out in *"opens a code block it does not close"*) ;; *) fail "did not say a fence of tildes leaves it open: $out" ;; esac
+  [ "$(curl_count)" = 1 ] || fail "changed the card with a code block tildes do not close: $(curl_calls)"
+  # A closed block that shows a fence of the other kind is the card's text,
+  # and so is a section's heading in a code block the text closes.
+  fresh_answers "$(edit_read_written)" "$(edit_saved "$EDIT_TITLE" "$(printf '%s\n\n~~~\n```\n~~~' "$EDIT_NEW_ABOVE")
+
+$EDIT_WRITTEN")"
+  out=$(printf '%s\n\n~~~\n```\n~~~\n' "$EDIT_NEW_ABOVE" | "$E" linear edit ABC-122 --description 2>&1) ||
+    fail "refused a closed block that shows a fence of the other kind: $out"
+  fresh_answers "$(edit_read_written)" "$(edit_saved "$EDIT_TITLE" "$EDIT_ABOVE
+
+$EDIT_WRITTEN")"
+  out=$(printf '%s\n' "$EDIT_ABOVE" | "$E" linear edit ABC-122 --description 2>&1) ||
+    fail "refused a section's heading in a code block the text closes: $out"
+  # Lines four spaces in are a code block, which Markdown never reads as a
+  # heading, and neither is a section's name with something else after it.
+  for above in "$(printf 'The form a card skill writes:\n\n    +++ ## Specification\n    ...\n    +++')" \
+      "$(printf 'How to split it:\n\n    ## Breakdown')" "$(printf '## Breakdown of the costs\n\nBreakdown: two pieces')"; do
+    fresh_answers "$(edit_read_written)" "$(edit_saved "$EDIT_TITLE" "$above
+
+$EDIT_WRITTEN")"
+    out=$(printf '%s\n' "$above" | "$E" linear edit ABC-122 --description 2>&1) ||
+      fail "refused a line Markdown reads as no section's heading: $out"
+  done
+}
+
+# The card's own text above its sections may show a fence line in a code
+# block, as a block of four backticks holding a line of three does, or a
+# block of backticks holding a line of tildes: a block closes only on a fence
+# of its own character, at least as long, as CommonMark has it, so the
+# sections below are found, and kept. A card whose first section is its open
+# Breakdown keeps it too.
+case_linear_edit_finds_the_sections_below_a_code_block_showing_a_fence() {
+  local above want
+  saved_key; stub_linear
+  want="$EDIT_NEW_ABOVE
+
+$EDIT_WRITTEN"
+  for above in "$(printf 'The docs open each example with a fence:\n\n````\n```sh\n````')" \
+      "$(printf 'A fence of tildes:\n\n```\n~~~\n```')"; do
+    fresh_answers "$(edit_read | jq -c --arg d "$above
+
+$EDIT_WRITTEN" '.data.issues.nodes[0].description = $d')" "$(edit_saved "$EDIT_TITLE" "$want")"
+    out=$(printf '%s\n' "$EDIT_NEW_ABOVE" | "$E" linear edit ABC-122 --description 2>&1) ||
+      fail "linear edit exited non-zero below a code block showing a fence: $out"
+    [ "$(edit_sent | jq -r .input.description)" = "$want" ] ||
+      fail "did not keep the sections below a code block showing a fence: $(edit_sent)"
+    case $out in *'and kept its sections as they were'*) ;; *) fail "did not say it kept the sections: $out" ;; esac
+  done
+  want="$EDIT_NEW_ABOVE
+
+## Breakdown
+
+One piece."
+  fresh_answers "$(edit_read | jq -c '.data.issues.nodes[0].description = "Intro.\n\n## Breakdown\n\nOne piece."')" \
+    "$(edit_saved "$EDIT_TITLE" "$want")"
+  out=$(printf '%s\n' "$EDIT_NEW_ABOVE" | "$E" linear edit ABC-122 --description 2>&1) || fail "linear edit exited non-zero: $out"
+  [ "$(edit_sent | jq -r .input.description)" = "$want" ] || fail "did not keep an open Breakdown: $(edit_sent)"
+}
+
+# A card whose description has a code block never closed, with a section's
+# heading in it, may have its sections there: it changes nothing, and says
+# why, rather than take the place of the whole description.
+case_linear_edit_refuses_a_card_whose_sections_a_code_block_may_hide() {
+  saved_key; stub_linear
+  linear_answers "$(edit_read | jq -c --arg d "$(printf 'Intro.\n\n```\nnpm test')
+
+$EDIT_WRITTEN" '.data.issues.nodes[0].description = $d')"
+  out=$(printf '%s\n' "$EDIT_NEW_ABOVE" | "$E" linear edit ABC-122 --description 2>&1) &&
+    fail "changed a card whose sections a code block never closed may hide: $out"
+  case $out in *"ABC-122's description has a code block that is never closed, with a section's heading in it"*'Nothing was changed'*) ;;
+    *) fail "did not say a code block never closed may hide the sections: $out" ;; esac
+  [ "$(curl_count)" = 1 ] || fail "changed the card: $(curl_calls)"
+  # A heading Markdown would read as a section's, with a closing run of #, in
+  # the block never closed, is refused the same way.
+  fresh_answers "$(edit_read | jq -c --arg d "$(printf 'Intro.\n\n```\nnpm test\n\n## Breakdown ##\n\nOne piece.')" '.data.issues.nodes[0].description = $d')"
+  out=$(printf '%s\n' "$EDIT_NEW_ABOVE" | "$E" linear edit ABC-122 --description 2>&1) &&
+    fail "changed a card whose Breakdown, with a closing run of #, a code block never closed may hide: $out"
+  case $out in *"has a code block that is never closed, with a section's heading in it"*) ;;
+    *) fail "did not say a code block never closed may hide the Breakdown: $out" ;; esac
+}
+
+# A card with no sections works as it did: the new description takes the
+# place of the whole of the one there, a section in it and all.
+case_linear_edit_takes_the_place_of_a_description_with_no_sections() {
+  saved_key; stub_linear
+  linear_answers "$(edit_read | jq -c --arg d "$ORIGINAL" '.data.issues.nodes[0].description = $d')" \
+    "$(edit_saved "$EDIT_TITLE" "$EDIT_NEW_ABOVE
+
+$EDIT_WRITTEN")"
+  out=$(printf '%s\n\n%s\n' "$EDIT_NEW_ABOVE" "$EDIT_WRITTEN" | "$E" linear edit ABC-122 --description 2>&1) ||
+    fail "linear edit exited non-zero: $out"
+  [ "$(edit_sent | jq -r .input.description)" = "$EDIT_NEW_ABOVE
+
+$EDIT_WRITTEN" ] || fail "did not send the new description whole: $(edit_sent)"
+  [ "$out" = "Changed ABC-122's description
+$EDIT_URL" ] || fail "did not say what changed: $out"
 }
 
 # With no key saved it says how to save one, and asks Linear nothing.

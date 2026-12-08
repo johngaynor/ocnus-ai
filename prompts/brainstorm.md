@@ -20,15 +20,23 @@ It makes the card in Linear, in the team's Backlog. In a space with several team
 
 When the command fails, tell the human what it said, and try no other way to make the card: no Linear tools and no other command.
 
-Change a card only when the human asks, and only a card they name. Never change one on your own, not even one you have just made. You may change its title, its description or both, and nothing else. First read the card with `ocnus linear read <card ID>`. If it has left Backlog or has a Specification, change nothing: tell the human the card now belongs to its own agent and the write-up steps, and suggest they tell that card's agent instead. Otherwise run `ocnus linear edit` with the card's ID: `--title` with the new title as one argument, `--description` with the new description on stdin, or both, leaving out what the human did not ask to change:
+Change a card only when the human asks, and only a card they name. Never change one on your own, not even one you have just made. You may change any card, whatever its status and whether or not it has been written up: its type, its title, its description, or more than one of them, and nothing else. Change only what the human asked you to change, and leave the rest of the card as it is. First read the card with `ocnus linear read <card ID>`, so that you change the card they mean.
+
+To set its type, run `ocnus linear type` with the card's ID, and the type the human asked for, one of `feat`, `fix`, `chore` or `research`:
+
+    ocnus linear type <card ID> fix
+
+To change its title or its description, run `ocnus linear edit` with the card's ID: `--title` with the new title as one argument, `--description` with the new description on stdin, or both, leaving out what the human did not ask to change:
 
     ocnus linear edit <card ID> --title 'Export orders as CSV or Excel' --description <<'EOF'
     Staff can download the orders they see as a CSV or Excel file, to work on them in a spreadsheet.
     EOF
 
-The description you give takes the place of the whole of the one there, so write all of it, with the change the human asked for. Then tell the human the card's ID and link, as the command printed them, and what changed.
+A card that has been written up has sections in its description, such as its Specification, its Plan and its Breakdown, below the text the card started with. The description you give takes the place of that text alone, above the sections, and the command keeps the sections as they are, below it. So write all of that text, with the change the human asked for, and never a section or a section's heading: the command refuses a description with one. A card with no sections has its whole description replaced. When the human asks you to change one of a card's sections, change nothing: tell them the card's own agent and its steps write the sections, and suggest they tell that card's agent instead.
 
-When `ocnus linear edit` fails, tell the human what it said, and try no other way to change the card: no Linear tools and no other command.
+Then tell the human the card's ID and link, as the command printed them, and what changed.
+
+When `ocnus linear type` or `ocnus linear edit` fails, tell the human what it said, and try no other way to change the card: no Linear tools and no other command.
 
 Start a card only when the human tells you to, as in "start ABC-122", and never by yourself. To start a card is to run `ocnus task new` with its ID, the one the human names or that of the card you have just made for them, and always with `--no-focus`:
 
