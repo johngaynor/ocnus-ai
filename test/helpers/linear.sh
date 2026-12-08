@@ -307,8 +307,11 @@ comments_sent() {
 # was given in $TMP/linear/attachment-<card>.json, in place of any kept
 # before, and a question about a card's
 # attachments with the metadata kept for that card, as attachment_answer
-# gives it, or with none. Both homes of a case ask the same stand-in, so what
-# one writes is what the other reads. A canned answer for the Nth call,
+# gives it, or with none. A question for a card, as `task pickup` asks it
+# for a research card's title, is answered with $TMP/linear/card.json, as
+# linear_holder_card leaves it, or with no such card. Both homes of a case
+# ask the same stand-in, so what one writes is what the other reads. A
+# canned answer for the Nth call,
 # $TMP/linear/N.json, is given in its place, as stub_linear gives one,
 # counting from the case's first call, or from the last linear_afresh.
 stub_linear_holder() {
@@ -340,12 +343,18 @@ case $body in
       {data: {issue: {identifier: $card, attachments: {nodes:
         [$kept[] | {url: ("https://ocnus.invalid/card/" + $card), metadata: .}]}}}}'
     ;;
+  *'issues('*)
+    if [ -f "$T/linear/card.json" ]; then cat "$T/linear/card.json"; else printf '{"data":{"issues":{"nodes":[]}}}'; fi
+    ;;
   *) printf '{"errors":[{"message":"the stand-in knows no such question"}]}' ;;
 esac
 printf '\n200'
 STUB
   chmod +x "$TMP/bin/curl"
 }
+# The card stub_linear_holder answers a question for a card with, as
+# card_answer gives it, with the same words.
+linear_holder_card() { card_answer "$@" > "$TMP/linear/card.json"; }
 # Count the stand-in's calls afresh, from its first answer again: the
 # next call is its first, for stub_linear and stub_linear_holder alike.
 linear_afresh() { rm -f "$TMP/linear/count"; }

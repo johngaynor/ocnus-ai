@@ -92,12 +92,14 @@ Usage:
                                        turn has ended, and start a fresh session there on the
                                        profile its phase has now, carrying on from its latest hand-off
   ocnus task handover <space> <card>   hand a card in its write-up phase over to another machine:
-                                       put its agent's session away once its turn ends, and write
-                                       the card's whole hand-off log into an ocnus attachment on the
-                                       card in Linear, released by this machine
+                                       put its agent's session away once its turn ends, write the
+                                       card's whole hand-off log into an ocnus attachment on the
+                                       card in Linear, released by this machine, and throw a
+                                       research card's task away
   ocnus task pickup <space> <card>     pick up a card another machine handed over: hold it here in
-                                       Linear, add its hand-offs to this machine's, and open its tab
-                                       with a fresh agent that carries on from its latest hand-off
+                                       Linear, add its hand-offs to this machine's, make a research
+                                       card's task again, and open its tab with a fresh agent that
+                                       carries on from its latest hand-off
   ocnus task finish <space> <card>     end a task whose work has merged: remove its worktrees,
                                        its branch in each repo and its folder, and close its tab
   ocnus task merges [--once | --wake]  ocnus's watch on the merges: record the merge of each card

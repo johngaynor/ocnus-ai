@@ -211,7 +211,7 @@ Moving a card from the machine it is on to another, so that its work goes on the
 `ocnus task pickup` picks it up on another machine: it holds the card there in the same attachment, adds the log to that machine's hand-offs, and opens the card's tab with a fresh agent, which carries on from the card's latest hand-off.
 The holder is the machine the attachment names, by the name `ocnus install` gives each machine: the one that holds the card, or the one that released it last.
 A machine that has handed a card over keeps a row of the card's own, its handover, and leaves the card alone from then on, until it picks the card up again.
-For now only a card in its write-up phase is handed over.
+For now only a card in its write-up phase is handed over, a research card among them, whose task is thrown away on the machine that hands it over and made again, from the default branches, on the one that picks it up.
 
 ## Brief
 
