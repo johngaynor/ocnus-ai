@@ -1,51 +1,126 @@
 # Tasks: `task handover` and `task pickup`
 
 A card's state lives on the machine it was started on: its hand-offs are in that machine's store, and its agent runs in a tab there.
-Two commands move a card in its write-up phase, a research card among them, to another machine, with its whole hand-off log, so that you can go on with it there.
+Two commands move a card to another machine, with its whole hand-off log, so that you can go on with it there: a card in its write-up phase, a research card among them, or a card in its build phase, with its commits, while its pull requests wait on their merge too.
 
 ```sh
-ocnus task handover <space> <card>   # on the machine that has the card
-ocnus task pickup <space> <card>     # on the machine that takes it
+ocnus task handover <space> <card>       # on the machine that has the card
+ocnus task pickup <space> <card>         # on the machine that takes it
+ocnus task pickup <space> <card> --take  # on another machine, once the one that has it is lost
 ```
 
 Each machine needs a name for this, which `ocnus install` asks for in a terminal (see [Setting up a machine](../setting-up/install.md)), and a Linear key that can change cards.
 On a machine with no name, both refuse the card and say to run `ocnus install`.
 
+## The card in Linear at every hand-off
+
+- **Each hand-off writes the ocnus attachment on the card in Linear**, held by the machine that recorded it, with the card's whole hand-off log: each `task handoff`, the start rows `task new` and `task start` record, and the merge ocnus's watch records.
+  It reads the attachment first, and writes nothing when another machine is named there, held or released.
+  When that machine took the card from this one, it records the card as moved, as [the machine a card was taken from](#the-machine-a-card-was-taken-from) says, and when it took nothing from here, it records nothing and says how to pick the card up here.
+  But a run of the card that has ended on another machine holds it for no machine: a run that `task new` or `task start` begins here holds the card from then on, as does any hand-off here of a card that machine took nothing from, and the attachment carries this machine's log alone, as at any hand-off here.
+  Nor does it write when this machine released the card, or when the attachment has hand-offs this machine's log lacks, as once a pickup here stopped part way.
+- **In the build phase, each hand-off pushes the task's commits that origin lacks** to `refs/ocnus/wip/<branch>` on origin first, as a handover pushes them, and names each repo of the task in the attachment, with the commit pushed.
+  A worktree whose commits are all in origin's branch of its name, or in its default branch for a branch origin does not have, has nothing to push, and a wip ref an earlier hand-off left for it is deleted from origin.
+  A wip ref is pushed in place of the one an earlier hand-off pushed, though the branch was rebased since, but not of one that has moved since that machine last saw it.
+- **It never fails the hand-off**: what goes wrong, such as a Linear that cannot be asked or a push origin refuses, is a note on stderr, and the attachment keeps what an earlier hand-off left there.
+- **A machine with no name, or no Linear key, writes nothing**, and asks Linear nothing.
+
 ## Handing a card over
 
-- **It hands over a card in its write-up phase alone, for now**: one whose latest hand-off is at define, plan, breakdown or quick, or is the row `task new` records as it starts the card, or a [research card](research-cards.md), whose one step is research.
-  It refuses, changing nothing and saying why, a card that has ended, a card approved whose build phase has not started, a card in its build phase, a card it has handed over already, and a card with no hand-offs on this machine.
-- **It puts the card's agent away first**, as [`task close`](task-close.md) does: it waits for the agent's turn to end, however long that takes, ends its Claude Code session with `/exit`, and closes its tab.
+- **It hands over a card in its write-up phase or in its build phase**: one whose latest hand-off is at define, plan, breakdown or quick, or is the row `task new` records as it starts the card, a [research card](research-cards.md), whose one step is research, or a card whose task [`task start`](task-start.md) has made.
+  It refuses, changing nothing and saying why, a card that has ended, a card approved whose build phase has not started, a card it has handed over already, and a card with no hand-offs on this machine.
+  It refuses a card another machine holds in Linear too, before its agent is touched and again before anything is pushed or written, as [the machine a card was taken from](#the-machine-a-card-was-taken-from) says, so that its release never writes over another machine's hold.
+- **A card in its build phase is checked in its task first**, before its agent is touched.
+  Each worktree has to be on the task's branch and not locked, with no change that is not committed and no untracked file: commit them or remove them first, since only commits travel.
+  Where origin has the card's branch, as once the pr step has pushed it and its pull requests are open, each worktree has to be at origin's commit, behind it or ahead of it: it refuses one whose branch on origin has commits it does not have, as once another machine pushed to it, which `git pull` brings in.
+  It refuses a card in a [stack of slices](stacking-slices.md), stacked on the slice below or with a slice stacked on it.
+  It refuses a card with no task on this machine, or with more than one.
+  It names each problem it finds, in each worktree, and changes nothing.
+- **It puts the card's agent away first**, as [`task close`](task-close.md) does: it waits for the agent's turn to end, however long that takes, ends its Claude Code session with `/exit`, and closes its tab, the one named after the card, or the task's for a card in its build phase.
   It never kills an agent: one that does not exit, such as one that takes `/exit` as a message, is left running in its tab, and the card is not handed over.
   The turn it waits on may move the card on, so once it has ended the card's latest hand-off is read again, and the card is handed over as it is then, or refused as above, with nothing written in Linear.
+  A card that has moved into another phase during the turn, such as one whose build phase started, is refused too, since the agent of its new phase was not put away.
+  A build card's task is checked again then, since its agent may have left a change in it.
   A card that is parked, or whose tab is closed, has no agent to put away, and is handed over as it is.
   Run it in another terminal than the card's tab, where it would wait on its own turn.
+- **Then it pushes a build card's commits to origin**, under `refs/ocnus/wip/<branch>`, never under the branch's own name.
+  A worktree whose commits are all in its default branch has nothing to push.
+  For a card waiting on its merge, the pr step has pushed the card's branch already, so only the commits made since go to the wip ref, and a worktree with none has nothing to push: origin's branch is left as it is.
+  Before its pull requests open, no branch of the card's name reaches origin, and none gets an upstream, so the pr step on the machine that picks the card up still merges the default branch in before its first push, as it would have here.
+  Nothing in ocnus that looks for a pushed branch takes the wip ref for one: `task start`, `task close --task`, the build step's restack and the stack pass all leave it alone.
 - **Then it writes the ocnus attachment on the card in Linear**, released by this machine, and reads it back.
   The attachment says which machine released the card, when, the step its latest hand-off is at and how that step ended, and it carries the card's whole hand-off log.
+  For a build card, it also names each repo of the card's task, with its branch and the commit pushed, or that it had none to push, and whether origin has the branch, with the worktree's commit, which the pickup fetches by its hash should GitHub delete the branch.
   A card has one such attachment, at an address of ocnus's own that leads nowhere, so handing the card over again, from any machine, updates it.
 - **Then it records the card's handover on this machine**, a row of the card's own, which `task log` shows as handed over.
   From then on this machine leaves the card alone: `task resume`, `task restart` and `task answer` refuse it, `task asks` no longer lists its question, and neither ocnus's watch on the merges nor the chain starts or wakes anything for it.
+  For a card waiting on its merge, this machine's watch no longer asks GitHub about its pull requests, wakes no agent for them and records no merge of them.
 - **Last, it throws a research card's task away**, as [`task close`](task-close.md) does once a research card ends: each of its worktrees, which are on no branch, and its folder, with whatever the agent's runs left there.
   It removes nothing when a worktree in it is not as `task new` made it, such as one put on a branch, which may hold work, or one that is locked.
   Then the task is left as it is, and a note names what was left, but the card is handed over all the same.
   Until you remove that task yourself, as [research cards](research-cards.md) says, a pickup of the card on this machine stops at it.
+- **A build card's task goes too, once origin has its work**: each worktree, the task's branch in each repo, and the folder.
+  It removes nothing when a worktree is not clean and on the task's branch, or when origin does not have its commits, at the wip ref or on the card's branch.
+  Anything in the folder beside the worktrees and the links to the space's doc is kept, with the folder.
+  Then the task is left as it is, and a note names what was left, but the card is handed over all the same: its commits are on origin.
 
 ## Picking a card up
 
-- **It reads the attachment first**, and refuses, changing nothing, a card that has none, which was never handed over, and a card another machine holds and has not released, naming that machine and when it took the card.
+- **It reads the attachment first**, and refuses, changing nothing, a card that has none, which was never handed over, a card that has ended, and a card another machine holds and has not released, naming that machine and when it last wrote the attachment, and saying how to take it with `--take`.
 - **For a research card, it makes the card's task again**, as [`task new`](task-new.md) makes it: a worktree of each of the space's repos, on no branch, from its default branch after a fetch, in a folder named after the card and its title in Linear.
   It tells a research card by the hand-offs the attachment carries, whose latest start names research next.
   It refuses, changing nothing, while anything is at one of the card's names in the space's `tasks/` folder.
   It makes the task before it holds the card in Linear, and removes it again when the pickup stops before the card's hand-offs are here.
+- **For a card in its build phase, it makes the card's task again on its branch**, as [`task start`](task-start.md) makes it, in a folder named after the branch.
+  It tells such a card by the repos the attachment names.
+  Each repo's worktree starts at the commit the handover pushed to `refs/ocnus/wip/<branch>`, fetched from origin, or at its default branch for a repo with nothing pushed.
+  A repo whose branch origin has, as once the card waits on its merge, starts from that branch, fetched by its name, or from the commit pushed to the wip ref on top of it, and its branch tracks origin's, as the pr step's push left it.
+  It refuses, changing nothing, a repo the space here does not have, a branch of the card's name here, or on origin where the handover found none there, and anything at one of the card's names in the space's `tasks/` folder.
+  A wip ref moved or deleted by hand since the handover is left as it is, and the worktree starts from the commit the handover pushed, fetched by its hash from wherever origin still has it.
+  When origin has that commit nowhere, it refuses, changing nothing, and says how to push it back from the machine the card came from, whose repo may have it still.
+  What GitHub did to the card's branch since the handover never stops the pickup, since no machine could take the card then.
+  A branch that has moved under the commit pushed to the wip ref, as once its pull request was brought up to date on GitHub, is tracked all the same, and `git pull` brings its commits in.
+  A branch that origin no longer has, as once its pull request has merged and GitHub deleted the branch, leaves the card's branch here tracking nothing, from the commit pushed to the wip ref, or from the commit the handover found on origin's branch, fetched by its hash, which origin keeps in its default branch once the pull request has merged, or in the pull request's own ref.
+  When origin has that commit nowhere, the worktree starts from the default branch, without the card's commits.
+  It says what it found either way, and this machine's watch records the merge once GitHub says it has merged.
+  It makes the task before it holds the card in Linear, and removes it, with its branch, when the pickup stops before the card's hand-offs are here.
+  Once the card is held here and its hand-offs are added, it deletes from origin each wip ref it took its commit from, so that a pickup that stops before then leaves the commits there.
 - **It holds the card on this machine in Linear**: it writes the attachment as held by this machine, and reads it back.
   When the card reads back as held by another machine, as when two machines pick it up at once, it stops, with nothing recorded, no tab opened and no task kept.
 - **It adds the card's hand-offs to this machine's**, in order and each once, so that `task log` shows every hand-off the other machine had.
   A card that comes back to a machine it was on gets only the hand-offs that machine has not seen, after its own handover, which stays in its log.
 - **Then it opens the card's tab**, named after the card, as [`task new`](task-new.md) opens it: in the space's folder, or for a research card in its task, in the worktree when the space has one repo and in the task's folder otherwise.
-  The tab runs a fresh Claude Code session on the write-up profile, or on the research profile for a research card, as [`task restart`](task-restart.md) starts one, recorded as the card's newest write-up session on this machine.
-  Its first message is the phase's own, the write-up phase's or the research card's, then a part from `prompts/task-pickup.md` that names the machine the card came from and has the agent read the card and its hand-offs, then the part for how its latest hand-off ended.
+  A build card's tab is named after its task's folder, as `task start` names it, and opens in its task the same way.
+  The tab runs a fresh Claude Code session on the write-up profile, or on the research profile for a research card, or on the build profile for a build card, as [`task restart`](task-restart.md) starts one, recorded as the card's newest write-up session on this machine, or build session for a build card.
+  Its first message is the phase's own, the write-up phase's, the research card's or the build phase's, then a part from `prompts/task-pickup.md` that names the machine the card came from and has the agent read the card and its hand-offs, then the part for how its latest hand-off ended.
   After `done`, the agent goes straight on to the step in `next`, and after `needs-human`, it asks you the same question again, with its options.
+- **A card waiting on its merge is watched on this machine from then on**: its latest hand-off, the question to merge its pull requests, comes with its log, so ocnus's watch on the merges here wakes its agent when one comes into conflict with its default branch or is closed without merging, and records the merge and finishes the task once they have all merged.
+  The fresh agent asks you to merge them again, and runs no watch of its own.
 - **A pickup that stopped part way can be run again**: while the attachment says this machine holds the card, a pickup goes on when this machine's log lacks hand-offs the attachment has, and refuses once it has them all.
+
+## Taking a card from a machine that is lost
+
+- **`task pickup <space> <card> --take` takes a card another machine holds and never released**, as one that is lost, or left at home with the card on it.
+  It says what may be lost first: what that machine recorded of the card after its last hand-off, and any commits of the card that it had not pushed by then, stay on that machine.
+  Then it goes on as a pickup does, from the attachment that machine's last hand-off wrote: the card's whole log up to that hand-off, and for a card in its build phase, its task made again from the commits that hand-off pushed to the wip refs.
+  It writes the attachment as held by this machine, and reads it back, so that two machines that take the card at once do not both go on.
+  For a card another machine released, `--take` changes nothing: the pickup is a pickup.
+
+## The machine a card was taken from
+
+- **The machine a card was taken from sees the new holder in Linear the next time it acts on the card**: when `task resume`, `task answer`, `task restart`, `task handover`, `task new` or `task start` is run for it, when it records a hand-off of it, when the chain would start it, and at each pass of ocnus's watch, which asks Linear once for every card that waits on its merge.
+  Each command asks Linear before it does anything, and a hand-off asks once it is recorded.
+  It records the card as moved, a row of the card's own, its handover, whose summary names the machine that took it and when, and whose flags name what of it is left here: the task's folder, and in each worktree the commits origin lacks and the changes not committed.
+  Then the command stops, saying where the card is now, and from then on this machine leaves the card alone, as it leaves a card it handed over, until it is picked up here again.
+- **A machine named in the attachment took the card from here only when the attachment shows it**: it says the card came from this machine, or its log holds a hand-off this machine recorded, which a take carries.
+  A card another machine holds that it took nothing from here, as one that machine wrote up while this one never held it in Linear, is left alone with nothing recorded: the command stops, saying how to go on with the card here, by a handover there and a pickup here.
+  Ocnus's watch leaves such a card out of its pass, with a note, and asks again at the next.
+- **A run of the card that has ended on another machine holds it for no machine**: its attachment says its work has merged there, or that it was closed.
+  `task new`, `task start` and the chain start such a card here, even one taken from here, and the start holds it here in Linear.
+  `task new` and `task start` refuse a card this machine handed over, or recorded as taken, until it is picked up here again, unless Linear says its run there has ended.
+  Any other command treats a card whose ended run took nothing from here as this machine's, and one taken from here as moved.
+- **It never throws away what is left**: the task, its worktrees and its branch stay as they are, with any commit that was not pushed, for you to look at and remove yourself.
+- **When Linear cannot be asked, the command goes on as it would have**, with a note, and a machine with no name, or no Linear key, asks Linear nothing.
 
 ## What travels and what does not
 
@@ -54,5 +129,8 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
 - **The agent's conversation does not**: the new machine starts a new Claude Code session, which reads the card and its hand-offs.
 - **A research card's task does not**: what the agent's runs left in it is thrown away on the machine it came from, as when the card closes, and the new machine's task starts from the default branches.
   The Question, the Findings and the Notes are on the card, so the new agent goes on from them.
+- **A build card's commits travel**, through the wip refs on origin, and for a card waiting on its merge, through its branch there too.
+  Nothing in its worktrees that is not committed does: handover refuses a change or an untracked file, and an ignored file, such as a `.env` file the tests read, stays behind and is removed with the task.
 - **What the agents used does not**: the tokens and dollars that `task log` shows come from each machine's own records, so a picked-up card's earlier steps show none on the new machine.
+- **A taken card travels as its last hand-off left it**: what the machine it was taken from did after that hand-off stays there, and its flags name it once that machine sees the card was taken.
 - **Nothing else on the card changes**: no comment is made, and the card does not move in Linear.

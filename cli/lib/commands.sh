@@ -16,14 +16,23 @@ link_line() {
 # clone only, and refreshing Herdr once Herdr has been opened. What says
 # that something was skipped, is waiting, could not be done or is left for
 # the human to do is a note, which install prints below the picture once
-# the bar is full. Before any of it, a machine with no name yet is asked for
-# one (machine_ask, in machine.sh), since the picture would hide the
-# question, and what came of it is said with the settings file.
+# the bar is full. Before any of it, --leave-out is read and checked, and the
+# layouts it leaves out are kept in the settings file (layouts.sh), so that a
+# refusal changes nothing, and a machine with no name yet is asked for one
+# (machine_ask, in machine.sh), since the picture would hide the question,
+# and what came of it is said with the settings file. Then, in a terminal
+# and with no --leave-out, a checklist asks which layouts to link, and keeps
+# what the person confirms as --leave-out does (layouts_ask, in layouts.sh),
+# before anything is linked.
+#   install [--leave-out <layout>[,<layout>...]|none]
 cmd_install() {
   local steps=3
+  layouts_flag "$@"
+  layouts_keep
   if is_clone; then steps=$((steps + 2)); fi
   if herdr_opened; then steps=$((steps + 1)); fi
   machine_ask
+  layouts_ask
   progress_begin install "$steps"
   require_herdr
   CHANGED=0 SKIPPED=0
@@ -31,7 +40,10 @@ cmd_install() {
   else progress_next "Linking the skills and agent profiles"
   fi
   link_line
+  layouts_read
   link_all
+  prune
+  layouts_note
   herdr_opened || note "  waiting  $HERDR_WAITS"
   progress_next "Checking the settings file"
   settings_init
@@ -108,8 +120,10 @@ cmd_update() {
   if is_clone; then after=$(git -C "$REPO" rev-parse HEAD 2>/dev/null || echo none); fi
 
   link_line
+  layouts_read
   link_all
   prune
+  layouts_note
   herdr_opened || say "  waiting  $HERDR_WAITS"
   settings_init
   write_review_profiles
@@ -169,7 +183,9 @@ cmd_status() {
   fi
   progress_next "Checking the links"
   # Before Herdr's first run the mods and layouts wait for its folder, which
-  # is in order.
+  # is in order. A layout left out, and its picture, are listed as left out,
+  # which is in order too, whether or not Herdr has been opened.
+  layouts_read
   if ! herdr_opened; then
     while IFS=$'\t' read -r src dst; do
       printf '  %-10s %s\n' waiting "$(label "$dst")"
@@ -180,6 +196,9 @@ cmd_status() {
     [ "$s" = linked ] || problems=$((problems + 1))
     printf '  %-10s %s\n' "$s" "$(label "$dst")"
   done < <(wanted)
+  while IFS=$'\t' read -r src dst; do
+    printf '  %-10s %s\n' 'left out' "$(label "$dst")"
+  done < <(layouts_left_out)
   progress_next "Checking the settings file"
   # The settings file, which stops task new and task build when it is not
   # valid settings. Without it read, a review subagent ocnus wrote cannot

@@ -467,6 +467,36 @@ case_task_restart_leaves_a_handed_over_card_alone() {
   restart_refused 'ABC-122 was handed over to another machine' ABC-122 --in-tab=write-up --picked-up=mac-b
 }
 
+# A card another machine has taken since, as with task pickup --take, is
+# that machine's: task restart asks Linear who holds it, records it as
+# handed over here, naming its task and the commit origin lacks, and stops
+# before it ends the session in its tab, leaving the task as it was. A
+# second restart finds it handed over, as one handed over from here.
+case_task_restart_stops_at_a_card_another_machine_took() {
+  restart_demo
+  local out tdir=$P/demo/tasks/abc-1-x
+  make_git_repo "$HOME/Dev/api"
+  "$E" space add demo "$HOME/Dev/api" >/dev/null || fail "space add exited non-zero"
+  git -C "$HOME/Dev/api" worktree add -q --no-track -b feat/abc-1-x "$tdir/api" main || fail "could not make the task"
+  commit_in "$tdir/api" orders.csv
+  restart_row ABC-1 start done build
+  restart_row ABC-1 review failed '' '' '' '' 'The tests fail.'
+  taken_by_b ABC-1 ABC-122
+  : > "$TMP/herdr-calls.log"
+  out=$("$E" task restart demo ABC-1 2>&1) && fail "task restart exited zero for a card mac-b took: $out"
+  case $out in *"$(taken_says ABC-1) Nothing was restarted.") ;; *) fail "did not say mac-b took the card: $out" ;; esac
+  taken_recorded ABC-1 "$(taken_left "$tdir")"
+  [ -f "$tdir/api/orders.csv" ] && has_branch "$HOME/Dev/api" feat/abc-1-x || fail "did not leave the task as it was"
+  # A write-up card has no task, so nothing of it is left here: its tab is
+  # open, and nothing is typed into it.
+  out=$("$E" task restart demo ABC-122 2>&1) && fail "task restart exited zero for ABC-122, which mac-b took: $out"
+  case $out in *"$(taken_says ABC-122) Nothing was restarted.") ;; *) fail "did not say mac-b took ABC-122: $out" ;; esac
+  taken_recorded ABC-122
+  [ -z "$(sends)" ] && [ "$(tab_calls)" = 0 ] || fail "typed into the tab or opened one: $(sends) $(cat "$TMP/herdr-calls.log")"
+  restart_refused 'ABC-1 was handed over to another machine' ABC-1
+  restart_refused 'ABC-122 was handed over to another machine' ABC-122
+}
+
 # An agent that does not exit on /exit, as one that takes it as a message,
 # is left running, and no fresh session is started or typed.
 case_task_restart_starts_nothing_when_the_agent_does_not_exit() {
@@ -485,7 +515,7 @@ case_task_restart_refuses_a_bad_line() {
   restart_demo
   local args out
   for args in '' 'ABC-122 ABC-123' 'ABC-122 --focus' 'ABC-122 --in-tab=review' 'not-a-card' \
-    'ABC-122 --picked-up=mac-a' 'ABC-122 --in-tab --picked-up=mac-a' 'ABC-122 --in-tab=build --picked-up=mac-a' \
+    'ABC-122 --picked-up=mac-a' 'ABC-122 --in-tab --picked-up=mac-a' \
     "ABC-122 --in-tab=write-up '--picked-up=mac a'" 'ABC-122 --in-tab=write-up --picked-up='; do
     eval "set -- $args"
     : > "$TMP/herdr-calls.log"

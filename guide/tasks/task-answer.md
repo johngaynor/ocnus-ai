@@ -25,6 +25,12 @@ ocnus task answer my-space ABC-77 38 merge
   Nothing is forced past what protects a branch, and no auto-merge is turned on.
   It needs `gh`, signed in.
   In a repo whose method is a squash or a rebase, the watch records the merge and leaves the task for you to finish, as when you merge that way on GitHub (see [Tasks: `task finish`](task-finish.md)).
+  With the forge on GitLab, it merges each of the card's open merge requests on the GitLab of its repo, by the merge method the repo has there (a merge commit, semi-linear or fast-forward), squashing only one that GitLab squashes when it merges, and only at the commit GitLab was asked about (see [Setting up a machine: the forge](../setting-up/forge.md)).
+  When GitLab would not merge one of them as it stands, such as one in conflict, with a pipeline that must pass or an approval missing, needing a rebase or a draft, none is merged, as on GitHub.
+  GitLab from 16.5, as on gitlab.com, makes a merge in the background, so the command waits for GitLab to say each one merged, for up to a minute, before it merges the next.
+  When GitLab refuses a merge, or the merge fails inside GitLab, the command gives GitLab's words, and names each one merged before it.
+  It passes GitLab no strategy, so it starts no merge train and turns on no auto-merge: when a merge request is still open after that minute, as in a repo that merges through a merge train, the command says it has not merged, and to look on GitLab whether it did.
+  It needs `glab`, signed in to the host of each repo.
 - **The watch's question** about a card it could not start has no agent to take an answer: the card has no task yet.
   Your answer, one of its options or your own words, is recorded as the card's `start` `answered`, which ends its wait in `task log`, and nothing is sent.
   What it says, such as removing a relation in Linear and starting the card, is yours to do.
@@ -71,6 +77,12 @@ See [herdr/guide/mods/needs-you.md](../../herdr/guide/mods/needs-you.md#needs-yo
   Only when every open one is `CLEAN`, `HAS_HOOKS` or `UNSTABLE` is each merged, with one `mergePullRequest` each, and then the watch is woken.
   One that is `DIRTY` (in conflict), `BLOCKED` (a required check or review), `BEHIND`, a draft, closed without merging, or not worked out yet stops it with none merged.
   A repo with no pull request on the task's branch, or one already merged, is passed over.
+  With the forge on GitLab, one `glab api graphql` call for each host asks, for the branch of each worktree there, its newest merge request's state, GitLab's `detailedMergeStatus` for it, the commit at its head, and its `squashOnMerge`.
+  Only when every open one is `MERGEABLE` is each merged, with one `mergeRequestAccept` each, at that commit, with `squash` as `squashOnMerge` says, and no `strategy`.
+  When GitLab answers it still `opened`, as GitLab from 16.5 does while it merges in the background, the merge request's `state` and `mergeError` are asked once a second until it is `merged`, or its merge failed with a `mergeError`, for up to a minute.
+  `CONFLICT` is in conflict, and so is `BROKEN_STATUS`, which GitLab 15.6 to 16.0 give for a conflict, `NEED_REBASE` is behind, and `DRAFT_STATUS` is a draft.
+  `UNCHECKED`, `CHECKING`, `PREPARING`, `APPROVALS_SYNCING`, and a merge request locked while GitLab merges it, are not worked out yet, and any other status, such as `CI_MUST_PASS`, `NOT_APPROVED` or `BLOCKED_STATUS`, is blocked.
+  Each of them stops it with none merged, as on GitHub.
 - **When it sends and merges nothing.**
   Besides a question that no longer waits, an agent that is not running and cannot be resumed, and a run from inside an agent's session, it sends and merges nothing, says why and exits non-zero when:
 

@@ -3,21 +3,25 @@
 # whether breakdown asks the human to approve a card, which account the
 # agents run on, whether the watch starts the cards a merge frees,
 # whether a slice starts on the slice below's pull request, what
-# `ocnus update` installs, and where each team's cards go in Linear at
-# ocnus's moves, kept in ocnus's settings file. Sourced by cli/ocnus.
+# `ocnus update` installs, which code host ocnus works on, where each team's
+# cards go in Linear at ocnus's moves, and which of ocnus's Herdr layouts are
+# left out, kept in ocnus's settings file. Sourced by cli/ocnus.
 
 # The file is $SETTINGS, ~/.config/ocnus/settings.json, beside the
 # spaces. It is JSON, not lines of the env file: the settings button in
 # Herdr, the agent-settings mod, reads and changes it through `ocnus
 # profile`, `approval`, `linear archive`, `tests`, `billing`, `chain`,
 # `stack` and `channel`, and the env file holds the keys. `linear moves`
-# changes each team's map, which the settings button does not show.
+# changes each team's map, and `forge` the code host, which the settings
+# button does not show.
 #   {"profiles": {"write-up": {"model": "opus", "effort": "xhigh"}, ...},
 #    "archive": true, "tests": "queue", "approval": {"breakdown": false},
 #    "billing": "api", "chain": false, "stack": true, "channel": "next",
-#    "teams": {"ACME": {"moves": {"prs-open": "Code Review"}}}}
+#    "forge": "gitlab", "teams": {"ACME": {"moves": {"prs-open": "Code Review"}}},
+#    "layouts": {"off": ["vibe"]}}
 # `install` and `update` make it when it is missing, and never change one
-# that is there. A profile or a value the file leaves out is the default.
+# that is there, but for the layouts install is given with --leave-out. A
+# profile or a value the file leaves out is the default.
 # "archive" is true or false, and off when the file leaves it out; neither
 # `install` nor `update` writes it, so archiving is on only once the human
 # turns it on with `ocnus linear archive on` (archive.sh). "tests" is
@@ -39,11 +43,19 @@
 # with `ocnus stack on` (stack.sh). "channel" is release or next, and
 # release when the file leaves it out; neither writes it, so `update`
 # installs the latest merge build on an npm install only once the human sets
-# it with `ocnus channel next` (channel.sh). "teams" maps each team's key
+# it with `ocnus channel next` (channel.sh). "forge" is github or gitlab,
+# and github when the file leaves it out; neither writes it, so ocnus opens,
+# watches and records the merges of GitLab's merge requests in place of
+# GitHub's pull requests only once the human sets it with `ocnus forge
+# gitlab` (forge.sh). "teams" maps each team's key
 # to the moves it maps, each to a status's name or to leave, and no team maps
 # any when the file leaves it out; neither writes it, so a team's cards move
 # by ocnus's own rule until the human maps a move with `ocnus linear moves`
-# (moves.sh). Any other value makes the file not valid settings.
+# (moves.sh). "layouts" holds "off", the list of the layouts left out of
+# Herdr, and none is left out when the file leaves it out; install writes it
+# only when given --leave-out, and update never does, so a layout is left
+# out only once the human runs `ocnus install --leave-out` (layouts.sh).
+# Any other value makes the file not valid settings.
 #
 # Each profile's values reach claude in their own way:
 #   write-up, build,    `task new` and `task build` start claude with
@@ -114,29 +126,34 @@ profile_for() {
 # true or false, how the test runs use the processors, share or queue,
 # whether the breakdown approval is on, true or false, which account the
 # agents run on, subscription or api, whether the chain is on, true or
-# false, whether stacking is on, true or false, and what `update`
-# installs, release or next. When the file cannot be read, SETTINGS_WHY says
-# why, as a message that stops a command.
+# false, whether stacking is on, true or false, what `update` installs,
+# release or next, the forge, github or gitlab, and the layouts left out, a
+# line each, as the file lists them, or nothing. When the file cannot be
+# read, SETTINGS_WHY says why, as a message that stops a command.
 SET_MODELS=() SET_EFFORTS=() SET_ARCHIVE=false SET_TESTS=share SET_APPROVAL_BREAKDOWN=true SET_BILLING=subscription
-SET_CHAIN=true SET_STACK=false SET_CHANNEL=release
+SET_CHAIN=true SET_STACK=false SET_CHANNEL=release SET_FORGE=github SET_LAYOUTS_OFF=''
 SETTINGS_WHY='' SETTINGS_LOADED=0
 
 # Every value the file holds, read with jq: one line for each profile it
 # names, holding the profile, what its value is, its model and its effort,
 # each as JSON and separated by tabs, so that no text in the file can add a
 # line or a field. When the file has an "archive", a "tests", a "billing", a
-# "chain", a "stack" or a "channel", a line @archive, @tests, @billing,
-# @chain, @stack or @channel and its value, as JSON, comes first: a
-# profile's name is a JSON string, so
+# "chain", a "stack", a "channel" or a "forge", a line @archive, @tests,
+# @billing, @chain, @stack, @channel or @forge and its value, as JSON, comes
+# first: a profile's name is a JSON string, so
 # it never starts with @. When it has an "approval" that is
 # an object, a line @approval, the approval's name and its value, each as
-# JSON, comes next for each approval it names. A line starting with ! says
-# what is wrong with the file as a whole, an "approval" that is not an object
-# among them, or a "teams" that is not each team's map, which teams_why in
+# JSON, comes next for each approval it names. When it has a "layouts"
+# that is an object whose "off" is a list of strings, a line @layouts and
+# the layout, as JSON, comes next for each layout the list names. A line
+# starting with ! says what is wrong with the file as a whole, an "approval"
+# or a "layouts" of another shape among them, or a "teams" that is not each
+# team's map, which teams_why in
 # TEAMS_DEF (moves.sh) tells, and settings_load puts before this. -s reads
 # every value in the file, so that an empty file, or one with two values, is
 # caught.
 SETTINGS_JQ='
+  def layouts_why: "its \"layouts\" is " + (.layouts | tojson) + ", which is not an object like {\"off\":[\"vibe\"]}";
   if length == 0 then "!it is empty"
   elif length > 1 then "!it holds more than one JSON value"
   else .[0] |
@@ -149,10 +166,17 @@ SETTINGS_JQ='
       (if has("chain") then "@chain\t" + (.chain | tojson) else empty end),
       (if has("stack") then "@stack\t" + (.stack | tojson) else empty end),
       (if has("channel") then "@channel\t" + (.channel | tojson) else empty end),
+      (if has("forge") then "@forge\t" + (.forge | tojson) else empty end),
       (if has("approval") | not then empty
        elif (.approval | type) != "object"
          then "!its \"approval\" is " + (.approval | tojson) + ", which is not an object like {\"breakdown\":false}"
        else .approval | to_entries[] | ["@approval", (.key | tojson), (.value | tojson)] | join("\t")
+       end),
+      (if has("layouts") | not then empty
+       elif (.layouts | type) != "object" then "!" + layouts_why
+       elif (.layouts.off | type) != "array" then "!" + layouts_why
+       elif any(.layouts.off[]; type != "string") then "!" + layouts_why
+       else .layouts.off[] | "@layouts\t" + tojson
        end),
       (if .profiles == null then empty
        elif (.profiles | type) != "object" then "!its \"profiles\" is not an object"
@@ -175,13 +199,14 @@ json_plain() {
 }
 
 # Read the settings file into SET_MODELS, SET_EFFORTS, SET_ARCHIVE,
-# SET_TESTS, SET_APPROVAL_BREAKDOWN, SET_BILLING, SET_CHAIN, SET_STACK and
-# SET_CHANNEL, or return 1 with SETTINGS_WHY saying what is wrong. With no
-# file there is nothing to read, and no jq is needed.
+# SET_TESTS, SET_APPROVAL_BREAKDOWN, SET_BILLING, SET_CHAIN, SET_STACK,
+# SET_CHANNEL, SET_FORGE and SET_LAYOUTS_OFF, or return 1 with SETTINGS_WHY
+# saying what is wrong. With no file there is nothing to read, and no jq is
+# needed.
 settings_load() {
   local out name kind model effort p i why=''
   SET_MODELS=() SET_EFFORTS=() SET_ARCHIVE=false SET_TESTS=share SET_APPROVAL_BREAKDOWN=true SET_BILLING=subscription
-  SET_CHAIN=true SET_STACK=false SET_CHANNEL=release
+  SET_CHAIN=true SET_STACK=false SET_CHANNEL=release SET_FORGE=github SET_LAYOUTS_OFF=''
   SETTINGS_WHY='' SETTINGS_LOADED=0
   for p in $PROFILES; do SET_MODELS+=("$DEFAULT_MODEL"); SET_EFFORTS+=("$DEFAULT_EFFORT"); done
   if [ ! -e "$SETTINGS" ] && [ ! -L "$SETTINGS" ]; then SETTINGS_LOADED=1; return 0; fi
@@ -243,6 +268,19 @@ settings_load() {
           '"release"' | '"next"') SET_CHANNEL=$(json_plain "$kind") ;;
           *) why="its \"channel\" is $kind, which is not release or next"; break ;;
         esac
+        continue
+      fi
+      if [ "$name" = @forge ]; then
+        case $kind in
+          '"github"' | '"gitlab"') SET_FORGE=$(json_plain "$kind") ;;
+          *) why="its \"forge\" is $kind, which is not github or gitlab"; break ;;
+        esac
+        continue
+      fi
+      # A layout left out, which the file may name whether or not ocnus
+      # ships it: layout_left_out (layouts.sh) reads only the ones it does.
+      if [ "$name" = @layouts ]; then
+        SET_LAYOUTS_OFF=${SET_LAYOUTS_OFF:+$SET_LAYOUTS_OFF$'\n'}$(json_plain "$kind")
         continue
       fi
       # The approval's name is in kind, and its value in model.

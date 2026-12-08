@@ -1222,17 +1222,20 @@ case_brainstorm_docs_say_the_chat_makes_a_quick_card_with_flow_quick() {
 # card, in a rule that comes after the one on making a card, and in a
 # space's prompt before the one on starting a card: only when the human asks,
 # only a card they name, never one on its own, not even one it has just
-# made, and only what they asked to change. It changes any card, whatever
-# its status and whether or not it has been written up, so it no longer
-# refuses one that has left Backlog or has a Specification. It reads the
-# card first with `ocnus linear read`, sets its type with `ocnus linear
-# type`, and changes its title or its description with `ocnus linear edit`,
-# with --title, with --description or with both. A new description is the
-# text above the card's sections alone, which the command keeps, and never a
-# section or its heading; a section the human asks to change is left to the
-# card's agent. It tells the human the card's ID, its link and what changed,
-# and when a command fails says what it said and tries no other way: no
-# Linear tools.
+# made, and only what they asked to change: its type, title or description,
+# a comment or its relations, whose own commands
+# case_brainstorm_prompts_comment_relate_and_search checks. It changes any
+# card that is not in flight, whether or not it has been written up, which
+# case_brainstorm_prompts_leave_cards_in_flight_to_the_orchestrate_chat
+# checks, so it no longer refuses one that has left Backlog or has a
+# Specification. It reads the card first with `ocnus linear read`, sets its type with `ocnus
+# linear type`, and changes its title or its description with `ocnus linear
+# edit`, with --title, with --description or with both. A new description is
+# the text above the card's sections alone, which the command keeps, and
+# never a section or its heading; a section the human asks to change is left
+# to the card's agent. It tells the human the card's ID, its link and what
+# changed, and when a command fails, any of the four, says what it said and
+# tries no other way: no Linear tools.
 case_brainstorm_prompts_say_how_the_chat_changes_a_card() {
   local prompt f text rule before want
   for prompt in brainstorm brainstorm-dashboard; do
@@ -1252,8 +1255,8 @@ case_brainstorm_prompts_say_how_the_chat_changes_a_card() {
       rule=${rule%%'Start a card only when'*}
     fi
     for want in 'only a card they name' 'Never change one on your own, not even one you have just made' \
-        'You may change any card, whatever its status and whether or not it has been written up' \
-        'its type, its title, its description, or more than one of them, and nothing else' \
+        'You may change any card that is not in flight, whether or not it has been written up' \
+        'set its type, change its title or its description, comment on it, or relate it to other cards, or more than one of these, and nothing else' \
         'Change only what the human asked you to change, and leave the rest of the card as it is' \
         'ocnus linear read <card ID>' 'ocnus linear type <card ID> ' '`feat`, `fix`, `chore` or `research`' \
         'ocnus linear edit <card ID> --title ' ' --description <<' '`--title` with the new title as one argument' \
@@ -1262,7 +1265,7 @@ case_brainstorm_prompts_say_how_the_chat_changes_a_card() {
         "never a section or a section's heading" 'A card with no sections has its whole description replaced' \
         "When the human asks you to change one of a card's sections, change nothing" \
         "suggest they tell that card's agent instead" "tell the human the card's ID and link" 'and what changed' \
-        'When `ocnus linear type` or `ocnus linear edit` fails, tell the human what it said' \
+        'When `ocnus linear type`, `ocnus linear edit`, `ocnus linear comment` or `ocnus linear relate` fails, tell the human what it said' \
         'try no other way to change the card: no Linear tools'; do
       case $rule in *"$want"*) ;; *) fail "prompts/$prompt.md does not say, in how it changes a card, '$want'" ;; esac
     done
@@ -1286,30 +1289,48 @@ case_brainstorm_prompts_say_how_the_chat_changes_a_card() {
 
 # The docs say that the chat changes a card: the Brainstorm chat's one file,
 # guide/tasks/the-brainstorm-chat.md, that it does so only when you ask, on
-# any card, whatever its status and whether or not it has been written up,
+# any card that is not in flight, whether or not it has been written up,
 # with `ocnus linear type <card> <type>` and `ocnus linear edit <card>`,
 # which keeps a card's sections, and no longer that it keeps away from a card
-# that has left Backlog or has a Specification, for a space's chat and for
-# the Dashboard's, with each command's usage, and that a worktree's copy
-# refuses `linear edit` and `linear type`; and the glossary's Brainstorm chat
-# entry, that it does so only when the human asks, with both commands,
-# whatever the card's status. The case's copy of the repo has no docs, so
-# they are read where the tests are, each as one line, since a phrase may
-# wrap onto the next.
+# that has left Backlog or has a Specification, nor that it changes any card
+# whatever its status, for a space's chat and for the Dashboard's, with each
+# command's usage, and that a worktree's copy refuses `linear edit` and
+# `linear type`. It says what a card in flight is, read from `ocnus task
+# log`, that the chat changes nothing on one and names the Orchestrate chat
+# for it, and what it still changes, a space's chat and the Dashboard's,
+# which reads `ocnus task log --all`; and the Orchestrate chat's file says
+# that changes to a card in flight are its own. The glossary's Brainstorm
+# chat entry says that it does so only when the human asks, with both
+# commands, on a card not in flight, and no longer whatever the card's
+# status. The case's copy of the repo has no docs, so they are read where
+# the tests are, each as one line, since a phrase may wrap onto the next.
 case_brainstorm_docs_say_the_chat_changes_a_card() {
   local doc=guide/tasks/the-brainstorm-chat.md text want glossary
   if [ -f "$ROOT/$doc" ]; then
     text=$(tr '\n' ' ' < "$ROOT/$doc")
-    for want in 'changes a card only when you ask it to' 'whatever its status and whether or not it has been written up' \
+    for want in 'changes a card only when you ask it to' 'but any card that is not in flight, whether or not it has been written up' \
         '`ocnus linear type <card> <feat|fix|chore|research>`' '`ocnus linear edit <card>`' \
-        '`ocnus linear edit` keeps the sections as they are' "suggests you tell that card's agent instead"; do
+        '`ocnus linear edit` keeps the sections as they are' "suggests you tell that card's agent instead" \
+        '**It leaves changes to a card in flight to the Orchestrate chat**' \
+        'A card is in flight from when it is started until it is done or canceled' \
+        '`ocnus task log <space>` lists it as neither merged nor closed' \
+        'shows it in a started status, such as In Progress or In Review' \
+        'for a card in flight it changes nothing and tells you that the Orchestrate chat beside it' \
+        'It still changes a card that has not been started' \
+        'still comments on a card that is done or canceled and relates it to others' \
+        'It relates a card it has made to a card in flight when you ask'; do
       case $text in *"$want"*) ;; *) fail "$doc does not say '$want'" ;; esac
     done
     case $text in *'a card that has left Backlog or has a Specification'*)
       fail "$doc still says the chat changes nothing on a card that has left Backlog or has a Specification" ;; esac
+    case $text in *'any card, whatever its status'*) fail "$doc still says the chat changes any card, whatever its status" ;; esac
     # What it says of the Dashboard's chats.
     case $text in *'`ocnus linear type <card> <type>` and `ocnus linear edit <card>`, which need no space'*) ;;
       *) fail "$doc does not say the Dashboard's chat changes a card with ocnus linear type and ocnus linear edit, which need no space" ;; esac
+    for want in "as a space's chat does, any card that is not in flight" \
+        "It leaves changes to a card in flight to the Dashboard's Orchestrate chat beside it" '`ocnus task log --all`'; do
+      case ${text#*"## The Dashboard's chats"} in *"$want"*) ;; *) fail "$doc does not say of the Dashboard's chat '$want'" ;; esac
+    done
     for want in 'ocnus linear edit <card> [--title <title>] [--description]' 'ocnus linear type <card> <feat|fix|chore|research>'; do
       case $text in *"$want"*) ;; *) fail "$doc does not give the usage '$want'" ;; esac
     done
@@ -1321,11 +1342,135 @@ case_brainstorm_docs_say_the_chat_changes_a_card() {
   fi
   glossary=$(awk '/^## / { on = ($0 == "## Brainstorm chat") } on' "$ROOT/GLOSSARY.md" | tr '\n' ' ')
   [ -n "$glossary" ] || { fail "the glossary has no Brainstorm chat entry"; return; }
-  for want in 'changes a card'"'"'s type, title or description only when the human asks' 'whatever its status' \
-      '`ocnus linear type`' '`ocnus linear edit`'; do
+  for want in 'changes a card'"'"'s type, title or description only when the human asks' \
+      'only a card they name that is not in flight, one started and not yet done or canceled' \
+      "whose changes are the Orchestrate chat's" '`ocnus linear type`' '`ocnus linear edit`'; do
     case $glossary in *"$want"*) ;; *) fail "the glossary's Brainstorm chat does not say '$want': $glossary" ;; esac
   done
   case $glossary in *'still in Backlog'*) fail "the glossary's Brainstorm chat still keeps it to a card in Backlog: $glossary" ;; esac
+  case $glossary in *'whatever its status'*) fail "the glossary's Brainstorm chat still changes a card whatever its status: $glossary" ;; esac
+  doc=guide/tasks/the-orchestrate-chat.md
+  if [ -f "$ROOT/$doc" ]; then
+    text=$(tr '\n' ' ' < "$ROOT/$doc")
+    case $text in *'Changes to a card in flight, one that has been started and is not yet done or canceled, are its own'*) ;;
+      *) fail "$doc does not say that changes to a card in flight are the Orchestrate chat's own" ;; esac
+  else
+    fail "there is no $doc"
+  fi
+}
+
+# --- cards in flight are the Orchestrate chat's -----------------------------
+
+# Each Brainstorm prompt, a space's and the Dashboard's, says in its rule on
+# changing a card, up to a space's rule on starting one, what a card in
+# flight is: one started and not yet done or canceled, which `ocnus task
+# log` lists as neither merged nor closed, a space's with {space} and the
+# Dashboard's with --all, whose lines name each card's space, or which
+# `ocnus linear read` shows in a started status. It reads `ocnus task log`
+# before it sets a type, edits, comments or relates, and for a card in
+# flight changes nothing and says the Orchestrate chat beside it makes that
+# change. It still changes a card not started, comments on and relates a
+# card done or canceled, and relates a card it has made to a card in flight,
+# and no longer says it may change any card whatever its status. Each
+# Orchestrate prompt says, in its own rule on changing a card, that changes
+# to a card in flight are its own, which the Brainstorm chat sends it.
+case_brainstorm_prompts_leave_cards_in_flight_to_the_orchestrate_chat() {
+  local prompt f text rule log other want cmd before
+  for prompt in brainstorm brainstorm-dashboard; do
+    f=$ROOT/prompts/$prompt.md
+    [ -f "$f" ] || { fail "there is no prompts/$prompt.md"; continue; }
+    text=$(tr '\n' ' ' < "$f")
+    case $text in *'Change a card only when the human asks'*) ;;
+      *) fail "prompts/$prompt.md does not say 'Change a card only when the human asks'"; continue ;; esac
+    rule='Change a card only when the human asks'${text#*'Change a card only when the human asks'}
+    rule=${rule%%'Start a card only when'*}
+    log='ocnus task log {space}' other='ocnus task log --all'
+    if [ "$prompt" = brainstorm-dashboard ]; then
+      log='ocnus task log --all' other='ocnus task log {space}'
+    fi
+    for want in 'You may change any card that is not in flight, whether or not it has been written up' \
+        'A card is in flight from when it is started until it is done or canceled' \
+        "before you change a card, read \`$log\` too" 'lists it as neither merged nor closed' \
+        'shows it in a started status, such as In Progress or In Review' \
+        'unless `ocnus linear read` shows it in a done or canceled status' \
+        'For a card in flight, change nothing' \
+        'Orchestrate chat beside you, under the Orchestrate pill over this chat, makes that change' \
+        'A card that has not been started' 'you change as this rule says' \
+        'A card that is done or canceled is not in flight: you may comment on it and relate it to other cards' \
+        'relate a card you have made in this chat to a card in flight' \
+        'ocnus linear relate <the card you made> <the card in flight>' 'since the change is to the card you made'; do
+      case $rule in *"$want"*) ;; *) fail "prompts/$prompt.md does not say, in how it changes a card, '$want'" ;; esac
+    done
+    case $rule in *"$other"*) fail "prompts/$prompt.md reads $other, not $log" ;; esac
+    case $rule in *'You may change any card, whatever its status'*)
+      fail "prompts/$prompt.md still says it may change any card, whatever its status" ;; esac
+    # Where the card stands is read before any command that changes it.
+    for cmd in 'ocnus linear type' 'ocnus linear edit' 'ocnus linear comment' 'ocnus linear relate'; do
+      case $rule in *"$cmd"*) ;; *) fail "prompts/$prompt.md does not name $cmd in how it changes a card"; continue ;; esac
+      before=${rule%%"$cmd"*}
+      case $before in *"$log"*) ;; *) fail "prompts/$prompt.md does not read $log before $cmd" ;; esac
+    done
+  done
+  case $(tr '\n' ' ' < "$ROOT/prompts/brainstorm-dashboard.md") in
+    *"each line starting with its space's name"*) ;;
+    *) fail "prompts/brainstorm-dashboard.md does not say ocnus task log --all names each card's space" ;; esac
+  for prompt in orchestrate orchestrate-dashboard; do
+    f=$ROOT/prompts/$prompt.md
+    [ -f "$f" ] || { fail "there is no prompts/$prompt.md"; continue; }
+    text=$(tr '\n' ' ' < "$f")
+    rule='Change a card only when the human asks'${text#*'Change a card only when the human asks'}
+    rule=${rule%%'To set its type'*}
+    for want in 'You may change any card, whatever its status' \
+        'Changes to a card in flight, one that has been started and is not yet done or canceled, are yours' \
+        'the Brainstorm chat beside you makes none, and sends the human here for them'; do
+      case $rule in *"$want"*) ;; *) fail "prompts/$prompt.md does not say, in how it changes a card, '$want'" ;; esac
+    done
+  done
+}
+
+# --- comments, relations and the search -------------------------------------
+
+# Each Brainstorm prompt, a space's and the Dashboard's, says how the chat
+# comments on a card, relates it to other cards and searches every card, as
+# comment_relate_search_said checks: a space's chat searches its space's
+# cards, and the Dashboard's every space's.
+case_brainstorm_prompts_comment_relate_and_search() {
+  comment_relate_search_said brainstorm '{space}'
+  comment_relate_search_said brainstorm-dashboard --all
+}
+
+# The docs say so too: the Brainstorm chat's one file, that it searches
+# every card, done ones too, when you ask, and comments on a card and
+# relates it to others only when you ask, a comment never in the card's
+# description, with each command's usage and a link to what the commands
+# do; that a worktree's copy refuses comment and relate but runs the
+# search, which only reads; and that the Dashboard's chat searches every
+# space and comments and relates with no space. The glossary's Brainstorm
+# chat entry says the same of either chat. Each is read as one line, since
+# a phrase may wrap onto the next.
+case_brainstorm_docs_say_the_chat_comments_relates_and_searches() {
+  local doc=guide/tasks/the-brainstorm-chat.md text want glossary
+  if [ -f "$ROOT/$doc" ]; then
+    text=$(tr '\n' ' ' < "$ROOT/$doc")
+    for want in 'ocnus linear comment <card>' 'ocnus linear relate <card> <other>...' \
+        'ocnus linear search <space> <word>...' 'ocnus linear search --all <word>...' \
+        '**It searches every card when you ask**' 'whatever its status, done, canceled and archived ones too' \
+        '**It comments on a card and relates it to other cards only when you ask**' 'never in its description' \
+        '[Tasks: cards from the command line](cards-from-the-command-line.md)' \
+        '`linear comment` comments on one, and `linear relate` relates one to others' 'It runs `linear search`, which only reads' \
+        "\`ocnus linear search --all <word>...\`, which names each card's space" \
+        '`ocnus linear comment <card>` and `ocnus linear relate <card> <other>...`, which need no space'; do
+      case $text in *"$want"*) ;; *) fail "$doc does not say '$want'" ;; esac
+    done
+  else
+    fail "there is no $doc"
+  fi
+  glossary=$(awk '/^## / { on = ($0 == "## Brainstorm chat") } on' "$ROOT/GLOSSARY.md" | tr '\n' ' ')
+  [ -n "$glossary" ] || { fail "the glossary has no Brainstorm chat entry"; return; }
+  for want in 'Either chat comments on a card and relates it to other cards only when the human asks' \
+      '`ocnus linear comment`' '`ocnus linear relate`' 'searches every card, done ones too, with `ocnus linear search`'; do
+    case $glossary in *"$want"*) ;; *) fail "the glossary's Brainstorm chat does not say '$want': $glossary" ;; esac
+  done
 }
 
 # --- sessions are the Orchestrate chat's ------------------------------------
@@ -1669,8 +1814,46 @@ demo · Claude · thinks out loud, makes, changes and starts cards'
   [ "$out" = "$want" ] || fail "pills.js did not pick, count and say as wanted (< wanted, > got):
 $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
   ! grep -Eq '^import |require\(' "$BRAINSTORM_MOD/pills.js" || fail "pills.js imports something, so node cannot run it alone"
-  grep -qxF 'import { KINDS, picked, pills, about } from "./pills.js";' "$BRAINSTORM_MOD/main.js" ||
+  grep -qxF 'import { KINDS, picked, pills, about, elsewhere } from "./pills.js";' "$BRAINSTORM_MOD/main.js" ||
     fail "main.js does not take the pills from pills.js"
+}
+
+# The line the header draws on a layout with no block for the chat, as
+# pills.js works it out from the names of Herdr's layouts, as layouts()
+# gives them: that the chat shows on the vibe layout where vibe is one of
+# them, and that this layout has no place for the chat where it is not, as
+# on a machine whose install left vibe out, so that it never names a layout
+# the machine does not have. A name that only looks like vibe's is not
+# vibe, and anything that is not a list of names has no vibe in it.
+case_brainstorm_pills_say_where_the_chat_shows() {
+  local out want line
+  out=$(pills_js '
+    for (const names of [
+      ["main", "default", "vibe"],
+      ["vibe"],
+      ["main", "default", "showcase"],
+      ["main", "vibes", "vibe.json", "Vibe"],
+      [],
+      null,
+      undefined,
+      "vibe",
+      { vibe: true },
+    ]) console.log(elsewhere(names));') || { fail "$out"; return; }
+  want='The chat shows on the vibe layout.
+The chat shows on the vibe layout.
+This layout has no place for the chat.
+This layout has no place for the chat.
+This layout has no place for the chat.
+This layout has no place for the chat.
+This layout has no place for the chat.
+This layout has no place for the chat.
+This layout has no place for the chat.'
+  [ "$out" = "$want" ] || fail "pills.js did not say where the chat shows as wanted (< wanted, > got):
+$(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
+  # Without vibe, no line names it.
+  while IFS= read -r line; do
+    case $line in *vibe*) fail "pills.js names vibe on a machine without it: $line" ;; esac
+  done <<< "$(sed -n '3,$p' <<< "$out")"
 }
 
 # The mod asks `ocnus brainstorm <space> --json` and `ocnus orchestrate
@@ -1711,8 +1894,10 @@ $(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
 # answer asked for before a click. `herdr-app check` draws the header with
 # each pill picked in turn, over two Brainstorm chats, brainstorm: card
 # naming and brainstorm: new, and an Orchestrate chat, then the Dashboard's
-# header, with its Orchestrate pill picked, and a layout with no block for
-# the chat gets the header line alone.
+# header, with its Orchestrate pill picked, then the header line alone on a
+# machine with vibe and on one without it. A layout with no block for the
+# chat gets the header line alone, whose line pills.js gives from the names
+# of Herdr's layouts.
 #
 # While the Dashboard shows, the place has its own chats of both kinds,
 # under the same two pills: the mod keeps the folder `space ls --json` gives
@@ -1756,7 +1941,7 @@ case_brainstorm_mod_asks_ocnus_and_shows_the_chat() {
   grep -qF ': failure(r, what)' "$f" || fail "main.js does not draw the command's words through failure"
   grep -qE '^const REREAD_MS = 6000;' "$f" || fail "main.js does not ask again every 6 seconds"
   grep -qF 'const LINKED_AT = "/herdr/mods/brainstorm";' "$f" || fail "main.js does not find the copy it is linked from"
-  grep -qF 'The chat shows on the vibe layout.' "$f" || fail "main.js does not say where the chat shows"
+  grep -qF 'The chat shows on the vibe layout.' "$BRAINSTORM_MOD/pills.js" || fail "pills.js does not say where the chat shows"
   grep -qF 'const OPENING = "Opening the chat…";' "$f" || fail "main.js does not say the chat is opening"
   # shellcheck disable=SC2016
   grep -qF 'const NO_TAB = (t) => `Herdr has not put the chat, ${t}, in a tab of this space. To see it: hc attach ${t}`;' "$f" ||
@@ -1912,8 +2097,10 @@ case_brainstorm_mod_asks_ocnus_and_shows_the_chat() {
   done
   # `herdr-app check` draws the header with each pill picked in turn, over
   # two Brainstorm chats, one with a topic and one with none, and an
-  # Orchestrate chat; and with no block for the chat, the header line is
-  # alone.
+  # Orchestrate chat; then the header line alone, as with no block for the
+  # chat, where the line is the one pills.js gives for the names of Herdr's
+  # layouts, as layouts() gives them, on a machine with vibe and on one
+  # without it.
   sample=$(awk '/^const SAMPLE = /{ on = 1 } on { print } on && /^};$/{ exit }' "$f")
   [ "$(grep -cE '\{ id: "ch[0-9]+", terminal: "t[0-9]+", name: "(brainstorm|orchestrate): [^"]+" \}' <<< "$sample")" = 3 ] &&
     grep -qF 'name: "brainstorm: card naming" }' <<< "$sample" && grep -qF 'name: "brainstorm: new" }' <<< "$sample" &&
@@ -1923,8 +2110,13 @@ case_brainstorm_mod_asks_ocnus_and_shows_the_chat() {
     grep -qxF '      .children(KINDS.map((kind) => face(about(SAMPLE.space, kind), kind)))' <<< "$code" ||
     fail "main.js does not draw the header with each pill picked in turn under herdr-app check"
   # shellcheck disable=SC2016
-  grep -qxF '      .child(face(`${DASHBOARD} · ${ABOUT}`, "orchestrate"));' <<< "$code" ||
+  grep -qxF '      .child(face(`${DASHBOARD} · ${ABOUT}`, "orchestrate"))' <<< "$code" ||
     fail "main.js does not draw the Dashboard's header, with its pills, under herdr-app check"
+  grep -qxF '  layouts: [["main", "default", "vibe"], ["main", "default", "showcase"]],' <<< "$sample" &&
+    grep -qxF '      .children(SAMPLE.layouts.map((names) => this.header(t, elsewhere(names), false, pills({}, KINDS[0]))));' <<< "$code" ||
+    fail "main.js does not draw the header alone, on a machine with vibe and on one without, under herdr-app check"
   grep -qxF '    if (!find(layout(), CHAT)) return block;' <<< "$code" ||
     fail "main.js does not draw its header alone on a layout with no block for the chat"
+  grep -qxF '    if (!find(layout(), CHAT)) return [elsewhere(layouts()), false];' <<< "$code" ||
+    fail "main.js does not say where the chat shows, from the names of Herdr's layouts, on a layout with no block for it"
 }

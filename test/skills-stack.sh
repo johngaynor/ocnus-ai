@@ -32,6 +32,28 @@ case_refresh_reads_the_slice_below_for_a_stacked_slice() {
   esac
 }
 
+# A stacked slice's slice below is the slice it needs that itself needs every
+# other slice it needs, whatever its number, which need not be the slice
+# before it: the refresh step's read of a stacked slice, in sdlc-refresh's
+# section 2, and sdlc-pr's section 9 each say so, and neither skill calls it
+# the slice before it under the same parent.
+case_skills_name_the_slice_below_by_what_the_slice_needs() {
+  local name section want='once the slice below it, the slice it needs that itself needs every other slice it needs, has passed its review step'
+  for name in sdlc-refresh sdlc-pr; do
+    if [ "$name" = sdlc-pr ]; then
+      section=$(pr_section 9)
+    else
+      section=$(awk '/^## / { if (on) exit } /^## 2\. / { on = 1 } on' "$REPO/skills/$name/SKILL.md")
+    fi
+    case $section in
+      *"**A stacked slice.**"*"$want"* | *"## 9. A stacked slice"*"$want"*) ;;
+      *) fail "$name does not say, of a stacked slice, that it starts $want" ;;
+    esac
+    ! grep -qF 'the slice before it under the same parent' "$REPO/skills/$name/SKILL.md" ||
+      fail "$name still says the slice below is the slice before it under the same parent"
+  done
+}
+
 # A stacked slice's pull request goes into the slice below's branch, as `task
 # stack` names it, and is never a draft. sdlc-pr runs `task stack`, then `task
 # restack`, before anything else; it finds the work against the commit `task

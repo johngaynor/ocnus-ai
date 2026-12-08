@@ -25,6 +25,13 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
   Give a `local` a value whenever it may be read before it is set, as in `local view=''`.
   (d33cbbb)
 
+- **A signal whose trap calls `exit` ends the shell part-way through an EXIT trap's clean-up.**
+  With `trap clean_up EXIT` and `trap 'exit 0' TERM`, a TERM that comes while the clean-up runs a command is trapped once that command ends, and its `exit` ends the shell there, so the rest of the clean-up never runs.
+  It fails only now and then, when the signal comes just as the shell ends: `task hold`'s hook, sent a TERM while it removed its question, left the emptied folders of questions behind, and `case_asks_lists_a_permission_prompt` failed on CI in some runs and passed in the others.
+  Ignore the signals as the clean-up's first act, as `hold_done` in `cli/lib/asks.sh` does with `trap '' HUP INT TERM`.
+  `case_hold_tidies_its_folders_when_stopped_as_it_ends` in `test/asks.sh` forces that timing with a stand-in for `rm` that sends the hook a TERM.
+  (afe5a2f)
+
 - **Bash 3.2 has no `declare -A`, `mapfile` or `${x,,}`, and stops on `"${arr[@]}"` of an empty array under `set -u`.**
   These are the bash 3.2 rules of `.claude/profiles/ocnus-reviewer.md`, the reviewer's profile.
   Code that uses them passes on bash 5 and fails on a Mac's `/bin/bash`.
@@ -48,6 +55,14 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
   (ce1734d)
 
 ## Linear
+
+- **Linear leaves archived cards and their relations out of a list unless that list asks for them.**
+  A list such as `issues`, `relations` or `inverseRelations` gives no archived card or relation without `includeArchived: true`, and archiving a card archives its relations with it, at both ends.
+  So a question that works on an open card finds nothing once the card is archived: with archiving on, the chain asked for a merged card after the merge had archived it, found no card and started nothing, and a canceled blocker that was archived held nothing.
+  Give `includeArchived: true` to each list that may hold an archived card or relation, the card's own list and each list of relations, as `BLOCKS_QUERY` in `cli/lib/linear-waiting.sh` does, and to every other list of the same cards, so that two commands do not disagree, as `task start` and `task ls` did, and as `stack_needs` and `task ls` did on a slice whose needed slice was archived.
+  A card in Linear's trash has been deleted, and is archived too, so such a list gives it back: ask for `trashed` on each card it returns and leave out one that is, as `CHAIN_DEFS`' `live` does.
+  `linear_hides_archived`, in `test/helpers/linear.sh`, has the stand-in for Linear leave them out as Linear does, `archived_in` marks what is archived, and `trashed_in` what is in the trash.
+  (9890f84, 42e6e29, b432196)
 
 - **Linear refuses a question that costs more than 10,000 points.**
   Linear counts a question's cost before it answers: 0.1 a field, 1 an object, and a list's contents once for each item its `first:` asks for, or 50 times when it gives none, however few the list holds.
@@ -80,6 +95,16 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
   Build a name that fits whatever goes into it: after an id of bounded length, as `start_close` in `cli/lib/close.sh` names the close that parks a card after its question, or cut to fit and ended with a checksum, as `brainstorm_name` in `cli/lib/brainstorm.sh` does.
   The hc stand-in in `test/helpers/herdr.sh` refuses such a name as hc does, so a case that starts one fails.
   (ed79baf)
+
+## Tests
+
+- **Removing a stand-in from `$TMP/bin` leaves a real command of that name in `/usr/bin` or `/bin` on the case's PATH.**
+  A case's PATH is `$TMP/bin:/usr/bin:/bin`, so `rm -f "$TMP/bin/gh"` means that gh is not installed only on a machine with no `gh` there.
+  On a Mac, `gh` is in `/opt/homebrew/bin`, off that PATH, so `case_pr_check_says_what_to_run_when_github_cannot_be_asked` passed there.
+  CI's `ubuntu-latest` runner has a real, signed-out `gh` in `/usr/bin`, so `pr check` found it and said gh was not signed in, the test job failed, and no merge build was published.
+  A stand-in removed for a tool the runner does not ship yet, as `glab` is today, passes only until it does.
+  Hide the command with `hide_cmd` from `test/helpers/tools.sh`, which leaves it off the PATH even when it is in `/usr/bin` or `/bin`, and put the PATH back to `$TMP/bin:/usr/bin:/bin` before a stand-in of that name comes back, as that case in `test/pr.sh` does.
+  (21a5a3c)
 
 ## Adding a trap
 

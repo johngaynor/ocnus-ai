@@ -34,7 +34,7 @@ If no worktree has commits ahead of its default branch, there is nothing to open
 
 Check everything that could stop the push or the pull request before you push anything, so that nothing goes up by half. When a check fails, push nothing, not even in a worktree that passed it, and hand off as `failed`, with the reason and what the human can run to put it right.
 
-1. Run `ocnus pr check <space> <card ID>`. It says whether GitHub can be asked, with its command line tool signed in, then gives a line for each worktree of the task: its repo on GitHub and its default branch there, and for a stacked repo the pull request of the slice below. When it exits non-zero, the reason is what it said, and what to run is what it names, such as the command that signs the tool in, or how to give a worktree an `origin`.
+1. Run `ocnus pr check <space> <card ID>`. It says whether the forge can be asked, with its command line tool signed in, then gives a line for each worktree of the task: its repo on the forge and its default branch there, and for a stacked repo the pull request of the slice below. The forge is where the repos are, GitHub or GitLab, and its first line names it, as `forge      GitHub, …`: that name is `<forge>` where this skill says what ocnus's watch saw. When it exits non-zero, the reason is what it said, and what to run is what it names, such as the command that signs the tool in, or how to give a worktree an `origin`.
 2. In each worktree with commits, run `git remote get-url origin`. A repo with no `origin` can't be pushed: what to run is `git remote add origin <the repo's URL>`.
 3. For each of those worktrees, the default branch `ocnus pr check` gave on its line is the one the pull request goes into, but for a stacked repo's, which goes into its base, as section 9 says. If it gives another branch than section 1 used, find the commits again against this one.
 
@@ -119,7 +119,7 @@ ocnus task handoff <space> <card ID> <<'EOF'
 step: pr
 status: needs-human
 summary: <the pull requests opened, one for each repo the work changed, each merge of the default branch made before the push and the tree its tests passed on, what is left to the human in them, and why the card was not moved to In Review, if it was not>
-question: Merge <the link of each pull request>. ocnus's watch sees the merge on GitHub and records it; tell me here if you want a change instead.
+question: Merge <the link of each pull request>. ocnus's watch sees the merge on <forge> and records it; tell me here if you want a change instead.
 options: merged | a change you want made | stop here
 EOF
 ```
@@ -140,11 +140,11 @@ ocnus's watch wakes you when a pull request for the card comes into conflict wit
 ocnus task handoff <space> <card ID> <<'EOF'
 step: pr
 status: answered
-answer: in conflict on GitHub, seen by ocnus's watch, <its link>
+answer: in conflict on <forge>, seen by ocnus's watch, <its link>
 EOF
 ```
 
-For one that was closed, the answer is `closed on GitHub, seen by ocnus's watch, <its link>`, for one that could not be moved, `could not be moved into its default branch, seen by ocnus's watch, <its link>`, for a change below that conflicts, `a change below conflicts, seen by ocnus's watch, <the slice below>`, and for the bottom of a stack on GitHub that could not be brought up to date, `behind its default branch in a stack on GitHub, seen by ocnus's watch, <its link>`. Then take it up, starting no watch:
+For one that was closed, the answer is `closed on <forge>, seen by ocnus's watch, <its link>`, for one that could not be moved, `could not be moved into its default branch, seen by ocnus's watch, <its link>`, for a change below that conflicts, `a change below conflicts, seen by ocnus's watch, <the slice below>`, and for the bottom of a stack on GitHub that could not be brought up to date, `behind its default branch in a stack on GitHub, seen by ocnus's watch, <its link>`. Then take it up, starting no watch:
 
 - **A pull request in conflict.** Bring it up to date as section 8, "Bring a pull request up to date", says, without asking the human first.
 - **A stacked pull request that could not be moved into its default branch.** Bring it up to date with `ocnus task restack`, as section 9 says, without asking the human first.
@@ -176,20 +176,20 @@ ocnus task handoff <space> <card ID> <<'EOF'
 step: pr
 status: needs-human
 summary: <the change made, the commit in each pull request that makes it, and that the tests pass>
-question: Merge <the link of each pull request>. ocnus's watch sees the merge on GitHub and records it; tell me here if you want a change instead.
+question: Merge <the link of each pull request>. ocnus's watch sees the merge on <forge> and records it; tell me here if you want a change instead.
 options: merged | a change you want made | stop here
 EOF
 ```
 
 ## 7. When the pull requests have merged
 
-Record no merge, and run no `task finish`: ocnus's watch does both, whatever this session is doing. Once GitHub shows every pull request for the card merged, its next pass, within a minute or so, records the human's answer, `merged on GitHub, seen by ocnus's watch`, then the hand-off that ends the card:
+Record no merge, and run no `task finish`: ocnus's watch does both, whatever this session is doing. Once <forge> shows every pull request for the card merged, its next pass, within a minute or so, records the human's answer, `merged on <forge>, seen by ocnus's watch`, then the hand-off that ends the card:
 
 ```
 step: pr
 status: done
 next: merged
-summary: Merged on GitHub: <each pull request>. Recorded by ocnus's watch.
+summary: Merged on <forge>: <each pull request>. Recorded by ocnus's watch.
 ```
 
 `merged` is where the card ends. No step comes after it, and nothing hands off as it. Recording it moves the card to Done in Linear.
@@ -313,8 +313,8 @@ EOF
 | The card ID doesn't resolve | Ask the human for the ID. Don't pick a card because its title looks similar |
 | The Linear tools aren't available | Hand off as `failed`. Don't open a pull request from memory of the card or from its title |
 | `ocnus linear read` says no Linear key is saved or that Linear rejected the key, or the command isn't there | Read the card with the Linear tools instead, and say so in `flags` when you hand off |
-| `ocnus pr check` says GitHub's command line tool is missing or not signed in | Hand off as `failed`, with what it says to run. Push nothing |
-| A repo with commits has no `origin`, or `ocnus pr check` says GitHub doesn't know it | Hand off as `failed`, naming the repo and what to run. Push nothing, in any repo |
+| `ocnus pr check` says the forge's command line tool is missing or not signed in | Hand off as `failed`, with what it says to run. Push nothing |
+| A repo with commits has no `origin`, or `ocnus pr check` says the forge doesn't know it | Hand off as `failed`, naming the repo and what to run. Push nothing, in any repo |
 | The push is refused | Hand off as `failed`, with what git said. Never force it, and don't pull or rebase to get it through |
 | `ocnus pr open` fails | Hand off as `failed`, with what it said and which branches are already pushed |
 | The branch already has an open pull request | `ocnus pr open` updates it. Don't open a second one |
@@ -329,7 +329,7 @@ EOF
 | A message from `ocnus-merges` says the bottom of a stack on GitHub could not be brought up to date | Record it first, as the answer: `behind its default branch in a stack on GitHub, seen by ocnus's watch, <its link>`. Then bring it up to date with `ocnus task restack`, as section 9 says for the bottom slice. Start no watch |
 | A message from `ocnus-merges` says the pull request of the slice below is open or has merged, or that the slice below has merged, while this step waits for it | Record it first, as the answer: `open below, seen by ocnus's watch, <its link, or the slice below>`. Then run this step again from the top, from **Before you push anything**, as section 9 says. Start no watch |
 | A message from `ocnus-merges` says a change below conflicts with the card's work | Record it first, as the answer: `a change below conflicts, seen by ocnus's watch, <the slice below>`. Then bring it up to date with `ocnus task restack`, as section 9 says for a rebase that conflicts. Start no watch |
-| A message from `ocnus-merges` in the tab says a pull request is in conflict or was closed | Record it first, as the answer: `in conflict on GitHub, seen by ocnus's watch, <its link>`, or `closed on GitHub, seen by ocnus's watch, <its link>`. Then bring it up to date as section 8 says, or ask the human whether to stop. Start no watch |
+| A message from `ocnus-merges` in the tab says a pull request is in conflict or was closed | Record it first, as the answer: `in conflict on <forge>, seen by ocnus's watch, <its link>`, or `closed on <forge>, seen by ocnus's watch, <its link>`. Then bring it up to date as section 8 says, or ask the human whether to stop. Start no watch |
 | `ocnus task handoff` refuses a block, saying that the card's merge is recorded already | ocnus's watch recorded the merge. Record nothing more for the card, and run no `task finish`: tell the human so, and that `ocnus task log` shows under the merge anything that kept it from finishing the task |
 | `task finish` refuses, as `task not finished: …` under the merge in `ocnus task log` shows | ocnus's watch left the task as it is. When the human asks, tell them everything it named. Record no other hand-off, and change nothing to get it through |
 | The human asks for a change | Make it as section 6 says, push it and wait again. Ask first if it would alter what they approved on the card |

@@ -41,13 +41,14 @@ hand() { printf '%s\n' "$2" | "$E" task handoff demo "$1" >/dev/null 2>&1 || fai
 
 # The block a skill records, read from the skill itself: the first one in
 # skills/$1/SKILL.md whose options line starts with $2, from its step line
-# to its options line, with each hint in angle brackets on the question line
-# put in place by $3, and no summary line.
+# to its options line, with <forge> on the question line put as GitHub, the
+# forge with no setting, and each other hint in angle brackets there put in
+# place by $3, and no summary line.
 skill_block() {
   awk -v first="options: $2" -v put="$3" '
     /^step: / { block = ""; on = 1 }
     on && /^summary: / { next }
-    on && /^question: / { gsub(/<[^>]*>/, put) }
+    on && /^question: / { gsub(/<forge>/, "GitHub"); gsub(/<[^>]*>/, put) }
     on { block = block $0 "\n" }
     on && /^options: / { if (index($0, first) == 1) { printf "%s", block; exit } on = 0 }' \
     "$REPO/skills/$1/SKILL.md"
@@ -301,9 +302,11 @@ case_asks_lists_each_question() {
   [ "$secs" -ge 600 ] && [ "$secs" -lt 660 ] || fail "the approval was asked 10 minutes ago, not $secs seconds"
   secs=$(ask_of ABC-2 .seconds)
   [ "$secs" -ge 7200 ] && [ "$secs" -lt 7260 ] || fail "the choice was asked 2 hours ago, not $secs seconds"
-  # Only a permission prompt names a tool, and only a merge its pull requests.
-  [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | [has("tool"), has("pulls")]]')" = '[[false,false],[false,false],[false,true]]' ] ||
-    fail "a question has a tool or pull requests that is not its kind's: $ASKS"
+  # Only a permission prompt names a tool and its rules, and only a merge its
+  # pull requests.
+  [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | [has("tool"), has("rules"), has("pulls")]]')" = \
+    '[[false,false,false],[false,false,false],[false,false,true]]' ] ||
+    fail "a question has a tool, rules or pull requests that is not its kind's: $ASKS"
 
   out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero: $out"
   case $out in "Questions waiting on you in 'demo', oldest first"*) ;; *) fail "no heading: $out" ;; esac
@@ -465,7 +468,7 @@ case_asks_lists_a_permission_prompt() {
   [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | has("pulls")]')" = '[false,false]' ] ||
     fail "a permission prompt has pull requests: $ASKS"
   [ "$(printf '%s' "$ASKS" | jq -c '[.questions[] | keys] | add | unique')" = \
-    '["at","card","id","kind","options","parked","running","seconds","step","summary","text","tool","words"]' ] ||
+    '["at","card","id","kind","options","parked","rules","running","seconds","step","summary","text","tool","words"]' ] ||
     fail "a permission prompt has other fields than the list's: $ASKS"
   [[ $with =~ ^p[0-9a-f]{8}$ ]] || fail "the prompt's id is not p and eight hex digits: $with"
   # The question copies a command, so only the human can read it.
@@ -509,6 +512,57 @@ case_asks_lists_a_permission_prompt() {
   [ "$ASKS" = '{"space":"demo","questions":[]}' ] || fail "lists a prompt whose terminal is not blocked: $ASKS"
   hold_stop "$pid5"
   [ ! -e "$ASKS_HOME" ] || fail "the folder of questions is left behind: $(asks_files)"
+}
+
+# A permission prompt keeps the rules its suggestions would add, as text, for
+# a confirm to show before allow from now on: a rule as its tool and what it
+# covers, or its tool alone, a mode as `mode <mode>`, a folder as
+# `folder <path>`, a rule that would be denied or asked about with that
+# word first, and a suggestion of any other kind with its kind first, as
+# none is left out. --json gives them as rules, empty for a prompt that came
+# with no suggestions, and the text lists them in a from now on: line under
+# the options. What Claude Code suggested is still not kept as it was.
+case_asks_gives_a_prompts_rules() {
+  asks_demo
+  core_terminals abc-4-x:t4 abc-5-x:t5 abc-6-x:t6
+  hc_term t4 blocked permission
+  hc_term t5 blocked permission
+  hc_term t6 blocked permission
+  local one many none pids out
+  hold_start ABC-4 t4 "$(permission_input 'npm test -- asks' "$SUGGESTIONS")"
+  one=$HOOK_ID pids=$HOOK_PID
+  hold_start ABC-5 t5 "$(permission_input 'npm test' '[
+    {"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"npm test:*"},{"toolName":"WebFetch"},
+      {"toolName":"Read","ruleContent":""},"not a rule",{"ruleContent":"no tool"}],"behavior":"allow","destination":"localSettings"},
+    {"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"rm -rf:*"}],"behavior":"deny","destination":"session"},
+    {"type":"setMode","mode":"acceptEdits","destination":"session"},
+    {"type":"addDirectories","directories":["/tmp/build","/tmp/out"],"destination":"session"},
+    {"type":"removeDirectories","directories":["/tmp/old"],"destination":"session"},
+    {"type":"replaceRules","destination":"session"},
+    "not a suggestion"]')"
+  many=$HOOK_ID pids="$pids $HOOK_PID"
+  hold_start ABC-6 t6 "$(permission_input 'git status')"
+  none=$HOOK_ID pids="$pids $HOOK_PID"
+  # shellcheck disable=SC2086
+  [ -n "$one" ] && [ -n "$many" ] && [ -n "$none" ] || { hold_stop $pids; return; }
+  asks_json
+  [ "$(ask_of ABC-4 '[.options, .rules]')" = '[["allow","refuse","allow from now on"],["Bash(npm test:*)"]]' ] ||
+    fail "a prompt's rule is not given as text: $(ask_of ABC-4 .)"
+  [ "$(ask_of ABC-5 .rules)" = '["Bash(npm test:*)","WebFetch","Read","deny Bash(rm -rf:*)","mode acceptEdits","folder /tmp/build","folder /tmp/out","removeDirectories /tmp/old","replaceRules"]' ] ||
+    fail "a prompt's suggestions of each kind are not given as text: $(ask_of ABC-5 .rules)"
+  [ "$(ask_of ABC-6 '[.options, .rules]')" = '[["allow","refuse"],[]]' ] ||
+    fail "a prompt with no suggestions does not give an empty list of rules: $(ask_of ABC-6 .)"
+
+  out=$("$E" task asks demo 2>&1) || fail "task asks exited non-zero: $out"
+  [ "$(grep -A3 -F "ABC-4  permission  $one" <<<"$out" | sed -n 3,4p)" = '    options: allow | refuse | allow from now on
+    from now on: Bash(npm test:*)' ] || fail "the from now on: line is not under the options: $out"
+  grep -qxF '    from now on: Bash(npm test:*), WebFetch, Read, deny Bash(rm -rf:*), mode acceptEdits, folder /tmp/build, folder /tmp/out, removeDirectories /tmp/old, replaceRules' <<<"$out" ||
+    fail "the text does not list every rule of a prompt: $out"
+  [ "$(grep -c 'from now on:' <<<"$out")" = 2 ] || fail "a prompt with no suggestions has a from now on: line: $out"
+  ! grep -rqE 'transcript|session_id|permission_suggestions|destination|localSettings|Run the tests' "$ASKS_HOME" ||
+    fail "the hook kept more than the question and its rules: $(cat "$ASKS_HOME"/demo/*/*.json)"
+  # shellcheck disable=SC2086
+  hold_stop $pids
 }
 
 # What the list says a prompt would do, for tools other than Bash: the file
@@ -846,6 +900,35 @@ case_hold_removes_what_a_killed_hook_left() {
   hold_start ABC-4 t4 "$(permission_input 'npm run lint')"
   [ "$(asks_files)" = "./demo/ABC-4/$HOOK_ID.json" ] || fail "the next hook did not remove what the killed one left: $(asks_files)"
   hold_stop "$HOOK_PID"
+}
+
+# A hook stopped as it ends still removes its folders. Here the hook ends by
+# itself, as the prompt goes, and is sent a TERM while it removes its
+# question, as when it is stopped just as it ends: the stand-in for rm sends
+# it once it is given the question and its .new, which only the hook's
+# clean-up gives it, and the signal waits for the rm to end. The TERM's trap
+# exits the hook, which once cut the clean-up short before the folders the
+# question was in were removed.
+case_hold_tidies_its_folders_when_stopped_as_it_ends() {
+  asks_demo
+  core_terminals abc-4-x:t4
+  hc_term t4 blocked permission
+  hold_start ABC-4 t4 "$(permission_input 'npm test')"
+  [ -n "$HOOK_ID" ] || { hold_stop "$HOOK_PID"; return; }
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/rm"
+if [ "$#" = 3 ] && [ "$1" = -f ] && [ "$3" = "$2.new" ]; then
+  echo "$PPID ${2##*/}" >> "$T/rm-terms.log"
+  kill -TERM "$PPID"
+fi
+PATH=/usr/bin:/bin exec rm "$@"
+EOF
+  chmod +x "$TMP/bin/rm"
+  hc_term t4 working
+  hold_ends 'stopped as it ends'
+  [ "$(cat "$TMP/rm-terms.log" 2>/dev/null)" = "$HOOK_PID $HOOK_ID.json" ] ||
+    fail "the hook was not sent a TERM as it removed its question: $(cat "$TMP/rm-terms.log" 2>/dev/null)"
+  [ -z "$HOOK_OUT" ] && [ "$HOOK_CODE" = 0 ] || fail "the hook decided, or failed, as it was stopped: exit $HOOK_CODE, $HOOK_OUT"
+  [ ! -e "$ASKS_HOME" ] || fail "the folder of questions is left behind: $(asks_files)"
 }
 
 # --- answering ---------------------------------------------------------------
@@ -1378,6 +1461,220 @@ case_answer_merge_needs_gh() {
   case $OUT in *'Nothing was merged'*) ;; *) fail "did not say that nothing was merged: $OUT" ;; esac
 }
 
+# ABC-3's merge requests on GitLab: api's and web's on gitlab.com, and web's
+# on a GitLab of its own.
+API_MR=https://gitlab.com/acme/sub/api/-/merge_requests/7
+WEB_MR=https://gitlab.com/acme/sub/web/-/merge_requests/8
+OWN_MR=https://gitlab.example.com/team/web/-/merge_requests/8
+
+# ABC-3 waits on its merge, as sdlc-pr asks for it on GitLab, naming the
+# merge requests given.
+#   mr_merge_waits <the links, as the question names them>
+mr_merge_waits() { hand ABC-3 "$(skill_block sdlc-pr merged "$1" | sed 's/ on GitHub / on GitLab /')"; }
+
+# With the forge on GitLab, answering a merge with merge merges each of the
+# card's open merge requests, each on the GitLab of its repo's origin, with
+# one call a host that asks and one mutation each: at the commit GitLab gave
+# for its head, and by its project's own merge method, or by squash where
+# GitLab says it squashes the merge request when it merges. A GitLab that
+# merges in the background, as gitlab.com does, answers the mutation with
+# the merge request opened: the answer looks at it once a second until
+# GitLab says it merged, and only then merges the next. No call names a
+# strategy, so no merge train is started and no auto-merge is turned on.
+# The watch is woken, and its next pass records the merge, as it does when
+# the human merges on GitLab's own page. Nothing is sent to an agent.
+case_answer_merges_on_gitlab() {
+  asks_demo
+  merge_task api web
+  gitlab_repos api web
+  on_gitlab "$HOME/Dev/web" https://gitlab.example.com/team/web.git
+  mr_merge_waits "$API_MR and $OWN_MR"
+  local m wakes out
+  m=$(row_id ABC-3)
+  glab_answers acme_sub_api "$(mr_merge_status "$(mr_answer opened "$API_MR" 600)" MERGEABLE aaa111)"
+  glab_answers gitlab.example.com_team_web "$(mr_merge_status "$(mr_answer opened "$OWN_MR" 600)" MERGEABLE bbb222 true)"
+  glab_merge_async acme_sub_api
+  wakes=$(watch_wakes)
+  answer demo ABC-3 "$m" merge
+  [ "$CODE" = 0 ] || fail "answering the merge exited $CODE: $OUT"
+  [ "$(glab_calls)" = "graphql mergeable acme/sub/api:feat/abc-3-x
+--hostname gitlab.example.com graphql mergeable team/web:feat/abc-3-x
+graphql accept acme/sub/api!7 aaa111 false
+graphql state acme/sub/api!7
+graphql state acme/sub/api!7
+--hostname gitlab.example.com graphql accept team/web!8 bbb222 true" ] ||
+    fail "did not ask each host once, then merge each at its head, squashing only where GitLab says to, waiting for the merge GitLab made in the background: $(glab_calls)"
+  case $OUT in
+    *"merged   $API_MR by its project's merge method"*"merged   $OWN_MR by squash"*) ;;
+    *) fail "did not say what it merged, and how: $OUT" ;;
+  esac
+  [ "$(watch_wakes)" = $((wakes + 1)) ] || fail "the watch was not woken once: $(watch_wakes) wakes, from $wakes"
+  grep -q mergeRequestAccept "$TMP/glab-queries.log" || fail "no mergeRequestAccept was sent: $(cat "$TMP/glab-queries.log")"
+  ! grep -qi 'strategy\|automerge\|auto_merge' "$TMP/glab-queries.log" ||
+    fail "a call names a strategy or auto-merge: $(grep -i 'strategy\|automerge\|auto_merge' "$TMP/glab-queries.log")"
+  [ "$(gh_count)" = 0 ] || fail "asked GitHub with the forge on GitLab: $(gh_calls)"
+  [ -z "$(hc_typed)" ] || fail "typed into a terminal: $(hc_typed)"
+  [ "$(card_rows ABC-3)" = 'pr needs-human ' ] || fail "task answer recorded a row: $(card_rows ABC-3)"
+  [ ! -e "$ASKS_HOME" ] || fail "the merge left a file behind: $(asks_files)"
+  # The watch's next pass sees them merged, and records it.
+  linear_for_moves "$(move_answer ABC-3 'In Review')" "$(moved_answer Done)"
+  out=$(HC_TERMINAL_ID=t9 "$E" task merges --once 2>&1) || fail "the watch's pass exited non-zero: $out"
+  [ "$(card_rows ABC-3 | tail -n 2 | tr '\n' '|')" = 'pr answered |pr done merged|' ] ||
+    fail "the watch's pass did not record the merge: $(card_rows ABC-3) $out"
+}
+
+# When GitLab would not merge one of the card's merge requests as it stands,
+# as its detailedMergeStatus says, none is merged: the command names that
+# merge request and why, in ocnus's words for its status, and exits
+# non-zero, with no mergeRequestAccept sent. A conflict is dirty, as GitLab
+# 15.6 to 16.0 say one with BROKEN_STATUS, a merge request that needs a
+# rebase is behind, a draft is draft, one GitLab is still checking, or
+# locked while GitLab merges it, is not worked out yet, and every other
+# status, as for a pipeline that must pass or an approval missing, is
+# blocked. So it is for one closed without merging, when every one has
+# merged already, and when the branches have none.
+case_answer_merges_nothing_gitlab_would_not() {
+  asks_demo
+  merge_task api web
+  gitlab_repos api web
+  mr_merge_waits "$API_MR and $WEB_MR"
+  local m status why wakes blocked unknown
+  m=$(row_id ABC-3)
+  blocked='GitLab blocks its merge, as with a required check not passed or a required review missing'
+  unknown='GitLab has not worked out yet whether it can be merged; try again in a moment'
+  while IFS='|' read -r status why; do
+    glab_reset
+    glab_answers acme_sub_api "$(mr_merge_status "$(mr_answer opened "$API_MR" 600)" MERGEABLE aaa111)"
+    glab_answers acme_sub_web "$(mr_merge_status "$(mr_answer opened "$WEB_MR" 600)" "$status" bbb222)"
+    case $why in blocked) why=$blocked ;; unknown) why=$unknown ;; esac
+    answer demo ABC-3 "$m" merge
+    refused_with "a merge request that is $status" "  $WEB_MR: $why"
+    case $OUT in *'None was merged, nothing was forced and no auto-merge was turned on.'*) ;;
+      *) fail "$status: did not say that none was merged: $OUT" ;; esac
+    case $OUT in *"$API_MR"*) fail "$status: named the merge request GitLab would merge: $OUT" ;; esac
+    [ -z "$(glab_merges)" ] || fail "$status: merged something: $(glab_calls)"
+    [ "$(glab_count)" = 1 ] || fail "$status: asked GitLab more than once: $(glab_calls)"
+  done <<'EOF'
+CONFLICT|it is in conflict with its base branch
+BROKEN_STATUS|it is in conflict with its base branch
+NEED_REBASE|it is behind its base branch, and its repo wants it up to date first
+DRAFT_STATUS|it is a draft
+UNCHECKED|unknown
+CHECKING|unknown
+PREPARING|unknown
+APPROVALS_SYNCING|unknown
+CI_MUST_PASS|blocked
+CI_STILL_RUNNING|blocked
+NOT_APPROVED|blocked
+DISCUSSIONS_NOT_RESOLVED|blocked
+BLOCKED_STATUS|blocked
+EOF
+  # One locked, as while GitLab merges it, is not worked out yet.
+  glab_reset
+  glab_answers acme_sub_web "$(mr_merge_status "$(mr_answer locked "$WEB_MR" 600)" MERGEABLE bbb222)"
+  answer demo ABC-3 "$m" merge
+  refused_with 'a locked merge request' "  $WEB_MR: $unknown"
+  [ -z "$(glab_merges)" ] || fail "merged a locked merge request: $(glab_calls)"
+  # One closed without merging.
+  glab_reset
+  glab_answers acme_sub_api "$(mr_merge_status "$(mr_answer opened "$API_MR" 600)" MERGEABLE aaa111)"
+  glab_answers acme_sub_web "$(mr_answer closed "$WEB_MR" 600)"
+  answer demo ABC-3 "$m" merge
+  refused_with 'a closed merge request' "  $WEB_MR: it was closed without merging"
+  [ -z "$(glab_merges)" ] || fail "merged beside a closed merge request: $(glab_calls)"
+  # Every merge request has merged already: nothing to merge, and the watch
+  # is woken to record it.
+  glab_reset
+  glab_answers acme_sub_api "$(mr_answer merged "$API_MR" 600)"
+  glab_answers acme_sub_web "$(mr_answer merged "$WEB_MR" 600)"
+  wakes=$(watch_wakes)
+  answer demo ABC-3 "$m" merge
+  refused_with 'all merged already' "ABC-3's merge requests have merged already, so nothing was merged"
+  [ -z "$(glab_merges)" ] || fail "merged what had merged: $(glab_calls)"
+  [ "$(watch_wakes)" = $((wakes + 1)) ] || fail "the watch was not woken for merge requests that had merged"
+  # No merge request at all.
+  glab_reset
+  answer demo ABC-3 "$m" merge
+  refused_with 'no merge request' 'ABC-3 has no merge request to merge'
+  [ "$(gh_count)" = 0 ] || fail "asked GitHub with the forge on GitLab: $(gh_calls)"
+  [ "$(card_rows ABC-3)" = 'pr needs-human ' ] || fail "task answer recorded a row: $(card_rows ABC-3)"
+  [ ! -e "$ASKS_HOME" ] || fail "a refused merge left a file behind: $(asks_files)"
+}
+
+# When GitLab refuses a merge, as for a push since it was asked, or its merge
+# fails inside GitLab, whether GitLab merges in the background or within the
+# mutation, the answer stops there with GitLab's words, naming the merge
+# requests merged before it. So it does, saying it has not merged, when the
+# merge request is still opened after a minute of looks, as in a project
+# that merges through a merge train. A GitLab of its own that refuses
+# glab's sign-in merges nothing, and the answer says to sign glab in to that
+# host. Nothing is forced, and no call names a strategy or auto-merge.
+case_answer_stops_where_gitlab_does_not_merge() {
+  asks_demo
+  merge_task api web
+  gitlab_repos api web
+  mr_merge_waits "$API_MR and $WEB_MR"
+  local m wakes
+  m=$(row_id ABC-3)
+  # A push reached one since GitLab was asked: GitLab refuses its merge at
+  # the commit it gave.
+  glab_answers acme_sub_api "$(mr_merge_status "$(mr_answer opened "$API_MR" 600)" MERGEABLE aaa111)"
+  glab_head_moved acme_sub_api fff999
+  wakes=$(watch_wakes)
+  answer demo ABC-3 "$m" merge
+  refused_with 'a head commit that moved' "GitLab did not merge $API_MR: The merge-head is not at the anticipated SHA. Nothing was forced, and no auto-merge was turned on."
+  [ "$(glab_merges)" = 'acme/sub/api!7 aaa111 false' ] || fail "did not ask for the merge at the commit GitLab gave: $(glab_calls)"
+  [ "$(watch_wakes)" = "$wakes" ] || fail "woke the watch with nothing merged"
+  # A merge GitLab makes in the background fails: GitLab's words, from the
+  # merge request's mergeError, and nothing after it.
+  glab_reset
+  glab_answers acme_sub_api "$(mr_merge_status "$(mr_answer opened "$API_MR" 600)" MERGEABLE aaa111)"
+  glab_answers acme_sub_web "$(mr_merge_status "$(mr_answer opened "$WEB_MR" 600)" MERGEABLE bbb222)"
+  glab_merge_async acme_sub_api 2
+  glab_merge_fails acme_sub_api 'Something went wrong during merge pre-receive hook'
+  answer demo ABC-3 "$m" merge
+  refused_with 'a background merge that failed' "GitLab did not merge $API_MR: GitLab took the merge, but it failed: Something went wrong during merge pre-receive hook. Nothing was forced"
+  [ "$(glab_merges)" = 'acme/sub/api!7 aaa111 false' ] || fail "asked for another merge after one that failed: $(glab_calls)"
+  [ "$(glab_calls | grep -c 'graphql state acme/sub/api!7')" = 3 ] ||
+    fail "did not look at the merge request until its merge had failed: $(glab_calls)"
+  # A merge GitLab makes within the mutation fails, as before 16.5: the
+  # mutation's own answer gives GitLab's words, and the one before it merged.
+  glab_reset
+  glab_answers acme_sub_api "$(mr_merge_status "$(mr_answer opened "$API_MR" 600)" MERGEABLE aaa111)"
+  glab_answers acme_sub_web "$(mr_merge_status "$(mr_answer opened "$WEB_MR" 600)" MERGEABLE bbb222)"
+  glab_merge_fails acme_sub_web '3:Rebase failed'
+  answer demo ABC-3 "$m" merge
+  refused_with 'a merge that failed' "GitLab did not merge $WEB_MR: GitLab took the merge, but it failed: 3:Rebase failed. Merged before it: $API_MR. Nothing was forced"
+  case $(glab_calls) in *'graphql state'*) fail "looked again at a merge whose failure the mutation gave: $(glab_calls)" ;; esac
+  # A merge train: GitLab takes the second merge and leaves it opened, look
+  # after look, so it has not merged, and the first has.
+  glab_reset
+  glab_answers acme_sub_api "$(mr_merge_status "$(mr_answer opened "$API_MR" 600)" MERGEABLE aaa111)"
+  glab_answers acme_sub_web "$(mr_merge_status "$(mr_answer opened "$WEB_MR" 600)" MERGEABLE bbb222)"
+  glab_merge_train acme_sub_web
+  ASKS_PAUSE=0 answer demo ABC-3 "$m" merge
+  refused_with 'a merge train' "GitLab did not merge $WEB_MR: GitLab took the merge, but the merge request was still opened after 60 seconds, as in a project that merges through a merge train, so look on GitLab whether it merged. Merged before it: $API_MR. Nothing was forced"
+  [ "$(glab_merges)" = 'acme/sub/api!7 aaa111 false
+acme/sub/web!8 bbb222 false' ] || fail "did not merge the first, then ask for the second: $(glab_calls)"
+  [ "$(glab_calls | grep -c 'graphql state acme/sub/web!8')" = 60 ] ||
+    fail "did not look at the merge request once a second for a minute: $(glab_calls | grep -c 'graphql state')"
+  # A GitLab of its own that refuses glab's sign-in.
+  glab_reset
+  on_gitlab "$HOME/Dev/web" https://gitlab.example.com/team/web.git
+  glab_answers acme_sub_api "$(mr_merge_status "$(mr_answer opened "$API_MR" 600)" MERGEABLE aaa111)"
+  glab_answers gitlab.example.com_team_web "$(mr_merge_status "$(mr_answer opened "$OWN_MR" 600)" MERGEABLE bbb222)"
+  glab_signed_out gitlab.example.com
+  answer demo ABC-3 "$m" merge
+  refused_with 'a GitLab of its own signed out' "  the merge request of web: GitLab could not be asked about it (GitLab at gitlab.example.com refused glab's sign-in"
+  case $OUT in *'glab needs signing in to GitLab'*'Sign in with: glab auth login --hostname gitlab.example.com'*) ;;
+    *) fail "did not say to sign glab in to gitlab.example.com: $OUT" ;; esac
+  [ -z "$(glab_merges)" ] || fail "merged with a host signed out: $(glab_calls)"
+  ! grep -qi 'strategy\|automerge\|auto_merge' "$TMP/glab-queries.log" || fail "a call names a strategy or auto-merge"
+  [ -z "$(hc_typed)" ] || fail "typed into a terminal: $(hc_typed)"
+  [ "$(card_rows ABC-3)" = 'pr needs-human ' ] || fail "task answer recorded a row: $(card_rows ABC-3)"
+  [ ! -e "$ASKS_HOME" ] || fail "a refused merge left a file behind: $(asks_files)"
+}
+
 # --- one question, still waiting ---------------------------------------------
 
 # An answer is for one question, the one the list showed. One answered in the
@@ -1536,6 +1833,41 @@ case_asks_and_answer_leave_a_handed_over_card_alone() {
   [ "$(tabs_opened)" = 0 ] && [ "$(hc_runs)" = 0 ] && [ -z "$(hc_typed)" ] ||
     fail "task answer opened, started or typed something: $(hc_calls) $(cat "$TMP/herdr-calls.log")"
   [ ! -e "$ASKS_HOME" ] || fail "a refused answer left a file: $(asks_files)"
+}
+
+# A card another machine has taken since, as with task pickup --take, waits
+# there, not here: task answer asks Linear who holds it, records it as
+# handed over here, naming its task and the commit origin lacks, and stops,
+# with nothing sent to its agent and nothing merged on GitHub, its task left
+# as it was. A second answer finds it handed over, as one handed over from
+# here.
+case_answer_stops_at_a_card_another_machine_took() {
+  asks_demo
+  merge_task api
+  choice_waits
+  merge_waits
+  echo export > "$T/abc-3-x/api/orders.csv"
+  git -C "$T/abc-3-x/api" add orders.csv
+  git -C "$T/abc-3-x/api" -c user.name=t -c user.email=t@t commit -q -m 'add orders.csv'
+  core_terminals abc-2-fix-it:t2
+  hc_term t2 idle
+  taken_by_b ABC-2 ABC-3
+  local merge choice
+  merge=$(row_id ABC-3) choice=$(row_id ABC-2)
+  rm -f "$TMP/gh-calls.log"
+  herdr_forget
+  answer demo ABC-3 "$merge" merge
+  refused_with 'a merge' "ABC-3's question $merge no longer waits here: $(taken_says ABC-3) Nothing was sent or merged."
+  [ "$(gh_count)" = 0 ] || fail "asked GitHub about a card mac-b took: $(gh_calls)"
+  taken_recorded ABC-3 "$(taken_left "$T/abc-3-x")"
+  [ -f "$T/abc-3-x/api/orders.csv" ] && git -C "$HOME/Dev/api" show-ref --verify --quiet refs/heads/feat/abc-3-x ||
+    fail "did not leave the task as it was"
+  answer demo ABC-2 "$choice" 'keep both exports'
+  refused_with 'a choice' "ABC-2's question $choice no longer waits here: $(taken_says ABC-2) Nothing was sent or merged."
+  taken_recorded ABC-2
+  [ -z "$(hc_typed)" ] && [ "$(hc_runs)" = 0 ] || fail "typed into a terminal or started one: $(hc_calls)"
+  answer demo ABC-3 "$merge" merge
+  refused_with 'a second answer' "ABC-3's question $merge no longer waits here: ABC-3 was handed over to another machine"
 }
 
 # A parked card, whose question waits with no agent running and whose

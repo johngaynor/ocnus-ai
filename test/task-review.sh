@@ -921,6 +921,28 @@ Found 0 of 0 misses. 4 were not replayed." ] || fail "the misses not replayed do
     and (.misses[0].why | startswith("no pull request was recorded"))' 'the JSON does not say why a miss was not replayed'
 }
 
+# With the forge on GitLab, a miss is recorded with the card's merge
+# request, from the summary of its merge, Merged on GitLab, but task replay
+# does not work there yet: it says so for the miss, asks GitLab nothing,
+# and runs no defect pass.
+case_replay_says_it_does_not_work_on_gitlab_yet() {
+  replay_demo
+  gitlab_repos api web
+  local gl=https://gitlab.com/acme/sub/api/-/merge_requests/7
+  merge_row demo ABC-1 2026-11-20T16:00:00Z "Merged on GitLab: $gl, https://gitlab.com/acme/sub/web/-/merge_requests/8. Recorded by ocnus's watch."
+  miss_run demo ABC-1 --at api/app/orders.py:31 --fix ABC-9
+  replay_run demo
+  case $out in
+    *"ABC-1  api/app/orders.py:31  not replayed: GitLab did not give $gl: task replay does not work on GitLab yet"*) ;;
+    *) fail "the replay does not say it does not work on GitLab yet: $out" ;;
+  esac
+  replay_run demo ABC-1 --json
+  jq -e --arg gl "$gl" '.not_replayed == 1 and .misses[0].pull == $gl' <<< "$out" >/dev/null ||
+    fail "the miss was not recorded with the merge request of its repo: $out"
+  [ "$(defects_runs)" = 0 ] || fail "the defect pass ran on GitLab"
+  [ "$(glab_count)" = 0 ] || fail "asked GitLab: $(glab_calls)"
+}
+
 # With no miss recorded, in the space or on the card, it says there is
 # nothing to replay, and runs nothing. What it refuses, it says why, before
 # any replay: a space or a card that is not one, arguments it does not take,

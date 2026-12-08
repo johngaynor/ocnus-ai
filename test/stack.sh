@@ -133,7 +133,10 @@ needs_answer() {
 # running, stand-ins for gh and Linear, a Linear key, git's own name and
 # address for the rebases ocnus makes, a catch-up of the watch that has just
 # run, and stacking on, unless $1 is off. ABC-100 was sliced into ABC-101,
-# ABC-102 and ABC-103, each blocked by the one before it.
+# ABC-102 and ABC-103, each blocked by the slices of ABC-100 it needs, as
+# each case's answers from Linear give them: in most, each slice needs the
+# one before it, and in others ABC-103 needs ABC-101 alone, or ABC-101 and
+# ABC-102, or a slice needs none.
 stack_demo() {
   git config --global user.name t
   git config --global user.email t@t
@@ -219,6 +222,47 @@ case_stack_off_holds_the_slice_above() {
   [ "$(start_rows ABC-102)" = 0 ] || fail "recorded a start of the slice above"
   out=$("$E" task stack demo ABC-101 --json 2>&1) || fail "task stack exited non-zero: $out"
   [ "$out" = '{"space":"demo","card":"ABC-101","below":null,"repos":[]}' ] || fail "task stack says a stack: $out"
+}
+
+# --- the forge on GitLab ----------------------------------------------------
+
+# Stacked slices do not work on GitLab yet. With the forge on GitLab, stack
+# on is refused, saying so, and the file is left as it was; stack off is
+# not. Stacking turned on before the switch stays on, and stack says that
+# slices do not stack there yet.
+case_stack_on_is_refused_on_gitlab() {
+  "$E" install >/dev/null
+  glab_forge
+  local before out f=$HOME/.config/ocnus/settings.json
+  before=$(cksum < "$f")
+  out=$("$E" stack on 2>&1) && fail "stack on exited zero on GitLab: $out"
+  case $out in *'stacked slices do not work on GitLab yet, so stacking was left as it was'*) ;;
+    *) fail "stack on did not say stacked slices do not work on GitLab yet: $out" ;; esac
+  [ "$(cksum < "$f")" = "$before" ] || fail "stack on changed the file on GitLab: $(cat "$f")"
+  "$E" stack off >/dev/null || fail "stack off was refused on GitLab"
+  "$E" forge github >/dev/null || fail "could not go back to GitHub"
+  "$E" stack on >/dev/null || fail "stack on was refused on GitHub"
+  "$E" forge gitlab >/dev/null || fail "could not switch to GitLab with stacking on and no stack open"
+  out=$("$E" stack 2>&1) || fail "stack exited non-zero on GitLab: $out"
+  case $out in "Stacking is on, but slices do not stack on GitLab yet"*) ;; *) fail "stack did not say slices do not stack on GitLab yet: $out" ;; esac
+}
+
+# The forge is not switched while a stack is open: the slices' branches sit
+# on the slice below's pull request on GitHub. forge gitlab is refused,
+# naming the slice whose stack is open, and the file is left as it was.
+case_forge_is_kept_while_a_stack_is_open() {
+  stacked_demo
+  hand ABC-101 'step: pr' 'status: answered' 'answer: a change you want made'
+  local before out f=$HOME/.config/ocnus/settings.json
+  before=$(cksum < "$f")
+  out=$("$E" forge gitlab 2>&1) && fail "forge gitlab exited zero with a stack open: $out"
+  case $out in
+    *"the forge is still GitHub, since these cards' pull requests are on GitHub"*"  ABC-102 in 'demo' is stacked on the slice below, and its stack is open"*"Switch once each has merged or been closed, and no stack is open."*) ;;
+    *) fail "forge gitlab did not name the slice whose stack is open: $out" ;;
+  esac
+  case $out in *'ABC-101'*) fail "named a card that does not wait on its merge: $out" ;; esac
+  [ "$(cksum < "$f")" = "$before" ] || fail "forge gitlab changed the file with a stack open: $(cat "$f")"
+  "$E" forge github >/dev/null || fail "forge github, the forge that is set, was refused with a stack open"
 }
 
 # --- starting on the slice below --------------------------------------------
@@ -319,6 +363,37 @@ case_stack_leaves_what_another_card_holds() {
   [ ! -e "$T/abc-102-second-slice" ] && [ ! -e "$T/abc-110-not-sliced" ] || fail "made a task: $(ls "$T")"
 }
 
+# A canceled card that blocks the slice above, archived, holds it as one that
+# is not archived does, though the slice below has passed its review step:
+# the watch's pass asks Linear once for the cards ABC-101 blocks, reads
+# ABC-4 among ABC-102's blockers, and leaves ABC-102, naming ABC-4. Linear
+# leaves an archived card's relations out of a list that does not ask for
+# archived ones (linear_hides_archived). Before this change ABC-4 was not
+# read, and the pass started ABC-102 on the slice below, with the answers
+# given for its start.
+case_stack_holds_the_slice_above_on_an_archived_canceled_blocker() {
+  stack_demo
+  local held
+  start_slice ABC-101 'First slice'
+  commit_in "$W1" one.txt
+  reviewed ABC-101
+  held=$(slice_below ABC-101 | jq -c '. + {"ABC-4": "Canceled"}')
+  ANSWERS=()
+  above_answer ABC-101 "[$(waiting_card ABC-102 Todo "$held" both ABC-100)]"
+  start_answers ABC-102 'Second slice' "$held"
+  linear_next "$(archived_in "${ANSWERS[0]}" ABC-4)" "$(archived_in "${ANSWERS[1]}" ABC-4)" "${ANSWERS[@]:2}"
+  linear_hides_archived
+  merges_pass
+  case $MERGES_OUT in
+    *'ABC-102 was not started: ABC-4, in Canceled, still blocks it'*) ;;
+    *) fail "the pass did not leave the slice above for its canceled, archived blocker: $MERGES_OUT" ;;
+  esac
+  [ "$(start_rows ABC-102)" = 0 ] || fail "recorded a start of the slice above: $MERGES_OUT"
+  [ ! -e "$T/abc-102-second-slice" ] || fail "made a task for the slice above: $(ls "$T")"
+  [ -z "$(git -C "$API" branch --list "$B2")" ] || fail "made a branch for the slice above"
+  [ "$(curl_count)" = 1 ] || fail "asked Linear $(curl_count) times, not once for the cards ABC-101 blocks: $(curl_calls)"
+}
+
 # ABC-101 started, with a commit of its own, past its review step, its branch
 # pushed and its pull request open; then a pass of the watch that starts
 # ABC-102 and ABC-103, two slices that each need ABC-101 alone, so that each
@@ -343,7 +418,9 @@ fork_demo() {
 # A slice's slice below is the one slice of its parent that blocks it, which
 # need not be the slice before it: ABC-103, which needs ABC-101 alone, starts
 # on ABC-101's branch, as ABC-102 does, once ABC-101 has passed its review
-# step, and `task stack` names ABC-101 as its slice below.
+# step. `task stack` names ABC-101 as its slice below, and ABC-101's branch
+# as its base, which its pull request goes into, and `task log --json` gives
+# ABC-101 as its below, which the card list draws it under.
 case_stack_starts_a_slice_on_the_one_slice_that_blocks_it() {
   local out
   fork_demo
@@ -353,6 +430,29 @@ case_stack_starts_a_slice_on_the_one_slice_that_blocks_it() {
   out=$("$E" task stack demo ABC-103 --json 2>&1) || fail "task stack --json exited non-zero: $out"
   [ "$(printf '%s' "$out" | jq -c '{below, base: .repos[0].base}')" = "{\"below\":\"ABC-101\",\"base\":\"$B1\"}" ] ||
     fail "task stack does not name ABC-101 as ABC-103's slice below: $out"
+  out=$(log_belows)
+  [ "$out" = '{"ABC-101":null,"ABC-102":"ABC-101","ABC-103":"ABC-101"}' ] ||
+    fail "task log --json does not give ABC-101 as the below of ABC-103, which the card list draws it under: $out"
+}
+
+# A slice of a parent that no slice of it blocks, an independent slice,
+# stacks on nothing, with stacking on, though another slice of the parent
+# has passed its review step: ABC-102, which needs no slice, starts from the
+# default branch, not from ABC-101's branch, with no row in the stacks
+# table, and `task stack` and `task log --json` name no slice below it.
+case_stack_starts_an_independent_slice_from_the_default_branch() {
+  stack_demo
+  local out
+  start_slice ABC-101 'First slice'
+  commit_in "$W1" one.txt
+  reviewed ABC-101
+  start_slice ABC-102 'Second slice'
+  [ "$(head_of "$W2" 2>&1)" = "$(on_origin "$API" main)" ] || fail "the independent slice's branch was not cut from main"
+  [ "$(head_of "$W2")" != "$(head_of "$W1")" ] || fail "the independent slice's branch was cut from ABC-101's"
+  out=$("$E" task stack demo ABC-102 --json 2>&1) || fail "task stack exited non-zero: $out"
+  [ "$out" = '{"space":"demo","card":"ABC-102","below":null,"repos":[]}' ] || fail "recorded a stack for the independent slice: $out"
+  out=$(log_belows)
+  [ "$out" = '{"ABC-101":null,"ABC-102":null}' ] || fail "task log --json gives the independent slice a slice below: $out"
 }
 
 # A slice that two slices of its parent block, neither of which needs the
@@ -361,10 +461,11 @@ case_stack_starts_a_slice_on_the_one_slice_that_blocks_it() {
 # ABC-101, which needs nothing, has passed its review step, while ABC-102 has
 # merged. Linear is asked what blocks ABC-101, and ABC-101 still holds
 # ABC-103: the watch's pass leaves it and task start holds it, each naming
-# ABC-101, and nothing is stacked.
+# ABC-101, and nothing is stacked. Once ABC-101 is done too, task start
+# starts ABC-103 from the default branch, stacked on nothing.
 case_stack_holds_a_slice_two_slices_block_when_neither_needs_the_other() {
   stack_demo
-  local out both
+  local out both merged
   start_slice ABC-101 'First slice'
   commit_in "$W1" one.txt
   reviewed ABC-101
@@ -394,6 +495,18 @@ case_stack_holds_a_slice_two_slices_block_when_neither_needs_the_other() {
   [ ! -e "$T/abc-103-third-slice" ] || fail "made a task for the slice two slices block: $(ls "$T")"
   out=$("$E" task stack demo ABC-103 --json 2>&1) || fail "task stack exited non-zero: $out"
   [ "$out" = '{"space":"demo","card":"ABC-103","below":null,"repos":[]}' ] || fail "task stack says a stack: $out"
+  # ABC-101 merges, so that both slices ABC-103 needs are done: nothing holds
+  # it, and it starts from the default branch, which holds ABC-101's work.
+  git -C "$W1" push -q -u origin "$B1"
+  merge_on_origin "$API" "$B1"
+  merged=$(slice_below ABC-101 Done | jq -c --argjson two "$(slice_below ABC-102 Done)" '. + $two')
+  ANSWERS=()
+  start_answers ABC-103 'Third slice' "$merged"
+  linear_next "${ANSWERS[@]}"
+  out=$("$E" task start demo ABC-103 2>&1) || fail "task start exited non-zero once both slices were done: $out"
+  [ "$(head_of "$W3" 2>&1)" = "$(on_origin "$API" main)" ] || fail "ABC-103's branch was not cut from main once both slices were done: $out"
+  out=$("$E" task stack demo ABC-103 --json 2>&1) || fail "task stack exited non-zero once both slices were done: $out"
+  [ "$out" = '{"space":"demo","card":"ABC-103","below":null,"repos":[]}' ] || fail "recorded a stack once both slices were done: $out"
 }
 
 # A slice's slice below needs every other slice that the slice needs, so its
@@ -429,6 +542,45 @@ case_stack_starts_a_slice_on_the_slice_it_needs_that_needs_the_other() {
   [ -n "$n" ] || fail "the pass did not ask Linear what blocks ABC-101 and ABC-102: $(curl_calls)"
   grep -q '"number":{"in":\[101,102\]}' <<< "$(curl_calls | sed -n "${n}p")" ||
     fail "the question did not name ABC-101 and ABC-102: $(curl_calls | sed -n "${n}p")"
+  cost=$(sent_body "$n" | question_cost 2>&1) || fail "could not count the question's cost: $cost"
+  [ "$cost" -le 10000 ] || fail "the question costs $cost, over Linear's cap of 10,000"
+}
+
+# A slice's slice below needs every other slice that blocks the slice, done
+# or not, and archived or not: ABC-103 needs ABC-101 and ABC-102, ABC-102
+# needs ABC-101 and has passed its review step, and ABC-101 is done and
+# archived, which archives its relations at both ends. Linear leaves an
+# archived relation out of a list that does not ask for archived ones
+# (linear_hides_archived), and stack_needs asks for them, so it reads that
+# ABC-102 needs ABC-101, as the blockers of ABC-103 have it, and as `task ls`
+# does. The watch's pass starts ABC-103 on ABC-102's branch, and the question
+# costs no more than Linear lets one cost. Before this change stack_needs read
+# that ABC-102 needs nothing, so the pass and `task start` held ABC-103 on
+# ABC-102, though `task ls` showed it ready to start.
+case_stack_starts_a_slice_on_the_slice_it_needs_when_the_one_it_needs_is_archived() {
+  local both n cost
+  stacked_demo
+  commit_in "$W2" two.txt
+  git -C "$W2" push -q -u origin "$B2"
+  both=$(slice_below ABC-101 Done | jq -c --argjson two "$(slice_below ABC-102)" '. + $two')
+  ANSWERS=()
+  above_answer ABC-102 "[$(waiting_card ABC-103 Todo "$both" both ABC-100)]"
+  ANSWERS+=("$(needs_answer '{"ABC-102":["ABC-101"]}')"
+    "$(blocked_card_answer ABC-103 'Third slice' feat Todo "$both" ABC-100)"
+    "$(needs_answer '{"ABC-102":["ABC-101"]}')"
+    "$(move_answer ABC-103 Todo)" "$(moved_answer 'In Progress')")
+  linear_next "$(archived_in "${ANSWERS[0]}" ABC-101)" "$(archived_in "${ANSWERS[1]}" ABC-101)" \
+    "$(archived_in "${ANSWERS[2]}" ABC-101)" "$(archived_in "${ANSWERS[3]}" ABC-101)" "${ANSWERS[@]:4}"
+  linear_hides_archived
+  reviewed ABC-102
+  pr_waits ABC-102 "$PR2"
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_of "$B2" "$PR2" OPEN "$B1")"
+  rm -f "$TMP/curl-calls.log"
+  merges_pass
+  case $MERGES_OUT in *'ABC-103 was started'*) ;; *) fail "the pass did not start ABC-103: $MERGES_OUT" ;; esac
+  [ "$(head_of "$W3" 2>&1)" = "$(head_of "$W2")" ] || fail "ABC-103's branch was not cut from ABC-102's: $MERGES_OUT"
+  n=$(curl_calls | grep -n 'IssueFilter' | head -1 | cut -d: -f1)
+  [ -n "$n" ] || fail "the pass did not ask Linear what blocks ABC-102: $(curl_calls)"
   cost=$(sent_body "$n" | question_cost 2>&1) || fail "could not count the question's cost: $cost"
   [ "$cost" -le 10000 ] || fail "the question costs $cost, over Linear's cap of 10,000"
 }
@@ -2270,8 +2422,10 @@ case_stack_shows_in_task_ls_that_a_slice_with_no_pull_request_cannot_be_merged()
     fail "task ls --json does not say the slice can be merged now once the watch has seen its pull request open: $got"
 }
 
-# In ocnus's own code, --force is only ever given to git with lease, to push
-# a stacked slice's own branch, once, in stack.sh, beside five worktree
+# In ocnus's own code, --force is only ever given to git with lease: to push
+# a stacked slice's own branch, once, in stack.sh, and to push a card's
+# work to its refs/ocnus/wip/<branch> on origin, and delete it from there,
+# in handover.sh, once each (wip_push and wip_drop), beside five worktree
 # remove --force: task.sh's, which it had before it, for a half-made task,
 # finish.sh's two, which throw a research card's task away, and the task
 # of a quick card that its build step handed back for the full write-up,
@@ -2288,9 +2442,13 @@ case_stack_forces_only_with_lease() {
     grep -q '^cli/lib/uninstall\.sh:[0-9]*:.*git -C "\$repo" worktree remove --force "\$wt"' <<<"$own" ||
     fail "uninstall.sh gives --force to git other than in its one worktree remove --force: $own"
   hits=$(printf '%s\n' "$hits" | grep -v '^cli/lib/uninstall\.sh:' || true)
-  [ "$(printf '%s\n' "$hits" | grep -c '')" = 5 ] || fail "--force is in more or fewer places than five: $hits"
+  [ "$(printf '%s\n' "$hits" | grep -c '')" = 7 ] || fail "--force is in more or fewer places than seven: $hits"
   grep -q '^cli/lib/stack\.sh:[0-9]*:.*git -C "\$wt" push -q --force-with-lease="\$branch:\$lease" origin "\$branch"' <<<"$hits" ||
     fail "stack.sh does not push with lease, against the commit it last saw: $hits"
+  grep -q '^cli/lib/handover\.sh:[0-9]*:.*git -C "\$1" push -q --force-with-lease="refs/ocnus/wip/\$2:\$3" origin "\$4:refs/ocnus/wip/\$2"' <<<"$hits" ||
+    fail "handover.sh does not push the wip ref with lease, against the commit it last saw: $hits"
+  grep -q '^cli/lib/handover\.sh:[0-9]*:.*git -C "\$1" push -q --force-with-lease="refs/ocnus/wip/\$2:\$3" origin ":refs/ocnus/wip/\$2"' <<<"$hits" ||
+    fail "handover.sh does not delete the wip ref with lease, against the commit it last saw: $hits"
   grep -q '^cli/lib/task\.sh:[0-9]*:.*git -C "\$repo" worktree remove --force ' <<<"$hits" ||
     fail "task.sh's worktree remove --force is not one of the others: $hits"
   [ "$(printf '%s\n' "$hits" | grep -c '^cli/lib/finish\.sh:[0-9]*:.*git -C "\$repo" worktree remove --force ')" = 2 ] ||

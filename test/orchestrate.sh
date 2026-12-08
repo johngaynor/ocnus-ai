@@ -619,13 +619,42 @@ case_orchestrate_dashboards_prompt_says_what_the_chat_is() {
   case $text in *'{space}'* | *'{repos}'* | *'{teams}'*) fail "prompts/orchestrate-dashboard.md has a mark of a space's prompt" ;; esac
 }
 
+# --- comments, relations and the search -------------------------------------
+
+# Each Orchestrate prompt, a space's and the Dashboard's, says how the chat
+# comments on a card, relates it to other cards and searches every card, as
+# a Brainstorm chat does and comment_relate_search_said checks: a space's
+# chat searches its space's cards, and the Dashboard's every space's.
+case_orchestrate_prompts_comment_relate_and_search() {
+  comment_relate_search_said orchestrate '{space}'
+  comment_relate_search_said orchestrate-dashboard --all
+}
+
+# The Orchestrate chat's one file says so too: a space's chat comments on a
+# card and relates it to others only when you ask, and searches every card
+# of the space, done ones too, as a Brainstorm chat does, and the
+# Dashboard's searches every space and comments and relates with no space.
+# It is read as one line, since a phrase may wrap onto the next.
+case_orchestrate_docs_say_the_chat_comments_relates_and_searches() {
+  local doc=guide/tasks/the-orchestrate-chat.md text want
+  [ -f "$ROOT/$doc" ] || { fail "there is no $doc"; return; }
+  text=$(tr '\n' ' ' < "$ROOT/$doc")
+  for want in 'It comments on a card and relates it to other cards only when you ask' \
+      'with `ocnus linear comment <card>` and `ocnus linear relate <card> <other>...`' \
+      'It searches every card of the space, done ones too, with `ocnus linear search <space> <word>...`' \
+      "\`ocnus linear search --all <word>...\`, which names each card's space" \
+      '`ocnus linear comment <card>` and `ocnus linear relate <card> <other>...`, which need no space'; do
+    case $text in *"$want"*) ;; *) fail "$doc does not say '$want'" ;; esac
+  done
+}
+
 # --- sessions and answers ---------------------------------------------------
 
 # Each Orchestrate prompt, a space's and the Dashboard's, says how the chat
 # starts a card, closes, resumes or restarts its session and answers its
-# agent: only when the human tells it to and never by itself, each with the
-# command a click of the human's runs, so that the card goes on as it would
-# then. It starts a card with `ocnus task new`, with --quick only when
+# agent: only when the human tells it to, or says yes to what it offered
+# for that card, and never by itself, each with the command a click of the
+# human's runs, so that the card goes on as it would then. It starts a card with `ocnus task new`, with --quick only when
 # asked; closes its session with `ocnus task close --detach`, as Close in
 # the card list does; resumes a parked card with `ocnus task resume`;
 # restarts its session fresh with `ocnus task restart`, the command the card
@@ -639,7 +668,9 @@ case_orchestrate_dashboards_prompt_says_what_the_chat_is() {
 # space, and starts and resumes with --no-focus, so that the Dashboard keeps
 # showing, as its card list's Start does, but restarts with none, since a
 # restart opens no tab. Neither still says that it answers no agent, starts
-# no session or no card, or restarts no session afresh.
+# no session or no card, or restarts no session afresh, nor that it does
+# none of it until the human tells it to, not even for a card it has just
+# found stuck, which it now offers to unblock.
 case_orchestrate_prompts_run_sessions_and_answer() {
   local prompt f text want space
   for prompt in orchestrate orchestrate-dashboard; do
@@ -649,8 +680,8 @@ case_orchestrate_prompts_run_sessions_and_answer() {
     space='{space}'
     [ "$prompt" = orchestrate ] || space='<space>'
     for want in "Start a card, close, resume or restart its session, or answer its agent's question only when the human tells you to" \
-        'and never by yourself' 'and the card goes on from there as it would then' \
-        "Answer no agent's question, and start, close, resume or restart no session, until the human tells you to" \
+        'or when they say yes to what you offered for that card' 'and never by yourself' \
+        'and the card goes on from there as it would then' \
         "ocnus task new $space <card ID>" 'Add `--quick` only when the human asks for the quick path' \
         "ocnus task close $space <card ID> --detach" 'as Close in the card list does' \
         "ocnus task resume $space <card ID>" "ocnus task answer $space <card ID> <question ID> <answer>" \
@@ -664,7 +695,9 @@ case_orchestrate_prompts_run_sessions_and_answer() {
       case $text in *"$want"*) ;; *) fail "prompts/$prompt.md does not say '$want'" ;; esac
     done
     for want in "answer no agent's question yourself" 'start, close, restart or resume no session' 'You start no card' \
-        'You restart no session afresh' "tell them you can't yet"; do
+        'You restart no session afresh' "tell them you can't yet" \
+        "Answer no agent's question, and start, close, resume or restart no session, until the human tells you to" \
+        'not even for a card you have just found stuck'; do
       case $text in *"$want"*) fail "prompts/$prompt.md still says '$want'" ;; esac
     done
     # The rule on restarting comes before what the chat tells the human
@@ -689,15 +722,69 @@ case_orchestrate_prompts_run_sessions_and_answer() {
   case $text in *'ocnus task restart <space> <card ID> --'*) fail "prompts/orchestrate-dashboard.md restarts a session with an option" ;; esac
 }
 
+# Whenever an Orchestrate chat, a space's or the Dashboard's, names a card
+# as stuck, its prompt has it say too what it would do to unblock it, and
+# ask the human whether to do it, without their naming the action first.
+# The offer comes after the list of what is stuck and before the rest of
+# what the chat may do, and names the command that fits, each with the
+# card's space, the Dashboard's as <space> and its resume with --no-focus:
+# `ocnus task resume` for a parked card, `ocnus task answer` with the answer
+# it names, the agent's own first option unless what it has read says
+# another fits better, `ocnus task restart` for an agent out of date or
+# stopped without handing off, and `ocnus task close --detach`. A plain yes
+# covers every offer of the message it answers, a yes that names cards
+# only theirs, the chat runs each as the rules after it say and tells the
+# human what each command printed, and anything else runs nothing. An
+# answer hard to take back, merge, allow from now on or a thrown-away task,
+# is never offered among the rest: allow from now on is a question of its
+# own, naming the card and the rules it would allow, from the prompt's
+# from now on: line, and only a yes to that question runs it.
+case_orchestrate_prompts_offer_how_to_unblock_a_card() {
+  local prompt f text offer want space='' resume='' lead='Whenever you name a card as stuck, say too what you would do to unblock it'
+  for prompt in orchestrate orchestrate-dashboard; do
+    f=$ROOT/prompts/$prompt.md
+    [ -f "$f" ] || { fail "there is no prompts/$prompt.md"; continue; }
+    text=$(tr '\n' ' ' < "$f")
+    space='{space}' resume=''
+    [ "$prompt" = orchestrate ] || { space='<space>'; resume=' --no-focus'; }
+    case $text in *"$lead"*) ;; *) fail "prompts/$prompt.md does not say '$lead'"; continue ;; esac
+    case ${text%%"$lead"*} in *'- a card with a pull request in conflict, with the pull request'*) ;;
+      *) fail "prompts/$prompt.md does not offer how to unblock a card after it lists what is stuck" ;; esac
+    case ${text%%'To find whether a card exists already'*} in *"$lead"*) ;;
+      *) fail "prompts/$prompt.md does not offer how to unblock a card before the rest of what the chat may do" ;; esac
+    offer=$lead${text#*"$lead"}
+    offer=${offer%%'To find whether a card exists already'*}
+    for want in 'and ask the human whether to do it' 'they need not name the action first' \
+        'a parked card' "\`ocnus task resume $space <card ID>$resume\`" \
+        "\`ocnus task answer $space <card ID> <question ID> <answer>\` and the answer you name" \
+        "the agent's own first option" 'unless what you have read says another fits better' \
+        'out of date, or stopped without handing off' "\`ocnus task restart $space <card ID>\`" \
+        "\`ocnus task close $space <card ID> --detach\`" 'When none of these would clear what holds a card' \
+        'A plain yes' 'covers every offer of the message it answers' \
+        "a yes that names cards, such as \"yes to ABC-122\", covers those cards' offers alone" \
+        'Run each offer a yes covers, as the rules below say' 'tell the human what each command printed' \
+        'When they say anything else, run nothing' \
+        "Never offer to answer \`merge\` or \`allow from now on\`, or to throw a card's task away, among other offers" \
+        'each is hard to take back' \
+        "Offer \`allow from now on\` only as a question of its own, in a message that asks nothing else, naming the card and the rules it would allow from now on" \
+        "the prompt's \`from now on:\` line" 'Only a yes to that question runs it'; do
+      case $offer in *"$want"*) ;; *) fail "prompts/$prompt.md does not say, in what it offers, '$want'" ;; esac
+    done
+  done
+}
+
 # Before the two commands that can't be undone, `ocnus task answer` with
 # merge, which merges the card's pull requests, and `ocnus task close` with
 # --task, which throws its task away, each Orchestrate prompt has the chat
 # ask the human in the chat every time, even when they have just told it
 # to, naming the card and what it merges or throws away, and run it only
-# once they say yes, and nothing when they say anything else. The rule
-# comes after the commands it is about.
+# once they say yes, and nothing when they say anything else. It offers
+# either only as a question of its own, in a message that asks nothing
+# else, naming the card and the pull requests or the task, and a yes to
+# another question, or to a message of other offers, is not a yes to it.
+# The rule comes after the commands it is about.
 case_orchestrate_prompts_ask_before_a_merge_or_a_thrown_away_task() {
-  local prompt f text rule want lead="Two of these can't be undone"
+  local prompt f text rule offer want lead="Two of these can't be undone"
   for prompt in orchestrate orchestrate-dashboard; do
     f=$ROOT/prompts/$prompt.md
     [ -f "$f" ] || { fail "there is no prompts/$prompt.md"; continue; }
@@ -710,9 +797,15 @@ case_orchestrate_prompts_ask_before_a_merge_or_a_thrown_away_task() {
         "\`ocnus task close\` with \`--task\`, which throws away the card's task" \
         'Before either, ask the human in this chat, every time, even when they have just told you to' \
         'the pull requests it merges or the task it throws away' 'ask whether to go ahead' \
-        'Run it only once they say yes' 'When they say anything else, run nothing'; do
+        'Run it only once they say yes' 'When they say anything else, run nothing' \
+        'Offer either only as a question of its own, in a message that asks nothing else, naming the card' \
+        'A yes to another question, or to a message with other offers, is not a yes to it'; do
       case $rule in *"$want"*) ;; *) fail "prompts/$prompt.md does not say, in what it asks first, '$want'" ;; esac
     done
+    # The offer names what it merges or throws away in its own sentence.
+    offer=${rule#*'Offer either only as a question of its own'}
+    case ${offer%%'. '*} in *'the pull requests it merges or the task it throws away'*) ;;
+      *) fail "prompts/$prompt.md does not name, in its offer of either, the pull requests it merges or the task it throws away" ;; esac
   done
 }
 

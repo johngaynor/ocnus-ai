@@ -9,7 +9,7 @@ Run the tests with `npm test`, or one area with `npm test -- task-start` (the ar
 A run shows only the cases that fail, each with all it printed, and its last line says how many cases passed and how many failed, so one run tells you everything: keep its output, in a file if it is long, rather than run it again.
 The tests use the real tools `git`, `jq`, `perl`, `ps`, `script`, `shasum`, `sqlite3` and `stty`, which have to be in `/usr/bin` or `/bin`.
 
-The `brainstorm` case that runs the brainstorm mod's `pills.js`, the `handoff-cards` case that runs the card list's `order.js`, the `handoff-opened` case that runs the Needs you mod's `fold.js`, the `layout-switch` case that runs the Layout dropdown's `shown.js`, the `memory` tests, the `ocnus-banner` case that runs the Ocnus banner's `pick.js`, the `profile` case that runs the settings mod's `fit.js`, the `space` case that runs the Ocnus spaces panel's `show.js`, and the `test-runs` cases that run the Test runs section's `fit.js`, use the real `node`, which they find on the `PATH` the run starts with, wherever it is, and they fail, saying so, when there is none.
+The `brainstorm` case that runs the brainstorm mod's `pills.js`, the `handoff-cards` case that runs the card list's `order.js`, the `handoff-opened` case that runs the Needs you mod's `fold.js`, the `layout-switch` case that runs the Layout dropdown's `shown.js`, the `memory` tests, the `ocnus-banner` case that runs the Ocnus banner's `pick.js`, the `profile` case that runs the settings mod's `fit.js`, the `space` case that runs the Ocnus spaces panel's `show.js`, the `test-runs` cases that run the Test runs section's `fit.js`, and the `web` cases that run `ocnus web`'s server and its page's `view.js` and `app.js`, use the real `node`, which they find on the `PATH` the run starts with, wherever it is, and they fail, saying so, when there is none.
 The `banner` and `progress` cases run ocnus in a terminal, which `in_terminal` in `test/helpers/terminal.sh` makes with `script`.
 No test reaches Linear: a stand-in `curl` answers from canned files.
 Cases run side by side, each in a process of its own, so a case must not depend on another case or on anything outside its own throwaway folder.
@@ -82,6 +82,7 @@ Which copy to run for what:
   - `billing` alone or with `--json`
   - `chain` alone or with `--json`
   - `channel` alone or with `--json`
+  - `forge` alone or with `--json`
   - `help`
   - `host` alone or with `--json`
   - `host report`

@@ -211,11 +211,14 @@ case_gotchas_skill_names_each_trap_and_its_commit() {
 declared without a value|bash 5|set -u|Bash 3.2|d33cbbb
 cuts the pipe that feeds it|`grep -q`|pipefail|here-string|c66ac07|fce0697|66255e0|fc4bfb9|4613ae2|32fe825
 character range|locale|valid_group|85bc7c4
+signal whose trap calls `exit`|EXIT trap|hold_done|trap '' HUP INT TERM|afe5a2f
 exits 0 on an empty file|jq 1.6|-e|true|ce1734d
+leaves archived cards and their relations out of a list|includeArchived: true|BLOCKS_QUERY|trashed|linear_hides_archived|archived_in|9890f84|42e6e29|b432196
 more than 10,000 points|first:|question_cost|test/shared/linear.sh|only some|ae81dcb|4788730
 holds a send back while the human has a draft|hc|background|aa9fbff|f911e74|f380bd6
 marks text sent from an agent's terminal|HC_TERMINAL_ID|hc_send_command|task answer|ef9df1b|8b40605
 takes a terminal's name of 32 characters at most|hc run --name|brainstorm_name|start_close|ed79baf
+Removing a stand-in from `$TMP/bin`|/usr/bin|ubuntu-latest|hide_cmd|test/helpers/tools.sh|21a5a3c
 .claude/profiles/ocnus-reviewer.md|bash 3.2|declare -A|mapfile|${x,,}|${arr[@]+"${arr[@]}"}
 EOF
   for want in '## Adding a trap' 'adds the trap here, with its commit' 'git cat-file -e'; do

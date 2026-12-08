@@ -14,6 +14,7 @@ ABC-122  approval  41  asked 2026-12-04T10:41:53Z, 12m 05s ago
 ABC-98  permission  p3f9a12c4  asked 2026-12-04T10:52:10Z, 1m 48s ago
     Allow Bash to run: npm test -- orders
     options: allow | refuse | allow from now on
+    from now on: Bash(npm test:*)
 ABC-77  merge  38  asked 2026-12-04T10:53:40Z, 18s ago, agent not running
     Merge https://github.com/acme/api/pull/7. ocnus's watch sees the merge on GitHub and records it; tell me here if you want a change instead.
     pull requests: https://github.com/acme/api/pull/7
@@ -24,6 +25,7 @@ Each line names the card, the question's kind, its id, and when it was asked.
 A question whose agent is not running ends its line with `agent not running`.
 One whose card is parked, waiting on you with no agent running and a session that can be continued, ends it with `parked: an answer resumes it` instead, since [`task answer`](task-answer.md) resumes the card with your answer.
 Under it come, indented, the question's text, a `summary:` line when the agent recorded one, a `pull requests:` line for a merge, and its `options:`, separated by ` | `.
+A permission prompt that came with suggestions for allowing it from now on then has a `from now on:` line, with the rules that answer would add, separated by `, `.
 With none waiting it says so.
 With `--all` in the space's place, `ocnus task asks --all` lists the questions that wait on you in every space at once, each question's line starting with its space's name, and leaves out a space where none waits (see [Tasks: every space at once](every-space-at-once.md)).
 A question has one of four kinds:
@@ -37,6 +39,10 @@ A question has one of four kinds:
 
 - `merge`: It comes with the links of its open pull requests, one in conflict among them, as ocnus's watch last saw them, in `~/.config/ocnus/merges/<space>/<card>.pulls`, or as the question names them in its own text before the watch's first pass.
 - `permission`: The text names the tool and what it would do: the command, the file or the address, such as `Allow Bash to run: npm test` or `Allow Edit on the file: /repo/app.ts`.
+  Its rules are what `allow from now on` would add, as text, from the suggestions Claude Code made with the prompt, which ocnus does not keep as they came.
+  A rule is its tool and what it covers, such as `Bash(npm test:*)`, or its tool alone, such as `WebFetch`, with `deny` or `ask` first when the suggestion is not to allow.
+  A mode reads `mode <mode>`, such as `mode acceptEdits`, and a folder `folder <path>`.
+  A suggestion of any other kind reads as its kind, then each rule or folder it names, so that none is left out.
 
 The first three are a card's latest hand-off, for as long as that is `needs-human`, read from the store as `task log` reads it, and the id is that row's number in the store.
 So an answer the agent records, or a newer question, makes the id stale.
@@ -61,6 +67,7 @@ A permission prompt's id is `p` and eight hex digits.
   | `pulls` | For a merge only: the links of its open pull requests, as above |
   | `used` | For a merge only: what its card's agents have used in all, from `~/.config/ocnus/cost.db`, as `{"tokens", "cost", "partial", "text"}`, where `tokens`, `cost` and `partial` are the card's total as `task log <space> --json` gives it and `text` is that total in words as `task log <space>` gives it, such as `1.2M tokens, ≈$3.10 at API prices` or `60.0M tokens, ≈$24.75 at API prices, not the whole card`, or null when ocnus has no figures for the card, when they add up to no tokens, or when they cannot be read |
   | `tool` | For a permission prompt only: the tool's name |
+  | `rules` | For a permission prompt only: the rules `allow from now on` would add, a list of strings, as above, and empty when the prompt came with no suggestions |
 
   - `step`: For an approval, a choice or a merge, the step of its hand-off.
     For a permission prompt, the step its card stands on, as the Step counts section places a card: the step that comes next when the card's latest hand-off is `done`, and that hand-off's own step otherwise, as after an answer.

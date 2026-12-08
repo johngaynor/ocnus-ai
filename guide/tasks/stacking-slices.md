@@ -1,6 +1,7 @@
 # Tasks: stacking slices
 
 With stacking on, a slice does not wait for the slice below it to merge.
+Slices do not stack on GitLab yet: with the forge on GitLab, `ocnus stack on` is refused, and no slice starts on the slice below's branch (see [Setting up a machine: the forge](../setting-up/forge.md)).
 The slice below is the slice it needs that itself needs every other slice it needs, since `ocnus linear slices` has each slice blocked by the slices it needs, which need not be the slice before it.
 A slice waits for each slice it needs, or is stacked on it, so the slice below's branch holds the work of every slice the slice above needs.
 Once the slice below's review step hands off with `next: pr`, recording the hand-off wakes the watch, which asks Linear for the cards that slice blocks, and starts the slice above with `task start`, as the chain starts a card, whether the chain is on or off.
@@ -8,6 +9,7 @@ The slice below no longer holds it then, nor does a slice it needs that the slic
 Every other card that blocks it still has to be done first, and a card under another parent never stacks: it waits for the cards that block it to be done, with stacking on or off.
 A slice that needs two or more slices, none of which needs all the others, has no slice below, since a branch cut from one of them would lack another's work: it waits for them all to be done, with stacking on or off.
 To tell, `task start` and the watch ask Linear what blocks each slice it needs that has passed its review step, and where Linear cannot be asked, they say so and start nothing, and the watch asks again at a later pass.
+A slice it needs counts whether or not it is archived, as `task ls` counts it, and a slice in Linear's trash, which has been deleted, counts as none.
 `task start` cuts the slice's branch from the slice below's branch, as the slice below's task has it, in each repo that task has a worktree of, and from the default branch in any other, and records the stack:
 
 ```sh
