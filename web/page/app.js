@@ -19,7 +19,21 @@
 // names what it covers (view.js). Confirm there sends the answer with
 // "confirmed": true, which the server needs for either, and Cancel puts the
 // buttons back and sends nothing.
+//
+// Below the questions, every space's open cards, which view.js orders with
+// the card list's order.js, served as /order.js: where each stands is read
+// from the log every LOG_MS, as the questions are, so that a card's move to
+// another step shows within 10 seconds, and the open cards with the titles.
+// A tap on a card opens its view in place of the questions and the cards,
+// at the card's address in the page, #card/<space>/<card>, so that the
+// browser's back goes back to the list, and its forward, or the address
+// opened, shows the card again. The view reads /api/card, the card's text
+// from Linear, its log and its events, and /api/brief, its brief, as the
+// opened agent does: once as it opens, and again on Refresh, which asks for
+// a new brief, a model call. Cards goes back to the list.
+import * as order from "./order.js";
 import { ASKS_MS, CARDS_MS, gone, heading, list, titlesOf } from "./view.js";
+import { LOG_MS, cardList, cardView, cardsBySpace, hashOf, targetOf } from "./view.js";
 
 // Every request to /api/ carries it, or the server refuses it (server.mjs).
 const HEADERS = { "X-Ocnus-Web": "1" };
@@ -41,6 +55,25 @@ const drafts = new Map();
 // The answer whose confirm is open for each question, by keyOf: merge or
 // allow from now on, until it is confirmed or cancelled.
 const confirming = new Map();
+
+// The cards: what /api/log gave last, for where each stands, and what
+// /api/cards gave, for the open cards and their titles, each null until it
+// is read; what the last read of the log met when it failed; and the card
+// list's HTML as it was last put in the page.
+let log = null;
+let cards = null;
+let logProblem = null;
+let logTimer = null;
+let logBusy = false;
+let cardsShown = null;
+// The card whose view is open, {space, card}, or null, and what was read for
+// it, its text, log and events and its brief, each {state, data, error}, as
+// view.js's cardView takes them, and the view's HTML as it was last put in
+// the page.
+let open = null;
+let detail = null;
+let brief = null;
+let viewShown = null;
 
 // What the server answers at path, as JSON, or an Error with what it said.
 async function read(path, init = {}) {
@@ -128,12 +161,130 @@ async function readAsks() {
 
 async function readTitles() {
   try {
-    titles = titlesOf(await read("/api/cards"));
+    cards = await read("/api/cards");
+    titles = titlesOf(cards);
     draw();
+    drawCards();
   } catch {
-    // The list shows without titles, or with the last ones read.
+    // The list shows without titles, or with the last ones read, and the
+    // cards with the last ones read, or as the log has them.
   }
   setTimeout(readTitles, CARDS_MS);
+}
+
+const byId = (id) => document.getElementById(id);
+
+// The cards, and the card's view while one is open, in place of the
+// questions and the cards. Each is put in the page only when it has changed,
+// so that a tap is not lost to a redraw.
+function drawCards() {
+  const spaces = cardsBySpace(log, cards, order);
+  const status = byId("cards-status");
+  status.textContent = logProblem ? `Could not read where the cards stand: ${logProblem}` : log || cards ? "" : "Reading…";
+  status.className = logProblem ? "part-status problem" : "part-status";
+  const html = log || cards ? cardList(spaces) : "";
+  if (html !== cardsShown) {
+    byId("card-list").innerHTML = html;
+    cardsShown = html;
+  }
+  if (open) {
+    const id = open.card.toUpperCase();
+    const row = spaces.find((p) => p.space === open.space)?.rows.find((r) => r.id.toUpperCase() === id) ?? null;
+    const view = cardView(open, row, detail, brief);
+    if (view !== viewShown) {
+      byId("card").innerHTML = view;
+      viewShown = view;
+    }
+  }
+  byId("list").hidden = Boolean(open);
+  byId("cards").hidden = Boolean(open);
+  byId("card").hidden = !open;
+}
+
+// Where the cards stand, every LOG_MS, from when the last read started, or
+// at once when it took longer. A read that fails leaves the cards as they
+// were, and says why above them.
+async function readLog() {
+  if (logBusy) return;
+  logBusy = true;
+  clearTimeout(logTimer);
+  const start = Date.now();
+  try {
+    log = await read("/api/log");
+    logProblem = null;
+  } catch (e) {
+    logProblem = e?.message ?? String(e);
+  } finally {
+    logBusy = false;
+  }
+  drawCards();
+  logTimer = setTimeout(readLog, Math.max(0, LOG_MS - (Date.now() - start)));
+}
+
+const query = (at) => `space=${encodeURIComponent(at.space)}&card=${encodeURIComponent(at.card)}`;
+
+// What the open card's view shows from /api/card: its text, its log and its
+// events. What comes for a card no longer open is dropped.
+async function readCard() {
+  const at = open;
+  detail = { state: "reading", data: detail?.data ?? null, error: null };
+  drawCards();
+  let next;
+  try {
+    next = { state: "read", data: await read(`/api/card?${query(at)}`), error: null };
+  } catch (e) {
+    next = { state: "failed", data: null, error: e?.message ?? String(e) };
+  }
+  if (open !== at) return;
+  detail = next;
+  drawCards();
+}
+
+// The open card's brief, from /api/brief, with refresh=1 for a new one, one
+// at a time. A brief that could not be given keeps the last one under what
+// was said.
+async function readBrief(refresh) {
+  const at = open;
+  if (brief?.state === "reading") return;
+  brief = { state: "reading", refresh, data: brief?.data ?? null, error: null };
+  drawCards();
+  let next;
+  try {
+    next = { state: "read", data: await read(`/api/brief?${query(at)}${refresh ? "&refresh=1" : ""}`), error: null };
+  } catch (e) {
+    next = { state: "failed", data: brief?.data ?? null, error: e?.message ?? String(e) };
+  }
+  if (open !== at) return;
+  brief = next;
+  drawCards();
+}
+
+// Show the card's view, `at` {space, card}, or the questions and the cards
+// for null. A card opened anew starts at the top, and its view is read.
+function show(at) {
+  const same = Boolean(open && at && open.space === at.space && open.card === at.card);
+  if (!same) {
+    open = at;
+    detail = null;
+    brief = null;
+    viewShown = null;
+  }
+  drawCards();
+  if (at && !same) {
+    window.scrollTo(0, 0);
+    readCard();
+    readBrief(false);
+  }
+}
+
+// Back to the list: as the browser's back does, when the page put the card's
+// address there, or else in place of the address it was opened at.
+function back() {
+  if (history.state?.card) history.back();
+  else {
+    history.replaceState(null, "", `${location.pathname}${location.search}`);
+    show(null);
+  }
 }
 
 // Answer the question of the article with the answer, shown as label, by
@@ -193,9 +344,35 @@ listEl.addEventListener("input", (e) => {
   if (e.target instanceof HTMLTextAreaElement && article) drafts.set(keyOfArticle(article), e.target.value);
 });
 
+// A tap on a card opens its view, at its address. In the view, Cards goes
+// back, and Refresh reads the card again and asks for a new brief, while no
+// brief is being read or made.
+byId("card-list").addEventListener("click", (e) => {
+  const button = e.target.closest("button[data-card]");
+  if (!button) return;
+  const at = { space: button.dataset.space, card: button.dataset.card };
+  history.pushState({ card: true }, "", hashOf(at));
+  show(at);
+});
+byId("card").addEventListener("click", (e) => {
+  const button = e.target.closest("button[data-back], button[data-refresh]");
+  if (!button || !open) return;
+  if (button.dataset.back !== undefined) back();
+  else if (brief?.state !== "reading") {
+    readCard();
+    readBrief(true);
+  }
+});
+window.addEventListener("popstate", () => show(targetOf(location.hash)));
+
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") readAsks();
+  if (document.visibilityState === "visible") {
+    readAsks();
+    readLog();
+  }
 });
 
 readAsks();
 readTitles();
+readLog();
+show(targetOf(location.hash));
