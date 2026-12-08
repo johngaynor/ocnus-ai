@@ -352,19 +352,21 @@ open_agent_tab() {
   AGENT_TERMINAL=$(json_value address "$out")
 }
 
-# Whether a card's quick step has handed it on to the full write-up: the
-# latest of its quick and start rows is quick done, with define next, as the
-# quick step records it when the card fails a quick test or the human takes
-# the full write-up instead. The rows of that write-up, new among them, leave
-# it so, and the start of the task its approval makes ends it, as for a build
-# step's hand-back (handed_back, in close.sh). So does a quick step run again,
-# with --quick, that asks or hands on to start. Without the store, it has
-# not.
-#   quick_handed_on <space> <card ID, in upper case>
-quick_handed_on() {
+# Whether the quick path has been taken for a card since its last start: a
+# new row with quick next, or a row of the quick step, whatever it said, is
+# later than the card's latest start row, when it has one. The quick step's
+# rows say it asked, refused the card, or handed it on to the full write-up,
+# and a new row with quick next alone says its tab was closed before it
+# recorded anything. Whichever, the quick step may have written its
+# sections, and refuses a card that has them. The start of the task the
+# card's approval makes ends it, as for a build step's hand-back
+# (handed_back, in close.sh). Without the store, it has not.
+#   quick_ran <space> <card ID, in upper case>
+quick_ran() {
   have_sqlite && [ -f "$STORE" ] || return 1
-  [ "$(store "$STORE" "select coalesce((select step = 'quick' and status = 'done' and next = 'define'
-    from handoffs where space = $(sql_str "$1") and card = $(sql_str "$2") and step in ('quick', 'start')
+  [ "$(store "$STORE" "select coalesce((select step != 'start'
+    from handoffs where space = $(sql_str "$1") and card = $(sql_str "$2")
+      and (step in ('quick', 'start') or (step = 'new' and next = 'quick'))
     order by id desc limit 1), 0);" 2>/dev/null)" = 1 ]
 }
 
@@ -433,12 +435,14 @@ quick_handed_on() {
 # run again before then, as when its tab was closed, writes it up in full
 # too, though its latest row is then a new one (handed_back without latest).
 #
-# A card whose quick step handed it on to the full write-up, as when it
-# failed a quick test, is written up in full without --quick, whatever its
-# Flow label says, until the approval at the end of that write-up starts its
-# task (quick_handed_on), so that a quick label, the human's or the one
-# --quick put on, never sends it back to the quick step, which would refuse
-# it for the sections the write-up has made.
+# Once the quick path has been taken for a card, its Flow label is set
+# aside until the approval at the end of its write-up starts its task
+# (quick_ran): without --quick, the card is written up in full, or gets the
+# research agent when it is typed research by then, whatever the label says.
+# So a quick label, the human's or the one --quick put on, never sends a
+# card back to the quick step, which would refuse it for the sections the
+# first quick step or the full write-up has made, and only --quick runs the
+# quick step again.
 #
 # With --no-focus, the card's tab opens without Herdr showing it, nor the
 # space it is in, and Herdr keeps showing what it shows (open_agent_tab):
@@ -449,7 +453,7 @@ quick_handed_on() {
 TASK_NEW_USAGE='ocnus task new <space> <card> [--quick] [--no-focus]'
 task_new() {
   local name=${1:-} card='' quick=0 dir skill prompt skills=$CARD_SKILLS first=$CARD_PROMPT profile=$CARD_PROFILE kind=''
-  local settings=$CARD_SETTINGS folder repos=() repo task tdir='' back=0 why how='' unread='' unmarked='' out='' rc=0
+  local settings=$CARD_SETTINGS folder repos=() repo task tdir='' back=0 why how='' unread='' unmarked='' out='' rc=0 aside=0
   dir=$(space_dir "$name")
   [ "$#" -eq 0 ] || shift
   while [ "$#" -gt 0 ]; do
@@ -487,10 +491,12 @@ task_new() {
   # The card's type picks the agent, so Linear is asked before the skills and
   # the profile of the agent are checked.
   check_card "$card"
+  # The label set aside decides nothing.
+  [ "$CARD_FLOW" != quick ] || ! quick_ran "$name" "$card" || aside=1
   if [ "$CARD_TYPE" = research ]; then
     [ "$quick" = 0 ] ||
       die "$card is a research card, which asks a question and has no write-up, so it takes no quick path. Start it with: ocnus task new $name $card. Nothing was changed."
-    [ "$CARD_FLOW" != quick ] ||
+    [ "$CARD_FLOW" != quick ] || [ "$aside" = 1 ] ||
       die "$card is a research card, which asks a question and has no write-up, so it takes no quick path, but it has the quick label of the $FLOW_GROUP group. Take that label off the card in Linear, then start it with: ocnus task new $name $card. Nothing was changed."
     skills=$RESEARCH_SKILLS first=$RESEARCH_PROMPT profile=$RESEARCH_PROFILE settings=$RESEARCH_SETTINGS kind=research
     how="Took the research path, since the card is typed research."
@@ -501,8 +507,8 @@ task_new() {
       how="Took the quick path, since task new was given --quick and the card's $FLOW_GROUP label is quick."
   elif [ "$back" = 1 ] || handed_back "$name" "$card"; then
     how="Took the full write-up, since its build step handed it back for one."
-  elif [ "$CARD_FLOW" = quick ] && quick_handed_on "$name" "$card"; then
-    how="Took the full write-up, since its quick step handed it on to one."
+  elif [ "$aside" = 1 ]; then
+    how="Took the full write-up, since the quick path was taken for it already, and only --quick takes it again."
   elif [ "$CARD_FLOW" = quick ]; then
     skills=$QUICK_SKILLS first=$QUICK_PROMPT kind=quick
     how="Took the quick path, since the card's $FLOW_GROUP label is quick."

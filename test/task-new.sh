@@ -953,40 +953,44 @@ case_task_new_quick_starts_when_the_label_cannot_be_written() {
 # The first message of the last tab task new opened.
 last_task() { last_call | sed 's/^do tab\.new //' | jq -r '.task'; }
 
-# A card labelled quick whose quick step handed it on to the full write-up,
-# as when it failed a quick test, is written up in full by a plain task new,
-# as Start runs it, whatever its label says, and its new row says the quick
-# step decided it. So is it by each task new run again before that write-up
-# is approved, as when its tab was closed, though the write-up's own rows
-# come between. --quick still gives the quick path. A quick step that asks
-# again ends it, and so does the start of the task the approval makes: the
-# label picks the quick path again.
-case_task_new_writes_up_in_full_a_card_its_quick_step_handed_on() {
+# Once the quick path has been taken for a card labelled quick, a plain
+# task new, as Start runs it, writes the card up in full, whatever its label
+# says, and its new row says why: after a start of the quick path that
+# recorded nothing, as when its tab was closed at once, after the quick step
+# asked and its tab was closed, after it refused the card, and after it
+# handed the card on to the full write-up. So is it by each task new run
+# again before the card is approved, though the write-up's own rows come
+# between. --quick still takes the quick path, and the start of the task the
+# approval makes ends it: the label picks the quick path again.
+case_task_new_writes_up_in_full_a_card_the_quick_path_was_taken_for() {
   card_demo
+  local card want="Took the full write-up, since the quick path was taken for it already, and only --quick takes it again."
   linear_has_card ABC-1 X feat '' quick
-  records_row ABC-1 demo new done quick
-  records_row ABC-1 demo quick done define
   "$E" task new demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
-  [ "$(last_task)" = "$(first_message ABC-1)" ] ||
-    fail "a card its quick step handed on took the quick path: $(last_call)"
-  [ "$(new_row ABC-1 summary)" = "Took the full write-up, since its quick step handed it on to one." ] ||
-    fail "the new row does not say the quick step decided the path: $(new_row ABC-1 summary)"
-  start_logged ABC-1 || fail "the log does not start the full write-up: $(log_of ABC-1)"
-  records_row ABC-1 demo define done plan
-  "$E" task new demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task new run again exited non-zero: $(cat "$TMP/err")"
-  [ "$(last_task)" = "$(first_message ABC-1)" ] ||
-    fail "task new run again before the write-up was approved took the quick path: $(log_of ABC-1)"
-  "$E" task new demo ABC-1 --quick >/dev/null 2>"$TMP/err" || fail "task new --quick exited non-zero: $(cat "$TMP/err")"
-  [ "$(last_task)" = "$(quick_message ABC-1)" ] || fail "--quick did not give the quick path: $(last_call)"
-  records_row ABC-1 demo quick needs-human ''
-  "$E" task new demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
-  [ "$(last_task)" = "$(quick_message ABC-1)" ] ||
-    fail "the label did not pick the quick path once a quick step asked again: $(log_of ABC-1)"
-  records_row ABC-1 demo quick done define
-  start_recorded ABC-1
-  "$E" task new demo ABC-1 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
-  [ "$(last_task)" = "$(quick_message ABC-1)" ] ||
-    fail "the label did not pick the quick path once the card's task had started: $(log_of ABC-1)"
+  [ "$(last_task)" = "$(quick_message ABC-1)" ] || fail "the label did not pick the quick path the first time: $(log_of ABC-1)"
+  for card in ABC-2 ABC-3 ABC-4; do records_row "$card" demo new done quick; done
+  records_row ABC-2 demo quick needs-human ''
+  records_row ABC-3 demo quick failed ''
+  records_row ABC-4 demo quick done define
+  records_row ABC-4 demo define done plan
+  for card in ABC-1 ABC-2 ABC-3 ABC-4; do
+    fresh_answers "$(card_answer "$card" X feat '' quick)"
+    "$E" task new demo "$card" >/dev/null 2>"$TMP/err" || fail "task new $card exited non-zero: $(cat "$TMP/err")"
+    [ "$(last_task)" = "$(first_message "$card")" ] ||
+      fail "$card took the quick path though it was taken already: $(log_of "$card")"
+    [ "$(new_row "$card" summary)" = "$want" ] || fail "$card's new row says '$(new_row "$card" summary)', not '$want'"
+    start_logged "$card" || fail "$card's log does not start the full write-up: $(log_of "$card")"
+  done
+  "$E" task new demo ABC-4 >/dev/null 2>"$TMP/err" || fail "task new run again exited non-zero: $(cat "$TMP/err")"
+  [ "$(last_task)" = "$(first_message ABC-4)" ] ||
+    fail "task new run again before the card was approved took the quick path: $(log_of ABC-4)"
+  "$E" task new demo ABC-4 --quick >/dev/null 2>"$TMP/err" || fail "task new --quick exited non-zero: $(cat "$TMP/err")"
+  [ "$(last_task)" = "$(quick_message ABC-4)" ] || fail "--quick did not take the quick path: $(last_call)"
+  records_row ABC-4 demo quick done start
+  start_recorded ABC-4
+  "$E" task new demo ABC-4 >/dev/null 2>"$TMP/err" || fail "task new exited non-zero: $(cat "$TMP/err")"
+  [ "$(last_task)" = "$(quick_message ABC-4)" ] ||
+    fail "the label did not pick the quick path once the card's task had started: $(log_of ABC-4)"
 }
 
 # A research card has no write-up, so it takes no quick path: task new
@@ -1012,7 +1016,10 @@ case_task_new_refuses_the_quick_path_for_a_research_card() {
 
 # The quick label of the Flow group stops a plain task new on a research
 # card as --quick does: before anything is made, naming the label and saying
-# to take it off in Linear, with no tab, no task and no start recorded.
+# to take it off in Linear, with no tab, no task and no start recorded. Once
+# the quick path has been taken for the card, as when it was retyped
+# research after its quick step, the label is set aside, and the card gets
+# the research agent.
 case_task_new_refuses_a_research_card_labelled_quick() {
   research_demo api
   linear_answers "$(card_answer ABC-1 'How are orders exported' research '' quick)"
@@ -1026,6 +1033,10 @@ case_task_new_refuses_a_research_card_labelled_quick() {
   [ ! -e "$RT" ] || fail "made the research card's task: $(ls -A "$RT" 2>&1)"
   [ "$(worktrees_of "$API")" = 1 ] || fail "made a worktree: $(git -C "$API" worktree list)"
   ! grep -Eq '  new +done' <<< "$(log_of ABC-1)" || fail "recorded a start: $(log_of ABC-1)"
+  records_row ABC-1 demo quick failed ''
+  out=$("$E" task new demo ABC-1 2>&1) || fail "refused a research card whose quick path was taken: $out"
+  [ "$(new_row ABC-1 summary)" = "Took the research path, since the card is typed research." ] ||
+    fail "did not take the research path once the label was set aside: $(new_row ABC-1 summary)"
 }
 
 # task new --quick starts only with sdlc-quick linked, and says what to run,
