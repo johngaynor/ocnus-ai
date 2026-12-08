@@ -305,33 +305,32 @@ misses_kept() {
 
 # The pull request of the card's merge in the repo at $1: the URL in the
 # merge's summary $2, as merge_record (merges.sh) writes it, `Merged on
-# GitHub: <each URL>.`, whose owner and name are those of the repo's origin
-# on GitHub (github_repo and github_pull, in github.sh), in any case, as
-# GitHub takes them. It sets MISS_PULL to it, or leaves it empty when there
-# is none, and says why in MISS_WHY.
+# GitHub: <each URL>.`, whose repo is the repo's origin on the forge
+# (forge_repo and forge_pull, in forge.sh), in any case, as GitHub takes
+# them. It sets MISS_PULL to it, or leaves it empty when there is none, and
+# says why in MISS_WHY.
 #   miss_pull <the repo's folder> <the merge's summary>
 MISS_PULL='' MISS_WHY=''
 miss_pull() {
-  local word words=() owner name
+  local word words=() repo
   MISS_PULL='' MISS_WHY=''
-  if ! github_repo "$1"; then
-    MISS_WHY=$GITHUB_WHY
+  if ! forge_repo "$1"; then
+    MISS_WHY=$FORGE_WHY
     return 0
   fi
-  owner=$(printf '%s' "$GITHUB_OWNER" | tr '[:upper:]' '[:lower:]')
-  name=$(printf '%s' "$GITHUB_NAME" | tr '[:upper:]' '[:lower:]')
+  repo=$(printf '%s' "$FORGE_REPO" | tr '[:upper:]' '[:lower:]')
   read -ra words <<< "$2"
   for word in ${words[@]+"${words[@]}"}; do
     word=${word#'('}
     while :; do
       case $word in *[.,\;\)]) word=${word%?} ;; *) break ;; esac
     done
-    github_pull "$word" || continue
-    [ "$(printf '%s' "$GITHUB_PULL_REPO" | tr '[:upper:]' '[:lower:]')" = "repos/$owner/$name" ] || continue
+    forge_pull "$word" || continue
+    [ "$(printf '%s' "$FORGE_PULL_REPO" | tr '[:upper:]' '[:lower:]')" = "$repo" ] || continue
     MISS_PULL=$word
     return 0
   done
-  MISS_WHY="its merge names no pull request of $GITHUB_OWNER/$GITHUB_NAME"
+  MISS_WHY="its merge names no $FORGE_PULL of $FORGE_REPO"
 }
 
 # `task miss <space> <card> --at <repo>/<path>:<line> (--fix <card> |
@@ -429,7 +428,7 @@ task_miss() {
   if [ -n "$fix" ]; then by="fixed by $fix"; else by="reverted by $revert"; fi
   say "Recorded a miss on $card in '$space': $repo/$path:$line, $by${pull:+, in $pull}."
   [ -n "$pull" ] ||
-    say "  note      recorded without the pull request the bug came in by, since none was found in $repo: $MISS_WHY."
+    say "  note      recorded without the $FORGE_PULL the bug came in by, since none was found in $repo: $MISS_WHY."
 }
 
 REPLAY_USAGE='usage: ocnus task replay <space> [<card>] [--json], or: ocnus task replay --all [<card>] [--json]'
@@ -440,9 +439,9 @@ REPLAY_NEAR=5
 # miss merged, so that a change to the review step, its skill, its prompt or
 # its model, is judged by how many of the bugs it let through before it
 # finds now. For each miss, oldest first, it asks GitHub for the commit that
-# merged the miss's pull request (github_rest, in github.sh), fetches it into
-# the space's repo, and makes a worktree of it, detached, in a folder of its
-# own that mktemp makes in TMPDIR. There it runs the ocnus-defects subagent
+# merged the miss's pull request (forge_merge_commit, in forge.sh), fetches
+# it into the space's repo, and makes a worktree of it, detached, in a folder
+# of its own that mktemp makes in TMPDIR. There it runs the ocnus-defects subagent
 # (agents/ocnus-defects.md), as the review step starts it on its first
 # round, on the range from the merge's first parent, the default branch as
 # it was, to the merge: claude -p, started as an agent is (brief_make, in
@@ -585,7 +584,7 @@ replay_one() {
   local sha_re='^([0-9a-f]{40}|[0-9a-f]{64})$'
   R_OUTCOME=not_replayed R_MERGE='' R_GRADE='' R_FPATH='' R_FLINE='' R_FINDING='' R_WHY=''
   if [ -z "$pull" ]; then
-    R_WHY='no pull request was recorded with it, so there is no merged diff to replay'
+    R_WHY="no $FORGE_PULL was recorded with it, so there is no merged diff to replay"
     return 0
   fi
   folder=$(replay_folder "$space" "$repo")
@@ -593,8 +592,8 @@ replay_one() {
     R_WHY="$repo is not one of the repos of '$space' now"
     return 0
   fi
-  if ! github_pull "$pull"; then
-    R_WHY="$pull is not a pull request on GitHub"
+  if ! forge_pull "$pull"; then
+    R_WHY="$pull is not a $FORGE_PULL on $FORGE_NAME"
     return 0
   fi
   # In TMPDIR, from a template that names it, as progress_begin makes its
@@ -605,22 +604,19 @@ replay_one() {
     R_WHY='could not make a folder to replay it in'
     return 0
   fi
-  if ! github_rest "$REPLAY_SCRATCH/pull.json" GET "$GITHUB_PULL"; then
-    R_WHY="GitHub did not give $pull: $GITHUB_REST_WHY"
+  if ! forge_merge_commit "$REPLAY_SCRATCH/pull.json" "$pull"; then
+    R_WHY="$FORGE_NAME did not give $pull: $FORGE_WHY"
     replay_clean
     return 0
   fi
-  merge=$(jq -r 'if type != "object" then ""
-      elif .merged_at == null then "open"
-      elif (.merge_commit_sha | type) == "string" then .merge_commit_sha
-      else "" end' "$REPLAY_SCRATCH/pull.json" 2>/dev/null) || merge=''
+  merge=$FORGE_MERGE_COMMIT
   if [ "$merge" = open ]; then
-    R_WHY="GitHub says $pull has not merged, so it gives no merge commit"
+    R_WHY="$FORGE_NAME says $pull has not merged, so it gives no merge commit"
     replay_clean
     return 0
   fi
   if ! [[ $merge =~ $sha_re ]]; then
-    R_WHY="GitHub gives no merge commit for $pull"
+    R_WHY="$FORGE_NAME gives no merge commit for $pull"
     replay_clean
     return 0
   fi

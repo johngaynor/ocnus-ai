@@ -1185,7 +1185,7 @@ task_log() {
       die "could not read the hand-offs in $STORE. It may not be ocnus's store."
     # The links of the run's pull requests are read with jq, as hc's answers
     # are (agents.sh): with no jq, there are none.
-    if command -v jq >/dev/null 2>&1 && printf '%s\n' "$out" | jq -c "$TRACE_PULLS" 2>/dev/null; then
+    if command -v jq >/dev/null 2>&1 && printf '%s\n' "$out" | jq -c --arg pull_re "$FORGE_PULL_RE" "$TRACE_PULLS" 2>/dev/null; then
       return 0
     fi
     printf '%s\n' "$out"
