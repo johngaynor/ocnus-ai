@@ -114,15 +114,20 @@ restart_phase() {
 # a card that has ended, merged or closed, one with no session of its phase
 # recorded, or one on another harness, a research card or a build phase with
 # no task on this machine (resume_find, with fresh), with no harness on the
-# PATH, and with the phase's skills or first message missing
-# (restart_phase). The profile is left to profile_hash, which hashes nothing
-# when it is not there, and what profile_args reads beside it, the settings
-# file and the API key, to the command, which says what to do.
+# PATH, with the phase's skills or first message missing (restart_phase),
+# and while a `task close` waits to put its session away, as the card list's
+# Close or the one that parks the card (session_closing, in agents.sh, read
+# with the space's tabs). The profile is left to profile_hash, which hashes
+# nothing when it is not there, and what profile_args reads beside it, the
+# settings file and the API key, to the command, which says what to do.
 #   restart_ready <space> <card ID, in upper case> <the space's folder>
 restart_ready() {
+  local low=''
   resume_find "$1" "$2" "$3" fresh || return 1
   command -v "$HARNESS" >/dev/null 2>&1 || return 1
-  restart_phase "$1" "$2"
+  restart_phase "$1" "$2" || return 1
+  low=$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')
+  ! session_closing "$1" "$2" "$low"
 }
 
 # Print the text $1 with the value $3 in place of each {$2} in it. It goes

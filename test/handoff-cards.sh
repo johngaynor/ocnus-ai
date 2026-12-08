@@ -1051,6 +1051,33 @@ case_log_marks_no_card_that_task_restart_would_refuse() {
   marked_in_log 'the sdlc-build skill not linked' ABC-122 none
 }
 
+# Nor is a card whose session a `task close` still waits to put away, the
+# card list's Close or the close that parks the card once its agent asks,
+# which `task restart` refuses too: the close may yet end the fresh session
+# with its tab. Once the close has ended, the card is marked again.
+case_log_marks_no_card_whose_close_waits() {
+  "$E" install >/dev/null
+  planning
+  stub claude
+  stub_core
+  core_terminals ABC-122:t1
+  hc_term t1 working
+  profile_is ocnus-write-up 'The write-up profile.'
+  session_at ABC-122 write-up sess-1 10:00:00 "$(profile_sum ocnus-write-up)"
+  profile_is ocnus-write-up 'The write-up profile, changed.'
+  outdated_is 'no close waiting' ABC-122 true
+  close_waits ABC-122
+  outdated_is "the card list's Close waiting" ABC-122 false
+  marked_in_log "the card list's Close waiting" ABC-122 none
+  close_ends ABC-122
+  outdated_is 'its close ended' ABC-122 true
+  put 2026-01-01T10:01:00Z define needs-human
+  hc_term t1 blocked question
+  close_waits ABC-122 '' "$(store_q "select max(id) from handoffs where card = 'ABC-122'")"
+  outdated_is 'the close that parks it waiting' ABC-122 false
+  marked_in_log 'the close that parks it waiting' ABC-122 none
+}
+
 # An `ocnus update` that leaves a phase's profile as it was marks none of
 # that phase's cards: the profile written again with the same text, as npm
 # writes every file of ocnus again, is newer, but its hash is the same.
