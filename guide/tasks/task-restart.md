@@ -13,7 +13,10 @@ ocnus task restart <space> <card>
 - **It waits for the agent's turn to end**, however long that takes, as [`task close`](task-close.md) does, then ends its Claude Code session with `/exit` and waits for the tab's own shell.
   The old session's transcript is kept, so it can still be opened with `claude --resume`.
   An agent that does not exit, such as one that takes `/exit` as a message, is left running, and no fresh session is started.
-- **Then the tab's shell is given `ocnus task restart <space> <card> --in-tab`**, which starts `claude` there, in the folder the phase's agent works in, as `task new` and `task build` start it.
+- **Once the turn has ended, it reads the card again before it types anything**, since the card may have moved on while the turn went on, as when its agent asked you something, which starts the close that parks the card, or started its task, which takes the card to its build session.
+  Then the old session has ended, nothing is typed into the tab, and it says why and exits non-zero.
+- **Then the tab's shell is given `ocnus task restart <space> <card> --in-tab=<phase>`**, which starts `claude` there, in the folder the phase's agent works in, as `task new` and `task build` start it.
+  It names the phase whose session was ended, and starts no session of another phase, nor one a `task close` waits to put away.
   It runs on the phase's profile, `ocnus-write-up`, `ocnus-research` or `ocnus-build`, with the model and effort the settings file names for it now, and with a new session ID.
   A build agent is named its space and card, as `task build` names it, so that `ocnus tests run` records its test runs as the card's.
 - **A tab that holds only its shell**, as once its agent has exited there, has nothing to end, and gets the command typed into its shell straight away.

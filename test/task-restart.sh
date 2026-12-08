@@ -68,9 +68,29 @@ restart_build_card() {
 
 # What `task restart` types into the terminal $2, in the card $1's tab, once
 # its agent has exited, as hc logs the send: the case's copy of ocnus,
-# starting the fresh session there.
-#   typed_restart <card> <terminal>
-typed_restart() { printf "send %s '%s' task restart 'demo' %s --in-tab" "$2" "$REPO/cli/ocnus" "$1"; }
+# starting the fresh session of the phase $3 there.
+#   typed_restart <card> <terminal> <write-up|research|build>
+typed_restart() { printf "send %s '%s' task restart 'demo' %s --in-tab=%s" "$2" "$REPO/cli/ocnus" "$1" "$3"; }
+
+# What happens while the agent's turn goes on: once `hc wait` is called,
+# the stand-in hc first puts each file given in place from <file>.on-wait,
+# such as the list of herdr-core's terminals with a close that started, or
+# a store with a hand-off recorded. Only the first wait after it does.
+#   on_wait <file>...
+on_wait() {
+  printf '%s\n' "$@" >> "$TMP/hc-on-wait"
+  [ ! -f "$TMP/bin/hc-until-wait" ] || return 0
+  mv "$TMP/bin/hc" "$TMP/bin/hc-until-wait"
+  cat > "$TMP/bin/hc" <<EOF
+#!/usr/bin/env bash
+if [ "\$1" = wait ] && [ -f '$TMP/hc-on-wait' ]; then
+  while IFS= read -r f; do [ ! -f "\$f.on-wait" ] || mv "\$f.on-wait" "\$f"; done < '$TMP/hc-on-wait'
+  rm -f '$TMP/hc-on-wait'
+fi
+exec '$TMP/bin/hc-until-wait' "\$@"
+EOF
+  chmod +x "$TMP/bin/hc"
+}
 
 # Fail unless the agent was started fresh in the folder $1, on the profile
 # $2 with the model $3 and the effort $4 and the settings of the card $5 in
@@ -152,13 +172,13 @@ case_task_restart_starts_a_write_up_card_fresh_in_its_tab() {
   callers_afresh
   out=$(HC_TERMINAL_ID=t6 "$E" task restart demo abc-122 2>&1) || fail "task restart exited non-zero: $out"
   [ "$(sends)" = "send t1 /exit
-$(typed_restart ABC-122 t1)" ] || fail "did not end the session, then type the fresh start into the tab's shell: $(sends)"
+$(typed_restart ABC-122 t1 write-up)" ] || fail "did not end the session, then type the fresh start into the tab's shell: $(sends)"
   [ "$(send_callers | sort -u)" = 'send t1 -' ] || fail "sent with the identity of the terminal it ran in: $(send_callers)"
   [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab or started a terminal: $(hc_calls)"
   case $out in *"Restarted ABC-122's write-up session in its tab ABC-122, in t1"*) ;;
     *) fail "did not say it restarted the session: $out" ;; esac
 
-  (cd "$TMP" && "$E" task restart demo ABC-122 --in-tab) || fail "task restart --in-tab exited non-zero"
+  (cd "$TMP" && "$E" task restart demo ABC-122 --in-tab=write-up) || fail "task restart --in-tab exited non-zero"
   started_fresh "$P/demo" ocnus-write-up sonnet high ABC-122 write-up task-new.md
   [ "$(cat "$TMP/agent-env" 2>/dev/null)" = 'unset|unset' ] ||
     fail "the write-up agent was named a space and card: $(cat "$TMP/agent-env" 2>/dev/null)"
@@ -183,10 +203,10 @@ case_task_restart_starts_a_build_card_fresh_in_its_task() {
   local out
   out=$("$E" task restart demo ABC-1 2>&1) || fail "task restart exited non-zero: $out"
   [ "$(sends)" = "send t3 /exit
-$(typed_restart ABC-1 t3)" ] || fail "did not end the build session, then type the fresh start into the tab's shell: $(sends)"
+$(typed_restart ABC-1 t3 build)" ] || fail "did not end the build session, then type the fresh start into the tab's shell: $(sends)"
   case $out in *"Restarted ABC-1's build session in its tab abc-1-x, in t3"*) ;;
     *) fail "did not say it restarted the build session: $out" ;; esac
-  (cd "$TMP" && "$E" task restart demo ABC-1 --in-tab) || fail "task restart --in-tab exited non-zero"
+  (cd "$TMP" && "$E" task restart demo ABC-1 --in-tab=build) || fail "task restart --in-tab exited non-zero"
   started_fresh "$WT" ocnus-build opus xhigh ABC-1 build task-build.md
   [ "$(cat "$TMP/agent-env" 2>/dev/null)" = 'demo|ABC-1' ] ||
     fail "the build agent was not named its space and card: $(cat "$TMP/agent-env" 2>/dev/null)"
@@ -201,13 +221,72 @@ case_task_restart_waits_for_the_turn_to_end() {
   out=$("$E" task restart demo ABC-122 2>&1) || fail "task restart exited non-zero: $out"
   [ "$(grep -E '^(wait t1$|send t1 )' "$TMP/hc-calls.log")" = "wait t1
 send t1 /exit
-$(typed_restart ABC-122 t1)" ] || fail "did not wait for the turn to end before /exit, then type the fresh start: $(hc_calls)"
+$(typed_restart ABC-122 t1 write-up)" ] || fail "did not wait for the turn to end before /exit, then type the fresh start: $(hc_calls)"
   case $out in *'t1 is working: waiting for its turn to end'*) ;; *) fail "did not say it waits for the turn: $out" ;; esac
-  (cd "$P/demo" && "$E" task restart demo ABC-122 --in-tab) || fail "task restart --in-tab exited non-zero"
+  (cd "$P/demo" && "$E" task restart demo ABC-122 --in-tab=write-up) || fail "task restart --in-tab exited non-zero"
   agent_ran || fail "the fresh session did not start"
   [ -f "$OLD" ] || fail "the old session's transcript is gone: $OLD"
 }
 
+# The card may move on while its agent's turn goes on, so once the turn has
+# ended it is asked again, before anything is typed into the tab: a close
+# that started meanwhile, as the one that parks the card once its agent
+# asks, or the card's agent having started its task, leaves the old session
+# ended, nothing typed and no session recorded. In the tab,
+# `--in-tab=<phase>` refuses the same way, and refuses a card whose session
+# to restart is no longer of the phase ended there.
+case_task_restart_asks_again_once_the_turn_has_ended() {
+  restart_demo
+  local out asked db=$HOME/.config/ocnus/ocnus.db
+  asked=$(store_q "select max(id) from handoffs where card = 'ABC-122'")
+  # The agent asks as its turn ends, which starts the close that parks the
+  # card.
+  cp "$TMP/hc-ls.json" "$TMP/hc-ls.before"
+  close_waits ABC-122 '' "$asked"
+  mv "$TMP/hc-ls.json" "$TMP/hc-ls.json.on-wait"
+  mv "$TMP/hc-ls.before" "$TMP/hc-ls.json"
+  on_wait "$TMP/hc-ls.json"
+  close_term t1 working; close_term t1 idle after-wait
+  out=$("$E" task restart demo ABC-122 2>&1) && fail "task restart exited zero when a close started during the turn: $out"
+  [ "$(grep -E '^(wait t1$|send t1 )' "$TMP/hc-calls.log")" = "wait t1
+send t1 /exit" ] || fail "did more than wait for the turn and end the session when a close started: $(hc_calls)"
+  case $out in
+    *"ABC-122's write-up session is being put away"*"Its old write-up session in t1 has ended, as said above, and nothing was typed there.") ;;
+    *) fail "did not say a close waits, and that nothing was typed: $out" ;;
+  esac
+  ! agent_ran || fail "started an agent when a close started during the turn"
+  [ "$(sessions_of ABC-122)" = "write-up claude $RR_WRITE" ] || fail "recorded a session: $(sessions_of ABC-122)"
+  restart_refused "ABC-122's write-up session is being put away" ABC-122 --in-tab=write-up
+  close_ends ABC-122 '' "$asked"
+
+  # The agent starts the card's task as its turn ends: the card is in its
+  # build phase, with its build session recorded in its task.
+  cp "$db" "$TMP/db.before"
+  restart_row ABC-122 start done refresh
+  session_at ABC-122 build "$RR_BUILD" 10:05:00
+  mv "$db" "$db.on-wait"
+  mv "$TMP/db.before" "$db"
+  mkdir -p "$P/demo/tasks/abc-122-x/api"
+  : > "$P/demo/tasks/abc-122-x/api/.git"
+  on_wait "$db"
+  close_term t1 working; close_term t1 idle after-wait; close_term t1 shell after-send
+  : > "$TMP/hc-calls.log"
+  out=$("$E" task restart demo ABC-122 2>&1) && fail "task restart exited zero when the card moved on during the turn: $out"
+  [ "$(grep -E '^(wait t1$|send t1 )' "$TMP/hc-calls.log")" = "wait t1
+send t1 /exit" ] || fail "did more than wait for the turn and end the session when the card moved on: $(hc_calls)"
+  case $out in
+    *"ABC-122's session to restart is its build session now, not its write-up session"*"Its old write-up session in t1 has ended, as said above, and nothing was typed there.") ;;
+    *) fail "did not say the card moved on, and that nothing was typed: $out" ;;
+  esac
+  ! agent_ran || fail "started an agent when the card moved on during the turn"
+  [ "$(sessions_of ABC-122)" = "write-up claude $RR_WRITE
+build claude $RR_BUILD" ] || fail "recorded a session: $(sessions_of ABC-122)"
+  # In the tab: a fresh write-up session for a card in its build phase, and
+  # a fresh build session while its close waits.
+  restart_refused "ABC-122's session to restart is its build session now, not its write-up session" ABC-122 --in-tab=write-up
+  close_waits ABC-122 build
+  restart_refused "ABC-122's build session is being put away" ABC-122 --in-tab=build
+}
 # A tab of the card's that holds only its shell, as once its agent has
 # exited there, has nothing to end: the fresh start is typed into its shell
 # alone.
@@ -217,7 +296,7 @@ case_task_restart_types_into_a_tab_that_holds_only_its_shell() {
   close_term t1 shell
   rm -f "$TMP/hc-get-t1.after-send.json"
   out=$("$E" task restart demo ABC-122 2>&1) || fail "task restart exited non-zero: $out"
-  [ "$(sends)" = "$(typed_restart ABC-122 t1)" ] || fail "did not type the fresh start, and that alone: $(sends)"
+  [ "$(sends)" = "$(typed_restart ABC-122 t1 write-up)" ] || fail "did not type the fresh start, and that alone: $(sends)"
   case $out in *"Restarted ABC-122's write-up session in its tab ABC-122, in t1"*) ;;
     *) fail "did not say it restarted the session: $out" ;; esac
   # hc refusing the text is said, and nothing more is done.
@@ -383,12 +462,12 @@ case_task_restart_starts_nothing_when_the_agent_does_not_exit() {
   [ "$(sessions_of ABC-122)" = "write-up claude $RR_WRITE" ] || fail "recorded a session: $(sessions_of ABC-122)"
 }
 
-# Anything but one card and --in-tab is refused with the usage, before
-# anything is asked of Herdr.
+# Anything but one card and --in-tab, or --in-tab= with a phase, is refused
+# with the usage, before anything is asked of Herdr.
 case_task_restart_refuses_a_bad_line() {
   restart_demo
   local args out
-  for args in '' 'ABC-122 ABC-123' 'ABC-122 --focus' 'not-a-card'; do
+  for args in '' 'ABC-122 ABC-123' 'ABC-122 --focus' 'ABC-122 --in-tab=review' 'not-a-card'; do
     eval "set -- $args"
     : > "$TMP/herdr-calls.log"
     rm -f "$TMP/hc-calls.log"
