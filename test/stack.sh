@@ -1896,6 +1896,53 @@ web main" ] || fail "ABC-102 was not stacked on ABC-101 in api alone: $(store_q 
     fail "did not tell the agent once the one pull request ABC-101 opens is open: $(sends) $MERGES_OUT"
 }
 
+# A space of two repos, api and web, where the slice below changed api
+# alone, so that `task start` started the slice above's web on the default
+# branch: once the slice below commits a change in web, as one the human
+# asked for in its tab, and pushes it, the watch's next pass stacks the
+# slice's web on the slice below's branch, its own commit rebased onto the
+# change, records it, and says so; the pass after it does nothing more.
+case_stack_stacks_a_repo_once_the_slice_below_changes_it() {
+  stack_demo
+  make_repo "$HOME/Dev/web"
+  "$E" space add demo "$HOME/Dev/web" >/dev/null || fail "could not add web to demo"
+  start_slice ABC-101 'First slice'
+  commit_in "$W1" one.txt
+  reviewed ABC-101
+  git -C "$W1" push -q -u origin "$B1"
+  gh_now '[]'
+  ANSWERS=()
+  above_answer ABC-101 "[$(waiting_card ABC-102 Todo "$(slice_below ABC-101)" both ABC-100)]"
+  start_answers ABC-102 'Second slice' "$(slice_below ABC-101)"
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  local web1=$T/abc-101-first-slice/web web2=$T/abc-102-second-slice/web
+  [ -f "$web2/.git" ] || { fail "ABC-102 got no worktree of web: $MERGES_OUT"; return; }
+  [ "$(store_q "select base from stacks where card = 'ABC-102' and repo = 'web'")" = main ] ||
+    { fail "ABC-102's web was stacked though ABC-101 had changed nothing there"; return; }
+  commit_in "$web2" two-web.txt
+  commit_in "$web1" one-web.txt
+  git -C "$web1" push -q -u origin "$B1"
+  agent_is idle
+  linear_next
+  merges_pass
+  [ "$(store_q "select base from stacks where card = 'ABC-102' and repo = 'web'")" = "$B1" ] ||
+    fail "ABC-102's web was not stacked on ABC-101's branch once that changed web: $MERGES_OUT"
+  git -C "$web2" merge-base --is-ancestor "$(head_of "$web1")" HEAD ||
+    fail "ABC-102's web does not hold ABC-101's change: $MERGES_OUT"
+  [ "$(own_commits "$web2" "$(head_of "$web1")")" = 'change two-web.txt' ] ||
+    fail "ABC-102's web did not keep its own commit on top of ABC-101's change: $(own_commits "$web2" "$(head_of "$web1")")"
+  case $MERGES_OUT in
+    *"ABC-102 in 'demo': ABC-101's branch has moved, so web: on $B1 at "*", rebased"*) ;;
+    *) fail "the watch did not say it stacked ABC-102's web: $MERGES_OUT" ;;
+  esac
+  linear_next
+  merges_pass
+  case $MERGES_OUT in
+    *"ABC-102 in 'demo'"*"web"*) fail "the pass after it moved web again: $MERGES_OUT" ;;
+  esac
+}
+
 # A slice that waits for the pull request below, whose agent is at work at
 # the pass that records the merge below, which closes its stack: the pass
 # puts the wake off, `task merges --wake` still starts the watch for it, and
