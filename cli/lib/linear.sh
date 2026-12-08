@@ -249,11 +249,12 @@ LIST_RELATIONS=20
 # order they were last changed, a card edited while the pages are fetched
 # would move onto a page already fetched, and never be listed. Each card
 # comes with Linear's own id for it, its parent, and the first of the
-# relations that name it as the related card. That one tells whether any
-# card is related to it at all, and so whether one may block it: the
-# blockers themselves are asked for afterwards, of those cards alone
-# (LIST_BLOCKERS_QUERY), since reading them here would cost every card on the
-# page a list of them.
+# relations that name it as the related card, archived or not, since
+# archiving a card archives its relations with it (CARD_BLOCKERS_READ). That
+# one tells whether any card is related to it at all, and so whether one may
+# block it: the blockers themselves are asked for afterwards, of those cards
+# alone (LIST_BLOCKERS_QUERY), since reading them here would cost every card
+# on the page a list of them.
 LIST_QUERY='query($teams: [String!], $types: [String!], $first: Int, $after: String) {
   teams(filter: {key: {in: $teams}}) { nodes { key } }
   workflowStates(first: 250, filter: {team: {key: {in: $teams}}, type: {in: $types}}) {
@@ -263,7 +264,7 @@ LIST_QUERY='query($teams: [String!], $types: [String!], $first: Int, $after: Str
       filter: {team: {key: {in: $teams}}, state: {type: {in: $types}}}) {
     nodes { id identifier title url updatedAt state { name type position }
       parent { id identifier title }
-      inverseRelations(first: 1) { nodes { id } } }
+      inverseRelations(first: 1, includeArchived: true) { nodes { id } } }
     pageInfo { hasNextPage endCursor }
   }
 }'
@@ -282,13 +283,14 @@ LIST_SUBS_QUERY='query($parents: [ID!], $first: Int, $after: String) {
 }'
 
 # The relations of some cards, by Linear's own ids for them, that name each
-# as the related card, as CARD_BLOCKERS_READ reads them for one card, with
-# the other card's title too. Those of the kind "blocks" name a card that
-# blocks it. Whether a card has more of them than were read comes with them.
+# as the related card, as CARD_BLOCKERS_READ reads them for one card,
+# archived or not, with the other card's title too, and whether it is in
+# Linear's trash. Those of the kind "blocks" name a card that blocks it.
+# Whether a card has more of them than were read comes with them.
 LIST_BLOCKERS_QUERY='query($ids: [ID!], $first: Int) {
   issues(first: $first, filter: {id: {in: $ids}}) {
     nodes { id
-      inverseRelations(first: '$LIST_RELATIONS') { nodes { type issue { identifier title state { name type } } } pageInfo { hasNextPage } } }
+      inverseRelations(first: '$LIST_RELATIONS', includeArchived: true) { nodes { type issue { identifier title trashed state { name type } } } pageInfo { hasNextPage } } }
   }
 }'
 
@@ -355,8 +357,9 @@ LIST_ASK=$LIST_DEFS'
 #     READ_SHAPE gives subIssues in; it is null should the card not be among
 #     them, as when its parent changed between the questions. Both are null
 #     for a card with no parent.
-#   - blockedBy is the cards that block it, done or not, as READ_SHAPE gives
-#     them, and none for a card no card is related to.
+#   - blockedBy is the cards that block it, done or not, archived or not, as
+#     READ_SHAPE gives them, and none for a card no card is related to. A card
+#     in Linear's trash has been deleted, and blocks nothing.
 #   - waits is whether it waits to start: approved, and not started. In a
 #     team with no map, that is a card in a not-started status. In a team
 #     with a map, it is a card whose approval the store has in the space, or
@@ -401,7 +404,8 @@ LIST_SHAPE=$LIST_DEFS'
                then {cut: .pageInfo.hasNextPage,
                      by: [.nodes[] | select((.type | text) == "blocks") | .issue
                           | if type == "object"
-                            then {id: (.identifier | text), title: (.title | text), status: (.state | status)}
+                            then select(.trashed != true)
+                              | {id: (.identifier | text), title: (.title | text), status: (.state | status)}
                             else error("unreadable") end]}
                else error("unreadable") end)}]
       | from_entries) as $read
@@ -561,9 +565,11 @@ CARD_RELATIONS=50
 # slice below a slice (stack.sh). They are read archived or not: Linear
 # leaves an archived card's relations out of a list that does not ask for
 # them, and an archived blocker is judged by its status, so that a canceled
-# one still holds the card (linear-waiting.sh).
+# one still holds the card (linear-waiting.sh). Each blocker says whether it
+# is in Linear's trash, which a list that asks for archived cards gives back
+# too: it has been deleted, and blocks nothing.
 CARD_BLOCKERS_READ='inverseRelations(first: '$CARD_RELATIONS', includeArchived: true) {
-        nodes { type issue { identifier state { name type } parent { identifier } } } pageInfo { hasNextPage } }'
+        nodes { type issue { identifier trashed state { name type } parent { identifier } } } pageInfo { hasNextPage } }'
 # Find a card by its team's key and its number, as Linear keeps them: ABC-122
 # is team ABC, number 122. Its title, its status, its labels, the card it was
 # sliced from, its parent, and the cards that block either of them, come with
@@ -590,14 +596,15 @@ FLOW_GROUP=Flow
 # has none. blockers are the cards that block it and those
 # that block its parent, each as {id, status, type, of, parent}: its ID, the
 # name and kind of its status (completed for a card that is done), the ID of
-# the card it blocks, and the ID of the card it was sliced from, or null. blockersCut is true when the card or its parent has more
+# the card it blocks, and the ID of the card it was sliced from, or null. A
+# blocker in Linear's trash has been deleted, and is left out. blockersCut is true when the card or its parent has more
 # relations than were read, so that blockers may not be all of them. An
 # answer with no list of cards in it is not Linear saying it has none, so it
 # is an error.
 CARD_SHAPE='
   def blockers: (.identifier? | strings) as $of
     | [.inverseRelations.nodes[]? | select(.type? == "blocks") | .issue
-       | select(.identifier? | strings)
+       | select((.identifier? | strings) and .trashed? != true)
        | {id: .identifier, status: ((.state.name? | strings) // ""), type: ((.state.type? | strings) // ""), of: $of,
           parent: ((.parent.identifier? | strings) // null)}];
   def cut: .inverseRelations.pageInfo.hasNextPage? == true;

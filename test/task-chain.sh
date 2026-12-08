@@ -750,6 +750,37 @@ case_task_merges_asks_about_a_card_whose_canceled_blocker_is_archived() {
     fail "the question recorded for ABC-12 is not the one the comment asks: $(store_q "select question from handoffs where card = 'ABC-12'")"
 }
 
+# A card in Linear's trash has been deleted, and is archived too, so the
+# chain's lists, which ask for archived cards, give it back. The chain takes
+# it for no card at all: ABC-5, deleted, which ABC-1 alone blocked, is
+# neither started nor named, and ABC-6, blocked by ABC-1 and by ABC-9,
+# deleted while in Todo, starts, since a deleted card blocks nothing. A
+# merged card in the trash is one Linear does not have, so the merge of
+# ABC-1 deleted looks for no card. Before this change the chain ran `task
+# start` on ABC-5, which stopped, and ABC-9 held ABC-6.
+case_task_merges_leaves_out_cards_in_linears_trash() {
+  STARTS=("$(trashed_in "$(archived_in "$(blocked_card_answer ABC-6 'Next slice' feat Todo '{"ABC-1":"Done","ABC-9":"Todo"}')" \
+      ABC-1)" ABC-9)" "$(move_answer ABC-6 Todo)" "$(moved_answer 'In Progress')")
+  chain_demo "$(archive_card_answer ABC-1 Done)" "$ARCHIVED" "$(closed_page '[]')" \
+    "$(trashed_in "$(archived_in "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-5 Todo '{"ABC-1":"Done"}'),
+      $(waiting_card ABC-6 Todo '{"ABC-1":"Done","ABC-9":"Todo"}')]")" ABC-1)" ABC-5 ABC-9)" "${STARTS[@]}"
+  archive_on
+  chain_pass 'a merge that blocked a deleted card, and a card a deleted card blocks'
+  chain_left ABC-5 'a deleted card'
+  chain_started ABC-6 abc-6-next-slice 'a card a deleted card blocks'
+  [ "$(merged_flags)" = 'ABC-6 was started' ] ||
+    fail "the merge's flags do not say ABC-6 was started, and that alone: $(merged_flags)"
+  [ "$(curl_count)" = 9 ] ||
+    fail "asked Linear $(curl_count) times, not 9: two for the move, three for the archive, one for the cards ABC-1 blocks and three for the start: $(curl_calls)"
+
+  chain_again "$(archive_card_answer ABC-1 Done)" "$ARCHIVED" "$(closed_page '[]')" \
+    "$(trashed_in "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-7 Todo '{"ABC-1":"Done"}')]")" ABC-1)"
+  archive_on
+  chain_pass 'the merge of a deleted card'
+  flag_says 'the cards ABC-1 was blocking were not looked for: Linear has no card ABC-1 that the saved key can see'
+  chain_left ABC-7 'a card a deleted card blocked'
+}
+
 # --- tasks: the catch-up, task ready ----------------------------------------
 
 # The space demo, whose team is ABC, on the repo api, with herdr-core running
@@ -876,10 +907,11 @@ ABC-20 was started" ] || fail "did not say why each card was left: $READY_OUT"
 # each by its status, as one that is not archived: ABC-12 is blocked by
 # ABC-1, done, and ABC-4, canceled, both archived, so `task ready` does not
 # start it, and says that ABC-4 still blocks it. Linear is asked once, for
-# the cards that wait. Before this change Linear left both out of ABC-12's
-# blockers, and `task ready` started it.
+# the cards that wait, which costs no more than Linear lets one question
+# cost. Before this change Linear left both out of ABC-12's blockers, and
+# `task ready` started it.
 case_task_ready_holds_a_card_whose_canceled_blocker_is_archived() {
-  local by='{"ABC-1":"Done","ABC-4":"Canceled"}'
+  local by='{"ABC-1":"Done","ABC-4":"Canceled"}' cost
   STARTS=()
   archived_start ABC-12 'Held card' "$by" ABC-1 ABC-4
   ready_demo "$(archived_in "$(waiting_page "[$(waiting_card ABC-12 Todo "$by")]")" ABC-1 ABC-4)" "${STARTS[@]}"
@@ -892,6 +924,8 @@ case_task_ready_holds_a_card_whose_canceled_blocker_is_archived() {
     fail "did not say the canceled, archived card still blocks ABC-12: $READY_OUT"
   chain_left ABC-12 'a card a canceled, archived card holds, at the catch-up'
   [ "$(curl_count)" = 1 ] || fail "asked Linear $(curl_count) times, not once for the cards that wait: $(curl_calls)"
+  cost=$(sent_body 1 | question_cost) || fail "could not count what the question for the cards that wait costs: $(sent_body 1)"
+  [ "${cost:-10001}" -le 10000 ] || fail "the question for the cards that wait costs $cost points, more than the 10,000 Linear lets one cost"
 }
 
 # The questions that asked Linear for the cards of a team with a map that

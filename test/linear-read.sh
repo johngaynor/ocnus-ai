@@ -317,8 +317,8 @@ READ_BLOCKS='.inverseRelations.nodes = [
 # with its ID, status and title, as a sub-issue's line has them. Only a
 # relation of the kind blocks counts: the card related to it has a line of
 # its own after them. --json has them as blockedBy and blocks, each card as
-# a sub-issue is there. Linear is asked for both kinds of relation, with
-# each card's status.
+# a sub-issue is there. Linear is asked for both kinds of relation, archived
+# or not, with each card's status and whether it is in Linear's trash.
 case_linear_read_shows_the_cards_that_block_it_and_that_it_blocks() {
   saved_key; stub_linear
   linear_answers "$(read_answer "$READ_BLOCKS")" "$(read_answer "$READ_BLOCKS")"
@@ -338,11 +338,11 @@ URL:    https://linear.app/x/issue/ABC-122/export-orders-as-csv'
   [ "$(printf '%s' "$out" | jq -c '{blockedBy, blocks}')" = '{"blockedBy":[{"id":"ABC-121","title":"Ship the order list","status":{"name":"In Progress","type":"started"}},{"id":"XYZ-7","title":"Sign\nin","status":{"name":"Done","type":"completed"}}],"blocks":[{"id":"ABC-130","title":"Notes on orders","status":{"name":"Todo","type":"unstarted"}}]}' ] ||
     fail "the JSON's blockers are: $(printf '%s' "$out" | jq -c '{blockedBy, blocks}')"
   case $(sent_body 1 | jq -r '.query' | tr -s ' \n' ' ') in
-    *'relations(first: 50) { nodes { type relatedIssue { identifier title state { name type } } } pageInfo { hasNextPage } }'*) ;;
+    *'relations(first: 50, includeArchived: true) { nodes { type relatedIssue { identifier title trashed state { name type } } } pageInfo { hasNextPage } }'*) ;;
     *) fail "did not ask for the cards it blocks, with their statuses: $(sent_body 1 | jq -r '.query')" ;;
   esac
   case $(sent_body 1 | jq -r '.query' | tr -s ' \n' ' ') in
-    *'inverseRelations(first: 50) { nodes { type issue { identifier title state { name type } } } pageInfo { hasNextPage } }'*) ;;
+    *'inverseRelations(first: 50, includeArchived: true) { nodes { type issue { identifier title trashed state { name type } } } pageInfo { hasNextPage } }'*) ;;
     *) fail "did not ask for the cards that block it, with their statuses: $(sent_body 1 | jq -r '.query')" ;;
   esac
 }
@@ -474,6 +474,43 @@ case_linear_read_shows_an_archived_card() {
   fresh_answers "$(read_answer '.archivedAt = 7')"
   out=$("$E" linear read ABC-122 2>"$TMP/err") && fail "exited zero when archivedAt is not a time"
   grep -q 'not one ocnus can read' "$TMP/err" || fail "did not say the answer cannot be read: $(cat "$TMP/err")"
+}
+
+# Archiving a card archives its relations with it, at both ends, and Linear
+# leaves an archived relation out of a list that does not ask for archived
+# ones (linear_hides_archived). The read asks for them, each way, so that it
+# gives the cards that block a card as `task start` reads them: ABC-121,
+# canceled and archived, blocks ABC-122, and ABC-122 blocks ABC-130, done and
+# archived. A card in Linear's trash has been deleted, so the read leaves out
+# XYZ-7, which blocked it, ABC-131, which it blocked, and ABC-999, which it
+# was related to. Before this change it gave neither archived card.
+case_linear_read_shows_archived_relations_and_leaves_out_deleted_cards() {
+  local relations answer want
+  relations='.inverseRelations.nodes = [
+      {type: "blocks", issue: {identifier: "ABC-121", title: "Ship the order list", state: {name: "Canceled", type: "canceled"}}},
+      {type: "related", issue: {identifier: "ABC-999", title: "Something near", state: {name: "Todo", type: "unstarted"}}},
+      {type: "blocks", issue: {identifier: "XYZ-7", title: "Sign in", state: {name: "Todo", type: "unstarted"}}}]
+    | .relations.nodes = [
+      {type: "blocks", relatedIssue: {identifier: "ABC-130", title: "Notes on orders", state: {name: "Done", type: "completed"}}},
+      {type: "blocks", relatedIssue: {identifier: "ABC-131", title: "Order notes", state: {name: "Todo", type: "unstarted"}}}]'
+  answer=$(trashed_in "$(archived_in "$(read_answer "$relations")" ABC-121 ABC-130)" XYZ-7 ABC-131 ABC-999)
+  saved_key; stub_linear
+  linear_answers "$answer" "$answer"
+  linear_hides_archived
+  out=$("$E" linear read ABC-122) || fail "linear read exited non-zero: $out"
+  want='ABC-122  Export orders as CSV
+Status: In Progress
+Labels: feat, urgent
+Parent: ABC-100  Orders
+Blocked by: ABC-121  Canceled  Ship the order list
+Blocks: ABC-130  Done  Notes on orders
+Project: Shop
+URL:    https://linear.app/x/issue/ABC-122/export-orders-as-csv'
+  [ "$(printf '%s\n' "$out" | sed -n '1,/^URL:/p')" = "$want" ] ||
+    fail "did not give the archived cards and leave out the deleted ones: $out"
+  out=$("$E" linear read ABC-122 --json) || fail "linear read --json exited non-zero: $out"
+  [ "$(printf '%s' "$out" | jq -c '[[.blockedBy[].id], [.blocks[].id], [.related[].id]]')" = '[["ABC-121"],["ABC-130"],[]]' ] ||
+    fail "the JSON's relations are: $(printf '%s' "$out" | jq -c '{blockedBy, blocks, related}')"
 }
 
 # Linear refuses a question that would cost more than 10,000 by its rule

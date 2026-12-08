@@ -544,6 +544,21 @@ archived_in() {
       else . end;
     mark' <<< "$answer"
 }
+# Linear's answer $1, with the cards $2 and after in Linear's trash: deleted,
+# which archives them too, as archived_in marks them, and each of them,
+# wherever the answer has it, says it is trashed.
+#   trashed_in <answer> <card>...
+trashed_in() {
+  local answer=$1
+  shift
+  archived_in "$(jq -c --argjson ids "$(printf '%s\n' "$@" | jq -Rcn '[inputs]')" '
+    def mark:
+      if type == "array" then map(mark)
+      elif type == "object" then map_values(mark)
+        | (if (.identifier? // null) as $id | any($ids[]; . == $id) then . + {trashed: true} else . end)
+      else . end;
+    mark' <<< "$answer")" "$@"
+}
 
 # The calls that asked Linear to archive a card, one line each.
 archives_sent() { curl_calls | grep issueArchive || true; }

@@ -20,6 +20,12 @@
 # judged by its status, archived or not, so a canceled one still holds the
 # card (CHAIN_VERDICTS, in chain.sh). The lists of the cards that wait
 # (WAITING_QUERY, WAITING_NAMED_QUERY) do not ask: a card that waits is open.
+# A card in Linear's trash has been deleted, and is archived too, so a list
+# that asks for archived cards gives it back: each card these lists read
+# says whether it is there, and one that is counts as no card at all, as
+# linear read has it (READ_SHAPE, in linear-read.sh). A deleted card blocks
+# nothing and waits for nothing, and the merge of a deleted card frees
+# nothing (CHAIN_DEFS).
 
 # How much of each list the two questions read. Linear caps what one question
 # may cost, and counts a list inside a list again for every card of the outer
@@ -43,14 +49,15 @@ WAITING_TYPES='["unstarted"]'
 
 # A card's relations of every kind that name it as the related card, each
 # with the card its blocker was sliced from (CARD_BLOCKERS_READ), archived
-# or not: an archived blocker is judged by its status.
+# or not: an archived blocker is judged by its status. Each blocker says
+# whether it is in Linear's trash.
 CHAIN_BLOCKERS_READ='inverseRelations(first: '$CHAIN_BLOCKERS', includeArchived: true) {
-            nodes { type issue { identifier state { name type } parent { identifier } } } pageInfo { hasNextPage } }'
-# A card that waits, as both questions read it: its status, its description,
-# which holds its sections, the cards that block it and those that block the
-# card it was sliced from, and its sub-issues, each with its status, its
-# description and when it was made.
-CHAIN_CARD='identifier description state { name type }
+            nodes { type issue { identifier trashed state { name type } parent { identifier } } } pageInfo { hasNextPage } }'
+# A card that waits, as both questions read it: whether it is in Linear's
+# trash, its status, its description, which holds its sections, the cards
+# that block it and those that block the card it was sliced from, and its
+# sub-issues, each with its status, its description and when it was made.
+CHAIN_CARD='identifier trashed description state { name type }
           '$CHAIN_BLOCKERS_READ'
           parent { identifier
             '$CHAIN_BLOCKERS_READ' }
@@ -67,12 +74,13 @@ CHAIN_BLOCKS_READ='relations(first: '$CHAIN_RELATIONS', includeArchived: true) {
 # The question for linear_blocks: a card, the card it was sliced from, and
 # the cards each of the two blocks. The card is asked for archived or not,
 # since a merge with archiving on has archived it by then. Linear gives an
-# archived card's parent as it gives any card's, with no argument.
+# archived card's parent as it gives any card's, with no argument. Each of
+# the two says whether it is in Linear's trash.
 BLOCKS_QUERY='query($team: String!, $number: Float!) {
   issues(first: 1, includeArchived: true, filter: {team: {key: {eq: $team}}, number: {eq: $number}}) {
-    nodes { identifier state { name type }
+    nodes { identifier trashed state { name type }
       '$CHAIN_BLOCKS_READ'
-      parent { identifier state { name type }
+      parent { identifier trashed state { name type }
         '$CHAIN_BLOCKS_READ' } }
   }
 }'
@@ -142,18 +150,20 @@ waiting_values() {
   # order they were made, which is the order `linear slices` makes a card's
   # slices in, each as {id, status, type, spec, plan}, and subsCut is true when
   # it has more than were read. A card, a blocker or a sub-issue whose ID is
-  # not a card ID is left out: an ID is handed to `task start`.
+  # not a card ID is left out: an ID is handed to `task start`. So is a card
+  # or a blocker in Linear's trash, which has been deleted (live).
   CHAIN_DEFS=$PLAIN_DEF'
   def has_section($name; $open): '$SECTION_FORMS'
     (split("\n") | map(rtrimstr("\r"))) as $lines
     | ($lines | in_code) as $code
     | any(range(0; $lines | length); ($code[.] | not) and ($lines[.] | is_heading));
   def is_id: type == "string" and test("^[A-Za-z][A-Za-z0-9]*-[0-9]+$");
+  def live: (if type == "object" then .trashed else null end) != true;
   def status: {status: ((.state.name? | strings | plain) // ""), type: ((.state.type? | strings) // "")};
   def sections: ((.description? | strings) // "") as $text
     | {spec: ($text | has_section("Specification"; "false")), plan: ($text | has_section("Plan"; "false"))};
   def blockers: .identifier as $of
-    | [.inverseRelations.nodes[]? | select(.type? == "blocks") | .issue | select(.identifier? | is_id)
+    | [.inverseRelations.nodes[]? | select(.type? == "blocks") | .issue | select((.identifier? | is_id) and live)
        | {id: .identifier} + status
          + {of: $of, parent: (if (.parent.identifier? | is_id) then .parent.identifier else null end)}];
   def cut: .inverseRelations.pageInfo.hasNextPage? == true;
@@ -169,27 +179,28 @@ waiting_values() {
   def once: reduce .[] as $c ([]; if any(.[]; .id == $c.id) then . else . + [$c] end);'
 
   # Turn Linear's answer to BLOCKS_QUERY into {card, cards, cut}, or "none"
-  # when Linear has no such card. cards are the cards the card blocks, each as
-  # waiting has it, in Linear's order, each once. When the card it was sliced
-  # from is done, as once the merge of its last open slice has closed it, the
-  # cards that card blocks come after them: the merge has freed them too.
-  # While it is open, it still blocks them, so they are left out. Done is in a
-  # completed status, or for a card of a team with a map, its merge recorded
-  # too, wherever its map has put it (CHAIN_VERDICTS, in chain.sh): $records is
-  # what moves_records prints. A card that is only related is never one of
-  # them. cut is true when Linear has more of the relations than were read, so
+  # when Linear has no such card, or has it in its trash. cards are the cards
+  # the card blocks, but for those in the trash, each as waiting has it, in
+  # Linear's order, each once. When the card it was sliced from is done, as
+  # once the merge of its last open slice has closed it, the cards that card
+  # blocks come after them: the merge has freed them too. While it is open,
+  # or in the trash, it frees none of them, so they are left out. Done is in
+  # a completed status, or for a card of a team with a map, its merge
+  # recorded too, wherever its map has put it (CHAIN_VERDICTS, in chain.sh):
+  # $records is what moves_records prints. A card that is only related is
+  # never one of them. cut is true when Linear has more of the relations than were read, so
   # that a card it blocks may be missing. An answer with no list of cards in it
   # is not Linear saying it has none, so it is an error (CARD_SHAPE).
   BLOCKS_SHAPE=$CHAIN_DEFS'
   def blocked: [.relations.nodes[]? | select(.type? == "blocks") | .relatedIssue
-    | select((type == "object") and (.identifier? | is_id)) | waiting];
+    | select((type == "object") and (.identifier? | is_id) and live) | waiting];
   def more: .relations.pageInfo.hasNextPage? == true;
   def landed: (.identifier | ascii_upcase) as $id | ($id | sub("-[0-9]+$"; "")) as $team
     | any($records.teams[]; . == $team) and any($records.spaces[]?.merged[]?; . == $id);
   if (.issues.nodes | type) != "array" then error("no list of cards")
-  elif (.issues.nodes | length) == 0 then "none"
+  elif (.issues.nodes | length) == 0 or (.issues.nodes[0] | live | not) then "none"
   else .issues.nodes[0]
-    | (if (.parent | type) == "object" and (.parent.state.type? == "completed"
+    | (if (.parent | type) == "object" and (.parent | live) and (.parent.state.type? == "completed"
          or ((.parent.identifier? | is_id) and (.parent | landed))) then .parent else null end) as $closed
     | {card: .identifier,
        cards: ((blocked + (if $closed == null then [] else ($closed | blocked) end)) | once),
