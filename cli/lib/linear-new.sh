@@ -7,7 +7,10 @@
 # The research step (sdlc-research) makes each card the human approves with
 # it too, with --related, which relates the card to the research card, and
 # so does a sweep of a space's flags (sweep-flags), with --related once for
-# each card that flagged the work.
+# each card that flagged the work. When the human asks the Brainstorm chat
+# for the quick path for a card, it makes the card with --flow quick, which
+# puts the quick label of the Flow group on it, so that `task new` takes the
+# quick path for it with no --quick (task_new, in task.sh).
 
 # The question for linear new: the team, by its key, with Linear's own id for
 # it and its statuses. A key names one team, so it asks for one: Linear
@@ -16,10 +19,34 @@
 NEW_TEAM_QUERY='query($team: String!) {
   teams(first: 1, filter: {key: {eq: $team}}) { nodes { id key states(first: 250) { nodes { id name type position } } } }
 }'
+# The question for linear new --flow: the labels of the name asked for in a
+# group of the name asked for, the team's and the workspace's only, so that
+# other teams' never crowd them out. It is LABEL_QUERY's filter
+# (linear-write.sh), which asks it beside a card, and linear new has none
+# yet.
+NEW_FLOW_QUERY='query($team: String!, $label: String!, $group: String!) {
+  issueLabels(first: 50, filter: {name: {eq: $label}, parent: {name: {eq: $group}},
+      or: [{team: {key: {eq: $team}}}, {team: {null: true}}]}) {
+    nodes { id name team { key } }
+  }
+}'
+# From the answer to NEW_FLOW_QUERY, on stdin, the label to put on the card,
+# as {"state": "ok", id}: the team's, or the workspace's when the team has
+# none, as label_plan (linear-write.sh) finds it. Or {"state": "nolabel"}
+# when neither has it. $team is the team's key, and $label the label's name.
+NEW_FLOW_LABEL='
+  if (.issueLabels.nodes | type) != "array" then error("no list of labels")
+  else ([.issueLabels.nodes[] | select(.name? == $label)]) as $named
+    | (([$named[] | select(.team.key? == $team)] + [$named[] | select(.team == null)]) | .[0]) as $found
+    | if $found == null then {state: "nolabel"}
+      elif ($found.id | type) != "string" or $found.id == "" then error("unreadable")
+      else {state: "ok", id: $found.id} end
+  end'
 # The change that makes the card. Its answer gives back what Linear made, to
-# be read back.
+# be read back, with the ids of the card's labels, so that a label asked for
+# with --flow is read back too.
 NEW_CARD='mutation($input: IssueCreateInput!) {
-  issueCreate(input: $input) { success issue { id identifier title url state { id name } } }
+  issueCreate(input: $input) { success issue { id identifier title url state { id name } labels(first: 100) { nodes { id } } } }
 }'
 # From the answer to NEW_TEAM_QUERY, on stdin, where the card goes, as
 # {"state": "ok", team, status, name}: the team's id, and the id and name of
@@ -38,7 +65,7 @@ NEW_PLACE='
     | if $status == null then {state: "nobacklog"}
       else {state: "ok", team: $team, status: ($status.id | text), name: ($status.name | text)} end
   end'
-LINEAR_NEW_USAGE='usage: ocnus linear new <space> [--team <team>] [--related <card>]... [--json] <title>, with the card'"'"'s description on stdin'
+LINEAR_NEW_USAGE='usage: ocnus linear new <space> [--team <team>] [--related <card>]... [--flow quick] [--json] <title>, with the card'"'"'s description on stdin'
 
 # The cards given, as words for a message: ABC-1, ABC-1 and ABC-2, or ABC-1,
 # ABC-2 and ABC-3, with "or" in place of "and" when the first argument is or.
@@ -89,18 +116,31 @@ new_unrelated() {
 # <card>" for each after the link, and --json gives "related" after the
 # rest: the card's ID when one card is given, and a list of them when more
 # are.
+# --flow quick, in any case, makes the card with the quick label of the Flow
+# group ($FLOW_GROUP) on it, which has `task new` take the quick path for it.
+# Once the cards given with --related are read, and before anything is
+# made, it asks for the label (NEW_FLOW_QUERY): the team's, or the
+# workspace's when the team has none, as linear type finds a type. The card
+# is made with it, in labelIds, and Linear's answer has to show the card
+# with it. It prints "<ID> has the quick label of the Flow group" after the
+# link, before any relation, and --json gives "flow":"quick" before
+# "related". --flow takes quick alone: any other value, research among them,
+# is refused before Linear is asked.
 # It makes nothing, and says why, for a space with no team, one with several
 # when none is named, a team that is not the space's, no title or no
-# description, a team with no status of the backlog kind, and a card given
-# with --related that Linear does not have, besides what linear_saved_key and
-# linear_ask stop for. A card made but not related says so, with its link,
-# since running this again would make it twice, and names the cards it is
-# related to by then and those it is not. When it fails it prints nothing on
-# stdout.
-#   ocnus linear new <space> [--team <team>] [--related <card>]... [--json] <title>
+# description, a team with no status of the backlog kind, a card given with
+# --related that Linear does not have, and with --flow quick, neither the
+# team nor the workspace with a quick label in a Flow group, which ocnus does
+# not make, besides what linear_saved_key and linear_ask stop for. A card
+# made but not related says so, with its link, since running this again
+# would make it twice, and names the cards it is related to by then and
+# those it is not. So does a card made without the label asked for, which
+# is related to nothing. When it fails it prints nothing on stdout.
+#   ocnus linear new <space> [--team <team>] [--related <card>]... [--flow quick] [--json] <title>
 linear_new() {
   local name=${1:-} team='' related='' related_ids='' json=0 title='' titled=0 dir keys key list body vars data place made check
   local unrelated='' id='' url='' uuid='' made_so='' rel='' card found to recorded='' left='' relate='relate the two' related_or=''
+  local flow='' flow_id='' label=''
   local -a teams=()
   [ "$#" -ge 1 ] || die "$LINEAR_NEW_USAGE"
   shift
@@ -117,6 +157,16 @@ linear_new() {
         card=$(printf '%s' "$2" | tr '[:lower:]' '[:upper:]')
         # The cards to relate the new one to, in the order given, each once.
         in_list "$card" "$related" || related=${related:+$related }$card
+        shift
+        ;;
+      --flow)
+        [ "$#" -ge 2 ] || die "$LINEAR_NEW_USAGE"
+        flow=$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')
+        case $flow in
+          quick) ;;
+          research) die "'$2' is not a label of the $FLOW_GROUP group but a card's type, which is set once the card is made, with: ocnus linear type <card> research. --flow takes quick alone. Nothing was made." ;;
+          *) die "'$2' is not a label of the $FLOW_GROUP group that ocnus puts on a card: --flow takes quick alone. Nothing was made." ;;
+        esac
         shift
         ;;
       --json) json=1 ;;
@@ -183,6 +233,18 @@ linear_new() {
     related_or=$(card_words or $related)
     unrelated=" It is not related to $related_or: $relate in Linear rather than run this again, which would make the card twice."
   fi
+  # The label --flow asks for, found before anything is made.
+  if [ -n "$flow" ]; then
+    data=$(linear_ask "$key" "$NEW_FLOW_QUERY" \
+      "$(jq -cn --arg team "$team" --arg label "$flow" --arg group "$FLOW_GROUP" '{team: $team, label: $label, group: $group}')") || exit 1
+    # Judged by what jq prints: some versions exit zero on an empty answer.
+    label=$(printf '%s' "$data" | jq -c --arg team "$team" --arg label "$flow" "$NEW_FLOW_LABEL" 2>/dev/null) || label=
+    case $(printf '%s' "$label" | jq -r '.state' 2>/dev/null) in
+      ok) flow_id=$(printf '%s' "$label" | jq -r '.id') ;;
+      nolabel) die "neither team $team nor the workspace has a $flow label in a label group called $FLOW_GROUP, so the card was not made. ocnus makes no labels: make a label group called $FLOW_GROUP with a label called $flow in it, among team $team's labels or the workspace's in Linear's settings, then run this again." ;;
+      *) die "Linear's answer was not one ocnus can read. Something between this machine and Linear may be answering for it. Nothing was made." ;;
+    esac
+  fi
   data=$(linear_ask "$key" "$NEW_TEAM_QUERY" "$(jq -cn --arg team "$team" '{team: $team}')") || exit 1
   # Judged by what jq prints: some versions exit zero on an empty answer.
   place=$(printf '%s' "$data" | jq -c "$NEW_PLACE" 2>/dev/null) || place=
@@ -192,25 +254,30 @@ linear_new() {
     nobacklog) die "team $team has no Backlog in Linear, no status of the backlog kind, so the card was not made. Turn its Backlog on in Linear, under the team's settings, then run this again." ;;
     *) die "Linear's answer was not one ocnus can read. Something between this machine and Linear may be answering for it. Nothing was made." ;;
   esac
-  vars=$(printf '%s' "$place" | jq -c --arg title "$title" --argjson body "$body" \
-    '{input: {teamId: .team, stateId: .status, title: $title, description: $body}}')
+  # The label --flow found goes on the card as it is made.
+  vars=$(printf '%s' "$place" | jq -c --arg title "$title" --argjson body "$body" --arg flow "$flow_id" \
+    '{input: ({teamId: .team, stateId: .status, title: $title, description: $body}
+      + (if $flow == "" then {} else {labelIds: [$flow]} end))}')
   made=$(linear_ask "$key" "$NEW_CARD" "$vars") || exit 1
-  # What Linear made: a card with the title asked for, in that status. uuid
-  # is Linear's own id for it, which a relation names it by.
+  # What Linear made: a card with the title asked for, in that status, and
+  # with the label --flow asked for. uuid is Linear's own id for it, which a
+  # relation names it by.
   check=$(printf '%s' "$made" | jq -c --arg title "$title" --arg status "$(printf '%s' "$place" | jq -r '.status')" \
-    --arg name "$(printf '%s' "$place" | jq -r '.name')" '
+    --arg name "$(printf '%s' "$place" | jq -r '.name')" --arg flow "$flow_id" '
     .issueCreate.issue as $made
     | if ($made | type) != "object" or ($made.id | type) != "string" or ($made.identifier | type) != "string"
         or ($made.url | type) != "string"
       then {state: "unreadable"}
       elif $made.title != $title then {state: "title", id: $made.identifier}
       elif $made.state.id? != $status then {state: "status", id: $made.identifier, now: ($made.state.name? // "no status" | tostring)}
+      elif $flow != "" and (any($made.labels.nodes[]?; .id? == $flow) | not) then {state: "flow", id: $made.identifier, url: $made.url}
       else {state: "ok", id: $made.identifier, uuid: $made.id, title: $made.title, status: $name, url: $made.url} end' 2>/dev/null) || check=
   # A card made otherwise than asked is related to nothing.
   case $(printf '%s' "$check" | jq -r '.state' 2>/dev/null) in
     ok) ;;
     title) die "Linear made $(printf '%s' "$check" | jq -r "$PLAIN_DEF"' .id | plain'), but its answer shows it with another title than '$title'. Look at it in Linear.$unrelated" ;;
     status) die "Linear made $(printf '%s' "$check" | jq -r "$PLAIN_DEF"' .id | plain'), but its answer shows it in $(printf '%s' "$check" | jq -r "$PLAIN_DEF"' .now | plain'), not in $(printf '%s' "$place" | jq -r "$PLAIN_DEF"' .name | plain'). Look at it in Linear.$unrelated" ;;
+    flow) die "Linear made $(printf '%s' "$check" | jq -r "$PLAIN_DEF"' .id | plain'), but its answer shows it without the $flow label of the $FLOW_GROUP group. The card is at $(printf '%s' "$check" | jq -r "$PLAIN_DEF"' .url | plain'): put the label on it there rather than run this again, which would make the card twice.${related:+ It is not related to $related_or either: $relate in Linear.}" ;;
     *) die "Linear's answer did not show the card made. Look in team $team's Backlog in Linear before you run this again, or the card may be made twice.${related:+ If it is there, it is not related to $related_or: $relate in Linear.}" ;;
   esac
   if [ -n "$related" ]; then
@@ -245,14 +312,17 @@ linear_new() {
     done
   fi
   if [ "$json" = 1 ]; then
-    # related is the one card's ID when one card was given, and a list when
-    # more were.
-    printf '%s\n' "$check" | jq -c --arg related "$related" '
+    # flow is the label --flow put on, when it was given. related is the one
+    # card's ID when one card was given, and a list when more were.
+    printf '%s\n' "$check" | jq -c --arg flow "$flow" --arg related "$related" '
       ($related | split(" ") | map(select(. != ""))) as $cards
       | {id, title, status, url}
+        + (if $flow == "" then {} else {flow: $flow} end)
         + (if ($cards | length) == 0 then {} elif ($cards | length) == 1 then {related: $cards[0]} else {related: $cards} end)'
   else
     printf '%s' "$check" | jq -r "$PLAIN_DEF"' "Made \(.id | plain) in \(.status | plain): \(.title | plain)", (.url | plain)'
+    [ -z "$flow" ] ||
+      say "$(printf '%s' "$check" | jq -r "$PLAIN_DEF"' .id | plain') has the $flow label of the $FLOW_GROUP group"
     for card in $related; do say "$id is now related to $card"; done
   fi
 }

@@ -9,7 +9,7 @@ It has Orchestrate chats of its own beside them, under the same two pills, which
 ```sh
 ocnus brainstorm <space> [--new | --close <chat> | --show <chat>] [--json]
 ocnus brainstorm --dashboard [--new | --close <chat> | --show <chat>] [--json]
-ocnus linear new <space> [--team <team>] [--json] <title>   # the description on stdin
+ocnus linear new <space> [--team <team>] [--flow quick] [--json] <title>   # the description on stdin
 ocnus linear edit <card> [--title <title>] [--description]  # the new text above the card's sections on stdin
 ocnus linear type <card> <feat|fix|chore|research>
 ```
@@ -98,8 +98,12 @@ ocnus linear type <card> <feat|fix|chore|research>
   The card goes in the space's team, or, in a space with several, in the one you name, which the chat passes with `--team`, and in its Backlog: the status of the backlog kind that comes first in the team's order.
   The command needs a Linear key with Write permission, saved with `ocnus linear key`.
   It reads back what Linear made, then prints the card's ID, status, title and link, or with `--json` one line, `{"id":"ABC-130","title":"…","status":"Backlog","url":"…"}`, and the chat gives you the ID and the link.
+  It adds `--flow quick` when you ask for the quick path for the card, and only then: the card is made with the `quick` label of the `Flow` group on it, so that it takes the quick path when it is started, Start in the card list among them (see [Tasks: quick cards](quick-cards.md#the-quick-label)).
+  The command reads the label back from what Linear made, prints a line after the link saying the card has it, and with `--json` adds `"flow":"quick"`.
   It makes nothing, and says why, for a space with no team, one with several and none named, a team that is not the space's, no title or no description, a team with no status of the backlog kind, no key, or Linear out of reach.
+  With `--flow quick`, it makes nothing either when neither the team nor the workspace has a `quick` label in a label group called `Flow`, which ocnus does not make, and says how to make them.
   The chat then tells you what it said, and tries no other way.
+  For a team with no such label, it asks you whether to make the card without the label, and makes it so only when you say yes: such a card takes the quick path when the chat starts it with `--quick`.
   When you asked only for a card, the card it made is like any card nobody has started: `task ls` lists it under Backlog, and the Cards panel shows it with Start the next time it reads the cards.
 - **It changes a card only when you ask it to**, and only a card you name, never one on its own, not even one it has just made, but any card, whatever its status and whether or not it has been written up.
   It sets the card's type with `ocnus linear type <card> <feat|fix|chore|research>`, and changes its title or its description with `ocnus linear edit <card>`: `--title` with the new title as one argument, `--description` with the new description on stdin, or both.
@@ -124,6 +128,7 @@ ocnus linear type <card> <feat|fix|chore|research>
   You open the card's tab yourself when you want it.
   The card is one you name by its ID, or the one the chat has just made: when you asked for a card to be made and started, as in "make it and start it", it runs `ocnus task new` straight after `ocnus linear new`, with the ID that command printed, and when you asked only for a card, it starts nothing.
   It adds `--quick` beside `--no-focus` when you ask for the quick path, and only then (see [Tasks: quick cards](quick-cards.md)).
+  It adds `--quick` for a card it made with `--flow quick` too, so that the card takes the quick path even when `task new` cannot read its labels in Linear.
   It tells you what the command printed, and when the command fails, what it said, and tries no other way to start the card.
   It runs neither `ocnus task start` nor any step of the build phase: a card is written up and built by its own agents.
 - **It is no task and no agent.**
@@ -166,6 +171,8 @@ They work as a space's do: one starts by itself when none is running, a click on
 - **It makes a card only when you ask for one**, in the space it belongs to.
   When you have not said which space, it asks you, naming the one it thinks fits, and never picks one itself.
   Then it runs `ocnus linear new <space>` for that space, with `--team` in a space with several teams, and tells you the card's ID and link.
+  It adds `--flow quick` when you ask for the quick path, as a space's chat does, so that the card takes the quick path when you start it from the card list.
+  For a team with no `quick` label in a `Flow` group, it asks you whether to make the card without the label, and makes it so only when you say yes: Start in the card list then writes it up in full, and a space's chat starts it on the quick path when you ask it to.
   When the command fails, it tells you what it said, and tries no other way: no Linear tools, no other space and no other command.
 - **It changes a card only when you ask it to**, as a space's chat does, any card, whatever its status, with `ocnus linear type <card> <type>` and `ocnus linear edit <card>`, which need no space.
   A new description takes the place of the text above the card's sections, which stay as they are.

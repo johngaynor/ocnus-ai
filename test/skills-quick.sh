@@ -102,18 +102,21 @@ case_quick_hands_a_card_that_fails_a_test_on_to_define() {
 }
 
 # A card the quick step refuses, as one with a Specification already or one
-# typed research, is started again with a plain task new, which takes the
-# quick path again while the card has the quick label of the Flow group. So
-# each of the two rows says to take that label off in Linear first.
-case_quick_says_to_take_the_quick_label_off_before_starting_again() {
-  local text row
+# typed research, is started again with a plain task new, which sets the
+# card's quick label of the Flow group aside once a quick step has run, until
+# the card's task starts. So each of the two rows says to start it so, and
+# neither asks the human to take the label off in Linear.
+case_quick_says_a_plain_task_new_sets_the_quick_label_aside() {
+  local text row line
   text=$(quick_skill)
   [ -n "$text" ] || { fail "there is no skills/sdlc-quick/SKILL.md"; return; }
   for row in '| The card is typed `research` |' '| The card has a Specification, a Plan or a Breakdown already |'; do
-    case $(grep -F -- "$row" <<< "$text") in
-      *'take its `quick` label off in Linear'*'without `--quick`'*) ;;
-      *) fail "sdlc-quick's row '$row' does not say to take the quick label off in Linear before starting the card again" ;;
+    line=$(grep -F -- "$row" <<< "$text")
+    case $line in
+      *'without `--quick`'*'sets the card'"'"'s `quick` label aside until the card'"'"'s task starts'*) ;;
+      *) fail "sdlc-quick's row '$row' does not say a plain task new sets the quick label aside" ;;
     esac
+    case $line in *'label off'*) fail "sdlc-quick's row '$row' still says to take the quick label off" ;; esac
   done
 }
 
