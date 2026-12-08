@@ -1,28 +1,36 @@
 // What the web page shows, as HTML text, from what ocnus prints with --json:
 // the questions that wait on the human in every space, from
 // `ocnus task asks --all --json`, and the cards' titles, from
-// `ocnus task ls --all --json`, with what answers each question. app.js reads
-// them from the server, puts this text in the page and sends the answers. It
-// imports nothing, so node runs it in the tests (test/web.sh), as a browser
-// does.
+// `ocnus task ls --all --json`, with what answers each question; every
+// space's open cards, from that and `ocnus task log --all --json`; and a
+// card's view, from `task log`, `task events` and `linear read` for the card
+// and its `task brief`. app.js reads them from the server, puts this text in
+// the page and sends the answers. It imports nothing, so node runs it in the
+// tests (test/web.sh), as a browser does: the card list's order.js, which
+// orders the cards, is given to it by app.js.
 //
 // Like the Needs you mod, it holds no rules about questions: which questions
 // wait, their kinds, their options and whether they take the human's own
 // words come from ocnus. The one thing it orders is the merges, which come
 // after the rest, and it lists every space's questions in one list, oldest
-// first, each with its space.
+// first, each with its space. Like the card list, it holds no rules about
+// cards: where each stands, its status and its colour come from the log.
 
 // How often app.js reads the questions again, so that one asked or answered
-// anywhere shows within 10 seconds, and the cards' titles.
+// anywhere shows within 10 seconds, and the cards' titles and the open cards;
+// and the log, so that a card's move to another step shows within 10 seconds.
 export const ASKS_MS = 5000;
 export const CARDS_MS = 60000;
+export const LOG_MS = 5000;
 
 // The word each kind of question shows with, as in the Needs you mod.
 const WORDS = new Map([["permission", "Permission"], ["approval", "Approve?"], ["choice", "Asking"], ["merge", "Merge?"]]);
-// The answers the page gives no button or row yet, which the server refuses
-// too (server.mjs): a merge, and a permission prompt's allow from now on,
-// which wait for a confirm. They are answered at the Mac for now.
-export const LATER = new Set(["merge", "allow from now on"]);
+// The answers the page sends only once the human has confirmed what each
+// covers, as the server takes them only with "confirmed": true (server.mjs),
+// with what their buttons read: a merge, which merges each of the card's
+// open pull requests, and a permission prompt's allow from now on, which adds
+// the rules its suggestions name. Both are hard to take back.
+export const CONFIRM = new Map([["merge", "Merge"], ["allow from now on", "Allow from now on"]]);
 // What a permission prompt's options read on their buttons, as in the Needs
 // you mod. Any other option of its has no button.
 const PERMISSION = new Map([["allow", "Yes"], ["refuse", "No"]]);
@@ -103,19 +111,42 @@ export function gone(asks, keys) {
   return [...keys].filter((k) => !listed.has(k) && !unread.has(k.slice(0, k.indexOf("/"))));
 }
 
+// The strings of a list ocnus gives, or none.
+const stringsOf = (list) => (Array.isArray(list) ? list.filter((o) => typeof o === "string") : []);
+
 // A question's options, as ocnus gives them.
-const optionsOf = (q) => (Array.isArray(q.options) ? q.options.filter((o) => typeof o === "string") : []);
+const optionsOf = (q) => stringsOf(q.options);
+
+// What an answer of CONFIRM covers, which its confirm names, as ocnus gives
+// it: a merge's open pull requests, from its pulls, and the rules allowing a
+// permission prompt from now on would add, from its rules. Empty when ocnus
+// gave none, and for any other answer.
+export function covers(q, option) {
+  if (option === "merge" && q.kind === "merge") return stringsOf(q.pulls);
+  if (option === "allow from now on" && q.kind === "permission") return stringsOf(q.rules);
+  return [];
+}
+
+// A pull request by its repo and number, as acme/api#7, as the Needs you mod
+// names it, or its link as it is.
+export function pullName(url) {
+  const m = String(url).match(/^https?:\/\/[^/]+\/(.+?)\/pull\/(\d+)/);
+  return m ? `${m[1]}#${m[2]}` : String(url);
+}
 
 // How a question is answered on the page, as the Needs you mod answers it:
-// {buttons, rows, words}. An approval's options and a permission prompt's
-// allow and refuse are buttons, each [label, option], in ocnus's order; an
-// agent's own options, and those of any other kind but a merge, are rows,
-// without an own last option that reads Something else; and words is
-// whether the question takes the human's own words in place of an option,
-// as ocnus says in its words. No option of LATER has a button or a row, so
-// a merge has none.
+// {buttons, confirms, rows, words}. An approval's options and a permission
+// prompt's allow and refuse are buttons, each [label, option], in ocnus's
+// order; a merge's merge and a permission prompt's allow from now on are
+// confirms, each [label, option], buttons that open a confirm in place of
+// sending, and only when ocnus says what they cover, so that the confirm can
+// name it; an agent's own options, and those of any other kind but a merge,
+// are rows, without an own last option that reads Something else; and words
+// is whether the question takes the human's own words in place of an
+// option, as ocnus says in its words. No option of CONFIRM is a button or a
+// row.
 export function controls(q) {
-  const options = optionsOf(q).filter((o) => !LATER.has(o));
+  const options = optionsOf(q).filter((o) => !CONFIRM.has(o));
   let buttons = [];
   let rows = [];
   if (q.kind === "approval") buttons = options.map((o) => [o.charAt(0).toUpperCase() + o.slice(1), o]);
@@ -124,28 +155,67 @@ export function controls(q) {
     const last = options[options.length - 1];
     rows = last?.trim().toLowerCase() === SOMETHING_ELSE ? options.slice(0, -1) : options;
   }
-  return { buttons, rows, words: q.words === true };
+  const confirms = optionsOf(q).filter((o) => CONFIRM.has(o) && covers(q, o).length).map((o) => [CONFIRM.get(o), o]);
+  return { buttons, confirms, rows, words: q.words === true };
 }
 
-// What answers a question: its buttons, the first standing out, or its
-// numbered rows, then the box for the human's own words where it takes them.
-// A merge shows its options as text, since none of them is a button yet, and
-// each option of LATER says where it is answered for now.
+// A button that answers a question, or with data-confirm in place of
+// data-answer, one that opens the confirm of its option.
+const button = (cls, data, option, label, inner) =>
+  `<button type="button" class="${cls}" ${data}="${escape(option)}" data-label="${escape(label)}">${inner}</button>`;
+
+// What answers a question: its buttons, then its confirms, the first
+// standing out, or its numbered rows, then the box for the human's own words
+// where it takes them. A merge shows the options it has no button for as
+// text, and an option of CONFIRM that ocnus says nothing about, so that its
+// confirm could name nothing, says to answer it at the Mac.
 function answers(q) {
-  const { buttons, rows, words } = controls(q);
-  const later = optionsOf(q).filter((o) => LATER.has(o));
-  const answer = (cls, option, label, inner) =>
-    `<button type="button" class="${cls}" data-answer="${escape(option)}" data-label="${escape(label)}">${inner}</button>`;
+  const { buttons, confirms, rows, words } = controls(q);
+  const shown = new Set(confirms.map(([, o]) => o));
+  const unnamed = optionsOf(q).filter((o) => CONFIRM.has(o) && !shown.has(o));
+  const text = q.kind === "merge" ? optionsOf(q).filter((o) => !shown.has(o)) : [];
+  const all = [...buttons.map(([label, option]) => ["data-answer", label, option]),
+    ...confirms.map(([label, option]) => ["data-confirm", label, option])];
   return [
-    q.kind === "merge" && optionsOf(q).length
-      ? `<ul class="options">${optionsOf(q).map((o) => `<li>${escape(o)}</li>`).join("")}</ul>` : "",
-    buttons.length ? `<div class="buttons">${buttons.map(([label, option], i) =>
-      answer(i === 0 ? "answer primary" : "answer", option, label, escape(label))).join("")}</div>` : "",
+    all.length ? `<div class="buttons">${all.map(([data, label, option], i) =>
+      button(i === 0 ? "answer primary" : "answer", data, option, label, escape(label))).join("")}</div>` : "",
+    text.length ? `<ul class="options">${text.map((o) => `<li>${escape(o)}</li>`).join("")}</ul>` : "",
     rows.length ? `<ol class="rows">${rows.map((o, i) =>
-      `<li>${answer("row", o, o, `<span class="n">${i + 1}</span><span class="option">${escape(o)}</span>`)}</li>`).join("")}</ol>` : "",
+      `<li>${button("row", "data-answer", o, o, `<span class="n">${i + 1}</span><span class="option">${escape(o)}</span>`)}</li>`).join("")}</ol>` : "",
     words ? '<form class="words"><textarea name="words" rows="2" aria-label="Your own words" placeholder="Or in your own words"></textarea>' +
       '<button type="submit" class="answer">Send</button></form>' : "",
-    ...later.map((o) => `<p class="later">Answer “${escape(o)}” at the Mac for now: in Herdr, or with ocnus task answer.</p>`),
+    ...unnamed.map((o) => `<p class="later">Answer “${escape(o)}” at the Mac, in Herdr or with ocnus task answer: ocnus did not say what it covers, so the page cannot confirm it.</p>`),
+  ].join("");
+}
+
+// One thing an answer of CONFIRM covers, as its confirm lists it: a pull
+// request by its repo and number, linking to it when it is a web address,
+// or a rule as ocnus gives it.
+function covered(option, item) {
+  if (option !== "merge") return `<li><code>${escape(item)}</code></li>`;
+  return /^https?:\/\//.test(item)
+    ? `<li><a href="${escape(item)}" target="_blank" rel="noopener noreferrer">${escape(pullName(item))}</a></li>`
+    : `<li>${escape(pullName(item))}</li>`;
+}
+
+// The confirm of an answer of CONFIRM, in place of what answers the
+// question: what it would do, and each thing it covers, then Confirm, which
+// sends it, with data-confirmed for app.js to send it confirmed, and Cancel,
+// which puts the question's buttons back and sends nothing.
+function confirmOf(q, option) {
+  const items = covers(q, option);
+  const n = items.length;
+  const what = option === "merge"
+    ? `Merge ${n === 1 ? "this pull request" : `these ${n} pull requests`}?`
+    : `Allow it from now on, adding ${n === 1 ? "this rule" : `these ${n} rules`}?`;
+  return [
+    '<div class="confirm">',
+    `<p class="confirming">${escape(what)}</p>`,
+    `<ul class="covers">${items.map((item) => covered(option, item)).join("")}</ul>`,
+    '<div class="buttons">',
+    `<button type="button" class="answer primary" data-answer="${escape(option)}" data-label="${escape(CONFIRM.get(option))}" data-confirmed="true">Confirm</button>`,
+    `<button type="button" class="answer" data-cancel="${escape(option)}">Cancel</button>`,
+    "</div></div>",
   ].join("");
 }
 
@@ -171,10 +241,13 @@ export function heading(asks) {
 // null: while one is sent, and once ocnus has taken it, that shows in place
 // of what answers it, which takes no second answer; when ocnus refused it,
 // or it could not be sent, what was said shows above what answers it, so
-// that it can be answered again.
-export function entry(q, title, st = null) {
+// that it can be answered again. `confirming` is the option of CONFIRM whose
+// confirm is open, as app.js keeps it, or null: while it is, and the
+// question has that confirm, the confirm shows in place of what answers it.
+export function entry(q, title, st = null, confirming = null) {
   const kind = WORDS.has(q.kind) ? q.kind : "other";
   const taken = st?.state === "sending" || st?.state === "sent";
+  const open = !taken && controls(q).confirms.some(([, o]) => o === confirming);
   return [
     `<article class="ask ${kind}" data-space="${escape(q.space)}" data-card="${escape(q.card)}" data-question="${escape(q.id)}">`,
     `<p class="where"><span class="space">${escape(q.space)}</span> <span class="card">${escape(q.card)}</span>`,
@@ -187,18 +260,276 @@ export function entry(q, title, st = null) {
     q.summary ? `<p class="summary">${escape(q.summary)}</p>` : "",
     taken ? status(st) : "",
     !taken && st?.state === "failed" ? `<p class="said">${escape(st.said)}</p>` : "",
-    taken ? "" : answers(q),
+    taken ? "" : open ? confirmOf(q, confirming) : answers(q),
     "</article>",
   ].join("");
 }
 
 // The whole list: each space that could not be listed, with what ocnus said
 // for it, then every question, most urgent first, each with what became of
-// its answer in `given`, by keyOf, or one line when nothing waits.
-export function list(asks, titles, given = new Map()) {
+// its answer in `given`, and the confirm open for it in `confirming`, each by
+// keyOf, or one line when nothing waits.
+export function list(asks, titles, given = new Map(), confirming = new Map()) {
   const failed = failedOf(asks).map((p) =>
     `<p class="error"><span class="space">${escape(p.space)}</span> ${escape(p.error)}</p>`);
-  const entries = ordered(questionsOf(asks)).map((q) => entry(q, titleOf(titles, q), given?.get(keyOf(q)) ?? null));
+  const entries = ordered(questionsOf(asks)).map((q) =>
+    entry(q, titleOf(titles, q), given?.get(keyOf(q)) ?? null, confirming?.get(keyOf(q)) ?? null));
   if (!failed.length && !entries.length) return '<p class="nothing">Nothing needs you.</p>';
   return [...failed, ...entries].join("\n");
+}
+
+// --- the cards ---------------------------------------------------------------
+
+// The marks the log gives a card's status, which colour it as the card list
+// does. Any other is no class.
+const MARKS = new Set(["stuck", "needs-human", "ready", "working"]);
+
+const up = (id) => String(id ?? "").toUpperCase();
+
+// A card's row: `k` the card as `task ls` lists it, with its status's name,
+// or null, and `c` the card as the log gives it, or null. Its step, status
+// and mark are the log's, and its status the one in Linear when the log has
+// no word for it; its time is how long it has been so, its agent's first, as
+// the card list says it, and none when the log has no row for it.
+function rowOf(space, id, k, c, depth, on) {
+  return {
+    space, id, title: typeof k?.card?.title === "string" ? k.card.title : "",
+    stand: c?.stand ?? null, word: c?.word ?? k?.status ?? "", mark: c?.word ? c.mark ?? null : null,
+    time: c ? c.agent?.for ?? c.for ?? null : null, depth, on,
+  };
+}
+
+// Every space's open cards, from what `task log --all --json` gives, `log`,
+// and `task ls --all --json` gives, `cards`, either of them null before it
+// is read, ordered by `order`, the card list's order.js: each space, as the
+// log lists them, then any only `task ls` has, as {space, errors, rows}.
+// errors is what ocnus said of each that could not be read. rows are the
+// cards that are running or parked, in agentOrder's order, as the card
+// list's Agents has them, each with its depth and the card it is on when that
+// card has no row; then every other open card, highest ID first. A card the
+// log has that `task ls` does not, and that is neither running nor parked, as
+// one that has merged, has no row.
+export function cardsBySpace(log, cards, order) {
+  const logged = new Map(spacesOf(log).map((p) => [String(p.space ?? ""), p]));
+  const listed = new Map(spacesOf(cards).map((p) => [String(p.space ?? ""), p]));
+  return [...new Set([...logged.keys(), ...listed.keys()])].map((space) => {
+    const lp = logged.get(space);
+    const kp = listed.get(space);
+    const errors = [lp?.error, kp?.error].filter(Boolean).map(String);
+    const all = (Array.isArray(lp?.cards) ? lp.cards : []).filter((c) => c && typeof c === "object" && typeof c.card === "string");
+    const byId = new Map(all.map((c) => [up(c.card), c]));
+    const open = new Map();
+    for (const status of Array.isArray(kp?.statuses) ? kp.statuses : []) {
+      for (const k of Array.isArray(status?.cards) ? status.cards : []) {
+        if (k?.id) open.set(up(k.id), { card: k, status: typeof status.name === "string" ? status.name : "" });
+      }
+    }
+    const live = order.agentOrder(all).map(({ c, depth, on }) => rowOf(space, c.card, open.get(up(c.card)) ?? null, c, depth, on));
+    const shown = new Set(live.map((r) => up(r.id)));
+    const rest = [...open.values()].filter((k) => !shown.has(up(k.card.id)))
+      .sort((a, b) => order.idOrder(b.card.id, a.card.id))
+      .map((k) => rowOf(space, String(k.card.id), k, byId.get(up(k.card.id)) ?? null, 0, null));
+    return { space, errors, rows: [...live, ...rest] };
+  });
+}
+
+// Where a card stands, as its row and its view say it: its step, its status
+// in the colour of its mark, how long it has been so, and the card it is
+// built on when that card has no row.
+function lineOf(r) {
+  return [
+    r.stand ? `<span class="stand">${escape(r.stand)}</span>` : "",
+    r.word ? `<span class="word${MARKS.has(r.mark) ? ` ${r.mark}` : ""}">${escape(r.word)}</span>` : "",
+    r.time ? `<span class="for">${escape(r.time)}</span>` : "",
+    r.on ? `<span class="on">on ${escape(r.on)}</span>` : "",
+  ].filter(Boolean).join(" ");
+}
+
+// A card's row, a button that opens its view, carrying its space and ID for
+// app.js. A card built on another's row is further in.
+function cardRow(r) {
+  return `<li><button type="button" class="card-row${r.depth > 0 ? " under" : ""}" data-space="${escape(r.space)}" data-card="${escape(r.id)}">` +
+    `<span class="card-name"><span class="id">${escape(r.id)}</span>${r.title ? ` <span class="title">${escape(r.title)}</span>` : ""}</span>` +
+    `<span class="line">${lineOf(r)}</span></button></li>`;
+}
+
+// Every space's cards, each space under its name, with what ocnus said of
+// each part of it that could not be read, as cardsBySpace gives them: a
+// line each, or one line when there is no card anywhere.
+export function cardList(spaces) {
+  if (!spaces.length) return '<p class="nothing">No open cards.</p>';
+  return spaces.map((s) => [
+    `<section class="space-cards"><h3 class="space-name">${escape(s.space)}</h3>`,
+    ...s.errors.map((e) => `<p class="error">${escape(e)}</p>`),
+    s.rows.length ? `<ul class="cards">${s.rows.map(cardRow).join("")}</ul>` : s.errors.length ? "" : '<p class="nothing">No open cards.</p>',
+    "</section>",
+  ].join("")).join("\n");
+}
+
+// --- a card's view --------------------------------------------------------------
+
+// A card's address in the page, which the browser's back and forward go
+// through, as #card/<space>/<card>, and the card an address names,
+// {space, card}, or null.
+export const hashOf = (at) => `#card/${encodeURIComponent(at.space)}/${encodeURIComponent(at.card)}`;
+export function targetOf(hash) {
+  const m = /^#card\/([^/]+)\/([^/]+)$/.exec(String(hash ?? ""));
+  if (!m) return null;
+  try {
+    return { space: decodeURIComponent(m[1]), card: decodeURIComponent(m[2]) };
+  } catch {
+    return null;
+  }
+}
+
+const has = (v) => typeof v === "string" && v.trim() !== "";
+const isObject = (v) => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+
+// How long ago a time ocnus gives in UTC was, at `now`, as the opened agent
+// says it: just now, then in whole minutes, hours or days.
+function ago(at, now) {
+  const ms = Date.parse(String(at ?? ""));
+  if (!Number.isFinite(ms)) return "";
+  const s = Math.max(0, Math.floor((now - ms) / 1000));
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return `${Math.floor(s / 86400)}d ago`;
+}
+
+// A time ocnus gives in UTC, to the minute, as 2026-12-08 09:00 UTC.
+function utc(at) {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(String(at ?? ""));
+  return m ? `${m[1]} ${m[2]} UTC` : String(at ?? "");
+}
+
+// What was read of one part of a card's view, `name`, from `detail`, as
+// app.js keeps it, {state, data, error}: the part's JSON, or a line that says
+// what ocnus said of it, or that it is being read.
+function partOf(detail, name) {
+  const v = detail?.data?.[name];
+  if (isObject(v) && has(v.error)) return { said: v.error };
+  if (isObject(v)) return { data: v };
+  if (detail?.state === "failed") return { said: detail.error };
+  return { reading: true };
+}
+
+const said = (text) => `<p class="said">${escape(text)}</p>`;
+const READING = '<p class="note">Reading…</p>';
+
+// The brief: Task, So far and Now, with how long ago it was made, and
+// Refresh, which reads the card again and makes a new brief, and takes no tap
+// while a brief is read or made. While one is made it says so, in place of
+// the last; while the first is read it says that; and when none could be
+// given, what ocnus said.
+function briefOf(brief, now) {
+  const busy = !brief || brief.state === "reading";
+  const b = isObject(brief?.data) ? brief.data : null;
+  let body = "";
+  if (busy) body = `<p class="note">${brief?.refresh ? "Making a brief…" : "Reading the brief…"}</p>`;
+  else {
+    if (brief.state === "failed") body += said(brief.error);
+    if (b && has(b.task)) {
+      body += (b.at ? `<p class="note">made ${escape(ago(b.at, now))}</p>` : "") +
+        [["Task", b.task], ["So far", b.so_far], ["Now", b.now]].filter(([, v]) => has(v))
+          .map(([label, v]) => `<p><span class="label">${label}:</span> ${escape(v)}</p>`).join("");
+    } else if (b && has(b.why)) body += said(b.why);
+  }
+  return '<section class="box brief"><div class="box-head"><h3>Brief</h3>' +
+    `<button type="button" class="answer" data-refresh=""${busy ? " disabled" : ""}>Refresh</button></div>${body}</section>`;
+}
+
+// What a hand-off says: its question, its answer or why it failed, as its
+// status has one, else its summary.
+function handoffText(h) {
+  if (h.status === "needs-human" && has(h.question)) return h.question;
+  if (h.status === "answered" && has(h.answer)) return h.answer;
+  if (h.status === "failed" && has(h.reason)) return h.reason;
+  return has(h.summary) ? h.summary : "";
+}
+
+const item = (cls, clock, kind, what) =>
+  `<li${cls ? ` class="${cls}"` : ""}><span class="clock">${escape(clock)}</span> <span class="kind">${escape(kind)}</span>` +
+  `${what ? ` <span class="what">${escape(what)}</span>` : ""}</li>`;
+
+// One time the card was in a step, as `task events` gives it: its name, and
+// that it is under way, then its events and the hand-offs recorded in it, in
+// the order they came, the hand-offs from the card's log. A step whose events
+// were not recorded says so.
+function stepOf(g, handoffs) {
+  const rows = [
+    ...(Array.isArray(g.events) ? g.events : []).filter(isObject)
+      .map((e) => ({ at: String(e.at ?? ""), html: item("", e.clock ?? "", e.kind ?? "", e.text ?? "") })),
+    ...handoffs.filter((h) => h.step === g.step && h.run === g.run && String(h.at) > String(g.start) && String(h.at) <= String(g.end))
+      .map((h) => ({ at: String(h.at), html: item("handoff", h.clock ?? "", h.label ?? h.step, handoffText(h)) })),
+  ].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  const head = `<h4>${escape(g.step)}${Number(g.run) > 1 ? ` · run ${escape(g.run)}` : ""}` +
+    `${g.open === true ? ' <span class="under-way">under way</span>' : ""}</h4>`;
+  return `<section class="step-group">${head}` +
+    `${g.recorded === false ? '<p class="nothing">Not recorded.</p>' : ""}` +
+    `${rows.length ? `<ol class="events">${rows.map((r) => r.html).join("")}</ol>` : g.recorded === false ? "" : '<p class="nothing">Nothing yet.</p>'}` +
+    "</section>";
+}
+
+// What the card's agent did, step by step, oldest first, from its events and
+// its log.
+function didOf(detail) {
+  const events = partOf(detail, "events");
+  const log = partOf(detail, "log");
+  let body;
+  if (events.reading) body = READING;
+  else if (events.said !== undefined) body = said(events.said);
+  else {
+    const steps = (Array.isArray(events.data.steps) ? events.data.steps : []).filter(isObject);
+    const handoffs = (Array.isArray(log.data?.steps) ? log.data.steps : []).filter(isObject);
+    body = steps.length ? steps.map((g) => stepOf(g, handoffs)).join("") : '<p class="nothing">No step has started.</p>';
+  }
+  return `<section class="box did"><h3>What its agent did</h3>${body}</section>`;
+}
+
+// The card's text from Linear: its status, type and parent, a link to it,
+// its description and its comments, oldest first, each as text.
+function linearOf(detail) {
+  const part = partOf(detail, "linear");
+  let link = "";
+  let body;
+  if (part.reading) body = READING;
+  else if (part.said !== undefined) body = said(part.said);
+  else {
+    const k = part.data;
+    if (/^https?:\/\//.test(String(k.url ?? ""))) {
+      link = `<a class="answer" href="${escape(k.url)}" target="_blank" rel="noopener noreferrer">Open</a>`;
+    }
+    const line = [k.status?.name, k.type, k.parent?.id ? `sub-issue of ${k.parent.id} ${k.parent.title ?? ""}`.trim() : ""]
+      .filter(has).map(escape).join(" · ");
+    const comments = (Array.isArray(k.comments) ? k.comments : []).filter(isObject);
+    body = (line ? `<p class="line">${line}</p>` : "") +
+      (has(k.description) ? `<div class="body">${escape(k.description)}</div>` : "") +
+      (comments.length ? `<h4>Comments</h4><ol class="comments">${comments.map((c) =>
+        `<li><p class="by">${escape(c.author ?? "")} · ${escape(utc(c.createdAt))}</p><div class="body">${escape(c.body ?? "")}</div></li>`).join("")}</ol>` : "");
+  }
+  return `<section class="box linear"><div class="box-head"><h3>In Linear</h3>${link}</div>${body}</section>`;
+}
+
+// A card's view, `at` {space, card}: Cards, which goes back to the list, the
+// card, with where it stands as its row in the list says, `row`, or null;
+// its brief; what its agent did; and its text from Linear. `detail` is what
+// /api/card gave, and `brief` what /api/brief gave, each as app.js keeps it,
+// {state: "reading" | "read" | "failed", data, error}, or null before it is
+// asked for, and `now` the time the brief's age is told from.
+export function cardView(at, row, detail, brief, now = Date.now()) {
+  const linear = partOf(detail, "linear").data;
+  const title = has(linear?.title) ? linear.title : row?.title ?? "";
+  return [
+    '<div class="opened">',
+    '<button type="button" class="answer back" data-back="">← Cards</button>',
+    `<header class="card-head"><p class="where"><span class="space">${escape(at.space)}</span> <span class="id">${escape(at.card)}</span></p>`,
+    title ? `<h2 class="card-title">${escape(title)}</h2>` : "",
+    row ? `<p class="line">${lineOf(row)}</p>` : "",
+    "</header>",
+    briefOf(brief, now),
+    didOf(detail),
+    linearOf(detail),
+    "</div>",
+  ].join("");
 }
