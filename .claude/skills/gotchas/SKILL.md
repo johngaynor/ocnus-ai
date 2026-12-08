@@ -65,6 +65,12 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
   A command held back so is typed after whatever the human sends, so an `/exit` sent to an agent at the end of its turn would end the session that took their answer: `end_agent` in `cli/lib/close.sh` looks at the agent every second while hc holds it, and stops it once the agent starts a turn, for the close that parks a card.
   (aa9fbff, f911e74, f380bd6)
 
+- **hc takes a terminal's name of 32 characters at most.**
+  `hc run --name` refuses a longer name, or one with other characters than a-z, 0-9, `-`, `_` and `.`, so a name built from a card's ID or a space's name works for a short one and fails for a long one, and what it was to start never starts.
+  Build a name that fits whatever goes into it: after an id of bounded length, as `start_close` in `cli/lib/close.sh` names the close that parks a card after its question, or cut to fit and ended with a checksum, as `brainstorm_name` in `cli/lib/brainstorm.sh` does.
+  The hc stand-in in `test/helpers/herdr.sh` refuses such a name as hc does, so a case that starts one fails.
+  (ed79baf)
+
 ## Adding a trap
 
 A commit that fixes a bug caused by a trap of this kind adds the trap here, with its commit: a bug in code that works on one bash, jq, locale or machine and fails on another, or that `pipefail`, Linear's cap or hc turns into a failure.
