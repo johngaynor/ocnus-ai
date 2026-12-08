@@ -31,8 +31,8 @@ case_linear_block_records_each_blocker_the_card_lacks() {
   want='{"issueId":"uuid-XYZ-7","relatedIssueId":"uuid-ABC-122","type":"blocks"}
 {"issueId":"uuid-ABC-121","relatedIssueId":"uuid-ABC-122","type":"blocks"}'
   [ "$got" = "$want" ] || fail "recorded the blockers: $got"
-  ! curl_calls | grep -q issueRelationDelete || fail "removed a relation: $(curl_calls)"
-  ! curl_calls | grep -q issueRelationUpdate || fail "changed a relation: $(curl_calls)"
+  ! grep -q issueRelationDelete <<<"$(curl_calls)" || fail "removed a relation: $(curl_calls)"
+  ! grep -q issueRelationUpdate <<<"$(curl_calls)" || fail "changed a relation: $(curl_calls)"
   [ "$out" = 'ABC-122 is blocked by ABC-120 already
 ABC-122 is now blocked by XYZ-7
 ABC-122 is now blocked by ABC-121' ] || fail "did not say what it recorded: $out"
@@ -70,7 +70,7 @@ case_linear_block_refuses_a_card_blocking_itself() {
   linear_answers "$(block_read ABC-122)" "$(block_read ABC-122 | jq -c '.data.issues.nodes[0].identifier = "ABC-121"')"
   out=$("$E" linear block ABC-122 ABC-121 2>&1) && fail "exited zero for two IDs of one card"
   case $out in *"cannot block itself"*"Nothing was recorded"*) ;; *) fail "did not say a card cannot block itself: $out" ;; esac
-  ! curl_calls | grep -q issueRelationCreate || fail "recorded a card as its own blocker: $(curl_calls)"
+  ! grep -q issueRelationCreate <<<"$(curl_calls)" || fail "recorded a card as its own blocker: $(curl_calls)"
 }
 
 # Every ID is checked before Linear is asked.
@@ -98,7 +98,7 @@ case_linear_block_refuses_a_card_linear_does_not_have() {
   fresh_answers "$(block_read ABC-122)" "$(block_read ABC-121)" "$NO_CARD"
   out=$("$E" linear block ABC-122 ABC-121 ABC-998 2>&1) && fail "exited zero for a blocker Linear does not have"
   case $out in *"Linear has no card ABC-998"*"Nothing was recorded"*) ;; *) fail "did not say Linear has no such blocker: $out" ;; esac
-  ! curl_calls | grep -q issueRelationCreate || fail "recorded a blocker: $(curl_calls)"
+  ! grep -q issueRelationCreate <<<"$(curl_calls)" || fail "recorded a blocker: $(curl_calls)"
 }
 
 # Linear goes after the first blocker is recorded. The command says what it

@@ -214,7 +214,7 @@ other  XYZ-7  Todo  Export from the other team
 
 Could not search the cards in 'teamless': $teamless"
   [ "$out" = "$want" ] || fail "did not list each space as linear search lists it: $out"
-  printf '%s\n' "$out" | grep -qxF 'demo  ABC-1  Done (archived)  Export the order list as CSV' ||
+  grep -qxF 'demo  ABC-1  Done (archived)  Export the order list as CSV' <<<"$out" ||
     fail "ABC-1's line does not start with its space: $out"
   [ "$(curl_calls | grep -c '"teams":\["QQQ"\]')" = 1 ] || fail "did not search quiet: $(curl_calls)"
 

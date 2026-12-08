@@ -558,6 +558,7 @@ miss_refused() {
 # request in that repo, from the summary of its merge. The card and the fix
 # are taken in any case, and the commit is kept in lower case.
 case_miss_records_a_fix_and_a_revert_with_the_pull_request() {
+  local at=''
   miss_spaces
   merge_row demo ABC-1 2026-11-20T16:00:00Z "$(watch_summary "$API_PR" "$WEB_PR")"
   miss_run demo ABC-1 --at api/app/orders.py:31 --fix ABC-9
@@ -570,9 +571,11 @@ case_miss_records_a_fix_and_a_revert_with_the_pull_request() {
   [ "$(miss_rows)" = "demo ABC-1 api app/orders.py 31 ABC-9 - $API_PR
 demo ABC-1 web src/orders/Orders Page.tsx 88 - 1a2b3c4 $WEB_PR
 demo ABC-1 api app/orders.py 40 ABC-10 - $API_PR" ] || fail "the store does not hold the misses as recorded: $(miss_rows)"
-  if sqlite3 "$HOME/.config/ocnus/ocnus.db" 'select at from misses' |
-    grep -qvE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'; then
-    fail "a miss has no time it was recorded: $(sqlite3 "$HOME/.config/ocnus/ocnus.db" 'select at from misses')"
+  # sqlite3 failing fails the case, as it did under pipefail. No miss at all
+  # gives the here-string one empty line, which is not a miss.
+  if ! at=$(sqlite3 "$HOME/.config/ocnus/ocnus.db" 'select at from misses') ||
+    { [ -n "$at" ] && grep -qvE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$' <<<"$at"; }; then
+    fail "a miss has no time it was recorded: $at"
   fi
   # A merge recorded by the agent's own hand-off, or with the owner's name in
   # another case, names the pull request as well.

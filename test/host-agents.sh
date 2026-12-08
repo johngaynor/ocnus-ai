@@ -41,7 +41,7 @@ case_recorder_keeps_the_agents_apart() {
   # The rest is what was busy less the agents and the recorder, whose own
   # CPU is the case's own run. Each is rounded to 0.01, and cpu_busy and
   # cpu_agents are exact.
-  host_sql 'select cpu_self > 0 and abs(cpu_rest - (cpu_busy - cpu_agents - cpu_self)) <= 0.0100001 from readings;' | grep -qx 1 ||
+  grep -qx 1 <<<"$(host_sql 'select cpu_self > 0 and abs(cpu_rest - (cpu_busy - cpu_agents - cpu_self)) <= 0.0100001 from readings;')" ||
     fail "cpu_rest is not cpu_busy less cpu_agents and cpu_self: $(host_sql 'select cpu_busy, cpu_agents, cpu_self, cpu_rest from readings;')"
 }
 

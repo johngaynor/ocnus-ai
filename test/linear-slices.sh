@@ -351,7 +351,7 @@ case_linear_slices_makes_only_the_missing_slices() {
   want='{"issueId":"uuid-123","relatedIssueId":"uuid-124","type":"blocks"}
 {"issueId":"uuid-124","relatedIssueId":"uuid-125","type":"blocks"}'
   [ "$got" = "$want" ] || fail "set the blockers: $got"
-  ! curl_calls | grep -q 'uuid-130' || fail "changed the sub-issue made by hand: $(curl_calls)"
+  ! grep -q 'uuid-130' <<<"$(curl_calls)" || fail "changed the sub-issue made by hand: $(curl_calls)"
   [ "$out" = "Slice 1 of 3: ABC-123 $SLICE_1 (there already)
 Slice 2 of 3: ABC-124 $SLICE_2 (there already, now blocked by ABC-123)
 Slice 3 of 3: ABC-125 $SLICE_3 (made, blocked by ABC-124)

@@ -127,7 +127,7 @@ case_log_gives_each_steps_figures() {
   out=$("$E" task log demo ABC-122) || fail "task log exited non-zero"
   [ "$(printf '%s\n' "$out" | grep -c '^    tokens: ')" = 8 ] || fail "not one tokens line under each of the eight rows: $out"
   for i in 1 5 6 7; do
-    printf '%s\n' "$out" | grep -qxF "    tokens: $(jq -r ".steps[$i].tokens.text + \", \" + .steps[$i].cost.text" <<< "$json")" ||
+    grep -qxF "    tokens: $(jq -r ".steps[$i].tokens.text + \", \" + .steps[$i].cost.text" <<< "$json")" <<<"$out" ||
       fail "the log does not give row $i's figures as its JSON words them: $out"
   done
   log_has '^    tokens: 2k in \(66% from cache\), 100 out, ≈\$0\.10 at API prices$'

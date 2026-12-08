@@ -29,7 +29,7 @@ case_task_new_starts_an_agent() {
     case $call in *"$want"*) ;; *) fail "the first message does not mention '$want': $call" ;; esac
   done
   case $call in *"{card}"* | *"{space}"*) fail "a placeholder was left in the first message: $call" ;; esac
-  sed '$d' "$TMP/herdr-calls.log" | grep -qF "do space.new {\"name\":\"demo\",\"folder\":\"$P/demo\"}" ||
+  grep -qF "do space.new {\"name\":\"demo\",\"folder\":\"$P/demo\"}" <<<"$(sed '$d' "$TMP/herdr-calls.log")" ||
     fail "did not make the space before the tab: $(cat "$TMP/herdr-calls.log")"
   # The app opened the tab, so herdr-core starts no agent of its own, and the
   # tab's terminal, which tab.new names, gets ocnus's labels once.
@@ -281,8 +281,8 @@ case_task_new_starts_in_herdr_core() {
   for want in ocnus.space=demo ocnus.card=ABC-122 ocnus.tab=ABC-122; do
     [ "$(hc_run_label "${want%%=*}")" = "${want#*=}" ] || fail "no label $want: $opts"
   done
-  hc_run_label herdr.space | grep -Eqx "sp$HEX32" || fail "herdr.space is not an id of Herdr's form: $opts"
-  hc_run_label herdr.tab | grep -Eqx "tb$HEX32" || fail "herdr.tab is not an id of Herdr's form: $opts"
+  grep -Eqx "sp$HEX32" <<<"$(hc_run_label herdr.space)" || fail "herdr.space is not an id of Herdr's form: $opts"
+  grep -Eqx "tb$HEX32" <<<"$(hc_run_label herdr.tab)" || fail "herdr.tab is not an id of Herdr's form: $opts"
   # The wrapper Herdr's tab.new puts around an argv, then env's words, the
   # harness, its profile's flags, the settings and the first message, as
   # case_task_new_starts_an_agent has them.
@@ -371,12 +371,12 @@ case_task_new_reuses_the_spaces_herdr_id() {
   "$E" task new demo ABC-123 >/dev/null || fail "task new exited non-zero"
   [ "$(hc_run_label herdr.space)" = "$mine" ] ||
     fail "did not take the Herdr space of the terminal labelled for demo: $(hc_run_label herdr.space)"
-  hc_calls | grep -qx 'ls --json --label ocnus.space=demo' || fail "did not ask for demo's terminals by label: $(hc_calls)"
+  grep -qx 'ls --json --label ocnus.space=demo' <<<"$(hc_calls)" || fail "did not ask for demo's terminals by label: $(hc_calls)"
   # With none, the id is a new one.
   rm "$TMP/hc-ls.json"
   "$E" task new demo ABC-124 >/dev/null || fail "task new exited non-zero"
   case $(hc_run_label herdr.space) in "$mine" | "$inside" | "$near" | "$other") fail "reused an id with no terminals" ;; esac
-  hc_run_label herdr.space | grep -Eqx "sp$HEX32" || fail "the new herdr.space is not of Herdr's form: $(hc_run_label herdr.space)"
+  grep -Eqx "sp$HEX32" <<<"$(hc_run_label herdr.space)" || fail "the new herdr.space is not of Herdr's form: $(hc_run_label herdr.space)"
 }
 
 # herdr-core stopped: task new starts it, then goes on, with the app open or
@@ -384,7 +384,7 @@ case_task_new_reuses_the_spaces_herdr_id() {
 case_task_new_starts_herdr_core() {
   card_demo; : > "$TMP/core-stopped"
   out=$("$E" task new demo ABC-122 2>"$TMP/err") || fail "task new exited non-zero: $(cat "$TMP/err")"
-  hc_calls | grep -qx 'server start' || fail "did not start herdr-core: $(hc_calls)"
+  grep -qx 'server start' <<<"$(hc_calls)" || fail "did not start herdr-core: $(hc_calls)"
   [ ! -e "$TMP/core-stopped" ] || fail "herdr-core is still stopped"
   [ "$(tab_calls)" = 1 ] || fail "opened no tab once herdr-core was started"
   case $out in *"Started herdr-core"*) ;; *) fail "did not say it started herdr-core: $out" ;; esac
@@ -1009,7 +1009,7 @@ new done, then define' ] || fail "the log does not end with build done, then def
 # away.
 case_task_close_throws_away_the_task_of_a_card_handed_back() {
   quick_task_demo api web
-  local out
+  local out asked=''
   commit_in "$BT/api" f.txt 'feat: half of it'
   echo changed > "$BT/api/f.txt"
   echo mine > "$BT/web/untracked.txt"
@@ -1048,8 +1048,9 @@ kill t1' ] || fail "did not wait for the turn, send /exit, wait for the shell, t
     [ "$(git -C "$WEB.origin.git" for-each-ref --format='%(refname)')" = refs/heads/main ] ||
     fail "something was pushed: $(git -C "$API.origin.git" for-each-ref; git -C "$WEB.origin.git" for-each-ref)"
   ! grep -Eq '^(wait|send|kill) t[23]' "$TMP/hc-calls.log" || fail "asked something of the write-up tab, or of another card's: $(hc_calls)"
-  ! grep '^app do ' "$TMP/hc-calls.log" | grep -vqxF 'app do tab.close {"id":"tb-abc-1-x"}' ||
-    fail "asked the app to do more than close the task's tab: $(grep '^app do ' "$TMP/hc-calls.log")"
+  asked=$(grep '^app do ' "$TMP/hc-calls.log")
+  [ -z "$asked" ] || ! grep -vqxF 'app do tab.close {"id":"tb-abc-1-x"}' <<<"$asked" ||
+    fail "asked the app to do more than close the task's tab: $asked"
   out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --task 2>&1) || fail "task close --task exited non-zero with the task gone: $out"
   case $out in *'Nothing to throw away: ABC-1 has no task on this machine'*) ;; *) fail "did not say there is nothing to throw away: $out" ;; esac
   # The approval at the end of the full write-up starts a new task, on a

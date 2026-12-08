@@ -933,8 +933,8 @@ case_ocnus_spaces_mod_has_the_dashboard_button() {
     fail "showDashboard() does not run ocnus dashboard, then the commands show.js gives for the Dashboard DRAWN_MS after it has answered with no error: $shower"
   # Marked by the space at the Dashboard's folder alone.
   for want in dashboardButton dashboardCell; do
-    awk -v m="  $want(" 'index($0, m) == 1 { on = 1 } on { print } on && /^  }$/{ exit }' "$f" |
-      grep -qF 'const on = Boolean(open?.active);' || fail "$want() is not marked by the Dashboard's own space"
+    grep -qF 'const on = Boolean(open?.active);' <<<"$(awk -v m="  $want(" 'index($0, m) == 1 { on = 1 } on { print } on && /^  }$/{ exit }' "$f")" ||
+      fail "$want() is not marked by the Dashboard's own space"
   done
 }
 

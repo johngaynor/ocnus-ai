@@ -54,7 +54,7 @@ worktree_for() {
 }
 
 # Whether git has the worktree $1 of api on its list.
-has_worktree() { git -C "$API" worktree list --porcelain | grep -qxF "worktree $1"; }
+has_worktree() { grep -qxF "worktree $1" <<<"$(git -C "$API" worktree list --porcelain)"; }
 
 # Run the call $1 for ABC-1 in demo: throw is throw_task_away, check is
 # discard_task --check, and discard is discard_task.

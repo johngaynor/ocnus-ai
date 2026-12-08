@@ -152,7 +152,7 @@ case_defects_subagent_follows_the_repos_review_md() {
       'whatever grade it would have'; do
     grep -qF -- "$want" "$f" || fail "ocnus-defects.md does not say: $want"
   done
-  profile_field "$f" description | grep -qF 'REVIEW.md' ||
+  grep -qF 'REVIEW.md' <<<"$(profile_field "$f" description)" ||
     fail "ocnus-defects.md's description does not say the review step gives it the repo's REVIEW.md rules"
 }
 

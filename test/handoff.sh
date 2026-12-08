@@ -275,11 +275,11 @@ options: yes | write a new one' >/dev/null
   # flags: fields that are empty in the middle must not shift the ones after.
   for want in 'define     done, then plan' '    summary: Set the type to fix.' '    flags: Not reproduced.' \
     '    question: Reuse the invoice export?' '    options: yes | write a new one'; do
-    printf '%s\n' "$out" | grep -qxF -- "$want" ||
-      printf '%s\n' "$out" | grep -qF -- "  $want" ||
+    grep -qxF -- "$want" <<<"$out" ||
+      grep -qF -- "  $want" <<<"$out" ||
       fail "the log has no line '$want': $out"
   done
-  printf '%s\n' "$out" | grep -Eq 'plan +needs-human( |$)' || fail "the row with no next is printed wrongly: $out"
+  grep -Eq 'plan +needs-human( |$)' <<<"$out" || fail "the row with no next is printed wrongly: $out"
   case $out in *'Another card entirely.'*) fail "showed another card's hand-off: $out" ;; esac
   case $out in *'Another space entirely.'*) fail "showed another space's hand-off: $out" ;; esac
 }
@@ -434,7 +434,7 @@ step_logged() {
   [ "$out" = "$block" ] || fail "did not print the block back: $out"
   out=$("$E" task log demo "$card") || fail "task log exited non-zero"
   for want in "$@"; do
-    printf '%s\n' "$out" | grep -qF -- "$want" || fail "the log has no line '$want': $out"
+    grep -qF -- "$want" <<<"$out" || fail "the log has no line '$want': $out"
   done
 }
 
@@ -872,6 +872,6 @@ case_log_shows_a_question_still_waiting() {
   log_has '^    waiting on the human for 2m [0-5][0-9]s$'
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero"
   j_is .state 'waiting on the human'
-  j .waiting | grep -Eq '^waiting on the human for 2m [0-5][0-9]s$' || fail "wrong waiting line: $(j .waiting)"
+  grep -Eq '^waiting on the human for 2m [0-5][0-9]s$' <<<"$(j .waiting)" || fail "wrong waiting line: $(j .waiting)"
   j_is '.steps[1].question' 'Approve?'
 }

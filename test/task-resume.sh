@@ -232,8 +232,8 @@ case_task_resume_starts_in_herdr_core_with_the_app_closed() {
   for label in ocnus.space=demo ocnus.card=ABC-1 ocnus.tab=abc-1-x; do
     [ "$(hc_run_label "${label%%=*}")" = "${label#*=}" ] || fail "no label $label: $(hc_run_opts)"
   done
-  hc_run_label herdr.space | grep -Eqx "sp$HEX32" || fail "herdr.space is not an id of Herdr's form: $(hc_run_opts)"
-  hc_run_label herdr.tab | grep -Eqx "tb$HEX32" || fail "herdr.tab is not an id of Herdr's form: $(hc_run_opts)"
+  grep -Eqx "sp$HEX32" <<<"$(hc_run_label herdr.space)" || fail "herdr.space is not an id of Herdr's form: $(hc_run_opts)"
+  grep -Eqx "tb$HEX32" <<<"$(hc_run_label herdr.tab)" || fail "herdr.tab is not an id of Herdr's form: $(hc_run_opts)"
   want=$(jq -cn --arg e "$REPO/cli/ocnus" \
     '["/bin/zsh", "-lic", "\"$@\"; exec \"$0\" -li", "/bin/zsh", $e, "task", "resume", "demo", "ABC-1", "--in-tab", "--", "Go on."]')
   [ "$(hc_run_argv)" = "$want" ] || fail "wrong command: $(hc_run_argv)"

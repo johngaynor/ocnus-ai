@@ -87,11 +87,11 @@ case_pr_waits_without_a_watch_of_its_own() {
   local skill=$REPO/skills/sdlc-pr/SKILL.md wait merged
   wait=$(pr_wait_section)
   [ -n "$wait" ] || { fail "sdlc-pr has no section that waits for the merge"; return; }
-  printf '%s\n' "$wait" | grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" |
-    grep -qx 'status: needs-human' || fail "sdlc-pr does not show its needs-human hand-off with the links"
-  printf '%s\n' "$wait" | grep -E '^question: Merge ' | grep -qF "ocnus's watch" ||
+  grep -qx 'status: needs-human' <<<"$(grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" <<<"$wait")" ||
+    fail "sdlc-pr does not show its needs-human hand-off with the links"
+  grep -qF "ocnus's watch" <<<"$(grep -E '^question: Merge ' <<<"$wait")" ||
     fail "sdlc-pr's question does not say that ocnus's watch records the merge"
-  printf '%s\n' "$wait" | grep -qx 'options: merged | a change you want made | stop here' ||
+  grep -qx 'options: merged | a change you want made | stop here' <<<"$wait" ||
     fail "sdlc-pr's wait does not take merged, a change or stop"
   case $wait in *'`ocnus task merges`'*) ;; *) fail "sdlc-pr's wait does not name ocnus's watch, ocnus task merges" ;; esac
   case $wait in *'run nothing in the background'*) ;; *) fail "sdlc-pr's wait does not say to run nothing in the background" ;; esac
@@ -113,7 +113,7 @@ case_pr_waits_without_a_watch_of_its_own() {
     *) fail "sdlc-pr does not say to record no merge and run no task finish when told it has merged" ;;
   esac
   case $merged in *'--once'* | *'gh pr view'*) fail "sdlc-pr still checks GitHub when told it has merged: $merged" ;; esac
-  grep -E '^\| The human says it has merged' "$skill" | grep -qF '`needs-human` again' ||
+  grep -qF '`needs-human` again' <<<"$(grep -E '^\| The human says it has merged' "$skill")" ||
     fail "sdlc-pr's 'If something goes wrong' has no row that hands off needs-human again when told it has merged"
 }
 
@@ -139,8 +139,7 @@ case_pr_asks_when_a_pull_request_is_closed() {
     *'no `task finish`'*) ;;
     *) fail "sdlc-pr does not say it runs no task finish for a pull request closed without merging" ;;
   esac
-  grep -E '^\| A pull request was closed without merging' "$REPO/skills/sdlc-pr/SKILL.md" |
-    grep -qF 'no `task finish`' ||
+  grep -qF 'no `task finish`' <<<"$(grep -E '^\| A pull request was closed without merging' "$REPO/skills/sdlc-pr/SKILL.md")" ||
     fail "sdlc-pr's 'If something goes wrong' row for a closed pull request does not say it runs no task finish"
 }
 
@@ -210,7 +209,7 @@ case_pr_takes_a_wake_from_ocnus_watch() {
   # answers it records are the ones that keep the watch from waking it again.
   grep -qF 'msg="ocnus-merges: $target ' "$REPO/cli/lib/merges.sh" ||
     fail "ocnus's watch does not send a message that starts with ocnus-merges:, as sdlc-pr expects"
-  ! grep -F 'msg="ocnus-merges: ' "$REPO/cli/lib/merges.sh" | grep -qF 'watch' ||
+  ! grep -qF 'watch' <<<"$(grep -F 'msg="ocnus-merges: ' "$REPO/cli/lib/merges.sh")" ||
     fail "ocnus's watch sends a message that names a watch: $(grep -F 'msg="ocnus-merges: ' "$REPO/cli/lib/merges.sh")"
   grep -qF "said='in conflict on GitHub'" "$REPO/cli/lib/merges.sh" && grep -qF "said='closed on GitHub'" "$REPO/cli/lib/merges.sh" ||
     fail "ocnus's watch does not know the answers sdlc-pr records for what it was woken for"
@@ -235,8 +234,7 @@ case_no_agent_merges_a_pull_request() {
 case_pr_makes_a_change_asked_for_in_the_tab() {
   local skill=$REPO/skills/sdlc-pr/SKILL.md section want
   # The wait names a change as one of its answers.
-  grep -A5 -F "ocnus task handoff <space> <card ID> <<'EOF'" "$skill" |
-    grep -E '^options: merged \|' | grep -q 'change' ||
+  grep -q 'change' <<<"$(grep -A5 -F "ocnus task handoff <space> <card ID> <<'EOF'" "$skill" | grep -E '^options: merged \|')" ||
     fail "sdlc-pr's wait for the merge does not name a change as an answer"
   # The section that makes a change, from its heading to the next one.
   section=$(awk '/^## / { if (on) exit } /^## [0-9]+\. Make a change/ { on = 1 } on' "$skill")
@@ -270,7 +268,7 @@ case_pr_leaves_the_merge_to_ocnus_watch() {
     *'Record no merge, and run no `task finish`: ocnus'\''s watch does both'*) ;;
     *) fail "sdlc-pr's section 7 does not leave the merge and task finish to ocnus's watch" ;;
   esac
-  printf '%s\n' "$section" | grep -A1 -x 'status: done' | grep -qx 'next: merged' ||
+  grep -qx 'next: merged' <<<"$(grep -A1 -x 'status: done' <<<"$section")" ||
     fail "sdlc-pr's section 7 does not show the watch's done hand-off with next: merged"
   case $section in
     *"merged on GitHub, seen by ocnus's watch"*) ;;
@@ -293,7 +291,7 @@ case_pr_leaves_the_merge_to_ocnus_watch() {
     *) fail "sdlc-pr's description does not say that ocnus's watch records the merge" ;;
   esac
   # The prompt leaves the merge and the task to ocnus's watch.
-  grep -F 'next: merged' "$prompt" | grep -qF "ocnus's watch" ||
+  grep -qF "ocnus's watch" <<<"$(grep -F 'next: merged' "$prompt")" ||
     fail "the task-build prompt does not say that ocnus's watch records the merge"
   grep -qF 'ocnus task finish {space} {card}' "$prompt" ||
     fail "the task-build prompt does not name the task finish that ends the run"
@@ -323,7 +321,7 @@ case_pr_says_what_finish_would_lose() {
     *'no other hand-off'*) ;;
     *) fail "sdlc-pr's section 7 does not say to record no other hand-off when task finish refuses" ;;
   esac
-  grep -E '^\| `task finish` ' "$REPO/skills/sdlc-pr/SKILL.md" | grep -qF 'everything it named' ||
+  grep -qF 'everything it named' <<<"$(grep -E '^\| `task finish` ' "$REPO/skills/sdlc-pr/SKILL.md")" ||
     fail "sdlc-pr's 'If something goes wrong' has no row for a task finish that refuses"
 }
 
@@ -358,11 +356,11 @@ case_pr_brings_a_conflicting_branch_up_to_date() {
     esac
   done
   case $section in *'git rebase'* | *'git push'*) fail "sdlc-pr's section that brings a pull request up to date rebases or pushes" ;; esac
-  printf '%s\n' "$section" | grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" |
-    grep -A1 -x 'status: done' | grep -qx 'next: review' ||
+  grep -qx 'next: review' <<<"$(grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" <<<"$section" |
+    grep -A1 -x 'status: done')" ||
     fail "sdlc-pr's section that brings a pull request up to date does not hand off done with review next"
-  printf '%s\n' "$section" | grep -A4 -F "ocnus task handoff <space> <card ID> <<'EOF'" |
-    grep -E '^summary: ' | grep 'files that conflicted' | grep -q 'what the fix changed' ||
+  grep -q 'what the fix changed' <<<"$(grep -A4 -F "ocnus task handoff <space> <card ID> <<'EOF'" <<<"$section" |
+    grep -E '^summary: ' | grep 'files that conflicted')" ||
     fail "sdlc-pr's done hand-off for a merge does not name the files that conflicted and what the fix changed"
 
   # The suite runs once on the merge: the review step relies on this run.
@@ -374,7 +372,7 @@ case_pr_brings_a_conflicting_branch_up_to_date() {
   # The review it hands on to checks the merge, and says so.
   grep -qF 'default branch was merged in' "$REPO/skills/sdlc-review/SKILL.md" ||
     fail "sdlc-review does not say on its round line that the default branch was merged in"
-  grep -F '`review` is the sdlc-review skill' "$REPO/prompts/task-build.md" | grep -qF 'from sdlc-pr' ||
+  grep -qF 'from sdlc-pr' <<<"$(grep -F '`review` is the sdlc-review skill' "$REPO/prompts/task-build.md")" ||
     fail "the task-build prompt does not say review may come next from sdlc-pr"
 
   # Back in pr, with the pull request open already.
@@ -400,11 +398,10 @@ case_pr_asks_only_when_a_conflict_cannot_be_settled() {
     *'Ask the human only when'*'cannot be made to pass'*'what a Done when item says'*) ;;
     *) fail "sdlc-pr does not name the two times it asks the human about a conflict" ;;
   esac
-  printf '%s\n' "$section" | grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" |
-    grep -qx 'status: needs-human' ||
+  grep -qx 'status: needs-human' <<<"$(grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" <<<"$section")" ||
     fail "sdlc-pr's section that brings a pull request up to date does not show its needs-human hand-off"
-  printf '%s\n' "$section" | grep -A4 -F "ocnus task handoff <space> <card ID> <<'EOF'" |
-    grep -E '^question: ' | grep '<the pull request>' | grep -q '<the files in conflict>' ||
+  grep -q '<the files in conflict>' <<<"$(grep -A4 -F "ocnus task handoff <space> <card ID> <<'EOF'" <<<"$section" |
+    grep -E '^question: ' | grep '<the pull request>')" ||
     fail "sdlc-pr's question about a conflict does not name the pull request and the files in conflict"
   for want in 'Until they answer, commit and push nothing' 'record the answer first' '`failed`'; do
     case $section in
@@ -452,8 +449,7 @@ case_pr_brings_the_branch_up_to_date_before_the_first_push() {
     *'git rebase'* | *'git push'*) fail "sdlc-pr's part that brings the branch up to date before the first push rebases or pushes" ;;
   esac
   # Section 8's item 2, which the part follows, keeps both sides of a conflict.
-  pr_up_to_date_section | grep -E '^2\. ' |
-    grep -qF "keeping both what the card's work does and what the default branch has done since" ||
+  grep -qF "keeping both what the card's work does and what the default branch has done since" <<<"$(pr_up_to_date_section | grep -E '^2\. ')" ||
     fail "sdlc-pr's section 8, item 2, does not keep both what the card's work does and what the default branch has done since"
   # The merge comes before the first push.
   merge=$(printf '%s\n' "$section" | grep -nF 'git merge origin/<default branch>' | head -n1 | cut -d: -f1)
@@ -465,8 +461,8 @@ case_pr_brings_the_branch_up_to_date_before_the_first_push() {
   fi
   # The wait names each merge made before the push, and the tree its tests
   # passed on.
-  pr_wait_section | grep -A5 -F "ocnus task handoff <space> <card ID> <<'EOF'" | grep -E '^summary: ' |
-    grep -F 'each merge of the default branch made before the push' | grep -qF 'the tree its tests passed on' ||
+  grep -qF 'the tree its tests passed on' <<<"$(pr_wait_section | grep -A5 -F "ocnus task handoff <space> <card ID> <<'EOF'" |
+    grep -E '^summary: ' | grep -F 'each merge of the default branch made before the push')" ||
     fail "sdlc-pr's hand-off that waits does not name each merge made before the push and the tree its tests passed on"
   # The description of a pull request opened after a merge with conflicts.
   item=$(printf '%s\n' "$section" | grep -E '^3\. Write the description')
@@ -496,11 +492,11 @@ case_pr_sends_only_a_merge_with_conflicts_to_review() {
   part=$(pr_before_the_first_push_part)
   [ -n "$part" ] || { fail "sdlc-pr's section 4 has no part that brings the branch up to date before the first push"; return; }
   # A merge with conflicts: done with review next, pushing nothing.
-  printf '%s\n' "$part" | grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" |
-    grep -A1 -x 'status: done' | grep -qx 'next: review' ||
+  grep -qx 'next: review' <<<"$(grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" <<<"$part" |
+    grep -A1 -x 'status: done')" ||
     fail "sdlc-pr's part before the first push does not hand a merge with conflicts off done with review next"
-  printf '%s\n' "$part" | grep -A4 -F "ocnus task handoff <space> <card ID> <<'EOF'" | grep -E '^summary: ' |
-    grep -F 'files that conflicted' | grep -F 'what the fix changed' | grep -qF 'the tree the tests passed on' ||
+  grep -qF 'the tree the tests passed on' <<<"$(grep -A4 -F "ocnus task handoff <space> <card ID> <<'EOF'" <<<"$part" |
+    grep -E '^summary: ' | grep -F 'files that conflicted' | grep -F 'what the fix changed')" ||
     fail "sdlc-pr's done hand-off for a merge before the first push does not name the files that conflicted, what the fix changed and the tree the tests passed on"
   case $part in
     *'**A merge had conflicts.** Push nothing yet, in any repo'*) ;;
@@ -513,11 +509,10 @@ case_pr_sends_only_a_merge_with_conflicts_to_review() {
     *) fail "sdlc-pr's part before the first push does not send a merge with no conflict on to the push without the review step: $clean" ;;
   esac
   # A conflict it cannot settle.
-  printf '%s\n' "$part" | grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" |
-    grep -qx 'status: needs-human' ||
+  grep -qx 'status: needs-human' <<<"$(grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" <<<"$part")" ||
     fail "sdlc-pr's part before the first push does not show its needs-human hand-off"
-  printf '%s\n' "$part" | grep -A4 -F "ocnus task handoff <space> <card ID> <<'EOF'" | grep -E '^question: ' |
-    grep -F '<the repo>' | grep -qF '<the files in conflict>' ||
+  grep -qF '<the files in conflict>' <<<"$(grep -A4 -F "ocnus task handoff <space> <card ID> <<'EOF'" <<<"$part" |
+    grep -E '^question: ' | grep -F '<the repo>')" ||
     fail "sdlc-pr's question about a conflict before the first push does not name the repo and the files in conflict"
   for want in 'Ask the human only when' 'cannot be made to pass' 'what a Done when item says' \
       'Until they answer, commit and push nothing, in any repo.' 'record the answer first' '`failed`'; do
@@ -552,8 +547,7 @@ case_pr_sends_only_a_merge_with_conflicts_to_review() {
     *'before the first push'*) ;;
     *) fail "sdlc-review's opening paragraph does not say it follows sdlc-pr's merge before the first push: $opening" ;;
   esac
-  grep -F '`review` is the sdlc-review skill' "$REPO/prompts/task-build.md" | grep -F 'from sdlc-pr' |
-    grep -qF 'before the first push' ||
+  grep -qF 'before the first push' <<<"$(grep -F '`review` is the sdlc-review skill' "$REPO/prompts/task-build.md" | grep -F 'from sdlc-pr')" ||
     fail "the task-build prompt does not say review may come next from sdlc-pr, before the first push"
 }
 
@@ -628,7 +622,7 @@ case_pr_goes_on_when_the_card_cannot_be_moved() {
     *) fail "sdlc-pr's row for a move that fails does not say to put it in the summary and wait for the merge: $row" ;;
   esac
   # The hand-off that waits has room for it.
-  grep -A5 -F "ocnus task handoff <space> <card ID> <<'EOF'" "$skill" | grep -A3 -x 'status: needs-human' |
-    grep -E '^summary: ' | grep -q 'not moved' ||
+  grep -q 'not moved' <<<"$(grep -A5 -F "ocnus task handoff <space> <card ID> <<'EOF'" "$skill" | grep -A3 -x 'status: needs-human' |
+    grep -E '^summary: ')" ||
     fail "sdlc-pr's hand-off that waits does not say a card that was not moved goes in its summary"
 }

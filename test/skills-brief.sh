@@ -133,7 +133,7 @@ case_brief_examples_fit_in_five_lines() {
     /^```/ { if (on) { gsub(/\t/, " ", text); print n "\t" text; on = 0 } else { on = 1; n = 0; text = "" }; next }
     on { n++; text = text " " $0 }' "$brief")
   [ -n "$examples" ] || { fail "the brief skill has no example brief"; return; }
-  printf '%s\n' "$examples" | grep -qE 'slice [0-9]+ of [0-9]+ of ' ||
+  grep -qE 'slice [0-9]+ of [0-9]+ of ' <<<"$examples" ||
     fail "no example brief is a slice's, with its place among its parent's slices"
   while IFS="$(printf '\t')" read -r n text; do
     [ "$n" -le 5 ] || fail "an example brief has $n lines, more than five: $text"

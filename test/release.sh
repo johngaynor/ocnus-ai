@@ -248,7 +248,7 @@ step_has() {
   local step=$1 line
   shift
   for line in "$@"; do
-    workflow_step "$step" | grep -qxF -- "$line" ||
+    grep -qxF -- "$line" <<<"$(workflow_step "$step")" ||
       fail "the step '$step' has no line: $line"
   done
 }
@@ -291,7 +291,7 @@ case_publish_workflow_queues_runs_for_each_way_in() {
 
 # Without the whole history and the tags, there is no release tag to count from.
 case_publish_workflow_fetches_history_and_tags() {
-  workflow_job publish | grep -Eq '^[[:space:]]+fetch-depth: 0([[:space:]]|$)' ||
+  grep -Eq '^[[:space:]]+fetch-depth: 0([[:space:]]|$)' <<<"$(workflow_job publish)" ||
     fail "the publish job's checkout does not set fetch-depth: 0"
 }
 
@@ -299,13 +299,13 @@ case_publish_workflow_fetches_history_and_tags() {
 # publish job starts only when that job has passed. So nothing the tests run
 # holds the publishing identity, now that they run on every merge.
 case_publish_workflow_publishes_only_after_the_tests_pass() {
-  workflow_job test | grep -qx '      - run: npm test' ||
+  grep -qx '      - run: npm test' <<<"$(workflow_job test)" ||
     fail "the test job does not run npm test"
-  ! workflow_job test | grep -q 'id-token' ||
+  ! grep -q 'id-token' <<<"$(workflow_job test)" ||
     fail "the test job can sign in to npm"
-  workflow_job publish | grep -qx '    needs: test' ||
+  grep -qx '    needs: test' <<<"$(workflow_job publish)" ||
     fail "the publish job does not wait for the test job"
-  ! workflow_job publish | grep -q 'npm test' ||
+  ! grep -q 'npm test' <<<"$(workflow_job publish)" ||
     fail "the publish job runs the tests itself"
 }
 

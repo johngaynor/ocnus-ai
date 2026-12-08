@@ -53,7 +53,7 @@ case_review_runs_the_suite_unless_the_tree_passed() {
 case_review_sends_what_is_not_met_back_to_build() {
   local skill=$REPO/skills/sdlc-review/SKILL.md next
   for next in pr build; do
-    grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" "$skill" | grep -qx "next: $next" ||
+    grep -qx "next: $next" <<<"$(grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" "$skill")" ||
       fail "sdlc-review does not show its done hand-off with next: $next"
   done
 }
@@ -67,7 +67,7 @@ case_review_asks_the_human_after_one_send_back() {
     fail "sdlc-review does not look in the log for a hand-off from the review step that sent the work back"
   grep -qF 'ocnus task log <space> <card ID>' "$skill" ||
     fail "sdlc-review does not say how to read the card's log"
-  grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" "$skill" | grep -qx 'status: needs-human' ||
+  grep -qx 'status: needs-human' <<<"$(grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" "$skill")" ||
     fail "sdlc-review does not show the needs-human hand-off it makes after a send-back"
 }
 
@@ -117,7 +117,7 @@ case_review_runs_a_defect_pass_each_round() {
     case $sixth in *"$want"*) ;; *) fail "sdlc-review's Review form does not have: $want" ;; esac
   done
   grep -qF 'defect pass' "$REPO/skills/sdlc-review/SKILL.md" &&
-    profile_field "$REPO/skills/sdlc-review/SKILL.md" description | grep -qF 'defect pass' ||
+    grep -qF 'defect pass' <<<"$(profile_field "$REPO/skills/sdlc-review/SKILL.md" description)" ||
     fail "sdlc-review's description does not mention the defect pass"
 }
 
@@ -243,7 +243,7 @@ case_review_md_lists_ocnus_sensitive_paths() {
   list=$(awk '/^## / { on = ($0 == "## Sensitive paths"); next } on && /^- `/' "$f")
   [ -n "$list" ] || { fail "REVIEW.md has no list under ## Sensitive paths"; return; }
   for want in .github/ cli/lib/channel.sh cli/lib/guard.sh cli/lib/linear.sh cli/lib/trust.sh; do
-    printf '%s\n' "$list" | grep -qxF -- "- \`$want\`" || fail "REVIEW.md's sensitive paths do not list $want"
+    grep -qxF -- "- \`$want\`" <<<"$list" || fail "REVIEW.md's sensitive paths do not list $want"
   done
   while IFS= read -r path; do
     path=${path#'- `'} path=${path%%'`'*}
@@ -303,9 +303,9 @@ case_review_flags_findings_seen_before() {
   for want in 'on its `findings:` line' 'Critical, Important or Minor' 'Leave the line out'; do
     case $seventh in *"$want"*) ;; *) fail "sdlc-review's section 7 does not say: $want" ;; esac
   done
-  profile_field "$REPO/skills/sdlc-review/SKILL.md" description | grep -qF 'REVIEW.md rules' ||
+  grep -qF 'REVIEW.md rules' <<<"$(profile_field "$REPO/skills/sdlc-review/SKILL.md" description)" ||
     fail "sdlc-review's description does not mention the repo's REVIEW.md rules"
-  profile_field "$REPO/skills/sdlc-review/SKILL.md" description | grep -qF 'recurs' ||
+  grep -qF 'recurs' <<<"$(profile_field "$REPO/skills/sdlc-review/SKILL.md" description)" ||
     fail "sdlc-review's description does not mention a finding that recurs"
 }
 
@@ -325,7 +325,7 @@ case_review_md_has_ocnus_review_rules() {
   done
   part=$(awk '/^## / { on = ($0 == "## Ignore"); next } on && /^- `/' "$f")
   for want in herdr/mods/ocnus-banner/banner-dark.gif herdr/mods/ocnus-banner/banner-light.gif; do
-    printf '%s\n' "$part" | grep -qxF -- "- \`$want\`" || fail "REVIEW.md does not ignore $want"
+    grep -qxF -- "- \`$want\`" <<<"$part" || fail "REVIEW.md does not ignore $want"
   done
   while IFS= read -r path; do
     path=${path#'- `'} path=${path%%'`'*}

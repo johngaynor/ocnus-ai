@@ -99,9 +99,9 @@ case_pr_keeps_every_other_push_never_forced() {
     *'It is the only push ever forced. Never force a push yourself'*'push every other branch never forced'*) ;;
     *) fail "sdlc-pr's section 9 does not keep every other push never forced" ;;
   esac
-  pr_section 4 | grep -E "^1\. Push the task's branch" | grep -qF 'never forced' ||
+  grep -qF 'never forced' <<<"$(pr_section 4 | grep -E "^1\. Push the task's branch")" ||
     fail "sdlc-pr's first push is not never forced"
-  pr_section 6 | grep -E '^4\. ' | grep -F 'git push' | grep -qF 'never forced' ||
+  grep -qF 'never forced' <<<"$(pr_section 6 | grep -E '^4\. ' | grep -F 'git push')" ||
     fail "sdlc-pr's push of a change asked for is not never forced"
 }
 
@@ -226,8 +226,8 @@ case_build_prompt_asks_when_a_slice_below_was_closed() {
     fail "the stack pass does not send a stop-and-ask message for the slice right above and for one further up: $sent"
   [ "$(printf '%s\n' "$sent" | grep -c "or to cancel it, as this session's first message says\\.\"\$")" = 2 ] ||
     fail "the stack pass's message does not point at the session's first message, the task-build prompt: $sent"
-  printf '%s\n' "$sent" | grep -qF 'the slice below $card' || fail "no message is for the slice right above the closed one: $sent"
-  printf '%s\n' "$sent" | grep -qF 'a slice further below $card' || fail "no message is for a slice further up: $sent"
+  grep -qF 'the slice below $card' <<<"$sent" || fail "no message is for the slice right above the closed one: $sent"
+  grep -qF 'a slice further below $card' <<<"$sent" || fail "no message is for a slice further up: $sent"
 }
 
 # When the human answers rebuild, the agent of the slice right above the

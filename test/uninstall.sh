@@ -129,9 +129,9 @@ case_uninstall_stops_what_runs_and_shows() {
     fail "the launchd agent was not booted out: $(launchctl_calls)"
   [ ! -f "$TMP/launchctl-print" ] || fail "the launchd agent is still loaded"
   [ ! -e "$(merges_plist_file)" ] || fail "the launchd agent's plist is left"
-  hc_calls | grep -qx 'kill ocnus-merges' || fail "the watch on the merges was not stopped: $(hc_calls)"
-  hc_calls | grep -qx 'kill ocnus-host' || fail "the recorder was not stopped: $(hc_calls)"
-  ! hc_calls | grep -q '^run ' || fail "started a terminal: $(hc_calls)"
+  grep -qx 'kill ocnus-merges' <<<"$(hc_calls)" || fail "the watch on the merges was not stopped: $(hc_calls)"
+  grep -qx 'kill ocnus-host' <<<"$(hc_calls)" || fail "the recorder was not stopped: $(hc_calls)"
+  ! grep -q '^run ' <<<"$(hc_calls)" || fail "started a terminal: $(hc_calls)"
   grep -qxF 'do layout.switch {"name":"main"}' "$TMP/herdr-calls.log" ||
     fail "Herdr was not switched to main: $(cat "$TMP/herdr-calls.log")"
   ! grep -qF 'layout.switch {"name":"test"}' "$TMP/herdr-calls.log" ||
@@ -208,7 +208,7 @@ refuses_for() {
   case $out in *"Close those tabs first"*) ;; *) fail "did not say to close the tabs first: $out" ;; esac
   case $out in *"It removes:"*) fail "said what it would remove with $1 running: $out" ;; esac
   same_snapshot "changed the machine with $1 running" "$before" "$(machine_snapshot)"
-  ! hc_calls | grep -q '^kill ' || fail "stopped a terminal with $1 running: $(hc_calls)"
+  ! grep -q '^kill ' <<<"$(hc_calls)" || fail "stopped a terminal with $1 running: $(hc_calls)"
   [ -z "$(launchctl_calls)" ] || fail "called launchctl with $1 running: $(launchctl_calls)"
 }
 
