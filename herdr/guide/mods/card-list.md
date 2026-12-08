@@ -80,7 +80,7 @@ It shows the cards of the space that is showing in two views, so that you can te
   Any other row is the first of these that fits:
   - **Held**, with each card it waits on, as `waits on LAB-9`, and no Start button, for a card `task ls` says is held, whatever its status (see [Seeing a space's cards](../seeing-a-spaces-cards.md) and [Tasks: `task start`](../../../guide/tasks/task-start.md#holding-a-blocked-card)).
     Its bar is on start once you have approved it, which `task ls` says with `waits` whatever status a team's map has put it in, and empty before, as for a card in Triage or Backlog.
-    Once every card that holds it is done, its row is the one it would have had without them, so a card not approved yet is Not started again, with Start, and ocnus's watch does not start it, since you have not approved it.
+    Once every card that holds it is done, its row is the one it would have had without them, such as Not started, with Start, for a card in Triage or Backlog, and ocnus's watch starts it then only if you have approved it.
   - **Not started**, with an empty bar and a Start button, for a card not approved yet that no card holds: in Backlog, or another status before its team's first not-started one (a status of type `triage` or `backlog`).
   - **Its bar and status as `task log` has them**, such as Stuck when its agent has stopped or Merge? when its pull requests wait on you, or, when no status holds, its status in Linear, such as Todo, in grey.
     A card that is not running is never Working.
