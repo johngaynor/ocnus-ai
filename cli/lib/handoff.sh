@@ -86,9 +86,11 @@ summary: One to three sentences on what was done.
 EOF
 
 status is done (needs next and summary, may have flags), needs-human (needs
-question and options, may have summary), answered (needs answer: what the
-human replied to a needs-human hand-off) or failed (needs reason). step and
-next are one of: $HANDOFF_STEPS.
+question and options, may have summary), waiting (needs summary: the pr step
+of a stacked slice waits for the pull request of the slice below to open,
+and ocnus's watch resumes it then), answered (needs answer: what the human
+replied to a needs-human hand-off) or failed (needs reason). step and next
+are one of: $HANDOFF_STEPS.
 start and merged are only ever next: \`ocnus task start\` records start,
 and merged is where a card ends. research done needs next: merged, since a
 research card ends once it is closed. define, plan or breakdown done names
@@ -310,14 +312,15 @@ task_handoff() {
     die "'merged' is where a card ends, so it can only come next. The steps that hand on to it are pr and, for a research card, research."
   [ "$step" != start ] ||
     die "'start' is recorded by \`ocnus task start\`, so it can only come next. The steps that hand on to it are breakdown and, for a quick card, quick."
-  [ -n "$status" ] || die "the block has no 'status:' line. Use done, needs-human, answered or failed."
+  [ -n "$status" ] || die "the block has no 'status:' line. Use done, needs-human, waiting, answered or failed."
   local need allow
   case $status in
     done) need='next summary' allow='flags' ;;
     needs-human) need='question options' allow='summary' ;;
+    waiting) need='summary' allow='' ;;
     answered) need='answer' allow='' ;;
     failed) need='reason' allow='' ;;
-    *) die "'$status' is not a status. Use done, needs-human, answered or failed." ;;
+    *) die "'$status' is not a status. Use done, needs-human, waiting, answered or failed." ;;
   esac
   for key in $need; do
     [ -n "${!key}" ] || die "a hand-off with status $status needs a '$key:' line."
@@ -328,6 +331,11 @@ task_handoff() {
   done
   [ -z "$next" ] || in_list "$next" "$HANDOFF_STEPS" ||
     die "'$next' is not a step that can come next. The steps are: $HANDOFF_STEPS."
+  # A wait is no question: only the pr step of a stacked slice records one,
+  # once it finds the pull request of the slice below not open yet, and
+  # ocnus's watch resumes it once that one opens (stack_waits, in stack.sh).
+  [ "$status" != waiting ] || [ "$step" = pr ] ||
+    die "waiting is for the pr step alone, which waits for the pull request of the slice below to open: write 'step: pr', or another status for the $step step. Nothing was recorded."
   # A research card has no other step: once the human closes it, it ends.
   [ "$step $status" != 'research done' ] || [ "$next" = merged ] ||
     die "research is a research card's one step, so its done hand-off ends the card: write 'next: merged', not 'next: $next'. Nothing was recorded."
@@ -410,6 +418,22 @@ task_handoff() {
         order by id desc limit 1;")" = quick ] ||
       die "build hands on to define only for a quick card, whose change outgrew its short Plan and which the human had written up fully. $card was not approved on the quick path (see: ocnus task log $name $card), so its build step hands on to review: write 'next: review' once the work is done, or ask the human. Nothing was recorded."
   fi
+  # Only a slice stacked on a slice below whose merge is not recorded waits
+  # for its pull request: a card that is not stacked, or whose slice below
+  # has merged, opens its own into the default branch with nothing to wait
+  # for (stack_waits_on, in stack.sh). Nor does one whose slice below has
+  # failed, or has no task on this machine, whose pull request may never
+  # open, so that the wait might never end: its pr step asks the human what
+  # to do instead (stack_below_stuck, in stack.sh).
+  if [ "$status" = waiting ]; then
+    local below='' stuck=''
+    below=$(stack_waits_on "$name" "$card") ||
+      die "$card is not stacked on a slice below whose merge is not recorded, so its pr step has no pull request below to wait for (see: ocnus task stack $name $card). Open its pull request into the default branch, as sdlc-pr says. Nothing was recorded."
+    if stuck=$(stack_below_stuck "$name" "$below"); then
+      [ "$stuck" != 'has failed' ] || stuck="has failed (see: ocnus task log $name $below)"
+      die "$card does not wait for the pull request below: $below, the slice below it, $stuck, so its pull request may never open. Ask the human what to do instead, as sdlc-pr says. Nothing was recorded."
+    fi
+  fi
   local id
   { store_ready && id=$(store_handoff --unless-merged "$name" "$card" "$step" "$status" "$next" "$summary" "$flags" "$question" "$options" "$answer" "$reason" "$approved" "$closed" "$risk" "$findings"); } ||
     die "the hand-off was not recorded: could not write to $STORE. Write the block in your message instead."
@@ -481,7 +505,9 @@ task_handoff() {
   #     before its tab closes; a card closed during its write-up has none.
   # Any needs-human hand-off of an agent's parks its card, besides any move
   # (handoff_park): its session is put away once the turn that asked ends,
-  # with the card's task left as it is, and an answer brings it back.
+  # with the card's task left as it is, and an answer brings it back. So
+  # does the pr step's wait for the pull request below, which ocnus's watch
+  # brings back once that one opens.
   if [ "$status" = done ] && [ "$next" = start ] && { [ "$step" = breakdown ] || [ "$step" = quick ]; }; then
     if [ "$step" = breakdown ]; then
       holder_approve "$card" >&2
@@ -505,12 +531,16 @@ task_handoff() {
     ask_kind "$step" "$options"
     [ "$ASK_KIND" != approval ] || ! moves_mapped "$card" written-up || handoff_move "$card" written-up "$id"
     handoff_park "$name" "$card" "$id"
+  elif [ "$status" = waiting ]; then
+    handoff_park "$name" "$card" "$id"
   fi
   # The pull requests wait on the human now, so ocnus's watch on the
   # merges runs, to record their merge, or to wake the agent for one closed
   # or in conflict. With stacking on, a review step that hands on to pr has
-  # it run too, to start the slice above on this one (stack.sh).
-  if [ "$step $status" = 'pr needs-human' ]; then
+  # it run too, to start the slice above on this one (stack.sh). A wait for
+  # the pull request below has it run, to resume the card once that one
+  # opens (stack_waits).
+  if [ "$step $status" = 'pr needs-human' ] || [ "$status" = waiting ]; then
     merges_wake
   elif [ "$step $status $next" = 'review done pr' ] && settings_load 2>/dev/null && [ "$SET_STACK" = true ]; then
     merges_wake
@@ -524,7 +554,9 @@ task_handoff() {
 }
 
 # Park a card once its agent has asked the human, from task_handoff once it
-# has recorded a needs-human hand-off: start `task close` for the session of
+# has recorded a needs-human hand-off, or the pr step's wait for the pull
+# request below, which is no question but parks the card the same way, with
+# the wait's id in the question's place: start `task close` for the session of
 # the phase the card is in, detached in herdr-core, as `task start` starts it
 # for a write-up session (start_close, in close.sh), with the kind close_kind
 # gives, write-up, research or build, and with the question's id, after

@@ -495,6 +495,91 @@ reason: gh is not signed in, so nothing was pushed. Run: gh auth login' \
     'pr         failed' '    reason: gh is not signed in, so nothing was pushed. Run: gh auth login'
 }
 
+# The pr step of a slice stacked on a slice below whose merge is not
+# recorded, whose pull request below is not open yet, records a wait: pr
+# waiting, with a summary alone, which is no question. It is printed back
+# and kept as it is. A wait is refused, saying why and recording nothing,
+# for another step, without its summary or with a question, for a card that
+# is not stacked, and for one whose slice below has merged. The slice below
+# has its task on this machine, as one that can still open its pull request
+# has.
+case_handoff_records_a_wait_for_the_pull_request_below() {
+  demo
+  local out wait='step: pr
+status: waiting
+summary: The pull request of ABC-121, the slice below, is not open yet, so nothing was pushed.'
+  refused "$wait" "ABC-122 is not stacked on a slice below whose merge is not recorded, so its pr step has no pull request below to wait for"
+  stack_recorded demo ABC-121 ABC-120 api feat/abc-120-first
+  refused "$wait" "ABC-122 is not stacked on a slice below whose merge is not recorded, so its pr step has no pull request below to wait for"
+  stack_recorded demo ABC-122 ABC-121 api feat/abc-121-first
+  mkdir -p "$P/demo/tasks/abc-121-first"
+  refused 'step: build
+status: waiting
+summary: Waits.' 'waiting is for the pr step alone'
+  refused 'step: pr
+status: waiting' "a hand-off with status waiting needs a 'summary:' line"
+  refused "$wait
+question: Open it?" "a hand-off with status waiting has no 'question:' line"
+  refused 'step: pr
+status: paused
+summary: Waits.' 'Use done, needs-human, waiting, answered or failed.'
+  out=$(hand "$wait") || fail "task handoff refused the wait: $out"
+  [ "$out" = "$wait" ] || fail "did not print the wait back: $out"
+  [ "$(q "select step || '|' || status || '|' || coalesce(next, '') || '|' || summary || '|' || coalesce(question, '') from handoffs")" = \
+    'pr|waiting||The pull request of ABC-121, the slice below, is not open yet, so nothing was pushed.|' ] ||
+    fail "wrong row: $(q 'select * from handoffs')"
+  put_for ABC-121 2026-01-01T12:00:00Z pr done merged
+  out=$(hand "$wait" 2>&1) && fail "recorded a wait once the slice below had merged: $out"
+  case $out in *'ABC-122 is not stacked on a slice below whose merge is not recorded'*) ;;
+    *) fail "did not say the slice below has merged: $out" ;; esac
+  [ "$(q "select count(*) from handoffs where card = 'ABC-122'")" = 1 ] || fail "recorded a refused wait: $(q 'select * from handoffs')"
+}
+
+# A wait is refused, recording nothing, when the slice below can no longer
+# open its pull request, so that the pr step asks the human instead of
+# waiting for ever: when the slice below has no task on this machine, and
+# when its latest hand-off is failed, which is named first when both are so.
+# The refusal names the slice below and which of the two it is, and says to
+# ask the human. The slice below with its task again, and its latest
+# hand-off no longer failed, the wait is recorded. Once the slice below has
+# merged, its task gone as `task finish` removes it, the wait is refused as
+# for a slice below that has merged, not for its task.
+case_handoff_refuses_a_wait_on_a_slice_below_that_cannot_open_its_pull_request() {
+  demo
+  local out ask='Ask the human what to do instead, as sdlc-pr says. Nothing was recorded.' wait='step: pr
+status: waiting
+summary: The pull request of ABC-121, the slice below, is not open yet, so nothing was pushed.'
+  stack_recorded demo ABC-122 ABC-121 api feat/abc-121-first
+  refused "$wait" "ABC-122 does not wait for the pull request below: ABC-121, the slice below it, has no task on this machine, so its pull request may never open. $ask"
+  # A plain file in the task's place is no task.
+  mkdir -p "$P/demo/tasks"
+  : > "$P/demo/tasks/abc-121-first"
+  refused "$wait" 'ABC-121, the slice below it, has no task on this machine'
+  rm -f "$P/demo/tasks/abc-121-first"
+  mkdir -p "$P/demo/tasks/abc-121-first"
+  out=$(hand "$wait") || fail "task handoff refused the wait once the slice below had its task: $out"
+  put_for ABC-121 2026-01-01T12:00:00Z review failed
+  out=$(hand "$wait" 2>&1) && fail "recorded a wait on a slice below whose latest hand-off is failed: $out"
+  case $out in
+    *"ABC-122 does not wait for the pull request below: ABC-121, the slice below it, has failed (see: ocnus task log demo ABC-121), so its pull request may never open. $ask"*) ;;
+    *) fail "did not say the slice below has failed and to ask the human: $out" ;;
+  esac
+  rm -rf "$P/demo/tasks/abc-121-first"
+  out=$(hand "$wait" 2>&1) && fail "recorded a wait on a slice below that failed and has no task: $out"
+  case $out in *'ABC-121, the slice below it, has failed'*) ;;
+    *) fail "did not name the failed hand-off first: $out" ;; esac
+  [ "$(q "select count(*) from handoffs where card = 'ABC-122'")" = 1 ] || fail "recorded a refused wait: $(q 'select * from handoffs')"
+  mkdir -p "$P/demo/tasks/abc-121-first"
+  put_for ABC-121 2026-01-01T12:05:00Z review answered '' 'build again'
+  out=$(hand "$wait") || fail "task handoff refused the wait once the slice below's latest hand-off was not failed: $out"
+  [ "$(q "select count(*) from handoffs where card = 'ABC-122'")" = 2 ] || fail "did not record the wait: $(q 'select * from handoffs')"
+  rm -rf "$P/demo/tasks/abc-121-first"
+  put_for ABC-121 2026-01-01T13:00:00Z pr done merged
+  out=$(hand "$wait" 2>&1) && fail "recorded a wait once the slice below had merged: $out"
+  case $out in *'ABC-122 is not stacked on a slice below whose merge is not recorded'*) ;;
+    *) fail "did not refuse the wait as for a slice below that has merged: $out" ;; esac
+}
+
 # The review step's done block carries the risk tier it set from the files
 # the change touches, high, normal or low, with pr next or build next. It is
 # recorded in its own column, printed back after the summary and the flags,
