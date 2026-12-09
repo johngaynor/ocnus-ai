@@ -1546,6 +1546,41 @@ summary: Built nothing yet.'
     pickup demo ABC-122 --take
 }
 
+# A hand-off that leaves a take's wip ref, but has nothing to push, as once
+# B's branch is on origin as the pr step pushes it, skips no push: the
+# attachment names the repo on origin's branch as before, and a take from B,
+# once B is lost, makes the task from origin's branch, with B's commit.
+case_a_hand_off_after_a_take_names_a_repo_with_nothing_to_push() {
+  build_handover_demo
+  local out later mine
+  tab_closed
+  git -C "$BA/api" reset -q --hard origin/main
+  a_hands 'step: build
+status: done
+next: review
+summary: Built nothing yet.'
+  commit_in "$BA/api" later.csv 'feat: after the attachment was written'
+  later=$(git -C "$BA/api" rev-parse HEAD)
+  git -C "$BA/api" push -q origin "HEAD:refs/ocnus/wip/$BRANCH" || fail "could not push the wip ref"
+  as_b task pickup demo ABC-122 --take >/dev/null 2>&1 || { fail "task pickup --take exited non-zero"; return; }
+  commit_in "$BB/api" b.csv 'feat: on B'
+  mine=$(git -C "$BB/api" rev-parse HEAD)
+  git -C "$BB/api" push -q --no-verify origin "HEAD:refs/heads/$BRANCH" || fail "could not push B's branch"
+  out=$(printf 'step: build\nstatus: done\nnext: review\nsummary: Built it on B.\n' | as_b task handoff demo ABC-122 2>&1) ||
+    fail "B's hand-off exited non-zero: $out"
+  [ "$(origin_refs refs/ocnus)" = "refs/ocnus/wip/$BRANCH $later" ] ||
+    fail "B's hand-off moved or deleted the wip ref holding A's commit: $(origin_refs refs/ocnus): $out"
+  [ "$(jq -c '[.machine, (.repos | map([.repo, .head, .wip, .onOrigin]))]' <<< "$(kept)")" = "[\"mac-b\",[[\"api\",\"$mine\",false,true]]]" ] ||
+    fail "the attachment does not name api on origin's branch, with nothing to push: $(kept)"
+  case $out in *"names none of its task's repos"*) fail "B's hand-off said the attachment names no repos, with nothing to push: $out" ;; esac
+  # B is lost: A's take makes the task from origin's branch, with B's commit.
+  rm -rf "$BA"
+  git -C "$HOME/Dev/api" worktree prune
+  git -C "$HOME/Dev/api" branch -q -D "$BRANCH"
+  out=$("$E" task pickup demo ABC-122 --take 2>&1) || { fail "A's take exited non-zero: $out"; return; }
+  [ "$(git -C "$BA/api" rev-parse HEAD 2>&1)" = "$mine" ] || fail "A's task is not at B's commit: $(git -C "$BA/api" log --oneline -3 2>&1): $out"
+}
+
 # A card B took from A while A still had it, as once A was thought lost: A's
 # handover finds that mac-b holds it before it puts anything away, records
 # the card as handed over, and stops, so that mac-b's hold stands. No /exit
