@@ -761,9 +761,12 @@ test/zzz.sh" ] || fail "the last card changed other files: $(cards_git diff --na
     list_problems "$M/README.md" README.md "$TASKS_GROUP" title)
   [ -z "$problems" ] || fail "the merged lists are not sorted, one item per line:
 $problems"
-  # The merged runner's cases copy these from beside it, as fake_suite's do.
+  # The merged runner's cases copy these from beside it, as fake_suite's do,
+  # and it makes its folders in a TMPDIR of the case's own, as theirs do, so
+  # that its folder goes with the case's whatever happens to the case.
   for d in cli skills prompts agents .claude herdr/spaces; do ln -s "$ROOT/$d" "$M/$d"; done
-  out=$("$M/test/run.sh" 2>&1) || fail "the merged runner exited non-zero: $out"
+  mkdir -p "$TMP/tmpdir"
+  out=$(TMPDIR=$TMP/tmpdir "$M/test/run.sh" 2>&1) || fail "the merged runner exited non-zero: $out"
   [ "$out" = "2 passed" ] || fail "the merged runner did not find and run both areas: $out"
 }
 

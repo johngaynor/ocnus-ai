@@ -29,9 +29,10 @@ What it refuses, it records nothing of.
 
 ## The pull request
 
-It records with the miss the pull request the bug came in by: the one the card's merge names in that repo, whose owner and name are those of the repo's origin on GitHub.
-ocnus's watch names each pull request when it records a merge, as `Merged on GitHub: <each pull request>.`, which `task log` shows.
-When the merge names none in that repo, as a sliced card's merge names none, or when the repo's origin is not on GitHub, the miss is recorded without one, and it says so, with why.
+It records with the miss the pull request the bug came in by: the one the card's merge names in that repo, whose repo is the repo's origin on the forge, in any case.
+On GitHub, that is its owner and name, and on GitLab, where it is a merge request, its repo's full path, as `acme/sub/api`.
+ocnus's watch names each pull request when it records a merge, as `Merged on GitHub: <each pull request>.`, or `Merged on GitLab: <each merge request>.` with the forge on GitLab, which `task log` shows.
+When the merge names none in that repo, as a sliced card's merge names none, or when the repo's origin is not on the forge, the miss is recorded without one, and it says so, with why.
 
 ## Where it goes
 

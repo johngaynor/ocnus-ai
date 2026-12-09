@@ -432,6 +432,33 @@ main li,
   margin-left: 16px;
 }
 
+/* Start, Resume and Close, under the card's row they act on, in the page's
+   one column and as far in as the row, with what ocnus said above them when
+   one failed, and the one under way pulsing. */
+
+.acts.under {
+  margin-left: 16px;
+}
+
+.acts .buttons {
+  margin: 6px 0 0;
+}
+
+.acts .said {
+  margin: 6px 0 0;
+}
+
+.answer.going:disabled {
+  opacity: 1;
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .answer.going:disabled {
+    animation: none;
+  }
+}
+
 .card-name,
 .line {
   overflow-wrap: anywhere;

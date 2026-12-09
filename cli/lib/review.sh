@@ -305,10 +305,10 @@ misses_kept() {
 
 # The pull request of the card's merge in the repo at $1: the URL in the
 # merge's summary $2, as merge_record (merges.sh) writes it, `Merged on
-# GitHub: <each URL>.`, whose repo is the repo's origin on the forge
-# (forge_repo and forge_pull, in forge.sh), in any case, as GitHub takes
-# them. It sets MISS_PULL to it, or leaves it empty when there is none, and
-# says why in MISS_WHY.
+# <forge>: <each URL>.`, whose repo is the repo's origin on the forge
+# (forge_repo and forge_pull, in forge.sh), in any case, as GitHub and
+# GitLab take them. It sets MISS_PULL to it, or leaves it empty when there
+# is none, and says why in MISS_WHY.
 #   miss_pull <the repo's folder> <the merge's summary>
 MISS_PULL='' MISS_WHY=''
 miss_pull() {
@@ -438,9 +438,9 @@ REPLAY_NEAR=5
 # `task replay` runs the review step's defect pass again on the work each
 # miss merged, so that a change to the review step, its skill, its prompt or
 # its model, is judged by how many of the bugs it let through before it
-# finds now. For each miss, oldest first, it asks GitHub for the commit that
-# merged the miss's pull request (forge_merge_commit, in forge.sh), fetches
-# it into the space's repo, and makes a worktree of it, detached, in a folder
+# finds now. For each miss, oldest first, it asks the forge for the commit
+# that merged the miss's pull request (forge_merge_commit, in forge.sh),
+# fetches it into the space's repo, and makes a worktree of it, detached, in a folder
 # of its own that mktemp makes in TMPDIR. There it runs the ocnus-defects subagent
 # (agents/ocnus-defects.md), as the review step starts it on its first
 # round, on the range from the merge's first parent, the default branch as
@@ -621,7 +621,7 @@ replay_one() {
     return 0
   fi
   R_MERGE=$merge
-  # The space's repo may not have the merge yet: GitHub has it, at the
+  # The space's repo may not have the merge yet: the forge has it, at the
   # origin, whose default branch it is on.
   if ! git -C "$folder" cat-file -e "$merge^{commit}" 2>/dev/null; then
     if ! said=$(git -C "$folder" fetch -q --no-tags origin "$merge" </dev/null 2>&1); then

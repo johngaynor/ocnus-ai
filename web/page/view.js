@@ -4,21 +4,25 @@
 // `ocnus task ls --all --json`, with what answers each question; every
 // space's open cards, from that and `ocnus task log --all --json`; and a
 // card's view, from `task log`, `task events` and `linear read` for the card
-// and its `task brief`. app.js reads them from the server, puts this text in
-// the page and sends the answers. It imports nothing, so node runs it in the
-// tests (test/web.sh), as a browser does: the card list's order.js, which
-// orders the cards, is given to it by app.js.
+// and its `task brief`; and beside a card's row, what starts, resumes or
+// closes it. app.js reads them from the server, puts this text in the page
+// and sends the answers, the starts, the resumes and the closes. It imports
+// nothing, so node runs it in the tests (test/web.sh), as a browser does:
+// the card list's order.js, which orders the cards, is given to it by
+// app.js.
 //
 // Like the Needs you mod, it holds no rules about questions: which questions
 // wait, their kinds, their options and whether they take the human's own
 // words come from ocnus. The one thing it orders is the merges, which come
 // after the rest, and it lists every space's questions in one list, oldest
 // first, each with its space. Like the card list, it holds no rules about
-// cards: where each stands, its status and its colour come from the log.
-// Where the agent of a card that waits on the human is, parked, in its tab
-// or not running, comes from the log's parked and running, and a question's
-// from its own; how many of a parent's slices are done comes from the parent
-// `task ls` gives each of its open slices, with its subIssues and done.
+// where a card stands: its step, its status and its colour come from the
+// log. It offers a start, a resume or a close where the card list does, by
+// the card list's own rules (actsOf). Where the agent of a card that waits
+// on the human is, parked, in its tab or not running, comes from the log's
+// parked and running, and a question's from its own; how many of a parent's
+// slices are done comes from the parent `task ls` gives each of its open
+// slices, with its subIssues and done.
 
 // How often app.js reads the questions again, so that one asked or answered
 // anywhere shows within 10 seconds, and the cards' titles and the open cards;
@@ -334,20 +338,26 @@ function slicesOf(p) {
   return { done: p.done, of: p.subIssues };
 }
 
-// A card's row: `k` the card as `task ls` lists it, with its status's name,
-// or null, `c` the card as the log gives it, or null, and `slices` its count
-// of its slices when it is a parent, or null. Its step, status and mark are
-// the log's, and its status the one in Linear when the log has no word for
-// it, but for a parent, whose count takes its place; its agent is where the
-// agent of a card that waits on the human is; its time is how long it has
-// been so, its agent's first, as the card list says it, and none when the
-// log has no row for it.
+// A card's row: `k` the card as `task ls` lists it, with its status's name
+// and type, or null, `c` the card as the log gives it, or null, and `slices`
+// its count of its slices when it is a parent, or null. Its step, status and
+// mark are the log's, and its status the one in Linear when the log has no
+// word for it, but for a parent, whose count takes its place; its agent is
+// where the agent of a card that waits on the human is; its time is how long
+// it has been so, its agent's first, as the card list says it, and none when
+// the log has no row for it. It carries what the card list's Start, resume
+// and Close are offered by (actsOf): whether the log says the card is
+// running or parked, can be closed and has a close waiting for it, and its
+// status's type in Linear, and whether `task ls` says it is approved (waits)
+// or held.
 function rowOf(space, id, k, c, depth, on, slices) {
   return {
     space, id, title: typeof k?.card?.title === "string" ? k.card.title : "",
     stand: c?.stand ?? null, word: c?.word ?? (slices ? "" : k?.status ?? ""), mark: c?.word ? c.mark ?? null : null,
     agent: agentOf(c), slices,
     time: c ? c.agent?.for ?? c.for ?? null : null, depth, on,
+    running: c?.running === true, parked: c?.parked === true, close: c?.close === true, closing: c?.closing === true,
+    type: k?.type ?? "", waits: k?.card?.waits === true, held: k?.card?.held === true,
   };
 }
 
@@ -376,7 +386,10 @@ export function cardsBySpace(log, cards, order) {
     const parents = new Map();
     for (const status of Array.isArray(kp?.statuses) ? kp.statuses : []) {
       for (const k of Array.isArray(status?.cards) ? status.cards : []) {
-        if (k?.id) open.set(up(k.id), { card: k, status: typeof status.name === "string" ? status.name : "" });
+        if (k?.id) {
+          open.set(up(k.id), { card: k, status: typeof status.name === "string" ? status.name : "",
+            type: typeof status.type === "string" ? status.type : "" });
+        }
         const slices = slicesOf(k?.parent);
         if (slices && !parents.has(up(k.parent.id))) parents.set(up(k.parent.id), slices);
       }
@@ -407,23 +420,86 @@ function lineOf(r) {
   ].filter(Boolean).join(" ");
 }
 
+// The statuses of a card not started yet, whose type in Linear is one of
+// these, as the card list has them (NOT_STARTED in
+// herdr/mods/card-list/main.js).
+const NOT_STARTED = new Set(["triage", "backlog"]);
+
+// What the page does to a card, each by the route it posts to on the server
+// (server.mjs), with what its button reads, and what it reads while it is
+// under way, as the card list's Start and Close read.
+export const ACTS = new Map([["start", ["Start", "Starting…"]], ["resume", ["Resume", "Resuming…"]], ["close", ["Close", "Closing…"]]]);
+
+// What the card list offers a card's row, by its rules
+// (herdr/mods/card-list/main.js), in order: start, for a card neither
+// running nor parked that nothing holds, whose status in Linear is not
+// started yet and that its waits does not say is approved, since Start
+// would write an approved card up again; resume, for a parked card, which a
+// click on its row resumes in the card list; and close, where the log says
+// the card can be closed.
+export function actsOf(r) {
+  return [
+    !r.running && !r.parked && !r.held && NOT_STARTED.has(r.type) && !r.waits ? "start" : null,
+    r.parked ? "resume" : null,
+    r.close ? "close" : null,
+  ].filter(Boolean);
+}
+
+// The key by which app.js keeps what became of a start, a resume or a close
+// of a card: "<space>/<card ID>", the ID in capitals.
+export const actKey = (space, id) => `${space}/${up(id)}`;
+
+// The keys, of those `acting` has, whose start, resume or close failed and
+// whose card's row no longer offers it, so that what ocnus said is let go
+// once it no longer stands beside its button.
+export function goneActs(spaces, acting) {
+  const offered = new Set(spaces.flatMap((s) => s.rows.flatMap((r) => actsOf(r).map((a) => `${actKey(r.space, r.id)} ${a}`))));
+  return [...acting].filter(([key, a]) => a?.state === "failed" && !offered.has(`${key} ${a.act}`)).map(([key]) => key);
+}
+
+// The buttons beside a card's row, a button each for what the card list
+// offers it, carrying the act, the card's space and its ID for app.js, with
+// what ocnus said above them when the last of them tapped failed. `acting`
+// is what app.js keeps of each card's last start, resume or close, by its
+// key (actKey): {act, state: "running" | "failed", said}. One runs at a
+// time: while one is under way, its button reads what it is doing, and pulses,
+// and every button takes no tap. A Close reads Closing… too, with no tap, while the
+// log says a close waits for its card.
+function actsHtml(r, acting) {
+  const acts = actsOf(r);
+  if (!acts.length) return "";
+  const mine = acting.get(actKey(r.space, r.id)) ?? null;
+  const busy = [...acting.values()].some((a) => a?.state === "running");
+  const buttons = acts.map((act) => {
+    const [label, going] = ACTS.get(act);
+    const under = (mine?.state === "running" && mine.act === act) || (act === "close" && r.closing);
+    return `<button type="button" class="answer${under ? " going" : ""}" data-act="${act}" data-space="${escape(r.space)}" data-card="${escape(r.id)}"` +
+      `${busy || under ? " disabled" : ""}>${under ? going : label}</button>`;
+  }).join("");
+  const said = mine?.state === "failed" && acts.includes(mine.act) ? `<p class="said">${escape(mine.said)}</p>` : "";
+  return `<div class="acts${r.depth > 0 ? " under" : ""}">${said}<div class="buttons">${buttons}</div></div>`;
+}
+
 // A card's row, a button that opens its view, carrying its space and ID for
-// app.js. A card built on another's row is further in.
-function cardRow(r) {
+// app.js, and beside it, under it, the buttons that start, resume or close
+// its card (actsHtml), since a button cannot hold another. A card built on
+// another's row is further in.
+function cardRow(r, acting) {
   return `<li><button type="button" class="card-row${r.depth > 0 ? " under" : ""}" data-space="${escape(r.space)}" data-card="${escape(r.id)}">` +
     `<span class="card-name"><span class="id">${escape(r.id)}</span>${r.title ? ` <span class="title">${escape(r.title)}</span>` : ""}</span>` +
-    `<span class="line">${lineOf(r)}</span></button></li>`;
+    `<span class="line">${lineOf(r)}</span></button>${actsHtml(r, acting)}</li>`;
 }
 
 // Every space's cards, each space under its name, with what ocnus said of
 // each part of it that could not be read, as cardsBySpace gives them: a
-// line each, or one line when there is no card anywhere.
-export function cardList(spaces) {
+// line each, or one line when there is no card anywhere. `acting` is what
+// app.js keeps of each card's last start, resume or close (actsHtml).
+export function cardList(spaces, acting = new Map()) {
   if (!spaces.length) return '<p class="nothing">No open cards.</p>';
   return spaces.map((s) => [
     `<section class="space-cards"><h3 class="space-name">${escape(s.space)}</h3>`,
     ...s.errors.map((e) => `<p class="error">${escape(e)}</p>`),
-    s.rows.length ? `<ul class="cards">${s.rows.map(cardRow).join("")}</ul>` : s.errors.length ? "" : '<p class="nothing">No open cards.</p>',
+    s.rows.length ? `<ul class="cards">${s.rows.map((r) => cardRow(r, acting)).join("")}</ul>` : s.errors.length ? "" : '<p class="nothing">No open cards.</p>',
     "</section>",
   ].join("")).join("\n");
 }

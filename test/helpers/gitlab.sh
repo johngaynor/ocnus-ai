@@ -108,9 +108,18 @@
 # api --hostname <host> version` the host's version, 17.0.0 unless
 # glab_version_at says otherwise, or, for a host that refuses glab's token
 # (glab_signed_out), each fails as GitLab refuses a call with no token: 401
-# Unauthorized (HTTP 401). `glab mr diff <iid> --repo https://<host>/<path>
-# --raw`, or an http:// URL, prints what $TMP/glab/<key>/<iid>.diff says,
-# and fails without it.
+# Unauthorized (HTTP 401). `glab api --hostname <host>
+# projects/<path>/merge_requests/<iid>`, REST, as `task replay` asks, with
+# the project's full path URL-encoded, its slashes as %2F, answers the merge
+# request of that iid from the project's latest answer, in REST's shape: its
+# iid, web_url and state, and its merge_commit_sha and squash_commit_sha, the
+# answer's own (mr_merge_commit, mr_squash_commit), else null. It fails as
+# GitLab does, with its message, then glab's (HTTP <code>), for a merge
+# request the answer does not have, 404 Not found, and for a host that
+# refuses glab's token, 401 Unauthorized, and is refused for a path that is
+# not URL-encoded. It is logged as it is, with the path as it was sent.
+# `glab mr diff <iid> --repo https://<host>/<path> --raw`, or an http://
+# URL, prints what $TMP/glab/<key>/<iid>.diff says, and fails without it.
 # Any other command is logged as it is, and fails.
 stub_glab() {
   mkdir -p "$TMP/glab"
@@ -222,9 +231,37 @@ if [ "$*" = 'api user' ] || [ "$*" = 'api version' ]; then
   exit 0
 fi
 
+# glab api projects/<path, URL-encoded>/merge_requests/<iid>: one merge
+# request in REST's shape, from the project's latest answer; 404 for one it
+# does not have, and 401 with no token.
+re='^projects/([^/]+)/merge_requests/([0123456789]+)$'
+if [ "$#" = 2 ] && [ "$1" = api ] && [[ $2 =~ $re ]]; then
+  enc=${BASH_REMATCH[1]} iid=${BASH_REMATCH[2]} slash=%2F
+  logged "$*"
+  path=${enc//$slash//}
+  [ "$(jq -rn --arg p "$path" '$p | @uri')" = "$enc" ] ||
+    { echo "glab stand-in: the project's path is not URL-encoded: $2" >&2; exit 2; }
+  if [ -f "$at/signed-out" ]; then
+    echo '{"message":"401 Unauthorized"}'
+    echo 'glab: 401 Unauthorized (HTTP 401)' >&2
+    exit 1
+  fi
+  mr=$(latest "$(key_of "$host" "$path")" | jq -c --arg u "$web://$host/$path/-/merge_requests/$iid" --argjson iid "$iid" \
+    'first(.[] | select(.webUrl == $u)) // empty
+      | {iid: $iid, web_url: .webUrl, state, merge_commit_sha: (.mergeCommitSha // null),
+         squash_commit_sha: (.squashCommitSha // null)}')
+  if [ -z "$mr" ]; then
+    echo '{"message":"404 Not found"}'
+    echo 'glab: 404 Not found (HTTP 404)' >&2
+    exit 1
+  fi
+  printf '%s\n' "$mr"
+  exit 0
+fi
+
 if [ "${1:-} ${2:-}" != 'api graphql' ]; then
   logged "$*"
-  echo "glab stand-in: answers only glab api graphql, glab api user, glab api version and glab mr diff, not: $*" >&2
+  echo "glab stand-in: answers only glab api graphql, glab api user, glab api version, glab api projects/<path>/merge_requests/<iid> and glab mr diff, not: $*" >&2
   exit 2
 fi
 
@@ -636,6 +673,16 @@ mr_merge_status() {
   printf '%s' "$1" | jq -c --arg s "$2" --arg o "${3:-}" --argjson q "${4:-false}" \
     'map(. + {detailedMergeStatus: $s, squashOnMerge: $q} + (if $o == "" then {} else {diffHeadSha: $o} end))'
 }
+
+# The answer $1, as mr_answer makes it, merged as the commit $2: the merge
+# commit GitLab's REST answer gives as its merge_commit_sha.
+#   mr_merge_commit <answer> <commit>
+mr_merge_commit() { printf '%s' "$1" | jq -c --arg c "$2" 'map(. + {mergeCommitSha: $c})'; }
+
+# The answer $1, as mr_answer makes it, squashed as the commit $2: the
+# squash commit GitLab's REST answer gives as its squash_commit_sha.
+#   mr_squash_commit <answer> <commit>
+mr_squash_commit() { printf '%s' "$1" | jq -c --arg c "$2" 'map(. + {squashCommitSha: $c})'; }
 
 # GitLab takes each merge in the project of the key $1 and leaves the merge
 # request opened, as in a project that merges through a merge train.

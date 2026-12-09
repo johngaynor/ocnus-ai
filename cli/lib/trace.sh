@@ -35,7 +35,7 @@
 # log times as it times any answer. `new` has no pass: it is no step. A row
 # of `setup`, start's old name, is start's.
 #
-# Each of the eight steps has its passes, its time and its wait, the sums of
+# Each of the nine steps has its passes, its time and its wait, the sums of
 # its passes', and whether any of its hand-offs has flags. Its state is the
 # first of these that holds:
 #   now          the card stands on it, as `task log` places the card
@@ -56,9 +56,9 @@
 #                seconds, and its place, the offset it is drawn at
 #   tr_timed     each pass: its step, its start and end, its seconds, how
 #                many of them were waits, its place and whether it is open
-#   tr_order     the eight steps in order, each with its place, nth
-#   tr_at        the place of the step the card stands on, 9 for none
-#   tr_steps     the eight steps, each with its state, seconds and waits,
+#   tr_order     the nine steps in order, each with its place, nth
+#   tr_at        the place of the step the card stands on, 10 for none
+#   tr_steps     the nine steps, each with its state, seconds and waits,
 #                and whether a hand-off of it has flags
 #   tr_run       the run: its seconds, how many were waits, and whether a
 #                stretch is open
