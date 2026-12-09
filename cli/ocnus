@@ -563,21 +563,21 @@ TEMPLATE_MARK='<!-- ocnus:template -->'
 # the files set as they load that a function of another file may read, and
 # stands in for each function with one that loads, on its first call, only
 # the files that function can reach (cli/lib-index, which writes it, and
-# which install and update run when it is not fresh). Otherwise every file is sourced, as is every file for
-# update, which pulls the code it runs. A folder with none, as when ocnus was
+# which install and update run when it is not fresh). Otherwise every file
+# is sourced, as is every file for update, which pulls the code it runs. A folder with none, as when ocnus was
 # installed in part, matches nothing.
 LIB=$REPO/cli/lib
 
-# lib_fresh: whether cli/lib.index is there and nothing it was written from
-# is newer: no file of cli/lib, the folder itself, nor cli/lib-index. Newer
-# is by the second on bash 3.2, so an index written in the second its files
-# were is fresh, as after an update that pulls them.
+# lib_fresh: whether cli/lib.index is there and each file it was written
+# from is there and no newer: the folder cli/lib and each file of it, this
+# file, whose reads decide which variables the index sets, and cli/lib-index.
+# Newer is by the second on bash 3.2, so an index written in the second its
+# files were is fresh, as after an update that pulls them.
 lib_fresh() {
   local index=$REPO/cli/lib.index part=''
   [ -f "$index" ] || return 1
-  if [ "$LIB" -nt "$index" ] || [ "$REPO/cli/lib-index" -nt "$index" ]; then return 1; fi
-  for part in "$LIB"/*.sh; do
-    [ -f "$part" ] || return 1
+  for part in "$LIB" "$REPO/cli/ocnus" "$REPO/cli/lib-index" "$LIB"/*.sh; do
+    [ -e "$part" ] || return 1
     if [ "$part" -nt "$index" ]; then return 1; fi
   done
 }
