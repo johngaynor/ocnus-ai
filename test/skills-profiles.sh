@@ -267,6 +267,8 @@ holds a send back while the human has a draft|hc|background|aa9fbff|f911e74|f380
 marks text sent from an agent's terminal|HC_TERMINAL_ID|hc_send_command|task answer|ef9df1b|8b40605
 says a Claude Code agent is working for as long as a background shell|hc wait|close_doing|turn_over|cli/lib/turns.sh|card_seen|eabaad5|0635178
 takes a terminal's name of 32 characters at most|hc run --name|brainstorm_name|start_close|ed79baf
+logs in two writes|stub_ocnus_for_web|printf -v args|8900195
+starts with `&` may not have run yet|tailscale_serving|serve.pid|8900195
 Removing a stand-in from `$TMP/bin`|/usr/bin|ubuntu-latest|hide_cmd|test/helpers/tools.sh|21a5a3c
 .claude/profiles/ocnus-reviewer.md|bash 3.2|declare -A|mapfile|${x,,}|${arr[@]+"${arr[@]}"}
 EOF
