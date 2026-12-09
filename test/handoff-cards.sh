@@ -1742,21 +1742,27 @@ machines_js() {
 # here:
 #   - A head row for each machine that holds a card, this machine's first,
 #     marked as this machine, whatever its name, then the others by name,
-#     each with how many cards it holds, followed by the cards it holds, by
-#     ID, the highest number first, read as a number.
-#   - Then the line No machine, with the cards a machine has released and
-#     those with no holder, by ID the same way. With no name for this
-#     machine, no head is marked, and the heads come by name alone.
+#     each with its count of the cards it holds, followed by the cards it
+#     holds, by ID, the highest number first, read as a number.
+#   - Then the row No machine, with its count of the cards no machine holds,
+#     and those cards: the ones a machine has released and those with no
+#     holder, by ID the same way. With no name for this machine, no head is
+#     marked, and the heads come by name alone.
+#   - When a machine holds every card, No machine still ends the rows, with
+#     a count of 0 and no card under it.
 #   - A search narrows the rows as it does Linear's: a matching card shows
 #     under its machine's head, a search for a machine's name, or for this
 #     machine, shows that machine's cards, and a matching card no machine
-#     holds shows under No machine.
+#     holds shows under No machine, which keeps its count of all the cards
+#     no machine holds. A search no card under No machine matches leaves it
+#     out.
+#   - With no cards, there are no rows, so No machine does not show.
 #   - The cards given are left as they were.
 case_card_list_lists_the_open_cards_by_machine() {
   local out want
   out=$(machines_js '
-    const show = (rows) => rows.map((r) => (r.head ? `head:${r.title}(${[r.word, r.holds].filter(Boolean).join(",")})`
-      : r.loose ? `loose:${r.text}` : r.id) + (r.hit ? "*" : "")).join(" ") || "none";
+    const show = (rows) => rows.map((r) => (r.head ? `head:${r.title}(${[r.word, r.count].filter((v) => v !== "").join(",")})`
+      : r.loose ? `loose:${r.title}(${r.count})` : r.id) + (r.hit ? "*" : "")).join(" ") || "none";
     const row = (k) => ({ id: k.id, title: k.title, parent: null, word: "Todo", time: null, tok: null });
     const held = (machine, released = false) => ({ machine, released, at: "2026-12-09T08:00:00.000Z", step: "build" });
     const cards = [
@@ -1772,13 +1778,18 @@ case_card_list_lists_the_open_cards_by_machine() {
     const rows = machineRows(cards, "mac-m", row);
     console.log("rows:", show(rows));
     console.log("no name:", show(machineRows(cards, null, row)));
-    console.log("search:", ["lab-7", "MAC-C", "this machine", "released", "nothing like it"]
+    console.log("search:", ["lab-7", "MAC-C", "this machine", "released", "ld", "nothing like it"]
       .map((q) => show(narrowLinear(rows, q))).join(" | "));
+    const whole = machineRows(cards.filter((k) => k.holder && !k.holder.released), "mac-m", row);
+    console.log("held whole:", show(whole));
+    console.log("held whole searched:", ["mac-b", "nothing like it"].map((q) => show(narrowLinear(whole, q))).join(" | "));
     console.log("none:", show(machineRows([], "mac-m", row)), show(machineRows(undefined, "mac-m", row)));
     console.log("left as they were:", JSON.stringify(cards) === kept);') || { fail "$out"; return; }
-  want='rows: head:mac-m(this machine,2 cards) LAB-12 LAB-3 head:mac-b(1 card) LAB-7 head:mac-c(1 card) LAB-9 loose:No machine LAB-10 LAB-5 LAB-2
-no name: head:mac-b(1 card) LAB-7 head:mac-c(1 card) LAB-9 head:mac-m(2 cards) LAB-12 LAB-3 loose:No machine LAB-10 LAB-5 LAB-2
-search: head:mac-b(1 card) LAB-7* | head:mac-c(1 card)* LAB-9 | head:mac-m(this machine,2 cards)* LAB-12 LAB-3 | loose:No machine LAB-5* | none
+  want='rows: head:mac-m(this machine,2) LAB-12 LAB-3 head:mac-b(1) LAB-7 head:mac-c(1) LAB-9 loose:No machine(3) LAB-10 LAB-5 LAB-2
+no name: head:mac-b(1) LAB-7 head:mac-c(1) LAB-9 head:mac-m(2) LAB-12 LAB-3 loose:No machine(3) LAB-10 LAB-5 LAB-2
+search: head:mac-b(1) LAB-7* | head:mac-c(1)* LAB-9 | head:mac-m(this machine,2)* LAB-12 LAB-3 | loose:No machine(3) LAB-5* | loose:No machine(3) LAB-10* LAB-2* | none
+held whole: head:mac-m(this machine,2) LAB-12 LAB-3 head:mac-b(1) LAB-7 head:mac-c(1) LAB-9 loose:No machine(0)
+held whole searched: head:mac-b(1)* LAB-7 | none
 none: none none
 left as they were: true'
   [ "$out" = "$want" ] || fail "machines.js did not list the open cards by machine as it should. It gave:
@@ -1791,12 +1802,13 @@ $want"
 # its space, so that machines.js puts the cards one machine holds in two
 # spaces under that machine's one head, each row with its own space. Cards
 # of two teams come by team key, the highest first, and two cards of one ID
-# by their spaces' names.
+# by their spaces' names. A head's count is of its cards in every space, and
+# No machine's of every space's cards that no machine holds.
 case_card_list_lists_every_spaces_cards_by_machine() {
   local out want
   out=$(machines_js '
-    const show = (rows) => rows.map((r) => (r.head ? `head:${r.title}(${[r.word, r.holds].filter(Boolean).join(",")})`
-      : r.loose ? `loose:${r.text}` : `${r.space}/${r.id}`)).join(" ");
+    const show = (rows) => rows.map((r) => (r.head ? `head:${r.title}(${[r.word, r.count].filter((v) => v !== "").join(",")})`
+      : r.loose ? `loose:${r.title}(${r.count})` : `${r.space}/${r.id}`)).join(" ");
     const row = (k) => ({ id: k.id, title: k.title, space: k.space });
     const held = (machine) => ({ machine, released: false, at: "2026-12-09T08:00:00.000Z", step: "build" });
     console.log(show(machineRows([
@@ -1807,7 +1819,7 @@ case_card_list_lists_every_spaces_cards_by_machine() {
       { space: "site", id: "WEB-9", title: "Footer", holder: held("mac-b") },
       { space: "notes", id: "SHOP-4", title: "Same ID", holder: null },
     ], "mac-a", row)));') || { fail "$out"; return; }
-  want='head:mac-a(this machine,2 cards) site/WEB-7 shop/SHOP-2 head:mac-b(2 cards) site/WEB-9 shop/SHOP-6 loose:No machine notes/SHOP-4 shop/SHOP-4'
+  want='head:mac-a(this machine,2) site/WEB-7 shop/SHOP-2 head:mac-b(2) site/WEB-9 shop/SHOP-6 loose:No machine(2) notes/SHOP-4 shop/SHOP-4'
   [ "$out" = "$want" ] || fail "machines.js did not put every space's cards under the machine that holds each as it should. It gave:
 $out
 and not:
@@ -2343,6 +2355,11 @@ case_card_list_mod_asks_ocnus() {
   # count is no sum: machineCount() counts every listed space's cards at
   # once, so that a machine counts once, and it stays null when no space's
   # count is known. Agents and Linear are the sums of the spaces' counts.
+  # Machines has rows only where Linear has them, so No machine, which
+  # machines.js gives whenever a card is listed, never shows where one line
+  # stands in place of the rows. No machine, a loose row with a count, is
+  # drawn as a machine's row is, with its count in brackets after its name,
+  # and Linear's No parent card, which has none, as the dim line it was.
   grep -qF 'machines: "every open card · by machine"' "$f" || fail "VIEWS has no Machines view"
   case $(mod_method "$code" 'header(view, counts, query, t)') in
     *'.child(side("linear", "Linear", counts.linear))'*'.child(side("machines", "Machines", counts.machines)))'*) ;;
@@ -2353,9 +2370,13 @@ case_card_list_mod_asks_ocnus() {
     '{ ...row, space: k.space }'; do
     case $part in *"$want"*) ;; *) fail "machinesRows() does not have: $want" ;; esac
   done
-  case $(printf '%s\n' "$code" | awk '/^function shape\(/{ on = 1 } on { print } on && /^}$/{ exit }') in
+  part=$(printf '%s\n' "$code" | awk '/^function shape\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  case $part in
     *'if (got?.statuses) {'*'counts.linear = cards.length;'*'counts.machines = machineCount(cards);'*'}'*'machinesRows(cards, () => log, '*) ;;
     *) fail "shape() does not give Machines every open card, and count the machines that hold them on the toggle, once the cards are read" ;;
+  esac
+  case $part in *'const machines = linear.rows'*'? { rows: machinesRows(cards, () => log, '*': linear;'*) ;;
+    *) fail "shape() does not give Machines its rows only where Linear has rows, and Linear's line otherwise" ;;
   esac
   part=$(printf '%s\n' "$code" | awk '/^function board\(/{ on = 1 } on { print } on && /^}$/{ exit }')
   for want in 'for (const name of ["agents", "linear"]) {' 'const counted = each.filter((s) => s.counts.machines !== null);' \
@@ -2366,10 +2387,18 @@ case_card_list_mod_asks_ocnus() {
   done
   case $part in *'"machines"]'*) fail "board() adds up the spaces' counts of machines, which counts a machine once for each space" ;; esac
   part=$(mod_method "$code" 'items(rows, view, space, opened, starting, t)')
-  for want in 'if (r.loose) return' '.child(r.text);' 'if (r.machine) return this.machineHead(' 'const at = r.space ?? space;' \
+  for want in 'if (r.loose && r.count !== undefined) return this.machineHead(r, `${view}-none-${space}`, t);' \
+    'if (r.loose) return' '.child(r.text);' 'if (r.machine) return this.machineHead(' 'const at = r.space ?? space;' \
     'this.row(r, `${view}-${at}-${r.id}`, at, open(r.id), starting, view !== "agents", t)'; do
     case $part in *"$want"*) ;; *) fail "items() does not have: $want" ;; esac
   done
+  case $part in *'if (r.loose && r.count !== undefined) return'*'if (r.loose) return div()'*) ;;
+    *) fail "items() does not draw a loose row with a count as a machine's row before it draws one without as a line" ;;
+  esac
+  case $(mod_method "$code" 'machineHead(r, key, t)') in
+    *'.child(div().min_w(0).truncate().child(r.title))'*'.child(div().flex_none().child(`(${r.count})`)))'*'.child(r.word)'*) ;;
+    *) fail "machineHead() does not draw the count in brackets after the name, kept whole, and this machine at the row's end" ;;
+  esac
   case $(mod_method "$code" 'row(r, key, space, open, starting, wide, t)') in
     *'.when(Boolean(r.space), (el) => el.child('*'.child(r.space)))'*'.child(r.id))'*) ;;
     *) fail "row() does not draw a row's own space before its ID" ;;

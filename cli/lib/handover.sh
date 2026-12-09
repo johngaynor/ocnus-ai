@@ -121,16 +121,18 @@
 # wrote the attachment. Of a card that comes from another machine, it
 # refuses two more that the machine could not carry whole, as the
 # attachment its last hand-off there wrote says (holder_sync, in
-# linear-holder.sh): a slice in a stack of slices that was not handed over
-# whole, which the attachment's stack names in words, since this machine
-# would have no record of the stack, and a
+# linear-holder.sh): a slice in a stack of slices whose attachment says so in
+# words alone, as an ocnus from before LAB-538 wrote it, since this machine
+# could not rebuild the stack from it, and a
 # card in its build phase whose attachment names none of its task's repos,
 # since no hand-off there could push its commits to origin, which its task
-# would be made from here. With --take, it takes such a card all the same, as
+# would be made from here. It refuses a card another machine holds and has
+# not released too, but with --take, it takes such a card, as
 # from a machine that is lost, saying what stays there: each hand-off on
 # that machine wrote the attachment, with the card's whole log, and pushed a
 # build card's commits to the wip refs (holder_sync, in linear-holder.sh), so
-# the pickup goes on from that machine's last hand-off. A card
+# the pickup goes on from that machine's last hand-off. A slice of a stack
+# is taken with every slice of it, as below. A card
 # the attachment says this machine holds already is picked up again only
 # when this machine's log of it lacks rows the attachment has, or still ends
 # with its own handover: a pickup that stopped part way. Then it writes the
@@ -218,7 +220,14 @@
 # stacks tables (stack_import) and imports every log, with the merge of
 # each slice below that has merged (stack_merged_sql), in one transaction
 # before any tab opens, so that ocnus's watch there keeps the stack lined
-# up, as it was here.
+# up, as it was here. Each hand-off of a slice writes the same record in its
+# attachment (holder_sync, in linear-holder.sh), so that a take of any slice
+# from a machine that is lost takes the whole stack the same way, from each
+# slice's last hand-off there, with the slices of its card that that
+# machine approved and had not started (pickup_take_unstarted). Once that
+# machine is back, its watch asks Linear about every slice of each stack
+# open there (task_merges, in merges.sh), records each slice taken as
+# handed over (holder_moved), and leaves it alone from then on.
 #
 # The agent's conversation does not travel: the new machine starts a new
 # Claude Code session, which reads the card and its hand-offs. Nor does a
@@ -1621,9 +1630,19 @@ pickup_start() {
 # transaction (log_import_sql), before any tab opens, so that ocnus's watch
 # here keeps the stack lined up from then on (stack_follow). Then each
 # slice's wip refs go, each slice's tab opens, and the watch is woken once.
+#
+# With --take, a slice of a stack that another machine holds and never
+# released, as one that is lost, is taken with every slice of that stack
+# that has not ended there, as each slice's last hand-off there recorded the
+# stack (pickup_take_cards), each held by that machine, or picked up here by
+# a take of the stack that stopped part way, and with each open slice of the
+# card the stack was sliced from that that machine approved and had not
+# started (pickup_take_unstarted), which gets no task and no tab. Each slice
+# is taken as above, from its last hand-off there.
 task_pickup() {
   local name='' card='' take=0 a dir me meta stackobj=0 cards='' metas='' m c k j n=0 src='' held back at
   local folder='' tab='' kind='' tdir='' from='' released='' sql='' failed='' trusted=' ' first='' count=0 group='' sub='' starts=''
+  PU_ENDED_SQL=''
   for a in "$@"; do
     case $a in
       --take) take=1 ;;
@@ -1662,41 +1681,65 @@ task_pickup() {
   PU_CARDS=() PU_METAS=() PU_FROMS=() PU_RELEASED=() PU_LOGS=() PU_KINDS=() PU_TDIRS=() PU_BRANCHES=() PU_AGAIN=()
   PU_R_OF=() PU_R_REPOS=() PU_R_NAMES=() PU_R_WIPS=() PU_R_HEADS=() PU_R_KEEP=()
   # A stack handed over whole: released, or held here by a pickup of it
-  # that stopped part way, with the stack's record.
-  [ "$(printf '%s' "$meta" | jq -r --arg me "$me" '(.stack | type) == "object"
-      and (.released == true or (.machine == $me and .released == false))' 2>/dev/null)" != true ] || stackobj=1
+  # that stopped part way, with the stack's record. With --take, a stack
+  # that another machine holds and never released, as one that is lost:
+  # each hand-off there wrote the stack's record in the slice's attachment
+  # (holder_sync, in linear-holder.sh), so the take takes the whole stack.
+  [ "$(printf '%s' "$meta" | jq -r --arg me "$me" --argjson take "$take" '(.stack | type) == "object"
+      and (.released == true or (.released == false and (.machine == $me or $take == 1)))' 2>/dev/null)" != true ] ||
+    stackobj=1
   if [ "$stackobj" = 1 ]; then
     cards=$(printf '%s' "$meta" | jq -c --arg c "$card" --arg re "$CARD_RE" '.stack.cards
       | if type == "array" and length > 0 and all(.[]; type == "string" and test($re) and . == ascii_upcase)
           and index($c) != null and (unique | length) == length then . else error("not the slices") end' 2>/dev/null) ||
       die "$card's attachment in Linear holds a stack of slices ocnus cannot read. Look at $card in Linear. Nothing was changed."
-    group=$(stack_ids_said "$cards")
     metas=$(holder_read_many "$cards")
-    src=$(printf '%s' "$meta" | jq -r 'if .released then .machine else (.from // .machine) end')
+    src=$(printf '%s' "$meta" | jq -r --arg me "$me" "$PICKUP_SOURCE")
+    if [ "$take" = 1 ]; then
+      pickup_take_cards "$name" "$card" "$me" "$cards" "$metas"
+      cards=$PU_TAKE_CARDS metas=$PU_TAKE_METAS
+    fi
+    group=$(stack_ids_said "$cards")
     # Each slice names the same stack, comes from the same machine, and has
-    # not ended, before any task is made.
+    # not ended, before any task is made. A take reads the stack from every
+    # slice's record instead (pickup_take_cards), and takes the slices that
+    # machine still holds.
     while IFS= read -r c; do
       [ -n "$c" ] || continue
       m=$(jq -c --arg c "$c" '.[$c] // empty' <<< "$metas" 2>/dev/null) || m=''
       [ -n "$m" ] ||
         die "$c, a slice of the stack $card is in, has no ocnus attachment in Linear that ocnus can read, so the stack of $group cannot be picked up whole. Look at $c in Linear. Nothing was changed."
-      [ "$(jq -c '.stack.cards? // null' <<< "$m" 2>/dev/null)" = "$cards" ] ||
+      [ "$take" = 1 ] || [ "$(jq -c '.stack.cards? // null' <<< "$m" 2>/dev/null)" = "$cards" ] ||
         die "$c's attachment in Linear does not name the stack of $group that $card's names, so the stack cannot be picked up whole. Look at $c in Linear. Nothing was changed."
+      [ "$(jq -r '.stack | type' <<< "$m" 2>/dev/null)" = object ] ||
+        die "$c, a slice of the stack of $group, has an attachment in Linear with no record of the stack, so the stack cannot be picked up whole. Look at $c in Linear. Nothing was changed."
       held=$(jq -r --arg me "$me" 'if .released then "" elif .machine == $me then "" else .machine end' <<< "$m" 2>/dev/null) || held=''
-      [ -z "$held" ] ||
+      [ -z "$held" ] || { [ "$take" = 1 ] && [ "$held" = "$src" ]; } ||
         die "$c, a slice of the stack of $group, is held by $held, which has not released it, so the stack cannot be picked up whole. Hand it over there first, with: ocnus task handover <space> $card. Nothing was changed."
-      [ "$(jq -r 'if .released then .machine else (.from // .machine) end' <<< "$m" 2>/dev/null)" = "$src" ] ||
+      [ "$(jq -r --arg me "$me" "$PICKUP_SOURCE" <<< "$m" 2>/dev/null)" = "$src" ] ||
         die "$c, a slice of the stack of $group, does not come from $src, as $card does, as their attachments in Linear say, so the stack cannot be picked up whole. Look at each in Linear. Nothing was changed."
       ! holder_ended "$m" ||
         die "$c, a slice of the stack of $group, has ended in Linear, so the stack cannot be picked up as it was handed over. Look at $c in Linear. Nothing was changed."
       stack_merged_sql "$name" "$(jq -c '.stack' <<< "$m")" "$me" >/dev/null ||
         die "$c's attachment in Linear holds a record of the stack of $group that ocnus cannot read, so the stack cannot be picked up. Look at $c in Linear. Nothing was changed."
     done < <(jq -r '.[]' <<< "$cards")
-    say "Picking up the stack of $group from $src, as $card is in it, and a stack is picked up whole"
+    if [ "$take" = 1 ]; then
+      say "Taking the stack of $group from $src, as $card is in it, and a stack is taken whole"
+    else
+      say "Picking up the stack of $group from $src, as $card is in it, and a stack is picked up whole"
+    fi
     while IFS= read -r c; do
       [ -n "$c" ] || continue
       pickup_prepare "$name" "$dir" "$me" "$take" "$c" "$(jq -c --arg c "$c" '.[$c]' <<< "$metas")" 1
     done < <(jq -r '.[]' <<< "$cards")
+    # A take of a stack another machine holds, or that a take here began,
+    # takes the slices of the card the stack was sliced from that that
+    # machine approved and has not started too, which it holds from their
+    # approval, each as a take of such a card takes it: with no task and no
+    # tab (pickup_take_unstarted). A stack that machine released is a
+    # pickup's, with --take or without.
+    [ "$take" = 0 ] || [ "$(jq -r '.released' <<< "$meta" 2>/dev/null)" = true ] ||
+      pickup_take_unstarted "$name" "$dir" "$me" "$card" "$src"
   else
     pickup_prepare "$name" "$dir" "$me" "$take" "$card" "$meta" 0
   fi
@@ -1731,6 +1774,8 @@ task_pickup() {
   if [ "$stackobj" = 1 ]; then
     for ((k = 0; k < count; k++)); do
       c=${PU_CARDS[$k]}
+      # A slice taken along that has not started is in no stack yet.
+      [ "${PU_KINDS[$k]}" != approved ] || continue
       stack_import "$name" "$c" "$(jq -c '.stack' <<< "${PU_METAS[$k]}")" ||
         die "$c is held by $me in Linear now, with the rest of the stack of $group, but its record of the stack could not be recorded in $STORE, so nothing else was recorded and no tab was opened, and the tasks made for the stack were removed. Run this again."
     done
@@ -1740,8 +1785,13 @@ task_pickup() {
     sql=$sql$(log_import_sql "$name" "${PU_CARDS[$k]}" "${PU_LOGS[$k]}" "$me")$'\n'
     # The merge of each slice below that has merged, as the machine it came
     # from recorded it, so that it is no slice below the stack waits on here.
-    [ "$stackobj" = 0 ] || sql=$sql$(stack_merged_sql "$name" "$(jq -c '.stack' <<< "${PU_METAS[$k]}")" "$me")$'\n'
+    [ "$stackobj" = 0 ] || [ "${PU_KINDS[$k]}" = approved ] ||
+      sql=$sql$(stack_merged_sql "$name" "$(jq -c '.stack' <<< "${PU_METAS[$k]}")" "$me")$'\n'
   done
+  # A take records the merge of each slice of the stack that has ended on
+  # the machine it was taken from, as that machine recorded it, too
+  # (pickup_take_cards).
+  sql=$sql$PU_ENDED_SQL
   printf '%s\n' "begin immediate;"$'\n'"$sql"'commit;' | store -bail "$STORE" >/dev/null || {
     [ "$count" = 1 ] ||
       die "the stack of $group is held by $me in Linear now, but the hand-offs of its slices could not be added to $STORE, and no tab was opened, and the tasks made for it were removed. Run this again."
@@ -1819,6 +1869,12 @@ task_pickup() {
   for ((k = 0; k < count; k++)); do
     c=${PU_CARDS[$k]} from=${PU_FROMS[$k]} kind=${PU_KINDS[$k]} tdir=${PU_TDIRS[$k]}
     folder=$dir tab=$c n=0 first=''
+    # A slice taken with the stack that has not started waits for its start
+    # here, as it waited on the machine it came from: no tab.
+    if [ "$kind" = approved ]; then
+      say "  note      $c is approved and its build phase has not started, so no tab was opened. Start it here with: ocnus task start $name $c. With the chain on, ocnus's watch here starts it once it is ready."
+      continue
+    fi
     if [ "$kind" = build ]; then
       folder=$tdir tab=${tdir##*/}
       for ((j = 0; j < ${#PU_R_OF[@]}; j++)); do
@@ -1878,6 +1934,121 @@ pickup_wip() {
   fi
 }
 
+# The machine a card comes from, as jq on its attachment's metadata, with
+# this machine's name as $me: the machine that released it, or that holds
+# it, for one another machine holds, as a take takes it, and for one held
+# here, by a pickup that stopped part way, the machine it was picked up
+# from.
+PICKUP_SOURCE='if .released then .machine elif .machine == $me then (.from // .machine) else .machine end'
+
+# The slices of the stack a take of the card $2 takes, from the slices its
+# attachment's record names, $4, a JSON list, and their attachments' metadata
+# $5, as one JSON object by ID (holder_read_many), for this machine, named
+# $3, in the space $1. The machine the stack is taken from wrote each
+# slice's record at that slice's last hand-off (holder_sync, in
+# linear-holder.sh), so a record may be older than another slice's, and
+# name a slice that started after it alone, or one that has left the stack
+# since, as once task restack --onto-default took it off. So the stack is
+# found as stack_group finds it on that machine, by the links each slice's
+# own record holds alone: its rows' slices below, and the slices a repo sits
+# on, as stack_group links them too. It is the card given, and
+# each slice such a link joins to a slice of it, down or up, in turn. The
+# slices to read come from the records of the slices found: those their
+# cards and rows name, one more question to Linear each round. A slice that
+# has ended there links nothing, as in stack_group, and is not taken, but
+# its merge, as that machine recorded it in its log, is recorded here with
+# the slices' logs (PU_ENDED_SQL), so that no slice here waits on it as a
+# slice below that is open. The card given is kept, for the checks after
+# this to refuse it once it has ended. It leaves the slices in
+# PU_TAKE_CARDS, as a JSON list, the bottom first, by the slices below and
+# the slices sat on that each record's rows name, and slices as high as each
+# other in the order of their IDs, and their metadata in PU_TAKE_METAS.
+#   pickup_take_cards <space> <card ID, in upper case> <this machine's name> <the slices, as JSON> <their metadata, as JSON>
+PU_TAKE_CARDS='[]' PU_TAKE_METAS='{}' PU_ENDED_SQL=''
+# The slices the links in the records $m join to the card $c, in .group, as
+# a JSON list, and in .named, those slices and what their records name: the
+# cards, and the slices below and the slices a repo sits on (base_slice),
+# but those the record says have merged, as a slice that merged may have no
+# attachment. A slice not yet read is linked
+# all the same, so that one with no attachment is refused, not left out.
+PU_TAKE_GROUP='def ended: (.status // "") + " " + (.next // "") == "done merged";
+  def below($k): .stack | objects | [.merged | arrays | .[] | objects | .card | strings] as $gone
+    | .rows | arrays | .[] | objects | (.below, .base_slice) | strings
+    | select(. != "" and . != $k and (. as $b | $gone | index($b) | not));
+  . as $m
+  | [$m | to_entries[] | select(.value | ended | not) | .key as $k | .value | below($k)
+      | select(($m[.] // {}) | ended | not) | [$k, .]] as $edges
+  | {group: [$c]} | until(.done;
+      .group as $g
+      | ([$g[], ($edges[] | select(.[0] as $a | $g | index($a)) | .[1]),
+          ($edges[] | select(.[1] as $b | $g | index($b)) | .[0])] | unique) as $n
+      | {group: $n, done: ($n == ($g | unique))})
+  | .group as $g
+  | {group: $g, named: ([$g[], ($g[] | . as $k | $m[$k] // empty | select(ended | not)
+      | ((.stack | objects | .cards | arrays | .[]), below($k)))]
+      | map(strings | select(test($re) and . == ascii_upcase)) | unique)}'
+pickup_take_cards() {
+  local name=$1 card=$2 me=$3 cards=$4 metas=$5 found='' group='' more='' got='' ended='' e='' row='' part='' sql='' i=0
+  while :; do
+    found=$(jq -c --arg c "$card" --arg re "$CARD_RE" "$PU_TAKE_GROUP" <<< "$metas" 2>/dev/null) ||
+      die "$card's attachment in Linear holds a stack of slices ocnus cannot read. Look at $card in Linear. Nothing was changed."
+    more=$(jq -c --argjson asked "$cards" '.named - $asked' <<< "$found")
+    [ "$more" != '[]' ] && [ "$i" -lt 50 ] || break
+    got=$(holder_read_many "$more")
+    metas=$(jq -c --argjson more "$got" '. + $more' <<< "$metas")
+    cards=$(jq -c --argjson more "$more" '. + $more' <<< "$cards")
+    i=$((i + 1))
+  done
+  group=$(jq -c '.group' <<< "$found")
+  ended=$(jq -c --argjson m "$metas" --arg c "$card" '[.named[] | select(. != $c and
+    (($m[.] // {}) | (.status // "") + " " + (.next // "") == "done merged"))]' <<< "$found")
+  sql=''
+  for e in $(jq -r '.[]' <<< "$ended"); do
+    row=$(jq -c --arg c "$e" '.[$c].log | fromjson? | arrays | last // empty' <<< "$metas" 2>/dev/null) || row=''
+    [ -n "$row" ] || continue
+    part=$(jq -cn --arg c "$e" --argjson row "$row" '{merged: [{card: $c, row: $row}]}')
+    if part=$(stack_merged_sql "$name" "$part" "$me"); then sql=$sql$part$'\n'; fi
+  done
+  PU_ENDED_SQL=$sql
+  PU_TAKE_METAS=$metas
+  PU_TAKE_CARDS=$(jq -c --argjson m "$metas" '. as $cs
+    | ($cs | map({key: ., value: ([$m[.].stack.rows? // [] | arrays | .[] | objects | .below, .base_slice | strings
+        | select(. as $b | $cs | index($b))] | unique)}) | from_entries) as $below
+    | reduce range(0; $cs | length) as $_ ({};
+        . as $d | reduce $cs[] as $c ($d;
+          .[$c] = (if ($below[$c] | length) == 0 then 0 else ([$below[$c][] | $d[.] // 0] | max) + 1 end)))
+    | to_entries | sort_by([.value, .key]) | map(.key)' <<< "$group")
+}
+
+# Take each open slice of the card the slice $4 was sliced from that the
+# machine $5 holds from its approval and has not started
+# (holder_unstarted_subs, in linear-holder.sh), and that the stack taken has
+# not, as task_pickup takes a card approved whose build phase has not
+# started, for this machine, named $3, in the space $1, whose folder is
+# $2 (pickup_prepare): held here with no task and no tab, for task start, or
+# the chain here, to start. Linear is asked which card that is (linear_read),
+# and for its slices. When it cannot say, the stack is taken all the same,
+# with a note that says how to take each such slice alone.
+#   pickup_take_unstarted <space> <the space's folder> <this machine's name> <a slice of the stack> <the machine taken from>
+pickup_take_unstarted() {
+  local name=$1 dir=$2 me=$3 card=$4 src=$5 read='' parent='' sub='' alone=''
+  alone="that $src approved and has not started stay held by $src. Take each here with: ocnus task pickup $name <slice> --take"
+  if ! read=$(linear_read "$card" --json 2>&1); then
+    say "  note      could not ask Linear which card $card was sliced from: $(first_sentence "$read"). So the slices of that card $alone"
+    return 0
+  fi
+  parent=$(jq -r '.parent.id? // "" | strings' <<< "$read" 2>/dev/null) || parent=''
+  [[ $parent =~ $CARD_RE ]] || return 0
+  if ! holder_unstarted_subs "$parent" "$src"; then
+    say "  note      $HOLDER_WHY, so the slices of $parent $alone"
+    return 0
+  fi
+  for sub in $(jq -r 'keys_unsorted[]' <<< "$HOLDER_UNSTARTED"); do
+    case " ${PU_CARDS[*]-} " in *" $sub "*) continue ;; esac
+    pickup_prepare "$name" "$dir" "$me" 1 "$sub" "$(jq -c --arg c "$sub" '.[$c]' <<< "$HOLDER_UNSTARTED")" 1
+  done
+}
+
 # The part of task_pickup for one card, the card given or a slice of its
 # stack: read its attachment's metadata, $6, refuse it as the pickup does,
 # and make a researched or build card's task again, as below. It runs
@@ -1917,17 +2088,24 @@ pickup_prepare() {
   # last hand-off there wrote says (holder_sync, in linear-holder.sh). One
   # this machine holds is left to the checks below.
   if [ "$released" = true ] || [ "$from" != "$me" ]; then
-    # A slice in a stack of slices that the machine did not hand over whole,
-    # as each hand-off there says, in text, which a take refuses: this
-    # machine would have no record of the stack, so its watch would never
-    # bring the slice up to date, nor task stack show it. A stack handed
-    # over carries its record, which task_pickup picks up whole.
+    # A slice in a stack of slices whose stack task_pickup does not take
+    # whole: one the machine holds, without --take, or one whose attachment
+    # says it is in a stack in words alone, as an ocnus from before LAB-538
+    # wrote it at each hand-off, from which this machine could not rebuild
+    # the stack, so neither its watch nor task stack here would know of it.
     if [ "$stacked" = 0 ]; then
-      stack=$(printf '%s' "$meta" | jq -r --arg c "$card" '.stack // "" | if type == "string" then .
-        elif type == "object" then "\($c) is in a stack of slices with " + ((.cards // []) | map(tostring) | join(", ")) + "."
-        else tojson end' 2>/dev/null) || stack=''
-      [ -z "$stack" ] ||
-        die "$card is in a stack of slices on $from, as its last hand-off there wrote in Linear at $took: $stack Nor does task pickup take a slice of a stack that was not handed over whole, for now: this machine would have no record of the stack, so neither ocnus's watch nor task stack here would know of it. Hand the stack over on $from with: ocnus task handover <space> $card, which hands over every slice of it. $card stays on $from. Nothing was changed."
+      stack=$(printf '%s' "$meta" | jq -r '.stack // "" | if type == "string" then . else tojson end' 2>/dev/null) || stack=''
+      case $stack in
+        '') ;;
+        '{'*)
+          stack=$(stack_ids_said "$(jq -c --arg c "$card" '.stack.cards // [] | if type == "array" then . else [] end
+            | map(strings | select(. != $c))' <<< "$meta" 2>/dev/null)")
+          die "$card is in a stack of slices on $from${stack:+, with $stack}, as its last hand-off there wrote in Linear at $took, and a stack goes to another machine whole. Hand the stack over on $from with: ocnus task handover <space> $card, which hands over every slice of it. Or, should $from be lost, take the whole stack here with: ocnus task pickup $name $card --take. $card stays on $from. Nothing was changed."
+          ;;
+        *)
+          die "$card is in a stack of slices on $from, as its last hand-off there wrote in Linear at $took: $stack But that hand-off carries no record of the stack, as $from's ocnus wrote none, so the stack cannot be rebuilt here from it, and neither ocnus's watch nor task stack here would know of it. Update ocnus on $from and record a hand-off there, or hand the stack over there with: ocnus task handover <space> $card, which hands over every slice of it. $card stays on $from. Nothing was changed."
+          ;;
+      esac
     fi
     # A card in its build phase whose attachment names none of its task's
     # repos, as when no hand-off there could push its commits, has nothing
