@@ -1,4 +1,11 @@
-// The web page's own code: it reads the questions from the server every
+// The web page's own code. Before anything else, it reads the name of the
+// machine that serves it, which `ocnus install` gave it, from /api/machine,
+// and reads it again every ASKS_MS until it has it, then shows it at the top
+// of the page, above the questions, the cards and a card's view alike, and
+// in the page's title (view.js's pageTitle), so that pages from two
+// machines are not taken for each other.
+//
+// It reads the questions from the server every
 // ASKS_MS and the cards' titles every CARDS_MS, and draws them with view.js.
 // Each read starts ASKS_MS after the last one started, or at once when it
 // took longer, and at once when the page shows again, as when the phone is
@@ -45,6 +52,7 @@ import * as order from "./order.js";
 import { ASKS_MS, CARDS_MS, gone, heading, list, titlesOf } from "./view.js";
 import { LOG_MS, cardList, cardView, cardsBySpace, hashOf, targetOf } from "./view.js";
 import { ACTS, actKey, goneActs } from "./view.js";
+import { pageTitle } from "./view.js";
 
 // Every request to /api/ carries it, or the server refuses it (server.mjs).
 const HEADERS = { "X-Ocnus-Web": "1" };
@@ -109,6 +117,25 @@ async function read(path, init = {}) {
   const body = await r.json().catch(() => null);
   if (!r.ok) throw new Error(body?.error ?? `the server answered ${r.status}.`);
   return body;
+}
+
+// The machine's name, at the top of the page and in its title, once
+// /api/machine gives it, or read again ASKS_MS later.
+async function readMachine() {
+  let name = null;
+  try {
+    name = (await read("/api/machine"))?.machine;
+  } catch {
+    // Read again, below.
+  }
+  if (typeof name !== "string" || !name) {
+    setTimeout(readMachine, ASKS_MS);
+    return;
+  }
+  const el = document.getElementById("machine");
+  el.textContent = name;
+  el.hidden = false;
+  document.title = pageTitle(name);
 }
 
 // The key of a question's article in the page, as keyOf gives it.
@@ -444,6 +471,7 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
+readMachine();
 readAsks();
 readTitles();
 readLog();

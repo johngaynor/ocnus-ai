@@ -42,6 +42,7 @@
 
    The first time, in a terminal, it asks you to name this machine, before anything else, and offers the Mac's own name, which Enter takes.
    A card handed over to another machine names the machine it came from and the one that holds it by these names (see [Tasks: `task handover` and `task pickup`](../tasks/task-handover.md)).
+   `ocnus web`'s page names the machine that serves it by its name too, and `ocnus web` serves nothing on a machine with none (see [Tasks: the web page](../tasks/the-web-page.md)).
    The name is kept in `~/.config/ocnus/machine`, and holds letters, digits, `.`, `_` and `-` alone, at most 40 of them: each run of other characters in what you type becomes one `-`.
    Run again, `install` keeps the name the machine has, and does not ask for one.
    Piped, or with no terminal, it sets no name, and says that running it in a terminal sets one.
@@ -125,7 +126,7 @@ It asks herdr-core alone, never the app, so the app being closed is in order:
 
 - `herdr-core not running; ocnus starts it when a task needs it`: `task new` and `task start` start it.
 
-Before herdr-core, under the paths it starts with, it gives this machine's name, or says that it has none yet and that running `ocnus install` in a terminal gives it one, which is in order until a card is handed over.
+Before herdr-core, under the paths it starts with, it gives this machine's name, or says that it has none yet and that running `ocnus install` in a terminal gives it one, which is in order until a card is handed over or `ocnus web` is run.
 Then it lists each mod, layout, skill and phase profile and whether it is linked, and on a clone each dev profile's subagent and whether it is written.
 Each layout you left out, and its picture, is `left out` instead, before Herdr has been opened too, which is in order.
 Before Herdr has been opened, each mod and layout is `waiting`, which is in order too, and a line says to open Herdr once, then run `ocnus update`.
