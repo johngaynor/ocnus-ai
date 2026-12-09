@@ -62,16 +62,17 @@ pr_url() {
 # the card's worktrees, which on GitLab is to the host of each one's origin,
 # then for each worktree of the card's task its repo on the forge and its
 # default branch there, and for a repo stacked on another branch
-# (stack_rows) the newest pull request from that branch, the slice below's:
+# (stack_rows) the newest pull request from that branch, that of the slice
+# the repo sits on, the slice below or one further down:
 #   forge      GitHub, gh is signed in
 #   api        acme/api, default branch main, stacked on feat/abc-121-x: <URL>
-# or, where the slice below has no work of its own on that branch, and so
-# opens no pull request from it (stack_below_works), that there is none to
-# wait for, without asking the forge.
+# or, where that slice has no work of its own on that branch, and so opens
+# no pull request from it (stack_below_works), that there is none to wait
+# for, without asking the forge.
 # It stops at the first thing that fails, exiting 1, saying what to run, as
 # for a GitLab of your own older than ocnus needs (forge_auth).
 pr_check() {
-  local usage='Usage: ocnus pr check <space> <card>' rows sep=$'\x1f' j wt folder line repo base r u b below code=0
+  local usage='Usage: ocnus pr check <space> <card>' rows sep=$'\x1f' j wt folder line repo base r u b s below code=0
   [ "$#" -eq 2 ] || die "$usage"
   pr_task "$1" "$2" "$usage"
   task_worktrees "$PR_DIR" "$PR_TASK" "$PR_CARD" || die "$TASK_WHY"
@@ -92,8 +93,8 @@ pr_check() {
     forge_default "$wt" || die "$folder: $FORGE_NAME could not give the default branch of $repo: $FORGE_WHY"
     line="$repo, default branch $FORGE_DEFAULT"
     base='' below=''
-    while IFS=$sep read -r r u b _; do
-      [ "$r" != "$folder" ] || base=$b below=$u
+    while IFS=$sep read -r r u b _ _ _ _ s; do
+      [ "$r" != "$folder" ] || base=$b below=${s:-$u}
     done <<< "$rows"
     if [ -n "$base" ] && [ "$base" != "$FORGE_DEFAULT" ] && [ -n "$below" ] &&
       ! stack_below_works "$1" "$below" "$folder" "$wt" "$base"; then

@@ -2381,6 +2381,40 @@ case_pickup_of_a_stack_holds_its_slices_not_started() {
     fail "task stack on B does not have ABC-124 on ABC-123: $(as_b task stack demo ABC-124 --json 2>&1)"
 }
 
+# A slice a repo of a card sits on is in the card's stack, even once the
+# slice below between them has ended: with ABC-122 merged and ABC-123's api
+# sitting on ABC-121's branch, as a repo that ABC-122 never changed sits,
+# --check of ABC-121 judges it with ABC-123, as one stack.
+case_handover_counts_a_slice_a_repo_sits_on_in_the_stack() {
+  stack_handover_demo
+  local out
+  a_q "alter table stacks add column base_slice text;
+    update stacks set base = '$S1', base_slice = 'ABC-121' where card = 'ABC-123';" >/dev/null
+  slice_row ABC-122 pr done merged
+  out=$("$E" task handover demo ABC-121 --check --json 2>&1) || fail "--check exited non-zero: $out"
+  [ "$(jq -c '.stack' <<< "$out" 2>&1)" = '["ABC-121","ABC-123"]' ] ||
+    fail "--check of ABC-121 does not judge it with ABC-123, whose api sits on it: $out"
+}
+
+# The pickup keeps the slice each repo sits on: with ABC-123's api on
+# ABC-121's branch, as a repo that ABC-122 never changed sits, task stack on
+# B names ABC-121 as api's slice once the stack is picked up, as A did.
+case_pickup_keeps_the_slice_a_repo_sits_on() {
+  stack_handover_demo
+  local out want
+  a_q "alter table stacks add column base_slice text;
+    update stacks set base = '$S1', base_slice = 'ABC-121' where card = 'ABC-123';" >/dev/null
+  want=$(stacks_on a)
+  [ "$("$E" task stack demo ABC-123 --json 2>&1 | jq -c '[.below, (.repos[] | .slice)]')" = '["ABC-122","ABC-121"]' ] ||
+    fail "task stack on A does not name ABC-121 as api's slice: $want"
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "task handover exited non-zero"
+  [ "$(jq -c '.stack.rows | map(.base_slice)' <<< "$(kept_of ABC-123)")" = '["ABC-121"]' ] ||
+    fail "ABC-123's attachment does not carry the slice its api sits on: $(kept_of ABC-123)"
+  agent_stub claude
+  out=$(as_b task pickup demo ABC-123 2>&1) || fail "task pickup exited non-zero: $out"
+  [ "$(stacks_on b)" = "$want" ] || fail "task stack on B does not say what A said: $(stacks_on b), not $want"
+}
+
 # --- tasks: a run that takes a card over from one that ended ---------------
 
 # Run the case's copy of ocnus as machine C, or as machine D.
