@@ -25,10 +25,14 @@
 #     nothing;
 #   - every pull request has merged, but its agent is busy, working, blocked
 #     or with an error, or runs a program that reports no status, so what it
-#     does is not known (card_seen). The next pass looks again. The card's
-#     own Claude Code that reports no status is idle once its turn hooks say
-#     it is at rest (turn_rest, in turns.sh), as card_seen and close_doing
-#     read it, so its merge is recorded and its task finished.
+#     does is not known (card_seen). The next pass looks again. An agent hc
+#     says is working whose turn has ended since its question, as its turn
+#     file says (turn_over, in turns.sh), is idle, not working: a background
+#     shell its session started keeps Claude Code saying working after its
+#     turn, and would leave the card for as long as it runs. The card's own
+#     Claude Code that reports no status is idle once its turn hooks say it
+#     is at rest (turn_rest, in turns.sh), as card_seen and close_doing read
+#     it, so its merge is recorded and its task finished.
 # A pull request closed without merging, or in conflict with its default
 # branch, wakes the card's agent (merge_wake_agent). An agent idle in the
 # task's tab is told what was seen, and to bring it up to date or to ask the
@@ -48,14 +52,15 @@
 # When every pull request has merged and the agent is not running, with its
 # tab closed or its own shell in the foreground, or idle, its turn over, the
 # watch records the merge (merge_record): the human's answer, then pr done
-# with merged next, and the card moves to Done in Linear. Then it finishes
-# the task (merge_finish): an idle agent is ended with /exit, as `task close`
-# ends one, never killed, then `task finish` removes the task and closes its
-# tab. A task that `task finish` refuses, as one that would lose work, or
-# whose agent does not exit, is left as it is, with what is in the way on the
-# merged row's flags, so that `task log` shows it. There is no later try: the
-# card no longer waits, so the human finishes that task. No agent records the
-# merge or runs `task finish` (sdlc-pr).
+# with merged next, and the card moves to Done in Linear. Then it finishes the
+# task (merge_finish): an idle agent is ended with /exit, as `task close` ends
+# one, never killed, and what its session left running is stopped once it has
+# exited, then `task finish` removes the task and closes its tab. A task that
+# `task finish` refuses, as one that would lose work, or whose agent does not
+# exit, is left as it is, with what is in the way on the merged row's flags,
+# so that `task log` shows it. There is no later try: the card no longer
+# waits, so the human finishes that task. No agent records the merge or runs
+# `task finish` (sdlc-pr).
 #
 # Then it runs the chain (merge_chain, in chain.sh): it starts each card the
 # merged card was blocking that is ready, and adds each card started, and
@@ -400,22 +405,25 @@ merges_stop() {
 }
 
 # Finish a card's task once its merge is recorded, which no agent does. The
-# tab is the one merges_check found with card_seen. An
-# agent idle in it is ended first, as `task close` ends one: /exit, then up to
-# CLOSE_EXIT_WAIT seconds for its shell, and never killed (end_agent, with
-# nowait, so that a turn started since the pass looked is not waited on).
-# Each terminal is read as close_doing reads it for the build phase, as
-# card_seen read it, so the card's own Claude Code at rest there, though it
-# reports no status, is ended as an idle one is: its turn file against the
-# question the merge answered, as merge_record sets TURN_HANDED_AT.
+# tab is the one merges_check found with card_seen. An agent idle in it is
+# ended first, as `task close` ends one: /exit, then up to CLOSE_EXIT_WAIT
+# seconds for its shell, and never killed (end_agent, with nowait, so that a
+# turn started since the pass looked is not waited on). end_agent is given the
+# card's turn, its space, card and the build phase, so that an agent hc says
+# is working whose turn has ended counts as idle there too, as card_seen read
+# it (turn_over, in turns.sh), and so does the card's own Claude Code at rest
+# there, though it reports no status (turn_rest), and what its session left
+# running, such as a background shell, is stopped once it has exited
+# (close_stop, in close.sh). The merge rows the watch has just recorded are
+# not counted as the card's latest hand-off there (turn_handed).
 # Once no agent runs there, a worktree whose pull request is in a stack on
 # GitHub is brought in line with its head as GitHub merged it (stack_finish,
-# in stack.sh), and task_finish removes the task's worktrees, branch
-# and folder, then closes the tab, or with the app closed ends its terminals
-# in herdr-core. It runs in a subshell, since it changes folder and stops
-# with exit, and with -e, as when it is run as a command; what it says is
-# printed. When the task is left as it is, FINISH_LEFT says what is in the
-# way, and it is empty once the task is finished.
+# in stack.sh), and task_finish removes the task's worktrees, branch and
+# folder, then closes the tab, or with the app closed ends its terminals in
+# herdr-core. It runs in a subshell, since it changes folder and stops with
+# exit, and with -e, as when it is run as a command; what it says is printed.
+# When the task is left as it is, FINISH_LEFT says what is in the way, and it
+# is empty once the task is finished.
 #   merge_finish <space> <card ID, in upper case>
 FINISH_LEFT=''
 merge_finish() {
@@ -472,17 +480,13 @@ merge_finish() {
 # when it recorded nothing.
 #   merge_record <space> <card ID, in upper case> <each pull request's URL, a space between>
 merge_record() {
-  local space=$1 card=$2 urls=$3 at s c summary id notes line kept='' chain out asked=''
+  local space=$1 card=$2 urls=$3 at s c summary id notes line kept='' chain
   at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   s=$(sql_str "$space") c=$(sql_str "$card")
   summary="Merged on $FORGE_NAME: ${urls// /, }. Recorded by ocnus's watch."
   # -bail: a statement that fails ends the run, so that the transaction is
   # rolled back rather than going on without it.
-  # The time of the question it answers comes first, read in the same
-  # transaction, for merge_finish.
-  out=$(store -bail "$STORE" "begin immediate;
-    select coalesce((select cast(strftime('%s', at) as integer) from handoffs
-      where space = $s and card = $c order by id desc limit 1), '');
+  id=$(store -bail "$STORE" "begin immediate;
     insert into handoffs (at, space, card, step, status, answer)
       select $(sql_str "$at"), $s, $c, 'pr', 'answered', $(sql_str "$(merges_answer)")
       where (select step || ' ' || status from handoffs where space = $s and card = $c
@@ -492,12 +496,7 @@ merge_record() {
       where changes() = 1;
     select case when changes() = 1 then last_insert_rowid() else '' end;
     commit;") || return 1
-  case $out in
-    *$'\n'*) asked=${out%%$'\n'*} id=${out#*$'\n'} ;;
-    *) id='' ;;
-  esac
   case $id in '' | *[!0-9]*) return 1 ;; esac
-  case $asked in *[!0123456789]*) asked='' ;; esac
   say "$card in '$space': every $FORGE_PULL has merged, so the merge is recorded"
   notes=$(merge_linear "$space" "$card" 2>&1)
   [ -z "$notes" ] || printf '%s\n' "$notes"
@@ -505,11 +504,7 @@ merge_record() {
     [[ $line =~ $NOT_MOVED_RE ]] || continue
     kept=${kept:+$kept; }$(plain_note "$line")
   done <<< "$notes"
-  # The turn hooks are read against the question the merge answers, the
-  # agent's last hand-off, not the rows just recorded for it (turn_handed).
-  TURN_HANDED_AT=$asked
   merge_finish "$space" "$card"
-  TURN_HANDED_AT=''
   [ -z "$FINISH_LEFT" ] || {
     say "$card's task is left as it is, and task log says why"
     kept=${kept:+$kept; }$(plain_note "task not finished: $FINISH_LEFT")
@@ -865,9 +860,11 @@ agent_saw() {
 }
 
 # The first terminal of the card's task tab, as card_seen found them, that
-# close_doing says is one of the words given, for the build phase of the
-# card $2 of the space $1, as card_seen read it: so the card's own Claude
-# Code at rest there, though it reports no status, is idle.
+# close_doing says is one of the words given: what hc says it is doing, but
+# idle where hc says working once the turn file of the card's build phase
+# says its agent's turn has ended, and where hc reports no status while the
+# card's own agent is at rest there, as its turn hooks say (close.sh), as
+# card_seen read the tab.
 #   wake_terminal <space> <card ID, in upper case> <the card in lower case> <word>...
 wake_terminal() {
   local space=$1 card=$2 low=$3 sep=$'\x1f' name terms t doing

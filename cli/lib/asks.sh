@@ -725,16 +725,18 @@ answer_waits() {
 }
 
 # The first terminal of the card's tab whose turn has ended, as close_doing
-# reads it (close.sh): idle or done as hc says, or the card's own agent at
-# rest there, as the turn hooks of the card's phase say, though hc reports no
-# status for it. The tab is the write-up phase's, named after the card,
-# until the work starts, then the task's, as card_seen picks it. A
+# reads it (close.sh), as card_seen reads it: idle or done as hc says, or as
+# the turn file of the card's phase says once hc says working, or the card's
+# own agent at rest there, as the turn hooks of the card's phase say, though
+# hc reports no status for it. The tab is the write-up phase's, named after
+# the card, until the work starts, then the task's, as card_seen picks it. A
 # researched card's agent is in the write-up phase's tab from its research
-# step on, and so is a quick card's, until the work starts.
+# step on, and so is a quick card's, until the work starts (write_up_step, in
+# agents.sh).
 #   answer_terminal <space> <card> <the card in lower case> <step>
 answer_terminal() {
   local space=$1 card=$2 low=$3 step=$4 sep=$'\x1f' name terms t writeup=0 phase=build
-  ! write_up_step "$step" || writeup=1 phase=write-up
+  ! write_up_step "$step" || { writeup=1 phase=write-up; }
   while IFS=$sep read -r name terms; do
     [ -n "$name" ] || continue
     if [ "$writeup" = 1 ]; then
@@ -751,11 +753,13 @@ answer_terminal() {
 
 # Send an answer to the agent of a hand-off's question, as if typed in its
 # tab, and stop unless the agent starts on it. It goes only to a terminal
-# whose turn has ended, so the answer counts as taken once that terminal says
-# the agent is working, or blocked, as one that has come to a prompt in the
-# turn the answer began, or once its turn file says go, written from that
-# terminal since the second the answer was sent (turn_went), for an agent
-# that reports no status. An agent that is not running is resumed with the
+# whose turn has ended, as hc or the turn file says (answer_terminal), so the
+# answer counts as taken once that terminal says the agent is working, or
+# blocked, as one that has come to a prompt in the turn the answer began,
+# and the turn file no longer says the turn has ended (close_doing, in
+# close.sh), or once its turn file says go, written from that terminal since
+# the second the answer was sent (turn_went), for an agent that reports no
+# status. An agent that is not running is resumed with the
 # answer, when its card is parked (answer_resume). While a `task close`
 # waits to put the agent's session away, as the one that parks a card once
 # its agent asks (session_closing, in agents.sh), nothing is typed or
@@ -819,15 +823,20 @@ answer_send() {
   # runs in, such as an Orchestrate chat's, which hc would name as its
   # sender, so that the agent takes it for the human's own answer and not
   # for a message from that terminal (hc_send_command, in common.sh).
-  ! write_up_step "$step" || phase=write-up
   sent=$(date +%s)
   why=$(hc_send_command "$t" "$answer" 2>&1 >/dev/null) || {
     why=$(printf '%s' "$why" | tr -s '\n' ' ')
     die "hc did not send the answer to $card's agent in $t${why:+ (${why% })}. Nothing was sent."
   }
+  # Taken once the agent's turn has begun on it: hc says working or blocked,
+  # and the turn file no longer says its turn has ended, as it does while hc
+  # says working because a background shell runs (close_doing), or, for an
+  # agent hc reports no status for, the turn file says go, written from that
+  # terminal since the answer was sent (turn_went).
   n=0
+  ! write_up_step "$step" || phase=write-up
   while :; do
-    case $(terminal_doing "$t") in working | blocked) break ;; esac
+    case $(close_doing "$t" "$name" "$card" "$phase") in working | blocked) break ;; esac
     ! turn_went "$name" "$card" "$phase" "$t" "$sent" || break
     [ "$n" -lt "$ANSWER_START_WAIT" ] ||
       die "the answer was sent to $card's agent in $t, but the agent has not started on it after $ANSWER_START_WAIT seconds. Look in its tab: the answer may still be in its prompt box."

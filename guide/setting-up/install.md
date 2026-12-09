@@ -60,7 +60,7 @@
 
    Once Herdr has been opened, `ocnus update` links them.
 
-5. Switch Herdr to the `default` layout, which holds ocnus's panels: the Ocnus spaces panel, the Cards and Steps panels, the Step counts section right above the Usage section, which is above Memory and CPU, the Test runs section right under CPU, the Layout dropdown and the settings button.
+5. Switch Herdr to the `default` layout, which holds ocnus's panels: the Ocnus spaces panel, the Cards and Steps panels, the Step counts section right above the Usage section, which is above Memory and CPU, the Test runs section right under CPU, the Shipped section right under Test runs, the Layout dropdown and the settings button.
    Herdr's own Agents section is not on it.
    `install` ends by telling you to switch.
    Herdr starts on its own layout, which has no Layout dropdown, so the first switch is `ctrl-shift-l`, pressed until `default` shows; on `default` the dropdown is at the top of the sidebar.

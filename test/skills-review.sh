@@ -1,7 +1,8 @@
 # Tests for what sdlc-review says: that it pushes nothing and changes no
 # code, runs the suite unless a step saw it pass on the same tree, writes
 # what it found on the card, and sends what is not met back to the build
-# step, once, before it asks the human.
+# step, once, before it asks the human, or up to three times with the
+# rebuild approval off.
 # No agent runs here: these only read the text. Sourced by test/run.sh.
 
 # What the skills areas share.
@@ -58,17 +59,70 @@ case_review_sends_what_is_not_met_back_to_build() {
   done
 }
 
+# Whether sdlc-review's section 7, Hand off, says each of its arguments.
+hand_off_says() {
+  local section want
+  section=$(awk '/^## / { if (on) exit } /^## 7\. Hand off$/ { on = 1 } on' "$REPO/skills/sdlc-review/SKILL.md")
+  [ -n "$section" ] || { fail "sdlc-review has no section 7 that hands off"; return; }
+  for want in "$@"; do
+    case $section in *"$want"*) ;; *) fail "sdlc-review's section 7 does not say: $want" ;; esac
+  done
+}
+
 # The build step and the review step must not send the work back and forth
-# with no one watching. After one send-back, the review step asks the human
-# instead.
+# with no one watching. The review step counts the send-backs in the card's
+# log: the first goes without asking, and after one the review step asks the
+# human, unless the rebuild approval is off.
 case_review_asks_the_human_after_one_send_back() {
   local skill=$REPO/skills/sdlc-review/SKILL.md
-  grep -qF 'already shows a hand-off from the review step with `next: build`' "$skill" ||
-    fail "sdlc-review does not look in the log for a hand-off from the review step that sent the work back"
-  grep -qF 'ocnus task log <space> <card ID>' "$skill" ||
-    fail "sdlc-review does not say how to read the card's log"
+  hand_off_says 'First run `ocnus task log <space> <card ID>`, and count the hand-offs it already shows from the review step with `next: build` for this card' \
+    'whether the human or the setting approved it' \
+    '- **None.** Send the work back, without asking, with the block below.'
   grep -qx 'status: needs-human' <<<"$(grep -A3 -F "ocnus task handoff <space> <card ID> <<'EOF'" "$skill")" ||
     fail "sdlc-review does not show the needs-human hand-off it makes after a send-back"
+}
+
+# The review step reads the rebuild approval with `ocnus approval --json`
+# when it gets to the ask, after one or two send-backs. With it on, which is
+# what nothing set gives, it asks the human "Build again, or stop here?" as
+# it always has.
+case_review_asks_while_the_rebuild_approval_is_on() {
+  hand_off_says '- **One or two.** Read the rebuild approval, as **The rebuild approval** below says.' \
+    '**The rebuild approval.** After one or two send-backs, read the rebuild approval, with `ocnus approval --json`.' \
+    'Read it when you get here, not before' 'the setting as it is now is the one that counts' \
+    '`{"file":"…/settings.json","approval":{"breakdown":true,"rebuild":true}}`' \
+    '- **`"rebuild": true`**: ask the human, as below.' \
+    'With nothing set, no setting in the file or no file, it is `true`.' \
+    'When the work has been sent back to the build step before, and the setting does not send it back, ask the human whether it should go round again' \
+    'question: <the items and findings still open, in a few words>. Build again, or stop here?' \
+    'options: build again | stop here'
+}
+
+# With the rebuild approval off, the setting sends the work back the second
+# and the third time without asking: the summary says so and which time it
+# is, and the block ends with `approved: setting`, which task handoff
+# refuses where the setting may not send it back. After three send-backs the
+# review step asks the human whatever the setting says.
+case_review_sends_back_by_the_setting_when_it_is_off() {
+  local block
+  hand_off_says "- **\`\"rebuild\": false\`**: don't ask. The setting sends the work back to the build step, as the human's \`build again\` would." \
+    'Start the summary with `Sent back by the setting, with the rebuild approval off, the second time of 3.` after one send-back, or `the third time of 3.` after two' \
+    'end the block with the line `approved: setting`, so that `ocnus task log` shows that the setting sent the work back, not the human' \
+    'When it refuses the line, saying the human is asked then, ask the human, as below, with the line out.' \
+    '- **Three or more.** Ask the human, as below, whatever the rebuild approval says.' \
+    'The setting sends the work back only the second and the third time'
+  block=$(awk '/^  summary: Sent back by the setting, with the rebuild approval off/ { on = 1 } on && /^  EOF$/ { exit } on' "$REPO/skills/sdlc-review/SKILL.md")
+  [ -n "$block" ] || { fail "sdlc-review does not show the setting's send-back block"; return; }
+  [ "$(printf '%s\n' "$block" | tail -n 1)" = '  approved: setting' ] ||
+    fail "the setting's send-back block does not end with approved: setting: $block"
+  grep -qx '  risk: <high, normal or low: the tier section 4 set>' <<<"$block" ||
+    fail "the setting's send-back block has no risk line: $block"
+}
+
+# When the rebuild approval cannot be read, the review step asks the human as
+# it always has, and says why in the summary.
+case_review_asks_when_it_cannot_read_the_rebuild_approval() {
+  hand_off_says '- **The command fails, or prints anything else**, such as when the settings file is not valid settings: ask the human, as below, and say in the summary that the rebuild approval could not be read, and why.'
 }
 
 # What the review found goes on the card, so the build it sends back to, and

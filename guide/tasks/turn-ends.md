@@ -25,12 +25,21 @@ It writes nothing once the space's folder of turn files has gone, and makes no f
 
 The turn of the agent in a terminal of the card's tab has ended when the turn file of the session's phase says `stop`, written from that terminal, at or after the time of the card's latest hand-off, and no earlier than hc says that terminal's status last changed.
 The agent has then ended a turn after it recorded where the card is, as its `needs-human` hand-off, and has taken no prompt and called no tool since, and no other program has started in its terminal since.
+The merge that ocnus's watch records does not count as the card's latest hand-off here, since no turn of the agent's follows it.
 `task close` and `task restart` read that terminal, which hc says is working, as one whose turn has ended:
 
 - The close that parks a card sends `/exit` and closes the tab, as it does once hc says the agent is idle.
   It looks again each time `hc wait` comes back: when hc says the turn has ended, and otherwise once hc's `wait_timeout` has passed, 3 minutes unless you set another.
 - The card list's Close puts the session away at once, without leaving a wait to herdr-core.
 - `task restart` ends the session with `/exit`, then starts the fresh one, as it does once hc says the agent is idle.
+
+While the card waits on its agent's question, or on the pull request below, as `pr waiting`, every other part of ocnus that looks in the card's tab reads that terminal as idle too:
+
+- ocnus's watch on the merges records the merge of a card whose pull requests have all merged, ends the agent with `/exit` and finishes its task (see [Tasks: ocnus's watch on the merges](merge-watch.md)).
+- `task log` and the card list show the card waiting on you, as with an agent idle in its tab, never as an agent still working since it asked, and its row has Close (see [Hand-offs](../../herdr/guide/hand-offs/stuck-agents.md)).
+- `task answer` types your answer into that terminal, and counts it as taken once the turn file no longer says the turn has ended.
+- The stack pass and the watch's wake for a pull request closed without merging or in conflict send their message to that terminal.
+- `task resume` leaves the session as it is, since its agent still runs in its tab.
 
 Anything else is a turn that goes on, which is waited on as before:
 
@@ -40,6 +49,8 @@ Anything else is a turn that goes on, which is waited on as before:
 - A `stop` older than hc's last change of the terminal's status, as for a session started there since without the hooks, such as with a plain `claude --resume`.
 - No file, as for a session started before the hooks were given, or in a harness other than `claude`.
 - A file `cli/turn-mark` did not write, or the hand-off store not there.
+
+Outside `task close` and `task restart`, a card under way on a step is read as hc says, so an agent that ended its turn to wait for a command it started in the background, which Claude Code wakes it from once the command ends, is still working.
 
 ## An agent that reports no status
 
@@ -73,7 +84,7 @@ Anything else in such a terminal is still not known, and each of them refuses it
   The card list shows such a card as Stuck once it still reads as working 10 minutes after its agent asked (see [Hand-offs](../../herdr/guide/hand-offs/stuck-agents.md)).
 - The shell itself.
   The hooks only tell that the turn has ended, and stop nothing.
-  Once the session is put away, `task close` stops the shell (see [Tasks: `task close`](task-close.md)).
+  Once the session is put away, by `task close` or by ocnus's watch as it finishes a merged card's task, the shell is stopped (see [Tasks: `task close`](task-close.md)).
 
 The hooks need `perl`, which macOS ships.
 On a machine without it, an agent starts without the hooks, and a close waits on it as before.

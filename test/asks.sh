@@ -1219,6 +1219,48 @@ EOF
   case $OUT in *'still ending its turn'*) ;; *) fail "did not say it was waiting for the turn to end: $OUT" ;; esac
 }
 
+# An agent that ended its turn after its question, while a background shell
+# its session started keeps hc saying working, is sent the answer at once:
+# the turn file of its build phase says stop from t2 after the question
+# (turns.sh), so the answer goes to t2 without waiting for the turn to end.
+# It counts as taken once the turn file says go, as the agent's prompt hook
+# writes it on taking the answer, though hc says working throughout. While
+# the file still says stop, the answer has not been taken, as when it is
+# still in the prompt box, and the command says so. Before this change it
+# waited 30 seconds for hc to say the turn had ended, and sent nothing.
+case_answer_goes_to_an_agent_whose_turn_has_ended_while_a_shell_runs() {
+  asks_demo
+  choice_waits
+  tabs_open
+  local c f=$HOME/.config/ocnus/turns/demo/ABC-2.build
+  c=$(row_id ABC-2)
+  hc_term t2 working
+  mkdir -p "${f%/*}"
+  printf 'stop %s t2\n' "$(/bin/date +%s)" > "$f"
+  # The agent takes the answer by the first look after the send: the sleep
+  # stand-in writes go, as its prompt hook would.
+  cat > "$TMP/bin/sleep" <<EOF
+#!/usr/bin/env bash
+echo "\$*" >> "$TMP/sleep-calls.log"
+printf 'go %s t2\n' "\$(/bin/date +%s)" > "$f"
+EOF
+  answer demo ABC-2 "$c" 'stop here'
+  [ "$CODE" = 0 ] || fail "an answer to an agent whose turn had ended exited $CODE: $OUT"
+  [ "$(hc_sends)" = 't2 stop here' ] || fail "the answer was not sent once to t2: $(hc_calls)"
+  case $OUT in *'still ending its turn'*) fail "waited for a turn that had ended: $OUT" ;; esac
+  [ "$(sleeps)" = 1 ] || fail "did not look once more for the agent to take it: $(sleeps)"
+  case $OUT in *"ABC-2's agent, in t2, took the answer: stop here"*) ;; *) fail "did not say the agent took it: $OUT" ;; esac
+  # The file still says stop after the send: the answer was not taken.
+  choice_waits
+  c=$(row_id ABC-2)
+  printf 'stop %s t2\n' "$(/bin/date +%s)" > "$f"
+  stub_short_sleep
+  rm -f "$TMP/sleep-calls.log"
+  answer demo ABC-2 "$c" 'keep both exports'
+  refused_with 'an answer the agent did not take' "the answer was sent to ABC-2's agent in t2, but the agent has not started on it after 15 seconds"
+  [ "$(hc_sends | tail -n 1)" = 't2 keep both exports' ] || fail "the second answer was not sent to t2: $(hc_sends)"
+}
+
 # A permission prompt is answered with one of its options: the hook that
 # waits beside it prints the decision that closes it, allow, deny with a
 # message and no interrupt, or allow with the prompt's own suggestions, and

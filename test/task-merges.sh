@@ -543,6 +543,70 @@ case_task_merges_leaves_a_busy_agent() {
   merge_recorded_once 'once the turn has ended'
 }
 
+# A card whose agent asked, then ended its turn with a background shell its
+# session started still running, which keeps hc saying working for as long
+# as it runs: the turn hooks wrote stop from t1 a minute ago, after the
+# question and after hc says t1's status last changed (turns.sh). With the
+# Herdr app closed or open, a pass reads the agent as idle, records the merge
+# once, ends the agent with /exit and finishes the task. The stop is older
+# than the merge the pass records before it ends the agent, which no turn of
+# the agent's follows, so it still counts then. Before this change the watch
+# left the card for as long as the shell ran, as it left LAB-448's merge for
+# two and a half hours.
+case_task_merges_records_a_merge_while_a_shell_of_an_ended_turn_runs() {
+  merges_demo api web
+  local herdr what
+  for herdr in stopped running; do
+    what="Herdr $herdr"
+    merges_reset
+    rm -f "$TMP/hc-ls.json" "$TMP"/hc-get-t1*.json
+    herdr_tabs 1:t5
+    core_terminals abc-1-x:t1; hc_term t1 working; close_term t1 shell after-send; herdr_tabs abc-1-x:t1
+    turn_at ABC-1 build stop t1 60
+    herdr_as "$herdr"; app_in_hc_log; : > "$TMP/herdr-calls.log"
+    both_merged
+    merges --once
+    [ "$MERGES_CODE" = 0 ] || fail "$what: exited $MERGES_CODE: $MERGES_OUT"
+    merge_recorded_once "$what"
+    task_finished "$what"
+    [ -n "$(hc_line_of '^send t1 /exit$')" ] || fail "$what: did not end the agent whose turn had ended with /exit: $(hc_calls)"
+    case $(store_q "select flags from handoffs where card = 'ABC-1' and next = 'merged'") in
+      *'task not finished'*) fail "$what: the merge says the task was not finished: $(store_q "select flags from handoffs where card = 'ABC-1' and next = 'merged'")" ;;
+    esac
+  done
+}
+
+# An agent whose turn is still going after it asked is left to go on, though
+# its turn file is there, as before this change: one that called a tool after
+# its question, whose file says go, one whose stop is older than the
+# question, one whose stop was written from another terminal, and one whose
+# stop is older than hc says t1's status last changed, as when a session
+# started there since without the hooks. A pass records nothing, and sends
+# nothing to t1.
+case_task_merges_leaves_an_agent_whose_turn_goes_on() {
+  merges_demo api web
+  herdr_as stopped
+  core_terminals abc-1-x:t1
+  local before what
+  before=$(abc1_rows)
+  for what in 'go after the question' 'stop before the question' "another terminal's stop" "stop before t1's status changed"; do
+    merges_reset
+    rm -rf "$HOME/.config/ocnus/turns"
+    hc_term t1 working
+    case $what in
+      'go after the question') turn_at ABC-1 build go t1 60 ;;
+      'stop before the question') turn_at ABC-1 build stop t1 900 ;;
+      "another terminal's stop") turn_at ABC-1 build stop t2 60 ;;
+      "stop before t1's status changed") hc_term t1 working '' agent 30 && turn_at ABC-1 build stop t1 60 ;;
+    esac
+    both_merged
+    merges --once
+    [ "$MERGES_CODE" = 0 ] || fail "$what: exited $MERGES_CODE: $MERGES_OUT"
+    nothing_recorded "$what" "$before"
+    ! grep -Eq '^(send|kill) t1' "$TMP/hc-calls.log" || fail "$what: sent or ended something: $(hc_calls)"
+  done
+}
+
 # The card's own Claude Code idle in the task's tab, though it reports no
 # status, its claude carrying the card's build turn hooks and its turn file
 # saying start, written from that terminal since the card's latest hand-off:

@@ -32,18 +32,27 @@
 # file says stop, written from that terminal, at or after the time of the
 # card's latest hand-off in the store, and no earlier than hc says that
 # terminal's status last changed: that agent ended a turn after it recorded
-# where the card is, and has taken no prompt and called no tool since, and
-# no other program has started in the terminal since. `task close` then
-# reads that terminal, which hc says is working, as idle (close_doing, in
-# close.sh), so the close that parks a card goes on to its /exit as it does
-# once hc says idle. The file speaks for the one terminal it names, so
-# another agent in the same tab, which wrote no stop of its own, is waited
-# for, and so is a session started in that terminal since without the hooks,
-# as with a plain `claude --resume`, which changes the terminal's status
-# after the stop. A session started before the hooks were given, or with
-# another harness, has no file, so it is waited for as before, and so is one
-# whose file says go, whose stop is older than that hand-off, or that cannot
-# be read.
+# where the card is, and has taken no prompt and called no tool since, and no
+# other program has started in the terminal since. The merge ocnus's watch
+# records is not counted as that hand-off: no turn of the agent's follows it,
+# and the watch records it before it ends the agent. `task close` then reads
+# that terminal, which hc says is working, as idle (close_doing, in close.sh),
+# so the close that parks a card goes on to its /exit as it does once hc says
+# idle. So does every reader of a card's tab (card_seen, in agents.sh) while
+# the card waits on its agent's question or on the pull request below, as a
+# parked card does: ocnus's watch on the merges records the merge of such a
+# card and finishes its task, ending the agent with /exit (merges.sh), and
+# `task log`, the card list, the stack pass, `task answer`, `task resume` and
+# `task restart` read it as idle too. A card under way on a step is read as hc
+# says, since its agent may have ended its turn to wait for a command it
+# started in the background, and Claude Code begins its next turn once that
+# command ends. The file speaks for the one terminal it names, so another
+# agent in the same tab, which wrote no stop of its own, is waited for, and so
+# is a session started in that terminal since without the hooks, as with a
+# plain `claude --resume`, which changes the terminal's status after the stop.
+# A session started before the hooks were given, or with another harness, has
+# no file, so it is waited for as before, and so is one whose file says go,
+# whose stop is older than that hand-off, or that cannot be read.
 #
 # Herdr may report no status at all for such an agent, as LAB-467's did once
 # its session was resumed in its tab with no prompt: its tab showed Claude
@@ -93,15 +102,22 @@ turn_hooks() {
 }
 
 # Whether the agent in the terminal $4 of the card $2 of the space $1, in the
-# phase $3, has ended its turn since the card's latest hand-off: its turn
-# file says stop, written from that terminal, at or after the time of that
-# hand-off in the store, and, given $5, when hc says the terminal's status
-# last changed, in milliseconds since 1970, at or after that second too. The
-# times in the file and the store are whole seconds, the hand-off's cut to
-# the second it was recorded in, so a stop in that same second counts. It
-# has not without the store, a hand-off or the file, with a file that names
-# no terminal or another one, or with one that says anything else.
-#   turn_over <space> <card ID, in upper case> <write-up | build> <terminal> [<ms>]
+# phase $3, has ended its turn since the card's latest hand-off, but for the
+# merge ocnus's watch recorded: its turn file says stop, written from that
+# terminal, at or after the time of that hand-off in the store, and, given
+# $5, when hc says the terminal's status last changed, in milliseconds since
+# 1970, at or after that second too. The times in the file and the store are
+# whole seconds, the hand-off's cut to the second it was recorded in, so a
+# stop in that same second counts. It has not without the store, a hand-off
+# or the file, with a file that names no terminal or another one, or with
+# one that says anything else. With waits as $6, it has only while that
+# hand-off is a wait, as the hand-offs that park a card are (handoff_park,
+# in handoff.sh): a question, needs-human, or the pr step's wait for the
+# pull request below, pr waiting. card_seen asks so (agents.sh): an agent
+# under way on a step may end its turn while a command it started in the
+# background runs, and Claude Code begins its next turn once that command
+# ends, so its turn has not ended for good.
+#   turn_over <space> <card ID, in upper case> <write-up | build> <terminal> [<ms>] [waits]
 turn_over() {
   local file mark='' at='' term='' ms=${5:-}
   valid_name "$1" && [[ $2 =~ $CARD_RE ]] && [ -n "$4" ] || return 1
@@ -116,28 +132,31 @@ turn_over() {
     *[!0123456789]*) return 1 ;;
     *) [ "$at" -ge "$((ms / 1000))" ] || return 1 ;;
   esac
-  turn_handed "$1" "$2" "$at"
+  turn_handed "$1" "$2" "$at" "${6:-}"
 }
 
 # Whether the time $3, in whole seconds since 1970, is at or after the time
 # of the latest hand-off of the card $2 of the space $1 in the store, cut to
-# the second it was recorded in. It is not without the store or a hand-off.
-# While TURN_HANDED_AT holds a time in whole seconds, that time is taken in
-# place of the store's: ocnus's watch on the merges sets it to the time of
-# the question it answered while it finishes the card's task, since the rows
-# it has just recorded for the merge are its own, not the agent's
-# (merge_record, in merges.sh).
-#   turn_handed <space> <card ID, in upper case> <seconds>
-TURN_HANDED_AT=''
+# the second it was recorded in, but for the merge ocnus's watch recorded:
+# pr done with merged next, and the human's answer it recorded just before
+# it, in the same statement (merge_record, in merges.sh). No turn of the
+# agent's follows those rows, and the watch records them before it ends the
+# agent. It is not without the store or a hand-off. With waits as $4, it is
+# only while that hand-off is a wait, as turn_over says.
+#   turn_handed <space> <card ID, in upper case> <seconds> [waits]
 turn_handed() {
   local since=''
-  if [ -n "$TURN_HANDED_AT" ]; then
-    since=$TURN_HANDED_AT
-  else
-    have_sqlite && [ -f "$STORE" ] || return 1
-    since=$(store "$STORE" "select cast(strftime('%s', at) as integer) from handoffs
-      where space = $(sql_str "$1") and card = $(sql_str "$2") order by id desc limit 1;") || return 1
-  fi
+  have_sqlite && [ -f "$STORE" ] || return 1
+  # With waits, whether that hand-off is a wait, 1 or 0, after its time.
+  since=$(store "$STORE" "select cast(strftime('%s', h.at) as integer)
+      || ' ' || (h.status = 'needs-human' or (h.step = 'pr' and h.status = 'waiting')) from handoffs h
+    where h.space = $(sql_str "$1") and h.card = $(sql_str "$2")
+      and not exists (select 1 from handoffs m where m.space = h.space and m.card = h.card
+        and m.step = 'pr' and m.status = 'done' and m.next = 'merged' and m.at = h.at
+        and (m.id = h.id or (m.id = h.id + 1 and h.step = 'pr' and h.status = 'answered')))
+    order by h.id desc limit 1;") || return 1
+  [ "${4:-}" != waits ] || [ "${since#* }" = 1 ] || return 1
+  since=${since%% *}
   case $since in '' | *[!0123456789]*) return 1 ;; esac
   [ "$3" -ge "$since" ]
 }
