@@ -263,6 +263,29 @@ case_pr_makes_a_change_asked_for_in_the_tab() {
   esac
 }
 
+# Woken to make a change asked for in the tab, or to settle a conflict,
+# right after ocnus's watch had GitHub bring a pull request up to date, the
+# agent takes GitHub's merge into the worktree with `task take` before it
+# changes anything, so that its push goes through without a force. Sections
+# 6 and 8 each open with it, and a refused push runs it once before the
+# agent hands off as failed. Before this change, a push refused for a merge
+# GitHub made ended the step as failed.
+case_pr_takes_the_watchs_update_before_it_changes_anything() {
+  local skill=$REPO/skills/sdlc-pr/SKILL.md n first row
+  for n in 6 8; do
+    first=$(awk -v n="$n" '/^## / { if (on) exit } $0 ~ "^## " n "\\. " { on = 1; next } on && NF { print; exit }' "$skill")
+    case $first in
+      'Before you change anything, run `ocnus task take <space> <card ID>`'*) ;;
+      *) fail "sdlc-pr's section $n does not open with ocnus task take: $first" ;;
+    esac
+  done
+  row=$(grep -F '| The push is refused |' "$skill")
+  case $row in
+    *'`ocnus task take <space> <card ID>` once'*'only when it took a commit'*'Otherwise hand off as `failed`'*) ;;
+    *) fail "sdlc-pr's row for a refused push does not run task take once before it hands off as failed: $row" ;;
+  esac
+}
+
 # Once every pull request has merged, ocnus's watch records the merge,
 # done with merged next, and finishes the task with `task finish`, which
 # closes the agent's tab: the agent records no merge and runs no `task

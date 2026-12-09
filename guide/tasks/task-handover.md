@@ -39,6 +39,10 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   What Git LFS's pre-push hook does is done all the same: before it pushes a commit whose tree has files in Git LFS, ocnus uploads their objects with `git lfs push`, so that the pickup's checkout can download them.
   No wip ref outlives its task: [`task finish`](task-finish.md) deletes it from origin once the card's work has merged, and `task close --task` when it throws a quick card's task away.
   But neither deletes one at a commit that neither the task's branch nor the default branch has, as one a take left, which holds work nothing else does: each leaves it, saying how to look at it and delete it.
+- **While a card in its build phase is in a [stack of slices](stacking-slices.md), each hand-off writes the stack's record in its attachment**, as a handover writes it: the slices of the stack, the slice's own rows of the stacks tables, and the merge of each slice below that has merged.
+  So should this machine be lost, a take of any slice on another machine takes the whole stack, as [taking a stack from a machine that is lost](#taking-a-stack-from-a-machine-that-is-lost) says.
+  A stacked start writes the slice below's attachment too, though the slice below's last hand-off came before it.
+  The record goes once the card is in no stack.
 - **It never fails the hand-off**: what goes wrong, such as a Linear that cannot be asked or a push origin refuses, is a note on stderr, and the attachment keeps what an earlier hand-off left there.
 - **Each write that holds the card puts this machine's label from the `Machine` label group on it**, and takes any other machine's off, and a write at the end of the card's run takes it off, as [the Machine label](machine-label.md) says.
 - **A machine with no name, or no Linear key, writes nothing**, and asks Linear nothing.
@@ -255,7 +259,7 @@ ocnus task handover <space> <card> --tell-agent  # tell the card's agent to stop
   It holds each slice in Linear, records each slice's rows of the stacks tables and adds every slice's hand-offs in one go, with the merge of each slice below that has merged, before any tab opens, deletes each wip ref, opens each slice's tab and wakes ocnus's watch once.
   So no slice there waits on a slice below that has merged, as none did on the machine it came from.
 - **There, `task stack` shows each slice on the same slice below, with the same base and the same slice in each repo**, as on the machine it came from, and ocnus's watch there keeps the stack lined up: a commit pushed to a slice's branch reaches each slice above it at its next pass.
-- **Some of a stack stays as it is, for now**: a rebase that `task restack` has not pushed yet is refused, the slices of the card that have not started stay held by the machine that approved them, and `task pickup --take` refuses a slice of a stack, as [taking a card from a machine that is lost](#taking-a-card-from-a-machine-that-is-lost) says.
+- **Some of a stack stays as it is, for now**: a rebase that `task restack` has not pushed yet is refused, and the slices of the card that have not started stay held by the machine that approved them.
 
 ## Taking a card from a machine that is lost
 
@@ -266,14 +270,32 @@ ocnus task handover <space> <card> --tell-agent  # tell the card's agent to stop
   For a card another machine released, `--take` changes nothing: the pickup is a pickup.
 - **A card approved whose build phase has not started is taken with no task and no tab**, such as a sub-issue held from its approval: it has no task to make again and no agent to carry on.
   The take holds it here and adds its hand-offs, of which a sub-issue held from its approval has none, then says to start it with `task start`, as ocnus's watch here does once it is ready while the chain is on.
-- **It refuses a slice in a [stack of slices](stacking-slices.md)** that the machine it is on has not handed over, stacked on the slice below or with a slice stacked on it, and changes nothing, for now.
-  This machine would have no record of the stack, which only a handover of the stack carries, so neither ocnus's watch nor `task stack` here would know of it.
-  It tells such a slice by the attachment, where each hand-off of a card in its build phase says whether the card is in a stack, and why.
-  A stacked start writes the slice below's attachment too, though the slice below's last hand-off came before it.
+- **A slice in a [stack of slices](stacking-slices.md) is taken with every slice of its stack**, as [taking a stack from a machine that is lost](#taking-a-stack-from-a-machine-that-is-lost) says.
 - **It refuses a card in its build phase whose attachment names none of its task's repos**, and changes nothing, rather than open a session of the write-up phase for it.
   That happens when no hand-off on the machine it came from could push the card's commits to origin, as from a repo with no origin or a worktree on no branch, so there is nothing here to make its task from.
   It says so, and that the card stays on that machine, to be handed over there once that machine is back.
   A card approved whose build phase has not started has no task to name either, and is taken with no task and no tab, as above.
+
+## Taking a stack from a machine that is lost
+
+- **`task pickup <space> <card> --take` of any slice of a [stack of slices](stacking-slices.md) takes every slice of the stack that has not ended**, from the machine that holds it and never released it, as one that is lost.
+  The stack is read from the record each slice's last hand-off on that machine wrote in its attachment: every slice it names, and every slice the records of those name, in turn, so a slice that started after another slice's last hand-off is found all the same.
+  A slice that has ended there is not taken, but its merge, as that machine recorded it, is recorded here, so that no slice here waits on it.
+  It goes on only when each slice is held by that machine, or was picked up here by a take that stopped part way, and the slice given has not ended.
+- **Each slice is taken from its last hand-off on that machine**, as a take of one card takes it, the bottom slice first, all or none, as [picking up a stack](#handing-a-stack-over) does.
+  It makes each slice's task from the commits its last hand-off pushed, holds each slice here in Linear, records each slice's rows of the stacks tables and adds every slice's hand-offs in one go, before any tab opens.
+  So `task stack` here shows each slice on the same slice below, with the same base in each repo, as on the machine it came from, and ocnus's watch here keeps the stack lined up.
+  A rebase that `task restack` had left to settle there comes with its slice's rows, as that machine recorded it.
+- **It takes the slices that machine approved and had not started too**: each open slice of the card the stack was sliced from that the machine holds from its approval, with no repos and an empty log.
+  Each is taken as [a card approved whose build phase has not started](#taking-a-card-from-a-machine-that-is-lost) is: with no task and no tab, to start with `task start`, as ocnus's watch here does once it is ready while the chain is on.
+  A slice another machine holds is left as it is.
+  When Linear cannot say which card the stack was sliced from, or its slices, the stack is taken all the same, with a note that says how to take each such slice alone.
+- **Without `--take`, the pickup refuses a slice of a stack that another machine holds**, saying to hand the stack over there, or to take the whole stack here with `--take`.
+- **It refuses a slice whose attachment says it is in a stack in words alone**, as an ocnus from before stacks could be taken wrote at each hand-off, and changes nothing.
+  No stack can be rebuilt here from those words, so neither ocnus's watch nor `task stack` here would know of it: update ocnus on that machine and record a hand-off there, or hand the stack over there.
+- **Once the machine it was taken from is back, its watch leaves the stack alone**: at each pass it asks Linear about every slice of each stack open there, in the one question it asks about the cards that wait on their merge, and records each slice another machine took as handed over.
+  So it brings no change into any slice, and pushes, moves and wakes nothing for any.
+  Its `task start`, and its chain, at a merge and at its catch-up, see that a slice it approved and had not started was taken, record it as handed over, and start nothing.
 
 ## Picking a card up from Herdr
 
@@ -287,7 +309,7 @@ ocnus task handover <space> <card> --tell-agent  # tell the card's agent to stop
 
 ## The machine a card was taken from
 
-- **The machine a card was taken from sees the new holder in Linear the next time it acts on the card**: when `task resume`, `task answer`, `task restart`, `task handover`, `task new`, `task start` or `task close --detach`, as the card list's Close and the web page's run it, is run for it, when it records a hand-off of it, when the chain would start it, and at each pass of ocnus's watch, which asks Linear once for every card that waits on its merge, and for every stacked slice whose pr step waits for the pull request below to open.
+- **The machine a card was taken from sees the new holder in Linear the next time it acts on the card**: when `task resume`, `task answer`, `task restart`, `task handover`, `task new`, `task start` or `task close --detach`, as the card list's Close and the web page's run it, is run for it, when it records a hand-off of it, when the chain would start it, and at each pass of ocnus's watch, which asks Linear once for every card that waits on its merge, for every stacked slice whose pr step waits for the pull request below to open, and for every slice of a stack open on that machine.
   Each command asks Linear before it does anything, and a hand-off asks once it is recorded.
   It records the card as moved, a row of the card's own, its handover, whose summary names the machine that took it and when, and whose flags name what of it is left here: the task's folder, and in each worktree the commits origin lacks and the changes not committed.
   Then the command stops, saying where the card is now, and from then on this machine leaves the card alone, as it leaves a card it handed over, until it is picked up here again.

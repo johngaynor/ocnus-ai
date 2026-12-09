@@ -28,9 +28,12 @@
 #     createdAt, and the project's repository { rootRef }. Each merge request
 #     on that branch counts, or on any branch when it names none (mr_on).
 #     Each has the fields the query asks for of webUrl, state, conflicts,
-#     mergeStatusEnum, diffHeadSha, targetBranch and headPipeline { status }:
-#     the answer's own, else false, CAN_BE_MERGED, null, the project's
-#     default branch and a RUNNING pipeline. rootRef is what
+#     mergeStatusEnum, detailedMergeStatus, diffHeadSha, targetBranch and
+#     headPipeline { status }: the answer's own, else false, CAN_BE_MERGED,
+#     CONFLICT for one that conflicts and MERGEABLE for any other, null, the
+#     project's default branch and a RUNNING pipeline, so that a merge
+#     request is behind its target branch only where the case says
+#     NEED_REBASE (mr_merge_status). rootRef is what
 #     $TMP/glab/<key>/default says, or main. A call counts once for each
 #     project it names. With $TMP/glab/<key>/N.missing, the project's part of
 #     its Nth call is null, with no error, as GitLab answers for a project it
@@ -41,8 +44,8 @@
 #     glab could not reach the host; with N.signed-out, GitLab refuses
 #     glab's token, and glab says "Invalid token" (glab_signed_out_at).
 #   - `task answer`'s, before it merges: the same, but asking of each merge
-#     request what its merge needs, detailedMergeStatus, as gitlab_ask
-#     makes it with merge. Each then has its iid, from its webUrl; its
+#     request what its merge needs, and squashOnMerge, as gitlab_ask
+#     makes it with merge, which the watch's never asks for. Each then has its iid, from its webUrl; its
 #     detailedMergeStatus, the answer's own (mr_merge_status), else CONFLICT
 #     for one that conflicts and MERGEABLE for any other; its diffHeadSha,
 #     the answer's own, else head-of-<key>-<iid>; and its squashOnMerge, the
@@ -118,6 +121,30 @@
 # request the answer does not have, 404 Not found, and for a host that
 # refuses glab's token, 401 Unauthorized, and is refused for a path that is
 # not URL-encoded. It is logged as it is, with the path as it was sent.
+# With ?include_rebase_in_progress=true after it, as gitlab_update looks at a
+# merge request after its rebase, it answers its rebase_in_progress, false,
+# its merge_error, what came of the last rebase, else null, its
+# source_branch, its sourceBranch, and its sha: the head its branch had
+# before the last rebase, as GitLab's sha lags a rebase until it has
+# refreshed the merge request, which the stand-in never does, else the
+# commit at the head of its branch on the case's bare origin of the repo
+# the project's last part names, $HOME/Dev/<repo>.origin.git, else its
+# diffHeadSha, else null. `glab api --hostname <host> projects/<path,
+# URL-encoded>/repository/branches/<branch, URL-encoded>` answers that
+# branch on that origin, its name and its commit's id, or fails 404 for one
+# the origin does not have.
+# `glab api --hostname <host> --method PUT projects/<path, URL-encoded>/
+# merge_requests/<iid>/rebase` is GitLab's Rebase: on that origin, the merge
+# request's branch is rebased onto its target branch, its targetBranch,
+# else the project's default branch, and pushed with a force, as GitLab
+# rewrites it, and from then on every answer of its project gives the merge
+# request the detailedMergeStatus CI_MUST_PASS, as while its pipeline runs
+# again. It answers 202's
+# {"rebase_in_progress": true}. A rebase that conflicts changes nothing,
+# and leaves GitLab's words for it as the merge request's merge_error. With
+# $TMP/glab/<key>/rebase.err, GitLab refuses it with 403 and that file's
+# words, and changes nothing (glab_rebase_refused). It is logged as it is,
+# after the method.
 # `glab mr diff <iid> --repo https://<host>/<path> --raw`, or an http://
 # URL, prints what $TMP/glab/<key>/<iid>.diff says, and fails without it.
 # Any other command is logged as it is, and fails.
@@ -233,11 +260,18 @@ fi
 
 # glab api projects/<path, URL-encoded>/merge_requests/<iid>: one merge
 # request in REST's shape, from the project's latest answer; 404 for one it
-# does not have, and 401 with no token.
-re='^projects/([^/]+)/merge_requests/([0123456789]+)$'
+# does not have, and 401 with no token. With ?include_rebase_in_progress=true,
+# what came of its rebase too; with --method PUT and /rebase, its rebase.
+re='^projects/([^/]+)/merge_requests/([0123456789]+)(/rebase|[?]include_rebase_in_progress=true)?$'
+method=GET
+if [ "$#" = 4 ] && [ "$1 $2" = 'api --method' ]; then method=$3; set -- api "$4"; fi
 if [ "$#" = 2 ] && [ "$1" = api ] && [[ $2 =~ $re ]]; then
-  enc=${BASH_REMATCH[1]} iid=${BASH_REMATCH[2]} slash=%2F
-  logged "$*"
+  enc=${BASH_REMATCH[1]} iid=${BASH_REMATCH[2]} what=${BASH_REMATCH[3]} slash=%2F
+  if [ "$method" = GET ]; then logged "$*"; else logged "api --method $method $2"; fi
+  case "$method $what" in
+    'GET ' | 'GET ?include_rebase_in_progress=true' | 'PUT /rebase') ;;
+    *) echo "glab stand-in: cannot $method $2" >&2; exit 2 ;;
+  esac
   path=${enc//$slash//}
   [ "$(jq -rn --arg p "$path" '$p | @uri')" = "$enc" ] ||
     { echo "glab stand-in: the project's path is not URL-encoded: $2" >&2; exit 2; }
@@ -246,22 +280,85 @@ if [ "$#" = 2 ] && [ "$1" = api ] && [[ $2 =~ $re ]]; then
     echo 'glab: 401 Unauthorized (HTTP 401)' >&2
     exit 1
   fi
-  mr=$(latest "$(key_of "$host" "$path")" | jq -c --arg u "$web://$host/$path/-/merge_requests/$iid" --argjson iid "$iid" \
-    'first(.[] | select(.webUrl == $u)) // empty
-      | {iid: $iid, web_url: .webUrl, state, merge_commit_sha: (.mergeCommitSha // null),
-         squash_commit_sha: (.squashCommitSha // null)}')
+  key=$(key_of "$host" "$path") url=$web://$host/$path/-/merge_requests/$iid
+  mr=$(latest "$key" | jq -c --arg u "$url" 'first(.[] | select(.webUrl == $u)) // empty')
   if [ -z "$mr" ]; then
     echo '{"message":"404 Not found"}'
     echo 'glab: 404 Not found (HTTP 404)' >&2
     exit 1
   fi
-  printf '%s\n' "$mr"
+  origin=$HOME/Dev/${path##*/}.origin.git
+  branch=$(jq -r '.sourceBranch // empty' <<< "$mr")
+  if [ "$method" = PUT ]; then
+    if [ -f "$TMP/glab/$key/rebase.err" ]; then
+      jq -cn --arg m "$(cat "$TMP/glab/$key/rebase.err")" '{message: $m}'
+      echo "glab: $(cat "$TMP/glab/$key/rebase.err") (HTTP 403)" >&2
+      exit 1
+    fi
+    target=$(jq -r --arg d "$(default_of "$key")" '.targetBranch // $d' <<< "$mr")
+    work=$TMP/glab-rebase
+    rm -rf "$work" "$TMP/glab/$key/$iid.rebase-error"
+    # The head GitLab's diff of the merge request knows, which a rebase does
+    # not move until GitLab has refreshed the merge request after its push:
+    # the stand-in never does, so its sha lags for the rest of the case.
+    git --git-dir="$origin" rev-parse -q --verify "refs/heads/$branch^{commit}" > "$TMP/glab/$key/$iid.sha" 2>/dev/null ||
+      rm -f "$TMP/glab/$key/$iid.sha"
+    git clone -q "$origin" "$work" 2>/dev/null && git -C "$work" checkout -q "$branch" 2>/dev/null ||
+      { echo '{"message":"500 Internal Server Error"}'; echo 'glab: 500 Internal Server Error (HTTP 500)' >&2; exit 1; }
+    if git -C "$work" -c user.name=GitLab -c user.email=noreply@gitlab.com rebase -q "origin/$target" >/dev/null 2>&1; then
+      git -C "$work" push -q -f origin "$branch" 2>/dev/null ||
+        { echo '{"message":"500 Internal Server Error"}'; echo 'glab: 500 Internal Server Error (HTTP 500)' >&2; exit 1; }
+      change "$key" 'map(if .webUrl == $u then .detailedMergeStatus = "CI_MUST_PASS" else . end)' --arg u "$url"
+    else
+      git -C "$work" rebase --abort >/dev/null 2>&1 || true
+      echo 'Rebase failed: Rebase locally, resolve all conflicts, then push the branch.' > "$TMP/glab/$key/$iid.rebase-error"
+    fi
+    rm -rf "$work"
+    echo '{"rebase_in_progress":true}'
+    exit 0
+  fi
+  sha=$(cat "$TMP/glab/$key/$iid.sha" 2>/dev/null) || sha=''
+  [ -n "$sha" ] || [ -z "$branch" ] ||
+    sha=$(git --git-dir="$origin" rev-parse -q --verify "refs/heads/$branch^{commit}" 2>/dev/null) || sha=''
+  jq -c --argjson iid "$iid" --arg sha "$sha" --arg e "$(cat "$TMP/glab/$key/$iid.rebase-error" 2>/dev/null)" \
+    --argjson rebase "$([ -z "$what" ] && echo false || echo true)" \
+    '{iid: $iid, web_url: .webUrl, state, merge_commit_sha: (.mergeCommitSha // null),
+      squash_commit_sha: (.squashCommitSha // null)}
+     + (if $rebase then {rebase_in_progress: false, merge_error: (if $e == "" then null else $e end),
+          source_branch: (.sourceBranch // null),
+          sha: (if $sha != "" then $sha else (.diffHeadSha // null) end)} else {} end)' <<< "$mr"
+  exit 0
+fi
+
+# glab api projects/<path, URL-encoded>/repository/branches/<branch,
+# URL-encoded>: the branch on the case's bare origin of the repo the
+# project's last part names, with the commit at its head, read from the
+# repository itself, as GitLab gives it at once after a push; 404 for a
+# branch it does not have.
+re='^projects/([^/]+)/repository/branches/([^/]+)$'
+if [ "$#" = 2 ] && [ "$1" = api ] && [[ $2 =~ $re ]]; then
+  enc=${BASH_REMATCH[1]} benc=${BASH_REMATCH[2]} slash=%2F
+  logged "$*"
+  path=${enc//$slash//} branch=${benc//$slash//}
+  [ "$(jq -rn --arg p "$path" '$p | @uri')" = "$enc" ] && [ "$(jq -rn --arg b "$branch" '$b | @uri')" = "$benc" ] ||
+    { echo "glab stand-in: the project's path or the branch is not URL-encoded: $2" >&2; exit 2; }
+  if [ -f "$at/signed-out" ]; then
+    echo '{"message":"401 Unauthorized"}'
+    echo 'glab: 401 Unauthorized (HTTP 401)' >&2
+    exit 1
+  fi
+  head=$(git --git-dir="$HOME/Dev/${path##*/}.origin.git" rev-parse -q --verify "refs/heads/$branch^{commit}" 2>/dev/null) || {
+    echo '{"message":"404 Branch Not Found"}'
+    echo 'glab: 404 Branch Not Found (HTTP 404)' >&2
+    exit 1
+  }
+  jq -cn --arg b "$branch" --arg h "$head" '{name: $b, commit: {id: $h}}'
   exit 0
 fi
 
 if [ "${1:-} ${2:-}" != 'api graphql' ]; then
   logged "$*"
-  echo "glab stand-in: answers only glab api graphql, glab api user, glab api version, glab api projects/<path>/merge_requests/<iid> and glab mr diff, not: $*" >&2
+  echo "glab stand-in: answers only glab api graphql, glab api user, glab api version, glab api projects/<path>/merge_requests/<iid>, its rebase, glab api projects/<path>/repository/branches/<branch> and glab mr diff, not: $*" >&2
   exit 2
 fi
 
@@ -416,9 +513,10 @@ while [[ $rest =~ $re ]]; do
 done
 if [ "${#aliases[@]}" -gt 0 ]; then
   # `task answer`'s question, before it merges, asks what GitLab says of
-  # merging each merge request.
+  # merging each merge request, and whether GitLab squashes it: the watch's
+  # asks for its detailedMergeStatus too, but never for squashOnMerge.
   merging=false log=graphql
-  case $query in *detailedMergeStatus*) merging=true log='graphql mergeable' ;; esac
+  case $query in *squashOnMerge*) merging=true log='graphql mergeable' ;; esac
   for ((i = 0; i < ${#aliases[@]}; i++)); do log="$log ${paths[i]}:${branches[i]}"; done
   logged "$log"
   host_refuses
@@ -643,7 +741,7 @@ glab_reset_calls() { rm -f "$TMP/glab-calls.log" "$TMP/glab-queries.log"; }
 # Forget every call to glab, and every answer given so far, for another pass
 # in the same case.
 glab_reset() {
-  rm -rf "$TMP/glab" "$TMP/glab-calls.log" "$TMP/glab-queries.log"
+  rm -rf "$TMP/glab" "$TMP/glab-rebase" "$TMP/glab-calls.log" "$TMP/glab-queries.log"
   mkdir -p "$TMP/glab"
 }
 
@@ -701,6 +799,13 @@ glab_merge_async() { mkdir -p "$TMP/glab/$1"; printf '%s\n' "${2:-1}" > "$TMP/gl
 # mergeError.
 #   glab_merge_fails <key> <GitLab's words>
 glab_merge_fails() { mkdir -p "$TMP/glab/$1"; printf '%s\n' "$2" > "$TMP/glab/$1/merge.fails"; }
+
+# GitLab refuses to rebase any merge request of the project of the key $1,
+# with 403 and the words $2, as for a token that may not push to its branch.
+#   glab_rebase_refused <key> <GitLab's words>
+glab_rebase_refused() { mkdir -p "$TMP/glab/$1"; printf '%s\n' "$2" > "$TMP/glab/$1/rebase.err"; }
+# The rebases asked of GitLab, a line each: the call's path.
+glab_rebases() { glab_calls | sed -n 's/^.*api --method PUT \(.*\/rebase\)$/\1/p'; }
 
 # A push reaches the merge request of the project of the key $1 after GitLab
 # is asked about it and before it is merged: its head commit is $2 by then.
