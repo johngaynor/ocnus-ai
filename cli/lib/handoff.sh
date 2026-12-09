@@ -826,10 +826,11 @@ log_read() {
 }
 
 # The steps a card can stand on, in the order a card goes through them: the
-# eight that the Step counts section in Herdr lists, and the card list draws
-# a box for. merged is not one of them: a card whose pull requests have
-# merged stands on no step.
-COUNT_STEPS='define plan breakdown start refresh build review pr'
+# nine that the Step counts section in Herdr lists, and the card list draws
+# a box for, research first, in front of define, since a card that is
+# researched is researched before it is defined. merged is not one of them:
+# a card whose pull requests have merged stands on no step.
+COUNT_STEPS='research define plan breakdown start refresh build review pr'
 
 # SQL for the step a card stands on, from the columns of its latest hand-off:
 # the step that comes next when that hand-off is done, with setup, start's
@@ -1016,7 +1017,7 @@ cards_sql() {
 # plain list says after where the card stands, as `, out of date`;
 # the card it is built on, below, the slice below a stacked slice and null
 # for any other card (stack_below_sql, in stack.sh), which the card list
-# draws its row under; and then counts: the eight steps in order, each with
+# draws its row under; and then counts: the nine steps in order, each with
 # how many cards stand on it, a mark for each card and its text (counts_sql).
 # With all 1, as `task log --all` lists the space: each card's line starts
 # with the space's name, and with no card it prints nothing.
