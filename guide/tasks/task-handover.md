@@ -114,7 +114,7 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   Then the command stops, saying where the card is now, and from then on this machine leaves the card alone, as it leaves a card it handed over, until it is picked up here again.
 - **A machine named in the attachment took the card from here only when the attachment shows it**: it says the card came from this machine, or its log holds a hand-off this machine recorded, which a take carries.
   When a new run takes over a run that has ended, the attachment keeps the machines the card was taken from, so that each of them still sees that the card was taken from it, though the new run's log holds none of its hand-offs.
-  A handover keeps them too, with the machine the card came from.
+  A handover keeps them too, with the machine the card came from, and a handover over another machine's run that has ended takes the card over from it as a hand-off would.
   A card another machine holds that it took nothing from here, as one that machine wrote up while this one never held it in Linear, is left alone with nothing recorded: the command stops, saying how to go on with the card here, by a handover there and a pickup here.
   Ocnus's watch leaves such a card out of its pass, with a note, and asks again at the next.
 - **A run of the card that has ended on another machine holds it for no machine**: its attachment says its work has merged there, or that it was closed.

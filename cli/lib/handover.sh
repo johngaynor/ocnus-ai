@@ -401,11 +401,13 @@ wip_drop() {
 # by this machine, read it back, record the card's handover row, and throw a
 # research or build card's task away. The attachment it writes keeps the
 # machines the card was taken from, its from and its taken, as the last
-# check read them, so that each of them still sees it was taken from there
-# (holder_took, in linear-holder.sh).
+# check that could read them found them, so that each of them still sees
+# it was taken from there (holder_took, in linear-holder.sh). Over another
+# machine's run that has ended, the handover takes the card over from it,
+# as a hand-off would (HOLDER_TAKE_OVER).
 task_handover() {
   local name=${1:-} card=${2:-} dir me low step='' status='' next='' kind='' at log meta back
-  local repos='[]' i=0 f='' branch='' wip='' on='' old=''
+  local repos='[]' i=0 f='' branch='' wip='' on='' old='' over=false
   [ "$#" -le 2 ] || die "$HANDOVER_USAGE"
   dir=$(space_dir "$name")
   card=$(handoff_card "$name" "$card" handover) || exit 1
@@ -435,6 +437,7 @@ task_handover() {
   # it would write over its hold. It is recorded as handed over here, and
   # nothing is put away, pushed or written (linear-holder.sh).
   holder_check "$name" "$card" || die "$HOLDER_WHY Nothing was handed over."
+  old=$HOLDER_META
 
   say "Handing $card over from $me"
   # The session goes as task close puts it away, in the foreground: it waits
@@ -468,7 +471,11 @@ task_handover() {
   # Another machine may have taken it while the turn ended.
   holder_check "$name" "$card" ||
     die "$HOLDER_WHY It was taken while its agent's turn ended: its $kind session was put away, as said above, but nothing was pushed or written in Linear."
-  old=$HOLDER_META
+  # The first check's attachment, should Linear not answer this one.
+  [ -z "$HOLDER_META" ] || old=$HOLDER_META
+  if [ -n "$old" ] && [ "$(jq -r '.machine // ""' <<< "$old" 2>/dev/null)" != "$me" ] && holder_ended "$old"; then
+    over=true
+  fi
 
   # A build card's commits go to origin, under refs/ocnus/wip/<branch>,
   # never under the branch's own name, which the pr step pushes. Each repo of
@@ -507,8 +514,9 @@ task_handover() {
   log=$(log_export "$name" "$card" "$me") && [ -n "$log" ] ||
     die "could not read $card's hand-offs in $STORE, so $card was not handed over. Its $kind session was put away, as said above, and nothing was written in Linear: run this again."
   meta=$(jq -cn --arg machine "$me" --arg at "$at" --arg step "$step" --arg status "$status" --arg next "$next" \
-    --arg log "$log" --argjson repos "$repos" --argjson old "${old:-null}" '
-    ($old | if type == "object" then {from, taken} | with_entries(select(.value != null)) else {} end)
+    --arg log "$log" --argjson repos "$repos" --argjson old "${old:-null}" --argjson over "$over" "$HOLDER_TAKE_OVER"'
+    ($old | if type != "object" then {} elif $over then take_over($machine) else . end
+      | {from, taken} | with_entries(select(.value != null)))
       + {machine: $machine, released: true, at: $at, step: $step, status: $status,
       next: (if $next == "" then null else $next end), repos: $repos, log: $log}') ||
     die "could not put $card's attachment together, so $card was not handed over. Its $kind session was put away, as said above: run this again."

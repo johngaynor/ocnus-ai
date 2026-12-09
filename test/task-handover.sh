@@ -1459,3 +1459,61 @@ case_a_handover_after_a_takeover_keeps_the_machines_the_card_was_taken_from() {
     fail "A did not record the card as handed over: $(a_q "select step, status from handoffs where card = 'ABC-122'")"
   [ -z "$(attachments_sent)" ] || fail "A's resume wrote in Linear: $(attachments_sent)"
 }
+
+# A handover over another machine's run that has ended takes the card over,
+# as a hand-off would: A has a run of ABC-122 of its own and never wrote the
+# attachment, C holds the card, B takes it from C and records its merge, and
+# A hands the card over. The attachment then names mac-c in taken, not as
+# where it came from. So once D has picked it up and its run has ended too,
+# C's stale hand-off records the card as handed over, and writes nothing in
+# Linear.
+case_a_handover_over_an_ended_run_keeps_the_machines_the_card_was_taken_from() {
+  handover_demo
+  local out
+  tab_closed
+  another_machine c
+  printf 'step: define\nstatus: done\nnext: plan\nsummary: Wrote it up on C.\n' | as_c task handoff demo ABC-122 >/dev/null 2>&1 ||
+    fail "C's hand-off exited non-zero"
+  as_b task pickup demo ABC-122 --take >/dev/null 2>&1 || fail "B's take exited non-zero"
+  printf 'step: pr\nstatus: done\nnext: merged\nsummary: Merged on GitHub.\n' | as_b task handoff demo ABC-122 >/dev/null 2>&1 ||
+    fail "B's merge exited non-zero"
+  [ "$(jq -c '[.machine, .from, .next]' <<< "$(kept)")" = '["mac-b","mac-c","merged"]' ] ||
+    fail "B's run of the card it took from mac-c did not end: $(kept)"
+  out=$("$E" task handover demo ABC-122 2>&1) || fail "A's handover exited non-zero: $out"
+  [ "$(jq -c '[.machine, .released, .taken, has("from")]' <<< "$(kept)")" = '["mac-a",true,["mac-c"],false]' ] ||
+    fail "A's handover did not take the card over, keeping mac-c as a machine it was taken from: $(kept)"
+  another_machine d
+  as_d task pickup demo ABC-122 >/dev/null 2>&1 || fail "D's pickup exited non-zero"
+  printf 'step: pr\nstatus: done\nnext: merged\nsummary: Merged on GitHub.\n' | as_d task handoff demo ABC-122 >/dev/null 2>&1 ||
+    fail "D's merge exited non-zero"
+  [ "$(jq -c '[.machine, .from, .taken, .next]' <<< "$(kept)")" = '["mac-d","mac-a",["mac-c"],"merged"]' ] ||
+    fail "D's pickup and merge did not keep mac-c as a machine the card was taken from: $(kept)"
+  rm -f "$TMP/curl-calls.log"
+  out=$(printf 'step: plan\nstatus: done\nnext: breakdown\nsummary: Wrote the Plan on C.\n' | as_c task handoff demo ABC-122 2>&1) ||
+    fail "C's hand-off exited non-zero: $out"
+  [ "$(sqlite3 -init /dev/null -batch "$TMP/c/ocnus.db" "select step || ' ' || status from handoffs where card = 'ABC-122' order by id desc limit 1" 2>&1)" = 'handover done' ] ||
+    fail "C did not record the card as handed over: $out"
+  [ -z "$(attachments_sent)" ] || fail "C's stale hand-off wrote in Linear: $(attachments_sent)"
+}
+
+# A handover whose second check gets no answer from Linear keeps what the
+# first check read: C hands over the card it took over, Linear fails the
+# second read of its attachment, and the attachment it writes still names
+# mac-a in taken, so A's resume says mac-c has the card and records it as
+# handed over.
+case_a_handover_keeps_the_first_checks_attachment_when_the_second_gets_no_answer() {
+  taken_over_demo
+  local out
+  linear_afresh
+  echo '{"errors":[{"message":"Linear is down for maintenance"}]}' > "$TMP/linear/2.json"
+  out=$(as_c task handover demo ABC-122 2>&1) || fail "C's handover exited non-zero: $out"
+  case $out in *'could not ask Linear who holds ABC-122'*) ;; *) fail "C's handover did not note that Linear did not answer: $out" ;; esac
+  rm -f "$TMP/linear/2.json"
+  [ "$(jq -c '[.machine, .released, .taken]' <<< "$(kept)")" = '["mac-c",true,["mac-a"]]' ] ||
+    fail "C's handover did not keep mac-a as a machine the card was taken from: $(kept)"
+  out=$("$E" task resume demo ABC-122 2>&1) && fail "A's resume exited zero once mac-c released the card: $out"
+  case $out in
+    *'ABC-122 was taken by mac-c at '*', and Linear has it released by mac-c now'*'Nothing was resumed.') ;;
+    *) fail "A's resume did not say mac-c has the card: $out" ;;
+  esac
+}

@@ -291,6 +291,21 @@ holder_elsewhere() {
   fi
 }
 
+# The jq of a run that takes the card over from one that has ended, on the
+# ended run's metadata, for the machine $machine that takes it over: it
+# comes from nowhere, but keeps the machines the card was taken from, in
+# taken, without repeats. They are each that holder_took counts, by its
+# from, its taken and the origins of its log's rows, but the machine whose
+# run ended, which gave the card up when its run ended, and the one that
+# takes it over, which holds it now. Both holder_sync and task_handover
+# (handover.sh) take a card over so.
+HOLDER_TAKE_OVER='def take_over($machine):
+  .machine as $ended
+  | ((.taken // [] | if type == "array" then . else [] end) + [.from]
+      + ((.log // "[]") | (fromjson? // []) | if type == "array" then map(objects | .origin) else [] end)
+    | map(select(type == "string" and length > 0 and . != $machine and . != $ended)) | unique) as $taken
+  | del(.from, .taken) + (if $taken == [] then {} else {taken: $taken} end);'
+
 # Bring the card's attachment up to date once a row of it is recorded here:
 # held by this machine, at the card's latest hand-off, with its whole log
 # (log_export), and in the build phase with each repo of its task, its
@@ -380,20 +395,11 @@ holder_sync() {
     fi
   fi
   at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  # A run that took the card over from one that ended comes from nowhere,
-  # but keeps the machines the card was taken from, in taken, without
-  # repeats: each that holder_took would count, from its from, its taken
-  # and the origins of its log, but the machine whose run ended and this
-  # one.
+  # A run that took the card over from one that ended (HOLDER_TAKE_OVER).
   if ! meta=$(jq -cn --argjson old "${old:-null}" --arg machine "$me" --arg at "$at" --arg step "$step" \
       --arg status "$status" --arg next "$next" --argjson repos "$repos" --arg log "$log" --argjson claim "$claim" '
-      ($old // {} | if $claim then
-          .machine as $ended
-          | ((.taken // [] | if type == "array" then . else [] end) + [.from]
-              + ((.log // "[]") | (fromjson? // []) | if type == "array" then map(objects | .origin) else [] end)
-            | map(select(type == "string" and length > 0 and . != $machine and . != $ended)) | unique) as $taken
-          | del(.from, .taken) + (if $taken == [] then {} else {taken: $taken} end)
-        else . end) + {machine: $machine, released: false, at: $at, step: $step, status: $status,
+      '"$HOLDER_TAKE_OVER"'
+      ($old // {} | if $claim then take_over($machine) else . end) + {machine: $machine, released: false, at: $at, step: $step, status: $status,
         next: (if $next == "" then null else $next end), repos: $repos, log: $log}' 2>/dev/null); then
     holder_note "could not put $card's attachment together, so it was not brought up to date in Linear."
     return 0
