@@ -50,6 +50,7 @@ These need the whole suite: `test/run.sh`, a file in `test/helpers/`, `cli/ocnus
 The CLI is `cli/ocnus`, which sets the paths and sources every file in `cli/lib/`, so a new file there needs no change to it.
 None of those files may run code as it loads that needs another of them loaded first: `case_each_lib_loads_alone` in `test/install.sh` fails, naming the file, until none does.
 A test case is a function in its area's file whose name starts with `case_`, which `test/run.sh` finds by its name, so a new case needs no line but its own.
+Cases that differ only in an input, such as a step name, a command or a bad value, are one case that loops over its inputs, as `case_task_new_refuses_a_bad_card` in `test/task-new.sh` does.
 Any other function in an area's file is a helper, and a run refuses to start, naming it, while nothing in `test/` uses it.
 A new test area is a new file in `test/`, which `test/run.sh` finds by itself.
 The helpers every case has are in `test/helpers/`, a file for each concern, which `test/run.sh` sources for every case, so a new file there needs no change to it, and none of them is an area.
