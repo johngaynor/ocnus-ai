@@ -353,9 +353,12 @@ HOLDER_TAKE_OVER='def take_over($machine):
 # task handover do too (handover.sh). Nor does it write
 # when this machine released the card, nor when the attachment's log has
 # hand-offs this machine lacks, as once a pickup here stopped part way: the
-# write would lose them. It never fails: each thing that goes wrong is a
-# note on stderr, and a machine with no name or no key (holder_on) asks
-# Linear nothing.
+# write would lose them. Once it has written the attachment, the card's
+# Machine label follows it (holder_label, in linear-machine.sh): this
+# machine's, or none once the row written ends the card's run, done with
+# merged next. It never fails: each thing that goes wrong is a note on
+# stderr, and a machine with no name or no key (holder_on) asks Linear
+# nothing.
 #   holder_sync <space> <card ID, in upper case> [--new]
 holder_sync() {
   local name=$1 card=$2 new=0 me old='' holder='' released='' n row step='' status='' next='' log at meta said
@@ -433,8 +436,17 @@ holder_sync() {
     holder_note "could not put $card's attachment together, so it was not brought up to date in Linear."
     return 0
   fi
-  said=$(holder_write "$card" "$meta" 2>&1) ||
+  if ! said=$(holder_write "$card" "$meta" 2>&1); then
     holder_note "could not write $card's attachment in Linear, so it holds the card as an earlier hand-off left it: $(first_sentence "$said")."
+    return 0
+  fi
+  # The card's Machine label follows the attachment: this machine's while it
+  # holds the card, and none once the card's run has ended (linear-machine.sh).
+  if [ "$status $next" = 'done merged' ]; then
+    holder_label "$card" off
+  else
+    holder_label "$card" on
+  fi
   return 0
 }
 
@@ -450,8 +462,9 @@ holder_sync() {
 # (holder_sync --new). One question reads the card's sub-issues
 # (linear_read), one their attachments (holder_read_many), and one more
 # writes each that is open, neither completed nor canceled, and has none
-# (holder_write). One with an attachment, this machine's or another's, is
-# left as it is. Each sub-issue left without this machine's hold, as when
+# (holder_write), then puts this machine's Machine label on it
+# (holder_label, in linear-machine.sh). One with an attachment, this
+# machine's or another's, is left as it is. Each sub-issue left without this machine's hold, as when
 # Linear cannot be asked or refuses the write, or when another machine
 # holds it or released it there, is a note on stderr and a part of
 # HOLDER_UNHELD, `; ` between them, for the row's flags. It never fails, and
@@ -496,8 +509,11 @@ holder_approve() {
     at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     meta=$(jq -cn --arg machine "$me" --arg at "$at" '{machine: $machine, released: false, at: $at,
       step: "breakdown", status: "done", next: "start", repos: [], log: "[]"}')
-    said=$(holder_write "$sub" "$meta" 2>&1) ||
+    if said=$(holder_write "$sub" "$meta" 2>&1); then
+      holder_label "$sub" on
+    else
       holder_unheld "$sub was not held for $me in Linear: its attachment could not be written: $(first_sentence "$said")"
+    fi
   done
   return 0
 }
@@ -780,8 +796,9 @@ holder_moved() {
 # worktree's name, its wip ref or its default branch has it, or the
 # attachment names it for that repo: the machine that took the card took it
 # from there. Origin is asked with ls-remote alone, and a commit there that
-# is not here counts as none, so the count errs on the side of more. Nothing
-# when the card has no task here.
+# is not here counts as none, so the count errs on the side of more. git
+# status takes no optional locks, so that the worktree's index is left as it
+# was. Nothing when the card has no task here.
 #   holder_left <space> <card ID, in upper case> <the attachment's metadata>
 holder_left() {
   local name=$1 card=$2 meta=$3 dir tdir f repo branch head base out t list count dirty text='' part
@@ -816,7 +833,7 @@ holder_left() {
           fi
         fi
       fi
-      dirty=$(git -C "$f" status --porcelain --untracked-files=all 2>/dev/null) || dirty=''
+      dirty=$(GIT_OPTIONAL_LOCKS=0 git -C "$f" status --porcelain --untracked-files=all 2>/dev/null) || dirty=''
       [ -z "$dirty" ] || part="${part:+$part, and }changes not committed"
       [ -z "$part" ] || text="$text ${f##*/} has $part."
     done

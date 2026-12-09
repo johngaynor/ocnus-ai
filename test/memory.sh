@@ -208,13 +208,89 @@ case_memory_without_a_reading_gives_a_reason() {
     fail "main.js does not draw the reason on one line, in the colour the CPU mod draws its error in"
 }
 
+# What `top -l 1 -pid <pid> -stats pid,mem` prints, given the pid, $1, and
+# its MEM, $2: top's summary, then its header and the line for the pid.
+top_out() {
+  printf '%s\n' 'Processes: 809 total, 6 running, 803 sleeping, 4932 threads ' '2026/12/09 08:58:20' \
+    'Load Avg: 28.38, 26.28, 24.58 ' 'PhysMem: 29G used (3495M wired, 584M compressor), 6907M unused.' '' \
+    'PID    MEM  ' "$1  $2  "
+}
+
+# The checks that print, for each line of top's output in the env's
+# MEM_TOPS, a line each, what topBytes reads in it for the pid in ps's
+# output, then whether that has run away and the warning, if any.
+FSEVENTSD_JS='const pid = fseventsdPid(process.env.MEM_PS);
+for (const top of JSON.parse(process.env.MEM_TOPS)) {
+  const bytes = topBytes(top, pid);
+  console.log(bytes, runaway(bytes), JSON.stringify(warning(bytes)));
+}'
+
+# fseventsd_js <ps> <top>...: what FSEVENTSD_JS prints for the tops given.
+fseventsd_js() {
+  local ps=$1 tops
+  shift
+  tops=$(jq -cn '$ARGS.positional' --args "$@")
+  MEM_TOPS=$tops reading_js '' '' "$ps" '' "$FSEVENTSD_JS"
+}
+
+# The ps the mod reads, with fseventsd as pid 322.
+PS_FSEVENTSD="$PS_OUT
+  322 fseventsd"
+
+# Once fseventsd, macOS's file-event daemon, holds more than a GB, compressed
+# memory included, which top's MEM counts, the mod warns: the warning names
+# fseventsd, gives what it holds in GB to one decimal and gives the command
+# that frees it. top writes MEM in B, K, M or G, with a + or - after it when
+# the process grew or shrank. The pid is the one ps lists as fseventsd.
+case_memory_warns_when_fseventsd_runs_away() {
+  local out want
+  out=$(fseventsd_js "$PS_FSEVENTSD" "$(top_out 322 4176K)" "$(top_out 322 1023M)" "$(top_out 322 1025M)" \
+    "$(top_out 322 3.2G+)" "$(top_out 322 20G)" "$(top_out 322 '21.1G-')" "$(top_out 322 512B)") || { fail "$out"; return; }
+  want='4276224 false null
+1072693248 false null
+1074790400 true ["fseventsd holds 1.0 GB","free it: sudo killall fseventsd"]
+3435973837 true ["fseventsd holds 3.2 GB","free it: sudo killall fseventsd"]
+21474836480 true ["fseventsd holds 20.0 GB","free it: sudo killall fseventsd"]
+22655952486 true ["fseventsd holds 21.1 GB","free it: sudo killall fseventsd"]
+512 false null'
+  [ "$out" = "$want" ] || fail "top's MEM for fseventsd is not read as wanted (< wanted, > read):
+$(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
+}
+
+# While fseventsd holds a GB or less, as after a restart, there is no
+# warning, and none when what it holds cannot be read: top printed nothing,
+# printed no line for its pid, or ps lists no fseventsd. What fseventsd holds
+# is no part of the reading, so its figures are as before.
+case_memory_no_warning_while_fseventsd_is_well_or_unread() {
+  local out want
+  out=$(fseventsd_js "$PS_FSEVENTSD" "$(top_out 322 1024M)" "$(top_out 322 1G)" "$(top_out 322 4M)" '' \
+    "$(top_out 323 20G)" "$(top_out 322 '')") || { fail "$out"; return; }
+  want='1073741824 false null
+1073741824 false null
+4194304 false null
+null false null
+null false null
+null false null'
+  [ "$out" = "$want" ] || fail "fseventsd at a GB or less, or unread, gave a warning (< wanted, > read):
+$(diff <(printf '%s\n' "$want") <(printf '%s\n' "$out"))"
+  out=$(fseventsd_js "$PS_OUT" "$(top_out 322 20G)") || { fail "$out"; return; }
+  [ "$out" = 'null false null' ] || fail "with no fseventsd in ps, top's line for another pid gave: $out"
+  out=$(reading_js "$(sysctl_out "$GB16" 1 512.00M)" "$(vm_out)" "$PS_FSEVENTSD" "$FOOT_OUT" 'console.log(JSON.stringify(r));') ||
+    { fail "$out"; return; }
+  [ "$out" = "{\"total\":$GB16,\"used\":2556690432,\"pressure\":\"normal\",\"swap\":536870912,\"claude\":1677721600}" ] ||
+    fail "a ps that lists fseventsd changed the reading: $out"
+}
+
 # --- what it runs -----------------------------------------------------------
 
 # The mod reads macOS itself, so it shows the same whether recording is on or
-# off: its code runs sysctl, vm_stat, ps and perl, each by its full path, and
-# nothing else, and it names nothing of ocnus's or of the recorder's. Neither
-# top nor footprint, which read the footprints too, is run, since either
-# costs several times the CPU a reading may take. reading.js imports
+# off: its code runs sysctl, vm_stat, ps, perl and top, each by its full path,
+# and nothing else, and it names nothing of ocnus's or of the recorder's. The
+# claude processes' footprints are read with perl, not top or footprint,
+# since either costs several times the CPU a reading may take. top is run
+# once, for fseventsd alone, since perl may not read a root process's
+# footprint and footprint needs root, and only every 30 seconds
+# (case_memory_reads_fseventsd_with_top_every_30_seconds). reading.js imports
 # nothing, which is what lets node run it here.
 case_memory_mod_reads_macos_alone() {
   local f code runs want from
@@ -223,8 +299,8 @@ case_memory_mod_reads_macos_alone() {
   done
   code=$(memory_code main.js reading.js)
   runs=$(grep -o 'exec([^,)]*' <<< "$code" | LC_ALL=C sort | tr '\n' ' ')
-  [ "$runs" = 'exec("/bin/ps" exec("/usr/bin/perl" exec("/usr/bin/vm_stat" exec("/usr/sbin/sysctl" ' ] ||
-    fail "the mod does not run sysctl, vm_stat, ps and perl alone, once each: $runs"
+  [ "$runs" = 'exec("/bin/ps" exec("/usr/bin/perl" exec("/usr/bin/top" exec("/usr/bin/vm_stat" exec("/usr/sbin/sysctl" ' ] ||
+    fail "the mod does not run sysctl, vm_stat, ps, perl and top alone, once each: $runs"
   for want in '"hw.memsize", "kern.memorystatus_vm_pressure_level", "vm.swapusage"' '"-axc", "-o", "pid=,comm="'; do
     grep -qF -- "$want" "$MEMORY/main.js" || fail "main.js does not ask for: $want"
   done
@@ -239,13 +315,42 @@ case_memory_mod_reads_macos_alone() {
     fail "reading.js imports something, or reads the process it runs in, so node cannot run it as Herdr does"
 }
 
+# The mod reads what fseventsd holds with top, the one tool that reads
+# another user's process's footprint without root, for the pid ps lists as
+# fseventsd. top costs about 0.6 s of CPU, so it runs once every 30 seconds,
+# one at a time, and none while nobody can see the window, which still warns
+# within a minute. Under herdr-app check, the mod draws the warning face too,
+# from a sample over a GB.
+case_memory_reads_fseventsd_with_top_every_30_seconds() {
+  local f=$MEMORY/main.js want watch
+  [ -f "$f" ] || { fail "there is no herdr/mods/memory/main.js"; return; }
+  for want in 'const TOP_MS = 30000;' 'cx.timer.every(TOP_MS, ' 'fseventsdPid(ps)' \
+    'exec("/usr/bin/top", ["-l", "1", "-pid", pid, "-stats", "pid,mem"], { timeout: TIMEOUT_MS })' \
+    'topBytes(top, pid)' 'warning(fseventsd)'; do
+    grep -qF -- "$want" "$f" || fail "main.js does not have: $want"
+  done
+  # The method that runs top: from its line to the next method's.
+  watch=$(awk '/^  watch\(cx\) \{/{ on = 1 } on { print } on && /^  \}$/{ exit }' "$f")
+  [ -n "$watch" ] || { fail "main.js has no watch(cx) method, which runs top"; return; }
+  for want in 'window()?.visible === false' 'this.watching' '/usr/bin/top'; do
+    case $watch in *"$want"*) ;; *) fail "main.js's watch(cx) does not have: $want" ;; esac
+  done
+  grep -qE '^const FSEVENTSD_SAMPLE = [0-9.]+ \* GB;' "$f" ||
+    fail "main.js has no FSEVENTSD_SAMPLE in GB, for the warning face herdr-app check draws"
+  grep -qF 'FSEVENTSD_SAMPLE, "runaway")' "$f" ||
+    fail "main.js does not draw the warning face from FSEVENTSD_SAMPLE under checking()"
+}
+
 # --- the docs ---------------------------------------------------------------
 
 # herdr/README.md's What's here has a row for the mod, which links to its
 # docs file, and that file says which processes count as claude, that the
 # figure is their footprint, with compressed and swapped memory, and not
-# their resident memory, and that it is for macOS only. The default layout's docs file names the mod. The
-# sentence on Linux in guide/what-is-still-off.md names it with the CPU mod.
+# their resident memory, and that it is for macOS only. It also says when
+# the mod warns, past 1 GB of fseventsd's, what the warning says, the
+# command that frees it, and that the mod reads it with top. The default
+# layout's docs file names the mod. The sentence on Linux in
+# guide/what-is-still-off.md names it with the CPU mod.
 # A sentence may wrap onto the next line, so each docs file is read as one.
 case_readmes_describe_the_memory_mod() {
   local f=$ROOT/herdr/guide/mods/memory.md text
@@ -262,8 +367,30 @@ case_readmes_describe_the_memory_mod() {
   case $text in *[Rr]esident*) fail "herdr/guide/mods/memory.md still speaks of resident memory" ;; esac
   case $text in *'`perl`'*) ;; *) fail "herdr/guide/mods/memory.md does not name perl among what the mod reads" ;; esac
   case $text in *'macOS only'*) ;; *) fail "herdr/guide/mods/memory.md does not say it is for macOS only" ;; esac
+  for want in 'more than 1 GB' '`fseventsd`' '`fseventsd holds 20.1 GB`' '`free it: sudo killall fseventsd`' \
+    '`top` every 30 seconds' '(../../../guide/file-events.md)'; do
+    case $text in *"$want"*) ;; *) fail "herdr/guide/mods/memory.md does not say when the mod warns, missing: $want" ;; esac
+  done
   text=$(tr '\n' ' ' < "$ROOT/herdr/guide/layouts/default.md")
   case $text in *'the Memory mod'*) ;; *) fail "herdr/guide/layouts/default.md does not name the Memory mod" ;; esac
   grep -qE 'On +Linux, .{0,200}the Memory mod' <<< "$(tr '\n' ' ' < "$ROOT/guide/what-is-still-off.md")" ||
     fail "guide/what-is-still-off.md's sentence on Linux does not name the Memory mod"
+}
+
+# guide/file-events.md is for anyone running ocnus on a Mac, and the README's
+# Status group links it. It says what heavy file churn, such as the test
+# runs, does to fseventsd, how to see it, by the Memory mod's warning, top or
+# its log line, that sudo killall fseventsd frees the memory, and that a
+# watchdog running as root can do the restart unattended. test/docs.sh checks
+# it is written one sentence per line, and its line in the index.
+case_guide_says_how_to_recover_fseventsd() {
+  local f=$ROOT/guide/file-events.md text status want
+  [ -f "$f" ] || { fail "there is no guide/file-events.md"; return; }
+  status=$(awk '/^## /{ on = ($0 == "## Status") } on' "$ROOT/README.md")
+  grep -qF "](guide/file-events.md)" <<< "$status" || fail "README.md's Status group does not link guide/file-events.md"
+  text=$(tr '\n' ' ' < "$f")
+  for want in 'on a Mac' 'test runs' 'Memory mod shows a warning' '`top -l 1 -pid' \
+    '`event table has grown too large`' '`sudo killall fseventsd` frees the memory' 'watchdog running as root'; do
+    case $text in *"$want"*) ;; *) fail "guide/file-events.md does not say: $want" ;; esac
+  done
 }

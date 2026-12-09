@@ -1,0 +1,32 @@
+# The turn files the turn hooks write (cli/lib/turns.sh), and the command
+# line of a claude given those hooks, as hc shows it. Sourced by test/run.sh.
+
+# The turn file of the card $2 of the space $1 in the phase $3, which the
+# turn hooks write and `task close` reads (turns.sh).
+#   turn_file <space> <card> <phase>
+turn_file() { printf '%s' "$HOME/.config/ocnus/turns/$1/$2.$3"; }
+
+# Write the turn file of the card $1 of demo in the phase $2 as cli/turn-mark
+# writes it from the terminal $4, with the mark $3, start, go or stop, made
+# $5 seconds before now, or now when it is not given.
+#   turn_at <card> <phase> <start | go | stop> <terminal> [<seconds ago>]
+turn_at() {
+  mkdir -p "$HOME/.config/ocnus/turns/demo"
+  printf '%s %s %s\n' "$3" "$(($(date +%s) - ${5:-0}))" "$4" > "$(turn_file demo "$1" "$2")"
+}
+
+# The arguments of a claude that `task new` or `task build` started for the
+# card $1 of demo in the phase $2, as one JSON list, as hc gives a
+# terminal's foreground: its --settings= carries the turn hooks for that
+# card and phase as turn_hooks writes them, each running the case's copy of
+# cli/turn-mark with its mark and the card's turn file.
+#   turn_argv <card> <phase>
+turn_argv() {
+  jq -cn --arg mark "$REPO/cli/turn-mark" --arg file "$(turn_file demo "$1" "$2")" '
+    def hook($m): [{type: "command", command: ("'"'"'" + $mark + "'"'"' " + $m + " '"'"'" + $file + "'"'"'")}];
+    {hooks: {SessionStart: [{matcher: "startup|resume|clear", hooks: hook("start")}, {matcher: "compact", hooks: hook("go")}],
+      UserPromptSubmit: [{hooks: hook("go")}], PreToolUse: [{matcher: "*", hooks: hook("go")}],
+      Stop: [{hooks: hook("stop")}], StopFailure: [{hooks: hook("stop")}]}} as $settings
+    | ["claude", "--agent=ocnus-build", ("--settings=" + ($settings | tojson)),
+       "--session-id=0b1c2d3e-0000-4000-8000-000000000001", "Carry on."]'
+}

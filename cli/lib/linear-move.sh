@@ -327,10 +327,13 @@ NOT_MOVED_RE='^([A-Z][A-Z0-9]*-[0-9]+) was not moved in Linear(: (.*))?$'
 # slices is open, a slice whose merge is recorded counting as closed
 # (MOVE_PLAN): at merged, given the space the merge was recorded in, the
 # sliced card's own merge is recorded there too, whatever became of the
-# moves (merge_whole, in handoff.sh), with a line that says so.
+# moves (merge_whole, in handoff.sh), with a line that says so. Such a card,
+# and one moved to its completed status at merged or completed with none of
+# its slices open, has ended its run with its last slice's, so its Machine
+# label comes off (holder_label, in linear-machine.sh).
 #   linear_move <card ID, in upper case> <written-up|approved|started|built|reviewed|review|merged|completed|canceled> [<space>]
 linear_move() {
-  local card=$1 to=$2 space=${3:-} plans each out id role plan failed=0 card_failed=0 move entry map='{}'
+  local card=$1 to=$2 space=${3:-} plans each out id role plan failed=0 card_failed=0 move entry map='{}' moved=0
   move=$(move_of "$to")
   if is_mapped_move "$move"; then
     if ! entry=$(moves_entry "${card%-*}" "$move" 2>&1); then
@@ -369,11 +372,13 @@ linear_move() {
   fi
   while read -r id role plan; do
     [ -n "$id" ] || continue
+    moved=0
     if [ "$role" != card ] && { [ "$to" = merged ] || [ "$to" = completed ]; } && [ "$card_failed" = 1 ]; then
       say "$id was not moved in Linear: its slice $card was not moved"
       failed=1
     elif out=$(move_by_plan "$id" "$plan" "$to" 2>&1); then
       say "$out"
+      moved=1
     else
       out=${out#ocnus: }
       say "$id was not moved in Linear${out:+: ${out//$'\n'/ }}"
@@ -381,6 +386,15 @@ linear_move() {
       [ "$role" != card ] || [ "$id" != "$card" ] || card_failed=1
     fi
     [ "$role" != whole ] || [ -z "$space" ] || merge_whole "$space" "$id" "$card"
+    # A parent's run ends with its last open slice's, which no hand-off of
+    # its own records: once it counts as merged (whole), or has moved to its
+    # completed status, none of its slices being open, no machine holds it,
+    # so its Machine label comes off (holder_label, in linear-machine.sh).
+    if [ "$role" = whole ] ||
+        { [ "$role" = parent ] && [ "$moved" = 1 ] && { [ "$to" = merged ] || [ "$to" = completed ]; } &&
+          [ "$(jq -r '.state' <<< "$plan" 2>/dev/null)" = move ]; }; then
+      holder_label "$id" off
+    fi
   done <<< "$each"
   return "$failed"
 }

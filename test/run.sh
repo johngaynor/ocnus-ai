@@ -91,6 +91,15 @@
 # removes nothing, so a run that starts removes the folder of each run whose
 # process has gone and none of whose cases is going, and touches nothing else
 # in TMPDIR.
+#
+# The run's folder also holds shared, the run's one copy of the CLI, the
+# skills, prompts, agents and the other read-only trees, which setup links
+# into each case's folder rather than copying them there, and shared.sum, the
+# checksum of all in it. The first case to reach setup makes them. A case
+# that changes one of those trees calls own_copy first, for a copy of its
+# own, so after the last case is counted the run checks the copy against
+# shared.sum, and when a case has changed it, names each path that changed
+# and own_copy, and fails, though every case passed.
 set -uo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -558,7 +567,22 @@ done < "$OUT/list"
 waiting=
 wait "$xpid" 2>/dev/null
 
-if [ "$failed" = 0 ]; then
+# The run's one copy of what setup links into every case's folder is read by
+# every case, so a case that changed it may have changed what the others saw.
+# Each path whose checksum differs from the one taken as the copy was made is
+# named, and the run fails, though every case passed.
+changed=
+if [ -d "$RUN_DIR/shared" ] && [ -f "$RUN_DIR/shared.sum" ]; then
+  changed=$(shared_sum "$RUN_DIR/shared" | diff "$RUN_DIR/shared.sum" - |
+    sed -n 's/^[<>] [^ ]* \.\///p' | LC_ALL=C sort -u)
+fi
+if [ -n "$changed" ]; then
+  echo "FAIL: a case changed what setup links into every case's folder from the run's one copy, which the other cases read:"
+  sed 's/^/  /' <<< "$changed"
+  echo "A case that changes one of these calls own_copy <path> first, for a copy of its own (test/helpers/case.sh)."
+fi
+
+if [ "$failed" = 0 ] && [ -z "$changed" ]; then
   echo "$passed passed"
 else
   echo "$passed passed, $failed failed"

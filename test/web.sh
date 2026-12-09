@@ -345,32 +345,54 @@ $1"
 
 # What `task log --all --json` gives for two spaces, and `task ls --all
 # --json` for three: in shop, ABC-9 stuck, ABC-2 parked and asking, ABC-4
-# waiting on its merge, and ABC-5 working, built on ABC-4; ABC-1, which
-# stands on plan with no agent running; ABC-12 and ABC-3, which have no
-# hand-offs; and ABC-0, which has merged, and is not open. site's hand-offs
-# could not be read, and notes has no Linear team.
+# waiting on its merge with its agent in its tab, and ABC-5 working, built
+# on ABC-4; ABC-6, asking with no agent running; ABC-1, which stands on plan
+# with no agent running; ABC-12 and ABC-3, which have no hand-offs; and
+# ABC-0, which has merged, and is not open. ABC-3 is a parent, of ABC-4 and
+# ABC-5, with one of its three slices done, and ABC-9 is one, of ABC-12,
+# with none of its two done. site's hand-offs could not be read, and notes
+# has no Linear team. And what `task asks --all --json` gives for the cards
+# that wait: ABC-2's question, parked, ABC-4's merge, with its agent in its
+# tab, and ABC-6's question, with no agent running.
 CARDS_SAMPLE='
 const log = { spaces: [
   { space: "shop", cards: [
-    { card: "ABC-5", stand: "build", running: true, parked: false, word: "Working", mark: "working", need: 3, for: "12m", agent: null, below: "ABC-4" },
-    { card: "ABC-4", stand: "pr", running: true, parked: false, word: "Merge?", mark: "ready", need: 2, for: "2h 5m", agent: null, below: null },
-    { card: "ABC-2", stand: "review", running: false, parked: true, word: "Asking", mark: "needs-human", need: 1, for: "3m",
+    { card: "ABC-5", status: "done", stand: "build", running: true, parked: false, word: "Working", mark: "working", need: 3, for: "12m",
+      agent: null, below: "ABC-4" },
+    { card: "ABC-4", status: "needs-human", stand: "pr", running: true, parked: false, word: "Merge?", mark: "ready", need: 2, for: "2h 5m",
+      agent: null, below: null },
+    { card: "ABC-2", status: "needs-human", stand: "review", running: false, parked: true, word: "Asking", mark: "needs-human", need: 1, for: "3m",
       agent: { label: "asking", for: "40s" }, below: null },
-    { card: "ABC-9", stand: "build", running: true, parked: false, word: "Stuck", mark: "stuck", need: 0, for: "1h",
+    { card: "ABC-6", status: "needs-human", stand: "review", running: false, parked: false, word: "Asking", mark: "needs-human", need: 1, for: "1h",
+      agent: null, below: null },
+    { card: "ABC-9", status: "done", stand: "build", running: true, parked: false, word: "Stuck", mark: "stuck", need: 0, for: "1h",
       agent: { label: "stopped", for: "5m" }, below: null },
-    { card: "ABC-1", stand: "plan", running: false, parked: false, word: null, mark: null, need: null, for: "2d 3h", agent: null, below: null },
-    { card: "ABC-0", stand: null, running: false, parked: false, word: null, mark: null, need: null, for: "5d", agent: null, below: null } ] },
+    { card: "ABC-1", status: "done", stand: "plan", running: false, parked: false, word: null, mark: null, need: null, for: "2d 3h",
+      agent: null, below: null },
+    { card: "ABC-0", status: "done", stand: null, running: false, parked: false, word: null, mark: null, need: null, for: "5d",
+      agent: null, below: null } ] },
   { space: "site", error: "could not read the hand-offs <here>" } ] };
 const cards = { spaces: [
   { space: "shop", statuses: [
     { name: "Todo", type: "unstarted", cards: [
-      { space: "shop", id: "ABC-1", title: "Plan <it>" }, { space: "shop", id: "ABC-12", title: "Twelve" },
-      { space: "shop", id: "ABC-3", title: "Three" }] },
+      { space: "shop", id: "ABC-1", title: "Plan <it>", parent: null },
+      { space: "shop", id: "ABC-12", title: "Twelve", parent: { id: "ABC-9", title: "Nine", subIssues: 2, done: 0 } }] },
     { name: "In Progress", type: "started", cards: [
-      { space: "shop", id: "ABC-5", title: "Five" }, { space: "shop", id: "ABC-4", title: "Four" },
-      { space: "shop", id: "ABC-2", title: "Two" }, { space: "shop", id: "ABC-9", title: "Nine" }] }] },
+      { space: "shop", id: "ABC-5", title: "Five", parent: { id: "ABC-3", title: "Three", subIssues: 3, done: 1 } },
+      { space: "shop", id: "ABC-4", title: "Four", parent: { id: "ABC-3", title: "Three", subIssues: 3, done: 1 } },
+      { space: "shop", id: "ABC-2", title: "Two" }, { space: "shop", id: "ABC-6", title: "Six" },
+      { space: "shop", id: "ABC-9", title: "Nine" }, { space: "shop", id: "ABC-3", title: "Three" }] }] },
   { space: "site", statuses: [{ name: "Backlog", type: "backlog", cards: [{ space: "site", id: "WEB-7", title: "Dark mode" }] }] },
   { space: "notes", error: "space '"'"'notes'"'"' has no Linear team" } ] };
+const asks = { spaces: [
+  { space: "shop", questions: [
+    { id: "21", space: "shop", card: "ABC-2", kind: "choice", step: "review", seconds: 40, text: "Which?", options: ["a", "b"],
+      running: false, parked: true },
+    { id: "22", space: "shop", card: "ABC-4", kind: "merge", step: "pr", seconds: 7500, text: "Merge it.", options: ["merge"],
+      running: true, parked: false },
+    { id: "23", space: "shop", card: "ABC-6", kind: "choice", step: "review", seconds: 3600, text: "Which?", options: ["a", "b"],
+      running: false, parked: false }] },
+  { space: "site", questions: [] } ] };
 '
 
 # What /api/card gives for ABC-5, and /api/brief: its hand-offs, its events
@@ -1943,7 +1965,7 @@ case_web_page_fits_a_phone() {
 case_web_page_lists_each_spaces_cards_in_the_card_lists_order() {
   local out
   out=$(view_order_js "$CARDS_SAMPLE"'
-    const spaces = cardsBySpace(log, cards, order);
+    const spaces = cardsBySpace(log, cards, order, new Map(), asks);
     console.log(spaces.map((s) => `${s.space}: ${s.rows.map((r) => r.id).join(" ")}`).join(" | "));
     console.log(JSON.stringify(spaces.map((s) => s.errors)));
     console.log(spaces[0].rows.map((r) => [r.id, r.stand ?? "-", r.word, r.mark ?? "-", r.time ?? "-", r.depth].join(",")).join(" | "));
@@ -1958,13 +1980,13 @@ case_web_page_lists_each_spaces_cards_in_the_card_lists_order() {
     console.log(cardsBySpace(null, cards, order).map((s) => `${s.space}: ${s.rows.map((r) => r.id).join(" ")}`).join(" | "));
     console.log(cardList(cardsBySpace(null, null, order)), cardList(cardsBySpace({ spaces: [{ space: "a", cards: [] }] }, null, order)));') ||
     { fail "$out"; return; }
-  [ "$(sed -n 1p <<< "$out")" = 'shop: ABC-9 ABC-2 ABC-4 ABC-5 ABC-12 ABC-3 ABC-1 | site: WEB-7 | notes: ' ] ||
+  [ "$(sed -n 1p <<< "$out")" = 'shop: ABC-9 ABC-2 ABC-4 ABC-5 ABC-12 ABC-6 ABC-3 ABC-1 | site: WEB-7 | notes: ' ] ||
     fail "each space's cards are not its open ones, in the card list's order: $(sed -n 1p <<< "$out")"
   [ "$(sed -n 2p <<< "$out")" = "[[],[\"could not read the hand-offs <here>\"],[\"space 'notes' has no Linear team\"]]" ] ||
     fail "a space that could not be read does not say what ocnus said: $(sed -n 2p <<< "$out")"
-  [ "$(sed -n 3p <<< "$out")" = 'ABC-9,build,Stuck,stuck,5m,0 | ABC-2,review,Asking,needs-human,40s,0 | ABC-4,pr,Merge?,ready,2h 5m,0 | ABC-5,build,Working,working,12m,1 | ABC-12,-,Todo,-,-,0 | ABC-3,-,Todo,-,-,0 | ABC-1,plan,Todo,-,2d 3h,0' ] ||
+  [ "$(sed -n 3p <<< "$out")" = 'ABC-9,build,Stuck,stuck,5m,0 | ABC-2,review,Asking,needs-human,40s,0 | ABC-4,pr,Merge?,ready,2h 5m,0 | ABC-5,build,Working,working,12m,1 | ABC-12,-,Todo,-,-,0 | ABC-6,review,Asking,needs-human,1h,0 | ABC-3,-,,-,-,0 | ABC-1,plan,Todo,-,2d 3h,0' ] ||
     fail "a card's step, status, mark and time are not the log's, or its status in Linear: $(sed -n 3p <<< "$out")"
-  [ "$(sed -n 4p <<< "$out")" = '<section class="space-cards"><h3 class="space-name">shop</h3><ul class="cards"><li><button type="button" class="card-row" data-space="shop" data-card="ABC-9"><span class="card-name"><span class="id">ABC-9</span> <span class="title">Nine</span></span><span class="line"><span class="stand">build</span> <span class="word stuck">Stuck</span> <span class="for">5m</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-2"><span class="card-name"><span class="id">ABC-2</span> <span class="title">Two</span></span><span class="line"><span class="stand">review</span> <span class="word needs-human">Asking</span> <span class="for">40s</span></span></button><div class="acts"><div class="buttons"><button type="button" class="answer" data-act="resume" data-space="shop" data-card="ABC-2">Resume</button></div></div></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-4"><span class="card-name"><span class="id">ABC-4</span> <span class="title">Four</span></span><span class="line"><span class="stand">pr</span> <span class="word ready">Merge?</span> <span class="for">2h 5m</span></span></button></li><li><button type="button" class="card-row under" data-space="shop" data-card="ABC-5"><span class="card-name"><span class="id">ABC-5</span> <span class="title">Five</span></span><span class="line"><span class="stand">build</span> <span class="word working">Working</span> <span class="for">12m</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-12"><span class="card-name"><span class="id">ABC-12</span> <span class="title">Twelve</span></span><span class="line"><span class="word">Todo</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-3"><span class="card-name"><span class="id">ABC-3</span> <span class="title">Three</span></span><span class="line"><span class="word">Todo</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-1"><span class="card-name"><span class="id">ABC-1</span> <span class="title">Plan &#60;it&#62;</span></span><span class="line"><span class="stand">plan</span> <span class="word">Todo</span> <span class="for">2d 3h</span></span></button></li></ul></section>' ] ||
+  [ "$(sed -n 4p <<< "$out")" = '<section class="space-cards"><h3 class="space-name">shop</h3><ul class="cards"><li><button type="button" class="card-row" data-space="shop" data-card="ABC-9"><span class="card-name"><span class="id">ABC-9</span> <span class="title">Nine</span></span><span class="line"><span class="stand">build</span> <span class="word stuck">Stuck</span> <span class="for">5m</span> <span class="slices">parent · 0 of 2 done</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-2"><span class="card-name"><span class="id">ABC-2</span> <span class="title">Two</span></span><span class="line"><span class="stand">review</span> <span class="word needs-human">Asking</span> <span class="agent">parked</span> <span class="for">40s</span></span></button><div class="acts"><div class="buttons"><button type="button" class="answer" data-act="resume" data-space="shop" data-card="ABC-2">Resume</button></div></div></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-4"><span class="card-name"><span class="id">ABC-4</span> <span class="title">Four</span></span><span class="line"><span class="stand">pr</span> <span class="word ready">Merge?</span> <span class="agent">agent in its tab</span> <span class="for">2h 5m</span></span></button></li><li><button type="button" class="card-row under" data-space="shop" data-card="ABC-5"><span class="card-name"><span class="id">ABC-5</span> <span class="title">Five</span></span><span class="line"><span class="stand">build</span> <span class="word working">Working</span> <span class="for">12m</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-12"><span class="card-name"><span class="id">ABC-12</span> <span class="title">Twelve</span></span><span class="line"><span class="word">Todo</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-6"><span class="card-name"><span class="id">ABC-6</span> <span class="title">Six</span></span><span class="line"><span class="stand">review</span> <span class="word needs-human">Asking</span> <span class="agent">no agent</span> <span class="for">1h</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-3"><span class="card-name"><span class="id">ABC-3</span> <span class="title">Three</span></span><span class="line"><span class="slices">parent · 1 of 3 done</span></span></button></li><li><button type="button" class="card-row" data-space="shop" data-card="ABC-1"><span class="card-name"><span class="id">ABC-1</span> <span class="title">Plan &#60;it&#62;</span></span><span class="line"><span class="stand">plan</span> <span class="word">Todo</span> <span class="for">2d 3h</span></span></button></li></ul></section>' ] ||
     fail "shop's cards do not show as they should: $(sed -n 4p <<< "$out")"
   [ "$(sed -n 5p <<< "$out")" = '<section class="space-cards"><h3 class="space-name">site</h3><p class="error">could not read the hand-offs &#60;here&#62;</p><ul class="cards"><li><button type="button" class="card-row" data-space="site" data-card="WEB-7"><span class="card-name"><span class="id">WEB-7</span> <span class="title">Dark mode</span></span><span class="line"><span class="word">Backlog</span></span></button><div class="acts"><div class="buttons"><button type="button" class="answer" data-act="start" data-space="site" data-card="WEB-7">Start</button></div></div></li></ul></section>' ] ||
     fail "a space whose hand-offs could not be read does not show its cards with what ocnus said: $(sed -n 5p <<< "$out")"
@@ -1972,10 +1994,155 @@ case_web_page_lists_each_spaces_cards_in_the_card_lists_order() {
     fail "a space whose cards could not be listed does not say why: $(sed -n 6p <<< "$out")"
   [ "$(sed -n 7p <<< "$out")" = '<section class="space-cards"><h3 class="space-name">a</h3><ul class="cards"><li><button type="button" class="card-row" data-space="a" data-card="A-2"><span class="card-name"><span class="id">A-2</span></span><span class="line"><span class="stand">build</span> <span class="word working">Working</span> <span class="for">1m</span> <span class="on">on A-1</span></span></button></li><li><button type="button" class="card-row" data-space="a" data-card="A-3"><span class="card-name"><span class="id">A-3</span></span><span class="line"><span class="stand">build</span> <span class="word">Odd</span> <span class="for">1m</span></span></button></li></ul></section>' ] ||
     fail "a card built on one with no row does not name it, or a mark that is no mark is a class: $(sed -n 7p <<< "$out")"
-  [ "$(sed -n 8p <<< "$out")" = 'shop: ABC-12 ABC-9 ABC-5 ABC-4 ABC-3 ABC-2 ABC-1 | site: WEB-7 | notes: ' ] ||
+  [ "$(sed -n 8p <<< "$out")" = 'shop: ABC-12 ABC-9 ABC-6 ABC-5 ABC-4 ABC-3 ABC-2 ABC-1 | site: WEB-7 | notes: ' ] ||
     fail "the open cards do not show, highest ID first, before the log is read: $(sed -n 8p <<< "$out")"
   [ "$(sed -n 9p <<< "$out")" = '<p class="nothing">No open cards.</p> <section class="space-cards"><h3 class="space-name">a</h3><p class="nothing">No open cards.</p></section>' ] ||
     fail "no cards do not say so: $(sed -n 9p <<< "$out")"
+}
+
+# The line of a card's row in a card list's HTML, as a node helper for the
+# checks, and the line of a card's view, each "none" when there is none.
+LINE_OF='
+const line = (html, id) => (html.match(new RegExp(`data-card="${id}"><span class="card-name">.*?<span class="line">(.*?)</span></button>`)) ?? [])[1] ?? "none";
+const viewLine = (html) => (html.match(/<p class="line">(.*?)<\/p>/) ?? [])[1] ?? "none";
+'
+
+# A card that waits on the human, on its question or on its pull requests,
+# says on its row, after its status, whether it is parked, with no agent
+# until it is answered, has its agent in its tab to take the answer, or has
+# no agent running, and its view says the same. It takes that from its
+# question, as `task asks` gives it, since the log's running says only that
+# its tab is open, as it is when the tab holds its own shell alone. With no
+# question for it, it says what the log can tell: parked, no agent while its
+# tab is closed, and its agent in its tab while the agent is blocked there.
+# A card that does not wait, one that waits on the question ocnus's watch
+# asks, which no agent takes, and one whose log and question do not say
+# whether its agent runs, say none of them.
+case_web_page_says_whether_a_waiting_card_is_parked() {
+  local out
+  out=$(view_order_js "$CARDS_SAMPLE$LINE_OF"'
+    const spaces = cardsBySpace(log, cards, order, new Map(), asks);
+    const html = cardList(spaces);
+    for (const id of ["ABC-2", "ABC-4", "ABC-6"]) console.log(line(html, id));
+    const row = (id) => spaces[0].rows.find((r) => r.id === id);
+    for (const id of ["ABC-2", "ABC-4", "ABC-6"]) console.log(viewLine(cardView({ space: "shop", card: id }, row(id), null, null)));
+    console.log(["ABC-5", "ABC-9", "ABC-1", "ABC-3"].some((id) => line(html, id).includes("agent")));
+    const logA = { spaces: [{ space: "a", cards: [
+      { card: "A-1", step: "start", status: "needs-human", stand: "start", running: false, parked: false, word: "Asking", mark: "needs-human",
+        need: 1, for: "2m" },
+      { card: "A-2", step: "build", status: "done", stand: "build", running: true, parked: false, word: "Permission", mark: "needs-human",
+        need: 1, for: "1m", agent: { state: "blocked", kind: "permission", for: "1m" } },
+      { card: "A-3", step: "review", status: "needs-human", stand: "review", word: "Asking", mark: "needs-human", need: 1, for: "1m" },
+      { card: "A-4", step: "review", status: "needs-human", stand: "review", running: true, parked: false, word: "Asking", mark: "needs-human",
+        need: 1, for: "3m" },
+      { card: "A-5", step: "plan", status: "needs-human", stand: "plan", running: true, parked: false, word: "Asking", mark: "needs-human",
+        need: 1, for: "4m" }] }] };
+    const asksA = { spaces: [{ space: "a", questions: [
+      { id: "1", card: "A-1", kind: "choice", step: "start", seconds: 120, text: "Start?", options: ["a"], running: true, parked: false },
+      { id: "4", card: "A-4", kind: "choice", step: "review", seconds: 180, text: "Which?", options: ["a"], running: false, parked: false }] }] };
+    const spacesA = cardsBySpace(logA, { spaces: [{ space: "a", statuses: [{ name: "In Progress", cards: [{ id: "A-1" }, { id: "A-3" }] }] }] },
+      order, new Map(), asksA);
+    const other = cardList(spacesA);
+    for (const id of ["A-1", "A-2", "A-3", "A-4", "A-5"]) console.log(line(other, id));
+    console.log(viewLine(cardView({ space: "a", card: "A-4" }, spacesA[0].rows.find((r) => r.id === "A-4"), null, null)));
+    const unread = cardList(cardsBySpace(log, cards, order));
+    for (const id of ["ABC-2", "ABC-4", "ABC-6"]) console.log(line(unread, id));') || { fail "$out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '<span class="stand">review</span> <span class="word needs-human">Asking</span> <span class="agent">parked</span> <span class="for">40s</span>' ] ||
+    fail "a parked card's row does not say it is parked: $(sed -n 1p <<< "$out")"
+  [ "$(sed -n 2p <<< "$out")" = '<span class="stand">pr</span> <span class="word ready">Merge?</span> <span class="agent">agent in its tab</span> <span class="for">2h 5m</span>' ] ||
+    fail "a waiting card with its agent in its tab does not say so: $(sed -n 2p <<< "$out")"
+  [ "$(sed -n 3p <<< "$out")" = '<span class="stand">review</span> <span class="word needs-human">Asking</span> <span class="agent">no agent</span> <span class="for">1h</span>' ] ||
+    fail "a waiting card with no agent running that is not parked does not say so: $(sed -n 3p <<< "$out")"
+  [ "$(sed -n 4p <<< "$out")" = "$(sed -n 1p <<< "$out")" ] && [ "$(sed -n 5p <<< "$out")" = "$(sed -n 2p <<< "$out")" ] &&
+    [ "$(sed -n 6p <<< "$out")" = "$(sed -n 3p <<< "$out")" ] ||
+    fail "a waiting card's view does not say what its row says: $(sed -n 4,6p <<< "$out")"
+  [ "$(sed -n 7p <<< "$out")" = false ] || fail "a card that does not wait says where its agent is: $out"
+  [ "$(sed -n 8p <<< "$out")" = '<span class="stand">start</span> <span class="word needs-human">Asking</span> <span class="for">2m</span>' ] ||
+    fail "a card that waits on the watch's question says where its agent is: $(sed -n 8p <<< "$out")"
+  [ "$(sed -n 9p <<< "$out")" = '<span class="stand">build</span> <span class="word needs-human">Permission</span> <span class="agent">agent in its tab</span> <span class="for">1m</span>' ] ||
+    fail "a card blocked on a permission prompt does not say its agent is in its tab: $(sed -n 9p <<< "$out")"
+  [ "$(sed -n 10p <<< "$out")" = '<span class="stand">review</span> <span class="word needs-human">Asking</span> <span class="for">1m</span>' ] ||
+    fail "a card whose log does not say whether its agent runs says where it is: $(sed -n 10p <<< "$out")"
+  [ "$(sed -n 11p <<< "$out")" = '<span class="stand">review</span> <span class="word needs-human">Asking</span> <span class="agent">no agent</span> <span class="for">3m</span>' ] ||
+    fail "a waiting card whose tab holds only its shell, as its question says, does not say no agent runs: $(sed -n 11p <<< "$out")"
+  [ "$(sed -n 12p <<< "$out")" = '<span class="stand">plan</span> <span class="word needs-human">Asking</span> <span class="for">4m</span>' ] ||
+    fail "a waiting card whose tab is open, with no question to say whether an agent is in it, says where its agent is: $(sed -n 12p <<< "$out")"
+  [ "$(sed -n 13p <<< "$out")" = "$(sed -n 11p <<< "$out")" ] ||
+    fail "the view of a waiting card whose tab holds only its shell does not say what its row says: $(sed -n 13p <<< "$out")"
+  [ "$(sed -n 14p <<< "$out")" = "$(sed -n 1p <<< "$out")" ] &&
+    [ "$(sed -n 15p <<< "$out")" = '<span class="stand">pr</span> <span class="word ready">Merge?</span> <span class="for">2h 5m</span>' ] &&
+    [ "$(sed -n 16p <<< "$out")" = "$(sed -n 3p <<< "$out")" ] ||
+    fail "before the questions are read, a waiting card does not say only what the log can tell: $(sed -n 14,16p <<< "$out")"
+}
+
+# Each question says, after how long it has waited, whether its card is
+# parked, so that an answer resumes it, has its agent in its tab to take
+# the answer, or has no agent running, as `task asks` says it. The question
+# ocnus's watch asks, which no agent takes, and one that does not say
+# whether its agent runs, say none of them.
+case_web_page_says_whether_a_questions_card_is_parked() {
+  local out
+  out=$(view_js '
+    const q = { id: "44", space: "shop", card: "ABC-2", kind: "choice", step: "review", seconds: 200, text: "Which?", options: ["a", "b"] };
+    const meta = (html) => (html.match(/<p class="meta">(.*?)<\/p>/) ?? [])[1] ?? "none";
+    console.log(meta(entry({ ...q, running: false, parked: true }, null)));
+    console.log(meta(entry({ ...q, running: true, parked: false }, null)));
+    console.log(meta(entry({ ...q, running: false, parked: false }, null)));
+    console.log(meta(entry({ ...q, step: "start", running: true, parked: false }, null)));
+    console.log(meta(entry(q, null)));
+    const html = list({ spaces: [{ space: "shop", questions: [{ ...q, running: false, parked: true },
+      { ...q, id: "45", card: "ABC-6", running: false, parked: false }] }] }, new Map());
+    console.log(html.includes("parked: an answer resumes it"), html.includes("agent not running"));') || { fail "$out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '<span class="kind">Asking</span> <span class="step">review</span> <span class="waited">waited 3m</span> <span class="agent">parked: an answer resumes it</span>' ] ||
+    fail "a parked card's question does not say an answer resumes it: $(sed -n 1p <<< "$out")"
+  [ "$(sed -n 2p <<< "$out")" = '<span class="kind">Asking</span> <span class="step">review</span> <span class="waited">waited 3m</span> <span class="agent">agent in its tab</span>' ] ||
+    fail "a question whose agent is in its tab does not say so: $(sed -n 2p <<< "$out")"
+  [ "$(sed -n 3p <<< "$out")" = '<span class="kind">Asking</span> <span class="step">review</span> <span class="waited">waited 3m</span> <span class="agent">agent not running</span>' ] ||
+    fail "a question whose agent is not running, and is not parked, does not say so: $(sed -n 3p <<< "$out")"
+  [ "$(sed -n 4p <<< "$out")" = '<span class="kind">Asking</span> <span class="step">start</span> <span class="waited">waited 3m</span>' ] ||
+    fail "the watch's question says where an agent is: $(sed -n 4p <<< "$out")"
+  [ "$(sed -n 5p <<< "$out")" = '<span class="kind">Asking</span> <span class="step">review</span> <span class="waited">waited 3m</span>' ] ||
+    fail "a question that does not say whether its agent runs says where it is: $(sed -n 5p <<< "$out")"
+  [ "$(sed -n 6p <<< "$out")" = 'true true' ] || fail "the list of questions does not say where each card's agent is: $(sed -n 6p <<< "$out")"
+}
+
+# A parent card, one `task ls` names as the parent of an open slice, says on
+# its row, and in its view, that it is a parent and how many of its slices
+# are done, as `task ls` counts them for each slice. With no status from the
+# log, that takes the place of its status in Linear; with its own agent
+# running or parked, its step, status and time stay, and the count comes
+# after them. A card that is no parent, a slice among them, shows no count,
+# and nor does a parent whose counts are not numbers.
+case_web_page_shows_a_parents_slices_done() {
+  local out
+  out=$(view_order_js "$CARDS_SAMPLE$LINE_OF"'
+    const spaces = cardsBySpace(log, cards, order);
+    const html = cardList(spaces);
+    for (const id of ["ABC-3", "ABC-9"]) console.log(line(html, id));
+    const row = (id) => spaces[0].rows.find((r) => r.id === id);
+    for (const id of ["ABC-3", "ABC-9"]) console.log(viewLine(cardView({ space: "shop", card: id }, row(id), null, null)));
+    console.log(["ABC-5", "ABC-4", "ABC-12", "ABC-2", "ABC-1"].some((id) => line(html, id).includes("slices")), html.includes("In Progress"));
+    const other = cardList(cardsBySpace({ spaces: [{ space: "a", cards: [
+      { card: "A-1", status: "needs-human", stand: "breakdown", running: false, parked: true, word: "Asking", mark: "needs-human",
+        need: 1, for: "4m" },
+      { card: "A-2", status: "done", stand: "plan", running: false, parked: false, word: null, mark: null, need: null, for: "1d" }] }] },
+      { spaces: [{ space: "a", statuses: [{ name: "In Progress", cards: [{ id: "A-1" }, { id: "A-2" },
+        { id: "A-4", parent: { id: "a-1", subIssues: 4, done: 3 } }, { id: "A-5", parent: { id: "A-2", subIssues: 2, done: 2 } },
+        { id: "A-6", parent: { id: "A-7", subIssues: "3", done: 1 } }, { id: "A-7" }] }] }] }, order));
+    for (const id of ["A-1", "A-2", "A-7"]) console.log(line(other, id));') || { fail "$out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '<span class="slices">parent · 1 of 3 done</span>' ] ||
+    fail "a parent with no status from the log does not say how many of its slices are done, in place of its status in Linear: $(sed -n 1p <<< "$out")"
+  [ "$(sed -n 2p <<< "$out")" = '<span class="stand">build</span> <span class="word stuck">Stuck</span> <span class="for">5m</span> <span class="slices">parent · 0 of 2 done</span>' ] ||
+    fail "a parent whose agent is running does not keep its step and status beside its count: $(sed -n 2p <<< "$out")"
+  [ "$(sed -n 3p <<< "$out")" = "$(sed -n 1p <<< "$out")" ] && [ "$(sed -n 4p <<< "$out")" = "$(sed -n 2p <<< "$out")" ] ||
+    fail "a parent's view does not say what its row says: $(sed -n 3,4p <<< "$out")"
+  [ "$(sed -n 5p <<< "$out")" = 'false false' ] || fail "a card that is no parent shows a count, or a parent its status in Linear: $(sed -n 5p <<< "$out")"
+  [ "$(sed -n 6p <<< "$out")" = '<span class="stand">breakdown</span> <span class="word needs-human">Asking</span> <span class="agent">parked</span> <span class="for">4m</span> <span class="slices">parent · 3 of 4 done</span>' ] ||
+    fail "a parked parent does not keep its step and status beside its count: $(sed -n 6p <<< "$out")"
+  [ "$(sed -n 7p <<< "$out")" = '<span class="stand">plan</span> <span class="for">1d</span> <span class="slices">parent · 2 of 2 done</span>' ] ||
+    fail "a parent the log has no status for does not show its count in place of its status in Linear: $(sed -n 7p <<< "$out")"
+  [ "$(sed -n 8p <<< "$out")" = '<span class="word">In Progress</span>' ] ||
+    fail "a parent whose counts are not numbers shows a count: $(sed -n 8p <<< "$out")"
 }
 
 # A card's view: Cards, which goes back to the list; the card's space, ID and
@@ -2034,17 +2201,34 @@ case_web_page_shows_a_cards_text_brief_and_what_its_agent_did() {
 }
 
 # The page reads the log every 5 seconds or less, so that a card's move to
-# another step shows within 10, with no reload, and orders the cards with
-# the card list's order.js, which it imports from the server.
+# another step, or its being parked or resumed, shows within 10, with no
+# reload, and orders the cards with the card list's order.js, which it
+# imports from the server. It reads the questions every 5 seconds or less
+# too, and gives them to the cards, drawing the cards again with them, so
+# that a card's being parked or resumed shows within 10 on its question and
+# on its row, which takes where its agent is from its question. It reads the
+# open cards every minute or less, drawing the cards again with them, so
+# that a slice's move to Done shows in its parent's count within 2 minutes.
 case_web_page_reads_the_cards_every_5_seconds() {
-  local out app want
-  out=$(view_js 'console.log(LOG_MS <= 5000);') || { fail "$out"; return; }
-  [ "$out" = true ] || fail "the log is not read every 5 seconds or less: $out"
+  local out app want titles questions
+  out=$(view_js 'console.log(LOG_MS <= 5000, ASKS_MS <= 5000, CARDS_MS <= 60000);') || { fail "$out"; return; }
+  [ "$out" = 'true true true' ] ||
+    fail "the log and the questions are not read every 5 seconds or less, and the open cards every minute or less: $out"
   app=$(cat "$WEB/page/app.js")
   for want in 'import * as order from "./order.js";' 'read("/api/log")' \
-    'logTimer = setTimeout(readLog, Math.max(0, LOG_MS - (Date.now() - start)));' 'cardsBySpace(log, cards, order, far)'; do
+    'logTimer = setTimeout(readLog, Math.max(0, LOG_MS - (Date.now() - start)));' 'cardsBySpace(log, cards, order, far, asks)'; do
     case $app in *"$want"*) ;; *) fail "app.js does not have: $want" ;; esac
   done
+  questions=$(awk '/^async function readAsks\(\) \{/,/^\}/' "$WEB/page/app.js")
+  case $questions in
+    *'asks = await read("/api/asks");'*'drawCards();'*'setTimeout(readAsks, '*) ;;
+    *) fail "the cards are not drawn again each time the questions are read: $questions" ;;
+  esac
+  titles=$(awk '/^async function readTitles\(\) \{/,/^\}/' "$WEB/page/app.js")
+  case $titles in
+    *'cards = await read("/api/cards");'*'drawCards();'*'setTimeout(readTitles, CARDS_MS);'*) ;;
+    *) fail "the open cards are not drawn again each time they are read: $titles" ;;
+  esac
 }
 
 # The page's app.js, run in node on a stand-in page and server: it lists the

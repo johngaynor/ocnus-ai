@@ -174,6 +174,26 @@ case_pr_takes_a_change_below_that_conflicts() {
     fail "ocnus's watch does not send the message the skills take up for a change below that conflicts"
 }
 
+# A repo that the slice below has not changed is not stacked: sdlc-pr's section 9
+# says its task's branch was cut from the default branch there, since the
+# slice below opens no pull request in it, and that a change below can stack
+# it later, as ocnus's watch or `task restack` does, which moves its open pull
+# request, but not once its pull request has merged. The stacking guide says
+# the same of `task start`.
+case_pr_leaves_a_repo_the_slice_below_did_not_change_unstacked() {
+  local section want
+  section=$(pr_section 9)
+  for want in 'in each repo where the slice below has commits of its own' \
+      "In a repo that the slice below has not changed, even one a slice further down changed, the slice below opens no pull request, so GitHub never gets its branch there: the task's branch was cut from the default branch, and the repo is not stacked." \
+      'A change below can stack a repo that is not stacked yet' \
+      "stacks the repo on the slice below's branch, by the same rebase of its own commits, pushes it with lease once GitHub has that branch, and moves its open pull request into it" \
+      'A repo whose pull request has merged is left as it is.'; do
+    case $section in *"$want"*) ;; *) fail "sdlc-pr's section 9 does not say: $want" ;; esac
+  done
+  grep -qF "in each repo that task has a worktree of where the slice below has commits of its own, and from the default branch in any other" "$ROOT/guide/tasks/stacking-slices.md" ||
+    fail "the stacking guide does not say task start stacks only a repo the slice below has changed"
+}
+
 # A stacked slice may reach its pr step before the slice below has opened
 # its pull request. Before it pushes anything, and before section 1, sdlc-pr
 # reads the pull request below from `ocnus pr check`'s line for each stacked

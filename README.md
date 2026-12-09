@@ -17,6 +17,7 @@ The words these docs use, such as step, phase and harness, are in [GLOSSARY.md](
 - [Skills](guide/skills.md)
 - [What a machine needs](guide/what-a-machine-needs.md)
 - [What is still off](guide/what-is-still-off.md)
+- [When macOS's file-event daemon holds too much memory](guide/file-events.md)
 
 ## Setting up a machine
 
@@ -79,6 +80,7 @@ The words these docs use, such as step, phase and harness, are in [GLOSSARY.md](
 - [Tasks: the approval](guide/tasks/approving.md)
 - [Tasks: the Brainstorm chat](guide/tasks/the-brainstorm-chat.md)
 - [Tasks: the chain](guide/tasks/the-chain.md)
+- [Tasks: the Machine label](guide/tasks/machine-label.md)
 - [Tasks: the Orchestrate chat](guide/tasks/the-orchestrate-chat.md)
 - [Tasks: the pr step](guide/tasks/pr-step.md)
 - [Tasks: the refresh step](guide/tasks/refresh-step.md)

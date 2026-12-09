@@ -54,8 +54,11 @@ Usage:
   ocnus profile set <profile> <model|effort> <value>
                                        set the model or the effort of one profile: write-up,
                                        build, reviewer or verifier
-  ocnus task ls <space> [--json]       list the open cards of the space's Linear teams, by status
-  ocnus task ls --all [--json]         the same for every space at once, each card with its space
+  ocnus task ls <space> [--json | --by-machine]
+                                       list the open cards of the space's Linear teams, by status
+                                       (--by-machine: under the machine that holds each instead)
+  ocnus task ls --all [--json | --by-machine]
+                                       the same for every space at once, each card with its space
   ocnus task new <space> <card> [--quick | --research] [--no-focus]
                                        write a card up: an agent defines, plans and breaks it down
                                        (--quick: write a small card up in one short step instead;
@@ -116,6 +119,18 @@ Usage:
                                        on origin, write the card's whole hand-off log into an
                                        ocnus attachment on the card in Linear, released by this
                                        machine, and throw a researched or build card's task away
+  ocnus task handover <space> <card> --check [--json]
+                                       say whether the card can be handed over now, and why not,
+                                       changing nothing and asking Linear nothing: ready, agent
+                                       (its agent has to end its turn, or commit or remove its
+                                       changes, first) or refused, with the card's latest
+                                       hand-off, its phase and what its agent is doing
+  ocnus task handover <space> --check [--json]
+                                       say the same of each card of the space with hand-offs here
+                                       that has neither ended nor been handed over, by its result,
+                                       changing nothing
+  ocnus task handover --all --check [--json]
+                                       the same for every space, each card with its space
   ocnus task pickup <space> <card> [--take] [--no-focus]
                                        pick up a card another machine handed over: make a researched
                                        card's research task again, or a build card's on its branch from

@@ -881,6 +881,104 @@ case_orchestrate_prompts_ask_before_a_merge_or_a_thrown_away_task() {
   done
 }
 
+# Each Orchestrate prompt, a space's and the Dashboard's, says how the chat
+# hands a card over to the human's other machine: only when the human asks,
+# only a card they name and never by itself, telling a step's hand-off from
+# a handover and asking once when their words could mean either. It checks
+# the card first with `task handover --check --json`, read now, which
+# changes nothing, says the result and why, naming each file not
+# committed, and runs nothing more for refused or agent, saying what the
+# agent would have to do first. For ready, it says what the other machine
+# will owe, from the latest hand-off and `ocnus tests ls --json`, then runs
+# `task handover` in the background, with no --check, reads `task log`
+# back, says the card is released and gives `task pickup`, which it never
+# runs itself. When the handover refuses or stops part way, it says what it
+# printed and tries no other way: no hc send, nothing typed into the tab
+# and no git. The pushes a handover makes are the one exception to its rule
+# of no pushes. The Dashboard's names the card's space in each command.
+case_orchestrate_prompts_hand_a_card_over() {
+  local prompt f text want space ready
+  for prompt in orchestrate orchestrate-dashboard; do
+    f=$ROOT/prompts/$prompt.md
+    [ -f "$f" ] || { fail "there is no prompts/$prompt.md"; continue; }
+    text=$(tr '\n' ' ' < "$f")
+    space='{space}'
+    [ "$prompt" = orchestrate ] || space='<space>'
+    for want in 'A hand-off and a handover are not the same' \
+        "A hand-off is the record a card's agent makes with \`ocnus task handoff\`" \
+        "A handover moves a card to the human's other machine with \`ocnus task handover\`" \
+        'When the human says "hand off" or "hand over" a card and it is not plain which they mean' \
+        'ask them once which they mean, and do nothing until they answer' \
+        'Hand a card over only when the human asks you to, and only a card they name, never by yourself' \
+        'never offer a handover they have not asked for' \
+        'as it is now, every time, and never from what you read earlier in this chat' \
+        "ocnus task handover $space <card ID> --check --json" 'The check changes nothing and asks Linear nothing' \
+        'naming each file `uncommitted` lists' \
+        'For `refused`, run nothing more and hand nothing over' 'For `agent`, run nothing more and hand nothing over' \
+        'say what the agent would have to do first' \
+        'say first what the agent on the other machine will still owe' 'the step in `next`' \
+        'the same question again' 'the rest of that step' '`ocnus tests ls --json`' \
+        "run the handover in the background, with the Bash tool's \`run_in_background\`" \
+        "read the card's log back with \`ocnus task log $space <card ID>\`" 'tell the human the card is released' \
+        "ocnus task pickup $space <card ID>" 'Never run `ocnus task pickup` yourself' \
+        "When \`ocnus task handover\` refuses the card or stops part way, tell the human what it printed" \
+        "try no other way to move the card: no \`hc send\`, nothing typed into the card's tab, no git" \
+        'but for `ocnus task handover`' 'are the one push you make'; do
+      case $text in *"$want"*) ;; *) fail "prompts/$prompt.md does not say '$want'" ;; esac
+    done
+    # The check comes before the handover runs, and the handover it runs
+    # for ready is the one with no --check.
+    case ${text%%'Then run the handover in the background'*} in *"ocnus task handover $space <card ID> --check --json"*) ;;
+      *) fail "prompts/$prompt.md does not check the card before it hands it over" ;; esac
+    ready=${text#*'For `ready`'}
+    ready=${ready%%'Once the handover has ended'*}
+    case $ready in *"ocnus task handover $space <card ID> "*) ;;
+      *) fail "prompts/$prompt.md does not run the handover for ready" ;; esac
+    case $ready in *'--check'*) fail "prompts/$prompt.md runs the check in place of the handover for ready" ;; esac
+  done
+  case $(tr '\n' ' ' < "$ROOT/prompts/orchestrate-dashboard.md") in
+    *'Each command names the card'"'"'s space first, as above, and when you can'"'"'t tell which space, ask the human'*'no git, no other space'*) ;;
+    *) fail "prompts/orchestrate-dashboard.md does not hand a card over in its own space" ;;
+  esac
+}
+
+# Each Orchestrate prompt, a space's and the Dashboard's, says how the chat
+# answers what else the other machine could take: it checks every card at
+# once with `task handover --check --json` with no card, a space's for its
+# space and the Dashboard's with --all, and reads `task ls --json`, or
+# --all, for the Backlog cards, read now. It gives four lists, with each
+# card's reason: ready, agent, refused, and the Backlog cards with held
+# false and no holder. It hands nothing over until the human names a card,
+# runs no handover without --check for it and offers none. The Dashboard's
+# names each card with its space, and a space it could not read.
+case_orchestrate_prompts_list_what_can_go() {
+  local prompt f text want check ls part
+  for prompt in orchestrate orchestrate-dashboard; do
+    f=$ROOT/prompts/$prompt.md
+    [ -f "$f" ] || { fail "there is no prompts/$prompt.md"; continue; }
+    text=$(tr '\n' ' ' < "$f")
+    check='ocnus task handover {space} --check --json' ls='ocnus task ls {space} --json'
+    [ "$prompt" = orchestrate ] || check='ocnus task handover --all --check --json' ls='ocnus task ls --all --json'
+    part=${text#*'When the human asks what else their other machine could take'}
+    [ "$part" != "$text" ] || { fail "prompts/$prompt.md does not say what to do when asked what else the other machine could take"; continue; }
+    part=${part%%'are as they were when this chat started'*}
+    for want in "$check" "$ls" 'as it is now, every time, and never from what you read earlier in this chat' \
+        'with its `result` and `why`' 'and changes nothing' 'give the human four lists' 'its reason' \
+        'the cards that can be handed over now, whose `result` is `ready`' \
+        'once their agent commits or ends its turn, whose `result` is `agent`' \
+        'the cards that are refused, whose `result` is `refused`' \
+        'the Backlog cards that can be started there' 'whose `type` is `backlog`, with `held` false and no `holder`' \
+        'Say so when a list is empty' 'This hands nothing over' 'run no `ocnus task handover` without `--check`' \
+        'offer no handover' 'Hand a card over only once the human names it'; do
+      case $part in *"$want"*) ;; *) fail "prompts/$prompt.md does not say, on what the other machine could take, '$want'" ;; esac
+    done
+  done
+  case $(tr '\n' ' ' < "$ROOT/prompts/orchestrate-dashboard.md") in
+    *'a space that could not be read has an `error` in place of its cards: name it, with its error'*'each card with its space, its ID and its reason'*) ;;
+    *) fail "prompts/orchestrate-dashboard.md does not name each card with its space, and a space it could not read" ;;
+  esac
+}
+
 # An Orchestrate chat runs as no agent, so that `task answer` takes its
 # answer: whatever the run that starts it has, as one from an agent's tab
 # would, the chat's command has env leave CLAUDE_CODE_AGENT, OCNUS_CARD and
