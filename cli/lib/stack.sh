@@ -1744,10 +1744,15 @@ stack_finish() {
 # merges.sh), the next pass tries the repo again. A
 # branch GitHub has a commit of that the worktree has not, or a push GitHub
 # refuses, leaves the worktree as it was, saying so, and wakes no agent: it
-# is no conflict with the card's work. Nothing is asked of GitHub but by
+# is no conflict with the card's work. A card whose pr step waits for the
+# pull request below (stack_waiting) is followed only when it is one of the
+# waits given, those that no other machine holds now (holder_watch, in
+# task_merges): one that another machine holds is that machine's, and
+# nothing of it is moved or woken here. Nothing is asked of GitHub but by
 # git, and with stacking off it does nothing.
+#   stack_follow <the waits kept, as task_merges has them>
 stack_follow() {
-  local cards sep=$'\x1f' space card last='' dir='' tdir rows repo below base sha at onto held under wt
+  local waits=${1:-} cards sep=$'\x1f' space card last='' dir='' tdir rows repo below base sha at onto held under wt
   local tipref tip moved low rc said tries msg line list=()
   settings_load 2>/dev/null && [ "$SET_STACK" = true ] || return 0
   cards=$(stack_cards 2>/dev/null) || return 0
@@ -1755,6 +1760,7 @@ stack_follow() {
   while IFS= read -r line; do [ -z "$line" ] || list+=("$line"); done <<< "$cards"
   for line in ${list[@]+"${list[@]}"}; do
     IFS=$sep read -r space card <<< "$line"
+    ! stack_waiting "$space" "$card" || stack_kept "$waits" "$space" "$card" || continue
     # The space's tabs, read once for its cards.
     if [ "$space" != "$last" ]; then
       last=$space dir=''

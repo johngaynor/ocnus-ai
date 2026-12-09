@@ -1107,9 +1107,9 @@ task_merges() {
   # A card another machine has taken since is that machine's to watch: one
   # question to Linear for every card that waits, on its merge or for the
   # pull request below, and each another machine holds is recorded as handed
-  # over here and left out (linear-holder.sh). The stack pass wakes and keeps
-  # the watch running for the slices left in alone (stack_closed, stack_waits
-  # and stack_waits_left).
+  # over here and left out (linear-holder.sh). The stack pass follows, wakes
+  # and keeps the watch running for the slices left in alone (stack_closed,
+  # stack_waits, stack_follow and stack_waits_left).
   if [ -n "$waiting$waits" ]; then
     kept=$(holder_watch "$waiting"$'\n'"$waits")
     waiting=$(merges_kept "$waiting" "$kept")
@@ -1194,7 +1194,7 @@ task_merges() {
   trap - EXIT
   # Each stacked slice onto a change pushed below it, the slice below first,
   # once the cards' turns have moved any onto the default branch.
-  stack_follow
+  stack_follow "$waits"
   [ "$once" = 0 ] || return 0
   sleep "$MERGES_PAUSE" || exit 0
   exec "$REPO/cli/ocnus" task merges

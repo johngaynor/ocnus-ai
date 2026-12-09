@@ -2061,6 +2061,36 @@ case_stack_leaves_a_waiting_slice_held_elsewhere() {
   [ "$(resumed_with)" = "$OPENED_BELOW" ] || fail "did not resume the slice once mac-b's run of it had ended: $(resumed_with) $MERGES_OUT"
 }
 
+# A parked slice that waits for the pull request below, which mac-b holds
+# in Linear though it took nothing from here, is left alone by the stack
+# pass's follow too: a change pushed below it that conflicts with its work
+# neither moves its worktree here nor resumes it to settle the conflict.
+# Once mac-b's run of it has ended, the next pass resumes it to settle it.
+case_stack_follows_nothing_of_a_waiting_slice_held_elsewhere() {
+  waiting_demo
+  slice_session_kept
+  waits_below
+  merges_pass
+  linear_next
+  rm -f "$TMP/hc-runs.jsonl" "$TMP/hc-calls.log" "$TMP/herdr-calls.log"
+  held_by_b ABC-102
+  local head
+  head=$(head_of "$W2")
+  commit_in "$W1" two.txt 'not what the slice above wrote'
+  git -C "$W1" push -q origin "$B1"
+  merges_pass
+  [ -z "$(resumed_with)" ] || fail "resumed a slice mac-b holds for a change below: $(resumed_with) $MERGES_OUT"
+  [ "$(head_of "$W2")" = "$head" ] || fail "moved the worktree of a slice mac-b holds: $MERGES_OUT"
+  ! rebasing "$W2" || fail "left a rebase under way in the worktree of a slice mac-b holds"
+  case $MERGES_OUT in *"$(held_says ABC-102)"*) ;; *) fail "the pass did not say mac-b holds ABC-102: $MERGES_OUT" ;; esac
+  b_attachment ended > "$TMP/linear/attachment-ABC-102.json"
+  merges_pass
+  case $(resumed_with) in
+    "ocnus-merges: a change pushed to the branch of ABC-101, the slice below ABC-102, conflicts with ABC-102's work: "*) ;;
+    *) fail "did not resume the slice for the change below once mac-b's run of it had ended: $(resumed_with) $MERGES_OUT" ;;
+  esac
+}
+
 # A slice stacked in two repos, api and web, whose slice below changed api
 # alone: the slice below opens no pull request in web, so `pr check` says of
 # web that there is none to wait for there, without asking GitHub about it,
