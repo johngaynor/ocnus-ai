@@ -59,13 +59,25 @@
 //     {space, card}: run the card list's commands on the same copy, as the
 //     card list runs them on the Dashboard, with no shell: `ocnus task new
 //     <space> <card> --no-focus`, `ocnus task resume <space> <card>
-//     --no-focus`, each waited for up to 60 seconds, and `ocnus task close
-//     <space> <card> --detach`, waited for up to 2 minutes. --no-focus leaves
-//     what Herdr shows on the Mac as it is. Each answers 200 and {"said":
-//     "<what ocnus said>"} once ocnus has done it, and 502 with what it said
-//     when it exits non-zero or does not end in time. It takes only a space
-//     that `ocnus space ls --json` lists and a card that is a card's ID, and
-//     refuses anything else wrong with a 4xx and why, having run none of them.
+//     --no-focus` and `ocnus task close <space> <card> --detach`. --no-focus
+//     leaves what Herdr shows on the Mac as it is. Each answers 200 and
+//     {"said": "<what ocnus said>"} once ocnus has done it, and 502 with what
+//     it said when it exits non-zero. It takes only a space that `ocnus space
+//     ls --json` lists and a card that is a card's ID, and refuses anything
+//     else wrong with a 4xx and why, having run none of them.
+//     Nothing stops ocnus from running one of them twice for a card, which
+//     would open a second tab, so the server runs one at a time for a card,
+//     from every page that asks: while one runs for it, another for it is
+//     refused with 409. And it runs one only where `ocnus task log <space>
+//     --json`, read just before, says the card list offers it: a start of a
+//     card neither running nor parked, a resume of a parked card, and a close
+//     of a card the log gives Close and no close waiting, so that a page that
+//     has not read where the card stands since another started it cannot
+//     start it again. Anything else is refused with 409, and why. It answers
+//     once ocnus has ended, or after 60 seconds for a start or a resume and 2
+//     minutes for a close, as the card list waits, with 504 and that it may
+//     still be going; ocnus is left to end, for up to 10 minutes, and the
+//     card stays taken until it has.
 //   - GET /, and /<name>.html, .js or .css: that file of web/page/, and no
 //     file anywhere else, but for /order.js: the card list's order.js, in
 //     herdr/mods/card-list/, so that the page orders the running and parked
@@ -124,18 +136,40 @@ const ANSWER_TIMEOUT_MS = 120000; // as the Needs you mod gives task answer
 const BRIEF_TIMEOUT_MS = 180000; // as the Needs you mod gives task brief, a model call
 const START_TIMEOUT_MS = 60000; // as the card list gives task new and task resume, which open a tab
 const CLOSE_TIMEOUT_MS = 120000; // as the card list gives task close --detach, which gives an agent 30s to exit
+// How long a start, a resume or a close may run, after its answer, before it
+// is stopped: as long as Herdr gives a mod's command.
+const ACTION_LIMIT_MS = 600000;
 const MAX_BYTES = 16 * 1024 * 1024;
 // The most a POST's request may hold.
 const MAX_BODY = 64 * 1024;
 // The routes that start, resume and close a card, as the card list's Start,
 // a click on a parked card's row and Close do on the Dashboard: what each
-// runs for a space and a card, how long it waits for it, and what each is
-// called in what it says.
+// runs for a space and a card, how long it waits for it, what each is
+// called in what it says, and why the log does not let it run for the card,
+// as the card list offers it (herdr/mods/card-list/main.js), or null when it
+// does. `c` is the card as `task log <space> --json` gives it, or undefined
+// for a card with no hand-offs.
 const ACTIONS = new Map([
-  ["/api/start", { args: (space, card) => ["task", "new", space, card, "--no-focus"], timeout: START_TIMEOUT_MS, what: "a start" }],
-  ["/api/resume", { args: (space, card) => ["task", "resume", space, card, "--no-focus"], timeout: START_TIMEOUT_MS, what: "a resume" }],
-  ["/api/close", { args: (space, card) => ["task", "close", space, card, "--detach"], timeout: CLOSE_TIMEOUT_MS, what: "a close" }],
+  ["/api/start", {
+    args: (space, card) => ["task", "new", space, card, "--no-focus"], timeout: START_TIMEOUT_MS, what: "a start", doing: "starting",
+    refuses: (c, card) => (c?.parked === true ? `${card} is started already: it is parked, and Resume continues it.`
+      : c?.running === true ? `${card} is started already: its agent is running.` : null),
+  }],
+  ["/api/resume", {
+    args: (space, card) => ["task", "resume", space, card, "--no-focus"], timeout: START_TIMEOUT_MS, what: "a resume", doing: "resuming",
+    refuses: (c, card) => (c?.parked === true ? null
+      : `${card} is not parked, so there is no session of it to resume${c?.running === true ? ": its agent is running" : ""}.`),
+  }],
+  ["/api/close", {
+    args: (space, card) => ["task", "close", space, card, "--detach"], timeout: CLOSE_TIMEOUT_MS, what: "a close", doing: "closing",
+    refuses: (c, card) => (c?.closing === true ? `a close waits for ${card} already.`
+      : c?.close === true ? null : `${card} has no session to close now: the log gives it no Close.`),
+  }],
 ]);
+// The cards a start, a resume or a close runs for now, by "<space>/<card
+// ID>", the ID in capitals, each with what runs: from the request that took
+// it until its ocnus has ended, however long after its answer that is.
+const acting = new Map();
 // A card's ID, as CARD_RE in cli/lib/task.sh has it, and a question's id, as
 // `task asks` gives it: digits, or p and letters and digits for a permission
 // prompt. The letters are spelled out, so that no locale lets more through.
@@ -348,19 +382,74 @@ async function answerRoute(req, res, host) {
 }
 
 // POST /api/start, /api/resume and /api/close: run what the route runs for
-// the card, once the request has passed every check, and say what ocnus
-// said.
+// the card, once the request has passed every check, while nothing else runs
+// for the card, and once the log says the card list offers it, and say what
+// ocnus said. The card is taken as soon as its request is read, before
+// anything is waited for, so that two requests for it cannot both pass, and
+// let go once what runs for it has ended.
 async function actionRoute(req, res, host, path) {
   const action = ACTIONS.get(path);
   const text = await posted(req, res, host, path, action.what, "Nothing was run.");
   if (text === null) return;
   const target = targetOf(text);
   if (typeof target === "string") return json(res, 400, { error: target });
-  const unknown = await unknownSpace(target.space, " Nothing was run.");
-  if (unknown) return json(res, unknown.status, { error: unknown.error });
-  const r = await run(action.args(target.space, target.card), action.timeout);
-  if (r.error !== undefined) return json(res, 502, { error: r.error });
-  return json(res, 200, { said: r.stdout.trim() });
+  const key = `${target.space}/${target.card.toUpperCase()}`;
+  if (acting.has(key)) {
+    return json(res, 409, { error: `${acting.get(key)} of ${target.card} is under way already, from this page or another. Nothing was run.` });
+  }
+  acting.set(key, action.what);
+  let ended = Promise.resolve();
+  try {
+    const unknown = await unknownSpace(target.space, " Nothing was run.");
+    if (unknown) return json(res, unknown.status, { error: unknown.error });
+    const log = await run(["task", "log", target.space, "--json"], RUN_TIMEOUT_MS);
+    if (log.error !== undefined) return json(res, 502, { error: log.error });
+    const c = loggedCard(log.stdout, target.card);
+    if (c === null) return json(res, 502, { error: "ocnus did not give the space's hand-offs as JSON. Nothing was run." });
+    const refused = action.refuses(c, target.card);
+    if (refused) return json(res, 409, { error: `${refused} Nothing was run.` });
+    const going = runOn(action.args(target.space, target.card), action.timeout);
+    ended = going.ended;
+    const r = await going.result;
+    if (r.going) {
+      return json(res, 504, { error: `ocnus has not ended within ${action.timeout / 1000}s, so it may still be ${action.doing} ${target.card}. Another start, resume or close of ${target.card} is refused until it has ended.` });
+    }
+    if (r.error !== undefined) return json(res, 502, { error: r.error });
+    return json(res, 200, { said: r.stdout.trim() });
+  } finally {
+    ended.then(() => acting.delete(key));
+  }
+}
+
+// The card as `task log <space> --json` gives it, by its ID in any case, or
+// undefined when the space's log has no hand-offs of it; null when what ocnus
+// printed is not the space's log.
+function loggedCard(text, card) {
+  let v;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!v || typeof v !== "object" || !Array.isArray(v.cards)) return null;
+  const id = card.toUpperCase();
+  return v.cards.find((c) => typeof c?.card === "string" && c.card.toUpperCase() === id);
+}
+
+// Run the copy of cli/ocnus with the arguments, as run() does, for up to
+// ACTION_LIMIT_MS, and answer after `timeout` all the same: result is what
+// run() gives, or {going: true} once `timeout` has passed with ocnus still
+// running, and ended settles once it has ended, however long after that.
+function runOn(args, timeout) {
+  const ended = run(args, ACTION_LIMIT_MS);
+  const result = new Promise((resolve) => {
+    const timer = setTimeout(() => resolve({ going: true }), timeout);
+    ended.then((r) => {
+      clearTimeout(timer);
+      resolve(r);
+    });
+  });
+  return { result, ended };
 }
 
 // The space and the card a start's, a resume's or a close's body gives,

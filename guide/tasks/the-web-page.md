@@ -90,11 +90,17 @@ Under a card's row, the page offers what [the card list](../../herdr/guide/mods/
 A start and a resume open the card's tab without Herdr showing it, with `--no-focus`, so the Mac goes on showing what it showed.
 Herdr has to run on the Mac for any of them, since the card's tab is Herdr's.
 
-One runs at a time.
+One runs at a time on the page.
 From the tap, its button says what it is doing, such as Starting…, and no button takes a tap.
 Once it has ended, the page reads where the cards stand again at once, and the button stays so until that read has ended, so it does not come back before the card shows what it did.
-When ocnus refuses it or cannot do it, as for a card started already or with Herdr not running, the row shows what ocnus said, with its button back, so you can try again.
-So does a server out of reach, and a command that has not ended in time: 1 minute for a start or a resume, and 2 for a close.
+
+The page's server runs one at a time for a card too, for every page that asks, such as the phone's and the Mac's browser: while one runs for the card, another for it is refused.
+Just before it runs one, it reads where the card stands, and refuses it where the card list would not offer it, such as a start of a card another page has started since this one last read where the cards stand.
+So a second tap, on this page or another, never starts or resumes a card twice.
+
+When the server or ocnus refuses it or cannot do it, as with Herdr not running, the row shows what was said, with its button back, so you can try again.
+So does a server out of reach.
+A command that has not ended in time, 1 minute for a start or a resume and 2 for a close, may still be going: the row says so, and the server refuses another start, resume or close of that card until it has ended.
 
 ## What it needs
 
@@ -164,10 +170,14 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
     It refuses, with 4xx and why, and runs no `task answer` for: an answer that is empty or has a control character in it, `merge` or `allow from now on` without `"confirmed": true`, which the page sends only once you confirm, a body that is not JSON or over 64 KB, and an `Origin` that is not the page's own.
     It sends `merge` and `allow from now on` to `task answer` in those words, however they were spaced or capitalized.
     When `task answer` refuses the answer or cannot deliver it, the answer is 502, with what it said.
-  - `/api/start`, `/api/resume` and `/api/close`: Each runs its command with no shell, and waits for it as the card list does, up to 1 minute for `task new` and `task resume`, which open a tab, and up to 2 minutes for `task close`.
+  - `/api/start`, `/api/resume` and `/api/close`: Each runs its command with no shell.
     It takes a space only when `ocnus space ls --json` lists it, and a card only when it is a card's ID.
     It refuses, with 4xx and why, and runs none of them for: a body that is not JSON, not `{"space", "card"}` as text or over 64 KB, and an `Origin` that is not the page's own.
-    When the command refuses or fails, or has not ended in time, the answer is 502, with what it said.
+    It runs one at a time for a card, since ocnus would run `task new` or `task resume` twice for it, opening a second tab: while one runs for the card, from any page, another for it gets 409.
+    It reads `ocnus task log <space> --json` just before, and runs a start only of a card the log has neither running nor parked, a resume only of a parked card, and a close only of a card the log gives Close with no close waiting, as the card list offers them, and answers 409 and why for any other.
+    When the command refuses or fails, the answer is 502, with what it said.
+    It waits for the command as the card list does, up to 1 minute for `task new` and `task resume`, which open a tab, and up to 2 minutes for `task close`, then answers 504, saying that it may still be going.
+    The command runs on for up to 10 minutes, and the card stays taken until it has ended.
 - **The page, in `web/page/`, is one column, for a phone first.**
   It reads at 390 pixels wide without zooming or scrolling sideways, and follows the device's light or dark mode.
   It needs nothing built and no framework: `view.js` makes the HTML of the questions, the cards and a card's view from what ocnus prints, with what answers each question and each confirm, and what starts, resumes or closes each card, and `app.js` reads it from the server, draws it, opens and closes the confirms and a card's view and sends the answers, the starts, the resumes and the closes.

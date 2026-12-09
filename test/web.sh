@@ -225,12 +225,15 @@ post_answer() {
 # while $TMP/ocnus-fails.<the same> or $TMP/ocnus-fails exists, prints that
 # file on stderr and exits 1. While $TMP/ocnus-exits.<the same> exists, it
 # prints what it prints otherwise, then exits 1, as `task brief --json` does
-# when there is no brief to give.
+# when there is no brief to give. While $TMP/ocnus-sleeps.<the same> exists,
+# it sleeps the seconds that file holds first, once it has logged its
+# arguments, as a `task new` that takes its time does.
 stub_ocnus_for_web() {
   { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$TMP/bin/ocnus-for-web"
 printf '%s\n' "$*" >> "$T/ocnus-calls.log"
 { printf '[%s]' "$@"; printf '\n'; } >> "$T/ocnus-args.log"
 k=${1:-}-${2:-}
+[ ! -f "$T/ocnus-sleeps.$k" ] || sleep "$(cat "$T/ocnus-sleeps.$k")"
 for f in "$T/ocnus-fails.$k" "$T/ocnus-fails"; do
   if [ -f "$f" ]; then cat "$f" >&2; exit 1; fi
 done
@@ -880,6 +883,21 @@ case_web_server_refuses_a_card_it_cannot_read() {
   web_cleanup
 }
 
+# act_log: what `task log <space> --json` gives, which the stand-in ocnus
+# prints for it, for every space: ABC-5 running, which can be closed, WEB-7
+# parked, ABC-6 running, whose close waits, ABC-8 running, which cannot be
+# closed yet, and ABC-9, which stands on plan with no agent. ABC-3 has no
+# hand-offs.
+act_log() {
+  printf '%s\n' '{"space":"shop","cards":[
+    {"card":"ABC-5","stand":"build","running":true,"parked":false,"close":true,"closing":false},
+    {"card":"WEB-7","stand":"review","running":false,"parked":true,"close":false,"closing":false},
+    {"card":"ABC-6","stand":"build","running":true,"parked":false,"close":true,"closing":true},
+    {"card":"ABC-8","stand":"build","running":true,"parked":false,"close":false,"closing":false},
+    {"card":"ABC-9","stand":"plan","running":false,"parked":false,"close":false,"closing":false}],"counts":[]}' \
+    > "$TMP/ocnus-says.task-log"
+}
+
 # post_act <path> <body> [<header>...]: the body as the page posts a start, a
 # resume or a close, to the path of the server start_server started, with
 # the page's header and as JSON, and any other header given.
@@ -891,41 +909,46 @@ post_act() {
 
 # POST /api/start, /api/resume and /api/close run the card list's commands
 # for the card on the ocnus the server was given, once `space ls --json`
-# lists its space, as the card list runs them on the Dashboard, so that what
-# the Mac shows is left alone: `task new <space> <card> --no-focus`, `task
-# resume <space> <card> --no-focus` and `task close <space> <card>
-# --detach`. Each answers 200 with what ocnus said. An Origin, as a browser
-# sends with every POST, is let through when it names the server the request
-# names in its Host.
+# lists its space and `task log <space> --json` says the card list offers
+# it, as the card list runs them on the Dashboard, so that what the Mac
+# shows is left alone: `task new <space> <card> --no-focus` for a card with
+# no hand-offs or none running or parked, `task resume <space> <card>
+# --no-focus` for a parked card and `task close <space> <card> --detach`
+# for one the log gives Close. Each answers 200 with what ocnus said. An
+# Origin, as a browser sends with every POST, is let through when it names
+# the server the request names in its Host.
 case_web_server_starts_resumes_and_closes_a_card() {
-  local out item path body want said h
+  local out item path body log want said h
   web_repo || return
   stub_ocnus_for_web
   answer_spaces
+  act_log
   printf 'Started ABC-3.\n' > "$TMP/ocnus-says.task-new"
   printf 'Resumed WEB-7.\n' > "$TMP/ocnus-says.task-resume"
-  printf 'Closed ABC-3.\n' > "$TMP/ocnus-says.task-close"
+  printf 'Closed ABC-5.\n' > "$TMP/ocnus-says.task-close"
   start_server || { web_cleanup; return; }
 
   for item in \
-    '/api/start|{"space":"shop","card":"ABC-3"}|[task][new][shop][ABC-3][--no-focus]|Started ABC-3.' \
-    '/api/resume|{"space":"site","card":"web-7"}|[task][resume][site][web-7][--no-focus]|Resumed WEB-7.' \
-    '/api/close|{"space":"shop","card":"ABC-3","more":1}|[task][close][shop][ABC-3][--detach]|Closed ABC-3.'; do
-    IFS='|' read -r path body want said <<< "$item"
+    '/api/start|{"space":"shop","card":"ABC-3"}|[task][log][shop][--json]|[task][new][shop][ABC-3][--no-focus]|Started ABC-3.' \
+    '/api/start|{"space":"shop","card":"abc-9"}|[task][log][shop][--json]|[task][new][shop][abc-9][--no-focus]|Started ABC-3.' \
+    '/api/resume|{"space":"site","card":"web-7"}|[task][log][site][--json]|[task][resume][site][web-7][--no-focus]|Resumed WEB-7.' \
+    '/api/close|{"space":"shop","card":"ABC-5","more":1}|[task][log][shop][--json]|[task][close][shop][ABC-5][--detach]|Closed ABC-5.'; do
+    IFS='|' read -r path body log want said <<< "$item"
     : > "$TMP/ocnus-args.log"
     out=$(post_act "$path" "$body")
     [ "$(answer_status "$out")" = 200 ] || { fail "$path $body was not answered with 200: $out"; continue; }
     [ "$(answer_body "$out" | jq -r .said)" = "$said" ] || fail "$path $body did not give what ocnus said: $out"
     case $(answer_headers "$out") in *'"application/json'*) ;; *) fail "the answer to $path is not JSON: $out" ;; esac
     [ "$(ocnus_args)" = "[space][ls][--json]
-$want" ] || fail "$path $body did not run $want, once ocnus listed its space: $(ocnus_args)"
+$log
+$want" ] || fail "$path $body did not run $want, once ocnus listed its space and its log: $(ocnus_args)"
   done
 
   for h in "https://mac.example.ts.net|Host: mac.example.ts.net" "http://127.0.0.1:$SERVER_PORT|Host: 127.0.0.1:$SERVER_PORT" \
     "http://localhost:$SERVER_PORT|Host: localhost:$SERVER_PORT"; do
-    for path in /api/start /api/resume /api/close; do
-      out=$(post_act "$path" '{"space":"shop","card":"ABC-3"}' "Origin: ${h%%|*}" "${h#*|}")
-      [ "$(answer_status "$out")" = 200 ] || fail "$path from the server's own Origin ${h%%|*} was refused: $out"
+    for item in '/api/start|ABC-3' '/api/resume|WEB-7' '/api/close|ABC-5'; do
+      out=$(post_act "${item%%|*}" "{\"space\":\"shop\",\"card\":\"${item#*|}\"}" "Origin: ${h%%|*}" "${h#*|}")
+      [ "$(answer_status "$out")" = 200 ] || fail "${item%%|*} from the server's own Origin ${h%%|*} was refused: $out"
     done
   done
   [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
@@ -1004,28 +1027,113 @@ case_web_server_refuses_a_start_resume_or_close_it_cannot_take() {
 # When space ls fails, it answers so with what that said, and runs nothing
 # more.
 case_web_server_says_what_ocnus_said_when_a_start_resume_or_close_fails() {
-  local out item path key
+  local out item path key card
   web_repo || return
   stub_ocnus_for_web
   answer_spaces
+  act_log
   start_server || { web_cleanup; return; }
 
-  for item in /api/start:task-new /api/resume:task-resume /api/close:task-close; do
-    path=${item%%:*}
-    key=${item#*:}
-    printf 'ocnus: herdr-core is not running, so ABC-3 could not be %s.\n' "$key" > "$TMP/ocnus-fails.$key"
-    out=$(post_act "$path" '{"space":"shop","card":"ABC-3"}')
-    [ "$(answer_status "$out")" = 502 ] && [ "$(answer_body "$out" | jq -r .error)" = "herdr-core is not running, so ABC-3 could not be $key." ] ||
+  for item in /api/start:task-new:ABC-3 /api/resume:task-resume:WEB-7 /api/close:task-close:ABC-5; do
+    IFS=: read -r path key card <<< "$item"
+    printf 'ocnus: herdr-core is not running, so %s could not be %s.\n' "$card" "$key" > "$TMP/ocnus-fails.$key"
+    out=$(post_act "$path" "{\"space\":\"shop\",\"card\":\"$card\"}")
+    [ "$(answer_status "$out")" = 502 ] && [ "$(answer_body "$out" | jq -r .error)" = "herdr-core is not running, so $card could not be $key." ] ||
       fail "$path does not say what ocnus said when $key failed: $out"
     rm -f "$TMP/ocnus-fails.$key"
     : > "$TMP/ocnus-args.log"
     printf 'ocnus: could not read the spaces\n' > "$TMP/ocnus-fails.space-ls"
-    out=$(post_act "$path" '{"space":"shop","card":"ABC-3"}')
+    out=$(post_act "$path" "{\"space\":\"shop\",\"card\":\"$card\"}")
     [ "$(answer_status "$out")" = 502 ] && [ "$(answer_body "$out" | jq -r .error)" = 'could not read the spaces' ] ||
       fail "$path does not say what a failed space ls said: $out"
     [ "$(ocnus_args)" = '[space][ls][--json]' ] || fail "$path ran more than space ls once it failed: $(ocnus_args)"
     rm -f "$TMP/ocnus-fails.space-ls"
+    : > "$TMP/ocnus-args.log"
+    printf 'ocnus: could not read the hand-offs\n' > "$TMP/ocnus-fails.task-log"
+    out=$(post_act "$path" "{\"space\":\"shop\",\"card\":\"$card\"}")
+    [ "$(answer_status "$out")" = 502 ] && [ "$(answer_body "$out" | jq -r .error)" = 'could not read the hand-offs' ] ||
+      fail "$path does not say what a failed task log said: $out"
+    [ "$(ocnus_args)" = '[space][ls][--json]
+[task][log][shop][--json]' ] || fail "$path ran more than space ls and task log once task log failed: $(ocnus_args)"
+    rm -f "$TMP/ocnus-fails.task-log"
   done
+  [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
+  web_cleanup
+}
+
+# POST /api/start, /api/resume and /api/close run nothing for a card where
+# `task log <space> --json`, read just before, says the card list would not
+# offer it, as a page that has not read the log since another page started
+# the card would: a start of a card running or parked, a resume of a card
+# not parked, and a close of a card the log gives no Close, or whose close
+# waits already. Each is refused with 409, and why.
+case_web_server_starts_resumes_or_closes_only_as_the_log_allows() {
+  local out item path card want
+  web_repo || return
+  stub_ocnus_for_web
+  answer_spaces
+  act_log
+  start_server || { web_cleanup; return; }
+
+  for item in \
+    "/api/start|abc-5|abc-5 is started already: its agent is running. Nothing was run." \
+    "/api/start|WEB-7|WEB-7 is started already: it is parked, and Resume continues it. Nothing was run." \
+    "/api/resume|ABC-5|ABC-5 is not parked, so there is no session of it to resume: its agent is running. Nothing was run." \
+    "/api/resume|ABC-3|ABC-3 is not parked, so there is no session of it to resume. Nothing was run." \
+    "/api/close|ABC-8|ABC-8 has no session to close now: the log gives it no Close. Nothing was run." \
+    "/api/close|ABC-3|ABC-3 has no session to close now: the log gives it no Close. Nothing was run." \
+    "/api/close|ABC-6|a close waits for ABC-6 already. Nothing was run."; do
+    IFS='|' read -r path card want <<< "$item"
+    : > "$TMP/ocnus-args.log"
+    out=$(post_act "$path" "{\"space\":\"shop\",\"card\":\"$card\"}")
+    [ "$(answer_status "$out")" = 409 ] && [ "$(answer_body "$out" | jq -r .error)" = "$want" ] ||
+      fail "$path of $card was not refused with 409, saying why: $out"
+    [ "$(ocnus_args)" = '[space][ls][--json]
+[task][log][shop][--json]' ] || fail "$path of $card ran more than space ls and task log: $(ocnus_args)"
+  done
+  printf 'not JSON\n' > "$TMP/ocnus-says.task-log"
+  out=$(post_act /api/start '{"space":"shop","card":"ABC-3"}')
+  [ "$(answer_status "$out")" = 502 ] && [ "$(answer_body "$out" | jq -r .error)" = "ocnus did not give the space's hand-offs as JSON. Nothing was run." ] ||
+    fail "a log that is not JSON did not stop the start, saying so: $out"
+  case $(ocnus_calls) in *'task new'*) fail "a refused start ran task new: $(ocnus_calls)" ;; esac
+  [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
+  web_cleanup
+}
+
+# One start, resume or close runs at a time for a card, from every page that
+# asks: while `task new` runs for ABC-3, another start of it, in any case,
+# and a close of it are refused with 409, saying a start of it is under way,
+# and run nothing, while a start of another card runs. Once it has ended, a
+# start of ABC-3 runs again.
+case_web_server_runs_one_start_resume_or_close_of_a_card_at_a_time() {
+  local out item first
+  web_repo || return
+  stub_ocnus_for_web
+  answer_spaces
+  act_log
+  printf 'Started.\n' > "$TMP/ocnus-says.task-new"
+  printf '2\n' > "$TMP/ocnus-sleeps.task-new"
+  start_server || { web_cleanup; return; }
+
+  post_act /api/start '{"space":"shop","card":"ABC-3"}' > "$TMP/first.out" &
+  first=$!
+  web_waits 50 grep -q '^task new shop ABC-3' "$TMP/ocnus-calls.log" || fail "the first start did not run task new: $(ocnus_calls)"
+  for item in '/api/start|{"space":"shop","card":"abc-3"}' '/api/close|{"space":"shop","card":"ABC-3"}'; do
+    out=$(post_act "${item%%|*}" "${item#*|}")
+    [ "$(answer_status "$out")" = 409 ] || fail "${item%%|*} of ABC-3 was not refused while a start of it ran: $out"
+    case $(answer_body "$out" | jq -r .error) in
+      'a start of '*' is under way already, from this page or another. Nothing was run.') ;;
+      *) fail "the refusal of ${item%%|*} does not say a start of the card is under way: $out" ;;
+    esac
+  done
+  out=$(post_act /api/start '{"space":"shop","card":"ABC-4"}')
+  [ "$(answer_status "$out")" = 200 ] || fail "a start of another card was held up: $out"
+  wait "$first"
+  [ "$(answer_status "$(cat "$TMP/first.out")")" = 200 ] || fail "the first start did not end well: $(cat "$TMP/first.out")"
+  [ "$(grep -c '^task new' "$TMP/ocnus-calls.log")" = 2 ] || fail "task new did not run once for each card: $(ocnus_calls)"
+  rm -f "$TMP/ocnus-sleeps.task-new"
+  out=$(post_act /api/start '{"space":"shop","card":"ABC-3"}')
+  [ "$(answer_status "$out")" = 200 ] || fail "a start of ABC-3 was refused once the first had ended: $out"
   [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
   web_cleanup
 }
