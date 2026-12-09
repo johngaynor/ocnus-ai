@@ -53,7 +53,7 @@ Usage:
                                        (--json for programs)
   ocnus profile set <profile> <model|effort> <value>
                                        set the model or the effort of one profile: write-up,
-                                       build, research, reviewer or verifier
+                                       build, reviewer or verifier
   ocnus task ls <space> [--json]       list the open cards of the space's Linear teams, by status
   ocnus task ls --all [--json]         the same for every space at once, each card with its space
   ocnus task new <space> <card> [--quick | --research] [--no-focus]
@@ -101,6 +101,14 @@ Usage:
   ocnus task restart <space> <card>    end the card's Claude Code session in its tab once its agent's
                                        turn has ended, and start a fresh session there on the
                                        profile its phase has now, carrying on from its latest hand-off
+  ocnus task shells <space> <card> [--json]
+                                       list the Bash shells the card's agent has running, each with
+                                       how long it has run and its command, and say whether its turn
+                                       has ended, as when a shell its session left running keeps its
+                                       tab reading as working after it asked
+  ocnus task shells <space> <card> --end <pid>
+                                       end one shell that list has, and what runs under it, and
+                                       nothing else, unless the agent's turn is known to go on
   ocnus task handover <space> <card>   hand a card over to another machine, in its write-up phase
                                        or in its build phase, while it waits on its merge too: put
                                        its agent's session away once its turn ends, push a build

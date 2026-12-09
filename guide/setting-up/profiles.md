@@ -11,7 +11,7 @@ A card researched before its write-up runs on `ocnus-write-up` too, from its res
 `ocnus install` and `ocnus update` link it into Claude Code's agents folder on every machine, as they link the phase profiles, and `ocnus-build` may start it and no other subagent.
 It runs on Opus, as its source says, and is not one of the profiles you can set.
 
-Each of the five profiles you can set, `write-up`, `build`, `research` and the two dev profiles, runs on the model and effort you pick for it, kept in `~/.config/ocnus/settings.json` (`OCNUS_HOME` picks another `~/.config/ocnus`).
+Each of the four profiles you can set, `write-up`, `build` and the two dev profiles, runs on the model and effort you pick for it, kept in `~/.config/ocnus/settings.json` (`OCNUS_HOME` picks another `~/.config/ocnus`).
 It is not Herdr's `settings.json`, nor Claude Code's.
 
 ```sh
@@ -24,17 +24,18 @@ ocnus profile set write-up model sonnet  # change another
 |---|---|---|---|
 | `write-up` | phase profile | the agent `task new` starts, for the write-up phase | `--model=` and `--effort=` on its `claude` command |
 | `build` | phase profile | the agent `task build` starts, for the build phase | the same |
-| `research` | phase profile | nothing, since a researched card's agent starts on `write-up` | none |
 | `reviewer` | dev profile | the `ocnus-reviewer` subagent, for work on ocnus itself | written into its file in `~/.claude/agents` |
 | `verifier` | dev profile | the `ocnus-verifier` subagent, the same | the same |
 
 - **`install` makes the file**, with every profile on Opus at `xhigh` effort, and `update` makes it again when it is missing.
   Neither changes a file that is there, even one that is not valid settings.
+  A file made before the research profile went still names `research`, which is read past and left in the file, so every agent starts as it did.
 - **`profile ls` shows each profile's model and effort**, and what starts on it.
   `--json` prints them as one line for programs, with the models and efforts there are to choose from; the settings button reads it.
 - **`profile set` changes one value**, and the file then holds it.
-  It takes a model that is one of claude's aliases (`fable`, `opus`, `sonnet`, `haiku`) or a full model name like `claude-opus-5-5` or `claude-opus-5-5[1m]`, an effort of `low`, `medium`, `high`, `xhigh` or `max`, and one of the five profiles.
+  It takes a model that is one of claude's aliases (`fable`, `opus`, `sonnet`, `haiku`) or a full model name like `claude-opus-5-5` or `claude-opus-5-5[1m]`, an effort of `low`, `medium`, `high`, `xhigh` or `max`, and one of the four profiles.
   Anything else is refused, saying what it takes, and the file is left as it was.
+  `research` is refused too, saying that a researched card runs on `write-up`, which is the one to set for it.
   With no file yet, it makes one that names every profile.
 - **The next agent starts with it.**
   A change reaches the next `task new` or `task build`, not an agent that is already running.

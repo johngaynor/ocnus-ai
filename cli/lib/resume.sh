@@ -236,11 +236,10 @@ resume_profile() {
   local name=$1 card=$2 why profile=$CARD_PROFILE settings=$CARD_SETTINGS phase=write-up
   case $RESUME_KIND in
     build) profile=$BUILD_PROFILE settings=$BUILD_SETTINGS phase=build ;;
-    research) profile=$RESEARCH_PROFILE settings=$RESEARCH_SETTINGS ;;
   esac
   why=$(profile_args "$profile" "$settings" "$name" "$card" "$phase" 2>&1 >/dev/null) && return 0
   RESUME_WHY=${why#ocnus: }
-  [ -n "$RESUME_WHY" ] || RESUME_WHY="the $RESUME_KIND profile could not be read, so the session could not be continued on it."
+  [ -n "$RESUME_WHY" ] || RESUME_WHY="the $settings profile could not be read, so the session could not be continued on it."
   return 1
 }
 
@@ -338,7 +337,6 @@ resume_exec() {
   local name=$1 card=$2 kind=$3 flag=$4 msg=${5:-} profile=$CARD_PROFILE settings=$CARD_SETTINGS phase=write-up
   case $kind in
     build) profile=$BUILD_PROFILE settings=$BUILD_SETTINGS phase=build ;;
-    research) profile=$RESEARCH_PROFILE settings=$RESEARCH_SETTINGS ;;
   esac
   command -v "$HARNESS" >/dev/null 2>&1 ||
     die "'$HARNESS' is not on your PATH, so there is no harness to continue the session in. Install it, or set OCNUS_HARNESS to the one you use."

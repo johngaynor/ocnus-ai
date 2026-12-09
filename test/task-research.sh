@@ -31,7 +31,8 @@ new_summary() { "$E" task log demo "$1" --json | jq -r '[.steps[] | select(.step
 # starts the card's write-up at the research step: in the tab named after
 # the card, in the space's folder, as every write-up tab is, on the
 # write-up profile, with the write-up profile's model and effort, never the
-# research profile's or the build's, and the research first message, which
+# build's, nor those of the research profile a settings file made before it
+# went still names, and the research first message, which
 # names sdlc-research, then sdlc-define, sdlc-plan and sdlc-breakdown, and
 # none of the build phase's skills. Its session is a write-up session, its
 # log starts with research next, and its summary says what decided it. The
@@ -39,10 +40,15 @@ new_summary() { "$E" task log demo "$1" --json | jq -r '[.steps[] | select(.step
 case_task_new_starts_a_researched_card_at_research() {
   research_demo api
   local mcp="--mcp-config=$REPO/agents/linear-mcp.json" call task skill card
-  "$E" profile set research model sonnet >/dev/null && "$E" profile set research effort high >/dev/null &&
+  local settings=$HOME/.config/ocnus/settings.json
+  mkdir -p "${settings%/*}"
+  { if [ -f "$settings" ]; then cat "$settings"; else printf '{}'; fi; } |
+    jq '.profiles.research = {"model": "sonnet", "effort": "high"}' > "$TMP/settings.json" &&
+    mv "$TMP/settings.json" "$settings" &&
     "$E" profile set write-up model fable >/dev/null && "$E" profile set write-up effort medium >/dev/null &&
     "$E" profile set build model haiku >/dev/null && "$E" profile set build effort low >/dev/null ||
     fail "could not set the profiles"
+  [ "$(jq -r '.profiles.research.model' "$settings")" = sonnet ] || fail "the settings file lost its research entry: $(cat "$settings")"
   "$E" task new demo ABC-1 >"$TMP/out" 2>&1 || fail "task new exited non-zero for a card typed research: $(cat "$TMP/out")"
   linear_answers "$(card_answer ABC-2 'Why is the export slow' feat)"
   "$E" task new demo ABC-2 --research >>"$TMP/out" 2>&1 || fail "task new --research exited non-zero: $(cat "$TMP/out")"

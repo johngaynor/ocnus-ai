@@ -457,6 +457,35 @@ case_task_close_detach_hands_a_turn_that_goes_on_to_herdr_core() {
   ! grep -Eq '^(send|wait|kill) |^app do ' "$TMP/hc-calls.log" || fail "ended or waited for something when herdr-core could not start the close: $(hc_calls)"
 }
 
+# With --detach, as the card list's Close and the web page's run it, a card
+# another machine holds in Linear is that machine's: task close asks Linear
+# who holds it, as task resume does, and stops, saying which machine holds
+# it, before it asks anything of a terminal or a tab, so that its session
+# here is left as it is and nothing is recorded. A card another machine has
+# taken from here since is recorded as handed over, and nothing of it here
+# is put away either.
+case_task_close_detach_stops_at_a_card_another_machine_holds() {
+  close_demo idle
+  close_term t1 shell after-send
+  local out rows
+  close_row build needs-human
+  held_by_b ABC-122
+  rows=$(store_q 'select * from handoffs order by id')
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) &&
+    fail "task close --detach exited zero for a card mac-b holds: $out"
+  case $out in *"$(held_says ABC-122) Nothing was closed.") ;; *) fail "did not say mac-b holds the card: $out" ;; esac
+  ! grep -Eq '^(get|send|wait|kill|keys|interrupt|run) |^app do ' "$TMP/hc-calls.log" ||
+    fail "asked something of a terminal or a tab for a card mac-b holds: $(hc_calls)"
+  [ "$(store_q 'select * from handoffs order by id')" = "$rows" ] || fail "the store's rows changed: $(store_q 'select * from handoffs')"
+  taken_by_b ABC-122
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) &&
+    fail "task close --detach exited zero for a card mac-b took: $out"
+  case $out in *"$(taken_says ABC-122) Nothing was closed.") ;; *) fail "did not say mac-b took the card: $out" ;; esac
+  taken_recorded ABC-122
+  ! grep -Eq '^(get|send|wait|kill|keys|interrupt|run) |^app do ' "$TMP/hc-calls.log" ||
+    fail "asked something of a terminal or a tab for a card mac-b took: $(hc_calls)"
+}
+
 # Run in the write-up tab itself, it would wait on its own turn: it refuses,
 # and changes nothing. With no write-up tab open, there is nothing to do.
 # Once the card is in its build phase, the tab it would close is its build
@@ -1478,49 +1507,6 @@ case_a_parking_close_waits_on_another_agent_in_the_tab() {
   [ -n "$waited" ] && [ -n "$sent" ] && [ "$waited" -lt "$sent" ] ||
     fail "did not wait for t5's turn before sending it /exit: $log"
   case $out in *"Put away ABC-122's write-up session") ;; *) fail "did not say it put the session away: $out" ;; esac
-}
-
-# A real process tree for a terminal of a card's tab, made in the case's
-# folder: the terminal's own shell, which runs the agent, a shell whose
-# background job is a sleep, as the background shell a Claude Code session
-# starts. Their pids go in TERM_PID, AGENT_PID and SHELL_PID. The sleep ends
-# by itself after 5 minutes, so that a case that is stopped leaves nothing
-# running for long.
-agent_tree() {
-  local n=0
-  printf '%s\n' 'echo $$ > "$1/agent.pid"' '/bin/sleep 300 &' 'echo $! > "$1/shell.pid"' wait > "$TMP/agent.sh"
-  printf '%s\n' 'echo $$ > "$1/term.pid"' '/bin/sh "$1/agent.sh" "$1" &' wait > "$TMP/term.sh"
-  # Started from a subshell, so that it is no job of the case's shell, which
-  # would say so when it is ended.
-  (/bin/sh "$TMP/term.sh" "$TMP" </dev/null >/dev/null 2>&1 &)
-  while [ ! -s "$TMP/shell.pid" ] && [ "$n" -lt 100 ]; do /bin/sleep 0.05; n=$((n + 1)); done
-  TERM_PID=$(cat "$TMP/term.pid" 2>/dev/null) AGENT_PID=$(cat "$TMP/agent.pid" 2>/dev/null)
-  SHELL_PID=$(cat "$TMP/shell.pid" 2>/dev/null)
-}
-TERM_PID='' AGENT_PID='' SHELL_PID=''
-
-# Make what hc says of a terminal, in the file $1 that close_term wrote, name
-# the process $2 as the terminal's own, and $3 as the one in its foreground.
-#   term_pids <file> <pid> <foreground pid>
-term_pids() {
-  jq -c --argjson pid "$2" --argjson fg "$3" '.pid = $pid | .foreground.pid = $fg' "$1" > "$1.new" && mv "$1.new" "$1"
-}
-
-# Succeed while the process $1 runs: ps shows it, and not as a zombie.
-proc_runs() {
-  local st=''
-  st=$(ps -o stat= -p "$1" 2>/dev/null | tr -d ' ') || st=''
-  case $st in '' | Z*) return 1 ;; *) return 0 ;; esac
-}
-
-# Succeed once the process $1 no longer runs, within 5 seconds.
-proc_ends() {
-  local n=0
-  while proc_runs "$1"; do
-    [ "$n" -lt 100 ] || return 1
-    /bin/sleep 0.05
-    n=$((n + 1))
-  done
 }
 
 # A card whose agent asked, then ended its turn with a background shell its

@@ -117,6 +117,14 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   For a card another machine released, `--take` changes nothing: the pickup is a pickup.
 - **A card approved whose build phase has not started is taken with no task and no tab**, such as a sub-issue held from its approval: it has no task to make again and no agent to carry on.
   The take holds it here and adds its hand-offs, of which a sub-issue held from its approval has none, then says to start it with `task start`, as ocnus's watch here does once it is ready while the chain is on.
+- **It refuses a slice in a [stack of slices](stacking-slices.md)**, stacked on the slice below or with a slice stacked on it, as `task handover` refuses one, and changes nothing.
+  This machine would have no record of the stack, so neither ocnus's watch nor `task stack` here would know of it.
+  It tells such a slice by the attachment, where each hand-off of a card in its build phase says whether the card is in a stack, and why.
+  A stacked start writes the slice below's attachment too, though the slice below's last hand-off came before it.
+- **It refuses a card in its build phase whose attachment names none of its task's repos**, and changes nothing, rather than open a session of the write-up phase for it.
+  That happens when no hand-off on the machine it came from could push the card's commits to origin, as from a repo with no origin or a worktree on no branch, so there is nothing here to make its task from.
+  It says so, and that the card stays on that machine, to be handed over there once that machine is back.
+  A card approved whose build phase has not started has no task to name either, and is taken with no task and no tab, as above.
 
 ## Picking a card up from Herdr
 
@@ -130,7 +138,7 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
 
 ## The machine a card was taken from
 
-- **The machine a card was taken from sees the new holder in Linear the next time it acts on the card**: when `task resume`, `task answer`, `task restart`, `task handover`, `task new` or `task start` is run for it, when it records a hand-off of it, when the chain would start it, and at each pass of ocnus's watch, which asks Linear once for every card that waits on its merge, and for every stacked slice whose pr step waits for the pull request below to open.
+- **The machine a card was taken from sees the new holder in Linear the next time it acts on the card**: when `task resume`, `task answer`, `task restart`, `task handover`, `task new`, `task start` or `task close --detach`, as the card list's Close and the web page's run it, is run for it, when it records a hand-off of it, when the chain would start it, and at each pass of ocnus's watch, which asks Linear once for every card that waits on its merge, and for every stacked slice whose pr step waits for the pull request below to open.
   Each command asks Linear before it does anything, and a hand-off asks once it is recorded.
   It records the card as moved, a row of the card's own, its handover, whose summary names the machine that took it and when, and whose flags name what of it is left here: the task's folder, and in each worktree the commits origin lacks and the changes not committed.
   Then the command stops, saying where the card is now, and from then on this machine leaves the card alone, as it leaves a card it handed over, until it is picked up here again.
