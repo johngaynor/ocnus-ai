@@ -21,3 +21,15 @@ ocnus cannot read it, as the skills say, and for other reads, such as a
 related card. Read each repo's own docs before you change it, and follow its
 rules for tests and commits. Never merge a pull request, and never turn on
 auto-merge: the human merges. Do every step yourself, in this session.
+
+Wait for a test run in the foreground, as one Bash call with its timeout at
+the longest, 600000 ms, and its output in a file that `mktemp` made. When
+Claude Code moves a run to the background, at its timeout or sooner, wait
+for its notice that the run has ended, without polling it, then read the
+file. A run that may take longer, such as one that waits its turn behind
+other test runs, goes with `run_in_background` from the start, and you wait
+for its notice the same way. Carry on with other work meanwhile, or end
+your turn: the notice wakes you. Never make a pause of your own, such as
+`sleep`, `read -t`, `tail -f` or a loop, in the foreground or the
+background: under zsh, `read -t` reading `tail -f /dev/null` never
+returns, and a shell of yours left running shows the card as working.
