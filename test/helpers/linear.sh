@@ -356,8 +356,11 @@ comments_sent() {
 # first, which is the highest number, up to the question's first. It keeps
 # what it answered such a question, the Nth call, in
 # $TMP/linear/judged-N.json. A question for a card, as `task pickup` asks it
-# for a research card's title, is answered with $TMP/linear/card.json, as
-# linear_holder_card leaves it, or with no such card. The question for a
+# for a research card's title, is answered with $TMP/linear/card-<card>.json
+# for the card it names by its team and number, as `task start` asks for a
+# sub-issue a pickup starts, when the case gave one, or else with
+# $TMP/linear/card.json, as linear_holder_card leaves it, or with no such
+# card. The question for a
 # card's Machine label (holder_label) is answered with the labels kept for
 # that card in $TMP/linear/labels-<card>.json, as card_labels and each
 # change leave them, and the group machine_group leaves, or mac-a and mac-b;
@@ -447,7 +450,11 @@ case $body in
         [$kept[] | {url: ("https://ocnus.invalid/card/" + $card), metadata: .}]}}}}'
     ;;
   *'issues('*)
-    if [ -f "$T/linear/card.json" ]; then cat "$T/linear/card.json"; else printf '{"data":{"issues":{"nodes":[]}}}'; fi
+    one=$(printf '%s' "$body" | jq -r '"\(.variables.team // "")-\(.variables.number // "")"' 2>/dev/null) || one=''
+    if [ -f "$T/linear/card-$one.json" ]; then cat "$T/linear/card-$one.json"
+    elif [ -f "$T/linear/card.json" ]; then cat "$T/linear/card.json"
+    else printf '{"data":{"issues":{"nodes":[]}}}'
+    fi
     ;;
   *) printf '{"errors":[{"message":"the stand-in knows no such question"}]}' ;;
 esac

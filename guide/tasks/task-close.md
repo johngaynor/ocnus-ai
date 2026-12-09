@@ -38,6 +38,7 @@ ocnus task close <space> <card> [--write-up] --asked <question>
   For each terminal in the tab, it reads what hc says the program is doing.
   While the agent is working, it waits with `hc wait`.
   An agent that hc says is working counts as idle once its turn has ended since the card's latest hand-off, as the turn hooks of its own terminal tell it, since Claude Code says working for as long as a background shell its session started still runs (see [Tasks: the turn hooks](turn-ends.md)).
+  So does one whose own turn has ended while the first subagent it started has run for 30 minutes, as one that has hung, as the subagent hooks of its own terminal tell it (see [Tasks: the subagent hooks](subagents.md#past-30-minutes)).
   The card's own Claude Code that reports no status counts as idle too once its turn hooks say it is at rest there (see [Tasks: the turn hooks](turn-ends.md#an-agent-that-reports-no-status)).
   While it is blocked on a person or hit an error, it checks every 5 seconds.
   It waits however long that takes.
