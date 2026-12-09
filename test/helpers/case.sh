@@ -114,7 +114,7 @@ EOF
 
 # What setup links, in a run, from the run's one copy, paths under the repo:
 # the single files, hard-linked, and the trees, symlinked.
-SHARED_FILES='cli/ocnus cli/host-mark cli/agent-rules cli/turn-mark herdr/spaces/template/SPACE.md'
+SHARED_FILES='cli/ocnus cli/host-mark cli/agent-mark cli/agent-rules cli/turn-mark herdr/spaces/template/SPACE.md'
 SHARED_TREES='cli/lib skills prompts agents .claude/profiles'
 
 # shared_copy <run's folder>: make sure the run has its one copy of what
