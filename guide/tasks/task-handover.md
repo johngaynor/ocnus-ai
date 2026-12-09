@@ -246,14 +246,24 @@ ocnus task handover <space> <card> --tell-agent  # tell the card's agent to stop
   A card in no stack with another slice here, whose own rows say it is stacked, as one whose slice below has merged, carries its rows too.
   A slice whose slice below has merged carries that merge too, as this machine recorded it, since its rows still name that slice below.
   The machine that picks the stack up counts that merge in neither [`task digest`](task-digest.md) nor [`task report`](task-report.md), and [`task miss`](task-miss.md) there refuses it, since this machine shipped it.
+- **The slices of the same card that have not started go with the stack**, so that the machine that picks it up builds the rest of the card too.
+  They are the card's open sub-issues, neither done nor canceled, with no hand-off here but a handover, that this machine holds as their approval held it.
+  A sub-issue that an earlier run of the handover released before it stopped goes too, and so does one with no attachment, as one the approval could not hold.
+  It asks Linear for them before any agent is touched, and stops with nothing changed when Linear cannot be asked, and again once each slice's session is put away, since this machine's watch may have started one meanwhile.
+  A sub-issue that another machine holds or released, or that has started, here or as its attachment shows, stays as it is, with a note that says why, and so does one that has merged here, with no note.
+  Once every slice's attachment reads back, and before any handover is recorded, it releases each of them as the approval held it, with the card they were sliced from as the card they were released with and the slice given as the stack they went with, reads them all back, and takes the `Machine` label off each.
+  Each slice's attachment names them, for the pickup to find.
 - **From then on this machine's watch leaves the stack alone**: it brings no change into any slice, pushes, moves and wakes nothing for any, and keeps no stack open for a task the handover left behind.
 - **Picking up any slice of a stack handed over picks up every slice of it**, the bottom slice first, all or none.
   It reads the attachments of all of them in one question to Linear, and goes on only when each names the same stack, was released by the same machine and has not ended.
   It makes each slice's task as a pickup makes one, and a slice that stops removes every task made for the stack so far.
   It holds each slice in Linear, records each slice's rows of the stacks tables and adds every slice's hand-offs in one go, with the merge of each slice below that has merged, before any tab opens, deletes each wip ref, opens each slice's tab and wakes ocnus's watch once.
   So no slice there waits on a slice below that has merged, as none did on the machine it came from.
+- **The pickup holds each slice that had not started, released with the stack**, with this machine's `Machine` label on each, and starts none of them itself.
+  Its watch there starts each once it is ready, as it would have on the machine it came from: a slice stacked on the slice below it once that slice has passed its review step.
+  Until the stack is picked up, the machine it came from leaves each of them alone: `task start` there, and the chain and the stack pass, refuse such a slice, saying it was released with the stack and how to pick the stack up.
 - **There, `task stack` shows each slice on the same slice below, with the same base in each repo**, as on the machine it came from, and ocnus's watch there keeps the stack lined up: a commit pushed to a slice's branch reaches each slice above it at its next pass.
-- **Some of a stack stays as it is, for now**: a rebase that `task restack` has not pushed yet is refused, the slices of the card that have not started stay held by the machine that approved them, and `task pickup --take` refuses a slice of a stack, as [taking a card from a machine that is lost](#taking-a-card-from-a-machine-that-is-lost) says.
+- **Some of a stack stays as it is, for now**: a rebase that `task restack` has not pushed yet is refused, and `task pickup --take` refuses a slice of a stack, as [taking a card from a machine that is lost](#taking-a-card-from-a-machine-that-is-lost) says.
 
 ## Taking a card from a machine that is lost
 

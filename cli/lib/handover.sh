@@ -218,7 +218,12 @@
 # stacks tables (stack_import) and imports every log, with the merge of
 # each slice below that has merged (stack_merged_sql), in one transaction
 # before any tab opens, so that ocnus's watch there keeps the stack lined
-# up, as it was here.
+# up, as it was here. The slices of the same card that have not started,
+# which this machine holds from their approval, go with the stack: released
+# before any handover row is recorded (holder_stack_subs and
+# holder_release_subs, in linear-holder.sh), and held by the pickup
+# (holder_hold_released), for ocnus's watch there to start each once it is
+# ready.
 #
 # The agent's conversation does not travel: the new machine starts a new
 # Claude Code session, which reads the card and its hand-offs. Nor does a
@@ -1189,6 +1194,7 @@ handover_told_note() {
 task_handover() {
   local name='' card='' check=0 json=0 all=0 tell=0 a dir me low step='' status='' next='' kind='' at log meta back
   local repos='[]' i=0 f='' branch='' wip='' on='' n=0 k=0 g=1 s='' whole='' who='' none='' approved=0 sub=''
+  local parent='' read='' unstarted='[]'
   local put='' put_s='' put_b='' written='' stackrec='' members='' summary='' rc=0
   local kinds=() dirties=() olds=() unreads=() steps=() statuses=() nexts=() overs=() reposs=() branches=() logs=() ats=()
   local told='' tmsgs=() tphases=() ttolds=() twaits=() tquiets=() tsents=() tbefores=()
@@ -1288,6 +1294,22 @@ task_handover() {
     holder_check "$name" "$s" || die "$HOLDER_WHY $none"
     olds[$k]=$HOLDER_META unreads[$k]=$HOLDER_UNREAD
   done
+  # A stack's slices go with the slices of the same card that have not
+  # started, which this machine holds from its approval, so that the
+  # machine that picks the stack up builds them too, and this one leaves
+  # them alone (holder_stack_subs, in linear-holder.sh). Linear is asked
+  # now, before anything is put away, and again once each turn has ended,
+  # when the watch here may have started one.
+  if [ "$approved" = 0 ] && { [ "$g" != 1 ] || [ -n "$(stack_rows "$name" "$card" 2>/dev/null)" ]; }; then
+    read=$(linear_read "$card" --json 2>&1) ||
+      die "Linear could not be asked which card $card was sliced from, so its slices that have not started could not be handed over with it: $(first_sentence "$read"). ${whole}Nothing was changed."
+    parent=$(jq -r '.parent.id // "" | if type == "string" then ascii_upcase else "" end' <<< "$read" 2>/dev/null) || parent=''
+    [[ $parent =~ $CARD_RE ]] || parent=''
+    if [ -n "$parent" ]; then
+      holder_stack_subs "$name" "$parent" "$(printf '%s\n' "${HANDOVER_GROUP[@]}")" ||
+        die "$HOLDER_WHY, so its slices that have not started could not be handed over with $who. ${whole}Nothing was changed."
+    fi
+  fi
 
   if [ "$g" = 1 ]; then
     say "Handing $card over from $me"
@@ -1396,6 +1418,12 @@ task_handover() {
       fi
     done
   fi
+  # The slices that have not started, as they are now, with no note again.
+  if [ -n "$parent" ]; then
+    holder_stack_subs "$name" "$parent" "$(printf '%s\n' "${HANDOVER_GROUP[@]}")" 2>/dev/null ||
+      die "$HOLDER_WHY, so its slices that have not started could not be handed over with $who. $put_b, but nothing was written in Linear, and $who stays on this machine: run this again."
+    unstarted=$HOLDER_SUBS
+  fi
 
   # A build card's commits go to origin, under refs/ocnus/wip/<branch>,
   # never under the branch's own name, which the pr step pushes. Each repo of
@@ -1473,12 +1501,14 @@ task_handover() {
     fi
     meta=$(jq -cn --arg machine "$me" --arg at "$at" --arg step "${steps[$k]}" --arg status "${statuses[$k]}" \
       --arg next "${nexts[$k]}" --arg log "$log" --argjson repos "${reposs[$k]}" --argjson old "${olds[$k]:-null}" \
-      --argjson over "${overs[$k]}" --argjson stack "${stackrec:-null}" "$HOLDER_TAKE_OVER"'
+      --argjson over "${overs[$k]}" --argjson stack "${stackrec:-null}" --arg parent "$parent" \
+      --argjson unstarted "$unstarted" "$HOLDER_TAKE_OVER"'
       ($old | if type != "object" then {} elif $over then take_over($machine) else . end
         | {from, taken} | with_entries(select(.value != null)))
         + {machine: $machine, released: true, at: $at, step: $step, status: $status,
         next: (if $next == "" then null else $next end), repos: $repos}
-        + (if $stack == null then {} else {stack: $stack} end) + {log: $log}') ||
+        + (if $stack == null then {} else {stack: $stack} end)
+        + (if $unstarted == [] then {} else {unstarted: {parent: $parent, cards: $unstarted}} end) + {log: $log}') ||
       die "could not put $s's attachment together, so $who was not handed over. $put_b: run this again."
     holder_write "$s" "$meta"
     back=$(holder_read "$s")
@@ -1487,12 +1517,28 @@ task_handover() {
       die "$s's attachment in Linear does not read back as released by $me with its whole log, so $who was not handed over. Look at $s in Linear, then run this again."
     logs[$k]=$log ats[$k]=$at
   done
+  # Then the slices that have not started, each released as its approval
+  # held it, with the card they were sliced from as their parent, and the
+  # card handed over in with, which names the stack whose pickup takes them
+  # (holder_release_subs, in linear-holder.sh). Each slice's attachment
+  # names them in unstarted, for that pickup to find. Until each slice's
+  # handover row is recorded, below, a run that stops here can be run
+  # again, which writes them again.
+  if [ "$unstarted" != '[]' ]; then
+    # shellcheck disable=SC2046
+    holder_release_subs "$parent" "$card" "$who" $(jq -r '.[]' <<< "$unstarted") ||
+      die "$HOLDER_WHY $(stack_ids_said "$(printf '%s\n' "${HANDOVER_GROUP[@]}" | jq -Rsc 'split("\n") | map(select(length > 0))')") released in Linear, but recorded here as this machine's still, so that running this again goes on."
+    say "  released  ${HOLDER_RELEASED[*]}, slices of $parent that had not started, with $who"
+  fi
 
   # Only now is each slice recorded as handed over here.
   for ((k = 0; k < g; k++)); do
     s=${HANDOVER_GROUP[$k]}
     # Released, so no machine's Machine label is on it (linear-machine.sh).
     holder_label "$s" off
+    if [ "$k" = 0 ] && [ "$unstarted" != '[]' ]; then
+      for sub in "${HOLDER_RELEASED[@]}"; do holder_label "$sub" off; done
+    fi
     summary="Handed over by $me at ${ats[$k]}: released in Linear, for another machine to pick up with task pickup."
     [ "$g" = 1 ] ||
       summary="Handed over by $me at ${ats[$k]}, with the rest of its stack of slices: released in Linear, for another machine to pick up with task pickup, which picks up the stack whole."
@@ -1620,10 +1666,14 @@ pickup_start() {
 # (stack_import), and the logs of all of them are imported in one
 # transaction (log_import_sql), before any tab opens, so that ocnus's watch
 # here keeps the stack lined up from then on (stack_follow). Then each
-# slice's wip refs go, each slice's tab opens, and the watch is woken once.
+# slice's wip refs go, the slices of the same card that had not started,
+# which the machine it came from released with the stack, are held here
+# (holder_hold_released), each slice's tab opens, and the watch is woken
+# once, which starts each slice held once it is ready.
 task_pickup() {
   local name='' card='' take=0 a dir me meta stackobj=0 cards='' metas='' m c k j n=0 src='' held back at
   local folder='' tab='' kind='' tdir='' from='' released='' sql='' failed='' trusted=' ' first='' count=0 group='' sub='' starts=''
+  local parent=''
   for a in "$@"; do
     case $a in
       --take) take=1 ;;
@@ -1776,6 +1826,27 @@ task_pickup() {
       pickup_wip "${PU_R_REPOS[$j]}" "${PU_R_NAMES[$j]}" "${PU_BRANCHES[$k]}" "${PU_R_WIPS[$j]}" "${PU_R_HEADS[$j]}" "$released"
     done
   done
+
+  # The slices of the same card that had not started, which the machine the
+  # stack came from released with it, as each slice's attachment names that
+  # card in unstarted, are held here too (holder_hold_released), at a pickup
+  # run again too, and started by no one here now: ocnus's watch here starts
+  # each once it is ready, as it would have there, a slice stacked on the
+  # slice below it once that slice has passed its review step (stack_starts,
+  # in stack.sh).
+  if [ "$stackobj" = 1 ]; then
+    for ((k = 0; k < count; k++)); do
+      parent=$(jq -r '.unstarted.parent // "" | if type == "string" then . else "" end' <<< "${PU_METAS[$k]}" 2>/dev/null) ||
+        parent=''
+      [[ $parent =~ $CARD_RE ]] && break
+      parent=''
+    done
+    if [ -n "$parent" ]; then
+      holder_hold_released "$name" "$parent" "$src"
+      [ "${#HOLDER_HELD[@]}" = 0 ] ||
+        say "  held      ${HOLDER_HELD[*]}, slices of $parent that had not started, which $src released with the stack: ocnus's watch here starts each once it is ready"
+    fi
+  fi
 
   # An approved card opens no write-up tab. A sliced card's open sub-issues
   # that the machine it came from released with it are held here too
