@@ -237,6 +237,31 @@ case_a_later_round_checks_only_what_changed() {
   done
 }
 
+# On a round after a send-back, the build step ran only the areas its round's
+# changes map to, on top of the tests at the commit the last Review checked.
+# The review step counts that run together with the one it builds on, and runs
+# no tests itself, only when that commit is the last Review's, the tests
+# passed there but for those it found failing, and the build step's rule finds
+# no area the run left out. Otherwise it runs what it would on a first round,
+# so the whole run does not move to it.
+case_review_counts_a_later_rounds_narrower_run() {
+  local second part='' want
+  second=$(review_section 2)
+  part=$(awk '/^\*\*A round after a send-back\.\*\*/ { on = 1 } on && /^If a test fails/ { exit } on' <<<"$second")
+  [ -n "$part" ] || { fail "sdlc-review's section 2 has no paragraph for a round after a send-back"; return; }
+  for want in '`Round 2: the areas handoff and task-close passed on tree 4b825dc, on top of the tests at a1b2c3d.`' \
+      'it counts together with the run it builds on only when all of these hold too' \
+      '- The commit it names is the one the last Review'"'"'s round line names for this worktree.' \
+      '- The last Review'"'"'s round line says the tests passed on that commit, but for the tests it found failing' \
+      'applied to `git diff --name-only <that commit> HEAD` with the areas of each test the last Review found failing, gives no area the run left out' \
+      'and no file that needs the whole suite or maps to no area that can be told' \
+      '`The tests pass, in the build step'"'"'s run of the areas handoff and task-close on tree 4b825dc, on top of round 1'"'"'s at a1b2c3d.`' \
+      'When any of them does not hold, run the tests yourself as on a first round' \
+      'so that the whole run does not move here'; do
+    case $part in *"$want"*) ;; *) fail "sdlc-review's paragraph for a round after a send-back does not say: $want" ;; esac
+  done
+}
+
 # Each finding names its class of bug, in the line it opens with, in the
 # subagent's report and in the Review, so that the build step it is sent back
 # to can fix every instance of it, not only the line named.
