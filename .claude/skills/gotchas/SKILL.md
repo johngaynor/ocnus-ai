@@ -49,7 +49,7 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
 ## Git
 
 - **A push runs the repo's pre-push hook, a push to a ref of ocnus's own too.**
-  A repo's pre-push hook, such as one that runs its tests or lint, runs for every push and every delete, whatever the ref, so it refused the build hand-off's push of the task's commits to `refs/ocnus/wip/<branch>` while the build was part-done and its tests failed, with only a note, and a take then made the task without them.
+  A repo's pre-push hook, such as one that runs its tests or lint, runs for every push and every delete, whatever the ref, so it refused the build hand-off's push of the task's commits to `refs/ocnus/wip/<branch>` while the build step's work was part-done and its tests failed, with only a note, and a take then made the task without them.
   Give each push and delete of a ref of ocnus's own `--no-verify`, as `wip_push` and `wip_drop` in `cli/lib/handover.sh` do, but never a push of a branch the human's pull request comes from, which the hook is there for.
   `failing_pre_push`, in `test/helpers/git.sh`, gives a case's repo a hook that refuses every push.
   (30e424c)

@@ -24,7 +24,8 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   A wip ref is pushed in place of the one an earlier hand-off pushed, though the branch was rebased since, but not of one that has moved since that machine last saw it.
   So the build step's commits reach origin at its hand-off, before the review step has looked at them.
   A commit the review step catches stays fetchable on origin by its hash, even once the build step amends it away and the wip ref moves on, and in a public repo anyone can fetch it.
-  No push or delete of a wip ref runs the repo's pre-push hook, at a hand-off, a handover or a pickup: the wip ref is ocnus's own, so a hook that fails, as one that runs the tests of a build that is part-done, never stops it.
+  No push or delete of a wip ref runs the repo's pre-push hook, at a hand-off, a handover or a pickup: the wip ref is ocnus's own, so a hook that fails, as one that runs the tests while the build step's work is part-done, never stops it.
+  What Git LFS's pre-push hook does is done all the same: before it pushes a commit whose tree has files in Git LFS, ocnus uploads their objects with `git lfs push`, so that the pickup's checkout can download them.
   No wip ref outlives its task: [`task finish`](task-finish.md) deletes it from origin once the card's work has merged, and `task close --task` when it throws a quick card's task away.
 - **It never fails the hand-off**: what goes wrong, such as a Linear that cannot be asked or a push origin refuses, is a note on stderr, and the attachment keeps what an earlier hand-off left there.
 - **A machine with no name, or no Linear key, writes nothing**, and asks Linear nothing.
@@ -91,6 +92,7 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   It makes the task before it holds the card in Linear, and removes it, with its branch, when the pickup stops before the card's hand-offs are here.
   Once the card is held here and its hand-offs are added, it deletes from origin each wip ref it took its commit from, so that a pickup that stops before then leaves the commits there.
   It deletes then, too, a wip ref of a repo whose entry in the attachment says it has none, as one the handover could not delete.
+  For a card taken with `--take`, whose attachment may be older than that wip ref, as when the last hand-off on the lost machine pushed but could not write Linear, it deletes such a wip ref only when the task's branch here or the default branch has its commit, and otherwise leaves it, saying so.
 - **It holds the card on this machine in Linear**: it writes the attachment as held by this machine, and reads it back.
   When the card reads back as held by another machine, as when two machines pick it up at once, it stops, with nothing recorded, no tab opened and no task kept.
 - **It adds the card's hand-offs to this machine's**, in order and each once, so that `task log` shows every hand-off the other machine had.
