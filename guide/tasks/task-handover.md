@@ -83,6 +83,54 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   Anything in the folder beside the worktrees and the links to the space's doc is kept, with the folder.
   Then the task is left as it is, and a note names what was left, but the card is handed over all the same: its commits are on origin.
 
+## Checking a card before a handover
+
+```sh
+ocnus task handover <space> <card> --check         # say whether the card can be handed over now
+ocnus task handover <space> <card> --check --json  # the same, as one line of JSON
+```
+
+- **`--check` says whether the card can be handed over now, and why not, and changes nothing.**
+  It runs the checks a handover runs before it puts the card's agent away: this machine's name, the Linear key, the card's latest hand-off here, a build card's task, and a close that still waits to put the card's session away.
+  It asks Linear nothing, so a card another machine has taken is for the handover itself to find.
+  It reads what each terminal of the card's tab is doing too, as the handover judges each before it ends any agent, as [`task close`](task-close.md) does, and takes an agent whose turn has ended for idle, though hc says it is working.
+- **Its result is `ready`, `agent` or `refused`.**
+  `ready` says nothing stands in the way, and each agent in the card's tab is idle, done or not running.
+  `agent` says only the agent stands in the way: it is mid-turn, which a handover waits on however long that takes, or it runs while changes not committed are all that is wrong with its task, which it can commit or remove.
+  `refused` says anything else: what a handover refuses, an agent that waits on a person or hit an error, which a handover would wait on, a terminal in the card's tab whose program reports no status or that hc cannot answer for, and changes not committed with no agent running.
+- **Its words say the result and why**, then the card's latest hand-off, its phase and what its agent is doing, and for a card that can go, the command that hands it over.
+- **With `--json`, it prints one object** for a program, as the Orchestrate chat reads it, such as `{"card":"ABC-122","space":"demo","result":"agent","why":"…","step":"build","status":"done","next":"review","phase":"build","agent":"idle","uncommitted":[{"worktree":"api","path":"…/api","files":[{"file":"notes.txt","state":"untracked"}]}]}`.
+  `why` is null for a card that can go, and `step`, `status`, `next`, `phase` and `agent` are null where there is none, as for a card with no hand-offs here.
+  `agent` is the most urgent of what the tab's terminals are doing: `blocked`, `error`, `unknown`, `working`, `done`, `idle` or `not running`.
+  `uncommitted` names each worktree with changes not committed, and each of its files as `untracked`, `staged`, `changed`, `staged and changed` or `unmerged`.
+- **It exits 0 whatever it finds**, and non-zero only when it cannot check, as for a space or a card ID it does not know.
+- **The Orchestrate chat runs it before it hands a card over**, and runs the handover only for `ready` (see [Tasks: the Orchestrate chat](the-orchestrate-chat.md)).
+- **In a worktree**, `./cli/ocnus task handover <space> <card> --check`, alone or with `--json`, reads as the installed copy does; `task handover` without `--check` is refused.
+
+## Listing what can be handed over
+
+```sh
+ocnus task handover <space> --check         # check each card of the space
+ocnus task handover <space> --check --json  # the same, as one line of JSON
+ocnus task handover --all --check           # check each card of every space
+ocnus task handover --all --check --json    # the same, as one line of JSON
+```
+
+- **Given no card, `--check` checks each card of the space** that has hand-offs on this machine and has neither ended nor been handed over, as [`--check`](#checking-a-card-before-a-handover) checks one card, and changes nothing.
+  A card that has merged or was closed, and one handed over already, are left out, and a card approved whose build phase has not started is there, refused.
+- **Its words list the cards by their result**: those ready to hand over now, those ready once their agent has done what is said, those refused, and any whose check stopped, each card in the order of its ID.
+  Each card's line gives its latest hand-off, its phase and what its agent is doing, its reasons follow under it, and a card ready now has the command that hands it over.
+  With no card to check, it says so.
+- **With `--json`, it prints one object**, such as `{"space":"demo","cards":[…]}`, in which each card's part is what `task handover <space> <card> --check --json` prints for it, with the card's space.
+  A card whose check stopped is `{"card","space","error"}`, with what it said.
+- **With `--all` in the space's place, it checks every space**, in the order `ocnus space ls` lists them, each under a line that names it, each card's line starting with its space.
+  It leaves out a space with no card to check, says so when no space has one, and names a space it could not read, with why, as `ocnus task asks --all` does (see [Tasks: every space at once](every-space-at-once.md)).
+  With `--json`, it prints `{"spaces":[…]}`, each space's part what `--check` prints for that space, or `{"space","error"}` for a space it could not read.
+- **It exits 0 whatever it finds.**
+- **It never hands anything over**: `task handover` without `--check` takes the one card it is given, and with no card, or with `--all`, it is a usage error.
+- **The Orchestrate chat runs it when you ask what else your other machine could take**, and adds the Backlog cards that can be started there, from `ocnus task ls --json` (see [Tasks: the Orchestrate chat](the-orchestrate-chat.md)).
+- **In a worktree**, `./cli/ocnus task handover <space> --check` and `./cli/ocnus task handover --all --check`, alone or with `--json`, read as the installed copy does.
+
 ## Picking a card up
 
 - **It reads the attachment first**, and refuses, changing nothing, a card that has none, which was never handed over, a card that has ended, and a card another machine holds and has not released, naming that machine and when it last wrote the attachment, and saying how to take it with `--take`.

@@ -69,6 +69,18 @@
 # and the card is handed over all the same, with a note naming what was
 # left.
 #
+# `task handover <space> <card> --check [--json]` says whether the card can
+# be handed over now, and why not, and changes nothing (handover_check): it
+# runs the checks a handover runs before it puts the agent away, but for the
+# one that asks Linear, and reads what the card's agent is doing, so that an
+# Orchestrate chat can tell the human before it runs the handover itself.
+# Given no card, `task handover <space> --check [--json]` says the same of
+# each card of the space with hand-offs here that has neither ended nor
+# been handed over (handover_check_space), and `task handover --all --check
+# [--json]` of each card of every space (handover_check_all), so that the
+# chat can say what else the other machine could take. Without --check, a
+# handover takes the one card it is given, and no form hands over more.
+#
 # `task pickup <space> <card>` reads the attachment, and refuses a card that
 # has none, which was never handed over, one that has ended, and one another
 # machine holds and has not released, naming that machine and when it last
@@ -155,7 +167,7 @@
 # committed: handover refuses a change or an untracked file, and an ignored
 # file stays behind.
 
-HANDOVER_USAGE='usage: ocnus task handover <space> <card>'
+HANDOVER_USAGE='usage: ocnus task handover <space> <card>, or: ocnus task handover <space> [<card>] --check [--json], or: ocnus task handover --all --check [--json]'
 # A commit's full name, as git gives it, SHA-1 or SHA-256: each digit
 # spelled out, since a range lets other characters through in some locales.
 HANDOVER_COMMIT_RE='^[0123456789abcdef]{40}([0123456789abcdef]{24})?$'
@@ -302,12 +314,18 @@ handover_stacked() {
 # (holder_sync, in linear-holder.sh), or nothing. A wip ref at a commit
 # this branch never had (wip_ours) stops the handover. When the card cannot be
 # handed over, it fails, saying why in HANDOVER_WHY, each problem of each
-# worktree named. It changes nothing, and asks origin only with ls-remote.
+# worktree named. Each worktree with changes that are not committed is in
+# HANDOVER_DIRTY, and HANDOVER_DIRTY_ONLY is 1 when those changes are all
+# that stands in the way, which an agent that runs could commit or remove
+# (handover_check), else 0. It changes nothing, and asks origin only with
+# ls-remote.
 #   handover_build_check <space> <the space's folder> <card ID, in upper case>
 HANDOVER_TASK='' HANDOVER_BRANCH='' HANDOVER_WTS=() HANDOVER_REPOS=() HANDOVER_HEADS=() HANDOVER_ON=() HANDOVER_PUSH=() HANDOVER_WIPS=()
+HANDOVER_DIRTY=() HANDOVER_DIRTY_ONLY=0
 handover_build_check() {
-  local name=$1 dir=$2 card=$3 tdir task f repo record branch head base out onorigin wip problems='' n=0
+  local name=$1 dir=$2 card=$3 tdir task f repo record branch head base out onorigin wip problems='' dirt='' said='' n=0
   HANDOVER_TASK='' HANDOVER_BRANCH='' HANDOVER_WTS=() HANDOVER_REPOS=() HANDOVER_HEADS=() HANDOVER_ON=() HANDOVER_PUSH=() HANDOVER_WIPS=() HANDOVER_WHY=''
+  HANDOVER_DIRTY=() HANDOVER_DIRTY_ONLY=0
   ! handover_stacked "$name" "$card" || return 1
   task_folders "$dir" "$card" folder
   case ${#TASK_FOLDERS[@]} in
@@ -354,11 +372,16 @@ handover_build_check() {
     fi
     HANDOVER_BRANCH=$branch
     # Changed, staged and untracked files, each one by name: they would not
-    # travel, and the task is removed once its commits are on origin.
-    if ! out=$(git -C "$f" status --porcelain --untracked-files=all 2>&1); then
+    # travel, and the task is removed once its commits are on origin. With
+    # no optional locks, git status leaves the worktree's index as it was,
+    # so that --check changes nothing and a commit of the card's agent
+    # meanwhile never meets its index.lock.
+    if ! out=$(GIT_OPTIONAL_LOCKS=0 git -C "$f" status --porcelain --untracked-files=all 2>&1); then
       problems=$problems"  ${f##*/}: git status failed, so what is not committed is not known:"$'\n'$(listed <<< "$out")$'\n'
     elif [ -n "$out" ]; then
-      problems=$problems"  ${f##*/}: changes that are not committed, which do not travel: commit them or remove them first:"$'\n'$(listed <<< "$out")$'\n'
+      said="  ${f##*/}: changes that are not committed, which do not travel: commit them or remove them first:"$'\n'$(listed <<< "$out")$'\n'
+      problems=$problems$said dirt=$dirt$said
+      HANDOVER_DIRTY+=("$f")
     fi
     # origin's commit of the branch, where the pr step has pushed it, and of
     # its wip ref, where an earlier hand-off pushed one.
@@ -407,6 +430,9 @@ handover_build_check() {
   done
   [ "$n" != 0 ] || problems="  it has no worktree, so there is no work here to hand over"$'\n'
   if [ -n "$problems" ]; then
+    # The problems were each worktree's changes not committed, and nothing
+    # else, in the order they were found.
+    [ "$problems" != "$dirt" ] || HANDOVER_DIRTY_ONLY=1
     HANDOVER_WHY="$card's task, ${tdir#"$dir"/}, cannot be handed over as it is:"$'\n'$problems
     HANDOVER_WHY=${HANDOVER_WHY%$'\n'}
     return 1
@@ -523,6 +549,297 @@ wip_clear() {
   return 0
 }
 
+# The files that are not committed in the worktree $1, as one line of JSON:
+# a list of {file, state}, in the order git status gives them, each file by
+# its path in the worktree, a renamed one by its new name. Its state is
+# untracked, staged, changed (and not staged), staged and changed, or
+# unmerged. git status takes no optional locks here, as in
+# handover_build_check.
+#   handover_uncommitted <worktree>
+handover_uncommitted() {
+  local entry='' xy='' state='' skip=0 items=()
+  while IFS= read -r -d '' entry; do
+    # A rename's or a copy's new name is followed by its old one.
+    if [ "$skip" = 1 ]; then skip=0; continue; fi
+    xy=${entry:0:2}
+    case $xy in
+      '??') state=untracked ;;
+      *U* | AA | DD) state=unmerged ;;
+      ' '?) state=changed ;;
+      ?' ') state=staged ;;
+      *) state='staged and changed' ;;
+    esac
+    case $xy in R? | C? | ?R | ?C) skip=1 ;; esac
+    items+=("${entry:3}" "$state")
+  done < <(GIT_OPTIONAL_LOCKS=0 git -C "$1" status --porcelain=v1 -z --untracked-files=all 2>/dev/null)
+  jq -cn '$ARGS.positional | [range(0; length; 2) as $i | {file: .[$i], state: .[$i + 1]}]' --args ${items[@]+"${items[@]}"}
+}
+
+# Say whether the card can be handed over now, as `task handover` would find
+# it, and change nothing: `task handover <space> <card> --check [--json]`.
+# It runs the checks a handover runs before it puts the agent away: this
+# machine's name, the Linear key and the tools that ask Linear, the card's
+# latest hand-off here (handover_state), a build card's task
+# (handover_build_check, with handover_stacked), Herdr's tabs, and a close
+# that still waits to put the session away (session_closing). It asks
+# Linear nothing, so whether another machine has taken the card
+# (holder_check) is for the handover alone to find. It reads too what each
+# terminal of the card's tab is doing, as the handover's task close judges
+# each before it ends any agent (close_terms and close_doing, in close.sh):
+# idle where hc says working once that terminal's agent has ended its turn
+# since the card's latest hand-off, as the turn hooks tell it. Its result:
+#   ready    nothing stands in the way, and each terminal's agent is idle,
+#            done or not running, as a parked card's is
+#   agent    only the agent stands in the way: one is mid-turn, which a
+#            handover waits on however long it takes, or one runs and the
+#            task's changes not committed are all that is wrong with the
+#            task (HANDOVER_DIRTY_ONLY), which it would commit or remove
+#   refused  anything else: what a handover refuses, an agent that waits on
+#            a person or hit an error, which a handover would wait on, a
+#            terminal whose program reports no status or that hc cannot
+#            answer for, which it would leave in the tab, the card's tab as
+#            the terminal this runs in, and changes not committed with no
+#            agent running
+# With --json, it prints one object: card, space, result, why (null when
+# ready), the latest hand-off's step, status and next, the card's phase
+# (write-up, research or build), each null when there is none, agent, the
+# most urgent of what the terminals are doing (blocked, error, unknown,
+# working, done, idle or not running, or null when it was not looked for),
+# and uncommitted, each worktree with changes
+# not committed, as {worktree, path, files} (handover_uncommitted). It
+# exits 0 whatever it finds.
+#   handover_check <space> <the space's folder> <card ID, in upper case> <1 for --json, else 0>
+handover_check() {
+  local name=$1 dir=$2 card=$3 json=$4 low kind='' step='' status='' next='' agent='' seen='' tab='' tool phase='' i=0 t='' at='' r=0 rank=7
+  local reasons='' waits='' dirty='' running=0 result=ready why='' f files uncommitted='[]'
+  low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
+  [ "$json" = 0 ] || command -v jq >/dev/null 2>&1 ||
+    die "jq is not installed, and task handover --check --json needs it to write its answer. Install it, then run this again."
+  machine_name >/dev/null ||
+    reasons=$reasons"This machine has no name yet, and a handover names the machine it goes from: run ocnus install in a terminal to give it one."$'\n'
+  for tool in curl jq; do
+    command -v "$tool" >/dev/null 2>&1 ||
+      reasons=$reasons"$tool is not installed, and a handover needs it to write the card's attachment in Linear."$'\n'
+  done
+  if [ -z "${LINEAR_API_KEY:-}" ]; then
+    reasons=$reasons"No Linear key is saved, and a handover writes the card's attachment in Linear: make one in $KEY_PLACE, then save it with: ocnus linear key"$'\n'
+  elif ! [[ $LINEAR_API_KEY =~ $KEY_RE ]]; then
+    reasons=$reasons$NOT_A_KEY$'\n'
+  fi
+
+  if ! have_sqlite; then
+    reasons=$reasons"$SQLITE is not installed, so $card has no hand-offs on this machine to hand over."$'\n'
+  elif ! handover_state "$name" "$card"; then
+    reasons=$reasons$HANDOVER_WHY$'\n'
+    step=$HANDOVER_STEP status=$HANDOVER_STATUS next=$HANDOVER_NEXT
+  else
+    kind=$HANDOVER_KIND step=$HANDOVER_STEP status=$HANDOVER_STATUS next=$HANDOVER_NEXT
+    # A build card's task, where changes not committed and nothing else are
+    # the agent's to settle while it runs.
+    if [ "$kind" = build ] && ! handover_build_check "$name" "$dir" "$card"; then
+      if [ "$HANDOVER_DIRTY_ONLY" = 1 ]; then dirty=$HANDOVER_WHY; else reasons=$reasons$HANDOVER_WHY$'\n'; fi
+    fi
+    if [ "$json" = 1 ]; then
+      for f in ${HANDOVER_DIRTY[@]+"${HANDOVER_DIRTY[@]}"}; do
+        files=$(handover_uncommitted "$f") || files='[]'
+        uncommitted=$(jq -c --arg wt "${f##*/}" --arg path "$f" --argjson files "$files" \
+          '. + [{worktree: $wt, path: $path, files: $files}]' <<< "$uncommitted")
+      done
+    fi
+    # The agent, which a handover puts away first, as task close finds it,
+    # which takes jq too, said to be missing above.
+    if ! command -v jq >/dev/null 2>&1; then
+      :
+    elif ! have_hc; then
+      reasons=$reasons"Herdr's hc is not installed, so $card's $kind tab could not be found, and a handover puts its session away first."$'\n'
+    else
+      agents_read "$name" "$dir"
+      if [ "$AGENTS_ON" != 1 ]; then
+        reasons=$reasons"Neither herdr-core nor the Herdr app could list the tabs of the space for '$name', so $card's $kind tab could not be found, and a handover puts its session away first."$'\n'
+      else
+        ! session_closing "$name" "$card" "$low" fresh || reasons=$reasons$(resume_closing_why "$card" "$kind")$'\n'
+        # Each terminal of the session's tabs, as task close judges it before
+        # it ends any agent (close_terms, close_doing, in close.sh), and agent
+        # the most urgent of them: blocked, error, unknown, working, done,
+        # idle, then not running.
+        close_terms "$card" "$low" "$kind"
+        phase=$(close_phase "$kind") agent='not running'
+        for ((i = 0; i < ${#CLOSE_TERMS[@]}; i++)); do
+          t=${CLOSE_TERMS[$i]} at=${CLOSE_INTAB[$i]}
+          [ "$t" != "${HC_TERMINAL_ID:-}" ] ||
+            reasons=$reasons"This runs in $card's $kind tab $at, in $t, where a handover would wait on its own turn: run it from another terminal."$'\n'
+          seen=$(close_doing "$t" "$name" "$card" "$phase")
+          case $seen in
+            blocked)
+              r=0
+              reasons=$reasons"$card's agent in $t waits on a person in its tab $at, and a handover would wait for its turn to end until someone answers it: answer it there first."$'\n'
+              ;;
+            error)
+              r=1
+              reasons=$reasons"$card's agent in $t hit an error in its tab $at, and a handover would wait for its turn to end: see to it there first."$'\n'
+              ;;
+            working)
+              r=3 running=1
+              waits=$waits"$card's agent in $t is working in its tab $at, and a handover waits for its turn to end, however long that takes: it has to end its turn first."$'\n'
+              ;;
+            done) r=4 running=1 ;;
+            idle) r=5 running=1 ;;
+            none) r=6 seen='not running' ;;
+            *)
+              r=2 seen=unknown
+              reasons=$reasons"$t, in $card's tab $at, runs a program that reports no status, or hc cannot answer for it, so a handover would leave the tab open and not hand $card over: close the tab yourself once it is done with."$'\n'
+              ;;
+          esac
+          [ "$r" -ge "$rank" ] || { rank=$r agent=$seen tab=$at; }
+        done
+      fi
+    fi
+    if [ -n "$dirty" ] && [ "$running" = 1 ]; then
+      waits=$waits$dirty$'\n'"$card's agent runs in its tab $tab, so it can commit them or remove them first."$'\n'
+    elif [ -n "$dirty" ]; then
+      reasons=$reasons$dirty$'\n'
+    fi
+  fi
+
+  reasons=${reasons%$'\n'} waits=${waits%$'\n'}
+  if [ -n "$reasons" ]; then
+    result=refused why=$reasons${waits:+$'\n'$waits}
+  elif [ -n "$waits" ]; then
+    result=agent why=$waits
+  fi
+  if [ "$json" = 1 ]; then
+    jq -cn --arg card "$card" --arg space "$name" --arg result "$result" --arg why "$why" --arg step "$step" \
+      --arg status "$status" --arg next "$next" --arg phase "$kind" --arg agent "$agent" --argjson uncommitted "$uncommitted" '
+      def opt: if . == "" then null else . end;
+      {card: $card, space: $space, result: $result, why: ($why | opt), step: ($step | opt), status: ($status | opt),
+       next: ($next | opt), phase: ($phase | opt), agent: ($agent | opt), uncommitted: $uncommitted}'
+    return 0
+  fi
+  case $result in
+    ready) say "$card can be handed over now: nothing stands in the way. Hand it over with: ocnus task handover $name $card" ;;
+    agent) say "$card can be handed over once its agent has done this, and is not handed over until then:" ;;
+    *) say "$card cannot be handed over now:" ;;
+  esac
+  [ -z "$why" ] || printf '%s\n' "$why" | sed 's/^/  /'
+  [ -z "$step" ] || say "  latest    $step $status${next:+, then $next}"
+  [ -z "$kind" ] || say "  phase     $kind"
+  [ -z "$agent" ] || say "  agent     $agent${tab:+, in its tab $tab}"
+}
+
+# The cards of the space $1 that a handover could take up, one ID per line,
+# in the order of their IDs: each with hand-offs on this machine whose
+# latest row has neither ended, done with merged next, nor been handed over,
+# as handover_state finds them. It fails when the store cannot be read.
+#   handover_cards <space>
+handover_cards() {
+  [ -f "$STORE" ] || return 0
+  store "$STORE" "select h.card from handoffs h
+      join (select card, max(id) as last from handoffs where space = $(sql_str "$1") group by card) l on h.id = l.last
+    where h.step <> 'handover' and not (h.status = 'done' and coalesce(h.next, '') = 'merged')
+    order by substr(h.card, 1, instr(h.card, '-') - 1), cast(substr(h.card, instr(h.card, '-') + 1) as integer);"
+}
+
+# Stop unless the two programs every card is listed with are here: the
+# store's and jq, which puts each card's answer together.
+handover_list_tools() {
+  have_sqlite || die "$SQLITE is not installed, so no hand-offs have been recorded on this machine, and no card has any to hand over."
+  command -v jq >/dev/null 2>&1 || die "jq is not installed, and task handover --check needs it to list every card. Install it, then run this again."
+}
+
+# `task handover <space> --check [--json]`: handover_check's answer for each
+# card of the space that handover_cards gives, each card checked in a
+# subshell of its own, so that a check that stops names its card and the
+# others are still listed. It changes nothing and asks Linear nothing, as
+# handover_check does for one card. With --json, one line: {space, cards},
+# each card's part what `task handover <space> <card> --check --json`
+# prints, which names its space, or {card, space, error} for a card whose
+# check stopped, saying why. Without it, the cards by their result, ready,
+# agent, refused, then any whose check stopped, each with its latest
+# hand-off, its phase and its agent on its line and its reasons under it,
+# and for a card that can go, the command that hands it over. With all 1,
+# as `--all` lists the space, each card's line starts with the space's name,
+# and a space with no card to check prints nothing.
+#   handover_check_space <space> <json: 1 or 0> <all: 1 or 0>
+handover_check_space() {
+  local name=$1 json=$2 all=$3 dir cards card out list='' lead=''
+  space_named "$name" || die "no space called '$name'. Make it with: ocnus space new $name"
+  dir=$(space_dir "$name" 2>/dev/null) ||
+    die "could not open the space's folder, $SPACES/$name, to check its cards: check its owner and permissions, then run this again."
+  cards=$(handover_cards "$name") || die "could not read the hand-offs in $STORE. It may not be ocnus's store."
+  while IFS= read -r card; do
+    [ -n "$card" ] || continue
+    # One line of JSON, after anything the check said on stderr. It reads
+    # nothing of the list of cards, which is on this loop's stdin.
+    if out=$(handover_check "$name" "$dir" "$card" 1 2>&1 < /dev/null) && out=${out##*$'\n'} &&
+        jq -e 'type == "object" and has("result")' <<< "$out" >/dev/null 2>&1; then
+      :
+    else
+      out=${out#ocnus: }
+      out=$(jq -cn --arg card "$card" --arg space "$name" --arg error "${out:-it stopped and did not say why.}" \
+        '{card: $card, space: $space, error: $error}')
+    fi
+    list=$list$out$'\n'
+  done <<< "$cards"
+  list=$(printf '%s' "$list" | jq -cs --arg space "$name" '{space: $space, cards: .}') ||
+    die "could not put the cards together with jq."
+  if [ "$json" = 1 ]; then
+    printf '%s\n' "$list"
+    return 0
+  fi
+  if [ "$(jq '.cards | length' <<< "$list")" = 0 ]; then
+    [ "$all" = 1 ] ||
+      say "No card in '$name' to check: none has hand-offs on this machine that have not ended or been handed over."
+    return 0
+  fi
+  [ "$all" = 0 ] || lead="$name  "
+  # Text is anyone's, such as a file name in a reason: each control
+  # character becomes a space (PLAIN_DEF, in linear-read.sh).
+  jq -r --arg lead "$lead" --arg space "$name" "$PLAIN_DEF"'
+    def why: (.why // .error // "") | split("\n")[] | select(. != "") | "      " + plain;
+    def line:
+      "  " + $lead + (.card | plain) + "  "
+      + ([(if .step then .step + " " + .status + (if .next then ", then " + .next else "" end) else empty end),
+          (if .phase then .phase + " phase" else empty end),
+          (if .agent then "agent " + .agent else empty end)] | join(", ") | plain);
+    .cards as $cards
+    | "Cards in '"'"'\($space)'"'"' and whether each can be handed over now",
+      ((["ready", "Ready to hand over now:"],
+        ["agent", "Ready once its agent has done what is said, and not handed over until then:"],
+        ["refused", "Refused:"],
+        ["error", "Could not be checked:"]) as [$result, $head]
+       | [$cards[] | select((.result // "error") == $result)] as $group
+       | select($group | length > 0)
+       | $head,
+         ($group[] | line, why,
+           (if $result == "ready" then "      hand it over with: ocnus task handover \($space) \(.card)" else empty end)))
+  ' <<< "$list" || die "could not put the cards together with jq."
+}
+
+# `task handover --all --check [--json]`: every space's cards, as
+# handover_check_space lists them, each space in a subshell of its own
+# (each_space), in the order `space ls` lists the spaces. The plain list
+# leaves out a space with no card to check, and says so in one line when no
+# space has one. With --json, one line, {"spaces":[…]}: each space's part
+# what `task handover <space> --check --json` prints, or {"space","error"}
+# for a space that could not be read, saying why. It exits 0 once it has
+# been through every space.
+#   handover_check_all <json: 1 or 0>
+handover_check_all() {
+  local json=$1
+  handover_list_tools
+  if [ -z "$(space_names)" ]; then
+    if [ "$json" = 1 ]; then printf '{"spaces":[]}\n'; else say "$NO_SPACES"; fi
+    return 0
+  fi
+  each_space handover_check_space "$json" 1
+  if [ "$json" = 1 ]; then
+    each_json '.'
+    return 0
+  fi
+  each_plain 'Could not check the cards in'
+  [ "$EACH_LISTED" != 0 ] || each_none 'No card to check for a handover'
+}
+
 # Hand a card over to another machine: check it, and that no other machine
 # has taken it in Linear, put its session away, check both again and push a
 # build card's work to origin's wip refs, write the attachment as released
@@ -534,12 +851,46 @@ wip_clear() {
 # machine's run that has ended, the handover takes the card over from it,
 # as a hand-off would (HOLDER_TAKE_OVER). When neither check could read
 # the attachment, it writes nothing over it, since it would lose them.
+# With --check, it only says whether the card can be handed over now, and
+# changes nothing (handover_check).
 task_handover() {
-  local name=${1:-} card=${2:-} dir me low step='' status='' next='' kind='' at log meta back
-  local repos='[]' i=0 f='' branch='' wip='' on='' old='' over=false unread=0
-  [ "$#" -le 2 ] || die "$HANDOVER_USAGE"
+  local name='' card='' check=0 json=0 all=0 a dir me low step='' status='' next='' kind='' at log meta back
+  local repos='[]' i=0 f='' branch='' wip='' on='' old='' over=false unread=0 n=0
+  for a in "$@"; do
+    case $a in
+      --check) check=1 ;;
+      --json) json=1 ;;
+      --all) all=1 ;;
+      -*) die "unknown option for task handover: $a. $HANDOVER_USAGE" ;;
+      *)
+        n=$((n + 1))
+        case $n in
+          1) name=$a ;;
+          2) card=$a ;;
+          *) die "$HANDOVER_USAGE" ;;
+        esac
+        ;;
+    esac
+  done
+  [ "$json" = 0 ] || [ "$check" = 1 ] || die "--json goes with --check alone. $HANDOVER_USAGE"
+  # Every card of a space, or of every space, is only ever checked: a
+  # handover takes the one card it is given.
+  if [ "$all" = 1 ]; then
+    [ "$check" = 1 ] && [ "$n" = 0 ] || die "$HANDOVER_USAGE"
+    handover_check_all "$json"
+    return 0
+  fi
+  if [ "$check" = 1 ] && [ "$n" = 1 ]; then
+    handover_list_tools
+    handover_check_space "$name" "$json" 0
+    return 0
+  fi
   dir=$(space_dir "$name")
   card=$(handoff_card "$name" "$card" handover) || exit 1
+  if [ "$check" = 1 ]; then
+    handover_check "$name" "$dir" "$card" "$json"
+    return 0
+  fi
   low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
   me=$(handover_machine) || exit 1
   linear_tools

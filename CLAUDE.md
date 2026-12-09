@@ -118,6 +118,8 @@ Which copy to run for what:
   - `task events`
   - `task findings <space> <repo>`
   - `task flags <space>` alone or with `--json`
+  - `task handover <space> --check` or `task handover --all --check`, alone or with `--json`
+  - `task handover <space> <card> --check` alone or with `--json`
   - `task log`
   - `task ls`
   - `task report <space>` or `task report --all`, alone or with a period or `--json`

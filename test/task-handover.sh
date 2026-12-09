@@ -1926,6 +1926,325 @@ case_a_handover_that_cannot_read_the_attachment_writes_nothing() {
     fail "the attachment does not still have the card held by mac-c, with mac-a in taken: $(kept)"
 }
 
+# --- checking a card before a handover ---------------------------------------
+
+# Run `task handover demo ABC-122 --check --json` on A, which has to exit
+# zero with the result $1, and a why that says $2, or none for ready, and
+# change nothing: A's store as it was, nothing asked of Linear, nothing sent
+# to a terminal, no hc wait or kill, nothing asked of the app but ls, and no
+# tab opened. Its answer is left in CHECKED.
+#   checked <ready|agent|refused> [<what its why says>]
+CHECKED=''
+checked() {
+  local before out
+  before=$(shasum "$HOME/.config/ocnus/ocnus.db" 2>&1)
+  rm -f "$TMP/curl-calls.log"
+  : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
+  CHECKED=''
+  out=$("$E" task handover demo ABC-122 --check --json 2>&1) || { fail "task handover --check exited non-zero: $out"; return; }
+  CHECKED=$out
+  [ "$(jq -r .result <<< "$out" 2>&1)" = "$1" ] || fail "the result is not $1: $out"
+  if [ "$1" = ready ]; then
+    [ "$(jq -r .why <<< "$out" 2>&1)" = null ] || fail "a card that can go has a why: $out"
+  else
+    case $(jq -r '.why // ""' <<< "$out" 2>&1) in *"${2:-}"*) ;; *) fail "its why does not say '${2:-}': $out" ;; esac
+  fi
+  [ "$(shasum "$HOME/.config/ocnus/ocnus.db" 2>&1)" = "$before" ] || fail "the check changed the store: $out"
+  [ -z "$(curl_calls)" ] || fail "the check asked Linear something: $(curl_calls)"
+  [ -z "$(sends)" ] || fail "the check sent something to a terminal: $(sends)"
+  ! grep -Eq '^(wait|kill) |^app (do|ui) ' "$TMP/hc-calls.log" || fail "the check waited on, killed or closed something: $(hc_calls)"
+  [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "the check opened a tab: $(hc_calls)"
+}
+
+# The card's latest hand-off, its phase and what its agent is doing, from
+# the answer `checked` left, as one line of JSON.
+checked_card() { jq -c '[.step, .status, .next, .phase, .agent]' <<< "$CHECKED" 2>&1; }
+
+# --check says a card can go when nothing stands in its way, changing
+# nothing and asking Linear nothing: a write-up card whose agent's turn has
+# ended, and one whose tab is closed. Its answer, with --json, names the card, its space, its latest hand-off, its
+# phase and what its agent is doing, and its words say so too, with the
+# command that hands it over. --json goes with --check alone, and `ocnus
+# help` lists it.
+case_handover_check_says_a_card_can_go() {
+  handover_demo
+  local out
+  checked ready
+  [ "$(jq -c '[.card, .space, .uncommitted]' <<< "$CHECKED")" = '["ABC-122","demo",[]]' ] ||
+    fail "the answer does not name ABC-122 of demo, with nothing uncommitted: $CHECKED"
+  [ "$(checked_card)" = '["plan","done","breakdown","write-up","idle"]' ] ||
+    fail "the answer does not give the latest hand-off, the phase and the idle agent: $CHECKED"
+  out=$("$E" task handover demo ABC-122 --check 2>&1) || fail "task handover --check exited non-zero: $out"
+  case $out in
+    'ABC-122 can be handed over now: nothing stands in the way. Hand it over with: ocnus task handover demo ABC-122'*'latest    plan done, then breakdown'*'phase     write-up'*'agent     idle, in its tab ABC-122') ;;
+    *) fail "the check's words do not say the card can go, with its latest hand-off, phase and agent: $out" ;;
+  esac
+  tab_closed
+  checked ready
+  [ "$(jq -r .agent <<< "$CHECKED")" = 'not running' ] || fail "the agent of a closed tab is not 'not running': $CHECKED"
+  out=$("$E" task handover demo ABC-122 --json 2>&1) && fail "task handover took --json without --check: $out"
+  case $out in *'--json goes with --check alone'*) ;; *) fail "did not say --json goes with --check: $out" ;; esac
+  case $("$E" help) in *'  ocnus task handover <space> <card> --check [--json]'*) ;;
+    *) fail "ocnus help does not list task handover --check" ;; esac
+}
+
+# --check says why a card cannot go, reading the space as it is then, and
+# changes nothing: in a build card's task with no agent running, it names
+# each file that is changed, staged or untracked, in its answer's
+# uncommitted and in its why, and once they are gone, it says the card can
+# go, in its build phase; and it refuses a card stacked on the slice
+# below, one approved whose build phase has not started, one with no
+# hand-offs here, one that has ended and one handed over already, as the
+# handover does.
+case_handover_check_names_why_a_card_cannot_go() {
+  build_handover_demo
+  local a=$HOME/.config/ocnus
+  tab_closed
+  echo notes > "$BA/api/notes.txt"
+  echo changed >> "$BA/api/orders.csv"
+  echo staged > "$BA/api/staged.txt"
+  git -C "$BA/api" add staged.txt
+  checked refused 'changes that are not committed'
+  for f in notes.txt orders.csv staged.txt; do
+    case $(jq -r .why <<< "$CHECKED") in *"$f"*) ;; *) fail "its why does not name $f: $CHECKED" ;; esac
+  done
+  [ "$(jq -c '[.uncommitted[] | .worktree, (.files | sort_by(.file) | map(.file + " " + .state))]' <<< "$CHECKED")" = \
+    '["api",["notes.txt untracked","orders.csv changed","staged.txt staged"]]' ] ||
+    fail "uncommitted does not name each file with how it stands: $CHECKED"
+  [ "$(jq -r .agent <<< "$CHECKED")" = 'not running' ] || fail "the agent is not 'not running': $CHECKED"
+  git -C "$BA/api" rm -q --cached staged.txt
+  rm "$BA/api/notes.txt" "$BA/api/staged.txt"
+  git -C "$BA/api" checkout -q -- orders.csv
+  checked ready
+  [ "$(checked_card)" = '["build","done","review","build","not running"]' ] ||
+    fail "the answer does not give the build card's latest hand-off and its phase, with no agent running: $CHECKED"
+  a_q "create table if not exists stacks (space text not null, card text not null, repo text not null,
+      below text not null, base text not null, sha text not null, at text not null, onto text, lease text,
+      primary key (space, card, repo));
+    insert into stacks (space, card, repo, below, base, sha, at)
+      values ('demo', 'ABC-122', 'api', 'ABC-121', 'feat/abc-121-first', 'abc', '2026-12-01T09:30:00Z');" >/dev/null
+  checked refused 'stacked on ABC-121'
+  a_q "delete from stacks" >/dev/null
+  handover_row "$a" breakdown done start
+  checked refused 'is approved and its build phase has not started'
+  [ "$(checked_card)" = '["breakdown","done","start",null,null]' ] ||
+    fail "the answer does not give the approval as the latest hand-off, with no phase or agent: $CHECKED"
+  handover_row "$a" pr done merged
+  checked refused 'has ended'
+  handover_row "$a" handover done
+  checked refused 'was handed over already'
+  a_q "delete from handoffs where card = 'ABC-122'" >/dev/null
+  checked refused 'has no hand-offs recorded'
+  [ "$(checked_card)" = '[null,null,null,null,null]' ] || fail "a card with no hand-offs has a hand-off: $CHECKED"
+  [ -d "$BA/api" ] && [ -z "$(origin_refs refs/ocnus)" ] || fail "the check pushed or removed something"
+}
+
+# --check reads a build card's worktree with git status, which leaves the
+# worktree's index as it was though a file's stat has changed, so that a git
+# add or commit the card's agent runs meanwhile never meets an index.lock of
+# its own. A worktree's copy runs it, and it leaves the machine as it was.
+case_handover_check_leaves_the_worktrees_index_alone() {
+  build_handover_demo
+  local index=$HOME/Dev/api/.git/worktrees/api/index before out
+  touch -t 202001010000 "$BA/api/orders.csv"
+  echo notes > "$BA/api/notes.txt"
+  before=$(cksum < "$index")
+  checked agent 'notes.txt'
+  [ "$(cksum < "$index")" = "$before" ] || fail "the check rewrote the worktree's index"
+  as_worktree
+  before=$(machine_snapshot)
+  out=$("$E" task handover demo ABC-122 --check --json 2>&1) || fail "a worktree's copy's check exited non-zero: $out"
+  [ "$(jq -r .result <<< "$out")" = agent ] || fail "a worktree's copy's check did not give agent: $out"
+  [ "$(machine_snapshot)" = "$before" ] || fail "a worktree's copy's check changed the machine: $(diff <(echo "$before") <(machine_snapshot))"
+}
+
+# --check gives agent when only the card's agent stands in the way: an
+# agent working in its tab, whose turn a handover would wait on, and a
+# change not committed with the agent running, which it could commit or
+# remove. It gives ready for an agent hc says works whose turn has ended,
+# as the turn hooks say, and refused for a change not committed with no
+# agent running, and for an agent that waits on a person, whose turn a
+# handover would wait on until someone answers. It judges each terminal of
+# the tab, as the handover does: a second terminal whose program reports no
+# status, or that hc cannot answer for, is refused, and a second agent at
+# work is waited on though the turn file says the first one's turn has
+# ended. Run from a terminal of the card's tab, where a handover would wait
+# on its own turn, it is refused. It hands nothing over.
+case_handover_check_waits_on_the_agent() {
+  build_handover_demo
+  close_term t1 working
+  checked agent "is working in its tab abc-122-export-orders"
+  [ "$(jq -r .agent <<< "$CHECKED")" = working ] || fail "the agent is not working: $CHECKED"
+  turn_at ABC-122 build stop t1
+  checked ready
+  [ "$(jq -r .agent <<< "$CHECKED")" = idle ] || fail "an agent whose turn has ended is not idle: $CHECKED"
+  export HC_TERMINAL_ID=t1
+  checked refused 'where a handover would wait on its own turn'
+  unset HC_TERMINAL_ID
+  # A second terminal in the build tab, t2.
+  core_terminals abc-122-export-orders:t1,t2
+  herdr_tabs abc-122-export-orders:t1,t2
+  close_term t1 idle; close_term t2 program
+  checked refused 't2, in ABC-122'"'"'s tab abc-122-export-orders, runs a program that reports no status'
+  [ "$(jq -r .agent <<< "$CHECKED")" = unknown ] || fail "the agent of a tab with a program that reports no status is not unknown: $CHECKED"
+  rm -f "$TMP/hc-get-t2.json"
+  checked refused 't2, in ABC-122'"'"'s tab abc-122-export-orders, runs a program that reports no status, or hc cannot answer for it'
+  close_term t1 working; close_term t2 working
+  checked agent "ABC-122's agent in t2 is working in its tab abc-122-export-orders"
+  case $(jq -r .why <<< "$CHECKED") in *'agent in t1 is working'*) fail "the agent whose turn has ended is read as working: $CHECKED" ;; esac
+  rm -f "$(turn_file demo ABC-122 build)" "$TMP/hc-get-t2.json"
+  core_terminals abc-122-export-orders:t1
+  herdr_tabs abc-122-export-orders:t1
+  close_term t1 idle
+  checked ready
+  echo notes > "$BA/api/notes.txt"
+  checked agent 'notes.txt'
+  case $(jq -r .why <<< "$CHECKED") in *'so it can commit them or remove them first'*) ;;
+    *) fail "its why does not say the agent can commit or remove the change: $CHECKED" ;; esac
+  [ "$(jq -c '.uncommitted | map(.worktree, .files)' <<< "$CHECKED")" = '["api",[{"file":"notes.txt","state":"untracked"}]]' ] ||
+    fail "uncommitted does not name notes.txt: $CHECKED"
+  close_term t1 blocked
+  checked refused 'waits on a person in its tab abc-122-export-orders'
+  tab_closed
+  checked refused 'notes.txt'
+  [ "$(jq -r .agent <<< "$CHECKED")" = 'not running' ] || fail "the agent is not 'not running': $CHECKED"
+  [ -f "$BA/api/notes.txt" ] && [ -z "$(origin_refs refs/ocnus)" ] || fail "the check pushed or removed something"
+}
+
+# --- listing what can be handed over ------------------------------------------
+
+# Record a hand-off of the card $2 of the space $1 straight into A's store:
+# the step $3, the status $4 and what comes next $5, left empty when it is
+# not given. None of them may hold a '.
+#   card_row <space> <card> <step> <status> [<next>]
+card_row() {
+  a_q "insert into handoffs (at, space, card, step, status, next)
+    values ('$(date -u +%Y-%m-%dT%H:%M:%SZ)', '$1', '$2', '$3', '$4', nullif('${5:-}', ''));" >/dev/null ||
+    fail "could not record $2's $3 row in $1"
+}
+
+# Given no card, --check gives each card of the space with hand-offs here
+# that has neither ended nor been handed over, in the order of their IDs,
+# each with its result and why, as --check gives it for that card alone,
+# and its words list them by their result, each with its latest hand-off,
+# its phase and its agent, its reasons under it, and for a card that can go
+# the command that hands it over. A card that has ended, one handed over
+# already and a card of another space are left out. It changes nothing,
+# asks Linear nothing and hands nothing over. With no card to check, it
+# says so.
+case_handover_check_lists_every_card() {
+  handover_demo
+  local out card one before
+  close_term t1 working
+  card_row demo ABC-7 breakdown done start
+  card_row demo ABC-5 pr done merged
+  card_row demo ABC-6 build done review
+  card_row demo ABC-6 handover done
+  card_row other XYZ-1 define done plan
+  before=$(shasum "$HOME/.config/ocnus/ocnus.db" 2>&1)
+  rm -f "$TMP/curl-calls.log"
+  : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
+  out=$("$E" task handover demo --check --json 2>&1) || { fail "task handover demo --check --json exited non-zero: $out"; return; }
+  [ "$(printf '%s\n' "$out" | grep -c '')" = 1 ] || fail "the JSON is not one line: $out"
+  [ "$(jq -c '[.space, [.cards[] | [.card, .space, .result]]]' <<< "$out" 2>&1)" = \
+    '["demo",[["ABC-7","demo","refused"],["ABC-9","demo","ready"],["ABC-122","demo","agent"]]]' ] ||
+    fail "the cards are not each listed with its space and result, in the order of their IDs: $out"
+  for card in ABC-7 ABC-9 ABC-122; do
+    one=$("$E" task handover demo "$card" --check --json 2>&1) || fail "task handover demo $card --check --json exited non-zero: $one"
+    [ "$(jq -c --arg c "$card" '.cards[] | select(.card == $c)' <<< "$out")" = "$one" ] ||
+      fail "$card's part is not what --check gives for it alone: $out"
+  done
+  case $(jq -r '.cards[] | select(.card == "ABC-7") | .why' <<< "$out") in
+    *'is approved and its build phase has not started'*) ;; *) fail "ABC-7's why does not say it has not started: $out" ;; esac
+  case $(jq -r '.cards[] | select(.card == "ABC-122") | .why' <<< "$out") in
+    *'is working in its tab ABC-122'*) ;; *) fail "ABC-122's why does not say its agent is working: $out" ;; esac
+
+  out=$("$E" task handover demo --check 2>&1) || fail "task handover demo --check exited non-zero: $out"
+  case $out in
+    "Cards in 'demo' and whether each can be handed over now"$'\n'"Ready to hand over now:"$'\n'"  ABC-9  define done, then plan, write-up phase, agent not running"$'\n'"      hand it over with: ocnus task handover demo ABC-9"$'\n'"Ready once its agent has done what is said, and not handed over until then:"$'\n'"  ABC-122  plan done, then breakdown, write-up phase, agent working"$'\n'"      ABC-122's agent in t1 is working in its tab ABC-122"*$'\n'"Refused:"$'\n'"  ABC-7  breakdown done, then start"$'\n'"      ABC-7 is approved and its build phase has not started"*) ;;
+    *) fail "the words do not list the cards by their result, each with its reasons: $out" ;;
+  esac
+  case $out in *ABC-5* | *ABC-6* | *XYZ-1*) fail "listed a card that has ended, was handed over or is of another space: $out" ;; esac
+
+  [ "$(shasum "$HOME/.config/ocnus/ocnus.db" 2>&1)" = "$before" ] || fail "the check changed the store"
+  [ -z "$(curl_calls)" ] || fail "the check asked Linear something: $(curl_calls)"
+  [ -z "$(attachments_sent)" ] || fail "the check wrote in Linear: $(attachments_sent)"
+  [ -z "$(sends)" ] || fail "the check sent something to a terminal: $(sends)"
+  ! grep -Eq '^(wait|kill) |^app (do|ui) ' "$TMP/hc-calls.log" || fail "the check waited on, killed or closed something: $(hc_calls)"
+  [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "the check opened a tab: $(hc_calls)"
+
+  a_q "delete from handoffs where space = 'demo' and card not in ('ABC-5', 'ABC-6')" >/dev/null
+  out=$("$E" task handover demo --check 2>&1) || fail "task handover demo --check exited non-zero with no card to check: $out"
+  [ "$out" = "No card in 'demo' to check: none has hand-offs on this machine that have not ended or been handed over." ] ||
+    fail "with no card to check, it said: $out"
+  out=$("$E" task handover demo --check --json 2>&1) || fail "task handover demo --check --json exited non-zero with no card to check: $out"
+  [ "$out" = '{"space":"demo","cards":[]}' ] || fail "with no card to check, the JSON is: $out"
+}
+
+# Without --check, a handover takes the one card it is given: with no card,
+# or with --all, it is a usage error, and hands nothing over, writes nothing
+# in Linear, records no row and sends nothing to a terminal. --all takes the
+# space's place, with --check, and --json alone after it.
+case_handover_without_a_card_needs_check() {
+  handover_demo
+  refused a 'which card?' handover demo
+  refused a 'usage: ocnus task handover' handover --all
+  refused a 'usage: ocnus task handover' handover --all --json
+  refused a 'usage: ocnus task handover' handover --all demo --check
+  refused a 'usage: ocnus task handover' handover --all demo ABC-122 --check
+  refused a 'unknown option for task handover: --yaml' handover --all --check --yaml
+  [ "$(kept)" = '' ] || fail "Linear has an attachment for ABC-122: $(kept)"
+  case $("$E" help) in *'  ocnus task handover <space> --check [--json]'*'  ocnus task handover --all --check [--json]'*) ;;
+    *) fail "ocnus help does not list task handover --check with no card, and with --all" ;; esac
+}
+
+# With --all in the space's place, --check lists every space's cards, as it
+# lists each space's, in the order `space ls` lists the spaces, each under a
+# line that names its space and each card's line starting with it, and a
+# space that cannot be read named with why, while the others are listed. It
+# leaves out a space with no card to check, and says when no space has one.
+# With --json, each space's part is what --check gives for that space, or
+# its error. It exits 0, and changes nothing.
+case_handover_check_all_names_each_space() {
+  handover_demo
+  local out space one before
+  "$E" space new other >/dev/null || fail "space new other exited non-zero"
+  "$E" space new broken >/dev/null || fail "space new broken exited non-zero"
+  "$E" space new quiet >/dev/null || fail "space new quiet exited non-zero"
+  card_row other XYZ-1 define done plan
+  chmod 000 "$P/broken"
+  before=$(shasum "$HOME/.config/ocnus/ocnus.db" 2>&1)
+  out=$("$E" task handover --all --check --json 2>&1) || fail "task handover --all --check --json exited non-zero: $out"
+  [ "$(printf '%s\n' "$out" | grep -c '')" = 1 ] || fail "the JSON is not one line: $out"
+  [ "$(jq -c '[.spaces[] | [.space, (.error != null), ([.cards[]?.card])]]' <<< "$out" 2>&1)" = \
+    '[["broken",true,[]],["demo",false,["ABC-9","ABC-122"]],["other",false,["XYZ-1"]],["quiet",false,[]]]' ] ||
+    fail "the spaces are not listed in the order space ls gives, each with its cards, and broken with its error: $out"
+  case $(jq -r '.spaces[] | select(.space == "broken") | .error' <<< "$out") in
+    *"could not open the space's folder"*) ;; *) fail "broken's error does not say its folder could not be opened: $out" ;; esac
+  for space in demo other quiet; do
+    one=$("$E" task handover "$space" --check --json 2>&1) || fail "task handover $space --check --json exited non-zero: $one"
+    [ "$(jq -c --arg s "$space" '.spaces[] | select(.space == $s)' <<< "$out")" = "$one" ] ||
+      fail "$space's part is not what --check gives for $space: $out"
+  done
+  out=$("$E" task handover --all --check 2>&1) || fail "task handover --all --check exited non-zero: $out"
+  grep -qx "Could not check the cards in 'broken': could not open the space's folder, .*" <<< "$out" ||
+    fail "did not name broken with why it could not be read: $out"
+  grep -qxF "Cards in 'demo' and whether each can be handed over now" <<< "$out" &&
+    grep -qxF "Cards in 'other' and whether each can be handed over now" <<< "$out" ||
+    fail "did not list demo and other each under its name: $out"
+  grep -qxF '  demo  ABC-9  define done, then plan, write-up phase, agent not running' <<< "$out" &&
+    grep -qxF '  other  XYZ-1  define done, then plan, write-up phase, agent not running' <<< "$out" &&
+    grep -qxF '      hand it over with: ocnus task handover other XYZ-1' <<< "$out" ||
+    fail "a card's line does not start with its space: $out"
+  case $out in *quiet*) fail "listed quiet, which has no card to check: $out" ;; esac
+  [ "$(shasum "$HOME/.config/ocnus/ocnus.db" 2>&1)" = "$before" ] || fail "the check changed the store"
+  [ -z "$(sends)" ] || fail "the check sent something to a terminal: $(sends)"
+  chmod 755 "$P/broken"
+  a_q "delete from handoffs" >/dev/null
+  out=$("$E" task handover --all --check 2>&1) || fail "task handover --all --check exited non-zero with no card to check: $out"
+  [ "$out" = 'No card to check for a handover in any space.' ] || fail "with no card to check, it said: $out"
+}
+
 # --- the Machine label ------------------------------------------------------
 
 # A handover takes mac-a's label of the Machine group off the card once the
