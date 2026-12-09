@@ -103,7 +103,7 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
 - **This machine then leaves the card and each sub-issue alone until the card is picked up here again**: the card by its handover row, and each sub-issue, which has no hand-off here, by its attachment.
   `task start` here, and the chain at a merge and at its catch-up, refuse such a sub-issue, saying it was released and how to pick its card up.
   A machine that never held a sub-issue says the same, naming the card to pick up.
-- **The pickup of the card holds the card and each sub-issue released with it**, on whichever machine runs it, the one that released them too, with that machine's `Machine` label on each, as [picking a card up](#picking-a-card-up) says.
+- **The pickup of the card holds the card and each sub-issue released with it**, on whichever machine runs it, the one that released them too, with that machine's `Machine` label on each, and starts its build phase there, as [picking a card up](#picking-a-card-up) says.
 
 ## Checking a card before a handover
 
@@ -205,8 +205,14 @@ ocnus task handover <space> <card> --tell-agent  # tell the card's agent to stop
   Once it reads back as held here, the card gets this machine's label from the `Machine` label group, and the label of the machine it came from comes off, as [the Machine label](machine-label.md) says, after a take too.
 - **It adds the card's hand-offs to this machine's**, in order and each once, so that `task log` shows every hand-off the other machine had.
   A card that comes back to a machine it was on gets only the hand-offs that machine has not seen, after its own handover, which stays in its log.
-- **A card approved whose build phase has not started gets no task and no tab**: the pickup holds it here and adds its hand-offs, then says to start it with `task start`, as ocnus's watch here does once it is ready while the chain is on.
-  Each open sub-issue that the machine it came from released with it is held here too, with this machine's `Machine` label, and the pickup names each, to start with `task start`.
+- **A card approved whose build phase has not started gets no write-up tab**: the pickup holds it here and adds its hand-offs, then starts its build phase here, as [`task start`](task-start.md) starts it, so that you run nothing more.
+  Each open sub-issue that the machine it came from released with it is held here too, with this machine's `Machine` label, and it is they that start, each in order, and not the card.
+  A card with no open sub-issue starts itself.
+  A sub-issue that a slice it needs still blocks is held, as `task start` holds it, with no task, and ocnus's watch here starts it once that slice is done, while the chain is on.
+  A start that stops, as in a space with no repos, is a note that says why and how to start that card with `task start`, and the pickup goes on with the next.
+  With `--no-focus`, each build tab opens without Herdr showing it.
+  A card taken with `--take`, which was never released, starts nothing: the take says to start it with `task start`, as ocnus's watch here does once it is ready while the chain is on.
+  So does a card whose sub-issues Linear could not say, or none of whose sub-issues was held here.
   A sub-issue is held with no machine it came from, so the machine that released it never counts it as taken from there, and a handover row this machine recorded of it goes, so that `task start` here starts it.
   A handover row that ends an earlier run of the sub-issue here stays, with that run's hand-offs, and a note says that `task start` here refuses the sub-issue for it.
   A pickup run again, after one that stopped once it held the card, holds them too.

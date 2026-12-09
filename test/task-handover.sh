@@ -1534,9 +1534,11 @@ case_handover_refuses_an_approved_card_whose_sub_issue_cannot_go() {
 # B's pickup of a sliced card A released at its approval holds the card and
 # each sub-issue A released with it for mac-b, the card from mac-a and each
 # sub-issue with no machine it came from, with mac-b's
-# Machine label on each, opens no tab, and names each sub-issue to start.
-# The pickup of an approved card that was taken, not released, holds it
-# alone (case_take_holds_an_approved_card_and_opens_no_tab).
+# Machine label on each, and opens no write-up tab. Then it starts each
+# sub-issue, as task start starts it, which stops here, since B's space has
+# no repo: the pickup says why, and how to start each, and goes on to the
+# next. The pickup of an approved card that was taken, not released, holds
+# it alone (case_take_holds_an_approved_card_and_opens_no_tab).
 case_pickup_holds_a_released_card_and_its_sub_issues() {
   approved_demo '{"ABC-123":"Backlog","ABC-124":"Backlog"}' 'ABC-123 ABC-124'
   local out sub
@@ -1555,10 +1557,79 @@ case_pickup_holds_a_released_card_and_its_sub_issues() {
       fail "Linear does not have $sub held by mac-b, with no machine it came from: $(held_meta "$sub")"
   done
   case $out in
-    *'held      ABC-123 ABC-124, its sub-issues, which mac-a released with it'*'Start each of its sub-issues here once it is ready: ocnus task start demo ABC-123, then ocnus task start demo ABC-124.'*) ;;
-    *) fail "did not say it held the sub-issues and how to start each: $out" ;;
+    *'held      ABC-123 ABC-124, its sub-issues, which mac-a released with it'*'Starting ABC-123, a slice of ABC-122, here'*"ABC-123, a slice of ABC-122, was not started: task start stopped: space 'demo' has no repos. Start it here with: ocnus task start demo ABC-123"*'Starting ABC-124, a slice of ABC-122, here'*"ABC-124, a slice of ABC-122, was not started: task start stopped: space 'demo' has no repos. Start it here with: ocnus task start demo ABC-124"*) ;;
+    *) fail "did not say it held the sub-issues, and why each did not start, and how to start it: $out" ;;
   esac
+  case $out in *'no tab was opened'*) fail "said it opened no tab, as before it started the sub-issues: $out" ;; esac
   [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab for the approved card: $(hc_calls) $(tab_opened)"
+}
+
+# The card $1's answer, as sliced_card_answer gives it with the sub-issues
+# $2, of the type feat, as task start reads it to name the card's branch.
+typed_card_answer() {
+  sliced_card_answer "$1" "$2" | jq -c '.data.issues.nodes[0].labels.nodes = [{name: "feat", parent: {name: "Type"}}]'
+}
+
+# The repo api in B's space demo, cloned from a bare origin, for task start
+# on B to make a task of.
+b_repo() {
+  make_git_repo "$TMP/b-dev/api"
+  as_b space add demo "$TMP/b-dev/api" >/dev/null || fail "space add exited non-zero on B"
+}
+
+# B's pickup of a card of one piece that A approved and released starts its
+# build phase on B, as task start starts it, with nothing more run: its task
+# on its branch, and its build tab, whose agent builds it, with no write-up
+# tab. Before this, the pickup opened no tab, and said to run task start.
+case_pickup_starts_a_released_approved_card() {
+  approved_demo
+  local out task=$TMP/b/spaces/demo/tasks/abc-122-sliced
+  b_repo
+  typed_card_answer ABC-122 '{}' > "$TMP/linear/card.json"
+  tab_closed
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "A's handover exited non-zero"
+  : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
+  out=$(as_b task pickup demo ABC-122 2>&1) || fail "B's pickup exited non-zero: $out"
+  [ "$(git -C "$task/api" branch --show-current 2>&1)" = feat/abc-122-sliced ] ||
+    fail "B's pickup did not make ABC-122's task on its branch: $(ls -A "$TMP/b/spaces/demo/tasks" 2>&1) $out"
+  [ "$(tab_calls)" = 1 ] || fail "B's pickup did not open one tab: $(tab_calls) $out"
+  [ "$(tab_opened | jq -r '.name')" = abc-122-sliced ] && [ "$(tab_opened | jq -r '.argv | join(" ")')" = '/bin/sh -c ocnus task build demo ABC-122' ] ||
+    fail "B's pickup did not open ABC-122's build tab: $(tab_opened)"
+  case $out in *'Picked up ABC-122 from mac-a'*'Starting ABC-122 here'*"Opened task 'abc-122-sliced' on branch feat/abc-122-sliced"*) ;;
+    *) fail "B's pickup did not say it started ABC-122: $out" ;; esac
+  case $out in *'no tab was opened'* | *'was not started'*) fail "B's pickup said ABC-122 did not start: $out" ;; esac
+  [ "$(b_q "select step || ' ' || status from handoffs where card = 'ABC-122' order by id desc limit 1")" = 'start done' ] ||
+    fail "B did not record ABC-122's start: $(b_q "select step, status from handoffs where card = 'ABC-122'")"
+}
+
+# B's pickup of a sliced card A approved and released starts each sub-issue
+# that needs no other slice, ABC-123, with its task and build tab, and
+# leaves the one that needs it, ABC-124, which ABC-123 blocks, held, as
+# task start holds it, with no task, for ocnus's watch on B to start once
+# ABC-123 is done.
+case_pickup_starts_each_released_sub_issue_that_needs_no_other() {
+  approved_demo '{"ABC-123":"Backlog","ABC-124":"Backlog"}' 'ABC-123 ABC-124'
+  local out tasks=$TMP/b/spaces/demo/tasks
+  b_repo
+  typed_card_answer ABC-122 '{"ABC-123":"Backlog","ABC-124":"Backlog"}' > "$TMP/linear/card.json"
+  blocked_card_answer ABC-123 'First slice' feat Backlog '{}' ABC-122 > "$TMP/linear/card-ABC-123.json"
+  blocked_card_answer ABC-124 'Second slice' feat Backlog '{"ABC-123":{"status":"Backlog","parent":"ABC-122"}}' ABC-122 \
+    > "$TMP/linear/card-ABC-124.json"
+  tab_closed
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "A's handover exited non-zero"
+  : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
+  out=$(as_b task pickup demo ABC-122 2>&1) || fail "B's pickup exited non-zero: $out"
+  [ "$(git -C "$tasks/abc-123-first-slice/api" branch --show-current 2>&1)" = feat/abc-123-first-slice ] ||
+    fail "B's pickup did not make ABC-123's task on its branch: $(ls -A "$tasks" 2>&1) $out"
+  [ "$(tab_calls)" = 1 ] && [ "$(tab_opened | jq -r '.argv | join(" ")')" = '/bin/sh -c ocnus task build demo ABC-123' ] ||
+    fail "B's pickup did not open ABC-123's build tab alone: $(tab_calls) $(tab_opened)"
+  [ -z "$(ls -d "$tasks"/abc-124-* "$tasks"/abc-122-* 2>/dev/null)" ] ||
+    fail "B's pickup made a task for ABC-124 or ABC-122: $(ls -A "$tasks")"
+  case $out in
+    *'Starting ABC-123, a slice of ABC-122, here'*"Opened task 'abc-123-first-slice'"*'Starting ABC-124, a slice of ABC-122, here'*'ABC-124 is held: a card that blocks it is not done yet, so no task was made for it.'*'blocker   ABC-123, in Backlog, blocks ABC-124'*) ;;
+    *) fail "B's pickup did not start ABC-123 and hold ABC-124: $out" ;;
+  esac
+  case $out in *'was not started'*) fail "B's pickup said a sub-issue stopped: $out" ;; esac
 }
 
 # A pickup on B that stopped once it held the card, before its hand-offs
