@@ -29,6 +29,12 @@
 #             for one with nothing its default branch lacks (handover.sh)
 #   log       the card's hand-offs, oldest first, as one string of JSON
 #             (log_export), so that Linear keeps it as it was given
+#   from      the machine the holder picked the card up from, or took it
+#             from with task pickup --take (handover.sh)
+#   taken     the machines the card was taken from before a run took over
+#             one that had ended, which keeps them in place of from, so
+#             that each of them still sees the card was taken from it
+#             (holder_sync, holder_took)
 #
 # The attachment is the only thing ocnus writes on a card for a handover:
 # no comment, no status and nothing else on it changes.
@@ -252,14 +258,17 @@ holder_ended() {
 
 # Whether the machine the attachment's metadata $1 names took the card from
 # this one, named $2, or from a machine that had it from this one: the
-# attachment says it came from here, or its log holds a row first recorded
-# here, as a take carries the whole log of the machine it took the card
-# from. A machine named in an attachment that holds neither had the card
-# from somewhere else, as one that wrote it up while this one never held it
-# in Linear, and took nothing from here.
+# attachment says it came from here, or names this machine in taken, as a
+# run that took over one that had ended keeps the machines the card was
+# taken from (holder_sync), or its log holds a row first recorded here, as
+# a take carries the whole log of the machine it took the card from. A
+# machine named in an attachment that holds none of them had the card from
+# somewhere else, as one that wrote it up while this one never held it in
+# Linear, and took nothing from here.
 #   holder_took <the attachment's metadata> <this machine's name>
 holder_took() {
   [ "$(jq -r --arg me "$2" '.from == $me
+    or ((.taken // []) | if type == "array" then any(.[]; . == $me) else false end)
     or ((.log // "[]") | (fromjson? // []) | if type == "array" then any(.[]; type == "object" and .origin == $me) else false end)' \
     <<< "$1" 2>/dev/null)" = true ]
 }
@@ -295,7 +304,12 @@ holder_elsewhere() {
 # even when the run that ended had taken the card from here. The attachment
 # then carries this machine's log alone, as at any hand-off here, since the
 # rows of the run that ended are no part of this run's, and a log with rows
-# this machine lacks would stop each hand-off after it. Nor does it write
+# this machine lacks would stop each hand-off after it. So it keeps the
+# machines the card was taken from in taken instead, the run that ended's
+# from and any taken it had, but this machine, which holds the card now:
+# each of them still sees that the card was taken from it (holder_took),
+# though the log holds none of its rows, and later writes keep taken as
+# they keep the rest of the attachment. Nor does it write
 # when this machine released the card, nor when the attachment's log has
 # hand-offs this machine lacks, as once a pickup here stopped part way: the
 # write would lose them. It never fails: each thing that goes wrong is a
@@ -363,10 +377,16 @@ holder_sync() {
     fi
   fi
   at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  # A run that took the card over from one that ended comes from nowhere.
+  # A run that took the card over from one that ended comes from nowhere,
+  # but keeps the machines the card was taken from, in taken, without
+  # repeats and without this one.
   if ! meta=$(jq -cn --argjson old "${old:-null}" --arg machine "$me" --arg at "$at" --arg step "$step" \
       --arg status "$status" --arg next "$next" --argjson repos "$repos" --arg log "$log" --argjson claim "$claim" '
-      ($old // {} | if $claim then del(.from) else . end) + {machine: $machine, released: false, at: $at, step: $step, status: $status,
+      ($old // {} | if $claim then
+          ((.taken // [] | if type == "array" then . else [] end) + [.from]
+            | map(select(type == "string" and length > 0 and . != $machine)) | unique) as $taken
+          | del(.from, .taken) + (if $taken == [] then {} else {taken: $taken} end)
+        else . end) + {machine: $machine, released: false, at: $at, step: $step, status: $status,
         next: (if $next == "" then null else $next end), repos: $repos, log: $log}' 2>/dev/null); then
     holder_note "could not put $card's attachment together, so it was not brought up to date in Linear."
     return 0
