@@ -1953,15 +1953,19 @@ PICKUP_SOURCE='if .released then .machine elif .machine == $me then (.from // .m
 # A slice that has ended there links nothing, as in stack_group, and is not
 # taken, but its merge, as that machine recorded it in its log, is
 # recorded here with the slices' logs (PU_ENDED_SQL), so that no slice
-# here waits on it as a slice below that is open. The card given is kept,
-# for the checks after this to refuse it once it has ended. It leaves the
+# here waits on it as a slice below that is open. Nor is a slice whose own
+# attachment carries no record of a stack taken, nor its record followed:
+# an older record names it, but its own last hand-off there wrote that it
+# is in no stack, as once task restack --onto-default took it off the
+# stack. The card given is kept, for the checks after this to refuse it
+# once it has ended. It leaves the
 # slices in PU_TAKE_CARDS, as a JSON list, the bottom first, by the slices
 # below each record's rows name, and slices as high as each other in the
 # order of their IDs, and their metadata in PU_TAKE_METAS.
 #   pickup_take_cards <space> <card ID, in upper case> <this machine's name> <the slices, as JSON> <their metadata, as JSON>
 PU_TAKE_CARDS='[]' PU_TAKE_METAS='{}' PU_ENDED_SQL=''
 pickup_take_cards() {
-  local name=$1 card=$2 me=$3 cards=$4 metas=$5 more='' got='' ended='' e='' row='' part='' sql='' i=0
+  local name=$1 card=$2 me=$3 cards=$4 metas=$5 more='' got='' ended='' left='' e='' row='' part='' sql='' i=0
   while [ "$i" -lt 50 ]; do
     more=$(jq -c --argjson m "$metas" --arg re "$CARD_RE" '. as $cs
       | [$cs[] | $m[.] // empty | select((.status // "") + " " + (.next // "") != "done merged")
@@ -1976,6 +1980,9 @@ pickup_take_cards() {
   done
   ended=$(jq -c --argjson m "$metas" --arg c "$card" '[.[] | select(. != $c and
     (($m[.] // {}) | (.status // "") + " " + (.next // "") == "done merged"))]' <<< "$cards")
+  # A slice that left the stack: its own attachment, which has no stack.
+  left=$(jq -c --argjson m "$metas" --arg c "$card" --argjson e "$ended" '[.[] | . as $x | select($x != $c
+    and ($e | any(. == $x) | not) and $m[$x] != null and ($m[$x].stack | type) != "object")]' <<< "$cards")
   sql=''
   for e in $(jq -r '.[]' <<< "$ended"); do
     row=$(jq -c --arg c "$e" '.[$c].log | fromjson? | arrays | last // empty' <<< "$metas" 2>/dev/null) || row=''
@@ -1985,7 +1992,7 @@ pickup_take_cards() {
   done
   PU_ENDED_SQL=$sql
   PU_TAKE_METAS=$metas
-  PU_TAKE_CARDS=$(jq -c --argjson m "$metas" --argjson e "$ended" '(. - $e) as $cs
+  PU_TAKE_CARDS=$(jq -c --argjson m "$metas" --argjson e "$ended" --argjson l "$left" '(. - $e - $l) as $cs
     | ($cs | map({key: ., value: ([$m[.].stack.rows? // [] | arrays | .[] | objects | .below | strings
         | select(. as $b | $cs | index($b))] | unique)}) | from_entries) as $below
     | reduce range(0; $cs | length) as $_ ({};

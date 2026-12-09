@@ -2347,6 +2347,39 @@ case_take_of_a_slice_takes_the_whole_stack() {
   [ "$(grep -c '^do tab\.new ' "$TMP/herdr-calls.log")" = 3 ] || fail "did not open a tab for each slice alone: $(cat "$TMP/herdr-calls.log")"
 }
 
+# A slice that has left the stack on A, as once task restack --onto-default
+# took ABC-123 off it, records a hand-off there that drops the stack from
+# its attachment, while ABC-122's older record still names it. Should A be
+# lost, B's take of ABC-122 takes ABC-121 and ABC-122, with ABC-124, the
+# slice not started, and leaves ABC-123 out, held by mac-a as it was, rather
+# than refuse the whole stack for it.
+case_take_leaves_out_a_slice_that_left_the_stack() {
+  stack_take_demo
+  local out
+  a_q "delete from stacks where card = 'ABC-123'" >/dev/null
+  slice_hands ABC-123 'step: review
+status: done
+next: pr
+summary: Reviewed it on the default branch.'
+  [ "$(jq -c '[.machine, has("stack")]' <<< "$(kept_of ABC-123)")" = '["mac-a",false]' ] ||
+    fail "A's hand-off of ABC-123 off the stack did not drop the stack from Linear: $(kept_of ABC-123)"
+  [ "$(jq -c '.stack.cards' <<< "$(kept_of ABC-122)")" = '["ABC-121","ABC-122","ABC-123"]' ] ||
+    fail "ABC-122's older record does not name ABC-123: $(kept_of ABC-122)"
+  sliced_card_answer ABC-122 '{}' | jq -c '.data.issues.nodes[0].parent = {identifier: "ABC-100", title: "Sliced"}' \
+    > "$TMP/linear/card-ABC-122.json"
+  agent_stub claude
+  out=$(as_b task pickup demo ABC-122 --take 2>&1) || fail "task pickup --take exited non-zero: $out"
+  case $out in
+    'Taking the stack of ABC-121 and ABC-122 from mac-a, as ABC-122 is in it'*'Picked up ABC-121 from mac-a'*'Picked up ABC-122 from mac-a'*'Picked up ABC-124 from mac-a'*) ;;
+    *) fail "did not take the stack without the slice that left it: $out" ;;
+  esac
+  case $out in *'ABC-123'*) fail "named ABC-123, which left the stack: $out" ;; esac
+  [ "$(jq -c '[.machine, .released]' <<< "$(kept_of ABC-123)")" = '["mac-a",false]' ] ||
+    fail "ABC-123, which left the stack, is no longer held by mac-a: $(kept_of ABC-123)"
+  [ "$(ls -A "$TMP/b/spaces/demo/tasks")" = $'abc-121-first-slice\nabc-122-second-slice' ] ||
+    fail "B's tasks are not the two slices of the stack: $(ls -A "$TMP/b/spaces/demo/tasks")"
+}
+
 # Once A, which the stack was taken from, is back, its watch leaves the
 # stack alone: a pass, with a commit pushed to the bottom slice's branch on
 # origin that it would otherwise bring into the slices above it, asks Linear
