@@ -55,6 +55,13 @@ Two machines on one tailnet can each run `ocnus web` at once.
 Each prints its own address, at its own name on the tailnet, and both pages open at once, each naming its own machine.
 Each machine's server answers to that machine's name alone, so neither takes over the other's address, and stopping `ocnus web` on one leaves the other's page served.
 
+Each page shows and acts on its own machine's work alone, so you never read or answer the wrong machine's cards.
+Its questions, and its running and parked cards, are the ones this machine's own hand-offs hold, so a question asked, or a card running or parked, on another machine never shows on it.
+It leaves out each card that another machine holds in Linear, or has released there and this machine has not picked up, as `task ls` gives each card's `holder` (see [Tasks: `task handover` and `task pickup`](task-handover.md)): its questions are not listed or counted, and it has no row, not even among the open cards that wait to start, so the page offers no Start, Resume or Close for it.
+An open card that no machine holds, such as one in Backlog that no machine has written up, still shows, with Start.
+Until the page has read which machine holds each card, which takes a read of Linear, it leaves nothing out.
+On a machine with no name, no card is another machine's, as ocnus there asks Linear nothing of who holds a card.
+
 ## The cards
 
 Below the questions, the page lists every space's open cards, under each space's name, as [the card list](../../herdr/guide/mods/card-list.md) shows them in Herdr.
@@ -81,6 +88,7 @@ Cards, at its top, goes back too.
 - **Its text from Linear:** its status, type and parent, its description and its comments, as `ocnus linear read` gives them, with Open, which opens the card in Linear.
 
 A part that could not be read shows what ocnus said, and the rest of the view still shows.
+The view of a card another machine holds, opened at its address, shows Cards, its space and ID, and which machine holds it, or has released it, and nothing more.
 The view is read as it opens and on Refresh, so Refresh shows what the agent has done since.
 
 ## Starting, resuming and closing a card
@@ -111,6 +119,11 @@ The server sees only what its pages ask, so a start or a resume from the card li
 When the server or ocnus refuses it or cannot do it, as with Herdr not running, the row shows what was said, with its button back, so you can try again.
 So does a server out of reach.
 A command that has not ended in time, 1 minute for a start or a resume and 2 for a close, may still be going: the row says so, and the server refuses another start, resume or close of that card until it has ended.
+
+Each of them acts on this machine alone.
+`task new`, `task resume`, `task close --detach` and `task answer` ask Linear which machine holds the card before they do anything, and refuse a card another machine holds, or has taken since, naming that machine, and change nothing on either machine.
+So when another machine has taken the card since the page last read it, the page shows what ocnus said, which names that machine.
+Once the page has read again that the card is that machine's, the card has no row or question left, and what ocnus said shows in its place: under the space's name for a start, a resume or a close, and above the questions, with the card's space and ID, for an answer.
 
 ## What it needs
 
@@ -196,4 +209,5 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
 - **The page, in `web/page/`, is one column, for a phone first.**
   It reads at 390 pixels wide without zooming or scrolling sideways, and follows the device's light or dark mode.
   It needs nothing built and no framework: `view.js` makes the page's title and the HTML of the questions, the cards and a card's view from what ocnus prints, with what answers each question and each confirm, and what starts, resumes or closes each card, and `app.js` reads it, and the machine's name, from the server, draws it, opens and closes the confirms and a card's view and sends the answers, the starts, the resumes and the closes.
+  `view.js`'s `awayOf` takes the cards another machine holds from `/api/cards`, each card whose `holder` names a machine other than the page's, as `/api/machine` gives it, and the questions, rows and view it makes leave them out.
   The buttons, rows and cards are at least 44 pixels high, and the box's text is 16 pixels, so that the phone does not zoom in on it.

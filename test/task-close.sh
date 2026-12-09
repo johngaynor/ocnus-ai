@@ -457,6 +457,35 @@ case_task_close_detach_hands_a_turn_that_goes_on_to_herdr_core() {
   ! grep -Eq '^(send|wait|kill) |^app do ' "$TMP/hc-calls.log" || fail "ended or waited for something when herdr-core could not start the close: $(hc_calls)"
 }
 
+# With --detach, as the card list's Close and the web page's run it, a card
+# another machine holds in Linear is that machine's: task close asks Linear
+# who holds it, as task resume does, and stops, saying which machine holds
+# it, before it asks anything of a terminal or a tab, so that its session
+# here is left as it is and nothing is recorded. A card another machine has
+# taken from here since is recorded as handed over, and nothing of it here
+# is put away either.
+case_task_close_detach_stops_at_a_card_another_machine_holds() {
+  close_demo idle
+  close_term t1 shell after-send
+  local out rows
+  close_row build needs-human
+  held_by_b ABC-122
+  rows=$(store_q 'select * from handoffs order by id')
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) &&
+    fail "task close --detach exited zero for a card mac-b holds: $out"
+  case $out in *"$(held_says ABC-122) Nothing was closed.") ;; *) fail "did not say mac-b holds the card: $out" ;; esac
+  ! grep -Eq '^(get|send|wait|kill|keys|interrupt|run) |^app do ' "$TMP/hc-calls.log" ||
+    fail "asked something of a terminal or a tab for a card mac-b holds: $(hc_calls)"
+  [ "$(store_q 'select * from handoffs order by id')" = "$rows" ] || fail "the store's rows changed: $(store_q 'select * from handoffs')"
+  taken_by_b ABC-122
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) &&
+    fail "task close --detach exited zero for a card mac-b took: $out"
+  case $out in *"$(taken_says ABC-122) Nothing was closed.") ;; *) fail "did not say mac-b took the card: $out" ;; esac
+  taken_recorded ABC-122
+  ! grep -Eq '^(get|send|wait|kill|keys|interrupt|run) |^app do ' "$TMP/hc-calls.log" ||
+    fail "asked something of a terminal or a tab for a card mac-b took: $(hc_calls)"
+}
+
 # Run in the write-up tab itself, it would wait on its own turn: it refuses,
 # and changes nothing. With no write-up tab open, there is nothing to do.
 # Once the card is in its build phase, the tab it would close is its build

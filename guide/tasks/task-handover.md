@@ -138,7 +138,7 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
 
 ## The machine a card was taken from
 
-- **The machine a card was taken from sees the new holder in Linear the next time it acts on the card**: when `task resume`, `task answer`, `task restart`, `task handover`, `task new` or `task start` is run for it, when it records a hand-off of it, when the chain would start it, and at each pass of ocnus's watch, which asks Linear once for every card that waits on its merge, and for every stacked slice whose pr step waits for the pull request below to open.
+- **The machine a card was taken from sees the new holder in Linear the next time it acts on the card**: when `task resume`, `task answer`, `task restart`, `task handover`, `task new`, `task start` or `task close --detach`, as the card list's Close and the web page's run it, is run for it, when it records a hand-off of it, when the chain would start it, and at each pass of ocnus's watch, which asks Linear once for every card that waits on its merge, and for every stacked slice whose pr step waits for the pull request below to open.
   Each command asks Linear before it does anything, and a hand-off asks once it is recorded.
   It records the card as moved, a row of the card's own, its handover, whose summary names the machine that took it and when, and whose flags name what of it is left here: the task's folder, and in each worktree the commits origin lacks and the changes not committed.
   Then the command stops, saying where the card is now, and from then on this machine leaves the card alone, as it leaves a card it handed over, until it is picked up here again.

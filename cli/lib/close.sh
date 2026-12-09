@@ -710,7 +710,10 @@ start_close_task() {
 # still closes, and this fails, saying why. Without --task, no other task is
 # thrown away: a build session's task stays whole, with its folder, worktrees
 # and branch.
-# With --detach, as the card list's Close runs it, it waits for nothing:
+# With --detach, as the card list's Close and the web page's run it, it
+# first asks Linear who holds the card, as task resume does (holder_check),
+# and stops, putting nothing away, when another machine holds it or has
+# taken it since. It waits for nothing:
 # after the same checks, it starts itself detached (start_close) when an
 # agent in the tab is working, as close_doing reads it, blocked or has hit an
 # error, and returns, failing only when herdr-core cannot start it;
@@ -760,6 +763,10 @@ task_close() {
   [[ $card =~ $CARD_RE ]] || die "'$card' is not a card ID like ABC-122."
   [ "$#" -le 2 ] || die "$CLOSE_USAGE"
   card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
+  # The card list's Close and the web page's: a card another machine holds
+  # in Linear, or has taken since, is that machine's, so nothing of it here
+  # is put away, as task resume leaves it (linear-holder.sh).
+  [ "$detach" = 0 ] || holder_check "$name" "$card" || die "$HOLDER_WHY Nothing was closed."
   if [ "$task" = 1 ]; then
     close_task "$name" "$card" "$dir"
     return 0
