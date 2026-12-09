@@ -8,6 +8,7 @@ The workflow is `.github/workflows/tests.yml`, named Tests, and the pull request
 
 `main` takes a pull request only once its `tests` check has passed on a branch that is up to date with `main`.
 So what a pull request lands on `main` has passed on the same tree, and a pull request that is behind `main` shows its merge blocked until it is brought up to date, as with GitHub's Update branch button, and its check passes again.
+While its card waits on its merge, ocnus's watch brings such a pull request up to date itself, by GitHub's Update branch, so that nobody has to click it (see [Tasks: ocnus's watch on the merges](tasks/merge-watch.md)).
 A push straight to `main` is refused the same way, since its commit has no check that passed, to anyone but the admin.
 
 The rule is a ruleset kept in the repo, `.github/rulesets/main.json`, in the form GitHub's rulesets API takes.

@@ -32,6 +32,7 @@ It shows the cards of the space that is showing in three views, so that you can 
   In Linear, a card that matches shows with its parent's row and that parent's other sub-issues, and one with no parent under `No parent card`, without the cards there that do not match.
   In Agents, a card that matches shows with the rest of its stack, the cards it is built on and the ones built on it.
   In Machines, a card that matches shows under its machine's row, and one no machine holds under `No machine`, without the cards there that do not match.
+  `No machine` shows under a search only when one of its cards matches, and its count stays the number of every open card no machine holds, so `No machine (5)` can stand over the 2 cards that match.
   A machine's row matches its name, and this machine's matches `this machine` too, so a search for a machine shows all the cards it holds.
   Each card that matches has a border round its row, which the rows shown with it have not, and every row keeps its click, Start and Close.
   When no card in the view matches, `No card matches the search.` stands in place of the rows.
@@ -107,13 +108,16 @@ It shows the cards of the space that is showing in three views, so that you can 
     A card that is not running is never Working.
 - **Machines lists the same open cards as Linear, under the machine that holds each**, to show what each machine is doing now.
   A machine holds a card while `task ls` gives the card a holder that has not released it (see [Seeing a space's cards](../seeing-a-spaces-cards.md)).
-  Each machine that holds a card has a row of its own, with its name, `this machine` for the machine Herdr runs on, and how many cards it holds, as `3 cards`.
+  Each machine that holds a card has a row of its own, with its name, how many cards it holds in brackets right after it, as `mac-a (3)`, and `this machine` at the row's end for the machine Herdr runs on.
   The number on the Machines side of the toggle is how many machines hold an open card, one for each such row.
   This machine's row comes first, then the other machines by name.
   Under each machine's row come the cards it holds, the highest number first.
-  The cards no machine holds come last, under `No machine`, the highest number first: those a machine has released, and those no machine has held, or whose run has ended.
+  `No machine` comes last, a row like a machine's, in the same size and colour, with how many open cards no machine holds in brackets, as `No machine (2)`.
+  Under it come those cards, the highest number first: those a machine has released, and those no machine has held, or whose run has ended.
+  It shows whenever Machines lists an open card, as `No machine (0)` with no card under it when a machine holds every one, so that an empty `No machine` can be told from a view that has not read the cards.
+  Where one line stands in place of the rows, as when the cards cannot be read from Linear or no card is open, `No machine` does not show either.
   Each card's row is the one Linear gives it, but for its place under its parent: a running card has its status, a card another machine holds has Take, one it has released has Pick up, and one not approved yet has Start.
-  A machine's row has no click and no button.
+  A machine's row and `No machine` have no click and no button.
   A machine holds a card only as of the card's last hand-off, so a card stays under a machine whose agent has stopped until it is released, picked up or taken.
 - **A slice in a stack says how its stack stands**, under its title in Linear, whether it is running or not, from the `stack` that `task ls --json` gives it (see [Seeing a space's cards](../seeing-a-spaces-cards.md) and [Tasks: stacking slices](../../../guide/tasks/stacking-slices.md)).
   The line is made of what holds of these, with `·` between them:
@@ -123,7 +127,7 @@ It shows the cards of the space that is showing in three views, so that you can 
   | `built on LAB-9` | The slice was started on LAB-9's branch, and LAB-9 has not merged. |
   | `in a stack on GitHub` | Its pull request is in a stack on GitHub with the one below it. |
   | `not in a stack on GitHub` | GitHub would not stack its pull request, as where stacks are not turned on for the repo, so it goes into the slice below's branch as it is. |
-  | `a change on its way up` | A change pushed to the slice below's branch, the slice below's merge, or the slice below's first change in a repo the slice started on the default branch, has not reached the slice's branch yet, which ocnus's watch brings there once its agent is not at work. |
+  | `a change on its way up` | A change pushed to the branch of a slice a repo of the slice sits on, the slice below's or one further down's, that slice's merge, or the first change of a slice below in a repo the slice started on the default branch, has not reached the slice's branch yet, which ocnus's watch brings there once its agent is not at work. |
   | `can be merged now` | Its pull request is the lowest open one of its stack, as ocnus's watch last saw it, waits on you to merge it and goes into the default branch, and the line is green. |
 
   So a stack shows from its parent's rows: the slice at the bottom, which is built on no slice, says it can be merged now once its pull request is open and waits on you, and each slice above it says which slice it is built on.
@@ -191,6 +195,7 @@ While the Dashboard shows, the card list has every space's cards, each space's u
 - **Linear has every space's open cards**, each space's under its parents as in its own list, or, for a space whose cards could not be listed, why, in the words of `task ls`, such as a space with no Linear team, and every other space's part shows.
 - **Machines has every space's open cards in one list**, under the machine that holds each, so that a machine's cards from every space come together under its one row.
   Each card's row starts with its space's name, before its ID, and its Start, Pick up and Take act in that space.
+  `No machine`'s count is of the cards no machine holds in every space whose cards were listed.
   The cards of one machine come the highest number first, a team's after those of a team whose key sorts after it, and two cards of one ID in the order of their spaces.
   A space whose cards could not be listed has a line above the machines' rows, with its name and why, in the words of `task ls`, which a search leaves out.
 - **The search narrows every space's cards**, as it narrows one space's, and leaves out a space with no card that matches, as it does a space whose cards could not be listed.

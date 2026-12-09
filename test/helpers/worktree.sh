@@ -14,14 +14,25 @@ as_worktree() {
 # with its checksum, a link with where it points. When two snapshots match,
 # nothing on the machine changed in between: the projects and their tasks,
 # the hand-off store, the env file, Herdr's links, the skills, and Claude
-# Code's own file all live under HOME.
+# Code's own file all live under HOME. One perl walks the home and sums each
+# file, rather than a cksum or a readlink started for each, so that a
+# snapshot starts the same programs however many files there are (LAB-565):
+# perl, since macOS's and GNU's stat and readlink differ. The lines keep the
+# form they had when find, cksum and readlink made them, kind first, then
+# ./path, sorted as LC_ALL=C sorts them, which outside_host in
+# test/shared/host.sh and the areas that grep a snapshot rely on.
 machine_snapshot() {
-  local f
-  (cd "$HOME" && find . -print | LC_ALL=C sort | while IFS= read -r f; do
-    if [ -L "$f" ]; then printf 'link %s -> %s\n' "$f" "$(readlink "$f")"
-    elif [ -f "$f" ]; then printf 'file %s %s\n' "$f" "$(cksum < "$f")"
-    elif [ -d "$f" ]; then printf 'dir  %s\n' "$f"
-    else printf 'else %s\n' "$f"
-    fi
-  done)
+  (cd "$HOME" && perl -MFile::Find -MDigest::MD5 -e '
+    my @paths;
+    find({ no_chdir => 1, wanted => sub { push @paths, $File::Find::name } }, ".");
+    for my $f (sort @paths) {
+      if (-l $f) { printf "link %s -> %s\n", $f, readlink($f) // "" }
+      elsif (-f _) {
+        my ($size, $sum) = (-s _, "unreadable");
+        if (open my $fh, "<:raw", $f) { $sum = Digest::MD5->new->addfile($fh)->hexdigest; close $fh }
+        printf "file %s %s %d\n", $f, $sum, $size;
+      }
+      elsif (-d _) { printf "dir  %s\n", $f }
+      else { printf "else %s\n", $f }
+    }')
 }
