@@ -342,8 +342,11 @@ handover_build_check() {
     fi
     HANDOVER_BRANCH=$branch
     # Changed, staged and untracked files, each one by name: they would not
-    # travel, and the task is removed once its commits are on origin.
-    if ! out=$(git -C "$f" status --porcelain --untracked-files=all 2>&1); then
+    # travel, and the task is removed once its commits are on origin. With
+    # no optional locks, git status leaves the worktree's index as it was,
+    # so that --check changes nothing and a commit of the card's agent
+    # meanwhile never meets its index.lock.
+    if ! out=$(GIT_OPTIONAL_LOCKS=0 git -C "$f" status --porcelain --untracked-files=all 2>&1); then
       problems=$problems"  ${f##*/}: git status failed, so what is not committed is not known:"$'\n'$(listed <<< "$out")$'\n'
     elif [ -n "$out" ]; then
       said="  ${f##*/}: changes that are not committed, which do not travel: commit them or remove them first:"$'\n'$(listed <<< "$out")$'\n'
@@ -429,7 +432,8 @@ wip_drop() {
 # a list of {file, state}, in the order git status gives them, each file by
 # its path in the worktree, a renamed one by its new name. Its state is
 # untracked, staged, changed (and not staged), staged and changed, or
-# unmerged.
+# unmerged. git status takes no optional locks here, as in
+# handover_build_check.
 #   handover_uncommitted <worktree>
 handover_uncommitted() {
   local entry='' xy='' state='' skip=0 items=()
@@ -446,7 +450,7 @@ handover_uncommitted() {
     esac
     case $xy in R? | C? | ?R | ?C) skip=1 ;; esac
     items+=("${entry:3}" "$state")
-  done < <(git -C "$1" status --porcelain=v1 -z --untracked-files=all 2>/dev/null)
+  done < <(GIT_OPTIONAL_LOCKS=0 git -C "$1" status --porcelain=v1 -z --untracked-files=all 2>/dev/null)
   jq -cn '$ARGS.positional | [range(0; length; 2) as $i | {file: .[$i], state: .[$i + 1]}]' --args ${items[@]+"${items[@]}"}
 }
 

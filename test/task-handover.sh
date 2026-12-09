@@ -1488,6 +1488,25 @@ case_handover_check_names_why_a_card_cannot_go() {
   [ -d "$BA/api" ] && [ -z "$(origin_refs refs/ocnus)" ] || fail "the check pushed or removed something"
 }
 
+# --check reads a build card's worktree with git status, which leaves the
+# worktree's index as it was though a file's stat has changed, so that a git
+# add or commit the card's agent runs meanwhile never meets an index.lock of
+# its own. A worktree's copy runs it, and it leaves the machine as it was.
+case_handover_check_leaves_the_worktrees_index_alone() {
+  build_handover_demo
+  local index=$HOME/Dev/api/.git/worktrees/api/index before out
+  touch -t 202001010000 "$BA/api/orders.csv"
+  echo notes > "$BA/api/notes.txt"
+  before=$(cksum < "$index")
+  checked agent 'notes.txt'
+  [ "$(cksum < "$index")" = "$before" ] || fail "the check rewrote the worktree's index"
+  as_worktree
+  before=$(machine_snapshot)
+  out=$("$E" task handover demo ABC-122 --check --json 2>&1) || fail "a worktree's copy's check exited non-zero: $out"
+  [ "$(jq -r .result <<< "$out")" = agent ] || fail "a worktree's copy's check did not give agent: $out"
+  [ "$(machine_snapshot)" = "$before" ] || fail "a worktree's copy's check changed the machine: $(diff <(echo "$before") <(machine_snapshot))"
+}
+
 # --check gives agent when only the card's agent stands in the way: an
 # agent working in its tab, whose turn a handover would wait on, and a
 # change not committed with the agent running, which it could commit or

@@ -706,8 +706,9 @@ holder_moved() {
 # worktree's name, its wip ref or its default branch has it, or the
 # attachment names it for that repo: the machine that took the card took it
 # from there. Origin is asked with ls-remote alone, and a commit there that
-# is not here counts as none, so the count errs on the side of more. Nothing
-# when the card has no task here.
+# is not here counts as none, so the count errs on the side of more. git
+# status takes no optional locks, so that the worktree's index is left as it
+# was. Nothing when the card has no task here.
 #   holder_left <space> <card ID, in upper case> <the attachment's metadata>
 holder_left() {
   local name=$1 card=$2 meta=$3 dir tdir f repo branch head base out t list count dirty text='' part
@@ -742,7 +743,7 @@ holder_left() {
           fi
         fi
       fi
-      dirty=$(git -C "$f" status --porcelain --untracked-files=all 2>/dev/null) || dirty=''
+      dirty=$(GIT_OPTIONAL_LOCKS=0 git -C "$f" status --porcelain --untracked-files=all 2>/dev/null) || dirty=''
       [ -z "$dirty" ] || part="${part:+$part, and }changes not committed"
       [ -z "$part" ] || text="$text ${f##*/} has $part."
     done
