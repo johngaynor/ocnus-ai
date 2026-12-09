@@ -7,6 +7,7 @@ In Linear, a card another machine has released has Pick up, and one another mach
 In Agents, a card built on another running card, as a stacked slice is on the slice below, is drawn under it.
 In Linear, a slice in a stack says how its stack stands, and the one that can be merged now says so.
 A row in Agents has Close once the card's session has nothing left to do, in its write-up phase, at research or in its build phase.
+A running card whose agent can't be read says so under its title, with what you can do.
 A running card whose agent is out of date says so under its title, naming `ocnus task restart`.
 A click on a running card opens its agent on the right, and a click on a parked card resumes its agent first.
 A search box at its top narrows the view to the cards whose ID, title or row has what you type.
@@ -23,7 +24,7 @@ It shows the cards of the space that is showing in three views, so that you can 
   A list too long for its place scrolls there, and Brainstorm's place below it stays as it is.
 - **A search box beside the toggle narrows the view to the cards you look for**, as you type.
   While it is empty, it shows what the view lists: `running now · needs you first` in Agents, `every open card · by parent` in Linear and `every open card · by machine` in Machines.
-  A card shows when what you type is anywhere in its ID, its title or the rest of what its row shows: its parent and its place under it, the card it is built on, its stack's line, its status and what it waits on, and on a parent's row how many of its sub-issues have merged.
+  A card shows when what you type is anywhere in its ID, its title or the rest of what its row shows: its parent and its place under it, the card it is built on, its stack's line, the machine that holds it and its step there, its status and what it waits on, and on a parent's row how many of its sub-issues have merged.
   Casing does not count: `lab-297`, `LAB-297` and `Lab-297` find the same card.
   Spaces before or after what you type are left out.
   A card's time and tokens are not searched, since they change every few seconds.
@@ -68,7 +69,7 @@ It shows the cards of the space that is showing in three views, so that you can 
 
   | Status | Colour | The card |
   |---|---|---|
-  | Stuck | Red | `task log` says its agent is stuck or has stopped: it hit an error, stopped without handing off, had its question dismissed, is not running or is still working 10 minutes after it asked, or a pull request of the card's is closed, in conflict or unwatched |
+  | Stuck | Red | `task log` says its agent is stuck or has stopped: it hit an error, stopped without handing off, had its question dismissed, is not running, can't be read or is still working 10 minutes after it asked, or a pull request of the card's is closed, in conflict or unwatched |
   | Permission | Amber | Its agent waits on a permission prompt in its tab |
   | Approve? | Amber | `sdlc-breakdown` asks you to approve the card |
   | Asking | Amber | It waits on you for anything else: a question its step asked, its agent asking in its tab or waiting for a sign-in, or the question ocnus's watch asks about a card a canceled card holds (see [Tasks: the chain](../../../guide/tasks/the-chain.md)) |
@@ -88,8 +89,9 @@ It shows the cards of the space that is showing in three views, so that you can 
   Cards with no parent come last, under `No parent card`, the highest number first.
   A running or parked card's row shows what its row in Agents shows, but for the line about its parent.
   Any other row is the first of these that fits:
-  - **Released**, with a Pick up button, for a card another machine has released in Linear, or **Elsewhere**, with a Take button, for one another machine holds there, whatever its status, as `task ls` gives its holder (see [Seeing a space's cards](../seeing-a-spaces-cards.md) and [Tasks: `task handover` and `task pickup`](../../../guide/tasks/task-handover.md#picking-a-card-up-from-herdr)).
+  - **Released**, with a Pick up button, for a card another machine has released in Linear, or **the name of the machine**, with a Take button, for one another machine holds there, whatever its status, as `task ls` gives its holder (see [Seeing a space's cards](../seeing-a-spaces-cards.md) and [Tasks: `task handover` and `task pickup`](../../../guide/tasks/task-handover.md#picking-a-card-up-from-herdr)).
     Its bar is on the step of the card's newest hand-off on that machine, and the button's tooltip names the machine and when it last wrote the card in Linear.
+    The row of a card another machine holds also says so under its title, as `held by mac-b at build`, with the step of the card's newest hand-off there, so that a name its word's cell cuts short can be read whole, and a search for the machine's name finds the cards it holds.
     A card this machine holds or released is not one of them, and neither is a card whose run has ended, which no machine holds.
   - **Held**, with each card it waits on, as `waits on LAB-9`, and no Start button, for a card `task ls` says is held, whatever its status (see [Seeing a space's cards](../seeing-a-spaces-cards.md) and [Tasks: `task start`](../../../guide/tasks/task-start.md#holding-a-blocked-card)).
     Its bar is on start once you have approved it, which `task ls` says with `waits` whatever status a team's map has put it in, and empty before, as for a card in Triage or Backlog.
@@ -130,6 +132,9 @@ It shows the cards of the space that is showing in three views, so that you can 
 - **Take asks before it takes a card from the machine that holds it**, as from a machine that is lost: a click turns it into `Take from <machine>?`, with an amber border, and only a second click within 5 seconds runs `ocnus task pickup <space> <card> --take`, and reads Taking… until it is done.
   Without the second click, it reads Take again.
   A long machine name is cut short in the button, and its tooltip has it whole.
+- **A row says when its card's agent can't be read**, in either view: a program in its tab reports no status, so that ocnus cannot tell what the agent is doing, while its step is under way or it waits on your answer.
+  The line under its title then starts with the agent's label from `task log`, which says what you can do, such as `agent can't be read: answer it in its tab, or end what runs there so ocnus can resume it with your answer` (see [Hand-offs: stuck and stopped agents](../hand-offs/stuck-agents.md)), before the out of date mark, the note naming the card it is built on and the line about its parent.
+  The row is Stuck, but has no Close, since ocnus cannot tell whether what runs there is safe to end.
 - **A row says when its card's agent is out of date**, in either view: its agent is in its tab and started before its phase's profile last changed, as after an `ocnus update` that changed what the profile gives an agent.
   The line under its title then starts with `out of date: ocnus task restart <space> <card>`, the command that starts the card's session afresh on the profile as it is now (see [Tasks: `task restart`](../../../guide/tasks/task-restart.md)), before the note naming the card it is built on and the line about its parent.
   An update that leaves the profile as it was marks no row, and the mark goes once a fresh session starts, or the session is continued, on the profile as it is now, as `task log` tells it (see [Tasks: `task log`](../../../guide/tasks/task-log.md)).
