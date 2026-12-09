@@ -107,6 +107,16 @@
           "content": {
             "mod": "test-runs"
           }
+        },
+        {
+          "id": "digest",
+          "type": "block",
+          "size": {
+            "px": 27
+          },
+          "content": {
+            "mod": "digest"
+          }
         }
       ],
       "size": {

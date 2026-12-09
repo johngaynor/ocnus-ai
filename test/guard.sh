@@ -488,6 +488,10 @@ task report demo 2026-11-01..2026-11-29
 task report demo 2026-11-01..2026-11-29 --json
 task report --all 2026-11-01..2026-11-29
 task report --all 2026-11-01..2026-11-29 --json
+task digest demo 2026-11-28
+task digest demo 2026-11-28 --json
+task digest --all 2026-11-28
+task digest --all 2026-11-28 --json
 task findings demo ocnus
 task flags demo
 task flags demo --json
@@ -569,6 +573,9 @@ options: CSV | JSON' || fail "could not record a question to start from"
   esac
   case $usual in *'$ ocnus task report --all 2026-11-01..2026-11-29'$'\n'"No card merged in any space from 2026-11-01 00:00"*) ;;
     *) fail "task report --all did not say no card merged in any space: $usual" ;;
+  esac
+  case $usual in *'$ ocnus task digest demo 2026-11-28'$'\n'"Nothing shipped in 'demo' on 2026-11-28."*'"spaces":["demo"],"day":"2026-11-28"'*'"cards":[]'*'$ ocnus task digest --all 2026-11-28'$'\n'"Nothing shipped in any space on 2026-11-28."*) ;;
+    *) fail "task digest did not say nothing shipped in demo: $usual" ;;
   esac
   case $usual in *'$ ocnus task findings demo ocnus'$'\n'"No findings recorded on any card in the repo ocnus of 'demo'."$'\n''[exit 0]'*) ;;
     *) fail "task findings did not say no finding is recorded in demo's ocnus: $usual" ;;
