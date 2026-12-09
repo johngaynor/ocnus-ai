@@ -643,6 +643,55 @@ case_pr_runs_the_whole_suite_on_a_stacked_branch_before_its_first_push() {
   esac
 }
 
+# A test that fails in a whole run before the first push, and that neither
+# the card's work nor the merge explains, as on a card whose build step ran
+# only the tests that read its docs, may have been broken before the card.
+# The pr step checks it on the default branch, as the build step's section 3
+# does, in a throwaway worktree, and when it fails there the same way, fixes
+# nothing for it in the card and asks the human whether to let it stand, as
+# needs-human, pushing nothing until they answer. Both the run on a branch
+# with no merge and the run on a merge, through section 8's item 3, take it
+# that way, and the pr step's guide says so.
+case_pr_asks_before_fixing_a_test_broken_before_the_card() {
+  local part para want nothing item3 block
+  part=$(pr_before_the_first_push_part)
+  para=$(printf '%s\n' "$part" | awk '/^\*\*A test that fails that the card did not cause\.\*\*/ { on = 1 }
+    on && /^Ask the human only when you cannot settle a conflict/ { exit } on')
+  [ -n "$para" ] || { fail "sdlc-pr's part before the first push says nothing of a test that fails that the card did not cause"; return; }
+  for want in 'neither the card'"'"'s work nor what the merge brought in explains' \
+      'fails on the default branch too, as the build step'"'"'s section 3 says' 'never in the task'"'"'s worktree' \
+      'git merge-base HEAD origin/<default branch>' 'it was broken before this card' 'fix nothing for it' \
+      'push nothing in any repo' 'record the answer first' 'a test the human let stand from then on' \
+      'hand off as `failed`, with the repo and the test in `reason`' 'the card'"'"'s work or the merge broke it'; do
+    case $para in
+      *"$want"*) ;;
+      *) fail "sdlc-pr's part on a test that fails that the card did not cause does not say: $want" ;;
+    esac
+  done
+  block=$(grep -A5 -F "ocnus task handoff <space> <card ID> <<'EOF'" <<<"$para")
+  grep -qx 'status: needs-human' <<<"$block" ||
+    fail "sdlc-pr's part on a test that fails that the card did not cause does not ask as needs-human"
+  grep -qF 'Let it stand and go on, or stop here?' <<<"$(grep -E '^question: ' <<<"$block" | grep -F '<the repo>' |
+    grep -F 'the same way on <the default branch>')" ||
+    fail "sdlc-pr's question on a test broken before the card does not name the repo and the default branch, and ask whether to let it stand"
+  grep -qx 'options: let it stand | stop here' <<<"$block" ||
+    fail "sdlc-pr's question on a test broken before the card does not offer to let it stand or stop"
+  # The run on a branch with no merge, and section 8's item 3, which the run
+  # on a merge follows, take such a test that way.
+  nothing=$(printf '%s\n' "$part" | grep -F '**It shows nothing.**')
+  case $nothing in
+    *'as **A test that fails that the card did not cause** says below'*) ;;
+    *) fail "sdlc-pr's item for a branch that holds everything already does not send a test the card did not cause below" ;;
+  esac
+  item3=$(pr_up_to_date_section | grep -E '^3\. ')
+  case $item3 in
+    *"as section 4's **A test that fails that the card did not cause** says"*) ;;
+    *) fail "sdlc-pr's section 8, item 3, does not check a test the card did not cause on the default branch first: $item3" ;;
+  esac
+  grep -qF 'whether to let it stand' <<<"$(grep -F 'broken before the card' "$ROOT/guide/tasks/pr-step.md")" ||
+    fail "guide/tasks/pr-step.md does not say the pr step asks whether to let a test broken before the card stand"
+}
+
 # What can stop the push is checked before anything is pushed, and a check
 # that fails is a failed hand-off with the reason, not a push that half works.
 # No push in the skill is ever forced: the first one, a change asked for in

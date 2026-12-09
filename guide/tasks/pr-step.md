@@ -10,6 +10,7 @@ When the default branch has commits the task's branch lacks, it merges them in, 
 A stacked slice's branch gets that whole run too, on the branch as `task restack` left it (see [Tasks: stacking slices](stacking-slices.md)).
 After a merge with conflicts, it pushes nothing yet: it hands off `done` with `review` next, and the review step checks each Done when item again with the merge before it hands back to `pr`.
 When the whole run on a branch with no merge finds a test failing, it fixes it and commits the fix, then hands off the same way, so that the review step checks the fix before anything is pushed.
+A test that fails the same way on the default branch, in either run, was broken before the card: it fixes nothing for it, and asks you, as `needs-human`, whether to let it stand, pushing nothing in any repo until you answer.
 After a merge with none, it goes straight on.
 It asks you, as `needs-human` naming the repo, the branch and the files in conflict, only when it cannot get the tests to pass or when a resolution would change what a Done when item says, and pushes nothing in any repo until you answer.
 Then it pushes the task's branch, never forced, and opens a pull request into the default branch with `ocnus pr open`, by the repo's own rules and pull request template, and reads it back with `ocnus pr view` (see [Tasks: `ocnus pr`](pr-commands.md)).
