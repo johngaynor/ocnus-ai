@@ -274,19 +274,22 @@ holder_took() {
 # HOLDER_WHY, from the attachment's metadata $3. This machine never held the
 # card there, so nothing of it is recorded here as handed over, and the
 # card goes on here only once it is picked up here. A card that machine
-# approved and has not started, whose attachment has start next, as its
-# approval wrote it (holder_sync, and holder_approve for a sub-issue), is
-# that machine's to start once it is ready: task handover refuses such a
-# card, so nothing is said of how to go on with it here.
+# approved and has not started (approved_unstarted, in handover.sh), as its
+# approval holds it (holder_sync, and holder_approve for a sub-issue), is
+# that machine's to start once it is ready. Task handover refuses such a
+# card, so the only way to go on with it here is to take it, should that
+# machine be lost: the take holds it here and opens no tab, for task start
+# or the chain here to start it (task_pickup).
 #   holder_elsewhere <space> <card ID, in upper case> <the attachment's metadata>
 holder_elsewhere() {
-  local name=$1 card=$2 holder
+  local name=$1 card=$2 holder step='' status='' next=''
   holder=$(jq -r '.machine // ""' <<< "$3" 2>/dev/null) || holder=''
   machine_valid "$holder" || holder='another machine'
   if [ "$(jq -r '.released' <<< "$3" 2>/dev/null)" = true ]; then
     HOLDER_WHY="$card is released by $holder in Linear, and this machine never held it there, so this machine leaves it alone. To go on with it here, pick it up with: ocnus task pickup $name $card."
-  elif [ "$(jq -r '.next // ""' <<< "$3" 2>/dev/null)" = start ]; then
-    HOLDER_WHY="$card is held by $holder in Linear, which approved it and starts it once it is ready, and this machine never held it there, so this machine leaves it alone."
+  elif IFS=$'\x1f' read -r step status next <<< "$(jq -r '[.step, .status, .next] | map(. // "" | tostring) | join("\u001f")' \
+        <<< "$3" 2>/dev/null)" && approved_unstarted "$step" "$status" "$next"; then
+    HOLDER_WHY="$card is held by $holder in Linear, which approved it and starts it once it is ready, and this machine never held it there, so this machine leaves it alone. Should $holder be lost, take it here with: ocnus task pickup $name $card --take."
   else
     HOLDER_WHY="$card is held by $holder in Linear, which has not released it, and this machine never held it there, so this machine leaves it alone. To go on with it here, hand it over on $holder with: ocnus task handover <space> $card, then pick it up here with: ocnus task pickup $name $card."
   fi

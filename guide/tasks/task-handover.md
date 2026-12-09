@@ -26,6 +26,7 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   A quick card has no sub-issues, so its approval holds the card alone, as any hand-off does.
 - **A card another machine approved is that machine's to start**: ocnus's watch here, at a merge and at its catch-up, and `task start` here leave the card and each of its sub-issues alone, and say that the machine named in Linear approved it and starts it once it is ready.
   That machine starts them as it starts any card it holds: at once when nothing blocks them, or from its watch once their blockers are done.
+  Should that machine be lost, the message says to take the card here with `task pickup <space> <card> --take`, as [taking a card from a machine that is lost](#taking-a-card-from-a-machine-that-is-lost) says, since `task handover` refuses a card approved whose build phase has not started.
   A card or sub-issue with no attachment, such as one approved by hand in Linear or one the approval could not hold, starts on any machine.
 - **In the build phase, each hand-off pushes the task's commits that origin lacks** to `refs/ocnus/wip/<branch>` on origin first, as a handover pushes them, and names each repo of the task in the attachment, with the commit pushed.
   A worktree whose commits are all in origin's branch of its name, or in its default branch for a branch origin does not have, has nothing to push, and a wip ref an earlier hand-off left for it is deleted from origin.
@@ -113,6 +114,8 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   Then it goes on as a pickup does, from the attachment that machine's last hand-off wrote: the card's whole log up to that hand-off, and for a card in its build phase, its task made again from the commits that hand-off pushed to the wip refs.
   It writes the attachment as held by this machine, and reads it back, so that two machines that take the card at once do not both go on.
   For a card another machine released, `--take` changes nothing: the pickup is a pickup.
+- **A card approved whose build phase has not started is taken with no task and no tab**, such as a sub-issue held from its approval: it has no task to make again and no agent to carry on.
+  The take holds it here and adds its hand-offs, of which a sub-issue held from its approval has none, then says to start it with `task start`, as ocnus's watch here does once it is ready while the chain is on.
 
 ## The machine a card was taken from
 
@@ -121,7 +124,7 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   It records the card as moved, a row of the card's own, its handover, whose summary names the machine that took it and when, and whose flags name what of it is left here: the task's folder, and in each worktree the commits origin lacks and the changes not committed.
   Then the command stops, saying where the card is now, and from then on this machine leaves the card alone, as it leaves a card it handed over, until it is picked up here again.
 - **A machine named in the attachment took the card from here only when the attachment shows it**: it says the card came from this machine, or its log holds a hand-off this machine recorded, which a take carries.
-  A card another machine holds that it took nothing from here, as one that machine wrote up while this one never held it in Linear, is left alone with nothing recorded: the command stops, saying how to go on with the card here, by a handover there and a pickup here, or, for a card that machine approved and has not started, that it starts the card once it is ready.
+  A card another machine holds that it took nothing from here, as one that machine wrote up while this one never held it in Linear, is left alone with nothing recorded: the command stops, saying how to go on with the card here, by a handover there and a pickup here, or, for a card that machine approved and has not started, that it starts the card once it is ready, and how to take it should that machine be lost.
   Ocnus's watch leaves such a card out of its pass, with a note, and asks again at the next.
 - **A run of the card that has ended on another machine holds it for no machine**: its attachment says its work has merged there, or that it was closed.
   `task new`, `task start` and the chain start such a card here, even one taken from here, and the start holds it here in Linear.

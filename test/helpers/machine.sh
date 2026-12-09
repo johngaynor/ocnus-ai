@@ -102,8 +102,9 @@ held_says() {
 b_approval() {
   printf '%s\n' '{"machine":"mac-b","released":false,"at":"2026-12-08T10:00:00Z","step":"breakdown","status":"done","next":"start","repos":[],"log":"[]"}'
 }
-# What a command says of the card $1 once it finds mac-b holds it, as
-# b_approval has it, recording nothing.
+# What a command says of the card $1 of demo once it finds mac-b holds it,
+# as b_approval has it, recording nothing: how to take it, should mac-b be
+# lost, since task handover on mac-b refuses a card approved and not started.
 approved_says() {
-  printf '%s is held by mac-b in Linear, which approved it and starts it once it is ready, and this machine never held it there, so this machine leaves it alone.' "$1"
+  printf '%s is held by mac-b in Linear, which approved it and starts it once it is ready, and this machine never held it there, so this machine leaves it alone. Should mac-b be lost, take it here with: ocnus task pickup demo %s --take.' "$1" "$1"
 }
