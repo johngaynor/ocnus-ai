@@ -830,7 +830,7 @@ case_every_space_at_once_is_in_the_docs() {
   help=$("$E" help) || fail "help exited non-zero"
   for form in 'task ls' 'task log' 'task asks'; do
     case $text in *"ocnus $form --all"*) ;; *) fail "$doc does not name ocnus $form --all" ;; esac
-    case $help in *"ocnus $form --all [--json]"*) ;; *) fail "ocnus help does not list ocnus $form --all [--json]" ;; esac
+    case $help in *"ocnus $form --all [--json"*) ;; *) fail "ocnus help does not list ocnus $form --all with --json" ;; esac
   done
 }
 

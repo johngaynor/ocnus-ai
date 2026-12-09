@@ -54,8 +54,11 @@ Usage:
   ocnus profile set <profile> <model|effort> <value>
                                        set the model or the effort of one profile: write-up,
                                        build, reviewer or verifier
-  ocnus task ls <space> [--json]       list the open cards of the space's Linear teams, by status
-  ocnus task ls --all [--json]         the same for every space at once, each card with its space
+  ocnus task ls <space> [--json | --by-machine]
+                                       list the open cards of the space's Linear teams, by status
+                                       (--by-machine: under the machine that holds each instead)
+  ocnus task ls --all [--json | --by-machine]
+                                       the same for every space at once, each card with its space
   ocnus task new <space> <card> [--quick | --research] [--no-focus]
                                        write a card up: an agent defines, plans and breaks it down
                                        (--quick: write a small card up in one short step instead;

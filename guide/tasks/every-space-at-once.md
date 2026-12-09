@@ -11,6 +11,7 @@ ocnus task asks --all
 Each lists, for every space `ocnus space ls` lists and in its order, what the command lists for one space:
 
 - **`task ls --all`** lists each space's open cards under their statuses, as `task ls <space>` does (see [Tasks: `task ls`](task-ls.md)).
+  With `--by-machine`, it lists every space's open cards together under the machine that holds each, as `task ls <space> --by-machine` does, each card's line starting with its space, and after them a line for each space it cannot list.
 - **`task log --all`** lists each space's cards that have hand-offs, with where each stands and what it has used in all, as `task log <space>` does (see [Tasks: `task log`](task-log.md)).
   It takes no card.
 - **`task asks --all`** lists the questions that wait on you in each space, as `task asks <space>` does (see [Tasks: `task asks`](task-asks.md)).
