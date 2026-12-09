@@ -82,12 +82,25 @@ case_linear_key_says_when_an_exported_key_is_used_instead() {
   case $out in *lin_api_FromTheShell*) fail "printed the exported key: $out" ;; esac
 }
 
-case_linear_key_refuses_a_key_linear_rejects() {
-  stub_linear; linear_answers "$REJECTED"; linear_status 401
-  out=$(printf '%s\n' "$KEY" | "$E" linear key 2>&1) && fail "exited zero for a rejected key"
-  case $out in *rejected*) ;; *) fail "did not say Linear rejected the key: $out" ;; esac
-  case $out in *"$KEY"*) fail "printed the key: $out" ;; esac
-  [ ! -e "$(env_file)" ] || fail "saved a rejected key: $(cat "$(env_file)")"
+# Linear rejects the key: linear key says so, saves nothing and never prints
+# the key, and linear read, with that key saved, says so too, never printing
+# it. The skills fall back to the Linear tools on the words linear read says.
+case_linear_key_and_read_say_linear_rejected_the_key() {
+  local cmd
+  stub_linear; linear_status 401
+  for cmd in key read; do
+    fresh_answers "$REJECTED"
+    if [ "$cmd" = key ]; then
+      out=$(printf '%s\n' "$KEY" | "$E" linear key 2>&1) && fail "linear key exited zero for a rejected key"
+      case $out in *rejected*) ;; *) fail "linear key did not say Linear rejected the key: $out" ;; esac
+      [ ! -e "$(env_file)" ] || fail "linear key saved a rejected key: $(cat "$(env_file)")"
+    else
+      saved_key
+      out=$("$E" linear read ABC-122 2>&1 </dev/null) && fail "linear read exited zero with a rejected key"
+      case $out in *"Linear rejected the key"*) ;; *) fail "linear read did not say Linear rejected the key: $out" ;; esac
+    fi
+    case $out in *"$KEY"*) fail "linear $cmd printed the key: $out" ;; esac
+  done
 }
 
 case_linear_key_keeps_the_old_key_when_the_new_one_is_rejected() {
@@ -366,6 +379,43 @@ case_env_file_that_cannot_be_read_says_so() {
   chmod 600 "$(env_file)"
   case $out in *"cannot read $(env_file)"*) ;; *) fail "did not say it cannot read the file: $out" ;; esac
   case $out in *"line "[0-9]*) fail "gave bash's own message: $out" ;; esac
+}
+
+# With no key saved, each command that asks Linear says how to save one, and
+# asks Linear nothing, though Linear has an answer ready for linear read and
+# linear place. Those two exit non-zero with nothing on stdout and why on
+# stderr: the skills fall back to the Linear tools on those words, and the
+# opened agent shows them in the list's place, so that a slice never looks
+# like a card with no parent.
+case_commands_without_a_key_say_how_to_save_one() {
+  local cmd
+  listed_demo; rm "$(env_file)"
+  for cmd in 'task ls' 'linear new' 'linear read' 'linear place'; do
+    case $cmd in
+      'linear read') fresh_answers "$(read_answer)" ;;
+      'linear place') fresh_answers "$(place_answer)" ;;
+      *) fresh_answers ;;
+    esac
+    case $cmd in
+      'task ls') "$E" task ls demo </dev/null ;;
+      'linear new') printf '%s\n' "$NEW_BODY" | "$E" linear new demo "$NEW_TITLE" ;;
+      *) "$E" linear "${cmd#linear }" ABC-122 --json </dev/null ;;
+    esac >"$TMP/out" 2>"$TMP/err" && fail "$cmd exited zero with no key saved"
+    case $cmd in
+      'task ls' | 'linear new')
+        case $(cat "$TMP/out" "$TMP/err") in
+          *"ocnus linear key"*) ;;
+          *) fail "$cmd did not say how to save a key: $(cat "$TMP/out" "$TMP/err")" ;;
+        esac ;;
+      *)
+        [ -z "$(cat "$TMP/out")" ] || fail "$cmd printed on stdout: $(cat "$TMP/out")"
+        case $(cat "$TMP/err") in
+          *"no Linear key is saved"*"ocnus linear key"*) ;;
+          *) fail "$cmd did not say how to save a key: $(cat "$TMP/err")" ;;
+        esac ;;
+    esac
+    [ "$(curl_count)" = 0 ] || fail "$cmd asked Linear with no key: $(curl_calls)"
+  done
 }
 
 # --- status and the key -----------------------------------------------------

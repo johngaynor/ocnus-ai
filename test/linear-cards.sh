@@ -126,13 +126,6 @@ case_task_ls_fetches_every_page() {
   esac
 }
 
-case_task_ls_without_a_key_says_how_to_save_one() {
-  listed_demo; rm "$(env_file)"
-  out=$("$E" task ls demo 2>&1) && fail "exited zero with no key saved"
-  case $out in *"ocnus linear key"*) ;; *) fail "did not say how to save a key: $out" ;; esac
-  [ "$(curl_count)" = 0 ] || fail "asked Linear with no key: $(curl_calls)"
-}
-
 # Linear also answers 400 to a key it does not know, and marks the error.
 case_task_ls_knows_a_rejected_key_by_its_error() {
   listed_demo; linear_answers "$REJECTED"; linear_status 400

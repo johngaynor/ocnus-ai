@@ -234,26 +234,6 @@ run_outside() {
   printf 'in\n' | "$E" tests run "$TMP/suite" 5 out
 }
 
-# With no card, a card or space ocnus would not give, or a folder that is
-# not in one of the space's repos, the command runs as it is, and nothing is
-# recorded. The env file cannot name the card and space either.
-case_tests_run_records_nothing_outside_a_task() {
-  run_demo
-  stub_time 1.00 0.50 0.10 1048576
-  mkdir -p "$TMP/elsewhere"
-  git init -q -b main "$TMP/other"
-  local out code how
-  for how in 'no card' 'no space' 'not a card' 'no such space' 'outside a repo' "another space's repo" 'the env file'; do
-    code=0
-    out=$(run_outside "$how") || code=$?
-    rm -f "$(env_file)"
-    [ "$code" = 5 ] || fail "$how: exited $code, not 5 as the command did"
-    [ "$out" = 'out in' ] || fail "$how: did not print what the command printed: $out"
-  done
-  [ "$(host_sql 'select count(*) from test_runs;')" = 0 ] || fail "recorded a run: $(test_runs)"
-  [ -z "$(time_calls)" ] || fail "ran the command under time: $(time_calls)"
-}
-
 # --- keeping the Mac awake ----------------------------------------------------
 
 # Wait until the stand-in caffeinate has been called $1 times, or fail after
@@ -318,7 +298,10 @@ EOF
 
 # Every run gets the hold, recorded or not: in each of run_outside's ways,
 # and with recording off, the stand-in is called for the process of `tests
-# run`, and ends once that process has.
+# run`, and ends once that process has. With no card, a card or space ocnus
+# would not give, or a folder that is not in one of the space's repos, the
+# command runs as it is, and nothing is recorded. The env file cannot name
+# the card and space either.
 case_tests_run_keeps_the_mac_awake_unrecorded() {
   run_demo
   stub_time 1.00 0.50 0.10 1048576
