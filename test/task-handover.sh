@@ -2349,13 +2349,16 @@ case_take_of_a_slice_takes_the_whole_stack() {
 
 # A slice that has left the stack on A, as once task restack --onto-default
 # took ABC-123 off it, records a hand-off there that drops the stack from
-# its attachment, while ABC-122's older record still names it. Should A be
-# lost, B's take of ABC-122 takes ABC-121 and ABC-122, with ABC-124, the
-# slice not started, and leaves ABC-123 out, held by mac-a as it was, rather
-# than refuse the whole stack for it.
+# its attachment, while ABC-122's older record still names it. Then A
+# stacks ABC-127 on ABC-123, so that ABC-123's record names a stack again,
+# another one, with ABC-127, whose own record links it to ABC-123. Should A
+# be lost, B's take of ABC-122 takes ABC-121 and ABC-122, with ABC-124, the
+# slice not started, and leaves ABC-123 and ABC-127 out, held by mac-a as
+# they were, rather than refuse the whole stack for ABC-123 or take the
+# other stack with it.
 case_take_leaves_out_a_slice_that_left_the_stack() {
   stack_take_demo
-  local out
+  local out c
   a_q "delete from stacks where card = 'ABC-123'" >/dev/null
   slice_hands ABC-123 'step: review
 status: done
@@ -2365,6 +2368,11 @@ summary: Reviewed it on the default branch.'
     fail "A's hand-off of ABC-123 off the stack did not drop the stack from Linear: $(kept_of ABC-123)"
   [ "$(jq -c '.stack.cards' <<< "$(kept_of ABC-122)")" = '["ABC-121","ABC-122","ABC-123"]' ] ||
     fail "ABC-122's older record does not name ABC-123: $(kept_of ABC-122)"
+  jq -c --argjson rows "$(jq -c '.stack.rows | map(.below = "ABC-123")' <<< "$(kept_of ABC-122)")" \
+    '.stack = {cards: ["ABC-123", "ABC-127"], rows: $rows, links: [], merged: []}' <<< "$(kept_of ABC-123)" \
+    > "$TMP/linear/attachment-ABC-127.json"
+  jq -c '.stack = {cards: ["ABC-123", "ABC-127"], rows: [], links: [], merged: []}' <<< "$(kept_of ABC-123)" \
+    > "$TMP/linear/attachment-ABC-123.new" && mv "$TMP/linear/attachment-ABC-123.new" "$TMP/linear/attachment-ABC-123.json"
   sliced_card_answer ABC-122 '{}' | jq -c '.data.issues.nodes[0].parent = {identifier: "ABC-100", title: "Sliced"}' \
     > "$TMP/linear/card-ABC-122.json"
   agent_stub claude
@@ -2373,9 +2381,11 @@ summary: Reviewed it on the default branch.'
     'Taking the stack of ABC-121 and ABC-122 from mac-a, as ABC-122 is in it'*'Picked up ABC-121 from mac-a'*'Picked up ABC-122 from mac-a'*'Picked up ABC-124 from mac-a'*) ;;
     *) fail "did not take the stack without the slice that left it: $out" ;;
   esac
-  case $out in *'ABC-123'*) fail "named ABC-123, which left the stack: $out" ;; esac
-  [ "$(jq -c '[.machine, .released]' <<< "$(kept_of ABC-123)")" = '["mac-a",false]' ] ||
-    fail "ABC-123, which left the stack, is no longer held by mac-a: $(kept_of ABC-123)"
+  case $out in *'ABC-123'* | *'ABC-127'*) fail "named ABC-123 or ABC-127, which are in another stack: $out" ;; esac
+  for c in ABC-123 ABC-127; do
+    [ "$(jq -c '[.machine, .released]' <<< "$(kept_of "$c")")" = '["mac-a",false]' ] ||
+      fail "$c, in the stack ABC-123 left for, is no longer held by mac-a: $(kept_of "$c")"
+  done
   [ "$(ls -A "$TMP/b/spaces/demo/tasks")" = $'abc-121-first-slice\nabc-122-second-slice' ] ||
     fail "B's tasks are not the two slices of the stack: $(ls -A "$TMP/b/spaces/demo/tasks")"
 }

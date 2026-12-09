@@ -1946,43 +1946,60 @@ PICKUP_SOURCE='if .released then .machine elif .machine == $me then (.from // .m
 # $5, as one JSON object by ID (holder_read_many), for this machine, named
 # $3, in the space $1. The machine the stack is taken from wrote each
 # slice's record at that slice's last hand-off (holder_sync, in
-# linear-holder.sh), so a slice that started after another's last hand-off
-# is named in the newer records alone: the stack is every slice named by
-# the records of those read, and of those they name, in turn, one more
-# question to Linear each round, as stack_group lists it on that machine.
-# A slice that has ended there links nothing, as in stack_group, and is not
-# taken, but its merge, as that machine recorded it in its log, is
-# recorded here with the slices' logs (PU_ENDED_SQL), so that no slice
-# here waits on it as a slice below that is open. Nor is a slice whose own
-# attachment carries no record of a stack taken, nor its record followed:
-# an older record names it, but its own last hand-off there wrote that it
-# is in no stack, as once task restack --onto-default took it off the
-# stack. The card given is kept, for the checks after this to refuse it
-# once it has ended. It leaves the
-# slices in PU_TAKE_CARDS, as a JSON list, the bottom first, by the slices
-# below each record's rows name, and slices as high as each other in the
-# order of their IDs, and their metadata in PU_TAKE_METAS.
+# linear-holder.sh), so a record may be older than another slice's, and
+# name a slice that started after it alone, or one that has left the stack
+# since, as once task restack --onto-default took it off. So the stack is
+# found as stack_group finds it on that machine, by the links each slice's
+# own record holds alone: its rows' slices below. It is the card given, and
+# each slice such a link joins to a slice of it, down or up, in turn. The
+# slices to read come from the records of the slices found: those their
+# cards and rows name, one more question to Linear each round. A slice that
+# has ended there links nothing, as in stack_group, and is not taken, but
+# its merge, as that machine recorded it in its log, is recorded here with
+# the slices' logs (PU_ENDED_SQL), so that no slice here waits on it as a
+# slice below that is open. The card given is kept, for the checks after
+# this to refuse it once it has ended. It leaves the slices in
+# PU_TAKE_CARDS, as a JSON list, the bottom first, by the slices below each
+# record's rows name, and slices as high as each other in the order of
+# their IDs, and their metadata in PU_TAKE_METAS.
 #   pickup_take_cards <space> <card ID, in upper case> <this machine's name> <the slices, as JSON> <their metadata, as JSON>
 PU_TAKE_CARDS='[]' PU_TAKE_METAS='{}' PU_ENDED_SQL=''
+# The slices the links in the records $m join to the card $c, in .group, as
+# a JSON list, and in .named, those slices and what their records name: the
+# cards, and the slices below but those the record says have merged, as a
+# slice that merged may have no attachment. A slice not yet read is linked
+# all the same, so that one with no attachment is refused, not left out.
+PU_TAKE_GROUP='def ended: (.status // "") + " " + (.next // "") == "done merged";
+  def below($k): .stack | objects | [.merged | arrays | .[] | objects | .card | strings] as $gone
+    | .rows | arrays | .[] | objects | .below | strings
+    | select(. != "" and . != $k and (. as $b | $gone | index($b) | not));
+  . as $m
+  | [$m | to_entries[] | select(.value | ended | not) | .key as $k | .value | below($k)
+      | select(($m[.] // {}) | ended | not) | [$k, .]] as $edges
+  | {group: [$c]} | until(.done;
+      .group as $g
+      | ([$g[], ($edges[] | select(.[0] as $a | $g | index($a)) | .[1]),
+          ($edges[] | select(.[1] as $b | $g | index($b)) | .[0])] | unique) as $n
+      | {group: $n, done: ($n == ($g | unique))})
+  | .group as $g
+  | {group: $g, named: ([$g[], ($g[] | . as $k | $m[$k] // empty | select(ended | not)
+      | ((.stack | objects | .cards | arrays | .[]), below($k)))]
+      | map(strings | select(test($re) and . == ascii_upcase)) | unique)}'
 pickup_take_cards() {
-  local name=$1 card=$2 me=$3 cards=$4 metas=$5 more='' got='' ended='' left='' e='' row='' part='' sql='' i=0
-  while [ "$i" -lt 50 ]; do
-    more=$(jq -c --argjson m "$metas" --arg re "$CARD_RE" '. as $cs
-      | [$cs[] | $m[.] // empty | select((.status // "") + " " + (.next // "") != "done merged")
-         | .stack | objects | .cards | arrays | .[] | strings | select(test($re) and . == ascii_upcase)]
-      | unique - $cs' <<< "$cards" 2>/dev/null) ||
+  local name=$1 card=$2 me=$3 cards=$4 metas=$5 found='' group='' more='' got='' ended='' e='' row='' part='' sql='' i=0
+  while :; do
+    found=$(jq -c --arg c "$card" --arg re "$CARD_RE" "$PU_TAKE_GROUP" <<< "$metas" 2>/dev/null) ||
       die "$card's attachment in Linear holds a stack of slices ocnus cannot read. Look at $card in Linear. Nothing was changed."
-    [ "$more" != '[]' ] || break
+    more=$(jq -c --argjson asked "$cards" '.named - $asked' <<< "$found")
+    [ "$more" != '[]' ] && [ "$i" -lt 50 ] || break
     got=$(holder_read_many "$more")
     metas=$(jq -c --argjson more "$got" '. + $more' <<< "$metas")
     cards=$(jq -c --argjson more "$more" '. + $more' <<< "$cards")
     i=$((i + 1))
   done
-  ended=$(jq -c --argjson m "$metas" --arg c "$card" '[.[] | select(. != $c and
-    (($m[.] // {}) | (.status // "") + " " + (.next // "") == "done merged"))]' <<< "$cards")
-  # A slice that left the stack: its own attachment, which has no stack.
-  left=$(jq -c --argjson m "$metas" --arg c "$card" --argjson e "$ended" '[.[] | . as $x | select($x != $c
-    and ($e | any(. == $x) | not) and $m[$x] != null and ($m[$x].stack | type) != "object")]' <<< "$cards")
+  group=$(jq -c '.group' <<< "$found")
+  ended=$(jq -c --argjson m "$metas" --arg c "$card" '[.named[] | select(. != $c and
+    (($m[.] // {}) | (.status // "") + " " + (.next // "") == "done merged"))]' <<< "$found")
   sql=''
   for e in $(jq -r '.[]' <<< "$ended"); do
     row=$(jq -c --arg c "$e" '.[$c].log | fromjson? | arrays | last // empty' <<< "$metas" 2>/dev/null) || row=''
@@ -1992,13 +2009,13 @@ pickup_take_cards() {
   done
   PU_ENDED_SQL=$sql
   PU_TAKE_METAS=$metas
-  PU_TAKE_CARDS=$(jq -c --argjson m "$metas" --argjson e "$ended" --argjson l "$left" '(. - $e - $l) as $cs
+  PU_TAKE_CARDS=$(jq -c --argjson m "$metas" '. as $cs
     | ($cs | map({key: ., value: ([$m[.].stack.rows? // [] | arrays | .[] | objects | .below | strings
         | select(. as $b | $cs | index($b))] | unique)}) | from_entries) as $below
     | reduce range(0; $cs | length) as $_ ({};
         . as $d | reduce $cs[] as $c ($d;
           .[$c] = (if ($below[$c] | length) == 0 then 0 else ([$below[$c][] | $d[.] // 0] | max) + 1 end)))
-    | to_entries | sort_by([.value, .key]) | map(.key)' <<< "$cards")
+    | to_entries | sort_by([.value, .key]) | map(.key)' <<< "$group")
 }
 
 # Take each open slice of the card the slice $4 was sliced from that the
