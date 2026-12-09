@@ -903,6 +903,54 @@ case_stack_starts_a_slice_on_the_slice_it_needs_when_the_one_it_needs_is_archive
   [ "$cost" -le 10000 ] || fail "the question costs $cost, over Linear's cap of 10,000"
 }
 
+# The question about what blocks some slices gets exactly those slices, as
+# Linear reads its filter (linear_reads_filters), however many newer cards
+# their teams have: ABC-103 needs ABC-101, ABC-102 and XYZ-105, a slice of
+# ABC-100 in another team, each past its review step, and ABC-102 needs the
+# other two. Linear has the needs of 25 of ABC's cards, newest first, so
+# ABC-101 and ABC-102 are older than its newest 20, and of XYZ-101, XYZ-102
+# and XYZ-105, newer still. The watch's pass starts ABC-103 on ABC-102's
+# branch, its slice below. What Linear answered holds the three slices
+# alone: no other card of ABC, nor ABC-105, whose number is named for XYZ,
+# nor XYZ-101 or XYZ-102, whose numbers are named for ABC. The question
+# costs no more than Linear lets one cost. Before this change each team's
+# key and numbers were one item of the filter's or, which Linear joins with
+# or, so it answered with the newest 20 cards of both teams, ABC-102 was
+# read as needing nothing, and the pass held ABC-103.
+case_stack_asks_linear_for_exactly_the_slices_it_names() {
+  local three pool n cost
+  stacked_demo
+  commit_in "$W2" two.txt
+  git -C "$W2" push -q -u origin "$B2"
+  three=$(slice_below ABC-101 | jq -c --argjson two "$(slice_below ABC-102)" --argjson x "$(slice_below XYZ-105)" '. + $two + $x')
+  pool=$(jq -cn '{"XYZ-105": [], "XYZ-102": [], "XYZ-101": []}
+    + ([range(125; 100; -1) | {key: "ABC-\(.)", value: []}] | from_entries)
+    | .["ABC-102"] = ["ABC-101", "XYZ-105"]')
+  ANSWERS=()
+  above_answer ABC-102 "[$(waiting_card ABC-103 Todo "$three" both ABC-100)]"
+  ANSWERS+=("$(needs_answer "$pool")"
+    "$(blocked_card_answer ABC-103 'Third slice' feat Todo "$three" ABC-100)"
+    "$(needs_answer "$pool")"
+    "$(move_answer ABC-103 Todo)" "$(moved_answer 'In Progress')")
+  above_answer XYZ-105
+  linear_next "${ANSWERS[@]}"
+  linear_reads_filters
+  reviewed ABC-102
+  reviewed XYZ-105
+  pr_waits ABC-102 "$PR2"
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_of "$B2" "$PR2" OPEN "$B1")"
+  rm -f "$TMP/curl-calls.log"
+  merges_pass
+  case $MERGES_OUT in *'ABC-103 was started'*) ;; *) fail "the pass did not start ABC-103: $MERGES_OUT" ;; esac
+  [ "$(head_of "$W3" 2>&1)" = "$(head_of "$W2")" ] || fail "ABC-103's branch was not cut from ABC-102's: $MERGES_OUT"
+  n=$(curl_calls | grep -n 'IssueFilter' | head -1 | cut -d: -f1)
+  [ -n "$n" ] || fail "the pass did not ask Linear what blocks ABC-101, ABC-102 and XYZ-105: $(curl_calls)"
+  [ "$(judged_cards "$n")" = '["ABC-101","ABC-102","XYZ-105"]' ] ||
+    fail "Linear did not answer with the three slices alone: $(judged_cards "$n") for $(sent_body "$n" | jq -c .variables)"
+  cost=$(sent_body "$n" | question_cost 2>&1) || fail "could not count the question's cost: $cost"
+  [ "$cost" -le 10000 ] || fail "the question costs $cost, over Linear's cap of 10,000"
+}
+
 # Where Linear cannot say what blocks the slices that may be a slice's slice
 # below, the slice is neither started nor told it is held: ABC-103 needs
 # ABC-101 and ABC-102, both past their review steps, and Linear answers the

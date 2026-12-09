@@ -74,14 +74,15 @@ PROFILE_MCP=$REPO/agents/linear-mcp.json
 # One --settings= holds everything else claude is given, as one object. It
 # always has the hook behind the agent's permission prompts (ask_hooks, in
 # asks.sh), which lets the human see a prompt with `task asks` and answer it
-# with `task answer`, and the rules hook (rule_hooks, in rules.sh), which
-# denies merging, turning on auto-merge and reading ocnus's env file, on a
-# machine with perl. While recording is on, it has the hooks that mark the
-# time of the agent of that card's phase too (host_hooks, in host.sh), the
-# permission hook and the rules hook beside theirs; when they cannot be
-# given, the agent starts without them. They are put together with jq, which
-# those hooks need anyway; the rest needs no jq, so an agent starts on a
-# machine that has none.
+# with `task answer`, and, on a machine with perl, the rules hook
+# (rule_hooks, in rules.sh), which denies merging, turning on auto-merge and
+# reading ocnus's env file, and the turn hooks (turn_hooks, in turns.sh),
+# which tell `task close` when the agent's turn has ended. While recording is
+# on, it has the hooks that mark the time of the agent of that card's phase
+# too (host_hooks, in host.sh), the permission, rules and turn hooks beside
+# theirs; when they cannot be given, the agent starts without them. They are
+# put together with jq, which those hooks need anyway; the rest needs no jq,
+# so an agent starts on a machine that has none (hooks_join).
 #
 # The object also puts the session on the account billing names, and gives it
 # the statusLine that goes with it (account_args, below). The profile's model
@@ -90,7 +91,7 @@ PROFILE_MCP=$REPO/agents/linear-mcp.json
 #   $3 the space     $4 the card   $5 the phase, write-up or build
 PROFILE_ARGS=() AGENT_ENV=()
 profile_args() {
-  local profile=$1 settings=$2 hooks ask rule more both one
+  local profile=$1 settings=$2 hooks ask rule turn more both
   PROFILE_ARGS=() AGENT_ENV=()
   [ "${HARNESS##*/}" = claude ] || return 0
   [ -f "$AGENTS_HOME/$profile.md" ] ||
@@ -102,24 +103,68 @@ profile_args() {
   more=$ACCOUNT_SETTINGS
   ask=$(ask_hooks "$3" "$4") || ask=''
   rule=$(rule_hooks) || rule=''
+  turn=$(turn_hooks "$3" "$4" "$5") || turn=''
   hooks=$(host_hooks "$3" "$4" "$5") || hooks=''
-  if [ -n "$hooks" ] && both=$(jq -c --argjson ask "${ask:-null}" --argjson rule "${rule:-null}" --argjson more "$more" '
-      (if $ask == null then . else .hooks.PermissionRequest += $ask.hooks.PermissionRequest end)
-      | (if $rule == null then . else .hooks.PreToolUse += $rule.hooks.PreToolUse end) + $more' \
-      <<< "$hooks" 2>/dev/null) && [ -n "$both" ]; then
+  # Each event's hooks go after the ones the recording gives it, in the
+  # order ask, rule and turn give them.
+  if [ -n "$hooks" ] && both=$(jq -c --argjson ask "${ask:-null}" --argjson rule "${rule:-null}" \
+      --argjson turn "${turn:-null}" --argjson more "$more" '
+      reduce ($ask, $rule, $turn | select(. != null) | .hooks | to_entries[]) as $e (.; .hooks[$e.key] += $e.value)
+      + $more' <<< "$hooks" 2>/dev/null) && [ -n "$both" ]; then
     hooks=$both
   else
-    # Each is one object on a line, {"hooks":{...}}, so their hooks are
-    # joined into one hooks object without jq, and the rest put after it.
-    hooks=''
-    for one in "$ask" "$rule"; do
-      [ -n "$one" ] || continue
-      one=${one#'{"hooks":{'}
-      hooks=${hooks:+$hooks,}${one%'}}'}
-    done
+    hooks=$(hooks_join "$ask" "$rule" "$turn")
     if [ -n "$hooks" ]; then hooks="{\"hooks\":{$hooks},${more#\{}"; else hooks=$more; fi
   fi
   PROFILE_ARGS+=("--settings=$hooks")
+}
+
+# Join the hooks of the objects given, each one line, {"hooks":{...}}, as
+# ask_hooks, rule_hooks and turn_hooks print them, without jq, into what goes
+# inside one hooks object: each event once, in the order the objects first
+# give it, with the groups each object gives it one after another, as the
+# rules hook's and the turn hooks' PreToolUse. An empty one gives nothing.
+# It finds where an event's list of groups ends by the `],"` after it, which
+# no string in such an object holds, since json_str puts a \ before each "
+# in one, and no group either, since each group ends with its list of hooks,
+# as in {"matcher":"*","hooks":[...]}.
+#   hooks_join <object>...
+hooks_join() {
+  local one rest piece event groups i n=0 out='' events=() lists=()
+  for one in "$@"; do
+    [ -n "$one" ] || continue
+    rest=${one#'{"hooks":{'}
+    rest=${rest%'}}'}
+    while [ -n "$rest" ]; do
+      case $rest in
+        *'],"'*)
+          piece=${rest%%'],"'*}
+          rest=\"${rest#*'],"'}
+          ;;
+        *)
+          piece=${rest%']'}
+          rest=''
+          ;;
+      esac
+      # The event's name, with the quote before it, and its groups.
+      event=${piece%%'":['*}
+      groups=${piece#*'":['}
+      i=0
+      while [ "$i" -lt "$n" ] && [ "${events[$i]}" != "$event" ]; do i=$((i + 1)); done
+      if [ "$i" -lt "$n" ]; then
+        lists[i]="${lists[$i]},$groups"
+      else
+        events[n]=$event lists[n]=$groups
+        n=$((n + 1))
+      fi
+    done
+  done
+  i=0
+  while [ "$i" -lt "$n" ]; do
+    out="${out:+$out,}${events[$i]}\":[${lists[$i]}]"
+    i=$((i + 1))
+  done
+  printf '%s' "$out"
 }
 
 # Put a claude session on the account billing names (billing.sh): every agent
