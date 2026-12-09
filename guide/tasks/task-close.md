@@ -6,10 +6,10 @@ One command ends the session and closes its tab.
 `task start` runs it itself, so that finished write-up sessions do not pile up, and you run it only for a write-up session it left open, with `--write-up` once the card's build phase has started.
 The card list's Close runs it too, with `--detach`, for a card that is Stuck or whose agent's turn has ended, so that you can put its session away from its row in Agents (see [The card list](../../herdr/guide/mods/card-list.md#the-card-list)).
 For a card in its build phase, that is its build session, in its task's tab: the command ends it and closes that tab the same way, and leaves the task as it is.
-A research card's session, in a tab of the same name, has nothing left to do once you have closed the card, so `task handoff` runs the same command the same way once it has recorded the card's end, and the command calls it the research session (see [Tasks: research cards](research-cards.md)).
+A researched card's session, in a tab of the same name, has nothing left to do once you have closed the card before its approval, at research or at a write-up step after it, so `task handoff` runs the same command the same way once it has recorded the card's end, and the command calls it the research session (see [Tasks: research before the write-up](research-cards.md)).
 Nor has a write-up session once you have told its agent at define, plan or breakdown that the card is done, or to cancel it, so `task handoff` runs the command with `--write-up`, the same way, once it has recorded that end (see [Hand-offs: cards closed before they are built](../../herdr/guide/hand-offs/closed-cards.md)).
 Nor has any agent once it has asked you something, in any phase, until you answer, so `task handoff` runs the command the same way once it has recorded the agent's `needs-human` hand-off, for the session of the phase the card is in, and the card is parked until your answer brings the session back (see [Tasks: `task resume`](task-resume.md#parking-a-card-once-it-asks)).
-For a research card that has ended, the command also throws away the task `task new` made for it, once the research agent has exited and before it closes the tab, or at once when no tab of the card's is open.
+For a researched card that has been closed, the command also throws away the research task `task new` made for it, once the agent has exited and before it closes the tab, or at once when no tab of the card's is open.
 
 ```sh
 ocnus task close <space> <card> [--write-up] [--detach]
@@ -88,4 +88,4 @@ ocnus task close <space> <card> [--write-up] --asked <question>
 - **It refuses to run in the tab it would close** (`$HC_TERMINAL_ID` is one of its terminals), where it would wait on its own turn.
   It changes nothing then.
 - **It needs `jq` and `hc`**, and stops before it changes anything without either, or when neither herdr-core nor the app can list the space's tabs.
-  It changes no file on the machine, but for the task it throws away: that of a research card that has ended, or with `--task` that of a quick card handed back for the full write-up.
+  It changes no file on the machine, but for the task it throws away: the research task of a researched card that has been closed, or with `--task` that of a quick card handed back for the full write-up.

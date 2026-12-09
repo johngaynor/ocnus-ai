@@ -123,7 +123,8 @@ ocnus linear search --all <word>...
   The sections are the card's agent's to write, so when you ask the chat to change one, it changes nothing, and suggests you tell that card's agent instead.
   Both commands need a Linear key with Write permission, and change any card they are given, whatever its status.
   `ocnus linear edit` reads the card first, so that a card Linear does not have changes nothing, and sends only the fields asked for.
-  A section is one the card skills write, as `linear section` finds it: folded as `+++ ## <name>` or `>>> ## <name>`, or, for the Breakdown and the Findings, open as `## <name>`, outside a code block, and the first one starts them all: the description from it on is sent back as it was.
+  A section is one the card skills write, as `linear section` finds it: folded as `+++ ## <name>` or `>>> ## <name>`, or, for the Research and the Breakdown, open as `## <name>`, outside a code block, and the first one starts them all: the description from it on is sent back as it was.
+  A card researched before a researched card had one Research section keeps its Question and Notes, folded, and its Findings, open, the same way, though `linear section` writes none of them now.
   A code block ends only at a fence of the character it opened with, at least as long, as Markdown has it, so a block that shows a fence of another kind hides no section below it.
   It changes nothing, and says why, for a new description that has a section's heading in it, written in any way Markdown reads as that heading, such as with a closing run of `#` or as the name underlined with dashes, or that opens a code block it does not close, which would hide the sections below it.
   It changes nothing either on a card whose description has a code block that is never closed, with a section's heading in it, since the card's sections may be there.

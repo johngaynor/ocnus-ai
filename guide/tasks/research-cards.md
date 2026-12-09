@@ -1,56 +1,73 @@
-# Tasks: research cards
+# Tasks: research before the write-up
 
-A research card is one typed `research` in Linear: it asks a question instead of asking for a change, such as how something works or which way to go.
-Set its type in Linear, or with `ocnus linear type <card> research`.
+A card can be researched before it is written up: the research step answers the question the card asks, such as how something works or which way to go, then asks you which of the things it found to do, and the same session writes the card up from your choice.
+Start it so with `--research`, or type the card `research` in Linear, with `ocnus linear type <card> research` or by hand.
 ocnus makes no labels, so the team or the workspace needs a `research` label in its Type group first (see [Tasks: the skills and Linear](the-skills-and-linear.md)).
 
 ```sh
-ocnus task new <space> <card>
+ocnus task new <space> <card> --research
 ```
 
-- **`task new` starts a research agent for it**, in the tab named after the card, in the write-up agent's place, once Linear has said the card's type (see [Tasks: `task new`](task-new.md#the-checks)).
-  Start in the Cards panel runs the same command.
-  `claude` starts with the research phase profile, `ocnus-research`, [../agents/ocnus-research.md](../../agents/ocnus-research.md), on the `research` profile's model and effort (see [Setting up a machine: the profiles](../setting-up/profiles.md)), and its first message is [prompts/task-research.md](../../prompts/task-research.md), which names the `sdlc-research` skill alone.
-- **It works in a task of its own**, which `task new` makes before it opens the tab, as `task start` makes one (see [Tasks: targets and branches](targets-and-branches.md#targets-and-worktrees)): a folder in the space's `tasks/` folder, `tasks/<card>-<short name>`, holding a worktree of each of the space's repos, from its default branch after a fetch.
+- **`task new` starts the card's write-up at the research step**, for `--research`, or for a card Linear says is still typed `research` (see [Tasks: `task new`](task-new.md#the-checks)).
+  Start in the Cards panel runs a plain `task new`, so it researches a card typed `research`.
+  It is the write-up agent, in the tab named after the card, in the space's folder, as for any write-up.
+  `claude` starts with the write-up phase profile, `ocnus-write-up`, [../agents/ocnus-write-up.md](../../agents/ocnus-write-up.md), on the `write-up` profile's model and effort (see [Setting up a machine: the profiles](../setting-up/profiles.md)).
+  Its first message is [prompts/task-research.md](../../prompts/task-research.md), which names the `sdlc-research` skill, then `sdlc-define`, `sdlc-plan` and `sdlc-breakdown`, in that order.
+  Its log starts with `new  done, then research`, and its summary says what decided it: `--research`, or the card's type.
+  The session is a write-up session from the research step to the approval, so `task resume`, `task restart`, `task handover` and `task close` treat it as one, with its tab in the space's folder.
+- **`--research` and `--quick` are not taken together**, since the research step comes before the full write-up, whose place the quick path takes.
+  `task new` refuses the two before it asks Linear anything, and changes nothing.
+  `--quick` on a card still typed `research` takes the quick path, whose step gives the card a type of its own.
+  A card typed `research` that has the `quick` label of the `Flow` group is refused without either option, since the type and the label ask for different paths: run it with `--research` or with `--quick`.
+  Once the card's quick step has run, its label is set aside, as for any card (see [Tasks: quick cards](quick-cards.md)).
+- **The research step runs code in a research task**, which `task new` makes before it opens the tab, as `task start` makes a task (see [Tasks: targets and branches](targets-and-branches.md#targets-and-worktrees)): a folder in the space's `tasks/` folder, `tasks/<card>-<short name>`, holding a worktree of each of the space's repos, from its default branch after a fetch.
   Each worktree is detached there, on no branch, so no branch is made, here or on the remote, and each repo's own checkout is left as it was.
-  The tab starts in the worktree when the space has one repo, where Claude Code may ask once to trust the repo, and otherwise in the task's folder, where the space's doc is linked.
-  A card has one task, so while a research card has one, where its agent works or was left, `task new` refuses the card before it makes anything, and says where the task is.
+  With several repos, the space's doc is linked in the task's folder.
+  The tab does not start there: the agent runs code in the task by its path, in a subshell, as in `( cd tasks/<task>/<repo> && npm test )`, so the task can be thrown away under a live session.
+  A card has one task, so while a researched card has one, where its research step works or which was left, `task new` refuses the card before it makes anything, and says where the task is.
   When no tab can be opened for it, the task is removed at once.
-- **It reads, searches and runs code, and changes nothing but the card, its task and the cards you approve.**
-  The profile has `Bash`, `Read`, `WebSearch` and `WebFetch`, and no `Edit` or `Write`.
-  The agent reads the space's repos and the web, and runs code, such as tests that fail, only in the task's worktrees, installing what it needs there the way each repo's docs say, never in a repo's own checkout.
-  It commits and pushes nothing, opens no pull request, changes nothing in Linear but the card's three sections, and makes no card but those you approve.
-- **It writes three sections on the card**, below its description, which is left as it was.
-  The Question says what the card asks and what would count as an answer.
-  The Findings open with the answer, or say that none was found and what was tried, and are left open, since you read them to choose the cards to make.
-  They end with the cards the agent proposes to build from what it found, under `### Proposed cards`, numbered, each with a title, what to change and why, or with `No cards proposed` and why.
-  The Notes, folded away, are the material the Findings rest on.
-- **It asks you once**, as `needs-human`, which of the cards to make, with the options `make all of them`, `make some of them, by number` and `make none of them`, or whether to `look further`, which `task asks` lists as a choice and `task answer` types into its tab.
-  To make some of them, answer in your own words with their numbers, such as `make 1 and 3`.
-  When the Findings propose no card, it asks instead whether to `close it` or `look further`.
-  Each round of looking further puts the sections it changed in their places, with `--replace`, and asks again.
-- **It makes the cards you approve**, and no others, each with `ocnus linear new <space> --team <the card's team> --related <card>`, in the Backlog of the card's team, related to the card.
-  `linear new --related` reads the card first, so that it makes nothing when Linear does not have it, then makes the new card and records the relation, reading each back.
-  `linear read` shows each card related to a card on a `Related:` line, so a session that starts again on the card never makes one twice.
-  Then the agent writes the Findings again, naming each card made by its ID, and each one you did not approve as not made.
-  A card made but not related is never made again: the agent relates the two with the Linear tools, or names both in its hand-off's `flags`, for you to relate in Linear.
-  Each card made waits in Backlog for the normal write-up, which `task new` starts: the agent writes none up and starts none.
-- **The card ends once the cards you approve are made, or when you approve none, or when you tell the agent to cancel it.**
-  For a cancel the agent makes no card.
-  The agent records `research` `done` with `merged` next, the one next step a research hand-off that is `done` takes.
-  Recording it moves the card to its team's first completed status (Done), as a merge does, or for a cancel, whose block carries `closed: canceled`, to its team's first canceled status, never to Done (see [Hand-offs: cards closed before they are built](../../herdr/guide/hand-offs/closed-cards.md)).
-  Then it puts the research session away as `task start` puts a write-up session away: `task close`, started detached in herdr-core, ends the agent once its turn does, throws the card's task away and closes its tab (see [Tasks: `task close`](task-close.md)).
+- **It reads, searches and runs code, and changes nothing but the card and its research task.**
+  The write-up profile has `Bash`, `Read`, `WebSearch` and `WebFetch`, and no `Edit` or `Write`.
+  The agent reads the space's repos and the web, and runs code, such as tests that fail, only in the research task's worktrees, installing what it needs there the way each repo's docs say, never in a repo's own checkout.
+  It commits and pushes nothing, opens no pull request, and makes no card.
+- **It writes one open section on the card, Research**, below its description, which is left as it was, and above the Specification that define writes.
+  `### Question` says what the card asks and what would count as an answer.
+  `### Findings` opens with the answer, or says that none was found and what was tried.
+  `### Material` is what the Findings rest on: the files read, the commands run and what they printed, and the pages found.
+  `### Worth doing` is a numbered list of the things worth doing from what it found, each with a title, what to do and why.
+- **It asks you once**, as `needs-human`, which of the things the card should do: `all of them`, `some of them, by number`, `none of them`, or `look further`, which `task asks` lists as a choice and `task answer` types into its tab.
+  It asks whether the breakdown approval is on or off, since only you can say whether the Findings answer your question.
+  To choose some of them, answer in your own words with their numbers, such as `1 and 3`.
+  When Worth doing lists nothing, it asks instead whether to `close it` or `look further`.
+  Each round of looking further writes the whole section again in its place, with `--replace`, and asks again.
+- **The things you approve are what the card is written up from.**
+  The agent ends the Research section with `### Approved`, the things you approved, each as Worth doing says it, then `### Turned down`, the others, and records `research` `done` with `define` next.
+  `task handoff` takes that block only right after your answer, recorded as `research answered`.
+  The same session goes straight on to define, which writes the Specification from the Approved list alone, names a thing turned down in Out of scope when a reader would expect it, and puts `feat`, `fix` or `chore` in place of the `research` type.
+  Plan reads the whole Research section and plans the Approved list alone, and breakdown and the approval are as for any card (see [Tasks: the approval](approving.md)).
+  No step hands a card on to research, so a card is researched only when `task new` starts it so.
+- **The card ends at research when you approve none of the things, or close it, or tell the agent to cancel it.**
+  The agent records `research` `done` with `merged` next, and `closed: done`, or `closed: canceled` for a cancel.
+  Recording it moves the card to its team's first completed status (Done), as a merge does, or for a cancel to its team's first canceled status, never to Done (see [Hand-offs: cards closed before they are built](../../herdr/guide/hand-offs/closed-cards.md)).
+  Then it puts the session away as `task start` puts a write-up session away: `task close`, started detached in herdr-core, ends the agent once its turn does, throws the research task away and closes the tab (see [Tasks: `task close`](task-close.md)).
   Nothing merged, so `task log` shows that end as `research  done, then closed`, the card as closed, and its `word` as `Closed`, and `ocnus usage` does not count the card among the week's merged ones.
+  A card you close or cancel at define, plan or breakdown ends the same way, with its research task thrown away.
   A hand-off for the card after that is refused, since there is nothing more to record.
-- **`task close` throws the task away whole**, once no agent runs in the card's tab, before it closes the tab, or at once when no tab of the card's is open.
-  It removes each worktree with `git worktree remove --force`, though the agent's runs left changed, untracked or ignored files in it, then the task's folder, with the links and whatever else the runs left there.
+- **The research task is thrown away at the approval**, as `task handoff` records `breakdown` `done` with `start` next, before the agent runs `task start`.
+  `task start` makes the card's task under the same name, on its branch, so the research task has to be gone first.
+  `task handoff` prints its block alone on stdout, and what it threw away on stderr.
+  When it cannot throw the task away, it says why, and records the approval all the same.
+  `task start` then stops at the research task, says that it was left and how to remove it, and makes nothing.
+- **Throwing the task away removes it whole**, though the agent's runs left changed, untracked or ignored files in it.
+  Each worktree goes with `git worktree remove --force`, then the task's folder, with the links and whatever else the runs left there.
   The worktrees are on no branch, so there is no branch to delete.
-  It checks each worktree first, and throws nothing away when one is not as `task new` made it: on a branch, which may hold work, locked, or one git cannot read.
-  Then it says why, still closes the tab, and exits non-zero, and the task stays for you to look at.
-  It throws away only the task of a card whose latest hand-off is `research` `done`, so a research card that has not ended keeps its task, and so does a card of any other type.
-- **To throw a research card's task away yourself**, as one its agent left when it stopped before you closed the card, so that `task new` can start the card again: in each repo run `git worktree remove --force <space folder>/tasks/<task>/<repo>`, then delete the task's folder and close the card's tab.
-- **It has no branch.**
-  `task start` refuses a research card, whether Linear's type or `--type research` says so, and says to start it with `task new`.
-  The card list and the Step counts section have `research` as the first of their nine steps, so a research card lights the first step box and is on the `research` row of the counts.
-- **`task new` needs Linear to tell a research card.**
-  With no key saved, or with Linear out of reach, it cannot read the type, and starts the write-up agent, whose `sdlc-define` stops on a card typed `research` with `failed`, saying to start it again with `task new` once Linear can be asked.
+  Each worktree is checked first, and nothing is thrown away when one is not as `task new` made it: on a branch, which may hold work, locked, or one git cannot read.
+  Then the command says why, and the task stays for you to look at.
+  `task close` throws away only the research task of a researched card that has been closed, once no agent runs in the card's tab, before it closes the tab, or at once when no tab of the card's is open.
+  A researched card that has not been closed keeps its research task until the approval, and the task of a card of any other type is never thrown away here.
+- **To throw a research task away yourself**, as one left behind, so that `task new` or `task start` can go on: in each repo run `git worktree remove --force <space folder>/tasks/<task>/<repo>`, then delete the task's folder.
+- **A card still typed `research` has no branch.**
+  `task start` refuses it, whether Linear's type or `--type research` says so, and says to set a type of its own, which define does for a researched card.
+  The card list and the Step counts section have `research` as the first of their nine steps, so a researched card at its research step lights the first step box and is on the `research` row of the counts.
+- **`task new` needs Linear to tell a card typed `research`.**
+  With no key saved, or with Linear out of reach, it cannot read the type, and starts the card at define; start it with `--research` to research it anyway.

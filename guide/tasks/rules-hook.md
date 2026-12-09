@@ -1,6 +1,6 @@
 # Tasks: the rules hook
 
-Three rules hold for every agent that `task new` and `task build` start, write-up, research and build agents alike, whatever step it is in and whatever its skills say:
+Three rules hold for every agent that `task new` and `task build` start, write-up and build agents alike, a researched card's among them, whatever step it is in and whatever its skills say:
 
 - An agent never merges a pull request.
   You merge each one.

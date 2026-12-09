@@ -24,7 +24,7 @@
 # own team's map, so a sub-issue the approval moves, and the card a slice was
 # sliced from at the slice's start and its merge, go by theirs. The rules
 # above hold for the status a team names too. A card that ends with nothing
-# merged, such as a research card once it is closed, goes to its team's
+# merged, such as a researched card once it is closed, goes to its team's
 # first completed status whatever its map says (completed, in linear_move).
 #
 # `linear move <card> canceled` is the one move that does not go forward, and
@@ -309,7 +309,7 @@ NOT_MOVED_RE='^([A-Z][A-Z0-9]*-[0-9]+) was not moved in Linear(: (.*))?$'
 # it.
 #
 # merged is a pull request's merge, and completed the end of a card that
-# merged nothing, such as a research card's close: both go to the team's
+# merged nothing, such as a researched card's close: both go to the team's
 # first completed status by ocnus's own rule, and completed whatever the map
 # says. At a move a team can map, every one but completed, the card goes by
 # its own team's map first (moves.sh): written-up, approved, started, built,
@@ -482,6 +482,6 @@ cmd_linear() {
     place) shift; linear_place "$@" ;;
     archive) shift; linear_archive_cmd "$@" ;;
     moves) shift; linear_moves_cmd "$@" ;;
-    *) die "usage: ocnus linear key, or: ocnus linear read <card> [--json], or: ocnus linear search <space> <word>..., or: ocnus linear search --all <word>..., or: ocnus linear place <card> [--json], or: ocnus linear type <card> <feat|fix|chore|research>, or: ocnus linear section <card> <Specification|Plan|Breakdown|Review|Question|Findings|Notes> [--replace], or: ocnus linear slices <card>, or: ocnus linear block <card> <blocker>..., or: ocnus linear comment <card>, or: ocnus linear relate <card> <other>..., or: ocnus linear unrelate <card> <other>..., or: ocnus linear new <space> [--team <team>] [--related <card>]... [--flow quick] [--json] <title>, or: ocnus linear edit <card> [--title <title>] [--description], or: ocnus linear move <card> <approved|started|review|done|canceled>, or: ocnus linear archive [on|off|--json], or: ocnus linear moves <team> [<move> <status|leave|--clear>] (see: ocnus help)" ;;
+    *) die "usage: ocnus linear key, or: ocnus linear read <card> [--json], or: ocnus linear search <space> <word>..., or: ocnus linear search --all <word>..., or: ocnus linear place <card> [--json], or: ocnus linear type <card> <feat|fix|chore|research>, or: ocnus linear section <card> <Research|Specification|Plan|Breakdown|Review> [--replace], or: ocnus linear slices <card>, or: ocnus linear block <card> <blocker>..., or: ocnus linear comment <card>, or: ocnus linear relate <card> <other>..., or: ocnus linear unrelate <card> <other>..., or: ocnus linear new <space> [--team <team>] [--related <card>]... [--flow quick] [--json] <title>, or: ocnus linear edit <card> [--title <title>] [--description], or: ocnus linear move <card> <approved|started|review|done|canceled>, or: ocnus linear archive [on|off|--json], or: ocnus linear moves <team> [<move> <status|leave|--clear>] (see: ocnus help)" ;;
   esac
 }

@@ -3,7 +3,7 @@
 A card can end before its build phase, once you close it.
 At define, plan or breakdown, you can tell the write-up agent that the card is done, as when other cards have built what it asks.
 You can tell it to cancel the card instead, as when it is not wanted any more.
-A research card ends the same way once you close it, or once you tell its agent to cancel it, at its one step, `research` (see [Tasks: research cards](../../../guide/tasks/research-cards.md)).
+A card researched before its write-up ends the same way once you close it, or once you tell its agent to cancel it, at `research` or at a write-up step after it (see [Tasks: research before the write-up](../../../guide/tasks/research-cards.md)).
 
 - **The step ends the card there.**
   The agent writes nothing more on the card and hands off `done` with `next: merged`, from the step it is at, with a summary that says you closed the card and why.
@@ -19,9 +19,9 @@ A research card ends the same way once you close it, or once you tell its agent 
   A cancel that cannot be made never moves the card to Done in its place.
   The agent tells you too, and the card stays where it is in Linear until you move it.
 - **Its session is put away by itself.**
-  `task handoff` starts `task close --write-up` for the card in herdr-core, detached, as `task start` does once the build tab is open (see [Tasks: `task close`](../../../guide/tasks/task-close.md)).
+  `task handoff` starts `task close --write-up` for the card in herdr-core, detached, or `task close` for a researched card, as `task start` does once the build tab is open (see [Tasks: `task close`](../../../guide/tasks/task-close.md)).
   Once the agent's turn ends, its Claude session ends with `/exit` and its tab closes, so the agent says everything in the turn that records the end and runs nothing after it.
-  A card closed during its write-up has no task, so nothing else is removed; a research card's task is thrown away before its tab closes.
+  A card closed during its write-up has no task, so nothing else is removed; a researched card's research task is thrown away before its tab closes.
 - **Nothing more is recorded for it.**
   `task handoff` refuses any block for the card after its end, saying that the card is closed already.
 - **Only such an end takes the `closed:` line.**

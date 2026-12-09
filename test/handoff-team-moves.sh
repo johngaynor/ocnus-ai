@@ -46,14 +46,15 @@ case_handoff_leaves_the_card_on_the_merge_at_leave() {
   [ -z "$(q "select flags from handoffs where card = 'ABC-122'")" ] || fail "kept flags: $(q 'select flags from handoffs')"
 }
 
-# A research card's close merged nothing, so it goes to its team's first
-# completed status, Done, whatever the team maps merged to: a status's name
-# or leave.
+# A researched card closed at research merged nothing, so it goes to its
+# team's first completed status, Done, whatever the team maps merged to: a
+# status's name or leave.
 case_handoff_closes_a_research_card_to_done_whatever_the_map_says() {
   demo; stub_core
   local to
   for to in 'Ready to Deploy' leave; do
     rm -rf "$HOME/.config/ocnus/ocnus.db" "$TMP/linear" "$TMP/curl-calls.log"
+    research_answered
     team_map ABC merged "$to"
     linear_for_moves "$(move_answer ABC-122 'In Progress' "$LONG_STATUSES")" "$(moved_answer Done "$LONG_STATUSES")"
     out=$(hand "$RESEARCH_END" 2>"$TMP/err") || fail "task handoff exited non-zero with merged on $to: $(cat "$TMP/err")"

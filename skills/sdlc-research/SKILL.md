@@ -1,106 +1,98 @@
 ---
 name: sdlc-research
-description: Answer the question a Linear card typed research asks, by reading the space's repos, running code such as tests in the worktrees of the card's task, and searching the web, then writing on the card the Question, what would count as an answer, the Findings, with the cards they propose to build, and the Notes they rest on, asking the human once which of those cards to make or whether to look further, and making the ones they approve, each related to the card. Use this when `ocnus task new` starts a research card, and whenever asked to research, investigate or answer a research card, even if the request only says "research ABC-123". It runs code only in the card's task, which is thrown away once the card is closed, changes none of the space's own checkouts, makes no card the human has not approved, commits and pushes nothing, and opens no pull request.
+description: Answer the question a Linear card asks before it is written up, as the first step of a card started with `ocnus task new --research`, by reading the space's repos, running code such as tests in the worktrees of the card's research task, and searching the web, then writing one Research section on the card, with the question as it was taken, what was found, the material it rests on and a numbered list of things worth doing, and asking the human once which of those things to do or whether to look further, then ending the section with the approved list and handing on to define, which writes the card up from it. Use this when `ocnus task new` starts a card at the research step, and whenever asked to research or investigate such a card before it is written up, even if the request only says "research ABC-123". It runs code only in the card's research task, which is thrown away once the card is approved or closed, changes none of the space's own checkouts, makes no card, commits and pushes nothing, and opens no pull request.
 ---
 
 # Research a card
 
-A research card asks a question instead of asking for a change: how something works, why something happens, or which way to go. The research step is its one step, and it takes the write-up phase's place. There is no define, plan or breakdown, no build phase and no pull request. The step reads the space's repos and the web, runs code where reading would not settle it, in a task `ocnus task new` made for the card, writes what it found on the card, with the cards it proposes to build from it, and asks the human once which of those cards to make, or whether to look further. It makes the ones they approve, each related to the card, in the Backlog of the card's team, where they wait for the normal write-up. Once it has, or once they approve none, the card is Done in Linear, its task is thrown away and its tab closes.
+The research step is the first step of a card's write-up when the human started the card with `ocnus task new <space> <card> --research`, or the card is still typed `research`: they want the change worked out before it is written up. It answers the question the card asks, such as how something works, why something happens or which way to go, by reading the space's repos and the web, and by running code where reading would not settle it. It writes what it found on the card, in one Research section that ends with a numbered list of things worth doing, and asks the human once which of those things to do, or whether to look further. Once they have chosen, the same session goes on to define, plan and breakdown, which write the card up from the things they approved, and only those. When they approve none, the card is closed with only its Research section.
 
-The human reads the card, not the session. So everything they need goes on the card: the question as you took it, what would count as an answer, the answer, and the material it rests on. Write it so that someone who never saw this session can check each claim from the card alone.
+The human reads the card, not the session. So everything they need goes in the Research section: the question as you took it, what you found, the material it rests on, and the things worth doing. Write it so that someone who never saw this session can check each claim from the card alone, since define and plan write the card up from it.
 
 ## What this step never does
 
-- **Run code only in the card's task.** `ocnus task new` made it for this card, from each repo's latest default branch: a worktree of each of the space's repos, detached there, so that it is on no branch. Run tests and scripts in those worktrees, and install what they need into the worktree, the way the repo's docs say, such as its dependencies. Never run code in a repo's own checkout, the folder the space's links lead to, and install nothing on the machine itself, such as with `brew` or a global `npm install`.
+- **Run code only in the card's research task.** `ocnus task new` made it for this card, from each repo's latest default branch, under the space's `tasks/` folder: `tasks/<the card's ID in lower case>-<short name>`, holding a worktree of each of the space's repos, detached there, so that it is on no branch. This session starts in the space's folder, not in the task, so reach the task by its path, and run each command in a subshell that moves there, as in `( cd tasks/abc-122-export-orders/api && npm test )`, so that the session itself stays in the space's folder. Install what a run needs into the worktree, the way the repo's docs say, such as its dependencies. Never run code in a repo's own checkout, the folder the space's links lead to, and install nothing on the machine itself, such as with `brew` or a global `npm install`.
 - **Change nothing in the space but the task.** Your profile has no Edit or Write tool: edit no file yourself, and change no repo's own checkout. What your runs write, such as a test's output or compiled files, stays in the task's worktrees, and goes with them when the task is thrown away. Run no git command that changes a repo rather than the worktree it runs in, such as `git fetch`, `git pull` or `git stash`, and leave each worktree on no branch, so that the task is thrown away whole.
-- **Commit nothing. Push nothing and open no pull request.** Make no branch, worktree or task of your own, and don't run `ocnus task start`.
-- **Change nothing in Linear but this card's three sections, and make no card but those the human approves**, each with the commands below. Leave the card's description and type, and every card there was before, as they are.
+- **Commit nothing. Push nothing and open no pull request.** Make no branch, worktree or task of your own, and don't run `ocnus task start` in this step.
+- **Change nothing in Linear but this card's Research section, and make no card.** Leave the card's description and type, and every other card, as they are. The things worth doing are not cards: the ones the human approves become this card's own work, which define and plan write up.
 
 ## Before you start
 
 1. Get the card. If you weren't given a card ID, ask for one.
-2. Read the card with `ocnus linear read <card ID>`: its title, description, labels and comments, and any Question, Findings and Notes already on it.
-3. If the card is not typed `research`, this skill is not for it. Change nothing, and hand off as `failed`, saying so: `ocnus task new` writes up a card of any other type.
-4. If the card has a Question already, an earlier session began on it. Read its Findings and Notes too: go on from them, and write each section again in its place, with `--replace`, as section 5 shows. The cards an earlier session made are related to the card, on its `Related:` lines: never make one of those again.
-5. Read the space's `SPACE.md` (the space's `CLAUDE.md` links to it), to know the space's repos and what each one owns. Read and run each repo in its worktree in the card's task, the folder you start in: with one repo it is that repo's worktree, and with several, it holds a worktree of each, named after the repo.
+2. Read the card with `ocnus linear read <card ID>`: its title, description, labels and comments, and any Research section already on it.
+3. Check that the card was started at research: in `ocnus task log <space> <card ID>`, its latest `new` row says `new done, then research`. If it does not, this skill is not for it: change nothing, and tell the human that a card is researched only when `ocnus task new <space> <card ID> --research` starts it. ocnus records no research hand-off for such a card, so record none.
+4. If the card has a Research section already, an earlier session began on it. Read it: go on from it, and write it again in its place, with `--replace`, as section 3 shows. When it ends with an Approved list already, the human has chosen, and `ocnus task log` shows how the step ended: go on from that hand-off.
+5. Read the space's `SPACE.md` (the space's `CLAUDE.md` links to it), to know the space's repos and what each one owns. Find the card's research task with `ls -d tasks/<the card's ID in lower case>*` in the space's folder. With one repo, the task holds that repo's worktree, and with several, a worktree of each, named after the repo.
 
-## 1. Write the Question
+## 1. Look into it
 
-Say what the card asks, as one question, and what would count as an answer: what the human could do or decide once they have it. Write it before you look into anything, so that the human can see on the card what you are answering while you work.
-
-When the card can be read two ways that would lead to different answers, take the reading that fits its title and description best, write that one, and name the other in the Findings, so that the human can send you back to it. Don't stop to ask what the card means: the step stops for the human once, at the end.
-
-```
-ocnus linear section <card ID> Question <<'EOF'
-**Question:** …
-
-**An answer would:** …
-EOF
-```
-
-The card's original description is left as it is, at the top. The command puts each section below it, adds the section's heading and folding, and reads the card back before it says it is done, so you don't need to read the card again.
-
-## 2. Look into it
+Take the question the card asks as one question, with what would count as an answer: what the human could do or decide once they have it. When the card can be read two ways that would lead to different answers, take the reading that fits its title and description best, and name the other in the Findings, so that the human can send you back to it. Don't stop to ask what the card means: the step stops for the human once, at the end.
 
 Look for the answer where it is most likely to be, and keep the material as you go:
 
 - **The space's repos.** Their code, docs, tests and history: find files with `ls` and `git grep`, read them with Read, and see how they came to be with `git log` and `git show`.
-- **Running code.** When reading would not settle it, run what would, in the task's worktrees: a test or a script, such as a test that fails to show a bug. Install what it needs first, as the first rule says, and keep each command and what it printed for the Notes.
+- **Running code.** When reading would not settle it, run what would, in the task's worktrees, by their path, as the first rule says: a test or a script, such as a test that fails to show a bug. Install what it needs first, and keep each command and what it printed for the Material.
 - **The web.** Search with WebSearch, and read what it finds with WebFetch. Prefer the primary source, such as a library's or a tool's own docs, its source code, a standard or a changelog, to a post about it, and note when each was written, since what it says may have changed since.
 - **Linear.** A related card, read with `ocnus linear read <card ID>`.
 
-For each thing you rely on, keep where it is, as a path and line, a command and what it printed, or a link, and what it says there. That is the Notes.
+For each thing you rely on, keep where it is, as a path and line, a command and what it printed, or a link, and what it says there. That is the Material.
 
 Stop when you can answer, or when what is left to try would not change the answer. A question that reading, searching and running code in the task can't answer gets no answer: the Findings say so, with what you tried, and what would answer it.
 
-## 3. Write the Findings
+## 2. Write the Research section
 
-The Findings open with the answer, in a sentence or two, so that the human can stop reading there. Then say what it rests on, briefly, each point pointing at its material in the Notes, and anything that would change it, such as the other reading of the question. When no answer was found, say so first, then what you tried and what would answer it.
+The Research section is one section, left open on the card, since the human reads it to choose which things to do. It has four parts, each under a `###` heading, in this order, so that no line in it starts a heading of its own level:
 
-Then propose the cards to build from what you found, under `### Proposed cards`, at the end of the Findings. A card is work that what you found calls for, such as a change, a fix, or a look into something else that is worth a card of its own: one thing each, and only what the Findings show is needed. List them numbered, so that the human can approve some of them by number. Give each a title, short and saying what is wanted, as a card's title does, then what to change and why, in a sentence or two each: enough to write the card up from, since each card the human approves is made from them and goes through the normal write-up from there. When what you found calls for no work, as when it explains how something works, write `No cards proposed` under the heading, and why.
-
-The Findings are left open on the card, because the human reads them to decide which of the cards to make, or whether to look further. So no line in them can start a heading of their own level: make a heading in them a `###` one.
+- **Question:** what the card asks, as you took it, and what would count as an answer.
+- **Findings:** open with the answer, in a sentence or two, so that the human can stop reading there. Then say what it rests on, briefly, each point pointing at its material, and anything that would change it, such as the other reading of the question. When no answer was found, say so first, then what you tried and what would answer it.
+- **Material:** the raw material the Findings rest on: each file and line, command and output, link and quote you used, and each dead end, so that the answer can be checked without doing the work again.
+- **Worth doing:** a numbered list of the things what you found calls for, such as a change, a fix, or a look into something else, so that the human can approve some of them by number. One thing each, and only what the Findings show is needed. Give each a title, short and saying what is wanted, then what to do and why, in a sentence or two each: enough for define and plan to write the card up from, since the ones the human approves become this card's work. When what you found calls for nothing, as when it explains how something works, write `Nothing worth doing` under the heading, and why.
 
 ```
-ocnus linear section <card ID> Findings <<'EOF'
+ocnus linear section <card ID> Research <<'EOF'
+### Question
+
+**The card asks:** …
+
+**An answer would:** …
+
+### Findings
+
 **Answer:** …
 
 …
 
-### Proposed cards
+### Material
 
-1. **<title>**: <what to change>. <why>.
+- `repo/path/to/file:12`: …
+- `( cd tasks/abc-122-export-orders/api && npm test -- orders )` printed: …
+- https://…, written …: …
+- Tried …: …
+
+### Worth doing
+
+1. **<title>**: <what to do>. <why>.
 2. **<title>**: …
 EOF
 ```
 
-## 4. Write the Notes
+The card's original description is left as it is, at the top. The command puts the section below it, adds the section's heading, and reads the card back before it says it is done, so you don't need to read the card again. Define writes the Specification below it.
 
-The Notes are the raw material the Findings rest on, folded away: each file and line, command and output, link and quote you used, and each dead end, so that the answer can be checked without doing the work again.
+## 3. Ask the human once
 
-```
-ocnus linear section <card ID> Notes <<'EOF'
-- `repo/path/to/file:12`: …
-- https://…, written …: …
-- Tried …: …
-EOF
-```
-
-## 5. Ask the human once
-
-Always stop once, with a `needs-human` hand-off, once the Findings and the Notes are on the card, even when the answer looks complete, and even when the Findings propose no card: only the human can say whether it answers their question, and which of the cards to make. Put the answer, in a sentence, in `summary`, with how many cards the Findings propose:
+Always stop once, with a `needs-human` hand-off, once the Research section is on the card, even when the answer looks complete, and whether the breakdown approval is on or off: only the human can say whether it answers their question, and which of the things to do. Put the answer, in a sentence, in `summary`, with how many things the list holds:
 
 ```
 ocnus task handoff <space> <card ID> <<'EOF'
 step: research
 status: needs-human
-summary: <the answer in a sentence, or that none was found, and how many cards the Findings propose>
-question: Which of the cards the Findings on <card ID> propose should I make before I close the card: all of them, some of them, by number, or none? Or should I look further?
-options: make all of them | make some of them, by number | make none of them | look further
+summary: <the answer in a sentence, or that none was found, and how many things Worth doing lists>
+question: Which of the things worth doing on <card ID> should the card do: all of them, some of them, by number, or none? Or should I look further?
+options: all of them | some of them, by number | none of them | look further
 EOF
 ```
 
-When the Findings propose no card, ask instead whether they answer the question, the same way, with this question and these options:
+When the list holds nothing worth doing, ask instead whether the Findings answer the question, so that the card is closed, or whether to look further, with this question and these options:
 
 ```
 question: Do the Findings on <card ID> answer your question, so that I close the card, or should I look further?
@@ -109,62 +101,75 @@ options: close it | look further
 
 When they answer, record their answer first, as the handoff block section says. Then:
 
-- **They approve all of the cards, or some of them, by number.** Make those cards, and no others, as section 6 shows. When they approve some without saying which, ask which, in a `needs-human` hand-off of its own, before you make any.
-- **They approve none, or close the card when the Findings propose none.** Make no card, and hand off as `done`, as section 7 shows.
-- **They ask you to look further**, at something they name or in general. Look into it as section 2 says, then write each section that changed again in its place, with `--replace` after the section's name, as in:
+- **They approve all of the things, or some of them, by number.** End the Research section with what they approved, as section 4 shows, then hand off as `done` with `next: define`. When they approve some without saying which, ask which, in a `needs-human` hand-off of its own, before you write anything.
+- **They approve none, or close the card when the list holds nothing.** End the Research section the same way, with `None` approved, then hand off as `done` with `next: merged` and `closed: done`, as section 5 shows.
+- **They ask you to look further**, at something they name or in general. Look into it as section 1 says, then write the whole section again in its place, with `--replace` after the section's name, as in:
 
   ```
-  ocnus linear section <card ID> Findings --replace <<'EOF'
-  **Answer:** …
+  ocnus linear section <card ID> Research --replace <<'EOF'
+  ### Question
+  …
   EOF
   ```
 
   Then ask again, the same way. There can be any number of rounds, and each one ends with the question.
-- **They say to cancel the card**, as when the question is not wanted any more. Make no card, and hand off as `done` with the line `closed: canceled`, as section 7 shows: the card moves to Canceled in Linear, never to Done.
+- **They say to cancel the card**, as when the question is not wanted any more. Leave the section as it is, and hand off as `done` with `next: merged` and the line `closed: canceled`, as section 5 shows: the card moves to Canceled in Linear, never to Done.
 - **They say to stop without closing it.** Hand off as `failed`, with what they said in `reason`, and leave the card as it is.
 
-## 6. Make the approved cards
+## 4. End the section with the approved list
 
-Make each card the human approved, and only those, in the order the Findings list them. Each goes in the Backlog of this card's team, the team whose key starts the card's ID, such as ABC for ABC-122, related to this card:
-
-```
-ocnus linear new <space> --team <the card's team> --related <card ID> '<title>' <<'EOF'
-<what to change, and why, as the Findings propose it>
-EOF
-```
-
-The title is one argument, in quotes, and the description is on stdin. The command reads this card first, so that it makes nothing when Linear does not have it, then makes the new card in the team's Backlog and records in Linear that it is related to this card, reading each back before it says it is done. It prints the new card's ID, as in `Made ABC-130 in Backlog: …`, its link, then `ABC-130 is now related to <card ID>`. A card you made waits in Backlog for the normal write-up: don't write it up or start it.
-
-Once each approved card is made, write the Findings again, with `--replace`, naming each card made by its ID before its title, and saying of each card the human did not approve that it was not made:
+Write the Research section again, with `--replace`, as it is, with two more parts at its end: `### Approved`, the things the human approved, each with its number and title from Worth doing, or `None`; then `### Turned down`, each thing they did not approve, by its number and title, or `None`. Define and plan write the card up from the Approved list alone, so it says each thing as Worth doing says it:
 
 ```
-ocnus linear section <card ID> Findings --replace <<'EOF'
-**Answer:** …
-
+ocnus linear section <card ID> Research --replace <<'EOF'
+### Question
 …
 
-### Proposed cards
+### Worth doing
 
-1. **ABC-130 <title>**: <what to change>. <why>.
-2. **<title>**, not made: …
+1. **<title>**: <what to do>. <why>.
+2. **<title>**: …
+3. **<title>**: …
+
+### Approved
+
+1. **<title>**: <what to do>. <why>.
+3. **<title>**: <what to do>. <why>.
+
+### Turned down
+
+2. **<title>**
 EOF
 ```
 
-## 7. Close the card
+Then record the hand-off. The step is not finished until it is recorded:
 
-Once the cards the human approved are made and the Findings name each one by its ID, or once they approved none, or once they said to cancel the card, record the hand-off. The step is not finished until it is recorded:
+```
+ocnus task handoff <space> <card ID> <<'EOF'
+step: research
+status: done
+next: define
+summary: <the answer in a sentence, the things approved and turned down, by number, and how many rounds it took>
+EOF
+```
+
+ocnus takes this block only right after the human's answer, recorded as `research answered`. The step that follows is the `sdlc-define` skill, in this session: it sets the card's type and writes its Specification from the Approved list.
+
+## 5. Close the card
+
+When the human approved none of the things, or closed the card when the list held nothing, or said to cancel it, record the hand-off. The step is not finished until it is recorded:
 
 ```
 ocnus task handoff <space> <card ID> <<'EOF'
 step: research
 status: done
 next: merged
-summary: <the answer in a sentence, the cards made, by their IDs, and how many rounds it took, or that the human canceled the card, and why>
+summary: <the answer in a sentence, and that the human approved none of the things, or canceled the card, and why>
 closed: <done, or canceled when the human said to cancel the card>
 EOF
 ```
 
-`merged` is where a card ends. A research card merged nothing, so `ocnus task log` shows its end as closed. Recording it moves the card to Done in Linear, its team's first completed status, or with `closed: canceled` to its team's first canceled status, never to Done, and puts this session away once your turn ends: the agent ends, the card's task is thrown away, with whatever your runs left in it, and its tab closes. So say what you have to say in the same turn, ask nothing after it, and run nothing more. When ocnus says the card could not be moved, tell the human, with why: the card stays where it is until they move it.
+`merged` is where a card ends. A researched card closed here merged nothing, so `ocnus task log` shows its end as closed. Recording it moves the card to Done in Linear, its team's first completed status, with only its Research section, or with `closed: canceled` to its team's first canceled status, never to Done, and puts this session away once your turn ends: the agent ends, the card's research task is thrown away, with whatever your runs left in it, and its tab closes. So say what you have to say in the same turn, ask nothing after it, and run nothing more. When ocnus says the card could not be moved, tell the human, with why: the card stays where it is until they move it.
 
 ## The handoff block
 
@@ -208,17 +213,16 @@ EOF
 | When this happens | Do this |
 |---|---|
 | The card ID doesn't resolve | Ask the human for the ID. Don't pick a card because its title looks similar |
-| The card is not typed `research` | Change nothing, and hand off as `failed`: `ocnus task new` writes up a card of any other type |
-| `ocnus linear` says no Linear key is saved or that Linear rejected the key, or the command isn't there | Read the card, and write each section with the Linear tools instead, in the same form, below the description: the Question and the Notes each between `>>> ## Question` or `>>> ## Notes` and a closing `>>>`, and the Findings open, under `## Findings`. Make each approved card with them too, in the Backlog of this card's team, with the title and the description section 6 gives the command, and a relation of the kind related to this card. Say so in `flags`. ocnus cannot move the card to Done then, so tell the human to move it |
-| `ocnus linear section` says Linear answered with an error, as it does for a key with Read permission alone, or `ocnus linear new` does without saying it made the card | Write just that section, or make just that card, and the ones after it, with the Linear tools, in the same form. Say so in `flags` |
-| `ocnus linear` says it could not reach Linear as it reads the card or writes a section | Run it once more. It reads the card before it writes, so it can't add a section twice. If it then says the card already has the section, the first try got through |
-| `ocnus linear new` stops without saying whether it made the card, as when it could not reach Linear, or when Linear's answer did not show the card made | Unlike a section, a card can be made twice, and the try that stopped may have made it. Look for it before you run the command again: on this card's `Related:` lines, which `ocnus linear read <card ID>` shows, and in the team's Backlog, by its title, with the Linear tools. Run it again only when the card is in neither, and relate one in the Backlog alone as the next row says |
-| `ocnus linear new` says it made the card, but not that it is related to this card | Don't make it again: it would be made twice. Relate the two with the Linear tools, as a relation of the kind related. If you can't, name both cards in `flags`, so that the human relates them in Linear. When it says the card is not as asked, such as in another status, say that in `flags` too. Either way, the Findings name the card made by its ID |
+| The card was not started at research | Change nothing, and tell the human that a card is researched only when `ocnus task new <space> <card ID> --research` starts it. ocnus refuses a research hand-off for it, so record none |
+| The card has no research task under the space's `tasks/` folder | Read the space's repos and the web as section 1 says, but run no code. Say in the Material what you would have run and why, and in `flags` that the task was missing |
+| `ocnus linear` says no Linear key is saved or that Linear rejected the key, or the command isn't there | Read the card, and write the Research section with the Linear tools instead, in the same form, below the description, open, under `## Research`. Say so in `flags`. ocnus cannot move the card to Done then, so when you close it, tell the human to move it |
+| `ocnus linear section` says Linear answered with an error, as it does for a key with Read permission alone | Write just the section with the Linear tools, in the same form. Say so in `flags` |
+| `ocnus linear` says it could not reach Linear as it reads the card or writes the section | Run it once more. It reads the card before it writes, so it can't add the section twice. If it then says the card already has the section, the first try got through |
 | `ocnus linear section` says the text above the section changed | Put it back from what you read at the start of this run, with the Linear tools, and tell the human |
-| `ocnus linear section` refuses the Findings for a line that starts a heading | Make it a `###` heading, and write the Findings again |
-| The collapsed section shows as plain `>>>` text | Leave the content as it is and tell the human. Don't keep reformatting it |
-| A page can't be fetched, or a search finds nothing | Try another source, and put what failed in the Notes |
-| A run needs what its repo's docs don't say how to install, or what you may not install or start, such as a tool on the machine itself or a database | Don't install or start it. Say in the Findings what you would run, what it needs and why, and ask the human as section 5 says |
-| `ocnus task handoff` refuses the `done` block | A research card's `done` block takes `next: merged` alone: fix what it names and run it again |
+| `ocnus linear section` refuses the Research section for a line that starts a heading | Make it a `###` heading, and write the section again |
+| A page can't be fetched, or a search finds nothing | Try another source, and put what failed in the Material |
+| A run needs what its repo's docs don't say how to install, or what you may not install or start, such as a tool on the machine itself or a database | Don't install or start it. Say in the Findings what you would run, what it needs and why, and ask the human as section 3 says |
+| `ocnus task handoff` refuses the `done` block, saying the step hands on only right after the human's answer | Ask the human, as section 3 says, record their answer as `research answered`, then record the block again |
+| `ocnus task handoff` refuses the `done` block for its `next:` | A research `done` block takes `next: define`, once the human approved some of the things, or `next: merged`, when they approved none or canceled the card: fix what it names and run it again |
 
 If something fails that isn't on this list, stop and tell the human what happened. Don't work around it.

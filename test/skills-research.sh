@@ -1,7 +1,8 @@
-# Tests for a research card: sdlc-research, its profile and the
-# task-research prompt, which answer its question in the write-up phase's
-# place, and sdlc-define's stop on a card typed research.
-# No agent runs here: these only read the text. Sourced by test/run.sh.
+# Tests for a researched card: sdlc-research, the task-research prompt,
+# which starts its write-up at the research step and goes on to define, plan
+# and breakdown, and how sdlc-define and sdlc-plan write the card up from
+# the things the human approved. No agent runs here: these only read the
+# text. Sourced by test/run.sh.
 
 # What the skills areas share.
 # shellcheck source=/dev/null
@@ -9,105 +10,97 @@
 
 # --- research ---------------------------------------------------------------
 
-# The research profile has only the tools a research card's agent uses: it
-# reads the space's repos and the web, and writes on the card alone, so it
-# has no Edit or Write. Its Linear tools are the write-up profile's.
-case_research_profile_has_only_its_tools() {
-  local f=$REPO/agents/ocnus-research.md
-  [ -f "$f" ] || { fail "there is no agents/ocnus-research.md"; return; }
-  [ "$(profile_field "$f" name)" = ocnus-research ] || fail "the research profile is not named ocnus-research"
-  [ -n "$(profile_field "$f" description)" ] || fail "the research profile has no description, so it cannot be listed"
-  profile_tools_are "$f" 'Bash, Read, Skill, WebSearch, WebFetch, mcp__linear-server__get_issue, mcp__linear-server__list_comments, mcp__linear-server__list_issues, mcp__linear-server__save_issue'
-}
-
-# The research agent's first message names the card, the space and
-# sdlc-research, and none of the other steps' skills, and drives the step by
-# its hand-offs as the write-up's does: it waits on needs-human, records the
-# human's answer, stops at failed, and ends at done with merged next. It
-# starts no task.
-case_task_research_prompt_drives_the_research() {
-  local prompt=$REPO/prompts/task-research.md want s
+# The research step's first message names the card, the space and the four
+# skills of a researched card's write-up, sdlc-research, sdlc-define,
+# sdlc-plan and sdlc-breakdown, in that order, and none of the build phase's
+# or the quick step's. It drives the run by its hand-offs as the write-up's
+# does: it goes on at done, from research to define, waits on needs-human,
+# records the human's answer, stops at failed, ends at merged, and starts the
+# task once the card is approved. It says where the research task is, and
+# that the research step asks whether the breakdown approval is on or off.
+case_task_research_prompt_drives_the_research_then_the_write_up() {
+  local prompt=$REPO/prompts/task-research.md want s at last=0 text
   [ -f "$prompt" ] || { fail "there is no prompts/task-research.md"; return; }
-  for want in 'Linear card {card}' '`{space}`' 'the sdlc-research skill' 'ocnus task handoff {space} {card}' \
-      '`done`' '`needs-human`' '`failed`' 'record my answer' 'next: merged' \
-      "Don't hand a step to a subagent"; do
+  for want in 'Linear card {card}' '`{space}`' 'Start with the sdlc-research skill' 'ocnus task handoff {space} {card}' \
+      '`done`' '`needs-human`' '`failed`' 'record my answer' '`define` is the sdlc-define skill' \
+      '`plan` is the sdlc-plan skill' '`breakdown` is the sdlc-breakdown skill' '`merged`' \
+      "under the space's \`tasks/\` folder" 'by its path' 'approved or closed' 'whether the approval is on or off' \
+      'ocnus task start {space} {card}' "Don't hand a step to a subagent"; do
     grep -qF -- "$want" "$prompt" || fail "the task-research prompt does not say: $want"
   done
-  for s in $CARD_SKILL_NAMES; do
-    [ "$s" = sdlc-research ] || ! grep -qF "$s" "$prompt" || fail "the task-research prompt names $s"
+  text=$(cat "$prompt")
+  for s in sdlc-research sdlc-define sdlc-plan sdlc-breakdown; do
+    at=$(awk -v s="$s" '{ i = index($0, s); if (i) { print NR * 10000 + i; exit } }' "$prompt")
+    [ -n "$at" ] || { fail "the task-research prompt does not name $s"; continue; }
+    [ "$at" -gt "$last" ] || fail "the task-research prompt names $s before the skill that comes before it"
+    last=$at
   done
-  ! grep -qF 'ocnus task start' "$prompt" || fail "the task-research prompt starts a task"
+  for s in sdlc-refresh sdlc-build sdlc-review sdlc-pr sdlc-quick; do
+    case $text in *"$s"*) fail "the task-research prompt names $s" ;; esac
+  done
 }
 
 # The research step reads and searches, and runs code only in the
-# worktrees of the card's task, never in a repo's own checkout. It changes
-# nothing else in the space, leaves each worktree on no branch, commits
-# nothing, pushes nothing and opens no pull request. Its profile has no Edit
-# or Write tool, and says the same. Lines are joined, so a sentence a line
-# break splits is still found.
-case_research_runs_code_only_in_its_task() {
-  local text profile want
+# worktrees of the card's research task, by its path, in a subshell, since
+# its session starts in the space's folder, never in a repo's own checkout.
+# It changes nothing else in the space, leaves each worktree on no branch,
+# commits nothing, pushes nothing and opens no pull request, with no Edit or
+# Write tool. Lines are joined, so a sentence a line break splits is still
+# found.
+case_research_runs_code_only_in_its_task_by_its_path() {
+  local text want
   text=$(research_skill | tr '\n' ' ')
   [ -n "$text" ] || { fail "there is no skills/sdlc-research/SKILL.md"; return; }
-  for want in "Run code only in the card's task" 'a worktree of each of the space'"'"'s repos, detached there' \
+  for want in "Run code only in the card's research task" 'a worktree of each of the space'"'"'s repos, detached there' \
+      "This session starts in the space's folder, not in the task, so reach the task by its path" \
+      '( cd tasks/abc-122-export-orders/api && npm test )' "ls -d tasks/<the card's ID in lower case>*" \
       "Never run code in a repo's own checkout" 'the way the repo'"'"'s docs say' \
       'Change nothing in the space but the task' 'leave each worktree on no branch' 'no Edit or Write tool' \
       'Commit nothing' 'Push nothing and open no pull request' 'WebSearch' 'WebFetch' 'ocnus linear read <card ID>'; do
     case $text in *"$want"*) ;; *) fail "sdlc-research does not say: $want" ;; esac
   done
   case $(printf '%s' "$text" | tr '[:upper:]' '[:lower:]') in
-    *'run no code'* | *'runs no code'*) fail "sdlc-research still says it runs no code" ;;
-  esac
-  profile=$(tr '\n' ' ' < "$REPO/agents/ocnus-research.md")
-  for want in "only in the worktrees of the card's task, never in a repo's own checkout" 'no Edit or Write tool'; do
-    case $profile in *"$want"*) ;; *) fail "the research profile does not say: $want" ;; esac
-  done
-  case $(printf '%s' "$profile" | tr '[:upper:]' '[:lower:]') in
-    *'run no code'*) fail "the research profile still says it runs no code" ;;
+    *'runs no code'*) fail "sdlc-research says it runs no code" ;;
   esac
 }
 
-# It writes each of its three sections with the command, below the card's
-# description: the Question, with what would count as an answer, the
-# Findings, which open with the answer or say that none was found and what
-# was tried, and the Notes, the raw material the Findings rest on.
-case_research_writes_its_sections_with_the_command() {
-  local text section want
+# It writes one Research section with the command, below the card's
+# description: the question as it took it, what it found, the material that
+# rests on, and a numbered list of the things worth doing, each part under a
+# ### heading, in that order, so that the open section holds no heading of
+# its own level. It makes no card: the things approved are the card's own
+# work, which define and plan write up.
+case_research_writes_one_research_section() {
+  local text want at last=0 part
   text=$(research_skill)
   [ -n "$text" ] || { fail "there is no skills/sdlc-research/SKILL.md"; return; }
-  for section in Question Findings Notes; do
-    case $text in
-      *"ocnus linear section <card ID> $section <<'EOF'"*) ;;
-      *) fail "sdlc-research does not show the command that writes the $section" ;;
-    esac
+  case $text in
+    *"ocnus linear section <card ID> Research <<'EOF'"$'\n''### Question'*) ;;
+    *) fail "sdlc-research does not show the command that writes the Research, its Question first" ;;
+  esac
+  for part in '### Question' '### Findings' '### Material' '### Worth doing'; do
+    at=$(awk -v p="$part" '$0 == p { print NR; exit }' "$REPO/skills/sdlc-research/SKILL.md")
+    [ -n "$at" ] || { fail "sdlc-research's Research has no part $part"; continue; }
+    [ "$at" -gt "$last" ] || fail "sdlc-research's Research has $part before the part that comes before it"
+    last=$at
   done
-  for want in '**An answer would:**' 'open with the answer' '**Answer:**' 'no answer was found' 'what you tried' \
-      'raw material' 'left as it is'; do
+  for want in '**An answer would:**' '**Answer:**' 'no answer was found' 'what you tried' 'raw material' \
+      '1. **<title>**: <what to do>. <why>.' 'numbered' 'Nothing worth doing' 'left as it is' 'make no card'; do
     case $text in *"$want"*) ;; *) fail "sdlc-research does not say: $want" ;; esac
+  done
+  for want in 'ocnus linear new' 'linear section <card ID> Question' 'linear section <card ID> Findings' \
+      'linear section <card ID> Notes' '--related'; do
+    case $text in *"$want"*) fail "sdlc-research still says: $want" ;; esac
   done
 }
 
-# Below the answer, the Findings propose the cards to build from it, under a
-# heading of their own, each numbered, with a title and what to change and
-# why, enough to write the card up from, or say that they propose none, and
-# why.
-case_research_proposes_cards_in_its_findings() {
-  local text want
-  text=$(research_skill)
-  [ -n "$text" ] || { fail "there is no skills/sdlc-research/SKILL.md"; return; }
-  for want in '### Proposed cards' '1. **<title>**: <what to change>. <why>.' 'a title' 'what to change' 'why' \
-      'numbered' 'write the card up from' 'No cards proposed'; do
-    case $text in *"$want"*) ;; *) fail "sdlc-research does not say: $want" ;; esac
-  done
-}
-
-# It always stops once, even when the Findings propose no card, with a
-# question task asks lists: which of the cards they propose to make, all of
-# them, some of them, by number, or none, or whether to look further, and
-# with none proposed, whether to close the card or look further. Looking
-# further writes each section again in its place, with --replace, and asks
-# again.
-case_research_always_asks_once() {
+# It always stops once, with a question task asks lists, whether the
+# breakdown approval is on or off: which of the things to do, all of them,
+# some of them, by number, or none, or whether to look further, and with
+# nothing worth doing, whether to close the card or look further. Looking
+# further writes the whole section again in its place, with --replace, and
+# asks again.
+case_research_always_asks_which_things_to_do() {
   local text want
   text=$(research_skill)
   [ -n "$text" ] || { fail "there is no skills/sdlc-research/SKILL.md"; return; }
@@ -115,60 +108,64 @@ case_research_always_asks_once() {
     *"ocnus task handoff <space> <card ID> <<'EOF'"$'\n'"step: research"$'\n'"status: needs-human"$'\n'*) ;;
     *) fail "sdlc-research does not show the needs-human block it stops with" ;;
   esac
-  for want in 'Always stop once' 'even when the Findings propose no card' \
-      'question: Which of the cards the Findings on <card ID> propose should I make before I close the card' \
-      'options: make all of them | make some of them, by number | make none of them | look further' \
-      'options: close it | look further' 'ask again' "ocnus linear section <card ID> Findings --replace <<'EOF'"; do
+  for want in 'Always stop once' 'whether the breakdown approval is on or off' \
+      'question: Which of the things worth doing on <card ID> should the card do' \
+      'options: all of them | some of them, by number | none of them | look further' \
+      'options: close it | look further' 'Then ask again, the same way' \
+      "ocnus linear section <card ID> Research --replace <<'EOF'"; do
     case $text in *"$want"*) ;; *) fail "sdlc-research does not say: $want" ;; esac
   done
 }
 
-# Once the human has chosen, it makes the cards they approved, and only
-# those, with linear new, each in the Backlog of the card's team and related
-# to the card, and never one an earlier session made. Then it writes the
-# Findings again, naming each card made by its ID, and saying of the rest
-# that they were not made. A card made but not related is never made again.
-# Its profile says it makes the cards the human approves too.
-case_research_makes_only_the_approved_cards() {
-  local text want row profile
+# Once the human has approved some of the things or all of them, it ends the
+# section with the approved list and the ones turned down, then hands off
+# done with define next, which ocnus takes only right after their answer.
+case_research_ends_the_section_with_the_approved_list() {
+  local text want
   text=$(research_skill)
   [ -n "$text" ] || { fail "there is no skills/sdlc-research/SKILL.md"; return; }
-  for want in "ocnus linear new <space> --team <the card's team> --related <card ID> '<title>' <<'EOF'" \
-      'Make each card the human approved, and only those' 'make no card but those the human approves' \
-      'never make one of those again' '1. **ABC-130 <title>**:' 'not made' \
-      "ocnus linear section <card ID> Findings --replace <<'EOF'"; do
+  for want in '### Approved' '### Turned down' 'Define and plan write the card up from the Approved list alone' \
+      'research answered' 'the `sdlc-define` skill, in this session'; do
     case $text in *"$want"*) ;; *) fail "sdlc-research does not say: $want" ;; esac
   done
-  case $text in *'Make no card, and leave'*) fail "sdlc-research still says it makes no card" ;; esac
-  row=$(grep -E '^\| `ocnus linear new` says it made the card' "$REPO/skills/sdlc-research/SKILL.md")
-  [ -n "$row" ] || { fail "sdlc-research has no row for a card made but not related to the card"; return; }
-  case $row in
-    *"Don't make it again"*'related'*'`flags`'*) ;;
-    *) fail "sdlc-research's row for a card made but not related does not say what to do: $row" ;;
+  case $text in
+    *"ocnus task handoff <space> <card ID> <<'EOF'"$'\n'"step: research"$'\n'"status: done"$'\n'"next: define"$'\n'*) ;;
+    *) fail "sdlc-research does not show the done block with next: define" ;;
   esac
-  profile=$(tr '\n' ' ' < "$REPO/agents/ocnus-research.md")
-  case $profile in *'make the cards the human approves'*) ;; *) fail "the research profile does not say it makes the cards the human approves" ;; esac
 }
 
-# Once the human closes the card, the step hands off done with merged next,
-# where a card ends, which moves the card to Done and puts its session away.
-case_research_closes_the_card_with_merged_next() {
+# When the human approves none of the things, or says to cancel the card,
+# the step hands off done with merged next and a closed line, where the card
+# ends, which moves it to Done, or Canceled, and puts its session away, its
+# research task with it.
+case_research_closes_the_card_when_none_is_approved() {
   local text
   text=$(research_skill)
   [ -n "$text" ] || { fail "there is no skills/sdlc-research/SKILL.md"; return; }
   case $text in
-    *"ocnus task handoff <space> <card ID> <<'EOF'"$'\n'"step: research"$'\n'"status: done"$'\n'"next: merged"$'\n'*) ;;
-    *) fail "sdlc-research does not show the done block with next: merged" ;;
+    *"ocnus task handoff <space> <card ID> <<'EOF'"$'\n'"step: research"$'\n'"status: done"$'\n'"next: merged"$'\n'*'closed: <done, or canceled'*) ;;
+    *) fail "sdlc-research does not show the done block with next: merged and its closed line" ;;
   esac
-  case $text in *'Done in Linear'*'tab closes'*) ;; *) fail "sdlc-research does not say the card goes to Done and its tab closes" ;; esac
+  case $text in *'Done in Linear'*'with only its Research section'*'research task is thrown away'*'tab closes'*) ;;
+    *) fail "sdlc-research does not say the card goes to Done with its Research alone, its task goes and its tab closes" ;; esac
 }
 
-# The write-up's first skill stops on a card typed research, which task new
-# writes up only when it could not read the card's type in Linear.
-case_define_stops_on_a_research_card() {
-  local row
-  row=$(grep -E '^\| The card is typed `research`' "$REPO/skills/sdlc-define/SKILL.md")
-  [ -n "$row" ] || { fail "sdlc-define has no row for a card typed research"; return; }
-  case $row in *'`failed`'*) ;; *) fail "sdlc-define does not stop with failed on a research card: $row" ;; esac
-  case $row in *'ocnus task new'*) ;; *) fail "sdlc-define does not say to start a research card with task new: $row" ;; esac
+# Define and plan write a researched card up from the things the human
+# approved alone, under ### Approved, and leave the Research as it is. Define
+# puts a type of its own in place of research, and stops on a card typed
+# research no more.
+case_define_and_plan_write_up_the_approved_list() {
+  local define plan want
+  define=$(tr '\n' ' ' < "$REPO/skills/sdlc-define/SKILL.md")
+  plan=$(tr '\n' ' ' < "$REPO/skills/sdlc-plan/SKILL.md")
+  for want in 'If the card has a Research section, it was researched' '`### Approved`' '`### Turned down`' \
+      'define the card from the Approved list alone' 'still typed `research`' 'Leave the Research section as it is'; do
+    case $define in *"$want"*) ;; *) fail "sdlc-define does not say: $want" ;; esac
+  done
+  for want in 'If the card has a Research section' 'Plan the things under `### Approved` alone' '`### Turned down`' \
+      'Leave the Research section as it is'; do
+    case $plan in *"$want"*) ;; *) fail "sdlc-plan does not say: $want" ;; esac
+  done
+  ! grep -qE '^\| The card is typed `research`' "$REPO/skills/sdlc-define/SKILL.md" ||
+    fail "sdlc-define still stops on a card typed research"
 }
