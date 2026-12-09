@@ -1492,19 +1492,57 @@ task_build() {
 # machine has recorded (stack_fields, in stack.sh).
 #
 # With --all in the space's place, it lists every space at once (ls_all).
-TASK_LS_USAGE='usage: ocnus task ls <space> [--json], or: ocnus task ls --all [--json]'
+# With --by-machine, it lists the open cards under the machine that holds
+# each instead of under their statuses (BY_MACHINE_DEF). It reads them from
+# the --json list, which gives each card's holder, so it asks Linear what
+# --json asks. --by-machine with --json is refused, since --json already
+# gives each card's holder.
+TASK_LS_USAGE='usage: ocnus task ls <space> [--json | --by-machine], or: ocnus task ls --all [--json | --by-machine]'
 task_ls() {
-  local name=${1:-} json=0 dir
+  local name=${1:-} json=0 dir list
   [ "$name" != --all ] || { shift; ls_all "$@"; return; }
   dir=$(space_dir "$name")
   case ${2:-} in
     --json) json=1 ;;
+    --by-machine) json=by-machine ;;
     '') ;;
     *) die "unknown option for task ls: $2" ;;
   esac
   [ "$#" -le 2 ] || die "$TASK_LS_USAGE"
+  if [ "$json" = by-machine ]; then
+    list=$(ls_space "$name" 1 0) || exit 1
+    printf '%s' "$list" | jq -r "$PLAIN_DEF$BY_MACHINE_DEF"'. as $list | [.statuses[].cards[]] | by_machine($list.machine)'
+    return
+  fi
   ls_space "$name" "$json" 0
 }
+
+# The open cards under the machine that holds each, as `task ls
+# --by-machine` lists them: by_machine($me) takes the cards, in the order
+# the plain list gives them, each with its holder as the --json list gives
+# it, and prints a group for each machine, under a heading with its count.
+# This machine, $me, comes first, marked as this machine, even with no card,
+# then the other machines that hold a card, by name, then the cards held by
+# no machine: those with no holder, and those a machine has released, whose
+# line says by which. A held card's line says the step of its latest
+# hand-off. A card with a space, as `task ls --all` gives it, has its line
+# start with the space's name. Every control character in Linear's text, and
+# in the names, becomes a space, as in the plain list: it is used after
+# PLAIN_DEF, which defines plain.
+BY_MACHINE_DEF='
+  def by_machine($me):
+    def held: .holder != null and (.holder.released | not);
+    def line: "  \(if .space == null then "" else "\(.space | plain)  " end)\(.id | plain)  \(.title | plain)"
+      + (if .holder == null then ""
+         elif .holder.released then "  (released by \(.holder.machine | plain) at \(.holder.step | plain))"
+         else "  (at \(.holder.step | plain))" end);
+    . as $cards
+    | ([$me | strings] + ([$cards[] | select(held) | .holder.machine] | unique | map(select(. != $me)))) as $machines
+    | ($machines[] as $m
+        | [$cards[] | select(held and .holder.machine == $m)] as $mine
+        | "\($m | plain)\(if $m == $me then ", this machine" else "" end) (\($mine | length))", ($mine[] | line)),
+      ([$cards[] | select(held | not)] as $none
+        | "Held by no machine (\($none | length))", ($none[] | line));'
 
 # The open cards of a space, as `task ls <space>` lists them, with --json or
 # without, or stop, as die does, saying why. With all 1, as `task ls --all`
@@ -1547,13 +1585,18 @@ ls_space() {
 # that cannot be listed, such as one with no team, is named with what `task
 # ls <space>` says for it, and the rest are listed. With --json, one line,
 # {"spaces":[…]}: each space's part is what `task ls <space> --json` prints,
-# with "space" put first in each card, or {"space","error"}. It exits 0 once
-# it has been through every space.
-#   ls_all [--json]
+# with "space" put first in each card, or {"space","error"}. With
+# --by-machine, every space's cards together under the machine that holds
+# each, as `task ls <space> --by-machine` lists them, each card's line
+# starting with its space, and after them a line for each space that could
+# not be listed, as without it. It exits 0 once it has been through every
+# space.
+#   ls_all [--json | --by-machine]
 ls_all() {
-  local json=0
+  local json=0 all
   case ${1:-} in
     --json) json=1 ;;
+    --by-machine) json=by-machine ;;
     '') ;;
     *) die "$TASK_LS_USAGE" ;;
   esac
@@ -1561,6 +1604,19 @@ ls_all() {
   command -v jq >/dev/null 2>&1 || die "jq is not installed, and ocnus needs it to ask Linear anything. Install it, then run this again."
   if [ -z "$(space_names)" ]; then
     if [ "$json" = 1 ]; then printf '{"spaces":[]}\n'; else say "$NO_SPACES"; fi
+    return 0
+  fi
+  if [ "$json" = by-machine ]; then
+    each_space ls_space 1 1
+    all=$(each_json '.statuses[].cards |= map({space: $space} + .)')
+    # This machine's name is the same in every space's part: the first that
+    # was listed gives it.
+    printf '%s' "$all" | jq -r "$PLAIN_DEF$BY_MACHINE_DEF"'
+      [.spaces[] | select(.error == null)] as $listed
+      | ([$listed[].machine | strings] | first) as $me
+      | ([$listed[].statuses[].cards[]] | by_machine($me)),
+        ([.spaces[] | select(.error != null)] | if length == 0 then empty else "",
+          (.[] | "Could not list the cards in \u0027\(.space | plain)\u0027: \(.error | plain)") end)'
     return 0
   fi
   each_space ls_space "$json" 1
@@ -1604,6 +1660,6 @@ cmd_task() {
     shells) shift; task_shells "$@" ;;
     handover) shift; task_handover "$@" ;;
     pickup) shift; task_pickup "$@" ;;
-    *) die "usage: ocnus task ls <space> [--json], or: ocnus task ls --all [--json], or: ocnus task new <space> <card> [--quick | --research] [--no-focus], or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task, or: ocnus task close <space> <card> [--write-up] --asked <question>, or: ocnus task resume <space> <card> [--no-focus] [--] [<message>], or: ocnus task restart <space> <card>, or: ocnus task shells <space> <card> [--json], or: ocnus task shells <space> <card> --end <pid>, or: ocnus task handover <space> <card>, or: ocnus task pickup <space> <card> [--take] [--no-focus], or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json], or: ocnus task report <space> [<period>] [--json], or: ocnus task report --all [<period>] [--json], or: ocnus task digest <space> [<day>] [--json], or: ocnus task digest --all [<day>] [--json], or: ocnus task findings <space> <repo>, or: ocnus task miss <space> <card> --at <repo>/<path>:<line> (--fix <card> | --revert <commit>), or: ocnus task replay <space> [<card>] [--json], or: ocnus task replay --all [<card>] [--json], or: ocnus task flags <space> [--json], or: ocnus task swept <space> <through>, or: ocnus task asks <space> [--json], or: ocnus task asks --all [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json], or: ocnus task stack <space> <card> [--json], or: ocnus task restack <space> <card> [--onto-default] (see: ocnus help)" ;;
+    *) die "usage: ocnus task ls <space> [--json | --by-machine], or: ocnus task ls --all [--json | --by-machine], or: ocnus task new <space> <card> [--quick | --research] [--no-focus], or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task, or: ocnus task close <space> <card> [--write-up] --asked <question>, or: ocnus task resume <space> <card> [--no-focus] [--] [<message>], or: ocnus task restart <space> <card>, or: ocnus task shells <space> <card> [--json], or: ocnus task shells <space> <card> --end <pid>, or: ocnus task handover <space> <card>, or: ocnus task pickup <space> <card> [--take] [--no-focus], or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json], or: ocnus task report <space> [<period>] [--json], or: ocnus task report --all [<period>] [--json], or: ocnus task digest <space> [<day>] [--json], or: ocnus task digest --all [<day>] [--json], or: ocnus task findings <space> <repo>, or: ocnus task miss <space> <card> --at <repo>/<path>:<line> (--fix <card> | --revert <commit>), or: ocnus task replay <space> [<card>] [--json], or: ocnus task replay --all [<card>] [--json], or: ocnus task flags <space> [--json], or: ocnus task swept <space> <through>, or: ocnus task asks <space> [--json], or: ocnus task asks --all [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json], or: ocnus task stack <space> <card> [--json], or: ocnus task restack <space> <card> [--onto-default] (see: ocnus help)" ;;
   esac
 }

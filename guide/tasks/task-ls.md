@@ -14,7 +14,26 @@ Each card names its parent there too, with its place among the parent's sub-issu
 A slice in a stack says there too which slice it is built on, whether its pull request is in a stack on GitHub, whether a change below is on its way up, and whether it can be merged now, from what this machine has recorded (see [Tasks: stacking slices](stacking-slices.md)).
 Each card says there too which machine holds it in Linear, or has released it there, with `holder`, and the list names this machine with `machine`, so that a card another machine has can be told from this machine's (see [Tasks: `task handover` and `task pickup`](task-handover.md)).
 
-With `--all` in the space's place, `ocnus task ls --all` lists every space's open cards at once, each card with its space, and names a space it cannot list, such as one with no team, with what `task ls` says for it alone (see [Tasks: every space at once](every-space-at-once.md)).
+With `--by-machine`, `ocnus task ls <space> --by-machine` lists the open cards under the machine that holds each in Linear instead of under their statuses, to show what each machine is doing now:
+
+```
+mac-a, this machine (1)
+  ABC-122  Export orders as CSV  (at review)
+mac-b (2)
+  ABC-125  Notify the customer of a new note  (at build)
+  ABC-127  Notes the customer sees  (at pr)
+Held by no machine (2)
+  ABC-119  Orders page filters  (released by mac-b at plan)
+  ABC-130  Search the orders
+```
+
+This machine comes first, marked as this machine, even when it holds no card, then the other machines that hold a card, by name, then the cards no machine holds.
+A card a machine has released is among those, and its line says which machine released it.
+A held card's line gives the step of its latest hand-off there, so it is only as fresh as that hand-off, and says nothing of whether the machine's agent is running now.
+Each group's heading gives how many cards it has, and the cards keep the order the list by status gives them.
+It reads each card's holder as `--json` does, so it asks Linear what `--json` asks, and it is refused with `--json`, which already gives each card's `holder`.
+
+With `--all` in the space's place, `ocnus task ls --all` lists every space's open cards at once, each card with its space, and names a space it cannot list, such as one with no team, with what `task ls` says for it alone, and `ocnus task ls --all --by-machine` lists every space's open cards together under the machine that holds each (see [Tasks: every space at once](every-space-at-once.md)).
 
 It asks Linear itself, with no agent running.
 `ocnus status` checks the saved key with Linear each time it runs: it says whose the key is when it works, notes when no key is saved or when the key could not be checked, and lists a key Linear rejects as a problem, which makes `status` exit non-zero.
