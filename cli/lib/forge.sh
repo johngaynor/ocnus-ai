@@ -12,8 +12,8 @@
 # of its own with a <forge>_<operation> for each: GitHub's, github.sh, on gh,
 # and GitLab's, gitlab.sh, on glab, which works on gitlab.com and on a
 # GitLab of your own, each repo's at the host in its origin. No caller asks
-# which forge it is on but for what GitLab cannot do yet, and the stack pass
-# asks only whether the forge makes stacks of pull requests (FORGE_STACKS).
+# which forge it is on, and the stack pass asks only whether the forge makes
+# stacks of pull requests (FORGE_STACKS).
 #
 # ocnus uses one forge for the whole install, never both at once: "forge" in
 # the settings file, github or gitlab, and github when the file leaves it out
@@ -299,9 +299,6 @@ forge_said() {
   fi
 }
 
-# What does not work on GitLab yet, for forge_show and forge_set.
-FORGE_GITLAB_NOT_YET="Task replay does not work on GitLab yet, and says so."
-
 # Say which forge ocnus works on: plain, for a person, or json, for programs,
 # as {"file":…,"forge":"github"}.
 forge_show() {
@@ -311,7 +308,6 @@ forge_show() {
     printf '{"file":"%s","forge":"%s"}\n' "$(json_str "$SETTINGS")" "$SET_FORGE"
   elif [ "$SET_FORGE" = gitlab ]; then
     say "The forge is GitLab: $(forge_said gitlab). Sign glab in with: glab auth login, and for a GitLab of your own: glab auth login --hostname <its host>"
-    say "$FORGE_GITLAB_NOT_YET"
     say "Go back to GitHub with: ocnus forge github"
   else
     say "The forge is GitHub: $(forge_said github)."
@@ -360,7 +356,6 @@ Switch once each has merged or been closed, and no stack is open."
   settings_write "$want" '.forge = $v' --arg v "$want" -- settings_value SET_FORGE
   if [ "$want" = gitlab ]; then
     say "The forge is GitLab now: $(forge_said gitlab). Sign glab in with: glab auth login, and for a GitLab of your own: glab auth login --hostname <its host>"
-    say "$FORGE_GITLAB_NOT_YET"
   else
     say "The forge is GitHub now: $(forge_said github)."
   fi

@@ -23,16 +23,19 @@ Each line is printed as its replay ends, since each is a model call.
 - **found**, with the grade, the file and the line of the finding that is the bug: the defect pass reported a finding in the miss's file within 5 lines of its line.
   The file counts whether the finding gives it from the repo's root or with the repo's name before it.
 - **missed**: the defect pass ran, and no finding of its report is within 5 lines of the miss.
-- **not replayed**, with why: the replay could not run, as for a miss recorded with no pull request, as a sliced card's is, a pull request GitHub says has not merged, or a defect pass that failed, which gives what Claude Code said.
+- **not replayed**, with why: the replay could not run, as for a miss recorded with no pull request, as a sliced card's is, a pull request the forge says has not merged, one the forge gives no merge commit for, or a defect pass that failed, which gives what Claude Code said.
 
 The last line says how many misses the defect pass found of those it replayed, and how many could not be replayed, which it counts apart.
 
 ## How each miss is replayed
 
-1. It asks GitHub, with `gh`, for the commit that merged the miss's pull request.
+1. It asks the forge for the commit that merged the miss's pull request.
+   On GitHub, it asks with `gh` for its merge commit.
+   On GitLab, it asks with `glab`, at the host of the merge request's link, for its merge commit, or for its squash commit when it has none, as in a repo that merges by fast-forward.
+   A merge request merged by fast-forward without a squash has neither, so it is not replayed, and says that GitLab gives no merge commit for it.
 2. It fetches that commit into the space's repo from its origin, when the repo does not have it yet, and makes a worktree of it, detached, in a folder of its own.
 3. It runs the defect pass there, the `ocnus-defects` subagent, as the review step starts it on a change's first round (see [Tasks: the review step](review-step.md)).
-   Its range is from the merge's first parent, the default branch as it was before, to the merge, so that it reads all the pull request merged.
+   Its range is from the merge's first parent, the default branch as it was before, to the merge, or the squash commit, so that it reads all the pull request merged.
    It is given the parts of the repo's `REVIEW.md` on how to judge what it finds, as that commit has them (see [Tasks: a repo's `REVIEW.md`](review-md.md)), and nothing of the miss, so that it does not look where it was told to.
 4. It removes the worktree and its folder, whatever happened, and on any exit too.
 
