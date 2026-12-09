@@ -1682,6 +1682,56 @@ and not:
 $want"
 }
 
+# The Machines side of the card list's toggle shows how many machines hold
+# an open card, which machines.js's machineCount() counts as machineRows()
+# makes their heads, so that the number is always as many heads as the view
+# has:
+#   - With the cards of case_card_list_lists_the_open_cards_by_machine, it
+#     is 3: mac-m, mac-b and mac-c. The card mac-b released and the cards
+#     with no holder are under No machine, which is not a machine.
+#   - With cards no machine holds, and with no cards at all, it is 0.
+#   - On the Dashboard, a machine that holds cards in two spaces counts
+#     once: two spaces' cards that mac-a and mac-b each hold in both give 2,
+#     not 4.
+#   - The cards given are left as they were.
+case_card_list_counts_the_machines_that_hold_cards() {
+  local out want
+  out=$(machines_js '
+    const held = (machine, released = false) => ({ machine, released, at: "2026-12-09T08:00:00.000Z", step: "build" });
+    const cards = [
+      { id: "LAB-3", title: "Mine, low", holder: held("mac-m") },
+      { id: "LAB-7", title: "On b", holder: held("mac-b") },
+      { id: "LAB-12", title: "Mine, high", holder: held("mac-m") },
+      { id: "LAB-9", title: "On c", holder: held("mac-c") },
+      { id: "LAB-5", title: "Released by b", holder: held("mac-b", true) },
+      { id: "LAB-10", title: "No holder", holder: null },
+      { id: "LAB-2", title: "Never held" },
+    ];
+    const kept = JSON.stringify(cards);
+    const heads = machineRows(cards, "mac-m", (k) => ({ id: k.id })).filter((r) => r.head).length;
+    console.log("space:", machineCount(cards), "heads:", heads);
+    console.log("no machine:", machineCount([
+      { id: "LAB-5", holder: held("mac-b", true) }, { id: "LAB-10", holder: null }, { id: "LAB-2" }]));
+    console.log("none:", machineCount([]), machineCount(undefined));
+    console.log("dashboard:", machineCount([
+      { space: "shop", id: "SHOP-2", holder: held("mac-a") },
+      { space: "shop", id: "SHOP-6", holder: held("mac-b") },
+      { space: "shop", id: "SHOP-4", holder: null },
+      { space: "site", id: "WEB-7", holder: held("mac-a") },
+      { space: "site", id: "WEB-9", holder: held("mac-b") },
+    ]));
+    console.log("left as they were:", JSON.stringify(cards) === kept);') || { fail "$out"; return; }
+  want='space: 3 heads: 3
+no machine: 0
+none: 0 0
+dashboard: 2
+left as they were: true'
+  [ "$out" = "$want" ] || fail "machines.js did not count the machines that hold an open card as it should. It gave:
+$out
+and not:
+$want"
+}
+
 # The card list draws what `ocnus task ls <space> --json` and `ocnus task
 # log <space> --json` give for the space that is showing, joined by card ID,
 # and holds no rules of its own: outside the sample `herdr-app check` draws,
@@ -1734,7 +1784,8 @@ $want"
 # space's rows under its name with the space's own name for Start, Close and
 # the click, and with no row drawn selected. Start runs task new with
 # --no-focus there, so that Herdr keeps showing the Dashboard. The toggle's
-# counts are the sums. Its sample, which `herdr-app check` draws, has the
+# counts for Agents and Linear are the sums, and Machines counts each machine
+# once. Its sample, which `herdr-app check` draws, has the
 # Dashboard with two spaces and one whose cards could not be listed.
 #
 # A click on a running card's row, or on a running parent's, runs
@@ -2144,11 +2195,17 @@ case_card_list_mod_asks_ocnus() {
   case $part in *'rows.push({ loose: true, text: "No parent card" });'*) ;;
     *) fail "linearRows() does not give its line for the cards with no parent its text" ;;
   esac
-  # Machines: a third view, on the toggle with its count of open cards, whose
-  # rows machines.js puts under the machine that holds each card
+  # Machines: a third view, on the toggle with its count of the machines that
+  # hold an open card, as machines.js counts them
+  # (case_card_list_counts_the_machines_that_hold_cards), known only when the
+  # cards were read, as Linear's count is, whose rows machines.js puts under
+  # the machine that holds each card
   # (case_card_list_lists_the_open_cards_by_machine), each drawn as Linear
   # draws it. On the Dashboard it is one list of every space's cards, each row
-  # with its space, drawn before its ID, and acting in that space.
+  # with its space, drawn before its ID, and acting in that space, and its
+  # count is no sum: machineCount() counts every listed space's cards at
+  # once, so that a machine counts once, and it stays null when no space's
+  # count is known. Agents and Linear are the sums of the spaces' counts.
   grep -qF 'machines: "every open card · by machine"' "$f" || fail "VIEWS has no Machines view"
   case $(mod_method "$code" 'header(view, counts, query, t)') in
     *'.child(side("linear", "Linear", counts.linear))'*'.child(side("machines", "Machines", counts.machines)))'*) ;;
@@ -2160,14 +2217,17 @@ case_card_list_mod_asks_ocnus() {
     case $part in *"$want"*) ;; *) fail "machinesRows() does not have: $want" ;; esac
   done
   case $(printf '%s\n' "$code" | awk '/^function shape\(/{ on = 1 } on { print } on && /^}$/{ exit }') in
-    *'counts.linear = counts.machines = cards.length;'*'machinesRows(cards, () => log, '*) ;;
-    *) fail "shape() does not give Machines every open card, and count them on the toggle" ;;
+    *'if (got?.statuses) {'*'counts.linear = cards.length;'*'counts.machines = machineCount(cards);'*'}'*'machinesRows(cards, () => log, '*) ;;
+    *) fail "shape() does not give Machines every open card, and count the machines that hold them on the toggle, once the cards are read" ;;
   esac
   part=$(printf '%s\n' "$code" | awk '/^function board\(/{ on = 1 } on { print } on && /^}$/{ exit }')
-  for want in 'for (const name of ["agents", "linear", "machines"]) {' 'cards.push({ ...k, space: s.space })' \
+  for want in 'for (const name of ["agents", "linear"]) {' 'const counted = each.filter((s) => s.counts.machines !== null);' \
+    'if (counted.length) counts.machines = machineCount(counted.flatMap((s) => openCards(mine(got, s.space))));' \
+    'const counts = { agents: null, linear: null, machines: null };' 'cards.push({ ...k, space: s.space })' \
     'machinesRows(cards, (k) => logs.get(k.space), me)' '{ note: `${s.space}: ${s.linear.line}`, error: true }'; do
     case $part in *"$want"*) ;; *) fail "board() does not have: $want" ;; esac
   done
+  case $part in *'"machines"]'*) fail "board() adds up the spaces' counts of machines, which counts a machine once for each space" ;; esac
   part=$(mod_method "$code" 'items(rows, view, space, opened, starting, t)')
   for want in 'if (r.loose) return' '.child(r.text);' 'if (r.machine) return this.machineHead(' 'const at = r.space ?? space;' \
     'this.row(r, `${view}-${at}-${r.id}`, at, open(r.id), starting, view !== "agents", t)'; do

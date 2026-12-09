@@ -10,11 +10,14 @@
 // followed by the cards it holds, and then the line No machine, followed by
 // the rest: the cards a machine has released, and those no machine holds.
 // The cards under a head, and under the line, come by ID, the highest number
-// first, as Linear's cards with no parent do.
+// first, as Linear's cards with no parent do. The Machines side of the
+// toggle shows how many machines hold a card, as many as the view has heads,
+// without No machine, which is not a machine.
 //
 // On the Dashboard, the cards are every space's, each with its space, so
 // that a machine's cards from every space come together under its head. Two
 // cards of one ID, in two spaces, come in the order of their spaces' names.
+// A machine that holds cards in two spaces has one head, and counts once.
 
 // A card ID's team key and number.
 function idParts(id) {
@@ -39,6 +42,15 @@ function cardOrder(a, b) {
 export function holderOf(k) {
   const h = k?.holder;
   return h && typeof h.machine === "string" && h.machine !== "" && h.released !== true ? h.machine : null;
+}
+
+// How many machines hold one of the open cards `cards`, as `task ls` lists
+// them: as many as machineRows() gives heads for, each machine once,
+// whatever space its cards are in, and 0 when no machine holds one. The
+// cards given are left as they are.
+export function machineCount(cards) {
+  const list = (Array.isArray(cards) ? cards : []).filter((k) => typeof k?.id === "string");
+  return new Set(list.map(holderOf).filter((m) => m !== null)).size;
 }
 
 // Machines' rows, from the open cards `cards`, as `task ls` lists them, each
