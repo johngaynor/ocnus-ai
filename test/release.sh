@@ -215,52 +215,8 @@ case_next_is_not_moved_when_the_registry_cannot_be_asked() {
 # never be published under it. A case here that fails after an edit to
 # publish.yml is asking whether the edit was meant.
 
-# The workflow without its comment lines.
-workflow_code() { grep -v '^[[:space:]]*#' "$WORKFLOW"; }
-
-# The top-level block that starts with the line $1, up to the next one.
-workflow_block() {
-  workflow_code | awk -v key="$1" '
-    $0 == key { on = 1; print; next }
-    on && /^[^[:space:]]/ { exit }
-    on && NF'
-}
-
-# The lines of the step named $1, without their indentation.
-workflow_step() {
-  workflow_code | awk -v name="      - name: $1" '
-    $0 == name { on = 1; print; next }
-    on && /^      - / { exit }
-    on' | sed 's/^[[:space:]]*//'
-}
-
-# The lines of the job named $1, from `  $1:` to the next job.
-workflow_job() {
-  workflow_code | awk -v name="  $1:" '
-    $0 == name { on = 1; print; next }
-    on && /^  [^[:space:]]/ { exit }
-    on && /^[^[:space:]]/ { exit }
-    on'
-}
-
-# Fail unless the step named $1 has each of the other arguments as a whole line.
-step_has() {
-  local step=$1 line
-  shift
-  for line in "$@"; do
-    grep -qxF -- "$line" <<<"$(workflow_step "$step")" ||
-      fail "the step '$step' has no line: $line"
-  done
-}
-
-# Fail unless, in the step named $1, the line $2 comes before the line $3.
-step_runs_before() {
-  local first second
-  first=$(workflow_step "$1" | grep -nxF -- "$2" | head -n 1 | cut -d: -f1)
-  second=$(workflow_step "$1" | grep -nxF -- "$3" | head -n 1 | cut -d: -f1)
-  [ -n "$first" ] && [ -n "$second" ] && [ "$first" -lt "$second" ] ||
-    fail "in the step '$1', '$2' does not come before '$3'"
-}
+# The helpers that read the workflow's text, workflow_code and the rest,
+# are in test/helpers/workflow.sh, and read $WORKFLOW, set above.
 
 case_publish_workflow_publishes_in_two_places_only() {
   local want='run: npm publish --access public
@@ -295,18 +251,19 @@ case_publish_workflow_fetches_history_and_tags() {
     fail "the publish job's checkout does not set fetch-depth: 0"
 }
 
-# The tests run in a job of their own, which cannot sign in to npm, and the
-# publish job starts only when that job has passed. So nothing the tests run
-# holds the publishing identity, now that they run on every merge.
-case_publish_workflow_publishes_only_after_the_tests_pass() {
-  grep -qx '      - run: npm test' <<<"$(workflow_job test)" ||
-    fail "the test job does not run npm test"
-  ! grep -q 'id-token' <<<"$(workflow_job test)" ||
-    fail "the test job can sign in to npm"
-  grep -qx '    needs: test' <<<"$(workflow_job publish)" ||
-    fail "the publish job does not wait for the test job"
-  ! grep -q 'npm test' <<<"$(workflow_job publish)" ||
-    fail "the publish job runs the tests itself"
+# The workflow tests nothing itself: what a pull request lands on main has
+# passed its tests check on a branch up to date with main, which the ruleset
+# in .github/rulesets/main.json requires (test/pr-checks.sh). A commit the
+# admin pushes straight to main goes past the ruleset untested, so the admin
+# runs the tests before a release's version commit, as guide/releasing.md
+# says. So the publish job is its only job, and it waits
+# for nothing.
+case_publish_workflow_runs_no_tests_of_its_own() {
+  [ "$(workflow_block jobs: | grep -E '^  [^[:space:]]')" = '  publish:' ] ||
+    fail "the workflow has other jobs than publish: $(workflow_block jobs: | grep -E '^  [^[:space:]]')"
+  ! grep -q 'npm test' <<<"$(workflow_code)" || fail "the workflow runs npm test"
+  ! grep -qE '^[[:space:]]+needs:' <<<"$(workflow_job publish)" ||
+    fail "the publish job waits for another job"
 }
 
 case_publish_workflow_releases_only_a_stable_tagged_version() {

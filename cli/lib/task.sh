@@ -77,13 +77,16 @@ PROFILE_MCP=$REPO/agents/linear-mcp.json
 # asks.sh), which lets the human see a prompt with `task asks` and answer it
 # with `task answer`, and, on a machine with perl, the rules hook
 # (rule_hooks, in rules.sh), which denies merging, turning on auto-merge and
-# reading ocnus's env file, and the turn hooks (turn_hooks, in turns.sh),
-# which tell `task close` when the agent's turn has ended. While recording is
-# on, it has the hooks that mark the time of the agent of that card's phase
-# too (host_hooks, in host.sh), the permission, rules and turn hooks beside
-# theirs; when they cannot be given, the agent starts without them. They are
-# put together with jq, which those hooks need anyway; the rest needs no jq,
-# so an agent starts on a machine that has none (hooks_join).
+# reading ocnus's env file, the turn hooks (turn_hooks, in turns.sh), which
+# tell `task close` when the agent's turn has ended, and the subagent hooks
+# (subagent_hooks, in subagents.sh), which tell `task log` when the agent
+# has ended its turn to wait on a subagent it runs in the background. While
+# recording is on, it has the hooks that mark the time of the agent of that
+# card's phase too (host_hooks, in host.sh), the permission, rules, turn and
+# subagent hooks beside theirs; when they cannot be given, the agent starts
+# without them. They are put together with jq, which those hooks need
+# anyway; the rest needs no jq, so an agent starts on a machine that has
+# none (hooks_join).
 #
 # The object also puts the session on the account billing names, and gives it
 # the statusLine that goes with it (account_args, below). The profile's model
@@ -92,7 +95,7 @@ PROFILE_MCP=$REPO/agents/linear-mcp.json
 #   $3 the space     $4 the card   $5 the phase, write-up or build
 PROFILE_ARGS=() AGENT_ENV=()
 profile_args() {
-  local profile=$1 settings=$2 hooks ask rule turn more both
+  local profile=$1 settings=$2 hooks ask rule turn sub more both
   PROFILE_ARGS=() AGENT_ENV=()
   [ "${HARNESS##*/}" = claude ] || return 0
   [ -f "$AGENTS_HOME/$profile.md" ] ||
@@ -105,26 +108,28 @@ profile_args() {
   ask=$(ask_hooks "$3" "$4") || ask=''
   rule=$(rule_hooks) || rule=''
   turn=$(turn_hooks "$3" "$4" "$5") || turn=''
+  sub=$(subagent_hooks "$3" "$4" "$5") || sub=''
   hooks=$(host_hooks "$3" "$4" "$5") || hooks=''
   # Each event's hooks go after the ones the recording gives it, in the
-  # order ask, rule and turn give them.
+  # order ask, rule, turn and sub give them.
   if [ -n "$hooks" ] && both=$(jq -c --argjson ask "${ask:-null}" --argjson rule "${rule:-null}" \
-      --argjson turn "${turn:-null}" --argjson more "$more" '
-      reduce ($ask, $rule, $turn | select(. != null) | .hooks | to_entries[]) as $e (.; .hooks[$e.key] += $e.value)
+      --argjson turn "${turn:-null}" --argjson sub "${sub:-null}" --argjson more "$more" '
+      reduce ($ask, $rule, $turn, $sub | select(. != null) | .hooks | to_entries[]) as $e (.; .hooks[$e.key] += $e.value)
       + $more' <<< "$hooks" 2>/dev/null) && [ -n "$both" ]; then
     hooks=$both
   else
-    hooks=$(hooks_join "$ask" "$rule" "$turn")
+    hooks=$(hooks_join "$ask" "$rule" "$turn" "$sub")
     if [ -n "$hooks" ]; then hooks="{\"hooks\":{$hooks},${more#\{}"; else hooks=$more; fi
   fi
   PROFILE_ARGS+=("--settings=$hooks")
 }
 
 # Join the hooks of the objects given, each one line, {"hooks":{...}}, as
-# ask_hooks, rule_hooks and turn_hooks print them, without jq, into what goes
-# inside one hooks object: each event once, in the order the objects first
-# give it, with the groups each object gives it one after another, as the
-# rules hook's and the turn hooks' PreToolUse. An empty one gives nothing.
+# ask_hooks, rule_hooks, turn_hooks and subagent_hooks print them, without
+# jq, into what goes inside one hooks object: each event once, in the order
+# the objects first give it, with the groups each object gives it one after
+# another, as the rules hook's and the turn hooks' PreToolUse. An empty one
+# gives nothing.
 # It finds where an event's list of groups ends by the `],"` after it, which
 # no string in such an object holds, since json_str puts a \ before each "
 # in one, and no group either, since each group ends with its list of hooks,
@@ -1677,6 +1682,6 @@ cmd_task() {
     shells) shift; task_shells "$@" ;;
     handover) shift; task_handover "$@" ;;
     pickup) shift; task_pickup "$@" ;;
-    *) die "usage: ocnus task ls <space> [--json | --by-machine], or: ocnus task ls --all [--json | --by-machine], or: ocnus task new <space> <card> [--quick | --research] [--no-focus], or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task, or: ocnus task close <space> <card> [--write-up] --asked <question>, or: ocnus task resume <space> <card> [--no-focus] [--] [<message>], or: ocnus task restart <space> <card>, or: ocnus task shells <space> <card> [--json], or: ocnus task shells <space> <card> --end <pid>, or: ocnus task handover <space> <card>, or: ocnus task handover <space> <card> --check [--json], or: ocnus task handover <space> --check [--json], or: ocnus task handover --all --check [--json], or: ocnus task pickup <space> <card> [--take] [--no-focus], or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json], or: ocnus task report <space> [<period>] [--json], or: ocnus task report --all [<period>] [--json], or: ocnus task digest <space> [<day>] [--json], or: ocnus task digest --all [<day>] [--json], or: ocnus task findings <space> <repo>, or: ocnus task miss <space> <card> --at <repo>/<path>:<line> (--fix <card> | --revert <commit>), or: ocnus task replay <space> [<card>] [--json], or: ocnus task replay --all [<card>] [--json], or: ocnus task flags <space> [--json], or: ocnus task swept <space> <through>, or: ocnus task asks <space> [--json], or: ocnus task asks --all [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json], or: ocnus task stack <space> <card> [--json], or: ocnus task restack <space> <card> [--onto-default] (see: ocnus help)" ;;
+    *) die "usage: ocnus task ls <space> [--json | --by-machine], or: ocnus task ls --all [--json | --by-machine], or: ocnus task new <space> <card> [--quick | --research] [--no-focus], or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task, or: ocnus task close <space> <card> [--write-up] --asked <question>, or: ocnus task resume <space> <card> [--no-focus] [--] [<message>], or: ocnus task restart <space> <card>, or: ocnus task shells <space> <card> [--json], or: ocnus task shells <space> <card> --end <pid>, or: ocnus task handover <space> <card> [--tell-agent], or: ocnus task handover <space> <card> --check [--json], or: ocnus task handover <space> --check [--json], or: ocnus task handover --all --check [--json], or: ocnus task pickup <space> <card> [--take] [--no-focus], or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json], or: ocnus task report <space> [<period>] [--json], or: ocnus task report --all [<period>] [--json], or: ocnus task digest <space> [<day>] [--json], or: ocnus task digest --all [<day>] [--json], or: ocnus task findings <space> <repo>, or: ocnus task miss <space> <card> --at <repo>/<path>:<line> (--fix <card> | --revert <commit>), or: ocnus task replay <space> [<card>] [--json], or: ocnus task replay --all [<card>] [--json], or: ocnus task flags <space> [--json], or: ocnus task swept <space> <through>, or: ocnus task asks <space> [--json], or: ocnus task asks --all [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json], or: ocnus task stack <space> <card> [--json], or: ocnus task restack <space> <card> [--onto-default] (see: ocnus help)" ;;
   esac
 }

@@ -88,6 +88,11 @@ That shows in place of where the card stands, and as the last line of the card's
 It is read from herdr-core each time and never stored, so it shows with the Herdr app closed too.
 See [herdr/guide/hand-offs/stuck-agents.md](../../herdr/guide/hand-offs/stuck-agents.md).
 
+It also says when a card's agent has ended its turn to wait on subagents it runs in the background, such as the review step's defect pass, with their types and how long they have run, as `running ocnus-defects  for 3m 05s`.
+Such a card is not stuck: it only waits, and its `--json` agent has the state `delegating`.
+The card list shows it as Delegating, with that label under its title.
+See [Tasks: the subagent hooks](subagents.md).
+
 It also marks a card whose agent is out of date: an agent in its tab, working, waiting on you, idle, done or with an error, whose session started before its phase's profile last changed, as after an `ocnus update` that changed what the profile gives an agent.
 Such an agent keeps the tools its profile gave it as it started, so it may not be able to do what its skills say now.
 The list says `, out of date` after where the card stands, and the card's own log ends with a line that names the profile and the command that starts the card's session afresh on the profile as it is now:

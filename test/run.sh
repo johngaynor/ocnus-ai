@@ -41,6 +41,18 @@
 # unsets the setting, so that no case, nor any run a case starts, writes to
 # the file.
 #
+# A run can be one shard of the cases, so that several machines, such as the
+# jobs of the pull request check (.github/workflows/tests.yml), each run a
+# part of them side by side. OCNUS_TEST_SHARD=<i>/<n> runs the i-th of n
+# shards: of the cases the run would run, numbered in its order, those whose
+# number is i, i+n, i+2n and so on. So the n shards together run each case
+# once, a large area's cases go to every shard, and a new area or case needs
+# no change to how the shards are cut. A shard counts and shows only its own
+# cases. The run refuses a value that names no shard, i and n whole numbers
+# with i from 1 to n, before any case runs, with exit 2, as it refuses a bad
+# OCNUS_TEST_JOBS. Each case's setup unsets the setting, so that no run a
+# case starts is a shard.
+#
 # The test runs going on a machine share its
 # processors: together they run one case per processor. A run alone runs one
 # per processor, and while others are going each takes no more than its fair
@@ -333,6 +345,25 @@ else
   JOBS=$CPUS MODE=share
 fi
 
+# SHARD and SHARDS: this run is the SHARD-th of SHARDS shards of the cases,
+# or 1 of 1, the whole run, when OCNUS_TEST_SHARD is not set. A value longer
+# than ten characters is refused too, so that bash can compare the numbers.
+SHARD=1 SHARDS=1
+if [ -n "${OCNUS_TEST_SHARD:-}" ]; then
+  case $OCNUS_TEST_SHARD in
+    */*) SHARD=${OCNUS_TEST_SHARD%%/*} SHARDS=${OCNUS_TEST_SHARD#*/} ;;
+    *) SHARD= SHARDS= ;;
+  esac
+  case $SHARD/$SHARDS in
+    /* | */ | *[!0123456789/]* | 0* | */0* | */*/* | ???????????*) SHARD= ;;
+    *) [ "$SHARD" -le "$SHARDS" ] || SHARD= ;;
+  esac
+  if [ -z "$SHARD" ]; then
+    echo "OCNUS_TEST_SHARD is which shard of the cases this run runs: <i>/<n>, the i-th of n, whole numbers with i from 1 to n (it is '$OCNUS_TEST_SHARD')" >&2
+    exit 2
+  fi
+fi
+
 # TIMES is the file each case's times are written to, when the run is asked
 # for them. It is emptied now, so that a file the run cannot write is refused
 # before any case runs.
@@ -462,9 +493,15 @@ awk -v areas="$*" -v known="$OUT/known" -v functions="$OUT/functions/" '
   }' "${files[@]}" "$HERE"/*.sh "$HERE"/*/*.sh > "$OUT/cases" || exit 1
 # The list is one case per line: its number, its area, its name. The areas
 # go in the order named, and each area's cases in the order of their names.
+# A shard keeps the cases whose number is its own, of those numbers: SHARD,
+# SHARD + SHARDS, and so on.
 LC_ALL=C sort -k1,1n -k3,3 -o "$OUT/cases" "$OUT/cases"
 n=0
-while read -r _ area c; do n=$((n + 1)); echo "$n $area $c"; done < "$OUT/cases" > "$OUT/list"
+while read -r _ area c; do
+  n=$((n + 1))
+  [ $(((n - 1) % SHARDS)) = $((SHARD - 1)) ] || continue
+  echo "$n $area $c"
+done < "$OUT/cases" > "$OUT/list"
 
 # This run's entry in the pool, numbered after every run in it. A run that
 # waits its turn is a wait entry until its turn comes.
@@ -524,8 +561,13 @@ if [ "$QUEUE" = 1 ] && [ -n "$ENTRY" ]; then
   if mv -f "$ENTRY" "$turn" 2>/dev/null; then ENTRY=$turn; fi
 fi
 
-xargs -P "$JOBS" -L 1 "$HERE/run.sh" --worker "$OUT" "$$" "$CPUS" < "$OUT/list" &
-xpid=$!
+# A shard can hold no cases, and GNU xargs, unlike macOS's, runs its command
+# once on no input, which would start a worker with no case: so with no case
+# to run, no xargs is started.
+if [ -s "$OUT/list" ]; then
+  xargs -P "$JOBS" -L 1 "$HERE/run.sh" --worker "$OUT" "$$" "$CPUS" < "$OUT/list" &
+  xpid=$!
+fi
 
 # timed <number> <passed|failed> <area> <case>: add the case's line to the
 # times file: the wall, user and sys times its worker left, or - for each when
@@ -565,7 +607,7 @@ while read -r n area c; do
   [ -z "$TIMES" ] || timed "$n" failed "$area" "$c"
 done < "$OUT/list"
 waiting=
-wait "$xpid" 2>/dev/null
+[ -z "$xpid" ] || wait "$xpid" 2>/dev/null
 
 # The run's one copy of what setup links into every case's folder is read by
 # every case, so a case that changed it may have changed what the others saw.

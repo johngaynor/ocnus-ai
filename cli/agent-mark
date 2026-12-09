@@ -1,0 +1,92 @@
+#!/usr/bin/env perl
+# The subagents an ocnus agent runs, and where its own turn is, for `task
+# log` (cli/lib/subagents.sh). Claude Code runs it from the subagent hooks
+# that every agent `task new`, `task build`, `task resume` and `task restart`
+# start is given (subagent_hooks):
+#   agent-mark <go|stop|start|end|clear> <folder>
+# The folder is the card's for its phase, subagents/<space>/<card>.<phase> in
+# ocnus's folder. Each file it writes is one line, with the time in whole
+# seconds since 1970 and the herdr-core terminal the agent runs in, from
+# HC_TERMINAL_ID:
+#   go     the folder's turn file, "go <time> <terminal>", as a session
+#          starts or is continued and as the agent takes a prompt
+#   stop   the turn file, "stop <time> <terminal>", as the agent's own turn
+#          ends, or ends on an error
+#   start  agent.<id>, "<type> <time> <terminal>", as a subagent starts
+#   end    removes agent.<id>, as that subagent ends
+#   clear  removes every agent.<id>, as a session starts or is continued,
+#          since no subagent of an earlier session runs on in it
+# The turn file is the agent's own turn alone: Claude Code fires no
+# UserPromptSubmit or Stop for a subagent, which has SubagentStart and
+# SubagentStop instead, so a background subagent's work leaves it as the
+# agent left it. The terminal is left out when HC_TERMINAL_ID is not set, or
+# holds anything but the letters, digits and . _ / - of a terminal's address.
+# Any other word is not written. It writes a file beside the one it writes,
+# whose name starts with a dot, then renames it over that one, so that a
+# reader never finds one half written, and only while the folder is there,
+# so that once it is gone nothing makes it again.
+#
+# It reads its stdin only for start and end, from SubagentStart and
+# SubagentStop, whose input holds no prompt, and keeps only two values of
+# it: agent_id, which names the file, and only when it is letters, digits,
+# _ and - alone, and agent_type, the subagent's type, such as ocnus-defects,
+# or subagent when it holds anything but letters, digits, . _ : and -. For
+# go, stop and clear it never reads it, where Claude Code gives a hook the
+# prompt or the reply, so none of it can reach a file. It prints nothing,
+# since what a SessionStart or UserPromptSubmit hook prints goes into the
+# agent's context, and it always exits 0, so that a hook never stops the
+# agent.
+use strict;
+use warnings;
+
+open STDERR, '>', '/dev/null';
+open STDOUT, '>', '/dev/null';
+
+# Write the line given as the file named in the folder given, by a rename.
+sub put {
+  my ($dir, $name, $line) = @_;
+  my $new = "$dir/.new.$$";
+  if (open(my $out, '>', $new)) {
+    my $ok = print $out "$line\n";
+    $ok = close($out) && $ok;
+    unlink $new unless $ok && rename($new, "$dir/$name");
+  }
+}
+
+eval {
+  my ($mark, $dir) = @ARGV;
+  if (defined $mark && defined $dir && $mark =~ /\A(?:go|stop|start|end|clear)\z/ && -d $dir) {
+    my $terminal = $ENV{HC_TERMINAL_ID};
+    $terminal = '' unless defined $terminal && $terminal =~ m{\A[A-Za-z0-9._/-]{1,64}\z};
+    my $at = time() . ($terminal eq '' ? '' : " $terminal");
+    if ($mark eq 'go' || $mark eq 'stop') {
+      open STDIN, '<', '/dev/null';
+      put($dir, 'turn', "$mark $at");
+    } elsif ($mark eq 'clear') {
+      open STDIN, '<', '/dev/null';
+      if (opendir(my $dh, $dir)) {
+        for my $f (readdir $dh) {
+          unlink "$dir/$1" if $f =~ /\A(agent\.[A-Za-z0-9_-]{1,128})\z/;
+        }
+        closedir $dh;
+      }
+    } else {
+      require JSON::PP;
+      my $text = do { local $/; <STDIN> };
+      my $in = JSON::PP->new->decode(defined $text ? $text : '');
+      my $id = ref $in eq 'HASH' ? $in->{agent_id} : undef;
+      if (defined $id && !ref $id && $id =~ /\A([A-Za-z0-9_-]{1,128})\z/) {
+        my $file = "agent.$1";
+        if ($mark eq 'start') {
+          my $type = $in->{agent_type};
+          $type = 'subagent' unless defined $type && !ref $type && $type =~ /\A[A-Za-z0-9._:-]{1,64}\z/;
+          put($dir, $file, "$type $at");
+        } else {
+          unlink "$dir/$file";
+        }
+      }
+    }
+  }
+  1;
+};
+exit 0;

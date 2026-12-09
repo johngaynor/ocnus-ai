@@ -603,6 +603,75 @@ case_log_gives_each_card_its_word() {
   herdr_tabs 1:t5;               word_is 'failed, its tab closed' 'Stuck stuck 0'
 }
 
+# A running card whose agent has ended its turn to wait on a subagent it
+# runs in the background is Delegating: in Working's colour, its mark, and at
+# Working's place in the order of need, 3, with its agent's label as the
+# label its row shows under its title. The counts mark it working, and its
+# row has no Close, as a Working card's has none. Before this change it was
+# Working, with no label.
+case_log_words_an_agent_that_waits_on_its_subagent() {
+  reviewing
+  sub_turn build stop t1 30
+  sub_runs build a1 ocnus-defects t1 180
+  word_is 'a subagent runs, its turn ended' 'Delegating working 3'
+  j_is "$CARD | .agent.state" delegating
+  j_is "$CARD | .label" 'running ocnus-defects'
+  counts_are 'a subagent runs, its turn ended' 'review 1 [working]'
+  can_close 'a subagent runs, its turn ended' false
+  # In the write-up phase, from the write-up phase's folder.
+  q 'delete from handoffs'
+  put 2026-01-01T10:00:00Z define done plan
+  latest_ago 60
+  herdr_tabs ABC-122:t1
+  hc_term t1 working
+  word_is "a subagent runs in the build phase's folder alone" 'Working working 3'
+  sub_turn write-up stop t1 30
+  sub_runs write-up a2 Explore t1 40
+  word_is 'a subagent runs at plan, its turn ended' 'Delegating working 3'
+  j_is "$CARD | .agent.label" 'running Explore'
+}
+
+# Once no subagent runs, or those recorded were started by a session that
+# no longer runs, the card shows as it did before this change: Working while
+# its agent carries on, and Stuck once its turn has ended without a
+# hand-off. So does one whose records are another terminal's, or whose stop
+# is older than the card's latest hand-off or than when hc says the
+# terminal's status last changed.
+case_log_shows_a_card_whose_subagents_have_ended_as_today() {
+  reviewing
+  sub_turn build stop t1 30
+  word_is 'no subagent recorded, its agent working' 'Working working 3'
+  j_is "$CARD | .agent" null
+  j_is "$CARD | .label" null
+  hc_term t1 idle
+  word_is 'no subagent recorded, its turn ended' 'Stuck stuck 0'
+  j_is "$CARD | .agent.state" stopped
+  hc_term t1 working
+  sub_runs build a1 ocnus-defects t2 180
+  word_is "another terminal's subagent" 'Working working 3'
+  sub_runs build a2 ocnus-defects t1 180
+  word_is 'a subagent runs, its turn ended' 'Delegating working 3'
+  sub_turn build stop t1 120
+  word_is 'a stop older than the hand-off' 'Working working 3'
+  sub_turn build stop t1 30
+  hc_term t1 working '' agent 10
+  word_is "a stop older than t1's last change of status" 'Working working 3'
+  hc_term t1 working
+  sub_turn build stop t2 30
+  word_is "another terminal's stop" 'Working working 3'
+  sub_turn build stop t1 30
+  word_is 'a subagent runs again, its turn ended' 'Delegating working 3'
+  # The session has gone with its subagents' records left: its tab closed,
+  # or its own shell in the foreground.
+  herdr_tabs 1:t5
+  word_is 'the tab closed, records left' 'Stuck stuck 0'
+  j_is "$CARD | .agent.state" 'not running'
+  herdr_tabs abc-122-fix-it:t1
+  hc_term t1 none '' shell
+  word_is 'its own shell in the foreground, records left' 'Stuck stuck 0'
+  j_is "$CARD | .agent.state" 'not running'
+}
+
 # A card whose question the human dismissed, with Something else / dismiss
 # in Needs you, waits on them in its agent's chat: its agent's state is
 # dismissed, so it is Stuck, marked stuck, first in the order of need, and
@@ -1682,6 +1751,56 @@ and not:
 $want"
 }
 
+# The Machines side of the card list's toggle shows how many machines hold
+# an open card, which machines.js's machineCount() counts as machineRows()
+# makes their heads, so that the number is always as many heads as the view
+# has:
+#   - With the cards of case_card_list_lists_the_open_cards_by_machine, it
+#     is 3: mac-m, mac-b and mac-c. The card mac-b released and the cards
+#     with no holder are under No machine, which is not a machine.
+#   - With cards no machine holds, and with no cards at all, it is 0.
+#   - On the Dashboard, a machine that holds cards in two spaces counts
+#     once: two spaces' cards that mac-a and mac-b each hold in both give 2,
+#     not 4.
+#   - The cards given are left as they were.
+case_card_list_counts_the_machines_that_hold_cards() {
+  local out want
+  out=$(machines_js '
+    const held = (machine, released = false) => ({ machine, released, at: "2026-12-09T08:00:00.000Z", step: "build" });
+    const cards = [
+      { id: "LAB-3", title: "Mine, low", holder: held("mac-m") },
+      { id: "LAB-7", title: "On b", holder: held("mac-b") },
+      { id: "LAB-12", title: "Mine, high", holder: held("mac-m") },
+      { id: "LAB-9", title: "On c", holder: held("mac-c") },
+      { id: "LAB-5", title: "Released by b", holder: held("mac-b", true) },
+      { id: "LAB-10", title: "No holder", holder: null },
+      { id: "LAB-2", title: "Never held" },
+    ];
+    const kept = JSON.stringify(cards);
+    const heads = machineRows(cards, "mac-m", (k) => ({ id: k.id })).filter((r) => r.head).length;
+    console.log("space:", machineCount(cards), "heads:", heads);
+    console.log("no machine:", machineCount([
+      { id: "LAB-5", holder: held("mac-b", true) }, { id: "LAB-10", holder: null }, { id: "LAB-2" }]));
+    console.log("none:", machineCount([]), machineCount(undefined));
+    console.log("dashboard:", machineCount([
+      { space: "shop", id: "SHOP-2", holder: held("mac-a") },
+      { space: "shop", id: "SHOP-6", holder: held("mac-b") },
+      { space: "shop", id: "SHOP-4", holder: null },
+      { space: "site", id: "WEB-7", holder: held("mac-a") },
+      { space: "site", id: "WEB-9", holder: held("mac-b") },
+    ]));
+    console.log("left as they were:", JSON.stringify(cards) === kept);') || { fail "$out"; return; }
+  want='space: 3 heads: 3
+no machine: 0
+none: 0 0
+dashboard: 2
+left as they were: true'
+  [ "$out" = "$want" ] || fail "machines.js did not count the machines that hold an open card as it should. It gave:
+$out
+and not:
+$want"
+}
+
 # The card list draws what `ocnus task ls <space> --json` and `ocnus task
 # log <space> --json` give for the space that is showing, joined by card ID,
 # and holds no rules of its own: outside the sample `herdr-app check` draws,
@@ -1734,7 +1853,8 @@ $want"
 # space's rows under its name with the space's own name for Start, Close and
 # the click, and with no row drawn selected. Start runs task new with
 # --no-focus there, so that Herdr keeps showing the Dashboard. The toggle's
-# counts are the sums. Its sample, which `herdr-app check` draws, has the
+# counts for Agents and Linear are the sums, and Machines counts each machine
+# once. Its sample, which `herdr-app check` draws, has the
 # Dashboard with two spaces and one whose cards could not be listed.
 #
 # A click on a running card's row, or on a running parent's, runs
@@ -1831,10 +1951,11 @@ case_card_list_mod_asks_ocnus() {
   esac
   # A row starts further in by its depth alone, and the line under its title
   # starts with the label of a card whose agent can't be read, from the log's
-  # unread alone, then the mark of a card whose agent is out of date, naming
-  # the command that starts it afresh, from the log's outdated alone, then
-  # whose pull request a Waiting card waits on, from the log's waits alone,
-  # then the card it is built on, from its on alone.
+  # unread alone, or the label the log gives the card, as for a Delegating
+  # card, from the log's label alone, then the mark of a card whose agent is
+  # out of date, naming the command that starts it afresh, from the log's
+  # outdated alone, then whose pull request a Waiting card waits on, from the
+  # log's waits alone, then the card it is built on, from its on alone.
   grep -qE '^const STACK_PX = 20;' "$f" || fail "main.js does not start a row 20px further in for each level of its depth"
   part=$(printf '%s\n' "$code" | awk '/^function runningRow\(/{ on = 1 } on { print } on && /^}$/{ exit }')
   case $part in
@@ -1843,7 +1964,7 @@ case_card_list_mod_asks_ocnus() {
   esac
   part=$(mod_method "$code" 'row(r, key, space, open, starting, wide, t)')
   for want in '.when(r.depth > 0, (el) => el.pl(10 + STACK_PX * r.depth))' \
-    'const under = [r.unread, r.outdated ? `out of date: ocnus task restart ${space} ${r.id}` : null, r.waiting ?? null,' \
+    'const under = [r.unread, r.label, r.outdated ? `out of date: ocnus task restart ${space} ${r.id}` : null, r.waiting ?? null,' \
     'r.on ? `on ${r.on}` : null, r.parent].filter(Boolean).join(" · ");' \
     '.when(under !== "", (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(under)))'; do
     case $part in *"$want"*) ;; *) fail "row() does not have: $want" ;; esac
@@ -1857,6 +1978,10 @@ case_card_list_mod_asks_ocnus() {
   [ "$(printf '%s\n' "$code" | grep -cF 'c.unread')" = 1 ] &&
     grep -qF '    unread: typeof c.unread === "string" ? c.unread : null,' <<< "$code" ||
     fail "main.js gives a row the label of an agent that can't be read other than in runningRow() from the log's unread: $(printf '%s\n' "$code" | grep -F unread)"
+  [ "$(printf '%s\n' "$code" | grep -cF 'c.label')" = 1 ] &&
+    grep -qF 'label: typeof c.label === "string" && c.label ? c.label : null,' <<< "$code" &&
+    [ "$(printf '%s\n' "$code" | grep -cF 'r.label')" = 1 ] ||
+    fail "main.js puts a label under a row's title other than in runningRow() from the log's label: $(printf '%s\n' "$code" | grep -F label)"
   [ "$(printf '%s\n' "$code" | grep -cF '.pl(')" = 1 ] && [ "$(printf '%s\n' "$code" | grep -cF 'STACK_PX')" = 2 ] ||
     fail "main.js starts a row further in other than by its depth: $(printf '%s\n' "$code" | grep -F -e '.pl(' -e STACK_PX)"
   [ "$(printf '%s\n' "$code" | grep -cF '`on ${')" = 1 ] ||
@@ -2144,11 +2269,17 @@ case_card_list_mod_asks_ocnus() {
   case $part in *'rows.push({ loose: true, text: "No parent card" });'*) ;;
     *) fail "linearRows() does not give its line for the cards with no parent its text" ;;
   esac
-  # Machines: a third view, on the toggle with its count of open cards, whose
-  # rows machines.js puts under the machine that holds each card
+  # Machines: a third view, on the toggle with its count of the machines that
+  # hold an open card, as machines.js counts them
+  # (case_card_list_counts_the_machines_that_hold_cards), known only when the
+  # cards were read, as Linear's count is, whose rows machines.js puts under
+  # the machine that holds each card
   # (case_card_list_lists_the_open_cards_by_machine), each drawn as Linear
   # draws it. On the Dashboard it is one list of every space's cards, each row
-  # with its space, drawn before its ID, and acting in that space.
+  # with its space, drawn before its ID, and acting in that space, and its
+  # count is no sum: machineCount() counts every listed space's cards at
+  # once, so that a machine counts once, and it stays null when no space's
+  # count is known. Agents and Linear are the sums of the spaces' counts.
   grep -qF 'machines: "every open card · by machine"' "$f" || fail "VIEWS has no Machines view"
   case $(mod_method "$code" 'header(view, counts, query, t)') in
     *'.child(side("linear", "Linear", counts.linear))'*'.child(side("machines", "Machines", counts.machines)))'*) ;;
@@ -2160,14 +2291,17 @@ case_card_list_mod_asks_ocnus() {
     case $part in *"$want"*) ;; *) fail "machinesRows() does not have: $want" ;; esac
   done
   case $(printf '%s\n' "$code" | awk '/^function shape\(/{ on = 1 } on { print } on && /^}$/{ exit }') in
-    *'counts.linear = counts.machines = cards.length;'*'machinesRows(cards, () => log, '*) ;;
-    *) fail "shape() does not give Machines every open card, and count them on the toggle" ;;
+    *'if (got?.statuses) {'*'counts.linear = cards.length;'*'counts.machines = machineCount(cards);'*'}'*'machinesRows(cards, () => log, '*) ;;
+    *) fail "shape() does not give Machines every open card, and count the machines that hold them on the toggle, once the cards are read" ;;
   esac
   part=$(printf '%s\n' "$code" | awk '/^function board\(/{ on = 1 } on { print } on && /^}$/{ exit }')
-  for want in 'for (const name of ["agents", "linear", "machines"]) {' 'cards.push({ ...k, space: s.space })' \
+  for want in 'for (const name of ["agents", "linear"]) {' 'const counted = each.filter((s) => s.counts.machines !== null);' \
+    'if (counted.length) counts.machines = machineCount(counted.flatMap((s) => openCards(mine(got, s.space))));' \
+    'const counts = { agents: null, linear: null, machines: null };' 'cards.push({ ...k, space: s.space })' \
     'machinesRows(cards, (k) => logs.get(k.space), me)' '{ note: `${s.space}: ${s.linear.line}`, error: true }'; do
     case $part in *"$want"*) ;; *) fail "board() does not have: $want" ;; esac
   done
+  case $part in *'"machines"]'*) fail "board() adds up the spaces' counts of machines, which counts a machine once for each space" ;; esac
   part=$(mod_method "$code" 'items(rows, view, space, opened, starting, t)')
   for want in 'if (r.loose) return' '.child(r.text);' 'if (r.machine) return this.machineHead(' 'const at = r.space ?? space;' \
     'this.row(r, `${view}-${at}-${r.id}`, at, open(r.id), starting, view !== "agents", t)'; do

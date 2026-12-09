@@ -22,6 +22,7 @@ A sliced card follows its slices: to In Progress when the first starts, and to D
   So does a card ocnus's watch asked you about, because a canceled card holds it (see [Tasks: the chain](../../../guide/tasks/the-chain.md)), with the question in its tooltip, until the card starts or you answer it.
   The panel reads `ocnus task log <space> --json` after each read of the cards, every 6 seconds, and as soon as Herdr's tabs in the space change, so a change shows within 5 seconds while the window is visible.
   When `task log` cannot say, no card is marked.
+  A card whose agent has ended its turn to wait on subagents it runs in the background, which `task log` words as `running ocnus-defects`, has no mark: it is working (see [Tasks: the subagent hooks](../../../guide/tasks/subagents.md)).
 - **When the cards cannot be listed, the panel shows why**, in the words of `task ls`: no Linear key saved, a space with no team, Linear out of reach.
   A Herdr space that is not one of ocnus's spaces says so.
 - **It reads the cards again** when another space is shown, about once a minute while the window is visible, and when the refresh button above the list is clicked.
@@ -30,6 +31,7 @@ A sliced card follows its slices: to In Progress when the first starts, and to D
   It needs what `task ls` needs: the Linear key and the space's teams.
 - **On the sidebar's narrow rail**, each card shows as its number, and a click does what its button would.
   The number of a card whose agent is stuck or has stopped is in the mark's colour, and its tooltip says what `task log` says.
+  The number of a card whose agent waits on its subagents is not, though its tooltip names them.
 
 ## On the Dashboard
 

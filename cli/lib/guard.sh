@@ -129,6 +129,16 @@ is_read() {
         *) return 1 ;;
       esac
       ;;
+    # status, alone or with --json, says whether the page is serving: plain
+    # web and start serve it, and stop ends it.
+    web)
+      [ "${2:-}" = status ] || return 1
+      case $# in
+        2) return 0 ;;
+        3) [ "$3" = --json ] ;;
+        *) return 1 ;;
+      esac
+      ;;
     host)
       case ${2:-} in
         '') [ "$#" -le 1 ] ;;

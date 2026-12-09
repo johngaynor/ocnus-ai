@@ -77,8 +77,10 @@ setup() {
   AG=$HOME/.claude/agents
   # Nor may the file the run writes each case's times to (OCNUS_TEST_TIMES
   # in test/run.sh), or a run the case starts would write to it too, nor the
-  # run's folder (OCNUS_TEST_RUN_DIR), which the case's folder is in.
-  unset OCNUS_HOME OCNUS_TEST_TIMES OCNUS_TEST_RUN_DIR
+  # shard of the cases the run runs (OCNUS_TEST_SHARD), or a run the case
+  # starts would run only a part of its own, nor the run's folder
+  # (OCNUS_TEST_RUN_DIR), which the case's folder is in.
+  unset OCNUS_HOME OCNUS_TEST_TIMES OCNUS_TEST_SHARD OCNUS_TEST_RUN_DIR
   P=$HOME/.config/ocnus/spaces
   mkdir -p "$APP/mods" "$APP/layouts" "$TMP/bin"
   # Stub herdr-app: logs calls, and the environment each one sees in
@@ -112,7 +114,7 @@ EOF
 
 # What setup links, in a run, from the run's one copy, paths under the repo:
 # the single files, hard-linked, and the trees, symlinked.
-SHARED_FILES='cli/ocnus cli/host-mark cli/agent-rules cli/turn-mark herdr/spaces/template/SPACE.md'
+SHARED_FILES='cli/ocnus cli/host-mark cli/agent-mark cli/agent-rules cli/turn-mark herdr/spaces/template/SPACE.md'
 SHARED_TREES='cli/lib skills prompts agents .claude/profiles'
 
 # shared_copy <run's folder>: make sure the run has its one copy of what
