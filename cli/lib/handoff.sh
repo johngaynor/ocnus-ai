@@ -1032,8 +1032,9 @@ stand_sql() {
 #                  dismissed, is not running, can't be read, is still
 #                  working 10 minutes after it asked or waits on a subagent
 #                  that has run for 30 minutes (overdue, in agents.sh), or a
-#                  pull request of the card's is closed, in conflict or
-#                  unwatched; or its step failed
+#                  pull request of the card's is closed, in conflict,
+#                  unwatched, or behind its default branch and not brought
+#                  up to date; or its step failed
 #   - ready        it waits on the human at pr, and ocnus's watch says its
 #                  pull requests are ready to merge (the agents table's ready)
 #   - needs-human  it waits on the human
