@@ -244,12 +244,17 @@ case_guard_refuses_pr_open_and_close() {
 
 # Setting how the test runs use the processors changes the settings file, so
 # `tests share` and `tests queue` are refused, and so is anything else after
-# it. Only `tests` and `tests ls`, each alone or with --json, read. `tests
+# it. Only `tests`, `tests ls` and `tests fast`, each alone or with --json,
+# read: `tests fast <card> on|off` changes the file, so it is refused. `tests
 # run` records a test run in the host's readings, so it is refused too.
 case_tests_is_refused_in_a_worktree() {
   guard_machine
   refused tests share
   refused tests queue
+  refused tests fast LAB-548 on
+  refused tests fast LAB-548 off
+  refused tests fast LAB-548
+  refused tests fast --json --json
   refused tests queue --json
   refused tests --json queue
   refused tests --json --json
@@ -484,6 +489,8 @@ tests
 tests --json
 tests ls
 tests ls --json
+tests fast
+tests fast --json
 approval
 approval --json
 billing

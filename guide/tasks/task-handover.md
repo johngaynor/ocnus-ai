@@ -52,7 +52,8 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
 - **A card in its build phase is checked in its task first**, before its agent is touched.
   Each worktree has to be on the task's branch and not locked, with no change that is not committed and no untracked file: commit them or remove them first, since only commits travel.
   Where origin has the card's branch, as once the pr step has pushed it and its pull requests are open, each worktree has to be at origin's commit, behind it or ahead of it: it refuses one whose branch on origin has commits it does not have, as once another machine pushed to it, which `git pull` brings in.
-  It refuses a card in a [stack of slices](stacking-slices.md), stacked on the slice below or with a slice stacked on it.
+  A card in a [stack of slices](stacking-slices.md) goes with every slice of its stack, all or none, as [handing a stack over](#handing-a-stack-over) says.
+  It refuses a card whose rebase onto the slice below, which `task restack` began, is not pushed yet: settle it, and push it with `task restack`, first.
   It refuses a card with no task on this machine, or with more than one.
   It names each problem it finds, in each worktree, and changes nothing.
 - **It puts the card's agent away first**, as [`task close`](task-close.md) does: it waits for the agent's turn to end, however long that takes, ends its Claude Code session with `/exit`, and closes its tab, the one named after the card, or the task's for a card in its build phase.
@@ -122,10 +123,13 @@ ocnus task handover <space> <card> --check --json  # the same, as one line of JS
   `agent` says only the agent stands in the way: it is mid-turn, which a handover waits on however long that takes, or it runs while changes not committed are all that is wrong with its task, which it can commit or remove.
   `refused` says anything else: what a handover refuses, an agent that waits on a person or hit an error, which a handover would wait on, a terminal in the card's tab whose program reports no status or that hc cannot answer for, and changes not committed with no agent running.
 - **Its words say the result and why**, then the card's latest hand-off, its phase and what its agent is doing, and for a card that can go, the command that hands it over.
-- **With `--json`, it prints one object** for a program, as the Orchestrate chat reads it, such as `{"card":"ABC-122","space":"demo","result":"agent","why":"…","step":"build","status":"done","next":"review","phase":"build","agent":"idle","uncommitted":[{"worktree":"api","path":"…/api","files":[{"file":"notes.txt","state":"untracked"}]}]}`.
+- **For a card in a stack of slices, it checks every slice of the stack, and its result is the stack's**, since a stack is handed over whole: `refused` when any slice is refused, `agent` when any slice waits on its agent, and `ready` otherwise.
+  Its words list each slice's reasons under the slice's ID, and its last line names the slices of the stack.
+- **With `--json`, it prints one object** for a program, as the Orchestrate chat reads it, such as `{"card":"ABC-122","space":"demo","result":"agent","why":"…","step":"build","status":"done","next":"review","phase":"build","agent":"idle","uncommitted":[{"worktree":"api","path":"…/api","files":[{"file":"notes.txt","state":"untracked"}]}],"stack":null}`.
   `why` is null for a card that can go, and `step`, `status`, `next`, `phase` and `agent` are null where there is none, as for a card with no hand-offs here.
   `agent` is the most urgent of what the tab's terminals are doing: `blocked`, `error`, `unknown`, `working`, `done`, `idle` or `not running`.
   `uncommitted` names each worktree with changes not committed, and each of its files as `untracked`, `staged`, `changed`, `staged and changed` or `unmerged`.
+  `stack` is null for a card in no stack, and for a card in one, the IDs of the slices of its stack, the bottom first; then `agent` and `uncommitted` cover every slice.
 - **It exits 0 whatever it finds**, and non-zero only when it cannot check, as for a space or a card ID it does not know.
 - **The Orchestrate chat runs it before it hands a card over**, and runs the handover for `ready`, and for `agent` only once you say yes to telling the agent, as below (see [Tasks: the Orchestrate chat](the-orchestrate-chat.md)).
 - **In a worktree**, `./cli/ocnus task handover <space> <card> --check`, alone or with `--json`, reads as the installed copy does; `task handover` without `--check` is refused.
@@ -227,6 +231,30 @@ ocnus task handover <space> <card> --tell-agent  # tell the card's agent to stop
   The fresh agent asks you to merge them again, and runs no watch of its own.
 - **A pickup that stopped part way can be run again**: while the attachment says this machine holds the card, a pickup goes on when this machine's log lacks hand-offs the attachment has, and refuses once it has them all.
 
+## Handing a stack over
+
+- **Handing over any slice of a [stack of slices](stacking-slices.md) hands over every slice of the stack that has not ended**, whether it is the bottom slice, one in the middle or the top.
+  The stack is each slice linked to the one given through a slice below, down and up, as the stacks table has them, whose latest hand-off is neither done with `merged` next nor its handover, the bottom slice first.
+  A slice that has merged links nothing, so two stacks that once met at it are two.
+- **It hands over all of them or none**: every check runs for every slice before any agent is touched, and a slice that cannot go, such as one with changes not committed, stops the handover, naming that slice and why, with nothing put away, pushed or written.
+  An agent that does not exit stops it too, before anything is pushed or written, though the sessions put away before it stay put away.
+- **It takes each step for every slice before the next step for any**: it puts each slice's session away, checks each slice again, pushes each slice's commits to its wip ref, writes each slice's attachment as released, the bottom slice first, and only then records each slice's handover and throws each task away.
+  With `--tell-agent`, it judges every slice's agents before it tells any, so that a slice whose agent cannot take the message stops the handover with nothing sent, then tells each slice's agent, and a slice whose task has nothing to commit may have no agent running.
+  A stop once some agents were told, as one that does not start on the message, names each slice whose agent was told, for you to tell it that its slice stays on this machine.
+  A run that stops before the handovers are recorded leaves every slice on this machine, with some released in Linear at most, and running it again goes on.
+- **Each slice's attachment carries the stack's record**: the slices of the stack, which the pickup picks up together, and the slice's own rows of the stacks tables, its slice below, its base and its commit in each repo, and its pull request in a stack on GitHub.
+  A card in no stack with another slice here, whose own rows say it is stacked, as one whose slice below has merged, carries its rows too.
+  A slice whose slice below has merged carries that merge too, as this machine recorded it, since its rows still name that slice below.
+  The machine that picks the stack up counts that merge in neither [`task digest`](task-digest.md) nor [`task report`](task-report.md), and [`task miss`](task-miss.md) there refuses it, since this machine shipped it.
+- **From then on this machine's watch leaves the stack alone**: it brings no change into any slice, pushes, moves and wakes nothing for any, and keeps no stack open for a task the handover left behind.
+- **Picking up any slice of a stack handed over picks up every slice of it**, the bottom slice first, all or none.
+  It reads the attachments of all of them in one question to Linear, and goes on only when each names the same stack, was released by the same machine and has not ended.
+  It makes each slice's task as a pickup makes one, and a slice that stops removes every task made for the stack so far.
+  It holds each slice in Linear, records each slice's rows of the stacks tables and adds every slice's hand-offs in one go, with the merge of each slice below that has merged, before any tab opens, deletes each wip ref, opens each slice's tab and wakes ocnus's watch once.
+  So no slice there waits on a slice below that has merged, as none did on the machine it came from.
+- **There, `task stack` shows each slice on the same slice below, with the same base in each repo**, as on the machine it came from, and ocnus's watch there keeps the stack lined up: a commit pushed to a slice's branch reaches each slice above it at its next pass.
+- **Some of a stack stays as it is, for now**: a rebase that `task restack` has not pushed yet is refused, the slices of the card that have not started stay held by the machine that approved them, and `task pickup --take` refuses a slice of a stack, as [taking a card from a machine that is lost](#taking-a-card-from-a-machine-that-is-lost) says.
+
 ## Taking a card from a machine that is lost
 
 - **`task pickup <space> <card> --take` takes a card another machine holds and never released**, as one that is lost, or left at home with the card on it.
@@ -236,8 +264,8 @@ ocnus task handover <space> <card> --tell-agent  # tell the card's agent to stop
   For a card another machine released, `--take` changes nothing: the pickup is a pickup.
 - **A card approved whose build phase has not started is taken with no task and no tab**, such as a sub-issue held from its approval: it has no task to make again and no agent to carry on.
   The take holds it here and adds its hand-offs, of which a sub-issue held from its approval has none, then says to start it with `task start`, as ocnus's watch here does once it is ready while the chain is on.
-- **It refuses a slice in a [stack of slices](stacking-slices.md)**, stacked on the slice below or with a slice stacked on it, as `task handover` refuses one, and changes nothing.
-  This machine would have no record of the stack, so neither ocnus's watch nor `task stack` here would know of it.
+- **It refuses a slice in a [stack of slices](stacking-slices.md)** that the machine it is on has not handed over, stacked on the slice below or with a slice stacked on it, and changes nothing, for now.
+  This machine would have no record of the stack, which only a handover of the stack carries, so neither ocnus's watch nor `task stack` here would know of it.
   It tells such a slice by the attachment, where each hand-off of a card in its build phase says whether the card is in a stack, and why.
   A stacked start writes the slice below's attachment too, though the slice below's last hand-off came before it.
 - **It refuses a card in its build phase whose attachment names none of its task's repos**, and changes nothing, rather than open a session of the write-up phase for it.

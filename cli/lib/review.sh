@@ -38,8 +38,9 @@ REPORT_USAGE='usage: ocnus task report <space> [<period>] [--json], or: ocnus ta
 #     request the bug came in by; none when $5 says the store has no misses
 #     table.
 # It prints a line of JSON for each card of the space $1 merged from the
-# second $2 to the second $3, which $4 compares a merge's time with: < or <=.
-# With no store, it prints nothing.
+# second $2 to the second $3, which $4 compares a merge's time with: < or <=,
+# whose merge was recorded on this machine, as digest_cards counts one
+# (digest.sh). With no store, it prints nothing.
 #   report_cards <space> <start> <end> <the comparison with the end> <misses kept: 1 or 0>
 report_cards() {
   local at="cast(strftime('%s', at) as integer)" misses="'[]'"
@@ -50,7 +51,7 @@ report_cards() {
   store "$STORE" "$(log_view "$1" ''),
     merges as (
       select card, max(id) as id from shown
-      where status = 'done' and next = 'merged' and step not in ($CLOSED_STEPS_SQL)
+      where status = 'done' and next = 'merged' and step not in ($CLOSED_STEPS_SQL) and origin is null
         and $at >= $2 and $at $4 $3
       group by card),
     passes as (
@@ -400,22 +401,29 @@ task_miss() {
   have_sqlite || die "$SQLITE is not installed, so no hand-offs have been recorded on this machine, and no miss can be."
   # The card's merge, as report_cards takes one: its latest row done with
   # merged next that is not the end of a card closed before it was built,
-  # or the merge of a sliced card's last slice, whose step is merged.
-  local s c found=''
+  # or the merge of a sliced card's last slice, whose step is merged. found
+  # is the machine that recorded it, its origin, empty for this one, then
+  # :merged: and its summary. A merge another machine recorded, which came
+  # here with a stack's log (stack_merged_sql, in stack.sh), is in that
+  # machine's report, not this one's, so its miss goes there. A store made
+  # before the origin column has only rows recorded here.
+  local s c found='' origin="''"
   s=$(sql_str "$space") c=$(sql_str "$card")
   if [ -e "$STORE" ]; then
-    found=$(store "$STORE" "select 'merged:' || coalesce(summary, '') from handoffs
+    case " $(store_added) " in *" origin "*) origin="coalesce(origin, '')" ;; esac
+    found=$(store "$STORE" "select $origin || ':merged:' || coalesce(summary, '') from handoffs
       where space = $s and card = $c
         and ((status = 'done' and next = 'merged' and step not in ($CLOSED_STEPS_SQL)) or step = 'merged')
       order by id desc limit 1;") || die "could not read the hand-offs in $STORE. It may not be ocnus's store."
   fi
   case $found in
-    merged:*) ;;
+    :merged:*) ;;
+    *:merged:*) die "$card's merge was recorded on ${found%%:merged:*}, which shipped it, and came here only with a stack handed over, so its misses go in that machine's report: record this one there. Nothing was recorded." ;;
     *) die "$card has no merge recorded in '$space', so its work cannot have missed anything yet: a miss is a bug in work that has merged (see: ocnus task log $space $card). Nothing was recorded." ;;
   esac
 
   local pull
-  miss_pull "$folder" "${found#merged:}"
+  miss_pull "$folder" "${found#*:merged:}"
   pull=$MISS_PULL
   store "$STORE" "create table if not exists misses (
       id integer primary key, at text not null, space text not null, card text not null,

@@ -92,5 +92,7 @@ The cancelled slice's pull request is closed then, so the watch asks the slice a
 The card list shows each stack in its Linear view: each slice's row says which slice it is built on, whether its pull request is in a stack on GitHub and whether a change below is on its way up, and the row of the slice whose pull request can be merged now, the lowest open one of the stack, says so (see [The card list](../../herdr/guide/mods/card-list.md#the-card-list)).
 It reads them from the `stack` that `task ls --json` gives each card (see [Tasks: `task ls`](task-ls.md)).
 
+A stack goes to another machine whole: `task handover` of any slice hands over every slice of the stack that has not ended, and `task pickup` of any slice there picks them all up, where `task stack` shows each as it was and that machine's watch keeps the stack lined up, as [handing a stack over](task-handover.md#handing-a-stack-over) says.
+
 `ocnus stack off` turns stacking off: a slice already started on the slice below's branch stays there, and `task restack` still brings it up to date.
 See [Setting up a machine: stacking](../setting-up/stacking.md) for the setting.
