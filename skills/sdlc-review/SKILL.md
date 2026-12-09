@@ -71,6 +71,14 @@ Then don't run it again, and say so on the Review's round line, as in `The tests
 
 When that hand-off names areas, its run was those areas, not the whole suite, and it counts in the same way, as does a run of the tests that read a change to docs alone. When you run the tests yourself, find what to run as the build step's section 3 says: list every file the task changed since the commit it started from, map each to its areas by the repo's docs, and run their union in one command, or the whole suite only where that section says to, as when the docs give no way or a file maps to no area that can be told. When every file the task's commits change is documentation and the repo's docs give no way to map files to areas, run only the tests that read them, as it says there. Say on the round line what ran, as in `The tests pass: the areas task-close and handoff, on tree 4b825dc.`
 
+**A round after a send-back.** When that hand-off says its run was on top of the tests at a commit, as in `Round 2: the areas handoff and task-close passed on tree 4b825dc, on top of the tests at a1b2c3d.`, it ran only the areas its round's changes map to, as the build step's section 3 says, and it counts together with the run it builds on only when all of these hold too:
+
+- The commit it names is the one the last Review's round line names for this worktree.
+- The last Review's round line says the tests passed on that commit, but for the tests it found failing, and for any the human let stand.
+- The build step's section 3 rule, applied to `git diff --name-only <that commit> HEAD` with the areas of each test the last Review found failing, gives no area the run left out, and no file that needs the whole suite or maps to no area that can be told.
+
+Then don't run the tests again, and say so on the round line, as in `The tests pass, in the build step's run of the areas handoff and task-close on tree 4b825dc, on top of round 1's at a1b2c3d.` When any of them does not hold, run the tests yourself as on a first round, as the paragraph above says, so that the whole run does not move here: the pr step's whole run before the first push is the one whole run on the card's final work.
+
 When you run it, run it once, and keep what it prints, in a file if it is long, rather than running it again to read another part of it. Run it through `ocnus tests run`, as the build step does, as in `ocnus tests run npm test`, so that the test run is recorded as this card's.
 
 If a test fails, note which one and what it said. Don't fix it, because the review step changes no code. A failing test is work that goes back to the build step, but for a test the human let stand. The build step's done hand-off names such a test in `flags`, and `ocnus task log <space> <card ID>` shows the human's answer. Name it on the round line as let stand: it sends nothing back.

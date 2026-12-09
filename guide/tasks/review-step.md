@@ -18,5 +18,6 @@ When every item is met, the tests pass and no finding is Critical or Important, 
 When an item is not met, a test fails or a finding is Critical or Important, it hands off with `build` next, and `sdlc-build` builds only what the Review names, fixing each finding sent back wherever its class of bug occurs.
 A Minor finding is listed in the Review and sends nothing back.
 A later round checks only the items not yet met, the findings it sent back and what changed since the last round, and lists no earlier finding again, but to say whether one it sent back is now fixed.
+On such a round it counts the build step's narrower run of the areas that round's changes touch, on top of the run it checked, rather than running the tests again (see [Tasks: test areas](test-areas.md)).
 After one send-back, it asks you whether to build again or stop.
 With the rebuild approval off, it sends the work back the second and the third time without asking, and asks you before a fourth (see [Setting up a machine: the rebuild approval](../setting-up/rebuild-approval.md)).
