@@ -25,6 +25,7 @@ Shared setup for the [Herdr](https://herdr.dev) desktop app: mods (panels) and l
 | [`mods/steps/`](guide/mods/steps.md) | The steps of the card whose tab is selected: what each did, how long it took, and how long it waited on you. |
 | [`mods/test-runs/`](guide/mods/test-runs.md) | The Test runs section: the runs of ocnus's own tests going on this machine, and whether `ocnus tests` has them share the processors or queue. |
 | [`mods/usage/`](guide/mods/usage.md) | The Usage section: how much of your Claude subscription's five-hour and weekly usage limits is used, and when each resets. |
+| [`mods/web/`](guide/mods/web.md) | The Web section: whether `ocnus web` is serving its page on this machine, with Start, Stop, Open and Copy link. |
 | [`spaces/template/`](../guide/spaces.md) | The starting `SPACE.md` for every new space. |
 
 ## Setting up

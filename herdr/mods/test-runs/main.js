@@ -36,7 +36,7 @@ const SAMPLE = {
       tip: "Started before the switch to queue, so it still shares the processors", age: "3m 02s", holds: "2/10" },
     { number: 3, pid: 103, name: "LAB-7", state: "jobs", doing: "OCNUS_TEST_JOBS", mark: "old mode",
       tip: "Started before the switch to queue, so it still runs beside the runs ahead of it", age: "1m 05s", holds: "4/10" },
-    { number: 4, pid: 104, name: "ABC-9", state: "wait", doing: "waiting", mark: null, tip: null, age: "50s", holds: "0/10" },
+    { number: 4, pid: 104, name: "ABC-9", state: "fast", doing: "fast track", mark: null, tip: null, age: "50s", holds: "1/10" },
     { number: 5, pid: 105, name: "LAB-12", state: "wait", doing: "waiting", mark: null, tip: null, age: "12s", holds: "0/10" },
     { number: 6, pid: 106, name: "LAB-13", state: "wait", doing: "waiting", mark: null, tip: null, age: "3s", holds: "0/10" },
   ],

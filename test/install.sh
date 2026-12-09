@@ -145,13 +145,14 @@ case_update_swaps_the_projects_mod_for_ocnus_spaces() {
 
 # The default layout holds ocnus's panels: the Ocnus spaces panel in
 # the sidebar, in place of Herdr's own list of spaces, the spaces mod, and
-# only a layout places it; the Layout dropdown, Cards, Steps, the step
-# counts, Usage, Memory and CPU in the sidebar, with the step counts right
-# above Usage, in a block of 86px, room for its five rows, Usage right
-# above Memory and Memory right above CPU, all three as small, 64px, and the
-# step counts, Usage and Memory placed by the layouts alone; and the settings
-# button at the end of the tab bar, with only the names mod, which draws
-# nothing, after it. Herdr's Agents section, the agents mod, is on it nowhere.
+# only a layout places it; the Layout dropdown, Cards, Steps, the Web
+# section, the step counts, Usage, Memory and CPU in the sidebar, with the
+# Web section right above the step counts, in a block of 64px, as small as
+# Usage, the step counts right above Usage, in a block of 86px, room for its
+# five rows, Usage right above Memory and Memory right above CPU, all three
+# as small, 64px, and the Web section, the step counts, Usage and Memory
+# placed by the layouts alone; and the settings button at the end of the
+# tab bar, with only the names mod, which draws nothing, after it. Herdr's Agents section, the agents mod, is on it nowhere.
 case_default_layout_places_ocnus_panels() {
   local layout=$ROOT/herdr/layouts/default.json
   jq -e '
@@ -163,7 +164,7 @@ case_default_layout_places_ocnus_panels() {
     "$layout" >/dev/null ||
     fail "default.json does not place ocnus-spaces in the sidebar, once and with no projects or spaces mod"
   local mod
-  for mod in layout-switch cards steps step-counts usage memory cpu; do
+  for mod in layout-switch cards steps web step-counts usage memory cpu; do
     jq -e --arg mod "$mod" '
       [.. | objects | select(.id? == "sidebar") | .. | objects | select(.content.mod? == $mod)] | length == 1' \
       "$layout" >/dev/null || fail "default.json does not place the $mod mod in the sidebar, once"
@@ -189,6 +190,17 @@ case_default_layout_places_ocnus_panels() {
       and $side[$usage - 1].content.mod == "step-counts" and $side[$usage - 1].size == {px: 86}' \
     "$layout" >/dev/null ||
     fail "default.json does not place the step-counts mod in a block of 86px right above Usage in the sidebar"
+  # The Web section is the sidebar's own child right before the step counts,
+  # so it shows right above them, in a block as small as Usage.
+  jq -e '
+    [.. | objects | select(.id? == "sidebar")][0].children as $side
+    | ([$side[].id] | index("step-counts")) as $counts
+    | $counts != null and $counts > 0 and $side[$counts - 1].id == "web" and $side[$counts - 1].type == "block"
+      and $side[$counts - 1].content.mod == "web" and $side[$counts - 1].size == {px: 64}' \
+    "$layout" >/dev/null ||
+    fail "default.json does not place the web mod in a block of 64px, as small as Usage, right above the step counts in the sidebar"
+  jq -e '.place == "none" and .title == "Web"' "$ROOT/herdr/mods/web/mod.json" >/dev/null 2>&1 ||
+    fail "herdr/mods/web/mod.json is not titled Web and placed by the layouts alone: $(cat "$ROOT/herdr/mods/web/mod.json" 2>&1)"
   jq -e '.place == "none" and .title == "Step counts"' "$ROOT/herdr/mods/step-counts/mod.json" >/dev/null 2>&1 ||
     fail "herdr/mods/step-counts/mod.json is not titled Step counts and placed by the layouts alone: $(cat "$ROOT/herdr/mods/step-counts/mod.json" 2>&1)"
   [ "$(jq '[.. | objects | select(.content.mod? == "agents" or .id? == "agents")] | length' "$layout")" = 0 ] ||
@@ -221,8 +233,8 @@ case_default_layout_places_ocnus_panels() {
 # default's and with nothing between its children: the brand with the names
 # mod beside it, which draws nothing and runs only while a layout places it,
 # the Layout dropdown, which is how the human goes back to default, the Ocnus
-# spaces panel, and at the bottom the step-counts section, the Usage section,
-# the Memory mod, the CPU mod, the Test runs section and the Shipped
+# spaces panel, and at the bottom the Web section, the step-counts section,
+# the Usage section, the Memory mod, the CPU mod, the Test runs section and the Shipped
 # section, each the block default gives it, with its px. The Ocnus spaces panel alone has a weight,
 # with its min of 90, and every other child of the sidebar a px, so the panel
 # alone gives up the room the Test runs section grows into. The middle
@@ -255,12 +267,12 @@ case_vibe_layout_places_ocnus_mods() {
     .children[0] | .size == {px: 268} and has("gap") == false and has("padding") == false and has("divider") == false' \
     "$layout" >/dev/null ||
     fail "vibe.json's sidebar is not 268px wide with no gap, padding or divider: $(jq -c '.children[0] | del(.children)' "$layout")"
-  [ "$(jq -c '[.children[0].children[-6:][] | .id]' "$layout")" = '["step-counts","usage","memory","cpu","test-runs","digest"]' ] ||
-    fail "vibe.json's sidebar does not end with step-counts, usage, memory, cpu, test-runs and digest: $(jq -c '[.children[0].children[]?.id]' "$layout")"
-  for mod in step-counts usage memory cpu test-runs digest; do
+  [ "$(jq -c '[.children[0].children[-7:][] | .id]' "$layout")" = '["web","step-counts","usage","memory","cpu","test-runs","digest"]' ] ||
+    fail "vibe.json's sidebar does not end with web, step-counts, usage, memory, cpu, test-runs and digest: $(jq -c '[.children[0].children[]?.id]' "$layout")"
+  for mod in web step-counts usage memory cpu test-runs digest; do
     block=$(jq -c --arg id "$mod" '[.. | objects | select(.id? == $id)][0]' "$default")
     jq -e --arg mod "$mod" --argjson block "$block" '
-      [.children[0].children[-6:][] | select(.id == $mod)][0]
+      [.children[0].children[-7:][] | select(.id == $mod)][0]
       | .type == "block" and .content.mod == $mod and (.hidden | not)
         and $block != null and .content == $block.content
         and ($block.size | has("px")) and .size == $block.size' \
@@ -268,10 +280,10 @@ case_vibe_layout_places_ocnus_mods() {
       fail "vibe.json's $mod is not a shown block of the $mod mod with the content and px size of default.json's own, $block: $(jq -c --arg mod "$mod" '[.. | objects | select(.id? == $mod)][0]' "$layout")"
   done
   jq -e '
-    .children[0].children[-7]
+    .children[0].children[-8]
     | .id == "ocnus-spaces" and .type == "block" and .content.mod == "ocnus-spaces" and (.hidden | not)' \
     "$layout" >/dev/null ||
-    fail "vibe.json's sidebar does not have the Ocnus spaces panel, shown, right above step-counts: $(jq -c '[.children[0].children[]?.id]' "$layout")"
+    fail "vibe.json's sidebar does not have the Ocnus spaces panel, shown, right above web: $(jq -c '[.children[0].children[]?.id]' "$layout")"
   jq -e '
     .children[0].children
     | [.[] | select(.size.weight != null) | .id] == ["ocnus-spaces"]
