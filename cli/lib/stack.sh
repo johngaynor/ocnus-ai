@@ -47,10 +47,11 @@
 # GitHub, else its branch here. A branch GitHub has already is pushed with
 # --force-with-lease, against the commit this machine last saw there, and only
 # when that commit is in the branch: the one forced push in ocnus. A pull
-# request moved onto the default branch is moved there on GitHub too, with
-# `gh pr edit --base` (forge_retarget). A repo whose base is the default
-# branch is left alone: its pull request is brought up to date as any is, by
-# merging the default branch in. A rebase that conflicts stops there, under
+# request moved onto the default branch is moved there on the forge too,
+# with `gh pr edit --base` on GitHub, or mergeRequestUpdate on GitLab
+# (forge_retarget). A repo whose base is the default branch is left alone:
+# its pull request is brought up to date as any is, by merging the default
+# branch in. A rebase that conflicts stops there, under
 # way, for whoever ran `task restack` to settle, and the stacks table holds
 # what it was rebasing onto and the lease (stack_hold): once it is settled,
 # `task restack` again pushes it with that lease and records it.
@@ -97,6 +98,19 @@
 # request higher in the stack merges each one below it too: the watch records
 # each card it brought in, and its task is finished once its worktree is in
 # line with the head GitHub merged (stack_finish).
+#
+# GitLab makes no stacks of merge requests that ocnus can link
+# (FORGE_STACKS, in forge.sh), so on GitLab every stacked slice's merge
+# request goes into the slice below's branch as one in no stack on GitHub
+# does: no merge request is linked, and no note says why (stack_link), a
+# rebuild takes none off a stack (stack_unlink), and no merge is a stack's
+# (stack_finish). Once the slice below's merge is recorded, the stack pass
+# rebases the slice's branch onto the default branch, pushes it with lease
+# and moves its merge request there with mergeRequestUpdate, unless GitLab
+# has moved it there already, as GitLab moves the merge requests into the
+# branch of one that merged with its source branch deleted
+# (gitlab_retarget, in gitlab.sh). So `task answer`'s merge merges a slice's
+# own merge requests alone, never the ones below them.
 #
 # A pull request closed without merging keeps its slice's branch, and each
 # slice built on it asks the human what to do with it. So that the pass's one
@@ -155,15 +169,14 @@ cmd_stack() {
 
 # Say whether stacking is on: plain, for a person, or json, for programs.
 stack_show() {
+  local where=''
   need_jq
   settings_check
+  [ "$FORGE_STACKS" != 1 ] || where=", in a stack on $FORGE_NAME with the one below where the repo lets it"
   if [ "$1" = json ]; then
     printf '{"file":"%s","stack":%s}\n' "$(json_str "$SETTINGS")" "$SET_STACK"
-  elif [ "$SET_STACK" = true ] && [ "$FORGE" = gitlab ]; then
-    say "Stacking is on, but slices do not stack on GitLab yet: a slice waits for the slice below it to merge, as a card waits for every card that blocks it."
-    say "Turn it off with: ocnus stack off"
   elif [ "$SET_STACK" = true ]; then
-    say "Stacking is on: a slice starts once the slice below it has passed its review step, on a branch cut from that slice's branch, without waiting for its merge. Its $FORGE_PULL goes into the slice below's branch, in a stack on $FORGE_NAME with the one below where the repo lets it, and moves into the default branch once the one below has merged."
+    say "Stacking is on: a slice starts once the slice below it has passed its review step, on a branch cut from that slice's branch, without waiting for its merge. Its $FORGE_PULL goes into the slice below's branch$where, and moves into the default branch once the one below has merged."
     say "Turn it off with: ocnus stack off"
   else
     say "Stacking is off: a slice waits for the slice below it to merge, as a card waits for every card that blocks it."
@@ -172,16 +185,14 @@ stack_show() {
 }
 
 # Write "stack": true or false into the settings file. With no file yet, the
-# new one starts from the defaults, so that it names every profile. Turning
-# it on is refused on GitLab, leaving the file as it was, as stacked slices
-# do not work there yet (LAB-429).
+# new one starts from the defaults, so that it names every profile.
 stack_set() {
   local want=$1
-  [ "$want" != true ] || [ "$FORGE" != gitlab ] ||
-    die "stacked slices do not work on GitLab yet, so stacking was left as it was. A slice waits for the slice below it to merge."
   settings_write "$want" '.stack = $on' --argjson on "$want" -- settings_value SET_STACK
-  if [ "$want" = true ]; then
+  if [ "$want" = true ] && [ "$FORGE_STACKS" = 1 ]; then
     say "Stacking is on now. Once a slice's review step hands on to its $FORGE_PULL, ocnus's watch starts the slice above it, on a branch cut from the slice's branch, puts its $FORGE_PULL in a stack on $FORGE_NAME with the one below where the repo lets it, and has it moved into the default branch once the one below has merged."
+  elif [ "$want" = true ]; then
+    say "Stacking is on now. Once a slice's review step hands on to its $FORGE_PULL, ocnus's watch starts the slice above it, on a branch cut from the slice's branch, and has its $FORGE_PULL moved into the default branch once the one below has merged."
   else
     say "Stacking is off now. A slice waits for the slice below it to merge. A slice already started on the slice below's branch stays there: bring it up to date with: ocnus task restack <space> <card>"
   fi
@@ -191,13 +202,11 @@ stack_set() {
 
 # The cards past their review step, as one line of JSON: for each space, the
 # cards whose review hand-off there is done with next: pr, like
-# {"demo":["ABC-101"]}. With stacking off, the forge on GitLab, where slices
-# do not stack yet, settings that cannot be read, or no store, there are
-# none: {}. So nothing stacks then.
+# {"demo":["ABC-101"]}. With stacking off, settings that cannot be read, or
+# no store, there are none: {}. So nothing stacks then.
 stack_past() {
   local rows
-  if ! settings_load 2>/dev/null || [ "$SET_STACK" != true ] || [ "$SET_FORGE" = gitlab ] || ! have_sqlite ||
-    [ ! -e "$STORE" ]; then
+  if ! settings_load 2>/dev/null || [ "$SET_STACK" != true ] || ! have_sqlite || [ ! -e "$STORE" ]; then
     printf '{}\n'
     return 0
   fi
@@ -540,7 +549,11 @@ task_stack() {
   card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
   have_sqlite || die "$SQLITE is not installed, so no stack is recorded on this machine."
   rows=$(stack_rows "$name" "$card") || die "could not read the stacks in $STORE. It may not be ocnus's store."
-  links=$(stack_links "$name" "$card") || die "could not read the stacks on $FORGE_NAME in $STORE. It may not be ocnus's store."
+  # A forge that makes no stacks, as GitLab, has none to name.
+  links=''
+  if [ "$FORGE_STACKS" = 1 ]; then
+    links=$(stack_links "$name" "$card") || die "could not read the stacks on $FORGE_NAME in $STORE. It may not be ocnus's store."
+  fi
   # The slice below, kept apart: read empties its variables at the end.
   while IFS=$sep read -r repo below base sha at _; do
     [ -n "$repo" ] || continue
@@ -581,7 +594,8 @@ task_stack() {
 #   - inGitHubStack: true while github_stacks has its pull request
 #     (stack_link), false once GitHub would not stack it, as its .unstacked
 #     note says (stack_unstacked), and null while neither is known, as before
-#     it has a pull request.
+#     it has a pull request, and always on a forge that makes no stacks, as
+#     GitLab (FORGE_STACKS).
 #   - changeComing: true while a change below has not reached it yet: in a
 #     repo still on the slice below's branch, that branch, as stack_restack
 #     takes it, on GitHub as last fetched or else here, has a commit the
@@ -625,9 +639,9 @@ stack_fields() {
     unmerged=0
     [ -z "$under" ] || stack_fields_merged "$latest" "$under" || unmerged=1
     github=null
-    if [ -n "$(stack_links "$name" "$card" 2>/dev/null)" ]; then
+    if [ "$FORGE_STACKS" = 1 ] && [ -n "$(stack_links "$name" "$card" 2>/dev/null)" ]; then
       github=true
-    elif [ -s "$(stack_unstacked "$name" "$card")" ]; then
+    elif [ "$FORGE_STACKS" = 1 ] && [ -s "$(stack_unstacked "$name" "$card")" ]; then
       github=false
     fi
     tdir=$(task_folder "$dir" "$card" 2>/dev/null) || tdir=''
@@ -1063,6 +1077,28 @@ stack_restack() {
       esac
       return 1
     fi
+    # What is recorded of a branch is made true before its pull request is
+    # moved, so that a move that fails below, or a forge that cannot be
+    # asked, leaves it to be moved at the next try, which rebases only its
+    # own commits and pushes them with what the forge has now as the lease.
+    # One on the default branch now, rebased and pushed, or holding its
+    # newest commit already, is recorded at that commit, still on its base:
+    # once the slice below merged by squash, the branch no longer holds the
+    # commit it sat on. A rebase left to settle, settled, is held no more,
+    # since the lease noted when it began is stale once the branch is
+    # pushed; one that is being rebuilt keeps the commit recorded, which
+    # marks it as being rebuilt until it is moved.
+    if [ "$newbase" != "$base" ] && { [ "$tip" != "$sha" ] || [ "$settled" = 1 ]; }; then
+      if ! stack_record "$name" "$card" "$below" "$repo" "$base" "$tip"; then
+        STACK_WHY="$repo's $branch is on $newbase now, but that could not be recorded in $STORE."
+        [ -z "$scratch" ] || rm -rf "$scratch"
+        return 1
+      fi
+    elif [ "$settled" = 1 ] && ! stack_hold "$name" "$card" "$repo" '' ''; then
+      STACK_WHY="$repo's $branch is on $newbase now, but that its rebase is settled could not be recorded in $STORE."
+      [ -z "$scratch" ] || rm -rf "$scratch"
+      return 1
+    fi
     # A pull request moved onto the default branch moves there on GitHub too,
     # but for one in a stack on GitHub, which GitHub moves. So does that of a
     # repo that is being rebuilt, which is recorded on the default branch
@@ -1136,10 +1172,12 @@ stack_restack() {
 # and the stack pass links its pull request again, into a new stack
 # (stack_link). It fails, with why in STACK_WHY, when GitHub cannot be asked
 # or refuses, with nothing changed, and when GitHub leaves the pull request
-# in the stack, as it does one queued to merge.
+# in the stack, as it does one queued to merge. On a forge that makes no
+# stacks, as GitLab (FORGE_STACKS), there is none to take it off.
 #   stack_unlink <space> <card> <repo>
 stack_unlink() {
   local name=$1 card=$2 repo=$3 url f stack='' kept='' k s r c mine not=''
+  [ "$FORGE_STACKS" = 1 ] || return 0
   url=$(stack_linked "$name" "$card" "$repo" 2>/dev/null) || url=''
   [ -n "$url" ] || return 0
   if ! forge_pull "$url"; then
@@ -1190,10 +1228,12 @@ stack_unlink() {
 }
 
 # Whether GitHub has the pull request of the URL given going into the branch
-# given, as it says (forge_stacks of).
+# given, as it says (forge_stacks of). On a forge that makes no stacks, as
+# GitLab (FORGE_STACKS), none is asked, and it fails.
 #   stack_pull_into <the pull request's URL> <branch>
 stack_pull_into() {
   local f ok=1
+  [ "$FORGE_STACKS" = 1 ] || return 1
   forge_pull "$1" || return 1
   f=$(mktemp) || return 1
   if forge_stacks of "$f" "$1" && [ "$FORGE_BASE" = "$2" ]; then
@@ -1311,14 +1351,14 @@ stack_pending() {
 }
 
 # Whether a stacked start is due, for merges_wake and task_merges: stacking
-# is on, the forge is not GitLab, where slices do not stack yet, a Linear key
-# is saved, the forge's tool (forge_cli) and jq are there, as the watch needs
-# both, and a card past its review step waits for the stack pass.
+# is on, a Linear key is saved, the forge's tool (forge_cli) and jq are
+# there, as the watch needs both, and a card past its review step waits for
+# the stack pass.
 stack_due() {
   have_sqlite || return 1
   [ -n "${LINEAR_API_KEY:-}" ] || return 1
   forge_cli && command -v jq >/dev/null 2>&1 || return 1
-  settings_load 2>/dev/null && [ "$SET_STACK" = true ] && [ "$SET_FORGE" != gitlab ] || return 1
+  settings_load 2>/dev/null && [ "$SET_STACK" = true ] || return 1
   [ -n "$(stack_pending 2>/dev/null)" ]
 }
 
@@ -1586,11 +1626,14 @@ stack_unstack() {
 # (FORGE_STACK_REFUSED), it is noted with why, and its pull request stays as
 # it is, into the slice below's branch. A call that fails, or a stack that
 # another change holds, is made again at the next pass. What came of each is
-# said.
+# said. On a forge that makes no stacks, as GitLab (FORGE_STACKS), it does
+# nothing: each pull request stays into the slice below's branch, and no note
+# is written.
 #   stack_link <space> <the space's folder> <card> <the task's folder> <the card's stack_rows> <the pull requests, a line each: the repo, its state, its URL>
 stack_link() {
   local name=$1 dir=$2 card=$3 tdir=$4 rows=$5 file=$6 sep=$'\x1f' repo below base sha at wt default
   local note state url scratch stack bn burl bstate bmerged bbase bstack
+  [ "$FORGE_STACKS" = 1 ] || return 0
   note=$(stack_unstacked "$name" "$card")
   scratch=$(mktemp -d) || return 0
   while IFS=$sep read -r repo below base sha at _; do
@@ -1691,10 +1734,12 @@ stack_link_below() {
 # when it has no changes, and holds no commit of its own that GitHub's head
 # lacks, as git cherry tells by what each commit changes: so nothing is lost.
 # Else it is left, and `task finish` says what is in the way. What it moved
-# is said.
+# is said. On a forge that makes no stacks, as GitLab (FORGE_STACKS), no
+# merge is a stack's, and it does nothing.
 #   stack_finish <space> <card>
 stack_finish() {
   local name=$1 card=$2 dir tdir links sep=$'\x1f' repo url stack wt branch head default from ref=''
+  [ "$FORGE_STACKS" = 1 ] || return 0
   links=$(stack_links "$name" "$card" 2>/dev/null) || return 0
   [ -n "$links" ] && [ -d "$SPACES/$name" ] || return 0
   dir=$(cd -P "$SPACES/$name" && pwd) || return 0
