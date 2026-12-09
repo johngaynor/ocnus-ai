@@ -458,30 +458,34 @@ handover_uncommitted() {
 # (handover_build_check, with handover_stacked), Herdr's tabs, and a close
 # that still waits to put the session away (session_closing). It asks
 # Linear nothing, so whether another machine has taken the card
-# (holder_check) is for the handover alone to find. It reads too what the
-# card's agent is doing, as card_seen sees it in its tab, but idle where hc
-# says working once its turn has ended since the card's latest hand-off, as
-# the turn hooks tell it and close_doing reads it (close.sh). Its result:
-#   ready    nothing stands in the way, and the agent is idle, done or not
-#            running, as a parked card's is
-#   agent    only the agent stands in the way: it is mid-turn, which a
-#            handover waits on however long it takes, or it runs and the
+# (holder_check) is for the handover alone to find. It reads too what each
+# terminal of the card's tab is doing, as the handover's task close judges
+# each before it ends any agent (close_terms and close_doing, in close.sh):
+# idle where hc says working once that terminal's agent has ended its turn
+# since the card's latest hand-off, as the turn hooks tell it. Its result:
+#   ready    nothing stands in the way, and each terminal's agent is idle,
+#            done or not running, as a parked card's is
+#   agent    only the agent stands in the way: one is mid-turn, which a
+#            handover waits on however long it takes, or one runs and the
 #            task's changes not committed are all that is wrong with the
 #            task (HANDOVER_DIRTY_ONLY), which it would commit or remove
 #   refused  anything else: what a handover refuses, an agent that waits on
 #            a person or hit an error, which a handover would wait on, a
-#            program in the tab that reports no status, which it would leave
-#            there, and changes not committed with no agent running
+#            terminal whose program reports no status or that hc cannot
+#            answer for, which it would leave in the tab, the card's tab as
+#            the terminal this runs in, and changes not committed with no
+#            agent running
 # With --json, it prints one object: card, space, result, why (null when
 # ready), the latest hand-off's step, status and next, the card's phase
-# (write-up, research or build), each null when there is none, agent
-# (working, blocked, error, idle, done, unknown or not running, or null
-# when it was not looked for), and uncommitted, each worktree with changes
+# (write-up, research or build), each null when there is none, agent, the
+# most urgent of what the terminals are doing (blocked, error, unknown,
+# working, done, idle or not running, or null when it was not looked for),
+# and uncommitted, each worktree with changes
 # not committed, as {worktree, path, files} (handover_uncommitted). It
 # exits 0 whatever it finds.
 #   handover_check <space> <the space's folder> <card ID, in upper case> <1 for --json, else 0>
 handover_check() {
-  local name=$1 dir=$2 card=$3 json=$4 low kind='' step='' status='' next='' agent='' seen='' tab='' ms='' tool
+  local name=$1 dir=$2 card=$3 json=$4 low kind='' step='' status='' next='' agent='' seen='' tab='' tool phase='' i=0 t='' at='' r=0 rank=7
   local reasons='' waits='' dirty='' running=0 result=ready why='' f files uncommitted='[]'
   low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
   [ "$json" = 0 ] || command -v jq >/dev/null 2>&1 ||
@@ -529,34 +533,40 @@ handover_check() {
         reasons=$reasons"Neither herdr-core nor the Herdr app could list the tabs of the space for '$name', so $card's $kind tab could not be found, and a handover puts its session away first."$'\n'
       else
         ! session_closing "$name" "$card" "$low" fresh || reasons=$reasons$(resume_closing_why "$card" "$kind")$'\n'
-        card_seen "$card" "$low" "$step"
-        seen=$AGENT_SEEN tab=$AGENT_TAB ms=${AGENT_MS%%.*}
-        if [ "$seen" = working ] && turn_over "$name" "$card" "$(close_phase "$kind")" "$AGENT_TERMINAL" "$ms"; then seen=idle; fi
-        case $seen in
-          working)
-            running=1
-            waits=$waits"$card's agent is working in its tab $tab, and a handover waits for its turn to end, however long that takes: it has to end its turn first."$'\n'
-            ;;
-          idle | done) running=1 ;;
-          blocked)
-            case $AGENT_KIND in
-              permission) seen=', at a permission prompt' ;;
-              question) seen=', asking a question' ;;
-              auth) seen=', waiting for a sign-in' ;;
-              *) seen='' ;;
-            esac
-            reasons=$reasons"$card's agent waits on a person in its tab $tab$seen, and a handover would wait for its turn to end until someone answers it: answer it there first."$'\n'
-            seen=blocked
-            ;;
-          error)
-            reasons=$reasons"$card's agent hit an error in its tab $tab, and a handover would wait for its turn to end: see to it there first."$'\n'
-            ;;
-          unknown)
-            reasons=$reasons"$card's tab $tab runs a program that reports no status, or hc cannot answer for it, so a handover would leave the tab open and not hand $card over: close the tab yourself once it is done with."$'\n'
-            ;;
-          *) seen='not running' ;;
-        esac
-        agent=$seen
+        # Each terminal of the session's tabs, as task close judges it before
+        # it ends any agent (close_terms, close_doing, in close.sh), and agent
+        # the most urgent of them: blocked, error, unknown, working, done,
+        # idle, then not running.
+        close_terms "$card" "$low" "$kind"
+        phase=$(close_phase "$kind") agent='not running'
+        for ((i = 0; i < ${#CLOSE_TERMS[@]}; i++)); do
+          t=${CLOSE_TERMS[$i]} at=${CLOSE_INTAB[$i]}
+          [ "$t" != "${HC_TERMINAL_ID:-}" ] ||
+            reasons=$reasons"This runs in $card's $kind tab $at, in $t, where a handover would wait on its own turn: run it from another terminal."$'\n'
+          seen=$(close_doing "$t" "$name" "$card" "$phase")
+          case $seen in
+            blocked)
+              r=0
+              reasons=$reasons"$card's agent in $t waits on a person in its tab $at, and a handover would wait for its turn to end until someone answers it: answer it there first."$'\n'
+              ;;
+            error)
+              r=1
+              reasons=$reasons"$card's agent in $t hit an error in its tab $at, and a handover would wait for its turn to end: see to it there first."$'\n'
+              ;;
+            working)
+              r=3 running=1
+              waits=$waits"$card's agent in $t is working in its tab $at, and a handover waits for its turn to end, however long that takes: it has to end its turn first."$'\n'
+              ;;
+            done) r=4 running=1 ;;
+            idle) r=5 running=1 ;;
+            none) r=6 seen='not running' ;;
+            *)
+              r=2 seen=unknown
+              reasons=$reasons"$t, in $card's tab $at, runs a program that reports no status, or hc cannot answer for it, so a handover would leave the tab open and not hand $card over: close the tab yourself once it is done with."$'\n'
+              ;;
+          esac
+          [ "$r" -ge "$rank" ] || { rank=$r agent=$seen tab=$at; }
+        done
       fi
     fi
     if [ -n "$dirty" ] && [ "$running" = 1 ]; then

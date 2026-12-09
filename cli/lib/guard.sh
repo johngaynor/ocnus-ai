@@ -95,6 +95,18 @@ is_read() {
     task)
       case ${2:-} in
         ls | list | log | report | findings | flags | asks | events | stack) return 0 ;;
+        # handover with --check after its space and card, alone or with
+        # --json, only says whether the card can go: without it, it hands
+        # the card over.
+        handover)
+          case ${3:-} in '' | -*) return 1 ;; esac
+          case ${4:-} in '' | -*) return 1 ;; esac
+          case $# in
+            5) [ "$5" = --check ] ;;
+            6) [ "$5" = --check ] && [ "$6" = --json ] ;;
+            *) return 1 ;;
+          esac
+          ;;
         *) return 1 ;;
       esac
       ;;

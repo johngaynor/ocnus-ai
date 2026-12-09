@@ -83,18 +83,19 @@ ocnus task handover <space> <card> --check --json  # the same, as one line of JS
 - **`--check` says whether the card can be handed over now, and why not, and changes nothing.**
   It runs the checks a handover runs before it puts the card's agent away: this machine's name, the Linear key, the card's latest hand-off here, a build card's task, and a close that still waits to put the card's session away.
   It asks Linear nothing, so a card another machine has taken is for the handover itself to find.
-  It reads what the card's agent is doing too, as [`task log`](task-log.md) does, and takes an agent whose turn has ended for idle, as [`task close`](task-close.md) does, though hc says it is working.
+  It reads what each terminal of the card's tab is doing too, as the handover judges each before it ends any agent, as [`task close`](task-close.md) does, and takes an agent whose turn has ended for idle, though hc says it is working.
 - **Its result is `ready`, `agent` or `refused`.**
-  `ready` says nothing stands in the way, and the agent is idle, done or not running.
+  `ready` says nothing stands in the way, and each agent in the card's tab is idle, done or not running.
   `agent` says only the agent stands in the way: it is mid-turn, which a handover waits on however long that takes, or it runs while changes not committed are all that is wrong with its task, which it can commit or remove.
-  `refused` says anything else: what a handover refuses, an agent that waits on a person or hit an error, which a handover would wait on, a program in the card's tab that reports no status, and changes not committed with no agent running.
+  `refused` says anything else: what a handover refuses, an agent that waits on a person or hit an error, which a handover would wait on, a terminal in the card's tab whose program reports no status or that hc cannot answer for, and changes not committed with no agent running.
 - **Its words say the result and why**, then the card's latest hand-off, its phase and what its agent is doing, and for a card that can go, the command that hands it over.
 - **With `--json`, it prints one object** for a program, as the Orchestrate chat reads it, such as `{"card":"ABC-122","space":"demo","result":"agent","why":"…","step":"build","status":"done","next":"review","phase":"build","agent":"idle","uncommitted":[{"worktree":"api","path":"…/api","files":[{"file":"notes.txt","state":"untracked"}]}]}`.
   `why` is null for a card that can go, and `step`, `status`, `next`, `phase` and `agent` are null where there is none, as for a card with no hand-offs here.
-  `agent` is `working`, `blocked`, `error`, `idle`, `done`, `unknown` or `not running`.
+  `agent` is the most urgent of what the tab's terminals are doing: `blocked`, `error`, `unknown`, `working`, `done`, `idle` or `not running`.
   `uncommitted` names each worktree with changes not committed, and each of its files as `untracked`, `staged`, `changed`, `staged and changed` or `unmerged`.
 - **It exits 0 whatever it finds**, and non-zero only when it cannot check, as for a space or a card ID it does not know.
 - **The Orchestrate chat runs it before it hands a card over**, and runs the handover only for `ready` (see [Tasks: the Orchestrate chat](the-orchestrate-chat.md)).
+- **In a worktree**, `./cli/ocnus task handover <space> <card> --check`, alone or with `--json`, reads as the installed copy does; `task handover` without `--check` is refused.
 
 ## Picking a card up
 

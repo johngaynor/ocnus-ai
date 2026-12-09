@@ -151,6 +151,8 @@ case_guard_refuses_linear_changes() {
 }
 
 # Starting a card, starting its task, putting its write-up session away,
+# handing it over, which pushes its work and writes Linear, in any form but
+# its space and card then --check, alone or with --json, which only reads,
 # bringing a stacked slice's branches up to date, which rebases and pushes
 # them, recording a hand-off, which leaves the store with the one it started
 # with, ocnus's watch on the merges, which records them, answering a question,
@@ -166,6 +168,11 @@ case_guard_refuses_task_changes() {
   refused task new demo ABC-122
   refused task start demo ABC-122
   refused task close demo ABC-122
+  refused task handover demo ABC-122
+  refused task handover demo ABC-122 --json
+  refused task handover demo ABC-122 --json --check
+  refused task handover --check demo ABC-122
+  refused task handover demo ABC-122 --check --json extra
   refused task restack demo ABC-122
   refused task ready demo
   refused task handoff demo ABC-122 <<< "$BLOCK"
@@ -481,6 +488,8 @@ task report --all 2026-11-01..2026-11-29 --json
 task findings demo ocnus
 task flags demo
 task flags demo --json
+task handover demo ABC-122 --check
+task handover demo ABC-122 --check --json
 task asks demo
 task asks demo --json
 task asks --all
@@ -582,6 +591,10 @@ options: CSV | JSON' || fail "could not record a question to start from"
   case $usual in *'$ ocnus stack'$'\n''Stacking is off'*'"stack":false'*) ;; *) fail "stack did not say stacking is off: $usual" ;; esac
   case $usual in *'$ ocnus task stack demo ABC-122'$'\n''ABC-122 is not stacked'*'"card":"ABC-122","below":null,"repos":[]'*) ;;
     *) fail "task stack did not say ABC-122 is not stacked: $usual" ;;
+  esac
+  case $usual in
+    *'$ ocnus task handover demo ABC-122 --check'$'\n''ABC-122 cannot be handed over now:'*'has no task on this machine'*'[exit 0]'*'$ ocnus task handover demo ABC-122 --check --json'$'\n''{"card":"ABC-122","space":"demo","result":"refused"'*'[exit 0]'*) ;;
+    *) fail "task handover --check did not say ABC-122, which has no task here, cannot be handed over: $usual" ;;
   esac
   case $usual in *'$ ocnus usage'$'\n''Claude usage limits, read (time) ago:'$'\n''  five-hour  12% used'*'"used":34'*) ;; *) fail "usage did not give the reading: $usual" ;; esac
   case $usual in *'ABC-7  choice  '*'asked '*', (time) ago, agent not running'*'    options: CSV | JSON'*'"kind":"choice","text":"The export has two formats. Which one?","options":["CSV","JSON"]'*) ;;

@@ -530,6 +530,34 @@ start_close_task() {
   say "  note      $card's task stays, with its tab: herdr-core could not start what throws it away${out:+ (${out% })}. Once its build agent's turn has ended, run: ocnus task close $name $card --task"
 }
 
+# The tabs of a card's session among those agents_read found, and each of
+# their terminals once, with the tab it is in: the tab named after the card,
+# or, for a build session, each tab named after the task's folder, as
+# card_seen finds them (agents.sh). The tabs go in CLOSE_TABS, and the
+# terminals side by side with their tabs in CLOSE_TERMS and CLOSE_INTAB.
+# task_close puts the agent in each terminal away, and handover_check
+# (handover.sh) judges each terminal as task_close does.
+#   close_terms <card ID, in upper case> <the card in lower case> <research | write-up | build>
+CLOSE_TABS=() CLOSE_TERMS=() CLOSE_INTAB=()
+close_terms() {
+  local card=$1 low=$2 kind=$3 sep=$'\x1f' tab list t
+  CLOSE_TABS=() CLOSE_TERMS=() CLOSE_INTAB=()
+  while IFS=$sep read -r tab list; do
+    [ -n "$tab" ] || continue
+    if [ "$kind" = build ]; then
+      case $tab in "$low" | "$low"-*) ;; *) continue ;; esac
+    else
+      [ "$tab" = "$card" ] || continue
+    fi
+    CLOSE_TABS+=("$tab")
+    for t in $list; do
+      case " ${CLOSE_TERMS[*]-} " in *" $t "*) continue ;; esac
+      CLOSE_TERMS+=("$t")
+      CLOSE_INTAB+=("$tab")
+    done
+  done <<< "$AGENT_TABS"
+}
+
 # Put a card's session away: end the agent in each terminal of its tab, as
 # end_agent does, then close the tab. The session is the one of the phase the
 # card is in, as its latest hand-off says (close_kind): its write-up session,
@@ -614,22 +642,11 @@ task_close() {
   [ "$AGENTS_ON" = 1 ] ||
     die "neither herdr-core nor the Herdr app could list the tabs of the space for '$name', so $card's $kind tab could not be found. Nothing was changed."
   # The session's tabs, and each of their terminals once, with the tab it is
-  # in: the tab named after the card, or, for a build session, each tab named
-  # after the task's folder, as card_seen finds them (agents.sh).
-  while IFS=$sep read -r tab list; do
-    [ -n "$tab" ] || continue
-    if [ "$kind" = build ]; then
-      case $tab in "$low" | "$low"-*) ;; *) continue ;; esac
-    else
-      [ "$tab" = "$card" ] || continue
-    fi
-    tabs+=("$tab")
-    for t in $list; do
-      case " ${terms[*]-} " in *" $t "*) continue ;; esac
-      terms+=("$t")
-      intab+=("$tab")
-    done
-  done <<< "$AGENT_TABS"
+  # in (close_terms).
+  close_terms "$card" "$low" "$kind"
+  tabs=(${CLOSE_TABS[@]+"${CLOSE_TABS[@]}"})
+  terms=(${CLOSE_TERMS[@]+"${CLOSE_TERMS[@]}"})
+  intab=(${CLOSE_INTAB[@]+"${CLOSE_INTAB[@]}"})
   if [ "${#tabs[@]}" -eq 0 ]; then
     if [ "$kind" = build ]; then
       say "Nothing to put away: no build tab of $card's, named $low or starting with $low-, is open in the space for '$name'"

@@ -1494,7 +1494,12 @@ case_handover_check_names_why_a_card_cannot_go() {
 # remove. It gives ready for an agent hc says works whose turn has ended,
 # as the turn hooks say, and refused for a change not committed with no
 # agent running, and for an agent that waits on a person, whose turn a
-# handover would wait on until someone answers. It hands nothing over.
+# handover would wait on until someone answers. It judges each terminal of
+# the tab, as the handover does: a second terminal whose program reports no
+# status, or that hc cannot answer for, is refused, and a second agent at
+# work is waited on though the turn file says the first one's turn has
+# ended. Run from a terminal of the card's tab, where a handover would wait
+# on its own turn, it is refused. It hands nothing over.
 case_handover_check_waits_on_the_agent() {
   build_handover_demo
   close_term t1 working
@@ -1503,8 +1508,25 @@ case_handover_check_waits_on_the_agent() {
   turn_at ABC-122 build stop t1
   checked ready
   [ "$(jq -r .agent <<< "$CHECKED")" = idle ] || fail "an agent whose turn has ended is not idle: $CHECKED"
-  rm -f "$(turn_file demo ABC-122 build)"
+  export HC_TERMINAL_ID=t1
+  checked refused 'where a handover would wait on its own turn'
+  unset HC_TERMINAL_ID
+  # A second terminal in the build tab, t2.
+  core_terminals abc-122-export-orders:t1,t2
+  herdr_tabs abc-122-export-orders:t1,t2
+  close_term t1 idle; close_term t2 program
+  checked refused 't2, in ABC-122'"'"'s tab abc-122-export-orders, runs a program that reports no status'
+  [ "$(jq -r .agent <<< "$CHECKED")" = unknown ] || fail "the agent of a tab with a program that reports no status is not unknown: $CHECKED"
+  rm -f "$TMP/hc-get-t2.json"
+  checked refused 't2, in ABC-122'"'"'s tab abc-122-export-orders, runs a program that reports no status, or hc cannot answer for it'
+  close_term t1 working; close_term t2 working
+  checked agent "ABC-122's agent in t2 is working in its tab abc-122-export-orders"
+  case $(jq -r .why <<< "$CHECKED") in *'agent in t1 is working'*) fail "the agent whose turn has ended is read as working: $CHECKED" ;; esac
+  rm -f "$(turn_file demo ABC-122 build)" "$TMP/hc-get-t2.json"
+  core_terminals abc-122-export-orders:t1
+  herdr_tabs abc-122-export-orders:t1
   close_term t1 idle
+  checked ready
   echo notes > "$BA/api/notes.txt"
   checked agent 'notes.txt'
   case $(jq -r .why <<< "$CHECKED") in *'so it can commit them or remove them first'*) ;;
