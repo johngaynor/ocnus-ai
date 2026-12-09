@@ -91,7 +91,7 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   It is a card whose latest hand-off is its approval, at breakdown or at the quick step, the question the chain asks of a card it did not start, or the answer to that question.
   It has no task and no agent at work on it, so nothing is put away first, nothing is pushed and no task is made.
 - **It releases each open sub-issue first**, each one neither done nor canceled, as the approval held it: released by this machine, with no repos and an empty log, and with the card's ID as the card it was released with.
-  Before it writes anything, it refuses, writing nothing and naming each sub-issue that stands in the way, when Linear cannot be asked for the sub-issues or who holds them, when a sub-issue has hand-offs on this machine, as once it started, or when another machine holds it or released it.
+  Before it writes anything, it refuses, writing nothing and naming each sub-issue that stands in the way, when Linear cannot be asked for the sub-issues or who holds them, when a sub-issue has hand-offs on this machine whose latest is not a handover, as once it started, or when another machine holds it or released it.
   A sub-issue with no attachment, as one the approval could not hold, is released all the same.
   It reads them all back, released by this machine with the card.
 - **Then it releases the card**, as any handover does: with its whole hand-off log, read back, and its handover row recorded here.
@@ -183,7 +183,9 @@ ocnus task handover --all --check --json    # the same, as one line of JSON
 - **It adds the card's hand-offs to this machine's**, in order and each once, so that `task log` shows every hand-off the other machine had.
   A card that comes back to a machine it was on gets only the hand-offs that machine has not seen, after its own handover, which stays in its log.
 - **A card approved whose build phase has not started gets no task and no tab**: the pickup holds it here and adds its hand-offs, then says to start it with `task start`, as ocnus's watch here does once it is ready while the chain is on.
-  Each open sub-issue that the machine it came from released with it is held here too, from that machine, with this machine's `Machine` label, and the pickup names each, to start with `task start`.
+  Each open sub-issue that the machine it came from released with it is held here too, with this machine's `Machine` label, and the pickup names each, to start with `task start`.
+  A sub-issue is held with no machine it came from, so the machine that released it never counts it as taken from there, and a handover row this machine recorded of it goes, so that `task start` here starts it.
+  A pickup run again, after one that stopped once it held the card, holds them too.
   A sub-issue it could not hold is a note that says how to pick it up alone.
 - **Then it opens the card's tab**, named after the card, as [`task new`](task-new.md) opens it: in the space's folder, a researched card's too, whose research step works in its task by the task's path.
   A build card's tab is named after its task's folder, as `task start` names it, and opens in its task, in the worktree when the space has one repo and in the task's folder otherwise.

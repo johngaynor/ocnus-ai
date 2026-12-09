@@ -585,8 +585,9 @@ holder_open_subs() {
 # repos and an empty log, released by this machine, with the card's ID in
 # parent. Before it writes anything, it reads the sub-issues (linear_read)
 # and their attachments (holder_read_many), and stops, writing nothing, when
-# Linear cannot be asked, when one has hand-offs here, as once it started,
-# or when another machine holds it or released it there, in a run that has
+# Linear cannot be asked, when one has hand-offs here whose latest is no
+# handover, as once it started, or when another machine holds it or
+# released it there, in a run that has
 # not ended. One with no attachment, as one the approval could not hold, is
 # released all the same, and one this machine released already, as when a
 # handover stopped part way, is written again. Then it writes each, and
@@ -610,7 +611,11 @@ holder_release() {
   fi
   for sub in $(jq -r '.[]' <<< "$ids"); do
     [[ $sub =~ $CARD_RE ]] || continue
-    if [ "$(store "$STORE" "select count(*) from handoffs where space = $(sql_str "$name") and card = $(sql_str "$sub");" 2>/dev/null)" != 0 ]; then
+    # A sub-issue whose latest row here is a handover, as one this machine
+    # recorded as taken once another machine picked the card up, has not
+    # started here: its attachment says who has it.
+    if [ "$(store "$STORE" "select count(*) from handoffs where space = $(sql_str "$name") and card = $(sql_str "$sub");" 2>/dev/null)" != 0 ] &&
+        ! handed_over "$name" "$sub"; then
       why="$why"$'\n'"  $sub has started here (see: ocnus task log $name $sub)"
       continue
     fi
@@ -662,11 +667,15 @@ holder_release() {
 
 # Hold here each open sub-issue of the card $2 that the machine $3 released
 # with it (holder_release), as its parent says, once `task pickup` holds the
-# card here in the space $1 (handover.sh): written as held by this machine, from $3, with
-# no parent, then with this machine's Machine label on it (holder_label, in
-# linear-machine.sh). A sub-issue another machine holds or released, or
-# that $3 released with no parent or with another, is left as it is. It
-# leaves the IDs it held in HOLDER_HELD. It never fails, since the card is
+# card here in the space $1 (handover.sh): written as held by this machine,
+# with no parent and no from, since $3, which released it, has no row of it
+# and took nothing from it: with from, it would count the sub-issue as
+# taken from it (holder_took) and record a handover row of it at its next
+# look. Then this machine's Machine label goes on it (holder_label, in
+# linear-machine.sh), and a handover row this machine recorded of it, as
+# its latest row, is dropped (log_import). A sub-issue another machine
+# holds or released, or that $3 released with no parent or with another,
+# is left as it is. It leaves the IDs it held in HOLDER_HELD. It never fails, since the card is
 # picked up by then: each sub-issue it could not hold is a note on stderr,
 # saying how to pick it up alone, and a part of HOLDER_UNHELD
 # (holder_unheld).
@@ -693,11 +702,17 @@ holder_hold_released() {
     [ -n "$meta" ] && [ "$(jq -r --arg m "$from" --arg p "$card" \
         '.machine == $m and .released == true and .parent == $p' <<< "$meta" 2>/dev/null)" = true ] || continue
     at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-    meta=$(jq -c --arg m "$me" --arg at "$at" --arg from "$from" \
-      'del(.parent) | .machine = $m | .released = false | .at = $at | .from = $from' <<< "$meta")
+    meta=$(jq -c --arg m "$me" --arg at "$at" \
+      'del(.parent, .from) | .machine = $m | .released = false | .at = $at' <<< "$meta")
     if said=$(holder_write "$sub" "$meta" 2>&1); then
       HOLDER_HELD+=("$sub")
       holder_label "$sub" on
+      # It is this machine's again: a handover row this machine recorded
+      # for it, as once another machine picked the card up from here and
+      # this one saw the sub-issue taken (holder_moved), goes, as a pickup's
+      # log_import drops the card's, so that task start here starts it.
+      log_import "$name" "$sub" '[]' "$me" >/dev/null 2>&1 ||
+        holder_note "$sub is held by $me in Linear now, but a handover row of it here could not be cleared from $STORE, so task start here may refuse it: pick it up here with: ocnus task pickup $name $sub"
     else
       holder_unheld "$sub was not held for $me in Linear: its attachment could not be written: $(first_sentence "$said"). Pick it up here with: ocnus task pickup $name $sub"
     fi

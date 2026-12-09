@@ -1517,7 +1517,8 @@ case_handover_refuses_an_approved_card_whose_sub_issue_cannot_go() {
 }
 
 # B's pickup of a sliced card A released at its approval holds the card and
-# each sub-issue A released with it for mac-b, from mac-a, with mac-b's
+# each sub-issue A released with it for mac-b, the card from mac-a and each
+# sub-issue with no machine it came from, with mac-b's
 # Machine label on each, opens no tab, and names each sub-issue to start.
 # The pickup of an approved card that was taken, not released, holds it
 # alone (case_take_holds_an_approved_card_and_opens_no_tab).
@@ -1534,15 +1535,64 @@ case_pickup_holds_a_released_card_and_its_sub_issues() {
     [ "$(machine_label "$sub")" = mac-b ] || fail "$sub has not mac-b's Machine label alone: $(machine_label "$sub")"
   done
   for sub in ABC-123 ABC-124; do
-    [ "$(jq -c '[.machine, .released, .from, .step, .next, has("parent")]' <<< "$(held_meta "$sub")")" = \
-      '["mac-b",false,"mac-a","breakdown","start",false]' ] ||
-      fail "Linear does not have $sub held by mac-b, from mac-a: $(held_meta "$sub")"
+    [ "$(jq -c '[.machine, .released, has("from"), .step, .next, has("parent")]' <<< "$(held_meta "$sub")")" = \
+      '["mac-b",false,false,"breakdown","start",false]' ] ||
+      fail "Linear does not have $sub held by mac-b, with no machine it came from: $(held_meta "$sub")"
   done
   case $out in
     *'held      ABC-123 ABC-124, its sub-issues, which mac-a released with it'*'Start each of its sub-issues here once it is ready: ocnus task start demo ABC-123, then ocnus task start demo ABC-124.'*) ;;
     *) fail "did not say it held the sub-issues and how to start each: $out" ;;
   esac
   [ "$(tab_calls)" = 0 ] && [ "$(hc_runs)" = 0 ] || fail "opened a tab for the approved card: $(hc_calls) $(tab_opened)"
+}
+
+# A pickup on B that stopped once it held the card, before its hand-offs
+# were added, as when the store could not be written, is run again down
+# the path of a card this machine holds, and holds each sub-issue A
+# released with the card then, as the first would have.
+case_pickup_run_again_holds_the_sub_issues() {
+  approved_demo '{"ABC-123":"Backlog","ABC-124":"Backlog"}' 'ABC-123 ABC-124'
+  local out sub
+  tab_closed
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "A's handover exited non-zero"
+  # The first pickup held the card on mac-b, from mac-a, and stopped there.
+  kept | jq -c '.machine = "mac-b" | .released = false | .from = "mac-a"' > "$TMP/linear/attachment-ABC-122.new"
+  mv "$TMP/linear/attachment-ABC-122.new" "$TMP/linear/attachment-ABC-122.json"
+  out=$(as_b task pickup demo ABC-122 2>&1) || fail "B's pickup run again exited non-zero: $out"
+  for sub in ABC-123 ABC-124; do
+    [ "$(jq -c '[.machine, .released, has("parent")]' <<< "$(held_meta "$sub")")" = '["mac-b",false,false]' ] ||
+      fail "the pickup run again did not hold $sub for mac-b: $(held_meta "$sub")"
+  done
+  case $out in *'held      ABC-123 ABC-124, its sub-issues, which mac-a released with it'*) ;;
+    *) fail "the pickup run again did not say it held the sub-issues: $out" ;; esac
+}
+
+# A card's sub-issues go round and come back whole: A hands ABC-122 over
+# with ABC-123 and ABC-124, B picks it up, and A, looking at ABC-123 while
+# B has it, records nothing of it, since B took nothing from A. A handover
+# row A has of ABC-123 all the same, as one a sub-issue picked up alone
+# leaves, goes once A picks the card up again from B, so that A's pickup
+# names it to start, and A can hand the card over once more.
+case_handover_and_pickup_bring_the_sub_issues_back() {
+  approved_demo '{"ABC-123":"Backlog","ABC-124":"Backlog"}' 'ABC-123 ABC-124'
+  local out
+  tab_closed
+  "$E" task handover demo ABC-122 >/dev/null 2>&1 || fail "A's handover exited non-zero"
+  as_b task pickup demo ABC-122 >/dev/null 2>&1 || fail "B's pickup exited non-zero"
+  "$E" task resume demo ABC-123 >/dev/null 2>&1 || true
+  [ "$(a_q "select count(*) from handoffs where card = 'ABC-123'")" = 0 ] ||
+    fail "A recorded a row of ABC-123, which it released: $(a_q "select step, status from handoffs where card = 'ABC-123'")"
+  a_q "insert into handoffs (at, space, card, step, status, summary) values ('2026-12-08T09:00:00Z', 'demo', 'ABC-123', 'handover', 'done', 'Taken by mac-b.')" >/dev/null
+  out=$(as_b task handover demo ABC-122 2>&1) || fail "B's handover exited non-zero: $out"
+  [ "$(jq -c '[.machine, .released, .parent]' <<< "$(held_meta ABC-123)")" = '["mac-b",true,"ABC-122"]' ] ||
+    fail "B did not release ABC-123 with the card: $(held_meta ABC-123)"
+  out=$("$E" task pickup demo ABC-122 2>&1) || fail "A's pickup exited non-zero: $out"
+  case $out in *'ocnus task start demo ABC-123'*) ;; *) fail "A's pickup did not name ABC-123 to start: $out" ;; esac
+  [ "$(a_q "select count(*) from handoffs where card = 'ABC-123'")" = 0 ] ||
+    fail "A's pickup left its handover row of ABC-123: $(a_q "select step, status from handoffs where card = 'ABC-123'")"
+  out=$("$E" task handover demo ABC-122 2>&1) || fail "A's handover once more exited non-zero: $out"
+  [ "$(jq -c '[.machine, .released, .parent]' <<< "$(held_meta ABC-123)")" = '["mac-a",true,"ABC-122"]' ] ||
+    fail "A did not release ABC-123 once more: $(held_meta ABC-123)"
 }
 
 # A build card is taken from what A's last hand-off left on origin: each

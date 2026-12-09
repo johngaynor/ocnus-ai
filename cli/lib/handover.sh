@@ -1131,7 +1131,7 @@ task_pickup() {
   local name='' card='' take=0 a dir me meta from released took at log back n=0 held
   local kind='' task='' tdir='' folder='' tab='' repo='' repos=() sep=$'\x1f' wips='[]' branch='' i=0 got=''
   local rname='' rbranch='' rwip='' rhead='' ron='' path='' found='' names=() wipped=() heads=() ons=() gone=() keep=() onany=0 out='' rc=0 base=''
-  local stack='' astep='' astatus='' anext='' sub='' starts=''
+  local stack='' astep='' astatus='' anext='' sub='' starts='' again=0
   for a in "$@"; do
     case $a in
       --take) take=1 ;;
@@ -1213,6 +1213,7 @@ task_pickup() {
     say "Taking $card from $from, which holds it and has not released it: what $from recorded of it after its last hand-off, at $took, and any commits of it that $from had not pushed by then, stay on $from"
   elif [ "$released" != true ]; then
     # This machine holds it: a pickup here stopped part way, or it is done.
+    again=1
     n=$(log_missing "$name" "$card" "$log" "$me") ||
       die "could not read the hand-offs in $STORE. It may not be ocnus's store. Nothing was changed."
     [ "$n" != 0 ] || handed_over "$name" "$card" ||
@@ -1475,10 +1476,13 @@ task_pickup() {
   # An approved card waits for its start here, as it waited on the machine
   # it came from: no tab, and the watch woken for its catch-up. A sliced
   # card's open sub-issues that the machine it came from released with it
-  # are held here too (holder_hold_released), and it is they that start.
+  # are held here too (holder_hold_released), and it is they that start:
+  # at a pickup run again, too, after one that stopped once it held the
+  # card, whose attachment says this machine holds it by then. A take, of a
+  # card that was never released, has none.
   if [ "$kind" = approved ]; then
     HOLDER_HELD=()
-    [ "$released" != true ] || holder_hold_released "$name" "$card" "$from"
+    [ "$released" != true ] && [ "$again" = 0 ] || holder_hold_released "$name" "$card" "$from"
     if [ "${#HOLDER_HELD[@]}" = 0 ]; then
       say "  note      $card is approved and its build phase has not started, so no tab was opened. Start it here with: ocnus task start $name $card. With the chain on, ocnus's watch here starts it once it is ready."
     else
