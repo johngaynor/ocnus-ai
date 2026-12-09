@@ -56,7 +56,9 @@ A merge also says what its card cost, in tokens and in dollars, as `task log` gi
 An agent's own options are numbered rows.
 A click runs `task answer` with that option, then shows `✓ Sent`, or what ocnus said when it refused, with the buttons back.
 On a parked card's question, the click resumes the card with that option, as `task answer` does.
-The last row, Something else, answers nothing: it opens the agent, for you to answer in your own words.
+The last row, `Something else / dismiss`, turns down every option: a click sends it as any row does, and the agent records it as your answer, then asks nothing, records no other hand-off and runs nothing until you tell it what you want in its chat.
+Its question then leaves Needs you, and the card shows as Stuck until you type there (see [Hand-offs: stuck and stopped agents](../../herdr/guide/hand-offs/stuck-agents.md)).
+The question ocnus's watch asks about a card a canceled card holds has no agent to wait, so its last row is Something else, which answers nothing.
 See [herdr/guide/mods/needs-you.md](../../herdr/guide/mods/needs-you.md#needs-you).
 
 ## In detail
