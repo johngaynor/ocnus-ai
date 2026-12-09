@@ -1474,6 +1474,51 @@ case_handover_releases_an_approved_card_and_puts_its_write_up_away() {
   esac
 }
 
+# The release of an approved card labelled before build, in the Handover
+# group, as sdlc-breakdown runs it at the approval, takes that label off
+# once the release reads back, sending removedLabelIds with it alone, and
+# the card keeps its type, feat. The Machine label comes off on its own, as
+# before. A label of that name in another group is left as it is. The
+# question for the card's labels is within Linear's cap (question_cost).
+case_handover_takes_the_before_build_label_off_an_approved_card() {
+  approved_demo
+  local out n cost
+  card_labels ABC-122 '[{"id":"type-feat","name":"feat","parent":{"name":"Type"}},
+    {"id":"handover-before-build","name":"before build","parent":{"name":"Handover"}},
+    {"id":"other-before-build","name":"before build","parent":{"name":"Other"}},
+    {"id":"machine-mac-a","name":"mac-a","parent":{"name":"Machine"}}]'
+  tab_closed
+  out=$("$E" task handover demo ABC-122 2>&1) || fail "task handover of the approved card exited non-zero: $out"
+  [ "$(jq -r '.released' <<< "$(kept)")" = true ] || fail "the card is not released: $(kept)"
+  [ "$(jq -c '[.[] | [.name, .parent.name]]' "$TMP/linear/labels-ABC-122.json")" = '[["feat","Type"],["before build","Other"]]' ] ||
+    fail "the card does not have feat alone of its labels but the other group's: $(cat "$TMP/linear/labels-ABC-122.json")"
+  [ "$(label_changes | tail -n 1)" = '{"id":"uuid-ABC-122","input":{"removedLabelIds":["handover-before-build"]}}' ] ||
+    fail "did not take the before build label off with removedLabelIds alone: $(label_changes)"
+  [ "$(label_changes | grep -c '')" = 2 ] || fail "did not change the labels twice, the Machine label and before build: $(label_changes)"
+  case $out in *note*) fail "said a note: $out" ;; esac
+  n=$(curl_calls | grep -n -F 'query HandoverLabel(' | head -n 1 | cut -d: -f1)
+  if [ -z "$n" ]; then
+    fail "did not ask Linear for the card's labels: $(curl_calls)"
+  elif ! cost=$(sent_body "$n" | question_cost 2>&1); then
+    fail "could not count what the question for the card's labels costs: $cost"
+  elif [ "$cost" -gt 10000 ]; then
+    fail "the question for the card's labels costs $cost points, over Linear's cap of 10000"
+  fi
+}
+
+# The release of an approved card with no before build label changes no
+# label but its Machine label.
+case_handover_takes_off_no_other_label() {
+  approved_demo
+  local out
+  card_labels ABC-122 '[{"id":"type-feat","name":"feat","parent":{"name":"Type"}},
+    {"id":"machine-mac-a","name":"mac-a","parent":{"name":"Machine"}}]'
+  tab_closed
+  out=$("$E" task handover demo ABC-122 2>&1) || fail "task handover of the approved card exited non-zero: $out"
+  [ "$(label_changes)" = '{"id":"uuid-ABC-122","input":{"removedLabelIds":["machine-mac-a"]}}' ] ||
+    fail "changed another label than the Machine label: $(label_changes)"
+}
+
 # A sliced card's handover, at the chain's question as at its approval,
 # releases each open sub-issue with it: ABC-123 and ABC-124, which mac-a
 # holds from its approval, and ABC-125, which its approval could not hold.

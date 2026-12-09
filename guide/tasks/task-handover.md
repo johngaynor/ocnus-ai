@@ -105,6 +105,8 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
 - **Then it releases the card**, as any handover does: with its whole hand-off log, read back, and its handover row recorded here.
   It asks Linear who holds the card once, before it writes, and refuses when Linear does not say, since the write could lose what the attachment names.
 - **The `Machine` label comes off the card and each sub-issue it released**, as [the Machine label](machine-label.md) says.
+- **The `before build` label of the `Handover` group comes off the card**, when it has it, since that label asked for this release, as [the Handover label](handover-label.md) says.
+  Only that label is sent, so the card keeps every other label it had.
 - **Last, the card's write-up session is put away once its agent's turn ends**, by a `task close` started in herdr-core, as [`task start`](task-start.md) puts it away once it holds a card.
   So the handover waits on no turn, and can run in the card's own tab.
   A card whose tab is closed has nothing to put away.

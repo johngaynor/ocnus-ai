@@ -64,7 +64,7 @@ READ_QUERY='query($team: String!, $number: Float!) {
 # either way, done or not, each once, as a sub-issue is: those its own
 # relations name first, then those whose relations name it, in the order
 # Linear lists them. An answer with a card in it that is not in this form
-# did not come from Linear. $group is TYPE_GROUP.
+# did not come from Linear. $group is TYPE_GROUP, and $handover HANDOVER_GROUP.
 READ_SHAPE='
   def text: if type == "string" then . else error("unreadable") end;
   def list: if (.nodes | type) == "array" then .nodes[] else error("unreadable") end;
@@ -87,6 +87,7 @@ READ_SHAPE='
         status: (.state | status),
         archived: (if .archivedAt == null then false else (.archivedAt | text | true) end),
         type: ([.labels | list | select(.parent.name? == $group) | .name] | first),
+        handover: ([.labels | list | select(.parent.name? == $handover) | .name] | first),
         labels: [.labels | list | .name | text],
         parent: (if .parent == null then null else {id: (.parent.identifier | text), title: (.parent.title | text)} end),
         blockedBy: [.inverseRelations | list | select((.type | text) == "blocks") | .issue | live | other],
@@ -122,6 +123,7 @@ READ_TEXT=$PLAIN_DEF'
   "\(.id | plain)  \(.title | plain)",
   "Status: \(.status.name | plain)\(if .archived then " (archived)" else "" end)",
   "Labels: \(if .labels == [] then "none" else .labels | map(plain) | join(", ") end)",
+  (.handover // empty | "Handover: \(plain)"),
   (.parent // empty | "Parent: \(.id | plain)  \(.title | plain)"),
   (.blockedBy[] | "Blocked by: \(.id | plain)  \(.status.name | plain)  \(.title | plain)"),
   (.blocks[] | "Blocks: \(.id | plain)  \(.status.name | plain)  \(.title | plain)"),
@@ -142,7 +144,7 @@ READ_TEXT=$PLAIN_DEF'
 # Print a card whole, laid out like the card, or with --json as one line of
 # JSON, for a mod:
 #   {"id":"ABC-122","title":"…","url":"…","status":{"name":"In Progress","type":"started"},
-#    "archived":false,"type":"feat","labels":["feat"],"parent":{"id":"ABC-100","title":"…"},
+#    "archived":false,"type":"feat","handover":"before build","labels":["feat","before build"],"parent":{"id":"ABC-100","title":"…"},
 #    "blockedBy":[{"id":"ABC-121","title":"…","status":{"name":"In Progress","type":"started"}}],
 #    "blocks":[{"id":"ABC-130","title":"…","status":{"name":"Todo","type":"unstarted"}}],
 #    "related":[{"id":"ABC-140","title":"…","status":{"name":"Backlog","type":"backlog"}}],
@@ -150,7 +152,8 @@ READ_TEXT=$PLAIN_DEF'
 #    "description":"…",
 #    "comments":[{"author":"…","createdAt":"…","body":"…"}],
 #    "subIssues":[{"id":"ABC-123","title":"…","status":{"name":"Todo","type":"unstarted"}}]}
-# type is the card's label in the Type group, or null; parent and project, the
+# type is the card's label in the Type group, or null, and handover its label
+# in the Handover group, or null; parent and project, the
 # card's Linear project, are null for a card with none. archived is true for
 # a card Linear has archived, which it reads as it does any other. blockedBy
 # are the cards that block it, blocks the cards it blocks, and related the cards it
@@ -174,7 +177,7 @@ linear_read() {
     die "'$card' is not a card ID like ABC-122."
   data=$(linear_ask "$key" "$READ_QUERY" "$vars") || exit 1
   # Judged by what jq prints: some versions exit zero on an empty answer.
-  shape=$(printf '%s' "$data" | jq -c --arg group "$TYPE_GROUP" "$READ_SHAPE" 2>/dev/null) || shape=
+  shape=$(printf '%s' "$data" | jq -c --arg group "$TYPE_GROUP" --arg handover "$HANDOVER_GROUP" "$READ_SHAPE" 2>/dev/null) || shape=
   case $shape in
     '{"card":'*) ;;
     '"none"') die "Linear has no card $card that the saved key can see. Check the ID, then run this again." ;;
