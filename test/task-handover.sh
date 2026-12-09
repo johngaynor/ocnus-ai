@@ -2449,3 +2449,74 @@ case_handover_tell_agent_refuses_with_no_agent() {
   case $("$E" help) in *'  ocnus task handover <space> <card> --tell-agent'*) ;;
     *) fail "ocnus help does not list task handover --tell-agent" ;; esac
 }
+
+# The agent in t1 of ABC-122's write-up tab writes its turn file when it is
+# sent the message, as its turn hooks would: stop at once, for a turn that
+# starts and ends between two looks, or go, then stop a second later, for
+# one that takes a while.
+#   agent_turns <stop | go-stop>
+agent_turns() {
+  local file
+  file=$(turn_file demo ABC-122 write-up)
+  mv "$TMP/bin/hc" "$TMP/bin/hc-before-turn"
+  cat > "$TMP/bin/hc" <<END
+#!/usr/bin/env bash
+if [ "\$1" = send ] && [ "\${3:-}" != /exit ]; then
+  '$TMP/bin/hc-before-turn' "\$@" || exit
+  case $1 in
+    stop) printf 'stop %s t1\n' "\$(date +%s)" > '$file' ;;
+    go-stop)
+      printf 'go %s t1\n' "\$(date +%s)" > '$file'
+      ( sleep 1; printf 'stop %s t1\n' "\$(date +%s)" > '$file' ) > /dev/null 2>&1 &
+      ;;
+  esac
+  exit 0
+fi
+exec '$TMP/bin/hc-before-turn' "\$@"
+END
+  chmod +x "$TMP/bin/hc"
+}
+
+# An agent that reports no status to Herdr, at rest by its turn file, is
+# told, and the handover sees it start on the message by its turn file,
+# which says go, as hc says nothing of its turn, then waits for its turn
+# file to say stop before it puts the session away and hands the card over.
+case_handover_tell_agent_waits_on_an_agent_that_reports_no_status() {
+  handover_demo
+  local out
+  close_term t1 claude:ABC-122:write-up
+  close_term t1 claude:ABC-122:write-up after-send
+  close_term t1 shell after-send.next
+  turn_at ABC-122 write-up stop t1
+  agent_turns go-stop
+  out=$("$E" task handover demo ABC-122 --tell-agent 2>&1) || fail "task handover --tell-agent exited non-zero: $out"
+  case $out in
+    *'agent     told t1'*'waiting for the turn in t1 to end, as its agent reports no status to Herdr'*'Handed over ABC-122'*) ;;
+    *) fail "did not tell the agent, wait for its turn to end, then hand the card over: $out" ;;
+  esac
+  message_says "$(message_sent)" write-up
+  [ "$(sends | sed 's/^send t1 ocnus-handover: .*/send t1 <the message>/')" = 'send t1 <the message>
+send t1 /exit' ] || fail "did not send the message, then /exit: $(sends)"
+  [ "$(jq -r '.metadata.released' <<< "$(attachments_sent)")" = true ] || fail "Linear does not have the card released: $(attachments_sent)"
+}
+
+# An agent whose turn on the message starts and ends between two looks,
+# with hc saying idle at each, is seen to have taken it by its turn file,
+# which says stop, written from its terminal since the message was sent,
+# and the card is handed over without waiting out the time an agent has
+# to start.
+case_handover_tell_agent_sees_a_turn_that_ended_between_looks() {
+  handover_demo
+  local out start
+  close_term t1 idle
+  close_term t1 idle after-send
+  close_term t1 shell after-send.next
+  turn_at ABC-122 write-up stop t1 30
+  agent_turns stop
+  start=$(date +%s)
+  out=$("$E" task handover demo ABC-122 --tell-agent 2>&1) || fail "task handover --tell-agent exited non-zero: $out"
+  [ "$(($(date +%s) - start))" -lt 10 ] || fail "waited out the time an agent has to start on the message"
+  case $out in *'Handed over ABC-122'*) ;; *) fail "did not hand the card over: $out" ;; esac
+  [ "$(sends | sed 's/^send t1 ocnus-handover: .*/send t1 <the message>/')" = 'send t1 <the message>
+send t1 /exit' ] || fail "did not send the message, then /exit: $(sends)"
+}

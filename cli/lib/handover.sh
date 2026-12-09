@@ -885,17 +885,23 @@ HANDOVER_TELL_WAIT=15
 # in close.sh), with hc send as ocnus's other messages to an agent go
 # (agent_wake, in merges.sh), so that it arrives as a message from the
 # terminal this runs in. An agent mid-turn takes it as its turn goes on.
-# One whose turn had ended is waited on until it starts on it, as working
-# or blocked, up to HANDOVER_TELL_WAIT seconds, as an answer is
-# (answer_send, in asks.sh). It sends nothing, and stops, when no agent of
+# One whose turn had ended is waited on until it starts on it, up to
+# HANDOVER_TELL_WAIT seconds, as an answer is (answer_send, in asks.sh):
+# as hc says working or blocked, or as its turn file says go or stop,
+# written from its terminal since the message was sent (turn_moved, in
+# turns.sh), for an agent that reports no status to Herdr and for a turn
+# that starts and ends between two looks. One that reports no status is
+# then waited on until its turn file says stop, as long as its turn takes,
+# since the close that follows reads it as at rest only once its turn has
+# ended (close_doing). It sends nothing, and stops, when no agent of
 # the card's runs, when one waits on a person, hit an error, or runs a
 # program that reports no status or that hc cannot answer for, and when
 # this runs in a terminal of the card's tab, where the handover would wait
 # on its own turn.
 #   handover_tell <space> <the space's folder> <card ID, in upper case> <research | write-up | build>
 handover_tell() {
-  local name=$1 dir=$2 card=$3 kind=$4 low phase msg t at i n why doing
-  local told=() waits=()
+  local name=$1 dir=$2 card=$3 kind=$4 low phase msg t at i n why doing got sent before
+  local told=() waits=() quiet=()
   low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
   command -v jq >/dev/null 2>&1 ||
     die "jq is not installed, so $card's agent could not be found to tell it. Nothing was sent or changed."
@@ -913,10 +919,14 @@ handover_tell() {
     t=${CLOSE_TERMS[$i]} at=${CLOSE_INTAB[$i]}
     [ "$t" != "${HC_TERMINAL_ID:-}" ] ||
       die "this runs in $card's $kind tab $at, in $t, where a handover would wait on its own turn: run it from another terminal. Nothing was sent or changed."
-    doing=$(close_doing "$t" "$name" "$card" "$phase")
+    got=$(hc_cmd get "$t" --json 2>/dev/null) || got=''
+    doing=$(close_doing_in "$got" "$t" "$name" "$card" "$phase")
     case $doing in
       working) told+=("$t") ;;
-      idle | done) told+=("$t") waits+=("$t") ;;
+      idle | done)
+        told+=("$t") waits+=("$t")
+        [ "$(printf '%s' "$got" | jq -r '.status == null' 2>/dev/null)" != true ] || quiet+=("$t")
+        ;;
       none) ;;
       blocked)
         die "$card's agent in $t waits on a person in its tab $at, so it cannot take the message: answer it there first. Nothing was sent or changed."
@@ -934,6 +944,7 @@ handover_tell() {
       die "no agent of $card's is running in its build tab, so there is none to tell, and none to commit what its task has not committed. Nothing was sent or changed."
     die "no agent of $card's is running in its $kind tab, so there is none to tell. Nothing was sent or changed."
   fi
+  sent=$(date +%s) before=$(turn_line "$name" "$card" "$phase")
   for t in "${told[@]}"; do
     why=$(hc_cmd send "$t" "$msg" 2>&1 >/dev/null) || {
       why=$(hc_reason "$why")
@@ -945,10 +956,17 @@ handover_tell() {
     n=0
     while :; do
       case $(close_doing "$t" "$name" "$card" "$phase") in working | blocked) break ;; esac
+      ! turn_moved "$name" "$card" "$phase" "$t" "$sent" "$before" go stop || break
       [ "$n" -lt "$HANDOVER_TELL_WAIT" ] ||
         die "the message was sent to $card's agent in $t, but the agent has not started on it after $HANDOVER_TELL_WAIT seconds, so $card was not handed over. Look in its tab: the message may still be in its prompt box. Nothing was written in Linear, and $card stays on this machine."
       sleep 1 || die "stopped while waiting for $card's agent in $t to start on the message. Nothing was written in Linear, and $card stays on this machine."
       n=$((n + 1))
+    done
+  done
+  for t in ${quiet[@]+"${quiet[@]}"}; do
+    say "  agent     waiting for the turn in $t to end, as its agent reports no status to Herdr"
+    until turn_moved "$name" "$card" "$phase" "$t" "$sent" "$before" stop; do
+      sleep 1 || die "stopped while waiting for the turn of $card's agent in $t to end. Nothing was written in Linear, and $card stays on this machine."
     done
   done
 }
