@@ -9,14 +9,18 @@
 // a Node before 20.19 or 22.7 and warns on a later one, from a clone, whose
 // package.json has no "type".
 //
-//   node web/server.mjs --port <port> --ocnus <path of cli/ocnus> --host <this machine's name on the tailnet>
+//   node web/server.mjs --port <port> --ocnus <path of cli/ocnus> --host <this machine's name on the tailnet> --machine <this machine's name>
 //
-// Port 0 takes any free port. Its first line of output is
+// Port 0 takes any free port. The machine's name is the one `ocnus install`
+// gave it (cli/lib/machine.sh), which the page shows, so that pages from two
+// machines are not taken for each other. Its first line of output is
 // `listening 127.0.0.1 <port>` once it listens, or `failed <why>` when it
 // cannot, and it writes nothing more there: what goes wrong later goes to
 // stderr.
 //
 // What it answers:
+//   - GET /api/machine: {"machine": "<name>"}, the name --machine gave, for
+//     the page to show at its top and in its title. It runs no ocnus.
 //   - GET /api/asks: what `ocnus task asks --all --json` prints, as it is.
 //   - GET /api/cards: what `ocnus task ls --all --json` prints, for the
 //     cards' titles and the open cards.
@@ -100,6 +104,8 @@ const ROUTES = new Map([
   ["/api/cards", ["task", "ls", "--all", "--json"]],
   ["/api/log", ["task", "log", "--all", "--json"]],
 ]);
+// The route that gives this machine's name, which runs no ocnus.
+const MACHINE_ROUTE = "/api/machine";
 // The route that answers a question, with `ocnus task answer`.
 const ANSWER = "/api/answer";
 // The routes of one card, which name its space and its card in the query:
@@ -119,6 +125,9 @@ const MAX_BODY = 64 * 1024;
 // prompt. The letters are spelled out, so that no locale lets more through.
 const CARD = /^[A-Za-z][A-Za-z0-9]*-[0-9]+$/;
 const QUESTION = /^[A-Za-z0-9]+$/;
+// A machine's name, as machine_valid in cli/lib/machine.sh takes it:
+// letters, digits, ., _ and -, at most 40 of them.
+const MACHINE_NAME = /^[A-Za-z0-9._-]{1,40}$/;
 // The answers taken only with "confirmed": true, which the page sends once
 // the human has confirmed what each covers: a merge, which merges each of
 // the card's open pull requests, and a permission prompt's allow from now
@@ -146,6 +155,7 @@ function given(name) {
 const PORT = /^[0-9]{1,5}$/.test(given("--port") ?? "") ? Number(given("--port")) : NaN;
 const OCNUS = given("--ocnus");
 const NAME = String(given("--host") ?? "").toLowerCase();
+const MACHINE = MACHINE_NAME.test(given("--machine") ?? "") ? given("--machine") : "";
 
 // The first line of output, then the exit code, once it is written: a pipe's
 // output is written later on macOS, and an exit at once would lose it.
@@ -155,8 +165,8 @@ function first(line, code) {
   });
 }
 
-if (!Number.isInteger(PORT) || PORT < 0 || PORT > 65535 || !OCNUS || !NAME) {
-  first("failed usage: node web/server.mjs --port <port> --ocnus <path of cli/ocnus> --host <name>", 2);
+if (!Number.isInteger(PORT) || PORT < 0 || PORT > 65535 || !OCNUS || !NAME || !MACHINE) {
+  first("failed usage: node web/server.mjs --port <port> --ocnus <path of cli/ocnus> --host <name> --machine <this machine's name>", 2);
 } else {
   serve();
 }
@@ -202,8 +212,9 @@ async function handle(req, res, port, running) {
   if (path.startsWith("/api/")) {
     if (req.headers[HEADER] !== "1") return json(res, 403, { error: "a request to /api/ has to carry the header X-Ocnus-Web: 1." });
     if (path === ANSWER) return answerRoute(req, res, host);
-    if (!ROUTES.has(path) && path !== CARD_ROUTE && path !== BRIEF) return json(res, 404, { error: `there is no ${path}.` });
+    if (!ROUTES.has(path) && path !== CARD_ROUTE && path !== BRIEF && path !== MACHINE_ROUTE) return json(res, 404, { error: `there is no ${path}.` });
     if (req.method !== "GET") return json(res, 405, { error: `${path} answers GET alone.` }, { Allow: "GET" });
+    if (path === MACHINE_ROUTE) return json(res, 200, { machine: MACHINE });
     if (path === CARD_ROUTE || path === BRIEF) return cardRoute(req, res, path, running);
     const { status, body } = await once(path, running, () => run(ROUTES.get(path), RUN_TIMEOUT_MS).then(jsonOf));
     res.writeHead(status, { ...SAFE, "Content-Type": "application/json; charset=utf-8" });

@@ -16,20 +16,24 @@ WEB=$ROOT/web
 # the PATH to /usr/bin and /bin. Empty when there is no node.
 NODE=$(node -p 'process.execPath' 2>/dev/null) || NODE=
 
-# The ocnus web a case started, and the port of the server a case started on
-# its own.
+# The ocnus web a case started last, every one it started, and the port of
+# the server a case started on its own.
 WEB_PID=''
+WEB_PIDS=''
 SERVER_PORT=''
 
 # web_repo: the case's repo with web/, the card list's order.js, which the
 # server serves as /order.js, and the repo's package.json, as a clone has
 # them, so that node reads the server as it does there, the real node on
-# the case's PATH, and OCNUS_TAILSCALE_APP at a place in the case's folder
-# with nothing there, so that no case finds the Tailscale app of the machine
-# the tests run on. Fails the case, saying why, when there is no node.
+# the case's PATH, the case's machine named mac-a, as `ocnus install` names
+# it, which ocnus web needs, and OCNUS_TAILSCALE_APP at a place in the
+# case's folder with nothing there, so that no case finds the Tailscale app
+# of the machine the tests run on. Fails the case, saying why, when there is
+# no node.
 web_repo() {
   [ -n "$NODE" ] ||
     { fail "there is no node on the PATH the tests started with, and it takes one to run ocnus web's server"; return 1; }
+  machine_named mac-a
   cp -R "$WEB" "$REPO/web"
   mkdir -p "$REPO/herdr/mods/card-list"
   cp "$ROOT/herdr/mods/card-list/order.js" "$REPO/herdr/mods/card-list/order.js"
@@ -38,23 +42,25 @@ web_repo() {
   export OCNUS_TAILSCALE_APP=$TMP/no-app/Tailscale
 }
 
-# stub_tailscale <state> [<name>] [<path>]: a stand-in for tailscale, at
-# $TMP/bin/tailscale or the path given. Its status --json gives the state as
-# BackendState and the name as Self's DNSName, which Tailscale ends with a
-# dot; with the state -, it fails as tailscale does when its daemon is not
-# running. Its serve writes its process to $TMP/serve.pid and runs until it
-# is killed. Each call's arguments are logged, a line each, in
-# $TMP/tailscale-calls.log.
+# stub_tailscale <state> [<name>] [<path>] [<folder>]: a stand-in for
+# tailscale, at $TMP/bin/tailscale or the path given, whose files are in the
+# folder given, or $TMP, as another machine's would be. Its status --json
+# gives the state as BackendState and the name as Self's DNSName, which
+# Tailscale ends with a dot; with the state -, it fails as tailscale does
+# when its daemon is not running. Its serve writes its process to serve.pid
+# in its folder and runs until it is killed. Each call's arguments are
+# logged, a line each, in tailscale-calls.log in its folder.
 stub_tailscale() {
-  local at=${3:-$TMP/bin/tailscale}
+  local at=${3:-$TMP/bin/tailscale} dir=${4:-$TMP}
+  mkdir -p "$dir"
   if [ "$1" = - ]; then
-    rm -f "$TMP/tailscale-status.json"
+    rm -f "$dir/tailscale-status.json"
   else
     jq -n --arg s "$1" --arg n "${2:-}" \
-      '{BackendState: $s, Self: (if $n == "" then {} else {DNSName: $n} end)}' > "$TMP/tailscale-status.json"
+      '{BackendState: $s, Self: (if $n == "" then {} else {DNSName: $n} end)}' > "$dir/tailscale-status.json"
   fi
   mkdir -p "$(dirname "$at")"
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'EOF'; } > "$at"
+  { printf '#!/usr/bin/env bash\nT=%q\n' "$dir"; cat <<'EOF'; } > "$at"
 printf '%s\n' "$*" >> "$T/tailscale-calls.log"
 case ${1:-} in
   status)
@@ -93,10 +99,18 @@ node_calls() { cat "$TMP/node-calls.log" 2>/dev/null; }
 # bash cannot undo for what it starts, so perl does, as start_suite in
 # test/runner.sh does. Its output, errors included, goes to $TMP/web.out, and
 # $WEB_PID is its process.
-start_web() {
-  local as_from_a_terminal='setpgrp(0, 0); $SIG{INT} = "DEFAULT"; exec @ARGV or die "$!\n"'
-  perl -e "$as_from_a_terminal" "$E" web "$@" > "$TMP/web.out" 2>&1 &
+start_web() { start_web_to "$TMP/web.out" "$@"; }
+
+# start_web_to <file> <arg>...: start_web, with the output in the file given,
+# as for a second machine's ocnus web, which the environment the function is
+# called with gives its own ocnus folder and tailscale. Each one started is
+# in $WEB_PIDS, for web_cleanup.
+start_web_to() {
+  local out=$1 as_from_a_terminal='setpgrp(0, 0); $SIG{INT} = "DEFAULT"; exec @ARGV or die "$!\n"'
+  shift
+  perl -e "$as_from_a_terminal" "$E" web "$@" > "$out" 2>&1 &
   WEB_PID=$!
+  WEB_PIDS="$WEB_PIDS $WEB_PID"
 }
 
 # stop_web: Ctrl-C to the ocnus web start_web started, as the terminal sends
@@ -110,12 +124,13 @@ stop_web() {
 }
 
 # web_cleanup: kill whatever a case started and left going, so that no case
-# leaves a process behind: ocnus web's whole group, the stand-in serve and a
-# server started on its own.
+# leaves a process behind: each ocnus web's whole group, each stand-in
+# serve, another machine's in a folder of $TMP, and a server started on its
+# own.
 web_cleanup() {
   local pid
-  [ -z "$WEB_PID" ] || kill -9 -- "-$WEB_PID" 2>/dev/null
-  for pid in $(cat "$TMP/serve.pid" "$TMP/server.pid" 2>/dev/null); do kill -9 "$pid" 2>/dev/null; done
+  for pid in $WEB_PIDS; do kill -9 -- "-$pid" 2>/dev/null; done
+  for pid in $(cat "$TMP/serve.pid" "$TMP"/*/serve.pid "$TMP/server.pid" 2>/dev/null); do kill -9 "$pid" 2>/dev/null; done
   return 0
 }
 
@@ -251,13 +266,13 @@ answer_spaces() {
 }
 
 # start_server: web/server.mjs, started on its own on any free port, running the
-# stand-in ocnus, for the tailnet name mac.example.ts.net. Its process is in
-# $TMP/server.pid and its port in $SERVER_PORT. Fails the case, saying why,
-# when it does not say it listens within 10 seconds. Not in a subshell: the
-# server ends once the process that started it has, as it does once ocnus
-# web has.
+# stand-in ocnus, for the tailnet name mac.example.ts.net and the machine
+# mac-a. Its process is in $TMP/server.pid and its port in $SERVER_PORT.
+# Fails the case, saying why, when it does not say it listens within 10
+# seconds. Not in a subshell: the server ends once the process that started
+# it has, as it does once ocnus web has.
 start_server() {
-  "$NODE" "$REPO/web/server.mjs" --port 0 --ocnus "$TMP/bin/ocnus-for-web" --host mac.example.ts.net \
+  "$NODE" "$REPO/web/server.mjs" --port 0 --ocnus "$TMP/bin/ocnus-for-web" --host mac.example.ts.net --machine mac-a \
     > "$TMP/server.out" 2> "$TMP/server.err" &
   echo "$!" > "$TMP/server.pid"
   web_waits 100 grep -q '^listening ' "$TMP/server.out" ||
@@ -421,7 +436,8 @@ case_web_serves_the_page_at_the_tailnet_address_until_stopped() {
 # and --port gives another. A port that is not a number from 0 to 65535, or
 # anything else on the line, is refused, and nothing is started. Each server
 # is given the path of the cli/ocnus that started it, to run for the page,
-# and the tailnet name, which its requests have to name.
+# the tailnet name, which its requests have to name, and the machine's name,
+# which the page shows.
 case_web_runs_the_server_on_the_port_it_is_given() {
   local port args
   web_repo || return
@@ -434,8 +450,8 @@ case_web_runs_the_server_on_the_port_it_is_given() {
     if [ "$port" = 4317 ]; then start_web; else start_web --port "$port"; fi
     web_waits 100 web_said 'https://mac.example.ts.net/' ||
       { fail "did not print the address for $port: $(cat "$TMP/web.out")"; web_cleanup; return; }
-    [ "$(node_calls)" = "$REPO/web/server.mjs --port $port --ocnus $REPO/cli/ocnus --host mac.example.ts.net" ] ||
-      fail "did not start the server with port $port, its ocnus and the tailnet name: $(node_calls)"
+    [ "$(node_calls)" = "$REPO/web/server.mjs --port $port --ocnus $REPO/cli/ocnus --host mac.example.ts.net --machine mac-a" ] ||
+      fail "did not start the server with port $port, its ocnus, the tailnet name and the machine's name: $(node_calls)"
     grep -qx "serve --https=443 http://127.0.0.1:$port" "$TMP/tailscale-calls.log" ||
       fail "tailscale serve was not given port $port: $(tailscale_calls)"
     stop_web
@@ -448,6 +464,58 @@ case_web_runs_the_server_on_the_port_it_is_given() {
     case $(cat "$TMP/err") in *'usage: ocnus web [--port <port>]'*) ;; *) fail "web $args did not give the usage: $(cat "$TMP/err")" ;; esac
   done
   [ -z "$(node_calls)$(tailscale_calls)" ] || fail "a refused line started something: $(node_calls) $(tailscale_calls)"
+}
+
+# Two machines on one tailnet, each with its own ocnus folder, machine name
+# and tailscale, which gives each its own name on the tailnet, each run ocnus
+# web at once. Each prints its own address, both pages are served at once,
+# each server gives its own machine's name at /api/machine and refuses the
+# other's name in its Host, and Ctrl-C to one leaves the other's page
+# served.
+case_web_serves_two_machines_at_once() {
+  local a b port_a port_b out
+  web_repo || return
+  stub_tailscale Running mac-a.example.ts.net.
+  stub_tailscale Running mac-b.example.ts.net. "$TMP/b/bin/tailscale" "$TMP/b"
+  machine_named mac-b "$TMP/b/ocnus"
+  start_web --port 0
+  a=$WEB_PID
+  OCNUS_HOME=$TMP/b/ocnus PATH=$TMP/b/bin:$PATH start_web_to "$TMP/b/web.out" --port 0
+  b=$WEB_PID
+  web_waits 100 web_said 'https://mac-a.example.ts.net/' ||
+    { fail "machine A did not print its address: $(cat "$TMP/web.out")"; web_cleanup; return; }
+  web_waits 100 grep -qF 'https://mac-b.example.ts.net/' "$TMP/b/web.out" ||
+    { fail "machine B did not print its address: $(cat "$TMP/b/web.out")"; web_cleanup; return; }
+  ! web_said 'mac-b.example.ts.net' || fail "machine A printed machine B's address: $(cat "$TMP/web.out")"
+  ! grep -qF 'mac-a.example.ts.net' "$TMP/b/web.out" || fail "machine B printed machine A's address: $(cat "$TMP/b/web.out")"
+  port_a=$(sed -n 's|^serve --https=443 http://127\.0\.0\.1:\([0-9][0-9]*\)$|\1|p' "$TMP/tailscale-calls.log")
+  port_b=$(sed -n 's|^serve --https=443 http://127\.0\.0\.1:\([0-9][0-9]*\)$|\1|p' "$TMP/b/tailscale-calls.log")
+  [ -n "$port_a" ] && [ -n "$port_b" ] && [ "$port_a" != "$port_b" ] ||
+    { fail "the two did not each serve a port of their own: '$port_a' '$port_b'"; web_cleanup; return; }
+
+  for out in "$port_a mac-a" "$port_b mac-b"; do
+    [ "$(answer_status "$(web_ask GET "${out% *}" / "Host: ${out#* }.example.ts.net")")" = 200 ] ||
+      fail "${out#* }'s page was not served while the other's was"
+  done
+  out=$(web_ask GET "$port_a" /api/machine 'X-Ocnus-Web: 1' 'Host: mac-a.example.ts.net')
+  [ "$(answer_body "$out")" = '{"machine":"mac-a"}' ] || fail "machine A's server did not give its name: $out"
+  out=$(web_ask GET "$port_b" /api/machine 'X-Ocnus-Web: 1' 'Host: mac-b.example.ts.net')
+  [ "$(answer_body "$out")" = '{"machine":"mac-b"}' ] || fail "machine B's server did not give its name: $out"
+  out=$(web_ask GET "$port_a" /api/machine 'X-Ocnus-Web: 1' 'Host: mac-b.example.ts.net')
+  [ "$(answer_status "$out")" = 403 ] || fail "machine A's server answered to machine B's name: $out"
+  out=$(web_ask GET "$port_b" / 'Host: mac-a.example.ts.net')
+  [ "$(answer_status "$out")" = 403 ] || fail "machine B's server answered to machine A's name: $out"
+
+  WEB_PID=$a
+  stop_web
+  [ "$(web_ask GET "$port_a" /)" = refused ] || fail "machine A's server still answered after Ctrl-C"
+  out=$(web_ask GET "$port_b" /api/machine 'X-Ocnus-Web: 1' 'Host: mac-b.example.ts.net')
+  [ "$(answer_body "$out")" = '{"machine":"mac-b"}' ] || fail "machine B's page was not served once machine A's stopped: $out"
+  kill -0 "$(cat "$TMP/b/serve.pid")" 2>/dev/null || fail "machine B's tailscale serve ended with machine A's"
+  ! grep -q 'Stopped' "$TMP/b/web.out" || fail "machine B stopped with machine A: $(cat "$TMP/b/web.out")"
+  WEB_PID=$b
+  stop_web
+  web_cleanup
 }
 
 # --- what the server answers ---------------------------------------------------
@@ -521,6 +589,51 @@ case_web_server_runs_ocnus_for_the_page_alone() {
   done
   [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
   web_cleanup
+}
+
+# GET /api/machine gives the name ocnus web gave the server, the one `ocnus
+# install` gave the machine, as JSON, and runs no ocnus. Like every /api/
+# route, it is refused without the page's header, for a Host that names
+# another server, and for any method but GET. A server given no name, or one
+# that a machine may not have, does not start, and says how it is run.
+case_web_server_gives_its_machines_name() {
+  local out name pid code
+  web_repo || return
+  stub_ocnus_for_web
+  start_server || { web_cleanup; return; }
+  out=$(web_ask GET "$SERVER_PORT" /api/machine 'X-Ocnus-Web: 1')
+  [ "$(answer_status "$out")" = 200 ] || fail "/api/machine did not answer 200: $out"
+  [ "$(answer_body "$out")" = '{"machine":"mac-a"}' ] || fail "/api/machine did not give the machine's name: $out"
+  case $(answer_headers "$out") in *'"application/json'*) ;; *) fail "/api/machine is not JSON: $out" ;; esac
+  out=$(web_ask GET "$SERVER_PORT" /api/machine 'X-Ocnus-Web: 1' 'Host: mac.example.ts.net')
+  [ "$(answer_body "$out")" = '{"machine":"mac-a"}' ] || fail "/api/machine did not answer at the tailnet name: $out"
+  out=$(web_ask GET "$SERVER_PORT" /api/machine)
+  [ "$(answer_status "$out")" = 403 ] || fail "/api/machine without the header was not refused: $out"
+  out=$(web_ask GET "$SERVER_PORT" /api/machine 'X-Ocnus-Web: 1' 'Host: evil.example')
+  [ "$(answer_status "$out")" = 403 ] || fail "/api/machine for another name was not refused: $out"
+  out=$(web_ask POST "$SERVER_PORT" /api/machine 'X-Ocnus-Web: 1')
+  [ "$(answer_status "$out")" = 405 ] || fail "POST /api/machine was not refused with 405: $out"
+  [ -z "$(ocnus_calls)" ] || fail "/api/machine ran ocnus: $(ocnus_calls)"
+  web_cleanup
+
+  for name in - '' 'two words' 'a/b' "$(printf '%041d' 0 | tr 0 a)"; do
+    if [ "$name" = - ]; then
+      "$NODE" "$REPO/web/server.mjs" --port 0 --ocnus "$TMP/bin/ocnus-for-web" --host mac.example.ts.net > "$TMP/server.out" 2>&1 &
+    else
+      "$NODE" "$REPO/web/server.mjs" --port 0 --ocnus "$TMP/bin/ocnus-for-web" --host mac.example.ts.net --machine "$name" \
+        > "$TMP/server.out" 2>&1 &
+    fi
+    pid=$!
+    web_waits 100 web_gone "$pid" ||
+      { kill -9 "$pid" 2>/dev/null; fail "the server started with the machine's name '$name': $(cat "$TMP/server.out")"; continue; }
+    wait "$pid" 2>/dev/null
+    code=$?
+    [ "$code" = 2 ] || fail "the server exited $code, not 2, with the machine's name '$name'"
+    case $(sed -n 1p "$TMP/server.out") in
+      'failed usage: '*'--machine <'*) ;;
+      *) fail "the server did not say how it is run, with the machine's name '$name': $(cat "$TMP/server.out")" ;;
+    esac
+  done
 }
 
 # POST /api/answer runs `ocnus task answer <space> <card> <question>
@@ -882,6 +995,29 @@ case_web_server_refuses_a_card_it_cannot_read() {
 
 # --- what it needs ---------------------------------------------------------------
 
+# On a machine that `ocnus install` gave no name, or whose file holds no name
+# a machine may have, ocnus web says to run ocnus install to name it, exits
+# non-zero and serves nothing: it asks Tailscale nothing and starts no
+# server.
+case_web_needs_the_machines_name() {
+  local name code
+  web_repo || return
+  stub_node
+  stub_tailscale Running mac.example.ts.net.
+  for name in - '' 'two words'; do
+    if [ "$name" = - ]; then rm -f "$HOME/.config/ocnus/machine"; else machine_named "$name"; fi
+    code=0
+    "$E" web > "$TMP/out" 2> "$TMP/err" || code=$?
+    [ "$code" != 0 ] || fail "exited zero with the machine's name '$name'"
+    case $(cat "$TMP/err") in
+      *'this machine has no name yet'*'served nothing'*'Run ocnus install in a terminal to give it one'*) ;;
+      *) fail "with the machine's name '$name', did not say to run ocnus install to name it: $(cat "$TMP/err")" ;;
+    esac
+  done
+  [ -z "$(tailscale_calls)" ] || fail "asked tailscale with no name for the machine: $(tailscale_calls)"
+  [ -z "$(node_calls)" ] || fail "started the server with no name for the machine: $(node_calls)"
+}
+
 # With no tailscale on the PATH, and none where the macOS app keeps it, ocnus
 # web says Tailscale is not installed, exits non-zero, and starts nothing. The
 # app's, where OCNUS_TAILSCALE_APP says it is, is found with none on the PATH.
@@ -949,6 +1085,91 @@ case_web_needs_node() {
 }
 
 # --- what the page shows -------------------------------------------------------
+
+# The page names the machine that serves it: its title starts with the name
+# `ocnus install` gave the machine, so that two machines' pages show
+# different names in a browser's tabs, and is the page's own until the name
+# is read. index.html has a #machine line at the top of header.top, above
+# the questions, the cards and a card's view alike. app.js reads
+# /api/machine before anything else, and again within 5 seconds while it
+# does not have the name; then it shows the name in #machine and the title,
+# and keeps them while a card's view is open.
+case_web_page_names_its_machine() {
+  local out html
+  out=$(view_js 'console.log([pageTitle("mac-a"), pageTitle("mac-b"), pageTitle(null), pageTitle("")].join(" | "));') ||
+    { fail "$out"; return; }
+  [ "$out" = 'mac-a · ocnus | mac-b · ocnus | ocnus: Needs you | ocnus: Needs you' ] ||
+    fail "the title does not start with the machine's name, or is not the page's own without one: $out"
+  html=$(cat "$WEB/page/index.html")
+  case $html in
+    *'<title>ocnus: Needs you</title>'*'<header class="top">
+<p id="machine" hidden></p>
+<h1 id="heading">'*'</header>
+<main id="list">'*'<section id="card" class="column" hidden></section>'*) ;;
+    *) fail "index.html has no #machine line at the top of header.top, above the list and a card's view: $html" ;;
+  esac
+  case $(awk '/^#machine \{/,/^\}/' "$WEB/page/style.css") in
+    *'overflow-wrap: anywhere;'*) ;;
+    *) fail "a long machine name does not wrap" ;;
+  esac
+  [ -n "$NODE" ] || { fail "there is no node on the PATH the tests started with, and it takes one to run app.js"; return; }
+  mkdir -p "$TMP/page"
+  cp "$WEB/page/app.js" "$WEB/page/view.js" "$ROOT/herdr/mods/card-list/order.js" "$TMP/page/"
+  printf '{"type": "module"}\n' > "$TMP/page/package.json"
+  out=$("$NODE" --input-type=module -e '
+    import { pathToFileURL } from "node:url";
+    const reads = [];
+    const machine = [{ ok: false, status: 502, body: { error: "could not reach it" } }, { ok: true, status: 200, body: { machine: "mac-a" } }];
+    globalThis.fetch = async (path) => {
+      reads.push(path);
+      if (path === "/api/machine") {
+        const a = machine.shift();
+        return { ok: a.ok, status: a.status, json: async () => a.body };
+      }
+      const body = path === "/api/asks" || path === "/api/cards" || path === "/api/log" ? { spaces: [] } : {};
+      return { ok: true, status: 200, json: async () => body };
+    };
+    const timers = [];
+    globalThis.setTimeout = (f, ms) => { timers.push([f, ms]); return timers.length; };
+    globalThis.clearTimeout = () => {};
+    globalThis.HTMLTextAreaElement = class {};
+    const on = {};
+    const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
+      addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
+    const els = Object.fromEntries(["machine", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    els.machine.hidden = true;
+    els.card.hidden = true;
+    globalThis.document = { title: "ocnus: Needs you", getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
+      addEventListener: () => {} };
+    globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
+    globalThis.location = { hash: "", pathname: "/", search: "" };
+    globalThis.history = { state: null, pushState: (s) => { history.state = s; }, replaceState: () => {}, back: () => {} };
+    const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)); };
+    const shows = () => [els.machine.textContent || "-", els.machine.hidden, document.title, els.list.hidden, els.card.hidden].join(" ");
+    const again = () => timers.filter(([f]) => f.name === "readMachine");
+    await import(pathToFileURL(process.argv[1]).href);
+    await settle();
+    console.log(reads[0], shows());
+    console.log(again().length, again().every(([, ms]) => ms <= 5000));
+    await again()[0][0]();
+    await settle();
+    console.log(shows());
+    const b = { dataset: { space: "shop", card: "ABC-5" } };
+    b.closest = () => b;
+    on["card-list click"]({ target: b });
+    await settle();
+    console.log(shows());
+    console.log(again().length, reads.filter((p) => p === "/api/machine").length);' "$TMP/page/app.js" 2>&1) ||
+    { fail "app.js did not run: $out"; return; }
+  [ "$(sed -n 1p <<< "$out")" = '/api/machine - true ocnus: Needs you false true' ] ||
+    fail "the page does not read /api/machine first, or shows a name before it has one: $out"
+  [ "$(sed -n 2p <<< "$out")" = '1 true' ] || fail "the page does not read /api/machine again within 5 seconds when it fails: $out"
+  [ "$(sed -n 3p <<< "$out")" = 'mac-a false mac-a · ocnus false true' ] ||
+    fail "the page does not show the machine's name at its top and in its title above the list: $out"
+  [ "$(sed -n 4p <<< "$out")" = 'mac-a false mac-a · ocnus true false' ] ||
+    fail "the page does not keep the machine's name at its top and in its title above a card's view: $out"
+  [ "$(sed -n 5p <<< "$out")" = '1 2' ] || fail "the page read /api/machine again once it had the name: $out"
+}
 
 # Each question shows its space, its card's ID and title, its kind in the
 # Needs you mod's word, its step, how long it has waited, its text, its
@@ -1116,7 +1337,7 @@ case_web_page_sends_merge_and_allow_from_now_on_only_once_confirmed() {
     const docOn = {};
     const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { if (id === "list") on[type] = f; } });
-    const els = Object.fromEntries(["heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
     globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible",
       addEventListener: (type, f) => { docOn[type] = f; } };
     globalThis.window = { addEventListener: () => {}, scrollTo: () => {} };
@@ -1488,7 +1709,7 @@ case_web_page_opens_a_card_and_goes_back() {
     const on = {};
     const el = (id) => ({ textContent: "", className: "", innerHTML: "", hidden: false, contains: () => false, querySelectorAll: () => [],
       addEventListener: (type, f) => { on[`${id} ${type}`] = f; } });
-    const els = Object.fromEntries(["heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
+    const els = Object.fromEntries(["machine", "heading", "status", "list", "cards", "cards-status", "card-list", "card"].map((id) => [id, el(id)]));
     els.card.hidden = true;
     globalThis.document = { getElementById: (id) => els[id], activeElement: null, visibilityState: "visible", addEventListener: () => {} };
     const winOn = {};
@@ -1508,7 +1729,7 @@ case_web_page_opens_a_card_and_goes_back() {
     };
     await import(pathToFileURL(process.argv[1]).href);
     await settle();
-    console.log(reads.filter((p) => p !== "/api/asks").sort().join(" "));
+    console.log(reads.filter((p) => p !== "/api/asks" && p !== "/api/machine").sort().join(" "));
     const logTimer = timers.find(([f]) => f.name === "readLog");
     console.log(Boolean(logTimer) && logTimer[1] <= 5000, els["card-list"].innerHTML.includes("data-card=\"ABC-5\""),
       els.card.hidden, els.list.hidden, els.cards.hidden);

@@ -1,5 +1,6 @@
 // What the web page shows, as HTML text, from what ocnus prints with --json:
-// the questions that wait on the human in every space, from
+// the page's title, with the name of the machine that serves it; the
+// questions that wait on the human in every space, from
 // `ocnus task asks --all --json`, and the cards' titles, from
 // `ocnus task ls --all --json`, with what answers each question; every
 // space's open cards, from that and `ocnus task log --all --json`; and a
@@ -37,6 +38,14 @@ const PERMISSION = new Map([["allow", "Yes"], ["refuse", "No"]]);
 // An agent's own last option that only asks for the human's own words, as
 // the Needs you mod has it: the box for them takes its place.
 const SOMETHING_ELSE = "something else";
+
+// The page's title: the name `ocnus install` gave the machine that serves
+// it, as /api/machine gives it, first, so that pages from two machines show
+// different names in a browser's tabs, however narrow they are; or the
+// page's own title, as index.html has it, until the name is read.
+export function pageTitle(machine) {
+  return typeof machine === "string" && machine.trim() !== "" ? `${machine} · ocnus` : "ocnus: Needs you";
+}
 
 // Text made safe to put in HTML, as text or in an attribute's quotes.
 export function escape(value) {
