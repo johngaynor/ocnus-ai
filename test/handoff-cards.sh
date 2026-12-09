@@ -1740,6 +1740,37 @@ case_card_list_mod_asks_ocnus() {
   case $rest in *NOT_STARTED*) fail "linearRow()'s held row tells whether its card is approved by its status: $rest" ;; esac
   part=$(mod_method "$code" 'startButton(')
   case $part in *'"Starting…"'*) ;; *) fail "startButton() does not say Starting…" ;; esac
+  # Pick up and Take: a card another machine has in Linear, as task ls's
+  # holder and machine say, has one of them in Start's place, before Held,
+  # whatever its status. task pickup runs in pickUp() alone, one card at a
+  # time, with --no-focus on the Dashboard and --take for a card another
+  # machine holds, and only from pickClick(), where Take's first click asks
+  # and only a second within TAKE_MS takes the card.
+  part=$(printf '%s\n' "$code" | awk '/^function linearRow\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  case $part in
+    *'if (h && typeof h.machine === "string" && h.machine !== me) return awayRow(row, h, steps);'*'if (k.held === true) {'*) ;;
+    *) fail "linearRow() does not give a card another machine has its row before Held: $part" ;;
+  esac
+  part=$(mod_method "$code" 'pickUp(space, id, take, cx)')
+  for want in 'if (this.picking) return;' 'this.picking = cardKey(space, id);' \
+    'const stay = this.onDashboard() ? ["--no-focus"] : [];' '["task", "pickup", space, id, ...(take ? ["--take"] : []), ...stay]' \
+    'if (r.code !== 0) failed = said(r)' 'notify({' 'this.picking = null;' 'this.logAgain = true;'; do
+    case $part in *"$want"*) ;; *) fail "pickUp() does not have: $want" ;; esac
+  done
+  case $part in *fallback*) fail "pickUp() runs task pickup with a fallback: $part" ;; esac
+  [ "$(printf '%s\n' "$code" | grep -cF '"pickup"')" = 1 ] && [ "$(printf '%s\n' "$code" | grep -cF '"--take"')" = 1 ] ||
+    fail "main.js runs task pickup other than in pickUp(): $(printf '%s\n' "$code" | grep -F -e '"pickup"' -e '"--take"')"
+  [ "$(printf '%s\n' "$code" | grep -cF 'this.pickUp(')" = 1 ] ||
+    fail "main.js picks a card up other than from pickClick(): $(printf '%s\n' "$code" | grep -F 'pickUp(')"
+  part=$(mod_method "$code" 'pickClick(space, r, cx)')
+  for want in 'if (!r.pick.released && (this.taking !== key || Date.now() - this.takingAt >= TAKE_MS)) {' \
+    'cx.timer.after(TAKE_MS, ' 'this.pickUp(space, r.id, !r.pick.released, cx);'; do
+    case $part in *"$want"*) ;; *) fail "pickClick() does not have: $want" ;; esac
+  done
+  part=$(mod_method "$code" 'pickButton(')
+  for want in '"Picking up…"' '"Taking…"' '"Pick up"' '`Take from ${p.machine}?`' '"Take"'; do
+    case $part in *"$want"*) ;; *) fail "pickButton() does not have: $want" ;; esac
+  done
   # Close: on a row of Agents alone, drawn only from the log's close, and
   # task close --detach in closeCard() alone, one card at a time, with a
   # notification in ocnus's words when it fails, and once more when a close
@@ -1820,7 +1851,9 @@ case_card_list_mod_asks_ocnus() {
   sample=$(awk '/^const (SAMPLE[A-Z_]*|sampleCard) = /{ on = 1 } on { print } on && /;$/{ on = 0 }' "$f")
   for want in '"Working"' '"Stuck"' '"Permission"' '"Approve?"' '"Asking"' '"Merge?"' '"working"' '"stuck"' \
     '"needs-human"' '"ready"' 'running: false' 'held: true' 'waits: true' 'tokens: null' 'tokens: { total: 0' 'tokens: null, outdated: true' \
-    'const SAMPLE_STARTING = ' 'type: "backlog"' 'type: "unstarted"' 'SAMPLE_OTHER' 'SAMPLE_LINES' \
+    'const SAMPLE_STARTING = ' 'const SAMPLE_TAKING = ' 'const SAMPLE_PICKS = ' 'machine: "mac-a",' \
+    'sampleHolder("mac-b", true, ' 'sampleHolder("mac-b", false, ' 'sampleHolder("mac-c", false, ' 'sampleHolder("mac-a", false, ' \
+    'type: "backlog"' 'type: "unstarted"' 'SAMPLE_OTHER' 'SAMPLE_LINES' \
     'close: true, closing: false' 'close: true, closing: true' 'const SAMPLE_BOARD = ' \
     'stack: { below: null, inGitHubStack: true, changeComing: false, canMerge: true }' \
     'stack: { below: "ABC-9", inGitHubStack: null, changeComing: true, canMerge: false }' \
