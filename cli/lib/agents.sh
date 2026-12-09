@@ -58,7 +58,9 @@
 #     turn hooks say it is at rest: its command line carries the card's turn
 #     hooks for the phase, and its turn file says stop or start, written from
 #     that terminal since the card's latest hand-off (turn_rest, in
-#     turns.sh).
+#     turns.sh). A stop counts only while the card waits on its agent's
+#     question or on the pull request below, as for an agent hc says is
+#     working; a start counts whatever the step.
 #   - For the first 15 seconds after `task new` or `task start` records its
 #     start, the agent is still starting, so it is neither stopped nor not
 #     running yet.
@@ -281,7 +283,12 @@ CARD_SEEN_PICK='
 #              A terminal that reports no status is idle when the card's
 #              own agent is at rest there, as the turn hooks of the card's
 #              phase say (turn_rest, in turns.sh), in the space agents_read
-#              read the tabs for.
+#              read the tabs for: a stop only while the card waits so, as
+#              for one hc says is working, and a start whatever the step,
+#              since that session has taken no prompt since it began. With
+#              AGENT_REST_ANY_STEP at 1, as `task restart` sets it, a stop
+#              counts whatever the step too, as `task close` reads one
+#              (close_doing, in close.sh).
 # AGENT_KIND is the kind of a blocked one, and AGENT_MS when the status last
 # changed, in milliseconds, or empty. AGENT_TERMINAL is the address of the
 # terminal Herdr shows the agent in: the one it took the status from, or,
@@ -294,6 +301,7 @@ CARD_SEEN_PICK='
 # requests have merged (merges.sh).
 #   card_seen <card> <the card in lower case> <step>
 AGENT_SEEN=closed AGENT_KIND='' AGENT_MS='' AGENT_TAB='' AGENT_TERMINAL=''
+AGENT_REST_ANY_STEP=0
 card_seen() {
   local card=$1 low=$2 step=$3
   AGENT_SEEN=closed AGENT_KIND='' AGENT_MS='' AGENT_TAB='' AGENT_TERMINAL=''
@@ -320,14 +328,18 @@ card_seen() {
   # blocked one, when its status changed, the tab it is in and its address;
   # or, with none reporting a status, the address of the first live one.
   # The card's own agent at rest in a terminal that reports no status, as
-  # its turn hooks say: those terminals, a space before and after each.
-  local seen kind='' ms='' tab=${tabs[0]} i=0 t out wrapped='' failed=0 term='' phase=build rest=' '
+  # its turn hooks say, a stop counting only while the card waits on a
+  # question or on the pull request below, as for turn_over below (turn_rest,
+  # with waits), or whatever the step with AGENT_REST_ANY_STEP at 1: those
+  # terminals, a space before and after each.
+  local seen kind='' ms='' tab=${tabs[0]} i=0 t out wrapped='' failed=0 term='' phase=build rest=' ' waits=waits
   [ "$writeup" = 0 ] || phase=write-up
+  [ "$AGENT_REST_ANY_STEP" != 1 ] || waits=''
   while [ "$i" -lt "${#tabs[@]}" ]; do
     for t in ${termlists[$i]}; do
       if out=$(hc_cmd get "$t" --json 2>/dev/null) && [ -n "$out" ]; then
         wrapped="$wrapped{\"tab\":$i,\"t\":\"$(json_str "$t")\",\"hc\":$out}"$'\n'
-        ! turn_rest "$AGENTS_SPACE" "$card" "$phase" "$t" "$out" || rest="$rest$t "
+        ! turn_rest "$AGENTS_SPACE" "$card" "$phase" "$t" "$out" "$waits" || rest="$rest$t "
       else
         failed=1
       fi

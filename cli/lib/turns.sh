@@ -65,7 +65,12 @@
 # file, and that file says stop or start, written from that terminal at or
 # after the time of the card's latest hand-off. card_seen (agents.sh) and
 # close_doing (close.sh) read such a terminal as idle, so the card is
-# answered, restarted and closed as one whose agent reports idle. Anything
+# answered, restarted and closed as one whose agent reports idle. card_seen
+# counts a stop only while the card waits on its agent's question or on the
+# pull request below, as it reads an agent hc says is working, since a card
+# under way on a step may have ended its turn to wait for a background
+# command; a start, a session that has taken no prompt since it began, it
+# counts whatever the step. Anything
 # else stays not known: a program whose command line lacks those hooks, as
 # an editor or a command the human runs in the tab, a claude given another
 # card's or the other phase's, or a file that says go, or whose mark is
@@ -171,10 +176,14 @@ turn_handed() {
 # card's latest hand-off. The hook is looked for as turn_hooks writes it into
 # the JSON of --settings=, by the end of turn-mark's path, so that a session
 # that another copy of ocnus started counts too. It is not at rest without
-# the store, a hand-off, the file, jq or hc's answer.
-#   turn_rest <space> <card ID, in upper case> <write-up | build> <terminal> <hc get's answer>
+# the store, a hand-off, the file, jq or hc's answer. With waits as $6, a
+# stop counts only while that hand-off is a wait, as turn_over says: card_seen
+# asks so, since an agent under way on a step may end its turn to wait for a
+# command it started in the background. A start counts whatever the hand-off
+# is: the session has taken no prompt and called no tool since it began.
+#   turn_rest <space> <card ID, in upper case> <write-up | build> <terminal> <hc get's answer> [waits]
 turn_rest() {
-  local file mark='' at='' term='' hook
+  local file mark='' at='' term='' hook waits=${6:-}
   valid_name "$1" && [[ $2 =~ $CARD_RE ]] && [ -n "$4" ] && [ -n "$5" ] || return 1
   case $3 in write-up | build) ;; *) return 1 ;; esac
   file=$TURNS_DIR/$1/$2.$3
@@ -183,7 +192,8 @@ turn_rest() {
   case $mark in start | stop) ;; *) return 1 ;; esac
   [ "$term" = "$4" ] || return 1
   case $at in '' | *[!0123456789]*) return 1 ;; esac
-  turn_handed "$1" "$2" "$at" || return 1
+  [ "$mark" = stop ] || waits=''
+  turn_handed "$1" "$2" "$at" "$waits" || return 1
   hook=$(json_str "/cli/turn-mark' stop $(sh_quote "$file")")
   [ "$(printf '%s' "$5" | jq -r --arg hook "$hook" '
     .status == null

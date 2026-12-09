@@ -66,9 +66,11 @@ The agent in a terminal of the card's tab is at rest when all of these hold:
 Then the terminal reads as one whose agent is idle:
 
 - `task answer`, and so Needs you, types the answer into it, and the answer counts as taken once hc says the agent is working, or once the turn file says `go`, written from that terminal since the answer was sent (see [Tasks: `task answer`](task-answer.md)).
-- `task restart` ends the session with `/exit`, then starts the fresh one (see [Tasks: `task restart`](task-restart.md)).
+- `task restart` ends the session with `/exit`, then starts the fresh one, whatever the step, as `task close` does (see [Tasks: `task restart`](task-restart.md)).
 - `task close`, and so the card list's Close, ends the session with `/exit` and closes the tab (see [Tasks: `task close`](task-close.md)).
 - `task log` and the card list read it as idle, as they read an agent that reports idle.
+  With a step under way, they read a `stop` as a turn that goes on, as they do for an agent hc says is working, so the card is neither stopped nor offered Close.
+  A `start` is rest whatever the step, since the session has taken no prompt since it began.
 - [ocnus's watch on the merges](merge-watch.md) records the card's merge and finishes its task, ending the session with `/exit`, and wakes it for a pull request closed or in conflict.
 
 Anything else in such a terminal is still not known, and each of them refuses it, types nothing into it and ends nothing:

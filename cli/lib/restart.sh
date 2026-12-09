@@ -36,7 +36,8 @@
 #     once its turn hooks say it is at rest, as card_seen and end_agent read
 #     it (turn_rest, in turns.sh): its command line carries the card's turn
 #     hooks for the phase, and its turn file says stop or start, written
-#     from that terminal since the card's latest hand-off.
+#     from that terminal since the card's latest hand-off, whatever the
+#     step (AGENT_REST_ANY_STEP).
 # Run in the card's own tab, in its shell once its agent has exited there,
 # it starts the fresh session in that terminal, in its own place, as `task
 # resume` does (resume_leave_here). Run by the card's agent, in the agent's
@@ -365,6 +366,10 @@ task_restart() {
         ;;
     esac
   fi
+  # The card's own agent at rest though it reports no status counts as one
+  # whose turn has ended whatever the step, as `task close` reads it
+  # (close_doing), since a restart ends its session anyway (card_seen).
+  AGENT_REST_ANY_STEP=1
   card_seen "$card" "$low" "$step"
   seen=$AGENT_SEEN
   # A close that still waits to put the session away, as the one that parks
