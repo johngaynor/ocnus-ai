@@ -6,7 +6,7 @@ Start with the sdlc-research skill, which answers the question on the card and a
 - `needs-human`: wait for my answer. When it comes, record my answer as the skill describes, then carry on with the same skill. If I say "brief" or `/brief` while you wait, it is not my answer: give the brief, as the brief skill describes, record nothing, then ask the same question again.
 - `failed`: stop there. Don't start the next skill.
 
-If I ask for a change when I'm approving, sdlc-breakdown tells you which skill makes it. When that skill hands off, go back to sdlc-breakdown, not on to `next`.
+If I ask for a change when I'm approving, sdlc-breakdown tells you which skill makes it. When that skill hands off, go back to sdlc-breakdown, not on to `next`. When I send the card back to research, sdlc-breakdown has you run sdlc-research again, then sdlc-define and sdlc-plan, which rewrite their sections from what I approve then: go back to sdlc-breakdown once sdlc-plan hands off, or stop when sdlc-research hands off with `next: merged`, which ends the card.
 
 Do every step yourself, in this session. Don't hand a step to a subagent.
 

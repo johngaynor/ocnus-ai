@@ -169,3 +169,35 @@ case_define_and_plan_write_up_the_approved_list() {
   ! grep -qE '^\| The card is typed `research`' "$REPO/skills/sdlc-define/SKILL.md" ||
     fail "sdlc-define still stops on a card typed research"
 }
+
+# At the breakdown approval, the human can send a researched card back to
+# research. sdlc-research knows such a run by the card's latest hand-off,
+# breakdown answered, and has a section for it: it reads what the human
+# asked, looks into it in the research task, which is still there, writes the
+# whole Research section again with --replace, asks again, and hands on to
+# define once it has their answer. Define and plan then rewrite their
+# sections in place from the new Approved list, without asking, and the
+# prompt sends the session back to sdlc-breakdown after them.
+case_research_runs_again_when_sent_back_from_the_approval() {
+  local text section define plan want
+  text=$(research_skill)
+  [ -n "$text" ] || { fail "there is no skills/sdlc-research/SKILL.md"; return; }
+  case $text in *'latest hand-off is `breakdown` `answered`'*'do as section 6 says'*) ;;
+    *) fail "sdlc-research's Before you start does not send a card sent back from the approval to section 6" ;; esac
+  section=$(awk '/^## / { if (on) exit } /^## 6\. Sent back from the approval$/ { on = 1 } on' "$REPO/skills/sdlc-research/SKILL.md")
+  [ -n "$section" ] || { fail "sdlc-research has no section 6, Sent back from the approval"; return; }
+  for want in '`change research`' 'The research task is still there' 'Write the Research section again in its place, with `--replace`' \
+      'without the Approved and Turned down lists' 'Ask again, as section 3 says' 'hand off `done` with `next: define`' \
+      'section 5' 'rewrite their sections in place from the new Approved list, without asking whether to revise' \
+      'back to `sdlc-breakdown`'; do
+    case $section in *"$want"*) ;; *) fail "sdlc-research's section 6 does not say: $want" ;; esac
+  done
+  define=$(tr '\n' ' ' < "$REPO/skills/sdlc-define/SKILL.md")
+  plan=$(tr '\n' ' ' < "$REPO/skills/sdlc-plan/SKILL.md")
+  want='that the human sent back to research at its approval'
+  case $define in *"Specification of a researched card $want"*'without asking'*) ;; *) fail "sdlc-define does not rewrite the Specification of a card sent back to research without asking" ;; esac
+  case $plan in *"Plan of a researched card $want"*'without asking'*) ;; *) fail "sdlc-plan does not rewrite the Plan of a card sent back to research without asking" ;; esac
+  for want in 'When I send the card back to research' 'go back to sdlc-breakdown once sdlc-plan hands off'; do
+    grep -qF -- "$want" "$REPO/prompts/task-research.md" || fail "the task-research prompt does not say: $want"
+  done
+}
