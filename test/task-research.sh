@@ -123,15 +123,18 @@ case_task_new_starts_a_card_labelled_research_at_research() {
   done
 }
 
-# Once a card's write-up has gone past where the research label starts it,
-# a plain task new sets the label aside, as it does the quick label, until
-# the approval's task start: once its research step has handed it on to
-# define, a card still typed research too, or once the quick path has been
-# taken for it, it is written up in full, with no research task, and its new
-# row says why. A research step that has not handed on yet, as one that
-# asked and whose tab was closed, starts again, --research takes the
-# research step whatever its log says, and a start ends the setting aside.
-case_task_new_sets_the_research_label_aside_once_the_write_up_is_past_research() {
+# Once a card's write-up has gone past where its Flow label or a research
+# type starts it, a plain task new sets them aside until the approval's
+# task start: once its research step has handed it on to define, or once the
+# quick path has been taken for it, whichever path took it there, it is
+# written up in full, with no research task, and its new row says why. So
+# are a card with the research label, one with the quick label, and one
+# still typed research with no label. A research round that has not handed
+# on yet, a second one the breakdown approval sent the card back to among
+# them, is taken again, --research takes the research step whatever its log
+# says, and a start ends the setting aside. None of the cards here has a
+# research task left.
+case_task_new_sets_the_flow_label_aside_once_the_write_up_is_past_it() {
   research_demo api
   local card want next
   records_row ABC-1 demo new done research; records_row ABC-1 demo research done define; records_row ABC-1 demo define done plan
@@ -140,9 +143,16 @@ case_task_new_sets_the_research_label_aside_once_the_write_up_is_past_research()
   records_row ABC-4 demo new done research; records_row ABC-4 demo research needs-human ''
   records_row ABC-5 demo new done research; records_row ABC-5 demo research done define
   records_row ABC-6 demo research done define; records_row ABC-6 demo breakdown done start; records_row ABC-6 demo start done refresh
-  for card in ABC-1 ABC-2 ABC-3 ABC-4 ABC-5 ABC-6; do
+  records_row ABC-7 demo new done research; records_row ABC-7 demo research done define
+  records_row ABC-8 demo new done quick; records_row ABC-8 demo quick needs-human ''
+  records_row ABC-9 demo new done research; records_row ABC-9 demo research done define; records_row ABC-9 demo define done plan
+  records_row ABC-9 demo plan done breakdown; records_row ABC-9 demo breakdown needs-human ''
+  records_row ABC-9 demo breakdown answered ''; records_row ABC-9 demo research needs-human ''
+  for card in ABC-1 ABC-2 ABC-3 ABC-4 ABC-5 ABC-6 ABC-7 ABC-8 ABC-9; do
     case $card in
       ABC-2) research_answers "$(card_answer ABC-2 'Why is the export slow' research '' research)" ;;
+      ABC-7) research_answers "$(card_answer ABC-7 'Card ABC-7' feat '' quick)" ;;
+      ABC-8) research_answers "$(card_answer ABC-8 'Card ABC-8' research)" ;;
       *) research_answers "$(card_answer "$card" "Card $card" feat '' research)" ;;
     esac
     if [ "$card" = ABC-5 ]; then
@@ -152,9 +162,9 @@ case_task_new_sets_the_research_label_aside_once_the_write_up_is_past_research()
     fi || { fail "task new exited non-zero for $card: $(cat "$TMP/out")"; continue; }
     next=$("$E" task log demo "$card" --json | jq -r '[.steps[] | select(.step == "new")] | last | .next // ""')
     case $card in
-      ABC-1 | ABC-2) want="define Took the full write-up, since its research step was taken already, and only --research takes it again." ;;
-      ABC-3) want="define Took the full write-up, since the quick path was taken for it already, and only --quick takes it again." ;;
-      ABC-4 | ABC-6) want="research Took the research step first, since the card's Flow label is research." ;;
+      ABC-1 | ABC-2 | ABC-7) want="define Took the full write-up, since its research step was taken already, and only --research takes it again." ;;
+      ABC-3 | ABC-8) want="define Took the full write-up, since the quick path was taken for it already, and only --quick takes it again." ;;
+      ABC-4 | ABC-6 | ABC-9) want="research Took the research step first, since the card's Flow label is research." ;;
       ABC-5) want="research Took the research step first, since task new was given --research and the card's Flow label is research." ;;
     esac
     [ "$next $(new_summary "$card")" = "$want" ] || fail "$card's new row is: $next $(new_summary "$card")"
@@ -165,6 +175,44 @@ case_task_new_sets_the_research_label_aside_once_the_write_up_is_past_research()
           fail "$card was not given the write-up's first message" ;;
     esac
   done
+}
+
+# A researched card keeps its research task from its research step until
+# its approval, and is told by its latest new row, which names research
+# next. While that task is there, task new starts no other path for the
+# card, which would leave the task to stop task start: once its research
+# step has handed it on, a plain task new, as Start runs it, refuses the
+# card, and so do --quick and --research, before anything is made, saying
+# where the task is and to go on in its tab or with task resume. Once the
+# task is gone, as removed by hand, a plain task new writes it up in full.
+case_task_new_refuses_a_researched_card_whose_research_task_is_there() {
+  research_demo api
+  local args out
+  research_answers "$(card_answer ABC-1 'How are orders exported' feat '' research)"
+  "$E" task new demo ABC-1 >"$TMP/out" 2>&1 || fail "task new exited non-zero: $(cat "$TMP/out")"
+  [ -d "$RT/api" ] || { fail "made no research task: $(cat "$TMP/out")"; return; }
+  records_row ABC-1 demo research done define
+  records_row ABC-1 demo define done plan
+  : > "$TMP/herdr-calls.log"
+  for args in '' --quick --research; do
+    research_answers "$(card_answer ABC-1 'How are orders exported' feat '' research)"
+    # shellcheck disable=SC2086
+    out=$("$E" task new demo ABC-1 $args 2>&1) && fail "started the researched card again with '$args': $out"
+    case $out in
+      *"ABC-1 was researched, and its write-up keeps its research task, at $RT"*'ocnus task resume demo ABC-1'*'Nothing was changed.'* | \
+        *"ABC-1 has a task already, at $RT"*'Nothing was changed.'*) ;;
+      *) fail "did not say where the research task is, and what to do, with '$args': $out" ;;
+    esac
+  done
+  [ "$(tab_calls)" = 0 ] || fail "opened a tab"
+  [ "$("$E" task log demo ABC-1 --json | jq '[.steps[] | select(.step == "new")] | length')" = 1 ] ||
+    fail "recorded another start: $(log_of ABC-1)"
+  [ -d "$RT/api" ] || fail "the research task went"
+  git -C "$API" worktree remove --force "$RT/api" && rm -rf "$RT" || fail "could not remove the research task"
+  research_answers "$(card_answer ABC-1 'How are orders exported' feat '' research)"
+  "$E" task new demo ABC-1 >"$TMP/out" 2>&1 || fail "task new exited non-zero once the task was gone: $(cat "$TMP/out")"
+  [ "$(new_summary ABC-1)" = "Took the full write-up, since its research step was taken already, and only --research takes it again." ] ||
+    fail "did not write the card up in full once its task was gone: $(new_summary ABC-1)"
 }
 
 # The answers the stand-in Linear gives from now on, one for each call, as

@@ -82,12 +82,13 @@ The card's `new` row says so, with `Put the quick label of the Flow group on the
   So is it by each `task new` run again before you approve that write-up, as when its tab was closed: only the task your approval starts ends the hand-back.
 - **A card that has a Specification, a Plan or a Breakdown already** is refused by the quick step, which changes nothing and says to start it again with `task new` without `--quick`, which writes it up in full, as below.
 - **A card typed `research`** with the label is refused by a plain `task new` before anything is made, since the type and the label ask for different paths: `task new` names the label, says to run it with `--research` or with `--quick`, and changes nothing.
-  Once the quick path has been taken for the card, as when it was retyped `research` after its quick step, the label is set aside, and a plain `task new` starts it at the research step.
+  Once the quick path has been taken for the card, the label and the type are both set aside, and a plain `task new` writes it up in full.
 - **A card that fails a quick test** gets the full write-up, as any card does, and keeps its label.
   So does one you take to the full write-up instead of approving it on the quick path.
 - **Once the quick path has been taken for a card**, its label is set aside until the approval at the end of its write-up starts its task: each `task new` without `--quick`, as when its tab was closed, writes it up in full, whatever its label says.
   That holds however the quick step ended: it handed the card on to the full write-up, it asked you and its tab was closed, it refused the card, or its tab was closed before it recorded anything.
   So the quick step never refuses a card for the sections it or the full write-up has made, and only `--quick` runs it again.
+  So is the label once the card's research step has handed it on to define, as for a card started with `--research`, and a plain `task new` writes it up in full (see [Tasks: research before the write-up](research-cards.md)).
 - **When `task new` cannot read the card's labels**, with no Linear key saved, a key Linear rejects or Linear out of reach, the label decides nothing, so the card takes the full write-up, or the quick path with `--quick`.
 - **When `task new --quick` cannot put the label on the card**, with no Linear key saved, a key Linear rejects or that can only read, Linear out of reach, or no `quick` label in a `Flow` group, the team's or the workspace's, the card takes the quick path all the same.
   A note on the terminal and the flags of the card's `new` row both say the label was not written and why, and for a team with no `Flow` group, how to make it, as above.
