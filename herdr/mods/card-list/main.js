@@ -33,7 +33,7 @@
 // it empty. search.js says which rows a search shows, a matching card with
 // the rows that place it, and marks the ones that match, which are drawn
 // with a border. The list narrows what it draws each time, so it holds as
-// the list updates, and the toggle's counts stay every card's. Escape in the
+// the list updates, and the toggle's counts stay as they were. Escape in the
 // box, or its ×, empties it.
 //
 // A click on a running card's row sets Herdr's shared value `ocnus.open` to
@@ -64,8 +64,9 @@
 // listed for a space that `task ls` could not list. Machines is one list of
 // every space's cards, each row with its space before its ID, so that a
 // machine's cards from every space come together under its head, with why
-// a space's cards could not be listed above them. The toggle's counts are
-// the sums.
+// a space's cards could not be listed above them. The toggle's counts for
+// Agents and Linear are the sums, and Machines counts each machine once,
+// however many spaces it holds cards in.
 // Start, Pick up, Take and Close act in the card's own space, and Start runs
 // `task new` with --no-focus, so that Herdr keeps showing the Dashboard, as
 // Pick up and Take run `task pickup`, and as a parked card is resumed. A
@@ -80,7 +81,7 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exec, spaces, panes, terminals, notify, theme, window, checking, appHome, shared, setShared, run, layout } from "herdr";
 import { idOrder, agentOrder } from "./order.js";
 import { narrowAgents, narrowLinear } from "./search.js";
-import { machineRows } from "./machines.js";
+import { machineRows, machineCount } from "./machines.js";
 import { commands, opened } from "./show.js";
 
 // How often to see whether another space is showing, or Herdr's tabs in it
@@ -597,10 +598,11 @@ function openCards(got) {
 // `found`, the space, or why it is not known; `got`, its cards as `task ls`
 // lists them, with this machine's name, or what it said; and `log`, what
 // `task log` gives, or what it said. Each view is { rows } or { line }, the
-// one line that stands in their place, and counts are how many cards each
-// side of the toggle has: the running cards, and the open ones in Linear
-// and in Machines, or null when they are not known. Machines stands as
-// Linear does, with the same line when Linear has one.
+// one line that stands in their place, and counts are what each side of the
+// toggle shows: how many cards are running, how many are open in Linear,
+// and how many machines hold an open card in Machines, without No machine,
+// as machines.js counts them, or null when they are not known. Machines
+// stands as Linear does, with the same line when Linear has one.
 function shape(folder, found, got, log) {
   const line = (text, error = false) => ({ line: text, error });
   const counts = { agents: null, linear: null, machines: null };
@@ -612,7 +614,10 @@ function shape(folder, found, got, log) {
   if (found.error) return { space: null, counts, ...all(line(found.error, true)) };
   const cards = openCards(got);
   const listed = new Map(cards.map((k) => [k.id.toUpperCase(), k]));
-  if (got?.statuses) counts.linear = counts.machines = cards.length;
+  if (got?.statuses) {
+    counts.linear = cards.length;
+    counts.machines = machineCount(cards);
+  }
   let agents;
   if (!log) agents = line(READING);
   else if (log.error) agents = line(log.error, true);
@@ -648,7 +653,10 @@ function shape(folder, found, got, log) {
 // list of every space's open cards, each with its space, so that each
 // machine's cards from every space come under one head, after a line for
 // each space whose cards could not be listed, which says why. The toggle's
-// counts are the sums of the spaces' counts that are known.
+// counts for Agents and Linear are the sums of the spaces' counts that are
+// known, and Machines counts the machines that hold an open card in any
+// space whose count is known, each machine once, however many spaces it
+// holds cards in, so it is no sum.
 function board(listed, got, log) {
   const line = (text, error = false) => ({ line: text, error });
   const counts = { agents: null, linear: null, machines: null };
@@ -657,10 +665,12 @@ function board(listed, got, log) {
   }
   const mine = (read, name) => (read?.parts ? read.parts.find((p) => p?.space === name) ?? null : read);
   const each = listed.map((s) => ({ space: s.name, ...shape(s.folder, { space: s.name }, mine(got, s.name), mine(log, s.name)) }));
-  for (const name of ["agents", "linear", "machines"]) {
+  for (const name of ["agents", "linear"]) {
     const known = each.map((s) => s.counts[name]).filter((n) => n !== null);
     if (known.length) counts[name] = known.reduce((a, b) => a + b, 0);
   }
+  const counted = each.filter((s) => s.counts.machines !== null);
+  if (counted.length) counts.machines = machineCount(counted.flatMap((s) => openCards(mine(got, s.space))));
   // In place of every space's part: a read not done yet, or one that failed
   // as a whole.
   const whole = (read) => (!read ? line(READING) : read.error ? line(read.error, true) : null);
@@ -1175,10 +1185,11 @@ export default class CardList extends View {
     cx.notify();
   }
 
-  // The toggle, each side with how many cards it has, and the search box of
-  // the view that shows, with what that view lists as its placeholder while
-  // it is empty, and × to empty it while `query`, the search, is not. Escape
-  // in the box empties it too.
+  // The toggle, each side with its count, as shape() and board() give them:
+  // how many cards Agents and Linear have, and how many machines hold one in
+  // Machines. Then the search box of the view that shows, with what that view
+  // lists as its placeholder while it is empty, and × to empty it while
+  // `query`, the search, is not. Escape in the box empties it too.
   header(view, counts, query, t) {
     const side = (name, label, n) => h_flex().id(`card-list-${name}`).flex_none().h(26).px(12).gap(6).items_center()
       .rounded(7).text_size(12.5).font_semibold()
