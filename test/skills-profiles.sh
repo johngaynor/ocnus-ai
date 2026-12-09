@@ -1,8 +1,9 @@
 # Tests for the agent profiles: the reviewer and the verifier, each named
 # with only its tools and carrying the review rules, the write-up and build
 # profiles with only their tools, the defect pass's subagent with only its
-# tools and carrying its rules, every profile on Opus, and no step skill or
-# profile naming a person; and the repo's own gotchas skill, which comes up
+# tools and carrying its rules, every profile on Opus, no step skill or
+# profile naming a person, and each profile whose agent runs tests saying
+# how to wait for a test run; and the repo's own gotchas skill, which comes up
 # for its shell code alone and names each trap with the commit that paid for
 # it.
 # No agent runs here: these only read the text. Sourced by test/run.sh.
@@ -164,6 +165,36 @@ case_defects_subagent_follows_the_repos_review_md() {
   done
   grep -qF 'REVIEW.md' <<<"$(profile_field "$f" description)" ||
     fail "ocnus-defects.md's description does not say the review step gives it the repo's REVIEW.md rules"
+}
+
+# Each profile whose agent runs tests says how to wait for a test run: the
+# defect pass, the build, and the write-up, whose research step runs code
+# such as tests. It runs the run in the foreground, as one Bash call with the
+# longest timeout Claude Code allows, and never makes a pause of its own. A
+# defect pass on LAB-448 made one, read -t on tail -f /dev/null, which never
+# returns under zsh, so the pass hung on its first loop and its shell held
+# the card as working for hours. The build also says how to wait on a run
+# that may outlast that timeout, and the defect pass what to do with one
+# that did. The text is read with its lines joined, since the profiles wrap.
+case_profiles_that_run_tests_say_how_to_wait_for_a_test_run() {
+  local f text want
+  for f in "$REPO/agents/ocnus-defects.md" "$REPO/agents/ocnus-build.md" "$REPO/agents/ocnus-write-up.md"; do
+    [ -f "$f" ] || { fail "there is no ${f#"$REPO"/}"; continue; }
+    text=$(tr -s '\n ' '  ' < "$f")
+    for want in 'in the foreground, as one Bash call' 'its timeout at the longest, 600000 ms' \
+        'its output in a file' 'Never make a pause of your own' '`sleep`' '`read -t`' '`tail -f`' \
+        'in the foreground or the background'; do
+      case $text in *"$want"*) ;; *) fail "${f##*/} does not say: $want" ;; esac
+    done
+  done
+  text=$(tr -s '\n ' '  ' < "$REPO/agents/ocnus-build.md")
+  for want in '`run_in_background`' "Claude Code's notice that it has ended" 'without polling it'; do
+    case $text in *"$want"*) ;; *) fail "ocnus-build.md does not say: $want" ;; esac
+  done
+  text=$(tr -s '\n ' '  ' < "$REPO/agents/ocnus-defects.md")
+  for want in 'outlasts the timeout' "don't wait on it again"; do
+    case $text in *"$want"*) ;; *) fail "ocnus-defects.md does not say: $want" ;; esac
+  done
 }
 
 # --- the repo's own skills --------------------------------------------------

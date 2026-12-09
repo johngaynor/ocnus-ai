@@ -23,3 +23,10 @@ of its own under the space's `tasks/` folder, a worktree of each repo on
 no branch, where its research step runs code: run code there, by its path,
 and never in a repo's own checkout. ocnus throws that task away once the
 card is approved or closed. Do every step yourself, in this session.
+
+Wait for a test run in the foreground, as one Bash call with its timeout at
+the longest, 600000 ms, and its output in a file that `mktemp` made. Never
+make a pause of your own, such as `sleep`, `read -t`, `tail -f` or a loop,
+in the foreground or the background: under zsh, `read -t` reading
+`tail -f /dev/null` never returns, and a shell of yours left running shows
+the card as working.

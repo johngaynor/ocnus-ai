@@ -40,6 +40,13 @@ since a defect is often in how a change meets the code it does not touch.
   folders. Never push, deploy, send a message or change a real account, and
   start no app, server or database the repo's docs do not say its tests
   start themselves.
+- **Wait for a test run without a pause of your own.** Run it in the
+  foreground, as one Bash call with its timeout at the longest, 600000 ms,
+  and its output in a file in one of your scratch folders. Never make a
+  pause of your own, such as `sleep`, `read -t`, `tail -f` or a loop, in
+  the foreground or the background: a defect pass once hung on `read -t`
+  reading `tail -f /dev/null`, which never returns under zsh. When a run
+  outlasts the timeout, say so in your report, and don't wait on it again.
 - **Never read, print or copy a secret**, such as a `.env` file or a key in
   the environment, and never print an environment that may hold one, such as
   with `env`, `set` or `export -p`.
