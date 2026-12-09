@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # lib-index: write cli/lib.index from the files of cli/lib, beside this
-# script. cli/ocnus sources the index in place of every file of cli/lib
-# while it is fresh, so that a start parses only what its command reaches.
+# script, and from what cli/ocnus reads of them. cli/ocnus sources the index
+# in place of every file of cli/lib while it is fresh, which none of those
+# files, nor this one, is newer than, so that a start parses only what its
+# command reaches.
 #
 # The index holds:
 #   - A stand-in for each function cli/lib defines. Its first call sources
@@ -385,9 +387,9 @@ LC_ALL=C awk -v q="'" -v dir="$_li_work" -v ocnus="$_li_cli/ocnus" '
       if (!(set in set_no)) { set_no[set] = nsets; sets[nsets++] = set }
       stand[i] = fn "() { _ocnus_lib " set_no[set] "; " fn " \"$@\"; }"
     }
-    print "# cli/lib.index: written by cli/lib-index from cli/lib. Do not edit it:"
-    print "# cli/ocnus sources it in place of cli/lib while no file of cli/lib is"
-    print "# newer, and every file of cli/lib otherwise."
+    print "# cli/lib.index: written by cli/lib-index from cli/lib and cli/ocnus. Do"
+    print "# not edit it: cli/ocnus sources it in place of cli/lib while none of"
+    print "# them, nor cli/lib-index, is newer, and every file of cli/lib otherwise."
     print "# The files, and each set of them a stand-in loads."
     line = "_OCNUS_LIB_FILES=("
     for (k = 0; k < nfiles; k++) line = line (k ? " " : "") fname[k]

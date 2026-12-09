@@ -157,20 +157,21 @@ shared_copy() {
 
 # shared_build <folder>: copy what setup links from $ROOT into <folder>,
 # then write the index of its cli/lib with its cli/lib-index, or copy the one
-# of the run this run was started from, $OCNUS_TEST_LIB_INDEX, when its
-# cli/lib and cli/lib-index are the same. cli/ocnus takes the index for
-# fresh while nothing it was written from is newer, by the second on bash
-# 3.2, so the copy is dated a minute before the index, and both long ago: a
-# file a case writes into a cli/lib of its own, in any second, is newer.
+# of the run this run was started from, $OCNUS_TEST_LIB_INDEX, when what that
+# one was written from, its cli/lib, cli/ocnus and cli/lib-index, is the
+# same. cli/ocnus takes the index for fresh while nothing it was written from
+# is newer, by the second on bash 3.2, so the copy is dated a minute before
+# the index, and both long ago: a file a case writes into a cli/lib of its
+# own, or a cli/ocnus or cli/lib-index of its own, in any second, is newer.
 shared_build() {
   local p from=${OCNUS_TEST_LIB_INDEX:-}
   mkdir -p "$1/cli" "$1/herdr/spaces/template" "$1/.claude" 2>/dev/null || return 1
   for p in $SHARED_FILES $SHARED_TREES; do
     cp -R "$ROOT/$p" "$1/$p" 2>/dev/null || return 1
   done
-  touch -t 200101010000 "$1/cli/lib" "$1"/cli/lib/* "$1/cli/lib-index" || return 1
+  touch -t 200101010000 "$1/cli/lib" "$1"/cli/lib/* "$1/cli/ocnus" "$1/cli/lib-index" || return 1
   if [ -f "$from" ] && diff -r "${from%.index}" "$1/cli/lib" > /dev/null 2>&1 &&
-    cmp -s "${from%/*}/lib-index" "$1/cli/lib-index"; then
+    cmp -s "${from%/*}/ocnus" "$1/cli/ocnus" && cmp -s "${from%/*}/lib-index" "$1/cli/lib-index"; then
     cp "$from" "$1/cli/lib.index" || return 1
   else
     "$1/cli/lib-index" || return 1
