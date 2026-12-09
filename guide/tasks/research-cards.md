@@ -1,23 +1,35 @@
 # Tasks: research before the write-up
 
 A card can be researched before it is written up: the research step answers the question the card asks, such as how something works or which way to go, then asks you which of the things it found to do, and the same session writes the card up from your choice.
-Start it so with `--research`, or type the card `research` in Linear, with `ocnus linear type <card> research` or by hand.
-ocnus makes no labels, so the team or the workspace needs a `research` label in its Type group first (see [Tasks: the skills and Linear](the-skills-and-linear.md)).
+Start it so with `--research`, or give the card the `research` label of the `Flow` group in Linear, by hand, or with `ocnus linear new <space> --flow research` as the card is made.
+`--research` puts that label on a card that has no label in the `Flow` group.
+ocnus makes no labels, so the team or the workspace needs a `research` label in its `Flow` label group first, the group the `quick` label is in (see [Tasks: quick cards](quick-cards.md)).
 
 ```sh
 ocnus task new <space> <card> --research
 ```
 
-- **`task new` starts the card's write-up at the research step**, for `--research`, or for a card Linear says is still typed `research` (see [Tasks: `task new`](task-new.md#the-checks)).
-  Start in the Cards panel runs a plain `task new`, so it researches a card typed `research`.
+- **`task new` starts the card's write-up at the research step**, for `--research`, for a card with the `research` label of the `Flow` group, or for a card Linear says is still typed `research` (see [Tasks: `task new`](task-new.md#the-checks)).
+  Start in the Cards panel runs a plain `task new`, so it researches a card with the label, or one still typed `research`.
+  Once the card's write-up has gone past where its label starts it, the label is set aside until the approval's `task start`, as the `quick` label is: once its research step has handed it on to define, or once the quick path has been taken for it.
+  So is a `research` type the card still has, and the `quick` label of a card started with `--research`.
+  Then a plain `task new` writes the card up in full, with no research task, and only `--research` takes the research step again.
+  A research round that has not handed on yet, as a second one the breakdown approval sent the card back to, is taken again by the label, and goes on from the Research section it wrote.
+- **A researched card keeps its research task until its approval**, and `task new` starts no second agent for it while the task is there, as when its tab was closed during define.
+  A plain `task new`, `--quick` and `--research` each refuse the card before anything is made, saying where the task is, since a new start would leave the task in the way of `task start`.
+  Go on in the card's tab, or bring its session back with `ocnus task resume <space> <card>`, which reopens its tab with its research task and its place in the write-up (see [Tasks: `task resume`](task-resume.md)).
   It is the write-up agent, in the tab named after the card, in the space's folder, as for any write-up.
   `claude` starts with the write-up phase profile, `ocnus-write-up`, [../agents/ocnus-write-up.md](../../agents/ocnus-write-up.md), on the `write-up` profile's model and effort (see [Setting up a machine: the profiles](../setting-up/profiles.md)).
   Its first message is [prompts/task-research.md](../../prompts/task-research.md), which names the `sdlc-research` skill, then `sdlc-define`, `sdlc-plan` and `sdlc-breakdown`, in that order.
-  Its log starts with `new  done, then research`, and its summary says what decided it: `--research`, or the card's type.
+  Its log starts with `new  done, then research`, and its summary says what decided it: `--research`, the card's `Flow` label, or the card's type.
   The session is a write-up session from the research step to the approval, so `task resume`, `task restart`, `task handover` and `task close` treat it as one, with its tab in the space's folder.
+- **`--research` puts the `research` label on a card that has no `Flow` label**, as `--quick` puts the `quick` label on, so that the card shows in Linear the path it took.
+  It writes the label with the saved key, once the card's research task is made and before the tab is opened, and the new row's summary says so, with `Put the research label of the Flow group on the card.` at its end.
+  When it cannot write the label, as with no key saved, a key that can only read, or no `research` label in a `Flow` group, a note says why, the new row's flags say so too, and the card starts at the research step anyway.
+  A card that has a `Flow` label keeps it, and no agent ever sets or changes the label.
 - **`--research` and `--quick` are not taken together**, since the research step comes before the full write-up, whose place the quick path takes.
   `task new` refuses the two before it asks Linear anything, and changes nothing.
-  `--quick` on a card still typed `research` takes the quick path, whose step gives the card a type of its own.
+  A flag wins over the `Flow` label that asks for the other path: `--quick` takes the quick path on a card with the `research` label, or still typed `research`, whose step gives the card a type of its own, and `--research` takes the research step on a card with the `quick` label.
   A card typed `research` that has the `quick` label of the `Flow` group is refused without either option, since the type and the label ask for different paths: run it with `--research` or with `--quick`.
   Once the card's quick step has run, its label is set aside, as for any card (see [Tasks: quick cards](quick-cards.md)).
 - **The research step runs code in a research task**, which `task new` makes before it opens the tab, as `task start` makes a task (see [Tasks: targets and branches](targets-and-branches.md#targets-and-worktrees)): a folder in the space's `tasks/` folder, `tasks/<card>-<short name>`, holding a worktree of each of the space's repos, from its default branch after a fetch.
@@ -43,7 +55,7 @@ ocnus task new <space> <card> --research
 - **The things you approve are what the card is written up from.**
   The agent ends the Research section with `### Approved`, the things you approved, each as Worth doing says it, then `### Turned down`, the others, and records `research` `done` with `define` next.
   `task handoff` takes that block only right after your answer, recorded as `research answered`.
-  The same session goes straight on to define, which writes the Specification from the Approved list alone, names a thing turned down in Out of scope when a reader would expect it, and puts `feat`, `fix` or `chore` in place of the `research` type.
+  The same session goes straight on to define, which writes the Specification from the Approved list alone, names a thing turned down in Out of scope when a reader would expect it, and sets the card's type, `feat`, `fix` or `chore`, in place of a `research` type the card still has.
   Plan reads the whole Research section and plans the Approved list alone, and breakdown and the approval are as for any card (see [Tasks: the approval](approving.md)).
   No step hands a card on to research, so a card is researched only when `task new` starts it so.
 - **At the approval, you can send the card back to research**, with `change research`, which only a researched card's approval offers.
@@ -74,8 +86,9 @@ ocnus task new <space> <card> --research
   `task close` throws away only the research task of a researched card that has been closed, once no agent runs in the card's tab, before it closes the tab, or at once when no tab of the card's is open.
   A researched card that has not been closed keeps its research task until the approval, and the task of a card of any other type is never thrown away here.
 - **To throw a research task away yourself**, as one left behind, so that `task new` or `task start` can go on: in each repo run `git worktree remove --force <space folder>/tasks/<task>/<repo>`, then delete the task's folder.
-- **A card still typed `research` has no branch.**
-  `task start` refuses it, whether Linear's type or `--type research` says so, and says to set a type of its own, which define does for a researched card.
+- **`research` is a label of the `Flow` group, not a type.**
+  `ocnus linear type` takes `feat`, `fix` and `chore`, and refuses `research`, saying how to put the label on instead.
+  A card still typed `research` in Linear, from before, still starts at the research step, and has no branch: `task start` refuses it, whether Linear's type or `--type research` says so, and says to set a type of its own, which define does for a researched card.
   The card list and the Step counts section have `research` as the first of their nine steps, so a researched card at its research step lights the first step box and is on the `research` row of the counts.
-- **`task new` needs Linear to tell a card typed `research`.**
-  With no key saved, or with Linear out of reach, it cannot read the type, and starts the card at define; start it with `--research` to research it anyway.
+- **`task new` needs Linear to tell a card with the `research` label, or typed `research`.**
+  With no key saved, or with Linear out of reach, it cannot read the label or the type, and starts the card at define; start it with `--research` to research it anyway.

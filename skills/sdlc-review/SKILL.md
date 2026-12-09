@@ -5,7 +5,7 @@ description: Review a built Linear card in its task before anything is pushed, b
 
 # Review a card
 
-The review step comes after the build step. The build step made the change the Plan describes and committed it on the task's branch. The review step checks that work against the card's Done when before anyone else sees it, sets the change's risk tier from the files it touches, has a subagent look for defects the Done when list does not cover, by the repo's own rules, a second time on the sensitive files of a high-tier change, flags a finding of a kind an earlier card had too, and sends what falls short back to the build step. It also comes after the `sdlc-pr` skill when that step has merged the default branch into the task's branch: after a merge with conflicts before the first push, or to bring a pull request in conflict up to date. Either way, the merge is checked before it is pushed.
+The review step comes after the build step. The build step made the change the Plan describes and committed it on the task's branch. The review step checks that work against the card's Done when before anyone else sees it, sets the change's risk tier from the files it touches, has a subagent look for defects the Done when list does not cover, by the repo's own rules, a second time on the sensitive files of a high-tier change, flags a finding of a kind an earlier card had too, and sends what falls short back to the build step. It also comes after the `sdlc-pr` skill when that step has changed the task's branch: after a merge with conflicts before the first push, after a fix to a test that failed in its whole run before the first push, or after a merge that brought a pull request in conflict up to date. Either way, the change is checked before it is pushed.
 
 The human is not watching while it runs. They read the card's Review and the hand-off afterwards, so the Review has to say of each Done when item whether it is met and how that was shown, and list each defect found with its grade, and the hand-off has to say plainly how the review step ended.
 
@@ -62,14 +62,14 @@ Read the guidance in each worktree with commits: its `CLAUDE.md`, `AGENTS.md`, `
 
 ## 2. Run the tests
 
-Run the repo's whole test suite in each worktree with commits, unless a step has already seen it pass on exactly what that worktree holds now. Find out with `ocnus task log <space> <card ID>`: take the last `done` hand-off from the build step, or from the pr step after a conflict merge. Its `summary` names the tree its run passed on, as in `The whole suite passed on tree 4b825dc.` The run counts for this worktree only when all of these hold:
+Run the tests each worktree with commits needs, unless a step has already seen them pass on exactly what that worktree holds now: the test areas the build step's section 3 picks, or the repo's whole test suite where it says to. Find out with `ocnus task log <space> <card ID>`: take the last `done` hand-off from the build step, or from the pr step after a conflict merge or after a whole run it fixed before the first push. Its `summary` names what ran and the tree it passed on, as in `The whole suite passed on tree 4b825dc.` or `The areas task-close and handoff passed on tree 4b825dc.` The run counts for this worktree only when all of these hold:
 
 - That hand-off names a tree for this worktree, and `git rev-parse --short HEAD^{tree}` prints the same tree. The same tree is the same files, whichever session ran the tests, so a file changed after that run, by a fix or by a commit hook, gives another tree and means the run no longer counts.
 - `git status` shows no changes.
 
 Then don't run it again, and say so on the Review's round line, as in `The tests pass, in the build step's run on tree 4b825dc.` When no hand-off names a tree, when the trees differ, or when you can't tell, run it yourself: the review step is what shows it.
 
-When that hand-off says the change touches docs alone, its run was the tests that read those files, not the whole suite, and it counts in the same way. When you run the tests yourself and every file the task's commits change is documentation, as the build step's section 3 says, run only the tests that read them, as it says there, and say so on the round line.
+When that hand-off names areas, its run was those areas, not the whole suite, and it counts in the same way, as does a run of the tests that read a change to docs alone. When you run the tests yourself, find what to run as the build step's section 3 says: list every file the task changed since the commit it started from, map each to its areas by the repo's docs, and run their union in one command, or the whole suite only where that section says to, as when the docs give no way or a file maps to no area that can be told. When every file the task's commits change is documentation and the repo's docs give no way to map files to areas, run only the tests that read them, as it says there. Say on the round line what ran, as in `The tests pass: the areas task-close and handoff, on tree 4b825dc.`
 
 When you run it, run it once, and keep what it prints, in a file if it is long, rather than running it again to read another part of it. Run it through `ocnus tests run`, as the build step does, as in `ocnus tests run npm test`, so that the test run is recorded as this card's.
 
@@ -91,7 +91,7 @@ Each item is one of three:
 - **Not met.** Its test is missing, checks less than the item says, or fails, or a real run showed the item isn't true. Say which, in words the build step can act on.
 - **For the human.** Everything you could do shows it, but part of it can only be shown by a run you may not do. An item for the human doesn't send the work back.
 
-On a round after the work was sent back to the build step, check only the items the last Review found not met, and keep the others as the last Review has them: the whole suite, in section 2, and the defect pass on what changed, in section 4, show whether the new commits broke one. On a round after the default branch was merged in, or the branch was rebased onto its base, check each item again, since what came in may have changed any of them.
+On a round after the work was sent back to the build step, check only the items the last Review found not met, and keep the others as the last Review has them: the tests, in section 2, and the defect pass on what changed, in section 4, show whether the new commits broke one. On a round after the default branch was merged in, or the branch was rebased onto its base, check each item again, since what came in may have changed any of them. Do the same on a round after the pr step fixed a test its whole run found failing, since the fix may have changed any of them.
 
 ## 4. Look for defects
 
@@ -183,7 +183,7 @@ ocnus linear section <card ID> Review --replace <<'EOF'
 EOF
 ```
 
-The round is 1 the first time, and one more each time the work has been sent back to the build step before. When `sdlc-pr` sent the work here after the default branch was merged in, the round is one more than the last as well, and its round line says why: `Round <n>, on <the commit each worktree was at>, after the default branch was merged in.` Check each Done when item again with the merge commit, as section 3 says. The command reads the card back before it says it is done: when it says it added or wrote the Review, the write is checked, and you don't need to read the card again.
+The round is 1 the first time, and one more each time the work has been sent back to the build step before. When `sdlc-pr` sent the work here after the default branch was merged in, or after it fixed a test that failed in its whole run before the first push, the round is one more than the last as well, and its round line says why: `Round <n>, on <the commit each worktree was at>, after the default branch was merged in.`, or `Round <n>, on <the commit each worktree was at>, after the pr step fixed a test its whole run found failing.` Check each Done when item again with the merge commit, or with the fix, as section 3 says. The command reads the card back before it says it is done: when it says it added or wrote the Review, the write is checked, and you don't need to read the card again.
 
 ## 7. Hand off
 
@@ -211,7 +211,11 @@ The step that follows is the `sdlc-pr` skill, which pushes the reviewed commits 
 
 When the card's team has mapped the review step's move, reviewed, with `ocnus linear moves`, recording this hand-off moves the card in Linear to the status the map names, or leaves it where it is at `leave`, and says so after the block. ocnus does that itself, so there is nothing for you to do: don't move the card some other way. A card it could not move is added to the hand-off's flags, which `ocnus task log` shows.
 
-When a Done when item is not met, the tests fail, a finding of this round is Critical or Important, or one an earlier round sent back is not fixed, the work goes back to the build step. A Minor finding is listed in the Review and sends nothing back. First run `ocnus task log <space> <card ID>`. If it already shows a hand-off from the review step with `next: build` for this card, the work has been sent back once already: go to the next block instead. Otherwise send it back:
+When a Done when item is not met, the tests fail, a finding of this round is Critical or Important, or one an earlier round sent back is not fixed, the work goes back to the build step. A Minor finding is listed in the Review and sends nothing back. First run `ocnus task log <space> <card ID>`, and count the hand-offs it already shows from the review step with `next: build` for this card: each is a time the work was sent back to the build step before, whether the human or the setting approved it.
+
+- **None.** Send the work back, without asking, with the block below.
+- **One or two.** Read the rebuild approval, as **The rebuild approval** below says. It says whether the setting sends the work back, without asking, or you ask the human.
+- **Three or more.** Ask the human, as below, whatever the rebuild approval says. The setting sends the work back only the second and the third time, so that a card whose work never comes right still stops.
 
 ```
 ocnus task handoff <space> <card ID> <<'EOF'
@@ -227,7 +231,28 @@ EOF
 
 The step that follows is the `sdlc-build` skill, which reads the Review and builds only what it says is not met, and fixes each finding sent back at every place its class of bug occurs.
 
-When the work has been sent back to the build step before, ask the human whether it should go round again, so the build step and the review step don't go back and forth with no one watching:
+**The rebuild approval.** After one or two send-backs, read the rebuild approval, with `ocnus approval --json`. Read it when you get here, not before: the human may turn it on or off while the card is built, and the setting as it is now is the one that counts. It prints one line, such as `{"file":"…/settings.json","approval":{"breakdown":true,"rebuild":true}}`.
+
+- **`"rebuild": true`**: ask the human, as below. With nothing set, no setting in the file or no file, it is `true`.
+- **`"rebuild": false`**: don't ask. The setting sends the work back to the build step, as the human's `build again` would. Start the summary with `Sent back by the setting, with the rebuild approval off, the second time of 3.` after one send-back, or `the third time of 3.` after two, and end the block with the line `approved: setting`, so that `ocnus task log` shows that the setting sent the work back, not the human:
+
+  ```
+  ocnus task handoff <space> <card ID> <<'EOF'
+  step: review
+  status: done
+  next: build
+  summary: Sent back by the setting, with the rebuild approval off, the <second|third> time of 3. <each Done when item that is not met and why, each test that fails, and each finding sent back, with its grade, file and line, and class of bug>
+  flags: <each finding seen before, as its Seen before line says>
+  risk: <high, normal or low: the tier section 4 set>
+  findings: <Grade> <repo>: <class of bug> | <Grade> <repo>: <class of bug>
+  approved: setting
+  EOF
+  ```
+
+  `ocnus task handoff` checks the line against the settings file and the log as they are when you record it. When it refuses the line, saying the human is asked then, ask the human, as below, with the line out.
+- **The command fails, or prints anything else**, such as when the settings file is not valid settings: ask the human, as below, and say in the summary that the rebuild approval could not be read, and why.
+
+When the work has been sent back to the build step before, and the setting does not send it back, ask the human whether it should go round again, so the build step and the review step don't go back and forth with no one watching:
 
 ```
 ocnus task handoff <space> <card ID> <<'EOF'

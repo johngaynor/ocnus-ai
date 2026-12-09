@@ -35,7 +35,7 @@ Read the guidance in each worktree you will change: its `CLAUDE.md`, `AGENTS.md`
 
 `ocnus task start` installs nothing for now, so a new worktree may have none of what its tests need. If it lacks something, install what the tests need the way the repo's docs say. Install only: start no app, dev server or database. Install into the worktree, as its dependencies are: a tool installed on the machine itself, such as with `brew` or a global `npm install`, is for the human, so ask. Read a command before you run it: if the docs' way of making a checkout ready also starts something, run only the part that installs. If the docs don't say how to install what is missing, ask the human rather than guess. If the tests need something you may not start yourself, such as a database or Docker, ask the human, saying what.
 
-Don't run the whole test suite yet. Section 3 runs it once your change is done, and a test that fails then is checked on the default branch there, which tells one you broke from one that was broken already.
+Don't run the whole test suite yet, nor the areas section 3 picks. Section 3 runs the tests once your change is done, and a test that fails then is checked on the default branch there, which tells one you broke from one that was broken already.
 
 ## 2. Build what the Plan says
 
@@ -95,11 +95,17 @@ When `ocnus task new` stops instead, it has opened no tab, and this task stays a
 
 ## 3. Run the tests
 
-When every Done when item has its change, run the repo's whole test suite, in every worktree you changed. It is the build step's first whole run. Run it through `ocnus tests run`, as section 2 says, as in `ocnus tests run npm test`. The build step is done only when the tests pass, but for any test the human let stand, as below. Run it once, and keep what it prints, in a file if it is long, rather than running it again to read another part of it.
+When every Done when item has its change, run the tests the change needs, in every worktree you changed: the test areas its files map to, as **Which areas to run** below says, or the repo's whole test suite where that says to. It is the build step's first run of them. Run it through `ocnus tests run`, as section 2 says, as in `ocnus tests run npm test`. Give it the areas after `--`, all in one command, as in `ocnus tests run npm test -- task-close handoff`. The build step is done only when the tests pass, but for any test the human let stand, as below. Run it once, and keep what it prints, in a file if it is long, rather than running it again to read another part of it.
 
-Just before the run, note the tree it tests, in each worktree: `git add -A && git write-tree` prints it. When the run passes, say in the hand-off's `summary` which tree it passed on, as in `The whole suite passed on tree 4b825dc.`, with the repo's name before each tree when there are several. The review step finds that tree in the hand-off, and when the commit it checks holds the same tree, it uses this run rather than running the suite again. Make every change before your last whole run: a file changed after it, even by a commit hook, gives another tree, and the review step runs the suite again.
+**Which areas to run.** The pr step runs the whole suite once before the first push, so the build step runs only the parts of it the change can affect. List every file the task has changed since the commit it started from, which the check on the default branch below says how to find, with `git add -A && git diff --cached --name-only <that commit>`. That is every file, not only this round's, so a round after a send-back still covers the items an earlier round built. Then find each file's test areas as the repo's docs say, in its `CLAUDE.md`, `AGENTS.md` or `README`: the part that maps a changed file to the tests it needs, such as ocnus's Which test areas a change needs. Run the union of those areas in one command. Run the whole suite instead in any of these cases:
 
-**A change to docs alone.** When every file the change touches is documentation, the whole suite shows nothing about it, so run only the tests that read those files. List the files with `git add -A && git diff --cached --name-only <the commit the task started from>`, which the check on the default branch below says how to find. Documentation is a file nothing runs or loads, such as a README, a `docs/` page or a changelog. A Markdown file a program loads or an agent follows, such as a skill, a prompt or a template, is not documentation. To find the tests that read a file, search the repo's tests for its path and its name with `git grep -l`. Run the part of the suite that holds them through `ocnus tests run`, as in `ocnus tests run npm test -- install`, or the whole suite when the repo can't run less. When no test reads them, run nothing. Either way, note the tree as above, and say in `summary` that the change touches docs alone, which tests ran, and the tree, as in `Docs alone: the install tests passed on tree 4b825dc.`
+- The repo's docs give no way to map a changed file to its areas, or the repo can't run less than the whole suite.
+- A file maps to no area that can be told: the docs' rules don't cover it, or leave it unclear.
+- The docs say a file needs the whole suite.
+
+**A change to docs alone.** When every file the change touches is documentation and the repo's docs give no way to map files to areas, the whole suite shows nothing about it, so run only the tests that read those files. Documentation is a file nothing runs or loads, such as a README, a `docs/` page or a changelog. A Markdown file a program loads or an agent follows, such as a skill, a prompt or a template, is not documentation. To find the tests that read a file, search the repo's tests for its path and its name with `git grep -l`. Run the part of the suite that holds them through `ocnus tests run`, as in `ocnus tests run npm test -- install`, or the whole suite when the repo can't run less. When no test reads them, run nothing, and say so in `summary`.
+
+Just before the run, note the tree it tests, in each worktree: `git add -A && git write-tree` prints it. When the run passes, say in the hand-off's `summary` what ran and which tree it passed on, with the repo's name before each when there are several: the whole suite, as in `The whole suite passed on tree 4b825dc.`, the areas, naming each, as in `The areas task-close and handoff passed on tree 4b825dc.`, or the tests that read a change to docs alone, as in `Docs alone: the install tests passed on tree 4b825dc.` The review step finds that tree in the hand-off, and when the commit it checks holds the same tree, it uses this run rather than running the tests again. Make every change before your last run: a file changed after it, even by a commit hook, gives another tree, and the review step runs the tests again.
 
 If a test fails, find out why and fix it. Change a test only when the Plan changes what that test checks. A test made to pass by weakening it is a failure you have hidden from the human.
 
@@ -125,7 +131,7 @@ Commit on the task's branch, in each worktree you changed, by the repo's own rul
 
 - Commit only when the tests pass.
 - Leave nothing behind: `git status` shows no changes when you are done.
-- Don't skip the repo's commit hooks. If a hook refuses the commit, fix what it names, run the whole suite again, since the fix changed what was tested, and commit again.
+- Don't skip the repo's commit hooks. If a hook refuses the commit, fix what it names, run the tests section 3 ran again, the same areas, with any a file the fix changed maps to, or the whole suite where section 3 says to, since the fix changed what was tested, and commit again.
 - Push nothing and open no pull request.
 
 ## 5. Hand off
@@ -137,7 +143,7 @@ ocnus task handoff <space> <card ID> <<'EOF'
 step: build
 status: done
 next: review
-summary: <what was built, in which repos, how many commits, and the tree the tests passed on; any detail where you followed the code rather than the Plan>
+summary: <what was built, in which repos, how many commits, which test areas ran, or the whole suite, and the tree the tests passed on; any detail where you followed the code rather than the Plan>
 flags: <any Done when item you could not show to be true, and why; anything you found outside the Plan>
 EOF
 ```

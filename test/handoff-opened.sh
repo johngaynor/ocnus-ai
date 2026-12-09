@@ -326,6 +326,38 @@ refresh now now 0 [work:now@300]' ] || fail "the card's start after the question
   j_is '.trace.steps[4].passes[0].handoffs | map(.status) | join(" ")' 'needs-human answered done'
 }
 
+# A stacked slice's pr step that waits for the pull request of the slice
+# below to open, pr waiting, waits on no human, and does no work: the
+# Trace gives that wait no room. While the card waits, nothing is open and
+# nothing is a wait. The row after the wait, which the log times as it,
+# has no stretch, so the pr step's question that follows starts where the
+# pr step's work before the wait ended, and the run's time and waits are
+# those of the rest. Before this change the row after the wait was drawn as
+# the pr step's work.
+case_log_traces_no_wait_for_the_pull_request_below() {
+  demo; make_store
+  q 'delete from handoffs'
+  BASE=$(date +%s)
+  put_row "$(ago 1000)" start done build
+  put_row "$(ago 900)" build done review
+  put_row "$(ago 800)" review done pr
+  put_row "$(ago 700)" pr waiting '' summary='The pull request below is not open yet.'
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  [ "$(trace_lines | tail -n 3)" = 'build done 100 0 [work:100@0]
+review done 100 0 [work:100@100]
+pr now 100 0 [work:100@200]' ] || fail "the trace while the card waits for the pull request below is wrong: $(trace_lines)"
+  j_is .trace.open false; j_is .trace.waited 0; j_is .trace.seconds 300
+  put_row "$(ago 100)" pr needs-human '' question='Merge it?' options="$MERGE"
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
+  [ "$(trace_lines | tail -n 1)" = 'pr now now now [work:100@200,wait:now@300]' ] ||
+    fail "the trace after the wait for the pull request below is wrong: $(trace_lines | tail -n 1)"
+  local open
+  open=$(j '.trace.steps[8].passes[0].stretches[1].seconds')
+  [ "$open" -ge 100 ] && [ "$open" -le 160 ] || fail "pr's question has waited $open seconds, not about 100"
+  j_is .trace.seconds $((300 + open)); j_is .trace.waited "$open"
+  j_is '.trace.steps[8].passes[0].handoffs | map(.status) | join(" ")' 'waiting needs-human'
+}
+
 # An opened card stays open when its agent goes. Once its merge is recorded,
 # it is Merged, stands on no step and has no terminal, though its tab is still
 # open, and its Trace holds every step it recorded. Its start named build,

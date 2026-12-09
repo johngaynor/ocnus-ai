@@ -1,10 +1,13 @@
 // The card list: the cards of the ocnus space that is showing in Herdr, in
-// the middle column of the vibe layout, in two views. Agents lists the cards
+// the middle column of the vibe layout, in three views. Agents lists the cards
 // that are running, and the parked ones, which wait on the human with no
 // agent running and a session ocnus can continue, the ones that need the
 // human first, with a card that is built on another such card, as a stacked
 // slice is on the slice below it, under that card's row and further in.
 // Linear lists every open card of the space's teams under its parent card.
+// Machines lists the same cards under the machine that holds each, as `task
+// ls` gives each card's holder, with the cards no machine holds apart, under
+// No machine, as machines.js puts them.
 //
 // Which ocnus space a Herdr space is, which cards are open and how each one
 // stands are the ocnus command's to say. `ocnus space ls --json` names the
@@ -58,7 +61,10 @@
 // space's part, which is drawn under a line with its name by the code that
 // draws one space (shape). Agents leaves out a space with no card running
 // or parked, and Linear has every space, with why its cards could not be
-// listed for a space that `task ls` could not list. The toggle's counts are
+// listed for a space that `task ls` could not list. Machines is one list of
+// every space's cards, each row with its space before its ID, so that a
+// machine's cards from every space come together under its head, with why
+// a space's cards could not be listed above them. The toggle's counts are
 // the sums.
 // Start, Pick up, Take and Close act in the card's own space, and Start runs
 // `task new` with --no-focus, so that Herdr keeps showing the Dashboard, as
@@ -74,6 +80,7 @@ import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exec, spaces, panes, terminals, notify, theme, window, checking, appHome, shared, setShared, run, layout } from "herdr";
 import { idOrder, agentOrder } from "./order.js";
 import { narrowAgents, narrowLinear } from "./search.js";
+import { machineRows } from "./machines.js";
 import { commands, opened } from "./show.js";
 
 // How often to see whether another space is showing, or Herdr's tabs in it
@@ -130,7 +137,8 @@ const PICK_MAX_PX = 200;
 // How much further in a row of Agents starts for each level of its depth,
 // as order.js gives it: a level for each card its row is drawn under.
 const STACK_PX = 20;
-const VIEWS = { agents: "running now · needs you first", linear: "every open card · by parent" };
+const VIEWS = { agents: "running now · needs you first", linear: "every open card · by parent",
+  machines: "every open card · by machine" };
 
 // The colour of each mark, as the Step counts section colours its dots: red
 // for a card that is stuck, amber for one that needs the human, green for
@@ -146,7 +154,9 @@ const colors = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2,
 // can be closed and one whose close waits, a stack of three running cards,
 // ABC-17 built on ABC-12 and that on ABC-9, ABC-15, built on a card that is
 // not running, whose agent is out of date, and ABC-23, parked, which is not
-// running and has a row, and ABC-30, on research, the first step. The cards
+// running and has a row, ABC-16, parked too, whose pr step waits for the
+// pull request of ABC-15, the slice below, and ABC-30, on research, the
+// first step. The cards
 // give a card being started, a held card in Todo and one in Backlog, which
 // is not approved yet, an approved card in grey, one a team's map keeps in
 // Backlog, which has no Start, a running parent, a parent with no agent that
@@ -158,7 +168,9 @@ const colors = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2,
 // name holds, which its word cuts short, and one mac-a holds itself,
 // which has no button. Pick up and Take while their pickup runs are drawn
 // alone, after the lines, since in a row they would have every other Pick up
-// and Take wait.
+// and Take wait. Machines has the same cards under mac-a, this machine, then
+// mac-b and mac-c, and the rest, ABC-26, which mac-b released, among them,
+// under No machine.
 const SAMPLE_STEPS = ["research", "define", "plan", "breakdown", "start", "refresh", "build", "review", "pr"];
 const SAMPLE_LOG = {
   steps: SAMPLE_STEPS,
@@ -178,6 +190,8 @@ const SAMPLE_LOG = {
       agent: null, tokens: { total: 520000, short: "520k" }, close: true, closing: false },
     { card: "ABC-23", stand: "review", running: false, parked: true, word: "Asking", mark: "needs-human", need: 1,
       for: "2h 10m", agent: null, tokens: { total: 2300000, short: "2.3M" }, close: false, closing: false },
+    { card: "ABC-16", stand: "pr", running: false, parked: true, below: "ABC-15", word: "Waiting", mark: "working", need: 3,
+      waits: "ABC-15", for: "12m 20s", agent: null, tokens: { total: 1500000, short: "1.5M" }, close: false, closing: false },
     { card: "ABC-30", stand: "research", running: true, word: "Working", mark: "working", need: 3, for: "2m 00s",
       agent: null, tokens: { total: 0, short: "0" }, close: true, closing: true },
     { card: "ABC-5", stand: "pr", running: true, word: "Working", mark: "working", need: 3, for: "40s", agent: null, tokens: null },
@@ -236,23 +250,32 @@ const SAMPLE_PICKS = [
   { id: "ABC-27", pick: { machine: "mac-b", released: false, at: "2026-12-08 09:30 UTC" } },
 ];
 const SAMPLE_OPEN = { space: "sample", card: "ABC-14" };
-// Below them, both views of the Dashboard, with three spaces: the first with
+// Below them, the views of the Dashboard, with three spaces: the first with
 // a running card that can be closed and a card to start; the second with a
 // card of its own, running; and the
 // third, whose cards cannot be listed, as `task ls --all` says for a space
 // with no team. Their names are not the sample's, so no row's id is another's.
+// Of the first two, mac-a, this machine, holds the running cards, and mac-b
+// holds a card of each, with Take, so that Machines has each machine's
+// cards from both spaces under its one head, each row with its space.
 const SAMPLE_BOARD = [
   { name: "shop", folder: "/sample/shop" },
   { name: "site", folder: "/sample/site" },
   { name: "notes", folder: "/sample/notes" },
 ];
 const SAMPLE_ALL_CARDS = { parts: [
-  { space: "shop", statuses: [
+  { space: "shop", machine: "mac-a", statuses: [
     { name: "Backlog", type: "backlog", cards: [sampleCard("SHOP-4", "Export orders as CSV")] },
-    { name: "In Progress", type: "started", cards: [sampleCard("SHOP-2", "Notes the customer sees")] },
+    { name: "In Progress", type: "started", cards: [
+      sampleCard("SHOP-2", "Notes the customer sees", { holder: sampleHolder("mac-a", false, "build") }),
+      sampleCard("SHOP-6", "Refunds by email", { holder: sampleHolder("mac-b", false, "review") }),
+    ] },
   ] },
-  { space: "site", statuses: [
-    { name: "In Review", type: "started", cards: [sampleCard("WEB-7", "Pricing page in two formats")] },
+  { space: "site", machine: "mac-a", statuses: [
+    { name: "In Review", type: "started", cards: [
+      sampleCard("WEB-7", "Pricing page in two formats", { holder: sampleHolder("mac-a", false, "pr") }),
+      sampleCard("WEB-9", "Footer links", { holder: sampleHolder("mac-b", false, "build") }),
+    ] },
   ] },
   { space: "notes", error: "space 'notes' has no Linear team, so there are no cards to list. Set it with: ocnus space team notes <team key>, like: ocnus space team notes ABC" },
 ] };
@@ -270,12 +293,16 @@ const SAMPLE_LINES = [
   { line: READING }, { line: NOT_A_SPACE }, { line: OLD_CLI, error: true }, { line: NONE_RUNNING }, { line: NONE_OPEN },
   { line: "no Linear key saved. Run: ocnus linear key", error: true }, { line: NO_MATCH },
 ];
-// Under the lines, both views searched, and the Dashboard's, each with a
+// Under the lines, the views searched, and the Dashboard's, each with a
 // header that has the search and its ×. In Agents, "space" matches ABC-9,
 // at the bottom of the stack of three, and ABC-15, alone; in Linear, ABC-15
 // among the sub-issues of ABC-30 and ABC-9 among those of ABC-8, and ABC-11
-// alone under No parent card. On the Dashboard, "customer" matches SHOP-2,
-// and leaves out the site and notes spaces, and shop's SHOP-4.
+// alone under No parent card; in Machines, the three under No machine. On
+// the Dashboard, "customer" matches SHOP-2, and leaves out the site and
+// notes spaces, and shop's SHOP-4, and in Machines, SHOP-2 shows under
+// mac-a with WEB-7, which mac-a holds too.
+// Machines is drawn under spaces named for it, so that no row's id is the
+// same as the row's of the same card in Linear.
 const SAMPLE_QUERY = "space";
 const SAMPLE_BOARD_QUERY = "customer";
 
@@ -363,12 +390,15 @@ function parentLine(k) {
 
 // The row of a running or parked card: its ID and title, with the line
 // about its parent when `withParent`, whether its agent is out of date, and
-// its steps, word, time and tokens, as the log gives them. `k` is the card as
-// `task ls` lists it, or null. A parked card's row resumes it before it
-// opens it (openRow).
+// its steps, word, time and tokens, as the log gives them, and for a card
+// whose pr step waits for the pull request of the slice below, Waiting,
+// the slice the log says it waits on, as `waiting on ABC-15's pull request`
+// under its title. `k` is the card as `task ls` lists it, or null. A parked
+// card's row resumes it before it opens it (openRow).
 function runningRow(c, k, steps, withParent) {
   return {
     id: c.card, title: k?.title ?? "", parent: withParent && k ? parentLine(k) : null, outdated: c.outdated === true,
+    waiting: typeof c.waits === "string" && c.waits ? `waiting on ${c.waits}'s pull request` : null,
     steps, at: steps.indexOf(c.stand), box: c.mark ?? null, tip: c.stand ?? "",
     word: c.word ?? "", tone: c.mark ?? null,
     time: c.agent?.for ?? c.for ?? "", tok: tokens(c), opens: true, resumes: c.parked === true,
@@ -464,6 +494,11 @@ function agentRows(log, listed) {
     close: c.close === true, closing: c.closing === true, depth, on }));
 }
 
+// The cards the log `log` gives, by their IDs in upper case.
+function loggedOf(log) {
+  return new Map(log.cards.filter((c) => typeof c?.card === "string").map((c) => [c.card.toUpperCase(), c]));
+}
+
 // The cards `task ls` listed, each under its parent's row: the parents by ID,
 // the highest number first, each card by its place, then the cards with no
 // parent under a line of their own. A parent's row is its ID, its title, its
@@ -471,7 +506,7 @@ function agentRows(log, listed) {
 // sub-issues have merged. A card that is a parent heads its own group alone.
 // `me` is this machine's name, as `task ls` gives it, or null.
 function linearRows(cards, log, me) {
-  const logged = new Map(log.cards.filter((c) => typeof c?.card === "string").map((c) => [c.card.toUpperCase(), c]));
+  const logged = loggedOf(log);
   const heads = new Set(cards.filter((k) => k.parent?.id).map((k) => String(k.parent.id).toUpperCase()));
   const groups = new Map();
   const loose = [];
@@ -502,7 +537,7 @@ function linearRows(cards, log, me) {
     }
   }
   if (loose.length) {
-    rows.push({ loose: true });
+    rows.push({ loose: true, text: "No parent card" });
     for (const k of loose.sort((a, b) => idOrder(b.id, a.id))) {
       rows.push(linearRow(k, logged.get(k.id.toUpperCase()) ?? null, log.steps, undefined, me));
     }
@@ -510,29 +545,59 @@ function linearRows(cards, log, me) {
   return rows;
 }
 
-// What each view shows of the space in `folder`, from what was read for it:
-// `found`, the space, or why it is not known; `got`, its cards as `task ls`
-// lists them, with this machine's name, or what it said; and `log`, what
-// `task log` gives, or what it said. Each view is { rows } or { line }, the
-// one line that stands in their place, and counts are how many cards each
-// side of the toggle has: the running cards and the open ones, or null when
-// they are not known.
-function shape(folder, found, got, log) {
-  const line = (text, error = false) => ({ line: text, error });
-  const counts = { agents: null, linear: null };
-  if (folder === null || (found && !found.space && !found.error)) {
-    return { space: null, counts, agents: line(NOT_A_SPACE), linear: line(NOT_A_SPACE) };
-  }
-  if (!found) return { space: null, counts, agents: line(READING), linear: line(READING) };
-  if (found.error) return { space: null, counts, agents: line(found.error, true), linear: line(found.error, true) };
+// Machines' rows of the open cards `cards`, as `task ls` lists them, each
+// with its space on the Dashboard: a head for each machine that holds a
+// card, followed by the cards it holds, then the cards no machine holds,
+// under No machine, as machines.js gives them. Each card's row is the one
+// Linear draws it with (linearRow), with no place under its parent, and
+// with its space, when it has one, which row() draws before its ID. `logFor`
+// gives the log of a card's space, and `me` is this machine's name, as `task
+// ls` gives it, or null.
+function machinesRows(cards, logFor, me) {
+  const seen = new Map();
+  const logged = (log) => {
+    if (!seen.has(log)) seen.set(log, loggedOf(log));
+    return seen.get(log);
+  };
+  return machineRows(cards, me, (k) => {
+    const log = logFor(k);
+    const row = linearRow(k, logged(log).get(k.id.toUpperCase()) ?? null, log.steps, undefined, me);
+    return typeof k.space === "string" ? { ...row, space: k.space } : row;
+  });
+}
+
+// The open cards that `task ls` lists for one space, `got`, each with its
+// status.
+function openCards(got) {
   const cards = [];
   for (const s of got?.statuses ?? []) {
     for (const k of s?.cards ?? []) {
       if (typeof k?.id === "string") cards.push({ ...k, status: { name: s.name, type: s.type } });
     }
   }
+  return cards;
+}
+
+// What each view shows of the space in `folder`, from what was read for it:
+// `found`, the space, or why it is not known; `got`, its cards as `task ls`
+// lists them, with this machine's name, or what it said; and `log`, what
+// `task log` gives, or what it said. Each view is { rows } or { line }, the
+// one line that stands in their place, and counts are how many cards each
+// side of the toggle has: the running cards, and the open ones in Linear
+// and in Machines, or null when they are not known. Machines stands as
+// Linear does, with the same line when Linear has one.
+function shape(folder, found, got, log) {
+  const line = (text, error = false) => ({ line: text, error });
+  const counts = { agents: null, linear: null, machines: null };
+  const all = (v) => ({ agents: v, linear: v, machines: v });
+  if (folder === null || (found && !found.space && !found.error)) {
+    return { space: null, counts, ...all(line(NOT_A_SPACE)) };
+  }
+  if (!found) return { space: null, counts, ...all(line(READING)) };
+  if (found.error) return { space: null, counts, ...all(line(found.error, true)) };
+  const cards = openCards(got);
   const listed = new Map(cards.map((k) => [k.id.toUpperCase(), k]));
-  if (got?.statuses) counts.linear = cards.length;
+  if (got?.statuses) counts.linear = counts.machines = cards.length;
   let agents;
   if (!log) agents = line(READING);
   else if (log.error) agents = line(log.error, true);
@@ -550,7 +615,10 @@ function shape(folder, found, got, log) {
     const rows = linearRows(cards, log, typeof got.machine === "string" ? got.machine : null);
     linear = rows.length ? { rows } : line(NONE_OPEN);
   }
-  return { space: found.space, counts, agents, linear };
+  const machines = linear.rows
+    ? { rows: machinesRows(cards, () => log, typeof got.machine === "string" ? got.machine : null) }
+    : linear;
+  return { space: found.space, counts, agents, linear, machines };
 }
 
 // What each view shows on the Dashboard, from what was read for every
@@ -561,15 +629,20 @@ function shape(folder, found, got, log) {
 // read that failed as a whole said, and a view is { parts }, each with the
 // space's name and its rows or its one line, or { line } in place of them
 // all. Agents leaves out a space with no card running, and says so in one
-// line when no space has one. The toggle's counts are the sums of the
-// spaces' counts that are known.
+// line when no space has one. Machines is not in parts: it is { rows }, one
+// list of every space's open cards, each with its space, so that each
+// machine's cards from every space come under one head, after a line for
+// each space whose cards could not be listed, which says why. The toggle's
+// counts are the sums of the spaces' counts that are known.
 function board(listed, got, log) {
   const line = (text, error = false) => ({ line: text, error });
-  const counts = { agents: null, linear: null };
-  if (listed.length === 0) return { space: null, counts, agents: line(NO_SPACES), linear: line(NO_SPACES) };
+  const counts = { agents: null, linear: null, machines: null };
+  if (listed.length === 0) {
+    return { space: null, counts, agents: line(NO_SPACES), linear: line(NO_SPACES), machines: line(NO_SPACES) };
+  }
   const mine = (read, name) => (read?.parts ? read.parts.find((p) => p?.space === name) ?? null : read);
   const each = listed.map((s) => ({ space: s.name, ...shape(s.folder, { space: s.name }, mine(got, s.name), mine(log, s.name)) }));
-  for (const name of ["agents", "linear"]) {
+  for (const name of ["agents", "linear", "machines"]) {
     const known = each.map((s) => s.counts[name]).filter((n) => n !== null);
     if (known.length) counts[name] = known.reduce((a, b) => a + b, 0);
   }
@@ -579,20 +652,39 @@ function board(listed, got, log) {
   const running = each.filter((s) => s.agents.rows || s.agents.error).map((s) => ({ space: s.space, ...s.agents }));
   const agents = whole(log) ?? (running.length ? { parts: running } : line(NONE_RUNNING));
   const linear = whole(got) ?? whole(log) ?? { parts: each.map((s) => ({ space: s.space, ...s.linear })) };
-  return { space: null, counts, agents, linear };
+  let machines = whole(got) ?? whole(log);
+  if (!machines) {
+    const notes = each.filter((s) => s.linear.error).map((s) => ({ note: `${s.space}: ${s.linear.line}`, error: true }));
+    const cards = [];
+    const logs = new Map();
+    let me = null;
+    for (const s of each) {
+      if (!s.linear.rows) continue;
+      const part = mine(got, s.space);
+      if (me === null && typeof part.machine === "string") me = part.machine;
+      logs.set(s.space, mine(log, s.space));
+      for (const k of openCards(part)) cards.push({ ...k, space: s.space });
+    }
+    const rows = [...notes, ...machinesRows(cards, (k) => logs.get(k.space), me)];
+    machines = rows.length ? { rows } : line(NONE_OPEN);
+  }
+  return { space: null, counts, agents, linear, machines };
 }
 
 // What shape() or board() gives, `s`, narrowed to the search `query`, as
 // search.js narrows each view's rows: a space's own rows, or on the Dashboard
 // each space's, where a space left with no row, or with only its one line,
-// is left out. NO_MATCH stands in place of the rows when no card is left. A
+// is left out. Machines is narrowed as Linear is, its machines' heads as
+// Linear's parents, and on the Dashboard as one list, whose lines for the
+// spaces whose cards could not be listed come before its first head, so
+// that a search leaves them out. NO_MATCH stands in place of the rows when no card is left. A
 // view that is one line already stays as it is, and so do the counts. An
 // empty search changes nothing.
 function searched(s, query) {
   if (String(query ?? "").trim() === "") return s;
-  const narrow = { agents: narrowAgents, linear: narrowLinear };
+  const narrow = { agents: narrowAgents, linear: narrowLinear, machines: narrowLinear };
   const out = { ...s };
-  for (const name of ["agents", "linear"]) {
+  for (const name of Object.keys(narrow)) {
     const v = s[name];
     if (v.rows) {
       const rows = narrow[name](v.rows, query);
@@ -609,7 +701,7 @@ function searched(s, query) {
 export default class CardList extends View {
   init(_props, cx) {
     this.cmd = "ocnus"; // the one on PATH, until that cannot start
-    this.view = "agents"; // the view that shows, until the human picks the other
+    this.view = "agents"; // the view that shows, until the human picks another
     // The folder of the shown space that the space below was looked up for,
     // and what was found: { space } with its name or null, or { error }, or
     // for the Dashboard's folder, { dashboard }, every space with its name
@@ -1050,7 +1142,7 @@ export default class CardList extends View {
     });
   }
 
-  // Show the view `name`, agents or linear.
+  // Show the view `name`, agents, linear or machines.
   pick(name, cx) {
     if (this.view === name) return;
     this.view = name;
@@ -1083,7 +1175,8 @@ export default class CardList extends View {
     return h_flex().h(48).flex_none().px(16).gap(10).items_center()
       .child(h_flex().flex_none().p(2).gap(2).rounded(9).border_1().border_color(t.border).bg(t.chrome)
         .child(side("agents", "Agents", counts.agents))
-        .child(side("linear", "Linear", counts.linear)))
+        .child(side("linear", "Linear", counts.linear))
+        .child(side("machines", "Machines", counts.machines)))
       .child(h_flex().id("card-list-search").flex_1().min_w(0).h(30).pr(4).gap(4).items_center().rounded(8)
         .border_1().border_color(t.input).bg(t.background)
         .track_focus(this.handle)
@@ -1179,18 +1272,21 @@ export default class CardList extends View {
       .child(busy ? "Closing…" : "Close");
   }
 
-  // A card's row: its place under its parent in Linear, its ID, its title
-  // and, in Agents, the line under it, or in Linear the line that names the
-  // machine that holds it and its step there, for a card another machine
-  // holds, and its stack's line, green when it can be merged now, its steps,
-  // its word, Close when its card can be closed, and at the end its time
-  // and tokens, Start, Pick up or Take, or what it waits on, which `wide`
-  // makes room for in Linear, and which Take from <machine>? may grow past. In Agents, the row of a card
+  // A card's row: its place under its parent in Linear, or its space in
+  // Machines on the Dashboard, its ID, its title and, in Agents, the line
+  // under it, or in Linear and Machines the line that names the machine
+  // that holds it and its step there, for a card another machine holds,
+  // and its stack's line, green when it can be merged now, its steps, its
+  // word, Close when its card can be closed, and at the end its time and
+  // tokens, Start, Pick up or Take, or what it waits on, which `wide` makes
+  // room for in Linear, and which Take from <machine>? may grow past. In
+  // Agents, the row of a card
   // drawn under the card it is built on starts further in, by its depth, and
   // is in all else the row it would be alone. The line under the title
   // starts with `out of date: ocnus task restart <space> <card>` when its
-  // card's agent is out of date, then the card it is built on when its row
-  // is not under that card's, as `on ABC-9`, then the line about its
+  // card's agent is out of date, then whose pull request it waits on, as
+  // `waiting on ABC-15's pull request`, then the card it is built on when
+  // its row is not under that card's, as `on ABC-9`, then the line about its
   // parent. Only a running or parked card's row has a click, which opens its
   // agent, a parked card's once it has resumed it (openRow), and it is drawn
   // selected while its agent is the one open. A parked card's row has no
@@ -1199,8 +1295,8 @@ export default class CardList extends View {
   row(r, key, space, open, starting, wide, t) {
     const word = colors(t)[r.tone] ?? t.dim;
     const end = v_flex().w(wide ? 96 : 60).flex_none().items_end().justify_center().text_size(11.5).text_color(t.dim);
-    const under = [r.outdated ? `out of date: ocnus task restart ${space} ${r.id}` : null, r.on ? `on ${r.on}` : null,
-      r.parent].filter(Boolean).join(" · ");
+    const under = [r.outdated ? `out of date: ocnus task restart ${space} ${r.id}` : null, r.waiting ?? null,
+      r.on ? `on ${r.on}` : null, r.parent].filter(Boolean).join(" · ");
     return h_flex().id(key).flex_none().min_h(36).px(10).py(4).gap(10).items_center().rounded(8)
       .when(Boolean(r.hit), (el) => el.border_1().border_color(t.accent))
       .when(r.depth > 0, (el) => el.pl(10 + STACK_PX * r.depth))
@@ -1208,6 +1304,8 @@ export default class CardList extends View {
       .when(r.opens && !open, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
       .when(r.opens, (el) => el.on_click((_e, cx) => this.openRow(space, r, cx)))
       .when(r.place !== undefined, (el) => el.child(div().w(30).flex_none().text_size(11).text_color(t.muted).child(r.place)))
+      .when(Boolean(r.space), (el) => el.child(div().w(52).flex_none().truncate().text_size(11).text_color(t.muted)
+        .child(r.space)))
       .child(div().w(58).flex_none().truncate().text_size(11.5).text_color(t.dim).child(r.id))
       .child(v_flex().flex_1().min_w(0)
         .child(div().truncate().text_color(r.opens ? t.foreground : t.muted).child(r.title))
@@ -1248,15 +1346,33 @@ export default class CardList extends View {
         .child(div().text_color(t.dim).child(`· ${r.merged}`)));
   }
 
-  // A view's rows, of the space `space`. `view` and the space make each
-  // row's id its own, `opened` is the card whose agent is open, and
-  // `starting` the card being started.
+  // A machine's head row in Machines: its name, `this machine` when it is
+  // this one, and how many cards it holds. It has no click. It has the
+  // border of a row that matches the search when it does.
+  machineHead(r, key, t) {
+    return h_flex().id(key).flex_none().min_h(32).mt(6).px(10).gap(10).items_center().rounded(8)
+      .when(Boolean(r.hit), (el) => el.border_1().border_color(t.accent))
+      .child(div().flex_1().min_w(0).truncate().font_semibold().text_color(t.foreground).child(r.title))
+      .child(h_flex().flex_none().gap(6).items_center().text_size(11.5)
+        .when(Boolean(r.word), (el) => el.child(div().text_color(t.accent).child(r.word)))
+        .child(div().text_color(t.dim).child(r.holds)));
+  }
+
+  // A view's rows, of the space `space`, or of each row's own space where it
+  // has one, as in Machines on the Dashboard, for its id, its click and its
+  // buttons. `view` and the space make each row's id its own, `opened` is
+  // the card whose agent is open, which only a row of `space` can be, and
+  // `starting` the card being started. A row of Linear or Machines has room
+  // for Pick up, Take and what a card waits on.
   items(rows, view, space, opened, starting, t) {
     const open = (id) => opened?.space === space && opened?.card === id;
     return rows.map((r) => {
-      if (r.loose) return div().flex_none().px(10).pt(14).pb(4).text_size(11.5).text_color(t.dim).child("No parent card");
+      if (r.note) return this.line({ line: r.note, error: r.error }, t);
+      if (r.loose) return div().flex_none().px(10).pt(14).pb(4).text_size(11.5).text_color(t.dim).child(r.text);
+      if (r.machine) return this.machineHead(r, `${view}-head-${space}-${r.machine}`, t);
       if (r.head) return this.head(r, `${view}-head-${space}-${r.id}`, space, open(r.id), t);
-      return this.row(r, `${view}-${space}-${r.id}`, space, open(r.id), starting, view === "linear", t);
+      const at = r.space ?? space;
+      return this.row(r, `${view}-${at}-${r.id}`, at, open(r.id), starting, view !== "agents", t);
     });
   }
 
@@ -1293,20 +1409,28 @@ export default class CardList extends View {
       const found = (v, view) => (v.parts
         ? this.parts({ parts: v.parts.map((p) => ({ ...p, space: `${p.space} found` })) }, view, SAMPLE_STARTING, t)
         : [this.line(v, t)]);
+      // Machines' rows, each with its own space named for `as`, under the
+      // space `space`.
+      const byMachine = (rows, space, as) => this.items(rows.map((r) => (r.space ? { ...r, space: `${r.space} ${as}` } : r)),
+        "machines", space, SAMPLE_OPEN, SAMPLE_STARTING, t);
       return box()
         .child(this.header("agents", s.counts, "", t))
         .child(this.header("linear", s.counts, SAMPLE_QUERY, t))
         .child(rows([
           ...this.items(s.agents.rows, "agents", "sample", SAMPLE_OPEN, SAMPLE_STARTING, t),
           ...this.items(s.linear.rows, "linear", "sample", SAMPLE_OPEN, SAMPLE_STARTING, t),
+          ...byMachine(s.machines.rows, "sample by machine", ""),
           ...SAMPLE_LINES.map((v) => this.line(v, t)),
           ...SAMPLE_PICKS.map((r) => this.pickButton("picking", r, t, true)),
           ...this.parts(b.agents, "agents", SAMPLE_STARTING, t),
           ...this.parts(b.linear, "linear", SAMPLE_STARTING, t),
+          ...byMachine(b.machines.rows, "all", "by machine"),
           ...this.items(q.agents.rows, "agents", "found", SAMPLE_OPEN, SAMPLE_STARTING, t),
           ...this.items(q.linear.rows, "linear", "found", SAMPLE_OPEN, SAMPLE_STARTING, t),
           ...found(qb.agents, "agents"),
           ...found(qb.linear, "linear"),
+          ...byMachine(q.machines.rows, "found by machine", ""),
+          ...byMachine(qb.machines.rows, "all found", "found by machine"),
         ]));
     }
     // What the views show, narrowed to the search each time the list is
