@@ -1,7 +1,6 @@
 # Tasks: stacking slices
 
 With stacking on, a slice does not wait for the slice below it to merge.
-Slices do not stack on GitLab yet: with the forge on GitLab, `ocnus stack on` is refused, and no slice starts on the slice below's branch (see [Setting up a machine: the forge](../setting-up/forge.md)).
 The slice below is the slice it needs that itself needs every other slice it needs, since `ocnus linear slices` has each slice blocked by the slices it needs, which need not be the slice before it.
 A slice waits for each slice it needs, or is stacked on it, so the slice below's branch holds the work of every slice the slice above needs.
 Once the slice below's review step hands off with `next: pr`, recording the hand-off wakes the watch, which asks Linear for the cards that slice blocks, and starts the slice above with `task start`, as the chain starts a card, whether the chain is on or off.
@@ -48,6 +47,16 @@ Before it finishes one, it moves the worktree to the head GitHub merged when Git
 A stack on GitHub merges only while each branch in it sits on the newest commit of the one below, so once the default branch moves ahead, the watch rebases the bottom slice's branch onto it and pushes it with lease, then each slice above onto that, in the same pass.
 It never does so while the slice's agent is at work, or in a worktree with changes not committed.
 When it cannot, as for a rebase that conflicts or a push GitHub refuses, it wakes the bottom slice's agent once, to bring it up to date with `task restack`, which does the same.
+
+With the forge on GitLab, slices stack as they do on GitHub where the repo does not let GitHub stack pull requests (see [Setting up a machine: the forge](../setting-up/forge.md)).
+GitLab makes no stacks of merge requests that ocnus can link, so a stacked slice's merge request goes into the slice below's branch, and `task stack` and the card list never say that it is in a stack.
+Once the merge request below has merged and the watch has recorded its merge, the watch rebases the slice's branch onto the default branch, pushes it with lease, and moves its merge request into the default branch with GitLab's `mergeRequestUpdate`, as `task restack --onto-default` moves it when it rebuilds the slice.
+When GitLab has moved it there already, as GitLab moves the merge requests into the branch of one that merged with its source branch deleted, the watch leaves it as it is.
+A move that GitLab refuses is made again at the watch's next pass, as one GitHub refuses is, and the watch says GitLab's words.
+What a stack on GitHub gives is not there:
+
+- `task answer`'s `merge` merges a slice's own merge requests alone, never the ones below them.
+- A slice whose merge request merged into the slice below's branch reaches merged only once its commits are in the default branch, so not when the slice below then merges by squash.
 
 Closing a slice's pull request without merging it keeps its branch, on GitHub and in its task: ocnus deletes neither.
 At each pass, the watch's one call to GitHub also asks about the branch below each slice whose stack is open, and the branches below that one, so it sees the closed pull request whatever the closed slice's own agent is doing.
