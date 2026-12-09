@@ -2248,22 +2248,32 @@ stack_below_stuck() {
 # does its pr step open a pull request from that branch, as sdlc-pr opens
 # none in a repo with no work of its own, so only then is there one for the
 # card's pr step to wait for (pr_check, stack_waits). It is taken to have
-# some when git cannot tell, as when the branch is not here.
-#   stack_below_works <space> <the slice below> <repo> <worktree> <base>
+# some when git cannot tell, as when the branch is not here, so that the pr
+# step waits rather than opens too soon; but with `strict`, as
+# stack_base_for asks, so that a repo is stacked only on a branch GitHub
+# gets, it is taken to have none then. A base of its own that is a slice's
+# branch no longer here, as once `task finish` has deleted it after that
+# slice's merge, is counted from origin's copy of it, where there is one.
+#   stack_below_works <space> <the slice below> <repo> <worktree> <base> [strict]
 stack_below_works() {
-  local space=$1 below=$2 repo=$3 wt=$4 base=$5 sep=$'\x1f' rows='' r='' b='' own='' n=''
-  git -C "$wt" rev-parse -q --verify "refs/heads/$base^{commit}" >/dev/null 2>&1 || return 0
+  local space=$1 below=$2 repo=$3 wt=$4 base=$5 unknown=0 sep=$'\x1f' rows='' r='' b='' own='' n=''
+  [ "${6:-}" != strict ] || unknown=1
+  git -C "$wt" rev-parse -q --verify "refs/heads/$base^{commit}" >/dev/null 2>&1 || return "$unknown"
   rows=$(stack_rows "$space" "$below" 2>/dev/null) || rows=''
   while IFS=$sep read -r r _ b _; do
     [ "$r" != "$repo" ] || own=$b
   done <<< "$rows"
   if [ -n "$own" ] && [ "$own" != "$(stack_default "$wt")" ]; then
-    own=refs/heads/$own
+    if git -C "$wt" rev-parse -q --verify "refs/heads/$own^{commit}" >/dev/null 2>&1; then
+      own=refs/heads/$own
+    else
+      own=refs/remotes/origin/$own
+    fi
   else
-    own=$(base_ref "$wt" 2>/dev/null) || return 0
+    own=$(base_ref "$wt" 2>/dev/null) || return "$unknown"
   fi
-  git -C "$wt" rev-parse -q --verify "$own^{commit}" >/dev/null 2>&1 || return 0
-  n=$(git -C "$wt" rev-list --count "$own..refs/heads/$base" 2>/dev/null) || return 0
+  git -C "$wt" rev-parse -q --verify "$own^{commit}" >/dev/null 2>&1 || return "$unknown"
+  n=$(git -C "$wt" rev-list --count "$own..refs/heads/$base" 2>/dev/null) || return "$unknown"
   [ "$n" != 0 ]
 }
 
@@ -2285,7 +2295,8 @@ stack_branch() {
 # task here has no worktree of the repo on a branch, or whose branch there
 # holds no commit of its own, counted against its own base as
 # stack_below_works counts them: the base of its stacks row for the repo,
-# or else the default branch. It fails once it reaches a slice whose merge is
+# or else the default branch. A slice whose work there git cannot tell, as
+# when its own base is gone here and from origin, counts as having none. It fails once it reaches a slice whose merge is
 # recorded (chain_merged), or none is left: no slice below has changed the
 # repo then. task_start and stack_adopt stack a repo on the slice below's
 # branch only when the slice it finds is the slice below itself
@@ -2296,7 +2307,7 @@ stack_base_for() {
   while [ -n "$cur" ] && [ "$n" -lt 50 ]; do
     ! chain_merged "$space" "$cur" || return 1
     if branch=$(stack_branch "$dir" "$cur" "$repo") && tdir=$(task_folder "$dir" "$cur" 2>/dev/null) &&
-      stack_below_works "$space" "$cur" "$repo" "$tdir/$repo" "$branch"; then
+      stack_below_works "$space" "$cur" "$repo" "$tdir/$repo" "$branch" strict; then
       printf '%s %s\n' "$cur" "$branch"
       return 0
     fi

@@ -2840,6 +2840,42 @@ case_stack_stacks_a_repo_only_on_the_slice_right_below() {
     fail "task restack does not leave ABC-103's web on main as any repo there: $out"
 }
 
+# The stack of three of the case above, where ABC-102, which never changed
+# web, was stacked there on ABC-101's change, and ABC-103's web, with a
+# commit of its own, is still on main. ABC-101's task is then finished, as
+# `task finish` does once its merge is recorded, deleting its branch here,
+# while ABC-102's stacks row still names that branch as web's base: ABC-102
+# has no commits of its own in web, counted from origin's copy of ABC-101's
+# branch, so `task restack` leaves ABC-103's web on main, and the card list
+# says no change is on its way up to it. Once origin's copy is gone too,
+# git cannot tell, and ABC-103's web is left on main still, never stacked
+# on ABC-102's branch, which GitHub does not have there.
+case_stack_stacks_a_repo_on_no_slice_whose_work_git_cannot_tell() {
+  web_demo
+  web_third_demo
+  local out
+  commit_in "$WEB3" three-web.txt
+  commit_in "$WEB1" one-web.txt
+  git -C "$WEB1" push -q -u origin "$B1"
+  agents_are idle idle
+  linear_next
+  merges_pass
+  [ "$(base_of web) $(third_base_of web)" = "$B1 main" ] ||
+    fail "did not stack ABC-102's web alone on ABC-101's change: $MERGES_OUT"
+  git -C "$WEB" worktree remove --force "$WEB1"
+  git -C "$WEB" branch -q -D "$B1"
+  git -C "$API" worktree remove --force "$W1"
+  git -C "$API" branch -q -D "$B1"
+  out=$("$E" task restack demo ABC-103 2>&1) || fail "task restack exited non-zero: $out"
+  [ "$(third_base_of web)" = main ] || fail "stacked ABC-103's web on ABC-102's branch, counted from origin's copy of ABC-101's: $out"
+  [ "$(stacks_listed | jq -c '."ABC-103".changeComing')" = false ] || fail "the card list says a change is on its way up to ABC-103"
+  git -C "$WEB" update-ref -d "refs/remotes/origin/$B1"
+  out=$("$E" task restack demo ABC-103 2>&1) || fail "task restack exited non-zero once origin's copy was gone: $out"
+  grep -qxF "  web: on main, its default branch, so left as it is: its pull request is brought up to date by merging main in" <<< "$out" ||
+    fail "task restack did not leave ABC-103's web on main once git could not tell ABC-102's work there: $out"
+  [ "$(third_base_of web)" = main ] || fail "stacked ABC-103's web on ABC-102's branch once git could not tell its work: $out"
+}
+
 # ABC-101 pushes a change in web that conflicts with ABC-102's pushed web.
 # `task restack` stops at the conflict, the rebase onto ABC-101's branch left
 # under way, with nothing pushed; it is settled; and ABC-101's merge is
