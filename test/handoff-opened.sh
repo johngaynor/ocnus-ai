@@ -54,14 +54,14 @@ shown_as_listed() {
 # shows it: the card's own JSON gives the stand, word and mark that the list's
 # gives it, from the same store and the same Herdr, with its step under way,
 # a question, a failed step and an agent that stopped. Its Trace names the
-# eight steps in order, which the header draws. Before this change the card's
+# nine steps in order, research first, which the header draws. Before this change the card's
 # JSON had none of them.
 case_log_gives_a_card_as_the_list_shows_it() {
   planning
   stub_hc_status
   herdr_tabs ABC-122:t1
   hc_term t1 working;  shown_as_listed 'its step under way' '["plan","Working","working"]'
-  j_is '[.trace.steps[].step] | join(" ")' 'define plan breakdown start refresh build review pr'
+  j_is '[.trace.steps[].step] | join(" ")' 'research define plan breakdown start refresh build review pr'
   asks_at 2026-01-01T10:02:00Z plan 'show them | hide them'
   hc_term t1 idle;     shown_as_listed 'a question' '["plan","Asking","needs-human"]'
   put 2026-01-01T10:03:00Z plan failed
@@ -70,7 +70,7 @@ case_log_gives_a_card_as_the_list_shows_it() {
   shown_as_listed 'its agent stopped' '["breakdown","Stuck","stuck"]'
   hc_term t1 blocked permission
   shown_as_listed 'its agent on a permission prompt' '["breakdown","Permission","needs-human"]'
-  j_is '[.trace.steps[].step] | join(" ")' 'define plan breakdown start refresh build review pr'
+  j_is '[.trace.steps[].step] | join(" ")' 'research define plan breakdown start refresh build review pr'
 }
 
 # Fail unless ABC-122's pull requests, as its own JSON gives them, are $2, as
@@ -112,7 +112,7 @@ case_log_gives_a_cards_pull_requests() {
   out=$("$E" task log demo ABC-122 --json)
   export PATH=$TMP/bin:/usr/bin:/bin
   [ "$(j '.pulls | tojson')" = '[]' ] || fail "with no jq, the card's pulls are $(j '.pulls | tojson')"
-  [ "$(j '.trace.steps | length')" = 8 ] || fail "with no jq, the card has no Trace: $out"
+  [ "$(j '.trace.steps | length')" = 9 ] || fail "with no jq, the card has no Trace: $out"
 }
 
 # Fail unless ABC-122's terminal, as its own JSON gives it, is $2, null for
@@ -160,6 +160,8 @@ case_log_gives_the_terminal_of_a_cards_agent() {
 }
 
 # The Trace of the card's latest run, as `task log` times it. In this run:
+#   no research row, as the card was not
+#     researched                              no time, not logged
 #   new, then define done                     work 60s
 #   plan asks a question, and is done with no
 #     answer recorded                         work 120s, then both 420s
@@ -189,7 +191,8 @@ case_log_traces_a_cards_latest_run() {
   put "$(ago 5880)" refresh done build
   put "$(ago 4800)" build done review
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
-  [ "$(trace_lines)" = 'define done 60 0 [work:60@0]
+  [ "$(trace_lines)" = 'research not logged 0 0 -
+define done 60 0 [work:60@0]
 plan done 540 0 [work:120@60,both:420@180]
 breakdown not logged 0 0 -
 start done 0 0 []
@@ -203,7 +206,8 @@ pr not reached 0 0 -' ] || fail "the trace with review under way is wrong: $(tra
   put "$(ago 3240)" review answered '' approve
   put "$(ago 3180)" review done pr
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
-  [ "$(trace_lines)" = 'define done 60 0 [work:60@0]
+  [ "$(trace_lines)" = 'research not logged 0 0 -
+define done 60 0 [work:60@0]
 plan done 540 0 [work:120@60,both:420@180]
 breakdown not logged 0 0 -
 start done 0 0 []
@@ -212,39 +216,39 @@ build done 1680 0 [work:1080@720] [work:600@2100]
 review done 1020 600 [work:300@1800] [work:60@2700,wait:600@2760,work:60@3360]
 pr now now 0 [work:now@3420]' ] || fail "the trace with pr under way is wrong: $(trace_lines)"
   j_is .trace.run 2; j_is .trace.waited 600; j_is .trace.waited_for '10m 00s'; j_is .trace.open true
-  j_is '.trace.steps[5].took' '28m 00s'; j_is '.trace.steps[6].waited_for' '10m 00s'
+  j_is '.trace.steps[6].took' '28m 00s'; j_is '.trace.steps[7].waited_for' '10m 00s'
   # The step under way runs to now, and the run's time is the stretches'.
-  open=$(j '.trace.steps[7].passes[0].stretches[0].seconds')
+  open=$(j '.trace.steps[8].passes[0].stretches[0].seconds')
   [ "$open" -ge 3180 ] && [ "$open" -le 3240 ] || fail "pr has been under way for $open seconds, not about 3180"
-  j_is '.trace.seconds' $((3420 + open)); j_is '.trace.steps[7].seconds' "$open"
+  j_is '.trace.seconds' $((3420 + open)); j_is '.trace.steps[8].seconds' "$open"
   j_is '[.trace.steps[].passes[].stretches[]] | sort_by(.offset) | . as $s
     | .[0].offset == 0 and ([range(1; length) | $s[.].offset == $s[. - 1].offset + $s[. - 1].seconds] | all)' true
   j_is '[.trace.steps[].passes[] | select(.open) | .open] | length' 1
   # A pass runs from the hand-off before its first to its last, and start's
   # from its row to its row, at the offset where it falls.
-  j_is '.trace.steps[1].passes[0].start' "$(ago 9940)"; j_is '.trace.steps[1].passes[0].end' "$(ago 9400)"
-  j_is '.trace.steps[1].passes[0].took' '9m 00s'
-  grep -Eq '^[0-9]{2}:[0-9]{2}$' <<<"$(j '.trace.steps[1].passes[0].clock')" ||
-    fail "plan's pass has the clock '$(j '.trace.steps[1].passes[0].clock')'"
-  j_is '.trace.steps[3].passes[0] | [.start, .end, .seconds, .offset, .open] | tojson' \
+  j_is '.trace.steps[2].passes[0].start' "$(ago 9940)"; j_is '.trace.steps[2].passes[0].end' "$(ago 9400)"
+  j_is '.trace.steps[2].passes[0].took' '9m 00s'
+  grep -Eq '^[0-9]{2}:[0-9]{2}$' <<<"$(j '.trace.steps[2].passes[0].clock')" ||
+    fail "plan's pass has the clock '$(j '.trace.steps[2].passes[0].clock')'"
+  j_is '.trace.steps[4].passes[0] | [.start, .end, .seconds, .offset, .open] | tojson' \
     "[\"$(ago 6000)\",\"$(ago 6000)\",0,600,false]"
   # A question still waiting is a wait to now, open, in its step's pass.
   put "$(ago 125)" pr needs-human
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
   [ "$(trace_lines | tail -n 1)" = 'pr now now now [work:3055@3420,wait:now@6475]' ] ||
     fail "the trace with a question waiting is wrong: $(trace_lines | tail -n 1)"
-  open=$(j '.trace.steps[7].passes[0].stretches[1].seconds')
+  open=$(j '.trace.steps[8].passes[0].stretches[1].seconds')
   [ "$open" -ge 125 ] && [ "$open" -le 185 ] || fail "pr's question has waited $open seconds, not about 125"
-  j_is .trace.waited $((600 + open)); j_is .trace.open true; j_is '.trace.steps[7].passes[0].open' true
+  j_is .trace.waited $((600 + open)); j_is .trace.open true; j_is '.trace.steps[8].passes[0].open' true
   # Merged: nothing is going on, and the card has gone past every step.
   put "$(ago 60)" pr answered '' 'merged on GitHub, seen by the watch'
   put "$(ago 60)" pr done merged
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
-  j_is '[.trace.steps[].state] | join(",")' 'done,done,not logged,done,done,done,done,done'
+  j_is '[.trace.steps[].state] | join(",")' 'not logged,done,done,not logged,done,done,done,done,done'
   j_is .trace.open false; j_is '[.trace.steps[].passes[].stretches[] | select(.open)] | length' 0
   j_is .trace.seconds $((3420 + 3055 + 65)); j_is .trace.waited 665; j_is .trace.waited_for '11m 05s'
 }
-# The Trace in $out, a line for each of the eight steps: its name, its state,
+# The Trace in $out, a line for each of the nine steps: its name, its state,
 # its seconds and waits, now for a step with an open pass, and each of its
 # passes in brackets, with its stretches as kind:seconds@offset, now for the
 # seconds of the open one, or - for a step with none.
@@ -274,18 +278,18 @@ case_log_traces_what_each_step_recorded() {
   put_row "$(ago 540)" breakdown answered '' answer='change plan'
   put_row "$(ago 480)" plan done breakdown summary='Planned it again.'
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
-  j_is '.trace.steps[1].passes | length' 2
-  j_is '.trace.steps[1].passes[0].handoffs | map(.status) | join(" ")' 'needs-human answered done'
-  j_is '.trace.steps[1].passes[0].handoffs[0] | [.question, .options, .summary] | join(" / ")' \
+  j_is '.trace.steps[2].passes | length' 2
+  j_is '.trace.steps[2].passes[0].handoffs | map(.status) | join(" ")' 'needs-human answered done'
+  j_is '.trace.steps[2].passes[0].handoffs[0] | [.question, .options, .summary] | join(" / ")' \
     'Store them in USD? / yes | no / Two ways to store the prices.'
-  j_is '.trace.steps[1].passes[0].handoffs[1].answer' yes
-  j_is '.trace.steps[1].passes[0].handoffs[2] | [.summary, .flags] | join(" / ")' \
+  j_is '.trace.steps[2].passes[0].handoffs[1].answer' yes
+  j_is '.trace.steps[2].passes[0].handoffs[2] | [.summary, .flags] | join(" / ")' \
     'Planned it. / The importer has no tests yet.'
-  j_is '.trace.steps[1].passes[1].handoffs | map(.summary) | join(" ")' 'Planned it again.'
-  j_is '.trace.steps[2].passes[0].handoffs | map(.answer // .question) | join(" / ")' 'Approve ABC-122? / change plan'
-  j_is '.trace.steps[2].passes[0].handoffs[0].options' "$APPROVE"
-  j_is '.trace.steps[0].passes[0].handoffs[0] | [.at, (.clock | length)] | tojson' "[\"$(ago 840)\",5]"
-  j_is '[.trace.steps[] | .flags] | tojson' '[false,true,false,false,false,false,false,false]'
+  j_is '.trace.steps[2].passes[1].handoffs | map(.summary) | join(" ")' 'Planned it again.'
+  j_is '.trace.steps[3].passes[0].handoffs | map(.answer // .question) | join(" / ")' 'Approve ABC-122? / change plan'
+  j_is '.trace.steps[3].passes[0].handoffs[0].options' "$APPROVE"
+  j_is '.trace.steps[1].passes[0].handoffs[0] | [.at, (.clock | length)] | tojson' "[\"$(ago 840)\",5]"
+  j_is '[.trace.steps[] | .flags] | tojson' '[false,false,true,false,false,false,false,false,false]'
   # The hand-offs are the card's steps, as its JSON gives them, but for new.
   j_is '([.trace.steps[].passes[].handoffs[]] | sort_by(.at)) == ([.steps[] | select(.step != "new")] | sort_by(.at))' true
 }
@@ -307,19 +311,19 @@ case_log_traces_the_watchs_question_at_start() {
   put_row "$(ago 600)" start needs-human '' question='What should happen to ABC-122?' \
     options='remove the relation in Linear, then start ABC-122 | cancel ABC-122 in Linear'
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
-  [ "$(trace_lines | sed -n 4p)" = 'start now now now [wait:now@240]' ] ||
+  [ "$(trace_lines | sed -n 5p)" = 'start now now now [wait:now@240]' ] ||
     fail "the watch's question waiting is not a wait on start that runs to now: $(trace_lines)"
   j_is .trace.open true
   put_row "$(ago 540)" start answered '' answer='cancel ABC-122 in Linear'
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
-  [ "$(trace_lines | sed -n '4,5p')" = 'start now 60 60 [wait:60@240]
+  [ "$(trace_lines | sed -n '5,6p')" = 'start now 60 60 [wait:60@240]
 refresh not reached 0 0 -' ] || fail "the answer to the watch's question left something under way: $(trace_lines)"
   j_is .trace.open false; j_is .trace.waited 60; j_is .trace.seconds 300
   put_row "$(ago 480)" start done refresh
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
-  [ "$(trace_lines | sed -n '4,5p')" = 'start done 60 60 [wait:60@240]
+  [ "$(trace_lines | sed -n '5,6p')" = 'start done 60 60 [wait:60@240]
 refresh now now 0 [work:now@300]' ] || fail "the card's start after the question is wrong: $(trace_lines)"
-  j_is '.trace.steps[3].passes[0].handoffs | map(.status) | join(" ")' 'needs-human answered done'
+  j_is '.trace.steps[4].passes[0].handoffs | map(.status) | join(" ")' 'needs-human answered done'
 }
 
 # An opened card stays open when its agent goes. Once its merge is recorded,
@@ -341,14 +345,14 @@ case_log_keeps_a_card_whose_agent_has_gone() {
   out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero: $out"
   j_is '[.stand, .word, .mark, .terminal] | tojson' '[null,"Merged",null,null]'
   j_is '[.trace.steps[] | "\(.step):\(.state)"] | join(" ")' \
-    'define:not logged plan:not logged breakdown:not logged start:done refresh:not logged build:done review:done pr:done'
+    'research:not logged define:not logged plan:not logged breakdown:not logged start:done refresh:not logged build:done review:done pr:done'
   j_is '[.trace.steps[].passes[].handoffs[]] | length' 6
   shows_are 'merged, in the list' ABC-122 'null false null null null'
   q "delete from handoffs where card = 'ABC-122' and step in ('pr', 'review');"
   put 2026-01-01T11:21:00Z review done build
   pr_tab closed
   shown_as_listed "build under way, the task's tab closed" '["build","Stuck","stuck"]'
-  j_is .terminal null; j_is '.trace.steps[5].state' now
+  j_is .terminal null; j_is '.trace.steps[6].state' now
 }
 
 # A top-level function of a mod's code in $1, from its line, which starts

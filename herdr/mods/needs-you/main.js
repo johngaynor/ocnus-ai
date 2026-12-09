@@ -151,14 +151,14 @@ const ALL = Symbol("every space");
 // line under them too, and under them the opened agent: ABC-4, asking at
 // plan after a wait of hours on its approval, on Conversation with its brief
 // and on Trace with a brief being made; ABC-9, merged, with no brief, on
-// Conversation and then on Trace with its log no longer read; ABC-1, waiting
-// on its merge, on Conversation, where its entry says what the card cost;
-// ABC-4 again, with its question box and its brief minimized, each to one
-// line; and the cards whose questions stand alone, in place of the
-// terminal, as the whole of Conversation: ABC-17, parked, with its tab
-// still holding its own shell and its box minimized before, which shows
-// whole, and with its tab closed, and ABC-18, which cannot be resumed.
-// Under each brief is where its card sits among slices: ABC-4, the
+// Conversation and then on Trace with its log no longer read; ABC-1,
+// researched and now waiting on its merge, on Conversation, where its entry
+// says what the card cost; ABC-4 again, with its question box and its brief
+// minimized, each to one line; and the cards whose questions stand alone,
+// in place of the terminal, as the whole of Conversation: ABC-17, parked,
+// with its tab still holding its own shell and its box minimized before,
+// which shows whole, and with its tab closed, and ABC-18, which cannot be
+// resumed. Under each brief is where its card sits among slices: ABC-4, the
 // second of three slices, under its brief and under one being made; ABC-9,
 // with no brief, why that could not be read, and then a card with neither a
 // parent nor slices; and ABC-1, with two slices of its own, one with a
@@ -303,6 +303,7 @@ const SAMPLE = {
   logs: {
     asking: { stand: "plan", word: "Asking", mark: "needs-human", terminal: "t4", pulls: [],
       trace: { run: 2, seconds: 14259, took: "3h 57m", waited: 12900, waited_for: "3h 35m", open: true, steps: [
+        { step: "research", state: "not logged", seconds: 0, took: "0s", waited: 0, waited_for: "0s", flags: false, passes: [] },
         { step: "define", state: "done", seconds: 50, took: "50s", waited: 0, waited_for: "0s", flags: false, passes: [
           { start: "2026-01-01T09:00:00Z", end: "2026-01-01T09:00:50Z", clock: "09:00", seconds: 50, took: "50s",
             waited: 0, waited_for: "0s", offset: 0, open: false,
@@ -339,6 +340,7 @@ const SAMPLE = {
       ] } },
     merged: { stand: null, word: "Merged", mark: null, terminal: null, pulls: ["https://github.com/acme/web/pull/12"],
       trace: { run: 1, seconds: 1428, took: "23m 48s", waited: 62, waited_for: "1m 02s", open: false, steps: [
+        { step: "research", state: "not logged", seconds: 0, took: "0s", waited: 0, waited_for: "0s", flags: false, passes: [] },
         { step: "define", state: "not logged", seconds: 0, took: "0s", waited: 0, waited_for: "0s", flags: false, passes: [] },
         { step: "plan", state: "not logged", seconds: 0, took: "0s", waited: 0, waited_for: "0s", flags: false, passes: [] },
         { step: "breakdown", state: "not logged", seconds: 0, took: "0s", waited: 0, waited_for: "0s", flags: false, passes: [] },
@@ -378,7 +380,8 @@ const SAMPLE = {
       ] } },
     merging: { stand: "pr", word: "Merge?", mark: "ready", terminal: "t1",
       pulls: ["https://github.com/acme/api/pull/7", "https://github.com/acme/web/pull/3"],
-      trace: { run: 1, seconds: 9150, took: "2h 32m", waited: 7300, waited_for: "2h 01m", open: true, steps: [
+      trace: { run: 1, seconds: 9390, took: "2h 36m", waited: 7300, waited_for: "2h 01m", open: true, steps: [
+        { step: "research", state: "done", seconds: 240, took: "4m 00s", waited: 0, waited_for: "0s", flags: false, passes: [] },
         { step: "define", state: "done", seconds: 60, took: "1m 00s", waited: 0, waited_for: "0s", flags: false, passes: [] },
         { step: "plan", state: "done", seconds: 300, took: "5m 00s", waited: 0, waited_for: "0s", flags: false, passes: [] },
         { step: "breakdown", state: "done", seconds: 30, took: "30s", waited: 0, waited_for: "0s", flags: false, passes: [] },
@@ -393,6 +396,7 @@ const SAMPLE = {
     // its tab was closed.
     parked: { stand: "review", word: "Asking", mark: "needs-human", terminal: "t17", pulls: [],
       trace: { run: 1, seconds: 9400, took: "2h 36m", waited: 7800, waited_for: "2h 10m", open: true, steps: [
+        { step: "research", state: "not logged", seconds: 0, took: "0s", waited: 0, waited_for: "0s", flags: false, passes: [] },
         { step: "define", state: "done", seconds: 60, took: "1m 00s", waited: 0, waited_for: "0s", flags: false, passes: [] },
         { step: "plan", state: "done", seconds: 240, took: "4m 00s", waited: 0, waited_for: "0s", flags: false, passes: [] },
         { step: "breakdown", state: "done", seconds: 20, took: "20s", waited: 0, waited_for: "0s", flags: false, passes: [] },
@@ -404,6 +408,7 @@ const SAMPLE = {
       ] } },
     closed: { stand: "review", word: "Asking", mark: "needs-human", terminal: null, pulls: [],
       trace: { run: 1, seconds: 9400, took: "2h 36m", waited: 7800, waited_for: "2h 10m", open: true, steps: [
+        { step: "research", state: "not logged", seconds: 0, took: "0s", waited: 0, waited_for: "0s", flags: false, passes: [] },
         { step: "define", state: "done", seconds: 60, took: "1m 00s", waited: 0, waited_for: "0s", flags: false, passes: [] },
         { step: "plan", state: "done", seconds: 240, took: "4m 00s", waited: 0, waited_for: "0s", flags: false, passes: [] },
         { step: "breakdown", state: "done", seconds: 20, took: "20s", waited: 0, waited_for: "0s", flags: false, passes: [] },

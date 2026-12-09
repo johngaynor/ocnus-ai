@@ -6,7 +6,7 @@
 // resumed it.
 //
 // Its header has the card's ID and title, its word in its mark's colour, a
-// link to each of its pull requests and the eight steps. Under it are the
+// link to each of its pull requests and the nine steps. Under it are the
 // card's brief, with where the card sits among slices under it, then two
 // tabs: Conversation, the agent's own terminal, and Trace, the card's latest
 // run on one timeline (trace.js). The brief, and Conversation's question box,
@@ -124,7 +124,7 @@ export function opened(view, o, t) {
 }
 
 // "← Needs you", which goes back, as Esc does; the card's ID and title and
-// its word; its pull requests; and the eight steps by name, told apart by
+// its word; its pull requests; and the nine steps by name, told apart by
 // their state.
 function header(view, o, t) {
   const log = o.log;
@@ -160,7 +160,7 @@ function pullLink(id, url, t) {
   });
 }
 
-// One of the eight steps, by its state as task log gives it: the step the
+// One of the nine steps, by its state as task log gives it: the step the
 // card is at in its word's colour, the steps done in grey, and the steps to
 // come, and those its log has nothing for, dim.
 function step(s, color, t) {
