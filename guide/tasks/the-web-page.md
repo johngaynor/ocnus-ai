@@ -95,8 +95,10 @@ From the tap, its button says what it is doing, such as Starting…, and no butt
 Once it has ended, the page reads where the cards stand again at once, and the button stays so until that read has ended, so it does not come back before the card shows what it did.
 
 The page's server runs one at a time for a card too, for every page that asks, such as the phone's and the Mac's browser: while one runs for the card, another for it is refused.
+An answer to the card's question counts as one of them, since answering a parked card resumes its session: while a start, a resume or a close of the card runs, an answer to its question is refused, and while an answer runs, they are.
 Just before it runs one, it reads where the card stands, and refuses it where the card list would not offer it, such as a start of a card another page has started since this one last read where the cards stand.
 So a second tap, on this page or another, never starts or resumes a card twice.
+The server sees only what its pages ask, so a start or a resume from the card list in Herdr, or by ocnus's watch, at the same moment as one from the page is not refused.
 
 When the server or ocnus refuses it or cannot do it, as with Herdr not running, the row shows what was said, with its button back, so you can try again.
 So does a server out of reach.
@@ -170,10 +172,11 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
     It refuses, with 4xx and why, and runs no `task answer` for: an answer that is empty or has a control character in it, `merge` or `allow from now on` without `"confirmed": true`, which the page sends only once you confirm, a body that is not JSON or over 64 KB, and an `Origin` that is not the page's own.
     It sends `merge` and `allow from now on` to `task answer` in those words, however they were spaced or capitalized.
     When `task answer` refuses the answer or cannot deliver it, the answer is 502, with what it said.
+    It runs one at a time for a card with a start, a resume and a close, since an answer to a parked card resumes its session: while one of them or another answer runs for the card, from any page, it gets 409, and runs no `task answer`.
   - `/api/start`, `/api/resume` and `/api/close`: Each runs its command with no shell.
     It takes a space only when `ocnus space ls --json` lists it, and a card only when it is a card's ID.
     It refuses, with 4xx and why, and runs none of them for: a body that is not JSON, not `{"space", "card"}` as text or over 64 KB, and an `Origin` that is not the page's own.
-    It runs one at a time for a card, since ocnus would run `task new` or `task resume` twice for it, opening a second tab: while one runs for the card, from any page, another for it gets 409.
+    It runs one at a time for a card, since ocnus would run `task new` or `task resume` twice for it, opening a second tab: while one runs for the card, from any page, another for it, or an answer to its question, gets 409.
     It reads `ocnus task log <space> --json` just before, and runs a start only of a card the log has neither running nor parked, a resume only of a parked card, and a close only of a card the log gives Close with no close waiting, as the card list offers them, and answers 409 and why for any other.
     When the command refuses or fails, the answer is 502, with what it said.
     It waits for the command as the card list does, up to 1 minute for `task new` and `task resume`, which open a tab, and up to 2 minutes for `task close`, then answers 504, saying that it may still be going.

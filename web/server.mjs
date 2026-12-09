@@ -54,7 +54,11 @@
 //     is a card's ID, and merge and allow from now on, which are hard to
 //     take back, only with "confirmed": true, which the page sends once the
 //     human has confirmed what each covers. It refuses anything else wrong
-//     with a 4xx and why, having run no task answer.
+//     with a 4xx and why, having run no task answer. An answer of a parked
+//     card's question resumes its session, as a resume does, so an answer
+//     takes its card as a start, a resume and a close do, below: while one of
+//     them or another answer runs for the card, it is refused with 409, and
+//     while it runs, they are.
 //   - POST /api/start, /api/resume and /api/close, each with the JSON
 //     {space, card}: run the card list's commands on the same copy, as the
 //     card list runs them on the Dashboard, with no shell: `ocnus task new
@@ -65,10 +69,13 @@
 //     it said when it exits non-zero. It takes only a space that `ocnus space
 //     ls --json` lists and a card that is a card's ID, and refuses anything
 //     else wrong with a 4xx and why, having run none of them.
-//     Nothing stops ocnus from running one of them twice for a card, which
-//     would open a second tab, so the server runs one at a time for a card,
+//     Nothing stops ocnus from running one of them twice for a card, or a
+//     resume beside an answer that resumes it, which would open a second
+//     tab, so the server runs one at a time for a card, answers with them,
 //     from every page that asks: while one runs for it, another for it is
-//     refused with 409. And it runs one only where `ocnus task log <space>
+//     refused with 409. The card list on the Dashboard and ocnus's watch run
+//     ocnus themselves, so this holds for this server's pages alone. And it
+//     runs one only where `ocnus task log <space>
 //     --json`, read just before, says the card list offers it: a start of a
 //     card neither running nor parked, a resume of a parked card, and a close
 //     of a card the log gives Close and no close waiting, so that a page that
@@ -166,9 +173,10 @@ const ACTIONS = new Map([
       : c?.close === true ? null : `${card} has no session to close now: the log gives it no Close.`),
   }],
 ]);
-// The cards a start, a resume or a close runs for now, by "<space>/<card
-// ID>", the ID in capitals, each with what runs: from the request that took
-// it until its ocnus has ended, however long after its answer that is.
+// The cards a start, a resume, a close or an answer runs for now, by
+// "<space>/<card ID>", the ID in capitals, each with what runs, as "a start"
+// or "an answer": from the request that took it until its ocnus has ended,
+// however long after its answer that is.
 const acting = new Map();
 // A card's ID, as CARD_RE in cli/lib/task.sh has it, and a question's id, as
 // `task asks` gives it: digits, or p and letters and digits for a permission
@@ -368,22 +376,43 @@ async function posted(req, res, host, path, what, nothing) {
 }
 
 // POST /api/answer: answer a question with `ocnus task answer`, once the
-// request has passed every check, and say what ocnus said.
+// request has passed every check, while nothing else runs for the card, and
+// say what ocnus said. The card is taken as soon as the request is read, as
+// actionRoute takes it, since an answer may resume the card's session, and
+// let go once task answer has ended, which run() sees to within
+// ANSWER_TIMEOUT_MS.
 async function answerRoute(req, res, host) {
   const text = await posted(req, res, host, ANSWER, "an answer", "Nothing was sent.");
   if (text === null) return;
   const asked = questionOf(text);
   if (typeof asked === "string") return json(res, 400, { error: asked });
-  const unknown = await unknownSpace(asked.space, " Nothing was sent.");
-  if (unknown) return json(res, unknown.status, { error: unknown.error });
-  const r = await run(["task", "answer", asked.space, asked.card, asked.question, asked.answer], ANSWER_TIMEOUT_MS);
-  if (r.error !== undefined) return json(res, 502, { error: r.error });
-  return json(res, 200, { said: r.stdout.trim() });
+  const key = take(asked.space, asked.card, "an answer");
+  if (typeof key !== "string") return json(res, 409, { error: `${key.error} Nothing was sent.` });
+  try {
+    const unknown = await unknownSpace(asked.space, " Nothing was sent.");
+    if (unknown) return json(res, unknown.status, { error: unknown.error });
+    const r = await run(["task", "answer", asked.space, asked.card, asked.question, asked.answer], ANSWER_TIMEOUT_MS);
+    if (r.error !== undefined) return json(res, 502, { error: r.error });
+    return json(res, 200, { said: r.stdout.trim() });
+  } finally {
+    acting.delete(key);
+  }
+}
+
+// Take the card for what is about to run for it, `what`, such as "a start"
+// or "an answer", and give its key in `acting`, or {error} saying what runs
+// for it already. Nothing is waited for, so that of two requests for one
+// card, only the first takes it.
+function take(space, card, what) {
+  const key = `${space}/${card.toUpperCase()}`;
+  if (acting.has(key)) return { error: `${acting.get(key)} of ${card} is under way already, from this page or another.` };
+  acting.set(key, what);
+  return key;
 }
 
 // POST /api/start, /api/resume and /api/close: run what the route runs for
 // the card, once the request has passed every check, while nothing else runs
-// for the card, and once the log says the card list offers it, and say what
+// for the card, an answer among them, and once the log says the card list offers it, and say what
 // ocnus said. The card is taken as soon as its request is read, before
 // anything is waited for, so that two requests for it cannot both pass, and
 // let go once what runs for it has ended.
@@ -393,11 +422,8 @@ async function actionRoute(req, res, host, path) {
   if (text === null) return;
   const target = targetOf(text);
   if (typeof target === "string") return json(res, 400, { error: target });
-  const key = `${target.space}/${target.card.toUpperCase()}`;
-  if (acting.has(key)) {
-    return json(res, 409, { error: `${acting.get(key)} of ${target.card} is under way already, from this page or another. Nothing was run.` });
-  }
-  acting.set(key, action.what);
+  const key = take(target.space, target.card, action.what);
+  if (typeof key !== "string") return json(res, 409, { error: `${key.error} Nothing was run.` });
   let ended = Promise.resolve();
   try {
     const unknown = await unknownSpace(target.space, " Nothing was run.");

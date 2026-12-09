@@ -1138,6 +1138,62 @@ case_web_server_runs_one_start_resume_or_close_of_a_card_at_a_time() {
   web_cleanup
 }
 
+# An answer takes its card as a start, a resume and a close do, since an
+# answer of a parked card's question resumes its session: while `task
+# resume` runs for WEB-7, an answer of WEB-7's question is refused with 409,
+# saying a resume of it is under way, and runs no task answer, while an
+# answer of another card's question runs. While `task answer` runs for
+# WEB-7, a resume of it, a start, a close and another answer of it are
+# refused, saying an answer of it is under way. Once each has ended, WEB-7
+# can be resumed again.
+case_web_server_runs_an_answer_and_a_resume_of_a_card_one_at_a_time() {
+  local out item first answer='{"space":"site","card":"web-7","question":"43","answer":"approve"}'
+  web_repo || return
+  stub_ocnus_for_web
+  answer_spaces
+  act_log
+  printf 'Resumed.\n' > "$TMP/ocnus-says.task-resume"
+  printf '2\n' > "$TMP/ocnus-sleeps.task-resume"
+  start_server || { web_cleanup; return; }
+
+  post_act /api/resume '{"space":"site","card":"WEB-7"}' > "$TMP/first.out" &
+  first=$!
+  web_waits 50 grep -q '^task resume site WEB-7' "$TMP/ocnus-calls.log" || fail "the resume did not run task resume: $(ocnus_calls)"
+  out=$(post_answer "$answer")
+  [ "$(answer_status "$out")" = 409 ] &&
+    [ "$(answer_body "$out" | jq -r .error)" = 'a resume of web-7 is under way already, from this page or another. Nothing was sent.' ] ||
+    fail "an answer of WEB-7 was not refused while a resume of it ran, saying so: $out"
+  out=$(post_answer '{"space":"site","card":"WEB-9","question":"50","answer":"approve"}')
+  [ "$(answer_status "$out")" = 200 ] || fail "an answer of another card was held up by the resume: $out"
+  wait "$first"
+  [ "$(answer_status "$(cat "$TMP/first.out")")" = 200 ] || fail "the resume did not end well: $(cat "$TMP/first.out")"
+  [ "$(grep -c '^task answer site' "$TMP/ocnus-calls.log")" = 1 ] || fail "task answer did not run for WEB-9 alone: $(ocnus_calls)"
+  rm -f "$TMP/ocnus-sleeps.task-resume"
+
+  : > "$TMP/ocnus-calls.log"
+  printf '2\n' > "$TMP/ocnus-sleeps.task-answer"
+  post_answer "$answer" > "$TMP/first.out" &
+  first=$!
+  web_waits 50 grep -q '^task answer site web-7' "$TMP/ocnus-calls.log" || fail "the answer did not run task answer: $(ocnus_calls)"
+  for item in '/api/resume|{"space":"site","card":"WEB-7"}' '/api/start|{"space":"site","card":"WEB-7"}' '/api/close|{"space":"site","card":"WEB-7"}'; do
+    out=$(post_act "${item%%|*}" "${item#*|}")
+    [ "$(answer_status "$out")" = 409 ] &&
+      [ "$(answer_body "$out" | jq -r .error)" = 'an answer of WEB-7 is under way already, from this page or another. Nothing was run.' ] ||
+      fail "${item%%|*} of WEB-7 was not refused while an answer of it ran, saying so: $out"
+  done
+  out=$(post_answer '{"space":"site","card":"WEB-7","question":"44","answer":"approve"}')
+  [ "$(answer_status "$out")" = 409 ] || fail "a second answer of WEB-7 was not refused while the first ran: $out"
+  wait "$first"
+  [ "$(answer_status "$(cat "$TMP/first.out")")" = 200 ] || fail "the answer did not end well: $(cat "$TMP/first.out")"
+  case $(ocnus_calls) in *'task resume'* | *'task new'* | *'task close'*) fail "a refused request ran ocnus: $(ocnus_calls)" ;; esac
+  [ "$(grep -c '^task answer' "$TMP/ocnus-calls.log")" = 1 ] || fail "task answer ran more than once: $(ocnus_calls)"
+  rm -f "$TMP/ocnus-sleeps.task-answer"
+  out=$(post_act /api/resume '{"space":"site","card":"WEB-7"}')
+  [ "$(answer_status "$out")" = 200 ] || fail "a resume of WEB-7 was refused once the answer had ended: $out"
+  [ ! -s "$TMP/server.err" ] || fail "the server printed on stderr: $(cat "$TMP/server.err")"
+  web_cleanup
+}
+
 # --- what it needs ---------------------------------------------------------------
 
 # With no tailscale on the PATH, and none where the macOS app keeps it, ocnus
