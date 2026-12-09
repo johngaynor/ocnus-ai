@@ -596,34 +596,9 @@ stack_group() {
   if [ -n "$out" ]; then printf '%s\n' "$out"; else printf '%s\n' "$card"; fi
 }
 
-# Why a card is in a stack of slices, as the attachment of a card that is
-# says at each hand-off, which task pickup --take refuses it with
-# (holder_sync, in linear-holder.sh): the other slices of its stack
-# (stack_group), else the slice below it, else that its pull request is in
-# a stack on GitHub, as its own rows of the stacks table say. It fails,
-# printing nothing, for a card in no stack, and when the store cannot be
-# read.
-#   stack_said <space> <card ID, in upper case>
-stack_said() {
-  local name=$1 card=$2 group rows below others
-  stack_has_table || return 1
-  group=$(stack_group "$name" "$card") || return 1
-  rows=$(stack_rows "$name" "$card") || return 1
-  others=$(printf '%s\n' "$group" | jq -Rsc --arg c "$card" 'split("\n") | map(select(length > 0 and . != $c))') || return 1
-  below=$(awk -F $'\x1f' '$2 != "" { print $2; exit }' <<< "$rows")
-  if [ "$others" != '[]' ]; then
-    printf '%s is in a stack of slices with %s (see: ocnus task stack %s %s).' "$card" "$(stack_ids_said "$others")" "$name" "$card"
-  elif [ -n "$below" ]; then
-    printf '%s is stacked on %s (see: ocnus task stack %s %s).' "$card" "$below" "$name" "$card"
-  elif [ -n "$rows" ]; then
-    printf "%s's pull request is in a stack on GitHub (see: ocnus task stack %s %s)." "$card" "$name" "$card"
-  else
-    return 1
-  fi
-}
-
 # A card's part of the stack it is in, as one line of JSON, for the
-# attachment a handover writes (handover.sh): cards, the IDs of the slices
+# attachment a handover writes (handover.sh), and each hand-off of a slice
+# (holder_sync, in linear-holder.sh): cards, the IDs of the slices
 # given, the stack as stack_group lists it, which the pickup picks up as
 # one; rows, the card's rows of the stacks table, each as {repo, below,
 # base, sha, at, onto, lease, base_slice}, onto and lease null but while a

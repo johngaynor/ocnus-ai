@@ -653,7 +653,7 @@ ready_pass() {
 # file: closed and the URL of each closed without merging, as a closed one
 # comes first; else conflict and each in conflict; else failed and why
 # GitHub could not be asked about one; else behind, the URL and why, for one
-# still behind its default branch that GitHub would not bring up to date, as
+# still behind its default branch that the forge would not bring up to date, as
 # the card's .update file says (behind.sh); else ready when every pull request of
 # the card is open and ready to merge, as GitHub said of each (forge_pulls),
 # or open while one is open and that does not hold, as when another has
@@ -730,7 +730,7 @@ MERGES_NOW='' MERGES_CORE=''
 #                      conflict: MERGES_PULLS are their URLs, a space between
 #   behind             ocnus's watch is running and, within MERGES_FRESH
 #                      seconds, saw one behind its default branch that
-#                      GitHub would not bring up to date: MERGES_PULLS is
+#                      the forge would not bring up to date: MERGES_PULLS is
 #                      its URL, and MERGES_WHY GitHub's words
 #   unwatched          nothing can watch them: MERGES_WHY says why. Herdr's
 #                      hc is not installed, herdr-core is not running,
@@ -1148,8 +1148,9 @@ merges_kept() {
 # itself again, until no card waits, no stack is open (stack_open) and no
 # slice's wait for the pull request below is left to wake (stack_waits_left).
 # Before that, a pass leaves out each card another machine holds now, of
-# those that wait on their merge and the slices that wait for the pull
-# request below (holder_watch, in linear-holder.sh), then runs the chain's
+# those that wait on their merge, the slices that wait for the pull request
+# below and the slices of each open stack, as once another machine took
+# the stack from this one (holder_watch, in linear-holder.sh), then runs the chain's
 # catch-up when one is due (ready_pass), then the stack pass's starts
 # (stack_starts, in stack.sh).
 # With --wake it only wakes the watch, as the launchd agent has it do every
@@ -1169,19 +1170,27 @@ task_merges() {
   command -v jq >/dev/null 2>&1 || die "jq is not installed, so ${FORGE_NAME}'s answers cannot be read. Install it."
   trap 'exit 0' HUP TERM
 
-  local waiting waits='' kept=''
+  local waiting waits='' kept='' stacked=''
   waiting=$(merges_waiting) || die "could not read the hand-offs in $STORE. It may not be ocnus's store."
   # The slices whose pr step waits for the pull request below, as
   # merges_waiting prints a card (stack_waits_rows, in stack.sh).
   waits=$(stack_waits_rows | cut -d $'\x1f' -f 1,2) || waits=''
+  # The slices whose stack is open here (stack_cards, in stack.sh), at
+  # whatever step, which another machine may have taken whole, as from a
+  # machine that is lost (task_pickup --take, in handover.sh).
+  stacked=$(stack_cards 2>/dev/null) || stacked=''
   # A card another machine has taken since is that machine's to watch: one
   # question to Linear for every card that waits, on its merge or for the
-  # pull request below, and each another machine holds is recorded as handed
-  # over here and left out (linear-holder.sh). The stack pass follows, wakes
-  # and keeps the watch running for the slices left in alone (stack_closed,
-  # stack_waits, stack_follow and stack_waits_left).
-  if [ -n "$waiting$waits" ]; then
-    kept=$(holder_watch "$waiting"$'\n'"$waits")
+  # pull request below, and every slice of an open stack, and each another
+  # machine holds is recorded as handed over here and left out
+  # (linear-holder.sh). The stack pass follows, wakes and keeps the watch
+  # running for the slices left in alone (stack_closed, stack_waits,
+  # stack_follow and stack_waits_left), as stack_cards no longer lists one
+  # recorded as handed over. Each card is asked about once, though it is in
+  # more than one of them: holder_watch keeps a card it has just recorded
+  # as handed over, should it come again.
+  if [ -n "$waiting$waits$stacked" ]; then
+    kept=$(holder_watch "$(awk 'length && !seen[$0]++' <<< "$waiting"$'\n'"$waits"$'\n'"$stacked")")
     waiting=$(merges_kept "$waiting" "$kept")
     waits=$(merges_kept "$waits" "$kept")
   fi

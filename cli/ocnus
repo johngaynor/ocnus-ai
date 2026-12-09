@@ -246,6 +246,12 @@ Usage:
                                        off its stack on GitHub, rebase its own commits onto the
                                        default branch, push a branch GitHub has, with lease, move
                                        its pull request there, and drop its stack record
+  ocnus task take <space> <card>       take into the card's task's worktrees each merge ocnus's
+                                       watch had the forge make to bring a pull request up to date,
+                                       that they do not hold yet, waiting for one the forge has not
+                                       made yet, so that a push from them goes through without a
+                                       force; it stops, saying why, when a worktree is left without
+                                       it, as for changes not committed
   ocnus pr check <space> <card>        say whether the forge can be asked, with its tool signed in,
                                        and give each repo of the card's task on the forge, its
                                        default branch, and for a stacked repo the slice below's pull

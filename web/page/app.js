@@ -5,6 +5,13 @@
 // in the page's title (view.js's pageTitle), so that pages from two
 // machines are not taken for each other.
 //
+// Under the name, the machine's strip: one line of its test runs, from
+// /api/host, which a tap opens to a row for each run and a second tap folds
+// (view.js's hostStrip). It is read every HOST_MS from when the last read
+// started, as the questions are, and at once when the page shows again, and
+// what was opened stays open across the reads. A read that fails says so in
+// the strip's place, and leaves the rest of the page alone.
+//
 // It shows this machine's work alone: the questions and the cards of a card
 // that another machine holds in Linear, or has released there, as
 // /api/cards says, are left out, and a card's view of one says only which
@@ -64,6 +71,7 @@ import { LOG_MS, cardList, cardView, cardsBySpace, hashOf, targetOf } from "./vi
 import { ACTS, actKey, goneActs } from "./view.js";
 import { pageTitle } from "./view.js";
 import { awayOf, isAway } from "./view.js";
+import { HOST_MS, hostStrip } from "./view.js";
 
 // Every request to /api/ carries it, or the server refuses it (server.mjs).
 const HEADERS = { "X-Ocnus-Web": "1" };
@@ -119,6 +127,17 @@ let logsEnded = 0;
 // it has ended. One ocnus refused has cardsAfter, the number of the reads of
 // the cards begun as it ended, and is kept until a later one has ended.
 const acting = new Map();
+// The machine's strip: what /api/host gave last, or null until it is read,
+// what the last read of it met when it failed, whether its test runs are
+// opened, and the strip's HTML as it was last put in the page.
+let host = null;
+let hostProblem = null;
+let hostTimer = null;
+let hostBusy = false;
+let hostAgain = false; // read the strip again once the read under way ends
+let hostOpen = false;
+let hostShown = null;
+
 // The card whose view is open, {space, card}, or null, and what was read for
 // it, its text, log and events and its brief, each {state, data, error}, as
 // view.js's cardView takes them, and the view's HTML as it was last put in
@@ -161,6 +180,50 @@ async function readMachine() {
   machine = name;
   draw();
   drawCards();
+  drawHost();
+}
+
+// The machine's strip, once a read of it has ended: what /api/host gave, or
+// when the last read failed, that the test runs could not be read, and why.
+// It is put in the page only when it has changed, so that a tap is not lost
+// to a redraw.
+function drawHost() {
+  if (!host && !hostProblem) return;
+  const reading = hostProblem ? { machine: host?.machine ?? null, tests: { error: hostProblem } } : host;
+  const html = hostStrip(reading, machine, hostOpen);
+  const el = document.getElementById("host");
+  if (html !== hostShown) {
+    el.innerHTML = html;
+    hostShown = html;
+  }
+  el.hidden = false;
+}
+
+// The machine's strip, every HOST_MS from when the last read started, or at
+// once when it took longer, or when it was asked for while it ran.
+async function readHost() {
+  if (hostBusy) {
+    hostAgain = true;
+    return;
+  }
+  hostBusy = true;
+  clearTimeout(hostTimer);
+  const start = Date.now();
+  try {
+    host = (await read("/api/host")) ?? {};
+    hostProblem = null;
+  } catch (e) {
+    hostProblem = e?.message ?? String(e);
+  } finally {
+    hostBusy = false;
+  }
+  drawHost();
+  if (hostAgain) {
+    hostAgain = false;
+    hostTimer = setTimeout(readHost, 0);
+  } else {
+    hostTimer = setTimeout(readHost, Math.max(0, HOST_MS - (Date.now() - start)));
+  }
 }
 
 // The cards another machine holds, as the last read of /api/cards gives
@@ -505,14 +568,23 @@ byId("card").addEventListener("click", (e) => {
 });
 window.addEventListener("popstate", () => show(targetOf(location.hash)));
 
+// A tap on the tests line opens its runs, and a second folds them.
+byId("host").addEventListener("click", (e) => {
+  if (!e.target.closest("button[data-tests]")) return;
+  hostOpen = !hostOpen;
+  drawHost();
+});
+
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
     readAsks();
     readLog();
+    readHost();
   }
 });
 
 readMachine();
+readHost();
 readAsks();
 readTitles();
 readLog();
