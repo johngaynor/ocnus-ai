@@ -103,6 +103,7 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   The tab runs a fresh Claude Code session on the write-up profile, or on the research profile for a research card, or on the build profile for a build card, as [`task restart`](task-restart.md) starts one, recorded as the card's newest write-up session on this machine, or build session for a build card.
   Its first message is the phase's own, the write-up phase's, the research card's or the build phase's, then a part from `prompts/task-pickup.md` that names the machine the card came from and has the agent read the card and its hand-offs, then the part for how its latest hand-off ended.
   After `done`, the agent goes straight on to the step in `next`, and after `needs-human`, it asks you the same question again, with its options.
+  With `--no-focus`, the tab opens without Herdr showing it, as [`task new --no-focus`](task-new.md) opens one, so that Herdr goes on showing what it shows, as the card list does on the Dashboard.
 - **A card waiting on its merge is watched on this machine from then on**: its latest hand-off, the question to merge its pull requests, comes with its log, so ocnus's watch on the merges here wakes its agent when one comes into conflict with its default branch or is closed without merging, and records the merge and finishes the task once they have all merged.
   The fresh agent asks you to merge them again, and runs no watch of its own.
 - **A pickup that stopped part way can be run again**: while the attachment says this machine holds the card, a pickup goes on when this machine's log lacks hand-offs the attachment has, and refuses once it has them all.
@@ -117,9 +118,19 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
 - **A card approved whose build phase has not started is taken with no task and no tab**, such as a sub-issue held from its approval: it has no task to make again and no agent to carry on.
   The take holds it here and adds its hand-offs, of which a sub-issue held from its approval has none, then says to start it with `task start`, as ocnus's watch here does once it is ready while the chain is on.
 
+## Picking a card up from Herdr
+
+- **The card list shows the cards another machine has released or holds**, in its Linear view, so that you can pick one up with a click, without its ID (see [The card list](../../herdr/guide/mods/card-list.md)).
+  It tells them by the holder that `ocnus task ls <space> --json` gives each card from its ocnus attachment, and by this machine's name, which the list gives too (see [Seeing a space's cards](../../herdr/guide/seeing-a-spaces-cards.md)).
+  A card whose run has ended is held by no machine, so it has neither, and neither has a card this machine holds or released.
+- **A card another machine released has Pick up**, in Start's place, which runs `ocnus task pickup <space> <card>`.
+- **A card another machine holds has Take**, which asks first: a click turns it into `Take from <machine>?`, and only a second click within 5 seconds runs `ocnus task pickup <space> <card> --take`.
+- **On the Dashboard, both run it with `--no-focus`**, so that the Dashboard stays while the card's tab opens in its space.
+- **When the pickup fails, a notification shows what ocnus said**, and the card stays where it was.
+
 ## The machine a card was taken from
 
-- **The machine a card was taken from sees the new holder in Linear the next time it acts on the card**: when `task resume`, `task answer`, `task restart`, `task handover`, `task new` or `task start` is run for it, when it records a hand-off of it, when the chain would start it, and at each pass of ocnus's watch, which asks Linear once for every card that waits on its merge.
+- **The machine a card was taken from sees the new holder in Linear the next time it acts on the card**: when `task resume`, `task answer`, `task restart`, `task handover`, `task new` or `task start` is run for it, when it records a hand-off of it, when the chain would start it, and at each pass of ocnus's watch, which asks Linear once for every card that waits on its merge, and for every stacked slice whose pr step waits for the pull request below to open.
   Each command asks Linear before it does anything, and a hand-off asks once it is recorded.
   It records the card as moved, a row of the card's own, its handover, whose summary names the machine that took it and when, and whose flags name what of it is left here: the task's folder, and in each worktree the commits origin lacks and the changes not committed.
   Then the command stops, saying where the card is now, and from then on this machine leaves the card alone, as it leaves a card it handed over, until it is picked up here again.

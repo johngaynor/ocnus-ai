@@ -33,9 +33,10 @@ case_task_ls_json_is_one_line_a_program_can_read() {
   # contract does not have must not slip in. Each card's ID, title and URL
   # come first, as they always have. What --json says of a card comes after
   # them, which for these cards, with no parent and no card related to them,
-  # is that they have neither. SLICED_WANT pins a card that has both.
-  local none='"parent":null,"place":null,"blockedBy":[],"blockersCut":false,"waits":false,"held":false,"waitsOn":[],"stack":null'
-  want='{"space":"demo","teams":["ABC"],"statuses":[{"name":"Triage","type":"triage","cards":[]},{"name":"Backlog","type":"backlog","cards":[{"id":"ABC-1","title":"First card","url":"https://linear.app/x/issue/ABC-1/first-card",'"$none"'}]},{"name":"Ready for Dev","type":"unstarted","cards":[]},{"name":"In Progress","type":"started","cards":[{"id":"ABC-2","title":"Second \"quoted\" card","url":"https://linear.app/x/issue/ABC-2/second-card",'"$none"'}]},{"name":"In Review","type":"started","cards":[{"id":"ABC-3","title":"Third card","url":"https://linear.app/x/issue/ABC-3/third-card",'"$none"'}]}]}'
+  # is that they have neither, and no machine holds them in Linear, on a
+  # machine with no name. SLICED_WANT pins a card that has all three.
+  local none='"parent":null,"place":null,"blockedBy":[],"blockersCut":false,"waits":false,"held":false,"waitsOn":[],"holder":null,"stack":null'
+  want='{"space":"demo","teams":["ABC"],"machine":null,"statuses":[{"name":"Triage","type":"triage","cards":[]},{"name":"Backlog","type":"backlog","cards":[{"id":"ABC-1","title":"First card","url":"https://linear.app/x/issue/ABC-1/first-card",'"$none"'}]},{"name":"Ready for Dev","type":"unstarted","cards":[]},{"name":"In Progress","type":"started","cards":[{"id":"ABC-2","title":"Second \"quoted\" card","url":"https://linear.app/x/issue/ABC-2/second-card",'"$none"'}]},{"name":"In Review","type":"started","cards":[{"id":"ABC-3","title":"Third card","url":"https://linear.app/x/issue/ABC-3/third-card",'"$none"'}]}]}'
   [ "$out" = "$want" ] || fail "the JSON is: $out"
   # With no parent to count under and no relation to read, the list is all
   # Linear is asked for.
@@ -416,6 +417,14 @@ listed_card() {
      parent: (if $parent == "" then null
        else {id: ("id-" + $parent), identifier: $parent, title: ("Card " + $parent)} end),
      inverseRelations: {nodes: (if $related == "related" then [{id: "relation-1"}] else [] end)}}'
+}
+# The card $1, as listed_card gives it, with an ocnus attachment at the URL
+# of the card $2, titled $3 and subtitled $4, as linear-holder.sh writes
+# them, and last written at $5, or at 2026-12-08T14:02:11.000Z.
+attached() {
+  jq -c --arg card "$2" --arg title "$3" --arg subtitle "$4" --arg at "${5:-2026-12-08T14:02:11.000Z}" \
+    '. + {attachments: {nodes: [{url: ("https://ocnus.invalid/card/" + $card), title: $title, subtitle: $subtitle,
+      updatedAt: $at}]}}' <<< "$1"
 }
 # A sub-issue as the sub-issues' question names it: the card $1, a sub-issue
 # of the card $2, in Lab's status named $3, and made at $4.
@@ -928,16 +937,17 @@ case_task_ls_json_holds_the_card_task_start_holds() {
 
 # A sliced card and two of its slices, as the three questions answer: ABC-10,
 # in progress, was cut into ABC-11, which is done, ABC-12, in progress and
-# blocked by ABC-11, and ABC-13, in Todo and blocked by ABC-12.
+# blocked by ABC-11, and ABC-13, in Todo and blocked by ABC-12, which mac-b
+# released in Linear once it was approved.
 sliced_card_answers() {
   linear_answers \
-    "$(detail_page "[$(listed_card ABC-10 'In Progress'),$(listed_card ABC-12 'In Progress' ABC-10 related),$(listed_card ABC-13 Todo ABC-10 related)]")" \
+    "$(detail_page "[$(listed_card ABC-10 'In Progress'),$(listed_card ABC-12 'In Progress' ABC-10 related),$(attached "$(listed_card ABC-13 Todo ABC-10 related)" ABC-13 'ocnus: released by mac-b' 'breakdown done, then start')]")" \
     "$(subs_page "[$(sub_issue ABC-13 ABC-10 Todo 2024-01-03T00:00:00.000Z),$(sub_issue ABC-12 ABC-10 'In Progress' 2024-01-02T00:00:00.000Z),$(sub_issue ABC-11 ABC-10 Done 2024-01-01T00:00:00.000Z)]")" \
     "$(blockers_answer "[$(blocked_node ABC-10),$(blocked_node ABC-12 '{"ABC-11":"Done"}'),$(blocked_node ABC-13 '{"ABC-12":"In Progress"}')]")"
 }
 # What task ls --json prints for them, the whole document. Every key it gives
 # for a card is in it, so the README is checked against it below.
-SLICED_WANT='{"space":"demo","teams":["ABC"],"statuses":[{"name":"Triage","type":"triage","cards":[]},{"name":"Backlog","type":"backlog","cards":[]},{"name":"Todo","type":"unstarted","cards":[{"id":"ABC-13","title":"Card ABC-13","url":"https://linear.app/x/issue/ABC-13","parent":{"id":"ABC-10","title":"Card ABC-10","subIssues":3,"done":1},"place":3,"blockedBy":[{"id":"ABC-12","title":"Card ABC-12","status":{"name":"In Progress","type":"started"}}],"blockersCut":false,"waits":true,"held":true,"waitsOn":[{"id":"ABC-12","title":"Card ABC-12","status":{"name":"In Progress","type":"started"}}],"stack":null}]},{"name":"In Progress","type":"started","cards":[{"id":"ABC-10","title":"Card ABC-10","url":"https://linear.app/x/issue/ABC-10","parent":null,"place":null,"blockedBy":[],"blockersCut":false,"waits":false,"held":false,"waitsOn":[],"stack":null},{"id":"ABC-12","title":"Card ABC-12","url":"https://linear.app/x/issue/ABC-12","parent":{"id":"ABC-10","title":"Card ABC-10","subIssues":3,"done":1},"place":2,"blockedBy":[{"id":"ABC-11","title":"Card ABC-11","status":{"name":"Done","type":"completed"}}],"blockersCut":false,"waits":false,"held":false,"waitsOn":[],"stack":null}]},{"name":"In Review","type":"started","cards":[]}]}'
+SLICED_WANT='{"space":"demo","teams":["ABC"],"machine":null,"statuses":[{"name":"Triage","type":"triage","cards":[]},{"name":"Backlog","type":"backlog","cards":[]},{"name":"Todo","type":"unstarted","cards":[{"id":"ABC-13","title":"Card ABC-13","url":"https://linear.app/x/issue/ABC-13","parent":{"id":"ABC-10","title":"Card ABC-10","subIssues":3,"done":1},"place":3,"blockedBy":[{"id":"ABC-12","title":"Card ABC-12","status":{"name":"In Progress","type":"started"}}],"blockersCut":false,"waits":true,"held":true,"waitsOn":[{"id":"ABC-12","title":"Card ABC-12","status":{"name":"In Progress","type":"started"}}],"holder":{"machine":"mac-b","released":true,"at":"2026-12-08T14:02:11.000Z","step":"breakdown"},"stack":null}]},{"name":"In Progress","type":"started","cards":[{"id":"ABC-10","title":"Card ABC-10","url":"https://linear.app/x/issue/ABC-10","parent":null,"place":null,"blockedBy":[],"blockersCut":false,"waits":false,"held":false,"waitsOn":[],"holder":null,"stack":null},{"id":"ABC-12","title":"Card ABC-12","url":"https://linear.app/x/issue/ABC-12","parent":{"id":"ABC-10","title":"Card ABC-10","subIssues":3,"done":1},"place":2,"blockedBy":[{"id":"ABC-11","title":"Card ABC-11","status":{"name":"Done","type":"completed"}}],"blockersCut":false,"waits":false,"held":false,"waitsOn":[],"holder":null,"stack":null}]},{"name":"In Review","type":"started","cards":[]}]}'
 
 # The whole document for a card with a parent and a blocker, keys in order,
 # on one line: the ID, title and URL first, then the rest.
@@ -1175,7 +1185,60 @@ case_task_ls_readme_names_every_key_of_a_card() {
       *) fail "the --json bullet in herdr/guide/seeing-a-spaces-cards.md does not name the key \`$key\` that a card has" ;;
     esac
   done
-  # The keys this checks for are the ones a card has: all sixteen of them.
-  [ "$(printf '%s' "$SLICED_WANT" | jq -c '[.statuses[].cards[] | paths | .[] | strings] | unique')" = '["blockedBy","blockersCut","done","held","id","name","parent","place","stack","status","subIssues","title","type","url","waits","waitsOn"]' ] ||
+  # The keys this checks for are the ones a card has: all twenty-one of them.
+  [ "$(printf '%s' "$SLICED_WANT" | jq -c '[.statuses[].cards[] | paths | .[] | strings] | unique')" = '["at","blockedBy","blockersCut","done","held","holder","id","machine","name","parent","place","released","stack","status","step","subIssues","title","type","url","waits","waitsOn"]' ] ||
     fail "the pinned document's cards have the keys: $(printf '%s' "$SLICED_WANT" | jq -c '[.statuses[].cards[] | paths | .[] | strings] | unique')"
+}
+
+# --- which machine holds each card ------------------------------------------
+
+# Each card says which machine holds it in Linear, from its ocnus attachment
+# (linear-holder.sh), and the list names this machine, so that the card list
+# can tell the cards another machine holds or has released. On mac-a: ABC-1,
+# which mac-b released at its plan; ABC-2, which mac-c holds at its build;
+# ABC-3, which mac-a holds itself; ABC-4, with no attachment; ABC-5, whose
+# run has ended on mac-b, which holds it for no machine; ABC-6, whose
+# attachment is at another card's URL, as once the card moved to another
+# team; and ABC-7, whose attachment's title is not one ocnus writes. Only the
+# attachment's URL, title, subtitle and time are asked for, never its
+# metadata, which carries the card's whole log. `task ls --all --json` gives
+# the same in the space's part.
+case_task_ls_json_gives_the_machine_that_holds_each_card() {
+  local page card cost query
+  listed_demo
+  machine_named mac-a
+  page=$(detail_page "[$(attached "$(listed_card ABC-1 Backlog)" ABC-1 'ocnus: released by mac-b' 'plan done, then breakdown' 2026-12-08T09:30:00.000Z),
+    $(attached "$(listed_card ABC-2 'In Progress')" ABC-2 'ocnus: held by mac-c' 'build needs-human'),
+    $(attached "$(listed_card ABC-3 'In Progress')" ABC-3 'ocnus: held by mac-a' 'review done, then pr'),
+    $(listed_card ABC-4 'In Progress'),
+    $(attached "$(listed_card ABC-5 'In Review')" ABC-5 'ocnus: held by mac-b' 'pr done, then merged'),
+    $(attached "$(listed_card ABC-6 'In Progress')" ABC-99 'ocnus: held by mac-b' 'build done, then review'),
+    $(attached "$(listed_card ABC-7 'In Progress')" ABC-7 'ocnus: lent to mac-b' 'build done, then review')]")
+  linear_answers "$page" "$page"
+  out=$("$E" task ls demo --json) || fail "task ls --json exited non-zero"
+  [ "$(printf '%s' "$out" | jq -c '.machine' 2>&1)" = '"mac-a"' ] || fail "the list does not name this machine mac-a: $out"
+  [ "$(card_in "$out" ABC-1 .holder)" = '{"machine":"mac-b","released":true,"at":"2026-12-08T09:30:00.000Z","step":"plan"}' ] ||
+    fail "the card mac-b released has the holder: $(card_in "$out" ABC-1 .holder)"
+  [ "$(card_in "$out" ABC-2 .holder)" = '{"machine":"mac-c","released":false,"at":"2026-12-08T14:02:11.000Z","step":"build"}' ] ||
+    fail "the card mac-c holds has the holder: $(card_in "$out" ABC-2 .holder)"
+  [ "$(card_in "$out" ABC-3 .holder)" = '{"machine":"mac-a","released":false,"at":"2026-12-08T14:02:11.000Z","step":"review"}' ] ||
+    fail "the card this machine holds has the holder: $(card_in "$out" ABC-3 .holder)"
+  for card in ABC-4 ABC-5 ABC-6 ABC-7; do
+    [ "$(card_in "$out" "$card" .holder)" = null ] || fail "$card has the holder: $(card_in "$out" "$card" .holder)"
+  done
+  query=$(sent_body 1 | jq -r '.query' 2>&1)
+  case $query in
+    *'attachments(first: 1, filter: {url: {startsWith: $holder}}) { nodes { url title subtitle updatedAt } }'*) ;;
+    *) fail "the list does not ask for each card's ocnus attachment: $query" ;;
+  esac
+  case $query in *metadata*) fail "the list asks for the attachments' metadata: $query" ;; esac
+  [ "$(sent_vars 1 | jq -r '.holder')" = 'https://ocnus.invalid/card/' ] ||
+    fail "the list does not ask for the attachments at ocnus's URL: $(sent_vars 1)"
+  cost=$(sent_body 1 | question_cost) || fail "could not count what the list's question costs: $(sent_body 1)"
+  [ "${cost:-10001}" -le 10000 ] || fail "the list's question costs $cost points, more than the 10,000 Linear lets one cost"
+  [ "$(curl_count)" = 1 ] || fail "asked Linear $(curl_count) times, not once: $(curl_calls)"
+
+  out=$("$E" task ls --all --json) || fail "task ls --all --json exited non-zero"
+  [ "$(printf '%s' "$out" | jq -c '.spaces[0] | [.machine, ([.statuses[].cards[] | select(.id == "ABC-2")] | first | .holder.machine)]' 2>&1)" = \
+    '["mac-a","mac-c"]' ] || fail "task ls --all --json does not give the space's part the machine and each card's holder: $out"
 }

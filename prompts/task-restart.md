@@ -20,6 +20,10 @@ Question: {question}
 
 Options: {options}
 
+## waiting
+
+It was waiting for the pull request of the slice below to open, which ocnus's watch tells you of once it is open, or once the slice below has merged, with a message that starts `ocnus-merges:`: that is not my answer. Go back into the `{step}` step{skill}, and run it from the top, as the skill says: when the pull request below is open, go on; when it is still not open, record the wait again, as the skill shows, and end your turn, asking me nothing.
+
 ## answered
 
 I had answered its question: {answer}
