@@ -42,11 +42,15 @@ since a defect is often in how a change meets the code it does not touch.
   start themselves.
 - **Wait for a test run without a pause of your own.** Run it in the
   foreground, as one Bash call with its timeout at the longest, 600000 ms,
-  and its output in a file in one of your scratch folders. Never make a
+  and its output in a file in one of your scratch folders. When Claude Code
+  moves a run to the background, at its timeout or sooner, as it does after
+  3 minutes in a subagent, wait for its notice that the run has ended,
+  without polling it, then read the file. Carry on with the pass meanwhile,
+  and when nothing else is left, end your turn: the notice wakes you. Hand
+  back your report only once every run you started has ended. Never make a
   pause of your own, such as `sleep`, `read -t`, `tail -f` or a loop, in
   the foreground or the background: a defect pass once hung on `read -t`
-  reading `tail -f /dev/null`, which never returns under zsh. When a run
-  outlasts the timeout, say so in your report, and don't wait on it again.
+  reading `tail -f /dev/null`, which never returns under zsh.
 - **Never read, print or copy a secret**, such as a `.env` file or a key in
   the environment, and never print an environment that may hold one, such as
   with `env`, `set` or `export -p`.
