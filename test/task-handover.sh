@@ -1912,8 +1912,9 @@ case_handover_tell_agent_judges_every_slice_first() {
 # its branch at A's commits, the bottom first, ABC-121's and ABC-122's from
 # their branches on origin, tracking them, and ABC-123's from its wip ref,
 # holds each in Linear, imports each slice's log, records the stack and the
-# merge of ABC-120 below it, as A recorded it, so that task stack on B says
-# of each slice what A said, deletes the wip ref and
+# merge of ABC-120 below it, as A recorded it, which B's report and digest
+# leave out as A's, so that task stack on B says of each slice what A said,
+# deletes the wip ref and
 # opens each slice's tab. Then B's watch keeps the stack lined up: a commit
 # pushed to the bottom slice's branch reaches the slices above it at its
 # next pass, ABC-122's branch rebased onto it and pushed with lease, and
@@ -1948,6 +1949,13 @@ case_pickup_of_a_slice_picks_up_the_whole_stack() {
   [ "$(stacks_on b)" = "$want" ] || fail "task stack on B does not say what A said: $(stacks_on b), not $want"
   [ "$(b_q "select step || ' ' || status || ' ' || next || ' ' || origin from handoffs where card = 'ABC-120'")" = 'pr done merged mac-a' ] ||
     fail "B does not know that ABC-120, below the stack, has merged, as A recorded it: $(b_q "select * from handoffs where card = 'ABC-120'")"
+  # A's merge of ABC-120 is A's shipment: B's report and digest leave it out.
+  [ "$("$E" task report demo --json 2>&1 | jq -c '[.cards[].card]')" = '["ABC-120"]' ] ||
+    fail "A's report does not count ABC-120, whose merge A recorded: $("$E" task report demo --json 2>&1)"
+  [ "$(as_b task report demo --json 2>&1 | jq -c '[.cards[].card]')" = '[]' ] ||
+    fail "B's report counts a merge A recorded: $(as_b task report demo --json 2>&1)"
+  [ "$(as_b task digest demo "$(date -u +%Y-%m-%d)" --json 2>&1 | jq -c '[.cards[].card]')" = '[]' ] ||
+    fail "B's digest lists a merge A recorded: $(as_b task digest demo "$(date -u +%Y-%m-%d)" --json 2>&1)"
   [ -z "$(origin_refs refs/ocnus)" ] || fail "the wip ref is still on origin: $(origin_refs refs/ocnus)"
   [ "$(grep -c '^do tab\.new ' "$TMP/herdr-calls.log")" = 3 ] || fail "did not open a tab for each slice: $(cat "$TMP/herdr-calls.log")"
 

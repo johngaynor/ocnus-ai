@@ -210,6 +210,7 @@ ocnus task handover <space> <card> --tell-agent  # tell the card's agent to stop
 - **Each slice's attachment carries the stack's record**: the slices of the stack, which the pickup picks up together, and the slice's own rows of the stacks tables, its slice below, its base and its commit in each repo, and its pull request in a stack on GitHub.
   A card in no stack with another slice here, whose own rows say it is stacked, as one whose slice below has merged, carries its rows too.
   A slice whose slice below has merged carries that merge too, as this machine recorded it, since its rows still name that slice below.
+  The machine that picks the stack up counts that merge in neither [`task digest`](task-digest.md) nor [`task report`](task-report.md), and [`task miss`](task-miss.md) there refuses it, since this machine shipped it.
 - **From then on this machine's watch leaves the stack alone**: it brings no change into any slice, pushes, moves and wakes nothing for any, and keeps no stack open for a task the handover left behind.
 - **Picking up any slice of a stack handed over picks up every slice of it**, the bottom slice first, all or none.
   It reads the attachments of all of them in one question to Linear, and goes on only when each names the same stack, was released by the same machine and has not ended.
