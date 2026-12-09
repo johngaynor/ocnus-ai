@@ -1,7 +1,8 @@
 # The `card-list` mod
 
-The card list, at the top of the `vibe` layout's middle column, and in a column of its own beside the terminals on `showcase`: the cards of the space that is showing, in two views.
+The card list, at the top of the `vibe` layout's middle column, and in a column of its own beside the terminals on `showcase`: the cards of the space that is showing, in three views.
 Agents lists the cards running now, and the parked ones, which wait on you with no agent running, the ones that need you first; Linear lists every open card under its parent card, with Start for a card not approved yet.
+Machines lists every open card under the machine that holds it, with the cards no machine holds apart.
 In Linear, a card another machine has released has Pick up, and one another machine holds has Take, which asks before it takes the card.
 In Agents, a card built on another running card, as a stacked slice is on the slice below, is drawn under it.
 In Linear, a slice in a stack says how its stack stands, and the one that can be merged now says so.
@@ -14,20 +15,22 @@ See [The card list](#the-card-list).
 ## The card list
 
 On the `vibe` layout, the card list fills the top of the middle column, above the place for Brainstorm, and `showcase` has it in a column of its own beside the terminals.
-It shows the cards of the space that is showing in two views, so that you can tell where each card stands, start one and open its agent with a click, without looking for a tab or opening Linear.
+It shows the cards of the space that is showing in three views, so that you can tell where each card stands, start one and open its agent with a click, without looking for a tab or opening Linear.
 
-- **A toggle at its top picks the view**: Agents or Linear, each with how many cards it has, the running cards and the open ones.
-  The list shows Agents until you click Linear, and a click on either side shows that view.
+- **A toggle at its top picks the view**: Agents, Linear or Machines, each with how many cards it has, the running cards in Agents and the open ones in Linear and in Machines.
+  The list shows Agents until you click another side, and a click on a side shows that view.
   Herdr starts it on Agents again.
   A list too long for its place scrolls there, and Brainstorm's place below it stays as it is.
 - **A search box beside the toggle narrows the view to the cards you look for**, as you type.
-  While it is empty, it shows what the view lists: `running now · needs you first` in Agents and `every open card · by parent` in Linear.
+  While it is empty, it shows what the view lists: `running now · needs you first` in Agents, `every open card · by parent` in Linear and `every open card · by machine` in Machines.
   A card shows when what you type is anywhere in its ID, its title or the rest of what its row shows: its parent and its place under it, the card it is built on, its stack's line, its status and what it waits on, and on a parent's row how many of its sub-issues have merged.
   Casing does not count: `lab-297`, `LAB-297` and `Lab-297` find the same card.
   Spaces before or after what you type are left out.
   A card's time and tokens are not searched, since they change every few seconds.
   In Linear, a card that matches shows with its parent's row and that parent's other sub-issues, and one with no parent under `No parent card`, without the cards there that do not match.
   In Agents, a card that matches shows with the rest of its stack, the cards it is built on and the ones built on it.
+  In Machines, a card that matches shows under its machine's row, and one no machine holds under `No machine`, without the cards there that do not match.
+  A machine's row matches its name, and this machine's matches `this machine` too, so a search for a machine shows all the cards it holds.
   Each card that matches has a border round its row, which the rows shown with it have not, and every row keeps its click, Start and Close.
   When no card in the view matches, `No card matches the search.` stands in place of the rows.
   The search holds as the list updates, so a card that starts running, changes status or is added shows or stays hidden by it.
@@ -95,6 +98,15 @@ It shows the cards of the space that is showing in two views, so that you can te
     A card that a team's map keeps in Backlog once you have approved it, which `task ls` says with `waits`, has no Start, since Start would write it up again, and shows its bar and status as the next line says.
   - **Its bar and status as `task log` has them**, such as Stuck when its agent has stopped or Merge? when its pull requests wait on you, or, when no status holds, its status in Linear, such as Todo, in grey.
     A card that is not running is never Working.
+- **Machines lists the same open cards as Linear, under the machine that holds each**, to show what each machine is doing now.
+  A machine holds a card while `task ls` gives the card a holder that has not released it (see [Seeing a space's cards](../seeing-a-spaces-cards.md)).
+  Each machine that holds a card has a row of its own, with its name, `this machine` for the machine Herdr runs on, and how many cards it holds, as `3 cards`.
+  This machine's row comes first, then the other machines by name.
+  Under each machine's row come the cards it holds, the highest number first.
+  The cards no machine holds come last, under `No machine`, the highest number first: those a machine has released, and those no machine has held, or whose run has ended.
+  Each card's row is the one Linear gives it, but for its place under its parent: a running card has its status, a card another machine holds has Take, one it has released has Pick up, and one not approved yet has Start.
+  A machine's row has no click and no button.
+  A machine holds a card only as of the card's last hand-off, so a card stays under a machine whose agent has stopped until it is released, picked up or taken.
 - **A slice in a stack says how its stack stands**, under its title in Linear, whether it is running or not, from the `stack` that `task ls --json` gives it (see [Seeing a space's cards](../seeing-a-spaces-cards.md) and [Tasks: stacking slices](../../../guide/tasks/stacking-slices.md)).
   The line is made of what holds of these, with `·` between them:
 
@@ -148,8 +160,8 @@ It shows the cards of the space that is showing in two views, so that you can te
 - **It updates on its own** while Herdr's window is visible, with no click or restart.
   It looks at Herdr's tabs in the space every 2 seconds, and reads `task log` again as soon as a tab opens, closes or is renamed, or one of its terminals reports another status, and every 6 seconds: an agent's change of state shows within 5 seconds, and a card's move to another step within 10, as in the Step counts section.
   It reads the cards of `task ls` again about once a minute, so a change in Linear, such as a new card, a merge or a blocker that is done, shows within about a minute, and at once when another space is shown.
-- **One line stands in place of the rows** when the space that is showing is not an ocnus space, when the `ocnus` on the machine is too old to say which cards are running, when `task log` fails, in which case it is what `ocnus` said, with no card running, in Agents, and with no open card, in Linear.
-  When the cards cannot be read from Linear, Linear says why in the words of `task ls`, such as no Linear key saved or Linear out of reach, and Agents still lists the running cards, each with its ID, its bar, its status and its time.
+- **One line stands in place of the rows** when the space that is showing is not an ocnus space, when the `ocnus` on the machine is too old to say which cards are running, when `task log` fails, in which case it is what `ocnus` said, with no card running, in Agents, and with no open card, in Linear and in Machines.
+  When the cards cannot be read from Linear, Linear and Machines say why in the words of `task ls`, such as no Linear key saved or Linear out of reach, and Agents still lists the running cards, each with its ID, its bar, its status and its time.
 - **It works nothing out itself.**
   The space comes from `ocnus space ls --json`, the cards, with their parents, places, blockers, stacks and holders, and this machine's name, from `ocnus task ls <space> --json`, and where each card stands, whether it is running or parked, its status, its colour and its place in the order of need, with its time and its tokens, from `ocnus task log <space> --json` (see [Hand-offs](../hand-offs/stuck-agents.md)), joined by card ID.
   The card each card is built on comes from `task log` too, as its `below`: the card list draws a stack in Agents, and the note on a card whose slice below is not in Agents, from that alone, and runs no other command for it.
@@ -165,6 +177,10 @@ While the Dashboard shows, the card list has every space's cards, each space's u
 - **Agents has the cards running or parked in each space**, in order of need within the space, and leaves out a space with none.
   When no card runs or is parked in any space, one line says so.
 - **Linear has every space's open cards**, each space's under its parents as in its own list, or, for a space whose cards could not be listed, why, in the words of `task ls`, such as a space with no Linear team, and every other space's part shows.
+- **Machines has every space's open cards in one list**, under the machine that holds each, so that a machine's cards from every space come together under its one row.
+  Each card's row starts with its space's name, before its ID, and its Start, Pick up and Take act in that space.
+  The cards of one machine come the highest number first, a team's after those of a team whose key sorts after it, and two cards of one ID in the order of their spaces.
+  A space whose cards could not be listed has a line above the machines' rows, with its name and why, in the words of `task ls`, which a search leaves out.
 - **The search narrows every space's cards**, as it narrows one space's, and leaves out a space with no card that matches, as it does a space whose cards could not be listed.
 - **The toggle's counts are every space's added up**.
 - **Start, Pick up, Take and Close act in the card's own space**, and the Dashboard stays.
