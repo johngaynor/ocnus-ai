@@ -127,7 +127,7 @@ behind_pass() {
   tdir=$(task_folder "$dir" "$card" 2>/dev/null) || return 0
   task_worktrees "$dir" "$tdir" "$card" || return 0
   BEHIND_AGENT=''
-  behind_take "$space" "$card" "$tdir" "$file"
+  behind_take "$space" "$card" "$tdir" "$file" || true
   behind_update "$space" "$card" "$tdir" "$file" "$lines" "$behind"
 }
 
@@ -200,7 +200,7 @@ behind_update() {
     behind_note "$file" "$url" "made $url $repo $head" || continue
     if forge_update "$url" "$head"; then
       say "$card in '$space': $PULL_NAME is behind its default branch, so $FORGE_NAME was asked to bring it up to date by a merge"
-      behind_take "$space" "$card" "$tdir" "$file" "$url"
+      behind_take "$space" "$card" "$tdir" "$file" "$url" || true
     elif [ "$FORGE_UPDATE_REFUSED" = 1 ]; then
       behind_note "$file" "$url" "refused $url $head $tip $(plain_note "$FORGE_WHY")" || true
       say "$card in '$space': $PULL_NAME is behind its default branch, and $FORGE_NAME would not bring it up to date: $FORGE_WHY"
@@ -222,11 +222,14 @@ behind_update() {
 # forge never made the merge: the pull request, still behind, is asked about
 # again. Its own commits on top of the head noted, as the agent's since, go
 # onto the forge's merge by a rebase, aborted on a conflict, and the line
-# goes then too, saying so.
+# goes then too, saying so. It fails when it leaves a worktree without the
+# forge's merge, for any reason but one the worktree does not need it for,
+# as a merge the forge never made, so that `task take` can stop (task_take);
+# the watch's own calls go on all the same.
 #   behind_take <space> <card ID, in upper case> <the task's folder> <the card's .update file> [<URL>]
 behind_take() {
   local space=$1 card=$2 tdir=$3 file=$4 only=${5:-} kind url repo noted rest line list=()
-  local wt branch remote n old err files
+  local wt branch remote n old err files left=0
   [ -f "$file" ] || return 0
   while IFS= read -r line; do list+=("$line"); done < "$file"
   for line in ${list[@]+"${list[@]}"}; do
@@ -240,6 +243,7 @@ behind_take() {
     fi
     if ! behind_agent "$card" || ! behind_clean "$wt"; then
       say "$card in '$space': $FORGE_NAME's merge into $PULL_NAME is taken into the worktree $wt at a later pass, once its agent is not at work and it has no changes that are not committed"
+      left=1
       continue
     fi
     git -C "$wt" fetch -q origin "$branch" </dev/null 2>/dev/null || true
@@ -259,18 +263,20 @@ behind_take() {
     if [ "$remote" = "$noted" ]; then
       if [ -n "$only" ]; then
         say "$card in '$space': $FORGE_NAME has not made its merge into $PULL_NAME yet, so the worktree takes it at a later pass"
+        left=1
       else
         behind_note "$file" "$url" || true
       fi
       continue
     fi
-    old=$(git -C "$wt" rev-parse HEAD 2>/dev/null) || continue
+    old=$(git -C "$wt" rev-parse HEAD 2>/dev/null) || { left=1; continue; }
     if git -C "$wt" merge-base --is-ancestor "$remote" HEAD 2>/dev/null; then
       :
     elif [ "$old" = "$noted" ]; then
       if ! git -C "$wt" merge -q --ff-only "$remote" </dev/null >/dev/null 2>&1; then
         say "$card in '$space': could not take $FORGE_NAME's merge into $PULL_NAME into the worktree $wt, so it is left as it was"
         behind_note "$file" "$url" || true
+        left=1
         continue
       fi
       say "$card in '$space': the worktree $wt took $FORGE_NAME's merge into $PULL_NAME, at ${remote:0:12}"
@@ -285,12 +291,58 @@ behind_take() {
           say "$card in '$space': could not take $FORGE_NAME's merge into $PULL_NAME into the worktree $wt, so it was left as it was: $(printf '%s' "$err" | sed -n '/[^[:space:]]/{p;q;}')"
         fi
         behind_note "$file" "$url" || true
+        left=1
         continue
       fi
       say "$card in '$space': the worktree $wt took $FORGE_NAME's merge into $PULL_NAME, at ${remote:0:12}, with the commits made there since on top"
     else
       say "$card in '$space': the worktree $wt no longer holds ${noted:0:12}, the head of $PULL_NAME when $FORGE_NAME was asked to bring it up to date, so it is left as it is"
+      left=1
     fi
     behind_note "$file" "$url" || true
   done
+  [ "$left" = 0 ]
+}
+
+# `ocnus task take <space> <card>`: take into the card's task's worktrees each
+# merge ocnus's watch had the forge make on one of the card's pull requests
+# that they do not hold yet, for each made line of the card's .update file,
+# so that a push from them goes through without a force. sdlc-pr runs it
+# before it changes anything, as when it is woken to make a change asked
+# for in the tab or to settle a conflict, right after an update the watch
+# has not taken yet. It is the agent's own call, from the tab where it is at
+# work, so the agent counts as not at work here (BEHIND_AGENT). Each take
+# waits BEHIND_WAIT seconds at most for a merge the forge has not made yet,
+# as the watch's does straight after the update (behind_take). It says when
+# there is nothing to take, and stops, saying why, when a worktree is left
+# without the forge's merge, as one with changes not committed, or with the
+# agent's own commits that conflict with the merge.
+#   task_take <space> <card>
+task_take() {
+  local name=${1:-} card=${2:-} dir tdir file kind url repo rest wt before line list=() took=0 left=0
+  [ "$#" -eq 2 ] || die "usage: ocnus task take <space> <card>"
+  dir=$(space_dir "$name")
+  [[ $card =~ $CARD_RE ]] || die "'$card' is not a card ID like ABC-122. Usage: ocnus task take $name <card>"
+  card=$(printf '%s' "$card" | tr '[:lower:]' '[:upper:]')
+  tdir=$(task_folder "$dir" "$card")
+  file=$(behind_file "$name" "$card")
+  if [ -f "$file" ]; then
+    while IFS= read -r line; do list+=("$line"); done < "$file"
+  fi
+  for line in ${list[@]+"${list[@]}"}; do
+    read -r kind url repo rest <<< "$line"
+    [ "$kind" = made ] && [ -n "$repo" ] || continue
+    wt=$tdir/$repo
+    before=$(git -C "$wt" rev-parse -q --verify HEAD 2>/dev/null) || before=''
+    BEHIND_AGENT=idle
+    behind_take "$name" "$card" "$tdir" "$file" "$url" || left=$((left + 1))
+    [ "$(git -C "$wt" rev-parse -q --verify HEAD 2>/dev/null)" = "$before" ] || took=$((took + 1))
+  done
+  [ "$left" = 0 ] ||
+    die "$card's worktrees do not hold every commit ocnus's watch had $FORGE_NAME make, as said above, so a push from them may be refused. Settle what it says, then run ocnus task take $name $card again."
+  if [ "$took" = 0 ]; then
+    say "Nothing to take: $card's worktrees hold every commit ocnus's watch had $FORGE_NAME make."
+  else
+    say "$card's worktrees hold every commit ocnus's watch had $FORGE_NAME make, so a push from them goes through without a force."
+  fi
 }
