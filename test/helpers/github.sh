@@ -105,13 +105,15 @@
 # commit that is not the one given fails it, as a push since does.
 #
 # A query that asks for mergeStateStatus is the one `task answer` makes
-# before it merges. It is answered the same way, and logged as graphql
-# mergeable, then its repos. Each pull request then has an id,
-# PR_<repo>_<number>, from its URL; its mergeStateStatus, the answer's own
-# (pr_merge_state), else DIRTY for one in conflict and CLEAN for any other;
-# and its headRefOid, the answer's own, else head-of-<id>. Each repo has its
+# before it merges, as ocnus's watch does in a space with auto merge on. It
+# is answered the same way, and logged as graphql mergeable, then its repos.
+# Each pull request then has an id, PR_<repo>_<number>, from its URL; its
+# mergeStateStatus, the answer's own (pr_merge_state), else DIRTY for one in
+# conflict and CLEAN for any other; its headRefOid, the answer's own, else
+# head-of-<id>; and, when the query asks for them, its baseRefName and what
+# its checks came to, as for the watch's query above. Each repo has its
 # viewerDefaultMergeMethod: what $TMP/gh/<repo>/method says (gh_method), or
-# MERGE.
+# MERGE, and its defaultBranchRef when the query asks for it.
 #
 # A mergePullRequest mutation merges one pull request, named by that id, and
 # is logged as: graphql merge <id> <method> <head commit>. From then on,
@@ -610,6 +612,11 @@ for ((i = 0; i < ${#aliases[@]}; i++)); do
                 | {id: $id, url, state,
                    mergeStateStatus: (.mergeStateStatus // (if .mergeable == "CONFLICTING" then "DIRTY" else "CLEAN" end)),
                    headRefOid: (.headRefOid // ("head-of-" + $id))}
+                + (if $bases | not then {} else {baseRefName: (.baseRefName // $default)} end)
+                + (if $rollup | not then {}
+                   elif has("checksError") then {statusCheckRollup: null}
+                   elif has("statusCheckRollup") then {statusCheckRollup}
+                   else {statusCheckRollup: {state: "PENDING"}} end)
               end))}}
           + (if $mergeable == 0 then {} else {viewerDefaultMergeMethod: $method} end)
           + (if $defaults then {defaultBranchRef: {name: $default}} else {} end))}

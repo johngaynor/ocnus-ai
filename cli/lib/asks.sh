@@ -890,8 +890,11 @@ merge_how() {
   esac
 }
 
-# Answer a merge with merge: merge each open pull request of the card's task
-# on the forge. One call asks what the merge of each branch's newest pull
+# Merge each open pull request of a card's task on the forge, for the
+# worktrees that task_worktrees found (TASK_WTS and TASK_BRANCHES), as
+# `task answer` merges them for the human (answer_merge) and ocnus's watch
+# merges them in a space with auto merge on (automerge_card, in
+# automerge.sh). One call asks what the merge of each branch's newest pull
 # request needs (forge_pulls with merge). Only when the forge would merge
 # every open one as it stands, clean, or with checks that are not required
 # still to pass, is each merged, by the method the forge's merge button would
@@ -899,23 +902,31 @@ merge_how() {
 # (forge_merge): on GitLab, by its project's own method, or by squash where
 # GitLab says it squashes that merge request when it merges. One closed
 # without merging, in conflict, blocked, behind, a draft, or not worked out
-# yet stops it with none merged, naming it and why.
+# yet stops it with none merged, naming it and why. With auto, so does one
+# with no check on its newest commit, a check there pending or failed, or
+# one that goes into another branch than its repo's default branch, as a
+# stacked slice's does until the slice below has merged.
 # One in a stack on the forge (stack_linked, in stack.sh) is merged as a
 # stacked one instead, which merges every open one below it in the stack with
-# it, waiting for the forge to say it merged (forge_merge with stacked). Then
-# the watch is woken to record the merge, of each card the merge brought in.
-# It merges whatever the agent is doing, running or not: the merge is the
-# human's own.
-#   answer_merge <space> <the space's folder> <card>
-answer_merge() {
-  local name=$1 dir=$2 card=$3 tdir sep=$'\x1f' j
-  forge_cli ||
-    die "$FORGE_CLI is not installed, so $card's ${FORGE_PULL}s could not be merged. Install it ($FORGE_CLI_URL), sign in with: $FORGE_LOGIN. Nothing was merged."
-  command -v jq >/dev/null 2>&1 || die "jq is not installed, so ${FORGE_NAME}'s answers cannot be read. Nothing was merged."
-  tdir=$(task_folder "$dir" "$card") || exit 1
-  task_worktrees "$dir" "$tdir" "$card" || die "$TASK_WHY Nothing was merged."
-  ANSWER_SCRATCH=$(mktemp -d) || die "could not make a folder for ${FORGE_NAME}'s answers. Nothing was merged."
-  local scratch=$ANSWER_SCRATCH
+# it, waiting for the forge to say it merged (forge_merge with stacked).
+# It says each it merged, as `merged   <URL> <how>`, and names them in
+# MERGE_DONE, a space before each. It succeeds once every open one has
+# merged. Else it fails with MERGE_HOW, and nothing is forced and no
+# auto-merge is turned on:
+#   refused  the forge would not merge every one as it stands, or auto would
+#            not: MERGE_WHY is a line for each, "  <URL>: <why>", and none
+#            was merged
+#   merged   every one has merged already, and none was merged
+#   none     the task's branches have none
+#   failed   the forge did not merge one: MERGE_WHY says which and why, and
+#            MERGE_DONE names those merged before it
+# The forge's answers go into the folder given.
+#   merge_open <space> <card> <a folder for the forge's answers> [auto]
+MERGE_HOW='' MERGE_WHY='' MERGE_DONE=''
+merge_open() {
+  local name=$1 card=$2 scratch=$3 auto=0 sep=$'\x1f' j
+  [ "${4:-}" != auto ] || auto=1
+  MERGE_HOW='' MERGE_WHY='' MERGE_DONE=''
   : > "$scratch/branches"
   for ((j = 0; j < ${#TASK_WTS[@]}; j++)); do
     printf '%s\n' "$j$sep${TASK_WTS[j]}$sep${TASK_BRANCHES[j]}" >> "$scratch/branches"
@@ -925,7 +936,7 @@ answer_merge() {
 
   # What the forge said of each worktree's branch: the open pull requests it
   # would merge as they stand, and what stands in the way of any other.
-  local key state rest status method pull oid url why merged=0 problems=''
+  local key state rest status method pull oid checks base url why merged=0 problems=''
   local ids=() methods=() oids=() urls=() repos=()
   while read -r key state rest; do
     why='' url=$rest
@@ -934,17 +945,26 @@ answer_merge() {
       merged) merged=$((merged + 1)) ;;
       closed) why='it was closed without merging' ;;
       open)
-        read -r status method pull oid url <<< "$rest"
+        read -r status method pull oid checks base url <<< "$rest"
         case $status in
-          clean)
-            ids+=("$pull") methods+=("$method") oids+=("$oid") urls+=("$url") repos+=("${TASK_WTS[key]##*/}")
-            ;;
+          clean) ;;
           dirty) why='it is in conflict with its base branch' ;;
           blocked) why="$FORGE_NAME blocks its merge, as with a required check not passed or a required review missing" ;;
           behind) why='it is behind its base branch, and its repo wants it up to date first' ;;
           draft) why='it is a draft' ;;
           *) why="$FORGE_NAME has not worked out yet whether it can be merged; try again in a moment" ;;
         esac
+        if [ -z "$why" ] && [ "$auto" = 1 ]; then
+          case $checks in
+            passed) ;;
+            none) why='it has no check on its newest commit, and auto merge needs at least one, passed' ;;
+            *) why='a check on its newest commit is pending or failed' ;;
+          esac
+          [ -n "$why" ] || [ "$base" = default ] ||
+            why="it goes into another branch than its repo's default branch"
+        fi
+        [ -n "$why" ] ||
+          ids+=("$pull") methods+=("$method") oids+=("$oid") urls+=("$url") repos+=("${TASK_WTS[key]##*/}")
         ;;
       *)
         # failed <the worktree's folder>: <why>
@@ -955,31 +975,65 @@ answer_merge() {
   done < "$scratch/pulls"
   [ "$FORGE_SIGN_IN" = 0 ] ||
     problems="$problems"$'\n'"  $FORGE_CLI needs signing in to $FORGE_NAME: it is signed out, or $FORGE_NAME refused its token. Sign in with: ${FORGE_SIGN_IN_WITH:-$FORGE_LOGIN}"
-  [ -z "$problems" ] ||
-    die "$card's ${FORGE_PULL}s were not merged, since $FORGE_NAME would not merge every one of them as it stands:$problems
-None was merged, nothing was forced and no auto-merge was turned on."
+  if [ -n "$problems" ]; then
+    MERGE_HOW=refused MERGE_WHY=$problems
+    return 1
+  fi
   if [ "${#ids[@]}" = 0 ]; then
-    [ "$merged" -gt 0 ] || die "$card has no $FORGE_PULL to merge: $FORGE_NAME has none on its task's branch. Nothing was merged."
-    merges_wake
-    die "$card's ${FORGE_PULL}s have merged already, so nothing was merged. ocnus's watch records the merge within a minute."
+    MERGE_HOW=none
+    [ "$merged" = 0 ] || MERGE_HOW=merged
+    return 1
   fi
 
-  local done_urls='' link
+  local link
   for ((j = 0; j < ${#ids[@]}; j++)); do
     link=$(stack_linked "$name" "$card" "${repos[j]}" 2>/dev/null) || link=''
     if [ -n "$link" ]; then
       if ! forge_merge "$scratch" "${ids[j]}" "${urls[j]}" "${methods[j]}" "${oids[j]}" stacked; then
-        die "$FORGE_NAME did not merge ${urls[j]}: $FORGE_MERGE_WHY${done_urls:+. Merged before it:$done_urls}. Nothing was forced, and no auto-merge was turned on."
+        MERGE_HOW=failed MERGE_WHY="$FORGE_NAME did not merge ${urls[j]}: $FORGE_MERGE_WHY"
+        return 1
       fi
       say "merged   ${urls[j]} $(merge_how "${methods[j]}"), with each open $FORGE_PULL below it in its stack on $FORGE_NAME"
     else
       if ! forge_merge "$scratch" "${ids[j]}" "${urls[j]}" "${methods[j]}" "${oids[j]}"; then
-        die "$FORGE_NAME did not merge ${urls[j]}: $FORGE_MERGE_WHY${done_urls:+. Merged before it:$done_urls}. Nothing was forced, and no auto-merge was turned on."
+        MERGE_HOW=failed MERGE_WHY="$FORGE_NAME did not merge ${urls[j]}: $FORGE_MERGE_WHY"
+        return 1
       fi
       say "merged   ${urls[j]} $(merge_how "${methods[j]}")"
     fi
-    done_urls="$done_urls ${urls[j]}"
+    MERGE_DONE="$MERGE_DONE ${urls[j]}"
   done
+}
+
+# Answer a merge with merge: merge each open pull request of the card's task
+# on the forge (merge_open), as the human would on the forge's own page. What
+# stands in the way stops it, naming each pull request and why, or the one
+# the forge did not merge and those merged before it. Then the watch is
+# woken to record the merge, of each card the merge brought in. It merges
+# whatever the agent is doing, running or not: the merge is the human's own.
+#   answer_merge <space> <the space's folder> <card>
+answer_merge() {
+  local name=$1 dir=$2 card=$3 tdir
+  forge_cli ||
+    die "$FORGE_CLI is not installed, so $card's ${FORGE_PULL}s could not be merged. Install it ($FORGE_CLI_URL), sign in with: $FORGE_LOGIN. Nothing was merged."
+  command -v jq >/dev/null 2>&1 || die "jq is not installed, so ${FORGE_NAME}'s answers cannot be read. Nothing was merged."
+  tdir=$(task_folder "$dir" "$card") || exit 1
+  task_worktrees "$dir" "$tdir" "$card" || die "$TASK_WHY Nothing was merged."
+  ANSWER_SCRATCH=$(mktemp -d) || die "could not make a folder for ${FORGE_NAME}'s answers. Nothing was merged."
+  if ! merge_open "$name" "$card" "$ANSWER_SCRATCH"; then
+    case $MERGE_HOW in
+      refused)
+        die "$card's ${FORGE_PULL}s were not merged, since $FORGE_NAME would not merge every one of them as it stands:$MERGE_WHY
+None was merged, nothing was forced and no auto-merge was turned on."
+        ;;
+      merged)
+        merges_wake
+        die "$card's ${FORGE_PULL}s have merged already, so nothing was merged. ocnus's watch records the merge within a minute."
+        ;;
+      none) die "$card has no $FORGE_PULL to merge: $FORGE_NAME has none on its task's branch. Nothing was merged." ;;
+      *) die "$MERGE_WHY${MERGE_DONE:+. Merged before it:$MERGE_DONE}. Nothing was forced, and no auto-merge was turned on." ;;
+    esac
+  fi
   merges_wake
   say "Every open $FORGE_PULL of $card has merged. ocnus's watch records the merge and finishes the task, within a minute."
 }

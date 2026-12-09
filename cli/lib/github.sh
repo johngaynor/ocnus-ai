@@ -33,9 +33,11 @@
 # pull request is in conflict.
 #
 # `task answer` merges a card's pull requests here too, when the human
-# answers its merge with merge (asks.sh). One call of the same shape asks
+# answers its merge with merge (asks.sh), and so does ocnus's watch, in a
+# space with auto merge on (automerge.sh). One call of the same shape asks
 # what the merge of each needs (github_pulls with merge): whether GitHub
-# would merge it as it stands, the commit at its head, and the method
+# would merge it as it stands, the commit at its head, what its checks came
+# to, whether it goes into its repo's default branch, and the method
 # GitHub's merge button would use for the human in its repo. Then one
 # mutation merges each (github_merge), by that method and only at that
 # commit. The stack pass moves
@@ -123,12 +125,18 @@ github_repo() {
 # $merge, the answer is to github_pulls with merge, and an open pull
 # request's line is open, then what GitHub's mergeStateStatus for it says,
 # the repo's viewerDefaultMergeMethod, the pull request's id, the commit at
-# its head, and its URL: never ready or conflict, which mergeStateStatus says
-# better. The status and the method are in ocnus's words (forge_pulls):
-# CLEAN, and HAS_HOOKS and UNSTABLE, which GitHub merges too, are clean,
-# DIRTY, BLOCKED, BEHIND and DRAFT are dirty, blocked, behind and draft, and
-# any other, as UNKNOWN while GitHub works it out, is unknown. MERGE, SQUASH
-# and REBASE are merge, squash and rebase, and none is merge.
+# its head, what its checks came to, where it goes, and its URL: never ready
+# or conflict, which mergeStateStatus says better. The status and the method
+# are in ocnus's words (forge_pulls): CLEAN, and HAS_HOOKS and UNSTABLE,
+# which GitHub merges too, are clean, DIRTY, BLOCKED, BEHIND and DRAFT are
+# dirty, blocked, behind and draft, and any other, as UNKNOWN while GitHub
+# works it out, is unknown. MERGE, SQUASH and REBASE are merge, squash and
+# rebase, and none is merge. The checks are passed when its
+# statusCheckRollup is SUCCESS, none when it is null, as with no check on its
+# newest commit, and pending for any other, a failure too, and when GitHub
+# gave an error for them. Where it goes is default when its baseRefName is
+# the repo's default branch, and other otherwise, or when either is not
+# given.
 GITHUB_READ='input
   | if (.data | type) != "object" then error("no data") else . end
   | . as $all
@@ -151,7 +159,11 @@ GITHUB_READ='input
           ({"CLEAN": "clean", "HAS_HOOKS": "clean", "UNSTABLE": "clean", "DIRTY": "dirty", "BLOCKED": "blocked",
             "BEHIND": "behind", "DRAFT": "draft"}[$pr.mergeStateStatus // "" | tostring] // "unknown") as $status
           | ($repo.viewerDefaultMergeMethod // "MERGE" | tostring | ascii_downcase) as $method
-          | "open \($status) \($method) \($pr.id // "-") \($pr.headRefOid // "-") \($pr.url)"
+          | (if $unchecked then "pending" elif $pr.statusCheckRollup == null then "none"
+             elif $pr.statusCheckRollup.state == "SUCCESS" then "passed" else "pending" end) as $checks
+          | (if ($pr.baseRefName | type) == "string" and ($repo.defaultBranchRef.name | type) == "string"
+               and $pr.baseRefName == $repo.defaultBranchRef.name then "default" else "other" end) as $base
+          | "open \($status) \($method) \($pr.id // "-") \($pr.headRefOid // "-") \($checks) \($base) \($pr.url)"
         elif $pr.state == "OPEN" and $pr.mergeable == "CONFLICTING" then "conflict \($pr.url)"
         elif $pr.state == "OPEN" and $pr.mergeable == "MERGEABLE" and ($unchecked | not)
           and ($pr.statusCheckRollup == null or $pr.statusCheckRollup.state == "SUCCESS") then "ready \($pr.url)"
@@ -179,13 +191,15 @@ GITHUB_READ='input
 # origin is not on GitHub is not asked about.
 # With merge, it asks what the merge of each branch's newest pull request
 # needs instead, and prints the same lines, but for an open pull request's:
-#   <key> open <status> <method> <id> <head commit> <URL>
+#   <key> open <status> <method> <id> <head commit> <checks> <base> <URL>
 # The status is what GitHub's mergeStateStatus says, whether it would merge
 # it as it stands, in ocnus's words (GITHUB_READ): clean, or why not, dirty
 # for a conflict, blocked for a required check or review, behind, draft, or
 # unknown while GitHub works that out. The method is the repo's
 # viewerDefaultMergeMethod, the one GitHub's merge button would use for the
-# human, in ocnus's words: merge, squash or rebase.
+# human, in ocnus's words: merge, squash or rebase. The checks are passed,
+# none or pending, from its statusCheckRollup, and the base default or
+# other, as GITHUB_READ says.
 #   github_pulls <a folder for gh's answers> [merge]
 github_pulls() {
   local scratch=$1 merge=false sep=$'\x1f' key wt branch keys=() wts=() lines=() asks=() i n
@@ -218,13 +232,15 @@ github_pulls() {
 # github_pulls's line for each, in its lines, reading its wts for the
 # worktree's folder, and FORGE_SIGN_IN and FORGE_CALL_WHY when the call
 # fails as a whole. The second argument is true for github_pulls's call with
-# merge, which asks of each pull request what its merge needs, and of each repo the
-# method GitHub's merge button would use for the human.
+# merge, which asks of each pull request what its merge needs, what its checks
+# came to and the branch it goes into, and of each repo the method GitHub's
+# merge button would use for the human and its default branch.
 #   github_ask <a folder for gh's answers> <true|false> <ask>...
 github_ask() {
   local scratch=$1 merge=$2 sep=$'\x1f' ask i owner name branch n=0 at=() args=() vars='' body='' code=0 why answer line
   local fields='nodes { url state mergeable baseRefName headRefOid statusCheckRollup { state } } } defaultBranchRef { name }'
-  [ "$merge" != true ] || fields='nodes { id url state mergeStateStatus headRefOid } } viewerDefaultMergeMethod'
+  [ "$merge" != true ] ||
+    fields='nodes { id url state mergeStateStatus headRefOid baseRefName statusCheckRollup { state } } } viewerDefaultMergeMethod defaultBranchRef { name }'
   shift 2
   for ask in "$@"; do
     IFS=$sep read -r i owner name branch <<< "$ask"

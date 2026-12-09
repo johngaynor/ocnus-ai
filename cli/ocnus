@@ -43,6 +43,10 @@ Usage:
   ocnus space open <name>               show the space in Herdr
   ocnus space ls [--json]               list spaces and their repos (--json for programs)
   ocnus space team <name> [<team>...]   set the Linear teams whose cards are the space's, or print them
+  ocnus space automerge <name> [on|off|--json]
+                                       turn auto merge on or off in the space, or say whether it
+                                       is on (--json for programs): with it on, ocnus's watch
+                                       merges a card's pull requests once their checks pass
   ocnus dashboard                      show the Dashboard in Herdr: a space of its own, where the
                                        sidebar's panels show every space at once
   ocnus web [--port <port>]            serve a page that lists the questions that wait on you in

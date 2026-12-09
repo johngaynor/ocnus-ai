@@ -305,7 +305,8 @@ misses_kept() {
 
 # The pull request of the card's merge in the repo at $1: the URL in the
 # merge's summary $2, as merge_record (merges.sh) writes it, `Merged on
-# <forge>: <each URL>.`, whose repo is the repo's origin on the forge
+# <forge>: <each URL>.`, or `Merged by ocnus on <forge>: <each URL>.` for a
+# card ocnus merged itself, whose repo is the repo's origin on the forge
 # (forge_repo and forge_pull, in forge.sh), in any case, as GitHub and
 # GitLab take them. It sets MISS_PULL to it, or leaves it empty when there
 # is none, and says why in MISS_WHY.

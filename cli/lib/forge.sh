@@ -122,7 +122,7 @@ forge_repo() { "${FORGE}_repo" "$@"; }
 # into another branch than the default branch, whose head is not in it yet.
 # With merge, it asks what the merge of each needs instead, and an open pull
 # request's line is:
-#   <key> open <status> <method> <id> <head commit> <URL>
+#   <key> open <status> <method> <id> <head commit> <checks> <base> <URL>
 # The status says whether the forge would merge it as it stands: clean, or why
 # not, dirty for a conflict, blocked, as for a required check or review,
 # behind its base branch, draft, or unknown while the forge works it out. The
@@ -130,7 +130,11 @@ forge_repo() { "${FORGE}_repo" "$@"; }
 # repo: merge, squash or rebase on GitHub, and on GitLab squash, where GitLab
 # squashes that merge request when it merges, or project, as GitLab has no
 # method to choose for a merge: the project's own applies. The id and the
-# head commit are what forge_merge takes. A call that fails as a whole fails every line it asked
+# head commit are what forge_merge takes. The checks are passed when there is
+# at least one check on its newest commit and every one passed, none when
+# there is none, and pending otherwise, a failed one too, or when the forge
+# would not say. The base is default when it goes into its repo's default
+# branch, and other otherwise. A call that fails as a whole fails every line it asked
 # about, with why in FORGE_CALL_WHY, and FORGE_SIGN_IN is 1 then when the
 # forge's tool needs signing in. FORGE_SIGN_IN_WITH is the command that
 # signs it in then, when that is not FORGE_LOGIN, as for a GitLab of your

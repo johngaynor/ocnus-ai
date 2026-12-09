@@ -66,6 +66,15 @@
 # merged card was blocking that is ready, and adds each card started, and
 # each one left with why, to the merged row's flags.
 #
+# In a space with auto merge on (automerge.sh), a card whose pull requests
+# are every one open and ready to merge is merged by the watch itself
+# (automerge_card), once each has at least one check on its newest commit,
+# every one passed, goes into its repo's default branch, and the forge would
+# merge it as it stands, while its agent is not at work in its tab and, for a
+# stacked slice, once the merge below is recorded. It names each pull request
+# it merged in merges/<space>/<card>.auto, and the next pass records the
+# merge as merged by ocnus.
+#
 # With stacking on (stack.sh), a pass also runs the stack pass. Before the
 # cards that wait, it starts the slice above each card past its review step
 # that it has not asked Linear about yet (stack_starts), and the watch runs
@@ -138,7 +147,9 @@
 # turn it writes merges/<space>/<card>: on one line, the time, then what it
 # saw (merges_saw). A card's turn also keeps the pull requests it saw in
 # merges/<space>/<card>.pulls, a line each, its state then its URL, for `task
-# asks`, which lists the open ones with the card's question (asks.sh). A pass
+# asks`, which lists the open ones with the card's question (asks.sh). A
+# card the watch merged itself has merges/<space>/<card>.auto, naming each
+# pull request it merged, a line each, for merge_record. A pass
 # that could ask GitHub about none of them leaves the file as the last pass
 # that could wrote it. A pass whose call to GitHub failed as a whole writes
 # merges/.gh: the time, sign-in when gh needs signing in or else failed, then
@@ -466,7 +477,11 @@ merge_finish() {
 }
 
 # Record a card's merge: the human's answer, then pr done with merged next,
-# naming each pull request. Both go in one transaction,
+# naming each pull request. When the card's .auto file names every one of
+# them, the watch merged them itself, in a space with auto merge on
+# (automerge.sh): the answer is then automerge_answer's, merged by ocnus on
+# <forge> once its checks passed, and the summary says Merged by ocnus on
+# <forge>, and the file goes. Both go in one transaction,
 # and only while the card's latest row is still pr needs-human. Then the
 # card moves to Done in Linear, or where its team's map puts it at merged,
 # and with archiving on what is closed is archived (merge_linear), and what
@@ -480,15 +495,22 @@ merge_finish() {
 # when it recorded nothing.
 #   merge_record <space> <card ID, in upper case> <each pull request's URL, a space between>
 merge_record() {
-  local space=$1 card=$2 urls=$3 at s c summary id notes line kept='' chain
+  local space=$1 card=$2 urls=$3 at s c answer summary id notes line kept='' chain
   at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   s=$(sql_str "$space") c=$(sql_str "$card")
+  answer=$(merges_answer)
   summary="Merged on $FORGE_NAME: ${urls// /, }. Recorded by ocnus's watch."
+  # A card the watch merged itself, every pull request of it, in a space with
+  # auto merge on, is merged by ocnus.
+  if automerge_merged "$space" "$card" "$urls"; then
+    answer=$(automerge_answer)
+    summary="Merged by ocnus on $FORGE_NAME: ${urls// /, }. Recorded by ocnus's watch."
+  fi
   # -bail: a statement that fails ends the run, so that the transaction is
   # rolled back rather than going on without it.
   id=$(store -bail "$STORE" "begin immediate;
     insert into handoffs (at, space, card, step, status, answer)
-      select $(sql_str "$at"), $s, $c, 'pr', 'answered', $(sql_str "$(merges_answer)")
+      select $(sql_str "$at"), $s, $c, 'pr', 'answered', $(sql_str "$answer")
       where (select step || ' ' || status from handoffs where space = $s and card = $c
         order by id desc limit 1) = 'pr needs-human';
     insert into handoffs (at, space, card, step, status, next, summary)
@@ -497,6 +519,7 @@ merge_record() {
     select case when changes() = 1 then last_insert_rowid() else '' end;
     commit;") || return 1
   case $id in '' | *[!0-9]*) return 1 ;; esac
+  rm -f "$(auto_file "$space" "$card")"
   say "$card in '$space': every $FORGE_PULL has merged, so the merge is recorded"
   notes=$(merge_linear "$space" "$card" 2>&1)
   [ -z "$notes" ] || printf '%s\n' "$notes"
@@ -559,8 +582,8 @@ woke_keep() {
   if [ -n "$kept" ]; then printf '%s' "$kept" > "$woke"; else woke_forget "$woke"; fi
 }
 
-# Remove the .woke file, the .pulls file, and the file of what the watch
-# saw, of each card that no longer waits on its merge. With none waiting,
+# Remove the .woke file, the .pulls file, the .auto file, and the file of
+# what the watch saw, of each card that no longer waits on its merge. With none waiting,
 # .alive and .gh go too, as the watch ends then, but while a stack is open,
 # when its pass writes .alive again and asks GitHub only about the branches
 # below the open stacks; then each folder left with nothing in it goes.
@@ -574,6 +597,7 @@ merges_tidy() {
     case $card in
       *.woke) card=${card%.woke} ;;
       *.pulls) card=${card%.pulls} ;;
+      *.auto) card=${card%.auto} ;;
       *.*) continue ;;
     esac
     space=${f%/*} space=${space##*/}
@@ -1025,8 +1049,9 @@ merges_pulls() {
 
 # One card's turn in a pass, once GitHub has been asked about every card:
 # record its merge when every pull request has merged and its agent is not
-# busy, wake its agent when one is closed or in conflict, or leave it for a
-# later pass. A stacked card whose slice below has merged is the stack
+# busy, wake its agent when one is closed or in conflict, merge them when
+# every one is ready and its space has auto merge on (automerge_card, in
+# automerge.sh), or leave it for a later pass. A stacked card whose slice below has merged is the stack
 # pass's (stack_move, in stack.sh): it moves its pull requests onto the
 # default branch, or wakes its agent to, and the card is left for the next
 # pass, but for a pull request closed. So is a conflict of a stacked card
@@ -1059,6 +1084,12 @@ merges_check() {
   fi
   if [ "$CHECK_CLOSED" -gt 0 ] || [ "$CHECK_CONFLICT" -gt 0 ]; then
     merge_wake_agent "$space" "$card" "$scratch/check" "$woke"
+    return 0
+  fi
+  # Every pull request open and ready: in a space with auto merge on, the
+  # watch merges them itself, and the next pass records the merge.
+  if [ "$MERGES_SAW" = ready ]; then
+    automerge_card "$space" "$dir" "$card" "$scratch"
     return 0
   fi
   [ "$CHECK_OPEN" = 0 ] && [ "$CHECK_CLOSED" = 0 ] && [ "$CHECK_CONFLICT" = 0 ] &&

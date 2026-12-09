@@ -18,6 +18,7 @@ Each space is a folder there:
 | `SPACE.md` | What the space is and what belongs in each repo. |
 | `repos` | One repo path per line. |
 | `teams` | The keys of the space's Linear teams, one per line, `#` for comments. |
+| `automerge` | `on` while ocnus merges the space's cards' pull requests once their checks pass. |
 | `links/` | Generated: a link to each repo, named after its folder. |
 | `tasks/` | One folder per task, holding a worktree of each repo the task works on. |
 | `CLAUDE.md`, `AGENTS.md` | Generated: links to `SPACE.md`, so an agent started in the space reads it. |
@@ -26,6 +27,8 @@ Each space is a folder there:
 - `repos`: `ocnus space add` writes it; you can edit it.
 - `teams`: `ocnus space team` writes it; you can edit it.
   See [Seeing a space's cards](../herdr/guide/seeing-a-spaces-cards.md).
+- `automerge`: `ocnus space automerge` writes it and removes it.
+  See [Tasks: auto merge](tasks/auto-merge.md).
 - `tasks/`: See [Tasks](tasks/overview.md), and [Tasks: targets and branches](tasks/targets-and-branches.md) for which repos a task works on.
 
 - **Make one:** `ocnus space new <name>`, then `ocnus space add <name> <path>` for each repo.

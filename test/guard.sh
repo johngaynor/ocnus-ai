@@ -80,6 +80,10 @@ case_guard_refuses_space_changes() {
   refused space add demo "$HOME/Dev/web"
   refused space open demo
   refused space team demo XYZ
+  refused space automerge demo on
+  refused space automerge demo off
+  refused space automerge demo on --json
+  refused space automerge --json
   refused dashboard
 }
 
@@ -461,6 +465,8 @@ TEAM_CARDS='{"data":{
 # Every command that only reads, one to a line.
 READS='help
 status
+space automerge demo
+space automerge demo --json
 space ls
 space ls --json
 space team demo
@@ -701,9 +707,14 @@ case_guard_runs_the_space_reads() {
   [ ! -s "$TMP/err" ] || fail "space ls said something on stderr: $(cat "$TMP/err")"
   out=$("$E" space team demo 2>"$TMP/err") || fail "space team exited non-zero: $(cat "$TMP/err")"
   [ "$out" = ABC ] || fail "space team printed: $out"
+  out=$("$E" space automerge demo 2>"$TMP/err") || fail "space automerge exited non-zero: $(cat "$TMP/err")"
+  case $out in *"Auto merge is off in 'demo'"*) ;; *) fail "space automerge printed: $out" ;; esac
+  out=$("$E" space automerge demo --json 2>"$TMP/err") || fail "space automerge --json exited non-zero: $(cat "$TMP/err")"
+  [ "$(jq -c .automerge <<< "$out" 2>&1)" = false ] || fail "space automerge --json printed: $out"
   [ "$(machine_snapshot)" = "$before" ] || fail "the reads changed the machine"
   [ ! -s "$TMP/herdr-calls.log" ] || fail "a read called Herdr: $(cat "$TMP/herdr-calls.log")"
   refused space new other
+  refused space automerge demo on
 }
 
 # `pr check`, `pr view` and `pr diff` only read, from GitHub and from the

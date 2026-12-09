@@ -811,14 +811,93 @@ case_space_team_unknown_space() {
   [ ! -e "$P/nope" ] || fail "made the space"
 }
 
+# --- a space's auto merge ---------------------------------------------------
+
+# `space automerge <name>` says whether auto merge is on in the space, in a
+# sentence or, with --json, as one line of JSON. A space that has never set
+# it has it off, with no file.
+case_space_automerge_is_off_in_a_new_space() {
+  "$E" space new demo >/dev/null
+  local out
+  out=$("$E" space automerge demo 2>&1) || fail "space automerge exited non-zero: $out"
+  case $out in *"Auto merge is off in 'demo'"*"ocnus space automerge demo on"*) ;;
+    *) fail "did not say auto merge is off, and how to turn it on: $out" ;; esac
+  out=$("$E" space automerge demo --json 2>&1) || fail "space automerge --json exited non-zero: $out"
+  [ "$(jq -c . <<< "$out" 2>&1)" = "{\"space\":\"demo\",\"automerge\":false,\"file\":\"$(cd -P "$P/demo" && pwd)/automerge\"}" ] ||
+    fail "--json printed: $out"
+  [ ! -e "$P/demo/automerge" ] || fail "reading it wrote a file: $(cat "$P/demo/automerge")"
+}
+
+# on writes the space's automerge file, holding on, and says so; --json then
+# says it is on. off removes the file, and says so. Another space is left as
+# it is.
+case_space_automerge_turns_on_and_off() {
+  "$E" space new demo >/dev/null
+  "$E" space new other >/dev/null
+  local out
+  out=$("$E" space automerge demo on 2>&1) || fail "turning it on exited non-zero: $out"
+  case $out in *"Auto merge is on in 'demo'"*) ;; *) fail "did not say it is on: $out" ;; esac
+  [ "$(cat "$P/demo/automerge" 2>&1)" = on ] || fail "the automerge file holds: $(cat "$P/demo/automerge" 2>&1)"
+  out=$("$E" space automerge demo --json 2>&1) || fail "--json exited non-zero: $out"
+  [ "$(jq -c .automerge <<< "$out" 2>&1)" = true ] || fail "--json does not say it is on: $out"
+  out=$("$E" space automerge demo 2>&1) || fail "saying it exited non-zero: $out"
+  case $out in *"Auto merge is on in 'demo'"*) ;; *) fail "did not say it is on: $out" ;; esac
+  [ ! -e "$P/other/automerge" ] || fail "turned it on in another space too"
+  out=$("$E" space automerge demo on 2>&1) || fail "turning it on twice exited non-zero: $out"
+  out=$("$E" space automerge demo off 2>&1) || fail "turning it off exited non-zero: $out"
+  case $out in *"Auto merge is off in 'demo'"*) ;; *) fail "did not say it is off: $out" ;; esac
+  [ ! -e "$P/demo/automerge" ] || fail "turning it off left the file: $(cat "$P/demo/automerge")"
+  out=$("$E" space automerge demo off 2>&1) || fail "turning it off twice exited non-zero: $out"
+  out=$("$E" space automerge demo --json 2>&1) || fail "--json exited non-zero: $out"
+  [ "$(jq -c .automerge <<< "$out" 2>&1)" = false ] || fail "--json does not say it is off: $out"
+}
+
+# The file is the human's to edit: on, with blanks or a line break after it,
+# is on, and anything else is off.
+case_space_automerge_reads_a_hand_edited_file() {
+  "$E" space new demo >/dev/null
+  local text out
+  for text in 'on' ' on ' $'on\r' $'on\n\n'; do
+    printf '%s\n' "$text" > "$P/demo/automerge"
+    out=$("$E" space automerge demo --json 2>&1) || fail "--json exited non-zero: $out"
+    [ "$(jq -c .automerge <<< "$out" 2>&1)" = true ] || fail "'$text' is not read as on: $out"
+  done
+  for text in 'off' 'yes' 'ON' ''; do
+    printf '%s\n' "$text" > "$P/demo/automerge"
+    out=$("$E" space automerge demo --json 2>&1) || fail "--json exited non-zero: $out"
+    [ "$(jq -c .automerge <<< "$out" 2>&1)" = false ] || fail "'$text' is not read as off: $out"
+  done
+}
+
+# A space that does not exist is refused, and so is any word but on, off or
+# --json, or one word too many: nothing is written, and on is left on.
+case_space_automerge_refuses_what_it_does_not_take() {
+  "$E" space new demo >/dev/null
+  local out args
+  out=$("$E" space automerge nope on 2>&1) && fail "turned it on in a space that does not exist: $out"
+  case $out in *"no space called 'nope'"*) ;; *) fail "did not say there is no such space: $out" ;; esac
+  [ ! -e "$P/nope" ] || fail "made the space"
+  out=$("$E" space automerge 2>&1) && fail "exited zero with no space: $out"
+  for args in 'demo yes' 'demo ON' 'demo on off' 'demo --json on'; do
+    # shellcheck disable=SC2086
+    out=$("$E" space automerge $args 2>&1) && fail "space automerge $args exited zero: $out"
+    case $out in *'usage: ocnus space automerge <name> [on|off|--json]'*) ;;
+      *) fail "space automerge $args did not give the usage: $out" ;; esac
+    [ ! -e "$P/demo/automerge" ] || fail "space automerge $args wrote a file: $(cat "$P/demo/automerge")"
+  done
+  "$E" space automerge demo on >/dev/null
+  out=$("$E" space automerge demo of 2>&1) && fail "space automerge demo of exited zero: $out"
+  [ "$(cat "$P/demo/automerge" 2>&1)" = on ] || fail "a word it refused changed the file: $(cat "$P/demo/automerge" 2>&1)"
+}
+
 # --- the help ---------------------------------------------------------------
 
-# It lists the five space commands, and none under the old name.
+# It lists the six space commands, and none under the old name.
 case_help_lists_space_commands() {
   local out sub
   out=$("$E" help) || fail "help exited non-zero"
   # No pipe: grep -q stops at its match, and under pipefail the cut pipe fails the case.
-  for sub in new add open ls team; do
+  for sub in new add open ls team automerge; do
     grep -qE "^  ocnus space $sub( |\$)" <<<"$out" || fail "help does not list: ocnus space $sub"
   done
   ! grep -E '^ *ocnus project( |$)' <<<"$out" >"$TMP/old" ||

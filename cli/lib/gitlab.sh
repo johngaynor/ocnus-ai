@@ -64,10 +64,12 @@
 # (gitlab_close).
 #
 # `task answer` merges a card's merge requests here, when the human answers
-# its merge with merge (asks.sh). One call a host, of the watch's shape,
-# asks what the merge of each needs (gitlab_pulls with merge): whether
-# GitLab would merge it as it stands, its detailedMergeStatus, the commit at
-# its head, and whether GitLab squashes it when it merges. Then the
+# its merge with merge (asks.sh), and so does ocnus's watch, in a space with
+# auto merge on (automerge.sh). One call a host, of the watch's shape, asks
+# what the merge of each needs (gitlab_pulls with merge): whether GitLab
+# would merge it as it stands, its detailedMergeStatus, the commit at its
+# head, its head pipeline, whether it goes into the project's default branch,
+# and whether GitLab squashes it when it merges. Then the
 # mergeRequestAccept mutation merges each (gitlab_merge), only at that
 # commit, by the project's own merge method, with that squash, and waits
 # for GitLab to say it merged, as GitLab from 16.5 merges in the background.
@@ -116,6 +118,11 @@ GITLAB_MIN_VERSION=15.6
 # the query, so 15 fit (LAB-378's Notes, N5). More are asked about in calls
 # of this many.
 GITLAB_BATCH=15
+# The most worktrees one call with merge asks about. It asks of each merge
+# request one field more than the watch's call, and detailedMergeStatus,
+# which GitLab may count more for, so it asks of 13 a call, under the cap at
+# up to 18 a project.
+GITLAB_MERGE_BATCH=13
 
 # Whether glab is on the PATH (forge_cli).
 #   gitlab_cli
@@ -269,8 +276,9 @@ gitlab_said() {
 # With $merge, the answer is to gitlab_pulls with merge, and a merged merge
 # request is merged whatever branch it went into. An open one's line, opened
 # or locked, is open, then what its merge needs, in ocnus's words
-# (forge_pulls): its status, from detailedMergeStatus, the method, its iid
-# and the commit at its head, diffHeadSha, then its URL. MERGEABLE is clean;
+# (forge_pulls): its status, from detailedMergeStatus, the method, its iid,
+# the commit at its head, diffHeadSha, what its checks came to, where it
+# goes, then its URL. MERGEABLE is clean;
 # CONFLICT is dirty, and so is BROKEN_STATUS, which GitLab 15.6 to 16.0,
 # having no CONFLICT, give for a conflict; NEED_REBASE is behind;
 # DRAFT_STATUS is draft; UNCHECKED, CHECKING, PREPARING and
@@ -279,7 +287,12 @@ gitlab_said() {
 # CI_MUST_PASS, NOT_APPROVED or BLOCKED_STATUS, is blocked. The method is
 # squash when GitLab squashes it when it merges, squashOnMerge, and project
 # otherwise, as GitLab has no method to choose for a merge: the project's
-# own applies, a merge commit, semi-linear or fast-forward.
+# own applies, a merge commit, semi-linear or fast-forward. The checks are
+# passed when its head pipeline is SUCCESS, none when it has no head
+# pipeline, as with no check on its newest commit, and pending for any
+# other, a failed one too. Where it goes is default when its targetBranch is
+# the project's default branch, rootRef, and other otherwise, or when either
+# is not given.
 GITLAB_READ='input
   | if (.data | type) != "object" then error("no data") else . end
   | . as $all
@@ -303,7 +316,11 @@ GITLAB_READ='input
              "DRAFT_STATUS": "draft", "UNCHECKED": "unknown", "CHECKING": "unknown", "PREPARING": "unknown",
              "APPROVALS_SYNCING": "unknown"}[$mr.detailedMergeStatus | tostring] // "blocked" end) as $status
           | (if $mr.squashOnMerge == true then "squash" else "project" end) as $method
-          | "open \($status) \($method) \($mr.iid // "-") \($mr.diffHeadSha // "-") \($mr.webUrl)"
+          | (if $mr.headPipeline == null then "none" elif $mr.headPipeline.status == "SUCCESS" then "passed"
+             else "pending" end) as $checks
+          | (if ($root | type) == "string" and ($mr.targetBranch | type) == "string" and $mr.targetBranch == $root
+             then "default" else "other" end) as $base
+          | "open \($status) \($method) \($mr.iid // "-") \($mr.diffHeadSha // "-") \($checks) \($base) \($mr.webUrl)"
         elif $mr.state == "opened" and $mr.conflicts == true then "conflict \($mr.webUrl)"
         elif $mr.state == "opened" and $mr.mergeStatusEnum == "CAN_BE_MERGED"
           and ($mr.headPipeline == null or $mr.headPipeline.status == "SUCCESS") then "ready \($mr.webUrl)"
@@ -337,14 +354,17 @@ GITLAB_READ='input
 # With merge, it asks what the merge of each branch's newest merge request
 # needs instead, in calls of the same shape, and prints the same lines, but
 # for an open merge request's:
-#   <key> open <status> <method> <iid> <head commit> <URL>
+#   <key> open <status> <method> <iid> <head commit> <checks> <base> <URL>
 # as GITLAB_READ says with $merge: the status is clean, dirty, blocked,
-# behind, draft or unknown, from what GitLab's detailedMergeStatus says, and
-# the method squash or project.
+# behind, draft or unknown, from what GitLab's detailedMergeStatus says, the
+# method squash or project, the checks passed, none or pending, from its head
+# pipeline, and the base default or other. These calls ask of
+# GITLAB_MERGE_BATCH projects at most.
 #   gitlab_pulls <a folder for glab's answers> [merge]
 gitlab_pulls() {
   local scratch=$1 merge=false sep=$'\x1f' key wt branch keys=() wts=() lines=() asks=() hosts=() mine=() ask host on i n
-  [ "${2:-}" != merge ] || merge=true
+  local batch=$GITLAB_BATCH
+  [ "${2:-}" != merge ] || merge=true batch=$GITLAB_MERGE_BATCH
   FORGE_SIGN_IN=0 FORGE_CALL_WHY='' FORGE_SIGN_IN_WITH=''
   while IFS=$sep read -r key wt branch; do
     [ -n "$key" ] || continue
@@ -364,15 +384,15 @@ gitlab_pulls() {
   done
   [ "${#keys[@]}" -gt 0 ] || return 0
   # Each host's asks, in the order its first worktree came in, in calls of
-  # GITLAB_BATCH.
+  # GITLAB_BATCH, or of GITLAB_MERGE_BATCH with merge.
   for host in ${hosts[@]+"${hosts[@]}"}; do
     mine=()
     for ask in "${asks[@]}"; do
       IFS=$sep read -r i on _ <<< "$ask"
       if [ "$on" = "$host" ]; then mine+=("$ask"); fi
     done
-    for ((n = 0; n < ${#mine[@]}; n += GITLAB_BATCH)); do
-      gitlab_ask "$scratch" "$host" "$merge" "${mine[@]:n:GITLAB_BATCH}"
+    for ((n = 0; n < ${#mine[@]}; n += batch)); do
+      gitlab_ask "$scratch" "$host" "$merge" "${mine[@]:n:batch}"
     done
   done
   for ((i = 0; i < ${#keys[@]}; i++)); do
@@ -399,7 +419,8 @@ gitlab_ask() {
   local scratch=$1 host=$2 merge=$3 sep=$'\x1f' ask i path branch n=0 at=() paths=() args=() vars='' body='' code=0
   local why answer line login=''
   local fields='nodes { webUrl state conflicts mergeStatusEnum diffHeadSha targetBranch headPipeline { status } } } repository { rootRef }'
-  [ "$merge" != true ] || fields='nodes { iid webUrl state detailedMergeStatus diffHeadSha squashOnMerge } }'
+  [ "$merge" != true ] ||
+    fields='nodes { iid webUrl state detailedMergeStatus diffHeadSha squashOnMerge targetBranch headPipeline { status } } } repository { rootRef }'
   shift 3
   for ask in "$@"; do
     IFS=$sep read -r i _ path branch <<< "$ask"
