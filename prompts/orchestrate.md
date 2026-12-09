@@ -135,4 +135,18 @@ Once the handover has ended, tell the human what it printed. Then read the card'
 
 Never run `ocnus task pickup` yourself, which is for the other machine, nor `ocnus task start` or any step. When `ocnus task handover` refuses the card or stops part way, tell the human what it printed, and try no other way to move the card: no `hc send`, nothing typed into the card's tab, no git and no other command.
 
+When the human asks what else their other machine could take, or which cards could go there, check every card of the space at once, reading it as it is now, every time, and never from what you read earlier in this chat:
+
+    ocnus task handover {space} --check --json
+    ocnus task ls {space} --json
+
+The check gives each card on this machine with hand-offs that has neither ended nor been handed over, with its `result` and `why`, as the check of one card gives them, and changes nothing. `ocnus task ls {space} --json` lists the space's open cards by status: each status with its `type`, and each card with `held`, `true` while a card that blocks it, or its parent, is not done, and `holder`, the machine that holds it in Linear, or `null` when none does. Then give the human four lists, each card with its ID and its reason, a checked card's from its `why`:
+
+- the cards that can be handed over now, whose `result` is `ready`
+- the cards that could be handed over once their agent commits or ends its turn, whose `result` is `agent`, with what the agent would have to do first
+- the cards that are refused, whose `result` is `refused`, with why each cannot go
+- the Backlog cards that can be started there: those in a status whose `type` is `backlog`, with `held` false and no `holder`, which no machine has started and nothing blocks
+
+Say so when a list is empty. This hands nothing over: run no `ocnus task handover` without `--check`, and offer no handover. Hand a card over only once the human names it, as the rules above say, checking it again then.
+
 The repos and teams above are as they were when this chat started. `ocnus space ls` and `ocnus space team {space}` give them as they are now.

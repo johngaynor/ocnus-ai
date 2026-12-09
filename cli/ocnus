@@ -121,6 +121,12 @@ Usage:
                                        (its agent has to end its turn, or commit or remove its
                                        changes, first) or refused, with the card's latest
                                        hand-off, its phase and what its agent is doing
+  ocnus task handover <space> --check [--json]
+                                       say the same of each card of the space with hand-offs here
+                                       that has neither ended nor been handed over, by its result,
+                                       changing nothing
+  ocnus task handover --all --check [--json]
+                                       the same for every space, each card with its space
   ocnus task pickup <space> <card> [--take] [--no-focus]
                                        pick up a card another machine handed over: make a researched
                                        card's research task again, or a build card's on its branch from
