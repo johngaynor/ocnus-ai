@@ -245,15 +245,16 @@ core_terminals() {
 # blocked one gives (permission, question or auth, or nothing), and $4 what
 # is in its foreground: agent, a program other than its shell (the default),
 # or shell, its own shell, as when the agent has exited or never started. A
-# status changed 125 seconds ago. Its labels are the ones core_terminals
-# gave it, or none.
+# status changed $5 seconds ago, or 125 when it is not given. Its labels are
+# the ones core_terminals gave it, or none.
+#   hc_term <terminal> <status> [<kind>] [<foreground>] [<seconds ago>]
 hc_term() {
-  local t=$1 state=$2 kind=${3:-} fg=${4:-agent} status=null ms=null fgpid=4201 labels='{}'
+  local t=$1 state=$2 kind=${3:-} fg=${4:-agent} ago=${5:-125} status=null ms=null fgpid=4201 labels='{}'
   [ "$fg" = agent ] || fgpid=4200
   if [ "$state" != none ]; then
     status=$(jq -cn --arg s "$state" --arg k "$kind" \
       '{app: "claude-code", state: $s} + (if $k == "" then {} else {kind: $k} end)')
-    ms=$(( ($(date +%s) - 125) * 1000 ))
+    ms=$(( ($(date +%s) - ago) * 1000 ))
   fi
   [ ! -f "$TMP/hc-ls.json" ] ||
     labels=$(jq -c --arg t "$t" 'first(.terminals[]? | select(.address == $t) | .labels) // {}' "$TMP/hc-ls.json")
