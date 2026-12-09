@@ -13,8 +13,19 @@ fail() { printf 'FAIL: %s: %s\n' "$case_name" "$*"; failures=$((failures + 1)); 
 setup() {
   # The case before may have left a PATH inside its own folder, now removed.
   export PATH=/usr/bin:/bin
-  TMP=$(mktemp -d)
-  TMP=$(cd -P "$TMP" && pwd)
+  # The case's folder goes in its run's folder, which the run removes however
+  # it ends, so that a case that is killed leaves nothing behind (test/run.sh).
+  # A case run with no run's folder named makes it where a bare mktemp -d
+  # does. A folder it cannot make stops the case before it does anything,
+  # rather than have it work, and remove what it made, wherever it happens to
+  # be.
+  if [ -n "${OCNUS_TEST_RUN_DIR:-}" ]; then
+    TMP=$(mktemp -d "$OCNUS_TEST_RUN_DIR/case.XXXXXX")
+  else
+    TMP=$(mktemp -d)
+  fi || TMP=
+  [ -n "$TMP" ] && TMP=$(cd -P "$TMP" && pwd) && [ -n "$TMP" ] ||
+    { fail "could not make the case's folder"; exit 1; }
   REPO=$TMP/repo
   export HOME=$TMP/home
   unset HERDR_APP_HOME
@@ -55,8 +66,9 @@ setup() {
   SK=$HOME/.claude/skills
   AG=$HOME/.claude/agents
   # Nor may the file the run writes each case's times to (OCNUS_TEST_TIMES
-  # in test/run.sh), or a run the case starts would write to it too.
-  unset OCNUS_HOME OCNUS_TEST_TIMES
+  # in test/run.sh), or a run the case starts would write to it too, nor the
+  # run's folder (OCNUS_TEST_RUN_DIR), which the case's folder is in.
+  unset OCNUS_HOME OCNUS_TEST_TIMES OCNUS_TEST_RUN_DIR
   P=$HOME/.config/ocnus/spaces
   mkdir -p "$APP/mods" "$APP/layouts" "$TMP/bin"
   # Stub herdr-app: logs calls, and the environment each one sees in

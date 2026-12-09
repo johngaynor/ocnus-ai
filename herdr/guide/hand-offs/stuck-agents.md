@@ -41,7 +41,7 @@
   A card's own log ends with `now:` and the same.
   `--json` gives each card an `agent`: null, or its `state` (`blocked`, `error`, `stopped`, `not running`, `busy`, still working since it asked, `closed`, `conflict`, `unwatched` or `asked`, the watch's question), its `kind` (`permission`, `question`, `auth` or null), its `tab` (null when closed, and for `asked`, which has no agent), its `label`, `for`, `seconds` and `pulls`: the URLs of the pull requests its label names, an empty list for any state but `closed` and `conflict`.
   The card's own `state`, `for` and `seconds` keep their meaning.
-  With no card, `--json` gives `counts` too, beside `cards`: the eight steps in order, each with its `step`, its `count`, how many cards stand on it, its `marks`, one for each of those cards (`stuck`, `needs-human`, `ready` or `working`, most urgent first, and none at `start`), and its `text`, the count as the Step counts section shows it, such as `2 held` at `start` (see [The Step counts section](../mods/step-counts.md#the-step-counts-section)).
+  With no card, `--json` gives `counts` too, beside `cards`: the nine steps in order, from `research` to `pr`, each with its `step`, its `count`, how many cards stand on it, its `marks`, one for each of those cards (`stuck`, `needs-human`, `ready` or `working`, most urgent first, and none at `start`), and its `text`, the count as the Step counts section shows it, such as `2 held` at `start` (see [The Step counts section](../mods/step-counts.md#the-step-counts-section)).
   Each of its `cards` has what the card list shows of it too (see [The card list](../mods/card-list.md#the-card-list)):
 
   | Key | What it is |
@@ -58,7 +58,7 @@
   | `outdated` | `true` while an agent is in the tab the card's agent is looked for in, `working`, `blocked`, `idle`, `done` or with an `error`, and the session of the card's phase started before its phase's profile last changed, so that its row in the card list names `ocnus task restart` (see [Tasks: `task log`](../../../guide/tasks/task-log.md)) |
 
   - `stand`: `null` once its pull requests have merged, or once you have closed the card before it was built, a research card or one closed during its write-up (see [Hand-offs: cards closed before they are built](closed-cards.md)).
-    A research card stands on `research`, which is none of the eight steps, so it is in no count.
+    A card at its research step stands on `research`, the first of the steps, and is counted there.
   - `running`: At `start`, the card is approved, and it is running only while its write-up agent is working, blocked or has hit an error.
     `false` with no tab to look in.
     A research card is running while its write-up tab is open, until the card is closed.
