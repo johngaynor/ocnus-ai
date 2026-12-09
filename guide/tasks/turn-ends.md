@@ -46,6 +46,7 @@ Anything else is a turn that goes on, which is waited on as before:
   The card list shows such a card as Stuck once it still reads as working 10 minutes after its agent asked (see [Hand-offs](../../herdr/guide/hand-offs/stuck-agents.md)).
 - The shell itself.
   The hooks only tell that the turn has ended, and stop nothing.
+  Once the session is put away, `task close` stops the shell (see [Tasks: `task close`](task-close.md)).
 
 The hooks need `perl`, which macOS ships.
 On a machine without it, an agent starts without the hooks, and a close waits on it as before.

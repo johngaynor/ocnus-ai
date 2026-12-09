@@ -393,17 +393,19 @@ finish_demo() {
 # its own shell back in the foreground with no status, as once the agent has
 # exited, or program for another program that reports none. With $3,
 # after-wait or after-send, it is what hc says once `hc wait` or `hc send`
-# has been run for the terminal (stub_core).
+# has been run for the terminal (stub_core). Its pids are ones no machine
+# gives, as hc_term's are, so that `task close` finds no process under the
+# agent (close_procs), and stops nothing on the machine running the tests.
 close_term() {
-  local t=$1 state=$2 file=$TMP/hc-get-$1.json status=null fgpid=4201 labels
+  local t=$1 state=$2 file=$TMP/hc-get-$1.json status=null fgpid=9904201 labels
   [ -z "${3:-}" ] || file=$TMP/hc-get-$1.$3.json
   case $state in
-    shell) fgpid=4200 ;;
+    shell) fgpid=9904200 ;;
     program) ;;
     *) status="{\"app\":\"claude-code\",\"state\":\"$state\"}" ;;
   esac
   labels=$(jq -c --arg t "$t" 'first(.terminals[]? | select(.address == $t) | .labels) // {}' "$TMP/hc-ls.json")
-  printf '{"address":"%s","pid":4200,"state":"live","argv":["/bin/zsh","-lic","\\"$@\\"; exec \\"$0\\" -li"],"labels":%s,"foreground":{"pid":%s,"name":"2.1.332"},"status":%s,"status_ms":null}\n' \
+  printf '{"address":"%s","pid":9904200,"state":"live","argv":["/bin/zsh","-lic","\\"$@\\"; exec \\"$0\\" -li"],"labels":%s,"foreground":{"pid":%s,"name":"2.1.332"},"status":%s,"status_ms":null}\n' \
     "$t" "$labels" "$fgpid" "$status" > "$file"
 }
 
