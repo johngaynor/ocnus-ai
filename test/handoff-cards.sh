@@ -596,6 +596,31 @@ case_log_gives_each_card_its_word() {
   herdr_tabs 1:t5;               word_is 'failed, its tab closed' 'Stuck stuck 0'
 }
 
+# A card still waiting on its agent's question, whose tab has read as
+# working for 10 minutes since the agent asked, is Stuck, marked stuck in the
+# counts too, and its row has Close. Under 10 minutes it is Asking, as an
+# agent working on after its question always was, and so is one whose tab
+# has read as working for under 10 minutes, in a turn that started after the
+# question. Once answered it is Working.
+case_log_words_an_agent_still_working_since_it_asked() {
+  planning
+  stub_hc_status
+  herdr_tabs ABC-122:t1
+  hc_term t1 working '' agent 900
+  asks_at 2026-01-01T10:02:00Z plan 'show them | hide them'
+  latest_ago 540;                word_is 'asked 9 minutes ago, its agent working' 'Asking needs-human 1'
+  counts_are 'asked 9 minutes ago, its agent working' 'plan 1 [needs-human]'
+  can_close 'asked 9 minutes ago, its agent working' false
+  latest_ago 660;                word_is 'asked 11 minutes ago, its agent working' 'Stuck stuck 0'
+  j_is "$CARD | .agent.state" busy
+  counts_are 'asked 11 minutes ago, its agent working' 'plan 1 [stuck]'
+  can_close 'asked 11 minutes ago, its agent working' true
+  hc_term t1 working;            word_is 'asked 11 minutes ago, a turn under way for 2 minutes' 'Asking needs-human 1'
+  can_close 'asked 11 minutes ago, a turn under way for 2 minutes' false
+  put 2026-01-01T10:03:00Z plan answered '' 'show them'
+  latest_ago 60;                 word_is 'answered, its agent working' 'Working working 3'
+}
+
 # Pull requests that wait on the human have the word Merge?, and need 2:
 # marked needs-human, and ready once ocnus's watch says they are ready to
 # merge, as the counts mark it. That holds with the task's tab closed or its

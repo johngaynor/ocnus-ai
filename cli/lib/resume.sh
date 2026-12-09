@@ -452,6 +452,9 @@ task_resume() {
     return
   fi
 
+  # A card another machine has taken since is that machine's now: it is
+  # recorded as handed over here, and nothing is resumed (linear-holder.sh).
+  holder_check "$name" "$card" || die "$HOLDER_WHY Nothing was resumed."
   # What needs no Herdr is checked before herdr-core is asked anything.
   resume_pick "$name" "$card" "$dir"
   command -v "$HARNESS" >/dev/null 2>&1 ||
