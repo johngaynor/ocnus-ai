@@ -7,6 +7,8 @@ ocnus tests          # say which is set (--json for programs)
 ocnus tests queue    # have test runs go one at a time
 ocnus tests share    # have them share the processors again
 ocnus tests ls       # list the test runs going, and how each uses the processors (--json for programs)
+ocnus tests fast     # list the cards on the fast track (--json for programs)
+ocnus tests fast <card> on    # put a card on the fast track; off takes it off
 ```
 
 - **They share until you choose otherwise.**
@@ -22,6 +24,18 @@ ocnus tests ls       # list the test runs going, and how each uses the processor
   A run that starts while another is going prints that it is waiting, and how many runs are ahead of it, again each time that number changes, and starts no case until none that started before it is going.
   Then it takes the processors as a run that shares does, so that alone it has them all.
   Runs that wait start in the order they started, and a run with `OCNUS_TEST_JOBS` set waits its turn too, then runs that many cases at a time.
+- **The fast track lets a small fix skip the queue.**
+  When one fix unblocks other cards, such as a fix to a flaky test, put its card on the fast track with `ocnus tests fast <card> on`, and take it off with `off`.
+  With `queue`, a run started in that card's task, in a worktree there or in the folder itself, that names areas, as `npm test -- runner` does, says it is on the fast track and starts at once, however many runs are ahead of it.
+  It takes the processors as a run that shares does, beside the run that has its turn, which carries on without stopping and takes no new processor past its share, so the fast run's first case starts as soon as one of that run's cases ends.
+  The runs waiting keep their order, and a run that starts after it waits for it, as for any run ahead.
+  A run of the whole suite, which names no area, still waits its turn, even for a card on the fast track, and so does every run of a card that is not on it.
+  With `share` there is no queue to skip, so a card on the fast track changes nothing.
+- **Only you put a card on the fast track.**
+  `tests fast <card> on` and `off` are refused in the session of an agent ocnus started, so an agent cannot put its own runs on it.
+  The list is `"fast"` in the settings file, as `["LAB-548"]`, and a card stays on it until you take it off.
+  A `"fast"` that is not a list of card IDs makes the file not valid settings.
+  `tests fast` lists the cards on it, and `--json` prints them as one line for programs: `{"file":"…/settings.json","tests":"queue","fast":["LAB-548"]}`.
 - **A run stopped part-way lets the next one start.**
   After Ctrl-C, the run waiting behind it starts at once, though a case the stopped run had going runs to its end and keeps its processor until then.
   After `kill -9`, the run waiting finds that the one ahead has gone, and starts.
@@ -33,7 +47,7 @@ ocnus tests ls       # list the test runs going, and how each uses the processor
   A run that does not find `"queue"` there, with no file, no `jq` or a file that is not valid settings, shares.
 - **`tests ls` lists the runs going**, from `test-runs` in `~/.config/ocnus`, in the order they started, which is the order the waiting ones get their turns, under the setting's sentence as `tests` says it.
   A line names its run's card, such as `LAB-241`, when the run was started in a task's folder, in a worktree there or in the folder itself, and its folder's name otherwise, such as `ocnus` for a clone.
-  Then it says how the run is going, in one of four words: `sharing` the processors, `waiting` its turn, `its turn`, for the first run going with `queue`, which has the processors, or `OCNUS_TEST_JOBS`, for a run with that set.
+  Then it says how the run is going, in one of five words: `sharing` the processors, `waiting` its turn, `its turn`, for the first run going with `queue`, which has the processors, `fast track`, for a run on the fast track, which is never marked, or `OCNUS_TEST_JOBS`, for a run with that set.
   Last come how long ago the run started, its wait for a turn included, such as `13m 02s ago`, and how many processors it holds now out of the machine's, such as `5/10 processors`: one for each case it has going, so a run with `OCNUS_TEST_JOBS` set can hold more than there are.
 - **`old mode` marks a run started before the switch** that still goes the way it started, since a run reads the setting only as it starts.
   With `queue`, it is a run sharing the processors, or running with `OCNUS_TEST_JOBS`, beside a run that started before it; with `share`, a run still waiting its turn.
@@ -43,10 +57,10 @@ ocnus tests ls       # list the test runs going, and how each uses the processor
   A run whose process has gone, as after `kill -9`, has no line, and its entry stays in the pool until a test run removes it: `tests ls` only reads.
   When it cannot read the settings or the pool, or has no `jq`, it says why in one line, as `tests` does, and exits non-zero.
 - **`tests ls --json` prints the same as one line** for programs: `{"file":"…/settings.json","tests":"queue","cpus":10,"note":null,"runs":[…]}`, with `note` `"No test runs going"` when there are none.
-  Each run is `{"number","pid","name","card","folder","state","doing","mark","tip","age","slots","holds"}`: `card` is null outside a task, `state` is `share`, `wait`, `jobs` or `turn`, and `doing` gives its words, `mark` is `"old mode"` or null, and `tip` says what the mark means, `age` is how long ago the run started, as text, and `holds` is its `slots` out of `cpus`, such as `"5/10"`.
+  Each run is `{"number","pid","name","card","folder","state","doing","mark","tip","age","slots","holds"}`: `card` is null outside a task, `state` is `share`, `wait`, `jobs`, `turn` or `fast`, and `doing` gives its words, `mark` is `"old mode"` or null, and `tip` says what the mark means, `age` is how long ago the run started, as text, and `holds` is its `slots` out of `cpus`, such as `"5/10"`.
 - **In Herdr, the Test runs section shows the same**, right under CPU in the `default` layout's sidebar, reading `ocnus tests ls --json` every 2 seconds: one line with no run going, and a row taller for each run going, as far as the window has room (see [The Test runs section](../../herdr/guide/mods/test-runs.md#the-test-runs-section)).
 - **In Herdr, the settings button shows it and switches it** between share and queue with a click, through these commands (see [The settings button](../../herdr/guide/mods/agent-settings.md#the-settings-button)).
-- **In a worktree**, `./cli/ocnus tests` and `./cli/ocnus tests ls`, each alone or with `--json`, read as the installed copy does; `share`, `queue` and `run` are refused.
+- **In a worktree**, `./cli/ocnus tests`, `./cli/ocnus tests ls` and `./cli/ocnus tests fast`, each alone or with `--json`, read as the installed copy does; `share`, `queue`, `fast <card> on|off` and `run` are refused.
 - **`tests run <command>` is something else**: it runs a test command, whole suite or part, in any repo, and records the test run in the host's readings while recording is on (see [Recording the host: each test run](../recording-the-host/test-runs.md)).
   The build phase's skills run every test command through it.
   A run of `npm test` through it shares the processors, or waits its turn, as it does run alone.

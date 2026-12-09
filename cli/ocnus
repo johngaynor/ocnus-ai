@@ -346,8 +346,13 @@ Usage:
                                        (--json for programs)
   ocnus tests ls [--json]              list the runs of ocnus's own tests going on this machine,
                                        each with its card or folder, whether it is sharing, waiting,
-                                       having its turn or running with OCNUS_TEST_JOBS, how long
-                                       ago it started and the processors it holds (--json for programs)
+                                       having its turn, on the fast track or running with
+                                       OCNUS_TEST_JOBS, how long ago it started and the processors
+                                       it holds (--json for programs)
+  ocnus tests fast [<card> on|off | --json]
+                                       say which cards are on the fast track, whose test runs that
+                                       name areas skip the queue, or put a card on it or take it off
+                                       (--json for programs)
   ocnus tests run <command> [<arg>...] run a test command as it is, and record the test run while
                                        the host is recorded, as the build phase's skills do
   ocnus approval [--json | --breakdown on|off | --rebuild on|off]
