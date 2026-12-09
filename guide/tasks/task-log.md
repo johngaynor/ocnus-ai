@@ -76,6 +76,7 @@ With `--json` it prints one line, `{"spaces": [...]}`: each space's part is what
 
 With `--json`, each card also has what the card list shows of it, among them `close`, whether its row in Agents has Close, and `closing`, whether a close waits for the card in herdr-core (see [The card list](../../herdr/guide/mods/card-list.md#the-card-list) and [Hand-offs: stuck and stopped agents](../../herdr/guide/hand-offs/stuck-agents.md)).
 Among them too is its `below`, the card it is built on, which is the slice below a stacked slice (see [Tasks: stacking slices](stacking-slices.md)) and `null` for any other card, so that the card list can draw it under that card.
+And among them is its `waits`, the slice below whose pull request the card's pr step waits on, as below, and `null` for any other card, so that the card list can name it on the card's row.
 And among them is its `parked`, `true` while the card waits on you with no agent running and a session ocnus can continue, as [`task resume`](task-resume.md) continues one, so that the card list keeps its row in Agents, and a click on it resumes the card.
 A parked card is not running, and shows as waiting on you, with the word of its question, Asking, Approve? or Merge?, never as an agent not running, but for its pull requests, as below.
 And among them is its `outdated`, `true` while its agent is out of date, as below, so that the card list can say so on its row.
@@ -100,6 +101,14 @@ A session recorded before ocnus recorded the hash is never marked (see [Hand-off
 Nor is a card that `task restart` would refuse, since the mark names it: one that has merged or that you closed, though its agent is still in its tab, one in its build phase with no task on this machine, one whose session a `task close` still waits to put away, as the card list's Close or the close that parks the card, and any card while `claude` is not on the `PATH` or the skills of its phase are not linked.
 
 A card that ocnus's watch asked you about, because a canceled card holds it (see [Tasks: the chain](the-chain.md)), has no agent: its question shows in place of where it stands, as `waiting on the human:` and the question, in the list, in the card's own log and in the Steps and Cards panels, until the card starts or you answer it.
+
+A stacked slice whose pr step waits for the pull request of the slice below to open, `pr` `waiting` (see [Tasks: stacking slices](stacking-slices.md)), waits on that slice, not on you.
+Its row reads `pr  waiting`, and while the card still waits, the line under it says how long it has waited, naming the slice below as the card's stack does: `waiting on ABC-101's pull request for 12m 20s`.
+In `--json` that line is `waiting_below`, of the card, of its row and of its line in the list, and `waiting` stays `null`, since `waiting` is only ever a wait on you, which the Steps panel draws in the colour of a card that needs you.
+The list says where the card stands the same way, `waiting on ABC-101's pull request`, and never shows it as stuck or as an agent not running, whether its tab is open or the wait has parked it.
+The row after the wait, once ocnus's watch has resumed the card, is timed as that wait, `waited 30m 00s for ABC-101's pull request`, never as a wait on you or as a time that includes one, and in `--json` its `kind` is `below`.
+The pr step stays open while the card waits, as `task events` and `host report --card` count a step's time, and the Trace in the opened agent gives the wait no room, as it gives none to the time before `task start`.
+Once the card's stack no longer names the slice below, the wait is for `the pull request below`.
 
 While a card's pull requests wait on you to merge them, `task log` also says when what should happen for them cannot.
 When one is closed without merging, or in conflict with its default branch, and the card has no agent running to wake, since its tab is closed or its shell is back in the foreground, it names the pull request and says so: `acme/api#7 in conflict, no agent running`.

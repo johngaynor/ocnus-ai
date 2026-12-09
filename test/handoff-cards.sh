@@ -835,18 +835,24 @@ case_log_words_a_parked_cards_pull_requests_that_wait_on_the_human() {
 
 # A stacked slice whose pr step waits for the pull request below to open, as
 # pr waiting, asks the human nothing, so the card list never says Asking
-# for it. With its tab closed, or holding only its own shell, and a session
-# ocnus can continue, it is parked, as a wait parks it, with no word, mark
-# or need, and no agent state, as a card that is not running has none. With
-# its agent idle in its tab, it is running and Working, as any card whose
-# agent's tab is open with no question is, and not parked.
-case_log_gives_a_wait_for_the_pull_request_below_no_asking_word() {
+# for it: its word is Waiting, marked working, at need 3, and its waits
+# names the slice below, ABC-101, as the stacks table does, so that its row
+# says whose pull request it waits on. With its tab closed, or holding only
+# its own shell, and a session ocnus can continue, it is parked, as a wait
+# parks it, with no agent state, so it keeps its row in Agents and is never
+# Stuck. With its agent idle in its tab, it is running, and Waiting still.
+# The counts mark it working, and the plain list says what it waits on. With
+# no slice below in the stacks table, it is Waiting with no waits. Every
+# other card's waits is null. Before this change it had no word, mark or
+# need, and its row in Agents said nothing.
+case_log_gives_a_wait_for_the_pull_request_below_its_own_word() {
   pr_waits
   "$E" install >/dev/null || fail "install exited non-zero"
   stub claude
   q "delete from handoffs where card = 'ABC-122' and step = 'pr';
     insert into handoffs (at, space, card, step, status, summary)
       values ('2026-01-01T11:26:30Z', 'demo', 'ABC-122', 'pr', 'waiting', 'The pull request below is not open yet.');"
+  stack_recorded demo ABC-122 ABC-101 api feat/abc-101-export
   mkdir -p "$P/demo/tasks/abc-122-fix-it"
   session_at ABC-122 build "$PARKED_BUILD" 11:00:00
   write_transcript "$PARKED_BUILD" "$P/demo/tasks/abc-122-fix-it" >/dev/null
@@ -854,11 +860,20 @@ case_log_gives_a_wait_for_the_pull_request_below_no_asking_word() {
   for tab in closed shell; do
     pr_tab "$tab"
     parked_is "waiting, tab $tab" 'true null false'
-    shows_are "waiting, tab $tab" ABC-122 'pr false null null null'
+    shows_are "waiting, tab $tab" ABC-122 'pr false Waiting working 3'
+    pr_is "waiting, tab $tab" "$CARD | .waits" ABC-101
+    [ "$(counts | grep '^pr ')" = 'pr 1 [working] 1' ] || fail "waiting, tab $tab: the counts are: $(counts)"
   done
+  j_is '[.cards[] | select(.card != "ABC-122") | .waits] | unique | tojson' '[null]'
+  out=$("$E" task log demo) || fail "task log exited non-zero: $out"
+  log_has "^ABC-122 +waiting on ABC-101's pull request +for "
   pr_tab idle
   parked_is 'waiting, its agent idle in its tab' 'false null true'
-  shows_are 'waiting, its agent idle in its tab' ABC-122 'pr true Working working 3'
+  shows_are 'waiting, its agent idle in its tab' ABC-122 'pr true Waiting working 3'
+  pr_is 'waiting, its agent idle in its tab' "$CARD | .waits" ABC-101
+  q "delete from stacks where card = 'ABC-122';"
+  shows_are 'waiting, no slice below recorded' ABC-122 'pr true Waiting working 3'
+  pr_is 'waiting, no slice below recorded' "$CARD | .waits" null
 }
 
 # Read demo's list again, into $out, and fail unless ABC-122's closing and
@@ -1446,8 +1461,9 @@ $want"
 #   - A row matches when the search, without the spaces round it and
 #     whatever its casing, is in its ID, its title, its parent line, its
 #     place and its parent's ID and title in Linear (of), the card it is
-#     built on (on), its stack's line, its word, what it waits on, or a
-#     parent's merged count, but not across two of them, and not in its
+#     built on (on), its stack's line, its word, what it waits on, a
+#     Held card's waits or a Waiting card's waiting, or a parent's merged
+#     count, but not across two of them, and not in its
 #     time or its tokens, which change as its clock ticks.
 #   - In Linear, a matching card shows with its parent's row and that
 #     parent's other sub-issues, and a matching card with no parent under
@@ -1478,6 +1494,7 @@ case_card_list_narrows_rows_to_a_search() {
       ["word", row("ABC-1", { word: "Merge?" }), "merge?"],
       ["status", row("ABC-1", { word: "In Review" }), "in review"],
       ["waits", row("ABC-1", { waits: "waits on ABC-9, ABC-10" }), "abc-10"],
+      ["waiting", row("ABC-1", { waiting: "waiting on ABC-15\x27s pull request" }), "abc-15\x27s pull"],
       ["merged", { head: true, id: "ABC-30", title: "Vibe", word: "no agent", merged: "1/4 merged" }, "1/4 merged"],
       ["no agent", { head: true, id: "ABC-30", title: "Vibe", word: "no agent", merged: "1/4 merged" }, "NO AGENT"],
     ];
@@ -1520,7 +1537,7 @@ case_card_list_narrows_rows_to_a_search() {
       ids(narrowAgents(agents, "")), JSON.stringify(narrowLinear(undefined, "x")), JSON.stringify(narrowAgents(null, "x")));') ||
     { fail "$out"; return; }
   want='casing: true true true true true
-matches: id=true title=true parent=true place=true of=true on=true stack=true word=true status=true waits=true merged=true no agent=true
+matches: id=true title=true parent=true place=true of=true on=true stack=true word=true status=true waits=true waiting=true merged=true no agent=true
 not: time=false tokens=false across=false other=false
 linear: ABC-30 ABC-15 ABC-16* ABC-21 | ABC-8 ABC-9* ABC-12 loose ABC-11* | loose ABC-20* | ABC-8* ABC-9* ABC-12* | none
 agents: ABC-9 ABC-12 ABC-17* | ABC-9* ABC-12 ABC-17 | ABC-15* | ABC-5* | none
@@ -1679,13 +1696,19 @@ case_card_list_mod_asks_ocnus() {
   esac
   # A row starts further in by its depth alone, and the line under its title
   # starts with the mark of a card whose agent is out of date, naming the
-  # command that starts it afresh, from the log's outdated alone, then the
+  # command that starts it afresh, from the log's outdated alone, then whose
+  # pull request a Waiting card waits on, from the log's waits alone, then the
   # card it is built on, from its on alone.
   grep -qE '^const STACK_PX = 20;' "$f" || fail "main.js does not start a row 20px further in for each level of its depth"
+  part=$(printf '%s\n' "$code" | awk '/^function runningRow\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  case $part in
+    *'waiting: typeof c.waits === "string" && c.waits ? `waiting on ${c.waits}'"'"'s pull request` : null,'*) ;;
+    *) fail "runningRow() does not name the slice whose pull request a card waits on from the log's waits: $part" ;;
+  esac
   part=$(mod_method "$code" 'row(r, key, space, open, starting, wide, t)')
   for want in '.when(r.depth > 0, (el) => el.pl(10 + STACK_PX * r.depth))' \
-    'const under = [r.outdated ? `out of date: ocnus task restart ${space} ${r.id}` : null, r.on ? `on ${r.on}` : null,' \
-    'r.parent].filter(Boolean).join(" · ");' \
+    'const under = [r.outdated ? `out of date: ocnus task restart ${space} ${r.id}` : null, r.waiting ?? null,' \
+    'r.on ? `on ${r.on}` : null, r.parent].filter(Boolean).join(" · ");' \
     '.when(under !== "", (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(under)))'; do
     case $part in *"$want"*) ;; *) fail "row() does not have: $want" ;; esac
   done
