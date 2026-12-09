@@ -1532,6 +1532,96 @@ and not:
 $want"
 }
 
+# machines_js <checks>: what node prints for the checks, run after
+# machines.js and search.js as one module, as order_js runs them after
+# order.js, so that they can narrow Machines' rows with narrowLinear. Fails,
+# saying why, when there is no node, no machines.js or no search.js.
+machines_js() {
+  [ -n "$NODE" ] ||
+    { echo "there is no node on the PATH the tests started with, and it takes one to run machines.js"; return 1; }
+  [ -f "$CARD_LIST/machines.js" ] || { echo "there is no herdr/mods/card-list/machines.js"; return 1; }
+  [ -f "$CARD_LIST/search.js" ] || { echo "there is no herdr/mods/card-list/search.js"; return 1; }
+  { cat "$CARD_LIST/machines.js" "$CARD_LIST/search.js"; printf '\n%s\n' "$1"; } | "$NODE" --input-type=module 2>&1
+}
+
+# Machines, the card list's third view, lists the open cards under the
+# machine that holds each, which machines.js works out from the holder that
+# `task ls --json` gives each card, and imports nothing, so node runs it
+# here:
+#   - A head row for each machine that holds a card, this machine's first,
+#     marked as this machine, whatever its name, then the others by name,
+#     each with how many cards it holds, followed by the cards it holds, by
+#     ID, the highest number first, read as a number.
+#   - Then the line No machine, with the cards a machine has released and
+#     those with no holder, by ID the same way. With no name for this
+#     machine, no head is marked, and the heads come by name alone.
+#   - A search narrows the rows as it does Linear's: a matching card shows
+#     under its machine's head, a search for a machine's name, or for this
+#     machine, shows that machine's cards, and a matching card no machine
+#     holds shows under No machine.
+#   - The cards given are left as they were.
+case_card_list_lists_the_open_cards_by_machine() {
+  local out want
+  out=$(machines_js '
+    const show = (rows) => rows.map((r) => (r.head ? `head:${r.title}(${[r.word, r.holds].filter(Boolean).join(",")})`
+      : r.loose ? `loose:${r.text}` : r.id) + (r.hit ? "*" : "")).join(" ") || "none";
+    const row = (k) => ({ id: k.id, title: k.title, parent: null, word: "Todo", time: null, tok: null });
+    const held = (machine, released = false) => ({ machine, released, at: "2026-12-09T08:00:00.000Z", step: "build" });
+    const cards = [
+      { id: "LAB-3", title: "Mine, low", holder: held("mac-m") },
+      { id: "LAB-7", title: "On b", holder: held("mac-b") },
+      { id: "LAB-12", title: "Mine, high", holder: held("mac-m") },
+      { id: "LAB-9", title: "On c", holder: held("mac-c") },
+      { id: "LAB-5", title: "Released by b", holder: held("mac-b", true) },
+      { id: "LAB-10", title: "No holder", holder: null },
+      { id: "LAB-2", title: "Never held" },
+    ];
+    const kept = JSON.stringify(cards);
+    const rows = machineRows(cards, "mac-m", row);
+    console.log("rows:", show(rows));
+    console.log("no name:", show(machineRows(cards, null, row)));
+    console.log("search:", ["lab-7", "MAC-C", "this machine", "released", "nothing like it"]
+      .map((q) => show(narrowLinear(rows, q))).join(" | "));
+    console.log("none:", show(machineRows([], "mac-m", row)), show(machineRows(undefined, "mac-m", row)));
+    console.log("left as they were:", JSON.stringify(cards) === kept);') || { fail "$out"; return; }
+  want='rows: head:mac-m(this machine,2 cards) LAB-12 LAB-3 head:mac-b(1 card) LAB-7 head:mac-c(1 card) LAB-9 loose:No machine LAB-10 LAB-5 LAB-2
+no name: head:mac-b(1 card) LAB-7 head:mac-c(1 card) LAB-9 head:mac-m(2 cards) LAB-12 LAB-3 loose:No machine LAB-10 LAB-5 LAB-2
+search: head:mac-b(1 card) LAB-7* | head:mac-c(1 card)* LAB-9 | head:mac-m(this machine,2 cards)* LAB-12 LAB-3 | loose:No machine LAB-5* | none
+none: none none
+left as they were: true'
+  [ "$out" = "$want" ] || fail "machines.js did not list the open cards by machine as it should. It gave:
+$out
+and not:
+$want"
+}
+
+# On the Dashboard, Machines is one list of every space's cards, each with
+# its space, so that machines.js puts the cards one machine holds in two
+# spaces under that machine's one head, each row with its own space. Cards
+# of two teams come by team key, the highest first, and two cards of one ID
+# by their spaces' names.
+case_card_list_lists_every_spaces_cards_by_machine() {
+  local out want
+  out=$(machines_js '
+    const show = (rows) => rows.map((r) => (r.head ? `head:${r.title}(${[r.word, r.holds].filter(Boolean).join(",")})`
+      : r.loose ? `loose:${r.text}` : `${r.space}/${r.id}`)).join(" ");
+    const row = (k) => ({ id: k.id, title: k.title, space: k.space });
+    const held = (machine) => ({ machine, released: false, at: "2026-12-09T08:00:00.000Z", step: "build" });
+    console.log(show(machineRows([
+      { space: "shop", id: "SHOP-2", title: "Notes", holder: held("mac-a") },
+      { space: "shop", id: "SHOP-6", title: "Refunds", holder: held("mac-b") },
+      { space: "shop", id: "SHOP-4", title: "Export", holder: null },
+      { space: "site", id: "WEB-7", title: "Pricing", holder: held("mac-a") },
+      { space: "site", id: "WEB-9", title: "Footer", holder: held("mac-b") },
+      { space: "notes", id: "SHOP-4", title: "Same ID", holder: null },
+    ], "mac-a", row)));') || { fail "$out"; return; }
+  want='head:mac-a(this machine,2 cards) site/WEB-7 shop/SHOP-2 head:mac-b(2 cards) site/WEB-9 shop/SHOP-6 loose:No machine notes/SHOP-4 shop/SHOP-4'
+  [ "$out" = "$want" ] || fail "machines.js did not put every space's cards under the machine that holds each as it should. It gave:
+$out
+and not:
+$want"
+}
+
 # The card list draws what `ocnus task ls <space> --json` and `ocnus task
 # log <space> --json` give for the space that is showing, joined by card ID,
 # and holds no rules of its own: outside the sample `herdr-app check` draws,
@@ -1657,10 +1747,12 @@ case_card_list_mod_asks_ocnus() {
   ! grep -qE '^import |require\(|process\.' <<< "$order" ||
     fail "order.js imports something, or reads the process it runs in, so node cannot run it as Herdr does"
   from=$(grep -v '^ *//' "$f" | sed -n 's/^import .* from "\(.*\)";$/\1/p' | LC_ALL=C sort | tr '\n' ' ')
-  [ "$from" = './order.js ./search.js ./show.js gpui-base gpui-kit herdr ' ] ||
-    fail "main.js imports from something other than Herdr's modules, order.js, search.js and show.js: $from"
+  [ "$from" = './machines.js ./order.js ./search.js ./show.js gpui-base gpui-kit herdr ' ] ||
+    fail "main.js imports from something other than Herdr's modules, machines.js, order.js, search.js and show.js: $from"
   [ -f "$CARD_LIST/search.js" ] && ! grep -qE '^import |require\(|process\.' <<<"$(grep -v '^ *//' "$CARD_LIST/search.js")" ||
     fail "there is no search.js, or it imports something or reads the process it runs in, so node cannot run it as Herdr does"
+  [ -f "$CARD_LIST/machines.js" ] && ! grep -qE '^import |require\(|process\.' <<<"$(grep -v '^ *//' "$CARD_LIST/machines.js")" ||
+    fail "there is no machines.js, or it imports something or reads the process it runs in, so node cannot run it as Herdr does"
   # The log's below, the card a running card is built on, is order.js's to
   # read. stackLine() reads another: the below of the stack that task ls
   # gives a card, which a slice's row in Linear names.
@@ -1915,7 +2007,8 @@ case_card_list_mod_asks_ocnus() {
     'close: true, closing: false' 'close: true, closing: true' 'const SAMPLE_BOARD = ' \
     'stack: { below: null, inGitHubStack: true, changeComing: false, canMerge: true }' \
     'stack: { below: "ABC-9", inGitHubStack: null, changeComing: true, canMerge: false }' \
-    '{ space: "shop", statuses: [' '{ space: "site", statuses: [' "{ space: \"notes\", error: \"space 'notes' has no Linear team"; do
+    '{ space: "shop", machine: "mac-a", statuses: [' '{ space: "site", machine: "mac-a", statuses: [' \
+    "{ space: \"notes\", error: \"space 'notes' has no Linear team"; do
     case $sample in *"$want"*) ;; *) fail "main.js's sample does not have: $want" ;; esac
   done
   # A stack of three running cards, ABC-17 on ABC-12 on ABC-9, and ABC-15,
@@ -1965,7 +2058,8 @@ case_card_list_mod_asks_ocnus() {
   esac
   grep -qxF 'const NO_MATCH = "No card matches the search.";' "$f" || fail "main.js has no line for a search no card matches"
   part=$(printf '%s\n' "$code" | awk '/^function searched\(/{ on = 1 } on { print } on && /^}$/{ exit }')
-  for want in 'const narrow = { agents: narrowAgents, linear: narrowLinear };' \
+  for want in 'const narrow = { agents: narrowAgents, linear: narrowLinear, machines: narrowLinear };' \
+    'for (const name of Object.keys(narrow)) {' \
     'out[name] = rows.length ? { rows } : { line: NO_MATCH, error: false };' '.filter((p) => p.rows.length);' \
     'out[name] = parts.length ? { parts } : { line: NO_MATCH, error: false };'; do
     case $part in *"$want"*) ;; *) fail "searched() does not have: $want" ;; esac
@@ -1974,6 +2068,42 @@ case_card_list_mod_asks_ocnus() {
   part=$(printf '%s\n' "$code" | awk '/^function linearRows\(/{ on = 1 } on { print } on && /^}$/{ exit }')
   case $part in *'const of = `${g.parent.id} ${g.parent.title ?? ""}`.trim();'*', of });'*) ;;
     *) fail "linearRows() does not give a sub-issue's row its parent's ID and title, for the search" ;;
+  esac
+  case $part in *'rows.push({ loose: true, text: "No parent card" });'*) ;;
+    *) fail "linearRows() does not give its line for the cards with no parent its text" ;;
+  esac
+  # Machines: a third view, on the toggle with its count of open cards, whose
+  # rows machines.js puts under the machine that holds each card
+  # (case_card_list_lists_the_open_cards_by_machine), each drawn as Linear
+  # draws it. On the Dashboard it is one list of every space's cards, each row
+  # with its space, drawn before its ID, and acting in that space.
+  grep -qF 'machines: "every open card · by machine"' "$f" || fail "VIEWS has no Machines view"
+  case $(mod_method "$code" 'header(view, counts, query, t)') in
+    *'.child(side("linear", "Linear", counts.linear))'*'.child(side("machines", "Machines", counts.machines)))'*) ;;
+    *) fail "header() does not have Machines as the toggle's third side, with its count" ;;
+  esac
+  part=$(printf '%s\n' "$code" | awk '/^function machinesRows\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  for want in 'return machineRows(cards, me, (k) => {' 'linearRow(k, logged(log).get(k.id.toUpperCase()) ?? null, log.steps, undefined, me)' \
+    '{ ...row, space: k.space }'; do
+    case $part in *"$want"*) ;; *) fail "machinesRows() does not have: $want" ;; esac
+  done
+  case $(printf '%s\n' "$code" | awk '/^function shape\(/{ on = 1 } on { print } on && /^}$/{ exit }') in
+    *'counts.linear = counts.machines = cards.length;'*'machinesRows(cards, () => log, '*) ;;
+    *) fail "shape() does not give Machines every open card, and count them on the toggle" ;;
+  esac
+  part=$(printf '%s\n' "$code" | awk '/^function board\(/{ on = 1 } on { print } on && /^}$/{ exit }')
+  for want in 'for (const name of ["agents", "linear", "machines"]) {' 'cards.push({ ...k, space: s.space })' \
+    'machinesRows(cards, (k) => logs.get(k.space), me)' '{ note: `${s.space}: ${s.linear.line}`, error: true }'; do
+    case $part in *"$want"*) ;; *) fail "board() does not have: $want" ;; esac
+  done
+  part=$(mod_method "$code" 'items(rows, view, space, opened, starting, t)')
+  for want in 'if (r.loose) return' '.child(r.text);' 'if (r.machine) return this.machineHead(' 'const at = r.space ?? space;' \
+    'this.row(r, `${view}-${at}-${r.id}`, at, open(r.id), starting, view !== "agents", t)'; do
+    case $part in *"$want"*) ;; *) fail "items() does not have: $want" ;; esac
+  done
+  case $(mod_method "$code" 'row(r, key, space, open, starting, wide, t)') in
+    *'.when(Boolean(r.space), (el) => el.child('*'.child(r.space)))'*'.child(r.id))'*) ;;
+    *) fail "row() does not draw a row's own space before its ID" ;;
   esac
   # A row that matches has a border in the accent colour, and keeps its
   # click, Start and Close, which the checks above find unchanged.

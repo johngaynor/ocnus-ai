@@ -11,7 +11,7 @@ Shared setup for the [Herdr](https://herdr.dev) desktop app: mods (panels) and l
 | [`layouts/vibe.json`](guide/layouts/vibe.md) | Three columns side by side, each the window's full height, for steering every agent without reading code. |
 | [`mods/agent-settings/`](guide/mods/agent-settings.md) | The settings button, a cog at the right end of the tab bar, or of the banner strip on `vibe`, where the strip shows each profile's model and effort too when it has room, and the popup it opens. |
 | [`mods/brainstorm/`](guide/mods/brainstorm.md) | The header of the chat place on `vibe`, whose pills pick the space's Brainstorm or Orchestrate chats, which Herdr's agent block under it shows. |
-| [`mods/card-list/`](guide/mods/card-list.md) | The card list: the cards of the space that is showing, in two views. |
+| [`mods/card-list/`](guide/mods/card-list.md) | The card list: the cards of the space that is showing, in three views. |
 | [`mods/cards/`](guide/mods/cards.md) | The open Linear cards of the space that is showing, under their statuses. |
 | [`mods/cpu/`](guide/mods/cpu.md) | Live CPU usage with a scrolling history. |
 | [`mods/layout-switch/`](guide/mods/layout-switch.md) | A dropdown that shows the current layout and switches to another. |
