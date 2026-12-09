@@ -446,6 +446,57 @@ case_log_shows_an_agent_that_stopped() {
   out=$("$E" task log demo ABC-122 --json); j_is .agent.state stopped
 }
 
+# While a step is under way, an agent hc says is working whose own turn has
+# ended, after the card's latest hand-off, while a subagent it started from
+# that terminal runs on in the background, is delegating: the log says
+# which subagent runs, in place of where the card stands, for as long as it
+# has run, and the card's own log ends with it. Once its turn goes on, the
+# card shows as today. Before this change it showed as today all through.
+case_log_shows_an_agent_that_waits_on_its_subagent() {
+  reviewing
+  sub_turn build stop t1 30
+  sub_runs build a1b2 ocnus-defects t1 180
+  out=$("$E" task log demo) || fail "task log exited non-zero"
+  log_has '^ABC-122 +running ocnus-defects +for 3m [0-5][0-9]s, tokens not recorded$'
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero"
+  j_is "$CARD | .agent.state" delegating; j_is "$CARD | .agent.kind" null
+  j_is "$CARD | .agent.label" 'running ocnus-defects'; j_is "$CARD | .agent.tab" abc-122-fix-it
+  j_is "$CARD | .agent.pulls | length" 0
+  j_is "$CARD | .state" 'build done, then review'
+  [ "$(j "$CARD | .agent.seconds")" -ge 180 ] 2>/dev/null || fail "the subagent has run for $(j "$CARD | .agent.seconds") seconds"
+  out=$("$E" task log demo ABC-122) || fail "task log for the card exited non-zero"
+  grep -Eq '^    now: running ocnus-defects, for 3m [0-5][0-9]s$' <<<"$(tail -n 1 <<<"$out")" ||
+    fail "the card's log does not end with the subagent its agent waits on: $out"
+  out=$("$E" task log demo ABC-122 --json) || fail "task log --json for the card exited non-zero"
+  j_is .agent.state delegating; j_is .agent.label 'running ocnus-defects'
+  # The agent's turn goes on, as when the subagent's result starts one.
+  sub_turn build go t1
+  out=$("$E" task log demo) || fail "task log exited non-zero"
+  log_has '^ABC-122 +build done, then review +for '
+  out=$("$E" task log demo ABC-122 --json); j_is .agent null
+}
+
+# With several subagents running, the label names each type once, in the
+# order they started, with how many run of a type that runs more than once,
+# and the time counts from the first of them. A record written from another
+# terminal, or that is not a type and a time, is left out.
+case_log_names_each_subagent_an_agent_waits_on() {
+  reviewing
+  sub_turn build stop t1 10
+  sub_runs build a1 ocnus-defects t1 120
+  sub_runs build a2 general-purpose t1 300
+  sub_runs build a3 ocnus-defects t1 30
+  sub_runs build a4 Explore t2 900
+  printf 'ocnus-verifier soon t1\n' > "$(subs_dir build)/agent.a5"
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero"
+  j_is "$CARD | .agent.state" delegating
+  j_is "$CARD | .agent.label" 'running general-purpose, ocnus-defects ×2'
+  grep -Eq '^5m [0-5][0-9]s$' <<<"$(j "$CARD | .agent.for")" ||
+    fail "the time does not count from the first subagent to start: $(j "$CARD | .agent.for")"
+  out=$("$E" task log demo) || fail "task log exited non-zero"
+  log_has '^ABC-122 +running general-purpose, ocnus-defects ×2 +for 5m [0-5][0-9]s, tokens not recorded$'
+}
+
 # An agent whose question the human dismissed, with Something else / dismiss
 # in Needs you (ASK_DISMISS, in asks.sh), records that as its answer and then
 # waits for them in its chat, its turn over. So with that answer the latest

@@ -603,6 +603,75 @@ case_log_gives_each_card_its_word() {
   herdr_tabs 1:t5;               word_is 'failed, its tab closed' 'Stuck stuck 0'
 }
 
+# A running card whose agent has ended its turn to wait on a subagent it
+# runs in the background is Delegating: in Working's colour, its mark, and at
+# Working's place in the order of need, 3, with its agent's label as the
+# label its row shows under its title. The counts mark it working, and its
+# row has no Close, as a Working card's has none. Before this change it was
+# Working, with no label.
+case_log_words_an_agent_that_waits_on_its_subagent() {
+  reviewing
+  sub_turn build stop t1 30
+  sub_runs build a1 ocnus-defects t1 180
+  word_is 'a subagent runs, its turn ended' 'Delegating working 3'
+  j_is "$CARD | .agent.state" delegating
+  j_is "$CARD | .label" 'running ocnus-defects'
+  counts_are 'a subagent runs, its turn ended' 'review 1 [working]'
+  can_close 'a subagent runs, its turn ended' false
+  # In the write-up phase, from the write-up phase's folder.
+  q 'delete from handoffs'
+  put 2026-01-01T10:00:00Z define done plan
+  latest_ago 60
+  herdr_tabs ABC-122:t1
+  hc_term t1 working
+  word_is "a subagent runs in the build phase's folder alone" 'Working working 3'
+  sub_turn write-up stop t1 30
+  sub_runs write-up a2 Explore t1 40
+  word_is 'a subagent runs at plan, its turn ended' 'Delegating working 3'
+  j_is "$CARD | .agent.label" 'running Explore'
+}
+
+# Once no subagent runs, or those recorded were started by a session that
+# no longer runs, the card shows as it did before this change: Working while
+# its agent carries on, and Stuck once its turn has ended without a
+# hand-off. So does one whose records are another terminal's, or whose stop
+# is older than the card's latest hand-off or than when hc says the
+# terminal's status last changed.
+case_log_shows_a_card_whose_subagents_have_ended_as_today() {
+  reviewing
+  sub_turn build stop t1 30
+  word_is 'no subagent recorded, its agent working' 'Working working 3'
+  j_is "$CARD | .agent" null
+  j_is "$CARD | .label" null
+  hc_term t1 idle
+  word_is 'no subagent recorded, its turn ended' 'Stuck stuck 0'
+  j_is "$CARD | .agent.state" stopped
+  hc_term t1 working
+  sub_runs build a1 ocnus-defects t2 180
+  word_is "another terminal's subagent" 'Working working 3'
+  sub_runs build a2 ocnus-defects t1 180
+  word_is 'a subagent runs, its turn ended' 'Delegating working 3'
+  sub_turn build stop t1 120
+  word_is 'a stop older than the hand-off' 'Working working 3'
+  sub_turn build stop t1 30
+  hc_term t1 working '' agent 10
+  word_is "a stop older than t1's last change of status" 'Working working 3'
+  hc_term t1 working
+  sub_turn build stop t2 30
+  word_is "another terminal's stop" 'Working working 3'
+  sub_turn build stop t1 30
+  word_is 'a subagent runs again, its turn ended' 'Delegating working 3'
+  # The session has gone with its subagents' records left: its tab closed,
+  # or its own shell in the foreground.
+  herdr_tabs 1:t5
+  word_is 'the tab closed, records left' 'Stuck stuck 0'
+  j_is "$CARD | .agent.state" 'not running'
+  herdr_tabs abc-122-fix-it:t1
+  hc_term t1 none '' shell
+  word_is 'its own shell in the foreground, records left' 'Stuck stuck 0'
+  j_is "$CARD | .agent.state" 'not running'
+}
+
 # A card whose question the human dismissed, with Something else / dismiss
 # in Needs you, waits on them in its agent's chat: its agent's state is
 # dismissed, so it is Stuck, marked stuck, first in the order of need, and
@@ -1831,10 +1900,11 @@ case_card_list_mod_asks_ocnus() {
   esac
   # A row starts further in by its depth alone, and the line under its title
   # starts with the label of a card whose agent can't be read, from the log's
-  # unread alone, then the mark of a card whose agent is out of date, naming
-  # the command that starts it afresh, from the log's outdated alone, then
-  # whose pull request a Waiting card waits on, from the log's waits alone,
-  # then the card it is built on, from its on alone.
+  # unread alone, or the label the log gives the card, as for a Delegating
+  # card, from the log's label alone, then the mark of a card whose agent is
+  # out of date, naming the command that starts it afresh, from the log's
+  # outdated alone, then whose pull request a Waiting card waits on, from the
+  # log's waits alone, then the card it is built on, from its on alone.
   grep -qE '^const STACK_PX = 20;' "$f" || fail "main.js does not start a row 20px further in for each level of its depth"
   part=$(printf '%s\n' "$code" | awk '/^function runningRow\(/{ on = 1 } on { print } on && /^}$/{ exit }')
   case $part in
@@ -1843,7 +1913,7 @@ case_card_list_mod_asks_ocnus() {
   esac
   part=$(mod_method "$code" 'row(r, key, space, open, starting, wide, t)')
   for want in '.when(r.depth > 0, (el) => el.pl(10 + STACK_PX * r.depth))' \
-    'const under = [r.unread, r.outdated ? `out of date: ocnus task restart ${space} ${r.id}` : null, r.waiting ?? null,' \
+    'const under = [r.unread, r.label, r.outdated ? `out of date: ocnus task restart ${space} ${r.id}` : null, r.waiting ?? null,' \
     'r.on ? `on ${r.on}` : null, r.parent].filter(Boolean).join(" · ");' \
     '.when(under !== "", (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(under)))'; do
     case $part in *"$want"*) ;; *) fail "row() does not have: $want" ;; esac
@@ -1857,6 +1927,10 @@ case_card_list_mod_asks_ocnus() {
   [ "$(printf '%s\n' "$code" | grep -cF 'c.unread')" = 1 ] &&
     grep -qF '    unread: typeof c.unread === "string" ? c.unread : null,' <<< "$code" ||
     fail "main.js gives a row the label of an agent that can't be read other than in runningRow() from the log's unread: $(printf '%s\n' "$code" | grep -F unread)"
+  [ "$(printf '%s\n' "$code" | grep -cF 'c.label')" = 1 ] &&
+    grep -qF 'label: typeof c.label === "string" && c.label ? c.label : null,' <<< "$code" &&
+    [ "$(printf '%s\n' "$code" | grep -cF 'r.label')" = 1 ] ||
+    fail "main.js puts a label under a row's title other than in runningRow() from the log's label: $(printf '%s\n' "$code" | grep -F label)"
   [ "$(printf '%s\n' "$code" | grep -cF '.pl(')" = 1 ] && [ "$(printf '%s\n' "$code" | grep -cF 'STACK_PX')" = 2 ] ||
     fail "main.js starts a row further in other than by its depth: $(printf '%s\n' "$code" | grep -F -e '.pl(' -e STACK_PX)"
   [ "$(printf '%s\n' "$code" | grep -cF '`on ${')" = 1 ] ||

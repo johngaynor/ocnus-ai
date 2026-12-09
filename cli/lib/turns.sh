@@ -108,27 +108,39 @@ turn_hooks() {
 
 # Whether the agent in the terminal $4 of the card $2 of the space $1, in the
 # phase $3, has ended its turn since the card's latest hand-off, but for the
-# merge ocnus's watch recorded: its turn file says stop, written from that
-# terminal, at or after the time of that hand-off in the store, and, given
-# $5, when hc says the terminal's status last changed, in milliseconds since
-# 1970, at or after that second too. The times in the file and the store are
-# whole seconds, the hand-off's cut to the second it was recorded in, so a
-# stop in that same second counts. It has not without the store, a hand-off
-# or the file, with a file that names no terminal or another one, or with
-# one that says anything else. With waits as $6, it has only while that
-# hand-off is a wait, as the hand-offs that park a card are (handoff_park,
-# in handoff.sh): a question, needs-human, or the pr step's wait for the
-# pull request below, pr waiting. card_seen asks so (agents.sh): an agent
-# under way on a step may end its turn while a command it started in the
-# background runs, and Claude Code begins its next turn once that command
-# ends, so its turn has not ended for good.
+# merge ocnus's watch recorded: its turn file says so, as turn_file_over
+# reads it. With waits as $6, it has only while that hand-off is a wait, as
+# the hand-offs that park a card are (handoff_park, in handoff.sh): a
+# question, needs-human, or the pr step's wait for the pull request below,
+# pr waiting. card_seen asks so (agents.sh): an agent under way on a step
+# may end its turn while a command it started in the background runs, and
+# Claude Code begins its next turn once that command ends, so its turn has
+# not ended for good.
 #   turn_over <space> <card ID, in upper case> <write-up | build> <terminal> [<ms>] [waits]
 turn_over() {
-  local file mark='' at='' term='' ms=${5:-}
   valid_name "$1" && [[ $2 =~ $CARD_RE ]] && [ -n "$4" ] || return 1
   case $3 in write-up | build) ;; *) return 1 ;; esac
-  file=$TURNS_DIR/$1/$2.$3
-  [ -f "$file" ] || return 1
+  turn_file_over "$TURNS_DIR/$1/$2.$3" "$1" "$2" "$4" "${5:-}" "${6:-}"
+}
+
+# Whether the turn file $1, of the card $3 of the space $2, says that the
+# agent in the terminal $4 has ended its turn since the card's latest
+# hand-off, but for the merge ocnus's watch recorded: it says stop, written
+# from that terminal, at or after the time of that hand-off in the store
+# (turn_handed),
+# and, given $5, when hc says the terminal's status last changed, in
+# milliseconds since 1970, at or after that second too. The times in the
+# file and the store are whole seconds, the hand-off's cut to the second it
+# was recorded in, so a stop in that same second counts. It has not without
+# the store, a hand-off or the file, with a file that names no terminal or
+# another one, or with one that says anything else. With waits as $6, it
+# has only while that hand-off is a wait (turn_over). turn_over reads the
+# turn file of turn-mark, and subagents_seen the one agent-mark writes
+# (subagents.sh), each one line, "<mark> <time> <terminal>".
+#   turn_file_over <file> <space> <card ID, in upper case> <terminal> [<ms>] [waits]
+turn_file_over() {
+  local file=$1 mark='' at='' term='' ms=${5:-}
+  [ -n "$4" ] && [ -f "$file" ] || return 1
   read -r mark at term 2>/dev/null < "$file" || [ -n "$mark" ] || return 1
   [ "$mark" = stop ] && [ "$term" = "$4" ] || return 1
   case $at in '' | *[!0123456789]*) return 1 ;; esac
@@ -137,7 +149,7 @@ turn_over() {
     *[!0123456789]*) return 1 ;;
     *) [ "$at" -ge "$((ms / 1000))" ] || return 1 ;;
   esac
-  turn_handed "$1" "$2" "$at" "${6:-}"
+  turn_handed "$2" "$3" "$at" "${6:-}"
 }
 
 # Whether the time $3, in whole seconds since 1970, is at or after the time

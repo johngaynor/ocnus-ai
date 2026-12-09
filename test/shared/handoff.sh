@@ -139,6 +139,42 @@ planning() {
   put 2026-01-01T10:00:50Z define done plan
 }
 
+# --- the subagents a card's agent runs --------------------------------------
+
+# ABC-122's review step is under way in its task's tab, abc-122-fix-it, with
+# the terminal t1, whose agent hc says is working. It is the only card in the
+# store, and its latest hand-off was recorded a minute ago.
+reviewing() {
+  demo; make_store
+  q 'delete from handoffs'
+  put 2026-01-01T10:00:00Z start done refresh
+  put 2026-01-01T10:20:00Z build done review
+  latest_ago 60
+  stub_hc_status
+  herdr_tabs abc-122-fix-it:t1
+  hc_term t1 working
+}
+# The folder of ABC-122's subagents in demo in the phase $1, which the
+# subagent hooks write (subagents.sh).
+#   subs_dir <write-up | build>
+subs_dir() { printf '%s' "$HOME/.config/ocnus/subagents/demo/ABC-122.$1"; }
+# ABC-122's agent's own turn in the phase $1, as cli/agent-mark writes it
+# from the terminal $3: the mark $2, go or stop, made $4 seconds ago, or now
+# when it is not given.
+#   sub_turn <write-up | build> <go | stop> <terminal> [<seconds ago>]
+sub_turn() {
+  mkdir -p "$(subs_dir "$1")"
+  printf '%s %s %s\n' "$2" "$(($(date +%s) - ${4:-0}))" "$3" > "$(subs_dir "$1")/turn"
+}
+# A subagent of the type $3 that ABC-122's agent started from the terminal
+# $4 in the phase $1, $5 seconds ago, or now, under the id $2, as
+# cli/agent-mark records it.
+#   sub_runs <write-up | build> <id> <type> <terminal> [<seconds ago>]
+sub_runs() {
+  mkdir -p "$(subs_dir "$1")"
+  printf '%s %s %s\n' "$3" "$(($(date +%s) - ${5:-0}))" "$4" > "$(subs_dir "$1")/agent.$2"
+}
+
 # --- a card's pull requests while they wait on the human --------------------
 
 API7=https://github.com/acme/api/pull/7
