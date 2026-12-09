@@ -313,10 +313,13 @@ Usage:
                                        ago it started and the processors it holds (--json for programs)
   ocnus tests run <command> [<arg>...] run a test command as it is, and record the test run while
                                        the host is recorded, as the build phase's skills do
-  ocnus approval [--json | --breakdown on|off]
-                                       say whether breakdown asks you to approve each card, or turn
-                                       that off, so it approves a card it has no doubt about and
-                                       starts it (--json for programs)
+  ocnus approval [--json | --breakdown on|off | --rebuild on|off]
+                                       say whether breakdown asks you to approve each card, and
+                                       whether the review step asks you before it sends work back
+                                       to the build step again, or turn either off, so breakdown
+                                       approves a card it has no doubt about and starts it, or the
+                                       review step sends work back a second and a third time
+                                       without asking (--json for programs)
   ocnus billing [--json | api | subscription]
                                        say whether every agent runs on your Claude subscription
                                        or on an Anthropic API key, or set it (--json for programs)

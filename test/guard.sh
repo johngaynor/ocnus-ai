@@ -236,8 +236,9 @@ case_tests_is_refused_in_a_worktree() {
   refused tests run
 }
 
-# Turning the breakdown approval off or on changes the settings file, so
-# `approval --breakdown off` and `approval --breakdown on` are refused, and
+# Turning the breakdown approval or the rebuild approval off or on changes
+# the settings file, so `approval --breakdown off`, `approval --breakdown
+# on`, `approval --rebuild off` and `approval --rebuild on` are refused, and
 # so is anything else after it. Only `approval` alone, or with --json, reads.
 case_approval_is_refused_in_a_worktree() {
   guard_machine
@@ -245,6 +246,10 @@ case_approval_is_refused_in_a_worktree() {
   refused approval --breakdown on
   refused approval --breakdown off --json
   refused approval --json --breakdown off
+  refused approval --rebuild off
+  refused approval --rebuild on
+  refused approval --rebuild off --json
+  refused approval --json --rebuild off
   refused approval nonsense
 }
 
@@ -581,7 +586,9 @@ options: CSV | JSON' || fail "could not record a question to start from"
   case $usual in *'build     opus     high'*'"name":"build","model":"opus","effort":"high"'*) ;; *) fail "profile ls did not show the build at high: $usual" ;; esac
   case $usual in *'$ ocnus tests'$'\n''Test runs share the processors'*'"tests":"share"'*) ;; *) fail "tests did not say the test runs share: $usual" ;; esac
   case $usual in *'$ ocnus tests ls'$'\n''No test runs going. Test runs share'*'"note":"No test runs going","runs":[]'*) ;; *) fail "tests ls did not say no test run is going: $usual" ;; esac
-  case $usual in *'$ ocnus approval'$'\n''The breakdown approval is on'*'"approval":{"breakdown":true}'*) ;; *) fail "approval did not say the breakdown approval is on: $usual" ;; esac
+  case $usual in *'$ ocnus approval'$'\n''The breakdown approval is on'*'The rebuild approval is on'*'"approval":{"breakdown":true,"rebuild":true}'*) ;;
+    *) fail "approval did not say the breakdown approval and the rebuild approval are on: $usual" ;;
+  esac
   case $usual in *'$ ocnus billing'$'\n''Billing is on the subscription'*'"billing":"subscription","key":false'*) ;; *) fail "billing did not say it is on the subscription: $usual" ;; esac
   case $usual in *'$ ocnus chain'$'\n''The chain is on'*'"chain":true'*) ;; *) fail "chain did not say the chain is on: $usual" ;; esac
   case $usual in *'$ ocnus channel'$'\n''The channel is release'*'"channel":"release"'*) ;; *) fail "channel did not say the channel is release: $usual" ;; esac
