@@ -46,6 +46,7 @@ It merges the default branch into the task's branch, never by a rebase, runs the
 Then it pushes, never forced, adds a line under **Brought up to date:** to the pull request's description, saying which files conflicted and what the fix changed, and waits for you again.
 A pull request with no conflict gets no push.
 One that is only behind its default branch, which the default branch blocks until it is up to date, as `main` does in ocnus's own repo, needs nothing of the agent: ocnus's watch has GitHub merge the default branch into it, and takes that merge into the task's worktree, without waking the agent (see [Tasks: ocnus's watch on the merges](merge-watch.md)).
+Woken to make a change you asked for, or to settle a conflict, before the watch has taken such a merge, the agent takes it first, with [`task take`](task-take.md), so that its push goes through without a force.
 It asks you, as `needs-human` naming the pull request and the files in conflict, only when it cannot get the tests to pass or when the fix would change what a Done when item says, and pushes nothing until you answer.
 
 To have something changed instead of merging, say what in the tab, or with `task answer` in your own words.
