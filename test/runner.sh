@@ -1075,6 +1075,91 @@ case_runner_refuses_a_times_file_it_cannot_write() {
   [ ! -e "$FAKE/ran" ] || fail "the case ran"
 }
 
+# --- a shard of the cases -----------------------------------------------------
+
+# Seven cases in two areas, each noting $FAKE/ran.<its name>, of which
+# case_e fails, and every one fails if it sees OCNUS_TEST_SHARD, which no
+# case, nor any run a case starts, may see.
+shard_cases() {
+  local c
+  for c in a b c d; do
+    echo "case_$c() { : > \"\$FAKE/ran.case_$c\"; [ -z \"\${OCNUS_TEST_SHARD:-}\" ] || fail 'saw the shard'; }"
+  done > "$R/test/install.sh"
+  echo 'case_e() { : > "$FAKE/ran.case_e"; fail "it failed"; }' >> "$R/test/install.sh"
+  for c in f g; do
+    echo "case_$c() { : > \"\$FAKE/ran.case_$c\"; [ -z \"\${OCNUS_TEST_SHARD:-}\" ] || fail 'saw the shard'; }"
+  done > "$R/test/task.sh"
+}
+
+# The cases a run ran, from their notes, on one line, in the order of their
+# names, and the notes taken away for the next run.
+shard_ran() {
+  local f ran=
+  for f in "$FAKE"/ran.*; do
+    [ -e "$f" ] || continue
+    ran="$ran${ran:+ }${f##*/ran.}"
+    rm -f "$f"
+  done
+  echo "$ran"
+}
+
+# OCNUS_TEST_SHARD=<i>/<n> runs the i-th of n shards: of the cases a whole
+# run would run, numbered in its order, those whose number is i, i+n, i+2n
+# and so on. So each case is in exactly one shard, the n shards together run
+# every case once, and each shard counts only its own cases, and shows only
+# its own that fail.
+case_runner_runs_only_its_own_shard() {
+  fake_suite
+  shard_cases
+  export OCNUS_TEST_JOBS=4
+  local i want all=
+  for i in 1 2 3; do
+    export OCNUS_TEST_SHARD=$i/3
+    run_suite install task
+    case $i in
+      1) want='case_a case_d case_g'
+        [ "$code" = 0 ] && [ "$out" = '3 passed' ] || fail "shard 1/3 did not pass its 3 cases (exit $code): $out" ;;
+      2) want='case_b case_e'
+        [ "$code" = 1 ] && [ "$out" = 'FAIL: case_e: it failed
+1 passed, 1 failed' ] || fail "shard 2/3 did not count its 2 cases, one failing (exit $code): $out" ;;
+      3) want='case_c case_f'
+        [ "$code" = 0 ] && [ "$out" = '2 passed' ] || fail "shard 3/3 did not pass its 2 cases (exit $code): $out" ;;
+    esac
+    local ran; ran=$(shard_ran)
+    [ "$ran" = "$want" ] || fail "shard $i/3 ran '$ran', not '$want'"
+    all="$all $ran"
+  done
+  [ "$(tr ' ' '\n' <<<"$all" | sed '/^$/d' | sort | tr '\n' ' ')" = 'case_a case_b case_c case_d case_e case_f case_g ' ] ||
+    fail "the three shards together did not run each case once:$all"
+  # One shard of one is the whole run, and more shards than cases leaves
+  # some with nothing to run, which pass.
+  export OCNUS_TEST_SHARD=1/1
+  run_suite install task
+  [ "$code" = 1 ] && [ "$out" = 'FAIL: case_e: it failed
+6 passed, 1 failed' ] || fail "shard 1/1 was not the whole run (exit $code): $out"
+  [ "$(shard_ran)" = 'case_a case_b case_c case_d case_e case_f case_g' ] || fail "shard 1/1 did not run every case"
+  export OCNUS_TEST_SHARD=9/9
+  run_suite install task
+  [ "$code" = 0 ] && [ "$out" = '0 passed' ] || fail "shard 9/9 of 7 cases did not run none (exit $code): $out"
+  [ -z "$(shard_ran)" ] || fail "shard 9/9 of 7 cases ran a case"
+}
+
+# A value that names no shard is refused before any case runs, as a bad
+# OCNUS_TEST_JOBS is.
+case_runner_refuses_a_bad_shard() {
+  fake_suite
+  echo 'case_a() { : > "$FAKE/ran"; }' > "$R/test/install.sh"
+  local s
+  for s in 0/4 5/4 1/0 4 /4 1/ / a/b 1/4/2 -1/4 01/4 1/04 ' 1/4' 1.5/4 99999999999999999999/99999999999999999999; do
+    export OCNUS_TEST_SHARD=$s
+    run_suite install
+    [ "$code" = 2 ] || fail "accepted OCNUS_TEST_SHARD='$s' (exit $code): $out"
+    case $out in *OCNUS_TEST_SHARD*) ;; *) fail "did not name the setting for '$s': $out" ;; esac
+    case $out in *passed*) fail "ran cases anyway for '$s': $out" ;; esac
+    [ ! -e "$FAKE/ran" ] || fail "the case ran for '$s'"
+  done
+}
+
 # The repo's instructions say how to ask for the times, and point to the
 # report of where a run's time goes, which is there.
 case_runner_times_are_in_the_instructions_for_agents() {
