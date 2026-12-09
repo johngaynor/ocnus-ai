@@ -53,7 +53,7 @@ Usage:
                                        (--json for programs)
   ocnus profile set <profile> <model|effort> <value>
                                        set the model or the effort of one profile: write-up,
-                                       build, research, reviewer or verifier
+                                       build, reviewer or verifier
   ocnus task ls <space> [--json]       list the open cards of the space's Linear teams, by status
   ocnus task ls --all [--json]         the same for every space at once, each card with its space
   ocnus task new <space> <card> [--quick | --research] [--no-focus]

@@ -326,7 +326,7 @@ tools. There are two kinds:
 `agents/` also holds `ocnus-defects`, the subagent the review step starts for its defect pass.
 It is no phase profile, since no phase starts with it, and `ocnus profile set` does not name it.
 
-`ocnus profile set` gives each of the five it names, `write-up`, `build`, `research`, `reviewer` and `verifier`, the model and effort it runs on.
+`ocnus profile set` gives each of the four it names, `write-up`, `build`, `reviewer` and `verifier`, the model and effort it runs on.
 
 ## Agent
 
