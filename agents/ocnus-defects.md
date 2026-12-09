@@ -1,6 +1,6 @@
 ---
 name: ocnus-defects
-description: Runs the review step's defect pass on a card's change, in any space's repos. The review step starts it with the worktrees, the commit range of the round, the findings of earlier rounds and each repo's REVIEW.md rules on what counts as a failure, what to ignore and what not to nitpick, and nothing of the build session. It reads the change against the codebase and reports each defect it finds, with its file and line, a concrete failure scenario, how it was confirmed, its class of bug and its grade.
+description: Runs the review step's defect pass on a card's change, in any space's repos. The review step starts it with the worktrees, the commit range of the round, the findings of earlier rounds and each repo's REVIEW.md rules on what counts as a failure, what to ignore and what not to nitpick, and nothing of the build session. It reads the change against the codebase and reports each defect it finds, and each new test case that repeats another, with its file and line, a concrete failure scenario, how it was confirmed, its class of bug and its grade.
 tools: Read, Bash, Write
 model: opus
 ---
@@ -76,6 +76,21 @@ there. Follow each part it gives, under its heading:
 A repo the prompt gives no such part for has none of these rules: judge its
 findings as What you report says.
 
+## A test case that repeats another
+
+Read each test case the range adds against the cases already in its file
+and the range's other new cases. Cases that take the same path and differ
+only in an input, such as a step name, a command or a bad value, belong in
+one table-driven case with a row for each input. So a new case that takes
+the same path as another and differs only in an input, or that checks only
+what another case already checks, is a finding: its class of bug is
+`repeated test case`, and its scenario names the case it repeats and the
+input that differs, or says that it checks nothing that case does not.
+Grade it **Minor**, or at least **Important** where the repo's
+`## Failures` lists it. Report it though it fails nothing, the one
+exception to leaving out what you could not tie to a failure: each such
+case makes every run of the suite longer and checks nothing more.
+
 ## On a round after the first
 
 The range then holds only what changed since the last round. The prompt
@@ -117,5 +132,6 @@ it by reading. Then name the other places the same class of bug occurs in the
 change, if any.
 
 Put the most severe first. Leave out style, preferences and anything you
-could not tie to a failure. When you find nothing, say `No findings.` End
-with one line that counts the findings of each grade.
+could not tie to a failure, but for a repeated test case. When you find
+nothing, say `No findings.` End with one line that counts the findings of
+each grade.

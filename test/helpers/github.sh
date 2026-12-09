@@ -104,8 +104,24 @@
 # queue does; or failed, with the words after it (gh_merge_async). A head
 # commit that is not the one given fails it, as a push since does.
 #
-# A query that asks for mergeStateStatus is the one `task answer` makes
-# before it merges. It is answered the same way, and logged as graphql
+# The watch's query asks for each pull request's mergeStateStatus too: the
+# answer's own (pr_merge_state), else DIRTY for one in conflict and CLEAN
+# for any other, so that a pull request is behind its default branch only
+# where the case says BEHIND.
+#
+# PUT repos/<owner>/<repo>/pulls/<number>/update-branch is GitHub's Update
+# branch: on the repo's bare origin, $HOME/Dev/<repo>.origin.git, the pull
+# request's base branch is merged into its head branch, its headRefName,
+# with a merge commit, as GitHub makes one, and pushed; it answers 202 with
+# GitHub's message, and from then on every answer of its repo gives the pull
+# request the mergeStateStatus BLOCKED, as while its checks run again. It is
+# refused with 422 when the expected_head_sha given is not the branch's
+# commit on the origin, for a merge that conflicts, for a pull request that
+# is not open, and with what $TMP/gh/<repo>/update.err says while that file
+# is there (gh_update_refused).
+#
+# A query that asks for viewerDefaultMergeMethod is the one `task answer`
+# makes before it merges. It is answered the same way, and logged as graphql
 # mergeable, then its repos. Each pull request then has an id,
 # PR_<repo>_<number>, from its URL; its mergeStateStatus, the answer's own
 # (pr_merge_state), else DIRTY for one in conflict and CLEAN for any other;
@@ -362,6 +378,39 @@ if [ "${1:-}" = api ] && [ "${2:-}" != graphql ]; then
   re_pull='^pulls/([0-9]+)$' re_list='^pulls[?](.*)$' re_stack='^stacks(/([0-9]+)/add)?$'
   re_unstack='^stacks/([0-9]+)/unstack$'
   re_async='^pulls/([0-9]+)/merge-async$' re_result='^pulls/([0-9]+)/merge-async/([^/]+)$'
+  re_update='^pulls/([0-9]+)/update-branch$'
+  if [ "$method" = PUT ] && [[ $rest =~ $re_update ]]; then
+    n=${BASH_REMATCH[1]}
+    pr=$(jqr --argjson n "$n" "$rest_pr pr(\$n) | if . == null then empty else rest end")
+    [ -n "$pr" ] || rest_error 404 'Not Found'
+    [ "$(printf '%s' "$pr" | jq -r .state)" = open ] || rest_error 422 'Validation Failed: the pull request is closed'
+    [ ! -f "$d/update.err" ] || rest_error 422 "$(cat "$d/update.err")"
+    b=${body:-'{}'}
+    sha=$(printf '%s' "$b" | jq -r '.expected_head_sha // empty')
+    branch=$(printf '%s' "$pr" | jq -r .head.ref) base=$(printf '%s' "$pr" | jq -r .base.ref)
+    origin=$HOME/Dev/$repo.origin.git
+    head=$(git --git-dir="$origin" rev-parse -q --verify "refs/heads/$branch^{commit}" 2>/dev/null) ||
+      rest_error 422 "Validation Failed: there is no branch $branch"
+    [ -z "$sha" ] || [ "$sha" = "$head" ] || rest_error 422 "expected head sha didn't match current head ref."
+    work=$TMP/gh-update
+    rm -rf "$work"
+    git clone -q "$origin" "$work" && git -C "$work" checkout -q "$branch" || rest_error 500 'Server Error'
+    if ! git -C "$work" -c user.name=GitHub -c user.email=noreply@github.com \
+      merge -q --no-ff -m "Merge branch '$base' into $branch" "origin/$base" >/dev/null 2>&1; then
+      rm -rf "$work"
+      rest_error 422 'merge conflict between base and head'
+    fi
+    git -C "$work" push -q origin "$branch" 2>/dev/null || rest_error 500 'Server Error'
+    rm -rf "$work"
+    url=$(printf '%s' "$pr" | jq -r .html_url)
+    for f in "$d"/*.json; do
+      [ -f "$f" ] || continue
+      jq -c --arg u "$url" 'map(if .url == $u then .mergeStateStatus = "BLOCKED" else . end)' "$f" > "$f.new" &&
+        mv "$f.new" "$f"
+    done
+    jq -cn --arg u "$url" '{message: "Updating pull request branch.", url: $u}'
+    exit 0
+  fi
   if [ "$method" = GET ] && [[ $rest =~ $re_pull ]]; then
     out=$(jqr --argjson n "${BASH_REMATCH[1]}" "$rest_pr pr(\$n) | if . == null then empty else rest end")
     [ -n "$out" ] || rest_error 404 'Not Found'
@@ -543,9 +592,11 @@ if [[ $query =~ $re ]]; then
   exit 0
 fi
 
-# Whether the query asks what a merge needs, as `task answer` does.
-mergeable=0
-case $query in *mergeStateStatus*) mergeable=1 ;; esac
+# Whether the query asks what a merge needs, as `task answer` does, or each
+# pull request's mergeStateStatus, as the watch does too.
+mergeable=0 states=false
+case $query in *viewerDefaultMergeMethod*) mergeable=1 ;; esac
+case $query in *mergeStateStatus*) states=true ;; esac
 first=null order=''
 re='first: ([0-9]+)'
 [[ $query =~ $re ]] && first=${BASH_REMATCH[1]}
@@ -591,13 +642,15 @@ for ((i = 0; i < ${#aliases[@]}; i++)); do
   entries+=("$(answer_at "${names[i]}" "$n" |
     jq -c --arg a "${aliases[i]}" --arg b "${branches[i]}" --arg order "$order" --argjson first "$first" \
       --argjson mergeable "$mergeable" --arg method "$method" --argjson rollup "$rollup" \
-      --argjson bases "$bases" --argjson defaults "$defaults" --arg default "$default" \
+      --argjson bases "$bases" --argjson defaults "$defaults" --arg default "$default" --argjson states "$states" \
       '(map(select((.headRefName // $b) == $b))
         | (if $order == "" then . else sort_by(.createdAt) | (if $order == "DESC" then reverse else . end) end)
         | (if $first == null then . else .[:$first] end)) as $prs
       | {alias: $a, data: ({pullRequests: {nodes: ($prs
           | map(if $mergeable == 0 then
                 {url, state, mergeable: (.mergeable // "MERGEABLE")}
+                + (if $states | not then {} else
+                    {mergeStateStatus: (.mergeStateStatus // (if .mergeable == "CONFLICTING" then "DIRTY" else "CLEAN" end))} end)
                 + (if $bases | not then {} else
                     {baseRefName: (.baseRefName // $default),
                      headRefOid: (.headRefOid // ("head-of-PR_" + (.url | capture("/(?<r>[^/]+)/pull/(?<n>[0-9]+)$")
@@ -677,7 +730,7 @@ gh_repo_unknown() { mkdir -p "$TMP/gh/$1"; : > "$TMP/gh/$1/unknown"; }
 # Forget every call to gh and to sleep, and every answer given so far, for a
 # second pass in the same case.
 gh_reset() {
-  rm -rf "$TMP/gh" "$TMP/gh-stacks" "$TMP/gh-async" "$TMP/gh-calls.log" "$TMP/gh-queries.log" "$TMP/sleep-calls.log"
+  rm -rf "$TMP/gh" "$TMP/gh-stacks" "$TMP/gh-async" "$TMP/gh-update" "$TMP/gh-calls.log" "$TMP/gh-queries.log" "$TMP/sleep-calls.log"
   mkdir -p "$TMP/gh"
 }
 
@@ -732,6 +785,13 @@ gh_method() { mkdir -p "$TMP/gh/$1"; printf '%s\n' "$2" > "$TMP/gh/$1/method"; }
 # GitHub refuses every merge in the repo $1, with the words $2.
 #   gh_merge_refused <repo> <GitHub's words>
 gh_merge_refused() { mkdir -p "$TMP/gh/$1"; printf '%s\n' "$2" > "$TMP/gh/$1/merge.err"; }
+# GitHub refuses to bring any pull request of the repo $1 up to date with its
+# base branch, with 422 and the words $2.
+#   gh_update_refused <repo> <GitHub's words>
+gh_update_refused() { mkdir -p "$TMP/gh/$1"; printf '%s\n' "$2" > "$TMP/gh/$1/update.err"; }
+# The calls that asked GitHub to bring a pull request up to date, a line
+# each: its path, then the body.
+gh_updates() { gh_rest | sed -n 's/^PUT \(.*\/update-branch.*\)$/\1/p'; }
 # A push reaches the repo $1's pull request after GitHub is asked about it
 # and before it is merged: its head commit is $2 by then.
 #   gh_head_moved <repo> <head commit>

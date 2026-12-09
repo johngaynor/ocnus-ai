@@ -65,6 +65,8 @@ Before it finishes one, it moves the worktree to the head GitHub merged when Git
 A stack on GitHub merges only while each branch in it sits on the newest commit of the one below, so once the default branch moves ahead, the watch rebases the bottom slice's branch onto it and pushes it with lease, then each slice above onto that, in the same pass.
 It never does so while the slice's agent is at work, or in a worktree with changes not committed.
 When it cannot, as for a rebase that conflicts or a push GitHub refuses, it wakes the bottom slice's agent once, to bring it up to date with `task restack`, which does the same.
+GitHub never brings a pull request in a stack up to date by a merge of the default branch, nor a slice's pull request into the slice below's branch.
+The bottom slice of a stack not on GitHub goes into the default branch, so where the default branch blocks a pull request that is behind it, the watch has GitHub bring it up to date by a merge, as any other (see [Tasks: ocnus's watch on the merges](merge-watch.md)), and each slice above takes that change at the watch's next rebase, as for any change pushed below.
 
 With the forge on GitLab, slices stack as they do on GitHub where the repo does not let GitHub stack pull requests (see [Setting up a machine: the forge](../setting-up/forge.md)).
 GitLab makes no stacks of merge requests that ocnus can link, so a stacked slice's merge request goes into the slice below's branch, and `task stack` and the card list never say that it is in a stack.
