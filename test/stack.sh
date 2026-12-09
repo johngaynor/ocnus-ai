@@ -251,31 +251,52 @@ case_stack_group_lists_the_slices_bottom_first() {
 
 # A slice's part of its stack travels as the handover's attachment carries
 # it (stack_export): the slices, the slice's rows, a rebase left to settle
-# among them, and its pull request in a stack on GitHub. Recorded for
-# another card (stack_import), task stack says the same of it, and the
-# rebase left to settle is held as it was. A record ocnus cannot read, as
-# one whose repo is not a folder's name, records nothing.
+# among them, its pull request in a stack on GitHub, and the merge of its
+# slice below, which has merged, as this machine recorded it. Recorded for
+# another card (stack_import), on a store that has no record of that merge
+# (stack_merged_sql), task stack says the same of it, the rebase left to
+# settle is held as it was, and the slice below is known to have merged, so
+# that the card waits on no slice below. A record ocnus cannot read, as one
+# whose repo is not a folder's name, or whose merge is no merge, records
+# nothing.
 case_stack_export_and_import_carry_a_slices_stack() {
   stack_demo
-  local out want
+  local out want db=$HOME/.config/ocnus/ocnus.db
   printf 'step: define\nstatus: done\nnext: plan\nsummary: Done.\n' | LINEAR_API_KEY='' "$E" task handoff demo ABC-9 >/dev/null ||
     fail "could not make the store"
+  slice_at ABC-101 build done review
+  slice_at ABC-101 pr done merged
   stack_recorded demo ABC-102 ABC-101 api feat/abc-101-first-slice
   stack_recorded demo ABC-102 ABC-101 web feat/abc-101-first-slice
   store_q "update stacks set onto = 'abc1', lease = 'def2' where card = 'ABC-102' and repo = 'web'" >/dev/null
   lib_call stack_link_record demo ABC-102 api "$PR2" 3 || fail "could not record the link"
-  out=$(lib_call stack_export demo ABC-102 $'ABC-101\nABC-102' 2>&1) || fail "stack_export exited non-zero: $out"
+  out=$(lib_call stack_export demo ABC-102 $'ABC-101\nABC-102' mac-a 2>&1) || fail "stack_export exited non-zero: $out"
   [ "$(jq -c '[.cards, (.rows | map([.repo, .below, .base, .sha, .onto, .lease])), .links]' <<< "$out" 2>&1)" = \
     "[[\"ABC-101\",\"ABC-102\"],[[\"api\",\"ABC-101\",\"feat/abc-101-first-slice\",\"0000000\",null,null],[\"web\",\"ABC-101\",\"feat/abc-101-first-slice\",\"0000000\",\"abc1\",\"def2\"]],[{\"repo\":\"api\",\"url\":\"$PR2\",\"stack\":3}]]" ] ||
     fail "stack_export does not give the slices, the rows and the link: $out"
+  [ "$(jq -c '.merged | map([.card, .row.origin, .row.step, .row.status, .row.next])' <<< "$out" 2>&1)" = '[["ABC-101","mac-a","pr","done","merged"]]' ] ||
+    fail "stack_export does not carry the merge of the slice below: $out"
   want=$("$E" task stack demo ABC-102 --json)
+  store_q "delete from handoffs where card = 'ABC-101'" >/dev/null
   lib_call stack_import demo ABC-202 "$out" || fail "stack_import exited non-zero"
+  lib_call stack_merged_sql demo "$out" mac-b > "$TMP/merged.sql" || fail "stack_merged_sql exited non-zero"
+  sqlite3 -bail "$db" < "$TMP/merged.sql" || fail "the merge could not be recorded: $(cat "$TMP/merged.sql")"
+  sqlite3 -bail "$db" < "$TMP/merged.sql" || fail "the merge could not be recorded a second time"
+  [ "$(store_q "select step || ' ' || status || ' ' || next || ' ' || origin from handoffs where card = 'ABC-101'")" = 'pr done merged mac-a' ] ||
+    fail "the slice below's merge is not recorded once, as mac-a recorded it: $(store_q "select * from handoffs where card = 'ABC-101'")"
   [ "$("$E" task stack demo ABC-202 --json)" = "${want/ABC-102/ABC-202}" ] ||
     fail "task stack does not say of the card imported what it says of ABC-102: $("$E" task stack demo ABC-202 --json), not $want"
+  lib_call stack_waits_on demo ABC-202 >/dev/null 2>&1 && fail "the card imported waits on its slice below, which has merged"
+  [ "$(lib_call stack_below_of demo ABC-202 1 2>&1)" = ABC-101 ] || fail "the card imported does not have its slice below as merged"
   [ "$(store_q "select onto || ' ' || lease from stacks where card = 'ABC-202' and repo = 'web'")" = 'abc1 def2' ] ||
     fail "stack_import did not hold the rebase left to settle"
   lib_call stack_import demo ABC-203 "$(jq -c '.rows[0].repo = "../x"' <<< "$out")" && fail "stack_import took a repo that is not a folder's name"
   [ "$(store_q "select count(*) from stacks where card = 'ABC-203'")" = 0 ] || fail "stack_import recorded a record it could not read"
+  lib_call stack_merged_sql demo "$(jq -c '.merged[0].row.next = "review"' <<< "$out")" mac-b >/dev/null &&
+    fail "stack_merged_sql took a row that is no merge"
+  lib_call stack_merged_sql demo "$(jq -c '.merged[0].card = "x; drop"' <<< "$out")" mac-b >/dev/null &&
+    fail "stack_merged_sql took a card that is no card ID"
+  true
 }
 
 # A stack handed over is another machine's, though its tasks were left

@@ -558,23 +558,60 @@ stack_said() {
 # given, the stack as stack_group lists it, which the pickup picks up as
 # one; rows, the card's rows of the stacks table, each as {repo, below,
 # base, sha, at, onto, lease}, onto and lease null but while a rebase is
-# left to settle; and links, its rows of the github_stacks table, each as
-# {repo, url, stack}. It fails when the store cannot be read.
-#   stack_export <space> <card ID, in upper case> <the slices of its stack, one ID per line>
+# left to settle; links, its rows of the github_stacks table, each as
+# {repo, url, stack}; and merged, for each slice below a row names whose
+# merge is recorded here, {card, row}, that merge as log_export gives it
+# (linear-holder.sh), for this machine, named $4. A row keeps naming its
+# slice below once that has merged, and the stack pass, task stack and the
+# card list tell a merged slice below by its merge in the store
+# (chain_merged), so the pickup records it there too (stack_merged_sql), or
+# the machine it goes to would take the slice for one still below the card.
+# It fails when the store cannot be read.
+#   stack_export <space> <card ID, in upper case> <the slices of its stack, one ID per line> <this machine's name>
 stack_export() {
-  local s c rows='[]' links='[]'
+  local s c rows='[]' links='[]' merged='[]' b='' row=''
   s=$(sql_str "$1") c=$(sql_str "$2")
   if stack_has_table; then
     rows=$(store "$STORE" "select coalesce(json_group_array(json_object('repo', repo, 'below', below,
         'base', base, 'sha', sha, 'at', at, 'onto', onto, 'lease', lease)), '[]')
       from (select * from stacks where space = $s and card = $c order by repo);") || return 1
+    while IFS= read -r b; do
+      [ -n "$b" ] && chain_merged "$1" "$b" || continue
+      row=$(log_export "$1" "$b" "$4" | jq -c 'last // empty') && [ -n "$row" ] || return 1
+      merged=$(jq -c --arg b "$b" --argjson row "$row" '. + [{card: $b, row: $row}]' <<< "$merged") || return 1
+    done < <(jq -r '[.[].below | select(. != null and . != "")] | unique | .[]' <<< "${rows:-[]}")
   fi
   if stack_has_links; then
     links=$(store "$STORE" "select coalesce(json_group_array(json_object('repo', repo, 'url', url, 'stack', stack)), '[]')
       from (select * from github_stacks where space = $s and card = $c order by repo);") || return 1
   fi
-  jq -Rsc --argjson rows "${rows:-[]}" --argjson links "${links:-[]}" \
-    '{cards: (split("\n") | map(select(length > 0))), rows: $rows, links: $links}' <<< "$3"
+  jq -Rsc --argjson rows "${rows:-[]}" --argjson links "${links:-[]}" --argjson merged "$merged" \
+    '{cards: (split("\n") | map(select(length > 0))), rows: $rows, links: $links, merged: $merged}' <<< "$3"
+}
+
+# The statements that record here the merge of each slice below that a
+# card's part of a stack carries (stack_export's merged), as log_import_sql
+# adds a card's rows (linear-holder.sh), each once, for this machine, named
+# $3: task pickup runs them in the transaction that adds the slices' logs
+# (handover.sh). It prints nothing for a part with none, and fails, having
+# printed nothing, when one is not a merge ocnus can read: a card that is
+# no card ID, or a row that is not done with merged next, or does not say
+# where it was first recorded.
+#   stack_merged_sql <space> <the card's part of the stack, as JSON> <this machine's name>
+stack_merged_sql() {
+  local name=$1 part=$2 me=$3 items='' item='' b='' row='' sql=''
+  items=$(jq -c '.merged // [] | if type == "array" then .[] else error("not a list") end
+    | if type == "object" and (.card | type) == "string" and (.row | type) == "object"
+        and .row.status == "done" and .row.next == "merged"
+        and (.row.origin | type) == "string" and (.row.origin | length) > 0 and (.row.id | type) == "number"
+      then [.card, (.row | tojson)] else error("not a merge") end' <<< "$part" 2>/dev/null) || return 1
+  while IFS= read -r item; do
+    [ -n "$item" ] || continue
+    b=$(jq -r '.[0]' <<< "$item") row=$(jq -r '.[1]' <<< "$item")
+    [[ $b =~ $CARD_RE ]] && [ "$b" = "$(printf '%s' "$b" | tr '[:lower:]' '[:upper:]')" ] || return 1
+    sql=$sql$(log_import_sql "$name" "$b" "[$row]" "$me")$'\n'
+  done <<< "$items"
+  printf '%s' "$sql"
 }
 
 # Record a card's part of a stack, as a handover's attachment carries it

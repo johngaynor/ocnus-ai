@@ -178,13 +178,15 @@
 # the build profile.
 #
 # A stack of slices goes as one. Its handover takes each step for every
-# slice before the next step for any: every check, each session put away,
+# slice before the next step for any: every check, with --tell-agent every
+# slice's agents judged before any is told, each session put away,
 # every check again, each slice's commits pushed, each attachment written
 # as released with the stack's record (stack_export), the bottom slice
 # first, then each handover row recorded and each task thrown away. Its
 # pickup, of any slice, reads every slice's attachment in one question,
 # makes each task, holds each card, records each slice's rows of the
-# stacks tables (stack_import) and imports every log in one transaction
+# stacks tables (stack_import) and imports every log, with the merge of
+# each slice below that has merged (stack_merged_sql), in one transaction
 # before any tab opens, so that ocnus's watch there keeps the stack lined
 # up, as it was here.
 #
@@ -978,22 +980,43 @@ HANDOVER_TELL_TURN_WAIT=300
 # answer for, and when this runs in a terminal of the card's tab, where the
 # handover would wait on its own turn. With 1 after the kind, as for a slice
 # of a stack whose task has nothing to commit, a card with no agent running
-# is no reason to stop: it sends nothing, and succeeds.
+# is no reason to stop: it sends nothing, and succeeds. A stack judges every
+# slice's agents (handover_tell_judge) before it tells any of them
+# (handover_tell_send), and only then waits on each (handover_tell_wait),
+# so that a slice whose agent cannot take the message stops the handover
+# before any agent is told.
 #   handover_tell <space> <the space's folder> <card ID, in upper case> <research | write-up | build> [1]
 handover_tell() {
-  local name=$1 dir=$2 card=$3 kind=$4 none_ok=${5:-0} low phase msg t at i n why doing got sent before
-  local told=() waits=() quiet=()
+  local name=$1 card=$3 sent before
+  handover_tell_judge "$@"
+  [ "${#TELL_TOLD[@]}" != 0 ] || return 0
+  sent=$(date +%s) before=$(turn_line "$name" "$card" "$TELL_PHASE")
+  handover_tell_send "$card" "$TELL_MSG" '' "${TELL_TOLD[@]}"
+  handover_tell_wait "$name" "$card" "$TELL_PHASE" "$sent" "$before" '' "${TELL_WAITS[*]-}" "${TELL_QUIET[*]-}"
+}
+
+# Judge each terminal of a card's tabs, as handover_tell does, before
+# anything is sent, and stop, with nothing sent, where it stops: set
+# TELL_MSG, the message, TELL_PHASE, the phase as the turn files name it,
+# TELL_TOLD, the terminals to tell, TELL_WAITS, those whose turn had ended,
+# to wait on until they start on it, and TELL_QUIET, those of them that
+# report no status, to wait on until their turn ends. TELL_TOLD is empty
+# for a card with no agent running, given 1 after the kind.
+#   handover_tell_judge <space> <the space's folder> <card ID, in upper case> <research | write-up | build> [1]
+handover_tell_judge() {
+  local name=$1 dir=$2 card=$3 kind=$4 none_ok=${5:-0} low i t at got doing
+  TELL_MSG='' TELL_PHASE='' TELL_TOLD=() TELL_WAITS=() TELL_QUIET=()
   low=$(printf '%s' "$card" | tr '[:upper:]' '[:lower:]')
   command -v jq >/dev/null 2>&1 ||
     die "jq is not installed, so $card's agent could not be found to tell it. Nothing was sent or changed."
   have_hc || die "Herdr's hc is not installed, so $card's agent could not be found to tell it. Nothing was sent or changed."
-  msg=$(handover_message "$card" "$kind") && [ -n "$msg" ] ||
+  TELL_MSG=$(handover_message "$card" "$kind") && [ -n "$TELL_MSG" ] ||
     die "the message for $card's agent is missing from $HANDOVER_PROMPT, so it could not be told. Nothing was sent or changed."
   agents_read "$name" "$dir"
   [ "$AGENTS_ON" = 1 ] ||
     die "neither herdr-core nor the Herdr app could list the tabs of the space for '$name', so $card's agent could not be found to tell it. Nothing was sent or changed."
   close_terms "$card" "$low" "$kind"
-  phase=$(close_phase "$kind")
+  TELL_PHASE=$(close_phase "$kind")
   # Each terminal judged before anything is sent, so that a tab with one
   # the handover would refuse is told nothing.
   for ((i = 0; i < ${#CLOSE_TERMS[@]}; i++)); do
@@ -1001,12 +1024,12 @@ handover_tell() {
     [ "$t" != "${HC_TERMINAL_ID:-}" ] ||
       die "this runs in $card's $kind tab $at, in $t, where a handover would wait on its own turn: run it from another terminal. Nothing was sent or changed."
     got=$(hc_cmd get "$t" --json 2>/dev/null) || got=''
-    doing=$(close_doing_in "$got" "$t" "$name" "$card" "$phase")
+    doing=$(close_doing_in "$got" "$t" "$name" "$card" "$TELL_PHASE")
     case $doing in
-      working) told+=("$t") ;;
+      working) TELL_TOLD+=("$t") ;;
       idle | done)
-        told+=("$t") waits+=("$t")
-        [ "$(printf '%s' "$got" | jq -r '.status == null' 2>/dev/null)" != true ] || quiet+=("$t")
+        TELL_TOLD+=("$t") TELL_WAITS+=("$t")
+        [ "$(printf '%s' "$got" | jq -r '.status == null' 2>/dev/null)" != true ] || TELL_QUIET+=("$t")
         ;;
       none) ;;
       blocked)
@@ -1020,42 +1043,74 @@ handover_tell() {
         ;;
     esac
   done
-  if [ "${#told[@]}" = 0 ]; then
+  if [ "${#TELL_TOLD[@]}" = 0 ]; then
     [ "$none_ok" = 0 ] || return 0
     [ "$kind" != build ] ||
       die "no agent of $card's is running in its build tab, so there is none to tell, and none to commit what its task has not committed. Nothing was sent or changed."
     die "no agent of $card's is running in its $kind tab, so there is none to tell. Nothing was sent or changed."
   fi
-  sent=$(date +%s) before=$(turn_line "$name" "$card" "$phase")
-  for t in "${told[@]}"; do
+}
+
+# Send a card's agent the message in each terminal given, as handover_tell
+# does, and stop when hc does not send one. The words $3, for a slice of a
+# stack, end each stop, as which slices' agents were told already.
+#   handover_tell_send <card ID, in upper case> <the message> <words for a stop> <terminal>...
+handover_tell_send() {
+  local card=$1 msg=$2 note=$3 t why
+  shift 3
+  for t in "$@"; do
     why=$(hc_cmd send "$t" "$msg" 2>&1 >/dev/null) || {
       why=$(hc_reason "$why")
-      die "hc did not send the message to $card's agent in $t${why:+ ($why)}, so $card was not handed over. Nothing was written in Linear, and $card stays on this machine."
+      die "hc did not send the message to $card's agent in $t${why:+ ($why)}, so $card was not handed over. Nothing was written in Linear, and $card stays on this machine.$note"
     }
     say "  agent     told $t that $card is moving to another machine"
   done
-  for t in ${waits[@]+"${waits[@]}"}; do
+}
+
+# Wait on a card's agents that were told, as handover_tell does: each in
+# the list $7 until it starts on the message, and each in the list $8,
+# which report no status, until its turn ends. The words $6, for a slice
+# of a stack, end each stop, as which slices' agents were told already.
+#   handover_tell_wait <space> <card ID, in upper case> <phase> <when it was sent> <the turn line before> <words for a stop> <terminals> <quiet terminals>
+handover_tell_wait() {
+  local name=$1 card=$2 phase=$3 sent=$4 before=$5 note=$6 t n
+  for t in $7; do
     n=0
     while :; do
       case $(close_doing "$t" "$name" "$card" "$phase") in working | blocked) break ;; esac
       ! turn_moved "$name" "$card" "$phase" "$t" "$sent" "$before" go stop || break
       [ "$n" -lt "$HANDOVER_TELL_WAIT" ] ||
-        die "the message was sent to $card's agent in $t, but the agent has not started on it after $HANDOVER_TELL_WAIT seconds, so $card was not handed over. Look in its tab: the message may still be in its prompt box. Nothing was written in Linear, and $card stays on this machine."
-      sleep 1 || die "stopped while waiting for $card's agent in $t to start on the message. Nothing was written in Linear, and $card stays on this machine."
+        die "the message was sent to $card's agent in $t, but the agent has not started on it after $HANDOVER_TELL_WAIT seconds, so $card was not handed over. Look in its tab: the message may still be in its prompt box. Nothing was written in Linear, and $card stays on this machine.$note"
+      sleep 1 || die "stopped while waiting for $card's agent in $t to start on the message. Nothing was written in Linear, and $card stays on this machine.$note"
       n=$((n + 1))
     done
   done
-  for t in ${quiet[@]+"${quiet[@]}"}; do
+  for t in $8; do
     say "  agent     waiting for the turn in $t to end, as its agent reports no status to Herdr"
     n=0
     until turn_moved "$name" "$card" "$phase" "$t" "$sent" "$before" stop; do
       [ "$(close_doing "$t" "$name" "$card" "$phase")" = unknown ] || break
       [ "$n" -lt "$HANDOVER_TELL_TURN_WAIT" ] ||
-        die "the turn of $card's agent in $t has not ended $HANDOVER_TELL_TURN_WAIT seconds after it started on the message, as its turn hooks mark it, and the agent reports no status to Herdr, so $card was not handed over: a turn interrupted with Esc marks no end. Look in its tab. Nothing was written in Linear, and $card stays on this machine: run this again once its agent is at rest."
-      sleep 5 || die "stopped while waiting for the turn of $card's agent in $t to end. Nothing was written in Linear, and $card stays on this machine."
+        die "the turn of $card's agent in $t has not ended $HANDOVER_TELL_TURN_WAIT seconds after it started on the message, as its turn hooks mark it, and the agent reports no status to Herdr, so $card was not handed over: a turn interrupted with Esc marks no end. Look in its tab. Nothing was written in Linear, and $card stays on this machine: run this again once its agent is at rest.$note"
+      sleep 5 || die "stopped while waiting for the turn of $card's agent in $t to end. Nothing was written in Linear, and $card stays on this machine.$note"
       n=$((n + 5))
     done
   done
+}
+
+# The words that end a stop of a stack's handover once some of its slices'
+# agents were told, naming them, one ID per line in $1, or nothing when
+# none was: so that the human tells each the stack stays here.
+#   handover_told_note <the slices told, one ID per line>
+handover_told_note() {
+  local ids
+  [ -n "$1" ] || return 0
+  ids=$(printf '%s\n' "$1" | jq -Rsc 'split("\n") | map(select(length > 0))')
+  if [ "$(jq -r 'length' <<< "$ids")" = 1 ]; then
+    printf " %s's agent was told already that it is moving, so tell it in its tab that it stays on this machine." "$(jq -r '.[0]' <<< "$ids")"
+  else
+    printf " The agents of %s were told already that they are moving, so tell each in its tab that its slice stays on this machine." "$(stack_ids_said "$ids")"
+  fi
 }
 
 # Hand a card over to another machine: check it, and that no other machine
@@ -1090,6 +1145,7 @@ task_handover() {
   local repos='[]' i=0 f='' branch='' wip='' on='' n=0 k=0 g=1 s='' whole='' who='' none=''
   local put='' put_s='' put_b='' written='' stackrec='' members='' summary='' rc=0
   local kinds=() dirties=() olds=() unreads=() steps=() statuses=() nexts=() overs=() reposs=() branches=() logs=() ats=()
+  local told='' tmsgs=() tphases=() ttolds=() twaits=() tquiets=() tsents=() tbefores=()
   for a in "$@"; do
     case $a in
       --check) check=1 ;;
@@ -1188,11 +1244,32 @@ task_handover() {
   # Each agent is told before its session is put away, so that the turn the
   # close waits on is the one in which it commits and stops. In a stack, a
   # slice whose task has nothing to commit may have no agent running.
-  if [ "$tell" = 1 ]; then
+  # A stack's slices are each judged before any agent is told, so that one
+  # whose agent cannot take the message stops it with nothing sent; then
+  # each is told, and only then waited on.
+  if [ "$tell" = 1 ] && [ "$g" = 1 ]; then
+    handover_tell "$name" "$dir" "$card" "${kinds[0]}"
+  elif [ "$tell" = 1 ]; then
     for ((k = 0; k < g; k++)); do
-      rc=0
-      [ "$g" = 1 ] || [ "${dirties[$k]}" = 1 ] || rc=1
-      handover_tell "$name" "$dir" "${HANDOVER_GROUP[$k]}" "${kinds[$k]}" "$rc"
+      rc=1
+      [ "${dirties[$k]}" != 1 ] || rc=0
+      handover_tell_judge "$name" "$dir" "${HANDOVER_GROUP[$k]}" "${kinds[$k]}" "$rc"
+      tmsgs[$k]=$TELL_MSG tphases[$k]=$TELL_PHASE ttolds[$k]=${TELL_TOLD[*]-}
+      twaits[$k]=${TELL_WAITS[*]-} tquiets[$k]=${TELL_QUIET[*]-}
+    done
+    told=''
+    for ((k = 0; k < g; k++)); do
+      [ -n "${ttolds[$k]}" ] || continue
+      s=${HANDOVER_GROUP[$k]}
+      tsents[$k]=$(date +%s) tbefores[$k]=$(turn_line "$name" "$s" "${tphases[$k]}")
+      # shellcheck disable=SC2086
+      handover_tell_send "$s" "${tmsgs[$k]}" "$(handover_told_note "$told")" ${ttolds[$k]}
+      told="$told${told:+$'\n'}$s"
+    done
+    for ((k = 0; k < g; k++)); do
+      [ -n "${ttolds[$k]}" ] || continue
+      handover_tell_wait "$name" "${HANDOVER_GROUP[$k]}" "${tphases[$k]}" "${tsents[$k]}" "${tbefores[$k]}" \
+        "$(handover_told_note "$told")" "${twaits[$k]}" "${tquiets[$k]}"
     done
   fi
   # Each session goes as task close puts it away, in the foreground: it
@@ -1316,7 +1393,7 @@ task_handover() {
     # its stack is open here.
     stackrec=''
     if [ "${kinds[$k]}" = build ]; then
-      stackrec=$(stack_export "$name" "$s" "$(printf '%s\n' "${HANDOVER_GROUP[@]}")") ||
+      stackrec=$(stack_export "$name" "$s" "$(printf '%s\n' "${HANDOVER_GROUP[@]}")" "$me") ||
         die "could not read $s's stack in $STORE, so $who was not handed over. $put_b, as said above, and $written: run this again."
       [ "$g" != 1 ] || [ "$(jq -c '.rows' <<< "$stackrec" 2>/dev/null)" != '[]' ] || stackrec=''
     fi
@@ -1473,6 +1550,8 @@ task_pickup() {
         die "$c, a slice of the stack of $group, does not come from $src, as $card does, as their attachments in Linear say, so the stack cannot be picked up whole. Look at each in Linear. Nothing was changed."
       ! holder_ended "$m" ||
         die "$c, a slice of the stack of $group, has ended in Linear, so the stack cannot be picked up as it was handed over. Look at $c in Linear. Nothing was changed."
+      stack_merged_sql "$name" "$(jq -c '.stack' <<< "$m")" "$me" >/dev/null ||
+        die "$c's attachment in Linear holds a record of the stack of $group that ocnus cannot read, so the stack cannot be picked up. Look at $c in Linear. Nothing was changed."
     done < <(jq -r '.[]' <<< "$cards")
     say "Picking up the stack of $group from $src, as $card is in it, and a stack is picked up whole"
     while IFS= read -r c; do
@@ -1520,6 +1599,9 @@ task_pickup() {
   sql=''
   for ((k = 0; k < count; k++)); do
     sql=$sql$(log_import_sql "$name" "${PU_CARDS[$k]}" "${PU_LOGS[$k]}" "$me")$'\n'
+    # The merge of each slice below that has merged, as the machine it came
+    # from recorded it, so that it is no slice below the stack waits on here.
+    [ "$stackobj" = 0 ] || sql=$sql$(stack_merged_sql "$name" "$(jq -c '.stack' <<< "${PU_METAS[$k]}")" "$me")$'\n'
   done
   printf '%s\n' "begin immediate;"$'\n'"$sql"'commit;' | store -bail "$STORE" >/dev/null || {
     [ "$count" = 1 ] ||

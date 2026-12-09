@@ -1785,7 +1785,8 @@ stacks_on() {
 # slice's whole log, its repos and the stack's record, which names the
 # three slices and the slice's own rows, each slice's latest row is its
 # handover, and each task is thrown away. ABC-120, the slice below that has
-# merged, is left as it was, and nothing is written for it. Then A's watch
+# merged, is left as it was, and nothing is written for it, but ABC-121's
+# attachment carries its merge, as A recorded it. Then A's watch
 # leaves the stack alone: a pass rebases, pushes and moves nothing, wakes no
 # agent and records nothing, with stacking on.
 case_handover_of_a_slice_hands_over_the_whole_stack() {
@@ -1810,6 +1811,9 @@ case_handover_of_a_slice_hands_over_the_whole_stack() {
       fail "$c's attachment does not read released by mac-a, with the stack, its row and its log: $(kept_of "$c")"
     [ "$(jq -r '.repos[0].head' <<< "$(kept_of "$c")")" = "$(cut -d' ' -f"$n" <<< "$heads")" ] ||
       fail "$c's attachment does not name its commit: $(kept_of "$c")"
+    [ "$(jq -c '.stack.merged | map([.card, .row.next])' <<< "$(kept_of "$c")")" = \
+      "$(if [ "$c" = ABC-121 ]; then echo '[["ABC-120","merged"]]'; else echo '[]'; fi)" ] ||
+      fail "$c's attachment does not carry the merge of its slice below alone when it has merged: $(kept_of "$c")"
     [ "$(a_q "select step || ' ' || status from handoffs where card = '$c' order by id desc limit 1")" = 'handover done' ] ||
       fail "$c's latest row is not its handover: $(a_q "select step, status from handoffs where card = '$c'")"
   done
@@ -1875,12 +1879,41 @@ case_handover_of_a_stack_is_all_or_nothing() {
     fail "--check of the top slice does not say the stack can go once the file is gone: $out"
 }
 
+# With --tell-agent, every slice's agents are judged before any is told:
+# with ABC-121's agent idle and its task not clean, and ABC-122's agent
+# waiting on a person, the handover of ABC-121 is refused, naming ABC-122,
+# with no message sent to any slice's agent, nothing pushed or written in
+# Linear, and every task left as it was.
+case_handover_tell_agent_judges_every_slice_first() {
+  stack_handover_demo
+  local out
+  echo notes > "$SA1/notes.txt"
+  core_terminals abc-121-first-slice:t1 abc-122-second-slice:t2
+  herdr_tabs abc-121-first-slice:t1 abc-122-second-slice:t2
+  close_term t1 idle
+  close_term t2 blocked
+  : > "$TMP/hc-calls.log"
+  out=$(HC_TERMINAL_ID=t7 "$E" task handover demo ABC-121 --tell-agent 2>&1) &&
+    fail "task handover --tell-agent exited zero with ABC-122's agent waiting on a person: $out"
+  case $out in
+    *"ABC-122's agent in t2 waits on a person in its tab abc-122-second-slice"*'Nothing was sent or changed.') ;;
+    *) fail "did not refuse the stack, naming ABC-122's agent: $out" ;;
+  esac
+  case $out in *'agent     told'*) fail "said it told an agent: $out" ;; esac
+  [ -z "$(sends)" ] || fail "sent a slice's agent something: $(sends)"
+  [ -z "$(attachments_sent)" ] || fail "wrote in Linear: $(attachments_sent)"
+  [ -z "$(origin_refs refs/ocnus)" ] || fail "pushed a wip ref: $(origin_refs refs/ocnus)"
+  [ "$(a_q "select count(*) from handoffs where step = 'handover'")" = 0 ] || fail "recorded a handover"
+  [ -f "$SA1/notes.txt" ] && [ -d "$SA2" ] && [ -d "$SA3" ] || fail "did not leave every task as it was"
+}
+
 # The pickup of any slice of a stack handed over picks up every slice: B
 # reads the three attachments in one question, makes each slice's task on
 # its branch at A's commits, the bottom first, ABC-121's and ABC-122's from
 # their branches on origin, tracking them, and ABC-123's from its wip ref,
-# holds each in Linear, imports each slice's log, records the stack, so that
-# task stack on B says of each slice what A said, deletes the wip ref and
+# holds each in Linear, imports each slice's log, records the stack and the
+# merge of ABC-120 below it, as A recorded it, so that task stack on B says
+# of each slice what A said, deletes the wip ref and
 # opens each slice's tab. Then B's watch keeps the stack lined up: a commit
 # pushed to the bottom slice's branch reaches the slices above it at its
 # next pass, ABC-122's branch rebased onto it and pushed with lease, and
@@ -1913,6 +1946,8 @@ case_pickup_of_a_slice_picks_up_the_whole_stack() {
     [ "$(jq -c '[.machine, .released]' <<< "$(kept_of "$c")")" = '["mac-b",false]' ] || fail "B does not hold $c: $(kept_of "$c")"
   done
   [ "$(stacks_on b)" = "$want" ] || fail "task stack on B does not say what A said: $(stacks_on b), not $want"
+  [ "$(b_q "select step || ' ' || status || ' ' || next || ' ' || origin from handoffs where card = 'ABC-120'")" = 'pr done merged mac-a' ] ||
+    fail "B does not know that ABC-120, below the stack, has merged, as A recorded it: $(b_q "select * from handoffs where card = 'ABC-120'")"
   [ -z "$(origin_refs refs/ocnus)" ] || fail "the wip ref is still on origin: $(origin_refs refs/ocnus)"
   [ "$(grep -c '^do tab\.new ' "$TMP/herdr-calls.log")" = 3 ] || fail "did not open a tab for each slice: $(cat "$TMP/herdr-calls.log")"
 

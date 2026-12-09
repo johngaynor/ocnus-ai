@@ -33,10 +33,12 @@
 #             so (stack_said, in stack.sh), which task pickup --take refuses
 #             the card with, and which goes once it is in none; and at a
 #             handover, which hands the whole stack over, the stack's
-#             record, {cards, rows, links} (stack_export, in stack.sh): the
-#             slices of the stack, which task pickup picks up together, and
-#             the card's rows of the stacks and github_stacks tables, which
-#             it records (stack_import)
+#             record, {cards, rows, links, merged} (stack_export, in
+#             stack.sh): the slices of the stack, which task pickup picks up
+#             together, the card's rows of the stacks and github_stacks
+#             tables, which it records (stack_import), and the merge of each
+#             slice below that has merged, which it records too
+#             (stack_merged_sql)
 #   log       the card's hand-offs, oldest first, as one string of JSON
 #             (log_export), so that Linear keeps it as it was given
 #   from      the machine the holder picked the card up from, or took it
