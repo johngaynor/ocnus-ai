@@ -1506,9 +1506,12 @@ summary: Built nothing yet.'
 
 # The wip ref a take left, at a commit only A had, holds no hand-off of
 # B's, so B neither pushes over it nor deletes it: B's next build hand-off
-# leaves it, skips the push of B's commit, saying so, and names the repo in
-# the attachment with no wip ref, and B's handover refuses the card, naming
-# it, before it changes anything.
+# leaves it, skips the push of B's commit, saying so, and leaves the
+# attachment naming none of the task's repos, since B's commit is on no ref
+# of origin's, and B's handover refuses the card, naming it, before it
+# changes anything. So a take from B, once B is lost, refuses the card, as
+# LAB-492 has it refuse one whose commits never reached origin, rather than
+# make the task without B's work.
 case_a_hand_off_after_a_take_leaves_a_wip_ref_its_branch_never_had() {
   build_handover_demo
   local out later
@@ -1531,10 +1534,16 @@ summary: Built nothing yet.'
     *"origin's refs/ocnus/wip/$BRANCH is at $later, a commit $BRANCH here never had"*'so it was left'*) ;;
     *) fail "B's hand-off did not say it left the wip ref, and why: $out" ;;
   esac
-  [ "$(jq -c '.repos | map(.wip)' <<< "$(kept)")" = '[false]' ] ||
-    fail "the attachment names a wip ref B did not push: $(kept)"
+  [ "$(jq -c '[.machine, .step, .repos]' <<< "$(kept)")" = '["mac-b","build",[]]' ] ||
+    fail "the attachment names a repo whose commits B did not push: $(kept)"
+  case $out in *"ABC-122's attachment in Linear names none of its task's repos"*) ;; *) fail "B's hand-off did not say the attachment names no repos: $out" ;; esac
   refused b "origin's refs/ocnus/wip/$BRANCH is at $later, a commit $BRANCH here never had" handover demo ABC-122
   [ "$(origin_refs refs/ocnus)" = "refs/ocnus/wip/$BRANCH $later" ] || fail "B's handover moved the wip ref: $(origin_refs refs/ocnus)"
+  # B is lost: A's take refuses the card, which B's commit never left.
+  rm -rf "$BA"
+  git -C "$HOME/Dev/api" worktree prune
+  refused a "ABC-122 is in its build phase, at build done, then review, but its attachment in Linear names none of its task's repos: its commits never reached origin, since no hand-off on mac-b could push them there" \
+    pickup demo ABC-122 --take
 }
 
 # A card B took from A while A still had it, as once A was thought lost: A's
