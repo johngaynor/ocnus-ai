@@ -21,13 +21,15 @@ case_review_pushes_nothing() {
 
 # The review step runs the tests unless a step saw them pass on exactly what
 # the worktree holds now: the build step's last run, of the areas or of the
-# whole suite, or the pr step's after a conflict merge or after a whole run it
-# fixed before the first push, in any session. The hand-off names the tree the
-# run passed on, and the review step compares it with the tree of HEAD, so a
-# file changed after the run, by a fix or a commit hook, means it runs again.
+# whole suite, or the pr step's after a merge or a rebase it sent here, in
+# any session, but for a pr step's hand-off that says no tests ran. The
+# hand-off names the tree the run passed on, and the review step compares it
+# with the tree of HEAD, so a file changed after the run, by a fix or a
+# commit hook, means it runs again.
 # When it runs them itself, it finds the areas by the build step's section 3,
 # and runs the whole suite only where that says to. A round after the pr
-# step's fix is one more than the last, and its round line says why. A later
+# step's merge is one more than the last, and its round line says why, with
+# no round of its own for a whole run the pr step no longer makes. A later
 # round keeps the items met by the tests in section 2, not by the whole suite.
 case_review_runs_the_suite_unless_the_tree_passed() {
   local second want
@@ -38,7 +40,9 @@ case_review_runs_the_suite_unless_the_tree_passed() {
       'When that hand-off names areas, its run was those areas, not the whole suite, and it counts in the same way' \
       'When you run the tests yourself, find what to run as the build step'"'"'s section 3 says' \
       'map each to its areas by the repo'"'"'s docs, and run their union in one command, or the whole suite only where that section says to' \
-      'take the last `done` hand-off from the build step, or from the pr step after a conflict merge or after a whole run it fixed before the first push.' \
+      'take the last `done` hand-off from the build step, or from the pr step after a merge or a rebase it sent here.' \
+      "A pr step's hand-off that says no tests ran, where the build step's rule picks the whole suite, names no run, so run them yourself." \
+      "so that the whole run does not move here: the pull request's checks run the whole suite on the card's final work, not a step." \
       'git rev-parse --short HEAD^{tree}' 'whichever session ran the tests' \
       'by a fix or by a commit hook, gives another tree and means the run no longer counts' \
       '`git status` shows no changes.' \
@@ -60,9 +64,11 @@ case_review_runs_the_suite_unless_the_tree_passed() {
     *) fail "sdlc-review's section 3 does not keep a later round's other items by the tests in section 2" ;;
   esac
   case $(awk '/^## / { if (on) exit } /^## 6\. / { on = 1 } on' "$REPO/skills/sdlc-review/SKILL.md") in
-    *'or after it fixed a test that failed in its whole run before the first push, the round is one more than the last as well'*'`Round <n>, on <the commit each worktree was at>, after the pr step fixed a test its whole run found failing.`'*) ;;
-    *) fail "sdlc-review's section 6 does not give a round after the pr step's fixed whole run its own round line" ;;
+    *'after the default branch was merged in, with conflicts or with a fix its run of the areas needed, the round is one more than the last as well'*'`Round <n>, on <the commit each worktree was at>, after the default branch was merged in.`'*) ;;
+    *) fail "sdlc-review's section 6 does not give a round after the pr step's merge its own round line" ;;
   esac
+  ! grep -nF 'whole run' "$REPO/skills/sdlc-review/SKILL.md" | grep -F 'pr step' ||
+    fail "sdlc-review still speaks of the pr step's whole run"
 }
 
 # A review that finds every Done when item met hands on to the pull request.

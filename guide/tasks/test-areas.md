@@ -1,7 +1,9 @@
 # Tasks: test areas
 
 The build step and the review step run only the parts of a repo's test suite that a card's change can affect, its test areas, where the repo's docs say how to find them.
-The pr step runs the whole suite once before the first push, on the card's final work, so a test an area run missed still stops the pull request before GitHub has it (see [Tasks: the pr step](pr-step.md)).
+The pr step runs them too, on a merge, and never the whole suite (see [Tasks: the pr step](pr-step.md)).
+The pull request's checks run the whole suite on GitHub, so a test an area run missed still shows on the pull request before it merges (see [Pull request checks](../pull-request-checks.md)).
+In a repo with no checks on its pull requests, the whole suite runs only where the build step's rule picks it.
 
 ## How the build step picks them
 
@@ -24,7 +26,7 @@ When the review step sends the work back, it has seen the tests pass on the comm
 So the build step's next round lists only the files changed since that commit, maps each to its areas, adds the areas of each test the Review found failing, and runs those alone.
 Its hand-off, as in `Round 2: the areas handoff and task-close passed on tree 4b825dc, on top of the tests at a1b2c3d.`, names the areas, the tree and the commit the run built on.
 It runs what a first round runs instead in a repo whose docs give no way to map a file to its areas, or that cannot run less than the whole suite, as for a change to docs alone there, and when a file changed since that commit maps to no area that can be told or needs the whole suite, when the round line names no commit, or when that commit is no longer on the branch, as after a rebase.
-The hand-off never says the whole suite passed, so the pr step's whole run before the first push still runs on the card's final work.
+The hand-off never says the whole suite passed, since it ran only those areas.
 
 ## How the review step counts them
 
@@ -37,5 +39,5 @@ Otherwise it runs the tests as on a first round, so the whole run does not move 
 ## What a repo's docs write to take part
 
 A repo takes part once its `CLAUDE.md`, `AGENTS.md` or `README` says how a changed file maps to the test areas it needs, how to run some areas alone, and which files need the whole suite.
-A repo whose docs say none of it runs the whole suite in the build step and the review step, as before.
+A repo whose docs say none of it runs the whole suite in the build step and the review step, as before, and no tests in the pr step.
 ocnus's own rules are in its `CLAUDE.md`, under Which test areas a change needs.
