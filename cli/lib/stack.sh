@@ -2251,14 +2251,15 @@ stack_below_stuck() {
 # some when git cannot tell, as when the branch is not here, so that the pr
 # step waits rather than opens too soon; but with `strict`, as
 # stack_base_for asks, so that a repo is stacked only on a branch GitHub
-# gets, it is taken to have none then. A base of its own that is a slice's
+# gets, it is taken to have some then only where GitHub has that branch, as
+# last fetched (stack_works_unknown). A base of its own that is a slice's
 # branch no longer here, as once `task finish` has deleted it after that
 # slice's merge, is counted from origin's copy of it, where there is one.
 #   stack_below_works <space> <the slice below> <repo> <worktree> <base> [strict]
 stack_below_works() {
-  local space=$1 below=$2 repo=$3 wt=$4 base=$5 unknown=0 sep=$'\x1f' rows='' r='' b='' own='' n=''
-  [ "${6:-}" != strict ] || unknown=1
-  git -C "$wt" rev-parse -q --verify "refs/heads/$base^{commit}" >/dev/null 2>&1 || return "$unknown"
+  local space=$1 below=$2 repo=$3 wt=$4 base=$5 strict=${6:-} sep=$'\x1f' rows='' r='' b='' own='' n=''
+  git -C "$wt" rev-parse -q --verify "refs/heads/$base^{commit}" >/dev/null 2>&1 ||
+    { stack_works_unknown "$strict" "$wt" "$base"; return; }
   rows=$(stack_rows "$space" "$below" 2>/dev/null) || rows=''
   while IFS=$sep read -r r _ b _; do
     [ "$r" != "$repo" ] || own=$b
@@ -2270,11 +2271,28 @@ stack_below_works() {
       own=refs/remotes/origin/$own
     fi
   else
-    own=$(base_ref "$wt" 2>/dev/null) || return "$unknown"
+    own=$(base_ref "$wt" 2>/dev/null) || { stack_works_unknown "$strict" "$wt" "$base"; return; }
   fi
-  git -C "$wt" rev-parse -q --verify "$own^{commit}" >/dev/null 2>&1 || return "$unknown"
-  n=$(git -C "$wt" rev-list --count "$own..refs/heads/$base" 2>/dev/null) || return "$unknown"
+  git -C "$wt" rev-parse -q --verify "$own^{commit}" >/dev/null 2>&1 ||
+    { stack_works_unknown "$strict" "$wt" "$base"; return; }
+  n=$(git -C "$wt" rev-list --count "$own..refs/heads/$base" 2>/dev/null) ||
+    { stack_works_unknown "$strict" "$wt" "$base"; return; }
   [ "$n" != 0 ]
+}
+
+# What stack_below_works answers when git cannot tell whether a slice has
+# work of its own on its branch <base> in the worktree <wt>: that it has,
+# but with `strict`, only where GitHub has that branch, as last fetched. A
+# slice's branch reaches GitHub in a repo only by its pr step's push, which
+# it makes only where it has work of its own there, or by the push of a
+# rebase onto a change below, which needs GitHub to have it already. So a
+# slice whose own base is gone here and from GitHub, as after that slice's
+# merge, still counts as having work where it pushed its own, and one that
+# never had any, and so never pushed, counts as having none.
+#   stack_works_unknown <strict or empty> <worktree> <base>
+stack_works_unknown() {
+  [ "$1" = strict ] || return 0
+  git -C "$2" rev-parse -q --verify "refs/remotes/origin/$3^{commit}" >/dev/null 2>&1
 }
 
 # The branch of a card's task's worktree of a repo, printed. It fails when
@@ -2296,7 +2314,8 @@ stack_branch() {
 # holds no commit of its own, counted against its own base as
 # stack_below_works counts them: the base of its stacks row for the repo,
 # or else the default branch. A slice whose work there git cannot tell, as
-# when its own base is gone here and from origin, counts as having none. It fails once it reaches a slice whose merge is
+# when its own base is gone here and from origin, counts as having some only
+# where GitHub has its branch (stack_works_unknown). It fails once it reaches a slice whose merge is
 # recorded (chain_merged), or none is left: no slice below has changed the
 # repo then. task_start and stack_adopt stack a repo on the slice below's
 # branch only when the slice it finds is the slice below itself
