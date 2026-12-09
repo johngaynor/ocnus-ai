@@ -3,9 +3,12 @@
 # lines that decide when it runs, what it waits behind, what it runs and what
 # the pull request is shown are pinned. A case here that fails after an edit
 # to tests.yml is asking whether the edit was meant. How a run is cut into
-# shards is in test/runner.sh. Sourced by test/run.sh.
+# shards is in test/runner.sh. And the ruleset that makes main require that
+# check, kept in the repo for the admin to apply (guide/pull-request-checks.md),
+# which is pinned the same way. Sourced by test/run.sh.
 
 WORKFLOW=$ROOT/.github/workflows/tests.yml
+RULESET=$ROOT/.github/rulesets/main.json
 
 # Each push to a pull request, and each edit of it, whatever branch it goes
 # into: a pull request opened, pushed to, reopened or edited. GitHub filters
@@ -112,4 +115,36 @@ case_pr_check_passes_only_when_every_shard_passed() {
       [ "$result" != success ] || fail "the tests job failed when every shard passed"
     fi
   done
+}
+
+# main takes only a branch whose tests check passed on GitHub Actions while it
+# was up to date with main: the ruleset's one rule requires exactly the check
+# the job named tests gives, strictly, on the default branch alone, and it is
+# enforced, not only evaluated.
+case_main_requires_the_tests_check_on_an_up_to_date_branch() {
+  local got want
+  [ -n "$(workflow_job tests)" ] || fail "the workflow has no job named tests for the ruleset to require"
+  got=$(jq -c '{target, enforcement, conditions}' "$RULESET" 2>&1)
+  want='{"target":"branch","enforcement":"active","conditions":{"ref_name":{"include":["~DEFAULT_BRANCH"],"exclude":[]}}}'
+  [ "$got" = "$want" ] || fail "the ruleset does not enforce itself on the default branch alone: $got"
+  got=$(jq -c '[.rules[].type]' "$RULESET" 2>&1)
+  [ "$got" = '["required_status_checks"]' ] || fail "the ruleset's rules are not the required check alone: $got"
+  got=$(jq -c '.rules[0].parameters.required_status_checks' "$RULESET" 2>&1)
+  # 15368 is GitHub Actions, so that no other app can post a check named tests.
+  [ "$got" = '[{"context":"tests","integration_id":15368}]' ] ||
+    fail "the ruleset does not require exactly the tests check from GitHub Actions: $got"
+  got=$(jq -c '.rules[0].parameters.strict_required_status_checks_policy' "$RULESET" 2>&1)
+  [ "$got" = true ] || fail "the ruleset does not require the branch to be up to date with main: $got"
+}
+
+# The admin, and only the admin, may get past the rule, and does so on
+# purpose: by choosing to merge without waiting for it on a pull request, or
+# by pushing straight to main, as a release's version commit is pushed
+# (guide/releasing.md), which git shows as a bypass.
+case_main_lets_the_admin_alone_bypass_the_check() {
+  local got
+  # 5 is the repository role admin.
+  got=$(jq -c '.bypass_actors' "$RULESET" 2>&1)
+  [ "$got" = '[{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"}]' ] ||
+    fail "the ruleset's bypass is not the admin role's, always: $got"
 }

@@ -23,7 +23,10 @@ git push --follow-tags
 gh release create vX.Y.Z --generate-notes
 ```
 
-Publishing the GitHub release starts the `Publish to npm` workflow, which runs the tests, checks the tag against `package.json` and publishes.
+The version commit has no pull request and no `tests` check, so the `npm test` above is the only test run of what it releases.
+`git push --follow-tags` pushes the version commit straight to `main`, which the ruleset on `main` refuses to anyone but the admin.
+The admin's push gets past it as a bypass, and git prints "Bypassed rule violations" for it (see [Pull request checks](pull-request-checks.md)).
+Publishing the GitHub release starts the `Publish to npm` workflow, which checks the tag against `package.json` and publishes.
 The push starts a run of its own, for a merge build, so name the release's run when you watch it:
 
 ```sh
@@ -63,7 +66,7 @@ To try one once, without changing the channel, run `ocnus update --next`.
 In `publish.yml`, the merge build's `npm publish` must keep `--tag next`.
 Without a tag npm refuses it, since a prerelease needs one; under `latest` it would reach every machine installed through npm on the `release` channel.
 `test/release.sh` pins the workflow's lines that decide what is published, when and under which tag, so an edit to them fails the tests until the tests change too.
-The tests run in a job of their own, which cannot sign in to npm, and the publish job waits for it.
+The workflow runs no tests of its own: what reaches `main` has passed the `tests` check of its pull request on a branch up to date with `main`, as [Pull request checks](pull-request-checks.md) says.
 
 Runs wait their turn, so every push gets a merge build of its own.
 A merge build is never published over a newer one: when `next` is already on a merge build that contains the run's commit, the run fails without publishing (`.github/scripts/next-moves-forward.sh`).

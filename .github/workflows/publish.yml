@@ -27,21 +27,11 @@ concurrency:
   queue: max
 
 jobs:
-  # The tests run here, in a job that cannot sign in to npm, so nothing they
-  # run holds the publishing identity.
-  test:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-      - run: npm test
-
+  # No tests run here. What reaches main has passed the tests check of its
+  # pull request on a branch up to date with main, which the ruleset in
+  # .github/rulesets/main.json requires, and the admin runs the tests before
+  # pushing a release's version commit past it (guide/releasing.md).
   publish:
-    needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: read

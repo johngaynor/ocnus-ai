@@ -1,7 +1,37 @@
 # Pull request checks
 
-Each push to a pull request, and each edit of it, runs the whole test suite on GitHub, so that a change is tested before it merges, not only in the publish workflow after it (see [Releasing](releasing.md)).
+Each push to a pull request, and each edit of it, runs the whole test suite on GitHub, so that a change is tested before it merges.
 The workflow is `.github/workflows/tests.yml`, named Tests, and the pull request shows its result as the check `tests`.
+`main` requires that check, so the publish workflow tests nothing again after a merge (see [Releasing](releasing.md)).
+
+## What main requires
+
+`main` takes a pull request only once its `tests` check has passed on a branch that is up to date with `main`.
+So what lands on `main` has passed on the same tree, and a pull request that is behind `main` shows its merge blocked until it is brought up to date, as with GitHub's Update branch button, and its check passes again.
+A push straight to `main` is refused the same way, since its commit has no check that passed.
+
+The rule is a ruleset kept in the repo, `.github/rulesets/main.json`, in the form GitHub's rulesets API takes.
+It targets the default branch alone, and requires the check `tests` from GitHub Actions, with the branch up to date.
+The admin role may bypass it, always, and nobody else may.
+So the admin gets past it only on purpose: on a pull request, by choosing to merge without waiting for the requirements, or by pushing straight to `main`, as a release's version commit is pushed, which git shows with "Bypassed rule violations" (see [Releasing](releasing.md)).
+`test/pr-checks.sh` pins what the file requires and who may bypass it.
+
+Editing the file changes nothing on GitHub until the admin applies it.
+Run these from a checkout of `main` with the file as it should be, signed in to `gh` as the admin.
+The first time, create the ruleset:
+
+```sh
+gh api --method POST 'repos/{owner}/{repo}/rulesets' --input .github/rulesets/main.json
+```
+
+After a change to the file, update the ruleset in place, by its id:
+
+```sh
+id=$(gh api 'repos/{owner}/{repo}/rulesets' --jq '.[] | select(.name == "main requires the tests check") | .id')
+gh api --method PUT "repos/{owner}/{repo}/rulesets/$id" --input .github/rulesets/main.json
+```
+
+`gh api 'repos/{owner}/{repo}/rules/branches/main'` shows the rules `main` has on GitHub now.
 
 ## Which pull requests it runs on
 
