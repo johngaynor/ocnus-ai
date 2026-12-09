@@ -39,7 +39,7 @@ When one is closed without merging, ocnus's watch wakes the agent, which asks yo
 No agent merges a pull request.
 
 When the default branch moves on after a pull request has opened, and the pull request comes to conflict with it, ocnus's watch wakes the agent, which brings it up to date without asking you.
-It merges the default branch into the task's branch, never by a rebase, fixes what the repo's tests then find and commits the merge, and the review step checks each Done when item again and revises the card's Review.
+It merges the default branch into the task's branch, never by a rebase, fixes what the repo's tests then find, but for a test that fails the same way on the default branch, which it asks you about first, and commits the merge, and the review step checks each Done when item again and revises the card's Review.
 Then it pushes, never forced, adds a line under **Brought up to date:** to the pull request's description, saying which files conflicted and what the fix changed, and waits for you again.
 A pull request with no conflict gets no push.
 It asks you, as `needs-human` naming the pull request and the files in conflict, only when it cannot get the tests to pass or when the fix would change what a Done when item says, and pushes nothing until you answer.

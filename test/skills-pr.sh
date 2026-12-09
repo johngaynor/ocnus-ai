@@ -688,8 +688,23 @@ case_pr_asks_before_fixing_a_test_broken_before_the_card() {
     *"as section 4's **A test that fails that the card did not cause** says"*) ;;
     *) fail "sdlc-pr's section 8, item 3, does not check a test the card did not cause on the default branch first: $item3" ;;
   esac
+  # So does the run after a change asked for in the tab, the first whole run
+  # after a rebase ocnus's watch made below, which runs no tests.
+  case $(pr_section 6 | grep -E '^2\. ') in
+    *"as section 4's **A test that fails that the card did not cause** says"*) ;;
+    *) fail "sdlc-pr's section 6, item 2, does not check a test the card did not cause on the default branch first" ;;
+  esac
+  # The guides say so, of every run that fixes what the tests find.
   grep -qF 'whether to let it stand' <<<"$(grep -F 'broken before the card' "$ROOT/guide/tasks/pr-step.md")" ||
     fail "guide/tasks/pr-step.md does not say the pr step asks whether to let a test broken before the card stand"
+  grep -qF 'but for a test that fails the same way on the default branch' <<<"$(grep -F 'fixes what the repo' "$ROOT/guide/tasks/pr-step.md")" ||
+    fail "guide/tasks/pr-step.md still says the pr step fixes whatever the tests find in a pull request in conflict"
+  grep -qF 'whether to let it stand' <<<"$(grep -F 'broken before the card' "$ROOT/herdr/guide/hand-offs/overview.md")" ||
+    fail "herdr/guide/hand-offs/overview.md does not say the pr step asks whether to let a test broken before the card stand"
+  grep -qF 'runs the whole suite on the branch as it is' "$ROOT/herdr/guide/hand-offs/overview.md" ||
+    fail "herdr/guide/hand-offs/overview.md does not say the pr step runs the whole suite on a branch with no merge"
+  ! grep -qF 'fixes what the tests find, commits' "$ROOT/herdr/guide/hand-offs/overview.md" ||
+    fail "herdr/guide/hand-offs/overview.md still says the pr step fixes whatever the tests find"
 }
 
 # What can stop the push is checked before anything is pushed, and a check
