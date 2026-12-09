@@ -94,6 +94,7 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   The tab runs a fresh Claude Code session on the write-up profile, or on the research profile for a research card, or on the build profile for a build card, as [`task restart`](task-restart.md) starts one, recorded as the card's newest write-up session on this machine, or build session for a build card.
   Its first message is the phase's own, the write-up phase's, the research card's or the build phase's, then a part from `prompts/task-pickup.md` that names the machine the card came from and has the agent read the card and its hand-offs, then the part for how its latest hand-off ended.
   After `done`, the agent goes straight on to the step in `next`, and after `needs-human`, it asks you the same question again, with its options.
+  With `--no-focus`, the tab opens without Herdr showing it, as [`task new --no-focus`](task-new.md) opens one, so that Herdr goes on showing what it shows, as the card list does on the Dashboard.
 - **A card waiting on its merge is watched on this machine from then on**: its latest hand-off, the question to merge its pull requests, comes with its log, so ocnus's watch on the merges here wakes its agent when one comes into conflict with its default branch or is closed without merging, and records the merge and finishes the task once they have all merged.
   The fresh agent asks you to merge them again, and runs no watch of its own.
 - **A pickup that stopped part way can be run again**: while the attachment says this machine holds the card, a pickup goes on when this machine's log lacks hand-offs the attachment has, and refuses once it has them all.
@@ -105,6 +106,16 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   Then it goes on as a pickup does, from the attachment that machine's last hand-off wrote: the card's whole log up to that hand-off, and for a card in its build phase, its task made again from the commits that hand-off pushed to the wip refs.
   It writes the attachment as held by this machine, and reads it back, so that two machines that take the card at once do not both go on.
   For a card another machine released, `--take` changes nothing: the pickup is a pickup.
+
+## Picking a card up from Herdr
+
+- **The card list shows the cards another machine has released or holds**, in its Linear view, so that you can pick one up with a click, without its ID (see [The card list](../../herdr/guide/mods/card-list.md)).
+  It tells them by the holder that `ocnus task ls <space> --json` gives each card from its ocnus attachment, and by this machine's name, which the list gives too (see [Seeing a space's cards](../../herdr/guide/seeing-a-spaces-cards.md)).
+  A card whose run has ended is held by no machine, so it has neither, and neither has a card this machine holds or released.
+- **A card another machine released has Pick up**, in Start's place, which runs `ocnus task pickup <space> <card>`.
+- **A card another machine holds has Take**, which asks first: a click turns it into `Take from <machine>?`, and only a second click within 5 seconds runs `ocnus task pickup <space> <card> --take`.
+- **On the Dashboard, both run it with `--no-focus`**, so that the Dashboard stays while the card's tab opens in its space.
+- **When the pickup fails, a notification shows what ocnus said**, and the card stays where it was.
 
 ## The machine a card was taken from
 

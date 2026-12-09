@@ -136,7 +136,7 @@ HANDOVER_USAGE='usage: ocnus task handover <space> <card>'
 # A commit's full name, as git gives it, SHA-1 or SHA-256: each digit
 # spelled out, since a range lets other characters through in some locales.
 HANDOVER_COMMIT_RE='^[0123456789abcdef]{40}([0123456789abcdef]{24})?$'
-PICKUP_USAGE='usage: ocnus task pickup <space> <card> [--take]'
+PICKUP_USAGE='usage: ocnus task pickup <space> <card> [--take] [--no-focus]'
 
 # Whether the card's latest row here is the one a handover recorded: the
 # card was handed over, and this machine leaves it alone until it is picked
@@ -545,6 +545,10 @@ task_pickup() {
   for a in "$@"; do
     case $a in
       --take) take=1 ;;
+      # The card's tab opens without Herdr showing it, as task new
+      # --no-focus opens one (open_agent_tab), as the card list runs it
+      # while the Dashboard shows.
+      --no-focus) AGENT_FOCUS=0 ;;
       -*) die "unknown option for task pickup: $a. $PICKUP_USAGE" ;;
       *)
         if [ -z "$name" ]; then name=$a

@@ -2,6 +2,7 @@
 
 The card list, at the top of the `vibe` layout's middle column, and in a column of its own beside the terminals on `showcase`: the cards of the space that is showing, in two views.
 Agents lists the cards running now, and the parked ones, which wait on you with no agent running, the ones that need you first; Linear lists every open card under its parent card, with Start for a card not approved yet.
+In Linear, a card another machine has released has Pick up, and one another machine holds has Take, which asks before it takes the card.
 In Agents, a card built on another running card, as a stacked slice is on the slice below, is drawn under it.
 In Linear, a slice in a stack says how its stack stands, and the one that can be merged now says so.
 A row in Agents has Close once the card's session has nothing left to do, in its write-up phase, for research or in its build phase.
@@ -79,6 +80,9 @@ It shows the cards of the space that is showing in two views, so that you can te
   Cards with no parent come last, under `No parent card`, the highest number first.
   A running or parked card's row shows what its row in Agents shows, but for the line about its parent.
   Any other row is the first of these that fits:
+  - **Released**, with a Pick up button, for a card another machine has released in Linear, or **Elsewhere**, with a Take button, for one another machine holds there, whatever its status, as `task ls` gives its holder (see [Seeing a space's cards](../seeing-a-spaces-cards.md) and [Tasks: `task handover` and `task pickup`](../../../guide/tasks/task-handover.md#picking-a-card-up-from-herdr)).
+    Its bar is on the step of the card's newest hand-off on that machine, and the button's tooltip names the machine and when it last wrote the card in Linear.
+    A card this machine holds or released is not one of them, and neither is a card whose run has ended, which no machine holds.
   - **Held**, with each card it waits on, as `waits on LAB-9`, and no Start button, for a card `task ls` says is held, whatever its status (see [Seeing a space's cards](../seeing-a-spaces-cards.md) and [Tasks: `task start`](../../../guide/tasks/task-start.md#holding-a-blocked-card)).
     Its bar is on start once you have approved it, which `task ls` says with `waits` whatever status a team's map has put it in, and empty before, as for a card in Triage or Backlog.
     Once every card that holds it is done, its row is the one it would have had without them, such as Not started, with Start, for a card in Triage or Backlog that you have not approved, and ocnus's watch starts it then only if you have approved it.
@@ -102,6 +106,13 @@ It shows the cards of the space that is showing in two views, so that you can te
 - **Start runs `ocnus task new <space> <card>`**, as Start does in the Cards panel: one card starts at a time, the button reads Starting… until the command is done, and if it fails, a notification shows what it said.
   Once the card's tab is open, its row is a running one.
   A card with the `quick` label of the `Flow` group in Linear takes the quick path then, as `task new --quick` gives it, so the label you put on the card when you make it or groom it picks its path (see [Tasks: quick cards](../../../guide/tasks/quick-cards.md#the-quick-label)).
+- **Pick up runs `ocnus task pickup <space> <card>`**, which holds the card on this machine, adds its hand-offs to this machine's and opens its tab with a fresh agent (see [Tasks: `task handover` and `task pickup`](../../../guide/tasks/task-handover.md)).
+  One card is picked up at a time: the button reads Picking up… until the command is done, and the other rows' Pick up and Take wait.
+  If it fails, a notification shows what it said.
+  Once the card's tab is open, its row is a running one.
+- **Take asks before it takes a card from the machine that holds it**, as from a machine that is lost: a click turns it into `Take from <machine>?`, with an amber border, and only a second click within 5 seconds runs `ocnus task pickup <space> <card> --take`, and reads Taking… until it is done.
+  Without the second click, it reads Take again.
+  A long machine name is cut short in the button, and its tooltip has it whole.
 - **A row says when its card's agent is out of date**, in either view: its agent is in its tab and started before its phase's profile last changed, as after an `ocnus update` that changed what the profile gives an agent.
   The line under its title then starts with `out of date: ocnus task restart <space> <card>`, the command that starts the card's session afresh on the profile as it is now (see [Tasks: `task restart`](../../../guide/tasks/task-restart.md)), before the note naming the card it is built on and the line about its parent.
   An update that leaves the profile as it was marks no row, and the mark goes once a fresh session starts, or the session is continued, on the profile as it is now, as `task log` tells it (see [Tasks: `task log`](../../../guide/tasks/task-log.md)).
@@ -135,7 +146,7 @@ It shows the cards of the space that is showing in two views, so that you can te
 - **One line stands in place of the rows** when the space that is showing is not an ocnus space, when the `ocnus` on the machine is too old to say which cards are running, when `task log` fails, in which case it is what `ocnus` said, with no card running, in Agents, and with no open card, in Linear.
   When the cards cannot be read from Linear, Linear says why in the words of `task ls`, such as no Linear key saved or Linear out of reach, and Agents still lists the running cards, each with its ID, its bar, its status and its time.
 - **It works nothing out itself.**
-  The space comes from `ocnus space ls --json`, the cards, with their parents, places, blockers and stacks, from `ocnus task ls <space> --json`, and where each card stands, whether it is running or parked, its status, its colour and its place in the order of need, with its time and its tokens, from `ocnus task log <space> --json` (see [Hand-offs](../hand-offs/stuck-agents.md)), joined by card ID.
+  The space comes from `ocnus space ls --json`, the cards, with their parents, places, blockers, stacks and holders, and this machine's name, from `ocnus task ls <space> --json`, and where each card stands, whether it is running or parked, its status, its colour and its place in the order of need, with its time and its tokens, from `ocnus task log <space> --json` (see [Hand-offs](../hand-offs/stuck-agents.md)), joined by card ID.
   The card each card is built on comes from `task log` too, as its `below`: the card list draws a stack in Agents, and the note on a card whose slice below is not in Agents, from that alone, and runs no other command for it.
   Whether a row has Close, and whether a close waits for its card, come from `task log` too, which reads them from herdr-core each time, as it reads the tabs.
   When `ocnus` is not on Herdr's `PATH`, it runs the copy the mod is linked from.
@@ -151,8 +162,9 @@ While the Dashboard shows, the card list has every space's cards, each space's u
 - **Linear has every space's open cards**, each space's under its parents as in its own list, or, for a space whose cards could not be listed, why, in the words of `task ls`, such as a space with no Linear team, and every other space's part shows.
 - **The search narrows every space's cards**, as it narrows one space's, and leaves out a space with no card that matches, as it does a space whose cards could not be listed.
 - **The toggle's counts are every space's added up**.
-- **Start and Close act in the card's own space**, and the Dashboard stays.
+- **Start, Pick up, Take and Close act in the card's own space**, and the Dashboard stays.
   Start runs `ocnus task new <space> <card> --no-focus`, which opens the card's tab in its space without Herdr showing it.
+  Pick up and Take run `ocnus task pickup <space> <card> --no-focus` the same way, Take with `--take` too.
   A click on a parked card's row runs `ocnus task resume <space> <card> --no-focus` the same way, before its space shows.
 - **A click on a running or parked card's row shows the card's space**, with its agent opened, as the same click opens it there (see [Opening an agent from it](../the-dashboard.md#opening-an-agent-from-it)).
   It sets the card as the one whose agent is open, then shows its space as a click on that space in the Ocnus spaces panel does, with `ocnus space open` first for a space that is not open in Herdr.

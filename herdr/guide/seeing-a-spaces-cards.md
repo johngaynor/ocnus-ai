@@ -46,7 +46,7 @@ ocnus task ls <space> [--json]
   `--json` keeps the text as Linear gave it.
 - **Your `~/.curlrc` is not read**, so a line there such as `--fail` cannot change what ocnus reads back.
   A proxy set in the environment, such as `HTTPS_PROXY`, is still used.
-- **`--json` prints the list as one line for programs**: the space, under the key `space`, its teams, and each status with its `name`, its `type` (`triage`, `backlog`, `unstarted` or `started`) and its `cards`.
+- **`--json` prints the list as one line for programs**: the space, under the key `space`, its teams, this machine's name, under the key `machine`, or `null` on a machine with none, and each status with its `name`, its `type` (`triage`, `backlog`, `unstarted` or `started`) and its `cards`.
   Each card has an `id`, a `title` and a `url`, and then where it stands, which the plain list does not show:
 
   | Key | What it is |
@@ -58,6 +58,7 @@ ocnus task ls <space> [--json]
   | `held` | `true` when the card has not started, and a card that blocks it, or that blocks its parent, is not done. |
   | `waitsOn` | For a card that is held, the blockers that are not done, its own and then its parent's, each once, in the form of `blockedBy`. |
   | `blockersCut` | `true` when the card may have blockers that were not read, so that `blockedBy` and `waitsOn` may not be all of them and `held` goes by the ones that were read. |
+  | `holder` | The machine that holds the card in Linear, or has released it there, as `{"machine", "released", "at", "step"}`, or `null` for a card no machine holds. |
   | `stack` | Where the card stands in a stack of slices, as `{"below", "inGitHubStack", "changeComing", "canMerge"}`, or `null` for a card in none. |
 
   - `parent`: The parent is named whatever its status and its team: one that is done or canceled, or in a team the space does not list, is not in the list itself, and is still named here.
@@ -80,6 +81,10 @@ ocnus task ls <space> [--json]
     A blocker that is canceled holds a card, and one that is done does not, as when `task start` holds a card (see [Tasks: `task start`](../../guide/tasks/task-start.md#holding-a-blocked-card)).
   - `waitsOn`: Empty for a card that is not held.
   - `blockersCut`: That is so when Linear has more than 20 relations from other cards to the card, or to the parent of a card that has not started, or when Linear's answer left the card or that parent out.
+  - `holder`: It comes from the ocnus attachment on the card in Linear, which each hand-off on a machine with a name and a Linear key writes, as does a handover (see [Tasks: `task handover` and `task pickup`](../../guide/tasks/task-handover.md)), and only its title, subtitle and time are read, never the hand-off log it carries.
+    `machine` is the machine's name, `released` is `true` once that machine has released the card and `false` while it holds it, `at` is when it last wrote the attachment, and `step` is the step of the card's newest hand-off there.
+    A card whose `machine` is not the list's `machine` is another machine's, which `task pickup` picks up, with `--take` for one it has not released.
+    It is `null` for a card with no attachment, for one whose attachment is not as ocnus writes it, and for one whose run has ended, as once its work has merged, which no machine holds.
   - `stack`: It comes from what this machine has recorded of its stacks (see [Tasks: stacking slices](../../guide/tasks/stacking-slices.md)), with no question to Linear or GitHub.
     A card is in a stack once it has started on the slice below's branch, and so is the slice below it, until its merge is recorded.
     `below` is the slice the card is built on, and `null` for the slice at the bottom of a stack, or once the slice below has merged.

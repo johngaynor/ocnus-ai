@@ -254,8 +254,12 @@ LIST_RELATIONS=20
 # one tells whether any card is related to it at all, and so whether one may
 # block it: the blockers themselves are asked for afterwards, of those cards
 # alone (LIST_BLOCKERS_QUERY), since reading them here would cost every card
-# on the page a list of them.
-LIST_QUERY='query($teams: [String!], $types: [String!], $first: Int, $after: String) {
+# on the page a list of them. Each card comes with its ocnus attachment too,
+# whose URL starts with $holder, HOLDER_URL (linear-holder.sh): its title and
+# subtitle, which say which machine holds the card and the card's newest
+# hand-off, and when it was last written, but never its metadata, which
+# carries the card's whole log.
+LIST_QUERY='query($teams: [String!], $types: [String!], $holder: String, $first: Int, $after: String) {
   teams(filter: {key: {in: $teams}}) { nodes { key } }
   workflowStates(first: 250, filter: {team: {key: {in: $teams}}, type: {in: $types}}) {
     nodes { name type position team { key } }
@@ -264,7 +268,8 @@ LIST_QUERY='query($teams: [String!], $types: [String!], $first: Int, $after: Str
       filter: {team: {key: {in: $teams}}, state: {type: {in: $types}}}) {
     nodes { id identifier title url updatedAt state { name type position }
       parent { id identifier title }
-      inverseRelations(first: 1, includeArchived: true) { nodes { id } } }
+      inverseRelations(first: 1, includeArchived: true) { nodes { id } }
+      attachments(first: 1, filter: {url: {startsWith: $holder}}) { nodes { url title subtitle updatedAt } } }
     pageInfo { hasNextPage endCursor }
   }
 }'
@@ -394,6 +399,18 @@ LIST_ASK=$LIST_DEFS'
 #   - blockersCut is true when blockers may be missing from that: the card
 #     has more relations than were read, or its parent has, when the parent's
 #     can hold it, or Linear's answer left one of the two out.
+#   - holder is the machine its ocnus attachment names (linear-holder.sh),
+#     from the attachment's title and subtitle alone, as {machine, released,
+#     at, step}: the machine, whether it has released the card or holds it,
+#     when it last wrote the attachment, which it does at each of its
+#     hand-offs (holder_sync) and at its handover, and the step of the card's
+#     newest hand-off. It is null for a card with no attachment at its own
+#     URL ($holder and its ID), for one whose title or subtitle is not as
+#     ocnus writes them, and for one whose run has ended, `<step> done, then
+#     merged`, which holds the card for no machine (holder_ended).
+# With the detail, the list also gives machine, this machine's name
+# ($machine), or null when it has none, so that a program can tell a card
+# another machine holds from one this machine holds.
 # A sub-issue or a blocker that is not in the form Linear gives it in did not
 # come from Linear, so nothing is listed. The list's own pages are read as
 # they always were: a card with no parent or relations in the answer has
@@ -426,6 +443,15 @@ LIST_SHAPE=$LIST_DEFS'
       | from_entries) as $read
   | def none: {by: [], cut: false};
     def read($id): if ($id | type) == "string" and ($read | has($id)) then $read[$id] else {by: [], cut: true} end;
+    def holding: ((.identifier | strings) // "") as $id
+      | ([.attachments | objects | .nodes | arrays | .[] | objects | select(.url == $holder + $id)] | first) as $a
+      | if $a == null then null
+        else ([$a.title | strings | capture("^ocnus: (?<how>held|released) by (?<machine>[A-Za-z0-9._-]+)$")] | first) as $t
+          | ([$a.subtitle | strings | capture("^(?<step>[^ ,]+) (?<status>[^ ,]+)(, then (?<next>[^ ,]+))?$")] | first) as $s
+          | if $t == null or $s == null or ($a.updatedAt | type) != "string" then null
+            elif $s.status == "done" and $s.next == "merged" then null
+            else {machine: $t.machine, released: ($t.how == "released"), at: $a.updatedAt, step: $s.step} end
+        end;
     ([$cards[] | select(.identifier | type == "string") | {key: .identifier, value: [read(.id).by[].id]}]
       | from_entries) as $needs
     | def detail:
@@ -454,11 +480,15 @@ LIST_SHAPE=$LIST_DEFS'
          blockersCut: ($own.cut or $above.cut),
          waits: $waits,
          held: $held,
-         waitsOn: (if $held then $open else [] end)};
+         waitsOn: (if $held then $open else [] end),
+         holder: holding};
     {
       missing: ($teams - [$first.teams.nodes[].key]),
       space: $space,
-      teams: $teams,
+      teams: $teams
+    }
+    + (if $detail then {machine: $machine} else {} end)
+    + {
       statuses: [
         ($first.workflowStates.nodes + [$cards[].state])
         | map(select($rank[.type] != null))
@@ -519,7 +549,10 @@ linear_pages() {
 #    "parent":{"id":"ABC-100","title":"…","subIssues":3,"done":1},"place":2,
 #    "blockedBy":[{"id":"ABC-122","title":"…","status":{"name":"In Progress","type":"started"}}],
 #    "blockersCut":false,"waits":true,"held":true,
-#    "waitsOn":[{"id":"ABC-122","title":"…","status":{"name":"In Progress","type":"started"}}]}
+#    "waitsOn":[{"id":"ABC-122","title":"…","status":{"name":"In Progress","type":"started"}}],
+#    "holder":{"machine":"mac-b","released":true,"at":"2026-12-08T14:02:11.000Z","step":"plan"}}
+# and the list gives this machine's name, as "machine", after "teams", or
+# null for a machine with none (machine_name, in machine.sh).
 # That takes up to two more questions, each asked only when the list holds
 # something to ask about: the sub-issues of the parents the cards name, all
 # in one question, paged to its end, and then the blockers of the cards
@@ -532,7 +565,7 @@ linear_pages() {
 # and says why, before Linear is asked.
 #   linear_open_cards <space> <true, for the detail, or false> <team key>...
 linear_open_cards() {
-  local space=$1 detail=$2 key teams pages ask count at=0 vars data list missing past
+  local space=$1 detail=$2 key teams pages ask count at=0 vars data list missing past me='' machine=null
   local records='{"teams":[],"spaces":{}}'
   shift 2
   linear_tools
@@ -540,7 +573,8 @@ linear_open_cards() {
   if [ "$detail" = true ]; then records=$(moves_records) || exit 1; fi
   teams=$(printf '%s\n' "$@" | jq -Rcn '[inputs]')
   pages=$(linear_pages "$key" list cards "$LIST_QUERY" \
-    "$(jq -cn --argjson teams "$teams" --argjson types "$OPEN_TYPES" '{teams: $teams, types: $types}')") || exit 1
+    "$(jq -cn --argjson teams "$teams" --argjson types "$OPEN_TYPES" --arg holder "$HOLDER_URL" \
+      '{teams: $teams, types: $types, holder: $holder}')") || exit 1
   if [ "$detail" = true ]; then
     # The pages go to jq on stdin, here and below, not as an argument: a
     # long list of cards is more than a command's arguments may hold.
@@ -563,9 +597,13 @@ linear_open_cards() {
   # The cards of the space past their review step, which with stacking on
   # no more hold the slices above them.
   past=$(stack_past | jq -c --arg space "$space" '.[$space] // []' 2>/dev/null) || past='[]'
+  # This machine's name, which the detail gives, so that a card another
+  # machine holds can be told from one this machine holds.
+  if [ "$detail" = true ] && me=$(machine_name); then machine=$(jq -cn --arg me "$me" '$me'); fi
   list=$(printf '%s\n' "$pages" |
     jq -cs --arg space "$space" --argjson teams "$teams" --argjson types "$OPEN_TYPES" --argjson detail "$detail" \
-      --argjson past "${past:-[]}" --argjson records "$records" "$STACK_BELOW_DEF$LIST_SHAPE" 2>/dev/null) ||
+      --argjson past "${past:-[]}" --argjson records "$records" --arg holder "$HOLDER_URL" --argjson machine "$machine" \
+      "$STACK_BELOW_DEF$LIST_SHAPE" 2>/dev/null) ||
     die "Linear's answer was not one ocnus can read."
   missing=$(printf '%s' "$list" | jq -r '.missing | join(", ")')
   [ -z "$missing" ] ||
