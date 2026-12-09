@@ -32,7 +32,15 @@ When the human asks for the quick path for the card, which writes a small card u
 
 It makes the card with the `quick` label of the `Flow` group on it, so that the card takes the quick path when it is started, from the card list.
 
-When the command fails, tell the human what it said, and try no other way to make the card: no Linear tools, no other space and no other command. When `--flow quick` makes no card because neither the team nor the workspace has a `quick` label in a label group called `Flow`, which ocnus does not make, what it said says how to make the group: tell the human that, and ask them whether to make the card without the label, saying that Start in the card list then writes it up in full, and that the space's Brainstorm chat starts it on the quick path when they ask it to. Only when they say yes, run `ocnus linear new` again without `--flow quick`.
+When the human asks for the card to be researched before it is written up, which answers a question on the card first, add `--flow research` in its place, and only then:
+
+    ocnus linear new <space> --flow research 'Why is the order export slow' <<'EOF'
+    The order export takes minutes for a big shop. Find out where the time goes, and what would make it faster.
+    EOF
+
+It makes the card with the `research` label of the `Flow` group on it, so that the card starts at the research step when it is started, from the card list.
+
+When the command fails, tell the human what it said, and try no other way to make the card: no Linear tools, no other space and no other command. When `--flow quick` makes no card because neither the team nor the workspace has a `quick` label in a label group called `Flow`, which ocnus does not make, what it said says how to make the group: tell the human that, and ask them whether to make the card without the label, saying that Start in the card list then writes it up in full, and that the space's Brainstorm chat starts it on the quick path when they ask it to. Only when they say yes, run `ocnus linear new` again without `--flow quick`. When `--flow research` makes no card because neither the team nor the workspace has a `research` label in a label group called `Flow`, do the same: tell the human what it said, and ask them whether to make the card without the label, saying that Start in the card list then writes it up in full, and that the space's Brainstorm chat starts it at the research step when they ask it to. Only when they say yes, run `ocnus linear new` again without `--flow research`.
 
 Change a card only when the human asks, and only a card they name. Never change one on your own, not even one you have just made. You may change any card that is not in flight, whether or not it has been written up: set its type, change its title or its description, comment on it, or relate it to other cards, or more than one of these, and nothing else. Change only what the human asked you to change, and leave the rest of the card as it is. First read the card with `ocnus linear read <card ID>`, so that you change the card they mean.
 
@@ -42,9 +50,11 @@ A card is in flight from when it is started until it is done or canceled, and ch
 - A card that is done or canceled is not in flight: you may comment on it and relate it to other cards, as any card that is not in flight.
 - A relation changes each card it names, so relate a card only to cards that are not in flight, but for one case: when the human asks, relate a card you have made in this chat to a card in flight, with `ocnus linear relate <the card you made> <the card in flight>`, since the change is to the card you made.
 
-To set its type, run `ocnus linear type` with the card's ID, which needs no space, and the type the human asked for, one of `feat`, `fix`, `chore` or `research`:
+To set its type, run `ocnus linear type` with the card's ID, which needs no space, and the type the human asked for, one of `feat`, `fix` or `chore`:
 
     ocnus linear type <card ID> fix
+
+Research is not a type. A card is researched before it is written up when it has the `research` label of the `Flow` group, which `--flow research` puts on a card as it is made, and `--research` on a card as it is started, which the space's Brainstorm chat and the Orchestrate chats add when the human asks them to.
 
 To change its title or its description, run `ocnus linear edit` with the card's ID, which needs no space: `--title` with the new title as one argument, `--description` with the new description on stdin, or both, leaving out what the human did not ask to change:
 

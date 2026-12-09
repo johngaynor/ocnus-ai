@@ -24,8 +24,8 @@ CARD_RE='^[A-Za-z][A-Za-z0-9]*-[0-9]+$'
 CARD_SKILLS='sdlc-define sdlc-plan sdlc-breakdown'
 # The agent's first message. {card} and {space} are filled in.
 CARD_PROMPT=$REPO/prompts/task-new.md
-# A card started with --research, or still typed research, is researched
-# before it is written up: the research step answers the question on the
+# A card started with --research, or with the research label of the Flow
+# group, or still typed research, is researched before it is written up: the research step answers the question on the
 # card and asks the human which of the things it found to do, then the same
 # session goes on to define, plan and breakdown, from the approved list. Its
 # first message is this one, filled in the same way.
@@ -220,7 +220,8 @@ account_args() {
 # It leaves the card's type in Linear in CARD_TYPE, which picks the agent
 # `task new` starts: nothing when the card has none, or Linear was not asked.
 # Its label in the Flow group goes in CARD_FLOW, which, as quick, has `task
-# new` take the quick path: nothing when it has none, or Linear was not asked.
+# new` take the quick path, and as research start the card at the research
+# step: nothing when it has none, or Linear was not asked.
 # Its title in Linear goes in CARD_TITLE, which names a researched card's task.
 # Why its labels were not read, when Linear was not asked or could not be,
 # goes in CARD_UNREAD, which `task new` records on its new row, so that the
@@ -424,18 +425,25 @@ quick_ran() {
 # It makes no branch, worktree or task folder; `task start` does that once the
 # card has a type.
 #
-# With --research, or for a card Linear says is still typed research, the
-# write-up starts at the research step: the same agent, in the same tab, on
+# With --research, for a card with the research label of the Flow group, or
+# for a card Linear says is still typed research, the write-up starts at the
+# research step: the same agent, in the same tab, on
 # the same profile, with the research step's skill before define, plan and
 # breakdown, and the research first message. The research step answers the
 # card's question on the card and asks the human which of the things it
 # found to do, then the session writes the card up from the approved list.
 # Its log starts with research next, which is how every command after this
 # tells a researched card (close_kind, in close.sh). --research with --quick
-# is refused, and --quick wins on a card typed research, which the quick
-# step then gives a type of its own. A card typed research that has the
-# quick label of the Flow group is refused without either of them, since the
-# two ask for different paths.
+# is refused, and a flag wins over the Flow label that asks for the other
+# path: --quick takes the quick path on a card with the research label, or
+# typed research, which the quick step then gives a type of its own, and
+# --research the research step on a card with the quick label. A card typed
+# research that has the quick label of the Flow group is refused without
+# either of them, since the two ask for different paths. The research label
+# picks the research step once the cards handed back for the full write-up
+# are taken out, as the quick label picks the quick path, so that the card
+# list's Start, which runs a plain `task new`, takes the path the human gave
+# the card in Linear.
 #
 # A researched card's research step runs code in a task of its own, which
 # this makes as `task start` makes one, from each repo's latest default
@@ -459,21 +467,22 @@ quick_ran() {
 #
 # --quick on a card with no label in the Flow group puts its quick label on
 # the card in Linear, with the saved key (linear_flow_mark, in
-# linear-write.sh), so that the card shows the path it took, as one labelled
-# by hand does, and no agent ever sets the label. It is written once every
-# check that can stop this has passed, just before the tab is opened. It
+# linear-write.sh), and --research its research label, so that the card
+# shows the path it took, as one labelled by hand does, and no agent ever
+# sets the label. It is written once every check that can stop this has
+# passed, a researched card's task made, just before the tab is opened. It
 # never stops the card: when the label cannot be written, as with no key
 # saved, a key that can only read, Linear out of reach or a team with no
-# Flow group, or when the card's labels could not be read, a note says why,
-# and the card takes the quick path anyway.
+# such label in a Flow group, or when the card's labels could not be read, a
+# note says why, and the card takes its path anyway.
 #
 # The new row it records says which path it took and what decided it, as its
 # summary: --quick, --research, the card's Flow label, the build step's
 # hand-back, the research type, or none of them, and that it put the quick
-# label on the card, when it did. Its flags say why the card's labels were
-# not read, when they were not, such as no Linear key saved, and why the
-# quick label was not written, when it was not (record_start, in
-# handoff.sh).
+# or the research label on the card, when it did. Its flags say why the
+# card's labels were not read, when they were not, such as no Linear key
+# saved, and why the label was not written, when it was not (record_start,
+# in handoff.sh).
 #
 # A quick card whose build step handed it back for the full write-up, its
 # latest hand-off being build done with define next (handed_back, in
@@ -508,7 +517,7 @@ quick_ran() {
 TASK_NEW_USAGE='ocnus task new <space> <card> [--quick | --research] [--no-focus]'
 task_new() {
   local name=${1:-} card='' quick=0 research=0 dir skill prompt skills=$CARD_SKILLS first=$CARD_PROMPT profile=$CARD_PROFILE kind=''
-  local settings=$CARD_SETTINGS folder repos=() repo task tdir='' back=0 why how='' unread='' unmarked='' out='' rc=0 aside=0
+  local settings=$CARD_SETTINGS folder repos=() repo task tdir='' back=0 why how='' unread='' unmarked='' out='' rc=0 aside=0 mark='' path
   dir=$(space_dir "$name")
   [ "$#" -eq 0 ] || shift
   while [ "$#" -gt 0 ]; do
@@ -559,17 +568,24 @@ task_new() {
   [ "$CARD_FLOW" != quick ] || ! quick_ran "$name" "$card" || aside=1
   if [ "$research" = 1 ]; then
     skills=$RESEARCH_SKILLS first=$RESEARCH_PROMPT profile=$RESEARCH_PROFILE settings=$RESEARCH_SETTINGS kind=research
-    how="Took the research step first, since task new was given --research."
+    case $CARD_FLOW in
+      research) how="Took the research step first, since task new was given --research and the card's $FLOW_GROUP label is research." ;;
+      quick) how="Took the research step first, since task new was given --research, which wins over the card's $FLOW_GROUP label, quick." ;;
+      *) how="Took the research step first, since task new was given --research." ;;
+    esac
   elif [ "$quick" = 0 ] && [ "$CARD_TYPE" = research ]; then
     [ "$CARD_FLOW" != quick ] || [ "$aside" = 1 ] ||
       die "$card is typed research, which starts it at the research step, but it has the quick label of the $FLOW_GROUP group, which starts it on the quick path. Start it with --research for the research step or with --quick for the quick path: ocnus task new $name $card --research. Nothing was changed."
     skills=$RESEARCH_SKILLS first=$RESEARCH_PROMPT profile=$RESEARCH_PROFILE settings=$RESEARCH_SETTINGS kind=research
     how="Took the research step first, since the card is typed research."
+    [ "$CARD_FLOW" != research ] || how="Took the research step first, since the card's $FLOW_GROUP label is research."
   elif [ "$quick" = 1 ]; then
     skills=$QUICK_SKILLS first=$QUICK_PROMPT kind=quick
-    how="Took the quick path, since task new was given --quick."
-    [ "$CARD_FLOW" != quick ] ||
-      how="Took the quick path, since task new was given --quick and the card's $FLOW_GROUP label is quick."
+    case $CARD_FLOW in
+      quick) how="Took the quick path, since task new was given --quick and the card's $FLOW_GROUP label is quick." ;;
+      research) how="Took the quick path, since task new was given --quick, which wins over the card's $FLOW_GROUP label, research." ;;
+      *) how="Took the quick path, since task new was given --quick." ;;
+    esac
   elif [ "$back" = 1 ] || handed_back "$name" "$card"; then
     how="Took the full write-up, since its build step handed it back for one."
   elif [ "$aside" = 1 ]; then
@@ -577,6 +593,9 @@ task_new() {
   elif [ "$CARD_FLOW" = quick ]; then
     skills=$QUICK_SKILLS first=$QUICK_PROMPT kind=quick
     how="Took the quick path, since the card's $FLOW_GROUP label is quick."
+  elif [ "$CARD_FLOW" = research ]; then
+    skills=$RESEARCH_SKILLS first=$RESEARCH_PROMPT profile=$RESEARCH_PROFILE settings=$RESEARCH_SETTINGS kind=research
+    how="Took the research step first, since the card's $FLOW_GROUP label is research."
   else
     how="Took the full write-up, since neither the card's $FLOW_GROUP label nor --quick asked for the quick path."
   fi
@@ -624,27 +643,30 @@ task_new() {
     say "Making task '$task' for $card in $tdir, on no branch, for its research step: it is thrown away once the card is approved or closed"
     task_make "$tdir" '' ${repos[@]+"${repos[@]}"}
   fi
-  # --quick puts the quick label on a card with none in the Flow group, now
-  # that nothing but the tab can stop this, and the card starts whether or
-  # not it could. A card whose labels were not read is not asked again.
-  if [ "$quick" = 1 ] && [ -z "$CARD_FLOW" ]; then
+  # --quick puts the quick label on a card with none in the Flow group, and
+  # --research the research label, now that nothing but the tab can stop
+  # this, and the card starts whether or not it could. A card whose labels
+  # were not read is not asked again.
+  [ "$quick" = 0 ] || mark=quick path='takes the quick path'
+  [ "$research" = 0 ] || mark=research path='starts at the research step'
+  if [ -n "$mark" ] && [ -z "$CARD_FLOW" ]; then
     if [ -n "$CARD_UNREAD" ]; then
       unmarked=$CARD_UNREAD
     else
       rc=0
-      out=$(linear_flow_mark "$card" 2>&1) || rc=$?
+      out=$(linear_flow_mark "$card" "$mark" 2>&1) || rc=$?
       case $rc in
-        0) how="$how Put the quick label of the $FLOW_GROUP group on the card." ;;
+        0) how="$how Put the $mark label of the $FLOW_GROUP group on the card." ;;
         2) unmarked='no Linear key is saved' ;;
         # Only the first sentence of why, as check_card keeps it.
         *) out=$(first_sentence "$out")
            unmarked=${out:-Linear could not be asked}
            [ "$rc" != 4 ] ||
-             unmarked="$unmarked. Make a label group called $FLOW_GROUP with a label called quick in it, among team ${card%-*}'s labels or the workspace's in Linear's settings" ;;
+             unmarked="$unmarked. Make a label group called $FLOW_GROUP with a label called $mark in it, among team ${card%-*}'s labels or the workspace's in Linear's settings" ;;
       esac
     fi
     [ -z "$unmarked" ] ||
-      say "  note      did not put the quick label of the $FLOW_GROUP group on $card in Linear: $unmarked. It takes the quick path anyway."
+      say "  note      did not put the $mark label of the $FLOW_GROUP group on $card in Linear: $unmarked. It $path anyway."
   fi
   # The tab is named after the card. The argv is env's words, the harness
   # and its profile's flags, the session's flag, then the agent's first
@@ -654,9 +676,9 @@ task_new() {
     die "$AGENT_ERROR${tdir:+ The task made for it was removed.}"
   UNDO_DIR=''
   trap - EXIT INT TERM
-  # Why the quick label was not written goes on the row with why the labels
-  # were not read, after it.
-  [ -z "$unmarked" ] || unread="${unread:+$unread }Did not put the quick label of the $FLOW_GROUP group on the card: $unmarked."
+  # Why the label was not written goes on the row with why the labels were
+  # not read, after it.
+  [ -z "$unmarked" ] || unread="${unread:+$unread }Did not put the $mark label of the $FLOW_GROUP group on the card: $unmarked."
   record_start "$name" "$card" "${kind:-define}" "$how" "$unread"
   session_record "$name" "$card" write-up "$HARNESS" "$SESSION" "$(profile_hash "$profile")"
   # An agent is open now, so recording, when it is on, starts (host.sh), and

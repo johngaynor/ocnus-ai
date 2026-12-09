@@ -56,7 +56,7 @@ canceled card blocks has two more start rows: the question ocnus's watch
 asks the human about it, `start` `needs-human`, and the human's answer,
 `start` `answered`, which `task answer` records. Merged is where a card
 ends: it is only ever named as the next step.
-A researched card, one started with `task new --research` or one still typed `research`, asks a question first, which its research step answers on the card, before it lists the things worth doing that it found.
+A researched card, one started with `task new --research`, one with the `research` label of the `Flow` group, or one still typed `research`, asks a question first, which its research step answers on the card, before it lists the things worth doing that it found.
 Its research step names define next once the human has approved some of those things, which the card is written up from, or names merged next once the human approves none of them, which moves the card to Done in Linear, and `task log` shows that end as closed, since nothing merged.
 No step names research next: the human chooses the research step before the card's run starts.
 Define, plan and breakdown name merged next the same way when the human says the card is done before it is built, as when other cards have built what it asks, and `task log` shows that end as closed too.

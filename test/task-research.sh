@@ -4,9 +4,11 @@
 # task under the same name, and `task close` throwing it away once the card
 # is closed before then. Sourced by test/run.sh.
 
-# What the task areas share.
+# What the task areas share, and the Linear areas' answers and what was sent.
 # shellcheck source=/dev/null
 . "${BASH_SOURCE[0]%/*}/shared/task.sh"
+# shellcheck source=/dev/null
+. "${BASH_SOURCE[0]%/*}/shared/linear.sh"
 
 # --- tasks: a researched card -----------------------------------------------
 
@@ -73,6 +75,133 @@ case_task_new_starts_a_researched_card_at_research() {
     *) fail "did not say it made each card's task, that the card started and what its agent asks: $(cat "$TMP/out")" ;;
   esac
   case $(cat "$TMP/out") in *'whether to trust api'*) fail "said Claude Code may ask to trust api: $(cat "$TMP/out")" ;; esac
+}
+
+# A card with the research label of the Flow group starts at the research
+# step with a plain task new, as Start in the card list runs it, as it does
+# with --research, whatever its type, and its new row names the label. A
+# flag wins over the Flow label that asks for the other path: --quick takes
+# the quick path on a card with the research label, and makes no task, and
+# --research the research step on a card with the quick label. Each row says
+# what decided it. No label is written on a card that has a Flow label.
+case_task_new_starts_a_card_labelled_research_at_research() {
+  research_demo api
+  local card want
+  for card in ABC-1 ABC-2 ABC-3 ABC-4 ABC-5; do
+    case $card in
+      ABC-1) research_answers "$(card_answer ABC-1 'How are orders exported' feat '' research)" ;;
+      ABC-2) research_answers "$(card_answer ABC-2 'Why is the export slow' research '' research)" ;;
+      ABC-3) research_answers "$(card_answer ABC-3 'Export orders as CSV' '' '' research)" ;;
+      ABC-4) research_answers "$(card_answer ABC-4 'Which orders are lost' fix '' quick)" ;;
+      ABC-5) research_answers "$(card_answer ABC-5 'Who reads the export' '' '' research)" ;;
+    esac
+    case $card in
+      ABC-3) "$E" task new demo "$card" --quick >"$TMP/out" 2>&1 ;;
+      ABC-4 | ABC-5) "$E" task new demo "$card" --research >"$TMP/out" 2>&1 ;;
+      *) "$E" task new demo "$card" >"$TMP/out" 2>&1 ;;
+    esac || { fail "task new exited non-zero for $card: $(cat "$TMP/out")"; continue; }
+    [ "$(curl_count)" = 1 ] || fail "$card: asked Linear more than for the card, which has a Flow label: $(curl_calls)"
+    if [ "$card" = ABC-3 ]; then
+      grep -Eq '  new +done, then quick$' <<< "$(log_of "$card")" ||
+        fail "--quick did not take the quick path on a card labelled research: $(log_of "$card")"
+      [ ! -e "$T/abc-3-export-orders-as-csv" ] || fail "made a research task for a card on the quick path"
+    else
+      grep -Eq '  new +done, then research$' <<< "$(log_of "$card")" ||
+        fail "$card did not start at research: $(log_of "$card")"
+      [ "$(grep "^do tab\.new .*\"name\":\"$card\"" "$TMP/herdr-calls.log" | tail -1 | sed 's/^do tab\.new //' | jq -r '.task')" = "$(research_message "$card")" ] ||
+        fail "$card's first message is not the research one: $(grep "^do tab\.new .*\"name\":\"$card\"" "$TMP/herdr-calls.log")"
+      case $(cat "$TMP/out") in *"Making task '"*"for $card"*'for its research step'*) ;;
+        *) fail "$card: did not make its research task: $(cat "$TMP/out")" ;; esac
+    fi
+    case $card in
+      ABC-1 | ABC-2) want="Took the research step first, since the card's Flow label is research." ;;
+      ABC-3) want="Took the quick path, since task new was given --quick, which wins over the card's Flow label, research." ;;
+      ABC-4) want="Took the research step first, since task new was given --research, which wins over the card's Flow label, quick." ;;
+      ABC-5) want="Took the research step first, since task new was given --research and the card's Flow label is research." ;;
+    esac
+    [ "$(new_summary "$card")" = "$want" ] || fail "$card's new row says: $(new_summary "$card")"
+  done
+}
+
+# The answers the stand-in Linear gives from now on, one for each call, as
+# if no call had been made yet: what was sent before is forgotten too.
+research_answers() {
+  rm -f "$TMP/linear/count" "$TMP/curl-calls.log" "$TMP/curl-stdin.log" "$TMP/linear/"*.json \
+    "$TMP/linear/"*.status "$TMP/linear/exit-from"
+  linear_answers "$@"
+}
+
+# task new --research on a card with no Flow label puts the research label of
+# the Flow group on it in Linear, with the saved key, as --quick puts the
+# quick label on: the team's label, added alone, so that nothing comes off,
+# once the card's research task is made and before the tab is asked for.
+# The card starts at the research step, with no note on the label, and its
+# new row says the label was put on. A card that has the label by the time
+# it is asked for is not changed.
+case_task_new_research_puts_the_research_label_on_the_card() {
+  research_demo api
+  local feat='{"id":"abc-feat","name":"feat","parent":{"name":"Type"}}' got
+  research_answers "$(card_answer ABC-1 'How are orders exported' feat)" "$(flow_read ABC-1 "$feat" '' research)" \
+    "$(flow_saved '{"name":"feat","parent":{"name":"Type"}},{"name":"research","parent":{"name":"Flow"}}')"
+  "$E" task new demo ABC-1 --research >"$TMP/out" 2>&1 || fail "task new --research exited non-zero: $(cat "$TMP/out")"
+  [ "$(tab_calls)" = 1 ] || fail "expected one tab, got $(tab_calls)"
+  grep -Eq '  new +done, then research$' <<< "$(log_of ABC-1)" || fail "the log does not start with research next: $(log_of ABC-1)"
+  [ "$(curl_count)" = 3 ] || fail "asked Linear $(curl_count) times, not 3: $(curl_calls)"
+  got=$(sent_body 2 | jq -c '.variables | {type, group}' 2>&1)
+  [ "$got" = '{"type":"research","group":"Flow"}' ] || fail "did not look up the research label of the Flow group: $(sent_body 2)"
+  got=$(sent_body 3 | jq -c '.variables | {id, input}' 2>&1)
+  [ "$got" = '{"id":"uuid-ABC-1","input":{"addedLabelIds":["abc-research"]}}' ] ||
+    fail "did not add the research label alone: $got (all of it: $(sent_body 3))"
+  [ "$(new_summary ABC-1)" = "Took the research step first, since task new was given --research. Put the research label of the Flow group on the card." ] ||
+    fail "the row does not say the label was put on: $(new_summary ABC-1)"
+  [ -z "$(new_flags ABC-1)" ] || fail "the row has flags: $(new_flags ABC-1)"
+  case $(cat "$TMP/out") in
+    *'did not put the'*) fail "said the label was not written: $(cat "$TMP/out")" ;;
+    *"Making task 'abc-1-how-are-orders-exported'"*) ;;
+    *) fail "did not make the research task: $(cat "$TMP/out")" ;;
+  esac
+  research_answers "$(card_answer ABC-2 'Why is the export slow' feat)" \
+    "$(flow_read ABC-2 '{"id":"abc-research","name":"research","parent":{"name":"Flow"}}' '' research)"
+  "$E" task new demo ABC-2 --research >/dev/null 2>"$TMP/err" || fail "task new --research exited non-zero: $(cat "$TMP/err")"
+  [ -z "$(changes_sent)" ] || fail "changed a card that had the label by then: $(changes_sent)"
+  [ -z "$(new_flags ABC-2)" ] || fail "ABC-2's row has flags: $(new_flags ABC-2)"
+}
+
+# The card's log's latest new row's flags.
+new_flags() { "$E" task log demo "$1" --json | jq -r '[.steps[] | select(.step == "new")] | last | .flags // ""'; }
+
+# When task new --research cannot put the research label on the card, the
+# card starts at the research step all the same, and the terminal's note and
+# the new row's flags both say the label was not written, and why: no key
+# saved, when Linear is asked nothing, or no research label in a Flow group,
+# the team's or the workspace's, when they say how to make it.
+case_task_new_research_starts_when_the_label_cannot_be_written() {
+  research_demo api
+  local why out
+  unset LINEAR_API_KEY
+  out=$("$E" task new demo ABC-1 --research 2>&1) || fail "task new --research exited non-zero with no key saved: $out"
+  [ "$(curl_count)" = 0 ] || fail "asked Linear with no key saved: $(curl_calls)"
+  case $out in
+    *'  note      did not put the research label of the Flow group on ABC-1 in Linear: no Linear key is saved. It starts at the research step anyway.'*) ;;
+    *) fail "did not say the label was not written with no key: $out" ;;
+  esac
+  [ "$(new_flags ABC-1)" = "Could not read the card's labels in Linear: no Linear key is saved. Did not put the research label of the Flow group on the card: no Linear key is saved." ] ||
+    fail "the row does not say the label was not written with no key: $(new_flags ABC-1)"
+  grep -Eq '  new +done, then research$' <<< "$(log_of ABC-1)" || fail "ABC-1 did not start at research: $(log_of ABC-1)"
+  export LINEAR_API_KEY=$KEY
+  research_answers "$(card_answer ABC-2 'Why is the export slow' feat)" "$(flow_read ABC-2 '' none research)"
+  why="neither team ABC nor the workspace has a research label in a label group called Flow. Make a label group called Flow with a label called research in it, among team ABC's labels or the workspace's in Linear's settings"
+  out=$("$E" task new demo ABC-2 --research 2>&1) || fail "task new --research exited non-zero with no research label: $out"
+  [ "$(curl_count)" = 2 ] || fail "asked Linear $(curl_count) times for a team with no research label, not twice: $(curl_calls)"
+  case $out in
+    *"  note      did not put the research label of the Flow group on ABC-2 in Linear: $why. It starts at the research step anyway."*) ;;
+    *) fail "did not say the label was not written, and how to make it: $out" ;;
+  esac
+  [ "$(new_flags ABC-2)" = "Did not put the research label of the Flow group on the card: $why." ] ||
+    fail "the row does not say the label was not written, and why: $(new_flags ABC-2)"
+  [ "$(new_summary ABC-2)" = 'Took the research step first, since task new was given --research.' ] ||
+    fail "ABC-2's row says: $(new_summary ABC-2)"
+  grep -Eq '  new +done, then research$' <<< "$(log_of ABC-2)" || fail "ABC-2 did not start at research: $(log_of ABC-2)"
 }
 
 # A researched card's task is made as `task start` makes one, from the

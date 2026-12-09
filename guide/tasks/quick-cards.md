@@ -41,7 +41,7 @@ No step hands a card on to the quick step, and none sets, changes or removes a c
 
 A card that fails a quick test gets the full write-up straight away, in the same tab, as `task new` without `--quick` gives it, and the agent's hand-off says which test failed and why.
 The full write-up follows its own rules from there, so with the breakdown approval off, the setting can approve such a card at breakdown (see [Tasks: the approval](approving.md)).
-`--quick` on a card typed `research` takes the quick path, whose step gives the card a type of its own, and `--quick` with `--research` is refused, since the research step comes before the full write-up, whose place the quick path takes (see [Tasks: research before the write-up](research-cards.md)).
+`--quick` on a card with the `research` label of the `Flow` group, or typed `research`, takes the quick path, whose step gives the card a type of its own, and `--quick` with `--research` is refused, since the research step comes before the full write-up, whose place the quick path takes (see [Tasks: research before the write-up](research-cards.md)).
 
 The build step never grows a quick card's change on its own.
 It tells a quick card by its log, where the card's latest `done, then start` row is the quick step's.
@@ -64,8 +64,11 @@ ocnus makes no labels, so make the `Flow` group and its `quick` label by hand in
 2. Make a label group called `Flow`.
 3. Make a label called `quick` in that group.
 
+The same group holds the `research` label, which starts a card at the research step instead, so make it there too to research cards before they are written up (see [Tasks: research before the write-up](research-cards.md)).
+
 Then put the `quick` label on a card to have `task new` take the quick path for it.
 `ocnus linear new <space> --flow quick` puts it on a card as the card is made, and makes no card, saying how to make them, when neither the team nor the workspace has a `quick` label in a `Flow` group.
+`--flow` takes `quick` or `research`, and `--flow research` puts the `research` label on in its place, the same way.
 `task new` reads the label from the answer it asks Linear for anyway, which gives the card's type too, so it asks nothing more to read it.
 Only the label in the `Flow` group counts: a `quick` label outside it, or in another group, decides nothing.
 
