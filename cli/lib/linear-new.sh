@@ -9,7 +9,10 @@
 # work, which relates the new card to it. When the human asks the Brainstorm chat
 # for the quick path for a card, it makes the card with --flow quick, which
 # puts the quick label of the Flow group on it, so that `task new` takes the
-# quick path for it with no --quick (task_new, in task.sh).
+# quick path for it with no --quick (task_new, in task.sh), and when they ask
+# for the card to be researched first, with --flow research, which puts the
+# research label on it, so that `task new` starts it at the research step
+# with no --research.
 
 # The question for linear new: the team, by its key, with Linear's own id for
 # it and its statuses. A key names one team, so it asks for one: Linear
@@ -64,7 +67,7 @@ NEW_PLACE='
     | if $status == null then {state: "nobacklog"}
       else {state: "ok", team: $team, status: ($status.id | text), name: ($status.name | text)} end
   end'
-LINEAR_NEW_USAGE='usage: ocnus linear new <space> [--team <team>] [--related <card>]... [--flow quick] [--json] <title>, with the card'"'"'s description on stdin'
+LINEAR_NEW_USAGE='usage: ocnus linear new <space> [--team <team>] [--related <card>]... [--flow quick|research] [--json] <title>, with the card'"'"'s description on stdin'
 
 # The cards given, as words for a message: ABC-1, ABC-1 and ABC-2, or ABC-1,
 # ABC-2 and ABC-3, with "or" in place of "and" when the first argument is or.
@@ -116,26 +119,28 @@ new_unrelated() {
 # rest: the card's ID when one card is given, and a list of them when more
 # are.
 # --flow quick, in any case, makes the card with the quick label of the Flow
-# group ($FLOW_GROUP) on it, which has `task new` take the quick path for it.
+# group ($FLOW_GROUP) on it, which has `task new` take the quick path for it,
+# and --flow research with the research label, which has `task new` start it
+# at the research step.
 # Once the cards given with --related are read, and before anything is
 # made, it asks for the label (NEW_FLOW_QUERY): the team's, or the
 # workspace's when the team has none, as linear type finds a type. The card
 # is made with it, in labelIds, and Linear's answer has to show the card
-# with it. It prints "<ID> has the quick label of the Flow group" after the
-# link, before any relation, and --json gives "flow":"quick" before
-# "related". --flow takes quick alone: any other value, research among them,
-# is refused before Linear is asked.
+# with it. It prints "<ID> has the quick label of the Flow group", or the
+# research label, after the link, before any relation, and --json gives
+# "flow":"quick" or "flow":"research" before "related". --flow takes quick
+# or research alone: any other value is refused before Linear is asked.
 # It makes nothing, and says why, for a space with no team, one with several
 # when none is named, a team that is not the space's, no title or no
 # description, a team with no status of the backlog kind, a card given with
-# --related that Linear does not have, and with --flow quick, neither the
-# team nor the workspace with a quick label in a Flow group, which ocnus does
-# not make, besides what linear_saved_key and linear_ask stop for. A card
+# --related that Linear does not have, and with --flow, neither the team
+# nor the workspace with the label in a Flow group, which ocnus does not
+# make, besides what linear_saved_key and linear_ask stop for. A card
 # made but not related says so, with its link, since running this again
 # would make it twice, and names the cards it is related to by then and
 # those it is not. So does a card made without the label asked for, which
 # is related to nothing. When it fails it prints nothing on stdout.
-#   ocnus linear new <space> [--team <team>] [--related <card>]... [--flow quick] [--json] <title>
+#   ocnus linear new <space> [--team <team>] [--related <card>]... [--flow quick|research] [--json] <title>
 linear_new() {
   local name=${1:-} team='' related='' related_ids='' json=0 title='' titled=0 dir keys key list body vars data place made check
   local unrelated='' id='' url='' uuid='' made_so='' rel='' card found to recorded='' left='' relate='relate the two' related_or=''
@@ -162,9 +167,8 @@ linear_new() {
         [ "$#" -ge 2 ] || die "$LINEAR_NEW_USAGE"
         flow=$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')
         case $flow in
-          quick) ;;
-          research) die "'$2' is not a label of the $FLOW_GROUP group but a card's type, which is set once the card is made, with: ocnus linear type <card> research. --flow takes quick alone. Nothing was made." ;;
-          *) die "'$2' is not a label of the $FLOW_GROUP group that ocnus puts on a card: --flow takes quick alone. Nothing was made." ;;
+          quick | research) ;;
+          *) die "'$2' is not a label of the $FLOW_GROUP group that ocnus puts on a card: --flow takes quick or research. Nothing was made." ;;
         esac
         shift
         ;;

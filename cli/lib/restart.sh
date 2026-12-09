@@ -31,7 +31,8 @@
 #   - only its shell, as once its agent has exited there: the shell is given
 #     the same command, with nothing to end;
 #   - a program that reports no status, or a terminal hc cannot answer for:
-#     it is refused, since what runs there is not known. But the card's own
+#     it is refused, since what runs there is not known, saying to end what
+#     runs there and run it again. But the card's own
 #     Claude Code that reports no status is an agent whose turn has ended
 #     once its turn hooks say it is at rest, as card_seen and end_agent read
 #     it (turn_rest, in turns.sh): its command line carries the card's turn
@@ -393,7 +394,7 @@ task_restart() {
       die "$card's tab is closed, so there is no session in it to restart. To open it again and continue its session, run: ocnus task resume $name $card. Nothing was changed."
       ;;
     unknown)
-      die "$card's tab $AGENT_TAB runs a program that reports no status, or hc cannot answer for it, so its session was not restarted. Nothing was changed."
+      die "$card's tab $AGENT_TAB runs a program that reports no status, or hc cannot answer for it, so its session was not restarted. End what runs there, so that the tab holds its own shell, then run this again. Nothing was changed."
       ;;
   esac
   t=$AGENT_TERMINAL

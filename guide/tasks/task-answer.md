@@ -92,7 +92,8 @@ See [herdr/guide/mods/needs-you.md](../../herdr/guide/mods/needs-you.md#needs-yo
 
   | When | What it says |
   |---|---|
-  | The agent is at a prompt in its tab, hit an error, runs a program that reports no status and is not the card's agent at rest, or is still working after 30 seconds | which |
+  | The agent is at a prompt in its tab, hit an error, or is still working after 30 seconds | which |
+  | The agent's tab runs a program that reports no status and is not the card's agent at rest, or a terminal `hc` cannot answer for | that what the agent is doing is not known, and what you can do instead: type the answer in that tab yourself, or end what runs there and run it again, which then resumes the card with the answer |
   | `hc` refuses the send, or the agent does not start on the answer within 15 seconds | that; in the second case the text may still be in its prompt box |
   | A parked card's tab cannot be opened, or its shell cannot be given the command | why |
   | A parked card's resumed agent does not start on the answer within a minute | that, and where its session was resumed, so that you can look in its tab |

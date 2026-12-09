@@ -441,7 +441,7 @@ end_agent() {
       idle | done) break ;;
       none) return 0 ;;
       *)
-        say "  agent     $t runs a program that reports no status, or that hc cannot answer for, so it is left running"
+        say "  agent     $t runs a program that reports no status, or that hc cannot answer for, so it is left running. Look in its tab."
         return 2
         ;;
     esac
@@ -621,7 +621,8 @@ DISCARD_LEFT='the task was left as said above. Look at what is there, then finis
 # where it would wait on its own turn, and that no program in the tab
 # reports no status, but the card's own build agent at rest there, as its
 # turn hooks say (close_doing): any of these leaves the task and the tab as
-# they were.
+# they were, and for such a program it says to close the tab once it is done
+# with.
 # Then it ends the agent in each terminal of the tab, as end_agent does,
 # waiting for its turn to end, throws the task away, and closes the tab.
 # With no tab of the task's open, the task is thrown away at once, and a
@@ -666,7 +667,7 @@ close_task() {
   # Before any agent is ended: a tab that cannot be closed is left whole.
   for t in $terms; do
     [ "$(close_doing "$t" "$name" "$card" build)" != unknown ] ||
-      die "$t, in the tab of $card's task, runs a program that reports no status, or hc cannot answer for it, so the task and its tab are left as they are. Nothing was changed."
+      die "$t, in the tab of $card's task, runs a program that reports no status, or hc cannot answer for it, so the task and its tab are left as they are. Close the tab $task yourself once it is done with, then run this again. Nothing was changed."
   done
 
   say "Putting away $card's build session in the space for '$name'"

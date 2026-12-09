@@ -447,6 +447,7 @@ case_task_restart_refuses_what_it_cannot_restart() {
   close_ends ABC-122
   close_term t1 program
   restart_refused "ABC-122's tab ABC-122 runs a program that reports no status" ABC-122
+  restart_refused 'so its session was not restarted. End what runs there, so that the tab holds its own shell, then run this again. Nothing was changed.' ABC-122
   rm -f "$TMP/hc-ls.json" "$TMP/herdr-ls.json"
   restart_refused "ABC-122's tab is closed, so there is no session in it to restart. To open it again and continue its session, run: ocnus task resume demo ABC-122" ABC-122
 

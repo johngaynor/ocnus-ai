@@ -20,6 +20,9 @@ ocnus task finish <space> <card>
 
 - **It removes what `task start` made**: each of the task's worktrees, the task's branch in each repo, and the task's folder with its `CLAUDE.md` and `AGENTS.md` links.
   Then it closes the task's tab, the one named after the task in its space.
+- **It deletes the card's wip ref from origin**, `refs/ocnus/wip/<branch>`, where a hand-off of the build phase left one (see [Tasks: `task handover` and `task pickup`](task-handover.md#the-card-in-linear-at-every-hand-off)), so that no wip ref outlives its task.
+  The repo's pre-push hook does not run for it, and when the delete fails, it says so and finishes all the same.
+  It leaves one at a commit that neither the task's branch nor the default branch has, as one a take left, which holds work nothing else does, and says how to look at it and delete it.
 - **Run it anywhere, the task's own tab included.**
   It works from the space's folder, so it can remove the worktree it was run in.
   Closing the tab is the last thing it does, so from the task's own tab everything else is done, and said, before the tab closes.

@@ -69,7 +69,7 @@ Then the terminal reads as one whose agent is idle:
 - `task restart` ends the session with `/exit`, then starts the fresh one, whatever the step, as `task close` does (see [Tasks: `task restart`](task-restart.md)).
 - `task close`, and so the card list's Close, ends the session with `/exit` and closes the tab (see [Tasks: `task close`](task-close.md)).
 - `task log` and the card list read it as idle, as they read an agent that reports idle.
-  With a step under way, they read a `stop` as a turn that goes on, as they do for an agent hc says is working, so the card is neither stopped nor offered Close.
+  With a step under way, a `stop` is no rest, as for an agent hc says is working, so the card is neither stopped nor offered Close: its agent can't be read, as for any program that reports no status (see [Tasks: `task log`](task-log.md)).
   A `start` is rest whatever the step, since the session has taken no prompt since it began.
 - [ocnus's watch on the merges](merge-watch.md) records the card's merge and finishes its task, ending the session with `/exit`, and wakes it for a pull request closed or in conflict.
 
