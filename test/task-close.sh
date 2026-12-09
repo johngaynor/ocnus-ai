@@ -1480,49 +1480,6 @@ case_a_parking_close_waits_on_another_agent_in_the_tab() {
   case $out in *"Put away ABC-122's write-up session") ;; *) fail "did not say it put the session away: $out" ;; esac
 }
 
-# A real process tree for a terminal of a card's tab, made in the case's
-# folder: the terminal's own shell, which runs the agent, a shell whose
-# background job is a sleep, as the background shell a Claude Code session
-# starts. Their pids go in TERM_PID, AGENT_PID and SHELL_PID. The sleep ends
-# by itself after 5 minutes, so that a case that is stopped leaves nothing
-# running for long.
-agent_tree() {
-  local n=0
-  printf '%s\n' 'echo $$ > "$1/agent.pid"' '/bin/sleep 300 &' 'echo $! > "$1/shell.pid"' wait > "$TMP/agent.sh"
-  printf '%s\n' 'echo $$ > "$1/term.pid"' '/bin/sh "$1/agent.sh" "$1" &' wait > "$TMP/term.sh"
-  # Started from a subshell, so that it is no job of the case's shell, which
-  # would say so when it is ended.
-  (/bin/sh "$TMP/term.sh" "$TMP" </dev/null >/dev/null 2>&1 &)
-  while [ ! -s "$TMP/shell.pid" ] && [ "$n" -lt 100 ]; do /bin/sleep 0.05; n=$((n + 1)); done
-  TERM_PID=$(cat "$TMP/term.pid" 2>/dev/null) AGENT_PID=$(cat "$TMP/agent.pid" 2>/dev/null)
-  SHELL_PID=$(cat "$TMP/shell.pid" 2>/dev/null)
-}
-TERM_PID='' AGENT_PID='' SHELL_PID=''
-
-# Make what hc says of a terminal, in the file $1 that close_term wrote, name
-# the process $2 as the terminal's own, and $3 as the one in its foreground.
-#   term_pids <file> <pid> <foreground pid>
-term_pids() {
-  jq -c --argjson pid "$2" --argjson fg "$3" '.pid = $pid | .foreground.pid = $fg' "$1" > "$1.new" && mv "$1.new" "$1"
-}
-
-# Succeed while the process $1 runs: ps shows it, and not as a zombie.
-proc_runs() {
-  local st=''
-  st=$(ps -o stat= -p "$1" 2>/dev/null | tr -d ' ') || st=''
-  case $st in '' | Z*) return 1 ;; *) return 0 ;; esac
-}
-
-# Succeed once the process $1 no longer runs, within 5 seconds.
-proc_ends() {
-  local n=0
-  while proc_runs "$1"; do
-    [ "$n" -lt 100 ] || return 1
-    /bin/sleep 0.05
-    n=$((n + 1))
-  done
-}
-
 # A card whose agent asked, then ended its turn with a background shell its
 # session started still running, leaves no process of the session's behind
 # once the close that parks it has put the session away. It is set up as
