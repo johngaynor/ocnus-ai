@@ -1310,8 +1310,18 @@ summary: Built the export.'
 
 # --- tasks: a run that takes a card over from one that ended ---------------
 
-# Run the case's copy of ocnus as machine C.
+# Run the case's copy of ocnus as machine C, or as machine D.
 as_c() { OCNUS_HOME=$TMP/c "$E" "$@"; }
+as_d() { OCNUS_HOME=$TMP/d "$E" "$@"; }
+
+# Set up machine C, or D with d as $1, as handover_demo sets up B: ocnus
+# installed in $TMP/c, a space demo there, and the name mac-c.
+#   another_machine <c|d>
+another_machine() {
+  OCNUS_HOME=$TMP/$1 "$E" install >/dev/null || fail "install exited non-zero on $1"
+  OCNUS_HOME=$TMP/$1 "$E" space new demo >/dev/null || fail "space new exited non-zero on $1"
+  machine_named "mac-$1" "$TMP/$1"
+}
 
 # ABC-122 in its build phase, as build_handover_demo has it, taken from A
 # and then taken over: A's hand-off holds it on mac-a, as before A was lost.
@@ -1332,9 +1342,7 @@ summary: Built the export.'
     fail "B's merge exited non-zero"
   [ "$(jq -c '[.machine, .status, .next]' <<< "$(kept)")" = '["mac-b","done","merged"]' ] ||
     fail "B's merge did not end its run of the card in Linear: $(kept)"
-  as_c install >/dev/null || fail "install exited non-zero on C"
-  as_c space new demo >/dev/null || fail "space new exited non-zero on C"
-  machine_named mac-c "$TMP/c"
+  another_machine c
   printf 'step: define\nstatus: done\nnext: plan\nsummary: Wrote it up on C.\n' | as_c task handoff demo ABC-122 >/dev/null 2>&1 ||
     fail "C's hand-off exited non-zero"
   [ "$(jq -c '[.machine, .released, .step]' <<< "$(kept)")" = '["mac-c",false,"define"]' ] ||
@@ -1392,4 +1400,62 @@ review done' ] || fail "A did not record its hand-off, then the card as handed o
   [ "$(jq -c '[.machine, .status, .next]' <<< "$(kept)")" = '["mac-c","done","merged"]' ] ||
     fail "Linear no longer has C's ended run of the card: $(kept)"
   [ -z "$(origin_refs refs/ocnus)" ] || fail "A's hand-off pushed to origin: $(origin_refs refs/ocnus)"
+}
+
+# A take of a take: B takes the write-up card from A, and C from B, so the
+# attachment names mac-b as the machine C took it from, and mac-a only by
+# A's rows in its log. Once C's run ends and D takes it over, the attachment
+# keeps both mac-a and mac-b, but not mac-c, whose run ended, nor mac-d. So
+# A's stale hand-off records the card as handed over, and writes nothing in
+# Linear.
+case_a_takeover_of_an_ended_run_keeps_the_machines_its_log_was_taken_from() {
+  handover_demo
+  local out
+  tab_closed
+  a_hands 'step: plan
+status: done
+next: breakdown
+summary: Revised the Plan.'
+  as_b task pickup demo ABC-122 --take >/dev/null 2>&1 || fail "B's take exited non-zero"
+  another_machine c
+  as_c task pickup demo ABC-122 --take >/dev/null 2>&1 || fail "C's take exited non-zero"
+  [ "$(jq -c '[.machine, .from]' <<< "$(kept)")" = '["mac-c","mac-b"]' ] || fail "C did not take the card from mac-b: $(kept)"
+  printf 'step: pr\nstatus: done\nnext: merged\nsummary: Merged on GitHub.\n' | as_c task handoff demo ABC-122 >/dev/null 2>&1 ||
+    fail "C's merge exited non-zero"
+  another_machine d
+  printf 'step: define\nstatus: done\nnext: plan\nsummary: Wrote it up on D.\n' | as_d task handoff demo ABC-122 >/dev/null 2>&1 ||
+    fail "D's hand-off exited non-zero"
+  [ "$(jq -c '[.machine, .taken, has("from")]' <<< "$(kept)")" = '["mac-d",["mac-a","mac-b"],false]' ] ||
+    fail "D's takeover did not keep mac-a and mac-b alone as the machines the card was taken from: $(kept)"
+  rm -f "$TMP/curl-calls.log"
+  out=$(printf 'step: plan\nstatus: done\nnext: breakdown\nsummary: Revised the Plan again.\n' | "$E" task handoff demo ABC-122 2>&1) ||
+    fail "A's hand-off exited non-zero: $out"
+  case $out in
+    *'ABC-122 was taken by mac-d at '*', and Linear has it held by mac-d now, so this machine leaves it alone: it is recorded here as handed over'*) ;;
+    *) fail "A's hand-off did not say mac-d took the card: $out" ;;
+  esac
+  [ "$(a_q "select step || ' ' || status from handoffs where card = 'ABC-122' order by id desc limit 1")" = 'handover done' ] ||
+    fail "A did not record the card as handed over: $(a_q "select step, status from handoffs where card = 'ABC-122'")"
+  [ -z "$(attachments_sent)" ] || fail "A's hand-off wrote in Linear: $(attachments_sent)"
+}
+
+# A handover after a takeover keeps the machines the card was taken from:
+# C hands the card it took over to no machine yet, and the attachment, now
+# released by mac-c, still names mac-a in taken. So A's resume says mac-c
+# has it, records it as handed over and stops, writing nothing in Linear.
+case_a_handover_after_a_takeover_keeps_the_machines_the_card_was_taken_from() {
+  taken_over_demo
+  local out
+  out=$(as_c task handover demo ABC-122 2>&1) || fail "C's handover exited non-zero: $out"
+  [ "$(jq -c '[.machine, .released, .taken]' <<< "$(kept)")" = '["mac-c",true,["mac-a"]]' ] ||
+    fail "C's handover did not keep mac-a as a machine the card was taken from: $(kept)"
+  rm -f "$TMP/curl-calls.log"
+  out=$("$E" task resume demo ABC-122 2>&1) && fail "A's resume exited zero once mac-c released the card: $out"
+  case $out in
+    *'ABC-122 was taken by mac-c at '*', and Linear has it released by mac-c now, so this machine leaves it alone: it is recorded here as handed over'*'Nothing was resumed.') ;;
+    *) fail "A's resume did not say mac-c has the card: $out" ;;
+  esac
+  [ "$(a_q "select step || ' ' || status from handoffs where card = 'ABC-122' order by id desc limit 1")" = 'handover done' ] ||
+    fail "A did not record the card as handed over: $(a_q "select step, status from handoffs where card = 'ABC-122'")"
+  [ -z "$(attachments_sent)" ] || fail "A's resume wrote in Linear: $(attachments_sent)"
 }

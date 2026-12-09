@@ -399,10 +399,13 @@ wip_drop() {
 # has taken it in Linear, put its session away, check both again and push a
 # build card's work to origin's wip refs, write the attachment as released
 # by this machine, read it back, record the card's handover row, and throw a
-# research or build card's task away.
+# research or build card's task away. The attachment it writes keeps the
+# machines the card was taken from, its from and its taken, as the last
+# check read them, so that each of them still sees it was taken from there
+# (holder_took, in linear-holder.sh).
 task_handover() {
   local name=${1:-} card=${2:-} dir me low step='' status='' next='' kind='' at log meta back
-  local repos='[]' i=0 f='' branch='' wip='' on=''
+  local repos='[]' i=0 f='' branch='' wip='' on='' old=''
   [ "$#" -le 2 ] || die "$HANDOVER_USAGE"
   dir=$(space_dir "$name")
   card=$(handoff_card "$name" "$card" handover) || exit 1
@@ -465,6 +468,7 @@ task_handover() {
   # Another machine may have taken it while the turn ended.
   holder_check "$name" "$card" ||
     die "$HOLDER_WHY It was taken while its agent's turn ended: its $kind session was put away, as said above, but nothing was pushed or written in Linear."
+  old=$HOLDER_META
 
   # A build card's commits go to origin, under refs/ocnus/wip/<branch>,
   # never under the branch's own name, which the pr step pushes. Each repo of
@@ -503,7 +507,9 @@ task_handover() {
   log=$(log_export "$name" "$card" "$me") && [ -n "$log" ] ||
     die "could not read $card's hand-offs in $STORE, so $card was not handed over. Its $kind session was put away, as said above, and nothing was written in Linear: run this again."
   meta=$(jq -cn --arg machine "$me" --arg at "$at" --arg step "$step" --arg status "$status" --arg next "$next" \
-    --arg log "$log" --argjson repos "$repos" '{machine: $machine, released: true, at: $at, step: $step, status: $status,
+    --arg log "$log" --argjson repos "$repos" --argjson old "${old:-null}" '
+    ($old | if type == "object" then {from, taken} | with_entries(select(.value != null)) else {} end)
+      + {machine: $machine, released: true, at: $at, step: $step, status: $status,
       next: (if $next == "" then null else $next end), repos: $repos, log: $log}') ||
     die "could not put $card's attachment together, so $card was not handed over. Its $kind session was put away, as said above: run this again."
   holder_write "$card" "$meta"

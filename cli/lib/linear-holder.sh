@@ -32,9 +32,10 @@
 #   from      the machine the holder picked the card up from, or took it
 #             from with task pickup --take (handover.sh)
 #   taken     the machines the card was taken from before a run took over
-#             one that had ended, which keeps them in place of from, so
-#             that each of them still sees the card was taken from it
-#             (holder_sync, holder_took)
+#             one that had ended, which keeps them in place of from and of
+#             the log's rows, so that each of them still sees the card was
+#             taken from it (holder_sync, holder_took); each later write
+#             keeps it, a handover's too
 #
 # The attachment is the only thing ocnus writes on a card for a handover:
 # no comment, no status and nothing else on it changes.
@@ -305,11 +306,13 @@ holder_elsewhere() {
 # then carries this machine's log alone, as at any hand-off here, since the
 # rows of the run that ended are no part of this run's, and a log with rows
 # this machine lacks would stop each hand-off after it. So it keeps the
-# machines the card was taken from in taken instead, the run that ended's
-# from and any taken it had, but this machine, which holds the card now:
-# each of them still sees that the card was taken from it (holder_took),
-# though the log holds none of its rows, and later writes keep taken as
-# they keep the rest of the attachment. Nor does it write
+# machines the card was taken from in taken instead: each that holder_took
+# counts in the run that ended, by its from, any taken it had and each
+# machine with a row in its log, but the machine whose run ended, which
+# gave the card up when its run ended, and this one, which holds it now.
+# Each of them still sees that the card was taken from it, though the log
+# holds none of its rows, and later writes keep taken, as task pickup and
+# task handover do too (handover.sh). Nor does it write
 # when this machine released the card, nor when the attachment's log has
 # hand-offs this machine lacks, as once a pickup here stopped part way: the
 # write would lose them. It never fails: each thing that goes wrong is a
@@ -379,12 +382,16 @@ holder_sync() {
   at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   # A run that took the card over from one that ended comes from nowhere,
   # but keeps the machines the card was taken from, in taken, without
-  # repeats and without this one.
+  # repeats: each that holder_took would count, from its from, its taken
+  # and the origins of its log, but the machine whose run ended and this
+  # one.
   if ! meta=$(jq -cn --argjson old "${old:-null}" --arg machine "$me" --arg at "$at" --arg step "$step" \
       --arg status "$status" --arg next "$next" --argjson repos "$repos" --arg log "$log" --argjson claim "$claim" '
       ($old // {} | if $claim then
-          ((.taken // [] | if type == "array" then . else [] end) + [.from]
-            | map(select(type == "string" and length > 0 and . != $machine)) | unique) as $taken
+          .machine as $ended
+          | ((.taken // [] | if type == "array" then . else [] end) + [.from]
+              + ((.log // "[]") | (fromjson? // []) | if type == "array" then map(objects | .origin) else [] end)
+            | map(select(type == "string" and length > 0 and . != $machine and . != $ended)) | unique) as $taken
           | del(.from, .taken) + (if $taken == [] then {} else {taken: $taken} end)
         else . end) + {machine: $machine, released: false, at: $at, step: $step, status: $status,
         next: (if $next == "" then null else $next end), repos: $repos, log: $log}' 2>/dev/null); then
@@ -494,12 +501,16 @@ holder_repos() {
 # handover is left to the command's own checks, which refuse it; but with
 # --new, which begins a run of the card whatever its rows say, it stops,
 # as handed over (handed_over_why), unless Linear says the run of it there
-# has ended, asking nothing more and recording nothing.
+# has ended, asking nothing more and recording nothing. The attachment's
+# metadata it read goes in HOLDER_META, or nothing when it read none, so
+# that a command that writes the attachment next, as task handover does,
+# keeps what it does not change without asking Linear again.
 #   holder_check <space> <card ID, in upper case> [--new]
+HOLDER_META=''
 holder_check() {
   local name=$1 card=$2 new=0 me='' meta='' holder=''
   [ "${3:-}" != --new ] || new=1
-  HOLDER_WHY=''
+  HOLDER_WHY='' HOLDER_META=''
   if handed_over "$name" "$card"; then
     [ "$new" = 1 ] || return 0
     HOLDER_WHY="$(handed_over_why "$name" "$card")"
@@ -513,6 +524,7 @@ holder_check() {
     return 0
   fi
   [ -n "$meta" ] || return 0
+  HOLDER_META=$meta
   holder=$(jq -r '.machine' <<< "$meta" 2>/dev/null) || holder=''
   [ "$holder" != "$me" ] || return 0
   if holder_ended "$meta" && { [ "$new" = 1 ] || ! holder_took "$meta" "$me"; }; then
