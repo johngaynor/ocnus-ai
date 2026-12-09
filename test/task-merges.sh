@@ -1151,29 +1151,6 @@ case_task_merges_says_open_until_every_pull_request_is_ready() {
 
 # --- tasks: bringing a pull request behind its default branch up to date ----
 
-# ABC-1's task on api, waiting on its merge, with git's own name for the
-# rebases ocnus makes: its branch has a commit of its own, pushed to origin,
-# and another card's commit has landed on main on origin since.
-behind_demo() {
-  git config --global user.name t
-  git config --global user.email t@t
-  merges_demo api
-  herdr_as stopped
-  commit_in "$T/abc-1-x/api" orders.csv
-  git -C "$T/abc-1-x/api" push -q -u origin feat/abc-1-x 2>/dev/null || fail "could not push ABC-1's branch"
-  main_moves api one
-}
-# Another card's commit lands on main on the origin of the repo $1, adding
-# the file $2.txt.
-main_moves() {
-  local d=$TMP/elsewhere
-  rm -rf "$d"
-  git clone -q "$HOME/Dev/$1.origin.git" "$d"
-  commit_in "$d" "$2.txt"
-  git -C "$d" push -q origin main 2>/dev/null || fail "could not land $2.txt on main"
-}
-# The commit origin has on the branch $2 of the repo $1, or nothing.
-origin_at() { git --git-dir="$HOME/Dev/$1.origin.git" rev-parse -q --verify "refs/heads/$2" 2>/dev/null || true; }
 # Whether the branch $2 on the origin of the repo $1 holds main's newest
 # commit there.
 holds_main() { git --git-dir="$HOME/Dev/$1.origin.git" merge-base --is-ancestor main "$2" 2>/dev/null; }
@@ -1264,16 +1241,6 @@ case_task_merges_takes_the_update_into_the_worktree() {
   [ "$(git -C "$wt" log -1 --format=%s)" = 'add mine.txt' ] || fail "the agent's commit is not the newest"
   [ -z "$(gh_updates)" ] || fail "asked GitHub to update it again: $(gh_updates)"
   out=$(git -C "$wt" push -q 2>&1) || fail "a plain git push after the take failed: $out"
-}
-# GitHub's merge of main into the branch $2, on the origin of the repo $1, as
-# its Update branch makes it.
-elsewhere_merge() {
-  local d=$TMP/elsewhere
-  rm -rf "$d"
-  git clone -q "$HOME/Dev/$1.origin.git" "$d"
-  git -C "$d" checkout -q "$2"
-  git -C "$d" merge -q --no-ff -m "Merge branch 'main' into $2" origin/main >/dev/null
-  git -C "$d" push -q origin "$2" 2>/dev/null || fail "could not push GitHub's merge into $2"
 }
 
 # While the agent works in the task's tab, or the worktree has a change not

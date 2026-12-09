@@ -21,6 +21,17 @@ A space whose questions could not be listed shows what ocnus said for it.
 The page reads the questions again every 5 seconds, and at once when it shows again, as when the phone is woken, so a question asked or answered anywhere, or its card's being parked or resumed, shows within 10 seconds, with no reload.
 It reads the cards' titles every minute.
 
+## The test runs
+
+Under the machine's name, one line gives the test runs of ocnus's own tests going on that machine, as [`ocnus tests ls`](../setting-up/test-runs.md) lists them, and whether `ocnus tests` is set to share or queue, such as `Tests: 1 going, 2 waiting · queue`.
+A run that waits for its turn counts as waiting, and any other run as going, whether it has its turn, shares the processors, runs on `OCNUS_TEST_JOBS` or is on the fast track.
+With no run going, the line says so, as in `No test runs going · share`.
+A tap on the line opens a row for each run, in the order the runs started, as [the Test runs section](../../herdr/guide/mods/test-runs.md) shows them in Herdr: its card or folder, what it is doing, such as `its turn`, `waiting` or `sharing`, with its mark, such as `old mode`, how long ago it started, its wait for a turn included, and the processors it holds.
+A second tap folds the rows away.
+The page reads the line again every 5 seconds, as it reads the questions, and at once when it shows again, so a run that starts or ends shows or goes at the next read, and rows that were opened stay open.
+When the test runs cannot be read, the line says so, and why, and the rest of the page works as before.
+It shows the test runs of the machine that serves the page alone, whose name is above it, and names no machine of its own.
+
 ## Answering a question
 
 A tap answers a question as [`task answer`](task-answer.md) does, and as the Needs you mod does with a click, with nothing typed in the agent's tab.
@@ -254,6 +265,7 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
   | `/` | The page, from `web/page/`, which with `/order.js` is all it serves of the files on the Mac |
   | `/order.js` | The card list's `herdr/mods/card-list/order.js`, which the page orders the running and parked cards with, as the card list does |
   | `/api/machine` | `{"machine": "<name>"}`, the name `ocnus install` gave the machine, which the page shows at its top and in its title, with no ocnus run for it |
+  | `/api/host` | `{"machine", "tests"}`, the machine's name and what `ocnus tests ls --json` prints, for the strip under the machine's name |
   | `/api/asks` | What `ocnus task asks --all --json` prints, as it is |
   | `/api/cards` | What `ocnus task ls --all --json` prints, as it is, for the cards' titles and the open cards |
   | `/api/log` | What `ocnus task log --all --json` prints, as it is, for where each card stands |
@@ -272,6 +284,7 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
   - `/api/card` and `/api/brief`: Each takes a space only when `ocnus space ls --json` lists it, and a card only when it is a card's ID, and refuses anything else with 400 and why, having run nothing more.
     `/api/card` runs its three commands side by side, and gives `{"error": "<what it said>"}` in place of what one printed when it failed, so that the page shows the rest.
     `/api/brief` waits up to 3 minutes for a brief, as Needs you does, since a new one is a model call.
+  - `/api/host`: When `tests ls` fails, it still answers 200, with `{"error": "<what it said>"}` as `tests`, so that the page says so in the strip and shows the rest.
   - `/api/answer`: The answer goes to `task answer` as one argument, with no shell, and the server waits for it up to 2 minutes, as Needs you does.
     It takes a space only when `ocnus space ls --json` lists it, a card only when it is a card's ID, such as `ABC-122`, and a question only when it is an id of letters and digits.
     It refuses, with 4xx and why, and runs no `task answer` for: an answer that is empty or has a control character in it, `merge` or `allow from now on` without `"confirmed": true`, which the page sends only once you confirm, a body that is not JSON or over 64 KB, and an `Origin` that is not the page's own.
@@ -288,6 +301,6 @@ The tailnet is the only gate: the page has no login of its own, so any device yo
     The command runs on for up to 10 minutes, and the card stays taken until it has ended.
 - **The page, in `web/page/`, is one column, for a phone first.**
   It reads at 390 pixels wide without zooming or scrolling sideways, and follows the device's light or dark mode.
-  It needs nothing built and no framework: `view.js` makes the page's title and the HTML of the questions, the cards and a card's view from what ocnus prints, with what answers each question and each confirm, and what starts, resumes or closes each card, and `app.js` reads it, and the machine's name, from the server, draws it, opens and closes the confirms and a card's view and sends the answers, the starts, the resumes and the closes.
+  It needs nothing built and no framework: `view.js` makes the page's title and the HTML of the strip under the machine's name, the questions, the cards and a card's view from what ocnus prints, with what answers each question and each confirm, and what starts, resumes or closes each card, and `app.js` reads it, and the machine's name, from the server, draws it, opens and closes the confirms and a card's view and sends the answers, the starts, the resumes and the closes.
   `view.js`'s `awayOf` takes the cards another machine holds from `/api/cards`, each card whose `holder` names a machine other than the page's, as `/api/machine` gives it, and the questions, rows and view it makes leave them out.
   The buttons, rows and cards are at least 44 pixels high, and the box's text is 16 pixels, so that the phone does not zoom in on it.
