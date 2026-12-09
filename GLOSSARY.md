@@ -175,6 +175,7 @@ Slices of one card built one on another, each started before the slice under it 
 With **stacking** on, the `"stack"` setting, the slice below stops holding a slice once its review step has handed off with `next: pr`, and ocnus's watch starts the slice then, so the chain and the catch-up count it as ready once every other card that blocks it is done.
 A slice the slice below needs, which the slice needs too, holds it no more either once it has passed its review step, since the slice below's branch holds its work.
 A **stacked slice** is one that started so: its task's branch was cut from the slice below's branch, and its pull request goes into that branch, which moves into the default branch once the one below has merged.
+That is so only in each repo where a slice below has commits of its own: in any other, the slice below opens no pull request, so GitHub never gets its branch there, and the slice starts from the default branch, until a slice below changes that repo and ocnus stacks it on the slice below's branch, unless its pull request has merged by then.
 Where the repo lets GitHub stack pull requests, ocnus's watch puts that pull request in a **stack on GitHub** with the slice below's, and GitHub moves it into the default branch; elsewhere ocnus's watch moves it.
 On GitLab, which makes no stacks of merge requests that ocnus can link, ocnus's watch moves each stacked slice's merge request.
 A stack on GitHub is one line of pull requests, so of two slices on one slice below, only one is in its stack, and ocnus's watch moves the other.

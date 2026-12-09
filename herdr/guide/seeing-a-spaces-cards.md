@@ -89,7 +89,7 @@ ocnus task ls <space> [--json]
     A card is in a stack once it has started on the slice below's branch, and so is the slice below it, until its merge is recorded.
     `below` is the slice the card is built on, and `null` for the slice at the bottom of a stack, or once the slice below has merged.
     `inGitHubStack` is `true` while its pull request is in a stack on GitHub, `false` once GitHub would not stack it, and `null` while neither is known, as before it has a pull request.
-    `changeComing` is `true` while a change pushed to the slice below's branch, or the slice below's merge, has not reached the card's branch yet, which ocnus's watch brings there once the card's agent is not at work.
+    `changeComing` is `true` while a change pushed to the slice below's branch, the slice below's merge, or a slice below's first change in a repo the card started on the default branch, has not reached the card's branch yet, which ocnus's watch brings there once the card's agent is not at work.
     `canMerge` is `true` for the one pull request of a stack that can be merged now: the lowest that is open, as ocnus's watch last saw it, once its card waits on its merge and it goes into the default branch.
     A card with no pull request yet, as when its pr step asks you something before its first push, has none that can be.
     A pull request closed without merging is not one, nor is any above it until it is rebuilt.
