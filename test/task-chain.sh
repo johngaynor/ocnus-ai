@@ -1355,3 +1355,102 @@ case_task_merges_looks_in_every_space() {
   case $MERGES_OUT in *"Looking for the cards of 'empty'"*) fail "looked in a space with no team: $MERGES_OUT" ;; esac
   [ "$(abc1_rows)" = "$before" ] || fail "a pass that looked in every space recorded something for the card that waits: $(abc1_rows)"
 }
+
+# --- tasks: the chain and a card held from its approval ---------------------
+
+# `task ready` on mac-a, with a key and a store, for the space demo, whose
+# team is ABC, with ABC-32 waiting to start, a slice of ABC-30 that is
+# ready: the stand-in Linear keeps attachments (stub_linear_holder), and
+# answers the list of cards that wait, then, for a start of ABC-32, what
+# start_answers put in STARTS, each at the call it comes at, between the
+# questions about its attachment. Leaves ABC-32's attachment for the case.
+held_ready() {
+  ready_demo "$(waiting_page "[$(waiting_card ABC-32 Todo '{"ABC-31":"Done"}' both ABC-30 '{"ABC-4":"Done"}')]")"
+  # The store, before the machine has a name, so that making it asks nothing.
+  records_store demo
+  machine_named mac-a
+  stub_linear_holder
+  # Call 2 asks who holds ABC-32, and 4, task start's own check, again.
+  [ "${#STARTS[@]}" = 0 ] || {
+    printf '%s\n' "${STARTS[0]}" > "$TMP/linear/3.json"
+    printf '%s\n' "${STARTS[1]}" > "$TMP/linear/5.json"
+    printf '%s\n' "${STARTS[2]}" > "$TMP/linear/6.json"
+  }
+}
+
+# A slice that mac-b approved, which mac-b holds from its approval with an
+# empty log (b_approval), is mac-b's to start: `task ready` on mac-a leaves
+# it, saying that mac-b approved it, with no task, no tab and no change in
+# Linear, after asking only for the cards that wait and who holds it. Before
+# this card, its approval wrote no attachment on a slice, so any machine's
+# catch-up started it.
+case_task_ready_leaves_a_slice_another_machine_approved() {
+  STARTS=()
+  held_ready
+  b_approval > "$TMP/linear/attachment-ABC-32.json"
+  ready demo
+  [ "$READY_CODE" = 0 ] || fail "exited $READY_CODE: $READY_ALL"
+  [ "$READY_OUT" = "ABC-32 was not started: $(approved_says ABC-32)" ] ||
+    fail "did not say mac-b approved ABC-32: $READY_OUT"
+  chain_left ABC-32 'a slice mac-b approved'
+  [ "$(curl_count)" = 2 ] || fail "asked Linear more than for the cards and who holds ABC-32: $(curl_calls)"
+  [ -z "$(attachments_sent)" ] || fail "wrote in Linear: $(attachments_sent)"
+  [ "$(cat "$TMP/linear/attachment-ABC-32.json")" = "$(b_approval)" ] || fail "changed mac-b's attachment"
+}
+
+# A slice that mac-a holds from its approval, with an empty log, as its
+# approval here holds it (holder_approve), is mac-a's to start: `task ready`
+# on mac-a starts it, and its start row holds it in Linear with mac-a's log.
+case_task_ready_starts_a_slice_it_holds_from_its_approval() {
+  STARTS=()
+  start_answers ABC-32 'Second part' '{"ABC-31":"Done"}' ABC-30 '{"ABC-4":"Done"}'
+  held_ready
+  b_approval | jq -c '.machine = "mac-a"' > "$TMP/linear/attachment-ABC-32.json"
+  ready demo
+  [ "$READY_CODE" = 0 ] || fail "exited $READY_CODE: $READY_ALL"
+  [ "$READY_OUT" = 'ABC-32 was started' ] || fail "did not start the slice mac-a holds: $READY_OUT"
+  chain_started ABC-32 abc-32-second-part 'a slice mac-a holds from its approval'
+  [ "$(jq -c '[.machine, .step, .next, (.log | fromjson | map(.step))]' "$TMP/linear/attachment-ABC-32.json")" = \
+    '["mac-a","start","refresh",["start"]]' ] ||
+    fail "Linear does not have ABC-32 held by mac-a at its start: $(cat "$TMP/linear/attachment-ABC-32.json")"
+}
+
+# A slice with no attachment, as one approved by hand in Linear, or one
+# whose approval could not hold it, starts on any machine, as before this
+# card: `task ready` on mac-a, with a name and a key, starts it, and its
+# start row holds it for mac-a.
+case_task_ready_starts_a_slice_no_machine_holds() {
+  STARTS=()
+  start_answers ABC-32 'Second part' '{"ABC-31":"Done"}' ABC-30 '{"ABC-4":"Done"}'
+  held_ready
+  ready demo
+  [ "$READY_CODE" = 0 ] || fail "exited $READY_CODE: $READY_ALL"
+  [ "$READY_OUT" = 'ABC-32 was started' ] || fail "did not start the slice no machine holds: $READY_OUT"
+  chain_started ABC-32 abc-32-second-part 'a slice no machine holds'
+  [ "$(jq -c '[.machine, .step]' "$TMP/linear/attachment-ABC-32.json")" = '["mac-a","start"]' ] ||
+    fail "the start did not hold ABC-32 for mac-a: $(cat "$TMP/linear/attachment-ABC-32.json" 2>&1)"
+}
+
+# A merge on mac-a that frees a slice mac-b approved leaves the slice to
+# mac-b, and the merge's flags say so, as the watch does. The pass asks who
+# holds the card that waits on its merge first, then the move and the
+# chain's question, as chain_demo answers them, then who holds ABC-32.
+case_task_merges_leaves_a_slice_another_machine_approved() {
+  chain_demo "$(blocks_answer ABC-1 Done "[$(waiting_card ABC-30 Todo '{"ABC-1":"Done"}' both '' '' \
+    '[["ABC-32","Todo","both",2],["ABC-31","Done","both",1]]')]")"
+  machine_named mac-a
+  stub_linear_holder
+  # chain_demo's answers, a call later: call 1 asks who holds ABC-1.
+  mv "$TMP/linear/3.json" "$TMP/linear/4.json"
+  mv "$TMP/linear/2.json" "$TMP/linear/3.json"
+  mv "$TMP/linear/1.json" "$TMP/linear/2.json"
+  b_approval > "$TMP/linear/attachment-ABC-32.json"
+  chain_pass 'a merge that frees a slice mac-b approved'
+  chain_left ABC-30 'a sliced card'
+  chain_left ABC-32 'a slice mac-b approved'
+  flag_says "ABC-32 was not started: $(approved_says ABC-32)"
+  [ "$(merged_flags)" = "ABC-32 was not started: $(approved_says ABC-32)" ] ||
+    fail "the merge's flags say more than that mac-b approved ABC-32: $(merged_flags)"
+  case $MERGES_OUT in *'could not ask Linear'*) fail "Linear was not asked as the case says: $MERGES_OUT" ;; esac
+  [ "$(cat "$TMP/linear/attachment-ABC-32.json")" = "$(b_approval)" ] || fail "changed mac-b's attachment"
+}

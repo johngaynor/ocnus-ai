@@ -1,18 +1,18 @@
 # The `step-counts` mod
 
-The Step counts section, right above Usage and about as small: the eight steps, each with a dot for every card of the space that is showing that stands on it, coloured by how the card's agent is doing, and how many there are.
+The Step counts section, right above Usage and about as small: the nine steps, each with a dot for every card of the space that is showing that stands on it, coloured by how the card's agent is doing, and how many there are.
 See [The Step counts section](#the-step-counts-section).
 
 ## The Step counts section
 
 On the `default` layout, the Step counts section sits in the sidebar right above Usage, under a line like the one above Usage, and is about as small: how many cards are at each step in the space that is showing, and how each card's agent is doing, so you can see where the work stands, and what needs you, without opening a tab.
 
-- **Eight rows, one for each step**, in two columns: `define`, `plan`, `breakdown` and `start`, then `refresh`, `build`, `review` and `pr`.
+- **Nine rows, one for each step**, in two columns of five and four: `research`, `define`, `plan`, `breakdown` and `start`, then `refresh`, `build`, `review` and `pr`.
   A row has a dot for each card that stands on its step, and how many there are: `0`, with no dots, when there are none.
 - **A card stands where `ocnus task log <space>` has it**: on the step that comes next after one that is done, or on the step that is asking while it waits on you; and so on the step that was answered, or that failed.
   Each card is counted once.
   A card whose pull requests have merged is on no row, and neither is a card with no hand-offs.
-  A research card is on no row either: it stands on `research`, its one step, which is none of the eight.
+  A card at its research step stands on `research`, the first row, in front of `define`.
 - **A dot's colour says how its card is doing:**
 
   | Colour | The card |
@@ -52,11 +52,11 @@ On the `default` layout, the Step counts section sits in the sidebar right above
   Each entry of `counts` is a step: its name, how many cards stand on it, a mark for each of them, and the text to show:
 
   ```
-  "counts":[{"step":"define","count":0,"marks":[],"text":"0"},…,{"step":"start","count":2,"marks":[],"text":"2 held"},{"step":"build","count":3,"marks":["stuck","needs-human","working"],"text":"3"},…]
+  "counts":[{"step":"research","count":1,"marks":["needs-human"],"text":"1"},{"step":"define","count":0,"marks":[],"text":"0"},…,{"step":"start","count":2,"marks":[],"text":"2 held"},{"step":"build","count":3,"marks":["stuck","needs-human","working"],"text":"3"},…]
   ```
 
   A mark is `stuck`, which shows red, `needs-human`, amber, `ready`, green, or `working`, blue.
 - **It needs `jq` to say how an agent is doing.**
   Without it, `task log` reads no agent and no pull request, so a card is amber when it waits on you, red when its step failed, and blue otherwise.
-- **On the Dashboard, it has every space**, from `ocnus task log --all --json`: each space's name over its eight steps, with their dots and counts, or over what `task log` said for a space it could not read (see [The Dashboard](../the-dashboard.md)).
+- **On the Dashboard, it has every space**, from `ocnus task log --all --json`: each space's name over its nine steps, with their dots and counts, or over what `task log` said for a space it could not read (see [The Dashboard](../the-dashboard.md)).
   The layouts give the section room for one space, so there it scrolls.

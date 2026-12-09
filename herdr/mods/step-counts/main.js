@@ -12,9 +12,9 @@
 //
 // While the Dashboard shows, a Herdr space of its own whose folder `ocnus
 // space ls --json` gives under the key dashboard, it reads `ocnus task log
-// --all --json` and draws each space's name over its eight steps, or over
+// --all --json` and draws each space's name over its nine steps, or over
 // what was said for a space that could not be read. The layouts give the
-// section 72px, which holds one space, so there it scrolls.
+// section 86px, which holds one space, so there it scrolls.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, spaces, panes, terminals, theme, layout, window, checking, appHome, settings } from "herdr";
@@ -29,7 +29,7 @@ const TIMEOUT_MS = 10000;
 // How this mod's own link into the repo that ships it ends.
 const LINKED_AT = "/herdr/mods/step-counts";
 
-const LEFT = 4; // the steps in the left column; the rest are in the right one
+const LEFT = 5; // the left column's steps, research to start; the rest are in the right one
 const COLUMN_GAP = 12;
 const NAME_CH = 6.6; // px a letter of a step's name takes, to line a column's dots up
 const DOT = 6; // px across a mark's dot
@@ -45,13 +45,14 @@ const colors = (t) => ({ stuck: t.ansi1, "needs-human": t.ansi3, ready: t.ansi2,
 // `herdr-app check` draws the mod once, with nothing read, which would show
 // one line of text and none of the rows. It is given these to draw, so a
 // mistake in a row fails the check: the Dashboard, with two spaces and one
-// that could not be read, holding every mark, a row with more dots than fit,
-// a row with none, and a count of cards that are held. It draws a line under
-// them too, as one stands in place of the rows.
+// that could not be read, holding every mark, a card on research, a row with
+// more dots than fit, a row with none, and a count of cards that are held. It
+// draws a line under them too, as one stands in place of the rows.
 const SAMPLE = {
   spaces: [{
     space: "demo",
     counts: [
+      { step: "research", count: 1, marks: ["needs-human"], text: "1" },
       { step: "define", count: 1, marks: ["working"], text: "1" },
       { step: "plan", count: 0, marks: [], text: "0" },
       { step: "breakdown", count: 1, marks: ["needs-human"], text: "1" },
@@ -66,6 +67,7 @@ const SAMPLE = {
   }, {
     space: "other",
     counts: [
+      { step: "research", count: 0, marks: [], text: "0" },
       { step: "define", count: 0, marks: [], text: "0" },
       { step: "plan", count: 1, marks: ["working"], text: "1" },
       { step: "breakdown", count: 0, marks: [], text: "0" },
@@ -332,8 +334,9 @@ export default class StepCounts extends View {
     else if (this.parts) body = [everySpace(this.parts)];
     else if (!this.space) body = [line(NOT_OCNUS, t.dim)];
     else body = [rows(this.counts)];
-    // A line height of its own, so that the four rows of each column fit
-    // the 72px the layout gives the section, whatever the default is.
+    // A line height of its own, so that the five rows of the left column
+    // fit the 86px the layout gives the section, whatever the default is:
+    // five lines of 11px at 1.25, its padding and the line above it.
     return block().px(14).py(6).justify_center().line_height(1.25).overflow_hidden().text_size(11)
       .children(body);
   }
