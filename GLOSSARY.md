@@ -250,6 +250,7 @@ brief of the card's agent, Conversation, which is the agent's own terminal,
 live, and the card's Trace. It is a view of the `needs-you` mod, not a mod of
 its own, and an agent, not a card, is what is opened: the card names which
 one.
+While a question of the card waits and its agent is not running, Conversation is the question alone, in place of the terminal.
 
 ## Trace
 
