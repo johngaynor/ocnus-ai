@@ -1,8 +1,16 @@
 # Pull request checks
 
-Each push to a pull request runs the whole test suite on GitHub, so that a change is tested before it merges, not only in the publish workflow after it (see [Releasing](releasing.md)).
-It runs whatever branch the pull request goes into, so that a stacked slice's pull request, which goes into the slice below's branch until it is moved into `main` after its last push, reaches `main` with its last commit checked.
+Each push to a pull request, and each edit of it, runs the whole test suite on GitHub, so that a change is tested before it merges, not only in the publish workflow after it (see [Releasing](releasing.md)).
 The workflow is `.github/workflows/tests.yml`, named Tests, and the pull request shows its result as the check `tests`.
+
+## Which pull requests it runs on
+
+It runs whatever branch the pull request goes into, `main` or the slice below's branch of a stacked slice.
+GitHub runs no workflow for a push while the pull request has a merge conflict.
+Once the slice below is squash-merged, ocnus rebases the slice above onto `main` and pushes it while its pull request still goes into the slice below's branch, which that push can conflict with, so the push runs nothing.
+Moving the pull request into `main` is an edit, which runs the whole check on its last commit.
+So the check runs on every edit, of the title or the body too, which runs it again on the same commit.
+No job is skipped for an edit, since a `tests` job left skipped is taken for passed by a ruleset that requires it.
 
 ## What runs
 
@@ -22,6 +30,7 @@ A shard that has not ended after 20 minutes is stopped, and fails.
 Each pull request's runs are in a concurrency group of their own, `tests-<the pull request's number>`.
 So a check never waits behind a merge build of the publish workflow, whose groups are `publish-*`, nor behind another pull request's check.
 A newer push to the same pull request cancels the run of the older push, which then shows as cancelled, and only the newest push's run counts.
+An edit cancels the run before it too, and runs the whole check again on the same commit.
 
 ## Changing the number of shards
 

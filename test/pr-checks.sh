@@ -1,24 +1,30 @@
-# Tests for the check each pull request into main runs: the workflow's own
-# text, which cannot be run before it is merged, so its lines that decide
-# when it runs, what it waits behind, what it runs and what the pull request
-# is shown are pinned. A case here that fails after an edit to tests.yml is
-# asking whether the edit was meant. How a run is cut into shards is in
-# test/runner.sh. Sourced by test/run.sh.
+# Tests for the check each pull request runs, whatever branch it goes into:
+# the workflow's own text, which cannot be run before it is merged, so its
+# lines that decide when it runs, what it waits behind, what it runs and what
+# the pull request is shown are pinned. A case here that fails after an edit
+# to tests.yml is asking whether the edit was meant. How a run is cut into
+# shards is in test/runner.sh. Sourced by test/run.sh.
 
 WORKFLOW=$ROOT/.github/workflows/tests.yml
 
-# Each push to a pull request, and only that: pull_request's default types
-# are a pull request opened, pushed to and reopened. Whatever branch it goes
-# into, main or not: GitHub filters a pull request's events by the branch it
-# goes into when each one comes, and a stacked slice's pull request goes into
-# the slice below's branch until it is moved into main, which is an event of
-# its own, edited, after its last push. Checked on every push, its last
-# commit has its check when it reaches main.
-case_pr_check_runs_on_each_push_to_a_pull_request() {
+# Each push to a pull request, and each edit of it, whatever branch it goes
+# into: a pull request opened, pushed to, reopened or edited. GitHub filters
+# a pull request's events by the branch it goes into when each one comes, and
+# runs no workflow for a push while the pull request has a merge conflict. A
+# stacked slice's pull request goes into the slice below's branch until it is
+# moved into main, and once the slice below is squash-merged, the push of its
+# rebased branch can conflict with that old branch, so it runs nothing. The
+# move into main that follows is an edit, which then runs the whole check.
+# Every job runs on every event, an edit of the title too, so that no run
+# leaves the tests job skipped, which a required check takes for passed.
+case_pr_check_runs_on_each_push_to_and_edit_of_a_pull_request() {
   local want='on:
-  pull_request:'
+  pull_request:
+    types: [opened, synchronize, reopened, edited]'
   [ "$(workflow_block on:)" = "$want" ] ||
     fail "the workflow's triggers are not exactly: $want"
+  [ "$(workflow_block jobs: | grep -E '^[[:space:]]+if:')" = '    if: ${{ !cancelled() }}' ] ||
+    fail "a job or a step can be skipped for some events: its only if is not the tests job's !cancelled()"
 }
 
 # The check only reads the repo: nothing it runs can push or publish.

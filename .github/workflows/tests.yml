@@ -1,12 +1,18 @@
-# Runs the whole test suite on each push to a pull request, so that a change
-# is tested before it merges, and the pull request shows the check passing or
-# failing (guide/pull-request-checks.md).
+# Runs the whole test suite on each push to a pull request, and on each edit
+# of it, so that a change is tested before it merges, and the pull request
+# shows the check passing or failing (guide/pull-request-checks.md).
 #
-# It runs whatever branch the pull request goes into. GitHub filters a pull
-# request's events by the branch it goes into when each one comes, and a
-# stacked slice's pull request goes into the slice below's branch until it is
-# moved into main, after its last push. Checked on every push, its last commit
-# has its check when it reaches main.
+# It runs whatever branch the pull request goes into, and on its edits too.
+# GitHub filters a pull request's events by the branch it goes into when each
+# one comes, and runs no workflow for a push while the pull request has a
+# merge conflict. A stacked slice's pull request goes into the slice below's
+# branch until it is moved into main, and once the slice below is
+# squash-merged, the push of its rebased branch can conflict with that old
+# branch, so it runs nothing. The move into main that follows is an edit,
+# which runs the whole check. Every job runs on every event, an edit of the
+# title or the body too, which runs the check again on the same commit, so
+# that no run leaves the tests job skipped, which a required check takes for
+# passed.
 #
 # The suite is split into shards that run side by side, one job each, so
 # that the check takes 10 minutes at most. Each shard runs every n-th case of
@@ -22,14 +28,15 @@ name: Tests
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
 
 # A group of its own for each pull request, never one of the publish
 # workflow's (publish-*), so a pull request's check never waits behind a
-# merge build, and a newer push to the same pull request cancels the run of
-# the older push.
+# merge build, and a newer push or edit of the same pull request cancels the
+# run before it, whose commit it runs again or replaces.
 concurrency:
   group: tests-${{ github.event.pull_request.number }}
   cancel-in-progress: true
