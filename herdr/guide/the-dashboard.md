@@ -45,7 +45,7 @@ In the card list and Needs you, only a click that opens a card's agent leaves th
   A card whose agent is stuck or has stopped has its mark, from `ocnus task log --all --json`.
 - **The Steps panel** has each space's cards that have hand-offs and where each stands, from `ocnus task log --all --json`, and leaves out a space that has none (see [The `steps` mod](mods/steps.md)).
   A click on a card shows its steps, read from its own space, and `‹ All cards` goes back to the list.
-- **The Step counts section** has each space's name over its eight steps, with their dots and counts (see [The `step-counts` mod](mods/step-counts.md)).
+- **The Step counts section** has each space's name over its nine steps, with their dots and counts (see [The `step-counts` mod](mods/step-counts.md)).
   The layouts give the section room for one space, so on the Dashboard it scrolls.
 - **The card list**, on `vibe` and `showcase`, has each space's cards under its name, as that space's own card list has them (see [The `card-list` mod](mods/card-list.md)).
   Agents has the cards running or parked in each space, and leaves out a space with none; Linear has each space's open cards, or why they could not be listed, in the words of `task ls`.
