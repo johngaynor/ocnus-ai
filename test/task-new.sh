@@ -1294,6 +1294,31 @@ case_task_close_deletes_the_wip_ref_of_a_card_handed_back() {
   esac
 }
 
+# A wip ref at a commit neither the task's branch nor the default branch
+# has, as one a take left, holds work nothing else does: throwing the task
+# away leaves it, saying so, and throws the task away all the same.
+case_task_close_leaves_a_wip_ref_whose_commit_nothing_has() {
+  quick_task_demo api
+  local out lost
+  commit_in "$BT/api" lost.txt 'feat: only on the wip ref'
+  lost=$(git -C "$BT/api" rev-parse HEAD)
+  git -C "$BT/api" push -q origin "HEAD:refs/ocnus/wip/feat/abc-1-x" || fail "could not push the wip ref"
+  git -C "$BT/api" reset -q --hard HEAD~1
+  commit_in "$BT/api" f.txt 'feat: half of it'
+  build_hands_back
+  stub_sleep
+  core_terminals ABC-1:t2; herdr_tabs ABC-1:t2; close_term t2 working
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-1 --task 2>&1) || fail "task close --task exited non-zero: $out"
+  [ ! -e "$BT" ] || fail "left the task: $(ls -A "$BT" 2>&1)"
+  [ "$(git -C "$API.origin.git" for-each-ref --format='%(refname) %(objectname)' refs/ocnus)" = "refs/ocnus/wip/feat/abc-1-x $lost" ] ||
+    fail "did not leave the wip ref at the commit nothing else has: $(git -C "$API.origin.git" for-each-ref refs/ocnus): $out"
+  case $out in
+    *"origin's refs/ocnus/wip/feat/abc-1-x in api is at $lost, which none of these has"*'so it was left'*) ;;
+    *) fail "did not say it left the wip ref, and why: $out" ;;
+  esac
+  case $out in *'wip ref   refs/ocnus/wip/feat/abc-1-x deleted'*) fail "said it deleted the wip ref: $out" ;; esac
+}
+
 # A task whose branch was pushed is kept: its work may be a pull request's.
 # With an upstream in one repo, and the branch on origin without one in
 # another, task new stops before it opens a tab, naming both, records no
