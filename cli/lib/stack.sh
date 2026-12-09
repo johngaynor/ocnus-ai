@@ -27,8 +27,8 @@
 # from the default branch in any other: one the slice below has no worktree
 # in, or one the slice below has not changed, though a slice further down
 # may have, where the slice below opens no pull request, so that GitHub
-# never gets the branch a pull request into it would need. It records the stack in the stacks table, beside the hand-offs: the
-# slice, the slice below, and for each repo the branch its branch sits on,
+# never gets the branch a pull request into it would need. It records the
+# stack in the stacks table, beside the hand-offs: the slice, the slice below, and for each repo the branch its branch sits on,
 # its base, and the commit it sits on (stack_record), the default branch for
 # a repo it started there. `task stack` reads it, and the list's JSON of
 # `task log` gives each card the slice below it from it (stack_below_sql),
