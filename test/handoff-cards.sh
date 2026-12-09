@@ -802,6 +802,34 @@ case_log_words_a_parked_cards_pull_requests_that_wait_on_the_human() {
   shows_are 'closed, its transcript gone' ABC-122 'pr false Stuck stuck 0'
 }
 
+# A stacked slice whose pr step waits for the pull request below to open, as
+# pr waiting, asks the human nothing, so the card list never says Asking
+# for it. With its tab closed, or holding only its own shell, and a session
+# ocnus can continue, it is parked, as a wait parks it, with no word, mark
+# or need, and no agent state, as a card that is not running has none. With
+# its agent idle in its tab, it is running and Working, as any card whose
+# agent's tab is open with no question is, and not parked.
+case_log_gives_a_wait_for_the_pull_request_below_no_asking_word() {
+  pr_waits
+  "$E" install >/dev/null || fail "install exited non-zero"
+  stub claude
+  q "delete from handoffs where card = 'ABC-122' and step = 'pr';
+    insert into handoffs (at, space, card, step, status, summary)
+      values ('2026-01-01T11:26:30Z', 'demo', 'ABC-122', 'pr', 'waiting', 'The pull request below is not open yet.');"
+  mkdir -p "$P/demo/tasks/abc-122-fix-it"
+  session_at ABC-122 build "$PARKED_BUILD" 11:00:00
+  write_transcript "$PARKED_BUILD" "$P/demo/tasks/abc-122-fix-it" >/dev/null
+  local tab
+  for tab in closed shell; do
+    pr_tab "$tab"
+    parked_is "waiting, tab $tab" 'true null false'
+    shows_are "waiting, tab $tab" ABC-122 'pr false null null null'
+  done
+  pr_tab idle
+  parked_is 'waiting, its agent idle in its tab' 'false null true'
+  shows_are 'waiting, its agent idle in its tab' ABC-122 'pr true Working working 3'
+}
+
 # Read demo's list again, into $out, and fail unless ABC-122's closing and
 # close are $2, a space between. $1 says what the case is.
 closes_are() {

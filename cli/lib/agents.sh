@@ -308,7 +308,8 @@ card_seen() {
 # are closed and empty when it did not look, whatever AGENT_JSON is.
 #
 # AGENT_PARKED is 1 for a parked card: its latest hand-off is a question of
-# its agent's, card_seen found its tab closed or holding only its own shell,
+# its agent's, or the pr step's wait for the pull request below (pr
+# waiting), card_seen found its tab closed or holding only its own shell,
 # and its session can be continued (card_parked, in resume.sh), which is
 # asked only with the space's folder given. Its agent has no state then but
 # for its pull requests, as for any card with no agent running: nothing can
@@ -343,10 +344,11 @@ card_agent() {
   esac
 
   card_seen "$card" "$low" "$step"
-  # A question with no agent running to take it: the card is parked when
-  # ocnus can bring its agent back. card_parked reads only the store and the
-  # session's transcript, and leaves what card_seen saw as it was.
-  if [ "$status" = needs-human ] && [ -n "$dir" ]; then
+  # A question with no agent running to take it, or a wait for the pull
+  # request below: the card is parked when ocnus can bring its agent back.
+  # card_parked reads only the store and the session's transcript, and
+  # leaves what card_seen saw as it was.
+  if { [ "$status" = needs-human ] || [ "$step $status" = 'pr waiting' ]; } && [ -n "$dir" ]; then
     case $AGENT_SEEN in
       closed | none) ! card_parked "$space" "$card" "$dir" || AGENT_PARKED=1 ;;
     esac

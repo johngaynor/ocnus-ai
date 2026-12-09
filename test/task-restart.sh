@@ -312,12 +312,13 @@ case_task_restart_starts_fresh_in_the_cards_own_tab() {
 # the step, how it ended and what to do. After done, it goes on to the step
 # next; after failed, it runs the step again, given the reason; after
 # needs-human, it asks the recorded question again, with its options,
-# without recording it again; after answered, it carries on from the
-# answer. The phase's prompt comes first: the quick path's for a card whose
-# latest start names quick next, and the research prompt for a researched
-# card, whose session starts in the space's folder on the write-up profile,
-# at research and at define, with its research task there or gone, until
-# the card is approved.
+# without recording it again; after the pr step's wait for the pull request
+# below, it runs the pr step again from the top, asking nothing; after
+# answered, it carries on from the answer. The phase's prompt comes first:
+# the quick path's for a card whose latest start names quick next, and the
+# research prompt for a researched card, whose session starts in the
+# space's folder on the write-up profile, at research and at define, with
+# its research task there or gone, until the card is approved.
 case_task_restart_carries_on_from_the_latest_handoff() {
   restart_demo
   restart_build_card
@@ -333,6 +334,11 @@ case_task_restart_carries_on_from_the_latest_handoff() {
   message_says 'the `pr` step ended `needs-human`' 'with the sdlc-pr skill' \
     'Merge https://github.com/acme/api/pull/7. Tell me here if you want a change instead.' \
     'merged | a change you want made | stop here' "don't record it again"
+  # The build card's pr step waits for the pull request below to open.
+  restart_row ABC-1 pr waiting
+  (cd "$TMP" && "$E" task restart demo ABC-1 --in-tab) || fail "task restart --in-tab exited non-zero for pr waiting"
+  message_says 'the `pr` step ended `waiting`' 'waiting for the pull request of the slice below to open' \
+    'Go back into the `pr` step with the sdlc-pr skill, and run it from the top' 'record the wait again' 'asking me nothing'
 
   # The write-up card's define step asked a question.
   (cd "$TMP" && "$E" task restart demo ABC-122 --in-tab) || fail "task restart --in-tab exited non-zero for define needs-human"
