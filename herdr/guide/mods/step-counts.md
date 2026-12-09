@@ -20,7 +20,7 @@ On the `default` layout, the Step counts section sits in the sidebar right above
   | Amber | Needs you: it is waiting on you, or its agent is blocked on a prompt in its tab |
   | Blue | Its agent is working: its step is under way |
   | Green | Is ready to merge, at `pr`: its pull requests are all open, none is in conflict, and every check on them has passed |
-  | Red | `task log` says its agent is stuck or has stopped: it hit an error, stopped without handing off or is not running, or a pull request of the card's is closed, in conflict or unwatched |
+  | Red | `task log` says its agent is stuck or has stopped: it hit an error, stopped without handing off, had its question dismissed or is not running, or a pull request of the card's is closed, in conflict or unwatched |
 
   A card whose step failed is red too.
 

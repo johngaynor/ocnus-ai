@@ -36,16 +36,17 @@ An agent with no question waiting is not in it.
 
   A merge's `stop here` has no button: give it in the agent's tab.
 - **An agent's own list of options is a stack of rows**, in the agent's order, each with its number and the option as the agent wrote it, on as many lines as it needs.
-  The last row is Something else.
-  A click on it answers nothing and runs no command: it sets Herdr's shared value `ocnus.open` to `{space, card}`, which opens that agent on its conversation, where you answer in your own words (see [The opened agent](#the-opened-agent)).
-  When the agent's own last option is Something else, in any case, it shows once, as that row.
-- **Each question has `Brief me & open →`** under it, which opens its agent as Something else does, and answers nothing.
+  The last row is `Something else / dismiss`, the `dismiss` that `task asks --json` gives the question, which turns down every option.
+  A click on it answers the question with it, as a click on any other row does, and the agent records it as your answer, asks nothing more and waits for you to say what you want in its chat (see [Tasks: `task answer`](../../../guide/tasks/task-answer.md)).
+  Once the agent has recorded it, the question leaves Needs you, and the card shows as Stuck until you type in the agent's chat (see [Hand-offs](../hand-offs/stuck-agents.md)).
+  When the agent's own last option is Something else, in any case, it is left out, since that row takes its place.
+- **Each question has `Brief me & open →`** under it, which answers nothing and runs no command: it sets Herdr's shared value `ocnus.open` to `{space, card}`, which opens the question's agent on its conversation, where you answer in your own words (see [The opened agent](#the-opened-agent)).
 - **A parked card's agent is resumed first.**
   A card is parked when it waits on you with no agent running, its tab closed or holding only its own shell, and ocnus can continue its agent's Claude Code session, as `task asks --json` gives it in `parked` (see [Tasks: `task asks`](../../../guide/tasks/task-asks.md)).
-  For a question of such a card, Something else and `Brief me & open →` run `ocnus task resume <space> <card>` first, which opens the card's tab again and continues its agent's session there (see [Tasks: `task resume`](../../../guide/tasks/task-resume.md)), and open the agent once that is done, so that you answer it in your own words in its conversation.
+  For a question of such a card, `Brief me & open →` runs `ocnus task resume <space> <card>` first, which opens the card's tab again and continues its agent's session there (see [Tasks: `task resume`](../../../guide/tasks/task-resume.md)), and opens the agent once that is done, so that you answer it in your own words in its conversation.
   One card resumes at a time.
   When ocnus cannot resume the card, as when Claude Code no longer keeps its session's transcript, the question shows what `task resume` said, with its buttons or rows under it, as a refused answer does, and nothing opens.
-  An option's button or row answers a parked card as it answers any other, and `task answer` resumes the card with the answer (see [Tasks: `task answer`](../../../guide/tasks/task-answer.md)).
+  An option's button or row answers a parked card as it answers any other, `Something else / dismiss` among them, and `task answer` resumes the card with the answer (see [Tasks: `task answer`](../../../guide/tasks/task-answer.md)).
 - **A click on any other button or row answers its question,** with `ocnus task answer <space> <card> <question> <option>`.
   From the click, the question shows the choice beside a spinner in place of its buttons or rows, and takes no second answer.
   Once the command exits zero, which is once ocnus says the agent, the prompt's hook or GitHub took the answer, it shows `✓ Sent:` and the choice until ocnus no longer lists the question.
@@ -54,7 +55,7 @@ An agent with no question waiting is not in it.
 - **The question ocnus's watch asks about a card a canceled card holds** (see [Tasks: the chain](../../../guide/tasks/the-chain.md)) shows as Asking, at `start`, with the watch's two options as rows.
   It has no agent: a click on one has `task answer` record it as your answer, which ends the card's wait, and shows `✓ Sent:` once that is recorded.
   What it says, such as removing the relation in Linear and starting the card, is yours to do.
-  Its Something else has no agent to open: give your own words with `ocnus task answer <space> <card> <question> <answer>` instead.
+  It has no `dismiss`, since it has no chat to wait in, so its last row is Something else, as before, which has no agent to open: give your own words with `ocnus task answer <space> <card> <question> <answer>` instead.
 - **When ocnus refuses the answer or cannot deliver it,** the question shows what `task answer` said, with its buttons or rows back under it, and nothing reads as sent, so a question that still waits can be answered again.
   That is so for a question answered already in the tab, one whose agent is not running and whose card is not parked, so that it cannot be resumed with the answer, a pull request GitHub will not merge as it stands, and each of the other refusals under [Tasks: `task answer`](../../../guide/tasks/task-answer.md), and for a command that cannot start or has not ended after 2 minutes.
 - **It keeps up on its own** while Herdr's window is visible.
@@ -82,7 +83,7 @@ An agent with no question waiting is not in it.
 On `vibe`, opening an agent shows it in the right column in place of Needs you: where its card stands, a brief of its agent, its live conversation and a Trace of its steps, so that you can catch up on it and answer it without finding its tab or reading code.
 It is a second view of the `needs-you` mod, so `vibe.json` holds nothing more for it.
 
-- **Open an agent** with a click on a running card in the card list, with `Brief me & open →` under a question in Needs you, or with Something else on an agent's own list of options.
+- **Open an agent** with a click on a running card in the card list, with `Brief me & open →` under a question in Needs you, or with Something else on the question ocnus's watch asks, which has no `Something else / dismiss`.
   Each sets Herdr's shared value `ocnus.open` to `{space, card}`, and the opened agent shows the card it names while it is a card of the space that is showing.
   For a parked card, each of them resumes the card's agent with `ocnus task resume <space> <card>` first, and opens it once that is done, so that its conversation is the agent's own again.
   A click on another running card opens that one in its place.
@@ -241,7 +242,8 @@ While the Dashboard shows, Needs you has the questions that wait on you in every
 - **Each space's questions come in the order its own list has them**, the merges after the rest, and a space with none is left out.
   When none waits in any space, one line says so, and a space whose questions could not be listed says why under its name.
 - **A click on an option answers the question in its own space**, with `ocnus task answer <space> <card> <question> <option>`, and shows `✓ Sent:` as it does there, with the Dashboard still showing.
-- **`Brief me & open →` and Something else show the card's space**, with its agent opened, as they open it there (see [Opening an agent from it](../the-dashboard.md#opening-an-agent-from-it)).
+  `Something else / dismiss` is such an option.
+- **`Brief me & open →`, and Something else on the watch's question, show the card's space**, with its agent opened, as they open it there (see [Opening an agent from it](../the-dashboard.md#opening-an-agent-from-it)).
   Each sets the card as the one whose agent is open, then shows its space as a click on that space in the Ocnus spaces panel does, with `ocnus space open` first for a space that is not open in Herdr.
   For a parked card, each runs `ocnus task resume <space> <card> --no-focus` first, which opens the card's tab without Herdr showing it, and shows its space once that is done.
   No other click leaves the Dashboard, and the opened agent never shows on the Dashboard itself.

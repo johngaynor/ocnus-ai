@@ -22,15 +22,22 @@
 // A permission prompt, an approval and a merge show their options as buttons
 // in a row, and a merge has an Open PR button for each of its open pull
 // requests, which opens it in the browser and answers nothing. An agent's own
-// list of options is a stack of numbered rows, the last of them Something
-// else, which answers nothing either: it sets Herdr's shared value ocnus.open
-// to the card, and the opened agent shows the card it names. So does each
-// entry's "Brief me & open →". For a question whose card is parked, as
-// `task asks` says, waiting on the human with no agent running and a session
-// ocnus can continue, both run `ocnus task resume <space> <card>` first,
-// which opens the card's tab and continues its agent's session there, and
-// set ocnus.open once ocnus says it has. When it could not, the question
-// shows what ocnus said, as a refused answer does.
+// list of options is a stack of numbered rows, the last of them the row
+// `task asks` gives the question as dismiss, Something else / dismiss, which
+// turns down every option: it answers the question with that text as any
+// row answers with its own, and the agent then waits for the human in its
+// chat. A question with no such row, as the one ocnus's watch asks about a
+// card a canceled card holds, which has no agent to wait, ends with
+// Something else instead, which answers nothing: it sets Herdr's shared
+// value ocnus.open to the card, and the opened agent shows the card it
+// names. So does each entry's "Brief me & open →". For a question whose card
+// is parked, as `task asks` says, waiting on the human with no agent running
+// and a session ocnus can continue, it runs `ocnus task resume <space>
+// <card>` first, which opens the card's tab and continues its agent's
+// session there, and sets ocnus.open once ocnus says it has. When it could
+// not, the question shows what ocnus said, as a refused answer does. A row
+// or a button, the dismiss row among them, answers a parked card as any
+// other, and `task answer` resumes it with the answer.
 //
 // While ocnus.open names a card of the space that is showing, as the card
 // list's click on a running or parked card sets it, this mod draws that
@@ -61,13 +68,13 @@
 // from `ocnus task ls --all --json`. A space with none is left out, and one
 // whose questions could not be listed says why under its name. The heading
 // counts them all. An answer goes to the question's own space, and the
-// Dashboard stays. An entry there has "Brief me & open →" and Something else
-// too, which set ocnus.open as they do in a space, and then show the card's
-// own space, where the opened agent shows it, as a click on that space in
-// the Ocnus spaces panel does: with the commands show.js gives, a copy of
-// that panel's own, for the Herdr space at its folder, or once `ocnus space
-// open` has opened it when Herdr has none. No other click leaves the
-// Dashboard.
+// Dashboard stays, as it does for the dismiss row. An entry there has
+// "Brief me & open →", and the watch's question Something else, which set
+// ocnus.open as they do in a space, and then show the card's own space,
+// where the opened agent shows it, as a click on that space in the Ocnus
+// spaces panel does: with the commands show.js gives, a copy of that
+// panel's own, for the Herdr space at its folder, or once `ocnus space open`
+// has opened it when Herdr has none. No other click leaves the Dashboard.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { exec, spaces, panes, terminals, theme, window, checking, appHome, shared, setShared, nextCommand, run, layout, notify } from "herdr";
@@ -128,8 +135,13 @@ const BUTTONS = new Map([
   ["permission", new Map([["allow", "Yes"], ["refuse", "No"], ["allow from now on", "Yes, and don't ask again"]])],
   ["merge", new Map([["merge", "Merge"], ["a change you want made", "Ask for changes"]])],
 ]);
-// The last row of an agent's own options, which opens the agent.
+// The last row of a question's own options when ocnus gives it no dismiss
+// row, as for the watch's question, which opens the agent.
 const SOMETHING_ELSE = "Something else";
+// The link under each question, which opens its agent, and what a question
+// shows it was clicked with when the parked card it resumes first could not
+// be resumed.
+const OPEN_LINK = "Brief me & open →";
 // What the titles were read for on the Dashboard, in place of a space's
 // name: every space. No space can be called it.
 const ALL = Symbol("every space");
@@ -139,10 +151,12 @@ const ALL = Symbol("every space");
 // instead, so a mistake in an entry fails the check: a question of each kind,
 // given out of order, with the merge first; a permission prompt with two
 // options and one with three; a merge with two pull requests and what its
-// card cost, and a merge whose card has no figures; a choice whose own last
-// option is Something else; a choice whose card is parked, which its
-// Something else and Brief me & open → resume; one being sent, one sent and
-// one refused; and a card with no title. It draws each line under them
+// card cost, and a merge whose card has no figures; choices that end with
+// the dismiss row ocnus gives, one of them with an own last option
+// Something else, which it takes the place of; the watch's question, which
+// has no dismiss row and so ends with Something else; a choice whose card
+// is parked, which its Brief me & open → resumes; one being sent, one sent
+// and one refused; and a card with no title. It draws each line under them
 // too, and under them the opened agent: ABC-4, asking at plan after a wait
 // of hours on its approval, on Conversation with its brief and on Trace
 // with a brief being made; ABC-9, merged, with no brief, on Conversation
@@ -155,9 +169,9 @@ const ALL = Symbol("every space");
 // parent nor slices; and ABC-1, with two slices of its own, one with a
 // title long enough to be cut short. Between the lines and the
 // opened agent it draws the Dashboard's list: two spaces' questions, each
-// under its name, one of them sent and one with its own options and so no
-// Something else, a space with none, which is left out, and one whose
-// questions could not be listed.
+// under its name, one of them sent and a choice with its dismiss row, a
+// space with none, which is left out, and one whose questions could not be
+// listed.
 const SAMPLE = {
   space: "demo",
   questions: [
@@ -180,12 +194,13 @@ const SAMPLE = {
       text: "Prices arrive in USD, GBP and EUR. How should the importer store them?", summary: null,
       options: ["store each price in its own currency", "convert each to USD as it comes in",
         "keep the price as it came and a USD column beside it, so that the charts stay simple and nothing is lost",
-        "something else"] },
+        "something else"], dismiss: "Something else / dismiss" },
     { id: "pe5f6a7b8", card: "ABC-5", kind: "permission", step: null, seconds: 90000,
       text: "Allow Edit on the file: /repo/app.ts", summary: null, options: ["allow", "refuse"] },
     { id: "46", card: "ABC-6", kind: "choice", step: "pr", seconds: 600,
       text: "https://github.com/acme/web/pull/8 is in conflict with main in app.ts. Keep both exports?",
-      summary: "The tests fail after the merge of main.", options: ["keep both exports", "keep main's", "stop here"] },
+      summary: "The tests fail after the merge of main.", options: ["keep both exports", "keep main's", "stop here"],
+      dismiss: "Something else / dismiss" },
     { id: "47", card: "ABC-7", kind: "approval", step: "breakdown", seconds: 4000,
       text: "Approve ABC-7 as specified, planned and broken down, and start its build phase?", summary: null,
       options: ["approve", "change breakdown", "change plan", "change specification"] },
@@ -194,7 +209,12 @@ const SAMPLE = {
     { id: "48", card: "ABC-17", kind: "choice", step: "review", seconds: 7800,
       text: "The review found the export slow on large orders. Fix it in this card, or in a card of its own?",
       summary: "Every Done when item is met; one Important finding.", options: ["fix it here", "a card of its own"],
-      running: false, parked: true },
+      dismiss: "Something else / dismiss", running: false, parked: true },
+    { id: "49", card: "ABC-16", kind: "choice", step: "start", seconds: 2400,
+      text: "ABC-15, which blocks ABC-16, was canceled, so ABC-16 cannot start while that relation stays. What should happen to ABC-16?",
+      summary: "ABC-14 has merged, but ocnus's watch did not start ABC-16: ABC-15, in Canceled, still blocks it. Recorded by ocnus's watch.",
+      options: ["remove the relation in Linear, then start ABC-16 with: ocnus task start demo ABC-16", "cancel ABC-16 in Linear"],
+      dismiss: null },
     { id: "50", card: "ABC-10", kind: "merge", step: "pr", seconds: 1500,
       text: "Merge https://github.com/acme/web/pull/9. ocnus's watch sees the merge on GitHub and records it; tell me here if you want a change instead.",
       summary: "Opened the pull request and moved ABC-10 to In Review.",
@@ -211,6 +231,7 @@ const SAMPLE = {
     "ABC-8": "Push the release notes",
     "ABC-9": "Approve means start",
     "ABC-10": "Archive merged cards",
+    "ABC-16": "Coupons at checkout",
     "ABC-17": "Export orders as CSV, quickly",
   },
   answers: {
@@ -229,7 +250,8 @@ const SAMPLE = {
         summary: null, options: ["merge", "a change you want made", "stop here"],
         pulls: ["https://github.com/acme/shop/pull/4"], used: null },
       { id: "62", card: "SHOP-5", kind: "choice", step: "define", seconds: 120,
-        text: "Should the export include cancelled orders?", summary: null, options: ["yes, marked as cancelled", "no"] },
+        text: "Should the export include cancelled orders?", summary: null, options: ["yes, marked as cancelled", "no"],
+        dismiss: "Something else / dismiss" },
     ] },
     { space: "quiet", questions: [] },
     { space: "site", questions: [
@@ -471,7 +493,8 @@ function choices(q) {
 }
 
 // An agent's own options, for its rows, in its order. An own last option
-// that reads Something else, in any case, is left out: it is the last row.
+// that reads Something else, in any case, is left out: the last row, the
+// dismiss row or Something else, takes its place.
 function ownOptions(q) {
   const options = optionsOf(q);
   const last = options[options.length - 1];
@@ -1012,7 +1035,8 @@ export default class NeedsYou extends View {
   // has changed. How long a question has waited is drawn in whole minutes.
   redraw(cx) {
     const shown = (space, questions) => (questions ?? []).map((q) =>
-      [q.id, q.card, q.kind, q.step, waited(q.seconds), q.text, q.summary, q.options, q.pulls, q.used?.text ?? null,
+      [q.id, q.card, q.kind, q.step, waited(q.seconds), q.text, q.summary, q.options, q.dismiss ?? null, q.pulls,
+        q.used?.text ?? null,
         this.titlesOf(space).get(String(q.card ?? "").toUpperCase()) ?? null]);
     const drawn = JSON.stringify([this.key, this.space, this.error, this.board
       ? this.board.map((p) => [p.space, p.error ?? null, shown(p.space, p.questions)])
@@ -1051,10 +1075,11 @@ export default class NeedsYou extends View {
     });
   }
 
-  // Something else: opens the card's agent on its conversation, where the
-  // human answers in their own words, by setting Herdr's shared value
+  // "Brief me & open →": opens the card's agent on its conversation, where
+  // the human answers in their own words, by setting Herdr's shared value
   // ocnus.open to the card, which the opened agent shows. It answers
-  // nothing. "Brief me & open →" calls it too. A parked card, whose agent is
+  // nothing. Something else, the last row of a question with no dismiss row,
+  // as the watch's, calls it too. A parked card, whose agent is
   // not running, as `task asks` says, is resumed first, and opened only once
   // ocnus says it has resumed it (resume). On the Dashboard it then shows the
   // card's own space, since the opened agent shows a card only of the space
@@ -1093,7 +1118,7 @@ export default class NeedsYou extends View {
         failed = `Could not run ocnus: ${e?.message ?? e}`;
       }
       this.resuming = null;
-      if (failed !== null) this.answers.set(key, { state: "failed", label: SOMETHING_ELSE, said: failed });
+      if (failed !== null) this.answers.set(key, { state: "failed", label: OPEN_LINK, said: failed });
       else {
         if (this.answers.get(key)?.state === "failed") this.answers.delete(key);
         this.open(space, { ...q, parked: false }, cx);
@@ -1183,8 +1208,8 @@ export default class NeedsYou extends View {
   // asks --all` said for a space whose questions it could not list. A space
   // with none is left out, and when none waits anywhere, one line says so.
   // An entry here is drawn as in the question's own space, and its "Brief me
-  // & open →" and Something else show that space (open). `titlesOf` gives a
-  // space's titles, by card ID.
+  // & open →", and the watch's Something else, show that space (open).
+  // `titlesOf` gives a space's titles, by card ID.
   boardItems(board, titlesOf, answers, line, t) {
     const items = [];
     for (const p of board) {
@@ -1310,12 +1335,11 @@ export default class NeedsYou extends View {
       .hover((s) => s.opacity(0.8)).on_click(action).child(label);
   }
 
-  // "Brief me & open →": opens the card's agent, as Something else does, by
-  // setting ocnus.open, and on the Dashboard shows its space (open). It
-  // answers nothing.
+  // "Brief me & open →": opens the card's agent by setting ocnus.open, and
+  // on the Dashboard shows its space (open). It answers nothing.
   openLink(space, q, t) {
     return h_flex().justify_end().child(div().id(`ask-${q.id}-open`).flex_none().text_size(12).text_color(t.muted)
-      .cursor_pointer().hover((s) => s.opacity(0.8)).on_click((_e, cx) => this.open(space, q, cx)).child("Brief me & open →"));
+      .cursor_pointer().hover((s) => s.opacity(0.8)).on_click((_e, cx) => this.open(space, q, cx)).child(OPEN_LINK));
   }
 
   // A permission prompt's, an approval's or a merge's options as buttons in a
@@ -1349,13 +1373,19 @@ export default class NeedsYou extends View {
 
   // An agent's own options as a stack of rows, in its order, each with its
   // number and the option as the agent wrote it, on as many lines as it
-  // needs; then Something else, numbered after them, which opens the agent.
+  // needs; then, numbered after them, the dismiss row ocnus gives the
+  // question, in ocnus's words, which answers with them as any row answers
+  // with its option; or, for a question ocnus gives none, Something else,
+  // which opens the agent.
   rows(space, q, t) {
     const options = ownOptions(q);
+    const dismiss = typeof q.dismiss === "string" && q.dismiss !== "";
     return v_flex().gap(6)
       .children(options.map((o, i) => this.row(`ask-${q.id}-${i}`, i + 1, o, t,
         (_e, cx) => this.answer(space, q, o, o, cx))))
-      .child(this.row(`ask-${q.id}-else`, options.length + 1, SOMETHING_ELSE, t, (_e, cx) => this.open(space, q, cx)));
+      .child(dismiss
+        ? this.row(`ask-${q.id}-else`, options.length + 1, q.dismiss, t, (_e, cx) => this.answer(space, q, q.dismiss, q.dismiss, cx))
+        : this.row(`ask-${q.id}-else`, options.length + 1, SOMETHING_ELSE, t, (_e, cx) => this.open(space, q, cx)));
   }
 
   row(id, n, text, t, action) {

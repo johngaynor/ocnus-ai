@@ -39,6 +39,11 @@
 #     hand-off is an answer, but for an answer to the watch's question, or
 #     done with a step an agent runs next: not start (or setup, its old
 #     name), which the human runs, nor merged.
+#   - An agent whose question the human dismissed, its latest hand-off an
+#     answer that is ASK_DISMISS (ask_dismissed, in asks.sh), waits for them
+#     to type in its chat, its turn over: done or idle is dismissed then, in
+#     place of stopped, until it works again, as once the human types there,
+#     or records another hand-off.
 #   - While a step is under way, a tab that is closed, or whose terminals all
 #     have their own shell in the foreground and no status, has no agent
 #     running: it has exited, or never started.
@@ -275,14 +280,15 @@ card_seen() {
 
 # Work out a card's agent from its latest hand-off, as AGENT_JSON: null when
 # there is nothing to say, or one line of JSON, {state, kind, tab, label,
-# for, seconds, pulls}. state is blocked, error, stopped, not running,
-# closed, conflict, unwatched or asked; kind is permission, question, auth or
-# null; tab is the tab's name, or null when it is closed or there is no
-# agent; pulls are the URLs of the pull requests the label names, a list that
-# is empty for any state but closed and conflict. for and seconds count from
-# when hc says the status last changed, or from the hand-off when it gives no
-# time, and always from the hand-off for closed, conflict and unwatched,
-# which are about the pull requests, and for asked, the watch's question.
+# for, seconds, pulls}. state is blocked, error, stopped, dismissed, not
+# running, closed, conflict, unwatched or asked; kind is permission,
+# question, auth or null; tab is the tab's name, or null when it is closed or
+# there is no agent; pulls are the URLs of the pull requests the label
+# names, a list that is empty for any state but closed and conflict. for and
+# seconds count from when hc says the status last changed, or from the
+# hand-off when it gives no time, and always from the hand-off for closed,
+# conflict and unwatched, which are about the pull requests, and for asked,
+# the watch's question.
 # AGENT_LABEL and AGENT_FOR are the label and for as they are, for the card's
 # own log. It runs for every card in the log, so it starts no
 # program for a card with no tab open whose pull requests do not wait on the
@@ -306,10 +312,10 @@ card_seen() {
 # resumed the card for it. It is 0 for any other card.
 #   card_agent <card> <the card in lower case> <step> <status> <next>
 #              <seconds since the hand-off> <space> [<the hand-off's question>]
-#              [<the space's folder>]
+#              [<the space's folder>] [<the hand-off's answer>]
 AGENT_JSON=null AGENT_LABEL='' AGENT_FOR='' AGENT_READY=0 AGENT_PARKED=0
 card_agent() {
-  local card=$1 low=$2 step=$3 status=$4 next=$5 since=$6 space=$7 question=${8:-} dir=${9:-}
+  local card=$1 low=$2 step=$3 status=$4 next=$5 since=$6 space=$7 question=${8:-} dir=${9:-} answer=${10:-}
   AGENT_JSON=null AGENT_LABEL='' AGENT_FOR='' AGENT_READY=0 AGENT_PARKED=0 AGENT_SEEN=closed AGENT_TERMINAL=''
   # The watch's question about a card it could not start: the question shows.
   if [ "$step $status" = 'start needs-human' ]; then
@@ -358,6 +364,8 @@ card_agent() {
       case $step in new | start) [ "$since" -ge "$AGENT_START_GRACE" ] || state='' ;; esac
       ;;
   esac
+  # An agent whose question the human dismissed waits for them in its chat.
+  [ "$state" != stopped ] || [ "$status" != answered ] || ! ask_dismissed "$answer" || state=dismissed
 
   # What can see the pull requests. One closed or in conflict counts only
   # with no agent running to wake: the tab closed, or its own shell in the
@@ -398,6 +406,7 @@ card_agent() {
       ;;
     error) kind='' label='agent hit an error' ;;
     stopped) kind='' label='agent stopped without handing off' ;;
+    dismissed) kind='' label='question dismissed: waiting on you in its chat' ;;
     'not running') kind='' label='agent not running' ;;
     closed) kind='' label="$names closed without merging, no agent running" ;;
     conflict) kind='' label="$names in conflict, no agent running" ;;
@@ -458,7 +467,7 @@ card_agent() {
 AGENTS_SQL='agents (card, agent, ready, seen, terminal, closing, parked, outdated) as (select null, null, null, null, null, null, null, null where 0)'
 AGENT_NOW='' AGENT_OUTDATED=''
 agents_table() {
-  local view=$1 name=$2 dir=$3 rows sep=$'\x1f' card low step status next since question values='' only='' term closing waits outdated
+  local view=$1 name=$2 dir=$3 rows sep=$'\x1f' card low step status next since question answer values='' only='' term closing waits outdated
   AGENTS_SQL='agents (card, agent, ready, seen, terminal, closing, parked, outdated) as (select null, null, null, null, null, null, null, null where 0)' AGENT_NOW='' AGENT_OUTDATED=''
   # The profiles and sessions as they are now, read afresh for each table.
   PROFILE_HASHES='' SESSION_ROWS='' SESSION_ROWS_READ=''
@@ -471,11 +480,12 @@ agents_table() {
   [ "$AGENTS_ON" = 1 ] || only="and step in ('pr', 'start') and status = 'needs-human'"
   rows=$(store -separator "$sep" "$STORE" "$view
     select card, lower(card), step, status, coalesce(next, ''),
-      max(cast(strftime('%s', 'now') - strftime('%s', at) as integer), 0), coalesce(question, '')
+      max(cast(strftime('%s', 'now') - strftime('%s', at) as integer), 0), coalesce(question, ''),
+      case when status = 'answered' then replace(coalesce(answer, ''), char(10), ' ') else '' end
     from shown where after is null $only order by id;") || return 0
-  while IFS=$sep read -r card low step status next since question; do
+  while IFS=$sep read -r card low step status next since question answer; do
     [ -n "$card" ] || continue
-    card_agent "$card" "$low" "$step" "$status" "$next" "$since" "$name" "$question" "$dir" ||
+    card_agent "$card" "$low" "$step" "$status" "$next" "$since" "$name" "$question" "$dir" "$answer" ||
       AGENT_JSON=null AGENT_READY=0 AGENT_PARKED=0 AGENT_SEEN=closed AGENT_TERMINAL=''
     term=null
     [ -z "$AGENT_TERMINAL" ] || term=$(sql_str "$AGENT_TERMINAL")

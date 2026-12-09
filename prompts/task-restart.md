@@ -25,3 +25,5 @@ Options: {options}
 I had answered its question: {answer}
 
 My answer is recorded already, so don't record it again. Go back into the `{step}` step{skill}, and carry on from my answer, as the skill describes.
+
+When that answer is `Something else / dismiss`, I turned down every option, to tell you in this chat what I want instead, so don't carry on yet: ask nothing, record no other hand-off and run nothing, and wait for me to type here. What I type next is my answer: record it, as the skill describes, then carry on with the step. If I say "brief" or `/brief` in that wait, give the brief, record nothing, and wait again.

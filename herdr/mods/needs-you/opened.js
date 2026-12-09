@@ -1,9 +1,10 @@
 // The opened agent: one card of the ocnus space that is showing, drawn by the
 // Needs you mod in the right column of the vibe layout in place of its list,
 // while Herdr's shared value ocnus.open names the card. The card list's click
-// on a running card sets it, and so do an entry's "Brief me & open →" and
-// Something else, and each of them on a parked card once `task resume` has
-// resumed it.
+// on a running card sets it, and so do an entry's "Brief me & open →", and
+// Something else on a question with no dismiss row, as the one ocnus's
+// watch asks, and each of them on a parked card once `task resume` has
+// resumed it. The dismiss row opens nothing: it answers the question.
 //
 // Its header has the card's ID and title, its word in its mark's colour, a
 // link to each of its pull requests and the eight steps. Under it are the

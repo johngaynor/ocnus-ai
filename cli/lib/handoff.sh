@@ -850,7 +850,8 @@ stand_sql() {
 #     whatever the agent of its write-up phase is doing
 #   - needs-human  its agent is blocked on a prompt in its tab
 #   - stuck        its agent has any other state, as the log says it: it hit
-#                  an error, stopped without handing off or is not running,
+#                  an error, stopped without handing off, had its question
+#                  dismissed or is not running,
 #                  or a pull request of the card's is closed, in conflict or
 #                  unwatched; or its step failed
 #   - ready        it waits on the human at pr, and ocnus's watch says its

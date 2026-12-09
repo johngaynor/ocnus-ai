@@ -15,6 +15,7 @@
   | The agent is blocked, on any card | agent waiting on a permission prompt, agent asking a question in its tab, agent waiting for a sign-in, or agent waiting on you in its tab when hc does not say which |
   | The agent hit an error, on any card | agent hit an error |
   | A step is under way, and the agent's turn has ended without a hand-off | agent stopped without handing off |
+  | You dismissed the agent's question with `Something else / dismiss` in Needs you, the latest hand-off is that answer, and the agent's turn has ended, as it waits for you to type in its chat | question dismissed: waiting on you in its chat |
   | A step is under way, and the tab is closed, or its shell is back in the foreground: the agent has exited or never started | agent not running |
   | The pull requests wait on you, ocnus's watch saw one closed without merging, and no agent is running to wake: the tab is closed, or its shell is back in the foreground, and the watch has not resumed the card, as it resumes a parked one | `acme/api#7 closed without merging, no agent running`, naming each one closed |
   | The same, with one in conflict with its default branch | `acme/api#7 in conflict, no agent running`, naming each one in conflict |
@@ -22,6 +23,7 @@
   | ocnus's watch asked you what to do about a card a canceled card holds, so that it cannot start (see [Tasks: the chain](../../../guide/tasks/the-chain.md)): the latest hand-off is `start` `needs-human`, which only the watch records | `waiting on the human:` and the question, whatever the tab shows, and with Herdr's tabs read or not |
 
   A step is under way when the latest hand-off is an answer, but for an answer to the watch's question, which no agent takes, or `done` with a step an agent runs next.
+  An answer of `Something else / dismiss` counts in any case and with spaces around it, and once you type in the agent's chat, the agent shows as for any other step under way: nothing while it works, and stopped without handing off if its turn ends after it records your words as another answer.
   A card waiting on you, failed, approved and not yet started, or merged has none, so it shows as before unless its agent is blocked or hit an error.
   The exception is a card whose pull requests wait on you, its latest hand-off the `pr` step's question: then it shows what can see them, as the last three rows say.
   That holds with the agent idle in its tab too, except for a pull request closed or in conflict, which ocnus's watch wakes an idle agent for.
@@ -37,7 +39,7 @@
   A program in the tab that reports nothing, or a terminal hc cannot answer for, says nothing either way.
   The plain list shows it in place of where the card stands, with how long it has been so, counted from when the agent's status last changed, or else from the latest hand-off, and for the pull requests always from the latest hand-off.
   A card's own log ends with `now:` and the same.
-  `--json` gives each card an `agent`: null, or its `state` (`blocked`, `error`, `stopped`, `not running`, `closed`, `conflict`, `unwatched` or `asked`, the watch's question), its `kind` (`permission`, `question`, `auth` or null), its `tab` (null when closed, and for `asked`, which has no agent), its `label`, `for`, `seconds` and `pulls`: the URLs of the pull requests its label names, an empty list for any state but `closed` and `conflict`.
+  `--json` gives each card an `agent`: null, or its `state` (`blocked`, `error`, `stopped`, `dismissed`, `not running`, `closed`, `conflict`, `unwatched` or `asked`, the watch's question), its `kind` (`permission`, `question`, `auth` or null), its `tab` (null when closed, and for `asked`, which has no agent), its `label`, `for`, `seconds` and `pulls`: the URLs of the pull requests its label names, an empty list for any state but `closed` and `conflict`.
   The card's own `state`, `for` and `seconds` keep their meaning.
   With no card, `--json` gives `counts` too, beside `cards`: the eight steps in order, each with its `step`, its `count`, how many cards stand on it, its `marks`, one for each of those cards (`stuck`, `needs-human`, `ready` or `working`, most urgent first, and none at `start`), and its `text`, the count as the Step counts section shows it, such as `2 held` at `start` (see [The Step counts section](../mods/step-counts.md#the-step-counts-section)).
   Each of its `cards` has what the card list shows of it too (see [The card list](../mods/card-list.md#the-card-list)):

@@ -560,6 +560,37 @@ case_log_gives_each_card_its_word() {
   herdr_tabs 1:t5;               word_is 'failed, its tab closed' 'Stuck stuck 0'
 }
 
+# A card whose question the human dismissed, with Something else / dismiss
+# in Needs you, waits on them in its agent's chat: its agent's state is
+# dismissed, so it is Stuck, marked stuck, first in the order of need, and
+# stuck on its step in the counts, with Close, as any Stuck card has. Once
+# the human types there, it shows what its agent does: Working while it
+# works, and Asking when it asks again. An agent that stops after recording
+# the human's words as another answer has stopped without handing off.
+# Before this change the card showed as one whose agent stopped.
+case_log_shows_a_card_whose_question_was_dismissed_as_stuck() {
+  planning
+  stub_hc_status
+  herdr_tabs ABC-122:t1
+  asks_at 2026-01-01T10:02:00Z plan 'show them | hide them'
+  put 2026-01-01T10:03:00Z plan answered '' 'Something else / dismiss'
+  hc_term t1 idle
+  word_is 'its question dismissed' 'Stuck stuck 0'
+  j_is "$CARD | .agent.state" dismissed
+  counts_are 'its question dismissed' 'plan 1 [stuck]'
+  can_close 'its question dismissed' true
+  hc_term t1 working
+  word_is 'the human typed in its chat, its agent working' 'Working working 3'
+  counts_are 'the human typed in its chat, its agent working' 'plan 1 [working]'
+  put 2026-01-01T10:04:00Z plan answered '' 'show them to managers alone'
+  hc_term t1 idle
+  word_is "its agent stopped after the human's words" 'Stuck stuck 0'
+  j_is "$CARD | .agent.state" stopped
+  asks_at 2026-01-01T10:05:00Z plan 'managers | everyone'
+  word_is 'its agent asks again' 'Asking needs-human 1'
+  counts_are 'its agent asks again' 'plan 1 [needs-human]'
+}
+
 # Pull requests that wait on the human have the word Merge?, and need 2:
 # marked needs-human, and ready once ocnus's watch says they are ready to
 # merge, as the counts mark it. That holds with the task's tab closed or its
