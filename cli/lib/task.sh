@@ -1311,6 +1311,11 @@ task_start() {
   # still needs the human, the move's too, joined by "; ".
   for note in ${START_NOTES[@]+"${START_NOTES[@]}"}; do notes=${notes:+$notes; }$note; done
   record_start "$name" "$card" start "$notes"
+  # The slice below is in a stack of slices now too, so its attachment in
+  # Linear says so, as at a hand-off of its own, though its last one came
+  # before: another machine's take refuses it then (holder_sync, in
+  # linear-holder.sh). It never fails the start.
+  [ -z "$STACK_BELOW" ] || holder_sync "$name" "$STACK_BELOW" >&2
   # The build phase has started, so the write-up sessions found above are put
   # away. This comes last, so that a task start that stops leaves them open.
   for writeup in ${WRITEUPS[@]+"${WRITEUPS[@]}"}; do start_close "$name" "$writeup" "$dir"; done
