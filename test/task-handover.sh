@@ -3,9 +3,10 @@
 # that takes it, the ocnus attachment on the card in Linear that carries its
 # log between them, the fresh agent the pickup starts, and what each
 # refuses. Two homes in one case stand for the two machines: A, mac-a, the
-# case's own ocnus folder, and B, mac-b, another, through OCNUS_HOME. Both
-# ask the same stand-in Linear, which keeps each card's attachment, so what
-# A writes there is what B reads. Sourced by test/run.sh.
+# case's own ocnus folder, and B, mac-b, another, through OCNUS_HOME, and in
+# a few cases a third, C, mac-c. They all ask the same stand-in Linear,
+# which keeps each card's attachment, so what A writes there is what B
+# reads. Sourced by test/run.sh.
 
 # What the task areas share, and what the Linear areas do: the cost of a
 # question, by Linear's rule.
@@ -1305,4 +1306,90 @@ summary: Built the export.'
     fail "B recorded the card as handed over: $(b_q "select step, summary from handoffs where card = 'ABC-122'")"
   [ "$(jq -c '[.machine, .released, .step]' <<< "$(kept)")" = '["mac-b",false,"review"]' ] ||
     fail "B's hand-off did not hold the card on mac-b: $(kept)"
+}
+
+# --- tasks: a run that takes a card over from one that ended ---------------
+
+# Run the case's copy of ocnus as machine C.
+as_c() { OCNUS_HOME=$TMP/c "$E" "$@"; }
+
+# ABC-122 in its build phase, as build_handover_demo has it, taken from A
+# and then taken over: A's hand-off holds it on mac-a, as before A was lost.
+# B takes it with --take, from mac-a, and records its merge, so B's run of
+# it ends. Then machine C, named mac-c and set up as handover_demo sets up
+# B, records a hand-off of its own, which holds the card on mac-c from the
+# run that ended there. A's task is left as it was, its tab closed, and the
+# calls to the stand-ins are counted afresh.
+taken_over_demo() {
+  build_handover_demo
+  tab_closed
+  a_hands 'step: build
+status: done
+next: review
+summary: Built the export.'
+  as_b task pickup demo ABC-122 --take >/dev/null 2>&1 || fail "B's take exited non-zero"
+  printf 'step: pr\nstatus: done\nnext: merged\nsummary: Merged on GitHub.\n' | as_b task handoff demo ABC-122 >/dev/null 2>&1 ||
+    fail "B's merge exited non-zero"
+  [ "$(jq -c '[.machine, .status, .next]' <<< "$(kept)")" = '["mac-b","done","merged"]' ] ||
+    fail "B's merge did not end its run of the card in Linear: $(kept)"
+  as_c install >/dev/null || fail "install exited non-zero on C"
+  as_c space new demo >/dev/null || fail "space new exited non-zero on C"
+  machine_named mac-c "$TMP/c"
+  printf 'step: define\nstatus: done\nnext: plan\nsummary: Wrote it up on C.\n' | as_c task handoff demo ABC-122 >/dev/null 2>&1 ||
+    fail "C's hand-off exited non-zero"
+  [ "$(jq -c '[.machine, .released, .step]' <<< "$(kept)")" = '["mac-c",false,"define"]' ] ||
+    fail "C's hand-off did not hold the card on mac-c: $(kept)"
+  : > "$TMP/hc-calls.log"; : > "$TMP/herdr-calls.log"
+  rm -f "$TMP/curl-calls.log"
+}
+
+# When A comes back to a card taken from it, whose run then ended on B and
+# which C has taken over since, it sees that the card was taken from it, as
+# it does when no ended run lies between: the attachment keeps mac-a among
+# the machines the card was taken from, so A's resume says mac-c holds the
+# card, records it as handed over and stops, writing nothing in Linear and
+# leaving A's task as it was.
+case_a_takeover_of_an_ended_run_keeps_the_machine_it_was_taken_from() {
+  taken_over_demo
+  local out
+  [ "$(jq -c '[.taken, has("from")]' <<< "$(kept)")" = '[["mac-a"],false]' ] ||
+    fail "C's takeover did not keep mac-a as a machine the card was taken from: $(kept)"
+  out=$("$E" task resume demo ABC-122 2>&1) && fail "A's resume exited zero once mac-c held the card: $out"
+  case $out in
+    *'ABC-122 was taken by mac-c at '*', and Linear has it held by mac-c now, so this machine leaves it alone: it is recorded here as handed over'*'Nothing was resumed.') ;;
+    *) fail "A's resume did not say mac-c holds the card: $out" ;;
+  esac
+  case $(a_q "select step || ' ' || status || ' ' || summary from handoffs where card = 'ABC-122' order by id desc limit 1") in
+    'handover done Taken by mac-c at '*) ;;
+    *) fail "A did not record the card as handed over: $(a_q "select step, status, summary from handoffs where card = 'ABC-122'")" ;;
+  esac
+  [ -z "$(attachments_sent)" ] || fail "A's resume wrote in Linear: $(attachments_sent)"
+  [ "$(jq -c '[.machine, .released]' <<< "$(kept)")" = '["mac-c",false]' ] || fail "Linear no longer has the card held by mac-c: $(kept)"
+  [ -f "$BA/api/orders.csv" ] && has_branch "$HOME/Dev/api" "$BRANCH" || fail "A's task was not left as it was"
+}
+
+# Once C's run has ended too, as once its merge was recorded there, A's
+# stale hand-off finds no run to take the card over from: the card was
+# taken from it, so the hand-off records it as handed over, writes nothing
+# in Linear, and pushes nothing of A's task to refs/ocnus on origin.
+case_a_stale_hand_off_takes_nothing_once_a_takeover_of_an_ended_run_ends() {
+  taken_over_demo
+  local out
+  printf 'step: pr\nstatus: done\nnext: merged\nsummary: Merged on GitHub.\n' | as_c task handoff demo ABC-122 >/dev/null 2>&1 ||
+    fail "C's merge exited non-zero"
+  [ "$(jq -c '[.machine, .status, .next, .taken]' <<< "$(kept)")" = '["mac-c","done","merged",["mac-a"]]' ] ||
+    fail "C's merge did not keep mac-a as a machine the card was taken from: $(kept)"
+  rm -f "$TMP/curl-calls.log"
+  out=$(printf 'step: review\nstatus: done\nnext: pr\nsummary: Reviewed it on A.\n' | "$E" task handoff demo ABC-122 2>&1) ||
+    fail "A's hand-off exited non-zero: $out"
+  case $out in
+    *'ABC-122 was taken by mac-c at '*', and Linear has it held by mac-c now, so this machine leaves it alone: it is recorded here as handed over'*) ;;
+    *) fail "A's hand-off did not say mac-c took the card: $out" ;;
+  esac
+  [ "$(a_q "select step || ' ' || status from handoffs where card = 'ABC-122' order by id desc limit 2")" = 'handover done
+review done' ] || fail "A did not record its hand-off, then the card as handed over: $(a_q "select step, status from handoffs where card = 'ABC-122'")"
+  [ -z "$(attachments_sent)" ] || fail "A's hand-off wrote in Linear: $(attachments_sent)"
+  [ "$(jq -c '[.machine, .status, .next]' <<< "$(kept)")" = '["mac-c","done","merged"]' ] ||
+    fail "Linear no longer has C's ended run of the card: $(kept)"
+  [ -z "$(origin_refs refs/ocnus)" ] || fail "A's hand-off pushed to origin: $(origin_refs refs/ocnus)"
 }
