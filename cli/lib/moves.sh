@@ -52,7 +52,7 @@ move_takes_others() {
 # The move linear-move.sh makes when it moves a card to the place given: review,
 # the move sdlc-pr makes once every pull request is open, is prs-open, and
 # merged, a pull request's merge, is merged. completed, where a card goes
-# when it ends with nothing merged, such as a research card's close, is no
+# when it ends with nothing merged, such as a researched card's close, is no
 # move a team can map: it stays completed, and the card goes to its team's
 # first completed status whatever the map says.
 move_of() {

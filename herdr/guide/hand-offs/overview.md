@@ -47,9 +47,9 @@ A pull request closed without merging finishes nothing either: the agent asks yo
 When it cannot push or open a pull request, such as when `gh` is not signed in or a repo has no remote, it hands off `failed` with the reason.
 `merged` is where a card ends: it is only ever next, and `task handoff` refuses it in the `step:` line, which names the step a hand-off is for.
 It does the same with `start`, since only `task start` records that step.
-A research card has one step of its own, `research`, which hands on to `merged` once you close the card, and `task log` tells that end as closed (see [Tasks: research cards](../../../guide/tasks/research-cards.md)).
+A card researched before its write-up starts with a step of its own, `research`, which hands on to `define` once you have chosen which of the things it found to do, or to `merged` once you close the card, and `task log` tells that end as closed (see [Tasks: research before the write-up](../../../guide/tasks/research-cards.md)).
 So do define, plan and breakdown once you tell the write-up agent that the card is done, as when other cards have built what it asks: the card moves to Done, `task log` tells that end as closed too, and its session is put away by itself (see [Hand-offs: cards closed before they are built](closed-cards.md)).
-When you tell the write-up agent or a research card's agent to cancel the card instead, the end carries `closed: canceled`, and the card moves to Canceled, never to Done.
+When you tell the write-up agent to cancel the card instead, at research or at a write-up step after it, the end carries `closed: canceled`, and the card moves to Canceled, never to Done.
 The agent records each hand-off itself, with the block on stdin:
 
 ```sh

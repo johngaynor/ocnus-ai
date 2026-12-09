@@ -63,7 +63,7 @@ At `merged`, recording the merge, by ocnus's watch or by a hand-off, moves the c
 So a team that maps `approved`, `started` or `merged` to `leave` keeps its own cards where they are, while a sub-issue or a parent card of another team still moves as that team's map, or ocnus's own rule, says.
 At `prs-open`, the `ocnus linear move <card> review` that sdlc-pr runs follows the team's map, and ocnus's own rule when the team maps nothing for it.
 `ocnus linear move <card> approved`, `ocnus linear move <card> started` and `ocnus linear move <card> done` follow the maps as the approval, `task start` and the merge do.
-A card that ends with nothing merged, such as a research card once you close it, goes to its team's first completed status, such as Done, whatever its team maps `merged` to.
+A card that ends with nothing merged, such as a researched card once you close it, goes to its team's first completed status, such as Done, whatever its team maps `merged` to.
 A mapped move is made as ocnus's own are: a card only moves forward, so a card moved further on by hand stays there, and a card that is done or canceled is never moved.
 
 When a status the map names is no longer one of the team's, as when it is renamed in Linear, the card stays where it is, and ocnus says which name it could not find.

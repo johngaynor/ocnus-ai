@@ -59,6 +59,7 @@ A permission prompt's id is `p` and eight hex digits.
   | `card`, `kind`, `text` | The card, one of the four kinds, and what is asked |
   | `step` | The step the question's agent is at |
   | `options` | The options, a list of strings |
+  | `dismiss` | For an agent's own list of options, `Something else / dismiss`, the row the Needs you mod draws last under them, which turns down every option, so that the agent waits for you in its chat (see [Tasks: `task answer`](task-answer.md)); null for an approval, a merge, a permission prompt and the watch's question, which has no agent |
   | `at`, `seconds` | When it was asked, in UTC, and how many seconds ago |
   | `summary` | The summary the agent recorded with the question, or null |
   | `words` | Whether it can be answered in your own words: false for a permission prompt |

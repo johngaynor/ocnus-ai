@@ -105,6 +105,7 @@ Which copy to run for what:
   - `task log`
   - `task ls`
   - `task report <space>` or `task report --all`, alone or with a period or `--json`
+  - `task shells <space> <card>` alone or with `--json`
   - `task stack <space> <card>` alone or with `--json`
   - `tests` alone or with `--json`
   - `tests ls` alone or with `--json`
@@ -137,7 +138,7 @@ The `ocnus-reviewer` grades what it finds; the `ocnus-verifier` tries to refute 
 
 The phase profiles in `agents/`, `write-up` and `build`, are a different thing: the ones `task new` and `task build` start `claude` with, which `ocnus install` links into `~/.claude/agents`.
 Each starts with `--model=` and `--effort=` from the same settings file, for the write-up phase and for the build phase.
-A third, `ocnus-research`, is the one `task new` starts for a research card, which asks a question instead of a change: it runs on the model and effort the same file names for `research`, and has no Edit or Write tool.
+A researched card, which asks a question before it is written up, runs on the write-up profile from its research step on, which can search and read the web and has no Edit or Write tool.
 
 ## Herdr's docs
 

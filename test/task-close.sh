@@ -457,6 +457,35 @@ case_task_close_detach_hands_a_turn_that_goes_on_to_herdr_core() {
   ! grep -Eq '^(send|wait|kill) |^app do ' "$TMP/hc-calls.log" || fail "ended or waited for something when herdr-core could not start the close: $(hc_calls)"
 }
 
+# With --detach, as the card list's Close and the web page's run it, a card
+# another machine holds in Linear is that machine's: task close asks Linear
+# who holds it, as task resume does, and stops, saying which machine holds
+# it, before it asks anything of a terminal or a tab, so that its session
+# here is left as it is and nothing is recorded. A card another machine has
+# taken from here since is recorded as handed over, and nothing of it here
+# is put away either.
+case_task_close_detach_stops_at_a_card_another_machine_holds() {
+  close_demo idle
+  close_term t1 shell after-send
+  local out rows
+  close_row build needs-human
+  held_by_b ABC-122
+  rows=$(store_q 'select * from handoffs order by id')
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) &&
+    fail "task close --detach exited zero for a card mac-b holds: $out"
+  case $out in *"$(held_says ABC-122) Nothing was closed.") ;; *) fail "did not say mac-b holds the card: $out" ;; esac
+  ! grep -Eq '^(get|send|wait|kill|keys|interrupt|run) |^app do ' "$TMP/hc-calls.log" ||
+    fail "asked something of a terminal or a tab for a card mac-b holds: $(hc_calls)"
+  [ "$(store_q 'select * from handoffs order by id')" = "$rows" ] || fail "the store's rows changed: $(store_q 'select * from handoffs')"
+  taken_by_b ABC-122
+  out=$(unset HC_TERMINAL_ID; "$E" task close demo ABC-122 --detach 2>&1) &&
+    fail "task close --detach exited zero for a card mac-b took: $out"
+  case $out in *"$(taken_says ABC-122) Nothing was closed.") ;; *) fail "did not say mac-b took the card: $out" ;; esac
+  taken_recorded ABC-122
+  ! grep -Eq '^(get|send|wait|kill|keys|interrupt|run) |^app do ' "$TMP/hc-calls.log" ||
+    fail "asked something of a terminal or a tab for a card mac-b took: $(hc_calls)"
+}
+
 # Run in the write-up tab itself, it would wait on its own turn: it refuses,
 # and changes nothing. With no write-up tab open, there is nothing to do.
 # Once the card is in its build phase, the tab it would close is its build
@@ -1478,4 +1507,38 @@ case_a_parking_close_waits_on_another_agent_in_the_tab() {
   [ -n "$waited" ] && [ -n "$sent" ] && [ "$waited" -lt "$sent" ] ||
     fail "did not wait for t5's turn before sending it /exit: $log"
   case $out in *"Put away ABC-122's write-up session") ;; *) fail "did not say it put the session away: $out" ;; esac
+}
+
+# A card whose agent asked, then ended its turn with a background shell its
+# session started still running, leaves no process of the session's behind
+# once the close that parks it has put the session away. It is set up as
+# case_a_parking_close_puts_away_an_ended_turn_while_a_shell_runs is, hc
+# saying the agent is working while the turn file says stop, with a real
+# process tree under the terminal (agent_tree). /exit ends the agent alone,
+# as Claude Code exits without ending its background shells, which leaves
+# the sleep running with no parent of the session's. The close stops it, and
+# leaves running a sleep that is not under the agent. Before this change the
+# session's sleep was left running.
+case_a_parking_close_leaves_no_shell_of_the_session_running() {
+  park_demo
+  [ -n "$PARK_RUN" ] || return
+  local out other
+  agent_tree
+  [ -n "$SHELL_PID" ] || { fail "could not start the agent's process tree"; return; }
+  other=$(/bin/sleep 300 </dev/null >/dev/null 2>&1 & echo $!)
+  turn_at ABC-122 write-up stop t1
+  term_pids "$TMP/hc-get-t1.json" "$TERM_PID" "$AGENT_PID"
+  close_term t1 shell after-send
+  term_pids "$TMP/hc-get-t1.after-send.json" "$TERM_PID" "$TERM_PID"
+  printf '%s\n' "$AGENT_PID" > "$TMP/hc-send-ends-t1"
+  : > "$TMP/hc-calls.log"
+  out=$(park_close_runs "$PARK_RUN") || fail "the close exited non-zero: $out"
+  grep -qx 'send t1 /exit' "$TMP/hc-calls.log" || fail "did not send /exit to t1: $(hc_calls)"
+  proc_ends "$AGENT_PID" || fail "the stand-in's /exit did not end the agent, $AGENT_PID"
+  proc_ends "$SHELL_PID" || fail "left the session's background shell, $SHELL_PID, running: $out"
+  proc_runs "$other" || fail "stopped $other, which is not under the agent: $out"
+  grep -qxF "  agent     stopping what the session in t1 left running: $SHELL_PID" <<< "$out" ||
+    fail "did not say it stopped the session's background shell, $SHELL_PID, alone: $out"
+  case $out in *"Put away ABC-122's write-up session") ;; *) fail "did not say it put the session away: $out" ;; esac
+  kill "$other" "$SHELL_PID" "$AGENT_PID" "$TERM_PID" 2>/dev/null
 }

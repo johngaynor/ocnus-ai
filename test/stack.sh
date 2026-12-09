@@ -634,6 +634,38 @@ case_stack_starts_the_slice_above_on_the_slice_below() {
   [ "$(start_rows ABC-102)" = 1 ] || fail "started the slice above again"
 }
 
+# On a machine with a name, a stacked start writes in Linear that both
+# slices are in a stack, with why in each attachment's stack, as task
+# handover would refuse each (handover_stacked): the slice above's, at the
+# start its own, and the slice below's, which task start brings up to date
+# though the slice below's last hand-off came before, so that another
+# machine's task pickup --take refuses either. Linear's answers to the start
+# come between the stand-in's own, which keeps the attachments: the second
+# call reads the slice above's attachment, before the move.
+case_stack_start_writes_both_slices_in_a_stack_in_linear() {
+  stack_demo
+  local out
+  start_slice ABC-101 'First slice'
+  commit_in "$W1" one.txt
+  reviewed ABC-101
+  machine_named mac-a
+  stub_linear_holder
+  ANSWERS=()
+  start_answers ABC-102 'Second slice' "$(slice_below ABC-101)"
+  linear_next
+  printf '%s\n' "${ANSWERS[0]}" > "$TMP/linear/1.json"
+  printf '%s\n' "${ANSWERS[1]}" > "$TMP/linear/3.json"
+  printf '%s\n' "${ANSWERS[2]}" > "$TMP/linear/4.json"
+  out=$("$E" task start demo ABC-102 2>&1) || fail "task start exited non-zero: $out"
+  [ "$(head_of "$W2" 2>&1)" = "$(head_of "$W1")" ] || fail "ABC-102 was not stacked on ABC-101: $out"
+  [ "$(jq -r '.stack // ""' "$TMP/linear/attachment-ABC-102.json" 2>&1)" = \
+    'ABC-102 is stacked on ABC-101, and task handover does not hand over a slice in a stack of slices, for now (see: ocnus task stack demo ABC-102).' ] ||
+    fail "the slice above's attachment does not say it is stacked on ABC-101: $(cat "$TMP/linear/attachment-ABC-102.json" 2>&1)"
+  [ "$(jq -r '[.machine, .step, .stack // ""] | join("|")' "$TMP/linear/attachment-ABC-101.json" 2>&1)" = \
+    'mac-a|review|ABC-101 is the slice below another in a stack of slices: ABC-102 is stacked on it, and task handover does not hand over a slice in a stack of slices, for now (see: ocnus task stack demo ABC-102).' ] ||
+    fail "the slice below's attachment does not say ABC-102 is stacked on it: $(cat "$TMP/linear/attachment-ABC-101.json" 2>&1)"
+}
+
 # Only the slice below stops holding a slice once it has passed its review
 # step. A card under another parent that blocks the slice, past its review
 # step too, still holds it, with stacking on, and so does a slice for a card
