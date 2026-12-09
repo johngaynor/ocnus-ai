@@ -3,12 +3,13 @@
 # human can answer it in their own words. Sourced by cli/ocnus.
 #
 # The session is the one of the phase the card is in, as its latest hand-off
-# says (close_kind, in close.sh): its write-up session, or a research card's,
-# until the work starts, then its build session. Of that phase's sessions,
-# it is the newest `task new` or `task build` recorded (sessions.sh), which
-# is continued by its ID with claude's --resume=<ID>, while Claude Code
-# keeps its transcript. A research card's session is recorded as a write-up
-# session, as `task new` starts it. The session comes back on its phase's
+# says (close_kind, in close.sh): its write-up session, or a researched
+# card's, until the work starts, then its build session. Of that phase's
+# sessions, it is the newest `task new` or `task build` recorded
+# (sessions.sh), which is continued by its ID with claude's --resume=<ID>,
+# while Claude Code keeps its transcript. A researched card's session is
+# recorded as a write-up session, as `task new` starts it. The session comes
+# back on its phase's
 # profile, model and effort (profile_args, in task.sh), which a bare
 # `claude --resume` would not give it.
 #
@@ -17,9 +18,9 @@
 # same folder:
 #   write-up  the tab named after the card, in the space's folder, as `task
 #             new` opens it
-#   research  the tab named after the card, in the card's task, or in its
-#             worktree when the task has one, as `task new` opens it for a
-#             research card
+#   research  the tab named after the card, in the space's folder, as `task
+#             new` opens it for a researched card, whose research step
+#             works in its task by the task's path
 #   build     the tab named after the task's folder, in the task, or in its
 #             worktree when the task has one, as `task start` opens it
 # The tab runs `ocnus task resume <space> <card> --in-tab`, and the message
@@ -35,8 +36,8 @@
 # a card handed over to another machine (handover.sh);
 # a phase with no session recorded, or whose session runs on another harness;
 # a session whose transcript Claude Code no longer keeps; a harness here
-# other than claude, since --resume is Claude Code's; a research card or a
-# build phase with no task to open the tab in; and a session a `task close`
+# other than claude, since --resume is Claude Code's; a build phase with no
+# task to open the tab in; and a session a `task close`
 # still waits to put away (session_closing, in agents.sh), whose tab may yet
 # close with whatever runs in it.
 #
@@ -91,9 +92,9 @@ resume_folder() {
 # picked-up as $5 too, as the tab `task pickup` opens asks it (restart.sh),
 # the card has just come from another machine, whose sessions it did not
 # bring, so no session recorded here is asked for: the fresh one is the
-# card's first here. A research card's agent is in the task `task pickup`
-# made again for it, and a build agent in the build card's, on its branch,
-# found as for any card. A card handed over to another machine, whose latest
+# card's first here. A researched card's agent is in the space's folder, as
+# any write-up agent is, and a build agent in the task `task pickup` made
+# again for the build card, on its branch, found as for any card. A card handed over to another machine, whose latest
 # row here is its handover, is refused either way.
 #   resume_find <space> <card ID, in upper case> <the space's folder> [fresh [picked-up]]
 RESUME_WHY=''
@@ -145,10 +146,12 @@ resume_find() {
     }
   fi
   RESUME_KIND=$kind RESUME_SESSION=$session RESUME_FOLDER=$dir RESUME_TAB=$card
-  [ "$kind" != write-up ] || return 0
-  # A research card's agent works in its task, and a build agent in the
-  # task's; task_folder says why when there is none, or more than one, as
-  # die does, which ends only the command substitution.
+  # A write-up agent works in the space's folder, a researched card's too,
+  # whose research task may have gone by now.
+  [ "$kind" = build ] || return 0
+  # A build agent works in the task's; task_folder says why when there is
+  # none, or more than one, as die does, which ends only the command
+  # substitution.
   tdir=$(task_folder "$dir" "$card" 2>&1) || {
     RESUME_WHY=${tdir#ocnus: }
     RESUME_WHY=${RESUME_WHY% Nothing was changed.}
@@ -156,7 +159,7 @@ resume_find() {
     return 1
   }
   RESUME_FOLDER=$(resume_folder "$tdir")
-  [ "$kind" != build ] || RESUME_TAB=${tdir##*/}
+  RESUME_TAB=${tdir##*/}
 }
 
 # resume_find, or stop, saying why, with nothing changed.

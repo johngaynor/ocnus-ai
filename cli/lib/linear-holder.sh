@@ -21,7 +21,7 @@
 #   step, status, next
 #             the card's newest hand-off, which the subtitle says too
 #   repos     the repos the card's work is in, none for a card that has no
-#             branch, such as a write-up or research card: for a card
+#             branch, such as a write-up or researched card: for a card
 #             handed over in its build phase, one for each worktree of its
 #             task, as {repo, branch, head, wip: true} for one whose commits
 #             the handover pushed to refs/ocnus/wip/<branch> on origin,
@@ -371,7 +371,7 @@ holder_sync() {
   fi
   # A build card's repos, once its task is made: each with its commits on
   # origin, which a take makes the task again from. A card in its write-up
-  # phase, a research card among them, has none, and a card that has ended
+  # phase, a researched card among them, has none, and a card that has ended
   # keeps those its attachment named, since its task is gone.
   kind=$(close_kind "$name" "$card")
   if [ "$kind" = build ]; then

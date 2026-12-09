@@ -118,7 +118,7 @@ It is a second view of the `needs-you` mod, so `vibe.json` holds nothing more fo
 
   `Session ended: the card merged and ocnus's watch finished its task.`
 
-  once you have closed the card before it was built, a research card or one closed as done during its write-up, which ends it with nothing merged:
+  once you have closed the card before it was built, at research or as done during its write-up, which ends it with nothing merged:
 
   `Session ended: the card was closed, and ocnus put its tab away.`
 

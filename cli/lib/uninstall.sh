@@ -89,8 +89,8 @@ uninstall_agents() {
 # all, and git has to remove each one for its repo to stop listing it. No
 # folder on the way may be a link, since one leads out of what is deleted.
 # The repo is empty when git cannot read the worktree, or its repo has no
-# record of it, and the branch is empty when it is detached, as a research
-# card's is.
+# record of it, and the branch is empty when it is detached, as a
+# researched card's research task's is.
 UNINSTALL_WTS=() UNINSTALL_REPOS=() UNINSTALL_BRANCHES=()
 uninstall_worktrees() {
   local space tdir f repo record

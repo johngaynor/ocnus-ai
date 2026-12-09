@@ -1479,3 +1479,80 @@ case_a_parking_close_waits_on_another_agent_in_the_tab() {
     fail "did not wait for t5's turn before sending it /exit: $log"
   case $out in *"Put away ABC-122's write-up session") ;; *) fail "did not say it put the session away: $out" ;; esac
 }
+
+# A real process tree for a terminal of a card's tab, made in the case's
+# folder: the terminal's own shell, which runs the agent, a shell whose
+# background job is a sleep, as the background shell a Claude Code session
+# starts. Their pids go in TERM_PID, AGENT_PID and SHELL_PID. The sleep ends
+# by itself after 5 minutes, so that a case that is stopped leaves nothing
+# running for long.
+agent_tree() {
+  local n=0
+  printf '%s\n' 'echo $$ > "$1/agent.pid"' '/bin/sleep 300 &' 'echo $! > "$1/shell.pid"' wait > "$TMP/agent.sh"
+  printf '%s\n' 'echo $$ > "$1/term.pid"' '/bin/sh "$1/agent.sh" "$1" &' wait > "$TMP/term.sh"
+  # Started from a subshell, so that it is no job of the case's shell, which
+  # would say so when it is ended.
+  (/bin/sh "$TMP/term.sh" "$TMP" </dev/null >/dev/null 2>&1 &)
+  while [ ! -s "$TMP/shell.pid" ] && [ "$n" -lt 100 ]; do /bin/sleep 0.05; n=$((n + 1)); done
+  TERM_PID=$(cat "$TMP/term.pid" 2>/dev/null) AGENT_PID=$(cat "$TMP/agent.pid" 2>/dev/null)
+  SHELL_PID=$(cat "$TMP/shell.pid" 2>/dev/null)
+}
+TERM_PID='' AGENT_PID='' SHELL_PID=''
+
+# Make what hc says of a terminal, in the file $1 that close_term wrote, name
+# the process $2 as the terminal's own, and $3 as the one in its foreground.
+#   term_pids <file> <pid> <foreground pid>
+term_pids() {
+  jq -c --argjson pid "$2" --argjson fg "$3" '.pid = $pid | .foreground.pid = $fg' "$1" > "$1.new" && mv "$1.new" "$1"
+}
+
+# Succeed while the process $1 runs: ps shows it, and not as a zombie.
+proc_runs() {
+  local st=''
+  st=$(ps -o stat= -p "$1" 2>/dev/null | tr -d ' ') || st=''
+  case $st in '' | Z*) return 1 ;; *) return 0 ;; esac
+}
+
+# Succeed once the process $1 no longer runs, within 5 seconds.
+proc_ends() {
+  local n=0
+  while proc_runs "$1"; do
+    [ "$n" -lt 100 ] || return 1
+    /bin/sleep 0.05
+    n=$((n + 1))
+  done
+}
+
+# A card whose agent asked, then ended its turn with a background shell its
+# session started still running, leaves no process of the session's behind
+# once the close that parks it has put the session away. It is set up as
+# case_a_parking_close_puts_away_an_ended_turn_while_a_shell_runs is, hc
+# saying the agent is working while the turn file says stop, with a real
+# process tree under the terminal (agent_tree). /exit ends the agent alone,
+# as Claude Code exits without ending its background shells, which leaves
+# the sleep running with no parent of the session's. The close stops it, and
+# leaves running a sleep that is not under the agent. Before this change the
+# session's sleep was left running.
+case_a_parking_close_leaves_no_shell_of_the_session_running() {
+  park_demo
+  [ -n "$PARK_RUN" ] || return
+  local out other
+  agent_tree
+  [ -n "$SHELL_PID" ] || { fail "could not start the agent's process tree"; return; }
+  other=$(/bin/sleep 300 </dev/null >/dev/null 2>&1 & echo $!)
+  turn_at ABC-122 write-up stop t1
+  term_pids "$TMP/hc-get-t1.json" "$TERM_PID" "$AGENT_PID"
+  close_term t1 shell after-send
+  term_pids "$TMP/hc-get-t1.after-send.json" "$TERM_PID" "$TERM_PID"
+  printf '%s\n' "$AGENT_PID" > "$TMP/hc-send-ends-t1"
+  : > "$TMP/hc-calls.log"
+  out=$(park_close_runs "$PARK_RUN") || fail "the close exited non-zero: $out"
+  grep -qx 'send t1 /exit' "$TMP/hc-calls.log" || fail "did not send /exit to t1: $(hc_calls)"
+  proc_ends "$AGENT_PID" || fail "the stand-in's /exit did not end the agent, $AGENT_PID"
+  proc_ends "$SHELL_PID" || fail "left the session's background shell, $SHELL_PID, running: $out"
+  proc_runs "$other" || fail "stopped $other, which is not under the agent: $out"
+  grep -qxF "  agent     stopping what the session in t1 left running: $SHELL_PID" <<< "$out" ||
+    fail "did not say it stopped the session's background shell, $SHELL_PID, alone: $out"
+  case $out in *"Put away ABC-122's write-up session") ;; *) fail "did not say it put the session away: $out" ;; esac
+  kill "$other" "$SHELL_PID" "$AGENT_PID" "$TERM_PID" 2>/dev/null
+}
