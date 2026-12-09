@@ -440,7 +440,10 @@ chain_start() {
     fi
     # Nor one that another machine holds in Linear, as one that started it:
     # it is recorded as handed over here when it was taken from here, as
-    # task start checks it too (linear-holder.sh).
+    # task start checks it too (linear-holder.sh). A card approved on
+    # another machine is held there from its approval, and so is each of its
+    # slices, though none has started (holder_approve), so the chain here,
+    # at a merge or at the catch-up, leaves them to that machine.
     if ! holder_check "$space" "$start" --new 2>/dev/null; then
       say "$start was not started: $HOLDER_WHY"
       continue
