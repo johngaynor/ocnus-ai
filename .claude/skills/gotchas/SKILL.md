@@ -100,8 +100,10 @@ Each says what goes wrong, what to do instead, and the commit that paid for it, 
 - **hc says a Claude Code agent is working for as long as a background shell its session started still runs.**
   Claude Code reports working to hc until that shell ends, even once the agent has ended its turn, so code that waits on hc for the turn to end waits as long as the shell runs, which may be for ever.
   The close that parks a card waited with `hc wait` on an agent that had asked the human and ended its turn: LAB-448 read as working for over two hours, and was never parked.
+  ocnus's watch on the merges left a merged card alone the same way, while it read the agent as working.
   Tell that the turn has ended from the turn hooks instead, as `close_doing` in `cli/lib/close.sh` does with `turn_over` from `cli/lib/turns.sh`, which reads the stop that Claude Code's Stop hook wrote after the card's latest hand-off.
-  (eabaad5)
+  Read a card's tab with `card_seen` in `cli/lib/agents.sh`, which does so while the card waits on its agent's question or on the pull request below.
+  (eabaad5, 0635178)
 
 - **hc takes a terminal's name of 32 characters at most.**
   `hc run --name` refuses a longer name, or one with other characters than a-z, 0-9, `-`, `_` and `.`, so a name built from a card's ID or a space's name works for a short one and fails for a long one, and what it was to start never starts.
