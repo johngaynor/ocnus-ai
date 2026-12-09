@@ -27,6 +27,12 @@
 #             the handover pushed to refs/ocnus/wip/<branch> on origin,
 #             head being the commit pushed, or {repo, branch, wip: false}
 #             for one with nothing its default branch lacks (handover.sh)
+#   stack     for a card in its build phase in a stack of slices, stacked
+#             on the slice below or the slice below another, why task
+#             handover refuses it, as handover_stacked says it (handover.sh),
+#             which task pickup refuses it with too: written at each
+#             hand-off while the card is in one, and dropped once it is in
+#             none. A handover, which refuses such a card, writes none
 #   log       the card's hand-offs, oldest first, as one string of JSON
 #             (log_export), so that Linear keeps it as it was given
 #
@@ -299,7 +305,9 @@ holder_elsewhere() {
 # Bring the card's attachment up to date once a row of it is recorded here:
 # held by this machine, at the card's latest hand-off, with its whole log
 # (log_export), and in the build phase with each repo of its task, its
-# commits that origin lacks pushed to the wip ref first (holder_repos). It
+# commits that origin lacks pushed to the wip ref first (holder_repos), and
+# while the card is in a stack of slices, why in its stack
+# (handover_stacked, in handover.sh), which a take refuses it with. It
 # reads the attachment first, and writes nothing when another machine is
 # named there, held or released: when that machine took the card from here
 # (holder_took), the card is recorded as handed over here (holder_moved),
@@ -319,7 +327,7 @@ holder_elsewhere() {
 #   holder_sync <space> <card ID, in upper case> [--new]
 holder_sync() {
   local name=$1 card=$2 new=0 me old='' holder='' released='' n row step='' status='' next='' log at meta said
-  local repos='[]' kind sep=$'\x1f' claim=false
+  local repos='[]' kind sep=$'\x1f' claim=false stack=''
   [ "${3:-}" != --new ] || new=1
   me=$(holder_on) || return 0
   ! handed_over "$name" "$card" || return 0
@@ -376,13 +384,19 @@ holder_sync() {
         holder_note "$HOLDER_WHY, so $card's attachment in Linear names the commits of its task that an earlier hand-off pushed, or none."
       fi
     fi
+    # A slice in a stack of slices, which task handover refuses: a take
+    # refuses it too, since the machine that took it would have no record of
+    # the stack. The field goes once the card is in none.
+    ! handover_stacked "$name" "$card" || stack=$HANDOVER_WHY
   fi
   at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   # A run that took the card over from one that ended comes from nowhere.
   if ! meta=$(jq -cn --argjson old "${old:-null}" --arg machine "$me" --arg at "$at" --arg step "$step" \
-      --arg status "$status" --arg next "$next" --argjson repos "$repos" --arg log "$log" --argjson claim "$claim" '
-      ($old // {} | if $claim then del(.from) else . end) + {machine: $machine, released: false, at: $at, step: $step, status: $status,
-        next: (if $next == "" then null else $next end), repos: $repos, log: $log}' 2>/dev/null); then
+      --arg status "$status" --arg next "$next" --argjson repos "$repos" --arg log "$log" --argjson claim "$claim" \
+      --arg stack "$stack" '
+      ($old // {} | if $claim then del(.from) else . end | del(.stack)) + {machine: $machine, released: false, at: $at,
+        step: $step, status: $status, next: (if $next == "" then null else $next end), repos: $repos}
+        + (if $stack == "" then {} else {stack: $stack} end) + {log: $log}' 2>/dev/null); then
     holder_note "could not put $card's attachment together, so it was not brought up to date in Linear."
     return 0
   fi

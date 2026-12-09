@@ -60,7 +60,6 @@ HARNESS=${OCNUS_HARNESS:-claude}
 # research step to its approval, so it runs on the write-up's.
 CARD_PROFILE=ocnus-write-up CARD_SETTINGS=write-up
 BUILD_PROFILE=ocnus-build BUILD_SETTINGS=build
-RESEARCH_PROFILE=$CARD_PROFILE RESEARCH_SETTINGS=$CARD_SETTINGS
 # The MCP servers a profile's session has, and no others: Linear's own, under
 # the name the profiles' tools are given with.
 PROFILE_MCP=$REPO/agents/linear-mcp.json
@@ -558,12 +557,12 @@ task_new() {
   # The label set aside decides nothing.
   [ "$CARD_FLOW" != quick ] || ! quick_ran "$name" "$card" || aside=1
   if [ "$research" = 1 ]; then
-    skills=$RESEARCH_SKILLS first=$RESEARCH_PROMPT profile=$RESEARCH_PROFILE settings=$RESEARCH_SETTINGS kind=research
+    skills=$RESEARCH_SKILLS first=$RESEARCH_PROMPT kind=research
     how="Took the research step first, since task new was given --research."
   elif [ "$quick" = 0 ] && [ "$CARD_TYPE" = research ]; then
     [ "$CARD_FLOW" != quick ] || [ "$aside" = 1 ] ||
       die "$card is typed research, which starts it at the research step, but it has the quick label of the $FLOW_GROUP group, which starts it on the quick path. Start it with --research for the research step or with --quick for the quick path: ocnus task new $name $card --research. Nothing was changed."
-    skills=$RESEARCH_SKILLS first=$RESEARCH_PROMPT profile=$RESEARCH_PROFILE settings=$RESEARCH_SETTINGS kind=research
+    skills=$RESEARCH_SKILLS first=$RESEARCH_PROMPT kind=research
     how="Took the research step first, since the card is typed research."
   elif [ "$quick" = 1 ]; then
     skills=$QUICK_SKILLS first=$QUICK_PROMPT kind=quick
@@ -1312,6 +1311,11 @@ task_start() {
   # still needs the human, the move's too, joined by "; ".
   for note in ${START_NOTES[@]+"${START_NOTES[@]}"}; do notes=${notes:+$notes; }$note; done
   record_start "$name" "$card" start "$notes"
+  # The slice below is in a stack of slices now too, so its attachment in
+  # Linear says so, as at a hand-off of its own, though its last one came
+  # before: another machine's take refuses it then (holder_sync, in
+  # linear-holder.sh). It never fails the start.
+  [ -z "$STACK_BELOW" ] || holder_sync "$name" "$STACK_BELOW" >&2
   # The build phase has started, so the write-up sessions found above are put
   # away. This comes last, so that a task start that stops leaves them open.
   for writeup in ${WRITEUPS[@]+"${WRITEUPS[@]}"}; do start_close "$name" "$writeup" "$dir"; done
@@ -1522,8 +1526,9 @@ cmd_task() {
     restack) shift; task_restack "$@" ;;
     resume) shift; task_resume "$@" ;;
     restart) shift; task_restart "$@" ;;
+    shells) shift; task_shells "$@" ;;
     handover) shift; task_handover "$@" ;;
     pickup) shift; task_pickup "$@" ;;
-    *) die "usage: ocnus task ls <space> [--json], or: ocnus task ls --all [--json], or: ocnus task new <space> <card> [--quick | --research] [--no-focus], or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task, or: ocnus task close <space> <card> [--write-up] --asked <question>, or: ocnus task resume <space> <card> [--no-focus] [--] [<message>], or: ocnus task restart <space> <card>, or: ocnus task handover <space> <card>, or: ocnus task pickup <space> <card> [--take] [--no-focus], or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json], or: ocnus task report <space> [<period>] [--json], or: ocnus task report --all [<period>] [--json], or: ocnus task findings <space> <repo>, or: ocnus task miss <space> <card> --at <repo>/<path>:<line> (--fix <card> | --revert <commit>), or: ocnus task replay <space> [<card>] [--json], or: ocnus task replay --all [<card>] [--json], or: ocnus task flags <space> [--json], or: ocnus task swept <space> <through>, or: ocnus task asks <space> [--json], or: ocnus task asks --all [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json], or: ocnus task stack <space> <card> [--json], or: ocnus task restack <space> <card> [--onto-default] (see: ocnus help)" ;;
+    *) die "usage: ocnus task ls <space> [--json], or: ocnus task ls --all [--json], or: ocnus task new <space> <card> [--quick | --research] [--no-focus], or: ocnus task start <space> <card> $START_ARGS, or: ocnus task ready <space>, or: ocnus task build <space> <card> [--continue <message>], or: ocnus task close <space> <card> [--write-up] [--detach], or: ocnus task close <space> <card> --task, or: ocnus task close <space> <card> [--write-up] --asked <question>, or: ocnus task resume <space> <card> [--no-focus] [--] [<message>], or: ocnus task restart <space> <card>, or: ocnus task shells <space> <card> [--json], or: ocnus task shells <space> <card> --end <pid>, or: ocnus task handover <space> <card>, or: ocnus task pickup <space> <card> [--take] [--no-focus], or: ocnus task finish <space> <card>, or: ocnus task merges [--once | --wake], or: ocnus task handoff <space> <card>, or: ocnus task log <space> [<card>] [--json], or: ocnus task log --all [--json], or: ocnus task report <space> [<period>] [--json], or: ocnus task report --all [<period>] [--json], or: ocnus task findings <space> <repo>, or: ocnus task miss <space> <card> --at <repo>/<path>:<line> (--fix <card> | --revert <commit>), or: ocnus task replay <space> [<card>] [--json], or: ocnus task replay --all [<card>] [--json], or: ocnus task flags <space> [--json], or: ocnus task swept <space> <through>, or: ocnus task asks <space> [--json], or: ocnus task asks --all [--json], or: ocnus task answer <space> <card> <question> <answer>, or: ocnus task brief <space> <card> [--json] [--refresh], or: ocnus task events <space> <card> [--step <step>] [--json], or: ocnus task stack <space> <card> [--json], or: ocnus task restack <space> <card> [--onto-default] (see: ocnus help)" ;;
   esac
 }

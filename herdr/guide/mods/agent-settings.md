@@ -13,8 +13,9 @@ Where it has room for the chips too, the strip has no cog, since every setting i
 
 - **The button is a cog.**
   Hover it to see that it opens ocnus's settings; a screen reader says the same.
-- **A click opens a popup** with a row for each of the five profiles: its name, its model and its effort.
+- **A click opens a popup** with a row for each of the four profiles: its name, its model and its effort.
   Hover a name to see what starts on it.
+  A researched card runs on `write-up` from its research step on, so research has no row of its own.
 - **A click on a model or an effort lists the choices**: claude's aliases, and the profile's own model when it is a full name, or the five efforts.
   Picking one runs `ocnus profile set`, then reads the profiles again, so the popup shows what the file now holds and `ocnus profile ls` agrees.
   The next `task new` or `task build` starts with it.
@@ -41,7 +42,7 @@ Where it has room for the chips too, the strip has no cog, since every setting i
 On `vibe`, the mod is the banner strip right of the Ocnus banner: the layout gives it `"props": { "strip": true }`, and it takes the room the banner's 190px leave.
 `default` and `showcase` give it no prop, so there it is the settings button alone.
 
-- **Where the right column is 517px wide or more, the strip shows a row for each of the five profiles**, beside the banner and before the cog.
+- **Where the right column is 517px wide or more, the strip shows a row for each of the four profiles**, beside the banner and before the cog.
   That is the banner's 190px and the strip's 327px: the line after the banner, the rows, and the cog at the right end.
   A row is 20px tall, with 2px between two rows: the profile's name, then its model and its effort, each in a box with a ▾.
   Hover a name to see what starts on it, as in the popup.

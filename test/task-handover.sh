@@ -1579,3 +1579,69 @@ summary: Built the export.'
   [ "$(jq -c '[.machine, .released, .step]' <<< "$(kept)")" = '["mac-b",false,"review"]' ] ||
     fail "B's hand-off did not hold the card on mac-b: $(kept)"
 }
+
+# A build card whose hand-offs on A could not push its commits, as from a
+# repo with no origin, has an attachment that names none of its task's
+# repos. B's take refuses it, saying its commits never reached origin and to
+# hand it over on mac-a once mac-a is back, rather than open a write-up
+# session for a card in its build phase: no tab opens, nothing is written in
+# Linear, no row is recorded and no task is made. Before LAB-492, B took it
+# as a write-up card.
+case_take_refuses_a_build_card_whose_attachment_names_no_repos() {
+  build_handover_demo
+  git -C "$HOME/Dev/api" remote remove origin
+  a_hands 'step: build
+status: done
+next: review
+summary: Built the export.'
+  [ "$(jq -c '[.machine, .released, .step, .repos]' <<< "$(kept)")" = '["mac-a",false,"build",[]]' ] ||
+    fail "A's hand-off did not hold the card at its build step with no repos in Linear: $(kept)"
+  refused b "ABC-122 is in its build phase, at build done, then review, but its attachment in Linear names none of its task's repos: its commits never reached origin, since no hand-off on mac-a could push them there (each hand-off's note on mac-a says why), so its task cannot be made here. ABC-122 stays on mac-a: once mac-a is back, hand it over there with: ocnus task handover <space> ABC-122. Nothing was changed." \
+    pickup demo ABC-122 --take
+  [ ! -e "$BB" ] || fail "B made a task for the card it refused: $(ls -A "$BB" 2>&1)"
+}
+
+# A slice in a stack of slices is refused by task handover
+# (handover_stacked), and a machine that took one would have no record of
+# its stack. So each hand-off on A writes why in the attachment's stack, and
+# B's take refuses the card with that reason, changing nothing: both for a
+# slice stacked on the slice below and for the slice below another. Once the
+# card is in no stack, A's next hand-off drops the field.
+case_take_refuses_a_stacked_slice() {
+  build_handover_demo
+  local stack
+  a_q "create table if not exists stacks (space text not null, card text not null, repo text not null,
+      below text not null, base text not null, sha text not null, at text not null, onto text, lease text,
+      primary key (space, card, repo));
+    insert into stacks (space, card, repo, below, base, sha, at)
+      values ('demo', 'ABC-122', 'api', 'ABC-121', 'feat/abc-121-first', 'abc', '2026-12-01T09:30:00Z');" >/dev/null
+  a_hands 'step: build
+status: done
+next: review
+summary: Built the export.'
+  stack=$(jq -r '.stack // ""' <<< "$(kept)")
+  [ "$stack" = 'ABC-122 is stacked on ABC-121, and task handover does not hand over a slice in a stack of slices, for now (see: ocnus task stack demo ABC-122).' ] ||
+    fail "A's hand-off did not write in Linear that ABC-122 is stacked on ABC-121: $(kept)"
+  refused b "ABC-122 is in a stack of slices on mac-a, as its last hand-off there wrote in Linear at " pickup demo ABC-122 --take
+  refused b "$stack Nor does task pickup take a slice in a stack of slices, for now:" pickup demo ABC-122 --take
+  [ ! -e "$BB" ] || fail "B made a task for the stacked slice: $(ls -A "$BB" 2>&1)"
+  a_q "update stacks set card = 'ABC-123', below = 'ABC-122'" >/dev/null
+  a_hands 'step: review
+status: done
+next: pr
+summary: Every Done when item is met.'
+  stack=$(jq -r '.stack // ""' <<< "$(kept)")
+  case $stack in
+    'ABC-122 is the slice below another in a stack of slices: ABC-123 is stacked on it'*) ;;
+    *) fail "A's hand-off did not write in Linear that ABC-123 is stacked on ABC-122: $(kept)" ;;
+  esac
+  refused b "$stack Nor does task pickup take a slice in a stack of slices, for now:" pickup demo ABC-122 --take
+  [ ! -e "$BB" ] || fail "B made a task for the slice below: $(ls -A "$BB" 2>&1)"
+  a_q "delete from stacks" >/dev/null
+  a_hands 'step: review
+status: done
+next: pr
+summary: Reviewed it again.'
+  [ "$(jq -c '[.step, (.log | fromjson | last | .summary), has("stack")]' <<< "$(kept)")" = '["review","Reviewed it again.",false]' ] ||
+    fail "A's hand-off once the card is in no stack did not drop the stack from Linear: $(kept)"
+}

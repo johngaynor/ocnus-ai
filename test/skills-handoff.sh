@@ -1,8 +1,9 @@
 # Tests for how a card goes from step to step, as the skills and the prompts
 # that drive them say: the handoff block every step skill shares, the command
 # that records each hand-off, the answer recorded first, a done block before
-# the next step, the prompts of task new and task build, and the hand-offs
-# that close a card or cancel it during its write-up or research.
+# the next step, the prompts of task new and task build, the hand-offs that
+# close a card or cancel it during its write-up or research, and the wait
+# for the human once they dismiss a question.
 # No agent runs here: these only read the text. Sourced by test/run.sh.
 
 # What the skills areas share.
@@ -201,5 +202,37 @@ case_skills_cancel_the_card_with_closed_canceled() {
       *'ocnus moves the card to Done, or to Canceled when I said to cancel it,'*) ;;
       *) fail "prompts/$p.md's done bullet does not say a cancel moves the card to Canceled: $line" ;;
     esac
+  done
+}
+
+# Needs you's last row under an agent's own list of options, Something else /
+# dismiss (ASK_DISMISS, in cli/lib/asks.sh), turns down every option, for
+# the human to say what they want in the agent's chat. Each prompt that
+# drives a step tells the agent what that answer means, in its exact text:
+# record it as the answer, then ask nothing, record no other hand-off and
+# run nothing, and wait for the human to type, whose words are then the
+# answer. A brief in that wait gets the brief and then the same wait, not the
+# question again. The four run prompts say so in their needs-human bullet,
+# and task-restart.md in its answered part, for a fresh session after it.
+# Before this change no prompt named the answer, and an agent given it would
+# have taken it as words to act on.
+case_prompts_wait_for_the_human_after_the_dismiss_row() {
+  local dismiss prompt part want
+  dismiss=$(sed -n "s/^ASK_DISMISS='\([^']*\)'\$/\1/p" "$REPO/cli/lib/asks.sh")
+  [ -n "$dismiss" ] || { fail "could not read ASK_DISMISS from cli/lib/asks.sh"; return; }
+  for prompt in task-new task-build task-quick task-research; do
+    part=$(grep -E '^- `needs-human`:' "$REPO/prompts/$prompt.md")
+    [ -n "$part" ] || { fail "prompts/$prompt.md has no needs-human bullet"; continue; }
+    for want in "When my answer is \`$dismiss\`" "record it as \`answer: $dismiss\`" 'ask nothing' \
+        'record no other hand-off' 'run nothing' 'wait for me to type' 'What I type next is my answer' \
+        'give the brief, record nothing, and wait again, without asking the question again'; do
+      case $part in *"$want"*) ;; *) fail "prompts/$prompt.md's needs-human bullet does not say: $want" ;; esac
+    done
+  done
+  part=$(awk '/^## / { on = ($0 == "## answered") } on' "$REPO/prompts/task-restart.md")
+  [ -n "$part" ] || { fail "prompts/task-restart.md has no answered part"; return; }
+  for want in "When that answer is \`$dismiss\`" 'ask nothing' 'record no other hand-off' 'run nothing' \
+      'wait for me to type' 'What I type next is my answer' 'give the brief, record nothing, and wait again'; do
+    case $part in *"$want"*) ;; *) fail "prompts/task-restart.md's answered part does not say: $want" ;; esac
   done
 }

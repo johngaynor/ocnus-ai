@@ -67,6 +67,8 @@ ocnus task close <space> <card> [--write-up] --asked <question>
   For a write-up session, the build tab, other cards' write-up tabs and the terminal `task start` was run in stay open, and a card with no write-up tab open starts as before.
   For a build session, the card's write-up tab, when it is still open, and every other card's tabs stay open.
 - **With `--detach`, it waits for nothing**, as the card list's Close runs it, since Herdr gives a mod's command 10 minutes at most and a turn can last longer.
+  The web page's Close runs it so too (see [Tasks: the web page](the-web-page.md)).
+  Before anything else, it asks Linear which machine holds the card, as `task resume` does, and stops, putting nothing away and saying which machine holds it, when another machine holds it or has taken it since (see [Tasks: `task handover` and `task pickup`](task-handover.md#the-machine-a-card-was-taken-from)).
   It makes the same checks first, and stops where they stop.
   When no agent in the tab is working, blocked or has hit an error, it puts the session away at once, in the same run, as above, but fails, leaving the tab open, when an agent has begun a turn since it checked.
   Otherwise it starts `task close` detached, as `task start` does, says so and exits 0, and herdr-core waits for the turn to end, however long that takes.
