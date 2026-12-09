@@ -17,7 +17,9 @@ It follows the holder that the ocnus attachment on the card names (see [`task ha
 - **It goes on each sub-issue the approval at breakdown holds for this machine**, as the approval writes each one's attachment.
 - **It changes when another machine picks the card up or takes it**: once the hold reads back from Linear, the card gets that machine's label, and the label of the machine it came from comes off.
   A pickup that reads back as held by another machine changes no label.
+  The pickup of a card approved and not started puts that machine's label on each sub-issue released with the card too.
 - **It comes off when the card is handed over**, once the release reads back from Linear.
+  A card handed over before its build phase starts loses it from each sub-issue released with it too.
 - **It comes off when the card's run ends**: at its merge, which a hand-off or ocnus's watch records, and when the human closes it as done or canceled.
   A sliced card's run ends with its last open slice's: once that slice's merge, or its close as done, leaves none of its slices open, the card it was sliced from loses its label too.
 - **A card that has the right label already is left as it is**: one question to Linear, and no change.
