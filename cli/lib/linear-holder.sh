@@ -486,13 +486,16 @@ holder_unheld() {
 # pushed to refs/ocnus/wip/<branch> (wip_push), unless the wip ref is at its
 # HEAD already. A wip ref at a commit the branch here never had (wip_ours, in
 # handover.sh), as one a take left, is neither pushed over nor deleted: the
-# worktree's commits are not pushed, saying so, and its entry has no wip ref. The list goes in HOLDER_REPOS, as JSON. It fails, saying why
+# worktree's commits are not pushed, saying so, and the list names none of
+# the task's repos, so that a take refuses the card (task_pickup) rather
+# than make its task without them, from the default branch or with that
+# repo left out. The list goes in HOLDER_REPOS, as JSON. It fails, saying why
 # in HOLDER_WHY, at the first worktree it cannot read or push, having pushed
 # those before it.
 #   holder_repos <space> <card ID, in upper case>
 HOLDER_REPOS='[]' HOLDER_WHY=''
 holder_repos() {
-  local name=$1 card=$2 dir tdir f repo branch head out onorigin wip base on push repos='[]' n=0
+  local name=$1 card=$2 dir tdir f repo branch head out onorigin wip base on push repos='[]' n=0 left=0
   HOLDER_REPOS='[]' HOLDER_WHY=''
   if ! dir=$(cd -P "$SPACES/$name" 2>/dev/null && pwd); then
     HOLDER_WHY="there is no space called '$name' here"
@@ -541,8 +544,8 @@ holder_repos() {
       fi
     fi
     if ! wip_ours "$f" "$branch" "$wip" "$head"; then
-      push=0
-      holder_note "origin's refs/ocnus/wip/$branch is at $wip, a commit $branch here never had, as one a take left from the machine $card came from, so it was left, and ${f#"$dir"/}'s commits were not pushed there: $card's attachment in Linear names none for it. Look at it with: git -C $repo fetch origin refs/ocnus/wip/$branch, then git -C $repo log FETCH_HEAD. Once it holds nothing you need, delete it with: git -C $repo push --no-verify origin :refs/ocnus/wip/$branch, and the next hand-off pushes them."
+      push=0 left=1
+      holder_note "origin's refs/ocnus/wip/$branch is at $wip, a commit $branch here never had, as one a take left from the machine $card came from, so it was left, and ${f#"$dir"/}'s commits were not pushed there. Look at it with: git -C $repo fetch origin refs/ocnus/wip/$branch, then git -C $repo log FETCH_HEAD. Once it holds nothing you need, delete it with: git -C $repo push --no-verify origin :refs/ocnus/wip/$branch, and the next hand-off pushes them."
     elif [ "$push" = 1 ]; then
       if ! wip_push "$f" "$branch" "$wip" "$head"; then
         HOLDER_WHY="could not push ${f#"$dir"/}'s commits to refs/ocnus/wip/$branch on origin (git says why above)"
@@ -562,6 +565,10 @@ holder_repos() {
   if [ "$n" = 0 ]; then
     HOLDER_WHY="$card's task, ${tdir#"$dir"/}, has no worktree"
     return 1
+  fi
+  if [ "$left" = 1 ]; then
+    holder_note "$card's attachment in Linear names none of its task's repos, as a worktree's commits were not pushed, so that a take refuses it rather than make its task without them."
+    repos='[]'
   fi
   HOLDER_REPOS=$repos
 }
