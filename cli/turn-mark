@@ -1,0 +1,42 @@
+#!/usr/bin/env perl
+# Where an ocnus agent's turn is, for `task close` (cli/lib/turns.sh).
+# Claude Code runs it from the turn hooks that every agent `task new`,
+# `task build`, `task resume` and `task restart` start is given (turn_hooks):
+#   turn-mark <go|stop> <file>
+# It writes the whole file as one line, "<mark> <time> <terminal>", with the
+# time in whole seconds since 1970 and the herdr-core terminal the agent runs
+# in, from HC_TERMINAL_ID: go as a session starts, a prompt is taken or a
+# tool is called, and stop as a turn ends. The terminal is left out when
+# HC_TERMINAL_ID is not set, or holds anything but the letters, digits and
+# . _ / - of a terminal's address. Any other word is not written. It writes
+# a file beside it first, then renames that over it, so that a reader never
+# finds it half written, and only while the file's folder is there, so that
+# once the folder is gone nothing makes it again.
+#
+# It never reads its stdin, where Claude Code gives a hook the prompt, the
+# reply, or what a tool was called with, so none of it can reach the file.
+# It prints nothing, since what a SessionStart or UserPromptSubmit hook
+# prints goes into the agent's context, and it always exits 0, since a
+# PreToolUse hook that exits 2 stops the tool.
+use strict;
+use warnings;
+
+open STDERR, '>', '/dev/null';
+open STDOUT, '>', '/dev/null';
+open STDIN, '<', '/dev/null';
+eval {
+  my ($mark, $file) = @ARGV;
+  if (defined $mark && defined $file && $mark =~ /\A(?:go|stop)\z/ &&
+      $file =~ m{\A(.*)/[^/]+\z} && -d $1) {
+    my $terminal = $ENV{HC_TERMINAL_ID};
+    $terminal = '' unless defined $terminal && $terminal =~ m{\A[A-Za-z0-9._/-]{1,64}\z};
+    my $new = "$file.new.$$";
+    if (open(my $out, '>', $new)) {
+      my $ok = printf $out "%s %d%s\n", $mark, time(), ($terminal eq '' ? '' : " $terminal");
+      $ok = close($out) && $ok;
+      unlink $new unless $ok && rename($new, $file);
+    }
+  }
+  1;
+};
+exit 0;
