@@ -1,0 +1,79 @@
+# Runs the whole test suite on each push to a pull request, and on each edit
+# of it, so that a change is tested before it merges, and the pull request
+# shows the check passing or failing (guide/pull-request-checks.md).
+#
+# It runs whatever branch the pull request goes into, and on its edits too.
+# GitHub filters a pull request's events by the branch it goes into when each
+# one comes, and runs no workflow for a push while the pull request has a
+# merge conflict. A stacked slice's pull request goes into the slice below's
+# branch until it is moved into main, and once the slice below is
+# squash-merged, the push of its rebased branch can conflict with that old
+# branch, so it runs nothing. The move into main that follows is an edit,
+# which runs the whole check. Every job runs on every event, an edit of the
+# title or the body too, which runs the check again on the same commit.
+#
+# The suite is split into shards that run side by side, one job each, so
+# that the check takes 10 minutes at most. Each shard runs every n-th case of
+# the whole run, through OCNUS_TEST_SHARD=<i>/<n> in test/run.sh, so a new
+# area or case needs no change here. To change how many shards there are,
+# change the list of shards alone: the n each shard is given is the number
+# of jobs the matrix makes.
+#
+# The check to wait for is the job named tests, which passes only when every
+# shard passed, so that its name stays the same however many shards there
+# are.
+name: Tests
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+# A group of its own for each pull request, never one of the publish
+# workflow's (publish-*), so a pull request's check never waits behind a
+# merge build, and a newer push or edit of the same pull request cancels the
+# run before it, whose commit it runs again or replaces.
+concurrency:
+  group: tests-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  shard:
+    name: shard ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm test
+        env:
+          OCNUS_TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+
+  # It runs in every run, a cancelled one too, and fails there. An edit right
+  # after a push cancels the push's run of the commit that is still the head,
+  # and a tests job that did not run would show on it as skipped, which a
+  # required check takes for passed, until the newer run's tests job ends.
+  tests:
+    needs: shard
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      # A step's own if is success() unless it says otherwise, which is false
+      # in a cancelled run, and a job whose steps were all skipped passes.
+      - name: Check every shard passed
+        if: ${{ always() }}
+        env:
+          SHARDS: ${{ needs.shard.result }}
+        run: |
+          if [ "$SHARDS" != success ]; then
+            echo "The shards did not all pass: $SHARDS" >&2
+            exit 1
+          fi

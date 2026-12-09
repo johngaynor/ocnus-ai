@@ -887,8 +887,9 @@ case_orchestrate_prompts_ask_before_a_merge_or_a_thrown_away_task() {
 # a handover and asking once when their words could mean either. It checks
 # the card first with `task handover --check --json`, read now, which
 # changes nothing, says the result and why, naming each file not
-# committed, and runs nothing more for refused or agent, saying what the
-# agent would have to do first. For ready, it says what the other machine
+# committed, and runs nothing more for refused, and hands nothing over for
+# agent until the human says yes (case_orchestrate_prompts_tell_the_agent_after_a_yes).
+# For ready, it says what the other machine
 # will owe, from the latest hand-off and `ocnus tests ls --json`, then runs
 # `task handover` in the background, with no --check, reads `task log`
 # back, says the card is released and gives `task pickup`, which it never
@@ -914,8 +915,8 @@ case_orchestrate_prompts_hand_a_card_over() {
         'as it is now, every time, and never from what you read earlier in this chat' \
         "ocnus task handover $space <card ID> --check --json" 'The check changes nothing and asks Linear nothing' \
         'naming each file `uncommitted` lists' \
-        'For `refused`, run nothing more and hand nothing over' 'For `agent`, run nothing more and hand nothing over' \
-        'say what the agent would have to do first' \
+        'For `refused`, run nothing more and hand nothing over' 'For `agent`, hand nothing over yet' \
+        'say what the agent must do first' \
         'say first what the agent on the other machine will still owe' 'the step in `next`' \
         'the same question again' 'the rest of that step' '`ocnus tests ls --json`' \
         "run the handover in the background, with the Bash tool's \`run_in_background\`" \
@@ -977,6 +978,51 @@ case_orchestrate_prompts_list_what_can_go() {
     *'a space that could not be read has an `error` in place of its cards: name it, with its error'*'each card with its space, its ID and its reason'*) ;;
     *) fail "prompts/orchestrate-dashboard.md does not name each card with its space, and a space it could not read" ;;
   esac
+}
+
+# Each Orchestrate prompt, a space's and the Dashboard's, has the chat get a
+# card's agent to a clean stop before a handover only once the human says
+# yes: for the check's agent result, it says what the agent must do first,
+# ending its turn, stopping a test run that `ocnus tests ls --json` lists
+# for the card and committing what is not committed, and asks, in a message
+# that asks nothing else. Only after a yes does it run `task handover
+# --tell-agent`, in the background, which tells the agent with a fixed
+# message that the card moves to another machine and that this is no
+# step's hand-off. After anything else it tells the agent nothing and hands
+# nothing over, and it never tells the agent another way. When the run
+# leaves the card here, as when the agent did not commit, it says what the
+# run printed. The Dashboard's names the card's space in the command.
+case_orchestrate_prompts_tell_the_agent_after_a_yes() {
+  local prompt f text want space agent
+  for prompt in orchestrate orchestrate-dashboard; do
+    f=$ROOT/prompts/$prompt.md
+    [ -f "$f" ] || { fail "there is no prompts/$prompt.md"; continue; }
+    text=$(tr '\n' ' ' < "$f")
+    space='{space}'
+    [ "$prompt" = orchestrate ] || space='<space>'
+    agent=${text#*'For `agent`'}
+    agent=${agent%%'For `ready`'*}
+    [ "$agent" != "$text" ] || { fail "prompts/$prompt.md has no rule for the agent result"; continue; }
+    for want in 'hand nothing over yet' 'say what the agent must do first' 'end its turn' \
+        'stop a test run of the card'"'"'s that `ocnus tests ls --json` lists' 'commit each file `uncommitted` lists' \
+        'ask the human whether to tell the agent so and hand the card over once it has, in a message that asks nothing else' \
+        'Only a yes to that question tells the agent' \
+        'when they say anything else, run nothing, tell the agent nothing and hand nothing over' \
+        "with the Bash tool's \`run_in_background\`" "ocnus task handover $space <card ID> --tell-agent" \
+        'that the card is moving to another machine' "that this is not a step's hand-off, so that the agent records none" \
+        'leaves the card on this machine, saying why, when the agent has not committed' \
+        'Never tell the agent this any other way: not with `hc send`, and not in its tab'; do
+      case $agent in *"$want"*) ;; *) fail "prompts/$prompt.md's rule for agent does not say '$want'" ;; esac
+    done
+    # The question comes before the command that tells the agent.
+    case ${agent%%"ocnus task handover $space <card ID> --tell-agent"*} in
+      *'ask the human whether to tell the agent'*'Only a yes to that question tells the agent'*) ;;
+      *) fail "prompts/$prompt.md tells the agent before it asks the human" ;;
+    esac
+    # When the run leaves the card here, the chat says what it printed.
+    case $text in *"When \`ocnus task handover\` refuses the card or stops part way, tell the human what it printed"*) ;;
+      *) fail "prompts/$prompt.md does not say what a handover that leaves the card here printed" ;; esac
+  done
 }
 
 # An Orchestrate chat runs as no agent, so that `task answer` takes its

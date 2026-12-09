@@ -2288,3 +2288,278 @@ summary: Revised the Plan.'
   [ "$(label_changes)" = '{"id":"uuid-ABC-122","input":{"addedLabelIds":["machine-mac-b"],"removedLabelIds":["machine-mac-a"]}}' ] ||
     fail "the take did not move the label in one change: $(label_changes)"
 }
+
+# --- tasks: telling the card's agent before a handover ----------------------
+
+# The agent in t1 of ABC-122's tab, told by `task handover --tell-agent`:
+# it starts a turn on the message, the turn ends, and /exit leaves t1 with
+# its shell. It is working when $1 is working, and its turn has ended when
+# it is idle, the default.
+#   told_agent [idle|working]
+told_agent() {
+  close_term t1 "${1:-idle}"
+  close_term t1 working after-send
+  close_term t1 idle after-wait
+  close_term t1 shell after-send.next
+}
+
+# The agent of ABC-122's build task commits every change in the worktree $1
+# when it is sent the message, as one told to commit does, before hc says
+# its turn has started: the stand-in hc that is in place commits there when
+# it is asked to send anything but /exit.
+agent_commits() {
+  mv "$TMP/bin/hc" "$TMP/bin/hc-before-commit"
+  cat > "$TMP/bin/hc" <<END
+#!/usr/bin/env bash
+if [ "\$1" = send ] && [ "\${3:-}" != /exit ]; then
+  git -C '$1' add -A && git -C '$1' -c user.name=agent -c user.email=agent@example.com commit -q -m 'feat: the rest of the export'
+fi
+exec '$TMP/bin/hc-before-commit' "\$@"
+END
+  chmod +x "$TMP/bin/hc"
+}
+
+# The message the handover sent to t1, as hc was given it, or nothing.
+message_sent() { sends | grep -v '^send t1 /exit$' | sed 's/^send t1 //'; }
+
+# The message says the card is moving to another machine with `task
+# handover`, that this is no step's hand-off, so that the agent records
+# none, and to stop its test runs and end its turn, on one line, with
+# nothing left to fill in. A build card's says to commit every change on
+# the task's branch too; a write-up card's does not.
+#   message_says <the message> <build|write-up>
+message_says() {
+  local want
+  [ -n "$1" ] || { fail "no message was sent to the agent"; return; }
+  [ "$(printf '%s\n' "$1" | wc -l | tr -d ' ')" = 1 ] || fail "the message is not one line: $1"
+  for want in 'ocnus-handover: ABC-122 is moving to another machine.' '`ocnus task handover`' \
+      "This is not a step's hand-off" 'record no hand-off with `ocnus task handoff`' \
+      'Stop any test run you started or wait on' 'Then end your turn, asking nothing.'; do
+    case $1 in *"$want"*) ;; *) fail "the message does not say '$want': $1" ;; esac
+  done
+  case $1 in *'{'*) fail "the message has a part left to fill in: $1" ;; esac
+  case $2/$1 in
+    build/*'Commit every change in the task'"'"'s worktrees on the task'"'"'s branch'*'Push nothing.'*) ;;
+    build/*) fail "a build card's message does not say to commit every change: $1" ;;
+    */*'Commit every change'*) fail "a $2 card's message says to commit: $1" ;;
+  esac
+}
+
+# With --tell-agent, a build card whose task has a change not committed,
+# which a handover alone refuses, is handed over once its agent has done
+# what it was told: the message from prompts/task-handover.md goes to the
+# agent's terminal with hc send, as from the terminal the handover runs in,
+# before the handover waits for the turn to end and ends the session with
+# /exit, sent as typed. The agent commits in that turn, so the commit is
+# pushed to refs/ocnus/wip/<branch>, Linear has the card released, and the
+# task is thrown away.
+case_handover_tell_agent_sends_the_message_then_hands_over() {
+  build_handover_demo
+  local out head
+  echo notes > "$BA/api/notes.txt"
+  refused a 'notes.txt' handover demo ABC-122
+  told_agent
+  agent_commits "$BA/api"
+  callers_afresh
+  out=$(HC_TERMINAL_ID=t7 "$E" task handover demo ABC-122 --tell-agent 2>&1) ||
+    fail "task handover --tell-agent exited non-zero: $out"
+  message_says "$(message_sent)" build
+  [ "$(close_order | grep -E '^(wait|send|app do) ' | sed 's/^send t1 ocnus-handover: .*/send t1 <the message>/')" = "send t1 <the message>
+wait t1
+send t1 /exit
+app do tab.close {\"id\":\"tb-abc-122-export-orders\"}" ] ||
+    fail "did not tell the agent, then wait for its turn, end the session and close the tab: $(close_order)"
+  [ "$(send_callers)" = 'send t1 t7
+send t1 -' ] || fail "the message did not go as from the handover's terminal, or /exit not as typed: $(send_callers)"
+  case $out in
+    *'agent     told t1 that ABC-122 is moving to another machine'*'Handed over ABC-122'*) ;;
+    *) fail "did not say it told the agent, then handed the card over: $out" ;;
+  esac
+  head=$(git -C "$ORIGIN" rev-parse "refs/ocnus/wip/$BRANCH" 2>&1)
+  [ "$(git -C "$ORIGIN" show --format= --name-only "$head" 2>&1)" = notes.txt ] ||
+    fail "origin's wip ref is not at the agent's commit of notes.txt: $(origin_refs refs/ocnus)"
+  [ "$(jq -r '.metadata.released' <<< "$(attachments_sent)")" = true ] || fail "Linear does not have the card released: $(attachments_sent)"
+  [ ! -e "$BA" ] || fail "the task is still there: $(ls -A "$BA" 2>&1)"
+}
+
+# A write-up card's agent at work is told too, with no word of commits,
+# while its turn goes on, then its session is put away once the turn has
+# ended, and the card is released.
+case_handover_tell_agent_tells_a_write_up_agent_at_work() {
+  handover_demo
+  local out
+  told_agent working
+  out=$("$E" task handover demo ABC-122 --tell-agent 2>&1) || fail "task handover --tell-agent exited non-zero: $out"
+  message_says "$(message_sent)" write-up
+  [ "$(sends | sed 's/^send t1 ocnus-handover: .*/send t1 <the message>/')" = 'send t1 <the message>
+send t1 /exit' ] || fail "did not send the message, then /exit: $(sends)"
+  [ "$(jq -r '.metadata | "\(.released) \(.step) \(.status)"' <<< "$(attachments_sent)")" = 'true plan done' ] ||
+    fail "Linear does not have the card released at plan done: $(attachments_sent)"
+  [ "$(a_q "select step || ' ' || status from handoffs where card = 'ABC-122' order by id desc limit 1")" = 'handover done' ] ||
+    fail "the card's latest row is not its handover"
+}
+
+# An agent told to commit that ends its turn with the change still there
+# leaves the card on this machine: its session is put away, as the
+# handover puts it away before it checks the task again, but nothing is
+# pushed or written in Linear, no handover row is recorded, the task is
+# left as it is, and the handover says what it found.
+case_handover_tell_agent_leaves_a_card_whose_agent_did_not_commit() {
+  build_handover_demo
+  local out before
+  echo notes > "$BA/api/notes.txt"
+  told_agent
+  before=$(rows_on a)
+  if out=$("$E" task handover demo ABC-122 --tell-agent 2>&1); then
+    fail "task handover --tell-agent exited zero with the change still there: $out"
+  fi
+  case $out in
+    *'notes.txt'*'Its agent was told to commit and to end its turn'*'nothing was pushed or written in Linear, and ABC-122 stays on this machine.'*) ;;
+    *) fail "did not name the change left, with nothing pushed or written in Linear: $out" ;;
+  esac
+  message_says "$(message_sent)" build
+  [ "$(sends | grep -cx 'send t1 /exit')" = 1 ] || fail "did not put the session away: $(sends)"
+  [ -z "$(origin_refs refs/ocnus)" ] || fail "pushed a wip ref: $(origin_refs refs/ocnus)"
+  [ -z "$(attachments_sent)" ] || fail "wrote in Linear: $(attachments_sent)"
+  [ "$(rows_on a)" = "$before" ] || fail "recorded a row of ABC-122's"
+  [ -f "$BA/api/notes.txt" ] && has_branch "$HOME/Dev/api" "$BRANCH" || fail "did not leave the task as it was"
+}
+
+# --tell-agent tells no agent, and hands nothing over, when none can take
+# the message: a parked card, whose tab is closed, an agent that waits on
+# a person or hit an error, and a terminal whose program reports no
+# status. It is not given with --check, and `ocnus help` lists it.
+case_handover_tell_agent_refuses_with_no_agent() {
+  build_handover_demo
+  local out
+  echo notes > "$BA/api/notes.txt"
+  tab_closed
+  refused a "no agent of ABC-122's is running in its build tab, so there is none to tell" handover demo ABC-122 --tell-agent
+  core_terminals abc-122-export-orders:t1
+  herdr_tabs abc-122-export-orders:t1
+  close_term t1 blocked
+  refused a 'waits on a person in its tab abc-122-export-orders' handover demo ABC-122 --tell-agent
+  close_term t1 error
+  refused a 'hit an error in its tab abc-122-export-orders' handover demo ABC-122 --tell-agent
+  close_term t1 program
+  refused a 'runs a program that reports no status' handover demo ABC-122 --tell-agent
+  [ -f "$BA/api/notes.txt" ] && [ -z "$(origin_refs refs/ocnus)" ] || fail "pushed or removed something"
+  out=$("$E" task handover demo ABC-122 --tell-agent --check 2>&1) && fail "task handover took --tell-agent with --check: $out"
+  case $out in *'give one of them'*) ;; *) fail "did not say --tell-agent and --check go apart: $out" ;; esac
+  case $("$E" help) in *'  ocnus task handover <space> <card> --tell-agent'*) ;;
+    *) fail "ocnus help does not list task handover --tell-agent" ;; esac
+}
+
+# The agent in t1 of ABC-122's write-up tab writes its turn file when it is
+# sent the message, as its turn hooks would: stop at once, for a turn that
+# starts and ends between two looks, go, then stop a second later, for
+# one that takes a while, or go alone, for one that never marks its end,
+# as a turn interrupted with Esc, or a session that exits mid-turn.
+#   agent_turns <stop | go-stop | go>
+agent_turns() {
+  local file
+  file=$(turn_file demo ABC-122 write-up)
+  mv "$TMP/bin/hc" "$TMP/bin/hc-before-turn"
+  cat > "$TMP/bin/hc" <<END
+#!/usr/bin/env bash
+if [ "\$1" = send ] && [ "\${3:-}" != /exit ]; then
+  '$TMP/bin/hc-before-turn' "\$@" || exit
+  case $1 in
+    stop) printf 'stop %s t1\n' "\$(date +%s)" > '$file' ;;
+    go) printf 'go %s t1\n' "\$(date +%s)" > '$file' ;;
+    go-stop)
+      printf 'go %s t1\n' "\$(date +%s)" > '$file'
+      ( sleep 1; printf 'stop %s t1\n' "\$(date +%s)" > '$file' ) > /dev/null 2>&1 &
+      ;;
+  esac
+  exit 0
+fi
+exec '$TMP/bin/hc-before-turn' "\$@"
+END
+  chmod +x "$TMP/bin/hc"
+}
+
+# An agent that reports no status to Herdr, at rest by its turn file, is
+# told, and the handover sees it start on the message by its turn file,
+# which says go, as hc says nothing of its turn, then waits for its turn
+# file to say stop before it puts the session away and hands the card over.
+case_handover_tell_agent_waits_on_an_agent_that_reports_no_status() {
+  handover_demo
+  local out
+  close_term t1 claude:ABC-122:write-up
+  close_term t1 claude:ABC-122:write-up after-send
+  close_term t1 shell after-send.next
+  turn_at ABC-122 write-up stop t1
+  agent_turns go-stop
+  out=$("$E" task handover demo ABC-122 --tell-agent 2>&1) || fail "task handover --tell-agent exited non-zero: $out"
+  case $out in
+    *'agent     told t1'*'waiting for the turn in t1 to end, as its agent reports no status to Herdr'*'Handed over ABC-122'*) ;;
+    *) fail "did not tell the agent, wait for its turn to end, then hand the card over: $out" ;;
+  esac
+  message_says "$(message_sent)" write-up
+  [ "$(sends | sed 's/^send t1 ocnus-handover: .*/send t1 <the message>/')" = 'send t1 <the message>
+send t1 /exit' ] || fail "did not send the message, then /exit: $(sends)"
+  [ "$(jq -r '.metadata.released' <<< "$(attachments_sent)")" = true ] || fail "Linear does not have the card released: $(attachments_sent)"
+}
+
+# An agent whose turn on the message starts and ends between two looks,
+# with hc saying idle at each, is seen to have taken it by its turn file,
+# which says stop, written from its terminal since the message was sent,
+# and the card is handed over without waiting out the time an agent has
+# to start.
+case_handover_tell_agent_sees_a_turn_that_ended_between_looks() {
+  handover_demo
+  local out start
+  close_term t1 idle
+  close_term t1 idle after-send
+  close_term t1 shell after-send.next
+  turn_at ABC-122 write-up stop t1 30
+  agent_turns stop
+  start=$(date +%s)
+  out=$("$E" task handover demo ABC-122 --tell-agent 2>&1) || fail "task handover --tell-agent exited non-zero: $out"
+  [ "$(($(date +%s) - start))" -lt 10 ] || fail "waited out the time an agent has to start on the message"
+  case $out in *'Handed over ABC-122'*) ;; *) fail "did not hand the card over: $out" ;; esac
+  [ "$(sends | sed 's/^send t1 ocnus-handover: .*/send t1 <the message>/')" = 'send t1 <the message>
+send t1 /exit' ] || fail "did not send the message, then /exit: $(sends)"
+}
+
+# An agent that reports no status, whose session exits mid-turn, so that
+# its turn file is left at go, is not waited on once its terminal is back
+# at its shell: the close sees to it, and the card is handed over.
+case_handover_tell_agent_goes_on_when_the_agent_exits_mid_turn() {
+  handover_demo
+  local out
+  close_term t1 claude:ABC-122:write-up
+  close_term t1 shell after-send
+  turn_at ABC-122 write-up stop t1
+  agent_turns go
+  stub_sleep
+  out=$("$E" task handover demo ABC-122 --tell-agent 2>&1) || fail "task handover --tell-agent exited non-zero: $out"
+  case $out in *'Handed over ABC-122'*) ;; *) fail "did not hand the card over: $out" ;; esac
+  case " $(sleeps) " in *' 5 '*) fail "waited on an agent that had exited: $(sleeps)" ;; esac
+  [ "$(jq -r '.metadata.released' <<< "$(attachments_sent)")" = true ] || fail "Linear does not have the card released: $(attachments_sent)"
+}
+
+# An agent that reports no status, whose turn on the message never marks
+# its end, as one interrupted with Esc, is waited on for 5 minutes, a look
+# each 5 seconds, then the card stays on this machine, with nothing written
+# in Linear, and the handover says why.
+case_handover_tell_agent_stops_waiting_on_a_turn_that_never_ends() {
+  handover_demo
+  local out
+  close_term t1 claude:ABC-122:write-up
+  close_term t1 claude:ABC-122:write-up after-send
+  turn_at ABC-122 write-up stop t1
+  agent_turns go
+  stub_sleep
+  if out=$("$E" task handover demo ABC-122 --tell-agent 2>&1); then
+    fail "task handover --tell-agent exited zero with the turn still going: $out"
+  fi
+  case $out in
+    *'has not ended 300 seconds after it started on the message'*'a turn interrupted with Esc marks no end'*'Nothing was written in Linear, and ABC-122 stays on this machine'*) ;;
+    *) fail "did not say the turn had not ended, with nothing written: $out" ;;
+  esac
+  [ "$(sleeps | tr ' ' '\n' | grep -cx 5)" = 60 ] || fail "did not look 60 times, 5 seconds apart: $(sleeps)"
+  [ -z "$(attachments_sent)" ] || fail "wrote in Linear: $(attachments_sent)"
+  [ "$(sends | grep -c '^send t1 /exit$')" = 0 ] || fail "sent /exit to an agent mid-turn: $(sends)"
+}
