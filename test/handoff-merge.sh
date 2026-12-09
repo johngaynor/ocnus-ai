@@ -39,14 +39,17 @@ case_handoff_moves_no_closed_card_on_the_merge() {
   grep -qF 'ABC-122 stays in Canceled, which is closed' "$TMP/err" || fail "did not say why the card stays: $(cat "$TMP/err")"
 }
 
-# Recording a research card's end moves it to Done, as a merge does, and
-# starts task close for its session, detached in herdr-core, so that its
-# agent ends once its turn does and its tab closes, with nothing for the
-# human to run. The block is printed as it is, on stdout, and what happened
-# to the card goes to stderr. Nothing more is recorded for the card after.
+# Recording a researched card's end at its research step, once the human
+# approved none of what it found, moves it to Done, as a merge does, and
+# starts task close for its research session, detached in herdr-core, so
+# that its agent ends once its turn does and its tab closes, with nothing for
+# the human to run. The block is printed as it is, on stdout, and what
+# happened to the card goes to stderr. Nothing more is recorded for the card
+# after.
 case_handoff_closes_a_research_card() {
   demo; stub_core
   local run want
+  research_answered
   linear_for_moves "$(move_answer ABC-122 'In Progress')" "$(moved_answer Done)"
   out=$(hand "$RESEARCH_END" 2>"$TMP/err") || fail "task handoff exited non-zero: $(cat "$TMP/err")"
   [ "$out" = "$RESEARCH_END" ] || fail "did not print the block back as it is: $out"
@@ -67,7 +70,7 @@ case_handoff_closes_a_research_card() {
     fail "did not say the research session is put away: $(cat "$TMP/err")"
   out=$(hand "$RESEARCH_END" 2>&1) && fail "recorded the end twice: $out"
   case $out in *'ABC-122 is closed already'*) ;; *) fail "did not say the card is closed already: $out" ;; esac
-  [ "$(rows)" = 1 ] || fail "expected one row, got $(rows)"
+  [ "$(rows)" = 3 ] || fail "expected three rows, its new row, the answer and its end, got $(rows)"
 }
 
 # The end of a card the human has closed as done during its write-up, as
@@ -168,16 +171,17 @@ flags: LAB-280 built what it asks."
   grep -Eq '^[0-9T:Z-]+  plan +done, then closed$' <<<"$(sed -n 2p <<<"$out")" || fail "the log does not show the end as closed: $out"
   [ "$(printf '%s\n' "$out" | sed -n 4p)" = "    flags: $kept" ] ||
     fail "the log does not show the card not moved under the end: $out"
-  # A research card's end.
+  # A researched card's end at research.
+  research_answered ABC-123
   out=$(printf '%s\n' "$RESEARCH_END" | "$E" task handoff demo ABC-123 2>"$TMP/err") ||
     fail "task handoff exited non-zero for a research end: $(cat "$TMP/err")"
   [ "$out" = "$RESEARCH_END" ] || fail "did not print the research end back as it is: $out"
   grep -qxF "ABC-123 $no" "$TMP/err" || fail "did not say why the research card was not moved: $(cat "$TMP/err")"
-  [ "$(q "select flags from handoffs where card = 'ABC-123'")" = "ABC-123 $no" ] ||
-    fail "did not keep the research card not moved: $(q "select flags from handoffs where card = 'ABC-123'")"
+  [ "$(q "select flags from handoffs where card = 'ABC-123' order by id desc limit 1")" = "ABC-123 $no" ] ||
+    fail "did not keep the research card not moved: $(q "select flags from handoffs where card = 'ABC-123' order by id desc limit 1")"
   out=$("$E" task log demo ABC-123) || fail "task log exited non-zero for the research card: $out"
   grep -qxF "    flags: ABC-123 $no" <<<"$out" || fail "the log does not show the research card not moved: $out"
-  [ "$(rows)" = 2 ] || fail "expected two rows, got $(rows)"
+  [ "$(rows)" = 4 ] || fail "expected four rows, got $(rows)"
 }
 
 # The end of a card the human has told the agent to cancel, as sdlc-define,
@@ -216,6 +220,7 @@ case_handoff_cancels_a_written_up_card() {
   done
   refused "$(canceled_end plan | sed 's/^closed: canceled$/closed: abandoned/')" "'closed:' can only be 'done' or 'canceled'"
   refused "$(canceled_end plan | sed 's/^closed: canceled$/closed: Canceled/')" "'closed:' can only be 'done' or 'canceled'"
+  research_answered ABC-124
   linear_for_moves "$(move_answer ABC-121 Backlog)" "$(moved_answer Canceled)" \
     "$(move_answer ABC-122 'In Progress')" "$(moved_answer Canceled)" \
     "$(move_answer ABC-123 Todo)" "$(moved_answer Canceled)" \
@@ -234,7 +239,7 @@ case_handoff_cancels_a_written_up_card() {
       fail "did not move $card to Canceled at $step: $(changes_sent)"
     grep -qxF "$card moved to Canceled in Linear (it was ${was[$i]})" "$TMP/err" ||
       fail "did not say $card moved to Canceled at $step: $(cat "$TMP/err")"
-    [ "$(q "select closed from handoffs where card = '$card'")" = canceled ] ||
+    [ "$(q "select closed from handoffs where card = '$card' order by id desc limit 1")" = canceled ] ||
       fail "did not keep the closed line at $step: $(q "select * from handoffs where card = '$card'")"
     run=$(grep -F "\"ocnus-close-$low\"" "$TMP/hc-runs.jsonl" 2>/dev/null)
     [ -n "$run" ] || { fail "did not start task close for $card at $step: $(cat "$TMP/hc-runs.jsonl" 2>&1)"; continue; }
@@ -265,7 +270,7 @@ closed: done"
     fail "closed: done did not move ABC-125 to Done: $(changes_sent)"
   [ "$(q "select closed from handoffs where card = 'ABC-125'")" = done ] ||
     fail "did not keep closed: done: $(q "select * from handoffs where card = 'ABC-125'")"
-  [ "$(rows)" = 5 ] || fail "expected five rows, got $(rows)"
+  [ "$(rows)" = 7 ] || fail "expected seven rows, got $(rows)"
 }
 
 # A cancel ocnus cannot make is recorded all the same, and the card is never
@@ -299,17 +304,18 @@ closed: canceled'
   grep -Eq '^[0-9T:Z-]+  plan +done, then closed$' <<<"$(sed -n 2p <<<"$out")" || fail "the log does not show the end as closed: $out"
   [ "$(printf '%s\n' "$out" | sed -n 4,5p)" = "    flags: $kept
     closed: canceled" ] || fail "the log does not show the card not moved, then closed: canceled, under the end: $out"
-  # A research card's cancel, in a team with no canceled status.
+  # A researched card's cancel at research, in a team with no canceled status.
+  research_answered ABC-123
   out=$(canceled_end research | "$E" task handoff demo ABC-123 2>"$TMP/err") ||
     fail "task handoff exited non-zero for a research cancel: $(cat "$TMP/err")"
   [ "$out" = "$(canceled_end research)" ] || fail "did not print the research cancel back as it is: $out"
   grep -qxF "ABC-123 $none" "$TMP/err" || fail "did not say why the research card was not moved: $(cat "$TMP/err")"
-  [ "$(q "select flags from handoffs where card = 'ABC-123'")" = "ABC-123 $none" ] ||
-    fail "did not keep the research card not moved: $(q "select flags from handoffs where card = 'ABC-123'")"
+  [ "$(q "select flags from handoffs where card = 'ABC-123' order by id desc limit 1")" = "ABC-123 $none" ] ||
+    fail "did not keep the research card not moved: $(q "select flags from handoffs where card = 'ABC-123' order by id desc limit 1")"
   [ "$(curl_count)" = 3 ] || fail "asked Linear $(curl_count) times, not 3: $(curl_calls)"
   [ "$(changes_sent | grep -c '' || true)" = 1 ] && grep -qF '"stateId":"s-canceled"' <<<"$(changes_sent)" ||
     fail "asked Linear for a change other than ABC-122's cancel: $(changes_sent)"
-  [ "$(rows)" = 2 ] || fail "expected two rows, got $(rows)"
+  [ "$(rows)" = 4 ] || fail "expected four rows, got $(rows)"
 }
 
 # Of the pull request's hand-offs, only the merge moves the card. A pull

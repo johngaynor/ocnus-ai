@@ -1,7 +1,7 @@
 # Tests for the card skills' writes: a card's type with `linear type` and its
 # sections with `linear section`, what the review of LAB-69 found in them,
-# the Review, which sdlc-review writes, and a research card's type and
-# sections. No case reaches Linear: a stand-in curl answers from canned files
+# the Review, which sdlc-review writes, a research card's type, and the
+# Research section of a researched card. No case reaches Linear: a stand-in curl answers from canned files
 # (stub_linear, in helpers/linear.sh). Sourced by test/run.sh.
 
 # What the Linear areas share.
@@ -574,7 +574,7 @@ case_linear_section_review_with_a_key_without_write_says_so() {
   esac
 }
 
-# --- a research card's type and sections ------------------------------------
+# --- a research card's type and a researched card's Research ----------------
 
 # A research card's type is research: its label in the Type group, set as the
 # others are, any other type taken off and the card's other labels kept.
@@ -600,87 +600,108 @@ case_linear_type_names_research_among_the_labels_to_make() {
   [ "$(curl_count)" = 1 ] || fail "changed the card anyway: $(curl_calls)"
 }
 
-QUESTION_BODY='**Question:** How does the shop export orders?
+RESEARCH_BODY='### Question
 
-**An answer would:** name the code that writes the file.'
-FINDINGS_BODY='**Answer:** The export job writes a CSV of the orders on screen.'
-NOTES_BODY='- `shop/api/export.py:12`: the job that writes the file.'
+**The card asks:** How does the shop export orders?
 
-# A research card's sections go below its description, which is left as it
-# was, in the order they are written: the Question folded, the Findings left
-# open, as the human reads them to close the card, and the Notes folded.
-case_linear_section_writes_a_research_cards_sections() {
+### Findings
+
+**Answer:** The export job writes a CSV of the orders on screen.
+
+### Material
+
+- `shop/api/export.py:12`: the job that writes the file.
+
+### Worth doing
+
+1. **Export the filtered orders**: pass the filters to the job.'
+SPEC_BODY='**Why:** A manager can export the orders they filtered.'
+
+# A researched card's Research goes below its description, which is left as
+# it was, before any other section, and is left open, as the human reads it
+# to choose which things to do, with its own parts under ### headings. The
+# Specification that define writes after it goes below it, folded, and the
+# open Research ends at that fold.
+case_linear_section_writes_the_research_open_above_the_specification() {
   saved_key; stub_linear
-  local question findings notes
-  question="$ORIGINAL
+  local research spec
+  research="$ORIGINAL
 
-+++ ## Question
-$QUESTION_BODY
+## Research
+$RESEARCH_BODY"
+  spec="$research
+
++++ ## Specification
+$SPEC_BODY
 +++"
-  findings="$question
-
-## Findings
-$FINDINGS_BODY"
-  notes="$findings
-
-+++ ## Notes
-$NOTES_BODY
-+++"
-  linear_answers "$(section_read "$(printf '%s' "$ORIGINAL" | jq -Rs .)")" "$(section_saved "$question")" \
-    "$(section_read "$(printf '%s' "$question" | jq -Rs .)")" "$(section_saved "$findings")" \
-    "$(section_read "$(printf '%s' "$findings" | jq -Rs .)")" "$(section_saved "$notes")"
-  out=$(printf '%s\n' "$QUESTION_BODY" | "$E" linear section ABC-122 Question) || fail "writing the Question exited non-zero: $out"
-  case $out in *Question*ABC-122*) ;; *) fail "did not say it added the Question: $out" ;; esac
-  [ "$(sent_body 2 | jq -r '.variables.input.description')" = "$question" ] ||
-    fail "sent for the Question: $(sent_body 2 | jq -r '.variables.input.description')"
-  out=$(printf '%s\n' "$FINDINGS_BODY" | "$E" linear section ABC-122 Findings) || fail "writing the Findings exited non-zero: $out"
-  [ "$(sent_body 4 | jq -r '.variables.input.description')" = "$findings" ] ||
-    fail "sent for the Findings: $(sent_body 4 | jq -r '.variables.input.description')"
-  out=$(printf '%s\n' "$NOTES_BODY" | "$E" linear section ABC-122 Notes) || fail "writing the Notes exited non-zero: $out"
-  [ "$(sent_body 6 | jq -r '.variables.input.description')" = "$notes" ] ||
-    fail "sent for the Notes: $(sent_body 6 | jq -r '.variables.input.description')"
+  linear_answers "$(section_read "$(printf '%s' "$ORIGINAL" | jq -Rs .)")" "$(section_saved "$research")" \
+    "$(section_read "$(printf '%s' "$research" | jq -Rs .)")" "$(section_saved "$spec")"
+  out=$(printf '%s\n' "$RESEARCH_BODY" | "$E" linear section ABC-122 Research) || fail "writing the Research exited non-zero: $out"
+  case $out in *Research*ABC-122*) ;; *) fail "did not say it added the Research: $out" ;; esac
+  [ "$(sent_body 2 | jq -r '.variables.input.description')" = "$research" ] ||
+    fail "sent for the Research: $(sent_body 2 | jq -r '.variables.input.description')"
+  out=$(printf '%s\n' "$SPEC_BODY" | "$E" linear section ABC-122 Specification) || fail "writing the Specification exited non-zero: $out"
+  [ "$(sent_body 4 | jq -r '.variables.input.description')" = "$spec" ] ||
+    fail "sent for the Specification: $(sent_body 4 | jq -r '.variables.input.description')"
 }
 
-# Looking further writes each section again in its place, with --replace:
-# the open Findings end at the Notes' fold, which stays as it was.
-case_linear_section_replaces_a_research_cards_findings() {
+# Looking further, and ending the section with the approved list, write the
+# Research again in its place, with --replace: the open Research ends at the
+# Specification's fold, which stays as it was. A body with a heading of the
+# Research's own level is refused, saying to make it a ### one, before
+# Linear is asked.
+case_linear_section_replaces_the_research_in_place() {
   saved_key; stub_linear
-  local before want
+  local before want approved
+  approved="$RESEARCH_BODY
+
+### Approved
+
+1. **Export the filtered orders**: pass the filters to the job.
+
+### Turned down
+
+None"
   before="$ORIGINAL
 
-+++ ## Question
-$QUESTION_BODY
-+++
+## Research
+$RESEARCH_BODY
 
-## Findings
-**Answer:** None found yet.
-
-+++ ## Notes
-$NOTES_BODY
++++ ## Specification
+$SPEC_BODY
 +++"
   want="$ORIGINAL
 
-+++ ## Question
-$QUESTION_BODY
-+++
+## Research
+$approved
 
-## Findings
-$FINDINGS_BODY
-
-+++ ## Notes
-$NOTES_BODY
++++ ## Specification
+$SPEC_BODY
 +++"
   linear_answers "$(section_read "$(printf '%s' "$before" | jq -Rs .)")" "$(section_saved "$want")"
-  out=$(printf '%s\n' "$FINDINGS_BODY" | "$E" linear section ABC-122 Findings --replace) ||
+  out=$(printf '%s\n' "$approved" | "$E" linear section ABC-122 Research --replace) ||
     fail "linear section --replace exited non-zero: $out"
   [ "$(sent_body 2 | jq -r '.variables.input.description')" = "$want" ] ||
     fail "sent the description: $(sent_body 2 | jq -r '.variables.input.description')"
-  # An open section ends at a heading, so the Findings may hold none.
   fresh_answers "$(section_read "$(printf '%s' "$before" | jq -Rs .)")"
-  out=$(printf '## Answer\nNone.\n' | "$E" linear section ABC-122 Findings --replace 2>&1) &&
-    fail "took Findings with a heading of their own"
+  out=$(printf '## Findings\nNone.\n' | "$E" linear section ABC-122 Research --replace 2>&1) &&
+    fail "took a Research with a heading of its own level"
   case $out in *'###'*) ;; *) fail "did not say to make the heading a ### one: $out" ;; esac
   [ "$(curl_count)" = 0 ] || fail "asked Linear about a body it refuses: $(curl_calls)"
+}
+
+# The three sections a research card had, the Question, the Findings and the
+# Notes, are no section ocnus writes now: each is refused, naming the
+# sections, before Linear is asked.
+case_linear_section_refuses_the_research_cards_old_sections() {
+  saved_key; stub_linear
+  local name
+  for name in Question Findings Notes; do
+    out=$(printf '%s\n' body | "$E" linear section ABC-122 "$name" 2>&1) && fail "took the section $name"
+    case $out in *"'$name' is not a section ocnus writes"*'Research Specification Plan Breakdown Review'*) ;;
+      *) fail "did not name the sections for $name: $out" ;; esac
+  done
+  [ "$(curl_count)" = 0 ] || fail "asked Linear before refusing: $(curl_calls)"
 }
 
 # The team's label wins over the workspace's, whichever Linear lists first.

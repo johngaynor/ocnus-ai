@@ -165,9 +165,9 @@ create index if not exists splits_at on splits (at);
 create table if not exists model_waits (
   card text, phase text, step text, started real not null, ended real not null);
 create index if not exists model_waits_ended on model_waits (ended);'
-# The steps of each phase, as a share names them. research, a research card's
-# one step, takes the write-up phase's place, and its session is a write-up
-# session, as is quick, the step of a card started with --quick, whose
+# The steps of each phase, as a share names them. research, which a
+# researched card's write-up starts with, is in the write-up phase, and its
+# session is a write-up session, as is quick, the step of a card started with --quick, whose
 # session goes on with define, plan and breakdown when the card falls back to
 # the full write-up.
 HOST_WRITE_UP_STEPS='define plan breakdown research quick'

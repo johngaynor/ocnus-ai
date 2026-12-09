@@ -198,6 +198,11 @@ case_guard_refuses_task_changes() {
   refused task replay --all
   refused task swept demo 1
   refused task swept demo
+  refused task shells demo ABC-122 --end 1
+  refused task shells demo ABC-122 --end 1 --json
+  refused task shells --end 1 demo ABC-122
+  refused task shells demo --end 1
+  refused task shells
   [ "$(handoff_rows)" = 1 ] || fail "the store has $(handoff_rows) hand-offs, not the one it started with"
   mkdir -p "$P/demo/tasks/abc-122-insert-task-here"
   cd "$P/demo/tasks/abc-122-insert-task-here" || return
@@ -497,7 +502,9 @@ task asks --all --json
 task events demo ABC-122
 task events demo ABC-122 --json
 task stack demo ABC-122
-task stack demo ABC-122 --json'
+task stack demo ABC-122 --json
+task shells demo ABC-122
+task shells demo ABC-122 --json'
 
 # Run every read, and print what each printed and how it exited. How long a
 # card has stood where it is, how old the usage reading is, how long ago a

@@ -312,10 +312,13 @@ case_task_restart_starts_fresh_in_the_cards_own_tab() {
 # the step, how it ended and what to do. After done, it goes on to the step
 # next; after failed, it runs the step again, given the reason; after
 # needs-human, it asks the recorded question again, with its options,
-# without recording it again; after answered, it carries on from the
-# answer. The phase's prompt comes first: the quick path's for a card whose
-# latest start names quick next, and the research prompt for a research
-# card.
+# without recording it again; after the pr step's wait for the pull request
+# below, it runs the pr step again from the top, asking nothing; after
+# answered, it carries on from the answer. The phase's prompt comes first:
+# the quick path's for a card whose latest start names quick next, and the
+# research prompt for a researched card, whose session starts in the
+# space's folder on the write-up profile, at research and at define, with
+# its research task there or gone, until the card is approved.
 case_task_restart_carries_on_from_the_latest_handoff() {
   restart_demo
   restart_build_card
@@ -331,6 +334,11 @@ case_task_restart_carries_on_from_the_latest_handoff() {
   message_says 'the `pr` step ended `needs-human`' 'with the sdlc-pr skill' \
     'Merge https://github.com/acme/api/pull/7. Tell me here if you want a change instead.' \
     'merged | a change you want made | stop here' "don't record it again"
+  # The build card's pr step waits for the pull request below to open.
+  restart_row ABC-1 pr waiting
+  (cd "$TMP" && "$E" task restart demo ABC-1 --in-tab) || fail "task restart --in-tab exited non-zero for pr waiting"
+  message_says 'the `pr` step ended `waiting`' 'waiting for the pull request of the slice below to open' \
+    'Go back into the `pr` step with the sdlc-pr skill, and run it from the top' 'record the wait again' 'asking me nothing'
 
   # The write-up card's define step asked a question.
   (cd "$TMP" && "$E" task restart demo ABC-122 --in-tab) || fail "task restart --in-tab exited non-zero for define needs-human"
@@ -350,15 +358,29 @@ case_task_restart_carries_on_from_the_latest_handoff() {
   started_fresh "$P/demo" ocnus-write-up opus xhigh ABC-122 write-up task-quick.md
   message_says 'the `quick` step ended `needs-human`' 'with the sdlc-quick skill' 'Approve it?'
 
-  # A research card, in its task.
+  # A researched card, in the space's folder, its research task there.
   mkdir -p "$rt/api"
   : > "$rt/api/.git"
   restart_row ABC-2 new done research
-  restart_row ABC-2 research needs-human '' 'Make these cards?' 'make them | look further'
+  restart_row ABC-2 research needs-human '' 'Which things should the card do?' 'all of them | look further'
   session_at ABC-2 write-up "$RR_WRITE" 11:00:00
-  (cd "$TMP" && "$E" task restart demo ABC-2 --in-tab) || fail "task restart --in-tab exited non-zero for a research card"
-  started_fresh "$rt/api" ocnus-research opus xhigh ABC-2 write-up task-research.md
-  message_says 'the `research` step ended `needs-human`' 'with the sdlc-research skill' 'Make these cards?'
+  (cd "$TMP" && "$E" task restart demo ABC-2 --in-tab) || fail "task restart --in-tab exited non-zero for a researched card"
+  started_fresh "$P/demo" ocnus-write-up opus xhigh ABC-2 write-up task-research.md
+  message_says 'the `research` step ended `needs-human`' 'with the sdlc-research skill' 'Which things should the card do?'
+  # At define, with its research task gone.
+  rm -rf "$rt"
+  restart_row ABC-2 research answered '' '' '' 'all of them'
+  restart_row ABC-2 research done define
+  restart_row ABC-2 define needs-human '' 'Which users?' 'managers | everyone'
+  (cd "$TMP" && "$E" task restart demo ABC-2 --in-tab) || fail "task restart --in-tab exited non-zero for a researched card at define"
+  started_fresh "$P/demo" ocnus-write-up opus xhigh ABC-2 write-up task-research.md
+  message_says 'the `define` step ended `needs-human`' 'with the sdlc-define skill' 'Which users?'
+  # Once approved, its research is over: the write-up's first message, which
+  # goes straight on to task start.
+  restart_row ABC-2 breakdown done start
+  (cd "$TMP" && "$E" task restart demo ABC-2 --in-tab) || fail "task restart --in-tab exited non-zero for an approved researched card"
+  started_fresh "$P/demo" ocnus-write-up opus xhigh ABC-2 write-up task-new.md
+  message_says 'the `breakdown` step ended `done`' 'Its `next` is `start`' 'go straight on to it'
 }
 
 # The fresh session is the card's newest session of its phase, so `task

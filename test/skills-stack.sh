@@ -174,6 +174,83 @@ case_pr_takes_a_change_below_that_conflicts() {
     fail "ocnus's watch does not send the message the skills take up for a change below that conflicts"
 }
 
+# A stacked slice may reach its pr step before the slice below has opened
+# its pull request. Before it pushes anything, and before section 1, sdlc-pr
+# reads the pull request below from `ocnus pr check`'s line for each stacked
+# repo and its state from `ocnus pr view`: open or merged, it goes straight
+# on, recording nothing; not there yet, or closed, it pushes nothing, opens
+# nothing and records the wait, pr waiting with a summary, which is no
+# question, then ends its turn asking nothing. Once ocnus's watch says the
+# pull request below is open, it records that first, as the answer, and
+# runs the step from the top. The build prompt says what the status is, and
+# the message it takes up is the one stack.sh sends.
+case_pr_waits_for_the_pull_request_below() {
+  local skill=$REPO/skills/sdlc-pr/SKILL.md first section bullet want
+  first=$(awk '/^## / { if (on) exit; on = 1 } on' "$skill")
+  case $first in
+    *'8. Run `ocnus task stack <space> <card ID>`.'*'Then, still before section 1, check the pull request of the slice below'*'push nothing, in any repo, and record the wait it gives'*) ;;
+    *) fail "sdlc-pr does not check the pull request below before it pushes anything" ;;
+  esac
+  section=$(pr_section 9)
+  bullet=$(awk '/^- \*\*/ { on = 0 } /^- \*\*Wait for the pull request below\.\*\*/ { on = 1 } on' <<< "$section")
+  [ -n "$bullet" ] || { fail "sdlc-pr's section 9 does not say to wait for the pull request below"; return; }
+  for want in 'once `task restack` has run, and before section 1, run `ocnus pr check <space> <card ID>`' \
+      '`stacked on <the base task stack names>:`' '`no pull request yet`' \
+      '`no pull request to wait for` where the slice below has no commits of its own on that branch, and so opens no pull request from it: such a repo counts for nothing here.' \
+      '`ocnus pr view <its link> --json`' 'once the pull request below is open, or once the slice below has merged' \
+      'When each is `open` or `merged`, go straight on to section 1, and record nothing for it.' \
+      "or its pull request's state is \`closed\`, push nothing, in any repo, open no pull request, and record the wait" \
+      'It is no question to the human' 'step: pr' 'status: waiting' 'summary: <' \
+      'Then end your turn, asking nothing.' 'run this step again from the top then'; do
+    case $bullet in *"$want"*) ;; *) fail "sdlc-pr's wait for the pull request below does not say: $want" ;; esac
+  done
+  case $bullet in *'question:'* | *'options:'*) fail "sdlc-pr's wait asks the human something: $bullet" ;; esac
+  grep -qF -- "| A message from \`ocnus-merges\` says the pull request of the slice below is open or has merged, or that the slice below has merged, while this step waits for it | Record it first, as the answer: \`open below, seen by ocnus's watch, <its link, or the slice below>\`. Then run this step again from the top" "$skill" ||
+    fail "sdlc-pr's 'If something goes wrong' has no row for the pull request below once it is open"
+  grep -qF -- '- `waiting`: only the sdlc-pr skill records it' "$REPO/prompts/task-build.md" ||
+    fail "the task-build prompt does not say what a waiting hand-off is"
+  grep -qF 'msg="$msg Run the pr step from the top, as sdlc-pr says."' "$REPO/cli/lib/stack.sh" ||
+    fail "ocnus's watch does not send the message sdlc-pr takes up once the pull request below is open"
+}
+
+# A slice below that has failed, or has no task on this machine, may never
+# open its pull request, so a stacked slice's pr step asks the human what to
+# do instead of waiting. sdlc-pr's section 9 says so where it waits, and
+# points at two rows of If something goes wrong: one for the wait `task
+# handoff` refuses, which pushes nothing and asks as needs-human, naming the
+# slice below and which of the two it is, but asks whether to rebuild or to
+# cancel where a pull request below is closed; and one for ocnus's watch's
+# message once the slice waits, which it records first as the answer, then
+# asks the same. The build prompt's waiting bullet sends the agent to it,
+# and the refusal and the message are the ones handoff.sh and stack.sh give.
+case_pr_asks_when_the_slice_below_cannot_open_its_pull_request() {
+  local skill=$REPO/skills/sdlc-pr/SKILL.md bullet want row
+  bullet=$(awk '/^- \*\*/ { on = 0 } /^- \*\*Wait for the pull request below\.\*\*/ { on = 1 } on' <<< "$(pr_section 9)")
+  for want in 'When the slice below can no longer open its pull request, because its latest hand-off is `failed` or it has no task on this machine, there is nothing to wait for' \
+      '`task handoff` refuses the wait, or ocnus'"'"'s watch tells you once you wait' \
+      'ask the human what to do instead, as the two rows for it in **If something goes wrong** say.'; do
+    case $bullet in *"$want"*) ;; *) fail "sdlc-pr's wait for the pull request below does not say: $want" ;; esac
+  done
+  row=$(grep -F -- '| `ocnus task handoff` refuses the wait, saying that the slice below has failed or has no task on this machine, so its pull request may never open | ' "$skill" || true)
+  [ -n "$row" ] || { fail "sdlc-pr's 'If something goes wrong' has no row for the wait task handoff refuses"; return; }
+  for want in 'Push nothing, in any repo, and record no wait.' \
+      'When a pull request below is `closed`, ask the human instead whether to rebuild the slice or to cancel it, as the build phase'"'"'s first message says.' \
+      'ask the human what to do, as `needs-human`, naming the slice below and which of the two it is' \
+      '`question: <the slice below>, the slice below, <has failed, or has no task on this machine>, so its pull request may never open. What should I do?`' \
+      'with the options `run this step again once <the slice below> can open its pull request` and `stop here`.' \
+      'run this step again from the top, from **Before you push anything**, or hand off as `failed`, as they said'; do
+    case $row in *"$want"*) ;; *) fail "sdlc-pr's row for the refused wait does not say: $want" ;; esac
+  done
+  grep -qF -- "| A message from \`ocnus-merges\` says the slice below has failed or has no task on this machine, so its pull request may never open, while this step waits for it | Record it first, as the answer: \`failed below, seen by ocnus's watch, <the slice below>\`, or \`no task below, seen by ocnus's watch, <the slice below>\`. Then ask the human what to do, as for a wait \`ocnus task handoff\` refuses. Start no watch |" "$skill" ||
+    fail "sdlc-pr's 'If something goes wrong' has no row for the watch's message that the slice below cannot open its pull request"
+  grep -qF -- 'When the message says instead that the slice below has failed or has no task on this machine, so that its pull request may never open, record it the same way, then ask me what to do, as that skill says.' "$REPO/prompts/task-build.md" ||
+    fail "the task-build prompt's waiting bullet does not send the agent to ask the human when the slice below cannot open its pull request"
+  grep -qF 'so its pull request may never open. Ask the human what to do instead, as sdlc-pr says.' "$REPO/cli/lib/handoff.sh" ||
+    fail "task handoff's refusal of the wait does not say to ask the human as sdlc-pr says"
+  grep -qF 'so its $FORGE_PULL may never open. Ask the human what to do, as sdlc-pr says."' "$REPO/cli/lib/stack.sh" ||
+    fail "ocnus's watch does not send the message sdlc-pr takes up when the slice below cannot open its pull request"
+}
+
 # Where the repo lets GitHub stack pull requests, ocnus's watch puts a
 # stacked slice's pull request in a stack on GitHub with the slice below's,
 # and GitHub moves it into the default branch once that has merged. The

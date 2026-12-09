@@ -30,7 +30,7 @@ ocnus orchestrate --dashboard [--new | --close <chat> | --show <chat>] [--json]
 - **What it is told.**
   It starts with no first message, and with `prompts/orchestrate.md` added to its system prompt (`--append-system-prompt=`), with the space's name, its repos and their paths, and its teams filled in.
   It may read each of the space's repos that is on this machine (`--add-dir=`), and has none of Claude Code's tools that change files (`--disallowedTools=Edit,Write,NotebookEdit`).
-  Unlike a Brainstorm chat, it may run `ocnus task close`, `ocnus task resume`, `ocnus task restart` and `ocnus task answer`.
+  Unlike a Brainstorm chat, it may run `ocnus task close`, `ocnus task resume`, `ocnus task restart`, `ocnus task answer` and `ocnus task shells`.
   It may run `ocnus task handover` too, when you ask it to hand a card over, as below.
   It starts with none of `CLAUDE_CODE_AGENT`, `OCNUS_CARD` and `OCNUS_SPACE` in its environment, however it was started, since `task answer` answers nothing from an agent ocnus started, which those name.
   It runs on your own model and effort, and follows the billing setting, as a Brainstorm chat does.
@@ -40,6 +40,7 @@ ocnus orchestrate --dashboard [--new | --close <chat> | --show <chat>] [--json]
   It tells you what each card needs from you.
   For each card it names, it says too what it would do to unblock it, with the command it would run, and asks you whether to do it, so that you need not name the action yourself.
   It offers to resume a parked card with `ocnus task resume <space> <card>`, to answer a waiting agent with `ocnus task answer <space> <card> <question> <answer>` and the answer it names, the agent's own first option unless what it has read says another fits better, to restart a session that is out of date or stopped without handing off with `ocnus task restart <space> <card>`, or to put a session away with `ocnus task close <space> <card> --detach`.
+  For a card whose agent is still working 10 minutes after it asked, it first runs `ocnus task shells <space> <card>`, which lists the Bash shells the agent has running and says whether its turn has ended, and when that lists one while the turn has ended, or while that is not known, it says that a leftover background shell holds the card, with the shell's command, and offers to end it with `ocnus task shells <space> <card> --end <pid>` (see [Tasks: `task shells`](task-shells.md)).
   When none of these would clear what holds a card, it says so, and what the card needs from you.
   A plain yes runs every offer of the message it answers, and a yes that names cards, such as `yes to ABC-122`, runs only theirs, each with the command below, and it tells you what each command printed.
   Anything else runs nothing.
@@ -59,6 +60,8 @@ ocnus orchestrate --dashboard [--new | --close <chat> | --show <chat>] [--json]
   It restarts a card's session fresh with `ocnus task restart <space> <card>`, the command the card list names for a card whose agent is out of date, which waits for the agent's turn to end, however long that takes, then starts a fresh session in the card's tab, on the profile its phase has now, that carries the card on from its latest hand-off (see [Tasks: `task restart`](task-restart.md)).
   Since that wait can be long, it runs the command in the background, so that the chat is not held while it waits, tells you it waits for the agent's turn, and tells you what it printed once it has ended.
   It answers a waiting agent with `ocnus task answer <space> <card> <question> <answer>`, the question's id read from `ocnus task asks <space>` there and then, and the answer one of its options or your own words (see [Tasks: `task answer`](task-answer.md)).
+  It ends a shell a card's agent left running with `ocnus task shells <space> <card> --end <pid>`, the pid read from `ocnus task shells <space> <card>` there and then, which ends that shell and what runs under it, and no other process, and never ends a process another way.
+  Once it has ended, the card goes on as for any agent whose turn has ended: a card that waits on you is parked, and its merge is recorded once its pull requests have merged.
   It tells you what the command printed, and when one fails, what it said, and tries no other way.
 - **It asks you first before what can't be undone.**
   Before `ocnus task answer` with `merge`, which merges the card's open pull requests, and before `ocnus task close` with `--task`, which throws away the card's task with the work in it, it asks you in the chat, every time, even when you have just told it to, naming the card and what it merges or throws away.

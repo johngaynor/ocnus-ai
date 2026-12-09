@@ -446,6 +446,50 @@ case_log_shows_an_agent_that_stopped() {
   out=$("$E" task log demo ABC-122 --json); j_is .agent.state stopped
 }
 
+# An agent whose question the human dismissed, with Something else / dismiss
+# in Needs you (ASK_DISMISS, in asks.sh), records that as its answer and then
+# waits for them in its chat, its turn over. So with that answer the latest
+# hand-off, an agent idle or done has the state dismissed, not stopped, and
+# its label says why it waits, in the plain list, in the JSON and on the
+# card's own now: line. The answer counts in any case and with spaces around
+# it. A working agent has none, as once the human types; a closed tab is an
+# agent not running, as for any step under way; and any other answer, or a
+# later hand-off, is as it was. Before this change it showed as stopped.
+case_log_shows_an_agent_whose_question_was_dismissed() {
+  planning
+  stub_hc_status
+  herdr_tabs ABC-122:t1
+  put 2026-01-01T10:02:00Z plan needs-human
+  put 2026-01-01T10:04:00Z plan answered '' 'Something else / dismiss'
+  local state label='question dismissed: waiting on you in its chat'
+  for state in done idle; do
+    hc_term t1 "$state"
+    out=$("$E" task log demo) || fail "task log exited non-zero"
+    log_has "^ABC-122 +$label +for 2m [0-5][0-9]s, tokens not recorded\$"
+    out=$("$E" task log demo ABC-122 --json) || fail "task log --json exited non-zero"
+    j_is .agent.state dismissed; j_is .agent.kind null; j_is .agent.tab ABC-122; j_is .agent.label "$label"
+    out=$("$E" task log demo ABC-122) || fail "the card's task log exited non-zero"
+    grep -Eq "^    now: $label, for 2m [0-5][0-9]s\$" <<<"$(tail -n 1 <<<"$out")" ||
+      fail "the card's log does not end with now: and its label: $out"
+  done
+  put 2026-01-01T10:05:00Z plan needs-human
+  put 2026-01-01T10:06:00Z plan answered '' '  something ELSE / Dismiss '
+  out=$("$E" task log demo ABC-122 --json); j_is .agent.state dismissed
+  hc_term t1 working
+  out=$("$E" task log demo ABC-122 --json); j_is .agent null
+  herdr_tabs 1:t5
+  out=$("$E" task log demo ABC-122 --json); j_is .agent.state 'not running'
+  herdr_tabs ABC-122:t1
+  hc_term t1 idle
+  for state in 'Something else' 'Something else / dismiss, then show them'; do
+    put 2026-01-01T10:07:00Z plan answered '' "$state"
+    out=$("$E" task log demo ABC-122 --json); j_is .agent.state stopped
+  done
+  put 2026-01-01T10:08:00Z plan answered '' 'Something else / dismiss'
+  put 2026-01-01T10:09:00Z plan done breakdown
+  out=$("$E" task log demo ABC-122 --json); j_is .agent.state stopped
+}
+
 # A card still waiting on its agent's question, whose tab has read as
 # working for 10 minutes since the agent asked, is busy, whatever keeps it
 # so, as when the turn that asked never ends: the log says so in place of

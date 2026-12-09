@@ -21,9 +21,8 @@ The human reads the short sections to approve the card, and the build step build
 
 1. Get the card. If you weren't given a card ID, ask for one.
 2. Read the card with `ocnus linear read <card ID>`: title, description, labels and comments.
-3. If the card is typed `research`, it asks a question instead of a change, and has no write-up: do as the row for it in If something goes wrong says.
-4. If the card has a Specification, a Plan or a Breakdown already, it was written up before, and the quick path is for a card that has none: do as the row for it in If something goes wrong says.
-5. Read the space's `SPACE.md` (the space's `CLAUDE.md` links to it), to know the space's repos and what each one owns. Then read the code only as far as the quick tests and the Plan need: the file the change is in, the guidance above it, such as the repo's `CLAUDE.md`, and the tests that cover it.
+3. If the card has a Specification, a Plan or a Breakdown already, it was written up before, and the quick path is for a card that has none: do as the row for it in If something goes wrong says.
+4. Read the space's `SPACE.md` (the space's `CLAUDE.md` links to it), to know the space's repos and what each one owns. Then read the code only as far as the quick tests and the Plan need: the file the change is in, the guidance above it, such as the repo's `CLAUDE.md`, and the tests that cover it.
 
 ## 1. Apply the quick tests
 
@@ -231,7 +230,6 @@ EOF
 | `ocnus linear section` says the text above the section changed | Put it back from what you read at the start of this run, with the Linear tools, and tell the human |
 | The collapsed section shows as plain `>>>` text | Leave the content as it is and tell the human. Don't keep reformatting it |
 | `ocnus linear type` says the label it needs doesn't exist | Don't create it. Write the two sections, and tell the human which label is missing when you ask them: `ocnus task start` names the branch from the type |
-| The card is typed `research` | Change nothing, its type included, and hand off as `failed`. A research card asks a question, which the `sdlc-research` skill answers, and has no write-up, so it takes no quick path. Say in `reason` to close this tab and start the card again with `ocnus task new <space> <card ID>`, without `--quick`: once a quick step has run, `task new` sets the card's `quick` label aside until the card's task starts, so it starts the research agent |
 | The card has a Specification, a Plan or a Breakdown already | Change nothing, and hand off as `failed`. Say in `reason` to close this tab and start the card again with `ocnus task new <space> <card ID>`, without `--quick`: once a quick step has run, `task new` sets the card's `quick` label aside until the card's task starts, so it gives the full write-up, which asks before it revises a section that is there |
 | `ocnus task handoff` refuses the approval, `next: start` | The human's answer was not recorded right before it. Record their answer as the handoff block section says, then the approval again. When they have not approved the card, ask them, as section 5 says |
 | The human's answer isn't a clear yes | Treat it as a change request. Ask what they want changed, then ask for approval again |

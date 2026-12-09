@@ -12,9 +12,9 @@
 #
 # A card is handed over in its write-up phase or in its build phase, until
 # it ends, while its pull requests wait on their merge too. A write-up card
-# has no branch and no task. A research card's task is a worktree of each
-# repo on no branch, which its agent runs code in and which is thrown away
-# once the card closes, so that nothing in it has to travel. A card in its
+# has no branch and no task. A researched card's research task, until the
+# card is approved, is a worktree of each repo on no branch, which its
+# research step runs code in, so that nothing in it has to travel. A card in its
 # build phase has its work in its task's worktrees, on its branch, and the
 # commits origin lacks go to origin under refs/ocnus/wip/<branch>, never
 # under the branch's own name: the pr step, `task_bases`, `discard_task`,
@@ -52,9 +52,10 @@
 # watch, which wakes no agent for the card's pull requests and records no
 # merge of them, `task asks` and `task answer`, parking, `task resume` and `task
 # restart`, and the chain all leave the card alone, and `task log` shows it
-# handed over. Last, it throws the card's task away. A research card's goes
-# as `task close` throws it away once a research card ends (throw_task_away,
-# in finish.sh): what the agent's runs left there is not kept. A build
+# handed over. Last, it throws the card's task away. A researched card's
+# research task goes as `task close` throws it away once such a card is
+# closed (throw_task_away, in finish.sh): what the agent's runs left there
+# is not kept. A build
 # card's goes once origin has its work (handover_throw, in finish.sh): its
 # worktrees, its branch in each repo and its folder. A task it cannot throw
 # away, such as one with a worktree put on another branch, is left as it is,
@@ -70,7 +71,14 @@
 # `task pickup <space> <card>` reads the attachment, and refuses a card that
 # has none, which was never handed over, one that has ended, and one another
 # machine holds and has not released, naming that machine and when it last
-# wrote the attachment. With --take, it takes such a card all the same, as
+# wrote the attachment. Of a card that comes from another machine, it
+# refuses two more that the machine could not carry whole, as the
+# attachment its last hand-off there wrote says (holder_sync, in
+# linear-holder.sh): a slice in a stack of slices, which the attachment's
+# stack names, since this machine would have no record of the stack, and a
+# card in its build phase whose attachment names none of its task's repos,
+# since no hand-off there could push its commits to origin, which its task
+# would be made from here. With --take, it takes such a card all the same, as
 # from a machine that is lost, saying what stays there: each hand-off on
 # that machine wrote the attachment, with the card's whole log, and pushed a
 # build card's commits to the wip refs (holder_sync, in linear-holder.sh), so
@@ -89,23 +97,23 @@
 # card's newest write-up session, whose first message carries the card on
 # from its newest hand-off (restart.sh).
 #
-# A research card, whose log's latest new row names research next, as `task
-# new` recorded it, gets its task made again, as `task new` makes it: a
-# worktree of each of the space's repos, detached at origin's default
-# branch, in a folder named after the card and its title in Linear. All of
-# it is checked, and the repos fetched, before Linear is written, and the
-# task is made before the card is held, so that a pickup that stops before
-# the card's hand-offs are here removes it again (task_make). Its tab opens
-# in the task, as `task new` opens it, and runs `ocnus task restart <space>
-# <card> --in-tab=research --picked-up=<the machine it came from>`, on the
-# research profile.
+# A researched card, whose log's latest new row names research next, as
+# `task new` recorded it, gets its research task made again, as `task new`
+# makes it: a worktree of each of the space's repos, detached at origin's
+# default branch, in a folder named after the card and its title in Linear.
+# All of it is checked, and the repos fetched, before Linear is written, and
+# the task is made before the card is held, so that a pickup that stops
+# before the card's hand-offs are here removes it again (task_make). Its tab
+# opens in the space's folder, as `task new` opens it, and runs `ocnus task
+# restart <space> <card> --in-tab=research --picked-up=<the machine it came
+# from>`, on the write-up profile, with the research step's first message.
 #
 # A card in its build phase, whose attachment names the repos of its task,
 # gets its task made again on its branch, as `task start` makes it, in a
 # folder named after the branch: a worktree of each repo from the commit
 # the handover pushed to refs/ocnus/wip/<branch>, fetched from origin, or
 # from the default branch for a repo with nothing pushed. It is checked,
-# and made, before Linear is written, as a research card's is, and the wip
+# and made, before Linear is written, as a researched card's is, and the wip
 # refs are deleted from origin only once the card is held here and its
 # hand-offs are imported, so that a pickup that stops before then leaves
 # the work on origin. A wip ref moved or deleted by hand since is left
@@ -133,7 +141,8 @@
 #
 # The agent's conversation does not travel: the new machine starts a new
 # Claude Code session, which reads the card and its hand-offs. Nor does a
-# research card's task: what it held stays behind and is thrown away. A
+# researched card's research task: what it held stays behind and is thrown
+# away. A
 # build card's commits travel, but nothing in its worktrees that is not
 # committed: handover refuses a change or an untracked file, and an ignored
 # file stays behind.
@@ -667,7 +676,7 @@ task_handover() {
   # The session goes as task close puts it away, in the foreground: it waits
   # for the agent's turn to end and never kills an agent. In a subshell,
   # since task close stops with die when it leaves the tab open. With
-  # --write-up, it is the one in the tab named after the card, a research
+  # --write-up, it is the one in the tab named after the card, a researched
   # card's too (close_kind); without it, a build card's is the one in the
   # task's tab.
   if [ "$kind" = build ]; then
@@ -746,11 +755,11 @@ task_handover() {
       '' '' '' '' '' '' '' '' '' >/dev/null; } ||
     die "$card is released in Linear, but its handover could not be recorded in $STORE, so this machine still has it as its own. Don't go on with it here: pick it up on the other machine, or here, with: ocnus task pickup $name $card"
   say "Handed over $card: Linear has it released by $me, with its $(printf '%s' "$log" | jq length 2>/dev/null || echo '') hand-offs, at $step $status${next:+, then $next}"
-  # A research card's task holds nothing that travels: the machine that
-  # picks the card up makes it again. It is thrown away as task close throws
-  # it away once a research card ends, or left as it is, saying why, when a
-  # worktree in it is not as task new made it. The card is handed over by
-  # now either way.
+  # A researched card's research task holds nothing that travels: the
+  # machine that picks the card up makes it again. It is thrown away as task
+  # close throws it away once such a card is closed, or left as it is,
+  # saying why, when a worktree in it is not as task new made it. The card
+  # is handed over by now either way.
   if [ "$kind" = research ] && ! throw_task_away "$dir" "$card"; then
     say "  note      $card is handed over all the same, and its research task here was left as said above. Look at what is there, then remove it yourself (see guide/tasks/research-cards.md). Until then, picking $card up on this machine again stops at it."
   fi
@@ -764,7 +773,7 @@ task_handover() {
 }
 
 # Pick a card up from the machine that handed it over: read the attachment,
-# make a research or build card's task again, write the attachment as held
+# make a researched or build card's task again, write the attachment as held
 # by this machine and read it back, add the rows of the log this machine
 # does not have, delete a build card's wip refs from origin, and open the
 # card's tab with a fresh agent. A card approved whose build phase has not
@@ -774,7 +783,7 @@ task_pickup() {
   local name='' card='' take=0 a dir me meta from released took at log back n=0 held
   local kind='' task='' tdir='' folder='' tab='' repo='' repos=() sep=$'\x1f' wips='[]' branch='' i=0 got=''
   local rname='' rbranch='' rwip='' rhead='' ron='' path='' found='' names=() wipped=() heads=() ons=() gone=() keep=() onany=0 out='' rc=0
-  local astep='' astatus='' anext=''
+  local stack='' astep='' astatus='' anext=''
   for a in "$@"; do
     case $a in
       --take) take=1 ;;
@@ -821,6 +830,32 @@ task_pickup() {
   # Nor is a card that has ended, which no machine goes on with.
   [ "$(printf '%s' "$meta" | jq -r '.status + " " + (.next // "")' 2>/dev/null)" != 'done merged' ] ||
     die "$card has ended: its work has merged, or it was closed, so there is nothing to pick up (see its hand-offs on $from). Nothing was changed."
+  wips=$(printf '%s' "$meta" | jq -c '.repos // [] | if type == "array" then . else error("not a list") end' 2>/dev/null) ||
+    die "$card's attachment in Linear holds repos ocnus cannot read. Look at $card in Linear. Nothing was changed."
+  # The card's newest hand-off, as the attachment names it.
+  IFS=$sep read -r astep astatus anext <<< "$(printf '%s' "$meta" |
+    jq -r '[.step, .status, .next] | map(. // "" | tostring) | join("\u001f")' 2>/dev/null)"
+  # A card that comes from another machine, held there or released, is
+  # refused as one that machine could not carry whole, as the attachment its
+  # last hand-off there wrote says (holder_sync, in linear-holder.sh). One
+  # this machine holds is left to the checks below.
+  if [ "$released" = true ] || [ "$from" != "$me" ]; then
+    # A slice in a stack of slices, as task handover refuses one: this
+    # machine has no record of the stack, so its watch would never bring the
+    # slice up to date, nor task stack show it.
+    stack=$(printf '%s' "$meta" | jq -r '.stack // "" | if type == "string" then . else tojson end' 2>/dev/null) || stack=''
+    [ -z "$stack" ] ||
+      die "$card is in a stack of slices on $from, as its last hand-off there wrote in Linear at $took: $stack Nor does task pickup take a slice in a stack of slices, for now: this machine has no record of the stack, so neither ocnus's watch nor task stack here would know of it. $card stays on $from. Nothing was changed."
+    # A card in its build phase whose attachment names none of its task's
+    # repos, as when no hand-off there could push its commits, has nothing
+    # its task could be made from here, and is no write-up card. A card
+    # approved whose build phase has not started (approved_unstarted) has no
+    # task yet, and is held here with no tab, below.
+    if [ "$wips" = '[]' ] && [ -n "$astep" ] && ! write_up_step "$astep" &&
+        ! approved_unstarted "$astep" "$astatus" "$anext"; then
+      die "$card is in its build phase, at $astep $astatus${anext:+, then $anext}, but its attachment in Linear names none of its task's repos: its commits never reached origin, since no hand-off on $from could push them there (each hand-off's note on $from says why), so its task cannot be made here. $card stays on $from: once $from is back, hand it over there with: ocnus task handover <space> $card. Nothing was changed."
+    fi
+  fi
   if [ "$released" != true ] && [ "$from" != "$me" ]; then
     [ "$take" = 1 ] ||
       die "$card is held by $from, which has not released it: Linear has it as $from wrote it at $took. Hand it over there first, with: ocnus task handover <space> $card. Or, should $from be lost, take it from there with: ocnus task pickup $name $card --take. Nothing was changed."
@@ -843,23 +878,26 @@ task_pickup() {
   # as one taken from a machine that is lost once it approved it, has no
   # task to make and no agent to start: it is held here with its hand-offs,
   # and no tab opens, so that task start, or the chain here, starts it as it
-  # starts any card this machine holds. Its log may be empty, as the
+  # starts any card this machine holds, a researched card among them, whose
+  # research task went at the approval. Its log may be empty, as the
   # approval leaves a sub-issue's (holder_approve, in linear-holder.sh).
   # Else a card in its build phase, whose attachment names the repos of its
-  # task, as its handover wrote them: a write-up or research card's names
-  # none. Else a research card, whose latest start, the new row task new
-  # recorded, names research next, as close_kind reads it once the log is
-  # here, since a build card's latest start names define or quick.
-  wips=$(printf '%s' "$meta" | jq -c '.repos // [] | if type == "array" then . else error("not a list") end' 2>/dev/null) ||
-    die "$card's attachment in Linear holds repos ocnus cannot read. Look at $card in Linear. Nothing was changed."
-  IFS=$sep read -r astep astatus anext <<< "$(printf '%s' "$meta" |
-    jq -r '[.step, .status, .next] | map(. // "" | tostring) | join("\u001f")' 2>/dev/null)"
+  # task, as its handover wrote them: a write-up or researched card's names
+  # none. Else a researched card, whose latest start, the new row task new
+  # recorded, names research next, until its approval, breakdown done with
+  # start next, as close_kind reads it once the log is here, since a build
+  # card's latest start names define or quick. A researched card approved
+  # is never given a research task again, which would stop task start at
+  # the name it makes the card's task under.
   if approved_unstarted "$astep" "$astatus" "$anext"; then
     kind=approved
   elif [ "$wips" != '[]' ]; then
     kind=build
   else
-    kind=$(printf '%s' "$log" | jq -r '[.[] | select(.step == "new")] | last | .next // ""' 2>/dev/null) || kind=''
+    kind=$(printf '%s' "$log" | jq -r '([to_entries[] | select(.value.step == "new")] | last) as $n
+      | if $n == null then ""
+        elif any(.[$n.key + 1:][]; .step == "breakdown" and .status == "done" and .next == "start") then "approved"
+        else $n.value.next // "" end' 2>/dev/null) || kind=''
     [ "$kind" = research ] || kind=write-up
   fi
   # A build card's task is made again on its branch, as task start makes it,
@@ -869,7 +907,7 @@ task_pickup() {
   # card waits on its merge, starts from origin's branch, or from the commit
   # pushed on top of it, and its branch tracks origin's. All of it is
   # checked, and the commits fetched, before anything is made, and the task
-  # is made before the card is held, as a research card's is.
+  # is made before the card is held, as a researched card's is.
   if [ "$kind" = build ]; then
     while IFS=$sep read -r rname rbranch rwip rhead ron; do
       case $rname in
@@ -1006,7 +1044,7 @@ task_pickup() {
     # task is named after the card and its title in Linear.
     task_folders "$dir" "$card" any
     [ "${#TASK_FOLDERS[@]}" = 0 ] ||
-      die "$card has a task here already, at ${TASK_FOLDERS[0]}, and a research card picked up gets a new one, made from the default branches. Look at what is there, then remove it yourself (see guide/tasks/research-cards.md), and run this again. Nothing was changed."
+      die "$card has a task here already, at ${TASK_FOLDERS[0]}, and a researched card picked up gets a new research task, made from the default branches. Look at what is there, then remove it yourself (see guide/tasks/research-cards.md), and run this again. Nothing was changed."
     while IFS= read -r repo; do repos+=("$repo"); done < <(space_repos "$dir")
     for repo in ${repos[@]+"${repos[@]}"}; do
       is_repo "$repo" || die "$repo is missing or is not a git repo (see: ocnus status). Nothing was changed."
@@ -1040,8 +1078,8 @@ task_pickup() {
 
   log_import "$name" "$card" "$log" "$me" >/dev/null ||
     die "$card is held by $me in Linear now, but its hand-offs could not be added to $STORE, and no tab was opened${tdir:+, and the task made for it was removed}. Run this again."
-  # The card is here now, so a research or build card's task stays, whatever
-  # comes next.
+  # The card is here now, so a researched or build card's task stays,
+  # whatever comes next.
   if [ -n "$tdir" ]; then
     UNDO_DIR=''
     trap - EXIT INT TERM
@@ -1071,23 +1109,23 @@ task_pickup() {
   fi
 
   # The tab, as task new opens it, with a fresh agent that carries the card
-  # on from its newest hand-off: in the space's folder, or a research or
+  # on from its newest hand-off: in the space's folder, a researched card's
+  # too, whose research step works in its task by the task's path, or a
   # build card's in its task, in the worktree with one repo, and in the
-  # task's folder above them otherwise. A build card's is named after the
-  # task's folder, as task start names it.
+  # task's folder above them otherwise, named after the task's folder, as
+  # task start names it.
   folder=$dir tab=$card
-  if [ "$kind" != write-up ]; then
-    folder=$tdir
+  if [ "$kind" = build ]; then
+    folder=$tdir tab=${tdir##*/}
     [ "${#repos[@]}" -ne 1 ] || folder=$tdir/${repos[0]##*/}
   fi
-  [ "$kind" != build ] || tab=${tdir##*/}
   sync_links "$dir"
   trust_space "$name"
   open_agent_tab "$name" "$dir" "$folder" "$tab" "$card" '' \
     "$REPO/cli/ocnus" task restart "$name" "$card" "--in-tab=$kind" "--picked-up=$from" ||
     die "$AGENT_ERROR $card is held by $me now, with its hand-offs here${tdir:+, and its task in $tdir}. To start its agent in a terminal of your own, run there: ocnus task restart $name $card --in-tab=$kind --picked-up=$from"
-  # A worktree takes the trust of its repo's checkout, as in task new.
-  [ "$kind" = write-up ] || [ "${#repos[@]}" -ne 1 ] || repo_trust_note "${repos[0]}"
+  # A worktree takes the trust of its repo's checkout, as in task start.
+  [ "$kind" != build ] || [ "${#repos[@]}" -ne 1 ] || repo_trust_note "${repos[0]}"
   host_wake
   merges_wake
   if [ "$AGENT_IN_APP" = 1 ]; then

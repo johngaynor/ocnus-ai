@@ -6,12 +6,12 @@ Each also gets Linear's MCP server alone, from [agents/linear-mcp.json](../../ag
 Claude Code asks once to sign in to Linear as `linear-server` on a machine where it is not signed in under that name.
 Both start `claude` without `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN`, even when your shell profile or the terminal you run them from exports them, so the agent runs on the Claude subscription you signed in to with `/login`, not on the API, unless you switch every agent to an Anthropic API key you save for ocnus, with `ocnus billing api` (see [Setting up a machine: billing](billing.md)).
 See [herdr/guide/ocnuss-variables.md](../../herdr/guide/ocnuss-variables.md).
-For a research card, `task new` starts the agent with a third phase profile, `ocnus-research`, which has no `Edit` or `Write` tool and can search and read the web (see [Tasks: research cards](../tasks/research-cards.md)).
+A card researched before its write-up runs on `ocnus-write-up` too, from its research step on, which can search and read the web and has no `Edit` or `Write` tool (see [Tasks: research before the write-up](../tasks/research-cards.md)).
 `agents/` also holds the `ocnus-defects` subagent, which the review step starts each round for its defect pass (see [Tasks: the review step](../tasks/review-step.md)).
 `ocnus install` and `ocnus update` link it into Claude Code's agents folder on every machine, as they link the phase profiles, and `ocnus-build` may start it and no other subagent.
 It runs on Opus, as its source says, and is not one of the profiles you can set.
 
-Each of the five profiles you can set, `write-up`, `build`, `research` and the two dev profiles, runs on the model and effort you pick for it, kept in `~/.config/ocnus/settings.json` (`OCNUS_HOME` picks another `~/.config/ocnus`).
+Each of the four profiles you can set, `write-up`, `build` and the two dev profiles, runs on the model and effort you pick for it, kept in `~/.config/ocnus/settings.json` (`OCNUS_HOME` picks another `~/.config/ocnus`).
 It is not Herdr's `settings.json`, nor Claude Code's.
 
 ```sh
@@ -24,17 +24,18 @@ ocnus profile set write-up model sonnet  # change another
 |---|---|---|---|
 | `write-up` | phase profile | the agent `task new` starts, for the write-up phase | `--model=` and `--effort=` on its `claude` command |
 | `build` | phase profile | the agent `task build` starts, for the build phase | the same |
-| `research` | phase profile | the agent `task new` starts with `ocnus-research`, for a research card | the same |
 | `reviewer` | dev profile | the `ocnus-reviewer` subagent, for work on ocnus itself | written into its file in `~/.claude/agents` |
 | `verifier` | dev profile | the `ocnus-verifier` subagent, the same | the same |
 
 - **`install` makes the file**, with every profile on Opus at `xhigh` effort, and `update` makes it again when it is missing.
   Neither changes a file that is there, even one that is not valid settings.
+  A file made before the research profile went still names `research`, which is read past and left in the file, so every agent starts as it did.
 - **`profile ls` shows each profile's model and effort**, and what starts on it.
   `--json` prints them as one line for programs, with the models and efforts there are to choose from; the settings button reads it.
 - **`profile set` changes one value**, and the file then holds it.
-  It takes a model that is one of claude's aliases (`fable`, `opus`, `sonnet`, `haiku`) or a full model name like `claude-opus-5-5` or `claude-opus-5-5[1m]`, an effort of `low`, `medium`, `high`, `xhigh` or `max`, and one of the five profiles.
+  It takes a model that is one of claude's aliases (`fable`, `opus`, `sonnet`, `haiku`) or a full model name like `claude-opus-5-5` or `claude-opus-5-5[1m]`, an effort of `low`, `medium`, `high`, `xhigh` or `max`, and one of the four profiles.
   Anything else is refused, saying what it takes, and the file is left as it was.
+  `research` is refused too, saying that a researched card runs on `write-up`, which is the one to set for it.
   With no file yet, it makes one that names every profile.
 - **The next agent starts with it.**
   A change reaches the next `task new` or `task build`, not an agent that is already running.
