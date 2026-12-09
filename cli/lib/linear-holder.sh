@@ -215,9 +215,10 @@ log_import() {
 HOLDER_CARDS=20
 
 # The question that reads the attachments of several cards at once, by each
-# card's team and number, as stack_needs asks for them (stack.sh), and the
-# attachment by its URL among each card's. A card has one at its URL at
-# most, so one is asked for.
+# card's team and number, in a filter that names those cards alone
+# (CARDS_NAMED_DEF, in linear.sh), as stack_needs asks for them (stack.sh),
+# and the attachment by its URL among each card's. A card has one at its URL
+# at most, so one is asked for.
 HOLDER_READ_MANY='query($filter: IssueFilter, $first: Int, $urls: [String!]) {
   issues(first: $first, includeArchived: true, filter: $filter) {
     nodes { identifier attachments(first: 1, filter: {url: {in: $urls}}) { nodes { url metadata } } }
@@ -560,11 +561,8 @@ holder_read_many() {
   key=$(linear_saved_key) || exit 1
   n=$(jq length <<< "$ids" 2>/dev/null) || die "could not put the question about the cards' attachments together."
   while [ "$at" -lt "$n" ]; do
-    vars=$(jq -c --argjson at "$at" --argjson first "$HOLDER_CARDS" --arg url "$HOLDER_URL" '
-      .[$at:($at + $first)] | {first: length, urls: map($url + .),
-        filter: {or: (group_by(sub("-[0-9]+$"; ""))
-          | map({team: {key: {eq: (.[0] | sub("-[0-9]+$"; ""))}},
-                 number: {in: map(sub("^.*-"; "") | tonumber)}}))}}' <<< "$ids" 2>/dev/null) ||
+    vars=$(jq -c --argjson at "$at" --argjson first "$HOLDER_CARDS" --arg url "$HOLDER_URL" "$CARDS_NAMED_DEF"'
+      .[$at:($at + $first)] | {first: length, urls: map($url + .), filter: cards_named}' <<< "$ids" 2>/dev/null) ||
       die "could not put the question about the cards' attachments together."
     data=$(linear_ask "$key" "$HOLDER_READ_MANY" "$vars") || exit 1
     out=$(printf '%s' "$data" | jq -c --arg url "$HOLDER_URL" '

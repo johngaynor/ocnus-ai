@@ -121,7 +121,7 @@ case_task_merges_leaves_a_card_another_machine_took() {
   [ "$MERGES_CODE" = 0 ] || fail "the pass exited $MERGES_CODE: $MERGES_OUT"
   [ "$(curl_count)" = 1 ] || fail "did not ask Linear once: $(curl_calls)"
   [ "$(sent_body 1 | jq -c '.variables | [.first, .urls, .filter]')" = \
-    '[1,["https://ocnus.invalid/card/ABC-1"],{"or":[{"team":{"key":{"eq":"ABC"}},"number":{"in":[1]}}]}]' ] ||
+    '[1,["https://ocnus.invalid/card/ABC-1"],{"or":[{"and":[{"team":{"key":{"eq":"ABC"}}},{"number":{"in":[1]}}]}]}]' ] ||
     fail "did not ask for ABC-1's attachment by its team and number: $(sent_body 1)"
   if ! cost=$(sent_body 1 | question_cost 2>&1); then fail "could not count the question's cost: $cost"
   elif [ "$cost" -gt 10000 ]; then fail "the question costs $cost points, over Linear's cap"
@@ -158,6 +158,44 @@ case_task_merges_leaves_out_a_card_held_elsewhere_and_records_nothing() {
   merges --once
   [ "$(abc1_rows | grep -c '^pr done merged$')" = 1 ] ||
     fail "did not record the merge of a card whose run ended on mac-b: $(abc1_rows) $MERGES_OUT"
+}
+
+# The question about who holds the cards that wait gets the attachments of
+# exactly those cards, as Linear reads its filter, however many newer cards
+# their teams have: ABC-1 and XYZ-2 wait on their merges, and mac-b holds
+# both, and Linear keeps mac-b's attachment on 23 newer cards of ABC, among
+# them ABC-2, whose number is named for XYZ, and on XYZ-1, whose number is
+# named for ABC, none of which waits. The pass leaves both cards out as held
+# by mac-b, with a note, and asks GitHub nothing. What Linear answered holds
+# ABC-1 and XYZ-2 alone, and the question costs no more than Linear lets one
+# cost. Before this change each team's key and numbers were one item of the
+# filter's or, which Linear joins with or, so it answered with the newest 2
+# cards of both teams, and the pass watched both cards as held by no machine.
+case_task_merges_asks_linear_who_holds_exactly_the_cards_that_wait() {
+  merges_demo api web
+  local n cost
+  store_q "insert into handoffs (at, space, card, step, status, question, options)
+    values (strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-5 minutes'), 'demo', 'XYZ-2', 'pr', 'needs-human',
+      'Merge them.', 'merged | stop here');" >/dev/null
+  # No canned answers: the stand-in answers from the attachments it keeps.
+  rm -rf "$TMP/linear"
+  held_by_b ABC-1 XYZ-2 XYZ-1
+  for n in $(seq 2 24); do b_attachment > "$TMP/linear/attachment-ABC-$n.json"; done
+  both_merged
+  rm -f "$TMP/gh-calls.log" "$TMP/curl-calls.log"
+  merges --once
+  [ "$MERGES_CODE" = 0 ] || fail "the pass exited $MERGES_CODE: $MERGES_OUT"
+  [ "$(curl_count)" = 1 ] || fail "did not ask Linear once: $(curl_calls)"
+  [ "$(judged_cards 1)" = '["ABC-1","XYZ-2"]' ] ||
+    fail "Linear did not answer with ABC-1 and XYZ-2 alone: $(judged_cards 1) for $(sent_body 1 | jq -c .variables)"
+  if ! cost=$(sent_body 1 | question_cost 2>&1); then fail "could not count the question's cost: $cost"
+  elif [ "$cost" -gt 10000 ]; then fail "the question costs $cost points, over Linear's cap"
+  fi
+  [ "$(gh_count)" = 0 ] || fail "the pass asked GitHub about the cards mac-b holds: $(gh_calls)"
+  case $MERGES_OUT in *"$(held_says ABC-1)"*) ;; *) fail "the pass did not say mac-b holds ABC-1: $MERGES_OUT" ;; esac
+  case $MERGES_OUT in *"$(held_says XYZ-2)"*) ;; *) fail "the pass did not say mac-b holds XYZ-2: $MERGES_OUT" ;; esac
+  [ "$(abc1_rows | grep -c '^pr done merged$')" = 0 ] || fail "recorded the merge of a card mac-b holds: $(abc1_rows)"
+  task_whole 'a card mac-b holds'
 }
 
 # Fail unless ABC-1's task is gone, as `task finish` removes it: its folder,

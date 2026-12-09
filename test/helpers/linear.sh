@@ -31,7 +31,10 @@ key_given_to_curl() { sed -n 's/^header = "Authorization: \(.*\)"$/\1/p' "$TMP/c
 # server; with $TMP/linear/exit-from, it does that from the call it names on.
 # With $TMP/linear/hide-archived.jq, it leaves out of each answer what Linear
 # leaves out of it for the question in --data-binary's body
-# (linear_hides_archived).
+# (linear_hides_archived). With $TMP/linear/reads-filters.jq, it then keeps
+# in each answer's list of cards only those the question's $filter picks, as
+# Linear reads the filter, and keeps what it answered the Nth call in
+# $TMP/linear/judged-N.json (linear_reads_filters).
 stub_linear() {
   mkdir -p "$TMP/linear"
   cat > "$TMP/bin/curl" <<EOF
@@ -51,9 +54,16 @@ if [ -f "\$d/exit" ] || { [ -f "\$d/exit-from" ] && [ "\$n" -ge "\$(cat "\$d/exi
   exit "\$(cat "\$d/exit" 2>/dev/null || echo 6)"
 fi
 status=\$(cat "\$d/\$n.status" 2>/dev/null || cat "\$d/status" 2>/dev/null || echo 200)
+call=\$n
 while [ ! -f "\$d/\$n.json" ] && [ "\$n" -gt 1 ]; do n=\$((n - 1)); done
-if [ -f "\$d/\$n.json" ] && [ -f "\$d/hide-archived.jq" ] &&
-  shown=\$(jq -c --arg body "\$body" -f "\$d/hide-archived.jq" "\$d/\$n.json" 2>/dev/null); then
+if [ -f "\$d/\$n.json" ] && { [ -f "\$d/hide-archived.jq" ] || [ -f "\$d/reads-filters.jq" ]; }; then
+  shown=\$(cat "\$d/\$n.json")
+  for f in hide-archived reads-filters; do
+    if [ -f "\$d/\$f.jq" ] && next=\$(jq -c --arg body "\$body" -f "\$d/\$f.jq" <<< "\$shown" 2>/dev/null); then
+      shown=\$next
+    fi
+  done
+  [ ! -f "\$d/reads-filters.jq" ] || printf '%s\n' "\$shown" > "\$d/judged-\$call.json"
   printf '%s\n' "\$shown"
 else
   [ ! -f "\$d/\$n.json" ] || cat "\$d/\$n.json"
@@ -321,7 +331,11 @@ comments_sent() {
 # before, and a question about a card's
 # attachments with the metadata kept for that card, as attachment_answer
 # gives it, or with none, and one about several cards' attachments, as
-# ocnus's watch asks it, with each of those cards that has one kept. A question for a card, as `task pickup` asks it
+# ocnus's watch asks it, with each card that has one kept and that the
+# question's $filter picks, as Linear reads it (LINEAR_FILTER_DEF), newest
+# first, which is the highest number, up to the question's first. It keeps
+# what it answered such a question, the Nth call, in
+# $TMP/linear/judged-N.json. A question for a card, as `task pickup` asks it
 # for a research card's title, is answered with $TMP/linear/card.json, as
 # linear_holder_card leaves it, or with no such card. Both homes of a case
 # ask the same stand-in, so what one writes is what the other reads. A
@@ -330,7 +344,7 @@ comments_sent() {
 # counting from the case's first call, or from the last linear_afresh.
 stub_linear_holder() {
   mkdir -p "$TMP/linear"
-  { printf '#!/usr/bin/env bash\nT=%q\n' "$TMP"; cat <<'STUB'; } > "$TMP/bin/curl"
+  { printf '#!/usr/bin/env bash\nT=%q\nPICKS=%q\n' "$TMP" "$LINEAR_FILTER_DEF"; cat <<'STUB'; } > "$TMP/bin/curl"
 printf '%s\n' "$*" >> "$T/curl-calls.log"
 cat >> "$T/curl-stdin.log"
 body=''
@@ -348,12 +362,28 @@ fi
 card=$(printf '%s' "$body" | jq -r '.variables.input.issueId // .variables.card // ""')
 case $body in
   *'issues('*'attachments('*)
-    # The attachments of several cards at once, by each card's team and
-    # number, as ocnus's watch asks for them: each card kept, with its own.
-    for c in $(printf '%s' "$body" | jq -r '.variables.filter.or[] | .team.key.eq + "-" + (.number.in[] | tostring)'); do
-      [ ! -f "$T/linear/attachment-$c.json" ] || jq -c --arg card "$c" '{identifier: $card,
+    # The attachments of several cards at once, as ocnus's watch asks for
+    # them: of the cards kept, those the question's $filter picks, as Linear
+    # reads it, newest first, which is the highest number, up to its first.
+    pool=$(cd "$T/linear" && for f in attachment-*.json; do
+      [ -f "$f" ] || continue
+      f=${f#attachment-}
+      printf '%s\n' "${f%.json}"
+    done)
+    if ! kept=$(jq -Rrn --argjson body "$body" "$PICKS"'
+        [inputs | select(length > 0) | {identifier: .}]
+        | sort_by(.identifier | sub("^.*-"; "") | tonumber) | reverse
+        | [.[] | select(picks($body.variables.filter; false))]
+        | .[:($body.variables.first // length)] | .[].identifier' <<< "$pool" 2>&1); then
+      jq -cn --arg why "$kept" '{errors: [{message: $why}]}'
+      printf '\n200'
+      exit 0
+    fi
+    for c in $kept; do
+      jq -c --arg card "$c" '{identifier: $card,
         attachments: {nodes: [{url: ("https://ocnus.invalid/card/" + $card), metadata: .}]}}' "$T/linear/attachment-$c.json"
-    done | jq -sc '{data: {issues: {nodes: .}}}'
+    done | jq -sc '{data: {issues: {nodes: .}}}' > "$T/linear/judged-$n.json"
+    cat "$T/linear/judged-$n.json"
     ;;
   *attachmentCreate*)
     printf '%s' "$body" | jq -c '.variables.input.metadata' > "$T/linear/attachment-$card.json"
@@ -639,6 +669,77 @@ trashed_in() {
       else . end;
     mark' <<< "$answer")" "$@"
 }
+
+# Whether a card is one an IssueFilter picks, as Linear reads the filter: a
+# jq def, picks(<the filter>; <joined by or>), of the card, for the
+# stand-ins that judge a question's $filter (linear_reads_filters,
+# stub_linear_holder). Linear joins the fields of one object of a filter
+# with and, but those of an item of an or with or too, so
+# {or: [{team, number}]} picks every card of the team and every card with
+# one of the numbers, as LAB-473's build found on the real Linear: <joined
+# by or> says which join the object's fields get. The items of an and get
+# and again, and a parent's filter gets the join of the object it is in.
+# The def reads a card's team and number from its identifier, the kind of
+# its status from state.type and its parent from parent.identifier. It
+# knows the fields and, or, team.key, number, state.type and parent, each
+# compared with eq or in, and stops, naming it, on any other.
+LINEAR_FILTER_DEF='
+def filter_team: (.identifier? // "") | sub("-[0-9]+$"; "");
+def filter_number: (.identifier? // "") | sub("^.*-"; "") | tonumber? // null;
+def compared($c; $v):
+  if ($c | type) != "object" or ($c | length) == 0
+  then error("the stand-in for Linear cannot read the comparison \($c | tojson)")
+  else all($c | to_entries[];
+    if .key == "eq" then .value == $v
+    elif .key == "in" and (.value | type) == "array" then any(.value[]; . == $v)
+    else error("the stand-in for Linear knows no comparison \(.key) of \(.value | tojson)") end) end;
+def picks($f; $joined_by_or):
+  . as $card
+  | if ($f | type) != "object" then error("the stand-in for Linear cannot read the filter \($f | tojson)")
+    else [$f | to_entries[] | .key as $k | .value as $v
+      | if ($k == "and" or $k == "or") and ($v | type) != "array"
+        then error("the stand-in for Linear cannot read the \($k) \($v | tojson)")
+        elif $k == "and" then all($v[]; . as $g | $card | picks($g; false))
+        elif $k == "or" then any($v[]; . as $g | $card | picks($g; true))
+        elif $k == "team" and ($v | type) == "object" and ($v | keys) == ["key"] then compared($v.key; $card | filter_team)
+        elif $k == "number" then compared($v; $card | filter_number)
+        elif $k == "state" and ($v | type) == "object" and ($v | keys) == ["type"] then compared($v.type; $card.state.type?)
+        elif $k == "parent" then ($card.parent? | type) == "object" and ($card.parent | picks($v; $joined_by_or))
+        else error("the stand-in for Linear knows no filter field \($k) of \($v | tojson)") end]
+      | if length == 0 then true elif $joined_by_or then any else all end
+    end;'
+
+# From now on, Linear reads a question's $filter as it does: the stand-in
+# curl (stub_linear) keeps in an answer's list of cards only the cards the
+# question's $filter variable picks (LINEAR_FILTER_DEF), in the answer's
+# order, which is Linear's, newest first unless the question orders them,
+# and no more of them than the question's first asks for, as Linear answers
+# with the first cards that match. A filter with a field the stand-in does
+# not know is answered with an error. A question with no $filter is answered
+# as it was given. What it answered the Nth call is kept for judged_answer.
+# Call it after whatever starts Linear's answers again, which removes it,
+# and after linear_hides_archived, as Linear leaves archived cards out first.
+linear_reads_filters() {
+  mkdir -p "$TMP/linear"
+  { printf '%s\n' "$LINEAR_FILTER_DEF"; cat <<'EOF'; } > "$TMP/linear/reads-filters.jq"
+(($body | fromjson?) // null) as $q
+| if ($q.variables.filter? | type) == "object" and (.data.issues.nodes? | type) == "array" then
+    (try {kept: ([.data.issues.nodes[] | select(picks($q.variables.filter; false))]
+           | if ($q.variables.first | type) == "number" then .[:$q.variables.first] else . end)}
+     catch {why: .}) as $judged
+    | if $judged.why != null then {errors: [{message: $judged.why}]}
+      else .data.issues.nodes = $judged.kept end
+  else . end
+EOF
+}
+# What the stand-in for Linear answered its Nth call, once it judged the
+# question's $filter (linear_reads_filters, stub_linear_holder), or nothing.
+#   judged_answer <N>
+judged_answer() { cat "$TMP/linear/judged-$1.json" 2>/dev/null || true; }
+# The cards of what the stand-in answered its Nth call, once it judged the
+# question's $filter, sorted, as one line of JSON: ["ABC-101","ABC-102"].
+#   judged_cards <N>
+judged_cards() { judged_answer "$1" | jq -c '[.data.issues.nodes[]?.identifier] | sort' 2>/dev/null || true; }
 
 # The calls that asked Linear to archive a card, one line each.
 archives_sent() { curl_calls | grep issueArchive || true; }
