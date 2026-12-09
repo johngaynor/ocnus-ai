@@ -14,6 +14,7 @@ Shared setup for the [Herdr](https://herdr.dev) desktop app: mods (panels) and l
 | [`mods/card-list/`](guide/mods/card-list.md) | The card list: the cards of the space that is showing, in two views. |
 | [`mods/cards/`](guide/mods/cards.md) | The open Linear cards of the space that is showing, under their statuses. |
 | [`mods/cpu/`](guide/mods/cpu.md) | Live CPU usage with a scrolling history. |
+| [`mods/digest/`](guide/mods/digest.md) | The Shipped section: how many cards shipped today in every space, and a popup that shows a day's digest of what shipped, with a link to each pull request, and steps between the days. |
 | [`mods/layout-switch/`](guide/mods/layout-switch.md) | A dropdown that shows the current layout and switches to another. |
 | [`mods/memory/`](guide/mods/memory.md) | Live memory use with a scrolling history, like the CPU mod's. |
 | [`mods/names/`](guide/mods/names.md) | Gives the spaces and tabs the app takes in from herdr-core, for agents started while the app was closed, the names ocnus gave them. |
@@ -55,6 +56,7 @@ Shared setup for the [Herdr](https://herdr.dev) desktop app: mods (panels) and l
 - [Tasks: `task asks`](../guide/tasks/task-asks.md)
 - [Tasks: `task brief`](../guide/tasks/task-brief.md)
 - [Tasks: `task close`](../guide/tasks/task-close.md)
+- [Tasks: `task digest`](../guide/tasks/task-digest.md)
 - [Tasks: `task events`](../guide/tasks/task-events.md)
 - [Tasks: `task finish`](../guide/tasks/task-finish.md)
 - [Tasks: `task log`](../guide/tasks/task-log.md)

@@ -582,6 +582,62 @@ case_log_shows_an_agent_working_under_10_minutes_since_it_asked_as_today() {
   case $out in *'now:'*) fail "an answered card's log says what its agent is doing: $out" ;; esac
 }
 
+# A card still waiting on its agent's question, whose tab hc has read as
+# working for 15 minutes, as a background shell its session started keeps
+# it, but whose agent has ended its turn since the question, as the turn
+# file of its write-up phase says for t1 (turns.sh): its agent is idle, not
+# busy, so the log shows the card waiting on the human, as with an agent
+# idle in its tab, and its row has Close. A stop older than the question, or
+# written from another terminal, is a turn that goes on, which still shows
+# as busy. Before this change it showed as an agent still working since it
+# asked for as long as the shell ran.
+case_log_reads_an_agent_whose_turn_has_ended_as_idle() {
+  planning
+  stub_hc_status
+  herdr_tabs ABC-122:t1
+  hc_term t1 working '' agent 900
+  asks_at 2026-01-01T10:02:00Z plan 'this | that'
+  latest_ago 660
+  local f=$HOME/.config/ocnus/turns/demo/ABC-122.write-up
+  mkdir -p "${f%/*}"
+  printf 'stop %s t1\n' "$(($(date +%s) - 600))" > "$f"
+  out=$("$E" task log demo) || fail "task log exited non-zero"
+  log_has '^ABC-122 +waiting on the human +for 11m [0-5][0-9]s, tokens not recorded$'
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero"
+  j_is "$CARD | .agent" null
+  j_is "$CARD | .close" true
+  out=$("$E" task log demo ABC-122) || fail "task log for the card exited non-zero"
+  case $out in *'now:'*) fail "the card's log says what its idle agent is doing: $out" ;; esac
+  printf 'stop %s t1\n' "$(($(date +%s) - 700))" > "$f"
+  out=$("$E" task log demo ABC-122 --json); j_is .agent.state busy
+  printf 'stop %s t2\n' "$(($(date +%s) - 600))" > "$f"
+  out=$("$E" task log demo ABC-122 --json); j_is .agent.state busy
+  # A step under way is read as hc says, as for an agent that ended its turn
+  # to wait for a command it started in the background, which Claude Code
+  # begins its next turn on once it ends: it has not stopped without handing
+  # off, and its row has no Close.
+  put 2026-01-01T10:04:00Z plan answered '' this
+  latest_ago 300
+  printf 'stop %s t1\n' "$(($(date +%s) - 60))" > "$f"
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero with a step under way"
+  j_is "$CARD | .agent" null
+  j_is "$CARD | .close" false
+  # The pr step's wait for the pull request below parks the card as a
+  # question does, so an agent whose turn has ended since is idle there too.
+  q 'delete from handoffs'
+  put 2026-01-01T11:00:00Z start done build
+  put 2026-01-01T11:26:30Z pr waiting
+  latest_ago 660
+  herdr_tabs abc-122-fix-it:t2
+  hc_term t2 working '' agent 900
+  f=$HOME/.config/ocnus/turns/demo/ABC-122.build
+  printf 'stop %s t2\n' "$(($(date +%s) - 600))" > "$f"
+  out=$("$E" task log demo --json) || fail "task log --json exited non-zero with the pr step waiting"
+  j_is "$CARD | .close" true
+  printf 'stop %s t2\n' "$(($(date +%s) - 700))" > "$f"
+  out=$("$E" task log demo --json); j_is "$CARD | .close" false
+}
+
 # Once the work has started, the card's agent is the build phase's, in the
 # tab named after the task's folder. The write-up phase's tab is not looked at.
 case_log_looks_at_the_tab_of_the_step_under_way() {

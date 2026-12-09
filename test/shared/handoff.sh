@@ -88,6 +88,7 @@ summary: Approved as one piece.'
 # --- an approval by the setting ---------------------------------------------
 
 approval_off() { "$E" approval --breakdown off >/dev/null || fail "could not turn the breakdown approval off"; }
+rebuild_off() { "$E" approval --rebuild off >/dev/null || fail "could not turn the rebuild approval off"; }
 
 # --- answers and times ------------------------------------------------------
 

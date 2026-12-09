@@ -8,6 +8,7 @@
   While the app is open, its tabs in the space are read too, so a tab opened before ocnus labelled its terminals is still found.
   For each terminal in the tab, `hc` says what the agent last reported.
   When the tab has several, the most urgent counts.
+  While the card waits on its agent's question, or on the pull request below, an agent whose turn has ended since, as its turn file says, counts as idle, though `hc` says it is working while a background shell its session started runs (see [Tasks: the turn hooks](../../../guide/tasks/turn-ends.md)).
   What `task log` says:
 
   | When | It shows |
@@ -19,7 +20,7 @@
   | A step is under way, and the tab is closed, or its shell is back in the foreground: the agent has exited or never started | agent not running |
   | A step is under way, and a program in the tab reports no status, or hc cannot answer for a terminal there, so that ocnus cannot tell what the agent is doing | `agent can't be read: look in its tab, or end what runs there, then run: ocnus task resume <space> <card>` |
   | The card waits on its agent's question, but for the `pr` step's wait for the merge, and the same holds | `agent can't be read: answer it in its tab, or end what runs there so ocnus can resume it with your answer` |
-  | The card waits on its agent's question, and its tab has read as working for 10 minutes or more since the agent asked, by when hc says its status last changed, whatever keeps it so, such as a shell its session left running | agent still working since it asked |
+  | The card waits on its agent's question, and its tab has read as working for 10 minutes or more since the agent asked, by when hc says its status last changed, whatever keeps it so, such as a shell left running by a session with no turn file to say its turn has ended | agent still working since it asked |
   | The pull requests wait on you, ocnus's watch saw one closed without merging, and no agent is running to wake: the tab is closed, or its shell is back in the foreground, and the watch has not resumed the card, as it resumes a parked one | `acme/api#7 closed without merging, no agent running`, naming each one closed |
   | The same, with one in conflict with its default branch | `acme/api#7 in conflict, no agent running`, naming each one in conflict |
   | The pull requests wait on you, and nothing can watch them: ocnus's watch is not running, or it cannot ask GitHub | `nothing watching its pull requests:` and why: `herdr-core not running`, `Herdr's hc not installed`, `ocnus's watch not running`, or what `gh` said, such as that it needs signing in |

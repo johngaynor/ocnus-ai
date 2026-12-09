@@ -13,11 +13,14 @@ STORE=$ENT_HOME/ocnus.db
 SQLITE=${OCNUS_SQLITE:-sqlite3}
 
 # The lines a block can have, in the order they are printed. approved is on
-# breakdown's done block with start next alone, as `approved: setting`, when
-# the setting approved the card with the breakdown approval off (approval.sh),
-# so that the log can tell it from the human's approval, which is their
-# answered row. closed is on the end of a card the human closed before it
-# was built, done with merged next at one of CLOSED_STEPS, as `closed: done`
+# breakdown's done block with start next, as `approved: setting`, when the
+# setting approved the card with the breakdown approval off, and on the
+# review step's done block with build next, when the setting sent the work
+# back to the build step a second or a third time with the rebuild approval
+# off (approval.sh), and on no other block, so that the log can tell it from
+# the human's approval, which is their answered row. closed is on the end of
+# a card the human closed before it was built, done with merged next at one
+# of CLOSED_STEPS, as `closed: done`
 # when they said the card is done or `closed: canceled` when they said to
 # cancel it: the card moves to Done, as with no closed line, or to Canceled
 # (task_handoff). risk is on the review step's done block alone, as high,
@@ -114,8 +117,14 @@ after the human's answer approved the card, recorded as quick answered, or
 next: define, for the full write-up. build done takes next: define for a
 quick card alone, whose change outgrew its short Plan and which the human
 had written up fully. approved: setting goes on breakdown's done
-block with next: start alone, when the setting approved the card, and is
-refused while the breakdown approval is on: the human approves the card then.
+block with next: start, when the setting approved the card, and is refused
+while the breakdown approval is on: the human approves the card then. It
+also goes on review's done block with next: build, when the setting sent the
+work back to the build step a second or a third time. It is refused there
+while the rebuild approval is on, since the human is asked before each
+send-back after the first then, on a first send-back, which needs no
+approval, and on one after the third, which the human is asked about
+whatever the setting says. No other block takes the line.
 risk: goes on review's done block alone, as high, normal or low: the tier the
 review step set from the files the change touches. findings: goes on review's
 done block alone too: each finding of the round, as <Grade> <repo>: <class of
@@ -363,18 +372,31 @@ task_handoff() {
   # the full write-up.
   [ "$step $status" != 'quick done' ] || [ "$next" = start ] || [ "$next" = define ] ||
     die "quick hands on to start, once the human has approved the card, or to define, for the full write-up: write 'next: start' or 'next: define', not 'next: $next'. Nothing was recorded."
-  # The setting approves a card only at breakdown's approval, and only while
-  # the breakdown approval is off, as the settings file says now. When the
-  # file cannot be read the approval may be on, so it is refused then too.
+  # The setting approves only two things: a card at breakdown's approval,
+  # while the breakdown approval is off, and the review step's send-back to
+  # the build step, while the rebuild approval is off, as the settings file
+  # says now. When the file cannot be read the approval may be on, so it is
+  # refused then too. Which send-backs the setting approves, the second and
+  # the third, is read from the store below, once sqlite3 is known to be
+  # there.
   if [ -n "$approved" ]; then
-    [ "$step $status $next" = 'breakdown done start' ] ||
-      die "'approved:' goes only on breakdown's done block with next: start, when the setting approved the card. The setting approves nothing else: the human approves the card at breakdown, and a quick card always: take the line out. Nothing was recorded."
+    case "$step $status $next" in
+      'breakdown done start' | 'review done build') ;;
+      *) die "'approved:' goes only on breakdown's done block with next: start, when the setting approved the card, or on the review step's done block with next: build, when the setting sent the work back to the build step a second or a third time. The setting approves nothing else: anywhere else, the human approves, and their answer is the approval. Take the line out. Nothing was recorded." ;;
+    esac
     [ "$approved" = setting ] ||
-      die "'approved:' can only be 'setting', for a card the setting approved with the breakdown approval off. When the human approves the card, their answer is the approval: take the line out. Nothing was recorded."
-    settings_load ||
-      die "the breakdown approval cannot be read, so the setting cannot approve the card: the human approves the card then. Ask them, with the 'approved:' line out. Nothing was recorded. $SETTINGS_WHY"
-    [ "$SET_APPROVAL_BREAKDOWN" = false ] ||
-      die "the breakdown approval is on, so the setting cannot approve the card: the human approves the card then. Ask them, with the 'approved:' line out. Nothing was recorded."
+      die "'approved:' can only be 'setting', for a card the setting approved with the breakdown approval off, or a send-back it approved with the rebuild approval off. When the human approves, their answer is the approval: take the line out. Nothing was recorded."
+    if [ "$step" = breakdown ]; then
+      settings_load ||
+        die "the breakdown approval cannot be read, so the setting cannot approve the card: the human approves the card then. Ask them, with the 'approved:' line out. Nothing was recorded. $SETTINGS_WHY"
+      [ "$SET_APPROVAL_BREAKDOWN" = false ] ||
+        die "the breakdown approval is on, so the setting cannot approve the card: the human approves the card then. Ask them, with the 'approved:' line out. Nothing was recorded."
+    else
+      settings_load ||
+        die "the rebuild approval cannot be read, so the setting cannot send the work back to the build step: the human is asked then. Ask them, with the 'approved:' line out. Nothing was recorded. $SETTINGS_WHY"
+      [ "$SET_APPROVAL_REBUILD" = false ] ||
+        die "the rebuild approval is on, so the setting cannot send the work back to the build step: the human is asked then. Ask them, with the 'approved:' line out. Nothing was recorded."
+    fi
   fi
   # How the human closed a card before it was built: done or canceled. Only
   # the block that ends such a card says so, done with merged next at one of
@@ -414,6 +436,32 @@ task_handoff() {
 
   have_sqlite ||
     die "$SQLITE is not installed, so the hand-off was not recorded. Write the block in your message instead."
+  # The setting sends the work back to the build step only the second and
+  # the third time, counted from the review step's earlier done rows with
+  # build next for the card, whoever approved them: the review step sends it
+  # back the first time without asking, and asks the human before a fourth
+  # and each one after, so that a card whose work never comes right still
+  # stops. A store with no handoffs table yet, as one that other tables made
+  # first, holds none.
+  if [ "$step $status $next $approved" = 'review done build setting' ]; then
+    local sent=0 tables
+    if [ -f "$STORE" ]; then
+      tables=$(store "$STORE" "select count(*) from sqlite_master where type = 'table' and name = 'handoffs';") || tables=''
+      case $tables in
+        0) ;;
+        1) sent=$(store "$STORE" "select count(*) from handoffs
+             where space = $(sql_str "$name") and card = $(sql_str "$card") and step = 'review' and status = 'done' and next = 'build';") ||
+             sent='' ;;
+        *) sent='' ;;
+      esac
+    fi
+    case $sent in
+      1 | 2) ;;
+      0) die "the review step sends the work back to the build step the first time without asking, so no approval goes with a first send-back: take the 'approved:' line out. Nothing was recorded." ;;
+      '' | *[!0123456789]*) die "could not read from $STORE how many times $card was sent back to the build step, so the setting cannot send it back: the human is asked then. Ask them, with the 'approved:' line out. Nothing was recorded." ;;
+      *) die "$card has been sent back to the build step $sent times already, and the setting sends the work back only the second and the third time: the human is asked before a fourth and each one after. Ask them, with the 'approved:' line out. Nothing was recorded." ;;
+    esac
+  fi
   # Only a card `task new` started at research has a research step: its
   # latest new row names research next (record_start).
   if [ "$step" = research ]; then
@@ -1371,9 +1419,16 @@ task_log() {
     if [ -n "$took" ]; then printf '%s  %-10s %-22s %s\n' "$at" "$step" "$what" "$took"
     else printf '%s  %-10s %s\n' "$at" "$step" "$what"
     fi
-    # The setting's approval, so that it is not taken for the human's.
-    [ "$approved" != setting ] ||
-      approved='by the setting (ocnus approval --breakdown off), not the human'
+    # The setting's approval, so that it is not taken for the human's: of
+    # the card, on breakdown's row, or of a send-back to the build step, on
+    # the review step's.
+    if [ "$approved" = setting ]; then
+      if [ "$step" = review ]; then
+        approved='by the setting (ocnus approval --rebuild off), not the human'
+      else
+        approved='by the setting (ocnus approval --breakdown off), not the human'
+      fi
+    fi
     for key in summary flags approved closed risk findings question options answer reason; do
       [ -z "${!key}" ] || printf '    %s: %s\n' "$key" "${!key}"
     done

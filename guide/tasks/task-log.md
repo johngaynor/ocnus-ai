@@ -19,6 +19,8 @@ Its breakdown row has a line under it that says the setting approved it:
     approved: by the setting (ocnus approval --breakdown off), not the human
 ```
 
+A send-back to the build step that the setting made, with the rebuild approval off, has a line under its review row the same way, which names the rebuild approval: `approved: by the setting (ocnus approval --rebuild off), not the human` (see [Setting up a machine: the rebuild approval](../setting-up/rebuild-approval.md)).
+
 Under each row, `task log` also says what the card's agents used in the step that row ended.
 At the end it says what the step the card is in has used so far, and what the card has used in all:
 
