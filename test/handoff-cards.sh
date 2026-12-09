@@ -126,9 +126,9 @@ case_log_counts_every_card_on_a_step() {
 
 # A card's mark says how its agent is doing, as the section colours its dot:
 # needs-human while its agent is blocked on a prompt in its tab, whatever
-# kind; working while its step is under way, and for a program in its tab
-# that reports no status; and stuck when the log says its agent hit an
-# error, stopped without handing off or is not running. A card waiting on
+# kind; working while its step is under way; and stuck when the log says its
+# agent hit an error, stopped without handing off, is not running, or can't
+# be read, as for a program in its tab that reports no status. A card waiting on
 # the human is needs-human whatever its tab is doing, unless its agent hit
 # an error. A step that failed is stuck, unless its agent waits on a prompt.
 # The marks of a step come most urgent first, whatever order its cards came
@@ -144,7 +144,13 @@ case_log_counts_mark_each_card_by_its_agent() {
     j_is "$CARD | .agent.state" blocked
   done
   hc_term t1 working; counts_are 'working' 'plan 1 [working]'
-  hc_term t1 none;    counts_are 'a program that reports no status' 'plan 1 [working]'
+  hc_term t1 none;    counts_are 'a program that reports no status' 'plan 1 [stuck]'
+  j_is "$CARD | .agent.state" unread
+  j_is "$CARD | .agent.label" "agent can't be read: look in its tab, or end what runs there, then run: ocnus task resume demo ABC-122"
+  j_is "$CARD | [.word, .mark] | join(\" \")" 'Stuck stuck'
+  j_is "$CARD | .unread" "agent can't be read: look in its tab, or end what runs there, then run: ocnus task resume demo ABC-122"
+  hc_term t1 working; counts_are 'working once more' 'plan 1 [working]'
+  j_is "$CARD | .unread" null
   hc_term t1 error;   counts_are 'hit an error' 'plan 1 [stuck]'
   for state in done idle; do
     hc_term t1 "$state"; counts_are "its turn over, $state" 'plan 1 [stuck]'
@@ -547,7 +553,8 @@ case_log_says_which_cards_are_running() {
 # Each card of the list's JSON has a word, the first of these that holds,
 # with its mark and its need:
 #   Stuck       stuck        0  the log gives its agent a state other than
-#                               blocked, or its step failed
+#                               blocked, as unread for a program in its tab
+#                               that reports nothing, or its step failed
 #   Permission  needs-human  1  its agent is blocked on a permission prompt
 #   Approve?    needs-human  1  breakdown asks the human to approve the card
 #   Asking      needs-human  1  its agent is blocked otherwise, or it asks
@@ -569,7 +576,7 @@ case_log_gives_each_card_its_word() {
   for kind in question auth ''; do
     hc_term t1 blocked "$kind";  word_is "its agent blocked on ${kind:-a prompt of no kind}" 'Asking needs-human 1'
   done
-  hc_term t1 none;               word_is 'a program that reports nothing' 'Working working 3'
+  hc_term t1 none;               word_is 'a program that reports nothing, its agent unread' 'Stuck stuck 0'
   asks_at 2026-01-01T10:02:00Z plan 'show them | hide them'
   hc_term t1 idle;               word_is 'a question' 'Asking needs-human 1'
   herdr_tabs 1:t5;               word_is 'a question, its tab closed' 'Asking needs-human 1'
@@ -892,7 +899,8 @@ can_close() { closes_are "$1" "false $2"; }
 # or its agent's turn has ended: its agent idle or done, or none running in
 # its tab, as while its pull requests wait on the human to merge them. A row
 # that is not Stuck has none while its agent works or is blocked on a prompt
-# in its tab, or while a program there reports nothing; nor has a card that
+# in its tab, and a Stuck one none while a program there reports nothing, as
+# ocnus cannot tell that it is safe to end; nor has a card that
 # is not running. A card at its quick step is in its write-up phase. Before
 # this change a card in its build phase had no Close, Stuck or not, and nor
 # had a card at its quick step.
@@ -903,7 +911,7 @@ case_log_says_which_cards_can_be_closed() {
   hc_term t1 working;            can_close 'Working' false
   hc_term t1 blocked permission; can_close 'Permission' false
   hc_term t1 blocked question;   can_close 'Asking in its tab' false
-  hc_term t1 none;               can_close 'a program that reports nothing' false
+  hc_term t1 none;               can_close 'Stuck, a program that reports nothing' false
   hc_term t1 idle;               can_close 'Stuck, its agent stopped without handing off' true
   hc_term t1 error;              can_close 'Stuck, its agent hit an error' true
   hc_term t1 none '' shell;      can_close 'Stuck, no agent running in its tab' true
@@ -1822,10 +1830,11 @@ case_card_list_mod_asks_ocnus() {
     *) fail "shape() does not count every row of Agents on the toggle" ;;
   esac
   # A row starts further in by its depth alone, and the line under its title
-  # starts with the mark of a card whose agent is out of date, naming the
-  # command that starts it afresh, from the log's outdated alone, then whose
-  # pull request a Waiting card waits on, from the log's waits alone, then the
-  # card it is built on, from its on alone.
+  # starts with the label of a card whose agent can't be read, from the log's
+  # unread alone, then the mark of a card whose agent is out of date, naming
+  # the command that starts it afresh, from the log's outdated alone, then
+  # whose pull request a Waiting card waits on, from the log's waits alone,
+  # then the card it is built on, from its on alone.
   grep -qE '^const STACK_PX = 20;' "$f" || fail "main.js does not start a row 20px further in for each level of its depth"
   part=$(printf '%s\n' "$code" | awk '/^function runningRow\(/{ on = 1 } on { print } on && /^}$/{ exit }')
   case $part in
@@ -1834,7 +1843,7 @@ case_card_list_mod_asks_ocnus() {
   esac
   part=$(mod_method "$code" 'row(r, key, space, open, starting, wide, t)')
   for want in '.when(r.depth > 0, (el) => el.pl(10 + STACK_PX * r.depth))' \
-    'const under = [r.outdated ? `out of date: ocnus task restart ${space} ${r.id}` : null, r.waiting ?? null,' \
+    'const under = [r.unread, r.outdated ? `out of date: ocnus task restart ${space} ${r.id}` : null, r.waiting ?? null,' \
     'r.on ? `on ${r.on}` : null, r.parent].filter(Boolean).join(" · ");' \
     '.when(under !== "", (el) => el.child(div().truncate().text_size(11).text_color(t.dim).child(under)))'; do
     case $part in *"$want"*) ;; *) fail "row() does not have: $want" ;; esac
@@ -1843,6 +1852,11 @@ case_card_list_mod_asks_ocnus() {
     grep -qF 'parent: withParent && k ? parentLine(k) : null, outdated: c.outdated === true,' <<< "$code" &&
     [ "$(printf '%s\n' "$code" | grep -cF 'out of date')" = 1 ] ||
     fail "main.js marks a row out of date other than in runningRow() from the log's outdated: $(printf '%s\n' "$code" | grep -F -e outdated -e 'out of date')"
+  # The label of an agent that can't be read starts that line, from the log's
+  # unread alone.
+  [ "$(printf '%s\n' "$code" | grep -cF 'c.unread')" = 1 ] &&
+    grep -qF '    unread: typeof c.unread === "string" ? c.unread : null,' <<< "$code" ||
+    fail "main.js gives a row the label of an agent that can't be read other than in runningRow() from the log's unread: $(printf '%s\n' "$code" | grep -F unread)"
   [ "$(printf '%s\n' "$code" | grep -cF '.pl(')" = 1 ] && [ "$(printf '%s\n' "$code" | grep -cF 'STACK_PX')" = 2 ] ||
     fail "main.js starts a row further in other than by its depth: $(printf '%s\n' "$code" | grep -F -e '.pl(' -e STACK_PX)"
   [ "$(printf '%s\n' "$code" | grep -cF '`on ${')" = 1 ] ||

@@ -18,7 +18,7 @@ The Orchestrate chat runs it for such a card when you ask what is stuck, and end
   Anything else the agent runs, such as a process a shell started, or a program that is no shell, is not listed.
 - **It lists each shell with its pid, how long it has run and its command**, the one it `eval`s, oldest first.
 - **It says whether the agent's turn has ended**, from the [turn hooks](turn-ends.md):
-  - **ended**, when the turn file says `stop`, written from that terminal since the card's latest hand-off;
+  - **ended**, when the turn file says `stop`, written from that terminal since the card's latest hand-off, or `start`, written from that terminal, since a session takes no turn before its first prompt;
   - **going on**, when it says `go`, written from that terminal, since the agent took a prompt or called a tool after its last stop;
   - **not known**, for anything else, as for a session started without the turn hooks.
 - **It says so when no agent runs**: no tab of the card's is open, or its terminal holds only its own shell.

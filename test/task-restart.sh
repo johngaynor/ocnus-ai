@@ -447,6 +447,7 @@ case_task_restart_refuses_what_it_cannot_restart() {
   close_ends ABC-122
   close_term t1 program
   restart_refused "ABC-122's tab ABC-122 runs a program that reports no status" ABC-122
+  restart_refused 'so its session was not restarted. End what runs there, so that the tab holds its own shell, then run this again. Nothing was changed.' ABC-122
   rm -f "$TMP/hc-ls.json" "$TMP/herdr-ls.json"
   restart_refused "ABC-122's tab is closed, so there is no session in it to restart. To open it again and continue its session, run: ocnus task resume demo ABC-122" ABC-122
 
@@ -470,6 +471,63 @@ case_task_restart_refuses_what_it_cannot_restart() {
   restart_build_card
   close_waits ABC-1 build
   restart_refused "ABC-1's build $closing" ABC-1
+}
+
+# A card whose Claude Code agent is idle in its tab but reports no status to
+# Herdr, its claude carrying the card's turn hooks for its phase and its
+# turn file saying start or stop, written from that terminal since the
+# card's latest hand-off, is restarted as one whose agent reports idle: its
+# session gets /exit, then the fresh start is typed into the tab's shell, in
+# the write-up tab and in the task's tab. Before this change it was refused,
+# as a program that reports no status.
+case_task_restart_restarts_an_idle_agent_that_reports_no_status() {
+  restart_demo
+  close_term t1 claude:ABC-122:write-up
+  turn_at ABC-122 write-up start t1
+  local out
+  out=$("$E" task restart demo ABC-122 2>&1) || fail "task restart exited non-zero for a write-up agent that reports no status: $out"
+  [ "$(sends)" = "send t1 /exit
+$(typed_restart ABC-122 t1 write-up)" ] || fail "did not end the write-up session, then type the fresh start into the tab's shell: $(sends)"
+  case $out in *"Restarted ABC-122's write-up session in its tab ABC-122, in t1"*) ;;
+    *) fail "did not say it restarted the write-up session: $out" ;; esac
+  restart_build_card
+  close_term t3 claude:ABC-1:build
+  turn_at ABC-1 build stop t3
+  rm -f "$TMP/hc-calls.log"
+  out=$("$E" task restart demo ABC-1 2>&1) || fail "task restart exited non-zero for a build agent that reports no status: $out"
+  [ "$(sends)" = "send t3 /exit
+$(typed_restart ABC-1 t3 build)" ] || fail "did not end the build session, then type the fresh start into the tab's shell: $(sends)"
+}
+
+# A program in the card's tab that reports no status and is not the card's
+# own agent at rest is never ended: `task restart` refuses it, as a program
+# that reports no status, with nothing typed or started. That is a program
+# whose arguments lack the card's turn hooks, as an editor the human runs in
+# the tab, whatever the turn file says; a claude given another card's turn
+# hooks, or those of the card's other phase; and the card's own claude
+# whose turn file says go, as in a turn, or says start from before the
+# card's latest hand-off.
+case_task_restart_leaves_alone_what_is_not_the_cards_resting_agent() {
+  restart_demo
+  store_q "update handoffs set at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-300 seconds') where card = 'ABC-122';" >/dev/null
+  local what
+  for what in 'a program without the hooks' "another card's hooks" "the other phase's hooks" 'a turn going on' \
+      'a start before the hand-off'; do
+    rm -rf "$HOME/.config/ocnus/turns"
+    close_term t1 claude:ABC-122:write-up
+    case $what in
+      'a program without the hooks') close_term t1 program && turn_at ABC-122 write-up stop t1 ;;
+      "another card's hooks")
+        close_term t1 claude:ABC-9:write-up && turn_at ABC-122 write-up start t1 && turn_at ABC-9 write-up start t1
+        ;;
+      "the other phase's hooks")
+        close_term t1 claude:ABC-122:build && turn_at ABC-122 write-up start t1 && turn_at ABC-122 build start t1
+        ;;
+      'a turn going on') turn_at ABC-122 write-up go t1 ;;
+      'a start before the hand-off') turn_at ABC-122 write-up start t1 400 ;;
+    esac
+    restart_refused "ABC-122's tab ABC-122 runs a program that reports no status" ABC-122
+  done
 }
 
 # A card handed over to another machine is that machine's now: task restart

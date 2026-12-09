@@ -441,6 +441,39 @@ case_handoff_moves_a_slices_parent_to_done_on_the_merge() {
 ABC-100 moved to Done in Linear (it was In Progress)' ] || fail "did not say both moved: $(cat "$TMP/err")"
 }
 
+# The merge of a slice that leaves none of its parent's slices open ends
+# the parent's run too, so the parent moved to Done loses mac-a's Machine
+# label, which its approval put on, alone: no hand-off of its own does. A
+# parent with a slice still open keeps it.
+case_handoff_takes_the_machine_label_off_a_parent_moved_to_done() {
+  demo
+  local parent
+  machine_named mac-a
+  export LINEAR_API_KEY=$KEY
+  stub_linear_holder
+  for parent in closed open; do
+    rm -f "$TMP/linear/"*.json "$TMP/curl-calls.log"; linear_afresh
+    [ "$parent" = closed ] || q "delete from handoffs"
+    card_labels ABC-100 '[{"id":"type-feat","name":"feat","parent":{"name":"Type"}},{"id":"machine-mac-a","name":"mac-a","parent":{"name":"Machine"}}]'
+    if [ "$parent" = closed ]; then
+      linear_answers "$(move_answer ABC-122 'In Review' '' '' ABC-100 'In Progress' '{"ABC-123":"Done","ABC-122":"In Review"}')" \
+        "$(moved_answer Done)" "$(moved_answer Done)"
+    else
+      linear_answers "$(move_answer ABC-122 'In Review' '' '' ABC-100 'In Progress' '{"ABC-123":"Todo","ABC-122":"In Review"}')" \
+        "$(moved_answer Done)"
+    fi
+    hand "$MERGE_BLOCK" >/dev/null 2>"$TMP/err" || fail "task handoff exited non-zero with the parent's slices $parent: $(cat "$TMP/err")"
+    if [ "$parent" = closed ]; then
+      grep -qxF 'ABC-100 moved to Done in Linear (it was In Progress)' "$TMP/err" || fail "did not move the parent to Done: $(cat "$TMP/err")"
+      [ -z "$(machine_label ABC-100)" ] || fail "did not take the Machine label off the parent moved to Done: $(label_changes)"
+      grep -qxF '{"id":"uuid-ABC-100","input":{"removedLabelIds":["machine-mac-a"]}}' <<< "$(label_changes)" ||
+        fail "did not take mac-a's label off the parent alone: $(label_changes)"
+    else
+      [ "$(machine_label ABC-100)" = mac-a ] || fail "took the Machine label off a parent with a slice open: $(label_changes)"
+    fi
+  done
+}
+
 # While any other sub-issue is open, the parent stays where it is, and the
 # note counts and names the open ones.
 case_handoff_leaves_a_parent_with_open_slices_on_the_merge() {

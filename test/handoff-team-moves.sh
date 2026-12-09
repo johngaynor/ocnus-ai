@@ -67,6 +67,29 @@ case_handoff_closes_a_research_card_to_done_whatever_the_map_says() {
   done
 }
 
+# A sliced card of a team with a map that counts as merged once its last
+# open slice has, as below, has ended its run with that slice's, so it
+# loses mac-a's Machine label, which its approval put on, though its team's
+# map leaves it open in Ready to Deploy.
+case_handoff_takes_the_machine_label_off_a_sliced_card_that_counts_as_merged() {
+  demo
+  team_map ABC merged 'Ready to Deploy'
+  merged_in_store ABC-123
+  machine_named mac-a
+  export LINEAR_API_KEY=$KEY
+  stub_linear_holder
+  card_labels ABC-100 '[{"id":"machine-mac-a","name":"mac-a","parent":{"name":"Machine"}}]'
+  linear_answers "$(move_answer ABC-122 'Code Review' "$LONG_STATUSES" '' ABC-100 'In Progress' \
+      '{"ABC-123":"Ready to Deploy","ABC-122":"Code Review","ABC-124":"Canceled"}')" \
+    "$(moved_answer 'Ready to Deploy' "$LONG_STATUSES")" "$(moved_answer 'Ready to Deploy' "$LONG_STATUSES")"
+  hand "$MERGE_BLOCK" >/dev/null 2>"$TMP/err" || fail "task handoff exited non-zero: $(cat "$TMP/err")"
+  grep -qxF "ABC-100's merge is recorded in 'demo': none of its slices is open" "$TMP/err" ||
+    fail "did not record ABC-100's merge: $(cat "$TMP/err")"
+  [ -z "$(machine_label ABC-100)" ] || fail "did not take the Machine label off ABC-100: $(label_changes)"
+  grep -qxF '{"id":"uuid-ABC-100","input":{"removedLabelIds":["machine-mac-a"]}}' <<< "$(label_changes)" ||
+    fail "did not take mac-a's label off ABC-100 alone: $(label_changes)"
+}
+
 # A sliced card of a team with a map counts as merged once its last open
 # slice has: with ABC mapping merged to Ready to Deploy, the merge of
 # ABC-122, whose sibling ABC-123 has merged already and waits in Ready to
