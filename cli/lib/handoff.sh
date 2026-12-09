@@ -508,15 +508,19 @@ task_handoff() {
   # end: its pr step asks the human what to do instead (stack_below_stuck, in
   # stack.sh).
   if [ "$status" = waiting ]; then
-    local below='' stuck='' slices='' role=''
+    local below='' stuck='' slices='' role='' rows='' cbelow=''
     slices=$(stack_waits_on "$name" "$card") ||
       die "$card is not stacked on a slice below whose merge is not recorded, so its pr step has no pull request below to wait for (see: ocnus task stack $name $card). Open its pull request into the default branch, as sdlc-pr says. Nothing was recorded."
+    # The card's slice below, which may have merged though a slice further
+    # down that a repo of it sits on has not.
+    rows=$(stack_rows "$name" "$card" 2>/dev/null) || rows=''
+    cbelow=$(awk -F $'\x1f' '$2 != "" { print $2; exit }' <<< "$rows")
     while IFS= read -r below; do
       [ -n "$below" ] || continue
       stuck=$(stack_below_stuck "$name" "$below") || continue
       [ "$stuck" != 'has failed' ] || stuck="has failed (see: ocnus task log $name $below)"
       role='the slice below it'
-      [ "$below" = "${slices%%$'\n'*}" ] || role='a slice further below it, which it sits on'
+      [ "$below" = "$cbelow" ] || role='a slice further below it, which it sits on'
       die "$card does not wait for the pull request below: $below, $role, $stuck, so its pull request may never open. Ask the human what to do instead, as sdlc-pr says. Nothing was recorded."
     done <<< "$slices"
   fi

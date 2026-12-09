@@ -2997,6 +2997,87 @@ case_stack_rebuilds_only_a_repo_on_a_closed_slice() {
   [ "$(retargets)" = "pr edit $PRW3 --base main" ] || fail "a pass moved web's pull request again: $(retargets)"
 }
 
+# The stack of three of further_down_demo, where ABC-103 sits on ABC-101's
+# branch in web, as ABC-102 had not changed web when it started, and ABC-103
+# has pushed web, its pull request there open into ABC-101's branch. ABC-102
+# then commits and pushes a change in web: the card list says a change is on
+# its way up to ABC-103, and the watch's pass moves ABC-103's web onto
+# ABC-102's branch, the nearest slice down that changed it now, its own
+# commit rebased onto ABC-102's and pushed, and its pull request moved into
+# ABC-102's branch. `task stack` names ABC-102's branch as web's base, and
+# the pass after it changes nothing.
+case_stack_moves_a_repo_onto_a_nearer_slice_once_it_changes_it() {
+  further_down_demo
+  local two pushed
+  commit_in "$WEB3" three-web.txt
+  git -C "$WEB3" push -q -u origin "$B3"
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_of "$B2" "$PR2" OPEN "$B1")"
+  gh_web "$(pr_of "$B1" "$PRW1" OPEN)" "$(pr_of "$B3" "$PRW3" OPEN "$B1")"
+  commit_in "$WEB2" two-web.txt
+  git -C "$WEB2" push -q -u origin "$B2"
+  two=$(head_of "$WEB2")
+  [ "$(stacks_listed | jq -c '."ABC-103".changeComing')" = true ] ||
+    fail "the card list does not say a change is on its way up to ABC-103: $(stacks_listed)"
+  agents_are idle idle
+  linear_next
+  rm -f "$TMP/gh-calls.log"
+  merges_pass
+  [ "$(third_base_of web) $(third_base_of api)" = "$B2 $B2" ] ||
+    fail "did not move ABC-103's web onto ABC-102's branch: $("$E" task stack demo ABC-103 --json) $MERGES_OUT"
+  [ "$("$E" task stack demo ABC-103 --json | jq -r '.repos[] | select(.repo == "web") | .slice')" = ABC-102 ] ||
+    fail "task stack does not name ABC-102 as the slice ABC-103's web sits on: $("$E" task stack demo ABC-103 --json)"
+  git -C "$WEB3" merge-base --is-ancestor "$two" HEAD || fail "ABC-103's web does not hold ABC-102's change: $MERGES_OUT"
+  [ "$(own_commits "$WEB3" "$two")" = 'change three-web.txt' ] ||
+    fail "ABC-103's web holds other commits than its own on ABC-102's: $(own_commits "$WEB3" "$two")"
+  [ "$(on_origin "$WEB" "$B3")" = "$(head_of "$WEB3")" ] || fail "did not push ABC-103's web: $MERGES_OUT"
+  [ "$(retargets)" = "pr edit $PRW3 --base $B2" ] || fail "did not move ABC-103's web pull request into $B2 once: $(retargets)"
+  case $MERGES_OUT in
+    *"ABC-103 in 'demo': ABC-102's branch has moved, so web: stacked on $B2 at $(printf '%s' "$two" | cut -c1-12), now that ABC-102 has changed it, rebased and pushed, and its pull request moved into $B2"*) ;;
+    *) fail "the watch did not say it moved ABC-103's web onto ABC-102's branch: $MERGES_OUT" ;;
+  esac
+  [ "$(stacks_listed | jq -c '."ABC-103".changeComing')" = false ] || fail "the card list still says a change is on its way up to ABC-103"
+  pushed="$(head_of "$WEB3") $(on_origin "$WEB" "$B3")"
+  linear_next
+  merges_pass
+  case $MERGES_OUT in
+    *"ABC-103 in 'demo'"*) fail "the pass after it did more: $MERGES_OUT" ;;
+  esac
+  [ "$(head_of "$WEB3") $(on_origin "$WEB" "$B3")" = "$pushed" ] || fail "the pass after it moved web: $MERGES_OUT"
+  [ "$(retargets | grep -c '')" = 1 ] || fail "the pass after it moved a pull request again: $(retargets)"
+}
+
+# The stack of three of further_down_demo, where ABC-103 sits on ABC-101's
+# branch in web and on ABC-102's in api. ABC-102 has merged, and ABC-101's
+# pull request in web is then closed without merging: `task restack
+# --onto-default` rebuilds ABC-103's web on the default branch, without
+# ABC-101's work there, though its slice below has merged, since ABC-101,
+# the slice web sits on, has not; api goes onto the default branch with
+# ABC-102's work, and ABC-103 is stacked no more.
+case_stack_rebuilds_a_repo_on_a_closed_slice_once_the_slice_below_merged() {
+  further_down_demo
+  local out
+  commit_in "$WEB3" three-web.txt
+  git -C "$WEB3" push -q -u origin "$B3"
+  merge_on_origin "$API" "$B2"
+  store_q "insert into handoffs (at, space, card, step, status, next, summary)
+    values (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'demo', 'ABC-102', 'pr', 'done', 'merged', 'Merged.');" >/dev/null
+  gh_now "$(pr_of "$B1" "$PR1" OPEN)" "$(pr_of "$B2" "$PR2" MERGED)"
+  gh_web "$(pr_of "$B1" "$PRW1" CLOSED)" "$(pr_of "$B3" "$PRW3" OPEN "$B1")"
+  rm -f "$TMP/gh-calls.log"
+  out=$("$E" task restack demo ABC-103 --onto-default 2>&1) || fail "task restack --onto-default exited non-zero: $out"
+  case $out in
+    *"web: on main at "*", rebased and pushed, and its pull request moved into main"*) ;;
+    *) fail "did not say it rebuilt web on main: $out" ;;
+  esac
+  [ "$("$E" task stack demo ABC-103 --json | jq -c .repos)" = '[]' ] ||
+    fail "ABC-103 is still stacked once web was rebuilt and api went onto main with ABC-102: $("$E" task stack demo ABC-103 --json)"
+  git -C "$WEB3" fetch -q origin
+  [ "$(own_commits "$WEB3" origin/main)" = 'change three-web.txt' ] ||
+    fail "ABC-103's web holds other commits than its own on main: $(own_commits "$WEB3" origin/main)"
+  [ ! -e "$WEB3/one-web.txt" ] || fail "ABC-103's web still holds ABC-101's work there"
+  grep -qxF "pr edit $PRW3 --base main" <<< "$(retargets)" || fail "did not move web's pull request into main: $(retargets)"
+}
+
 # A stack of three, all started with web untouched, where ABC-101 then
 # pushes a change in web: ABC-102, which never changed web, is stacked there
 # on ABC-101's change, and ABC-103's web, with a commit of its own, is still
@@ -3107,6 +3188,30 @@ case_stack_settles_a_stacking_held_at_a_conflict() {
   [ "$(on_origin "$WEB" "$B2")" = "$settled" ] || fail "did not push the settled branch: $out"
   [ "$(store_q "select base || '|' || coalesce(onto, '') || '|' || coalesce(lease, '') from stacks where card = 'ABC-102' and repo = 'web'")" = 'main||' ] ||
     fail "kept the rebase left to settle: $(store_q "select * from stacks where repo = 'web'")"
+}
+
+# ABC-101 pushes a change in web that conflicts with ABC-102's pushed web, and
+# `task restack` holds the stacking at the conflict, the row naming ABC-101 as
+# the slice web is being stacked on. The rebase is aborted, and ABC-101's
+# merge is recorded: the next `task restack` leaves web on the default
+# branch, and its row names no slice, so that nothing reads ABC-102 as
+# sitting on ABC-101 there.
+case_stack_names_no_slice_once_a_held_stacking_is_aborted() {
+  web_demo
+  local out
+  commit_in "$WEB2" both.txt 'what the slice above wrote'
+  git -C "$WEB2" push -q -u origin "$B2"
+  commit_in "$WEB1" both.txt 'what the slice below wrote'
+  git -C "$WEB1" push -q -u origin "$B1"
+  out=$("$E" task restack demo ABC-102 2>&1) && fail "task restack exited zero at a conflict: $out"
+  [ "$(store_q "select base || ' ' || coalesce(base_slice, '') from stacks where card = 'ABC-102' and repo = 'web'")" = 'main ABC-101' ] ||
+    fail "did not hold the stacking on ABC-101: $(store_q "select * from stacks where repo = 'web'")"
+  git -C "$WEB2" rebase --abort || fail "could not abort the rebase"
+  store_q "insert into handoffs (at, space, card, step, status, next, summary)
+    values (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), 'demo', 'ABC-101', 'pr', 'done', 'merged', 'Merged.');" >/dev/null
+  out=$("$E" task restack demo ABC-102 2>&1) || fail "task restack exited non-zero once the rebase was aborted: $out"
+  [ "$(store_q "select base || '|' || coalesce(onto, '') || '|' || coalesce(base_slice, '') from stacks where card = 'ABC-102' and repo = 'web'")" = 'main||' ] ||
+    fail "the row still names a slice once the stacking was aborted: $(store_q "select * from stacks where repo = 'web'") $out"
 }
 
 # A slice that waits for the pull request below, whose agent is at work at
