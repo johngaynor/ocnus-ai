@@ -55,7 +55,7 @@ On a machine with no name, both refuse the card and say to run `ocnus install`.
   A card in a [stack of slices](stacking-slices.md) goes with every slice of its stack, all or none, as [handing a stack over](#handing-a-stack-over) says.
   A rebase onto the slice below that `task restack` stopped at a conflict, and that has been settled but not pushed, travels: the handover pushes it to the card's branch on origin, with lease, as `task restack` would push it, and `--check` says so.
   It refuses such a rebase when origin's branch has moved since the rebase began, naming the slice, since the push would lose what was pushed there: settle it with `task restack` on this machine first.
-  It refuses a rebase that `task restack` began and that is still under way, one onto the default branch, and one of a branch origin did not have when it began: settle it, and push it with `task restack`, first.
+  It refuses a rebase that `task restack` began and that is still under way, one onto the default branch, as once the slice below has merged, one onto the card's own branch as GitHub rewrote it in a stack, and one of a branch origin did not have when it began: settle it, and push it with `task restack`, first.
   It refuses a card with no task on this machine, or with more than one.
   It names each problem it finds, in each worktree, and changes nothing.
 - **It puts the card's agent away first**, as [`task close`](task-close.md) does: it waits for the agent's turn to end, however long that takes, ends its Claude Code session with `/exit`, and closes its tab, the one named after the card, or the task's for a card in its build phase.

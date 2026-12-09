@@ -1493,6 +1493,31 @@ stack_lease_push() {
   STACK_PUSH_ERR=$(git -C "$wt" push -q --force-with-lease="$branch:$lease" origin "$branch" 2>&1)
 }
 
+# Whether a rebase of one repo of a card that task restack left to settle
+# (stack_hold), in the worktree $2, is one onto the slice below's branch
+# that is settled, so that pushing it and recording it at the commit it was
+# rebased onto is what task restack would do with it (stack_restack_run):
+# the slice below, $3, has not merged here; its base, $4, the slice below's
+# branch, is not the default branch; the commit it rebased onto, $5, is a
+# commit of that branch, as this machine last saw it there or here; GitHub
+# had the card's own branch when it began, at the lease $6; and it is
+# settled, the worktree on its branch, holding that commit. Task restack
+# holds other rebases too, which it records otherwise: one onto the default
+# branch, as once the slice below has merged, one onto a commit of the
+# card's own branch, as when it takes a branch GitHub rewrote in a stack,
+# and one being adopted or rebuilt on the default branch. It fails for
+# them, and for one still under way.
+#   stack_settled_below <space> <worktree> <the slice below> <base> <onto> <lease>
+stack_settled_below() {
+  local name=$1 wt=$2 below=$3 base=$4 onto=$5 lease=$6
+  [ -n "$onto" ] && [ -n "$lease" ] && [ -n "$below" ] && [ "$base" != "$(stack_default "$wt")" ] || return 1
+  ! chain_merged "$name" "$below" || return 1
+  git -C "$wt" symbolic-ref -q HEAD >/dev/null 2>&1 || return 1
+  git -C "$wt" merge-base --is-ancestor "$onto" HEAD 2>/dev/null || return 1
+  git -C "$wt" merge-base --is-ancestor "$onto" "refs/remotes/origin/$base" 2>/dev/null ||
+    git -C "$wt" merge-base --is-ancestor "$onto" "refs/heads/$base" 2>/dev/null
+}
+
 # Push a rebase of one repo of a stacked slice onto the slice below's
 # branch that task restack left to settle (stack_hold), once it is settled,
 # as task restack pushes it (stack_restack_run), but without bringing it up
@@ -1502,8 +1527,7 @@ stack_lease_push() {
 # Task handover pushes one so before it hands the slice over (handover.sh).
 # It fails, saying why in STACK_WHY, having changed nothing, when the repo
 # holds no such rebase, one onto the slice below's branch whose branch
-# GitHub had, when the rebase is still under way or does not hold that
-# commit, and when the push fails, with STACK_HOW moved when GitHub refused
+# GitHub had, settled (stack_settled_below), and when the push fails, with STACK_HOW moved when GitHub refused
 # it as the branch moved there since; and when the push went through but
 # could not be recorded.
 #   stack_push_settled <space> <card> <repo> <the repo's worktree in the card's task>
@@ -1517,16 +1541,13 @@ stack_push_settled() {
     found=1
     break
   done <<< "$rows"
-  if [ "$found" = 0 ] || [ -z "$onto" ] || [ -z "$lease" ] || [ "$base" = "$(stack_default "$wt")" ]; then
-    STACK_WHY="$card has no rebase of $repo's branch onto the slice below's that task restack left to settle, and whose branch $FORGE_NAME has, so nothing was pushed."
+  if [ "$found" = 0 ] || [ -z "$onto" ]; then
+    STACK_WHY="$card has no rebase of $repo's branch that task restack left to settle, so nothing was pushed."
     return 1
   fi
-  if ! branch=$(git -C "$wt" symbolic-ref -q --short HEAD 2>/dev/null); then
-    STACK_WHY="the rebase of $repo's branch onto ${onto:0:12} is still under way in $wt, so nothing was pushed."
-    return 1
-  fi
-  if ! git -C "$wt" merge-base --is-ancestor "$onto" HEAD 2>/dev/null; then
-    STACK_WHY="$repo's $branch does not hold ${onto:0:12}, the commit task restack began to rebase it onto, so its rebase is not settled, and nothing was pushed."
+  if ! stack_settled_below "$name" "$wt" "$below" "$base" "$onto" "$lease" ||
+      ! branch=$(git -C "$wt" symbolic-ref -q --short HEAD 2>/dev/null); then
+    STACK_WHY="$card's rebase of $repo's branch onto ${onto:0:12}, which task restack left to settle, is not a settled rebase onto the slice below's branch $base whose branch $FORGE_NAME has, so nothing was pushed: settle it, and push it with: ocnus task restack $name $card"
     return 1
   fi
   if ! stack_lease_push "$wt" "$branch" "$lease"; then

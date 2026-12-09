@@ -1530,6 +1530,65 @@ case_stack_pushes_a_settled_rebase_by_itself() {
     fail "no longer holds the rebase it could not push: $(store_q "select * from stacks where card = 'ABC-102'")"
 }
 
+# A rebase that `task restack` left to settle onto the default branch, once
+# the slice below has merged, is recorded there and has its pull request
+# moved by task restack alone: settled, it is not one that is pushed by
+# itself (stack_settled_below), so task handover refuses it
+# (handover_unpushed), and stack_push_settled pushes, records and moves
+# nothing.
+case_stack_leaves_a_settled_rebase_onto_main_to_task_restack() {
+  below_merges_demo
+  commit_on_origin "$API" main two.txt 'not what the slice wrote'
+  agent_is idle
+  local out held before
+  ANSWERS=()
+  above_answer ABC-102
+  merge_answers ABC-101
+  linear_next "${ANSWERS[@]}"
+  merges_pass
+  out=$("$E" task restack demo ABC-102 2>&1) && fail "task restack exited zero at a conflict: $out"
+  rebasing "$W2" || fail "task restack did not leave the rebase under way: $out"
+  printf 'what the slice wrote, on main\n' > "$W2/two.txt"
+  git -C "$W2" add two.txt
+  GIT_EDITOR=true git -C "$W2" rebase --continue >/dev/null 2>&1 || fail "could not settle the rebase"
+  held=$(store_q "select base || '|' || sha || '|' || coalesce(onto, '') || '|' || coalesce(lease, '') from stacks where card = 'ABC-102'")
+  before=$(on_origin "$API" "$B2")
+  lib_call handover_unpushed demo ABC-102 "$T/abc-102-second-slice" || fail "task handover would push a rebase onto main"
+  lib_call stack_push_settled demo ABC-102 api "$W2" && fail "stack_push_settled pushed a rebase onto main"
+  [ "$(on_origin "$API" "$B2")" = "$before" ] || fail "pushed the rebase onto main"
+  [ "$(store_q "select base || '|' || sha || '|' || coalesce(onto, '') || '|' || coalesce(lease, '') from stacks where card = 'ABC-102'")" = "$held" ] ||
+    fail "changed the record of the rebase: $(store_q "select * from stacks where card = 'ABC-102'")"
+  [ -z "$(retargets)" ] || fail "moved the pull request: $(retargets)"
+}
+
+# A rebase that `task restack` left to settle as it took a branch GitHub
+# rewrote in a stack is onto a commit of the card's own branch, which task
+# restack records otherwise: settled, it is not one that is pushed by itself
+# (stack_settled_below), so task handover refuses it (handover_unpushed),
+# and stack_push_settled pushes and records nothing, so no later restack
+# takes the card's earlier commits for the slice below's.
+case_stack_leaves_a_settled_rebase_of_a_rewritten_branch_to_task_restack() {
+  github_stack_demo
+  local out old1 held before
+  old1=$(head_of "$W1")
+  commit_in "$W2" x.txt 'what the slice above wrote'
+  commit_in "$W1" x.txt 'what the slice below wrote'
+  git -C "$W1" push -q origin "$B1"
+  gh_rebases "$API" "$B2" "$B1" "$old1" || fail "could not rewrite $B2 as GitHub does"
+  out=$("$E" task restack demo ABC-102 2>&1) && fail "task restack exited zero at a conflict: $out"
+  rebasing "$W2" || fail "task restack did not leave the rebase under way: $out"
+  printf 'both\n' > "$W2/x.txt"
+  git -C "$W2" add x.txt
+  GIT_EDITOR=true git -C "$W2" rebase --continue >/dev/null 2>&1 || fail "could not settle the rebase"
+  held=$(store_q "select base || '|' || sha || '|' || coalesce(onto, '') || '|' || coalesce(lease, '') from stacks where card = 'ABC-102'")
+  before=$(on_origin "$API" "$B2")
+  lib_call handover_unpushed demo ABC-102 "$T/abc-102-second-slice" || fail "task handover would push a rebase onto the card's own branch"
+  lib_call stack_push_settled demo ABC-102 api "$W2" && fail "stack_push_settled pushed a rebase onto the card's own branch"
+  [ "$(on_origin "$API" "$B2")" = "$before" ] || fail "pushed the rebase onto the card's own branch"
+  [ "$(store_q "select base || '|' || sha || '|' || coalesce(onto, '') || '|' || coalesce(lease, '') from stacks where card = 'ABC-102'")" = "$held" ] ||
+    fail "changed the record of the rebase: $(store_q "select * from stacks where card = 'ABC-102'")"
+}
+
 # A branch that has moved on GitHub since this machine last saw it is never
 # pushed over by the watch: the commit pushed from elsewhere stays on GitHub,
 # the worktree is left as it was, and the agent is woken. Here the watch has

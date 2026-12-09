@@ -357,15 +357,15 @@ handover_group_said() {
 # Whether a rebase of the card's branch that task restack began onto the
 # slice below's branch is not pushed yet, as the stacks table holds it while
 # it is left to settle, and once it is settled until it is pushed
-# (stack_hold, in stack.sh), in the task's folder $3. One that is settled,
-# its worktree on its branch with the commit it was rebased onto, in a repo
-# stacked on the slice below's branch whose branch GitHub had when the
-# rebase began, is pushed as the card is handed over (stack_push_settled):
-# its repo goes in HANDOVER_SETTLED, and the commit GitHub had then, its
-# lease, in HANDOVER_LEASES. A handover does not carry any other, as one
-# still under way, or one onto the default branch, for now, so it says why
-# in HANDOVER_WHY and succeeds; for a card with none, or no stacks table, it
-# fails.
+# (stack_hold, in stack.sh), in the task's folder $3. One onto the slice
+# below's branch that is settled, whose branch GitHub had when the rebase
+# began (stack_settled_below), is pushed as the card is handed over
+# (stack_push_settled): its repo goes in HANDOVER_SETTLED, and the commit
+# GitHub had then, its lease, in HANDOVER_LEASES. A handover does not carry
+# any other, as one still under way, one onto the default branch once the
+# slice below has merged, or one onto the card's own branch as GitHub
+# rewrote it in a stack, for now, so it says why in HANDOVER_WHY and
+# succeeds; for a card with none, or no stacks table, it fails.
 #   handover_unpushed <space> <card ID, in upper case> <the task's folder>
 HANDOVER_SETTLED=() HANDOVER_LEASES=()
 handover_unpushed() {
@@ -375,9 +375,7 @@ handover_unpushed() {
   while IFS=$sep read -r repo below base sha at onto lease; do
     [ -n "$repo" ] && [ -n "$onto" ] || continue
     wt=$3/$repo
-    if [ -n "$lease" ] && [ -f "$wt/.git" ] && [ "$base" != "$(stack_default "$wt")" ] &&
-        git -C "$wt" symbolic-ref -q HEAD >/dev/null 2>&1 &&
-        git -C "$wt" merge-base --is-ancestor "$onto" HEAD 2>/dev/null; then
+    if [ -f "$wt/.git" ] && stack_settled_below "$1" "$wt" "$below" "$base" "$onto" "$lease"; then
       HANDOVER_SETTLED+=("$repo") HANDOVER_LEASES+=("$lease")
     else
       repos=$repos${repos:+, }$repo
