@@ -390,7 +390,9 @@ task_restart() {
   say "Restarting $card's $kind session in its tab $AGENT_TAB, in $t"
   if [ "$seen" != none ]; then
     rc=0
-    end_agent "$t" || rc=$?
+    # Its turn has ended once hc says so, or once the turn hooks do, as for
+    # `task close` (end_agent, in close.sh).
+    end_agent "$t" '' "$name" "$card" "$(close_phase "$kind")" || rc=$?
     [ "$rc" = 0 ] ||
       die "left $card's $kind session running in $t, as said above, so no fresh session was started. Once its agent has exited, run this again."
     # The card may have moved on while the turn went on, as by a close that

@@ -11,6 +11,9 @@
 // tabs: Conversation, the agent's own terminal, and Trace, the card's latest
 // run on one timeline (trace.js). The brief, and Conversation's question box,
 // can each be minimized to one line, which gives the terminal the room.
+// While the card's questions wait and its agent is not running, the terminal
+// has no agent in it, so Conversation is the question box alone, which takes
+// the whole tab and has no Minimize, until the agent runs again.
 //
 // What it draws arrives from the ocnus command, which main.js runs: the card's
 // JSON from `ocnus task log <space> <card> --json`, with where the card
@@ -100,6 +103,9 @@ const has = (v) => typeof v === "string" && v.trim() !== "";
 //   entries              its questions, as the list draws them
 //   folded, line         whether its question box is minimized, and the one
 //                        line it is then, drawn by entryLine() in main.js
+//   alone                whether its questions stand alone in Conversation,
+//                        in place of the terminal, as standsAlone() in
+//                        fold.js says
 //   briefFolded          whether its brief is minimized to its heading
 //   next                 the card Next needing you opens, or null
 //   tab, chosen          the tab showing, and the step chosen in the Trace
@@ -252,13 +258,23 @@ function tabs(view, o, t) {
 // the scroll area. The slot reaches the right and bottom edges of the block,
 // and so of the app window, and takes what the box leaves, so the terminal's
 // window follows the box as it grows and shrinks. With no terminal it holds
-// a line.
+// a line. While the questions stand alone, the box is the whole tab: it takes
+// what the slot would have, with no cap, and scrolls only what the tab cannot
+// hold, and there is no slot, so neither the terminal's window nor its line
+// shows.
 function conversation(view, o, t) {
   const log = o.log;
   const terminal = has(log?.terminal) ? log.terminal : null;
   let line = OPENING;
   if (!log) line = o.error ?? READING;
   else if (terminal === null) line = log.word === MERGED ? ENDED : log.word === CLOSED ? CLOSED_ENDED : NO_AGENT;
+  if (o.alone) {
+    return v_flex().flex_1().min_h(0)
+      .child(div().relative().flex_1().min_h(0)
+        .child(v_flex().id("opened-entries").size_full().overflow_y_scroll()
+          .child(v_flex().flex_none().px(20).py(12).gap(10).children(o.entries)))
+        .child(Scrollbar.vertical("opened-entries").mode("always").absolute().inset_0()));
+  }
   return v_flex().flex_1().min_h(0)
     .when(o.entries.length > 0, (el) => el.child(div().relative().flex_none().border_b(1).border_color(t.border)
       .when(o.folded, (box) => box.child(o.line))

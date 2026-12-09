@@ -95,18 +95,19 @@ WAITING_QUERY='query($teams: [String!], $types: [String!], $first: Int, $after: 
   }
 }'
 # The question for the cards of the teams with a map that wait, which their
-# status does not tell: one page of the cards of those teams, $mapped, in an
-# open status, that are either the cards of the team $team with the numbers
-# given or sub-issues of one of those, in the order they were made. The
-# numbers are those of the cards whose approval the store has and whose
-# start it has not (WAITING_NAMED). A sub-issue comes with the card it was
-# sliced from, whose approval is its own, so that it waits in its own right,
-# and one that has started is told by its own start.
-WAITING_NAMED_QUERY='query($mapped: [String!], $team: String!, $numbers: [Float!], $types: [String!], $first: Int, $after: String) {
-  issues(first: $first, after: $after, orderBy: createdAt,
-      filter: {team: {key: {in: $mapped}}, state: {type: {in: $types}},
-        or: [{team: {key: {eq: $team}}, number: {in: $numbers}},
-             {parent: {team: {key: {eq: $team}}, number: {in: $numbers}}}]}) {
+# status does not tell: one page of the cards $filter picks, in the order
+# they were made. linear_waiting builds the filter for each team that has
+# such cards: the cards of the teams with a map in an open status that are
+# either the cards of that team whose approval the store has and whose start
+# it has not (WAITING_NAMED), or sub-issues of one of those. A sub-issue
+# comes with the card it was sliced from, whose approval is its own, so that
+# it waits in its own right, and one that has started is told by its own
+# start. The filter names the cards by their IDs (CARDS_NAMED_DEF, in
+# linear.sh), and joins its three parts in an and, so that no object in it
+# has an or beside another field: Linear joins the fields of an item of an
+# or with or too, and would answer with every open card of the team.
+WAITING_NAMED_QUERY='query($filter: IssueFilter, $first: Int, $after: String) {
+  issues(first: $first, after: $after, orderBy: createdAt, filter: $filter) {
     nodes { '$CHAIN_CARD' }
     pageInfo { hasNextPage endCursor }
   }
@@ -114,7 +115,7 @@ WAITING_NAMED_QUERY='query($mapped: [String!], $team: String!, $numbers: [Float!
 # What linear_waiting asks for, from what moves_records prints ($records),
 # the space ($space) and its teams ($teams): plain, the teams with no map,
 # whose waiting cards their status tells; mapped, the teams with a map; and
-# named, for each team that has them, the numbers of the cards whose
+# named, a list for each team that has them of the IDs of the cards whose
 # approval the store has in the space and whose start it has not, when the
 # space has a team with a map. A card of any team is among them, since a
 # sub-issue of a team with a map may have been sliced from it.
@@ -124,9 +125,8 @@ WAITING_NAMED='
   | {plain: ($teams - $mapped), mapped: $mapped,
      named: (if ($mapped | length) == 0 then []
        else [($rec.approved // [])[] | strings | select(. as $card | any(($rec.started // [])[]; . == $card) | not)
-             | select(test("^[A-Z][A-Z0-9]*-[0-9]+$"))
-             | {team: sub("-[0-9]+$"; ""), number: (sub("^.*-"; "") | tonumber)}]
-         | group_by(.team) | map({team: .[0].team, numbers: (map(.number) | unique)})
+             | select(test("^[A-Z][A-Z0-9]*-[0-9]+$"))]
+         | unique | group_by(sub("-[0-9]+$"; ""))
        end)}'
 
 # Set CHAIN_DEFS, BLOCKS_SHAPE and WAITING_SHAPE. They are built from
@@ -300,8 +300,10 @@ linear_waiting() {
   while IFS= read -r each; do
     [ -n "$each" ] || continue
     data=$(waiting_pages "$key" "$WAITING_NAMED_QUERY" \
-      "$(printf '%s' "$ask" | jq -c --argjson each "$each" --argjson types "$OPEN_TYPES" \
-        '{mapped: .mapped, team: $each.team, numbers: $each.numbers, types: $types}')") || exit 1
+      "$(printf '%s' "$ask" | jq -c --argjson each "$each" --argjson types "$OPEN_TYPES" "$CARDS_NAMED_DEF"'
+        ($each | cards_named) as $named
+        | {filter: {and: [{team: {key: {in: .mapped}}}, {state: {type: {in: $types}}},
+            {or: [$named, {parent: $named}]}]}}')") || exit 1
     pages+=$data$'\n'
   done <<< "$(printf '%s' "$ask" | jq -c '.named[]')"
   found=$(printf '%s' "$pages" | jq -cs "$WAITING_SHAPE" 2>/dev/null) || found=
